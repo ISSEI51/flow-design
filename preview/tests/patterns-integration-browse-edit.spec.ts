@@ -55,6 +55,8 @@ test.describe("Patterns integration: browse and edit", () => {
 
     await page.getByTestId("filter-status").click()
     await page.getByRole("option", { name: "状態：すべて" }).click()
+    // 閉じた状態の表示は、ほかの絞り込みと同じく項目の名前を前に付ける
+    await expect(page.getByTestId("sort-select")).toHaveText("並び順：登録順")
     await page.getByTestId("sort-select").click()
     await page.getByRole("option", { name: "月額の高い順" }).click()
     await expect(page.getByRole("row").nth(1)).toContainText("98,000円")
@@ -123,7 +125,7 @@ test.describe("Patterns integration: browse and edit", () => {
     await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible()
 
     await page.goBack()
-    await expect(page.getByTestId("sort-select")).toHaveText("月額の低い順")
+    await expect(page.getByTestId("sort-select")).toHaveText("並び順：月額の低い順")
     await expect(page.getByText("11–20 / 24件")).toBeVisible()
     await expect(row(page, name).getByRole("button", { name, exact: true })).toBeFocused()
   })

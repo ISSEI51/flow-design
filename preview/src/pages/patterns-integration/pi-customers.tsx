@@ -79,7 +79,8 @@ const exportColumns: ExportColumn[] = [
 const rowFor = (c: PiCustomer) => ({ name: c.name, region: c.region, plan: planLabel(c.plan), status: statusLabel[c.status], mrr: c.mrr, email: c.email })
 const fmt = (n: number) => n.toLocaleString("ja-JP")
 const sortOptions = [
-  { value: "none", label: "標準" },
+  // 並べ替えを指定しない場合は、サーバーの登録の順（模擬のサーバーでは ID の順）
+  { value: "none", label: "登録順" },
   { value: "name", label: "顧客の名前順" },
   { value: "mrr-desc", label: "月額の高い順" },
   { value: "mrr-asc", label: "月額の低い順" },
@@ -371,7 +372,8 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
               <FilterSelect label="状態" value={q.filters.status} options={[{ value: "active", label: "契約中" }, { value: "paused", label: "停止中" }]} onChange={(v) => browse.setFilters({ status: v as ListFilters["status"] })} testId="filter-status" />
               <FilterSelect label="地域" value={q.filters.region} options={regions.map((r) => ({ value: r, label: r }))} onChange={(v) => browse.setFilters({ region: v })} testId="filter-region" />
               <Select
-                items={sortItems}
+                // 閉じた状態の表示は、ほかの絞り込み（「状態：すべて」）と同じく、項目の名前を前に付ける（「並び順：登録順」）
+                items={sortItems.map((i) => ({ value: i.value, label: `並び順：${i.label}` }))}
                 value={sortValue(q)}
                 onValueChange={(v) => browse.onSortingChange(v === "none" ? [] : v === "name" ? [{ id: "name", desc: false }] : [{ id: "mrr", desc: v === "mrr-desc" }])}
               >

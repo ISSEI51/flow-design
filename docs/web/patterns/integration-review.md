@@ -321,7 +321,7 @@ Medium と Low は、各グループの資料の「Patterns Integration Review �
 | `useBrowseData` | 取得し直す `initialData` は、最初の描画から `refreshing`（`canOperate` は false）。`reload()` の直後の commit も `refreshing` | `status === "ready"` だけで操作の可否を判断しない（以前からの規則） |
 | `useNotificationFeed.setRead` | 一覧が現在の取得の結果でない間は送らない | 送れない間は既読の操作を出さない |
 | `useBulkSelection.snapshot` | その描画の選択と版から作る（描画の中でも呼べる） | なし |
-| `comparisonRange` | 日数が異なる `calendar` の比較、経過時間 0 は `fair: false`。`weekday` の大きなずれは無効 | 増減率を示さない場合の表示を用意する |
+| `comparisonRange` | `calendar` で月の途中の範囲をずらした比較期間の日数が分析の対象と異なる場合（3/1〜3/30 の前月 → 2/1〜2/28）と、経過時間 0 は `fair: false`。`weekday` の大きなずれは無効。確定した暦の月の全体どうし（3 月の全体と 2 月の全体）は、日数が異なっても従来どおり `fair: true`（注記だけを付ける。`analysis-period.ts` の `wholeMonths`、検品は `data-analysis-logic.spec.ts` の「whole months compare whole months」） | 増減率を示さない場合の表示を用意する |
 | `describeComparison` | `show: "auto"` で符号が変わる場合は実数差を主に示す | なし |
 | `ImportResultSummary` | `integrity` がなければ成功として示さない | `integrity` を渡す |
 | `decideReauthenticationRestore` | 閲覧の権限がなく結果不明の保存がある場合、`pendingMutation` は `"discarded"` | 結果を照会できないことを示す |
@@ -378,7 +378,7 @@ Registry の不具合の指摘はなかった。Review A は、`useScopeGuard`�
 | B-07、B-10 | 取得の失敗の後に前の条件を「集計しています」と示す。説明の重複 | 現在の条件の結果のときだけ示す。重複を除く |
 | B-08、B-09、B-11、B-12、B-13、B-16 | 同じ名前のリンク、見出しと説明の重複と固定の領域に隠れるボタン、編集の画面の Breadcrumb、320px の高さ、ファイルの入力、見出しの途中の改行 | 対処 |
 | B-14 | 未保存の確認の Dialog の 3 つのボタンが 2 つと 1 つに折り返す（Registry） | ボタンが 3 つの場合は標準の幅にした（`unsaved-changes.tsx`） |
-| B-15 | 一覧を開いただけで「並べ替えを解除しました」が読み上げの領域に入る（Data Table。この Review の差分の外） | 未対処。StrictMode の effect の 2 回の実行による開発時の事象と推測している（本番のビルドで確かめていない）。17 章 |
+| B-15 | 一覧を開いただけで「並べ替えを解除しました」が読み上げの領域に入る（Data Table。この Review の差分の外） | 最終承認の後に、本番のビルドで確かめた（19 章）。本番のビルド（`npm run preview:build` と `vite preview`）では、`#/data-table`、`#/browsing-app?page=customers`、`#/dashboard` のどれでも、読み上げの領域に並べ替えの文は入らなかった（Chromium 159、WebKit 27.2）。開発のサーバー（StrictMode）では、同じ 3 つの画面で入った。原因は、`data-table.tsx` の並べ替えの読み上げの effect が、最初の実行だけを飛ばす判定（`firstSort`）であり、StrictMode が開発時に effect を 2 回実行すると、2 回目に読み上げの文を設定するためである。開発時の StrictMode だけの事象のため、コードは変えていない（[data-table.md](../components/data-table.md)） |
 
 Review B の補足（通知を押した後に「編集を続ける」を選ぶと、移動しないのに未読が減る）も確かめて直した（実際に移動したときだけ既読にする）。
 
@@ -438,7 +438,7 @@ Git の管理外に保存し、代表的なものを目視で確かめた。撮�
 | 横断の検証画面の状態：正常、再取得、検索の結果なし、取得の失敗、認可の再確認、閲覧だけの権限、Sheet、オフライン、部分的な障害 | Chromium 1280、320、Pixel 7。WebKit Desktop、iPhone 15 |
 | 保存中、保存の結果不明、未保存の変更の確認、一括操作の部分的な失敗、Overlay（Drawer と Toast）、通知センター | 横断の検証画面の検品と独立したレビュー（Review B）で撮影し、目視で確かめた |
 
-目視の結果：横方向のスクロール、要素の重なり、保護された情報の表示（認可の再確認中）はなかった。並び順の Select の表示（15 章）を見つけた。実機での目視は行っていない。
+目視の結果：横方向のスクロール、要素の重なり、保護された情報の表示（認可の再確認中）はなかった。並び順の Select が「標準」だけを表示していた（最終承認の後に直した。19 章）。実機での目視は行っていない。
 
 ## 15. 未解決の事項と次の実施時期
 
@@ -447,7 +447,7 @@ Git の管理外に保存し、代表的なものを目視で確かめた。撮�
 | 事項 | 状況 | 時期 |
 | --- | --- | --- |
 | iOS Safari、Android の実機 | 未検証。Playwright の機器のエミュレーション（Pixel 7、iPhone 15）だけで確かめた。ソフトウェアキーボードと Safe Area と固定の領域の関係も確かめていない | 公開前 |
-| VoiceOver、NVDA | 未検証。`role`、`aria-*`、読み上げの領域の属性を Playwright で確かめただけ。Data Table の「並べ替えを解除しました」が一覧を開いただけで読み上げの領域に入る事象（Review B の B-15）は、開発時の StrictMode による推測で、本番のビルドで確かめていない | 公開前（B-15 は Pages 開始前に本番のビルドで確かめる） |
+| VoiceOver、NVDA | 未検証。`role`、`aria-*`、読み上げの領域の属性を Playwright で確かめただけ。Data Table の「並べ替えを解除しました」の事象（Review B の B-15）は、開発時の StrictMode だけの事象であることを本番のビルドで確かめた（13 章） | 公開前 |
 | 実際の日本語の IME | Chromium の CDP の変換の模擬だけ | 公開前 |
 | パスワードマネージャー、SMS の確認コードの自動入力 | 属性と、1 回の入力で全桁が入る模擬だけ | 公開前 |
 | 実際の表計算ソフトでの CSV | 未検証（式の先頭の `'`、BOM） | 公開前 |
@@ -456,7 +456,6 @@ Git の管理外に保存し、代表的なものを目視で確かめた。撮�
 | 残っている環境の事象（V8 の異常終了、WebKit の座標が NaN のイベント） | この Review の実行では観測していない。原因は確定していない | Registry & Gallery |
 | バンドルの大きさ、マージの競合の印の CI の検査、Registry の版の管理と配信、ライセンス、Gallery | 対象外 | Registry & Gallery、公開前 |
 | `useFormState` の `fieldsRef`、`useAnalysisQuery` の ref の描画の中の更新 | 非同期の処理の開始に使わないため残した（5 章） | 将来の改善 |
-| 横断の検証画面の並び順の Select が「標準」だけを表示する（ほかの絞り込みは「状態：すべて」） | Low。最終の検品の直前に、期待値の書き換えを伴う変更をしないため残した | Pages 開始前 |
 | 横断の検証画面の、結果を受け取らなかった保存の記録 | ページのメモリだけで、再読み込みで失われる（製品は保存の要求の ID をサーバーで照会する） | 個別の製品の責務 |
 | 集計値の公開の範囲（少数の集計の単位、条件の差分からの推測） | Registry は判断しない（[data-analysis.md](data-analysis.md) の「集計値と権限」） | 個別の製品の責務 |
 | Review C の C-11（「要求を送らない」ことの確認の方法）、C-12（図の生成が `gen.py` の図も書き出す） | Low。現在の検品で変更の戻しを検出できること、出力が決定的であることを確かめた | 将来の改善 |

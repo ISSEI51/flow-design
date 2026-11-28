@@ -90,7 +90,7 @@ test("S35 closing a Select and opening a Dialog right away: focus moves into the
   await dialog.getByRole("button", { name: "キャンセル" }).click()
   await expect(dialog).toBeHidden()
   await expect(exportButton).toBeFocused()
-  await expect(page.getByTestId("sort-select")).toHaveText("月額の高い順")
+  await expect(page.getByTestId("sort-select")).toHaveText("並び順：月額の高い順")
 })
 
 test("S36 at 320px the main flow (navigate, search, check the detail, edit, save, return) completes without horizontal scrolling @webkit", async ({ page }) => {
