@@ -2,7 +2,7 @@
 
 ページの内容の最大幅、配置、余白、列の構成、スクロールを決める。
 
-状態：v0.1 確定 ・ 実装：[`registry/patterns/page-layout.tsx`](../../../registry/patterns/page-layout.tsx) ・ 全体：[App Structure](app-structure.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/page-layout.tsx`](../../../registry/patterns/page-layout.tsx) ・ 全体：[App Structure](app-structure.md)
 
 ## 目的
 

@@ -157,6 +157,7 @@ const table = useTable({
 - `sortDescFirst` を指定しない場合、TanStack Table は最初の行の値が文字列の列を昇順から、それ以外（数値、日付）を降順から始める。更新日のように近い順に見る日付の列には `sortDescFirst: false` を明示する。
 - 現在の向きは、`th` の `aria-sort`（`ascending` / `descending`）とアイコン（ArrowUp / ArrowDown）で示す。`aria-sort` は並べ替え中の列にだけ付ける。並べ替えできるが並べ替えていない列は、ChevronsUpDown のアイコンで示す。
 - 並べ替えを変えると、読み上げの領域（`role="status"`）に「月額で降順に並べ替えました」と入る。`aria-sort` の変化は、支援技術によっては読み上げられないため。
+  - 開発のサーバー（StrictMode）では、一覧を開いただけで「並べ替えを解除しました」などが入る。StrictMode が開発時に effect を 2 回実行し、最初の実行だけを飛ばす判定の 2 回目で文を設定するためである。本番のビルドでは入らないことを、Chromium と WebKit で確かめた（Patterns Integration Review の B-15）。
 - 金額と日付は、数値（`sortFn: "basic"`）と日付（`sortFn: "datetime"`）で並べ替える。文字列として並べ替えない。値がない行は `sortUndefined: "last"` で最後に置く。
 
 ### 行の詳細
