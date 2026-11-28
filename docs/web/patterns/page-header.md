@@ -2,7 +2,7 @@
 
 ページの目的（タイトル）と、ページ全体に対する操作をまとめる。
 
-状態：v0.1 確定 ・ 実装：[`registry/patterns/page-header.tsx`](../../../registry/patterns/page-header.tsx) ・ 全体：[App Structure](app-structure.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/page-header.tsx`](../../../registry/patterns/page-header.tsx) ・ 全体：[App Structure](app-structure.md)
 
 ## 目的
 

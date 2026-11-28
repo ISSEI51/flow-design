@@ -2,7 +2,7 @@
 
 利用者の疑問に沿って、全体から内訳、明細、個別の詳細へ進み、元の分析に戻る。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/drill-down.tsx`](../../../registry/patterns/drill-down.tsx)（`DrillDownLink`、`drillPeriodFor`、`drillRangeFor`、`drillBucketPeriod`、`groupOther`、`captureAnalysisPosition`、`useAnalysisPositionRestore`）、`scopeFilters`（[`analysis-query.ts`](../../../registry/patterns/analysis-query.ts)）、Data Browsing の `getRecordNeighbors`（[`list-detail.ts`](../../../registry/patterns/list-detail.ts)） ・ 全体：[Data Analysis](data-analysis.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/drill-down.tsx`](../../../registry/patterns/drill-down.tsx)（`DrillDownLink`、`drillPeriodFor`、`drillRangeFor`、`drillBucketPeriod`、`groupOther`、`captureAnalysisPosition`、`useAnalysisPositionRestore`）、`scopeFilters`（[`analysis-query.ts`](../../../registry/patterns/analysis-query.ts)）、Data Browsing の `getRecordNeighbors`（[`list-detail.ts`](../../../registry/patterns/list-detail.ts)） ・ 全体：[Data Analysis](data-analysis.md)
 
 ## 目的
 

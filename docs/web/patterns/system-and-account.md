@@ -2,7 +2,7 @@
 
 製品の機能そのものではなく、利用者が製品を安全に、快適に使い続けるための共通の体験を扱う Patterns のグループ。Authentication、Settings、Onboarding、Permission States、System States、Notifications の 6 種類からなる。Patterns の段階の最後のグループである。
 
-状態：v0.1 確定候補（初期実装 `d1685b6` のレビューの後に最終調整を行った。設計と実装の方針は `694c8f6` の後に条件付きで承認された。条件は、Forms & Workflows と Data Analysis の統合の後の取り込みと、2 回連続の全件の検品で、どちらも満たした。横断の検品は Patterns Integration Review で行う）
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認）。以前の状態：v0.1 確定候補（初期実装 `d1685b6` のレビューの後に最終調整を行った。設計と実装の方針は `694c8f6` の後に条件付きで承認された。条件は、Forms & Workflows と Data Analysis の統合の後の取り込みと、2 回連続の全件の検品で、どちらも満たした。横断の検品は Patterns Integration Review で行う）
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/system-and-account-dark.svg">

@@ -2,7 +2,7 @@
 
 一覧から詳細を確かめ、必要な操作へ進み、一覧に戻る。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/list-detail.ts`](../../../registry/patterns/list-detail.ts)、[`registry/patterns/table-scroll-area.tsx`](../../../registry/patterns/table-scroll-area.tsx) ・ 全体：[Data Browsing](data-browsing.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/list-detail.ts`](../../../registry/patterns/list-detail.ts)、[`registry/patterns/table-scroll-area.tsx`](../../../registry/patterns/table-scroll-area.tsx) ・ 全体：[Data Browsing](data-browsing.md)
 
 ## 目的
 

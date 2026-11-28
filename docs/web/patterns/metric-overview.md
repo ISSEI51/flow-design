@@ -2,7 +2,7 @@
 
 現在の状況を、判断に必要な指標の名前と値から伝える。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/metric.tsx`](../../../registry/patterns/metric.tsx)、[`metric-format.ts`](../../../registry/patterns/metric-format.ts)、[`comparison.ts`](../../../registry/patterns/comparison.ts) ・ 全体：[Data Analysis](data-analysis.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/metric.tsx`](../../../registry/patterns/metric.tsx)、[`metric-format.ts`](../../../registry/patterns/metric-format.ts)、[`comparison.ts`](../../../registry/patterns/comparison.ts) ・ 全体：[Data Analysis](data-analysis.md)
 
 ## 目的
 

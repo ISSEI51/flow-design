@@ -2,7 +2,7 @@
 
 利用者が目的の情報を見つけ、確かめ、必要な操作を行うまでを扱う Patterns のグループ。Search & Filter、List & Detail、Bulk Actions、View Switching、Data States の 5 種類からなる。
 
-状態：v0.1 確定候補（最終レビュー前。v0.1 確定ではない）
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認）。以前の状態：v0.1 確定候補（最終レビュー前。v0.1 確定ではない）
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/data-browsing-dark.svg">

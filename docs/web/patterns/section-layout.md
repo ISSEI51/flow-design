@@ -2,7 +2,7 @@
 
 ページの中の情報のまとまり（セクション）を、見出し、間隔、区切り方で表す。
 
-状態：v0.1 確定 ・ 実装：[`registry/patterns/section-layout.tsx`](../../../registry/patterns/section-layout.tsx) ・ 全体：[App Structure](app-structure.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/section-layout.tsx`](../../../registry/patterns/section-layout.tsx) ・ 全体：[App Structure](app-structure.md)
 
 ## 目的
 

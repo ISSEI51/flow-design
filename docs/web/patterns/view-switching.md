@@ -2,7 +2,7 @@
 
 同じデータを、作業の目的に合う表示形式で見る。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/view-switcher.tsx`](../../../registry/patterns/view-switcher.tsx) ・ 全体：[Data Browsing](data-browsing.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/view-switcher.tsx`](../../../registry/patterns/view-switcher.tsx) ・ 全体：[Data Browsing](data-browsing.md)
 
 ## 目的
 

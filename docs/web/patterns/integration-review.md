@@ -3,7 +3,7 @@
 27 種類の Patterns（5 つのグループ）と 39 種類の Components を、組み合わせて使う状態で検品した記録。
 Pattern ごとの設計、実装、検品は各グループの資料にある。この資料は、Pattern をまたぐ問題、共通の状態管理の責務、横断の検品、検品の環境、Pages への引き継ぎを扱う。
 
-- 状態：Patterns v0.1 確定候補（Integration Review 完了・最終レビュー待ち）
+- 状態：Patterns v0.1 確定（2026-11-28 に最終承認。19 章）
 - ブランチ：`fix/patterns-integration-v0.1`（`origin/main` の `1ae85eb` から作成）
 
 ## 1. 目的
@@ -297,7 +297,9 @@ Medium と Low は、各グループの資料の「Patterns Integration Review �
 
 ## 10. API の変更
 
-追加した公開 API（既存の呼び出しはそのまま動く）
+API の変更は、追加した API（既存の呼び出しには影響しない）と、既存の API の動作の変更（呼び出しは同じで、結果や表示が変わる）に分ける。
+
+### 追加した公開 API（11 件。既存の呼び出しはそのまま動く）
 
 | 対象 | 追加 | 必要な理由 |
 | --- | --- | --- |
@@ -313,7 +315,7 @@ Medium と Low は、各グループの資料の「Patterns Integration Review �
 | `decideAccess` | `Restriction` の `unresolved.missing` | 再確認中に「権限がありません」と示さない |
 | Drawer、Sheet | CSS の変数 `--toast-offset-overlay` | 製品の `--toast-offset-bottom` と分ける |
 
-動作の変更（互換性に注意）
+### 既存の API の動作の変更（8 件。互換性に注意）
 
 | 対象 | 変更 | 移行 |
 | --- | --- | --- |
@@ -404,6 +406,8 @@ Review の後の再レビュー：別のエージェントが、修正の差分�
 
 ### 最終検品
 
+この節は、最終レビューに提出した候補（`8899127`）の検品である。最終承認の後に直した 2 件を含む候補（`77adf9e`）の検品は 19 章にある。
+
 - 対象：`8899127`（`fix: finalize Flow Design patterns integration v0.1`）。最新の `origin/main`（`1ae85eb`。検品の直前の `git fetch` で確認）を含む。検品の後の差分は、この章と README の記録だけである（資料のみ）
 - 方法：`scripts/verify/full-pair.sh`（6 つの確認を 2 回続けて実行。同じコード、検品、設定、依存）。検品の専用の worktree で、作業ツリーに変更がない状態で実行した
 - 環境：macOS 26.6.2（Darwin 25.6.0、arm64、CPU 18）、Node.js 26.13.1（LTS「Lithium」。nodejs.org の公式の配布物を SHA-256 で確かめて使った）、npm 11.20.0、Vite 8.3.8、Playwright 1.65.1（Chromium 159.0.8154.6、WebKit 27.2）、3 ワーカー、ポート 5470
@@ -453,7 +457,7 @@ Git の管理外に保存し、代表的なものを目視で確かめた。撮�
 | 実際の表計算ソフトでの CSV | 未検証（式の先頭の `'`、BOM） | 公開前 |
 | 実際の API、ルーター（React Router、TanStack Router）、Next.js App Router、React Server Components の境界 | 未検証。`"use client"` の境界は規則とファイルの検査だけ | Registry & Gallery |
 | Node.js の LTS の正式な固定、CI | 推奨の版を 14 章に記録した。固定の方法と CI は決めていない | Registry & Gallery |
-| 残っている環境の事象（V8 の異常終了、WebKit の座標が NaN のイベント） | この Review の実行では観測していない。原因は確定していない | Registry & Gallery |
+| 残っている環境の事象（V8 の異常終了、WebKit の座標が NaN のイベント） | V8 の異常終了は、この Review の実行では観測していない。WebKit の座標が NaN のイベントは、`77adf9e` の検品の 1 回目の `test:components` で 4 件の検品に 21 件を記録した（すべて再実行なしで成功。19 章）。どちらも原因は確定していない | Registry & Gallery |
 | バンドルの大きさ、マージの競合の印の CI の検査、Registry の版の管理と配信、ライセンス、Gallery | 対象外 | Registry & Gallery、公開前 |
 | `useFormState` の `fieldsRef`、`useAnalysisQuery` の ref の描画の中の更新 | 非同期の処理の開始に使わないため残した（5 章） | 将来の改善 |
 | 横断の検証画面の、結果を受け取らなかった保存の記録 | ページのメモリだけで、再読み込みで失われる（製品は保存の要求の ID をサーバーで照会する） | 個別の製品の責務 |
@@ -495,3 +499,71 @@ Pages のフェーズでは、20 種類の Reference Pages（Dashboard 2、Data 
 3. 横断のシナリオ（7 章）の検品が、`test:patterns` と `test:components` に含まれている。
 4. この資料、各グループの資料、README が、実装と矛盾しない。
 5. 最終のレビューで承認される。承認の前に、v0.1 の正式な確定の記載と main への統合は行わない。
+
+1 から 5 は、2026-11-28 にすべて満たした（2 は `77adf9e` の検品。5 は最終承認。19 章）。
+
+## 19. 最終承認
+
+- 日付：2026-11-28
+- 対象：PR #5（承認の時点の HEAD は `2d490e5`）
+- 承認の条件：次の 2 件に対応すること。ほかの事項は、15 章の内容と実施の時期を維持する。Review C の C-11、C-12 は現状維持とする。
+  1. 横断の検証画面の並び順の Select が「標準」だけを表示する問題を直す。
+  2. B-15（Data Table の「並べ替えを解除しました」）を本番のビルドで確かめる。
+- この承認で、Patterns のフェーズを終了した。
+
+### 承認の後に対応した事項
+
+| 事項 | 結果 |
+| --- | --- |
+| 並び順の Select（横断の検証画面の顧客の一覧） | 閉じた状態で「標準」とだけ表示しており、何の項目の値かが分からなかった。ほかの絞り込み（「状態：すべて」）と同じく、項目の名前を前に付けて「並び順：登録順」「並び順：月額の高い順」のように表示するようにした。並べ替えを指定しない場合の名前は、「標準」から「登録順」に変えた（模擬のサーバーは ID の順に返す）。表示を確かめる検品の期待値を、新しい表示に合わせた（`patterns-integration-browse-edit.spec.ts` の 59 行と 128 行、`patterns-integration-overlays-mobile.spec.ts` の 93 行）。コミットは `77adf9e` |
+| B-15 | 本番のビルドでは、読み上げの領域に文は入らなかった。開発時の StrictMode だけで起きる。確かめた内容と原因は 13 章の B-15 の行にある。コードと検品は変えていない |
+| API の変更の記載 | 10 章を「追加した公開 API（11 件）」と「既存の API の動作の変更（8 件）」の 2 つの節に分けた。PR #5 の本文と最終の報告も、同じ分類と件数にした。承認の前は、最終の報告（2 件）と PR の本文（4 件）で、動作の変更の件数が一致していなかった |
+| `comparisonRange` の calendar 方式 | 変えていない。確定した暦月の全体どうしの比較は、日数が異なっても `fair: true` を返す（`registry/patterns/analysis-period.ts` の `wholeMonths` の分岐。検品は `data-analysis-logic.spec.ts` の 208 行） |
+
+### 確定の状態
+
+- README と、各 Pattern（27 種類）と各グループ（5 つ）の資料の状態の行を、「v0.1 確定（2026-11-28。Patterns Integration Review の最終承認）」にそろえた。
+- Pages：初期の 20 種類は設計済みで、実装はしていない（README のロードマップ）。このブランチでは Pages の実装を始めていない。
+
+### 最終承認の後の最終検品
+
+- 対象：`77adf9e`（`fix: show the sort order like the other filters on the cross-pattern screen`）。最新の `origin/main`（`1ae85eb`。検品の後の `git fetch` で、変わっていないことを確かめた）を含む。この検品の後の差分は、この章を含む資料と README の記録だけである。
+- 方法：`scripts/verify/full-pair.sh`。14 章と同じ方法で実行した（検品の専用の worktree、作業ツリーに変更がない状態）。
+- 環境：
+  - macOS 26.6.2（Darwin 25.6.0、arm64、CPU 18）
+  - Node.js 26.13.1（LTS「Lithium」）、npm 11.20.0
+  - Vite 8.3.8、Playwright 1.65.1（Chromium 159.0.8154.6、WebKit 27.2）
+  - 3 ワーカー、ポート 5471
+- 排他ロック：21:18:10 に取得（待機 0 秒）。23:03:24 に解放した。解放の前に、同じプロセスグループに残っていたプロセス（`caffeinate`）を終了した。
+- 作業ツリー：2 回とも、開始と終了の HEAD が同じ（`77adf9e`）で、変更は 0 件だった。
+- 判定（`verdict.json`）：pass（`reasons` は空）。`full-pair.sh` の終了コードは 0。
+
+| 確認 | 1 回目（21:18〜22:10） | 2 回目（22:11〜23:03） |
+| --- | --- | --- |
+| `npm run typecheck` | 成功（exit 0） | 成功（exit 0） |
+| `npm run preview:build` | 成功（exit 0。チャンクの大きさの警告は従来どおり） | 成功（exit 0） |
+| `npm run test:tokens` | 成功（exit 0） | 成功（exit 0） |
+| `npm run test:ssr` | 120 件成功、失敗 0、skip 0（30 秒） | 120 件成功、失敗 0、skip 0（36 秒） |
+| `npm run test:patterns` | 2960 件成功、失敗 0、skip 200（18.9 分） | 2960 件成功、失敗 0、skip 200（19.7 分） |
+| `npm run test:components` | 4511 件成功、失敗 0、skip 353（32.3 分） | 4511 件成功、失敗 0、skip 353（31.8 分） |
+
+- 2 回とも、次の件数は 0 件だった。
+  - 製品の例外とコンソールのエラー（`unexplained`、`consoleProduct`）
+  - Vite の HMR の更新、再読み込み、依存の再最適化
+  - 環境の異常（V8 の異常終了、SIGABRT、接続の失敗、ポートの使用中）
+  - flaky、interrupted、did not run
+- 記録だけのもの（検品の失敗にしない区分）：
+  - Vite の HMR の WebSocket の接続のコンソールのエラー（`consoleEnvironment`）。14 章と同じ。
+  - WebKit の座標が NaN のイベント（`environment`）。1 回目の `test:components` で 21 件。2 回目は 0 件。
+    - 記録した検品は 4 件で、すべて再実行なしで成功した。
+      - `app-structure.spec.ts` の Section Layout（7 件）
+      - `data-display.spec.ts` の Data Table: client（5 件）
+      - `feedback.spec.ts` の Skeleton（4 件）
+      - `overlays.spec.ts` の toast focus with overlays（WebKit のモバイル、5 件）
+    - 条件と判定の方法は、[overlays.md](../components/overlays.md) の環境の事象の表にある。
+- skip の件数と内訳は、14 章と同じである。
+
+### main への統合
+
+- PR #5 を、PR の手続き（`gh pr merge` によるマージコミット）で main に統合する。
+- 統合の後、main のコミットの tree を確かめる。検品した `77adf9e` との差分が、資料と README だけであることを確かめる。

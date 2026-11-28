@@ -2,7 +2,7 @@
 
 製品の画面全体の構造を決める Patterns のグループ。App Shell、Navigation、Page Header、Page Layout、Section Layout の 5 種類からなる。
 
-状態：v0.1 確定（2026-11-26。初期実装 `09a7000` のレビューの後に最終調整を行った）
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認）。以前の状態：v0.1 確定（2026-11-26。初期実装 `09a7000` のレビューの後に最終調整を行った）
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/app-structure-dark.svg">

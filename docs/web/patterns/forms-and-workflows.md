@@ -2,7 +2,7 @@
 
 利用者が情報を入力し、保存し、手続きを終えるまでを扱う Patterns のグループ。Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export の 6 種類からなる。
 
-状態：v0.1 確定候補（初期実装 `be6972b` のレビューの後に最終調整を行った。設計と実装の方針は `def0934` の後に条件付きで承認され、条件の 2 回連続の全件の検品を満たした。横断の検品は Patterns Integration Review で行う）
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認）。以前の状態：v0.1 確定候補（初期実装 `be6972b` のレビューの後に最終調整を行った。設計と実装の方針は `def0934` の後に条件付きで承認され、条件の 2 回連続の全件の検品を満たした。横断の検品は Patterns Integration Review で行う）
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/forms-workflows-dark.svg">

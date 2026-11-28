@@ -2,7 +2,7 @@
 
 分析の対象と期間を決め、全体条件と個別条件の適用範囲を明確にする。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/analysis-query.ts`](../../../registry/patterns/analysis-query.ts)（`useAnalysisQuery`、`scopeFilters`、`useCrossFilter`）、[`analysis-period.ts`](../../../registry/patterns/analysis-period.ts)、[`analysis-controls.tsx`](../../../registry/patterns/analysis-controls.tsx) ・ 全体：[Data Analysis](data-analysis.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/analysis-query.ts`](../../../registry/patterns/analysis-query.ts)（`useAnalysisQuery`、`scopeFilters`、`useCrossFilter`）、[`analysis-period.ts`](../../../registry/patterns/analysis-period.ts)、[`analysis-controls.tsx`](../../../registry/patterns/analysis-controls.tsx) ・ 全体：[Data Analysis](data-analysis.md)
 
 ## 目的
 

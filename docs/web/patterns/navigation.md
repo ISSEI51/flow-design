@@ -2,7 +2,7 @@
 
 主要な機能への移動。項目を業務の流れの順に並べ、階層は 2 つまでにし、現在地を明確に示す。
 
-状態：v0.1 確定 ・ 実装：[`registry/patterns/sidebar-nav.tsx`](../../../registry/patterns/sidebar-nav.tsx)、[`registry/patterns/bottom-nav.tsx`](../../../registry/patterns/bottom-nav.tsx) ・ 全体：[App Structure](app-structure.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/sidebar-nav.tsx`](../../../registry/patterns/sidebar-nav.tsx)、[`registry/patterns/bottom-nav.tsx`](../../../registry/patterns/bottom-nav.tsx) ・ 全体：[App Structure](app-structure.md)
 
 ## 目的
 

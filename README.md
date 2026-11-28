@@ -187,7 +187,7 @@ Natural Motion
 
 ## このリポジトリについて
 
-思想、原則、デザイントークンを定め、コンポーネント（39 種、v0.1）と Patterns（27 種）を作った。Components の段階は、全体統合検品（[integration-review.md](docs/web/components/integration-review.md)）を終えて完了した。Patterns は、全体の統合の検品（[Patterns Integration Review](docs/web/patterns/integration-review.md)）を終え、最終のレビューを待っている。実機（iOS Safari、Android）とスクリーンリーダー（VoiceOver、NVDA）による検品は、まだ行っていない。
+思想、原則、デザイントークンを定め、コンポーネント（39 種、v0.1）と Patterns（27 種）を作った。Components の段階は、全体統合検品（[integration-review.md](docs/web/components/integration-review.md)）を終えて完了した。Patterns の段階は、全体の統合の検品（[Patterns Integration Review](docs/web/patterns/integration-review.md)）と最終の承認（2026-11-28）を終えて完了した。実機（iOS Safari、Android）とスクリーンリーダー（VoiceOver、NVDA）による検品は、まだ行っていない。
 
 ### ロードマップ
 
@@ -197,7 +197,7 @@ Natural Motion
 | 2 | Technology Stack | 完了 |
 | 3 | Design Tokens v0.1 | 完了 |
 | 4 | Components v0.1（39 種） | 完了 |
-| 5 | Patterns（27 種。複数のコンポーネントを組み合わせた画面の型） | v0.1 確定候補（Integration Review 完了・最終レビュー待ち） |
+| 5 | Patterns v0.1（27 種。複数のコンポーネントを組み合わせた画面の型） | 完了（v0.1 確定。2026-11-28） |
 | 6 | Pages（Reference Pages。Registry の第 4 層） | 設計済み・未実装（初期の 20 種類） |
 | 7 | Registry & Gallery | 予定 |
 | 8 | Agent Skills | 予定 |
@@ -213,11 +213,11 @@ Components が個々の UI の部品であるのに対し、Patterns はユー�
 
 | グループ | 内容 | 状態 |
 | --- | --- | --- |
-| App Structure | App Shell、Navigation、Page Header、Page Layout、Section Layout（[app-structure.md](docs/web/patterns/app-structure.md)） | v0.1 確定（2026-11-26）。Integration Review で横断の修正を行った |
-| Data Browsing | Search & Filter、List & Detail、Bulk Actions、View Switching、Data States（[data-browsing.md](docs/web/patterns/data-browsing.md)） | v0.1 確定候補（main に統合済み。グループの最終レビューは行っていない。Integration Review 完了・最終レビュー待ち） |
-| Forms & Workflows | Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export（[forms-and-workflows.md](docs/web/patterns/forms-and-workflows.md)） | v0.1 確定候補（設計と実装の方針は承認済み。Integration Review 完了・最終レビュー待ち） |
-| Data Analysis | Metric Overview、Dashboard Layout、Analysis Filters、Period Comparison、Drill-down（[data-analysis.md](docs/web/patterns/data-analysis.md)） | v0.1 確定候補（設計と実装の方針は承認済み。Integration Review 完了・最終レビュー待ち） |
-| System & Account | Authentication、Settings、Onboarding、Permission States、System States、Notifications（[system-and-account.md](docs/web/patterns/system-and-account.md)） | v0.1 確定候補（設計と実装の方針は承認済み。Integration Review 完了・最終レビュー待ち） |
+| App Structure | App Shell、Navigation、Page Header、Page Layout、Section Layout（[app-structure.md](docs/web/patterns/app-structure.md)） | v0.1 確定 |
+| Data Browsing | Search & Filter、List & Detail、Bulk Actions、View Switching、Data States（[data-browsing.md](docs/web/patterns/data-browsing.md)） | v0.1 確定 |
+| Forms & Workflows | Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export（[forms-and-workflows.md](docs/web/patterns/forms-and-workflows.md)） | v0.1 確定 |
+| Data Analysis | Metric Overview、Dashboard Layout、Analysis Filters、Period Comparison、Drill-down（[data-analysis.md](docs/web/patterns/data-analysis.md)） | v0.1 確定 |
+| System & Account | Authentication、Settings、Onboarding、Permission States、System States、Notifications（[system-and-account.md](docs/web/patterns/system-and-account.md)） | v0.1 確定 |
 
 Web で実装するときの技術構成は [Web 技術スタック](docs/web/stack.md)、余白・文字・色などの値は [デザイントークン v0.1](docs/web/tokens.md)、コンポーネントは [コンポーネント](docs/web/components/README.md)、画面の構造の Patterns は [App Structure](docs/web/patterns/app-structure.md)、一覧の検索と閲覧の Patterns は [Data Browsing](docs/web/patterns/data-browsing.md)、登録・編集と手続きの Patterns は [Forms & Workflows](docs/web/patterns/forms-and-workflows.md)、分析とダッシュボードの Patterns は [Data Analysis](docs/web/patterns/data-analysis.md)、認証、設定、権限、障害、通知などの共通の体験の Patterns は [System & Account](docs/web/patterns/system-and-account.md) にまとめている。Pattern をまたぐ状態の管理、hook の選び方、横断の検品、Pages への引き継ぎは [Patterns Integration Review](docs/web/patterns/integration-review.md) にまとめている。
 

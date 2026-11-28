@@ -2,7 +2,7 @@
 
 利用者が、現在の状況を知り、変化とその理由を確かめ、具体的な問題を見つけて次の行動に移るまでを扱う Patterns のグループ。Metric Overview、Dashboard Layout、Analysis Filters、Period Comparison、Drill-down の 5 種類からなる。
 
-状態：v0.1 確定候補（最終調整の後、最終レビュー前。v0.1 承認済みではない）
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認）。以前の状態：v0.1 確定候補（最終調整の後、最終レビュー前。v0.1 承認済みではない）
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/data-analysis-dark.svg">

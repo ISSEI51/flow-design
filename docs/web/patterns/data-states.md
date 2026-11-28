@@ -2,7 +2,7 @@
 
 データの読み込み、再取得、未登録、検索結果 0件、取得失敗、部分的な失敗を区別して伝える。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/browse-data.ts`](../../../registry/patterns/browse-data.ts)、[`registry/patterns/data-states.tsx`](../../../registry/patterns/data-states.tsx) ・ 全体：[Data Browsing](data-browsing.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/browse-data.ts`](../../../registry/patterns/browse-data.ts)、[`registry/patterns/data-states.tsx`](../../../registry/patterns/data-states.tsx) ・ 全体：[Data Browsing](data-browsing.md)
 
 ## 目的
 

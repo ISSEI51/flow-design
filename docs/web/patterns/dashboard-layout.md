@@ -2,7 +2,7 @@
 
 分析の画面を、利用者が考える順に並べる。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/analysis-region.tsx`](../../../registry/patterns/analysis-region.tsx)（`AnalysisRegion`、`AnalysisScopeNote`）、App Structure の [Page Layout](page-layout.md)、[Section Layout](section-layout.md) ・ 全体：[Data Analysis](data-analysis.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/analysis-region.tsx`](../../../registry/patterns/analysis-region.tsx)（`AnalysisRegion`、`AnalysisScopeNote`）、App Structure の [Page Layout](page-layout.md)、[Section Layout](section-layout.md) ・ 全体：[Data Analysis](data-analysis.md)
 
 ## 目的
 

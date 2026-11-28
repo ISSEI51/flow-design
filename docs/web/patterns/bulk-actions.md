@@ -2,7 +2,7 @@
 
 選んだ複数の行に、まとめて操作する。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/bulk-selection.ts`](../../../registry/patterns/bulk-selection.ts)、[`registry/patterns/bulk-actions.tsx`](../../../registry/patterns/bulk-actions.tsx) ・ 全体：[Data Browsing](data-browsing.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/bulk-selection.ts`](../../../registry/patterns/bulk-selection.ts)、[`registry/patterns/bulk-actions.tsx`](../../../registry/patterns/bulk-actions.tsx) ・ 全体：[Data Browsing](data-browsing.md)
 
 ## 目的
 

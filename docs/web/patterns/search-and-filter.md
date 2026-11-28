@@ -2,7 +2,7 @@
 
 目的の情報を見つけるための検索、フィルター、ソート、ページ送り。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/browse-query.ts`](../../../registry/patterns/browse-query.ts) ・ 全体：[Data Browsing](data-browsing.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/browse-query.ts`](../../../registry/patterns/browse-query.ts) ・ 全体：[Data Browsing](data-browsing.md)
 
 ## 目的
 

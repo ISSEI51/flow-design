@@ -2,7 +2,7 @@
 
 製品の画面全体の骨組み。ナビゲーション、メインの内容、スクロールの領域の関係を決める。
 
-状態：v0.1 確定 ・ 実装：[`registry/patterns/app-shell.tsx`](../../../registry/patterns/app-shell.tsx) ・ 全体：[App Structure](app-structure.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/app-shell.tsx`](../../../registry/patterns/app-shell.tsx) ・ 全体：[App Structure](app-structure.md)
 
 ## 目的
 

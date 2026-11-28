@@ -2,7 +2,7 @@
 
 何が変化したかを、公平な期間どうしで比べて示す。
 
-状態：v0.1 確定候補（最終レビュー前） ・ 実装：[`registry/patterns/comparison.ts`](../../../registry/patterns/comparison.ts)（`compareValues`、`describeComparison`、`formatDifference`、`getTargetProgress`）、[`analysis-period.ts`](../../../registry/patterns/analysis-period.ts)（`comparisonRange`、`alignBuckets`）、`ComparisonValue`（[`metric.tsx`](../../../registry/patterns/metric.tsx)） ・ 全体：[Data Analysis](data-analysis.md)
+状態：v0.1 確定（2026-11-28。Patterns Integration Review の最終承認） ・ 実装：[`registry/patterns/comparison.ts`](../../../registry/patterns/comparison.ts)（`compareValues`、`describeComparison`、`formatDifference`、`getTargetProgress`）、[`analysis-period.ts`](../../../registry/patterns/analysis-period.ts)（`comparisonRange`、`alignBuckets`）、`ComparisonValue`（[`metric.tsx`](../../../registry/patterns/metric.tsx)） ・ 全体：[Data Analysis](data-analysis.md)
 
 ## 目的
 
