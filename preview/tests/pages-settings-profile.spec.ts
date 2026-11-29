@@ -12,6 +12,20 @@ collectPageErrors(test)
 const user = (page: Page) => page.evaluate(() => window.__fdReference!.control.data().users.find((u) => u.id === "usr_sato")!)
 const prefs = (page: Page) => page.evaluate(() => window.__fdReference!.control.data().preferences["usr_sato"])
 
+/**
+ * ほかの場所での組織の切り替え（検証用の操作。確認を通さない）で、画面を作り直す。
+ * パスワードの Dialog がモーダルのため、検証用の操作の選択を、ページの中から直接変える
+ */
+async function switchWorkspaceElsewhere(page: Page) {
+  await page.evaluate(() => {
+    const select = document.querySelector<HTMLSelectElement>("[data-testid=reference-verify-workspace]")!
+    select.value = "ws_kyushu"
+    select.dispatchEvent(new Event("change", { bubbles: true }))
+  })
+  await expect(page.getByText("佐藤 花子・九州支店")).toBeVisible()
+  await expect(page.getByTestId("password-dialog")).toHaveCount(0)
+}
+
 async function choose(page: Page, key: string, option: string) {
   await page.getByTestId(`preference-${key}`).click()
   await page.getByRole("option", { name: option, exact: true }).click()
@@ -352,16 +366,7 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await fill(page, demo, "NewPassword2026")
     await page.getByTestId("password-submit").click()
     await expect.poll(() => control(page).held("auth.change-password")).toBe(1)
-    // ほかの場所での組織の切り替え（検証用の操作。確認を通さない）で、画面を作り直す。
-    // Dialog がモーダルのため、検証用の操作の選択を、ページの中から直接変える
-    await page.evaluate(() => {
-      const select = document.querySelector<HTMLSelectElement>("[data-testid=reference-verify-workspace]")!
-      select.value = "ws_kyushu"
-      select.dispatchEvent(new Event("change", { bubbles: true }))
-    })
-    await expect(page.getByText("佐藤 花子・九州支店")).toBeVisible()
-    await expect(page.getByTestId("password-dialog")).toHaveCount(0)
-    await expect(page.getByTestId("settings-scope")).toBeVisible()
+    await switchWorkspaceElsewhere(page)
     // 作り直した画面は、送っている要求の結果を確かめる操作から始める
     await page.getByTestId("password-verify-row").click()
     // 照会の結果が出るまで待つ（確認中の文が消える）
@@ -374,6 +379,38 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await page.getByTestId("password-verify-row").click()
     await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
     expect(await control(page).requests("auth.change-password")).toBe(1)
+  })
+
+  test("a status query while the response is still held shows a change that was already processed", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    // サーバーでは処理し、応答だけを保留する
+    await control(page).hold("auth.change-password", "before-respond")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect.poll(() => control(page).held("auth.change-password")).toBe(1)
+    await switchWorkspaceElsewhere(page)
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    expect(await control(page).requests("auth.change-password")).toBe(1)
+  })
+
+  test("rebuilding the screen during re-authentication still starts from the status query", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).hold("auth.reauthenticate", "before-execute")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect.poll(() => control(page).held("auth.reauthenticate")).toBe(1)
+    await switchWorkspaceElsewhere(page)
+    // 作り直した画面は、送っている変更を知らずに新しい変更を受け付けない
+    await expect(page.getByTestId("password-open")).toHaveCount(0)
+    await expect(page.getByTestId("password-verify-row")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "auth.reauthenticate" })
+    await expect.poll(() => control(page).requests("auth.change-password")).toBe(1)
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
   })
 
   test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {

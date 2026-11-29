@@ -116,18 +116,27 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
       pending: pending.current !== null,
       requirements: passwordPolicy,
       change: async ({ currentPassword, newPassword }) => {
+        // 要求の内容を決めた時点で operationId を決め、再認証の前から「送っている」と記録する（再認証の間に画面を作り直しても、
+        // 作り直した画面が、この変更を知らずに新しい変更を受け付けないため）
+        const previous = pending.current
+        const operationId = previous && previous.newPassword === newPassword ? previous.operationId : createOperationId()
+        pending.current = { operationId, newPassword }
+        pending.inFlight = operationId
+        // 変更を送らずに終わる場合（再認証の失敗）は、前の記録に戻す
+        const notSent = <T,>(outcome: T): T => {
+          pending.current = previous
+          if (pending.inFlight === operationId) pending.inFlight = null
+          return outcome
+        }
         // 重要な操作の前に、本人であることを確かめる（セッションは変わらない）。届かなかった場合は、変更を送っていない
         let reauth
         try {
           reauth = await backend.api.auth.reauthenticate({ userId, password: currentPassword })
         } catch {
-          return { status: "failed", message: "本人の確認ができませんでした。通信の状態を確かめて、もう一度お試しください。" }
+          return notSent({ status: "failed", message: "本人の確認ができませんでした。通信の状態を確かめて、もう一度お試しください。" } as const)
         }
-        if (reauth.status === "invalid-credentials") return { status: "invalid-current" }
-        if (reauth.status === "rate-limited") return { status: "failed", message: "確認の回数が上限に達しました。しばらくしてから、もう一度お試しください。" }
-        const operationId = pending.current && pending.current.newPassword === newPassword ? pending.current.operationId : createOperationId()
-        pending.current = { operationId, newPassword }
-        pending.inFlight = operationId
+        if (reauth.status === "invalid-credentials") return notSent({ status: "invalid-current" } as const)
+        if (reauth.status === "rate-limited") return notSent({ status: "failed", message: "確認の回数が上限に達しました。しばらくしてから、もう一度お試しください。" } as const)
         try {
           const result = await backend.api.auth.changePassword({ userId, newPassword }, { operationId })
           // 結果が確定した。照会されたときに答えられるよう、最後の operationId を残す（画面を作り直した後の照会に使う）
@@ -147,9 +156,6 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         // 照会の前に応答が届いた場合（照会の操作を示した後に、送っていた要求が終わった）も、推測せずにサーバーに照会する
         const operationId = pending.current?.operationId ?? pending.last
         if (!operationId) return { status: "not-applied" }
-        // 送った要求の応答を、まだ受け取っていない：サーバーが「届いていない」（not-found）と答えても、この後に届いて処理される
-        // 場合がある。「変更されていませんでした」とは判断せず、結果が不明のままにする（応答が届いた後に、もう一度照会する）
-        if (pending.inFlight === operationId) return { status: "unknown" }
         try {
           const status = await backend.api.operations.status({ userId }, operationId)
           if (status.state === "applied") {
@@ -162,6 +168,9 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
             pending.last = null
             return { status: "rejected", message: status.result && status.result.outcome === "rejected" ? status.result.message : "" }
           }
+          // 送った要求の応答を、まだ受け取っていない：サーバーは「届いていない」（not-found）と答えたが、この後に届いて処理される
+          // 場合がある。「変更されていませんでした」とは判断せず、結果が不明のままにする（応答が届いた後に、もう一度照会する）
+          if (pending.inFlight === operationId) return { status: "unknown" }
           // 届いていない：同じ内容なら、同じ operationId で送り直せる（pending を残す）
           return { status: "not-applied" }
         } catch {
