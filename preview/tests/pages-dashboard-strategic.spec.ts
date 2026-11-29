@@ -430,6 +430,26 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
       { today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4 },
     ]
     const texts: string[] = []
+    // 通らない分岐を減らす：指定した比較期間（custom）、営業日（business-days）、経過時間 0、昨日までの集計
+    contexts.push({ today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4, timeZone: "Asia/Tokyo", asOf: zonedStartOfDay("2026-11-25", "Asia/Tokyo") - 3600_000 })
+    contexts.push({ today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4, timeZone: "Asia/Tokyo", asOf: zonedStartOfDay("2026-11-01", "Asia/Tokyo") })
+    const businessCalendar = { isBusinessDay: (d: Date) => d.getDay() !== 0 && d.getDay() !== 6 }
+    for (const context of contexts) {
+      for (const id of ["this-month", "last-month", "yesterday"] as const) {
+        const period = resolvePeriod({ kind: "relative", id }, context)
+        if (period.status !== "ready") continue
+        for (const custom of [
+          { from: makeDate(2026, 9, 1)!, to: makeDate(2026, 9, 30)! },
+          { from: makeDate(2026, 10, 1)!, to: makeDate(2026, 10, 28)! },
+          { from: makeDate(2026, 11, 20)!, to: makeDate(2026, 11, 30)! },
+        ]) {
+          const r = comparisonRange({ period, mode: "custom", custom, context })
+          if (r.status === "ready") texts.push(...[r.reason, r.note].filter((t): t is string => Boolean(t)))
+        }
+        const b = comparisonRange({ period, mode: "previous-month", basis: "business-days", context, businessCalendar })
+        if (b.status === "ready") texts.push(...[b.reason, b.note].filter((t): t is string => Boolean(t)))
+      }
+    }
     for (const context of contexts) {
       for (const id of ["today", "this-week", "this-month", "last-month", "this-quarter", "this-fiscal-year", "last-7-days"] as const) {
         const period = resolvePeriod({ kind: "relative", id }, context)
@@ -444,6 +464,7 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
     }
     // 今日を含む比較の理由が、実際に含まれている（検品が空の集合を確かめていない）
     expect(texts.some((t) => t.startsWith("今日のデータは集計の途中"))).toBe(true)
+    expect(texts.some((t) => t.startsWith("分析の対象の終わりまで集計が済んでいない"))).toBe(true)
     expect(texts.filter((t) => developer.test(t))).toEqual([])
   })
 
@@ -452,8 +473,8 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
     // 既定の条件（今月、前月）。比較できない理由を、利用者の言葉で示す
     const conditions = page.getByTestId("strategic-conditions")
     await expect(conditions).toContainText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
-    await expect(conditions).not.toContainText("渡す")
-    await expect(conditions).not.toContainText("集計済みの時刻を")
+    // 単体の検品と同じ語の一覧で、画面の文を確かめる
+    expect(await conditions.innerText()).not.toMatch(/渡す|渡して|asOf|basis|context|timeZone|elapsed|instant|製品|集計済みの時刻を/)
   })
 })
 
