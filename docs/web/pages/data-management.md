@@ -280,6 +280,12 @@ Registry の既存の Components と Patterns は変更していない。
 | Low | ページの並びの操作の印が、ページを変えない操作（現在のページの押下、Tab での移動）の後に残り、後の範囲の外の補正でフォーカスがページ番号へ移る | 印を、ページの並びのクリック（キーの Enter と Space を含む）の処理の間だけ立てる。検品を追加 |
 | Low（仕様として記録） | ほかのメンバーの認可の変更で、認可の確認中に簡易の詳細が一度閉じ、確認の後に開き直る（フォーカスは Sheet の見出しへ移る） | 確認中は保護された内容を描画しない規則（resolveContentAccess の `whileUnverified: "hide"`）と、URL の `open` を保つことの両方を満たす挙動として受け入れる。確認中も Sheet の枠を残して本文だけを隠す方法は、Integration Review（08）で App Shell と合わせて判断する |
 
+13 回目（対象：`e3bb988..84ef40d` と全体。新しいレビュー担当）：Critical 0、High 0、Medium 0、Low 1。12 回目の Low は解消し、回帰はないと判定された（マウス、Enter、Space、表示件数の Select、狭い領域の並び、WebKit で確かめた）。
+
+| 重要度 | 指摘 | 対処 |
+| --- | --- | --- |
+| Low | 現在と同じ表示件数を選び直すと、移動の印が残り、後の範囲の外の補正でフォーカスがページ番号へ移る | ページか件数が実際に変わる場合だけ、移動として扱う。検品を追加 |
+
 5 回目のレビュー担当の実行で、webkit-mobile の `pages-data-management-forms.spec.ts` の「starts from the minimum」が 1 回失敗した（page-errors の記録は、WebKit の `elementsFromPoint` の座標が有限でない事象）。同じテストを webkit-mobile で 15 回続けて実行し、15 回とも成功した（再現しなかった。原因は特定していない）。
 
 

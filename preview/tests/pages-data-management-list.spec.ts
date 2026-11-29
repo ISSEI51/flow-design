@@ -80,6 +80,19 @@ test.describe("Data List: conditions, URL and pages", () => {
     expect(await page.evaluate(() => document.activeElement?.closest("[data-slot=pagination]") === null)).toBe(true)
   })
 
+  test("choosing the same page size again and then a correction by others does not move the focus", async ({ page }, info) => {
+    test.skip(info.project.name.includes("mobile"), "ページ番号の並びの検品（デスクトップ）")
+    await open(page, "#/pages-data-list?route=data.list&page=37")
+    await page.getByRole("combobox", { name: "表示件数" }).click()
+    await page.getByRole("option", { name: "25件" }).click()
+    await page.locator("body").click({ position: { x: 5, y: 5 } })
+    const ids = await page.evaluate(() => window.__fdReference!.control.data().customers.filter((c) => c.workspaceId === "ws_hq" && c.status === "active").slice(0, 40).map((c) => c.id))
+    await page.evaluate((list) => list.forEach((id) => window.__fdReference!.control.deleteCustomer(id)), ids)
+    await expect.poll(() => hashOf(page)).toContain("page=35")
+    await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+    expect(await page.evaluate(() => document.activeElement?.closest("[data-slot=pagination]") === null)).toBe(true)
+  })
+
   test("while results for new conditions load, the previous total is not shown", async ({ page }, info) => {
     test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品")
     await open(page, "#/pages-data-list?route=data.list&page=3")

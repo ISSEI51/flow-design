@@ -628,7 +628,9 @@ function DataListBody(props: DataListProps) {
     onSortingChange: browse.onSortingChange,
     // ページの並びの操作（押下、キー、表示件数の選択）による変更だけを、利用者の移動として扱う（範囲の外のページの補正は含めない）
     onPaginationChange: (updater) => {
-      if (pagingByUser.current) pageMoved.current = true
+      // 同じページと件数を選び直した場合（ページを変えない操作）は、移動として扱わない
+      const next = typeof updater === "function" ? updater(q.pagination) : updater
+      if (pagingByUser.current && (next.pageIndex !== q.pagination.pageIndex || next.pageSize !== q.pagination.pageSize)) pageMoved.current = true
       pagingByUser.current = false
       browse.onPaginationChange(updater)
     },
