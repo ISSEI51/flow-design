@@ -58,6 +58,28 @@ test.describe("Data List: conditions, URL and pages", () => {
     await expect(page.locator('[data-slot=pagination] [aria-current="page"]')).toHaveAccessibleName("2ページ目")
   })
 
+  test("opening the URL with `open` shows the quick view; a page beyond the last does not move the focus", async ({ page }) => {
+    await open(page, "#/pages-data-list?route=data.list&open=cus_0002")
+    await expect(sheet(page)).toBeVisible()
+    expect(hashOf(page)).toContain("open=cus_0002")
+    await open(page, "#/pages-data-list?route=data.list&page=99")
+    await expect.poll(() => hashOf(page)).toContain("page=37")
+    // 利用者が操作していない補正では、フォーカスをページ番号へ移さない
+    expect(await page.evaluate(() => document.activeElement?.closest("[data-slot=pagination]") === null)).toBe(true)
+  })
+
+  test("while results for new conditions load, the previous total is not shown", async ({ page }, info) => {
+    test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品")
+    await open(page, "#/pages-data-list?route=data.list&page=3")
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.list"))
+    await page.getByTestId("data-list-search").fill("富士見")
+    await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "refreshing")
+    await expect(page.getByTestId("data-list-pagination")).not.toContainText("937")
+    await page.evaluate(() => window.__fdReference!.control.unhold("customers.list"))
+    await page.evaluate(() => window.__fdReference!.control.release({}))
+    await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+  })
+
   test("search resets the page, stays out of the URL, and the page size keeps the first visible row", async ({ page }) => {
     await open(page, `${BASE}?route=data.list&page=3`)
     const firstOnPage4 = await rowNames(page).first().textContent()

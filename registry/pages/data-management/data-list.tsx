@@ -252,9 +252,20 @@ function DataListBody(props: DataListProps) {
   const rows = React.useMemo(() => page?.rows ?? [], [page])
   const total = data.isCurrent ? (page?.total ?? null) : null
   const locked = !data.canOperate
+  // 表示中のデータの条件と、現在の条件が、ページ（pagination）だけ異なる
+  const pageOnlyRefresh = React.useMemo(() => {
+    if (data.status !== "refreshing" || !data.dataKey) return false
+    try {
+      const shown = JSON.parse(data.dataKey) as DataListQuery
+      return JSON.stringify([shown.search, shown.filters, shown.sorting]) === JSON.stringify([q.search, q.filters, q.sorting])
+    } catch {
+      return false
+    }
+  }, [data.status, data.dataKey, q.search, q.filters, q.sorting])
   // 利用者がページを移った：取得が終わった時点でフォーカスが <body> にある場合は、現在のページのボタンへ移す
   // （一覧への復帰と、最初の表示では働かない。位置とフォーカスの復元は useListPositionRestore が行う）
   const pageMoved = React.useRef(false)
+  const pagingByUser = React.useRef(false)
   const shownPage = data.isCurrent && data.status === "ready" ? q.pagination.pageIndex : null
   React.useEffect(() => {
     if (shownPage === null || !pageMoved.current) return
@@ -615,8 +626,10 @@ function DataListBody(props: DataListProps) {
     getRowId: (r) => r.id,
     state: { sorting: q.sorting, pagination: q.pagination, rowSelection: selection.rowSelection, columnVisibility: effectiveVisibility, columnPinning },
     onSortingChange: browse.onSortingChange,
+    // ページの並びの操作（押下、キー、表示件数の選択）による変更だけを、利用者の移動として扱う（範囲の外のページの補正は含めない）
     onPaginationChange: (updater) => {
-      pageMoved.current = true
+      if (pagingByUser.current) pageMoved.current = true
+      pagingByUser.current = false
       browse.onPaginationChange(updater)
     },
     onRowSelectionChange: selection.onRowSelectionChange,
@@ -625,9 +638,9 @@ function DataListBody(props: DataListProps) {
     manualFiltering: true,
     manualSorting: true,
     manualPagination: true,
-    // 取得し直しの間は、前に取得した総件数でページ番号の並びを保つ（押したボタンを消して、フォーカスを <body> に落とさない。
-    // 並びは locked で無効になる）
-    rowCount: total ?? (data.status === "refreshing" && page ? page.total : undefined),
+    // ページだけを変えた取得し直しの間は、前に取得した総件数でページ番号の並びを保つ（押したボタンを消して、フォーカスを
+    // <body> に落とさない。並びは locked で無効になる）。検索、絞り込み、並べ替えを変えた後は、総件数を推測して示さない
+    rowCount: total ?? (pageOnlyRefresh && page ? page.total : undefined),
     autoResetPageIndex: false,
   })
 
@@ -681,9 +694,10 @@ function DataListBody(props: DataListProps) {
   const refusedByServer = refusedNow || serverRefused
   // 拒否されたら、開いていた確認、書き出しの確認、簡易の詳細を閉じ、前の認可で取得した名前を捨てる
   // （回復したときに、利用者の操作なしに開き直さない。表の中の失敗として示す場合も同じ）
-  // 画面の側で閲覧の権限を失った（認可の確認中を含む）：開いている簡易の詳細を閉じる（URL の open も外す）
+  // 画面の側で閲覧の権限を失った：開いている簡易の詳細を閉じる（URL の open も外す）
   React.useEffect(() => {
-    if (viewAccess !== "allowed" && openId) onOpenChange(null)
+    // 認可の確認中（最初の表示、ほかのメンバーの認可の変更）は閉じない。閲覧の権限がないと確かめた場合だけ閉じる
+    if (viewAccess === "denied" && openId) onOpenChange(null)
   }, [viewAccess])
   React.useEffect(() => {
     if (!discardedNow && !refusedByServer) return
@@ -1051,7 +1065,9 @@ function DataListBody(props: DataListProps) {
               }
             />
           </TableScrollArea>
-          <DataTablePagination table={table} pageSizeOptions={pageSizes} disabled={locked} />
+          <div onPointerDownCapture={() => void (pagingByUser.current = true)} onKeyDownCapture={() => void (pagingByUser.current = true)} data-testid="data-list-pagination">
+            <DataTablePagination table={table} pageSizeOptions={pageSizes} disabled={locked} />
+          </div>
           {mobile && selection.hasSelection && (
             <div ref={mobileBarRef} className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-background px-4 py-3" data-testid="data-list-mobile-bar">
               {selectionBar}
