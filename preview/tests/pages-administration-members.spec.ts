@@ -277,21 +277,50 @@ test.describe("member management", () => {
 
   test("bulk role change fixes the targets and shows a partial result", async ({ page }) => {
     await open(page)
-    await switchUser(page, "usr_suzuki")
-    await expect(row(page, "鈴木 一郎")).toContainText("（自分）")
-    await row(page, "佐藤 花子").getByRole("checkbox").check()
+    await row(page, "高橋 健").getByRole("checkbox").check()
     await row(page, "田中 美咲").getByRole("checkbox").check()
     await page.getByTestId("members-bulk-role").click()
-    await page.getByTestId("members-bulk-role-rol_hq_member").click()
+    await page.getByTestId("members-bulk-role-rol_hq_viewer").click()
     const confirm = page.getByTestId("members-bulk-confirm")
-    await expect(confirm.getByTestId("members-bulk-targets")).toContainText("佐藤 花子")
+    await expect(confirm.getByTestId("members-bulk-targets")).toContainText("高橋 健")
     await expect(confirm.getByTestId("members-bulk-targets")).toContainText("田中 美咲")
+    // 確認の表示中に、ほかの管理者が田中 美咲を組織から除外した（対象は、選んだ時点の 2 人に固定している）
+    await page.evaluate(async () => {
+      const b = window.__fdReference!
+      const m = b.control.data().members.find((x) => x.userId === "usr_tanaka" && x.workspaceId === "ws_hq")!
+      await b.api.members.remove({ userId: "usr_sato", workspaceId: "ws_hq" }, { memberId: m.id, expectedVersion: m.version }, { operationId: "t-remove-tanaka" })
+    })
     await confirm.getByRole("button", { name: "2人のロールを変更" }).click()
     const result = page.getByTestId("members-bulk-result")
-    await expect(result).toContainText("佐藤 花子")
-    await expect(result).toContainText("組織には所有者が 1 人以上必要です")
-    await expect(row(page, "田中 美咲")).toContainText("メンバー")
-    await expect(row(page, "佐藤 花子")).toContainText("所有者")
+    await expect(result).toContainText("田中 美咲")
+    await expect(result).toContainText("メンバーが見つかりません")
+    await expect(row(page, "高橋 健")).toContainText("閲覧者")
+  })
+
+  test("owners and the owner role are excluded from bulk changes and handled one by one", async ({ page }) => {
+    await open(page)
+    await switchUser(page, "usr_suzuki")
+    await expect(row(page, "鈴木 一郎")).toContainText("（自分）")
+    // 所有者のメンバーは、一括の対象に選べない
+    await expect(row(page, "佐藤 花子").getByRole("checkbox")).toBeDisabled()
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato"))
+    await expect(row(page, "佐藤 花子")).toContainText("（自分）")
+    await row(page, "高橋 健").getByRole("checkbox").check()
+    await page.getByTestId("members-bulk-role").click()
+    // 所有者のロールは、一括では付与しない
+    const owner = page.getByTestId("members-bulk-role-rol_hq_owner")
+    await expect(owner).toContainText("1 人ずつ変更してください")
+    await expect(owner).toHaveAttribute("aria-disabled", "true")
+    // 模擬のサービスも、所有者が関わる一括の変更を、直近の再認証がなければ対象ごとに拒否する（実行しない）
+    const codes = await page.evaluate(async () => {
+      const b = window.__fdReference!
+      b.control.clearRecentAuthentication()
+      const m = b.control.data().members.find((x) => x.userId === "usr_takahashi" && x.workspaceId === "ws_hq")!
+      const r = await b.api.members.bulkChangeRole({ userId: "usr_sato", workspaceId: "ws_hq" }, { memberIds: [m.id], roleId: "rol_hq_owner" }, { operationId: "t-bulk-owner" })
+      return r.outcome === "batch" ? r.items.map((i) => i.code) : [r.outcome]
+    })
+    expect(codes).toEqual(["reauthentication-required"])
+    expect((await data(page)).members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")?.roleId).toBe("rol_hq_member")
   })
 
   test("A → B → A shows only the current organization and closes toasts from the previous one", async ({ page }) => {

@@ -378,7 +378,11 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   // ---------------------------------------------------------------- 一括の選択と操作（ロールの変更だけ）
   const bulkEnabled = canEdit && !!actions.bulkChangeRole && rolesReady
-  const selectableIds = rows.filter((r) => r.kind === "member" && !r.isSelf).map((r) => r.id)
+  // 一括の操作の対象：自分と、所有者のロールのメンバーを除く。所有者のロールの付与と解除は重要な操作で、再認証が必要な場合がある
+  // （一括の操作には再認証の経路を置かない）。所有者が関わる変更は、1 人ずつのロールの変更（再認証の Dialog がある）で行う
+  const ownerRoleIds = new Set(roles.items.filter((r) => r.isOwner).map((r) => r.id as string))
+  const bulkSelectable = (r: MemberItem) => r.kind === "member" && !r.isSelf && !ownerRoleIds.has(r.roleId)
+  const selectableIds = rows.filter(bulkSelectable).map((r) => r.id)
   const selectionKey = JSON.stringify([q.search, q.filters])
   const selection = useBulkSelection({ queryKey: selectionKey, query: memberQuery, scopeKey, visibleIds: bulkEnabled ? selectableIds : [], total })
   const action = useBulkAction<MemberQuery<R>, { roleId: R; roleName: string }>({
@@ -696,7 +700,7 @@ function MemberList<P extends string, F extends string, R extends string>({
     manualPagination: true,
     rowCount: total ?? undefined,
     autoResetPageIndex: false,
-    enableRowSelection: (row) => bulkEnabled && row.original.kind === "member" && !row.original.isSelf,
+    enableRowSelection: (row) => bulkEnabled && bulkSelectable(row.original),
   })
 
   const roleOptions = roles.items
@@ -740,9 +744,17 @@ function MemberList<P extends string, F extends string, R extends string>({
               <DropdownMenuLabel>{selection.count ?? 0}人のロールを変更</DropdownMenuLabel>
               {roleOptions.map((r) => {
                 const a = assignable(r)
+                // 所有者のロールは、一括では付与しない（1 人ずつ変更する。必要な場合は再認証を求める）
+                const owner = r.isOwner
                 return (
-                  <DropdownMenuItem key={r.id} disabled={!a.allowed} onClick={() => setBulkRole({ snapshot: operations.capture(), role: r })} data-testid={`${idPrefix}-bulk-role-${r.id}`}>
+                  <DropdownMenuItem
+                    key={r.id}
+                    disabled={!a.allowed || owner}
+                    onClick={() => setBulkRole({ snapshot: operations.capture(), role: r })}
+                    data-testid={`${idPrefix}-bulk-role-${r.id}`}
+                  >
                     {r.name}
+                    {owner && <span className="text-caption text-muted-foreground">（1 人ずつ変更してください）</span>}
                   </DropdownMenuItem>
                 )
               })}
