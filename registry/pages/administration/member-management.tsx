@@ -415,7 +415,8 @@ function MemberList<P extends string, F extends string, R extends string>({
       const unknownIds = new Set(summary.unknown.map((i) => i.id))
       action.resolveUnknown(results.filter((r) => unknownIds.has(r.id)), { from })
     } catch {
-      // 照会できなかった：不明のまま残す
+      // 照会できなかった：不明のまま残し、知らせる
+      operations.announce("alert", "一括の変更の状態を確認できませんでした。時間をおいて、もう一度確認してください。")
     } finally {
       setCheckingBulk(false)
     }
@@ -477,7 +478,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
-            focusAfter(() => searchRef.current)
+            focusAfter(() => searchRef.current, () => !root.current?.querySelector(`[data-row-id="${c.item.id}"]`))
           },
           onApplied: afterChange,
         },
@@ -496,8 +497,8 @@ function MemberList<P extends string, F extends string, R extends string>({
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
-            // 行と Sheet がなくなる。フォーカスを、一覧の起点（検索欄）へ移す
-            focusAfter(() => searchRef.current)
+            // 行と Sheet がなくなる。行が一覧から消えた後に、フォーカスを一覧の起点（検索欄）へ移す
+            focusAfter(() => searchRef.current, () => !root.current?.querySelector(`[data-row-id="${c.item.id}"]`))
           },
           onApplied: afterChange,
         },
@@ -514,7 +515,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         onSucceeded: () => {
           afterChange()
           // 押したボタンは、反対の操作のボタンに入れ替わる。入れ替わった後のボタンへフォーカスを移す
-          focusAfter(() => document.querySelector<HTMLElement>(`[data-testid="${idPrefix}-sheet-${c.kind === "deactivate" ? "reactivate" : "deactivate"}"]`))
+          focusAfter(() => document.querySelector<HTMLElement>(`[data-sheet-action="${c.kind === "deactivate" ? "reactivate" : "deactivate"}"]`))
         },
         onApplied: afterChange,
       },
@@ -526,16 +527,19 @@ function MemberList<P extends string, F extends string, R extends string>({
    * 操作の後に、押した要素がなくなった場合のフォーカスの移動先。利用者が自分でフォーカスを移した場合は奪わない。
    * 一覧の取得し直しを待つため、移動先が描画されるまで、フレームごとに確かめる
    */
-  const focusAfter = (target: () => HTMLElement | null) => {
-    // 呼んだ時点でフォーカスしていた要素（押したボタン、閉じる途中の Dialog のボタン）。これ以外の要素へ、利用者がフォーカスを移したら止める
+  const focusAfter = (target: () => HTMLElement | null, replaced?: () => boolean) => {
+    // 呼んだ時点でフォーカスしていた要素（押したボタン、閉じる途中の Dialog のボタン）
     const start = document.activeElement
     let frames = 0
     const tick = () => {
-      // 押した要素がなくなり、フォーカスが body か、閉じる途中の Dialog・Sheet の枠に残っている場合だけ移す
       const active = document.activeElement as HTMLElement | null
+      // フォーカスが、押した要素、body、閉じる途中の Dialog・Sheet、なくなる行（Dialog と Sheet が閉じたときに戻した先）にある間は、
+      // この操作の続きとして扱う。それ以外の要素へ利用者が移した場合は、奪わない
       const lost = !active || active === document.body || !document.contains(active) || active.matches("[role=dialog],[role=alertdialog]")
-      if (!lost && active !== start) return
-      const el = lost ? target() : null
+      const ours = lost || active === start || (replaced !== undefined && !replaced() && active.closest("[data-row-id]") !== null)
+      if (!ours) return
+      const done = replaced ? replaced() : true
+      const el = done && (lost || active === start || active.closest("[data-row-id]")) ? target() : null
       if (el) el.focus()
       // 認可の再確認と一覧の取得し直しを待つ（最大でおよそ 3 秒。それより後は、利用者の操作を優先して動かさない）
       else if (frames++ < 180) requestAnimationFrame(tick)
@@ -705,8 +709,9 @@ function MemberList<P extends string, F extends string, R extends string>({
   const bar = bulkEnabled && selection.hasSelection && (
     <DataTableSelectionBar
       className="min-w-0"
-      disabled={locked || !manage.allowed}
-      disabledReason={manageReason ?? (members.refreshFailed ? "再取得するまで操作できません" : undefined)}
+      // 結果が不明の一括の変更を照会している間は、新しい一括の変更を始めない（照会の結果を、別の実行の結果に反映しないため）
+      disabled={locked || !manage.allowed || checkingBulk}
+      disabledReason={manageReason ?? (checkingBulk ? "状態を確認しています" : members.refreshFailed ? "再取得するまで操作できません" : undefined)}
       selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
       hiddenCount={selection.hiddenCount ?? 0}
       onClearSelection={selection.clear}
@@ -791,7 +796,7 @@ function MemberList<P extends string, F extends string, R extends string>({
               getItemLabel={labelOf}
               onRetryFailed={() => void action.retryFailed()}
               onCheckLatest={() => void checkBulk()}
-              retrying={running || checkingBulk}
+              retrying={running}
               onDismiss={() => {
                 action.dismiss()
                 searchRef.current?.focus()
@@ -878,6 +883,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         impact={currentImpact}
         impactStatus={impact.status}
         busy={operations.busy !== null}
+        operations={operations}
         formatDay={formatDay}
         handlers={handlers}
         rolesReady={rolesReady}
@@ -924,14 +930,20 @@ function MemberList<P extends string, F extends string, R extends string>({
             const result = await submit()
             // 結果が不明：Dialog を閉じずに知らせ、もう一度変更するボタンを置かない（状態を確認するまで）
             if (result?.outcome === "unknown") return "unknown"
-            // 再認証の後の続き（もう一度再認証が必要な場合も同じ続き）。Dialog は開いたままで、結果は一覧の上にも示す
+            // 再認証の後の続き（もう一度再認証が必要な場合も同じ続き）。再認証へ進むときに Dialog を閉じるため、続きの結果
+            // （結果不明の「状態を確認」、拒否の理由）は、一覧の上に示す（モーダルの Dialog の後ろに隠れない）
             const retry = () => {
               void submit().then((r) => {
                 const m = handleRejection("ロールの変更", r, retry)
-                if (m) operations.announce("alert", m)
+                if (m) operations.announce("alert", r?.outcome === "rejected" && (r.reason === "conflict" || r.reason === "not-found") ? `${m} 最新の一覧で確かめてから、もう一度操作してください。` : m)
               })
             }
             const message = handleRejection("ロールの変更", result, retry)
+            if (message === null && result?.outcome === "rejected") {
+              // 再認証へ進む：ロールの変更の Dialog を閉じる（確定は済んでいる。続きは再認証の後に送る）
+              setRoleChange(null)
+              return null
+            }
             if (message && result?.outcome === "rejected" && (result.reason === "conflict" || result.reason === "not-found")) {
               // Dialog は古い版を持つため閉じ、一覧の上に理由を示す（一覧は取得し直している）
               setRoleChange(null)
@@ -1105,13 +1117,13 @@ function BulkRoleImpact<P extends string, R extends string>({
         const from = roles.find((r) => r.id === roleId)
         const { added, removed } = from ? diffPermissions(from.permissions, next.permissions) : { added: [], removed: [] }
         return (
-          <section key={roleId || "unknown"} className="flex flex-col gap-2" aria-label={`${from?.name ?? "不明なロール"}から${next.name}`}>
+          <div key={roleId || "unknown"} className="flex flex-col gap-2">
             <p className="font-medium [word-break:auto-phrase]">
               {from?.name ?? "現在のロールを確認できない人"}から{next.name}（{members.map(labelOf).join("、")}）
             </p>
             {from && from.id !== next.id && <PermissionChanges catalog={catalog} added={added} removed={removed} />}
             {from && from.id === next.id && <p className="text-muted-foreground">すでに{next.name}です</p>}
-          </section>
+          </div>
         )
       })}
     </div>
@@ -1236,6 +1248,7 @@ function MemberDetailSheet({
   impact,
   impactStatus,
   busy,
+  operations,
   formatDay,
   handlers,
   rolesReady,
@@ -1255,6 +1268,11 @@ function MemberDetailSheet({
   impactStatus: string
   /** 変更の操作を実行している（重ねて送らない） */
   busy: boolean
+  /**
+   * 変更の結果（結果が不明の照会、拒否の理由）。Sheet が一覧を覆う狭い画面でも見えるよう、Sheet の中にも示す
+   * （読み上げは、一覧の上の Live Region が行う。ここは見た目の表示だけ）
+   */
+  operations: AdminOperations
   formatDay: (ms: number) => string
   handlers: RowHandlers
   rolesReady: boolean
@@ -1269,6 +1287,7 @@ function MemberDetailSheet({
   const reason =
     manageReason ??
     (locked ? "一覧を取得し直すまで操作できません" : null) ??
+    (busy ? "処理が終わるまで操作できません" : null) ??
     (lastOwner ? "この組織の最後の所有者です。組織には所有者が 1 人以上必要なため、ロールの変更、利用の停止、組織からの除外はできません。先に、ほかのメンバーを所有者にしてください。" : null) ??
     (item?.kind === "member" && item.status !== "active" ? "利用を再開すると、ロールを変更できます。" : null)
   return (
@@ -1286,6 +1305,25 @@ function MemberDetailSheet({
               <SheetDescription className="[overflow-wrap:anywhere]">{item.kind === "member" ? item.email : item.status === "invited" ? "招待中のメールアドレス" : "期限が切れた招待"}</SheetDescription>
             </SheetHeader>
             <SheetBody className="flex flex-col gap-8">
+              {(operations.unknown || operations.notice?.tone === "alert") && (
+                <div className="flex flex-col gap-3" data-testid={`${idPrefix}-sheet-status`}>
+                  {operations.unknown && (
+                    <Alert variant="warning">
+                      <AlertTitle className="[word-break:auto-phrase]">{operations.unknown.label}が完了したかを確認できていません</AlertTitle>
+                      <AlertAction>
+                        <Button size="sm" variant="secondary" onClick={() => void operations.check()} loading={operations.checking}>
+                          状態を確認
+                        </Button>
+                      </AlertAction>
+                    </Alert>
+                  )}
+                  {operations.notice?.tone === "alert" && (
+                    <p className="text-ui text-destructive [word-break:auto-phrase]" aria-hidden="true">
+                      {operations.notice.text}
+                    </p>
+                  )}
+                </div>
+              )}
               <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 text-ui" data-testid={`${idPrefix}-sheet-details`}>
                 <dt className="text-muted-foreground">ロール</dt>
                 <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -1354,11 +1392,11 @@ function MemberDetailSheet({
                       ロールを変更
                     </Button>
                     {item.status === "active" ? (
-                      <Button variant="secondary" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-testid={`${idPrefix}-sheet-deactivate`}>
+                      <Button variant="secondary" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-sheet-action="deactivate" data-testid={`${idPrefix}-sheet-deactivate`}>
                         利用を停止
                       </Button>
                     ) : (
-                      <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-testid={`${idPrefix}-sheet-reactivate`}>
+                      <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-sheet-action="reactivate" data-testid={`${idPrefix}-sheet-reactivate`}>
                         利用を再開
                       </Button>
                     )}

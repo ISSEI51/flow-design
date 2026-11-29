@@ -192,8 +192,9 @@ export function RoleManagement<P extends string, F extends string, R extends str
     guard.confirmNavigation(() => select(next))
   }
 
-  const [reauth, setReauth] = React.useState<{ scope: string; action: string; retry: () => void } | null>(null)
-  const reauthNow = reauth?.scope === scopeKey ? reauth : null
+  // 再認証の Dialog の状態は、開いたときのスコープと世代と組で持つ（A → B → A で、最初の A の Dialog を戻さない）
+  const [reauth, setReauth] = React.useState<{ snapshot: ScopeSnapshot; action: string; retry: () => void } | null>(null)
+  const reauthNow = reauth && operations.isCurrent(reauth.snapshot) ? reauth : null
 
   const showList = !mobile || (selection.roleId === null && selection.mode !== "new")
   const showDetail = !mobile || selection.roleId !== null || selection.mode === "new"
@@ -324,9 +325,24 @@ export function RoleManagement<P extends string, F extends string, R extends str
                       select({ roleId: null, mode: "view" })
                     }}
                     onReload={roles.reload}
-                    allowedNow={() => decideAccess(access.latest(), requirement).allowed && operations.blockedReason === null}
+                    restrictedNow={() => {
+                      if (operations.blockedReason) return operations.blockedReason
+                      const d = decideAccess(access.latest(), requirement)
+                      return d.allowed ? null : `${restrictionText(d.reason, { permission: label, feature: () => "ロールの作成と変更" })}。`
+                    }}
                     // 再認証の後の続きも、実行の直前に最新の認可で判断し直す
-                    onReauthenticateNeeded={(action, retry) => setReauth({ scope: scopeKey, action, retry: () => decideAccess(access.latest(), requirement).allowed && retry() })}
+                    onReauthenticateNeeded={(action, retry) => {
+                      const snapshot = operations.capture()
+                      setReauth({
+                        snapshot,
+                        action,
+                        retry: () => {
+                          const d = decideAccess(access.latest(), requirement)
+                          if (d.allowed) retry()
+                          else operations.announce("alert", `${restrictionText(d.reason, { permission: label, feature: () => "ロールの作成と変更" })}。`)
+                        },
+                      })
+                    }}
                     idPrefix={idPrefix}
                   />
                 )}
@@ -415,8 +431,8 @@ function RoleList<P extends string, R extends string>({
 
 type DetailProps<P extends string, F extends string, R extends string> = RoleManagementProps<P, F, R> & {
   concealed?: boolean
-  /** 実行の直前の、最新の認可での判断 */
-  allowedNow: () => boolean
+  /** 実行の直前の、最新の認可での判断。許可されない場合は理由の文（許可される場合は null） */
+  restrictedNow: () => string | null
   role: RoleItem<P, R>
   roles: readonly RoleItem<P, R>[]
   editing: boolean
@@ -534,7 +550,8 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
           onClose={() => setDeleting(false)}
           onConfirm={async (reassignTo) => {
             // 実行の直前に、最新の認可で判断し直す
-            if (!props.allowedNow()) return { error: "最新の権限では、ロールを削除できません。" }
+            const reason = props.restrictedNow()
+            if (reason) return { error: reason }
             const from = deletingFrom
             const run = () =>
               operations.run(

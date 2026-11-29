@@ -123,7 +123,7 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
           // 処理されていた：対象ごとの結果を返す（現在の認可で結果を返せない場合は、不明のまま残す）
           const batch = status.value
           if (!batch || batch.outcome !== "batch") return []
-          return batch.items.flatMap((i) => (i.outcome === "unknown" ? [] : [{ id: i.id, outcome: i.outcome, ...(i.message ? { message: i.message } : {}), retryable: false }]))
+          return batch.items.flatMap((i) => (i.outcome === "unknown" ? [] : [{ id: i.id, outcome: i.outcome, ...(i.message ? { message: i.message } : {}), retryable: i.retryable ?? false }]))
         },
         deactivate: (input) => run("members.deactivate", input, (operationId) => backend.api.members.deactivate(scope, input, { operationId })),
         reactivate: (input) => run("members.reactivate", input, (operationId) => backend.api.members.reactivate(scope, input, { operationId })),

@@ -413,6 +413,35 @@ test.describe("member management", () => {
     await expect(row(page, "高橋 健")).toContainText("営業リーダー")
   })
 
+  test("a bulk change that did not arrive is resent with the same operation id after checking", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.bulk-change-role", "network-before"))
+    await row(page, "高橋 健").getByRole("checkbox").check()
+    await row(page, "田中 美咲").getByRole("checkbox").check()
+    await page.getByTestId("members-bulk-role").click()
+    await page.getByTestId("members-bulk-role-rol_hq_member").click()
+    await page.getByTestId("members-bulk-confirm").getByRole("button", { name: "2人のロールを変更" }).click()
+    const result = page.getByTestId("members-bulk-result")
+    await result.getByRole("button", { name: "状態を確認" }).click()
+    // 届いていなかった：再試行できる失敗にする
+    await expect(result).toContainText("届いていませんでした")
+    await result.getByRole("button", { name: /再試行/ }).click()
+    await expect(row(page, "田中 美咲")).toContainText("メンバー")
+    const ids = await page.evaluate(() => window.__fdReference!.control.requests("members.bulk-change-role").map((r) => r.operationId))
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).toBe(ids[1])
+  })
+
+  test("a conflict from the sheet is shown inside the sheet as well", async ({ page }) => {
+    await open(page)
+    await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲", exact: true }).click()
+    await page.getByTestId("members-sheet-deactivate").click()
+    await page.evaluate(() => window.__fdReference!.control.setMemberStatus("ws_hq", "usr_tanaka", "deactivated"))
+    await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
+    await expect(page.getByTestId("members-sheet-status")).toContainText("ほかの場所で変更されていたため")
+    await expect(page.getByTestId("members-alert")).toContainText("ほかの場所で変更されていたため")
+  })
+
   test("offline blocks changes with a reason", async ({ page, context }) => {
     await open(page)
     // サービスに届かない（模擬）：疎通を確かめている間は「確認していない」として、変更を止める
@@ -504,9 +533,13 @@ test.describe("member management", () => {
       await c.release({ seq: held[held.length - 1].seq })
       await c.release()
     })
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBe(0)
+    // 古い応答（閲覧者）を描画した後の状態を確かめる（2 フレーム待ってから、管理者の表示のままであること）
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     await expect(page.getByTestId("members-list")).toBeVisible()
     await expect(page.getByTestId("members-invite")).toBeVisible()
     await expect(page.getByRole("button", { name: "高橋 健の操作" })).toBeVisible()
+    expect(await page.getByRole("button", { name: /の操作$/ }).count()).toBeGreaterThan(0)
   })
 })
 

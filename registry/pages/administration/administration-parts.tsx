@@ -516,9 +516,9 @@ export function useAdminOperations(scopeKey: string) {
       try {
         result = await exec()
       } catch {
-        // 製品の実装が例外を投げた（AdminResult の契約の外）。処理されたかを確かめる手段がないため、送り直さずに知らせる
-        if (guard.isLatest(ticket)) announce("alert", `${label}を行えたかを確かめられませんでした。最新の状態を確かめてください。`)
-        return null
+        // 製品の実装が例外を投げた（AdminResult の契約の外）。処理されたかわからないため、結果が不明として扱い、ほかの変更を止める。
+        // 照会の手段がないため、「状態を確認」は確認できなかったと示す（送り直させない。製品は AdminResult を返す必要がある）
+        result = { outcome: "unknown", check: () => Promise.reject(new Error("照会の手段がありません")) }
       }
       if (!guard.isLatest(ticket)) return null
       if (result.outcome === "succeeded") {
