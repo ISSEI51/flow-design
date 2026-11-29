@@ -182,7 +182,9 @@ function OverviewLoaded({
   })
 
   const label = (extra: string[] = []) => (d: { applied: { range: { from: string; to: string } | null; filters: Filters } } | undefined) => conditionsLabel(d?.applied, fields, extra)
-  const noTarget = { title: "選んだ区分は、ページ全体の条件と重なりません", description: "対象がないため、集計していません。内訳の選択を解除してください。", retry: false }
+  // 指標ごとの領域は、表示中の結果の指標の名前も示す（指標を変えた直後の再取得の間に、前の指標の値であることがわかる）
+  const metricLabel = (d: { applied: { range: { from: string; to: string } | null; filters: Filters }; metric: MetricId } | undefined) => conditionsLabel(d?.applied, fields, d ? [metricSpec(d.metric).label] : [])
+  const noTarget = { title: "選んだ区分は、ページ全体の条件と重なりません", description: "対象がないため、集計していません。内訳の選択を解除してください。", retry: false, kind: "restricted" as const }
   const trendRegion =
     trendScope.status === "conflict"
       ? staticRegion<OverviewTrendData<MetricId, Filters>>({ kind: "error", failure: noTarget })
@@ -191,10 +193,10 @@ function OverviewLoaded({
   const detailsRegion = verifying
     ? toRegion(details, "明細を取得できませんでした", label(), verifying)
     : !canDrill
-    ? staticRegion<OverviewDetailsData<MetricId, Filters, DetailRow>>({ kind: "error", failure: { title: "明細を表示する権限がありません", description: "集計の値は表示しています。明細が必要な場合は、組織の管理者に顧客の閲覧の権限を依頼してください。", retry: false } })
+    ? staticRegion<OverviewDetailsData<MetricId, Filters, DetailRow>>({ kind: "error", failure: { title: "明細を表示する権限がありません", description: "集計の値は表示しています。明細が必要な場合は、組織の管理者に顧客の閲覧の権限を依頼してください。", retry: false, kind: "restricted" } })
     : detailScope.status === "conflict"
       ? staticRegion<OverviewDetailsData<MetricId, Filters, DetailRow>>({ kind: "error", failure: noTarget })
-      : toRegion(details, "明細を取得できませんでした", label(), verifying)
+      : toRegion(details, "明細を取得できませんでした", metricLabel, verifying)
   const columns: DetailColumn<DetailRow>[] = useMemo(() => detailColumnsFor(metric), [metric])
 
   return (
@@ -215,10 +217,11 @@ function OverviewLoaded({
       onDimensionChange={(d) => setExtras({ dimension: d })}
       view={view}
       onViewChange={(v) => setExtras({ view: v })}
-      crossFilter={cross}
+      // 認可を確認できていない間は、選んだ区分の名前（担当者の氏名を含む）を示さない
+      crossFilter={verifying && cross.selection ? { ...cross, selection: { ...cross.selection, label: "（権限を確認しています）" } } : cross}
       summary={toRegion(summary, "主要な指標を取得できませんでした", label(), verifying)}
       trend={trendRegion}
-      breakdown={toRegion(breakdown, "内訳を取得できませんでした", label(), verifying)}
+      breakdown={toRegion(breakdown, "内訳を取得できませんでした", metricLabel, verifying)}
       details={detailsRegion}
       detailColumns={columns}
       detailRowKey={(r) => r.key}

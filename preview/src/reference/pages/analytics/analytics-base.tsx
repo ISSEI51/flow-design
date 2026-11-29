@@ -164,7 +164,7 @@ type BrowseLike<T> = { status: RegionState<T>["status"]; data: T | undefined; er
  */
 export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data: T | undefined) => ReactNode, verifying: Verifying): RegionState<T> {
   // 再確認に失敗した間は、読み込み中ではなく、確認できていないことを示す（再確認の操作は、画面の上部に置く）
-  if (verifying === "stale") return { status: "error", data: undefined, reload: r.reload, failure: { title: "最新の権限を確認できるまで、表示しません", retry: false, kind: "restricted" } }
+  if (verifying === "stale") return { status: "error", data: undefined, reload: r.reload, failure: { title: "権限を確認できるまで、表示しません", retry: false, kind: "restricted" } }
   if (verifying) return { status: "loading", data: undefined, reload: r.reload }
   return {
     status: r.status,
@@ -176,6 +176,6 @@ export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data
 }
 
 /** 取得しない領域（権限がない、対象がない）の状態 */
-export function staticRegion<T>(state: { kind: "error"; failure: NonNullable<RegionState<T>["failure"]> } | { kind: "ready"; data: T }): RegionState<T> {
+export function staticRegion<T>(state: { kind: "error"; failure: NonNullable<RegionState<T>["failure"]> & { kind: "error" | "restricted" } } | { kind: "ready"; data: T }): RegionState<T> {
   return state.kind === "error" ? { status: "error", data: undefined, reload: () => {}, failure: state.failure } : { status: "ready", data: state.data, reload: () => {} }
 }

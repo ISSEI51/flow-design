@@ -77,8 +77,8 @@ export type DimensionChoices = { regions: { value: string; label: string }[]; ow
  * 組織のデータが 1 つの地域だけの場合は、地域を選べなくし、理由を示す
  */
 export function filterFields(choices: DimensionChoices, verifying: false | "pending" | "stale" = false): AnalyticsFilterField<keyof Filters & string>[] {
-  // 認可を確認できていない間は、担当者の氏名（取得した選択肢）を示さない
-  const ownerHidden = verifying ? "権限を確認しています" : null
+  // 認可を確認できていない間は、担当者の氏名（取得した選択肢）を示さない。適用中の条件の表示も、氏名と ID の代わりの文にする
+  const ownerHidden = verifying === "stale" ? "権限を確認できていません" : verifying ? "権限を確認しています" : null
   return [
     { key: "plans", label: "プラン", options: referencePlans.map((p) => ({ value: p.id, label: p.name })), placement: "primary" },
     {
@@ -89,7 +89,7 @@ export function filterFields(choices: DimensionChoices, verifying: false | "pend
       disabledReason: choices.regions.length <= 1 ? `この組織のデータは${choices.regions[0]?.label ?? "1 つの地域"}だけです` : null,
     },
     { key: "terms", label: "契約期間", options: contractTerms.map((t) => ({ value: t, label: termLabels[t] })), placement: "more" },
-    { key: "ownerIds", label: "担当者", options: ownerHidden ? [] : choices.owners, placement: "more", disabledReason: ownerHidden },
+    { key: "ownerIds", label: "担当者", options: ownerHidden ? choices.owners.map((o) => ({ value: o.value, label: `（${ownerHidden}）` })) : choices.owners, placement: "more", disabledReason: ownerHidden },
   ]
 }
 
@@ -107,11 +107,15 @@ export function initialQueryFrom(params: AnalysisParams, choices: DimensionChoic
   const knownRegions = new Set(choices.regions.map((r) => r.value))
   // データが 1 つの地域だけの組織では、その地域の条件は「制限なし」と同じ（選べない項目に、解除できない条件を残さない）
   const regions = choices.regions.length <= 1 ? [] : (params.regions ?? []).filter((r) => knownRegions.has(r))
-  const dropped = [
+  const droppedData = [
     ...(params.ownerIds ?? []).filter((o) => !known.has(o)).map(() => "担当者"),
     ...(params.regions ?? []).filter((r) => !knownRegions.has(r)).map((r) => regionLabels[r]),
-    ...(params.basis && !comparisonBasisFrom(params.basis) ? [`比較の方式「${comparisonBasisLabels[params.basis]}」`] : []),
   ]
+  const droppedBasis = params.basis && !comparisonBasisFrom(params.basis) ? comparisonBasisLabels[params.basis] : null
+  const notices = [
+    droppedData.length ? `この組織のデータにない条件（${[...new Set(droppedData)].join("、")}）を外しました。` : null,
+    droppedBasis ? `比較の方式「${droppedBasis}」は、この画面のデータ（日付の単位）では使えないため、既定の方式で比べています。` : null,
+  ].filter(Boolean)
   return {
     query: {
       ...(period ? { period } : {}),
@@ -120,7 +124,7 @@ export function initialQueryFrom(params: AnalysisParams, choices: DimensionChoic
       ...(params.granularity ? { granularity: params.granularity, granularityMode: "manual" as const } : {}),
       filters: { regions: regions as Region[], plans: params.plans ?? [], terms: params.terms ?? [], ownerIds: ownerIds as Filters["ownerIds"] },
     },
-    notice: dropped.length ? `この画面で使えない条件（${[...new Set(dropped)].join("、")}）を外しました。` : null,
+    notice: notices.length ? notices.join("") : null,
   }
 }
 

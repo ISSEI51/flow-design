@@ -7,7 +7,8 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbP
 import { Button } from "@/components/ui/button"
 import { DataTableSearch } from "@/components/ui/data-table"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { DataRegionError } from "@/patterns/data-states"
+import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
+import { Skeleton } from "@/components/ui/skeleton"
 import { AnalysisRegion } from "@/patterns/analysis-region"
 import type { AnalysisPosition } from "@/patterns/drill-down"
 import { getRecordNeighbors } from "@/patterns/list-detail"
@@ -120,6 +121,20 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   React.useLayoutEffect(() => {
     if (open.key !== null) lastOpen.current = open.key
   }, [open.key])
+  // 開いている明細の内容が外れたとき（認可の再確認、取得の失敗）、その中にあったフォーカスを、Sheet の見出しへ移す
+  // （body に残さない。利用者が Sheet の外へ移したフォーカスは動かさない）
+  const sheetTitle = React.useRef<HTMLHeadingElement>(null)
+  const hasRow = openRow !== null
+  React.useEffect(() => {
+    if (hasRow || open.key === null) return
+    const active = document.activeElement
+    if (active && active !== document.body && active.isConnected) return
+    sheetTitle.current?.focus()
+  }, [hasRow, open.key])
+  const clearSearch = () => {
+    search.onChange("")
+    requestAnimationFrame(() => root.current?.querySelector<HTMLInputElement>('[data-slot="drill-search"] input')?.focus())
+  }
   const finalFocus = () => {
     const key = lastOpen.current
     const row = key ? root.current?.querySelector<HTMLElement>(`[data-drill-origin="row:${CSS.escape(key)}"]`) : null
@@ -170,6 +185,12 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
         </PageHeader>
 
         {notice}
+        {/* 検索欄は、明細の領域の外に置く（取得の失敗、認可の再確認の間も、入力とフォーカスを失わない）。対象がない場合は置かない */}
+        {!data?.conflict && (
+          <div role="search" aria-label="明細の検索" className="max-w-xl" data-slot="drill-search">
+            <DataTableSearch value={search.value} onValueChange={search.onChange} label={search.label} placeholder={search.placeholder} data-testid="drill-search" />
+          </div>
+        )}
         <AnalysisRegion
           title={<span ref={tableTitle} tabIndex={-1} className="outline-none">{metric.detailUnit}の一覧</span>}
           status={result.status}
@@ -178,10 +199,6 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
           data-testid="drill-results"
         >
           <div className="flex min-w-0 flex-col gap-4">
-            {/* 検索欄は、取得の状態（認可の再確認の間を含む）にかかわらず置いておく（入力とフォーカスを失わない） */}
-            <div role="search" aria-label="明細の検索" className="max-w-xl">
-              <DataTableSearch value={search.value} onValueChange={search.onChange} label={search.label} placeholder={search.placeholder} data-testid="drill-search" />
-            </div>
             {data?.conflict ? (
               <DataRegionError variant="warning" title="選んだ区分は、分析の絞り込みと重なりません" description="対象がないため、明細はありません。分析の画面で、絞り込みか区分を選び直してください。" data-testid="drill-conflict" />
             ) : (
@@ -203,6 +220,11 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
                     filtered={data.search !== ""}
                     empty="この条件で表示できる明細はありません"
                     noResults={`「${data.search}」に一致する明細はありません`}
+                    noResultsAction={
+                      <Button variant="outline" size="sm" onClick={clearSearch}>
+                        検索をクリア
+                      </Button>
+                    }
                     testId="drill-table"
                   />
                 </>
@@ -216,18 +238,27 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
       <Sheet mode="view" open={open.key !== null} onOpenChange={(o) => !o && open.onClose()}>
         <SheetContent size="default" finalFocus={finalFocus} data-testid="drill-sheet">
           <SheetHeader>
-            <SheetTitle>{openRow ? rowName(openRow) : data ? "明細が見つかりません" : "読み込み中"}</SheetTitle>
+            <SheetTitle ref={sheetTitle} tabIndex={-1} className="outline-none">
+              {openRow ? rowName(openRow) : data ? "明細が見つかりません" : result.status === "error" ? "明細を表示できません" : "読み込み中"}
+            </SheetTitle>
             <SheetDescription>{openRow && neighbors.position !== null ? `${metric.label}の明細の ${neighbors.position} / ${neighbors.total ?? rows.length} 件目` : `${metric.label}の明細`}</SheetDescription>
           </SheetHeader>
           <SheetBody>
             {openRow ? (
               renderDetail(openRow, leaveFromSheet(rowKey(openRow)))
+            ) : !data && result.status === "error" ? (
+              // 取得の失敗と、権限を確認できない場合：理由を示す（読み込み中と示し続けない。再試行は、明細の領域にある）
+              <p className="text-ui text-muted-foreground" data-testid="drill-sheet-unavailable">
+                {result.failure?.title ?? "明細を取得できませんでした"}
+              </p>
             ) : !data ? (
-              <div className="flex flex-col gap-3" aria-hidden="true" data-testid="drill-sheet-loading">
-                {Array.from({ length: 5 }, (_, i) => (
-                  <span key={i} data-slot="skeleton" className="block h-4 w-2/3 rounded-sm bg-border motion-safe:animate-pulse" />
-                ))}
-              </div>
+              <LoadingReveal loading data-testid="drill-sheet-loading">
+                <div className="flex flex-col gap-3" aria-hidden="true">
+                  {Array.from({ length: 5 }, (_, i) => (
+                    <Skeleton key={i} className="h-4 w-2/3" />
+                  ))}
+                </div>
+              </LoadingReveal>
             ) : (
               <p className="text-ui text-muted-foreground" data-testid="drill-sheet-missing">
                 この明細は、表示中の結果にありません。条件や検索に一致しなくなったか、削除された可能性があります。

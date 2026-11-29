@@ -54,7 +54,9 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
   test("an in-progress period is not compared as a change; an unavailable comparison is kept with its reason", async ({ page }) => {
     await open(page, "?route=analytics.comparison&period=this-month&comparison=previous-month")
     // 今日を含む期間は、集計の途中の値と比較期間の確定した値を比べることになる。増減の代わりに理由を示す
-    await expect(page.getByTestId("comparison-key-revenue")).toHaveText(/比較できません$/)
+    // 増減を示さず、比較期間の値だけを参考に示す
+    await expect(page.getByTestId("comparison-key-revenue")).toContainText("比較できません")
+    await expect(page.getByTestId("comparison-key-revenue")).not.toContainText("%")
     // 詳しい理由は 1 回だけ示す（開発者向けの文を示さない）。時点の指標も比べられないため、「時点の指標は〜を比べます」と示さない
     await expect(page.getByTestId("comparison-unfair")).toHaveText("今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。")
     await expect(page.getByTestId("comparison-periods")).not.toContainText("時点の指標は")

@@ -84,43 +84,38 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await expect(page).not.toHaveURL(/page=1/)
   })
 
-  test("the search waits until typing stops; IME composition does not search", async ({ page }) => {
+  test("IME composition does not search until the text is committed", async ({ page }) => {
     await open(page)
-    const requests = () => page.evaluate(() => window.__fdReference!.control.requests("analytics.details").length)
-    const before = await requests()
     const input = page.getByTestId("drill-search")
     await input.focus()
-    // 変換中の入力は、確定するまで適用しない
-    await page.evaluate(() => {
-      const el = document.querySelector<HTMLInputElement>('[data-testid="drill-search"]')!
-      el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }))
-    })
+    // 変換中の文字（「ぶ」）は、確定するまで適用しない。確定した文字（「物」）だけを検索する
+    await page.evaluate(() => document.querySelector('[data-testid="drill-search"]')!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })))
+    await page.keyboard.insertText("ぶ")
+    await input.selectText()
     await page.keyboard.insertText("物")
-    await expect.poll(requests).toBe(before)
-    await page.evaluate(() => {
-      const el = document.querySelector<HTMLInputElement>('[data-testid="drill-search"]')!
-      el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "物" }))
-    })
+    await page.evaluate(() => document.querySelector('[data-testid="drill-search"]')!.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "物" })))
     await expect(page.getByTestId("drill-population")).toContainText("「物」に一致した明細")
-    expect(await requests()).toBe(before + 1)
+    const searched = await page.evaluate(() => window.__fdReference!.control.requests("analytics.details").map((r) => JSON.stringify(r)))
+    expect(searched.some((r) => r.includes("ぶ"))).toBe(false)
   })
 
-  test("re-checking permissions keeps the search field, its focus and the open sheet", async ({ page }) => {
+  test("re-checking permissions keeps the search field and the open sheet; focus inside the sheet moves to its title", async ({ page }) => {
     await open(page)
+    await page.getByTestId("drill-search").fill("株")
+    await expect(page.getByTestId("drill-population")).toContainText("「株」に一致した明細")
     const first = rowsOf(page).first()
     const name = (await first.locator("td").first().textContent())!
     await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
-    await expect(page.getByTestId("drill-sheet").getByRole("heading", { name })).toBeVisible()
-    await page.getByTestId("drill-sheet").getByRole("button", { name: "閉じる" }).click()
-    // 閉じると、開いた行のボタンへフォーカスが戻る（閉じる動きが終わってから）
-    await expect(first.getByRole("button", { name: `${name}の詳細を開く` })).toBeFocused()
-    await page.getByTestId("drill-search").fill("株")
-    await expect(page.getByTestId("drill-search")).toBeFocused()
+    const sheet = page.getByTestId("drill-sheet")
+    await expect(sheet.getByRole("heading", { name })).toBeVisible()
+    await sheet.getByTestId("drill-open-customer").focus()
     await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
     // ほかのロールの変更（認可の版が進む）
     await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_viewer", ["analytics.view", "customers.view"]))
     await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "loading")
-    await expect(page.getByTestId("drill-search")).toBeFocused()
+    // Sheet は開いたまま。内容が外れたため、フォーカスは Sheet の見出しへ移る（body に残さない）
+    await expect(sheet).toBeVisible()
+    await expect(sheet.getByRole("heading", { name: "読み込み中" })).toBeFocused()
     await expect(page.getByTestId("drill-search")).toHaveValue("株")
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
@@ -128,7 +123,36 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
       await c.release({ kind: "access.get" })
     })
     await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "ready")
+    await expect(sheet.getByRole("heading", { name })).toBeVisible()
+    // 確認の後に、フォーカスを勝手に動かさない（見出しのまま）
+    await expect(sheet.getByRole("heading", { name })).toBeFocused()
+  })
+
+  test("a failed fetch keeps the search field and its focus; the open sheet says it cannot show the row", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failAlways("analytics.details", "unavailable"))
+    await page.getByTestId("drill-search").fill("株")
+    await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "error")
     await expect(page.getByTestId("drill-search")).toBeFocused()
+    await expect(page.getByTestId("drill-search")).toHaveValue("株")
+    // 開いている明細：取得に失敗したら、読み込み中と示し続けず、表示できないことを示す
+    await page.evaluate(() => window.__fdReference!.control.clearFailures())
+    await page.getByTestId("drill-search").fill("")
+    await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", /ready|error/)
+    await page.getByTestId("drill-results").getByRole("button", { name: "再試行" }).click()
+    await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "ready")
+    const first = rowsOf(page).first()
+    const name = (await first.locator("td").first().textContent())!
+    await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
+    await expect(page.getByTestId("drill-sheet").getByRole("heading", { name })).toBeVisible()
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failAlways("analytics.details", "unavailable")
+      // ほかの利用者の変更（業務データの版が進み、取得し直す）
+      c.setTarget("ws_hq", "revenue", "2026-09", 1)
+    })
+    await expect(page.getByTestId("drill-sheet-unavailable")).toBeVisible()
+    await expect(page.getByTestId("drill-sheet").getByRole("heading", { name: "明細を表示できません" })).toBeVisible()
   })
 
   test("opens a row in a sheet, goes to the customer, and comes back to the same search, page and row", async ({ page }) => {
@@ -177,6 +201,8 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await open(page, `${base}&members=standard`)
     await expect(page.getByTestId("drill-results")).toContainText("条件が正しくないため、集計できません")
     await expect(page.getByTestId("drill-table")).toHaveCount(0)
+    // 不正な条件は、取得の失敗（赤）ではなく、注意として示す
+    await expect(page.getByTestId("drill-results").locator("[data-slot=data-region-error]")).toHaveAttribute("data-variant", "warning")
   })
 
   test("a failure of the details keeps the way back; retry fetches again", async ({ page }) => {

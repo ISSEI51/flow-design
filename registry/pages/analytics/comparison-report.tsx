@@ -171,7 +171,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
-            <PeriodsLine summary={summary} analysis={analysis} context={context} />
+            <PeriodsLine summary={summary} context={context} />
             {/* 期間は上の行で示す（繰り返さない） */}
             <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" />
           </PageHeaderContent>
@@ -286,12 +286,13 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
 }
 
 /** 実際の現在の期間と比較期間（表示中の結果の期間）。見出しのすぐ下に、最初に示す */
-function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summary, analysis, context }: { summary: RegionState<ComparisonSummaryData<M, F>>; analysis: AnalysisController<F>; context: PeriodContext }) {
+function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summary, context }: { summary: RegionState<ComparisonSummaryData<M, F>>; context: PeriodContext }) {
   const data = summary.data
   const range = data?.applied.range
   if (!range) return null
   // 見出しの比較期間は、累積の指標と率の比較期間（時点の指標の「同じ時点」は、次の行で示す）
-  const cmp = data.rows.find((r) => r.comparison.status === "ready" && r.comparison.basis !== "point-in-time")?.comparison ?? analysis.comparison
+  // 表示中のデータの比較期間だけを使う（再取得の間に、現在の条件の比較期間を混ぜない）
+  const cmp = data.rows.find((r) => r.comparison.status !== "ready" || r.comparison.basis !== "point-in-time")?.comparison ?? data.rows[0]?.comparison ?? { status: "none" as const }
   const point = data.rows.find((r) => r.comparison.status === "ready" && r.comparison.basis === "point-in-time")?.comparison
   // 理由は、表示中のデータの期間（今日を含むか）で判断する（再取得の間も、表示している値と一致させる）
   const unfair = unfairNote({ cumulative: cmp, point: point ?? { status: "none" } }, includesToday(range, context))
@@ -339,42 +340,42 @@ function KeyDifferences<M extends string, F extends AnalyticsFilterValues>({ dat
   return (
     <div className="flex flex-col gap-6">
       {noComparison && <p className="text-ui text-muted-foreground">比較の対象を選ぶと、差を示します。</p>}
-    <MetricGroup>
-      {data.rows.map((r) => {
-        const m = metrics.find((x) => x.id === r.metric)
-        if (!m) return null
-        const ratio = m.format.style === "ratio"
-        const name = baselineName(r.comparison)
-        const format = pairFormat(m.format, r.current, r.baseline)
-        return (
-          <Metric
-            key={r.metric}
-            label={m.label}
-            size="secondary"
-            value={{ status: "ready", value: r.current }}
-            format={format}
-            comparison={
-              noComparison || r.comparison.status !== "ready" ? undefined : unfairReason(r.comparison) ? (
-                <Incomparable label={comparisonShort(r.comparison.mode)} data-testid={`comparison-key-${r.metric}`} />
-              ) : (
-                <ComparisonValue
-                  result={resultOf(r.current, r.baseline, r.comparison, ratio)}
-                  label={comparisonShort(r.comparison.mode)}
-                  baseline={name ? `${name} ${fmt(r.baseline, format)}` : undefined}
-                  direction={m.direction}
-                  kind={ratio ? "ratio" : "amount"}
-                  format={format}
-                  show={ratio ? "points" : "auto"}
-                  data-testid={`comparison-key-${r.metric}`}
-                />
-              )
-            }
-            note={m.kind === "point" ? "時点の値（期間の最終日）" : undefined}
-            data-testid={`comparison-metric-${r.metric}`}
-          />
-        )
-      })}
-    </MetricGroup>
+      <MetricGroup>
+        {data.rows.map((r) => {
+          const m = metrics.find((x) => x.id === r.metric)
+          if (!m) return null
+          const ratio = m.format.style === "ratio"
+          const name = baselineName(r.comparison)
+          const format = pairFormat(m.format, r.current, r.baseline)
+          return (
+            <Metric
+              key={r.metric}
+              label={m.label}
+              size="secondary"
+              value={{ status: "ready", value: r.current }}
+              format={format}
+              comparison={
+                noComparison || r.comparison.status !== "ready" ? undefined : unfairReason(r.comparison) ? (
+                  <Incomparable label={comparisonShort(r.comparison.mode)} baseline={name ? `（${name} ${fmt(r.baseline, format)}）` : undefined} data-testid={`comparison-key-${r.metric}`} />
+                ) : (
+                  <ComparisonValue
+                    result={resultOf(r.current, r.baseline, r.comparison, ratio)}
+                    label={comparisonShort(r.comparison.mode)}
+                    baseline={name ? `${name} ${fmt(r.baseline, format)}` : undefined}
+                    direction={m.direction}
+                    kind={ratio ? "ratio" : "amount"}
+                    format={format}
+                    show={ratio ? "points" : "auto"}
+                    data-testid={`comparison-key-${r.metric}`}
+                  />
+                )
+              }
+              note={m.kind === "point" ? "時点の値（期間の最終日）" : undefined}
+              data-testid={`comparison-metric-${r.metric}`}
+            />
+          )
+        })}
+      </MetricGroup>
     </div>
   )
 }
@@ -460,7 +461,7 @@ function BreakdownTable<M extends string, F extends AnalyticsFilterValues, D ext
           <TableRow>
             <TableHead>区分</TableHead>
             <TableHead align="right">現在</TableHead>
-            {name && <TableHead>差</TableHead>}
+            {name && <TableHead align="right">差</TableHead>}
             {name && <TableHead align="right">{name}</TableHead>}
             <TableHead>明細</TableHead>
           </TableRow>
@@ -477,7 +478,7 @@ function BreakdownTable<M extends string, F extends AnalyticsFilterValues, D ext
                   <ValueText value={r.current} format={format} />
                 </TableCell>
                 {name && (
-                  <TableCell className="min-w-36">
+                  <TableCell align="right" className="min-w-36">
                     <DiffCell current={r.current} baseline={r.baseline} comparison={data.comparison} spec={spec} label={`${name}との差`} />
                   </TableCell>
                 )}
@@ -571,7 +572,7 @@ function DetailedTable<M extends string, F extends AnalyticsFilterValues, D exte
           <TableRow>
             <TableHead>指標</TableHead>
             <TableHead align="right">現在</TableHead>
-            {!noComparison && <TableHead>差</TableHead>}
+            {!noComparison && <TableHead align="right">差</TableHead>}
             {!noComparison && <TableHead align="right">比較期間</TableHead>}
             {showTarget && <TableHead align="right">目標</TableHead>}
             {showTarget && <TableHead>目標との差</TableHead>}
@@ -597,7 +598,7 @@ function DetailedTable<M extends string, F extends AnalyticsFilterValues, D exte
                   <ValueText value={r.current} format={format} />
                 </TableCell>
                 {!noComparison && (
-                  <TableCell className="min-w-40" data-testid={`comparison-diff-${r.metric}`}>
+                  <TableCell align="right" className="min-w-40" data-testid={`comparison-diff-${r.metric}`}>
                     {cmp.status === "ready" ? <DiffCell current={r.current} baseline={r.baseline} comparison={cmp} spec={m} label="比較期間との差" /> : <TableNoValue label="比較期間がありません" />}
                   </TableCell>
                 )}

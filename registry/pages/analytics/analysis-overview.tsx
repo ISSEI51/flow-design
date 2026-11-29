@@ -339,72 +339,75 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
       }
       data-testid="overview-summary"
     >
-      <MetricGroup>
-        {metrics.map((m) => {
-          const value = st === "error" ? null : s?.values[m.id]
-          // 表示中の結果の比較期間（再取得の間も、表示している値の比較期間で示す）
-          const cmp = s ? (m.kind === "point" ? s.comparisons.point : s.comparisons.default) : analysis.comparison
-          const showCmp = cmp.status === "ready" && s?.baseline
-          const ratio = m.format.style === "ratio"
-          const baseline = showCmp ? (s!.baseline![m.id] ?? null) : null
-          const format = pairFormat(m.format, value, baseline)
-          const result = compareValues({
-            current: !s ? { status: "loading" } : { status: "ready", value: value ?? null },
-            baseline: showCmp ? { status: "ready", value: baseline } : undefined,
-            kind: ratio ? "ratio" : "amount",
-          })
-          const unfair = Boolean(unfairReason(cmp))
-          const range = s?.applied.range
-          const drill = range ? link({ metric: m.id, range, filters: s!.applied.filters, member: null }) : null
-          const base = s?.bases?.[m.id]
-          return (
-            <Metric
-              key={m.id}
-              label={m.label}
-              value={st === "error" ? { status: "unavailable" } : !s ? { status: "loading" } : { status: "ready", value: value ?? null }}
-              format={format}
-              definition={
-                <MetricDefinition label={m.label}>
-                  <p>
-                    {m.definition}
-                    {m.kind === "point" ? "（期間の最終日の値）" : ""}。
-                  </p>
-                  {m.baseLabel && base !== undefined && (
-                    <p className="tabular-nums">
-                      {m.baseLabel}：{fmt(base, m.baseFormat ?? {})}
+      {/* 取得できない（権限を確認できない場合を含む）間は、指標を並べない（理由は領域の見出しの下に 1 回だけ） */}
+      {!(st === "error" && !s) && (
+        <MetricGroup>
+          {metrics.map((m) => {
+            const value = st === "error" ? null : s?.values[m.id]
+            // 表示中の結果の比較期間（再取得の間も、表示している値の比較期間で示す）
+            const cmp = s ? (m.kind === "point" ? s.comparisons.point : s.comparisons.default) : analysis.comparison
+            const showCmp = cmp.status === "ready" && s?.baseline
+            const ratio = m.format.style === "ratio"
+            const baseline = showCmp ? (s!.baseline![m.id] ?? null) : null
+            const format = pairFormat(m.format, value, baseline)
+            const result = compareValues({
+              current: !s ? { status: "loading" } : { status: "ready", value: value ?? null },
+              baseline: showCmp ? { status: "ready", value: baseline } : undefined,
+              kind: ratio ? "ratio" : "amount",
+            })
+            const unfair = Boolean(unfairReason(cmp))
+            const range = s?.applied.range
+            const drill = range ? link({ metric: m.id, range, filters: s!.applied.filters, member: null }) : null
+            const base = s?.bases?.[m.id]
+            return (
+              <Metric
+                key={m.id}
+                label={m.label}
+                value={st === "error" ? { status: "unavailable" } : !s ? { status: "loading" } : { status: "ready", value: value ?? null }}
+                format={format}
+                definition={
+                  <MetricDefinition label={m.label}>
+                    <p>
+                      {m.definition}
+                      {m.kind === "point" ? "（期間の最終日の値）" : ""}。
                     </p>
-                  )}
-                </MetricDefinition>
-              }
-              comparison={
-                showCmp && cmp.status === "ready" && unfair ? (
-                  <Incomparable label={comparisonShort(cmp.mode)} data-testid={`overview-comparison-${m.id}`} />
-                ) : showCmp && cmp.status === "ready" ? (
-                  <ComparisonValue
-                    result={result}
-                    label={comparisonShort(cmp.mode)}
-                    baseline={`${baselineName(cmp) ?? ""} ${fmt(baseline, format)}`}
-                    direction={m.direction}
-                    kind={ratio ? "ratio" : "amount"}
-                    format={format}
-                    show={ratio ? "points" : "auto"}
-                    data-testid={`overview-comparison-${m.id}`}
-                  />
-                ) : undefined
-              }
-              note={showCmp && m.kind === "point" && cmp.status === "ready" ? `比較：${dateText(toDateString(cmp.range.to))}時点` : undefined}
-              action={
-                drill && (
-                  <DrillDownLink origin={`metric:${m.id}`} href={drill.href} onClick={drill.onClick} className="text-caption">
-                    <span className="sr-only">{m.label}の</span>明細を見る
-                  </DrillDownLink>
-                )
-              }
-              data-testid={`overview-metric-${m.id}`}
-            />
-          )
-        })}
-      </MetricGroup>
+                    {m.baseLabel && base !== undefined && (
+                      <p className="tabular-nums">
+                        {m.baseLabel}：{fmt(base, m.baseFormat ?? {})}
+                      </p>
+                    )}
+                  </MetricDefinition>
+                }
+                comparison={
+                  showCmp && cmp.status === "ready" && unfair ? (
+                    <Incomparable label={comparisonShort(cmp.mode)} baseline={`（${baselineName(cmp) ?? ""} ${fmt(baseline, format)}）`} data-testid={`overview-comparison-${m.id}`} />
+                  ) : showCmp && cmp.status === "ready" ? (
+                    <ComparisonValue
+                      result={result}
+                      label={comparisonShort(cmp.mode)}
+                      baseline={`${baselineName(cmp) ?? ""} ${fmt(baseline, format)}`}
+                      direction={m.direction}
+                      kind={ratio ? "ratio" : "amount"}
+                      format={format}
+                      show={ratio ? "points" : "auto"}
+                      data-testid={`overview-comparison-${m.id}`}
+                    />
+                  ) : undefined
+                }
+                note={showCmp && m.kind === "point" && cmp.status === "ready" ? `比較：${dateText(toDateString(cmp.range.to))}時点` : undefined}
+                action={
+                  drill && (
+                    <DrillDownLink origin={`metric:${m.id}`} href={drill.href} onClick={drill.onClick} className="text-caption">
+                      <span className="sr-only">{m.label}の</span>明細を見る
+                    </DrillDownLink>
+                  )
+                }
+                data-testid={`overview-metric-${m.id}`}
+              />
+            )
+          })}
+        </MetricGroup>
+      )}
       {comparisonLink && (
         <div className="mt-8">
           <DrillDownLink origin="summary:comparison" href={comparisonLink.href} onClick={comparisonLink.onClick} data-testid="overview-comparison-link">

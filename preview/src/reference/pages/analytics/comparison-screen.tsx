@@ -218,6 +218,8 @@ function ComparisonLoaded({
 
   const canDrill = can(access, ["analytics.view", "customers.view"])
   const label = (extra: string[] = []) => (d: { applied: { range: { from: string; to: string } | null; filters: Filters } } | undefined) => conditionsLabel(d?.applied, fields, extra)
+  // 指標ごとの領域は、表示中の結果の指標の名前も示す（指標を変えた直後の再取得の間に、前の指標の値であることがわかる）
+  const metricLabel = (d: { applied: { range: { from: string; to: string } | null; filters: Filters }; metric: MetricId } | undefined) => conditionsLabel(d?.applied, fields, d ? [metricSpec(d.metric).label] : [])
 
   return (
     <ComparisonReport<MetricId, Filters, MetricDimension>
@@ -239,8 +241,8 @@ function ComparisonLoaded({
       onViewChange={(v) => setExtras({ view: v })}
       target={{ enabled: targetOn, available: targetAvailable, reason: targetReason, onChange: (t) => setExtras({ target: t || undefined }) }}
       summary={toRegion(summary, "比較の値を取得できませんでした", label(), verifying)}
-      series={toRegion(series, "推移を取得できませんでした", (d) => conditionsLabel(d?.applied, fields, d ? [granularityLabels[d.granularity]] : []), verifying)}
-      breakdown={toRegion(breakdown, "分類別の差を取得できませんでした", label(), verifying)}
+      series={toRegion(series, "推移を取得できませんでした", (d) => conditionsLabel(d?.applied, fields, d ? [metricSpec(d.metric).label, granularityLabels[d.granularity]] : []), verifying)}
+      breakdown={toRegion(breakdown, "分類別の差を取得できませんでした", metricLabel, verifying)}
       bridge={metric === "mrr" ? toRegion(bridge, "増減の内訳を取得できませんでした", label(), verifying) : null}
       freshness={!verifying && summary.isCurrent && summary.data ? { asOf: summary.data.asOf, timeZone: base.context.timeZone } : null}
       notice={notice}

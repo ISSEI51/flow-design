@@ -234,7 +234,8 @@ function regionError(state: Pick<RegionState<unknown>, "status" | "failure" | "r
   const f = state.failure
   return {
     title: f?.title ?? fallback,
-    description: f?.description ?? "ほかの領域は表示しています。",
+    // 製品が失敗の内容を渡した場合は、その説明だけを示す（決まった文で補わない）
+    description: f ? f.description : "ほかの領域は表示しています。",
     onRetry: f && !f.retry ? undefined : state.reload,
     variant: f?.kind === "restricted" ? ("warning" as const) : ("destructive" as const),
   }

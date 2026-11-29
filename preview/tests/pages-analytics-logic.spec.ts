@@ -41,7 +41,7 @@ test.describe("analytics route conditions", () => {
     expect(r.query.comparisonCustom).toEqual({ from: "2025-10-01", to: "2025-10-31" })
     expect(r.query.granularityMode).toBe("manual")
     expect(r.query.filters).toEqual({ regions: ["kanto"], plans: [], terms: [], ownerIds: ["usr_sato"] })
-    expect(r.notice).toBe("この画面で使えない条件（担当者、九州・沖縄）を外しました。")
+    expect(r.notice).toBe("この組織のデータにない条件（担当者、九州・沖縄）を外しました。")
     // 固定の期間
     expect(initialQueryFrom({ from: "2026-01-01", to: "2026-03-31" }, choices).query.period).toEqual({ kind: "absolute", from: "2026-01-01", to: "2026-03-31" })
   })

@@ -235,6 +235,8 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     // 顧客の閲覧の権限を失う（ほかの管理者による変更）
     await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_viewer", ["analytics.view"]))
     await expect(page.getByTestId("overview-details")).toContainText("明細を表示する権限がありません")
+    // 権限の制限は、取得の失敗（赤）として示さない
+    await expect(page.getByTestId("overview-details").locator("[data-slot=data-region-error]")).toHaveAttribute("data-variant", "warning")
     await expect(page.getByTestId("overview-summary").getByRole("link", { name: /明細を見る/ })).toHaveCount(0)
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
     // 分析の閲覧の権限も失うと、画面を表示しない
@@ -245,7 +247,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
 
   test("conditions removed from the URL are announced, not silently widened; the comparison basis stays in the URL", async ({ page }) => {
     await open(page, "?route=analytics.overview&period=last-month&comparison=previous-month&basis=elapsed-days&ownerIds=usr_ghost")
-    await expect(page.getByTestId("analytics-notice")).toContainText("この画面で使えない条件（担当者）を外しました。")
+    await expect(page.getByTestId("analytics-notice")).toContainText("この組織のデータにない条件（担当者）を外しました。")
     // 外した値は URL にも残さない（共有した URL、組織の切り替えで、もう一度適用しない）
     await expect(page).not.toHaveURL(/ownerIds=/)
     await expect(page.getByTestId("analytics-conditions")).toContainText("同じ経過日数")
@@ -260,8 +262,9 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await open(page, "?route=analytics.overview&period=this-month&comparison=previous-month")
     await expect(page.getByTestId("overview-unfair")).toHaveText("今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。")
     // 指標ごとには理由を繰り返さない
-    await expect(page.getByTestId("overview-comparison-churned-customers")).toHaveText(/比較できません$/)
-    await expect(page.getByTestId("overview-comparison-mrr")).toHaveText(/比較できません$/)
+    await expect(page.getByTestId("overview-comparison-churned-customers")).toContainText("比較できません（前月")
+    await expect(page.getByTestId("overview-comparison-mrr")).toContainText("比較できません（前月")
+    await expect(page.getByTestId("overview-comparison-churned-customers")).not.toContainText("%")
     await expect(page.getByTestId("overview-summary")).not.toContainText("渡す")
     await open(page, "?route=analytics.overview&from=2022-12-01&to=2023-01-31&comparison=none")
     await expect(page.getByTestId("overview-out-of-range")).toBeVisible()
@@ -315,7 +318,10 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("analytics-access-stale")).toBeVisible()
     // 読み込み中ではなく、確認できていないことを示す（値は表示しない）
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "error")
-    await expect(page.getByTestId("overview-summary")).toContainText("最新の権限を確認できるまで、表示しません")
+    await expect(page.getByTestId("overview-summary")).toContainText("権限を確認できるまで、表示しません")
+    // 理由は上部の 1 か所。領域には決まった文（「ほかの領域は表示しています」）を加えず、指標を並べない
+    await expect(page.getByTestId("overview-summary")).not.toContainText("ほかの領域は表示しています")
+    await expect(page.getByTestId("overview-summary").locator("[data-slot=metric]")).toHaveCount(0)
     await page.getByTestId("analytics-access-stale").getByRole("button", { name: "権限を再確認" }).click()
     await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")

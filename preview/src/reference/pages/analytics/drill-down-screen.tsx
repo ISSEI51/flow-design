@@ -47,14 +47,17 @@ function DrillDownLoaded({
   // 検索：入力の値（searchInput）と、取得に使う値（search）を分ける。入力が 300ms 止まったら適用する（search-and-filter.md）
   const [searchInput, setSearchInput] = useState(record?.search ?? "")
   const [search, setSearch] = useState(record?.search ?? "")
+  const page = params.page
   useEffect(() => {
     if (searchInput === search) return
     const timer = setTimeout(() => {
       setSearch(searchInput)
-      if (params.page) replace({ page: undefined })
+      if (page) router.replaceParams(destination("analytics.drill-down", { ...params, page: undefined }))
     }, 300)
     return () => clearTimeout(timer)
-  })
+    // 入力の値が変わったときだけ、待ち時間を数え直す（取得の状態の変化などの描画では数え直さない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInput, search])
   const fields = useMemo(() => filterFields(base.choices, verifying), [base.choices, verifying])
   const columns = useMemo(() => detailColumnsFor(params.metric), [params.metric])
   const spec = metricSpec(params.metric)
@@ -145,7 +148,7 @@ function DrillDownLoaded({
       back={back}
       result={
         memberBroken
-          ? staticRegion<DrillDownResult<Row>>({ kind: "error", failure: { title: "条件が正しくないため、集計できません", description: "選んだ区分の指定が不完全です。分析の画面から開き直してください。", retry: false } })
+          ? staticRegion<DrillDownResult<Row>>({ kind: "error", failure: { title: "条件が正しくないため、集計できません", description: "選んだ区分の指定が不完全です。分析の画面から開き直してください。", retry: false, kind: "restricted" } })
           : // 表示中の結果の条件（取得に使った検索語）
             toRegion(result, "明細を取得できませんでした", (d) => conditionsLabel(d ? { range, filters: d.filters } : undefined, fields, d?.search ? [`検索：${d.search}`] : []), verifying)
       }

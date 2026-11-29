@@ -61,11 +61,12 @@ import {
 /**
  * 比較できない場合の表示（表のセルと指標）。理由は比較の条件の近くに 1 回だけ示し、ここでは繰り返さない（unfairNote）
  */
-function Incomparable({ label, className, ...props }: Omit<React.ComponentProps<"span">, "children"> & { label: React.ReactNode }) {
+function Incomparable({ label, baseline, className, ...props }: Omit<React.ComponentProps<"span">, "children"> & { label: React.ReactNode; /** 比較期間の値（参考。何と比べようとしたかを示す） */ baseline?: React.ReactNode }) {
   return (
-    <span data-slot="incomparable" className={cn("inline-flex items-baseline gap-x-2 text-ui text-muted-foreground", className)} {...props}>
+    <span data-slot="incomparable" className={cn("inline-flex flex-wrap items-baseline gap-x-2 text-ui text-muted-foreground", className)} {...props}>
       {label}
       <span>比較できません</span>
+      {baseline && <span className="tabular-nums">{baseline}</span>}
     </span>
   )
 }
@@ -166,7 +167,7 @@ function FilterPopover<F extends AnalyticsFilterValues>({
               <fieldset key={f.key} className="flex flex-col gap-1">
                 <legend className="mb-1 text-ui font-semibold">{f.label}</legend>
                 {f.disabledReason && <p className="text-caption text-muted-foreground">{f.disabledReason}</p>}
-                {f.options.map((o) => {
+                {!f.disabledReason && f.options.map((o) => {
                   const list = (draft.draft[f.key] ?? []) as string[]
                   return (
                     <label key={o.value} className="flex min-h-10 cursor-pointer items-center gap-3 text-ui">
@@ -334,6 +335,11 @@ function useLeaveLink({ root, onLeave, scrollElement }: { root: React.RefObject<
     (link: LinkProps, origin?: () => Element | null): LinkProps => ({
       href: link.href,
       onClick: (event) => {
+        // 新しいタブで開く操作（修飾キー、中ボタン）は、この画面を離れないため、位置を記録しない
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+          link.onClick(event)
+          return
+        }
         const scroller = scrollRef.current?.() ?? (event.currentTarget.ownerDocument.scrollingElement as HTMLElement | null)
         leaveRef.current?.(captureAnalysisPosition({ scrollElement: scroller, origin: origin?.() ?? event.currentTarget, root: root.current }))
         link.onClick(event)
@@ -384,6 +390,7 @@ function DetailTable<R extends RowData, S extends string>({
   page,
   empty,
   noResults,
+  noResultsAction,
   filtered = false,
   testId,
 }: {
@@ -401,6 +408,8 @@ function DetailTable<R extends RowData, S extends string>({
   /** 0 件のときの文（Data Table の DataTableMessage）。filtered が true（検索などの適用中）なら noResults */
   empty?: string
   noResults?: string
+  /** 0 件のときの次の操作（「検索をクリア」など） */
+  noResultsAction?: React.ReactNode
   filtered?: boolean
   testId?: string
 }) {
@@ -473,7 +482,7 @@ function DetailTable<R extends RowData, S extends string>({
           activeRowId={activeKey ?? null}
           filtered={filtered}
           empty={<DataTableMessage title={empty ?? "この条件で表示できる明細はありません"} />}
-          noResults={<DataTableMessage title={noResults ?? "条件に一致する明細はありません"} />}
+          noResults={<DataTableMessage title={noResults ?? "条件に一致する明細はありません"} action={noResultsAction} />}
         />
       </TableScrollArea>
       {page && <DataTablePagination table={table} pageSizeOptions={page.sizeOptions} disabled={status !== "ready"} />}
@@ -663,6 +672,7 @@ function TrendChart({
   const lineNotes = [
     progressIndex >= 0 ? "今日を含む区間は、集計の途中の値です（点線と白抜きの点）。" : "",
     hasPartial ? "期間の境界で切られた区間は、期間の一部だけの値です（表で確かめられます）。" : "",
+    target ? `紫の破線は${target.label}（${fmt(target.value, format)}）です。` : "",
   ].join("")
   const config: ChartConfig = {
     currentLine: trendConfig.currentLine,
@@ -683,9 +693,10 @@ function TrendChart({
   if (view === "table") {
     return (
       <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
-        {description && (
+        {(description || target) && (
           <p id={descId} className="text-caption text-muted-foreground">
             {description}
+            {target ? `${target.label}：${fmt(target.value, format)}。` : ""}
           </p>
         )}
         <TableScrollArea className="max-w-full" data-scroll-key={testId ?? "trend-table"}>
