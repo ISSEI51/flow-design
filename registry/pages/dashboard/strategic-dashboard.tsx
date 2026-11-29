@@ -781,7 +781,9 @@ function BreakdownRegion({
             testId={`strategic-breakdown-${b.id}-list`}
           />
           <p className="text-caption text-muted-foreground tabular-nums" data-testid={`strategic-breakdown-${b.id}-total`}>
-            {d.additive
+            {d.additive && sum === null
+              ? `全体 ${formatText(d.total, d.format)}（データのない${b.dimensionLabel}があるため、合計と照合していません）`
+              : d.additive
               ? matches
                 ? `合計 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計と一致します）`
                 : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計 ${formatText(sum, d.format)} と一致しません）`

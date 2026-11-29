@@ -164,13 +164,19 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-job-list").locator("li[data-job-id]")).toHaveCount(5)
     // 新しい処理の知らせによる取得し直しが終わった後に比べる（取得の間の「更新中」の表示は、Analysis Region の仕様で、狭い画面では行が増える）
     for (const id of ["ops-workload", "ops-queue", "ops-jobs"]) await expect(page.getByTestId(id)).not.toHaveAttribute("aria-busy", "true")
-    expect(await firstJob.boundingBox()).toEqual(before)
+    // 縦の位置を比べる（描画の端数の差は 1px まで許す）
+    expect(Math.abs((await firstJob.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1)
     await show.click()
     await expect(page.getByTestId("ops-job-list").locator("li[data-job-id]")).toHaveCount(6)
     const item = page.getByTestId("ops-job-list").locator("li[data-job-id]").first()
     await expect(item).toContainText("顧客の取り込み（check.csv）")
     // 押したボタンがなくなるため、加えた項目の操作へフォーカスを移す
     await expect(item).toBeFocused()
+    // キャンセルの要求が届かなかった（結果が不明）：処理が続いているため、もう一度キャンセルできる（同じ要求として送り直す）
+    await page.evaluate(() => window.__fdReference!.control.failNext("jobs.cancel", "network-before", 1))
+    await item.getByRole("button", { name: "キャンセル" }).click()
+    await expect(item).toContainText("キャンセルの要求が届いたかを確認できません")
+    await expect(item).toHaveAttribute("data-state", "queued")
     await item.getByRole("button", { name: "キャンセル" }).click()
     await expect(item).toHaveAttribute("data-state", "cancel-requested")
     await expect(item).toContainText("キャンセルを要求しました")
@@ -224,12 +230,16 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const decides = await page.evaluate(() => window.__fdReference!.control.requests().filter((r) => r.kind === "applications.decide").length)
     expect(decides).toBe(2)
 
-    // 却下は取り消せないため、確認の後に実行する
+    // 却下は取り消せないため、確認の後に実行する。確認をやめた場合は、押した却下のボタンへフォーカスを戻す
     const id3 = before.pendingIds[2]
     await page.getByTestId(`ops-reject-${id3}`).click()
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toContainText("却下した申込は、元に戻せません。")
     await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused()
+    await dialog.getByRole("button", { name: "キャンセル" }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId(`ops-reject-${id3}`)).toBeFocused()
+    await page.getByTestId(`ops-reject-${id3}`).click()
     await dialog.getByRole("button", { name: "却下する" }).click()
     await expect(dialog).toHaveCount(0)
     await expect(page.getByTestId(`ops-application-done-${id3}`)).toHaveText("却下しました")
@@ -286,11 +296,13 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-connection")).toContainText("接続を確認しています")
     const approve = page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()
     await expect(approve).toHaveAttribute("aria-disabled", "true")
-    const reason = page.getByTestId("ops-block-reason")
+    // 理由は、操作のある領域ごとに、操作の近くに示す。止めた操作は、同じ領域の理由を参照する
+    const reason = page.getByTestId("ops-queue").getByTestId("ops-block-reason")
     await expect(reason).toHaveText("接続を確認しています。確認できるまで、処理できません。")
-    // 理由は 1 か所だけ。止めた操作から参照する
     await expect(approve).toHaveAttribute("aria-describedby", new RegExp(await reason.getAttribute("id") as string))
-    await expect(page.getByTestId("ops-job-list").getByRole("button", { name: "状態を確認" })).toHaveAttribute("aria-disabled", "true")
+    const jobReason = page.getByTestId("ops-jobs").getByTestId("ops-block-reason")
+    await expect(page.getByTestId("ops-job-list").getByRole("button", { name: /状態を確認/ })).toHaveAttribute("aria-describedby", (await jobReason.getAttribute("id")) as string)
+    await expect(page.getByTestId("ops-job-list").getByRole("button", { name: /状態を確認/ })).toHaveAttribute("aria-disabled", "true")
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
       c.unhold("system.probe")

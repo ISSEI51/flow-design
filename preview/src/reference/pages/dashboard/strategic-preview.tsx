@@ -241,11 +241,20 @@ function StrategicContent({
   const enabled = verified && a.key !== null && range !== null
   // 主要な指標、増減、内訳の取得の条件のキー。集計の単位は推移だけの条件のため、含めない
   // （集計の単位を変えても、ほかの領域を取得し直さず、Cross-filtering の選択も保つ）
-  const baseKey = useMemo(() => {
-    if (a.key === null) return null
-    const { granularity: _granularity, ...rest } = JSON.parse(a.key) as Record<string, unknown>
-    return JSON.stringify(rest)
-  }, [a.key])
+  // Pattern の key の形に依存せず、この画面が使う条件から作る（a.key が null の場合は、条件が不正で取得しない）
+  const baseKey =
+    a.key === null || !ready
+      ? null
+      : JSON.stringify({
+          range: rangeOf(ready.range),
+          comparison: cmp.status === "ready" ? [rangeOf(cmp.range), cmp.basis] : cmp.status,
+          point: pointCmp.status === "ready" ? rangeOf(pointCmp.range) : pointCmp.status,
+          filters: a.query.filters,
+          timeZone: pctx.timeZone ?? null,
+          weekStartsOn: pctx.weekStartsOn ?? null,
+          fiscalYearStartMonth: pctx.fiscalYearStartMonth ?? null,
+          asOf: pctx.asOf ?? null,
+        })
 
   // 絞り込みの選択肢（この組織に記録のある地域）。契約から求める内訳の区分を使う
   const regionOptions = useBrowseData({
@@ -568,8 +577,8 @@ function StrategicContent({
           notice: [restored.notice, a.notice].filter(Boolean).join("。") || null,
         }}
         scopeNote={scopeText ? `${scopeText}の契約だけを集計しています。目標は組織の全体の目標のため、絞り込んでいる間は示しません。` : null}
-        overview={{ ...region(overview, stale(o?.meta)), data: overviewView }}
-        trend={{ ...region(trend, stale(t?.meta, t ? metricCatalog[t.metric].label : undefined, trendFilters, t?.metric === metric && t?.granularity === a.granularity)), data: trendView }}
+        overview={{ ...region(overview, stale(o?.meta, undefined, filters, o ? JSON.stringify(o.cmp) === JSON.stringify(cmp) : true)), data: overviewView }}
+        trend={{ ...region(trend, stale(t?.meta, t ? metricCatalog[t.metric].label : undefined, trendFilters, t?.metric === metric && t?.granularity === a.granularity && JSON.stringify(t?.cmp) === JSON.stringify(cmp))), data: trendView }}
         trendControls={{
           metric,
           metricOptions: trendMetrics.map((m) => ({ value: m, label: metricCatalog[m].label })),

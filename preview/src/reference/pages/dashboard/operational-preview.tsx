@@ -6,7 +6,7 @@ import { useBrowseData, type BrowseDataStatus } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
 import { PageLayout } from "@/patterns/page-layout"
 import { useScopeGuard } from "@/patterns/scope-guard"
-import { displayJobState, type ServiceHealth } from "@/patterns/system-status"
+import { displayJobState, jobStateLabels, type ServiceHealth } from "@/patterns/system-status"
 import { useConnectivity } from "@/patterns/system-status-hooks"
 import { OperationalDashboard, type OperationalJob, type OperationalRegion, type QueueRow } from "@/pages/dashboard/operational-dashboard"
 import type { DashboardLink } from "@/pages/dashboard/dashboard-parts"
@@ -304,7 +304,10 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
   const [checkingJobs, setCheckingJobs] = useState<string[]>([])
   const [cancelling, setCancelling] = useState<string[]>([])
   const [cancelRequested, setCancelRequested] = useState<string[]>([])
-  const [cancelUnknown, setCancelUnknown] = useState<string[]>([])
+  // 一覧（新しい順の 50 件）の外の処理のうち、この画面で確かめた処理の最新の状態（通知から指定された処理、対応が必要な古い処理）。
+  // 一覧に加えて示し、確かめるたびに更新する（取得した時点の写しを使い続けない）
+  const [pinnedJobs, setPinnedJobs] = useState<Record<string, JobView>>({})
+  const pin = (job: JobView) => setPinnedJobs((s) => ({ ...s, [job.id]: job }))
   const cancelOps = useRef(new Map<string, string>())
   const note = (job: Pick<JobView, "id" | "state">, text: string) => setJobNotes((s) => ({ ...s, [job.id]: { state: job.state, text } }))
   const cancelJob = async (job: JobView) => {
@@ -333,9 +336,9 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
         cancelOps.current.delete(job.id)
         note(job, "キャンセルを要求できませんでした。")
       } else {
-        // 結果が不明：同じ operationId を保持し、状態が変わるまでキャンセルを置かない（取得し直した状態で確かめる）
-        setCancelUnknown((s) => [...s, job.id])
-        note(job, "キャンセルの要求が届いたかを確認できません。システムの処理の状況を取得し直しています。")
+        // 結果が不明：同じ operationId を保持する。取得し直した状態がまだ処理中なら、もう一度キャンセルできる
+        // （同じ operationId で送るため、要求が届いていた場合も、二重のキャンセルにはならない）
+        note(job, "キャンセルの要求が届いたかを確認できません。処理が続いている場合は、もう一度キャンセルすると、同じ要求として送り直します。")
       }
       latest.current.jobs.reload()
     } finally {
@@ -351,9 +354,15 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
       const current = await api.jobs.get(scope, job.id)
       if (!guard.isLatest(ticket)) return
       const at = clockTime(backend.clock.now(), timeZone)
-      // 状態が変わった場合は、その変化を JobStatusList が読み上げる（同じ結果を、二重に伝えない）
+      // 一覧に示している処理の状態が変わった場合は、その変化を JobStatusList が読み上げる（同じ結果を、二重に伝えない）。
+      // 一覧の外の処理は、確かめた状態を一覧に加え、結果を文で示す
+      const listed = !shownJobs || shownJobs.includes(job.id) ? (jobs.data?.jobs ?? []).some((j) => j.id === job.id) : false
       if (!current) note(job, "処理が見つかりません。")
-      else if (current.state === job.state) note(current, `${at} に確認しました。まだ結果を確認できません。`)
+      else {
+        if (!listed) pin(current)
+        if (current.state === job.state) note(current, `${at} に確認しました。まだ結果を確認できません。`)
+        else if (!listed) note(current, `${at} に確認しました。結果：${jobStateLabels[current.state]}`)
+      }
       latest.current.jobs.reload()
     } catch {
       if (!guard.isLatest(ticket)) return
@@ -372,7 +381,11 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
     const ticket = guard.begin("focus-job")
     api.jobs
       .get(scope, params.jobId)
-      .then((job) => guard.isLatest(ticket) && setExtraJob({ id: params.jobId!, job }))
+      .then((job) => {
+        if (!guard.isLatest(ticket)) return
+        setExtraJob({ id: params.jobId!, job })
+        if (job) pin(job)
+      })
       // 確かめられなかった場合は、次に一覧を取得したときに、もう一度確かめる（「見つかりません」と断定しない）
       .catch(() => {})
       .finally(() => guard.release(ticket))
@@ -459,17 +472,27 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
           : terminal && j.done > 0
             ? `成功 ${j.succeeded.toLocaleString("ja-JP")}件、失敗 ${j.failed.toLocaleString("ja-JP")}件（処理した ${j.done.toLocaleString("ja-JP")} / ${j.total.toLocaleString("ja-JP")}件）`
             : null,
-      onCancel: canCancel(j) && !cancelling.includes(j.id) && !cancelRequested.includes(j.id) && !(cancelUnknown.includes(j.id) && n?.state === j.state) ? () => void cancelJob(j) : undefined,
+      onCancel: canCancel(j) && !cancelling.includes(j.id) && !cancelRequested.includes(j.id) ? () => void cancelJob(j) : undefined,
       check: state === "unknown" ? { onCheck: () => void checkJob(j), checking: checkingJobs.includes(j.id) } : null,
       link: j.kind === "import" ? { label: "取り込みの結果を確認", accessibleLabel: `${j.title}の結果を確認`, ...linkTo(destination("workflow.import", { jobId: j.id })) } : undefined,
       // 要求の文は、示したときのジョブの状態のままの間だけ示す（状態が変わった後に、古い文を残さない）
       message: n && n.state === j.state ? n.text : null,
     }
   }
-  const allJobs = [...(jobs.data?.jobs ?? []), ...(extraJob?.job && !jobs.data?.jobs.some((j) => j.id === extraJob.id) ? [extraJob.job] : [])]
-  const jobItems = allJobs.filter((j) => !shownJobs || shownJobs.includes(j.id) || j.id === extraJob?.id).map(toItem)
+  const listedIds = new Set((jobs.data?.jobs ?? []).map((j) => j.id))
+  // 一覧の外で確かめた処理：取得し直した「対応が必要な処理」に同じ処理があれば、その状態を使う（新しい方）
+  const attentionById = new Map((jobs.data?.attention ?? []).map((j) => [j.id, j]))
+  const pinned = Object.values(pinnedJobs)
+    .filter((j) => !listedIds.has(j.id))
+    .map((j) => {
+      const fresh = attentionById.get(j.id)
+      return fresh && fresh.revision >= j.revision ? fresh : j
+    })
+  const allJobs = [...(jobs.data?.jobs ?? []), ...pinned]
+  const pinnedIds = new Set(pinned.map((j) => j.id))
+  const jobItems = allJobs.filter((j) => !shownJobs || shownJobs.includes(j.id) || pinnedIds.has(j.id)).map(toItem)
   const heldItems = heldJobs.map(toItem)
-  const attentionItems = (jobs.data?.attention ?? []).map(toItem)
+  const attentionItems = (jobs.data?.attention ?? []).filter((j) => !pinnedIds.has(j.id)).map(toItem)
 
   const processPresentation = presentAction(decideAccess(access, { permissions: ["applications.process"] }), { relevance: "task" })
   const processReason = processPresentation.mode === "disabled" ? restrictionText(processPresentation.reason, { permission: (p) => permissionById.get(p as PermissionId)?.label ?? p }) : null

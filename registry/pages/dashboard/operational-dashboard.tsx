@@ -27,7 +27,8 @@ import { DashboardDailyBars, regionErrorOf, useFocusKeeper, type DashboardDailyC
 // 考える順：対応が必要な事項（異常）→ 今日の状況（状況と進捗）→ 処理を待っている対象 → システムの処理の状況（詳細）。
 // - 重大な障害と、結果を確認できない処理（ジョブと、この画面で送った処理）を、先頭に置く。正常な機能は一覧にしない。
 // - 接続、機能の状態、システムの処理の状況のどれかを確認できていない間は、「対応が必要な事項はありません」と示さない。
-// - 接続を確認できていない間（unknown、connecting、offline）は、変更の操作（処理、キャンセル、照会）を止め、理由を 1 回だけ示す。
+// - 接続を確認できていない間（unknown、connecting、offline）は、変更の操作（処理、キャンセル、照会）を止め、
+//   操作のある領域ごとに、操作の近くに理由を示す（system-states.md、button.md）。止めた操作は、同じ領域の理由を参照する。
 // - 業務の実績（処理した件数）と、システムの処理（ジョブ）の件数を、別の指標として示す。ジョブの件数を実績に含めない。
 // - 目標、実際の進捗、業務時間の経過を別の文で示す。経過に比例すると仮定した目安は、仮定であることを明記する。
 // - キャンセルの要求は、停止の確認ではない（cancel-requested）。結果が不明（unknown）は、失敗と示さず、再実行の代わりに状態の確認を置く。
@@ -184,6 +185,8 @@ type Issue = {
   title: string
   description?: string
   action?: React.ReactNode
+  /** 接続を確認できない間に止める操作を持つ */
+  blockable?: boolean
 }
 
 const healthSeverity = (h: ServiceHealth): Issue["severity"] | null => (h === "outage" || h === "partial-outage" ? "critical" : h === "operational" ? null : "warning")
@@ -228,6 +231,7 @@ function collectIssues(
     if (r.processedLabel || (r.operation?.state !== "unknown" && r.operation?.state !== "checking")) continue
     issues.push({
       id: `item:${r.id}`,
+      blockable: true,
       severity: "critical",
       title: `${r.title}の${labels.item}の処理の結果を確認できません`,
       description: "もう一度処理せずに、状態を確認してください。",
@@ -262,9 +266,11 @@ function collectIssues(
     if (j.state === "unknown") {
       issues.push({
         id: `job:${j.id}`,
+        blockable: !isHeld && Boolean(j.check),
         severity: "critical",
         title: `${j.name}の結果を確認できません`,
-        description: "処理が終わったかどうかが分かりません。もう一度実行せずに、状態を確認してください。",
+        // 状態の確認の結果（一覧の外の処理は、この事項の中にだけ示す）
+        description: `処理が終わったかどうかが分かりません。もう一度実行せずに、状態を確認してください。${j.message ? `（${j.message}）` : ""}`,
         action:
           showHeld ??
           (j.check ? (
@@ -301,6 +307,15 @@ function collectIssues(
   }
   const rank = (i: Issue) => (i.severity === "critical" ? 0 : 1)
   return issues.map((i, index) => ({ i, index })).sort((a, b) => rank(a.i) - rank(b.i) || a.index - b.index).map(({ i }) => i)
+}
+
+/** 接続を確認できない間に、操作を止めている理由（操作の近くに置く） */
+function BlockReason({ id, text }: { id: string; text: string }) {
+  return (
+    <p id={id} className="text-ui text-muted-foreground" data-testid="ops-block-reason">
+      {text}
+    </p>
+  )
 }
 
 function UnavailableNotice({ unavailable, what }: { unavailable: { serviceLabel: string; health: ServiceHealth }; what: string }) {
@@ -349,9 +364,12 @@ function OperationalDashboard({
   const labels = { ...defaultLabels, ...labelsProp }
   const block = connectionBlock(connection.status)
   const blocked = block !== null
-  // 操作を止める理由は、ページに 1 回だけ示し、止めたすべての操作から aria-describedby で参照する
-  const blockId = `ops-block-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
-  const issues = collectIssues({ connection, services, jobs, queue, queueActions, held }, labels, blocked, blockId)
+  // 操作を止める理由は、操作のある領域ごとに、操作の近くに示し、止めた操作から aria-describedby で参照する
+  const idBase = `ops-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
+  const blockIds = { issues: `${idBase}-issues-block`, queue: `${idBase}-queue-block`, jobs: `${idBase}-jobs-block` }
+  const issues = collectIssues({ connection, services, jobs, queue, queueActions, held }, labels, blocked, blockIds.issues)
+  const issuesHaveActions = issues.some((i) => i.blockable)
+  const jobsHaveActions = (jobs.data?.items ?? []).some((j) => j.check || j.onCancel)
   // 正常と言えるのは、接続を確認でき、機能の状態とシステムの処理の状況を取得できた場合だけ
   const settled = (r: DashboardRegionData<unknown>) => r.status === "ready" || r.status === "refreshing"
   const jobsKnown = settled(jobs) && !jobs.refreshFailed && !jobs.unavailable
@@ -370,7 +388,8 @@ function OperationalDashboard({
   const [announcement, setAnnouncement] = React.useState("")
   const seen = React.useRef<{ processed: Map<string, string>; messages: Map<string, string>; heldQueue: number; heldJobs: number } | null>(null)
   const rowsKey = (queue.data?.rows ?? []).map((r) => `${r.id}:${r.processedLabel ?? ""}:${r.operation?.state === "notice" ? (r.operation.message ?? "") : ""}`).join("|")
-  const messagesKey = (jobs.data?.items ?? []).map((j) => `${j.id}:${j.message ?? ""}`).join("|")
+  const messageJobs = [...(jobs.data?.items ?? []), ...(jobs.data?.attention ?? []).filter((a) => !(jobs.data?.items ?? []).some((i) => i.id === a.id))]
+  const messagesKey = messageJobs.map((j) => `${j.id}:${j.message ?? ""}`).join("|")
   const heldQueue = held?.queue?.count ?? 0
   const heldJobs = held?.jobs?.count ?? 0
   React.useEffect(() => {
@@ -379,7 +398,7 @@ function OperationalDashboard({
       ...rows.filter((r) => r.processedLabel).map((r) => [r.id, `${r.title}：${r.processedLabel}`] as const),
       ...rows.filter((r) => !r.processedLabel && r.operation?.state === "notice" && r.operation.message).map((r) => [r.id, `${r.title}：${r.operation!.message}`] as const),
     ])
-    const messages = new Map((jobs.data?.items ?? []).filter((j) => j.message).map((j) => [j.id, `${j.name}：${j.message}`]))
+    const messages = new Map(messageJobs.filter((j) => j.message).map((j) => [j.id, `${j.name}：${j.message}`]))
     const prev = seen.current
     seen.current = { processed, messages, heldQueue, heldJobs }
     if (!prev) return
@@ -426,7 +445,9 @@ function OperationalDashboard({
   const afterReject = () => {
     const id = rejectedId.current
     const row = id ? root.current?.querySelector<HTMLElement>(`[data-application-id="${CSS.escape(id)}"]`) : null
+    // 確認をやめた場合は、押した却下のボタンへ戻す。確定して却下のボタンがなくなった場合は、結果の文へ移す
     const target =
+      row?.querySelector<HTMLElement>("[data-reject]") ??
       row?.querySelector<HTMLElement>("[data-focus-target]") ??
       row?.querySelector<HTMLElement>("button:not([disabled]), a[href]") ??
       root.current?.querySelector<HTMLElement>('[data-testid="ops-queue"] [data-slot=section-title]') ??
@@ -472,11 +493,6 @@ function OperationalDashboard({
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only" data-testid="ops-live">
           {announcement}
         </p>
-        {block && (
-          <p id={blockId} className="text-ui text-muted-foreground" data-testid="ops-block-reason">
-            {block}
-          </p>
-        )}
 
         <SectionStack spacing="section">
           {/* 1 異常：対応が必要な事項 */}
@@ -488,7 +504,8 @@ function OperationalDashboard({
             data-testid="ops-issues"
           >
             {/* フォーカスの保持の範囲は、事項がなくなっても残る要素にする（最後の事項が解消したときに、見出しへフォーカスを移す） */}
-            <div ref={issuesKeeper.ref} {...issuesKeeper.handlers} className="min-w-0">
+            <div ref={issuesKeeper.ref} {...issuesKeeper.handlers} className="flex min-w-0 flex-col gap-3">
+            {block && issuesHaveActions && <BlockReason id={blockIds.issues} text={block} />}
             {issues.length > 0 ? (
               <ul className="flex max-w-4xl flex-col divide-y divide-border" data-testid="ops-issue-list">
                 {issues.map((i) => {
@@ -620,7 +637,7 @@ function OperationalDashboard({
                           item={labels.item}
                           actions={control !== null}
                           disabled={(control?.disabled ?? true) || blocked}
-                          describedBy={[control?.["aria-describedby"], blocked ? blockId : null].filter(Boolean).join(" ") || undefined}
+                          describedBy={[control?.["aria-describedby"], blocked && queueActions.presentation.mode === "enabled" ? blockIds.queue : null].filter(Boolean).join(" ") || undefined}
                           quiet={rejecting?.row.id === r.id}
                           onApprove={queueActions.onApprove}
                           onReject={() => {
@@ -636,9 +653,12 @@ function OperationalDashboard({
                   return queueActions.presentation.mode === "hidden" ? (
                     list(null)
                   ) : (
-                    <RestrictedAction presentation={queueActions.presentation} reason={queueActions.reason ?? undefined} className="gap-4">
-                      {(control) => list(control)}
-                    </RestrictedAction>
+                    <div className="flex min-w-0 flex-col gap-3">
+                      {block && queueActions.presentation.mode === "enabled" && <BlockReason id={blockIds.queue} text={block} />}
+                      <RestrictedAction presentation={queueActions.presentation} reason={queueActions.reason ?? undefined} className="gap-4">
+                        {(control) => list(control)}
+                      </RestrictedAction>
+                    </div>
                   )
                 })()
               )
@@ -667,6 +687,7 @@ function OperationalDashboard({
               <UnavailableNotice unavailable={jobs.unavailable} what={labels.jobs} />
             ) : jobs.data ? (
               <div ref={jobsKeeper.ref} {...jobsKeeper.handlers} className="flex min-w-0 flex-col gap-4">
+                {block && jobsHaveActions && <BlockReason id={blockIds.jobs} text={block} />}
                 <JobStatusList
                   jobs={jobs.data.items.map((j) => ({ id: j.id, name: j.name, state: j.state }))}
                   label={labels.jobs}
@@ -707,7 +728,7 @@ function OperationalDashboard({
                               disabled={blocked}
                               focusableWhenDisabled
                               aria-label={`${j.name}の状態を確認`}
-                              aria-describedby={blocked ? blockId : undefined}
+                              aria-describedby={blocked ? blockIds.jobs : undefined}
                               data-testid={`ops-job-check-${j.id}`}
                             >
                               状態を確認
@@ -831,7 +852,7 @@ function QueueItem({
               >
                 承認
               </Button>
-              <Button size="sm" variant="ghost" disabled={disabled || saving} focusableWhenDisabled aria-describedby={describedBy} aria-label={`${r.title}の${item}を却下`} onClick={onReject} data-testid={`ops-reject-${r.id}`}>
+              <Button size="sm" variant="ghost" disabled={disabled || saving} focusableWhenDisabled aria-describedby={describedBy} aria-label={`${r.title}の${item}を却下`} onClick={onReject} data-reject="" data-testid={`ops-reject-${r.id}`}>
                 却下
               </Button>
             </div>
