@@ -244,7 +244,7 @@ test.describe("invitation acceptance", () => {
     await expectRoute(page, "dashboard.strategic")
   })
 
-  test("a failed query is announced again each time", async ({ page }) => {
+  test("a failed query keeps the focused button and is announced in an always-present region", async ({ page }) => {
     await openAuth(page, "sign-up")
     const token = await invite(page)
     await page.evaluate((t) => {
@@ -252,15 +252,15 @@ test.describe("invitation acceptance", () => {
     }, token)
     await page.evaluate(() => window.__fdReference!.control.failNext("auth.accept-invitation", "network-after"))
     await page.getByTestId("sign-up-accept-submit").click()
-    const unknown = page.getByTestId("sign-up-accept-unknown")
-    await expect(unknown).toBeVisible()
-    const first = await unknown.elementHandle()
+    await expect(page.getByTestId("sign-up-accept-unknown")).toBeVisible()
+    const region = page.getByTestId("sign-up-accept").locator('[data-slot="auth-blur-announcer"]')
     await page.evaluate(() => window.__fdReference!.control.failNext("operations.status", "network-before"))
     await page.getByTestId("sign-up-accept-confirm").click()
-    await expect(page.getByTestId("sign-up-accept-confirm")).not.toHaveAttribute("data-loading", /.*/)
-    // 同じ表示に戻った場合も、領域を作り直して読み上げ直す（前の要素は外れている）
-    expect(await first!.evaluate((el) => el.isConnected)).toBe(false)
-    await expect(unknown).toBeVisible()
+    await expect(region).toHaveText("参加できたかを確認できませんでした。通信の状態を確かめて、もう一度確認してください。")
+    // 押したボタンを作り直さない（フォーカスを失わない）
+    await expect(page.getByTestId("sign-up-accept-confirm")).toBeFocused()
+    await page.getByTestId("sign-up-accept-confirm").click()
+    await expectRoute(page, "dashboard.strategic")
   })
 
   test("resuming verification from Sign In does not claim that a message was just sent", async ({ page }) => {
@@ -326,6 +326,82 @@ test.describe("second review", () => {
     await page.getByTestId("initial-setup-create").click()
     await page.getByTestId("initial-setup-confirm").click()
     await expect(region).toHaveText("組織は作成されていませんでした。入力した内容で、もう一度作成できます。")
+  })
+})
+
+test.describe("third review", () => {
+  test("Initial Setup: after a not-arrived query, focus moves to the create button", async ({ page }) => {
+    await openAuth(page, "initial-setup")
+    await submitSignIn(page, NAKAMURA)
+    await page.getByTestId("initial-setup-name").fill("フォーカスの組織")
+    await page.getByTestId("initial-setup-next").click()
+    await page.evaluate(() => window.__fdReference!.control.failNext("onboarding.create-workspace", "network-before"))
+    await page.getByTestId("initial-setup-create").click()
+    await page.getByTestId("initial-setup-confirm").click()
+    await expect(page.getByTestId("initial-setup-not-applied")).toBeVisible()
+    await expect(page.getByTestId("initial-setup-create")).toBeFocused()
+  })
+
+  test("Initial Setup: an unresolved restore keeps the retry button and announces each failure", async ({ page }) => {
+    await openAuth(page, "initial-setup")
+    await submitSignIn(page, NAKAMURA)
+    await page.getByTestId("initial-setup-name").fill("照会できない組織")
+    await page.getByTestId("initial-setup-next").click()
+    // 届かなかった作成（組織はまだない）。照会もできない間は、入力を表示せず、照会をやり直す
+    await page.evaluate(() => window.__fdReference!.control.failNext("onboarding.create-workspace", "network-before"))
+    await page.getByTestId("initial-setup-create").click()
+    await expect(page.getByTestId("initial-setup-unknown")).toBeVisible()
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.expireSession()
+      c.failAlways("operations.status", "network-before")
+    })
+    await page.getByTestId("reauth-password").fill(DEMO_PASSWORD)
+    await page.getByTestId("reauth-submit").click()
+    const screen = page.getByTestId("initial-setup-unresolved")
+    await expect(screen).toBeVisible()
+    // 入力を表示しない
+    await expect(page.getByTestId("initial-setup-name")).toHaveCount(0)
+    await page.getByTestId("initial-setup-unresolved-retry").click()
+    await expect(screen.locator('[data-slot="auth-blur-announcer"]')).toHaveText("前回の作成の結果を、もう一度確認できませんでした。通信の状態を確かめて、もう一度確認してください。")
+    await expect(page.getByTestId("initial-setup-unresolved-retry")).toBeFocused()
+    await page.evaluate(() => window.__fdReference!.control.failAlways("operations.status", null))
+    await page.getByTestId("initial-setup-unresolved-retry").click()
+    // 届いていなかった：入力を戻し、同じ内容で作成できる（作成し直す前に、結果を確かめた）
+    await expect(page.getByTestId("initial-setup-restored")).toContainText("前回の作成は届いていませんでした")
+    await expect(page.getByTestId("initial-setup-name")).toHaveCount(0)
+    expect(await requestCount(page, "onboarding.create-workspace")).toBe(1)
+  })
+
+  test("Sign In: the rate-limit message does not change while it is shown", async ({ page }) => {
+    await openAuth(page, "sign-in")
+    for (let i = 0; i < 5; i++) {
+      await submitSignIn(page, TANAKA, `wrong-${i}`)
+      await expect.poll(() => requestCount(page, "auth.sign-in")).toBe(i + 1)
+      await expect(page.getByTestId("sign-in-submit")).not.toHaveAttribute("data-loading", /.*/)
+    }
+    await submitSignIn(page, TANAKA, DEMO_PASSWORD)
+    const error = page.getByTestId("sign-in-error")
+    await expect(error.locator('[data-kind="rate-limited"]')).toBeVisible()
+    const shown = await error.innerText()
+    await advance(page, 5 * 60_000)
+    expect(await error.innerText()).toBe(shown)
+  })
+
+  test("Sign In: an expired multi-factor code stops input until a new code is sent", async ({ page }) => {
+    await openAuth(page, "sign-in")
+    await submitSignIn(page, SUZUKI)
+    await advance(page, 6 * 60_000)
+    await page.getByTestId("sign-in-mfa-code").fill("012345")
+    await page.getByTestId("sign-in-mfa-submit").click()
+    await expect(page.getByTestId("sign-in-mfa-error")).toContainText("確認コードの有効期限が切れました")
+    await expect(page.getByTestId("sign-in-mfa-code")).toBeDisabled()
+    await expect(page.getByTestId("sign-in-mfa-resend")).toBeFocused()
+    await page.getByTestId("sign-in-mfa-resend").click()
+    await expect(page.getByTestId("sign-in-mfa-code")).toBeEnabled()
+    await page.getByTestId("sign-in-mfa-code").fill("012345")
+    await page.getByTestId("sign-in-mfa-submit").click()
+    await expectRoute(page, "dashboard.strategic")
   })
 })
 

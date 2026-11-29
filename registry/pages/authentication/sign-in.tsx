@@ -199,7 +199,7 @@ function CredentialsStep({
   const [password, setPassword] = React.useState("")
   const [emailError, setEmailError] = React.useState<string | null>(null)
   const [passwordError, setPasswordError] = React.useState<string | null>(null)
-  const [error, setError] = React.useState<(AuthFormErrorValue & { retryAt?: number }) | null>(null)
+  const [error, setError] = React.useState<AuthFormErrorValue | null>(null)
   const [signingOut, setSigningOut] = React.useState(false)
   // この画面の操作でログインした（ログイン済みの表示に切り替えない）
   const [authenticated, setAuthenticated] = React.useState(false)
@@ -207,7 +207,8 @@ function CredentialsStep({
   const [announcer, announce] = useBlurAnnouncer()
   const emailRef = React.useRef<HTMLInputElement>(null)
   const passwordRef = React.useRef<HTMLInputElement>(null)
-  const retryLeft = useSecondsUntil(error?.retryAt ?? null, now)
+  // 再設定の案内は、製品が再設定の画面を提供する場合だけ示す
+  const forgotHint = onForgotPassword ? "パスワードを忘れた場合は、下の「パスワードを忘れた場合」から再設定できます。" : ""
 
   React.useEffect(() => {
     if (returned) focusIfIdle(emailRef.current)
@@ -262,7 +263,15 @@ function CredentialsStep({
             })
             return
           case "rate-limited":
-            setError({ id: nextErrorId(), kind: "rate-limited", retryAt: outcome.retryAt })
+            {
+              // 残りの時間は、知らせた時点の値で文に入れる（role="alert" の中の文を、時間の経過で変えない。読み上げ直さない）
+              const wait = Math.max(0, Math.ceil((outcome.retryAt - (now ?? Date.now())) / 1000))
+              setError({
+                id: nextErrorId(),
+                kind: "rate-limited",
+                description: wait > 0 ? `${formatWait(wait)}ほど時間をおいてから、もう一度お試しください。${forgotHint}` : `もう一度お試しください。${forgotHint}`,
+              })
+            }
             return
           case "service-unavailable":
             setError({ id: nextErrorId(), kind: "service-unavailable" })
@@ -290,15 +299,7 @@ function CredentialsStep({
     )
   }
 
-  // 再設定の案内は、製品が再設定の画面を提供する場合だけ示す
-  const forgotHint = onForgotPassword ? "パスワードを忘れた場合は、下の「パスワードを忘れた場合」から再設定できます。" : ""
-  const rateLimitedDescription =
-    error?.kind === "rate-limited" && error.retryAt !== undefined
-      ? retryLeft > 0
-        ? `${formatWait(retryLeft)}ほど時間をおいてから、もう一度お試しください。${forgotHint}`
-        : `もう一度お試しください。${forgotHint}`
-      : undefined
-  const shownError = error && rateLimitedDescription ? { ...error, description: rateLimitedDescription } : error
+  const shownError = error
 
   return (
     <AuthLayout
@@ -425,6 +426,12 @@ function MfaStep({
   const [statusText, setStatusText] = React.useState("")
   // 上限に達した：この確認は続けられない（最初からログインし直す）
   const [ended, setEnded] = React.useState(false)
+  // コードの期限が切れた（再送信できる）：新しいコードを送るまで、入力と確認を止める
+  const [codeExpired, setCodeExpired] = React.useState(false)
+  const resendRef = React.useRef<HTMLButtonElement>(null)
+  React.useEffect(() => {
+    if (codeExpired) focusIfIdle(resendRef.current)
+  }, [codeExpired])
   const [resendAt, setResendAt] = React.useState<number | null>(null)
   const resendLeft = useSecondsUntil(resendAt, now)
   // 結果を反映する範囲：確認の ID と、送信したコードの世代
@@ -461,7 +468,7 @@ function MfaStep({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    if (ended || anyPending) return
+    if (ended || codeExpired || anyPending) return
     const message = codeErrorOf(code, mfaCode)
     setFieldError(message)
     if (message) {
@@ -498,6 +505,7 @@ function MfaStep({
               action: onResendMfa ? undefined : endAction,
             })
             if (!onResendMfa) setEnded(true)
+            else setCodeExpired(true)
             return
           case "rate-limited":
             setEnded(true)
@@ -533,6 +541,7 @@ function MfaStep({
           setFieldError(null)
           setError(null)
           setResendAt(null)
+          setCodeExpired(false)
           setStatusText("確認コードを送信しました。")
           requestAnimationFrame(() => focusIfIdle(codeRef.current, pressed))
         } else if (outcome.status === "too-soon") {
@@ -575,20 +584,20 @@ function MfaStep({
                 setCode(v)
                 if (fieldError && v) setFieldError(null)
               }}
-              disabled={ended}
+              disabled={ended || codeExpired}
               // 段階を移った直後にフォーカスがこの欄へ移るため、送信先と桁数の説明を、入力欄の説明として読み上げる
               aria-describedby={descriptionId}
               data-testid={`${testId}-code`}
             />
             {fieldError && <FieldError>{fieldError}</FieldError>}
           </Field>
-          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={ended || isPending("send")} focusableWhenDisabled={isPending("send")} data-testid={`${testId}-submit`}>
+          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={ended || codeExpired || isPending("send")} focusableWhenDisabled={isPending("send")} data-testid={`${testId}-submit`}>
             確認する
           </Button>
         </form>
         {onResendMfa && !ended && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Button type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0 || isPending("verify")} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>
+            <Button ref={resendRef} type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0 || isPending("verify")} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>
               コードを再送信
             </Button>
             <span id={`${testId}-resend-wait`} className="text-ui text-muted-foreground" data-testid={`${testId}-resend-wait`}>

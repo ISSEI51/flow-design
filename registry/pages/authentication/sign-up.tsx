@@ -702,6 +702,8 @@ function AcceptInvitation({
   const continueRef = React.useRef<HTMLButtonElement>(null)
   const signOutRef = React.useRef<HTMLButtonElement>(null)
   const [announcer, announce] = useBlurAnnouncer()
+  const submitRef = React.useRef<HTMLButtonElement>(null)
+  const [signingOut, setSigningOut] = React.useState(false)
   // 参加の操作がなくなった（拒否された）：押したボタンが消えるため、次の操作へフォーカスを移す
   React.useEffect(() => {
     if (state.kind === "rejected") focusIfIdle(continueRef.current ?? signOutRef.current)
@@ -711,6 +713,8 @@ function AcceptInvitation({
 
   const accept = () => {
     if (anyPending || state.kind === "unknown") return
+    // 前の結果の知らせを残さない（仮想カーソルで古い結果を読ませない）
+    announce("")
     run(
       "accept",
       (signal) => onAccept({ signal }),
@@ -724,6 +728,7 @@ function AcceptInvitation({
   }
   const confirm = () => {
     if (anyPending) return
+    const pressed = document.activeElement
     run(
       "confirm",
       (signal) => onConfirm({ signal }),
@@ -732,10 +737,16 @@ function AcceptInvitation({
         else if (result.state === "not-applied") {
           setState({ kind: "not-applied", n: next() })
           announce("参加の処理は届いていませんでした。もう一度参加できます。")
+          // 押した「参加できたかを確認」は消える。次の操作（参加する）へ移す
+          requestAnimationFrame(() => focusIfIdle(submitRef.current, pressed))
         }
         else setState({ kind: "rejected", reason: result.reason, n: next() })
       },
-      () => setState({ kind: "unknown", n: next() })
+      () => {
+        // 照会にも失敗した：同じ表示のまま（押したボタンを作り直さない）、常に置いた領域で知らせる
+        announce("参加できたかを確認できませんでした。通信の状態を確かめて、もう一度確認してください。")
+        setState((s) => (s.kind === "unknown" ? s : { kind: "unknown", n: next() }))
+      }
     )
   }
 
@@ -778,7 +789,7 @@ function AcceptInvitation({
         )}
         <div className="flex flex-col gap-3">
           {matches && state.kind !== "rejected" && (
-            <Button type="button" className="w-full" loading={isPending("accept")} disabled={state.kind === "unknown"} focusableWhenDisabled onClick={accept} data-testid={`${testId}-submit`}>
+            <Button ref={submitRef} type="button" className="w-full" loading={isPending("accept")} disabled={state.kind === "unknown"} focusableWhenDisabled onClick={accept} data-testid={`${testId}-submit`}>
               参加する
             </Button>
           )}
@@ -787,7 +798,20 @@ function AcceptInvitation({
               続ける
             </Button>
           )}
-          <Button ref={signOutRef} type="button" variant="outline" className="w-full" disabled={anyPending} onClick={() => void onSignOut()} data-testid={`${testId}-sign-out`}>
+          <Button
+            ref={signOutRef}
+            type="button"
+            variant="outline"
+            className="w-full"
+            disabled={anyPending}
+            loading={signingOut}
+            onClick={() => {
+              if (signingOut) return
+              setSigningOut(true)
+              void Promise.resolve(onSignOut()).finally(() => setSigningOut(false))
+            }}
+            data-testid={`${testId}-sign-out`}
+          >
             別のアカウントでログイン
           </Button>
         </div>

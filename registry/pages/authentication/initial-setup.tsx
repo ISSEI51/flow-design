@@ -14,7 +14,7 @@ import { useStepFlow, type StepDefinition } from "@/patterns/step-flow"
 import { Stepper } from "@/patterns/stepper"
 import { useUnsavedChanges } from "@/patterns/unsaved-changes"
 
-import { useAuthRequest, useBlurAnnouncer } from "./auth-page-parts"
+import { focusIfIdle, useAuthRequest, useBlurAnnouncer } from "./auth-page-parts"
 
 // Flow Design Pages / Initial Setup（Authentication & Onboarding）
 // 所属する組織がない利用者が、最初の組織を作成する。必須の手順（組織名）と、任意の手順（地域と会計年度）の 2 つ。
@@ -176,6 +176,8 @@ export function InitialSetupPage({
   const submit = form.handleSubmit(
     async (values) => {
       setConfirmation({ kind: "idle" })
+      // 前の結果の知らせを残さない
+      announce("")
       return onCreate({ name: (values.name ?? "").trim(), timeZone: values.timeZone ?? defaults.timeZone, fiscalYearStartMonth: values.fiscalYearStartMonth ?? String(defaults.fiscalYearStartMonth) })
     },
     {
@@ -201,8 +203,10 @@ export function InitialSetupPage({
     }
   }
 
+  const createRef = React.useRef<HTMLButtonElement>(null)
   const confirm = () => {
     if (!unknown || isPending("confirm")) return
+    const pressed = document.activeElement
     run(
       "confirm",
       () => onConfirm(),
@@ -214,9 +218,12 @@ export function InitialSetupPage({
           form.resolveUnknown({ saved: false })
           setConfirmation({ kind: "not-applied", id: ++confirmSeq.current })
           announce("組織は作成されていませんでした。入力した内容で、もう一度作成できます。")
+          // 押した「作成されたかを確認」は消える。次の操作（組織を作成して始める）へ移す
+          requestAnimationFrame(() => focusIfIdle(createRef.current, pressed))
         } else {
           form.resolveUnknown({ saved: false })
           setConfirmation({ kind: "rejected", id: ++confirmSeq.current, message: result.message })
+          requestAnimationFrame(() => focusIfIdle(createRef.current, pressed))
         }
       },
       () => setConfirmation({ kind: "error", id: ++confirmSeq.current })
@@ -369,6 +376,7 @@ export function InitialSetupPage({
               )}
               {flow.isLast ? (
                 <Button
+                  ref={createRef}
                   type="submit"
                   loading={form.submitting}
                   disabled={!form.canSubmit || unknown}

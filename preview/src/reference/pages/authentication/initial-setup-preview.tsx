@@ -5,6 +5,7 @@ import { MinimalShell } from "@/patterns/app-shell"
 import { decideReauthenticationRestore, planReauthentication } from "@/patterns/auth-flow"
 import { AuthLayout } from "@/patterns/auth-layout"
 import { useScopeGuard } from "@/patterns/scope-guard"
+import { useBlurAnnouncer } from "@/pages/authentication/auth-page-parts"
 import { InitialSetupPage, type InitialSetupStepId, type InitialSetupValues, type SetupConfirmation } from "@/pages/authentication/initial-setup"
 
 import { createOperationId, isDefiniteFailure, REFERENCE_TIME_ZONE, signInDestination, startDestination, type SessionInfo } from "../.."
@@ -23,8 +24,8 @@ type Restore =
   | { kind: "checking" }
   | { kind: "fresh" }
   | { kind: "restored"; values: InitialSetupValues; step: InitialSetupStepId; notice: string }
-  /** 結果が不明な作成を、照会できなかった（入力を表示せず、照会をやり直す） */
-  | { kind: "unresolved" }
+  /** 結果が不明な作成を、照会できなかった（入力を表示せず、照会をやり直す）。retrying：照会をやり直している */
+  | { kind: "unresolved"; retrying: boolean }
 
 export function InitialSetupScreen({ backend, router, session, replacedFrom, handoff }: ReferencePageContext<"auth.initial-setup"> & { handoff: AuthHandoff }) {
   // 枠は、ログインしていない利用者には、ログインの画面を表示する。この画面は、セッションがある場合だけ描画される
@@ -46,6 +47,8 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
   }, [handoff])
   const [restore, setRestore] = useState<Restore>({ kind: "checking" })
   const [retry, setRetry] = useState(0)
+  // 照会のやり直しの結果の知らせ（常に置いた領域。同じ結果を繰り返した場合も読み上げる）
+  const [announcer, announce] = useBlurAnnouncer()
 
   // 再認証の後の復元：保持していた入力と要求を、現在の認可で確かめてから扱う
   useEffect(() => {
@@ -64,7 +67,8 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
       return
     }
     const ticket = guard.begin("restore")
-    setRestore({ kind: "checking" })
+    // 照会のやり直しの間は、画面を置き換えない（押したボタンの Loading で示す。フォーカスを失わない）
+    setRestore((r) => (r.kind === "unresolved" ? { kind: "unresolved", retrying: true } : { kind: "checking" }))
     void (async () => {
       let pending: "applied" | "not-applied" | "unknown" | undefined
       // 照会の結果が「拒否されていた」（処理されて拒否された。届いていなかった場合とは文を分ける）
@@ -103,7 +107,8 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
         pendingMutation: pending,
       })
       if (decision.pendingMutation === "unresolved") {
-        setRestore({ kind: "unresolved" })
+        if (retry > 0) announce("前回の作成の結果を、もう一度確認できませんでした。通信の状態を確かめて、もう一度確認してください。")
+        setRestore({ kind: "unresolved", retrying: false })
         return
       }
       if (!decision.restoreWork) {
@@ -171,8 +176,9 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
     return (
       <MinimalShell>
         <AuthLayout logo={<ProductLogo />} title="前回の作成の結果を確認できませんでした" description="同じ組織を二重に作成しないよう、結果を確かめてから続けます。" data-testid="initial-setup-unresolved">
+          {announcer}
           <div className="flex flex-col gap-3">
-            <Button className="w-full" onClick={() => setRetry((n) => n + 1)} data-testid="initial-setup-unresolved-retry">
+            <Button className="w-full" loading={restore.retrying} onClick={() => setRetry((n) => n + 1)} data-testid="initial-setup-unresolved-retry">
               もう一度確認
             </Button>
             <Button variant="outline" className="w-full" onClick={signOut} data-testid="initial-setup-unresolved-sign-out">
