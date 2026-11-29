@@ -174,8 +174,8 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
   // 戻す先：フォーカスしていた要素（内容はアンマウントしないため、要素のまま保持する）と、その項目
   const restoreTo = React.useRef<{ element: HTMLElement | null; id: string | null } | null>(null)
   /** 内容の外（確認の Dialog）にあったフォーカスを、確認中の文へ移し、確認の後に戻す先を記録する */
-  const rememberFocus = React.useCallback((id: string) => {
-    restoreTo.current = { element: null, id }
+  const rememberFocus = React.useCallback((id: string, element: HTMLElement | null = null) => {
+    restoreTo.current = { element, id }
     window.requestAnimationFrame(() => pendingRef.current?.focus({ preventScroll: true }))
   }, [])
   const hiding = pending !== null && organization.status === "ready"
@@ -290,7 +290,7 @@ type ContentProps = OrganizationSettingsProps & {
   editable: boolean
   unresolved: ReturnType<typeof unresolvedAccess>
   /** 内容の外のフォーカスを、確認中の文へ移し、確認の後に戻す項目を記録する */
-  rememberFocus: (settingId: string) => void
+  rememberFocus: (settingId: string, element?: HTMLElement | null) => void
 }
 
 function OrganizationContent(props: ContentProps) {
@@ -329,6 +329,8 @@ const onDenied = (props: OrganizationSettingsProps) => (state: { state: string; 
 function useSelectsClosedWhileUnresolved(unresolved: ContentProps["unresolved"], rememberFocus: ContentProps["rememberFocus"]) {
   const [openKey, setOpenKey] = React.useState<string | null>(null)
   const [closedFor, setClosedFor] = React.useState<string | null>(null)
+  // 一覧を開いたトリガー（確認の後に、同じ操作へフォーカスを戻す。1 つの項目に 2 つの操作がある場合も）
+  const trigger = React.useRef<HTMLElement | null>(null)
   if (unresolved !== null && openKey !== null) {
     setClosedFor(openKey)
     setOpenKey(null)
@@ -336,12 +338,15 @@ function useSelectsClosedWhileUnresolved(unresolved: ContentProps["unresolved"],
   React.useEffect(() => {
     if (!closedFor) return
     // キーは「項目の data-setting-id|操作」。戻す先は、その項目
-    rememberFocus(closedFor.split("|")[0])
+    rememberFocus(closedFor.split("|")[0], trigger.current)
     setClosedFor(null)
   }, [closedFor, rememberFocus])
   return (key: string) => ({
     open: openKey === key && unresolved === null,
-    onOpenChange: (open: boolean) => setOpenKey(open && unresolved === null ? key : null),
+    onOpenChange: (open: boolean) => {
+      if (open && document.activeElement instanceof HTMLElement) trigger.current = document.activeElement
+      setOpenKey(open && unresolved === null ? key : null)
+    },
   })
 }
 

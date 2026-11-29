@@ -332,6 +332,18 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("password-new")).toHaveValue("NewPassword2026")
   })
 
+  test("a navigation request while the discard confirmation is open shows only one confirmation", async ({ page }) => {
+    await openProfile(page)
+    await fill(page, "abc", "def")
+    await page.getByTestId("password-cancel").click()
+    await expect(page.getByRole("alertdialog")).toHaveCount(1)
+    await page.evaluate(() => (location.hash = "#/pages-profile-settings?route=settings.notifications"))
+    await expect(page.getByRole("alertdialog")).toContainText("「パスワードの変更」の変更は保存されていません")
+    await expect(page.getByRole("alertdialog")).toHaveCount(1)
+    await page.getByRole("alertdialog").getByRole("button", { name: "編集を続ける" }).click()
+    await expect(page.getByTestId("password-current")).toHaveValue("abc")
+  })
+
   test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {
     await openProfile(page)
     await fill(page, "abc", "def")

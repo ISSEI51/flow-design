@@ -12,7 +12,7 @@ import { PasswordInput } from "@/patterns/password-input"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
 import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SettingVersion } from "@/patterns/setting-save"
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
-import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
+import { DiscardChangesAlert, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 import { SettingsFormFooter, SettingsLoadState, SettingsPage, statusSentence, useFetchedSettingsSync, useSettingsFormUnsaved, type PreferenceItem, type SettingsLoad, type SettingsNavigation } from "./settings-frame"
 
@@ -306,6 +306,11 @@ function PasswordSection({ password }: { password: PasswordChange }) {
   const busy = state.kind === "busy" || state.kind === "verifying"
   const dirty = current !== "" || next !== ""
   // 結果が不明な変更は、移動の前に確かめる（「保存されたかを確認できていません」。保存して移動は出さない）
+  // 画面の移動の確認が出たら、この Dialog の破棄の確認は閉じる（確認を 2 つ重ねない。移動の確認が、同じ入力を扱う）
+  const navigation = useNavigationGuard()
+  React.useEffect(() => {
+    if (navigation.pending) setDiscardOpen(false)
+  }, [navigation.pending])
   // 変更を送っている間と、Dialog に入力がある間も対象にする。移動の確認は「保存しています」を示して応答を待ち、
   // 確定した失敗で終わった場合は、確認に切り替える（失敗を知らせずに移動しない。入力と誤りの表示は残る）
   useUnsavedChanges({

@@ -249,6 +249,18 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await expect(page.getByTestId("org-hours-end")).toBeFocused()
   })
 
+  test("an open list of the second control of a setting returns the focus to that control", async ({ page }) => {
+    await openOrganization(page)
+    await page.getByTestId("org-hours-end").click()
+    await expect(page.getByRole("option", { name: "18:00", exact: true })).toBeVisible()
+    await control(page).hold("access.get")
+    await control(page).setMemberRole(HQ, "usr_takahashi", "rol_hq_viewer")
+    await expect(page.getByTestId("organization-pending")).toBeFocused()
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "access.get" })
+    await expect(page.getByTestId("org-hours-end")).toBeFocused()
+  })
+
   test("a fetch started before a save does not overwrite the saved value", async ({ page }) => {
     await openOrganization(page)
     // 取得し直しを始める（ほかのタブの変更の知らせ）。応答だけを保留する（取得はサーバーで実行済み。保存の前の値）
