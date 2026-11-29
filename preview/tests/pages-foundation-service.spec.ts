@@ -216,11 +216,11 @@ test.describe("authentication", () => {
     const b = as("usr_sato")
     const token = b.control.session()!.token
     b.clock.advance(RECENT_AUTH_WINDOW_MS + 1)
-    expect(await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "changed-pass-2026" })).toMatchObject({ outcome: "rejected", reason: "precondition", code: "reauthentication-required" })
+    expect(await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "changed-pass-2026" }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "reauthentication-required" })
     expect(await b.api.auth.reauthenticate({ userId: "usr_sato", password: "wrong" })).toEqual({ status: "invalid-credentials" })
     expect((await b.api.auth.reauthenticate({ userId: "usr_sato", password: DEMO_PASSWORD })).status).toBe("confirmed")
     expect(b.control.session()!.token).toBe(token)
-    expect((await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "changed-pass-2026" })).outcome).toBe("succeeded")
+    expect((await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "changed-pass-2026" }, op())).outcome).toBe("succeeded")
     // 変更した本人に、セキュリティの通知が届く（無効にできない通知）
     const feed = await b.api.notifications.list(sato)
     expect(feed.items[0]).toMatchObject({ type: "security", title: "パスワードを変更しました", read: false })
@@ -1307,9 +1307,12 @@ test.describe("review regressions", () => {
     expect(await b.api.contracts.create(sato, input, id)).toMatchObject({ outcome: "rejected", reason: "unauthenticated" })
     b.control.signInAs("usr_sato")
     expect(await b.api.operations.status(sato, id.operationId)).toMatchObject({ state: "applied" })
-    // 権限を失った状態での再送信も、記録を変えない
+    // 権限を失った状態での再送信も、記録を変えない。処理済みの操作を、確定した失敗（rejected。処理されていない）として答えない。
+    // 結果を確認できないこと（unverifiable）を例外で返し、呼び出した側は、結果が不明の状態を保つ
     b.control.setMemberStatus(WORKSPACE_HQ, "usr_sato", "deactivated")
-    expect(await b.api.contracts.create(sato, input, id)).toMatchObject({ outcome: "rejected", reason: "forbidden" })
+    const refused = await errorOf(b.api.contracts.create(sato, input, id))
+    expect(refused).toMatchObject({ code: "unverifiable", outcome: "unknown" })
+    expect(isDefiniteFailure(refused)).toBe(false)
     b.control.setMemberStatus(WORKSPACE_HQ, "usr_sato", "active")
     expect(await b.api.operations.status(sato, id.operationId)).toMatchObject({ state: "applied" })
     expect(await b.api.contracts.create(sato, input, id)).toMatchObject({ outcome: "succeeded", replayed: true })
@@ -1471,7 +1474,7 @@ test.describe("review regressions", () => {
     // 期限を延ばされた古い招待があっても、参加済みの利用者は、もう一度参加できない
     stale.expiresAt = b.clock.now() + 86_400_000
     b.control.signInAs(userId)
-    expect(await b.api.auth.acceptInvitation({ userId, token: stale.token })).toMatchObject({ outcome: "rejected", code: "duplicate-member" })
+    expect(await b.api.auth.acceptInvitation({ userId, token: stale.token }, op())).toMatchObject({ outcome: "rejected", code: "duplicate-member" })
     expect(data.members.filter((m) => m.userId === userId && m.workspaceId === WORKSPACE_HQ).length).toBe(1)
   })
 
@@ -1555,5 +1558,193 @@ test.describe("review regressions", () => {
     const unassigned = await b.api.analytics.details(sato, { metric: "mrr", range, member: { dimension: "owner", keys: ["unassigned"] }, page: { index: 0, size: 200 } })
     expect(unassigned.rows.every((r) => r.ownerId === null)).toBe(true)
     expect(unassigned.value).toBe(byOwner.rows.at(-1)!.value)
+  })
+})
+
+// ------------------------------------------------------------------ 2 回目の独立したレビューの指摘の、再発の防止
+test.describe("second review regressions", () => {
+  test("the deletion impact does not return contract counts without the permission to view contracts", async () => {
+    const b = as("usr_tanaka")
+    const data = b.control.data()
+    const customer = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && !c.restricted && c.status === "active" && data.contracts.some((k) => k.customerId === c.id && k.endDate === null))!
+    expect(await b.api.customers.deletionImpact(tanaka, customer.id)).toMatchObject({ contracts: expect.any(Number), activeContracts: expect.any(Number), canDelete: false })
+    // 契約を閲覧する権限を外す
+    b.control.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    expect(await b.api.customers.deletionImpact(tanaka, customer.id)).toMatchObject({ contracts: null, activeContracts: null, canDelete: false })
+    expect((await b.api.customers.get(tanaka, customer.id))?.customer).toMatchObject({ mrr: null, activeContracts: null })
+  })
+
+  test("a stored result is not shown after the caller's permissions changed, and an applied operation is not answered as rejected", async () => {
+    const b = as("usr_takahashi")
+    const data = b.control.data()
+    const target = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && !c.restricted && c.status === "active" && data.contracts.some((k) => k.customerId === c.id && k.endDate === null))!
+    const version = target.version
+    const input = { id: target.id, expectedVersion: version, patch: { note: "権限の変更の前" } }
+    const id = op()
+    b.control.failNext("customers.update", "network-after")
+    await errorOf(b.api.customers.update(takahashi, input, id))
+    // 認可が変わる前：照会は、そのときの応答（契約から求めた値を含む）を返す
+    expect(await b.api.operations.status(takahashi, id.operationId)).toMatchObject({ state: "applied", result: { outcome: "succeeded", value: { id: target.id, mrr: expect.any(Number) } } })
+    // 契約を閲覧する権限を失う（顧客を編集する権限は残る）
+    const role = data.roles.find((r) => r.id === "rol_hq_member")!
+    b.control.setRolePermissions("rol_hq_member", role.permissions.filter((p) => !p.startsWith("contracts.") && p !== "analytics.view"))
+    expect((await b.api.customers.get(takahashi, target.id))?.customer.mrr).toBeNull()
+    // 照会：処理されたことは返すが、そのときの応答の値は返さない
+    expect(await b.api.operations.status(takahashi, id.operationId)).toEqual({ state: "applied", kind: "customers.update", at: expect.any(Number), result: null })
+    // 再送信：前の値を返さない。処理されていないとも答えない（結果は不明のまま）
+    const resent = await errorOf(b.api.customers.update(takahashi, input, id))
+    expect(resent).toBeInstanceOf(ReferenceRequestError)
+    expect(resent).toMatchObject({ code: "unverifiable", outcome: "unknown" })
+    expect(isDefiniteFailure(resent)).toBe(false)
+    expect(classifySaveError(resent)).toBe("unknown")
+    // 処理は 1 回だけ
+    expect(target.version).toBe(version + 1)
+
+    // 操作の権限そのものを失った場合も、再送信を rejected（処理されていない）にしない。照会は 403
+    b.control.setMemberRole(WORKSPACE_HQ, "usr_takahashi", "rol_hq_viewer")
+    expect(await errorOf(b.api.customers.update(takahashi, input, id))).toMatchObject({ code: "unverifiable" })
+    expect(await errorOf(b.api.operations.status(takahashi, id.operationId))).toMatchObject({ code: "forbidden", status: 403 })
+    // 処理されていない要求は、これまでどおり、確定した失敗として答える
+    expect(await b.api.customers.update(takahashi, { ...input, expectedVersion: version + 1 }, op())).toMatchObject({ outcome: "rejected", reason: "forbidden" })
+  })
+
+  test("a stored result that contains a customer the caller can no longer view is not shown", async () => {
+    const b = as("usr_takahashi")
+    const data = b.control.data()
+    const target = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && !c.restricted && c.status === "active")!
+    const input = { id: target.id, expectedVersion: target.version, patch: { note: "閲覧の範囲の変更の前" } }
+    const id = op()
+    expect(unwrap(await b.api.customers.update(takahashi, input, id)).name).toBe(target.name)
+    expect(await b.api.customers.update(takahashi, input, id)).toMatchObject({ outcome: "succeeded", replayed: true })
+    // 処理の後に、閲覧を限った顧客になる（高橋は、閲覧を限った顧客を閲覧できない）
+    b.control.updateCustomer(target.id, { restricted: true })
+    expect(await b.api.customers.get(takahashi, target.id)).toBeNull()
+    expect(await b.api.operations.status(takahashi, id.operationId)).toMatchObject({ state: "applied", result: null })
+    expect(await errorOf(b.api.customers.update(takahashi, input, id))).toMatchObject({ code: "unverifiable" })
+    expect(JSON.stringify(await b.api.operations.status(takahashi, id.operationId))).not.toContain(target.name)
+  })
+
+  test("verification attempts are counted the same way whether or not the address is registered", async () => {
+    const b = createReferenceBackend()
+    // パスワードの再設定：登録済みのメールアドレスと、登録のないメールアドレス
+    await b.api.auth.requestRecovery({ email: "ken.takahashi@example.com" })
+    await b.api.auth.requestRecovery({ email: "nobody@example.com" })
+    const registered = await b.api.auth.verifyRecoveryCode({ email: "ken.takahashi@example.com", code: "000000" })
+    expect(registered).toEqual({ status: "invalid-code", attemptsLeft: 4 })
+    expect(await b.api.auth.verifyRecoveryCode({ email: "nobody@example.com", code: "000000" })).toEqual(registered)
+    // 登録：登録済みのメールアドレスと、新しいメールアドレス
+    const input = { name: "検品の利用者", password: "long-enough-pass-2026", acceptTerms: true }
+    expect(await b.api.auth.signUp({ ...input, email: "hanako.sato@example.com" })).toMatchObject({ status: "verification-sent" })
+    expect(await b.api.auth.signUp({ ...input, email: "new.person@example.com" })).toMatchObject({ status: "verification-sent" })
+    const existing = await b.api.auth.verifyEmail({ email: "hanako.sato@example.com", code: "000000" })
+    expect(existing).toEqual({ status: "invalid-code", attemptsLeft: 4 })
+    expect(await b.api.auth.verifyEmail({ email: "new.person@example.com", code: "000000" })).toEqual(existing)
+    // 登録済みのメールアドレスには、確認コードを発行しない（送り直しても同じ）。確認の手続きで、ログインできない
+    b.clock.advance(60_000)
+    expect(await b.api.auth.resendVerification({ email: "hanako.sato@example.com" })).toMatchObject({ status: "sent" })
+    expect(await b.api.auth.resendVerification({ email: "new.person@example.com" })).toMatchObject({ status: "sent" })
+    expect(b.control.outbox("hanako.sato@example.com").map((m) => m.kind)).toEqual(["already-registered", "already-registered"])
+    expect(b.control.outbox("new.person@example.com").map((m) => m.kind)).toEqual(["email-verification", "email-verification"])
+    for (const message of b.control.outbox("new.person@example.com")) {
+      expect((await b.api.auth.verifyEmail({ email: "hanako.sato@example.com", code: message.code! })).status).toBe("invalid-code")
+    }
+    expect(await b.api.auth.session()).toBeNull()
+    expect(b.control.data().credentials["hanako.sato@example.com"].password).toBe(DEMO_PASSWORD)
+  })
+
+  test("a password change and an invitation acceptance can be resent with the same operation ID", async () => {
+    const b = as("usr_sato")
+    const changes = () => b.control.data().events.filter((e) => e.type === "security.password-changed").length
+    const notices = () => b.control.data().notifications.filter((n) => n.title === "パスワードを変更しました").length
+    const id = op()
+    b.control.failNext("auth.change-password", "network-after")
+    await errorOf(b.api.auth.changePassword({ userId: "usr_sato", newPassword: "changed-pass-2026" }, id))
+    // 佐藤は 2 つの組織に所属している：組織ごとに 1 件
+    expect([changes(), notices()]).toEqual([2, 2])
+    expect(await b.api.operations.status({ userId: "usr_sato" }, id.operationId)).toMatchObject({ state: "applied", kind: "auth.change-password" })
+    expect(await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "changed-pass-2026" }, id)).toMatchObject({ outcome: "succeeded", replayed: true })
+    expect([changes(), notices()]).toEqual([2, 2])
+    // 処理の記録と、要求の記録に、パスワードを残さない
+    expect(JSON.stringify(b.control.operations())).not.toContain("changed-pass-2026")
+    expect(JSON.stringify(b.control.requests())).not.toContain("changed-pass-2026")
+
+    // 招待の受け入れ：受け入れた後の再送信を、「利用できない招待」として拒否しない
+    const c = as("usr_watanabe")
+    unwrap(await c.api.members.invite(watanabe, { email: "ken.takahashi@example.com", roleId: "rol_kyushu_member" }, op()))
+    const token = c.control.data().invitations.at(-1)!.token
+    c.control.signInAs("usr_takahashi")
+    const accept = op()
+    c.control.failNext("auth.accept-invitation", "network-after")
+    await errorOf(c.api.auth.acceptInvitation({ userId: "usr_takahashi", token }, accept))
+    expect(await c.api.auth.acceptInvitation({ userId: "usr_takahashi", token }, accept)).toMatchObject({ outcome: "succeeded", replayed: true, value: { workspaceId: WORKSPACE_KYUSHU } })
+    expect(c.control.data().members.filter((m) => m.userId === "usr_takahashi" && m.workspaceId === WORKSPACE_KYUSHU).length).toBe(1)
+    expect(JSON.stringify(c.control.operations())).not.toContain(token)
+    // 別の要求（新しい operationId）は、受け入れ済みとして拒否する
+    expect(await c.api.auth.acceptInvitation({ userId: "usr_takahashi", token }, op())).toMatchObject({ outcome: "rejected", reason: "precondition" })
+  })
+
+  test("the session expiry is announced when the mock clock reaches it, without a request", async () => {
+    const b = as("usr_sato")
+    const reasons: string[] = []
+    b.subscribe((e) => {
+      if (e.type === "session") reasons.push(e.reason)
+    })
+    b.clock.advance(SESSION_TTL_MS - 1)
+    expect(reasons).toEqual([])
+    b.clock.advance(1)
+    expect(reasons).toEqual(["expired"])
+    expect(await b.api.auth.session()).toBeNull()
+    // 新しいセッションは、前のセッションの期限では失効しない
+    b.control.signInAs("usr_sato")
+    b.clock.advance(SESSION_TTL_MS - 1)
+    expect(await b.api.auth.session()).not.toBeNull()
+  })
+
+  test("an import does not assign an owner who cannot view customers", async () => {
+    const b = as("usr_sato")
+    const row = { row: 2, values: { name: "株式会社担当者の検品", ownerEmail: "misaki.tanaka@example.com" } }
+    expect((await b.api.imports.validate(sato, { rows: [row] })).rows[0].state).toBe("valid")
+    // 田中のロールから、顧客を閲覧する権限を外す
+    b.control.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+    const checked = (await b.api.imports.validate(sato, { rows: [row] })).rows[0]
+    expect(checked.state).toBe("error")
+    expect(checked.issues.map((i) => `${i.field}:${i.code}`)).toEqual(["ownerEmail:unknown-reference"])
+    // 登録と編集と同じ規則
+    expect(await b.api.customers.create(sato, values("株式会社担当者の検品 2", { ownerId: "usr_tanaka" }), op())).toMatchObject({ outcome: "rejected", reason: "invalid" })
+  })
+
+  test("the member impact counts only the customers the caller can view", async () => {
+    const b = as("usr_tanaka")
+    const data = b.control.data()
+    const ito = data.members.find((m) => m.userId === "usr_ito" && m.workspaceId === WORKSPACE_HQ)!
+    const owned = data.customers.filter((c) => c.workspaceId === WORKSPACE_HQ && c.ownerId === "usr_ito")
+    const visible = owned.filter((c) => !c.restricted)
+    expect(owned.length).toBeGreaterThan(visible.length)
+    // 田中は、閲覧を限った顧客を閲覧できない：その件数を含めない（差から、存在が分からない）
+    expect((await b.api.members.impact(tanaka, ito.id)).ownedCustomers).toBe(visible.length)
+    b.control.signInAs("usr_sato")
+    expect((await b.api.members.impact(sato, ito.id)).ownedCustomers).toBe(owned.length)
+  })
+
+  test("only a user without an organization can run the initial setup", async () => {
+    const b = as("usr_takahashi")
+    expect(await b.api.onboarding.createWorkspace({ userId: "usr_takahashi", name: "二つ目の組織" }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "already-member" })
+    expect(b.control.data().workspaces.length).toBe(2)
+  })
+
+  test("hourly buckets are refused instead of answering every hour with the value of the day", async () => {
+    const b = as("usr_sato")
+    const day = "2026-11-24"
+    const daily = await b.api.analytics.series(sato, { metric: "revenue", buckets: [{ key: day, from: day, to: day }] })
+    expect(daily.points[0].value).toBeGreaterThan(0)
+    // 時間別の区間は、from と to が同じ日になる（Registry の buildBuckets の "hour"）
+    const hourly = Array.from({ length: 24 }, (_, h) => ({ key: `${day}T${String(h).padStart(2, "0")}`, from: day, to: day }))
+    expect(await errorOf(b.api.analytics.series(sato, { metric: "revenue", buckets: hourly }))).toMatchObject({ code: "invalid", status: 422, rule: "invalid-buckets" })
+    // 重なる区間と、日付の順でない区間も拒否する
+    expect(await errorOf(b.api.analytics.series(sato, { metric: "mrr", buckets: [{ key: "a", from: "2026-11-01", to: "2026-11-10" }, { key: "b", from: "2026-11-10", to: "2026-11-20" }] }))).toMatchObject({ rule: "invalid-buckets" })
+    expect(await errorOf(b.api.analytics.series(sato, { metric: "mrr", buckets: [{ key: "b", from: "2026-11-11", to: "2026-11-20" }, { key: "a", from: "2026-11-01", to: "2026-11-10" }] }))).toMatchObject({ rule: "invalid-buckets" })
+    // 週、月の区間は、これまでどおり
+    const weekly = await b.api.analytics.series(sato, { metric: "mrr", buckets: [{ key: "w1", from: "2026-11-02", to: "2026-11-08" }, { key: "w2", from: "2026-11-09", to: "2026-11-15" }] })
+    expect(weekly.points.map((p) => p.key)).toEqual(["w1", "w2"])
   })
 })

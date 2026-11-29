@@ -205,15 +205,24 @@ export function createAnalyticsService(core: Core) {
       })
     },
 
-    /** 区間ごとの値。区間（開始日、終了日）は、画面が Registry の buildBuckets で作ったものを渡す */
+    /**
+     * 区間ごとの値。区間（開始日、終了日。両端を含む "YYYY-MM-DD"）は、画面が Registry の buildBuckets で作り、
+     * Bucket の from と to（Date）を toDateString（registry/lib/date.ts）で文字列にして渡す。
+     * 区間は、日付の順で、重ならないこと。集計の単位は、日、週、月、四半期、年（referenceGranularities）。
+     * 時間別の区間（同じ日の区間が複数ある）は提供していない。422（invalid-buckets）で拒否する（1 日の値を、時間ごとの値として返さない）
+     */
     series(scope: RequestScope, input: { metric: MetricId; buckets: { key: string; from: DateString; to: DateString }[]; filters?: MetricFilters }, options?: RequestOptions): Promise<MetricSeries> {
       return core.query({ kind: "analytics.series", component: "analytics", key: JSON.stringify(input), payload: input, signal: options?.signal }, scope, guard, (auth) => {
         const filters = checkFilters(auth, input.filters)
         const metric = checkMetric(input.metric)
         if (!Array.isArray(input.buckets) || input.buckets.length > 800) throw new Reject("invalid", "区間の指定が正しくありません。", { code: "invalid-buckets" })
+        input.buckets.forEach(checkRange)
+        // 前の区間の終了日より後に始まること（同じ日を 2 つの区間に含めない。時間別の区間は、この検証で拒否される）
+        if (input.buckets.some((b, i) => i > 0 && b.from <= input.buckets[i - 1].to)) {
+          throw new Reject("invalid", "区間が重なっています。時間別の集計は利用できません。", { code: "invalid-buckets" })
+        }
         const series = core.metricsFor(auth.workspace.id).series(filters)
         const points = input.buckets.map((b) => {
-          checkRange(b)
           return { key: b.key, from: b.from, to: b.to, value: metricValue(series, metric, b) }
         })
         const range = points.length ? { from: points[0].from, to: points[points.length - 1].to } : null

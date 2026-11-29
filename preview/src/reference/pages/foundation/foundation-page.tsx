@@ -1,5 +1,6 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -75,8 +76,9 @@ const accessLabels = { public: "ログインの前", session: "ログインの�
 
 function FoundationHome({ backend, router, scope, session }: ReferencePageContext<never>) {
   // 一覧（移動先の表）への復帰：戻る・進むで来たときだけ、開いたリンクにフォーカスを戻す。
-  // 記録は、履歴の項目ごとに、記録したときのスコープと組で持つ
-  const recordScope = session?.userId ?? "signed-out"
+  // 記録は、履歴の項目ごとに、記録したときのスコープと組で持つ。この表は、取得したデータではない（route の定義で、認可に
+  // よらない）ため、スコープは利用者と組織のキーにしている。取得したデータの一覧では、認可の版を含むキー（referenceDataScopeKey）を使う
+  const recordScope = scope ? referenceScopeKey(scope) : (session?.userId ?? "signed-out")
   const tableRoot = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLElement | null>(typeof document === "undefined" ? null : (document.scrollingElement as HTMLElement | null))
   const [position] = useState<ListPosition | null>(() => (router.entry.arrival === "pop" ? router.records.read<ListPosition>("routes", recordScope) : null))
@@ -120,14 +122,15 @@ function FoundationHome({ backend, router, scope, session }: ReferencePageContex
                 const link = router.linkProps(samples[id])
                 return (
                   <TableRow key={id} data-route={id} data-row-id={id}>
-                    <TableCell className="min-w-44 font-medium">
+                    <TableCell className="min-w-44 py-1 font-medium">
+                      {/* リンクの押せる範囲の高さを、40px 以上にする */}
                       <a
                         href={link.href}
                         onClick={(event) => {
                           remember(id)
                           link.onClick(event)
                         }}
-                        className="rounded-sm underline underline-offset-4 outline-none focus-visible:focus-ring"
+                        className="inline-flex min-h-10 items-center rounded-sm underline underline-offset-4 outline-none focus-visible:focus-ring"
                       >
                         {r.page}
                       </a>
@@ -156,7 +159,8 @@ type Unknown = { kind: "customer"; operationId: string; name: string } | { kind:
 
 const count = (n: number | null, unit: string) => (n === null ? "—" : `${n.toLocaleString("ja-JP")}${unit}`)
 const permissionLabel = (p: string) => permissionById.get(p as PermissionId)?.label ?? p
-const UNKNOWN_TEXT = "登録されたかを確認できていません。"
+/** 照会の結果、サーバーが受け付けていなかった要求。同じ内容を送り直すときは、同じ operationId を使う */
+type Retry = { kind: "customer"; operationId: string; name: string } | { kind: "contract"; operationId: string; customerId: string }
 
 function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageContext["backend"]; scope: RequestScope; workspaceName: string }) {
   const scopeKey = referenceScopeKey(scope)
@@ -186,6 +190,15 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
   const [unknown, setUnknown] = useState<Unknown | null>(null)
   const [status, setStatus] = useState("")
   const [alert, setAlert] = useState("")
+  const retry = useRef<Retry | null>(null)
+  // 照会が終わると、「登録されたかを確認」のボタンはなくなる。フォーカスを、次の操作（顧客を登録）へ移す
+  const createButton = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (unknown || !refocus.current) return
+    refocus.current = false
+    createButton.current?.focus()
+  }, [unknown])
 
   const say = (kind: "status" | "alert", text: string) => {
     setStatus(kind === "status" ? text : "")
@@ -209,13 +222,17 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
   const registerCustomer = async () => {
     if (busy || unknown || !allowedNow("customers.create")) return
     const ticket = guard.begin("foundation-action")
-    const name = `検証用の顧客 ${serial}`
-    const operationId = createOperationId()
+    // 照会で「届いていない」とわかった要求の送り直しは、同じ内容と、同じ operationId で行う。それ以外は、新しい要求
+    const again = retry.current?.kind === "customer" ? retry.current : null
+    const name = again?.name ?? `検証用の顧客 ${serial}`
+    const operationId = again?.operationId ?? createOperationId()
     setBusy("customer")
     say("status", "")
     try {
       const r = await backend.api.customers.create(scope, { name, region: "kanto", ownerId: null, contactName: "", email: "", phone: "", note: "" }, { operationId })
       if (!guard.isLatest(ticket)) return
+      // 結果が確定した（成功、確定した失敗）：次の登録は、別の要求
+      retry.current = null
       if (r.outcome === "rejected") say("alert", r.fieldErrors?.name ?? r.message)
       else {
         setCreated({ id: r.value.id, name: r.value.name, version: r.value.version })
@@ -227,7 +244,7 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
       // 応答が届かなかった：処理されなかったと断定しない。同じ operationId を保持し、照会するまで次の要求を送らない
       if (classifyReferenceError(error) === "aborted") return
       setUnknown({ kind: "customer", operationId, name })
-      say("status", UNKNOWN_TEXT)
+      say("status", "")
     } finally {
       if (guard.isLatest(ticket)) setBusy(null)
     }
@@ -237,20 +254,22 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
     const today = summary.data?.today
     if (busy || unknown || !created || !today || !allowedNow("contracts.manage")) return
     const ticket = guard.begin("foundation-action")
-    const operationId = createOperationId()
     const customer = created
+    const again = retry.current?.kind === "contract" && retry.current.customerId === customer.id ? retry.current : null
+    const operationId = again?.operationId ?? createOperationId()
     setBusy("contract")
     say("status", "")
     try {
       const r = await backend.api.contracts.create(scope, { customerId: customer.id, planId: "standard", extraSeats: 0, term: "annual", startDate: today, expectedCustomerVersion: customer.version }, { operationId })
       if (!guard.isLatest(ticket)) return
+      retry.current = null
       if (r.outcome === "rejected") say("alert", r.message)
       else say("status", contractText(customer, r.value))
     } catch (error) {
       if (!guard.isLatest(ticket)) return
       if (classifyReferenceError(error) === "aborted") return
       setUnknown({ kind: "contract", operationId, customer })
-      say("status", UNKNOWN_TEXT)
+      say("status", "")
     } finally {
       if (guard.isLatest(ticket)) setBusy(null)
     }
@@ -265,26 +284,32 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
     try {
       const result = await backend.api.operations.status(scope, target.operationId)
       if (!guard.isLatest(ticket)) return
+      // 結果が確定した。「登録されたかを確認」のボタンはなくなるため、フォーカスを次の操作へ移す
+      refocus.current = true
+      setUnknown(null)
       if (result.state === "not-found") {
-        setUnknown(null)
+        // サーバーは受け付けていない：同じ内容を、同じ operationId で送り直せる
+        retry.current = target.kind === "customer" ? { kind: "customer", operationId: target.operationId, name: target.name } : { kind: "contract", operationId: target.operationId, customerId: target.customer.id }
         say("status", "登録されていませんでした。もう一度登録できます。")
-      } else if (result.state === "rejected" || result.result.outcome !== "succeeded") {
-        setUnknown(null)
-        say("alert", result.result.outcome === "rejected" ? `登録されていませんでした。${result.result.message}` : "登録されていませんでした。")
+      } else if (result.state === "rejected") {
+        const rejected = result.result?.outcome === "rejected" ? result.result.message : ""
+        say("alert", `登録されていませんでした。${rejected}`)
+      } else if (!result.result || result.result.outcome !== "succeeded") {
+        // 処理されているが、現在の権限では、そのときの応答を表示できない（処理の後に、権限が変わった）
+        if (target.kind === "customer") setSerial((n) => n + 1)
+        say("status", "登録されていました。現在の権限では、登録した内容を表示できません。")
       } else if (target.kind === "customer") {
         const value = result.result.value as CustomerRow
         setCreated({ id: value.id, name: value.name, version: value.version })
         setSerial((n) => n + 1)
-        setUnknown(null)
         say("status", `${target.name}は、登録されていました。`)
       } else {
-        setUnknown(null)
         say("status", `登録されていました。${contractText(target.customer, result.result.value as ContractView)}`)
       }
     } catch {
       if (!guard.isLatest(ticket)) return
       // 照会の結果も受け取れなかった：結果は不明のまま
-      say("status", `${UNKNOWN_TEXT}時間をおいて、もう一度確認してください。`)
+      say("status", "確認できませんでした。時間をおいて、もう一度確認してください。")
     } finally {
       if (guard.isLatest(ticket)) setBusy(null)
     }
@@ -334,7 +359,7 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
         {/* items-start：無効にしたときに、ボタンの幅を、理由の文の幅に広げない */}
         <RestrictedAction className="items-start" presentation={customerAction.presentation} reason={customerAction.reason}>
           {(control) => (
-            <Button variant="outline" {...control} onClick={registerCustomer} loading={busy === "customer"} data-testid="foundation-create-customer">
+            <Button ref={createButton} variant="outline" {...control} onClick={registerCustomer} loading={busy === "customer"} data-testid="foundation-create-customer">
               顧客を登録
             </Button>
           )}
@@ -348,17 +373,24 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
             )}
           </RestrictedAction>
         )}
-        {unknown && (
-          <Button variant="outline" onClick={checkUnknown} loading={busy === "check"} data-testid="foundation-check-unknown">
-            登録されたかを確認
-          </Button>
-        )}
       </div>
       {/* 結果の文は、状態（status）とエラー（alert）の領域を分けて、あらかじめ置いておく */}
-      <div className="flex min-h-6 flex-col gap-1 text-ui">
-        <p role="status" data-testid="foundation-notice">
-          {status}
-        </p>
+      <div className="flex min-h-6 flex-col gap-2 text-ui">
+        <div role="status" className="flex flex-col gap-2" data-testid="foundation-notice">
+          {/* 結果が不明：失敗としてではなく、確かめる操作のある注意として示す（docs/web/patterns/create-and-edit.md の unknown） */}
+          {unknown && (
+            <Alert variant="warning" data-testid="foundation-unknown">
+              <AlertTitle>登録されたかを確認できていません</AlertTitle>
+              <AlertDescription>応答を受け取れませんでした。登録されている場合があります。「登録されたかを確認」で確かめてください。</AlertDescription>
+              <AlertAction>
+                <Button size="sm" variant="secondary" onClick={checkUnknown} loading={busy === "check"} data-testid="foundation-check-unknown">
+                  登録されたかを確認
+                </Button>
+              </AlertAction>
+            </Alert>
+          )}
+          {status && <p data-testid="foundation-status">{status}</p>}
+        </div>
         <p role="alert" className="text-destructive" data-testid="foundation-alert">
           {alert}
         </p>

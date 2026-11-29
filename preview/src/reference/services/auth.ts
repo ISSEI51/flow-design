@@ -8,7 +8,7 @@
 
 import type { PasswordRequirement } from "@/patterns/auth-flow"
 
-import { RECENT_AUTH_WINDOW_MS, Reject, type Core, type MockMessage, type RequestOptions, type RequestScope } from "../core"
+import { RECENT_AUTH_WINDOW_MS, Reject, type Core, type MockMessage, type MutationOptions, type RequestOptions, type RequestScope } from "../core"
 import { DEMO_VERIFICATION_CODE, mockSecret, systemRolesFor } from "../fixture"
 import {
   referenceScopeKey,
@@ -147,11 +147,14 @@ export function createAuthService(core: Core) {
   }
 
   function checkCode(entry: { code: string | null; expiresAt: number; attempts: number } | undefined, code: string): CodeResult | null {
-    if (!entry || entry.code === null) return { status: "invalid-code", attemptsLeft: 0 }
+    // 申請のないメールアドレス：照合するコードがない
+    if (!entry) return { status: "invalid-code", attemptsLeft: 0 }
     if (core.now() >= entry.expiresAt) return { status: "expired" }
     if (entry.attempts >= CODE_ATTEMPT_LIMIT) return { status: "rate-limited", retryAt: entry.expiresAt }
-    // 入力されたコードを、意味を変えずに照合する（数値に変換しない。先頭の 0 を保つ）
-    if (code !== entry.code) {
+    // 入力されたコードを、意味を変えずに照合する（数値に変換しない。先頭の 0 を保つ）。
+    // コードを発行していない記録（code が null。登録のないメールアドレスの再設定、登録済みのメールアドレスの登録）は、
+    // 常に不一致として、発行した場合と同じ規則で回数を数える（応答から、登録の有無を区別できないようにする）
+    if (entry.code === null || code !== entry.code) {
       entry.attempts += 1
       return { status: "invalid-code", attemptsLeft: Math.max(0, CODE_ATTEMPT_LIMIT - entry.attempts) }
     }
@@ -241,9 +244,13 @@ export function createAuthService(core: Core) {
       })
     },
 
-    /** パスワードの変更。直近の再認証が必要（reauthentication-required で拒否する） */
-    changePassword(input: { userId: UserId; newPassword: string }, options?: RequestOptions): Promise<MutationResult<{ changedAt: number }>> {
-      return core.publicMutate({ kind: "auth.change-password", component: "auth", key: input.userId, payload: input, signal: options?.signal, userId: input.userId }, () => {
+    /**
+     * パスワードの変更。直近の再認証が必要（reauthentication-required で拒否する）。
+     * operationId で、結果が不明の後の再送信を、処理し直さずに扱う（業務イベントと通知を重ねて作らない）。operations.status で照会できる。
+     * 記録する要求の内容に、パスワードを含めない（同じ operationId の再送信は、パスワードが同じかを照合しない）
+     */
+    changePassword(input: { userId: UserId; newPassword: string }, options: MutationOptions): Promise<MutationResult<{ changedAt: number }>> {
+      return core.publicMutate({ kind: "auth.change-password", component: "auth", key: input.userId, operationId: options.operationId, payload: { userId: input.userId }, signal: options.signal, userId: input.userId }, () => {
         const { session, user } = core.requireSession(input.userId)
         if (core.now() - session.recentAuthAt > RECENT_AUTH_WINDOW_MS) {
           throw new Reject("precondition", "この操作の前に、パスワードをもう一度確かめる必要があります。", { code: "reauthentication-required" })
@@ -301,7 +308,9 @@ export function createAuthService(core: Core) {
 
         const expiresAt = core.now() + EMAIL_CODE_TTL_MS
         if (existing && existing.status === "active") {
-          // 登録済み：新しいアカウントを作らない。応答は、登録していない場合と同じにする
+          // 登録済み：新しいアカウントを作らない。応答は、登録していない場合と同じにする。
+          // 確認コードは発行しない（code が null の記録。照合は常に失敗し、回数は同じ規則で数える）
+          auth().verifications[email] = { code: null, expiresAt, sentAt: core.now(), attempts: 0 }
           send({ to: email, kind: "already-registered", expiresAt: null })
           return { status: "verification-sent", email, expiresAt }
         }
@@ -327,7 +336,8 @@ export function createAuthService(core: Core) {
       return call("auth.verify-email", email, input, options, (): MfaResult => {
         const problem = checkCode(auth().verifications[email], input.code)
         if (problem) return problem
-        const user = data().users.find((u) => u.email === email)
+        // 確認できるのは、確認を待っているアカウントだけ（コードを発行した記録は、確認待ちのアカウントにだけある）
+        const user = data().users.find((u) => u.email === email && u.status === "pending-verification")
         if (!user) return { status: "invalid-code", attemptsLeft: 0 }
         delete auth().verifications[email]
         user.status = "active"
@@ -343,18 +353,28 @@ export function createAuthService(core: Core) {
         // 確認を待っていないメールアドレスでも、同じ応答を返す（存在を知らせない）
         if (!entry) return { status: "sent", expiresAt: core.now() + EMAIL_CODE_TTL_MS }
         if (core.now() - entry.sentAt < RESEND_INTERVAL_MS) return { status: "too-soon", retryAt: entry.sentAt + RESEND_INTERVAL_MS }
-        entry.code = issueCode()
+        // 新しいコードを発行する。照合の失敗の回数は、コードごとに数える（新しいコードでは 0 から数える）。
+        // 多要素認証の再送（resendMfa）は、同じコードを送り直すため、回数を戻さない
+        const decoy = entry.code === null
+        if (!decoy) entry.code = issueCode()
         entry.sentAt = core.now()
         entry.expiresAt = core.now() + EMAIL_CODE_TTL_MS
         entry.attempts = 0
-        send({ to: email, kind: "email-verification", code: entry.code, expiresAt: entry.expiresAt })
+        // 登録済みのメールアドレス（コードを発行していない記録）には、コードを送らない
+        if (entry.code !== null) send({ to: email, kind: "email-verification", code: entry.code, expiresAt: entry.expiresAt })
+        else send({ to: email, kind: "already-registered", expiresAt: null })
         return { status: "sent", expiresAt: entry.expiresAt }
       })
     },
 
-    /** ログイン済みの利用者が、自分のメールアドレスあての招待を受ける */
-    acceptInvitation(input: { userId: UserId; token: string }, options?: RequestOptions): Promise<MutationResult<{ workspaceId: WorkspaceId }>> {
-      return core.publicMutate({ kind: "auth.accept-invitation", component: "auth", key: "invitation", payload: input, signal: options?.signal, userId: input.userId }, () => {
+    /**
+     * ログイン済みの利用者が、自分のメールアドレスあての招待を受ける。
+     * operationId で、結果が不明の後の再送信を、処理し直さずに扱う（受け入れた後の再送信を、「利用できない招待」として拒否しない）。
+     * 記録する要求の内容に、招待のリンクの値を含めない（招待の ID を、要求の対象として記録する）
+     */
+    acceptInvitation(input: { userId: UserId; token: string }, options: MutationOptions): Promise<MutationResult<{ workspaceId: WorkspaceId }>> {
+      const target = data().invitations.find((i) => i.token === input.token)?.id ?? "unknown"
+      return core.publicMutate({ kind: "auth.accept-invitation", component: "auth", key: target, operationId: options.operationId, payload: { userId: input.userId }, signal: options.signal, userId: input.userId }, () => {
         const { user } = core.requireSession(input.userId)
         const inv = data().invitations.find((i) => i.token === input.token)
         if (!inv || inv.email !== user.email) throw new Reject("not-found", "招待が見つかりません。", { code: "invitation-not-found" })

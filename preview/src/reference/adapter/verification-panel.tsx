@@ -86,7 +86,9 @@ export function VerificationPanel({
           {memberships.length > 0 && (
             <label className={fieldClass}>
               組織
-              <select className={selectClass} value={workspaceId ?? ""} onChange={(e) => onWorkspaceChange(e.target.value)} data-testid="reference-verify-workspace">
+              <select className={selectClass} value={workspaceId ?? ""} onChange={(e) => e.target.value && onWorkspaceChange(e.target.value)} data-testid="reference-verify-workspace">
+                {/* 組織を選んでいない状態（選んでいた組織を利用できなくなった）を、ほかの組織を選んでいるように表示しない */}
+                {workspaceId === null && <option value="">選んでいません</option>}
                 {memberships.map((m) => (
                   <option key={m.workspaceId} value={m.workspaceId}>
                     {m.workspaceName}（{m.roleName}）
@@ -96,8 +98,11 @@ export function VerificationPanel({
             </label>
           )}
           <Action onClick={() => control.expireSession()} testId="reference-verify-expire">
-            セッションを失効させる
+            セッションの有効期限を切る
           </Action>
+          {memberships.length > 0 && (
+            <span className="w-full text-muted-foreground">利用者と組織の切り替えは、ほかの場所（別のタブ）での切り替えを再現します。未保存の変更は確かめません。</span>
+          )}
         </Group>
         <Group legend="模擬の時計">
           <span className="tabular-nums" data-testid="reference-verify-now">

@@ -8,8 +8,10 @@ import {
   parseDestination,
   parseHref,
   parseReturnTo,
+  referenceGranularities,
   referenceRouteIds,
   referenceRoutes,
+  RETURN_TO_MAX_LENGTH,
   routeParamNames,
   sameDestination,
   serializeDestination,
@@ -84,13 +86,27 @@ test.describe("route contract", () => {
     }
   })
 
+  test("no route parameter carries a search term (it can match names, email addresses and phone numbers)", () => {
+    // 確定した Patterns の規則：個人情報を含みうる値を、URL に入れない（data-browsing.md、search-and-filter.md）。
+    // 検索語は、履歴の項目ごとの記録（router.records）に持つ
+    for (const id of referenceRouteIds) {
+      for (const name of routeParamNames(id)) expect(name, `${id}.${name}`).not.toMatch(/search|query|keyword|term$|^q$/i)
+    }
+    expect(parseDestination("route=data.list&search=sato%40example.com&status=all")).toEqual({ route: "data.list", params: { status: "all" } })
+    expect(parseDestination("route=admin.members&search=%E4%BD%90%E8%97%A4")).toEqual({ route: "admin.members", params: {} })
+    const withSearch = { route: "data.list", params: { search: "sato@example.com", status: "all" } } as unknown as ReferenceDestination
+    expect(serializeDestination(withSearch)).toBe("route=data.list&status=all")
+    // ログインの後の復帰先にも、検索語は入らない
+    expect(signInDestination(withSearch)).toEqual({ route: "auth.sign-in", params: { returnTo: "route=data.list&status=all" } })
+  })
+
   test("destinations round-trip through the URL; only defined parameters are written", () => {
     const cases: ReferenceDestination[] = [
       destination("dashboard.strategic"),
       destination("dashboard.strategic", { period: "this-month", comparison: "previous-year", regions: ["kanto", "kinki"], metric: "mrr" }),
       // 比較の方式、目標、内訳の区分、表示の方式は、期間・比較の対象・指標とは別の条件として渡す
       destination("analytics.comparison", { from: "2026-10-01", to: "2026-10-31", comparison: "previous-month", basis: "calendar", target: true, dimension: "plan", view: "table", metric: "revenue", ownerIds: ["usr_sato", "unassigned"] }),
-      destination("data.list", { search: "青葉 商事", status: "all", standing: ["active", "ended"], ownerIds: ["usr_sato", "unassigned"], sort: "mrr", desc: true, page: 3, size: 50, open: "cus_0012" }),
+      destination("data.list", { status: "all", standing: ["active", "ended"], ownerIds: ["usr_sato", "unassigned"], sort: "mrr", desc: true, page: 3, size: 50, open: "cus_0012" }),
       destination("data.detail", { customerId: "cus_0001", tab: "contracts" }),
       destination("data.edit", { customerId: "cus_0001" }),
       destination("analytics.drill-down", { metric: "churned-contracts", from: "2026-10-01", to: "2026-10-31", plans: ["light"], dimension: "plan", members: ["light", "standard"], source: "analytics.comparison" }),
@@ -98,7 +114,8 @@ test.describe("route contract", () => {
       destination("workflow.import", { jobId: "job_0001" }),
       destination("auth.sign-up", { invitation: "inv-0123456789abcdef" }),
       destination("admin.roles", { roleId: "rol_hq_lead", mode: "edit" }),
-      destination("admin.members", { search: "佐藤", statuses: ["invited", "expired"], open: "mem_0003" }),
+      destination("admin.members", { statuses: ["invited", "expired"], open: "mem_0003" }),
+      destination("settings.notifications", { item: "business.email" }),
     ]
     for (const dest of cases) {
       const text = serializeDestination(dest)
@@ -121,11 +138,65 @@ test.describe("route contract", () => {
     expect(parseDestination("route=admin.billing")).toBeNull()
     expect(parseDestination("route=constructor")).toBeNull()
     expect(parseDestination("customerId=cus_0001")).toBeNull()
-    expect(parseDestination(`route=data.list&search=${"a".repeat(500)}`)).toEqual({ route: "data.list", params: {} })
-    expect(parseDestination("route=data.list&search=a%00b")).toEqual({ route: "data.list", params: {} })
+    expect(parseDestination(`route=data.list&open=${"a".repeat(500)}`)).toEqual({ route: "data.list", params: {} })
+    expect(parseDestination("route=data.list&open=a%00b")).toEqual({ route: "data.list", params: {} })
     // 別のプレビューのページのハッシュは、移動先として解釈しない
     expect(parseHref("reference-app", "#/pages-data-list?route=data.list")).toBeNull()
     expect(parseHref("reference-app", "#/reference-app")).toBeNull()
+  })
+
+  test("only values the parser accepts are written to the URL", () => {
+    // 列挙値、日付、整数の範囲、長さを、書き出すときにも確かめる（解釈するときに捨てる値を、URL に残さない）
+    const bad = { route: "data.list", params: { status: "deleted", page: -1, size: 5000, sort: "password", open: "a".repeat(500) } } as unknown as ReferenceDestination
+    expect(serializeDestination(bad)).toBe("route=data.list")
+    const badDates = { route: "analytics.overview", params: { from: "2026-02-30", to: "tomorrow", period: "forever", granularity: "minute" } } as unknown as ReferenceDestination
+    expect(serializeDestination(badDates)).toBe("route=analytics.overview")
+  })
+
+  test("analysis parameters use the values of the registry; hourly granularity is not offered", () => {
+    // 期間、比較、比較の方式は、Registry の定義の値だけを受け付ける
+    expect(parseDestination("route=analytics.overview&period=this-fiscal-year&comparison=previous-year&basis=elapsed-days&granularity=week")).toEqual({
+      route: "analytics.overview",
+      params: { period: "this-fiscal-year", comparison: "previous-year", basis: "elapsed-days", granularity: "week" },
+    })
+    expect(parseDestination("route=analytics.overview&period=next-century&comparison=last-decade&basis=guess")).toEqual({ route: "analytics.overview", params: {} })
+    // 模擬の集計は日ごとのデータから計算する。時間別は提供していない（URL の値としても受け付けない）
+    expect(referenceGranularities).toEqual(["day", "week", "month", "quarter", "year"])
+    expect(parseDestination("route=analytics.overview&granularity=hour")).toEqual({ route: "analytics.overview", params: {} })
+  })
+
+  test("a return destination survives the URL; one that is too long is left out instead of being cut", () => {
+    // すべての条件を指定した移動先（値の長さの上限 400 文字を超える）
+    const full = destination("analytics.comparison", {
+      period: "this-fiscal-year",
+      from: "2026-04-01",
+      to: "2026-11-25",
+      comparison: "custom",
+      compareFrom: "2025-04-01",
+      compareTo: "2025-11-25",
+      basis: "elapsed-days",
+      target: true,
+      granularity: "month",
+      dimension: "owner",
+      view: "table",
+      regions: ["hokkaido-tohoku", "kanto", "chubu", "kinki", "chugoku-shikoku", "kyushu-okinawa"],
+      plans: ["light", "standard", "enterprise"],
+      terms: ["monthly", "annual", "multi-year"],
+      ownerIds: ["usr_sato", "usr_suzuki", "usr_takahashi", "usr_tanaka", "usr_ito", "unassigned"],
+      metric: "customer-churn-rate",
+    })
+    const serialized = serializeDestination(full)
+    expect(serialized.length).toBeGreaterThan(400)
+    expect(serialized.length).toBeLessThanOrEqual(RETURN_TO_MAX_LENGTH)
+    const signIn = signInDestination(full, "expired")
+    const viaUrl = parseHref("reference-app", toHref("reference-app", signIn))
+    expect(viaUrl).toEqual(signIn)
+    expect(parseReturnTo(viaUrl?.route === "auth.sign-in" ? viaUrl.params.returnTo : null)).toEqual(full)
+    // 上限を超える復帰先は、途中で切らずに、付けない（ログインの後は、既定の画面へ移る）
+    // （日本語の値は、URL では 1 文字が 9 文字になる）
+    const tooLong = destination("analytics.drill-down", { metric: "mrr", from: "2026-10-01", to: "2026-10-31", members: ["あ".repeat(150)] })
+    expect(serializeDestination(tooLong).length).toBeGreaterThan(RETURN_TO_MAX_LENGTH)
+    expect(signInDestination(tooLong, "expired")).toEqual({ route: "auth.sign-in", params: { reason: "expired" } })
   })
 
   test("the return destination accepts only signed-in destinations of this contract", () => {

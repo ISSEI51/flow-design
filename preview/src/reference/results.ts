@@ -81,7 +81,11 @@ export function summarizeItems(items: readonly ItemResult[]): BatchSummary {
 /** 要求の時点で内容が決まった拒否を、型で絞り込む */
 export const isRejected = (r: { outcome: string }): r is Rejection => r.outcome === "rejected"
 
-export type RequestErrorCode = "unauthenticated" | "forbidden" | "not-found" | "conflict" | "invalid" | "unavailable" | "failed"
+/**
+ * unverifiable：前に処理した要求の再送信に、現在の認可では、そのときの結果を返せない（権限を失った、閲覧の範囲が変わった）。
+ * 処理されていないという意味ではない（outcome は unknown）。画面は、結果が不明の状態を保ち、照会するか、取得し直す
+ */
+export type RequestErrorCode = "unauthenticated" | "forbidden" | "not-found" | "conflict" | "invalid" | "unavailable" | "unverifiable" | "failed"
 
 const statusOf: Record<RequestErrorCode, number | undefined> = {
   unauthenticated: 401,
@@ -90,6 +94,7 @@ const statusOf: Record<RequestErrorCode, number | undefined> = {
   conflict: 409,
   invalid: 422,
   unavailable: 503,
+  unverifiable: undefined,
   failed: undefined,
 }
 
@@ -112,7 +117,7 @@ export class ReferenceRequestError extends Error {
     this.name = "ReferenceRequestError"
     this.code = code
     this.status = statusOf[code]
-    this.outcome = code === "unavailable" ? "unknown" : "failed"
+    this.outcome = code === "unavailable" || code === "unverifiable" ? "unknown" : "failed"
     this.rule = extra.rule ?? null
     if (extra.fieldErrors) this.fieldErrors = extra.fieldErrors
     if (extra.current !== undefined) this.current = extra.current
@@ -169,7 +174,7 @@ export function classifyReferenceError(error: unknown): ErrorClass {
 /** 例外が、サーバーで処理されなかったことを示すか（確定した失敗か）。false の場合は、照会するまで再実行しない */
 export function isDefiniteFailure(error: unknown): boolean {
   const c = classifyReferenceError(error)
-  return c !== "aborted" && c !== "unknown" && c !== "unavailable"
+  return c !== "aborted" && c !== "unknown" && c !== "unavailable" && c !== "unverifiable"
 }
 
 let operationSeq = 0

@@ -95,37 +95,6 @@ export function minutesOfDayIn(timeZone: string, epochMs: number): number {
   return p.hour * 60 + p.minute
 }
 
-/**
- * 指定したタイムゾーンの、その日の 0 時の時刻（エポックからのミリ秒）。
- * 夏時間で 0 時が存在しない日は、その日の最初の時刻を返す。UTC との差を、日付が一致するまで調べて求める。
- */
-export function zonedStartOfDay(timeZone: string, day: DateString): number {
-  const base = dayNumber(day) * DAY_MS
-  // UTC との差は −12 時間〜+14 時間。候補の時刻の前後 1 日を、分の単位で確かめる。
-  let lo = base - 14 * 3_600_000
-  let hi = base + 12 * 3_600_000
-  // lo はその日より前、hi はその日以降になるようにしてから、境界を二分探索する。
-  while (dateStringIn(timeZone, lo) >= day) lo -= DAY_MS
-  while (dateStringIn(timeZone, hi) < day) hi += DAY_MS
-  while (hi - lo > 60_000) {
-    const mid = lo + Math.floor((hi - lo) / 2 / 60_000) * 60_000
-    if (dateStringIn(timeZone, mid) < day) lo = mid
-    else hi = mid
-  }
-  return hi
-}
-
-/** タイムゾーンの名前が有効か */
-export function isValidTimeZone(timeZone: unknown): timeZone is string {
-  if (typeof timeZone !== "string" || !timeZone) return false
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone })
-    return true
-  } catch {
-    return false
-  }
-}
-
 export const isDateString = (v: unknown): v is DateString => {
   if (typeof v !== "string") return false
   try {
@@ -135,3 +104,6 @@ export const isDateString = (v: unknown): v is DateString => {
     return false
   }
 }
+
+// その日の 0 時の時刻（zonedStartOfDay）と、タイムゾーンの名前の検証（isValidTimeZone）は、Registry の
+// registry/patterns/analysis-time.ts のものを使う（同じ名前の関数を、ここに重ねて持たない）。

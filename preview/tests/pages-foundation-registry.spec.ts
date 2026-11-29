@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { expect, test } from "@playwright/test"
+import { parseAst } from "vite"
 
 // Registry と preview の責務の分離の検品（Pages の全担当に共通の規則）。ブラウザを使わず Node.js で実行する。
 // - registry/ のファイルは、preview/ のファイルを import しない（Registry から preview への依存をなくす）。
@@ -27,11 +28,44 @@ function filesIn(dir: string): string[] {
   })
 }
 
-/** import と export の指定（from "..."、import("...")） */
-function specifiersOf(source: string): string[] {
-  const out: string[] = []
-  for (const m of source.matchAll(/\b(?:import|export)\b[^"']*?\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|\bimport\s*["']([^"']+)["']/g)) out.push(m[1] ?? m[2] ?? m[3])
+type Loads = { specifiers: string[]; dynamic: string[] }
+
+/**
+ * ファイルが読み込むモジュールの指定（import、import type、export … from、import()、require()）を、構文解析で取り出す
+ * （Vite の parseAst。正規表現では、コメントの中の引用符などで取りこぼすため使わない）。
+ * dynamic は、文字列ではない指定（テンプレート文字列、変数）の import() と require()。指定を確かめられないため、違反として扱う
+ */
+function loadsOf(source: string, fileName: string): Loads {
+  const program = parseAst(source, { lang: fileName.endsWith(".tsx") ? "tsx" : "ts" })
+  const out: Loads = { specifiers: [], dynamic: [] }
+  const literal = (node: unknown): string | null => {
+    const n = node as { type?: string; value?: unknown } | null
+    return n?.type === "Literal" && typeof n.value === "string" ? n.value : null
+  }
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return
+    if (Array.isArray(node)) return node.forEach(visit)
+    const n = node as { type?: string; source?: unknown; callee?: { type?: string; name?: string }; arguments?: unknown[]; start?: number; end?: number }
+    if (n.type === "ImportDeclaration" || n.type === "ExportAllDeclaration" || (n.type === "ExportNamedDeclaration" && n.source)) {
+      const spec = literal(n.source)
+      if (spec !== null) out.specifiers.push(spec)
+    } else if (n.type === "ImportExpression" || (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "require")) {
+      const spec = literal(n.type === "ImportExpression" ? n.source : n.arguments?.length === 1 ? n.arguments[0] : null)
+      if (spec !== null) out.specifiers.push(spec)
+      else out.dynamic.push(source.slice(n.start ?? 0, n.end ?? 0).slice(0, 80))
+    }
+    for (const [key, value] of Object.entries(node)) if (key !== "type") visit(value)
+  }
+  visit(program)
   return out
+}
+
+const specifiersOf = (source: string, fileName = "sample.tsx") => loadsOf(source, fileName).specifiers
+
+/** registry/ の中のパスか。"@/..." は registry/ を基点に、相対の指定は file を基点に解決する（".." で外に出る指定を検出する） */
+function resolveInRegistry(file: string, spec: string): { target: string; inside: boolean } | null {
+  const target = spec.startsWith("@/") ? resolve(registryDir, spec.slice(2)) : spec.startsWith(".") ? resolve(dirname(file), spec) : null
+  return target === null ? null : { target, inside: `${target}${sep}`.startsWith(registryDir) }
 }
 
 const rel = (path: string) => relative(registryDir, path).split(sep).join("/")
@@ -43,16 +77,18 @@ test.describe("registry boundaries", () => {
     expect(files.length).toBeGreaterThan(100)
     const violations: string[] = []
     for (const file of files) {
-      for (const spec of specifiersOf(readFileSync(file, "utf8"))) {
-        // "@/..." は registry/ を指す。相対の指定は、registry/ の中に解決されること
-        if (spec.startsWith("@/")) continue
-        if (spec.startsWith(".")) {
-          const target = resolve(dirname(file), spec)
-          if (!`${target}${sep}`.startsWith(registryDir)) violations.push(`${rel(file)} → ${spec}`)
+      const loads = loadsOf(readFileSync(file, "utf8"), file)
+      for (const spec of loads.specifiers) {
+        // "@/..." と相対の指定は、registry/ の中に解決されること（"@/../preview/..." のように、外に出る指定を含む）
+        const resolved = resolveInRegistry(file, spec)
+        if (resolved) {
+          if (!resolved.inside) violations.push(`${rel(file)} → ${spec}`)
           continue
         }
         if (/(^|\/)preview(\/|$)|src\/reference/.test(spec)) violations.push(`${rel(file)} → ${spec}`)
       }
+      // 指定を確かめられない読み込みは、使わない
+      for (const load of loads.dynamic) violations.push(`${rel(file)} → ${load}`)
     }
     expect(violations).toEqual([])
   })
@@ -60,9 +96,9 @@ test.describe("registry boundaries", () => {
   test("components and patterns do not depend on pages", () => {
     const violations: string[] = []
     for (const file of [...filesIn(join(registryDir, "components")), ...filesIn(join(registryDir, "patterns")), ...filesIn(join(registryDir, "lib")), ...filesIn(join(registryDir, "hooks"))]) {
-      for (const spec of specifiersOf(readFileSync(file, "utf8"))) {
-        const target = spec.startsWith("@/") ? join(registryDir, spec.slice(2)) : spec.startsWith(".") ? resolve(dirname(file), spec) : null
-        if (target && `${target}${sep}`.startsWith(`${pagesDir}${sep}`)) violations.push(`${rel(file)} → ${spec}`)
+      for (const spec of specifiersOf(readFileSync(file, "utf8"), file)) {
+        const resolved = resolveInRegistry(file, spec)
+        if (resolved && `${resolved.target}${sep}`.startsWith(`${pagesDir}${sep}`)) violations.push(`${rel(file)} → ${spec}`)
       }
     }
     expect(violations).toEqual([])
@@ -90,8 +126,27 @@ test.describe("registry boundaries", () => {
   })
 
   test("the checks detect a violation (the rules are not vacuous)", () => {
-    expect(specifiersOf('import { x } from "../../preview/src/reference"\nexport * from "@/pages/a"\nconst y = await import("./z")\nimport "./side-effect"')).toEqual(["../../preview/src/reference", "@/pages/a", "./z", "./side-effect"])
-    expect(`${resolve(join(registryDir, "pages/dashboard"), "../../../preview/src/reference")}${sep}`.startsWith(registryDir)).toBe(false)
-    expect(`${resolve(join(registryDir, "pages/dashboard"), "../../patterns/metric")}${sep}`.startsWith(registryDir)).toBe(true)
+    const sample = [
+      'import { x } from "../../preview/src/reference"',
+      'export * from "@/pages/a"',
+      'const y = await import("./z")',
+      'import "./side-effect"',
+      "import type { T } from './types'",
+      // コメントの中に引用符がある import
+      "import {\n  a, // it's the first\n  b,\n} from \"@/../preview/src/reference\"",
+      'const legacy = require("../../../preview/x")',
+    ].join("\n")
+    expect(specifiersOf(sample)).toEqual(["../../preview/src/reference", "@/pages/a", "./z", "./side-effect", "./types", "@/../preview/src/reference", "../../../preview/x"])
+    // 文字列ではない指定の読み込みを検出する
+    expect(loadsOf("const a = await import(`./${name}`)\nconst b = require(path)\nconst c = await import('./ok')", "sample.ts")).toEqual({ specifiers: ["./ok"], dynamic: ["import(`./${name}`)", "require(path)"] })
+    // TSX の構文（JSX、型の引数）を含むファイルを解析できる
+    expect(specifiersOf('import * as React from "react"\nexport function A<T,>(p: { v: T }) {\n  return <div onClick={() => p.v}>{String(p.v)}</div>\n}')).toEqual(["react"])
+    // registry/ の外に出る指定は、相対の指定でも "@/" の指定でも、外として判定する
+    const from = join(registryDir, "pages/dashboard/strategic-dashboard.tsx")
+    expect(resolveInRegistry(from, "../../../preview/src/reference")?.inside).toBe(false)
+    expect(resolveInRegistry(from, "@/../preview/src/reference")?.inside).toBe(false)
+    expect(resolveInRegistry(from, "../../patterns/metric")?.inside).toBe(true)
+    expect(resolveInRegistry(from, "@/patterns/metric")?.inside).toBe(true)
+    expect(resolveInRegistry(from, "react")).toBeNull()
   })
 })

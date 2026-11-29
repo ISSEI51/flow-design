@@ -3,8 +3,8 @@
 import type { ServiceStatusReport } from "@/patterns/system-status"
 import type { NotificationPage } from "@/patterns/notification-feed"
 
-import { Reject, type ComponentHealth, type Core, type MutationOptions, type RequestOptions, type RequestScope, type ServiceComponent } from "../core"
-import { isValidTimeZone } from "../dates"
+import { Reject, type Authorized, type ComponentHealth, type Core, type MutationOptions, type RequestOptions, type RequestScope, type ServiceComponent } from "../core"
+import { isValidTimeZone } from "@/patterns/analysis-time"
 import { REFERENCE_TIME_ZONE, systemRolesFor } from "../fixture"
 import { referenceScopeKey, type NotificationId, type NotificationRecord, type OperationId, type PermissionId, type UserId, type WorkspaceId } from "../model"
 import { ReferenceNetworkError, type BatchResult, type MutationResult } from "../results"
@@ -101,6 +101,10 @@ export function createOnboardingService(core: Core) {
     createWorkspace(input: { userId: UserId; name: string; timeZone?: string; fiscalYearStartMonth?: number }, options: MutationOptions): Promise<MutationResult<{ workspaceId: WorkspaceId }>> {
       return core.publicMutate({ kind: "onboarding.create-workspace", component: "settings", key: input.userId, operationId: options.operationId, payload: input, signal: options.signal, userId: input.userId }, () => {
         const { user } = core.requireSession(input.userId)
+        // 初回のセットアップは、有効な所属のない利用者だけができる（所属している利用者が、組織を重ねて作らない）
+        if (data().members.some((m) => m.userId === user.id && m.status === "active")) {
+          throw new Reject("precondition", "すでに組織に所属しているため、初回のセットアップはできません。", { code: "already-member" })
+        }
         const name = input.name.trim()
         const timeZone = input.timeZone ?? REFERENCE_TIME_ZONE
         const fiscal = input.fiscalYearStartMonth ?? 4
@@ -194,10 +198,13 @@ export function createSystemService(core: Core) {
 
 // ---------------------------------------------------------------- 要求の結果の照会
 export type OperationStatus =
-  /** 処理された。result は、そのときの応答 */
-  | { state: "applied"; kind: string; at: number; result: MutationResult<unknown> | BatchResult }
-  /** サーバーが処理せずに拒否した */
-  | { state: "rejected"; kind: string; at: number; result: MutationResult<unknown> | BatchResult }
+  /**
+   * 処理された。result は、そのときの応答。null は、処理されているが、現在の認可では、そのときの応答を返せない場合
+   * （処理の後に、利用者の権限が変わった。応答が含む顧客を、閲覧できなくなった）。画面は、現在の認可で取得し直す
+   */
+  | { state: "applied"; kind: string; at: number; result: MutationResult<unknown> | BatchResult | null }
+  /** サーバーが処理せずに拒否した。result が null になる条件は、applied と同じ */
+  | { state: "rejected"; kind: string; at: number; result: MutationResult<unknown> | BatchResult | null }
   /** サーバーは、この ID の要求を受け付けていない（処理されていない。同じ operationId でもう一度送ってよい） */
   | { state: "not-found" }
 
@@ -209,15 +216,15 @@ export function createOperationService(core: Core) {
      * workspaceId を省略した場合は、組織に属さない要求（プロフィール、個人の設定、組織の作成）を照会する
      */
     status(scope: { userId: UserId; workspaceId?: WorkspaceId }, operationId: OperationId, options?: RequestOptions): Promise<OperationStatus> {
-      const read = (): OperationStatus => {
+      const read = (auth: Authorized | null): OperationStatus => {
         const record = core.state.operations.get(operationId)
         if (!record || record.userId !== scope.userId || record.workspaceId !== (scope.workspaceId ?? null)) return { state: "not-found" }
-        return { state: record.status, kind: record.kind, at: record.at, result: record.result }
+        return { state: record.status, kind: record.kind, at: record.at, result: core.resultVisible(record, auth) ? record.result : null }
       }
       if (scope.workspaceId === undefined) {
         return core.publicQuery({ kind: "operations.status", component: "auth", key: operationId, signal: options?.signal }, () => {
           core.requireSession(scope.userId)
-          return read()
+          return read(null)
         })
       }
       const workspaceId = scope.workspaceId
@@ -226,7 +233,7 @@ export function createOperationService(core: Core) {
         if (record && record.userId === scope.userId && record.workspaceId === workspaceId && record.permissions.some((p) => !auth.role.permissions.includes(p))) {
           throw new Reject("forbidden", "この操作の結果を確認する権限がありません。", { code: "missing-permission" })
         }
-        return read()
+        return read(auth)
       })
     },
   }

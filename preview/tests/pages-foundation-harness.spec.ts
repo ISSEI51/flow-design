@@ -76,35 +76,91 @@ test.describe("list records and arrival", () => {
     await page.getByTestId("harness-open-list").click()
     await expect(page.getByTestId("harness-list")).toHaveAttribute("data-arrival", "push")
     await expect(page.getByTestId("harness-list")).toHaveAttribute("data-restored", "no")
-    await expect(page.getByTestId("harness-search")).toHaveValue("新しく開いた一覧")
+    await expect(page.getByTestId("harness-list")).toHaveAttribute("data-param-status", "archived")
+    await expect(page.getByTestId("harness-search")).toHaveValue("")
     // 前の履歴の項目の記録は、上書きされていない
     await page.goBack()
     await expect(page.getByTestId("harness-search")).toHaveValue("青葉")
+    // 検索語は、URL に書き出していない（履歴の項目の記録にだけ持つ）
+    expect(decodeURIComponent(hashOf(page))).not.toContain("青葉")
   })
 
-  test("a new history entry gets a new screen instance; replacing the same entry keeps the instance and passes the new parameters", async ({ page }) => {
+  test("a new history entry gets a new screen instance; replacing the parameters keeps the instance", async ({ page }) => {
     await open(page)
     const list = page.getByTestId("harness-list")
     const first = await list.getAttribute("data-instance")
-    // 同じ履歴の項目のままの条件の変更（replace）：画面を作り直さず、URL と params だけが変わる
+    // 同じ履歴の項目のままの条件の変更（replaceParams）：画面を作り直さず、URL と params だけが変わる
     await page.getByTestId("harness-search").fill("東京")
     await page.getByTestId("harness-sync-url").click()
-    await expect(list).toHaveAttribute("data-param-search", "東京")
+    await expect(list).toHaveAttribute("data-param-status", "all")
     await expect(list).toHaveAttribute("data-arrival", "replace")
     await expect(list).toHaveAttribute("data-entry", "0")
     await expect(list).toHaveAttribute("data-instance", first!)
-    expect(decodeURIComponent(hashOf(page))).toBe(`${BASE}?route=data.list&search=東京`)
+    await expect(page.getByTestId("harness-search")).toHaveValue("東京")
+    expect(hashOf(page)).toBe(`${BASE}?route=data.list&status=all`)
     // 同じ route を新しい履歴の項目で開く：画面を作り直す（前の画面の状態を持ち越さない）
     await page.getByTestId("harness-open-list").click()
     await expect(list).toHaveAttribute("data-entry", "1")
     await expect(list).not.toHaveAttribute("data-instance", first!)
-    await expect(page.getByTestId("harness-search")).toHaveValue("新しく開いた一覧")
-    // 戻る：前の履歴の項目の URL の条件で、画面を作り直す
+    await expect(list).toHaveAttribute("data-param-status", "archived")
+    await expect(page.getByTestId("harness-search")).toHaveValue("")
+    // 戻る：前の履歴の項目の URL の条件と、離れる直前の記録で、画面を作り直す
     await page.goBack()
     await expect(list).toHaveAttribute("data-entry", "0")
-    await expect(list).toHaveAttribute("data-param-search", "東京")
+    await expect(list).toHaveAttribute("data-param-status", "all")
     await expect(page.getByTestId("harness-search")).toHaveValue("東京")
   })
+
+  test("the layout outside the screen is kept while the screen is rebuilt for each history entry", async ({ page }) => {
+    await open(page)
+    const layout = page.getByTestId("harness-layout")
+    const instance = await layout.getAttribute("data-instance")
+    await expect(layout).toHaveAttribute("data-route", "data.list")
+    await page.getByTestId("harness-open-edit").click()
+    await expect(page.getByTestId("harness-edit")).toBeVisible()
+    await expect(layout).toHaveAttribute("data-route", "data.edit")
+    await page.goBack()
+    await expect(page.getByTestId("harness-list")).toBeVisible()
+    await page.getByTestId("harness-open-list").click()
+    await expect(page.getByTestId("harness-list")).toHaveAttribute("data-entry", "1")
+    // 画面は 3 回作り直されたが、外側の画面は同じまま
+    await expect(layout).toHaveAttribute("data-instance", instance!)
+    await expect(layout.getByRole("main")).toHaveCount(1)
+  })
+
+  // 進む方向の履歴の項目は、新しい項目を作るとブラウザが捨てる。同じ位置の新しい項目に、捨てた項目の記録を復元しない
+  for (const how of ["a link", "a URL typed by the user"] as const) {
+    test(`the record of a discarded forward entry is not restored into a new entry at the same position (opened by ${how})`, async ({ page }) => {
+      await open(page)
+      const list = page.getByTestId("harness-list")
+      // 位置 0 と位置 1 の一覧に、それぞれ記録を作る
+      await page.getByTestId("harness-search").fill("位置 0")
+      await page.getByTestId("harness-open-list").click()
+      await expect(list).toHaveAttribute("data-entry", "1")
+      await page.getByTestId("harness-search").fill("古い位置 1")
+      await page.getByTestId("harness-open-detail").click()
+      await expect(page.getByTestId("harness-detail")).toBeVisible()
+      await page.goBack()
+      await expect(page.getByTestId("harness-search")).toHaveValue("古い位置 1")
+      await page.goBack()
+      await expect(page.getByTestId("harness-search")).toHaveValue("位置 0")
+      // 位置 0 から、新しい位置 1 の項目を作る（古い位置 1 と位置 2 の項目は捨てられる）
+      if (how === "a link") await page.getByTestId("harness-open-list").click()
+      else await page.evaluate((hash) => (window.location.hash = hash), `${BASE}?route=data.list&status=archived`.slice(1))
+      await expect(list).toHaveAttribute("data-entry", "1")
+      await expect(list).toHaveAttribute("data-arrival", "push")
+      await expect(page.getByTestId("harness-search")).toHaveValue("")
+      // 新しい位置 1 の項目から、記録を書かずに離れて、戻る
+      await page.getByTestId("harness-open-edit").click()
+      await expect(page.getByTestId("harness-edit")).toBeVisible()
+      await page.goBack()
+      await expect(list).toHaveAttribute("data-entry", "1")
+      await expect(list).toHaveAttribute("data-arrival", "pop")
+      // 捨てた項目の記録（「古い位置 1」）を、復元していない
+      await expect(list).toHaveAttribute("data-restored", "no")
+      await expect(page.getByTestId("harness-search")).toHaveValue("")
+    })
+  }
 
   test("a record written in another scope is not restored", async ({ page }) => {
     await open(page)
@@ -127,9 +183,10 @@ test.describe("list records and arrival", () => {
     await page.getByTestId("harness-open-detail").click()
     await expect(page.getByTestId("harness-detail")).toBeVisible()
     // 利用者が URL を書き換えた（履歴の項目に、位置の印がない）
-    await page.evaluate((hash) => (window.location.hash = hash), `${BASE}?route=data.list&search=typed`.slice(1))
+    await page.evaluate((hash) => (window.location.hash = hash), `${BASE}?route=data.list&status=archived`.slice(1))
     await expect(page.getByTestId("harness-list")).toHaveAttribute("data-arrival", "push")
-    await expect(page.getByTestId("harness-search")).toHaveValue("typed")
+    await expect(page.getByTestId("harness-list")).toHaveAttribute("data-param-status", "archived")
+    await expect(page.getByTestId("harness-search")).toHaveValue("")
     await expect(page.getByTestId("harness-list")).toHaveAttribute("data-entry", "2")
     // 戻る・進むの位置がずれない
     await page.goBack()
@@ -219,15 +276,39 @@ test.describe("unsaved changes", () => {
   })
 })
 
+test.describe("parameters and unsaved changes", () => {
+  test("replacing the parameters of the shown screen does not ask and keeps the input; leaving still asks", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("harness-open-role").click()
+    const role = page.getByTestId("harness-role")
+    const instance = await role.getAttribute("data-instance")
+    await page.getByTestId("harness-role-input").fill("未保存のロール")
+    // 表示の状態（mode）を URL に反映する：画面を離れないため、確かめない。画面を作り直さない
+    await page.getByTestId("harness-role-edit").click()
+    await expect(role).toHaveAttribute("data-param-mode", "edit")
+    await expect(dialog(page)).toHaveCount(0)
+    expect(hashOf(page)).toBe(`${BASE}?route=admin.roles&roleId=rol_hq_member&mode=edit`)
+    await expect(role).toHaveAttribute("data-instance", instance!)
+    await expect(page.getByTestId("harness-role-input")).toHaveValue("未保存のロール")
+    // 画面を離れる操作は、これまでどおり確かめる
+    await page.goBack()
+    await expect(dialog(page)).toBeVisible()
+    await dialog(page).getByRole("button", { name: "編集を続ける" }).click()
+    await expect(page.getByTestId("harness-role-input")).toHaveValue("未保存のロール")
+  })
+})
+
 test.describe("session and scope protection", () => {
-  test("another user signing in replaces the screen without asking and does not leave a page-leave prompt", async ({ page }) => {
+  test("another user signing in does not see the destination the previous user had open", async ({ page }) => {
     await openEdit(page)
     await page.getByTestId("harness-input").fill("佐藤の未保存の入力")
     await page.evaluate(() => window.__fdReference!.control.signInAs("usr_tanaka"))
-    // 確認を出さずに、新しい利用者の画面に作り直す。前の利用者の入力を持ち越さない
+    // 確認を出さずに、前の利用者が開いていた移動先（編集）を外し、新しい利用者の最初の画面にする
     await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_tanaka@ws_hq")
+    await expect(page.getByTestId("harness-list")).toBeVisible()
+    await expect(page.getByTestId("harness-edit")).toHaveCount(0)
     await expect(dialog(page)).toHaveCount(0)
-    await expect(page.getByTestId("harness-input")).toHaveValue("")
+    await expect.poll(() => hashOf(page)).toBe(`${BASE}?route=data.list`)
     // 未保存の変更の確認（beforeunload）は残らない
     let prompted = false
     page.once("dialog", async (d) => {
@@ -257,6 +338,7 @@ test.describe("session and scope protection", () => {
       await c.release({ kind: "auth.session" })
     })
     await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_tanaka@ws_hq")
+    await expect(page.getByTestId("harness-list")).toBeVisible()
   })
 
   test("losing the session shows the re-authentication screen; the same user returns to the same destination", async ({ page }) => {
@@ -273,6 +355,26 @@ test.describe("session and scope protection", () => {
     await page.getByTestId("harness-reauth-submit").click()
     await expect(page.getByTestId("harness-edit")).toBeVisible()
     expect(hashOf(page)).toBe(`${BASE}?route=data.edit&customerId=cus_0002`)
+    // 押したボタンはなくなる。フォーカスを、内容の先頭（main）へ移す（body に残さない）
+    await expect(page.getByRole("main")).toBeFocused()
+  })
+
+  test("after the session is lost, a different user who signs in gets the first screen, not the previous destination", async ({ page }) => {
+    await openEdit(page)
+    await page.evaluate(() => window.__fdReference!.control.expireSession())
+    await expect(page.getByTestId("harness-reauth")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_tanaka"))
+    await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_tanaka@ws_hq")
+    await expect(page.getByTestId("harness-list")).toBeVisible()
+    await expect(page.getByTestId("harness-edit")).toHaveCount(0)
+    await expect.poll(() => hashOf(page)).toBe(`${BASE}?route=data.list`)
+  })
+
+  test("the session expiring on the mock clock removes the protected screen without another request", async ({ page }) => {
+    await openEdit(page)
+    await page.evaluate(() => window.__fdReference!.clock.advance(8 * 3_600_000))
+    await expect(page.getByTestId("harness-reauth")).toBeVisible()
+    await expect(page.getByTestId("harness-edit")).toHaveCount(0)
   })
 
   test("losing the membership of the selected organization does not switch to another organization silently", async ({ page }) => {
@@ -282,15 +384,65 @@ test.describe("session and scope protection", () => {
     const notice = page.getByTestId("reference-workspace-lost")
     await expect(notice.getByRole("heading", { level: 1 })).toHaveText("この組織を利用できなくなりました")
     await expect(page.getByTestId("reference-page")).toHaveCount(0)
-    // 利用者が選んで切り替える
+    // 検証用の操作の組織の選択は、選んでいない状態を示す（ほかの組織を選んでいるように表示しない）
+    await page.getByTestId("reference-verify").locator("summary").click()
+    await expect(page.getByTestId("reference-verify-workspace")).toHaveValue("")
+    await expect(page.getByTestId("reference-verify-workspace").locator("option:checked")).toHaveText("選んでいません")
+    // 利用者が選んで切り替える。押したボタンはなくなるため、フォーカスを内容の先頭（main）へ移す
     await notice.getByRole("button", { name: "九州支店に切り替える" }).click()
     await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
+    await expect(page.getByRole("main")).toBeFocused()
+    await expect(page.getByTestId("reference-verify-workspace")).toHaveValue("ws_kyushu")
   })
 
-  test("a user without an organization is led to the setup destination with the reason", async ({ page }) => {
+  test("losing every membership leads to the setup destination instead of a notice without a next step", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.setMemberStatus("ws_hq", "usr_sato", "deactivated")
+      c.setMemberStatus("ws_kyushu", "usr_sato", "deactivated")
+    })
+    await expect(page.getByTestId("harness-setup")).toBeVisible()
+    await expect(page.getByTestId("harness-setup")).toHaveAttribute("data-replaced-from", "data.list")
+    await expect(page.getByTestId("reference-workspace-lost")).toHaveCount(0)
+  })
+
+  test("a user without an organization gets the setup screen in place of the destination, then the destination after the setup", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.signInAs("usr_nakamura"))
-    await expect(page.getByTestId("reference-unconnected")).toHaveAttribute("data-route", "auth.initial-setup")
-    await expect(page.getByTestId("reference-unconnected-reason")).toHaveText("組織に所属していないため、組織の作成の画面を移動先にしました。")
+    const setup = page.getByTestId("harness-setup")
+    // 枠が、要求された移動先（一覧）の代わりに表示している。URL は、一覧のまま
+    await expect(setup).toHaveAttribute("data-replaced-from", "data.list")
+    expect(hashOf(page)).toBe(`${BASE}?route=data.list`)
+    await page.getByTestId("harness-setup-create").click()
+    // 組織の作成が終わると、枠が元の移動先を表示する（画面は、自分で移動しない）
+    await expect(page.getByTestId("harness-list")).toBeVisible()
+    await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_nakamura@ws_0003")
+    await expect(page.getByTestId("harness-list")).toHaveAttribute("data-entry", "0")
+  })
+
+  test("screens before authentication and the setup screen are not rebuilt when the user signs in or creates the organization", async ({ page }) => {
+    // 認証の前の画面（public）：セッションを失っても、ログインしても、同じ画面のまま
+    await open(page, `${BASE}?route=auth.sign-in`)
+    const signIn = page.getByTestId("harness-sign-in")
+    const first = await signIn.getAttribute("data-instance")
+    await expect(signIn).toHaveAttribute("data-replaced-from", "")
+    await page.evaluate(() => window.__fdReference!.control.expireSession())
+    await expect(signIn).toHaveAttribute("data-signed-in", "no")
+    await page.getByTestId("harness-sign-in-submit").click()
+    await expect(signIn).toHaveAttribute("data-signed-in", "yes")
+    await expect(signIn).toHaveAttribute("data-instance", first!)
+    // 初回のセットアップ（session）：組織を作成しても、同じ画面のまま（後の工程を続けられる）
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_nakamura"))
+    await expect(page.getByTestId("harness-setup")).toHaveAttribute("data-replaced-from", "data.list")
+    await page.evaluate((hash) => (window.location.hash = hash), `${BASE}?route=auth.initial-setup`.slice(1))
+    const setup = page.getByTestId("harness-setup")
+    await expect(setup).toHaveAttribute("data-replaced-from", "")
+    const instance = await setup.getAttribute("data-instance")
+    await expect(setup).toHaveAttribute("data-workspace", "")
+    await page.getByTestId("harness-setup-create").click()
+    await expect(setup).toHaveAttribute("data-workspace", "ws_0003")
+    await expect(setup).toHaveAttribute("data-instance", instance!)
+    expect(hashOf(page)).toBe(`${BASE}?route=auth.initial-setup`)
   })
 })

@@ -7,7 +7,7 @@
 // - ./adapter：React の接続（Provider、セッション、ルーター、個別のプレビューの枠、検証用の操作）。
 
 export { createMockClock, REFERENCE_INITIAL_TIME, type MockClock } from "./clock"
-export { addDays, startOfMonthAfter, dateStringIn, dayNumber, dayString, diffDays, endOfMonth, isDateString, minutesOfDayIn, monthKey, startOfMonth, zonedStartOfDay } from "./dates"
+export { addDays, startOfMonthAfter, dateStringIn, dayNumber, dayString, diffDays, endOfMonth, isDateString, minutesOfDayIn, monthKey, startOfMonth } from "./dates"
 export * from "./model"
 export { invitationToken } from "./fixture"
 export { createReferenceFixture, DEMO_PASSWORD, DEMO_VERIFICATION_CODE, demoAccounts, planName, quoteFee, referencePlans, REFERENCE_SEED, REFERENCE_TIME_ZONE, WORKSPACE_HQ, WORKSPACE_KYUSHU, yen, type FixtureOptions } from "./fixture"
@@ -107,6 +107,8 @@ export {
   parseReturnTo,
   referenceRouteIds,
   referenceRoutes,
+  referenceGranularities,
+  RETURN_TO_MAX_LENGTH,
   routeParamNames,
   sameDestination,
   serializeDestination,
@@ -116,6 +118,7 @@ export {
   type AnalysisParams,
   type PageGroup,
   type ReferenceDestination,
+  type ReferenceGranularity,
   type ReferenceRoute,
   type ReferenceRouteId,
   type ReferenceRouteParams,

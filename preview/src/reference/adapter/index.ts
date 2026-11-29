@@ -3,5 +3,5 @@
 
 export { ReferenceProvider, useAccessSignal, useDataSignal, useMockNow, useReferenceBackend, useReferenceEvents, useReferenceSession, useReferenceSignal, type ReferenceSessionState } from "./reference-context"
 export { clearEntryRecords, useReferenceRouter, type Arrival, type EntryRecords, type NavigateOptions, type ReferenceRouter } from "./reference-router"
-export { ReferencePreview, UnconnectedDestination, type ReferencePageContext, type ReferencePreviewProps, type ReferenceRouteRenderers, type SessionLostContext } from "./reference-preview"
+export { ReferencePreview, UnconnectedDestination, type ReferenceLayoutContext, type ReferencePageContext, type ReferencePreviewProps, type ReferenceRouteRenderers, type SessionLostContext } from "./reference-preview"
 export { VerificationPanel } from "./verification-panel"

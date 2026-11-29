@@ -73,7 +73,8 @@ export type MockMessage = {
 /** 認証の途中の状態（多要素認証、メールアドレスの確認、再設定）。データの種付きの生成には含めない */
 export type AuthState = {
   challenges: Record<string, { userId: UserId; code: string; expiresAt: number; attempts: number; sentAt: number }>
-  verifications: Record<string, { code: string; expiresAt: number; sentAt: number; attempts: number }>
+  /** code が null の記録は、登録済みのメールアドレスでの登録の申請（照合は常に失敗する。登録の有無を、応答から区別できないようにする） */
+  verifications: Record<string, { code: string | null; expiresAt: number; sentAt: number; attempts: number }>
   recoveries: Record<string, { code: string | null; expiresAt: number; sentAt: number; attempts: number; used: boolean }>
   tickets: Record<string, { email: string; expiresAt: number }>
   /** 登録されていないメールアドレスへのログインの失敗の記録（登録の有無で応答を変えないため、同じ制限をかける） */
@@ -113,6 +114,11 @@ export type OperationRecord = {
   fingerprint: string
   /** 照会にも必要な権限（処理に必要だった権限） */
   permissions: PermissionId[]
+  /**
+   * 処理した時点の、利用者の権限の一覧（組織に属さない要求は null）。応答の値は、この権限で作っている。
+   * 照会と再送信は、現在の権限が同じ場合だけ、そのときの応答の値を返す
+   */
+  viewer: string | null
   status: "applied" | "rejected"
   result: MutationResult<unknown> | BatchResult
   at: number
@@ -188,6 +194,10 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     const t = now()
     const session: Session = { token: `session-${++state.tokenSeq}`, userId, createdAt: t, expiresAt: t + SESSION_TTL_MS, recentAuthAt: t }
     state.session = session
+    // 期限に達した時点で、要求がなくても、失効を知らせる（模擬の時計を進めただけで、保護された画面が残らないようにする）
+    clock.schedule(() => {
+      if (state.session === session) currentSession()
+    }, SESSION_TTL_MS)
     emit({ type: "session", reason: "signed-in", userId })
     return session
   }
@@ -302,7 +312,36 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
 
   type MutationMeta = QueryMeta & { operationId: OperationId }
 
-  function recordOperation(meta: MutationMeta, scope: { userId: UserId; workspaceId: WorkspaceId | null }, fingerprint: string, guard: Guard, result: MutationResult<unknown> | BatchResult) {
+  /** 利用者の権限の一覧（応答の値を作るときの、閲覧の範囲） */
+  const viewerOf = (auth: Authorized) => [...auth.role.permissions].sort().join(",")
+
+  /**
+   * 記録した応答の値を、現在の認可で返してよいか。次の場合は返さない（処理した時点の値を、閲覧できなくなった利用者に示さない）。
+   * - 利用者の権限が、処理した時点と異なる（契約から求めた値などを、権限を失った後に返さない）
+   * - 応答が含む顧客を、現在は閲覧できない（処理の後に、閲覧を限った顧客になった）
+   * 削除された顧客は、対象にしない（現在のデータにない）。組織に属さない要求（本人の設定）は、常に返す
+   */
+  function resultVisible(record: OperationRecord, auth: Authorized | null): boolean {
+    if (record.workspaceId === null || record.viewer === null) return true
+    if (!auth || viewerOf(auth) !== record.viewer) return false
+    const ids = new Set<string>()
+    const walk = (v: unknown) => {
+      if (typeof v === "string") {
+        if (/^cus_\d+$/.test(v)) ids.add(v)
+      } else if (Array.isArray(v)) v.forEach(walk)
+      else if (v && typeof v === "object") Object.values(v).forEach(walk)
+    }
+    walk(record.result)
+    for (const id of ids) {
+      const customer = state.data.customers.find((c) => c.id === id && c.workspaceId === record.workspaceId)
+      if (customer && !canViewCustomer(record.userId, record.workspaceId, customer)) return false
+    }
+    return true
+  }
+
+  const unverifiable = () => new ReferenceRequestError("unverifiable", "この操作は処理されていますが、現在の権限では、結果を確認できません。", { rule: "applied-result-unavailable" })
+
+  function recordOperation(meta: MutationMeta, scope: { userId: UserId; workspaceId: WorkspaceId | null }, fingerprint: string, guard: Guard, result: MutationResult<unknown> | BatchResult, auth: Authorized | null = null) {
     // 処理済み（applied）の記録は、後から届いた拒否（セッションの失効、権限の変更の後の再送信など）で上書きしない。
     // 上書きすると、照会が「処理されていない」と答え、次の再送信で同じ処理がもう一度適用される
     if (state.operations.get(meta.operationId)?.status === "applied") return
@@ -313,6 +352,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
       userId: scope.userId,
       fingerprint,
       permissions: [...(guard.permissions ?? [])],
+      viewer: auth ? viewerOf(auth) : null,
       status: result.outcome === "rejected" ? "rejected" : "applied",
       result: clone(result),
       at: now(),
@@ -323,14 +363,35 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
    * 前に処理した同じ operationId の要求があれば、その結果を返す（処理し直さない）。
    * 拒否した要求は副作用がないため、同じ operationId でも処理し直す。内容の異なる要求は、再送信として扱わずに拒否する。
    */
-  function replay(meta: MutationMeta, scope: { userId: UserId; workspaceId: WorkspaceId | null }, fingerprint: string): MutationResult<unknown> | BatchResult | null {
+  function replay(meta: MutationMeta, scope: { userId: UserId; workspaceId: WorkspaceId | null }, fingerprint: string, auth: Authorized | null = null): MutationResult<unknown> | BatchResult | null {
     const prev = state.operations.get(meta.operationId)
     if (!prev || prev.status !== "applied") return null
     // 利用者、組織、種類、内容のどれかが異なる要求は、再送信ではない（別の組織で処理した結果を、成功として返さない）
     if (prev.kind !== meta.kind || prev.userId !== scope.userId || prev.workspaceId !== scope.workspaceId || prev.fingerprint !== fingerprint) {
       throw new Reject("invalid", "同じ要求の ID が、別の内容の要求に使われています。", { code: "operation-id-reused" })
     }
+    // 処理した時点の応答を、現在の認可で返せない場合は、値を返さない。処理されていないとも答えない（例外。結果は不明のまま）
+    if (!resultVisible(prev, auth)) throw unverifiable()
     return { ...clone(prev.result), replayed: true } as MutationResult<unknown> | BatchResult
+  }
+
+  /** 同じ内容の要求を、前に処理しているか */
+  function appliedBefore(meta: MutationMeta, scope: { userId: UserId; workspaceId: WorkspaceId | null }, fingerprint: string): boolean {
+    const prev = state.operations.get(meta.operationId)
+    return !!prev && prev.status === "applied" && prev.kind === meta.kind && prev.userId === scope.userId && prev.workspaceId === scope.workspaceId && prev.fingerprint === fingerprint
+  }
+
+  /**
+   * 変更の要求の認可。処理済みの要求の再送信で、権限を失っている場合は、確定した失敗（rejected。処理されていない）として
+   * 答えない。その操作は処理されているため、結果を確認できないこと（unverifiable）を、例外で返す
+   */
+  function authorizeMutation(meta: MutationMeta, scope: RequestScope, guard: Guard, fingerprint: string): Authorized {
+    try {
+      return authorize(scope, guard)
+    } catch (e) {
+      if (e instanceof Reject && e.reason === "forbidden" && appliedBefore(meta, scope, fingerprint)) throw unverifiable()
+      throw e
+    }
   }
 
   const fingerprintOf = (meta: MutationMeta) => JSON.stringify([meta.kind, meta.key, meta.payload ?? null])
@@ -346,9 +407,10 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
         if (unavailable(meta.component)) throw new ReferenceRequestError("unavailable", "サービスが応答しませんでした")
         const fingerprint = fingerprintOf(meta)
         let result: MutationResult<T>
+        let auth: Authorized | null = null
         try {
-          const auth = authorize(scope, guard)
-          const prev = replay(meta, scope, fingerprint)
+          auth = authorizeMutation(meta, scope, guard, fingerprint)
+          const prev = replay(meta, scope, fingerprint, auth)
           if (prev) return prev as MutationResult<T>
           const forced = injectedReject(injected)
           if (forced) throw forced
@@ -359,7 +421,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
           // 別の内容の要求への ID の使い回しは、前に処理した要求の記録を上書きしない
           if (e.extra.code === "operation-id-reused") return result
         }
-        recordOperation(meta, scope, fingerprint, guard, result)
+        recordOperation(meta, scope, fingerprint, guard, result, auth)
         return clone(result)
       }
     )
@@ -373,9 +435,10 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
         if (unavailable(meta.component)) throw new ReferenceRequestError("unavailable", "サービスが応答しませんでした")
         const fingerprint = fingerprintOf(meta)
         let result: BatchResult
+        let auth: Authorized | null = null
         try {
-          const auth = authorize(scope, guard)
-          const prev = replay(meta, scope, fingerprint)
+          auth = authorizeMutation(meta, scope, guard, fingerprint)
+          const prev = replay(meta, scope, fingerprint, auth)
           if (prev) return prev as BatchResult
           const forced = injectedReject(injected)
           if (forced) throw forced
@@ -387,7 +450,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
           // 別の内容の要求への ID の使い回しは、前に処理した要求の記録を上書きしない
           if (e.extra.code === "operation-id-reused") return result
         }
-        recordOperation(meta, scope, fingerprint, guard, result)
+        recordOperation(meta, scope, fingerprint, guard, result, auth)
         return clone(result)
       }
     )
@@ -610,6 +673,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     metricsFor,
     effectiveChannel,
     canViewCustomer,
+    resultVisible,
     recordEvent,
     notify,
     clone,

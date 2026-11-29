@@ -20,6 +20,8 @@ import { parseHref, toHref, type ReferenceDestination } from "../routes"
 // - 一覧の記録（records）は、履歴の項目ごとに、記録したときのスコープと組でメモリに持つ。read は、スコープが一致する
 //   記録だけを返す（別の利用者、別の組織、別の認可の版で記録した内容を、現在の画面に復元しない）。
 // - force は、確認なしで移動する。認可の失効と、別の利用者への切り替えの後（releaseAll() の後）にだけ使う。
+// - replaceParams は、同じ画面（同じ route、同じ履歴の項目）の条件だけを、確認なしで URL に反映する
+//   （docs/web/patterns/drill-down.md、data-browsing.md の「条件は history.replaceState で同期する」）。画面は作り直されない。
 // プレビューの制約：プレビューの別のページへ戻る場合は、プレビューの一覧が先に画面を切り替えるため、確認できない。
 
 type Marks = { fdRefIdx?: number; fdRefFrom?: number }
@@ -62,6 +64,12 @@ export type ReferenceRouter = {
   navigate: (destination: Target, options?: NavigateOptions) => void
   /** 確認なしで移動する（認可の失効、別の利用者への切り替えの後だけ） */
   force: (destination: Target, options?: { replace?: boolean }) => void
+  /**
+   * 表示中の画面の条件（絞り込み、並び順、ページ、表示の方式、開いている項目など）を、URL に反映する。
+   * 同じ履歴の項目を置き換える。未保存の変更の確認を通さない（画面を離れないため）。画面は作り直されず、新しい params を受け取る。
+   * route が表示中の画面と異なる場合は、画面の移動であるため、navigate(destination, { replace: true }) と同じ（確認を通す）
+   */
+  replaceParams: (destination: ReferenceDestination) => void
   /** アプリの中から開いた画面は、履歴を 1 つ戻る（一覧の状態を復元できる）。直接開いた画面は、fallback へ移動する */
   back: (fallback: Target) => void
   /** リンクの属性。修飾キー付きのクリック（新しいタブ）は、ブラウザに任せる */
@@ -71,6 +79,14 @@ export type ReferenceRouter = {
 
 // 履歴の項目ごとの記録。ページのメモリの中だけに持つ（再読み込みで失われる）。キーは `${base}#${index}`
 const store = new Map<string, Map<string, { scope: string; value: unknown }>>()
+
+/** base の、位置が from 以降の履歴の項目の記録を消す */
+function discardRecords(base: string, from: number) {
+  for (const key of [...store.keys()]) {
+    const [b, i] = key.split("#")
+    if (b === base && Number(i) >= from) store.delete(key)
+  }
+}
 
 /** base の記録をすべて消す（模擬のデータを初期の状態に戻したとき） */
 export function clearEntryRecords(base: string) {
@@ -130,7 +146,11 @@ export function useReferenceRouter({ base, initial }: { base: string; initial: T
       const accept = () => {
         bypass.current = false
         const from = marked === undefined ? index.current : fromOf(event.state)
-        if (marked === undefined) window.history.replaceState({ ...(window.history.state ?? {}), fdRefIdx: next, fdRefFrom: from }, "")
+        if (marked === undefined) {
+          // 新しい項目ができると、進む方向の履歴の項目は、ブラウザが捨てる。同じ位置の前の項目の記録も捨てる
+          discardRecords(base, next)
+          window.history.replaceState({ ...(window.history.state ?? {}), fdRefIdx: next, fdRefFrom: from }, "")
+        }
         index.current = next
         // URL の書き換えで開いた項目は、新しく開いた画面として扱う（一覧の記録を復元しない）
         setState({ destination: read(), hasRoute: routeInHash(window.location.hash), index: next, from, arrival: marked === undefined ? "push" : "pop" })
@@ -172,10 +192,7 @@ export function useReferenceRouter({ base, initial }: { base: string; initial: T
       else {
         index.current += 1
         // 進む方向の履歴の項目は、ブラウザが捨てる。その項目の記録も捨てる（同じ位置の新しい項目に、前の記録を復元しない）
-        for (const key of [...store.keys()]) {
-          const [b, i] = key.split("#")
-          if (b === base && Number(i) >= index.current) store.delete(key)
-        }
+        discardRecords(base, index.current)
         window.history.pushState({ fdRefIdx: index.current, fdRefFrom: from }, "", href)
       }
       setState({ destination, hasRoute: destination !== null, index: index.current, from: fromOf(window.history.state), arrival: replace ? "replace" : "push" })
@@ -197,6 +214,18 @@ export function useReferenceRouter({ base, initial }: { base: string; initial: T
   )
 
   const force = useCallback<ReferenceRouter["force"]>((destination, { replace = false } = {}) => go(destination, replace), [go])
+
+  const current = useRef(state.destination)
+  useEffect(() => {
+    current.current = state.destination
+  })
+  const replaceParams = useCallback<ReferenceRouter["replaceParams"]>(
+    (destination) => {
+      if (current.current?.route === destination.route) go(destination, true)
+      else navigate(destination, { replace: true })
+    },
+    [go, navigate]
+  )
 
   const back = useCallback<ReferenceRouter["back"]>(
     (fallback) => {
@@ -241,7 +270,7 @@ export function useReferenceRouter({ base, initial }: { base: string; initial: T
   }, [base, state.index])
 
   return useMemo(
-    () => ({ base, destination: state.destination, hasRoute: state.hasRoute, entry: { index: state.index, from: state.from, arrival: state.arrival }, href, navigate, force, back, linkProps, records }),
-    [base, state, href, navigate, force, back, linkProps, records]
+    () => ({ base, destination: state.destination, hasRoute: state.hasRoute, entry: { index: state.index, from: state.from, arrival: state.arrival }, href, navigate, force, replaceParams, back, linkProps, records }),
+    [base, state, href, navigate, force, replaceParams, back, linkProps, records]
   )
 }

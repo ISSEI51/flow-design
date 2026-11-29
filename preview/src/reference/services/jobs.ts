@@ -138,6 +138,8 @@ export function createJobService(core: Core) {
       const user = data().users.find((u) => u.email === v.ownerEmail!.trim().toLowerCase())
       const member = user ? core.memberOf(user.id, workspaceId) : undefined
       if (!user || !member || member.status !== "active") issues.push({ field: "ownerEmail", level: "error", code: "unknown-reference", message: "担当者が、この組織の有効なメンバーではありません" })
+      // 顧客を閲覧できないメンバーは、担当者にしない（顧客の登録と編集と同じ規則。取り込みで登録する顧客は、閲覧を限らない）
+      else if (!core.canViewCustomer(user.id, workspaceId, { workspaceId, restricted: false })) issues.push({ field: "ownerEmail", level: "error", code: "unknown-reference", message: "顧客を閲覧できないメンバーは、担当者にできません" })
       else ownerId = user.id
     }
     let existing: Customer | null = null

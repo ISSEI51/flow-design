@@ -6,12 +6,15 @@
 // - route の ID は変えない（個別のプレビュー、Reference Application、通知、検品が参照する）。
 // - 条件（params）は、route ごとの型で渡す。URL には、定義した項目だけを書き出す（parseHref は、定義にない項目と、
 //   形式が正しくない値を捨てる）。利用者が入力した秘密（パスワード、確認コード）は、条件にしない（URL に含めない）。
+// - 個人情報を含みうる値も、条件にしない。検索語は、氏名、メールアドレス、電話番号に一致しうるため、URL に入れない
+//   （docs/web/patterns/data-browsing.md、search-and-filter.md）。履歴の項目ごとの記録（router.records）に持つ。
 // - 一覧の位置（スクロール、フォーカス、選択）は URL に入れない。履歴の項目ごとの記録として、製品が保持する
 //   （docs/web/patterns/list-and-detail.md の「一覧への復帰」）。
 // - 認証の前の画面（public）と、認証の後の画面（session、workspace）を分ける。復帰先（returnTo）は、
 //   この定義で解釈できる、認証の後の移動先だけを受け付ける（外部の URL を受け付けない）。
 
 import type { DateString } from "@/lib/date"
+import { comparisonBasisLabels, comparisonLabels, granularityOrder, relativePeriods, type ComparisonBasis, type ComparisonMode, type Granularity, type RelativePeriodId } from "@/patterns/analysis-period"
 
 import { isDateString } from "./dates"
 import { metricIds, type MetricDimension, type MetricId } from "./metrics"
@@ -23,6 +26,7 @@ import {
   type CustomerId,
   type FeatureId,
   type JobId,
+  type MemberId,
   type PermissionId,
   type PlanId,
   type Region,
@@ -68,23 +72,32 @@ export const pageGroupLabels: Record<PageGroup, string> = {
 
 // ---------------------------------------------------------------- route ごとの条件
 /**
+ * 模擬の集計が提供する集計の単位。顧客と契約の記録は日付の単位のため、時間別（Registry の Granularity の "hour"）は
+ * 提供していない。画面は、集計の単位の選択肢をこの一覧に限る（Registry の availableGranularities の結果から "hour" を除く）。
+ * 1 日の期間は、日別の 1 つの区間として表示する
+ */
+export type ReferenceGranularity = Exclude<Granularity, "hour">
+export const referenceGranularities = granularityOrder.filter((g): g is ReferenceGranularity => g !== "hour")
+
+/**
  * 分析の条件。実際に集計に使った期間と条件を渡す（要求した条件ではなく、応答の meta の値）。
  * period は Registry の相対期間の ID（"this-month" など）。from と to は、解決した期間（両端を含む）。
  * 両方を渡した場合、受け取った画面は period を優先し、from と to を「移動の元で実際に使った期間」として扱う。
  */
 export type AnalysisParams = {
-  period?: string
+  period?: RelativePeriodId
   from?: DateString
   to?: DateString
   /** 比較の対象（Registry の ComparisonMode）と、custom の場合の比較期間 */
-  comparison?: "none" | "previous-period" | "previous-month" | "previous-quarter" | "previous-year" | "custom"
+  comparison?: ComparisonMode
   compareFrom?: DateString
   compareTo?: DateString
   /** 比較の方式（Registry の ComparisonBasis。同じ経過日数、暦の全体、同じ時点など）。実際に使った方式を渡す */
-  basis?: "calendar" | "elapsed-days" | "elapsed-time" | "weekday" | "business-days" | "point-in-time"
+  basis?: ComparisonBasis
   /** 目標との比較を示すか */
   target?: boolean
-  granularity?: "day" | "week" | "month" | "quarter" | "year"
+  /** 集計の単位。時間別（hour）は提供していない（referenceGranularities） */
+  granularity?: ReferenceGranularity
   /** 内訳の区分（グループ化）と、表示の方式（グラフ、表）。期間、集計の単位、比較、指標とは別の条件 */
   dimension?: MetricDimension
   view?: "chart" | "table"
@@ -98,8 +111,8 @@ export type ReferenceRouteParams = {
   "dashboard.strategic": AnalysisParams & { metric?: MetricId }
   /** jobId：そのジョブの状況を示す */
   "dashboard.operational": { jobId?: JobId }
+  /** 検索語は、条件にしない（氏名、メールアドレスに一致しうる。URL に入れず、router.records に持つ） */
   "data.list": {
-    search?: string
     status?: "active" | "archived" | "all"
     standing?: ContractStanding[]
     regions?: Region[]
@@ -137,17 +150,18 @@ export type ReferenceRouteParams = {
   "workflow.contract-registration": { customerId?: CustomerId }
   /** jobId：その取り込みの結果を示す（通知、Operational Dashboard から開いた場合） */
   "workflow.import": { jobId?: JobId }
-  "settings.profile": Record<never, never>
-  "settings.organization": Record<never, never>
-  "settings.notifications": Record<never, never>
+  /** item：直接示す設定の項目（設定の検索、通知から開いた場合）。値は、各画面が定める項目の ID */
+  "settings.profile": { item?: string }
+  "settings.organization": { item?: string }
+  "settings.notifications": { item?: string }
   /** returnTo：ログインの後に戻る移動先（serializeDestination の値）。reason：ログインの画面を開いた理由 */
   "auth.sign-in": { returnTo?: string; reason?: "expired" | "signed-out" | "reset" }
   /** invitation：模擬の招待のリンクの値 */
   "auth.sign-up": { invitation?: string }
   "auth.recovery": Record<never, never>
   "auth.initial-setup": Record<never, never>
-  /** open：簡易の詳細を開いているメンバー */
-  "admin.members": { search?: string; roleIds?: RoleId[]; statuses?: ("active" | "deactivated" | "invited" | "expired")[]; open?: string }
+  /** open：簡易の詳細を開いているメンバー。検索語は、条件にしない（氏名、メールアドレスに一致しうる） */
+  "admin.members": { roleIds?: RoleId[]; statuses?: ("active" | "deactivated" | "invited" | "expired")[]; open?: MemberId }
   "admin.roles": { roleId?: RoleId; mode?: "view" | "edit" | "new" }
 }
 
@@ -223,12 +237,16 @@ export const referenceRouteIds = Object.keys(referenceRoutes) as ReferenceRouteI
 
 // ---------------------------------------------------------------- 条件の形式（URL との変換）
 type ParamSpec =
-  | { kind: "string" }
+  | { kind: "string"; max?: number }
   | { kind: "enum"; values: readonly string[] }
   | { kind: "list"; values?: readonly string[] }
   | { kind: "int"; min: number; max: number }
   | { kind: "bool" }
   | { kind: "date" }
+
+/** 条件の値の長さの上限。復帰先（returnTo）は、移動先の全体を値に持つため、別の上限にする */
+const MAX_VALUE_LENGTH = 400
+export const RETURN_TO_MAX_LENGTH = 1200
 
 const str: ParamSpec = { kind: "string" }
 const date: ParamSpec = { kind: "date" }
@@ -237,16 +255,17 @@ const one = (...values: string[]): ParamSpec => ({ kind: "enum", values })
 const many = (values: readonly string[]): ParamSpec => ({ kind: "list", values })
 const planIds: PlanId[] = ["light", "standard", "enterprise"]
 
+// 期間、比較、比較の方式、集計の単位の値は、Registry の定義から作る（手で写さない。Registry に値が増えたら、ここにも反映される）
 const analysisSpec: Record<keyof AnalysisParams, ParamSpec> = {
-  period: str,
+  period: one(...Object.keys(relativePeriods)),
   from: date,
   to: date,
-  comparison: one("none", "previous-period", "previous-month", "previous-quarter", "previous-year", "custom"),
+  comparison: one(...Object.keys(comparisonLabels)),
   compareFrom: date,
   compareTo: date,
-  basis: one("calendar", "elapsed-days", "elapsed-time", "weekday", "business-days", "point-in-time"),
+  basis: one(...Object.keys(comparisonBasisLabels)),
   target: { kind: "bool" },
-  granularity: one("day", "week", "month", "quarter", "year"),
+  granularity: one(...referenceGranularities),
   dimension: one("plan", "region", "term", "owner"),
   view: one("chart", "table"),
   regions: many(regions),
@@ -262,7 +281,6 @@ const paramSpecs: { [K in ReferenceRouteId]: { spec: Record<string, ParamSpec>; 
   "dashboard.operational": { spec: { jobId: str }, required: [] },
   "data.list": {
     spec: {
-      search: str,
       status: one("active", "archived", "all"),
       standing: many(["none", "active", "ended"]),
       regions: many(regions),
@@ -298,14 +316,14 @@ const paramSpecs: { [K in ReferenceRouteId]: { spec: Record<string, ParamSpec>; 
   },
   "workflow.contract-registration": { spec: { customerId: str }, required: [] },
   "workflow.import": { spec: { jobId: str }, required: [] },
-  "settings.profile": { spec: {}, required: [] },
-  "settings.organization": { spec: {}, required: [] },
-  "settings.notifications": { spec: {}, required: [] },
-  "auth.sign-in": { spec: { returnTo: str, reason: one("expired", "signed-out", "reset") }, required: [] },
+  "settings.profile": { spec: { item: str }, required: [] },
+  "settings.organization": { spec: { item: str }, required: [] },
+  "settings.notifications": { spec: { item: str }, required: [] },
+  "auth.sign-in": { spec: { returnTo: { kind: "string", max: RETURN_TO_MAX_LENGTH }, reason: one("expired", "signed-out", "reset") }, required: [] },
   "auth.sign-up": { spec: { invitation: str }, required: [] },
   "auth.recovery": { spec: {}, required: [] },
   "auth.initial-setup": { spec: {}, required: [] },
-  "admin.members": { spec: { search: str, roleIds: list, statuses: many(["active", "deactivated", "invited", "expired"]), open: str }, required: [] },
+  "admin.members": { spec: { roleIds: list, statuses: many(["active", "deactivated", "invited", "expired"]), open: str }, required: [] },
   "admin.roles": { spec: { roleId: str, mode: one("view", "edit", "new") }, required: [] },
 }
 
@@ -313,7 +331,6 @@ const paramSpecs: { [K in ReferenceRouteId]: { spec: Record<string, ParamSpec>; 
 export const routeParamNames = (id: ReferenceRouteId): string[] => Object.keys(paramSpecs[id].spec)
 
 const LIST_SEPARATOR = ","
-const MAX_VALUE_LENGTH = 400
 // 制御文字を含む値は受け付けない（URL と履歴に、表示できない文字を残さない）
 const hasControl = (v: string) => [...v].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)
 
@@ -322,20 +339,28 @@ function encodeValue(spec: ParamSpec, value: unknown): string | null {
   switch (spec.kind) {
     case "list": {
       if (!Array.isArray(value) || value.length === 0) return null
-      const items = value.map(String).filter((v) => v !== "" && !v.includes(LIST_SEPARATOR) && (!spec.values || spec.values.includes(v)))
-      return items.length ? items.join(LIST_SEPARATOR) : null
+      const items = value.map(String).filter((v) => v !== "" && !v.includes(LIST_SEPARATOR) && !hasControl(v) && (!spec.values || spec.values.includes(v)))
+      const text = items.join(LIST_SEPARATOR)
+      return items.length && text.length <= MAX_VALUE_LENGTH ? text : null
     }
     case "bool":
       return value === true ? "1" : null
     case "int":
-      return Number.isInteger(value) ? String(value) : null
-    default:
-      return value === "" ? null : String(value)
+      return Number.isInteger(value) && (value as number) >= spec.min && (value as number) <= spec.max ? String(value) : null
+    case "enum":
+      return spec.values.includes(String(value)) ? String(value) : null
+    case "date":
+      return isDateString(value) ? value : null
+    default: {
+      // 解釈するときに捨てる値（空、長すぎる値、制御文字）は、書き出さない
+      const text = String(value)
+      return text === "" || text.length > (spec.max ?? MAX_VALUE_LENGTH) || hasControl(text) ? null : text
+    }
   }
 }
 
 function decodeValue(spec: ParamSpec, raw: string): unknown {
-  if (raw.length > MAX_VALUE_LENGTH || hasControl(raw)) return undefined
+  if (raw.length > (spec.kind === "string" ? (spec.max ?? MAX_VALUE_LENGTH) : MAX_VALUE_LENGTH) || hasControl(raw)) return undefined
   switch (spec.kind) {
     case "string":
       return raw === "" ? undefined : raw
@@ -427,15 +452,20 @@ export function decideRoute(id: ReferenceRouteId, state: { signedIn: boolean; ha
  * 復帰先の認可（decideRoute）は、ログインの後に、現在の権限で確かめる。
  */
 export function parseReturnTo(raw: string | null | undefined): ReferenceDestination | null {
-  if (!raw || raw.length > 1200) return null
+  if (!raw || raw.length > RETURN_TO_MAX_LENGTH) return null
   const dest = parseDestination(raw)
   if (!dest || referenceRoutes[dest.route].access === "public" || dest.route === "auth.initial-setup") return null
   return dest
 }
 
-/** ログインの画面への移動先。from は、ログインの後に戻る画面（認証の前の画面は、復帰先にしない） */
+/**
+ * ログインの画面への移動先。from は、ログインの後に戻る画面（認証の前の画面は、復帰先にしない）。
+ * 復帰先の値が、URL に書き出せる長さ（RETURN_TO_MAX_LENGTH）を超える場合は、復帰先を付けない（ログインの後は、既定の画面へ移る）。
+ * 付けた復帰先は、URL を経由しても失われない（toHref と parseHref の往復で同じ値になる）
+ */
 export function signInDestination(from: ReferenceDestination | null, reason?: "expired" | "signed-out" | "reset"): ReferenceDestination {
-  const returnTo = from && referenceRoutes[from.route].access === "workspace" ? serializeDestination(from) : undefined
+  const serialized = from && referenceRoutes[from.route].access === "workspace" ? serializeDestination(from) : undefined
+  const returnTo = serialized !== undefined && serialized.length <= RETURN_TO_MAX_LENGTH ? serialized : undefined
   return { route: "auth.sign-in", params: { ...(returnTo ? { returnTo } : {}), ...(reason ? { reason } : {}) } }
 }
 

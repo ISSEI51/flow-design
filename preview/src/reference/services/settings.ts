@@ -17,7 +17,7 @@
 // 模擬の配信の設定である。実際のメール、プッシュ通知、OS やブラウザの通知の許可は扱わない。
 
 import { Reject, type Authorized, type Core, type MutationOptions, type RequestOptions, type RequestScope } from "../core"
-import { isValidTimeZone } from "../dates"
+import { isValidTimeZone } from "@/patterns/analysis-time"
 import {
   mandatoryNotifications,
   notificationChannels,

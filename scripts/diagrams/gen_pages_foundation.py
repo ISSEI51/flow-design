@@ -106,12 +106,13 @@ def data_model():
     label(d, cx[1] + BW / 2 + 8, cy[0] + BH + 10, 80, "1 : 多", align="left")
     edge(d, [(cx[1] + BW / 2, cy[1] + BH + 6), (cx[1] + BW / 2, cy[2] - 6)])
     label(d, cx[1] + BW / 2 + 8, cy[1] + BH + 10, 100, "ここから計算", align="left")
+    # 顧客の右辺に入る 3 本の線は、間隔をあける（どの箱から出た線かを読み分けられるようにする）
     # 申込 → 顧客（任意）、ジョブ → 顧客（任意。取り込みが登録、更新した顧客）
-    edge(d, [(cx[2] - 6, cy[0] + mid - 14), (cx[1] + BW + 6, cy[0] + mid - 14)], dashed=True)
-    edge(d, [(cx[2] - 6, cy[1] + mid), (cx[2] - 30, cy[1] + mid), (cx[2] - 30, cy[0] + mid), (cx[1] + BW + 6, cy[0] + mid)], dashed=True)
+    edge(d, [(cx[2] - 6, cy[0] + mid - 22), (cx[1] + BW + 6, cy[0] + mid - 22)], dashed=True)
+    edge(d, [(cx[2] - 6, cy[1] + mid), (cx[2] - 20, cy[1] + mid), (cx[2] - 20, cy[0] + mid), (cx[1] + BW + 6, cy[0] + mid)], dashed=True)
     # 業務イベント → 顧客と契約（対象。どちらか、またはほかの記録）
     edge(d, [(cx[2] - 6, cy[2] + mid), (cx[2] - 44, cy[2] + mid), (cx[2] - 44, cy[1] + mid), (cx[1] + BW + 6, cy[1] + mid)], dashed=True)
-    edge(d, [(cx[2] - 6, cy[2] + mid), (cx[2] - 44, cy[2] + mid), (cx[2] - 44, cy[0] + mid + 14), (cx[1] + BW + 6, cy[0] + mid + 14)], dashed=True)
+    edge(d, [(cx[2] - 6, cy[2] + mid), (cx[2] - 44, cy[2] + mid), (cx[2] - 44, cy[0] + mid + 22), (cx[1] + BW + 6, cy[0] + mid + 22)], dashed=True)
     # 通知 → 業務イベント
     edge(d, [(cx[2] + BW / 2, cy[3] - 6), (cx[2] + BW / 2, cy[2] + BH + 6)])
     T(d, 0, OY + 28 + OH + 20, OX + OW, "顧客と契約は別の記録である。顧客を登録しただけでは、契約は増えない（MRR は変わらない）。実線：必ず持つ参照。破線：任意の参照と、計算した値。", S_SUB, MUTED)
@@ -168,7 +169,7 @@ def request_result():
     for k in range(3):
         cx = k * (ow + 20) + ow / 2
         edge(d, [(cx, oy - 28), (cx, oy - 6)])
-    T(d, 0, qy + 8, ux - 30, "同じ operationId の再送信は、処理し直さずに、前の結果を返す。\n内容を変えた要求には、新しい operationId を使う。\n検品は、実行の前と応答の前のどちらでも保留できる。", S_SUB, MUTED)
+    T(d, 0, qy + 8, ux - 30, "処理済みの要求を、同じ operationId で送り直すと、処理し直さずに、前の結果を返す。\n拒否された要求は処理し直す。内容を変えた要求には、新しい operationId を使う。\n検品は、実行の前と応答の前のどちらでも保留できる。", S_SUB, MUTED)
     d.save("pages-request-result")
 
 
@@ -227,8 +228,9 @@ def routes():
     iy = sy + 62 + 22
     edge(d, [(CW + 6, iy), (WX - 6, iy)])
     label(d, CW + 4, iy + 8, WX - CW - 8, "組織を作成")
-    # 招待のない登録と、組織に所属していない利用者のログイン
+    # 招待のない登録と、組織に所属していない利用者のログイン（Account Recovery からの移動ではないことを、ラベルで示す）
     edge(d, [(CW / 2, end_public + 6), (CW / 2, sy - 6)], dashed=True)
+    label(d, CW / 2 + 10, end_public + 10, CW / 2 - 10, "所属のない利用者", align="left")
     T(d, 0, max(end_session, bottom2) + 36, WX + 3 * (CW + 24) + 24, "移動は、route の ID と型付きの条件で行う。利用者が入力した秘密（パスワード、確認コード）を URL に含めない。\nログインの後の復帰先は、この 20 種類のうち、組織への所属が必要な移動先だけを受け付ける。\n破線：組織に所属していない利用者（招待のない登録を含む）は、Initial Setup で組織を作成する。", S_SUB, MUTED)
     d.save("pages-routes")
 

@@ -41,7 +41,10 @@ export const defaultMemberListQuery: MemberListQuery = { search: "", roleIds: []
 export type MemberListPage = { rows: MemberRow[]; total: number; pageIndex: number; fetchedAt: number; authzRevision: number }
 
 export type MemberImpact = {
-  /** この人が担当している顧客の件数（所属を解除すると、担当者が未設定になる） */
+  /**
+   * この人が担当している顧客のうち、照会した利用者が閲覧できる顧客の件数（所属を解除すると、担当者が未設定になる）。
+   * 閲覧できない顧客（閲覧を限った顧客）は数えない（件数の差から、存在が分からないようにする）
+   */
   ownedCustomers: number
   /** この人が組織の最後の所有者か（ロールの変更、無効化、所属の解除ができない） */
   isLastOwner: boolean
@@ -226,7 +229,8 @@ export function createAdminService(core: Core) {
     impact(scope: RequestScope, memberId: MemberId, options?: RequestOptions): Promise<MemberImpact> {
       return core.query({ kind: "members.impact", component: "members", key: memberId, signal: options?.signal }, scope, { permissions: ["members.view"] }, (auth) => {
         const m = findMember(auth, memberId)
-        return { ownedCustomers: data().customers.filter((c) => c.workspaceId === auth.workspace.id && c.ownerId === m.userId).length, isLastOwner: isLastOwner(m) }
+        const owned = data().customers.filter((c) => c.workspaceId === auth.workspace.id && c.ownerId === m.userId && core.canViewCustomer(auth.user.id, auth.workspace.id, c))
+        return { ownedCustomers: owned.length, isLastOwner: isLastOwner(m) }
       })
     },
 

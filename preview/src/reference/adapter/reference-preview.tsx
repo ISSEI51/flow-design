@@ -18,11 +18,17 @@ import { VerificationPanel } from "./verification-panel"
 // - 独立した模擬のバックエンドのインスタンスを作る（ほかのプレビューと状態を共有しない）。検品のために window.__fdReference に置く。
 // - 未保存の変更の確認（UnsavedChangesProvider）と、型付きの移動先のルーターを用意する。
 // - 現在の利用者と組織（scope）を決め、変わったら画面を作り直す（key）。認可の版は key に含めない。
+//   画面は、スコープ、route、履歴の項目ごとに作り直す。
 // - 接続していない移動先は、検証用の表示（UnconnectedDestination）にする。無反応のボタンと、架空の画面を残さない。
-// - セッションを失った場合は、未保存の変更を確かめずに（releaseAll）、ログインの画面の移動先を示す。
-// - 選んでいる組織を利用できなくなった場合は、別の組織へ自動で切り替えずに、利用できないことを示す。
+// - 利用者が変わった場合（セッションを失った、別の利用者に切り替わった）は、未保存の変更を確かめずに（releaseAll）、
+//   保護された画面を外す。セッションを失った場合は、再認証の画面（sessionLost）か、ログインの画面の移動先を示す。
+//   別の利用者がログインした場合は、前の利用者が開いていた移動先を表示せず、最初の画面に置き換える。
+// - 選んでいる組織を利用できなくなった場合は、別の組織へ自動で切り替えずに、利用できないことと、選べる組織を示す。
+// - 内容を置き換えた結果、フォーカスしていた要素がなくなった場合は、内容の先頭へフォーカスを移す。
 // - 検証用の操作（VerificationPanel）を、製品の UI の外に置く。
-// App Shell（Sidebar、Header、通知センター、組織の切り替え）は、Reference Application が接続する。
+// 枠が行わないこと（画面の責務）：同じ利用者のまま権限を失った場合の処理（権限なしの表示。未保存の変更を確かめずに移動する
+// 必要がある場合は、画面が releaseAll() の後に router.force を呼ぶ）。
+// App Shell（Sidebar、Header、通知センター、組織の切り替え）は、Reference Application が layout に接続する。
 
 declare global {
   interface Window {
@@ -44,6 +50,13 @@ export type ReferencePageContext<K extends ReferenceRouteId = ReferenceRouteId> 
    * onCancel は、確認で切り替えをやめた場合に呼ぶ（組織の選択の表示を、元に戻すため）
    */
   setWorkspace: (workspaceId: WorkspaceId, options?: { onCancel?: () => void }) => void
+  /**
+   * 枠が、要求された移動先の代わりにこの画面を表示している場合の、元の移動先（保護された画面を、ログインしていない状態で開いた。
+   * 組織への所属が必要な画面を、組織に所属していない利用者が開いた）。URL は、元の移動先のままである。
+   * ログイン、または組織の作成が終わると、枠が元の移動先を表示する。この値が null でない場合、画面は、完了の後に自分で
+   * 移動しない（同じ移動先の履歴の項目を重ねない）。URL の移動先として開いた場合は null
+   */
+  replacedFrom: ReferenceDestination | null
 }
 
 export type ReferenceRouteRenderers = { [K in ReferenceRouteId]?: (context: ReferencePageContext<K>) => ReactNode }
@@ -58,13 +71,17 @@ export type SessionLostContext = {
   router: ReferenceRouter
 }
 
-export type ReferencePreviewProps = {
+/** 移動しても保たれる外側の画面（App Shell など）に渡す値 */
+export type ReferenceLayoutContext = Pick<ReferencePageContext, "backend" | "router" | "scope" | "session" | "setWorkspace"> & {
+  /** 表示中の移動先（枠が置き換えた場合は、置き換えた後の移動先）。移動先のない状態と、枠の知らせの表示中は null */
+  destination: ReferenceDestination | null
+  /** 画面の内容。スコープ、route、履歴の項目ごとに作り直される */
+  children: ReactNode
+}
+
+type ReferencePreviewCommonProps = {
   /** プレビューのページの ID（catalog の ID。URL の基点） */
   base: string
-  /** URL に移動先がない場合に開く移動先。home を渡す場合は省略する */
-  initial?: ReferenceDestination
-  /** URL に移動先がない場合に表示する画面（基盤の検証画面など、20 種類の route に含まれない画面）。通常は initial を使う */
-  home?: (context: ReferencePageContext<never>) => ReactNode
   /** この個別のプレビューが接続している route と、その描画 */
   routes: ReferenceRouteRenderers
   /** 最初からログイン済みにする利用者と組織。null は、ログインしていない状態から始める（認証の画面のプレビュー） */
@@ -76,19 +93,39 @@ export type ReferencePreviewProps = {
   /**
    * 認証の後の画面を表示している間にセッションを失った場合に、ログインの画面の移動先の代わりに表示する画面（再認証）。
    * 保護された画面は、この間も描画しない（入力の保持と、再認証の後の復元は、この画面を渡す側が行う）。
-   * 同じ利用者がログインし直すと、元の移動先の画面を作り直す
+   * 同じ利用者がログインし直すと、元の移動先の画面を作り直す。別の利用者がログインした場合は、最初の画面に置き換える
    */
   sessionLost?: (context: SessionLostContext) => ReactNode
   /**
-   * 画面の内容を main の landmark で囲む。既定は true。Page が自分で main を持つ場合（Registry の AppShellMain を使う場合）は
-   * false にする（main を入れ子にしない）
+   * 画面の内容を main の landmark で囲む。既定は true。Page、または layout が自分で main を持つ場合（Registry の AppShellMain を
+   * 使う場合）は false にする（main を入れ子にしない）
    */
   main?: boolean
+  /**
+   * 画面の内容の外側に置く、移動しても保たれる画面（App Shell、Sidebar、通知センターなど）。children に、画面の内容を受け取る。
+   * 画面の内容は履歴の項目ごとに作り直されるが、layout は作り直されない（Reference Application が使う）
+   */
+  layout?: (context: ReferenceLayoutContext) => ReactNode
 }
+
+/** initial（URL に移動先がない場合に開く移動先）か、home（移動先のない状態で表示する画面）の、どちらか一方を渡す */
+export type ReferencePreviewProps = ReferencePreviewCommonProps &
+  (
+    | {
+        /** URL に移動先がない場合に開く移動先 */
+        initial: ReferenceDestination
+        home?: undefined
+      }
+    | {
+        initial?: undefined
+        /** URL に移動先がない場合に表示する画面（基盤の検証画面など、20 種類の route に含まれない画面）。通常は initial を使う */
+        home: (context: ReferencePageContext<never>) => ReactNode
+      }
+  )
 
 const defaultUser = { userId: "usr_sato", workspaceId: WORKSPACE_HQ }
 
-export function ReferencePreview({ base, initial, home, routes, signedInAs = defaultUser, backendOptions, followRealTime = false, sessionLost, main = true }: ReferencePreviewProps) {
+export function ReferencePreview({ base, initial, home, routes, signedInAs = defaultUser, backendOptions, followRealTime = false, sessionLost, main = true, layout }: ReferencePreviewProps) {
   const [backend] = useState(() => createReferenceBackend({ latency: 120, ...backendOptions, signedInAs: signedInAs?.userId }))
   useEffect(() => {
     window.__fdReference = backend
@@ -101,19 +138,20 @@ export function ReferencePreview({ base, initial, home, routes, signedInAs = def
   return (
     <ReferenceProvider backend={backend}>
       <UnsavedChangesProvider>
-        <Frame base={base} initial={initial ?? null} home={home} routes={routes} selected={signedInAs} sessionLost={sessionLost} main={main} />
+        <Frame base={base} initial={initial ?? null} home={home} routes={routes} selected={signedInAs} sessionLost={sessionLost} main={main} layout={layout} />
       </UnsavedChangesProvider>
     </ReferenceProvider>
   )
 }
 
-type FrameProps = Pick<ReferencePreviewProps, "base" | "home" | "routes" | "sessionLost"> & {
+type FrameProps = Pick<ReferencePreviewCommonProps, "base" | "routes" | "sessionLost" | "layout"> & {
   initial: ReferenceDestination | null
+  home: ((context: ReferencePageContext<never>) => ReactNode) | undefined
   selected: { userId: UserId; workspaceId: WorkspaceId } | null
   main: boolean
 }
 
-function Frame({ base, initial, home, routes, selected, sessionLost, main }: FrameProps) {
+function Frame({ base, initial, home, routes, selected, sessionLost, main, layout }: FrameProps) {
   const backend = useReferenceBackend()
   const guard = useNavigationGuard()
   const router = useReferenceRouter({ base, initial })
@@ -124,9 +162,12 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main }: Fra
   const info = session.status === "signed-in" ? session.session : null
   const active = info?.memberships.filter((m) => m.status === "active") ?? []
   const chosen = info && selection?.userId === info.userId ? selection.workspaceId : null
-  // 選んでいる組織を利用できなくなった（所属の解除、利用の停止）場合は、別の組織へ自動で切り替えない
-  const lostWorkspace = chosen !== null && !active.some((m) => m.workspaceId === chosen)
-  const workspaceId = lostWorkspace ? null : (chosen ?? active[0]?.workspaceId ?? null)
+  const chosenLost = chosen !== null && !active.some((m) => m.workspaceId === chosen)
+  // 選んでいる組織を利用できなくなった（所属の解除、利用の停止）：ほかに利用できる組織がある場合は、自動で切り替えずに知らせる
+  const lostWorkspace = chosenLost && active.length > 0
+  // 利用できる組織がなくなった：組織に所属していない利用者として扱う（初回のセットアップの移動先）
+  const lostAll = chosenLost && active.length === 0
+  const workspaceId = chosenLost ? null : (chosen ?? active[0]?.workspaceId ?? null)
   const scope: RequestScope | null = info && workspaceId ? { userId: info.userId, workspaceId } : null
   const scopeKey = scope ? referenceScopeKey(scope) : (info?.userId ?? "signed-out")
 
@@ -147,6 +188,16 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main }: Fra
     if (info) setLastSession(info)
   }, [info])
 
+  // 表示中の移動先を開いた利用者。別の利用者がログインした場合（セッションを失った後を含む）は、前の利用者が開いていた
+  // 移動先を、新しい利用者に表示しない（Registry の decideReauthenticationRestore と同じ判断）。最初の画面に置き換える
+  const [viewer, setViewer] = useState<UserId | null>(selected?.userId ?? null)
+  const foreign = info !== null && viewer !== null && viewer !== info.userId
+  useEffect(() => {
+    if (!info || viewer === info.userId) return
+    if (viewer !== null) router.force(initial, { replace: true })
+    setViewer(info.userId)
+  }, [info, viewer, router, initial])
+
   // 組織が変わった：表示中の移動の確認を取り消す（前の組織で求めた移動先へ移動しない）
   const previousWorkspace = useRef(workspaceId)
   useEffect(() => {
@@ -164,19 +215,48 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main }: Fra
   // 利用者の操作による切り替え：未保存の変更を確かめてから切り替える
   const setWorkspace = useCallback<ReferencePageContext["setWorkspace"]>((next, options) => void guard.confirmNavigation(() => switchWorkspace(next), { onCancel: options?.onCancel }), [guard, switchWorkspace])
 
+  const context = { backend, router, scope, session: info, setWorkspace }
+  const loading = <div aria-busy="true" className="min-h-40" data-testid="reference-session-loading" />
+  const lostNotice = (
+    <Notice title="この組織を利用できなくなりました" testId="reference-workspace-lost">
+      <p>所属が解除されたか、利用が停止されています。利用する組織を選んでください。</p>
+      <div className="flex flex-wrap gap-3">
+        {active.map((m) => (
+          <Button key={m.workspaceId} variant="outline" onClick={() => switchWorkspace(m.workspaceId)}>
+            {m.workspaceName}に切り替える
+          </Button>
+        ))}
+      </div>
+    </Notice>
+  )
+
+  // 最初の画面（initial の移動先。home を使うプレビューでは、移動先のない状態）を開く
   const openStart = () => router.navigate(initial, { replace: true })
   const requested = router.destination
   let body: ReactNode
-  if (!requested && !router.hasRoute && home) {
+  // 表示している内容の識別子（内容が置き換わったことの判定に使う）と、表示中の移動先（layout に渡す）
+  let bodyKey: string
+  let shown: ReferenceDestination | null = null
+  if (foreign) {
+    // 別の利用者に切り替わった直後：前の利用者の移動先を描画しない（上の effect が、最初の画面に置き換える）
+    body = loading
+    bodyKey = "loading"
+  } else if (!requested && !router.hasRoute && home) {
     // 移動先のない状態：プレビューのページの最初の表示
-    body =
-      session.status === "loading" ? (
-        <div aria-busy="true" className="min-h-40" data-testid="reference-session-loading" />
-      ) : (
+    if (session.status === "loading") {
+      body = loading
+      bodyKey = "loading"
+    } else if (lostWorkspace) {
+      body = lostNotice
+      bodyKey = "workspace-lost"
+    } else {
+      body = (
         <div key={scopeKey} className="min-w-0" data-testid="reference-home" data-scope={scopeKey}>
-          {home({ params: {} as never, backend, router, scope, session: info, setWorkspace })}
+          {home({ ...context, params: {} as never, replacedFrom: null })}
         </div>
       )
+      bodyKey = `home:${scopeKey}`
+    }
   } else if (!requested) {
     body = (
       <Notice title="この URL は、定義された移動先ではありません" testId="reference-invalid-destination">
@@ -185,21 +265,25 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main }: Fra
         </Button>
       </Notice>
     )
+    bodyKey = "invalid"
   } else {
     const access = referenceRoutes[requested.route].access
     if (access !== "public" && (session.status === "loading" || session.status === "error")) {
       // セッションを確かめている間は、保護された画面を描画しない
-      body =
-        session.status === "error" ? (
+      if (session.status === "error") {
+        body = (
           <Notice title="ログインの状態を確認できません" testId="reference-session-error">
             <p>通信の状態を確かめてから、もう一度確認してください。</p>
             <Button variant="outline" onClick={session.reload}>
               もう一度確認
             </Button>
           </Notice>
-        ) : (
-          <div aria-busy="true" className="min-h-40" data-testid="reference-session-loading" />
         )
+        bodyKey = "session-error"
+      } else {
+        body = loading
+        bodyKey = "loading"
+      }
     } else if (access !== "public" && !info && sessionLost && lastSession) {
       // セッションを失った：保護された画面を描画せず、再認証の画面を表示する
       body = (
@@ -207,49 +291,89 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main }: Fra
           {sessionLost({ previous: lastSession, destination: requested, backend, router })}
         </div>
       )
+      bodyKey = "session-lost"
     } else if (access === "workspace" && info && lostWorkspace) {
-      body = (
-        <Notice title="この組織を利用できなくなりました" testId="reference-workspace-lost">
-          <p>所属が解除されたか、利用が停止されています。</p>
-          {active.length > 0 && (
-            <div className="flex flex-wrap gap-3">
-              {active.map((m) => (
-                <Button key={m.workspaceId} variant="outline" onClick={() => switchWorkspace(m.workspaceId)}>
-                  {m.workspaceName}に切り替える
-                </Button>
-              ))}
-            </div>
-          )}
-        </Notice>
-      )
+      body = lostNotice
+      bodyKey = "workspace-lost"
     } else {
       // 認証の後の画面を、ログインしていない状態で開いた場合は、ログインの画面の移動先にする（復帰先を付ける）。
-      // 組織に所属していない利用者は、初回のセットアップの移動先にする
-      const replaced: { destination: ReferenceDestination; reason: string } | null =
+      // 組織に所属していない利用者は、初回のセットアップの移動先にする。URL は、要求された移動先のままにする
+      const replaced: { destination: ReferenceDestination; reason: string; guidance: string } | null =
         access !== "public" && !info
-          ? { destination: signInDestination(requested, "expired"), reason: "ログインしていないため、ログインの画面を移動先にしました。" }
+          ? lastSession
+            ? {
+                destination: signInDestination(requested, "expired"),
+                reason: "ログインの有効期限が切れたか、ログアウトしたため、ログインの画面を移動先にしました。",
+                guidance: "下の「検証用の操作」で利用者を選ぶと、ログインした状態になります。",
+              }
+            : {
+                destination: signInDestination(requested),
+                reason: "ログインしていないため、ログインの画面を移動先にしました。",
+                guidance: "下の「検証用の操作」で利用者を選ぶと、ログインした状態になります。",
+              }
           : access === "workspace" && !scope
-            ? { destination: { route: "auth.initial-setup", params: {} }, reason: "組織に所属していないため、組織の作成の画面を移動先にしました。" }
+            ? {
+                destination: { route: "auth.initial-setup", params: {} },
+                reason: lostAll ? "利用できる組織がなくなったため、組織の作成の画面を移動先にしました。" : "組織に所属していないため、組織の作成の画面を移動先にしました。",
+                guidance: "下の「検証用の操作」で、組織に所属している利用者を選ぶと、元の画面を表示します。",
+              }
             : null
       const effective = replaced?.destination ?? requested
+      shown = effective
       const render = routes[effective.route] as ((context: ReferencePageContext) => ReactNode) | undefined
+      // 画面は、スコープ、route、履歴の項目ごとに作り直す（docs/web/patterns/list-and-detail.md の「一覧への復帰」）。
+      // 同じ route を新しい履歴の項目で開いた場合（リンク、Sidebar、別の顧客の詳細）に、前の画面の状態を持ち越さない。
+      // 同じ履歴の項目のままの条件の変更（router.replaceParams）では作り直さず、新しい params を渡す。
+      // スコープは、画面の利用の条件に合わせる。認証の前の画面（public）は、利用者と組織が変わっても作り直さない
+      // （ログインの成功の後の処理を、同じ画面で続ける）。組織への所属が不要な画面（session）は、利用者ごとに作り直す
+      // （組織の作成の後の工程を、同じ画面で続ける）
+      const effectiveAccess = referenceRoutes[effective.route].access
+      const pageScope = effectiveAccess === "public" ? "public" : effectiveAccess === "session" ? (info?.userId ?? "signed-out") : scopeKey
+      bodyKey = `page:${pageScope}:${effective.route}:${router.entry.index}`
       body = render ? (
-        // 画面は、スコープ、route、履歴の項目ごとに作り直す（docs/web/patterns/list-and-detail.md の「一覧への復帰」）。
-        // 同じ route を新しい履歴の項目で開いた場合（リンク、Sidebar、別の顧客の詳細）に、前の画面の状態を持ち越さない。
-        // 同じ履歴の項目のままの条件の変更（navigate の replace）では作り直さず、新しい params を渡す
-        <div key={`${scopeKey}:${effective.route}:${router.entry.index}`} className="min-w-0" data-testid="reference-page" data-route={effective.route} data-scope={scopeKey} data-entry={router.entry.index}>
-          {render({ params: effective.params, backend, router, scope, session: info, setWorkspace })}
+        <div key={bodyKey} className="min-w-0" data-testid="reference-page" data-route={effective.route} data-scope={scopeKey} data-entry={router.entry.index}>
+          {render({ ...context, params: effective.params, replacedFrom: replaced ? requested : null })}
         </div>
       ) : (
-        <UnconnectedDestination key={serializeDestination(effective)} destination={effective} replacedReason={replaced?.reason} onBack={replaced ? undefined : () => router.back(initial)} onOpenStart={openStart} />
+        <UnconnectedDestination
+          key={serializeDestination(effective)}
+          destination={effective}
+          replacedReason={replaced?.reason}
+          guidance={replaced?.guidance}
+          onBack={replaced ? undefined : () => router.back(initial)}
+          onOpenStart={replaced ? undefined : openStart}
+        />
       )
     }
   }
 
+  // 枠が内容を置き換えた結果、フォーカスしていた要素がなくなった場合（組織を選び直した、再認証が終わった、移動した）は、
+  // 内容の先頭（main）へフォーカスを移す。画面が自分でフォーカスを移した場合（見出し）は、変えない。
+  // 最初の表示と、セッションの確認中は、移さない。戻る・進むで別の履歴の項目に来た場合も、移さない
+  // （位置とフォーカスの復元は、画面が useListPositionRestore などで行う。復元は、フォーカスが動いていない場合だけ働く）
+  const bodyRef = useRef<HTMLElement | null>(null)
+  const previousBody = useRef<{ key: string; index: number } | null>(null)
+  const entryIndex = router.entry.index
+  const arrival = router.entry.arrival
+  useEffect(() => {
+    if (bodyKey === "loading") return
+    const previous = previousBody.current
+    previousBody.current = { key: bodyKey, index: entryIndex }
+    if (previous === null || previous.key === bodyKey) return
+    if (previous.index !== entryIndex && arrival === "pop") return
+    const focused = document.activeElement
+    if (!focused || focused === document.body) bodyRef.current?.focus({ preventScroll: true })
+  }, [bodyKey, entryIndex, arrival])
+
   const Body = main ? "main" : "div"
+  const content = (
+    <Body ref={bodyRef as never} tabIndex={-1} className="min-w-0 flex-1 outline-none">
+      {body}
+    </Body>
+  )
   return (
     <div className="flex min-h-dvh min-w-0 flex-col">
-      <Body className="min-w-0 flex-1">{body}</Body>
+      {layout ? layout({ ...context, destination: shown, children: content }) : content}
       <VerificationPanel session={session} workspaceId={workspaceId} onWorkspaceChange={switchWorkspace} onReset={() => clearEntryRecords(base)} />
     </div>
   )
@@ -280,11 +404,14 @@ function Notice({ title, children, testId, route }: { title: string; children?: 
 export function UnconnectedDestination({
   destination,
   replacedReason,
+  guidance,
   onBack,
   onOpenStart,
 }: {
   destination: ReferenceDestination
   replacedReason?: string
+  /** 次にできる操作の案内（枠が移動先を置き換えた場合） */
+  guidance?: string
   /** 前の画面に戻る。省略すると、操作を表示しない */
   onBack?: () => void
   onOpenStart?: () => void
@@ -297,6 +424,7 @@ export function UnconnectedDestination({
       <p>
         Reference Application では、{route.page}（<code>{destination.route}</code>）が開きます。
       </p>
+      {params.length > 0 && <p className="text-ui text-muted-foreground">この移動先に渡される条件（検証用の表示。URL の値のまま示しています）</p>}
       {params.length > 0 && (
         <dl className="grid w-full grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-ui" data-testid="reference-unconnected-params">
           {params.map(([name, value]) => (
@@ -307,6 +435,7 @@ export function UnconnectedDestination({
           ))}
         </dl>
       )}
+      {guidance && <p data-testid="reference-unconnected-guidance">{guidance}</p>}
       <div className="flex flex-wrap gap-3">
         {onBack && (
           <Button variant="outline" onClick={onBack} data-testid="reference-unconnected-back">

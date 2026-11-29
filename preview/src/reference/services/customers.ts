@@ -106,12 +106,15 @@ export type CustomerValues = {
 }
 
 export type CustomerDeletionImpact = {
-  /** 契約の記録の件数（解約済みを含む）と、契約中の件数 */
-  contracts: number
-  activeContracts: number
+  /** 契約の記録の件数（解約済みを含む）と、契約中の件数。contracts.view の権限がない利用者には null（確認できない） */
+  contracts: number | null
+  activeContracts: number | null
   /** この顧客に結び付いた申込の件数（削除すると、申込の会社名だけが残る） */
   applications: number
-  /** 契約の記録がある顧客は削除できない（過去の集計が変わるため）。アーカイブはできる */
+  /**
+   * 契約の記録がある顧客は削除できない（過去の集計が変わるため）。アーカイブはできる。
+   * canDelete は、契約の権限にかかわらず返す（削除できるかどうかは、削除の操作の結果からも分かるため）。件数は返さない
+   */
   canDelete: boolean
   canArchive: boolean
 }
@@ -407,9 +410,11 @@ export function createCustomerService(core: Core) {
       return core.query({ kind: "customers.deletion-impact", component: "customers", key: id, signal: options?.signal }, scope, { permissions: ["customers.view"] }, (auth) => {
         const c = findVisible(auth, id)
         const contracts = contractsOf(auth, id)
+        // 契約の件数は、contracts.view の権限がある場合だけ返す（一覧と詳細の、契約から求めた項目と同じ）
+        const withContracts = core.can(auth, "contracts.view")
         return {
-          contracts: contracts.length,
-          activeContracts: contracts.filter((k) => k.state === "active" || k.state === "ending").length,
+          contracts: withContracts ? contracts.length : null,
+          activeContracts: withContracts ? contracts.filter((k) => k.state === "active" || k.state === "ending").length : null,
           applications: data().applications.filter((a) => a.customerId === id).length,
           canDelete: contracts.length === 0,
           canArchive: c.status === "active",

@@ -27,7 +27,6 @@ import {
   summarizeContractsByCustomer,
   WORKSPACE_HQ,
   WORKSPACE_KYUSHU,
-  zonedStartOfDay,
   type MetricFilters,
   UNASSIGNED_OWNER,
   type ReferenceData,
@@ -124,16 +123,6 @@ test.describe("mock clock and dates", () => {
     expect(startOfMonthAfter("2026-01-31", -1)).toBe("2025-12-01")
     expect(() => dayNumber("2026-02-30")).toThrow(RangeError)
     expect(() => dayNumber("2026-2-3")).toThrow(RangeError)
-  })
-
-  test("the start of a day is found per time zone, including daylight saving changes", () => {
-    expect(new Date(zonedStartOfDay("Asia/Tokyo", "2026-11-25")).toISOString()).toBe("2026-11-24T15:00:00.000Z")
-    expect(new Date(zonedStartOfDay("UTC", "2026-11-25")).toISOString()).toBe("2026-11-25T00:00:00.000Z")
-    // ニューヨーク：2026 年 3 月 8 日に夏時間が始まる（その日は 23 時間）
-    const start = zonedStartOfDay("America/New_York", "2026-03-08")
-    const next = zonedStartOfDay("America/New_York", "2026-03-09")
-    expect(new Date(start).toISOString()).toBe("2026-03-08T05:00:00.000Z")
-    expect((next - start) / 3_600_000).toBe(23)
   })
 })
 
@@ -358,6 +347,36 @@ test.describe("referential integrity", () => {
         jobs: fixture.jobs.filter((j) => j.workspaceId === ws).map((j) => j.state),
       }
     }
+    // 表の、そのほかの行：複数の契約を持つ顧客、取り込みで登録した契約のない顧客、組織の契約プラン、原価率、目標
+    const settings = (ws: WorkspaceId) => {
+      const customers = fixture.customers.filter((c) => c.workspaceId === ws)
+      const contracts = fixture.contracts.filter((k) => k.workspaceId === ws)
+      const workspace = fixture.workspaces.find((w) => w.id === ws)!
+      const targets = fixture.targets.filter((t) => t.workspaceId === ws)
+      const months = (metric: string) => targets.filter((t) => t.metric === metric).map((t) => t.period).sort()
+      return {
+        multiContract: customers.filter((c) => contracts.filter((k) => k.customerId === c.id).length > 1).length,
+        importedWithoutContract: customers.filter((c) => c.source === "import" && !contracts.some((k) => k.customerId === c.id)).length,
+        plan: workspace.plan,
+        costRatePlans: Object.keys(workspace.costRates).sort(),
+        targetMetrics: [...new Set(targets.map((t) => t.metric))].sort(),
+        revenueTargetFrom: months("revenue")[0] ?? null,
+        mrrTargetMonths: [months("mrr")[0] ?? null, months("mrr").at(-1) ?? null, months("mrr").length],
+        dailyTarget: targets.find((t) => t.metric === "applications-processed-daily")?.value ?? null,
+      }
+    }
+    expect(settings(WORKSPACE_HQ)).toEqual({
+      multiContract: 80,
+      importedWithoutContract: 20,
+      plan: "business",
+      costRatePlans: ["enterprise", "light", "standard"],
+      targetMetrics: ["applications-processed-daily", "customer-churn-rate-limit", "mrr", "revenue"],
+      revenueTargetFrom: "2024-01",
+      // 2026 年度（2026 年 4 月〜2027 年 3 月）
+      mrrTargetMonths: ["2026-04", "2027-03", 12],
+      dailyTarget: 12,
+    })
+    expect(settings(WORKSPACE_KYUSHU)).toEqual({ multiContract: 5, importedWithoutContract: 6, plan: "standard", costRatePlans: [], targetMetrics: ["revenue"], revenueTargetFrom: "2026-04", mrrTargetMonths: [null, null, 0], dailyTarget: null })
     expect(figures(WORKSPACE_HQ)).toEqual({ customers: 961, archived: 24, restricted: 59, withoutContract: 36, imported: 20, contracts: 1005, activeCustomers: 618, activeContracts: 660, mrr: 97_430_000, applications: 68, pending: 7, jobs: ["partial", "succeeded", "running", "queued", "unknown"] })
     expect(figures(WORKSPACE_KYUSHU)).toEqual({ customers: 69, archived: 0, restricted: 3, withoutContract: 8, imported: 6, contracts: 66, activeCustomers: 52, activeContracts: 54, mrr: 7_288_600, applications: 10, pending: 5, jobs: ["succeeded"] })
   })
