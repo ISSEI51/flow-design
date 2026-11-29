@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Page } from "@playwright/test"
 
-import type { ReferenceBackend } from "../src/reference"
+import { JOB_STEP_MS, type ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
 
 // Operational Dashboard（#/pages-operational-dashboard）の検品。
@@ -18,7 +18,6 @@ declare global {
 }
 
 const BASE = "#/pages-operational-dashboard"
-const JOB_STEP_MS = 2_000
 
 async function open(page: Page, query = "") {
   await page.goto("about:blank")
@@ -130,14 +129,19 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const item = page.locator('[data-job-id="job_0005"]')
     await expect(item).toHaveAttribute("data-state", "unknown")
     await expect(item).toContainText("処理を確認できた件数 212 / 380件（残りの結果は不明）")
-    await item.getByRole("button", { name: "結果を照会" }).click()
-    await expect(item).toContainText("10:00 に照会しました。まだ結果を確認できません。")
+    await item.getByRole("button", { name: "状態を確認" }).click()
+    await expect(item).toContainText("10:00 に確認しました。まだ結果を確認できません。")
     const kinds = await page.evaluate(() => window.__fdReference!.control.requests().map((r) => r.kind))
     expect(kinds).toContain("jobs.get")
     expect(kinds.filter((k) => k.startsWith("imports.start") || k.startsWith("imports.retry"))).toEqual([])
+    // 自動の更新を止めてから、サーバーの状態を変える（取得し直した結果ではなく、状態の確認で分かることを確かめる）
+    await page.getByTestId("ops-auto").click()
     await page.evaluate(() => window.__fdReference!.control.setJobState("job_0005", "succeeded"))
-    await item.getByRole("button", { name: "結果を照会" }).click()
+    await expect(item).toHaveAttribute("data-state", "unknown")
+    await item.getByRole("button", { name: "状態を確認" }).click()
     await expect(item).toHaveAttribute("data-state", "succeeded")
+    // 状態が変わった後に、前の確認の文を残さない
+    await expect(item).not.toContainText("まだ結果を確認できません")
     await expect(page.getByTestId("ops-issue-list").locator("li")).toHaveCount(1)
   })
 
@@ -152,7 +156,8 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     )
     // 新しい処理は、一覧へすぐに差し込まない
     const show = page.getByTestId("ops-show-new-jobs")
-    await expect(show).toHaveText("新しい処理を表示（1件）")
+    await expect(show).toHaveText("新着 1件を表示")
+    await expect(page.getByTestId("ops-live")).toHaveText("新着が 1件あります")
     await expect(page.getByTestId("ops-job-list").locator("li[data-job-id]")).toHaveCount(5)
     await show.click()
     await expect(page.getByTestId("ops-job-list").locator("li[data-job-id]")).toHaveCount(6)
@@ -175,10 +180,12 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(list.locator("li")).toHaveCount(before.pending)
     const first = list.getByRole("button", { name: "承認" }).first()
     await first.focus()
+    const scrollBefore = await page.evaluate(() => window.scrollY)
     await page.evaluate(() => window.__fdReference!.control.receiveApplications("ws_hq", ["株式会社けんぴん"]))
-    await expect(page.getByTestId("ops-show-new-applications")).toHaveText("新しい申込を表示（1件）")
+    await expect(page.getByTestId("ops-show-new-applications")).toHaveText("新着 1件を表示")
     await expect(list.locator("li")).toHaveCount(before.pending)
     await expect(first).toBeFocused()
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore)
     // 業務の件数は、その場で書き換える
     await expect(metricValue(page, "ops-pending")).toHaveAttribute("value", String(before.pending + 1))
     await page.getByTestId("ops-show-new-applications").click()
@@ -191,6 +198,9 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const processedBefore = Number(await metricValue(page, "ops-processed").getAttribute("value"))
     await page.getByTestId(`ops-approve-${id}`).click()
     await expect(page.getByTestId(`ops-application-done-${id}`)).toHaveText("承認しました")
+    // 押したボタンの代わりに、結果へフォーカスを移す。結果は読み上げの領域で伝える
+    await expect(page.getByTestId(`ops-application-done-${id}`)).toBeFocused()
+    await expect(page.getByTestId("ops-live")).toContainText("承認しました")
     await expect(metricValue(page, "ops-processed")).toHaveAttribute("value", String(processedBefore + 1))
 
     // 結果が不明：再実行せず、同じ operationId で照会する（自動の更新を止め、取得し直した結果で分かる前に照会する）
@@ -200,6 +210,8 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await page.getByTestId(`ops-approve-${id2}`).click()
     await expect(page.getByTestId(`ops-application-unknown-${id2}`)).toBeVisible()
     await expect(page.getByTestId(`ops-approve-${id2}`)).toHaveCount(0)
+    // この画面で送った処理の結果が不明：対応が必要な事項の先頭（重大）にも示す
+    await expect(page.getByTestId("ops-issue-list").locator(`li[data-issue-id="item:${id2}"]`)).toHaveAttribute("data-severity", "critical")
     await page.getByTestId(`ops-application-check-${id2}`).click()
     await expect(page.getByTestId(`ops-application-done-${id2}`)).toHaveText("承認しました")
     const decides = await page.evaluate(() => window.__fdReference!.control.requests().filter((r) => r.kind === "applications.decide").length)
@@ -214,6 +226,79 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await dialog.getByRole("button", { name: "却下する" }).click()
     await expect(dialog).toHaveCount(0)
     await expect(page.getByTestId(`ops-application-done-${id3}`)).toHaveText("却下しました")
+  })
+
+  test("while the connection is not confirmed, processing is blocked with one reason", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()).toBeEnabled()
+    // 疎通の確認を保留し、確かめ直させる（組織を切り替えて戻ると、接続先が変わり、確認をやり直す）
+    await page.evaluate(() => window.__fdReference!.control.hold("system.probe"))
+    const panel = await openVerify(page)
+    await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await panel.getByTestId("reference-verify-workspace").selectOption("ws_hq")
+    await expect(page.getByTestId("ops-connection")).toContainText("接続を確認しています")
+    const approve = page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()
+    await expect(approve).toHaveAttribute("aria-disabled", "true")
+    await expect(page.getByTestId("ops-queue-block")).toHaveText("接続を確認しています。確認できるまで、処理できません。")
+    await expect(page.getByTestId("ops-job-list").getByRole("button", { name: "状態を確認" })).toHaveAttribute("aria-disabled", "true")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("system.probe")
+      await c.release({})
+    })
+    await expect(approve).toBeEnabled()
+    await expect(page.getByTestId("ops-queue-block")).toHaveCount(0)
+  })
+
+  test("when the job list cannot be fetched, the page does not claim that nothing needs attention", async ({ page }) => {
+    await open(page)
+    const panel = await openVerify(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("jobs.list", "unavailable", 1))
+    await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await expect(page.getByTestId("ops-issues").getByRole("alert")).toContainText("システムの処理の状況を取得できませんでした")
+    await expect(page.getByTestId("ops-unverified")).toBeVisible()
+    await expect(page.getByTestId("ops-no-issues")).toHaveCount(0)
+    await page.getByTestId("ops-issues").getByRole("button", { name: "再試行" }).click()
+    await expect(page.getByTestId("ops-no-issues")).toBeVisible()
+  })
+
+  test("a held new job whose result becomes unknown is listed as an issue before it is shown", async ({ page }) => {
+    await open(page)
+    const job = await page.evaluate(async () => {
+      const r = await window.__fdReference!.api.imports.start(
+        { userId: "usr_sato", workspaceId: "ws_hq" },
+        { rows: [{ row: 2, values: { name: "検品の会社" } }], options: { duplicates: "skip", mode: "partial", fileName: "held.csv" } },
+        { operationId: "op_test_held" }
+      )
+      return r.outcome === "succeeded" ? r.value.id : null
+    })
+    expect(job).not.toBeNull()
+    await expect(page.getByTestId("ops-show-new-jobs")).toBeVisible()
+    await page.evaluate((id) => window.__fdReference!.control.setJobState(id, "unknown"), job!)
+    const issue = page.getByTestId("ops-issue-list").locator(`li[data-issue-id="job:${job}"]`)
+    await expect(issue).toHaveAttribute("data-severity", "critical")
+    await issue.getByRole("button", { name: "一覧に加えて確かめる" }).click()
+    await expect(page.locator(`[data-job-id="${job}"]`)).toHaveAttribute("data-state", "unknown")
+  })
+
+  test("a daily target of 0 and a missing target are different; a failed refresh keeps the previous values", async ({ page }) => {
+    await open(page)
+    const processed = page.getByTestId("ops-processed")
+    await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq", "applications-processed-daily", "daily", 0))
+    await expect(processed.locator('[data-slot="metric-target"]')).toContainText("1 日の目標 0件")
+    await expect(page.getByTestId("ops-pace")).toHaveCount(0)
+    await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq", "applications-processed-daily", "daily", null))
+    await expect(processed).toContainText("1 日の目標は設定されていません")
+    await expect(processed.locator('[data-slot="metric-target"]')).toHaveCount(0)
+    // 同じ条件の取得し直しの失敗：前の値を残し、更新できなかったことを示す
+    const pending = await metricValue(page, "ops-pending").getAttribute("value")
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failNext("analytics.operations", "unavailable", 1)
+      c.receiveApplications("ws_hq", ["株式会社さいしゅとく"])
+    })
+    await expect(page.getByTestId("ops-workload").getByRole("alert")).toContainText("今日の状況を更新できませんでした")
+    await expect(metricValue(page, "ops-pending")).toHaveAttribute("value", pending!)
   })
 
   test("a viewer cannot process applications; the reason is shown next to the actions", async ({ page }) => {
@@ -265,7 +350,14 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
 test.describe("screenshots", { tag: "@webkit" }, () => {
   test("operational dashboard", async ({ page }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
-    const shot = async (name: string) => page.screenshot({ path: `${dir}/pages-dashboard-${name}.png`, fullPage: true })
+    // グラフの描画の動きを止め（Recharts は動きを減らす設定で動かない）、すべての領域の表示が終わってから撮る
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    const regions = ["ops-workload", "ops-queue", "ops-jobs"]
+    const shot = async (name: string, settle = true) => {
+      // 切断の間は、取得し直しの要求が終わらない（前の結果を表示したまま再取得中になる）ため、待たずに撮る
+      if (settle) for (const id of regions) await expect(page.getByTestId(id)).not.toHaveAttribute("aria-busy", "true")
+      return page.screenshot({ path: `${dir}/pages-dashboard-${name}.png`, fullPage: true })
+    }
     const desktop = info.project.name === "desktop" || info.project.name === "webkit"
     for (const width of desktop ? [1440, 1280] : [0]) {
       if (width) await page.setViewportSize({ width, height: 900 })
@@ -278,13 +370,17 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       await shot("operational-320")
       await page.setViewportSize({ width: 1440, height: 900 })
       await open(page)
+      // 部分的な障害（申込の機能だけが停止）と、切断を、別の画像にする
+      await page.evaluate(() => window.__fdReference!.control.setServiceHealth("applications", "outage"))
+      await expect(page.getByTestId("ops-queue").getByTestId("ops-region-unavailable")).toBeVisible()
+      await shot("operational-outage")
       await page.evaluate(() => {
         const c = window.__fdReference!.control
-        c.setServiceHealth("applications", "outage")
+        c.setServiceHealth("applications", "operational")
         c.setConnection(false)
       })
       await expect(page.getByTestId("ops-issue-list")).toContainText("サービスに接続できません")
-      await shot("operational-outage")
+      await shot("operational-offline", false)
     }
   })
 })

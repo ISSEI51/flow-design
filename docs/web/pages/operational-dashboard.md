@@ -22,11 +22,11 @@
 
 | 順 | 領域 | 内容 | 使う部品 |
 | --- | --- | --- | --- |
-| — | Page Header | 題名。接続を確認できている間は「10:00 に更新」だけを示す。確認していない間と切断の間は、接続の状態（「接続を確認しています」「接続できません」）。自動の更新の切り替えと「最新の情報に更新」 | `PageHeader`、`SystemStatusIndicator`、Switch、Button |
-| 1 異常 | 対応が必要な事項 | 重大（切断、機能の停止と一部の障害、結果を確認できない処理）→ 注意（動作の遅れ、メンテナンス、失敗、一部の失敗）の順。事項ごとの操作（再接続を試す、結果を照会、取り込みの結果を確認）。接続と処理の状況を確認するまでは「対応が必要な事項があるかは分かりません」と示し、「ありません」と示さない | `AnalysisRegion`、`DrillDownLink` |
-| 2 状況と進捗 | 今日の処理 | 今日処理した申込（業務の実績）と 1 日の目標、処理を待っている申込、今日受け付けた申込。業務時間の経過（別の文）。経過に比例すると仮定した目安（仮定であると明記）。システムの処理（処理中、待機中、確認が必要。業務の実績に含めない）。直近 7 日の件数の棒 | `MetricGroup`、`Metric`、`MetricTarget`、`DashboardDailyBars` |
-| 3 処理の対象 | 処理を待っている申込 | 申込ごとの承認と却下（確認の後）。処理の結果、結果が不明の照会。新しく届いた申込は件数のボタンで示す | `RestrictedAction`、`ConfirmActionDialog`、Button |
-| 4 詳細 | 処理の状況 | ジョブの状態、実際の進捗、開始の時刻と始めた人、結果の件数。キャンセル（できる場合だけ）、結果が不明の照会、取り込みの結果への移動。新しく届いた処理は件数のボタンで示す | `JobStatusList`、`JobStatusItem` |
+| — | Page Header | 題名。接続を確認できている間は「10:00 に更新」だけを示す（読み上げない）。確認していない間と切断の間は、接続の状態（「接続を確認しています」「接続できません」）。自動の更新の切り替えと「最新の情報に更新」 | `PageHeader`、`SystemStatusIndicator`、Switch、Button |
+| 1 異常 | 対応が必要な事項 | 重大（切断、機能の停止と一部の障害、結果を確認できない処理。この画面で送った処理の結果が不明なものを含む）→ 注意（動作の遅れ、メンテナンス、失敗、一部の失敗）の順。事項ごとの操作（再接続を試す、状態を確認、取り込みの結果を確認、一覧に加えて確かめる）。一覧に加えていない新着の処理も含める。接続、機能の状態、システムの処理の状況のどれかを確認できていない間は「対応が必要な事項があるかは分かりません」と示し、「ありません」と示さない | `AnalysisRegion`、`DrillDownLink` |
+| 2 状況と進捗 | 今日の状況 | 今日処理した申込（業務の実績）と 1 日の目標、処理を待っている申込、今日受け付けた申込。業務時間の経過（別の文）。経過に比例すると仮定した目安（仮定であると明記）。システムの処理（処理中、待機中、確認が必要。業務の実績に含めない）。直近 7 日の件数の棒 | `MetricGroup`、`Metric`、`MetricTarget`、`DashboardDailyBars` |
+| 3 処理の対象 | 処理を待っている申込 | 申込ごとの承認と却下（確認の後）。処理の結果、結果が不明の「状態を確認」。新しく届いた申込は「新着 N 件を表示」で示す | `RestrictedAction`、`ConfirmActionDialog`、Button |
+| 4 詳細 | システムの処理の状況 | ジョブの状態、実際の進捗、開始の時刻と始めた人、結果の件数。キャンセル（できる場合だけ）、結果が不明の「状態を確認」、取り込みの結果への移動。新しく届いた処理は「新着 N 件を表示」で示す | `JobStatusList`、`JobStatusItem` |
 
 モバイルでも、対応が必要な事項と今日の進捗が最初に来る（DOM の順と表示の順を同じにしている）。
 
@@ -34,13 +34,14 @@
 
 ```tsx
 <OperationalDashboard
+  labels={{ queue: "処理を待っている申込", item: "申込", … }}                // 省略可（既定は申込の例）
   connection={{ status, checking, onCheck, lastConfirmedLabel }}       // useConnectivity
   updates={{ auto, onAutoChange, onRefresh, updatedLabel, refreshing }}
   services={{ status, data: { items: [{ id, label, health, impact }] }, … }}
   workload={{ status, data: { dayLabel, received, processed, pending, inReview, dailyTarget, businessHours, asOfLabel, days, jobs }, unavailable, … }}
   queue={{ status, data: { rows, total }, unavailable, … }}
   queueActions={{ presentation, reason, onApprove, onReject, onCheck }}
-  jobs={{ status, data: { items }, unavailable, … }}
+  jobs={{ status, data: { items, held }, unavailable, … }}
   held={{ queue: { count, onShow }, jobs: { count, onShow } }}
   focusJob={{ id, status: "found" | "missing" }}
 />
@@ -51,7 +52,9 @@
 | `OperationalRegion<T>` | `DashboardRegionData<T>` に `unavailable`（その領域が使う機能の障害）を加えたもの。障害の間は、その領域の内容を示さず、障害を示す |
 | `OperationalWorkload` | 業務の実績（`processed`）と、ジョブの件数（`jobs`）を別の項目で持つ。`dailyTarget` の `null` は目標なし（0 ではない） |
 | `QueueRow` | `processedLabel`（この画面を開いた後に処理された。行を消さずに結果を示す）、`operation`（`saving`、`unknown`、`checking`、`failed`） |
-| `OperationalJob` | `state` は示す状態（`displayJobState` の結果）。`onCancel` はキャンセルできる場合だけ渡す。`check` は結果が不明の照会 |
+| `OperationalJob` | `state` は示す状態（`displayJobState` の結果）。`onCancel` はキャンセルできる場合だけ渡す（要求している間は渡さない）。`check` は結果が不明の状態の確認。`message` は、示したときのジョブの状態のままの間だけ渡す |
+| `OperationalJobs.held` | 一覧に加えていない（保留中の）処理。一覧には示さず、対応が必要な事項の判定に含める |
+| `OperationalLabels` | 領域の題名、処理の対象の名前（「申込」）、システムの処理の説明、日ごとの件数のグラフの名前。製品の業務に合わせて替える（既定は申込の例） |
 | `queueActions.onReject` | 確認の Dialog から呼ぶ。結果が不明の場合は `{ unknown }` を返す（Dialog は再実行のボタンを置かない） |
 
 ## 使用条件
@@ -64,14 +67,18 @@
 
 | 状態 | 表示 |
 | --- | --- |
-| 接続を確認していない（unknown、connecting） | 「接続を確認しています」。「対応が必要な事項はありません」と示さない |
-| 切断（offline） | 重大な事項「サービスに接続できません」と「再接続を試す」。承認、却下、照会、キャンセルの操作を止める。回復したら、認可と各領域を取得し直す（更新の要求は送り直さない） |
+| 接続を確認していない（unknown、connecting） | 「接続を確認しています」。「対応が必要な事項はありません」と示さない。承認、却下、状態の確認、キャンセルを止め、理由（「接続を確認しています。確認できるまで、処理できません。」）を一覧の上に 1 回だけ示す |
+| 切断（offline） | 重大な事項「サービスに接続できません」と「再接続を試す」。変更の操作を止める。回復したら、認可と各領域を取得し直す（更新の要求は送り直さない） |
+| システムの処理の状況を取得できない | 対応が必要な事項の領域に warning（「システムの処理の状況を取得できませんでした」）。「ありません」と示さない |
+| 同じ条件の取得し直しの失敗 | 前の結果を残し、「〜を更新できませんでした」（warning） |
+| 権限を確認できない（通信の失敗） | 「権限を確認できませんでした」と「もう一度確認」。業務の情報は表示しない |
 | 機能の障害（outage、maintenance） | その機能を使う領域だけに「申込：停止中」と、ほかの領域が使えること。対応が必要な事項にも示す |
 | 機能の状態を取得できない | 対応が必要な事項の領域に warning を示し、接続と処理の状況から分かる事項は示し続ける |
-| 結果が不明のジョブ | 「結果を確認できません」。失敗と示さない。「結果を照会」は `jobs.get`（再実行しない）。照会の結果（「10:00 に照会しました。まだ結果を確認できません。」）を示す |
+| 結果が不明のジョブ | 「結果を確認できません」。失敗と示さない。「状態を確認」は `jobs.get`（再実行しない）。確認の結果（「10:00 に確認しました。まだ結果を確認できません。」）を示し、状態が変わったら消す |
 | キャンセルを要求した | 「キャンセルを要求しました」（停止の確認ではない）。サーバーが停止を確かめたら「キャンセルしました」 |
-| 申込の処理の結果が不明 | 「処理されたかを確認できません。もう一度処理せずに、結果を照会してください。」と「処理されたかを照会」（同じ `operationId` で `operations.status`）。承認と却下のボタンを置かない |
-| 新しく届いた申込、処理 | 一覧へすぐに差し込まず、「新しい申込を表示（1件）」。押したときに加え、加えた項目の操作へフォーカスを移す。表示中の行の値（処理済み）はその場で書き換える |
+| 申込の処理の結果が不明 | 「処理されたかを確認できません。もう一度処理せずに、状態を確認してください。」と「状態を確認」（同じ `operationId` で `operations.status`）。承認と却下のボタンを置かない。対応が必要な事項にも重大として示す |
+| 競合（ほかの利用者が先に処理した） | 「ほかの利用者が先に変更しました。最新の状態を表示します。」と、一覧の取得し直し |
+| 新しく届いた申込、処理 | 一覧へすぐに差し込まず、見出しの行の右に「新着 N 件を表示」（行の高さは最初から確保する）。件数を読み上げる。押したときに加え、加えた項目の操作へフォーカスを移す。表示中の行の値（処理済み）はその場で書き換える |
 | 自動の更新を止めた | 知らせを受けても取得しない。「最新の情報に更新」で取得する |
 | 処理の権限がない | 承認と却下を Focusable Disabled にし、理由を一覧の下に 1 回だけ示す（`RestrictedAction`） |
 | 指定された処理がない | 「指定された処理は見つかりません。削除されたか、この組織の処理ではありません。」 |
@@ -84,7 +91,9 @@
 ## アクセシビリティ
 
 - 対応が必要な事項は、色とアイコンだけでなく「重大」「注意」の文字で示す。
-- 申込の処理の結果は `role="status"`、結果が不明と失敗は `role="alert"`。ジョブの状態の変化は `JobStatusList` の読み上げの領域で 1 回だけ伝える。
+- 処理の結果、ジョブへの要求の結果、新着の件数は、ページに常に置いた 1 つの読み上げの領域（`ops-live`）で、変化だけを伝える。結果が不明と失敗は `role="alert"`。ジョブの状態の変化は `JobStatusList` の読み上げの領域で 1 回だけ伝える。
+- 押したボタンが結果の文に置き換わった場合（承認、却下、状態の確認）は、同じ項目の結果の文へフォーカスを移す。項目がなくなった場合は、領域の見出しへ移す（`useFocusKeeper`）。処理中のボタンは `loading` と Focusable Disabled にし、フォーカスを保つ。
+- 承認、却下のボタンの名前は、対象を含める（「株式会社〜の申込を承認」。見える文「承認」を含む）。取り込みの結果へのリンクも、処理の名前を含む名前にする。
 - 却下の確認は Alert Dialog（初期フォーカスはキャンセル）。
 - 新着を加えたときは、押したボタンがなくなるため、加えた項目の操作へフォーカスを移す（body に落とさない）。新着が届いただけでは、フォーカスと位置を動かさない。
 
@@ -92,12 +101,14 @@
 
 | 事項 | 方式 |
 | --- | --- |
-| 認可 | `useAccess`。閲覧は `resolveContentAccess(access, { view: ["analytics.view", "applications.view"] })`。処理は実行の直前に `decideAccess(access.latest(), { permissions: ["applications.process"] })`、キャンセルは `imports.run` |
+| 認可 | `useAccess`。閲覧は `resolveContentAccess(access, { view: ["analytics.view", "applications.view"] })`。処理は実行の直前に `decideAccess(access.latest(), { permissions: ["applications.process"] })`、キャンセルは `imports.run`。認可の取得に失敗した場合は、理由と「もう一度確認」を示す |
 | 接続 | `useConnectivity({ probe: system.probe, retry: { maxAttempts: 1 } })`。`system` の知らせで確かめ直す。1 回の失敗で切断として示し、利用者が「再接続を試す」を押すか、接続の変化の知らせで確かめ直す |
 | 機能の状態 | `system.status`。`outage`、`maintenance` の機能を使う領域は、要求を送らない（模擬のサービスは応答しないため） |
-| 取得 | `analytics.operations`、`applications.list`、`jobs.list`。業務データとジョブの知らせで取得し直す（自動の更新を止めた間は取得しない） |
-| 申込の処理 | `applications.decide`（`operationId` を申込ごとに 1 つ作り、結果が確定するまで保持する。`expectedVersion` を渡す）。結果が不明は `operations.status` で照会する。`applied` は処理済み、`rejected` は処理されていない、`not-found` は届いていない（同じ `operationId` でもう一度処理できる） |
-| ジョブ | `jobs.cancel`（取り込みで、始めた本人か所有者だけ。サーバーも拒否する）。結果が不明は `jobs.get` で照会する |
+| 取得 | `analytics.operations`、`applications.list`（500 件まで）、`jobs.list`（50 件まで）。業務データとジョブの知らせで、同じ条件のまま `reload` する（自動の更新を止めた間は取得しない。再開したときと「最新の情報に更新」で取得し直す） |
+| 業務時間 | `settings.getOrganization`（`settings.org.view` の権限がある場合だけ）。ない場合は範囲を示さずに経過の割合を示す |
+| 申込の処理 | 接続を確認できていない間は送らない。`applications.decide`（`operationId` は、申込、決定、版の組ごとに 1 つ作り、結果が確定するまで保持する。`expectedVersion` を渡す）。結果が不明は `operations.status` で照会する。`applied` は処理済み、`rejected` は処理されていない、`not-found` は届いていない（同じ内容なら、同じ `operationId` でもう一度処理できる） |
+| ジョブ | `jobs.cancel`（取り込みで、始めた本人か所有者だけ。サーバーも拒否する）。確定した失敗と結果不明を分ける。結果が不明のジョブは `jobs.get` で状態を確かめる |
+| 指定された処理（`jobId`） | 一覧の上位 50 件にない場合は `jobs.get` で確かめ、ある場合は一覧に加える。ない場合だけ「見つかりません」 |
 | 移動 | 取り込みのジョブは `workflow.import`（`jobId`）。申込の顧客は `data.detail`（`customerId`） |
 
 ## アンチパターン

@@ -21,6 +21,7 @@ import { scopeFilters, useAnalysisQuery, useCrossFilter, type AnalysisQuery, typ
 import { useBrowseData, type BrowseDataStatus } from "@/patterns/browse-data"
 import { captureAnalysisPosition, useAnalysisPositionRestore, type AnalysisPosition } from "@/patterns/drill-down"
 import { formatMetricValue } from "@/patterns/metric-format"
+import { DataRegionError } from "@/patterns/data-states"
 import { PageLayout } from "@/patterns/page-layout"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -89,10 +90,12 @@ function StrategicScreen(props: Ctx) {
   const dataSignal = useDataSignal(scope.workspaceId)
   const now = useMockNow()
   const timeZone = access.grants?.workspace.timeZone ?? null
-  // 集計の文脈（今日、タイムゾーン、週の始まり、会計年度）。業務データの変更と、日付の変化で取得し直す。
+  // 集計の文脈（今日、タイムゾーン、週の始まり、会計年度、集計済みの時刻）。組織の日付が変わったときに取得し直す。
+  // 業務データの変更では取得し直さない（集計済みの時刻が変わると条件のキーが変わり、同じ条件の再取得にならないため。
+  // 業務データの変更は、各領域が同じ条件のまま reload する）。
   // 文脈は、認可の版を含めないスコープで持つ（権限の変更だけで、選んでいる期間と条件を失わない）。
-  const context = useBrowseData<{ dataSignal: number; day: string | null }, AnalysisContext>({
-    query: { dataSignal, day: timeZone ? dateStringIn(timeZone, now) : null },
+  const context = useBrowseData<{ day: string | null }, AnalysisContext>({
+    query: { day: timeZone ? dateStringIn(timeZone, now) : null },
     scopeKey,
     enabled: content.mode === "edit" || content.mode === "read-only",
     fetcher: (_q, { signal }) => backend.api.analytics.context(scope, { signal }),
@@ -101,6 +104,15 @@ function StrategicScreen(props: Ctx) {
     return (
       <PageLayout width="wide">
         <AccessState kind="forbidden" title="ダッシュボードを表示する権限がありません" description="必要な場合は、組織の管理者に閲覧の権限を依頼してください。" data-testid="strategic-forbidden" />
+      </PageLayout>
+    )
+  }
+  // 認可を確かめられない（通信の失敗など）：読み込み中のまま止めず、理由と取得し直す操作を示す
+  if (content.mode === "pending" && content.status === "error") {
+    return (
+      <PageLayout width="wide" data-testid="strategic-access-error">
+        <h1 className="text-page-title">事業の状況</h1>
+        <DataRegionError title="権限を確認できませんでした" description="接続を確かめてから、もう一度確認してください。権限を確認するまで、集計の値は表示しません。" onRetry={access.reload} retryLabel="もう一度確認" />
       </PageLayout>
     )
   }
@@ -123,7 +135,7 @@ function StrategicScreen(props: Ctx) {
       </PageLayout>
     )
   }
-  return <StrategicContent {...props} context={context.data} access={access} verified={content.mode !== "pending"} />
+  return <StrategicContent {...props} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
 }
 
 type StrategicFilters = { regions: Region[]; plans: PlanId[] }
@@ -190,7 +202,16 @@ const fetchTargets = async (api: Ctx["backend"]["api"], scope: RequestScope, met
   return used ? { value: res.targets[month] ?? null } : undefined
 }
 
-function StrategicContent({ params, backend, router, scope, context: raw, access, verified }: Ctx & { context: AnalysisContext; access: ReturnType<typeof useAccess<string, string, ReferenceGrants>>; verified: boolean }) {
+function StrategicContent({
+  params,
+  backend,
+  router,
+  scope,
+  context: raw,
+  access,
+  verified,
+  dataSignal,
+}: Ctx & { context: AnalysisContext; access: ReturnType<typeof useAccess<string, string, ReferenceGrants>>; verified: boolean; dataSignal: number }) {
   const api = backend.api
   const scopeKey = referenceScopeKey(scope)
   const dataScope = referenceDataScopeKey({ ...scope, authzRevision: verified && access.grants ? access.grants.revision : "unverified" })
@@ -266,6 +287,11 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
   // 全体の条件（期間、比較、絞り込み）か、指標が変わったら解除する
   const [restoredPosition] = useState(() => (router.entry.arrival === "pop" ? router.records.read<PositionRecord>("strategic-position", scopeKey) : null))
   const cross = useCrossFilter({ resetKey: `${baseKey}:${metric}`, initialSelection: restoredPosition?.cross ?? null })
+  // リンクを押した時点の選択を記録する（リンクの onClick は、指標の表示を作った描画の値を持ち続けるため、最新の選択を ref で読む）
+  const crossSnapshot = useRef(cross.snapshot)
+  useEffect(() => {
+    crossSnapshot.current = cross.snapshot
+  })
   const narrowedFor = (regionId: string): MetricFilters | null => {
     const s = cross.forRegion(regionId)
     if (!s) return filters
@@ -333,12 +359,12 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
   const regionBreakdown = useBrowseData({ query: regionQ.key, scopeKey: dataScope, enabled: regionQ.key !== null, fetcher: fetchBreakdown("region", regionQ.filters!) })
 
   // 業務データが変わったら、同じ条件のまま取得し直す（条件の変更ではないため、失敗したときは前の結果を残し、更新できなかったことを示す）
-  const shownVersion = useRef(raw.dataVersion)
+  const shownSignal = useRef(dataSignal)
   useEffect(() => {
-    if (shownVersion.current === raw.dataVersion) return
-    shownVersion.current = raw.dataVersion
+    if (shownSignal.current === dataSignal) return
+    shownSignal.current = dataSignal
     for (const r of [overview, trend, bridge, planBreakdown, regionBreakdown, regionOptions]) r.reload()
-  }, [raw.dataVersion]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dataSignal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 戻る・進むで来た場合の、位置の復元（すべての領域の表示が終わった後に 1 回）
   const root = useRef<HTMLDivElement>(null)
@@ -352,7 +378,7 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
       onClick: (event: MouseEvent<HTMLAnchorElement>) => {
         router.records.write<PositionRecord>("strategic-position", scopeKey, {
           position: captureAnalysisPosition({ scrollElement: scroller.current, origin: event.currentTarget, root: root.current }),
-          cross: cross.snapshot,
+          cross: crossSnapshot.current,
         })
         link.onClick(event)
       },
@@ -421,14 +447,14 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
             key: row.key,
             label: row.label,
             value: row.value,
-            link: { label: "明細を見る", ...drillTo(r.data!.metric, r.data!.meta, { dimension, keys: [row.key] }) },
+            link: { label: `${row.label}の明細を見る`, ...drillTo(r.data!.metric, r.data!.meta, { dimension, keys: [row.key] }) },
           })),
         }
       : undefined
   const metricLabel = metricCatalog[metric].label
   const breakdowns: StrategicBreakdownRegion[] = [
-    { id: "plan", title: `プラン別の${metricLabel}`, dimensionLabel: "プラン", region: { ...region(planBreakdown, stale(planBreakdown.data?.meta)), data: breakdownView(planBreakdown, "plan") } },
-    { id: "region", title: `地域別の${metricLabel}`, dimensionLabel: "地域", region: { ...region(regionBreakdown, stale(regionBreakdown.data?.meta)), data: breakdownView(regionBreakdown, "region") } },
+    { id: "plan", title: `プラン別の${spaced(metricLabel)}`, dimensionLabel: "プラン", region: { ...region(planBreakdown, stale(planBreakdown.data?.meta)), data: breakdownView(planBreakdown, "plan") } },
+    { id: "region", title: `地域別の${spaced(metricLabel)}`, dimensionLabel: "地域", region: { ...region(regionBreakdown, stale(regionBreakdown.data?.meta)), data: breakdownView(regionBreakdown, "region") } },
   ]
 
   const selection = cross.selection
@@ -445,6 +471,7 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
         label: `解約率が${monthLabel(o.meta.range!.to)}の上限（${(limit * 100).toFixed(1)}%）を超えています`,
         description: `現在 ${(churn * 100).toFixed(1)}%。解約した企業を確かめてください。`,
         link: drillTo("churned-customers", o.meta),
+        linkLabel: "解約した企業を確かめる",
       })
     }
   }
@@ -454,23 +481,27 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
       label: "MRR が期首より減っています",
       description: `期首から ${new Intl.NumberFormat("ja-JP").format(b.total.start - b.total.end)}円の減少。解約した月額を確かめてください。`,
       link: drillTo("churned-mrr", b.meta),
+      linkLabel: "解約した月額の明細を確かめる",
     })
   }
 
   const metaForLinks = o?.meta
+  // 移動先には、表示している結果の条件を渡す（再取得の間に、要求中の条件と混ぜない）
+  const shownComparison: ComparisonMode = o ? (o.cmp.status === "ready" ? o.cmp.mode : "none") : a.query.comparison
+  const shownMetric: MetricId = t?.metric ?? metric
   const actions: DashboardAction[] = metaForLinks?.range
     ? [
         {
           id: "analysis",
           label: "同じ条件で分析する",
           description: "指標の推移と内訳を、Analytics で詳しく確かめます。",
-          link: linkTo(destination("analytics.overview", { from: metaForLinks.range.from, to: metaForLinks.range.to, comparison: a.query.comparison, ...filterParams(metaForLinks.filters), metric })),
+          link: linkTo(destination("analytics.overview", { from: metaForLinks.range.from, to: metaForLinks.range.to, comparison: shownComparison, ...filterParams(metaForLinks.filters), metric: shownMetric })),
         },
         {
           id: "comparison",
           label: "期間を比べる",
           description: "2 つの期間の指標を、表で比べます。",
-          link: linkTo(destination("analytics.comparison", { from: metaForLinks.range.from, to: metaForLinks.range.to, comparison: a.query.comparison === "none" ? "previous-period" : a.query.comparison, ...filterParams(metaForLinks.filters), metric })),
+          link: linkTo(destination("analytics.comparison", { from: metaForLinks.range.from, to: metaForLinks.range.to, comparison: shownComparison === "none" ? "previous-period" : shownComparison, ...filterParams(metaForLinks.filters), metric: shownMetric })),
         },
         {
           id: "customers",
@@ -535,6 +566,7 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
           onMetricChange: setMetric,
           granularity: a.granularity,
           granularities: a.granularities,
+          shownGranularities: referenceGranularities,
           onGranularityChange: a.setGranularity,
         }}
         bridge={{ ...region(bridge, stale(b?.meta)), data: bridgeView }}
@@ -547,6 +579,7 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
             cross.toggle({ source: id, field: fieldOf[id], value: item.key, label: item.label, targets: ["trend", id === "plan" ? "region" : "plan"] })
           },
           onClear: cross.clear,
+          targetsLabel: "推移ともう一方の内訳",
         }}
         attention={attention}
         actions={actions}
@@ -578,6 +611,8 @@ function FilterSelect({ label, value, items, onChange, testId }: { label: string
   )
 }
 
+/** 英字で始まる名前（MRR）の前に空白を入れる（「プラン別の MRR」） */
+const spaced = (noun: string) => (/^[A-Za-z0-9]/.test(noun) ? ` ${noun}` : noun).trimEnd()
 const monthLabel = (d: DateString) => `${Number(d.slice(5, 7))}月`
 function shiftDay(d: DateString, n: number): DateString {
   const x = fromDateString(d)!

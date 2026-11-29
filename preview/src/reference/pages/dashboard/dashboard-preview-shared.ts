@@ -76,7 +76,12 @@ export const shortUnfairReason = (c: ComparisonRange | null | undefined) => {
   return reason.startsWith("今日のデータは集計の途中") ? "今日は集計の途中のため" : reason
 }
 
-/** 集計に実際に使った条件を、移動先の条件（AnalysisParams の絞り込み）にする */
+/**
+ * 集計に実際に使った条件を、移動先の条件（AnalysisParams の絞り込み）にする。
+ * 移動先の条件の担当者（ownerIds）は利用者の ID だけを受け付け、担当者が未設定（"unassigned"）を表せない。
+ * Dashboard は担当者の条件を使わないため問題にならないが、担当者の条件を使う画面で使う場合は、未設定を含む条件を渡せないことに注意する
+ * （条件が広がる。Integration Review で route の条件を判断する）
+ */
 export function filterParams(filters: MetricFilters): Pick<AnalysisParams, "regions" | "plans" | "terms" | "ownerIds"> {
   return {
     ...(filters.regions.length ? { regions: [...filters.regions] } : {}),

@@ -63,8 +63,24 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.locator('[data-testid^="strategic-metric-"][data-slot="metric"]')).toHaveCount(5)
     await expect(page.getByTestId("strategic-metric-mrr")).toHaveAttribute("data-size", "hero")
     await expect(page.getByTestId("strategic-metric-customer-churn-rate")).toHaveAttribute("data-size", "secondary")
-    // 今日は集計の途中：比較が公平でないため、増減率を示さず、理由を示す（Registry の comparisonRange の判定のまま）
-    await expect(page.getByTestId("strategic-mrr-comparison")).toContainText("比較できません（今日は集計の途中のため）")
+    // 今日は集計の途中：比較が公平でないため、増減を示さない（Registry の comparisonRange の判定のまま）。
+    // 理由は領域に 1 回だけ示し、指標ごとには比較の値だけを示す
+    await expect(page.getByTestId("strategic-comparison-note")).toHaveText("前月比の増減は示していません（今日は集計の途中のため）。比較の値だけを示しています。")
+    await expect(page.getByTestId("strategic-mrr-comparison")).toContainText("10/25時点")
+    await expect(page.getByTestId("strategic-overview")).not.toContainText("比較できません")
+    // KPI は、サービスの集計の値と一致する（解約率は企業の単位、粗利率、売上）
+    const api = await page.evaluate(async () => {
+      const r = await window.__fdReference!.api.analytics.values({ userId: "usr_sato", workspaceId: "ws_hq" }, { metrics: ["customer-churn-rate", "gross-margin", "revenue"], range: { from: "2026-11-01", to: "2026-11-25" } })
+      return r.values
+    })
+    await expect(dataValue(page, "strategic-metric-customer-churn-rate")).toHaveAttribute("value", String(api["customer-churn-rate"]))
+    await expect(dataValue(page, "strategic-metric-gross-margin")).toHaveAttribute("value", String(api["gross-margin"]))
+    await expect(dataValue(page, "strategic-metric-revenue")).toHaveAttribute("value", String(api.revenue))
+    // 集計の単位に、時間別はない（提供していない）
+    await page.getByRole("combobox", { name: "集計単位" }).click()
+    await expect(page.getByRole("option", { name: "日別" })).toBeVisible()
+    await expect(page.getByRole("option", { name: "時間別" })).toHaveCount(0)
+    await page.keyboard.press("Escape")
     // 最初の表示の URL を、移動先の条件にする
     await expect(page).toHaveURL(/route=dashboard\.strategic/)
   })
@@ -132,6 +148,11 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-bridge-gap")).toHaveCount(0)
     await expect(page.getByTestId("strategic-bridge-rows-mismatch")).toHaveCount(0)
     await expect(page.getByTestId("strategic-bridge-rows").locator("tbody tr")).toHaveCount(3)
+    // プランごとの行の期末は、データから求めたプランの MRR と一致する（Page の照合に頼らない）
+    for (const plan of ["light", "standard", "enterprise"]) {
+      const v = await pointValues(page, "ws_hq", "2026-11-25", plan)
+      await expect(page.getByTestId("strategic-bridge-rows").locator(`tr[data-row-key="${plan}"] td`).last()).toHaveText(`${v.mrr.toLocaleString("ja-JP")}円`)
+    }
     // プランで絞ると、移入と移出を示す。行と合計は、引き続き一致する
     await page.getByTestId("strategic-plan-filter").click()
     await page.getByRole("option", { name: "スタンダード" }).click()
@@ -168,20 +189,52 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-metric-customer-churn-rate").getByRole("link", { name: "解約した企業を見る" })).toBeFocused()
   })
 
-  test("cross-filtering keeps the overall KPIs and states the filter on the linked regions", async ({ page }) => {
+  test("cross-filtering keeps the overall KPIs and states the filter on the linked regions; the selection survives a round trip", async ({ page }) => {
     await open(page)
     const mrrBefore = await dataValue(page, "strategic-metric-mrr").getAttribute("value")
-    await page.getByTestId("strategic-breakdown-plan-list").getByRole("button", { name: "プラン「スタンダード」でほかの領域を絞り込む" }).click()
+    const planList = page.getByTestId("strategic-breakdown-plan-list")
+    // 行を選ぶ前に、選ぶと何が起きるかを示す。ボタンの名前は、見えている区分の名前と値
+    await expect(page.getByTestId("strategic-breakdown-plan")).toContainText("行を選ぶと、推移ともう一方の内訳を絞り込みます")
+    const standard = planList.locator('li[data-key="standard"] button')
+    await expect(standard).toHaveAccessibleName(/スタンダード.*円/)
+    await standard.click()
+    await expect(standard).toHaveAttribute("aria-pressed", "true")
     const region = page.getByTestId("strategic-breakdown-region")
     await expect(region.getByTestId("strategic-cross-filter-note")).toHaveText("プラン「スタンダード」で絞り込んでいます（主要な指標は全体の値です）")
     await expect(page.getByTestId("strategic-trend").getByTestId("strategic-cross-filter-note")).toBeVisible()
     await expect(page.getByTestId("strategic-breakdown-plan").getByTestId("strategic-cross-filter-note")).toHaveCount(0)
     // 地域別の MRR の合計は、スタンダードの MRR と一致する。主要な指標は変わらない
-    const standardText = await page.getByTestId("strategic-breakdown-plan-list").locator('li[data-key="standard"] [data-slot="breakdown-value"]').innerText()
+    const standardText = await planList.locator('li[data-key="standard"] [data-slot="breakdown-value"]').innerText()
     await expect(page.getByTestId("strategic-breakdown-region-total")).toContainText(`合計 ${standardText}`)
     await expect(dataValue(page, "strategic-metric-mrr")).toHaveAttribute("value", mrrBefore!)
-    await region.getByRole("button", { name: "絞り込みを解除" }).click()
+    // KPI の明細へ移って戻ると、選択も復元する
+    await page.getByTestId("strategic-metric-mrr").getByRole("link", { name: "MRR の明細を見る" }).click()
+    await expect(page.getByTestId("reference-unconnected")).toBeVisible()
+    await page.goBack()
+    await expect(region.getByTestId("strategic-cross-filter-note")).toBeVisible()
+    await expect(standard).toHaveAttribute("aria-pressed", "true")
+    // 解除は Chip。解除した後は、選択元の行へフォーカスを戻す
+    await region.getByRole("button", { name: "選択中のプラン：スタンダードの条件を解除" }).click()
     await expect(page.getByTestId("strategic-cross-filter-note")).toHaveCount(0)
+    await expect(standard).toBeFocused()
+    await expect(standard).toHaveAttribute("aria-pressed", "false")
+  })
+
+  test("switching the metric updates the trend, the breakdowns and the URL; attention appears only for real decisions", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("strategic-attention")).toHaveCount(0)
+    await page.getByTestId("strategic-trend-metric").click()
+    await page.getByRole("option", { name: "解約率" }).click()
+    await expect(page).toHaveURL(/metric=customer-churn-rate/)
+    await expect(page.getByTestId("strategic-trend").getByRole("heading", { level: 2 })).toHaveText("解約率の推移")
+    await expect(page.getByTestId("strategic-breakdown-plan").getByRole("heading")).toHaveText("プラン別の解約率")
+    // 解約率は足し合わせられない
+    await expect(page.getByTestId("strategic-breakdown-plan-total")).toContainText("足し合わせられません")
+    // 解約率の上限を、現在の値より低くする：確認が必要な事項に出る
+    await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq", "customer-churn-rate-limit", "2026-11", 0.001))
+    const attention = page.getByTestId("strategic-attention")
+    await expect(attention).toContainText("解約率が11月の上限（0.1%）を超えています")
+    await expect(attention.getByRole("link", { name: "解約した企業を確かめる" })).toHaveAttribute("href", /metric=churned-customers/)
   })
 
   test("a failed refresh keeps the previous values with a warning; other regions keep working", async ({ page }) => {
@@ -199,6 +252,26 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-overview").getByRole("alert")).toHaveCount(0)
   })
 
+  test("while refetching, the shown result keeps its own conditions (stale label and drill-down)", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await page.getByTestId("strategic-region-filter").click()
+    await page.getByRole("option", { name: "関東" }).click()
+    const overview = page.getByTestId("strategic-overview")
+    await expect(overview).toHaveAttribute("aria-busy", "true")
+    // 表示している結果の条件（前の条件）を示す
+    await expect(overview.locator('[data-slot="analysis-region-stale"]')).toContainText("表示中：2026/11/01〜2026/11/25の結果（前の条件）")
+    // 明細へのリンクは、表示している結果の条件（地域なし）で作る
+    const link = page.getByTestId("strategic-metric-mrr").getByRole("link", { name: "MRR の明細を見る" })
+    await expect(link).not.toHaveAttribute("href", /regions=/)
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({})
+    })
+    await expect(link).toHaveAttribute("href", /regions=kanto/)
+  })
+
   test("the aggregation time follows the data; A → B → A does not show stale responses", async ({ page }) => {
     await open(page)
     const panel = await openVerify(page)
@@ -211,12 +284,19 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     // 九州支店の応答が届くまで、本社営業部の値を表示しない
     await expect(page.getByTestId("strategic-metric-mrr")).toHaveCount(0)
     await panel.getByTestId("reference-verify-workspace").selectOption("ws_hq")
-    // 古い本社営業部と九州支店の応答を先に解放する。表示は、最後の A の応答だけ
+    await expect.poll(() => held("ws_hq")).toBeGreaterThan(1)
+    // 古い応答（最初の A と B）を先に解放する。この時点では、まだ最後の A の応答が届いていない（値を表示しない）
+    const seqs = await page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "analytics.values").map((h) => ({ seq: h.seq, ws: h.workspaceId })))
+    const lastHq = Math.max(...seqs.filter((h) => h.ws === "ws_hq").map((h) => h.seq))
+    await page.evaluate(async (last) => {
+      const c = window.__fdReference!.control
+      for (const h of c.held().filter((x) => x.kind === "analytics.values" && x.seq !== last)) await c.release({ seq: h.seq })
+    }, lastHq)
+    await expect(page.getByTestId("strategic-metric-mrr").locator("data")).toHaveCount(0)
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
       c.unhold("analytics.values")
-      await c.release({ workspaceId: "ws_kyushu" })
-      await c.release({ workspaceId: "ws_hq" })
+      await c.release({})
     })
     const hq = await pointValues(page, "ws_hq", "2026-11-25")
     await expect(dataValue(page, "strategic-metric-mrr")).toHaveAttribute("value", String(hq.mrr))
@@ -253,7 +333,13 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
 test.describe("screenshots", { tag: "@webkit" }, () => {
   test("strategic dashboard", async ({ page }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
-    const shot = async (name: string) => page.screenshot({ path: `${dir}/pages-dashboard-${name}.png`, fullPage: true })
+    // グラフの描画の動きを止め（Recharts は動きを減らす設定で動かない）、すべての領域の表示が終わってから撮る
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    const regions = ["strategic-trend", "strategic-bridge", "strategic-breakdown-plan", "strategic-breakdown-region"]
+    const shot = async (name: string) => {
+      for (const id of regions) await expect(page.getByTestId(id)).not.toHaveAttribute("aria-busy", "true")
+      return page.screenshot({ path: `${dir}/pages-dashboard-${name}.png`, fullPage: true })
+    }
     const desktop = info.project.name === "desktop" || info.project.name === "webkit"
     for (const width of desktop ? [1440, 1280] : [0]) {
       if (width) await page.setViewportSize({ width, height: 900 })

@@ -55,6 +55,12 @@ test.describe("SSR (Pages dashboard)", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ssr-strategic-ready").getByTestId("strategic-metric-mrr").locator("data")).toHaveAttribute("value", "1000")
     await expect(page.getByTestId("ssr-strategic-ready").getByTestId("strategic-bridge-gap")).toHaveCount(0)
     await expect(page.getByTestId("ssr-operational-loading").getByTestId("ops-unverified")).toBeVisible()
+    // 取得済みの状態：対応が必要な事項（機能の停止、結果が不明の処理）、件数、処理の対象、システムの処理
+    const ready = page.getByTestId("ssr-operational-ready")
+    await expect(ready.getByTestId("ops-issue-list").locator("li")).toHaveCount(2)
+    await expect(ready.getByTestId("ops-processed").locator("data")).toHaveAttribute("value", "3")
+    await expect(ready.getByTestId("ops-show-new-applications")).toHaveText("新着 1件を表示")
+    await expect(ready.locator('[data-job-id="j1"]')).toHaveAttribute("data-state", "unknown")
     expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
   })
 })

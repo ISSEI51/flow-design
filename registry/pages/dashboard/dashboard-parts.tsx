@@ -46,7 +46,8 @@ type DashboardRegionData<T> = {
 type DashboardLink = { href: string; onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void }
 
 /** ラベル付きの移動先 */
-type DashboardAction = { id: string; label: string; description?: string; link: DashboardLink }
+/** ラベル付きの移動先。linkLabel は、移動のリンクの名前（label が事項の文の場合。同じ名前のリンクを並べないために、対象を含める） */
+type DashboardAction = { id: string; label: string; description?: string; link: DashboardLink; linkLabel?: string }
 
 /** 領域の取得の失敗の表示（AnalysisRegion の error）。前の結果がある再取得の失敗は warning にして、前の結果を残す */
 function regionErrorOf<T>(region: DashboardRegionData<T>, name: string) {
@@ -57,6 +58,52 @@ function regionErrorOf<T>(region: DashboardRegionData<T>, name: string) {
     return { title: `${name}を更新できませんでした`, description: "前に取得した結果を表示しています。", onRetry: region.onRetry, variant: "warning" as const }
   }
   return null
+}
+
+/**
+ * 一覧の項目の中で押したボタンが消えた（結果の文に置き換わった、項目が一覧から外れた）ときに、フォーカスを body に落とさない。
+ * - 項目は attr の属性（data-application-id など）で区別する。最後にフォーカスがあった項目を覚える。
+ * - 描画の後に、フォーカスが body にある場合だけ、同じ項目の中の [data-focus-target]（結果の文）、なければ操作できる要素、
+ *   項目がなくなった場合は、一覧を含む領域の見出しへ移す。
+ * - 利用者が一覧の外へフォーカスを移した場合（クリック、Tab）は、覚えた項目を捨てる（フォーカスを取り戻さない）。
+ */
+function useFocusKeeper<T extends HTMLElement>(attr: string) {
+  const ref = React.useRef<T>(null)
+  const last = React.useRef<string | null>(null)
+  const handlers = {
+    onFocus: (event: React.FocusEvent) => {
+      last.current = (event.target as HTMLElement).closest(`[${attr}]`)?.getAttribute(attr) ?? null
+    },
+    onBlur: (event: React.FocusEvent) => {
+      const next = event.relatedTarget as Node | null
+      if (next) {
+        if (!ref.current?.contains(next)) last.current = null
+        return
+      }
+      // 移る先がない：要素がなくなった（覚えたままにする）か、利用者がページの何もない場所を押した（捨てる）
+      const from = event.target as HTMLElement
+      requestAnimationFrame(() => {
+        if (from.isConnected && document.activeElement === document.body) last.current = null
+      })
+    },
+  }
+  React.useEffect(() => {
+    const id = last.current
+    const container = ref.current
+    if (!id || !container) return
+    const active = document.activeElement
+    if (active && active !== document.body) return
+    const item = container.querySelector<HTMLElement>(`[${attr}="${CSS.escape(id)}"]`)
+    const target =
+      item?.querySelector<HTMLElement>("[data-focus-target]") ??
+      item?.querySelector<HTMLElement>("button:not([disabled]), a[href]") ??
+      container.closest("section")?.querySelector<HTMLElement>("[data-slot=section-title], h2, h3") ??
+      null
+    if (!target) return
+    if (!target.matches("button, a[href]") && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1")
+    target.focus({ preventScroll: true })
+  })
+  return { ref, handlers }
 }
 
 const formatText = (value: number | null | undefined, format: MetricFormat) => formatMetricValue(value, format)?.text ?? "—"
@@ -127,14 +174,19 @@ function DashboardTrendChart({
   } satisfies ChartConfig
   // 途中の区間は、直前の確定した区間から点線でつなぐ
   const firstPartial = points.findIndex((p) => p.inProgress)
-  const rows = points.map((p, i) => ({
-    key: p.key,
-    label: p.label,
-    fullLabel: p.fullLabel,
-    confirmed: p.inProgress ? null : p.value,
-    partial: firstPartial >= 0 && (i === firstPartial || i === firstPartial - 1) ? p.value : null,
-    baseline: baselineLabel ? p.baseline : null,
-  }))
+  // 描画のたびに配列を作り直さない（同じ値で、グラフの線の描き直しの動きを繰り返さない）
+  const rows = React.useMemo(
+    () =>
+      points.map((p, i) => ({
+        key: p.key,
+        label: p.label,
+        fullLabel: p.fullLabel,
+        confirmed: p.inProgress ? null : p.value,
+        partial: firstPartial >= 0 && (i === firstPartial || i === firstPartial - 1) ? p.value : null,
+        baseline: baselineLabel ? p.baseline : null,
+      })),
+    [points, firstPartial, baselineLabel]
+  )
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
       <p id={titleId} className="sr-only">
@@ -268,7 +320,7 @@ function DashboardBreakdownList({
   format,
   selected,
   onSelect,
-  selectLabel,
+  hintId,
   testId,
 }: {
   items: readonly DashboardBreakdownItem[]
@@ -276,8 +328,11 @@ function DashboardBreakdownList({
   selected?: string | null
   /** 指定すると、行を選んで同じ画面のほかの領域を絞り込める */
   onSelect?: (item: DashboardBreakdownItem) => void
-  /** 選択のボタンの名前（「スタンダードで絞り込む」） */
-  selectLabel?: (item: DashboardBreakdownItem, selected: boolean) => string
+  /**
+   * 選ぶと何が起きるかの説明（見える文）の id。選択のボタンの aria-describedby にする。
+   * ボタンの名前は、見えている区分の名前と値のまま（aria-label で値を読み上げから消さない）
+   */
+  hintId?: string
   testId?: string
 }) {
   const top = Math.max(0, ...items.map((i) => i.value ?? 0))
@@ -307,7 +362,7 @@ function DashboardBreakdownList({
               <button
                 type="button"
                 aria-pressed={isSelected}
-                aria-label={selectLabel?.(item, isSelected)}
+                aria-describedby={hintId}
                 onClick={() => onSelect(item)}
                 className={cn(
                   "-mx-2 flex min-h-12 min-w-0 flex-[1_1_16rem] cursor-pointer rounded-md px-2 py-2 text-left outline-none transition-[background-color] duration-(--duration-fast)",
@@ -331,5 +386,5 @@ function DashboardBreakdownList({
   )
 }
 
-export { ChartDetails, DashboardBreakdownList, DashboardDailyBars, DashboardTrendChart, formatText, regionErrorOf }
+export { ChartDetails, DashboardBreakdownList, DashboardDailyBars, DashboardTrendChart, formatText, regionErrorOf, useFocusKeeper }
 export type { DashboardAction, DashboardBreakdownItem, DashboardDailyCount, DashboardLink, DashboardRegionData, DashboardTrendPoint }

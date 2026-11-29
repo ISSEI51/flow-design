@@ -20,16 +20,16 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/pages-dashboard-flow-dark.svg">
-  <img alt="Strategic Dashboard と Operational Dashboard の、領域の順。Strategic Dashboard は、主要な指標（現在の状況）、選んだ指標の推移、MRR の増減とプラン別・地域別の内訳、確認が必要な事項（対象がある場合だけ）、次の操作の順。Operational Dashboard は、対応が必要な事項、今日の処理（状況と進捗）、処理を待っている申込、処理の状況（ジョブ）の順。どちらも最大幅は 1440px で、狭い画面では 1 列にし、並びの順は変えない。" src="../../diagrams/pages-dashboard-flow-light.svg">
+  <img alt="Strategic Dashboard と Operational Dashboard の、領域の順。Strategic Dashboard は、主要な指標（現在の状況）、選んだ指標の推移、MRR の増減とプラン別・地域別の内訳、確認が必要な事項（対象がある場合だけ）、次の操作の順。Operational Dashboard は、対応が必要な事項、今日の状況（状況と進捗）、処理を待っている申込、システムの処理の状況（ジョブ）の順。どちらも最大幅は 1440px で、狭い画面では 1 列にし、並びの順は変えない。" src="../../diagrams/pages-dashboard-flow-light.svg">
 </picture>
 
 | 順 | 領域 | 内容 | 使う部品 |
 | --- | --- | --- | --- |
 | — | Page Header とページ全体の条件 | 題名、集計の時点（「2026/11/25 10:00 時点の集計」）。期間、比較、製品の絞り込み（地域、プラン）を `role="group"`（「ページ全体の条件」）にまとめる | `PageLayout width="wide"`、`PageHeader`、`AnalysisPeriodFilter`、`ComparisonSelect` |
-| 1 | 主要な指標 | 中心の指標（MRR、`hero` 48px）と、同じ重要度の 3〜4 個の指標（`secondary` 28px）。過去との比較（`ComparisonValue`）と目標（`MetricTarget`）を別の行に示す。明細へのリンク | `AnalysisRegion`、`MetricGroup`、`Metric`、`MetricDefinition`、`DrillDownLink` |
+| 1 | 主要な指標 | 中心の指標（MRR、`hero` 48px）と、同じ重要度の 3〜4 個の指標（`secondary` 28px）。過去との比較（`ComparisonValue`）と目標（`MetricTarget`）を別の行に示す。すべての指標が同じ理由で比較できない場合は、理由を領域に 1 回だけ示し、指標には比較の値だけを示す。明細へのリンク | `AnalysisRegion`、`MetricGroup`、`Metric`、`MetricDefinition`、`DrillDownLink` |
 | 2 | 推移 | 選んだ指標の推移（全幅、320px）。今回の期間の系列と、比較の期間の同じ順番の区間の系列。指標と集計の単位は、領域の見出しの右で選ぶ。数値の表を添える | `DashboardTrendChart`（Chart）、`GranularitySelect`、Select |
-| 3 | MRR の増減 | 期首、新規、増額、減額、解約（プランで絞った場合は移入と移出）、期末。プランごとの増減の表（行の合計が全体と一致） | Table、`TableScrollArea` |
-| 3 | 内訳 | 選んだ指標のプラン別と地域別（2 列。狭い幅では 1 列）。行を押すと、推移ともう一方の内訳を絞り込む（Cross-filtering）。行ごとに明細へのリンク | `PageColumns layout="equal"`、`DashboardBreakdownList`、`useCrossFilter` |
+| 3 | MRR の増減 | 期首、新規、増額、減額、解約（プランで絞った場合は移入と移出）、期末。プランごとの増減の表（行の合計が全体と一致。すべての列を正確な値で示し、利用者が合計を確かめられる） | Table、`TableScrollArea` |
+| 3 | 内訳 | 選んだ指標のプラン別と地域別（2 列。狭い幅では 1 列）。行を選ぶ前に「行を選ぶと、推移ともう一方の内訳を絞り込みます」と示す。選んだ条件は Chip（「選択中のプラン：スタンダード」）で示し、Chip で解除する。行ごとに明細へのリンク（「ライトの明細を見る」） | `PageColumns layout="equal"`、`DashboardBreakdownList`、`DataTableAppliedFilters`、`useCrossFilter` |
 | 4 | 確認が必要な事項 | 製品が判断の対象と決めた事項だけ（この例：解約率が月の上限を超えた、MRR が期首より減った）。対象がなければ領域を置かない | `AnalysisRegion`、`DrillDownLink` |
 | 5 | 次の操作 | Analytics（同じ条件で分析、期間を比べる）と Data Management（契約中の顧客の一覧）への移動 | `DrillDownLink` |
 
@@ -58,7 +58,9 @@
 | `DashboardRegionData<T>` | 領域の取得の状態。`status`（`useBrowseData` の status）、`data`、`refreshFailed`（同じ条件の再取得の失敗。前の結果を表示し、警告を示す）、`staleLabel`（再取得の間に表示している結果の条件）、`onRetry` |
 | `StrategicMetric` | `value`（欠損は `null`）、`format`、`kind`（`point`、`cumulative`、`ratio`）、`direction`、`status`（時点、途中経過）、`definition`、`emptyLabel`、`comparison`（`label`、`baseline`、`baselineLabel`、`incomparableReason`、`unavailable`）、`target`（`value` が `null` は欠損。`elapsed` は累積の指標と期間の率だけ）、`link` |
 | `StrategicBridge` | `total` と `rows`（`MrrBridgeValues`：`start`、`added`、`expansion`、`contraction`、`churn`、`transferIn`、`transferOut`、`end`）。Page は、期首 + 増減 = 期末と、行の合計 = 全体を照合し、一致しない場合は示す（`strategic-bridge-gap`、`strategic-bridge-rows-mismatch`） |
-| `StrategicCrossFilter` | `selected`（選択元の領域、区分、名前）、`targets`（適用する領域の ID。`"trend"` と内訳の ID）。主要な指標には適用しない |
+| `StrategicCrossFilter` | `selected`（選択元の領域、区分、名前）、`targets`（適用する領域の ID。`"trend"` と内訳の ID）、`targetsLabel`（適用する領域の説明）。主要な指標には適用しない |
+| `StrategicTrendControls` | 指標と集計の単位の選択。`shownGranularities` は、製品が提供する単位（一覧に示す単位。提供しない時間別は示さない） |
+| `bridge`、`bridgeTitle` | 増減の内訳。製品が持たない場合は省略する。題名の既定は「MRR の増減」。移入と移出の名前は `rowLabel` から作る |
 | `DashboardLink` | `href` と `onClick`。製品のルーターが作る。Page は特定のルーターに依存しない |
 
 Page は、模擬のデータ、固定の業務の数値、API、ルーター、プレビュー専用の状態を含まない（`pages-foundation-registry.spec.ts` が確かめる）。
@@ -79,11 +81,12 @@ Page は、模擬のデータ、固定の業務の数値、API、ルーター、
 | 取得の失敗 | その領域だけに「〜を取得できませんでした」と再試行。ほかの領域は表示する |
 | 同じ条件の再取得の失敗 | 前の結果を残し、「〜を更新できませんでした。前に取得した結果を表示しています。」（warning） |
 | 値がない、算出できない | 「データなし」「算出できません」（0 にしない） |
-| 比較できない | 「比較できません（理由）」。増減率を示さない。全文の理由は比較の選択の下に 1 回だけ示し、指標ごとには短い理由を示す |
+| 比較できない | 増減率を示さない。全文の理由は比較の選択の下に示す。すべての指標が同じ理由の場合は、主要な指標の領域に「前月比の増減は示していません（今日は集計の途中のため）。比較の値だけを示しています。」と 1 回だけ示す。指標ごとに理由が異なる場合は「比較できません（理由）」 |
 | 目標が 0、目標の欠損、目標を使わない | 0 は「目標 0円」と達成の状態。欠損は「目標が設定されていません」。目標を使わない指標（組織が設定していない）には目標の表示を置かない |
 | 絞り込みと、組織の全体の目標 | 地域、プランで絞っている間は、組織の全体の目標と比べない（`scopeNote` で示す） |
 | 確認が必要な事項がない | 領域を置かない |
 | 権限がない | 保護された値を表示せず、`AccessState`（forbidden）を示す（プレビューの画面） |
+| 権限を確認できない（通信の失敗） | 「権限を確認できませんでした」と「もう一度確認」。集計の値は表示しない（プレビューの画面） |
 | 認可の再確認中 | 取得したデータのスコープに認可の版を含めるため、前の認可で取得した値を表示しない（読み込みの状態） |
 
 ## レスポンシブ
@@ -97,7 +100,8 @@ Page は、模擬のデータ、固定の業務の数値、API、ルーター、
 
 - 領域は見出し（h2、内訳の中は h3）を持つ `section`。読み込み中と再取得中は `aria-busy`。
 - グラフは目的の名前と説明を `aria-labelledby`、`aria-describedby` で関連付け、「数値を表で見る」で表を示す。
-- 内訳の行の選択は `aria-pressed` のボタン。名前は「プラン『スタンダード』でほかの領域を絞り込む」。明細へのリンクは別の要素。
+- 内訳の行の選択は `aria-pressed` のボタン。名前は見えている区分の名前と値（値を読み上げから消さない）。選ぶと何が起きるかは、見える説明の文を `aria-describedby` で関連付ける。明細へのリンクは別の要素で、名前に区分を含める。
+- Cross-filtering を Chip で解除した後は、選択元の行へフォーカスを戻す（選択元の内訳が表示された後）。
 - 増減は矢印と符号と色で示し、悪化の評価（減ることが良い指標）は文字でも示す（`ComparisonValue`）。
 - 戻る・進むで戻ったとき、押したリンクへフォーカスを戻す（`useAnalysisPositionRestore`）。
 
@@ -106,13 +110,14 @@ Page は、模擬のデータ、固定の業務の数値、API、ルーター、
 | 事項 | 方式 |
 | --- | --- |
 | 認可 | `useAccess`（`useAccessSignal` で取得し直す）。閲覧は `resolveContentAccess(access, { view: ["analytics.view"], feature: "analytics" })` |
-| 集計の文脈 | `analytics.context` を `toPeriodContext` にする。業務データの知らせと、組織の日付の変化で取得し直す。文脈は認可の版を含めないスコープで持つ（権限の変更だけで、選んでいる期間を失わない） |
+| 集計の文脈 | `analytics.context` を `toPeriodContext` にする。組織の日付が変わったときに取得し直す（業務データの変更では取得し直さない。集計済みの時刻が変わると条件のキーが変わり、Cross-filtering の選択が外れ、再取得の失敗で前の結果が消えるため）。文脈は認可の版を含めないスコープで持つ（権限の変更だけで、選んでいる期間を失わない） |
 | 条件 | `useAnalysisQuery`（`allowedGranularities: referenceGranularities`）。変更は `router.replaceParams` で URL（`period`、`from`、`to`、`comparison`、`compareFrom`、`compareTo`、`granularity`、`regions`、`plans`、`metric`）に反映する。この画面で使わない条件（`terms`、`ownerIds`）は外し、知らせる |
-| 取得 | 領域ごとの `useBrowseData`。`scopeKey` は `referenceDataScopeKey`（認可の版を含む）。主要な指標は 1 回の `analytics.values`（時点の指標は `point-in-time` の比較期間、累積の指標と率は期間の比較期間）。業務データの版が変わったら、同じ条件のまま `reload` する |
+| 取得 | 領域ごとの `useBrowseData`。`scopeKey` は `referenceDataScopeKey`（認可の版を含む）。主要な指標は 1 回の `analytics.values`（時点の指標は `point-in-time` の比較期間、累積の指標と率は期間の比較期間）。業務データの知らせ（`useDataSignal`）で、同じ条件のまま `reload` する。集計の時点（「10:00 時点の集計」）は、応答の `meta.asOf` で示す |
 | MRR の増減 | `analytics.bridge` を、全体と、プランごと（プランの条件ごと）に取得する |
 | 目標 | `analytics.targets`。期間が暦の月の場合だけ、その月の値を使う。直近 12 か月に設定が 1 件もない指標は、目標を使わない指標として扱う |
 | Drill-down | 応答の `meta`（実際に集計に使った期間と条件）から `analytics.drill-down` の移動先を作る（`source: "dashboard.strategic"`）。内訳の行は `dimension` と `members` を加える |
-| 位置の復元 | リンクを押したときに、`captureAnalysisPosition` と Cross-filtering の選択を `router.records` に記録する。`arrival` が `pop` のときだけ読み、すべての領域の表示が終わった後に復元する |
+| 位置の復元 | リンクを押したときに、`captureAnalysisPosition` と、その時点の Cross-filtering の選択（ref で読む）を `router.records` に記録する。`arrival` が `pop` のときだけ読み、すべての領域の表示が終わった後に復元する |
+| 次の操作の条件 | 表示している結果の期間、条件、比較、指標を渡す（再取得の間に、要求中の条件と混ぜない） |
 
 ## アンチパターン
 
