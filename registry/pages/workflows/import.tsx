@@ -785,8 +785,9 @@ function ImportWizard({
                   copy={copy}
                   job={j}
                   targets={shownRun.targets}
-                  atomic={shownRun.mode === "atomic"}
-                  knownMode={shownRun.mode}
+                  // サーバーが返した方式を使う。返さない場合は、開始のときに選んだ方式
+                  atomic={(j.mode ?? shownRun.mode) === "atomic"}
+                  knownMode={j.mode ?? shownRun.mode}
                   source={source}
                   rowLabel={rowLabel}
                   rowLabelName={primary?.label}

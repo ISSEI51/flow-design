@@ -17,11 +17,11 @@ import { decideAccess, restrictionText, useAccess } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
 import { stableKey } from "@/patterns/form-state"
 
-import { parseCsv } from "../../../data/forms-workflows/import-data"
 import {
   createOperationId,
   destination,
   importFields,
+  parseCsv,
   permissionById,
   referenceDataScopeKey,
   referenceScopeKey,
@@ -38,7 +38,7 @@ import { ReferencePreview, useAccessSignal, useReferenceSignal, type ReferencePa
 // Import の個別のプレビュー（#/pages-import）と、Reference Application への接続点。
 // Registry の Page（registry/pages/workflows/import.tsx）に、模擬のバックエンドとルーターを対応させる。
 // - 認可：imports.run と customers.create（上書きには customers.edit）、契約プランの機能 import。送信の直前に access.latest() で確かめ直す
-// - ファイルの解析：既存の小さな処理（preview/src/data/forms-workflows/import-data.ts の parseCsv）。汎用の CSV の解析は加えない。
+// - ファイルの解析：共通の基盤の parseCsv（preview/src/reference/csv.ts。入口から import する）。汎用の CSV の解析は加えない。
 //   parseCsv は空の行を飛ばすため、同じ規則で、元のファイルの行番号を対応させる（引用符の中の改行は扱わない。parseCsv と同じ）
 // - 検証：imports.validate。開始：imports.start（応答はジョブの受け付け）。結果：imports.get（ジョブの更新の知らせで取得し直す）
 // - 再処理：imports.retryFailed（行はサーバーが保持している元の入力から決まる）。キャンセル：jobs.cancel（応答は要求の受け付け）
@@ -91,7 +91,7 @@ function readCsv(text: string): ImportSource {
 }
 
 function toJob(detail: ImportJobDetail): ImportJob {
-  const { job, result, rows, retryableRows } = detail
+  const { job, result, rows, retryableRows, mode } = detail
   const counts = result ? Object.fromEntries(Object.entries(result).filter(([k]) => k !== "total")) : null
   return {
     id: job.id,
@@ -103,6 +103,7 @@ function toJob(detail: ImportJobDetail): ImportJob {
     counts,
     rows: rows ? rows.map((r) => ({ row: r.row, outcome: r.outcome, reason: r.reason, retryable: r.retryable })) : null,
     retryableRows,
+    mode: mode ?? undefined,
     description: job.startedByName ? `${job.startedByName}が開始` : undefined,
   }
 }

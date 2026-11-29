@@ -85,7 +85,7 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 | `ImportCopy` | `title`、`recordName`、`dropTitle`、`duplicateLegend`、`fileNote`。既定は汎用の文 |
 | `ImportAccess` の `granted` | `restriction`（開始、再処理、キャンセルを止める理由。確認の手順と結果の手順に示す）、`overwriteRestriction`（上書きを選べない理由）、`verified`（false の間は、ジョブの結果と前の結果の要約を表示しない）、`onRetry`（再確認に失敗した場合の「権限を確かめ直す」） |
 | `ImportJob.rows[].retryable` | サーバーが再試行できるとした行だけ true。省略は、再試行できない |
-| `ImportJob.mode` | 取り込みの方式。`partial` と示されたジョブだけ、一部の行を再処理できる。`atomic` と、方式がわからないジョブは、すべての失敗が再試行できる場合だけ再処理できる（制約の強い側） |
+| `ImportJob.mode` | 取り込みの方式（サーバーが返した値。プレビューは `imports.get` の `mode`）。`partial` と示されたジョブだけ、一部の行を再処理できる。`atomic` と、方式がわからないジョブ（省略）は、すべての失敗が再試行できる場合だけ再処理できる（制約の強い側）。手順の中の結果は、省略された場合は開始のときに選んだ方式を使う |
 | `ImportFileError` | `readFile` と `validate` が、利用者に示す理由を伝える例外。それ以外の例外は、決まった文を示す |
 
 - `ImportAccess` の `granted` の `restriction` と `verified`：認可の再確認の間は、`verified` を false にし、`restriction` に理由を渡す（プレビューの接続）。結果の手順は、結果を隠し、確認中は Skeleton と読み上げ用の「権限を確認しています」、`onRetry` がある場合（再確認の失敗）は「権限を確認できませんでした」と「権限を確かめ直す」を示す。`verified` が false で `restriction` を渡さない場合も、Page は「権限を確認しています…」を理由として、開始、再処理、キャンセルを止める。認可を確かめた後も残る制限（再処理やキャンセルの権限がないなど）は、`verified` を true にして `restriction` を渡す。結果を表示したまま、再処理とキャンセルの操作を置かず、処理の結果の先頭（再処理の後は、前の結果の要約の後）に `restriction` の文を示す。
@@ -164,7 +164,7 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 | `access` | `useAccess`。`imports.run` と `customers.create`、機能 `import` がなければ `forbidden`（理由は `restrictionText`）。`customers.edit` がなければ `overwriteRestriction` |
 | `jobId`、`job` | route の条件 `jobId`。`api.imports.get`（ジョブの知らせ `useReferenceSignal` で取得し直す。取得したデータのスコープに認可の版を含める） |
 | `fields` | `importFields` |
-| `readFile` | `parseCsv`（既存。`preview/src/data/forms-workflows/import-data.ts`）と、同じ規則での行番号の対応。1,000 行を超えるファイルは `ImportFileError` |
+| `readFile` | `parseCsv`（共通の基盤の入口から import する。実体は `preview/src/reference/csv.ts`）と、同じ規則での行番号の対応。1,000 行を超えるファイルは `ImportFileError` |
 | `validate` | `api.imports.validate`。`issues[].code` から直し方の文を決める |
 | `onStart`、`onRetryFailed` | `decideAccess(access.latest())` → `api.imports.start`、`api.imports.retryFailed`（`operationId`。内容の指紋が同じで照会が `not-found` なら同じ値） |
 | `onCheckStart` | `api.operations.status` |
@@ -183,4 +183,5 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 - `rowOutcomes.set(4, "unknown")`：結果が不明。再処理のボタンも「顧客の一覧へ」も出ない。「状態を確認」で「4 行目（株式会社やまびこ物流）は、登録されたかを確かめられません」と「顧客の一覧で確かめる」。
 - `imports.responseMode = "incomplete"`：件数が欠けるため、結果が不明。
 - `failNext("imports.start", "network-after")`：開始の結果が不明。「確認」でジョブを示し、ジョブは 1 件だけ。
-- 通知から `jobId=job_0001`：一部失敗の結果だけを示す。共通の模擬の API は方式を返さないため、一部の行だけの再処理は出さない（「取り込みの方式を確かめられないため…」）。すべての失敗が再試行できるジョブは、通知から開いても再処理できる（新しいジョブ。行はサーバーが決める）。
+- 通知から `jobId=job_0001`：一部失敗の結果だけを示す。サーバーは方式 `partial` を返すため、「再処理できる 1件だけを再処理」（11 行目だけの新しいジョブ。名前は「…の再処理」）と、10 行目の「ファイルを直す」を示す。方式を返さないジョブ（入力が残っていない記録）では、一部の行だけの再処理は出さない（「取り込みの方式を確かめられないため…」）。すべての失敗が再試行できるジョブは、通知から開いても再処理できる（新しいジョブ。行はサーバーが決める）。
+- すべての行が正常な場合だけの方式で、エラーの行がある（実行の時点の検証で）：サーバーは、ほかの行も再試行できない行として返す。再処理の操作を出さない。一時的な理由（`rowOutcomes.set(n, "failed")`）だけで止まった場合は、すべての行を再処理できる。
