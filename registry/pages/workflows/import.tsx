@@ -1235,9 +1235,9 @@ function JobResult({
   const allRetryable = reconciled !== null && retryableCount > 0 && retryableCount === reconciled.result.failed
   // すべて正常な場合だけの方式：一部の行だけを再処理すると、行どうしの一括の登録が保てない。すべての失敗が再試行できる場合だけ再処理できる
   const offerRetry = atomic ? allRetryable : retryableCount > 0
-  // 表の「再処理」の列は、この結果で再処理を提供する場合（方式と行の結果で決まる）だけ示す。
-  // 権限の確認や照会の間（一時的にボタンを置けない間）も、どの行がファイルを直す必要があるかを示すため残す
-  const showRetryColumn = offerRetry
+  // 表の「再処理」の列は、再処理の操作を置ける場合だけ示す（置かないのに「できる」と示さない）。
+  // 置かない場合：方式で再処理を提供しない、結果が不明な行がある、操作を止める理由がある、再処理が始まっていたが示せない（lost）
+  const showRetryColumn = offerRetry && reconciled?.outcome !== "unknown" && !restriction && !lost
   const showRetryButton = !restriction && !lost && (!pending || pending.status === "sending")
   const retry = () => reconciled && onRetry(job, retryableRows, summarize(reconciled.result))
   const cellsOf = (row: number) => source?.rows.find((x) => x.row === row)?.cells ?? null
@@ -1321,7 +1321,7 @@ function JobResult({
                   再処理できる {fmt(retryableCount)}件だけを再処理
                 </Button>
               )}
-              {reconciled.result.failed > retryableCount && <p className="text-ui text-muted-foreground">ほかの {fmt(reconciled.result.failed - retryableCount)}件は、ファイルを直して取り込み直してください。</p>}
+              {reconciled.result.failed > retryableCount && <p className="text-ui text-muted-foreground">失敗した行のうち {fmt(reconciled.result.failed - retryableCount)}件は、再処理できません。ファイルを直して取り込み直してください。</p>}
             </div>
           )}
           {!offerRetry && retryableCount > 0 && reconciled.outcome !== "unknown" && (
