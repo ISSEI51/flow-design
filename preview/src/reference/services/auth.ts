@@ -247,10 +247,11 @@ export function createAuthService(core: Core) {
     /**
      * パスワードの変更。直近の再認証が必要（reauthentication-required で拒否する）。
      * operationId で、結果が不明の後の再送信を、処理し直さずに扱う（業務イベントと通知を重ねて作らない）。operations.status で照会できる。
-     * 記録する要求の内容に、パスワードを含めない（同じ operationId の再送信は、パスワードが同じかを照合しない）
+     * 記録する要求の内容（処理の記録、要求の記録）に、パスワードを含めない。同じ operationId で別のパスワードを送った場合は、
+     * 記録に残さない照合用の値（secret）で見分け、operation-id-reused で拒否する（前の変更の結果を、成功として返さない）
      */
     changePassword(input: { userId: UserId; newPassword: string }, options: MutationOptions): Promise<MutationResult<{ changedAt: number }>> {
-      return core.publicMutate({ kind: "auth.change-password", component: "auth", key: input.userId, operationId: options.operationId, payload: { userId: input.userId }, signal: options.signal, userId: input.userId }, () => {
+      return core.publicMutate({ kind: "auth.change-password", component: "auth", key: input.userId, operationId: options.operationId, payload: { userId: input.userId }, secret: input.newPassword, signal: options.signal, userId: input.userId }, () => {
         const { session, user } = core.requireSession(input.userId)
         if (core.now() - session.recentAuthAt > RECENT_AUTH_WINDOW_MS) {
           throw new Reject("precondition", "この操作の前に、パスワードをもう一度確かめる必要があります。", { code: "reauthentication-required" })

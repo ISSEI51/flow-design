@@ -374,23 +374,24 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
           </RestrictedAction>
         )}
       </div>
+      {/* 結果が不明：失敗（destructive）としてではなく、確かめる操作のある注意（warning）として示す。
+          確定した表示（docs/web/patterns/create-and-edit.md の unknown の例）と同じく、role="alert" の Alert にする */}
+      {unknown && (
+        <Alert variant="warning" role="alert" data-testid="foundation-unknown">
+          <AlertTitle className="text-balance [word-break:auto-phrase]">登録されたかを確認できていません</AlertTitle>
+          <AlertDescription className="[word-break:auto-phrase]">応答を受け取れませんでした。登録されている場合があります。「登録されたかを確認」で確かめてください。</AlertDescription>
+          <AlertAction>
+            <Button size="sm" variant="secondary" onClick={checkUnknown} loading={busy === "check"} data-testid="foundation-check-unknown">
+              登録されたかを確認
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
       {/* 結果の文は、状態（status）とエラー（alert）の領域を分けて、あらかじめ置いておく */}
-      <div className="flex min-h-6 flex-col gap-2 text-ui">
-        <div role="status" className="flex flex-col gap-2" data-testid="foundation-notice">
-          {/* 結果が不明：失敗としてではなく、確かめる操作のある注意として示す（docs/web/patterns/create-and-edit.md の unknown） */}
-          {unknown && (
-            <Alert variant="warning" data-testid="foundation-unknown">
-              <AlertTitle>登録されたかを確認できていません</AlertTitle>
-              <AlertDescription>応答を受け取れませんでした。登録されている場合があります。「登録されたかを確認」で確かめてください。</AlertDescription>
-              <AlertAction>
-                <Button size="sm" variant="secondary" onClick={checkUnknown} loading={busy === "check"} data-testid="foundation-check-unknown">
-                  登録されたかを確認
-                </Button>
-              </AlertAction>
-            </Alert>
-          )}
-          {status && <p data-testid="foundation-status">{status}</p>}
-        </div>
+      <div className="flex min-h-6 flex-col gap-1 text-ui">
+        <p role="status" data-testid="foundation-notice">
+          {status}
+        </p>
         <p role="alert" className="text-destructive" data-testid="foundation-alert">
           {alert}
         </p>

@@ -80,7 +80,7 @@ export function VerificationPanel({
           </label>
           {user && (
             <span className="w-full text-muted-foreground" data-testid="reference-verify-user-note">
-              {backend.demo.accounts.find((a) => a.userId === user.userId)?.note}
+              初期の所属：{backend.demo.accounts.find((a) => a.userId === user.userId)?.note}
             </span>
           )}
           {memberships.length > 0 && (

@@ -135,14 +135,15 @@ import { createReferenceBackend, WORKSPACE_HQ } from "../src/reference"
 | 値 | 作り方 | 使う場所 |
 | --- | --- | --- |
 | 要求のスコープ（`RequestScope`） | `{ userId, workspaceId }` | 模擬の API のすべての要求の第 1 引数。操作を始めた時点の利用者と組織 |
-| 画面のスコープのキー | `referenceScopeKey(scope)`（`usr_sato@ws_hq`） | `useAccess`、`useScopeGuard`、`useFormState`、`useBulkSelection` の `scopeKey`、画面とフォームの `key` |
-| 取得したデータのスコープのキー | `referenceDataScopeKey({ ...scope, authzRevision })` | `useBrowseData`、`useNotificationFeed` の `scopeKey`、一覧の記録（`initialData.scope`、`router.records`） |
+| 画面のスコープのキー | `referenceScopeKey(scope)`（`usr_sato@ws_hq`） | `useAccess`、`useScopeGuard`、`useFormState`、`useBulkSelection` の `scopeKey`、画面とフォームの `key`、条件と位置の記録（`router.records`） |
+| 取得したデータのスコープのキー | `referenceDataScopeKey({ ...scope, authzRevision })` | `useBrowseData`、`useNotificationFeed` の `scopeKey`、取得したデータの記録（`initialData.scope`） |
 
 - 画面とフォームの `key` には、認可の版を含めない（権限の変更だけで、関係のない未保存の変更を失わないため）。取得したデータのスコープには、認可の版を含める（認可が変わったら、前の認可で取得したデータを表示しない）。
 - 模擬のサービスは、要求ごとに、セッションの利用者と要求の `userId` の一致、組織への有効な所属、権限、対象の組織、版を確かめる（5 章、6 章）。UI での非表示と無効化は、この検証の代わりにならない。
 - ほかの組織の ID と、閲覧を限った顧客（権限がない場合）は、「見つかりません」として扱う（取得は `null`、変更は `not-found`）。存在を知らせない。
 - 処理済みの要求の結果（同じ `operationId` の再送信への応答）は、同じ利用者、同じ組織、同じ種類、同じ内容の要求にだけ返す。組織を切り替えた後に、前の組織で処理した結果を成功として返さない（6 章）。
-- 知らせ（`backend.subscribe`）は内容を含まない。知らせを受けた画面は、現在のスコープで取得し直す。通知の内容は、`api.notifications.subscribe(scope, listener)` で、購読したセッションの利用者と組織あてのものだけが届く。
+- 条件と位置の記録（検索語、絞り込み、スクロール、フォーカス。`router.records`）のスコープには、認可の版を含めない。認可の版は、組織の中の認可の変更（ほかのメンバーのロールの変更、招待の受け入れを含む）のたびに進むため、含めると、関係のない変更で、検索語と位置を復元できなくなる。一覧の行（取得したデータ）を記録して、戻ったときに表示する場合だけ、その記録を、認可の版を含むキーで照合する（Registry の `useBrowseData` の `initialData.scope`。list-and-detail.md の「一覧への復帰」）。
+- 知らせ（`backend.subscribe`）は内容を含まない（変わった記録の ID も含まない）。知らせを受けた画面は、現在のスコープで取得し直す。通知の内容は、`api.notifications.subscribe(scope, listener)` で、購読したセッションの利用者と組織あてのものだけが届く。
 
 ## 5. 認証と認可
 
@@ -156,6 +157,7 @@ import { createReferenceBackend, WORKSPACE_HQ } from "../src/reference"
 - 契約プランの機能（`features`）は、認可とは別である。九州支店では、ロールの作成と変更が `entitlement` で拒否される。
 - 重要な操作（所有者のロールの付与と解除、パスワードの変更）は、直近の再認証（`api.auth.reauthenticate`。10 分）が必要で、なければ `reauthentication-required` で拒否する。再認証は、セッションを変えない（未保存の入力を捨てる理由にならない）。
 - 認証の画面は、アカウントの存在を応答から区別できない（ログインの失敗、登録、再設定の申請は、登録の有無で応答を変えない）。確認コードの照合の失敗の回数も、登録の有無にかかわらず、同じ規則で数える（登録のないメールアドレスの再設定と、登録済みのメールアドレスでの登録には、コードを発行しない。照合は常に失敗する）。パスワードと確認コードは、要求の記録に残さない。URL にも含めない。
+- 上の「区別できない」の例外：確認を待っているアカウントに、登録したときのパスワードでログインすると、`verification-required` を返す（確認の手続きに戻れるようにするため）。このため、登録の申請（`signUp`）と、同じパスワードでのログイン（`signIn`）を組み合わせると、そのメールアドレスが登録済みかどうかを区別できる（16 章）。
 - 確認コードと招待のリンクは、模擬の送信の記録にだけ残る（`backend.demo.lastMessage(email)`、`control.outbox()`）。実際のメールは送らない。画面は、模擬であることを明記し、実際の認証情報の入力を求めない。
 - 招待のリンクの値（`token`）と、パスワードの再設定の手続きの値（`ticket`）は、持っていることが資格になる値である。招待による登録は、招待のリンクの値を持つことを、メールアドレスの確認として扱う。
 - これらの値と確認コードは、模擬の値である。乱数の種と発行の順番から決まり（検品で同じ値を再現できる）、連番の文字列をそのまま含まないが、種と順番を知っていれば計算できる。暗号の強度はない。製品では、暗号論的な乱数で作る。検品は、値が推測できないことを前提にしない。
@@ -169,7 +171,7 @@ import { createReferenceBackend, WORKSPACE_HQ } from "../src/reference"
 | --- | --- | --- |
 | 閲覧を限った顧客（`restricted`） | `customers.view-restricted` | 一覧、詳細、明細、書き出し、一括操作の対象に含めない。ID を指定した取得は `null`、変更は `not-found` |
 | 顧客の、契約から求めた項目（`CustomerRow` の `standing`、`mrr`、`activeContracts`、`planIds`）、詳細の契約の一覧、削除の影響（`customers.deletionImpact`）の契約の件数 | `contracts.view` | `null` を返す。契約の状態とプランでの絞り込み、月額と契約の状態での並べ替えは、403（`missing-permission`）で拒否する（黙って別の条件にしない）。削除できるか（`canDelete`）は、権限にかかわらず返す（削除の操作の結果からも分かるため） |
-| メンバーが担当している顧客の件数（`members.impact` の `ownedCustomers`） | `customers.view-restricted` | 照会した利用者が閲覧できる顧客だけを数える（件数の差から、閲覧を限った顧客の存在が分からない） |
+| メンバーが担当している顧客の件数（`members.impact` の `ownedCustomers`、`members.remove` の応答の `unassignedCustomers`） | `customers.view-restricted` | 操作した利用者が閲覧できる顧客だけを数える（件数の差から、閲覧を限った顧客の存在が分からない）。除外の処理は、すべての担当の顧客に行う。業務イベントの文には、件数を含めない |
 | 処理済みの要求の、そのときの応答（照会 `operations.status` と、同じ `operationId` の再送信） | 処理した時点と同じ権限。応答が含む顧客を、現在も閲覧できること | 値を返さない（6 章。照会は `result: null`、再送信は `unverifiable` の例外）。処理されたことは返す |
 | 業務の履歴（`customers.activity`）の、契約の業務イベント（月額、プラン、解約の理由を含む） | `contracts.view` | 顧客の業務イベントだけを返す |
 | 通知 | 宛先が、対象を閲覧できること | 作らない（閲覧を限った顧客の通知を、閲覧できない宛先に作らない。契約の通知は、`contracts.view` のない宛先に作らない） |
@@ -234,10 +236,11 @@ import { createReferenceBackend, WORKSPACE_HQ } from "../src/reference"
 - 内容を変えた要求には、新しい `operationId` を作る。処理済みの `operationId` を、別の内容、別の種類、別の利用者、別の組織の要求に使うと、`operation-id-reused` で拒否する（前の結果を、別の要求の結果として返さない）。
 - 処理済み（`applied`）の記録は、後の要求で書き換わらない。拒否された要求は副作用がないため、同じ `operationId` でも処理し直す。
 - 前の結果を返す前に、現在のセッションを確かめる（組織に属さない要求も同じ）。
-- 処理済みの要求の再送信を、確定した失敗（`rejected`。処理されていない）として答えない。再送信の時点で、操作の権限を失っている場合、利用者の権限が処理した時点と異なる場合、応答が含む顧客を閲覧できなくなっている場合は、`unverifiable` の例外を返す（`outcome` は `unknown`。`isDefiniteFailure` は false）。画面は、結果が不明の状態を保ち、照会するか、現在の認可で取得し直す。
+- 処理済みの要求の再送信を、確定した失敗（`rejected`。処理されていない）として答えない。再送信の時点で、セッションを失っている場合（失効、別の利用者のセッション）、操作の権限を失っている場合、利用者の権限が処理した時点と異なる場合（関係のない権限が増えた場合を含む。権限の一覧が同じかどうかで判定する）、応答が含む顧客を閲覧できなくなっている場合は、`unverifiable` の例外を返す（`outcome` は `unknown`。`isDefiniteFailure` は false）。画面は、結果が不明の状態を保ち、`operationId` を捨てない。ログインし直した後に照会するか、現在の認可で取得し直す（確定した失敗として扱って、新しい `operationId` で送り直すと、同じ処理が 2 回行われる）。
+- 処理されていない要求は、これまでどおり、確定した失敗（`rejected` の `unauthenticated`、`forbidden`）として答える。
 - 結果が不明の要求は、`api.operations.status(scope, operationId)` で照会する。応答の `state` は、`applied`（処理されていた）、`rejected`、`not-found`（サーバーが受け付けていない。同じ `operationId` でもう一度送ってよい）のどれかである。照会にも、現在のセッション、スコープ、処理に必要だった権限が必要である（権限を失っている場合は 403）。
 - `applied` と `rejected` の `result` は、そのときの応答である。上の再送信と同じ条件（権限が変わった、応答が含む顧客を閲覧できない）では `null` になる。`null` の場合、画面は、処理されたことだけを示し、内容は現在の認可で取得し直す。
-- 認証の変更（`auth.changePassword`、`auth.acceptInvitation`）も `{ operationId }` を受け取り、再送信と照会ができる。記録する要求の内容に、パスワードと招待のリンクの値は含めない。
+- 認証の変更（`auth.changePassword`、`auth.acceptInvitation`）も `{ operationId }` を受け取り、再送信と照会ができる。記録する要求の内容（`control.operations()`、`control.requests()`）に、パスワードと招待のリンクの値は含めない。同じ `operationId` で別のパスワードを送った場合は、記録に出ない照合用の値で見分け、`operation-id-reused` で拒否する（前の変更の結果を、成功として返さない）。
 - 組織に属さない要求（プロフィール、個人の設定、組織の作成）は、`api.operations.status({ userId }, operationId)` で照会する。
 - 結果が確定したら（成功、確定した失敗、照会の `applied` と `rejected`）、次の要求には新しい `operationId` を使う。`not-found` の場合だけ、同じ `operationId` で送り直す。
 
@@ -328,13 +331,13 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 
 担当ごとの要点：
 
-- **01 Dashboard**：KPI、推移、内訳、MRR の増減は `analytics.values`、`series`、`breakdown`、`bridge`。目標は `analytics.targets`（欠損は `null`）。業務の実績（申込の処理件数）とジョブの件数は `analytics.operations` が別の項目で返す。ジョブの一覧は `jobs.list`、結果不明のジョブの確認は `jobs.get`（再実行ではなく照会）。キャンセルは `jobs.cancel`（応答は要求の受け付けで、停止の確認ではない。できる人とできるジョブは 5 章の表）。新着の保留は、`useDataSignal` の知らせを受けて、画面が取得し直す時期を決める。集計の単位は、日、週、月、四半期、年（`referenceGranularities`）で、時間別は提供していない（9 章。期間「今日」「昨日」は、日別の 1 つの区間として表示する）。プランで絞った MRR の増減は、プランの変更による出入り（`transferIn`、`transferOut`）を、新規と解約とは別の項目で返す（9 章）。
+- **01 Dashboard**：KPI、推移、内訳、MRR の増減は `analytics.values`、`series`、`breakdown`、`bridge`。目標は `analytics.targets`（欠損は `null`）。業務の実績（申込の処理件数）とジョブの件数は `analytics.operations` が別の項目で返す。ジョブの一覧は `jobs.list`、結果不明のジョブの確認は `jobs.get`（再実行ではなく照会）。キャンセルは `jobs.cancel`（応答は要求の受け付けで、停止の確認ではない。できる人とできるジョブは 5 章の表）。新着の保留は、`useDataSignal` の知らせを受けて、画面が取得し直す時期を決める。集計の単位は、日、週、月、四半期、年（`referenceGranularities`）で、時間別は提供していない（9 章。期間「今日」「昨日」は、日別の 1 つの区間として表示する）。Registry の `useAnalysisQuery` には `allowedGranularities: referenceGranularities` を渡す（03 の項）。プランで絞った MRR の増減は、プランの変更による出入り（`transferIn`、`transferOut`）を、新規と解約とは別の項目で返す（9 章）。
 - **02 Data Management**：一覧は `customers.list`（要求したページが最後のページより後の場合は、最後のページを `pageIndex` で返す）。`CustomerRow` の契約から求めた項目は、`contracts.view` がなければ `null` である（5 章の表。「確認できません」と、0 件や「契約なし」を区別して表示する）。検索語は、URL の条件にしない（11 章。`router.records` に持つ）。全件の選択の対象は `customers.matchingIds` で固定する。一括操作は `customers.bulk`（対象の ID を渡す。検索条件を渡さない）、結果不明の対象は `customers.states` で照会する。書き出しは `customers.export`（選んだ ID か、検索条件のどちらか）。会社名の重複の確認は `customers.checkName`。担当者に選べるメンバーは `customers.owners`。業務の履歴は `customers.activity`。削除の前の影響は `customers.deletionImpact`（契約の件数は、`contracts.view` がなければ `null`）。会社名の重複の扱いは 5 章。
-- **03 Analytics**：期間と比較期間は、画面が Registry の `analysis-period.ts` で解決し、`"YYYY-MM-DD"` の期間を渡す。区間は `buildBuckets` で作り、`Bucket` の `from` と `to`（Date）を `toDateString`（`registry/lib/date.ts`）で `"YYYY-MM-DD"` にして `analytics.series` に渡す。区間は、日付の順で、重ならないこと。集計の単位の選択肢は `referenceGranularities` に限る（Registry の `availableGranularities` の結果から `"hour"` を除く）。時間別の区間は、422（`invalid-buckets`）で拒否する。明細は `analytics.details` に、集計に使った指標、期間、条件をそのまま渡す。選んだ内訳の区分は、条件に混ぜずに `member: { dimension, keys }` で渡す（「その他」は、実際の区分の集合を渡す）。全体の条件と選んだ区分が重ならない場合、応答は `conflict: true`、`rows` は空、`value` は `null` になる（全件の明細にしない）。応答の `value` と `base` で、明細の件数と指標の母集団の違いを示す。閲覧を限った顧客の行は、権限がなければサーバーで除く（`hiddenCount`）。担当者の条件と内訳は、担当者が未設定の顧客を `UNASSIGNED_OWNER`（`"unassigned"`。表示は「未設定」）として扱う。不正な条件と期間は、422 で拒否する（黙って別の条件にしない）。
+- **03 Analytics**：期間と比較期間は、画面が Registry の `analysis-period.ts` で解決し、`"YYYY-MM-DD"` の期間を渡す。区間は `buildBuckets` で作り、`Bucket` の `from` と `to`（Date）を `toDateString`（`registry/lib/date.ts`）で `"YYYY-MM-DD"` にして `analytics.series` に渡す。区間は、日付の順で、重ならないこと。集計の単位は、Registry の `useAnalysisQuery` に `allowedGranularities: referenceGranularities` を渡して限る（data-analysis.md、analysis-filters.md の方式。選択肢、既定の単位、期間を変えたときの選び直しが、提供している単位の中で行われる）。Registry の `defaultGranularity`、`reconcileGranularity`、`availableGranularities` を直接呼ぶ場合は、1 日の期間（「今日」「昨日」）と 7 日以下の期間で `"hour"` が返るため、`toReferenceGranularity`（`"hour"` を `"day"` にする）を通し、選択肢から `"hour"` を除く。時間別の区間は、422（`invalid-buckets`）で拒否する。明細の表の並び順、ページ、開いている簡易の詳細は、route の条件（`sort`、`desc`、`page`、`size`、`open`）にある。明細の検索語は、URL に入れない。明細は `analytics.details` に、集計に使った指標、期間、条件をそのまま渡す。選んだ内訳の区分は、条件に混ぜずに `member: { dimension, keys }` で渡す（「その他」は、実際の区分の集合を渡す）。全体の条件と選んだ区分が重ならない場合、応答は `conflict: true`、`rows` は空、`value` は `null` になる（全件の明細にしない）。応答の `value` と `base` で、明細の件数と指標の母集団の違いを示す。閲覧を限った顧客の行は、権限がなければサーバーで除く（`hiddenCount`）。担当者の条件と内訳は、担当者が未設定の顧客を `UNASSIGNED_OWNER`（`"unassigned"`。表示は「未設定」）として扱う。不正な条件と期間は、422 で拒否する（黙って別の条件にしない）。
 - **04 Workflows**：契約の登録は `contracts.create`（月額はサーバーが `quoteFee` で求める。`expectedCustomerVersion` で、手続きの途中の顧客の変更を検出する。開始日は、今日の 31 日前から 1 年後まで）。プランと月額の表示は `referencePlans` と `quoteFee`。取り込みは `imports.validate` → `imports.start` → `imports.get`（`reconcileImportResult` と `importOutcome` で照合する）→ `imports.retryFailed`（再試行できる確定した失敗だけ。行は、サーバーが保持している元の入力から決まる）。必要な権限と、閲覧できない顧客の扱いは 5 章の表。列の対応付けは `importFields` と Registry の `autoMapColumns`。サンプルは `sampleImportCsv`。
-- **05 Settings**：保存の単位と hook の対応は `services/settings.ts` の冒頭の表にある。即時保存は `ifMatch` に最後に確認できた版を渡す（組織の標準の通知の設定 `setNotificationDefault` も、項目ごとの版を照合する）。通知の配信は、個人の値（`user`）と、実際に適用される値（`effective`）、強制（`enforced`、理由つき）を分けて返す。パスワードの変更は `auth.changePassword`（再認証が必要。`{ operationId }` を渡す）。設定の項目を直接示す場合は、route の条件 `item` を使う（11 章）。メールアドレスの変更、外部の認証、ファイルのアップロードは提供していない（偽の操作を置かない）。
+- **05 Settings**：保存の単位と hook の対応は `services/settings.ts` の冒頭の表にある。即時保存は `ifMatch` に最後に確認できた版を渡す（組織の標準の通知の設定 `setNotificationDefault` も、項目ごとの版を照合する）。通知の配信は、個人の値（`user`）と、実際に適用される値（`effective`）、強制（`enforced`、理由つき）を分けて返す。パスワードの変更は `auth.changePassword`（再認証が必要。`{ operationId }` を渡す。結果が不明の後に、別のパスワードで送り直す場合は、新しい `operationId` を使う）。ログアウトの手順は 12 章。設定の項目を直接示す場合は、route の条件 `item` を使う（11 章）。メールアドレスの変更、外部の認証、ファイルのアップロードは提供していない（偽の操作を置かない）。
 - **06 Authentication & Onboarding**：ログインの後の復帰先は `parseReturnTo`（11 章）。組織に所属していない利用者（`needsSetup`）だけが Initial Setup へ進む。招待から登録した利用者は、既存の組織に参加し、Initial Setup を通らない。招待のリンクの値と再設定の手続きの値の扱いは 5 章。確認待ちのアカウントと同じメールアドレスで登録し直した場合は、最後の登録の内容（パスワード）を採用し、新しい確認コードを送る。組織の作成（`onboarding.createWorkspace`）は、有効な所属のない利用者だけができる。招待の受け入れ（`auth.acceptInvitation`）は `{ operationId }` を渡す。Getting Started は `onboarding.checklist`（完了は実際のデータから求める。権限のない作業は `available: false`。配置する Page は 18 章）。セッションを失ったときの再認証の画面は、`ReferencePreview` の `sessionLost` で接続する（12 章）。枠が、要求された移動先の代わりにログインの画面や Initial Setup を表示している場合（`replacedFrom` が null でない）は、完了の後に、枠が元の移動先を表示する。画面は、自分で移動しない（12 章）。
-- **07 Administration**：5 章の規則。影響の確認は `members.impact`、`roles.impact`（`impactKey` を `roles.update` の `expectedImpactKey` に渡す）。認可の変更は、`control.setMemberRole` などで外から起こせる。変更の結果は、対象の利用者の次の要求から反映される（Data Management と Analytics の保護の検品に使える）。メンバーの通知の移動先は、`admin.members` の `open`（簡易の詳細を開くメンバー）で対象を示す。メンバーの検索語は、URL の条件にしない（11 章）。`members.impact` の担当の顧客の件数は、照会した利用者が閲覧できる顧客だけを数える。
+- **07 Administration**：5 章の規則。影響の確認は `members.impact`、`roles.impact`（`impactKey` を `roles.update` の `expectedImpactKey` に渡す）。認可の変更は、`control.setMemberRole` などで外から起こせる。変更の結果は、対象の利用者の次の要求から反映される（Data Management と Analytics の保護の検品に使える）。メンバーの通知の移動先は、`admin.members` の `open`（簡易の詳細を開くメンバー）で対象を示す。メンバーの検索語は、URL の条件にしない（11 章）。`members.impact` と `members.remove` の担当の顧客の件数は、操作した利用者が閲覧できる顧客だけを数える。一覧の並び順とページは、route の条件（`sort`、`desc`、`page`、`size`）にある。ロールの選択（`roleId`）と表示（`mode`）を、編集中に替える場合は、画面が未保存の変更を確かめてから `replaceParams` を呼ぶ（11 章）。
 
 ## 9. 集計の業務ルール
 
@@ -351,7 +354,7 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 | MRR の増減の内訳 | 期首 + 新規 + 移入 + 増額 − 減額 − 解約 − 移出 = 期末（顧客の単位。`analytics.bridge`）。移入（`transferIn`）と移出（`transferOut`）は、プランの条件で絞った場合だけ値を持つ。契約は続いているが、プランの変更で、条件の対象に入った月額と、対象から出た月額である（新規と解約に含めない）。プランの条件がなければ 0 |
 | 契約の操作の日付 | 登録、プランの変更、解約の日付は、今日の 31 日前から 1 年後まで。それより前の月の集計値は、契約の操作では変わらない |
 | データの範囲 | `dataStart`（2023-01-01）から今日まで。累積の指標と率は、期間が範囲の外を一部でも含む場合に `null`（0 にしない）。時点の指標（MRR、契約数、契約企業数）は、期間の最終日の値であり、最終日が範囲の中にあれば値を返す |
-| 集計の単位 | 日、週、月、四半期、年。顧客と契約の記録は日付の単位のため、時間別は提供していない（`analytics.series` は、同じ日を 2 つの区間に含む要求を拒否する） |
+| 集計の単位 | 日、週、月、四半期、年。顧客と契約の記録は日付の単位のため、時間別は提供していない（`analytics.series` は、同じ日を 2 つの区間に含む要求を拒否する。区間が 1 つだけの要求は、区間の種類を判定できないため、1 日の値を返す。Registry は、時間別の区間が 2 つ未満になる期間では、時間別を選ばない） |
 | 業務の処理件数とジョブの件数 | 処理件数は、承認か却下を記録した申込の件数。ジョブの件数は、システムの処理の状態ごとの件数。別の指標 |
 
 - 指標の定義は `metricCatalog` にある（`kind`：`point`、`cumulative`、`ratio`。`additive`：内訳を足すと全体になるか）。時点の指標は「同じ時点」と、累積の指標は「同じ経過日数」などと比べる（Period Comparison の比較の方式を、指標の種類に合わせて選ぶ）。率と、重なりのある数（契約企業数など）は、内訳どうしを足し合わせない。
@@ -398,7 +401,7 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 | `data.create` | なし | workspace | `customers.create` |
 | `data.edit` | `customerId`（必須） | workspace | `customers.edit` |
 | `analytics.overview`、`analytics.comparison` | 分析の条件、`metric` | workspace | `analytics.view` |
-| `analytics.drill-down` | `metric`、`from`、`to`（必須）、条件、`dimension`、`members`、`source` | workspace | `analytics.view`、`customers.view` |
+| `analytics.drill-down` | `metric`、`from`、`to`（必須）、条件、`dimension`、`members`、`source`、`sort`、`desc`、`page`、`size`、`open` | workspace | `analytics.view`、`customers.view` |
 | `workflow.contract-registration` | `customerId` | workspace | `contracts.manage` |
 | `workflow.import` | `jobId` | workspace | `imports.run` |
 | `settings.profile`、`settings.notifications` | `item`（直接示す設定の項目） | workspace | なし |
@@ -407,7 +410,7 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 | `auth.sign-up` | `invitation` | public | — |
 | `auth.recovery` | なし | public | — |
 | `auth.initial-setup` | なし | session | — |
-| `admin.members` | `roleIds`、`statuses`、`open`（簡易の詳細を開くメンバー） | workspace | `members.view` |
+| `admin.members` | `roleIds`、`statuses`、`sort`、`desc`、`page`、`size`、`open`（簡易の詳細を開くメンバー） | workspace | `members.view` |
 | `admin.roles` | `roleId`、`mode` | workspace | `roles.view` |
 
 分析の条件（`AnalysisParams`）：`period`（Registry の `RelativePeriodId`）、`from`、`to`、`comparison`（`ComparisonMode`）、`compareFrom`、`compareTo`、`basis`（比較の方式。`ComparisonBasis`）、`target`（目標との比較を示すか）、`granularity`（`ReferenceGranularity`。Registry の `Granularity` から `"hour"` を除いたもの）、`dimension`（内訳の区分）、`view`（`chart`、`table`）、`regions`、`plans`、`terms`、`ownerIds`。型と、URL で受け付ける値は、Registry の定義から作っている。期間、集計の単位、比較、内訳の区分、指標、表示の方式は、別の項目である（1 つの項目に混ぜない）。Drill-down へは、実際に集計に使った期間と条件（応答の `meta`）を渡す。
@@ -417,7 +420,7 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 - URL には、定義した項目だけを書き出す。解釈するとき、定義にない項目と、形式が正しくない値は捨てる。必須の項目が欠けた URL と、不明な route は、移動先として解釈しない（`null`）。
 - 利用者が入力した秘密（パスワード、確認コード）は、条件にしない（URL に含めない）。招待の値（`invitation`）は、模擬の招待のリンクの値で、利用者が入力する秘密ではない。
 - 個人情報を含みうる値も、条件にしない。**検索語は、URL に入れない**（顧客の検索は連絡先の氏名とメールアドレスに、メンバーの検索は氏名とメールアドレスに一致する。data-browsing.md、search-and-filter.md の規則）。検索語は、履歴の項目ごとの記録（`router.records`）に持ち、戻ったときに復元する。ログインの後の復帰先（`returnTo`）にも入らない。
-- URL に書き出すときにも、解釈するときと同じ検証を行う（列挙値、日付、整数の範囲、長さ。解釈するときに捨てる値を、URL に残さない）。値の長さの上限は 400 文字、復帰先（`returnTo`）は 1,200 文字（`RETURN_TO_MAX_LENGTH`）である。`signInDestination` は、復帰先がこの長さを超える場合、途中で切らずに、復帰先を付けない（ログインの後は、既定の画面へ移る）。
+- URL に書き出すときにも、解釈するときと同じ検証を行う（列挙値、日付、整数の範囲、長さ。解釈するときに捨てる値を、URL に残さない）。一覧の値（`regions`、`members` など）は、重複を除いて書き出す。区切りの文字（`,`）を含む値は、一覧の値にできない（書き出さない）。値の長さの上限は 400 文字、復帰先（`returnTo`）は 1,200 文字（`RETURN_TO_MAX_LENGTH`）である。`signInDestination` は、復帰先がこの長さを超える場合、途中で切らずに、復帰先を付けない（ログインの後は、既定の画面へ移る）。
 - 利用の条件：`public`（ログインの前）、`session`（ログインの後。組織への所属は不要）、`workspace`（ログインと、組織への有効な所属）。`decideRoute(id, state)` が、画面を開けるかを返す。画面の表示の判断であり、認可の代わりにならない。
 - ログインの後の復帰先（`returnTo`）は、`serializeDestination` の値である。`parseReturnTo` は、`workspace` の移動先だけを受け付ける（外部の URL、認証の前の画面、解釈できない値は `null`）。復帰先の認可は、ログインの後に、現在の権限で確かめる。
 - 通知と業務イベントの対象は、`destinationForTarget(target)` で移動先にする（対応は 10 章）。
@@ -432,16 +435,17 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 | アプリの中の移動（リンク、ボタン、通知、Drill-down） | `router.navigate(destination)` と `router.linkProps(destination)`。`confirmNavigation` を通してから移動する。画面の状態は、確認が許可された後にだけ変わる |
 | ブラウザの戻る・進む | 未保存の変更がある場合は、元の履歴の項目に戻してから確かめ、許可されたら改めて移動する。未保存の変更の有無は、`confirmNavigation` の戻り値（操作の時点の登録）で判断する |
 | 利用者が URL を書き換えた場合 | 新しい履歴の項目として扱う（`arrival` は `push`。一覧の記録を復元しない）。未保存の変更の確認は、戻る・進むと同じ |
-| 条件の変更（絞り込み、並び順、ページ、表示の方式、開いている項目） | `router.replaceParams(destination)`。同じ履歴の項目を置き換える。画面を離れないため、未保存の変更の確認を通さない。画面は作り直されず、新しい `params` を受け取る |
+| 条件の変更（絞り込み、並び順、ページ、表示の方式、開いている項目） | `router.replaceParams(destination)`。同じ履歴の項目を置き換える。画面を離れないため、未保存の変更の確認を通さない。画面は作り直されず、新しい `params` を受け取る。`router.entry.arrival` は変わらない。route、または対象（必須の項目。`data.detail` と `data.edit` の `customerId`、`analytics.drill-down` の `metric`、`from`、`to`）が異なる移動先を渡した場合は、画面の移動として扱う（`navigate(destination, { replace: true })` と同じ。確認を通し、画面を作り直す） |
+| 利用者の操作によるログアウト | `router.navigate(signInDestination(null, "signed-out"), { onNavigated: () => void backend.api.auth.signOut() })`。未保存の変更を確かめてから、ログインの画面へ移動し、ログアウトする。確認を通さずに `signOut` を呼んだ場合、枠は、保護された画面を外し、ログインの画面の移動先（`reason` は `signed-out`、復帰先なし）を示す。失効とは区別する（再認証の画面は出さない） |
 | 別の利用者への切り替え、セッションの喪失 | 枠が `releaseAll()` を呼び、保護された画面を外す。別の利用者がログインした場合は、前の利用者が開いていた移動先を表示せず、最初の画面に置き換える（Registry の `decideReauthenticationRestore` と同じ判断） |
 | 同じ利用者のまま権限を失った場合 | 画面の責務。確認なしの移動（`router.force`）は、`releaseAll()` の後にだけ使う |
 | 利用者の操作による組織の切り替え | 画面が受け取る `setWorkspace(workspaceId, { onCancel })` を呼ぶ。未保存の変更がある場合は、確認を通してから切り替える。やめた場合は `onCancel` を呼ぶ（組織の選択の表示を、元に戻す） |
 | ほかの場所で起きた組織の変更（別のタブでの切り替え、検証用の操作） | 確認を通さない。`cancelNavigation()` で、表示中の移動の確認を取り消す（前の組織で求めた移動を、新しい組織で行わない。`ReferencePreview` が行う） |
 | 戻る操作 | `router.back(fallback)`。アプリの中から開いた画面は履歴を 1 つ戻り、直接開いた画面は `fallback` へ移動する |
-| 画面の作り直し | 画面は、スコープ、route、履歴の項目ごとに作り直される。同じ route を新しい履歴の項目で開いた場合（リンク、別の顧客の詳細）に、前の画面の状態を持ち越さない。スコープは、画面の利用の条件に合わせる：`workspace` の画面は利用者と組織、`session` の画面（Initial Setup）は利用者、`public` の画面は作り直さない（ログインの成功、組織の作成の後の処理を、同じ画面で続けられる） |
-| フォーカス | 枠が内容を置き換えた結果、フォーカスしていた要素がなくなった場合は、内容の先頭（`main`）へフォーカスを移す。戻る・進むで来た場合は移さない（位置とフォーカスの復元は、画面が行う）。画面が自分でフォーカスを移した場合（見出しなど）は、変えない |
-| 一覧に戻る場合と、新しく開く場合の区別 | `router.entry.arrival`。`pop`（戻る・進む）のときだけ、記録を復元に使う。`push` と `replace`（Sidebar、リンクから開いた）は、新しい状態から始める |
-| 条件、スクロール、フォーカス、選択の記録 | `router.records.write(name, scope, value)` と `read(name, scope)`。履歴の項目ごとに、記録したときのスコープと組でメモリに持つ。スコープが一致する記録だけを返す。スコープには `referenceDataScopeKey` を使う。離れる直前に書き、戻ったときに読む。記録は、その履歴の項目に残る（進む・戻るで、もう一度復元できる） |
+| 画面の作り直し | 画面は、スコープ、route、対象（必須の項目）、履歴の項目ごとに作り直される。同じ route を新しい履歴の項目で開いた場合（リンク、別の顧客の詳細）と、同じ履歴の項目のまま対象を替えた場合に、前の画面の状態を持ち越さない。スコープは、画面の利用の条件に合わせる：`workspace` の画面は利用者と組織、`session` の画面（Initial Setup）は利用者、`public` の画面は作り直さない（ログインの成功、組織の作成の後の処理を、同じ画面で続けられる） |
+| 移動の後のフォーカスとスクロール | 枠が内容を置き換えたとき（別の画面への移動、組織の選び直し、再認証の完了）は、ページを先頭までスクロールする。置き換えの結果、フォーカスしていた要素がなくなった場合は、内容の先頭（`main`）へフォーカスを移す。戻る・進むで来た場合は、どちらも行わない（位置とフォーカスの復元は、画面が行う）。画面が自分でフォーカスを移した場合（見出しなど）は、変えない。最初の表示では動かさない。`main={false}` の場合（`main` を、Page か `layout` の `AppShellMain` が持つ）は、枠は行わず、`AppShellMain` の `pageKey` に任せる |
+| 一覧に戻る場合と、新しく開く場合の区別 | `router.entry.arrival`（その履歴の項目に来た経路）。画面を作るときに読む。`pop`（戻る・進む）のときだけ、記録を復元に使う。`push` と `replace`（Sidebar、リンクから開いた）は、新しい状態から始める。`replaceParams` では変わらない |
+| 条件、スクロール、フォーカス、選択の記録 | `router.records.write(name, scope, value)` と `read(name, scope)`。履歴の項目ごとに、記録したときのスコープと組でメモリに持つ。スコープが一致する記録だけを返す。条件と位置（検索語、絞り込み、スクロール、フォーカス）の記録のスコープには `referenceScopeKey`（利用者と組織）を使う。取得したデータ（一覧の行）を記録する場合だけ、`referenceDataScopeKey`（認可の版を含む）で照合する（4 章）。離れる直前に書き、戻ったときに読む。記録は、その履歴の項目に残る（進む・戻るで、もう一度復元できる） |
 | 位置の復元そのもの | Registry の `captureListPosition`、`useListPositionRestore`、`captureAnalysisPosition`、`useAnalysisPositionRestore` |
 
 同じ画面の中の状態を、URL のどの操作で変えるか：
@@ -451,6 +455,9 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 | 絞り込み、並び順、ページ、ページの件数、期間、比較、集計の単位、内訳の区分、指標、表示の方式（`view`） | `replaceParams` | 条件の変更のたびに履歴を増やさない（data-browsing.md、drill-down.md） |
 | 同じ画面の中の表示の状態：`open`（簡易の詳細）、`tab`、`mode`、`roleId`（Role Management の選択）、`item` | `replaceParams` | 新しい履歴の項目（`navigate`）にすると、画面全体が作り直される（一覧の状態、入力、スクロールを失う） |
 | 別の対象の画面、別の route（一覧 → 詳細、詳細 → 編集、Drill-down の次の階層） | `navigate`、`linkProps` | 戻る操作で、前の画面に戻れる |
+| route の条件にない状態（検索語、選択、スクロールの位置） | `router.records` | URL に入れない（検索語は個人情報を含みうる。位置は URL の条件ではない） |
+
+`replaceParams` は、未保存の変更を確かめない。未保存の変更がある状態で、編集中の対象を替える、または編集の表示を離れる条件の変更（Role Management の `roleId` と `mode`、編集中の `tab` と `item` など）は、画面が、`useNavigationGuard().confirmNavigation(() => router.replaceParams(...))` で確かめてから行う。これらの項目は必須ではないため、枠は画面を作り直さない。画面は、対象ごとの状態（入力、影響の確認）を、自分で対象に結び付ける（対象の ID を `key` にした部品に持つなど）。
 
 これらの分岐は、検品用の画面（`#/pages-foundation-harness`。`pages/foundation/harness-page.tsx`）と `pages-foundation-harness.spec.ts` で確かめている。画面の側の書き方の最小の例として参照できる。
 
@@ -514,20 +521,21 @@ function DataListScreen({ params, backend, router, scope }: ReferencePageContext
 | `backendOptions` | 模擬のバックエンドの設定（乱数の種、応答の遅延。既定の遅延は 120ms） |
 | `followRealTime` | 模擬の時計を、実時間に合わせて進める（既定は、止めたまま） |
 | `sessionLost` | 認証の後の画面を表示している間にセッションを失った場合に、ログインの画面の移動先の代わりに表示する画面（再認証）。`previous`（失う前の利用者）、`destination`（表示していた移動先）、`backend`、`router` を受け取る。同じ利用者がログインし直すと、元の移動先の画面を作り直す。別の利用者がログインした場合は、最初の画面に置き換える。入力の保持と復元は、この画面を渡す側が行う |
-| `layout` | 画面の内容の外側に置く、移動しても保たれる画面（App Shell、Sidebar、通知センター）。`children`（画面の内容）、`destination`（表示中の移動先）、`router`、`session`、`scope`、`setWorkspace`、`backend` を受け取る。画面の内容は履歴の項目ごとに作り直されるが、`layout` は作り直されない。Reference Application（08）が使う。`layout` が `main` を持つ場合は、`main={false}` にする |
-| `main` | 画面の内容を `main` の landmark で囲む（既定は true）。Page が自分で `main` を持つ場合（Registry の `AppShellMain` を使う場合）は false にする |
+| `layout` | 画面の内容の外側に置く、移動しても保たれる画面（App Shell、Sidebar、通知センター）。`children`（画面の内容）、`destination`（表示中の移動先）、`pageKey`（表示している内容の識別子）、`router`、`session`、`scope`、`setWorkspace`、`backend` を受け取る。画面の内容は履歴の項目ごとに作り直されるが、`layout` は作り直されない。Reference Application（08）が使う。`layout` が `AppShellMain` を使う場合は、`main={false}` にし、`AppShellMain` の `pageKey` に、受け取った `pageKey` を渡す。戻る・進むで来た場合に位置を復元する画面では、`scrollOnNavigate` と `focusOnNavigate` を、`router.entry.arrival` が `pop` のときに働かせない設定にする（app-shell.md の「ページの移動の後のフォーカスとスクロール」） |
+| `main` | 画面の内容を `main` の landmark で囲む（既定は true）。Page か `layout` が自分で `main` を持つ場合（Registry の `AppShellMain` を使う場合）は false にする。false の場合、移動の後のフォーカスとスクロールは、`main` を持つ側が行う |
 | `home` | URL に移動先がない場合に表示する、20 種類の route に含まれない画面（共通の基盤の検証画面が使う。通常は `initial` を使う） |
-
-枠の動作：
 
 画面が受け取る値（`ReferencePageContext`）：`params`、`backend`、`router`、`scope`、`session`、`setWorkspace`、`replacedFrom`。`replacedFrom` は、枠が、要求された移動先の代わりにこの画面を表示している場合の、元の移動先である（それ以外は null）。
 
+枠の動作：
+
 - 画面は、スコープ、route、履歴の項目ごとに作り直される（`ReferencePreview` が `key` を付ける。11 章）。認可の版は `key` に含まれない。
 - セッションの確認が終わるまでと、別の利用者に切り替わった直後は、保護された画面を描画しない（前の利用者の情報を表示しない）。
-- セッションを失った場合は、未保存の変更を確かめずに（`releaseAll`）、保護された画面を外す。`sessionLost` があればその画面、なければログインの画面の移動先（復帰先つき）を示す。別の利用者がログインした場合は、前の利用者が開いていた移動先を表示せず、最初の画面（`initial`、または `home`）に置き換える。
-- 選んでいる組織の所属を失った場合は、別の組織へ自動で切り替えない。「この組織を利用できなくなりました」と、利用できるほかの組織の選択を示す（`home` の表示中も同じ）。利用できる組織が 1 つもなくなった場合は、組織に所属していない利用者として扱う（Initial Setup の移動先）。
-- 認証の後の画面を、ログインしていない状態で開いた場合は、ログインの画面の移動先に置き換える。組織に所属していない利用者は、Initial Setup の移動先に置き換える。URL は、要求された移動先のままにする。置き換えた移動先の画面を接続している場合、その画面は `replacedFrom` で元の移動先を受け取る。ログイン、または組織の作成が終わると、枠が元の移動先を表示する（画面は、自分で移動しない。同じ移動先の履歴の項目を重ねないため）。接続していない場合は、置き換えた理由と、次にできる操作を示す。
-- 枠が内容を置き換えた結果、フォーカスしていた要素がなくなった場合は、内容の先頭へフォーカスを移す（11 章）。
+- セッションを失った場合は、未保存の変更を確かめずに（`releaseAll`）、保護された画面を外す。`sessionLost` があればその画面、なければログインの画面の移動先（復帰先つき）を示す。利用者が自分でログアウトした場合は、失効と区別する（`sessionLost` の画面を出さず、ログインの画面の移動先を、`reason: "signed-out"`、復帰先なしで示す。手順は 11 章）。
+- 別の利用者がログインした場合は、前の利用者が開いていた移動先を表示せず、最初の画面（`initial`、または `home`）に置き換え、置き換えたことを知らせる（検証用の表示。次の移動で消える）。認証の前の画面（`public`）を表示している場合は、置き換えない（ログインの画面が、成功の後の処理と復帰先への移動を続ける）。
+- 選んでいる組織の所属を失った場合は、別の組織へ自動で切り替えない。「この組織を利用できなくなりました」と、利用できるほかの組織の選択を示す（`home` の表示中も同じ）。利用できる組織が 1 つもなくなった場合は、組織に所属していない利用者として扱い（Initial Setup の移動先。`home` の表示中は、`scope` が null の `home`）、利用できる組織がなくなったことを知らせる。
+- 認証の後の画面を、ログインしていない状態で開いた場合は、ログインの画面の移動先に置き換える。組織に所属していない利用者は、Initial Setup の移動先に置き換える。URL は、要求された移動先のままにする。置き換えた移動先の画面を接続している場合、その画面は `replacedFrom` で元の移動先を受け取る。ログイン、または組織の作成が終わると、枠が元の移動先を表示する（画面は、自分で移動しない。同じ移動先の履歴の項目を重ねないため）。このため、置き換えで表示している Initial Setup は、組織を作成した時点で外れる。組織の作成の後にも工程がある場合、画面は、組織を作成する前に、`router.navigate(destination("auth.initial-setup"), { replace: true })` で Initial Setup の移動先に移ってから続ける（URL の移動先として開いた Initial Setup は、組織の作成の後も外れない）。接続していない場合は、置き換えた理由と、次にできる操作を示す。
+- 枠が内容を置き換えたときは、ページを先頭までスクロールし、フォーカスしていた要素がなくなった場合は、内容の先頭へフォーカスを移す（11 章）。
 - 表示中のバックエンドは `window.__fdReference` にある（検品用）。
 - Registry の Page には、`backend`、`router`、`scope` を渡さない。プレビューの側の画面（上の例の `DataListScreen`）が、Registry の hook（`useAccess`、`useBrowseData`、`useFormState` など）でバックエンドに接続し、Page には型付きのデータとコールバックを渡す。接続の動く例は、検証画面 `pages/foundation/foundation-page.tsx`（権限の判断、取得、結果不明の照会、位置の復元）と、検品用の画面 `pages/foundation/harness-page.tsx`（ルーター、未保存の変更、組織の切り替え、再認証）にある。
 - App Shell（Sidebar、Header、通知センター、組織の切り替え）は、Reference Application（08）が `layout` に接続する。個別のプレビューで Shell との関係を確かめる場合も、担当が `layout` に Registry の `AppShell` を渡す（`main={false}` にする）。
@@ -557,7 +565,7 @@ npx playwright test -c preview/playwright.config.ts tests/pages-dashboard   # 1 
 | `pages-foundation-service.spec.ts` | 認証、認可、スコープの隔離、操作の結果と集計の整合、競合、結果不明、冪等な再送信、保留と解放、取り込み、通知、設定、メンバーとロール、初期化 |
 | `pages-foundation-routes.spec.ts` | route の ID、URL との変換、復帰先、利用の条件 |
 | `pages-foundation-preview.spec.ts` | 検証画面（`#/pages-foundation`）でのブラウザの検品、スクリーンショット |
-| `pages-foundation-harness.spec.ts` | 個別のプレビューの枠とルーター（`#/pages-foundation-harness`）：URL の置き換え、移動の確認、戻る・進むの取り消しと再開、一覧の記録とスコープ、捨てた履歴の項目の記録、画面の作り直しと `layout`、条件の変更（`replaceParams`）、利用者と組織の切り替え、セッションを失ったときの保護、別の利用者のログイン、認証の前の画面と Initial Setup |
+| `pages-foundation-harness.spec.ts` | 個別のプレビューの枠とルーター（`#/pages-foundation-harness`）：URL の置き換え、移動の確認、戻る・進むの取り消しと再開、一覧の記録とスコープ、捨てた履歴の項目の記録、画面の作り直しと `layout`、条件の変更（`replaceParams`）、利用者と組織の切り替え、セッションを失ったときの保護、ログアウト、別の利用者のログイン、認証の前の画面と Initial Setup、移動の後のスクロールとフォーカス |
 | `pages-foundation-registry.spec.ts` | Registry と preview の責務の分離（下の「Registry の Page の規則」） |
 | `pages-foundation-ssr.spec.ts` | SSR と Hydration |
 
@@ -565,7 +573,7 @@ npx playwright test -c preview/playwright.config.ts tests/pages-dashboard   # 1 
 
 `pages-foundation-registry.spec.ts` が、すべての担当の `registry/pages/` を対象に、次を確かめる（担当ごとに同じ検品を書かない）。
 
-- `registry/` のファイルは、`preview/` のファイルを import しない。相対の import と `@/` の import は、`registry/` の中に解決される。import は、構文解析（Vite の `parseAst`）で取り出す（`import type`、`export … from`、`import()`、`require()` を含む）。文字列ではない指定の `import()` と `require()` は使わない。
+- `registry/` のファイルは、`preview/` のファイルを import しない。相対の import と `@/` の import は、`registry/` の中に解決される。import は、構文解析（Vite の `parseAst`）で取り出す（`import type`、`export … from`、`import()`、`require()`、型の `import("…")`、`import x = require("…")` を含む）。文字列ではない指定の `import()` と `require()`、`import.meta.glob` は使わない。
 - `registry/components`、`registry/patterns`、`registry/lib`、`registry/hooks` は、`registry/pages` を import しない（下の層が、上の層に依存しない）。
 - `registry/pages` の `.tsx` は、hook、Context、関数の props（`onClick={…}` など）を使う場合に、ファイルの先頭で `"use client"` を宣言する。使わない場合は宣言しない（Components と Patterns と同じ規則）。
 - `registry/pages` は、プレビュー専用の名前（`createReferenceBackend`、`ReferencePreview`、`useReferenceBackend`、`__fdReference`）を参照しない。
@@ -696,6 +704,13 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 | 別の利用者がログインした場合 | 前の利用者が開いていた移動先を表示せず、最初の画面に置き換える | Registry の `decideReauthenticationRestore`（別の利用者には、前の移動先を表示しない）と同じ判断 |
 | 条件の変更を、確認なしで URL に反映する | `router.replaceParams` を加えた | 条件の変更は、画面を離れない。drill-down.md と data-browsing.md は、条件を `history.replaceState` で同期すると定めている |
 | Registry の関数を、重ねて持たない | `zonedStartOfDay`、`isValidTimeZone` は、Registry（`analysis-time.ts`）のものを使う | 同じ名前で、引数の順序が異なる関数を公開すると、取り違えても型の検査で検出できない |
+| セッションを失った後の、処理済みの要求の再送信 | 権限を失った場合と同じく、`unverifiable` の例外にした（別の利用者のセッションの場合を含む） | 確定した失敗（`rejected` の `unauthenticated`）として答えると、画面が新しい `operationId` で送り直し、同じ処理が 2 回行われる。別の利用者のセッションで分かるのは、その `operationId` と内容の要求が処理済みであることだけで、応答の値は返さない |
+| 確認待ちのアカウントへのログイン | 正しいパスワードの場合に `verification-required` を返す | 登録の途中で離れた利用者が、確認の手続きに戻れるようにするため。登録の申請とログインを組み合わせると、登録済みかどうかを区別できる（5 章）。区別をなくすには、この応答を `invalid-credentials` と同じにする必要があり、確認の手続きに戻る手段がなくなる |
+| 条件と位置の記録のスコープ | 利用者と組織（`referenceScopeKey`）。取得したデータの記録だけ、認可の版を含める | list-and-detail.md は、記録のスコープを組織にしている。認可の版は、組織の中の関係のない変更でも進むため、含めると、検索語と位置を復元できなくなる |
+| 対象（必須の項目）が変わったら、画面を作り直す | 枠の `key` に、必須の項目の値を含めた。`replaceParams` は、対象が異なる場合、移動として扱う | 同じ履歴の項目のまま、別の顧客の詳細や編集に替えたときに、前の顧客の状態を持ち越さない |
+| 移動の後のフォーカスの先 | 内容の先頭（`main`）。見出し（h1）にはしていない | app-shell.md は h1（なければ `main`）と定めている。枠は、各 Page の見出しの構成を知らないため、`main` にした。`AppShellMain` を使う場合（`main={false}`）は、`AppShellMain` が h1 へ移す |
+| 結果が不明のときの Alert の role | `role="alert"`（確定した表示の例と同じ） | create-and-edit.md の unknown の例に合わせた。2 回目の修正では、status の領域の中に置いていた（領域の全体が、もう一度読み上げられる可能性があった） |
+| データの変更の知らせに、記録の ID を含めない | `data` の知らせは、組織、種類、起点だけを持つ | 知らせは、すべての購読に届く。閲覧できない記録（閲覧を限った顧客）の ID を、知らせから読み取れないようにする |
 
 ## 17. 独立レビューの記録
 
@@ -847,6 +862,58 @@ Low（22 件。21 件を修正した。1 件（R2C-17）は、問題がないこ
 | R2C-16 | `initial` と `home` の両方を省くと、操作が何も起こさない | 型で、どちらか一方を必須にした |
 | R2C-17 | 1 回目の C L-5（1 秒の印）に、新しい問題はない | 変更なし |
 
+### 3 回目（対象：`2a18650..aff1cb5`。2 回目の修正の確認）
+
+1 回目、2 回目とは別のレビュー担当が、同じ 3 つの観点で、2 回目の修正を確かめた。
+
+| 観点 | Critical | High | Medium | Low |
+| --- | --- | --- | --- | --- |
+| A：安全性、状態、データの整合 | 0 | 1 | 3 | 2 |
+| B：UI/UX、アクセシビリティ、資料 | 0 | 0 | 2 | 6 |
+| C：Registry との責務の分離、契約、検品 | 0 | 0 | 5 | 5 |
+| 合計 | 0 | 1 | 10 | 13 |
+
+High（1 件。修正した）：
+
+| ID | 指摘 | 対応 |
+| --- | --- | --- |
+| R3A-1 | パスワードの変更（`auth.changePassword`）を、同じ `operationId` で別のパスワードにして送り直すと、成功（`replayed: true`）が返り、パスワードは最初の値のままになる（2 回目の修正で、記録にパスワードを含めないようにした結果、内容の違いを照合できなくなった） | 記録に出ない照合用の値を `operationId` ごとに持ち、内容が異なる再送信を `operation-id-reused` で拒否する。検品を追加した |
+
+Medium（10 件。9 件を修正した。1 件は判断を記録した）：
+
+| ID | 指摘 | 対応 |
+| --- | --- | --- |
+| R3A-2 | 処理済みの要求を、セッションの失効の後に再送信すると、`rejected`（`unauthenticated`）が返る。確定した失敗として扱うと、新しい `operationId` での送り直しで、処理が 2 回行われる | 権限を失った場合と同じく、`unverifiable` の例外にした（組織に属さない要求も同じ）。検品の期待値を、契約の変更に合わせて直した |
+| R3A-3 | `members.remove` の応答と業務イベントが、閲覧を限った顧客を含む件数を返す（`members.impact` との差から、存在が分かる） | 応答の件数は、操作した利用者が閲覧できる顧客だけを数える。業務イベントの文から、件数を除いた |
+| R3A-4 | 登録の申請と、同じパスワードでのログインを組み合わせると、登録済みかどうかを区別できる（5 章の記述と食い違う） | 実装は変更していない（確認の手続きに戻れるようにするため）。5 章の記述を正確にし、判断を 16 章に記録した |
+| R3B-1 | 別の画面へ移動した後、スクロールの位置が前の画面のまま残り、新しい画面の見出しが表示領域の外になる | 枠が内容を置き換えたときに、先頭までスクロールする（戻る・進むを除く）。検品を追加した |
+| R3B-2 | 別の利用者がログインすると、認証の前の画面（ログインの画面）も外され、最初の画面に置き換わる（11 章の記述と食い違う） | 認証の前の画面を表示している場合は、置き換えない |
+| R3C-1 | 集計の単位の指針に、Registry の `allowedGranularities` が書かれていない。1 日の期間で Registry が時間別を選ぶ場合の対処が、資料から分からない | `useAnalysisQuery` に `allowedGranularities: referenceGranularities` を渡す、と書いた。`toReferenceGranularity` を加えた |
+| R3C-2 | 条件と位置の記録のスコープに、認可の版を含めるよう定めているため、組織の中の認可の変更 1 回で、すべての利用者の検索語と位置が復元されなくなる | 条件と位置の記録のスコープを、利用者と組織（`referenceScopeKey`）にした。取得したデータの記録だけ、認可の版で照合する |
+| R3C-3 | `replaceParams` で対象（`customerId` など）を替えても、確認が出ず、画面も作り直されない。編集中の対象を替える場合の確認が、資料にない | 対象（必須の項目）が異なる場合は、移動として扱い、画面を作り直す。必須ではない項目（`roleId`、`mode` など）は、画面が先に確かめる、と 11 章に書いた |
+| R3C-4 | `admin.members` と `analytics.drill-down` の route に、並び順、ページ、開いている項目の条件がない | 加えた |
+| R3C-5 | 利用者自身のログアウトを、枠がセッションの失効と区別しない（再認証の画面が出る）。ログアウトの手順が、資料にない | ログアウトでは、再認証の画面を出さず、ログインの画面の移動先を、復帰先なしで示す。手順を 11 章に書き、検品で確かめた |
+
+Low（13 件。すべて対応した。うち 2 件は、資料に書いた）：
+
+| ID | 指摘 | 対応 |
+| --- | --- | --- |
+| R3A-5 | 応答に関係しない権限が増えただけでも、再送信が `unverifiable` になる | 変更していない。6 章に書いた |
+| R3A-6 | `analytics.series` は、時間別の区間が 1 件だけの要求を拒否しない | 変更していない。9 章に書いた（Registry は、この区間を作らない） |
+| R3B-3 | 別の利用者に切り替わったときに、何が起きたかの表示がない | 枠が、検証用の知らせを表示する（次の移動で消える） |
+| R3B-4 | `home` を使うプレビューで、すべての組織を利用できなくなった場合に、失ったことが示されない | 枠が、知らせを表示する。検証用の操作の注記を「初期の所属」にした |
+| R3B-5 | 結果が不明の Alert のタイトルが、幅 320 の Chromium で 1 文字だけ次の行に送られる | 文節で折り返す指定を加えた |
+| R3B-6 | 結果が不明の Alert の Live Region の構成が、確定した Patterns の例と異なる | 例と同じ `role="alert"` にした |
+| R3B-7 | `main` に `tabIndex={-1}` を付けたため、余白や文字のクリックで、フォーカスが `main` に移る | フォーカスを移す間だけ付ける |
+| R3B-8 | 図（pages-request-result）に、`unverifiable` と、値を返さない照会の結果がない | 注記に加えた |
+| R3C-6 | 置き換えで表示している Initial Setup は、組織を作成した時点で外れる（後の工程を続けられない）。資料にない | 続ける手順（先に Initial Setup の移動先へ移る）を 12 章に書き、検品で確かめた |
+| R3C-7 | import の抽出に、型の `import("…")` などが含まれない | 型の import、`import x = require()`、`import.meta.glob` を加えた |
+| R3C-8 | `replaceParams` の後、`router.entry.arrival` が `replace` になる | `arrival` を変えないようにした。資料に書いた |
+| R3C-9 | URL の値の往復で、重複した値が失われる。列挙値の一覧が、型と結び付いていない | 書き出すときに重複を除く。列挙値の一覧は変更していない（18 章に記録した） |
+| R3C-10 | `layout` で `AppShellMain` を使う場合、フォーカスの処理が重なりうる | `layout` に `pageKey` を渡す。`main={false}` の場合、枠はフォーカスとスクロールを行わない |
+
+レビュー担当が「確かめていない」と報告した範囲（データの変更の知らせが、閲覧を限った顧客の ID を含むか）を調べ、知らせから記録の ID を除いた（16 章）。
+
 ## 18. 未対応の事項
 
 | 事項 | 状況 |
@@ -856,6 +923,8 @@ Low（22 件。21 件を修正した。1 件（R2C-17）は、問題がないこ
 | Getting Started の Checklist を配置する Page | 未確定。`onboarding.checklist` は提供している。08 の指示書は「Home → 初回 Checklist」を求めるが、Home は 20 種類の route になく、ログインの後の既定の移動先は Strategic Dashboard（01）である。01 と 06 の指示書は、Checklist の配置を定めていない。共通の基盤では決めていない（担当の割り当ては、Orchestrator かオーナーが決める事項である）。決まるまで、01 と 06 は Checklist を配置しない。共通の基盤の担当からの提案（決定ではない）：06 が、Registry の Getting Started の Pattern と `onboarding.checklist` の接続を、プレビューの側の部品として作る。01 は配置しない。08 が、Reference Application の最初の画面の上部に配置する |
 | 時間別の集計 | 提供していない（16 章）。期間「今日」「昨日」は、日別の 1 つの区間になる |
 | 設定の項目の ID（route の条件 `item` の値） | 値の一覧は、05 が各画面で定める。共通の基盤は、文字列として受け渡すだけである |
+| route の条件の列挙値（`sort`、`standing`、`statuses`、`dimension` など）と、型の対応 | 型と、URL で受け付ける値の一覧を、別々に書いている（型が変わっても、一覧は自動では変わらない）。値を変える場合は、`routes.ts` の型と `paramSpecs` の両方を直す。期間、比較、比較の方式、集計の単位は、Registry の定義から作っている |
+| 別の利用者がログインしたとき、組織を失ったときの、製品としての知らせ | 枠は、検証用の表示として理由を示す。製品の文言と表示は、06 と 08 が決める |
 | 再認証の後の作業の復元（同じ利用者、同じスコープ） | 枠は、セッションを失うと保護された画面を外し、`sessionLost` の画面を表示する。入力の保持と、復元の判断（`planReauthentication`、`decideReauthenticationRestore`）は、06 と 08 が接続する |
 | 申込の登録と割り当ての画面 | 申込は、Operational Dashboard の業務の実績と処理の対象のために、一覧と処理（承認、却下）だけを提供している |
 | ジョブの種類 | 取り込みだけが、実際の行の処理を行う。請求データの作成とレポートは、件数だけが進む（Operational Dashboard の表示のため） |
@@ -874,13 +943,15 @@ Low（22 件。21 件を修正した。1 件（R2C-17）は、問題がないこ
 6. **スコープ**：要求には `RequestScope`、画面とフォームの `key` には `referenceScopeKey`、取得したデータには `referenceDataScopeKey` を使う（4 章）。
 7. **権限**：閲覧は `resolveContentAccess`、操作は実行の直前に `decideAccess(access.latest(), …)`。サーバーは、権限のない値を `null` で返すか、応答から除く（5 章の表）。`null` を、0 件や「契約なし」と同じ表示にしない。
 8. **変更の要求**：`operationId` を、要求の内容を決めた時点で 1 回作る。例外は、結果が不明である（処理されなかったと断定しない）。`operations.status` で照会する（6 章の例）。
-9. **移動**：別の画面へは `router.navigate`、`router.linkProps`、`router.back`。同じ画面の条件と表示の状態（絞り込み、並び順、ページ、`open`、`tab`、`mode`）は `router.replaceParams`。画面は、履歴の項目ごとに作り直される。一覧の条件と位置は、離れる直前に `router.records` に書き、`arrival` が `pop` のときだけ復元する。検索語は、URL に入れず、`router.records` に持つ（11 章）。
+9. **移動**：別の画面へは `router.navigate`、`router.linkProps`、`router.back`。同じ画面の条件と表示の状態（絞り込み、並び順、ページ、`open`、`tab`、`mode`）は `router.replaceParams`（未保存の変更を確かめない。編集中の対象を替える場合は、画面が先に `confirmNavigation` で確かめる）。画面は、スコープ、route、対象、履歴の項目ごとに作り直される。一覧の条件と位置は、離れる直前に `router.records` に、`referenceScopeKey` のスコープで書き、`arrival` が `pop` のときだけ復元する。検索語は、URL に入れず、`router.records` に持つ（11 章）。
 10. **検品**：応答の順序は `control.hold` と `control.release`、時間は `clock.advance` で決める。固定の時間の待機を書かない。ページを開く spec は `collectPageErrors(test)` を呼ぶ（13 章）。
 11. **集計**：値を画面に固定で持たない。`analytics.*` の応答と `meta` だけを表示する。既定の種の初期の値は 2 章の表にある（検品の期待値に使える）。
 12. **不足**：模擬の API、route の条件、fixture に不足がある場合は、自分の worktree で共通の基盤を変更せず、Orchestrator に報告する（15 章）。
-13. **枠が置き換えた画面（06）**：`replacedFrom` が null でない場合、ログインや組織の作成の後に、画面は自分で移動しない（枠が元の移動先を表示する。12 章）。
-14. **App Shell（08）**：`ReferencePreview` の `layout` に接続する。画面の内容だけが、履歴の項目ごとに作り直される（12 章）。
-15. **集計の単位（01、03）**：`referenceGranularities`（日、週、月、四半期、年）だけを選択肢にする。時間別は提供していない（9 章）。
+13. **枠が置き換えた画面（06）**：`replacedFrom` が null でない場合、ログインや組織の作成の後に、画面は自分で移動しない（枠が元の移動先を表示する）。置き換えで表示している Initial Setup は、組織を作成した時点で外れる。組織の作成の後にも工程がある場合は、先に Initial Setup の移動先へ移る（12 章）。
+14. **App Shell（08）**：`ReferencePreview` の `layout` に接続する。画面の内容だけが、履歴の項目ごとに作り直される。`AppShellMain` を使う場合は、`main={false}` にし、`pageKey` を渡す（12 章）。
+15. **集計の単位（01、03）**：`useAnalysisQuery` に `allowedGranularities: referenceGranularities`（日、週、月、四半期、年）を渡す。時間別は提供していない（8 章の 03、9 章）。
+17. **ログアウト（05、08）**：`router.navigate(signInDestination(null, "signed-out"), { onNavigated: … signOut })` で、未保存の変更を確かめてから行う（11 章）。
+18. **結果が不明の後（すべて）**：`unverifiable` と `rejected` の `unauthenticated` を混同しない。処理済みの要求の再送信は、セッションや権限を失っていると `unverifiable`（結果は不明のまま）になる。`operationId` を捨てずに、ログインし直してから照会する（6 章）。
 16. **未確定の事項**：Getting Started の Checklist を配置する Page は、決まっていない（18 章）。
 
 担当ごとの要点は 8 章、サーバーが拒否する規則は 5 章にある。

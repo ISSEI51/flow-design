@@ -185,12 +185,14 @@ test.describe("shared data stays consistent", () => {
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.create", "network-after"))
     const button = page.getByTestId("foundation-create-customer")
     await button.click()
-    // 結果が不明：失敗（alert）としてではなく、確かめる操作のある注意として、状態の領域に示す。次の登録は、確認するまで止める
-    const unknown = page.getByTestId("foundation-notice").getByTestId("foundation-unknown")
+    // 結果が不明：失敗（destructive）としてではなく、確かめる操作のある注意（warning）の Alert で示す。次の登録は、確認するまで止める
+    const unknown = page.getByTestId("foundation-unknown")
     await expect(unknown).toContainText("登録されたかを確認できていません")
     await expect(unknown).toContainText("「登録されたかを確認」で確かめてください。")
     await expect(unknown).toHaveAttribute("data-variant", "warning")
+    await expect(unknown).toHaveAttribute("role", "alert")
     await expect(page.getByTestId("foundation-alert")).toHaveText("")
+    await expect(page.getByTestId("foundation-notice")).toHaveText("")
     // 操作の後も、フォーカスは押したボタンに残る
     await expect(button).toBeFocused()
     await expect(button).toHaveAttribute("aria-disabled", "true")
@@ -200,7 +202,7 @@ test.describe("shared data stays consistent", () => {
     // 照会にも失敗した場合は、不明のまま
     await page.evaluate(() => window.__fdReference!.control.failNext("operations.status", "network-before"))
     await page.getByTestId("foundation-check-unknown").click()
-    await expect(page.getByTestId("foundation-status")).toHaveText("確認できませんでした。時間をおいて、もう一度確認してください。")
+    await expect(page.getByTestId("foundation-notice")).toHaveText("確認できませんでした。時間をおいて、もう一度確認してください。")
     await expect(unknown).toBeVisible()
     await expect(button).toHaveAttribute("aria-disabled", "true")
     // 同じ operationId で照会する：サーバーでは処理されていた
@@ -410,7 +412,7 @@ test.describe("typed destinations and the router", () => {
     const notice = page.getByTestId("reference-unconnected")
     await expect(notice).toHaveAttribute("data-route", "auth.sign-in")
     // 要求した画面を置き換えた理由と、次にできる操作を示す。戻る操作と、同じ表示に戻るだけの操作は置かない
-    await expect(page.getByTestId("reference-unconnected-reason")).toHaveText("ログインの有効期限が切れたか、ログアウトしたため、ログインの画面を移動先にしました。")
+    await expect(page.getByTestId("reference-unconnected-reason")).toHaveText("ログインの有効期限が切れたため、ログインの画面を移動先にしました。")
     await expect(page.getByTestId("reference-unconnected-guidance")).toHaveText("下の「検証用の操作」で利用者を選ぶと、ログインした状態になります。")
     await expect(page.getByTestId("reference-unconnected-back")).toHaveCount(0)
     await expect(page.getByTestId("reference-unconnected-start")).toHaveCount(0)

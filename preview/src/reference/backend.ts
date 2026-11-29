@@ -104,6 +104,7 @@ export function createReferenceBackend(options: ReferenceBackendOptions = {}) {
       core.state.auth = createAuthState()
       core.state.session = null
       core.state.operations.clear()
+      core.state.operationSecrets.clear()
       core.state.subscriptions.clear()
       core.state.seriesCaches.clear()
       core.state.health = {}

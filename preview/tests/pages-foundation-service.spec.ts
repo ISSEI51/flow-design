@@ -1302,9 +1302,14 @@ test.describe("review regressions", () => {
     const id = op()
     b.control.failNext("contracts.create", "network-after")
     await errorOf(b.api.contracts.create(sato, input, id))
-    // セッションが切れた状態で再送信する：拒否されるが、処理済みの記録は残る
+    // セッションが切れた状態で再送信する：処理済みの操作を、確定した失敗（rejected。処理されていない）として答えない。
+    // 確定した失敗として答えると、画面が新しい operationId で送り直し、同じ契約が 2 件できる
     b.control.expireSession()
-    expect(await b.api.contracts.create(sato, input, id)).toMatchObject({ outcome: "rejected", reason: "unauthenticated" })
+    const expired = await errorOf(b.api.contracts.create(sato, input, id))
+    expect(expired).toMatchObject({ code: "unverifiable", outcome: "unknown" })
+    expect(isDefiniteFailure(expired)).toBe(false)
+    // 処理されていない要求は、これまでどおり、確定した失敗として答える
+    expect(await b.api.contracts.create(sato, input, op())).toMatchObject({ outcome: "rejected", reason: "unauthenticated" })
     b.control.signInAs("usr_sato")
     expect(await b.api.operations.status(sato, id.operationId)).toMatchObject({ state: "applied" })
     // 権限を失った状態での再送信も、記録を変えない。処理済みの操作を、確定した失敗（rejected。処理されていない）として答えない。
@@ -1337,9 +1342,13 @@ test.describe("review regressions", () => {
     const id = op()
     unwrap(await b.api.settings.updateProfile({ userId: "usr_sato", expectedVersion: 1, values: { name: "佐藤 華子" } }, id))
     b.control.signInAs("usr_tanaka")
-    const replay = await b.api.settings.updateProfile({ userId: "usr_sato", expectedVersion: 1, values: { name: "佐藤 華子" } }, id)
-    expect(replay).toMatchObject({ outcome: "rejected", reason: "unauthenticated" })
+    // 別の利用者のセッションでは、前の結果（氏名、メールアドレス）を返さない。処理済みの操作を「処理されていない」とも答えない
+    const replay = await errorOf(b.api.settings.updateProfile({ userId: "usr_sato", expectedVersion: 1, values: { name: "佐藤 華子" } }, id))
+    expect(replay).toMatchObject({ code: "unverifiable", outcome: "unknown" })
     expect(JSON.stringify(replay)).not.toContain("hanako.sato@example.com")
+    expect(JSON.stringify(replay)).not.toContain("佐藤")
+    // 処理していない要求（別の operationId）は、確定した失敗（別の利用者のセッション）
+    expect(await b.api.settings.updateProfile({ userId: "usr_sato", expectedVersion: 2, values: { name: "佐藤 花" } }, op())).toMatchObject({ outcome: "rejected", reason: "unauthenticated" })
   })
 
   test("an import cannot overwrite or reveal customers its starter cannot see, and overwriting needs the edit permission", async () => {
@@ -1746,5 +1755,81 @@ test.describe("second review regressions", () => {
     // 週、月の区間は、これまでどおり
     const weekly = await b.api.analytics.series(sato, { metric: "mrr", buckets: [{ key: "w1", from: "2026-11-02", to: "2026-11-08" }, { key: "w2", from: "2026-11-09", to: "2026-11-15" }] })
     expect(weekly.points.map((p) => p.key)).toEqual(["w1", "w2"])
+  })
+})
+
+// ------------------------------------------------------------------ 3 回目の独立したレビューの指摘の、再発の防止
+test.describe("third review regressions", () => {
+  test("a password change resent with the same operation ID and another password is refused, not answered as a success", async () => {
+    const b = as("usr_sato")
+    const id = op()
+    b.control.failNext("auth.change-password", "network-after")
+    await errorOf(b.api.auth.changePassword({ userId: "usr_sato", newPassword: "first-pass-2026" }, id))
+    expect(b.control.data().credentials["hanako.sato@example.com"].password).toBe("first-pass-2026")
+    // 同じ operationId で、別のパスワード：前の変更の結果を、成功として返さない
+    const other = await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "second-pass-2026" }, id)
+    expect(other).toMatchObject({ outcome: "rejected", reason: "invalid", code: "operation-id-reused" })
+    expect(b.control.data().credentials["hanako.sato@example.com"].password).toBe("first-pass-2026")
+    // 同じパスワードの再送信は、前の結果を返す。記録は、処理済みのまま
+    expect(await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "first-pass-2026" }, id)).toMatchObject({ outcome: "succeeded", replayed: true })
+    expect(await b.api.operations.status({ userId: "usr_sato" }, id.operationId)).toMatchObject({ state: "applied" })
+    // 照合用の値は、処理の記録と要求の記録に出ない
+    const records = JSON.stringify([b.control.operations(), b.control.requests()])
+    expect(records).not.toContain("first-pass-2026")
+    expect(records).not.toContain("second-pass-2026")
+    // 新しい operationId では、別のパスワードに変更できる
+    expect(await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "second-pass-2026" }, op())).toMatchObject({ outcome: "succeeded", replayed: false })
+    // 初期化で、照合用の値も消える（前の operationId を、新しい要求に使える）
+    b.control.reset()
+    b.control.signInAs("usr_sato")
+    expect(await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "third-pass-2026" }, id)).toMatchObject({ outcome: "succeeded", replayed: false })
+  })
+
+  test("an applied account-level operation resent after the session expired is not answered as rejected", async () => {
+    const b = as("usr_nakamura")
+    const id = op()
+    b.control.failNext("onboarding.create-workspace", "network-after")
+    await errorOf(b.api.onboarding.createWorkspace({ userId: "usr_nakamura", name: "中村商会" }, id))
+    b.control.expireSession()
+    expect(await errorOf(b.api.onboarding.createWorkspace({ userId: "usr_nakamura", name: "中村商会" }, id))).toMatchObject({ code: "unverifiable", outcome: "unknown" })
+    // ログインし直して照会する：処理されていた。同じ operationId の再送信は、前の結果を返す
+    b.control.signInAs("usr_nakamura")
+    expect(await b.api.operations.status({ userId: "usr_nakamura" }, id.operationId)).toMatchObject({ state: "applied" })
+    expect(await b.api.onboarding.createWorkspace({ userId: "usr_nakamura", name: "中村商会" }, id)).toMatchObject({ outcome: "succeeded", replayed: true })
+    expect(b.control.data().workspaces.length).toBe(3)
+  })
+
+  test("removing a member reports only the customers the caller can view, in the response and in the event", async () => {
+    const b = as("usr_tanaka")
+    const data = b.control.data()
+    const ito = data.members.find((m) => m.userId === "usr_ito" && m.workspaceId === WORKSPACE_HQ)!
+    const owned = data.customers.filter((c) => c.workspaceId === WORKSPACE_HQ && c.ownerId === "usr_ito")
+    const visible = owned.filter((c) => !c.restricted).length
+    expect(owned.length).toBeGreaterThan(visible)
+    // 田中（閲覧を限った顧客を閲覧できない）に、メンバーを管理する権限を付ける
+    const viewer = data.roles.find((r) => r.id === "rol_hq_viewer")!
+    b.control.setRolePermissions("rol_hq_viewer", [...viewer.permissions, "members.manage"])
+    const impact = await b.api.members.impact(tanaka, ito.id)
+    const removed = unwrap(await b.api.members.remove(tanaka, { memberId: ito.id, expectedVersion: ito.version }, op()))
+    expect(impact.ownedCustomers).toBe(visible)
+    expect(removed.unassignedCustomers).toBe(visible)
+    // 処理は、閲覧を限った顧客を含む、すべての担当の顧客に行う
+    expect(b.control.data().customers.some((c) => c.workspaceId === WORKSPACE_HQ && c.ownerId === "usr_ito")).toBe(false)
+    // 業務イベントの文に、件数を含めない
+    const event = b.control.data().events.find((e) => e.type === "member.removed")!
+    expect(event.summary).not.toMatch(/\d+ ?件/)
+  })
+
+  test("data change events do not carry record IDs", async () => {
+    const b = as("usr_sato")
+    const events: unknown[] = []
+    b.subscribe((e) => {
+      if (e.type === "data") events.push(e)
+    })
+    const restricted = b.control.data().customers.find((c) => c.workspaceId === WORKSPACE_HQ && c.restricted)!
+    unwrap(await b.api.customers.update(sato, { id: restricted.id, expectedVersion: restricted.version, patch: { note: "知らせの検品" } }, op()))
+    expect(events.length).toBeGreaterThan(0)
+    expect(JSON.stringify(events)).not.toContain(restricted.id)
+    expect(events[0]).toEqual({ type: "data", workspaceId: WORKSPACE_HQ, entity: "customer", origin: "request" })
   })
 })

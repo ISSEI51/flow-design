@@ -94,7 +94,8 @@ export type ReferenceEvent =
   /** 組織の認可が変わった。画面は権限を取得し直す（内容は、access.get で取得する） */
   | { type: "access"; workspaceId: WorkspaceId; revision: number }
   /** 業務データが変わった。origin が request は利用者の要求、external はほかの利用者の変更、job はジョブの処理 */
-  | { type: "data"; workspaceId: WorkspaceId; entity: DataEntity; ids: string[]; origin: "request" | "external" | "job" }
+  /** 業務データが変わった。変わった記録の ID は含めない（閲覧できない記録の ID を、知らせから読み取れないようにする） */
+  | { type: "data"; workspaceId: WorkspaceId; entity: DataEntity; origin: "request" | "external" | "job" }
   /** 通知が作られた（内容は含めない。notifications.subscribe か notifications.list で受け取る） */
   | { type: "notification"; workspaceId: WorkspaceId; userId: UserId; id: string }
   | { type: "job"; workspaceId: WorkspaceId; jobId: string }
@@ -154,6 +155,11 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     session: null as Session | null,
     tokenSeq: 0,
     operations: new Map<OperationId, OperationRecord>(),
+    /**
+     * 記録に残さない内容（パスワードなど）の、再送信の照合用の値。operationId ごとに持つ。
+     * 処理の記録（operations）と要求の記録には含めない（control.operations()、control.requests() に出ない）
+     */
+    operationSecrets: new Map<OperationId, string>(),
     health: {} as Partial<Record<ServiceComponent, ComponentHealth>>,
     /** 通知の購読（利用者と組織ごと） */
     subscriptions: new Set<{ token: string; userId: UserId; workspaceId: WorkspaceId; listener: (n: NotificationRecord) => void }>(),
@@ -381,15 +387,19 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     return !!prev && prev.status === "applied" && prev.kind === meta.kind && prev.userId === scope.userId && prev.workspaceId === scope.workspaceId && prev.fingerprint === fingerprint
   }
 
+  /** 認証か認可の失敗（セッションの失効、別の利用者のセッション、権限の喪失） */
+  const deniedAccess = (e: unknown): e is Reject => e instanceof Reject && (e.reason === "forbidden" || e.reason === "unauthenticated")
+
   /**
-   * 変更の要求の認可。処理済みの要求の再送信で、権限を失っている場合は、確定した失敗（rejected。処理されていない）として
-   * 答えない。その操作は処理されているため、結果を確認できないこと（unverifiable）を、例外で返す
+   * 変更の要求の認可。処理済みの要求の再送信で、セッションか権限を失っている場合は、確定した失敗（rejected。処理されて
+   * いない）として答えない。その操作は処理されているため、結果を確認できないこと（unverifiable）を、例外で返す。
+   * 確定した失敗として答えると、画面が新しい operationId で送り直し、同じ処理が 2 回行われる
    */
   function authorizeMutation(meta: MutationMeta, scope: RequestScope, guard: Guard, fingerprint: string): Authorized {
     try {
       return authorize(scope, guard)
     } catch (e) {
-      if (e instanceof Reject && e.reason === "forbidden" && appliedBefore(meta, scope, fingerprint)) throw unverifiable()
+      if (deniedAccess(e) && appliedBefore(meta, scope, fingerprint)) throw unverifiable()
       throw e
     }
   }
@@ -460,7 +470,18 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
    * 組織に属さない変更（認証、登録、組織の作成）。セッションを使う場合は、apply の中で requireSession を呼ぶ。
    * operationId を渡した場合だけ、結果を記録する。
    */
-  function publicMutate<T>(meta: QueryMeta & { operationId?: OperationId; userId?: UserId | null }, apply: () => T): Promise<MutationResult<T>> {
+  function publicMutate<T>(
+    meta: QueryMeta & {
+      operationId?: OperationId
+      userId?: UserId | null
+      /**
+       * 要求の内容のうち、記録に残さない値（パスワードなど）。同じ operationId の再送信で、この値が異なる場合は、
+       * 別の内容の要求として拒否する（前の結果を、別の内容の要求の成功として返さない）
+       */
+      secret?: string
+    },
+    apply: () => T
+  ): Promise<MutationResult<T>> {
     const operationId = meta.operationId ?? null
     return transport.perform(
       { kind: meta.kind, workspaceId: null, userId: meta.userId ?? state.session?.userId ?? null, key: meta.key, operationId, mutation: true, payload: meta.payload, signal: meta.signal },
@@ -470,14 +491,26 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
         let result: MutationResult<T>
         try {
           if (operationId && meta.userId) {
-            // 前の結果を返す前に、現在のセッションが、その利用者のものであることを確かめる
-            requireSession(meta.userId)
-            const prev = replay({ ...meta, operationId }, { userId: meta.userId, workspaceId: null }, fingerprint)
+            const own = { userId: meta.userId, workspaceId: null }
+            // 前の結果を返す前に、現在のセッションが、その利用者のものであることを確かめる。
+            // 処理済みの要求の再送信は、セッションを失っていても、確定した失敗として答えない
+            try {
+              requireSession(meta.userId)
+            } catch (e) {
+              if (deniedAccess(e) && appliedBefore({ ...meta, operationId }, own, fingerprint)) throw unverifiable()
+              throw e
+            }
+            // 記録に残さない内容が異なる再送信は、別の内容の要求である
+            if (meta.secret !== undefined && appliedBefore({ ...meta, operationId }, own, fingerprint) && state.operationSecrets.get(operationId) !== meta.secret) {
+              throw new Reject("invalid", "同じ要求の ID が、別の内容の要求に使われています。", { code: "operation-id-reused" })
+            }
+            const prev = replay({ ...meta, operationId }, own, fingerprint)
             if (prev) return prev as MutationResult<T>
           }
           const forced = injectedReject(injected)
           if (forced) throw forced
           result = { outcome: "succeeded", operationId, value: clone(apply()), replayed: false }
+          if (operationId && meta.userId && meta.secret !== undefined) state.operationSecrets.set(operationId, meta.secret)
         } catch (e) {
           if (!(e instanceof Reject)) throw e
           result = toRejection(operationId, e)
@@ -499,10 +532,14 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
   }
 
   // ------------------------------------------------------------ データの版、認可の版
-  function bumpData(workspaceId: WorkspaceId, entity: DataEntity, ids: string[], origin: "request" | "external" | "job" = "request") {
+  /**
+   * 業務データの版を進め、変更を知らせる。ids は、変わった記録（呼び出す側の記録として受け取る。知らせには含めない。
+   * 知らせは、すべての購読に届くため、閲覧できない記録の ID を含めない）
+   */
+  function bumpData(workspaceId: WorkspaceId, entity: DataEntity, _ids: string[], origin: "request" | "external" | "job" = "request") {
     state.data.dataVersions[workspaceId] = (state.data.dataVersions[workspaceId] ?? 0) + 1
     state.seriesCaches.clear()
-    emit({ type: "data", workspaceId, entity, ids, origin })
+    emit({ type: "data", workspaceId, entity, origin })
   }
 
   function bumpAuthz(workspaceId: WorkspaceId) {

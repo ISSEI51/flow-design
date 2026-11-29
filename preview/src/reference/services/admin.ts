@@ -356,11 +356,14 @@ export function createAdminService(core: Core) {
           c.version += 1
           c.updatedAt = core.now()
         }
-        core.recordEvent({ workspaceId: auth.workspace.id, type: "member.removed", actorId: auth.user.id, target: { kind: "member", id: member.id, label: name }, summary: `${name}を組織から除外（担当の顧客 ${owned.length} 件は、担当者を未設定に変更）`, operationId: options.operationId })
+        // 件数は、応答にも業務イベントにも、閲覧を限った顧客を含む値を出さない（件数の差から、存在が分からないようにする）。
+        // 応答の件数は、操作した利用者が閲覧できる顧客だけを数える（members.impact と同じ）。処理は、すべての担当の顧客に行う
+        const visible = owned.filter((c) => core.canViewCustomer(auth.user.id, auth.workspace.id, c))
+        core.recordEvent({ workspaceId: auth.workspace.id, type: "member.removed", actorId: auth.user.id, target: { kind: "member", id: member.id, label: name }, summary: owned.length > 0 ? `${name}を組織から除外（担当の顧客は、担当者を未設定に変更）` : `${name}を組織から除外`, operationId: options.operationId })
         core.bumpAuthz(auth.workspace.id)
         core.bumpData(auth.workspace.id, "member", [member.id])
         if (owned.length > 0) core.bumpData(auth.workspace.id, "customer", owned.map((c) => c.id))
-        return { id: member.id, unassignedCustomers: owned.length }
+        return { id: member.id, unassignedCustomers: visible.length }
       })
     },
   }

@@ -45,14 +45,37 @@ function loadsOf(source: string, fileName: string): Loads {
   const visit = (node: unknown): void => {
     if (!node || typeof node !== "object") return
     if (Array.isArray(node)) return node.forEach(visit)
-    const n = node as { type?: string; source?: unknown; callee?: { type?: string; name?: string }; arguments?: unknown[]; start?: number; end?: number }
+    const n = node as {
+      type?: string
+      source?: unknown
+      argument?: { type?: string; literal?: unknown }
+      moduleReference?: { type?: string; expression?: unknown }
+      callee?: { type?: string; name?: string; object?: { type?: string }; property?: { name?: string } }
+      arguments?: unknown[]
+      start?: number
+      end?: number
+    }
+    const text = () => source.slice(n.start ?? 0, n.end ?? 0).slice(0, 80)
     if (n.type === "ImportDeclaration" || n.type === "ExportAllDeclaration" || (n.type === "ExportNamedDeclaration" && n.source)) {
       const spec = literal(n.source)
       if (spec !== null) out.specifiers.push(spec)
     } else if (n.type === "ImportExpression" || (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "require")) {
       const spec = literal(n.type === "ImportExpression" ? n.source : n.arguments?.length === 1 ? n.arguments[0] : null)
       if (spec !== null) out.specifiers.push(spec)
-      else out.dynamic.push(source.slice(n.start ?? 0, n.end ?? 0).slice(0, 80))
+      else out.dynamic.push(text())
+    } else if (n.type === "TSImportType") {
+      // 型の import("…")（type T = import("…").X、typeof import("…")）
+      const spec = literal(n.source) ?? literal(n.argument?.type === "TSLiteralType" ? n.argument.literal : n.argument)
+      if (spec !== null) out.specifiers.push(spec)
+      else out.dynamic.push(text())
+    } else if (n.type === "TSImportEqualsDeclaration" && n.moduleReference?.type === "TSExternalModuleReference") {
+      // import x = require("…")
+      const spec = literal(n.moduleReference.expression)
+      if (spec !== null) out.specifiers.push(spec)
+      else out.dynamic.push(text())
+    } else if (n.type === "CallExpression" && n.callee?.type === "MemberExpression" && n.callee.object?.type === "MetaProperty" && n.callee.property?.name === "glob") {
+      // import.meta.glob("…")（Vite）：指定は 1 つのファイルに解決されないため、使わない
+      out.dynamic.push(text())
     }
     for (const [key, value] of Object.entries(node)) if (key !== "type") visit(value)
   }
@@ -139,6 +162,11 @@ test.describe("registry boundaries", () => {
     expect(specifiersOf(sample)).toEqual(["../../preview/src/reference", "@/pages/a", "./z", "./side-effect", "./types", "@/../preview/src/reference", "../../../preview/x"])
     // 文字列ではない指定の読み込みを検出する
     expect(loadsOf("const a = await import(`./${name}`)\nconst b = require(path)\nconst c = await import('./ok')", "sample.ts")).toEqual({ specifiers: ["./ok"], dynamic: ["import(`./${name}`)", "require(path)"] })
+    // 型の import、import = require、import.meta.glob も取り出す
+    expect(loadsOf('type T = import("../../preview/src/reference").X\nlet u: typeof import("@/../preview/x")\nimport legacy = require("../../../preview/y")\nconst pages = import.meta.glob("../../preview/**/*.tsx")', "sample.ts")).toEqual({
+      specifiers: ["../../preview/src/reference", "@/../preview/x", "../../../preview/y"],
+      dynamic: ['import.meta.glob("../../preview/**/*.tsx")'],
+    })
     // TSX の構文（JSX、型の引数）を含むファイルを解析できる
     expect(specifiersOf('import * as React from "react"\nexport function A<T,>(p: { v: T }) {\n  return <div onClick={() => p.v}>{String(p.v)}</div>\n}')).toEqual(["react"])
     // registry/ の外に出る指定は、相対の指定でも "@/" の指定でも、外として判定する

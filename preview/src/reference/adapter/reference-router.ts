@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 
 import { useNavigationGuard } from "@/patterns/unsaved-changes"
 
-import { parseHref, toHref, type ReferenceDestination } from "../routes"
+import { destinationIdentity, parseHref, toHref, type ReferenceDestination } from "../routes"
 
 // Pages の共通の基盤：プレビューのルーター（製品側のコードの例。Registry には含めない）。
 // 型付きの移動先（ReferenceDestination）を、URL のハッシュ（#/<catalog の ID>?route=...）に対応させる。
@@ -67,7 +67,11 @@ export type ReferenceRouter = {
   /**
    * 表示中の画面の条件（絞り込み、並び順、ページ、表示の方式、開いている項目など）を、URL に反映する。
    * 同じ履歴の項目を置き換える。未保存の変更の確認を通さない（画面を離れないため）。画面は作り直されず、新しい params を受け取る。
-   * route が表示中の画面と異なる場合は、画面の移動であるため、navigate(destination, { replace: true }) と同じ（確認を通す）
+   * entry.arrival は変えない（来た経路は、同じ画面の間は変わらない）。
+   * route、または対象（必須の項目。data.detail の customerId など）が表示中の画面と異なる場合は、画面の移動であるため、
+   * navigate(destination, { replace: true }) と同じになる（確認を通し、画面を作り直す）。
+   * 必須ではない項目で、編集中の対象を替える場合（admin.roles の roleId、mode など）は、呼ぶ前に、画面が
+   * useNavigationGuard().confirmNavigation で未保存の変更を確かめる
    */
   replaceParams: (destination: ReferenceDestination) => void
   /** アプリの中から開いた画面は、履歴を 1 つ戻る（一覧の状態を復元できる）。直接開いた画面は、fallback へ移動する */
@@ -221,10 +225,14 @@ export function useReferenceRouter({ base, initial }: { base: string; initial: T
   })
   const replaceParams = useCallback<ReferenceRouter["replaceParams"]>(
     (destination) => {
-      if (current.current?.route === destination.route) go(destination, true)
-      else navigate(destination, { replace: true })
+      const shown = current.current
+      if (shown && shown.route === destination.route && destinationIdentity(shown) === destinationIdentity(destination)) {
+        // 同じ画面の条件の変更：URL だけを置き換える。来た経路（arrival）と、履歴の項目の位置は変えない
+        window.history.replaceState({ fdRefIdx: index.current, fdRefFrom: fromOf(window.history.state) }, "", hrefOf(base, destination))
+        setState((prev) => ({ ...prev, destination, hasRoute: true }))
+      } else navigate(destination, { replace: true })
     },
-    [go, navigate]
+    [base, navigate]
   )
 
   const back = useCallback<ReferenceRouter["back"]>(

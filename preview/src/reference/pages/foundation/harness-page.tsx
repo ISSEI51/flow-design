@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { useUnsavedChanges } from "@/patterns/unsaved-changes"
 
-import { createOperationId, destination, referenceDataScopeKey, WORKSPACE_HQ, WORKSPACE_KYUSHU, type RequestScope } from "../.."
+import { createOperationId, destination, referenceScopeKey, signInDestination, WORKSPACE_HQ, WORKSPACE_KYUSHU, type RequestScope } from "../.."
 import { ReferencePreview, type ReferencePageContext, type SessionLostContext } from "../../adapter"
 
 // Pages の共通の基盤の、検品用の画面（#/pages-foundation-harness）。製品の画面ではない。
@@ -60,8 +60,9 @@ function Layout({ route, children }: { route: string | null; children: ReactNode
 
 function ListScreen({ router, scope, params }: ReferencePageContext<"data.list"> & { scope: RequestScope }) {
   const [instance] = useState(() => ++instances)
-  // 取得したデータのスコープのキー（認可の版を含める）。この画面は認可を取得しないため、版は固定の値にしている
-  const recordScope = referenceDataScopeKey({ ...scope, authzRevision: 1 })
+  // 条件と位置の記録のスコープは、利用者と組織（認可の版を含めない。権限の変更だけで、検索語と位置の記録を失わないため）。
+  // 取得したデータ（一覧の行）を記録する場合だけ、認可の版を含むキー（referenceDataScopeKey）で照合する
+  const recordScope = referenceScopeKey(scope)
   // 検索語は、URL の条件にしない（個人情報を含みうる）。履歴の項目の記録にだけ持ち、戻ったときに復元する
   const restored = router.entry.arrival === "pop" ? router.records.read<{ search: string }>("list", recordScope) : null
   const [search, setSearch] = useState(restored?.search ?? "")
@@ -111,14 +112,27 @@ function ListScreen({ router, scope, params }: ReferencePageContext<"data.list">
       <a {...router.linkProps(destination("admin.roles", { roleId: "rol_hq_member" }))} className={link} data-testid="harness-open-role">
         ロールを開く
       </a>
+      {/* 移動の後のスクロールの検品用：画面の下の端のリンク */}
+      <div className="h-[120vh]" aria-hidden="true" />
+      <a {...router.linkProps(destination("data.edit", { customerId: "cus_0002" }))} className={link} data-testid="harness-open-edit-bottom">
+        下の端から、編集を開く
+      </a>
     </div>
   )
 }
 
 function DetailScreen({ router, params }: ReferencePageContext<"data.detail">) {
+  const [instance] = useState(() => ++instances)
   return (
-    <div className={page} data-testid="harness-detail" data-customer={params.customerId}>
+    <div className={page} data-testid="harness-detail" data-customer={params.customerId} data-instance={instance} data-param-tab={params.tab ?? ""}>
       <h1 className="text-section">検品用の詳細</h1>
+      {/* 表示の状態（tab）の変更：同じ画面のまま。対象（customerId）の変更：別の画面（枠が作り直す） */}
+      <Button variant="outline" onClick={() => router.replaceParams(destination("data.detail", { customerId: params.customerId, tab: "contracts" }))} data-testid="harness-detail-tab">
+        契約のタブにする
+      </Button>
+      <Button variant="outline" onClick={() => router.replaceParams(destination("data.detail", { customerId: "cus_0003" }))} data-testid="harness-detail-other">
+        別の顧客に替える
+      </Button>
       <Button variant="outline" onClick={() => router.back(destination("data.list"))} data-testid="harness-back">
         一覧に戻る
       </Button>
@@ -126,7 +140,7 @@ function DetailScreen({ router, params }: ReferencePageContext<"data.detail">) {
   )
 }
 
-function EditScreen({ router, setWorkspace, scope }: ReferencePageContext<"data.edit">) {
+function EditScreen({ router, setWorkspace, scope, backend }: ReferencePageContext<"data.edit">) {
   const [value, setValue] = useState("")
   const [saved, setSaved] = useState("")
   const [switchCancelled, setSwitchCancelled] = useState(false)
@@ -154,6 +168,10 @@ function EditScreen({ router, setWorkspace, scope }: ReferencePageContext<"data.
       <Button variant="outline" onClick={() => setWorkspace(other, { onCancel: () => setSwitchCancelled(true) })} data-testid="harness-switch-workspace">
         別の組織に切り替える
       </Button>
+      {/* 利用者の操作によるログアウト：未保存の変更を確かめてから、ログインの画面へ移動し、ログアウトする */}
+      <Button variant="outline" onClick={() => router.navigate(signInDestination(null, "signed-out"), { onNavigated: () => void backend.api.auth.signOut() })} data-testid="harness-sign-out">
+        ログアウト
+      </Button>
     </div>
   )
 }
@@ -178,10 +196,18 @@ function RoleScreen({ router, params }: ReferencePageContext<"admin.roles">) {
 }
 
 /** 認証の前の画面（public）。ログインが成功しても、同じ画面のまま、後の処理を続けられる */
-function SignInScreen({ backend, session, replacedFrom }: ReferencePageContext<"auth.sign-in">) {
+function SignInScreen({ backend, session, replacedFrom, params }: ReferencePageContext<"auth.sign-in">) {
   const [instance] = useState(() => ++instances)
   return (
-    <div className={page} data-testid="harness-sign-in" data-instance={instance} data-signed-in={session ? "yes" : "no"} data-replaced-from={replacedFrom?.route ?? ""}>
+    <div
+      className={page}
+      data-testid="harness-sign-in"
+      data-instance={instance}
+      data-signed-in={session ? "yes" : "no"}
+      data-replaced-from={replacedFrom?.route ?? ""}
+      data-reason={params.reason ?? ""}
+      data-return-to={params.returnTo ?? ""}
+    >
       <h1 className="text-section">検品用のログイン</h1>
       <Button variant="outline" onClick={() => backend.control.signInAs("usr_sato")} data-testid="harness-sign-in-submit">
         佐藤 花子でログインする
@@ -191,7 +217,7 @@ function SignInScreen({ backend, session, replacedFrom }: ReferencePageContext<"
 }
 
 /** 初回のセットアップ（session）。組織を作成しても、同じ画面のまま、後の工程を続けられる */
-function SetupScreen({ backend, session, scope, replacedFrom }: ReferencePageContext<"auth.initial-setup">) {
+function SetupScreen({ backend, router, session, scope, replacedFrom }: ReferencePageContext<"auth.initial-setup">) {
   const [instance] = useState(() => ++instances)
   const create = () => {
     if (session) void backend.api.onboarding.createWorkspace({ userId: session.userId, name: "検品用の組織" }, { operationId: createOperationId() })
@@ -199,6 +225,12 @@ function SetupScreen({ backend, session, scope, replacedFrom }: ReferencePageCon
   return (
     <div className={page} data-testid="harness-setup" data-instance={instance} data-workspace={scope?.workspaceId ?? ""} data-replaced-from={replacedFrom?.route ?? ""}>
       <h1 className="text-section">検品用の初回のセットアップ</h1>
+      {/* 枠が置き換えて表示している場合に、組織の作成の後の工程を続けるには、先に、初回のセットアップの移動先へ移る */}
+      {replacedFrom && (
+        <Button variant="outline" onClick={() => router.navigate(destination("auth.initial-setup"), { replace: true })} data-testid="harness-setup-stay">
+          セットアップを続ける
+        </Button>
+      )}
       <Button variant="outline" onClick={create} data-testid="harness-setup-create">
         組織を作成
       </Button>

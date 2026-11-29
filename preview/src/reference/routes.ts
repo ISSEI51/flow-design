@@ -78,6 +78,11 @@ export const pageGroupLabels: Record<PageGroup, string> = {
  */
 export type ReferenceGranularity = Exclude<Granularity, "hour">
 export const referenceGranularities = granularityOrder.filter((g): g is ReferenceGranularity => g !== "hour")
+/**
+ * Registry の関数（defaultGranularity、reconcileGranularity）が返した集計の単位を、提供している単位にする（時間別は日別）。
+ * Registry の useAnalysisQuery を使う場合は、allowedGranularities に referenceGranularities を渡す（この関数は要らない）
+ */
+export const toReferenceGranularity = (granularity: Granularity): ReferenceGranularity => (granularity === "hour" ? "day" : granularity)
 
 /**
  * 分析の条件。実際に集計に使った期間と条件を渡す（要求した条件ではなく、応答の meta の値）。
@@ -132,7 +137,8 @@ export type ReferenceRouteParams = {
   "analytics.comparison": AnalysisParams & { metric?: MetricId }
   /**
    * 明細。集計に使った指標、期間、条件を必ず渡す。dimension と members は、選んだ内訳の区分（「その他」は、実際の区分の集合）。
-   * source は、移動の元の画面（戻る先）
+   * source は、移動の元の画面（戻る先）。sort、desc、page、size は、明細の表の並び順とページ。open は、簡易の詳細を開いている顧客。
+   * 明細の検索語は、条件にしない（data.list と同じ）
    */
   "analytics.drill-down": {
     metric: MetricId
@@ -145,6 +151,11 @@ export type ReferenceRouteParams = {
     dimension?: MetricDimension
     members?: string[]
     source?: "dashboard.strategic" | "analytics.overview" | "analytics.comparison"
+    sort?: "customerName" | "amount" | "date"
+    desc?: boolean
+    page?: number
+    size?: number
+    open?: CustomerId
   }
   /** customerId：契約を登録する顧客（詳細から開いた場合） */
   "workflow.contract-registration": { customerId?: CustomerId }
@@ -161,7 +172,15 @@ export type ReferenceRouteParams = {
   "auth.recovery": Record<never, never>
   "auth.initial-setup": Record<never, never>
   /** open：簡易の詳細を開いているメンバー。検索語は、条件にしない（氏名、メールアドレスに一致しうる） */
-  "admin.members": { roleIds?: RoleId[]; statuses?: ("active" | "deactivated" | "invited" | "expired")[]; open?: MemberId }
+  "admin.members": {
+    roleIds?: RoleId[]
+    statuses?: ("active" | "deactivated" | "invited" | "expired")[]
+    sort?: "name" | "role" | "status" | "joinedAt"
+    desc?: boolean
+    page?: number
+    size?: number
+    open?: MemberId
+  }
   "admin.roles": { roleId?: RoleId; mode?: "view" | "edit" | "new" }
 }
 
@@ -250,6 +269,9 @@ export const RETURN_TO_MAX_LENGTH = 1200
 
 const str: ParamSpec = { kind: "string" }
 const date: ParamSpec = { kind: "date" }
+/** 表のページ（0 始まり）と、1 ページの件数 */
+const pageIndex: ParamSpec = { kind: "int", min: 0, max: 100_000 }
+const pageSize: ParamSpec = { kind: "int", min: 1, max: 200 }
 const list: ParamSpec = { kind: "list" }
 const one = (...values: string[]): ParamSpec => ({ kind: "enum", values })
 const many = (values: readonly string[]): ParamSpec => ({ kind: "list", values })
@@ -288,8 +310,8 @@ const paramSpecs: { [K in ReferenceRouteId]: { spec: Record<string, ParamSpec>; 
       plans: many(planIds),
       sort: one("name", "standing", "mrr", "region", "owner", "createdAt", "updatedAt"),
       desc: { kind: "bool" },
-      page: { kind: "int", min: 0, max: 100_000 },
-      size: { kind: "int", min: 1, max: 200 },
+      page: pageIndex,
+      size: pageSize,
       open: str,
     },
     required: [],
@@ -311,6 +333,11 @@ const paramSpecs: { [K in ReferenceRouteId]: { spec: Record<string, ParamSpec>; 
       dimension: one("plan", "region", "term", "owner"),
       members: list,
       source: one("dashboard.strategic", "analytics.overview", "analytics.comparison"),
+      sort: one("customerName", "amount", "date"),
+      desc: { kind: "bool" },
+      page: pageIndex,
+      size: pageSize,
+      open: str,
     },
     required: ["metric", "from", "to"],
   },
@@ -323,12 +350,22 @@ const paramSpecs: { [K in ReferenceRouteId]: { spec: Record<string, ParamSpec>; 
   "auth.sign-up": { spec: { invitation: str }, required: [] },
   "auth.recovery": { spec: {}, required: [] },
   "auth.initial-setup": { spec: {}, required: [] },
-  "admin.members": { spec: { roleIds: list, statuses: many(["active", "deactivated", "invited", "expired"]), open: str }, required: [] },
+  "admin.members": {
+    spec: { roleIds: list, statuses: many(["active", "deactivated", "invited", "expired"]), sort: one("name", "role", "status", "joinedAt"), desc: { kind: "bool" }, page: pageIndex, size: pageSize, open: str },
+    required: [],
+  },
   "admin.roles": { spec: { roleId: str, mode: one("view", "edit", "new") }, required: [] },
 }
 
 /** route の条件の項目の名前（資料と検品が参照する） */
 export const routeParamNames = (id: ReferenceRouteId): string[] => Object.keys(paramSpecs[id].spec)
+
+/**
+ * 移動先が表す対象（必須の項目の値。data.detail と data.edit の customerId、analytics.drill-down の metric、from、to）。
+ * 対象が異なる移動先は、同じ route でも別の画面である（枠は画面を作り直し、ルーターは条件の変更として扱わない）
+ */
+export const destinationIdentity = (dest: ReferenceDestination): string =>
+  paramSpecs[dest.route].required.map((name) => `${name}=${String((dest.params as Record<string, unknown>)[name] ?? "")}`).join("&")
 
 const LIST_SEPARATOR = ","
 // 制御文字を含む値は受け付けない（URL と履歴に、表示できない文字を残さない）
@@ -339,7 +376,8 @@ function encodeValue(spec: ParamSpec, value: unknown): string | null {
   switch (spec.kind) {
     case "list": {
       if (!Array.isArray(value) || value.length === 0) return null
-      const items = value.map(String).filter((v) => v !== "" && !v.includes(LIST_SEPARATOR) && !hasControl(v) && (!spec.values || spec.values.includes(v)))
+      // 解釈するときと同じ形にする（重複を除く。区切りの文字を含む値と、定義にない値は書き出さない）
+      const items = [...new Set(value.map(String).filter((v) => v !== "" && !v.includes(LIST_SEPARATOR) && !hasControl(v) && (!spec.values || spec.values.includes(v))))]
       const text = items.join(LIST_SEPARATOR)
       return items.length && text.length <= MAX_VALUE_LENGTH ? text : null
     }
