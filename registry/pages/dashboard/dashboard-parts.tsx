@@ -1,0 +1,334 @@
+"use client"
+
+import * as React from "react"
+import { Bar, BarChart, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts"
+
+import {
+  ChartContainer,
+  ChartDataTable,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  chartAnimation,
+  chartStyles,
+  type ChartConfig,
+} from "@/components/ui/chart"
+import type { BrowseDataStatus } from "@/patterns/browse-data"
+import { DrillDownLink } from "@/patterns/drill-down"
+import { formatMetricValue, type MetricFormat } from "@/patterns/metric-format"
+import { cn } from "@/lib/utils"
+
+// Flow Design Pages / Dashboard の共通の部品（Strategic Dashboard と Operational Dashboard が使う）。
+// Registry の Page の一部であり、製品にコピーして使う。データの取得、移動、模擬のデータは含まない。
+//
+// - DashboardRegionData：領域ごとの取得の状態（useBrowseData の結果から、製品が作る）。領域ごとに読み込み、再取得、失敗を示す。
+// - DashboardLink：移動先。href と onClick を、製品のルーターが作る（Page は特定のルーターに依存しない）。
+// - DashboardTrendChart：推移の折れ線（今回の期間、比較の期間）。途中の区間を点線で示し、数値の表を添える。
+// - DashboardDailyBars：日ごとの件数の棒（直近の数日）。数値の表を添える。
+// - DashboardBreakdownList：内訳の横棒。行を押して、同じ画面のほかの領域を絞り込める（Cross-filtering）。詳細へのリンクは別の要素。
+//
+// Data Analysis の検証画面（preview/src/pages/data-analysis/analysis-parts.tsx）の部品と同じ規則で作っている。
+// Registry の Page は preview を import できないため、Page に必要な部分だけを、製品のデータの型に依存しない形で持つ。
+
+/** 領域のデータの状態。status は useBrowseData の status、refreshFailed は同じ条件の再取得の失敗（前の結果を表示している） */
+type DashboardRegionData<T> = {
+  status: BrowseDataStatus
+  data: T | undefined
+  refreshFailed?: boolean
+  /** 再取得の間に表示している前の結果の条件（AnalysisRegion の staleLabel）。表示中の結果の集計に実際に使った条件から作る */
+  staleLabel?: string | null
+  /** この領域だけを取得し直す */
+  onRetry?: () => void
+}
+
+/** 移動先。製品のルーターが href と onClick を作る（onClick は、移動の前に位置を記録する場合などに使う） */
+type DashboardLink = { href: string; onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void }
+
+/** ラベル付きの移動先 */
+type DashboardAction = { id: string; label: string; description?: string; link: DashboardLink }
+
+/** 領域の取得の失敗の表示（AnalysisRegion の error）。前の結果がある再取得の失敗は warning にして、前の結果を残す */
+function regionErrorOf<T>(region: DashboardRegionData<T>, name: string) {
+  if (region.status === "error") {
+    return { title: `${name}を取得できませんでした`, description: "ほかの領域は表示しています。この領域だけを取得し直せます。", onRetry: region.onRetry }
+  }
+  if (region.refreshFailed) {
+    return { title: `${name}を更新できませんでした`, description: "前に取得した結果を表示しています。", onRetry: region.onRetry, variant: "warning" as const }
+  }
+  return null
+}
+
+const formatText = (value: number | null | undefined, format: MetricFormat) => formatMetricValue(value, format)?.text ?? "—"
+
+/** 軸の目盛り。金額と件数は省略表記、率は % */
+const axisText = (value: number, format: MetricFormat) => formatMetricValue(value, { ...format, notation: format.style === "ratio" ? undefined : "compact" })?.text ?? ""
+
+/** 数値の表。グラフの近くに置き、Tooltip を使えない人も数値を確かめられるようにする */
+function ChartDetails({ children, label = "数値を表で見る" }: { children: React.ReactNode; label?: string }) {
+  return (
+    <details className="group text-ui">
+      <summary className="inline-flex min-h-10 cursor-pointer items-center rounded-xs text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:focus-ring">
+        {label}
+      </summary>
+      <div className="mt-3 max-w-full overflow-x-auto">{children}</div>
+    </details>
+  )
+}
+
+// ---------------------------------------------------------------- 推移の折れ線
+
+type DashboardTrendPoint = {
+  key: string
+  /** 軸の短い名前（「11/3」「11月」） */
+  label: string
+  /** Tooltip と表の名前（「2026/11/03」「2026年11月」） */
+  fullLabel: string
+  value: number | null
+  /** 比較の期間の、同じ位置の区間の値。比較しない場合や、対応する区間がない場合は null */
+  baseline: number | null
+  /** 集計の途中の区間（今日を含む） */
+  inProgress: boolean
+}
+
+/**
+ * 推移の折れ線。確定した区間は実線、途中の区間は点線、比較の期間は灰色の破線で示す。
+ * 欠損（null）は線を途切れさせる（0 として描かない）。グラフの名前と説明を関連付け、数値の表を添える。
+ */
+function DashboardTrendChart({
+  title,
+  description,
+  points,
+  format,
+  currentLabel,
+  baselineLabel,
+  height = 320,
+  testId,
+}: {
+  /** グラフの目的の名前（読み上げ） */
+  title: string
+  /** 何を示すグラフか（期間、区間、途中の区間の扱い） */
+  description: string
+  points: readonly DashboardTrendPoint[]
+  format: MetricFormat
+  currentLabel: string
+  /** 比較の系列の名前。null の場合は比較の系列を描かない */
+  baselineLabel: string | null
+  /** 主要なグラフは 320〜480px（Dashboard Layout） */
+  height?: number
+  testId?: string
+}) {
+  const titleId = React.useId()
+  const descId = React.useId()
+  const config = {
+    confirmed: { label: currentLabel, color: "var(--chart-1)", indicator: "line" },
+    partial: { label: "集計の途中", color: "var(--chart-1)", indicator: "dashed" },
+    ...(baselineLabel ? { baseline: { label: baselineLabel, color: "var(--border-strong)", indicator: "dashed" } } : {}),
+  } satisfies ChartConfig
+  // 途中の区間は、直前の確定した区間から点線でつなぐ
+  const firstPartial = points.findIndex((p) => p.inProgress)
+  const rows = points.map((p, i) => ({
+    key: p.key,
+    label: p.label,
+    fullLabel: p.fullLabel,
+    confirmed: p.inProgress ? null : p.value,
+    partial: firstPartial >= 0 && (i === firstPartial || i === firstPartial - 1) ? p.value : null,
+    baseline: baselineLabel ? p.baseline : null,
+  }))
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
+      <p id={titleId} className="sr-only">
+        {title}
+      </p>
+      <p id={descId} className="text-caption text-muted-foreground [word-break:auto-phrase]">
+        {description}
+      </p>
+      <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto w-full" style={{ height }}>
+        <ComposedChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid {...chartStyles.grid} />
+          <XAxis dataKey="label" {...chartStyles.axis} interval="preserveStartEnd" minTickGap={16} />
+          <YAxis {...chartStyles.axis} width={72} tickFormatter={(v: number) => axisText(v, format)} domain={["auto", "auto"]} />
+          <ChartTooltip
+            content={
+              <ChartTooltipContent
+                labelFormatter={(_, payload) => (payload?.[0]?.payload as { fullLabel?: string } | undefined)?.fullLabel ?? ""}
+                valueFormatter={(v) => formatText(v as number, format)}
+              />
+            }
+          />
+          <ChartLegend content={<ChartLegendContent />} />
+          {baselineLabel && <Line dataKey="baseline" stroke="var(--color-baseline)" {...chartStyles.forecastLine} strokeDasharray="4 4" connectNulls={false} {...chartAnimation} />}
+          <Line dataKey="confirmed" stroke="var(--color-confirmed)" {...chartStyles.line} connectNulls={false} {...chartAnimation} />
+          <Line dataKey="partial" stroke="var(--color-partial)" {...chartStyles.line} strokeDasharray="2 3" dot={{ r: 3, fill: "var(--background)", strokeWidth: 2 }} connectNulls={false} {...chartAnimation} />
+        </ComposedChart>
+      </ChartContainer>
+      <ChartDetails>
+        <ChartDataTable
+          caption={title}
+          data={points.map((p) => ({ period: p.fullLabel, state: p.inProgress ? "集計の途中" : "確定", value: p.value, baseline: p.baseline }))}
+          columns={[
+            { key: "period", label: "区間" },
+            { key: "state", label: "状態" },
+            { key: "value", label: currentLabel, numeric: true, format: (v) => formatText(v as number, format) },
+            ...(baselineLabel ? [{ key: "baseline" as const, label: baselineLabel, numeric: true, format: (v: unknown) => formatText(v as number, format) }] : []),
+          ]}
+        />
+      </ChartDetails>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- 日ごとの件数の棒
+
+type DashboardDailyCount = { key: string; label: string; fullLabel: string; values: Record<string, number | null>; inProgress: boolean }
+
+/**
+ * 日ごとの件数の棒（直近の数日の推移）。系列ごとに色を分け、凡例と数値の表を添える。
+ * 集計の途中の日（今日）は、表の状態の列で示す（棒の高さで途中の値を完了した日と同じに見せない）。
+ */
+function DashboardDailyBars({
+  title,
+  description,
+  days,
+  series,
+  unit,
+  height = 200,
+  testId,
+}: {
+  title: string
+  description: string
+  days: readonly DashboardDailyCount[]
+  series: readonly { key: string; label: string }[]
+  unit: string
+  height?: number
+  testId?: string
+}) {
+  const titleId = React.useId()
+  const descId = React.useId()
+  const colors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"]
+  const config = Object.fromEntries(series.map((s, i) => [s.key, { label: s.label, color: colors[i % colors.length] }])) satisfies ChartConfig
+  const rows = days.map((d) => ({ label: d.label, fullLabel: d.fullLabel, ...d.values }))
+  const fmt = (v: unknown) => (typeof v === "number" ? `${v.toLocaleString("ja-JP")}${unit}` : "—")
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
+      <p id={titleId} className="sr-only">
+        {title}
+      </p>
+      <p id={descId} className="text-caption text-muted-foreground [word-break:auto-phrase]">
+        {description}
+      </p>
+      <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto w-full" style={{ height }}>
+        <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid {...chartStyles.grid} />
+          <XAxis dataKey="label" {...chartStyles.axis} />
+          <YAxis {...chartStyles.axis} width={40} allowDecimals={false} />
+          <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, payload) => (payload?.[0]?.payload as { fullLabel?: string } | undefined)?.fullLabel ?? ""} valueFormatter={(v) => fmt(v)} />} />
+          <ChartLegend content={<ChartLegendContent />} />
+          {series.map((s) => (
+            <Bar key={s.key} dataKey={s.key} fill={`var(--color-${s.key})`} radius={chartStyles.barRadius} {...chartAnimation} />
+          ))}
+        </BarChart>
+      </ChartContainer>
+      <ChartDetails>
+        <ChartDataTable<Record<string, unknown>>
+          caption={title}
+          data={days.map((d) => ({ day: d.fullLabel, state: d.inProgress ? "集計の途中" : "確定", ...d.values }))}
+          columns={[
+            { key: "day", label: "日" },
+            { key: "state", label: "状態" },
+            ...series.map((s) => ({ key: s.key, label: s.label, numeric: true, format: (v: unknown) => fmt(v) })),
+          ]}
+        />
+      </ChartDetails>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- 内訳の横棒
+
+type DashboardBreakdownItem = {
+  key: string
+  label: string
+  value: number | null
+  /** 補足（構成比、件数など） */
+  detail?: string
+  /** この区分の明細へ進む */
+  link?: DashboardLink & { label: string }
+}
+
+/**
+ * 内訳の横棒。棒は HTML で描き、行を選択のボタン（aria-pressed）にする（キーボードとタッチで選べる）。
+ * - 選んだ行は色で、選ばない行は灰色で示す。選択元の内訳は消さない（Cross-filtering は選択元に適用しない）。
+ * - 詳細へ進むリンクは、選択のボタンとは別の要素にする（1 回の操作で両方を実行しない）。
+ * - 値がない行は「データなし」と示し、0 の棒と区別する。負の値は棒を描かない（数値で示す）。
+ */
+function DashboardBreakdownList({
+  items,
+  format,
+  selected,
+  onSelect,
+  selectLabel,
+  testId,
+}: {
+  items: readonly DashboardBreakdownItem[]
+  format: MetricFormat
+  selected?: string | null
+  /** 指定すると、行を選んで同じ画面のほかの領域を絞り込める */
+  onSelect?: (item: DashboardBreakdownItem) => void
+  /** 選択のボタンの名前（「スタンダードで絞り込む」） */
+  selectLabel?: (item: DashboardBreakdownItem, selected: boolean) => string
+  testId?: string
+}) {
+  const top = Math.max(0, ...items.map((i) => i.value ?? 0))
+  return (
+    <ul className="flex flex-col gap-1" data-testid={testId}>
+      {items.map((item) => {
+        const pct = item.value === null || top <= 0 || item.value <= 0 ? 0 : (item.value / top) * 100
+        const isSelected = selected === item.key
+        const dim = selected != null && !isSelected
+        const bar = (
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 text-ui font-medium [word-break:auto-phrase]">{item.label}</span>
+              <span className="shrink-0 text-ui tabular-nums" data-slot="breakdown-value">
+                {item.value === null ? <span className="text-muted-foreground">データなし</span> : formatText(item.value, format)}
+              </span>
+            </span>
+            <span aria-hidden="true" className="block h-2 w-full rounded-full bg-muted">
+              <span className={cn("block h-full rounded-full transition-[background-color] duration-(--duration-fast)", dim ? "bg-border-strong" : "bg-chart-1")} style={{ width: `${pct}%` }} />
+            </span>
+            {item.detail && <span className="text-caption text-muted-foreground tabular-nums">{item.detail}</span>}
+          </span>
+        )
+        return (
+          <li key={item.key} data-key={item.key} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+            {onSelect ? (
+              <button
+                type="button"
+                aria-pressed={isSelected}
+                aria-label={selectLabel?.(item, isSelected)}
+                onClick={() => onSelect(item)}
+                className={cn(
+                  "-mx-2 flex min-h-12 min-w-0 flex-[1_1_16rem] cursor-pointer rounded-md px-2 py-2 text-left outline-none transition-[background-color] duration-(--duration-fast)",
+                  "hover:bg-muted focus-visible:focus-ring aria-pressed:bg-accent"
+                )}
+              >
+                {bar}
+              </button>
+            ) : (
+              <div className="flex min-w-0 flex-[1_1_16rem] py-2">{bar}</div>
+            )}
+            {item.link && (
+              <DrillDownLink origin={`${testId ?? "breakdown"}:${item.key}`} href={item.link.href} onClick={item.link.onClick} className="text-caption">
+                {item.link.label}
+              </DrillDownLink>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+export { ChartDetails, DashboardBreakdownList, DashboardDailyBars, DashboardTrendChart, formatText, regionErrorOf }
+export type { DashboardAction, DashboardBreakdownItem, DashboardDailyCount, DashboardLink, DashboardRegionData, DashboardTrendPoint }
