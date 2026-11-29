@@ -219,6 +219,28 @@ test.describe("Record Detail", () => {
     expect(await page.evaluate(() => window.__fdReference!.control.data().customers.find((c) => c.id === "cus_0002")!.status)).toBe("active")
   })
 
+  test("the deletion impact is fetched again each time the confirmation opens", async ({ page }) => {
+    await open(page, "#/pages-data-list")
+    const c = await customerWithoutContracts(page)
+    await open(page, `#/pages-record-detail?route=data.detail&customerId=${c.id}`)
+    await expect(page.getByTestId("record-detail-title")).toHaveText(c.name)
+    await page.getByTestId("record-detail-more").click()
+    await page.getByTestId("record-detail-delete").click()
+    await expect(page.getByRole("alertdialog")).toContainText("元に戻せません")
+    await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click()
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    // 2 回目：影響の取得を保留している間は、前回の影響で確認を開かない
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.deletion-impact"))
+    await page.getByTestId("record-detail-more").click()
+    await page.getByTestId("record-detail-delete").click()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBeGreaterThan(0)
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    await page.evaluate(() => window.__fdReference!.control.unhold("customers.deletion-impact"))
+    await page.evaluate(() => window.__fdReference!.control.release({}))
+    await expect(page.getByRole("alertdialog")).toContainText("元に戻せません")
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("customers.deletion-impact").length)).toBe(2)
+  })
+
   test("deleting shows the impact, cannot be undone, and returns to the list", async ({ page }) => {
     await open(page, "#/pages-data-list")
     const c = await customerWithoutContracts(page)

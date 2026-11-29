@@ -104,10 +104,39 @@ function RecordEditBody(props: RecordEditProps) {
   React.useEffect(() => {
     if (!first && latest && viewing) setFirst(latest)
   }, [first, latest, viewing])
-  const missing = viewing && detail.status === "ready" && detail.data === null
-  // サーバーが閲覧を確定した失敗で拒否し、内容を捨てた（認可の取得より先にサーバーが拒否した場合を含む）：フォームを外し、内容を表示しない
-  const refused = viewing && detail.status === "error" && detail.data === undefined && first !== null
-  const showName = viewing && first !== null && !refused
+  // 閲覧できなくなった（サーバーが権限、認証、見つからないで拒否した。または対象がない）：フォームを外し、内容と入力を表示しない。
+  // 判定は失敗の種類で行い（通信の一時的な失敗では外さない）、次に取得に成功するまで解除しない（取得し直しの間に、最初の内容で
+  // フォームを作り直さない）。取得に成功したら、その内容でフォームを作り直す
+  const discard = props.discardOnError ?? defaultDiscardOnError
+  const refusedNow = viewing && detail.status === "error" && detail.data === undefined && discard(detail.error)
+  const missingNow = viewing && detail.status === "ready" && detail.data === null
+  const [blocked, setBlocked] = React.useState<"refused" | "missing" | null>(null)
+  React.useEffect(() => {
+    if (refusedNow) setBlocked("refused")
+    else if (missingNow) setBlocked("missing")
+    else if (blocked && viewing && detail.status === "ready" && latest) {
+      setBlocked(null)
+      setFirst(latest)
+    }
+  }, [refusedNow, missingNow, blocked, viewing, detail.status, latest])
+  const missing = missingNow || (blocked === "missing" && viewing)
+  const refused = !missing && (refusedNow || (blocked === "refused" && viewing))
+  // 通信の一時的な失敗：入力を残し、フォームの上に理由と再試行を示す
+  const temporaryFailure = viewing && !refused && !missing && first !== null && detail.status === "error"
+  // フォームの保存の状態（外すときの文を、保存の結果に合わせる）
+  const [formState, setFormState] = React.useState<{ unknown: boolean; submitting: boolean }>({ unknown: false, submitting: false })
+  const unsettled = formState.unknown || formState.submitting
+  const showName = viewing && first !== null && !refused && !missing
+  // フォームを外したときは、知らせの見出しへフォーカスを移す（入力欄にあったフォーカスを <body> に落とさない）
+  const blockedRef = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (!(refused || missing)) return
+    const active = document.activeElement
+    if (!active || active === document.body || !active.isConnected) blockedRef.current?.focus()
+  }, [refused, missing])
+  const lostText = unsettled
+    ? "保存されたかを確かめられていません。閲覧できなくなったため、入力した内容と保存の結果は表示しません。"
+    : "入力した内容は保存されていません。"
 
   return (
     <PageLayout width="focused" data-testid="record-edit">
@@ -132,11 +161,12 @@ function RecordEditBody(props: RecordEditProps) {
       {viewAccess === "denied" ? (
         <AccessState kind="forbidden" headingLevel={2} description="顧客を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid="record-edit-forbidden" />
       ) : missing ? (
+        <div ref={blockedRef} tabIndex={-1} className="outline-none">
         <AccessState
           kind="not-found"
           headingLevel={2}
           title="顧客が見つかりません"
-          description="削除されたか、閲覧できない顧客です。入力した内容は保存されていません。"
+          description={`削除されたか、閲覧できない顧客です。${lostText}`}
           actions={
             <Button variant="secondary" nativeButton={false} render={<a href={listLink.href} onClick={listLink.onClick} />}>
               顧客の一覧へ
@@ -144,12 +174,14 @@ function RecordEditBody(props: RecordEditProps) {
           }
           data-testid="record-edit-missing"
         />
+        </div>
       ) : refused ? (
+        <div ref={blockedRef} tabIndex={-1} className="outline-none">
         <AccessState
           kind="forbidden"
           headingLevel={2}
           title="この顧客を表示できません"
-          description="閲覧する権限がなくなったか、顧客を表示できなくなりました。入力した内容は保存されていません。"
+          description={`閲覧する権限がなくなったか、顧客を表示できなくなりました。${lostText}`}
           actions={
             <Button variant="secondary" nativeButton={false} render={<a href={listLink.href} onClick={listLink.onClick} />}>
               顧客の一覧へ
@@ -157,11 +189,17 @@ function RecordEditBody(props: RecordEditProps) {
           }
           data-testid="record-edit-refused"
         />
+        </div>
       ) : viewing && detail.status === "error" && !first ? (
         <DataRegionError title="顧客の情報を取得できませんでした" onRetry={reload} data-testid="record-edit-error" />
       ) : first ? (
         // 閲覧の権限を失った場合だけ作り直す（入力を表示しない）。認可の再確認や、編集の権限の変更では作り直さない
-        <EditForm key={`${scopeKey}:${first.id}`} {...props} record={first} latest={viewing ? latest : null} hidden={!viewing} reloadLatest={reload} latestFailed={viewing && (detail.status === "error" || detail.refreshFailed)} />
+        <>
+          {temporaryFailure && (
+            <DataRegionError variant="warning" title="最新の内容を取得できませんでした" description="入力した内容は残っています。保存すると、サーバーがほかの人の変更を確かめます。" onRetry={reload} data-testid="record-edit-refresh-failed" />
+          )}
+          <EditForm key={`${scopeKey}:${first.id}`} {...props} record={first} latest={viewing ? latest : null} hidden={!viewing} reloadLatest={reload} latestFailed={viewing && (detail.status === "error" || detail.refreshFailed)} onStateChange={setFormState} />
+        </>
       ) : viewAccess === "pending" ? (
         <AccessPending status={props.access.status} />
       ) : (
@@ -190,8 +228,8 @@ const fieldKeys: (keyof CustomerValues)[] = ["name", "region", "ownerId", "conta
 const fieldLabels: Record<keyof CustomerValues, string> = { name: "会社名", region: "地域", ownerId: "担当者", contactName: "連絡先の氏名", email: "メールアドレス", phone: "電話番号", note: "メモ" }
 const same = (a: unknown, b: unknown) => String(a ?? "").trim() === String(b ?? "").trim()
 
-function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: CustomerRecord | null; hidden: boolean; reloadLatest: () => void; latestFailed: boolean }) {
-  const { scopeKey, record, latest, hidden, reloadLatest, latestFailed, regionOptions, ownerOptions, ownerOptionsFailed, checkName, suggestRegion, save: saveRecord, confirmUnknown, conflictResolution = "none", onSaved, onCancel } = props
+function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: CustomerRecord | null; hidden: boolean; reloadLatest: () => void; latestFailed: boolean; onStateChange: (state: { unknown: boolean; submitting: boolean }) => void }) {
+  const { scopeKey, record, latest, hidden, reloadLatest, latestFailed, onStateChange, regionOptions, ownerOptions, ownerOptionsFailed, checkName, suggestRegion, save: saveRecord, confirmUnknown, conflictResolution = "none", onSaved, onCancel } = props
   const { toast } = useToast()
   const edit = permitOf(props, "edit")
   const fields = React.useMemo(() => customerFormFields(checkName), [checkName])
@@ -204,6 +242,9 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
   const [notice, setNotice] = React.useState<string | null>(null)
   const [checking, setChecking] = React.useState(false)
   const unknown = form.status === "unknown"
+  React.useEffect(() => {
+    onStateChange({ unknown, submitting: form.submitting })
+  }, [unknown, form.submitting, onStateChange])
   // 照会で保存を確かめたが、内容を受け取れなかった：取得し直した内容の版を、次の保存の基準にする
   const rebase = React.useRef(false)
   React.useEffect(() => {

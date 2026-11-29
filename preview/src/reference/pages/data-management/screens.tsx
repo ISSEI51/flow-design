@@ -87,6 +87,7 @@ function DataListScreen({ params, backend, router, scope, createInSheet = false 
         regionOptions={regionOptions}
         planOptions={planOptions}
         ownerOptions={owners.options}
+        ownerOptionsFailed={owners.failed}
         openId={open}
         onOpenChange={onOpenChange}
         onOpenRecord={(id) => navigate(destination("data.detail", { customerId: id }))}

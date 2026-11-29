@@ -60,7 +60,7 @@
 
 ## 製品の責務と接続の契約
 
-`fetchDetail`、`save`（`expectedVersion` を照合する。競合の `current` は閲覧できる場合だけ）、`confirmUnknown`、`checkName`（対象を除いて確かめる）、`conflictResolution`、`listLink`、`detailLink`、`onSaved`、`onCancel`、`refreshKey`、認可の入力。
+`fetchDetail`、`save`（`expectedVersion` を照合する。競合の `current` は閲覧できる場合だけ）、`confirmUnknown`、`checkName`（対象を除いて確かめる）、`conflictResolution`、`listLink`、`detailLink`、`onSaved`、`onCancel`、`refreshKey`、認可の入力。取得し直しの失敗のうち前の内容を捨てるものは `discardOnError` で判定する（省略すると `defaultDiscardOnError`：例外の `status` が 401、403、404。製品の例外の形が異なる場合は必ず渡す）。
 
 ## 検品の例
 

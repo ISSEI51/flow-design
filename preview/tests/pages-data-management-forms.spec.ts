@@ -254,6 +254,55 @@ test.describe("Record Edit", () => {
     await expect(page.getByTestId("record-edit-refused")).toBeVisible()
     await expect(page.locator("#record-edit-note")).toHaveCount(0)
     await expect(page.getByText(name)).toHaveCount(0)
+    await expect(page.getByTestId("record-edit-refused")).toContainText("入力した内容は保存されていません")
+    // 外したフォームの未保存の変更の確認は残らない（移動しても確認を出さない）
+    await page.getByTestId("record-edit-refused").getByText("顧客の一覧へ").click()
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    await expect(page.getByTestId("data-list")).toBeVisible()
+  })
+
+  test("after a refusal, refetching does not show the first values again until a fetch succeeds", async ({ page }) => {
+    await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0077")
+    await ready(page)
+    const name = await page.locator("#record-edit-name").inputValue()
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.get", "forbidden"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "拒否" }))
+    await expect(page.getByTestId("record-edit-refused")).toBeVisible()
+    // 取得し直しを保留している間（読み込み中）も、最初の内容でフォームを作り直さない
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.get"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "別の顧客の変更" }))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBeGreaterThan(0)
+    await expect(page.getByTestId("record-edit-refused")).toBeVisible()
+    await expect(page.locator("#record-edit-name")).toHaveCount(0)
+    await expect(page.getByText(name)).toHaveCount(0)
+    await page.evaluate(() => window.__fdReference!.control.unhold("customers.get"))
+    await page.evaluate(() => window.__fdReference!.control.release({}))
+    await expect(page.getByTestId("record-edit-refused")).toBeVisible()
+  })
+
+  test("a temporary failure right after an authorization change keeps the input and offers a retry", async ({ page }) => {
+    await open(page, EDIT)
+    await ready(page)
+    await page.locator("#record-edit-note").fill("一時的な失敗の前の入力")
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.get", "unavailable"))
+    await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["customers.view", "contracts.view"]))
+    await expect(page.getByTestId("record-edit-refresh-failed")).toBeVisible()
+    await expect(page.getByTestId("record-edit-refused")).toHaveCount(0)
+    await expect(page.locator("#record-edit-note")).toHaveValue("一時的な失敗の前の入力")
+    await expect(page.getByTestId("record-edit-blocked")).toContainText("顧客を編集")
+  })
+
+  test("a refusal while the result of a save is unknown does not claim that nothing was saved", async ({ page }) => {
+    await open(page, EDIT)
+    await ready(page)
+    await page.locator("#record-edit-note").fill("結果不明の後の拒否")
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.update", "network-after"))
+    await submit(page, "record-edit").click()
+    await expect(page.getByTestId("record-edit-check")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.get", "forbidden"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "別の変更" }))
+    await expect(page.getByTestId("record-edit-refused")).toContainText("保存されたかを確かめられていません")
+    await expect(page.getByTestId("record-edit-refused")).not.toContainText("入力した内容は保存されていません")
   })
 
   test("an unknown save is checked before saving again", async ({ page }) => {
