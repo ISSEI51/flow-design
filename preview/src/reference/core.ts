@@ -97,8 +97,10 @@ export type ReferenceEvent =
   /** 業務データが変わった。変わった記録の ID は含めない（閲覧できない記録の ID を、知らせから読み取れないようにする） */
   | { type: "data"; workspaceId: WorkspaceId; entity: DataEntity; origin: "request" | "external" | "job" }
   /** 通知が作られた（内容は含めない。notifications.subscribe か notifications.list で受け取る） */
-  | { type: "notification"; workspaceId: WorkspaceId; userId: UserId; id: string }
-  | { type: "job"; workspaceId: WorkspaceId; jobId: string }
+  /** 通知が作られた。宛先と通知の ID は含めない（内容は、api.notifications.subscribe で、宛先のセッションにだけ届く） */
+  | { type: "notification"; workspaceId: WorkspaceId }
+  /** ジョブの状態が変わった。ジョブの ID は含めない（ジョブを閲覧できない利用者の画面にも届くため） */
+  | { type: "job"; workspaceId: WorkspaceId }
   /** サービスの状態、接続の状態が変わった */
   | { type: "system" }
   /** データを初期の状態に戻した（検証用の操作） */
@@ -345,7 +347,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     return true
   }
 
-  const unverifiable = () => new ReferenceRequestError("unverifiable", "この操作は処理されていますが、現在の権限では、結果を確認できません。", { rule: "applied-result-unavailable" })
+  const unverifiable = () => new ReferenceRequestError("unverifiable", "この操作は処理されていますが、現在のログインの状態と権限では、結果を確認できません。", { rule: "applied-result-unavailable" })
 
   function recordOperation(meta: MutationMeta, scope: { userId: UserId; workspaceId: WorkspaceId | null }, fingerprint: string, guard: Guard, result: MutationResult<unknown> | BatchResult, auth: Authorized | null = null) {
     // 処理済み（applied）の記録は、後から届いた拒否（セッションの失効、権限の変更の後の再送信など）で上書きしない。
@@ -665,7 +667,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
       groupKey: input.groupKey ?? null,
     }
     state.data.notifications.push(record)
-    emit({ type: "notification", workspaceId: record.workspaceId, userId: record.userId, id: record.id })
+    emit({ type: "notification", workspaceId: record.workspaceId })
     for (const sub of [...state.subscriptions]) {
       // 購読したセッションが有効な間だけ届ける（ログアウト、別の利用者への切り替えの後は届けない）
       if (sub.userId !== record.userId || sub.workspaceId !== record.workspaceId) continue

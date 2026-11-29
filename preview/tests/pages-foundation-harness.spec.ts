@@ -197,6 +197,42 @@ test.describe("list records and arrival", () => {
     await page.keyboard.press("Tab")
     await expect(page.getByTestId("harness-input")).toBeFocused()
     await expect(page.getByRole("main")).not.toHaveAttribute("tabindex")
+    // 戻る：枠は、スクロールもフォーカスも動かさない（ブラウザが位置を戻す。位置とフォーカスの復元は、画面が行う）
+    await page.goBack()
+    await expect(page.getByTestId("harness-list")).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
+    await expect(page.getByRole("main")).not.toBeFocused()
+  })
+
+  test("replacing parameters of the shown screen moves neither the scroll position nor the focus", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await open(page)
+    // 一覧（縦に長い画面）の下の端までスクロールし、そこにフォーカスを置いた状態で、条件を URL に反映する
+    const bottom = page.getByTestId("harness-open-edit-bottom")
+    await bottom.focus()
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
+    const at = await page.evaluate(() => window.scrollY)
+    await page.getByTestId("harness-sync-url").dispatchEvent("click")
+    await expect(page.getByTestId("harness-list")).toHaveAttribute("data-param-status", "all")
+    await expect(bottom).toBeFocused()
+    expect(await page.evaluate(() => window.scrollY)).toBe(at)
+  })
+
+  test("an operation in the verification panel does not scroll the page away from the panel", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await open(page)
+    await page.getByTestId("reference-verify").locator("summary").click()
+    const select = page.getByTestId("reference-verify-workspace")
+    await select.scrollIntoViewIfNeeded()
+    await select.focus()
+    const before = await page.evaluate(() => window.scrollY)
+    expect(before).toBeGreaterThan(200)
+    // 組織を切り替える（内容は作り直される）。パネルを操作しているため、ページを先頭へ動かさない。フォーカスも奪わない
+    await select.selectOption("ws_kyushu")
+    await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
+    await expect(select).toBeFocused()
+    await expect(select).toBeInViewport()
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
   })
 
   test("a record written in another scope is not restored", async ({ page }) => {
@@ -249,6 +285,9 @@ test.describe("unsaved changes", () => {
     await dialog(page).getByRole("button", { name: "変更を破棄" }).click()
     await expect(page.getByTestId("harness-list")).toBeVisible()
     expect(hashOf(page)).toBe(`${BASE}?route=data.list`)
+    // 確認のダイアログが閉じた後、フォーカスを body に残さない（押したリンクも、ダイアログのボタンも、なくなっている）
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(page.getByRole("main")).toBeFocused()
   })
 
   test("browser back is undone until the user decides, then resumed", async ({ page }) => {
@@ -291,6 +330,9 @@ test.describe("unsaved changes", () => {
     await dialog(page).getByRole("button", { name: "変更を破棄" }).click()
     await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
     await expect(page.getByTestId("harness-input")).toHaveValue("")
+    // 確認を通った切り替えの後も、フォーカスを body に残さない
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(page.getByRole("main")).toBeFocused()
   })
 
   test("an organization change from elsewhere cancels a pending confirmation instead of moving to the old destination", async ({ page }) => {
@@ -347,7 +389,7 @@ test.describe("session and scope protection", () => {
     await expect(dialog(page)).toHaveCount(0)
     await expect.poll(() => hashOf(page)).toBe(`${BASE}?route=data.list`)
     // 何が起きたかを、知らせる（検証用の表示）。次の移動で消える
-    await expect(page.getByTestId("reference-frame-status")).toHaveText("別の利用者がログインしたため、最初の画面を表示しました。")
+    await expect(page.getByTestId("reference-frame-status")).toHaveText("検証用の表示：別の利用者がログインしたため、最初の画面を表示しました。")
     await page.getByTestId("harness-open-detail").click()
     await expect(page.getByTestId("harness-detail")).toBeVisible()
     await expect(page.getByTestId("reference-frame-status")).toHaveText("")
@@ -417,15 +459,30 @@ test.describe("session and scope protection", () => {
   test("signing out is not treated as an expired session: no re-authentication screen and no return destination", async ({ page }) => {
     await openEdit(page)
     await page.evaluate(() => window.__fdReference!.api.auth.signOut())
-    // 利用者が自分でログアウトした：再認証の画面（有効期限が切れました）を出さない。ログインの画面を、理由つきで表示する
+    // 利用者が自分でログアウトした：再認証の画面（有効期限が切れました）を出さない。ログインの画面の移動先へ移る。
+    // 復帰先を付けず、URL にも、前の画面の移動先を残さない
     const signIn = page.getByTestId("harness-sign-in")
     await expect(signIn).toHaveAttribute("data-reason", "signed-out")
     await expect(signIn).toHaveAttribute("data-return-to", "")
+    await expect(signIn).toHaveAttribute("data-replaced-from", "")
+    await expect.poll(() => hashOf(page)).toBe(`${BASE}?route=auth.sign-in&reason=signed-out`)
     await expect(page.getByTestId("harness-reauth")).toHaveCount(0)
     await expect(page.getByTestId("harness-edit")).toHaveCount(0)
+    // 同じ利用者がログインしても、前の画面（編集）には戻らない（ログインの後の移動は、ログインの画面が決める）
+    await page.getByTestId("harness-sign-in-submit").click()
+    await expect(signIn).toHaveAttribute("data-signed-in", "yes")
+    await expect(page.getByTestId("harness-edit")).toHaveCount(0)
+    expect(hashOf(page)).toBe(`${BASE}?route=auth.sign-in&reason=signed-out`)
+    // ログアウトの後に、保護された URL を開いた場合は、ログインしていない状態として、復帰先つきで置き換える
+    await page.evaluate(() => window.__fdReference!.api.auth.signOut())
+    await expect(signIn).toHaveAttribute("data-signed-in", "no")
+    await page.evaluate((hash) => (window.location.hash = hash), `${BASE}?route=data.detail&customerId=cus_0002`.slice(1))
+    await expect(signIn).toHaveAttribute("data-replaced-from", "data.detail")
+    await expect(signIn).toHaveAttribute("data-return-to", "route=data.detail&customerId=cus_0002")
+    await expect(signIn).toHaveAttribute("data-reason", "")
     // 失効の場合は、再認証の画面
     await page.getByTestId("harness-sign-in-submit").click()
-    await expect(page.getByTestId("harness-edit")).toBeVisible()
+    await expect(page.getByTestId("harness-detail")).toBeVisible()
     await page.evaluate(() => window.__fdReference!.control.expireSession())
     await expect(page.getByTestId("harness-reauth")).toBeVisible()
   })
@@ -485,7 +542,7 @@ test.describe("session and scope protection", () => {
     await expect(page.getByTestId("harness-setup")).toBeVisible()
     await expect(page.getByTestId("harness-setup")).toHaveAttribute("data-replaced-from", "data.list")
     await expect(page.getByTestId("reference-workspace-lost")).toHaveCount(0)
-    await expect(page.getByTestId("reference-frame-status")).toHaveText("利用できる組織がなくなりました（所属が解除されたか、利用が停止されています）。")
+    await expect(page.getByTestId("reference-frame-status")).toHaveText("検証用の表示：利用できる組織がなくなりました（所属が解除されたか、利用が停止されています）。")
   })
 
   test("a user without an organization gets the setup screen in place of the destination, then the destination after the setup", async ({ page }) => {
@@ -512,6 +569,8 @@ test.describe("session and scope protection", () => {
     await page.getByTestId("harness-setup-stay").click()
     await expect(setup).toHaveAttribute("data-replaced-from", "")
     await expect(setup).toHaveAttribute("data-instance", instance!)
+    // 押したボタンはなくなる。画面が、続ける工程の見出しへフォーカスを移す
+    await expect(page.getByRole("heading", { level: 1, name: "検品用の初回のセットアップ" })).toBeFocused()
     expect(hashOf(page)).toBe(`${BASE}?route=auth.initial-setup`)
     // 組織を作成しても、画面は外れない（後の工程を続けられる）
     await page.getByTestId("harness-setup-create").click()

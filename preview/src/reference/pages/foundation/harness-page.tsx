@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { useUnsavedChanges } from "@/patterns/unsaved-changes"
@@ -219,15 +219,23 @@ function SignInScreen({ backend, session, replacedFrom, params }: ReferencePageC
 /** 初回のセットアップ（session）。組織を作成しても、同じ画面のまま、後の工程を続けられる */
 function SetupScreen({ backend, router, session, scope, replacedFrom }: ReferencePageContext<"auth.initial-setup">) {
   const [instance] = useState(() => ++instances)
+  const heading = useRef<HTMLHeadingElement>(null)
   const create = () => {
     if (session) void backend.api.onboarding.createWorkspace({ userId: session.userId, name: "検品用の組織" }, { operationId: createOperationId() })
   }
   return (
     <div className={page} data-testid="harness-setup" data-instance={instance} data-workspace={scope?.workspaceId ?? ""} data-replaced-from={replacedFrom?.route ?? ""}>
-      <h1 className="text-section">検品用の初回のセットアップ</h1>
-      {/* 枠が置き換えて表示している場合に、組織の作成の後の工程を続けるには、先に、初回のセットアップの移動先へ移る */}
+      <h1 ref={heading} tabIndex={-1} className="text-section outline-none">
+        検品用の初回のセットアップ
+      </h1>
+      {/* 枠が置き換えて表示している場合に、組織の作成の後の工程を続けるには、先に、初回のセットアップの移動先へ移る。
+          押したボタンはなくなるため（画面は作り直されない）、画面が、続ける工程の見出しへフォーカスを移す */}
       {replacedFrom && (
-        <Button variant="outline" onClick={() => router.navigate(destination("auth.initial-setup"), { replace: true })} data-testid="harness-setup-stay">
+        <Button
+          variant="outline"
+          onClick={() => router.navigate(destination("auth.initial-setup"), { replace: true, onNavigated: () => heading.current?.focus() })}
+          data-testid="harness-setup-stay"
+        >
           セットアップを続ける
         </Button>
       )}

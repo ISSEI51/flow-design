@@ -4,6 +4,7 @@ import {
   decideRoute,
   destination,
   destinationForTarget,
+  destinationIdentity,
   pageGroupLabels,
   parseDestination,
   parseHref,
@@ -18,6 +19,7 @@ import {
   signInDestination,
   startDestination,
   toHref,
+  toReferenceGranularity,
   allPermissionIds,
   type ReferenceDestination,
   type ReferenceRouteId,
@@ -115,6 +117,9 @@ test.describe("route contract", () => {
       destination("auth.sign-up", { invitation: "inv-0123456789abcdef" }),
       destination("admin.roles", { roleId: "rol_hq_lead", mode: "edit" }),
       destination("admin.members", { statuses: ["invited", "expired"], open: "mem_0003" }),
+      // 一覧と明細の表の、並び順、ページ、開いている項目
+      destination("admin.members", { roleIds: ["rol_hq_member"], sort: "joinedAt", desc: true, page: 2, size: 50 }),
+      destination("analytics.drill-down", { metric: "mrr", from: "2026-10-01", to: "2026-10-31", sort: "amount", desc: true, page: 1, size: 100, open: "cus_0012" }),
       destination("settings.notifications", { item: "business.email" }),
     ]
     for (const dest of cases) {
@@ -143,6 +148,44 @@ test.describe("route contract", () => {
     // 別のプレビューのページのハッシュは、移動先として解釈しない
     expect(parseHref("reference-app", "#/pages-data-list?route=data.list")).toBeNull()
     expect(parseHref("reference-app", "#/reference-app")).toBeNull()
+  })
+
+  test("sort keys of the routes are the sort keys of the mock services; other values are not written or read", () => {
+    // 模擬の API の並び順のキー（MemberListQuery、MetricDetailQuery）と同じ値だけを受け付ける
+    for (const key of ["name", "role", "status", "joinedAt"] as const) {
+      expect(parseDestination(serializeDestination(destination("admin.members", { sort: key })))).toEqual(destination("admin.members", { sort: key }))
+    }
+    for (const key of ["customerName", "amount", "date"] as const) {
+      const dest = destination("analytics.drill-down", { metric: "mrr", from: "2026-10-01", to: "2026-10-31", sort: key })
+      expect(parseDestination(serializeDestination(dest))).toEqual(dest)
+    }
+    expect(parseDestination("route=admin.members&sort=email&page=100001&size=0&desc=1")).toEqual({ route: "admin.members", params: { desc: true } })
+    const bad = { route: "admin.members", params: { sort: "email", page: 100_001, size: 0 } } as unknown as ReferenceDestination
+    expect(serializeDestination(bad)).toBe("route=admin.members")
+    expect(parseDestination("route=analytics.drill-down&metric=mrr&from=2026-10-01&to=2026-10-31&sort=name&search=sato")).toEqual({ route: "analytics.drill-down", params: { metric: "mrr", from: "2026-10-01", to: "2026-10-31" } })
+  })
+
+  test("list values are written without duplicates, so a destination survives the URL unchanged", () => {
+    const dest = destination("data.list", { regions: ["kanto", "kanto", "kinki"], ownerIds: ["usr_sato", "usr_sato"] })
+    expect(serializeDestination(dest)).toBe("route=data.list&regions=kanto%2Ckinki&ownerIds=usr_sato")
+    expect(parseDestination(serializeDestination(dest))).toEqual(destination("data.list", { regions: ["kanto", "kinki"], ownerIds: ["usr_sato"] }))
+    // 区切りの文字を含む値は、一覧の値にできない（書き出さない）
+    expect(serializeDestination(destination("analytics.drill-down", { metric: "mrr", from: "2026-10-01", to: "2026-10-31", members: ["usr_sato", "a,b"] }))).toBe("route=analytics.drill-down&metric=mrr&from=2026-10-01&to=2026-10-31&members=usr_sato")
+  })
+
+  test("the identity of a destination is its required parameters", () => {
+    // 対象（必須の項目）が同じ移動先は、同じ画面の条件の変更。異なる移動先は、別の画面
+    expect(destinationIdentity(destination("data.list", { status: "all" }))).toBe("")
+    expect(destinationIdentity(destination("data.detail", { customerId: "cus_0002", tab: "contracts" }))).toBe("customerId=cus_0002")
+    expect(destinationIdentity(destination("data.detail", { customerId: "cus_0002" }))).toBe(destinationIdentity(destination("data.detail", { customerId: "cus_0002", tab: "activity" })))
+    expect(destinationIdentity(destination("data.edit", { customerId: "cus_0003" }))).not.toBe(destinationIdentity(destination("data.edit", { customerId: "cus_0002" })))
+    expect(destinationIdentity(destination("analytics.drill-down", { metric: "mrr", from: "2026-10-01", to: "2026-10-31", sort: "amount" }))).toBe("metric=mrr&from=2026-10-01&to=2026-10-31")
+    expect(destinationIdentity(destination("admin.roles", { roleId: "rol_hq_member", mode: "edit" }))).toBe("")
+  })
+
+  test("a granularity chosen by the registry is mapped to one the mock services offer", () => {
+    expect(toReferenceGranularity("hour")).toBe("day")
+    for (const g of referenceGranularities) expect(toReferenceGranularity(g)).toBe(g)
   })
 
   test("only values the parser accepts are written to the URL", () => {

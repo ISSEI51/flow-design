@@ -234,7 +234,7 @@ export function createReferenceBackend(options: ReferenceBackendOptions = {}) {
         job.succeeded = job.total - job.failed
       }
       core.bumpData(job.workspaceId, "job", [job.id], "external")
-      core.emit({ type: "job", workspaceId: job.workspaceId, jobId })
+      core.emit({ type: "job", workspaceId: job.workspaceId })
       if (!finished && state !== "unknown") jobService.resume()
     },
     /** 取り込みの検証用の設定（行ごとの結果、結果が不明の行の実際の処理、応答の完全性） */

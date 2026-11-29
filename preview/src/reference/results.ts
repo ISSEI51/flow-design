@@ -82,8 +82,10 @@ export function summarizeItems(items: readonly ItemResult[]): BatchSummary {
 export const isRejected = (r: { outcome: string }): r is Rejection => r.outcome === "rejected"
 
 /**
- * unverifiable：前に処理した要求の再送信に、現在の認可では、そのときの結果を返せない（権限を失った、閲覧の範囲が変わった）。
- * 処理されていないという意味ではない（outcome は unknown）。画面は、結果が不明の状態を保ち、照会するか、取得し直す
+ * unverifiable：前に処理した要求の再送信に、現在のセッションと認可では、そのときの結果を返せない
+ * （セッションを失った、別の利用者のセッション、権限を失った、権限が変わった、閲覧の範囲が変わった）。
+ * 処理されていないという意味ではない（outcome は unknown）。その operationId の要求が処理済みであることだけを示し、
+ * 送り直した内容が処理されたことは示さない。画面は、結果が不明の状態を保ち、ログインし直して照会するか、取得し直す
  */
 export type RequestErrorCode = "unauthenticated" | "forbidden" | "not-found" | "conflict" | "invalid" | "unavailable" | "unverifiable" | "failed"
 

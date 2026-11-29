@@ -1832,4 +1832,57 @@ test.describe("third review regressions", () => {
     expect(JSON.stringify(events)).not.toContain(restricted.id)
     expect(events[0]).toEqual({ type: "data", workspaceId: WORKSPACE_HQ, entity: "customer", origin: "request" })
   })
+
+  test("after the session was lost, a resend with another password is unverifiable; the applied status says only that the first request was processed", async () => {
+    const b = as("usr_sato")
+    const id = op()
+    b.control.failNext("auth.change-password", "network-after")
+    await errorOf(b.api.auth.changePassword({ userId: "usr_sato", newPassword: "first-pass-2026" }, id))
+    b.control.expireSession()
+    // セッションを失っている間は、内容（パスワード）が同じかどうかを答えない（どちらも unverifiable）
+    for (const newPassword of ["first-pass-2026", "second-pass-2026"]) {
+      const error = await errorOf(b.api.auth.changePassword({ userId: "usr_sato", newPassword }, id))
+      expect(error).toMatchObject({ code: "unverifiable", outcome: "unknown" })
+      expect((error as Error).message).not.toContain("pass-2026")
+    }
+    // ログインし直した後の照会の applied は、その operationId の要求（最初のパスワード）が処理されたことだけを示す。
+    // 別のパスワードで送り直した要求は、処理されていない。内容を変えた要求には、新しい operationId を使う
+    b.control.signInAs("usr_sato")
+    expect(await b.api.operations.status({ userId: "usr_sato" }, id.operationId)).toMatchObject({ state: "applied" })
+    expect(b.control.data().credentials["hanako.sato@example.com"].password).toBe("first-pass-2026")
+    expect(await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "second-pass-2026" }, id)).toMatchObject({ outcome: "rejected", code: "operation-id-reused" })
+    expect(await b.api.auth.changePassword({ userId: "usr_sato", newPassword: "second-pass-2026" }, op())).toMatchObject({ outcome: "succeeded", replayed: false })
+    expect(b.control.data().credentials["hanako.sato@example.com"].password).toBe("second-pass-2026")
+  })
+
+  test("removing a member leaves the same event text and the same notices whether or not the member owned restricted customers", async () => {
+    // 伊藤が、閲覧を限った顧客だけを担当している場合と、顧客を担当していない場合を比べる
+    const run = async (keep: "restricted-only" | "none") => {
+      const b = as("usr_tanaka")
+      const data = b.control.data()
+      const viewer = data.roles.find((r) => r.id === "rol_hq_viewer")!
+      b.control.setRolePermissions("rol_hq_viewer", [...viewer.permissions, "members.manage"])
+      for (const c of data.customers.filter((x) => x.workspaceId === WORKSPACE_HQ && x.ownerId === "usr_ito")) {
+        if (keep === "none" || !c.restricted) b.control.updateCustomer(c.id, { ownerId: null })
+      }
+      const owned = b.control.data().customers.filter((c) => c.workspaceId === WORKSPACE_HQ && c.ownerId === "usr_ito")
+      const ito = b.control.data().members.find((m) => m.userId === "usr_ito" && m.workspaceId === WORKSPACE_HQ)!
+      const notices: string[] = []
+      b.subscribe((e) => {
+        if (e.type === "data") notices.push(e.entity)
+      })
+      const version = b.control.data().dataVersions[WORKSPACE_HQ]
+      const impact = await b.api.members.impact(tanaka, ito.id)
+      const removed = unwrap(await b.api.members.remove(tanaka, { memberId: ito.id, expectedVersion: ito.version }, op()))
+      const event = b.control.data().events.find((e) => e.type === "member.removed")!
+      return { owned: owned.length, impact: impact.ownedCustomers, removed: removed.unassignedCustomers, summary: event.summary, notices, versions: b.control.data().dataVersions[WORKSPACE_HQ] - version }
+    }
+    const restrictedOnly = await run("restricted-only")
+    const none = await run("none")
+    expect(restrictedOnly.owned).toBeGreaterThan(0)
+    expect(none.owned).toBe(0)
+    // 田中（閲覧を限った顧客を閲覧できない）に見えるものは、どちらの場合も同じ
+    expect({ ...restrictedOnly, owned: 0 }).toEqual(none)
+    expect(none).toMatchObject({ impact: 0, removed: 0, notices: ["member", "customer"], versions: 2 })
+  })
 })

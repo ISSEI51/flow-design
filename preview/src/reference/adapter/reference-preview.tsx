@@ -18,7 +18,7 @@ import { VerificationPanel } from "./verification-panel"
 // - 独立した模擬のバックエンドのインスタンスを作る（ほかのプレビューと状態を共有しない）。検品のために window.__fdReference に置く。
 // - 未保存の変更の確認（UnsavedChangesProvider）と、型付きの移動先のルーターを用意する。
 // - 現在の利用者と組織（scope）を決め、変わったら画面を作り直す（key）。認可の版は key に含めない。
-//   画面は、スコープ、route、履歴の項目ごとに作り直す。
+//   画面は、スコープ、route、対象（必須の項目）、履歴の項目ごとに作り直す。
 // - 接続していない移動先は、検証用の表示（UnconnectedDestination）にする。無反応のボタンと、架空の画面を残さない。
 // - 利用者が変わった場合（セッションを失った、別の利用者に切り替わった）は、未保存の変更を確かめずに（releaseAll）、
 //   保護された画面を外す。セッションを失った場合は、再認証の画面（sessionLost）か、ログインの画面の移動先を示す。
@@ -73,7 +73,7 @@ export type SessionLostContext = {
 
 /** 移動しても保たれる外側の画面（App Shell など）に渡す値 */
 export type ReferenceLayoutContext = Pick<ReferencePageContext, "backend" | "router" | "scope" | "session" | "setWorkspace"> & {
-  /** 表示中の移動先（枠が置き換えた場合は、置き換えた後の移動先）。移動先のない状態と、枠の知らせの表示中は null */
+  /** 表示中の移動先（枠が置き換えた場合は、置き換えた後の移動先）。移動先のない状態と、枠の検証用の表示（Notice）の表示中は null */
   destination: ReferenceDestination | null
   /**
    * 表示している内容の識別子。内容が置き換わると変わる（Registry の AppShellMain の pageKey に渡す）。
@@ -102,15 +102,16 @@ type ReferencePreviewCommonProps = {
    */
   sessionLost?: (context: SessionLostContext) => ReactNode
   /**
-   * 画面の内容を main の landmark で囲む。既定は true。Page、または layout が自分で main を持つ場合（Registry の AppShellMain を
-   * 使う場合）は false にする（main を入れ子にしない）。false の場合、移動の後のフォーカスとスクロールは、main を持つ側が行う
+   * 画面の内容を main の landmark で囲む。既定は true。Page、または layout が自分で main を持つ場合（Registry の AppShellMain、
+   * MinimalShell を使う場合）は false にする（main を入れ子にしない）。false の場合、枠は、移動の後のフォーカスを、
+   * 内容の中の main へ移す（main がなければ、内容を囲む要素）
    */
   main?: boolean
   /**
    * 画面の内容の外側に置く、移動しても保たれる画面（App Shell、Sidebar、通知センターなど）。children に、画面の内容を受け取る。
    * 画面の内容は履歴の項目ごとに作り直されるが、layout は作り直されない（Reference Application が使う）。
    * layout が main を持つ場合（Registry の AppShellMain）は、main を false にし、AppShellMain の pageKey に、受け取った pageKey を渡す
-   * （移動の後のフォーカスとスクロールは、AppShellMain が行う。枠は行わない）
+   * （AppShellMain が、先に見出しへフォーカスを移す。枠は、フォーカスが失われている場合だけ移すため、重ならない）
    */
   layout?: (context: ReferenceLayoutContext) => ReactNode
 }
@@ -187,6 +188,10 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
   // 利用者が自分でログアウトした場合は、失効と区別する（再認証の画面を出さない。持ち越さない）
   const [lastSession, setLastSession] = useState<SessionInfo | null>(null)
   const [signedOut, setSignedOut] = useState(false)
+  const destinationRef = useRef(router.destination)
+  useEffect(() => {
+    destinationRef.current = router.destination
+  })
   // 枠が画面を置き換えた理由の知らせ（検証用の表示）。次の移動で消す
   const [announcement, setAnnouncement] = useState<{ text: string; at: string | null } | null>(null)
   useReferenceEvents((event) => {
@@ -196,6 +201,16 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
       setLastSession(null)
     } else if (event.reason === "signed-in") setSignedOut(false)
   })
+  // 利用者が自分でログアウトした：保護された画面を表示している場合は、ログインの画面の移動先へ移る（復帰先を付けない。
+  // URL に、前の画面の移動先を残さない。ログインの後の移動は、ログインの画面が決める）。
+  // 未保存の変更は、ログアウトの前に、画面が確かめる（router.navigate の後に signOut を呼ぶ手順）。ここでは確かめない
+  useEffect(() => {
+    if (!signedOut) return
+    // 1 回だけ行う（ログアウトの後に、保護された URL を開いた場合は、ログインしていない状態として、復帰先つきで置き換える）
+    setSignedOut(false)
+    const shown = destinationRef.current
+    if (shown && referenceRoutes[shown.route].access !== "public") router.force(signInDestination(null, "signed-out"), { replace: true })
+  }, [signedOut, router])
   useEffect(() => {
     if (!settled) return
     const previous = previousUser.current
@@ -330,14 +345,7 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
       // 組織に所属していない利用者は、初回のセットアップの移動先にする。URL は、要求された移動先のままにする
       const replaced: { destination: ReferenceDestination; reason: string; guidance: string } | null =
         access !== "public" && !info
-          ? signedOut
-            ? {
-                // 利用者が自分でログアウトした：復帰先を付けない
-                destination: signInDestination(null, "signed-out"),
-                reason: "ログアウトしたため、ログインの画面を移動先にしました。",
-                guidance: "下の「検証用の操作」で利用者を選ぶと、ログインした状態になります。",
-              }
-            : lastSession
+          ? lastSession
             ? {
                 destination: signInDestination(requested, "expired"),
                 reason: "ログインの有効期限が切れたため、ログインの画面を移動先にしました。",
@@ -385,13 +393,18 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
     }
   }
 
-  // 枠が内容を置き換えたとき（移動した、組織を選び直した、再認証が終わった）は、ページを先頭までスクロールする。
-  // 置き換えの結果、フォーカスしていた要素がなくなった場合は、内容の先頭（main）へフォーカスを移す
-  // （docs/web/patterns/app-shell.md の「ページの移動の後のフォーカスとスクロール」と同じ考え方。h1 の指定は、画面によって
-  // 異なるため、main にしている）。画面が自分でフォーカスを移した場合（見出し）は、変えない。
-  // 最初の表示と、セッションの確認中は、動かさない。戻る・進むで別の履歴の項目に来た場合も、動かさない
-  // （位置とフォーカスの復元は、画面が useListPositionRestore などで行う。復元は、フォーカスが動いていない場合だけ働く）。
-  // main を枠が持たない場合（main が false。Page か layout が、Registry の AppShellMain を使う）は、main を持つ側が行うため、枠は行わない
+  // 枠が内容を置き換えたとき（移動した、組織を選び直した、再認証が終わった）の、スクロールとフォーカス。
+  // - 別の履歴の項目へ移動した場合と、置き換えでフォーカスしていた要素がなくなった場合は、ページを先頭までスクロールする。
+  //   フォーカスが内容の外（検証用の操作のパネル）にある場合は、スクロールしない（操作している場所を、表示領域の外に出さない）。
+  // - フォーカスしていた要素がなくなった場合は、内容の先頭（main）へフォーカスを移す
+  //   （docs/web/patterns/app-shell.md の「ページの移動の後のフォーカスとスクロール」と同じ考え方。見出しの構成は画面によって
+  //   異なるため、main にしている）。画面が自分でフォーカスを移した場合（見出し）は、変えない。
+  // - 未保存の変更の確認（Alert Dialog）を通った移動では、この時点のフォーカスは、ダイアログのボタンにある。ダイアログが
+  //   閉じてボタンがなくなった後に、フォーカスが失われていれば、同じように移す。
+  // - 最初の表示と、セッションの確認中は、動かさない。戻る・進むで別の履歴の項目に来た場合も、動かさない
+  //   （位置とフォーカスの復元は、画面が useListPositionRestore などで行う。復元は、フォーカスが動いていない場合だけ働く）。
+  // main を枠が持たない場合（main が false）は、内容の中の main へ移す（Registry の MinimalShell など。なければ、内容を囲む要素）。
+  // AppShellMain に pageKey を渡している場合は、AppShellMain が先に見出しへ移すため、枠は変えない
   const bodyRef = useRef<HTMLElement | null>(null)
   const previousBody = useRef<{ key: string; index: number } | null>(null)
   const entryIndex = router.entry.index
@@ -400,16 +413,48 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
     if (bodyKey === "loading") return
     const previous = previousBody.current
     previousBody.current = { key: bodyKey, index: entryIndex }
-    if (previous === null || previous.key === bodyKey || !main) return
-    if (previous.index !== entryIndex && arrival === "pop") return
-    window.scrollTo(0, 0)
+    if (previous === null || previous.key === bodyKey) return
+    const moved = previous.index !== entryIndex
+    if (moved && arrival === "pop") return
+    const container = bodyRef.current
+    if (!container) return
+    const lost = () => !document.activeElement || document.activeElement === document.body
+    const focusContent = () => {
+      const element = main ? container : (container.querySelector<HTMLElement>("main") ?? container)
+      // フォーカスを移す間だけ、tabindex を付ける（付けたままにすると、内容の余白や文字のクリックで、フォーカスが移る）
+      if (!element.hasAttribute("tabindex")) {
+        element.setAttribute("tabindex", "-1")
+        element.addEventListener("blur", () => element.removeAttribute("tabindex"), { once: true })
+      }
+      element.focus({ preventScroll: true })
+    }
+    if (moved || lost()) window.scrollTo(0, 0)
+    if (lost()) {
+      focusContent()
+      return
+    }
+    // 確認のダイアログの中にフォーカスがある：ダイアログが閉じて、その要素がなくなった後に判定する
     const focused = document.activeElement
-    const element = bodyRef.current
-    if (!element || (focused && focused !== document.body)) return
-    // フォーカスを移す間だけ、tabindex を付ける（付けたままにすると、内容の余白や文字のクリックで、フォーカスが main に移る）
-    element.setAttribute("tabindex", "-1")
-    element.addEventListener("blur", () => element.removeAttribute("tabindex"), { once: true })
-    element.focus({ preventScroll: true })
+    if (!focused || !focused.closest('[role="alertdialog"], [role="dialog"]')) return
+    const stop = () => {
+      observer.disconnect()
+      document.removeEventListener("focusin", onFocusIn)
+    }
+    const onFocusIn = (event: FocusEvent) => {
+      // 利用者か画面が、別の要素へフォーカスを移した：枠は移さない
+      if (event.target !== focused) stop()
+    }
+    const observer = new MutationObserver(() => {
+      if (focused.isConnected) return
+      stop()
+      if (lost()) {
+        window.scrollTo(0, 0)
+        focusContent()
+      }
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    document.addEventListener("focusin", onFocusIn)
+    return stop
   }, [bodyKey, entryIndex, arrival, main])
 
   // 知らせは、次の移動（別の内容の表示）で消す
@@ -422,15 +467,16 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
   const Body = main ? "main" : "div"
   const content = (
     <Body ref={bodyRef as never} className="min-w-0 flex-1 outline-none">
+      {/* 枠が画面を置き換えた理由の知らせ（検証用の表示）。領域は、あらかじめ置いておく。内容の中に置く
+          （layout の外に置くと、App Shell の高さを押し出す） */}
+      <p role="status" className={announcement ? "mx-4 mt-4 text-ui text-muted-foreground md:mx-6" : "sr-only"} data-testid="reference-frame-status">
+        {announcement ? `検証用の表示：${announcement.text}` : ""}
+      </p>
       {body}
     </Body>
   )
   return (
     <div className="flex min-h-dvh min-w-0 flex-col">
-      {/* 枠が画面を置き換えた理由の知らせ（検証用の表示）。領域は、あらかじめ置いておく */}
-      <p role="status" className={announcement ? "mx-4 mt-4 text-ui text-muted-foreground md:mx-6" : "sr-only"} data-testid="reference-frame-status">
-        {announcement?.text ?? ""}
-      </p>
       {layout ? layout({ ...context, destination: shown, pageKey: bodyKey, children: content }) : content}
       <VerificationPanel session={session} workspaceId={workspaceId} onWorkspaceChange={switchWorkspace} onReset={() => clearEntryRecords(base)} />
     </div>

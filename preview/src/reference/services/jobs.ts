@@ -108,7 +108,7 @@ export function createJobService(core: Core) {
     if (state) j.state = state
     j.revision += 1
     j.updatedAt = core.now()
-    core.emit({ type: "job", workspaceId: j.workspaceId, jobId: j.id })
+    core.emit({ type: "job", workspaceId: j.workspaceId })
   }
   const findJob = (auth: Authorized, id: JobId) => data().jobs.find((j) => j.id === id && j.workspaceId === auth.workspace.id)
 
@@ -425,7 +425,7 @@ export function createJobService(core: Core) {
         data().importInputs[job.id] = { rows: structuredClone(input.rows), options: { ...input.options } }
         pending.set(job.id, { inputs: structuredClone(input.rows), options: { ...input.options }, cursor: 0 })
         schedule(job.id)
-        core.emit({ type: "job", workspaceId: job.workspaceId, jobId: job.id })
+        core.emit({ type: "job", workspaceId: job.workspaceId })
         return toView(job)
       })
     },
@@ -460,7 +460,7 @@ export function createJobService(core: Core) {
         data().importInputs[job.id] = { rows: structuredClone(rows), options: { ...retained.options } }
         pending.set(job.id, { inputs: structuredClone(rows), options: { ...retained.options }, cursor: 0 })
         schedule(job.id)
-        core.emit({ type: "job", workspaceId: job.workspaceId, jobId: job.id })
+        core.emit({ type: "job", workspaceId: job.workspaceId })
         return toView(job)
       })
     },
