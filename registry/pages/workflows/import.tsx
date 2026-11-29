@@ -251,7 +251,8 @@ function ImportPage({ copy: copyProp, access, idPrefix = "import", ...rest }: Im
             {...rest}
             copy={copy}
             idPrefix={idPrefix}
-            restriction={granted ? access.restriction : "権限を確認できていないため、取り込めません"}
+            // 最新の認可を確かめていない間は、製品が理由を渡さなくても、開始、再処理、キャンセルを止める
+            restriction={granted ? (access.restriction ?? (access.verified ? null : "権限を確認しています。確認が終わると取り込めます")) : "権限を確認できていないため、取り込めません"}
             overwriteRestriction={granted ? access.overwriteRestriction : null}
             verified={granted && access.verified}
             onRetryAccess={granted ? access.onRetry : undefined}
@@ -1256,7 +1257,7 @@ function JobResult({
 
   // 認可を確かめた後も、操作（再処理、キャンセル）を止める理由がある場合は、結果の手順でも理由を示す
   const restrictionNotice = verified && restriction ? (
-    <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-result-restriction`}>
+    <p role="status" className="text-ui text-muted-foreground" data-testid={`${idPrefix}-result-restriction`}>
       {restriction}
     </p>
   ) : null
@@ -1323,19 +1324,27 @@ function JobResult({
             />
           )}
           {/* 一部の失敗だけが再試行できる（ほかは、ファイルを直す必要がある）。件数を正確に示す。キャンセルした処理は、結果の Alert がないため、ここに置く */}
-          {(!allRetryable || job.state === "cancelled") && showRetryColumn && (
-            <div className="flex flex-col items-start gap-2">
-              <Button variant="secondary" size="sm" loading={pending?.status === "sending"} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
-                  再処理できる {fmt(retryableCount)}件だけを再処理
-              </Button>
-            </div>
-          )}
-          {/* 「再処理できません」の注記は、ボタンの有無に関係なく正しいため、操作を置けない間も示す（「できる」とは書かない） */}
-          {offerRetry && reconciled.outcome !== "unknown" && reconciled.result.failed > retryableCount && (
-            <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-note`}>
-              失敗した行のうち {fmt(reconciled.result.failed - retryableCount)}件は、再処理できません。ファイルを直して取り込み直してください。
-            </p>
-          )}
+          {/* 一部だけが再試行できる場合の再処理のボタン（操作を置ける間だけ）と、「再処理できません」の注記（「できる」とは書かないため、操作を置けない間も示す）。
+              キャンセルした処理は、結果の Alert がないため、ここに置く */}
+          {(() => {
+            const button = (!allRetryable || job.state === "cancelled") && showRetryColumn
+            const note = offerRetry && reconciled.outcome !== "unknown" && reconciled.result.failed > retryableCount
+            if (!button && !note) return null
+            return (
+              <div className="flex flex-col items-start gap-2">
+                {button && (
+                  <Button variant="secondary" size="sm" loading={pending?.status === "sending"} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
+                    再処理できる {fmt(retryableCount)}件だけを再処理
+                  </Button>
+                )}
+                {note && (
+                  <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-note`}>
+                    失敗した行のうち {fmt(reconciled.result.failed - retryableCount)}件は、再処理できません。ファイルを直して取り込み直してください。
+                  </p>
+                )}
+              </div>
+            )
+          })()}
           {!offerRetry && retryableCount > 0 && reconciled.outcome !== "unknown" && (
             <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-unavailable`}>
               {knownMode === "atomic"
