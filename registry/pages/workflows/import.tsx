@@ -1277,7 +1277,8 @@ function JobResult({
       </div>
     )
   return (
-    <div className="flex flex-col gap-6" data-job={job.id} data-state={state}>
+    // data-retryable-rows：表示している結果の、再試行できる行の件数（検品が、取得し直した結果の反映を待つために使う）
+    <div className="flex flex-col gap-6" data-job={job.id} data-state={state} data-retryable-rows={reconciled ? retryableCount : undefined}>
       {restrictionNotice}
       {active || job.state === "cancelled" ? (
         // 処理中と、キャンセルの完了。終わった状態への変化は、この一覧の読み上げの領域で 1 回だけ伝える
@@ -1357,7 +1358,7 @@ function JobResult({
           )}
           {/* すべての行が正常な場合だけの方式で、再試行できる行がない：このジョブでは正常な行も登録していないことを示す。
               行が再試行できない理由は、再試行で解決しない理由のほか、すでに再処理したこともある（API は区別しない）。そのため、次の操作は
-              「原因を確かめる」に留める（ファイルの修正と決めない）。再処理の結果が不明の間と、応答を失った間は置かない */}
+              「原因を確かめる」に留める（ファイルの修正と決めない）。再処理の結果が不明の間（照会中を含む）と、再処理が始まっていたがジョブを示せないとわかった後（lost）は置かない */}
           {knownMode === "atomic" && reconciled.outcome === "failed" && reconciled.result.failed > 0 && retryableCount === 0 && !lost && (!pending || pending.status === "sending") && (
             <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-atomic-note`}>
               すべての行が正常な場合だけ取り込む方式のため、この取り込みでは、どの行も登録していません。失敗した行の原因を確かめてください。

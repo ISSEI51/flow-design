@@ -586,11 +586,48 @@ test.describe("import", { tag: "@webkit" }, () => {
     await result.getByRole("button", { name: /再処理/ }).click()
     await expect(page.getByTestId("import-start-unknown")).toContainText("再処理を始められたかを確認できていません")
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.data().jobs.at(-2)!.rows!.map((r) => r.retryable))).toEqual([false, false])
+    // 元のジョブを取得し直した結果（再試行できる行 0 件）が、画面に反映されるのを待ってから確かめる
+    await expect(page.locator("[data-job][data-retryable-rows]")).toHaveAttribute("data-retryable-rows", "0")
+    await expect(page.getByTestId("import-start-unknown")).toBeVisible()
     await expect(page.getByTestId("import-atomic-note")).toHaveCount(0)
     await expect(page.getByTestId("import-retry-unavailable")).toHaveCount(0)
     await expect(page.getByTestId("import-retry-note")).toHaveCount(0)
     await page.getByTestId("import-check-start").click()
     await expect(page.getByText("失敗した行の再処理（1 回目）")).toBeVisible()
+  })
+
+  test("all-or-nothing: after a whole-file retry, the original job opened from a notification offers no retry and states only that this import registered no row", async ({ page }) => {
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "pair.csv", mimeType: "text/csv", buffer: Buffer.from("会社名,担当\n株式会社みなと,ken.takahashi@example.com\n株式会社やまて,\n") })
+    await page.getByTestId("import-next").click()
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="import-validation-summary"] [data-state="valid"] dd')).toHaveText("2件")
+    await page.getByTestId("import-mode-atomic").click()
+    await page.getByTestId("import-next").click()
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await control(page).advance()
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "failed")
+    const original = await page.evaluate(() => window.__fdReference!.control.data().jobs.at(-1)!.id)
+    await page.locator('[data-slot="import-result"]').getByRole("button", { name: /再処理/ }).click()
+    await control(page).advance()
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "success")
+    // 通知から、元のジョブを開く（ページを読み込み直さない。WebKit の page.goto は、ハッシュだけの変更でも読み込み直す）
+    await page.evaluate(() => {
+      location.hash = "#/pages-import?route=workflow.import"
+    })
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await page.evaluate((jobId) => {
+      location.hash = `#/pages-import?route=workflow.import&jobId=${jobId}`
+    }, original)
+    await expect(page.getByTestId("import-standalone")).toBeVisible()
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "failed")
+    await expect(page.locator(`[data-job="${original}"]`)).toHaveAttribute("data-retryable-rows", "0")
+    // 行はすでに再処理した（API は再処理済みかを返さない）。再処理の操作を出さず、事実と異なる操作（ファイルを直す）を示さない
+    await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-some")).toHaveCount(0)
+    await expect(page.getByTestId("import-atomic-note")).toHaveText("すべての行が正常な場合だけ取り込む方式のため、この取り込みでは、どの行も登録していません。失敗した行の原因を確かめてください。")
   })
 
   test("while the authorization is re-checked, the job result is hidden; it comes back when confirmed", async ({ page }) => {
