@@ -32,7 +32,7 @@
 | ロールの変更 | ロールの選択と、できるようになる操作・できなくなる操作 | Dialog、Radio Group、Permission States の `diffPermissions` |
 | 利用の停止・再開、除外、招待の取り消し | 対象、影響、取り消せるかを示す確認 | Confirmation（`ConfirmActionDialog`） |
 | 一括のロールの変更 | 選んだメンバー（ID で固定）のロールを変更し、対象ごとの結果を照合する | Bulk Actions（`useBulkSelection`、`useBulkAction`、`BulkResultAlert`） |
-| 結果が不明の要求 | 「結果を確認」で照会するまで、ほかの変更を止める | `useAdminOperations`、`OperationStatus`（administration-parts） |
+| 結果が不明の要求 | 「状態を確認」で照会するまで、ほかの変更を止める | `useAdminOperations`、`OperationStatus`（administration-parts） |
 | 再認証 | 所有者のロールの付与と解除の前に、パスワードを確かめる | `ReauthenticateDialog`、Password Input |
 
 ## 使用の条件と API
@@ -47,7 +47,7 @@ Page は、型付きのデータ、コールバック、状態だけを受け取
 | `timeZone` | 日付の表示に使う、組織のタイムゾーン |
 | `catalog`、`roles` | 権限の一覧（増減の表示）と、選べるロール（`ready` でない間は、ロールの絞り込みと変更を示さない） |
 | `fetchMembers`、`fetchImpact` | 一覧の取得と、メンバーの影響の取得。影響は `{ isLastOwner, ownership }`。`ownership` は担当している記録（`label`、操作する人が閲覧できる件数 `count`、除外したときの扱いの文 `onRemove`）で、担当の概念がない製品は `null`。影響は、Sheet、ロールの変更、確認のどれから開いても取得する |
-| `actions` | `invite`、`changeRole`、`bulkChangeRole`（任意）、`deactivate`、`reactivate`、`remove`、`revokeInvitation`、`resendInvitation`。`AdminResult` を返す |
+| `actions` | `invite`、`changeRole`、`bulkChangeRole`（任意）と `checkBulkChangeRole`（任意。結果が不明の一括の変更の照会）、`deactivate`、`reactivate`、`remove`、`revokeInvitation`、`resendInvitation`。`AdminResult` を返す |
 | `canAssign` | ロールを付与できるか（製品の規則）。できない場合は、理由を選択肢に示す |
 | `onReauthenticate`、`reauthenticateHint` | 再認証と、その補足 |
 | `initialQuery`、`onQueryChange`、`openId`、`onOpenChange` | 条件と簡易の詳細を、製品が URL と記録に同期する |
@@ -55,6 +55,15 @@ Page は、型付きのデータ、コールバック、状態だけを受け取
 | `availability` | 接続とサービスの状態（変更の操作を止める） |
 
 `AdminResult` は `succeeded`、`rejected`（`reason`：`invalid`、`forbidden`、`conflict`、`not-found`、`precondition`、`reauthentication`、`failed`）、`unknown`（`check` で照会する）のどれかである。
+
+## バリエーション
+
+| | 内容 |
+| --- | --- |
+| 管理する人 | 招待、行のメニュー、選択の列、Sheet の操作を置く |
+| 閲覧だけの人 | 一覧と簡易の詳細だけ（操作の列と選択の列を置かない）。ロールを閲覧できない人には、ロールの絞り込みと「できる操作を見る」を置かない |
+| 一括の操作 | `actions.bulkChangeRole` を渡した場合だけ、選択の列と一括のロールの変更を置く |
+| 担当の記録 | `fetchImpact` の `ownership` が `null` の製品では、担当の件数と、除外したときの扱いの文を示さない |
 
 ## 状態
 
@@ -79,7 +88,10 @@ Page は、型付きのデータ、コールバック、状態だけを受け取
 - 一括の操作は、ロールの変更だけにした（必要な例）。選んだメンバーの ID で対象を固定し、確認の表示中に対象が変われば確かめ直させる。結果は対象ごとに照合し、変更できなかった人と理由を示す。
 - 結果が不明の要求は、自動で送り直さない。照会の結果が「行われていない」の場合だけ、同じ内容をもう一度実行できる（製品は同じ要求の ID を使う）。
 - 成功は Toast で知らせる（`useAdminOperations` の `notify` だけを使う）。組織を切り替えると、前の組織で出した Toast を閉じる。結果の文と確認の表示も、前の組織から持ち越さない。
-- 一括の変更の結果が不明の人は、「最新の状態を確認」で、現在のロールが変更後のロールかを照会し、完了か変更されていないかに分ける（`resolveUnknown`）。照会できなかった人は不明のまま残す。
+- 一括の変更の結果が不明の人は、結果の「状態を確認」で、製品の照会（`actions.checkBulkChangeRole`。要求の ID で照会する）の結果を反映する（`resolveUnknown`）。確かめられなかった人は不明のまま残す。照会を省略した製品では、一覧を取得し直すだけになる。
+- 版の競合と対象の消失で拒否された場合は、確認とロールの変更の Dialog を閉じ、一覧の上に理由を示す（Dialog は開いたときの版を持つため。一覧は取得し直す）。
+- Sheet から操作した後に、押したボタンがなくなる場合は、フォーカスを移す：利用の停止と再開は、入れ替わった反対の操作のボタンへ。除外と招待の取り消しは、行と Sheet がなくなるため、検索欄へ。利用者が自分でフォーカスを移した場合は、奪わない。
+- Dialog と確認の状態は、開いたときのスコープと世代（`useAdminOperations` の `capture`）と組で持つ。A → B → A で、最初の A の Dialog と確認を戻さない。変更の実行も、開いたときのスコープが現在のスコープと同じ場合だけ始める。
 - 再認証の後の続き、照会の後の続きは、そのときのスコープと最新の認可で判断し直してから行う（アンマウントの後と、組織を切り替えた後は行わない）。
 
 ## レスポンシブ

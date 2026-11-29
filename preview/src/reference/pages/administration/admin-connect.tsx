@@ -75,7 +75,11 @@ export function createOperationTracker(backend: ReferenceBackend, scope: Request
         check: async (): Promise<AdminCheckResult<T>> => {
           const status = await backend.api.operations.status(scope, operationId)
           if (status.state !== "not-found") pending.delete(key)
-          if (status.state === "applied") return { state: "applied", value: status.result && status.result.outcome === "succeeded" ? (status.result.value as T) : null }
+          // 処理されていた：そのときの応答の値（1 件の変更は succeeded の値、一括の変更は batch の結果）。現在の認可で返せない場合は null
+          if (status.state === "applied") {
+            const r = status.result
+            return { state: "applied", value: r ? (r.outcome === "succeeded" ? (r.value as T) : r.outcome === "batch" ? (r as unknown as T) : null) : null }
+          }
           if (status.state === "rejected") return { state: "rejected", message: status.result && status.result.outcome === "rejected" ? status.result.message : "" }
           return { state: "not-found" }
         },

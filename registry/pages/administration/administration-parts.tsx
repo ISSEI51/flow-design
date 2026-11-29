@@ -74,7 +74,7 @@ export function missingRequirements<P extends string>(catalog: PermissionCatalog
     .filter((x) => x.missing.length > 0)
 }
 
-/** 前提の不足を、足りない権限ごとにまとめた文（「「顧客を閲覧」がないため、選べない権限：顧客を登録、顧客を編集」） */
+/** 前提の不足を、足りない権限ごとにまとめた文（「「顧客を閲覧」も選んでください（顧客を登録、顧客を編集に必要です）」） */
 export function requirementMessages<P extends string>(catalog: PermissionCatalog<P>, granted: readonly P[]): string[] {
   const label = permissionLabelOf(catalog)
   const byMissing = new Map<P, P[]>()
@@ -222,8 +222,10 @@ export function PermissionMatrix<P extends string>({
     return (
       <div className={cn("flex min-w-0 flex-col gap-6", className)} data-testid={testId} data-layout="stacked" role="group" aria-label={caption}>
         {catalog.areas.map((area) => (
-          <section key={area.id} aria-label={area.label} data-area={area.id} className="flex flex-col gap-2">
-            <h3 className="text-ui font-medium">{area.label}</h3>
+          <div key={area.id} role="group" aria-labelledby={`${idPrefix}-area-${area.id}`} data-area={area.id} className="flex flex-col gap-2">
+            <h4 id={`${idPrefix}-area-${area.id}`} className="text-ui font-medium">
+              {area.label}
+            </h4>
             <ul className="flex flex-col gap-3">
               {area.permissions.map((p) => (
                 <li key={p.id}>
@@ -240,7 +242,7 @@ export function PermissionMatrix<P extends string>({
                 </li>
               ))}
             </ul>
-          </section>
+          </div>
         ))}
         {/* 前提の説明は、チェックボックスの aria-describedby で参照する（狭い画面では、各項目の下に同じ文を示している） */}
         {mode === "edit" && <ul className="sr-only">{requirementItems}</ul>}
@@ -255,11 +257,11 @@ export function PermissionMatrix<P extends string>({
           <TableCaption className="sr-only">{caption}</TableCaption>
           <TableHeader>
             <TableRow>
-              <TableHead scope="col" className="min-w-32">
+              <TableHead scope="col" className="min-w-24">
                 業務の領域
               </TableHead>
               {usedActions.map((a) => (
-                <TableHead key={a.id} scope="col" className="min-w-36">
+                <TableHead key={a.id} scope="col" className="min-w-28">
                   {a.label}
                 </TableHead>
               ))}
@@ -500,14 +502,24 @@ export function useAdminOperations(scopeKey: string) {
     key: string,
     label: string,
     exec: () => Promise<AdminResult<T>>,
-    handlers: { success: (value: T) => string; onSucceeded?: (value: T) => void; onApplied?: () => void } = { success: () => `${label}が完了しました` }
+    handlers: { success: (value: T) => string; onSucceeded?: (value: T) => void; onApplied?: () => void } = { success: () => `${label}が完了しました` },
+    /** 操作を始めた画面のスコープ（Dialog を開いたときの capture）。現在のスコープと異なれば始めない */
+    from?: ScopeSnapshot
   ): Promise<AdminResult<T> | null> => {
-    // アンマウントの後（古い画面、Dialog、再認証の後の続き）からは、処理を始めない
+    // アンマウントの後（古い画面、Dialog、再認証の後の続き）と、古い描画の関数（A → B → A の最初の A）からは、処理を始めない
     if (!mounted.current) return null
-    const ticket = guard.begin(key)
+    const ticket = from ? guard.beginIfCurrent(from, key) : guard.begin(key)
+    if (!ticket || !guard.isSameScope(ticket)) return null
     setBusy({ key, snapshot: guard.capture() })
     try {
-      const result = await exec()
+      let result: AdminResult<T>
+      try {
+        result = await exec()
+      } catch {
+        // 製品の実装が例外を投げた（AdminResult の契約の外）。処理されたかを確かめる手段がないため、送り直さずに知らせる
+        if (guard.isLatest(ticket)) announce("alert", `${label}を行えたかを確かめられませんでした。最新の状態を確かめてください。`)
+        return null
+      }
       if (!guard.isLatest(ticket)) return null
       if (result.outcome === "succeeded") {
         succeeded(handlers.success(result.value))
@@ -561,6 +573,9 @@ export function useAdminOperations(scopeKey: string) {
     notice: notice ? { tone: notice.tone, text: notice.text } : null,
     announce,
     notify,
+    /** 現在のスコープと世代（Dialog や確認の状態に持たせ、描画の中で isCurrent で照合する。A → B → A で前の状態を戻さない） */
+    capture: guard.capture,
+    isCurrent: guard.isCurrent,
   }
 }
 

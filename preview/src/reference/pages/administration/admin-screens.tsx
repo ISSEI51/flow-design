@@ -5,8 +5,9 @@ import { BulkRequestError } from "@/patterns/bulk-selection"
 import type { ListPosition } from "@/patterns/list-detail"
 import { MemberManagement, type MemberQuery, type MemberRoleOption, type RoleAssignability } from "@/pages/administration/member-management"
 import { RoleManagement, type RoleItem } from "@/pages/administration/role-management"
+import type { AdminCheckResult } from "@/pages/administration/administration-parts"
 
-import { destination, toBulkItemResults, type MemberListStatus, type PermissionId, type ReferenceRouteParams, type RequestScope, type RoleId, type RoleView } from "../.."
+import { destination, toBulkItemResults, type BatchResult, type MemberListStatus, type PermissionId, type ReferenceGrants, type ReferenceRouteParams, type RequestScope, type RoleId, type RoleView } from "../.."
 import type { ReferencePageContext, ReferenceRouteRenderers } from "../../adapter"
 import { reauthenticateHint, referenceCatalog, useAdminAvailability, useAdminScope, useReauthenticate } from "./admin-connect"
 
@@ -24,6 +25,17 @@ export const administrationRoutes: ReferenceRouteRenderers = {
 }
 
 const toRoleOption = (r: RoleView): MemberRoleOption<PermissionId, RoleId> => ({ id: r.id, name: r.name, description: r.description, isOwner: r.isOwner, permissions: r.permissions })
+
+/** ロールを付与できるか（共通の基盤の規則と同じ。最終の判断は模擬のサービスが行う）。メンバーの変更と、ロールの削除の移行先に使う */
+const assignability =
+  (grants: ReferenceGrants | null) =>
+  (role: { isOwner: boolean; permissions: readonly PermissionId[] }): { allowed: true } | { allowed: false; reason: string } => {
+    const isOwner = grants?.isOwner === true
+    if (role.isOwner && !isOwner) return { allowed: false, reason: "所有者のロールは、所有者だけが付与できます" }
+    const own = new Set(grants?.permissions ?? [])
+    if (!isOwner && role.permissions.some((p) => !own.has(p))) return { allowed: false, reason: "自分が持っていない権限を含むため、付与できません" }
+    return { allowed: true }
+  }
 
 /** 検索語の記録（URL に入れない。戻る・進むのときだけ復元する） */
 type MembersRecord = { search: string; position: ListPosition | null }
@@ -62,14 +74,9 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
     router.records.write<MembersRecord>("members", scopeKey, { search: q.search, position: null })
   }
 
-  const isOwner = grants?.isOwner === true
-  const own = new Set(grants?.permissions ?? [])
-  // 付与できるロール（共通の基盤の規則と同じ。最終の判断は模擬のサービスが行う）
-  const canAssign = (role: MemberRoleOption<PermissionId, RoleId>): RoleAssignability => {
-    if (role.isOwner && !isOwner) return { allowed: false, reason: "所有者のロールは、所有者だけが付与できます" }
-    if (!isOwner && role.permissions.some((p) => !own.has(p))) return { allowed: false, reason: "自分が持っていない権限を含むため、付与できません" }
-    return { allowed: true }
-  }
+  const canAssign: (role: MemberRoleOption<PermissionId, RoleId>) => RoleAssignability = assignability(grants)
+  // 結果が不明の一括の変更の照会（同じ内容の要求の照会の関数。結果が確定するまで、要求の ID を保持している）
+  const bulkChecks = useRef(new Map<string, () => Promise<AdminCheckResult<BatchResult>>>())
 
   const organizationName = grants?.workspace.name ?? session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
   const size = params.size && (PAGE_SIZES as readonly number[]).includes(params.size) ? params.size : DEFAULT_SIZE
@@ -98,9 +105,25 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
           const r = await run("members.bulk-change-role", input, (operationId) =>
             backend.api.members.bulkChangeRole(scope, input, { operationId, signal }).then((batch) => ({ outcome: "succeeded" as const, value: batch, replayed: false, operationId }))
           )
-          if (r.outcome === "unknown") throw new BulkRequestError("応答を受け取れませんでした。変更されている場合があります。", "unknown")
+          if (r.outcome === "unknown") {
+            bulkChecks.current.set(JSON.stringify(input), r.check)
+            throw new BulkRequestError("応答を受け取れませんでした。変更されている場合があります。", "unknown")
+          }
           if (r.outcome === "rejected") throw new BulkRequestError(r.message, "failed")
           return toBulkItemResults(r.value)
+        },
+        checkBulkChangeRole: async (input) => {
+          const key = JSON.stringify(input)
+          const check = bulkChecks.current.get(key)
+          if (!check) return []
+          const status = await check()
+          if (status.state !== "not-found") bulkChecks.current.delete(key)
+          if (status.state === "not-found") return input.memberIds.map((id) => ({ id, outcome: "failed" as const, message: "届いていませんでした", retryable: true }))
+          if (status.state === "rejected") return input.memberIds.map((id) => ({ id, outcome: "failed" as const, message: status.message, retryable: false }))
+          // 処理されていた：対象ごとの結果を返す（現在の認可で結果を返せない場合は、不明のまま残す）
+          const batch = status.value
+          if (!batch || batch.outcome !== "batch") return []
+          return batch.items.flatMap((i) => (i.outcome === "unknown" ? [] : [{ id: i.id, outcome: i.outcome, ...(i.message ? { message: i.message } : {}), retryable: false }]))
         },
         deactivate: (input) => run("members.deactivate", input, (operationId) => backend.api.members.deactivate(scope, input, { operationId })),
         reactivate: (input) => run("members.reactivate", input, (operationId) => backend.api.members.reactivate(scope, input, { operationId })),
@@ -156,6 +179,9 @@ function RolesScreen({ params, backend, router, scope, session }: ReferencePageC
       dataScopeKey={dataScopeKey}
       catalog={referenceCatalog}
       fetchRoles={async ({ signal }) => (await backend.api.roles.list(scope, { signal })).roles.map((r): RoleItem<PermissionId, RoleId> => ({ ...r }))}
+      canAssign={assignability(grants)}
+      // 名前の上限は、模擬のサービスの検証と同じ。説明の上限は、模擬のサービスにはなく、この製品の値として 200 にした
+      limits={{ name: 40, description: 200 }}
       actions={{
         impact: (input, { signal }) => backend.api.roles.impact(scope, input, { signal }),
         create: (values) => run("roles.create", values, (operationId) => backend.api.roles.create(scope, values, { operationId })),

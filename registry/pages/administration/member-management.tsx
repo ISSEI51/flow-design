@@ -41,7 +41,7 @@ import { BulkResultAlert, BulkRunStatus } from "@/patterns/bulk-actions"
 import { isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkItemResult } from "@/patterns/bulk-selection"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
-import { useScopeGuard } from "@/patterns/scope-guard"
+import { useScopeGuard, type ScopeSnapshot } from "@/patterns/scope-guard"
 import { FormSaveError, submitOnEnter, useFormState, type FormFields } from "@/patterns/form-state"
 import { SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
@@ -112,6 +112,11 @@ export type MemberActions<R extends string = string> = {
   changeRole: (input: { memberId: string; roleId: R; expectedVersion: number }) => Promise<AdminResult<unknown>>
   /** 一括のロールの変更。対象ごとの結果を返す。要求の全体が失敗した場合は BulkRequestError を投げる（Bulk Actions の契約） */
   bulkChangeRole?: (input: { memberIds: string[]; roleId: R }, context: { signal: AbortSignal }) => Promise<BulkItemResult[]>
+  /**
+   * 結果が不明の一括の変更を、製品が照会する（要求の ID で）。確かめられた人の結果だけを返す（返さない人は不明のまま）。
+   * 省略すると、「状態を確認」は一覧を取得し直すだけになる
+   */
+  checkBulkChangeRole?: (input: { memberIds: string[]; roleId: R }) => Promise<{ id: string; outcome: "succeeded" | "failed"; message?: string; retryable?: boolean }[]>
   deactivate: (input: { memberId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
   reactivate: (input: { memberId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
   /** 組織からの除外（アカウントは削除しない） */
@@ -198,7 +203,10 @@ export function MemberManagement<P extends string, F extends string, R extends s
   })
   const invitePresentation = presentAction(inviteDecision, { relevance: "admin" })
   const inviteReason = inviteDecision.allowed ? undefined : inviteDecision.reason.kind === "pending" && operations.blockedReason ? operations.blockedReason : restrictionText(inviteDecision.reason)
-  const [inviteOpen, setInviteOpen] = React.useState(false)
+  // Dialog と確認の状態は、開いたときのスコープと世代（capture）と組で持つ。A → B → A で、最初の A の状態を戻さない
+  const [inviteState, setInviteState] = React.useState<ScopeSnapshot | null>(null)
+  const inviteOpen = inviteState !== null && operations.isCurrent(inviteState)
+  const setInviteOpen = (open: boolean) => setInviteState(open ? operations.capture() : null)
 
   return (
     <PageLayout width="wide" data-testid={idPrefix} data-scope={props.scopeKey}>
@@ -388,43 +396,43 @@ function MemberList<P extends string, F extends string, R extends string>({
   })
   const running = action.running !== null
   /**
-   * 一括の変更の結果が不明な人を、現在の状態で照会する（ロールが変更後のロールになっていれば完了、そうでなければ変更されていない）。
-   * 照会できなかった人は、不明のまま残す。照会を始めたときのスコープが変わったら反映しない（resolveUnknown の from）
+   * 一括の変更の結果が不明な人を、製品の照会（要求の ID）で確かめる。確かめられなかった人は、不明のまま残す。
+   * 照会を始めたときのスコープが変わったら反映しない（resolveUnknown の from）。照会の間は、重ねて照会しない
    */
+  const [checkingBulk, setCheckingBulk] = React.useState(false)
   const checkBulk = async () => {
     const summary = action.summary
-    if (!summary || summary.unknown.length === 0) {
+    if (checkingBulk) return
+    if (!summary || summary.unknown.length === 0 || !actions.checkBulkChangeRole) {
       members.reload()
       return
     }
     const from = action.capture()
+    setCheckingBulk(true)
     try {
-      const all = await fetchMembers({ search: "", roleIds: [], statuses: [], sort: null, page: { index: 0, size: 200 } }, { signal: new AbortController().signal })
-      const byId = new Map(all.rows.map((r) => [r.id, r]))
-      type Resolved = { id: string; outcome: "succeeded" | "failed"; message?: string; retryable?: boolean }
-      const results = summary.unknown.flatMap((i): Resolved[] => {
-        const r = byId.get(i.id)
-        if (!r) return []
-        return r.roleId === summary.payload.roleId ? [{ id: i.id, outcome: "succeeded" }] : [{ id: i.id, outcome: "failed", message: "変更されていませんでした", retryable: true }]
-      })
-      action.resolveUnknown(results, { from })
+      const target = summary.target.kind === "ids" ? summary.target.ids : summary.unknown.map((i) => i.id)
+      const results = await actions.checkBulkChangeRole({ memberIds: target, roleId: summary.payload.roleId })
+      const unknownIds = new Set(summary.unknown.map((i) => i.id))
+      action.resolveUnknown(results.filter((r) => unknownIds.has(r.id)), { from })
     } catch {
       // 照会できなかった：不明のまま残す
+    } finally {
+      setCheckingBulk(false)
     }
     members.reload()
   }
-  const [bulkRole, setBulkRole] = React.useState<{ scope: string; role: MemberRoleOption<P, R> } | null>(null)
-  const bulkPending = bulkRole?.scope === scopeKey ? bulkRole.role : null
+  const [bulkRole, setBulkRole] = React.useState<{ snapshot: ScopeSnapshot; role: MemberRoleOption<P, R> } | null>(null)
+  const bulkPending = bulkRole && operations.isCurrent(bulkRole.snapshot) ? bulkRole.role : null
   const bulkTargetKey = JSON.stringify([scopeKey, [...selection.selectedIds].sort(), bulkPending?.id ?? null])
 
   // ---------------------------------------------------------------- 簡易の詳細、確認、ロールの変更
   const openRow = rows.find((r) => r.id === openId) ?? null
-  const [roleChange, setRoleChange] = React.useState<{ scope: string; item: Extract<MemberItem<R>, { kind: "member" }> } | null>(null)
-  const roleTarget = roleChange?.scope === scopeKey ? roleChange.item : null
-  const [confirmState, setConfirm] = React.useState<{ scope: string; confirm: Confirm } | null>(null)
-  const confirm = confirmState?.scope === scopeKey ? confirmState.confirm : null
-  const [reauth, setReauth] = React.useState<{ scope: string; action: string; retry: () => void } | null>(null)
-  const reauthNow = reauth?.scope === scopeKey ? reauth : null
+  const [roleChange, setRoleChange] = React.useState<{ snapshot: ScopeSnapshot; item: Extract<MemberItem<R>, { kind: "member" }> } | null>(null)
+  const roleTarget = roleChange && operations.isCurrent(roleChange.snapshot) ? roleChange.item : null
+  const [confirmState, setConfirm] = React.useState<{ snapshot: ScopeSnapshot; confirm: Confirm } | null>(null)
+  const confirm = confirmState && operations.isCurrent(confirmState.snapshot) ? confirmState.confirm : null
+  const [reauth, setReauth] = React.useState<{ snapshot: ScopeSnapshot; action: string; retry: () => void } | null>(null)
+  const reauthNow = reauth && operations.isCurrent(reauth.snapshot) ? reauth : null
 
   // 影響を確かめる対象：開いているロールの変更、確認、簡易の詳細のメンバー（行のメニューから直接開いた場合も、影響を示す）
   const openImpact = roleTarget?.id ?? (confirm?.item.kind === "member" ? confirm.item.id : null) ?? (openRow?.kind === "member" ? openRow.id : null)
@@ -443,47 +451,96 @@ function MemberList<P extends string, F extends string, R extends string>({
     impact.reload()
   }
 
-  /** 拒否の結果の扱い：再認証が必要なら再認証の後に同じ内容で送り直す。版の競合と対象の消失は、一覧を取得し直す */
+  /**
+   * 拒否の結果の扱い：再認証が必要なら再認証の後に同じ内容で送り直す。版の競合と対象の消失は、一覧を取得し直す
+   * （開いている確認は、古い版を持っているため閉じる。呼び出す側が conflict を見て閉じる）
+   */
   const handleRejection = (label: string, result: AdminResult<unknown> | null, retry: () => void): string | null => {
     if (!result || result.outcome !== "rejected") return null
     if (result.reason === "reauthentication") {
       // 再認証の後の続きも、実行の直前に最新の認可で判断し直す
-      setReauth({ scope: scopeKey, action: label, retry: () => allowedNow() && retry() })
+      setReauth({ snapshot: operations.capture(), action: label, retry: () => allowedNow() && retry() })
       return null
     }
     if (result.reason === "conflict" || result.reason === "not-found") afterChange()
     return result.message
   }
 
-  const runConfirm = async (c: Confirm): Promise<AdminResult<unknown> | null> => {
+  const runConfirm = async (c: Confirm, from: ScopeSnapshot): Promise<AdminResult<unknown> | null> => {
     if (c.kind === "revoke") {
-      return operations.run(`revoke:${c.item.id}`, "招待の取り消し", () => actions.revokeInvitation({ invitationId: c.item.id, expectedVersion: c.item.version }), {
-        success: () => `${nameOf(c.item)}への招待を取り消しました`,
-        onSucceeded: () => {
-          onOpenChange(null)
-          afterChange()
+      return operations.run(
+        `revoke:${c.item.id}`,
+        "招待の取り消し",
+        () => actions.revokeInvitation({ invitationId: c.item.id, expectedVersion: c.item.version }),
+        {
+          success: () => `${nameOf(c.item)}への招待を取り消しました`,
+          onSucceeded: () => {
+            onOpenChange(null)
+            afterChange()
+            focusAfter(() => searchRef.current)
+          },
+          onApplied: afterChange,
         },
-        onApplied: afterChange,
-      })
+        from
+      )
     }
     const input = { memberId: c.item.id, expectedVersion: c.item.version }
     const name = nameOf(c.item)
     if (c.kind === "remove") {
-      return operations.run(`remove:${c.item.id}`, "組織からの除外", () => actions.remove(input), {
-        success: () => `${name}を組織から除外しました`,
-        onSucceeded: () => {
-          onOpenChange(null)
-          afterChange()
+      return operations.run(
+        `remove:${c.item.id}`,
+        "組織からの除外",
+        () => actions.remove(input),
+        {
+          success: () => `${name}を組織から除外しました`,
+          onSucceeded: () => {
+            onOpenChange(null)
+            afterChange()
+            // 行と Sheet がなくなる。フォーカスを、一覧の起点（検索欄）へ移す
+            focusAfter(() => searchRef.current)
+          },
+          onApplied: afterChange,
         },
-        onApplied: afterChange,
-      })
+        from
+      )
     }
     const label = c.kind === "deactivate" ? "利用の停止" : "利用の再開"
-    return operations.run(`${c.kind}:${c.item.id}`, label, () => (c.kind === "deactivate" ? actions.deactivate(input) : actions.reactivate(input)), {
-      success: () => (c.kind === "deactivate" ? `${name}の利用を停止しました` : `${name}の利用を再開しました`),
-      onSucceeded: afterChange,
-      onApplied: afterChange,
-    })
+    return operations.run(
+      `${c.kind}:${c.item.id}`,
+      label,
+      () => (c.kind === "deactivate" ? actions.deactivate(input) : actions.reactivate(input)),
+      {
+        success: () => (c.kind === "deactivate" ? `${name}の利用を停止しました` : `${name}の利用を再開しました`),
+        onSucceeded: () => {
+          afterChange()
+          // 押したボタンは、反対の操作のボタンに入れ替わる。入れ替わった後のボタンへフォーカスを移す
+          focusAfter(() => document.querySelector<HTMLElement>(`[data-testid="${idPrefix}-sheet-${c.kind === "deactivate" ? "reactivate" : "deactivate"}"]`))
+        },
+        onApplied: afterChange,
+      },
+      from
+    )
+  }
+
+  /**
+   * 操作の後に、押した要素がなくなった場合のフォーカスの移動先。利用者が自分でフォーカスを移した場合は奪わない。
+   * 一覧の取得し直しを待つため、移動先が描画されるまで、フレームごとに確かめる
+   */
+  const focusAfter = (target: () => HTMLElement | null) => {
+    // 呼んだ時点でフォーカスしていた要素（押したボタン、閉じる途中の Dialog のボタン）。これ以外の要素へ、利用者がフォーカスを移したら止める
+    const start = document.activeElement
+    let frames = 0
+    const tick = () => {
+      // 押した要素がなくなり、フォーカスが body か、閉じる途中の Dialog・Sheet の枠に残っている場合だけ移す
+      const active = document.activeElement as HTMLElement | null
+      const lost = !active || active === document.body || !document.contains(active) || active.matches("[role=dialog],[role=alertdialog]")
+      if (!lost && active !== start) return
+      const el = lost ? target() : null
+      if (el) el.focus()
+      // 認可の再確認と一覧の取得し直しを待つ（最大でおよそ 3 秒。それより後は、利用者の操作を優先して動かさない）
+      else if (frames++ < 180) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
   }
 
   const resend = (item: Extract<MemberItem, { kind: "invitation" }>) => {
@@ -503,8 +560,8 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   const handlers: RowHandlers = {
     open: (id) => onOpenChange(id),
-    changeRole: (item) => setRoleChange({ scope: scopeKey, item: item as Extract<MemberItem<R>, { kind: "member" }> }),
-    confirm: (c) => setConfirm({ scope: scopeKey, confirm: c }),
+    changeRole: (item) => setRoleChange({ snapshot: operations.capture(), item: item as Extract<MemberItem<R>, { kind: "member" }> }),
+    confirm: (c) => setConfirm({ snapshot: operations.capture(), confirm: c }),
     resend,
   }
 
@@ -669,7 +726,7 @@ function MemberList<P extends string, F extends string, R extends string>({
               {roleOptions.map((r) => {
                 const a = assignable(r)
                 return (
-                  <DropdownMenuItem key={r.id} disabled={!a.allowed} onClick={() => setBulkRole({ scope: scopeKey, role: r })} data-testid={`${idPrefix}-bulk-role-${r.id}`}>
+                  <DropdownMenuItem key={r.id} disabled={!a.allowed} onClick={() => setBulkRole({ snapshot: operations.capture(), role: r })} data-testid={`${idPrefix}-bulk-role-${r.id}`}>
                     {r.name}
                   </DropdownMenuItem>
                 )
@@ -682,7 +739,7 @@ function MemberList<P extends string, F extends string, R extends string>({
   )
 
   return (
-    <RowContext.Provider value={{ handlers, canEdit, blocked: !manage.allowed || locked, idPrefix }}>
+    <RowContext.Provider value={{ handlers, canEdit, blocked: !manage.allowed || locked || operations.busy !== null, idPrefix }}>
       <div ref={root} hidden={concealed} className="flex min-w-0 flex-col gap-4" data-testid={concealed ? undefined : `${idPrefix}-list`}>
         <div role="search" aria-label="メンバーの検索と絞り込み" className="flex flex-wrap items-center gap-3">
           <DataTableSearch
@@ -733,8 +790,8 @@ function MemberList<P extends string, F extends string, R extends string>({
               summary={action.summary}
               getItemLabel={labelOf}
               onRetryFailed={() => void action.retryFailed()}
-              retrying={running}
               onCheckLatest={() => void checkBulk()}
+              retrying={running || checkingBulk}
               onDismiss={() => {
                 action.dismiss()
                 searchRef.current?.focus()
@@ -845,28 +902,43 @@ function MemberList<P extends string, F extends string, R extends string>({
           onClose={() => setRoleChange(null)}
           onSubmit={async (role) => {
             if (!allowedNow()) return null
+            const from = roleChange!.snapshot
             const submit = () =>
-              operations.run(`role:${roleTarget.id}`, "ロールの変更", () => actions.changeRole({ memberId: roleTarget.id, roleId: role.id, expectedVersion: roleTarget.version }), {
-                success: () => `${roleTarget.name}のロールを${role.name}に変更しました`,
-                onSucceeded: () => {
-                  setRoleChange(null)
-                  afterChange()
+              operations.run(
+                `role:${roleTarget.id}`,
+                "ロールの変更",
+                () => actions.changeRole({ memberId: roleTarget.id, roleId: role.id, expectedVersion: roleTarget.version }),
+                {
+                  success: () => `${roleTarget.name}のロールを${role.name}に変更しました`,
+                  onSucceeded: () => {
+                    setRoleChange(null)
+                    afterChange()
+                  },
+                  onApplied: () => {
+                    setRoleChange(null)
+                    afterChange()
+                  },
                 },
-                onApplied: () => {
-                  setRoleChange(null)
-                  afterChange()
-                },
-              })
+                from
+              )
             const result = await submit()
             // 結果が不明：Dialog を閉じずに知らせ、もう一度変更するボタンを置かない（状態を確認するまで）
             if (result?.outcome === "unknown") return "unknown"
-            return handleRejection("ロールの変更", result, () => {
+            // 再認証の後の続き（もう一度再認証が必要な場合も同じ続き）。Dialog は開いたままで、結果は一覧の上にも示す
+            const retry = () => {
               void submit().then((r) => {
-                const message = handleRejection("ロールの変更", r, () => undefined)
-                if (message) operations.announce("alert", message)
-                if (r?.outcome !== "rejected") setRoleChange(null)
+                const m = handleRejection("ロールの変更", r, retry)
+                if (m) operations.announce("alert", m)
               })
-            })
+            }
+            const message = handleRejection("ロールの変更", result, retry)
+            if (message && result?.outcome === "rejected" && (result.reason === "conflict" || result.reason === "not-found")) {
+              // Dialog は古い版を持つため閉じ、一覧の上に理由を示す（一覧は取得し直している）
+              setRoleChange(null)
+              operations.announce("alert", `${message} 最新の一覧で確かめてから、もう一度操作してください。`)
+              return null
+            }
+            return message
           }}
           idPrefix={idPrefix}
         />
@@ -887,24 +959,34 @@ function MemberList<P extends string, F extends string, R extends string>({
           if (!confirm) return
           if (!allowedNow()) return { error: "最新の権限では、この操作はできません。" }
           const c = confirm
-          const result = await runConfirm(c)
+          const from = confirmState!.snapshot
+          const result = await runConfirm(c, from)
           if (!result) return
           if (result.outcome === "succeeded") {
             setConfirm(null)
             return
           }
-          if (result.outcome === "unknown") return { unknown: "応答を受け取れませんでした。処理されている場合があります。一覧の上の「結果を確認」で確かめてください。" }
-          if (result.outcome === "rejected") {
-            const message = handleRejection(confirmLabel[c.kind], result, () => {
-              void runConfirm(c).then((r) => {
-                const m = handleRejection(confirmLabel[c.kind], r, () => undefined)
-                if (m) operations.announce("alert", m)
-              })
+          if (result.outcome === "unknown") return { unknown: "応答を受け取れませんでした。処理されている場合があります。閉じた後に、一覧の上の「状態を確認」で確かめてください。" }
+          // 再認証の後の続き（もう一度再認証が必要になった場合も、同じ続きを使う）。結果は一覧の上に示す
+          const retry = () => {
+            void runConfirm(c, from).then((r) => {
+              const m = handleRejection(confirmLabel[c.kind], r, retry)
+              if (m) operations.announce("alert", m)
             })
-            // 再認証が必要な場合は、確認を閉じて再認証の Dialog を開く（確定は済んでいる）
-            if (message === null) return
-            return { error: message }
           }
+          const message = handleRejection(confirmLabel[c.kind], result, retry)
+          // 再認証が必要な場合は、確認を閉じて再認証の Dialog を開く（確定は済んでいる）
+          if (message === null) {
+            setConfirm(null)
+            return
+          }
+          // 版の競合と対象の消失：確認は古い版を持つため閉じ、一覧の上に理由を示す（一覧は取得し直している）
+          if (result.reason === "conflict" || result.reason === "not-found") {
+            setConfirm(null)
+            operations.announce("alert", `${message} 最新の一覧で確かめてから、もう一度操作してください。`)
+            return
+          }
+          return { error: message }
         }}
         data-testid={`${idPrefix}-confirm`}
       />
@@ -914,8 +996,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         onOpenChange={(open) => !open && setBulkRole(null)}
         progress="external"
         title={bulkPending ? `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
-        description="変更できなかった人がいる場合は、結果に理由を示します。"
-        confirmLabel={bulkPending ? `${selection.count ?? 0}人を変更` : ""}
+        confirmLabel={bulkPending ? `${selection.count ?? 0}人のロールを変更` : ""}
         targetKey={bulkTargetKey}
         blockedReason={manageReason ?? undefined}
         onConfirm={() => {
@@ -924,19 +1005,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         }}
         data-testid={`${idPrefix}-bulk-confirm`}
       >
-        {bulkPending && !concealed && (
-          <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto text-ui" data-testid={`${idPrefix}-bulk-targets`}>
-            {[...selection.selectedIds].map((id) => {
-              const r = rows.find((x) => x.id === id)
-              return (
-                <li key={id}>
-                  {labelOf(id)}
-                  {r && <span className="text-muted-foreground">（{r.roleName} → {bulkPending.name}）</span>}
-                </li>
-              )
-            })}
-          </ul>
-        )}
+        {bulkPending && !concealed && <BulkRoleImpact ids={[...selection.selectedIds]} rows={rows} labelOf={labelOf} roles={roleOptions} next={bulkPending} catalog={catalog} idPrefix={idPrefix} />}
       </ConfirmActionDialog>
 
       {inviteOpen && (
@@ -955,7 +1024,7 @@ function MemberList<P extends string, F extends string, R extends string>({
             operations.notify(`${email}を招待しました`)
             members.reload()
           }}
-          onReauthenticateNeeded={(retry) => setReauth({ scope: scopeKey, action: "この招待", retry: () => allowedNow() && retry() })}
+          onReauthenticateNeeded={(retry) => setReauth({ snapshot: operations.capture(), action: "この招待", retry: () => allowedNow() && retry() })}
           idPrefix={idPrefix}
         />
       )}
@@ -1004,6 +1073,49 @@ function confirmDescription(c: Confirm, impact: MemberImpact | undefined) {
     case "revoke":
       return "送った招待のリンクは使えなくなります。もう一度招待するには、新しく招待してください。"
   }
+}
+
+/** 一括のロールの変更の影響：今のロールごとに、人と、変わると増える操作・減る操作 */
+function BulkRoleImpact<P extends string, R extends string>({
+  ids,
+  rows,
+  labelOf,
+  roles,
+  next,
+  catalog,
+  idPrefix,
+}: {
+  ids: string[]
+  rows: MemberItem<R>[]
+  labelOf: (id: string) => string
+  roles: readonly MemberRoleOption<P, R>[]
+  next: MemberRoleOption<P, R>
+  catalog: PermissionCatalog<P>
+  idPrefix: string
+}) {
+  const groups = new Map<string, string[]>()
+  for (const id of ids) {
+    const r = rows.find((x) => x.id === id)
+    const key = r?.roleId ?? ""
+    groups.set(key, [...(groups.get(key) ?? []), id])
+  }
+  return (
+    <div className="flex max-h-72 flex-col gap-4 overflow-y-auto text-ui" data-testid={`${idPrefix}-bulk-targets`}>
+      {[...groups].map(([roleId, members]) => {
+        const from = roles.find((r) => r.id === roleId)
+        const { added, removed } = from ? diffPermissions(from.permissions, next.permissions) : { added: [], removed: [] }
+        return (
+          <section key={roleId || "unknown"} className="flex flex-col gap-2" aria-label={`${from?.name ?? "不明なロール"}から${next.name}`}>
+            <p className="font-medium [word-break:auto-phrase]">
+              {from?.name ?? "現在のロールを確認できない人"}から{next.name}（{members.map(labelOf).join("、")}）
+            </p>
+            {from && from.id !== next.id && <PermissionChanges catalog={catalog} added={added} removed={removed} />}
+            {from && from.id === next.id && <p className="text-muted-foreground">すでに{next.name}です</p>}
+          </section>
+        )
+      })}
+    </div>
+  )
 }
 
 // ---------------------------------------------------------------- 表の部品
@@ -1383,7 +1495,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
               </section>
             )}
             {lastOwner && (
-              <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-last-owner`}>
+              <p id={`${idPrefix}-role-last-owner`} className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-last-owner`}>
                 最後の所有者のため、ロールを変更できません。
               </p>
             )}
@@ -1419,10 +1531,10 @@ function ChangeRoleDialog<P extends string, R extends string>({
               loading={busy}
               disabled={!changed || !!blockedReason || lastOwner}
               focusableWhenDisabled
-              aria-describedby={blockedReason ? reasonId : undefined}
+              aria-describedby={[blockedReason ? reasonId : null, lastOwner ? `${idPrefix}-role-last-owner` : null].filter(Boolean).join(" ") || undefined}
               data-testid={`${idPrefix}-role-submit`}
             >
-              変更する
+              ロールを変更
             </Button>}
           </DialogFooter>
         </form>
@@ -1628,7 +1740,11 @@ function InviteDialog<P extends string, R extends string>({
               </div>
             </DialogBody>
             <DialogFooter>
-              {blockedReason && <p className="text-ui text-muted-foreground sm:me-auto">{blockedReason}</p>}
+              {blockedReason && (
+                <p id={`${idPrefix}-invite-blocked`} className="text-ui text-muted-foreground sm:me-auto">
+                  {blockedReason}
+                </p>
+              )}
               <Button type="button" variant="secondary" onClick={close} disabled={form.submitting}>
                 キャンセル
               </Button>
@@ -1637,7 +1753,7 @@ function InviteDialog<P extends string, R extends string>({
                 loading={form.submitting}
                 disabled={!form.canSubmit || !!blockedReason || !rolesReady}
                 focusableWhenDisabled
-                aria-describedby={`${idPrefix}-invite-notice`}
+                aria-describedby={[`${idPrefix}-invite-notice`, blockedReason ? `${idPrefix}-invite-blocked` : null].filter(Boolean).join(" ")}
                 data-testid={`${idPrefix}-invite-submit`}
               >
                 招待する

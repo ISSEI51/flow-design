@@ -30,10 +30,11 @@ async function switchUser(page: Page, userId: string) {
   await page.evaluate((id) => window.__fdReference!.control.signInAs(id), userId)
 }
 
+// 検証用の操作のパネルで組織を切り替える（ほかの場所での切り替えを再現する）。モーダルの Dialog の表示中も切り替えるため、
+// 開いていない details は evaluate で開き、選択は force で行う（Dialog の外の操作を、利用者の操作としてではなく再現する）
 async function switchWorkspace(page: Page, workspaceId: string) {
-  const panel = page.getByTestId("reference-verify")
-  if (!(await panel.evaluate((d) => (d as HTMLDetailsElement).open))) await panel.locator("summary").click()
-  await page.getByTestId("reference-verify-workspace").selectOption(workspaceId)
+  await page.getByTestId("reference-verify").evaluate((d) => ((d as HTMLDetailsElement).open = true))
+  await page.getByTestId("reference-verify-workspace").selectOption(workspaceId, { force: true })
 }
 
 async function openRoleDialog(page: Page, name: string) {
@@ -221,13 +222,16 @@ test.describe("member management", () => {
     await expect(page.getByTestId("members-unknown")).toContainText("ロールの変更が完了したかを確認できていません")
     // 結果が不明の間は、ほかの変更を始めない（理由を示す）
     await expect(page.getByTestId("members-invite")).toHaveAttribute("aria-disabled", "true")
-    await expect(page.getByText("ロールの変更の状態を確認するまで、ほかの変更はできません").first()).toBeAttached()
+    await expect(page.getByTestId("members").getByText("ロールの変更の状態を確認するまで、ほかの変更はできません").first()).toBeVisible()
     await dialog.getByTestId("members-role-check").click()
     await expect(dialog).toBeHidden()
     await expect(page.getByTestId("members-notice")).toHaveText("ロールの変更は完了していました。")
     await expect(row(page, "高橋 健")).toContainText("閲覧者")
     const changes = (await data(page)).events.filter((e) => e.type === "member.role-changed" && e.target?.label === "高橋 健")
     expect(changes).toHaveLength(1)
+    // 認可の版が進む（開いているほかの画面は、この版の変化で権限を取得し直す）
+    const revision = await page.evaluate(() => window.__fdReference!.control.data().authzRevisions.ws_hq)
+    expect(revision).toBeGreaterThan(1)
     await expect(page.getByTestId("members-invite")).not.toHaveAttribute("aria-disabled", "true")
   })
 
@@ -262,9 +266,11 @@ test.describe("member management", () => {
     await page.evaluate(() => window.__fdReference!.control.setMemberStatus("ws_hq", "usr_tanaka", "deactivated"))
     const confirm = page.getByTestId("members-confirm")
     await confirm.getByRole("button", { name: "利用を停止" }).click()
-    await expect(confirm.getByRole("alert")).toContainText("ほかの場所で変更されていたため")
-    await confirm.getByRole("button", { name: "キャンセル" }).click()
+    // 確認は古い版を持つため閉じ、一覧の上に理由を示す。一覧は取得し直す
+    await expect(confirm).toBeHidden()
+    await expect(page.getByTestId("members-alert")).toContainText("ほかの場所で変更されていたため")
     await expect(row(page, "田中 美咲")).toContainText("利用停止")
+    expect((await data(page)).events.filter((e) => e.type === "member.deactivated" && e.target?.label === "田中 美咲")).toHaveLength(0)
   })
 
   test("bulk role change fixes the targets and shows a partial result", async ({ page }) => {
@@ -278,7 +284,7 @@ test.describe("member management", () => {
     const confirm = page.getByTestId("members-bulk-confirm")
     await expect(confirm.getByTestId("members-bulk-targets")).toContainText("佐藤 花子")
     await expect(confirm.getByTestId("members-bulk-targets")).toContainText("田中 美咲")
-    await confirm.getByRole("button", { name: "2人を変更" }).click()
+    await confirm.getByRole("button", { name: "2人のロールを変更" }).click()
     const result = page.getByTestId("members-bulk-result")
     await expect(result).toContainText("佐藤 花子")
     await expect(result).toContainText("組織には所有者が 1 人以上必要です")
@@ -407,13 +413,100 @@ test.describe("member management", () => {
     await expect(row(page, "高橋 健")).toContainText("営業リーダー")
   })
 
-  test("offline blocks changes with a reason", async ({ page }) => {
+  test("offline blocks changes with a reason", async ({ page, context }) => {
     await open(page)
+    // サービスに届かない（模擬）：疎通を確かめている間は「確認していない」として、変更を止める
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
     await expect(page.getByTestId("members-invite")).toHaveAttribute("aria-disabled", "true")
-    await expect(page.getByText(/オフラインのため利用できません|接続を確認しています/).first()).toBeVisible()
+    await expect(page.getByText("接続を確認しています。確認できるまで、この操作は行えません").first()).toBeVisible()
     await page.evaluate(() => window.__fdReference!.control.setConnection(true))
     await expect(page.getByTestId("members-invite")).not.toHaveAttribute("aria-disabled", "true")
+    // ブラウザがオフライン：オフラインの理由を示す
+    await context.setOffline(true)
+    await expect(page.getByText("オフラインのため利用できません。接続が戻ると利用できます").first()).toBeVisible()
+    await expect(page.getByTestId("members-invite")).toHaveAttribute("aria-disabled", "true")
+    await context.setOffline(false)
+  })
+
+  test("moves the focus to the replacing control after deactivating from the sheet, and to the search after removing", async ({ page }) => {
+    await open(page)
+    await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲", exact: true }).click()
+    await page.getByTestId("members-sheet-deactivate").click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
+    await expect(page.getByTestId("members-sheet-reactivate")).toBeFocused()
+    await page.getByTestId("members-sheet-remove").click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "組織から除外" }).click()
+    await expect(page.getByTestId("members-sheet")).toBeHidden()
+    await expect(page.getByTestId("members-search")).toBeFocused()
+    const d = await data(page)
+    expect(d.events.filter((e) => e.type === "member.deactivated" && e.target?.label === "田中 美咲")).toHaveLength(1)
+    expect(d.events.filter((e) => e.type === "member.removed" && e.target?.label === "田中 美咲")).toHaveLength(1)
+  })
+
+  test("a bulk change with an unknown result is checked with the server, not resent", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.bulk-change-role", "network-after"))
+    await row(page, "高橋 健").getByRole("checkbox").check()
+    await row(page, "田中 美咲").getByRole("checkbox").check()
+    await page.getByTestId("members-bulk-role").click()
+    await page.getByTestId("members-bulk-role-rol_hq_member").click()
+    await page.getByTestId("members-bulk-confirm").getByRole("button", { name: "2人のロールを変更" }).click()
+    const result = page.getByTestId("members-bulk-result")
+    await expect(result).toBeVisible()
+    await result.getByRole("button", { name: "状態を確認" }).click()
+    await expect(row(page, "田中 美咲")).toContainText("メンバー")
+    // 照会の結果で、不明だった 2 件が完了になる（もう一度送らない）
+    await expect(result).toContainText("2件のロールの変更の完了を受け取りました")
+    await expect(result).not.toContainText("結果が不明")
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("members.bulk-change-role").length)).toBe(1)
+    const changed = (await data(page)).events.filter((e) => e.type === "member.role-changed" && e.operationId !== "op_seed_role_1")
+    expect(changed).toHaveLength(1)
+  })
+
+  test("a change started in A and answered after A → B → A shows no result in the new A", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.hold("members.reactivate"))
+    await row(page, "小林 直樹").getByRole("button", { name: "小林 直樹の操作" }).click()
+    await page.getByRole("menuitem", { name: "利用を再開" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "利用を再開" }).click()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBe(1)
+    await switchWorkspace(page, "ws_kyushu")
+    await expect(page.getByTestId("members-organization")).toHaveText("九州支店のメンバーと招待")
+    await switchWorkspace(page, "ws_hq")
+    await expect(page.getByTestId("members-organization")).toHaveText("本社営業部のメンバーと招待")
+    await expect(page.getByTestId("members-confirm")).toBeHidden()
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("members.reactivate")
+      await c.release()
+    })
+    // サーバーでは処理された（一覧は、データの知らせで取得し直す）。前の画面の結果（Toast、結果の文）は示さない
+    await expect(row(page, "小林 直樹")).toContainText("有効")
+    await expect(page.getByText("小林 直樹の利用を再開しました")).toHaveCount(0)
+    await expect(page.getByTestId("members-notice")).toHaveText("")
+    expect((await data(page)).events.filter((e) => e.type === "member.reactivated")).toHaveLength(1)
+  })
+
+  test("out-of-order permission responses show the latest permissions", async ({ page }) => {
+    await open(page)
+    await switchUser(page, "usr_suzuki")
+    await expect(page.getByTestId("members-invite")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_suzuki", "rol_hq_viewer"))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBeGreaterThan(0)
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_suzuki", "rol_hq_admin"))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBeGreaterThan(1)
+    // 新しい応答（管理者）を先に、古い応答（閲覧者）を後に返す
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("access.get")
+      const held = c.held()
+      await c.release({ seq: held[held.length - 1].seq })
+      await c.release()
+    })
+    await expect(page.getByTestId("members-list")).toBeVisible()
+    await expect(page.getByTestId("members-invite")).toBeVisible()
+    await expect(page.getByRole("button", { name: "高橋 健の操作" })).toBeVisible()
   })
 })
 

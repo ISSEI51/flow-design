@@ -23,7 +23,7 @@ import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription
 import { PageLayout } from "@/patterns/page-layout"
 import { RestrictedAction, RestrictionNotice } from "@/patterns/restricted-action"
 import { useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
-import { useScopeGuard } from "@/patterns/scope-guard"
+import { useScopeGuard, type ScopeSnapshot } from "@/patterns/scope-guard"
 
 import {
   OperationStatus,
@@ -98,7 +98,7 @@ export type RoleManagementProps<P extends string = string, F extends string = st
   organizationName: string
   access: AccessResult<P, F>
   /** 閲覧と管理に必要な権限。feature は、ロールの作成と変更に必要な契約プランの機能（ない場合は省略） */
-  permissions: { view: P; manage: P; members?: P; feature?: F }
+  permissions: { view: P; manage: P; feature?: F }
   scopeKey: string
   dataScopeKey: string
   catalog: PermissionCatalog<P>
@@ -114,6 +114,8 @@ export type RoleManagementProps<P extends string = string, F extends string = st
   onSelectionChange: (next: RoleSelection<R>) => void
   /** このロールのメンバーの一覧を開く（Member Management） */
   onOpenMembers?: (roleId: R) => void
+  /** 削除の移行先に選べるか（製品の規則：所有者のロール、自分が持たない権限を含むロールなど）。最終の判断はバックエンドが行う */
+  canAssign?: (role: RoleItem<P, R>) => { allowed: true } | { allowed: false; reason: string }
   availability?: { connectivity?: "online" | "offline" | "unconfirmed"; service?: "available" | "unavailable" }
   /** ロールの名前と説明の文字数の上限（製品の値。省略すると 40 と 200） */
   limits?: { name: number; description: number }
@@ -322,6 +324,7 @@ export function RoleManagement<P extends string, F extends string, R extends str
                       select({ roleId: null, mode: "view" })
                     }}
                     onReload={roles.reload}
+                    allowedNow={() => decideAccess(access.latest(), requirement).allowed && operations.blockedReason === null}
                     // 再認証の後の続きも、実行の直前に最新の認可で判断し直す
                     onReauthenticateNeeded={(action, retry) => setReauth({ scope: scopeKey, action, retry: () => decideAccess(access.latest(), requirement).allowed && retry() })}
                     idPrefix={idPrefix}
@@ -412,6 +415,8 @@ function RoleList<P extends string, R extends string>({
 
 type DetailProps<P extends string, F extends string, R extends string> = RoleManagementProps<P, F, R> & {
   concealed?: boolean
+  /** 実行の直前の、最新の認可での判断 */
+  allowedNow: () => boolean
   role: RoleItem<P, R>
   roles: readonly RoleItem<P, R>[]
   editing: boolean
@@ -430,7 +435,9 @@ type DetailProps<P extends string, F extends string, R extends string> = RoleMan
 
 function RoleDetail<P extends string, F extends string, R extends string>(props: DetailProps<P, F, R>) {
   const { role, roles, catalog, canManage, manageDecision, blockedReason, operations, onOpenMembers, idPrefix } = props
-  const [deleting, setDeleting] = React.useState(false)
+  const [deletingFrom, setDeletingFrom] = React.useState<ScopeSnapshot | null>(null)
+  const deleting = deletingFrom !== null && operations.isCurrent(deletingFrom)
+  const setDeleting = (open: boolean) => setDeletingFrom(open ? operations.capture() : null)
   // 変更できない理由（ロールの性質）。権限と接続の理由（blockedReason）とは別に示す
   const fixedReason = role.kind === "system" ? "標準のロールは変更できません。" : role.isOwnRole ? "自分が持っているロールは変更できません。ほかの管理者に依頼してください。" : null
   const editable = canManage && fixedReason === null
@@ -502,7 +509,7 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
       </dl>
 
       <section aria-labelledby={`${idPrefix}-matrix-title`} className="flex min-w-0 flex-col gap-4">
-        <h3 id={`${idPrefix}-matrix-title`} className="text-ui font-medium">
+        <h3 id={`${idPrefix}-matrix-title`} className="text-heading">
           できる操作
         </h3>
         <PermissionMatrix
@@ -523,20 +530,41 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
           catalog={catalog}
           inUse={inUse}
           blockedReason={blockedReason}
+          canAssign={props.canAssign}
           onClose={() => setDeleting(false)}
           onConfirm={async (reassignTo) => {
+            // 実行の直前に、最新の認可で判断し直す
+            if (!props.allowedNow()) return { error: "最新の権限では、ロールを削除できません。" }
+            const from = deletingFrom
             const run = () =>
-              operations.run(`delete:${role.id}`, "ロールの削除", () => props.actions.delete({ roleId: role.id, expectedVersion: role.version, reassignTo: reassignTo ?? undefined }), {
-                success: (v) => (v.reassignedMembers > 0 ? `ロール「${role.name}」を削除しました。${v.reassignedMembers}人を移行しました` : `ロール「${role.name}」を削除しました`),
-                onSucceeded: props.onDeleted,
-                onApplied: props.onDeleted,
-              })
+              operations.run(
+                `delete:${role.id}`,
+                "ロールの削除",
+                () => props.actions.delete({ roleId: role.id, expectedVersion: role.version, reassignTo: reassignTo ?? undefined }),
+                {
+                  success: (v) => (v.reassignedMembers > 0 ? `ロール「${role.name}」を削除しました。${v.reassignedMembers}人を移行しました` : `ロール「${role.name}」を削除しました`),
+                  onSucceeded: props.onDeleted,
+                  onApplied: props.onDeleted,
+                },
+                from ?? undefined
+              )
             const result = await run()
             if (!result || result.outcome === "succeeded") return
             if (result.outcome === "unknown") return { unknown: "応答を受け取れませんでした。削除されている場合があります。閉じた後に「状態を確認」で確かめてください。" }
             if (result.reason === "reauthentication") {
               setDeleting(false)
-              props.onReauthenticateNeeded("ロールの削除", () => void run())
+              // 再認証の後の続き。拒否された場合は、画面の上に理由を示す（もう一度再認証が必要な場合も、同じ続きを使う）
+              const retry = () => {
+                void run().then((r) => {
+                  if (r?.outcome !== "rejected") return
+                  if (r.reason === "reauthentication") props.onReauthenticateNeeded("ロールの削除", retry)
+                  else {
+                    if (r.reason === "conflict" || r.reason === "not-found") props.onReload()
+                    operations.announce("alert", `ロールを削除できませんでした。${r.message}`)
+                  }
+                })
+              }
+              props.onReauthenticateNeeded("ロールの削除", retry)
               return
             }
             if (result.reason === "conflict" || result.reason === "not-found") props.onReload()
@@ -555,10 +583,12 @@ function DeleteRoleDialog<P extends string, R extends string>({
   catalog,
   inUse,
   blockedReason,
+  canAssign,
   onClose,
   onConfirm,
   idPrefix,
 }: {
+  canAssign?: (role: RoleItem<P, R>) => { allowed: true } | { allowed: false; reason: string }
   role: RoleItem<P, R>
   roles: readonly RoleItem<P, R>[]
   catalog: PermissionCatalog<P>
@@ -572,7 +602,9 @@ function DeleteRoleDialog<P extends string, R extends string>({
   const candidates = roles.filter((r) => r.id !== role.id)
   const next = candidates.find((r) => r.id === target)
   const needsTarget = inUse > 0
-  const blocked = blockedReason ?? (needsTarget && !next ? "移行先のロールを選んでください" : null)
+  const assign = (r: RoleItem<P, R>) => canAssign?.(r) ?? { allowed: true as const }
+  const nextCheck = next ? assign(next) : null
+  const blocked = blockedReason ?? (needsTarget && !next ? "移行先のロールを選んでください" : nextCheck && !nextCheck.allowed ? nextCheck.reason : null)
   const added = next ? next.permissions.filter((p) => !role.permissions.includes(p)) : []
   const removed = next ? role.permissions.filter((p) => !next.permissions.includes(p)) : []
   return (
@@ -583,10 +615,10 @@ function DeleteRoleDialog<P extends string, R extends string>({
       title={`ロール「${role.name}」を削除しますか？`}
       description={
         needsTarget
-          ? `このロールは ${role.memberCount}人のメンバーと ${role.pendingInvitations}件の招待で使われています。移行先のロールに移してから削除します。削除は取り消せません。`
+          ? `このロールは${[role.memberCount > 0 ? ` ${role.memberCount}人のメンバー` : "", role.pendingInvitations > 0 ? ` ${role.pendingInvitations}件の招待` : ""].filter(Boolean).join("と")}で使われています。移行先のロールに移してから削除します。削除は取り消せません。`
           : "このロールを使っているメンバーと招待はありません。削除は取り消せません。"
       }
-      confirmLabel={needsTarget && next ? `${next.name}に移行して削除` : "削除"}
+      confirmLabel={needsTarget && next ? `${next.name}に移行してロールを削除` : "ロールを削除"}
       // 移行先の選択は、対象の変更ではない（実行のボタンの名前に示す）。対象のロール、版、使用している人数が変われば確かめ直す
       targetKey={JSON.stringify([role.id, role.version, role.memberCount, role.pendingInvitations])}
       blockedReason={blocked ?? undefined}
@@ -603,8 +635,9 @@ function DeleteRoleDialog<P extends string, R extends string>({
               </SelectTrigger>
               <SelectContent>
                 {candidates.map((r) => (
-                  <SelectItem key={r.id} value={r.id}>
+                  <SelectItem key={r.id} value={r.id} disabled={!assign(r).allowed}>
                     {r.name}
+                    {!assign(r).allowed && <span className="text-muted-foreground">（{(assign(r) as { reason: string }).reason}）</span>}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -637,6 +670,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
   roles,
   catalog,
   scopeKey,
+  dataScopeKey,
   limits = defaultLimits,
   concealed = false,
   access,
@@ -650,7 +684,6 @@ function RoleEditor<P extends string, F extends string, R extends string>({
   onCancel,
   idPrefix,
 }: EditorProps<P, F, R>) {
-  const label = permissionLabelOf(catalog)
   // 編集の基準：編集を始めた時点のロール（版、権限、継承）。一覧を取得し直しても、基準と送る版を変えない
   // （ほかの人の変更を、確かめずに上書きしないため。版が変わったことは示し、利用者が選んで基準を新しくする）
   const [role, setBase] = React.useState(latestRole)
@@ -664,11 +697,10 @@ function RoleEditor<P extends string, F extends string, R extends string>({
         label: "ロールの名前",
         required: true,
         normalize: (v) => v.trim(),
-        validate: (v, all) => {
+        validate: (v) => {
           const name = v.trim()
           if (name.length > limits.name) return `ロールの名前は ${limits.name} 文字以内で入力してください`
           if (roles.some((r) => r.id !== role?.id && r.name === name)) return "同じ名前のロールがあります"
-          void all
           return null
         },
       },
@@ -689,7 +721,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
         },
       },
     }),
-    [catalog, roles, role, inherited, label, limits]
+    [catalog, roles, role, inherited, limits]
   )
   const form = useFormState<RoleFormValues<P>>({
     initialValues: { name: role?.name ?? "", description: role?.description ?? "", permissions: [...explicit] },
@@ -711,7 +743,8 @@ function RoleEditor<P extends string, F extends string, R extends string>({
   const [impactReload, setImpactReload] = React.useState(0)
   const impact = useBrowseData<string | null, Awaited<ReturnType<RoleActions<P, R>["impact"]>>>({
     query: impactInput,
-    queryKey: JSON.stringify([impactInput, impactReload]),
+    // 認可の版が進んだら、前の表示を保ったまま取得し直す（dataScopeKey を条件に含める。影響のキーが変われば確かめ直しを求める）
+    queryKey: JSON.stringify([impactInput, impactReload, dataScopeKey]),
     // 影響の取得は、利用者と組織のスコープで行う（認可の版を含めると、確認の表示中の認可の変更で、表示が消えて作り直される）。
     // 認可を確認している間は、影響を受けるメンバーの名前を示さない（concealed）。保存の要求は、影響のキーをサーバーが照合する
     scopeKey,
@@ -873,7 +906,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
 
       <section aria-labelledby={`${idPrefix}-editor-permissions-title`} className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h3 id={`${idPrefix}-editor-permissions-title`} className="text-ui font-medium">
+          <h3 id={`${idPrefix}-editor-permissions-title`} className="text-heading">
             できる操作
           </h3>
           {inherited.length > 0 && <p className="text-ui text-muted-foreground">継承した権限は、継承元のロールで変更します。</p>}
@@ -917,7 +950,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
       )}
       {form.formError && (
         <Alert variant={unknown ? "warning" : "destructive"} role="alert" data-testid={`${idPrefix}-editor-error`}>
-          <AlertTitle>{unknown ? "保存されたかを確認できていません" : "保存できませんでした"}</AlertTitle>
+          <AlertTitle>{unknown ? `${done}されたかを確認できていません` : `${done}できませんでした`}</AlertTitle>
           <AlertDescription>{form.formError}</AlertDescription>
           {unknown && (
             <AlertAction>
@@ -936,7 +969,11 @@ function RoleEditor<P extends string, F extends string, R extends string>({
         notice={
           <>
             <SaveBlockerNotice id={`${idPrefix}-editor-notice`} blockers={form.blockers} hidden={form.submitting || form.composing} unchanged={form.unchanged} />
-            {blockedReason && <p className="text-ui text-muted-foreground">{blockedReason}</p>}
+            {blockedReason && (
+              <p id={`${idPrefix}-editor-blocked`} className="text-ui text-muted-foreground">
+                {blockedReason}
+              </p>
+            )}
           </>
         }
       >
@@ -948,7 +985,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
           loading={(form.submitting && !confirming) || (confirming && impactShown === undefined && impact.status !== "error")}
           disabled={!form.canSubmit || !canSave || unknown}
           focusableWhenDisabled
-          aria-describedby={`${idPrefix}-editor-notice`}
+          aria-describedby={[`${idPrefix}-editor-notice`, blockedReason ? `${idPrefix}-editor-blocked` : null].filter(Boolean).join(" ")}
           data-testid={`${idPrefix}-editor-save`}
         >
           {role ? "保存する" : "登録する"}
@@ -965,7 +1002,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
           description={
             impactShown && impactShown.memberCount > 0
               ? `保存すると、${impactShown.memberCount}人のメンバーのできる操作がすぐに変わります。`
-              : "このロールの有効なメンバーはいません。招待中の人と、利用を再開した人には、変更後の権限が適用されます。"
+              : "このロールの有効なメンバーはいません。"
           }
           confirmLabel="保存する"
           targetKey={impactShown ? JSON.stringify([impactShown.impactKey, granted]) : undefined}

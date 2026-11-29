@@ -59,7 +59,7 @@ test.describe("SSR (Pages administration)", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ssr-members-count")).toHaveText("3件")
     await expect(page.getByTestId("ssr-members-list")).toContainText("架空 花子")
     await expect(page.getByTestId("ssr-members-list")).toContainText("編集者")
-    // 狭い画面では、選んだロールの詳細だけを示す（一覧は「ロールの一覧」で戻って開く）
+    // 選んだロールの詳細を示す（狭い画面では詳細だけを示すため、一覧ではなく詳細の見出しで確かめる）
     await expect(page.getByRole("heading", { level: 2, name: "編集者" })).toBeVisible()
     await expect(page.getByTestId("ssr-roles-matrix").locator('[data-permission="docs.view"]').first()).toContainText("閲覧者から継承")
     expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])

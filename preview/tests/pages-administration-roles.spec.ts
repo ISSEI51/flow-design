@@ -87,9 +87,10 @@ test.describe("role management", () => {
       c.setMemberRole("ws_hq", "usr_ito", "rol_hq_member")
       c.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_lead")
     })
-    await dialog.getByRole("button", { name: "保存する" }).click()
+    // 認可の版が進むと、影響を取得し直す。影響を受けるメンバーが変わったため、保存の前に確かめ直しを求める
     await expect(dialog.getByTestId("roles-impact-members")).toHaveText("高橋 健")
     await expect(dialog).toContainText("表示している間に、対象か内容が変わりました")
+    await expect(dialog.getByRole("button", { name: "保存する" })).toBeDisabled()
     expect((await data(page)).events.filter((e) => e.type === "role.updated")).toHaveLength(0)
     await dialog.getByRole("button", { name: "変更後の内容を確かめました" }).click()
     await dialog.getByRole("button", { name: "保存する" }).click()
@@ -141,19 +142,20 @@ test.describe("role management", () => {
     const created = (await data(page)).roles.find((r) => r.name === "請求担当")!
     expect(created.permissions).toEqual(["customers.view", "contracts.view"])
     await expect(page).toHaveURL(new RegExp(`roleId=${created.id}`))
+    expect((await data(page)).events.filter((e) => e.type === "role.created" && e.target?.id === created.id)).toHaveLength(1)
   })
 
   test("deletes a role in use only after choosing where its members move", async ({ page }) => {
     await open(page, "roleId=rol_hq_lead")
     await page.getByTestId("roles-delete").click()
     const dialog = page.getByTestId("roles-delete-dialog")
-    await expect(dialog).toContainText("1人のメンバーと 0件の招待で使われています")
-    await expect(dialog.getByRole("button", { name: "削除" })).toHaveAttribute("aria-disabled", "true")
+    await expect(dialog).toContainText("このロールは 1人のメンバーで使われています")
+    await expect(dialog.getByRole("button", { name: "ロールを削除" })).toHaveAttribute("aria-disabled", "true")
     await expect(dialog).toContainText("移行先のロールを選んでください")
     await dialog.getByTestId("roles-reassign").click()
     await page.getByRole("option", { name: "メンバー", exact: true }).click()
     await expect(dialog.getByTestId("roles-reassign-changes-removed")).toContainText("監査ログを閲覧")
-    await dialog.getByRole("button", { name: "メンバーに移行して削除" }).click()
+    await dialog.getByRole("button", { name: "メンバーに移行してロールを削除" }).click()
     await expect(dialog).toBeHidden()
     await expect(page.getByTestId("roles-list")).not.toContainText("営業リーダー")
     const d = await data(page)
@@ -291,6 +293,18 @@ test.describe("role management", () => {
     await page.getByTestId("roles-editor-perm-check-audit.view").focus()
     await page.keyboard.press("Space")
     await expect(page.getByTestId("roles-editor-perm-check-audit.view")).not.toBeChecked()
+  })
+
+  test("an administrator cannot move members to a role they cannot grant when deleting", async ({ page }) => {
+    await open(page, "roleId=rol_hq_lead")
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_suzuki"))
+    await page.getByTestId("roles-item-rol_hq_lead").click()
+    await page.getByTestId("roles-delete").click()
+    const dialog = page.getByTestId("roles-delete-dialog")
+    await dialog.getByTestId("roles-reassign").click()
+    const owner = page.getByRole("option", { name: /^所有者/ })
+    await expect(owner).toContainText("所有者のロールは、所有者だけが付与できます")
+    await expect(owner).toHaveAttribute("aria-disabled", "true")
   })
 
   test("hides role contents while re-checking permissions without losing the edit", async ({ page }) => {
