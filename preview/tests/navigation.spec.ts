@@ -22,6 +22,12 @@ const tabKey = (page: Page) => (page.context().browser()?.browserType().name() =
 
 async function tabTo(page: Page, target: Locator) {
   const key = tabKey(page)
+  // Tab の移動は、プレビューの内容（main）の先頭から始める。プレビューの上部の一覧（catalog の件数で長さが変わる）を
+  // 通らないため、一覧に登録された画面の数に結果が左右されない。対象は main の中にある（見つからなければ失敗する）
+  await page.locator("main").first().evaluate((main) => {
+    main.tabIndex = -1
+    main.focus({ preventScroll: true })
+  })
   for (let i = 0; i < 150; i++) {
     await page.keyboard.press(key)
     if (await target.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))) return

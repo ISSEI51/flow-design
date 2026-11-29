@@ -128,6 +128,25 @@ test.describe("mock clock and dates", () => {
 
 // ------------------------------------------------------------------ 種付きの再現性
 test.describe("seeded fixture", () => {
+  test("the fixture does not depend on the time zone of the runtime, even when it changes after the modules are loaded", () => {
+    // 同じワーカーで先に実行した検品が process.env.TZ を変えた場合も、fixture（集計の対象の最初の日を含む）は変わらない。
+    // 以前は、読み込みの時点の TZ で作った Date を文字列にしていたため、TZ を UTC にすると dataStart が 2022-12-31 になった
+    const original = process.env.TZ
+    const base = createReferenceFixture()
+    expect(base.dataStart).toBe("2023-01-01")
+    try {
+      for (const tz of ["UTC", "America/Los_Angeles", "Pacific/Kiritimati", "Asia/Kolkata", "Asia/Tokyo"]) {
+        process.env.TZ = tz
+        const data = createReferenceFixture()
+        expect(data.dataStart, tz).toBe("2023-01-01")
+        expect(data, tz).toEqual(base)
+      }
+    } finally {
+      if (original === undefined) delete process.env.TZ
+      else process.env.TZ = original
+    }
+  })
+
   test("the same seed always produces the same data, and instances do not share state", () => {
     const again = createReferenceFixture()
     expect(again).toEqual(fixture)
