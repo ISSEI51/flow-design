@@ -368,9 +368,9 @@ function MemberList<P extends string, F extends string, R extends string>({
   const manage = decideAccess(access, { ...requirement, pending: operations.blockedReason !== null })
   const manageReason = !manage.allowed ? (operations.blockedReason && manage.reason.kind === "pending" ? operations.blockedReason : restrictionText(manage.reason)) : null
   /** 実行の直前に、最新の認可で判断し直す。許可されない場合は、理由を示して送らない */
-  const allowedNow = () => {
+  const allowedNow = (target: string | null = null) => {
     const d = decideAccess(access.latest(), requirement)
-    if (!d.allowed) operations.announce("alert", `${restrictionText(d.reason)}。`)
+    if (!d.allowed) operations.announce("alert", `${restrictionText(d.reason)}。`, target)
     return d.allowed && operations.blockedReason === null
   }
   const assignable = (role: MemberRoleOption<P, R>): RoleAssignability => canAssign?.(role) ?? { allowed: true }
@@ -475,6 +475,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         () => actions.revokeInvitation({ invitationId: c.item.id, expectedVersion: c.item.version }),
         {
           success: () => `${nameOf(c.item)}への招待を取り消しました`,
+          target: c.item.id,
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -494,6 +495,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         () => actions.remove(input),
         {
           success: () => `${name}を組織から除外しました`,
+          target: c.item.id,
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -512,6 +514,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       () => (c.kind === "deactivate" ? actions.deactivate(input) : actions.reactivate(input)),
       {
         success: () => (c.kind === "deactivate" ? `${name}の利用を停止しました` : `${name}の利用を再開しました`),
+        target: c.item.id,
         onSucceeded: () => {
           afterChange()
           // 押したボタンは、反対の操作のボタンに入れ替わる。入れ替わった後のボタンへフォーカスを移す
@@ -551,10 +554,11 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   const resend = (item: Extract<MemberItem, { kind: "invitation" }>) => {
     // 実行中は、同じ操作を重ねて送らない
-    if (operations.busy !== null || !allowedNow()) return
+    if (operations.busy !== null || !allowedNow(item.id)) return
     void operations
       .run(`resend:${item.id}`, "招待の送り直し", () => actions.resendInvitation({ invitationId: item.id, expectedVersion: item.version }), {
         success: () => `${item.email}に招待を送り直しました`,
+        target: item.id,
         onSucceeded: afterChange,
         onApplied: afterChange,
       })
@@ -919,6 +923,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                 () => actions.changeRole({ memberId: roleTarget.id, roleId: role.id, expectedVersion: roleTarget.version }),
                 {
                   success: () => `${roleTarget.name}のロールを${role.name}に変更しました`,
+                  target: roleTarget.id,
                   onSucceeded: () => {
                     setRoleChange(null)
                     afterChange()
@@ -1308,7 +1313,7 @@ function MemberDetailSheet({
               <SheetDescription className="[overflow-wrap:anywhere]">{item.kind === "member" ? item.email : item.status === "invited" ? "招待中のメールアドレス" : "期限が切れた招待"}</SheetDescription>
             </SheetHeader>
             <SheetBody className="flex flex-col gap-8">
-              {(operations.unknown || (operations.notice?.tone === "alert" && operations.notice.target === item.id)) && (
+              {((operations.unknown && (operations.unknown.target === null || operations.unknown.target === item.id)) || (operations.notice?.tone === "alert" && operations.notice.target === item.id)) && (
                 <div className="flex flex-col gap-3" data-testid={`${idPrefix}-sheet-status`}>
                   {operations.unknown && (
                     <Alert variant="warning">
