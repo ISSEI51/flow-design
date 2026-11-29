@@ -344,6 +344,38 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("password-current")).toHaveValue("abc")
   })
 
+  test("a status query while the original request has not been executed does not report 'not changed'", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    // 変更の要求を、サーバーで実行する前に保留する（届いていない状態）
+    await control(page).hold("auth.change-password", "before-execute")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect.poll(() => control(page).held("auth.change-password")).toBe(1)
+    // ほかの場所での組織の切り替え（検証用の操作。確認を通さない）で、画面を作り直す。
+    // Dialog がモーダルのため、検証用の操作の選択を、ページの中から直接変える
+    await page.evaluate(() => {
+      const select = document.querySelector<HTMLSelectElement>("[data-testid=reference-verify-workspace]")!
+      select.value = "ws_kyushu"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    await expect(page.getByText("佐藤 花子・九州支店")).toBeVisible()
+    await expect(page.getByTestId("password-dialog")).toHaveCount(0)
+    await expect(page.getByTestId("settings-scope")).toBeVisible()
+    // 作り直した画面は、送っている要求の結果を確かめる操作から始める
+    await page.getByTestId("password-verify-row").click()
+    // 照会の結果が出るまで待つ（確認中の文が消える）
+    await expect(page.getByTestId("password-status")).not.toHaveText(/確認しています|^$/)
+    // 要求はまだ実行されていない。「変更されていませんでした」とは示さない（結果は不明のまま）
+    await expect(page.getByTestId("password-status")).not.toContainText("変更されていませんでした")
+    await expect(page.getByTestId("password-verify-row")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "auth.change-password" })
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    expect(await control(page).requests("auth.change-password")).toBe(1)
+  })
+
   test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {
     await openProfile(page)
     await fill(page, "abc", "def")

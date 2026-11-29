@@ -49,13 +49,17 @@ export const OrganizationSettingsPreview = () => <SettingsPreview base="pages-or
 export const NotificationSettingsPreview = () => <SettingsPreview base="pages-notification-settings" initial={destination("settings.notifications")} />
 
 /** 結果が不明のパスワードの変更（照会の前の operationId と内容）。メモリの中だけに持つ（ストレージ、URL に残さない） */
-type PendingPassword = { current: { operationId: string; newPassword: string } | null; last: string | null }
+/**
+ * current：照会の前の要求（operationId と内容）。last：応答が確定した最後の要求（作り直した画面の照会に使う）。
+ * inFlight：送って、まだ応答（成功、拒否、例外）を受け取っていない要求の operationId
+ */
+type PendingPassword = { current: { operationId: string; newPassword: string } | null; last: string | null; inFlight: string | null }
 const pendingPasswords = new WeakMap<object, Map<string, PendingPassword>>()
 function pendingPasswordChange(backend: object, userId: string) {
   let byUser = pendingPasswords.get(backend)
   if (!byUser) pendingPasswords.set(backend, (byUser = new Map()))
   let record = byUser.get(userId)
-  if (!record) byUser.set(userId, (record = { current: null, last: null }))
+  if (!record) byUser.set(userId, (record = { current: null, last: null, inFlight: null }))
   return record
 }
 
@@ -123,6 +127,7 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         if (reauth.status === "rate-limited") return { status: "failed", message: "確認の回数が上限に達しました。しばらくしてから、もう一度お試しください。" }
         const operationId = pending.current && pending.current.newPassword === newPassword ? pending.current.operationId : createOperationId()
         pending.current = { operationId, newPassword }
+        pending.inFlight = operationId
         try {
           const result = await backend.api.auth.changePassword({ userId, newPassword }, { operationId })
           // 結果が確定した。照会されたときに答えられるよう、最後の operationId を残す（画面を作り直した後の照会に使う）
@@ -134,12 +139,17 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         } catch {
           // 応答が届かなかった。処理されたかはわからない（operationId を保持して、照会する）
           return { status: "unknown" }
+        } finally {
+          if (pending.inFlight === operationId) pending.inFlight = null
         }
       },
       verify: async () => {
         // 照会の前に応答が届いた場合（照会の操作を示した後に、送っていた要求が終わった）も、推測せずにサーバーに照会する
         const operationId = pending.current?.operationId ?? pending.last
         if (!operationId) return { status: "not-applied" }
+        // 送った要求の応答を、まだ受け取っていない：サーバーが「届いていない」（not-found）と答えても、この後に届いて処理される
+        // 場合がある。「変更されていませんでした」とは判断せず、結果が不明のままにする（応答が届いた後に、もう一度照会する）
+        if (pending.inFlight === operationId) return { status: "unknown" }
         try {
           const status = await backend.api.operations.status({ userId }, operationId)
           if (status.state === "applied") {
