@@ -50,16 +50,18 @@ export const NotificationSettingsPreview = () => <SettingsPreview base="pages-no
 
 /** 結果が不明のパスワードの変更（照会の前の operationId と内容）。メモリの中だけに持つ（ストレージ、URL に残さない） */
 /**
- * current：照会の前の要求（operationId と内容）。last：応答が確定した最後の要求（作り直した画面の照会に使う）。
- * inFlight：送って、まだ応答（成功、拒否、例外）を受け取っていない要求の operationId
+ * パスワードの変更の最後の試み（利用者ごと）。画面より長く残し、作り直した画面の照会に使う。
+ * inFlight：送って、まだ応答（成功、拒否、例外）を受け取っていない。answered：応答を受け取った（結果が確定した）。
+ * notSent：再認証に失敗し、変更を送っていない
  */
-type PendingPassword = { current: { operationId: string; newPassword: string } | null; last: string | null; inFlight: string | null }
+type PasswordAttempt = { operationId: string; newPassword: string; inFlight: boolean; answered: boolean; notSent: boolean }
+type PendingPassword = { attempt: PasswordAttempt | null }
 const pendingPasswords = new WeakMap<object, Map<string, PendingPassword>>()
 function pendingPasswordChange(backend: object, userId: string) {
   let byUser = pendingPasswords.get(backend)
   if (!byUser) pendingPasswords.set(backend, (byUser = new Map()))
   let record = byUser.get(userId)
-  if (!record) byUser.set(userId, (record = { current: null, last: null, inFlight: null }))
+  if (!record) byUser.set(userId, (record = { attempt: null }))
   return record
 }
 
@@ -113,19 +115,23 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
   const password: PasswordChange = useMemo(
     () => ({
       description: "変更すると、セキュリティの通知が届きます。",
-      pending: pending.current !== null,
+      // 結果を確かめていない変更がある（送っている、または応答が届かなかった）
+      pending: pending.attempt !== null && !pending.attempt.answered,
       requirements: passwordPolicy,
       change: async ({ currentPassword, newPassword }) => {
         // 要求の内容を決めた時点で operationId を決め、再認証の前から「送っている」と記録する（再認証の間に画面を作り直しても、
-        // 作り直した画面が、この変更を知らずに新しい変更を受け付けないため）
-        const previous = pending.current
-        const operationId = previous && previous.newPassword === newPassword ? previous.operationId : createOperationId()
-        pending.current = { operationId, newPassword }
-        pending.inFlight = operationId
-        // 変更を送らずに終わる場合（再認証の失敗）は、前の記録に戻す
+        // 作り直した画面が、この変更を知らずに新しい変更を受け付けないため）。
+        // 同じ operationId を使うのは、前の変更が「届いていない」と確かめられ、内容が同じ場合だけ（共通の基盤の 6 章）
+        const previous = pending.attempt
+        const reuse = previous !== null && !previous.answered && !previous.notSent && previous.newPassword === newPassword
+        const operationId = reuse ? previous.operationId : createOperationId()
+        const attempt: PasswordAttempt = { operationId, newPassword, inFlight: true, answered: false, notSent: false }
+        pending.attempt = attempt
+        // この変更の記録だけを更新する（遅れて届いた前の変更の応答で、新しい変更の記録を書き換えない）
+        const mine = () => pending.attempt === attempt
+        // 変更を送らずに終わる場合（再認証の失敗）：照会されたら「変更されていない」と答える
         const notSent = <T,>(outcome: T): T => {
-          pending.current = previous
-          if (pending.inFlight === operationId) pending.inFlight = null
+          if (mine()) pending.attempt = { ...attempt, inFlight: false, notSent: true }
           return outcome
         }
         // 重要な操作の前に、本人であることを確かめる（セッションは変わらない）。届かなかった場合は、変更を送っていない
@@ -139,39 +145,43 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         if (reauth.status === "rate-limited") return notSent({ status: "failed", message: "確認の回数が上限に達しました。しばらくしてから、もう一度お試しください。" } as const)
         try {
           const result = await backend.api.auth.changePassword({ userId, newPassword }, { operationId })
-          // 結果が確定した。照会されたときに答えられるよう、最後の operationId を残す（画面を作り直した後の照会に使う）
-          pending.current = null
-          pending.last = operationId
+          // 結果が確定した。作り直した画面が照会したときに答えられるよう、記録は残す（answered）
+          if (mine()) pending.attempt = { ...attempt, inFlight: false, answered: true }
           if (result.outcome === "succeeded") return { status: "changed" }
           if (result.reason === "invalid") return { status: "invalid", message: result.message }
           return { status: "failed", message: result.message }
         } catch {
           // 応答が届かなかった。処理されたかはわからない（operationId を保持して、照会する）
+          if (mine()) pending.attempt = { ...attempt, inFlight: false }
           return { status: "unknown" }
-        } finally {
-          if (pending.inFlight === operationId) pending.inFlight = null
         }
       },
       verify: async () => {
-        // 照会の前に応答が届いた場合（照会の操作を示した後に、送っていた要求が終わった）も、推測せずにサーバーに照会する
-        const operationId = pending.current?.operationId ?? pending.last
-        if (!operationId) return { status: "not-applied" }
+        const attempt = pending.attempt
+        if (!attempt) return { status: "not-applied" }
+        // 送っていない（再認証に失敗した）変更：照会せずに答える
+        if (attempt.notSent) {
+          pending.attempt = null
+          return { status: "not-applied" }
+        }
         try {
-          const status = await backend.api.operations.status({ userId }, operationId)
+          // 照会の前に応答が届いた場合も、推測せずにサーバーに照会する
+          const status = await backend.api.operations.status({ userId }, attempt.operationId)
+          const settle = () => {
+            if (pending.attempt?.operationId === attempt.operationId) pending.attempt = null
+          }
           if (status.state === "applied") {
-            pending.current = null
-            pending.last = null
+            settle()
             return { status: "changed" }
           }
           if (status.state === "rejected") {
-            pending.current = null
-            pending.last = null
+            settle()
             return { status: "rejected", message: status.result && status.result.outcome === "rejected" ? status.result.message : "" }
           }
           // 送った要求の応答を、まだ受け取っていない：サーバーは「届いていない」（not-found）と答えたが、この後に届いて処理される
           // 場合がある。「変更されていませんでした」とは判断せず、結果が不明のままにする（応答が届いた後に、もう一度照会する）
-          if (pending.inFlight === operationId) return { status: "unknown" }
-          // 届いていない：同じ内容なら、同じ operationId で送り直せる（pending を残す）
+          if (pending.attempt?.operationId === attempt.operationId && pending.attempt.inFlight) return { status: "unknown" }
+          // 届いていない：同じ内容なら、同じ operationId で送り直せる（記録を残す）
           return { status: "not-applied" }
         } catch {
           return { status: "unknown" }

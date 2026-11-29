@@ -413,6 +413,48 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
   })
 
+  test("a change that was not sent (re-authentication failed) is not reported as changed after an earlier success", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    // 2 回目：現在のパスワードを誤り、再認証を保留する。その間に画面を作り直す
+    await control(page).hold("auth.reauthenticate", "before-execute")
+    await fill(page, "wrong-password", "OtherPassword2027")
+    await page.getByTestId("password-submit").click()
+    await expect.poll(() => control(page).held("auth.reauthenticate")).toBe(1)
+    await switchWorkspaceElsewhere(page)
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "auth.reauthenticate" })
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードは変更されていませんでした。もう一度変更できます。")
+    expect(await control(page).requests("auth.change-password")).toBe(1)
+  })
+
+  test("a late response of an earlier change does not overwrite the record of a newer change", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).hold("auth.change-password", "before-respond")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect.poll(() => control(page).held("auth.change-password")).toBe(1)
+    await switchWorkspaceElsewhere(page)
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    // 新しい変更は、届かずに結果が不明になる
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).failNext("auth.change-password", "network-before")
+    await fill(page, "NewPassword2026", "OtherPassword2027")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-unknown")).toBeVisible()
+    await page.keyboard.press("Escape")
+    // 前の変更の応答が、遅れて届く
+    await control(page).release({ kind: "auth.change-password" })
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードは変更されていませんでした。もう一度変更できます。")
+  })
+
   test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {
     await openProfile(page)
     await fill(page, "abc", "def")
