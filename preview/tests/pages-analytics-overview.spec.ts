@@ -326,4 +326,29 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
   })
+
+  test("the entry of the page shows a restriction as a warning; unverified permissions hide the selected owner's name", async ({ page }) => {
+    await open(page, "?route=analytics.overview&dimension=owner")
+    await expect(page.getByTestId("overview-breakdown")).toHaveAttribute("data-status", "ready")
+    await page.getByTestId("overview-breakdown-bars").getByRole("button").first().click()
+    const note = page.getByTestId("overview-trend").locator("[data-slot=analysis-scope-note]")
+    await expect(note).toContainText("担当者：")
+    // 権限の再確認に失敗した（stale）：選んだ区分の名前（氏名）を示さない
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failNext("access.get", "unavailable")
+      c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+    })
+    await expect(page.getByTestId("analytics-access-stale")).toBeVisible()
+    await expect(note).toHaveText("担当者：（権限を確認できていません）（内訳で選択）")
+    // 画面の入口（集計の文脈）の取得が権限の不足で失敗した場合は、赤ではなく注意として示す
+    await page.getByTestId("analytics-access-stale").getByRole("button", { name: "権限を再確認" }).click()
+    await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
+    await page.evaluate(() => window.__fdReference!.control.failAlways("analytics.context", "forbidden"))
+    const panel = await openVerify(page)
+    await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await expect(page.getByTestId("analytics-base-error")).toBeVisible()
+    await expect(page.getByTestId("analytics-base-error")).toHaveAttribute("data-variant", "warning")
+    await expect(page.getByTestId("analytics-base-error").getByRole("button", { name: "再試行" })).toHaveCount(0)
+  })
 })

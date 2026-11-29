@@ -116,7 +116,14 @@ export function AnalyticsGate({
     return (
       <PageLayout width="wide">
         <h1 className="text-page-title">{title}</h1>
-        <DataRegionError title={f.title} description={f.description} onRetry={f.retry ? base.reload : undefined} variant={f.kind === "restricted" ? "warning" : "destructive"} data-testid="analytics-base-error" />
+        <DataRegionError
+          title={f.title}
+          // 画面の入口の失敗では、ほかの領域も表示していない（領域の失敗の既定の文を使わない）
+          description={f.kind === "restricted" ? f.description : "時間をおいて、もう一度お試しください。"}
+          onRetry={f.retry ? base.reload : undefined}
+          variant={f.kind === "restricted" ? "warning" : "destructive"}
+          data-testid="analytics-base-error"
+        />
       </PageLayout>
     )
   }

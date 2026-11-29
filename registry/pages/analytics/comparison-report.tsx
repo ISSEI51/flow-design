@@ -294,7 +294,8 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
   // 表示中のデータの比較期間だけを使う（再取得の間に、現在の条件の比較期間を混ぜない）
   // 指標の種類で分ける（比較期間の状態からは判断しない。時点の比較だけが成り立たない場合に、見出しを「比較しない」にしない）
   const kindOf = (id: M) => metrics.find((m) => m.id === id)?.kind
-  const cmp = data.rows.find((r) => kindOf(r.metric) !== "point")?.comparison ?? { status: "none" as const }
+  // 時点の指標だけを示す製品では、時点の比較期間を見出しに使う
+  const cmp = data.rows.find((r) => kindOf(r.metric) !== "point")?.comparison ?? data.rows[0]?.comparison ?? { status: "none" as const }
   const point = data.rows.find((r) => kindOf(r.metric) === "point")?.comparison
   // 理由は、表示中のデータの期間（今日を含むか）で判断する（再取得の間も、表示している値と一致させる）
   const unfair = unfairNote({ cumulative: cmp, point: point ?? { status: "none" } }, includesToday(range, context))

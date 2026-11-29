@@ -15,6 +15,12 @@ declare global {
 
 const base = "?route=analytics.drill-down&metric=churned-customers&from=2026-07-01&to=2026-09-30"
 
+/** 時計を止める（操作の速さに依存しないよう、検索の待ち時間を runFor で進める）。止める前の 1 秒の間に予定されたタイマーは実行される */
+async function pauseClock(page: Page) {
+  const now = await page.evaluate(() => Date.now())
+  await page.clock.pauseAt(now + 1000)
+}
+
 async function open(page: Page, query = base) {
   await page.goto(`/#/pages-drill-down-detail${query}`)
   await page.waitForFunction(() => window.__fdReference !== undefined)
@@ -88,6 +94,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     // 検索の待ち時間（300ms）を、実時間で待たずに進める（Playwright の時計）
     await page.clock.install()
     await open(page)
+    await pauseClock(page)
     const input = page.getByTestId("drill-search")
     await input.focus()
     await page.evaluate(() => document.querySelector('[data-testid="drill-search"]')!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })))
@@ -100,6 +107,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await page.keyboard.insertText("物")
     await page.evaluate(() => document.querySelector('[data-testid="drill-search"]')!.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "物" })))
     await page.clock.runFor(1000)
+    await page.clock.resume()
     await expect(page.getByTestId("drill-population")).toContainText("「物」に一致した明細")
     const searched = await page.evaluate(() => window.__fdReference!.control.requests("analytics.details").map((r) => JSON.stringify(r)))
     expect(searched.some((r) => r.includes("ぶ"))).toBe(false)
@@ -108,15 +116,39 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
 
   test("sorting or opening a row while the search is waiting is not undone when the search is applied", async ({ page }) => {
     await page.clock.install()
+    // 2 ページ目から始める（検索を適用すると、1 ページ目に戻すために URL の条件を書き直す。そのときに、待ち時間の間の操作を消さない）
+    // 並べ替え：入力から 300ms の間（時計を止めている）に並べ替え、その後で検索を適用する
     await open(page, `${base}&page=1`)
+    await pauseClock(page)
     await page.getByTestId("drill-search").fill("株")
-    // 入力から 300ms の間に並べ替える
     await page.getByTestId("drill-table").getByRole("button", { name: "会社名" }).click()
     await expect(page).toHaveURL(/sort=customerName/)
     await page.clock.runFor(1000)
+    await page.clock.resume()
     await expect(page.getByTestId("drill-population")).toContainText("「株」に一致した明細")
-    // 検索を適用しても、並べ替えは残る。ページは 1 ページ目に戻る
     await expect(page).toHaveURL(/sort=customerName/)
+    // 明細を開く：待ち時間の間に開いた明細は、検索を適用しても閉じない
+    await open(page, `${base}&page=1`)
+    await pauseClock(page)
+    await page.getByTestId("drill-search").fill("株")
+    await rowsOf(page).first().getByRole("button").click()
+    await expect(page).toHaveURL(/open=cus_/)
+    await page.clock.runFor(1000)
+    await page.clock.resume()
+    await expect(page.getByTestId("drill-population")).toContainText("「株」に一致した明細")
+    await expect(page).toHaveURL(/open=cus_/)
+    await expect(page).not.toHaveURL(/page=1/)
+  })
+
+  test("applying the search returns to the first page", async ({ page }) => {
+    await page.clock.install()
+    await open(page, `${base}&page=1`)
+    await pauseClock(page)
+    await page.getByTestId("drill-search").fill("株")
+    await expect(page).toHaveURL(/page=1/)
+    await page.clock.runFor(1000)
+    await page.clock.resume()
+    await expect(page.getByTestId("drill-population")).toContainText("「株」に一致した明細")
     await expect(page).not.toHaveURL(/page=1/)
   })
 
