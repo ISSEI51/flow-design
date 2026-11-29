@@ -144,3 +144,15 @@ export async function settledScrollTop(l: Locator) {
     throw new Error("scroll position did not settle")
   })
 }
+
+/**
+ * Tab で移動する検品の開始の位置を、プレビューの内容（main）の先頭にする。
+ * プレビューの上部の一覧（catalog の件数で長さが変わる）を通らないため、一覧に登録された画面の数に結果が左右されない。
+ * 検品の対象は main の中（か、main より後の Portal）にある
+ */
+export async function startTabbingAtContent(page: Page) {
+  await page.locator("main").first().evaluate((main) => {
+    main.tabIndex = -1
+    main.focus({ preventScroll: true })
+  })
+}
