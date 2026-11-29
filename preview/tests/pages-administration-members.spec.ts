@@ -89,7 +89,7 @@ test.describe("member management", () => {
     await open(page)
     await page.getByTestId("members-invite").click()
     const dialog = page.getByTestId("members-invite-dialog")
-    await expect(dialog).toContainText("模擬の招待です。実際のメールは送りません。")
+    await expect(dialog).toContainText("模擬の招待のため、実際のメールは送りません")
     // 未入力の間は招待できない（理由をボタンの近くに示す。押せないボタンを押させない）
     await expect(dialog.getByTestId("members-invite-submit")).toHaveAttribute("aria-disabled", "true")
     await expect(dialog.getByTestId("members-invite-notice")).toContainText("2 項目")
@@ -197,6 +197,7 @@ test.describe("member management", () => {
     let d = await data(page)
     expect(d.users.some((u) => u.id === "usr_kobayashi")).toBe(true)
     expect(d.members.some((m) => m.userId === "usr_kobayashi")).toBe(false)
+    expect(d.events.filter((e) => e.type === "member.removed" && e.target?.label === "小林 直樹")).toHaveLength(1)
 
     await row(page, "yuki.kato@example.com").getByRole("button", { name: "yuki.kato@example.comの操作" }).click()
     await page.getByRole("menuitem", { name: "招待を取り消す" }).click()
@@ -205,6 +206,7 @@ test.describe("member management", () => {
     await expect(row(page, "yuki.kato@example.com")).toHaveCount(0)
     d = await data(page)
     expect(d.invitations.find((i) => i.email === "yuki.kato@example.com")?.status).toBe("revoked")
+    expect(d.events.filter((e) => e.type === "member.invitation-revoked")).toHaveLength(1)
   })
 
   test("an unknown result blocks other changes until checked, and is not sent twice", async ({ page }) => {
@@ -213,11 +215,15 @@ test.describe("member management", () => {
     const dialog = await openRoleDialog(page, "高橋 健")
     await dialog.getByTestId("members-role-option-rol_hq_viewer").click()
     await dialog.getByTestId("members-role-submit").click()
+    // 結果が不明：Dialog を閉じずに知らせ、もう一度変更するボタンを置かない
+    await expect(dialog.getByTestId("members-role-unknown")).toContainText("ロールが変更されたかを確認できていません")
+    await expect(dialog.getByTestId("members-role-submit")).toHaveCount(0)
     await expect(page.getByTestId("members-unknown")).toContainText("ロールの変更が完了したかを確認できていません")
     // 結果が不明の間は、ほかの変更を始めない（理由を示す）
     await expect(page.getByTestId("members-invite")).toHaveAttribute("aria-disabled", "true")
-    await expect(page.getByText("ロールの変更の結果を確認するまで、ほかの変更はできません").first()).toBeVisible()
-    await page.getByTestId("members-check").click()
+    await expect(page.getByText("ロールの変更の状態を確認するまで、ほかの変更はできません").first()).toBeAttached()
+    await dialog.getByTestId("members-role-check").click()
+    await expect(dialog).toBeHidden()
     await expect(page.getByTestId("members-notice")).toHaveText("ロールの変更は完了していました。")
     await expect(row(page, "高橋 健")).toContainText("閲覧者")
     const changes = (await data(page)).events.filter((e) => e.type === "member.role-changed" && e.target?.label === "高橋 健")
@@ -242,6 +248,7 @@ test.describe("member management", () => {
     await page.getByRole("menuitem", { name: "利用を停止" }).click()
     await confirm.getByRole("button", { name: "利用を停止" }).click()
     await expect(row(page, "田中 美咲")).toContainText("利用停止")
+    expect((await data(page)).events.filter((e) => e.type === "member.deactivated" && e.target?.label === "田中 美咲")).toHaveLength(1)
     const ids = await page.evaluate(() => window.__fdReference!.control.requests("members.deactivate").map((r) => r.operationId))
     expect(ids).toHaveLength(2)
     expect(ids[0]).toBe(ids[1])
@@ -255,7 +262,7 @@ test.describe("member management", () => {
     await page.evaluate(() => window.__fdReference!.control.setMemberStatus("ws_hq", "usr_tanaka", "deactivated"))
     const confirm = page.getByTestId("members-confirm")
     await confirm.getByRole("button", { name: "利用を停止" }).click()
-    await expect(confirm.getByRole("alert")).toBeVisible()
+    await expect(confirm.getByRole("alert")).toContainText("ほかの場所で変更されていたため")
     await confirm.getByRole("button", { name: "キャンセル" }).click()
     await expect(row(page, "田中 美咲")).toContainText("利用停止")
   })
@@ -274,6 +281,7 @@ test.describe("member management", () => {
     await confirm.getByRole("button", { name: "2人を変更" }).click()
     const result = page.getByTestId("members-bulk-result")
     await expect(result).toContainText("佐藤 花子")
+    await expect(result).toContainText("組織には所有者が 1 人以上必要です")
     await expect(row(page, "田中 美咲")).toContainText("メンバー")
     await expect(row(page, "佐藤 花子")).toContainText("所有者")
   })
@@ -325,7 +333,9 @@ test.describe("member management", () => {
       c.setMemberRole("ws_hq", "usr_suzuki", "rol_hq_viewer")
     })
     await expect(page.getByTestId("members-access-pending")).toHaveText("最新の権限を確認しています")
-    await expect(page.getByTestId("members-list")).toHaveCount(0)
+    // 保護された内容（氏名、メールアドレス）を表示しない
+    await expect(page.getByText("高橋 健", { exact: true })).toBeHidden()
+    await expect(page.getByText("ken.takahashi@example.com")).toBeHidden()
     await page.evaluate(() => {
       const c = window.__fdReference!.control
       c.release()
@@ -351,11 +361,57 @@ test.describe("member management", () => {
     await expect(page.getByTestId("members-sheet").getByRole("heading", { name: "田中 美咲" })).toBeVisible()
   })
 
+  test("an invitation toast from the previous organization is closed after switching", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("members-invite").click()
+    const dialog = page.getByTestId("members-invite-dialog")
+    await dialog.getByTestId("members-invite-email").fill("toast.check@example.com")
+    await dialog.getByTestId("members-invite-role-rol_hq_viewer").click()
+    await dialog.getByTestId("members-invite-submit").click()
+    const toast = page.getByText("toast.check@example.comを招待しました")
+    await expect(toast).toBeVisible()
+    await switchWorkspace(page, "ws_kyushu")
+    await expect(toast).toBeHidden()
+  })
+
+  test("an unsaved invitation is protected when closing the dialog", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("members-invite").click()
+    const dialog = page.getByTestId("members-invite-dialog")
+    await dialog.getByTestId("members-invite-email").fill("draft@example.com")
+    await dialog.getByRole("button", { name: "キャンセル" }).click()
+    const discard = page.getByTestId("members-invite-discard")
+    await expect(discard).toBeVisible()
+    await discard.getByRole("button", { name: "編集を続ける" }).click()
+    await expect(dialog.getByTestId("members-invite-email")).toHaveValue("draft@example.com")
+  })
+
+  test("out-of-order list responses after permission changes show the latest result", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.hold("members.list"))
+    // ほかの管理者が、続けて 2 回ロールを変更した（取得し直しの要求が 2 つ届く）
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_viewer"))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBeGreaterThan(0)
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_lead"))
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBeGreaterThan(1)
+    // 新しい要求の応答を先に、古い要求の応答を後に返す
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("members.list")
+      const held = c.held()
+      const last = held[held.length - 1]
+      await c.release({ seq: last.seq })
+    })
+    await expect(row(page, "高橋 健")).toContainText("営業リーダー")
+    await page.evaluate(() => window.__fdReference!.control.release())
+    await expect(row(page, "高橋 健")).toContainText("営業リーダー")
+  })
+
   test("offline blocks changes with a reason", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
     await expect(page.getByTestId("members-invite")).toHaveAttribute("aria-disabled", "true")
-    await expect(page.getByText("オフラインのため利用できません").first()).toBeVisible()
+    await expect(page.getByText(/オフラインのため利用できません|接続を確認しています/).first()).toBeVisible()
     await page.evaluate(() => window.__fdReference!.control.setConnection(true))
     await expect(page.getByTestId("members-invite")).not.toHaveAttribute("aria-disabled", "true")
   })

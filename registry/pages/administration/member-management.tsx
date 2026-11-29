@@ -30,17 +30,18 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useToast } from "@/components/ui/toast"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
-import { decideAccess, presentAction, resolveContentAccess, restrictionText, type AccessResult } from "@/patterns/access"
+import { decideAccess, diffPermissions, presentAction, resolveContentAccess, restrictionText, type AccessResult } from "@/patterns/access"
 import { AccessState } from "@/patterns/access-state"
+import { checkEmailFormat, type EmailCheck } from "@/patterns/auth-flow"
 import { useBrowseData, useDelayedFlag } from "@/patterns/browse-data"
 import { useBrowseQuery } from "@/patterns/browse-query"
 import { BulkResultAlert, BulkRunStatus } from "@/patterns/bulk-actions"
 import { isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkItemResult } from "@/patterns/bulk-selection"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
+import { useScopeGuard } from "@/patterns/scope-guard"
 import { FormSaveError, submitOnEnter, useFormState, type FormFields } from "@/patterns/form-state"
 import { SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
@@ -96,8 +97,12 @@ export type MemberPage<R extends string = string> = { rows: MemberItem<R>[]; tot
 /** 選べるロール（製品のデータ）。permissions は、ロールの変更の影響（増える操作、減る操作）の表示に使う */
 export type MemberRoleOption<P extends string = string, R extends string = string> = { id: R; name: string; description: string; isOwner: boolean; permissions: readonly P[] }
 
-/** メンバーの変更の影響。ownedCustomers は、操作する人が閲覧できる担当の顧客の件数（確認できない場合は null） */
-export type MemberImpact = { ownedCustomers: number | null; isLastOwner: boolean }
+/**
+ * メンバーの変更の影響。isLastOwner：組織の最後の所有者か（ロールの変更、利用の停止、除外を止める）。
+ * ownership：このメンバーが担当している記録（製品のデータ。例：担当の顧客）。label は記録の名前、count は操作する人が閲覧できる件数
+ * （確認できない場合は null）、onRemove は組織から除外したときの扱い（製品の業務ルールの文）。担当の概念がない製品は null
+ */
+export type MemberImpact = { isLastOwner: boolean; ownership: { label: string; count: number | null; onRemove: string } | null }
 
 /** ロールを付与できるか（製品の規則：所有者のロール、自分にない権限を含むロールなど）。最終の判断はバックエンドが行う */
 export type RoleAssignability = { allowed: true } | { allowed: false; reason: string }
@@ -110,7 +115,7 @@ export type MemberActions<R extends string = string> = {
   deactivate: (input: { memberId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
   reactivate: (input: { memberId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
   /** 組織からの除外（アカウントは削除しない） */
-  remove: (input: { memberId: string; expectedVersion: number }) => Promise<AdminResult<{ unassignedCustomers: number | null }>>
+  remove: (input: { memberId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
   revokeInvitation: (input: { invitationId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
   resendInvitation: (input: { invitationId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
 }
@@ -138,7 +143,7 @@ export type MemberManagementProps<P extends string = string, F extends string = 
   canAssign?: (role: MemberRoleOption<P, R>) => RoleAssignability
   onReauthenticate: ReauthenticateHandler
   reauthenticateHint?: React.ReactNode
-  /** 招待の Dialog に示す補足（模擬の招待であること、招待のリンクの期限など） */
+  /** 招待の Dialog に示す補足（招待のリンクの期限、模擬の招待であることなど。製品の値は Page に固定しない） */
   invitationNotice?: React.ReactNode
   /** 変わったら、同じ条件で取得し直す（ほかの人の変更の知らせ） */
   refreshToken?: string | number
@@ -286,7 +291,6 @@ function MemberList<P extends string, F extends string, R extends string>({
   idPrefix: string
 }) {
   const mobile = useIsMobile()
-  const { toast } = useToast()
   const root = React.useRef<HTMLDivElement>(null)
   const searchRef = React.useRef<HTMLInputElement>(null)
   const resultRef = React.useRef<HTMLDivElement>(null)
@@ -378,11 +382,37 @@ function MemberList<P extends string, F extends string, R extends string>({
     onSettled: (summary) => {
       selection.settle(summary)
       members.reload()
-      if (isBulkFullySucceeded(summary)) toast({ variant: "success", title: `${summary.succeeded.length}人のロールを${summary.payload.roleName}に変更しました` })
+      if (isBulkFullySucceeded(summary)) operations.notify(`${summary.succeeded.length}人のロールを${summary.payload.roleName}に変更しました`)
       else requestAnimationFrame(() => resultRef.current?.focus())
     },
   })
   const running = action.running !== null
+  /**
+   * 一括の変更の結果が不明な人を、現在の状態で照会する（ロールが変更後のロールになっていれば完了、そうでなければ変更されていない）。
+   * 照会できなかった人は、不明のまま残す。照会を始めたときのスコープが変わったら反映しない（resolveUnknown の from）
+   */
+  const checkBulk = async () => {
+    const summary = action.summary
+    if (!summary || summary.unknown.length === 0) {
+      members.reload()
+      return
+    }
+    const from = action.capture()
+    try {
+      const all = await fetchMembers({ search: "", roleIds: [], statuses: [], sort: null, page: { index: 0, size: 200 } }, { signal: new AbortController().signal })
+      const byId = new Map(all.rows.map((r) => [r.id, r]))
+      type Resolved = { id: string; outcome: "succeeded" | "failed"; message?: string; retryable?: boolean }
+      const results = summary.unknown.flatMap((i): Resolved[] => {
+        const r = byId.get(i.id)
+        if (!r) return []
+        return r.roleId === summary.payload.roleId ? [{ id: i.id, outcome: "succeeded" }] : [{ id: i.id, outcome: "failed", message: "変更されていませんでした", retryable: true }]
+      })
+      action.resolveUnknown(results, { from })
+    } catch {
+      // 照会できなかった：不明のまま残す
+    }
+    members.reload()
+  }
   const [bulkRole, setBulkRole] = React.useState<{ scope: string; role: MemberRoleOption<P, R> } | null>(null)
   const bulkPending = bulkRole?.scope === scopeKey ? bulkRole.role : null
   const bulkTargetKey = JSON.stringify([scopeKey, [...selection.selectedIds].sort(), bulkPending?.id ?? null])
@@ -396,7 +426,8 @@ function MemberList<P extends string, F extends string, R extends string>({
   const [reauth, setReauth] = React.useState<{ scope: string; action: string; retry: () => void } | null>(null)
   const reauthNow = reauth?.scope === scopeKey ? reauth : null
 
-  const openImpact = openRow?.kind === "member" ? openRow.id : null
+  // 影響を確かめる対象：開いているロールの変更、確認、簡易の詳細のメンバー（行のメニューから直接開いた場合も、影響を示す）
+  const openImpact = roleTarget?.id ?? (confirm?.item.kind === "member" ? confirm.item.id : null) ?? (openRow?.kind === "member" ? openRow.id : null)
   const impact = useBrowseData<string | null, MemberImpact>({
     query: openImpact,
     queryKey: JSON.stringify([openImpact, refreshToken ?? 0]),
@@ -416,7 +447,8 @@ function MemberList<P extends string, F extends string, R extends string>({
   const handleRejection = (label: string, result: AdminResult<unknown> | null, retry: () => void): string | null => {
     if (!result || result.outcome !== "rejected") return null
     if (result.reason === "reauthentication") {
-      setReauth({ scope: scopeKey, action: label, retry })
+      // 再認証の後の続きも、実行の直前に最新の認可で判断し直す
+      setReauth({ scope: scopeKey, action: label, retry: () => allowedNow() && retry() })
       return null
     }
     if (result.reason === "conflict" || result.reason === "not-found") afterChange()
@@ -438,8 +470,7 @@ function MemberList<P extends string, F extends string, R extends string>({
     const name = nameOf(c.item)
     if (c.kind === "remove") {
       return operations.run(`remove:${c.item.id}`, "組織からの除外", () => actions.remove(input), {
-        success: (v) =>
-          v.unassignedCustomers && v.unassignedCustomers > 0 ? `${name}を組織から除外しました。担当していた顧客 ${v.unassignedCustomers}件の担当者は未設定です` : `${name}を組織から除外しました`,
+        success: () => `${name}を組織から除外しました`,
         onSucceeded: () => {
           onOpenChange(null)
           afterChange()
@@ -456,7 +487,8 @@ function MemberList<P extends string, F extends string, R extends string>({
   }
 
   const resend = (item: Extract<MemberItem, { kind: "invitation" }>) => {
-    if (!allowedNow()) return
+    // 実行中は、同じ操作を重ねて送らない
+    if (operations.busy !== null || !allowedNow()) return
     void operations
       .run(`resend:${item.id}`, "招待の送り直し", () => actions.resendInvitation({ invitationId: item.id, expectedVersion: item.version }), {
         success: () => `${item.email}に招待を送り直しました`,
@@ -518,6 +550,8 @@ function MemberList<P extends string, F extends string, R extends string>({
                 {row.original.kind === "member" && row.original.isSelf && <span className="font-normal text-muted-foreground">（自分）</span>}
               </DataTableRowTrigger>
               {row.original.kind === "member" && <span className="text-caption text-muted-foreground [overflow-wrap:anywhere]">{row.original.email}</span>}
+              {/* 狭い画面では、状態の列を隠し、名前の下に示す（横にスクロールしなくても、判断に必要な状態がわかる） */}
+              {mobile && <StatusCell item={row.original} formatDay={formatDay} />}
             </div>
           ),
           meta: { label: "名前" },
@@ -549,7 +583,7 @@ function MemberList<P extends string, F extends string, R extends string>({
               {row.original.kind === "member" ? formatDay(row.original.joinedAt) : `${formatDay(row.original.invitedAt)}（招待）`}
             </span>
           ),
-          meta: { label: "参加日" },
+          meta: { label: "参加日・招待日" },
           size: 150,
           sortDescFirst: true,
         }),
@@ -568,7 +602,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           : []),
       ]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bulkEnabled, canEdit, dates]
+    [bulkEnabled, canEdit, dates, mobile]
   )
 
   const table = useTable({
@@ -581,7 +615,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       sorting: q.sorting,
       pagination: q.pagination,
       rowSelection: selection.rowSelection,
-      columnVisibility: mobile ? { joinedAt: false } : {},
+      columnVisibility: mobile ? { joinedAt: false, status: false } : {},
     },
     onSortingChange: browse.onSortingChange,
     onPaginationChange: browse.onPaginationChange,
@@ -700,7 +734,7 @@ function MemberList<P extends string, F extends string, R extends string>({
               getItemLabel={labelOf}
               onRetryFailed={() => void action.retryFailed()}
               retrying={running}
-              onCheckLatest={members.reload}
+              onCheckLatest={() => void checkBulk()}
               onDismiss={() => {
                 action.dismiss()
                 searchRef.current?.focus()
@@ -786,6 +820,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         locked={locked}
         impact={currentImpact}
         impactStatus={impact.status}
+        busy={operations.busy !== null}
         formatDay={formatDay}
         handlers={handlers}
         rolesReady={rolesReady}
@@ -803,6 +838,10 @@ function MemberList<P extends string, F extends string, R extends string>({
           impact={roleTarget.id === openImpact ? currentImpact : undefined}
           blockedReason={manageReason}
           busy={operations.busy === `role:${roleTarget.id}`}
+          concealed={concealed}
+          unknownActive={operations.unknown !== null}
+          checking={operations.checking}
+          onCheck={() => void operations.check()}
           onClose={() => setRoleChange(null)}
           onSubmit={async (role) => {
             if (!allowedNow()) return null
@@ -813,10 +852,14 @@ function MemberList<P extends string, F extends string, R extends string>({
                   setRoleChange(null)
                   afterChange()
                 },
-                onApplied: afterChange,
+                onApplied: () => {
+                  setRoleChange(null)
+                  afterChange()
+                },
               })
             const result = await submit()
-            if (result?.outcome === "unknown") setRoleChange(null)
+            // 結果が不明：Dialog を閉じずに知らせ、もう一度変更するボタンを置かない（状態を確認するまで）
+            if (result?.outcome === "unknown") return "unknown"
             return handleRejection("ロールの変更", result, () => {
               void submit().then((r) => {
                 const message = handleRejection("ロールの変更", r, () => undefined)
@@ -833,8 +876,9 @@ function MemberList<P extends string, F extends string, R extends string>({
         open={confirm !== null}
         onOpenChange={(open) => !open && setConfirm(null)}
         variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
-        title={confirm ? confirmTitle(confirm) : ""}
-        description={confirm ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined) : undefined}
+        // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じない。実行は blockedReason で止める）
+        title={!confirm ? "" : concealed ? "最新の権限を確認しています" : confirmTitle(confirm)}
+        description={confirm && !concealed ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined) : undefined}
         confirmLabel={confirm ? confirmLabel[confirm.kind] : ""}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
         targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
@@ -870,7 +914,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         onOpenChange={(open) => !open && setBulkRole(null)}
         progress="external"
         title={bulkPending ? `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
-        description="変更は、対象の人の次の操作から反映されます。自分のロールと、変更できない対象は、結果に理由を示します。"
+        description="変更できなかった人がいる場合は、結果に理由を示します。"
         confirmLabel={bulkPending ? `${selection.count ?? 0}人を変更` : ""}
         targetKey={bulkTargetKey}
         blockedReason={manageReason ?? undefined}
@@ -880,7 +924,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         }}
         data-testid={`${idPrefix}-bulk-confirm`}
       >
-        {bulkPending && (
+        {bulkPending && !concealed && (
           <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto text-ui" data-testid={`${idPrefix}-bulk-targets`}>
             {[...selection.selectedIds].map((id) => {
               const r = rows.find((x) => x.id === id)
@@ -908,10 +952,10 @@ function MemberList<P extends string, F extends string, R extends string>({
           allowedNow={allowedNow}
           invite={(input) => actions.invite(input)}
           onInvited={(email) => {
-            toast({ variant: "success", title: `${email}を招待しました` })
+            operations.notify(`${email}を招待しました`)
             members.reload()
           }}
-          onReauthenticateNeeded={(retry) => setReauth({ scope: scopeKey, action: "所有者のロールでの招待", retry })}
+          onReauthenticateNeeded={(retry) => setReauth({ scope: scopeKey, action: "この招待", retry: () => allowedNow() && retry() })}
           idPrefix={idPrefix}
         />
       )}
@@ -953,13 +997,9 @@ function confirmDescription(c: Confirm, impact: MemberImpact | undefined) {
     case "reactivate":
       return `${c.item.roleName}のロールで、この組織を再び利用できるようになります。`
     case "remove": {
-      const owned =
-        impact === undefined || impact.ownedCustomers === null
-          ? "担当している顧客がある場合、その担当者は未設定になります。"
-          : impact.ownedCustomers > 0
-            ? `担当している顧客 ${impact.ownedCustomers}件の担当者は、未設定になります。`
-            : ""
-      return `アカウントは削除されません。ほかの組織への所属も残ります。この組織の顧客とデータを利用できなくなります。${owned}`
+      const o = impact?.ownership
+      const owned = !o ? "" : o.count === null ? `${o.label}：${o.onRemove}` : o.count > 0 ? `${o.label} ${o.count}件：${o.onRemove}` : ""
+      return `アカウントは削除されません。ほかの組織への所属も残ります。この組織のデータを利用できなくなります。${owned}`
     }
     case "revoke":
       return "送った招待のリンクは使えなくなります。もう一度招待するには、新しく招待してください。"
@@ -969,16 +1009,15 @@ function confirmDescription(c: Confirm, impact: MemberImpact | undefined) {
 // ---------------------------------------------------------------- 表の部品
 
 function StatusCell({ item, formatDay }: { item: MemberItem; formatDay: (ms: number) => string }) {
+  // 通常の状態（有効）は文字だけで示し、Badge は注意が必要な状態（利用停止、招待中、期限切れ）に限る
   return (
-    <div className="flex min-w-28 flex-col gap-0.5">
-      <Badge variant={statusVariant[item.status]} className="self-start">
-        {statusLabels[item.status]}
-      </Badge>
-      {item.kind === "invitation" && (
-        <span className="text-caption whitespace-nowrap text-muted-foreground tabular-nums">
-          {item.status === "invited" ? `期限 ${formatDay(item.expiresAt)}` : `${formatDay(item.expiresAt)}に期限切れ`}
-        </span>
+    <div className="flex min-w-28 flex-col items-start gap-0.5" data-status={item.status}>
+      {item.status === "active" ? (
+        <span className="text-ui">{statusLabels.active}</span>
+      ) : (
+        <Badge variant={statusVariant[item.status]}>{statusLabels[item.status]}</Badge>
       )}
+      {item.kind === "invitation" && <span className="text-caption whitespace-nowrap text-muted-foreground tabular-nums">期限 {formatDay(item.expiresAt)}</span>}
     </div>
   )
 }
@@ -1057,7 +1096,7 @@ function FilterSelect({
   const items = [{ value: "all", label: allLabel }, ...options, ...(value === "multiple" ? [{ value: "multiple", label: multipleLabel }] : [])]
   return (
     <Select items={items} value={value} onValueChange={(v) => v !== null && v !== "multiple" && onChange(v as string)}>
-      <SelectTrigger aria-label={label} className="w-44" data-testid={testId}>
+      <SelectTrigger aria-label={label} className="w-full sm:w-44" data-testid={testId}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -1084,6 +1123,7 @@ function MemberDetailSheet({
   locked,
   impact,
   impactStatus,
+  busy,
   formatDay,
   handlers,
   rolesReady,
@@ -1101,15 +1141,24 @@ function MemberDetailSheet({
   locked: boolean
   impact: MemberImpact | undefined
   impactStatus: string
+  /** 変更の操作を実行している（重ねて送らない） */
+  busy: boolean
   formatDay: (ms: number) => string
   handlers: RowHandlers
   rolesReady: boolean
   onOpenRole?: (roleId: string) => void
   idPrefix: string
 }) {
-  const blocked = manageReason !== null || locked
+  const blocked = manageReason !== null || locked || busy
   const self = item?.kind === "member" && item.isSelf
   const lastOwner = item?.kind === "member" && impact?.isLastOwner === true
+  // 無効にした操作の理由（操作の近くに 1 つだけ示し、無効の操作から aria-describedby で関連付ける）
+  const reasonId = `${idPrefix}-sheet-reason`
+  const reason =
+    manageReason ??
+    (locked ? "一覧を取得し直すまで操作できません" : null) ??
+    (lastOwner ? "この組織の最後の所有者です。組織には所有者が 1 人以上必要なため、ロールの変更、利用の停止、組織からの除外はできません。先に、ほかのメンバーを所有者にしてください。" : null) ??
+    (item?.kind === "member" && item.status !== "active" ? "利用を再開すると、ロールを変更できます。" : null)
   return (
     <Sheet mode="view" open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent size="default" data-testid={`${idPrefix}-sheet`}>
@@ -1122,17 +1171,22 @@ function MemberDetailSheet({
           <>
             <SheetHeader>
               <SheetTitle className="[overflow-wrap:anywhere]">{nameOf(item)}</SheetTitle>
-              <SheetDescription className="[overflow-wrap:anywhere]">{item.kind === "member" ? item.email : "招待中のメールアドレス"}</SheetDescription>
+              <SheetDescription className="[overflow-wrap:anywhere]">{item.kind === "member" ? item.email : item.status === "invited" ? "招待中のメールアドレス" : "期限が切れた招待"}</SheetDescription>
             </SheetHeader>
             <SheetBody className="flex flex-col gap-8">
               <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 text-ui" data-testid={`${idPrefix}-sheet-details`}>
                 <dt className="text-muted-foreground">ロール</dt>
-                <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   {item.roleName}
                   {onOpenRole && rolesReady && (
-                    <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenRole(item.roleId)} data-testid={`${idPrefix}-sheet-open-role`}>
+                    <button
+                      type="button"
+                      className="rounded-xs text-ui underline underline-offset-4 outline-none focus-visible:focus-ring"
+                      onClick={() => onOpenRole(item.roleId)}
+                      data-testid={`${idPrefix}-sheet-open-role`}
+                    >
                       できる操作を見る
-                    </Button>
+                    </button>
                   )}
                 </dd>
                 <dt className="text-muted-foreground">状態</dt>
@@ -1143,11 +1197,17 @@ function MemberDetailSheet({
                   <>
                     <dt className="text-muted-foreground">参加日</dt>
                     <dd className="tabular-nums">{formatDay(item.joinedAt)}</dd>
-                    {canEdit && (
+                    {canEdit && impact?.ownership !== null && (
                       <>
-                        <dt className="text-muted-foreground">担当の顧客</dt>
+                        <dt className="text-muted-foreground">{impact?.ownership?.label ?? "担当"}</dt>
                         <dd className="tabular-nums" data-testid={`${idPrefix}-sheet-owned`}>
-                          {impact ? (impact.ownedCustomers === null ? "確認できません" : `${impact.ownedCustomers}件`) : impactStatus === "error" ? "取得できませんでした" : <Skeleton className="h-4 w-12" />}
+                          {impact?.ownership
+                            ? impact.ownership.count === null
+                              ? "確認できません"
+                              : `${impact.ownership.count}件`
+                            : impactStatus === "error"
+                              ? "取得できませんでした"
+                              : <Skeleton className="h-4 w-12" />}
                         </dd>
                       </>
                     )}
@@ -1166,11 +1226,6 @@ function MemberDetailSheet({
                   自分のロールと所属は、ほかの管理者が変更します。
                 </p>
               )}
-              {canEdit && lastOwner && (
-                <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-sheet-last-owner`}>
-                  この組織の最後の所有者です。組織には所有者が 1 人以上必要なため、ロールの変更、利用の停止、組織からの除外はできません。先に、ほかのメンバーを所有者にしてください。
-                </p>
-              )}
             </SheetBody>
             {canEdit && !self && (
               <SheetFooter className="flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-start">
@@ -1180,38 +1235,38 @@ function MemberDetailSheet({
                       variant="secondary"
                       disabled={blocked || lastOwner || item.status !== "active" || !rolesReady}
                       focusableWhenDisabled
-                      aria-describedby={blocked ? `${idPrefix}-sheet-reason` : undefined}
+                      aria-describedby={blocked || lastOwner || item.status !== "active" ? reasonId : undefined}
                       onClick={() => handlers.changeRole(item)}
                       data-testid={`${idPrefix}-sheet-role`}
                     >
                       ロールを変更
                     </Button>
                     {item.status === "active" ? (
-                      <Button variant="secondary" disabled={blocked || lastOwner} focusableWhenDisabled onClick={() => handlers.confirm({ kind: "deactivate", item })} data-testid={`${idPrefix}-sheet-deactivate`}>
+                      <Button variant="secondary" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-testid={`${idPrefix}-sheet-deactivate`}>
                         利用を停止
                       </Button>
                     ) : (
-                      <Button variant="secondary" disabled={blocked} focusableWhenDisabled onClick={() => handlers.confirm({ kind: "reactivate", item })} data-testid={`${idPrefix}-sheet-reactivate`}>
+                      <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-testid={`${idPrefix}-sheet-reactivate`}>
                         利用を再開
                       </Button>
                     )}
-                    <Button variant="ghost" className="text-destructive" disabled={blocked || lastOwner} focusableWhenDisabled onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-sheet-remove`}>
+                    <Button variant="ghost" className="text-destructive" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-sheet-remove`}>
                       組織から除外
                     </Button>
                   </>
                 ) : (
                   <>
-                    <Button variant="secondary" disabled={blocked} focusableWhenDisabled onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-sheet-resend`}>
+                    <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-sheet-resend`}>
                       招待を送り直す
                     </Button>
-                    <Button variant="ghost" className="text-destructive" disabled={blocked} focusableWhenDisabled onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-sheet-revoke`}>
+                    <Button variant="ghost" className="text-destructive" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-sheet-revoke`}>
                       招待を取り消す
                     </Button>
                   </>
                 )}
-                {manageReason && (
-                  <p id={`${idPrefix}-sheet-reason`} className="w-full text-ui text-muted-foreground" data-testid={`${idPrefix}-sheet-reason`}>
-                    {manageReason}
+                {reason && (
+                  <p id={reasonId} className="w-full text-ui text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-sheet-reason`}>
+                    {reason}
                   </p>
                 )}
               </SheetFooter>
@@ -1240,6 +1295,10 @@ function ChangeRoleDialog<P extends string, R extends string>({
   impact,
   blockedReason,
   busy,
+  concealed,
+  unknownActive,
+  checking,
+  onCheck,
   onClose,
   onSubmit,
   idPrefix,
@@ -1251,18 +1310,28 @@ function ChangeRoleDialog<P extends string, R extends string>({
   impact: MemberImpact | undefined
   blockedReason: string | null
   busy: boolean
+  /** 最新の権限を確認している（対象と影響を示さない） */
+  concealed: boolean
+  /** 結果が不明の要求がある（照会で解かれたら、もう一度変更できる） */
+  unknownActive: boolean
+  checking: boolean
+  onCheck: () => void
   onClose: () => void
-  /** 確定した失敗の文（Dialog の中に示す）を返す。null は、成功、結果不明、再認証へ進んだ場合 */
+  /** 確定した失敗の文（Dialog の中に示す）、結果が不明（"unknown"）、null（成功、再認証へ進んだ）を返す */
   onSubmit: (role: MemberRoleOption<P, R>) => Promise<string | null>
   idPrefix: string
 }) {
   const [selected, setSelected] = React.useState<R>(item.roleId)
   const [error, setError] = React.useState<string | null>(null)
+  const [unknown, setUnknown] = React.useState(false)
+  // 照会で解かれた（処理されていなかった、拒否されていた）：もう一度変更できる状態に戻す
+  React.useEffect(() => {
+    if (unknown && !unknownActive) setUnknown(false)
+  }, [unknown, unknownActive])
   const current = roles.find((r) => r.id === item.roleId)
   const next = roles.find((r) => r.id === selected)
   const changed = next !== undefined && next.id !== item.roleId
-  const added = next && current ? next.permissions.filter((p) => !current.permissions.includes(p)) : []
-  const removed = next && current ? current.permissions.filter((p) => !next.permissions.includes(p)) : []
+  const { added, removed } = next && current ? diffPermissions(current.permissions, next.permissions) : { added: [], removed: [] }
   const lastOwner = impact?.isLastOwner === true
   const reasonId = `${idPrefix}-role-reason`
   const submit = async (event: React.FormEvent) => {
@@ -1270,17 +1339,18 @@ function ChangeRoleDialog<P extends string, R extends string>({
     if (!changed || !next || busy || blockedReason) return
     setError(null)
     const message = await onSubmit(next)
-    if (message) setError(message)
+    if (message === "unknown") setUnknown(true)
+    else if (message) setError(message)
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !busy && !checking && onClose()}>
       <DialogContent size="default" data-testid={`${idPrefix}-role-dialog`}>
         <form noValidate onSubmit={(e) => void submit(e)} className="contents">
           <DialogHeader>
-            <DialogTitle>{item.name}のロールを変更</DialogTitle>
-            <DialogDescription>変更は、{item.name}の次の操作から反映されます。</DialogDescription>
+            <DialogTitle>{concealed ? "ロールを変更" : `${item.name}のロールを変更`}</DialogTitle>
+            <DialogDescription>{concealed ? "最新の権限を確認しています" : `変更すると、${item.name}のできる操作がすぐに変わります。`}</DialogDescription>
           </DialogHeader>
-          <DialogBody className="flex flex-col gap-6">
+          <DialogBody className="flex flex-col gap-6" hidden={concealed}>
             <Field>
               <FieldSet render={<RadioGroup value={selected} onValueChange={(v) => setSelected(v as R)} />}>
                 <FieldLegend variant="label">ロール</FieldLegend>
@@ -1323,17 +1393,28 @@ function ChangeRoleDialog<P extends string, R extends string>({
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
+            {unknown && (
+              <Alert variant="warning" role="alert" data-testid={`${idPrefix}-role-unknown`}>
+                <AlertTitle>ロールが変更されたかを確認できていません</AlertTitle>
+                <AlertDescription>応答を受け取れませんでした。変更されている場合があります。</AlertDescription>
+                <AlertAction>
+                  <Button type="button" size="sm" variant="secondary" onClick={onCheck} loading={checking} data-testid={`${idPrefix}-role-check`}>
+                    状態を確認
+                  </Button>
+                </AlertAction>
+              </Alert>
+            )}
           </DialogBody>
           <DialogFooter>
-            {blockedReason && (
+            {blockedReason && !unknown && (
               <p id={reasonId} className="text-ui text-muted-foreground sm:me-auto">
                 {blockedReason}
               </p>
             )}
-            <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
-              キャンセル
+            <Button type="button" variant="secondary" onClick={onClose} disabled={busy || checking}>
+              {unknown ? "閉じる" : "キャンセル"}
             </Button>
-            <Button
+            {!unknown && <Button
               type="submit"
               loading={busy}
               disabled={!changed || !!blockedReason || lastOwner}
@@ -1342,7 +1423,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
               data-testid={`${idPrefix}-role-submit`}
             >
               変更する
-            </Button>
+            </Button>}
           </DialogFooter>
         </form>
       </DialogContent>
@@ -1353,7 +1434,15 @@ function ChangeRoleDialog<P extends string, R extends string>({
 // ---------------------------------------------------------------- 招待
 
 type InviteValues = { email: string; roleId: string }
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// メールアドレスの形式の検証は、Authentication の checkEmailFormat を使う（全角の＠と空白を区別して示す）
+const emailMessages: Record<Exclude<EmailCheck, { ok: true }>["reason"], string> = {
+  empty: "メールアドレスを入力してください",
+  "missing-at": "メールアドレスの形式で入力してください（例：name@example.com）",
+  "fullwidth-at": "「＠」を半角の「@」にしてください",
+  "missing-local": "「@」の前を入力してください",
+  "missing-domain": "「@」の後を入力してください",
+  space: "空白を取り除いてください",
+}
 
 function InviteDialog<P extends string, R extends string>({
   scopeKey,
@@ -1388,13 +1477,18 @@ function InviteDialog<P extends string, R extends string>({
         label: "メールアドレス",
         required: true,
         normalize: (v) => v.trim().toLowerCase(),
-        validate: (v) => (emailPattern.test(v.trim()) ? null : "メールアドレスの形式で入力してください（例：name@example.com）"),
+        validate: (v) => {
+          const r = checkEmailFormat(v)
+          return r.ok ? null : emailMessages[r.reason]
+        },
       },
       roleId: { label: "ロール", required: true, requiredMessage: "ロールを選んでください" },
     }),
     []
   )
   const form = useFormState<InviteValues>({ initialValues: { email: "", roleId: "" }, fields, scopeKey })
+  // 照会の結果は、照会を始めたときのスコープにだけ反映する（アンマウントと組織の切り替えの後に、続きの処理を始めない）
+  const guard = useScopeGuard(scopeKey)
   const check = React.useRef<(() => Promise<AdminCheckResult<unknown>>) | null>(null)
   const [checking, setChecking] = React.useState(false)
   const [checkText, setCheckText] = React.useState("")
@@ -1410,11 +1504,11 @@ function InviteDialog<P extends string, R extends string>({
       if (r.outcome === "succeeded") return { status: "success" }
       if (r.outcome === "unknown") {
         check.current = r.check
-        throw new FormSaveError("応答を受け取れませんでした。招待されている場合があります。「招待されたかを確認」で確かめてください。", "unknown")
+        throw new FormSaveError("応答を受け取れませんでした。招待されている場合があります。「状態を確認」で確かめてください。", "unknown")
       }
       if (r.reason === "reauthentication") {
         onReauthenticateNeeded(() => void save())
-        return { status: "failed", formError: "所有者のロールで招待するには、パスワードの確認が必要です。" }
+        return { status: "failed", formError: "この招待には、パスワードの確認が必要です。確認の後に、もう一度送ります。" }
       }
       if (r.fieldErrors) return { status: "invalid", fieldErrors: r.fieldErrors as Partial<Record<keyof InviteValues, string>> }
       return r.reason === "invalid" || r.reason === "precondition" ? { status: "invalid", formError: r.message } : { status: "failed", formError: r.message }
@@ -1431,10 +1525,12 @@ function InviteDialog<P extends string, R extends string>({
   const confirmInvited = async () => {
     const c = check.current
     if (!c || checking) return
+    const ticket = guard.begin("invite-check")
     setChecking(true)
     setCheckText("")
     try {
       const r = await c()
+      if (!guard.isLatest(ticket)) return
       if (r.state === "applied") {
         const email = form.submittedValues?.email ?? form.values.email
         form.resolveUnknown({ saved: true })
@@ -1447,9 +1543,10 @@ function InviteDialog<P extends string, R extends string>({
       form.resolveUnknown({ saved: false })
       setCheckText(r.state === "rejected" ? `招待されていませんでした。${r.message}` : "招待されていませんでした。もう一度送れます。")
     } catch {
-      setCheckText("確認できませんでした。時間をおいて、もう一度確認してください。")
+      if (guard.isLatest(ticket)) setCheckText("確認できませんでした。時間をおいて、もう一度確認してください。")
     } finally {
-      setChecking(false)
+      if (guard.isLatest(ticket)) setChecking(false)
+      guard.release(ticket)
     }
   }
 
@@ -1467,7 +1564,7 @@ function InviteDialog<P extends string, R extends string>({
           <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="contents">
             <DialogHeader>
               <DialogTitle>メンバーを招待</DialogTitle>
-              <DialogDescription>招待を受け入れると、選んだロールでこの組織に参加します。招待の期限は 7 日です。</DialogDescription>
+              <DialogDescription>招待を受け入れると、選んだロールでこの組織に参加します。</DialogDescription>
             </DialogHeader>
             <DialogBody className="flex flex-col gap-6">
               {notice && <div className="text-ui text-muted-foreground">{notice}</div>}
@@ -1509,7 +1606,7 @@ function InviteDialog<P extends string, R extends string>({
                   {unknown && (
                     <AlertAction>
                       <Button type="button" size="sm" variant="secondary" onClick={() => void confirmInvited()} loading={checking} data-testid={`${idPrefix}-invite-check`}>
-                        招待されたかを確認
+                        状態を確認
                       </Button>
                     </AlertAction>
                   )}

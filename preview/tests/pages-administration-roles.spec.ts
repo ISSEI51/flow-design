@@ -59,9 +59,9 @@ test.describe("role management", () => {
     const dialog = page.getByTestId("roles-impact-dialog")
     await expect(dialog.getByTestId("roles-impact-members")).toHaveText("伊藤 大輔")
     await expect(dialog.getByTestId("roles-impact-changes-removed")).toContainText("監査ログを閲覧")
-    await dialog.getByRole("button", { name: "変更を保存" }).click()
+    await dialog.getByRole("button", { name: "保存する" }).click()
     await expect(dialog).toBeHidden()
-    await expect(page.getByTestId("roles-notice")).toHaveText("ロール「営業リーダー」を保存しました。")
+    await expect(page.getByText("ロール「営業リーダー」を保存しました")).toBeVisible()
     await expect(page).not.toHaveURL(/mode=edit/)
     await expect(cell(page, "roles-matrix", "audit.view")).toHaveAttribute("data-granted", "false")
     const d = await data(page)
@@ -87,12 +87,12 @@ test.describe("role management", () => {
       c.setMemberRole("ws_hq", "usr_ito", "rol_hq_member")
       c.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_lead")
     })
-    await dialog.getByRole("button", { name: "変更を保存" }).click()
+    await dialog.getByRole("button", { name: "保存する" }).click()
     await expect(dialog.getByTestId("roles-impact-members")).toHaveText("高橋 健")
     await expect(dialog).toContainText("表示している間に、対象か内容が変わりました")
     expect((await data(page)).events.filter((e) => e.type === "role.updated")).toHaveLength(0)
     await dialog.getByRole("button", { name: "変更後の内容を確かめました" }).click()
-    await dialog.getByRole("button", { name: "変更を保存" }).click()
+    await dialog.getByRole("button", { name: "保存する" }).click()
     await expect(dialog).toBeHidden()
     expect((await data(page)).events.filter((e) => e.type === "role.updated")).toHaveLength(1)
   })
@@ -133,7 +133,10 @@ test.describe("role management", () => {
     await expect(page.getByTestId("roles-editor-permissions-error")).toContainText("「顧客を閲覧」も選んでください（契約を閲覧に必要です）")
     await page.getByTestId("roles-editor-perm-check-customers.view").click()
     await page.getByTestId("roles-editor-save").click()
-    await expect(page.getByRole("heading", { level: 2, name: "請求担当" })).toBeVisible()
+    const heading = page.getByTestId("roles-detail").getByRole("heading", { level: 2, name: "請求担当", exact: true })
+    await expect(heading).toBeVisible()
+    // 押した「登録する」は描画されなくなる。登録したロールの見出しへフォーカスを移す
+    await expect(heading).toBeFocused()
     await expect(page.getByTestId("roles-list")).toContainText("請求担当")
     const created = (await data(page)).roles.find((r) => r.name === "請求担当")!
     expect(created.permissions).toEqual(["customers.view", "contracts.view"])
@@ -196,9 +199,98 @@ test.describe("role management", () => {
     await expect(page.getByTestId("roles-editor-error")).toContainText("保存されたかを確認できていません")
     await expect(page.getByTestId("roles-editor-save")).toHaveAttribute("aria-disabled", "true")
     await page.getByTestId("roles-editor-check").click()
-    await expect(page.getByTestId("roles-notice")).toHaveText("保存されていました。")
+    await expect(page.getByText("保存されていました", { exact: true })).toBeVisible()
     expect((await data(page)).roles.find((r) => r.id === "rol_hq_lead")?.description).toBe("説明を変更しました")
     expect(await page.evaluate(() => window.__fdReference!.control.requests("roles.update").length)).toBe(1)
+  })
+
+  test("moves the focus to the heading of the view that replaced the pressed control", async ({ page }) => {
+    await open(page, "roleId=rol_hq_lead")
+    await page.getByTestId("roles-edit").click()
+    await expect(page.getByRole("heading", { level: 2, name: "ロール「営業リーダー」を編集" })).toBeFocused()
+    await page.getByTestId("roles-editor-cancel").click()
+    await expect(page.getByRole("heading", { level: 2, name: "営業リーダー" })).toBeFocused()
+  })
+
+  test("detects another administrator's change while editing instead of overwriting it", async ({ page }) => {
+    await open(page, "roleId=rol_hq_lead&mode=edit")
+    await page.getByTestId("roles-editor-description").fill("自分の変更")
+    // 編集の間に、ほかの管理者がこのロールの権限を変えた（版が進む）
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      const lead = c.data().roles.find((r) => r.id === "rol_hq_lead")!
+      c.setRolePermissions("rol_hq_lead", lead.permissions.filter((p) => p !== "audit.view"))
+    })
+    await expect(page.getByTestId("roles-editor-stale")).toBeVisible()
+    await page.getByTestId("roles-editor-save").click()
+    await expect(page.getByTestId("roles-editor-error")).toContainText("ほかの場所で変更されていたため")
+    let role = (await data(page)).roles.find((r) => r.id === "rol_hq_lead")!
+    expect(role.permissions).not.toContain("audit.view")
+    expect(role.description).not.toBe("自分の変更")
+    // 最新の内容で編集し直す（ほかの人が外した権限は、外れたまま）
+    await page.getByTestId("roles-editor-reload").click()
+    await expect(page.getByTestId("roles-editor-perm-check-audit.view")).not.toBeChecked()
+    await page.getByTestId("roles-editor-description").fill("自分の変更")
+    await page.getByTestId("roles-editor-save").click()
+    await expect(page.getByText("ロール「営業リーダー」を保存しました")).toBeVisible()
+    role = (await data(page)).roles.find((r) => r.id === "rol_hq_lead")!
+    expect(role.description).toBe("自分の変更")
+    expect(role.permissions).not.toContain("audit.view")
+  })
+
+  test("A → B → A shows only the current organization's roles even if old responses arrive later", async ({ page }) => {
+    await open(page)
+    // 伊藤 大輔は、本社営業部（営業リーダー）と九州支店（メンバー）の両方でロールを閲覧できる
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_ito"))
+    await expect(page.getByTestId("roles-list")).toContainText("営業リーダー")
+    await page.evaluate(() => window.__fdReference!.control.hold("roles.list"))
+    const panel = page.getByTestId("reference-verify")
+    await panel.locator("summary").click()
+    await page.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await expect(page.getByTestId("roles-organization")).toContainText("九州支店")
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.workspaceId === "ws_kyushu").length)).toBeGreaterThan(0)
+    await page.getByTestId("reference-verify-workspace").selectOption("ws_hq")
+    await expect(page.getByTestId("roles-organization")).toContainText("本社営業部")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("roles.list")
+      await c.release({ workspaceId: "ws_hq" })
+    })
+    await expect(page.getByTestId("roles-list")).toContainText("営業リーダー")
+    await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "ws_kyushu" }))
+    await expect(page.getByTestId("roles-list")).toContainText("営業リーダー")
+    await expect(page.getByTestId("roles-list")).toContainText("ロール（5）")
+  })
+
+  test("the mock service treats another organization's roles as not found", async ({ page }) => {
+    await open(page)
+    const codes = await page.evaluate(async () => {
+      const b = window.__fdReference!
+      const scope = { userId: "usr_sato", workspaceId: "ws_hq" }
+      const other = b.control.data().roles.find((r) => r.workspaceId === "ws_kyushu")!
+      const update = await b.api.roles.update(scope, { roleId: other.id, expectedVersion: other.version, patch: { name: "変更" } }, { operationId: "t-r1" })
+      const remove = await b.api.roles.delete(scope, { roleId: other.id, expectedVersion: other.version }, { operationId: "t-r2" })
+      const get = await b.api.roles.get(scope, other.id)
+      return [update.outcome === "rejected" ? update.code : update.outcome, remove.outcome === "rejected" ? remove.code : remove.outcome, get]
+    })
+    expect(codes).toEqual(["role-not-found", "role-not-found", null])
+  })
+
+  test("fits 320px with the matrix grouped by business area", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.goto(`/${BASE}?route=admin.roles&roleId=rol_hq_lead`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("roles-matrix")).toHaveAttribute("data-layout", "stacked")
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
+    await page.getByTestId("roles-edit").click()
+    await expect(page.getByTestId("roles-editor-matrix")).toBeVisible()
+    const editOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(editOverflow).toBeLessThanOrEqual(0)
+    // 縦の一覧でも、キーボードで選べる
+    await page.getByTestId("roles-editor-perm-check-audit.view").focus()
+    await page.keyboard.press("Space")
+    await expect(page.getByTestId("roles-editor-perm-check-audit.view")).not.toBeChecked()
   })
 
   test("hides role contents while re-checking permissions without losing the edit", async ({ page }) => {

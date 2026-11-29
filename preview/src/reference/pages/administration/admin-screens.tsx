@@ -85,7 +85,11 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
       catalog={referenceCatalog}
       roles={{ status: !canViewRoles ? "unavailable" : roles.isCurrent ? "ready" : roles.status === "error" ? "error" : "loading", items: roleOptions }}
       fetchMembers={(q, { signal }) => backend.api.members.list(scope, q, { signal })}
-      fetchImpact={(id, { signal }) => backend.api.members.impact(scope, id, { signal })}
+      fetchImpact={async (id, { signal }) => {
+        const r = await backend.api.members.impact(scope, id, { signal })
+        // 担当の顧客は、この製品（Flow Business）の業務の記録。除外したときの扱いは、模擬のサービスの業務ルール
+        return { isLastOwner: r.isLastOwner, ownership: { label: "担当の顧客", count: r.ownedCustomers, onRemove: "担当者は未設定になります。" } }
+      }}
       actions={{
         invite: (input) => run("members.invite", input, (operationId) => backend.api.members.invite(scope, input, { operationId })),
         changeRole: (input) => run("members.change-role", input, (operationId) => backend.api.members.changeRole(scope, input, { operationId })),
@@ -107,7 +111,7 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
       canAssign={canAssign}
       onReauthenticate={onReauthenticate}
       reauthenticateHint={reauthenticateHint}
-      invitationNotice="模擬の招待です。実際のメールは送りません。招待のリンクは、検証用の送信の記録にだけ残ります。"
+      invitationNotice="招待のリンクの期限は 7 日です。模擬の招待のため、実際のメールは送りません（招待のリンクは、検証用の送信の記録にだけ残ります）。"
       refreshToken={dataSignal}
       initialQuery={{
         search: record?.search ?? "",

@@ -53,6 +53,8 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       await shot(`members-role-dialog${w.name}`, false)
       await page.getByTestId("members-role-dialog").getByRole("button", { name: "キャンセル" }).click()
       await page.keyboard.press("Escape")
+      // Sheet が閉じ終わるまで待つ（閉じる途中の Sheet が、右上の操作に重なる）
+      await expect(page.getByTestId("members-sheet")).toBeHidden()
       await page.getByTestId("members-invite").click()
       await expect(page.getByTestId("members-invite-dialog")).toBeVisible()
       await animationsDone(page.getByTestId("members-invite-dialog"))
@@ -70,6 +72,7 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await page.getByRole("menuitem", { name: "利用を再開" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を再開" }).click()
     await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
+    await expect(page.getByTestId("members-confirm")).toBeHidden()
     await expect(page.getByTestId("members-unknown")).toBeVisible()
     await shot("members-unknown")
     // 閲覧だけの利用者
@@ -104,6 +107,8 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     // 契約プランでロールを作れない組織（九州支店）
     await page.evaluate(() => window.__fdReference!.control.signInAs("usr_watanabe"))
     await expect(page.getByTestId("roles-organization")).toContainText("九州支店")
+    await expect(page.getByTestId("roles-create")).toHaveAttribute("aria-disabled", "true")
+    await expect(page.getByTestId("roles-list")).toBeVisible()
     await shot("roles-entitlement")
   })
 

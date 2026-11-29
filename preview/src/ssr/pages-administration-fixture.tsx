@@ -40,7 +40,7 @@ export function PagesAdministrationSsrFixture() {
             catalog={checksCatalog}
             roles={{ status: "ready", items: checksRoles.map((r) => ({ id: r.id, name: r.name, description: r.description, isOwner: r.isOwner, permissions: r.permissions })) }}
             fetchMembers={() => Promise.resolve(page)}
-            fetchImpact={() => Promise.resolve({ ownedCustomers: 0, isLastOwner: false })}
+            fetchImpact={() => Promise.resolve({ isLastOwner: false, ownership: null })}
             actions={{
               invite: () => new Promise(() => undefined),
               changeRole: () => new Promise(() => undefined),

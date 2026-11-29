@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { useAccess } from "@/patterns/access"
+import { useConnectivity } from "@/patterns/system-status-hooks"
 import type { AdminCheckResult, AdminResult, PermissionCatalog, ReauthenticateHandler } from "@/pages/administration/administration-parts"
 
 import {
@@ -100,29 +101,39 @@ export function useAdminScope(backend: ReferenceBackend, scope: RequestScope) {
   const dataSignal = useDataSignal(scope.workspaceId)
   const access = useAccess<PermissionId, FeatureId, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
   const dataScopeKey = referenceDataScopeKey({ ...scope, authzRevision: access.grants?.revision ?? "unverified" })
-  const run = useMemo(() => createOperationTracker(backend, scope), [backend, scope])
+  // 要求の ID の記録は、利用者と組織ごとに 1 つ（枠の描画のたびに作り直さない。scope は描画ごとに新しいオブジェクトのため、ID で比べる）
+  const { userId, workspaceId } = scope
+  const run = useMemo(() => createOperationTracker(backend, { userId, workspaceId }), [backend, userId, workspaceId])
   return { scopeKey, dataScopeKey, access, dataSignal, run }
 }
 
 /**
- * 変更の操作を止める状態（接続、メンバーの機能の障害）。サービスの状態の知らせを受けて、system.status で確かめる。
- * 接続を確かめられない場合はオフラインとして扱う（変更を止める。表示中の内容は残す）
+ * 変更の操作を止める状態（接続、メンバーの機能の障害）。接続は Registry の useConnectivity（疎通の確認は system.probe）で管理し、
+ * 確かめるまでは「確認していない」（unconfirmed）として扱う（変更を止める。表示中の内容は残す）。
+ * サービスの状態の知らせを受けたら、疎通と機能の状態を確かめ直す
  */
 export function useAdminAvailability(backend: ReferenceBackend) {
-  const [state, setState] = useState<{ connectivity: "online" | "offline"; service: "available" | "unavailable" }>({ connectivity: "online", service: "available" })
-  const seq = useRef(0)
-  const refresh = () => {
-    const n = ++seq.current
-    // 接続は疎通の確認（probe）で、機能の障害は system.status で確かめる
-    void Promise.allSettled([backend.api.system.probe(), backend.api.system.status()]).then(([probe, status]) => {
-      if (n !== seq.current) return
-      const h = status.status === "fulfilled" ? status.value.components.members : "operational"
-      setState({ connectivity: probe.status === "fulfilled" ? "online" : "offline", service: h === "outage" || h === "maintenance" ? "unavailable" : "available" })
-    })
-  }
+  const connectivity = useConnectivity({ probe: ({ signal }) => backend.api.system.probe({ signal }) })
+  const [service, setService] = useState<"available" | "unavailable">("available")
+  const check = connectivity.check
+  const [checks, setChecks] = useState(0)
   useReferenceEvents((event) => {
-    if (event.type === "system" || event.type === "reset") refresh()
+    if (event.type === "system" || event.type === "reset") setChecks((n) => n + 1)
   })
-  useEffect(() => () => void seq.current++, [])
-  return state
+  useEffect(() => {
+    let current = true
+    check()
+    backend.api.system.status().then(
+      (r) => {
+        const h = r.components.members
+        if (current) setService(h === "outage" || h === "maintenance" ? "unavailable" : "available")
+      },
+      () => undefined
+    )
+    return () => {
+      current = false
+    }
+  }, [backend, check, checks])
+  const status = connectivity.status
+  return { connectivity: status === "online" ? ("online" as const) : status === "offline" ? ("offline" as const) : ("unconfirmed" as const), service }
 }

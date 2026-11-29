@@ -137,7 +137,10 @@ export function PermissionMatrix<P extends string>({
   const stacked = layout === "stacked" || (layout === "auto" && mobile)
   const set = new Set(granted)
   const label = permissionLabelOf(catalog)
-  const usedActions = catalog.actions.filter((a) => catalog.areas.some((area) => area.permissions.some((p) => p.action === a.id)))
+  // 列：定義に名前のある操作のうち、使われているもの。名前のない操作も、権限を落とさずに列にする（ID を名前にする）
+  const named = catalog.actions.filter((a) => catalog.areas.some((area) => area.permissions.some((p) => p.action === a.id)))
+  const unnamed = [...new Set(catalog.areas.flatMap((area) => area.permissions.map((p) => p.action)))].filter((id) => !catalog.actions.some((a) => a.id === id)).map((id) => ({ id, label: id }))
+  const usedActions = [...named, ...unnamed]
   const toggle = (p: P, on: boolean) => {
     if (!onChange) return
     const next = on ? [...granted, p] : granted.filter((x) => x !== p)
@@ -150,7 +153,7 @@ export function PermissionMatrix<P extends string>({
     return s.source === "inherited" ? `${s.from}から継承` : null
   }
 
-  const control = (p: PermissionDefinition<P>, withLabel: boolean) => {
+  const control = (p: PermissionDefinition<P>, withLabel: boolean, note?: React.ReactNode) => {
     const on = set.has(p.id)
     const inherited = on && sourceOf(p.id).source === "inherited"
     const inheritText = inherited ? inheritedText(p.id) : null
@@ -178,6 +181,7 @@ export function PermissionMatrix<P extends string>({
                 </label>
               )}
               {inheritText && <span className="text-caption text-muted-foreground">{inheritText}</span>}
+              {note}
             </div>
           )}
         </div>
@@ -220,14 +224,18 @@ export function PermissionMatrix<P extends string>({
         {catalog.areas.map((area) => (
           <section key={area.id} aria-label={area.label} data-area={area.id} className="flex flex-col gap-2">
             <h3 className="text-ui font-medium">{area.label}</h3>
-            <ul className="flex flex-col gap-2">
+            <ul className="flex flex-col gap-3">
               {area.permissions.map((p) => (
-                <li key={p.id} className="flex flex-col gap-0.5">
-                  {control(p, true)}
-                  {mode === "edit" && p.requires.length > 0 && (
-                    <span className="ps-8 text-caption text-muted-foreground [word-break:auto-phrase]" aria-hidden="true">
-                      前提：{p.requires.map(label).join("、")}
-                    </span>
+                <li key={p.id}>
+                  {control(
+                    p,
+                    true,
+                    // 前提は、項目の名前のすぐ下に置く（次の項目と離す）。読み上げは aria-describedby の文で行う
+                    mode === "edit" && p.requires.length > 0 ? (
+                      <span className="text-caption text-muted-foreground [word-break:auto-phrase]" aria-hidden="true">
+                        前提：{p.requires.map(label).join("、")}
+                      </span>
+                    ) : undefined
                   )}
                 </li>
               ))}
@@ -251,7 +259,7 @@ export function PermissionMatrix<P extends string>({
                 業務の領域
               </TableHead>
               {usedActions.map((a) => (
-                <TableHead key={a.id} scope="col" className="min-w-28">
+                <TableHead key={a.id} scope="col" className="min-w-36">
                   {a.label}
                 </TableHead>
               ))}
@@ -270,7 +278,8 @@ export function PermissionMatrix<P extends string>({
                       {cell.length === 0 ? (
                         <span className="sr-only">この操作はありません</span>
                       ) : (
-                        <div className="flex flex-col gap-1">{cell.map((p) => <React.Fragment key={p.id}>{control(p, cell.length > 1)}</React.Fragment>)}</div>
+                        // 実際の権限の名前を、すべてのセルに示す（列の名前だけでは、何ができるかわからない）
+                        <div className="flex flex-col gap-1">{cell.map((p) => <React.Fragment key={p.id}>{control(p, true)}</React.Fragment>)}</div>
                       )}
                     </TableCell>
                   )
@@ -366,6 +375,8 @@ export function ReauthenticateDialog({
   const [error, setError] = React.useState<string | null>(null)
   const [pending, setPending] = React.useState(false)
   const generation = React.useRef(0)
+  // アンマウントの後に届いた結果で、続きの操作を始めない
+  React.useEffect(() => () => void generation.current++, [])
   React.useEffect(() => {
     if (open) return
     generation.current++
@@ -448,6 +459,13 @@ export function useAdminOperations(scopeKey: string) {
   // 照会で解いた回数（確認の Dialog の targetKey に含め、解いた後に実行のボタンを示し直す）
   const [resolved, setResolved] = React.useState(0)
   const toasts = React.useRef<string[]>([])
+  const mounted = React.useRef(false)
+  React.useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   // スコープが変わったら、前のスコープで出した Toast を閉じる（commit の時点）
   React.useLayoutEffect(() => {
     return () => {
@@ -462,10 +480,15 @@ export function useAdminOperations(scopeKey: string) {
   const busy = busyState && guard.isCurrent(busyState.snapshot) ? busyState.key : null
 
   const announce = (tone: Notice["tone"], text: string) => setNotice({ tone, text, snapshot: guard.capture() })
-  const succeeded = (text: string) => {
-    setNotice(null)
+  /** 成功の Toast。スコープが変わったら閉じる（この hook を通さずに Toast を出さない） */
+  const notify = (text: string) => {
+    if (!mounted.current) return
     const id = toast({ variant: "success", title: text })
     if (id) toasts.current.push(id)
+  }
+  const succeeded = (text: string) => {
+    setNotice(null)
+    notify(text)
   }
 
   /**
@@ -479,6 +502,8 @@ export function useAdminOperations(scopeKey: string) {
     exec: () => Promise<AdminResult<T>>,
     handlers: { success: (value: T) => string; onSucceeded?: (value: T) => void; onApplied?: () => void } = { success: () => `${label}が完了しました` }
   ): Promise<AdminResult<T> | null> => {
+    // アンマウントの後（古い画面、Dialog、再認証の後の続き）からは、処理を始めない
+    if (!mounted.current) return null
     const ticket = guard.begin(key)
     setBusy({ key, snapshot: guard.capture() })
     try {
@@ -532,11 +557,10 @@ export function useAdminOperations(scopeKey: string) {
     unknown: unknown ? { label: unknown.label } : null,
     busy,
     /** 結果が不明の要求がある間は、次の変更を始めない（理由の文） */
-    blockedReason: unknown ? `${unknown.label}の結果を確認するまで、ほかの変更はできません` : null,
+    blockedReason: unknown ? `${unknown.label}の状態を確認するまで、ほかの変更はできません` : null,
     notice: notice ? { tone: notice.tone, text: notice.text } : null,
     announce,
-    clearNotice: () => setNotice(null),
-    guard,
+    notify,
   }
 }
 
@@ -556,10 +580,10 @@ export function OperationStatus({ operations, idPrefix, className }: { operation
       {unknown && (
         <Alert variant="warning" role="alert" data-testid={`${idPrefix}-unknown`}>
           <AlertTitle className="[word-break:auto-phrase]">{unknown.label}が完了したかを確認できていません</AlertTitle>
-          <AlertDescription className="[word-break:auto-phrase]">応答を受け取れませんでした。処理されている場合があります。「結果を確認」で確かめてください。</AlertDescription>
+          <AlertDescription className="[word-break:auto-phrase]">応答を受け取れませんでした。処理されている場合があります。「状態を確認」で確かめてください。</AlertDescription>
           <AlertAction>
             <Button size="sm" variant="secondary" onClick={() => void check()} loading={checking} data-testid={`${idPrefix}-check`}>
-              結果を確認
+              状態を確認
             </Button>
           </AlertAction>
         </Alert>
