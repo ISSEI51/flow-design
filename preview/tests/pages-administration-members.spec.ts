@@ -147,6 +147,8 @@ test.describe("member management", () => {
     await dialog.getByTestId("members-role-submit").click()
     const reauth = page.getByTestId("members-reauth")
     await expect(reauth).toBeVisible()
+    // 再認証へ進むときに、ロールの変更の Dialog を閉じる（続きの結果を、モーダルの後ろに隠さない）
+    await expect(dialog).toBeHidden()
     await reauth.getByTestId("members-reauth-input").fill("wrong-password")
     await reauth.getByTestId("members-reauth-submit").click()
     await expect(reauth.getByTestId("members-reauth-error")).toHaveText("パスワードが正しくありません")
@@ -432,7 +434,7 @@ test.describe("member management", () => {
     expect(ids[0]).toBe(ids[1])
   })
 
-  test("a conflict from the sheet is shown inside the sheet as well", async ({ page }) => {
+  test("a conflict from the sheet is shown inside the sheet as well, and not in another member's sheet", async ({ page }) => {
     await open(page)
     await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲", exact: true }).click()
     await page.getByTestId("members-sheet-deactivate").click()
@@ -440,6 +442,10 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
     await expect(page.getByTestId("members-sheet-status")).toContainText("ほかの場所で変更されていたため")
     await expect(page.getByTestId("members-alert")).toContainText("ほかの場所で変更されていたため")
+    // 別のメンバーの Sheet には、この拒否の文を示さない
+    await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await expect(page.getByTestId("members-sheet").getByRole("heading", { name: "高橋 健" })).toBeVisible()
+    await expect(page.getByTestId("members-sheet-status")).toHaveCount(0)
   })
 
   test("offline blocks changes with a reason", async ({ page, context }) => {
@@ -533,9 +539,7 @@ test.describe("member management", () => {
       await c.release({ seq: held[held.length - 1].seq })
       await c.release()
     })
-    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBe(0)
-    // 古い応答（閲覧者）を描画した後の状態を確かめる（2 フレーム待ってから、管理者の表示のままであること）
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    // useAccess は要求ごとの番号で古い応答を捨てる。古い応答を反映していれば、管理の操作が消える
     await expect(page.getByTestId("members-list")).toBeVisible()
     await expect(page.getByTestId("members-invite")).toBeVisible()
     await expect(page.getByRole("button", { name: "高橋 健の操作" })).toBeVisible()

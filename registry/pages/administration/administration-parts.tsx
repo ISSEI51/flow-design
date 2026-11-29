@@ -443,7 +443,9 @@ export function ReauthenticateDialog({
 // ---------------------------------------------------------------- 操作の結果と、結果が不明の要求
 
 type Unknown = { label: string; snapshot: ScopeSnapshot; check: () => Promise<AdminCheckResult<unknown>>; onApplied?: () => void }
-type Notice = { tone: "status" | "alert"; text: string; snapshot: ScopeSnapshot }
+type Notice = { tone: "status" | "alert"; text: string; snapshot: ScopeSnapshot; target: string | null }
+/** 照会の手段がない結果不明（製品の実装が例外を投げた） */
+const noCheck = new Error("照会の手段がありません")
 
 /**
  * 変更の操作の実行と結果（Member Management と Role Management が使う）。
@@ -481,7 +483,8 @@ export function useAdminOperations(scopeKey: string) {
   const notice = noticeState && guard.isCurrent(noticeState.snapshot) ? noticeState : null
   const busy = busyState && guard.isCurrent(busyState.snapshot) ? busyState.key : null
 
-  const announce = (tone: Notice["tone"], text: string) => setNotice({ tone, text, snapshot: guard.capture() })
+  /** 結果の文。target は操作の対象（簡易の詳細など、対象の画面にだけ示す場合に使う） */
+  const announce = (tone: Notice["tone"], text: string, target: string | null = null) => setNotice({ tone, text, snapshot: guard.capture(), target })
   /** 成功の Toast。スコープが変わったら閉じる（この hook を通さずに Toast を出さない） */
   const notify = (text: string) => {
     if (!mounted.current) return
@@ -518,7 +521,7 @@ export function useAdminOperations(scopeKey: string) {
       } catch {
         // 製品の実装が例外を投げた（AdminResult の契約の外）。処理されたかわからないため、結果が不明として扱い、ほかの変更を止める。
         // 照会の手段がないため、「状態を確認」は確認できなかったと示す（送り直させない。製品は AdminResult を返す必要がある）
-        result = { outcome: "unknown", check: () => Promise.reject(new Error("照会の手段がありません")) }
+        result = { outcome: "unknown", check: () => Promise.reject(noCheck) }
       }
       if (!guard.isLatest(ticket)) return null
       if (result.outcome === "succeeded") {
@@ -552,9 +555,12 @@ export function useAdminOperations(scopeKey: string) {
         target.onApplied?.()
       } else if (r.state === "rejected") announce("alert", `${target.label}は行われていませんでした。${r.message}`)
       else announce("status", `${target.label}は行われていませんでした。もう一度実行できます。`)
-    } catch {
+    } catch (error) {
       if (!guard.isLatest(ticket)) return
-      announce("alert", "確認できませんでした。時間をおいて、もう一度確認してください。")
+      announce(
+        "alert",
+        error === noCheck ? "この操作は、状態を照会できません。ページを読み込み直して、最新の内容で確かめてください。" : "確認できませんでした。時間をおいて、もう一度確認してください。"
+      )
     } finally {
       if (guard.isLatest(ticket)) setChecking(false)
       guard.release(ticket)
@@ -570,7 +576,7 @@ export function useAdminOperations(scopeKey: string) {
     busy,
     /** 結果が不明の要求がある間は、次の変更を始めない（理由の文） */
     blockedReason: unknown ? `${unknown.label}の状態を確認するまで、ほかの変更はできません` : null,
-    notice: notice ? { tone: notice.tone, text: notice.text } : null,
+    notice: notice ? { tone: notice.tone, text: notice.text, target: notice.target } : null,
     announce,
     notify,
     /** 現在のスコープと世代（Dialog や確認の状態に持たせ、描画の中で isCurrent で照合する。A → B → A で前の状態を戻さない） */

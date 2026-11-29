@@ -478,7 +478,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
-            focusAfter(() => searchRef.current, () => !root.current?.querySelector(`[data-row-id="${c.item.id}"]`))
+            focusAfter(() => searchRef.current, () => !rowShown(c.item.id))
           },
           onApplied: afterChange,
         },
@@ -498,7 +498,7 @@ function MemberList<P extends string, F extends string, R extends string>({
             onOpenChange(null)
             afterChange()
             // 行と Sheet がなくなる。行が一覧から消えた後に、フォーカスを一覧の起点（検索欄）へ移す
-            focusAfter(() => searchRef.current, () => !root.current?.querySelector(`[data-row-id="${c.item.id}"]`))
+            focusAfter(() => searchRef.current, () => !rowShown(c.item.id))
           },
           onApplied: afterChange,
         },
@@ -515,7 +515,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         onSucceeded: () => {
           afterChange()
           // 押したボタンは、反対の操作のボタンに入れ替わる。入れ替わった後のボタンへフォーカスを移す
-          focusAfter(() => document.querySelector<HTMLElement>(`[data-sheet-action="${c.kind === "deactivate" ? "reactivate" : "deactivate"}"]`))
+          focusAfter(() => document.querySelector<HTMLElement>(`[data-member-sheet="${idPrefix}"] [data-sheet-action="${c.kind === "deactivate" ? "reactivate" : "deactivate"}"]`))
         },
         onApplied: afterChange,
       },
@@ -527,6 +527,8 @@ function MemberList<P extends string, F extends string, R extends string>({
    * 操作の後に、押した要素がなくなった場合のフォーカスの移動先。利用者が自分でフォーカスを移した場合は奪わない。
    * 一覧の取得し直しを待つため、移動先が描画されるまで、フレームごとに確かめる
    */
+  /** 行が一覧に表示されているか（ID を CSS のセレクターに埋め込まずに比べる） */
+  const rowShown = (id: string) => Array.from(root.current?.querySelectorAll<HTMLElement>("[data-row-id]") ?? []).some((el) => el.dataset.rowId === id)
   const focusAfter = (target: () => HTMLElement | null, replaced?: () => boolean) => {
     // 呼んだ時点でフォーカスしていた要素（押したボタン、閉じる途中の Dialog のボタン）
     const start = document.activeElement
@@ -558,7 +560,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       })
       .then((r) => {
         const message = handleRejection("招待の送り直し", r, () => resend(item))
-        if (message) operations.announce("alert", message)
+        if (message) operations.announce("alert", message, item.id)
       })
   }
 
@@ -796,7 +798,8 @@ function MemberList<P extends string, F extends string, R extends string>({
               getItemLabel={labelOf}
               onRetryFailed={() => void action.retryFailed()}
               onCheckLatest={() => void checkBulk()}
-              retrying={running}
+              // 照会の間は、失敗した行の再試行も止める（再試行の結果が、照会した結果の表示を置き換えるため）
+              retrying={running || checkingBulk}
               onDismiss={() => {
                 action.dismiss()
                 searchRef.current?.focus()
@@ -935,7 +938,7 @@ function MemberList<P extends string, F extends string, R extends string>({
             const retry = () => {
               void submit().then((r) => {
                 const m = handleRejection("ロールの変更", r, retry)
-                if (m) operations.announce("alert", r?.outcome === "rejected" && (r.reason === "conflict" || r.reason === "not-found") ? `${m} 最新の一覧で確かめてから、もう一度操作してください。` : m)
+                if (m) operations.announce("alert", r?.outcome === "rejected" && (r.reason === "conflict" || r.reason === "not-found") ? `${m} 最新の一覧で確かめてから、もう一度操作してください。` : m, roleTarget.id)
               })
             }
             const message = handleRejection("ロールの変更", result, retry)
@@ -947,7 +950,7 @@ function MemberList<P extends string, F extends string, R extends string>({
             if (message && result?.outcome === "rejected" && (result.reason === "conflict" || result.reason === "not-found")) {
               // Dialog は古い版を持つため閉じ、一覧の上に理由を示す（一覧は取得し直している）
               setRoleChange(null)
-              operations.announce("alert", `${message} 最新の一覧で確かめてから、もう一度操作してください。`)
+              operations.announce("alert", `${message} 最新の一覧で確かめてから、もう一度操作してください。`, roleTarget.id)
               return null
             }
             return message
@@ -983,7 +986,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           const retry = () => {
             void runConfirm(c, from).then((r) => {
               const m = handleRejection(confirmLabel[c.kind], r, retry)
-              if (m) operations.announce("alert", m)
+              if (m) operations.announce("alert", m, c.item.id)
             })
           }
           const message = handleRejection(confirmLabel[c.kind], result, retry)
@@ -995,7 +998,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           // 版の競合と対象の消失：確認は古い版を持つため閉じ、一覧の上に理由を示す（一覧は取得し直している）
           if (result.reason === "conflict" || result.reason === "not-found") {
             setConfirm(null)
-            operations.announce("alert", `${message} 最新の一覧で確かめてから、もう一度操作してください。`)
+            operations.announce("alert", `${message} 最新の一覧で確かめてから、もう一度操作してください。`, c.item.id)
             return
           }
           return { error: message }
@@ -1292,7 +1295,7 @@ function MemberDetailSheet({
     (item?.kind === "member" && item.status !== "active" ? "利用を再開すると、ロールを変更できます。" : null)
   return (
     <Sheet mode="view" open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent size="default" data-testid={`${idPrefix}-sheet`}>
+      <SheetContent size="default" data-member-sheet={idPrefix} data-testid={`${idPrefix}-sheet`}>
         {concealed ? (
           <SheetHeader>
             <SheetTitle>メンバーの詳細</SheetTitle>
@@ -1305,7 +1308,7 @@ function MemberDetailSheet({
               <SheetDescription className="[overflow-wrap:anywhere]">{item.kind === "member" ? item.email : item.status === "invited" ? "招待中のメールアドレス" : "期限が切れた招待"}</SheetDescription>
             </SheetHeader>
             <SheetBody className="flex flex-col gap-8">
-              {(operations.unknown || operations.notice?.tone === "alert") && (
+              {(operations.unknown || (operations.notice?.tone === "alert" && operations.notice.target === item.id)) && (
                 <div className="flex flex-col gap-3" data-testid={`${idPrefix}-sheet-status`}>
                   {operations.unknown && (
                     <Alert variant="warning">
@@ -1317,7 +1320,7 @@ function MemberDetailSheet({
                       </AlertAction>
                     </Alert>
                   )}
-                  {operations.notice?.tone === "alert" && (
+                  {operations.notice?.tone === "alert" && operations.notice.target === item.id && (
                     <p className="text-ui text-destructive [word-break:auto-phrase]" aria-hidden="true">
                       {operations.notice.text}
                     </p>
