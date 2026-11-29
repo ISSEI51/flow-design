@@ -54,6 +54,11 @@ test.describe("SSR (Pages: Data Management)", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ssr-data-list").getByRole("button", { name: "検品用の顧客", exact: true })).toBeVisible()
     await expect(page.getByTestId("ssr-record-detail").getByTestId("record-detail-title")).toHaveText("検品用の顧客")
     await expect(page.getByTestId("ssr-record-edit").locator("#record-edit-name")).toHaveValue("検品用の顧客")
+    // 空の組織：登録を促す（検索結果 0 件の「条件をリセット」とは別）。エクスポートは止める
+    const empty = page.getByTestId("ssr-data-list-empty")
+    await expect(empty.getByText("顧客はまだ登録されていません")).toBeVisible()
+    await expect(empty.getByRole("button", { name: "条件をリセット" })).toHaveCount(0)
+    await expect(empty.getByTestId("data-list-export")).toHaveAttribute("aria-disabled", "true")
     expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
   })
 })

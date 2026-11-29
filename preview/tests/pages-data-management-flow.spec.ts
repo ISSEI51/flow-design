@@ -46,6 +46,7 @@ test.describe("list → sheet → detail → edit → save → list", () => {
     const name = (await target.textContent())!
     const id = (await page.locator("[data-slot=data-table] tbody tr[data-row-id]").nth(5).getAttribute("data-row-id"))!
     await target.scrollIntoViewIfNeeded()
+    const scrollBefore = await page.evaluate(() => window.scrollY)
     await target.click()
     await page.getByTestId("data-list-sheet-open").click()
     await expect(page.getByTestId("record-detail-title")).toHaveText(name)
@@ -65,6 +66,8 @@ test.describe("list → sheet → detail → edit → save → list", () => {
     expect(hashOf(page)).toContain("page=1")
     await expect(page.getByText("1件を選択中")).toBeVisible()
     await expect(page.locator(`[data-row-id="${id}"] [data-slot=data-table-row-trigger]`)).toBeFocused()
+    // 縦のスクロールの位置も戻る（行の高さの範囲で一致する）
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - scrollBefore)).toBeLessThan(48)
     expect(await page.evaluate((cid) => window.__fdReference!.control.data().customers.find((c) => c.id === cid)!.note, id)).toBe("訪問の予定を確認済み")
   })
 
@@ -129,15 +132,15 @@ test.describe("Record Detail", () => {
   })
 
   test("activity fails alone; the rest of the detail stays", async ({ page }) => {
-    await page.goto("/#/pages-record-detail?route=data.detail&customerId=cus_0002")
-    await page.waitForFunction(() => window.__fdReference !== undefined)
-    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.activity", "unavailable"))
-    await page.reload()
-    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await open(page, "#/pages-record-detail?route=data.detail&customerId=cus_0002")
+    await expect(page.getByTestId("record-detail-activity-list")).toBeVisible()
+    // 業務の履歴だけが失敗する：「さらに表示」（新しい条件）の取得の失敗は、その領域だけで示す
     await page.evaluate(() => window.__fdReference!.control.failAlways("customers.activity", "unavailable"))
     await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "部分的な失敗の確認" }))
     await expect(page.getByTestId("record-detail-basics")).toContainText("部分的な失敗の確認")
+    await expect(page.getByTestId("record-detail-activity")).toContainText("最新の履歴を取得できませんでした")
     await expect(page.getByTestId("record-detail-status")).toBeVisible()
+    await expect(page.getByTestId("record-detail-contract-table")).toBeVisible()
   })
 
   test("a customer deleted elsewhere shows not found, without its name", async ({ page }) => {
@@ -160,12 +163,13 @@ test.describe("Record Detail", () => {
     await page.getByTestId("record-detail-delete").click()
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toContainText("この顧客は削除できません")
-    await expect(dialog.getByRole("button", { name: "顧客を削除" })).toHaveAttribute("aria-disabled", "true")
+    // 押せない削除のボタンを並べず、代わりの操作だけを置く
+    await expect(dialog.getByRole("button", { name: "顧客を削除" })).toHaveCount(0)
     await dialog.getByTestId("record-detail-delete-archive-instead").click()
     await expect(page.getByText(/をアーカイブしました/)).toBeVisible()
     await expect(page.getByTestId("record-detail-status")).toContainText("アーカイブ済み")
     await page.getByRole("button", { name: "元に戻す" }).click()
-    await expect(page.getByTestId("record-detail-status")).toContainText("有効")
+    await expect(page.getByTestId("record-detail-status")).not.toContainText("アーカイブ済み")
     expect(await page.evaluate(() => window.__fdReference!.control.data().customers.find((c) => c.id === "cus_0002")!.status)).toBe("active")
   })
 
@@ -195,6 +199,32 @@ test.describe("Record Detail", () => {
     // 結果が不明：もう一度削除させない。処理されていた（データの変更の知らせで取得し直す）ため、顧客は見つからない
     await expect(page.getByTestId("record-detail-missing")).toBeVisible()
     expect(await page.evaluate(() => window.__fdReference!.control.requests("customers.delete").length)).toBe(1)
+  })
+
+  test("a delete that never arrived is checked with the same operation, and can be done again", async ({ page }) => {
+    await open(page, "#/pages-data-list")
+    const c = await customerWithoutContracts(page)
+    await open(page, `#/pages-record-detail?route=data.detail&customerId=${c.id}`)
+    await expect(page.getByTestId("record-detail-title")).toHaveText(c.name)
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.delete", "network-before"))
+    await page.getByTestId("record-detail-more").click()
+    await page.getByTestId("record-detail-delete").click()
+    await page.getByRole("alertdialog").getByRole("button", { name: "顧客を削除" }).click()
+    await expect(page.getByTestId("record-detail-delete-unknown")).toBeVisible()
+    // 確かめるまで、削除もアーカイブもできない
+    await page.getByTestId("record-detail-more").click()
+    await expect(page.getByTestId("record-detail-delete")).toHaveAttribute("aria-disabled", "true")
+    await page.keyboard.press("Escape")
+    await page.getByTestId("record-detail-delete-check").click()
+    await expect(page.getByTestId("record-detail-delete-status")).toContainText("削除されていませんでした")
+    await page.getByTestId("record-detail-more").click()
+    await page.getByTestId("record-detail-delete").click()
+    await page.getByRole("alertdialog").getByRole("button", { name: "顧客を削除" }).click()
+    await expect(page.getByTestId("data-list")).toBeVisible()
+    // 2 回の送信は、同じ operationId（届いていない要求の再送信）
+    const ops = await page.evaluate(() => window.__fdReference!.control.requests("customers.delete").map((r) => r.operationId))
+    expect(ops).toHaveLength(2)
+    expect(new Set(ops).size).toBe(1)
   })
 
   test("while the authorization is rechecked, the name is hidden; without permission nothing is shown", async ({ page }) => {

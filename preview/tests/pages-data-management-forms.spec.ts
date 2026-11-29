@@ -28,6 +28,8 @@ async function chooseRegion(page: Page, prefix: string, label: string) {
   await page.locator(`#${prefix}-region`).click()
   await page.getByRole("option", { name: label }).click()
 }
+/** イベントの処理と描画が終わるまで待つ（2 フレームと 1 つのタスク。固定の時間では待たない） */
+const settle = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))))
 const existingName = (page: Page) => page.evaluate(() => window.__fdReference!.control.data().customers.find((c) => c.workspaceId === "ws_hq" && c.id !== "cus_0002")!.name)
 
 test.describe("Record Create", () => {
@@ -74,6 +76,7 @@ test.describe("Record Create", () => {
     await cdp.send("Input.imeSetComposition", { text: "かぶしき", selectionStart: 4, selectionEnd: 4 })
     await disabled(page, "record-create")
     await page.keyboard.press("Enter")
+    await settle(page)
     expect(await requests(page, "customers.create")).toBe(0)
     await cdp.send("Input.insertText", { text: "株式会社変換確定" })
     await expect(name).toHaveValue("株式会社変換確定")
@@ -102,6 +105,7 @@ test.describe("Record Create", () => {
     await expect(page.getByTestId("record-create-error")).toContainText("登録されたかを確かめられていません")
     await disabled(page, "record-create")
     await page.locator("#record-create-name").press("Enter")
+    await settle(page)
     expect(await requests(page, "customers.create")).toBe(1)
     await page.getByTestId("record-create-check").click()
     await expect(page.getByTestId("record-detail-title")).toHaveText("株式会社結果不明")
@@ -146,8 +150,22 @@ test.describe("Record Create", () => {
     await sheet.locator("#record-create-sheet-name").fill("株式会社シート登録")
     await sheet.locator("#record-create-sheet-region").click()
     await page.getByRole("option", { name: "中部" }).click()
+    // 入力がある状態のキャンセル：閉じる前に確かめる（入力を黙って捨てない）
+    await sheet.getByTestId("record-create-sheet-cancel").click()
+    await expect(page.getByRole("alertdialog")).toContainText("変更を破棄しますか？")
+    await page.getByRole("alertdialog").getByRole("button", { name: "編集を続ける" }).click()
+    await expect(sheet.locator("#record-create-sheet-name")).toHaveValue("株式会社シート登録")
     await sheet.getByTestId("record-create-sheet-submit").click()
     await expect(page.getByTestId("record-detail-title")).toHaveText("株式会社シート登録")
+  })
+
+  test("losing the permission while typing keeps the input and says why it cannot be registered", async ({ page }) => {
+    await open(page, "#/pages-record-create")
+    await page.locator("#record-create-name").fill("株式会社権限の喪失")
+    await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["customers.view", "contracts.view"]))
+    await expect(page.getByTestId("record-create-blocked")).toContainText("顧客を登録")
+    await expect(page.locator("#record-create-name")).toHaveValue("株式会社権限の喪失")
+    await expect(page.getByTestId("record-create-forbidden")).toHaveCount(0)
   })
 })
 
@@ -177,7 +195,9 @@ test.describe("Record Edit", () => {
     await expect(conflict).toBeVisible()
     await expect(page.getByTestId("record-edit-conflict-diff")).toContainText("ほかの人の氏名")
     await expect(page.getByTestId("record-edit-conflict-diff")).toContainText("入力した氏名")
-    await expect(page.getByTestId("record-edit-conflict-diff")).not.toContainText("電話番号")
+    // ほかの人だけが変えた項目（電話番号）は、保存されている値を示し、入力した値としては扱わない
+    await expect(page.getByTestId("record-edit-conflict-diff")).toContainText("03-0000-0000")
+    await expect(page.getByTestId("record-edit-conflict-diff")).toContainText("変更していません")
     await expect(page.getByTestId("record-edit-conflict")).toContainText("電話番号は、ほかの人の変更を残します")
     await disabled(page, "record-edit")
     await expect(page.locator("#record-edit-contactName")).toHaveValue("入力した氏名")

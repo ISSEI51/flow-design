@@ -99,6 +99,10 @@ def flow():
     d.line([(SHEET[0] + BW / 2, SHEET[1] + BH + 2), (DETAIL[0] + BW / 2, DETAIL[1] - 8)], color=LINE)
     alabel(d, SHEET[0] + BW / 2 + 70, 150, 120, "詳細を開く", align="left")
     d.line([(LIST[0] + BW, cy(LIST) + 20), (DETAIL[0] - 8, cy(DETAIL))], color=LINE)
+    # 一覧から編集へ（行の操作、簡易の詳細の「編集」）。保存とキャンセルは、開いた元の画面（一覧）へ戻る
+    d.line([(SHEET[0] + BW, cy(SHEET)), (EDIT[0] + BW / 2, cy(SHEET)), (EDIT[0] + BW / 2, EDIT[1] - 8)], color=LINE)
+    alabel(d, EDIT[0] + BW / 2 + 10, 12, 260, "編集（行の操作、Sheet から）", align="left")
+    alabel(d, EDIT[0] + BW / 2 + 150, 150, 260, "保存・戻るは、開いた元の画面へ", color=ACCENT, align="left")
     d.line([(DETAIL[0] + BW, cy(DETAIL) - 14), (EDIT[0] - 8, cy(EDIT) - 14)], color=LINE)
     alabel(d, 615, 234, 80, "編集")
     d.line([(EDIT[0] - 2, cy(EDIT) + 14), (DETAIL[0] + BW + 8, cy(DETAIL) + 14)], color=ACCENT)

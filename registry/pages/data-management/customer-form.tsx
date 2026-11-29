@@ -3,7 +3,7 @@
 import * as React from "react"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldOptionalMark, FieldSet, FieldLegend } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldRequiredMark, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
@@ -109,9 +109,16 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
 
   return (
     <div className="flex flex-col gap-8">
+      {/* 必須の項目は任意の項目より少ないため、必須に印を付け、凡例を置く（form-layout.md） */}
+      <p className="-mb-4 text-ui text-muted-foreground" data-testid={`${idPrefix}-legend`}>
+        <span aria-hidden="true" className="text-destructive">*</span> は必須の項目です
+      </p>
       <FieldGroup>
         <Field invalid={!!form.error("name") || asyncName === "error"}>
-          <FieldLabel>会社名</FieldLabel>
+          <FieldLabel>
+            会社名
+            <FieldRequiredMark />
+          </FieldLabel>
           <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" maxLength={NAME_MAX + 20} data-testid={`${idPrefix}-name`} />
           {err("name")}
           {asyncName === "validating" && (
@@ -129,9 +136,12 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
           )}
         </Field>
         <Field invalid={!!form.error("region")}>
-          <FieldLabel>地域</FieldLabel>
+          <FieldLabel>
+            地域
+            <FieldRequiredMark />
+          </FieldLabel>
           <Select items={regionItems} value={form.values.region || null} onValueChange={(v) => form.setValue("region", String(v ?? ""), { commit: true })}>
-            <SelectTrigger id={id("region")} className="w-full sm:w-72" data-testid={`${idPrefix}-region`}>
+            <SelectTrigger id={id("region")} aria-required="true" className="w-full sm:w-72" data-testid={`${idPrefix}-region`}>
               <SelectValue placeholder="地域を選ぶ" />
             </SelectTrigger>
             <SelectContent>
@@ -146,7 +156,7 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
           {suggestion && (
             // 推定した地域は、利用者が選んだときだけ反映する（入力済みの地域を黙って上書きしない）
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid={`${idPrefix}-region-suggestion`}>
-              <FieldDescription>電話番号の市外局番は「{labelOf(regionOptions, suggestion)}」の地域です</FieldDescription>
+              <FieldDescription>電話番号から推定した地域は「{labelOf(regionOptions, suggestion)}」です</FieldDescription>
               <Button type="button" size="sm" variant="secondary" onClick={() => form.setValue("region", suggestion, { commit: true })} data-testid={`${idPrefix}-region-apply`}>
                 地域を{labelOf(regionOptions, suggestion)}にする
               </Button>
@@ -156,7 +166,6 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
         <Field>
           <FieldLabel>
             担当者
-            <FieldOptionalMark />
           </FieldLabel>
           <Select items={ownerItems} value={ownerValue} disabled={ownerOptions === null} onValueChange={(v) => form.setValue("ownerId", v === NO_OWNER || v == null ? null : String(v), { commit: true })}>
             <SelectTrigger id={id("ownerId")} className="w-full sm:w-72" data-testid={`${idPrefix}-owner`}>
@@ -186,7 +195,6 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             <Field invalid={!!form.error("contactName")}>
               <FieldLabel>
                 連絡先の氏名
-                <FieldOptionalMark />
               </FieldLabel>
               <Input ref={contactRef} {...form.inputProps("contactName")} id={id("contactName")} autoComplete="off" className="sm:max-w-80" />
               {err("contactName")}
@@ -194,7 +202,6 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             <Field invalid={!!form.error("email")}>
               <FieldLabel>
                 メールアドレス
-                <FieldOptionalMark />
               </FieldLabel>
               <Input {...form.inputProps("email")} id={id("email")} type="email" autoComplete="off" inputMode="email" className="sm:max-w-80" />
               {err("email")}
@@ -202,7 +209,6 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             <Field invalid={!!form.error("phone")}>
               <FieldLabel>
                 電話番号
-                <FieldOptionalMark />
               </FieldLabel>
               <Input {...form.inputProps("phone")} id={id("phone")} type="tel" autoComplete="off" inputMode="tel" className="sm:max-w-60" data-testid={`${idPrefix}-phone`} />
               {err("phone")}
@@ -210,7 +216,6 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             <Field invalid={!!form.error("note")}>
               <FieldLabel>
                 メモ
-                <FieldOptionalMark />
               </FieldLabel>
               <Textarea {...form.inputProps("note")} id={id("note")} rows={4} />
               {err("note")}

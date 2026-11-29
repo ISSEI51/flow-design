@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react"
 
 import { DataList, type DataListQuery } from "@/pages/data-management/data-list"
+import { FormSaveError } from "@/patterns/form-state"
 import { RecordCreate, RecordCreateSheet } from "@/pages/data-management/record-create"
 import { RecordDetail } from "@/pages/data-management/record-detail"
 import { RecordEdit } from "@/pages/data-management/record-edit"
@@ -9,7 +10,6 @@ import { destination, type ReferenceDestination } from "../.."
 import { ReferencePreview, type ReferenceRouteRenderers } from "../../adapter"
 import {
   archiveCustomer,
-  deleteCustomer,
   describeError,
   listLink,
   LIST_RECORD,
@@ -128,7 +128,6 @@ function CreateSheet({ backend, router, scope, open, onOpenChange }: Pick<Screen
         markOpenedFromList(router)
         router.navigate(destination("data.detail", { customerId: created.id }))
       }}
-      onCancel={() => onOpenChange(false)}
     />
   )
 }
@@ -140,6 +139,7 @@ function RecordDetailScreen({ params, backend, router, scope }: Screen<"data.det
   const id = params.customerId
   const api = backend.api.customers
   const list = destination("data.list")
+  const removal = useOperation<{ id: string }>(backend, scope)
   return (
     <RecordDetail
       {...c.input}
@@ -152,13 +152,18 @@ function RecordDetailScreen({ params, backend, router, scope }: Screen<"data.det
         return d ? toDetail(d) : null
       }}
       fetchActivity={async (customerId, page, { signal }) => {
-        const r = await api.activity(scope, customerId, { limit: page.limit, before: page.before }, { signal })
+        const r = await api.activity(scope, customerId, { limit: page.limit }, { signal })
         return { items: r.items.map(toActivity), hasMore: r.hasMore }
       }}
       fetchDeletionImpact={(customerId, { signal }) => api.deletionImpact(scope, customerId, { signal })}
       archive={(r) => archiveCustomer(backend, scope, r)}
       restoreArchived={(r) => restoreCustomer(backend, scope, r)}
-      remove={(r) => deleteCustomer(backend, scope, r)}
+      remove={async (r) => {
+        // 同じ顧客と版の削除の再送信は、結果が確定するまで同じ operationId を使う
+        const result = await removal.send(JSON.stringify([r.id, r.version]), (operationId) => api.delete(scope, { id: r.id, expectedVersion: r.version }, { operationId }))
+        if (result.outcome === "rejected") throw new FormSaveError(result.message, "failed")
+      }}
+      confirmRemoveUnknown={() => removal.confirm(() => undefined)}
       regionOptions={regionOptions}
       listLink={listLink(router, fromList)}
       onEdit={() => router.navigate(destination("data.edit", { customerId: id }))}

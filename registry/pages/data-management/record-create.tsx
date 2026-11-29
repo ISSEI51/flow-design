@@ -44,13 +44,20 @@ export type RecordCreateProps = AccessInput & {
   onCancel: () => void
 }
 
-type CreateFormProps = RecordCreateProps & { idPrefix: string; variant: "page" | "sheet"; onDirtyChange?: (dirty: boolean) => void; formRef?: React.RefObject<CreateFormHandle | null> }
+type CreateFormProps = RecordCreateProps & { idPrefix: string; variant: "page" | "sheet"; onStateChange?: (state: CreateFormState) => void; formRef?: React.RefObject<CreateFormHandle | null> }
 type CreateFormHandle = { discard: () => void }
+/** フォームの状態（入力がある、結果が不明、登録中）。開いた Overlay を閉じる前の確認と、権限を失ったときの表示に使う */
+type CreateFormState = { dirty: boolean; unknown: boolean; submitting: boolean }
 
 export function RecordCreate(props: RecordCreateProps & { listLink: TrailLink }) {
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const create = permitOf(props, "create")
-  const forbidden = viewAccess === "denied" || (props.access.status === "ready" && create.presentation.mode === "hidden") || (props.access.status === "ready" && !create.allowed && create.presentation.reason?.kind === "authorization")
+  // 入力を始めた後（結果が不明の場合を含む）に登録の権限を失った場合は、フォームを外さない（入力と照会の手段を残し、登録できない理由を示す）。
+  // 閲覧の権限を失った場合だけ外す
+  const [state, setState] = React.useState<CreateFormState>({ dirty: false, unknown: false, submitting: false })
+  const engaged = state.dirty || state.unknown || state.submitting
+  const noPermission = (props.access.status === "ready" && create.presentation.mode === "hidden") || (props.access.status === "ready" && !create.allowed && create.presentation.reason?.kind === "authorization")
+  const forbidden = viewAccess === "denied" || (noPermission && !engaged)
   return (
     <PageLayout width="focused" data-testid="record-create">
       <PageHeader>
@@ -64,34 +71,43 @@ export function RecordCreate(props: RecordCreateProps & { listLink: TrailLink })
       {forbidden ? (
         <AccessState kind="forbidden" headingLevel={2} description="顧客を登録する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid="record-create-forbidden" />
       ) : (
-        <CreateForm key={props.scopeKey} {...props} idPrefix="record-create" variant="page" />
+        <CreateForm key={props.scopeKey} {...props} idPrefix="record-create" variant="page" onStateChange={setState} />
       )}
     </PageLayout>
   )
 }
 
 /** 一覧から短く登録する構成例（モーダルの Sheet）。未保存の入力がある場合は、閉じる前に確かめる */
-export function RecordCreateSheet({ open, onOpenChange, ...props }: RecordCreateProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const [dirty, setDirty] = React.useState(false)
+export function RecordCreateSheet({ open, onOpenChange, ...props }: Omit<RecordCreateProps, "onCancel"> & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [state, setState] = React.useState<CreateFormState>({ dirty: false, unknown: false, submitting: false })
   const [discardOpen, setDiscardOpen] = React.useState(false)
   const handle = React.useRef<CreateFormHandle | null>(null)
+  const guarded = state.dirty || state.unknown
+  // 閉じる操作（閉じるボタン、Escape、外側、キャンセル）は、すべて同じ確認を通す。登録中は閉じない
+  const requestClose = () => {
+    if (state.submitting) return
+    if (guarded) setDiscardOpen(true)
+    else onOpenChange(false)
+  }
   return (
     <>
-      <Sheet mode="edit" open={open} onOpenChange={onOpenChange} unsavedChanges={dirty} onDiscardRequest={() => setDiscardOpen(true)}>
+      <Sheet mode="edit" open={open} onOpenChange={(o) => (o ? onOpenChange(true) : requestClose())} unsavedChanges={guarded || state.submitting} onDiscardRequest={requestClose}>
         <SheetContent data-testid="record-create-sheet" closeLabel="登録をやめる">
           <SheetHeader>
             <SheetTitle>顧客を登録</SheetTitle>
           </SheetHeader>
-          {open && <CreateForm key={props.scopeKey} {...props} idPrefix="record-create-sheet" variant="sheet" onDirtyChange={setDirty} formRef={handle} onCancel={() => onOpenChange(false)} />}
+          {open && <CreateForm key={props.scopeKey} {...props} idPrefix="record-create-sheet" variant="sheet" onStateChange={setState} formRef={handle} onCancel={requestClose} />}
         </SheetContent>
       </Sheet>
       <DiscardChangesAlert
         open={discardOpen}
         onOpenChange={setDiscardOpen}
+        // 結果が不明の間は「保存されません」と示さない（登録されている場合がある）
+        unknown={state.unknown}
         onDiscard={() => {
           handle.current?.discard()
           setDiscardOpen(false)
-          setDirty(false)
+          setState({ dirty: false, unknown: false, submitting: false })
           onOpenChange(false)
         }}
       />
@@ -100,7 +116,7 @@ export function RecordCreateSheet({ open, onOpenChange, ...props }: RecordCreate
 }
 
 function CreateForm(props: CreateFormProps) {
-  const { scopeKey, idPrefix, variant, regionOptions, ownerOptions, ownerOptionsFailed, initialValues, checkName, suggestRegion, create: createRecord, confirmUnknown, onCreated, onCancel, onDirtyChange, formRef } = props
+  const { scopeKey, idPrefix, variant, regionOptions, ownerOptions, ownerOptionsFailed, initialValues, checkName, suggestRegion, create: createRecord, confirmUnknown, onCreated, onCancel, onStateChange, formRef } = props
   const { toast } = useToast()
   const create = permitOf(props, "create")
   const [initial] = React.useState<CustomerValues>(() => ({ ...emptyCustomerValues, ...initialValues }))
@@ -113,11 +129,14 @@ function CreateForm(props: CreateFormProps) {
 
   React.useImperativeHandle(formRef, () => ({ discard: form.discard }), [form.discard])
   React.useEffect(() => {
-    onDirtyChange?.(form.isDirty || unknown)
-  }, [form.isDirty, unknown, onDirtyChange])
+    onStateChange?.({ dirty: form.isDirty, unknown, submitting: form.submitting })
+  }, [form.isDirty, unknown, form.submitting, onStateChange])
+  // 照会で、登録されていたが内容を受け取れなかった：同じ内容をもう一度登録させない
+  const [registered, setRegistered] = React.useState(false)
 
   const save = form.handleSubmit(
     async (_submitted, { values }): Promise<FormSaveResult<CustomerValues>> => {
+      if (registered) return { status: "failed", formError: "この内容は登録済みです。顧客の一覧で確かめてください。" }
       // 送信の直前に、最新の権限と接続で確かめる（ボタンの無効化だけに頼らない）
       const latest = permitLatest(props, "create")
       if (!latest.allowed) return { status: "failed", formError: `${latest.reason ?? "顧客を登録できません"}。` }
@@ -159,7 +178,10 @@ function CreateForm(props: CreateFormProps) {
       if (r.state === "applied") {
         form.resolveUnknown({ saved: true })
         if (r.value) setCreated(r.value)
-        else setNotice("登録されていました。現在の権限では、登録した内容を表示できません。")
+        else {
+          setRegistered(true)
+          setNotice("登録されていました。現在の権限では、登録した内容を表示できません。顧客の一覧で確かめてください。")
+        }
       } else if (r.state === "rejected") {
         form.resolveUnknown({ saved: false })
         setNotice(`登録されていませんでした。${r.message}`)
@@ -178,7 +200,7 @@ function CreateForm(props: CreateFormProps) {
   React.useEffect(() => {
     if (form.formError) errorRef.current?.scrollIntoView({ block: "nearest" })
   }, [form.formError])
-  const canPress = form.canSubmit && create.allowed
+  const canPress = form.canSubmit && create.allowed && !registered
   const noticeId = `${idPrefix}-notice`
   const blockedId = `${idPrefix}-blocked`
 

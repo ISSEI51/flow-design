@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { BulkRequestError } from "@/patterns/bulk-selection"
 import { useAccess } from "@/patterns/access"
@@ -203,13 +203,15 @@ export const markOpenedFromList = (router: ReferenceRouter) => void (openedFromL
 const FROM_LIST = "data-from-list"
 /** この画面が一覧から開かれたか。最初の描画で判定し、履歴の項目に記録する（戻る・進むで、もう一度来た場合も同じ判定にする） */
 export function useCameFromList(router: ReferenceRouter, scopeKey: string) {
+  // 最初の描画で判定する（描画の中では読むだけ）。記録は commit の後に書く
   const [from] = useState(() => {
     if (router.entry.arrival === "pop") return router.records.read<boolean>(FROM_LIST, scopeKey) ?? false
     const mark = openedFromList
-    const value = mark !== null && mark.base === router.base && router.entry.from === mark.index
-    router.records.write(FROM_LIST, scopeKey, value)
-    return value
+    return mark !== null && mark.base === router.base && router.entry.from === mark.index
   })
+  useEffect(() => {
+    router.records.write(FROM_LIST, scopeKey, from)
+  }, [router, scopeKey, from])
   return from
 }
 
@@ -244,7 +246,6 @@ export async function runBulk(backend: ReferenceBackend, scope: RequestScope, id
 
 export const archiveCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">) => definite((operationId) => backend.api.customers.archive(scope, { id: r.id, expectedVersion: r.version }, { operationId })).then((c) => ({ id: c.id, version: c.version }))
 export const restoreCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">) => definite((operationId) => backend.api.customers.restore(scope, { id: r.id, expectedVersion: r.version }, { operationId })).then((c) => ({ id: c.id, version: c.version }))
-export const deleteCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">) => definite((operationId) => backend.api.customers.delete(scope, { id: r.id, expectedVersion: r.version }, { operationId })).then(() => undefined)
 
 export const toActivity = (e: { id: string; at: number; actorName: string; summary: string; changes: { label: string; before: string | null; after: string | null }[] }): ActivityItem => ({ id: e.id, at: e.at, actorName: e.actorName || null, summary: e.summary, changes: e.changes.map((c) => ({ label: c.label, before: c.before, after: c.after })) })
 

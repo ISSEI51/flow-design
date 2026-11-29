@@ -85,6 +85,33 @@ export function PagesDataManagementSsrFixture() {
               timeZone="Asia/Tokyo"
             />
           </div>
+          {/* 空の組織（登録が 0 件）。検索結果 0 件とは別の表示（登録を促す） */}
+          <div data-testid="ssr-data-list-empty">
+            <DataList
+              {...input}
+              scopeKey={`${scope}:empty`}
+              dataScopeKey={`${scope}:empty#1`}
+              query={query}
+              onQueryChange={setQuery}
+              fetchPage={async () => ({ rows: [], total: 0, pageIndex: 0, fetchedAt: at })}
+              fetchMatchingIds={async () => []}
+              runBulk={async () => []}
+              fetchStates={async () => ({})}
+              archive={async (r) => r}
+              restoreArchived={async (r) => r}
+              fetchExportRows={async () => []}
+              regionOptions={regions}
+              planOptions={[]}
+              ownerOptions={[]}
+              openId={null}
+              onOpenChange={noop}
+              onOpenRecord={noop}
+              onEditRecord={noop}
+              onCreate={noop}
+              now={() => at}
+              timeZone="Asia/Tokyo"
+            />
+          </div>
           <div data-testid="ssr-record-detail">
             <RecordDetail
               {...input}
@@ -97,6 +124,7 @@ export function PagesDataManagementSsrFixture() {
               archive={async (r) => r}
               restoreArchived={async (r) => r}
               remove={async () => undefined}
+              confirmRemoveUnknown={async () => ({ state: "not-received" })}
               regionOptions={regions}
               listLink={link}
               onEdit={noop}

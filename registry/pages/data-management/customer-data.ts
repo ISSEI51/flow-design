@@ -142,10 +142,10 @@ export const labelOf = (options: readonly Option[], value: string | null | undef
 export function formatDateTime(epochMs: number, timeZone?: string, withTime = true) {
   return new Intl.DateTimeFormat("ja-JP", { timeZone, year: "numeric", month: "numeric", day: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(epochMs)
 }
-/** "YYYY-MM-DD" の表示 */
+/** "YYYY-MM-DD" の表示（日時の表示と同じ形。例：2026/11/25） */
 export function formatDateString(date: string) {
   const [y, m, d] = date.split("-").map(Number)
-  return `${y}年${m}月${d}日`
+  return `${y}/${m}/${d}`
 }
 
 // ---------------------------------------------------------------- 権限

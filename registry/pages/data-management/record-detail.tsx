@@ -4,6 +4,7 @@ import * as React from "react"
 import { ChevronDown } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -40,6 +41,7 @@ import {
   type CustomerRecord,
   type DeletionImpact,
   type Option,
+  type UnknownResolution,
 } from "./customer-data"
 import { Facts, RecordBreadcrumb, type TrailLink } from "./record-parts"
 
@@ -62,12 +64,15 @@ export type RecordDetailProps = AccessInput & {
   /** 開いたときに示すセクション（通知から契約へ移る場合など）。overview と省略は、先頭から */
   section?: DetailSection | null
   fetchDetail: (id: string, context: { signal: AbortSignal }) => Promise<CustomerDetail | null>
-  fetchActivity: (id: string, page: { before?: string; limit: number }, context: { signal: AbortSignal }) => Promise<ActivityPage>
+  /** 業務の履歴。新しい順に limit 件（「さらに表示」で件数を増やして取得し直す） */
+  fetchActivity: (id: string, page: { limit: number }, context: { signal: AbortSignal }) => Promise<ActivityPage>
   fetchDeletionImpact: (id: string, context: { signal: AbortSignal }) => Promise<DeletionImpact>
   /** 確定した失敗は FormSaveError（failed）。それ以外の例外は結果が不明 */
   archive: (record: Pick<CustomerRecord, "id" | "version">) => Promise<Pick<CustomerRecord, "id" | "version">>
   restoreArchived: (record: Pick<CustomerRecord, "id" | "version">) => Promise<Pick<CustomerRecord, "id" | "version">>
   remove: (record: Pick<CustomerRecord, "id" | "version">) => Promise<void>
+  /** 結果が不明の削除を照会する（同じ冪等キーで、現在の認可で照会するのは製品の責務） */
+  confirmRemoveUnknown: () => Promise<UnknownResolution<void>>
   regionOptions: readonly Option[]
   /** 一覧へ戻るリンク（Breadcrumb と、見つからない場合の戻る先） */
   listLink: TrailLink
@@ -83,8 +88,13 @@ export type RecordDetailProps = AccessInput & {
 const ACTIVITY_PAGE = 5
 const contractStateLabels: Record<ContractSummary["state"], string> = { scheduled: "開始前", active: "契約中", ending: "解約の予定", ended: "解約済み" }
 
+/** 組織、利用者、顧客ごとに作り直す（前の顧客の状態、開いている確認、取り消しの通知を持ち越さない） */
 export function RecordDetail(props: RecordDetailProps) {
-  const { scopeKey, dataScopeKey, customerId, section, fetchDetail, fetchActivity, fetchDeletionImpact, archive, restoreArchived, remove, regionOptions, listLink, onEdit, onRegisterContract, onDeleted, refreshKey = 0, timeZone } = props
+  return <RecordDetailBody key={`${props.scopeKey}:${props.customerId}`} {...props} />
+}
+
+function RecordDetailBody(props: RecordDetailProps) {
+  const { scopeKey, dataScopeKey, customerId, section, fetchDetail, fetchActivity, fetchDeletionImpact, archive, restoreArchived, remove, confirmRemoveUnknown, regionOptions, listLink, onEdit, onRegisterContract, onDeleted, refreshKey = 0, timeZone } = props
   const { toast } = useToast()
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const viewing = viewAccess === "allowed"
@@ -181,10 +191,25 @@ export function RecordDetail(props: RecordDetailProps) {
   React.useEffect(() => {
     if (!viewing || !archiving.allowed) setDeleteOpen(false)
   }, [viewing, archiving.allowed])
-  // 削除の結果が不明のまま、顧客が見つからなくなった：削除されていた
-  React.useEffect(() => {
-    if (deleteUnknown && missing) setDeleteUnknown(false)
-  }, [deleteUnknown, missing])
+  const [deleteNotice, setDeleteNotice] = React.useState<string | null>(null)
+  const [checkingDelete, setCheckingDelete] = React.useState(false)
+  // 結果が不明の削除を、同じ冪等キーと現在の認可で照会する。確かめるまで、削除もアーカイブもさせない
+  const checkDelete = async () => {
+    if (checkingDelete) return
+    setCheckingDelete(true)
+    try {
+      const r = await confirmRemoveUnknown()
+      setDeleteUnknown(false)
+      if (r.state === "applied") {
+        toast({ variant: "success", title: "顧客は削除されていました" })
+        onDeleted()
+      } else setDeleteNotice(r.state === "rejected" ? `削除されていませんでした。${r.message}` : "削除されていませんでした。必要な場合は、もう一度削除できます。")
+    } catch {
+      toast({ variant: "destructive", title: "削除されたかを確かめられませんでした", description: "時間をおいて、もう一度確かめてください。" })
+    } finally {
+      setCheckingDelete(false)
+    }
+  }
 
   const reasons = uniqueReasons(edit.reason, archiving.reason)
   const reasonId = (r: string | null) => (r ? `record-detail-reason-${reasons.indexOf(r)}` : undefined)
@@ -213,13 +238,13 @@ export function RecordDetail(props: RecordDetailProps) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuGroup>
-                  <DropdownMenuItem disabled={!archiving.allowed} onClick={() => void toggleArchive(record)} data-testid="record-detail-archive">
+                  <DropdownMenuItem disabled={!archiving.allowed || deleteUnknown} onClick={() => void toggleArchive(record)} data-testid="record-detail-archive">
                     {record.status === "archived" ? "アーカイブを解除" : "アーカイブ"}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
-                  <DropdownMenuItem variant="destructive" disabled={!archiving.allowed} onClick={() => setDeleteOpen(true)} data-testid="record-detail-delete">
+                  <DropdownMenuItem variant="destructive" disabled={!archiving.allowed || deleteUnknown} onClick={() => { setDeleteNotice(null); setDeleteOpen(true) }} data-testid="record-detail-delete">
                     削除…
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
@@ -280,12 +305,15 @@ export function RecordDetail(props: RecordDetailProps) {
               <AlertTitle>削除されたかを確かめられていません</AlertTitle>
               <AlertDescription>応答を受け取れませんでした。削除されている場合があります。確かめるまで、もう一度削除しないでください。</AlertDescription>
               <AlertAction>
-                <Button size="sm" variant="secondary" onClick={reloadDetail} data-testid="record-detail-delete-check">
+                <Button size="sm" variant="secondary" loading={checkingDelete} onClick={() => void checkDelete()} data-testid="record-detail-delete-check">
                   削除されたかを確認
                 </Button>
               </AlertAction>
             </Alert>
           )}
+          <p role="status" className="text-ui empty:hidden" data-testid="record-detail-delete-status">
+            {deleteNotice}
+          </p>
           {detail.refreshFailed && (
             <DataRegionError variant="warning" title="最新の情報を取得できませんでした" description={d ? `${formatDateTime(d.fetchedAt, timeZone)}の時点の情報を表示しています。` : undefined} onRetry={reloadDetail} />
           )}
@@ -298,7 +326,7 @@ export function RecordDetail(props: RecordDetailProps) {
                 items={[
                   { label: "契約の状態", value: record.standing ? standingLabels[record.standing] : UNAVAILABLE, muted: record.standing === null },
                   { label: "月額", value: record.mrr === null ? UNAVAILABLE : formatYen(record.mrr), muted: record.mrr === null, numeric: true },
-                  { label: "記録", value: statusLabels[record.status] },
+                  ...(record.status === "archived" ? [{ label: "表示", value: statusLabels.archived }] : []),
                 ]}
                 className="@xl:grid-cols-3"
               />
@@ -373,11 +401,34 @@ export function RecordDetail(props: RecordDetailProps) {
     <PageLayout width="standard" data-testid="record-detail">
       {header}
       {body}
+      {/* 契約の記録があり削除できない：押せない削除のボタンを並べず、代わりの操作（アーカイブ）を示す */}
+      <AlertDialog open={deleteOpen && record !== null && impact.data?.canDelete === false} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent data-testid="record-detail-cannot-delete">
+          <AlertDialogHeader>
+            <AlertDialogTitle>この顧客は削除できません</AlertDialogTitle>
+            <AlertDialogDescription>{impact.data ? deleteDescription(impact.data, impact.status) : ""}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>閉じる</AlertDialogCancel>
+            {impact.data?.canArchive && archiving.allowed && record && (
+              <AlertDialogAction
+                onClick={() => {
+                  setDeleteOpen(false)
+                  void toggleArchive(record)
+                }}
+                data-testid="record-detail-delete-archive-instead"
+              >
+                代わりにアーカイブ
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ConfirmActionDialog
-        open={deleteOpen && record !== null}
+        open={deleteOpen && record !== null && impact.data?.canDelete !== false}
         onOpenChange={setDeleteOpen}
         variant="destructive"
-        title={impact.data && !impact.data.canDelete ? "この顧客は削除できません" : "この顧客を削除しますか？"}
+        title="この顧客を削除しますか？"
         description={deleteDescription(impact.data, impact.status)}
         confirmLabel="顧客を削除"
         targetKey={record ? `${scopeKey}:${record.id}:${record.version}` : undefined}
@@ -386,9 +437,7 @@ export function RecordDetail(props: RecordDetailProps) {
             ? "削除の影響を確かめています"
             : impact.status === "error"
               ? "削除の影響を確かめられませんでした。閉じて、もう一度開いてください"
-              : impact.data && !impact.data.canDelete
-                ? "契約の記録があるため、削除できません"
-                : (archiving.reason ?? undefined)
+              : (archiving.reason ?? undefined)
         }
         data-testid="record-detail-delete-confirm"
         onConfirm={async ({ targetKey }) => {
@@ -407,21 +456,7 @@ export function RecordDetail(props: RecordDetailProps) {
           toast({ variant: "success", title: `${record.name}を削除しました` })
           onDeleted()
         }}
-      >
-        {impact.data && !impact.data.canDelete && impact.data.canArchive && archiving.allowed && record && (
-          <Button
-            variant="secondary"
-            className="self-start"
-            onClick={() => {
-              setDeleteOpen(false)
-              void toggleArchive(record)
-            }}
-            data-testid="record-detail-delete-archive-instead"
-          >
-            代わりにアーカイブ
-          </Button>
-        )}
-      </ConfirmActionDialog>
+      />
     </PageLayout>
   )
 }
@@ -432,7 +467,7 @@ function deleteDescription(impact: DeletionImpact | undefined, status: string) {
     const contracts = impact.contracts === null ? "契約の記録" : `契約の記録（${formatCount(impact.contracts)}件）`
     return `${contracts}があるため、削除すると過去の集計が変わります。一覧に表示しない場合は、アーカイブしてください（後から解除できます）。`
   }
-  const applications = impact.applications > 0 ? `この顧客に結び付いた申込（${formatCount(impact.applications)}件）は、会社名だけが残ります。` : ""
+  const applications = impact.applications > 0 ? `この顧客に結び付いた申込が ${formatCount(impact.applications)}件あります。` : ""
   return `削除した顧客は、元に戻せません。${applications}`
 }
 
@@ -460,7 +495,7 @@ function Contracts({ contracts }: { contracts: ContractSummary[] | null }) {
           <TableRow>
             <TableHead>プラン</TableHead>
             <TableHead>状態</TableHead>
-            <TableHead align="right">月額</TableHead>
+            <TableHead align="right">契約の月額</TableHead>
             <TableHead>契約期間</TableHead>
             <TableHead>開始日</TableHead>
             <TableHead>解約の発効日</TableHead>

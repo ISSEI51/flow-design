@@ -38,10 +38,12 @@ import { AccessState } from "@/patterns/access-state"
 import { useBrowseData } from "@/patterns/browse-data"
 import { countActiveFilters, useBrowseQuery, useFilterDraft, type BrowseQuery } from "@/patterns/browse-query"
 import { BulkResultAlert, BulkRunStatus } from "@/patterns/bulk-actions"
-import { isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkItemResult, type BulkTarget } from "@/patterns/bulk-selection"
+import { BulkRequestError, isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkItemResult, type BulkTarget } from "@/patterns/bulk-selection"
 import { ConfirmActionDialog, useUndoableAction } from "@/patterns/confirm-action"
 import { DataRegionError } from "@/patterns/data-states"
-import { escapeCsvCell, exportFileName } from "@/patterns/export"
+import { escapeCsvCell, exportFileName, exportScopeLabel, type ExportScope } from "@/patterns/export"
+import { decideAccess } from "@/patterns/access-decision"
+import { useScopeGuard } from "@/patterns/scope-guard"
 import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
@@ -160,7 +162,12 @@ const densityItems: { value: TableDensity; label: string }[] = [
 /** 書き出しの列。表示している列を初期値にし、個人情報の列（sensitive）を含む場合はダウンロードの前に確かめる */
 type ExportColumn = { id: string; label: string; value: (r: CustomerRecord) => string | number | null; sensitive?: boolean }
 
+/** 利用者と組織ごとに作り直す（前の組織の選択、開いている確認、取り消しの通知、表示の設定を持ち越さない） */
 export function DataList(props: DataListProps) {
+  return <DataListBody key={props.scopeKey} {...props} />
+}
+
+function DataListBody(props: DataListProps) {
   const {
     scopeKey,
     dataScopeKey,
@@ -203,7 +210,7 @@ export function DataList(props: DataListProps) {
   // ---------------------------------------------------------------- 権限
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const viewing = viewAccess === "allowed"
-  const contractsVisible = props.access.grants?.permissions.includes(props.permissions.viewContracts) ?? false
+  const contractsVisible = decideAccess(props.access, { permissions: [props.permissions.viewContracts] }).allowed
   const create = permitOf(props, "create")
   const edit = permitOf(props, "edit")
   const archiving = permitOf(props, "archive")
@@ -240,16 +247,26 @@ export function DataList(props: DataListProps) {
   }, [data.isCurrent, data.status, page, q.pagination.pageIndex, browse])
 
   // 名前の対応（結果の表示で、表示していない行の名前も示す）
-  const names = React.useRef(new Map<string, string>())
-  for (const r of rows) names.current.set(r.id, r.name)
-  const nameOf = (id: string) => names.current.get(id) ?? "表示していない顧客"
+  // 取得したデータのスコープ（認可の版を含む）ごとに持ち、commit の後に更新する（描画の中で書き換えない。
+  // 認可が変わったら、前の認可で取得した名前を確認の Dialog と結果の表示に出さない）
+  const names = React.useRef<{ scope: string; map: Map<string, string> }>({ scope: dataScopeKey, map: new Map() })
+  React.useLayoutEffect(() => {
+    if (names.current.scope !== dataScopeKey) names.current = { scope: dataScopeKey, map: new Map() }
+    if (data.isCurrent) for (const r of rows) names.current.map.set(r.id, r.name)
+  }, [rows, dataScopeKey, data.isCurrent])
+  const nameOf = (id: string) => (names.current.scope === dataScopeKey ? names.current.map.get(id) : undefined) ?? "表示していない顧客"
 
   // ---------------------------------------------------------------- 表示の設定（列、行の高さ）
-  const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>(() => initial?.view.columnVisibility ?? { contactName: false, email: false, updatedAt: false })
+  // 既定で隠す列：連絡先と更新日時。モバイルでは地域も隠し、判断に必要な列（契約の状態、月額）を最初の表示に入れる
+  const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>(() => initial?.view.columnVisibility ?? {})
+  const defaultVisibility: ColumnVisibilityState = mobile ? { contactName: false, email: false, updatedAt: false, region: false } : { contactName: false, email: false, updatedAt: false }
   const [columnPinning, setColumnPinning] = React.useState<ColumnPinningState>(() => initial?.view.columnPinning ?? { start: [], end: [] })
   const [density, setDensity] = React.useState<TableDensity>(() => initial?.view.density ?? "default")
   // 契約を閲覧する権限がない場合は、契約から求めた列を置かない（「確認できません」の列を並べない。簡易の詳細で理由を示す）
-  const effectiveVisibility = React.useMemo(() => (contractsVisible ? columnVisibility : { ...columnVisibility, standing: false, mrr: false }), [contractsVisible, columnVisibility])
+  // 一括操作（書き出し、編集、アーカイブ）が権限でどれもできない利用者には、行の選択を置かない（bulk-actions.md）
+  const byAuthorizationOnly = (p: ReturnType<typeof permitOf>) => !p.allowed && p.presentation.reason?.kind === "authorization"
+  const canSelect = ![exporting, edit, archiving].every((p) => p.presentation.mode === "hidden" || byAuthorizationOnly(p))
+  const effectiveVisibility: ColumnVisibilityState = { ...defaultVisibility, ...columnVisibility, ...(contractsVisible ? {} : { standing: false, mrr: false }), ...(canSelect ? {} : { select: false }) }
 
   // ---------------------------------------------------------------- 選択と一括操作
   const selection = useBulkSelection({ queryKey: JSON.stringify([q.search, q.filters]), query: q, scopeKey, visibleIds: rows.map((r) => r.id), total })
@@ -294,11 +311,25 @@ export function DataList(props: DataListProps) {
   const action = useBulkAction<DataListQuery, CustomerBulkAction>({
     scopeKey,
     run: async (target, { signal, payload }) => {
-      if (target.kind === "ids") return runBulk(target.ids, payload, { signal })
-      // 検索結果の全件：実行の時点の対象を固定し、外した行を除く。確定した件数を返す（件数の差は Registry が示す）
-      const ids = (await fetchMatchingIds({ search: target.query.search, filters: target.query.filters }, { signal })).filter((id) => !target.excludedIds.includes(id))
-      const items = await runBulk(ids, payload, { signal })
-      return { items, confirmedCount: ids.length }
+      // 要求の全体の結果がわからない（応答が届かない）：対象の行ごとに結果不明として返し、「状態を確認」で行ごとに照会できるようにする
+      const runOrUnknown = async (ids: string[]) => {
+        try {
+          return await runBulk(ids, payload, { signal })
+        } catch (e) {
+          if (e instanceof BulkRequestError && e.outcome === "failed") throw e
+          return ids.map((id) => ({ id, outcome: "unknown" as const, message: "結果を受け取れませんでした" }))
+        }
+      }
+      if (target.kind === "ids") return runOrUnknown(target.ids)
+      // 検索結果の全件：実行の時点の対象を固定し、外した行を除く。確定した件数を返す（件数の差は Registry が示す）。
+      // 対象の固定に失敗した場合は、何も実行していない（確定した失敗）
+      let ids: string[]
+      try {
+        ids = (await fetchMatchingIds({ search: target.query.search, filters: target.query.filters }, { signal })).filter((id) => !target.excludedIds.includes(id))
+      } catch {
+        throw new BulkRequestError("対象を確定できなかったため、実行していません。", "failed")
+      }
+      return { items: await runOrUnknown(ids), confirmedCount: ids.length }
     },
     onSettled: (summary) => {
       selection.settle(summary)
@@ -343,7 +374,8 @@ export function DataList(props: DataListProps) {
   }
 
   const [confirm, setConfirm] = React.useState<CustomerBulkAction["type"] | null>(null)
-  const [ownerChoice, setOwnerChoice] = React.useState<string | null>(null)
+  // 新しい担当者。undefined は未選択（選ぶまで実行しない。既定で「未設定にする」にしない）
+  const [ownerChoice, setOwnerChoice] = React.useState<string | null | undefined>(undefined)
   const bulkTarget: BulkTarget<DataListQuery> | null = confirm ? selection.snapshot() : null
   const bulkCount = bulkTarget ? (bulkTarget.kind === "ids" ? bulkTarget.ids.length : bulkTarget.expectedCount) : null
   const keyOfTarget = (t: BulkTarget<DataListQuery>, extra: unknown) =>
@@ -355,7 +387,8 @@ export function DataList(props: DataListProps) {
   }, [viewing, bulkPermit.allowed])
 
   // ---------------------------------------------------------------- 1 件のアーカイブ（取り消せる操作）
-  const undo = useUndoableAction({ scopeKey })
+  // 通知は顧客の名前を含む。閲覧を確かめていない間はスコープを変え、前の通知を閉じる（古い通知から取り消さない）
+  const undo = useUndoableAction({ scopeKey: `${scopeKey}:${viewing ? "view" : "checking"}` })
   const archiveOne = async (record: CustomerRecord, next: "archived" | "active") => {
     const name = record.name
     const forward = next === "archived" ? archive : restoreArchived
@@ -408,7 +441,10 @@ export function DataList(props: DataListProps) {
   // ---------------------------------------------------------------- 簡易の詳細（Sheet）
   const openRow = viewing ? (rows.find((r) => r.id === openId) ?? null) : null
   const lastOpen = React.useRef<string | null>(null)
-  if (openRow) lastOpen.current = openRow.id
+  const sheetTitleRef = React.useRef<HTMLHeadingElement>(null)
+  React.useLayoutEffect(() => {
+    if (openRow) lastOpen.current = openRow.id
+  }, [openRow])
   // 開いている顧客が、現在の条件の結果にない（条件の外へ変わった、削除された）：Sheet を閉じる
   React.useEffect(() => {
     if (openId && data.isCurrent && data.status === "ready" && !rows.some((r) => r.id === openId)) onOpenChange(null)
@@ -431,22 +467,26 @@ export function DataList(props: DataListProps) {
   ]
   const visibleExportColumns = exportColumnsAll.filter((c) => effectiveVisibility[c.id] !== false)
   const sensitiveColumns = visibleExportColumns.filter((c) => c.sensitive)
-  const [exportRequest, setExportRequest] = React.useState<{ target: ExportTarget; scopeName: string; count: number | null; columns: ExportColumn[] } | null>(null)
+  const [exportRequest, setExportRequest] = React.useState<{ target: ExportTarget; scope: ExportScope; count: number | null; columns: ExportColumn[] } | null>(null)
   const [exportBusy, setExportBusy] = React.useState(false)
   const [exportStatus, setExportStatus] = React.useState("")
-  const exportBlocked = locked ? "一覧を取得し終えるまで、書き出せません" : exporting.reason
+  const exportBlocked = locked ? "一覧を取得し終えるまで、エクスポートできません" : total === 0 ? "エクスポートする顧客がありません" : exporting.reason
+  const exportGuard = useScopeGuard(scopeKey)
   const download = async (request: NonNullable<typeof exportRequest>) => {
     const latest = permitLatest(props, "export")
     if (!latest.allowed) {
       toast({ variant: "destructive", title: "書き出していません", description: latest.reason ?? undefined })
       return
     }
+    const ticket = exportGuard.begin("export")
     setExportBusy(true)
     setExportStatus("")
     try {
       const records = await fetchExportRows(request.target)
+      // 始めた後にスコープが変わった、アンマウントされた：前のスコープの内容をダウンロードしない
+      if (!exportGuard.isLatest(ticket)) return
       const lines = [request.columns.map((c) => escapeCsvCell(c.label)), ...records.map((r) => request.columns.map((c) => escapeCsvCell(c.value(r))))]
-      const name = exportFileName({ kind: "顧客", scope: request.scopeName, date: new Date(now()), extension: "csv" })
+      const name = exportFileName({ kind: "顧客", scope: fileScopeNames[request.scope], date: new Date(now()), extension: "csv" })
       // Excel で開く形式（BOM 付きの UTF-8。式として解釈されうる値の先頭に ' を付ける）
       const blob = new Blob(["﻿", lines.map((l) => l.join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" })
       const url = URL.createObjectURL(blob)
@@ -458,15 +498,15 @@ export function DataList(props: DataListProps) {
       a.click()
       a.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      setExportStatus(`${fmt(records.length)}件を書き出しました（${name}）`)
+      setExportStatus(`${fmt(records.length)}件をエクスポートしました（${name}）`)
     } catch {
-      toast({ variant: "destructive", title: "書き出せませんでした", description: "時間をおいて、もう一度お試しください。" })
+      if (exportGuard.isLatest(ticket)) toast({ variant: "destructive", title: "エクスポートできませんでした", description: "時間をおいて、もう一度お試しください。" })
     } finally {
-      setExportBusy(false)
+      if (exportGuard.isLatest(ticket)) setExportBusy(false)
     }
   }
-  const startExport = (target: ExportTarget, scopeName: string, count: number | null) => {
-    const request = { target, scopeName, count, columns: visibleExportColumns }
+  const startExport = (target: ExportTarget, scope: ExportScope, count: number | null) => {
+    const request = { target, scope, count, columns: visibleExportColumns }
     // 個人情報の列を含む場合だけ、確かめてからダウンロードする
     if (sensitiveColumns.length > 0) setExportRequest(request)
     else void download(request)
@@ -489,7 +529,7 @@ export function DataList(props: DataListProps) {
           meta: { label: "会社名" },
           enableHiding: false,
           cell: ({ row }) => (
-            <span className="flex min-w-48 flex-col items-start">
+            <span className="flex min-w-36 flex-col items-start sm:min-w-48">
               <DataTableRowTrigger row={row}>{row.original.name}</DataTableRowTrigger>
               {row.original.status === "archived" && <span className="text-caption text-muted-foreground">アーカイブ済み</span>}
             </span>
@@ -572,7 +612,7 @@ export function DataList(props: DataListProps) {
   if (hiddenKeys.includes("ownerIds")) for (const o of q.filters.ownerIds) applied.push({ id: `owner:${o}`, label: "担当者", value: labelOf(ownerFilterOptions, o) || "選べないメンバー", onRemove: () => browse.setFilters({ ownerIds: q.filters.ownerIds.filter((x) => x !== o) }) })
   for (const r of q.filters.regions) applied.push({ id: `region:${r}`, label: "地域", value: labelOf(regionOptions, r), onRemove: () => browse.setFilters({ regions: q.filters.regions.filter((x) => x !== r) }) })
   for (const p of q.filters.planIds) applied.push({ id: `plan:${p}`, label: "プラン", value: labelOf(planOptions, p), onRemove: () => browse.setFilters({ planIds: q.filters.planIds.filter((x) => x !== p) }) })
-  if (q.filters.status !== "active") applied.push({ id: "status", label: "記録", value: q.filters.status === "all" ? "アーカイブ済みを含む" : statusLabels.archived, onRemove: () => browse.setFilters({ status: "active" }) })
+  if (q.filters.status !== "active") applied.push({ id: "status", label: "表示する顧客", value: q.filters.status === "all" ? "アーカイブ済みを含む" : statusLabels.archived, onRemove: () => browse.setFilters({ status: "active" }) })
   const moreCount = countActiveFilters(q.filters, defaultCustomerFilters, moreKeys)
   const draft = useFilterDraft<CustomerFilters>({ value: q.filters, onApply: (f) => browse.setFilters(f), defaultValue: defaultCustomerFilters })
   const allCount = countActiveFilters(q.filters, defaultCustomerFilters)
@@ -581,7 +621,7 @@ export function DataList(props: DataListProps) {
   const reasons = uniqueReasons(exportBlocked, edit.reason, archiving.reason)
   // 権限による制限は、操作ごとの文（支援技術が各操作から読む）を重ねて見せずに、1 行にまとめて見せる
   const byAuthorization = (p: ReturnType<typeof permitOf>) => !p.allowed && p.presentation.mode !== "hidden" && p.presentation.reason?.kind === "authorization"
-  const deniedLabels = ([["登録", create], ["書き出し", exporting], ["編集", edit], ["アーカイブと削除", archiving]] as const).filter(([, p]) => byAuthorization(p)).map(([label]) => label)
+  const deniedLabels = ([["登録", create], ["エクスポート", exporting], ["編集", edit], ["アーカイブと削除", archiving]] as const).filter(([, p]) => byAuthorization(p)).map(([label]) => label)
   const authorizationReasons = new Set([create, exporting, edit, archiving].filter(byAuthorization).map((p) => p.reason))
   const reasonId = (r: string | null | undefined) => (r ? `data-list-reason-${reasons.indexOf(r)}` : undefined)
   const showArchive = q.filters.status !== "archived"
@@ -623,7 +663,7 @@ export function DataList(props: DataListProps) {
                         disabled={locked || selection.mode !== "ids" || exportBlocked !== null || exportBusy}
                         focusableWhenDisabled
                         aria-describedby={exportBlocked ? reasonId(exportBlocked) : selection.mode !== "ids" ? "data-list-all-export" : undefined}
-                        onClick={() => startExport({ kind: "ids", ids: [...selection.selectedIds] }, "選んだ行", selection.selectedIds.length)}
+                        onClick={() => startExport({ kind: "ids", ids: [...selection.selectedIds] }, "selected", selection.selectedIds.length)}
                         data-testid="data-list-export-selected"
                       >
                         CSV をダウンロード
@@ -634,7 +674,7 @@ export function DataList(props: DataListProps) {
                         </span>
                       )}
                       {edit.presentation.mode !== "hidden" && (
-                        <Button size="sm" variant="secondary" disabled={locked || !edit.allowed} focusableWhenDisabled aria-describedby={reasonId(edit.reason)} onClick={() => { setOwnerChoice(null); setConfirm("assign-owner") }} data-testid="data-list-bulk-owner">
+                        <Button size="sm" variant="secondary" disabled={locked || !edit.allowed} focusableWhenDisabled aria-describedby={reasonId(edit.reason)} onClick={() => { setOwnerChoice(undefined); setConfirm("assign-owner") }} data-testid="data-list-bulk-owner">
                           担当者を変更
                         </Button>
                       )}
@@ -765,7 +805,12 @@ export function DataList(props: DataListProps) {
                 summary={summary}
                 getItemLabel={nameOf}
                 retrying={running || checking}
-                onRetryFailed={bulkPermit.allowed || summary.payload.type !== "assign-owner" ? () => void action.retryFailed() : undefined}
+                // 再試行は、操作の種類の権限があるときだけ置き、実行の直前に最新の認可で確かめる
+                onRetryFailed={(summary.payload.type === "assign-owner" ? edit : archiving).allowed ? () => {
+                  const latest = permitLatest(props, summary.payload.type === "assign-owner" ? "edit" : "archive")
+                  if (!latest.allowed) return toast({ variant: "destructive", title: "再試行していません", description: latest.reason ?? undefined })
+                  void action.retryFailed()
+                } : undefined}
                 onCheckLatest={summary.unknown.length > 0 ? () => void checkUnknown() : reload}
                 onDismiss={() => {
                   action.dismiss()
@@ -801,12 +846,15 @@ export function DataList(props: DataListProps) {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuGroup>
-                      <DropdownMenuItem onClick={() => startExport({ kind: "query", search: q.search, filters: q.filters, sorting: q.sorting }, "検索結果", total)} data-testid="data-list-export-results">
-                        検索結果の{total === null ? "すべて" : `${fmt(total)}件`}を CSV でダウンロード
+                      <DropdownMenuItem onClick={() => startExport({ kind: "query", search: q.search, filters: q.filters, sorting: q.sorting }, "results", total)} data-testid="data-list-export-results">
+                        {exportScopeLabel("results", total)}を CSV でダウンロード
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => startExport({ kind: "ids", ids: rows.map((r) => r.id) }, "表示中のページ", rows.length)} data-testid="data-list-export-page">
-                        表示中のページの{fmt(rows.length)}件を CSV でダウンロード
-                      </DropdownMenuItem>
+                      {/* 検索結果がすべて 1 ページに収まる場合は、同じ範囲になるため置かない */}
+                      {(total === null || total > rows.length) && (
+                        <DropdownMenuItem onClick={() => startExport({ kind: "ids", ids: rows.map((r) => r.id) }, "page", rows.length)} data-testid="data-list-export-page">
+                          {exportScopeLabel("page", rows.length)}を CSV でダウンロード
+                        </DropdownMenuItem>
+                      )}
                     </DropdownMenuGroup>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -931,6 +979,8 @@ export function DataList(props: DataListProps) {
       {/* 簡易の詳細：非モーダル。別の行を選ぶと、閉じずに切り替わる */}
       <Sheet mode="view" open={openRow !== null} onOpenChange={(o) => !o && onOpenChange(null)}>
         <SheetContent
+          // 開いたときは内容の先頭（見出し）へ。変更の入口（編集）に最初のフォーカスを置かない
+          initialFocus={() => sheetTitleRef.current}
           data-testid="data-list-sheet"
           closeLabel="詳細を閉じる"
           finalFocus={() => root.current?.querySelector<HTMLElement>(`[data-row-id="${lastOpen.current}"] [data-slot=data-table-row-trigger]`) ?? true}
@@ -938,7 +988,9 @@ export function DataList(props: DataListProps) {
           {openRow && (
             <>
               <SheetHeader>
-                <SheetTitle>{openRow.name}</SheetTitle>
+                <SheetTitle ref={sheetTitleRef} tabIndex={-1} className="outline-none">
+                  {openRow.name}
+                </SheetTitle>
                 <SheetDescription>{[labelOf(regionOptions, openRow.region), openRow.status === "archived" ? statusLabels.archived : null].filter(Boolean).join("・")}</SheetDescription>
               </SheetHeader>
               <SheetBody>
@@ -1010,16 +1062,17 @@ export function DataList(props: DataListProps) {
         progress="external"
         title={confirmTitle(confirm, bulkCount)}
         description={confirmDescription(confirm)}
-        confirmLabel={confirmLabel(confirm, bulkCount)}
+        confirmLabel={confirmLabel(confirm, bulkCount, ownerChoice === undefined ? undefined : ownerChoice === null ? null : labelOf(ownerFilterOptions, ownerChoice))}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget, confirm) : undefined}
-        blockedReason={bulkPermit.reason ?? undefined}
+        blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && ownerChoice === undefined ? "新しい担当者を選んでください" : undefined)}
         data-testid="data-list-bulk-confirm"
         finalFocus={() => root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status], [data-slot=bulk-result]") ?? searchRef.current ?? true}
         onConfirm={({ targetKey }) => {
           const kind = confirm
           if (!kind) return
           const target = selection.snapshot()
-          const payload: CustomerBulkAction = kind === "assign-owner" ? { type: "assign-owner", ownerId: ownerChoice } : { type: kind }
+          if (kind === "assign-owner" && ownerChoice === undefined) return
+          const payload: CustomerBulkAction = kind === "assign-owner" ? { type: "assign-owner", ownerId: ownerChoice ?? null } : { type: kind }
           const latest = permitLatest(props, kind === "assign-owner" ? "edit" : "archive")
           // 確かめた対象と、実行の時点の対象が一致し、操作を受け付けられる場合だけ実行する
           if (keyOfTarget(target, kind) !== targetKey || locked || running || !selection.hasSelection || !latest.allowed) {
@@ -1035,7 +1088,7 @@ export function DataList(props: DataListProps) {
           <Field>
             <FieldSet>
               <FieldLegend variant="label">新しい担当者</FieldLegend>
-              <RadioGroup value={ownerChoice ?? UNASSIGNED} onValueChange={(v) => setOwnerChoice(v === UNASSIGNED || v == null ? null : String(v))} className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2" data-testid="data-list-bulk-owner-choice">
+              <RadioGroup value={ownerChoice === undefined ? null : (ownerChoice ?? UNASSIGNED)} onValueChange={(v) => setOwnerChoice(v === UNASSIGNED || v == null ? null : String(v))} className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2" data-testid="data-list-bulk-owner-choice">
                 {[{ value: UNASSIGNED, label: "未設定にする" }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))].map((o) => (
                   <FieldItem key={o.value}>
                     <RadioGroupItem value={o.value} />
@@ -1047,7 +1100,7 @@ export function DataList(props: DataListProps) {
           </Field>
         )}
         {bulkTarget?.kind === "ids" && (
-          <ul className="flex flex-col gap-1 text-ui" data-testid="data-list-bulk-targets">
+          <ul aria-label="対象の顧客" className="flex flex-col gap-1 text-ui" data-testid="data-list-bulk-targets">
             {bulkTarget.ids.slice(0, 3).map((id) => (
               <li key={id}>{nameOf(id)}</li>
             ))}
@@ -1059,7 +1112,7 @@ export function DataList(props: DataListProps) {
       <ConfirmActionDialog
         open={exportRequest !== null}
         onOpenChange={(o) => !o && setExportRequest(null)}
-        title={exportRequest ? `個人情報を含む${exportRequest.scopeName}${exportRequest.count === null ? "" : `（${fmt(exportRequest.count)}件）`}をダウンロードしますか？` : ""}
+        title={exportRequest ? `個人情報を含む${exportScopeLabel(exportRequest.scope, exportRequest.count)}をダウンロードしますか？` : ""}
         description={exportRequest ? `「${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join("」「")}」を含みます。ダウンロードしたファイルは、社内の規程に従って管理してください。` : undefined}
         confirmLabel="ダウンロード"
         targetKey={exportRequest ? JSON.stringify([exportRequest.target, exportRequest.columns.map((c) => c.id)]) : undefined}
@@ -1075,6 +1128,9 @@ export function DataList(props: DataListProps) {
   )
 }
 
+/** ファイル名に入れる範囲の名前（例：顧客_検索結果_20261125-1000.csv） */
+const fileScopeNames: Record<ExportScope, string> = { selected: "選んだ行", page: "表示中のページ", results: "検索結果", all: "すべて" }
+
 const confirmTitle = (kind: CustomerBulkAction["type"] | null, count: number | null) => {
   const target = count === null ? "検索条件に一致する顧客をすべて" : `${fmt(count)}件の顧客を`
   if (kind === "archive") return `${target}アーカイブしますか？`
@@ -1088,11 +1144,14 @@ const confirmDescription = (kind: CustomerBulkAction["type"] | null) =>
     : kind === "restore"
       ? "解除した顧客は、一覧の既定の表示に戻ります。"
       : kind === "assign-owner"
-        ? "新しい担当者に知らせが届きます。閲覧を限った顧客は、閲覧できないメンバーを担当者にできません。"
+        ? "閲覧を限った顧客は、その顧客を閲覧できないメンバーを担当者にできません。"
         : undefined
-const confirmLabel = (kind: CustomerBulkAction["type"] | null, count: number | null) => {
+/** 確定のボタンの名前。担当者の変更は、変更先を名前に入れる（owner：undefined は未選択、null は未設定にする） */
+const confirmLabel = (kind: CustomerBulkAction["type"] | null, count: number | null, owner?: string | null) => {
   const n = count === null ? "すべて" : `${fmt(count)}件`
-  return kind === "archive" ? `${n}をアーカイブ` : kind === "restore" ? `${n}のアーカイブを解除` : `${n}の担当者を変更`
+  if (kind === "archive") return `${n}をアーカイブ`
+  if (kind === "restore") return `${n}のアーカイブを解除`
+  return owner === undefined ? `${n}の担当者を変更` : owner === null ? `${n}の担当者を未設定にする` : `${n}の担当者を${owner}に変更`
 }
 
 // ---------------------------------------------------------------- 行の操作
@@ -1153,6 +1212,8 @@ function FilterSelect({ label, value, options, onChange, testId }: { label: stri
     ...(current === MANY ? [{ value: MANY, label: `${label}：${value.map((v) => labelOf(options, v)).join("、")}` }] : []),
     ...options.map((o) => ({ value: o.value, label: `${label}：${o.label}` })),
   ]
+  // 閉じた状態の表示には項目の名前を付け（「担当者：すべて」）、一覧の中は値だけにする（同じ接頭辞を並べない）
+  const plain = (v: string) => (v === ALL ? "すべて" : v === MANY ? value.map((x) => labelOf(options, x)).join("、") : labelOf(options, v))
   return (
     <Select items={items} value={current} onValueChange={(v) => (v === MANY ? undefined : onChange(v === ALL || v == null ? [] : [String(v)]))}>
       <SelectTrigger aria-label={label} className="w-auto min-w-40 max-w-72" data-testid={testId}>
@@ -1161,7 +1222,7 @@ function FilterSelect({ label, value, options, onChange, testId }: { label: stri
       <SelectContent>
         {items.map((i) => (
           <SelectItem key={i.value} value={i.value}>
-            {i.label}
+            {plain(i.value)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -1196,7 +1257,7 @@ function MoreFilterFields({ draft, set, regionOptions, planOptions }: { draft: C
       <CheckboxGroup legend="プラン" options={planOptions} value={draft.planIds} onChange={(planIds) => set({ planIds })} />
       <Field>
         <FieldSet>
-          <FieldLegend variant="label">記録</FieldLegend>
+          <FieldLegend variant="label">表示する顧客</FieldLegend>
           <RadioGroup value={draft.status} onValueChange={(v) => set({ status: v as CustomerFilters["status"] })} className="flex flex-col gap-2">
             {(
               [

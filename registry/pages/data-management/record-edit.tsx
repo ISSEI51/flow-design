@@ -5,9 +5,9 @@ import * as React from "react"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/toast"
 import { AccessState } from "@/patterns/access-state"
+import { RestrictionNotice } from "@/patterns/restricted-action"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
@@ -70,7 +70,12 @@ export type RecordEditProps = AccessInput & {
   refreshKey?: number
 }
 
+/** 組織、利用者、顧客ごとに作り直す（前のスコープや前の顧客の内容を、表示も送信もしない） */
 export function RecordEdit(props: RecordEditProps) {
+  return <RecordEditBody key={`${props.scopeKey}:${props.customerId}`} {...props} />
+}
+
+function RecordEditBody(props: RecordEditProps) {
   const { scopeKey, dataScopeKey, customerId, fetchDetail, listLink, detailLink, refreshKey = 0 } = props
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const viewing = viewAccess === "allowed"
@@ -180,6 +185,17 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
   const [notice, setNotice] = React.useState<string | null>(null)
   const [checking, setChecking] = React.useState(false)
   const unknown = form.status === "unknown"
+  // 照会で保存を確かめたが、内容を受け取れなかった：取得し直した内容の版を、次の保存の基準にする
+  const rebase = React.useRef(false)
+  React.useEffect(() => {
+    if (!rebase.current || !latest) return
+    rebase.current = false
+    version.current = latest.version
+  }, [latest])
+  // 編集の権限を失った：保存すると入力した内容で保存する、という前の知らせを消す
+  React.useEffect(() => {
+    if (!edit.allowed) setNotice(null)
+  }, [edit.allowed])
 
   // 取得し直した内容が、保存に使う版より新しい：入力がなければ、新しい内容を基準にする。入力があれば、競合として示す
   React.useEffect(() => {
@@ -239,7 +255,9 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
       setSaved(null)
       return
     }
-    toast({ variant: "success", title: saved.record ? `${saved.record.name}を保存しました` : "顧客を保存しました" })
+    // 認可を確かめ直している間は、通知に顧客の名前を入れない
+    const viewingNow = viewAccessOf(props.access.latest(), props.permissions) === "allowed"
+    toast({ variant: "success", title: saved.record && viewingNow ? `${saved.record.name}を保存しました` : "顧客を保存しました" })
     onSaved(saved.record)
   }, [saved])
 
@@ -252,7 +270,11 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
         if (r.value) {
           version.current = r.value.version
           form.resolveUnknown({ saved: true, values: valuesOfRecord(r.value) })
-        } else form.resolveUnknown({ saved: true })
+        } else {
+          form.resolveUnknown({ saved: true })
+          rebase.current = true
+          reloadLatest()
+        }
         setSaved({ record: r.value })
       } else if (r.state === "rejected") {
         form.resolveUnknown({ saved: false })
@@ -314,8 +336,12 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
   return (
     <form
       noValidate
-      onSubmit={(e) => void submit(e)}
-      onKeyDown={(e) => submitOnEnter(e, () => submit())}
+      onSubmit={(e) => {
+        // ほかの人の変更を確かめるまで、Enter を含めて送信しない
+        if (conflict) return e.preventDefault()
+        void submit(e)
+      }}
+      onKeyDown={(e) => (conflict ? undefined : submitOnEnter(e, () => submit()))}
       className="flex min-w-0 flex-col gap-8"
       data-testid="record-edit-form"
       data-status={form.status}
@@ -331,28 +357,21 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
               ? `${diff.length > 0 ? "あなたとほかの人が、同じ項目を異なる値に変えました。どちらを残すかを決めてから保存してください。" : "あなたが変えた項目は、ほかの人の変更と重なっていません。"}${theirsOnly.length > 0 ? `${theirsOnly.map((k) => fieldLabels[k]).join("、")}は、ほかの人の変更を残します。` : ""}`
               : "保存されている内容を受け取れませんでした。最新の内容を読み込んで、入力した内容と比べてください。入力した内容は残っています。"}
           </AlertDescription>
-          {conflict.current && diff.length > 0 && (
-            <div className="col-span-full mt-2">
-              <Table data-testid="record-edit-conflict-diff">
-                <TableCaption className="sr-only">保存されている内容と入力した内容</TableCaption>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>項目</TableHead>
-                    <TableHead>保存されている内容</TableHead>
-                    <TableHead>あなたが入力した内容</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {diff.map((k) => (
-                    <TableRow key={k}>
-                      <TableCell className="whitespace-nowrap">{fieldLabels[k]}</TableCell>
-                      <TableCell className="[overflow-wrap:anywhere]">{display(k, conflict.current![k])}</TableCell>
-                      <TableCell className="[overflow-wrap:anywhere]">{display(k, form.values[k])}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+          {conflict.current && diff.length + theirsOnly.length > 0 && (
+            // 狭い画面でも値が切れないよう、表ではなく、項目ごとに「保存されている内容」と「あなたが入力した内容」を縦に並べる
+            <dl className="col-span-full mt-3 flex flex-col gap-4 text-ui" data-testid="record-edit-conflict-diff">
+              {[...diff, ...theirsOnly].map((k) => (
+                <div key={k} className="flex flex-col gap-1">
+                  <dt className="font-medium text-foreground">{fieldLabels[k]}</dt>
+                  <dd className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+                    <span className="text-muted-foreground">保存されている内容</span>
+                    <span className="[overflow-wrap:anywhere]">{display(k, conflict.current![k])}</span>
+                    <span className="text-muted-foreground">あなたが入力した内容</span>
+                    <span className="[overflow-wrap:anywhere]">{diff.includes(k) ? display(k, form.values[k]) : "変更していません（保存されている内容を残します）"}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
           )}
           <AlertAction className="flex flex-wrap gap-2">
             {!conflict.current && (
@@ -370,7 +389,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
                 最新の内容を読み込む
               </Button>
             )}
-            {conflict.current && conflictResolution === "overwrite" && (
+            {conflict.current && (conflictResolution === "overwrite" || diff.length === 0) && (
               <Button type="button" size="sm" variant="secondary" onClick={keepMine} data-testid="record-edit-keep-mine">
                 {diff.length > 0 ? "入力した内容を残す" : "ほかの人の変更と合わせる"}
               </Button>
@@ -397,6 +416,15 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
           </Alert>
         )
       )}
+      {!edit.allowed && edit.presentation.mode !== "hidden" && edit.presentation.reason?.kind === "authorization" && (
+        // 入力の途中で編集の権限を失った：入力は残し、保存できないことを、保存のボタンの近くだけでなくフォームの中で示す
+        <RestrictionNotice
+          restriction="authorization"
+          title="この顧客を編集する権限がありません"
+          description="入力した内容は残っていますが、保存できません。必要な場合は、組織の管理者に権限を依頼してください。"
+          data-testid="record-edit-permission-lost"
+        />
+      )}
       <p role="status" className="text-ui empty:hidden" data-testid="record-edit-status">
         {notice}
       </p>
@@ -415,7 +443,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
             />
             {conflict && (
               <p id="record-edit-conflict-reason" className="text-ui text-muted-foreground">
-                ほかの人の変更を確かめると保存できます
+                {conflictResolution === "overwrite" || diff.length === 0 ? "残す内容を選ぶと保存できます" : "入力した内容では保存できません。保存されている内容にしてから、もう一度変更してください"}
               </p>
             )}
             {!edit.allowed && edit.reason && (

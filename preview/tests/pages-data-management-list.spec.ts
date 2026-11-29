@@ -68,7 +68,7 @@ test.describe("Data List: conditions, URL and pages", () => {
   test("a visible filter is not repeated as a chip; hidden conditions are chips that can be removed", async ({ page }) => {
     await open(page)
     await page.getByTestId("data-list-filter-standing").click()
-    await page.getByRole("option", { name: "契約の状態：契約中" }).click()
+    await page.getByRole("option", { name: "契約中", exact: true }).click()
     await expect.poll(() => hashOf(page)).toContain("standing=active")
     await expect(page.locator("[data-slot=data-table-applied-filters]")).toHaveCount(0)
     await page.getByTestId("data-list-more").click()
@@ -80,15 +80,6 @@ test.describe("Data List: conditions, URL and pages", () => {
     await expect(page.getByTestId("data-list-more")).toContainText("（1）")
     await chip.click()
     await expect.poll(() => hashOf(page)).not.toContain("regions=")
-  })
-
-  test("no results offers a reset; an empty organization differs from no results", async ({ page }) => {
-    await open(page)
-    await page.getByTestId("data-list-search").fill("該当しない会社名ZZZ")
-    await expect(page.getByText("条件に一致する顧客はありません")).toBeVisible()
-    await page.getByRole("button", { name: "条件をリセット" }).click()
-    await expect(page.getByTestId("data-list-count")).toHaveText("937件")
-    await expect(page.getByTestId("data-list-search")).toHaveValue("")
   })
 
   test("a failed fetch shows the reason and retries; a failed refresh keeps the rows but stops operations", async ({ page }) => {
@@ -120,6 +111,28 @@ test.describe("Data List: conditions, URL and pages", () => {
     await expect(header).not.toContainText("担当者")
     await expect(header).toContainText("メールアドレス")
     await expect(page.locator("[data-slot=table-container]").first()).toHaveAttribute("data-density", "compact")
+  })
+})
+
+test.describe("Data List: states", () => {
+  test("no results offers a reset and clears the search", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("data-list-search").fill("該当しない会社名ZZZ")
+    await expect(page.getByText("条件に一致する顧客はありません")).toBeVisible()
+    await page.getByRole("button", { name: "条件をリセット" }).click()
+    await expect(page.getByTestId("data-list-count")).toHaveText("937件")
+    await expect(page.getByTestId("data-list-search")).toHaveValue("")
+  })
+
+  test("offline keeps the list readable and stops changes and export with the reason", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.setConnection(false))
+    await expect(page.getByTestId("data-list-restrictions")).toContainText("オフライン")
+    await expect(page.getByTestId("data-list-create")).toHaveAttribute("aria-disabled", "true")
+    await expect(page.getByTestId("data-list-export")).toHaveAttribute("aria-disabled", "true")
+    await expect(rowNames(page)).toHaveCount(25)
+    await page.evaluate(() => window.__fdReference!.control.setConnection(true))
+    await expect(page.getByTestId("data-list-create")).not.toHaveAttribute("aria-disabled", "true")
   })
 })
 
@@ -172,7 +185,13 @@ test.describe("Data List: selection and bulk actions", () => {
   test("bulk archive confirms the fixed targets, archives them, and keeps the contract metrics", async ({ page }) => {
     await open(page)
     const names = [(await rowNames(page).nth(0).textContent())!, (await rowNames(page).nth(1).textContent())!]
-    const mrrBefore = await page.evaluate(() => window.__fdReference!.control.data().contracts.length)
+    const mrr = () =>
+      page.evaluate(async () => {
+        const r = window.__fdReference!
+        const today = (await r.api.analytics.context({ userId: "usr_sato", workspaceId: "ws_hq" })).today
+        return (await r.api.analytics.values({ userId: "usr_sato", workspaceId: "ws_hq" }, { metrics: ["mrr", "active-customers"], range: { from: today, to: today } })).values
+      })
+    const mrrBefore = await mrr()
     await page.locator("[data-slot=data-table] tbody [role=checkbox]").nth(0).click()
     await page.locator("[data-slot=data-table] tbody [role=checkbox]").nth(1).click()
     await page.getByTestId("data-list-bulk-archive").click()
@@ -184,7 +203,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await expect(page.getByTestId("data-list-count")).toHaveText("935件")
     await expect(rowNames(page).filter({ hasText: names[0] })).toHaveCount(0)
     // 顧客のアーカイブは、契約を変えない
-    expect(await page.evaluate(() => window.__fdReference!.control.data().contracts.length)).toBe(mrrBefore)
+    expect(await mrr()).toEqual(mrrBefore)
   })
 
   test("a partial failure stays above the list; an unknown result is checked, not re-run", async ({ page }) => {
@@ -217,8 +236,11 @@ test.describe("Data List: selection and bulk actions", () => {
     const id = await page.locator("[data-slot=data-table] tbody tr[data-row-id]").first().getAttribute("data-row-id")
     await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
     await page.getByTestId("data-list-bulk-owner").click()
+    const dialog = page.getByRole("alertdialog")
+    // 選ぶまで実行できない（既定で「未設定にする」にしない）
+    await expect(dialog.getByRole("button", { name: "1件の担当者を変更" })).toHaveAttribute("aria-disabled", "true")
     await page.getByTestId("data-list-bulk-owner-choice").getByRole("radio", { name: "高橋 健" }).click()
-    await page.getByRole("alertdialog").getByRole("button", { name: "1件の担当者を変更" }).click()
+    await dialog.getByRole("button", { name: "1件の担当者を高橋 健に変更" }).click()
     await expect(page.getByText("1件の顧客の担当者の変更が完了しました")).toBeVisible()
     expect((await customer(page, id!))!.ownerId).toBe("usr_takahashi")
   })
@@ -242,9 +264,16 @@ test.describe("Data List: export", () => {
     expect(selected.name).toMatch(/^顧客_選んだ行_\d{8}-\d{4}\.csv$/)
     expect(selected.lines).toHaveLength(3)
     expect(selected.lines[0]).toBe("会社名,契約の状態,月額（円）,担当者,地域")
+    // 表示していないページの選択も、選んだ行として書き出す（選んだ行だけ）
+    await page.getByRole("button", { name: "2ページ目", exact: true }).click()
+    await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+    await page.locator("[data-slot=data-table] tbody [role=checkbox]").nth(1).click()
+    await expect(page.getByText("（表示していない 2件を含む）")).toBeVisible()
+    const across = await csv(page, () => page.getByTestId("data-list-export-selected").click())
+    expect(across.lines).toHaveLength(4)
     await page.getByRole("button", { name: "選択を解除" }).click()
     await page.getByTestId("data-list-filter-standing").click()
-    await page.getByRole("option", { name: "契約の状態：契約なし" }).click()
+    await page.getByRole("option", { name: "契約なし", exact: true }).click()
     await expect(page.getByTestId("data-list-count")).not.toHaveText("937件")
     const total = Number((await page.getByTestId("data-list-count").textContent())!.replace(/[^0-9]/g, ""))
     await page.getByTestId("data-list-export").click()
@@ -278,7 +307,9 @@ test.describe("Data List: authorization and scope", () => {
     // 閲覧を限った顧客（59 件）は、権限のない利用者の一覧に含めない
     await expect(page.getByTestId("data-list-count")).toHaveText("878件")
     await expect(page.getByTestId("data-list-create")).toHaveAttribute("aria-disabled", "true")
-    await expect(page.getByTestId("data-list-restrictions")).toContainText("あなたの権限では、顧客の登録、書き出し、編集、アーカイブと削除はできません")
+    await expect(page.getByTestId("data-list-restrictions")).toContainText("あなたの権限では、顧客の登録、エクスポート、編集、アーカイブと削除はできません")
+    // 一括操作がどれもできない利用者には、行の選択を置かない
+    await expect(page.locator("[data-slot=data-table] [role=checkbox]")).toHaveCount(0)
   })
 
   test("losing the view permission removes the rows instead of showing stale data", async ({ page }) => {
@@ -318,13 +349,18 @@ test.describe("Data List: mobile", () => {
     const drawer = page.getByTestId("data-list-filters")
     await drawer.getByRole("checkbox", { name: "契約中" }).click()
     await drawer.getByTestId("data-list-filters-apply").click()
+    await expect(drawer).toHaveCount(0)
     await expect.poll(() => hashOf(page)).toContain("standing=active")
+    await expect(page.getByTestId("data-list-count")).toHaveText("618件")
     await expect(page.getByRole("button", { name: /契約の状態：契約中/ })).toBeVisible()
     await expect(page.getByTestId("data-list-filters-open")).toContainText("（1）")
     // 一括操作は失わない
     await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
-    await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
-    await expect(page.getByTestId("data-list-bulk-archive")).toBeVisible()
+    const first = page.locator("[data-slot=data-table] tbody [role=checkbox]").first()
+    await first.click()
+    await expect(first).toBeChecked()
+    // 一括操作のバーは、選択中だけ画面の下に固定する（選択で表を動かさない）
+    await expect(page.getByTestId("data-list-mobile-bar").getByTestId("data-list-bulk-archive")).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   })
 })
