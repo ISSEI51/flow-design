@@ -38,7 +38,7 @@ import { checkEmailFormat, type EmailCheck } from "@/patterns/auth-flow"
 import { useBrowseData, useDelayedFlag } from "@/patterns/browse-data"
 import { useBrowseQuery } from "@/patterns/browse-query"
 import { BulkResultAlert, BulkRunStatus } from "@/patterns/bulk-actions"
-import { isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkItemResult } from "@/patterns/bulk-selection"
+import { BulkRequestError, isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkItemResult } from "@/patterns/bulk-selection"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
 import { useScopeGuard, type ScopeSnapshot } from "@/patterns/scope-guard"
@@ -396,11 +396,18 @@ function MemberList<P extends string, F extends string, R extends string>({
     const drop = new Set(selectedOwners)
     selection.onRowSelectionChange((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !drop.has(id))))
   }, [selectedOwners.join(",")]) // eslint-disable-line react-hooks/exhaustive-deps
-  // 表示中の一覧で所有者と分かっている人（commit の時点で更新する。一括の実行と再試行の直前に読む）
+  // 一覧で所有者と分かった人（commit の時点で更新する。一括の実行と再試行の直前に読む）。一覧の取得に失敗して行がなくなっても
+  // 忘れない（表示した行で、所有者でないと分かった人だけを外す）。スコープが変わると、この画面は作り直される
   const knownOwners = React.useRef(new Set<string>())
   React.useLayoutEffect(() => {
-    knownOwners.current = new Set(rows.filter((r) => r.kind === "member" && ownerRoleIds.has(r.roleId)).map((r) => r.id))
+    for (const r of rows) {
+      if (r.kind !== "member") continue
+      if (ownerRoleIds.has(r.roleId)) knownOwners.current.add(r.id)
+      else knownOwners.current.delete(r.id)
+    }
   })
+  // 一括の実行で実際に送った人（対象の ID の並びごと）。結果が不明の照会は、送った人で行う
+  const sentIds = React.useRef(new Map<string, string[]>())
   const action = useBulkAction<MemberQuery<R>, { roleId: R; roleName: string }>({
     scopeKey,
     run: async (target, context) => {
@@ -410,7 +417,15 @@ function MemberList<P extends string, F extends string, R extends string>({
       const send = target.ids.filter((id) => !knownOwners.current.has(id))
       const skipped: BulkItemResult[] = owners.map((id) => ({ id, outcome: "failed", message: "所有者は、一括では変更しません。1 人ずつ変更してください", retryable: false }))
       if (send.length === 0) return skipped
-      return [...skipped, ...(await actions.bulkChangeRole({ memberIds: send, roleId: context.payload.roleId }, { signal: context.signal }))]
+      sentIds.current.set(JSON.stringify(target.ids), send)
+      try {
+        return [...skipped, ...(await actions.bulkChangeRole({ memberIds: send, roleId: context.payload.roleId }, { signal: context.signal }))]
+      } catch (error) {
+        // 要求の全体の失敗と結果不明は、送った人にだけ当てはめる（送らなかった所有者の結果は変えない）
+        const outcome = error instanceof BulkRequestError && error.outcome === "failed" ? "failed" : "unknown"
+        const message = error instanceof Error ? error.message : "応答を受け取れませんでした"
+        return [...skipped, ...send.map((id): BulkItemResult => ({ id, outcome, message }))]
+      }
     },
     onSettled: (summary) => {
       selection.settle(summary)
@@ -435,7 +450,9 @@ function MemberList<P extends string, F extends string, R extends string>({
     const from = action.capture()
     setCheckingBulk(true)
     try {
-      const target = summary.target.kind === "ids" ? summary.target.ids : summary.unknown.map((i) => i.id)
+      const fixed = summary.target.kind === "ids" ? summary.target.ids : summary.unknown.map((i) => i.id)
+      // 照会は、実際に送った人で行う（送らなかった所有者を含めない）
+      const target = sentIds.current.get(JSON.stringify(fixed)) ?? fixed
       const results = await actions.checkBulkChangeRole({ memberIds: target, roleId: summary.payload.roleId })
       const unknownIds = new Set(summary.unknown.map((i) => i.id))
       action.resolveUnknown(results.filter((r) => unknownIds.has(r.id)), { from })
@@ -845,7 +862,8 @@ function MemberList<P extends string, F extends string, R extends string>({
               onRetryFailed={() => void action.retryFailed()}
               onCheckLatest={() => void checkBulk()}
               // 照会の間は、失敗した行の再試行も止める（再試行の結果が、照会した結果の表示を置き換えるため）
-              retrying={running || checkingBulk}
+              // 照会の間と、一覧を取得し直している間（所有者の判定が古い）は、失敗した行の再試行も止める
+              retrying={running || checkingBulk || locked}
               onDismiss={() => {
                 action.dismiss()
                 searchRef.current?.focus()

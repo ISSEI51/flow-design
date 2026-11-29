@@ -359,8 +359,16 @@ test.describe("member management", () => {
     await expect(result).toContainText("所有者は、一括では変更しません")
     // 高橋 健は送らない（所有者のまま）
     expect((await data(page)).members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")?.roleId).toBe("rol_hq_owner")
-    const sent = await page.evaluate(() => window.__fdReference!.control.requests("members.bulk-change-role").map((r) => r.key))
+    // 2 回目の要求は、田中 美咲だけを送る
+    const sent = await page.evaluate(() => window.__fdReference!.control.requests("members.bulk-change-role").map((r) => JSON.stringify(r.payload ?? null)))
     expect(sent).toHaveLength(2)
+    const d = await data(page)
+    const takahashi = d.members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")!.id
+    const tanaka = d.members.find((m) => m.userId === "usr_tanaka" && m.workspaceId === "ws_hq")!.id
+    expect(sent[1]).toContain(tanaka)
+    expect(sent[1]).not.toContain(takahashi)
+    // 高橋 健は、再試行の対象に残らない（retryable: false）
+    await expect(result.getByRole("button", { name: /再試行/ })).toHaveCount(0)
   })
 
   test("demoting an owner one by one asks for re-authentication", async ({ page }) => {
@@ -648,9 +656,8 @@ test.describe("member management", () => {
     await expect(result).toBeVisible()
     await result.getByRole("button", { name: "状態を確認" }).click()
     await expect(row(page, "田中 美咲")).toContainText("メンバー")
-    // 照会の結果で、不明だった 2 件が完了になる（もう一度送らない）
-    await expect(result).toContainText("2件のロールの変更の完了を受け取りました")
-    await expect(result).not.toContainText("結果が不明")
+    // 照会の結果で、不明だった 2 件が完了になる（もう一度送らない）。すべて完了したため、結果の表示は閉じる
+    await expect(result).toBeHidden()
     expect(await page.evaluate(() => window.__fdReference!.control.requests("members.bulk-change-role").length)).toBe(1)
     const changed = (await data(page)).events.filter((e) => e.type === "member.role-changed" && e.operationId !== "op_seed_role_1")
     expect(changed).toHaveLength(1)
