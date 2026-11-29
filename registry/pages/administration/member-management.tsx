@@ -456,11 +456,11 @@ function MemberList<P extends string, F extends string, R extends string>({
    * 拒否の結果の扱い：再認証が必要なら再認証の後に同じ内容で送り直す。版の競合と対象の消失は、一覧を取得し直す
    * （開いている確認は、古い版を持っているため閉じる。呼び出す側が conflict を見て閉じる）
    */
-  const handleRejection = (label: string, result: AdminResult<unknown> | null, retry: () => void): string | null => {
+  const handleRejection = (label: string, result: AdminResult<unknown> | null, retry: () => void, target: string | null = null): string | null => {
     if (!result || result.outcome !== "rejected") return null
     if (result.reason === "reauthentication") {
       // 再認証の後の続きも、実行の直前に最新の認可で判断し直す
-      setReauth({ snapshot: operations.capture(), action: label, retry: () => allowedNow() && retry() })
+      setReauth({ snapshot: operations.capture(), action: label, retry: () => allowedNow(target) && retry() })
       return null
     }
     if (result.reason === "conflict" || result.reason === "not-found") afterChange()
@@ -476,6 +476,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         {
           success: () => `${nameOf(c.item)}への招待を取り消しました`,
           target: c.item.id,
+          targetName: nameOf(c.item),
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -496,6 +497,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         {
           success: () => `${name}を組織から除外しました`,
           target: c.item.id,
+          targetName: nameOf(c.item),
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -515,6 +517,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       {
         success: () => (c.kind === "deactivate" ? `${name}の利用を停止しました` : `${name}の利用を再開しました`),
         target: c.item.id,
+        targetName: name,
         onSucceeded: () => {
           afterChange()
           // 押したボタンは、反対の操作のボタンに入れ替わる。入れ替わった後のボタンへフォーカスを移す
@@ -559,11 +562,12 @@ function MemberList<P extends string, F extends string, R extends string>({
       .run(`resend:${item.id}`, "招待の送り直し", () => actions.resendInvitation({ invitationId: item.id, expectedVersion: item.version }), {
         success: () => `${item.email}に招待を送り直しました`,
         target: item.id,
+        targetName: item.email,
         onSucceeded: afterChange,
         onApplied: afterChange,
       })
       .then((r) => {
-        const message = handleRejection("招待の送り直し", r, () => resend(item))
+        const message = handleRejection("招待の送り直し", r, () => resend(item), item.id)
         if (message) operations.announce("alert", message, item.id)
       })
   }
@@ -924,6 +928,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                 {
                   success: () => `${roleTarget.name}のロールを${role.name}に変更しました`,
                   target: roleTarget.id,
+                  targetName: roleTarget.name,
                   onSucceeded: () => {
                     setRoleChange(null)
                     afterChange()
@@ -942,11 +947,11 @@ function MemberList<P extends string, F extends string, R extends string>({
             // （結果不明の「状態を確認」、拒否の理由）は、一覧の上に示す（モーダルの Dialog の後ろに隠れない）
             const retry = () => {
               void submit().then((r) => {
-                const m = handleRejection("ロールの変更", r, retry)
+                const m = handleRejection("ロールの変更", r, retry, roleTarget.id)
                 if (m) operations.announce("alert", r?.outcome === "rejected" && (r.reason === "conflict" || r.reason === "not-found") ? `${m} 最新の一覧で確かめてから、もう一度操作してください。` : m, roleTarget.id)
               })
             }
-            const message = handleRejection("ロールの変更", result, retry)
+            const message = handleRejection("ロールの変更", result, retry, roleTarget.id)
             if (message === null && result?.outcome === "rejected") {
               // 再認証へ進む：ロールの変更の Dialog を閉じる（確定は済んでいる。続きは再認証の後に送る）
               setRoleChange(null)
@@ -990,11 +995,11 @@ function MemberList<P extends string, F extends string, R extends string>({
           // 再認証の後の続き（もう一度再認証が必要になった場合も、同じ続きを使う）。結果は一覧の上に示す
           const retry = () => {
             void runConfirm(c, from).then((r) => {
-              const m = handleRejection(confirmLabel[c.kind], r, retry)
+              const m = handleRejection(confirmLabel[c.kind], r, retry, c.item.id)
               if (m) operations.announce("alert", m, c.item.id)
             })
           }
-          const message = handleRejection(confirmLabel[c.kind], result, retry)
+          const message = handleRejection(confirmLabel[c.kind], result, retry, c.item.id)
           // 再認証が必要な場合は、確認を閉じて再認証の Dialog を開く（確定は済んでいる）
           if (message === null) {
             setConfirm(null)
@@ -1313,7 +1318,7 @@ function MemberDetailSheet({
               <SheetDescription className="[overflow-wrap:anywhere]">{item.kind === "member" ? item.email : item.status === "invited" ? "招待中のメールアドレス" : "期限が切れた招待"}</SheetDescription>
             </SheetHeader>
             <SheetBody className="flex flex-col gap-8">
-              {((operations.unknown && (operations.unknown.target === null || operations.unknown.target === item.id)) || (operations.notice?.tone === "alert" && operations.notice.target === item.id)) && (
+              {(operations.unknown || (operations.notice?.tone === "alert" && operations.notice.target === item.id)) && (
                 <div className="flex flex-col gap-3" data-testid={`${idPrefix}-sheet-status`}>
                   {operations.unknown && (
                     <Alert variant="warning">

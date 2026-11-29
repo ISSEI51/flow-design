@@ -221,13 +221,13 @@ test.describe("member management", () => {
     // 結果が不明：Dialog を閉じずに知らせ、もう一度変更するボタンを置かない
     await expect(dialog.getByTestId("members-role-unknown")).toContainText("ロールが変更されたかを確認できていません")
     await expect(dialog.getByTestId("members-role-submit")).toHaveCount(0)
-    await expect(page.getByTestId("members-unknown")).toContainText("ロールの変更が完了したかを確認できていません")
+    await expect(page.getByTestId("members-unknown")).toContainText("高橋 健のロールの変更が完了したかを確認できていません")
     // 結果が不明の間は、ほかの変更を始めない（理由を示す）
     await expect(page.getByTestId("members-invite")).toHaveAttribute("aria-disabled", "true")
     await expect(page.getByTestId("members").getByText("ロールの変更の状態を確認するまで、ほかの変更はできません").first()).toBeVisible()
     await dialog.getByTestId("members-role-check").click()
     await expect(dialog).toBeHidden()
-    await expect(page.getByTestId("members-notice")).toHaveText("ロールの変更は完了していました。")
+    await expect(page.getByTestId("members-notice")).toHaveText("高橋 健のロールの変更は完了していました。")
     await expect(row(page, "高橋 健")).toContainText("閲覧者")
     const changes = (await data(page)).events.filter((e) => e.type === "member.role-changed" && e.target?.label === "高橋 健")
     expect(changes).toHaveLength(1)
@@ -249,7 +249,7 @@ test.describe("member management", () => {
     await expect(confirm.getByRole("button", { name: "利用を停止" })).toHaveCount(0)
     await confirm.getByRole("button", { name: "閉じる" }).click()
     await page.getByTestId("members-check").click()
-    await expect(page.getByTestId("members-notice")).toHaveText("利用の停止は行われていませんでした。もう一度実行できます。")
+    await expect(page.getByTestId("members-notice")).toHaveText("田中 美咲の利用の停止は行われていませんでした。もう一度実行できます。")
     await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲の操作" }).click()
     await page.getByRole("menuitem", { name: "利用を停止" }).click()
     await confirm.getByRole("button", { name: "利用を停止" }).click()
@@ -446,6 +446,22 @@ test.describe("member management", () => {
     await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
     await expect(page.getByTestId("members-sheet").getByRole("heading", { name: "高橋 健" })).toBeVisible()
     await expect(page.getByTestId("members-sheet-status")).toHaveCount(0)
+  })
+
+  test("an unknown result is shown with the member's name in another member's sheet, and can be checked there", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.deactivate", "network-after"))
+    await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲の操作" }).click()
+    await page.getByRole("menuitem", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
+    await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    const status = page.getByTestId("members-sheet-status")
+    await expect(status).toContainText("田中 美咲の利用の停止が完了したかを確認できていません")
+    await expect(page.getByTestId("members-sheet-reason")).toContainText("田中 美咲の利用の停止の状態を確認するまで")
+    await status.getByRole("button", { name: "状態を確認" }).click()
+    await expect(page.getByTestId("members-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
+    await expect(page.getByTestId("members-sheet-deactivate")).not.toHaveAttribute("aria-disabled", "true")
   })
 
   test("offline blocks changes with a reason", async ({ page, context }) => {

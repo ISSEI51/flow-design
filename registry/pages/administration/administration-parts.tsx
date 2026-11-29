@@ -442,7 +442,7 @@ export function ReauthenticateDialog({
 
 // ---------------------------------------------------------------- 操作の結果と、結果が不明の要求
 
-type Unknown = { label: string; snapshot: ScopeSnapshot; target: string | null; check: () => Promise<AdminCheckResult<unknown>>; onApplied?: () => void }
+type Unknown = { label: string; snapshot: ScopeSnapshot; target: string | null; targetName: string | null; check: () => Promise<AdminCheckResult<unknown>>; onApplied?: () => void }
 type Notice = { tone: "status" | "alert"; text: string; snapshot: ScopeSnapshot; target: string | null }
 /** 照会の手段がない結果不明（製品の実装が例外を投げた） */
 const noCheck = new Error("照会の手段がありません")
@@ -479,7 +479,9 @@ export function useAdminOperations(scopeKey: string) {
   }, [scopeKey, dismiss])
 
   // 描画の中で、現在のスコープの世代の状態だけを使う（前のスコープの結果を表示しない）
-  const unknown = unknownState && guard.isCurrent(unknownState.snapshot) ? unknownState : null
+  const unknownRaw = unknownState && guard.isCurrent(unknownState.snapshot) ? unknownState : null
+  // 知らせの文の操作の名前には、対象の名前を含める（「高橋 健の利用の停止」）。どの対象の結果かを、別の対象の画面でもわかるようにする
+  const unknown = unknownRaw ? { ...unknownRaw, label: unknownRaw.targetName ? `${unknownRaw.targetName}の${unknownRaw.label}` : unknownRaw.label } : null
   const notice = noticeState && guard.isCurrent(noticeState.snapshot) ? noticeState : null
   const busy = busyState && guard.isCurrent(busyState.snapshot) ? busyState.key : null
 
@@ -505,8 +507,8 @@ export function useAdminOperations(scopeKey: string) {
     key: string,
     label: string,
     exec: () => Promise<AdminResult<T>>,
-    /** target：操作の対象（照会の結果の文を、その対象の画面にも示すため） */
-    handlers: { success: (value: T) => string; onSucceeded?: (value: T) => void; onApplied?: () => void; target?: string } = { success: () => `${label}が完了しました` },
+    /** target、targetName：操作の対象の ID と名前（照会の結果の文を対象の画面にも示し、結果不明の知らせに対象の名前を含めるため） */
+    handlers: { success: (value: T) => string; onSucceeded?: (value: T) => void; onApplied?: () => void; target?: string; targetName?: string } = { success: () => `${label}が完了しました` },
     /** 操作を始めた画面のスコープ（Dialog を開いたときの capture）。現在のスコープと異なれば始めない */
     from?: ScopeSnapshot
   ): Promise<AdminResult<T> | null> => {
@@ -530,7 +532,7 @@ export function useAdminOperations(scopeKey: string) {
         handlers.onSucceeded?.(result.value)
       } else if (result.outcome === "unknown") {
         setNotice(null)
-        setUnknown({ label, snapshot: guard.capture(), target: handlers.target ?? null, check: result.check as Unknown["check"], onApplied: handlers.onApplied })
+        setUnknown({ label, snapshot: guard.capture(), target: handlers.target ?? null, targetName: handlers.targetName ?? null, check: result.check as Unknown["check"], onApplied: handlers.onApplied })
       }
       return result
     } finally {
