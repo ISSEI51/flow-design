@@ -971,17 +971,19 @@ function DataListBody(props: DataListProps) {
                   <div className="flex flex-col gap-6">
                     <DataTableColumnOptions table={table} reorder={false} />
                     <Field>
-                      <FieldSet>
-                        <FieldLegend variant="label">行の高さ</FieldLegend>
-                        <RadioGroup value={density} onValueChange={(v) => setDensity(v as TableDensity)} className="flex flex-wrap gap-x-6 gap-y-2" data-testid="data-list-density">
+                      <FieldLabel>行の高さ</FieldLabel>
+                      <Select items={densityItems} value={density} onValueChange={(v) => setDensity((v ?? "default") as TableDensity)}>
+                        <SelectTrigger className="w-full" data-testid="data-list-density">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
                           {densityItems.map((d) => (
-                            <FieldItem key={d.value}>
-                              <RadioGroupItem value={d.value} />
-                              <FieldLabel className="font-normal">{d.label}</FieldLabel>
-                            </FieldItem>
+                            <SelectItem key={d.value} value={d.value}>
+                              {d.label}
+                            </SelectItem>
                           ))}
-                        </RadioGroup>
-                      </FieldSet>
+                        </SelectContent>
+                      </Select>
                     </Field>
                   </div>
                 </PopoverContent>
@@ -1199,7 +1201,9 @@ function DataListBody(props: DataListProps) {
         }}
       >
         {confirm === "assign-owner" && (
-          // 確認の中の選択は、1 回の操作で選べる Radio にする（Alert Dialog の中に、さらにポップアップを重ねない）
+          // 例外として Radio を使う。単一選択は Select を優先する規則（components/forms.md）だが、Alert Dialog の中の Select で
+          // 選ぶと、Chromium で ResizeObserver のループのエラーが断続的に起きる（Components の事象。Integration Review で扱う）。
+          // Components が直ったら Select に戻す（docs/web/pages/data-management.md の「独自に判断した事項」）
           <Field>
             <FieldSet>
               <FieldLegend variant="label">新しい担当者</FieldLegend>
@@ -1372,30 +1376,37 @@ function CheckboxGroup({ legend, options, value, onChange }: { legend: string; o
   )
 }
 
+const statusItems: { value: CustomerFilters["status"]; label: string }[] = [
+  { value: "active", label: "有効な顧客" },
+  { value: "archived", label: "アーカイブ済みの顧客" },
+  { value: "all", label: "すべて" },
+]
+
 /** 使う頻度の低い条件（地域、プラン、アーカイブ済みの記録） */
 function MoreFilterFields({ draft, set, regionOptions, planOptions }: { draft: CustomerFilters; set: (patch: Partial<CustomerFilters>) => void; regionOptions: readonly Option[]; planOptions: readonly Option[] }) {
   return (
     <div className="flex flex-col gap-6" data-testid="data-list-more-fields">
       <CheckboxGroup legend="地域" options={regionOptions} value={draft.regions} onChange={(regions) => set({ regions })} />
       <CheckboxGroup legend="プラン" options={planOptions} value={draft.planIds} onChange={(planIds) => set({ planIds })} />
+      {/* 単一選択は Select にそろえる（components/forms.md「単一選択は Select を優先する」） */}
       <Field>
-        <FieldSet>
-          <FieldLegend variant="label">表示する顧客</FieldLegend>
-          <RadioGroup value={draft.status} onValueChange={(v) => set({ status: v as CustomerFilters["status"] })} className="flex flex-col gap-2">
-            {(
-              [
-                ["active", "有効な顧客"],
-                ["archived", "アーカイブ済みの顧客"],
-                ["all", "すべて"],
-              ] as const
-            ).map(([value, label]) => (
-              <FieldItem key={value}>
-                <RadioGroupItem value={value} />
-                <FieldLabel className="font-normal">{label}</FieldLabel>
-              </FieldItem>
+        <FieldLabel>表示する顧客</FieldLabel>
+        <Select
+          items={statusItems}
+          value={draft.status}
+          onValueChange={(v) => set({ status: (v ?? "active") as CustomerFilters["status"] })}
+        >
+          <SelectTrigger className="w-full" data-testid="data-list-filter-status">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {statusItems.map((i) => (
+              <SelectItem key={i.value} value={i.value}>
+                {i.label}
+              </SelectItem>
             ))}
-          </RadioGroup>
-        </FieldSet>
+          </SelectContent>
+        </Select>
       </Field>
     </div>
   )
