@@ -59,6 +59,8 @@ async function choose(page: Page, trigger: Locator, name: string) {
   await page.keyboard.press("ArrowDown")
   const options = page.getByRole("listbox").getByRole("option")
   await expect(options.first()).toBeVisible()
+  // キーを送る前に、フォーカスが一覧の中に移ったことを確かめる（一覧を開いた直後の再描画と競合させない）
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[role="listbox"]')))).toBe(true)
   const names = (await options.allTextContents()).map((t) => t.trim())
   const target = names.indexOf(name)
   expect(target, `選択肢「${name}」がありません（${names.join("、")}）`).toBeGreaterThanOrEqual(0)
@@ -264,6 +266,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await page.getByTestId("strategic-breakdown-plan-list").locator('li[data-key="standard"] button').click()
     await expect(page.getByTestId("strategic-trend").getByTestId("strategic-cross-filter-note")).toBeVisible()
     const requests = () => page.evaluate(() => window.__fdReference!.control.requests().filter((r) => r.kind === "analytics.values" || r.kind === "analytics.bridge" || r.kind === "analytics.breakdown").length)
+    // 絞り込みで推移を取得し直している間に、集計の単位を選ばない（領域の再描画と競合させない）
+    await expect(page.getByTestId("strategic-trend")).not.toHaveAttribute("aria-busy", "true")
+    await expect(page.getByTestId("strategic-breakdown-region")).not.toHaveAttribute("aria-busy", "true")
     const before = await requests()
     await choose(page, page.getByRole("combobox", { name: "集計単位" }), "週別")
     await expect(page).toHaveURL(/granularity=week/)

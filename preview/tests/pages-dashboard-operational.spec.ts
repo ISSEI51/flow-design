@@ -285,7 +285,7 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-issues").getByRole("heading", { level: 2 })).toBeFocused()
   })
 
-  test("while the connection is not confirmed, processing is blocked with one reason", async ({ page }) => {
+  test("while the connection is not confirmed, processing is blocked with the reason next to the actions", async ({ page }) => {
     await open(page)
     await expect(page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()).toBeEnabled()
     // 疎通の確認を保留し、確かめ直させる（組織を切り替えて戻ると、接続先が変わり、確認をやり直す）

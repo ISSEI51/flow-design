@@ -116,17 +116,21 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
     enabled: verified && !unavailableOf(regionService.queue),
     fetcher: (_q, { signal }) => api.applications.list(scope, { limit: 500 }, { signal }),
   })
+  const pinnedIdsRef = useRef(new Set<string>())
   const jobs = useBrowseData({
     query: "jobs",
     scopeKey: dataScope,
     enabled: verified && !unavailableOf(regionService.jobs),
     fetcher: async (_q, { signal }) => {
-      // 一覧（新しい順の 50 件）と、対応が必要な処理（状態で絞る）。一覧の件数の上限で、対応が必要な処理を見落とさない
-      const [list, attention] = await Promise.all([
+      // 一覧（新しい順の 50 件）と、対応が必要な処理（状態で絞る）。一覧の件数の上限で、対応が必要な処理を見落とさない。
+      // 一覧の外で確かめた処理（pinnedIds）も、取得し直すたびに、現在の状態を取得する（確かめた時点の写しを使い続けない）
+      const ids = [...pinnedIdsRef.current]
+      const [list, attention, ...pinned] = await Promise.all([
         api.jobs.list(scope, { limit: 50 }, { signal }),
         api.jobs.list(scope, { states: ["unknown", "failed", "partial"], limit: 50 }, { signal }),
+        ...ids.map((id) => api.jobs.get(scope, id, { signal })),
       ])
-      return { ...list, attention: attention.jobs }
+      return { ...list, attention: attention.jobs, pinned: pinned.filter((j): j is JobView => j !== null) }
     },
   })
   // 業務時間（組織の設定を閲覧できる場合だけ。閲覧できない場合は、範囲を示さずに経過の割合だけを示す）
@@ -308,6 +312,10 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
   // 一覧に加えて示し、確かめるたびに更新する（取得した時点の写しを使い続けない）
   const [pinnedJobs, setPinnedJobs] = useState<Record<string, JobView>>({})
   const pin = (job: JobView) => setPinnedJobs((s) => ({ ...s, [job.id]: job }))
+  // 取得の処理（fetcher）が読む、確かめた処理の ID（取得の条件のキーは変えない。取得し直すたびに含める）
+  useEffect(() => {
+    pinnedIdsRef.current = new Set(Object.keys(pinnedJobs))
+  })
   const cancelOps = useRef(new Map<string, string>())
   const note = (job: Pick<JobView, "id" | "state">, text: string) => setJobNotes((s) => ({ ...s, [job.id]: { state: job.state, text } }))
   const cancelJob = async (job: JobView) => {
@@ -356,7 +364,8 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
       const at = clockTime(backend.clock.now(), timeZone)
       // 一覧に示している処理の状態が変わった場合は、その変化を JobStatusList が読み上げる（同じ結果を、二重に伝えない）。
       // 一覧の外の処理は、確かめた状態を一覧に加え、結果を文で示す
-      const listed = !shownJobs || shownJobs.includes(job.id) ? (jobs.data?.jobs ?? []).some((j) => j.id === job.id) : false
+      // 一覧に示している処理（取得した一覧の中の表示中の処理と、前に確かめて一覧に加えた処理）
+      const listed = ((!shownJobs || shownJobs.includes(job.id)) && (jobs.data?.jobs ?? []).some((j) => j.id === job.id)) || job.id in pinnedJobs
       if (!current) note(job, "処理が見つかりません。")
       else {
         if (!listed) pin(current)
@@ -481,11 +490,11 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
   }
   const listedIds = new Set((jobs.data?.jobs ?? []).map((j) => j.id))
   // 一覧の外で確かめた処理：取得し直した「対応が必要な処理」に同じ処理があれば、その状態を使う（新しい方）
-  const attentionById = new Map((jobs.data?.attention ?? []).map((j) => [j.id, j]))
+  const freshById = new Map([...(jobs.data?.attention ?? []), ...(jobs.data?.pinned ?? [])].map((j) => [j.id, j]))
   const pinned = Object.values(pinnedJobs)
     .filter((j) => !listedIds.has(j.id))
     .map((j) => {
-      const fresh = attentionById.get(j.id)
+      const fresh = freshById.get(j.id)
       return fresh && fresh.revision >= j.revision ? fresh : j
     })
   const allJobs = [...(jobs.data?.jobs ?? []), ...pinned]

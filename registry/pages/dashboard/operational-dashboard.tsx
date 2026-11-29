@@ -184,6 +184,8 @@ type Issue = {
   severity: "critical" | "warning"
   title: string
   description?: string
+  /** 説明の要素の id（止めた操作の理由として参照する場合） */
+  descriptionId?: string
   action?: React.ReactNode
   /** 接続を確認できない間に止める操作を持つ */
   blockable?: boolean
@@ -207,10 +209,13 @@ function collectIssues(
   blockId: string
 ): Issue[] {
   const describedBy = blocked ? blockId : undefined
+  const shownJobIds = new Set((jobs.data?.items ?? []).map((j) => j.id))
   const issues: Issue[] = []
   if (connection.status === "offline") {
     issues.push({
       id: "connection",
+      // 切断の間は、この事項の説明を、止めた操作の理由として参照する（同じ領域に、同じ趣旨の文を重ねない）
+      descriptionId: blockId,
       severity: "critical",
       title: "サービスに接続できません",
       description: `表示している内容は、${connection.lastConfirmedLabel ? `${connection.lastConfirmedLabel}までに` : "接続を失う前に"}取得したものです。接続を確認するまで、処理の操作はできません。`,
@@ -234,7 +239,7 @@ function collectIssues(
       blockable: true,
       severity: "critical",
       title: `${r.title}の${labels.item}の処理の結果を確認できません`,
-      description: "もう一度処理せずに、状態を確認してください。",
+      description: `もう一度処理せずに、状態を確認してください。${queueActions.presentation.mode !== "enabled" && queueActions.reason ? `（${queueActions.reason}）` : ""}`,
       action: (
         <Button
           variant="outline"
@@ -266,11 +271,12 @@ function collectIssues(
     if (j.state === "unknown") {
       issues.push({
         id: `job:${j.id}`,
-        blockable: !isHeld && Boolean(j.check),
+        blockable: !(isHeld && held?.jobs) && Boolean(j.check),
         severity: "critical",
         title: `${j.name}の結果を確認できません`,
         // 状態の確認の結果（一覧の外の処理は、この事項の中にだけ示す）
-        description: `処理が終わったかどうかが分かりません。もう一度実行せずに、状態を確認してください。${j.message ? `（${j.message}）` : ""}`,
+        // 一覧に示していない処理（一覧の外の処理）だけ、状態の確認の結果をこの事項の中に示す（一覧の処理は、一覧の中に示す）
+        description: `処理が終わったかどうかが分かりません。もう一度実行せずに、状態を確認してください。${j.message && !shownJobIds.has(j.id) ? `（${j.message}）` : ""}`,
         action:
           showHeld ??
           (j.check ? (
@@ -505,7 +511,7 @@ function OperationalDashboard({
           >
             {/* フォーカスの保持の範囲は、事項がなくなっても残る要素にする（最後の事項が解消したときに、見出しへフォーカスを移す） */}
             <div ref={issuesKeeper.ref} {...issuesKeeper.handlers} className="flex min-w-0 flex-col gap-3">
-            {block && issuesHaveActions && <BlockReason id={blockIds.issues} text={block} />}
+            {block && issuesHaveActions && connection.status !== "offline" && <BlockReason id={blockIds.issues} text={block} />}
             {issues.length > 0 ? (
               <ul className="flex max-w-4xl flex-col divide-y divide-border" data-testid="ops-issue-list">
                 {issues.map((i) => {
@@ -523,7 +529,11 @@ function OperationalDashboard({
                             <span className="sr-only">：</span>
                             {i.title}
                           </p>
-                          {i.description && <p className="text-caption text-muted-foreground [word-break:auto-phrase]">{i.description}</p>}
+                          {i.description && (
+                            <p id={i.descriptionId} className="text-caption text-muted-foreground [word-break:auto-phrase]">
+                              {i.description}
+                            </p>
+                          )}
                         </div>
                       </div>
                       {i.action && <div className="shrink-0">{i.action}</div>}
