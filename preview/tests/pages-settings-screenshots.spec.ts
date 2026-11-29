@@ -87,9 +87,12 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("policy-confirm")).toHaveCSS("opacity", "1")
     await page.screenshot({ path: `${dir}/pages-settings-policy-confirm.png` })
     await page.getByRole("button", { name: "キャンセル" }).click()
+    // 閉じる動きが終わってから入力する（閉じている間は、内容の外の操作が inert になる）
+    await expect(page.getByTestId("policy-confirm")).toHaveCount(0)
 
     // 未保存の変更の確認（組織の情報を変えて、通知の設定へ移る）
     await page.getByTestId("org-name-input").fill("本社営業部（変更中）")
+    await expect(page.getByTestId("basics-status")).toHaveAttribute("data-state", "dirty")
     if (isMobile) {
       await page.locator("[data-slot=settings-back-link]").click()
     }

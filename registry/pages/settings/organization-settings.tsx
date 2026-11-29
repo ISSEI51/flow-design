@@ -322,6 +322,29 @@ const onDenied = (props: OrganizationSettingsProps) => (state: { state: string; 
   if (state.state === "forbidden" || (state.state === "unknown" && state.cause === "forbidden")) props.onPermissionDenied?.()
 }
 
+/**
+ * 最新の権限を確認している間は、開いている Select の一覧（Portal。内容を隠す inert の外にある）を閉じる。
+ * 閉じた後は、隠したトリガーへフォーカスを戻せないため、確認中の文へ移し、確認の後にその項目へ戻す
+ */
+function useSelectsClosedWhileUnresolved(unresolved: ContentProps["unresolved"], rememberFocus: ContentProps["rememberFocus"]) {
+  const [openKey, setOpenKey] = React.useState<string | null>(null)
+  const [closedFor, setClosedFor] = React.useState<string | null>(null)
+  if (unresolved !== null && openKey !== null) {
+    setClosedFor(openKey)
+    setOpenKey(null)
+  }
+  React.useEffect(() => {
+    if (!closedFor) return
+    // キーは「項目の data-setting-id|操作」。戻す先は、その項目
+    rememberFocus(closedFor.split("|")[0])
+    setClosedFor(null)
+  }, [closedFor, rememberFocus])
+  return (key: string) => ({
+    open: openKey === key && unresolved === null,
+    onOpenChange: (open: boolean) => setOpenKey(open && unresolved === null ? key : null),
+  })
+}
+
 // ---------------------------------------------------------------- 組織の情報（明示的な保存）
 
 function BasicsSection(props: ContentProps) {
@@ -382,10 +405,11 @@ function BasicsForm(props: ContentProps) {
   const blocked = unresolved ? "最新の権限を確認できるまで、保存できません。" : nameEmpty ? "組織の名前を入力してください。" : hoursInvalid ? "業務時間は、開始を終了より前の時刻にしてください。" : null
   // 送らない入力は、移動の確認の「保存して移動」でも送らない。最新の権限も、送る直前に確かめる
   useSettingsFormUnsaved({ label: "組織の情報", form, values: form.values, canSave: blocked === null, beforeSave: () => allowedNow(props.access, { permissions: props.editPermissions }) })
+  const selectOpen = useSelectsClosedWhileUnresolved(unresolved, props.rememberFocus)
   const select = (key: string, label: string, value: string, items: readonly { value: string; label: string }[], onChange: (v: string) => void, note?: string) => (
     <Field data-setting-id={key}>
       <FieldLabel id={`${id}-${key}`}>{label}</FieldLabel>
-      <Select items={items} value={value} onValueChange={(next) => next != null && onChange(String(next))}>
+      <Select items={items} value={value} onValueChange={(next) => next != null && onChange(String(next))} {...selectOpen(key)}>
         <SelectTrigger aria-labelledby={`${id}-${key}`} aria-describedby={note ? `${id}-${key}-note` : undefined} className="w-64 max-w-full" data-testid={key}>
           <SelectValue />
         </SelectTrigger>
@@ -453,7 +477,12 @@ function BasicsForm(props: ContentProps) {
             {(["start", "end"] as const).map((edge) => (
               <Field key={edge} className="w-32" data-invalid={hoursInvalid || undefined}>
                 <FieldLabel id={`${id}-hours-${edge}`}>{edge === "start" ? "開始" : "終了"}</FieldLabel>
-                <Select items={hours(v.businessHours[edge])} value={v.businessHours[edge]} onValueChange={(next) => next != null && form.setValue("businessHours", { ...v.businessHours, [edge]: String(next) })}>
+                <Select
+                  items={hours(v.businessHours[edge])}
+                  value={v.businessHours[edge]}
+                  onValueChange={(next) => next != null && form.setValue("businessHours", { ...v.businessHours, [edge]: String(next) })}
+                  {...selectOpen(`org-business-hours|${edge}`)}
+                >
                   <SelectTrigger
                     aria-labelledby={`${id}-hours-${edge}`}
                     aria-describedby={[props.descriptions?.businessHours ? `${id}-hours-note` : "", hoursInvalid ? `${id}-hours-error` : ""].filter(Boolean).join(" ") || undefined}
@@ -509,6 +538,7 @@ function StandardsSection(props: ContentProps) {
   // ほかの場所の変更の後に取得し直した値を、保存中でない項目に反映する
   const track = useFetchedSettingsSync(s, record.standards.values, record.standards.versions)
   const editAccess = settingAccess({ canView: true, canEdit: editable, unresolved, noPermissionReason: noEditReason })
+  const selectOpen = useSelectsClosedWhileUnresolved(unresolved, props.rememberFocus)
   return (
     <Section data-setting-section="standards">
       <SectionHeader>
@@ -533,6 +563,7 @@ function StandardsSection(props: ContentProps) {
                 status={<SettingSaveStatus status={s.statusOf(item.key)} onVerify={() => s.verify(item.key)} data-testid={`standard-${item.key}-status`} />}
               >
                 <Select
+                  {...selectOpen(item.key)}
                   items={item.options}
                   value={value}
                   readOnly={!s.canChange(item.key) || !editAccess.editable}

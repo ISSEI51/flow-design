@@ -313,6 +313,25 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("password-verify-row")).toHaveCount(0)
   })
 
+  test("leaving while the change is being sent, a definite failure switches to the confirmation instead of leaving", async ({ page }) => {
+    await openProfile(page)
+    await control(page).hold("auth.reauthenticate")
+    await fill(page, "wrong-password", "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect.poll(() => control(page).held("auth.reauthenticate")).toBe(1)
+    await page.evaluate(() => (location.hash = "#/pages-profile-settings?route=settings.notifications"))
+    await expect(page.getByRole("alertdialog")).toContainText("保存しています")
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "auth.reauthenticate" })
+    // 失敗を知らせずに移動しない。確認に切り替わり、編集を続けると、誤りの表示と入力が残る
+    const dialog = page.getByRole("alertdialog")
+    await expect(dialog.getByRole("button", { name: "編集を続ける" })).toBeVisible()
+    await dialog.getByRole("button", { name: "編集を続ける" }).click()
+    await expect(page.getByTestId("profile-settings")).toBeVisible()
+    await expect(page.getByText("現在のパスワードが正しくありません")).toBeVisible()
+    await expect(page.getByTestId("password-new")).toHaveValue("NewPassword2026")
+  })
+
   test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {
     await openProfile(page)
     await fill(page, "abc", "def")

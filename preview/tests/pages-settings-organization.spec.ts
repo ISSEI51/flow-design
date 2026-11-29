@@ -224,6 +224,20 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await expect(page.getByTestId("org-name-input")).toBeFocused()
   })
 
+  test("an open select list closes while the permission is re-verified", async ({ page }) => {
+    await openOrganization(page)
+    await page.getByTestId("standard-defaultLanguage").click()
+    await expect(page.getByRole("option", { name: "English" })).toBeVisible()
+    await control(page).hold("access.get")
+    await control(page).setMemberRole(HQ, "usr_takahashi", "rol_hq_viewer")
+    await expect(page.getByRole("option", { name: "English" })).toHaveCount(0)
+    await expect(page.getByTestId("organization-pending")).toBeFocused()
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "access.get" })
+    await expect(page.getByTestId("standard-defaultLanguage")).toBeFocused()
+    expect(await control(page).requests("settings.policy.set")).toBe(0)
+  })
+
   test("the focus returns to the same control when one setting has two controls", async ({ page }) => {
     await openOrganization(page)
     await page.getByTestId("org-hours-end").focus()
