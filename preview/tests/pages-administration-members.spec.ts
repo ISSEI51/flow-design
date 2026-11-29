@@ -483,6 +483,22 @@ test.describe("member management", () => {
     await expect(page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" })).toBeVisible()
   })
 
+  test("a check result produced before opening a sheet is not shown in that sheet", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.deactivate", "network-after"))
+    await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲の操作" }).click()
+    await page.getByRole("menuitem", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
+    // 一覧の上で照会する（Sheet は閉じている）
+    await page.getByTestId("members-check").click()
+    await expect(page.getByTestId("members-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
+    // その後で開いた別のメンバーの Sheet には、古い照会の結果を示さない
+    await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await expect(page.getByTestId("members-sheet").getByRole("heading", { name: "高橋 健" })).toBeVisible()
+    await expect(page.getByTestId("members-sheet-notice")).toHaveCount(0)
+  })
+
   test("offline blocks changes with a reason", async ({ page, context }) => {
     await open(page)
     // サービスに届かない（模擬）：疎通を確かめている間は「確認していない」として、変更を止める

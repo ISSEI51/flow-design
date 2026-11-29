@@ -884,6 +884,7 @@ function MemberList<P extends string, F extends string, R extends string>({
 
       <MemberDetailSheet
         open={openId !== null}
+        openId={openId}
         concealed={concealed}
         item={openRow}
         listReady={members.isCurrent}
@@ -1251,6 +1252,7 @@ function FilterSelect({
 
 function MemberDetailSheet({
   open,
+  openId,
   concealed,
   item,
   listReady,
@@ -1269,6 +1271,8 @@ function MemberDetailSheet({
   idPrefix,
 }: {
   open: boolean
+  /** Sheet が開いている対象の ID（一覧の行が一時的になくなっても変わらない） */
+  openId: string | null
   /** 最新の権限を確認している間は、内容を表示しない（Sheet は閉じずに、フォーカスを保つ） */
   concealed: boolean
   item: MemberItem | null
@@ -1292,19 +1296,21 @@ function MemberDetailSheet({
   onOpenRole?: (roleId: string) => void
   idPrefix: string
 }) {
-  // Sheet の中に示す結果の文：この Sheet で対象を開いた後に出た照会の結果（対象の名前を含むため、どのメンバーの Sheet にも示す）と、
-  // この対象への拒否の文。対象を開く前に出た照会の結果は示さない（Sheet を開く操作と関係のない、古い結果のため）
+  // Sheet の中に示す結果の文：
+  // - 照会の結果：この Sheet で対象を開いた後に出たものだけ（対象の名前を含むため、どのメンバーの Sheet にも示す）。開く前に出た照会の
+  //   結果は、Sheet を開く操作と関係のない古い結果のため示さない
+  // - この対象への alert の文（拒否、この対象の照会の失敗）：開いた時点にかかわらず示す（この対象について確かめる必要がある文のため）
+  // 開いた時点は、Sheet が開いている対象の ID（openId）で記録する（一覧の取得し直しで行が一時的になくなっても、記録し直さない）
   const n = operations.notice
   const [openedAt, setOpenedAt] = React.useState<{ id: string | null; seq: number }>({ id: null, seq: 0 })
-  const itemId = item?.id ?? null
-  if (openedAt.id !== itemId) setOpenedAt({ id: itemId, seq: n?.seq ?? 0 })
+  if (openedAt.id !== openId) setOpenedAt({ id: openId, seq: n?.seq ?? 0 })
   const sheetNotice = n && item && ((n.fromCheck && n.seq > openedAt.seq) || (n.tone === "alert" && n.target === item.id)) ? n : null
   const sheetNoticeRef = React.useRef<HTMLParagraphElement>(null)
   // 「状態を確認」は、照会が確定すると描画されなくなる。フォーカスを、Sheet の中の結果の文へ移す（利用者が移した場合は奪わない）
   const checkFromSheet = async () => {
     await operations.check()
     requestAnimationFrame(() => {
-      // ボタンがなくなると、Base UI は Sheet の枠（role=dialog）へフォーカスを戻す。枠と body にある場合だけ移す
+      // ボタンがなくなった後、フォーカスは body か、Sheet の枠（role=dialog）に戻る場合がある。そのどちらかにある場合だけ移す
       const active = document.activeElement as HTMLElement | null
       if (!active || active === document.body || !document.contains(active) || active.matches("[role=dialog],[role=alertdialog]")) sheetNoticeRef.current?.focus()
     })
