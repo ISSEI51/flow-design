@@ -77,7 +77,8 @@ export type ReferenceLayoutContext = Pick<ReferencePageContext, "backend" | "rou
   destination: ReferenceDestination | null
   /**
    * 表示している内容の識別子。内容が置き換わると変わる（Registry の AppShellMain の pageKey に渡す）。
-   * 条件の変更（router.replaceParams）では変わらない
+   * 条件の変更（router.replaceParams）では変わらない。セッションの確認中は、直前の値のままにする（確認の前後で内容が
+   * 同じ場合に、移動として扱われないようにする）
    */
   pageKey: string
   /** 画面の内容。スコープ、route、対象、履歴の項目ごとに作り直される */
@@ -111,7 +112,8 @@ type ReferencePreviewCommonProps = {
    * 画面の内容の外側に置く、移動しても保たれる画面（App Shell、Sidebar、通知センターなど）。children に、画面の内容を受け取る。
    * 画面の内容は履歴の項目ごとに作り直されるが、layout は作り直されない（Reference Application が使う）。
    * layout が main を持つ場合（Registry の AppShellMain）は、main を false にし、AppShellMain の pageKey に、受け取った pageKey を渡す
-   * （AppShellMain が、先に見出しへフォーカスを移す。枠は、フォーカスが失われている場合だけ移すため、重ならない）
+   * （移動の後のフォーカスとスクロールは、AppShellMain が行う。枠は、内容の外側に main がある場合、どちらも動かさない）。
+   * セッションの確認が最初に終わるまでは、layout を描画しない（内容がない間に、App Shell を表示しない）
    */
   layout?: (context: ReferenceLayoutContext) => ReactNode
 }
@@ -403,8 +405,9 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
   //   閉じてボタンがなくなった後に、フォーカスが失われていれば、同じように移す。
   // - 最初の表示と、セッションの確認中は、動かさない。戻る・進むで別の履歴の項目に来た場合も、動かさない
   //   （位置とフォーカスの復元は、画面が useListPositionRestore などで行う。復元は、フォーカスが動いていない場合だけ働く）。
-  // main を枠が持たない場合（main が false）は、内容の中の main へ移す（Registry の MinimalShell など。なければ、内容を囲む要素）。
-  // AppShellMain に pageKey を渡している場合は、AppShellMain が先に見出しへ移すため、枠は変えない
+  // main を枠が持たない場合（main が false）：
+  // - 内容の外側に main がある（layout の AppShellMain）：枠は、フォーカスもスクロールも動かさない（AppShellMain が行う）
+  // - 内容の中に main がある（Registry の MinimalShell など）：その main へ移す。どちらもなければ、内容を囲む要素へ移す
   const bodyRef = useRef<HTMLElement | null>(null)
   const previousBody = useRef<{ key: string; index: number } | null>(null)
   const entryIndex = router.entry.index
@@ -418,6 +421,9 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
     if (moved && arrival === "pop") return
     const container = bodyRef.current
     if (!container) return
+    // 内容の外側に main がある（layout の AppShellMain）：フォーカスとスクロールは、AppShellMain が pageKey の変化で行う。
+    // 枠が先にフォーカスを移すと、AppShellMain は、利用者がフォーカスを移したと判断して、見出しへの移動を取りやめる
+    if (!main && container.parentElement?.closest("main")) return
     const lost = () => !document.activeElement || document.activeElement === document.body
     const focusContent = () => {
       const element = main ? container : (container.querySelector<HTMLElement>("main") ?? container)
@@ -433,9 +439,11 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
       focusContent()
       return
     }
-    // 確認のダイアログの中にフォーカスがある：ダイアログが閉じて、その要素がなくなった後に判定する
+    // 未保存の変更の確認（UnsavedChangesProvider の Alert Dialog）の中にフォーカスがある：ダイアログが閉じて、その要素が
+    // なくなった後に判定する。ほかの Overlay（Popover、Sheet など）は対象にしない（開いたままの Overlay を、後で利用者が
+    // 閉じたときに、スクロールとフォーカスを動かさない）
     const focused = document.activeElement
-    if (!focused || !focused.closest('[role="alertdialog"], [role="dialog"]')) return
+    if (!focused || !focused.closest('[data-slot="unsaved-changes-dialog"]')) return
     const stop = () => {
       observer.disconnect()
       document.removeEventListener("focusin", onFocusIn)
@@ -457,6 +465,15 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
     return stop
   }, [bodyKey, entryIndex, arrival, main])
 
+  // layout に渡す識別子と移動先：セッションの確認中は、直前の値のままにする。最初の確認が終わるまでは、layout を描画しない
+  const [settledBody, setSettledBody] = useState<{ key: string; destination: ReferenceDestination | null } | null>(null)
+  const shownKey = shown ? serializeDestination(shown) : ""
+  useEffect(() => {
+    if (bodyKey !== "loading") setSettledBody({ key: bodyKey, destination: shown })
+    // shown は、shownKey（移動先の内容）が変わったときだけ読む
+  }, [bodyKey, shownKey])
+  const layoutBody = bodyKey === "loading" ? settledBody : { key: bodyKey, destination: shown }
+
   // 知らせは、次の移動（別の内容の表示）で消す
   useEffect(() => {
     if (!announcement || bodyKey === "loading") return
@@ -477,7 +494,7 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
   )
   return (
     <div className="flex min-h-dvh min-w-0 flex-col">
-      {layout ? layout({ ...context, destination: shown, pageKey: bodyKey, children: content }) : content}
+      {layout && layoutBody ? layout({ ...context, destination: layoutBody.destination, pageKey: layoutBody.key, children: content }) : content}
       <VerificationPanel session={session} workspaceId={workspaceId} onWorkspaceChange={switchWorkspace} onReset={() => clearEntryRecords(base)} />
     </div>
   )

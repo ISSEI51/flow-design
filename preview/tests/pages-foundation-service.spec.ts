@@ -1885,4 +1885,22 @@ test.describe("third review regressions", () => {
     expect({ ...restrictedOnly, owned: 0 }).toEqual(none)
     expect(none).toMatchObject({ impact: 0, removed: 0, notices: ["member", "customer"], versions: 2 })
   })
+
+  test("notification and job events carry no record IDs either", async () => {
+    const b = as("usr_sato")
+    const events: unknown[] = []
+    b.subscribe((e) => {
+      if (e.type === "notification" || e.type === "job") events.push(e)
+    })
+    // 取り込みを始めて、終わらせる：ジョブの知らせと、開始した利用者への通知の知らせが出る
+    const job = unwrap(await b.api.imports.start(sato, { rows: [{ row: 2, values: { name: "株式会社知らせの検品" } }], options: { duplicates: "skip", mode: "partial", fileName: "events.csv" } }, op()))
+    b.clock.advance(JOB_STEP_MS * 3)
+    expect((await b.api.imports.get(sato, job.id))?.job.state).toBe("succeeded")
+    const kinds = new Set(events.map((e) => (e as { type: string }).type))
+    expect([...kinds].sort()).toEqual(["job", "notification"])
+    for (const event of events) {
+      expect(event).toEqual({ type: (event as { type: string }).type, workspaceId: WORKSPACE_HQ })
+    }
+    expect(JSON.stringify(events)).not.toContain(job.id)
+  })
 })
