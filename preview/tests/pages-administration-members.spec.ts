@@ -499,6 +499,24 @@ test.describe("member management", () => {
     await expect(page.getByTestId("members-sheet-notice")).toHaveCount(0)
   })
 
+  test("a check result stays in the open sheet while the list is fetched again after a failure", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.deactivate", "network-after"))
+    await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲の操作" }).click()
+    await page.getByRole("menuitem", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
+    await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    // 照会の後の一覧の取得し直しが失敗する（行が一時的になくなる）
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.list", "unavailable"))
+    await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
+    await expect(page.getByText("メンバーの一覧を取得できませんでした")).toBeVisible()
+    await page.getByRole("button", { name: "再試行" }).click()
+    // 行が戻っても、開いた後に出た照会の結果は Sheet に示したまま
+    await expect(page.getByTestId("members-sheet").getByRole("heading", { name: "高橋 健" })).toBeVisible()
+    await expect(page.getByTestId("members-sheet-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
+  })
+
   test("offline blocks changes with a reason", async ({ page, context }) => {
     await open(page)
     // サービスに届かない（模擬）：疎通を確かめている間は「確認していない」として、変更を止める
