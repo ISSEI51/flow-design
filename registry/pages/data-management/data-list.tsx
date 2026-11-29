@@ -610,7 +610,7 @@ function DataListBody(props: DataListProps) {
   const moreKeys: (keyof CustomerFilters)[] = ["regions", "planIds", "status"]
   const applied: AppliedFilter[] = []
   if (hiddenKeys.includes("standing")) for (const s of q.filters.standing) applied.push({ id: `standing:${s}`, label: "契約の状態", value: standingLabels[s], onRemove: () => browse.setFilters({ standing: q.filters.standing.filter((x) => x !== s) }) })
-  if (hiddenKeys.includes("ownerIds")) for (const o of q.filters.ownerIds) applied.push({ id: `owner:${o}`, label: "担当者", value: optionLabel(ownerFilterOptions, o) ?? "選べないメンバー", onRemove: () => browse.setFilters({ ownerIds: q.filters.ownerIds.filter((x) => x !== o) }) })
+  if (hiddenKeys.includes("ownerIds")) for (const o of q.filters.ownerIds) applied.push({ id: `owner:${o}`, label: "担当者", value: optionLabel(ownerFilterOptions, o) ?? (ownerOptions === null ? "取得中" : "選べないメンバー"), onRemove: () => browse.setFilters({ ownerIds: q.filters.ownerIds.filter((x) => x !== o) }) })
   for (const r of q.filters.regions) applied.push({ id: `region:${r}`, label: "地域", value: labelOf(regionOptions, r), onRemove: () => browse.setFilters({ regions: q.filters.regions.filter((x) => x !== r) }) })
   for (const p of q.filters.planIds) applied.push({ id: `plan:${p}`, label: "プラン", value: labelOf(planOptions, p), onRemove: () => browse.setFilters({ planIds: q.filters.planIds.filter((x) => x !== p) }) })
   if (q.filters.status !== "active") applied.push({ id: "status", label: "表示する顧客", value: q.filters.status === "all" ? "アーカイブ済みを含む" : statusLabels.archived, onRemove: () => browse.setFilters({ status: "active" }) })
@@ -768,7 +768,7 @@ function DataListBody(props: DataListProps) {
                     testId="data-list-filter-standing"
                   />
                 )}
-                <FilterSelect label="担当者" value={q.filters.ownerIds} options={ownerFilterOptions} onChange={(v) => browse.setFilters({ ownerIds: v })} testId="data-list-filter-owner" />
+                <FilterSelect label="担当者" value={q.filters.ownerIds} options={ownerFilterOptions} loading={ownerOptions === null} onChange={(v) => browse.setFilters({ ownerIds: v })} testId="data-list-filter-owner" />
                 <Popover open={draft.open} onOpenChange={draft.onOpenChange}>
                   <PopoverTrigger render={<Button variant="outline" data-testid="data-list-more" />}>
                     <SlidersHorizontal />
@@ -1207,19 +1207,21 @@ function RowMenu({ record }: { record: CustomerRecord }) {
 const optionLabel = (options: readonly Option[], value: string) => options.find((o) => o.value === value)?.label ?? null
 
 /** 常に表示する絞り込み（1 つを選ぶ。URL などで複数の値を受け取った場合は「複数」と示し、黙って 1 つにしない） */
-function FilterSelect({ label, value, options, onChange, testId }: { label: string; value: string[]; options: Option[]; onChange: (v: string[]) => void; testId: string }) {
+function FilterSelect({ label, value, options, onChange, testId, loading = false }: { label: string; value: string[]; options: Option[]; onChange: (v: string[]) => void; testId: string; loading?: boolean }) {
+  // 選択肢を取得している間は、値を「選べない値」と示さない
+  const unknownLabel = loading ? "取得中" : "選べない値"
   const ALL = "__all__"
   const MANY = "__many__"
   const current = value.length === 0 ? ALL : value.length === 1 ? value[0] : MANY
   const items = [
     { value: ALL, label: `${label}：すべて` },
-    ...(current === MANY ? [{ value: MANY, label: `${label}：${value.map((v) => optionLabel(options, v) ?? "選べない値").join("、")}` }] : []),
+    ...(current === MANY ? [{ value: MANY, label: `${label}：${value.map((v) => optionLabel(options, v) ?? unknownLabel).join("、")}` }] : []),
     // URL などで受け取った、選択肢にない値（取得中、削除されたメンバー）：ID をそのまま示さない
-    ...(current !== ALL && current !== MANY && !options.some((o) => o.value === current) ? [{ value: current, label: `${label}：選べない値` }] : []),
+    ...(current !== ALL && current !== MANY && !options.some((o) => o.value === current) ? [{ value: current, label: `${label}：${unknownLabel}` }] : []),
     ...options.map((o) => ({ value: o.value, label: `${label}：${o.label}` })),
   ]
   // 閉じた状態の表示には項目の名前を付け（「担当者：すべて」）、一覧の中は値だけにする（同じ接頭辞を並べない）
-  const name = (v: string) => optionLabel(options, v) ?? "選べない値"
+  const name = (v: string) => optionLabel(options, v) ?? unknownLabel
   const plain = (v: string) => (v === ALL ? "すべて" : v === MANY ? value.map(name).join("、") : name(v))
   return (
     <Select items={items} value={current} onValueChange={(v) => (v === MANY ? undefined : onChange(v === ALL || v == null ? [] : [String(v)]))}>

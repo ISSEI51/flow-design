@@ -244,6 +244,18 @@ test.describe("Record Edit", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   })
 
+  test("a refusal by the server removes the form and the customer's values", async ({ page }) => {
+    await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0077")
+    await ready(page)
+    const name = await page.locator("#record-edit-name").inputValue()
+    await page.locator("#record-edit-note").fill("拒否の前の入力")
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.get", "forbidden"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { phone: "03-1111-2222" }))
+    await expect(page.getByTestId("record-edit-refused")).toBeVisible()
+    await expect(page.locator("#record-edit-note")).toHaveCount(0)
+    await expect(page.getByText(name)).toHaveCount(0)
+  })
+
   test("an unknown save is checked before saving again", async ({ page }) => {
     await open(page, EDIT)
     await ready(page)

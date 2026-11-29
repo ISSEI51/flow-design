@@ -21,6 +21,7 @@ import { Section, SectionActions, SectionHeader, SectionStack, SectionTitle } fr
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 
 import {
+  defaultDiscardOnError,
   formatCount,
   formatDateString,
   formatDateTime,
@@ -85,7 +86,8 @@ export type RecordDetailProps = AccessInput & {
   timeZone?: string
   /**
    * 取得し直しの失敗のうち、前の内容を表示し続けてはいけないもの（権限の喪失、見つからない、認証の失効など、サーバーが処理せずに拒否した失敗）。
-   * true を返すと前の内容を捨てる。それ以外（通信の一時的な失敗）は、前の内容と取得した時刻を示したまま、再試行を置く。省略すると捨てない
+   * true を返すと前の内容を捨てる。それ以外（通信の一時的な失敗）は、前の内容と取得した時刻を示したまま、再試行を置く。
+   * 省略すると `defaultDiscardOnError`（例外の status が 401、403、404）
    */
   discardOnError?: (error: unknown) => boolean
 }
@@ -114,7 +116,7 @@ function RecordDetailBody(props: RecordDetailProps) {
     // 同じ顧客の取得し直し（保存の後、ほかの人の変更の後）は、前の内容を残す。別の顧客の内容は残さない
     keepPreviousData: (previousKey, nextKey) => previousKey === nextKey,
     // 権限を失った、見つからなくなった場合は、前の内容を表示しない
-    discardOnError: (error) => props.discardOnError?.(error) === true,
+    discardOnError: (error) => (props.discardOnError ?? defaultDiscardOnError)(error),
     fetcher: (id, { signal }) => fetchDetail(id, { signal }),
   })
   const [activityPages, setActivityPages] = React.useState(1)
@@ -184,12 +186,14 @@ function RecordDetailBody(props: RecordDetailProps) {
 
   // ---------------------------------------------------------------- 削除
   const [deleteOpen, setDeleteOpen] = React.useState(false)
-  const impact = useBrowseData<string, DeletionImpact>({
-    query: customerId,
+  // 開くたびに影響を取得し直す（前に開いたときの影響で、確認を開かない）
+  const [deleteSeq, setDeleteSeq] = React.useState(0)
+  const impact = useBrowseData<{ id: string; seq: number }, DeletionImpact>({
+    query: { id: customerId, seq: deleteSeq },
     scopeKey: dataScopeKey,
     enabled: deleteOpen && viewing,
     keepPreviousData: false,
-    fetcher: (id, { signal }) => fetchDeletionImpact(id, { signal }),
+    fetcher: (q, { signal }) => fetchDeletionImpact(q.id, { signal }),
   })
   const [deleteUnknown, setDeleteUnknown] = React.useState(false)
   // 認可の確認中と、権限の喪失では、開いている削除の確認を閉じる（確認の文に、保護された内容を残さない）
@@ -249,7 +253,7 @@ function RecordDetailBody(props: RecordDetailProps) {
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
-                  <DropdownMenuItem variant="destructive" disabled={!archiving.allowed || deleteUnknown} onClick={() => { setDeleteNotice(null); setDeleteOpen(true) }} data-testid="record-detail-delete">
+                  <DropdownMenuItem variant="destructive" disabled={!archiving.allowed || deleteUnknown} onClick={() => { setDeleteNotice(null); setDeleteSeq((n) => n + 1); setDeleteOpen(true) }} data-testid="record-detail-delete">
                     削除…
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
@@ -407,7 +411,7 @@ function RecordDetailBody(props: RecordDetailProps) {
       {header}
       {body}
       {/* 契約の記録があり削除できない：押せない削除のボタンを並べず、代わりの操作（アーカイブ）を示す */}
-      <AlertDialog open={deleteOpen && record !== null && impact.data?.canDelete === false} onOpenChange={setDeleteOpen}>
+      <AlertDialog open={deleteOpen && record !== null && impact.isCurrent && impact.status === "ready" && impact.data?.canDelete === false} onOpenChange={setDeleteOpen}>
         <AlertDialogContent data-testid="record-detail-cannot-delete">
           <AlertDialogHeader>
             <AlertDialogTitle>この顧客は削除できません</AlertDialogTitle>
@@ -431,7 +435,7 @@ function RecordDetailBody(props: RecordDetailProps) {
       </AlertDialog>
       <ConfirmActionDialog
         // 影響を確かめ終えてから開く（契約のある顧客に、破壊的な確認を一瞬でも示さない。取得の失敗は、理由を示して実行を止める）
-        open={deleteOpen && record !== null && (impact.data?.canDelete === true || impact.status === "error")}
+        open={deleteOpen && record !== null && ((impact.isCurrent && impact.status === "ready" && impact.data?.canDelete === true) || impact.status === "error")}
         onOpenChange={setDeleteOpen}
         variant="destructive"
         title="この顧客を削除しますか？"
@@ -553,10 +557,15 @@ function Activity({
         ))}
       </ol>
       {state.refreshFailed && <p className="text-ui text-muted-foreground">最新の履歴を取得できませんでした。前回取得した履歴を表示しています。</p>}
-      {moreFailed && <DataRegionError variant="warning" title="続きの業務の履歴を取得できませんでした" onRetry={onRetry} data-testid="record-detail-activity-more-error" />}
-      {hasMore && !moreFailed && (
+      {/* 失敗しても「さらに表示」を残し、押すと取得し直す（押したボタンを消さず、フォーカスを <body> に落とさない） */}
+      {moreFailed && (
+        <p role="alert" className="text-ui text-destructive" data-testid="record-detail-activity-more-error">
+          続きの業務の履歴を取得できませんでした。もう一度「さらに表示」を押してください。
+        </p>
+      )}
+      {(hasMore || moreFailed) && (
         <div>
-          <Button variant="secondary" size="sm" onClick={onMore} loading={state.status === "refreshing"} data-testid="record-detail-activity-more">
+          <Button variant="secondary" size="sm" onClick={moreFailed ? onRetry : onMore} loading={state.status === "refreshing" || state.status === "loading"} data-testid="record-detail-activity-more">
             さらに表示
           </Button>
         </div>

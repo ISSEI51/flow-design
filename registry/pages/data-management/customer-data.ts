@@ -213,6 +213,15 @@ export function viewAccessOf(snapshot: AccessSnapshot<string, string>, permissio
   return content.mode === "pending" ? "pending" : content.mode === "hidden" ? "denied" : "allowed"
 }
 
+/**
+ * 取得し直しの失敗のうち、前の内容を捨てる失敗の既定の判定：HTTP の 401、403、404（例外の status）。
+ * 通信の一時的な失敗とサーバーの一時的な障害では、前の内容を残す。製品の例外の形が異なる場合は、discardOnError を渡す
+ */
+export function defaultDiscardOnError(error: unknown) {
+  const status = error && typeof error === "object" ? (error as { status?: unknown }).status : undefined
+  return status === 401 || status === 403 || status === 404
+}
+
 /** 操作できない理由の文を、重ねずに並べる（同じ文を 1 回だけ示し、各操作から aria-describedby で参照する） */
 export function uniqueReasons(...reasons: (string | null | undefined)[]) {
   return [...new Set(reasons.filter((r): r is string => Boolean(r)))]

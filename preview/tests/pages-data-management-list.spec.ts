@@ -136,6 +136,26 @@ test.describe("Data List: states", () => {
   })
 })
 
+test.describe("Data List: conditions that cannot be shown directly", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品"))
+
+  test("without the contract permission, a contract condition from the URL is a chip, and the server's reason is shown", async ({ page }) => {
+    await open(page, "#/pages-data-list?route=data.list&standing=active")
+    await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", ["customers.view", "customers.create", "customers.edit"]))
+    await expect(page.getByRole("button", { name: /契約の状態：契約中/ })).toBeVisible()
+    await expect(page.getByText("契約の状態とプランで絞り込む権限がありません。")).toBeVisible()
+    await page.getByRole("button", { name: /契約の状態：契約中/ }).click()
+    // 条件を外すと取得できる（この権限では、閲覧を限った顧客 59 件を含めない）
+    await expect(page.getByTestId("data-list-count")).toHaveText("878件")
+  })
+
+  test("an owner that is not among the options is not shown as an ID", async ({ page }) => {
+    await open(page, "#/pages-data-list?route=data.list&ownerIds=usr_unknown")
+    await expect(page.getByTestId("data-list-filter-owner")).toContainText("担当者：選べない値")
+    await expect(page.getByTestId("data-list-filter-owner")).not.toContainText("usr_unknown")
+  })
+})
+
 test.describe("Data List: quick view", () => {
   test("the non-modal sheet switches between rows without closing and keeps `open` in the URL", { tag: "@webkit" }, async ({ page }) => {
     await open(page)
@@ -149,6 +169,8 @@ test.describe("Data List: quick view", () => {
     if (page.viewportSize()!.width >= 768) await rowNames(page).nth(2).click()
     else {
       await sheet(page).getByRole("button", { name: "詳細を閉じる" }).click()
+      // 閉じる動きが終わってから、次の行を押す（全幅の Sheet が、閉じる間は行を覆う）
+      await expect(sheet(page)).toHaveCount(0)
       await rowNames(page).nth(2).click()
     }
     await expect(sheet(page).getByRole("heading", { level: 2 })).toHaveText(third)

@@ -17,6 +17,7 @@ import { PageLayout } from "@/patterns/page-layout"
 import { useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 import {
+  defaultDiscardOnError,
   labelOf,
   permitLatest,
   permitOf,
@@ -69,7 +70,7 @@ export type RecordEditProps = AccessInput & {
   onCancel: () => void
   /** 業務データの変更の知らせ。変わると取得し直し、ほかの人の変更を検出する */
   refreshKey?: number
-  /** 取得し直しの失敗のうち、前の内容を捨てるもの（Record Detail の discardOnError と同じ）。省略すると捨てない */
+  /** 取得し直しの失敗のうち、前の内容を捨てるもの（Record Detail の discardOnError と同じ）。省略すると `defaultDiscardOnError` */
   discardOnError?: (error: unknown) => boolean
 }
 
@@ -87,7 +88,7 @@ function RecordEditBody(props: RecordEditProps) {
     scopeKey: dataScopeKey,
     enabled: viewing,
     keepPreviousData: (previousKey, nextKey) => previousKey === nextKey,
-    discardOnError: (error) => props.discardOnError?.(error) === true,
+    discardOnError: (error) => (props.discardOnError ?? defaultDiscardOnError)(error),
     fetcher: (id, { signal }) => fetchDetail(id, { signal }),
   })
   const reload = detail.reload
@@ -104,7 +105,9 @@ function RecordEditBody(props: RecordEditProps) {
     if (!first && latest && viewing) setFirst(latest)
   }, [first, latest, viewing])
   const missing = viewing && detail.status === "ready" && detail.data === null
-  const showName = viewing && first !== null
+  // サーバーが閲覧を確定した失敗で拒否し、内容を捨てた（認可の取得より先にサーバーが拒否した場合を含む）：フォームを外し、内容を表示しない
+  const refused = viewing && detail.status === "error" && detail.data === undefined && first !== null
+  const showName = viewing && first !== null && !refused
 
   return (
     <PageLayout width="focused" data-testid="record-edit">
@@ -140,6 +143,19 @@ function RecordEditBody(props: RecordEditProps) {
             </Button>
           }
           data-testid="record-edit-missing"
+        />
+      ) : refused ? (
+        <AccessState
+          kind="forbidden"
+          headingLevel={2}
+          title="この顧客を表示できません"
+          description="閲覧する権限がなくなったか、顧客を表示できなくなりました。入力した内容は保存されていません。"
+          actions={
+            <Button variant="secondary" nativeButton={false} render={<a href={listLink.href} onClick={listLink.onClick} />}>
+              顧客の一覧へ
+            </Button>
+          }
+          data-testid="record-edit-refused"
         />
       ) : viewing && detail.status === "error" && !first ? (
         <DataRegionError title="顧客の情報を取得できませんでした" onRetry={reload} data-testid="record-edit-error" />
@@ -211,6 +227,8 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
   }, [latest?.version])
   // 競合の応答に、保存されている内容がなかった：利用者が「最新の内容を読み込む」を押した後に取得した内容で示す
   const [awaiting, setAwaiting] = React.useState(false)
+  // 利用者が「最新の内容を読み込む」を押した後の失敗だけを示す（背景の取得し直しの失敗を、押す前に示さない）
+  const [loadPressed, setLoadPressed] = React.useState(false)
   // 読み込みに失敗した：読み込み中のまま止めず、理由を示してもう一度読み込めるようにする
   React.useEffect(() => {
     if (awaiting && latestFailed) setAwaiting(false)
@@ -380,7 +398,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
               ))}
             </dl>
           )}
-          {!conflict.current && latestFailed && !awaiting && (
+          {!conflict.current && loadPressed && latestFailed && !awaiting && (
             <p className="col-span-full text-ui text-destructive" data-testid="record-edit-load-latest-failed">
               最新の内容を読み込めませんでした。時間をおいて、もう一度読み込んでください。
             </p>
@@ -394,6 +412,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
                 variant="secondary"
                 loading={awaiting}
                 onClick={() => {
+                  setLoadPressed(true)
                   setAwaiting(true)
                   reloadLatest()
                 }}

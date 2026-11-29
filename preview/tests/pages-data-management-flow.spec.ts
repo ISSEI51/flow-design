@@ -153,15 +153,6 @@ test.describe("Record Detail", () => {
     await expect(page.getByText("最新の情報を取得できませんでした")).toBeVisible()
     await expect(page.getByTestId("record-detail-title")).toHaveText(name)
     await expect(page.getByTestId("record-detail-basics")).toBeVisible()
-    // 「さらに表示」の失敗：取得できた分を残し、領域の中に理由と再試行を示す
-    const items = await page.getByTestId("record-detail-activity-item").count()
-    await page.evaluate(() => window.__fdReference!.control.failNext("customers.activity", "unavailable"))
-    const more = page.getByTestId("record-detail-activity-more")
-    if (await more.count()) {
-      await more.click()
-      await expect(page.getByTestId("record-detail-activity-more-error")).toBeVisible()
-      await expect(page.getByTestId("record-detail-activity-item")).toHaveCount(items)
-    }
     // 初回の取得で業務の履歴だけが失敗する：ほかのセクションは表示する
     await page.evaluate(() => window.__fdReference!.control.failAlways("customers.activity", "unavailable"))
     await page.getByTestId("record-detail-breadcrumb").getByRole("link", { name: "顧客" }).click()
@@ -169,6 +160,33 @@ test.describe("Record Detail", () => {
     await page.getByTestId("data-list-sheet-open").click()
     await expect(page.getByTestId("record-detail-activity-error")).toBeVisible()
     await expect(page.getByTestId("record-detail-basics")).toBeVisible()
+  })
+
+  test("a failed 'show more' keeps the loaded items and retries from the same button", async ({ page }) => {
+    // cus_0077 は、業務の履歴が 9 件ある（1 回に 5 件を示す）
+    await open(page, "#/pages-record-detail?route=data.detail&customerId=cus_0077")
+    await expect(page.getByTestId("record-detail-activity-item")).toHaveCount(5)
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.activity", "unavailable"))
+    const more = page.getByTestId("record-detail-activity-more")
+    await more.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("record-detail-activity-more-error")).toBeVisible()
+    await expect(page.getByTestId("record-detail-activity-item")).toHaveCount(5)
+    // 押したボタンは残り、フォーカスを <body> に落とさない
+    await expect(more).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("record-detail-activity-item")).toHaveCount(9)
+    await expect(page.getByTestId("record-detail-activity-more-error")).toHaveCount(0)
+  })
+
+  test("a refusal by the server removes the detail and its name, even before the authorization is reloaded", async ({ page }) => {
+    await open(page, "#/pages-record-detail?route=data.detail&customerId=cus_0077")
+    await expect(page.getByTestId("record-detail-basics")).toContainText("地域")
+    const name = (await page.getByTestId("record-detail-title").textContent())!
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.get", "forbidden"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "拒否" }))
+    await expect(page.getByTestId("record-detail-error")).toBeVisible()
+    await expect(page.getByText(name)).toHaveCount(0)
   })
 
   test("a customer deleted elsewhere shows not found, without its name", async ({ page }) => {
