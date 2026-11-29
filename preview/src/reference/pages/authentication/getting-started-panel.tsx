@@ -108,7 +108,7 @@ export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope
     visibility.status === "failed"
       ? "表示の状態を保存できませんでした。保存されている状態を表示しています。"
       : visibility.status === "unknown"
-        ? "表示の状態を保存できたかを確認できませんでした。"
+        ? "表示の状態を保存できたかを確認できませんでした。確認するまで、表示を変えられません。"
         : visibility.status === "checking"
           ? "表示の状態を保存できたかを確認しています。"
           : ""
@@ -127,10 +127,20 @@ export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope
     unknown: visibility.unknown,
     // 保存中と、結果が不明で確認するまでの間は、表示の状態を変えられない（Registry の GettingStartedChecklist の disabled）
     visibilityLocked: visibility.pending || visibility.unknown,
-    lockReason: visibility.unknown ? "保存できたかを確認するまで、表示を変えられません。" : visibility.pending ? "表示の状態を保存しています。" : null,
+    lockReason:
+      visibility.status === "checking"
+        ? "表示の状態を保存できたかを確認しています。"
+        : visibility.unknown
+          ? "保存できたかを確認するまで、表示を変えられません。"
+          : visibility.pending
+            ? "表示の状態を保存しています。"
+            : null,
     checkVisibility: () => void visibility.check(),
   }
 }
+
+/** 表示の状態の保存の知らせの ID（再表示の入口の説明として関連付ける） */
+const messageId = "getting-started-message-text"
 
 /** 利用画面の上部の Checklist。作業がない（none）、非表示（hidden）の場合は何も描画しない */
 export function GettingStartedPanel({ gettingStarted, router, checklistRef }: { gettingStarted: GettingStarted; router: ReferenceRouter; checklistRef?: Ref<HTMLElement> }) {
@@ -163,7 +173,7 @@ export function GettingStartedPanel({ gettingStarted, router, checklistRef }: { 
       )}
       {message && (
         <Alert role="status" data-testid="getting-started-message">
-          <AlertDescription>{message}</AlertDescription>
+          <AlertDescription id={messageId}>{message}</AlertDescription>
           {unknown && (
             <AlertAction>
               <Button variant="outline" size="sm" onClick={checkVisibility} data-testid="getting-started-check">
@@ -179,17 +189,17 @@ export function GettingStartedPanel({ gettingStarted, router, checklistRef }: { 
 
 /** 非表示にした Checklist の再表示の入口（画面の上部。非表示にしても場所が変わらない） */
 export function GettingStartedReopen({ gettingStarted, buttonRef }: { gettingStarted: GettingStarted; buttonRef?: Ref<HTMLButtonElement> }) {
-  const { checklist, setVisibility, visibilityLocked, lockReason } = gettingStarted
+  const { checklist, setVisibility, visibilityLocked, message } = gettingStarted
   if (!checklist || checklist.presentation !== "hidden") return null
   return (
     <Button
       ref={buttonRef}
       variant="ghost"
       size="sm"
-      // 保存中と、結果が不明の間は再表示できない。フォーカスできるまま無効にし、理由は title と画面の上部の知らせで示す
+      // 保存中と、結果が不明の間は再表示できない。フォーカスできるまま無効にし、理由は画面の上部の知らせ（Alert）を説明として関連付ける
       disabled={visibilityLocked}
       focusableWhenDisabled={visibilityLocked || undefined}
-      title={lockReason ?? undefined}
+      aria-describedby={visibilityLocked && message ? messageId : undefined}
       onClick={() => setVisibility("expanded")}
       data-testid="getting-started-reopen"
     >

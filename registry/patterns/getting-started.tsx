@@ -118,18 +118,20 @@ function GettingStartedChecklist<Id extends string>({
         {message}
       </p>
       {presentation === "completed" ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <Heading id={headingId} className="text-heading">
-              {title}が完了しました
-            </Heading>
-            <p className="text-ui text-muted-foreground">{total} 件の作業がすべて完了しています。</p>
+        <>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <Heading id={headingId} className="text-heading">
+                {title}が完了しました
+              </Heading>
+              <p className="text-ui text-muted-foreground">{total} 件の作業がすべて完了しています。</p>
+            </div>
+            <Button variant="ghost" size="sm" {...visibilityControl} onClick={() => onVisibilityChange("hidden")}>
+              閉じる
+            </Button>
           </div>
-          <Button variant="ghost" size="sm" {...visibilityControl} onClick={() => onVisibilityChange("hidden")}>
-            閉じる
-          </Button>
           {reason}
-        </div>
+        </>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

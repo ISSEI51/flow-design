@@ -466,6 +466,8 @@ test.describe("checklist visibility while saving (Registry GettingStartedCheckli
     const reopen = page.getByTestId("getting-started-reopen")
     await expect(page.getByTestId("getting-started-message")).toContainText("表示の状態を保存できたかを確認できませんでした")
     await expect(reopen).toHaveAttribute("aria-disabled", "true")
+    // 無効の理由を、再表示の入口の説明として関連付ける（マウスを乗せない利用者にも伝える）
+    await expect(reopen).toHaveAccessibleDescription(/確認するまで、表示を変えられません/)
     await page.getByTestId("getting-started-check").click()
     await expect(page.getByTestId("getting-started-message")).toHaveCount(0)
     await expect(reopen).not.toHaveAttribute("aria-disabled", /.*/)
