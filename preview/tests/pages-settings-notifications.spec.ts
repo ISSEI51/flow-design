@@ -1,0 +1,179 @@
+import { expect, test, type Page } from "@playwright/test"
+
+import { collectPageErrors } from "./page-errors"
+import { control, HQ, KYUSHU, openNotifications } from "./pages-settings-helpers"
+
+// Notification Settings（#/pages-notification-settings）の検品。
+// 種類 × チャネルの即時保存（連続した変更、部分的な結果、外部の変更、結果の不明）、固定（必須の通知、組織のポリシー）と
+// 個人の設定と標準の区別、通知センターへの反映、まとめと控える時間（明示的な保存）、組織の A → B → A を確かめる。
+
+collectPageErrors(test)
+
+const cell = (page: Page, key: string, workspaceId = HQ) =>
+  page.evaluate(
+    async ([k, ws]) => {
+      const n = await window.__fdReference!.api.settings.getNotifications({ userId: "usr_sato", workspaceId: ws })
+      return n.channels.find((c) => c.key === k)!
+    },
+    [key, workspaceId] as const
+  )
+const sw = (page: Page, key: string) => page.getByTestId(`notification-matrix-switch-${key}`)
+
+test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
+  test("a switch saves the personal value immediately and shows where the value comes from", async ({ page }) => {
+    await openNotifications(page)
+    await expect(page.getByTestId("settings-scope")).toHaveText("対象：佐藤 花子さん（本社営業部での通知。あなただけに適用されます）")
+    // 佐藤 花子は、業務のプッシュ通知をオンにしている（標準はオフ）
+    await expect(page.getByTestId("notification-matrix-type-business")).toContainText("プッシュ通知は、あなたが選んだ設定です（標準：受け取らない）")
+    await sw(page, "system.email").click()
+    await expect(page.getByTestId("notification-live")).toHaveText("システム：メールの設定を保存しました")
+    const saved = await cell(page, "system.email")
+    expect(saved.user).toBe(true)
+    expect(saved.effective).toBe(true)
+    await expect(page.getByTestId("notification-matrix-type-system")).toContainText("メールは、あなたが選んだ設定です（標準：受け取らない）")
+  })
+
+  test("mandatory and organization-enforced items cannot be changed; the personal value is kept", async ({ page }) => {
+    await openNotifications(page)
+    await expect(sw(page, "security.in-app")).toHaveAttribute("data-readonly", "")
+    await expect(sw(page, "security.in-app")).toHaveAccessibleDescription(/無効にできません/)
+    await expect(sw(page, "security.email")).toHaveAttribute("data-readonly", "")
+    await expect(sw(page, "security.email")).toHaveAccessibleDescription(/組織のポリシー/)
+    await sw(page, "security.email").click({ force: true })
+    expect(await control(page).requests("settings.notifications.set")).toBe(0)
+    // 組織がポリシーを外すと、保持していた個人の値が使われる
+    await page.evaluate(async () => {
+      const b = window.__fdReference!
+      await b.api.settings.setPolicy({ userId: "usr_sato", workspaceId: "ws_hq" }, { key: "enforceSecurityEmail", value: false }, { operationId: "op-policy-off" })
+    })
+    await expect(sw(page, "security.email")).not.toHaveAttribute("data-readonly", "")
+  })
+
+  test("the in-app setting is reflected in the notification center (no notification is created when it is off)", async ({ page }) => {
+    await openNotifications(page)
+    const push = () =>
+      page.evaluate(() => window.__fdReference!.control.pushNotification({ workspaceId: "ws_hq", userId: "usr_sato", title: "新しい機能", type: "product" }))
+    // 佐藤 花子は、製品のお知らせのアプリ内をオフにしている
+    expect(await push()).toBeNull()
+    await sw(page, "product.in-app").click()
+    await expect(page.getByTestId("notification-live")).toHaveText("製品のお知らせ：アプリ内の設定を保存しました")
+    expect(await push()).not.toBeNull()
+  })
+
+  test("consecutive changes of one item are serialized and end with the last choice on the server", async ({ page }) => {
+    await openNotifications(page)
+    await control(page).hold("settings.notifications.set")
+    await sw(page, "job.push").click()
+    await expect.poll(() => control(page).held("settings.notifications.set")).toBe(1)
+    await sw(page, "job.push").click()
+    await sw(page, "job.push").click()
+    expect(await control(page).held("settings.notifications.set")).toBe(1)
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "settings.notifications.set" })
+    await expect(page.getByTestId("notification-live")).toHaveText("処理の完了：プッシュ通知の設定を保存しました")
+    await expect(sw(page, "job.push")).toBeChecked()
+    expect((await cell(page, "job.push")).effective).toBe(true)
+  })
+
+  test("a change made elsewhere is a conflict; verify shows the server value", async ({ page }) => {
+    await openNotifications(page)
+    await page.evaluate(async () => {
+      await window.__fdReference!.api.settings.setNotificationChannel({ userId: "usr_sato", workspaceId: "ws_hq" }, { key: "job.email", value: false, ifMatch: 0 }, { operationId: "op-other-tab" })
+    })
+    // 画面は前の値（オン）を示している。オフにする要求は、古い版で送られ、競合になる
+    await sw(page, "job.email").click()
+    await expect(page.getByTestId("notification-matrix-status-job.email")).toHaveAttribute("data-state", "conflict")
+    await page.getByTestId("notification-matrix-status-job.email-verify").click()
+    await expect(sw(page, "job.email")).not.toBeChecked()
+    await expect(page.getByTestId("notification-matrix-status-job.email")).toHaveCount(0)
+  })
+
+  test("returning to the standard is a single request for the changed items; a partial result is shown per item", async ({ page }) => {
+    await openNotifications(page)
+    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 2 件を標準に戻します。まとめて受け取る設定と、通知を控える時間は変わりません。")
+    await control(page).setKeyOutcome("product.in-app", "failed")
+    await page.getByTestId("notification-reset-button").click()
+    await expect(page.getByTestId("notification-reset-status")).toHaveText("一部の項目を標準に戻せませんでした。各項目の状態を確かめてください。")
+    expect(await control(page).requests("settings.notifications.set-many")).toBe(1)
+    // 成功した項目は標準に戻り、失敗した項目は元の値に戻る
+    expect((await cell(page, "business.push")).user).toBeUndefined()
+    await expect(sw(page, "business.push")).not.toBeChecked()
+    expect((await cell(page, "product.in-app")).user).toBe(false)
+    await expect(sw(page, "product.in-app")).not.toBeChecked()
+    await expect(page.getByTestId("notification-matrix-status-product.in-app")).toHaveAttribute("data-state", "failed")
+    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 1 件を標準に戻します。まとめて受け取る設定と、通知を控える時間は変わりません。")
+  })
+
+  test("an unknown result is not reverted; verify fetches the server value", async ({ page }) => {
+    await openNotifications(page)
+    await control(page).failNext("settings.notifications.set", "network-after")
+    await sw(page, "system.push").click()
+    await expect(page.getByTestId("notification-matrix-status-system.push")).toHaveAttribute("data-state", "unknown")
+    await expect(sw(page, "system.push")).toBeChecked()
+    await page.getByTestId("notification-matrix-status-system.push-verify").click()
+    await expect(page.getByTestId("notification-live")).toHaveText("システム：プッシュ通知の設定を保存しました")
+    expect(await control(page).requests("settings.notifications.set")).toBe(1)
+  })
+
+  test("A → B → A: a save that finishes after switching organizations is not shown in the returned organization", async ({ page }) => {
+    await openNotifications(page)
+    await control(page).hold("settings.notifications.set")
+    await sw(page, "system.email").click()
+    await expect.poll(() => control(page).held("settings.notifications.set")).toBe(1)
+    // ほかの場所での組織の切り替え（検証用の操作）。A → B → A
+    await page.getByTestId("reference-verify").locator("summary").click()
+    await page.getByTestId("reference-verify-workspace").selectOption(KYUSHU)
+    await expect(page.getByTestId("settings-scope")).toContainText("九州支店")
+    await page.getByTestId("reference-verify-workspace").selectOption(HQ)
+    await expect(page.getByTestId("settings-scope")).toContainText("本社営業部")
+    // 保存はサーバーで処理済み（応答だけを保留している）。戻った A は、取得し直したサーバーの値を示す
+    await expect(sw(page, "system.email")).toBeChecked()
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "settings.notifications.set" })
+    // 戻った A には、最初の A の保存の結果を示さない（取得し直した値だけを示す）
+    await expect(page.getByTestId("notification-live")).toHaveText("")
+    await expect(page.getByTestId("notification-matrix-status-system.email")).toHaveCount(0)
+    expect((await cell(page, "system.email")).user).toBe(true)
+    // 別の組織（B）の設定は変わらない
+    expect((await cell(page, "system.email", KYUSHU)).user).toBeUndefined()
+  })
+})
+
+test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () => {
+  test("quiet hours show the time zone and the next-day boundary; the times are kept when turned off", async ({ page }) => {
+    await openNotifications(page)
+    await expect(page.getByTestId("schedule-quiet-summary")).toHaveText("通知を控える時間を使っていません。時刻は保存したまま残ります。")
+    await page.getByTestId("schedule-quiet").click()
+    await expect(page.getByTestId("schedule-quiet-summary")).toContainText("22:00〜翌日の 07:00（日本（東京））は、メールとプッシュ通知を送りません。")
+    await page.getByTestId("schedule-digest").click()
+    await page.getByTestId("schedule-save").click()
+    await expect(page.getByTestId("schedule-status")).toHaveAttribute("data-state", "saved")
+    const saved = await page.evaluate(async () => window.__fdReference!.api.settings.getNotifications({ userId: "usr_sato", workspaceId: "ws_hq" }))
+    expect(saved.digest).toBe("daily")
+    expect(saved.quietHours).toEqual({ enabled: true, start: "22:00", end: "07:00" })
+    // 親をオフにしても、時刻は残る
+    await page.getByTestId("schedule-quiet").click()
+    await page.getByTestId("schedule-save").click()
+    await expect(page.getByTestId("schedule-status")).toHaveAttribute("data-state", "saved")
+    const off = await page.evaluate(async () => window.__fdReference!.api.settings.getNotifications({ userId: "usr_sato", workspaceId: "ws_hq" }))
+    expect(off.quietHours).toEqual({ enabled: false, start: "22:00", end: "07:00" })
+  })
+
+  test("the same start and end time is not sent", async ({ page }) => {
+    await openNotifications(page)
+    await page.getByTestId("schedule-quiet").click()
+    await page.getByTestId("schedule-quiet-end").click()
+    await page.getByRole("option", { name: "22:00", exact: true }).click()
+    await expect(page.getByTestId("schedule-same-time")).toBeVisible()
+    await page.getByTestId("schedule-save").click()
+    await expect(page.getByTestId("schedule-blocked")).toHaveText("開始と終了を別の時刻にしてください。")
+    expect(await control(page).requests("settings.notifications.schedule")).toBe(0)
+  })
+
+  test("device permission and delivery are explained separately from the setting", async ({ page }) => {
+    await openNotifications(page)
+    await expect(page.getByTestId("notification-device-permission")).toContainText("オンにしている 1 件は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）")
+    await expect(page.getByTestId("notification-delivery-note")).toContainText("メールとプッシュ通知は送信しません")
+    await expect(page.locator("[data-setting-section=channels]")).toContainText("メールやプッシュ通知で届いても、通知は既読になりません。")
+  })
+})

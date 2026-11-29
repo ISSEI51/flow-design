@@ -1,0 +1,185 @@
+import { expect, test, type Page } from "@playwright/test"
+
+import { collectPageErrors } from "./page-errors"
+import { control, HQ, openOrganization, openSettings } from "./pages-settings-helpers"
+
+// Organization Settings（#/pages-organization-settings）の検品。
+// 閲覧と変更の権限の分離、組織の情報（明示的な保存）、組織の標準とポリシー（即時保存）、ポリシーによる固定と継承、
+// 権限の変更の間の保存を確かめる。
+
+collectPageErrors(test)
+
+const org = (page: Page) =>
+  page.evaluate((ws) => {
+    const data = window.__fdReference!.control.data()
+    return { workspace: data.workspaces.find((w) => w.id === ws)!, policies: data.policies[ws], defaults: data.notificationDefaults[ws] ?? {} }
+  }, HQ)
+
+async function selectOption(page: Page, testId: string, option: string) {
+  await page.getByTestId(testId).click()
+  await page.getByRole("option", { name: option, exact: true }).click()
+}
+
+test.describe("organization: viewing and editing", { tag: "@webkit" }, () => {
+  test("an owner edits the basic information; the analytics context follows the saved values", async ({ page }) => {
+    await openOrganization(page)
+    await expect(page.getByTestId("settings-scope")).toHaveText("対象：本社営業部（組織の設定。すべてのメンバーに適用されます）")
+    await page.getByTestId("org-name-input").fill("本社営業部（東日本）")
+    await selectOption(page, "org-fiscal-year", "1月")
+    await selectOption(page, "org-week-start", "日曜日")
+    await page.getByTestId("basics-save").click()
+    await expect(page.getByTestId("basics-status")).toHaveAttribute("data-state", "saved")
+    const saved = await org(page)
+    expect(saved.workspace.name).toBe("本社営業部（東日本）")
+    expect(saved.workspace.fiscalYearStartMonth).toBe(1)
+    expect(saved.workspace.weekStartsOn).toBe(0)
+    // 集計の文脈（ダッシュボードと分析の期間の区切り）が、保存した値になる
+    const context = await page.evaluate(() => window.__fdReference!.api.analytics.context({ userId: "usr_sato", workspaceId: "ws_hq" }))
+    expect(context.fiscalYearStartMonth).toBe(1)
+    expect(context.weekStartsOn).toBe(0)
+    // 見出しとカテゴリの一覧の組織の名前も、保存した名前になる
+    await expect(page.getByTestId("settings-scope")).toContainText("本社営業部（東日本）")
+    await expect(page.getByText("組織の設定（本社営業部（東日本））")).toHaveCount(1)
+  })
+
+  test("invalid business hours are not sent", async ({ page }) => {
+    await openOrganization(page)
+    await selectOption(page, "org-hours-start", "19:00")
+    await expect(page.getByTestId("org-hours-error")).toBeVisible()
+    await page.getByTestId("basics-save").click()
+    await expect(page.getByTestId("basics-blocked")).toHaveText("業務時間は、開始を終了より前の時刻にしてください。")
+    expect(await control(page).requests("settings.organization.update")).toBe(0)
+  })
+
+  test("a member sees the values as text, without controls or the security policies", async ({ page, isMobile }) => {
+    await openOrganization(page)
+    await control(page).signInAs("usr_takahashi")
+    await expect(page.getByTestId("basics-readonly")).toBeVisible()
+    await expect(page.getByTestId("basics-readonly-reason")).toHaveText("組織の設定を変更する権限がありません。変更が必要な場合は、管理者に依頼してください。")
+    await expect(page.getByTestId("basics-save")).toHaveCount(0)
+    await expect(page.getByTestId("standard-defaultLanguage-value")).toHaveText("日本語")
+    await expect(page.locator("[data-setting-section=policies]")).toHaveCount(0)
+    await expect(page.getByTestId("org-notification-matrix-value-job.email")).toContainText("送る")
+    await expect(page.getByRole("switch")).toHaveCount(0)
+    // 設定の検索に、機密の設定を含めない
+    if (isMobile) await page.locator("[data-slot=settings-back-link]").click()
+    await page.getByTestId("settings-search-open").click()
+    await page.getByTestId("settings-search-input").fill("MFA")
+    await expect(page.getByText("一致する設定がありません")).toBeVisible()
+  })
+
+  test("a viewer cannot open the organization settings; the category is not listed", async ({ page }) => {
+    await openOrganization(page)
+    await control(page).signInAs("usr_tanaka")
+    await expect(page.getByTestId("organization-forbidden")).toBeVisible()
+    await expect(page.locator('[data-setting-category="organization"]')).toHaveCount(0)
+    // 組織の設定の値は、取得していない
+    expect(await control(page).requests("settings.organization.get")).toBe(1)
+  })
+
+  test("losing the edit permission while editing switches to read-only and says the input was not saved", async ({ page }) => {
+    await openOrganization(page)
+    await control(page).signInAs("usr_suzuki")
+    await expect(page.getByTestId("org-name-input")).toBeVisible()
+    await page.getByTestId("org-name-input").fill("本社営業部（入力中）")
+    await control(page).setMemberRole(HQ, "usr_suzuki", "rol_hq_member")
+    await expect(page.getByTestId("organization-lost")).toContainText("保存していない変更は反映されていません")
+    await expect(page.getByTestId("basics-readonly")).toBeVisible()
+    expect((await org(page)).workspace.name).toBe("本社営業部")
+  })
+
+  test("while the latest permission is being confirmed, protected values are hidden and the input is kept", async ({ page }) => {
+    await openOrganization(page)
+    await page.getByTestId("org-name-input").fill("本社営業部（入力中）")
+    await control(page).hold("access.get")
+    // ほかのメンバーの認可の変更（認可の版が進む）
+    await control(page).setMemberRole(HQ, "usr_takahashi", "rol_hq_viewer")
+    await expect(page.getByTestId("organization-pending")).toBeVisible()
+    await expect(page.getByTestId("organization-content")).toBeHidden()
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "access.get" })
+    await expect(page.getByTestId("organization-pending")).toHaveCount(0)
+    await expect(page.getByTestId("org-name-input")).toHaveValue("本社営業部（入力中）")
+  })
+
+  test("a save rejected for permission reloads the permission", async ({ page }) => {
+    await openOrganization(page)
+    const before = await control(page).requests("access.get")
+    await control(page).failNext("settings.organization.update", "forbidden")
+    await page.getByTestId("org-name-input").fill("本社営業部（変更）")
+    await page.getByTestId("basics-save").click()
+    await expect(page.getByTestId("basics-status")).toHaveAttribute("data-state", "forbidden")
+    await expect.poll(() => control(page).requests("access.get")).toBeGreaterThan(before)
+    await expect(page.getByTestId("org-name-input")).toHaveValue("本社営業部（変更）")
+  })
+})
+
+test.describe("organization: standards and policies", { tag: "@webkit" }, () => {
+  test("strengthening a policy asks first; cancelling sends nothing; weakening does not ask", async ({ page }) => {
+    await openOrganization(page)
+    await page.getByTestId("policy-requireMfa").click()
+    await expect(page.getByTestId("policy-confirm")).toBeVisible()
+    await page.getByRole("button", { name: "キャンセル" }).click()
+    expect(await control(page).requests("settings.policy.set")).toBe(0)
+    await expect(page.getByTestId("policy-requireMfa")).not.toBeChecked()
+    await page.getByTestId("policy-requireMfa").click()
+    await page.getByTestId("policy-confirm-action").click()
+    await expect(page.getByTestId("policy-requireMfa-status")).toHaveAttribute("data-state", "saved")
+    expect((await org(page)).policies.values.requireMfa).toBe(true)
+    // 緩める変更は確かめない
+    await page.getByTestId("policy-enforceSecurityEmail").click()
+    await expect(page.getByTestId("policy-confirm")).toHaveCount(0)
+    await expect(page.getByTestId("policy-enforceSecurityEmail-status")).toHaveAttribute("data-state", "saved")
+    expect((await org(page)).policies.values.enforceSecurityEmail).toBe(false)
+  })
+
+  test("the policy locks the security email standard; turning it off releases the lock and keeps the values", async ({ page }) => {
+    await openOrganization(page)
+    await expect(page.getByTestId("org-notification-matrix-lock-security.email")).toContainText("組織のポリシー")
+    await expect(page.getByTestId("org-notification-matrix-switch-security.email")).toHaveAttribute("data-readonly", "")
+    await page.getByTestId("policy-enforceSecurityEmail").click()
+    await expect(page.getByTestId("policy-enforceSecurityEmail-status")).toHaveAttribute("data-state", "saved")
+    await expect(page.getByTestId("org-notification-matrix-lock-security.email")).toHaveCount(0)
+    // 必須の通知（製品）は、ポリシーにかかわらず固定のまま
+    await expect(page.getByTestId("org-notification-matrix-lock-security.in-app")).toContainText("無効にできません")
+  })
+
+  test("changing an organization standard is saved per item and is inherited by members who did not choose", async ({ page, isMobile }) => {
+    await openOrganization(page)
+    await page.getByTestId("org-notification-matrix-switch-system.email").click()
+    await expect(page.getByTestId("notification-defaults-live")).toHaveText("システム：メールの標準を保存しました")
+    expect((await org(page)).defaults["system.email"]).toBe(true)
+    await expect(page.getByTestId("org-notification-matrix-type-system")).toContainText("製品の標準から変えた項目：メール")
+    // 個人の通知の設定は、組織の標準に従う（佐藤 花子は system.email を変えていない）
+    if (isMobile) await page.locator("[data-slot=settings-back-link]").click()
+    await page.locator('[data-setting-category="notifications"]').click()
+    await expect(page.getByTestId("notification-matrix-switch-system.email")).toBeChecked()
+    const effective = await page.evaluate(async () => {
+      const n = await window.__fdReference!.api.settings.getNotifications({ userId: "usr_sato", workspaceId: "ws_hq" })
+      return n.channels.find((c) => c.key === "system.email")!
+    })
+    expect(effective.user).toBeUndefined()
+    expect(effective.organizationDefault).toBe(true)
+    expect(effective.effective).toBe(true)
+  })
+
+  test("the standard language is saved immediately; a failure returns to the server value", async ({ page }) => {
+    await openOrganization(page)
+    await control(page).setKeyOutcome("defaultLanguage", "failed")
+    await selectOption(page, "standard-defaultLanguage", "English")
+    await expect(page.getByTestId("standard-defaultLanguage-status")).toHaveAttribute("data-state", "failed")
+    await expect(page.getByTestId("standard-defaultLanguage")).toContainText("日本語")
+    await selectOption(page, "standard-defaultLanguage", "English")
+    await expect(page.getByTestId("standard-defaultLanguage-status")).toHaveAttribute("data-state", "saved")
+    expect((await org(page)).policies.values.defaultLanguage).toBe("en")
+  })
+
+  test("the policy save is not sent while the latest permission is unconfirmed", async ({ page }) => {
+    await openSettings(page, "pages-organization-settings")
+    await expect(page.getByTestId("policy-requireMfa")).toBeVisible()
+    await control(page).hold("access.get")
+    await control(page).setMemberRole(HQ, "usr_takahashi", "rol_hq_viewer")
+    await expect(page.getByTestId("organization-content")).toBeHidden()
+    expect(await control(page).requests("settings.policy.set")).toBe(0)
+  })
+})

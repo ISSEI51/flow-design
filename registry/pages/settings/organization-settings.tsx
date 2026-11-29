@@ -137,7 +137,13 @@ class NotSentError extends Error {
 export function OrganizationSettings(props: OrganizationSettingsProps) {
   const { navigation, workspaceName, context, organization, access, viewPermissions, editPermissions } = props
   const content = contentAccess(access, viewPermissions, editPermissions)
-  const editable = content.mode === "edit"
+  // 最新の権限を確認している間（pending）は、直前に確認できた変更の可否で、フォームを保つ（入力中の内容を消さない）。
+  // この間は、内容を表示せず（hidden と inert）、保存も送らない（unresolved）
+  const [settled, setSettled] = React.useState({ scope: props.scopeKey, editable: content.mode === "edit" })
+  if (content.mode !== "pending" && (settled.scope !== props.scopeKey || settled.editable !== (content.mode === "edit"))) {
+    setSettled({ scope: props.scopeKey, editable: content.mode === "edit" })
+  }
+  const editable = content.mode === "pending" && settled.scope === props.scopeKey ? settled.editable : content.mode === "edit"
   const unresolved = access ? unresolvedAccess(access) : null
 
   // 権限を失ったことを、閲覧だけの表示に変わった後も示す（入力していた内容は保存されていない）。同じスコープの中の変化だけを示す
@@ -208,6 +214,12 @@ type ContentProps = OrganizationSettingsProps & { record: OrganizationRecord; ed
 function OrganizationContent(props: ContentProps) {
   return (
     <>
+      {/* 変更できない理由は、ページの内容の先頭に 1 回だけ示す（項目ごとに繰り返さない） */}
+      {!props.editable && (
+        <p className="text-ui text-muted-foreground" data-testid="basics-readonly-reason">
+          {noEditReason}
+        </p>
+      )}
       <BasicsSection {...props} />
       <StandardsSection {...props} />
       {/* 機密の設定：変更の権限がある利用者だけに示す */}
@@ -251,9 +263,6 @@ function BasicsSection(props: ContentProps) {
         <BasicsForm {...props} />
       ) : (
         <div className="flex max-w-[40rem] flex-col gap-6" data-testid="basics-readonly">
-          <p className="text-ui text-muted-foreground" data-testid="basics-readonly-reason">
-            {noEditReason}
-          </p>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-4 @md/page:grid-cols-[12rem_minmax(0,1fr)]">
             {(
               [
@@ -412,7 +421,6 @@ function StandardsSection(props: ContentProps) {
     },
     onVerified: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status)),
   })
-  const reason = editable ? null : noEditReason
   const editAccess = settingAccess({ canView: true, canEdit: editable, unresolved, noPermissionReason: noEditReason })
   return (
     <Section data-setting-section="standards">
@@ -434,7 +442,7 @@ function StandardsSection(props: ContentProps) {
               key={item.key}
               data-setting-id={item.key}
               label={item.label}
-              description={[item.description, reason].filter(Boolean).join(" ")}
+              description={item.description}
               status={editable ? <SettingSaveStatus status={s.statusOf(item.key)} onVerify={() => s.verify(item.key)} data-testid={`standard-${item.key}-status`} /> : undefined}
             >
               {editable ? (

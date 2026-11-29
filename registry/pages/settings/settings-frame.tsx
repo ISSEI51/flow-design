@@ -208,7 +208,12 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
               }}
               header={
                 searchGroups && (
-                  <Button variant="outline" className="w-full justify-start text-muted-foreground" onClick={() => setSearchOpen(true)} data-testid="settings-search-open">
+                  <Button variant="outline" className="w-full justify-start text-muted-foreground" onClick={() => {
+                      selected.current = false
+                      setSearchOpen(true)
+                    }}
+                    data-testid="settings-search-open"
+                  >
                     <Search aria-hidden="true" />
                     設定を検索
                   </Button>
