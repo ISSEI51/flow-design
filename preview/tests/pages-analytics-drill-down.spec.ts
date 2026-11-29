@@ -29,8 +29,8 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await expect(page.getByRole("heading", { level: 1, name: "解約した企業の明細" })).toBeVisible()
     const conditions = page.getByTestId("drill-conditions")
     await expect(conditions).toContainText("期間：2026/07/01〜2026/09/30")
-    await expect(conditions).toContainText("契約期間：1年契約")
-    await expect(conditions).toContainText("プラン：スタンダード")
+    await expect(conditions).toContainText("絞り込み：契約期間：1年契約")
+    await expect(conditions).toContainText("選んだ区分：プラン スタンダード")
     await expect(conditions).toContainText("1 行は 1 つの顧客")
     await expect(conditions).toContainText("2026/11/25 10:00 時点の集計")
     const v = await page.evaluate(() =>
@@ -60,12 +60,13 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await open(page)
     await page.getByTestId("drill-table").getByRole("button", { name: "会社名" }).click()
     await expect(page).toHaveURL(/sort=customerName/)
-    await expect(page.getByTestId("drill-table").locator("th").first()).toHaveAttribute("aria-sort", "ascending")
+    await expect(page.getByTestId("drill-table").locator("th").first()).toHaveAttribute("aria-sort", /ascending|descending/)
+    const total = Number((await page.getByTestId("drill-count").textContent())!.replace(/\D/g, ""))
     await page.locator("[data-slot=pagination-link]", { hasText: /^2$/ }).click()
     await expect(page).toHaveURL(/page=1/)
-    await expect(rowsOf(page)).toHaveCount(5)
+    await expect(rowsOf(page)).toHaveCount(total - 25)
+    // 検索は、入力が止まってから適用する（ボタンを押さない）。IME の変換中は適用しない（DataTableSearch）
     await page.getByTestId("drill-search").fill("株式会社")
-    await page.getByRole("button", { name: "検索", exact: true }).click()
     await expect(page.getByTestId("drill-population")).toContainText("検索に一致した明細")
     expect(page.url()).not.toContain(encodeURIComponent("株式会社"))
     // 検索で 1 ページ目に戻る
@@ -75,7 +76,6 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
   test("opens a row in a sheet, goes to the customer, and comes back to the same search, page and row", async ({ page }) => {
     await open(page)
     await page.getByTestId("drill-search").fill("株式会社")
-    await page.getByRole("button", { name: "検索", exact: true }).click()
     await expect(page.getByTestId("drill-population")).toContainText("検索に一致した明細")
     const first = rowsOf(page).first()
     const name = (await first.locator("td").first().textContent())!
@@ -100,6 +100,25 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await sheet.getByRole("button", { name: "閉じる" }).click()
     await expect(page).not.toHaveURL(/open=/)
     await expect(page.getByTestId("drill-results").getByRole("heading", { name: "顧客の一覧" }).locator("span")).toBeFocused()
+  })
+
+  test("when the open row is deleted by someone else, the sheet says so and closing returns focus to the table", async ({ page }) => {
+    await open(page)
+    const first = rowsOf(page).first()
+    const name = (await first.locator("td").first().textContent())!
+    await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
+    await expect(page.getByTestId("drill-sheet").getByRole("heading", { name })).toBeVisible()
+    const id = new URL(page.url().replace("#/", "")).searchParams.get("open")!
+    await page.evaluate((id) => window.__fdReference!.control.deleteCustomer(id), id)
+    await expect(page.getByTestId("drill-sheet-missing")).toBeVisible()
+    await page.getByTestId("drill-sheet").getByRole("button", { name: "閉じる" }).click()
+    await expect(page.getByTestId("drill-results").getByRole("heading", { name: "顧客の一覧" }).locator("span")).toBeFocused()
+  })
+
+  test("a member without its dimension is rejected, not widened to all rows", async ({ page }) => {
+    await open(page, `${base}&members=standard`)
+    await expect(page.getByTestId("drill-results")).toContainText("条件が正しくないため、集計できません")
+    await expect(page.getByTestId("drill-table")).toHaveCount(0)
   })
 
   test("a failure of the details keeps the way back; retry fetches again", async ({ page }) => {

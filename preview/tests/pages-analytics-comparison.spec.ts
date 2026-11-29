@@ -54,7 +54,11 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
   test("an in-progress period is not compared as a change; an unavailable comparison is kept with its reason", async ({ page }) => {
     await open(page, "?route=analytics.comparison&period=this-month&comparison=previous-month")
     // 今日を含む期間は、集計の途中の値と比較期間の確定した値を比べることになる。増減の代わりに理由を示す
-    await expect(page.getByTestId("comparison-key-revenue")).toContainText("比較できません")
+    await expect(page.getByTestId("comparison-key-revenue")).toContainText("比較できません（公平に比べられない期間）")
+    // 詳しい理由は 1 回だけ示す（開発者向けの文を示さない）
+    await expect(page.getByTestId("comparison-unfair")).toHaveCount(1)
+    await expect(page.getByTestId("comparison-unfair")).toContainText("今日のデータは集計の途中のため")
+    for (const id of ["comparison-summary", "comparison-table", "comparison-periods"]) await expect(page.getByTestId(id)).not.toContainText("渡す")
     // 比較期間が重なる比較（過去 90 日間の前月）は、黙って別の比較に変えない
     await page.locator("[data-slot=analysis-period-select]").click()
     await page.getByRole("option", { name: "過去12か月（先月まで）", exact: true }).click()
@@ -81,7 +85,14 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("comparison-target-revenue")).toHaveText("0円")
     // 設定のない月は「目標が未設定」（0 として扱わない）
     await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq", "revenue", "2026-10", null))
-    await expect(page.getByTestId("comparison-target-revenue")).toHaveText("目標が未設定")
+    await expect(page.getByTestId("comparison-target-revenue")).toHaveText("未設定")
+    // 絞り込んだ値は、組織の全体の目標と比べない
+    await page.getByTestId("analytics-filter-plans-trigger").click()
+    await page.getByTestId("analytics-filter-plans-popover").getByRole("checkbox").first().click()
+    await page.getByTestId("analytics-filter-plans-popover").getByRole("button", { name: "適用する" }).click()
+    await expect(target.getByRole("switch")).toBeDisabled()
+    await expect(target).toContainText("目標は組織の全体の値です")
+    await expect(page.getByTestId("comparison-target-revenue")).toHaveCount(0)
   })
 
   test("the MRR change bridge adds up from the start to the end of the period", async ({ page }) => {

@@ -31,16 +31,17 @@ export async function fetchGroupedBreakdown(
   const rowOf = new Map(current.rows.map((x) => [x.key, x]))
   const { groups, skipped } = groupOther(current.rows, { limit: input.limit ?? 3, key: (x) => x.key, label: (x) => x.label, value: (x) => x.value, aggregate: () => null })
   // 値が欠損した区分：「その他」がある場合は、その集合に含める（明細へ進めるように）。ない場合は、区分のまま「データなし」と示す
-  // （欠損した区分だけで「その他」を作らない）
-  const other = groups.find((g) => g.kind === "other")
-  if (other && other.kind === "other") other.members.push(...skipped.map((x) => x.key))
+  // （欠損した区分だけで「その他」を作らない。Registry の includeSkippedInOther は、この場合も「その他」を作るため使わない）
+  const hasOther = groups.some((g) => g.kind === "other")
+  const skippedKeys = skipped.map((x) => x.key)
   const out: BreakdownGroup[] = []
   for (const g of groups) {
     if (g.kind === "item") {
       out.push({ key: g.key, label: g.label, value: g.value, members: [g.key], other: false, base: rowOf.get(g.key)?.base ?? null, ...(baseline ? { baseline: baselineOf.get(g.key) ?? null } : {}) })
       continue
     }
-    const f = scopeFilters(filters, { [filterKeyOf[dimension]]: g.members } as Partial<Filters>)
+    const members = [...g.members, ...skippedKeys]
+    const f = scopeFilters(filters, { [filterKeyOf[dimension]]: members } as Partial<Filters>)
     let value: number | null = null
     let base: number | null = null
     let baselineValue: number | null = null
@@ -57,8 +58,8 @@ export async function fetchGroupedBreakdown(
       baselineValue = b ? (b.values[metric] ?? null) : null
       base = d && baseMetric ? (d.values[baseMetric] ?? null) : null
     }
-    out.push({ key: g.key, label: g.label, value, members: g.members, other: true, base, ...(baseline ? { baseline: baselineValue } : {}) })
+    out.push({ key: g.key, label: g.label, value, members, other: true, base, ...(baseline ? { baseline: baselineValue } : {}) })
   }
-  if (!other) for (const x of skipped) out.push({ key: x.key, label: x.label, value: null, members: [x.key], other: false, base: x.base, ...(baseline ? { baseline: baselineOf.get(x.key) ?? null } : {}) })
+  if (!hasOther) for (const x of skipped) out.push({ key: x.key, label: x.label, value: null, members: [x.key], other: false, base: x.base, ...(baseline ? { baseline: baselineOf.get(x.key) ?? null } : {}) })
   return { groups: out, meta: current.meta }
 }

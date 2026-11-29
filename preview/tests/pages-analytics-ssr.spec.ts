@@ -46,7 +46,10 @@ test.describe("SSR (Pages analytics)", { tag: "@webkit" }, () => {
     expect(html).toContain("ほかに、閲覧の権限がない 2件があります")
     // 個別のプレビューの枠は、セッションを確かめるまで、保護された情報を描画しない
     expect(html).toContain('data-testid="reference-session-loading"')
-    expect(html).not.toContain('data-testid="overview-summary" data-status="ready"')
+    // 主要な指標の領域は、Registry の固定の画面の 1 つだけ（枠の中の画面は、セッションを確かめるまで描画しない）
+    expect(html.match(/data-testid="overview-summary"/g)).toHaveLength(1)
+    // 欠損（比較期間の値がない）を「データなし」と示す
+    expect(html).toContain("データなし")
     const mod = (await vite.ssrLoadModule("/src/ssr/pages-analytics-fixture.tsx")) as typeof import("../src/ssr/pages-analytics-fixture")
     expect(renderToString(createElement(mod.PagesAnalyticsSsrFixture))).toBe(html)
   })

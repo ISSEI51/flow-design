@@ -11,7 +11,8 @@
 | Analysis Overview | `analytics.overview` | [analysis-overview.md](analysis-overview.md) | `analysis-overview.tsx` | `#/pages-analysis-overview` |
 | Comparison Report | `analytics.comparison` | [comparison-report.md](comparison-report.md) | `comparison-report.tsx` | `#/pages-comparison-report` |
 | Drill-down Detail | `analytics.drill-down` | [drill-down-detail.md](drill-down-detail.md) | `drill-down-detail.tsx` | `#/pages-drill-down-detail` |
-| 共有の部品と型 | — | この資料 | `analytics-parts.tsx` | — |
+| 共有の部品 | — | この資料 | `analytics-parts.tsx`（`"use client"`） | — |
+| 共有の型と表示の関数 | — | この資料 | `analytics-format.ts`（React の部品を含まない。サーバーの側でも使える） | — |
 
 ## 分析の流れ
 
@@ -34,19 +35,21 @@
 
 Page は、hook の結果を props で受け取る。`analysis`（`useAnalysisQuery` の戻り値）、`crossFilter`（`useCrossFilter` の戻り値）、領域の状態（`RegionState`：`useBrowseData` の `status`、`data`、`reload` と、製品が分類した失敗 `failure`、表示中の結果の条件 `staleLabel`）。指標の定義（`AnalyticsMetricSpec`）、絞り込みの項目（`AnalyticsFilterField`）、明細の列（`DetailColumn`）は、製品のデータとして渡す。
 
-### 共有の部品（`analytics-parts.tsx`）
+### 共有の部品（`analytics-parts.tsx`）と、型と表示の関数（`analytics-format.ts`）
 
 | 名前 | 内容 |
 | --- | --- |
-| `AnalyticsConditions` | ページ全体の条件：期間（`AnalysisPeriodFilter`）、比較（`ComparisonSelect`）、よく使う絞り込み（Popover）、その他の条件（Popover と解除できる Chip） |
-| `FilterPopover` | 絞り込みの Popover。開くたびに適用中の条件から始め、「適用」でまとめて反映する（`useFilterDraft`） |
-| `AppliedConditionsText` | 実際に集計した期間、条件、集計済みの時刻 |
-| `TrendChart` | 推移の折れ線（現在、集計の途中の区間、比較期間、目標を線の種類で区別）と、同じ値の表（区間ごとの明細へのリンク） |
-| `BreakdownBars` | 内訳の横棒。行の選択（Cross-filtering）と、明細へのリンク（Drill-down）を別の要素にする |
-| `DetailTable` | 明細の表。並べ替えの見出し（`aria-sort`）、簡易の詳細を開くボタン |
-| `comparisonFor` | 指標の種類に合わせた比較期間（時点の指標は「同じ時点」） |
+| `AnalyticsConditions` | ページ全体の条件：期間（`AnalysisPeriodFilter`）、比較（`ComparisonSelect`）、よく使う絞り込み（Popover）、その他の条件（Popover と解除できる Chip）、条件を外した知らせ（`notice`。`role="status"`） |
+| `FilterPopover` | 絞り込みの Popover。開くたびに適用中の条件から始め、「適用する」でまとめて反映する（`useFilterDraft`）。選べない項目は、フォーカスできる無効のボタンと理由（`aria-describedby`） |
+| `AppliedConditionsText` | 実際に集計した期間、条件、集計済みの時刻（期間を別に示す画面は `showRange={false}`） |
+| `TrendChart` | 推移の折れ線（現在、集計の途中の区間、期間の一部だけを含む区間、比較期間、目標を、線の種類、点、凡例、ラベルで区別）と、同じ値の表（比べられない区間の理由、区間ごとの明細へのリンク）。縦軸は、率と件数は 0 から、時点の値（`zeroBased={false}`）は値の範囲。目盛りは切りのよい値で、文字の幅に合わせて軸の幅を決める |
+| `BreakdownBars` | 内訳の横棒。すべての行の棒の全長をそろえる（明細へのリンクは棒の下）。行の選択（Cross-filtering。`aria-pressed`、補足は `aria-describedby`）と、明細へのリンク（Drill-down）を別の要素にする |
+| `DetailTable` | 明細の表。Registry の Data Table（`DataTable`、`DataTableColumnHeader`、`DataTableRowTrigger`、`DataTablePagination`）を、並べ替えとページ送りを製品が行う方式（manual）で使う |
+| `ValueText` | 値。欠損は `TableNoValue`（「—」と、読み上げの「データなし」） |
 | `useLeaveLink`、`usePageRestore` | 明細へ進む直前の位置の記録（`captureAnalysisPosition`）と、戻ったときの復元（`useAnalysisPositionRestore`） |
-| `RegionState`、`DrillRequest`、`AppliedConditions`、`SeriesPoint`、`BreakdownGroup` | Page の間で共有する型 |
+| `comparisonFor`、`unfairNote`、`UNFAIR_SHORT` | 指標の種類に合わせた比較期間（時点の指標は「同じ時点」）。公平でない比較の理由は、比較の条件の近くに 1 回だけ示し、表と指標には短い文（「公平に比べられない期間」）を添える |
+| `pairFormat`、`niceTicks`、`axisText`、`rangeText`、`filterText`、`conditionsLabel`、`regionError` | 表示の関数（並べる値の表記をそろえる、軸の目盛り、期間と条件の文、領域の失敗） |
+| `RegionState`、`DrillRequest`、`AppliedConditions`、`SeriesPoint`、`BreakdownGroup`、`DetailColumn`、`AnalyticsMetricSpec`、`AnalyticsFilterField` | Page の間で共有する型 |
 
 ## データの契約
 
@@ -55,11 +58,13 @@ Page は、hook の結果を props で受け取る。`analysis`（`useAnalysisQu
 | 値の出所 | すべての値は、模擬のバックエンドの `analytics.values`、`series`、`breakdown`、`bridge`、`details`、`targets` の応答。画面に固定の数値を持たない |
 | 期間と条件 | 表示する期間と条件は、応答の `meta`（実際に集計に使った値）。要求した値ではない |
 | 集計の単位 | 日、週、月、四半期、年。`useAnalysisQuery` に `allowedGranularities: referenceGranularities` を渡す（時間別は提供していない） |
-| 比較の方式 | 時点の指標（MRR、契約企業数）は「同じ時点」（比較期間の最終日）。累積の指標と率は、分析の条件の方式（途中の期間は同じ経過日数、それ以外は暦の期間。`defaultBasis`）。route の `basis` を受け取った場合は、その方式（暦の期間、同じ経過日数、同じ曜日、同じ経過時間） |
+| 比較の方式 | 時点の指標（MRR、契約企業数）は「同じ時点」（比較期間の最終日）。累積の指標と率は、分析の条件の方式（途中の期間は同じ経過日数、それ以外は暦の期間。`defaultBasis`）。route の `basis` は、暦の期間、同じ経過日数、同じ曜日だけを受け付け、最初の値を保って URL に書き続ける（同じ経過時間は、日付の単位のデータでは成り立たないため受け付けない） |
+| 公平でない比較 | 今日を含む期間は、集計の途中の値と比較期間の確定した値を比べることになる。増減を示さず、理由を 1 回だけ示す |
 | 欠損 | `null` は「—」（データなし）。0 と区別する。期間がデータの範囲の外を含む場合は、注意を示す |
-| 「その他」 | 上位 3 件と「その他」（Registry の `groupOther`）。「その他」の値と率の分母は、含まれる区分の集合の条件でサーバーが集計し直す（率と、重なりのある数を足し合わせない）。値が欠損した区分は、「その他」がある場合はその集合に含め、ない場合は区分のまま示す |
+| 「その他」 | 上位 3 件と「その他」（Registry の `groupOther`。1 件だけを「その他」にしない）。「その他」の値と率の分母は、含まれる区分の集合の条件でサーバーが集計し直す（率と、重なりのある数を足し合わせない）。値が欠損した区分は、「その他」がある場合はその集合に含め、ない場合は区分のまま「データなし」と示す（欠損した区分だけで「その他」を作らないため、`includeSkippedInOther` は使わない） |
+| URL から読み取った条件 | この組織のデータにない地域と担当者は外し、外したことを知らせる（黙って広い条件にしない）。明細の `dimension` と `members` の片方だけがある URL は、不正な条件として示す |
 | 明細 | `analytics.details` に、集計に使った指標、期間、条件、選んだ区分（`member`）を渡す。区分が条件と重ならない場合は `conflict`（全件にしない）。閲覧の権限がない行はサーバーが除き、`hiddenCount` で件数を示す（方針が `hide` の場合は `null`） |
-| 権限 | 画面は `analytics.view`。明細と、明細へのリンクは `analytics.view` と `customers.view`。編集のリンクは `customers.edit`。認可の再確認の間は、各領域の値を表示しない |
+| 権限 | 画面は `analytics.view`。明細と、明細へのリンクは `analytics.view` と `customers.view`。編集のリンクは `customers.edit`。認可の再確認の間は、各領域の値を表示しない（「権限がない」とは示さない）。再確認に失敗した場合は「最新の権限を確認できませんでした」と「権限を再確認」を示す |
 | スコープ | 取得したデータのスコープは `referenceDataScopeKey`（認可の版を含む）。集計の文脈（今日、タイムゾーン、選択肢）は `referenceScopeKey`（権限の変更で画面を作り直さない） |
 
 ## 画面の接続（route と統合の接続点）
@@ -73,17 +78,19 @@ Page は、hook の結果を props で受け取る。`analysis`（`useAnalysisQu
 | 統合の接続点 | `preview/src/reference/pages/analytics/analytics-preview.tsx` の `analyticsRoutes`（3 つの route の描画）。Reference Application（08）が、自分の枠の `routes` に加える |
 | Strategic Dashboard からの移動 | `analytics.overview`、`analytics.comparison` は `AnalysisParams` と `metric` を受け取る。Drill-down の `source` に `dashboard.strategic` を受け付け、戻り先の名前は「事業の状況」 |
 
-URL に入れるもの：期間、比較、比較期間、集計単位（手動で選んだ場合）、絞り込み、内訳の区分、指標、表示の方式、目標との比較、明細の並び順とページと開いている明細。URL に入れないもの：明細の検索語（`router.records`）、内訳の選択（Cross-filtering。`router.records`）、スクロールとフォーカス。
+URL に入れるもの：期間、比較、比較期間、比較の方式（受け取った場合）、集計単位（手動で選んだ場合）、絞り込み、内訳の区分、指標、表示の方式、目標との比較、明細の並び順とページと件数と開いている明細。URL に入れないもの：明細の検索語（`router.records`）、内訳の選択（Cross-filtering。`router.records`）、スクロールとフォーカス。
+
+内訳の選択は、利用者が決めた条件（解決した期間、比較、絞り込み）、組織、内訳の区分が変わったら解除する。集計済みの時刻とデータの版は含めない（時計が進んだだけで解除しない）。
 
 ## 検品
 
 | ファイル | 内容 |
 | --- | --- |
-| `preview/tests/pages-analytics-logic.spec.ts` | route の条件と分析の条件の変換、明細の移動先の往復、時点の指標の比較期間、「その他」の再集計、明細と集計の整合、区分の衝突（Node.js。desktop だけ） |
-| `preview/tests/pages-analytics-overview.spec.ts` | 主要な指標と明細の件数を模擬のバックエンドと照合、条件の分離と URL、Cross-filtering の適用範囲、Drill-down と戻ったときの復元、「その他」の明細、A → B → A、独立した領域の失敗と再試行、権限（閲覧できない明細の件数、件数を示さない方針、明細の権限の喪失、画面の権限の喪失） |
-| `preview/tests/pages-analytics-comparison.spec.ts` | 実際の期間と比較の方式、値の照合、公平でない比較、使えなくなった比較を変えないこと、目標（1 か月だけ、0、未設定）、MRR の増減の内訳、比較期間の明細と戻ったときのフォーカス |
-| `preview/tests/pages-analytics-drill-down.spec.ts` | 見出しの条件と件数、率の明細と母集団、衝突と不正な区分、URL の条件と検索語、Sheet から顧客の詳細へ進み戻ったときの復元、見つからない明細とフォーカス、取得の失敗と再試行 |
-| `preview/tests/pages-analytics-ssr.spec.ts` | 3 つの Page の SSR と Hydration（固定の props）、個別のプレビューの枠の最初の描画 |
+| `preview/tests/pages-analytics-logic.spec.ts` | route の条件と分析の条件の変換、明細の移動先の往復、時点の指標の比較期間、「その他」の再集計、明細と集計の整合、区分の衝突、週の始まりと会計年度の区間、期間の境界で切られた区間の合計、時間別の区間の拒否（Node.js。desktop だけ） |
+| `preview/tests/pages-analytics-overview.spec.ts` | 主要な指標と明細の件数を模擬のバックエンドと照合、条件の分離と URL、Cross-filtering の適用範囲、Drill-down と戻ったときの復元（フォーカスとスクロール）、「その他」の明細、A → B → A（データを変え、古い応答を後から解放）、独立した領域の失敗と再試行、権限（閲覧できない明細の件数、件数を示さない方針、明細の権限の喪失、画面の権限の喪失、再確認の間と再確認の失敗）、URL の条件を外した知らせと比較の方式の維持、公平でない比較の理由、範囲の外の期間、キーボードでの内訳の選択と解除 |
+| `preview/tests/pages-analytics-comparison.spec.ts` | 実際の期間と比較の方式、値の照合、公平でない比較（理由は 1 回）、使えなくなった比較を変えないこと、目標（1 か月だけ、0、未設定、絞り込みの間は選べない）、MRR の増減の内訳、比較期間の明細と戻ったときのフォーカス |
+| `preview/tests/pages-analytics-drill-down.spec.ts` | 見出しの条件と件数、率の明細と母集団、衝突と不正な区分、区分の指定が不完全な URL、URL の条件と検索語（入力が止まってから適用）、Sheet から顧客の詳細へ進み戻ったときの復元、見つからない明細と削除された明細とフォーカス、取得の失敗と再試行 |
+| `preview/tests/pages-analytics-ssr.spec.ts` | 3 つの Page の SSR と Hydration（固定の props）、個別のプレビューの枠の最初の描画（保護された領域を描画しない） |
 | `preview/tests/pages-analytics-screenshots.spec.ts` | スクリーンショット（Desktop 1280・1440・320、Pixel 7、WebKit デスクトップ・iPhone 15）。横スクロールがないことも確かめる |
 
 ```sh
@@ -100,12 +107,41 @@ PREVIEW_TEST_PORT=5483 npx playwright test -c preview/playwright.config.ts tests
 | 内訳の選択の適用先 | 推移と明細。主要な指標には適用しない（その旨を示す） | 主要な指標の連動は製品の選択（Data Analysis の確定した仕様）。全体の値と、選んだ区分の値を取り違えないため |
 | 内訳の「その他」 | 上位 3 件と「その他」。「その他」は Cross-filtering の選択にしない | 担当者と地域で、実際の区分の集合を明細へ渡す例を示す。「その他」は複数の区分の集合のため、1 つの値の選択（`CrossFilterSelection`）で表せない |
 | 時系列の比較期間 | 時点の指標も、分析の条件の比較期間の区間（区間の最終日の値）と対応付ける。主要な差と詳細表は「同じ時点」 | 時系列は区間ごとの推移を比べ、主要な差は 1 つの時点を比べるため |
-| 目標 | 1 か月の全体の期間だけ（終わった月）。比較の対象とは別のスイッチ | 模擬のデータの目標は月ごと（売上、月末の MRR、解約率の上限）。四半期の解約率と月の上限を比べない |
+| 目標 | 1 か月の全体の期間だけ（終わった月）、絞り込みのない場合だけ。比較の対象とは別のスイッチ | 模擬のデータの目標は、組織の全体の月ごとの値（売上、月末の MRR、解約率の上限）。四半期の解約率と月の上限を比べない。絞り込んだ値と組織の全体の目標を比べない |
+| Comparison Report の指標 | MRR、契約企業数、売上、解約した企業、解約率の 5 個 | 主要な差を 1 行に収め、3〜5 個の目安に合わせる |
+| 明細の検索 | Registry の `DataTableSearch`（IME の変換中は適用しない）。入力が 300ms 止まったら適用する | search-and-filter.md の確定した仕様 |
+| 明細の表の列の順 | 会社名、金額、日付、プラン、契約期間、地域、担当者 | 狭い画面でも、指標に関わる金額と日付が先に見える |
 | 目標の線 | 時系列では MRR（月末の目標）だけに引く | 日別の売上や週の解約率と、月の目標を同じ軸で比べると誤認させる |
 | 増減の内訳 | MRR を選んだ場合だけ、表で示す（Waterfall のグラフにしない） | 担当の指示書（Waterfall は資料の選択肢だけ） |
 | 地域と担当者の選択肢 | `analytics.breakdown` の区分（この組織のデータに含まれる値）から作る | 分析の権限だけの利用者も選べる。メンバーの一覧（`members.view`）と顧客の担当者（`customers.view`）の権限に依存しない |
 | 明細から業務の画面へ進むとき | 開いている明細（`open`）を閉じてから移る | 戻ったときに、Sheet ではなく表の行のボタンへフォーカスを戻す（Sheet が開く処理と、位置の復元が重ならない） |
 | 縦軸 | 率と件数は 0 から。金額（MRR など）は値の範囲 | 0 からにすると MRR の変化が見えない。値の範囲は軸の目盛りで示す |
+
+## 独立レビューの記録
+
+実装に関与していないレビュー担当（3 つの観点。サブエージェント）が、差分と仕様の場所だけを受け取って確かめた。
+
+### 1 回目（対象：`82545a4..5ea716a`）
+
+| 観点 | Critical | High | Medium | Low |
+| --- | --- | --- | --- | --- |
+| A：安全性、状態、データの整合 | 0 | 0 | 5 | 4 |
+| B：UI/UX、アクセシビリティ | 0 | 3 | 12 | 11 |
+| C：Registry との責務の分離、再利用、検品 | 0 | 2 | 7 | 9 |
+
+High（5 件。すべて修正した）：
+
+| ID | 指摘 | 対応 |
+| --- | --- | --- |
+| B-H1 | Comparison の MRR の推移の縦軸が 0 から始まり、線が重なり、軸の文字が欠ける | 時点の指標は値の範囲の軸。切りのよい目盛り。軸の幅を文字から決める。目標の線を説明の文に加えた |
+| B-H2 | 内訳の棒の全長が、右のリンクの文字の長さで行ごとに違う | リンクを棒の下に置き、全長をそろえた |
+| B-H3 | 「比較できません」の長い理由（開発者向けの文）が、表と指標のすべてに出る | 理由は比較の条件の近くに 1 回だけ（自分の文）。表と指標には短い文。Registry の文は報告 |
+| C-R01 | URL の不正な条件を外したことを、画面に知らせていない | `notice` を `AnalyticsConditions` の `role="status"` に示す。検品を追加 |
+| C-R02 | 明細の表、並べ替え、検索、ページ送りを、Data Table を使わずに作り直している | `DataTable`、`DataTableColumnHeader`、`DataTableRowTrigger`、`DataTablePagination`、`DataTableSearch` に置き換えた。検索は入力が 300ms 止まったら適用 |
+
+Medium（24 件）：A-F1（再確認の間に「権限がない」と示す）、A-F2（再確認の失敗で読み込み中のまま）、A-F3（比較の方式が URL から消える）、A-F4（C-R01 と同じ）、A-F5（絞り込んだ値と組織の目標を比べる）、B-M2〜M12（条件の文、見出しの重複、比較へのリンクの位置、部分の区間、再取得の間の集計単位、解除の後のフォーカス、件数の読み上げ、行のボタンの補足、同じ名前のリンク、表の列の順、検索の文言）、C-R03〜R09（固定の文言と値、軸の表記、比べられない区間、同じ経過時間、A → B → A の検品の強さ、SSR の照合、欠けている検品）を修正した。B-M1（`AnalysisRegion` の狭い画面の余白）は Registry の Pattern の挙動のため、Orchestrator に報告し、未対応の事項に記録した。
+
+Low（24 件）：A-F6〜F9、B-L1〜L11、C-R10〜R18 のうち、表記の揺れ、目盛り、並び順の名前、Comparison の指標の数、スイッチの名前、「適用する」、無効の理由の関連付け、衝突の文、繰り返しの文、`TableNoValue` の再利用、`"use client"` のない関数のファイル、`groupOther` の戻り値を書き換えない、分母の取得の失敗、リンクの名前、取得した時刻（型から外した）、固定の件数の照合、`leave` の 2 回の呼び出しを修正した。C-R17（狭い画面の絞り込みの Popover）は未対応の事項に記録した。B-L11 のうち、狭い画面の操作の大きさ（`size="sm"`）は、Registry の Analysis Filters の部品（`AnalysisPeriodFilter`、`GranularitySelect`）と同じ大きさにそろえるため、変えていない。
 
 ## 未対応の事項
 
@@ -115,3 +151,7 @@ PREVIEW_TEST_PORT=5483 npx playwright test -c preview/playwright.config.ts tests
 | 予測の値 | 模擬のバックエンドが予測を提供しないため、示さない（Page は予測を作らない） |
 | 時間別の集計 | 提供していない（共通の契約 16 章） |
 | 実機、スクリーンリーダー、実際のルーター | 未検証（公開前、Registry & Gallery で確かめる） |
+| 狭い画面の絞り込み | Popover のまま（search-and-filter.md は、モバイルでは Sheet か Drawer を求める）。Popover を開いた状態の幅 320px の表示は、確かめていない。Sheet への切り替えは、Integration Review（08）で横断して判断する |
+| Registry の文言（報告） | `comparisonRange` の理由の文「（集計済みの時刻を渡すと、同じ経過時間で比べられます）」は、開発者向けの文で、`ComparisonSelect` が画面に示す。Analytics の画面は自分の文で理由を示すが、`ComparisonSelect` の文は Registry の変更が必要（Orchestrator に報告） |
+| Registry の余白（報告） | `AnalysisRegion` は、更新中の表示の場所を見出しの右に常に確保するため、狭い画面で、領域の操作の位置がずれ、操作のない領域の見出しの下に 1 行の空白ができる（Orchestrator に報告） |
+| 夏時間 | 模擬の組織は日本時間で、夏時間がない。夏時間の区間は Registry（Data Analysis）の検品で確かめている |

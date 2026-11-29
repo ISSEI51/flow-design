@@ -40,11 +40,12 @@ function Pages() {
         title="解約の分析"
         crossFilter={cross}
         summary={{ status: "ready", data: { applied, values: { rate: 0.012, count: 7 }, baseline: { rate: 0.02, count: null }, comparisons: { default: cmp, point: cmp } }, reload: () => {} }}
-        trend={{ status: "ready", data: { applied, metric: "rate", points: [{ key: "2026-10-01", label: "10/1", fullLabel: "2026/10/01の週", from: "2026-10-01", to: "2026-10-04", status: "complete", partial: true, value: 0.004 }] }, reload: () => {} }}
+        trend={{ status: "ready", data: { applied, metric: "rate", granularity: "week", points: [{ key: "2026-10-01", label: "10/1", fullLabel: "2026/10/01の週", from: "2026-10-01", to: "2026-10-04", status: "complete", partial: true, value: 0.004 }] }, reload: () => {} }}
         breakdown={failed()}
         details={loading()}
         detailColumns={[{ id: "name", header: "会社名", cell: (r: Row) => r.name }]}
         detailRowKey={(r) => r.key}
+        detailOrder="解約日の新しい順"
       />
       <ComparisonReport<"rate" | "count", F, "plan">
         {...common}
@@ -64,9 +65,9 @@ function Pages() {
         columns={[{ id: "name", header: "会社名", cell: (r: Row) => r.name, sortKey: "name" }]}
         rowKey={(r) => r.key}
         rowName={(r) => r.name}
-        search={{ value: "", onChange: () => {} }}
+        search={{ value: "", onChange: () => {}, label: "会社名で検索", placeholder: "会社名で検索" }}
         sort={{ key: null, desc: false, onChange: () => {} }}
-        page={{ index: 0, size: 25, onChange: () => {}, onSizeChange: () => {} }}
+        page={{ index: 0, size: 25, sizeOptions: [25, 50], onChange: () => {} }}
         open={{ key: null, onOpen: () => {}, onClose: () => {} }}
         renderDetail={() => null}
       />

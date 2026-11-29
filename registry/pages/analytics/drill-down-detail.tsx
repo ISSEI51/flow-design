@@ -1,12 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { Search } from "lucide-react"
+import type { RowData } from "@tanstack/react-table"
 
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { PaginationControls } from "@/components/ui/pagination"
+import { DataTableSearch } from "@/components/ui/data-table"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { DataRegionError } from "@/patterns/data-states"
 import { AnalysisRegion } from "@/patterns/analysis-region"
@@ -61,7 +60,7 @@ type DrillDownResult<R> = {
   conflict: boolean
 }
 
-type DrillDownDetailProps<R, S extends string, F extends AnalyticsFilterValues> = {
+type DrillDownDetailProps<R extends RowData, S extends string, F extends AnalyticsFilterValues> = {
   metric: AnalyticsMetricSpec
   /** 実際に集計した期間と条件（引き継いだ値）。member は選んだ内訳の区分（「その他」は、含まれる区分をすべて示す） */
   conditions: { range: { from: string; to: string }; filters: F; member: { dimensionLabel: string; labels: string[] } | null }
@@ -75,9 +74,13 @@ type DrillDownDetailProps<R, S extends string, F extends AnalyticsFilterValues> 
   columns: readonly DetailColumn<R, S>[]
   rowKey: (row: R) => string
   rowName: (row: R) => string
-  search: { value: string; onChange: (value: string) => void }
+  /**
+   * 検索。label と placeholder は、検索の対象に合わせて製品が決める（「会社名で検索」）。
+   * onChange は入力のたびに呼ばれる（IME の変換中は呼ばない。DataTableSearch）。取得までの待ち時間は製品が決める
+   */
+  search: { value: string; onChange: (value: string) => void; label: string; placeholder: string }
   sort: { key: S | null; desc: boolean; onChange: (key: S | null, desc: boolean) => void }
-  page: { index: number; size: number; onChange: (index: number) => void; onSizeChange: (size: number, index: number) => void }
+  page: { index: number; size: number; sizeOptions: readonly number[]; onChange: (index: number, size: number) => void }
   /** 開いている明細（簡易の詳細）。製品が URL などに保持する */
   open: { key: string | null; onOpen: (key: string) => void; onClose: () => void }
   /** 簡易の詳細の内容と、業務の画面への移動（顧客の詳細、編集）。移動の直前に leave を通す */
@@ -88,7 +91,7 @@ type DrillDownDetailProps<R, S extends string, F extends AnalyticsFilterValues> 
   scrollElement?: () => HTMLElement | null
 }
 
-function DrillDownDetail<R, S extends string, F extends AnalyticsFilterValues>({
+function DrillDownDetail<R extends RowData, S extends string, F extends AnalyticsFilterValues>({
   metric,
   conditions,
   filterFields,
@@ -117,21 +120,13 @@ function DrillDownDetail<R, S extends string, F extends AnalyticsFilterValues>({
   // 簡易の詳細から業務の画面へ進む場合は、操作元を表の行のボタンにする（戻ったときに、その行へフォーカスを戻す）
   const leaveFromSheet = (key: string) => (link: LinkProps): LinkProps => leaveLink(link, () => root.current?.querySelector(`[data-drill-origin="row:${CSS.escape(key)}"]`) ?? null)
 
-
   const data = result.data
   const rows = data?.rows ?? []
   const openRow = open.key ? (rows.find((r) => rowKey(r) === open.key) ?? null) : null
   const neighbors = getRecordNeighbors({ ids: rows.map(rowKey), activeId: open.key, offset: (data?.pageIndex ?? 0) * page.size, total: data?.total ?? null })
   const filters = filterText(conditions.filters, filterFields)
-  const member = conditions.member ? `${conditions.member.dimensionLabel}：${conditions.member.labels.join("、")}` : null
+  const member = conditions.member ? `${conditions.member.dimensionLabel} ${conditions.member.labels.join("、")}` : null
 
-  const [draft, setDraft] = React.useState(search.value)
-  const [seen, setSeen] = React.useState(search.value)
-  if (seen !== search.value) {
-    setSeen(search.value)
-    setDraft(search.value)
-  }
-  const searchId = React.useId()
 
   // 閉じた後のフォーカス：開いた行のボタン。行がない場合（条件や検索に一致しなくなった、URL から開いた）は、表の見出し
   const lastOpen = React.useRef<string | null>(null)
@@ -176,8 +171,9 @@ function DrillDownDetail<R, S extends string, F extends AnalyticsFilterValues>({
             <PageHeaderDescription className="flex flex-col gap-1" data-testid="drill-conditions">
               <span className="flex flex-wrap gap-x-4 gap-y-1">
                 <span className="tabular-nums">期間：{rangeText(conditions.range)}</span>
-                <span>{filters ?? "絞り込みなし"}</span>
-                {member && <span className="font-medium text-foreground">{member}</span>}
+                {/* 分析の画面の絞り込みと、内訳で選んだ区分を分けて示す */}
+                {(filters || !member) && <span>{filters ? `絞り込み：${filters}` : "絞り込みなし"}</span>}
+                {member && <span className="font-medium text-foreground">選んだ区分：{member}</span>}
               </span>
               <span className="flex flex-wrap gap-x-4 gap-y-1 text-caption">
                 <span>1 行は 1 つの{metric.detailUnit}</span>
@@ -198,73 +194,35 @@ function DrillDownDetail<R, S extends string, F extends AnalyticsFilterValues>({
           {data?.conflict ? (
             <DataRegionError
               variant="warning"
-              title="選んだ区分は、分析の条件と重なりません"
-              description="対象がないため、明細はありません。条件を外して、すべての明細を表示することはしません。分析の画面で、条件か区分を選び直してください。"
+              title="選んだ区分は、分析の絞り込みと重なりません"
+              description="対象がないため、明細はありません。分析の画面で、絞り込みか区分を選び直してください。"
               data-testid="drill-conflict"
             />
           ) : (
             data && (
               <div className="flex min-w-0 flex-col gap-4">
                 <Population metric={metric} data={data} range={conditions.range} searching={search.value !== ""} />
-                <form
-                  role="search"
-                  className="flex max-w-xl flex-wrap items-end gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    search.onChange(draft.trim())
-                  }}
-                >
-                  <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-1">
-                    <label htmlFor={searchId} className="text-caption text-muted-foreground">
-                      会社名で検索
-                    </label>
-                    <Input id={searchId} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="会社名" data-testid="drill-search" />
-                  </div>
-                  <Button type="submit" variant="secondary" className="h-control">
-                    <Search aria-hidden="true" />
-                    検索
-                  </Button>
-                  {search.value && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="h-control"
-                      onClick={() => {
-                        setDraft("")
-                        search.onChange("")
-                      }}
-                    >
-                      検索を解除
-                    </Button>
-                  )}
-                </form>
+                <div role="search" aria-label="明細の検索" className="max-w-xl">
+                  <DataTableSearch value={search.value} onValueChange={search.onChange} label={search.label} placeholder={search.placeholder} data-testid="drill-search" />
+                </div>
                 {rows.length === 0 ? (
                   <p className="text-ui text-muted-foreground" data-testid="drill-empty">
                     {search.value ? `「${search.value}」に一致する明細はありません。` : "この条件で表示できる明細はありません。"}
                   </p>
                 ) : (
-                  <>
-                    <DetailTable
-                      rows={rows}
-                      columns={columns}
-                      rowKey={rowKey}
-                      caption={`${metric.label}の明細`}
-                      onOpen={(r) => open.onOpen(rowKey(r))}
-                      openLabel={(r) => `${rowName(r)}の詳細を開く`}
-                      activeKey={open.key}
-                      sort={sort}
-                      testId="drill-table"
-                    />
-                    <PaginationControls
-                      page={data.pageIndex + 1}
-                      pageSize={page.size}
-                      totalCount={data.total}
-                      onPageChange={(p) => page.onChange(p - 1)}
-                      onPageSizeChange={(size, p) => page.onSizeChange(size, p - 1)}
-                      pageSizeOptions={[25, 50, 100]}
-                      disabled={result.status !== "ready"}
-                    />
-                  </>
+                  <DetailTable
+                    rows={rows}
+                    columns={columns}
+                    rowKey={rowKey}
+                    caption={`${metric.label}の明細`}
+                    status={result.status === "refreshing" ? "refreshing" : "ready"}
+                    onOpen={(r) => open.onOpen(rowKey(r))}
+                    openLabel={(r) => `${rowName(r)}の詳細を開く`}
+                    activeKey={open.key}
+                    sort={sort}
+                    page={{ index: data.pageIndex, size: page.size, total: data.total, sizeOptions: page.sizeOptions, onChange: page.onChange }}
+                    testId="drill-table"
+                  />
                 )}
               </div>
             )
@@ -315,8 +273,9 @@ function Population<R>({ metric, data, range, searching }: { metric: AnalyticsMe
   return (
     <div className="flex flex-col gap-1" data-testid="drill-population">
       <p className="text-body">
-        <span className="font-semibold tabular-nums" data-testid="drill-count">
-          {data.total.toLocaleString("ja-JP")}件
+        {/* 検索とページ送りの後に、件数を読み上げる */}
+        <span className="font-semibold tabular-nums" aria-live="polite" data-testid="drill-count">
+          {`${data.total.toLocaleString("ja-JP")}件`}
         </span>
         {searching && <span className="text-muted-foreground">（検索に一致した明細）</span>}
       </p>

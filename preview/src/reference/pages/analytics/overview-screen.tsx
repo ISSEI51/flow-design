@@ -20,7 +20,7 @@ import {
 } from "../.."
 import type { ReferencePageContext } from "../../adapter"
 import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase } from "./analytics-base"
-import { comparisonBasisFrom, dimensionOptions, drillDestination, filterFields, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
+import { comparisonBasisFrom, comparisonMetricIds, dimensionOptions, drillDestination, filterFields, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
 import { fetchGroupedBreakdown, filterKeyOf } from "./breakdown-groups"
 import { detailColumnsFor, detailSortFor } from "./detail-columns"
 
@@ -63,13 +63,15 @@ function OverviewLoaded({
   const metric: MetricId = params.metric && overviewMetricIds.includes(params.metric) ? params.metric : overviewMetricIds[0]
   const dimension: MetricDimension = params.dimension ?? "plan"
   const view = params.view ?? "chart"
-  const extras = { metric, dimension, view }
+  // 比較の方式（route の basis）は、最初の値を保ち、URL にも書き続ける（条件の変更で、黙って既定の方式に戻さない）
+  const [basis] = useState(() => comparisonBasisFrom(params.basis))
+  const extras = { metric, dimension, view, basis }
   const analysis = useAnalysisQuery<Filters>({
     defaultQuery: { period: { kind: "relative", id: "last-quarter" }, comparison: "previous-year", filters: defaultMetricFilters },
     initialQuery: initial.query,
     context: base.period,
     allowedGranularities: referenceGranularities,
-    comparisonBasis: comparisonBasisFrom(params.basis),
+    comparisonBasis: basis,
     onQueryChange: (q) => router.replaceParams(destination("analytics.overview", paramsFromQuery(q, extras))),
   })
   const setExtras = (patch: Partial<typeof extras>) => router.replaceParams(destination("analytics.overview", paramsFromQuery(analysis.query, { ...extras, ...patch })))
@@ -80,8 +82,10 @@ function OverviewLoaded({
   const version = base.context.dataVersion
   const key = analysis.key === null ? null : JSON.stringify([analysis.key, version])
 
-  // 内訳の選択。分析の条件、組織、内訳の区分が変わったら解除する（戻ったときも、同じ条件の場合だけ復元する）
-  const cross = useCrossFilter({ resetKey: JSON.stringify([scopeKey, analysis.key, dimension]), initialSelection: record?.cross ?? null })
+  // 内訳の選択。利用者が決めた条件（解決した期間、比較、絞り込み）、組織、内訳の区分が変わったら解除する。
+  // 集計済みの時刻とデータの版は含めない（時計が進んだだけで、選択を解除しない）。戻ったときも、同じ条件の場合だけ復元する
+  const resolved = range ? day(range) : null
+  const cross = useCrossFilter({ resetKey: JSON.stringify([scopeKey, resolved, analysis.query.comparison, analysis.query.comparisonCustom, filters, dimension]), initialSelection: record?.cross ?? null })
   const narrowed = (region: string) => {
     const sel = cross.forRegion(region)
     if (!sel) return { status: "ready" as const, filters }
@@ -93,7 +97,7 @@ function OverviewLoaded({
   const pointCmp = comparisonFor("point", analysis, base.period)
 
   // ---------------------------------------------------------------- 主要な指標
-  const summary = useBrowseData<string | null, OverviewSummaryData<MetricId, Filters> & { asOf: number; fetchedAt: number }>({
+  const summary = useBrowseData<string | null, OverviewSummaryData<MetricId, Filters> & { asOf: number }>({
     query: key,
     scopeKey: dataScope,
     enabled: key !== null && range !== null,
@@ -105,17 +109,16 @@ function OverviewLoaded({
         backend.api.analytics.values(scope, { metrics: ids, range: r, filters }, { signal }),
         cmp.status === "ready" ? backend.api.analytics.values(scope, { metrics: metrics.filter((m) => m.kind !== "point").map((m) => m.id), range: day(cmp.range), filters }, { signal }) : null,
         pointCmp.status === "ready" ? backend.api.analytics.values(scope, { metrics: metrics.filter((m) => m.kind === "point").map((m) => m.id), range: day(pointCmp.range), filters }, { signal }) : null,
-        // 率の分母（期間の初日の前日の契約企業数）
-        backend.api.analytics.values(scope, { metrics: ["active-customers"], range: { from: addDays(r.from, -1), to: addDays(r.from, -1) }, filters }, { signal }).catch(() => null),
+        // 率の分母（期間の初日の前日の契約企業数）。取得に失敗したら、領域の失敗にする（黙って「—」にしない）
+        backend.api.analytics.values(scope, { metrics: ["active-customers"], range: { from: addDays(r.from, -1), to: addDays(r.from, -1) }, filters }, { signal }),
       ])
       return {
         applied: { range: current.meta.range, filters: current.meta.filters },
         values: current.values,
         baseline: baseline || pointBaseline ? { ...(baseline?.values ?? {}), ...(pointBaseline?.values ?? {}) } : null,
-        bases: { "customer-churn-rate": bases?.values["active-customers"] ?? null },
+        bases: { "customer-churn-rate": bases.values["active-customers"] ?? null },
         comparisons: { default: cmp, point: pointCmp },
         asOf: current.meta.asOf,
-        fetchedAt: current.meta.fetchedAt,
       }
     },
   })
@@ -133,6 +136,7 @@ function OverviewLoaded({
       return {
         applied: { range: res.meta.range, filters: res.meta.filters },
         metric,
+        granularity: analysis.granularity,
         points: buckets.map((b) => ({ key: b.key, label: b.label, fullLabel: b.fullLabel, ...day(b), status: b.status, partial: b.partial, value: byKey.get(b.key) ?? null })),
       }
     },
@@ -152,6 +156,7 @@ function OverviewLoaded({
   })
 
   // ---------------------------------------------------------------- 明細（上位。明細の閲覧の権限が必要）
+  // 明細の権限。認可の再確認の間は「権限がない」と示さず、ほかの領域と同じく読み込み中にする（下の detailsRegion）
   const canDrill = can(access, ["analytics.view", "customers.view"])
   const detailKey = key === null || detailScope.status !== "ready" || !canDrill ? null : JSON.stringify([key, metric, detailScope.filters])
   const details = useBrowseData<string | null, OverviewDetailsData<MetricId, Filters, DetailRow>>({
@@ -166,8 +171,13 @@ function OverviewLoaded({
 
   const label = (extra: string[] = []) => (d: { applied: { range: { from: string; to: string } | null; filters: Filters } } | undefined) => conditionsLabel(d?.applied, fields, extra)
   const noTarget = { title: "選んだ区分は、ページ全体の条件と重なりません", description: "対象がないため、集計していません。内訳の選択を解除してください。", retry: false }
-  const trendRegion = trendScope.status === "conflict" ? staticRegion<OverviewTrendData<MetricId, Filters>>({ kind: "error", failure: noTarget }) : toRegion(trend, "推移を取得できませんでした", label([granularityLabels[analysis.granularity]]), verifying)
-  const detailsRegion = !canDrill
+  const trendRegion =
+    trendScope.status === "conflict"
+      ? staticRegion<OverviewTrendData<MetricId, Filters>>({ kind: "error", failure: noTarget })
+      : toRegion(trend, "推移を取得できませんでした", (d) => conditionsLabel(d?.applied, fields, d ? [granularityLabels[d.granularity]] : []), verifying)
+  const detailsRegion = verifying
+    ? toRegion(details, "明細を取得できませんでした", label(), true)
+    : !canDrill
     ? staticRegion<OverviewDetailsData<MetricId, Filters, DetailRow>>({ kind: "error", failure: { title: "明細を表示する権限がありません", description: "集計の値は表示しています。明細が必要な場合は、組織の管理者に顧客の閲覧の権限を依頼してください。", retry: false } })
     : detailScope.status === "conflict"
       ? staticRegion<OverviewDetailsData<MetricId, Filters, DetailRow>>({ kind: "error", failure: noTarget })
@@ -199,9 +209,12 @@ function OverviewLoaded({
       details={detailsRegion}
       detailColumns={columns}
       detailRowKey={(r) => r.key}
-      freshness={!verifying && summary.data ? { asOf: summary.data.asOf, fetchedAt: summary.data.fetchedAt, timeZone: base.context.timeZone } : null}
+      // 集計の時点は、現在の条件の結果を表示している間だけ示す（前の条件の結果の時点を残さない）
+      freshness={!verifying && summary.isCurrent && summary.data ? { asOf: summary.data.asOf, timeZone: base.context.timeZone } : null}
+      detailOrder={detailSortFor(metric).key === "amount" ? `${detailColumnsFor(metric).find((c) => c.id === "amount")!.header}の大きい順` : `${detailColumnsFor(metric).find((c) => c.id === "date")!.header}の新しい順`}
+      notice={initial.notice}
       drillLink={(request) => (canDrill ? router.linkProps(drillDestination(request, "analytics.overview")) : null)}
-      comparisonLink={router.linkProps(siblingDestination("analytics.comparison", analysis.query, range ? day(range) : null, { metric: metricSpec(metric).id, dimension }))}
+      comparisonLink={router.linkProps(siblingDestination("analytics.comparison", analysis.query, range ? day(range) : null, { metric: comparisonMetricIds.includes(metric) ? metric : undefined, dimension, basis }))}
       restore={record?.position ?? null}
       onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position, cross: cross.snapshot })}
     />

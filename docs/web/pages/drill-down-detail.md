@@ -26,23 +26,24 @@
 - 「その他」から進んだ場合は、含まれる区分の集合（`members`）で絞り込み、見出しに区分をすべて示す。
 - 引き継いだ条件と区分が重ならない場合は、全件の明細にせず、対象がないことを示す。
 - 不正な条件（この組織にない担当者など）は、サーバーが 422 で拒否する。再試行を置かず、元の分析へ戻る操作を残す。
+- 区分の名前（`dimension`）と区分の値（`members`）の片方だけがある URL は、不正な条件として示す（区分なしの全件にしない）。
 
 ## 構成
 
 | 順 | 部分 | 内容 |
 | --- | --- | --- |
 | 1 | Breadcrumb | 元の分析の画面 › 指標の明細（分析の階層だけ。条件は繰り返さない） |
-| 2 | 見出し | 元の指標の名前と定義、実際の期間、絞り込み、選んだ区分、1 行が表す単位（契約、顧客）、集計の時刻 |
+| 2 | 見出し | 元の指標の名前と定義、実際の期間、分析の画面の絞り込み（「絞り込み：」）と内訳で選んだ区分（「選んだ区分：」）を分けて、1 行が表す単位（契約、顧客）、集計の時刻 |
 | 3 | 件数と母集団 | 明細の件数。率の指標は分母と、明細が分子であること。時点の指標は最終日の値であること。閲覧の権限がない件数（方針で示さない場合は「権限がある明細だけ」） |
-| 4 | 検索 | 会社名。「検索」で適用する。検索語は URL に入れない |
-| 5 | 表 | 並べ替えの見出し（`aria-sort`）、会社名のボタンで簡易の詳細、ページ送りと表示件数 |
+| 4 | 検索 | Registry の `DataTableSearch`（IME の変換中は適用しない）。名前と対象は製品が渡す（`search.label`）。入力が 300ms 止まったら適用する（製品）。検索語は URL に入れない |
+| 5 | 表 | Registry の Data Table。並べ替えの見出し（`DataTableColumnHeader`。`aria-sort` と読み上げ）、会社名のボタン（`DataTableRowTrigger`）と行で簡易の詳細、ページ送りと表示件数（`DataTablePagination`。件数の選択肢は製品が渡す）。件数は `aria-live` で読み上げる |
 | 6 | 簡易の詳細 | 非モーダルの Sheet（狭い画面では画面の幅）。項目、前後の明細、顧客の詳細と編集へのリンク |
 
 最大幅は 1440px（`wide`）。表が中心の画面だが、分析の画面と同じ幅にし、移動の前後で表の幅を変えない。
 
 ## 依存する Components と Patterns
 
-Components：Breadcrumb、Table、Input、Button、Pagination（`PaginationControls`）、Sheet。Patterns：Page Layout、Page Header、Analysis Region、Metric Overview（`MetricDefinition`）、Drill-down（`DrillDownLink`、位置の記録と復元）、List & Detail（`getRecordNeighbors`）、Data States。
+Components：Breadcrumb、Data Table（`DataTable`、`DataTableSearch`、`DataTableColumnHeader`、`DataTableRowTrigger`、`DataTablePagination`）、Button、Sheet。Patterns：Page Layout、Page Header、Analysis Region、Metric Overview（`MetricDefinition`）、Drill-down（`DrillDownLink`、位置の記録と復元）、List & Detail（`getRecordNeighbors`）、Data States。
 
 ## 状態
 

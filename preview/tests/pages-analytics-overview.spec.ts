@@ -56,6 +56,9 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     // 明細の件数は、指標の「解約した企業」と同じ集計から求める
     await expect(page.getByTestId("overview-details")).toHaveAttribute("data-status", "ready")
     await expect(page.getByTestId("overview-details-count")).toContainText(`顧客の明細 ${v["churned-customers"]}件`)
+    await expect(page.getByTestId("overview-details-count")).toContainText("解約日の新しい順に 5件を表示")
+    // 指標ごとの明細へのリンクは、指標の名前で区別できる
+    await expect(page.getByRole("link", { name: /^解約率の\s*明細を見る/ })).toBeVisible()
   })
 
   test("keeps period, granularity, comparison, dimension, metric and view separate in the URL", async ({ page }) => {
@@ -113,7 +116,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page).toHaveURL(/route=analytics\.drill-down/)
     await expect(page).toHaveURL(/from=2026-07-01&to=2026-09-30/)
     await expect(page).toHaveURL(/dimension=plan&members=standard/)
-    await expect(page.getByTestId("drill-conditions")).toContainText("プラン：スタンダード")
+    await expect(page.getByTestId("drill-conditions")).toContainText("選んだ区分：プラン スタンダード")
     const standard = await values(page, ["churned-customers"], range, { ...all, plans: ["standard"] })
     await expect(page.getByTestId("drill-count")).toHaveText(`${standard["churned-customers"]}件`)
     // 元の分析へ戻る：内訳の選択と、押したリンクへのフォーカスを戻す
@@ -132,32 +135,50 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(other.getByRole("button")).toHaveCount(0)
     await other.getByRole("link", { name: "その他の明細" }).click()
     await expect(page).toHaveURL(/dimension=region&members=[^&]+%2C/)
-    await expect(page.getByTestId("drill-conditions")).toContainText(/地域：.+、/)
+    await expect(page.getByTestId("drill-conditions")).toContainText(/選んだ区分：地域 .+、/)
     // 「その他」の明細の件数は、含まれる地域の集合で集計した解約した企業の数
     const members = new URL(page.url().replace("#/", "")).searchParams.get("members")!.split(",")
     const v = await values(page, ["churned-customers"], range, { ...all, regions: members })
     await expect(page.getByTestId("drill-count")).toHaveText(`${v["churned-customers"]}件`)
   })
 
-  test("A → B → A: a delayed response for the previous workspace is not shown", async ({ page }) => {
+  test("A → B → A: delayed responses from earlier visits never replace the latest values", async ({ page }) => {
     await open(page)
-    const hq = await metricValue(page, "churned-customers").textContent()
+    const mrr = metricValue(page, "mrr")
+    const before = await mrr.textContent()
+    // A（本社）の取得を保留したまま、B（九州支店）へ切り替え、本社のデータを変えてから A へ戻る
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await page.locator("[data-slot=analysis-period-select]").click()
+    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.workspaceId === "ws_hq").length)).toBeGreaterThan(0)
     const panel = await openVerify(page)
     await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
     await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
-    // 前の組織（本社）の保留した応答を解放しても、九州支店の画面に本社の値を示さない
+    // 九州支店の画面に、本社の保留した応答を示さない
     await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "ws_hq" }))
     await expect(page.getByTestId("overview-summary")).not.toHaveAttribute("data-status", "ready")
+    // ほかの利用者が、本社の MRR の大きい顧客を削除する（契約も消える）
+    const removed = await page.evaluate(async () => {
+      const b = window.__fdReference!
+      const rows = await b.api.analytics.details({ userId: "usr_sato", workspaceId: "ws_hq" }, { metric: "mrr", range: { from: "2026-10-31", to: "2026-10-31" }, sort: { key: "amount", desc: true }, page: { index: 0, size: 1 } })
+      b.control.deleteCustomer(rows.rows[0].customerId)
+      return rows.rows[0].customerId
+    })
+    expect(removed).toMatch(/^cus_/)
     await panel.getByTestId("reference-verify-workspace").selectOption("ws_hq")
     await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_hq")
-    await page.evaluate(async () => {
+    // 古い応答（データを変える前の値）を、新しい応答より後に解放する
+    const held = await page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.workspaceId === "ws_hq").map((h) => h.seq))
+    await page.evaluate(async (seqs) => {
       const c = window.__fdReference!.control
       c.unhold("analytics.values")
+      for (const seq of [...seqs].reverse()) await c.release({ seq })
       await c.release({})
-    })
+    }, held)
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
-    await expect(metricValue(page, "churned-customers")).toHaveText(hq!)
+    const latest = await values(page, ["mrr"], { from: "2026-10-01", to: "2026-10-31" })
+    await expect(mrr).toContainText(formatMetricValue(latest.mrr, { style: "currency", unit: "円" })!.text)
+    await expect(mrr).not.toHaveText(before!)
   })
 
   test("independent regions fail independently; the retry fetches again", async ({ page }) => {
@@ -190,11 +211,83 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     // 顧客の閲覧の権限を失う（ほかの管理者による変更）
     await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_viewer", ["analytics.view"]))
     await expect(page.getByTestId("overview-details")).toContainText("明細を表示する権限がありません")
-    await expect(page.getByTestId("overview-summary").getByRole("link", { name: "明細を見る" })).toHaveCount(0)
+    await expect(page.getByTestId("overview-summary").getByRole("link", { name: /明細を見る/ })).toHaveCount(0)
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
     // 分析の閲覧の権限も失うと、画面を表示しない
     await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_viewer", ["customers.view"]))
     await expect(page.getByTestId("analytics-forbidden")).toBeVisible()
     await expect(page.getByTestId("overview-summary")).toHaveCount(0)
+  })
+
+  test("conditions removed from the URL are announced, not silently widened; the comparison basis stays in the URL", async ({ page }) => {
+    await open(page, "?route=analytics.overview&period=last-month&comparison=previous-month&basis=elapsed-days&ownerIds=usr_ghost")
+    await expect(page.getByTestId("analytics-notice")).toContainText("この組織のデータにない条件（担当者）を外しました")
+    await expect(page.getByTestId("analytics-conditions")).toContainText("同じ経過日数")
+    // 条件を変えても、比較の方式を URL から落とさない
+    await page.getByTestId("overview-dimension").click()
+    await page.getByRole("option", { name: "地域" }).click()
+    await expect(page).toHaveURL(/basis=elapsed-days/)
+    await expect(page.getByTestId("analytics-conditions")).toContainText("同じ経過日数")
+  })
+
+  test("an in-progress period explains once why changes are not shown, and the out-of-range period is called out", async ({ page }) => {
+    await open(page, "?route=analytics.overview&period=this-month&comparison=previous-month")
+    await expect(page.getByTestId("overview-unfair")).toContainText("今日のデータは集計の途中のため")
+    await expect(page.getByTestId("overview-comparison-churned-customers")).toContainText("公平に比べられない期間")
+    await expect(page.getByTestId("overview-summary")).not.toContainText("渡す")
+    await open(page, "?route=analytics.overview&from=2022-12-01&to=2023-01-31&comparison=none")
+    await expect(page.getByTestId("overview-out-of-range")).toBeVisible()
+    await expect(metricValue(page, "churned-customers")).toContainText("データなし")
+  })
+
+  test("keyboard: the breakdown selection works with Space; removing it returns focus to the row; scroll is restored after drilling down", async ({ page }) => {
+    await open(page)
+    const bar = page.getByTestId("overview-breakdown-bars").getByRole("button", { name: /^スタンダードで推移と明細を絞り込む/ })
+    await bar.focus()
+    await page.keyboard.press("Space")
+    await expect(bar).toHaveAttribute("aria-pressed", "true")
+    await page.getByTestId("overview-breakdown").getByRole("button", { name: /解除/ }).first().click()
+    await expect(bar).toHaveAttribute("aria-pressed", "false")
+    await expect(bar).toBeFocused()
+    // 明細へ進み、戻ると、スクロールの位置を戻す
+    const link = page.getByTestId("overview-details-all")
+    await link.scrollIntoViewIfNeeded()
+    const y = await page.evaluate(() => window.scrollY)
+    expect(y).toBeGreaterThan(200)
+    await link.click()
+    await expect(page.getByTestId("drill-down-detail")).toBeVisible()
+    await page.goBack()
+    await expect(link).toBeFocused()
+    // 先頭に戻さず、押したリンクが表示領域の中に見える位置に戻す（グラフの高さが後から決まるため、数 px の差は許す）
+    await expect(link).toBeInViewport()
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
+  })
+
+  test("while permissions are being re-checked, values are hidden without claiming a missing permission; a failed re-check offers to retry", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("overview-details")).toHaveAttribute("data-status", "ready")
+    await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
+    // 関係のない権限の変更（認可の版が進む）
+    await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_viewer", ["analytics.view", "customers.view"]))
+    await expect(page.getByTestId("overview-details")).toHaveAttribute("data-status", "loading")
+    await expect(page.getByTestId("overview-details")).not.toContainText("権限がありません")
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "loading")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("access.get")
+      await c.release({ kind: "access.get" })
+    })
+    await expect(page.getByTestId("overview-details")).toHaveAttribute("data-status", "ready")
+    // 再確認の応答が届かない（サービスの障害）
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.failNext("access.get", "unavailable")
+      c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
+    })
+    await expect(page.getByTestId("analytics-access-stale")).toBeVisible()
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "loading")
+    await page.getByTestId("analytics-access-stale").getByRole("button", { name: "権限を再確認" }).click()
+    await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
   })
 })

@@ -51,16 +51,18 @@ function ComparisonLoaded({
   const dimension: MetricDimension = params.dimension ?? "plan"
   const view = params.view ?? "chart"
   const targetOn = params.target ?? false
-  const extras = { metric, dimension, view, ...(targetOn ? { target: true } : {}) }
+  // 比較の方式（route の basis）は、最初の値を保ち、URL にも書き続ける（条件の変更で、黙って既定の方式に戻さない）
+  const [basis] = useState(() => comparisonBasisFrom(params.basis))
+  const extras = { metric, dimension, view, basis, ...(targetOn ? { target: true } : {}) }
   const analysis = useAnalysisQuery<Filters>({
     defaultQuery: { period: { kind: "relative", id: "last-month" }, comparison: "previous-month", filters: defaultMetricFilters },
     initialQuery: initial.query,
     context: base.period,
     allowedGranularities: referenceGranularities,
-    comparisonBasis: comparisonBasisFrom(params.basis),
+    comparisonBasis: basis,
     onQueryChange: (q) => router.replaceParams(destination("analytics.comparison", paramsFromQuery(q, extras))),
   })
-  const setExtras = (patch: Partial<{ metric: MetricId; dimension: MetricDimension; view: "chart" | "table"; target: boolean }>) => {
+  const setExtras = (patch: Partial<{ metric: MetricId; dimension: MetricDimension; view: "chart" | "table"; target: boolean | undefined }>) => {
     const next = { ...extras, ...patch }
     router.replaceParams(destination("analytics.comparison", paramsFromQuery(analysis.query, { ...next, target: next.target || undefined })))
   }
@@ -78,11 +80,20 @@ function ComparisonLoaded({
     period.status === "ready" && !period.inProgress && period.range.from.getDate() === 1 && period.range.from.getMonth() === period.range.to.getMonth() && period.range.from.getFullYear() === period.range.to.getFullYear() && new Date(period.range.to.getFullYear(), period.range.to.getMonth(), period.range.to.getDate() + 1).getDate() === 1
       ? monthKey(toDateString(period.range.from))
       : null
-  const targetReason = month ? null : period.status === "ready" && period.inProgress ? "目標は月ごとです。集計の途中の月とは比べません。終わった 1 か月を選んでください。" : "目標は月ごとに設定されています。期間に 1 か月の全体を選ぶと、目標と比べられます。"
-  const showTarget = targetOn && month !== null
+  // 目標は組織の全体の値である。絞り込んだ値とは比べない（母集団が異なる）
+  const filtered = Object.values(filters).some((v) => v.length > 0)
+  const targetReason = filtered
+    ? "目標は組織の全体の値です。絞り込みを外すと、目標と比べられます。"
+    : month
+      ? null
+      : period.status === "ready" && period.inProgress
+        ? "目標は月ごとです。集計の途中の月とは比べません。終わった 1 か月を選んでください。"
+        : "目標は月ごとに設定されています。期間に 1 か月の全体を選ぶと、目標と比べられます。"
+  const targetAvailable = month !== null && !filtered
+  const showTarget = targetOn && targetAvailable
 
   // ---------------------------------------------------------------- 主要な差と詳細表
-  const summary = useBrowseData<string | null, ComparisonSummaryData<MetricId, Filters> & { asOf: number; fetchedAt: number }>({
+  const summary = useBrowseData<string | null, ComparisonSummaryData<MetricId, Filters> & { asOf: number }>({
     query: key === null ? null : JSON.stringify([key, showTarget]),
     scopeKey: dataScope,
     enabled: key !== null && range !== null,
@@ -108,7 +119,6 @@ function ComparisonLoaded({
           ...(showTarget ? { target: targetMetricOf[m.id] ? (targetOf.get(m.id) ?? null) : undefined } : {}),
         })),
         asOf: current.meta.asOf,
-        fetchedAt: current.meta.fetchedAt,
       }
     },
   })
@@ -142,7 +152,7 @@ function ComparisonLoaded({
         reason: r.reason,
       }))
       const t = target?.targets[month!] ?? null
-      return { applied: { range: cur.meta.range, filters: cur.meta.filters }, metric, comparison: cmp, rows, target: t === null ? null : { value: t, label: `${month!.replace("-", "年")}月末の目標` } }
+      return { applied: { range: cur.meta.range, filters: cur.meta.filters }, metric, granularity: analysis.granularity, comparison: cmp, rows, target: t === null ? null : { value: t, label: `${month!.replace("-", "年")}月末の目標` } }
     },
   })
 
@@ -178,6 +188,7 @@ function ComparisonLoaded({
       return {
         applied: { range: res.meta.range, filters: res.meta.filters },
         label: "MRRの増減の内訳",
+        valueLabel: "月額",
         start: b.start,
         end: b.end,
         format: spec.format,
@@ -214,14 +225,15 @@ function ComparisonLoaded({
       onDimensionChange={(d) => setExtras({ dimension: d })}
       view={view}
       onViewChange={(v) => setExtras({ view: v })}
-      target={{ enabled: targetOn, available: month !== null, reason: targetReason, onChange: (t) => setExtras({ target: t }) }}
+      target={{ enabled: targetOn, available: targetAvailable, reason: targetReason, onChange: (t) => setExtras({ target: t || undefined }) }}
       summary={toRegion(summary, "比較の値を取得できませんでした", label(), verifying)}
-      series={toRegion(series, "推移を取得できませんでした", label([granularityLabels[analysis.granularity]]), verifying)}
+      series={toRegion(series, "推移を取得できませんでした", (d) => conditionsLabel(d?.applied, fields, d ? [granularityLabels[d.granularity]] : []), verifying)}
       breakdown={toRegion(breakdown, "分類別の差を取得できませんでした", label(), verifying)}
       bridge={metric === "mrr" ? toRegion(bridge, "増減の内訳を取得できませんでした", label(), verifying) : null}
-      freshness={!verifying && summary.data ? { asOf: summary.data.asOf, fetchedAt: summary.data.fetchedAt, timeZone: base.context.timeZone } : null}
+      freshness={!verifying && summary.isCurrent && summary.data ? { asOf: summary.data.asOf, timeZone: base.context.timeZone } : null}
+      notice={initial.notice}
       drillLink={(request) => (canDrill ? router.linkProps(drillDestination(request, "analytics.comparison")) : null)}
-      overviewLink={router.linkProps(siblingDestination("analytics.overview", analysis.query, range ? day(range) : null, { metric: overviewMetricIds.includes(metric) ? metric : undefined, dimension }))}
+      overviewLink={router.linkProps(siblingDestination("analytics.overview", analysis.query, range ? day(range) : null, { metric: overviewMetricIds.includes(metric) ? metric : undefined, dimension, basis }))}
       restore={record?.position ?? null}
       onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position })}
     />

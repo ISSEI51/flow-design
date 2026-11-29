@@ -3,7 +3,7 @@
 import * as React from "react"
 
 import { Switch } from "@/components/ui/switch"
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableNoValue, TableRow } from "@/components/ui/table"
 import { fromDateString, toDateString } from "@/lib/date"
 import { GranularitySelect } from "@/patterns/analysis-controls"
 import { comparisonBasisLabels, comparisonLabels, describeRange, type ComparisonMode, type ComparisonRange, type Granularity, type PeriodContext, type RelativePeriodId } from "@/patterns/analysis-period"
@@ -23,11 +23,15 @@ import {
   AppliedConditionsText,
   RegionSelect,
   TrendChart,
+  UNFAIR_SHORT,
   ValueText,
   baselineName,
+  comparisonShort,
   dateText,
   fmt,
+  pairFormat,
   regionError,
+  unfairNote,
   unfairReason,
   useLeaveLink,
   usePageRestore,
@@ -68,6 +72,8 @@ type ComparisonSummaryData<M extends string, F extends AnalyticsFilterValues> = 
 type ComparisonSeriesData<M extends string, F extends AnalyticsFilterValues> = {
   applied: AppliedConditions<F>
   metric: M
+  /** 実際に集計した単位（再取得の間の条件の文に使う） */
+  granularity: Granularity
   comparison: ComparisonRange
   rows: { key: string; current: SeriesPoint | null; baseline: SeriesPoint | null; comparable: boolean; reason: string | null }[]
   /** 区間の値と比べられる 1 つの目標（月末の MRR の目標など）。ない場合は null */
@@ -87,6 +93,8 @@ type ComparisonBreakdownData<M extends string, F extends AnalyticsFilterValues, 
 type ChangeBridgeData<F extends AnalyticsFilterValues> = {
   applied: AppliedConditions<F>
   label: string
+  /** 値の列の名前（「金額」「件数」） */
+  valueLabel: string
   start: number | null
   end: number | null
   items: { key: string; label: string; value: number; sign: 1 | -1 }[]
@@ -121,6 +129,8 @@ type ComparisonReportProps<M extends string, F extends AnalyticsFilterValues, D 
   freshness: Freshness | null
   drillLink: (request: DrillRequest<M, F, D>) => LinkProps | null
   overviewLink?: LinkProps | null
+  /** 製品が URL などから条件を読み取ったときに、外した値の知らせ */
+  notice?: string | null
   restore?: AnalysisPosition | null
   onRestored?: () => void
   onLeave?: (position: AnalysisPosition) => void
@@ -160,6 +170,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
   freshness,
   drillLink,
   overviewLink,
+  notice,
   restore,
   onRestored,
   onLeave,
@@ -177,6 +188,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
   const spec = metrics.find((m) => m.id === metric) ?? metrics[0]
   const noComparison = analysis.query.comparison === "none"
   const switchId = React.useId()
+  const overview = overviewLink ? leave(overviewLink) : null
 
   return (
     <PageLayout width="wide" data-testid="comparison-report">
@@ -186,7 +198,8 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
             <PeriodsLine summary={summary} analysis={analysis} />
-            <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} className="text-caption" data-testid="comparison-applied" />
+            {/* 期間は上の行で示す（繰り返さない） */}
+            <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" />
           </PageHeaderContent>
         </PageHeader>
 
@@ -197,16 +210,28 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           comparisonOptions={comparisonOptions}
           fields={filterFields}
           min={dataStart}
+          notice={notice}
           extra={
             <div className="flex min-w-0 flex-col gap-1" data-testid="comparison-target">
-              <span id={`${switchId}-label`} className="text-caption text-muted-foreground">
+              {/* 期間と比較の欄と、高さをそろえる（読み上げはスイッチの名前だけ） */}
+              <span className="text-caption text-muted-foreground" aria-hidden="true">
                 目標
               </span>
               <label className="flex min-h-9 items-center gap-3 text-ui">
-                <Switch aria-labelledby={`${switchId}-label ${switchId}-text`} checked={target.enabled && target.available} disabled={!target.available} onCheckedChange={(c) => target.onChange(c)} />
+                <Switch
+                  aria-labelledby={`${switchId}-text`}
+                  aria-describedby={!target.available && target.reason ? `${switchId}-reason` : undefined}
+                  checked={target.enabled && target.available}
+                  disabled={!target.available}
+                  onCheckedChange={(c) => target.onChange(c)}
+                />
                 <span id={`${switchId}-text`}>目標と比べる</span>
               </label>
-              {!target.available && target.reason && <span className="max-w-64 text-caption text-muted-foreground">{target.reason}</span>}
+              {!target.available && target.reason && (
+                <span id={`${switchId}-reason`} className="max-w-64 text-caption text-muted-foreground">
+                  {target.reason}
+                </span>
+              )}
             </div>
           }
         />
@@ -260,11 +285,11 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               </AnalysisRegion>
             )}
 
-            <AnalysisRegion title="詳細表" divider status={summary.status} error={regionError(summary, "比較の値を取得できませんでした")} data-testid="comparison-table">
+            <AnalysisRegion title="詳細表" divider status={summary.status} staleLabel={summary.staleLabel} error={regionError(summary, "比較の値を取得できませんでした")} data-testid="comparison-table">
               {summary.data && <DetailedTable data={summary.data} metrics={metrics} link={link} showTarget={target.enabled && target.available} noComparison={noComparison} />}
-              {overviewLink && (
+              {overview && (
                 <div className="mt-6">
-                  <DrillDownLink origin="comparison:overview" href={leave(overviewLink).href} onClick={leave(overviewLink).onClick} data-testid="comparison-overview-link">
+                  <DrillDownLink origin="comparison:overview" href={overview.href} onClick={overview.onClick} data-testid="comparison-overview-link">
                     同じ条件で分析の概要を見る
                   </DrillDownLink>
                 </div>
@@ -285,6 +310,7 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
   // 見出しの比較期間は、累積の指標と率の比較期間（時点の指標の「同じ時点」は、次の行で示す）
   const cmp = data.rows.find((r) => r.comparison.status === "ready" && r.comparison.basis !== "point-in-time")?.comparison ?? analysis.comparison
   const point = data.rows.find((r) => r.comparison.status === "ready" && r.comparison.basis === "point-in-time")?.comparison
+  const unfair = unfairNote(cmp, analysis.period)
   return (
     <div className="flex flex-col gap-1 text-body" data-testid="comparison-periods">
       <p>
@@ -301,8 +327,13 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
       {cmp.status === "ready" && (
         <p className="text-caption text-muted-foreground">
           比較の方式：{comparisonBasisLabels[cmp.basis]}
-          {cmp.note ? ` ・ ${cmp.note}` : ""}
           {point && point.status === "ready" ? ` ・ 時点の指標は ${dateText(day(fromKey(range.to)))} と ${dateText(day(point.range.to))} の値を比べます` : ""}
+        </p>
+      )}
+      {/* 公平でない比較の理由は、ここに 1 回だけ示す（表と指標には短い文） */}
+      {unfair && (
+        <p className="text-ui font-medium" data-testid="comparison-unfair">
+          {unfair}
         </p>
       )}
     </div>
@@ -316,7 +347,7 @@ function resultOf(current: number | null, baseline: number | null, comparison: C
     current: { status: "ready", value: current },
     baseline: comparison.status === "ready" ? { status: "ready", value: baseline } : undefined,
     kind: ratio ? "ratio" : "amount",
-    incomparableReason: unfairReason(comparison),
+    incomparableReason: unfairReason(comparison) ? UNFAIR_SHORT : null,
   })
 }
 
@@ -328,22 +359,23 @@ function KeyDifferences<M extends string, F extends AnalyticsFilterValues>({ dat
         if (!m) return null
         const ratio = m.format.style === "ratio"
         const name = baselineName(r.comparison)
+        const format = pairFormat(m.format, r.current, r.baseline)
         return (
           <Metric
             key={r.metric}
             label={m.label}
             size="secondary"
             value={{ status: "ready", value: r.current }}
-            format={m.format}
+            format={format}
             comparison={
-              noComparison ? undefined : (
+              noComparison || r.comparison.status !== "ready" ? undefined : (
                 <ComparisonValue
                   result={resultOf(r.current, r.baseline, r.comparison, ratio)}
-                  label={name ? `${name}との差` : "比較"}
-                  baseline={name ? `${name} ${fmt(r.baseline, m.format)}` : undefined}
+                  label={comparisonShort(r.comparison.mode)}
+                  baseline={name ? `${name} ${fmt(r.baseline, format)}` : undefined}
                   direction={m.direction}
                   kind={ratio ? "ratio" : "amount"}
-                  format={m.format}
+                  format={format}
                   show={ratio ? "points" : "auto"}
                   data-testid={`comparison-key-${r.metric}`}
                 />
@@ -375,19 +407,22 @@ function SeriesContent<M extends string, F extends AnalyticsFilterValues, D exte
   const name = baselineName(data.comparison)
   const filters = data.applied.filters
   const notComparable = data.rows.filter((r) => r.current && r.baseline && !r.comparable)
+  const target = showTarget ? (data.target ?? null) : null
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <TrendChart
         title={`${spec.label}の推移`}
         format={spec.format}
         view={view}
+        zeroBased={spec.kind !== "point"}
         baselineName={name}
-        target={showTarget ? (data.target ?? null) : null}
-        description={
-          name
-            ? `実線は現在の期間、灰色の破線は${name}の同じ位置の区間です。${spec.kind === "point" ? "区間の最終日の値です。" : ""}今日を含む区間は集計の途中の値です（点線）。`
-            : `${spec.definition}。比較の対象を選ぶと、比較期間の線を重ねます。`
-        }
+        target={target}
+        description={[
+          name ? `実線は現在の期間、灰色の破線は${name}の同じ位置の区間です。` : `${spec.definition}。比較の対象を選ぶと、比較期間の線を重ねます。`,
+          spec.kind === "point" ? "区間の最終日の値です。" : "",
+          target ? `橙の破線は${target.label}です。` : "",
+          "今日を含む区間は集計の途中の値です（点線）。",
+        ].join("")}
         rows={data.rows
           .filter((r) => r.current)
           .map((r) => ({
@@ -407,16 +442,30 @@ function SeriesContent<M extends string, F extends AnalyticsFilterValues, D exte
       />
       {name && notComparable.length > 0 && (
         <p className="text-caption text-muted-foreground" data-testid="comparison-series-note">
-          {notComparable.length}個の区間は、そのまま比べられません（{[...new Set(notComparable.map((r) => r.reason))].join("、")}）。表で確かめてください。
+          {`${notComparable.length}個の区間は、そのまま比べられません（${[...new Set(notComparable.map((r) => r.reason))].join("、")}）。表の表示で、区間ごとの理由を確かめられます。`}
         </p>
       )}
     </div>
   )
 }
 
+/** 比較の差のセル（表の中）。理由の長い文は、見出しの近くに 1 回だけ示す */
+function DiffCell({ current, baseline, comparison, spec, label }: { current: number | null; baseline: number | null; comparison: ComparisonRange; spec: AnalyticsMetricSpec; label: string }) {
+  const ratio = spec.format.style === "ratio"
+  return (
+    <ComparisonValue
+      label={<span className="sr-only">{label}</span>}
+      result={resultOf(current, baseline, comparison, ratio)}
+      direction={spec.direction}
+      kind={ratio ? "ratio" : "amount"}
+      format={pairFormat(spec.format, current, baseline)}
+      show={ratio ? "points" : "auto"}
+    />
+  )
+}
+
 function BreakdownTable<M extends string, F extends AnalyticsFilterValues, D extends string>({ data, spec, link }: { data: ComparisonBreakdownData<M, F, D>; spec: AnalyticsMetricSpec<M>; link: (request: DrillRequest<M, F, D>) => LinkProps | null }) {
   const name = baselineName(data.comparison)
-  const ratio = spec.format.style === "ratio"
   const range = data.applied.range
   if (data.rows.length === 0) return <p className="text-ui text-muted-foreground">この条件で表示できる区分はありません。</p>
   return (
@@ -427,7 +476,7 @@ function BreakdownTable<M extends string, F extends AnalyticsFilterValues, D ext
           <TableRow>
             <TableHead>区分</TableHead>
             <TableHead align="right">現在</TableHead>
-            <TableHead>差</TableHead>
+            {name && <TableHead>差</TableHead>}
             {name && <TableHead align="right">{name}</TableHead>}
             <TableHead>明細</TableHead>
           </TableRow>
@@ -435,29 +484,22 @@ function BreakdownTable<M extends string, F extends AnalyticsFilterValues, D ext
         <TableBody>
           {data.rows.map((r) => {
             const drill = range ? link({ metric: data.metric, range, filters: data.applied.filters, member: { dimension: data.dimension, keys: r.members } }) : null
+            const format = pairFormat(spec.format, r.current, r.baseline)
+            const label = r.other ? `${r.label}（${r.members.length}区分）` : r.label
             return (
               <TableRow key={r.key} data-row-key={r.key}>
-                <TableCell className="min-w-28 font-medium">{r.other ? `${r.label}（${r.members.length}区分）` : r.label}</TableCell>
+                <TableCell className="min-w-28 font-medium">{label}</TableCell>
                 <TableCell align="right" className="whitespace-nowrap">
-                  <ValueText value={r.current} format={spec.format} />
-                </TableCell>
-                <TableCell className="min-w-36">
-                  {name ? (
-                    <ComparisonValue
-                      label={<span className="sr-only">{name}との差</span>}
-                      result={resultOf(r.current, r.baseline, data.comparison, ratio)}
-                      direction={spec.direction}
-                      kind={ratio ? "ratio" : "amount"}
-                      format={spec.format}
-                      show={ratio ? "points" : "auto"}
-                    />
-                  ) : (
-                    <span className="text-muted-foreground">比較しない</span>
-                  )}
+                  <ValueText value={r.current} format={format} />
                 </TableCell>
                 {name && (
+                  <TableCell className="min-w-36">
+                    <DiffCell current={r.current} baseline={r.baseline} comparison={data.comparison} spec={spec} label={`${name}との差`} />
+                  </TableCell>
+                )}
+                {name && (
                   <TableCell align="right" className="whitespace-nowrap text-muted-foreground">
-                    <ValueText value={r.baseline} format={spec.format} />
+                    <ValueText value={r.baseline} format={format} />
                   </TableCell>
                 )}
                 <TableCell>
@@ -476,9 +518,8 @@ function BreakdownTable<M extends string, F extends AnalyticsFilterValues, D ext
   )
 }
 
-/** 増減の内訳。期首 → 種類ごとの増減 → 期末を表で示す（Waterfall のグラフにしない） */
+/** 増減の内訳。期首 → 種類ごとの増減 → 期末を表で示す（Waterfall のグラフにしない）。同じ列の表記をそろえる（省略しない） */
 function BridgeTable<F extends AnalyticsFilterValues>({ data }: { data: ChangeBridgeData<F> }) {
-  // 同じ列の値は、同じ表記（省略しない）にする。「約148万円」と「541,800円」を並べない
   const format = { ...data.format, notation: "standard" as const }
   const signed = (v: number, sign: 1 | -1) => (v === 0 ? fmt(0, format) : `${sign > 0 ? "+" : "−"}${fmt(Math.abs(v), format)}`)
   return (
@@ -488,7 +529,7 @@ function BridgeTable<F extends AnalyticsFilterValues>({ data }: { data: ChangeBr
         <TableHeader>
           <TableRow>
             <TableHead>項目</TableHead>
-            <TableHead align="right">金額</TableHead>
+            <TableHead align="right">{data.valueLabel}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -523,6 +564,7 @@ const prevDay = (d: string) => {
   return day(new Date(x.getFullYear(), x.getMonth(), x.getDate() - 1))
 }
 
+/** 指標ごとの比較の表。列の順は、分類別の差の表と同じ（現在 → 差 → 比較期間）。狭い画面でも、差が現在の隣に見える */
 function DetailedTable<M extends string, F extends AnalyticsFilterValues, D extends string>({
   data,
   metrics,
@@ -545,8 +587,8 @@ function DetailedTable<M extends string, F extends AnalyticsFilterValues, D exte
           <TableRow>
             <TableHead>指標</TableHead>
             <TableHead align="right">現在</TableHead>
-            {!noComparison && <TableHead align="right">比較期間</TableHead>}
             {!noComparison && <TableHead>差</TableHead>}
+            {!noComparison && <TableHead align="right">比較期間</TableHead>}
             {showTarget && <TableHead align="right">目標</TableHead>}
             {showTarget && <TableHead>目標との差</TableHead>}
             <TableHead>明細</TableHead>
@@ -558,6 +600,7 @@ function DetailedTable<M extends string, F extends AnalyticsFilterValues, D exte
             if (!m) return null
             const ratio = m.format.style === "ratio"
             const cmp = r.comparison
+            const format = pairFormat(m.format, r.current, r.baseline, r.target)
             const current = range ? link({ metric: r.metric, range, filters: data.applied.filters, member: null }) : null
             const baseline = cmp.status === "ready" ? link({ metric: r.metric, range: { from: day(cmp.range.from), to: day(cmp.range.to) }, filters: data.applied.filters, member: null }) : null
             return (
@@ -567,30 +610,22 @@ function DetailedTable<M extends string, F extends AnalyticsFilterValues, D exte
                   <span className="block text-caption font-normal text-muted-foreground">{m.kind === "point" ? "時点の値" : m.kind === "ratio" ? "率" : "期間の合計"}</span>
                 </TableCell>
                 <TableCell align="right" className="whitespace-nowrap">
-                  <ValueText value={r.current} format={m.format} />
+                  <ValueText value={r.current} format={format} />
                 </TableCell>
                 {!noComparison && (
-                  <TableCell align="right" className="whitespace-nowrap text-muted-foreground">
-                    {cmp.status === "ready" ? <ValueText value={r.baseline} format={m.format} /> : "—"}
-                    {cmp.status === "ready" && <span className="block text-caption">{describeRange(cmp.range)}</span>}
+                  <TableCell className="min-w-40" data-testid={`comparison-diff-${r.metric}`}>
+                    {cmp.status === "ready" ? <DiffCell current={r.current} baseline={r.baseline} comparison={cmp} spec={m} label="比較期間との差" /> : <TableNoValue label="比較期間がありません" />}
                   </TableCell>
                 )}
                 {!noComparison && (
-                  <TableCell className="min-w-40">
-                    <ComparisonValue
-                      label={<span className="sr-only">比較期間との差</span>}
-                      result={resultOf(r.current, r.baseline, cmp, ratio)}
-                      direction={m.direction}
-                      kind={ratio ? "ratio" : "amount"}
-                      format={m.format}
-                      show={ratio ? "points" : "auto"}
-                      data-testid={`comparison-diff-${r.metric}`}
-                    />
+                  <TableCell align="right" className="whitespace-nowrap text-muted-foreground">
+                    {cmp.status === "ready" ? <ValueText value={r.baseline} format={format} /> : <TableNoValue label="比較期間がありません" />}
+                    {cmp.status === "ready" && <span className="block text-caption">{describeRange(cmp.range)}</span>}
                   </TableCell>
                 )}
                 {showTarget && (
                   <TableCell align="right" className="whitespace-nowrap text-muted-foreground" data-testid={`comparison-target-${r.metric}`}>
-                    {r.target === undefined ? <span className="text-caption">目標の設定がない指標</span> : r.target === null ? <span className="text-caption">目標が未設定</span> : fmt(r.target, m.format)}
+                    {r.target === undefined ? <TableNoValue label="目標の設定がない指標" /> : r.target === null ? <span className="text-caption">未設定</span> : fmt(r.target, format)}
                   </TableCell>
                 )}
                 {showTarget && (
@@ -601,7 +636,7 @@ function DetailedTable<M extends string, F extends AnalyticsFilterValues, D exte
                         result={compareValues({ current: { status: "ready", value: r.current }, baseline: { status: "ready", value: r.target }, kind: ratio ? "ratio" : "amount" })}
                         direction={m.direction}
                         kind={ratio ? "ratio" : "amount"}
-                        format={m.format}
+                        format={format}
                         show={ratio ? "points" : "difference"}
                         evaluationLabel="always"
                       />
@@ -612,12 +647,14 @@ function DetailedTable<M extends string, F extends AnalyticsFilterValues, D exte
                   <span className="flex flex-wrap gap-x-4 gap-y-1">
                     {current && (
                       <DrillDownLink origin={`table:${r.metric}`} href={current.href} onClick={current.onClick} showIcon={false} className="text-caption">
-                        現在
+                        <span className="sr-only">{m.label}の</span>現在<span className="sr-only">の明細</span>
                       </DrillDownLink>
                     )}
                     {baseline && (
                       <DrillDownLink origin={`table-baseline:${r.metric}`} href={baseline.href} onClick={baseline.onClick} showIcon={false} className="text-caption text-muted-foreground">
+                        <span className="sr-only">{m.label}の</span>
                         {baselineName(cmp)}
+                        <span className="sr-only">の明細</span>
                       </DrillDownLink>
                     )}
                   </span>

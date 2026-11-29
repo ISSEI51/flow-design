@@ -1,14 +1,15 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { DrillDownLink, type AnalysisPosition } from "@/patterns/drill-down"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
 import { DrillDownDetail, type DrillDownResult } from "@/pages/analytics/drill-down-detail"
-import { MissingValue, conditionsLabel, dateText, fmt, rangeText, type LinkProps } from "@/pages/analytics/analytics-parts"
+import { TableNoValue } from "@/components/ui/table"
+import { conditionsLabel, dateText, fmt, rangeText, type LinkProps } from "@/pages/analytics/analytics-format"
 
 import { destination, metricCatalog, planName, referencePlans, regionLabels, termLabels, type ContractTerm, type MetricDetailPage, type PlanId, type Region, type RequestScope } from "../.."
 import type { ReferencePageContext } from "../../adapter"
-import { AnalyticsGate, can, toRegion, type AnalyticsAccess, type AnalyticsBase } from "./analytics-base"
+import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase } from "./analytics-base"
 import { dimensionOptions, filterFields, filtersFromDrill, metricSpec } from "./analytics-data"
 import { detailColumnsFor, hasAmount, type DetailSortKey } from "./detail-columns"
 
@@ -43,28 +44,41 @@ function DrillDownLoaded({
   verifying,
 }: Pick<ReferencePageContext<"analytics.drill-down">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: boolean }) {
   const [record] = useState(() => (router.entry.arrival === "pop" ? router.records.read<Record_>(RECORD, scopeKey) : null))
+  // 検索：入力の値（searchInput）と、取得に使う値（search）を分ける。入力が 300ms 止まったら適用する（search-and-filter.md）
+  const [searchInput, setSearchInput] = useState(record?.search ?? "")
   const [search, setSearch] = useState(record?.search ?? "")
+  useEffect(() => {
+    if (searchInput === search) return
+    const timer = setTimeout(() => {
+      setSearch(searchInput)
+      if (params.page) replace({ page: undefined })
+    }, 300)
+    return () => clearTimeout(timer)
+  })
   const fields = useMemo(() => filterFields(base.choices), [base.choices])
   const spec = metricSpec(params.metric)
   const filters = filtersFromDrill(params)
   const range = { from: params.from, to: params.to }
   const member = params.dimension && params.members?.length ? { dimension: params.dimension, keys: params.members } : null
+  // 区分の名前（dimension）と区分の値（members）の片方だけがある URL は、不正な条件として扱う（区分なしの全件にしない）
+  const memberBroken = Boolean(params.dimension) !== Boolean(params.members?.length)
   const size = params.size ?? 25
   const sortKey: DetailSortKey | null = params.sort ?? null
   const desc = params.desc ?? false
   const replace = (patch: Partial<typeof params>) => router.replaceParams(destination("analytics.drill-down", { ...params, ...patch }))
 
   const key = JSON.stringify([params.metric, range, filters, member, search, sortKey, desc, params.page ?? 0, size, base.context.dataVersion])
-  const result = useBrowseData<string, DrillDownResult<Row> & { asOf: number; fetchedAt: number }>({
+  const result = useBrowseData<string, DrillDownResult<Row> & { asOf: number }>({
     query: key,
     scopeKey: dataScope,
+    enabled: !memberBroken,
     fetcher: async (_k, { signal }) => {
       const res = await backend.api.analytics.details(
         scope,
         { metric: params.metric, range, filters, ...(member ? { member } : {}), search, sort: sortKey ? { key: sortKey, desc } : null, page: { index: params.page ?? 0, size } },
         { signal }
       )
-      return { rows: res.rows, total: res.total, pageIndex: res.pageIndex, hiddenCount: res.hiddenCount, value: res.value, base: res.base, conflict: res.conflict, asOf: res.meta.asOf, fetchedAt: res.meta.fetchedAt }
+      return { rows: res.rows, total: res.total, pageIndex: res.pageIndex, hiddenCount: res.hiddenCount, value: res.value, base: res.base, conflict: res.conflict, asOf: res.meta.asOf }
     },
   })
 
@@ -115,7 +129,7 @@ function DrillDownLoaded({
       metric={spec}
       conditions={{ range, filters, member: member ? { dimensionLabel: dimensionOptions.find((d) => d.value === member.dimension)!.label, labels: member.keys.map(memberLabel) } : null }}
       filterFields={fields}
-      freshness={!verifying && data ? { asOf: data.asOf, fetchedAt: data.fetchedAt, timeZone: base.context.timeZone } : null}
+      freshness={!verifying && result.isCurrent && data ? { asOf: data.asOf, timeZone: base.context.timeZone } : null}
       notice={
         outside ? (
           <DataRegionError
@@ -127,19 +141,17 @@ function DrillDownLoaded({
         ) : null
       }
       back={back}
-      result={toRegion(result, "明細を取得できませんでした", () => conditionsLabel({ range, filters }, fields, search ? [`検索：${search}`] : []), verifying)}
+      result={
+        memberBroken
+          ? staticRegion<DrillDownResult<Row>>({ kind: "error", failure: { title: "条件が正しくないため、集計できません", description: "選んだ区分の指定が不完全です。分析の画面から開き直してください。", retry: false } })
+          : toRegion(result, "明細を取得できませんでした", () => conditionsLabel({ range, filters }, fields, search ? [`検索：${search}`] : []), verifying)
+      }
       columns={detailColumnsFor(params.metric)}
       rowKey={(r) => r.key}
       rowName={(r) => r.customerName}
-      search={{
-        value: search,
-        onChange: (v) => {
-          setSearch(v)
-          if (params.page) replace({ page: undefined })
-        },
-      }}
+      search={{ value: searchInput, onChange: setSearchInput, label: "会社名で検索", placeholder: "会社名で検索" }}
       sort={{ key: sortKey, desc, onChange: (k, d) => replace({ sort: k ?? undefined, desc: k ? d : undefined, page: undefined }) }}
-      page={{ index: params.page ?? 0, size, onChange: (i) => replace({ page: i || undefined }), onSizeChange: (s, i) => replace({ size: s, page: i || undefined }) }}
+      page={{ index: params.page ?? 0, size, sizeOptions: [25, 50, 100], onChange: (i, s) => replace({ page: i || undefined, size: s === 25 ? undefined : s }) }}
       open={{ key: params.open ?? null, onOpen: (k) => replace({ open: k }), onClose: () => replace({ open: undefined }) }}
       renderDetail={(row, leave) => {
         const detail = leave(businessLink(destination("data.detail", { customerId: row.customerId })))
@@ -148,9 +160,9 @@ function DrillDownLoaded({
           <div className="flex flex-col gap-6">
             <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-3 text-ui" data-testid="drill-sheet-fields">
               <dt className="text-muted-foreground">プラン</dt>
-              <dd>{row.planId ? planName(row.planId) : spec.detailUnit === "顧客" ? "複数の契約" : <MissingValue />}</dd>
+              <dd>{row.planId ? planName(row.planId) : spec.detailUnit === "顧客" ? "複数の契約" : <TableNoValue label="データなし" />}</dd>
               <dt className="text-muted-foreground">契約期間</dt>
-              <dd>{row.term ? termLabels[row.term] : spec.detailUnit === "顧客" ? "複数の契約" : <MissingValue />}</dd>
+              <dd>{row.term ? termLabels[row.term] : spec.detailUnit === "顧客" ? "複数の契約" : <TableNoValue label="データなし" />}</dd>
               <dt className="text-muted-foreground">地域</dt>
               <dd>{regionLabels[row.region]}</dd>
               <dt className="text-muted-foreground">担当者</dt>
@@ -162,7 +174,7 @@ function DrillDownLoaded({
                 </>
               )}
               <dt className="text-muted-foreground">{detailColumnsFor(params.metric).find((c) => c.id === "date")!.header}</dt>
-              <dd className="tabular-nums">{row.date ? dateText(row.date) : <MissingValue />}</dd>
+              <dd className="tabular-nums">{row.date ? dateText(row.date) : <TableNoValue label="データなし" />}</dd>
             </dl>
             <div className="flex flex-wrap gap-x-6 gap-y-3">
               <DrillDownLink origin={`sheet-detail:${row.key}`} href={detail.href} onClick={detail.onClick} data-testid="drill-open-customer">
@@ -178,7 +190,7 @@ function DrillDownLoaded({
         )
       }}
       restore={record?.position ?? null}
-      onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position, search })}
+      onLeave={(position) => router.records.write<Record_>(RECORD, scopeKey, { position, search: searchInput })}
     />
   )
 }

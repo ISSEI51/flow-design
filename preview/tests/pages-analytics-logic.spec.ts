@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test"
 
 import { fromDateString } from "@/lib/date"
-import { comparisonRange, resolvePeriod } from "@/patterns/analysis-period"
+import { buildBuckets, comparisonRange, resolvePeriod } from "@/patterns/analysis-period"
+import { toDateString } from "@/lib/date"
 import type { AnalysisQuery } from "@/patterns/analysis-query"
 import { comparisonFor } from "@/pages/analytics/analytics-parts"
 
@@ -122,5 +123,26 @@ test.describe("analytics data consistency", () => {
     expect(res.conflict).toBe(true)
     expect(res.rows).toEqual([])
     expect(res.value).toBeNull()
+  })
+
+  test("buckets follow the workspace's week start and fiscal year; partial buckets at the edges add up to the period total (half-open contract days)", async () => {
+    const backend = createReferenceBackend({ signedInAs: "usr_sato" })
+    const ctx = await backend.api.analytics.context(sato)
+    const context = toPeriodContext(ctx)
+    // 前四半期（会計年度は 4 月始まり）：2026/07/01〜2026/09/30
+    const period = resolvePeriod({ kind: "relative", id: "last-quarter" }, context)
+    if (period.status !== "ready") throw new Error("period")
+    expect([toDateString(period.range.from), toDateString(period.range.to)]).toEqual(["2026-07-01", "2026-09-30"])
+    const weeks = buildBuckets(period.range, "week", context)
+    // 週は月曜始まり。最初の週は期間の境界で切られる（期間の一部）
+    expect(weeks[0].unitStart.getDay()).toBe(1)
+    expect(toDateString(weeks[0].from)).toBe("2026-07-01")
+    expect(weeks[0].partial).toBe(true)
+    expect(weeks.every((w, i) => i === 0 || toDateString(w.from) > toDateString(weeks[i - 1].to))).toBe(true)
+    const series = await backend.api.analytics.series(sato, { metric: "churned-customers", buckets: weeks.map((b) => ({ key: b.key, from: toDateString(b.from), to: toDateString(b.to) })) })
+    const total = await backend.api.analytics.values(sato, { metrics: ["churned-customers", "churned-contracts"], range })
+    expect(series.points.reduce((s, p) => s + (p.value ?? 0), 0)).toBe(total.values["churned-customers"])
+    // 時間別の区間は提供していない（同じ日を 2 つの区間に含む要求は 422）
+    await expect(backend.api.analytics.series(sato, { metric: "churned-customers", buckets: [{ key: "a", from: "2026-07-01", to: "2026-07-01" }, { key: "b", from: "2026-07-01", to: "2026-07-01" }] })).rejects.toMatchObject({ code: "invalid" })
   })
 })

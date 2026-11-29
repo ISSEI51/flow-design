@@ -60,7 +60,7 @@ export function metricSpec(id: MetricId): AnalyticsMetricSpec<MetricId> {
 /** Analysis Overview の主要な指標（解約と顧客の維持）。最初の指標が、分析の中心の指標 */
 export const overviewMetricIds: MetricId[] = ["customer-churn-rate", "churned-customers", "churned-mrr", "mrr"]
 /** Comparison Report の指標 */
-export const comparisonMetricIds: MetricId[] = ["mrr", "active-customers", "revenue", "new-customers", "churned-customers", "customer-churn-rate"]
+export const comparisonMetricIds: MetricId[] = ["mrr", "active-customers", "revenue", "churned-customers", "customer-churn-rate"]
 
 export const dimensionOptions: { value: MetricDimension; label: string }[] = [
   { value: "plan", label: "プラン" },
@@ -122,6 +122,7 @@ export function initialQueryFrom(params: AnalysisParams, choices: DimensionChoic
 
 /** 分析の条件を、route の条件にする（URL に同期する値）。既定の値と同じ項目も書く（共有した URL で同じ条件を再現する） */
 export function paramsFromQuery(q: AnalysisQuery<Filters>, extra: Pick<AnalysisParams, "dimension" | "view" | "target" | "basis"> & { metric?: MetricId } = {}): AnalysisParams & { metric?: MetricId } {
+  const defined = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined))
   return {
     ...(q.period.kind === "relative" ? { period: q.period.id } : { from: q.period.from, to: q.period.to }),
     comparison: q.comparison,
@@ -131,7 +132,7 @@ export function paramsFromQuery(q: AnalysisQuery<Filters>, extra: Pick<AnalysisP
     ...(q.filters.plans.length ? { plans: q.filters.plans } : {}),
     ...(q.filters.terms.length ? { terms: q.filters.terms } : {}),
     ...(q.filters.ownerIds.length ? { ownerIds: q.filters.ownerIds } : {}),
-    ...extra,
+    ...defined,
   }
 }
 
@@ -139,7 +140,7 @@ export function paramsFromQuery(q: AnalysisQuery<Filters>, extra: Pick<AnalysisP
  * 別の分析の画面（Analysis Overview ⇔ Comparison Report）へ、同じ条件で移る移動先。
  * 相対期間は、period と、実際に集計した期間（from、to）の両方を渡す（受け取った画面は period を優先する）
  */
-export function siblingDestination(route: "analytics.overview" | "analytics.comparison", q: AnalysisQuery<Filters>, range: { from: string; to: string } | null, extra: { metric?: MetricId; dimension?: MetricDimension } = {}): ReferenceDestination {
+export function siblingDestination(route: "analytics.overview" | "analytics.comparison", q: AnalysisQuery<Filters>, range: { from: string; to: string } | null, extra: { metric?: MetricId; dimension?: MetricDimension; basis?: ComparisonBasis } = {}): ReferenceDestination {
   const p = paramsFromQuery(q, extra)
   return destination(route, { ...p, ...(range && q.period.kind === "relative" ? { from: range.from, to: range.to } : {}) })
 }
@@ -165,8 +166,12 @@ export function filtersFromDrill(p: ReferenceRouteParams["analytics.drill-down"]
   return { ...defaultMetricFilters, regions: p.regions ?? [], plans: p.plans ?? [], terms: p.terms ?? [], ownerIds: (p.ownerIds ?? []) as Filters["ownerIds"] }
 }
 
+/**
+ * route の比較の方式のうち、この模擬のデータで成り立つもの。顧客と契約の記録は日付の単位のため、同じ経過時間（elapsed-time）と、
+ * 営業日のカレンダーが必要な方式（business-days）、時点の方式（point-in-time。時点の指標にだけ使う）は受け付けない
+ */
 export const comparisonBasisFrom = (basis: ComparisonBasis | undefined): ComparisonBasis | undefined =>
-  basis === "calendar" || basis === "elapsed-days" || basis === "weekday" || basis === "elapsed-time" ? basis : undefined
+  basis === "calendar" || basis === "elapsed-days" || basis === "weekday" ? basis : undefined
 
 export { UNASSIGNED_OWNER }
 

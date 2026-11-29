@@ -21,6 +21,7 @@ import { failureOf, type DimensionChoices } from "./analytics-data"
 //    業務データの変更の知らせと、模擬の時計の変化で取得し直す。文脈のスコープは利用者と組織（認可の版を含めない。
 //    権限の変更だけで画面を作り直さないため）。各領域の取得したデータのスコープには、認可の版を含める。
 // 3. 認可の再確認の間（verifying）は、画面を外さずに、各領域の値を表示しない（読み込み中として示す）。
+//    再確認に失敗した場合（stale）は、「最新の権限を確認できませんでした」と「権限を再確認」を示す（permission-states.md）。
 
 export type AnalyticsBase = {
   context: AnalysisContext
@@ -128,7 +129,23 @@ export function AnalyticsGate({
       </PageLayout>
     )
   }
-  return <>{children({ base: base.data, access, scopeKey, dataScope, verifying })}</>
+  return (
+    <>
+      {/* 権限の再確認に失敗した（stale）：画面の構造は残し、各領域の値は表示しない。再確認の操作を示す */}
+      {access.status === "stale" && (
+        <div className="mx-auto w-full max-w-(--page-width-wide,90rem) px-4 pt-4 md:px-6" data-testid="analytics-access-stale">
+          <DataRegionError
+            variant="warning"
+            title="最新の権限を確認できませんでした"
+            description="確認できるまで、集計の値と明細を表示しません。"
+            onRetry={access.reload}
+            retryLabel="権限を再確認"
+          />
+        </div>
+      )}
+      {children({ base: base.data, access, scopeKey, dataScope, verifying })}
+    </>
+  )
 }
 
 type BrowseLike<T> = { status: RegionState<T>["status"]; data: T | undefined; error: unknown; reload: () => void; isCurrent: boolean }
