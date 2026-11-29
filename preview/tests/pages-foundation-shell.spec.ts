@@ -101,6 +101,35 @@ test.describe("frame with the App Shell as layout: session and shells", { tag: "
     await expect(page.getByTestId("shell-main")).toBeFocused()
   })
 
+  test("after a confirmed move inside the App Shell, the focus is inside the new screen, never left on the body", async ({ page, browserName }) => {
+    await open(page, `${BASE}?route=data.edit&customerId=cus_0002`)
+    await page.getByTestId("shell-input").fill("未保存の入力")
+    const dialog = page.getByRole("alertdialog")
+    // 1 回目：マウスでリンクを押して確認を開き、編集を続ける
+    await page.getByTestId("shell-to-list").click()
+    await dialog.getByRole("button", { name: "編集を続ける" }).click()
+    await expect(dialog).toHaveCount(0)
+    // 2 回目：キーボードでリンクを押し、変更を破棄する
+    await page.getByTestId("shell-to-list").focus()
+    await page.keyboard.press("Enter")
+    await dialog.getByRole("button", { name: "変更を破棄" }).focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("shell-list")).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    await settle(page)
+    await settle(page)
+    // フォーカスは、新しい画面の中にある（body に残らない）
+    const inside = () => page.evaluate(() => {
+      const active = document.activeElement
+      return !!active && active !== document.body && active.closest('[data-testid="shell-main"]') !== null
+    })
+    await expect.poll(inside).toBe(true)
+    // Chromium では、AppShellMain が見出しへ移す。WebKit では、閉じたダイアログ（Base UI）が、続いている main の中の
+    // 最初の操作できる要素へフォーカスを戻す場合があり、その場合、AppShellMain は見出しへ移さない（既知の挙動。
+    // docs/web/pages/reference-contract.md の 18 章）
+    if (browserName === "chromium") await expect(heading(page, "検品用の一覧（App Shell）")).toBeFocused()
+  })
+
   test("the layout never receives the previous user's destination together with another user's session", async ({ page }) => {
     await open(page, `${BASE}?route=data.detail&customerId=cus_0002`)
     await expect(page.getByTestId("shell-detail")).toBeVisible()
@@ -142,9 +171,9 @@ test.describe("frame with the App Shell as layout: other paths", () => {
     await expect(page.getByRole("main")).toHaveAttribute("data-slot", "minimal-shell-main")
     await expect(page.getByRole("main")).toBeFocused()
     // App Shell の中へ戻る移動：AppShellMain は、ここで新しく作られる（最初の表示）ため、フォーカスを動かさない。
-    // 枠も、内容の外側に main があるため、動かさない
+    // 枠が、新しく作られた main へフォーカスを移す
     await page.getByTestId("shell-sign-in-to-list").click()
     await expect(page.getByTestId("shell-list")).toBeVisible()
-    await expect(page.getByTestId("shell-main")).toBeVisible()
+    await expect(page.getByTestId("shell-main")).toBeFocused()
   })
 })

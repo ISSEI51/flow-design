@@ -74,9 +74,11 @@ export type SessionLostContext = {
 /** 移動しても保たれる外側の画面（App Shell など）に渡す値 */
 export type ReferenceLayoutContext = Pick<ReferencePageContext, "backend" | "router" | "scope" | "session" | "setWorkspace"> & {
   /**
-   * 表示中の移動先（枠が置き換えた場合は、置き換えた後の移動先）。移動先のない状態と、枠の検証用の表示（Notice）の表示中は null。
+   * 表示中の移動先（枠が置き換えた場合は、置き換えた後の移動先）。接続していない移動先の検証用の表示では、その移動先。
+   * 移動先のない状態、sessionLost の画面、組織を利用できなくなった知らせ、定義にない URL の表示では null。
    * セッションの確認中は、直前の値のままにする（session と scope は null。Shell の種類を、確認の間に切り替えないため）。
-   * 別の利用者に切り替わった直後は null にする（前の利用者の移動先を、新しい利用者の session と scope と一緒に渡さない）
+   * 別の利用者に切り替わった直後は null にする（前の利用者の移動先を、新しい利用者の session と scope と一緒に渡さない）。
+   * layout は、現在地の判定に、この値を使う（router.destination は、枠が置き換える前の URL の移動先であり、使わない）
    */
   destination: ReferenceDestination | null
   /**

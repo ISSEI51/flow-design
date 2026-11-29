@@ -218,7 +218,7 @@ test.describe("list records and arrival", () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(at)
   })
 
-  test("closing an overlay that stayed open across a move does not scroll the page or take the focus", async ({ page }) => {
+  test("closing an overlay that stayed open across a move does not scroll the page or take the focus", { tag: "@webkit" }, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 })
     await open(page)
     // layout の Popover（通知センターの代わり）の中のリンクで移動する。Popover は開いたまま

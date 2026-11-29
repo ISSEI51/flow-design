@@ -444,7 +444,7 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 | ほかの場所で起きた組織の変更（別のタブでの切り替え、検証用の操作） | 確認を通さない。`cancelNavigation()` で、表示中の移動の確認を取り消す（前の組織で求めた移動を、新しい組織で行わない。`ReferencePreview` が行う） |
 | 戻る操作 | `router.back(fallback)`。アプリの中から開いた画面は履歴を 1 つ戻り、直接開いた画面は `fallback` へ移動する |
 | 画面の作り直し | 画面は、スコープ、route、対象（必須の項目）、履歴の項目ごとに作り直される。同じ route を新しい履歴の項目で開いた場合（リンク、別の顧客の詳細）と、同じ履歴の項目のまま対象を替えた場合に、前の画面の状態を持ち越さない。スコープは、画面の利用の条件に合わせる：`workspace` の画面は利用者と組織、`session` の画面（Initial Setup）は利用者、`public` の画面は作り直さない（ログインの成功、組織の作成の後の処理を、同じ画面で続けられる） |
-| 移動の後のフォーカスとスクロール | 枠が内容を置き換えたとき（別の画面への移動、組織の選び直し、再認証の完了、対象の変更）に行う。別の履歴の項目へ移動した場合と、置き換えでフォーカスしていた要素がなくなった場合は、ページを先頭までスクロールする。フォーカスしていた要素がなくなった場合は、内容の先頭（`main`）へフォーカスを移す。未保存の変更の確認（`UnsavedChangesProvider` の Alert Dialog）を通った移動では、ダイアログが閉じた後に、同じ判定をする（ほかの Overlay は対象にしない）。フォーカスが内容の外（検証用の操作のパネル）にある場合は、スクロールもフォーカスも動かさない。戻る・進むで来た場合は、どちらも行わない（位置とフォーカスの復元は、画面が行う）。画面が自分でフォーカスを移した場合（見出しなど）は、変えない。最初の表示と、`replaceParams` では動かさない。`main={false}` の場合：内容の外側に `main` があり（`layout` の `AppShellMain`）、その `main` が前の表示から続いているときは、枠は、スクロールもフォーカスも動かさない（`AppShellMain` が、`pageKey` の変化で、見出しへのフォーカスとスクロールを行う）。外側の `main` が、その表示で新しく作られたとき（Minimal Shell の画面から App Shell の画面へ移った、再認証の後）は、`AppShellMain` は最初の表示として扱って動かさないため、枠が、その `main` へフォーカスを移す。内容の中に `main` がある（Registry の `MinimalShell`）ときは、枠が、その `main` へフォーカスを移す |
+| 移動の後のフォーカスとスクロール | 枠が内容を置き換えたとき（別の画面への移動、組織の選び直し、再認証の完了、対象の変更）に行う。別の履歴の項目へ移動した場合と、置き換えでフォーカスしていた要素がなくなった場合は、ページを先頭までスクロールする。フォーカスしていた要素がなくなった場合は、内容の先頭（`main`）へフォーカスを移す。未保存の変更の確認（`UnsavedChangesProvider` の Alert Dialog）を通った移動では、ダイアログが閉じた後に、同じ判定をする（ほかの Overlay は対象にしない）。フォーカスが内容の外（検証用の操作のパネル）にある場合は、スクロールもフォーカスも動かさない。戻る・進むで来た場合は、どちらも行わない（位置とフォーカスの復元は、画面が行う）。画面が自分でフォーカスを移した場合（見出しなど）は、変えない。最初の表示と、`replaceParams` では動かさない。`main={false}` の場合：内容の外側に `main` があり（`layout` の `AppShellMain`）、その `main` が前の表示から続いているときは、枠は、スクロールもフォーカスも動かさない（`AppShellMain` が、`pageKey` の変化で、見出しへのフォーカスとスクロールを行う）。外側の `main` が、その表示で新しく作られたとき（Minimal Shell の画面から App Shell の画面へ移った、再認証の後）は、`AppShellMain` は最初の表示として扱って動かさないため、枠が、その `main` へフォーカスを移す。内容の中に `main` がある（Registry の `MinimalShell`）ときは、枠が、その `main` へフォーカスを移す。既知の挙動：(a) 戻る・進むで、Minimal Shell の画面と App Shell の画面をまたいだ場合は、枠も `AppShellMain` も動かさないため、フォーカスは `body` に残る（位置とフォーカスを復元しない画面で、戻る・進むを行った場合も同じ）。(b) WebKit で、App Shell の中の、未保存の変更の確認を通った移動の後に、見出しではなく、新しい画面の最初の操作できる要素にフォーカスが移ることがある（18 章） |
 | 一覧に戻る場合と、新しく開く場合の区別 | `router.entry.arrival`（その履歴の項目に来た経路）。画面を作るときに読む。`pop`（戻る・進む）のときだけ、記録を復元に使う。`push` と `replace`（Sidebar、リンクから開いた）は、新しい状態から始める。`replaceParams` では変わらない |
 | 条件、スクロール、フォーカス、選択の記録 | `router.records.write(name, scope, value)` と `read(name, scope)`。履歴の項目ごとに、記録したときのスコープと組でメモリに持つ。スコープが一致する記録だけを返す。条件と位置（検索語、絞り込み、スクロール、フォーカス）の記録のスコープには `referenceScopeKey`（利用者と組織）を使う。取得したデータ（一覧の行）を記録する場合だけ、`referenceDataScopeKey`（認可の版を含む）で照合する（4 章）。離れる直前に書き、戻ったときに読む。記録は、その履歴の項目に残る（進む・戻るで、もう一度復元できる） |
 | 位置の復元そのもの | Registry の `captureListPosition`、`useListPositionRestore`、`captureAnalysisPosition`、`useAnalysisPositionRestore` |
@@ -524,7 +524,7 @@ function DataListScreen({ params, backend, router, scope }: ReferencePageContext
 | `backendOptions` | 模擬のバックエンドの設定（乱数の種、応答の遅延。既定の遅延は 120ms） |
 | `followRealTime` | 模擬の時計を、実時間に合わせて進める（既定は、止めたまま） |
 | `sessionLost` | 認証の後の画面を表示している間にセッションを失った場合に、ログインの画面の移動先の代わりに表示する画面（再認証）。`previous`（失う前の利用者）、`destination`（表示していた移動先）、`backend`、`router` を受け取る。同じ利用者がログインし直すと、元の移動先の画面を作り直す。別の利用者がログインした場合は、最初の画面に置き換える。入力の保持と復元は、この画面を渡す側が行う |
-| `layout` | 画面の内容の外側に置く、移動しても保たれる画面（App Shell、Sidebar、通知センター）。`children`（画面の内容）、`destination`（表示中の移動先）、`pageKey`（表示している内容の識別子）、`router`、`session`、`scope`、`setWorkspace`、`backend` を受け取る。画面の内容は履歴の項目ごとに作り直されるが、`layout` は作り直されない。Reference Application（08）が使う。セッションの確認が最初に終わるまでは、`layout` を描画しない。`pageKey` と `destination` は、セッションの確認中は直前の値のままにする（確認の前後で内容が同じ場合に、移動として扱われない。Shell の種類を、確認の間に切り替えない。この間、`session` と `scope` は null である）。別の利用者に切り替わった直後は、`destination` を null にする（前の利用者の移動先を、新しい利用者の `session` と `scope` と一緒に渡さない）。利用者と組織が変わると、`pageKey` は変わる（確定した検証画面の `AppShellMain` の使い方と同じ。検証用の操作のパネルで切り替えた場合も、`AppShellMain` は見出しへフォーカスを移す）。`layout` が `AppShellMain` を使う場合は、`main={false}` にし、`AppShellMain` の `pageKey` に、受け取った `pageKey` を渡す。戻る・進むで来た場合に位置を復元する画面では、`scrollOnNavigate` と `focusOnNavigate` を、`router.entry.arrival` が `pop` のときに働かせない設定にする（app-shell.md の「ページの移動の後のフォーカスとスクロール」） |
+| `layout` | 画面の内容の外側に置く、移動しても保たれる画面（App Shell、Sidebar、通知センター）。`children`（画面の内容）、`destination`（表示中の移動先）、`pageKey`（表示している内容の識別子）、`router`、`session`、`scope`、`setWorkspace`、`backend` を受け取る。画面の内容は履歴の項目ごとに作り直されるが、`layout` は作り直されない。Reference Application（08）が使う。セッションの確認が最初に終わるまでは、`layout` を描画しない。`pageKey` と `destination` は、セッションの確認中は直前の値のままにする（確認の前後で内容が同じ場合に、移動として扱われない。Shell の種類を、確認の間に切り替えない。この間、`session` と `scope` は null である）。別の利用者に切り替わった直後は、`destination` を null にする（前の利用者の移動先を、新しい利用者の `session` と `scope` と一緒に渡さない）。`layout` は、現在地（Sidebar の選択、Shell の種類）の判定に、この `destination` を使う（`router.destination` は、URL の移動先であり、枠が置き換える前の値、前の利用者が開いていた値を含むため、使わない）。`destination` は、接続していない移動先の検証用の表示では、その移動先であり、`sessionLost` の画面、組織を利用できなくなった知らせ、定義にない URL の表示では null である。利用者と組織が変わると、`pageKey` は変わる（確定した検証画面の `AppShellMain` の使い方と同じ。検証用の操作のパネルで切り替えた場合も、`AppShellMain` は見出しへフォーカスを移す）。`layout` が `AppShellMain` を使う場合は、`main={false}` にし、`AppShellMain` の `pageKey` に、受け取った `pageKey` を渡す。戻る・進むで来た場合に位置を復元する画面では、`scrollOnNavigate` と `focusOnNavigate` を、`router.entry.arrival` が `pop` のときに働かせない設定にする（app-shell.md の「ページの移動の後のフォーカスとスクロール」） |
 | `main` | 画面の内容を `main` の landmark で囲む（既定は true）。Page か `layout` が自分で `main` を持つ場合（Registry の `AppShellMain`、`MinimalShell` を使う場合）は false にする（`main` を入れ子にしない）。false の場合の、移動の後のフォーカスとスクロールの分担は、11 章の表のとおりである（外側の `AppShellMain` が前の表示から続いていれば、`AppShellMain` が行う。新しく作られた場合と、内容の中に `main` がある場合は、枠が、その `main` へフォーカスを移す） |
 | `home` | URL に移動先がない場合に表示する、20 種類の route に含まれない画面（共通の基盤の検証画面が使う。通常は `initial` を使う） |
 
@@ -543,6 +543,8 @@ function DataListScreen({ params, backend, router, scope }: ReferencePageContext
 - 表示中のバックエンドは `window.__fdReference` にある（検品用）。
 - Registry の Page には、`backend`、`router`、`scope` を渡さない。プレビューの側の画面（上の例の `DataListScreen`）が、Registry の hook（`useAccess`、`useBrowseData`、`useFormState` など）でバックエンドに接続し、Page には型付きのデータとコールバックを渡す。接続の動く例は、検証画面 `pages/foundation/foundation-page.tsx`（権限の判断、取得、結果不明の照会、位置の復元）と、検品用の画面 `pages/foundation/harness-page.tsx`（ルーター、未保存の変更、組織の切り替え、再認証）にある。
 - App Shell（Sidebar、Header、通知センター、組織の切り替え）は、Reference Application（08）が `layout` に接続する。個別のプレビューで Shell との関係を確かめる場合も、担当が `layout` に Registry の `AppShell` を渡す（`main={false}` にする）。接続の動く例は、検品用の画面 `pages/foundation/shell-harness-page.tsx`（`#/pages-foundation-shell`。組織への所属が必要な画面は `AppShell` と `AppShellMain`、認証の画面は `MinimalShell`）にある。
+- `layout` が `destination` で Shell の種類を選ぶ構成（検品用の画面 `shell-harness-page.tsx`）では、`destination` が null の間（別の利用者に切り替わった直後など）は、App Shell の側が表示される。直前の画面が Minimal Shell だった場合、この時点で App Shell が作られ、次の表示で、枠（新しく作られた `main` へ）と `AppShellMain`（見出しへ）が、続けてフォーカスを移す（最終のフォーカスは見出しである）。
+- `main={false}` のプレビューで、接続していない移動先の検証用の表示（`UnconnectedDestination`）が、`main` を持たない `layout`（Minimal Shell の route）の中に表示される場合、その表示には `main` の landmark がない（検証用の表示であり、製品の画面ではない）。
 - 模擬のデータは、ページのメモリの中だけに持つ（LocalStorage などに保存しない。再読み込みで初期の状態に戻る）。初期化は、検証用の操作と検品だけが行う。
 
 ## 13. 検品
@@ -1013,6 +1015,27 @@ Low（3 件。すべて対応した）：
 | R6-4 | 5 回目の R5-2 の修正（開いたままの Overlay を、後で閉じたとき）に、検品がない | 検品用の画面の `layout` に Popover を置き、検品を追加した |
 | R6-5 | 6 章と 8 章の「送った内容を変えさせない」の意味が、一つに決まらない（入力を止めるのか、保存を止めるのか） | 保存（送信）を止める、という意味に統一した（入力は変えられる。create-and-edit.md と同じ） |
 
+### 7 回目（対象：`92f9789..5a7b12a`。6 回目の修正の確認）
+
+別のレビュー担当が、6 回目の修正と、枠と App Shell のフォーカスの分担を、4 つの構成（`main` が true で `layout` なし、`main` が true で `layout` あり、`main={false}` で `layout` が `AppShellMain` を持つ、`main={false}` で画面が `MinimalShell` を持つ）と、移動の経路の組み合わせで確かめた。
+
+| Critical | High | Medium | Low |
+| --- | --- | --- | --- |
+| 0 | 0 | 1 | 5 |
+
+Critical と High の指摘はなかった。6 回目の修正（R6-1、R6-2）は、修正を外すと検品が失敗することが、確かめられた。
+
+Medium と Low は、動作するコードを変えずに、検品と資料で対応した（フォーカスの処理は、5 回目と 6 回目に、修正のたびに後退が入ったため、これ以上は変えていない）。
+
+| ID | 重要度 | 指摘 | 対応 |
+| --- | --- | --- | --- |
+| R7-1 | Medium | WebKit で、App Shell を `layout` に接続した構成のとき、未保存の変更を破棄して移動すると、見出しではなく、新しい画面の最初のリンクにフォーカスが移ることがある（6 回中 3〜4 回。最初の確認をマウスで開いた場合）。閉じたダイアログ（Base UI）が、続いている `main` の中の最初の操作できる要素へフォーカスを戻し、`AppShellMain` が、それを利用者の操作と判断して、見出しへの移動を取りやめる | 変更していない（Registry の `AppShellMain` と、未保存の変更の確認のダイアログの組み合わせの挙動であり、枠で補うと、5 回目と 6 回目と同じ種類の後退が入るおそれがある）。フォーカスが `body` に残らず、新しい画面の中にあることを、WebKit を含む検品で固定した。既知の挙動として 11 章と 18 章に書いた（08 が、Registry への依頼を判断する） |
+| R7-2 | Low | 直前の画面が Minimal Shell のときに別の利用者に切り替わると、枠と `AppShellMain` が続けてフォーカスを移す（`main`、見出しの順。最終のフォーカスは見出しで、正しい） | 変更していない。12 章に書いた |
+| R7-3 | Low | 戻る・進むで、Minimal Shell の画面と App Shell の画面をまたぐと、フォーカスが `body` に残る（枠は、戻る・進むでは動かさない。`AppShellMain` は、新しく作られた場合は動かさない）。11 章の表に書かれていない | 変更していない（枠が先にフォーカスを移すと、画面の位置の復元を妨げる）。11 章と 19 章に書いた |
+| R7-4 | Low | `layout` に渡す `destination` の説明が、実装と一致しない（接続していない移動先の表示では、その移動先を渡す。`sessionLost` の表示中は null）。`main={false}` で、接続していない Minimal Shell の route を開くと、`main` の landmark がない | 説明を実装に合わせた。`main` の landmark がないことは、12 章に書いた（検証用の表示であり、製品の画面ではない） |
+| R7-5 | Low | 検品の古いコメント。Popover の検品と、確認を通った移動の検品が、WebKit で実行されていない | コメントを直し、フォーカスの確認を加えた。2 つの経路を WebKit でも実行する |
+| R7-6 | Low | `layout` は、`router.destination` から、前の利用者の移動先を読める | 12 章に、現在地の判定には `destination` を使う、と書いた |
+
 ## 18. 未対応の事項
 
 | 事項 | 状況 |
@@ -1024,6 +1047,7 @@ Low（3 件。すべて対応した）：
 | 設定の項目の ID（route の条件 `item` の値） | 値の一覧は、05 が各画面で定める。共通の基盤は、文字列として受け渡すだけである |
 | route の条件の列挙値（`sort`、`standing`、`statuses`、`dimension` など）と、型の対応 | 型と、URL で受け付ける値の一覧を、別々に書いている（型が変わっても、一覧は自動では変わらない）。値を変える場合は、`routes.ts` の型と `paramSpecs` の両方を直す。期間、比較、比較の方式、集計の単位は、Registry の定義から作っている |
 | 別の利用者がログインしたとき、組織を失ったときの、製品としての知らせ | 枠は、検証用の表示として理由を示す。製品の文言と表示は、06 と 08 が決める |
+| WebKit での、App Shell の中の、確認を通った移動の後のフォーカス | Registry の `AppShellMain` を `layout` に接続した構成で、未保存の変更を破棄して移動した後、WebKit では、見出しではなく、新しい画面の最初の操作できる要素にフォーカスが移ることがある（確認用の実行で、6 回中 3〜4 回。最初の確認をマウスで開いた場合）。閉じたダイアログ（Base UI）が、続いている `main` の中へフォーカスを戻し、`AppShellMain` が、見出しへの移動を取りやめるためである。フォーカスは `body` には残らない（検品で固定している）。共通の基盤では補っていない。Reference Application（08）で、Registry への依頼（確定した移動では、ダイアログがフォーカスを戻さない、など）を判断する |
 | 再認証の後の作業の復元（同じ利用者、同じスコープ） | 枠は、セッションを失うと保護された画面を外し、`sessionLost` の画面を表示する。入力の保持と、復元の判断（`planReauthentication`、`decideReauthenticationRestore`）は、06 と 08 が接続する |
 | 申込の登録と割り当ての画面 | 申込は、Operational Dashboard の業務の実績と処理の対象のために、一覧と処理（承認、却下）だけを提供している |
 | ジョブの種類 | 取り込みだけが、実際の行の処理を行う。請求データの作成とレポートは、件数だけが進む（Operational Dashboard の表示のため） |
@@ -1047,7 +1071,7 @@ Low（3 件。すべて対応した）：
 11. **集計**：値を画面に固定で持たない。`analytics.*` の応答と `meta` だけを表示する。既定の種の初期の値は 2 章の表にある（検品の期待値に使える）。
 12. **不足**：模擬の API、route の条件、fixture に不足がある場合は、自分の worktree で共通の基盤を変更せず、Orchestrator に報告する（15 章）。
 13. **枠が置き換えた画面（06）**：`replacedFrom` が null でない場合、ログインや組織の作成の後に、画面は自分で移動しない（枠が元の移動先を表示する）。置き換えで表示している Initial Setup は、組織を作成した時点で外れる。組織の作成の後にも工程がある場合は、先に Initial Setup の移動先へ移る。Registry の `MinimalShell`（自分で `main` を持つ）を Page の中で使う場合は、`main={false}` にする（12 章）。
-14. **App Shell（08）**：`ReferencePreview` の `layout` に接続する。画面の内容だけが、履歴の項目ごとに作り直される。`AppShellMain` を使う場合は、`main={false}` にし、`pageKey` を渡す。例は `pages/foundation/shell-harness-page.tsx`（12 章）。
+14. **App Shell（08）**：`ReferencePreview` の `layout` に接続する。画面の内容だけが、履歴の項目ごとに作り直される。`AppShellMain` を使う場合は、`main={false}` にし、`pageKey` を渡す。例は `pages/foundation/shell-harness-page.tsx`。現在地の判定には、`layout` が受け取る `destination` を使う（`router.destination` を使わない）。枠と `AppShellMain` のフォーカスの分担と、既知の挙動は、11 章の表と 18 章にある（12 章）。
 15. **集計の単位（01、03）**：`useAnalysisQuery` に `allowedGranularities: referenceGranularities`（日、週、月、四半期、年）を渡す。時間別は提供していない（8 章の 03、9 章）。
 16. **未確定の事項**：Getting Started の Checklist を配置する Page は、決まっていない（18 章）。
 17. **ログアウト（05、08）**：`router.navigate(signInDestination(null, "signed-out"), { onNavigated: … signOut })` で、未保存の変更を確かめてから行う（11 章）。
