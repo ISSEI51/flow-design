@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { DataList, type DataListQuery } from "@/pages/data-management/data-list"
 import { FormSaveError } from "@/patterns/form-state"
@@ -49,11 +49,16 @@ function DataListScreen({ params, backend, router, scope, createInSheet = false 
   const [query, setQuery] = useState<DataListQuery>(() => queryFromParams(params, record?.search ?? ""))
   const [sheetOpen, setSheetOpen] = useState(false)
   const open = params.open ?? null
+  const openRef = useRef(open)
+  useEffect(() => {
+    openRef.current = open
+  })
   const onQueryChange = useCallback(
     (q: DataListQuery) => {
       setQuery(q)
-      // 条件の変更は、同じ履歴の項目を置き換える（検索語は URL に入れない）
-      router.replaceParams(destination("data.list", paramsFromQuery(q, null)))
+      // 条件の変更は、同じ履歴の項目を置き換える（検索語は URL に入れない）。開いている簡易の詳細は保つ
+      // （新しい結果にない場合は、Page が閉じる）
+      router.replaceParams(destination("data.list", paramsFromQuery(q, openRef.current)))
     },
     [router]
   )

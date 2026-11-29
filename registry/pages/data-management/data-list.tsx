@@ -672,6 +672,8 @@ function DataListBody(props: DataListProps) {
     setExportRequest(null)
     names.current = { scope: dataScopeKey, map: new Map() }
     if (openId) onOpenChange(null)
+    // 閉じた Overlay にあったフォーカスを <body> に落とさない
+    if (!refusedByServer) keepFocus(() => searchRef.current)
   }, [discardedNow, refusedByServer])
   // 全面の拒否から回復した：拒否の見出しにあったフォーカスが <body> に落ちた場合は、検索欄へ戻す
   const wasRefused = React.useRef(false)
@@ -1015,7 +1017,7 @@ function DataListBody(props: DataListProps) {
                   description={(data.error !== undefined && errorMessage?.(data.error)) || "時間をおいて、もう一度お試しください。"}
                   action={
                     <div className="flex flex-wrap justify-center gap-2">
-                      <Button variant="outline" size="sm" onClick={reload}>
+                      <Button variant="outline" size="sm" onClick={() => { reload(); keepFocus(() => searchRef.current) }}>
                         再試行
                       </Button>
                       {(browse.isFiltered || q.sorting.length > 0) && (
@@ -1046,7 +1048,12 @@ function DataListBody(props: DataListProps) {
           initialFocus={() => sheetTitleRef.current}
           data-testid="data-list-sheet"
           closeLabel="詳細を閉じる"
-          finalFocus={() => root.current?.querySelector<HTMLElement>(`[data-row-id="${lastOpen.current}"] [data-slot=data-table-row-trigger]`) ?? true}
+          // 閉じたときは開いた行のボタンへ戻す。ただし、利用者が Sheet の外（検索欄など）へフォーカスを移していた場合は動かさない
+          finalFocus={() => {
+            const active = document.activeElement
+            if (active && active !== document.body && active.isConnected && !active.closest("[data-testid=data-list-sheet]")) return false
+            return root.current?.querySelector<HTMLElement>(`[data-row-id="${lastOpen.current}"] [data-slot=data-table-row-trigger]`) ?? true
+          }}
         >
           {openRow && (
             <>

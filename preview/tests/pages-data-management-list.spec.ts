@@ -182,6 +182,28 @@ test.describe("Data List: quick view", () => {
   })
 })
 
+test.describe("Data List: searching with the quick view open", () => {
+  test("typing in the search keeps the focus and the input, and the sheet stays while its row remains", async ({ page }, info) => {
+    test.skip(info.project.name.includes("mobile"), "全幅の Sheet のため、モバイルでは Sheet を開いたまま検索欄を使わない")
+    await open(page)
+    const first = rowNames(page).first()
+    const name = (await first.textContent())!
+    await first.click()
+    await expect(sheet(page)).toBeVisible()
+    const search = page.getByTestId("data-list-search")
+    await search.click()
+    await search.pressSequentially(name.slice(0, 4))
+    await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+    await search.pressSequentially("ZZZ")
+    // フォーカスは検索欄に残り、続けた入力も失われない
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue(`${name.slice(0, 4)}ZZZ`)
+    // 結果に残らなくなった行の Sheet は閉じる。閉じてもフォーカスは検索欄に残る
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(search).toBeFocused()
+  })
+})
+
 test.describe("Data List: selection and bulk actions", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品"))
 

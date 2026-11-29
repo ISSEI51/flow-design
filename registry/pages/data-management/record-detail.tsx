@@ -197,6 +197,33 @@ function RecordDetailBody(props: RecordDetailProps) {
   })
   const [deleteUnknown, setDeleteUnknown] = React.useState(false)
   // 認可の確認中と、権限の喪失では、開いている削除の確認を閉じる（確認の文に、保護された内容を残さない）
+  // 顧客の内容を捨てた（拒否、見つからない）：開いていた確認と「その他の操作」が外れるため、フォーカスが <body> に落ちたら
+  // 見出しへ移す（1 秒の間）
+  const hadRecord = React.useRef(false)
+  React.useEffect(() => {
+    if (record) {
+      hadRecord.current = true
+      return
+    }
+    if (!hadRecord.current) return
+    hadRecord.current = false
+    const until = performance.now() + 1000
+    let frame = 0
+    const check = () => {
+      const active = document.activeElement
+      if (!active || active === document.body || !active.isConnected) {
+        const title = document.querySelector<HTMLElement>("[data-testid=record-detail-title]")
+        if (title) {
+          title.tabIndex = -1
+          title.focus()
+        }
+        return
+      }
+      if (performance.now() < until) frame = requestAnimationFrame(check)
+    }
+    frame = requestAnimationFrame(check)
+    return () => cancelAnimationFrame(frame)
+  }, [record])
   // 顧客の内容を捨てた（拒否、見つからない）場合も閉じる（回復したときに、前に取得した影響で開き直さない）
   React.useEffect(() => {
     if (!viewing || !archiving.allowed || record === null) setDeleteOpen(false)
