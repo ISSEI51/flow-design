@@ -109,6 +109,18 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
   const health = services.data?.components
   const unavailableOf = (c: ServiceComponent) => (health && blocking(health[c]) ? { serviceLabel: serviceComponentLabels[c], health: health[c] as ServiceHealth } : null)
 
+  // 接続が回復したら、認可と各領域を取得し直す（切断の間の失敗を残さない）。更新の要求は送り直さない
+  const recovered = connectivity.lastOutage?.seq ?? 0
+  const accessReload = useRef(access.reload)
+  useEffect(() => {
+    accessReload.current = access.reload
+  })
+  useEffect(() => {
+    if (recovered === 0) return
+    accessReload.current()
+    setManual((n) => n + 1)
+  }, [recovered])
+
   // ---------------------------------------------------------------- 今日の処理
   const workload = useBrowseData({
     query: { data: signals.data, job: signals.job, manual },
@@ -336,7 +348,9 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
       .map((a) => {
         const done = a.status === "approved" || a.status === "rejected"
         const mine = decided[a.id]
-        const processedLabel = mine ? mine.label : done ? `${a.assigneeName ?? "ほかの利用者"}が${a.status === "approved" ? "承認" : "却下"}しました` : null
+        const verb = a.status === "approved" ? "承認" : "却下"
+        // 自分の処理は、照会の前に取得し直した結果で分かった場合も「承認しました」と示す（結果が不明だった処理を含む）
+        const processedLabel = mine ? mine.label : done ? (a.assigneeId === userId ? `${verb}しました` : `${a.assigneeName ?? "ほかの利用者"}が${verb}しました`) : null
         return {
           id: a.id,
           title: a.companyName,
@@ -348,7 +362,7 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
           link: a.customerId ? { label: "顧客の詳細", ...linkTo(destination("data.detail", { customerId: a.customerId })) } : undefined,
         }
       })
-  }, [queue.data, shownApps, decided, rowOps, timeZone]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [queue.data, shownApps, decided, rowOps, timeZone, userId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const jobItems: OperationalJob[] = (jobs.data?.jobs ?? [])
     .filter((j) => !shownJobs || shownJobs.includes(j.id))

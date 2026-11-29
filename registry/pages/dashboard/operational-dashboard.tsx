@@ -281,8 +281,13 @@ function OperationalDashboard({
         {/* 1 異常：対応が必要な事項 */}
         <AnalysisRegion
           title={issues.length ? `対応が必要な事項 ${issues.length}件` : "対応が必要な事項"}
-          status={services.status === "idle" ? "loading" : services.status}
-          error={regionErrorOf(services, "機能の状態")}
+          status={services.status === "idle" ? "loading" : services.status === "error" ? "ready" : services.status}
+          // 機能の状態を取得できなくても、接続と処理の状況から分かる事項は示し続ける（領域の内容を隠さない）
+          error={
+            services.status === "error" || services.refreshFailed
+              ? { title: "機能の状態を取得できませんでした", description: "接続と処理の状況から分かる事項だけを示しています。", onRetry: services.onRetry, variant: "warning" as const }
+              : null
+          }
           data-testid="ops-issues"
         >
           {issues.length > 0 ? (

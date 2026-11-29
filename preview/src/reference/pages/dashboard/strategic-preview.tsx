@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type MouseEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { fromDateString, toDateString, type DateString } from "@/lib/date"
@@ -225,7 +225,7 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
 
   // 絞り込みの選択肢（この組織に記録のある地域）。契約から求める内訳の区分を使う
   const regionOptions = useBrowseData({
-    query: raw.dataVersion,
+    query: raw.today,
     scopeKey: dataScope,
     enabled: verified,
     fetcher: async (_q, { signal }) => (await api.analytics.breakdown(scope, { metric: "active-customers", dimension: "region", range: { from: raw.today, to: raw.today } }, { signal })).rows.map((r) => r.key as Region),
@@ -331,6 +331,14 @@ function StrategicContent({ params, backend, router, scope, context: raw, access
   }
   const planBreakdown = useBrowseData({ query: planQ.key, scopeKey: dataScope, enabled: planQ.key !== null, fetcher: fetchBreakdown("plan", planQ.filters!) })
   const regionBreakdown = useBrowseData({ query: regionQ.key, scopeKey: dataScope, enabled: regionQ.key !== null, fetcher: fetchBreakdown("region", regionQ.filters!) })
+
+  // 業務データが変わったら、同じ条件のまま取得し直す（条件の変更ではないため、失敗したときは前の結果を残し、更新できなかったことを示す）
+  const shownVersion = useRef(raw.dataVersion)
+  useEffect(() => {
+    if (shownVersion.current === raw.dataVersion) return
+    shownVersion.current = raw.dataVersion
+    for (const r of [overview, trend, bridge, planBreakdown, regionBreakdown, regionOptions]) r.reload()
+  }, [raw.dataVersion]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 戻る・進むで来た場合の、位置の復元（すべての領域の表示が終わった後に 1 回）
   const root = useRef<HTMLDivElement>(null)
