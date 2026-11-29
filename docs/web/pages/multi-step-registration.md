@@ -71,7 +71,7 @@
 
 | props | 内容 |
 | --- | --- |
-| `access` | 画面を使えるか。`granted` の `restriction` は、最終の登録と顧客の検索を止める理由（認可の確認中など。顧客の手順と確認の手順に示す。再確認に失敗した場合は、すべての手順で、ボタンの説明に示す）。入力した値の表示と手順の移動は止めない。`onRetry` は、再確認に失敗した場合の「権限を確かめ直す」 |
+| `access` | 画面を使えるか。`granted` の `restriction` は、最終の登録と顧客の検索を止める理由（認可の確認中など。顧客の手順と確認の手順に示す。再確認に失敗した場合は、確認の手順では登録のボタンの説明に、ほかの手順では「権限を確かめ直す」の横に示す）。入力した値の表示と手順の移動は止めない。`onRetry` は、再確認に失敗した場合の「権限を確かめ直す」 |
 | `initialCustomer` | 顧客の詳細から開いた場合の顧客。最初に決まった値でフォームを作り、その後に変わっても作り直さない |
 | `RegistrationCustomer` | `id`、`name`、`detail`（補足）、`version`（選んだ時点の版。登録の要求で照合する） |
 | `onSubmit(input)` | `ContractRegistrationInput`（顧客、プラン、追加の席数の数、契約期間、開始日）を受け取る。戻り値：`success`（`contractId`）、`invalid`（`fieldErrors`、`formError`、最新の `customer`）、`failed`（`formError`）。例外を投げた場合は、結果が不明 |

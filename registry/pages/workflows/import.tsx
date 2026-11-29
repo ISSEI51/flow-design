@@ -750,7 +750,7 @@ function ImportWizard({
           <PendingNotice pending={pending} message={startMessage} onCheck={() => void checkStart()} idPrefix={idPrefix} />
           {lost && (
             <div>
-              <Button variant="secondary" onClick={onStartOver} data-testid={`${idPrefix}-start-over`}>
+              <Button id={`${idPrefix}-start-over`} variant="secondary" onClick={onStartOver} data-testid={`${idPrefix}-start-over`}>
                 別のファイルを取り込む
               </Button>
             </div>
@@ -995,6 +995,8 @@ function useJobRequests({
     if (jobId === null) {
       setLost(true)
       setMessage({ tone: "alert", text: `${what(kind)}は始まっていました。現在の権限では、処理の状態を表示できません。` })
+      // 「確認」のボタンはなくなる。次の操作へフォーカスを移す
+      focusAfter(kind === "import" ? `${idPrefix}-start-over` : `${idPrefix}-heading`)
       return
     }
     setAccepted((a) => ({ kind, targets, jobId, seq: (a?.seq ?? 0) + 1 }))
@@ -1308,9 +1310,9 @@ function JobResult({
             />
           )}
           {/* 一部の失敗だけが再試行できる（ほかは、ファイルを直す必要がある）。件数を正確に示す。キャンセルした処理は、結果の Alert がないため、ここに置く */}
-          {(!allRetryable || job.state === "cancelled") && offerRetry && reconciled.outcome !== "unknown" && (!pending || pending.status === "sending") && (
+          {(!allRetryable || job.state === "cancelled") && offerRetry && reconciled.outcome !== "unknown" && !restriction && !lost && (!pending || pending.status === "sending") && (
             <div className="flex flex-col items-start gap-2">
-              <Button variant="secondary" size="sm" loading={pending?.status === "sending"} disabled={!!restriction || lost} focusableWhenDisabled onClick={retry} data-testid={`${idPrefix}-retry-some`}>
+              <Button variant="secondary" size="sm" loading={pending?.status === "sending"} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
                 再処理できる {fmt(retryableCount)}件だけを再処理
               </Button>
               {reconciled.result.failed > retryableCount && <p className="text-ui text-muted-foreground">ほかの {fmt(reconciled.result.failed - retryableCount)}件は、ファイルを直して取り込み直してください。</p>}
@@ -1320,7 +1322,9 @@ function JobResult({
             <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-unavailable`}>
               {knownMode === "atomic"
                 ? "すべての行が正常な場合だけ取り込む方式のため、一部の行だけを再処理できません。ファイルを直して、すべての行を取り込み直してください。"
-                : "取り込みの方式を確かめられないため、一部の行だけを再処理できません。再処理が必要な行は、失敗した行をダウンロードしてファイルを直し、取り込み直してください。"}
+                : job.state === "cancelled"
+                  ? "取り込みの方式を確かめられないため、一部の行だけを再処理できません。再処理が必要な行は、ファイルを直して取り込み直してください。"
+                  : "取り込みの方式を確かめられないため、一部の行だけを再処理できません。再処理が必要な行は、失敗した行をダウンロードしてファイルを直し、取り込み直してください。"}
             </p>
           )}
           {check?.status === "checking" && (
@@ -1379,10 +1383,10 @@ function JobResult({
                   </TableBody>
                 </Table>
               </TableScrollArea>
-              <p className="text-caption text-muted-foreground">
+              {job.state !== "cancelled" && <p className="text-caption text-muted-foreground">
                 「失敗した行をダウンロード」の CSV は、表計算ソフトで開くための形式です（「=」「+」「-」「@」で始まる値の先頭に「'」を付けます）。
                 {source && copy.fileNote ? ` ${copy.fileNote}` : ""}
-              </p>
+              </p>}
             </section>
           )}
         </>

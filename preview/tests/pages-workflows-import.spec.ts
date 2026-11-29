@@ -568,4 +568,21 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(page.getByText("失敗した行の再処理（1 回目）")).toBeVisible()
     expect(await c.requests("imports.retry")).toBe(1)
   })
+
+  test("when the re-check fails on the confirm step, the reason stays in the run button's description and only the check-again button sits outside it", async ({ page }) => {
+    await open(page)
+    await toConfirm(page)
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.failNext("access.get", "unavailable")
+      ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    })
+    await expect(page.getByTestId("import-notice")).toContainText("権限を確認できませんでした。確かめ直すと取り込めます")
+    await expect(page.getByTestId("import-run")).toHaveAttribute("aria-disabled", "true")
+    const retry = page.getByTestId("import-access-retry")
+    await expect(retry).not.toContainText("権限を確認できませんでした")
+    await retry.getByRole("button", { name: "権限を確かめ直す" }).click()
+    await expect(page.getByTestId("import-run")).not.toHaveAttribute("aria-disabled", "true")
+    await expect(page.getByTestId("import-heading")).toBeFocused()
+  })
 })

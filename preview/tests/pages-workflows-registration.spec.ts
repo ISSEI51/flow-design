@@ -303,7 +303,7 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("registration-customer")).toBeEnabled()
   })
 
-  test("when the permission re-check fails, the reason and a way to check again are shown outside the button descriptions", async ({ page }) => {
+  test("when the permission re-check fails, the reason stays in the register button's description and only the check-again button sits outside it; on other steps the reason is shown next to that button", async ({ page }) => {
     await open(page)
     await toReview(page)
     await page.evaluate(() => {
@@ -317,8 +317,13 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     // 理由は、押せない登録のボタンの説明（notice）にある。確かめ直すボタンは、説明の外にある
     await expect(page.getByTestId("registration-notice")).toContainText("権限を確認できませんでした。確かめ直すと登録できます")
     await expect(page.getByTestId("registration-notice")).not.toContainText("権限を確かめ直す")
+    await expect(retry).not.toContainText("権限を確認できませんでした")
+    // ほかの手順：理由は、確かめ直すボタンの横に示す（「次へ」の説明には入れない）
+    await page.getByTestId("registration-back").click()
+    await expect(retry).toContainText("権限を確認できませんでした。確かめ直すと登録できます")
+    await expect(page.getByTestId("registration-notice")).not.toContainText("権限を確認できませんでした")
     await retry.getByRole("button", { name: "権限を確かめ直す" }).click()
+    await page.getByTestId("registration-next").click()
     await expect(page.getByTestId("registration-submit")).not.toHaveAttribute("aria-disabled", "true")
-    await expect(page.getByTestId("registration-heading")).toBeFocused()
   })
 })

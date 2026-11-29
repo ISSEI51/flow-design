@@ -669,8 +669,9 @@ function RegistrationForm({
 
         {restriction && onRetryAccess && (
           // 認可の再確認に失敗した：理由と、確かめ直す操作（ボタンの説明の領域の外に置く）
-          // 理由の文は、ボタンの説明（notice）にある
+          // 確認の手順では、理由の文は登録のボタンの説明（notice）にある。ほかの手順では、ここに示す（Import と同じ）
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={`${idPrefix}-access-retry`}>
+            {current !== "review" && <p className="text-ui text-muted-foreground">{restriction}</p>}
             <Button
               type="button"
               variant="secondary"
@@ -697,7 +698,7 @@ function RegistrationForm({
                 hidden={(unknown || !!restriction) && current === "review"}
               />
               {unknown && current === "review" && <p className="text-ui text-muted-foreground">登録されたかを確認するまで、もう一度は登録できません</p>}
-              {!unknown && restriction && (current === "review" || onRetryAccess) && <p className="text-ui text-muted-foreground">{restriction}</p>}
+              {current === "review" && restriction && <p className="text-ui text-muted-foreground">{restriction}</p>}
             </div>
           }
         >
