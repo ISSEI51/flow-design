@@ -63,8 +63,8 @@ Orchestrator の決定（2026-11-29）により、06 が、Registry の Getting 
 | 部品（`preview/src/reference/pages/authentication/getting-started-panel.tsx`） | 内容 |
 | --- | --- |
 | `useGettingStarted(backend, scope)` | `useAccess`（認可の知らせで取得し直す）、`useBrowseData`（取得したデータのスコープに利用者、組織、認可の版を含める。業務データの知らせで取得し直す）、`deriveChecklist`、表示の状態の保存（Registry の `useInstantSave`。保存は 1 つずつ。確定した失敗は保存されている状態に戻して知らせ、結果が不明は「確認する」で照会する。スコープが変わったら、前のスコープの結果と文を使わない）。認可の取得の失敗も、取得の失敗として示す（Checklist を黙って消さない） |
-| `GettingStartedPanel` | 画面の上部の Checklist（Registry の `GettingStartedChecklist`）。作業がない（`none`）と非表示（`hidden`）の間は描画しない |
-| `GettingStartedReopen` | 非表示にした Checklist の再表示の入口（画面の上部。場所が変わらない） |
+| `GettingStartedPanel` | 画面の上部の Checklist（Registry の `GettingStartedChecklist`）。作業がない（`none`）と非表示（`hidden`）の間は描画しない。保存中と結果が不明の間は、`disabled` と `disabledReason` で表示の状態の変更を止める（結果が不明の場合は「確認する」を置く） |
+| `GettingStartedReopen` | 非表示にした Checklist の再表示の入口（画面の上部。場所が変わらない）。保存中と結果が不明の間は、フォーカスできるまま無効 |
 
 - 作業の完了は、模擬のサービスが実際のデータから求める（顧客の登録、取り込みの完了、契約の登録、招待またはほかのメンバー）。作業のボタンは、作業の画面（`data.create`、`workflow.import`、`data.list`、`admin.members`）へ移るだけで、完了にしない。
 - 権限のない作業は表示しない（`deriveChecklist` の `permissions`）。組織の所有者は `creator`（完了した作業も示す）、それ以外は `invited`（組織で完了済みの作業を示さない）として扱う。
@@ -219,7 +219,7 @@ Critical と High の指摘はなかった。
 
 | ID | 重要度 | 指摘 | 対応 |
 | --- | --- | --- | --- |
-| V-1 | Medium | Checklist の表示の状態の保存中と結果不明の間も、Checklist のボタンと再表示の入口が押せる表示のまま、押しても何も起きない（`useInstantSave` の契約は、保存中の操作を無効にする）。Registry の `GettingStartedChecklist` に、保存中を渡す props がない | 共通の Registry の API の不足のため、変更していない。Orchestrator に報告した。プレビューでは、結果が不明の間に「確認するまで、表示を変えられません」と示し、「確認する」を置いた |
+| V-1 | Medium | Checklist の表示の状態の保存中と結果不明の間も、Checklist のボタンと再表示の入口が押せる表示のまま、押しても何も起きない（`useInstantSave` の契約は、保存中の操作を無効にする）。Registry の `GettingStartedChecklist` に、保存中を渡す props がない | Orchestrator の決定（共通の変更として、この PR で実装する）に従い、`GettingStartedChecklist` に `disabled` と `disabledReason` を加えた（既定では以前と同じ描画）。プレビューの暫定の文を置き換え、結果が不明の確認（「確認する」）は残した。Onboarding の Pattern の資料と、patterns の検品（`system-account-getting-started-disabled.spec.ts`）を追加した。下の「Registry の変更の再レビュー」 |
 | V-2 | Medium | 結果ごとに作り直した `role="status"` の Alert は、内容と同時に挿入されるため、読み上げられない場合がある | 照会の結果（届いていない）の知らせを、常に置いた polite の領域に入れる（参加の照会、組織の作成の照会）。検品を追加した。`role="alert"` の Alert（結果不明、拒否）は、確定した Patterns の例と同じく作り直す |
 | V-3 | Low | 照会できなかった画面の見出しが矛盾し、離れる手段がない。復元のときの拒否を「処理されていませんでした」と示す | 見出しを「前回の作成の結果を確認できませんでした」にし、ログアウトを置いた。拒否と届いていない場合の文を分けた |
 | V-4 | Low | メールアドレスの確認で、残りの回数が 0 回でも入力を止めない | 入力を止め、再送信へフォーカスを移す。期限切れと上限も同じ。検品を追加した |

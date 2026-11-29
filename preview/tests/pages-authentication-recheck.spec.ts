@@ -441,3 +441,37 @@ test.describe("fourth and fifth review", () => {
   })
 })
 
+test.describe("checklist visibility while saving (Registry GettingStartedChecklist disabled)", () => {
+  test("saving and an unknown result lock the visibility controls; the result is confirmed, not resent", { tag: "@webkit" }, async ({ page }) => {
+    await createOrganization(page, "保存中の組織")
+    const checklist = page.getByTestId("getting-started-checklist")
+    // 保存中：表示の状態の変更を受け付けない。理由を説明として示す。作業の画面への移動は止めない
+    await page.evaluate(() => window.__fdReference!.control.hold("onboarding.checklist-visibility"))
+    await checklist.getByRole("button", { name: "折りたたむ" }).click()
+    const hide = checklist.getByRole("button", { name: "非表示にする" })
+    await expect(hide).toHaveAttribute("aria-disabled", "true")
+    await expect(hide).toHaveAccessibleDescription("表示の状態を保存しています。")
+    await expect(checklist.getByRole("button", { name: "作業を表示" })).toBeFocused()
+    await hide.dispatchEvent("click")
+    expect(await requestCount(page, "onboarding.checklist-visibility")).toBe(1)
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("onboarding.checklist-visibility")
+      await c.release({ kind: "onboarding.checklist-visibility" })
+    })
+    await expect(hide).not.toHaveAttribute("aria-disabled", /.*/)
+    // 結果が不明：確認するまで変えられない。確認は照会で行い、保存を送り直さない
+    await page.evaluate(() => window.__fdReference!.control.failNext("onboarding.checklist-visibility", "network-after"))
+    await hide.click()
+    const reopen = page.getByTestId("getting-started-reopen")
+    await expect(page.getByTestId("getting-started-message")).toContainText("表示の状態を保存できたかを確認できませんでした")
+    await expect(reopen).toHaveAttribute("aria-disabled", "true")
+    await page.getByTestId("getting-started-check").click()
+    await expect(page.getByTestId("getting-started-message")).toHaveCount(0)
+    await expect(reopen).not.toHaveAttribute("aria-disabled", /.*/)
+    expect(await requestCount(page, "onboarding.checklist-visibility")).toBe(2)
+    await reopen.click()
+    await expect(page.getByTestId("getting-started-checklist")).toBeVisible()
+  })
+})
+
