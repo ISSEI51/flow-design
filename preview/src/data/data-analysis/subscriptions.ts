@@ -76,8 +76,10 @@ const NAME_B = ["商事", "物産", "工業", "システム", "運輸", "製作�
 const OWNERS = ["佐藤 花子", "鈴木 一郎", "高橋 健", "田中 美咲", "伊藤 大輔", "渡辺 さくら"]
 const REASONS = ["利用頻度が低い", "予算の削減", "他社の製品に移行", "事業の縮小", "機能が不足している", "担当者の異動"]
 
-const BASE_FEE: Record<Plan, number> = { light: 29_800, standard: 79_800, enterprise: 248_000 }
-const SEAT_FEE: Record<Plan, [number, number]> = { light: [5_000, 3], standard: [8_000, 7], enterprise: [20_000, 11] }
+/** プランの基本の月額 */
+export const BASE_FEE: Record<Plan, number> = { light: 29_800, standard: 79_800, enterprise: 248_000 }
+/** 追加の席の 1 席あたりの月額と、追加できる席数の上限（上限は含まない） */
+export const SEAT_FEE: Record<Plan, [number, number]> = { light: [5_000, 3], standard: [8_000, 7], enterprise: [20_000, 11] }
 const nextPlan: Record<Plan, Plan | null> = { light: "standard", standard: "enterprise", enterprise: null }
 
 function feeFor(plan: Plan, rand: () => number) {
@@ -85,8 +87,16 @@ function feeFor(plan: Plan, rand: () => number) {
   return BASE_FEE[plan] + Math.floor(rand() * max) * unit
 }
 
-function generate(): Account[] {
-  const rand = mulberry32(20261125)
+/** 契約の記録の生成の既定の乱数の種。Data Analysis の検証画面は、この種と ANALYSIS_TODAY の記録を使う */
+export const ANALYSIS_SEED = 20261125
+
+/**
+ * 契約の記録を、乱数の種と基準日（today）から決まった手順で作る。同じ引数からは、毎回同じ記録を返す。
+ * 既定の引数の結果が、このファイルの accounts である。Pages の共通の基盤（preview/src/reference/fixture.ts）は、
+ * この関数の記録を顧客と契約に分けて使う（同じ生成の規則を 2 か所に持たない）。
+ */
+export function generateAccounts({ seed = ANALYSIS_SEED, today = ANALYSIS_TODAY }: { seed?: number; today?: Date } = {}): Account[] {
+  const rand = mulberry32(seed)
   const accounts: Account[] = []
   const used = new Set<string>()
   const nameFor = () => {
@@ -127,7 +137,7 @@ function generate(): Account[] {
     // 月ごとに、解約と上位のプランへの変更を決める。
     for (let m = 1; ; m++) {
       const at = addDays(start, Math.round(m * 30.44))
-      if (!isBeforeDate(at, addDays(ANALYSIS_TODAY, 1))) break
+      if (!isBeforeDate(at, addDays(today, 1))) break
       const anniversary = term === "annual" ? m % 12 === 0 : term === "multi-year" ? m % 36 === 0 : true
       const base = term === "monthly" ? 0.026 : term === "annual" ? (anniversary ? 0.11 : 0.0015) : anniversary ? 0.09 : 0.0008
       // 年度末（3 月）は解約が増える。ライトは解約しやすい。
@@ -163,16 +173,16 @@ function generate(): Account[] {
   // 2020〜2022 年に始まった契約（集計の開始の時点で契約中のもの）
   for (let i = 0; i < 330; i++) create(addDays(makeDate(2020, 1, 6)!, Math.floor(rand() * 1090)))
   // 2023 年 1 月から今日までの新しい契約。件数は少しずつ増える。
-  for (let y = 2023, m = 1; !isBeforeDate(ANALYSIS_TODAY, makeDate(y, m, 1)!); m === 12 ? ((y += 1), (m = 1)) : (m += 1)) {
+  for (let y = 2023, m = 1; !isBeforeDate(today, makeDate(y, m, 1)!); m === 12 ? ((y += 1), (m = 1)) : (m += 1)) {
     const index = (y - 2023) * 12 + (m - 1)
     const n = Math.round(8 + index * 0.16 + rand() * 4)
-    const days = y === ANALYSIS_TODAY.getFullYear() && m === ANALYSIS_TODAY.getMonth() + 1 ? ANALYSIS_TODAY.getDate() : getDaysInMonth(makeDate(y, m, 1)!)
+    const days = y === today.getFullYear() && m === today.getMonth() + 1 ? today.getDate() : getDaysInMonth(makeDate(y, m, 1)!)
     for (let i = 0; i < n; i++) create(makeDate(y, m, 1 + Math.floor(rand() * days))!)
   }
   return accounts
 }
 
-export const accounts: Account[] = generate()
+export const accounts: Account[] = generateAccounts()
 export const accountById = new Map(accounts.map((a) => [a.id, a]))
 
 // ---------------------------------------------------------------- 絞り込み

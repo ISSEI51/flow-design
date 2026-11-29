@@ -1,0 +1,194 @@
+import { expect, test } from "@playwright/test"
+
+import {
+  decideRoute,
+  destination,
+  destinationForTarget,
+  pageGroupLabels,
+  parseDestination,
+  parseHref,
+  parseReturnTo,
+  referenceRouteIds,
+  referenceRoutes,
+  routeParamNames,
+  sameDestination,
+  serializeDestination,
+  signInDestination,
+  startDestination,
+  toHref,
+  allPermissionIds,
+  type ReferenceDestination,
+  type ReferenceRouteId,
+} from "../src/reference"
+
+// Pages の共通の基盤（preview/src/reference/routes.ts）の、画面の移動の契約の単体の検品。
+// ブラウザを使わず Node.js で実行する。desktop の project だけで実行する。
+
+test.beforeEach(({}, info) => {
+  test.skip(info.project.name !== "desktop", "Node.js の単体の検品。desktop の project だけで実行する")
+})
+
+const grant = (permissions: string[], features: string[] = ["customers", "analytics", "import", "export", "custom-roles", "audit"]) => ({ permissions, features })
+
+test.describe("route contract", () => {
+  test("the 20 initial pages have stable route IDs in 7 groups", () => {
+    expect(referenceRouteIds).toEqual([
+      "dashboard.strategic",
+      "dashboard.operational",
+      "data.list",
+      "data.detail",
+      "data.create",
+      "data.edit",
+      "analytics.overview",
+      "analytics.comparison",
+      "analytics.drill-down",
+      "workflow.contract-registration",
+      "workflow.import",
+      "settings.profile",
+      "settings.organization",
+      "settings.notifications",
+      "auth.sign-in",
+      "auth.sign-up",
+      "auth.recovery",
+      "auth.initial-setup",
+      "admin.members",
+      "admin.roles",
+    ])
+    const byGroup: Record<string, number> = {}
+    for (const id of referenceRouteIds) {
+      const r = referenceRoutes[id]
+      expect(r.id).toBe(id)
+      byGroup[r.group] = (byGroup[r.group] ?? 0) + 1
+      // 必要な権限は、定義された権限だけ
+      for (const p of r.permissions) expect(allPermissionIds).toContain(p)
+      // Registry の実装のファイルは、グループのディレクトリの下
+      expect(r.registry.startsWith(`${r.group}/`)).toBe(true)
+    }
+    expect(byGroup).toEqual({ dashboard: 2, "data-management": 4, analytics: 3, workflows: 2, settings: 3, authentication: 4, administration: 2 })
+    expect(Object.keys(pageGroupLabels)).toEqual(Object.keys(byGroup))
+    expect(new Set(referenceRouteIds.map((id) => referenceRoutes[id].page)).size).toBe(20)
+    expect(new Set(referenceRouteIds.map((id) => referenceRoutes[id].registry)).size).toBe(20)
+  })
+
+  test("routes before and after authentication are separated", () => {
+    const access = (a: string) => referenceRouteIds.filter((id) => referenceRoutes[id].access === a)
+    expect(access("public")).toEqual(["auth.sign-in", "auth.sign-up", "auth.recovery"])
+    expect(access("session")).toEqual(["auth.initial-setup"])
+    expect(access("workspace").length).toBe(16)
+    for (const id of referenceRouteIds) expect(referenceRoutes[id].shell).toBe(referenceRoutes[id].group === "authentication" ? "minimal" : "app")
+  })
+
+  test("no route parameter can carry a secret entered by the user", () => {
+    for (const id of referenceRouteIds) {
+      for (const name of routeParamNames(id)) expect(name, `${id}.${name}`).not.toMatch(/password|secret|code|token|ticket|credential/i)
+    }
+  })
+
+  test("destinations round-trip through the URL; only defined parameters are written", () => {
+    const cases: ReferenceDestination[] = [
+      destination("dashboard.strategic"),
+      destination("dashboard.strategic", { period: "this-month", comparison: "previous-year", regions: ["kanto", "kinki"], metric: "mrr" }),
+      destination("data.list", { search: "青葉 商事", status: "all", standing: ["active", "ended"], ownerIds: ["usr_sato", "unassigned"], sort: "mrr", desc: true, page: 3, size: 50, open: "cus_0012" }),
+      destination("data.detail", { customerId: "cus_0001", tab: "contracts" }),
+      destination("data.edit", { customerId: "cus_0001" }),
+      destination("analytics.drill-down", { metric: "churned-contracts", from: "2026-10-01", to: "2026-10-31", plans: ["light"], dimension: "plan", members: ["light", "standard"], source: "analytics.comparison" }),
+      destination("workflow.contract-registration", { customerId: "cus_0100" }),
+      destination("workflow.import", { jobId: "job_0001" }),
+      destination("auth.sign-up", { invitation: "invite-inv_0001" }),
+      destination("admin.roles", { roleId: "rol_hq_lead", mode: "edit" }),
+      destination("admin.members", { search: "佐藤", statuses: ["invited", "expired"] }),
+    ]
+    for (const dest of cases) {
+      const text = serializeDestination(dest)
+      expect(parseDestination(text), text).toEqual(dest)
+      expect(parseHref("reference-app", toHref("reference-app", dest))).toEqual(dest)
+      expect(sameDestination(dest, parseDestination(text))).toBe(true)
+    }
+    // 定義にない項目は書き出さない
+    const extra = { route: "data.detail", params: { customerId: "cus_0001", password: "secret", note: "x" } } as unknown as ReferenceDestination
+    expect(serializeDestination(extra)).toBe("route=data.detail&customerId=cus_0001")
+    expect(toHref("pages-data-list", destination("data.list", { desc: false, page: 0 }))).toBe("#/pages-data-list?route=data.list&page=0")
+  })
+
+  test("parsing drops undefined parameters and invalid values, and refuses incomplete or unknown destinations", () => {
+    expect(parseDestination("route=data.list&status=deleted&page=-1&size=5000&desc=yes&regions=kanto,mars&unknown=1&sort=name")).toEqual({ route: "data.list", params: { regions: ["kanto"], sort: "name" } })
+    expect(parseDestination("route=analytics.drill-down&metric=mrr&from=2026-02-30&to=2026-10-31")).toBeNull()
+    expect(parseDestination("route=analytics.drill-down&metric=profit&from=2026-10-01&to=2026-10-31")).toBeNull()
+    expect(parseDestination("route=data.detail")).toBeNull()
+    expect(parseDestination("route=data.detail&customerId=")).toBeNull()
+    expect(parseDestination("route=admin.billing")).toBeNull()
+    expect(parseDestination("route=constructor")).toBeNull()
+    expect(parseDestination("customerId=cus_0001")).toBeNull()
+    expect(parseDestination(`route=data.list&search=${"a".repeat(500)}`)).toEqual({ route: "data.list", params: {} })
+    expect(parseDestination("route=data.list&search=a%00b")).toEqual({ route: "data.list", params: {} })
+    // 別のプレビューのページのハッシュは、移動先として解釈しない
+    expect(parseHref("reference-app", "#/pages-data-list?route=data.list")).toBeNull()
+    expect(parseHref("reference-app", "#/reference-app")).toBeNull()
+  })
+
+  test("the return destination accepts only signed-in destinations of this contract", () => {
+    const detail = destination("data.detail", { customerId: "cus_0001" })
+    const signIn = signInDestination(detail, "expired")
+    expect(signIn).toEqual({ route: "auth.sign-in", params: { returnTo: "route=data.detail&customerId=cus_0001", reason: "expired" } })
+    expect(parseReturnTo(signIn.route === "auth.sign-in" ? signIn.params.returnTo : null)).toEqual(detail)
+    // 往復しても、復帰先は変わらない
+    const parsed = parseDestination(serializeDestination(signIn))!
+    expect(parseReturnTo(parsed.route === "auth.sign-in" ? parsed.params.returnTo : null)).toEqual(detail)
+    // 認証の前の画面、初回のセットアップ、外部の URL、解釈できない値は、復帰先にしない
+    for (const raw of [
+      "route=auth.sign-in",
+      "route=auth.sign-up&invitation=x",
+      "route=auth.initial-setup",
+      "https://example.com/",
+      "//example.com",
+      "javascript:alert(1)",
+      "/reference-app?route=data.list",
+      "route=data.detail",
+      "",
+      null,
+      undefined,
+      "a".repeat(2000),
+    ]) {
+      expect(parseReturnTo(raw), String(raw).slice(0, 40)).toBeNull()
+    }
+    // 認証の前の画面からログインの画面へ移る場合は、復帰先を付けない
+    expect(signInDestination(destination("auth.recovery"))).toEqual({ route: "auth.sign-in", params: {} })
+    expect(signInDestination(null, "signed-out")).toEqual({ route: "auth.sign-in", params: { reason: "signed-out" } })
+  })
+
+  test("route decisions follow the session, the membership, the permissions and the plan features", () => {
+    const viewer = grant(["customers.view", "contracts.view", "analytics.view", "applications.view", "members.view"])
+    const signedOut = { signedIn: false, hasWorkspace: false, grant: null }
+    expect(decideRoute("auth.sign-in", signedOut)).toEqual({ allowed: true })
+    expect(decideRoute("data.list", signedOut)).toEqual({ allowed: false, reason: "unauthenticated", missing: [] })
+    expect(decideRoute("auth.initial-setup", signedOut)).toEqual({ allowed: false, reason: "unauthenticated", missing: [] })
+    // ログイン済みで、組織に所属していない
+    const noWorkspace = { signedIn: true, hasWorkspace: false, grant: null }
+    expect(decideRoute("auth.initial-setup", noWorkspace)).toEqual({ allowed: true })
+    expect(decideRoute("data.list", noWorkspace)).toEqual({ allowed: false, reason: "no-workspace", missing: [] })
+    const state = { signedIn: true, hasWorkspace: true, grant: viewer }
+    expect(decideRoute("data.list", state)).toEqual({ allowed: true })
+    expect(decideRoute("data.create", state)).toEqual({ allowed: false, reason: "forbidden", missing: ["customers.create"] })
+    expect(decideRoute("admin.roles", state)).toEqual({ allowed: false, reason: "forbidden", missing: ["roles.view"] })
+    expect(decideRoute("settings.profile", state)).toEqual({ allowed: true })
+    // 契約プランの機能がない場合は、権限とは別の理由
+    expect(decideRoute("workflow.import", { ...state, grant: grant(["imports.run"], ["customers"]) })).toEqual({ allowed: false, reason: "entitlement", missing: [] })
+    // 権限が未確定の間は、権限不足と判定しない（確認中の表示は、useAccess の状態で決める）
+    expect(decideRoute("admin.roles", { ...state, grant: null })).toEqual({ allowed: true })
+  })
+
+  test("targets of notifications and events map to destinations", () => {
+    const map = (target: Parameters<typeof destinationForTarget>[0]) => serializeDestination(destinationForTarget(target))
+    expect(map({ kind: "customer", id: "cus_0001", label: "x" })).toBe("route=data.detail&customerId=cus_0001")
+    expect(map({ kind: "contract", id: "con_0001", customerId: "cus_0001", label: "x" })).toBe("route=data.detail&customerId=cus_0001&tab=contracts")
+    expect(map({ kind: "job", id: "job_0001", label: "x" })).toBe("route=workflow.import&jobId=job_0001")
+    expect(map({ kind: "role", id: "rol_hq_lead", label: "x" })).toBe("route=admin.roles&roleId=rol_hq_lead")
+    expect(map({ kind: "member", id: "mem_0001", label: "x" })).toBe("route=admin.members")
+    expect(map({ kind: "application", id: "app_0001", label: "x" })).toBe("route=dashboard.operational")
+    expect(map({ kind: "settings", id: "organization", label: "x" })).toBe("route=settings.organization")
+    expect(startDestination()).toEqual({ route: "dashboard.strategic", params: {} })
+    expect(startDestination("data.list")).toEqual({ route: "data.list", params: {} })
+    // 既定の画面は、すべて認証の後の画面
+    for (const id of ["dashboard.strategic", "dashboard.operational", "data.list"] as ReferenceRouteId[]) expect(referenceRoutes[id].access).toBe("workspace")
+  })
+})

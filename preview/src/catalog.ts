@@ -37,6 +37,7 @@ import { PermissionStatesPage } from "./pages/system-account/permission-states-p
 import { SettingsPatternPage } from "./pages/system-account/settings-page"
 import { SystemStatesPage } from "./pages/system-account/system-states-page"
 import { PatternsIntegrationApp } from "./pages/patterns-integration/pi-app"
+import { pagesCatalog } from "./reference/pages/catalog"
 import { ComboboxPage } from "./pages/advanced/combobox-page"
 import { CommandPage } from "./pages/advanced/command-page"
 import { CsvImportPage } from "./pages/advanced/csv-import-page"
@@ -85,7 +86,8 @@ import { SheetPage } from "./pages/overlays/sheet-page"
 // コンポーネントを追加するときは、ページを作ってここに 1 行足す。
 // fullscreen のページは、プレビューの見出しを付けずに画面全体で表示する。
 // category は Patterns の分類。省略したページは Components。
-export type CatalogCategory = "components" | "app-structure" | "data-browsing" | "forms-workflows" | "data-analysis" | "system-account"
+// Pages（Reference Pages）の分類は "pages"。Pages のプレビューは、preview/src/reference/pages/catalog.ts（グループごとの catalog.ts）に足す。
+export type CatalogCategory = "components" | "app-structure" | "data-browsing" | "forms-workflows" | "data-analysis" | "system-account" | "pages"
 
 export const categories: { id: CatalogCategory; name: string }[] = [
   { id: "components", name: "Components" },
@@ -94,6 +96,7 @@ export const categories: { id: CatalogCategory; name: string }[] = [
   { id: "forms-workflows", name: "Patterns：Forms & Workflows" },
   { id: "data-analysis", name: "Patterns：Data Analysis" },
   { id: "system-account", name: "Patterns：System & Account" },
+  { id: "pages", name: "Pages" },
 ]
 
 // hidden のページ（検品用の画面）は、プレビューの上部の一覧に表示しない。
@@ -179,4 +182,5 @@ export const catalog: { id: string; name: string; page: ComponentType; fullscree
   { id: "notifications", name: "Notifications", page: NotificationsPage, category: "system-account" },
   { id: "account-app", name: "営業管理の検証画面（System & Account）", page: AccountApp, fullscreen: true, category: "system-account" },
   { id: "patterns-integration", name: "Patterns の横断の検証画面", page: PatternsIntegrationApp, fullscreen: true, category: "system-account", hidden: true },
+  ...pagesCatalog.map((p) => ({ ...p, category: "pages" as const })),
 ]
