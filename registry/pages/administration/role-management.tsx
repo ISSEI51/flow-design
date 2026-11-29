@@ -1,0 +1,929 @@
+"use client"
+
+import * as React from "react"
+import { ArrowLeft } from "lucide-react"
+
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldError, FieldLabel, FieldOptionalMark } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Textarea } from "@/components/ui/textarea"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { cn } from "@/lib/utils"
+import { decideAccess, presentAction, resolveContentAccess, restrictionText, type AccessResult } from "@/patterns/access"
+import { AccessState } from "@/patterns/access-state"
+import { useBrowseData } from "@/patterns/browse-data"
+import { ConfirmActionDialog } from "@/patterns/confirm-action"
+import { DataRefreshIndicator, DataRegionError } from "@/patterns/data-states"
+import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
+import { FormSaveError, submitOnEnter, useFormState, type FormFields } from "@/patterns/form-state"
+import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
+import { PageLayout } from "@/patterns/page-layout"
+import { RestrictedAction, RestrictionNotice } from "@/patterns/restricted-action"
+import { useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
+
+import {
+  OperationStatus,
+  PermissionChanges,
+  PermissionMatrix,
+  ReauthenticateDialog,
+  orderPermissions,
+  permissionLabelOf,
+  requirementMessages,
+  useAdminOperations,
+  type AdminResult,
+  type PermissionCatalog,
+  type PermissionGrantSource,
+  type ReauthenticateHandler,
+} from "./administration-parts"
+
+// Flow Design Pages / Administration：Role Management（ロールの一覧 → 対象の詳細 → 権限の確認と編集）。
+// 定義と判断基準：docs/web/pages/role-management.md
+//
+// - ロールの名前だけでなく、実際にできる操作を、業務の領域 × 操作の Matrix で示す。存在しない権限の選択肢は出さない。
+// - 標準のロール（読み取り専用）と、組織が作ったロール（変更できる）を区別する。継承した権限は、継承元とともに示し、ここでは外せない。
+// - ロールのモデル（権限の一覧、前提の権限、継承）は製品のデータである。前提の権限を満たさない組み合わせは保存できない
+//   （表示の検証。製品のバックエンドも拒否する）。
+// - 権限の変更は、影響を受けるメンバーの人数と名前、できるようになる操作とできなくなる操作を示して確認する。
+//   確認の後で影響を受けるメンバーが変わった場合は（人数が同じでも）、確認し直す（impactKey）。
+// - 使用中のロールの削除は、移行先のロールを選んだ場合だけ行う。
+// - 編集中に、ほかのロールや表示に切り替える場合は、未保存の変更を確かめる（useNavigationGuard）。
+
+// ---------------------------------------------------------------- 型（製品が渡すデータ）
+
+export type RoleItem<P extends string = string, R extends string = string> = {
+  id: R
+  name: string
+  description: string
+  /** system：標準のロール（読み取り専用）。custom：組織が作ったロール（変更できる） */
+  kind: "system" | "custom"
+  /** 所有者のロール（すべての権限を持つ。組織に 1 人以上必要） */
+  isOwner: boolean
+  /** 実際に持つ権限（明示的な付与と、継承した権限の両方） */
+  permissions: readonly P[]
+  /** 権限ごとの付与の由来。渡さない権限は明示的な付与。継承した権限は、このロールでは外せない */
+  sources?: Partial<Record<P, PermissionGrantSource>>
+  /** このロールのメンバー（利用を停止した人を含む）と、招待中の人数 */
+  memberCount: number
+  pendingInvitations: number
+  /** 操作する人が、このロールを持っている（自分のロールは変更できない） */
+  isOwnRole: boolean
+  version: number
+}
+
+/** 権限を変えた場合の影響。impactKey は、影響を受けるメンバーの集合を表す（人数が同じでも、対象が変われば変わる） */
+export type RoleImpactPreview<P extends string = string> = { memberCount: number; memberNames: readonly string[]; impactKey: string; added: readonly P[]; removed: readonly P[] }
+
+export type RoleFormValues<P extends string = string> = { name: string; description: string; permissions: P[] }
+
+export type RoleActions<P extends string = string, R extends string = string> = {
+  impact: (input: { roleId: R; permissions: P[] }, context: { signal: AbortSignal }) => Promise<RoleImpactPreview<P>>
+  create: (values: RoleFormValues<P>) => Promise<AdminResult<{ id: R }>>
+  /**
+   * 変更。expectedImpactKey を渡すと、確認した後で影響を受けるメンバーが変わった変更を、バックエンドが拒否する
+   * （rejected の reason が conflict、code が impact-changed）
+   */
+  update: (input: { roleId: R; expectedVersion: number; expectedImpactKey?: string; patch: Partial<RoleFormValues<P>> }) => Promise<AdminResult<{ id: R }>>
+  /** 削除。使用中のロールは、移行先（reassignTo）を指定した場合だけ削除できる */
+  delete: (input: { roleId: R; expectedVersion: number; reassignTo?: R }) => Promise<AdminResult<{ reassignedMembers: number }>>
+}
+
+export type RoleSelection<R extends string = string> = { roleId: R | null; mode: "view" | "edit" | "new" }
+
+export type RoleManagementProps<P extends string = string, F extends string = string, R extends string = string> = {
+  organizationName: string
+  access: AccessResult<P, F>
+  /** 閲覧と管理に必要な権限。feature は、ロールの作成と変更に必要な契約プランの機能（ない場合は省略） */
+  permissions: { view: P; manage: P; members?: P; feature?: F }
+  scopeKey: string
+  dataScopeKey: string
+  catalog: PermissionCatalog<P>
+  fetchRoles: (context: { signal: AbortSignal }) => Promise<readonly RoleItem<P, R>[]>
+  actions: RoleActions<P, R>
+  onReauthenticate: ReauthenticateHandler
+  reauthenticateHint?: React.ReactNode
+  /** 変わったら、取得し直す（ほかの人の変更の知らせ） */
+  refreshToken?: string | number
+  /** 選んでいるロールと表示（製品が URL の条件と同期する） */
+  selection: RoleSelection<R>
+  /** 選択と表示を変える。編集中の未保存の変更は、Page が確かめてから呼ぶ */
+  onSelectionChange: (next: RoleSelection<R>) => void
+  /** このロールのメンバーの一覧を開く（Member Management） */
+  onOpenMembers?: (roleId: R) => void
+  availability?: { connectivity?: "online" | "offline" | "unconfirmed"; service?: "available" | "unavailable" }
+  idPrefix?: string
+}
+
+const NAME_MAX = 40
+const DESCRIPTION_MAX = 200
+
+export function RoleManagement<P extends string, F extends string, R extends string>(props: RoleManagementProps<P, F, R>) {
+  const { organizationName, access, permissions, scopeKey, dataScopeKey, selection, onSelectionChange, idPrefix = "roles" } = props
+  const mobile = useIsMobile()
+  const guard = useNavigationGuard()
+  const view = resolveContentAccess(access, { view: [permissions.view], edit: [permissions.manage] })
+  // 画面の構造（操作の配置）は、確認中も前の権限で決める。保護された情報（ロールの内容）は、確認中は表示しない
+  const structure = resolveContentAccess(access, { view: [permissions.view], edit: [permissions.manage], sensitivity: "public-structure" })
+  const concealed = view.mode === "pending"
+  const requirement = { permissions: [permissions.manage], feature: permissions.feature, connectivity: props.availability?.connectivity, service: props.availability?.service }
+  const operations = useAdminOperations(scopeKey)
+  const manageDecision = decideAccess(access, { ...requirement, pending: operations.blockedReason !== null })
+  const createPresentation = presentAction(decideAccess(access, requirement), { relevance: "admin" })
+  const label = permissionLabelOf(props.catalog)
+  const reasonText = (d: ReturnType<typeof decideAccess<P, F>>) =>
+    d.allowed ? null : operations.blockedReason && d.reason.kind === "pending" ? operations.blockedReason : restrictionText(d.reason, { permission: label, feature: () => "ロールの作成と変更" })
+
+  const roles = useBrowseData<string, readonly RoleItem<P, R>[]>({
+    query: "roles",
+    queryKey: JSON.stringify(["roles", props.refreshToken ?? 0]),
+    scopeKey: dataScopeKey,
+    enabled: structure.mode === "edit" || structure.mode === "read-only",
+    fetcher: (_q, { signal }) => props.fetchRoles({ signal }),
+    discardOnError: () => true,
+  })
+  const list = roles.data ?? []
+  const editingMode = selection.mode === "edit" || selection.mode === "new"
+  // 選んでいるロール。広い画面で選んでいない場合は、最初のロールを示す（URL は変えない）
+  const selectedId = selection.roleId ?? (mobile || selection.mode === "new" ? null : (list[0]?.id ?? null))
+  const found = selectedId ? (list.find((r) => r.id === selectedId) ?? null) : null
+  // 編集中に、認可の変更でロールを取得し直している間も、編集中の入力を保つ（最後に表示したロールで、編集の画面を作り直さない）
+  const [lastRole, setLastRole] = React.useState<RoleItem<P, R> | null>(null)
+  React.useEffect(() => {
+    if (found) setLastRole(found)
+  }, [found])
+  const reloading = roles.status === "loading" || roles.status === "idle"
+  const selected = found ?? (reloading && selection.mode === "edit" && lastRole?.id === selectedId ? lastRole : null)
+
+  /** 選択と表示を変える。編集中の未保存の変更は、確かめてから変える */
+  const change = (next: RoleSelection<R>) => {
+    guard.confirmNavigation(() => onSelectionChange(next))
+  }
+
+  const [reauth, setReauth] = React.useState<{ scope: string; action: string; retry: () => void } | null>(null)
+  const reauthNow = reauth?.scope === scopeKey ? reauth : null
+
+  const showList = !mobile || (selection.roleId === null && selection.mode !== "new")
+  const showDetail = !mobile || selection.roleId !== null || selection.mode === "new"
+
+  return (
+    <PageLayout width="wide" data-testid={idPrefix} data-scope={scopeKey}>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>ロール</PageHeaderTitle>
+          <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{`${organizationName}のロールと、ロールごとにできる操作`}</PageHeaderDescription>
+        </PageHeaderContent>
+        {createPresentation.mode !== "hidden" && structure.mode !== "hidden" && !editingMode && !(mobile && !showList) && (
+          <PageHeaderActions>
+            <RestrictedAction className="items-end" presentation={createPresentation} reason={createPresentation.mode === "disabled" ? reasonText(decideAccess(access, requirement)) : undefined}>
+              {(control) => (
+                <Button {...control} onClick={() => change({ roleId: null, mode: "new" })} data-testid={`${idPrefix}-create`}>
+                  ロールを作成
+                </Button>
+              )}
+            </RestrictedAction>
+          </PageHeaderActions>
+        )}
+      </PageHeader>
+
+      {view.mode === "hidden" ? (
+        <AccessState kind="forbidden" headingLevel={2} description="ロールを表示する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid={`${idPrefix}-forbidden`} />
+      ) : view.mode === "pending" && (view.status === "loading" || view.status === "error") ? (
+        view.status === "error" ? (
+          <DataRegionError title="権限を確認できませんでした" description="確認できるまで、ロールを表示しません。" onRetry={access.reload} retryLabel="権限を再確認" data-testid={`${idPrefix}-access-error`} />
+        ) : (
+          <p className="text-ui text-muted-foreground" aria-busy="true" data-testid={`${idPrefix}-access-pending`}>
+            権限を確認しています
+          </p>
+        )
+      ) : roles.status === "error" && !roles.data ? (
+        <DataRegionError title="ロールを取得できませんでした" description="時間をおいて、もう一度お試しください。" onRetry={roles.reload} data-testid={`${idPrefix}-error`} />
+      ) : (
+        <div className="flex min-w-0 flex-col gap-6">
+          {/* 最新の権限を確認している間は、ロールの内容を表示しない。編集中の入力は保つ（内容を hidden にして、作り直さない） */}
+          {concealed &&
+            (view.mode === "pending" && view.status === "stale" ? (
+              <DataRegionError title="最新の権限を確認できませんでした" description="確認できるまで、ロールを表示しません。" onRetry={access.reload} retryLabel="権限を再確認" data-testid={`${idPrefix}-access-error`} />
+            ) : (
+              <p className="text-ui text-muted-foreground" aria-busy="true" data-testid={`${idPrefix}-access-pending`}>
+                最新の権限を確認しています
+              </p>
+            ))}
+          <OperationStatus operations={operations} idPrefix={idPrefix} />
+          {roles.refreshFailed && <DataRegionError variant="warning" title="最新のロールを取得できませんでした" description="前に取得した内容を表示しています。" onRetry={roles.reload} />}
+          <div hidden={concealed} className="grid min-w-0 gap-x-12 gap-y-8 md:grid-cols-[16rem_minmax(0,1fr)]">
+            {showList && (
+              <RoleList
+                roles={list}
+                loading={roles.status === "loading" || roles.status === "idle"}
+                refreshing={roles.status === "refreshing"}
+                selectedId={selection.mode === "new" ? null : selectedId}
+                onSelect={(id) => change({ roleId: id, mode: "view" })}
+                idPrefix={idPrefix}
+              />
+            )}
+            {showDetail && (
+              <div className="min-w-0" data-testid={`${idPrefix}-detail`}>
+                {mobile && (
+                  <Button variant="ghost" size="sm" className="mb-4 -ms-2" onClick={() => change({ roleId: null, mode: "view" })} data-testid={`${idPrefix}-back`}>
+                    <ArrowLeft />
+                    ロールの一覧
+                  </Button>
+                )}
+                {selection.mode === "new" ? (
+                  <RoleEditor
+                    key={`${scopeKey}:new`}
+                    {...props}
+                    role={null}
+                    roles={list}
+                    canSave={manageDecision.allowed}
+                    blockedReason={reasonText(manageDecision)}
+                    operations={operations}
+                    onDone={(id) => onSelectionChange({ roleId: id, mode: "view" })}
+                    onCancel={() => change({ roleId: null, mode: "view" })}
+                    idPrefix={idPrefix}
+                  />
+                ) : !selected && reloading ? (
+                  <div className="flex flex-col gap-4" aria-busy="true">
+                    <Skeleton className="h-7 w-48" />
+                    <Skeleton className="h-4 w-80" />
+                    <Skeleton className="h-64 w-full" />
+                    <span className="sr-only">読み込み中</span>
+                  </div>
+                ) : !selected ? (
+                  <AccessState
+                    kind="not-found"
+                    headingLevel={2}
+                    title="ロールが見つかりません"
+                    description="削除された場合や、表示する権限がない場合も、このように表示されます。"
+                    actions={
+                      list.length > 0 ? (
+                        <Button variant="outline" onClick={() => onSelectionChange({ roleId: list[0].id, mode: "view" })}>
+                          {list[0].name}を表示
+                        </Button>
+                      ) : undefined
+                    }
+                    data-testid={`${idPrefix}-not-found`}
+                  />
+                ) : (
+                  <RoleDetail
+                    key={`${scopeKey}:${selected.id}`}
+                    {...props}
+                    role={selected}
+                    roles={list}
+                    editing={selection.mode === "edit"}
+                    canManage={structure.mode === "edit"}
+                    manageDecision={manageDecision}
+                    blockedReason={reasonText(manageDecision)}
+                    operations={operations}
+                    onEdit={() => change({ roleId: selected.id, mode: "edit" })}
+                    onCancelEdit={() => change({ roleId: selected.id, mode: "view" })}
+                    onSaved={() => {
+                      roles.reload()
+                      onSelectionChange({ roleId: selected.id, mode: "view" })
+                    }}
+                    onDeleted={() => {
+                      roles.reload()
+                      onSelectionChange({ roleId: null, mode: "view" })
+                    }}
+                    onReload={roles.reload}
+                    onReauthenticateNeeded={(action, retry) => setReauth({ scope: scopeKey, action, retry })}
+                    idPrefix={idPrefix}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <ReauthenticateDialog
+        open={reauthNow !== null}
+        onOpenChange={(open) => !open && setReauth(null)}
+        onReauthenticate={props.onReauthenticate}
+        onConfirmed={() => reauthNow?.retry()}
+        action={reauthNow?.action ?? ""}
+        hint={props.reauthenticateHint}
+        idPrefix={idPrefix}
+      />
+    </PageLayout>
+  )
+}
+
+// ---------------------------------------------------------------- ロールの一覧
+
+function RoleList<P extends string, R extends string>({
+  roles,
+  loading,
+  refreshing,
+  selectedId,
+  onSelect,
+  idPrefix,
+}: {
+  roles: readonly RoleItem<P, R>[]
+  loading: boolean
+  refreshing: boolean
+  selectedId: R | null
+  onSelect: (id: R) => void
+  idPrefix: string
+}) {
+  return (
+    <nav aria-label="ロールの一覧" className="flex min-w-0 flex-col gap-2" data-testid={`${idPrefix}-list`}>
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <h2 className="text-ui font-medium text-muted-foreground">{loading ? "ロール" : `ロール（${roles.length}）`}</h2>
+        <DataRefreshIndicator active={refreshing} />
+      </div>
+      {loading ? (
+        <div className="flex flex-col gap-2" aria-busy="true">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-14 w-full" />
+          ))}
+          <span className="sr-only">読み込み中</span>
+        </div>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {roles.map((r) => {
+            const current = r.id === selectedId
+            return (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(r.id)}
+                  aria-current={current ? "true" : undefined}
+                  className={cn(
+                    "flex min-h-12 w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left outline-none focus-visible:focus-ring",
+                    "hover:bg-accent",
+                    current && "bg-accent"
+                  )}
+                  data-testid={`${idPrefix}-item-${r.id}`}
+                >
+                  <span className="text-ui font-medium [overflow-wrap:anywhere]">{r.name}</span>
+                  <span className="text-caption text-muted-foreground">
+                    {r.kind === "system" ? "標準" : "組織が作成"}・{r.memberCount}人
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </nav>
+  )
+}
+
+// ---------------------------------------------------------------- ロールの詳細
+
+type DetailProps<P extends string, F extends string, R extends string> = RoleManagementProps<P, F, R> & {
+  role: RoleItem<P, R>
+  roles: readonly RoleItem<P, R>[]
+  editing: boolean
+  canManage: boolean
+  manageDecision: ReturnType<typeof decideAccess<P, F>>
+  blockedReason: string | null
+  operations: ReturnType<typeof useAdminOperations>
+  onEdit: () => void
+  onCancelEdit: () => void
+  onSaved: () => void
+  onDeleted: () => void
+  onReload: () => void
+  onReauthenticateNeeded: (action: string, retry: () => void) => void
+  idPrefix: string
+}
+
+function RoleDetail<P extends string, F extends string, R extends string>(props: DetailProps<P, F, R>) {
+  const { role, roles, catalog, canManage, manageDecision, blockedReason, operations, onOpenMembers, idPrefix } = props
+  const [deleting, setDeleting] = React.useState(false)
+  // 変更できない理由（ロールの性質）。権限と接続の理由（blockedReason）とは別に示す
+  const fixedReason = role.kind === "system" ? "標準のロールは変更できません。" : role.isOwnRole ? "自分が持っているロールは変更できません。ほかの管理者に依頼してください。" : null
+  const editable = canManage && fixedReason === null
+  const heading = React.useRef<HTMLHeadingElement>(null)
+
+  if (props.editing && editable) {
+    return (
+      <RoleEditor
+        key={`${props.scopeKey}:${role.id}:edit`}
+        {...props}
+        role={role}
+        canSave={manageDecision.allowed}
+        onDone={() => props.onSaved()}
+        onCancel={props.onCancelEdit}
+      />
+    )
+  }
+
+  const inUse = role.memberCount + role.pendingInvitations
+  return (
+    <section aria-labelledby={`${idPrefix}-role-title`} className="flex min-w-0 flex-col gap-8" data-role={role.id} data-kind={role.kind}>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h2 id={`${idPrefix}-role-title`} ref={heading} tabIndex={-1} className="text-section outline-none [overflow-wrap:anywhere]">
+              {role.name}
+            </h2>
+            <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-kind`}>
+              {role.kind === "system" ? "標準のロール（変更できません）" : "組織が作ったロール"}
+            </p>
+          </div>
+          {canManage && role.kind === "custom" && (
+            <div className="flex flex-wrap items-start gap-2">
+              <Button variant="secondary" disabled={!editable || !manageDecision.allowed} focusableWhenDisabled aria-describedby={`${idPrefix}-role-reason`} onClick={props.onEdit} data-testid={`${idPrefix}-edit`}>
+                編集
+              </Button>
+              <Button variant="ghost" className="text-destructive" disabled={!editable || !manageDecision.allowed} focusableWhenDisabled aria-describedby={`${idPrefix}-role-reason`} onClick={() => setDeleting(true)} data-testid={`${idPrefix}-delete`}>
+                削除
+              </Button>
+            </div>
+          )}
+        </div>
+        {role.description && <p className="max-w-[40rem] text-body [word-break:auto-phrase]">{role.description}</p>}
+        {canManage && role.kind === "custom" && (fixedReason ?? blockedReason) && (
+          <p id={`${idPrefix}-role-reason`} className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-reason`}>
+            {fixedReason ?? blockedReason}
+          </p>
+        )}
+        {props.editing && !editable && (
+          <RestrictionNotice title="このロールは変更できません" description={fixedReason ?? (canManage ? "" : "ロールの変更には、ロールを管理する権限が必要です。")} data-testid={`${idPrefix}-not-editable`} />
+        )}
+      </div>
+
+      <dl className="flex flex-wrap gap-x-10 gap-y-3 text-ui" data-testid={`${idPrefix}-role-usage`}>
+        <div className="flex flex-col gap-0.5">
+          <dt className="text-muted-foreground">メンバー</dt>
+          <dd className="flex min-h-6 flex-wrap items-center gap-x-3 tabular-nums">
+            {role.memberCount}人
+            {onOpenMembers && role.memberCount > 0 && (
+              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenMembers(role.id)} data-testid={`${idPrefix}-open-members`}>
+                メンバーを見る
+              </Button>
+            )}
+          </dd>
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <dt className="text-muted-foreground">招待中</dt>
+          <dd className="flex min-h-6 items-center tabular-nums">{role.pendingInvitations}件</dd>
+        </div>
+      </dl>
+
+      <section aria-labelledby={`${idPrefix}-matrix-title`} className="flex min-w-0 flex-col gap-4">
+        <h3 id={`${idPrefix}-matrix-title`} className="text-ui font-medium">
+          できる操作
+        </h3>
+        <PermissionMatrix
+          catalog={catalog}
+          granted={role.permissions}
+          sources={role.sources}
+          mode="view"
+          caption={`${role.name}のロールでできる操作`}
+          idPrefix={`${idPrefix}-view`}
+          data-testid={`${idPrefix}-matrix`}
+        />
+      </section>
+
+      {deleting && (
+        <DeleteRoleDialog
+          role={role}
+          roles={roles}
+          catalog={catalog}
+          inUse={inUse}
+          blockedReason={blockedReason}
+          onClose={() => setDeleting(false)}
+          onConfirm={async (reassignTo) => {
+            const run = () =>
+              operations.run(`delete:${role.id}`, "ロールの削除", () => props.actions.delete({ roleId: role.id, expectedVersion: role.version, reassignTo: reassignTo ?? undefined }), {
+                success: (v) => (v.reassignedMembers > 0 ? `ロール「${role.name}」を削除しました。${v.reassignedMembers}人を移行しました` : `ロール「${role.name}」を削除しました`),
+                onSucceeded: props.onDeleted,
+                onApplied: props.onDeleted,
+              })
+            const result = await run()
+            if (!result || result.outcome === "succeeded") return
+            if (result.outcome === "unknown") return { unknown: "応答を受け取れませんでした。削除されている場合があります。「結果を確認」で確かめてください。" }
+            if (result.reason === "reauthentication") {
+              setDeleting(false)
+              props.onReauthenticateNeeded("ロールの削除", () => void run())
+              return
+            }
+            if (result.reason === "conflict" || result.reason === "not-found") props.onReload()
+            return { error: result.message }
+          }}
+          idPrefix={idPrefix}
+        />
+      )}
+    </section>
+  )
+}
+
+function DeleteRoleDialog<P extends string, R extends string>({
+  role,
+  roles,
+  catalog,
+  inUse,
+  blockedReason,
+  onClose,
+  onConfirm,
+  idPrefix,
+}: {
+  role: RoleItem<P, R>
+  roles: readonly RoleItem<P, R>[]
+  catalog: PermissionCatalog<P>
+  inUse: number
+  blockedReason: string | null
+  onClose: () => void
+  onConfirm: (reassignTo: R | null) => Promise<{ error: string } | { unknown: string } | void>
+  idPrefix: string
+}) {
+  const [target, setTarget] = React.useState<R | null>(null)
+  const candidates = roles.filter((r) => r.id !== role.id)
+  const next = candidates.find((r) => r.id === target)
+  const needsTarget = inUse > 0
+  const blocked = blockedReason ?? (needsTarget && !next ? "移行先のロールを選んでください" : null)
+  const added = next ? next.permissions.filter((p) => !role.permissions.includes(p)) : []
+  const removed = next ? role.permissions.filter((p) => !next.permissions.includes(p)) : []
+  return (
+    <ConfirmActionDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      variant="destructive"
+      title={`ロール「${role.name}」を削除しますか？`}
+      description={
+        needsTarget
+          ? `このロールは ${role.memberCount}人のメンバーと ${role.pendingInvitations}件の招待で使われています。移行先のロールに移してから削除します。削除は取り消せません。`
+          : "このロールを使っているメンバーと招待はありません。削除は取り消せません。"
+      }
+      confirmLabel={needsTarget && next ? `${next.name}に移行して削除` : "削除"}
+      // 移行先の選択は、対象の変更ではない（実行のボタンの名前に示す）。対象のロール、版、使用している人数が変われば確かめ直す
+      targetKey={JSON.stringify([role.id, role.version, role.memberCount, role.pendingInvitations])}
+      blockedReason={blocked ?? undefined}
+      onConfirm={() => onConfirm(needsTarget ? target : null)}
+      data-testid={`${idPrefix}-delete-dialog`}
+    >
+      {needsTarget && (
+        <div className="flex flex-col gap-4">
+          <Field>
+            <FieldLabel htmlFor={`${idPrefix}-reassign`}>移行先のロール</FieldLabel>
+            <Select items={candidates.map((r) => ({ value: r.id, label: r.name }))} value={target} onValueChange={(v) => setTarget(v as R | null)}>
+              <SelectTrigger id={`${idPrefix}-reassign`} className="w-full sm:max-w-72" data-testid={`${idPrefix}-reassign`}>
+                <SelectValue placeholder="選んでください" />
+              </SelectTrigger>
+              <SelectContent>
+                {candidates.map((r) => (
+                  <SelectItem key={r.id} value={r.id}>
+                    {r.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          {next && <PermissionChanges catalog={catalog} added={added} removed={removed} emptyText="移行しても、できる操作は変わりません" data-testid={`${idPrefix}-reassign-changes`} />}
+        </div>
+      )}
+    </ConfirmActionDialog>
+  )
+}
+
+// ---------------------------------------------------------------- 作成と編集
+
+type EditorProps<P extends string, F extends string, R extends string> = RoleManagementProps<P, F, R> & {
+  role: RoleItem<P, R> | null
+  roles: readonly RoleItem<P, R>[]
+  canSave: boolean
+  blockedReason: string | null
+  operations: ReturnType<typeof useAdminOperations>
+  onDone: (id: R) => void
+  onCancel: () => void
+  idPrefix: string
+}
+
+function RoleEditor<P extends string, F extends string, R extends string>({
+  role,
+  roles,
+  catalog,
+  scopeKey,
+  access,
+  permissions: required,
+  availability,
+  actions,
+  canSave,
+  blockedReason,
+  operations,
+  onDone,
+  onCancel,
+  idPrefix,
+}: EditorProps<P, F, R>) {
+  const label = permissionLabelOf(catalog)
+  // 明示的に付与した権限だけを入力の値にする（継承した権限は、継承元で変更する）
+  const inherited = React.useMemo(() => (role ? role.permissions.filter((p) => role.sources?.[p]?.source === "inherited") : []), [role])
+  const explicit = React.useMemo(() => (role ? role.permissions.filter((p) => !inherited.includes(p)) : []), [role, inherited])
+  const fields = React.useMemo<FormFields<RoleFormValues<P>>>(
+    () => ({
+      name: {
+        label: "ロールの名前",
+        required: true,
+        normalize: (v) => v.trim(),
+        validate: (v, all) => {
+          const name = v.trim()
+          if (name.length > NAME_MAX) return `ロールの名前は ${NAME_MAX} 文字以内で入力してください`
+          if (roles.some((r) => r.id !== role?.id && r.name === name)) return "同じ名前のロールがあります"
+          void all
+          return null
+        },
+      },
+      description: {
+        label: "説明",
+        normalize: (v) => v.trim(),
+        validate: (v) => (v.trim().length > DESCRIPTION_MAX ? `説明は ${DESCRIPTION_MAX} 文字以内で入力してください` : null),
+      },
+      permissions: {
+        label: "権限",
+        required: true,
+        requiredMessage: "権限を 1 つ以上選んでください",
+        isEmpty: (v) => v.length === 0,
+        normalize: (v) => orderPermissions(catalog, v).join(","),
+        validate: (v) => {
+          const messages = requirementMessages(catalog, [...v, ...inherited])
+          return messages.length === 0 ? null : messages.join("\n")
+        },
+      },
+    }),
+    [catalog, roles, role, inherited, label]
+  )
+  const form = useFormState<RoleFormValues<P>>({
+    initialValues: { name: role?.name ?? "", description: role?.description ?? "", permissions: [...explicit] },
+    fields,
+    scopeKey: `${scopeKey}:${role?.id ?? "new"}`,
+    requireChanges: role !== null,
+  })
+  const unknown = form.status === "unknown"
+  useUnsavedChanges({ dirty: form.isDirty || unknown, unknown, saving: form.submitting, label: role ? `ロール「${role.name}」` : "新しいロール", revision: form.revision, onDiscard: () => form.discard() })
+
+  const granted = orderPermissions(catalog, [...form.values.permissions, ...inherited])
+  const added = role ? granted.filter((p) => !role.permissions.includes(p)) : granted
+  const removed = role ? role.permissions.filter((p) => !granted.includes(p)) : []
+  const permissionsChanged = added.length > 0 || removed.length > 0
+
+  // ---------------------------------------------------------------- 影響の確認（権限を変える編集）
+  const [confirming, setConfirming] = React.useState(false)
+  const impactInput = confirming && role ? JSON.stringify(granted) : null
+  const [impactReload, setImpactReload] = React.useState(0)
+  const impact = useBrowseData<string | null, Awaited<ReturnType<RoleActions<P, R>["impact"]>>>({
+    query: impactInput,
+    queryKey: JSON.stringify([impactInput, impactReload]),
+    scopeKey,
+    enabled: impactInput !== null,
+    keepPreviousData: true,
+    fetcher: (_q, { signal }) => actions.impact({ roleId: role!.id, permissions: granted }, { signal }),
+  })
+  // 表示する影響：取得し直している間は、前に確かめた影響を示したままにする（取得できたら、確認の表示が変わったことを示す）
+  const impactShown = impact.data
+  const impactReady = impact.isCurrent && !impact.refreshFailed
+  const lastResult = React.useRef<AdminResult<{ id: R }> | null>(null)
+  const pendingCheck = React.useRef<(() => Promise<import("./administration-parts").AdminCheckResult<unknown>>) | null>(null)
+  const [checking, setChecking] = React.useState(false)
+  const [checkText, setCheckText] = React.useState("")
+
+  const allowedNow = () => decideAccess(access.latest(), { permissions: [required.manage], feature: required.feature, connectivity: availability?.connectivity, service: availability?.service }).allowed && operations.blockedReason === null
+
+  const send = (impactKey: string | undefined) =>
+    form.handleSubmit(
+      async (values) => {
+        lastResult.current = null
+        if (!allowedNow()) throw new FormSaveError("最新の権限では、ロールを保存できません。", "failed")
+        const explicitValues = orderPermissions(catalog, (values.permissions ?? []).filter((p) => !inherited.includes(p)))
+        const r = role
+          ? await actions.update({
+              roleId: role.id,
+              expectedVersion: role.version,
+              expectedImpactKey: impactKey,
+              patch: { name: (values.name ?? "").trim(), description: (values.description ?? "").trim(), ...(permissionsChanged ? { permissions: explicitValues } : {}) },
+            })
+          : await actions.create({ name: (values.name ?? "").trim(), description: (values.description ?? "").trim(), permissions: explicitValues })
+        lastResult.current = r
+        if (r.outcome === "succeeded") return { status: "success" }
+        if (r.outcome === "unknown") {
+          pendingCheck.current = r.check
+          throw new FormSaveError("応答を受け取れませんでした。保存されている場合があります。「保存されたかを確認」で確かめてください。", "unknown")
+        }
+        if (r.code === "impact-changed") return { status: "invalid", formError: "影響を受けるメンバーが変わりました。もう一度、影響を確かめてください。" }
+        if (r.fieldErrors) return { status: "invalid", fieldErrors: r.fieldErrors as Partial<Record<keyof RoleFormValues<P>, string>> }
+        return r.reason === "invalid" || r.reason === "precondition" || r.reason === "conflict" ? { status: "invalid", formError: r.message } : { status: "failed", formError: r.message }
+      },
+      {
+        onBlocked: (blockers) => blockers[0] && focusFormControl(blockers[0].name === "permissions" ? `${idPrefix}-editor-permissions` : `${idPrefix}-editor-${String(blockers[0].name)}`),
+        onSuccess: () => {
+          const r = lastResult.current
+          setConfirming(false)
+          operations.announce("status", role ? `ロール「${(form.values.name ?? "").trim()}」を保存しました。` : `ロール「${(form.values.name ?? "").trim()}」を作成しました。`)
+          if (r?.outcome === "succeeded") onDone(r.value.id)
+        },
+      }
+    )
+
+  const submit = (event?: React.FormEvent) => {
+    event?.preventDefault()
+    if (form.submitting || unknown) return
+    if (!form.canSubmit) {
+      form.revealAll()
+      const first = form.blockers[0]
+      if (first) focusFormControl(first.name === "permissions" ? `${idPrefix}-editor-permissions` : `${idPrefix}-editor-${String(first.name)}`)
+      return
+    }
+    // 権限を変える編集は、影響を確かめてから保存する（作成と、名前と説明だけの変更は、確かめずに保存する）
+    if (role && permissionsChanged) setConfirming(true)
+    else void send(undefined)()
+  }
+
+  const confirmSaved = async () => {
+    const c = pendingCheck.current
+    if (!c || checking) return
+    setChecking(true)
+    setCheckText("")
+    try {
+      const r = await c()
+      pendingCheck.current = null
+      if (r.state === "applied") {
+        form.resolveUnknown({ saved: true })
+        const value = r.value as { id: R } | null
+        operations.announce("status", "保存されていました。")
+        onDone(value?.id ?? role?.id ?? (null as never))
+        return
+      }
+      form.resolveUnknown({ saved: false })
+      setCheckText(r.state === "rejected" ? `保存されていませんでした。${r.message}` : "保存されていませんでした。もう一度保存できます。")
+    } catch {
+      setCheckText("確認できませんでした。時間をおいて、もう一度確認してください。")
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const nameError = form.error("name")
+  const descriptionError = form.error("description")
+  const permissionsError = form.error("permissions")
+  const permissionsErrorId = `${idPrefix}-editor-permissions-error`
+
+  return (
+    <form
+      noValidate
+      onSubmit={submit}
+      onKeyDown={(e) => submitOnEnter(e, async () => (submit(), true))}
+      className="flex min-w-0 flex-col gap-8"
+      data-testid={`${idPrefix}-editor`}
+      data-dirty={form.isDirty || undefined}
+      data-status={form.status}
+    >
+      <div className="flex flex-col gap-1">
+        <h2 className="text-section [overflow-wrap:anywhere]">{role ? `ロール「${role.name}」を編集` : "ロールを作成"}</h2>
+        <p className="text-ui text-muted-foreground">「任意」と書かれていない項目は必須です。</p>
+      </div>
+      <div className="flex max-w-[40rem] flex-col gap-6">
+        <Field invalid={!!nameError}>
+          <FieldLabel htmlFor={`${idPrefix}-editor-name`}>ロールの名前</FieldLabel>
+          <Input {...form.inputProps("name")} id={`${idPrefix}-editor-name`} maxLength={NAME_MAX + 20} autoComplete="off" data-testid={`${idPrefix}-editor-name`} />
+          {nameError && <FieldError>{nameError}</FieldError>}
+        </Field>
+        <Field invalid={!!descriptionError}>
+          <FieldLabel htmlFor={`${idPrefix}-editor-description`}>
+            説明
+            <FieldOptionalMark />
+          </FieldLabel>
+          <Textarea {...form.inputProps("description")} id={`${idPrefix}-editor-description`} rows={2} data-testid={`${idPrefix}-editor-description`} />
+          <FieldDescription>どのような業務の人に付与するロールかを書きます。</FieldDescription>
+          {descriptionError && <FieldError>{descriptionError}</FieldError>}
+        </Field>
+      </div>
+
+      <section aria-labelledby={`${idPrefix}-editor-permissions-title`} className="flex min-w-0 flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h3 id={`${idPrefix}-editor-permissions-title`} className="text-ui font-medium">
+            できる操作
+          </h3>
+          {inherited.length > 0 && <p className="text-ui text-muted-foreground">継承した権限は、継承元のロールで変更します。</p>}
+        </div>
+        <div id={`${idPrefix}-editor-permissions`} tabIndex={-1} className="outline-none">
+          <PermissionMatrix
+            catalog={catalog}
+            granted={granted}
+            sources={role?.sources}
+            mode="edit"
+            onChange={(next) => form.setValue("permissions", next.filter((p) => !inherited.includes(p)), { commit: true })}
+            disabled={form.submitting || unknown}
+            caption={role ? `${role.name}のロールでできる操作` : "新しいロールでできる操作"}
+            idPrefix={`${idPrefix}-editor-perm`}
+            describedBy={permissionsError ? permissionsErrorId : undefined}
+            data-testid={`${idPrefix}-editor-matrix`}
+          />
+        </div>
+        {permissionsError && (
+          <ul id={permissionsErrorId} role="alert" className="flex flex-col gap-1 text-ui text-destructive [word-break:auto-phrase]" data-testid={`${idPrefix}-editor-permissions-error`}>
+            {permissionsError.split("\n").map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        )}
+        {role && permissionsChanged && (
+          <div className="flex flex-col gap-2" data-testid={`${idPrefix}-editor-changes`}>
+            <p className="text-ui font-medium">保存すると</p>
+            <PermissionChanges catalog={catalog} added={added} removed={removed} />
+          </div>
+        )}
+      </section>
+
+      {confirming && impactShown === undefined && impact.status === "error" && (
+        <DataRegionError
+          title="影響を受けるメンバーを確認できませんでした"
+          description="確認できるまで、権限の変更を保存しません。"
+          onRetry={() => setImpactReload((n) => n + 1)}
+          data-testid={`${idPrefix}-impact-error`}
+        />
+      )}
+      {form.formError && (
+        <Alert variant={unknown ? "warning" : "destructive"} role="alert" data-testid={`${idPrefix}-editor-error`}>
+          <AlertTitle>{unknown ? "保存されたかを確認できていません" : "保存できませんでした"}</AlertTitle>
+          <AlertDescription>{form.formError}</AlertDescription>
+          {unknown && (
+            <AlertAction>
+              <Button type="button" size="sm" variant="secondary" onClick={() => void confirmSaved()} loading={checking} data-testid={`${idPrefix}-editor-check`}>
+                保存されたかを確認
+              </Button>
+            </AlertAction>
+          )}
+        </Alert>
+      )}
+      <p role="status" className="text-ui" data-testid={`${idPrefix}-editor-check-result`}>
+        {checkText}
+      </p>
+
+      <FormActions
+        notice={
+          <>
+            <SaveBlockerNotice id={`${idPrefix}-editor-notice`} blockers={form.blockers} hidden={form.submitting || form.composing} unchanged={form.unchanged} />
+            {blockedReason && <p className="text-ui text-muted-foreground">{blockedReason}</p>}
+          </>
+        }
+      >
+        <Button type="button" variant="secondary" onClick={onCancel} disabled={form.submitting} data-testid={`${idPrefix}-editor-cancel`}>
+          キャンセル
+        </Button>
+        <Button
+          type="submit"
+          loading={(form.submitting && !confirming) || (confirming && impactShown === undefined && impact.status !== "error")}
+          disabled={!form.canSubmit || !canSave || unknown}
+          focusableWhenDisabled
+          aria-describedby={`${idPrefix}-editor-notice`}
+          data-testid={`${idPrefix}-editor-save`}
+        >
+          {role ? "保存" : "作成"}
+        </Button>
+      </FormActions>
+
+      {role && (
+        <ConfirmActionDialog
+          open={confirming && impactShown !== undefined}
+          onOpenChange={(open) => {
+            if (!open) setConfirming(false)
+          }}
+          title={`ロール「${role.name}」の権限を変更しますか？`}
+          description={
+            impactShown && impactShown.memberCount > 0
+              ? `${impactShown.memberCount}人のメンバーのできる操作が、次の操作から変わります。`
+              : "このロールの有効なメンバーはいません。招待中の人と、利用を再開した人には、変更後の権限が適用されます。"
+          }
+          confirmLabel="変更を保存"
+          targetKey={impactShown ? JSON.stringify([impactShown.impactKey, granted]) : undefined}
+          blockedReason={!impactReady ? (impact.status === "error" || impact.refreshFailed ? "影響を確認できませんでした" : "影響を確認しています") : (blockedReason ?? undefined)}
+          onConfirm={async () => {
+            if (!impactShown || !impactReady) return { error: "影響を確認できていません。" }
+            const ok = await send(impactShown.impactKey)()
+            if (ok) return
+            const r = lastResult.current
+            if (r?.outcome === "unknown") {
+              setConfirming(false)
+              return { unknown: "応答を受け取れませんでした。保存されている場合があります。" }
+            }
+            if (r?.outcome === "rejected" && r.code === "impact-changed") {
+              // 影響を確かめ直す。影響を受けるメンバーが変われば、確認の表示が変わったことを示し、確かめ直させる
+              setImpactReload((n) => n + 1)
+              return { error: "影響を受けるメンバーが変わりました。変更後の内容を確かめてください。" }
+            }
+            return { error: r?.outcome === "rejected" ? r.message : "保存できませんでした。" }
+          }}
+          data-testid={`${idPrefix}-impact-dialog`}
+        >
+          {impactShown && (
+            <div className="flex flex-col gap-4">
+              {impactShown.memberCount > 0 && (
+                <div className="text-ui">
+                  <p className="font-medium">影響を受けるメンバー（{impactShown.memberCount}人）</p>
+                  <p className="mt-1 text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-impact-members`}>
+                    {impactShown.memberNames.join("、")}
+                  </p>
+                </div>
+              )}
+              <PermissionChanges catalog={catalog} added={impactShown.added} removed={impactShown.removed} data-testid={`${idPrefix}-impact-changes`} />
+              {impact.refreshFailed && <DataRegionError title="最新の影響を確認できませんでした" onRetry={() => setImpactReload((n) => n + 1)} />}
+            </div>
+          )}
+        </ConfirmActionDialog>
+      )}
+    </form>
+  )
+}

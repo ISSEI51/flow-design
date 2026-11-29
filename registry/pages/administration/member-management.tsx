@@ -1,0 +1,1565 @@
+"use client"
+
+import * as React from "react"
+import { createColumnHelper, useTable } from "@tanstack/react-table"
+import { ChevronDown, Ellipsis, UserRoundCog } from "lucide-react"
+
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  DataTable,
+  DataTableColumnHeader,
+  DataTableMessage,
+  DataTablePageCheckbox,
+  DataTablePagination,
+  DataTableRowCheckbox,
+  DataTableRowTrigger,
+  DataTableSearch,
+  DataTableSelectionBar,
+  dataTableDefaults,
+  dataTableFeatures,
+  useDataTableStatus,
+  type DataTableFeatures,
+} from "@/components/ui/data-table"
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Field, FieldError, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useToast } from "@/components/ui/toast"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { cn } from "@/lib/utils"
+import { decideAccess, presentAction, resolveContentAccess, restrictionText, type AccessResult } from "@/patterns/access"
+import { AccessState } from "@/patterns/access-state"
+import { useBrowseData, useDelayedFlag } from "@/patterns/browse-data"
+import { useBrowseQuery } from "@/patterns/browse-query"
+import { BulkResultAlert, BulkRunStatus } from "@/patterns/bulk-actions"
+import { isBulkFullySucceeded, useBulkAction, useBulkSelection, type BulkItemResult } from "@/patterns/bulk-selection"
+import { ConfirmActionDialog } from "@/patterns/confirm-action"
+import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
+import { FormSaveError, submitOnEnter, useFormState, type FormFields } from "@/patterns/form-state"
+import { SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
+import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
+import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
+import { PageLayout } from "@/patterns/page-layout"
+import { RestrictedAction } from "@/patterns/restricted-action"
+import { TableScrollArea } from "@/patterns/table-scroll-area"
+import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
+
+import {
+  OperationStatus,
+  PermissionChanges,
+  ReauthenticateDialog,
+  useAdminOperations,
+  type AdminCheckResult,
+  type AdminOperations,
+  type AdminResult,
+  type PermissionCatalog,
+  type ReauthenticateHandler,
+} from "./administration-parts"
+
+// Flow Design Pages / Administration：Member Management（組織のメンバーと招待の管理）。
+// 定義と判断基準：docs/web/pages/member-management.md
+//
+// - 管理対象の組織を見出しの下に示す。組織を切り替えると、一覧、選択、確認、結果、Toast を前の組織から持ち越さない（scopeKey）。
+// - 閲覧（メンバーの一覧を見る）と管理（招待、ロールの変更、利用の停止、組織からの除外）の権限を分ける。
+//   最新の権限を確認している間は、一覧を表示しない（保護された情報）。操作は、実行の直前に最新の権限で判断する。
+// - 組織からの除外は、アカウントの削除ではない。招待の取り消しと、参加済みのメンバーの除外は別の操作である。
+// - 自分の権限の昇格、自分のロールの変更、最後の所有者の喪失、ほかの組織のメンバーへの操作は、製品のバックエンドが拒否する。
+//   この Page の表示の制限は、その代わりにならない。
+// - 招待のメールの送信、冪等性（要求の ID）、結果の照会、監査の記録、通知は、製品の責務である。
+
+// ---------------------------------------------------------------- 型（製品が渡すデータ）
+
+export type MemberStatus = "active" | "deactivated" | "invited" | "expired"
+export type MemberSortKey = "name" | "role" | "status" | "joinedAt"
+
+/** 一覧の 1 行。参加済みのメンバーと、招待（招待中、期限切れ）を区別する */
+export type MemberItem<R extends string = string> =
+  | { kind: "member"; id: string; name: string; email: string; roleId: R; roleName: string; status: "active" | "deactivated"; joinedAt: number; isSelf: boolean; version: number }
+  | { kind: "invitation"; id: string; email: string; roleId: R; roleName: string; status: "invited" | "expired"; invitedAt: number; expiresAt: number; invitedByName: string; version: number }
+
+/** 一覧の取得の条件。検索語は、氏名とメールアドレスに一致しうる（製品は URL に入れない） */
+export type MemberQuery<R extends string = string> = {
+  search: string
+  roleIds: R[]
+  statuses: MemberStatus[]
+  sort: { key: MemberSortKey; desc: boolean } | null
+  page: { index: number; size: number }
+}
+export type MemberPage<R extends string = string> = { rows: MemberItem<R>[]; total: number; pageIndex: number }
+
+/** 選べるロール（製品のデータ）。permissions は、ロールの変更の影響（増える操作、減る操作）の表示に使う */
+export type MemberRoleOption<P extends string = string, R extends string = string> = { id: R; name: string; description: string; isOwner: boolean; permissions: readonly P[] }
+
+/** メンバーの変更の影響。ownedCustomers は、操作する人が閲覧できる担当の顧客の件数（確認できない場合は null） */
+export type MemberImpact = { ownedCustomers: number | null; isLastOwner: boolean }
+
+/** ロールを付与できるか（製品の規則：所有者のロール、自分にない権限を含むロールなど）。最終の判断はバックエンドが行う */
+export type RoleAssignability = { allowed: true } | { allowed: false; reason: string }
+
+export type MemberActions<R extends string = string> = {
+  invite: (input: { email: string; roleId: R }) => Promise<AdminResult<unknown>>
+  changeRole: (input: { memberId: string; roleId: R; expectedVersion: number }) => Promise<AdminResult<unknown>>
+  /** 一括のロールの変更。対象ごとの結果を返す。要求の全体が失敗した場合は BulkRequestError を投げる（Bulk Actions の契約） */
+  bulkChangeRole?: (input: { memberIds: string[]; roleId: R }, context: { signal: AbortSignal }) => Promise<BulkItemResult[]>
+  deactivate: (input: { memberId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
+  reactivate: (input: { memberId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
+  /** 組織からの除外（アカウントは削除しない） */
+  remove: (input: { memberId: string; expectedVersion: number }) => Promise<AdminResult<{ unassignedCustomers: number | null }>>
+  revokeInvitation: (input: { invitationId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
+  resendInvitation: (input: { invitationId: string; expectedVersion: number }) => Promise<AdminResult<unknown>>
+}
+
+export type MemberManagementProps<P extends string = string, F extends string = string, R extends string = string> = {
+  /** 管理対象の組織の名前（見出しの下に示す） */
+  organizationName: string
+  /** useAccess の結果（利用者と組織のスコープの権限） */
+  access: AccessResult<P, F>
+  /** 閲覧と管理に必要な権限（製品の権限の ID） */
+  permissions: { view: P; manage: P }
+  /** 画面のスコープ（利用者と組織）。認可の版を含めない */
+  scopeKey: string
+  /** 取得したデータのスコープ（利用者、組織、認可の版） */
+  dataScopeKey: string
+  /** 日付の表示に使うタイムゾーン（組織のタイムゾーン） */
+  timeZone: string
+  catalog: PermissionCatalog<P>
+  /** 選べるロール。ready でない間は、ロールの絞り込みと変更を示さない */
+  roles: { status: "loading" | "ready" | "unavailable" | "error"; items: readonly MemberRoleOption<P, R>[] }
+  fetchMembers: (query: MemberQuery<R>, context: { signal: AbortSignal }) => Promise<MemberPage<R>>
+  fetchImpact: (memberId: string, context: { signal: AbortSignal }) => Promise<MemberImpact>
+  actions: MemberActions<R>
+  /** ロールを付与できるか（製品の規則）。省略すると、すべて付与できるものとして示す（バックエンドが判断する） */
+  canAssign?: (role: MemberRoleOption<P, R>) => RoleAssignability
+  onReauthenticate: ReauthenticateHandler
+  reauthenticateHint?: React.ReactNode
+  /** 招待の Dialog に示す補足（模擬の招待であること、招待のリンクの期限など） */
+  invitationNotice?: React.ReactNode
+  /** 変わったら、同じ条件で取得し直す（ほかの人の変更の知らせ） */
+  refreshToken?: string | number
+  /** 最初の条件（URL と、戻ったときの記録から） */
+  initialQuery?: Partial<MemberQuery<R>>
+  /** 条件が変わった（製品が URL と記録に反映する） */
+  onQueryChange?: (query: MemberQuery<R>) => void
+  /** 簡易の詳細を開いている行（製品が URL の条件と同期する） */
+  openId: string | null
+  onOpenChange: (id: string | null) => void
+  /** ロールの詳細を開く（Role Management）。離れる前の一覧の位置を渡す */
+  onOpenRole?: (roleId: R, position: ListPosition) => void
+  /** 戻ったときに復元する一覧の位置（戻る・進むで来た場合だけ） */
+  initialPosition?: ListPosition | null
+  /** 変更の操作を止める状態（接続、障害）。権限の判断と同じ順序で理由を示す */
+  availability?: { connectivity?: "online" | "offline" | "unconfirmed"; service?: "available" | "unavailable" }
+  /** 縦のスクロールの領域（App Shell の main）。省略すると document */
+  scrollElement?: React.RefObject<HTMLElement | null>
+  pageSizeOptions?: readonly number[]
+  idPrefix?: string
+}
+
+const statusLabels: Record<MemberStatus, string> = { active: "有効", deactivated: "利用停止", invited: "招待中", expired: "期限切れ" }
+const statusVariant: Record<MemberStatus, "success" | "neutral" | "info" | "warning"> = { active: "success", deactivated: "neutral", invited: "info", expired: "warning" }
+const memberStatuses = Object.keys(statusLabels) as MemberStatus[]
+const nameOf = (m: MemberItem) => (m.kind === "member" ? m.name : m.email)
+
+type Filters<R extends string> = { roleIds: R[]; statuses: MemberStatus[] }
+type Confirm = { kind: "deactivate" | "reactivate" | "remove" | "revoke"; item: MemberItem }
+
+type RowHandlers = {
+  open: (id: string) => void
+  changeRole: (item: Extract<MemberItem, { kind: "member" }>) => void
+  confirm: (confirm: Confirm) => void
+  resend: (item: Extract<MemberItem, { kind: "invitation" }>) => void
+}
+const RowContext = React.createContext<{ handlers: RowHandlers; canEdit: boolean; blocked: boolean; idPrefix: string } | null>(null)
+
+const helper = createColumnHelper<DataTableFeatures, MemberItem>()
+
+export function MemberManagement<P extends string, F extends string, R extends string>(props: MemberManagementProps<P, F, R>) {
+  const { organizationName, access, permissions, idPrefix = "members" } = props
+  const view = resolveContentAccess(access, { view: [props.permissions.view], edit: [props.permissions.manage] })
+  // 画面の構造（操作の列、選択の列）は、確認中も前の権限で決める（表示を揺らさない。操作は decideAccess が止める）
+  const structure = resolveContentAccess(access, { view: [props.permissions.view], edit: [props.permissions.manage], sensitivity: "public-structure" })
+  const operations = useAdminOperations(props.scopeKey)
+  const inviteDecision = decideAccess(access, {
+    permissions: [permissions.manage],
+    connectivity: props.availability?.connectivity,
+    service: props.availability?.service,
+    pending: operations.blockedReason !== null,
+  })
+  const invitePresentation = presentAction(inviteDecision, { relevance: "admin" })
+  const inviteReason = inviteDecision.allowed ? undefined : inviteDecision.reason.kind === "pending" && operations.blockedReason ? operations.blockedReason : restrictionText(inviteDecision.reason)
+  const [inviteOpen, setInviteOpen] = React.useState(false)
+
+  return (
+    <PageLayout width="wide" data-testid={idPrefix} data-scope={props.scopeKey}>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>メンバー</PageHeaderTitle>
+          <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{`${organizationName}のメンバーと招待`}</PageHeaderDescription>
+        </PageHeaderContent>
+        {invitePresentation.mode !== "hidden" && view.mode !== "hidden" && (
+          <PageHeaderActions>
+            <RestrictedAction
+              className="items-end"
+              presentation={invitePresentation}
+              reason={invitePresentation.mode === "disabled" ? inviteReason : undefined}
+            >
+              {(control) => (
+                <Button {...control} onClick={() => setInviteOpen(true)} data-testid={`${idPrefix}-invite`}>
+                  メンバーを招待
+                </Button>
+              )}
+            </RestrictedAction>
+          </PageHeaderActions>
+        )}
+      </PageHeader>
+      {view.mode === "hidden" ? (
+        <AccessState kind="forbidden" headingLevel={2} description="メンバーの一覧を表示する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid={`${idPrefix}-forbidden`} />
+      ) : view.mode === "pending" && (view.status === "loading" || view.status === "error") ? (
+        view.status === "error" ? (
+          <DataRegionError title="権限を確認できませんでした" description="確認できるまで、メンバーの一覧を表示しません。" onRetry={access.reload} retryLabel="権限を再確認" data-testid={`${idPrefix}-access-error`} />
+        ) : (
+          <p className="text-ui text-muted-foreground" aria-busy="true" data-testid={`${idPrefix}-access-pending`}>
+            権限を確認しています
+          </p>
+        )
+      ) : (
+        <>
+          {/* 最新の権限を確認している間は、保護された情報（一覧、詳細）を表示しない。画面の状態（入力中の招待、選択、確認）は保つ */}
+          {view.mode === "pending" &&
+            (view.status === "stale" ? (
+              <DataRegionError title="最新の権限を確認できませんでした" description="確認できるまで、メンバーの一覧を表示しません。" onRetry={access.reload} retryLabel="権限を再確認" data-testid={`${idPrefix}-access-error`} />
+            ) : (
+              <p className="text-ui text-muted-foreground" aria-busy="true" data-testid={`${idPrefix}-access-pending`}>
+                最新の権限を確認しています
+              </p>
+            ))}
+          <MemberList {...props} operations={operations} canEdit={structure.mode === "edit"} concealed={view.mode === "pending"} inviteOpen={inviteOpen} onInviteOpenChange={setInviteOpen} idPrefix={idPrefix} />
+        </>
+      )}
+    </PageLayout>
+  )
+}
+
+function MemberList<P extends string, F extends string, R extends string>({
+  access,
+  permissions,
+  scopeKey,
+  dataScopeKey,
+  timeZone,
+  catalog,
+  roles,
+  fetchMembers,
+  fetchImpact,
+  actions,
+  canAssign,
+  onReauthenticate,
+  reauthenticateHint,
+  invitationNotice,
+  refreshToken,
+  initialQuery,
+  onQueryChange,
+  openId,
+  onOpenChange,
+  onOpenRole,
+  initialPosition = null,
+  availability,
+  scrollElement,
+  pageSizeOptions = [25, 50, 100],
+  operations,
+  canEdit,
+  concealed,
+  inviteOpen,
+  onInviteOpenChange,
+  idPrefix,
+}: MemberManagementProps<P, F, R> & {
+  operations: AdminOperations
+  canEdit: boolean
+  concealed: boolean
+  inviteOpen: boolean
+  onInviteOpenChange: (open: boolean) => void
+  idPrefix: string
+}) {
+  const mobile = useIsMobile()
+  const { toast } = useToast()
+  const root = React.useRef<HTMLDivElement>(null)
+  const searchRef = React.useRef<HTMLInputElement>(null)
+  const resultRef = React.useRef<HTMLDivElement>(null)
+  const docScroll = React.useRef<HTMLElement | null>(typeof document === "undefined" ? null : (document.scrollingElement as HTMLElement | null))
+  const scroller = scrollElement ?? docScroll
+  const dates = React.useMemo(() => new Intl.DateTimeFormat("ja-JP", { timeZone, year: "numeric", month: "numeric", day: "numeric" }), [timeZone])
+  const formatDay = (ms: number) => dates.format(new Date(ms))
+
+  // ---------------------------------------------------------------- 条件
+  const defaultSize = initialQuery?.page?.size ?? pageSizeOptions[0]
+  const browse = useBrowseQuery<Filters<R>>({
+    defaultFilters: { roleIds: [], statuses: [] },
+    initialQuery: {
+      search: initialQuery?.search ?? "",
+      filters: { roleIds: initialQuery?.roleIds ?? [], statuses: initialQuery?.statuses ?? [] },
+      sorting: initialQuery?.sort ? [{ id: initialQuery.sort.key, desc: initialQuery.sort.desc }] : [],
+      pagination: { pageIndex: initialQuery?.page?.index ?? 0, pageSize: defaultSize },
+    },
+    debounceMs: 300,
+    defaultPageSize: defaultSize,
+  })
+  const q = browse.query
+  const memberQuery = React.useMemo<MemberQuery<R>>(
+    () => ({
+      search: q.search,
+      roleIds: q.filters.roleIds,
+      statuses: q.filters.statuses,
+      sort: q.sorting[0] ? { key: q.sorting[0].id as MemberSortKey, desc: q.sorting[0].desc } : null,
+      page: { index: q.pagination.pageIndex, size: q.pagination.pageSize },
+    }),
+    [q]
+  )
+  const queryCallback = React.useRef(onQueryChange)
+  React.useLayoutEffect(() => {
+    queryCallback.current = onQueryChange
+  })
+  React.useEffect(() => queryCallback.current?.(memberQuery), [memberQuery])
+
+  // ---------------------------------------------------------------- 取得
+  const members = useBrowseData<MemberQuery<R>, MemberPage<R>>({
+    query: memberQuery,
+    queryKey: JSON.stringify([memberQuery, refreshToken ?? 0]),
+    scopeKey: dataScopeKey,
+    fetcher: (query, { signal }) => fetchMembers(query, { signal }),
+    // 権限を失った（403）場合などに、前の一覧を表示し続けない
+    discardOnError: () => true,
+  })
+  const page = members.data
+  const rows = React.useMemo(() => page?.rows ?? [], [page])
+  const total = members.isCurrent ? (page?.total ?? null) : null
+  const locked = !members.canOperate
+  const showLoading = useDelayedFlag(members.status === "loading" || members.status === "refreshing")
+  // 要求したページが最後のページより後だった場合、サーバーは最後のページを返す。表示中のページ番号を合わせる
+  React.useEffect(() => {
+    if (members.isCurrent && page && page.pageIndex !== q.pagination.pageIndex) browse.onPaginationChange((p) => ({ ...p, pageIndex: page.pageIndex }))
+  }, [members.isCurrent, page]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 行の名前（結果の表示）。表示した行から覚えておく
+  const names = React.useRef(new Map<string, string>())
+  React.useLayoutEffect(() => {
+    for (const r of rows) names.current.set(r.id, nameOf(r))
+  }, [rows])
+  const labelOf = (id: string) => names.current.get(id) ?? id
+
+  // ---------------------------------------------------------------- 権限と、変更の操作の可否
+  const requirement = { permissions: [permissions.manage], connectivity: availability?.connectivity, service: availability?.service }
+  const manage = decideAccess(access, { ...requirement, pending: operations.blockedReason !== null })
+  const manageReason = !manage.allowed ? (operations.blockedReason && manage.reason.kind === "pending" ? operations.blockedReason : restrictionText(manage.reason)) : null
+  /** 実行の直前に、最新の認可で判断し直す。許可されない場合は、理由を示して送らない */
+  const allowedNow = () => {
+    const d = decideAccess(access.latest(), requirement)
+    if (!d.allowed) operations.announce("alert", `${restrictionText(d.reason)}。`)
+    return d.allowed && operations.blockedReason === null
+  }
+  const assignable = (role: MemberRoleOption<P, R>): RoleAssignability => canAssign?.(role) ?? { allowed: true }
+  const rolesReady = roles.status === "ready"
+
+  // ---------------------------------------------------------------- 一括の選択と操作（ロールの変更だけ）
+  const bulkEnabled = canEdit && !!actions.bulkChangeRole && rolesReady
+  const selectableIds = rows.filter((r) => r.kind === "member" && !r.isSelf).map((r) => r.id)
+  const selectionKey = JSON.stringify([q.search, q.filters])
+  const selection = useBulkSelection({ queryKey: selectionKey, query: memberQuery, scopeKey, visibleIds: bulkEnabled ? selectableIds : [], total })
+  const action = useBulkAction<MemberQuery<R>, { roleId: R; roleName: string }>({
+    scopeKey,
+    run: (target, context) => {
+      if (target.kind !== "ids" || !actions.bulkChangeRole) return Promise.resolve([])
+      return actions.bulkChangeRole({ memberIds: target.ids, roleId: context.payload.roleId }, { signal: context.signal })
+    },
+    onSettled: (summary) => {
+      selection.settle(summary)
+      members.reload()
+      if (isBulkFullySucceeded(summary)) toast({ variant: "success", title: `${summary.succeeded.length}人のロールを${summary.payload.roleName}に変更しました` })
+      else requestAnimationFrame(() => resultRef.current?.focus())
+    },
+  })
+  const running = action.running !== null
+  const [bulkRole, setBulkRole] = React.useState<{ scope: string; role: MemberRoleOption<P, R> } | null>(null)
+  const bulkPending = bulkRole?.scope === scopeKey ? bulkRole.role : null
+  const bulkTargetKey = JSON.stringify([scopeKey, [...selection.selectedIds].sort(), bulkPending?.id ?? null])
+
+  // ---------------------------------------------------------------- 簡易の詳細、確認、ロールの変更
+  const openRow = rows.find((r) => r.id === openId) ?? null
+  const [roleChange, setRoleChange] = React.useState<{ scope: string; item: Extract<MemberItem<R>, { kind: "member" }> } | null>(null)
+  const roleTarget = roleChange?.scope === scopeKey ? roleChange.item : null
+  const [confirmState, setConfirm] = React.useState<{ scope: string; confirm: Confirm } | null>(null)
+  const confirm = confirmState?.scope === scopeKey ? confirmState.confirm : null
+  const [reauth, setReauth] = React.useState<{ scope: string; action: string; retry: () => void } | null>(null)
+  const reauthNow = reauth?.scope === scopeKey ? reauth : null
+
+  const openImpact = openRow?.kind === "member" ? openRow.id : null
+  const impact = useBrowseData<string | null, MemberImpact>({
+    query: openImpact,
+    queryKey: JSON.stringify([openImpact, refreshToken ?? 0]),
+    scopeKey: dataScopeKey,
+    enabled: openImpact !== null && canEdit,
+    keepPreviousData: false,
+    fetcher: (id, { signal }) => fetchImpact(id!, { signal }),
+  })
+  const currentImpact = impact.isCurrent ? impact.data : undefined
+
+  const afterChange = () => {
+    members.reload()
+    impact.reload()
+  }
+
+  /** 拒否の結果の扱い：再認証が必要なら再認証の後に同じ内容で送り直す。版の競合と対象の消失は、一覧を取得し直す */
+  const handleRejection = (label: string, result: AdminResult<unknown> | null, retry: () => void): string | null => {
+    if (!result || result.outcome !== "rejected") return null
+    if (result.reason === "reauthentication") {
+      setReauth({ scope: scopeKey, action: label, retry })
+      return null
+    }
+    if (result.reason === "conflict" || result.reason === "not-found") afterChange()
+    return result.message
+  }
+
+  const runConfirm = async (c: Confirm): Promise<AdminResult<unknown> | null> => {
+    if (c.kind === "revoke") {
+      return operations.run(`revoke:${c.item.id}`, "招待の取り消し", () => actions.revokeInvitation({ invitationId: c.item.id, expectedVersion: c.item.version }), {
+        success: () => `${nameOf(c.item)}への招待を取り消しました`,
+        onSucceeded: () => {
+          onOpenChange(null)
+          afterChange()
+        },
+        onApplied: afterChange,
+      })
+    }
+    const input = { memberId: c.item.id, expectedVersion: c.item.version }
+    const name = nameOf(c.item)
+    if (c.kind === "remove") {
+      return operations.run(`remove:${c.item.id}`, "組織からの除外", () => actions.remove(input), {
+        success: (v) =>
+          v.unassignedCustomers && v.unassignedCustomers > 0 ? `${name}を組織から除外しました。担当していた顧客 ${v.unassignedCustomers}件の担当者は未設定です` : `${name}を組織から除外しました`,
+        onSucceeded: () => {
+          onOpenChange(null)
+          afterChange()
+        },
+        onApplied: afterChange,
+      })
+    }
+    const label = c.kind === "deactivate" ? "利用の停止" : "利用の再開"
+    return operations.run(`${c.kind}:${c.item.id}`, label, () => (c.kind === "deactivate" ? actions.deactivate(input) : actions.reactivate(input)), {
+      success: () => (c.kind === "deactivate" ? `${name}の利用を停止しました` : `${name}の利用を再開しました`),
+      onSucceeded: afterChange,
+      onApplied: afterChange,
+    })
+  }
+
+  const resend = (item: Extract<MemberItem, { kind: "invitation" }>) => {
+    if (!allowedNow()) return
+    void operations
+      .run(`resend:${item.id}`, "招待の送り直し", () => actions.resendInvitation({ invitationId: item.id, expectedVersion: item.version }), {
+        success: () => `${item.email}に招待を送り直しました`,
+        onSucceeded: afterChange,
+        onApplied: afterChange,
+      })
+      .then((r) => {
+        const message = handleRejection("招待の送り直し", r, () => resend(item))
+        if (message) operations.announce("alert", message)
+      })
+  }
+
+  const handlers: RowHandlers = {
+    open: (id) => onOpenChange(id),
+    changeRole: (item) => setRoleChange({ scope: scopeKey, item: item as Extract<MemberItem<R>, { kind: "member" }> }),
+    confirm: (c) => setConfirm({ scope: scopeKey, confirm: c }),
+    resend,
+  }
+
+  // ---------------------------------------------------------------- 戻ったときの位置
+  const [restoreKey] = React.useState(() => (initialPosition ? JSON.stringify([memberQuery, refreshToken ?? 0]) : null))
+  useListPositionRestore({
+    position: initialPosition,
+    ready: members.isCurrent,
+    scrollReady: members.data !== undefined && members.dataKey === restoreKey,
+    targetKey: restoreKey,
+    dataKey: members.dataKey,
+    root,
+    scrollElement: scroller,
+    fallbackFocus: () => searchRef.current,
+  })
+  const openRole = (roleId: R, rowId: string | null) => onOpenRole?.(roleId, captureListPosition({ scrollElement: scroller.current, root: root.current, rowId }))
+
+  // ---------------------------------------------------------------- 表
+  const columns = React.useMemo(
+    () =>
+      helper.columns([
+        ...(bulkEnabled
+          ? [
+              helper.display({
+                id: "select",
+                header: ({ table }) => <DataTablePageCheckbox table={table} />,
+                cell: ({ row }) => <DataTableRowCheckbox row={row} label={`${nameOf(row.original)}を選択`} />,
+                size: 48,
+                enableSorting: false,
+                enableHiding: false,
+                enableResizing: false,
+              }),
+            ]
+          : []),
+        helper.accessor((r) => nameOf(r), {
+          id: "name",
+          header: ({ column }) => <DataTableColumnHeader column={column} />,
+          cell: ({ row }) => (
+            // 狭い画面でも、名前とメールアドレスを読める幅を保つ（表は、表の領域の中で横にスクロールする）
+            <div className="flex min-w-44 flex-col gap-0.5">
+              <DataTableRowTrigger row={row} className="[overflow-wrap:anywhere]">
+                {nameOf(row.original)}
+                {row.original.kind === "member" && row.original.isSelf && <span className="font-normal text-muted-foreground">（自分）</span>}
+              </DataTableRowTrigger>
+              {row.original.kind === "member" && <span className="text-caption text-muted-foreground [overflow-wrap:anywhere]">{row.original.email}</span>}
+            </div>
+          ),
+          meta: { label: "名前" },
+          size: 280,
+          minSize: 180,
+          enableHiding: false,
+          sortDescFirst: false,
+        }),
+        helper.accessor("roleName", {
+          id: "role",
+          header: ({ column }) => <DataTableColumnHeader column={column} />,
+          meta: { label: "ロール", cellClassName: "whitespace-nowrap" },
+          size: 160,
+          sortDescFirst: false,
+        }),
+        helper.accessor("status", {
+          id: "status",
+          header: ({ column }) => <DataTableColumnHeader column={column} />,
+          cell: ({ row }) => <StatusCell item={row.original} formatDay={formatDay} />,
+          meta: { label: "状態" },
+          size: 180,
+          sortDescFirst: false,
+        }),
+        helper.accessor((r) => (r.kind === "member" ? r.joinedAt : r.invitedAt), {
+          id: "joinedAt",
+          header: ({ column }) => <DataTableColumnHeader column={column} />,
+          cell: ({ row }) => (
+            <span className="whitespace-nowrap tabular-nums">
+              {row.original.kind === "member" ? formatDay(row.original.joinedAt) : `${formatDay(row.original.invitedAt)}（招待）`}
+            </span>
+          ),
+          meta: { label: "参加日" },
+          size: 150,
+          sortDescFirst: true,
+        }),
+        ...(canEdit
+          ? [
+              helper.display({
+                id: "actions",
+                header: () => <span className="sr-only">操作</span>,
+                cell: ({ row }) => <RowMenu item={row.original} />,
+                size: 64,
+                enableSorting: false,
+                enableHiding: false,
+                enableResizing: false,
+              }),
+            ]
+          : []),
+      ]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bulkEnabled, canEdit, dates]
+  )
+
+  const table = useTable({
+    ...dataTableDefaults,
+    features: dataTableFeatures,
+    columns,
+    data: rows,
+    getRowId: (row) => row.id,
+    state: {
+      sorting: q.sorting,
+      pagination: q.pagination,
+      rowSelection: selection.rowSelection,
+      columnVisibility: mobile ? { joinedAt: false } : {},
+    },
+    onSortingChange: browse.onSortingChange,
+    onPaginationChange: browse.onPaginationChange,
+    onRowSelectionChange: selection.onRowSelectionChange,
+    manualFiltering: true,
+    manualSorting: true,
+    manualPagination: true,
+    rowCount: total ?? undefined,
+    autoResetPageIndex: false,
+    enableRowSelection: (row) => bulkEnabled && row.original.kind === "member" && !row.original.isSelf,
+  })
+
+  const roleOptions = roles.items
+  const roleFilterValue = q.filters.roleIds.length === 0 ? "all" : q.filters.roleIds.length === 1 ? q.filters.roleIds[0] : "multiple"
+  const statusFilterValue = q.filters.statuses.length === 0 ? "all" : q.filters.statuses.length === 1 ? q.filters.statuses[0] : "multiple"
+  const clearAll = () => {
+    browse.clearAll()
+    searchRef.current?.focus()
+  }
+
+  const countText =
+    members.status === "loading"
+      ? "読み込み中"
+      : members.status === "error"
+        ? "件数を取得できませんでした"
+        : page
+          ? `${page.total.toLocaleString("ja-JP")}件`
+          : ""
+
+  const bar = bulkEnabled && selection.hasSelection && (
+    <DataTableSelectionBar
+      className="min-w-0"
+      disabled={locked || !manage.allowed}
+      disabledReason={manageReason ?? (members.refreshFailed ? "再取得するまで操作できません" : undefined)}
+      selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
+      hiddenCount={selection.hiddenCount ?? 0}
+      onClearSelection={selection.clear}
+    >
+      {running ? (
+        <BulkRunStatus action={action.running!.action} count={action.running!.target.kind === "ids" ? action.running!.target.ids.length : (action.running!.target.expectedCount ?? 0)} progress={action.progress} />
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="secondary" size="sm" data-testid={`${idPrefix}-bulk-role`} />}>
+            <UserRoundCog />
+            ロールを変更
+            <ChevronDown />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{selection.count ?? 0}人のロールを変更</DropdownMenuLabel>
+              {roleOptions.map((r) => {
+                const a = assignable(r)
+                return (
+                  <DropdownMenuItem key={r.id} disabled={!a.allowed} onClick={() => setBulkRole({ scope: scopeKey, role: r })} data-testid={`${idPrefix}-bulk-role-${r.id}`}>
+                    {r.name}
+                  </DropdownMenuItem>
+                )
+              })}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </DataTableSelectionBar>
+  )
+
+  return (
+    <RowContext.Provider value={{ handlers, canEdit, blocked: !manage.allowed || locked, idPrefix }}>
+      <div ref={root} hidden={concealed} className="flex min-w-0 flex-col gap-4" data-testid={concealed ? undefined : `${idPrefix}-list`}>
+        <div role="search" aria-label="メンバーの検索と絞り込み" className="flex flex-wrap items-center gap-3">
+          <DataTableSearch
+            ref={searchRef}
+            className="sm:max-w-80"
+            placeholder="名前・メールアドレスで検索"
+            value={browse.searchInput}
+            onValueChange={browse.setSearchInput}
+            data-testid={`${idPrefix}-search`}
+          />
+          {rolesReady && (
+            <FilterSelect
+              label="ロール"
+              value={roleFilterValue}
+              allLabel="すべてのロール"
+              multipleLabel={q.filters.roleIds.map((id) => roleOptions.find((r) => r.id === id)?.name ?? id).join("、")}
+              options={roleOptions.map((r) => ({ value: r.id, label: r.name }))}
+              onChange={(v) => browse.setFilters({ roleIds: v === "all" ? [] : [v as R] })}
+              testId={`${idPrefix}-filter-role`}
+            />
+          )}
+          <FilterSelect
+            label="状態"
+            value={statusFilterValue}
+            allLabel="すべての状態"
+            multipleLabel={q.filters.statuses.map((s) => statusLabels[s]).join("、")}
+            options={memberStatuses.map((s) => ({ value: s, label: statusLabels[s] }))}
+            onChange={(v) => browse.setFilters({ statuses: v === "all" ? [] : [v as MemberStatus] })}
+            testId={`${idPrefix}-filter-status`}
+          />
+          {browse.isFiltered && (
+            <Button variant="ghost" size="sm" onClick={clearAll} data-testid={`${idPrefix}-clear`}>
+              {q.search ? "検索語と条件をすべて解除" : "条件をすべて解除"}
+            </Button>
+          )}
+        </div>
+
+        <OperationStatus operations={operations} idPrefix={idPrefix} />
+
+        {selection.notice && (
+          <p role="status" className="text-ui text-muted-foreground">
+            {selection.notice}
+          </p>
+        )}
+        {action.summary && !isBulkFullySucceeded(action.summary) && (
+          <div ref={resultRef} tabIndex={-1} className="outline-none" data-testid={`${idPrefix}-bulk-result`}>
+            <BulkResultAlert
+              summary={action.summary}
+              getItemLabel={labelOf}
+              onRetryFailed={() => void action.retryFailed()}
+              retrying={running}
+              onCheckLatest={members.reload}
+              onDismiss={() => {
+                action.dismiss()
+                searchRef.current?.focus()
+              }}
+            />
+          </div>
+        )}
+        {members.refreshFailed && (
+          <DataRegionError
+            variant="warning"
+            title="最新の一覧を取得できませんでした"
+            description="前に取得した一覧を表示しています。"
+            onRetry={members.reload}
+            data-testid={`${idPrefix}-refresh-error`}
+          />
+        )}
+
+        <div className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4">
+          <div className="flex min-h-12 min-w-0 items-center">
+            {bar || (
+              <p className={cn("text-ui tabular-nums", !members.isCurrent && members.status !== "loading" && "text-muted-foreground")} data-testid={`${idPrefix}-count`}>
+                {countText}
+              </p>
+            )}
+            <p className="sr-only" aria-live="polite">
+              {running ? `${action.running!.action}を実行中` : members.isCurrent ? countText : ""}
+            </p>
+          </div>
+          <DataRefreshIndicator active={members.status === "refreshing"} />
+        </div>
+
+        <LoadingReveal loading={members.status === "loading"}>
+          <TableScrollArea data-testid={`${idPrefix}-scroll`}>
+            <DataTable
+              table={table}
+              status={members.status === "idle" ? "loading" : members.status}
+              locked={locked}
+              filtered={browse.isFiltered}
+              caption="メンバーと招待の一覧"
+              onRowOpen={(row) => onOpenChange(row.id)}
+              activeRowId={openId}
+              loadingRowCount={Math.min(q.pagination.pageSize, 8)}
+              empty={<DataTableMessage title="メンバーはまだいません" description={canEdit ? "招待したメンバーと招待中のメールアドレスが、ここに表示されます。" : undefined} />}
+              noResults={
+                <DataTableMessage
+                  title="条件に一致するメンバーはいません"
+                  description="検索語や条件を変えてください。"
+                  action={
+                    <Button variant="outline" size="sm" onClick={clearAll}>
+                      {q.search ? "検索語と条件をすべて解除" : "条件をすべて解除"}
+                    </Button>
+                  }
+                />
+              }
+              error={
+                <DataTableMessage
+                  status="error"
+                  title="メンバーの一覧を取得できませんでした"
+                  description="時間をおいて、もう一度お試しください。"
+                  action={
+                    <Button variant="outline" size="sm" onClick={members.reload}>
+                      再試行
+                    </Button>
+                  }
+                />
+              }
+            />
+          </TableScrollArea>
+        </LoadingReveal>
+        <div className={cn("transition-opacity duration-(--duration-fast)", showLoading && members.status === "refreshing" && "opacity-60")}>
+          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={members.status === "loading" || members.status === "error"} />
+        </div>
+      </div>
+
+      <MemberDetailSheet
+        open={openId !== null}
+        concealed={concealed}
+        item={openRow}
+        listReady={members.isCurrent}
+        onClose={() => onOpenChange(null)}
+        canEdit={canEdit}
+        manageReason={manageReason}
+        locked={locked}
+        impact={currentImpact}
+        impactStatus={impact.status}
+        formatDay={formatDay}
+        handlers={handlers}
+        rolesReady={rolesReady}
+        onOpenRole={onOpenRole ? (roleId) => openRole(roleId as R, openId) : undefined}
+        idPrefix={idPrefix}
+      />
+
+      {roleTarget && (
+        <ChangeRoleDialog
+          key={`${scopeKey}:${roleTarget.id}`}
+          item={roleTarget}
+          roles={roleOptions}
+          catalog={catalog}
+          assignable={assignable}
+          impact={roleTarget.id === openImpact ? currentImpact : undefined}
+          blockedReason={manageReason}
+          busy={operations.busy === `role:${roleTarget.id}`}
+          onClose={() => setRoleChange(null)}
+          onSubmit={async (role) => {
+            if (!allowedNow()) return null
+            const submit = () =>
+              operations.run(`role:${roleTarget.id}`, "ロールの変更", () => actions.changeRole({ memberId: roleTarget.id, roleId: role.id, expectedVersion: roleTarget.version }), {
+                success: () => `${roleTarget.name}のロールを${role.name}に変更しました`,
+                onSucceeded: () => {
+                  setRoleChange(null)
+                  afterChange()
+                },
+                onApplied: afterChange,
+              })
+            const result = await submit()
+            if (result?.outcome === "unknown") setRoleChange(null)
+            return handleRejection("ロールの変更", result, () => {
+              void submit().then((r) => {
+                const message = handleRejection("ロールの変更", r, () => undefined)
+                if (message) operations.announce("alert", message)
+                if (r?.outcome !== "rejected") setRoleChange(null)
+              })
+            })
+          }}
+          idPrefix={idPrefix}
+        />
+      )}
+
+      <ConfirmActionDialog
+        open={confirm !== null}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
+        title={confirm ? confirmTitle(confirm) : ""}
+        description={confirm ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined) : undefined}
+        confirmLabel={confirm ? confirmLabel[confirm.kind] : ""}
+        // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
+        targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
+        blockedReason={manageReason ?? undefined}
+        onConfirm={async () => {
+          if (!confirm) return
+          if (!allowedNow()) return { error: "最新の権限では、この操作はできません。" }
+          const c = confirm
+          const result = await runConfirm(c)
+          if (!result) return
+          if (result.outcome === "succeeded") {
+            setConfirm(null)
+            return
+          }
+          if (result.outcome === "unknown") return { unknown: "応答を受け取れませんでした。処理されている場合があります。一覧の上の「結果を確認」で確かめてください。" }
+          if (result.outcome === "rejected") {
+            const message = handleRejection(confirmLabel[c.kind], result, () => {
+              void runConfirm(c).then((r) => {
+                const m = handleRejection(confirmLabel[c.kind], r, () => undefined)
+                if (m) operations.announce("alert", m)
+              })
+            })
+            // 再認証が必要な場合は、確認を閉じて再認証の Dialog を開く（確定は済んでいる）
+            if (message === null) return
+            return { error: message }
+          }
+        }}
+        data-testid={`${idPrefix}-confirm`}
+      />
+
+      <ConfirmActionDialog
+        open={bulkPending !== null}
+        onOpenChange={(open) => !open && setBulkRole(null)}
+        progress="external"
+        title={bulkPending ? `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
+        description="変更は、対象の人の次の操作から反映されます。自分のロールと、変更できない対象は、結果に理由を示します。"
+        confirmLabel={bulkPending ? `${selection.count ?? 0}人を変更` : ""}
+        targetKey={bulkTargetKey}
+        blockedReason={manageReason ?? undefined}
+        onConfirm={() => {
+          if (!bulkPending || !allowedNow()) return { error: "最新の権限では、この操作はできません。" }
+          void action.start("ロールの変更", selection.snapshot(), { roleId: bulkPending.id, roleName: bulkPending.name })
+        }}
+        data-testid={`${idPrefix}-bulk-confirm`}
+      >
+        {bulkPending && (
+          <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto text-ui" data-testid={`${idPrefix}-bulk-targets`}>
+            {[...selection.selectedIds].map((id) => {
+              const r = rows.find((x) => x.id === id)
+              return (
+                <li key={id}>
+                  {labelOf(id)}
+                  {r && <span className="text-muted-foreground">（{r.roleName} → {bulkPending.name}）</span>}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </ConfirmActionDialog>
+
+      {inviteOpen && (
+        <InviteDialog
+          key={scopeKey}
+          scopeKey={scopeKey}
+          roles={roleOptions}
+          rolesReady={rolesReady}
+          assignable={assignable}
+          notice={invitationNotice}
+          blockedReason={manageReason}
+          onClose={() => onInviteOpenChange(false)}
+          allowedNow={allowedNow}
+          invite={(input) => actions.invite(input)}
+          onInvited={(email) => {
+            toast({ variant: "success", title: `${email}を招待しました` })
+            members.reload()
+          }}
+          onReauthenticateNeeded={(retry) => setReauth({ scope: scopeKey, action: "所有者のロールでの招待", retry })}
+          idPrefix={idPrefix}
+        />
+      )}
+
+      <ReauthenticateDialog
+        open={reauthNow !== null}
+        onOpenChange={(open) => !open && setReauth(null)}
+        onReauthenticate={onReauthenticate}
+        onConfirmed={() => reauthNow?.retry()}
+        action={reauthNow?.action ?? ""}
+        hint={reauthenticateHint}
+        idPrefix={idPrefix}
+      />
+    </RowContext.Provider>
+  )
+}
+
+
+const confirmLabel: Record<Confirm["kind"], string> = { deactivate: "利用を停止", reactivate: "利用を再開", remove: "組織から除外", revoke: "招待を取り消す" }
+
+function confirmTitle(c: Confirm) {
+  const name = nameOf(c.item)
+  switch (c.kind) {
+    case "deactivate":
+      return `${name}の利用を停止しますか？`
+    case "reactivate":
+      return `${name}の利用を再開しますか？`
+    case "remove":
+      return `${name}を組織から除外しますか？`
+    case "revoke":
+      return `${name}への招待を取り消しますか？`
+  }
+}
+
+function confirmDescription(c: Confirm, impact: MemberImpact | undefined) {
+  switch (c.kind) {
+    case "deactivate":
+      return "この組織にログインできなくなり、操作もできなくなります。所属とロールは残り、あとで再開できます。"
+    case "reactivate":
+      return `${c.item.roleName}のロールで、この組織を再び利用できるようになります。`
+    case "remove": {
+      const owned =
+        impact === undefined || impact.ownedCustomers === null
+          ? "担当している顧客がある場合、その担当者は未設定になります。"
+          : impact.ownedCustomers > 0
+            ? `担当している顧客 ${impact.ownedCustomers}件の担当者は、未設定になります。`
+            : ""
+      return `アカウントは削除されません。ほかの組織への所属も残ります。この組織の顧客とデータを利用できなくなります。${owned}`
+    }
+    case "revoke":
+      return "送った招待のリンクは使えなくなります。もう一度招待するには、新しく招待してください。"
+  }
+}
+
+// ---------------------------------------------------------------- 表の部品
+
+function StatusCell({ item, formatDay }: { item: MemberItem; formatDay: (ms: number) => string }) {
+  return (
+    <div className="flex min-w-28 flex-col gap-0.5">
+      <Badge variant={statusVariant[item.status]} className="self-start">
+        {statusLabels[item.status]}
+      </Badge>
+      {item.kind === "invitation" && (
+        <span className="text-caption whitespace-nowrap text-muted-foreground tabular-nums">
+          {item.status === "invited" ? `期限 ${formatDay(item.expiresAt)}` : `${formatDay(item.expiresAt)}に期限切れ`}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function RowMenu({ item }: { item: MemberItem }) {
+  const context = React.useContext(RowContext)
+  const { locked } = useDataTableStatus()
+  if (!context || !context.canEdit) return null
+  const { handlers, blocked, idPrefix } = context
+  const self = item.kind === "member" && item.isSelf
+  // 自分の行には、自分のロールと所属を変える操作を置かない（簡易の詳細に理由を示す）
+  if (self) return null
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={locked}
+        render={<Button variant="ghost" size="icon-sm" aria-label={`${nameOf(item)}の操作`} className="pointer-coarse:size-12" data-testid={`${idPrefix}-row-menu-${item.id}`} />}
+      >
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => handlers.open(item.id)}>詳細を表示</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {item.kind === "member" ? (
+          <>
+            <DropdownMenuItem disabled={blocked || item.status !== "active"} onClick={() => handlers.changeRole(item)} data-testid={`${idPrefix}-menu-role`}>
+              ロールを変更
+            </DropdownMenuItem>
+            {item.status === "active" ? (
+              <DropdownMenuItem disabled={blocked} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-testid={`${idPrefix}-menu-deactivate`}>
+                利用を停止
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem disabled={blocked} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-testid={`${idPrefix}-menu-reactivate`}>
+                利用を再開
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" disabled={blocked} onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-menu-remove`}>
+              組織から除外
+            </DropdownMenuItem>
+          </>
+        ) : (
+          <>
+            <DropdownMenuItem disabled={blocked} onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-menu-resend`}>
+              招待を送り直す
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" disabled={blocked} onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-menu-revoke`}>
+              招待を取り消す
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function FilterSelect({
+  label,
+  value,
+  allLabel,
+  multipleLabel,
+  options,
+  onChange,
+  testId,
+}: {
+  label: string
+  value: string
+  allLabel: string
+  multipleLabel: string
+  options: { value: string; label: string }[]
+  onChange: (value: string) => void
+  testId: string
+}) {
+  const items = [{ value: "all", label: allLabel }, ...options, ...(value === "multiple" ? [{ value: "multiple", label: multipleLabel }] : [])]
+  return (
+    <Select items={items} value={value} onValueChange={(v) => v !== null && v !== "multiple" && onChange(v as string)}>
+      <SelectTrigger aria-label={label} className="w-44" data-testid={testId}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((o) => (
+          <SelectItem key={o.value} value={o.value} disabled={o.value === "multiple"}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+// ---------------------------------------------------------------- 簡易の詳細
+
+function MemberDetailSheet({
+  open,
+  concealed,
+  item,
+  listReady,
+  onClose,
+  canEdit,
+  manageReason,
+  locked,
+  impact,
+  impactStatus,
+  formatDay,
+  handlers,
+  rolesReady,
+  onOpenRole,
+  idPrefix,
+}: {
+  open: boolean
+  /** 最新の権限を確認している間は、内容を表示しない（Sheet は閉じずに、フォーカスを保つ） */
+  concealed: boolean
+  item: MemberItem | null
+  listReady: boolean
+  onClose: () => void
+  canEdit: boolean
+  manageReason: string | null
+  locked: boolean
+  impact: MemberImpact | undefined
+  impactStatus: string
+  formatDay: (ms: number) => string
+  handlers: RowHandlers
+  rolesReady: boolean
+  onOpenRole?: (roleId: string) => void
+  idPrefix: string
+}) {
+  const blocked = manageReason !== null || locked
+  const self = item?.kind === "member" && item.isSelf
+  const lastOwner = item?.kind === "member" && impact?.isLastOwner === true
+  return (
+    <Sheet mode="view" open={open} onOpenChange={(next) => !next && onClose()}>
+      <SheetContent size="default" data-testid={`${idPrefix}-sheet`}>
+        {concealed ? (
+          <SheetHeader>
+            <SheetTitle>メンバーの詳細</SheetTitle>
+            <SheetDescription aria-busy="true">最新の権限を確認しています</SheetDescription>
+          </SheetHeader>
+        ) : item ? (
+          <>
+            <SheetHeader>
+              <SheetTitle className="[overflow-wrap:anywhere]">{nameOf(item)}</SheetTitle>
+              <SheetDescription className="[overflow-wrap:anywhere]">{item.kind === "member" ? item.email : "招待中のメールアドレス"}</SheetDescription>
+            </SheetHeader>
+            <SheetBody className="flex flex-col gap-8">
+              <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 text-ui" data-testid={`${idPrefix}-sheet-details`}>
+                <dt className="text-muted-foreground">ロール</dt>
+                <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {item.roleName}
+                  {onOpenRole && rolesReady && (
+                    <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenRole(item.roleId)} data-testid={`${idPrefix}-sheet-open-role`}>
+                      できる操作を見る
+                    </Button>
+                  )}
+                </dd>
+                <dt className="text-muted-foreground">状態</dt>
+                <dd>
+                  <StatusCell item={item} formatDay={formatDay} />
+                </dd>
+                {item.kind === "member" ? (
+                  <>
+                    <dt className="text-muted-foreground">参加日</dt>
+                    <dd className="tabular-nums">{formatDay(item.joinedAt)}</dd>
+                    {canEdit && (
+                      <>
+                        <dt className="text-muted-foreground">担当の顧客</dt>
+                        <dd className="tabular-nums" data-testid={`${idPrefix}-sheet-owned`}>
+                          {impact ? (impact.ownedCustomers === null ? "確認できません" : `${impact.ownedCustomers}件`) : impactStatus === "error" ? "取得できませんでした" : <Skeleton className="h-4 w-12" />}
+                        </dd>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <dt className="text-muted-foreground">招待した人</dt>
+                    <dd>{item.invitedByName}</dd>
+                    <dt className="text-muted-foreground">招待日</dt>
+                    <dd className="tabular-nums">{formatDay(item.invitedAt)}</dd>
+                  </>
+                )}
+              </dl>
+              {canEdit && self && (
+                <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-sheet-self`}>
+                  自分のロールと所属は、ほかの管理者が変更します。
+                </p>
+              )}
+              {canEdit && lastOwner && (
+                <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-sheet-last-owner`}>
+                  この組織の最後の所有者です。組織には所有者が 1 人以上必要なため、ロールの変更、利用の停止、組織からの除外はできません。先に、ほかのメンバーを所有者にしてください。
+                </p>
+              )}
+            </SheetBody>
+            {canEdit && !self && (
+              <SheetFooter className="flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-start">
+                {item.kind === "member" ? (
+                  <>
+                    <Button
+                      variant="secondary"
+                      disabled={blocked || lastOwner || item.status !== "active" || !rolesReady}
+                      focusableWhenDisabled
+                      aria-describedby={blocked ? `${idPrefix}-sheet-reason` : undefined}
+                      onClick={() => handlers.changeRole(item)}
+                      data-testid={`${idPrefix}-sheet-role`}
+                    >
+                      ロールを変更
+                    </Button>
+                    {item.status === "active" ? (
+                      <Button variant="secondary" disabled={blocked || lastOwner} focusableWhenDisabled onClick={() => handlers.confirm({ kind: "deactivate", item })} data-testid={`${idPrefix}-sheet-deactivate`}>
+                        利用を停止
+                      </Button>
+                    ) : (
+                      <Button variant="secondary" disabled={blocked} focusableWhenDisabled onClick={() => handlers.confirm({ kind: "reactivate", item })} data-testid={`${idPrefix}-sheet-reactivate`}>
+                        利用を再開
+                      </Button>
+                    )}
+                    <Button variant="ghost" className="text-destructive" disabled={blocked || lastOwner} focusableWhenDisabled onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-sheet-remove`}>
+                      組織から除外
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button variant="secondary" disabled={blocked} focusableWhenDisabled onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-sheet-resend`}>
+                      招待を送り直す
+                    </Button>
+                    <Button variant="ghost" className="text-destructive" disabled={blocked} focusableWhenDisabled onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-sheet-revoke`}>
+                      招待を取り消す
+                    </Button>
+                  </>
+                )}
+                {manageReason && (
+                  <p id={`${idPrefix}-sheet-reason`} className="w-full text-ui text-muted-foreground" data-testid={`${idPrefix}-sheet-reason`}>
+                    {manageReason}
+                  </p>
+                )}
+              </SheetFooter>
+            )}
+          </>
+        ) : (
+          <>
+            <SheetHeader>
+              <SheetTitle>{listReady ? "メンバーが見つかりません" : "読み込んでいます"}</SheetTitle>
+              <SheetDescription>{listReady ? "表示中の一覧に含まれていません。組織から除外された場合や、条件に一致しない場合も、このように表示されます。" : "メンバーの一覧を取得しています。"}</SheetDescription>
+            </SheetHeader>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+// ---------------------------------------------------------------- ロールの変更
+
+function ChangeRoleDialog<P extends string, R extends string>({
+  item,
+  roles,
+  catalog,
+  assignable,
+  impact,
+  blockedReason,
+  busy,
+  onClose,
+  onSubmit,
+  idPrefix,
+}: {
+  item: Extract<MemberItem<R>, { kind: "member" }>
+  roles: readonly MemberRoleOption<P, R>[]
+  catalog: PermissionCatalog<P>
+  assignable: (role: MemberRoleOption<P, R>) => RoleAssignability
+  impact: MemberImpact | undefined
+  blockedReason: string | null
+  busy: boolean
+  onClose: () => void
+  /** 確定した失敗の文（Dialog の中に示す）を返す。null は、成功、結果不明、再認証へ進んだ場合 */
+  onSubmit: (role: MemberRoleOption<P, R>) => Promise<string | null>
+  idPrefix: string
+}) {
+  const [selected, setSelected] = React.useState<R>(item.roleId)
+  const [error, setError] = React.useState<string | null>(null)
+  const current = roles.find((r) => r.id === item.roleId)
+  const next = roles.find((r) => r.id === selected)
+  const changed = next !== undefined && next.id !== item.roleId
+  const added = next && current ? next.permissions.filter((p) => !current.permissions.includes(p)) : []
+  const removed = next && current ? current.permissions.filter((p) => !next.permissions.includes(p)) : []
+  const lastOwner = impact?.isLastOwner === true
+  const reasonId = `${idPrefix}-role-reason`
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!changed || !next || busy || blockedReason) return
+    setError(null)
+    const message = await onSubmit(next)
+    if (message) setError(message)
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent size="default" data-testid={`${idPrefix}-role-dialog`}>
+        <form noValidate onSubmit={(e) => void submit(e)} className="contents">
+          <DialogHeader>
+            <DialogTitle>{item.name}のロールを変更</DialogTitle>
+            <DialogDescription>変更は、{item.name}の次の操作から反映されます。</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-6">
+            <Field>
+              <FieldSet render={<RadioGroup value={selected} onValueChange={(v) => setSelected(v as R)} />}>
+                <FieldLegend variant="label">ロール</FieldLegend>
+                <div className="flex flex-col gap-1">
+                  {roles.map((r) => {
+                    const a = assignable(r)
+                    const disabled = !a.allowed && r.id !== item.roleId
+                    return (
+                      <FieldItem key={r.id} className="items-start" data-testid={`${idPrefix}-role-option-${r.id}`}>
+                        <RadioGroupItem value={r.id} disabled={disabled} className="mt-3" />
+                        <FieldLabel className="flex-col items-start gap-0.5 py-2">
+                          <span>
+                            {r.name}
+                            {r.id === item.roleId && <span className="font-normal text-muted-foreground">（現在のロール）</span>}
+                          </span>
+                          <span className="text-caption font-normal text-muted-foreground">{disabled && !a.allowed ? a.reason : r.description}</span>
+                        </FieldLabel>
+                      </FieldItem>
+                    )
+                  })}
+                </div>
+              </FieldSet>
+            </Field>
+            {changed && next && (
+              <section aria-label="変更の影響" className="flex flex-col gap-2" data-testid={`${idPrefix}-role-impact`}>
+                <h3 className="text-ui font-medium">
+                  {current?.name ?? item.roleName}から{next.name}に変わると
+                </h3>
+                <PermissionChanges catalog={catalog} added={added} removed={removed} data-testid={`${idPrefix}-role-changes`} />
+              </section>
+            )}
+            {lastOwner && (
+              <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-last-owner`}>
+                最後の所有者のため、ロールを変更できません。
+              </p>
+            )}
+            {error && (
+              <Alert variant="destructive" role="alert" data-testid={`${idPrefix}-role-error`}>
+                <AlertTitle>ロールを変更できませんでした</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            {blockedReason && (
+              <p id={reasonId} className="text-ui text-muted-foreground sm:me-auto">
+                {blockedReason}
+              </p>
+            )}
+            <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
+              キャンセル
+            </Button>
+            <Button
+              type="submit"
+              loading={busy}
+              disabled={!changed || !!blockedReason || lastOwner}
+              focusableWhenDisabled
+              aria-describedby={blockedReason ? reasonId : undefined}
+              data-testid={`${idPrefix}-role-submit`}
+            >
+              変更する
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------- 招待
+
+type InviteValues = { email: string; roleId: string }
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function InviteDialog<P extends string, R extends string>({
+  scopeKey,
+  roles,
+  rolesReady,
+  assignable,
+  notice,
+  blockedReason,
+  onClose,
+  allowedNow,
+  invite,
+  onInvited,
+  onReauthenticateNeeded,
+  idPrefix,
+}: {
+  scopeKey: string
+  roles: readonly MemberRoleOption<P, R>[]
+  rolesReady: boolean
+  assignable: (role: MemberRoleOption<P, R>) => RoleAssignability
+  notice?: React.ReactNode
+  blockedReason: string | null
+  onClose: () => void
+  allowedNow: () => boolean
+  invite: (input: { email: string; roleId: R }) => Promise<AdminResult<unknown>>
+  onInvited: (email: string) => void
+  onReauthenticateNeeded: (retry: () => void) => void
+  idPrefix: string
+}) {
+  const fields = React.useMemo<FormFields<InviteValues>>(
+    () => ({
+      email: {
+        label: "メールアドレス",
+        required: true,
+        normalize: (v) => v.trim().toLowerCase(),
+        validate: (v) => (emailPattern.test(v.trim()) ? null : "メールアドレスの形式で入力してください（例：name@example.com）"),
+      },
+      roleId: { label: "ロール", required: true, requiredMessage: "ロールを選んでください" },
+    }),
+    []
+  )
+  const form = useFormState<InviteValues>({ initialValues: { email: "", roleId: "" }, fields, scopeKey })
+  const check = React.useRef<(() => Promise<AdminCheckResult<unknown>>) | null>(null)
+  const [checking, setChecking] = React.useState(false)
+  const [checkText, setCheckText] = React.useState("")
+  const [discardOpen, setDiscardOpen] = React.useState(false)
+  const unknown = form.status === "unknown"
+  const dirty = form.isDirty || unknown
+  useUnsavedChanges({ dirty, unknown, saving: form.submitting, label: "招待", revision: form.revision, onDiscard: () => form.discard() })
+
+  const save = form.handleSubmit(
+    async (values) => {
+      if (!allowedNow()) throw new FormSaveError("最新の権限では、招待できません。", "failed")
+      const r = await invite({ email: (values.email ?? "").trim().toLowerCase(), roleId: values.roleId as R })
+      if (r.outcome === "succeeded") return { status: "success" }
+      if (r.outcome === "unknown") {
+        check.current = r.check
+        throw new FormSaveError("応答を受け取れませんでした。招待されている場合があります。「招待されたかを確認」で確かめてください。", "unknown")
+      }
+      if (r.reason === "reauthentication") {
+        onReauthenticateNeeded(() => void save())
+        return { status: "failed", formError: "所有者のロールで招待するには、パスワードの確認が必要です。" }
+      }
+      if (r.fieldErrors) return { status: "invalid", fieldErrors: r.fieldErrors as Partial<Record<keyof InviteValues, string>> }
+      return r.reason === "invalid" || r.reason === "precondition" ? { status: "invalid", formError: r.message } : { status: "failed", formError: r.message }
+    },
+    {
+      onBlocked: (blockers) => blockers[0] && focusFormControl(`${idPrefix}-invite-${blockers[0].name}`),
+      onSuccess: (saved) => {
+        onInvited((saved.email ?? "").trim().toLowerCase())
+        onClose()
+      },
+    }
+  )
+
+  const confirmInvited = async () => {
+    const c = check.current
+    if (!c || checking) return
+    setChecking(true)
+    setCheckText("")
+    try {
+      const r = await c()
+      if (r.state === "applied") {
+        const email = form.submittedValues?.email ?? form.values.email
+        form.resolveUnknown({ saved: true })
+        check.current = null
+        onInvited(email.trim().toLowerCase())
+        onClose()
+        return
+      }
+      check.current = null
+      form.resolveUnknown({ saved: false })
+      setCheckText(r.state === "rejected" ? `招待されていませんでした。${r.message}` : "招待されていませんでした。もう一度送れます。")
+    } catch {
+      setCheckText("確認できませんでした。時間をおいて、もう一度確認してください。")
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const close = () => {
+    if (form.submitting) return
+    if (dirty) setDiscardOpen(true)
+    else onClose()
+  }
+  const emailId = `${idPrefix}-invite-email`
+  const roleError = form.error("roleId")
+  return (
+    <>
+      <Dialog open unsavedChanges={dirty} onDiscardRequest={() => setDiscardOpen(true)} onOpenChange={(open) => !open && close()}>
+        <DialogContent size="default" data-testid={`${idPrefix}-invite-dialog`}>
+          <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="contents">
+            <DialogHeader>
+              <DialogTitle>メンバーを招待</DialogTitle>
+              <DialogDescription>招待を受け入れると、選んだロールでこの組織に参加します。招待の期限は 7 日です。</DialogDescription>
+            </DialogHeader>
+            <DialogBody className="flex flex-col gap-6">
+              {notice && <div className="text-ui text-muted-foreground">{notice}</div>}
+              <Field invalid={!!form.error("email")}>
+                <FieldLabel htmlFor={emailId}>メールアドレス</FieldLabel>
+                <Input {...form.inputProps("email")} id={emailId} type="email" autoComplete="off" inputMode="email" data-testid={`${idPrefix}-invite-email`} />
+                {form.error("email") && <FieldError data-testid={`${idPrefix}-invite-email-error`}>{form.error("email")}</FieldError>}
+              </Field>
+              <Field invalid={!!roleError}>
+                <FieldSet
+                  id={`${idPrefix}-invite-roleId`}
+                  render={<RadioGroup value={form.values.roleId} onValueChange={(v) => form.setValue("roleId", v as string, { commit: true })} />}
+                >
+                  <FieldLegend variant="label">ロール</FieldLegend>
+                  {rolesReady ? (
+                    <div className="flex flex-col gap-1">
+                      {roles.map((r) => {
+                        const a = assignable(r)
+                        return (
+                          <FieldItem key={r.id} className="items-start" data-testid={`${idPrefix}-invite-role-${r.id}`}>
+                            <RadioGroupItem value={r.id} disabled={!a.allowed} className="mt-3" />
+                            <FieldLabel className="flex-col items-start gap-0.5 py-2">
+                              <span>{r.name}</span>
+                              <span className="text-caption font-normal text-muted-foreground">{a.allowed ? r.description : a.reason}</span>
+                            </FieldLabel>
+                          </FieldItem>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-ui text-muted-foreground">ロールを読み込んでいます</p>
+                  )}
+                </FieldSet>
+                {roleError && <FieldError>{roleError}</FieldError>}
+              </Field>
+              {form.formError && (
+                <Alert variant={unknown ? "warning" : "destructive"} role="alert" data-testid={`${idPrefix}-invite-form-error`}>
+                  <AlertDescription>{form.formError}</AlertDescription>
+                  {unknown && (
+                    <AlertAction>
+                      <Button type="button" size="sm" variant="secondary" onClick={() => void confirmInvited()} loading={checking} data-testid={`${idPrefix}-invite-check`}>
+                        招待されたかを確認
+                      </Button>
+                    </AlertAction>
+                  )}
+                </Alert>
+              )}
+              <div className="flex flex-col gap-2">
+              <p role="status" className="text-ui" data-testid={`${idPrefix}-invite-check-result`}>
+                {checkText}
+              </p>
+              <SaveBlockerNotice
+                id={`${idPrefix}-invite-notice`}
+                blockers={form.blockers}
+                hidden={form.submitting || form.composing}
+                goal="招待できます"
+                detail
+                onFocusField={(name) => focusFormControl(`${idPrefix}-invite-${String(name)}`)}
+                data-testid={`${idPrefix}-invite-notice`}
+              />
+              </div>
+            </DialogBody>
+            <DialogFooter>
+              {blockedReason && <p className="text-ui text-muted-foreground sm:me-auto">{blockedReason}</p>}
+              <Button type="button" variant="secondary" onClick={close} disabled={form.submitting}>
+                キャンセル
+              </Button>
+              <Button
+                type="submit"
+                loading={form.submitting}
+                disabled={!form.canSubmit || !!blockedReason || !rolesReady}
+                focusableWhenDisabled
+                aria-describedby={`${idPrefix}-invite-notice`}
+                data-testid={`${idPrefix}-invite-submit`}
+              >
+                招待する
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <DiscardChangesAlert
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        unknown={unknown}
+        onDiscard={() => {
+          setDiscardOpen(false)
+          form.discard()
+          onClose()
+        }}
+        data-testid={`${idPrefix}-invite-discard`}
+      />
+    </>
+  )
+}
