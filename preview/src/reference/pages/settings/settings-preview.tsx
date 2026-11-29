@@ -52,9 +52,9 @@ export const NotificationSettingsPreview = () => <SettingsPreview base="pages-no
 /**
  * パスワードの変更の最後の試み（利用者ごと）。画面より長く残し、作り直した画面の照会に使う。
  * inFlight：送って、まだ応答（成功、拒否、例外）を受け取っていない。answered：応答を受け取った（結果が確定した）。
- * notSent：再認証に失敗し、変更を送っていない
+ * notSent：再認証に失敗し、変更を送っていない。notFound：応答が届かず、照会で「届いていない」と確かめた（同じ内容なら同じ operationId で送り直せる）
  */
-type PasswordAttempt = { operationId: string; newPassword: string; inFlight: boolean; answered: boolean; notSent: boolean }
+type PasswordAttempt = { operationId: string; newPassword: string; inFlight: boolean; answered: boolean; notSent: boolean; notFound: boolean }
 type PendingPassword = { attempt: PasswordAttempt | null }
 const pendingPasswords = new WeakMap<object, Map<string, PendingPassword>>()
 function pendingPasswordChange(backend: object, userId: string) {
@@ -116,7 +116,8 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
     () => ({
       description: "変更すると、セキュリティの通知が届きます。",
       // 結果を確かめていない変更がある（送っている、または応答が届かなかった）
-      pending: pending.attempt !== null && !pending.attempt.answered,
+      // 送っていない試みと、「届いていない」と確かめた試みは、結果を確かめる必要がない
+      pending: pending.attempt !== null && !pending.attempt.answered && !pending.attempt.notSent && !pending.attempt.notFound,
       requirements: passwordPolicy,
       change: async ({ currentPassword, newPassword }) => {
         // 要求の内容を決めた時点で operationId を決め、再認証の前から「送っている」と記録する（再認証の間に画面を作り直しても、
@@ -125,7 +126,7 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         const previous = pending.attempt
         const reuse = previous !== null && !previous.answered && !previous.notSent && previous.newPassword === newPassword
         const operationId = reuse ? previous.operationId : createOperationId()
-        const attempt: PasswordAttempt = { operationId, newPassword, inFlight: true, answered: false, notSent: false }
+        const attempt: PasswordAttempt = { operationId, newPassword, inFlight: true, answered: false, notSent: false, notFound: false }
         pending.attempt = attempt
         // この変更の記録だけを更新する（遅れて届いた前の変更の応答で、新しい変更の記録を書き換えない）
         const mine = () => pending.attempt === attempt
@@ -164,6 +165,9 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
           pending.attempt = null
           return { status: "not-applied" }
         }
+        // 照会を送る時点で、この試みの応答をまだ受け取っていないか（照会の応答が届くまでの間に、変更が実行されて応答が届く場合がある。
+        // 照会の応答の時点の状態ではなく、照会を送った時点の状態で判断する）
+        const wasInFlight = attempt.inFlight
         try {
           // 照会の前に応答が届いた場合も、推測せずにサーバーに照会する
           const status = await backend.api.operations.status({ userId }, attempt.operationId)
@@ -180,8 +184,9 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
           }
           // 送った要求の応答を、まだ受け取っていない：サーバーは「届いていない」（not-found）と答えたが、この後に届いて処理される
           // 場合がある。「変更されていませんでした」とは判断せず、結果が不明のままにする（応答が届いた後に、もう一度照会する）
-          if (pending.attempt?.operationId === attempt.operationId && pending.attempt.inFlight) return { status: "unknown" }
-          // 届いていない：同じ内容なら、同じ operationId で送り直せる（記録を残す）
+          if (wasInFlight || (pending.attempt?.operationId === attempt.operationId && pending.attempt.inFlight)) return { status: "unknown" }
+          // 届いていない：同じ内容なら、同じ operationId で送り直せる（記録を残す。作り直した画面は、照会から始めない）
+          if (pending.attempt?.operationId === attempt.operationId) pending.attempt = { ...pending.attempt, notFound: true }
           return { status: "not-applied" }
         } catch {
           return { status: "unknown" }

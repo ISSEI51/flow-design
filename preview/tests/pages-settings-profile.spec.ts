@@ -455,6 +455,41 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("password-status")).toHaveText("パスワードは変更されていませんでした。もう一度変更できます。")
   })
 
+  test("a status query sent before the change is executed is not reported as 'not changed' even if the change finishes first", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).hold("auth.change-password", "before-execute")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect.poll(() => control(page).held("auth.change-password")).toBe(1)
+    await switchWorkspaceElsewhere(page)
+    // 照会は、変更の実行の前にサーバーで処理され（届いていない）、その応答だけを保留する
+    await control(page).hold("operations.status", "before-respond")
+    await page.getByTestId("password-verify-row").click()
+    await expect.poll(() => control(page).held("operations.status")).toBe(1)
+    // 変更が実行されて応答が届き、その後に照会の応答が届く
+    await control(page).release({ kind: "auth.change-password" })
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "operations.status" })
+    await expect(page.getByTestId("password-status")).not.toHaveText(/確認しています|^$/)
+    await expect(page.getByTestId("password-status")).not.toContainText("変更されていませんでした")
+    // もう一度照会すると、変更されていたことがわかる
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+  })
+
+  test("a change that failed re-authentication does not make a rebuilt screen wait for a status query", async ({ page }) => {
+    await openProfile(page)
+    await fill(page, "wrong-password", "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByText("現在のパスワードが正しくありません")).toBeVisible()
+    await page.getByTestId("password-cancel").click()
+    await page.getByRole("alertdialog").getByRole("button", { name: "変更を破棄" }).click()
+    await switchWorkspaceElsewhere(page)
+    await expect(page.getByTestId("password-open")).toBeVisible()
+    await expect(page.getByTestId("password-verify-row")).toHaveCount(0)
+  })
+
   test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {
     await openProfile(page)
     await fill(page, "abc", "def")
