@@ -8,7 +8,7 @@
 //   空欄の項目は、既存の値を保つ。
 // - partial：行ごとに独立して登録する（一部の失敗で、ほかの行を止めない）。atomic：1 行でも失敗する場合は、どの行も登録しない。
 // - 再試行できる行（retryable が true）：確定した失敗のうち、入力を変えずに処理し直せる行だけ。値がない行は、再試行できない。
-//   atomic で、ほかの行のエラー（ファイルを直す必要がある）のために止まった行は、再試行できない（一部の行だけを登録させない）。
+//   atomic で、再試行で解決しない理由（検証のエラー、上書きできない行、始めた利用者の権限がない）がある場合は、どの行も再試行できない（一部の行だけを登録させない）。
 //   atomic で、すべての行が一時的な理由（ほかの処理との重なり）だけで止まった場合は、すべての行を再試行できる（同じ方式で、全体を処理し直す）。
 // - 結果の照会（imports.get）は、取り込みの方式（mode）を返す。
 // - 進捗は、実際に処理した行の件数である。ジョブは模擬の時計で進む（JOB_STEP_MS ごとに、数行ずつ処理する）。
@@ -205,6 +205,17 @@ export function createJobService(core: Core) {
     }
   }
 
+  /** 上書きで、既存の顧客を更新できない理由（できる場合は null）。partial の行の処理と、atomic の事前の判定で同じ規則を使う */
+  function overwriteBlock(job: Job, p: Pending, check: ReturnType<typeof checkRow>, starter: ReturnType<typeof starterOf>): string | null {
+    const c = check.existing
+    if (!c || p.options.duplicates !== "overwrite") return null
+    // 始めた利用者が閲覧でき、編集の権限がある顧客だけを更新する
+    if (!starter.canSee(c)) return "同じ会社名の顧客が登録されているため、登録できませんでした"
+    if (!starter.has("customers.edit")) return "顧客を編集する権限がないため、更新しませんでした"
+    if (check.ownerId && !core.canViewCustomer(check.ownerId, job.workspaceId, c)) return "この顧客を閲覧できないメンバーは、担当者にできません"
+    return null
+  }
+
   /** 1 行を処理する。changed は、サーバーで実際に登録・更新した顧客（結果が不明として応答する行を含む） */
   function applyRow(job: Job, p: Pending, input: ImportRowInput, seen: Map<string, number>): { record: ImportRowRecord; changed: CustomerId | null } {
     const starter = starterOf(job)
@@ -229,9 +240,8 @@ export function createJobService(core: Core) {
         return { record: forced === "unknown" ? unknown : { row: input.row, outcome: "skipped", reason: "同じ会社名の顧客が登録されています", ...(visible ? { customerId: c.id } : {}) }, changed: null }
       }
       // 上書き：始めた利用者が閲覧でき、編集の権限がある顧客だけを更新する
-      if (!visible) return failed("同じ会社名の顧客が登録されているため、登録できませんでした", false)
-      if (!starter.has("customers.edit")) return failed("顧客を編集する権限がないため、更新しませんでした", false)
-      if (check.ownerId && !core.canViewCustomer(check.ownerId, job.workspaceId, c)) return failed("この顧客を閲覧できないメンバーは、担当者にできません", false)
+      const blocked = overwriteBlock(job, p, check, starter)
+      if (blocked) return failed(blocked, false)
       // 値のある項目だけを更新する（空欄は既存の値を保つ）
       if (check.region) c.region = check.region
       if ((v.contactName ?? "").trim()) c.contactName = v.contactName!.trim()
@@ -277,17 +287,18 @@ export function createJobService(core: Core) {
       // 1 行でも登録できない場合は、どの行も登録しない
       const starter = starterOf(job)
       const checks = batch.map((input) => checkRow(job.workspaceId, input, seen, starter.has("customers.view-restricted")))
-      // 上書きできない行（閲覧できない顧客、編集の権限がない）も、登録できない行として数える
-      const cannotOverwrite = (c: (typeof checks)[number]) => p.options.duplicates === "overwrite" && c.existing !== null && (!starter.canSee(c.existing) || !starter.has("customers.edit"))
-      // fatal：入力を直す必要がある理由（エラーの行、上書きできない行、権限がない）。一時的な理由（ほかの処理との重なり）だけなら、全体を再試行できる
-      const fatal = !starter.has("imports.run") || !starter.has("customers.create") || checks.some((c) => c.state === "error" || cannotOverwrite(c))
-      const blocked = fatal || batch.some((input) => control.rowOutcomes.has(input.row))
-      if (blocked) {
+      // 行ごとの、再試行で解決しない理由（検証のエラー、上書きできない行、始めた利用者の権限がない）。partial の行の処理と同じ規則と文
+      const permission = !starter.has("imports.run") || !starter.has("customers.create") ? "取り込む権限がなくなったため、登録しませんでした" : null
+      const fatalReasons = checks.map((c) => permission ?? (c.state === "error" ? c.issues.find((x) => x.level === "error")!.message : overwriteBlock(job, p, c, starter)))
+      // 一時的な理由（ほかの処理との重なり。検証用の control.rowOutcomes）だけなら、全体を再試行できる
+      const transient = batch.map((input) => control.rowOutcomes.has(input.row))
+      const fatal = fatalReasons.some((x) => x !== null)
+      if (fatal || transient.some(Boolean)) {
         job.rows = batch.map((input, i) => ({
           row: input.row,
           outcome: "failed",
-          reason: checks[i].state === "error" ? checks[i].issues.find((x) => x.level === "error")!.message : "ほかの行を登録できなかったため、この行も登録しませんでした",
-          // atomic：一部の行だけを再試行させない。入力を直す必要がある場合は、どの行も再試行できない
+          reason: fatalReasons[i] ?? (transient[i] ? "ほかの処理と重なったため、登録できませんでした" : "ほかの行を登録できなかったため、この行も登録しませんでした"),
+          // atomic：一部の行だけを再試行させない。再試行で解決しない理由がある場合は、どの行も再試行できない
           retryable: !fatal,
         }))
         control.rowOutcomes.clear()

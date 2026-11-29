@@ -1462,6 +1462,58 @@ test.describe("review regressions", () => {
     expect((await b.api.imports.get(takahashi, byOwner.id))!.rows).toEqual([{ row: 2, outcome: "updated" }])
   })
 
+  test("atomic mode: every reason that a retry does not resolve makes all rows non-retryable, with the reason on the row that has it", async () => {
+    const b = as("usr_takahashi")
+    const data = b.control.data()
+    const restricted = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && c.restricted)!
+    const before = structuredClone(restricted)
+    const atomic = { duplicates: "overwrite" as const, mode: "atomic" as const, fileName: "atomic.csv" }
+    const count = () => data.customers.length
+    const initial = count()
+    const reasons = async (scope: RequestScope, id: string) => (await b.api.imports.get(scope, id))!.rows!.map((r) => [r.row, r.outcome, r.reason, r.retryable])
+    // (1) 上書きできない行（始めた利用者が閲覧できない顧客と同じ会社名）
+    const hidden = unwrap(await b.api.imports.start(takahashi, { rows: [{ row: 2, values: { name: "株式会社atomicの検品A" } }, { row: 3, values: { name: restricted.name, note: "上書きの検品" } }], options: atomic }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    expect(await reasons(takahashi, hidden.id)).toEqual([
+      [2, "failed", "ほかの行を登録できなかったため、この行も登録しませんでした", false],
+      [3, "failed", "同じ会社名の顧客が登録されているため、登録できませんでした", false],
+    ])
+    expect(await b.api.imports.retryFailed(takahashi, { jobId: hidden.id }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "not-retryable" })
+    // (2) 開始の後に、始めた利用者が取り込む権限を失った
+    const late = unwrap(await b.api.imports.start(takahashi, { rows: [{ row: 2, values: { name: "株式会社atomicの検品B" } }, { row: 3, values: { name: "株式会社atomicの検品C" } }], options: { ...atomic, duplicates: "skip" } }, op()))
+    b.control.setRolePermissions("rol_hq_member", ["customers.view"])
+    b.clock.advance(JOB_STEP_MS)
+    expect(data.jobs.find((j) => j.id === late.id)!.rows!.map((r) => [r.row, r.outcome, r.reason, r.retryable])).toEqual([
+      [2, "failed", "取り込む権限がなくなったため、登録しませんでした", false],
+      [3, "failed", "取り込む権限がなくなったため、登録しませんでした", false],
+    ])
+    expect(count()).toBe(initial)
+    expect(data.customers.find((c) => c.id === restricted.id)).toEqual(before)
+
+    // (3) 上書きで、担当者が既存の顧客を閲覧できない（閲覧を限った顧客。始めた利用者は閲覧できる）：partial の行の処理と同じ規則で、どの行も登録しない
+    b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "customers.edit", "imports.run"])
+    b.control.signInAs("usr_sato")
+    const owner = unwrap(await b.api.imports.start(sato, { rows: [{ row: 2, values: { name: "株式会社atomicの検品D" } }, { row: 3, values: { name: restricted.name, ownerEmail: "ken.takahashi@example.com" } }], options: atomic }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    expect(await reasons(sato, owner.id)).toEqual([
+      [2, "failed", "ほかの行を登録できなかったため、この行も登録しませんでした", false],
+      [3, "failed", "この顧客を閲覧できないメンバーは、担当者にできません", false],
+    ])
+    expect((await b.api.imports.get(sato, owner.id))!.job).toMatchObject({ state: "failed", succeeded: 0, failed: 2 })
+    expect(count()).toBe(initial)
+    expect(data.customers.find((c) => c.id === restricted.id)).toEqual(before)
+
+    // (4) 一時的な理由（結果が不明として応答する行の指定も含む）だけなら、すべての行を再試行できる。その行には、一時的な理由を示す
+    b.control.imports.rowOutcomes.set(3, "unknown")
+    const transient = unwrap(await b.api.imports.start(sato, { rows: [{ row: 2, values: { name: "株式会社atomicの検品E" } }, { row: 3, values: { name: "株式会社atomicの検品F" } }], options: atomic }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    expect(await reasons(sato, transient.id)).toEqual([
+      [2, "failed", "ほかの行を登録できなかったため、この行も登録しませんでした", true],
+      [3, "failed", "ほかの処理と重なったため、登録できませんでした", true],
+    ])
+    expect(count()).toBe(initial)
+  })
+
   test("the values of an import are part of its identity: the same operation ID with other values is refused", async () => {
     const b = as("usr_sato")
     const id = op()
