@@ -428,7 +428,8 @@ function PasswordSection({ password }: { password: PasswordChange }) {
         onOpenChange={(o) => {
           if (!o && !busy) close()
         }}
-        unsavedChanges={dirty && !unresolved}
+        // 送っている間は閉じない（Escape でも破棄の確認を開かない。onOpenChange が閉じる操作を受け付けない）
+        unsavedChanges={dirty && !unresolved && !busy}
         onDiscardRequest={() => setDiscardOpen(true)}
       >
         <DialogContent data-testid="password-dialog" finalFocus={openButton}>
