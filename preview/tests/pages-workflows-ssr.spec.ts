@@ -57,6 +57,7 @@ test.describe("SSR (Pages workflows)", { tag: "@webkit" }, () => {
     await page.getByTestId("registration-next").click()
     await expect(page.getByTestId("registration-review")).toContainText("株式会社サンプル")
     await page.getByTestId("registration-submit").click()
+    await page.getByTestId("registration-submit").click({ force: true })
     await expect(page.getByTestId("registration-registered")).toHaveText("契約を登録しました")
     expect(await page.evaluate(() => window.__workflowsSsr?.submitted)).toBe(1)
     await expect(page.getByRole("heading", { level: 1, name: "顧客の取り込み" })).toBeVisible()

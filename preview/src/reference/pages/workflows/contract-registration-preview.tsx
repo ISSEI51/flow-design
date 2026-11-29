@@ -113,7 +113,8 @@ export function ContractRegistrationScreen({ params, backend, router, scope }: R
           ? { status: "forbidden" }
           : {
               status: "granted",
-              restriction: access.status === "ready" ? null : access.status === "stale" ? "権限を確認できませんでした。時間をおいて、もう一度お試しください" : "権限を確認しています。確認が終わると登録できます",
+              restriction: access.status === "ready" ? null : access.status === "stale" ? "権限を確認できませんでした。確かめ直すと登録できます" : "権限を確認しています。確認が終わると登録できます",
+              onRetry: access.status === "stale" ? access.reload : undefined,
             }
 
   // 開始日の範囲：組織のタイムゾーンの今日から、31 日前から 1 年後まで（サーバーの規則と同じ。最終の判断はサーバー）

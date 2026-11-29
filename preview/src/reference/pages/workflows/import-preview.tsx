@@ -128,7 +128,8 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
           ? { status: "forbidden", description: decision ? `${restrictionText(decision.reason, { permission: permissionLabel })}。必要な場合は、組織の管理者に依頼してください。` : undefined }
           : {
               status: "granted",
-              restriction: access.status === "ready" ? null : access.status === "stale" ? "権限を確認できませんでした。時間をおいて、もう一度お試しください" : "権限を確認しています。確認が終わると取り込めます",
+              restriction: access.status === "ready" ? null : access.status === "stale" ? "権限を確認できませんでした。確かめ直すと取り込めます" : "権限を確認しています。確認が終わると取り込めます",
+              onRetry: access.status === "stale" ? access.reload : undefined,
               overwriteRestriction: canEdit ? null : "顧客を編集する権限がないため、登録済みの顧客は更新できません",
               verified: access.status === "ready",
             }

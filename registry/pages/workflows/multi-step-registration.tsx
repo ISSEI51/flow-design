@@ -100,13 +100,14 @@ export type ContractRegistrationCheck =
 
 /**
  * この画面を利用できるか。製品が、現在の認可から決める。
- * granted の restriction：最終の登録を止める理由（認可の再確認中など）。入力と手順の移動は止めない
+ * granted の restriction：最終の登録と顧客の検索を止める理由（認可の再確認中など）。入力した値の表示と手順の移動は止めない。
+ * onRetry：認可の再確認に失敗した場合に、確かめ直す操作
  */
 export type RegistrationAccess =
   | { status: "checking" }
   | { status: "error"; onRetry: () => void }
   | { status: "forbidden" }
-  | { status: "granted"; restriction: string | null }
+  | { status: "granted"; restriction: string | null; onRetry?: () => void }
 
 /** 最初に選んでおく顧客（顧客の詳細から開いた場合） */
 export type RegistrationInitialCustomer =
@@ -134,7 +135,10 @@ export type MultiStepRegistrationProps = {
   defaultStartDate?: string
   onSubmit: (input: ContractRegistrationInput) => Promise<ContractRegistrationResult>
   onCheckUnknown: () => Promise<ContractRegistrationCheck>
-  /** 登録が確定した後に呼ぶ（未保存の変更がない状態で呼ぶ）。製品が、登録した対象の画面へ移る */
+  /**
+   * 登録が確定した後に呼ぶ（未保存の変更がない状態で呼ぶ）。製品が、登録した対象の画面へ移る。
+   * 照会で登録されていたとわかり、送信の後に入力を変えていた場合は、登録された内容を示し、利用者が「登録した契約を見る」を押したときに呼ぶ
+   */
   onRegistered: (result: { contractId: string | null; customer: RegistrationCustomer }) => void
   /** 登録をやめる（前の画面へ戻る）。未保存の変更の確認は、製品のルーターの移動が行う */
   onCancel: () => void
@@ -185,7 +189,7 @@ function MultiStepRegistration({ title = "契約の登録", access, initialCusto
         <AccessState
           kind="forbidden"
           headingLevel={2}
-          title="契約を登録する権限がありません"
+          title={`${title}の権限がありません`}
           description="必要な場合は、組織の管理者に権限を依頼してください。"
           actions={
             <Button variant="secondary" onClick={rest.onCancel}>
@@ -207,6 +211,8 @@ function MultiStepRegistration({ title = "契約の登録", access, initialCusto
             initialCustomer={start.customer}
             initialMissing={start.missing}
             restriction={granted ? access.restriction : "権限を確認できていないため、登録できません"}
+            onRetryAccess={granted ? access.onRetry : undefined}
+            title={title}
             onCustomerName={setCustomerName}
           />
         </div>
@@ -232,18 +238,22 @@ function LoadingForm({ label }: { label: string }) {
 }
 
 type FormProps = Omit<MultiStepRegistrationProps, "title" | "access" | "initialCustomer" | "idPrefix"> & {
+  title: string
   idPrefix: string
   initialCustomer: RegistrationCustomer | null
   initialMissing: boolean
   restriction: string | null
+  onRetryAccess?: () => void
   onCustomerName: (name: string | null) => void
 }
 
 function RegistrationForm({
+  title,
   idPrefix,
   initialCustomer,
   initialMissing,
   restriction,
+  onRetryAccess,
   searchCustomers,
   plans,
   terms,
@@ -309,7 +319,8 @@ function RegistrationForm({
 
   // 登録が確定した：未保存の変更がない状態を commit した後に、製品へ知らせる（移動の確認を出さない）
   // changed：照会で登録されていたとわかったが、送信の後に入力を変えていた（変えた値は登録されていない）。この場合は自動で移らない
-  const [registered, setRegistered] = React.useState<{ contractId: string | null; customer: RegistrationCustomer; changed?: boolean } | null>(null)
+  // sent：登録された内容（送信した時点の値）
+  const [registered, setRegistered] = React.useState<{ contractId: string | null; customer: RegistrationCustomer; changed?: boolean; sent?: ContractRegistrationValues } | null>(null)
   const onRegisteredRef = React.useRef(onRegistered)
   React.useEffect(() => {
     onRegisteredRef.current = onRegistered
@@ -320,10 +331,11 @@ function RegistrationForm({
 
   const unknown = form.status === "unknown"
   useUnsavedChanges({
-    dirty: (form.isDirty || unknown) && (!registered || !!registered.changed),
+    // 登録の後は、未保存の変更として扱わない（送信の後に変えた値は登録されていないことを、画面で示す）
+    dirty: (form.isDirty || unknown) && !registered,
     saving: form.submitting,
     unknown,
-    label: "契約の登録",
+    label: title,
     revision: form.revision,
     onDiscard: form.discard,
   })
@@ -338,11 +350,21 @@ function RegistrationForm({
   // 照会が終わると「登録されたかを確認」のボタンはなくなる。フォーカスを、確定のボタンへ移す
   const submitButton = React.useRef<HTMLButtonElement>(null)
   const refocus = React.useRef(false)
+  // 登録された内容の表示に変わったら、その見出しへフォーカスを移す（押した「登録されたかを確認」はなくなる）
+  const registeredHeading = React.useRef<HTMLHeadingElement>(null)
+  const changedRegistration = registered?.changed === true
+  React.useEffect(() => {
+    if (changedRegistration) registeredHeading.current?.focus()
+  }, [changedRegistration])
   React.useEffect(() => {
     if (unknown || !refocus.current) return
     refocus.current = false
-    submitButton.current?.focus()
-  }, [unknown])
+    // 確認の手順では「契約を登録する」、ほかの手順では手順の見出しへ（押したボタンはなくなる）
+    // 押した「登録されたかを確認」がなくなり、フォーカスが本文（body）に落ちた場合だけ移す（利用者が移したフォーカスを奪わない）
+    const active = document.activeElement
+    if (active && active !== document.body) return
+    ;(submitButton.current ?? document.getElementById(`${idPrefix}-heading`))?.focus()
+  }, [unknown, idPrefix])
 
   // 送信の結果で、最新の顧客を受け取った場合（版の照合で変更を検出した）。結果を反映した後に、確認の表示を置き換える
   const latestCustomer = React.useRef<RegistrationCustomer | null>(null)
@@ -394,7 +416,7 @@ function RegistrationForm({
         const sent = form.submittedValues
         const changed = sent !== null && stableKey(sent) !== stableKey(form.values)
         form.resolveUnknown({ saved: true })
-        setRegistered({ contractId: result.contractId, customer: sent?.customer ?? form.values.customer!, changed })
+        setRegistered({ contractId: result.contractId, customer: sent?.customer ?? form.values.customer!, changed, sent: sent ?? undefined })
       } else if (result.state === "not-registered") {
         form.resolveUnknown({ saved: false })
         setCheckMessage({ tone: "status", text: "登録されていませんでした。内容を確かめて、もう一度登録できます。" })
@@ -431,6 +453,35 @@ function RegistrationForm({
   }
   const busy = form.submitting || checking || registered !== null
 
+  // 照会で「登録されていた」とわかったが、送信の後に入力を変えていた：登録された内容（送信した時点の値）だけを示す。
+  // 変えた値の入力は続けさせない（登録は終わっている）。自動では移らず、利用者が登録した契約を開く
+  if (registered?.changed && registered.sent) {
+    const sent = registered.sent
+    const sentPlan = plans.find((p) => p.id === sent.planId)
+    const sentFee = sentPlan ? quote(sentPlan.id, seatsOf(sent.extraSeats)) : null
+    return (
+      <div className="flex min-w-0 flex-col gap-6" data-step="registered" data-testid={`${idPrefix}-registered-changed`}>
+        <h2 ref={registeredHeading} tabIndex={-1} className="text-section outline-none">
+          契約は登録されていました
+        </h2>
+        <p className="text-body [word-break:auto-phrase]">登録されたのは、送信した時点の次の内容です。送信の後に変えた内容は、登録されていません。</p>
+        <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[10rem_minmax(0,1fr)]">
+          <ReviewItem label="会社名">{sent.customer?.name ?? "—"}</ReviewItem>
+          <ReviewItem label="プラン">{sentPlan?.name ?? "—"}</ReviewItem>
+          <ReviewItem label="追加の席数">{seatsOf(sent.extraSeats)} 席</ReviewItem>
+          <ReviewItem label="契約期間">{terms.find((t) => t.id === sent.termId)?.label ?? "—"}</ReviewItem>
+          <ReviewItem label="開始日">{sent.startDate ? formatDay(sent.startDate) : "—"}</ReviewItem>
+          <ReviewItem label="月額">{sentFee === null ? "—" : formatFee(sentFee)}</ReviewItem>
+        </dl>
+        <div>
+          <Button onClick={() => onRegistered(registered)} data-testid={`${idPrefix}-open-registered`}>
+            登録した契約を見る
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-8" data-step={current} data-status={form.status}>
       <Stepper
@@ -451,7 +502,7 @@ function RegistrationForm({
         }}
         onKeyDown={(e) => submitOnEnter(e, () => !busy && advance())}
       >
-        <h2 ref={flow.headingRef} tabIndex={-1} className="text-section outline-none" data-testid={`${idPrefix}-heading`}>
+        <h2 ref={flow.headingRef} id={`${idPrefix}-heading`} tabIndex={-1} className="text-section outline-none" data-testid={`${idPrefix}-heading`}>
           {steps.find((s) => s.id === current)?.label}
         </h2>
 
@@ -473,6 +524,11 @@ function RegistrationForm({
               onChange={(customer) => form.setValue("customer", customer, { commit: true })}
               error={err("customer")}
             />
+            {restriction && (
+              <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-search-restriction`}>
+                {restriction}
+              </p>
+            )}
           </FieldGroup>
         )}
 
@@ -589,17 +645,6 @@ function RegistrationForm({
             </Alert>
           )
         )}
-        {registered?.changed && (
-          <Alert variant="info" role="alert" data-testid={`${idPrefix}-registered-changed`}>
-            <AlertTitle>契約は登録されていました</AlertTitle>
-            <AlertDescription className="[word-break:auto-phrase]">登録されたのは、送信した時点の内容です。送信の後に変えた内容は、登録されていません。</AlertDescription>
-            <AlertAction>
-              <Button size="sm" variant="secondary" onClick={() => onRegistered(registered)} data-testid={`${idPrefix}-open-registered`}>
-                登録した契約を見る
-              </Button>
-            </AlertAction>
-          </Alert>
-        )}
         <div className="flex flex-col gap-1 text-ui empty:hidden">
           {checkMessage?.tone === "status" && (
             <p role="status" data-testid={`${idPrefix}-check-status`}>
@@ -630,6 +675,13 @@ function RegistrationForm({
               />
               {unknown && current === "review" && <p className="text-ui text-muted-foreground">登録されたかを確認するまで、もう一度は登録できません</p>}
               {!unknown && current === "review" && restriction && <p className="text-ui text-muted-foreground">{restriction}</p>}
+              {!unknown && restriction && onRetryAccess && (
+                <div>
+                  <Button type="button" variant="secondary" size="sm" onClick={onRetryAccess} data-testid={`${idPrefix}-retry-access`}>
+                    権限を確かめ直す
+                  </Button>
+                </div>
+              )}
             </div>
           }
         >

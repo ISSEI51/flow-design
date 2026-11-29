@@ -63,13 +63,13 @@ def registration():
     # 照会
     qy = ry + RH + 60
     QW = 250
-    state(d, rx[1], qy, QW, hh(1), "登録されていた", ["顧客の詳細へ移る"])
-    state(d, rx[2], qy, QW, hh(1), "届いていなかった", ["同じ内容は同じ operationId"])
-    state(d, rx[3], qy, QW, hh(1), "拒否されていた", ["理由を示す。入力は残る"])
+    state(d, rx[1], qy, QW, hh(2), "登録されていた", ["顧客の詳細へ移る", "入力を変えていたら内容を示す"])
+    state(d, rx[2], qy, QW, hh(2), "届いていなかった", ["同じ内容は、同じ operationId", "で送り直せる"])
+    state(d, rx[3], qy, QW, hh(2), "拒否されていた", ["理由を示す", "入力は残る"])
     for k in (1, 2, 3):
         edge(d, [(rx[3] + RW / 2, ry + RH + 6), (rx[3] + RW / 2, qy - 24), (rx[k] + QW / 2, qy - 24), (rx[k] + QW / 2, qy - 6)])
     label(d, rx[3] + RW / 2 + 8, ry + RH + 8, 200, "operations.status", align="left")
-    T(d, 0, qy + hh(1) + 28, 4 * (RW + 30), "未保存の入力は、移動の前に確かめる。権限の確認中と権限を失った間は、入力を隠すだけで捨てない。組織や利用者が変わると、画面を作り直す。", S_SUB, MUTED)
+    T(d, 0, qy + hh(2) + 28, 4 * (RW + 30), "未保存の入力は、移動の前に確かめる。権限の確認中と権限を失った間は、入力を隠すだけで捨てない。組織や利用者が変わると、画面を作り直す。", S_SUB, MUTED)
     d.save("pages-workflows-registration")
 
 

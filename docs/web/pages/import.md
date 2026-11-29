@@ -83,9 +83,9 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 | `ImportStartInput` | 送る行（検証でエラーではなかった行。対応付けの後の値）、`duplicates`（`skip`、`overwrite`）、`mode`（`partial`、`atomic`）、`fileName` |
 | `ImportJob` | `id`、`name`、`state`（Registry の `JobState`）、`progress`、`total`、`done`、`counts`（サーバーが返した件数のまま。欠けた件数を 0 にしない）、`rows`（行ごとの結果。返さない API では null）、`retryableRows` |
 | `ImportCopy` | `title`、`recordName`、`dropTitle`、`duplicateLegend`、`fileNote`。既定は汎用の文 |
-| `ImportAccess` の `granted` | `restriction`（開始、再処理、キャンセルを止める理由）、`overwriteRestriction`（上書きを選べない理由）、`verified`（false の間は、ジョブの結果を表示しない） |
+| `ImportAccess` の `granted` | `restriction`（開始、再処理、キャンセルを止める理由）、`overwriteRestriction`（上書きを選べない理由）、`verified`（false の間は、ジョブの結果と前の結果の要約を表示しない）、`onRetry`（再確認に失敗した場合の「権限を確かめ直す」） |
 | `ImportJob.rows[].retryable` | サーバーが再試行できるとした行だけ true。省略は、再試行できない |
-| `ImportJob.mode` | 取り込みの方式（わかる場合）。`atomic` のジョブは、すべての失敗が再試行できる場合だけ再処理できる |
+| `ImportJob.mode` | 取り込みの方式。`partial` と示されたジョブだけ、一部の行を再処理できる。`atomic` と、方式がわからないジョブは、すべての失敗が再試行できる場合だけ再処理できる（制約の強い側） |
 | `ImportFileError` | `readFile` と `validate` が、利用者に示す理由を伝える例外。それ以外の例外は、決まった文を示す |
 
 - Page は、表示するジョブ（`jobId`）と異なる ID のジョブを受け取った場合、読み込み中として扱う（前のジョブの結果を、次のジョブの結果として示さない）。
@@ -117,7 +117,7 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 | 失敗した行（通知から開いた結果） | 行、原因 | 同じ |
 | テンプレート | 項目の名前 | 同じ |
 
-- ファイル名は `exportFileName`（「顧客の取り込み_失敗した行_20261125-1000.csv」）。日時は模擬の時計で決める。
+- エラーと要確認の行、失敗した行のファイル名は `exportFileName`（「顧客の取り込み_失敗した行_20261125-1000.csv」）。日時は、製品が渡す `now`（プレビューは模擬の時計）で決める。テンプレートは「顧客の取り込み_テンプレート.csv」（日時を含めない）。BOM 付きの UTF-8 にするのは、製品の `onDownload` である。
 - 元の値を含む CSV は、Excel で直接開くと電話番号の先頭の 0 が消えることがある。画面に示す（[import-and-export.md の「ファイルの形式と安全」](../patterns/import-and-export.md#ファイルの形式と安全)）。実際の表計算ソフトでの表示は確かめていない。
 - 取り込む値の先頭の 0 は、文字列のまま送る（数値に変えない）。
 
@@ -179,7 +179,7 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 
 - 見本のファイル：9 行を読み込み、7 列目と 8 列目の「メモ」は曖昧。検証は 登録できる 5、確認が必要 1、エラー 3（7、9、10 行目）。送る行は 2〜6 行目と 8 行目。2 ステップで終わり、新規登録 5、スキップ 1。顧客が 5 件増え（`source: "import"`）、契約は変わらない。佐藤 花子に処理の完了の通知が 1 件（`pages-workflows-import.spec.ts`）。
 - `control.imports.rowOutcomes.set(3, "failed")`：一部失敗。「失敗した 1件だけを再処理」で、3 行目だけの新しいジョブ。
-- `rowOutcomes.set(4, "unknown")`：結果が不明。再処理のボタンも「顧客の一覧へ」も出ない。「状態を確認」で「4 行目は、登録されたかを確かめられません」。
+- `rowOutcomes.set(4, "unknown")`：結果が不明。再処理のボタンも「顧客の一覧へ」も出ない。「状態を確認」で「4 行目（株式会社やまびこ物流）は、登録されたかを確かめられません」と「顧客の一覧で確かめる」。
 - `imports.responseMode = "incomplete"`：件数が欠けるため、結果が不明。
 - `failNext("imports.start", "network-after")`：開始の結果が不明。「確認」でジョブを示し、ジョブは 1 件だけ。
-- 通知から `jobId=job_0001`：一部失敗の結果だけを示し、再試行できる 1 件だけを再処理できる。
+- 通知から `jobId=job_0001`：一部失敗の結果だけを示す。共通の模擬の API は方式を返さないため、一部の行だけの再処理は出さない（「取り込みの方式を確かめられないため…」）。すべての失敗が再試行できるジョブは、通知から開いても再処理できる（新しいジョブ。行はサーバーが決める）。

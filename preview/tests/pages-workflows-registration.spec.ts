@@ -150,9 +150,17 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await page.getByTestId("registration-extraSeats").fill("5")
     await page.getByTestId("registration-next").click()
     await page.getByTestId("registration-check").click()
-    await expect(page.getByTestId("registration-registered-changed")).toContainText("送信の後に変えた内容は、登録されていません")
+    // 登録された内容（送信した時点の 2 席）を示し、自動では移らない
+    const done = page.getByTestId("registration-registered-changed")
+    await expect(done).toContainText("送信の後に変えた内容は、登録されていません")
+    await expect(done).toContainText("2 席")
+    await expect(done.getByRole("heading", { name: "契約は登録されていました" })).toBeFocused()
     await expect(page.getByTestId("reference-unconnected")).toHaveCount(0)
     expect(await page.evaluate(() => window.__fdReference!.control.requests("contracts.create").length)).toBe(1)
+    // 登録した契約へ移る（未保存の変更の確認は出さない）
+    await page.getByTestId("registration-open-registered").click()
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    await expect(page.getByTestId("reference-unconnected")).toBeVisible()
   })
 
   test("a request that never reached the server: confirming shows it was not registered, and the same content is sent again with the same operationId", async ({ page }) => {
@@ -272,5 +280,23 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await page.getByTestId("reference-verify-workspace").selectOption("ws_hq")
     await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
     await expect(page.getByTestId("registration-extraSeats")).toHaveValue("0")
+  })
+
+  test("while the permission is re-checked, the customer search is stopped with the reason", async ({ page }) => {
+    await open(page, null)
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.hold("access.get")
+      ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    })
+    await expect(page.getByTestId("registration-search-restriction")).toHaveText("権限を確認しています。確認が終わると登録できます")
+    await expect(page.getByTestId("registration-customer")).toBeDisabled()
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("access.get")
+      await ctl.release({ kind: "access.get" })
+    })
+    await expect(page.getByTestId("registration-customer")).toBeEnabled()
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("customers.list").length)).toBe(0)
   })
 })
