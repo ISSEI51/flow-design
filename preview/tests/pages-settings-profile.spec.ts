@@ -490,6 +490,61 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("password-verify-row")).toHaveCount(0)
   })
 
+  test("a status query answered after the screen is rebuilt does not hide the result from the rebuilt screen", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    // サーバーは変更を適用し、応答が届かない
+    await control(page).failNext("auth.change-password", "network-after")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-unknown")).toBeVisible()
+    // 照会の応答を保留したまま、画面を作り直す
+    await control(page).hold("operations.status", "before-respond")
+    await page.getByTestId("password-verify").click()
+    await expect.poll(() => control(page).held("operations.status")).toBe(1)
+    await switchWorkspaceElsewhere(page)
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "operations.status" })
+    // 作り直した画面は、サーバーに照会して、変更されていたことを示す
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    expect(await control(page).requests("operations.status")).toBe(2)
+  })
+
+  test("an old 'not found' answer does not mark a resent change as not found", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).failNext("auth.change-password", "network-before")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-unknown")).toBeVisible()
+    // 照会 Q1 の応答を保留し、画面を作り直して、作り直した画面で照会する（届いていない）
+    await control(page).hold("operations.status", "before-respond")
+    await page.getByTestId("password-verify").click()
+    await expect.poll(() => control(page).held("operations.status")).toBe(1)
+    await switchWorkspaceElsewhere(page)
+    await page.evaluate(() => window.__fdReference!.control.unhold("operations.status"))
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードは変更されていませんでした。もう一度変更できます。")
+    // 同じ内容で送り直す。サーバーは適用し、応答が届かない
+    await control(page).failNext("auth.change-password", "network-after")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-unknown")).toBeVisible()
+    await page.keyboard.press("Escape")
+    // 古い Q1 の応答（届いていない）が届いても、送り直した変更の記録は変わらない
+    await control(page).release({ kind: "operations.status" })
+    await page.evaluate(() => {
+      const select = document.querySelector<HTMLSelectElement>("[data-testid=reference-verify-workspace]")!
+      select.value = "ws_hq"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    await expect(page.getByText("佐藤 花子・本社営業部")).toBeVisible()
+    await expect(page.getByTestId("password-open")).toHaveCount(0)
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+  })
+
   test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {
     await openProfile(page)
     await fill(page, "abc", "def")

@@ -54,14 +54,15 @@ export const NotificationSettingsPreview = () => <SettingsPreview base="pages-no
  * inFlight：送って、まだ応答（成功、拒否、例外）を受け取っていない。answered：応答を受け取った（結果が確定した）。
  * notSent：再認証に失敗し、変更を送っていない。notFound：応答が届かず、照会で「届いていない」と確かめた（同じ内容なら同じ operationId で送り直せる）
  */
-type PasswordAttempt = { operationId: string; newPassword: string; inFlight: boolean; answered: boolean; notSent: boolean; notFound: boolean }
-type PendingPassword = { attempt: PasswordAttempt | null }
+type PasswordAttempt = { seq: number; operationId: string; newPassword: string; inFlight: boolean; answered: boolean; notSent: boolean; notFound: boolean }
+/** seq：試みの番号（change ごとに増える）。照会の応答は、照会を送った時点の試みと番号が一致する場合だけ、記録に反映する */
+type PendingPassword = { attempt: PasswordAttempt | null; seq: number }
 const pendingPasswords = new WeakMap<object, Map<string, PendingPassword>>()
 function pendingPasswordChange(backend: object, userId: string) {
   let byUser = pendingPasswords.get(backend)
   if (!byUser) pendingPasswords.set(backend, (byUser = new Map()))
   let record = byUser.get(userId)
-  if (!record) byUser.set(userId, (record = { attempt: null }))
+  if (!record) byUser.set(userId, (record = { attempt: null, seq: 0 }))
   return record
 }
 
@@ -126,7 +127,8 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         const previous = pending.attempt
         const reuse = previous !== null && !previous.answered && !previous.notSent && previous.newPassword === newPassword
         const operationId = reuse ? previous.operationId : createOperationId()
-        const attempt: PasswordAttempt = { operationId, newPassword, inFlight: true, answered: false, notSent: false, notFound: false }
+        pending.seq += 1
+        const attempt: PasswordAttempt = { seq: pending.seq, operationId, newPassword, inFlight: true, answered: false, notSent: false, notFound: false }
         pending.attempt = attempt
         // この変更の記録だけを更新する（遅れて届いた前の変更の応答で、新しい変更の記録を書き換えない）
         const mine = () => pending.attempt === attempt
@@ -171,22 +173,20 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         try {
           // 照会の前に応答が届いた場合も、推測せずにサーバーに照会する
           const status = await backend.api.operations.status({ userId }, attempt.operationId)
-          const settle = () => {
-            if (pending.attempt?.operationId === attempt.operationId) pending.attempt = null
-          }
-          if (status.state === "applied") {
-            settle()
-            return { status: "changed" }
-          }
-          if (status.state === "rejected") {
-            settle()
-            return { status: "rejected", message: status.result && status.result.outcome === "rejected" ? status.result.message : "" }
+          // 照会の結果は、照会を送った時点と同じ試みの記録にだけ反映する（作り直す前の画面の照会、送り直しの前の照会の応答で、
+          // ほかの試みの記録を書き換えない）。結果が確定しても記録は消さない（作り直した画面の照会が、同じ結果を得られるように）
+          const same = () => pending.attempt !== null && pending.attempt.seq === attempt.seq
+          if (status.state === "applied" || status.state === "rejected") {
+            if (same()) pending.attempt = { ...pending.attempt!, inFlight: false, answered: true }
+            return status.state === "applied"
+              ? { status: "changed" }
+              : { status: "rejected", message: status.result && status.result.outcome === "rejected" ? status.result.message : "" }
           }
           // 送った要求の応答を、まだ受け取っていない：サーバーは「届いていない」（not-found）と答えたが、この後に届いて処理される
           // 場合がある。「変更されていませんでした」とは判断せず、結果が不明のままにする（応答が届いた後に、もう一度照会する）
-          if (wasInFlight || (pending.attempt?.operationId === attempt.operationId && pending.attempt.inFlight)) return { status: "unknown" }
+          if (wasInFlight || !same() || pending.attempt!.inFlight) return { status: "unknown" }
           // 届いていない：同じ内容なら、同じ operationId で送り直せる（記録を残す。作り直した画面は、照会から始めない）
-          if (pending.attempt?.operationId === attempt.operationId) pending.attempt = { ...pending.attempt, notFound: true }
+          pending.attempt = { ...pending.attempt!, notFound: true }
           return { status: "not-applied" }
         } catch {
           return { status: "unknown" }
