@@ -303,6 +303,16 @@ test.describe("Record Edit", () => {
     await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "別の変更" }))
     await expect(page.getByTestId("record-edit-refused")).toContainText("保存されたかを確かめられていません")
     await expect(page.getByTestId("record-edit-refused")).not.toContainText("入力した内容は保存されていません")
+    // その後に認可の確認が入っても（閲覧の権限は同じ）、外した時点の文を保つ。フォームも作らない
+    const permissions = await page.evaluate(() => window.__fdReference!.control.data().roles.find((r) => r.id === "rol_hq_owner")!.permissions)
+    await page.evaluate((p) => window.__fdReference!.control.setRolePermissions("rol_hq_owner", p), permissions)
+    await expect(page.getByTestId("record-edit-refused")).toContainText("保存されたかを確かめられていません")
+    await expect(page.locator("#record-edit-note")).toHaveCount(0)
+    // 閲覧できるようになったら、最新の内容で作り直し、保存の結果を内容で確かめるよう知らせる
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.get", null))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "回復の確認" }))
+    await expect(page.getByTestId("record-edit-recovered")).toBeVisible()
+    await expect(page.locator("#record-edit-note")).toHaveValue("結果不明の後の拒否")
   })
 
   test("an unknown save is checked before saving again", async ({ page }) => {

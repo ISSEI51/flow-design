@@ -77,7 +77,7 @@
 
 ## 製品の責務と接続の契約
 
-取得（`fetchDetail`、`fetchActivity`、`fetchDeletionImpact`）、変更（`archive`、`restoreArchived`、`remove`。確定した失敗は `FormSaveError` の `failed`）、結果不明の削除の照会（`confirmRemoveUnknown`）、移動（`listLink`、`onEdit`、`onRegisterContract`、`onDeleted`）、`section`、`refreshKey`、`timeZone`、認可の入力取得し直しの失敗のうち前の内容を捨てるものは `discardOnError` で判定する（省略すると `defaultDiscardOnError`：例外の `status` が 401、403、404。製品の例外の形が異なる場合は必ず渡す）。（[data-list.md](data-list.md#接続の契約props) と同じ）。
+取得（`fetchDetail`、`fetchActivity`、`fetchDeletionImpact`）、変更（`archive`、`restoreArchived`、`remove`。確定した失敗は `FormSaveError` の `failed`）、結果不明の削除の照会（`confirmRemoveUnknown`）、移動（`listLink`、`onEdit`、`onRegisterContract`、`onDeleted`）、`section`、`refreshKey`、`timeZone`、認可の入力（[data-list.md](data-list.md#接続の契約props) と同じ）。取得し直しの失敗のうち前の内容を捨てるものは `discardOnError` で判定する（省略すると `defaultDiscardOnError`：例外の `status` が 401、403、404。製品の例外の形が異なる場合は必ず渡す）。
 
 ## 検品の例
 

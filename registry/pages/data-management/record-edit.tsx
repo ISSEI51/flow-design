@@ -110,33 +110,42 @@ function RecordEditBody(props: RecordEditProps) {
   const discard = props.discardOnError ?? defaultDiscardOnError
   const refusedNow = viewing && detail.status === "error" && detail.data === undefined && discard(detail.error)
   const missingNow = viewing && detail.status === "ready" && detail.data === null
-  const [blocked, setBlocked] = React.useState<"refused" | "missing" | null>(null)
+  // フォームの保存の状態（外すときの文を、保存の結果に合わせる）
+  const [formState, setFormState] = React.useState<{ unknown: boolean; submitting: boolean }>({ unknown: false, submitting: false })
+  const unsettledNow = formState.unknown || formState.submitting
+  // 閲覧できなくなった記録。外した時点の保存の状態（unsettled）を固定する（後の認可の確認やフォームの作り直しで、文を変えない）
+  const [blocked, setBlocked] = React.useState<{ kind: "refused" | "missing"; unsettled: boolean } | null>(null)
+  // 外した間に保存の結果が不明だったまま回復した：最新の内容で確かめるよう知らせる
+  const [recoveredUnsettled, setRecoveredUnsettled] = React.useState(false)
   React.useEffect(() => {
-    if (refusedNow) setBlocked("refused")
-    else if (missingNow) setBlocked("missing")
+    if (!blocked && (refusedNow || missingNow)) setBlocked({ kind: refusedNow ? "refused" : "missing", unsettled: unsettledNow })
     else if (blocked && viewing && detail.status === "ready" && latest) {
+      setRecoveredUnsettled(blocked.unsettled)
       setBlocked(null)
       setFirst(latest)
     }
-  }, [refusedNow, missingNow, blocked, viewing, detail.status, latest])
-  const missing = missingNow || (blocked === "missing" && viewing)
-  const refused = !missing && (refusedNow || (blocked === "refused" && viewing))
+  }, [refusedNow, missingNow, blocked, viewing, detail.status, latest, unsettledNow])
+  const lostKind = blocked?.kind ?? (refusedNow ? "refused" : missingNow ? "missing" : null)
+  const missing = viewing && lostKind === "missing"
+  const refused = viewing && lostKind === "refused"
   // 通信の一時的な失敗：入力を残し、フォームの上に理由と再試行を示す
-  const temporaryFailure = viewing && !refused && !missing && first !== null && detail.status === "error"
-  // フォームの保存の状態（外すときの文を、保存の結果に合わせる）
-  const [formState, setFormState] = React.useState<{ unknown: boolean; submitting: boolean }>({ unknown: false, submitting: false })
-  const unsettled = formState.unknown || formState.submitting
-  const showName = viewing && first !== null && !refused && !missing
+  const temporaryFailure = viewing && !lostKind && first !== null && detail.status === "error"
+  const showName = viewing && first !== null && !lostKind
   // フォームを外したときは、知らせの見出しへフォーカスを移す（入力欄にあったフォーカスを <body> に落とさない）
   const blockedRef = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
     if (!(refused || missing)) return
     const active = document.activeElement
-    if (!active || active === document.body || !active.isConnected) blockedRef.current?.focus()
+    if (active && active !== document.body && active.isConnected) return
+    const heading = blockedRef.current?.querySelector<HTMLElement>("h2") ?? blockedRef.current
+    if (!heading) return
+    heading.tabIndex = -1
+    heading.focus()
   }, [refused, missing])
-  const lostText = unsettled
-    ? "保存されたかを確かめられていません。閲覧できなくなったため、入力した内容と保存の結果は表示しません。"
-    : "入力した内容は保存されていません。"
+  const unsettled = blocked ? blocked.unsettled : unsettledNow
+  // 最初の取得から拒否された（入力がない）場合は、入力と「なくなった」に触れない
+  const lostText =
+    first === null ? "" : unsettled ? "保存されたかを確かめられていません。閲覧できなくなったため、入力した内容と保存の結果は表示しません。" : "入力した内容は保存されていません。"
 
   return (
     <PageLayout width="focused" data-testid="record-edit">
@@ -161,7 +170,7 @@ function RecordEditBody(props: RecordEditProps) {
       {viewAccess === "denied" ? (
         <AccessState kind="forbidden" headingLevel={2} description="顧客を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid="record-edit-forbidden" />
       ) : missing ? (
-        <div ref={blockedRef} tabIndex={-1} className="outline-none">
+        <div ref={blockedRef} className="[&_h2]:outline-none">
         <AccessState
           kind="not-found"
           headingLevel={2}
@@ -176,12 +185,12 @@ function RecordEditBody(props: RecordEditProps) {
         />
         </div>
       ) : refused ? (
-        <div ref={blockedRef} tabIndex={-1} className="outline-none">
+        <div ref={blockedRef} className="[&_h2]:outline-none">
         <AccessState
           kind="forbidden"
           headingLevel={2}
           title="この顧客を表示できません"
-          description={`閲覧する権限がなくなったか、顧客を表示できなくなりました。${lostText}`}
+          description={first === null ? "閲覧する権限がないか、この顧客を表示できません。" : `閲覧する権限がなくなったか、顧客を表示できなくなりました。${lostText}`}
           actions={
             <Button variant="secondary" nativeButton={false} render={<a href={listLink.href} onClick={listLink.onClick} />}>
               顧客の一覧へ
@@ -190,11 +199,19 @@ function RecordEditBody(props: RecordEditProps) {
           data-testid="record-edit-refused"
         />
         </div>
+      ) : lostKind ? (
+        // 閲覧できなくなった記録がある間は、認可の確認中でもフォームを作らない（最初の内容を描画しない。外した時点の文を保つ）
+        <AccessPending status={props.access.status} />
       ) : viewing && detail.status === "error" && !first ? (
         <DataRegionError title="顧客の情報を取得できませんでした" onRetry={reload} data-testid="record-edit-error" />
       ) : first ? (
         // 閲覧の権限を失った場合だけ作り直す（入力を表示しない）。認可の再確認や、編集の権限の変更では作り直さない
         <>
+          {recoveredUnsettled && (
+            <p role="status" className="text-ui" data-testid="record-edit-recovered">
+              最新の内容を表示しています。閲覧できなかった間の保存が反映されたかは、この内容で確かめてください。
+            </p>
+          )}
           {temporaryFailure && (
             <DataRegionError variant="warning" title="最新の内容を取得できませんでした" description="入力した内容は残っています。保存すると、サーバーがほかの人の変更を確かめます。" onRetry={reload} data-testid="record-edit-refresh-failed" />
           )}
