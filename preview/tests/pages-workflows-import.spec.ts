@@ -356,7 +356,7 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("import-failed").locator("tbody tr")).toHaveCount(2)
     await expect(page.getByTestId("import-retry-some")).toHaveCount(0)
     await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
-    await expect(page.getByTestId("import-retry-unavailable")).toHaveText("取り込みの方式を確かめられないため、この画面では一部の行だけを再処理できません。")
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveText("取り込みの方式を確かめられないため、一部の行だけを再処理できません。再処理が必要な行は、失敗した行をダウンロードしてファイルを直し、取り込み直してください。")
     // 再処理を置かない場合は、表に「再処理できる」と示さない
     await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(0)
     // ほかの組織のジョブと、存在しないジョブは「見つかりません」
@@ -562,6 +562,8 @@ test.describe("import", { tag: "@webkit" }, () => {
     await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
     await expect(page.getByTestId("import-start-unknown")).toContainText("再処理を始められたかを確認できていません")
     await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+    // 押したボタンはなくなる。フォーカスは「確認」へ移る（本文に落とさない）
+    await expect(page.getByTestId("import-check-start")).toBeFocused()
     await page.getByTestId("import-check-start").click()
     await expect(page.getByText("失敗した行の再処理（1 回目）")).toBeVisible()
     expect(await c.requests("imports.retry")).toBe(1)

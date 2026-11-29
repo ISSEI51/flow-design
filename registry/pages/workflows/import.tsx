@@ -813,7 +813,8 @@ function ImportWizard({
       {current !== "result" && restriction && onRetryAccess && (
         // 認可の再確認に失敗した：理由と、確かめ直す操作（ボタンの説明の領域の外に置く）
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={`${idPrefix}-access-retry`}>
-          <p className="text-ui text-muted-foreground">{restriction}</p>
+          {/* 確認の手順では、理由の文は実行のボタンの説明（notice）にある。ほかの手順では、ここに示す */}
+          {current !== "confirm" && <p className="text-ui text-muted-foreground">{restriction}</p>}
           <Button
             variant="secondary"
             size="sm"
@@ -838,7 +839,7 @@ function ImportWizard({
               {current === "mapping" && mapping.ambiguous.length > 0 && <p>見出しから登録先を決められない列が {mapping.ambiguous.length} つあります。各列で登録先を選んでください（取り込まない列は、「取り込まない」を選び直してください）</p>}
               {current === "file" && !sourceKey && <p>{file?.status === "processing" ? "ファイルを読み込むと次へ進めます" : "CSV ファイルを選ぶと次へ進めます"}</p>}
               {current === "validate" && !current_ && <p>{validationError ? "検証できると次へ進めます" : "検証が終わると次へ進めます"}</p>}
-              {current === "confirm" && restriction && !onRetryAccess && <p>{restriction}</p>}
+              {current === "confirm" && restriction && <p>{restriction}</p>}
               {current === "confirm" && !restriction && blockedByErrors && <p>エラーの行があるため、この方式では取り込めません</p>}
               {current === "confirm" && pending?.status === "sending" && <p>取り込みを始めています</p>}
               {current === "confirm" && (pending?.status === "unknown" || pending?.status === "checking") && <p>始められたかを確認するまで、取り込めません</p>}
@@ -903,7 +904,7 @@ function PendingNotice({ pending, message, onCheck, idPrefix }: { pending: Pendi
           <AlertTitle className="[word-break:auto-phrase]">{what}を始められたかを確認できていません</AlertTitle>
           <AlertDescription className="[word-break:auto-phrase]">応答を受け取れませんでした。{what}が始まっている場合があります。もう一度始める前に、「確認」で確かめてください。</AlertDescription>
           <AlertAction>
-            <Button size="sm" variant="secondary" loading={pending.status === "checking"} onClick={onCheck} data-testid={`${idPrefix}-check-start`}>
+            <Button id={`${idPrefix}-check-start`} size="sm" variant="secondary" loading={pending.status === "checking"} onClick={onCheck} data-testid={`${idPrefix}-check-start`}>
               確認
             </Button>
           </AlertAction>
@@ -1009,6 +1010,8 @@ function useJobRequests({
       if (!mounted.current) return
       // 応答が届かなかった：ジョブが作られた可能性がある。照会するまで送り直さない
       setPending({ kind, targets, status: "unknown" })
+      // 押したボタンは、結果が不明の間はなくなる（再処理）。「確認」へフォーカスを移す
+      focusAfter(`${idPrefix}-check-start`)
       return
     }
     if (!mounted.current) return
@@ -1029,7 +1032,10 @@ function useJobRequests({
         setMessage({ tone: "status", text: `${what(target.kind)}は始まっていませんでした。もう一度${target.kind === "import" ? "取り込めます" : "再処理できます"}。` })
         // 「確認」のボタンはなくなる。次の操作へフォーカスを移す
         focusAfter(target.kind === "import" ? `${idPrefix}-run` : `${idPrefix}-heading`)
-      } else setMessage({ tone: "alert", text: r.message || `${what(target.kind)}は始まっていませんでした。` })
+      } else {
+        setMessage({ tone: "alert", text: r.message || `${what(target.kind)}は始まっていませんでした。` })
+        focusAfter(target.kind === "import" ? `${idPrefix}-run` : `${idPrefix}-heading`)
+      }
     } catch {
       if (!mounted.current) return
       setPending({ ...target, status: "unknown" })
@@ -1227,8 +1233,6 @@ function JobResult({
   const allRetryable = reconciled !== null && retryableCount > 0 && retryableCount === reconciled.result.failed
   // すべて正常な場合だけの方式：一部の行だけを再処理すると、行どうしの一括の登録が保てない。すべての失敗が再試行できる場合だけ再処理できる
   const offerRetry = atomic ? allRetryable : retryableCount > 0
-  const busy = pending !== null
-  const canRetry = !restriction && !lost && !busy
   const retry = () => reconciled && onRetry(job, retryableRows, summarize(reconciled.result))
   const cellsOf = (row: number) => source?.rows.find((x) => x.row === row)?.cells ?? null
   const downloadFailed = () => {
@@ -1304,9 +1308,9 @@ function JobResult({
             />
           )}
           {/* 一部の失敗だけが再試行できる（ほかは、ファイルを直す必要がある）。件数を正確に示す。キャンセルした処理は、結果の Alert がないため、ここに置く */}
-          {(!allRetryable || job.state === "cancelled") && offerRetry && reconciled.outcome !== "unknown" && (
+          {(!allRetryable || job.state === "cancelled") && offerRetry && reconciled.outcome !== "unknown" && (!pending || pending.status === "sending") && (
             <div className="flex flex-col items-start gap-2">
-              <Button variant="secondary" size="sm" loading={pending?.status === "sending"} disabled={!canRetry} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
+              <Button variant="secondary" size="sm" loading={pending?.status === "sending"} disabled={!!restriction || lost} focusableWhenDisabled onClick={retry} data-testid={`${idPrefix}-retry-some`}>
                 再処理できる {fmt(retryableCount)}件だけを再処理
               </Button>
               {reconciled.result.failed > retryableCount && <p className="text-ui text-muted-foreground">ほかの {fmt(reconciled.result.failed - retryableCount)}件は、ファイルを直して取り込み直してください。</p>}
@@ -1316,7 +1320,7 @@ function JobResult({
             <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-unavailable`}>
               {knownMode === "atomic"
                 ? "すべての行が正常な場合だけ取り込む方式のため、一部の行だけを再処理できません。ファイルを直して、すべての行を取り込み直してください。"
-                : "取り込みの方式を確かめられないため、この画面では一部の行だけを再処理できません。"}
+                : "取り込みの方式を確かめられないため、一部の行だけを再処理できません。再処理が必要な行は、失敗した行をダウンロードしてファイルを直し、取り込み直してください。"}
             </p>
           )}
           {check?.status === "checking" && (

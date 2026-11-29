@@ -294,6 +294,7 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     // 押しても検索の欄は開かない
     await page.getByTestId("registration-customer").click({ force: true })
     await expect(page.getByRole("combobox", { name: "顧客を検索" })).toHaveCount(0)
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("customers.list").length)).toBe(0)
     await page.evaluate(async () => {
       const ctl = window.__fdReference!.control
       ctl.unhold("access.get")
@@ -311,8 +312,10 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
       ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
     })
     const retry = page.getByTestId("registration-access-retry")
-    await expect(retry).toContainText("権限を確認できませんでした。確かめ直すと登録できます")
+    await expect(retry.getByRole("button", { name: "権限を確かめ直す" })).toBeVisible()
     await expect(page.getByTestId("registration-submit")).toHaveAttribute("aria-disabled", "true")
+    // 理由は、押せない登録のボタンの説明（notice）にある。確かめ直すボタンは、説明の外にある
+    await expect(page.getByTestId("registration-notice")).toContainText("権限を確認できませんでした。確かめ直すと登録できます")
     await expect(page.getByTestId("registration-notice")).not.toContainText("権限を確かめ直す")
     await retry.getByRole("button", { name: "権限を確かめ直す" }).click()
     await expect(page.getByTestId("registration-submit")).not.toHaveAttribute("aria-disabled", "true")
