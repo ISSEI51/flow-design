@@ -1,0 +1,372 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Bell, ChevronsUpDown, House, LogOut, Settings, UserRound, Users } from "lucide-react"
+
+import { Avatar, AvatarFallback, getInitials } from "@/components/ui/avatar"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
+import { useAccess } from "@/patterns/access"
+import { AppShell, AppShellBody, AppShellHeader, AppShellMain } from "@/patterns/app-shell"
+import { useBrowseData } from "@/patterns/browse-data"
+import { SidebarNav, SidebarNavItem, type NavGroup } from "@/patterns/sidebar-nav"
+import type { SettingsAccess, SettingsLoad, SettingsNavigation, SettingsSearchEntry } from "@/pages/settings/settings-frame"
+
+import {
+  classifyReferenceError,
+  destination,
+  ReferenceRequestError,
+  referenceDataScopeKey,
+  referenceRoutes,
+  referenceScopeKey,
+  signInDestination,
+  type PermissionId,
+  type ReferenceDestination,
+  type ReferenceGrants,
+  type ReferenceRouteId,
+  type RequestScope,
+} from "../.."
+import { useAccessSignal, useDataSignal, type ReferenceLayoutContext, type ReferencePageContext } from "../../adapter"
+
+// Settings の個別のプレビューの接続（プレビュー専用。Registry には含めない）。
+// Registry の Page（registry/pages/settings/）に、模擬のバックエンド、ルーター、権限、カテゴリの一覧を渡す。
+// - カテゴリの一覧（3 つの設定の Page と、Administration の画面）は、どの Page でも同じ（同じ入口が異なる設定に移動しない）。
+// - App Shell（Sidebar の「設定」、アカウントメニュー）を layout に接続する。共有の App Shell の正式な接続は 08 が行う。
+
+export type SettingsCategory = "profile" | "notifications" | "organization" | "members" | "roles"
+
+const categoryRoutes: Record<SettingsCategory, ReferenceRouteId> = {
+  profile: "settings.profile",
+  notifications: "settings.notifications",
+  organization: "settings.organization",
+  members: "admin.members",
+  roles: "admin.roles",
+}
+const settingsRoutes = new Set<ReferenceRouteId>(["settings.profile", "settings.notifications", "settings.organization"])
+
+/** 画面の権限。認可の変更の知らせで取得し直す */
+export function useScreenAccess(context: ReferencePageContext, scope: RequestScope) {
+  const revision = useAccessSignal(scope.workspaceId)
+  return useAccess<PermissionId, string, ReferenceGrants>({
+    scopeKey: referenceScopeKey(scope),
+    revision,
+    fetcher: ({ signal }) => context.backend.api.access.get(scope, { signal }),
+  })
+}
+
+export type ScreenAccess = ReturnType<typeof useScreenAccess>
+
+/**
+ * 設定の取得。scopeKey（取得したデータのスコープ）が変わったら、前のスコープのデータを表示しない。
+ * 業務データの変更の知らせ（自分やほかの人の保存）では、同じスコープのまま取得し直す（表示中の入力を消さない）。
+ * keep：同じ画面のスコープ（利用者と組織）の中で、取得したデータのスコープだけが変わった場合（認可の版）に、
+ * 新しい取得が終わるまで、前の値で入力中のフォームを保つ。その間、Page には fresh が false と伝え、保護された値を表示させない。
+ */
+export function useSettingsData<T>({
+  scope,
+  dataScope,
+  fetcher,
+  enabled = true,
+  keep = false,
+}: {
+  scope: RequestScope
+  dataScope: string
+  fetcher: (signal: AbortSignal) => Promise<T>
+  enabled?: boolean
+  keep?: boolean
+}): { load: SettingsLoad<T>; fresh: boolean } {
+  const dataSignal = useDataSignal(scope.workspaceId)
+  const latest = useRef(fetcher)
+  useEffect(() => {
+    latest.current = fetcher
+  })
+  const data = useBrowseData<string, T>({
+    query: dataScope,
+    queryKey: dataScope,
+    scopeKey: dataScope,
+    enabled,
+    keepPreviousData: false,
+    // 権限の喪失とセッションの失効では、前のデータを表示し続けない（通信の失敗では、前のデータを残す）
+    discardOnError: (error) => {
+      const kind = classifyReferenceError(error)
+      return kind === "forbidden" || kind === "unauthenticated" || kind === "not-found"
+    },
+    fetcher: (_q, { signal }) => latest.current(signal),
+  })
+  const { reload } = data
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    reload()
+  }, [dataSignal, reload])
+  // 同じスコープの取得し直し（refreshing）の間も、前の値を表示し続ける（入力中のフォームを作り直さない）
+  const current = data.data !== undefined && data.dataKey === dataScope && (data.status === "ready" || data.status === "refreshing") ? data.data : undefined
+  // 同じ画面のスコープの、最後に取得できた値（認可の版が変わった間だけ使う）
+  const screenScope = referenceScopeKey(scope)
+  const [kept, setKept] = useState<{ scope: string; value: T } | null>(null)
+  useEffect(() => {
+    if (keep && current !== undefined) setKept({ scope: screenScope, value: current })
+  }, [keep, current, screenScope])
+  if (current !== undefined) return { load: { status: "ready", value: current }, fresh: true }
+  if (keep && kept && kept.scope === screenScope && data.status !== "error") return { load: { status: "ready", value: kept.value }, fresh: false }
+  if (data.status === "error") return { load: { status: "error", onRetry: reload }, fresh: true }
+  return { load: { status: "loading" }, fresh: true }
+}
+
+/** Page に渡す権限の状態。取得したデータが最新の認可のものでない間は、確認中として扱う（保護された値を表示せず、変更を送らない） */
+export function settingsAccessOf(access: ScreenAccess, fresh: boolean): SettingsAccess<PermissionId> {
+  if (fresh || !access.grants) return access
+  const refreshing = { status: "refreshing", grants: access.grants, error: null, verified: false } as const
+  return { ...refreshing, latest: () => refreshing }
+}
+
+/** 組織のデータの取得のスコープ（認可の版を含める） */
+export const orgDataScope = (scope: RequestScope, access: ScreenAccess) => referenceDataScopeKey({ ...scope, authzRevision: access.grants?.revision ?? "unverified" })
+
+/** 模擬のサーバーの拒否と例外の文（利用者に示せる文だけを使う） */
+export function describeReferenceError(error: unknown): string | undefined {
+  if (error instanceof ReferenceRequestError) return error.message
+  return undefined
+}
+
+const can = (access: ScreenAccess, permission: PermissionId) => (access.grants?.permissions as readonly string[] | undefined)?.includes(permission) ?? false
+
+/** カテゴリの一覧と、設定の検索の候補（閲覧の権限で絞る） */
+export function useSettingsNavigation(context: ReferencePageContext, scope: RequestScope, access: ScreenAccess, current: SettingsCategory, workspaceName: string, item?: string): SettingsNavigation {
+  const { router, session } = context
+  const recordScope = referenceScopeKey(scope)
+  const href = (category: SettingsCategory) => router.href(destination(categoryRoutes[category]))
+  const orgView = can(access, "settings.org.view")
+  const orgEdit = can(access, "settings.org.edit")
+  const groups = [
+    {
+      id: "personal",
+      label: `個人の設定（${session?.name ?? ""}）`,
+      items: [
+        { id: "profile", label: "プロフィール", href: href("profile"), description: "氏名、表示、パスワード" },
+        { id: "notifications", label: "通知", href: href("notifications"), description: "通知の種類と受け取り方、控える時間" },
+      ],
+    },
+    {
+      id: "organization",
+      label: `組織の設定（${workspaceName}）`,
+      items: [
+        ...(orgView ? [{ id: "organization", label: "組織", href: href("organization"), description: "組織の情報、組織の標準、ポリシー" }] : []),
+        ...(can(access, "members.view") ? [{ id: "members", label: "メンバー", href: href("members"), description: "メンバーの一覧と招待" }] : []),
+        ...(can(access, "roles.view") ? [{ id: "roles", label: "ロール", href: href("roles"), description: "ロールと権限" }] : []),
+      ],
+    },
+  ].filter((g) => g.items.length > 0)
+
+  const e = (id: string, label: string, categoryId: SettingsCategory, category: string, aliases: string[] = [], visible = true): SettingsSearchEntry => ({ id, label, categoryId, category, aliases, visible })
+  const search = [
+    e("profile-name", "氏名", "profile", "プロフィール", ["名前", "表示名"]),
+    e("profile-email", "メールアドレス", "profile", "プロフィール", ["メール"]),
+    e("language", "表示言語", "profile", "プロフィール", ["言語", "English", "英語"]),
+    e("density", "一覧の表示の密度", "profile", "プロフィール", ["行の高さ", "コンパクト"]),
+    e("startPage", "ログインの後に開く画面", "profile", "プロフィール", ["最初の画面", "ホーム"]),
+    e("password", "パスワード", "profile", "プロフィール", ["パスワードの変更"]),
+    e("business.email", "業務の通知（メール）", "notifications", "通知", ["メール", "担当", "契約"]),
+    e("job.in-app", "処理の完了の通知（アプリ内）", "notifications", "通知", ["取り込み", "ジョブ"]),
+    e("security.email", "セキュリティの通知（メール）", "notifications", "通知", ["セキュリティ"]),
+    e("business.push", "業務の通知（プッシュ通知）", "notifications", "通知", ["プッシュ", "Push"]),
+    e("digest", "メールを 1 日 1 回にまとめて受け取る", "notifications", "通知", ["ダイジェスト", "まとめ"]),
+    e("quiet-hours", "通知を控える時間", "notifications", "通知", ["おやすみ", "夜間", "ミュート"]),
+    e("org-name", "組織の名前", "organization", "組織", ["会社名", "ワークスペース"], orgView),
+    e("org-time-zone", "タイムゾーン", "organization", "組織", ["時差", "時刻"], orgView),
+    e("org-fiscal-year", "会計年度の開始月", "organization", "組織", ["期首", "年度"], orgView),
+    e("org-business-hours", "業務時間", "organization", "組織", ["営業時間"], orgView),
+    e("defaultLanguage", "組織の標準の表示言語", "organization", "組織", ["言語"], orgView),
+    e("notification-defaults", "通知の受け取り方の標準", "organization", "組織", ["通知"], orgView),
+    // セキュリティのポリシーは、変更の権限がある利用者にだけ示す（機密の設定）
+    e("requireMfa", "多要素認証を必須にする", "organization", "組織", ["MFA", "2段階認証", "二段階認証", "ポリシー"], orgEdit),
+    e("enforceSecurityEmail", "セキュリティの通知をメールで必ず送る", "organization", "組織", ["ポリシー", "メール"], orgEdit),
+  ]
+
+  const viewName = "settings-view"
+  const [initialView] = useState<"list" | "detail">(() => (router.entry.arrival === "pop" ? (router.records.read<"list" | "detail">(viewName, recordScope) ?? "detail") : "detail"))
+  const view = useRef(initialView)
+  return {
+    groups,
+    listHref: router.href(destination(categoryRoutes[current])),
+    initialView,
+    item,
+    onViewChange: (next) => {
+      view.current = next
+      router.records.write(viewName, recordScope, next)
+    },
+    search,
+    onNavigate: (categoryId, target) => {
+      const route = categoryRoutes[categoryId as SettingsCategory]
+      if (!route) return
+      const next: ReferenceDestination = settingsRoutes.has(route) && target ? ({ route, params: { item: target } } as ReferenceDestination) : destination(route as "settings.profile")
+      if (route === categoryRoutes[current]) {
+        // 同じ Page の中の項目の移動（設定の検索）：条件だけを変える（入力中の内容を残す）
+        router.replaceParams(next)
+        return
+      }
+      // 一覧から移った場合は、戻る操作で一覧に戻れるように、この履歴の項目に記録する
+      router.records.write(viewName, recordScope, view.current)
+      router.navigate(next)
+    },
+  }
+}
+
+// ---------------------------------------------------------------- App Shell（Sidebar の「設定」と、アカウントメニュー）
+
+const mainItems: { id: string; label: string; icon: typeof House; route: ReferenceRouteId }[] = [
+  { id: "home", label: "ダッシュボード", icon: House, route: "dashboard.strategic" },
+  { id: "customers", label: "顧客", icon: Users, route: "data.list" },
+]
+
+/** 個別のプレビューの layout：組織への所属が必要な画面を、Registry の App Shell で囲む */
+export function SettingsShellLayout(context: ReferenceLayoutContext) {
+  const { children, destination: shown, pageKey } = context
+  if (shown && referenceRoutes[shown.route].shell === "minimal") return <>{children}</>
+  return (
+    <AppShell>
+      {context.session && context.scope ? <SettingsSidebar {...context} /> : null}
+      <AppShellBody>
+        <AppShellHeader>
+          <SidebarTrigger className="-ml-2 md:hidden" />
+          <span className="truncate text-ui font-semibold">Flow Business</span>
+        </AppShellHeader>
+        <AppShellMain pageKey={pageKey} data-testid="settings-shell-main">
+          {children}
+        </AppShellMain>
+      </AppShellBody>
+    </AppShell>
+  )
+}
+
+function SettingsSidebar({ router, session, scope, setWorkspace, backend, destination: shown }: ReferenceLayoutContext) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  const [menuWorkspace, setMenuWorkspace] = useState(scope?.workspaceId ?? "")
+  useEffect(() => setMenuWorkspace(scope?.workspaceId ?? ""), [scope?.workspaceId])
+  const currentId = useMemo(() => {
+    if (!shown) return ""
+    if (shown.route.startsWith("settings.")) return "settings"
+    return mainItems.find((i) => i.route === shown.route)?.id ?? ""
+  }, [shown])
+  if (!session || !scope) return null
+  const go = (target: ReferenceDestination, options?: Parameters<typeof router.navigate>[1]) => {
+    if (isMobile) setOpenMobile(false)
+    router.navigate(target, options)
+  }
+  const groups: NavGroup[] = [{ items: mainItems.map((i) => ({ id: i.id, label: i.label, icon: i.icon, href: router.href(destination(i.route as "data.list")) })) }]
+  const workspaceName = session.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
+  const memberships = session.memberships.filter((m) => m.status === "active")
+  return (
+    <Sidebar collapsible="offcanvas">
+      <SidebarHeader>
+        <span className="flex min-h-11 items-center px-2 text-ui font-semibold">Flow Business</span>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarNav
+          groups={groups}
+          currentId={currentId}
+          onNavigate={(id, event) => {
+            event.preventDefault()
+            const item = mainItems.find((i) => i.id === id)
+            if (item) go(destination(item.route as "data.list"))
+          }}
+        />
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          {/* 「設定」は、設定の最初のカテゴリ（個人の設定のプロフィール）を開く。アカウントメニューの「プロフィール」と同じ移動先 */}
+          <SidebarNavItem
+            item={{ id: "settings", label: "設定", icon: Settings, href: router.href(destination("settings.profile")) }}
+            currentId={currentId}
+            onNavigate={(_id, event) => {
+              event.preventDefault()
+              go(destination("settings.profile"))
+            }}
+          />
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <SidebarMenuButton size="lg" render={<DropdownMenuTrigger />} data-testid="settings-account-menu">
+                <div className="flex shrink-0">
+                  <Avatar size="sm">
+                    <AvatarFallback className="bg-sidebar-accent text-sidebar-accent-foreground">{getInitials(session.name)}</AvatarFallback>
+                  </Avatar>
+                </div>
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate font-medium text-sidebar-foreground">{session.name}</span>
+                  <span className="truncate text-caption">{workspaceName}</span>
+                </span>
+                <ChevronsUpDown aria-hidden="true" className="ml-auto size-4!" />
+              </SidebarMenuButton>
+              <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={12} className="min-w-60">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>{session.email}</DropdownMenuLabel>
+                </DropdownMenuGroup>
+                {memberships.length > 1 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>組織</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={menuWorkspace}
+                        onValueChange={(v) => {
+                          const next = String(v)
+                          if (next === scope.workspaceId) return
+                          setMenuWorkspace(next)
+                          // 未保存の変更がある場合は、確認を通してから切り替える。やめた場合は、選択の表示を戻す
+                          setWorkspace(next, { onCancel: () => setMenuWorkspace(scope.workspaceId) })
+                        }}
+                      >
+                        {memberships.map((m) => (
+                          <DropdownMenuRadioItem key={m.workspaceId} value={m.workspaceId} closeOnClick>
+                            {m.workspaceName}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuGroup>
+                  </>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => go(destination("settings.profile"))} data-testid="settings-menu-profile">
+                  <UserRound />
+                  プロフィール
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => go(destination("settings.notifications"))} data-testid="settings-menu-notifications">
+                  <Bell />
+                  通知の設定
+                </DropdownMenuItem>
+                {/* 利用者の操作によるログアウト：未保存の変更を確かめてから、ログインの画面へ移り、ログアウトする */}
+                <DropdownMenuItem
+                  onClick={() => go(signInDestination(null, "signed-out"), { onNavigated: () => void backend.api.auth.signOut() })}
+                  data-testid="settings-menu-sign-out"
+                >
+                  <LogOut />
+                  ログアウト
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+    </Sidebar>
+  )
+}
+
+/** 検証用の表示：この個別のプレビューでの模擬の処理であることの注記 */
+export function MockNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-ui text-muted-foreground" data-testid="settings-mock-note">
+      {children}
+    </p>
+  )
+}

@@ -1,0 +1,386 @@
+import { useCallback, useMemo, useRef } from "react"
+
+import { NotificationSettings, type NotificationSettingsRecord } from "@/pages/settings/notification-settings"
+import { OrganizationSettings, type OrganizationRecord, type PolicyItem } from "@/pages/settings/organization-settings"
+import { ProfileSettings, type PasswordChange, type PreferenceItem } from "@/pages/settings/profile-settings"
+import { partialSaveResult, withVersion, type MaybeVersioned } from "@/patterns/setting-save"
+
+import {
+  createOperationId,
+  destination,
+  mandatoryNotifications,
+  notificationChannelLabels,
+  notificationChannels,
+  notificationTypeLabels,
+  notificationTypes,
+  passwordPolicy,
+  productNotificationDefaults,
+  referenceScopeKey,
+  rejectionError,
+  unwrap,
+  type NotificationSettings as NotificationSettingsData,
+  type NotificationSettingKey,
+  type OrganizationSettings as OrganizationSettingsData,
+  type ReferenceDestination,
+  type RequestScope,
+  type UserPreferences,
+  type WeekStartsOn,
+} from "../.."
+import { ReferencePreview, type ReferencePageContext } from "../../adapter"
+import { describeReferenceError, MockNote, orgDataScope, settingsAccessOf, SettingsShellLayout, useScreenAccess, useSettingsData, useSettingsNavigation } from "./settings-connect"
+
+// Settings の 3 つの Page の個別のプレビュー（#/pages-profile-settings、#/pages-organization-settings、#/pages-notification-settings）。
+// 3 つの設定の route を同じ枠に接続する（カテゴリの間を移動できる）。ほかのグループの route は、枠の検証用の表示になる。
+// Registry の Page に、模擬のバックエンド（backend.api.settings、auth、access）と、ルーターを、データとコールバックとして渡す。
+
+const settingsRoutes = {
+  "settings.profile": (context: ReferencePageContext<"settings.profile">) => context.scope && <ProfileScreen {...context} scope={context.scope} />,
+  "settings.organization": (context: ReferencePageContext<"settings.organization">) => context.scope && <OrganizationScreen {...context} scope={context.scope} />,
+  "settings.notifications": (context: ReferencePageContext<"settings.notifications">) => context.scope && <NotificationScreen {...context} scope={context.scope} />,
+}
+
+function SettingsPreview({ base, initial }: { base: string; initial: ReferenceDestination }) {
+  return <ReferencePreview base={base} initial={initial} main={false} layout={SettingsShellLayout} routes={settingsRoutes} />
+}
+
+export const ProfileSettingsPreview = () => <SettingsPreview base="pages-profile-settings" initial={destination("settings.profile")} />
+export const OrganizationSettingsPreview = () => <SettingsPreview base="pages-organization-settings" initial={destination("settings.organization")} />
+export const NotificationSettingsPreview = () => <SettingsPreview base="pages-notification-settings" initial={destination("settings.notifications")} />
+
+const workspaceNameOf = (context: ReferencePageContext, scope: RequestScope) => context.session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
+
+// ---------------------------------------------------------------- Profile Settings
+
+const preferenceItems: PreferenceItem[] = [
+  { key: "language", label: "表示言語", description: "画面の言葉に使います。", options: [{ value: "ja", label: "日本語" }, { value: "en", label: "English" }] },
+  { key: "density", label: "一覧の表示の密度", description: "顧客やメンバーの一覧の行の高さです。", options: [{ value: "standard", label: "標準" }, { value: "compact", label: "コンパクト" }] },
+  {
+    key: "startPage",
+    label: "ログインの後に開く画面",
+    options: [
+      { value: "dashboard.strategic", label: "経営の指標" },
+      { value: "dashboard.operational", label: "業務の状況" },
+      { value: "data.list", label: "顧客の一覧" },
+    ],
+  },
+]
+
+function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { scope: RequestScope }) {
+  const { backend, scope, params, session } = context
+  const settings = backend.api.settings
+  const userId = scope.userId
+  const access = useScreenAccess(context, scope)
+  const workspaceName = workspaceNameOf(context, scope)
+  const navigation = useSettingsNavigation(context, scope, access, "profile", workspaceName, params.item)
+  const profile = useSettingsData({
+    scope,
+    dataScope: `profile:${userId}`,
+    fetcher: (signal) => settings.getProfile({ userId }, { signal }).then((p) => ({ name: p.name, email: p.email, version: p.version })),
+  })
+  const preferences = useSettingsData({
+    scope,
+    dataScope: `preferences:${userId}`,
+    fetcher: (signal) => settings.getPreferences({ userId }, { signal }),
+  })
+
+  // パスワードの変更：結果が不明の要求の operationId と、送った内容を、照会するまで保持する（照会の後に別の内容を送る場合は、新しい ID）
+  const pending = useRef<{ operationId: string; newPassword: string } | null>(null)
+  const password: PasswordChange = useMemo(
+    () => ({
+      requirements: passwordPolicy,
+      change: async ({ currentPassword, newPassword }) => {
+        // 重要な操作の前に、本人であることを確かめる（セッションは変わらない）。届かなかった場合は、変更を送っていない
+        let reauth
+        try {
+          reauth = await backend.api.auth.reauthenticate({ userId, password: currentPassword })
+        } catch {
+          return { status: "failed", message: "本人の確認ができませんでした。通信の状態を確かめて、もう一度お試しください。" }
+        }
+        if (reauth.status === "invalid-credentials") return { status: "invalid-current" }
+        if (reauth.status === "rate-limited") return { status: "failed", message: "確認の回数が上限に達しました。しばらくしてから、もう一度お試しください。" }
+        const operationId = pending.current && pending.current.newPassword === newPassword ? pending.current.operationId : createOperationId()
+        pending.current = { operationId, newPassword }
+        try {
+          const result = await backend.api.auth.changePassword({ userId, newPassword }, { operationId })
+          pending.current = null
+          if (result.outcome === "succeeded") return { status: "changed" }
+          if (result.reason === "invalid") return { status: "invalid", message: result.message }
+          return { status: "failed", message: result.message }
+        } catch {
+          // 応答が届かなかった。処理されたかはわからない（operationId を保持して、照会する）
+          return { status: "unknown" }
+        }
+      },
+      verify: async () => {
+        const op = pending.current
+        if (!op) return { status: "not-applied" }
+        try {
+          const status = await backend.api.operations.status({ userId }, op.operationId)
+          if (status.state === "applied") {
+            pending.current = null
+            return { status: "changed" }
+          }
+          if (status.state === "rejected") {
+            pending.current = null
+            return { status: "rejected", message: status.result && status.result.outcome === "rejected" ? status.result.message : "" }
+          }
+          // 届いていない：同じ内容なら、同じ operationId で送り直せる（pending を残す）
+          return { status: "not-applied" }
+        } catch {
+          return { status: "unknown" }
+        }
+      },
+    }),
+    [backend, userId]
+  )
+
+  return (
+    <ProfileSettings
+      navigation={navigation}
+      context={`${session?.name ?? ""}・${workspaceName}`}
+      userName={session?.name ?? ""}
+      scopeKey={userId}
+      profile={profile.load}
+      saveProfile={async (values, { ifMatch }) => {
+        const result = unwrap(await settings.updateProfile({ userId, expectedVersion: Number(ifMatch ?? 0), values }, { operationId: createOperationId() }))
+        return withVersion({ name: result.name }, result.version)
+      }}
+      verifyProfile={async ({ signal }) => {
+        const p = await settings.getProfile({ userId }, { signal })
+        return withVersion({ name: p.name }, p.version)
+      }}
+      nameMaxLength={50}
+      preferenceItems={preferenceItems}
+      preferences={preferences.load as never}
+      savePreference={async (key, value, { ifMatch }) => {
+        const result = unwrap(
+          await settings.setPreference({ userId, key: key as keyof UserPreferences, value: value as never, ifMatch: ifMatch === undefined ? undefined : Number(ifMatch) }, { operationId: createOperationId() })
+        )
+        return withVersion(String(result.value), result.version)
+      }}
+      verifyPreference={async (key, { signal }) => {
+        const p = await settings.getPreferences({ userId }, { signal })
+        const k = key as keyof UserPreferences
+        return withVersion(String(p.values[k]), p.versions[k])
+      }}
+      password={password}
+      describeError={describeReferenceError}
+    />
+  )
+}
+
+// ---------------------------------------------------------------- Organization Settings
+
+const timeZoneOptions = [
+  { value: "Asia/Tokyo", label: "日本（東京）" },
+  { value: "Asia/Singapore", label: "シンガポール" },
+  { value: "Europe/London", label: "イギリス（ロンドン）" },
+  { value: "America/Los_Angeles", label: "アメリカ（ロサンゼルス）" },
+]
+const standardItems: PreferenceItem[] = [
+  { key: "defaultLanguage", label: "標準の表示言語", options: [{ value: "ja", label: "日本語" }, { value: "en", label: "English" }] },
+]
+const policyItems: PolicyItem[] = [
+  {
+    key: "requireMfa",
+    label: "多要素認証を必須にする",
+    description: "すべてのメンバーが、ログインのときに確認コードを入力します。",
+    enableConfirm: {
+      title: "多要素認証を必須にしますか？",
+      description: "すべてのメンバーが、次のログインから確認コードの入力を求められます。多要素認証を設定していないメンバーは、設定するまで業務の画面を使えません。",
+      confirmLabel: "必須にする",
+    },
+  },
+  { key: "enforceSecurityEmail", label: "セキュリティの通知をメールで必ず送る", description: "メンバーは、セキュリティの通知のメールを個人の設定で止められなくなります。" },
+]
+const notificationTypeItems = notificationTypes.map((id) => ({ id, label: notificationTypeLabels[id] }))
+const notificationChannelItems = notificationChannels.map((id) => ({ id, label: notificationChannelLabels[id] }))
+const mandatoryMap = Object.fromEntries(mandatoryNotifications.map((m) => [m.key, m.reason]))
+const policyLocks = [{ key: "security.email", policy: "enforceSecurityEmail", reason: "組織のポリシーで、セキュリティの通知はメールで必ず届きます" }]
+
+function toOrganizationRecord(o: OrganizationSettingsData): OrganizationRecord {
+  const { defaultLanguage, requireMfa, enforceSecurityEmail } = o.policies.values
+  const keys = notificationTypes.flatMap((t) => notificationChannels.map((c) => `${t}.${c}` as NotificationSettingKey))
+  return {
+    basics: o.basics,
+    version: o.version,
+    standards: { values: { defaultLanguage }, versions: { defaultLanguage: o.policies.versions.defaultLanguage } },
+    policies: { values: { requireMfa, enforceSecurityEmail }, versions: { requireMfa: o.policies.versions.requireMfa, enforceSecurityEmail: o.policies.versions.enforceSecurityEmail } },
+    notificationDefaults: {
+      values: Object.fromEntries(keys.map((k) => [k, o.notificationDefaults[k] ?? null])),
+      versions: Object.fromEntries(keys.map((k) => [k, o.notificationDefaultVersions[k] ?? 0])),
+    },
+    productNotificationDefaults: productNotificationDefaults,
+  }
+}
+
+function OrganizationScreen(context: ReferencePageContext<"settings.organization"> & { scope: RequestScope }) {
+  const { backend, scope, params, session } = context
+  const settings = backend.api.settings
+  const access = useScreenAccess(context, scope)
+  const canView = (access.grants?.permissions as readonly string[] | undefined)?.includes("settings.org.view") ?? false
+  const organization = useSettingsData({
+    scope,
+    dataScope: orgDataScope(scope, access),
+    enabled: access.grants !== null && canView,
+    keep: true,
+    fetcher: (signal) => settings.getOrganization(scope, { signal }).then(toOrganizationRecord),
+  })
+  // 組織の名前は、保存した組織の設定を正とする（保存の後、カテゴリの一覧と見出しの名前を更新する）
+  const workspaceName = organization.load.status === "ready" ? organization.load.value.basics.name : workspaceNameOf(context, scope)
+  const navigation = useSettingsNavigation(context, scope, access, "organization", workspaceName, params.item)
+  const ifMatch = (v: unknown) => (v === undefined ? undefined : Number(v))
+  const verifyOrg = useCallback((signal: AbortSignal) => settings.getOrganization(scope, { signal }).then(toOrganizationRecord), [settings, scope])
+  return (
+    <OrganizationSettings
+      navigation={navigation}
+      context={`${session?.name ?? ""}・${workspaceName}`}
+      workspaceName={workspaceName}
+      scopeKey={referenceScopeKey(scope)}
+      access={settingsAccessOf(access, organization.fresh)}
+      viewPermissions={["settings.org.view"]}
+      editPermissions={["settings.org.edit"]}
+      organization={organization.load}
+      timeZoneOptions={timeZoneOptions}
+      standardItems={standardItems}
+      policyItems={policyItems}
+      notificationTypes={notificationTypeItems}
+      notificationChannels={notificationChannelItems}
+      mandatoryNotifications={mandatoryMap}
+      policyNotificationLocks={policyLocks}
+      saveBasics={async (values, { ifMatch: version }) => {
+        const result = unwrap(await settings.updateOrganization(scope, { expectedVersion: Number(version ?? 0), values: { ...values, weekStartsOn: values.weekStartsOn as WeekStartsOn } }, { operationId: createOperationId() }))
+        return withVersion(result.basics, result.version)
+      }}
+      verifyBasics={async ({ signal }) => {
+        const o = await verifyOrg(signal)
+        return withVersion(o.basics, o.version)
+      }}
+      saveStandard={async (key, value, context) => {
+        const result = unwrap(await settings.setPolicy(scope, { key: key as "defaultLanguage", value: value as "ja", ifMatch: ifMatch(context.ifMatch) }, { operationId: createOperationId() }))
+        return withVersion(String(result.value), result.version)
+      }}
+      verifyStandard={async (key, { signal }) => {
+        const o = await verifyOrg(signal)
+        return withVersion(o.standards.values[key], o.standards.versions[key])
+      }}
+      savePolicy={async (key, value, context) => {
+        const result = unwrap(await settings.setPolicy(scope, { key: key as "requireMfa", value, ifMatch: ifMatch(context.ifMatch) }, { operationId: createOperationId() }))
+        return withVersion(Boolean(result.value), result.version)
+      }}
+      verifyPolicy={async (key, { signal }) => {
+        const o = await verifyOrg(signal)
+        return withVersion(o.policies.values[key], o.policies.versions[key])
+      }}
+      saveNotificationDefault={async (key, value, context) => {
+        const result = unwrap(await settings.setNotificationDefault(scope, { key: key as NotificationSettingKey, value, ifMatch: ifMatch(context.ifMatch) ?? 0 }, { operationId: createOperationId() }))
+        return withVersion(result.value, result.version)
+      }}
+      verifyNotificationDefault={async (key, { signal }) => {
+        const o = await verifyOrg(signal)
+        return withVersion(o.notificationDefaults.values[key] ?? null, o.notificationDefaults.versions[key] ?? 0)
+      }}
+      onPermissionDenied={access.reload}
+      describeError={describeReferenceError}
+    />
+  )
+}
+
+// ---------------------------------------------------------------- Notification Settings
+
+const typeDescriptions: Record<string, string> = {
+  business: "担当している顧客の担当の変更、契約の登録と解約",
+  job: "顧客の取り込みが終わったとき",
+  security: "ロールの変更、パスワードの変更",
+  system: "メンテナンスと障害",
+  product: "新しい機能のお知らせ",
+}
+const deliveryTypes = notificationTypes.map((id) => ({ id, label: notificationTypeLabels[id], description: typeDescriptions[id] }))
+const deliveryChannels = notificationChannels.map((id) => ({ id, label: notificationChannelLabels[id], requiresDevicePermission: id === "push" }))
+
+function toNotificationRecord(n: NotificationSettingsData): NotificationSettingsRecord {
+  return {
+    cells: Object.fromEntries(
+      n.channels.map((c) => [
+        c.key,
+        {
+          user: c.user,
+          standard: c.organizationDefault ?? c.productDefault,
+          standardSource: c.organizationDefault !== undefined ? "organization" : "product",
+          enforced: c.enforced !== undefined ? { value: c.enforced, reason: c.enforcedReason ?? "" } : null,
+          version: c.version,
+        },
+      ])
+    ),
+    schedule: { digest: n.digest === "daily", quietHours: n.quietHours },
+    scheduleVersion: n.scheduleVersion,
+    timeZone: n.timeZone,
+    timeZoneLabel: timeZoneOptions.find((o) => o.value === n.timeZone)?.label,
+  }
+}
+
+function NotificationScreen(context: ReferencePageContext<"settings.notifications"> & { scope: RequestScope }) {
+  const { backend, scope, params, session } = context
+  const settings = backend.api.settings
+  const access = useScreenAccess(context, scope)
+  const workspaceName = workspaceNameOf(context, scope)
+  const navigation = useSettingsNavigation(context, scope, access, "notifications", workspaceName, params.item)
+  const data = useSettingsData({
+    scope,
+    dataScope: `notifications:${referenceScopeKey(scope)}`,
+    fetcher: (signal) => settings.getNotifications(scope, { signal }).then(toNotificationRecord),
+  })
+  const fetchCell = async (key: string, signal?: AbortSignal) => {
+    const n = await settings.getNotifications(scope, { signal })
+    const c = n.channels.find((x) => x.key === key)
+    return withVersion(c?.user ?? null, c?.version ?? 0)
+  }
+  return (
+    <NotificationSettings
+      navigation={navigation}
+      context={`${session?.name ?? ""}・${workspaceName}`}
+      userName={session?.name ?? ""}
+      workspaceName={workspaceName}
+      scopeKey={referenceScopeKey(scope)}
+      types={deliveryTypes}
+      channels={deliveryChannels}
+      settings={data.load}
+      saveChannel={async (key, value, { ifMatch }) => {
+        const state = unwrap(await settings.setNotificationChannel(scope, { key: key as NotificationSettingKey, value, ifMatch: Number(ifMatch ?? 0) }, { operationId: createOperationId() }))
+        return withVersion(state.user ?? null, state.version)
+      }}
+      verifyChannel={(key, { signal }) => fetchCell(key, signal)}
+      saveChannels={async (values, { ifMatch }) => {
+        const changes = Object.keys(values).map((key) => ({ key: key as NotificationSettingKey, value: values[key] ?? null, ifMatch: Number(ifMatch[key] ?? 0) }))
+        const result = await settings.setNotificationChannels(scope, { changes }, { operationId: createOperationId() })
+        if (result.outcome === "rejected") throw rejectionError(result)
+        // 応答は項目ごとの結果だけを持つ。保存された項目の値と版は、取得し直して確かめる（応答にない項目は、結果が不明になる）
+        const current = await settings.getNotifications(scope)
+        const saved: Record<string, MaybeVersioned<boolean | null>> = {}
+        const errors: Record<string, unknown> = {}
+        for (const item of result.items) {
+          if (item.outcome === "succeeded") {
+            const c = current.channels.find((x) => x.key === item.id)
+            if (c) saved[item.id] = withVersion(c.user ?? null, c.version)
+          } else if (item.outcome === "failed") {
+            errors[item.id] = rejectionError({ outcome: "rejected", operationId: null, reason: (item.reason ?? "failed") as never, code: item.code ?? null, message: item.message ?? "保存できませんでした" })
+          }
+        }
+        return partialSaveResult<Record<string, boolean | null>>(saved, errors)
+      }}
+      saveSchedule={async (values, { ifMatch }) => {
+        const result = unwrap(
+          await settings.updateNotificationSchedule(scope, { expectedVersion: Number(ifMatch ?? 0), values: { digest: values.digest ? "daily" : "off", quietHours: values.quietHours } }, { operationId: createOperationId() })
+        )
+        return withVersion({ digest: result.digest === "daily", quietHours: result.quietHours }, result.scheduleVersion)
+      }}
+      verifySchedule={async ({ signal }) => {
+        const n = await settings.getNotifications(scope, { signal })
+        return withVersion({ digest: n.digest === "daily", quietHours: n.quietHours }, n.scheduleVersion)
+      }}
+      devicePermission="default"
+      deliveryNote={<MockNote>検証用の表示：この画面の設定は模擬の処理です。メールとプッシュ通知は送信しません。端末の通知の許可も求めません。</MockNote>}
+      describeError={describeReferenceError}
+    />
+  )
+}

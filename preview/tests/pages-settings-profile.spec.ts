@@ -1,0 +1,258 @@
+import { expect, test, type Page } from "@playwright/test"
+
+import { collectPageErrors } from "./page-errors"
+import { control, openProfile } from "./pages-settings-helpers"
+
+// Profile Settings（#/pages-profile-settings）の検品。保存の単位（氏名：明示的な保存、表示：項目ごとの即時保存、
+// パスワード：1 回だけの操作）ごとに、成功、確定した失敗、結果の不明、競合、古い応答、複数の未保存の単位を確かめる。
+// 応答の順序は、模擬のバックエンドの保留と解放で決める（固定の時間で待たない）。
+
+collectPageErrors(test)
+
+const user = (page: Page) => page.evaluate(() => window.__fdReference!.control.data().users.find((u) => u.id === "usr_sato")!)
+const prefs = (page: Page) => page.evaluate(() => window.__fdReference!.control.data().preferences["usr_sato"])
+
+async function choose(page: Page, key: string, option: string) {
+  await page.getByTestId(`preference-${key}`).click()
+  await page.getByRole("option", { name: option, exact: true }).click()
+}
+
+test.describe("profile: explicit save of the name", { tag: "@webkit" }, () => {
+  test("saves only when changed, shows the unsaved state, and normalizes the value", async ({ page }) => {
+    await openProfile(page)
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-blocked")).toHaveText("変更がないため、保存していません。")
+    expect(await control(page).requests("settings.profile.update")).toBe(0)
+
+    await page.getByTestId("profile-name").fill("  佐藤 はなこ  ")
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "dirty")
+    await expect(page.getByTestId("profile-blocked")).toHaveText("")
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "saved")
+    // サーバーが前後の空白を取り除いた値を表示する
+    await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 はなこ")
+    expect((await user(page)).name).toBe("佐藤 はなこ")
+    expect((await user(page)).version).toBe(2)
+  })
+
+  test("a definite failure keeps the input; a retry saves it", async ({ page }) => {
+    await openProfile(page)
+    await control(page).failNext("settings.profile.update", "rejected")
+    await page.getByTestId("profile-name").fill("佐藤 花")
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "failed")
+    await expect(page.getByTestId("profile-status")).toContainText("入力した内容は残っています")
+    await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花")
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "saved")
+    expect((await user(page)).name).toBe("佐藤 花")
+  })
+
+  test("server validation is shown as invalid and keeps the input", async ({ page }) => {
+    await openProfile(page)
+    await page.getByTestId("profile-name").fill("   ")
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "invalid")
+    await expect(page.getByTestId("profile-status")).toContainText("氏名を入力してください。")
+    expect((await user(page)).name).toBe("佐藤 花子")
+  })
+
+  test("a name longer than the limit is not sent", async ({ page }) => {
+    await openProfile(page)
+    await page.getByTestId("profile-name").fill("あ".repeat(51))
+    await expect(page.getByText("氏名は 50 文字以内で入力してください（51 文字）")).toBeVisible()
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-blocked")).toHaveText("氏名は 50 文字以内で入力してください。")
+    expect(await control(page).requests("settings.profile.update")).toBe(0)
+  })
+
+  test("an unknown result blocks another save and discard until verified", async ({ page }) => {
+    await openProfile(page)
+    // サーバーでは処理されたが、応答が届かない
+    await control(page).failNext("settings.profile.update", "network-after")
+    await page.getByTestId("profile-name").fill("佐藤 花子（営業）")
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "unknown")
+    await expect(page.getByTestId("profile-discard")).toBeDisabled()
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-blocked")).toContainText("前の保存の結果を確認するまで")
+    expect(await control(page).requests("settings.profile.update")).toBe(1)
+    await page.getByTestId("profile-status").getByRole("button", { name: "保存されたかを確認" }).click()
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "saved")
+    expect(await control(page).requests("settings.profile.update")).toBe(1)
+  })
+
+  test("a change made elsewhere is a conflict; verify shows the server value and keeps the input", async ({ page }) => {
+    await openProfile(page)
+    // ほかの場所（別のタブ）での変更
+    await page.evaluate(async () => {
+      const b = window.__fdReference!
+      await b.api.settings.updateProfile({ userId: "usr_sato", expectedVersion: 1, values: { name: "佐藤 花子（別のタブ）" } }, { operationId: "op-other-tab" })
+    })
+    await page.getByTestId("profile-name").fill("佐藤 はな")
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "conflict")
+    await page.getByTestId("profile-status").getByRole("button", { name: "保存されたかを確認" }).click()
+    await expect(page.getByTestId("profile-status")).toContainText("保存されていませんでした。入力した内容は残っています。")
+    await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 はな")
+    // 確認の後は、新しい版で保存できる
+    await page.getByTestId("profile-save").click()
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "saved")
+    expect((await user(page)).name).toBe("佐藤 はな")
+  })
+})
+
+test.describe("profile: instant save of the display preferences", { tag: "@webkit" }, () => {
+  test("saves one item at a time; the result is announced and shown near the item", async ({ page }) => {
+    await openProfile(page)
+    await choose(page, "density", "コンパクト")
+    await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "saved")
+    await expect(page.getByTestId("preferences-live")).toHaveText("一覧の表示の密度を保存しました")
+    expect((await prefs(page)).values.density).toBe("compact")
+    expect(await control(page).requests("settings.preferences.set")).toBe(1)
+    expect(await control(page).requests("settings.profile.update")).toBe(0)
+  })
+
+  test("consecutive changes of the same item are serialized; the last choice is the server value", async ({ page }) => {
+    await openProfile(page)
+    await control(page).hold("settings.preferences.set")
+    await choose(page, "startPage", "業務の状況")
+    await expect.poll(() => control(page).held("settings.preferences.set")).toBe(1)
+    await choose(page, "startPage", "顧客の一覧")
+    // 版の照合：前の要求の結果を待つ間は、次の要求を送らない
+    expect(await control(page).held("settings.preferences.set")).toBe(1)
+    await control(page).release({ kind: "settings.preferences.set" })
+    await expect.poll(() => control(page).held("settings.preferences.set")).toBe(1)
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "settings.preferences.set" })
+    await expect(page.getByTestId("preference-startPage-status")).toHaveAttribute("data-state", "saved")
+    await expect(page.getByTestId("preference-startPage")).toContainText("顧客の一覧")
+    expect((await prefs(page)).values.startPage).toBe("data.list")
+  })
+
+  test("a definite failure returns to the server value", async ({ page }) => {
+    await openProfile(page)
+    await control(page).setKeyOutcome("density", "failed")
+    await choose(page, "density", "コンパクト")
+    await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "failed")
+    await expect(page.getByTestId("preference-density-status")).toContainText("元の設定に戻しました")
+    await expect(page.getByTestId("preference-density")).toContainText("標準")
+  })
+
+  test("an unknown result is not reverted and is verified by fetching; other items and units stay usable", async ({ page }) => {
+    await openProfile(page)
+    await control(page).failNext("settings.preferences.set", "network-before")
+    await choose(page, "language", "English")
+    await expect(page.getByTestId("preference-language-status")).toHaveAttribute("data-state", "unknown")
+    // 戻さない（サーバーで保存されている場合がある）
+    await expect(page.getByTestId("preference-language")).toContainText("English")
+    await choose(page, "density", "コンパクト")
+    await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "saved")
+    await page.getByTestId("preference-language-status").getByRole("button", { name: "保存されたかを確認" }).click()
+    await expect(page.getByTestId("preference-language-status")).toContainText("保存されていませんでした")
+    await expect(page.getByTestId("preference-language")).toContainText("日本語")
+  })
+
+  test("after an unknown result that was applied, the next change is checked by version and reported as a conflict", async ({ page }) => {
+    await openProfile(page)
+    // サーバーでは保存されたが、応答が届かない。次の変更は、最後に確認できた版で送られ、サーバーが競合として拒否する
+    await control(page).failNext("settings.preferences.set", "network-after")
+    await choose(page, "density", "コンパクト")
+    await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "unknown")
+    await choose(page, "density", "標準")
+    await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "conflict")
+    expect((await prefs(page)).values.density).toBe("compact")
+    await page.getByTestId("preference-density-status").getByRole("button", { name: "保存されたかを確認" }).click()
+    await expect(page.getByTestId("preference-density")).toContainText("コンパクト")
+  })
+
+  test("saving one unit keeps the unsaved input of another unit", async ({ page }) => {
+    await openProfile(page)
+    await page.getByTestId("profile-name").fill("佐藤 花子（入力中）")
+    await choose(page, "density", "コンパクト")
+    await expect(page.getByTestId("preference-density-status")).toHaveAttribute("data-state", "saved")
+    await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花子（入力中）")
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "dirty")
+  })
+})
+
+test.describe("profile: password change", { tag: "@webkit" }, () => {
+  async function fill(page: Page, current: string, next: string) {
+    await page.getByTestId("password-open").click()
+    await page.getByTestId("password-current").fill(current)
+    await page.getByTestId("password-new").fill(next)
+  }
+
+  test("checks the current password and the requirements, then changes it and creates a security notification", async ({ page }) => {
+    await openProfile(page)
+    const before = await page.evaluate(() => window.__fdReference!.control.data().notifications.filter((n) => n.userId === "usr_sato" && n.type === "security").length)
+    await fill(page, "wrong-password", "short")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByText(/新しいパスワードの要件を満たしていません/)).toBeVisible()
+    expect(await control(page).requests("auth.change-password")).toBe(0)
+    await page.getByTestId("password-new").fill("NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByText("現在のパスワードが正しくありません")).toBeVisible()
+    expect(await control(page).requests("auth.change-password")).toBe(0)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await page.getByTestId("password-current").fill(demo)
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-dialog")).toBeHidden()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    // フォーカスは、開いたボタンに戻る
+    await expect(page.getByTestId("password-open")).toBeFocused()
+    const after = await page.evaluate(() => window.__fdReference!.control.data().notifications.filter((n) => n.userId === "usr_sato" && n.type === "security").length)
+    expect(after).toBeGreaterThan(before)
+    // 要求の記録に、パスワードを残さない
+    const recorded = await page.evaluate(() => JSON.stringify(window.__fdReference!.control.requests()))
+    expect(recorded).not.toContain("NewPassword2026")
+  })
+
+  test("an unknown result is verified with the same operation, never resent; the button is not offered while unknown", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).failNext("auth.change-password", "network-after")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-unknown")).toBeVisible()
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-blocked")).toContainText("前の変更の結果を確認するまで")
+    expect(await control(page).requests("auth.change-password")).toBe(1)
+    // 閉じても、結果が不明な間は「パスワードを変更」を置かず、照会の操作を置く
+    await page.keyboard.press("Escape")
+    await expect(page.getByTestId("password-dialog")).toBeHidden()
+    await expect(page.getByTestId("password-open")).toHaveCount(0)
+    await expect(page.getByTestId("password-status")).toContainText("確認できませんでした")
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    expect(await control(page).requests("auth.change-password")).toBe(1)
+  })
+
+  test("a request that did not arrive can be sent again with the same operation id", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).failNext("auth.change-password", "network-before")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-unknown")).toBeVisible()
+    await page.getByTestId("password-verify").click()
+    await expect(page.getByTestId("password-error")).toContainText("変更されていませんでした。もう一度変更できます。")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    const ops = await page.evaluate(() => window.__fdReference!.control.requests("auth.change-password").map((r) => r.operationId))
+    expect(ops).toHaveLength(2)
+    expect(ops[0]).toBe(ops[1])
+  })
+
+  test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {
+    await openProfile(page)
+    await fill(page, "abc", "def")
+    await page.getByTestId("password-cancel").click()
+    await expect(page.getByRole("alertdialog")).toBeVisible()
+    await page.getByRole("button", { name: "変更を破棄" }).click()
+    await expect(page.getByTestId("password-dialog")).toBeHidden()
+    await page.getByTestId("password-open").click()
+    await expect(page.getByTestId("password-current")).toHaveValue("")
+    await expect(page.getByTestId("password-new")).toHaveValue("")
+  })
+})
