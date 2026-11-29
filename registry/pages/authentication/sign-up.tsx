@@ -9,12 +9,17 @@ import { Field, FieldError, FieldGroup, FieldItem, FieldLabel } from "@/componen
 import { Input } from "@/components/ui/input"
 import { MinimalShell } from "@/patterns/app-shell"
 import { AuthFormError, AuthStatus, type AuthFormErrorValue } from "@/patterns/auth-feedback"
-import { checkPasswordInput, checkVerificationCode, type PasswordRequirement } from "@/patterns/auth-flow"
+import { checkPasswordInput, type PasswordRequirement } from "@/patterns/auth-flow"
 import { AuthLayout, type AuthLayoutVariant } from "@/patterns/auth-layout"
 import { VerificationCodeInput } from "@/patterns/verification-code-input"
 
 import {
+  codeErrorOf,
+  codeFormatText,
+  defaultCodePolicy,
   EmailField,
+  type CodePolicy,
+  type ResendOutcome,
   emailErrorOf,
   focusIfIdle,
   formatWait,
@@ -26,7 +31,6 @@ import {
   useBlurAnnouncer,
   useSecondsUntil,
 } from "./auth-page-parts"
-import type { CodePolicy, ResendOutcome } from "./sign-in"
 
 // Flow Design Pages / Sign Up（Authentication & Onboarding）
 // アカウントを作成する。招待のリンクから開いた場合は、招待された組織に参加する（組織の作成を求めない）。
@@ -76,8 +80,8 @@ export type VerifyEmailOutcome =
 /** ログイン済みの利用者の、招待の参加の結果 */
 export type AcceptInvitationOutcome = { status: "joined" } | { status: "rejected"; reason: InvitationProblem | "already-member" }
 
-/** 参加の結果が不明な場合の照会の結果。not-applied：処理されていない（もう一度参加できる） */
-export type AcceptConfirmation = "applied" | "not-applied" | "rejected"
+/** 参加の結果が不明な場合の照会の結果。not-applied：処理されていない（同じ要求を、もう一度送れる）。rejected：拒否されていた（理由） */
+export type AcceptConfirmation = { state: "applied" } | { state: "not-applied" } | { state: "rejected"; reason: InvitationProblem | "already-member" }
 
 export type SignUpPageProps = {
   logo: React.ReactNode
@@ -105,7 +109,10 @@ export type SignUpPageProps = {
   onSignUp: (input: SignUpInput, context: { signal: AbortSignal }) => Promise<SignUpOutcome>
   onVerifyEmail: (input: { email: string; code: string }, context: { signal: AbortSignal }) => Promise<VerifyEmailOutcome>
   onResendVerification: (input: { email: string }, context: { signal: AbortSignal }) => Promise<ResendOutcome>
-  /** ログイン済みの利用者が、招待された組織に参加する。例外は、結果が不明として扱う */
+  /**
+   * ログイン済みの利用者が、招待された組織に参加する。例外は、結果が不明として扱う。
+   * 結果が不明の後の照会（onConfirmAcceptance）と組で渡す（片方だけでは、参加の操作を示さない）
+   */
   onAcceptInvitation?: (context: { signal: AbortSignal }) => Promise<AcceptInvitationOutcome>
   /** 参加の結果が不明な場合に、同じ要求の結果を照会する（再送信しない） */
   onConfirmAcceptance?: (context: { signal: AbortSignal }) => Promise<AcceptConfirmation>
@@ -130,10 +137,22 @@ const invitationCopy: Record<InvitationProblem, { title: string; description: st
   "email-mismatch": { title: "このメールアドレスのアカウントがすでにあります", description: "ログインしてから、招待のリンクをもう一度開くと、組織に参加できます。" },
 }
 
+/** ログイン済みの利用者の参加が拒否された理由（ログインを促す文にしない） */
+const acceptCopy: Record<InvitationProblem | "already-member", { title: string; description: string }> = {
+  "already-member": { title: "すでに、この組織に所属しています", description: "続けると、組織を利用できます。" },
+  accepted: { title: "この招待は、すでに使われています", description: "参加済みの場合は、続けると組織を利用できます。" },
+  expired: invitationCopy.expired,
+  revoked: invitationCopy.revoked,
+  "not-found": { title: "この招待は見つかりませんでした", description: "届いたメールのリンクを、もう一度開いてください。" },
+  "email-mismatch": { title: "この招待は、別のメールアドレスあてです", description: "招待されたメールアドレスのアカウントでログインしてください。" },
+}
+
 export function SignUpPage(props: SignUpPageProps) {
   const { resumeVerification } = props
   const [step, setStep] = React.useState<Step>(() => (resumeVerification ? { kind: "verify", email: resumeVerification.email, expiresAt: null, sentAt: null } : { kind: "form" }))
   const [values, setValues] = React.useState<Fields>({ name: "", email: resumeVerification?.email ?? "", password: "", acceptTerms: false, marketingOptIn: false })
+  // 確認コードの入力から戻った：押したボタンが消えるため、メールアドレスの欄へフォーカスを移す
+  const [returned, setReturned] = React.useState(false)
   const content =
     step.kind === "verify" ? (
       <VerifyStep
@@ -144,11 +163,12 @@ export function SignUpPage(props: SignUpPageProps) {
         onChangeEmail={() => {
           // 確認の途中で離れる：パスワードは残さない（メモリに必要以上に持たない）
           setValues((v) => ({ ...v, email: step.email, password: "" }))
+          setReturned(true)
           setStep({ kind: "form" })
         }}
       />
     ) : (
-      <FormStep {...props} values={values} setValues={setValues} onSent={(email, expiresAt, sentAt) => setStep({ kind: "verify", email, expiresAt, sentAt })} />
+      <FormStep {...props} values={values} setValues={setValues} returned={returned} onSent={(email, expiresAt, sentAt) => setStep({ kind: "verify", email, expiresAt, sentAt })} />
     )
   return <MinimalShell>{content}</MinimalShell>
 }
@@ -175,9 +195,15 @@ function FormStep({
   now,
   values,
   setValues,
+  returned,
   onSent,
   testId = "sign-up",
-}: SignUpPageProps & { values: Fields; setValues: React.Dispatch<React.SetStateAction<Fields>>; onSent: (email: string, expiresAt: number, sentAt: number | null) => void }) {
+}: SignUpPageProps & {
+  values: Fields
+  setValues: React.Dispatch<React.SetStateAction<Fields>>
+  returned: boolean
+  onSent: (email: string, expiresAt: number, sentAt: number | null) => void
+}) {
   const [errors, setErrors] = React.useState<FieldErrors>({})
   const [error, setError] = React.useState<AuthFormErrorValue | null>(null)
   const [problem, setProblem] = React.useState<InvitationProblem | null>(null)
@@ -194,11 +220,11 @@ function FormStep({
   const email = invited ? invited.email : values.email
   const set = <K extends keyof Fields>(key: K, value: Fields[K]) => setValues((v) => ({ ...v, [key]: value }))
 
-  const signInAction = onSignIn && (
-    <Button type="button" variant="outline" size="sm" onClick={onSignIn} data-testid={`${testId}-to-sign-in`}>
-      ログイン
-    </Button>
-  )
+  React.useEffect(() => {
+    if (returned) focusIfIdle(refs.email.current)
+    // 表示した時点で 1 回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // 招待の内容を確かめている：フォームを表示しない（招待のメールアドレスを固定する前に入力させない）
   if (invitation?.status === "loading") {
@@ -256,9 +282,12 @@ function FormStep({
   }
 
   // ログイン済みの利用者が、招待のリンクを開いた：参加の操作を示す（新しいアカウントを作らない）
-  if (signedInAccount && invited && !done && onAcceptInvitation && onSignOut) {
+  // 登録の応答を待っている間（登録の直後のセッションの知らせを含む）は、参加の画面に切り替えない
+  if (signedInAccount && invited && !done && !anyPending && onAcceptInvitation && onConfirmAcceptance && onSignOut) {
     return (
       <AcceptInvitation
+        // 利用者ごとに、参加の状態と要求のスコープを作り直す（前の利用者の結果を表示しない）
+        key={signedInAccount.email}
         logo={logo}
         layout={layout}
         aside={aside}
@@ -267,6 +296,7 @@ function FormStep({
         onAccept={onAcceptInvitation}
         onConfirm={onConfirmAcceptance}
         onSignOut={onSignOut}
+        onContinue={onContinue}
         onJoined={() => {
           setDone(true)
           onAuthenticated("invited")
@@ -313,7 +343,7 @@ function FormStep({
           case "verification-sent":
             setError(null)
             setValues((v) => ({ ...v, password: "" }))
-            onSent(outcome.email, outcome.expiresAt, now ?? null)
+            onSent(outcome.email, outcome.expiresAt, now ?? Date.now())
             return
           case "signed-in":
             setValues((v) => ({ ...v, password: "" }))
@@ -359,7 +389,7 @@ function FormStep({
       data-invited={invited ? "yes" : "no"}
     >
       <div className="flex flex-col gap-6">
-        <AuthFormError error={error ? { ...error, action: error.kind === "network" ? undefined : signInAction } : null} data-testid={`${testId}-error`} />
+        <AuthFormError error={error} data-testid={`${testId}-error`} />
         {announcer}
         <form noValidate onSubmit={submit} className="flex flex-col gap-6" data-testid={`${testId}-form`}>
           <FieldGroup>
@@ -447,15 +477,18 @@ function VerifyStep({
   onVerifyEmail,
   onResendVerification,
   onAuthenticated,
-  verificationCode = { length: 6, format: "numeric", fullWidth: "convert" },
+  verificationCode = defaultCodePolicy,
   now,
   email,
   expiresAt: initialExpiresAt,
-  sentAt,
+  sentAt: initialSentAt,
   onChangeEmail,
   testId = "sign-up",
 }: SignUpPageProps & { email: string; expiresAt: number | null; sentAt: number | null; onChangeEmail: () => void }) {
   const [expiresAt, setExpiresAt] = React.useState(initialExpiresAt)
+  // この画面で送った時刻。null は、この画面では送っていない（ログインの画面から、確認の途中の登録に戻った）
+  const [sentAt, setSentAt] = React.useState(initialSentAt)
+  const descriptionId = `${testId}-verify-description`
   const [issue, setIssue] = React.useState(0)
   const [code, setCode] = React.useState("")
   const [fieldError, setFieldError] = React.useState<string | null>(null)
@@ -464,7 +497,8 @@ function VerifyStep({
   const [resendAt, setResendAt] = React.useState<number | null>(null)
   const [verified, setVerified] = React.useState(false)
   const resendLeft = useSecondsUntil(resendAt, now)
-  const { run, isPending } = useAuthRequest(`verify:${email}:${issue}`)
+  // 照合と再送信は、同時に実行しない（再送信で世代が進むと、照合の成功の応答を捨ててしまうため）
+  const { run, isPending, anyPending } = useAuthRequest(`verify:${email}:${issue}`)
   const codeRef = React.useRef<HTMLInputElement>(null)
   const format = verificationCode.format ?? "numeric"
   // 有効期限の長さ（送信した時点からの分）。送信の時刻がわからない場合（ログインの画面から戻った）は示さない
@@ -476,15 +510,8 @@ function VerifyStep({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    if (verified || isPending("verify")) return
-    const check = checkVerificationCode(code, { format, length: verificationCode.length })
-    const message = check.ok
-      ? null
-      : check.reason === "empty"
-        ? "確認コードを入力してください"
-        : check.reason === "unexpected-character"
-          ? "確認コードは数字だけで入力してください"
-          : `確認コードは ${verificationCode.length} 桁で入力してください（入力：${check.length} 桁）`
+    if (verified || anyPending) return
+    const message = codeErrorOf(code, verificationCode)
     setFieldError(message)
     if (message) {
       codeRef.current?.focus()
@@ -514,6 +541,7 @@ function VerifyStep({
   }
 
   const resend = () => {
+    if (anyPending) return
     const pressed = document.activeElement
     run(
       "send",
@@ -522,6 +550,7 @@ function VerifyStep({
         if (outcome.status === "sent") {
           setIssue((n) => n + 1)
           setExpiresAt(outcome.expiresAt)
+          setSentAt(now ?? Date.now())
           setCode("")
           setFieldError(null)
           setError(null)
@@ -535,7 +564,8 @@ function VerifyStep({
         } else setError({ id: nextErrorId(), kind: "service-unavailable" })
       },
       // 送信できなかった：送信済みと示さない。再送信の操作を残す
-      () => setError({ id: nextErrorId(), kind: "network", title: "メールを送信できませんでした", description: "通信の状態を確かめて、もう一度送信してください。" })
+      // 応答が届かなかった：送信されたかはわからない（送信できなかったと断定しない。送信済みとも示さない）
+      () => setError({ id: nextErrorId(), kind: "network", title: "メールを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。メールが届いていない場合は、もう一度送信してください。" })
     )
   }
 
@@ -547,7 +577,18 @@ function VerifyStep({
       title="メールアドレスを確認"
       description={
         <>
-          <span className="font-medium text-foreground [word-break:break-all]">{email}</span> にメールを送信しました。メールの案内に従って、確認コードを入力してください。
+          <span id={descriptionId}>
+            {sentAt !== null ? (
+              <>
+                <span className="font-medium text-foreground [word-break:break-all]">{email}</span> にメールを送信しました。メールの案内に従って、確認コードを入力してください。
+              </>
+            ) : (
+              // この画面では送っていない：送信済みとは示さない
+              <>
+                <span className="font-medium text-foreground [word-break:break-all]">{email}</span> に届いた確認コードを入力してください。届いていない場合や、期限が切れた場合は、コードを再送信してください。
+              </>
+            )}
+          </span>
         </>
       }
       footer={
@@ -574,11 +615,11 @@ function VerifyStep({
                 setCode(v)
                 if (fieldError && v) setFieldError(null)
               }}
-              aria-describedby={`${testId}-code-hint`}
+              aria-describedby={`${descriptionId} ${testId}-code-hint`}
               data-testid={`${testId}-code`}
             />
             <p id={`${testId}-code-hint`} className="text-ui text-muted-foreground" data-testid={`${testId}-code-hint`}>
-              {verificationCode.length} 桁の数字です。{validMinutes !== null && validMinutes > 0 ? `コードの有効期限は ${validMinutes} 分です。` : ""}
+              {codeFormatText(verificationCode)}{validMinutes !== null && validMinutes > 0 ? `コードの有効期限は ${validMinutes} 分です。` : ""}
             </p>
             {fieldError && <FieldError>{fieldError}</FieldError>}
           </Field>
@@ -587,7 +628,7 @@ function VerifyStep({
           </Button>
         </form>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Button type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>
+          <Button type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0 || isPending("verify")} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>
             コードを再送信
           </Button>
           <span id={`${testId}-resend-wait`} className="text-ui text-muted-foreground" data-testid={`${testId}-resend-wait`}>
@@ -609,6 +650,7 @@ function AcceptInvitation({
   onAccept,
   onConfirm,
   onSignOut,
+  onContinue,
   onJoined,
   testId,
 }: {
@@ -618,13 +660,24 @@ function AcceptInvitation({
   invitation: { email: string; workspaceName: string; roleName: string }
   account: { name: string; email: string }
   onAccept: (context: { signal: AbortSignal }) => Promise<AcceptInvitationOutcome>
-  onConfirm?: (context: { signal: AbortSignal }) => Promise<AcceptConfirmation>
+  onConfirm: (context: { signal: AbortSignal }) => Promise<AcceptConfirmation>
   onSignOut: () => Promise<unknown> | void
+  /** すでに所属している、使用済みの招待：利用画面へ続ける */
+  onContinue?: () => void
   onJoined: () => void
   testId: string
 }) {
-  const [state, setState] = React.useState<{ kind: "idle" } | { kind: "rejected"; reason: InvitationProblem | "already-member" } | { kind: "unknown" } | { kind: "not-applied" }>({ kind: "idle" })
-  const { run, isPending, anyPending } = useAuthRequest("accept-invitation")
+  // n：同じ状態に戻った場合も、Alert を作り直して読み上げ直す（照会の失敗を繰り返した場合など）
+  const [state, setState] = React.useState<{ kind: "idle" } | { kind: "rejected"; reason: InvitationProblem | "already-member"; n: number } | { kind: "unknown"; n: number } | { kind: "not-applied"; n: number }>({ kind: "idle" })
+  const seq = React.useRef(0)
+  const next = () => ++seq.current
+  const continueRef = React.useRef<HTMLButtonElement>(null)
+  const signOutRef = React.useRef<HTMLButtonElement>(null)
+  // 参加の操作がなくなった（拒否された）：押したボタンが消えるため、次の操作へフォーカスを移す
+  React.useEffect(() => {
+    if (state.kind === "rejected") focusIfIdle(continueRef.current ?? signOutRef.current)
+  }, [state])
+  const { run, isPending, anyPending } = useAuthRequest(`accept-invitation:${account.email}`)
   const matches = account.email.trim().toLowerCase() === invitation.email.trim().toLowerCase()
 
   const accept = () => {
@@ -634,23 +687,23 @@ function AcceptInvitation({
       (signal) => onAccept({ signal }),
       (outcome) => {
         if (outcome.status === "joined") onJoined()
-        else setState({ kind: "rejected", reason: outcome.reason })
+        else setState({ kind: "rejected", reason: outcome.reason, n: next() })
       },
       // 応答が届かなかった：参加したかわからない。確認するまで、参加の操作を繰り返させない
-      () => setState({ kind: "unknown" })
+      () => setState({ kind: "unknown", n: next() })
     )
   }
   const confirm = () => {
-    if (!onConfirm || anyPending) return
+    if (anyPending) return
     run(
       "confirm",
       (signal) => onConfirm({ signal }),
       (result) => {
-        if (result === "applied") onJoined()
-        else if (result === "not-applied") setState({ kind: "not-applied" })
-        else setState({ kind: "rejected", reason: "not-found" })
+        if (result.state === "applied") onJoined()
+        else if (result.state === "not-applied") setState({ kind: "not-applied", n: next() })
+        else setState({ kind: "rejected", reason: result.reason, n: next() })
       },
-      () => setState({ kind: "unknown" })
+      () => setState({ kind: "unknown", n: next() })
     )
   }
 
@@ -668,26 +721,24 @@ function AcceptInvitation({
           </p>
         )}
         {state.kind === "rejected" && (
-          <Alert variant="destructive" role="alert" data-testid={`${testId}-rejected`}>
-            <AlertTitle>{state.reason === "already-member" ? "すでに、この組織に所属しています" : invitationCopy[state.reason].title}</AlertTitle>
-            <AlertDescription>{state.reason === "already-member" ? "組織の画面から利用できます。" : invitationCopy[state.reason].description}</AlertDescription>
+          <Alert key={state.n} variant={state.reason === "already-member" || state.reason === "accepted" ? "default" : "destructive"} role="alert" data-testid={`${testId}-rejected`} data-reason={state.reason}>
+            <AlertTitle>{acceptCopy[state.reason].title}</AlertTitle>
+            <AlertDescription>{acceptCopy[state.reason].description}</AlertDescription>
           </Alert>
         )}
         {state.kind === "unknown" && (
-          <Alert variant="warning" role="alert" data-testid={`${testId}-unknown`}>
+          <Alert key={state.n} variant="warning" role="alert" data-testid={`${testId}-unknown`}>
             <AlertTitle>参加できたかを確認できませんでした</AlertTitle>
             <AlertDescription>通信が途中で切れました。もう一度参加する前に、参加できたかを確かめます。</AlertDescription>
-            {onConfirm && (
-              <AlertAction>
-                <Button type="button" variant="outline" size="sm" loading={isPending("confirm")} onClick={confirm} data-testid={`${testId}-confirm`}>
-                  参加できたかを確認
-                </Button>
-              </AlertAction>
-            )}
+            <AlertAction>
+              <Button type="button" variant="outline" size="sm" loading={isPending("confirm")} onClick={confirm} data-testid={`${testId}-confirm`}>
+                参加できたかを確認
+              </Button>
+            </AlertAction>
           </Alert>
         )}
         {state.kind === "not-applied" && (
-          <Alert role="status" data-testid={`${testId}-not-applied`}>
+          <Alert key={state.n} role="status" data-testid={`${testId}-not-applied`}>
             <AlertTitle>参加の処理は届いていませんでした</AlertTitle>
             <AlertDescription>もう一度参加できます。</AlertDescription>
           </Alert>
@@ -698,7 +749,12 @@ function AcceptInvitation({
               参加する
             </Button>
           )}
-          <Button type="button" variant="outline" className="w-full" disabled={anyPending} onClick={() => void onSignOut()} data-testid={`${testId}-sign-out`}>
+          {state.kind === "rejected" && (state.reason === "already-member" || state.reason === "accepted") && onContinue && (
+            <Button ref={continueRef} type="button" className="w-full" onClick={onContinue} data-testid={`${testId}-continue`}>
+              続ける
+            </Button>
+          )}
+          <Button ref={signOutRef} type="button" variant="outline" className="w-full" disabled={anyPending} onClick={() => void onSignOut()} data-testid={`${testId}-sign-out`}>
             別のアカウントでログイン
           </Button>
         </div>

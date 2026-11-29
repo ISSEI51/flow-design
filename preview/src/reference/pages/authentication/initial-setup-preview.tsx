@@ -37,15 +37,23 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
   const userId = session.userId
   // この画面で作成を始めた（作成の後に、所属のある利用者になっても、作成の操作の表示を続ける）
   const [startedHere, setStartedHere] = useState(false)
-  const operation = useRef<string | null>(null)
+  // 作成の要求の ID と、その要求で送った内容。結果が確定するまで保持する（照会で届いていないと確かめた場合も、同じ内容なら同じ ID）
+  const operation = useRef<{ id: string; key: string } | null>(null)
   const guard = useScopeGuard(userId)
+  // 再認証の後に作り直されたか（描画の中では読むだけにする。印を消すのは commit の後）
+  const [afterSessionLoss] = useState(() => handoff.sessionLost)
+  useEffect(() => {
+    handoff.sessionLost = false
+  }, [handoff])
   const [restore, setRestore] = useState<Restore>({ kind: "checking" })
   const [retry, setRetry] = useState(0)
 
   // 再認証の後の復元：保持していた入力と要求を、現在の認可で確かめてから扱う
   useEffect(() => {
     const draft = handoff.setup
-    if (!draft) {
+    // 復元は、セッションを失って再認証した後に作り直された場合だけ（ほかの経路で離れた入力は、もう使わない）
+    if (!draft || !afterSessionLoss) {
+      handoff.setup = null
       setRestore({ kind: "fresh" })
       return
     }
@@ -74,7 +82,10 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
       if (pending === "applied") {
         // 作成されていた：入力を復元せず、利用画面へ移る（成功の画面を挟まない）
         handoff.setup = null
-        if (!replacedFrom) router.navigate(await destinationAfterSignIn(backend, undefined), { replace: true })
+        if (replacedFrom) return
+        const to = await destinationAfterSignIn(backend, undefined)
+        // 待つ間に、画面が外れた、利用者が変わった場合は移動しない
+        if (guard.isCurrent(ticket)) router.navigate(to, { replace: true })
         return
       }
       const decision = decideReauthenticationRestore(plan, {
@@ -97,7 +108,7 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
         return
       }
       // 照会で届いていないと確かめた要求は、同じ operationId で送り直す（同じ内容の場合）
-      operation.current = pending === "not-applied" ? draft.pendingOperationId : null
+      operation.current = pending === "not-applied" && draft.pendingOperationId && draft.pendingValues ? { id: draft.pendingOperationId, key: JSON.stringify(draft.pendingValues) } : null
       setRestore({
         kind: "restored",
         values: draft.values,
@@ -111,7 +122,10 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
 
   const leave = async () => {
     handoff.setup = null
-    if (!replacedFrom) router.navigate(await destinationAfterSignIn(backend, undefined), { replace: true })
+    if (replacedFrom) return
+    const ticket = guard.begin("leave")
+    const to = await destinationAfterSignIn(backend, undefined)
+    if (guard.isLatest(ticket)) router.navigate(to, { replace: true })
   }
 
   const signOut = () => {
@@ -164,18 +178,28 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
   }
 
   const remember = (values: InitialSetupValues, step: InitialSetupStepId) => {
-    const draft: SetupDraft = { userId, values, step, pendingOperationId: operation.current }
+    const draft: SetupDraft = { userId, values, step, pendingOperationId: operation.current?.id ?? null, pendingValues: handoff.setup?.pendingValues ?? null }
     handoff.setup = draft
   }
 
   const onCreate = async (values: InitialSetupValues) => {
     setStartedHere(true)
-    // 要求の内容を決めた時点で 1 回作る。結果が確定するまで同じ値（照会で届いていないと確かめた場合も同じ値）
-    const operationId = (operation.current ??= createOperationId())
-    if (handoff.setup) handoff.setup.pendingOperationId = operationId
+    // 要求の内容を決めた時点で 1 回作る。照会で届いていないと確かめた要求を、同じ内容で送り直す場合だけ、同じ ID を使う。
+    // 内容を変えた場合は、新しい ID にする（前の要求の結果を、別の内容の結果として扱わない）
+    const key = JSON.stringify(values)
+    if (operation.current && operation.current.key !== key) operation.current = null
+    operation.current ??= { id: createOperationId(), key }
+    const operationId = operation.current.id
+    if (handoff.setup) {
+      handoff.setup.pendingOperationId = operationId
+      handoff.setup.pendingValues = values
+    }
     const settle = () => {
-      if (operation.current === operationId) operation.current = null
-      if (handoff.setup?.pendingOperationId === operationId) handoff.setup.pendingOperationId = null
+      if (operation.current?.id === operationId) operation.current = null
+      if (handoff.setup?.pendingOperationId === operationId) {
+        handoff.setup.pendingOperationId = null
+        handoff.setup.pendingValues = null
+      }
     }
     try {
       const r = await backend.api.onboarding.createWorkspace({ userId, name: values.name, timeZone: values.timeZone, fiscalYearStartMonth: Number(values.fiscalYearStartMonth) }, { operationId })
@@ -197,7 +221,7 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
   }
 
   const onConfirm = async (): Promise<SetupConfirmation> => {
-    const operationId = operation.current
+    const operationId = operation.current?.id
     if (!operationId) return { state: "not-applied" }
     const status = await backend.api.operations.status({ userId }, operationId)
     if (status.state === "applied") {
@@ -207,7 +231,10 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
     }
     if (status.state === "rejected") {
       operation.current = null
-      if (handoff.setup) handoff.setup.pendingOperationId = null
+      if (handoff.setup) {
+        handoff.setup.pendingOperationId = null
+        handoff.setup.pendingValues = null
+      }
       return { state: "rejected", message: "組織の作成は拒否されていました。入力した内容を確かめて、もう一度作成してください。" }
     }
     // not-found：届いていない。同じ operationId のまま、同じ内容を、もう一度送れる
@@ -225,6 +252,10 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
       initialStep={restore.kind === "restored" ? restore.step : undefined}
       restoredNotice={restore.kind === "restored" ? restore.notice : undefined}
       onValuesChange={remember}
+      // 利用者が入力を破棄した：保持していた入力も消す（次に開いたときに復元しない）
+      onDiscard={() => {
+        handoff.setup = null
+      }}
       onCreate={onCreate}
       onConfirm={onConfirm}
       onCreated={() => {

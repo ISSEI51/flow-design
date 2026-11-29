@@ -8,6 +8,7 @@ import {
   destination,
   parseReturnTo,
   startDestination,
+  type AccessGrant,
   type MockMessage,
   type ReferenceBackend,
   type ReferenceDestination,
@@ -42,17 +43,20 @@ export type AuthHandoff = {
   email: string | null
   verification: { email: string } | null
   setup: SetupDraft | null
+  /** セッションを失って、再認証の画面を表示した（Initial Setup の入力を、再認証の後にだけ復元するため） */
+  sessionLost: boolean
 }
 
 export type SetupDraft = {
   userId: string
   values: { name: string; timeZone: string; fiscalYearStartMonth: string }
   step: "organization" | "region"
-  /** 結果が不明な作成の要求の ID（照会するまで捨てない） */
+  /** 結果が不明な作成の要求の ID（照会するまで捨てない）と、その要求で送った内容 */
   pendingOperationId: string | null
+  pendingValues?: { name: string; timeZone: string; fiscalYearStartMonth: string } | null
 }
 
-export const createHandoff = (): AuthHandoff => ({ email: null, verification: null, setup: null })
+export const createHandoff = (): AuthHandoff => ({ email: null, verification: null, setup: null, sessionLost: false })
 
 /** 例外を、認証の画面の「サービスの障害」と「通信の失敗」に分ける。障害（503）は、応答の型で返す */
 export const isServiceUnavailable = (error: unknown) => classifyReferenceError(error) === "unavailable"
@@ -71,24 +75,28 @@ export async function destinationAfterSignIn(backend: ReferenceBackend, returnTo
   }
   if (!session) return startDestination()
   if (session.needsSetup) return destination("auth.initial-setup")
-  let fallback = startDestination()
+  let preferred = startDestination()
   try {
     const prefs = await backend.api.settings.getPreferences({ userId: session.userId })
-    fallback = startDestination(prefs.values.startPage)
+    preferred = startDestination(prefs.values.startPage)
   } catch {
     // 既定の画面
   }
-  const target = parseReturnTo(returnTo)
   // 枠は、利用できる最初の組織を選ぶ（同じ規則で、権限を確かめる）
   const workspaceId = session.memberships.find((m) => m.status === "active")?.workspaceId
-  if (!target || !workspaceId) return fallback
+  if (!workspaceId) return preferred
+  let grant: AccessGrant
   try {
-    const grant = await backend.api.access.get({ userId: session.userId, workspaceId })
-    return decideRoute(target.route, { signedIn: true, hasWorkspace: true, grant }).allowed ? target : fallback
+    grant = await backend.api.access.get({ userId: session.userId, workspaceId })
   } catch {
-    // 権限を確かめられない：復帰先には移らない（移動先の画面も、要求ごとに認可を確かめる）
-    return fallback
+    // 権限を確かめられない：復帰先には移らない。最初に開く画面へ移る（移動先の画面も、要求ごとに認可を確かめ、権限なしを示す）
+    return preferred
   }
+  const allowed = (d: ReferenceDestination) => decideRoute(d.route, { signedIn: true, hasWorkspace: true, grant }).allowed
+  const target = parseReturnTo(returnTo)
+  if (target && allowed(target)) return target
+  // 最初に開く画面も、現在の権限で開けることを確かめる。開けない場合は、開ける画面（個人の設定は、権限なしで開ける）
+  return [preferred, startDestination("dashboard.strategic"), startDestination("data.list"), destination("settings.profile")].find(allowed) ?? destination("settings.profile")
 }
 
 const mailLabels: Record<MockMessage["kind"], string> = {

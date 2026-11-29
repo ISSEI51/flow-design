@@ -55,8 +55,9 @@ test.describe("Sign In", () => {
     await submitSignIn(page, "nobody@example.com", "wrong-password")
     await expect(error).toContainText("メールアドレスまたはパスワードが正しくありません")
     expect(await error.innerText()).toBe(known)
-    // 次の行動（パスワードの再設定）を示す
-    await expect(error.getByRole("button", { name: "パスワードを再設定する" })).toBeVisible()
+    // 次の行動（パスワードの再設定）は、フォームの中の操作で示す（Alert に同じ操作を重ねない）
+    await expect(error.getByRole("button")).toHaveCount(0)
+    await expect(page.getByTestId("sign-in-forgot")).toBeVisible()
   })
 
   test("network failure, service outage and rate limit are distinguished", async ({ page }) => {
@@ -160,29 +161,31 @@ test.describe("Sign In", () => {
     await expectNoSecrets(page, [DEMO_PASSWORD, "012345"])
   })
 
-  test("multi-factor: resend waits for the server interval; a verify response for the previous code is not applied", async ({ page }) => {
+  test("multi-factor: resend waits for the server interval; verify and resend are not run at the same time", async ({ page }) => {
     await openAuth(page, "sign-in")
     await submitSignIn(page, SUZUKI)
     await page.getByTestId("sign-in-mfa-resend").click()
     await expect(page.getByTestId("sign-in-mfa-resend-wait")).toHaveText("30 秒後に再送信できます")
     await expect(page.getByTestId("sign-in-mfa-resend")).toHaveAttribute("aria-disabled", "true")
-    // 前のコードの確認の応答を保留したまま、コードを送り直す
+    await advance(page, 31_000)
+    await expect(page.getByTestId("sign-in-mfa-resend-wait")).toHaveText("")
+    // 照合の応答を待つ間は、再送信できない（再送で世代が進むと、照合の結果を捨ててしまうため）
     await page.evaluate(() => window.__fdReference!.control.hold("auth.verify-mfa"))
     await page.getByTestId("sign-in-mfa-code").fill("999999")
     await page.getByTestId("sign-in-mfa-submit").click()
     await expect.poll(() => requestCount(page, "auth.verify-mfa")).toBe(1)
-    await advance(page, 31_000)
-    await expect(page.getByTestId("sign-in-mfa-resend-wait")).toHaveText("")
-    await page.getByTestId("sign-in-mfa-resend").click()
-    await expect(page.getByTestId("sign-in-mfa-status")).toHaveText("確認コードを送信しました。")
+    await expect(page.getByTestId("sign-in-mfa-resend")).toHaveAttribute("aria-disabled", "true")
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
       c.unhold("auth.verify-mfa")
       await c.release({ kind: "auth.verify-mfa" })
     })
-    // 前のコードの「正しくありません」を、新しいコードの画面に出さない
+    await expect(page.getByTestId("sign-in-mfa-error")).toContainText("あと 4 回入力できます")
+    // 再送信した後は、前のコードの誤りの表示を消し、新しいコードを入力できる
+    await page.getByTestId("sign-in-mfa-resend").click()
+    await expect(page.getByTestId("sign-in-mfa-status")).toHaveText("確認コードを送信しました。")
     await expect(page.getByTestId("sign-in-mfa-error")).toHaveText("")
-    await expect(page.getByTestId("sign-in-mfa-submit")).not.toHaveAttribute("aria-disabled", "true")
+    expect(await requestCount(page, "auth.resend-mfa")).toBe(2)
   })
 
   test("multi-factor: back to sign in returns to the credentials without the password", async ({ page }) => {

@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 
-import type { ReferenceBackend } from "../src/reference"
+import { DEMO_PASSWORD as PASSWORD, demoAccounts, type ReferenceBackend } from "../src/reference"
 
 // Authentication & Onboarding の検品の共通の処理（spec ではない）。
 // 模擬のバックエンドは、ページの中の window.__fdReference から操作する（応答の順序は、保留と解放で決める。時間は clock.advance）。
@@ -11,11 +11,14 @@ declare global {
   }
 }
 
-export const DEMO_PASSWORD = "flow-demo-2026"
-export const SATO = "hanako.sato@example.com"
-export const SUZUKI = "ichiro.suzuki@example.com"
-export const TANAKA = "misaki.tanaka@example.com"
-export const NAKAMURA = "aoi.nakamura@example.com"
+// 値を書き写さず、fixture から読む（fixture を変えたときに、検品の前提がずれないようにする）
+const emailOf = (userId: string) => demoAccounts.find((a) => a.userId === userId)!.email
+export const DEMO_PASSWORD = PASSWORD
+export const SATO = emailOf("usr_sato")
+export const SUZUKI = emailOf("usr_suzuki")
+export const TANAKA = emailOf("usr_tanaka")
+export const NAKAMURA = emailOf("usr_nakamura")
+export const WATANABE = emailOf("usr_watanabe")
 
 export type AuthPreview = "sign-in" | "sign-up" | "account-recovery" | "initial-setup"
 

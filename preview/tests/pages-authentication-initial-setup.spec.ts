@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
-import { expectRoute, NAKAMURA, openAuth, requestCount, submitSignIn } from "./pages-authentication-helpers"
+import { DEMO_PASSWORD, expectRoute, NAKAMURA, openAuth, requestCount, SATO, submitSignIn, WATANABE } from "./pages-authentication-helpers"
 
 // Initial Setup（#/pages-initial-setup）と、Getting Started の Checklist（作成の後の利用画面の上部）の検品。
 collectPageErrors(test)
@@ -136,14 +136,14 @@ test.describe("Initial Setup", () => {
     await expect(page.getByTestId("reauth")).toBeVisible()
     await expect(page.getByTestId("initial-setup")).toHaveCount(0)
     await expect(page.getByTestId("reauth-email")).toHaveValue(NAKAMURA)
-    await page.getByTestId("reauth-password").fill("flow-demo-2026")
+    await page.getByTestId("reauth-password").fill(DEMO_PASSWORD)
     await page.getByTestId("reauth-submit").click()
     await expect(page.getByTestId("initial-setup-name")).toHaveValue("途中の組織")
     await expect(page.getByTestId("initial-setup-restored")).toHaveText("入力していた内容を復元しました。")
     // 別の利用者：前の利用者の入力を表示しない
     await page.evaluate(() => window.__fdReference!.control.expireSession())
     await page.getByTestId("reauth-switch-account").click()
-    await submitSignIn(page, "sakura.watanabe@example.com", "flow-demo-2026", "reauth")
+    await submitSignIn(page, WATANABE, DEMO_PASSWORD, "reauth")
     await expect(page.getByText("途中の組織")).toHaveCount(0)
   })
 
@@ -155,7 +155,7 @@ test.describe("Initial Setup", () => {
     await page.getByTestId("initial-setup-create").click()
     await expect(page.getByTestId("initial-setup-unknown")).toBeVisible()
     await page.evaluate(() => window.__fdReference!.control.expireSession())
-    await page.getByTestId("reauth-password").fill("flow-demo-2026")
+    await page.getByTestId("reauth-password").fill(DEMO_PASSWORD)
     await page.getByTestId("reauth-submit").click()
     // 作成されていた：照会で確かめ、入力を復元せずに利用画面へ
     await expectRoute(page, "dashboard.strategic")
@@ -178,7 +178,7 @@ test.describe("Initial Setup", () => {
   test("a user who already belongs to an organization is not asked to create one", async ({ page }) => {
     // URL の移動先が Initial Setup のまま、組織に所属している利用者がログインした（枠が、置き換えていた Initial Setup を表示する）
     await openAuth(page, "initial-setup")
-    await submitSignIn(page, "hanako.sato@example.com")
+    await submitSignIn(page, SATO)
     await expect(page.getByTestId("initial-setup-member")).toBeVisible()
     await expectRoute(page, "auth.initial-setup")
     await expect(page.getByTestId("initial-setup")).toHaveCount(0)

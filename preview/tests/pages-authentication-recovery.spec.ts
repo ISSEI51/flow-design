@@ -96,14 +96,18 @@ test.describe("Account Recovery", () => {
     await expect(page.getByTestId("recovery-error")).toContainText("確認コードの入力の上限に達しました")
   })
 
-  test("a request that did not reach the server is not reported as sent", async ({ page }) => {
-    await openAuth(page, "account-recovery")
-    await page.evaluate(() => window.__fdReference!.control.failNext("auth.request-recovery", "network-before"))
-    await page.getByTestId("recovery-email").fill(TANAKA)
-    await page.getByTestId("recovery-submit").click()
-    await expect(page.getByTestId("recovery-error")).toContainText("確認コードを送信できませんでした")
-    await expect(page.getByTestId("recovery")).toHaveAttribute("data-step", "request")
-  })
+  for (const mode of ["network-before", "network-after"] as const) {
+    test(`a request whose response did not arrive (${mode}) is reported as unconfirmed, not as sent or not sent`, async ({ page }) => {
+      await openAuth(page, "account-recovery")
+      await page.evaluate((m) => window.__fdReference!.control.failNext("auth.request-recovery", m), mode)
+      await page.getByTestId("recovery-email").fill(TANAKA)
+      await page.getByTestId("recovery-submit").click()
+      // 応答が届かなかった：送信したとも、送信していないとも断定しない（network-after では、サーバーは送信している）
+      await expect(page.getByTestId("recovery-error")).toContainText("確認コードを送信できたかを確認できませんでした")
+      await expect(page.getByTestId("recovery")).toHaveAttribute("data-step", "request")
+      expect(await page.evaluate((e) => window.__fdReference!.control.outbox(e).length, TANAKA)).toBe(mode === "network-after" ? 1 : 0)
+    })
+  }
 
   test("an unknown reset result is not shown as success", async ({ page }) => {
     await openAuth(page, "account-recovery")

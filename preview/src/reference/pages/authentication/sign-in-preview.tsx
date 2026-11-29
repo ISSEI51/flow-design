@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { SignInPage, type MfaOutcome, type ResendOutcome, type SignInOutcome } from "@/pages/authentication/sign-in"
 
@@ -110,6 +110,10 @@ export function SignInScreen({ params, backend, router, session, replacedFrom, h
  */
 export function ReauthenticationScreen({ previous, backend, router, handoff }: SessionLostContext & { handoff: AuthHandoff }) {
   const now = useMockNow()
+  // セッションを失ったことを、元の画面（Initial Setup）に伝える。元の画面は、作り直されたときに、この印があれば入力の復元を検討する
+  useEffect(() => {
+    handoff.sessionLost = true
+  }, [handoff])
   const [revision, setRevision] = useState(0)
   const call = async <T,>(task: () => Promise<T>, unavailable: T): Promise<T> => {
     try {

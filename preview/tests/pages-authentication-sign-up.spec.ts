@@ -116,7 +116,8 @@ test.describe("Sign Up", () => {
     await advance(page, 31_000)
     await page.evaluate(() => window.__fdReference!.control.failNext("auth.resend-verification", "network-before"))
     await page.getByTestId("sign-up-resend").click()
-    await expect(page.getByTestId("sign-up-error")).toContainText("メールを送信できませんでした")
+    // 応答が届かなかった：送信できなかったとも、送信済みとも断定しない
+    await expect(page.getByTestId("sign-up-error")).toContainText("メールを送信できたかを確認できませんでした")
     await expect(page.getByTestId("sign-up-status")).toHaveText("")
     await expect(page.getByTestId("sign-up-resend")).toBeVisible()
   })

@@ -6,7 +6,7 @@ import { Check, Circle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { checkEmailFormat, evaluatePasswordRequirements, type PasswordRequirement } from "@/patterns/auth-flow"
+import { checkEmailFormat, checkVerificationCode, evaluatePasswordRequirements, type PasswordRequirement, type VerificationCodeFormat } from "@/patterns/auth-flow"
 import { PasswordInput } from "@/patterns/password-input"
 import { useScopeGuard, type ScopeTicket } from "@/patterns/scope-guard"
 
@@ -22,6 +22,27 @@ import { useScopeGuard, type ScopeTicket } from "@/patterns/scope-guard"
 //
 // この部品が持たないもの（製品の責務）
 // - 認証の処理、時刻の基準（now を渡さない場合は、端末の時刻を使う）、文言の翻訳。
+
+/** 確認コードの仕様（製品が指定する）。既定は 6 桁の数字。全角の数字を半角と同じ意味にするかは製品が決める */
+export type CodePolicy = { length: number; format?: VerificationCodeFormat; fullWidth?: "convert" | "keep" }
+
+export const defaultCodePolicy: CodePolicy = { length: 6, format: "numeric", fullWidth: "convert" }
+
+/** 確認コードの再送信の結果 */
+export type ResendOutcome = { status: "sent"; expiresAt: number } | { status: "too-soon"; retryAt: number } | { status: "expired" } | { status: "service-unavailable" }
+
+/** 送信の前の確認コードの誤りの文（製品の形式と桁数による）。正しければ null。値は変えない（切り詰めない、取り除かない） */
+export function codeErrorOf(value: string, policy: CodePolicy) {
+  const format = policy.format ?? "numeric"
+  const check = checkVerificationCode(value, { format, length: policy.length })
+  if (check.ok) return null
+  if (check.reason === "empty") return "確認コードを入力してください"
+  if (check.reason === "unexpected-character") return format === "numeric" ? "確認コードは数字だけで入力してください" : "確認コードは英字と数字だけで入力してください"
+  return `確認コードは ${policy.length} ${format === "numeric" ? "桁" : "文字"}で入力してください（入力：${check.length} ${format === "numeric" ? "桁" : "文字"}）`
+}
+
+/** 確認コードの形式の説明（「6 桁の数字です。」） */
+export const codeFormatText = (policy: CodePolicy) => `${policy.length} ${(policy.format ?? "numeric") === "numeric" ? "桁の数字" : "文字の英数字"}です。`
 
 /** 1 つの要求の実行。key ごとに、同じスコープで 1 つだけ実行する */
 export function useAuthRequest(scope: string) {
@@ -100,10 +121,14 @@ export function formatWait(seconds: number) {
   return `${seconds} 秒`
 }
 
-/** 利用者がフォーカスを動かしていない場合だけ、フォーカスを移す（押したボタンが消えた、body に落ちた） */
+/**
+ * 利用者がフォーカスを動かしていない場合だけ、フォーカスを移す。フォーカスが body にある、押したボタン（pressed）にある、
+ * DOM から外れた要素にある、無効になった要素にある（押したボタンが無効になった）場合が対象
+ */
 export function focusIfIdle(target: HTMLElement | null, pressed: Element | null = null) {
   const active = document.activeElement
-  if (!active || active === document.body || active === pressed || !active.isConnected) target?.focus()
+  const disabled = active instanceof HTMLElement && (active.matches(":disabled") || active.getAttribute("aria-disabled") === "true")
+  if (!active || active === document.body || active === pressed || !active.isConnected || disabled) target?.focus()
 }
 
 /** 文の中の、押せる範囲の高さを 40px にした補助の操作 */

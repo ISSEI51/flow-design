@@ -57,6 +57,8 @@ export type InitialSetupPageProps = {
   restoredNotice?: React.ReactNode
   /** 入力と手順が変わった（製品が途中の入力を保存する場合に使う）。パスワードなどの秘密は含まない */
   onValuesChange?: (values: InitialSetupValues, step: InitialSetupStepId) => void
+  /** 未保存の変更の確認で、利用者が入力を破棄した（製品が保存した途中の入力も消す） */
+  onDiscard?: () => void
   /**
    * 組織を作成する。確定した失敗は failed / invalid で返す。応答が届かなかった場合は例外を投げる（結果が不明として扱う）
    */
@@ -91,6 +93,7 @@ export function InitialSetupPage({
   initialStep,
   restoredNotice,
   onValuesChange,
+  onDiscard,
   onCreate,
   onConfirm,
   onCreated,
@@ -137,8 +140,11 @@ export function InitialSetupPage({
   const step: InitialSetupStepId = flow.current ?? "organization"
   const meta = stepMeta[step]
   const unknown = form.status === "unknown"
-  const [confirmation, setConfirmation] = React.useState<"idle" | "not-applied">("idle")
-  const [confirmError, setConfirmError] = React.useState<string | null>(null)
+  // 照会の結果（id：同じ結果を繰り返したときも、読み上げ直すために変える）
+  const [confirmation, setConfirmation] = React.useState<
+    { kind: "idle" } | { kind: "not-applied"; id: number } | { kind: "rejected"; id: number; message: string } | { kind: "error"; id: number }
+  >({ kind: "idle" })
+  const confirmSeq = React.useRef(0)
   const [created, setCreated] = React.useState(false)
   const { run, isPending } = useAuthRequest("initial-setup")
 
@@ -152,7 +158,11 @@ export function InitialSetupPage({
   }, [form.values, step])
 
   // 作成の前の入力と、結果が不明な作成を、移動と再読み込みから守る
-  useUnsavedChanges({ dirty: (form.isDirty || unknown) && !created, saving: form.submitting, unknown, label: "組織の作成", revision: form.revision, onDiscard: form.discard })
+  useUnsavedChanges({ dirty: (form.isDirty || unknown) && !created, saving: form.submitting, unknown, label: "組織の作成", revision: form.revision, onDiscard: () => {
+      form.discard()
+      onDiscard?.()
+    },
+  })
 
   // 作成した：未保存の変更の登録が外れた後（commit の後）に、製品の利用画面へ移る（移動の確認を出さない）
   React.useEffect(() => {
@@ -163,8 +173,7 @@ export function InitialSetupPage({
 
   const submit = form.handleSubmit(
     async (values) => {
-      setConfirmation("idle")
-      setConfirmError(null)
+      setConfirmation({ kind: "idle" })
       return onCreate({ name: (values.name ?? "").trim(), timeZone: values.timeZone ?? defaults.timeZone, fiscalYearStartMonth: values.fiscalYearStartMonth ?? String(defaults.fiscalYearStartMonth) })
     },
     {
@@ -201,13 +210,13 @@ export function InitialSetupPage({
           setCreated(true)
         } else if (result.state === "not-applied") {
           form.resolveUnknown({ saved: false })
-          setConfirmation("not-applied")
+          setConfirmation({ kind: "not-applied", id: ++confirmSeq.current })
         } else {
           form.resolveUnknown({ saved: false })
-          setConfirmError(result.message)
+          setConfirmation({ kind: "rejected", id: ++confirmSeq.current, message: result.message })
         }
       },
-      () => setConfirmError("作成されたかを確認できませんでした。通信の状態を確かめて、もう一度確認してください。")
+      () => setConfirmation({ kind: "error", id: ++confirmSeq.current })
     )
   }
 
@@ -319,14 +328,20 @@ export function InitialSetupPage({
                 </AlertAction>
               </Alert>
             )}
-            {confirmError && (
-              <Alert variant="destructive" role="alert" data-testid={`${testId}-confirm-error`}>
-                <AlertTitle>確認できませんでした</AlertTitle>
-                <AlertDescription>{confirmError}</AlertDescription>
+            {confirmation.kind === "error" && (
+              <Alert key={confirmation.id} variant="destructive" role="alert" data-testid={`${testId}-confirm-error`}>
+                <AlertTitle>作成されたかを確認できませんでした</AlertTitle>
+                <AlertDescription>通信の状態を確かめて、もう一度確認してください。</AlertDescription>
               </Alert>
             )}
-            {confirmation === "not-applied" && form.status === "idle" && (
-              <Alert data-testid={`${testId}-not-applied`}>
+            {confirmation.kind === "rejected" && form.status === "idle" && (
+              <Alert key={confirmation.id} role="alert" data-testid={`${testId}-confirm-rejected`}>
+                <AlertTitle>組織は作成されていませんでした</AlertTitle>
+                <AlertDescription>{confirmation.message}</AlertDescription>
+              </Alert>
+            )}
+            {confirmation.kind === "not-applied" && form.status === "idle" && (
+              <Alert key={confirmation.id} role="status" data-testid={`${testId}-not-applied`}>
                 <AlertTitle>組織は作成されていませんでした</AlertTitle>
                 <AlertDescription>入力した内容で、もう一度作成できます。</AlertDescription>
               </Alert>

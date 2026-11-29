@@ -31,16 +31,22 @@ const problemOf = (code: string | null | undefined): InvitationProblem | "alread
 export function SignUpScreen({ params, backend, router, session, handoff }: ReferencePageContext<"auth.sign-up"> & { handoff: AuthHandoff }) {
   const now = useMockNow()
   const token = params.invitation
-  // ログインの画面から、確認の途中の登録に戻った場合（メモリで受け取り、1 回だけ使う）
-  const [resume] = useState(() => {
-    const value = handoff.verification
-    handoff.verification = null
-    return value
-  })
+  // ログインの画面から、確認の途中の登録に戻った場合（メモリで受け取り、1 回だけ使う）。
+  // 描画の中では読むだけにし、消すのは commit の後（捨てられた描画で、値を失わない）
+  const [resume] = useState(() => handoff.verification)
+  useEffect(() => {
+    if (handoff.verification === resume) handoff.verification = null
+  }, [handoff, resume])
   const [mailTo, setMailTo] = useState<string | null>(resume?.email ?? null)
   const [revision, setRevision] = useState(0)
   const next = useRef<ReferenceDestination | null>(null)
-  const operation = useRef<string | null>(null)
+  // 参加の要求の ID。利用者ごとに持つ（別の利用者に切り替わったら、前の利用者の要求を使わない）
+  const operation = useRef<{ userId: string; id: string } | null>(null)
+  useEffect(() => {
+    if (operation.current && operation.current.userId !== session?.userId) operation.current = null
+  }, [session?.userId])
+  // 招待された組織（登録の応答が届かなかった場合に、参加できたかをセッションで確かめるため）
+  const invitedWorkspace = useRef<string | null>(null)
 
   // 招待の内容。取得の応答は、最新の要求のものだけを使う
   const guard = useScopeGuard(token ?? "none")
@@ -53,6 +59,7 @@ export function SignUpScreen({ params, backend, router, session, handoff }: Refe
       (info) => {
         if (!guard.isLatest(ticket)) return
         guard.release(ticket)
+        invitedWorkspace.current = info.status === "valid" ? info.workspaceId : null
         setInvitation(info.status === "valid" ? { status: "valid", email: info.email, workspaceName: info.workspaceName, roleName: info.roleName } : { status: "invalid", reason: info.status })
       },
       () => {
@@ -83,6 +90,15 @@ export function SignUpScreen({ params, backend, router, session, handoff }: Refe
       if (r.status === "invitation-invalid") return { status: "invitation-invalid", reason: r.reason }
       return r
     } catch (error) {
+      // 招待からの登録の応答が届かなかった：処理されていれば、アカウントが作られ、組織に参加し、ログインしている。
+      // 現在のセッションで確かめ、参加していれば完了として扱う（もう一度登録させない）
+      if (token && invitedWorkspace.current && !isServiceUnavailable(error)) {
+        const session = await backend.api.auth.session().catch(() => null)
+        if (session?.memberships.some((m) => m.workspaceId === invitedWorkspace.current && m.status === "active")) {
+          next.current = await destinationAfterSignIn(backend, undefined)
+          return { status: "signed-in" }
+        }
+      }
       return settle<SignUpOutcome>({ status: "service-unavailable" })(error)
     } finally {
       setRevision((n) => n + 1)
@@ -105,9 +121,9 @@ export function SignUpScreen({ params, backend, router, session, handoff }: Refe
   // 参加（ログイン済みの利用者）。operationId は、要求の内容を決めた時点で 1 回作り、結果が確定するまで保持する
   const onAcceptInvitation = async ({ signal }: { signal: AbortSignal }): Promise<AcceptInvitationOutcome> => {
     if (!session || !token) return { status: "rejected", reason: "not-found" }
-    operation.current ??= createOperationId()
+    operation.current ??= { userId: session.userId, id: createOperationId() }
     try {
-      const r = await backend.api.auth.acceptInvitation({ userId: session.userId, token }, { operationId: operation.current, signal })
+      const r = await backend.api.auth.acceptInvitation({ userId: session.userId, token }, { operationId: operation.current.id, signal })
       operation.current = null
       if (r.outcome === "succeeded") {
         next.current = await destinationAfterSignIn(backend, undefined)
@@ -125,15 +141,19 @@ export function SignUpScreen({ params, backend, router, session, handoff }: Refe
   }
 
   const onConfirmAcceptance = async ({ signal }: { signal: AbortSignal }): Promise<AcceptConfirmation> => {
-    if (!session || !operation.current) return "rejected"
-    const status = await backend.api.operations.status({ userId: session.userId }, operation.current, { signal })
+    if (!session || !operation.current) return { state: "rejected", reason: "not-found" }
+    const status = await backend.api.operations.status({ userId: session.userId }, operation.current.id, { signal })
     // not-found（届いていない）：同じ operationId のまま、もう一度送れる。それ以外は確定した
     if (status.state !== "not-found") operation.current = null
     if (status.state === "applied") {
       next.current = await destinationAfterSignIn(backend, undefined)
-      return "applied"
+      return { state: "applied" }
     }
-    return status.state === "rejected" ? "rejected" : "not-applied"
+    if (status.state === "rejected") {
+      const code = status.result && "code" in status.result ? (status.result.code as string | undefined) : undefined
+      return { state: "rejected", reason: problemOf(code) }
+    }
+    return { state: "not-applied" }
   }
 
   return (

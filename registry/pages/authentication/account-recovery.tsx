@@ -4,16 +4,30 @@ import * as React from "react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { MinimalShell } from "@/patterns/app-shell"
 import { AuthFormError, AuthStatus, type AuthFormErrorValue } from "@/patterns/auth-feedback"
-import { checkPasswordInput, checkVerificationCode, type PasswordRequirement } from "@/patterns/auth-flow"
+import { checkPasswordInput, type PasswordRequirement } from "@/patterns/auth-flow"
 import { AuthLayout, type AuthLayoutVariant } from "@/patterns/auth-layout"
 import { VerificationCodeInput } from "@/patterns/verification-code-input"
 
-import { EmailField, emailErrorOf, focusIfIdle, formatWait, linkButton, NewPasswordField, nextErrorId, useAuthRequest, useBlurAnnouncer, useSecondsUntil } from "./auth-page-parts"
-import type { CodePolicy } from "./sign-in"
+import {
+  codeErrorOf,
+  codeFormatText,
+  defaultCodePolicy,
+  EmailField,
+  emailErrorOf,
+  focusIfIdle,
+  formatWait,
+  linkButton,
+  NewPasswordField,
+  nextErrorId,
+  useAuthRequest,
+  useBlurAnnouncer,
+  useSecondsUntil,
+  type CodePolicy,
+} from "./auth-page-parts"
 
 // Flow Design Pages / Account Recovery（Authentication & Onboarding）
 // パスワードを再設定する：申請 → 一般化した受付の案内と確認コード → 新しいパスワード → ログインの画面（製品が移動する）。
@@ -67,9 +81,15 @@ type Step = { kind: "request" } | { kind: "code"; email: string; resendAt: numbe
 export function AccountRecoveryPage(props: AccountRecoveryPageProps) {
   const [step, setStep] = React.useState<Step>({ kind: "request" })
   const [email, setEmail] = React.useState(props.initialEmail ?? "")
+  // 後の段階から申請に戻った：押したボタンが消えるため、メールアドレスの欄へフォーカスを移す
+  const [returned, setReturned] = React.useState(false)
+  const back = () => {
+    setReturned(true)
+    setStep({ kind: "request" })
+  }
   let content: React.ReactNode
   if (step.kind === "password") {
-    content = <PasswordStep {...props} email={step.email} ticket={step.ticket} onRestart={() => setStep({ kind: "request" })} />
+    content = <PasswordStep {...props} email={step.email} ticket={step.ticket} onRestart={back} />
   } else if (step.kind === "code") {
     content = (
       <CodeStep
@@ -77,11 +97,11 @@ export function AccountRecoveryPage(props: AccountRecoveryPageProps) {
         email={step.email}
         initialResendAt={step.resendAt}
         onValid={(ticket) => setStep({ kind: "password", email: step.email, ticket })}
-        onChangeEmail={() => setStep({ kind: "request" })}
+        onChangeEmail={back}
       />
     )
   } else {
-    content = <RequestStep {...props} email={email} setEmail={setEmail} onAccepted={(to, resendAt) => setStep({ kind: "code", email: to, resendAt })} />
+    content = <RequestStep {...props} email={email} setEmail={setEmail} returned={returned} onAccepted={(to, resendAt) => setStep({ kind: "code", email: to, resendAt })} />
   }
   return <MinimalShell>{content}</MinimalShell>
 }
@@ -95,14 +115,21 @@ function RequestStep({
   onBackToSignIn,
   email,
   setEmail,
+  returned,
   onAccepted,
   testId = "recovery",
-}: AccountRecoveryPageProps & { email: string; setEmail: (v: string) => void; onAccepted: (email: string, resendAt: number | null) => void }) {
+}: AccountRecoveryPageProps & { email: string; setEmail: (v: string) => void; returned: boolean; onAccepted: (email: string, resendAt: number | null) => void }) {
   const [emailError, setEmailError] = React.useState<string | null>(null)
   const [error, setError] = React.useState<AuthFormErrorValue | null>(null)
   const { run, isPending, anyPending } = useAuthRequest("recovery-request")
   const [announcer, announce] = useBlurAnnouncer()
   const emailRef = React.useRef<HTMLInputElement>(null)
+
+  React.useEffect(() => {
+    if (returned) focusIfIdle(emailRef.current)
+    // 表示した時点で 1 回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
@@ -123,8 +150,8 @@ function RequestStep({
         else if (outcome.status === "too-soon") onAccepted(to, outcome.retryAt)
         else setError({ id: nextErrorId(), kind: "service-unavailable", title: "パスワードの再設定のサービスで障害が発生しています" })
       },
-      // 送信できたかわからない：送信済みと示さない。送信の操作を残す
-      () => setError({ id: nextErrorId(), kind: "network", title: "確認コードを送信できませんでした", description: "通信の状態を確かめて、もう一度送信してください。" })
+      // 応答が届かなかった：送信されたかはわからない（送信できなかったとも、送信済みとも示さない）。送信の操作を残す
+      () => setError({ id: nextErrorId(), kind: "network", title: "確認コードを送信できたかを確認できませんでした", description: "通信の状態を確かめて、もう一度送信してください。" })
     )
   }
 
@@ -172,7 +199,7 @@ function CodeStep({
   layout = "minimal",
   aside,
   notice,
-  code: policy = { length: 6, format: "numeric", fullWidth: "convert" },
+  code: policy = defaultCodePolicy,
   onRequest,
   onVerifyCode,
   now,
@@ -191,8 +218,17 @@ function CodeStep({
   const [statusText, setStatusText] = React.useState("")
   const [resendAt, setResendAt] = React.useState<number | null>(initialResendAt)
   const resendLeft = useSecondsUntil(resendAt, now)
-  const { run, isPending } = useAuthRequest(`recovery:${email}:${issue}`)
+  // 照合と再送信は、同時に実行しない（再送信で世代が進むと、照合の成功の応答を捨ててしまうため）
+  const { run, isPending, anyPending } = useAuthRequest(`recovery:${email}:${issue}`)
   const codeRef = React.useRef<HTMLInputElement>(null)
+  const resendRef = React.useRef<HTMLButtonElement>(null)
+  const descriptionId = `${testId}-code-description`
+  const hintId = `${testId}-code-hint`
+
+  // このコードでは続けられなくなった：入力欄と確認のボタンは無効になり、フォーカスが body に落ちる。新しいコードの送信へ移す
+  React.useEffect(() => {
+    if (stale) focusIfIdle(resendRef.current)
+  }, [stale])
   const format = policy.format ?? "numeric"
 
   React.useEffect(() => {
@@ -200,22 +236,15 @@ function CodeStep({
   }, [])
 
   const resendButton = (label = "新しいコードを送信") => (
-    <Button type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>
+    <Button ref={resendRef} type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0 || isPending("verify")} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>
       {label}
     </Button>
   )
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    if (stale || isPending("verify")) return
-    const check = checkVerificationCode(code, { format, length: policy.length })
-    const message = check.ok
-      ? null
-      : check.reason === "empty"
-        ? "確認コードを入力してください"
-        : check.reason === "unexpected-character"
-          ? "確認コードは数字だけで入力してください"
-          : `確認コードは ${policy.length} 桁で入力してください（入力：${check.length} 桁）`
+    if (stale || anyPending) return
+    const message = codeErrorOf(code, policy)
     setFieldError(message)
     if (message) {
       codeRef.current?.focus()
@@ -263,6 +292,7 @@ function CodeStep({
   }
 
   function resend() {
+    if (anyPending) return
     const pressed = document.activeElement
     run(
       "send",
@@ -280,7 +310,7 @@ function CodeStep({
         } else if (outcome.status === "too-soon") setResendAt(outcome.retryAt)
         else setError({ id: nextErrorId(), kind: "service-unavailable", title: "パスワードの再設定のサービスで障害が発生しています" })
       },
-      () => setError({ id: nextErrorId(), kind: "network", title: "確認コードを送信できませんでした", description: "通信の状態を確かめて、もう一度送信してください。" })
+      () => setError({ id: nextErrorId(), kind: "network", title: "確認コードを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。コードが届いていない場合は、もう一度送信してください。" })
     )
   }
 
@@ -292,7 +322,9 @@ function CodeStep({
       title="確認コードを入力"
       description={
         <>
-          <span className="font-medium text-foreground [word-break:break-all]">{email}</span> がアカウントに登録されている場合は、確認コードを送信しました。メールに記載されたコードを入力してください。
+          <span id={descriptionId}>
+            <span className="font-medium text-foreground [word-break:break-all]">{email}</span> がアカウントに登録されている場合は、確認コードを送信しました。メールに記載されたコードを入力してください。
+          </span>
         </>
       }
       footer={
@@ -320,9 +352,13 @@ function CodeStep({
                 if (fieldError && v) setFieldError(null)
               }}
               disabled={stale}
+              // 段階を移った直後にフォーカスがこの欄へ移るため、送信先の説明と形式を、入力欄の説明として読み上げる
+              aria-describedby={`${descriptionId} ${hintId}`}
               data-testid={`${testId}-code`}
             />
-            <FieldDescription>{policy.length} 桁の数字です。コードには有効期限があり、1 回だけ使えます。</FieldDescription>
+            <p id={hintId} className="text-ui text-muted-foreground">
+              {codeFormatText(policy)}コードには有効期限があり、1 回だけ使えます。
+            </p>
             {fieldError && <FieldError>{fieldError}</FieldError>}
           </Field>
           <Button type="submit" className="w-full" loading={isPending("verify")} disabled={stale} data-testid={`${testId}-verify`}>
@@ -365,11 +401,17 @@ function PasswordStep({
   const [password, setPassword] = React.useState("")
   const [passwordError, setPasswordError] = React.useState<string | null>(null)
   const [error, setError] = React.useState<AuthFormErrorValue | null>(null)
-  // 再設定の結果が不明（応答が届かなかった）。成功と示さない
-  const [unknown, setUnknown] = React.useState(false)
+  // 再設定の結果が不明（応答が届かなかった）。成功と示さない。値は、送るたびに変わる番号（同じ失敗を繰り返したときも読み上げ直す）
+  const [unknown, setUnknown] = React.useState<number | null>(null)
   const [expired, setExpired] = React.useState(false)
   const { run, isPending, anyPending } = useAuthRequest("recovery-reset")
   const passwordRef = React.useRef<HTMLInputElement>(null)
+  const restartRef = React.useRef<HTMLButtonElement>(null)
+
+  // 手続きの期限が切れた：再設定のボタンは無効になり、フォーカスが body に落ちる。「最初からやり直す」へ移す
+  React.useEffect(() => {
+    if (expired) focusIfIdle(restartRef.current)
+  }, [expired])
 
   React.useEffect(() => {
     focusIfIdle(passwordRef.current)
@@ -401,15 +443,15 @@ function PasswordStep({
           setError({
             id: nextErrorId(),
             kind: "expired",
-            title: unknown ? "この再設定の手続きは、すでに使われたか、有効期限が切れています" : "再設定の手続きの有効期限が切れました",
-            description: unknown ? "前の送信でパスワードが変更されている可能性があります。新しいパスワードでログインするか、もう一度再設定してください。" : "もう一度、確認コードの送信からやり直してください。",
+            title: unknown !== null ? "この再設定の手続きは、すでに使われたか、有効期限が切れています" : "再設定の手続きの有効期限が切れました",
+            description: unknown !== null ? "前の送信でパスワードが変更されている可能性があります。新しいパスワードでログインするか、もう一度再設定してください。" : "もう一度、確認コードの送信からやり直してください。",
           })
         } else setError({ id: nextErrorId(), kind: "service-unavailable", title: "パスワードの再設定のサービスで障害が発生しています" })
-        setUnknown(false)
+        setUnknown(null)
       },
       () => {
         setError(null)
-        setUnknown(true)
+        setUnknown(nextErrorId())
       }
     )
   }
@@ -418,11 +460,11 @@ function PasswordStep({
     <AuthLayout variant={layout} logo={logo} aside={aside} title="新しいパスワードを設定" data-testid={testId} data-step="password">
       <div className="flex flex-col gap-6">
         <AuthFormError
-          error={error ? { ...error, action: expired ? <Button type="button" variant="outline" size="sm" onClick={onRestart} data-testid={`${testId}-restart`}>最初からやり直す</Button> : undefined } : null}
+          error={error ? { ...error, action: expired ? <Button ref={restartRef} type="button" variant="outline" size="sm" onClick={onRestart} data-testid={`${testId}-restart`}>最初からやり直す</Button> : undefined } : null}
           data-testid={`${testId}-error`}
         />
-        {unknown && (
-          <Alert variant="warning" role="alert" data-testid={`${testId}-unknown`}>
+        {unknown !== null && (
+          <Alert key={unknown} variant="warning" role="alert" data-testid={`${testId}-unknown`}>
             <AlertTitle>パスワードを変更できたかを確認できませんでした</AlertTitle>
             <AlertDescription>通信が途中で切れました。新しいパスワードでログインしてみてください。ログインできない場合は、同じ内容でもう一度送信できます。</AlertDescription>
             <AlertAction>

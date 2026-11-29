@@ -1,18 +1,19 @@
-import { useRef, useState, type Ref } from "react"
+import type { Ref } from "react"
 
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { useAccess } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
 import { GettingStartedChecklist } from "@/patterns/getting-started"
 import { deriveChecklist, type ChecklistVisibility, type OnboardingTaskDefinition } from "@/patterns/onboarding"
-import { useScopeGuard } from "@/patterns/scope-guard"
+import { FormSaveError } from "@/patterns/form-state"
+import { useInstantSave } from "@/patterns/save-modes"
 
 import {
-  classifyReferenceError,
   createOperationId,
   destination,
+  isDefiniteFailure,
   referenceDataScopeKey,
   referenceScopeKey,
   type ChecklistState,
@@ -32,7 +33,8 @@ import { useAccessSignal, useDataSignal, type ReferenceRouter } from "../../adap
 // - 権限のない作業は表示しない（サーバーの available）。役割が変わったら（認可の版）、取得し直して導き直す。
 // - 取得したデータのスコープに、利用者、組織、認可の版を含める（前の組織、前の権限の Checklist を表示しない）。
 // - 業務データが変わったら（顧客の登録、取り込み、招待）、取得し直す。作業のボタンは、作業の画面へ移るだけで、完了にしない。
-// - 表示の状態の保存は、開始したスコープの最新の要求の結果だけを反映する。失敗したら、保存されている状態に戻して知らせる。
+// - 表示の状態の保存は Registry の useInstantSave（設定以外の単一値の即時保存）。失敗したら、保存されている状態に戻して知らせる。
+// - 認可の取得に失敗した場合も、取得の失敗として示す（Checklist を黙って消さない）。
 
 /** 作業の移動先と、ボタンの名前（押した結果がわかる名前） */
 const taskTargets: Record<OnboardingTaskId, { to: ReferenceDestination; label: string; description: string }> = {
@@ -67,17 +69,29 @@ export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope
     enabled: scope !== null && access.status === "ready",
     fetcher: async (_n, { signal }) => ({ state: await backend.api.onboarding.checklist(scope!, { signal }) }),
   })
-  const guard = useScopeGuard(dataScope)
-  // 保存中の表示の状態（開始した要求と組で持つ。前のスコープの要求の値を使わない）
-  const [saving, setSaving] = useState<{ seq: number; scope: string; value: ChecklistVisibility } | null>(null)
-  const [message, setMessage] = useState("")
-  const seq = useRef(0)
 
   const loaded = data.status === "ready" || data.status === "refreshing" ? data.data : undefined
   const state = loaded?.state
-  const visibility: ChecklistVisibility | null = saving && saving.scope === dataScope ? saving.value : (state?.visibility ?? null)
+  // 表示の状態（展開、折りたたみ、非表示）は、設定以外の単一の値の即時保存（Registry の useInstantSave）が持つ。
+  // 保存中は 1 つだけ（続けて押しても、要求を重ねない）。確定した失敗は保存されている値に戻し、結果が不明は確かめるまで変えさせない。
+  // スコープ（利用者、組織、認可の版）が変わったら、前のスコープの保存の結果と文を使わない
+  const visibility = useInstantSave<ChecklistVisibility>({
+    value: state?.visibility ?? "expanded",
+    scopeKey: dataScope,
+    save: async (next, { signal }) => {
+      try {
+        const r = await backend.api.onboarding.setChecklistVisibility(scope!, { visibility: next }, { operationId: createOperationId(), signal })
+        if (r.outcome === "rejected") throw new FormSaveError(r.message, "failed")
+      } catch (error) {
+        if (error instanceof FormSaveError || !isDefiniteFailure(error)) throw error
+        throw new FormSaveError("表示の状態を保存できませんでした。", "failed")
+      }
+    },
+    verify: async ({ signal }) => (await backend.api.onboarding.checklist(scope!, { signal })).visibility,
+  })
+
   const checklist =
-    state && visibility && access.grants
+    state && access.grants
       ? deriveChecklist<OnboardingTaskId, string>({
           tasks: state.tasks.map(
             (t): OnboardingTaskDefinition<OnboardingTaskId, string> => ({ id: t.id, title: t.title, description: taskTargets[t.id].description, permission: t.permission, scope: "workspace" })
@@ -86,40 +100,44 @@ export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope
           // 組織を作成した所有者は creator（完了した作業も示す）。招待されたメンバーには、組織で完了済みの作業を示さない
           audience: access.grants.isOwner ? "creator" : "invited",
           results: { account: [], workspace: state.tasks.filter((t) => t.done).map((t) => t.id) },
-          visibility,
+          visibility: visibility.value,
         })
       : null
 
-  const setVisibility = (value: ChecklistVisibility) => {
-    if (!scope || !state) return
-    const ticket = guard.begin("visibility")
-    const n = ++seq.current
-    setSaving({ seq: n, scope: dataScope, value })
-    setMessage("")
-    const finish = (text: string) => {
-      if (!guard.isLatest(ticket)) return
-      guard.release(ticket)
-      setSaving((s) => (s?.seq === n ? null : s))
-      setMessage(text)
-      data.reload()
-    }
-    backend.api.onboarding.setChecklistVisibility(scope, { visibility: value }, { operationId: createOperationId(), signal: ticket.signal }).then(
-      (r) => finish(r.outcome === "succeeded" ? "" : "表示の状態を保存できませんでした。保存されている状態を表示しています。"),
-      (error) => {
-        if (classifyReferenceError(error) === "aborted") return
-        finish("表示の状態を保存できたかを確認できませんでした。保存されている状態を表示しています。")
-      }
-    )
-  }
+  const message =
+    visibility.status === "failed"
+      ? "表示の状態を保存できませんでした。保存されている状態を表示しています。"
+      : visibility.status === "unknown"
+        ? "表示の状態を保存できたかを確認できませんでした。"
+        : visibility.status === "checking"
+          ? "表示の状態を保存できたかを確認しています。"
+          : ""
 
-  return { scopeKey, checklist, status: data.status, error: data.error, reload: data.reload, accessStatus: access.status, setVisibility, message }
+  // 取得の失敗：認可の取得の失敗（Checklist の取得を始められない）を含む。黙って Checklist を消さない
+  const failed = scope !== null && (access.status === "error" || access.status === "stale" || data.status === "error")
+  const retry = () => (access.status === "error" || access.status === "stale" ? access.reload() : data.reload())
+
+  return {
+    scopeKey,
+    checklist,
+    failed,
+    retry,
+    setVisibility: (v: ChecklistVisibility) => void visibility.change(v),
+    message,
+    unknown: visibility.unknown,
+    checkVisibility: () => void visibility.check(),
+  }
 }
 
 /** 利用画面の上部の Checklist。作業がない（none）、非表示（hidden）の場合は何も描画しない */
 export function GettingStartedPanel({ gettingStarted, router, checklistRef }: { gettingStarted: GettingStarted; router: ReferenceRouter; checklistRef?: Ref<HTMLElement> }) {
-  const { checklist, status, reload, setVisibility, message, scopeKey } = gettingStarted
-  if (status === "error" && !checklist) {
-    return <DataRegionError title="利用開始の準備を読み込めませんでした" description="通信の状態を確かめて、もう一度読み込んでください。" onRetry={reload} data-testid="getting-started-error" />
+  const { checklist, failed, retry, setVisibility, message, unknown, checkVisibility, scopeKey } = gettingStarted
+  if (failed) {
+    return (
+      <div className="mx-auto w-full max-w-[640px] px-4 pt-6 md:px-6">
+        <DataRegionError title="利用開始の準備を読み込めませんでした" description="通信の状態を確かめて、もう一度読み込んでください。" onRetry={retry} data-testid="getting-started-error" />
+      </div>
+    )
   }
   const visible = checklist && checklist.presentation !== "none" && checklist.presentation !== "hidden"
   if (!visible && !message) return null
@@ -141,6 +159,13 @@ export function GettingStartedPanel({ gettingStarted, router, checklistRef }: { 
       {message && (
         <Alert role="status" data-testid="getting-started-message">
           <AlertDescription>{message}</AlertDescription>
+          {unknown && (
+            <AlertAction>
+              <Button variant="outline" size="sm" onClick={checkVisibility} data-testid="getting-started-check">
+                確認する
+              </Button>
+            </AlertAction>
+          )}
         </Alert>
       )}
     </div>
