@@ -1,6 +1,6 @@
 import { scopeFilters } from "@/patterns/analysis-query"
 import { groupOther } from "@/patterns/drill-down"
-import type { BreakdownGroup } from "@/pages/analytics/analytics-parts"
+import type { BreakdownGroup } from "@/pages/analytics/analytics-format"
 
 import { addDays, type AnalysisMeta, type DayRangeInput, type MetricDimension, type MetricId, type ReferenceBackend, type RequestScope } from "../.."
 import type { Filters } from "./analytics-data"

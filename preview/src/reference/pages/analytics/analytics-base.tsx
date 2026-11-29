@@ -8,7 +8,7 @@ import { AccessState } from "@/patterns/access-state"
 import { useBrowseData } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
 import { PageLayout } from "@/patterns/page-layout"
-import type { RegionState } from "@/pages/analytics/analytics-parts"
+import type { RegionState } from "@/pages/analytics/analytics-format"
 
 import { referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
 import { useAccessSignal, useDataSignal, useMockNow } from "../../adapter"
@@ -31,6 +31,9 @@ export type AnalyticsBase = {
 }
 
 export type AnalyticsAccess = AccessResult<PermissionId, string, ReferenceGrants>
+
+/** 認可の確認の状態。pending：再確認の間。stale：再確認に失敗した。false：確認できている */
+export type Verifying = false | "pending" | "stale"
 
 export function useAnalyticsAccess(backend: ReferenceBackend, scope: RequestScope) {
   const scopeKey = referenceScopeKey(scope)
@@ -77,23 +80,26 @@ export function AnalyticsGate({
   scope,
   title,
   permissions,
+  forbiddenTitle,
   children,
 }: {
   backend: ReferenceBackend
   scope: RequestScope
   title: string
   permissions: PermissionId[]
-  children: (props: { base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: boolean }) => ReactNode
+  /** 閲覧の権限がない場合の見出し（「明細を表示する権限がありません」など）。既定は分析の画面の文 */
+  forbiddenTitle?: string
+  children: (props: { base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying }) => ReactNode
 }) {
   const { access, scopeKey, dataScope } = useAnalyticsAccess(backend, scope)
   const content = resolveContentAccess(access, { view: permissions, feature: "analytics" })
   const allowed = content.mode === "edit" || content.mode === "read-only"
-  const verifying = content.mode === "pending"
-  const base = useAnalyticsBase(backend, scope, access, allowed || verifying)
+  const verifying: Verifying = access.status === "stale" ? "stale" : content.mode === "pending" ? "pending" : false
+  const base = useAnalyticsBase(backend, scope, access, allowed || Boolean(verifying))
   if (content.mode === "hidden") {
     return (
       <PageLayout width="wide">
-        <AccessState kind="forbidden" title="分析を表示する権限がありません" data-testid="analytics-forbidden" />
+        <AccessState kind="forbidden" title={forbiddenTitle ?? "分析を表示する権限がありません"} data-testid="analytics-forbidden" />
       </PageLayout>
     )
   }
@@ -156,7 +162,9 @@ type BrowseLike<T> = { status: RegionState<T>["status"]; data: T | undefined; er
  * - 失敗は、再試行できるかを分類する（権限の不足、不正な条件は、再試行を置かない）
  * - staleLabel は、表示中の結果の条件（再取得の間に示す）
  */
-export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data: T | undefined) => ReactNode, verifying: boolean): RegionState<T> {
+export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data: T | undefined) => ReactNode, verifying: Verifying): RegionState<T> {
+  // 再確認に失敗した間は、読み込み中ではなく、確認できていないことを示す（再確認の操作は、画面の上部に置く）
+  if (verifying === "stale") return { status: "error", data: undefined, reload: r.reload, failure: { title: "最新の権限を確認できるまで、表示しません", retry: false, kind: "restricted" } }
   if (verifying) return { status: "loading", data: undefined, reload: r.reload }
   return {
     status: r.status,
@@ -168,6 +176,6 @@ export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data
 }
 
 /** 取得しない領域（権限がない、対象がない）の状態 */
-export function staticRegion<T>(state: { kind: "error"; failure: { title: string; description?: string; retry: boolean } } | { kind: "ready"; data: T }): RegionState<T> {
+export function staticRegion<T>(state: { kind: "error"; failure: NonNullable<RegionState<T>["failure"]> } | { kind: "ready"; data: T }): RegionState<T> {
   return state.kind === "error" ? { status: "error", data: undefined, reload: () => {}, failure: state.failure } : { status: "ready", data: state.data, reload: () => {} }
 }

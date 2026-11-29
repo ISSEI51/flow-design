@@ -32,8 +32,8 @@ export function detailColumnsFor(metric: MetricId): DetailColumn<DetailRow, Deta
   // 狭い画面でも、指標に関わる金額と日付が先に見えるよう、会社名の次に置く
   return [
     { id: "name", header: "会社名", cell: (r) => r.customerName, sortKey: "customerName" },
-    ...(hasAmount(metric) ? [{ id: "amount", header: amountHeader[metric]!, align: "right" as const, cell: (r: DetailRow) => fmt(r.amount, yen), sortKey: "amount" as const, nowrap: true }] : []),
-    { id: "date", header: dateHeader(metric), cell: (r) => (r.date ? dateText(r.date) : <TableNoValue label="データなし" />), sortKey: "date", nowrap: true },
+    ...(hasAmount(metric) ? [{ id: "amount", header: amountHeader[metric]!, align: "right" as const, cell: (r: DetailRow) => fmt(r.amount, yen), sortKey: "amount" as const, sortDescFirst: true, nowrap: true }] : []),
+    { id: "date", header: dateHeader(metric), cell: (r) => (r.date ? dateText(r.date) : <TableNoValue label="データなし" />), sortKey: "date", sortDescFirst: true, nowrap: true },
     // 顧客の単位の明細で、複数の契約が該当する行は、プランと契約期間を 1 つに決められない（「複数」）
     { id: "plan", header: "プラン", cell: (r) => (r.planId ? planName(r.planId) : customerMetric ? "複数" : <TableNoValue label="データなし" />), nowrap: true },
     { id: "term", header: "契約期間", cell: (r) => (r.term ? termLabels[r.term] : customerMetric ? "複数" : <TableNoValue label="データなし" />), nowrap: true },

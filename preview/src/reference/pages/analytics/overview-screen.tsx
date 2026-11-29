@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { toDateString } from "@/lib/date"
 import { buildBuckets, granularityLabels, type DayRange } from "@/patterns/analysis-period"
@@ -6,7 +6,7 @@ import { scopeFilters, useAnalysisQuery, useCrossFilter, type CrossFilterSelecti
 import { useBrowseData } from "@/patterns/browse-data"
 import type { AnalysisPosition } from "@/patterns/drill-down"
 import { AnalysisOverview, type OverviewBreakdownData, type OverviewDetailsData, type OverviewSummaryData, type OverviewTrendData } from "@/pages/analytics/analysis-overview"
-import { comparisonFor, conditionsLabel, type DetailColumn } from "@/pages/analytics/analytics-parts"
+import { comparisonFor, conditionsLabel, type DetailColumn } from "@/pages/analytics/analytics-format"
 
 import {
   addDays,
@@ -19,7 +19,7 @@ import {
   type RequestScope,
 } from "../.."
 import type { ReferencePageContext } from "../../adapter"
-import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase } from "./analytics-base"
+import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
 import { comparisonBasisFrom, comparisonMetricIds, dimensionOptions, drillDestination, filterFields, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
 import { fetchGroupedBreakdown, filterKeyOf } from "./breakdown-groups"
 import { detailColumnsFor, detailSortFor } from "./detail-columns"
@@ -55,25 +55,37 @@ function OverviewLoaded({
   scopeKey,
   dataScope,
   verifying,
-}: Pick<ReferencePageContext<"analytics.overview">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: boolean }) {
+}: Pick<ReferencePageContext<"analytics.overview">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying }) {
   // 戻る操作（arrival が pop）のときだけ、記録した位置と内訳の選択を使う
   const [record] = useState(() => (router.entry.arrival === "pop" ? router.records.read<Record_>(RECORD, scopeKey) : null))
   const [initial] = useState(() => initialQueryFrom(params, base.choices))
-  const fields = useMemo(() => filterFields(base.choices), [base.choices])
+  const fields = useMemo(() => filterFields(base.choices, verifying), [base.choices, verifying])
   const metric: MetricId = params.metric && overviewMetricIds.includes(params.metric) ? params.metric : overviewMetricIds[0]
   const dimension: MetricDimension = params.dimension ?? "plan"
   const view = params.view ?? "chart"
   // 比較の方式（route の basis）は、最初の値を保ち、URL にも書き続ける（条件の変更で、黙って既定の方式に戻さない）
   const [basis] = useState(() => comparisonBasisFrom(params.basis))
   const extras = { metric, dimension, view, basis }
+  // URL から外した条件の知らせ。利用者が条件を変えたら消す
+  const [notice, setNotice] = useState(initial.notice)
   const analysis = useAnalysisQuery<Filters>({
     defaultQuery: { period: { kind: "relative", id: "last-quarter" }, comparison: "previous-year", filters: defaultMetricFilters },
     initialQuery: initial.query,
     context: base.period,
     allowedGranularities: referenceGranularities,
     comparisonBasis: basis,
-    onQueryChange: (q) => router.replaceParams(destination("analytics.overview", paramsFromQuery(q, extras))),
+    onQueryChange: (q) => {
+      setNotice(null)
+      router.replaceParams(destination("analytics.overview", paramsFromQuery(q, extras)))
+    },
   })
+  // 最初の表示で、解釈した条件（外した値を除いたもの）を URL に書き直す（捨てた値を URL に残さない。組織を切り替えた後に、
+  // 外した値がもう一度適用されない）
+  useEffect(() => {
+    router.replaceParams(destination("analytics.overview", paramsFromQuery(analysis.query, extras)))
+    // 最初の表示だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const setExtras = (patch: Partial<typeof extras>) => router.replaceParams(destination("analytics.overview", paramsFromQuery(analysis.query, { ...extras, ...patch })))
 
   const range = analysis.period.status === "ready" ? analysis.period.range : null
@@ -174,15 +186,16 @@ function OverviewLoaded({
   const trendRegion =
     trendScope.status === "conflict"
       ? staticRegion<OverviewTrendData<MetricId, Filters>>({ kind: "error", failure: noTarget })
-      : toRegion(trend, "推移を取得できませんでした", (d) => conditionsLabel(d?.applied, fields, d ? [granularityLabels[d.granularity]] : []), verifying)
+      : // 表示中の結果の指標と集計単位も示す（指標を変えた直後の再取得の間に、前の指標の値であることがわかる）
+        toRegion(trend, "推移を取得できませんでした", (d) => conditionsLabel(d?.applied, fields, d ? [metricSpec(d.metric).label, granularityLabels[d.granularity]] : []), verifying)
   const detailsRegion = verifying
-    ? toRegion(details, "明細を取得できませんでした", label(), true)
+    ? toRegion(details, "明細を取得できませんでした", label(), verifying)
     : !canDrill
     ? staticRegion<OverviewDetailsData<MetricId, Filters, DetailRow>>({ kind: "error", failure: { title: "明細を表示する権限がありません", description: "集計の値は表示しています。明細が必要な場合は、組織の管理者に顧客の閲覧の権限を依頼してください。", retry: false } })
     : detailScope.status === "conflict"
       ? staticRegion<OverviewDetailsData<MetricId, Filters, DetailRow>>({ kind: "error", failure: noTarget })
       : toRegion(details, "明細を取得できませんでした", label(), verifying)
-  const columns: DetailColumn<DetailRow>[] = detailColumnsFor(metric)
+  const columns: DetailColumn<DetailRow>[] = useMemo(() => detailColumnsFor(metric), [metric])
 
   return (
     <AnalysisOverview<MetricId, Filters, MetricDimension, DetailRow>
@@ -212,7 +225,7 @@ function OverviewLoaded({
       // 集計の時点は、現在の条件の結果を表示している間だけ示す（前の条件の結果の時点を残さない）
       freshness={!verifying && summary.isCurrent && summary.data ? { asOf: summary.data.asOf, timeZone: base.context.timeZone } : null}
       detailOrder={detailSortFor(metric).key === "amount" ? `${detailColumnsFor(metric).find((c) => c.id === "amount")!.header}の大きい順` : `${detailColumnsFor(metric).find((c) => c.id === "date")!.header}の新しい順`}
-      notice={initial.notice}
+      notice={notice}
       drillLink={(request) => (canDrill ? router.linkProps(drillDestination(request, "analytics.overview")) : null)}
       comparisonLink={router.linkProps(siblingDestination("analytics.comparison", analysis.query, range ? day(range) : null, { metric: comparisonMetricIds.includes(metric) ? metric : undefined, dimension, basis }))}
       restore={record?.position ?? null}

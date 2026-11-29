@@ -11,6 +11,7 @@ import {
   DataTable,
   DataTableAppliedFilters,
   DataTableColumnHeader,
+  DataTableMessage,
   DataTablePagination,
   DataTableRowTrigger,
   dataTableDefaults,
@@ -56,6 +57,18 @@ import {
 //   期間、集計単位、比較、内訳の区分（グループ化）、指標の選択、表示の方式（グラフ・表）は、別の値として扱う。
 
 // ---------------------------------------------------------------- 値
+
+/**
+ * 比較できない場合の表示（表のセルと指標）。理由は比較の条件の近くに 1 回だけ示し、ここでは繰り返さない（unfairNote）
+ */
+function Incomparable({ label, className, ...props }: Omit<React.ComponentProps<"span">, "children"> & { label: React.ReactNode }) {
+  return (
+    <span data-slot="incomparable" className={cn("inline-flex items-baseline gap-x-2 text-ui text-muted-foreground", className)} {...props}>
+      {label}
+      <span>比較できません</span>
+    </span>
+  )
+}
 
 /** 値。欠損（null）は「—」と、読み上げの「データなし」で示し、0 と区別する */
 function ValueText({ value, format, missingLabel = "データなし" }: { value: number | null | undefined; format: MetricFormat; missingLabel?: string }) {
@@ -132,12 +145,13 @@ function FilterPopover<F extends AnalyticsFilterValues>({
             <Button
               variant="secondary"
               size="sm"
-              className="max-w-60 justify-start"
+              className="max-w-60 justify-start self-start"
               disabled={Boolean(disabledReason)}
               // 無効にしても、キーボードと支援技術で理由を確かめられるようにする
               focusableWhenDisabled={Boolean(disabledReason)}
               aria-labelledby={single ? `${labelId} ${labelId}-value` : undefined}
               aria-describedby={disabledReason ? `${labelId}-reason` : undefined}
+              data-slot={single ? "analytics-filter-trigger" : "analytics-filter-more-trigger"}
               data-testid={testId ? `${testId}-trigger` : undefined}
             />
           }
@@ -151,6 +165,7 @@ function FilterPopover<F extends AnalyticsFilterValues>({
             {fields.map((f) => (
               <fieldset key={f.key} className="flex flex-col gap-1">
                 <legend className="mb-1 text-ui font-semibold">{f.label}</legend>
+                {f.disabledReason && <p className="text-caption text-muted-foreground">{f.disabledReason}</p>}
                 {f.options.map((o) => {
                   const list = (draft.draft[f.key] ?? []) as string[]
                   return (
@@ -223,7 +238,7 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
     requestAnimationFrame(() => {
       const active = document.activeElement
       if (active && active !== document.body && active.isConnected) return
-      root.current?.querySelector<HTMLElement>('[data-testid="analytics-filter-more-trigger"]')?.focus()
+      root.current?.querySelector<HTMLElement>('[data-slot="analytics-filter-more-trigger"]')?.focus()
     })
   const hidden: AppliedFilter[] = more.flatMap((f) =>
     (filters[f.key] ?? []).map((v) => ({
@@ -271,7 +286,7 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
       )}
       {/* 知らせの領域は、あらかじめ置いておく（後から加えた role="status" は、読み上げられない場合がある） */}
       <p role="status" className={cn("text-caption text-foreground", notices.length === 0 && "sr-only")} data-testid="analytics-notice">
-        {notices.join("。")}
+        {notices.map((n) => (n!.endsWith("。") ? n : `${n}。`)).join("")}
       </p>
     </div>
   )
@@ -367,6 +382,9 @@ function DetailTable<R extends RowData, S extends string>({
   activeKey,
   sort,
   page,
+  empty,
+  noResults,
+  filtered = false,
   testId,
 }: {
   rows: readonly R[]
@@ -380,6 +398,10 @@ function DetailTable<R extends RowData, S extends string>({
   activeKey?: string | null
   sort?: { key: S | null; desc: boolean; onChange: (key: S | null, desc: boolean) => void }
   page?: { index: number; size: number; total: number; sizeOptions: readonly number[]; onChange: (index: number, size: number) => void }
+  /** 0 件のときの文（Data Table の DataTableMessage）。filtered が true（検索などの適用中）なら noResults */
+  empty?: string
+  noResults?: string
+  filtered?: boolean
   testId?: string
 }) {
   const helper = React.useMemo(() => createColumnHelper<DataTableFeatures, R>(), [])
@@ -406,6 +428,7 @@ function DetailTable<R extends RowData, S extends string>({
                 c.cell(row.original)
               ),
             enableSorting: sortable && Boolean(c.sortKey),
+            sortDescFirst: Boolean(c.sortDescFirst),
             meta: { label: c.header, align: c.align, cellClassName: cn(c.nowrap && "whitespace-nowrap", c.align === "right" && "tabular-nums", i === 0 && "min-w-40") },
           })
         )
@@ -442,7 +465,16 @@ function DetailTable<R extends RowData, S extends string>({
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid={testId}>
       <TableScrollArea className="max-w-full" data-scroll-key={testId ?? "detail-table"}>
-        <DataTable table={table} status={status} caption={caption} onRowOpen={onOpen ? (row) => onOpen(row.original) : undefined} activeRowId={activeKey ?? null} />
+        <DataTable
+          table={table}
+          status={status}
+          caption={caption}
+          onRowOpen={onOpen ? (row) => onOpen(row.original) : undefined}
+          activeRowId={activeKey ?? null}
+          filtered={filtered}
+          empty={<DataTableMessage title={empty ?? "この条件で表示できる明細はありません"} />}
+          noResults={<DataTableMessage title={noResults ?? "条件に一致する明細はありません"} />}
+        />
       </TableScrollArea>
       {page && <DataTablePagination table={table} pageSizeOptions={page.sizeOptions} disabled={status !== "ready"} />}
     </div>
@@ -494,7 +526,8 @@ function BreakdownBars({
   const baseId = React.useId()
   const top = max ?? Math.max(...items.map((i) => Math.abs(i.value ?? 0)), 0)
   return (
-    <ul className="flex flex-col gap-2" data-testid={testId}>
+    // 棒の長さを読み取れるよう、名前と値の距離を広げすぎない（最大の幅）
+    <ul data-slot="breakdown-bars" className="flex max-w-3xl flex-col gap-2" data-testid={testId}>
       {items.map((item, index) => {
         const pct = item.value === null || top <= 0 ? 0 : Math.max(0, (Math.abs(item.value) / top) * 100)
         const isSelected = selected === item.key
@@ -574,19 +607,21 @@ const trendConfig = {
   currentLine: { label: "現在の期間", color: "var(--chart-1)", indicator: "line" },
   partialLine: { label: "集計の途中の区間", color: "var(--chart-1)", indicator: "dashed" },
   baselineLine: { label: "比較期間", color: "var(--border-strong)", indicator: "dashed" },
-  target: { label: "目標", color: "var(--chart-3)", indicator: "dashed" },
+  // 予測（Pattern では chart-3 の破線）と区別する色
+  target: { label: "目標", color: "var(--chart-4)", indicator: "dashed" },
 } satisfies ChartConfig
 
-/** 期間の一部だけを含む区間の点（白抜き）。ほかの区間には点を描かない */
-function PartialDot(props: { cx?: number; cy?: number; payload?: { partial?: boolean }; index?: number }) {
+/** 集計の途中の区間の点（白抜き。Period Comparison の「途中経過」の印）。途中の区間だけに描く */
+function InProgressDot(props: { cx?: number; cy?: number; payload?: { status?: string }; index?: number }) {
   const { cx, cy, payload, index } = props
-  if (!payload?.partial || typeof cx !== "number" || typeof cy !== "number") return <g key={`dot-${index}`} />
-  return <circle key={`dot-${index}`} cx={cx} cy={cy} r={4} fill="var(--background)" stroke="var(--color-currentLine)" strokeWidth={2} />
+  if (payload?.status !== "in-progress" || typeof cx !== "number" || typeof cy !== "number") return <g key={`dot-${index}`} />
+  return <circle key={`dot-${index}`} cx={cx} cy={cy} r={3} fill="var(--background)" stroke="var(--color-partialLine)" strokeWidth={2} />
 }
 
 /**
- * 区間ごとの推移。現在の期間は実線、集計の途中の区間は点線、期間の一部だけを含む区間は白抜きの点、比較期間は灰色の破線、
- * 目標は橙の破線（線の種類、凡例、ラベル、表で区別する）。
+ * 区間ごとの推移。現在の期間は実線、集計の途中の区間は点線と白抜きの点、比較期間は灰色の破線、目標は紫の破線とラベル
+ * （線の種類、凡例、ラベル、表で区別する）。期間の境界で切られた区間（期間の一部）は、Tooltip と表で示す。
+ * description は指標の定義など、グラフと表に共通の文。線の読み方の文は、グラフの表示で、該当する線がある場合だけ加える。
  * view が table の場合は、同じ値の表を示す（グラフの代替。比べられない区間の理由と、区間ごとの明細へのリンクを含む）
  */
 function TrendChart({
@@ -625,6 +660,10 @@ function TrendChart({
     baselineLine: r.baseline ?? null,
   }))
   const hasPartial = rows.some((r) => r.partial)
+  const lineNotes = [
+    progressIndex >= 0 ? "今日を含む区間は、集計の途中の値です（点線と白抜きの点）。" : "",
+    hasPartial ? "期間の境界で切られた区間は、期間の一部だけの値です（表で確かめられます）。" : "",
+  ].join("")
   const config: ChartConfig = {
     currentLine: trendConfig.currentLine,
     ...(progressIndex >= 0 ? { partialLine: trendConfig.partialLine } : {}),
@@ -674,19 +713,19 @@ function TrendChart({
                     <TableCell align="right" className="text-muted-foreground">
                       {r.baseline === undefined ? null : <ValueText value={r.baseline} format={format} />}
                       {r.baselineLabel && <span className="block text-caption whitespace-nowrap">{r.baselineLabel}</span>}
-                      {r.comparable === false && r.reason && <span className="block text-caption">比べられません：{r.reason}</span>}
+                      {r.comparable === false && r.reason && <span className="block text-caption">比較できません：{r.reason}</span>}
                     </TableCell>
                   )}
                   <TableCell>
                     <span className="flex flex-wrap gap-x-4 gap-y-1">
                       {r.drill && (
                         <DrillDownLink origin={`trend:${r.key}`} href={r.drill.href} onClick={r.drill.onClick} showIcon={false} className="text-caption">
-                          {r.fullLabel}の明細
+                          <span className="sr-only">{r.fullLabel}の</span>明細
                         </DrillDownLink>
                       )}
                       {r.drillBaseline && (
                         <DrillDownLink origin={`trend-baseline:${r.key}`} href={r.drillBaseline.href} onClick={r.drillBaseline.onClick} showIcon={false} className="text-caption text-muted-foreground">
-                          {r.baselineLabel ?? "比較期間"}の明細
+                          {baselineName ?? "比較期間"}の明細<span className="sr-only">（{r.baselineLabel}）</span>
                         </DrillDownLink>
                       )}
                     </span>
@@ -701,18 +740,29 @@ function TrendChart({
   }
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
-      {(description || hasPartial) && (
+      {(description || lineNotes) && (
         <p id={descId} className="text-caption text-muted-foreground">
           {description}
-          {hasPartial ? "白抜きの点は、期間の一部だけを含む区間です。" : ""}
+          {lineNotes}
         </p>
       )}
-      <ChartContainer config={config} aria-label={title} aria-describedby={description || hasPartial ? descId : undefined} className="aspect-auto h-64 w-full" data-testid={testId ? `${testId}-chart` : undefined}>
+      <ChartContainer config={config} aria-label={title} aria-describedby={description || lineNotes ? descId : undefined} className="aspect-auto h-64 w-full" data-testid={testId ? `${testId}-chart` : undefined}>
         <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid {...chartStyles.grid} />
           <XAxis dataKey="label" {...chartStyles.axis} interval="preserveStartEnd" minTickGap={12} />
           <YAxis {...chartStyles.axis} width={axisWidth} tickFormatter={(v: number) => axisText(v, format)} domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} allowDataOverflow={false} />
-          <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => (p?.[0]?.payload as TrendRow | undefined)?.fullLabel ?? ""} valueFormatter={(v) => fmt(v, format)} />} />
+          <ChartTooltip
+            content={
+              <ChartTooltipContent
+                labelFormatter={(_, p) => {
+                  const row = p?.[0]?.payload as TrendRow | undefined
+                  if (!row) return ""
+                  return `${row.fullLabel}${row.status === "in-progress" ? "（集計の途中）" : row.partial ? "（期間の一部）" : ""}`
+                }}
+                valueFormatter={(v) => fmt(v, format)}
+              />
+            }
+          />
           {legend && <ChartLegend content={<ChartLegendContent />} />}
           {target && (
             <ReferenceLine
@@ -724,14 +774,14 @@ function TrendChart({
             />
           )}
           {hasBaseline && <Line dataKey="baselineLine" stroke="var(--color-baselineLine)" {...chartStyles.forecastLine} strokeDasharray="4 4" {...chartAnimation} />}
-          <Line dataKey="currentLine" stroke="var(--color-currentLine)" {...chartStyles.line} dot={<PartialDot />} {...chartAnimation} />
-          {progressIndex >= 0 && <Line dataKey="partialLine" stroke="var(--color-partialLine)" {...chartStyles.line} strokeDasharray="2 3" dot={{ r: 3, fill: "var(--background)", strokeWidth: 2 }} {...chartAnimation} />}
+          <Line dataKey="currentLine" stroke="var(--color-currentLine)" {...chartStyles.line} {...chartAnimation} />
+          {progressIndex >= 0 && <Line dataKey="partialLine" stroke="var(--color-partialLine)" {...chartStyles.line} strokeDasharray="2 3" dot={<InProgressDot />} {...chartAnimation} />}
         </LineChart>
       </ChartContainer>
     </div>
   )
 }
 
-export { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, FilterPopover, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore }
+// 型と表示の関数は analytics-format.ts から import する（"use client" のないファイル。サーバーの側でも使える）
+export { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, FilterPopover, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore }
 export type { BreakdownBarItem, TrendRow }
-export * from "./analytics-format"

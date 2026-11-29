@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { toDateString } from "@/lib/date"
 import { alignBuckets, buildBuckets, granularityLabels, type DayRange } from "@/patterns/analysis-period"
@@ -6,11 +6,11 @@ import { useAnalysisQuery } from "@/patterns/analysis-query"
 import { useBrowseData } from "@/patterns/browse-data"
 import type { AnalysisPosition } from "@/patterns/drill-down"
 import { ComparisonReport, type ChangeBridgeData, type ComparisonBreakdownData, type ComparisonSeriesData, type ComparisonSummaryData } from "@/pages/analytics/comparison-report"
-import { comparisonFor, conditionsLabel, type SeriesPoint } from "@/pages/analytics/analytics-parts"
+import { comparisonFor, conditionsLabel, type SeriesPoint } from "@/pages/analytics/analytics-format"
 
 import { defaultMetricFilters, destination, monthKey, referenceGranularities, type MetricDimension, type MetricId, type RequestScope, type TargetMetric } from "../.."
 import type { ReferencePageContext } from "../../adapter"
-import { AnalyticsGate, can, toRegion, type AnalyticsAccess, type AnalyticsBase } from "./analytics-base"
+import { AnalyticsGate, can, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
 import { comparisonBasisFrom, comparisonMetricIds, dimensionOptions, drillDestination, filterFields, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
 import { fetchGroupedBreakdown } from "./breakdown-groups"
 
@@ -43,10 +43,10 @@ function ComparisonLoaded({
   scopeKey,
   dataScope,
   verifying,
-}: Pick<ReferencePageContext<"analytics.comparison">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: boolean }) {
+}: Pick<ReferencePageContext<"analytics.comparison">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying }) {
   const [record] = useState(() => (router.entry.arrival === "pop" ? router.records.read<Record_>(RECORD, scopeKey) : null))
   const [initial] = useState(() => initialQueryFrom(params, base.choices))
-  const fields = useMemo(() => filterFields(base.choices), [base.choices])
+  const fields = useMemo(() => filterFields(base.choices, verifying), [base.choices, verifying])
   const metric: MetricId = params.metric && comparisonMetricIds.includes(params.metric) ? params.metric : "customer-churn-rate"
   const dimension: MetricDimension = params.dimension ?? "plan"
   const view = params.view ?? "chart"
@@ -54,14 +54,26 @@ function ComparisonLoaded({
   // 比較の方式（route の basis）は、最初の値を保ち、URL にも書き続ける（条件の変更で、黙って既定の方式に戻さない）
   const [basis] = useState(() => comparisonBasisFrom(params.basis))
   const extras = { metric, dimension, view, basis, ...(targetOn ? { target: true } : {}) }
+  // URL から外した条件の知らせ。利用者が条件を変えたら消す
+  const [notice, setNotice] = useState(initial.notice)
   const analysis = useAnalysisQuery<Filters>({
     defaultQuery: { period: { kind: "relative", id: "last-month" }, comparison: "previous-month", filters: defaultMetricFilters },
     initialQuery: initial.query,
     context: base.period,
     allowedGranularities: referenceGranularities,
     comparisonBasis: basis,
-    onQueryChange: (q) => router.replaceParams(destination("analytics.comparison", paramsFromQuery(q, extras))),
+    onQueryChange: (q) => {
+      setNotice(null)
+      router.replaceParams(destination("analytics.comparison", paramsFromQuery(q, extras)))
+    },
   })
+  // 最初の表示で、解釈した条件（外した値を除いたもの）を URL に書き直す（捨てた値を URL に残さない。組織を切り替えた後に、
+  // 外した値がもう一度適用されない）
+  useEffect(() => {
+    router.replaceParams(destination("analytics.comparison", paramsFromQuery(analysis.query, extras)))
+    // 最初の表示だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const setExtras = (patch: Partial<{ metric: MetricId; dimension: MetricDimension; view: "chart" | "table"; target: boolean | undefined }>) => {
     const next = { ...extras, ...patch }
     router.replaceParams(destination("analytics.comparison", paramsFromQuery(analysis.query, { ...next, target: next.target || undefined })))
@@ -231,7 +243,7 @@ function ComparisonLoaded({
       breakdown={toRegion(breakdown, "分類別の差を取得できませんでした", label(), verifying)}
       bridge={metric === "mrr" ? toRegion(bridge, "増減の内訳を取得できませんでした", label(), verifying) : null}
       freshness={!verifying && summary.isCurrent && summary.data ? { asOf: summary.data.asOf, timeZone: base.context.timeZone } : null}
-      notice={initial.notice}
+      notice={notice}
       drillLink={(request) => (canDrill ? router.linkProps(drillDestination(request, "analytics.comparison")) : null)}
       overviewLink={router.linkProps(siblingDestination("analytics.overview", analysis.query, range ? day(range) : null, { metric: overviewMetricIds.includes(metric) ? metric : undefined, dimension, basis }))}
       restore={record?.position ?? null}

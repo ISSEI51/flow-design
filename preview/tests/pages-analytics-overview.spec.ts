@@ -103,6 +103,21 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("overview-details")).toHaveAttribute("data-status", "ready")
     const standard = await values(page, ["churned-customers"], range, { ...all, plans: ["standard"] })
     await expect(page.getByTestId("overview-details-count")).toContainText(`顧客の明細 ${standard["churned-customers"]}件`)
+    // 推移（表の表示）の値は、選んだプランで絞った系列の値
+    await page.getByTestId("overview-view").getByRole("radio", { name: "表" }).click()
+    const rows = page.getByTestId("overview-trend-content-table").locator("tbody tr")
+    const first = await rows.first().getAttribute("data-row-key")
+    const series = await page.evaluate(
+      (key) =>
+        window.__fdReference!.api.analytics.series(
+          { userId: "usr_sato", workspaceId: "ws_hq" },
+          { metric: "customer-churn-rate", buckets: [{ key: key!, from: "2026-07-01", to: "2026-07-05" }], filters: { regions: [], plans: ["standard"], terms: [], ownerIds: [] } }
+        ),
+      first
+    )
+    // 最初の週は、期間の境界で切られた区間（2026/07/01〜07/05）
+    expect(first).toBe("2026-07-01")
+    await expect(rows.first().locator("td").nth(1)).toHaveText(formatMetricValue(series.points[0].value, { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 })?.text ?? "—データなし")
     // 選択を解除する
     await page.getByTestId("overview-breakdown").getByRole("button", { name: /解除/ }).first().click()
     await expect(page.getByTestId("overview-trend").locator("[data-slot=analysis-scope-note]")).toHaveCount(0)
@@ -146,6 +161,8 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await open(page)
     const mrr = metricValue(page, "mrr")
     const before = await mrr.textContent()
+    // 九州支店の期待値（保留を始める前に求める）
+    const kyushu = await values(page, ["mrr"], { from: "2026-10-01", to: "2026-10-31" }, all, "ws_kyushu")
     // A（本社）の取得を保留したまま、B（九州支店）へ切り替え、本社のデータを変えてから A へ戻る
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await page.locator("[data-slot=analysis-period-select]").click()
@@ -154,9 +171,16 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     const panel = await openVerify(page)
     await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
     await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
-    // 九州支店の画面に、本社の保留した応答を示さない
+    // 本社の保留した応答を先に解放しても、九州支店の画面には九州支店の値だけを示す
     await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "ws_hq" }))
-    await expect(page.getByTestId("overview-summary")).not.toHaveAttribute("data-status", "ready")
+    // 九州支店の要求は、文脈の取得の後に順に送られるため、届いたものから解放する
+    await expect
+      .poll(async () => {
+        await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "ws_kyushu" }))
+        return page.getByTestId("overview-summary").getAttribute("data-status")
+      })
+      .toBe("ready")
+    await expect(mrr).toContainText(formatMetricValue(kyushu.mrr, { style: "currency", unit: "円" })!.text)
     // ほかの利用者が、本社の MRR の大きい顧客を削除する（契約も消える）
     const removed = await page.evaluate(async () => {
       const b = window.__fdReference!
@@ -221,7 +245,9 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
 
   test("conditions removed from the URL are announced, not silently widened; the comparison basis stays in the URL", async ({ page }) => {
     await open(page, "?route=analytics.overview&period=last-month&comparison=previous-month&basis=elapsed-days&ownerIds=usr_ghost")
-    await expect(page.getByTestId("analytics-notice")).toContainText("この組織のデータにない条件（担当者）を外しました")
+    await expect(page.getByTestId("analytics-notice")).toContainText("この画面で使えない条件（担当者）を外しました。")
+    // 外した値は URL にも残さない（共有した URL、組織の切り替えで、もう一度適用しない）
+    await expect(page).not.toHaveURL(/ownerIds=/)
     await expect(page.getByTestId("analytics-conditions")).toContainText("同じ経過日数")
     // 条件を変えても、比較の方式を URL から落とさない
     await page.getByTestId("overview-dimension").click()
@@ -232,8 +258,10 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
 
   test("an in-progress period explains once why changes are not shown, and the out-of-range period is called out", async ({ page }) => {
     await open(page, "?route=analytics.overview&period=this-month&comparison=previous-month")
-    await expect(page.getByTestId("overview-unfair")).toContainText("今日のデータは集計の途中のため")
-    await expect(page.getByTestId("overview-comparison-churned-customers")).toContainText("公平に比べられない期間")
+    await expect(page.getByTestId("overview-unfair")).toHaveText("今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。")
+    // 指標ごとには理由を繰り返さない
+    await expect(page.getByTestId("overview-comparison-churned-customers")).toHaveText(/比較できません$/)
+    await expect(page.getByTestId("overview-comparison-mrr")).toHaveText(/比較できません$/)
     await expect(page.getByTestId("overview-summary")).not.toContainText("渡す")
     await open(page, "?route=analytics.overview&from=2022-12-01&to=2023-01-31&comparison=none")
     await expect(page.getByTestId("overview-out-of-range")).toBeVisible()
@@ -285,7 +313,9 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
       c.setRolePermissions("rol_hq_viewer", ["analytics.view"])
     })
     await expect(page.getByTestId("analytics-access-stale")).toBeVisible()
-    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "loading")
+    // 読み込み中ではなく、確認できていないことを示す（値は表示しない）
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "error")
+    await expect(page.getByTestId("overview-summary")).toContainText("最新の権限を確認できるまで、表示しません")
     await page.getByTestId("analytics-access-stale").getByRole("button", { name: "権限を再確認" }).click()
     await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")

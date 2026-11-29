@@ -18,37 +18,8 @@ import { PageLayout } from "@/patterns/page-layout"
 import { SectionStack } from "@/patterns/section-layout"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
-import {
-  AnalyticsConditions,
-  AppliedConditionsText,
-  BreakdownBars,
-  DetailTable,
-  RegionSelect,
-  TrendChart,
-  UNFAIR_SHORT,
-  baselineName,
-  comparisonShort,
-  dateText,
-  fmt,
-  pairFormat,
-  regionError,
-  unfairNote,
-  unfairReason,
-  useLeaveLink,
-  usePageRestore,
-  type AnalysisController,
-  type AnalyticsFilterField,
-  type AnalyticsFilterValues,
-  type AnalyticsMetricSpec,
-  type AppliedConditions,
-  type BreakdownGroup,
-  type DetailColumn,
-  type DrillRequest,
-  type Freshness,
-  type LinkProps,
-  type RegionState,
-  type SeriesPoint,
-} from "./analytics-parts"
+import { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, Incomparable, RegionSelect, TrendChart, useLeaveLink, usePageRestore } from "./analytics-parts"
+import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Analysis Overview（分析の概要）
 // 原因と根拠を確かめる画面。考える順：主要な指標 → 推移 → 内訳 → 明細と次の操作。定義は docs/web/pages/analysis-overview.md。
@@ -210,10 +181,11 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
     requestAnimationFrame(() => {
       const active = document.activeElement
       if (active && active !== document.body && active.isConnected) return
-      root.current?.querySelector<HTMLElement>(`[data-testid="overview-breakdown-bars"] li[data-key="${CSS.escape(key ?? "")}"] button`)?.focus()
+      root.current?.querySelector<HTMLElement>(`[data-slot="breakdown-bars"] li[data-key="${CSS.escape(key ?? "")}"] button`)?.focus()
     })
   }
   const comparison = comparisonLink ? leave(comparisonLink) : null
+  const trendSpec = metrics.find((m) => m.id === trend.data?.metric) ?? spec
 
   return (
     <PageLayout width="wide" data-testid="analysis-overview">
@@ -236,12 +208,12 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
               <DataRegionError
                 variant="warning"
                 title="期間に、集計できる範囲の外の日が含まれます"
-                description={`集計できるのは ${dateText(toDateString(dataStart!))}からです。範囲の外を含む期間の合計と率は「—」（データなし）と示し、0 として数えません。`}
+                description={`集計できるのは ${dateText(toDateString(dataStart!))}〜${dateText(toDateString(context.today))} です。範囲の外を含む期間の合計と率は「—」（データなし）と示し、0 として数えません。`}
                 data-testid="overview-out-of-range"
               />
             )}
             <SectionStack spacing="section">
-              <SummaryRegion metrics={metrics} summary={summary} analysis={analysis} link={link} selectionNote={selectionNote} comparisonLink={comparison} />
+              <SummaryRegion metrics={metrics} summary={summary} analysis={analysis} context={context} link={link} selectionNote={selectionNote} comparisonLink={comparison} />
 
               <AnalysisRegion
                 title={`${spec.label}の推移`}
@@ -266,11 +238,12 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
               >
                 {trend.data && (
                   <TrendChart
-                    title={`${spec.label}の推移`}
-                    format={spec.format}
+                    // 表示中のデータの指標の書式で描く（指標を変えた直後の再取得の間に、前の指標の値を新しい指標の書式で描かない）
+                    title={`${trendSpec.label}の推移`}
+                    format={trendSpec.format}
                     view={view}
-                    zeroBased={spec.kind !== "point"}
-                    description={`${spec.definition}。今日を含む区間は集計の途中の値です（点線）。`}
+                    zeroBased={trendSpec.kind !== "point"}
+                    description={`${trendSpec.definition}。`}
                     rows={trend.data.points.map((p) => ({
                       key: p.key,
                       label: p.label,
@@ -331,6 +304,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   metrics,
   summary,
   analysis,
+  context,
   link,
   selectionNote,
   comparisonLink,
@@ -338,6 +312,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   metrics: readonly AnalyticsMetricSpec<M>[]
   summary: RegionState<OverviewSummaryData<M, F>>
   analysis: AnalysisController<F>
+  context: PeriodContext
   link: (request: DrillRequest<M, F, D>) => LinkProps | null
   selectionNote: string | null
   comparisonLink: LinkProps | null
@@ -345,7 +320,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   const s = summary.data
   const st = summary.status
   // 公平でない比較の理由は、ここに 1 回だけ示す（指標ごとには短い文）
-  const note = s ? unfairNote(s.comparisons.default, analysis.period) : null
+  const note = s ? unfairNote({ cumulative: s.comparisons.default, point: s.comparisons.point }, includesToday(s.applied.range, context)) : null
   return (
     <AnalysisRegion
       title="主要な指標"
@@ -377,8 +352,8 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
             current: !s ? { status: "loading" } : { status: "ready", value: value ?? null },
             baseline: showCmp ? { status: "ready", value: baseline } : undefined,
             kind: ratio ? "ratio" : "amount",
-            incomparableReason: unfairReason(cmp) ? UNFAIR_SHORT : null,
           })
+          const unfair = Boolean(unfairReason(cmp))
           const range = s?.applied.range
           const drill = range ? link({ metric: m.id, range, filters: s!.applied.filters, member: null }) : null
           const base = s?.bases?.[m.id]
@@ -402,7 +377,9 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                 </MetricDefinition>
               }
               comparison={
-                showCmp && cmp.status === "ready" ? (
+                showCmp && cmp.status === "ready" && unfair ? (
+                  <Incomparable label={comparisonShort(cmp.mode)} data-testid={`overview-comparison-${m.id}`} />
+                ) : showCmp && cmp.status === "ready" ? (
                   <ComparisonValue
                     result={result}
                     label={comparisonShort(cmp.mode)}

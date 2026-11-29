@@ -42,7 +42,7 @@ test.describe("SSR (Pages analytics)", { tag: "@webkit" }, () => {
     expect(html).toContain("解約した企業の明細")
     // 集計の時刻は、組織のタイムゾーンで示す（実行した環境のタイムゾーンに依存しない）
     expect(html).toContain("2026/11/25 10:00 時点の集計")
-    // 欠損（比較期間の値がない）を 0 として示さない。閲覧できない明細の件数を示す
+    // 閲覧できない明細の件数を示す
     expect(html).toContain("ほかに、閲覧の権限がない 2件があります")
     // 個別のプレビューの枠は、セッションを確かめるまで、保護された情報を描画しない
     expect(html).toContain('data-testid="reference-session-loading"')

@@ -29,7 +29,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await expect(page.getByRole("heading", { level: 1, name: "解約した企業の明細" })).toBeVisible()
     const conditions = page.getByTestId("drill-conditions")
     await expect(conditions).toContainText("期間：2026/07/01〜2026/09/30")
-    await expect(conditions).toContainText("絞り込み：契約期間：1年契約")
+    await expect(conditions).toContainText("絞り込み（契約期間：1年契約）")
     await expect(conditions).toContainText("選んだ区分：プラン スタンダード")
     await expect(conditions).toContainText("1 行は 1 つの顧客")
     await expect(conditions).toContainText("2026/11/25 10:00 時点の集計")
@@ -58,25 +58,83 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
 
   test("sort, page and the open row are in the URL; the search term is not", async ({ page }) => {
     await open(page)
-    await page.getByTestId("drill-table").getByRole("button", { name: "会社名" }).click()
+    const header = (name: string) => page.getByTestId("drill-table").getByRole("button", { name })
+    // 文字の列は昇順から、日付と金額は降順から（Data Table の規則）
+    await header("会社名").click()
     await expect(page).toHaveURL(/sort=customerName/)
-    await expect(page.getByTestId("drill-table").locator("th").first()).toHaveAttribute("aria-sort", /ascending|descending/)
+    await expect(page.getByRole("columnheader", { name: "会社名" })).toHaveAttribute("aria-sort", "ascending")
+    await header("解約日").click()
+    await expect(page).toHaveURL(/sort=date&desc=1/)
+    await expect(page.getByRole("columnheader", { name: "解約日" })).toHaveAttribute("aria-sort", "descending")
     const total = Number((await page.getByTestId("drill-count").textContent())!.replace(/\D/g, ""))
     await page.locator("[data-slot=pagination-link]", { hasText: /^2$/ }).click()
     await expect(page).toHaveURL(/page=1/)
     await expect(rowsOf(page)).toHaveCount(total - 25)
-    // 検索は、入力が止まってから適用する（ボタンを押さない）。IME の変換中は適用しない（DataTableSearch）
-    await page.getByTestId("drill-search").fill("株式会社")
-    await expect(page.getByTestId("drill-population")).toContainText("検索に一致した明細")
-    expect(page.url()).not.toContain(encodeURIComponent("株式会社"))
+    // 検索は、入力が止まってから適用する（ボタンを押さない）。件数は、適用した語の結果
+    await page.getByTestId("drill-search").fill("物産")
+    await expect(page.getByTestId("drill-population")).toContainText("「物産」に一致した明細")
+    const expected = await page.evaluate(() =>
+      window.__fdReference!.api.analytics.details({ userId: "usr_sato", workspaceId: "ws_hq" }, { metric: "churned-customers", range: { from: "2026-07-01", to: "2026-09-30" }, search: "物産" }).then((r) => r.total)
+    )
+    expect(expected).toBeGreaterThan(0)
+    expect(expected).toBeLessThan(total)
+    await expect(page.getByTestId("drill-count")).toHaveText(`${expected}件`)
+    expect(page.url()).not.toContain(encodeURIComponent("物産"))
     // 検索で 1 ページ目に戻る
     await expect(page).not.toHaveURL(/page=1/)
+  })
+
+  test("the search waits until typing stops; IME composition does not search", async ({ page }) => {
+    await open(page)
+    const requests = () => page.evaluate(() => window.__fdReference!.control.requests("analytics.details").length)
+    const before = await requests()
+    const input = page.getByTestId("drill-search")
+    await input.focus()
+    // 変換中の入力は、確定するまで適用しない
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLInputElement>('[data-testid="drill-search"]')!
+      el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }))
+    })
+    await page.keyboard.insertText("物")
+    await expect.poll(requests).toBe(before)
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLInputElement>('[data-testid="drill-search"]')!
+      el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "物" }))
+    })
+    await expect(page.getByTestId("drill-population")).toContainText("「物」に一致した明細")
+    expect(await requests()).toBe(before + 1)
+  })
+
+  test("re-checking permissions keeps the search field, its focus and the open sheet", async ({ page }) => {
+    await open(page)
+    const first = rowsOf(page).first()
+    const name = (await first.locator("td").first().textContent())!
+    await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
+    await expect(page.getByTestId("drill-sheet").getByRole("heading", { name })).toBeVisible()
+    await page.getByTestId("drill-sheet").getByRole("button", { name: "閉じる" }).click()
+    // 閉じると、開いた行のボタンへフォーカスが戻る（閉じる動きが終わってから）
+    await expect(first.getByRole("button", { name: `${name}の詳細を開く` })).toBeFocused()
+    await page.getByTestId("drill-search").fill("株")
+    await expect(page.getByTestId("drill-search")).toBeFocused()
+    await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
+    // ほかのロールの変更（認可の版が進む）
+    await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_viewer", ["analytics.view", "customers.view"]))
+    await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "loading")
+    await expect(page.getByTestId("drill-search")).toBeFocused()
+    await expect(page.getByTestId("drill-search")).toHaveValue("株")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("access.get")
+      await c.release({ kind: "access.get" })
+    })
+    await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("drill-search")).toBeFocused()
   })
 
   test("opens a row in a sheet, goes to the customer, and comes back to the same search, page and row", async ({ page }) => {
     await open(page)
     await page.getByTestId("drill-search").fill("株式会社")
-    await expect(page.getByTestId("drill-population")).toContainText("検索に一致した明細")
+    await expect(page.getByTestId("drill-population")).toContainText("「株式会社」に一致した明細")
     const first = rowsOf(page).first()
     const name = (await first.locator("td").first().textContent())!
     await first.getByRole("button", { name: `${name}の詳細を開く` }).click()

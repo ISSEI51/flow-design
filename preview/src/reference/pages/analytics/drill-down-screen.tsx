@@ -9,7 +9,7 @@ import { conditionsLabel, dateText, fmt, rangeText, type LinkProps } from "@/pag
 
 import { destination, metricCatalog, planName, referencePlans, regionLabels, termLabels, type ContractTerm, type MetricDetailPage, type PlanId, type Region, type RequestScope } from "../.."
 import type { ReferencePageContext } from "../../adapter"
-import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase } from "./analytics-base"
+import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
 import { dimensionOptions, filterFields, filtersFromDrill, metricSpec } from "./analytics-data"
 import { detailColumnsFor, hasAmount, type DetailSortKey } from "./detail-columns"
 
@@ -26,7 +26,7 @@ const sourceTitles = { "analytics.overview": "解約の分析", "analytics.compa
 
 export function DrillDownScreen({ params, backend, router, scope }: ReferencePageContext<"analytics.drill-down"> & { scope: RequestScope }) {
   return (
-    <AnalyticsGate backend={backend} scope={scope} title={`${metricCatalog[params.metric].label}の明細`} permissions={["analytics.view", "customers.view"]}>
+    <AnalyticsGate backend={backend} scope={scope} title={`${metricCatalog[params.metric].label}の明細`} permissions={["analytics.view", "customers.view"]} forbiddenTitle="明細を表示する権限がありません">
       {(gate) => <DrillDownLoaded {...gate} params={params} backend={backend} router={router} scope={scope} />}
     </AnalyticsGate>
   )
@@ -42,7 +42,7 @@ function DrillDownLoaded({
   scopeKey,
   dataScope,
   verifying,
-}: Pick<ReferencePageContext<"analytics.drill-down">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: boolean }) {
+}: Pick<ReferencePageContext<"analytics.drill-down">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying }) {
   const [record] = useState(() => (router.entry.arrival === "pop" ? router.records.read<Record_>(RECORD, scopeKey) : null))
   // 検索：入力の値（searchInput）と、取得に使う値（search）を分ける。入力が 300ms 止まったら適用する（search-and-filter.md）
   const [searchInput, setSearchInput] = useState(record?.search ?? "")
@@ -55,7 +55,8 @@ function DrillDownLoaded({
     }, 300)
     return () => clearTimeout(timer)
   })
-  const fields = useMemo(() => filterFields(base.choices), [base.choices])
+  const fields = useMemo(() => filterFields(base.choices, verifying), [base.choices, verifying])
+  const columns = useMemo(() => detailColumnsFor(params.metric), [params.metric])
   const spec = metricSpec(params.metric)
   const filters = filtersFromDrill(params)
   const range = { from: params.from, to: params.to }
@@ -68,7 +69,7 @@ function DrillDownLoaded({
   const replace = (patch: Partial<typeof params>) => router.replaceParams(destination("analytics.drill-down", { ...params, ...patch }))
 
   const key = JSON.stringify([params.metric, range, filters, member, search, sortKey, desc, params.page ?? 0, size, base.context.dataVersion])
-  const result = useBrowseData<string, DrillDownResult<Row> & { asOf: number }>({
+  const result = useBrowseData<string, DrillDownResult<Row> & { asOf: number; filters: typeof filters }>({
     query: key,
     scopeKey: dataScope,
     enabled: !memberBroken,
@@ -78,7 +79,7 @@ function DrillDownLoaded({
         { metric: params.metric, range, filters, ...(member ? { member } : {}), search, sort: sortKey ? { key: sortKey, desc } : null, page: { index: params.page ?? 0, size } },
         { signal }
       )
-      return { rows: res.rows, total: res.total, pageIndex: res.pageIndex, hiddenCount: res.hiddenCount, value: res.value, base: res.base, conflict: res.conflict, asOf: res.meta.asOf }
+      return { rows: res.rows, total: res.total, pageIndex: res.pageIndex, hiddenCount: res.hiddenCount, value: res.value, base: res.base, conflict: res.conflict, asOf: res.meta.asOf, search, size, filters }
     },
   })
 
@@ -127,7 +128,8 @@ function DrillDownLoaded({
   return (
     <DrillDownDetail<Row, DetailSortKey, typeof filters>
       metric={spec}
-      conditions={{ range, filters, member: member ? { dimensionLabel: dimensionOptions.find((d) => d.value === member.dimension)!.label, labels: member.keys.map(memberLabel) } : null }}
+      // 認可を確認できていない間は、区分の名前（担当者の氏名を含む）を示さない
+      conditions={{ range, filters, member: member ? { dimensionLabel: dimensionOptions.find((d) => d.value === member.dimension)!.label, labels: verifying ? ["（権限を確認しています）"] : member.keys.map(memberLabel) } : null }}
       filterFields={fields}
       freshness={!verifying && result.isCurrent && data ? { asOf: data.asOf, timeZone: base.context.timeZone } : null}
       notice={
@@ -135,7 +137,7 @@ function DrillDownLoaded({
           <DataRegionError
             variant="warning"
             title="期間に、集計できる範囲の外の日が含まれます"
-            description={`集計できるのは ${rangeText({ from: base.context.dataStart, to: today })} です。範囲の外を含む期間の累積の値と率は「—」（データなし）と示し、0 として数えません。`}
+            description={`集計できるのは ${rangeText({ from: base.context.dataStart, to: today })} です。範囲の外を含む期間の合計と率は「—」（データなし）と示し、0 として数えません。`}
             data-testid="drill-out-of-range"
           />
         ) : null
@@ -144,9 +146,10 @@ function DrillDownLoaded({
       result={
         memberBroken
           ? staticRegion<DrillDownResult<Row>>({ kind: "error", failure: { title: "条件が正しくないため、集計できません", description: "選んだ区分の指定が不完全です。分析の画面から開き直してください。", retry: false } })
-          : toRegion(result, "明細を取得できませんでした", () => conditionsLabel({ range, filters }, fields, search ? [`検索：${search}`] : []), verifying)
+          : // 表示中の結果の条件（取得に使った検索語）
+            toRegion(result, "明細を取得できませんでした", (d) => conditionsLabel(d ? { range, filters: d.filters } : undefined, fields, d?.search ? [`検索：${d.search}`] : []), verifying)
       }
-      columns={detailColumnsFor(params.metric)}
+      columns={columns}
       rowKey={(r) => r.key}
       rowName={(r) => r.customerName}
       search={{ value: searchInput, onChange: setSearchInput, label: "会社名で検索", placeholder: "会社名で検索" }}
@@ -169,11 +172,11 @@ function DrillDownLoaded({
               <dd>{row.ownerName ?? "未設定"}</dd>
               {hasAmount(params.metric) && (
                 <>
-                  <dt className="text-muted-foreground">{detailColumnsFor(params.metric).find((c) => c.id === "amount")!.header}</dt>
+                  <dt className="text-muted-foreground">{columns.find((c) => c.id === "amount")!.header}</dt>
                   <dd className="tabular-nums">{fmt(row.amount, { style: "currency", unit: "円", notation: "standard" })}</dd>
                 </>
               )}
-              <dt className="text-muted-foreground">{detailColumnsFor(params.metric).find((c) => c.id === "date")!.header}</dt>
+              <dt className="text-muted-foreground">{columns.find((c) => c.id === "date")!.header}</dt>
               <dd className="tabular-nums">{row.date ? dateText(row.date) : <TableNoValue label="データなし" />}</dd>
             </dl>
             <div className="flex flex-wrap gap-x-6 gap-y-3">

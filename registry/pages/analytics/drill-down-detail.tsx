@@ -15,24 +15,8 @@ import { MetricDefinition } from "@/patterns/metric"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 
-import {
-  DetailTable,
-  dateText,
-  filterText,
-  fmt,
-  instantText,
-  rangeText,
-  regionError,
-  useLeaveLink,
-  usePageRestore,
-  type AnalyticsFilterField,
-  type AnalyticsFilterValues,
-  type AnalyticsMetricSpec,
-  type DetailColumn,
-  type Freshness,
-  type LinkProps,
-  type RegionState,
-} from "./analytics-parts"
+import { DetailTable, useLeaveLink, usePageRestore } from "./analytics-parts"
+import { dateText, filterText, fmt, instantText, rangeText, regionError, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type DetailColumn, type Freshness, type LinkProps, type RegionState } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Drill-down Detail（指標の明細）
 // 分析で選んだ指標、期間、条件、区分の明細を確かめ、業務の画面（顧客の詳細と編集）へ進む。定義は docs/web/pages/drill-down-detail.md。
@@ -58,6 +42,9 @@ type DrillDownResult<R> = {
   base: number | null
   /** 引き継いだ条件と選んだ区分が重ならない（対象がない） */
   conflict: boolean
+  /** この結果の取得に使った検索語と、1 ページの件数（入力中の検索語、要求中の件数と区別する） */
+  search: string
+  size: number
 }
 
 type DrillDownDetailProps<R extends RowData, S extends string, F extends AnalyticsFilterValues> = {
@@ -123,7 +110,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   const data = result.data
   const rows = data?.rows ?? []
   const openRow = open.key ? (rows.find((r) => rowKey(r) === open.key) ?? null) : null
-  const neighbors = getRecordNeighbors({ ids: rows.map(rowKey), activeId: open.key, offset: (data?.pageIndex ?? 0) * page.size, total: data?.total ?? null })
+  const neighbors = getRecordNeighbors({ ids: rows.map(rowKey), activeId: open.key, offset: (data?.pageIndex ?? 0) * (data?.size ?? page.size), total: data?.total ?? null })
   const filters = filterText(conditions.filters, filterFields)
   const member = conditions.member ? `${conditions.member.dimensionLabel} ${conditions.member.labels.join("、")}` : null
 
@@ -138,7 +125,6 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
     const row = key ? root.current?.querySelector<HTMLElement>(`[data-drill-origin="row:${CSS.escape(key)}"]`) : null
     return row ?? tableTitle.current ?? true
   }
-
 
   return (
     <PageLayout width="wide" data-testid="drill-down-detail">
@@ -172,7 +158,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
               <span className="flex flex-wrap gap-x-4 gap-y-1">
                 <span className="tabular-nums">期間：{rangeText(conditions.range)}</span>
                 {/* 分析の画面の絞り込みと、内訳で選んだ区分を分けて示す */}
-                {(filters || !member) && <span>{filters ? `絞り込み：${filters}` : "絞り込みなし"}</span>}
+                {(filters || !member) && <span>{filters ? `絞り込み（${filters}）` : "絞り込みなし"}</span>}
                 {member && <span className="font-medium text-foreground">選んだ区分：{member}</span>}
               </span>
               <span className="flex flex-wrap gap-x-4 gap-y-1 text-caption">
@@ -191,25 +177,17 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
           error={regionError(result, "明細を取得できませんでした")}
           data-testid="drill-results"
         >
-          {data?.conflict ? (
-            <DataRegionError
-              variant="warning"
-              title="選んだ区分は、分析の絞り込みと重なりません"
-              description="対象がないため、明細はありません。分析の画面で、絞り込みか区分を選び直してください。"
-              data-testid="drill-conflict"
-            />
-          ) : (
-            data && (
-              <div className="flex min-w-0 flex-col gap-4">
-                <Population metric={metric} data={data} range={conditions.range} searching={search.value !== ""} />
-                <div role="search" aria-label="明細の検索" className="max-w-xl">
-                  <DataTableSearch value={search.value} onValueChange={search.onChange} label={search.label} placeholder={search.placeholder} data-testid="drill-search" />
-                </div>
-                {rows.length === 0 ? (
-                  <p className="text-ui text-muted-foreground" data-testid="drill-empty">
-                    {search.value ? `「${search.value}」に一致する明細はありません。` : "この条件で表示できる明細はありません。"}
-                  </p>
-                ) : (
+          <div className="flex min-w-0 flex-col gap-4">
+            {/* 検索欄は、取得の状態（認可の再確認の間を含む）にかかわらず置いておく（入力とフォーカスを失わない） */}
+            <div role="search" aria-label="明細の検索" className="max-w-xl">
+              <DataTableSearch value={search.value} onValueChange={search.onChange} label={search.label} placeholder={search.placeholder} data-testid="drill-search" />
+            </div>
+            {data?.conflict ? (
+              <DataRegionError variant="warning" title="選んだ区分は、分析の絞り込みと重なりません" description="対象がないため、明細はありません。分析の画面で、絞り込みか区分を選び直してください。" data-testid="drill-conflict" />
+            ) : (
+              data && (
+                <>
+                  <Population metric={metric} data={data} range={conditions.range} />
                   <DetailTable
                     rows={rows}
                     columns={columns}
@@ -220,25 +198,36 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
                     openLabel={(r) => `${rowName(r)}の詳細を開く`}
                     activeKey={open.key}
                     sort={sort}
-                    page={{ index: data.pageIndex, size: page.size, total: data.total, sizeOptions: page.sizeOptions, onChange: page.onChange }}
+                    // 表示中の結果の件数とページ（要求した件数と混ぜない）
+                    page={{ index: data.pageIndex, size: data.size, total: data.total, sizeOptions: page.sizeOptions, onChange: page.onChange }}
+                    filtered={data.search !== ""}
+                    empty="この条件で表示できる明細はありません"
+                    noResults={`「${data.search}」に一致する明細はありません`}
                     testId="drill-table"
                   />
-                )}
-              </div>
-            )
-          )}
+                </>
+              )
+            )}
+          </div>
         </AnalysisRegion>
       </div>
 
-      <Sheet mode="view" open={open.key !== null && data !== undefined} onOpenChange={(o) => !o && open.onClose()}>
+      {/* 開いている明細は、取得の間（認可の再確認を含む）も開いたままにする（閉じて開き直すと、フォーカスが移る） */}
+      <Sheet mode="view" open={open.key !== null} onOpenChange={(o) => !o && open.onClose()}>
         <SheetContent size="default" finalFocus={finalFocus} data-testid="drill-sheet">
           <SheetHeader>
-            <SheetTitle>{openRow ? rowName(openRow) : "明細が見つかりません"}</SheetTitle>
+            <SheetTitle>{openRow ? rowName(openRow) : data ? "明細が見つかりません" : "読み込み中"}</SheetTitle>
             <SheetDescription>{openRow && neighbors.position !== null ? `${metric.label}の明細の ${neighbors.position} / ${neighbors.total ?? rows.length} 件目` : `${metric.label}の明細`}</SheetDescription>
           </SheetHeader>
           <SheetBody>
             {openRow ? (
               renderDetail(openRow, leaveFromSheet(rowKey(openRow)))
+            ) : !data ? (
+              <div className="flex flex-col gap-3" aria-hidden="true" data-testid="drill-sheet-loading">
+                {Array.from({ length: 5 }, (_, i) => (
+                  <span key={i} data-slot="skeleton" className="block h-4 w-2/3 rounded-sm bg-border motion-safe:animate-pulse" />
+                ))}
+              </div>
             ) : (
               <p className="text-ui text-muted-foreground" data-testid="drill-sheet-missing">
                 この明細は、表示中の結果にありません。条件や検索に一致しなくなったか、削除された可能性があります。
@@ -262,7 +251,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
 }
 
 /** 明細の件数と、指標の母集団の違い */
-function Population<R>({ metric, data, range, searching }: { metric: AnalyticsMetricSpec; data: DrillDownResult<R>; range: { from: string; to: string }; searching: boolean }) {
+function Population<R>({ metric, data, range }: { metric: AnalyticsMetricSpec; data: DrillDownResult<R>; range: { from: string; to: string } }) {
   const value = fmt(data.value, metric.format)
   const explanation =
     metric.kind === "ratio"
@@ -277,7 +266,7 @@ function Population<R>({ metric, data, range, searching }: { metric: AnalyticsMe
         <span className="font-semibold tabular-nums" aria-live="polite" data-testid="drill-count">
           {`${data.total.toLocaleString("ja-JP")}件`}
         </span>
-        {searching && <span className="text-muted-foreground">（検索に一致した明細）</span>}
+        {data.search && <span className="text-muted-foreground">{`（「${data.search}」に一致した明細）`}</span>}
       </p>
       <p className="text-ui text-muted-foreground">{explanation}</p>
       {data.hiddenCount !== null && data.hiddenCount > 0 && (

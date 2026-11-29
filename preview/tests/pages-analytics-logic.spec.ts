@@ -4,7 +4,7 @@ import { fromDateString } from "@/lib/date"
 import { buildBuckets, comparisonRange, resolvePeriod } from "@/patterns/analysis-period"
 import { toDateString } from "@/lib/date"
 import type { AnalysisQuery } from "@/patterns/analysis-query"
-import { comparisonFor } from "@/pages/analytics/analytics-parts"
+import { comparisonFor } from "@/pages/analytics/analytics-format"
 
 import { createReferenceBackend, parseDestination, serializeDestination, toPeriodContext, UNASSIGNED_OWNER, type MetricId } from "../src/reference"
 import { drillDestination, filtersFromDrill, initialQueryFrom, metricSpec, paramsFromQuery, siblingDestination, type Filters } from "../src/reference/pages/analytics/analytics-data"
@@ -41,7 +41,7 @@ test.describe("analytics route conditions", () => {
     expect(r.query.comparisonCustom).toEqual({ from: "2025-10-01", to: "2025-10-31" })
     expect(r.query.granularityMode).toBe("manual")
     expect(r.query.filters).toEqual({ regions: ["kanto"], plans: [], terms: [], ownerIds: ["usr_sato"] })
-    expect(r.notice).toBe("この組織のデータにない条件（担当者、九州・沖縄）を外しました")
+    expect(r.notice).toBe("この画面で使えない条件（担当者、九州・沖縄）を外しました。")
     // 固定の期間
     expect(initialQueryFrom({ from: "2026-01-01", to: "2026-03-31" }, choices).query.period).toEqual({ kind: "absolute", from: "2026-01-01", to: "2026-03-31" })
   })
@@ -142,6 +142,15 @@ test.describe("analytics data consistency", () => {
     const series = await backend.api.analytics.series(sato, { metric: "churned-customers", buckets: weeks.map((b) => ({ key: b.key, from: toDateString(b.from), to: toDateString(b.to) })) })
     const total = await backend.api.analytics.values(sato, { metrics: ["churned-customers", "churned-contracts"], range })
     expect(series.points.reduce((s, p) => s + (p.value ?? 0), 0)).toBe(total.values["churned-customers"])
+    // 会計年度（4 月始まり）：今年度は 2026/04/01 から。四半期別の最初の区間は 4〜6 月（暦の四半期の 1〜3 月ではない）
+    const fy = resolvePeriod({ kind: "relative", id: "this-fiscal-year" }, context)
+    if (fy.status !== "ready") throw new Error("fiscal year")
+    expect(toDateString(fy.range.from)).toBe("2026-04-01")
+    const quarters = buildBuckets(fy.range, "quarter", context)
+    expect(quarters.map((q) => [toDateString(q.from), toDateString(q.to)]).slice(0, 2)).toEqual([
+      ["2026-04-01", "2026-06-30"],
+      ["2026-07-01", "2026-09-30"],
+    ])
     // 時間別の区間は提供していない（同じ日を 2 つの区間に含む要求は 422）
     await expect(backend.api.analytics.series(sato, { metric: "churned-customers", buckets: [{ key: "a", from: "2026-07-01", to: "2026-07-01" }, { key: "b", from: "2026-07-01", to: "2026-07-01" }] })).rejects.toMatchObject({ code: "invalid" })
   })

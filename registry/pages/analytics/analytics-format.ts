@@ -1,7 +1,7 @@
 import type * as React from "react"
 
-import { formatDate, fromDateString, type DateString } from "@/lib/date"
-import { comparisonLabels, comparisonRange, describeRange, type ComparisonMode, type ComparisonRange, type PeriodContext, type ResolvedPeriod } from "@/patterns/analysis-period"
+import { formatDate, fromDateString, toDateString, type DateString } from "@/lib/date"
+import { comparisonLabels, comparisonRange, describeRange, type ComparisonMode, type ComparisonRange, type PeriodContext } from "@/patterns/analysis-period"
 import type { useAnalysisQuery } from "@/patterns/analysis-query"
 import type { BrowseDataStatus } from "@/patterns/browse-data"
 import type { EvaluationDirection } from "@/patterns/comparison"
@@ -61,7 +61,10 @@ type RegionState<T> = {
   status: BrowseDataStatus
   data: T | undefined
   reload: () => void
-  failure?: { title: string; description?: string; retry: boolean } | null
+  /**
+   * kind：error（取得の失敗。再試行できる場合がある）、restricted（権限の不足、不正な条件、対象がない。赤の表示にしない）
+   */
+  failure?: { title: string; description?: string; retry: boolean; kind?: "error" | "restricted" } | null
   /** 再取得の間に表示している、前の結果の条件 */
   staleLabel?: React.ReactNode
 }
@@ -115,6 +118,8 @@ type DetailColumn<R, S extends string = string> = {
   align?: "left" | "right"
   cell: (row: R) => React.ReactNode
   sortKey?: S
+  /** 並べ替えの初めの向きを降順にする（金額と日付）。文字の列は昇順から（Data Table の規則） */
+  sortDescFirst?: boolean
   /** 狭い画面で折り返さない（日付、金額） */
   nowrap?: boolean
 }
@@ -201,24 +206,38 @@ const baselineName = (range: ComparisonRange) => (range.status === "ready" ? com
 /** 公平でない比較かどうか（増減の代わりに理由を示す） */
 const unfairReason = (range: ComparisonRange | undefined) => (range && range.status === "ready" && !range.fair ? range.reason : null)
 
-/** 表と指標の 1 つずつに添える短い理由。詳しい理由は、比較の条件の近くに 1 回だけ示す（unfairNote） */
-const UNFAIR_SHORT = "公平に比べられない期間"
+/** 表示中の結果の期間が、今日を含むか（集計の途中か）。表示中のデータの期間で判断する（再取得の間も、表示している値と一致させる） */
+const includesToday = (range: { from: DateString; to: DateString } | null | undefined, context: Pick<PeriodContext, "today">) => Boolean(range && range.to >= toDateString(context.today))
 
 /**
- * 比較の条件の近くに 1 回だけ示す、公平でない理由（利用者が読む文）。
- * 今日を含む期間は、集計の途中の値と、比較期間の確定した値を比べることになる
+ * 比較の条件の近くに 1 回だけ示す、公平でない理由（利用者が読む文）。表と指標には理由を繰り返さない。
+ * cumulative：期間の合計と率の比較期間、point：時点の指標の比較期間。どちらが公平でないかで文を変える。
+ * 今日を含む期間（inProgress）は、集計の途中の値と、比較期間の確定した値を比べることになる
  */
-function unfairNote(range: ComparisonRange, period: ResolvedPeriod) {
-  if (range.status !== "ready" || range.fair) return null
-  if (period.status === "ready" && period.inProgress) return "今日のデータは集計の途中のため、期間の合計と率は、比較期間と比べて増減を示しません。"
-  return range.reason
+function unfairNote(ranges: { cumulative: ComparisonRange; point: ComparisonRange }, inProgress: boolean) {
+  const c = unfairReason(ranges.cumulative)
+  const p = unfairReason(ranges.point)
+  if (!c && !p) return null
+  if (inProgress) {
+    if (c && p) return "今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。"
+    return c ? "今日のデータは集計の途中のため、期間の合計と率は、比較期間との増減を示しません。" : "今日のデータは集計の途中のため、時点の指標は、比較期間との増減を示しません。"
+  }
+  return c ?? p
 }
 
-/** 領域の失敗の表示（AnalysisRegion の error）。再試行できない失敗には、再試行を置かない */
+/**
+ * 領域の失敗の表示（AnalysisRegion の error）。再試行できない失敗には、再試行を置かない。
+ * 権限の不足、不正な条件、対象がない（restricted）は、赤の表示にしない（warning。permission-states.md）
+ */
 function regionError(state: Pick<RegionState<unknown>, "status" | "failure" | "reload">, fallback: string) {
   if (state.status !== "error") return null
   const f = state.failure
-  return { title: f?.title ?? fallback, description: f?.description ?? "ほかの領域は表示しています。", onRetry: f && !f.retry ? undefined : state.reload }
+  return {
+    title: f?.title ?? fallback,
+    description: f?.description ?? "ほかの領域は表示しています。",
+    onRetry: f && !f.retry ? undefined : state.reload,
+    variant: f?.kind === "restricted" ? ("warning" as const) : ("destructive" as const),
+  }
 }
 
 // ---------------------------------------------------------------- グラフの軸
@@ -244,7 +263,6 @@ function axisText(v: number, format: MetricFormat) {
 }
 
 export {
-  UNFAIR_SHORT,
   axisText,
   baselineName,
   baselineText,
@@ -254,6 +272,7 @@ export {
   dateText,
   filterText,
   fmt,
+  includesToday,
   instantText,
   niceTicks,
   pairFormat,

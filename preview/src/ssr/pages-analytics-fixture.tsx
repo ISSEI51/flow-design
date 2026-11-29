@@ -2,7 +2,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { comparisonRange, resolvePeriod, type PeriodContext } from "@/patterns/analysis-period"
 import { useAnalysisQuery, useCrossFilter } from "@/patterns/analysis-query"
 import { AnalysisOverview } from "@/pages/analytics/analysis-overview"
-import type { AnalyticsFilterField, AnalyticsMetricSpec, RegionState } from "@/pages/analytics/analytics-parts"
+import type { AnalyticsFilterField, AnalyticsMetricSpec, RegionState } from "@/pages/analytics/analytics-format"
 import { ComparisonReport } from "@/pages/analytics/comparison-report"
 import { DrillDownDetail } from "@/pages/analytics/drill-down-detail"
 
@@ -61,7 +61,7 @@ function Pages() {
         filterFields={fields}
         freshness={{ asOf: context.asOf!, timeZone: "Asia/Tokyo" }}
         back={{ label: "解約の分析", ...link() }}
-        result={{ status: "ready", data: { rows: [{ key: "c1", name: "架空の会社", amount: 1 }], total: 1, pageIndex: 0, hiddenCount: 2, value: 3, base: null, conflict: false }, reload: () => {} }}
+        result={{ status: "ready", data: { rows: [{ key: "c1", name: "架空の会社", amount: 1 }], total: 1, pageIndex: 0, hiddenCount: 2, value: 3, base: null, conflict: false, search: "", size: 25 }, reload: () => {} }}
         columns={[{ id: "name", header: "会社名", cell: (r: Row) => r.name, sortKey: "name" }]}
         rowKey={(r) => r.key}
         rowName={(r) => r.name}
