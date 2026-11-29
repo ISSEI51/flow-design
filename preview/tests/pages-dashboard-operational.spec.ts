@@ -347,6 +347,39 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.locator(`[data-job-id="${job}"]`)).toHaveAttribute("data-state", "unknown")
   })
 
+  test("a job outside the newest 50 is checked from the issues, added to the list, and updated on every check", async ({ page }) => {
+    await open(page)
+    // 新しい処理を 50 件作り、結果が不明の job_0005 を、一覧（新しい順の 50 件）の外に出す
+    await page.evaluate(async () => {
+      const r = window.__fdReference!
+      for (let i = 0; i < 50; i++) {
+        await r.api.imports.start({ userId: "usr_sato", workspaceId: "ws_hq" }, { rows: [{ row: 2, values: { name: `検品の会社 ${i}` } }], options: { duplicates: "skip", mode: "partial", fileName: `bulk-${i}.csv` } }, { operationId: `op_test_bulk_${i}` })
+      }
+    })
+    await page.getByTestId("ops-refresh").click()
+    await expect(page.getByTestId("ops-show-new-jobs")).toHaveText("新着 50件を表示")
+    // 一覧の外でも、対応が必要な事項に含める
+    const issue = page.getByTestId("ops-issue-list").locator('li[data-issue-id="job:job_0005"]')
+    await expect(issue).toHaveAttribute("data-severity", "critical")
+    await page.getByTestId("ops-auto").click()
+    // 事項の「状態を確認」：一覧に加え、結果の場所を示す
+    await issue.getByRole("button", { name: /状態を確認/ }).click()
+    const item = page.locator('[data-job-id="job_0005"]')
+    await expect(item).toContainText("10:00 に確認しました。まだ結果を確認できません。")
+    await expect(issue).toContainText("確認の結果は、システムの処理の状況に示しています")
+    // 2 回目の確認：その場で最新の状態に更新する（自動の更新を止めていても）
+    await page.evaluate(() => window.__fdReference!.control.setJobState("job_0005", "cancelled"))
+    await item.getByRole("button", { name: /状態を確認/ }).click()
+    await expect(item).toHaveAttribute("data-state", "cancelled")
+    await expect(issue).toHaveCount(0)
+    // 一覧の外の処理の取得が 1 件失敗しても、一覧の全体の更新を失敗にしない
+    await page.evaluate(() => window.__fdReference!.control.failNext("jobs.get", "unavailable", 1))
+    await page.getByTestId("ops-refresh").click()
+    await expect(page.getByTestId("ops-jobs")).not.toHaveAttribute("aria-busy", "true")
+    await expect(page.getByTestId("ops-jobs").getByRole("alert")).toHaveCount(0)
+    await expect(item).toHaveAttribute("data-state", "cancelled")
+  })
+
   test("a daily target of 0 and a missing target are different; a failed refresh keeps the previous values", async ({ page }) => {
     await open(page)
     const processed = page.getByTestId("ops-processed")

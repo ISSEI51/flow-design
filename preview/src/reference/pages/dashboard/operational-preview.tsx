@@ -364,17 +364,16 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
       const current = await api.jobs.get(scope, job.id)
       if (!guard.isLatest(ticket)) return
       const at = clockTime(backend.clock.now(), timeZone)
-      // 一覧に示している処理の状態が変わった場合は、その変化を JobStatusList が読み上げる（同じ結果を、二重に伝えない）。
-      // 一覧の外の処理は、確かめた状態を一覧に加え、結果を文で示す
       // 取得した一覧に含まれない処理は、確かめるたびに最新の状態で一覧に加える（更新する）。
-      // 状態の変化の読み上げは、一覧に示していた処理なら JobStatusList が行う。初めて一覧に加える処理は、文で知らせる
+      // 結果の知らせ：一覧に示していた処理が終わった状態に変わった場合は、JobStatusList が読み上げる（二重に伝えない）。
+      // それ以外（初めて一覧に加える処理、終わっていない状態への変化）は、文で知らせる
       const inFetchedList = (jobs.data?.jobs ?? []).some((j) => j.id === job.id)
       const shownBefore = (inFetchedList && (!shownJobs || shownJobs.includes(job.id))) || job.id in pinnedJobs
       if (!current) note(job, "処理が見つかりません。")
       else {
         if (!inFetchedList) pin(current)
         if (current.state === job.state) note(current, `${at} に確認しました。まだ結果を確認できません。`)
-        else if (!shownBefore) note(current, `${at} に確認しました。結果：${jobStateLabels[current.state]}`)
+        else if (!shownBefore || current.state === "queued" || current.state === "running" || current.state === "cancel-requested") note(current, `${at} に確認しました。結果：${jobStateLabels[current.state]}`)
       }
       latest.current.jobs.reload()
     } catch {
