@@ -197,9 +197,10 @@ function RecordDetailBody(props: RecordDetailProps) {
   })
   const [deleteUnknown, setDeleteUnknown] = React.useState(false)
   // 認可の確認中と、権限の喪失では、開いている削除の確認を閉じる（確認の文に、保護された内容を残さない）
+  // 顧客の内容を捨てた（拒否、見つからない）場合も閉じる（回復したときに、前に取得した影響で開き直さない）
   React.useEffect(() => {
-    if (!viewing || !archiving.allowed) setDeleteOpen(false)
-  }, [viewing, archiving.allowed])
+    if (!viewing || !archiving.allowed || record === null) setDeleteOpen(false)
+  }, [viewing, archiving.allowed, record])
   const [deleteNotice, setDeleteNotice] = React.useState<string | null>(null)
   const [checkingDelete, setCheckingDelete] = React.useState(false)
   // 結果が不明の削除を、同じ冪等キーと現在の認可で照会する。確かめるまで、削除もアーカイブもさせない

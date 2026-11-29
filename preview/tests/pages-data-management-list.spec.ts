@@ -374,6 +374,23 @@ test.describe("Data List: authorization and scope", () => {
     await expect(page.getByRole("alertdialog")).toHaveCount(0)
   })
 
+  test("a refusal under conditions closes the open confirmation and keeps the conditions recoverable", async ({ page }, info) => {
+    test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品")
+    await open(page, "#/pages-data-list?route=data.list&regions=hokkaido-tohoku")
+    await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
+    await page.getByTestId("data-list-bulk-archive").click()
+    await expect(page.getByRole("alertdialog")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.list", "forbidden"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "拒否" }))
+    await expect(page.getByText("顧客の一覧を取得できませんでした")).toBeVisible()
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.list", null))
+    await page.getByRole("button", { name: "条件をリセット" }).click()
+    await expect(page.getByTestId("data-list-search")).toBeFocused()
+    await expect(rowNames(page)).toHaveCount(25)
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  })
+
   test("losing the view permission removes the rows instead of showing stale data", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", []))

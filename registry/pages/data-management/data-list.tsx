@@ -655,19 +655,34 @@ function DataListBody(props: DataListProps) {
   // サーバーが閲覧を拒否した（クライアントの認可の確認より先に拒否した場合を含む）：前の行を捨て、閲覧できないことを示す。
   // 全面の表示にするのは、既定の条件（検索語、絞り込み、並べ替えがない）の拒否だけ。条件による拒否（契約の権限のない絞り込みや
   // 並べ替え）は、条件を変えて回復できるよう、表の中の失敗として示す。次に取得に成功するまで、全面の表示を保つ
-  const refusedNow = data.status === "error" && data.data === undefined && data.error !== undefined && discardOnError(data.error) && !browse.isFiltered && q.sorting.length === 0
+  // 権限の喪失などで前の行を捨てた失敗（全面の表示にするかどうかとは別に、開いている確認と簡易の詳細を閉じる）
+  const discardedNow = data.status === "error" && data.data === undefined && data.error !== undefined && discardOnError(data.error)
+  const refusedNow = discardedNow && !browse.isFiltered && q.sorting.length === 0
   const [serverRefused, setServerRefused] = React.useState(false)
   React.useEffect(() => {
     if (refusedNow) setServerRefused(true)
     else if (serverRefused && data.status === "ready") setServerRefused(false)
   }, [refusedNow, serverRefused, data.status])
   const refusedByServer = refusedNow || serverRefused
-  // 拒否にしたら、開いていた確認、書き出しの確認、簡易の詳細を閉じる（回復したときに、利用者の操作なしに開き直さない）
+  // 拒否されたら、開いていた確認、書き出しの確認、簡易の詳細を閉じ、前の認可で取得した名前を捨てる
+  // （回復したときに、利用者の操作なしに開き直さない。表の中の失敗として示す場合も同じ）
   React.useEffect(() => {
-    if (!refusedByServer) return
+    if (!discardedNow && !refusedByServer) return
     setConfirm(null)
     setExportRequest(null)
+    names.current = { scope: dataScopeKey, map: new Map() }
     if (openId) onOpenChange(null)
+  }, [discardedNow, refusedByServer])
+  // 全面の拒否から回復した：拒否の見出しにあったフォーカスが <body> に落ちた場合は、検索欄へ戻す
+  const wasRefused = React.useRef(false)
+  React.useEffect(() => {
+    if (refusedByServer) {
+      wasRefused.current = true
+      return
+    }
+    if (!wasRefused.current) return
+    wasRefused.current = false
+    keepFocus(() => searchRef.current)
   }, [refusedByServer])
   // 拒否の知らせの見出しへフォーカスを移す（フォーカスが <body> に落ちた場合だけ）
   const refusedRef = React.useRef<HTMLDivElement>(null)
@@ -1005,7 +1020,7 @@ function DataListBody(props: DataListProps) {
                       </Button>
                       {(browse.isFiltered || q.sorting.length > 0) && (
                         // 条件（検索語、絞り込み、並べ替え）による拒否から戻れるよう、並べ替えも既定に戻す
-                        <Button variant="ghost" size="sm" onClick={() => { browse.clearAll(); browse.onSortingChange([]) }}>
+                        <Button variant="ghost" size="sm" onClick={() => { browse.clearAll(); browse.onSortingChange([]); searchRef.current?.focus() }}>
                           条件をリセット
                         </Button>
                       )}
