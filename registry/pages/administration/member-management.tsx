@@ -450,6 +450,8 @@ function MemberList<P extends string, F extends string, R extends string>({
       return
     }
     const from = action.capture()
+    // 押した時点のフォーカス（照会の間に、利用者が別の場所へ移した場合は奪わない）
+    const startFocus = document.activeElement
     setCheckingBulk(true)
     try {
       const fixed = summary.target.kind === "ids" ? summary.target.ids : summary.unknown.map((i) => i.id)
@@ -460,10 +462,16 @@ function MemberList<P extends string, F extends string, R extends string>({
       const resolved = results.filter((r) => unknownIds.has(r.id))
       const moved = action.resolveUnknown(resolved, { from })
       // すべて完了した場合は、結果の表示が閉じる。完了を知らせ、なくなったボタンの代わりに検索欄へフォーカスを移す
-      const allDone = moved > 0 && summary.failed.length === 0 && resolved.length === summary.unknown.length && resolved.every((r) => r.outcome === "succeeded")
+      // 判定は、結果の表示を閉じる条件（isBulkFullySucceeded：失敗がなく、結果の照合が完全で、要求の全体の失敗がない）と同じにする
+      const allResolved = moved > 0 && resolved.length === summary.unknown.length
+      const allDone =
+        allResolved && summary.failed.length === 0 && summary.integrity.complete && summary.requestError === null && resolved.every((r) => r.outcome === "succeeded")
       if (allDone) {
         operations.notify(`${summary.target.kind === "ids" ? summary.target.ids.length : resolved.length}人のロールを${summary.payload.roleName}に変更しました`)
-        focusAfter(() => searchRef.current)
+        focusAfter(() => searchRef.current, undefined, startFocus)
+      } else if (allResolved) {
+        // 不明がすべて解けて「状態を確認」がなくなった（失敗が残る）：結果の表示へフォーカスを移す
+        focusAfter(() => resultRef.current, undefined, startFocus)
       }
     } catch {
       // 照会できなかった：不明のまま残し、知らせる
@@ -590,9 +598,9 @@ function MemberList<P extends string, F extends string, R extends string>({
    */
   /** 行が一覧に表示されているか（ID を CSS のセレクターに埋め込まずに比べる） */
   const rowShown = (id: string) => Array.from(root.current?.querySelectorAll<HTMLElement>("[data-row-id]") ?? []).some((el) => el.dataset.rowId === id)
-  const focusAfter = (target: () => HTMLElement | null, replaced?: () => boolean) => {
-    // 呼んだ時点でフォーカスしていた要素（押したボタン、閉じる途中の Dialog のボタン）
-    const start = document.activeElement
+  const focusAfter = (target: () => HTMLElement | null, replaced?: () => boolean, startAt?: Element | null) => {
+    // 操作を始めた時点でフォーカスしていた要素（押したボタン、閉じる途中の Dialog のボタン）。省略すると、呼んだ時点の要素
+    const start = startAt === undefined ? document.activeElement : startAt
     let frames = 0
     const tick = () => {
       const active = document.activeElement as HTMLElement | null
