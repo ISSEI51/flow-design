@@ -171,7 +171,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
-            <PeriodsLine summary={summary} context={context} />
+            <PeriodsLine summary={summary} context={context} metrics={metrics} />
             {/* 期間は上の行で示す（繰り返さない） */}
             <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" />
           </PageHeaderContent>
@@ -286,17 +286,19 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
 }
 
 /** 実際の現在の期間と比較期間（表示中の結果の期間）。見出しのすぐ下に、最初に示す */
-function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summary, context }: { summary: RegionState<ComparisonSummaryData<M, F>>; context: PeriodContext }) {
+function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summary, context, metrics }: { summary: RegionState<ComparisonSummaryData<M, F>>; context: PeriodContext; metrics: readonly AnalyticsMetricSpec<M>[] }) {
   const data = summary.data
   const range = data?.applied.range
   if (!range) return null
   // 見出しの比較期間は、累積の指標と率の比較期間（時点の指標の「同じ時点」は、次の行で示す）
   // 表示中のデータの比較期間だけを使う（再取得の間に、現在の条件の比較期間を混ぜない）
-  const cmp = data.rows.find((r) => r.comparison.status !== "ready" || r.comparison.basis !== "point-in-time")?.comparison ?? data.rows[0]?.comparison ?? { status: "none" as const }
-  const point = data.rows.find((r) => r.comparison.status === "ready" && r.comparison.basis === "point-in-time")?.comparison
+  // 指標の種類で分ける（比較期間の状態からは判断しない。時点の比較だけが成り立たない場合に、見出しを「比較しない」にしない）
+  const kindOf = (id: M) => metrics.find((m) => m.id === id)?.kind
+  const cmp = data.rows.find((r) => kindOf(r.metric) !== "point")?.comparison ?? { status: "none" as const }
+  const point = data.rows.find((r) => kindOf(r.metric) === "point")?.comparison
   // 理由は、表示中のデータの期間（今日を含むか）で判断する（再取得の間も、表示している値と一致させる）
   const unfair = unfairNote({ cumulative: cmp, point: point ?? { status: "none" } }, includesToday(range, context))
-  const pointFair = point && point.status === "ready" && point.fair
+  const pointFair = point !== undefined && point.status === "ready" && point.fair
   return (
     <div className="flex flex-col gap-1 text-body" data-testid="comparison-periods">
       <p>

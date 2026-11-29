@@ -672,7 +672,8 @@ function TrendChart({
   const lineNotes = [
     progressIndex >= 0 ? "今日を含む区間は、集計の途中の値です（点線と白抜きの点）。" : "",
     hasPartial ? "期間の境界で切られた区間は、期間の一部だけの値です（表で確かめられます）。" : "",
-    target ? `紫の破線は${target.label}（${fmt(target.value, format)}）です。` : "",
+    // 色の名前は書かない（テーマで変わる）。線の種類とラベルで示す
+    target ? `横の破線とラベルは${target.label}（${fmt(target.value, format)}）です。` : "",
   ].join("")
   const config: ChartConfig = {
     currentLine: trendConfig.currentLine,

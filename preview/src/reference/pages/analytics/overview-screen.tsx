@@ -218,7 +218,7 @@ function OverviewLoaded({
       view={view}
       onViewChange={(v) => setExtras({ view: v })}
       // 認可を確認できていない間は、選んだ区分の名前（担当者の氏名を含む）を示さない
-      crossFilter={verifying && cross.selection ? { ...cross, selection: { ...cross.selection, label: "（権限を確認しています）" } } : cross}
+      crossFilter={verifying && cross.selection ? { ...cross, selection: { ...cross.selection, label: verifying === "stale" ? "（権限を確認できていません）" : "（権限を確認しています）" } } : cross}
       summary={toRegion(summary, "主要な指標を取得できませんでした", label(), verifying)}
       trend={trendRegion}
       breakdown={toRegion(breakdown, "内訳を取得できませんでした", metricLabel, verifying)}

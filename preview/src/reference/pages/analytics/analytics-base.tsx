@@ -116,7 +116,7 @@ export function AnalyticsGate({
     return (
       <PageLayout width="wide">
         <h1 className="text-page-title">{title}</h1>
-        <DataRegionError title={f.title} description={f.description} onRetry={f.retry ? base.reload : undefined} data-testid="analytics-base-error" />
+        <DataRegionError title={f.title} description={f.description} onRetry={f.retry ? base.reload : undefined} variant={f.kind === "restricted" ? "warning" : "destructive"} data-testid="analytics-base-error" />
       </PageLayout>
     )
   }

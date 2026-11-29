@@ -89,7 +89,7 @@ export function filterFields(choices: DimensionChoices, verifying: false | "pend
       disabledReason: choices.regions.length <= 1 ? `この組織のデータは${choices.regions[0]?.label ?? "1 つの地域"}だけです` : null,
     },
     { key: "terms", label: "契約期間", options: contractTerms.map((t) => ({ value: t, label: termLabels[t] })), placement: "more" },
-    { key: "ownerIds", label: "担当者", options: ownerHidden ? choices.owners.map((o) => ({ value: o.value, label: `（${ownerHidden}）` })) : choices.owners, placement: "more", disabledReason: ownerHidden },
+    { key: "ownerIds", label: "担当者", options: ownerHidden ? choices.owners.map((o, i) => ({ value: o.value, label: `担当者 ${i + 1}（${ownerHidden}）` })) : choices.owners, placement: "more", disabledReason: ownerHidden },
   ]
 }
 

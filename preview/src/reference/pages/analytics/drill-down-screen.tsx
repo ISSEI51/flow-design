@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { DrillDownLink, type AnalysisPosition } from "@/patterns/drill-down"
 import { useBrowseData } from "@/patterns/browse-data"
@@ -47,12 +47,18 @@ function DrillDownLoaded({
   // 検索：入力の値（searchInput）と、取得に使う値（search）を分ける。入力が 300ms 止まったら適用する（search-and-filter.md）
   const [searchInput, setSearchInput] = useState(record?.search ?? "")
   const [search, setSearch] = useState(record?.search ?? "")
-  const page = params.page
+  // 待ち時間の後に使う条件は、その時点の最新の値にする（入力から適用までの間に、利用者が変えた並べ替え、ページ、開いている明細を
+  // 入力した時点の条件で上書きしない）
+  const latestParams = useRef(params)
+  useLayoutEffect(() => {
+    latestParams.current = params
+  })
   useEffect(() => {
     if (searchInput === search) return
     const timer = setTimeout(() => {
       setSearch(searchInput)
-      if (page) router.replaceParams(destination("analytics.drill-down", { ...params, page: undefined }))
+      const current = latestParams.current
+      if (current.page) router.replaceParams(destination("analytics.drill-down", { ...current, page: undefined }))
     }, 300)
     return () => clearTimeout(timer)
     // 入力の値が変わったときだけ、待ち時間を数え直す（取得の状態の変化などの描画では数え直さない）
@@ -132,7 +138,7 @@ function DrillDownLoaded({
     <DrillDownDetail<Row, DetailSortKey, typeof filters>
       metric={spec}
       // 認可を確認できていない間は、区分の名前（担当者の氏名を含む）を示さない
-      conditions={{ range, filters, member: member ? { dimensionLabel: dimensionOptions.find((d) => d.value === member.dimension)!.label, labels: verifying ? ["（権限を確認しています）"] : member.keys.map(memberLabel) } : null }}
+      conditions={{ range, filters, member: member ? { dimensionLabel: dimensionOptions.find((d) => d.value === member.dimension)!.label, labels: verifying ? [verifying === "stale" ? "（権限を確認できていません）" : "（権限を確認しています）"] : member.keys.map(memberLabel) } : null }}
       filterFields={fields}
       freshness={!verifying && result.isCurrent && data ? { asOf: data.asOf, timeZone: base.context.timeZone } : null}
       notice={
