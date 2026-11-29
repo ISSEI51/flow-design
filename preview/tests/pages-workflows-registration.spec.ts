@@ -323,7 +323,24 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await expect(retry).toContainText("権限を確認できませんでした。確かめ直すと登録できます")
     await expect(page.getByTestId("registration-notice")).not.toContainText("権限を確認できませんでした")
     await retry.getByRole("button", { name: "権限を確かめ直す" }).click()
+    await expect(page.getByTestId("registration-heading")).toBeFocused()
     await page.getByTestId("registration-next").click()
     await expect(page.getByTestId("registration-submit")).not.toHaveAttribute("aria-disabled", "true")
+  })
+
+  test("an unknown result and a failed permission re-check together: the register button's description has both reasons", async ({ page }) => {
+    await open(page)
+    await toReview(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("contracts.create", "network-after"))
+    await page.getByTestId("registration-submit").click()
+    await expect(page.getByTestId("registration-unknown")).toBeVisible()
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.failNext("access.get", "unavailable")
+      ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    })
+    const notice = page.getByTestId("registration-notice")
+    await expect(notice).toContainText("登録されたかを確認するまで、もう一度は登録できません")
+    await expect(notice).toContainText("権限を確認できませんでした。確かめ直すと登録できます")
   })
 })
