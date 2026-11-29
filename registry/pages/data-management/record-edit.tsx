@@ -142,7 +142,8 @@ function RecordEditBody(props: RecordEditProps) {
   const lost = refused || missing
   React.useEffect(() => {
     if (!lost) return
-    let frames = 0
+    // フレームの数ではなく時間（1 秒）で区切る（画面の更新の頻度が高い環境でも、Dialog の閉じる動きの後まで確かめる）
+    const until = performance.now() + 1000
     let frame = 0
     const check = () => {
       const active = document.activeElement
@@ -154,7 +155,7 @@ function RecordEditBody(props: RecordEditProps) {
         }
         return
       }
-      if (frames++ < 20) frame = requestAnimationFrame(check)
+      if (performance.now() < until) frame = requestAnimationFrame(check)
     }
     check()
     return () => cancelAnimationFrame(frame)
@@ -200,6 +201,10 @@ function RecordEditBody(props: RecordEditProps) {
           </PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
+      {/* 回復の知らせの領域は、分岐の外に常に置き、文だけを入れ替える（挿入と同時の内容は読み上げられない場合がある） */}
+      <p role="status" className="text-ui empty:hidden" data-testid="record-edit-recovered">
+        {recoveredUnsettled && showName ? "最新の内容を表示しています。閲覧できなかった間の保存が反映されたかは、この内容で確かめてください。" : ""}
+      </p>
       {viewAccess === "denied" ? (
         <AccessState kind="forbidden" headingLevel={2} description="顧客を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid="record-edit-forbidden" />
       ) : missing ? (
@@ -240,10 +245,6 @@ function RecordEditBody(props: RecordEditProps) {
       ) : first ? (
         // 閲覧の権限を失った場合だけ作り直す（入力を表示しない）。認可の再確認や、編集の権限の変更では作り直さない
         <>
-          {/* 知らせの領域は常に置き、文だけを入れ替える（挿入と同時の内容は読み上げられない場合がある） */}
-          <p role="status" className="text-ui empty:hidden" data-testid="record-edit-recovered">
-            {recoveredUnsettled ? "最新の内容を表示しています。閲覧できなかった間の保存が反映されたかは、この内容で確かめてください。" : ""}
-          </p>
           {temporaryFailure && (
             <DataRegionError variant="warning" title="最新の内容を取得できませんでした" description="入力した内容は残っています。保存すると、サーバーがほかの人の変更を確かめます。" onRetry={reload} data-testid="record-edit-refresh-failed" />
           )}

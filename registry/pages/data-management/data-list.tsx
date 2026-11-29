@@ -310,12 +310,14 @@ function DataListBody(props: DataListProps) {
       else root.style.removeProperty("--toast-offset-bottom")
     }
   }, [mobileBar])
+  // 押したボタンや進行状況の表示が消えたときに、フォーカスを <body> に落とさない。フレームの数ではなく時間（1 秒）で区切る
+  // （画面の更新の頻度が高い環境でも、閉じる動きの後まで確かめる）
   const keepFocus = (target: () => HTMLElement | null) => {
-    let frames = 0
+    const until = performance.now() + 1000
     const check = () => {
       const active = document.activeElement
       if (!active || active === document.body || !document.contains(active)) target()?.focus()
-      else if (frames++ < 20) requestAnimationFrame(check)
+      else if (performance.now() < until) requestAnimationFrame(check)
     }
     requestAnimationFrame(check)
   }
@@ -650,6 +652,34 @@ function DataListBody(props: DataListProps) {
     archive: (r) => void archiveOne(r, r.status === "archived" ? "active" : "archived"),
   }
 
+  // サーバーが閲覧を拒否した（クライアントの認可の確認より先に拒否した場合を含む）：前の行を捨て、閲覧できないことを示す。
+  // 全面の表示にするのは、既定の条件（検索語、絞り込み、並べ替えがない）の拒否だけ。条件による拒否（契約の権限のない絞り込みや
+  // 並べ替え）は、条件を変えて回復できるよう、表の中の失敗として示す。次に取得に成功するまで、全面の表示を保つ
+  const refusedNow = data.status === "error" && data.data === undefined && data.error !== undefined && discardOnError(data.error) && !browse.isFiltered && q.sorting.length === 0
+  const [serverRefused, setServerRefused] = React.useState(false)
+  React.useEffect(() => {
+    if (refusedNow) setServerRefused(true)
+    else if (serverRefused && data.status === "ready") setServerRefused(false)
+  }, [refusedNow, serverRefused, data.status])
+  const refusedByServer = refusedNow || serverRefused
+  // 拒否にしたら、開いていた確認、書き出しの確認、簡易の詳細を閉じる（回復したときに、利用者の操作なしに開き直さない）
+  React.useEffect(() => {
+    if (!refusedByServer) return
+    setConfirm(null)
+    setExportRequest(null)
+    if (openId) onOpenChange(null)
+  }, [refusedByServer])
+  // 拒否の知らせの見出しへフォーカスを移す（フォーカスが <body> に落ちた場合だけ）
+  const refusedRef = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (!refusedByServer) return
+    keepFocus(() => {
+      const heading = refusedRef.current?.querySelector<HTMLElement>('[role="heading"], h2') ?? null
+      if (heading) heading.tabIndex = -1
+      return heading
+    })
+  }, [refusedByServer])
+
   // 選択の件数と一括操作。モバイルでは、選択中だけ画面の下に固定する（選択で表の位置を動かさない。bulk-actions.md）
   const selectionBar = (
                 <DataTableSelectionBar
@@ -735,7 +765,6 @@ function DataListBody(props: DataListProps) {
 
   // サーバーが閲覧を拒否した（クライアントの認可の確認より先に拒否した場合を含む）：前の行を捨て、閲覧できないことを示す。
   // 絞り込みの条件による拒否（契約の権限のない条件など）は、条件をリセットできるよう、表の中の失敗として示す
-  const refusedByServer = data.status === "error" && data.data === undefined && data.error !== undefined && discardOnError(data.error) && !browse.isFiltered
   if (viewAccess !== "allowed" || refusedByServer) {
     return (
       <PageLayout width="full" data-testid="data-list">
@@ -745,7 +774,9 @@ function DataListBody(props: DataListProps) {
             {props.access.status === "stale" || props.access.status === "error" ? "最新の権限を確かめられませんでした。確かめられるまで、顧客の一覧は表示しません。" : "最新の権限を確かめています。確かめられるまで、顧客の一覧は表示しません。"}
           </p>
         ) : (
-          <AccessState kind="forbidden" headingLevel={2} description="顧客の一覧を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid="data-list-forbidden" />
+          <div ref={refusedRef} className="[&_[role=heading]]:outline-none">
+            <AccessState kind="forbidden" headingLevel={2} description="顧客の一覧を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid="data-list-forbidden" />
+          </div>
         )}
       </PageLayout>
     )
@@ -972,8 +1003,9 @@ function DataListBody(props: DataListProps) {
                       <Button variant="outline" size="sm" onClick={reload}>
                         再試行
                       </Button>
-                      {browse.isFiltered && (
-                        <Button variant="ghost" size="sm" onClick={() => browse.clearAll()}>
+                      {(browse.isFiltered || q.sorting.length > 0) && (
+                        // 条件（検索語、絞り込み、並べ替え）による拒否から戻れるよう、並べ替えも既定に戻す
+                        <Button variant="ghost" size="sm" onClick={() => { browse.clearAll(); browse.onSortingChange([]) }}>
                           条件をリセット
                         </Button>
                       )}

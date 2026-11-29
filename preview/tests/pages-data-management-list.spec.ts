@@ -346,6 +346,34 @@ test.describe("Data List: authorization and scope", () => {
     await expect(rowNames(page)).toHaveCount(25)
   })
 
+  test("losing the contract permission while sorting by a contract column shows a recoverable error, not a refusal", async ({ page }) => {
+    await open(page, "#/pages-data-list?route=data.list&sort=mrr&desc=true")
+    const all = await page.evaluate(() => window.__fdReference!.control.data().roles.find((r) => r.id === "rol_hq_owner")!.permissions.filter((p) => p !== "contracts.view" && p !== "contracts.manage" && p !== "analytics.view"))
+    await page.evaluate((p) => window.__fdReference!.control.setRolePermissions("rol_hq_owner", p), all)
+    await expect(page.getByText("顧客の一覧を取得できませんでした")).toBeVisible()
+    await expect(page.getByTestId("data-list-forbidden")).toHaveCount(0)
+    await page.getByRole("button", { name: "条件をリセット" }).click()
+    await expect(rowNames(page)).toHaveCount(25)
+    expect(decodeURIComponent(new URL(page.url()).hash)).not.toContain("sort=")
+  })
+
+  test("a refusal closes an open confirmation, and recovering does not reopen it", async ({ page }, info) => {
+    test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品")
+    await open(page)
+    await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
+    await page.getByTestId("data-list-bulk-archive").click()
+    await expect(page.getByRole("alertdialog")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.list", "forbidden"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "拒否" }))
+    await expect(page.getByTestId("data-list-forbidden")).toBeVisible()
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    await expect(page.getByTestId("data-list-forbidden").getByRole("heading")).toBeFocused()
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.list", null))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "回復" }))
+    await expect(rowNames(page)).toHaveCount(25)
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  })
+
   test("losing the view permission removes the rows instead of showing stale data", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", []))
