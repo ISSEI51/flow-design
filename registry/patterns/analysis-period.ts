@@ -668,6 +668,12 @@ function comparisonRange(args: ComparisonArgs): ComparisonRange {
  * 分析の対象に今日を含み、今日のデータが確定しているとわからない場合（集計済みの時刻 asOf がない、または今日の終わりより前）、
  * 今日の途中までの値と、比較期間の確定した値を比べることになる。公平な比較としない（fair: false と理由）。
  * elapsed-time（同じ経過時間）は、集計済みの時刻までを比べるため対象外。
+ *
+ * 理由（reason）は利用者に表示する文である。製品の開発者向けの案内を含めない。
+ * 製品への案内：今日の途中まで公平に比べるには、context.asOf と context.timeZone を渡し、basis に elapsed-time を使う。
+ * この場合、比較期間は時刻の区間（instant）になるため、製品の集計は時刻の単位の値を返せる必要がある（日の単位の集計だけでは、
+ * 比較期間の最後の日を 1 日の全体で集計することになり、同じ経過時間の比較にならない）。今日の終わりまで集計済みの場合は、
+ * asOf に翌日の 0 時（集計のタイムゾーン）を渡す（fair: true になる）。
  */
 function markTodayIncomplete(result: ComparisonRange, { period, basis, context }: ComparisonArgs): ComparisonRange {
   if (result.status !== "ready" || result.basis === "elapsed-time" || basis === "elapsed-time") return result
@@ -690,7 +696,7 @@ function markTodayIncomplete(result: ComparisonRange, { period, basis, context }
     reason:
       result.reason ??
       (includesToday
-        ? "今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません（集計済みの時刻を渡すと、同じ経過時間で比べられます）"
+        ? "今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません"
         : "分析の対象の終わりまで集計が済んでいないため、比較期間の確定した値と公平に比べられません"),
   }
 }

@@ -415,6 +415,48 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
   })
 })
 
+// 比較の理由（comparisonRange の reason と note）は、利用者に表示する文である。製品の開発者向けの案内（渡す値、方式の名前）を含めない
+// （Registry の analysis-period.ts。Pages v0.1 の Dashboard で、比較の選択の下に開発者向けの括弧書きが表示されていたため外した）
+test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
+  test("no developer guidance in reasons and notes", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "Node.js の単体の検品（desktop だけで実行）")
+    const { comparisonRange, resolvePeriod, zonedStartOfDay } = await import("@/patterns/analysis-period")
+    const { makeDate } = await import("@/lib/date")
+    const developer = /渡す|渡して|asOf|basis|context|timeZone|elapsed|instant|製品|集計済みの時刻を/
+    const today = makeDate(2026, 11, 25)!
+    const contexts = [
+      { today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4, timeZone: "Asia/Tokyo" },
+      { today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4, timeZone: "Asia/Tokyo", asOf: zonedStartOfDay("2026-11-25", "Asia/Tokyo") + 10 * 3600_000 },
+      { today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4 },
+    ]
+    const texts: string[] = []
+    for (const context of contexts) {
+      for (const id of ["today", "this-week", "this-month", "last-month", "this-quarter", "this-fiscal-year", "last-7-days"] as const) {
+        const period = resolvePeriod({ kind: "relative", id }, context)
+        if (period.status !== "ready") continue
+        for (const mode of ["previous-period", "previous-month", "previous-quarter", "previous-year"] as const) {
+          for (const basis of ["calendar", "elapsed-days", "elapsed-time", "weekday", "point-in-time"] as const) {
+            const r = comparisonRange({ period, mode, basis, context })
+            if (r.status === "ready") texts.push(...[r.reason, r.note].filter((t): t is string => Boolean(t)))
+          }
+        }
+      }
+    }
+    // 今日を含む比較の理由が、実際に含まれている（検品が空の集合を確かめていない）
+    expect(texts.some((t) => t.startsWith("今日のデータは集計の途中"))).toBe(true)
+    expect(texts.filter((t) => developer.test(t))).toEqual([])
+  })
+
+  test("the comparison control does not show developer guidance", async ({ page }) => {
+    await open(page)
+    // 既定の条件（今月、前月）。比較できない理由を、利用者の言葉で示す
+    const conditions = page.getByTestId("strategic-conditions")
+    await expect(conditions).toContainText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
+    await expect(conditions).not.toContainText("渡す")
+    await expect(conditions).not.toContainText("集計済みの時刻を")
+  })
+})
+
 // 保存した画像は、目視で確かめる（preview/screenshots/。Git の管理外）
 test.describe("screenshots", { tag: "@webkit" }, () => {
   test("strategic dashboard", async ({ page }, info) => {
