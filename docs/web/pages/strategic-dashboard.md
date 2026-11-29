@@ -29,7 +29,7 @@
 | 1 | 主要な指標 | 中心の指標（MRR、`hero` 48px）と、同じ重要度の 3〜4 個の指標（`secondary` 28px）。過去との比較（`ComparisonValue`）と目標（`MetricTarget`）を別の行に示す。すべての指標が同じ理由で比較できない場合は、理由を領域に 1 回だけ示し、指標には比較の値だけを示す。明細へのリンク | `AnalysisRegion`、`MetricGroup`、`Metric`、`MetricDefinition`、`DrillDownLink` |
 | 2 | 推移 | 選んだ指標の推移（全幅、320px）。今回の期間の系列と、比較の期間の同じ順番の区間の系列。指標と集計の単位は、領域の見出しの右で選ぶ。数値の表を添える | `DashboardTrendChart`（Chart）、`GranularitySelect`、Select |
 | 3 | MRR の増減 | 期首、新規、増額、減額、解約（プランで絞った場合は移入と移出）、期末。プランごとの増減の表（行の合計が全体と一致。すべての列を正確な値で示し、利用者が合計を確かめられる） | Table、`TableScrollArea` |
-| 3 | 内訳 | 選んだ指標のプラン別と地域別（2 列。狭い幅では 1 列）。行を選ぶ前に「行を選ぶと、推移ともう一方の内訳を絞り込みます」と示す。選んだ条件は Chip（「選択中のプラン：スタンダード」）で示し、Chip で解除する。行ごとに明細へのリンク（「ライトの明細を見る」） | `PageColumns layout="equal"`、`DashboardBreakdownList`、`DataTableAppliedFilters`、`useCrossFilter` |
+| 3 | 内訳 | 選んだ指標のプラン別と地域別（2 列。狭い幅では 1 列）。行を選ぶ前に「行を選ぶと、推移ともう一方の内訳を絞り込みます」と、内訳の領域に 1 回だけ示す。選んだ条件は、適用した内訳の Chip（「選択中のプラン：スタンダード」）で示し、Chip で解除する（推移には注記だけ）。加算できる指標は、区分の合計と全体を照合してから「一致します」と示す。行ごとに明細へのリンク（「ライトの明細を見る」） | `PageColumns layout="equal"`、`DashboardBreakdownList`、`DataTableAppliedFilters`、`useCrossFilter` |
 | 4 | 確認が必要な事項 | 製品が判断の対象と決めた事項だけ（この例：解約率が月の上限を超えた、MRR が期首より減った）。対象がなければ領域を置かない | `AnalysisRegion`、`DrillDownLink` |
 | 5 | 次の操作 | Analytics（同じ条件で分析、期間を比べる）と Data Management（契約中の顧客の一覧）への移動 | `DrillDownLink` |
 
@@ -46,7 +46,7 @@
   trendControls={{ metric, metricOptions, onMetricChange, granularity, granularities, onGranularityChange }}
   bridge={{ status, data: { format, startLabel, endLabel, total, rows, rowLabel, showTransfers }, … }}
   breakdowns={[{ id: "plan", title, dimensionLabel, region: { status, data: { items, format, total, additive }, … } }, …]}
-  crossFilter={{ selected, targets, onToggle, onClear }}
+  crossFilter={{ selected, targets, targetsLabel, onToggle, onClear }}
   attention={[{ id, label, description, link }]}
   actions={[{ id, label, description, link }]}
   scopeNote="関東の契約だけを集計しています。…"
@@ -60,7 +60,7 @@
 | `StrategicBridge` | `total` と `rows`（`MrrBridgeValues`：`start`、`added`、`expansion`、`contraction`、`churn`、`transferIn`、`transferOut`、`end`）。Page は、期首 + 増減 = 期末と、行の合計 = 全体を照合し、一致しない場合は示す（`strategic-bridge-gap`、`strategic-bridge-rows-mismatch`） |
 | `StrategicCrossFilter` | `selected`（選択元の領域、区分、名前）、`targets`（適用する領域の ID。`"trend"` と内訳の ID）、`targetsLabel`（適用する領域の説明）。主要な指標には適用しない |
 | `StrategicTrendControls` | 指標と集計の単位の選択。`shownGranularities` は、製品が提供する単位（一覧に示す単位。提供しない時間別は示さない） |
-| `bridge`、`bridgeTitle` | 増減の内訳。製品が持たない場合は省略する。題名の既定は「MRR の増減」。移入と移出の名前は `rowLabel` から作る |
+| `bridge`、`bridgeTitle`、`bridgeDescription` | 増減の内訳。製品が持たない場合は省略する。題名の既定は「MRR の増減」、求め方の説明の既定は「顧客ごとに、期首と期末の月額を比べています。」。移入と移出の名前は `rowLabel` から作る |
 | `DashboardLink` | `href` と `onClick`。製品のルーターが作る。Page は特定のルーターに依存しない |
 
 Page は、模擬のデータ、固定の業務の数値、API、ルーター、プレビュー専用の状態を含まない（`pages-foundation-registry.spec.ts` が確かめる）。
@@ -77,7 +77,8 @@ Page は、模擬のデータ、固定の業務の数値、API、ルーター、
 | 状態 | 表示 |
 | --- | --- |
 | 最初の読み込み | 領域ごとに、同じ高さの Skeleton（200ms 後に表示） |
-| 再取得 | 前の結果を薄くせずに残し、200ms 後から「更新中」と表示中の結果の条件（`staleLabel`） |
+| 再取得 | 前の結果を薄くせずに残し、200ms 後から「更新中」と表示中の結果の条件（`staleLabel`。条件を変えた再取得は「前の条件」、業務データの変更による同じ条件の再取得は「更新前」） |
+| 確定した期間 | 推移の凡例と説明に「集計の途中」を示さない（途中の区間がある場合だけ点線と説明を示す） |
 | 取得の失敗 | その領域だけに「〜を取得できませんでした」と再試行。ほかの領域は表示する |
 | 同じ条件の再取得の失敗 | 前の結果を残し、「〜を更新できませんでした。前に取得した結果を表示しています。」（warning） |
 | 値がない、算出できない | 「データなし」「算出できません」（0 にしない） |
@@ -86,7 +87,8 @@ Page は、模擬のデータ、固定の業務の数値、API、ルーター、
 | 絞り込みと、組織の全体の目標 | 地域、プランで絞っている間は、組織の全体の目標と比べない（`scopeNote` で示す） |
 | 確認が必要な事項がない | 領域を置かない |
 | 権限がない | 保護された値を表示せず、`AccessState`（forbidden）を示す（プレビューの画面） |
-| 権限を確認できない（通信の失敗） | 「権限を確認できませんでした」と「もう一度確認」。集計の値は表示しない（プレビューの画面） |
+| 権限を確認できない（通信の失敗、前の権限の再確認の失敗） | 「権限を確認できませんでした」と「もう一度確認」。集計の値は表示しない（プレビューの画面） |
+| 集計の情報（文脈）を取得できない | 「集計の情報を取得できませんでした」と「再試行」（プレビューの画面） |
 | 認可の再確認中 | 取得したデータのスコープに認可の版を含めるため、前の認可で取得した値を表示しない（読み込みの状態） |
 
 ## レスポンシブ
@@ -111,7 +113,7 @@ Page は、模擬のデータ、固定の業務の数値、API、ルーター、
 | --- | --- |
 | 認可 | `useAccess`（`useAccessSignal` で取得し直す）。閲覧は `resolveContentAccess(access, { view: ["analytics.view"], feature: "analytics" })` |
 | 集計の文脈 | `analytics.context` を `toPeriodContext` にする。組織の日付が変わったときに取得し直す（業務データの変更では取得し直さない。集計済みの時刻が変わると条件のキーが変わり、Cross-filtering の選択が外れ、再取得の失敗で前の結果が消えるため）。文脈は認可の版を含めないスコープで持つ（権限の変更だけで、選んでいる期間を失わない） |
-| 条件 | `useAnalysisQuery`（`allowedGranularities: referenceGranularities`）。変更は `router.replaceParams` で URL（`period`、`from`、`to`、`comparison`、`compareFrom`、`compareTo`、`granularity`、`regions`、`plans`、`metric`）に反映する。この画面で使わない条件（`terms`、`ownerIds`）は外し、知らせる |
+| 条件 | `useAnalysisQuery`（`allowedGranularities: referenceGranularities`）。主要な指標、増減、内訳の取得の条件と Cross-filtering の解除の条件には、集計の単位を含めない（推移だけの条件のため）。変更は `router.replaceParams` で URL（`period`、`from`、`to`、`comparison`、`compareFrom`、`compareTo`、`granularity`、`regions`、`plans`、`metric`）に反映する。この画面で使わない条件（`terms`、`ownerIds`）は外し、知らせる |
 | 取得 | 領域ごとの `useBrowseData`。`scopeKey` は `referenceDataScopeKey`（認可の版を含む）。主要な指標は 1 回の `analytics.values`（時点の指標は `point-in-time` の比較期間、累積の指標と率は期間の比較期間）。業務データの知らせ（`useDataSignal`）で、同じ条件のまま `reload` する。集計の時点（「10:00 時点の集計」）は、応答の `meta.asOf` で示す |
 | MRR の増減 | `analytics.bridge` を、全体と、プランごと（プランの条件ごと）に取得する |
 | 目標 | `analytics.targets`。期間が暦の月の場合だけ、その月の値を使う。直近 12 か月に設定が 1 件もない指標は、目標を使わない指標として扱う |

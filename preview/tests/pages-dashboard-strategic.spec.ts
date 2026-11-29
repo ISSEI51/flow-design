@@ -1,6 +1,8 @@
 import { join } from "node:path"
 
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
+
+import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
@@ -48,6 +50,32 @@ const pointValues = (page: Page, workspaceId: string, day: string, plan?: string
     [workspaceId, day, plan ?? null] as const
   )
 
+/**
+ * Select の選択肢をキーボードで選ぶ（ポインターの位置に依存しない。WebKit の座標が NaN のポインターのイベントで、
+ * 選択肢の一覧が閉じることがある環境の事象を避ける）。ArrowDown で開き、選んでいる選択肢から目的の選択肢まで移動して Enter
+ */
+async function choose(page: Page, trigger: Locator, name: string) {
+  await trigger.focus()
+  await page.keyboard.press("ArrowDown")
+  const options = page.getByRole("listbox").getByRole("option")
+  await expect(options.first()).toBeVisible()
+  const names = (await options.allTextContents()).map((t) => t.trim())
+  const target = names.indexOf(name)
+  expect(target, `選択肢「${name}」がありません（${names.join("、")}）`).toBeGreaterThanOrEqual(0)
+  // 無効の選択肢は、キーボードの移動で飛ばされる。目的の選択肢が強調されるまで、1 つずつ移動して確かめる
+  const highlighted = () => options.evaluateAll((els) => els.findIndex((e) => e.hasAttribute("data-highlighted")))
+  for (let i = 0; i <= names.length; i++) {
+    const current = await highlighted()
+    if (current === target) break
+    await page.keyboard.press(current < target ? "ArrowDown" : "ArrowUp")
+    await expect.poll(highlighted).not.toBe(current)
+  }
+  await expect(options.nth(target)).toHaveAttribute("data-highlighted", "")
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("listbox")).toHaveCount(0)
+  await expect(trigger).toContainText(name)
+}
+
 const dataValue = (page: Page, testId: string) => page.getByTestId(testId).locator("data").first()
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
 
@@ -77,7 +105,8 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(dataValue(page, "strategic-metric-gross-margin")).toHaveAttribute("value", String(api["gross-margin"]))
     await expect(dataValue(page, "strategic-metric-revenue")).toHaveAttribute("value", String(api.revenue))
     // 集計の単位に、時間別はない（提供していない）
-    await page.getByRole("combobox", { name: "集計単位" }).click()
+    await page.getByRole("combobox", { name: "集計単位" }).focus()
+    await page.keyboard.press("ArrowDown")
     await expect(page.getByRole("option", { name: "日別" })).toBeVisible()
     await expect(page.getByRole("option", { name: "時間別" })).toHaveCount(0)
     await page.keyboard.press("Escape")
@@ -87,8 +116,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
 
   test("changing the period updates the URL and the values; complete months are compared", async ({ page }) => {
     await open(page)
-    await page.getByRole("combobox", { name: "期間" }).click()
-    await page.getByRole("option", { name: "先月" }).click()
+    await choose(page, page.getByRole("combobox", { name: "期間" }), "先月")
     await expect(page).toHaveURL(/period=last-month/)
     const oct = await pointValues(page, "ws_hq", "2026-10-31")
     await expect(dataValue(page, "strategic-metric-mrr")).toHaveAttribute("value", String(oct.mrr))
@@ -154,8 +182,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
       await expect(page.getByTestId("strategic-bridge-rows").locator(`tr[data-row-key="${plan}"] td`).last()).toHaveText(`${v.mrr.toLocaleString("ja-JP")}円`)
     }
     // プランで絞ると、移入と移出を示す。行と合計は、引き続き一致する
-    await page.getByTestId("strategic-plan-filter").click()
-    await page.getByRole("option", { name: "スタンダード" }).click()
+    await choose(page, page.getByTestId("strategic-plan-filter"), "スタンダード")
     await expect(page).toHaveURL(/plans=standard/)
     await expect(total.locator('tr[data-row-key="transferIn"]')).toBeVisible()
     await expect(page.getByTestId("strategic-bridge-gap")).toHaveCount(0)
@@ -169,8 +196,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
 
   test("drill-down passes the applied period and conditions; churned companies and contracts are different metrics; back restores focus", async ({ page }) => {
     await open(page)
-    await page.getByTestId("strategic-region-filter").click()
-    await page.getByRole("option", { name: "関東" }).click()
+    await choose(page, page.getByTestId("strategic-region-filter"), "関東")
     await expect(page).toHaveURL(/regions=kanto/)
     await expect(page.getByTestId("strategic-overview")).toContainText("関東の契約だけを集計しています")
     const churn = page.getByTestId("strategic-metric-customer-churn-rate").getByRole("link", { name: "解約した企業を見る" })
@@ -194,7 +220,8 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     const mrrBefore = await dataValue(page, "strategic-metric-mrr").getAttribute("value")
     const planList = page.getByTestId("strategic-breakdown-plan-list")
     // 行を選ぶ前に、選ぶと何が起きるかを示す。ボタンの名前は、見えている区分の名前と値
-    await expect(page.getByTestId("strategic-breakdown-plan")).toContainText("行を選ぶと、推移ともう一方の内訳を絞り込みます")
+    await expect(page.getByTestId("strategic-breakdowns")).toContainText("行を選ぶと、推移ともう一方の内訳を絞り込みます")
+    await expect(page.getByText("行を選ぶと、推移ともう一方の内訳を絞り込みます", { exact: false })).toHaveCount(1)
     const standard = planList.locator('li[data-key="standard"] button')
     await expect(standard).toHaveAccessibleName(/スタンダード.*円/)
     await standard.click()
@@ -220,11 +247,66 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(standard).toHaveAttribute("aria-pressed", "false")
   })
 
+  test("comparison and granularity: none shows no change, previous year compares the same point, granularity keeps the other regions and the selection", async ({ page }) => {
+    await open(page, "route=dashboard.strategic&period=last-month&comparison=previous-month")
+    await choose(page, page.getByRole("combobox", { name: "比較" }), "前年同期")
+    await expect(page).toHaveURL(/comparison=previous-year/)
+    const now = await pointValues(page, "ws_hq", "2026-10-31")
+    const lastYear = await pointValues(page, "ws_hq", "2025-10-31")
+    const mrr = page.getByTestId("strategic-mrr-comparison")
+    await expect(mrr).toContainText("前年同期比")
+    await expect(mrr).toContainText("10/31時点")
+    await expect(mrr).toContainText(`${Math.abs(((now.mrr - lastYear.mrr) / lastYear.mrr) * 100).toFixed(1)}%`)
+    // 比較しない：増減を示さない
+    await choose(page, page.getByRole("combobox", { name: "比較" }), "比較しない")
+    await expect(page.getByTestId("strategic-mrr-comparison")).toHaveCount(0)
+    // 集計の単位は推移だけの条件：ほかの領域を取得し直さず、Cross-filtering の選択も保つ
+    await page.getByTestId("strategic-breakdown-plan-list").locator('li[data-key="standard"] button').click()
+    await expect(page.getByTestId("strategic-trend").getByTestId("strategic-cross-filter-note")).toBeVisible()
+    const requests = () => page.evaluate(() => window.__fdReference!.control.requests().filter((r) => r.kind === "analytics.values" || r.kind === "analytics.bridge" || r.kind === "analytics.breakdown").length)
+    const before = await requests()
+    await choose(page, page.getByRole("combobox", { name: "集計単位" }), "週別")
+    await expect(page).toHaveURL(/granularity=week/)
+    await expect(page.getByTestId("strategic-trend").getByTestId("strategic-cross-filter-note")).toBeVisible()
+    await expect(page.getByTestId("strategic-trend")).not.toHaveAttribute("aria-busy", "true")
+    expect(await requests()).toBe(before)
+  })
+
+  test("the churn rate counts companies, not contracts; the trend values match the data", async ({ page }) => {
+    await open(page, "route=dashboard.strategic&period=last-month&comparison=none")
+    // 10 月：9/30 に有効な契約を持つ企業と、10 月に有効な契約が 1 件以上から 0 件になった企業を、データから数える
+    const counted = await page.evaluate(() => {
+      const data = window.__fdReference!.control.data()
+      const ks = data.contracts.filter((k) => k.workspaceId === "ws_hq")
+      const activeOn = (d: string) => new Set(ks.filter((k) => k.startDate <= d && (k.endDate === null || k.endDate > d)).map((k) => k.customerId))
+      const prev = (d: string) => {
+        const x = new Date(`${d}T00:00:00Z`)
+        x.setUTCDate(x.getUTCDate() - 1)
+        return x.toISOString().slice(0, 10)
+      }
+      let churnedCustomers = 0
+      for (let day = 1; day <= 31; day++) {
+        const d = `2026-10-${String(day).padStart(2, "0")}`
+        const before = activeOn(prev(d))
+        const after = activeOn(d)
+        for (const c of before) if (!after.has(c)) churnedCustomers++
+      }
+      const churnedContracts = ks.filter((k) => k.endDate !== null && k.endDate >= "2026-10-01" && k.endDate <= "2026-10-31").length
+      return { start: activeOn("2026-09-30").size, churnedCustomers, churnedContracts }
+    })
+    await expect(dataValue(page, "strategic-metric-customer-churn-rate")).toHaveAttribute("value", String(counted.churnedCustomers / counted.start))
+    // 推移（日別）の表：10/31 の MRR は、データから求めた値と一致する
+    const trend = page.getByTestId("strategic-trend")
+    await trend.getByText("数値を表で見る").click()
+    const oct31 = await pointValues(page, "ws_hq", "2026-10-31")
+    const row = trend.locator("table tbody tr").filter({ hasText: "2026/10/31" })
+    await expect(row.locator("td").nth(2)).toHaveText(formatMetricValue(oct31.mrr, { style: "currency", unit: "円" })!.text)
+  })
+
   test("switching the metric updates the trend, the breakdowns and the URL; attention appears only for real decisions", async ({ page }) => {
     await open(page)
     await expect(page.getByTestId("strategic-attention")).toHaveCount(0)
-    await page.getByTestId("strategic-trend-metric").click()
-    await page.getByRole("option", { name: "解約率" }).click()
+    await choose(page, page.getByTestId("strategic-trend-metric"), "解約率")
     await expect(page).toHaveURL(/metric=customer-churn-rate/)
     await expect(page.getByTestId("strategic-trend").getByRole("heading", { level: 2 })).toHaveText("解約率の推移")
     await expect(page.getByTestId("strategic-breakdown-plan").getByRole("heading")).toHaveText("プラン別の解約率")
@@ -234,7 +316,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq", "customer-churn-rate-limit", "2026-11", 0.001))
     const attention = page.getByTestId("strategic-attention")
     await expect(attention).toContainText("解約率が11月の上限（0.1%）を超えています")
-    await expect(attention.getByRole("link", { name: "解約した企業を確かめる" })).toHaveAttribute("href", /metric=churned-customers/)
+    await expect(attention.getByRole("link", { name: "解約した企業を見る" })).toHaveAttribute("href", /metric=churned-customers/)
   })
 
   test("a failed refresh keeps the previous values with a warning; other regions keep working", async ({ page }) => {
@@ -255,8 +337,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
   test("while refetching, the shown result keeps its own conditions (stale label and drill-down)", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
-    await page.getByTestId("strategic-region-filter").click()
-    await page.getByRole("option", { name: "関東" }).click()
+    await choose(page, page.getByTestId("strategic-region-filter"), "関東")
     const overview = page.getByTestId("strategic-overview")
     await expect(overview).toHaveAttribute("aria-busy", "true")
     // 表示している結果の条件（前の条件）を示す

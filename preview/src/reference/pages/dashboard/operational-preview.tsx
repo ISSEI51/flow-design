@@ -67,7 +67,7 @@ const impact: Partial<Record<ServiceComponent, string>> = {
 }
 
 type Decision = "approved" | "rejected"
-type RowOp = { state: "saving" | "unknown" | "checking" | "failed"; message?: string; decision?: Decision }
+type RowOp = { state: "saving" | "unknown" | "checking" | "failed" | "notice"; message?: string; decision?: Decision }
 /** 申込の処理の要求。operationId は、同じ申込、決定、版の要求だけに使い直す */
 type PendingOperation = { operationId: string; decision: Decision; version: number }
 /** ジョブへの要求の文。示したときのジョブの状態と組で持ち、状態が変わったら示さない */
@@ -120,7 +120,14 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
     query: "jobs",
     scopeKey: dataScope,
     enabled: verified && !unavailableOf(regionService.jobs),
-    fetcher: (_q, { signal }) => api.jobs.list(scope, { limit: 50 }, { signal }),
+    fetcher: async (_q, { signal }) => {
+      // 一覧（新しい順の 50 件）と、対応が必要な処理（状態で絞る）。一覧の件数の上限で、対応が必要な処理を見落とさない
+      const [list, attention] = await Promise.all([
+        api.jobs.list(scope, { limit: 50 }, { signal }),
+        api.jobs.list(scope, { states: ["unknown", "failed", "partial"], limit: 50 }, { signal }),
+      ])
+      return { ...list, attention: attention.jobs }
+    },
   })
   // 業務時間（組織の設定を閲覧できる場合だけ。閲覧できない場合は、範囲を示さずに経過の割合だけを示す）
   const canViewOrg = access.grants?.permissions.includes("settings.org.view") === true
@@ -135,7 +142,7 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
   useEffect(() => {
     latest.current = { workload, queue, jobs, services, organization }
   })
-  const reloadAll = () => {
+  const reloadAll = (): void => {
     const r = latest.current
     for (const x of [r.workload, r.queue, r.jobs, r.services]) x.reload()
   }
@@ -188,7 +195,8 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
     if (!focusAfterShow.current) return
     const item = document.querySelector<HTMLElement>(focusAfterShow.current)
     focusAfterShow.current = null
-    const target = item?.querySelector<HTMLElement>("button, a[href]") ?? item
+    // 加えた項目の名前へ移す（処理のボタンに、内容を読む前にフォーカスを置かない）
+    const target = item?.querySelector<HTMLElement>("[data-item-title]") ?? item
     if (target && !target.matches("button, a[href]")) target.setAttribute("tabindex", "-1")
     target?.focus()
   })
@@ -208,9 +216,11 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
   const notConnected = "接続を確認できないため、処理していません。接続を確かめてから、もう一度操作してください。"
 
   /** 申込を処理する。結果が確定したら operationId を捨て、不明の間は保持する */
-  const decide = async (id: string, decision: Decision): Promise<"done" | { error: string } | { unknown: string }> => {
-    const row = queue.data?.rows.find((r) => r.id === id)
-    if (!row) return { error: "申込が見つかりません。" }
+  /** version：確認を開いた時点の版（却下）。省略すると、押した時点の一覧の版（承認） */
+  const decide = async (id: string, decision: Decision, version?: number): Promise<"done" | { error: string } | { unknown: string }> => {
+    const listed = queue.data?.rows.find((r) => r.id === id)
+    if (!listed) return { error: "申込が見つかりません。" }
+    const row = { ...listed, version: version ?? listed.version }
     if (!onlineRef.current) {
       setOp(id, { state: "failed", message: notConnected })
       return { error: notConnected }
@@ -278,11 +288,12 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
         latest.current.queue.reload()
       } else {
         // 届いていない：処理されていない。同じ内容なら、同じ operationId で、もう一度処理できる
-        setOp(id, null)
+        setOp(id, { state: "notice", message: "処理されていませんでした。もう一度処理できます。" })
       }
-    } catch {
+    } catch (error) {
       if (!guard.isLatest(ticket)) return
-      setOp(id, { ...op, state: "unknown", message: "状態を確認できませんでした。接続を確かめてから、もう一度確認してください。" })
+      const forbidden = classifyReferenceError(error) === "forbidden"
+      setOp(id, { ...op, state: "unknown", message: forbidden ? "状態を確認する権限がありません。権限を確かめてから、もう一度確認してください。" : "状態を確認できませんでした。接続を確かめてから、もう一度確認してください。" })
     } finally {
       guard.release(ticket)
     }
@@ -293,6 +304,7 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
   const [checkingJobs, setCheckingJobs] = useState<string[]>([])
   const [cancelling, setCancelling] = useState<string[]>([])
   const [cancelRequested, setCancelRequested] = useState<string[]>([])
+  const [cancelUnknown, setCancelUnknown] = useState<string[]>([])
   const cancelOps = useRef(new Map<string, string>())
   const note = (job: Pick<JobView, "id" | "state">, text: string) => setJobNotes((s) => ({ ...s, [job.id]: { state: job.state, text } }))
   const cancelJob = async (job: JobView) => {
@@ -320,7 +332,11 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
       if (isDefiniteFailure(error)) {
         cancelOps.current.delete(job.id)
         note(job, "キャンセルを要求できませんでした。")
-      } else note(job, "キャンセルの要求が届いたかを確認できません。システムの処理の状況を取得し直しています。")
+      } else {
+        // 結果が不明：同じ operationId を保持し、状態が変わるまでキャンセルを置かない（取得し直した状態で確かめる）
+        setCancelUnknown((s) => [...s, job.id])
+        note(job, "キャンセルの要求が届いたかを確認できません。システムの処理の状況を取得し直しています。")
+      }
       latest.current.jobs.reload()
     } finally {
       guard.release(ticket)
@@ -335,8 +351,9 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
       const current = await api.jobs.get(scope, job.id)
       if (!guard.isLatest(ticket)) return
       const at = clockTime(backend.clock.now(), timeZone)
+      // 状態が変わった場合は、その変化を JobStatusList が読み上げる（同じ結果を、二重に伝えない）
       if (!current) note(job, "処理が見つかりません。")
-      else note(current, current.state === "unknown" ? `${at} に確認しました。まだ結果を確認できません。` : `${at} に確認しました。`)
+      else if (current.state === job.state) note(current, `${at} に確認しました。まだ結果を確認できません。`)
       latest.current.jobs.reload()
     } catch {
       if (!guard.isLatest(ticket)) return
@@ -356,9 +373,10 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
     api.jobs
       .get(scope, params.jobId)
       .then((job) => guard.isLatest(ticket) && setExtraJob({ id: params.jobId!, job }))
+      // 確かめられなかった場合は、次に一覧を取得したときに、もう一度確かめる（「見つかりません」と断定しない）
       .catch(() => {})
       .finally(() => guard.release(ticket))
-  }, [params.jobId, listedFocus]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [params.jobId, listedFocus, jobs.data]) // eslint-disable-line react-hooks/exhaustive-deps
   // 指定された処理が保留中の新着だった場合は、一覧に加える
   useEffect(() => {
     if (params.jobId && listedFocus && shownJobs && !shownJobs.includes(params.jobId)) setShownJobs((s) => [params.jobId!, ...(s ?? [])])
@@ -413,6 +431,7 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
         const processedLabel = decided[a.id] ?? (done ? (a.assigneeId === userId ? `${verb}しました` : `${a.assigneeName ?? "ほかの利用者"}が${verb}しました`) : null)
         return {
           id: a.id,
+          version: a.version,
           title: a.companyName,
           detail: `${planName(a.planId)}・${a.assigneeName ? `担当 ${a.assigneeName}` : "担当なし"}`,
           statusLabel: applicationStatusLabels[a.status],
@@ -440,7 +459,7 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
           : terminal && j.done > 0
             ? `成功 ${j.succeeded.toLocaleString("ja-JP")}件、失敗 ${j.failed.toLocaleString("ja-JP")}件（処理した ${j.done.toLocaleString("ja-JP")} / ${j.total.toLocaleString("ja-JP")}件）`
             : null,
-      onCancel: canCancel(j) && !cancelling.includes(j.id) && !cancelRequested.includes(j.id) ? () => void cancelJob(j) : undefined,
+      onCancel: canCancel(j) && !cancelling.includes(j.id) && !cancelRequested.includes(j.id) && !(cancelUnknown.includes(j.id) && n?.state === j.state) ? () => void cancelJob(j) : undefined,
       check: state === "unknown" ? { onCheck: () => void checkJob(j), checking: checkingJobs.includes(j.id) } : null,
       link: j.kind === "import" ? { label: "取り込みの結果を確認", accessibleLabel: `${j.title}の結果を確認`, ...linkTo(destination("workflow.import", { jobId: j.id })) } : undefined,
       // 要求の文は、示したときのジョブの状態のままの間だけ示す（状態が変わった後に、古い文を残さない）
@@ -450,6 +469,7 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
   const allJobs = [...(jobs.data?.jobs ?? []), ...(extraJob?.job && !jobs.data?.jobs.some((j) => j.id === extraJob.id) ? [extraJob.job] : [])]
   const jobItems = allJobs.filter((j) => !shownJobs || shownJobs.includes(j.id) || j.id === extraJob?.id).map(toItem)
   const heldItems = heldJobs.map(toItem)
+  const attentionItems = (jobs.data?.attention ?? []).map(toItem)
 
   const processPresentation = presentAction(decideAccess(access, { permissions: ["applications.process"] }), { relevance: "task" })
   const processReason = processPresentation.mode === "disabled" ? restrictionText(processPresentation.reason, { permission: (p) => permissionById.get(p as PermissionId)?.label ?? p }) : null
@@ -465,8 +485,8 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
       </PageLayout>
     )
   }
-  // 認可を確かめられない（通信の失敗など）：読み込み中のまま止めず、理由と取得し直す操作を示す
-  if (content.mode === "pending" && content.status === "error") {
+  // 認可を確かめられない（通信の失敗。前の権限の再確認に失敗した stale を含む）：読み込み中のまま止めず、理由と取得し直す操作を示す
+  if (content.mode === "pending" && (content.status === "error" || content.status === "stale")) {
     return (
       <PageLayout width="wide" data-testid="ops-access-error">
         <h1 className="text-page-title">業務の状況</h1>
@@ -507,13 +527,13 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
         presentation: processPresentation,
         reason: processReason,
         onApprove: (id) => void decide(id, "approved"),
-        onReject: async (id) => {
-          const r = await decide(id, "rejected")
+        onReject: async (id, version) => {
+          const r = await decide(id, "rejected", version)
           return r === "done" ? undefined : r
         },
         onCheck: (id) => void checkApplication(id),
       }}
-      jobs={regionOf(jobs, jobs.data ? { items: jobItems, held: heldItems } : undefined, jobs.data ? `${clockTime(jobs.data.fetchedAt, timeZone)}時点の結果` : null, unavailableOf(regionService.jobs))}
+      jobs={regionOf(jobs, jobs.data ? { items: jobItems, held: heldItems, attention: attentionItems } : undefined, jobs.data ? `${clockTime(jobs.data.fetchedAt, timeZone)}時点の結果` : null, unavailableOf(regionService.jobs))}
       held={{
         queue: heldApps.length
           ? {

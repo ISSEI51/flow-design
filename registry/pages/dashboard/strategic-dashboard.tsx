@@ -206,6 +206,8 @@ type StrategicDashboardProps = {
   bridge?: DashboardRegionData<StrategicBridge>
   /** 増減の内訳の領域の題名（既定は「MRR の増減」） */
   bridgeTitle?: string
+  /** 増減の求め方の説明（製品の集計の規則。既定は「顧客ごとに、期首と期末の月額を比べています。」） */
+  bridgeDescription?: string
   breakdowns: readonly StrategicBreakdownRegion[]
   crossFilter?: StrategicCrossFilter
   /** 確認が必要な事項。実際の判断の対象だけを渡す。空の場合は領域を置かない */
@@ -429,7 +431,7 @@ function BridgeContent({ data, title }: { data: StrategicBridge; title: string }
             </Table>
           </TableScrollArea>
           {!rowsMatch && (
-            <p role="status" className="text-caption text-foreground" data-testid="strategic-bridge-rows-mismatch">
+            <p className="text-caption text-foreground" data-testid="strategic-bridge-rows-mismatch">
               {data.rowLabel}ごとの合計が、全体の値と一致しません。
             </p>
           )}
@@ -440,7 +442,11 @@ function BridgeContent({ data, title }: { data: StrategicBridge; title: string }
 }
 
 /** Cross-filtering の適用の注記と、解除の操作 */
-function CrossFilterNote({ crossFilter, onCleared }: { crossFilter: StrategicCrossFilter; onCleared: (selection: { source: string; key: string }) => void }) {
+/**
+ * Cross-filtering の適用の注記。解除の Chip は、選択元の隣の内訳にだけ置く（同じ名前の解除の操作を、画面に 2 つ置かない）。
+ * 推移には注記だけを置く
+ */
+function CrossFilterNote({ crossFilter, onCleared, chip = true }: { crossFilter: StrategicCrossFilter; onCleared: (selection: { source: string; key: string }) => void; chip?: boolean }) {
   const s = crossFilter.selected
   if (!s) return null
   return (
@@ -449,6 +455,7 @@ function CrossFilterNote({ crossFilter, onCleared }: { crossFilter: StrategicCro
         {s.dimensionLabel}「{s.label}」で絞り込んでいます（主要な指標は全体の値です）
       </AnalysisScopeNote>
       {/* 解除は、ほかの分析の画面と同じ Chip（「選択中のプラン：スタンダードの条件を解除」）。解除した後は、選択元の行へフォーカスを戻す */}
+      {chip && (
       <DataTableAppliedFilters
         filters={[
           {
@@ -462,6 +469,7 @@ function CrossFilterNote({ crossFilter, onCleared }: { crossFilter: StrategicCro
           },
         ]}
       />
+      )}
     </div>
   )
 }
@@ -479,6 +487,7 @@ function StrategicDashboard({
   trendControls,
   bridge,
   bridgeTitle = "MRR の増減",
+  bridgeDescription = "顧客ごとに、期首と期末の月額を比べています。",
   breakdowns,
   crossFilter,
   attention = [],
@@ -510,6 +519,7 @@ function StrategicDashboard({
     returnFocus.current = selection
     setCleared((n) => n + 1)
   }
+  const hintId = `strategic-hint-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const appliesTo = (id: string) => Boolean(crossFilter?.selected && crossFilter.selected.source !== id && crossFilter.targets.includes(id))
   const trendData = trend.data
   // すべての指標が同じ理由で比較できない場合（今日は集計の途中など）は、理由を領域に 1 回だけ示す（指標ごとに繰り返さない）
@@ -549,11 +559,10 @@ function StrategicDashboard({
           />
           {c.filters}
         </div>
-        {c.notice && (
-          <p role="status" className="text-caption text-foreground" data-testid="strategic-notice">
-            {c.notice}
-          </p>
-        )}
+        {/* 常に置いた読み上げの領域の文を書き換える（文と同時に作った領域は、読み上げられない場合がある） */}
+        <p role="status" className={c.notice ? "text-caption text-foreground" : "sr-only"} data-testid="strategic-notice">
+          {c.notice}
+        </p>
       </div>
 
       <SectionStack spacing="section">
@@ -617,7 +626,7 @@ function StrategicDashboard({
               <GranularitySelect value={trendControls.granularity} onValueChange={trendControls.onGranularityChange} options={trendControls.granularities} shown={trendControls.shownGranularities} />
             </div>
           }
-          conditions={crossFilter && appliesTo("trend") ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} /> : null}
+          conditions={crossFilter && appliesTo("trend") ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} chip={false} /> : null}
           data-testid="strategic-trend"
         >
           {trendData ? (
@@ -639,7 +648,7 @@ function StrategicDashboard({
         {bridge && (
           <AnalysisRegion
             title={bridgeTitle}
-            description={bridge.data ? `${bridge.data.startLabel}（期首）から${bridge.data.endLabel}（期末）までの増減。顧客ごとに、期首と期末の月額を比べています。` : undefined}
+            description={bridge.data ? `${bridge.data.startLabel}（期首）から${bridge.data.endLabel}（期末）までの増減。${bridgeDescription}` : undefined}
             divider
             status={bridge.status}
             staleLabel={bridge.staleLabel}
@@ -652,10 +661,17 @@ function StrategicDashboard({
 
         {/* 3 内訳：関連する 2 つの内訳を並べる（狭い画面では 1 列） */}
         {breakdowns.length > 0 && (
-          <AnalysisRegion title="内訳" divider status="ready" data-testid="strategic-breakdowns">
+          <AnalysisRegion
+            title="内訳"
+            // 行を選ぶと何が起きるかを、両方の内訳に共通の説明として 1 回だけ示す（選択のボタンから aria-describedby で参照する）
+            description={crossFilter ? <span id={hintId}>行を選ぶと、{crossFilter.targetsLabel}を絞り込みます（主要な指標は全体の値のまま）。もう一度選ぶと解除します。</span> : undefined}
+            divider
+            status="ready"
+            data-testid="strategic-breakdowns"
+          >
             <PageColumns layout="equal">
               {breakdowns.map((b) => (
-                <BreakdownRegion key={b.id} breakdown={b} crossFilter={crossFilter} applied={appliesTo(b.id)} onCleared={onCleared} />
+                <BreakdownRegion key={b.id} breakdown={b} crossFilter={crossFilter} applied={appliesTo(b.id)} onCleared={onCleared} hintId={hintId} />
               ))}
             </PageColumns>
           </AnalysisRegion>
@@ -732,15 +748,19 @@ function BreakdownRegion({
   crossFilter,
   applied,
   onCleared,
+  hintId,
 }: {
   breakdown: StrategicBreakdownRegion
   crossFilter?: StrategicCrossFilter
   applied: boolean
   onCleared: (selection: { source: string; key: string }) => void
+  hintId: string
 }) {
   const d = b.region.data
   const selected = crossFilter?.selected && crossFilter.selected.source === b.id ? crossFilter.selected.key : null
-  const hintId = React.useId()
+  // 加算できる指標は、区分の合計と全体を照合してから「一致します」と示す
+  const sum = d ? d.items.reduce<number | null>((n, i) => (n === null || i.value === null ? null : n + i.value), 0) : null
+  const matches = d !== undefined && d.total !== null && sum !== null && Math.abs(sum - d.total) < 1e-6 * Math.max(1, Math.abs(d.total))
   return (
     <AnalysisRegion
       title={b.title}
@@ -752,11 +772,6 @@ function BreakdownRegion({
     >
       {d ? (
         <div className="flex min-w-0 flex-col gap-3" data-breakdown-source={b.id}>
-          {crossFilter && (
-            <p id={hintId} className="text-caption text-muted-foreground [word-break:auto-phrase]">
-              行を選ぶと、{crossFilter.targetsLabel}を絞り込みます（主要な指標は全体の値のまま）。もう一度選ぶと解除します。
-            </p>
-          )}
           <DashboardBreakdownList
             items={d.items}
             format={d.format}
@@ -766,7 +781,11 @@ function BreakdownRegion({
             testId={`strategic-breakdown-${b.id}-list`}
           />
           <p className="text-caption text-muted-foreground tabular-nums" data-testid={`strategic-breakdown-${b.id}-total`}>
-            {d.additive ? `合計 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計と一致します）` : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値は足し合わせられません）`}
+            {d.additive
+              ? matches
+                ? `合計 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計と一致します）`
+                : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計 ${formatText(sum, d.format)} と一致しません）`
+              : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値は足し合わせられません）`}
           </p>
         </div>
       ) : (

@@ -108,7 +108,7 @@ function StrategicScreen(props: Ctx) {
     )
   }
   // 認可を確かめられない（通信の失敗など）：読み込み中のまま止めず、理由と取得し直す操作を示す
-  if (content.mode === "pending" && content.status === "error") {
+  if (content.mode === "pending" && (content.status === "error" || content.status === "stale")) {
     return (
       <PageLayout width="wide" data-testid="strategic-access-error">
         <h1 className="text-page-title">事業の状況</h1>
@@ -117,20 +117,17 @@ function StrategicScreen(props: Ctx) {
     )
   }
   if (!context.data) {
+    const failed = context.status === "error"
     return (
-      <PageLayout width="wide" data-testid="strategic-loading" aria-busy="true">
+      <PageLayout width="wide" data-testid="strategic-loading" aria-busy={failed ? undefined : "true"}>
         <h1 className="text-page-title">事業の状況</h1>
-        <div aria-hidden="true" className="flex flex-col gap-8">
-          <Skeleton className="h-10 w-full max-w-xl" />
-          <Skeleton className="h-24 w-full max-w-md" />
-        </div>
-        {context.status === "error" && (
-          <p role="alert" className="text-ui">
-            集計の情報を取得できませんでした。
-            <button type="button" className="ms-2 underline underline-offset-4" onClick={context.reload}>
-              取得し直す
-            </button>
-          </p>
+        {failed ? (
+          <DataRegionError title="集計の情報を取得できませんでした" description="接続を確かめてから、もう一度取得してください。" onRetry={context.reload} />
+        ) : (
+          <div aria-hidden="true" className="flex flex-col gap-8">
+            <Skeleton className="h-10 w-full max-w-xl" />
+            <Skeleton className="h-24 w-full max-w-md" />
+          </div>
         )}
       </PageLayout>
     )
@@ -242,7 +239,13 @@ function StrategicContent({
   // 時点の指標（MRR、契約企業数）は、同じ比較の対象を「同じ時点」の方式で比べる
   const pointCmp: ComparisonRange = ready && cmp.status === "ready" ? comparisonRange({ period: ready, mode: a.query.comparison, basis: "point-in-time", custom: cmp.mode === "custom" ? cmp.range : null, context: pctx }) : cmp
   const enabled = verified && a.key !== null && range !== null
-  const baseKey = a.key
+  // 主要な指標、増減、内訳の取得の条件のキー。集計の単位は推移だけの条件のため、含めない
+  // （集計の単位を変えても、ほかの領域を取得し直さず、Cross-filtering の選択も保つ）
+  const baseKey = useMemo(() => {
+    if (a.key === null) return null
+    const { granularity: _granularity, ...rest } = JSON.parse(a.key) as Record<string, unknown>
+    return JSON.stringify(rest)
+  }, [a.key])
 
   // 絞り込みの選択肢（この組織に記録のある地域）。契約から求める内訳の区分を使う
   const regionOptions = useBrowseData({
@@ -316,6 +319,7 @@ function StrategicContent({
       ])
       const aligned = baseBuckets ? alignBuckets(buckets, baseBuckets, { by: "position", allowDifferentLength: true }) : []
       const baseValue = new Map(base?.points.map((p) => [p.key, p.value]) ?? [])
+      const curValue = new Map(cur.points.map((p) => [p.key, p.value]))
       const baseFor = new Map(aligned.filter((r) => r.current && r.baseline).map((r) => [r.current!.key, baseValue.get(r.baseline!.key) ?? null]))
       return {
         metric,
@@ -323,7 +327,8 @@ function StrategicContent({
         cmp,
         filters: trendFilters!,
         meta: cur.meta,
-        points: buckets.map((b, i) => ({ key: b.key, label: b.label, fullLabel: b.fullLabel, value: cur.points[i]?.value ?? null, baseline: baseFor.get(b.key) ?? null, inProgress: b.inProgress })),
+        // 応答の点は、区間のキーで対応させる（順序に頼らない）
+        points: buckets.map((b) => ({ key: b.key, label: b.label, fullLabel: b.fullLabel, value: curValue.get(b.key) ?? null, baseline: baseFor.get(b.key) ?? null, inProgress: b.inProgress })),
       }
     },
   })
@@ -400,8 +405,13 @@ function StrategicContent({
 
   const o = overview.data
   const tz = raw.timeZone
-  const stale = (meta: AnalysisMeta | undefined, extra?: string) =>
-    meta?.range ? `${describeRange({ from: fromDateString(meta.range.from)!, to: fromDateString(meta.range.to)! })}${describeFilters({ regions: meta.filters.regions, plans: meta.filters.plans }, planName) ? `・${describeFilters({ regions: meta.filters.regions, plans: meta.filters.plans }, planName)}` : ""}${extra ? `・${extra}` : ""}の結果（前の条件）` : null
+  // 再取得の間に表示している結果の条件。条件が変わった再取得は「前の条件」、同じ条件の再取得（業務データの変更）は「更新前」
+  const stale = (meta: AnalysisMeta | undefined, extra?: string, filtersNow: MetricFilters | null = filters, sameOther = true) => {
+    if (!meta?.range) return null
+    const same = sameOther && range !== null && meta.range.from === range.from && meta.range.to === range.to && JSON.stringify(meta.filters) === JSON.stringify(filtersNow)
+    const where = describeFilters({ regions: meta.filters.regions, plans: meta.filters.plans }, planName)
+    return `${describeRange({ from: fromDateString(meta.range.from)!, to: fromDateString(meta.range.to)! })}${where ? `・${where}` : ""}${extra ? `・${extra}` : ""}の結果（${same ? "更新前" : "前の条件"}）`
+  }
   // 領域の取得の状態（data は、表示の形に変えてから渡す）
   const region = (r: { status: BrowseDataStatus; refreshFailed: boolean; reload: () => void }, label: string | null): Omit<DashboardRegionData<never>, "data"> => ({
     status: r.status,
@@ -420,7 +430,7 @@ function StrategicContent({
         points: t.points,
         currentLabel: "今回の期間",
         baselineLabel: t.cmp.status === "ready" ? `${baselineShort[t.cmp.mode]}（${describeRange(t.cmp.range)}）` : null,
-        description: `${describeRange(ready?.range ?? { from: pctx.today, to: pctx.today })}の${t.granularity === "day" ? "日" : t.granularity === "week" ? "週" : t.granularity === "month" ? "月" : t.granularity === "quarter" ? "四半期" : "年"}ごとの値。${metricCatalog[t.metric].kind === "point" ? "各区間の最終日の値。" : ""}今日を含む区間は集計の途中（点線）。${t.cmp.status === "ready" ? "比較の期間は、同じ順番の区間の値（灰色の破線）。" : ""}`,
+        description: `${describeRange(ready?.range ?? { from: pctx.today, to: pctx.today })}の${t.granularity === "day" ? "日" : t.granularity === "week" ? "週" : t.granularity === "month" ? "月" : t.granularity === "quarter" ? "四半期" : "年"}ごとの値。${metricCatalog[t.metric].kind === "point" ? "各区間の最終日の値。" : ""}${t.points.some((p) => p.inProgress) ? "今日を含む区間は集計の途中（点線）。" : ""}${t.cmp.status === "ready" ? "比較の期間は、同じ順番の区間の値（灰色の破線）。" : ""}`,
       }
     : undefined
 
@@ -453,8 +463,8 @@ function StrategicContent({
       : undefined
   const metricLabel = metricCatalog[metric].label
   const breakdowns: StrategicBreakdownRegion[] = [
-    { id: "plan", title: `プラン別の${spaced(metricLabel)}`, dimensionLabel: "プラン", region: { ...region(planBreakdown, stale(planBreakdown.data?.meta)), data: breakdownView(planBreakdown, "plan") } },
-    { id: "region", title: `地域別の${spaced(metricLabel)}`, dimensionLabel: "地域", region: { ...region(regionBreakdown, stale(regionBreakdown.data?.meta)), data: breakdownView(regionBreakdown, "region") } },
+    { id: "plan", title: `プラン別の${spaced(metricLabel)}`, dimensionLabel: "プラン", region: { ...region(planBreakdown, stale(planBreakdown.data?.meta, undefined, planQ.filters, planBreakdown.data?.metric === metric)), data: breakdownView(planBreakdown, "plan") } },
+    { id: "region", title: `地域別の${spaced(metricLabel)}`, dimensionLabel: "地域", region: { ...region(regionBreakdown, stale(regionBreakdown.data?.meta, undefined, regionQ.filters, regionBreakdown.data?.metric === metric)), data: breakdownView(regionBreakdown, "region") } },
   ]
 
   const selection = cross.selection
@@ -471,7 +481,7 @@ function StrategicContent({
         label: `解約率が${monthLabel(o.meta.range!.to)}の上限（${(limit * 100).toFixed(1)}%）を超えています`,
         description: `現在 ${(churn * 100).toFixed(1)}%。解約した企業を確かめてください。`,
         link: drillTo("churned-customers", o.meta),
-        linkLabel: "解約した企業を確かめる",
+        linkLabel: "解約した企業を見る",
       })
     }
   }
@@ -481,7 +491,7 @@ function StrategicContent({
       label: "MRR が期首より減っています",
       description: `期首から ${new Intl.NumberFormat("ja-JP").format(b.total.start - b.total.end)}円の減少。解約した月額を確かめてください。`,
       link: drillTo("churned-mrr", b.meta),
-      linkLabel: "解約した月額の明細を確かめる",
+      linkLabel: "解約した月額の明細を見る",
     })
   }
 
@@ -494,7 +504,7 @@ function StrategicContent({
         {
           id: "analysis",
           label: "同じ条件で分析する",
-          description: "指標の推移と内訳を、Analytics で詳しく確かめます。",
+          description: "指標の推移と内訳を、分析の画面で詳しく確かめます。",
           link: linkTo(destination("analytics.overview", { from: metaForLinks.range.from, to: metaForLinks.range.to, comparison: shownComparison, ...filterParams(metaForLinks.filters), metric: shownMetric })),
         },
         {
@@ -506,7 +516,7 @@ function StrategicContent({
         {
           id: "customers",
           label: "契約中の顧客の一覧",
-          description: "顧客の一覧（Data Management）を、契約中の顧客で開きます。",
+          description: "契約中の顧客の一覧を開きます。",
           link: linkTo(destination("data.list", { standing: ["active"], ...(metaForLinks.filters.regions.length ? { regions: metaForLinks.filters.regions } : {}), ...(metaForLinks.filters.plans.length ? { plans: metaForLinks.filters.plans } : {}) })),
         },
       ]
@@ -559,7 +569,7 @@ function StrategicContent({
         }}
         scopeNote={scopeText ? `${scopeText}の契約だけを集計しています。目標は組織の全体の目標のため、絞り込んでいる間は示しません。` : null}
         overview={{ ...region(overview, stale(o?.meta)), data: overviewView }}
-        trend={{ ...region(trend, stale(t?.meta, t ? metricCatalog[t.metric].label : undefined)), data: trendView }}
+        trend={{ ...region(trend, stale(t?.meta, t ? metricCatalog[t.metric].label : undefined, trendFilters, t?.metric === metric && t?.granularity === a.granularity)), data: trendView }}
         trendControls={{
           metric,
           metricOptions: trendMetrics.map((m) => ({ value: m, label: metricCatalog[m].label })),

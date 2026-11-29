@@ -45,7 +45,6 @@ type DashboardRegionData<T> = {
 /** 移動先。製品のルーターが href と onClick を作る（onClick は、移動の前に位置を記録する場合などに使う） */
 type DashboardLink = { href: string; onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void }
 
-/** ラベル付きの移動先 */
 /** ラベル付きの移動先。linkLabel は、移動のリンクの名前（label が事項の文の場合。同じ名前のリンクを並べないために、対象を含める） */
 type DashboardAction = { id: string; label: string; description?: string; link: DashboardLink; linkLabel?: string }
 
@@ -167,13 +166,13 @@ function DashboardTrendChart({
 }) {
   const titleId = React.useId()
   const descId = React.useId()
+  // 途中の区間は、直前の確定した区間から点線でつなぐ。途中の区間がない（確定した期間）場合は、凡例にも示さない
+  const firstPartial = points.findIndex((p) => p.inProgress)
   const config = {
     confirmed: { label: currentLabel, color: "var(--chart-1)", indicator: "line" },
-    partial: { label: "集計の途中", color: "var(--chart-1)", indicator: "dashed" },
+    ...(firstPartial >= 0 ? { partial: { label: "集計の途中", color: "var(--chart-1)", indicator: "dashed" } } : {}),
     ...(baselineLabel ? { baseline: { label: baselineLabel, color: "var(--border-strong)", indicator: "dashed" } } : {}),
   } satisfies ChartConfig
-  // 途中の区間は、直前の確定した区間から点線でつなぐ
-  const firstPartial = points.findIndex((p) => p.inProgress)
   // 描画のたびに配列を作り直さない（同じ値で、グラフの線の描き直しの動きを繰り返さない）
   const rows = React.useMemo(
     () =>
@@ -211,7 +210,7 @@ function DashboardTrendChart({
           <ChartLegend content={<ChartLegendContent />} />
           {baselineLabel && <Line dataKey="baseline" stroke="var(--color-baseline)" {...chartStyles.forecastLine} strokeDasharray="4 4" connectNulls={false} {...chartAnimation} />}
           <Line dataKey="confirmed" stroke="var(--color-confirmed)" {...chartStyles.line} connectNulls={false} {...chartAnimation} />
-          <Line dataKey="partial" stroke="var(--color-partial)" {...chartStyles.line} strokeDasharray="2 3" dot={{ r: 3, fill: "var(--background)", strokeWidth: 2 }} connectNulls={false} {...chartAnimation} />
+          {firstPartial >= 0 && <Line dataKey="partial" stroke="var(--color-partial)" {...chartStyles.line} strokeDasharray="2 3" dot={{ r: 3, fill: "var(--background)", strokeWidth: 2 }} connectNulls={false} {...chartAnimation} />}
         </ComposedChart>
       </ChartContainer>
       <ChartDetails>
