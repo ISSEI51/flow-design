@@ -291,12 +291,31 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     })
     await expect(page.getByTestId("registration-search-restriction")).toHaveText("権限を確認しています。確認が終わると登録できます")
     await expect(page.getByTestId("registration-customer")).toBeDisabled()
+    // 押しても検索の欄は開かない
+    await page.getByTestId("registration-customer").click({ force: true })
+    await expect(page.getByRole("combobox", { name: "顧客を検索" })).toHaveCount(0)
     await page.evaluate(async () => {
       const ctl = window.__fdReference!.control
       ctl.unhold("access.get")
       await ctl.release({ kind: "access.get" })
     })
     await expect(page.getByTestId("registration-customer")).toBeEnabled()
-    expect(await page.evaluate(() => window.__fdReference!.control.requests("customers.list").length)).toBe(0)
+  })
+
+  test("when the permission re-check fails, the reason and a way to check again are shown outside the button descriptions", async ({ page }) => {
+    await open(page)
+    await toReview(page)
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.failNext("access.get", "unavailable")
+      ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    })
+    const retry = page.getByTestId("registration-access-retry")
+    await expect(retry).toContainText("権限を確認できませんでした。確かめ直すと登録できます")
+    await expect(page.getByTestId("registration-submit")).toHaveAttribute("aria-disabled", "true")
+    await expect(page.getByTestId("registration-notice")).not.toContainText("権限を確かめ直す")
+    await retry.getByRole("button", { name: "権限を確かめ直す" }).click()
+    await expect(page.getByTestId("registration-submit")).not.toHaveAttribute("aria-disabled", "true")
+    await expect(page.getByTestId("registration-heading")).toBeFocused()
   })
 })

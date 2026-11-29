@@ -106,13 +106,13 @@ def import_flow():
     heading(d, JW / 2 + 16, jy + hh(1) + 24, 900, "終わった後の結果（reconcileImportResult で、送った行と照合する）")
     RW = 230
     rx = [k * (RW + 22) for k in range(4)]
-    state(d, rx[0], ry, RW, hh(2), "成功", ["顧客の一覧へ", "契約は変わらない"], fill=ACCENT_SURFACE, stroke=ACCENT)
-    state(d, rx[1], ry, RW, hh(2), "一部失敗、失敗", ["再試行できる行だけを再処理", "失敗した行を保存できる"])
-    state(d, rx[2], ry, RW, hh(2), "結果が不明", ["行の結果、件数が欠けた", "再処理しない。状態を確認"], stroke=WARNING_C)
-    state(d, rx[3], ry, RW, hh(2), "応答の矛盾だけ", ["件数で判定し、成功の形に", "しない。矛盾を一覧で示す"])
+    state(d, rx[0], ry, RW, hh(3), "成功", ["顧客の一覧へ", "契約は変わらない"], fill=ACCENT_SURFACE, stroke=ACCENT)
+    state(d, rx[1], ry, RW, hh(3), "一部失敗、失敗", ["再試行できる行だけを再処理", "atomic と方式不明は全件の場合だけ", "失敗した行を保存できる"])
+    state(d, rx[2], ry, RW, hh(3), "結果が不明", ["行の結果、件数が欠けた", "再処理しない。状態を確認"], stroke=WARNING_C)
+    state(d, rx[3], ry, RW, hh(3), "応答の矛盾だけ", ["件数で判定し、成功の形に", "しない。矛盾を一覧で示す"])
     for k in range(4):
         edge(d, [(JW / 2, jy + hh(1) + 6), (JW / 2, ry - 44), (rx[k] + RW / 2, ry - 44), (rx[k] + RW / 2, ry - 6)])
-    T(d, 0, ry + hh(2) + 28, 4 * (RW + 22), "登録するのは顧客だけ（MRR は変わらない）。終わったら、始めた利用者に処理の完了の通知を作る。通知からは、jobId でこの結果を開く。", S_SUB, MUTED)
+    T(d, 0, ry + hh(3) + 28, 4 * (RW + 22), "登録するのは顧客だけ（MRR は変わらない）。終わったら、始めた利用者に処理の完了の通知を作る。通知からは、jobId でこの結果を開く。", S_SUB, MUTED)
     d.save("pages-workflows-import")
 
 

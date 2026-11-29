@@ -96,7 +96,7 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("import-count-duplicate")).toHaveText("1件")
     await expect(page.getByTestId("import-count-error")).toHaveText("3件")
     await expect(page.getByTestId("import-count-target")).toHaveText("6件")
-    await expect(page.getByTestId("import-run")).toHaveText("5件を取り込む（エラーの 3件とスキップする 1件を除く）")
+    await expect(page.getByTestId("import-run")).toHaveText("5件を取り込む（エラー 3件とスキップ 1件を除く）")
     await page.getByTestId("import-run").click()
     await page.getByTestId("import-run").click({ force: true })
     expect(await c.requests("imports.start")).toBe(1)
@@ -212,7 +212,7 @@ test.describe("import", { tag: "@webkit" }, () => {
     await page.getByTestId("import-duplicates-overwrite").click()
     await page.getByTestId("import-next").click()
     await expect(page.getByTestId("import-count-duplicate")).toContainText("1件（空欄の項目は、登録済みの値を残す）")
-    await expect(page.getByTestId("import-run")).toHaveText("6件を取り込む（エラーの 3件を除く）")
+    await expect(page.getByTestId("import-run")).toHaveText("6件を取り込む（エラー 3件を除く）")
     await page.getByTestId("import-run").click()
     await control(page).advance(2)
     await expect(page.locator('[data-slot="import-result"]')).toContainText("更新1件")
@@ -236,7 +236,7 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("import-duplicates-overwrite")).toHaveAttribute("data-disabled", "")
     await expect(page.getByText("顧客を編集する権限がないため、登録済みの顧客は更新できません")).toBeVisible()
     await page.getByTestId("import-next").click()
-    await expect(page.getByTestId("import-run")).toHaveText("5件を取り込む（エラーの 3件とスキップする 1件を除く）")
+    await expect(page.getByTestId("import-run")).toHaveText("5件を取り込む（エラー 3件とスキップ 1件を除く）")
     await page.getByTestId("import-run").click()
     await expect(page.getByTestId("import-heading")).toHaveText("処理の結果")
     const options = await page.evaluate(() => {
@@ -356,7 +356,9 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("import-failed").locator("tbody tr")).toHaveCount(2)
     await expect(page.getByTestId("import-retry-some")).toHaveCount(0)
     await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
-    await expect(page.getByTestId("import-retry-unavailable")).toContainText("取り込みの方式を確かめられないため")
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveText("取り込みの方式を確かめられないため、この画面では一部の行だけを再処理できません。")
+    // 再処理を置かない場合は、表に「再処理できる」と示さない
+    await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(0)
     // ほかの組織のジョブと、存在しないジョブは「見つかりません」
     await page.goto("/#/pages-import?route=workflow.import&jobId=job_0006")
     await expect(page.getByTestId("import-job-not-found")).toBeVisible()
@@ -490,7 +492,7 @@ test.describe("import", { tag: "@webkit" }, () => {
     await control(page).advance()
     await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "failed")
     await expect(page.getByTestId("import-retry-some")).toHaveCount(0)
-    await expect(page.getByTestId("import-retry-unavailable")).toContainText("一部の行だけを再処理できません")
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveText("すべての行が正常な場合だけ取り込む方式のため、一部の行だけを再処理できません。ファイルを直して、すべての行を取り込み直してください。")
   })
 
   test("while the authorization is re-checked, the job result is hidden; it comes back when confirmed", async ({ page }) => {
@@ -528,5 +530,40 @@ test.describe("import", { tag: "@webkit" }, () => {
     // ジョブの状態が変わった（照会の代わり）：要求は届いていなかったため、もう一度キャンセルできる
     await c.advance()
     await expect(page.getByRole("button", { name: "取り込みをキャンセル" })).toBeVisible()
+  })
+
+  test("when the authorization re-check fails, the result says so and offers to check again; checking again shows the result", async ({ page }) => {
+    await open(page)
+    await toConfirm(page)
+    await page.getByTestId("import-run").click()
+    await control(page).advance(2)
+    await expect(page.locator('[data-slot="import-result"]')).toBeVisible()
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.failNext("access.get", "unavailable")
+      ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    })
+    await expect(page.getByTestId("import-access-stale")).toContainText("権限を確認できませんでした")
+    await expect(page.locator('[data-slot="import-result"]')).toHaveCount(0)
+    await page.getByTestId("import-access-stale").getByRole("button", { name: "権限を確かめ直す" }).click()
+    await expect(page.locator('[data-slot="import-result"]')).toBeVisible()
+    await expect(page.getByTestId("import-heading")).toBeFocused()
+  })
+
+  test("a retry whose result is unknown leaves no retry button that would do nothing", async ({ page }) => {
+    await open(page)
+    const c = control(page)
+    await toConfirm(page)
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await c.advance(2)
+    const result = page.locator('[data-slot="import-result"]')
+    await page.evaluate(() => window.__fdReference!.control.failNext("imports.retry", "network-after"))
+    await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
+    await expect(page.getByTestId("import-start-unknown")).toContainText("再処理を始められたかを確認できていません")
+    await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+    await page.getByTestId("import-check-start").click()
+    await expect(page.getByText("失敗した行の再処理（1 回目）")).toBeVisible()
+    expect(await c.requests("imports.retry")).toBe(1)
   })
 })

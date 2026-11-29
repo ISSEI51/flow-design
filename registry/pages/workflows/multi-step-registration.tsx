@@ -120,6 +120,8 @@ export type RegistrationInitialCustomer =
 export type MultiStepRegistrationProps = {
   /** ページの見出し */
   title?: string
+  /** 権限がない場合の見出し */
+  forbiddenTitle?: string
   access: RegistrationAccess
   initialCustomer: RegistrationInitialCustomer
   /** 顧客の検索（サーバー側の検索）。登録できる顧客だけを返す */
@@ -164,7 +166,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 const formatDay = (value: string) => value.replaceAll("-", "/")
 const seatsOf = (text: string) => (text.trim() === "" ? 0 : Number(text.trim()))
 
-function MultiStepRegistration({ title = "契約の登録", access, initialCustomer, idPrefix = "registration", ...rest }: MultiStepRegistrationProps) {
+function MultiStepRegistration({ title = "契約の登録", forbiddenTitle = "契約を登録する権限がありません", access, initialCustomer, idPrefix = "registration", ...rest }: MultiStepRegistrationProps) {
   const granted = access.status === "granted"
   // 入力のフォームは、最初の顧客が決まった後に 1 回だけ作る。その後に initialCustomer が変わっても（製品が取得し直した）、作り直さない。
   // 認可の確認と権限の喪失の間は隠すだけにし、入力を捨てない（同じ利用者のまま権限が戻った場合に、入力を続けられる。
@@ -189,7 +191,7 @@ function MultiStepRegistration({ title = "契約の登録", access, initialCusto
         <AccessState
           kind="forbidden"
           headingLevel={2}
-          title={`${title}の権限がありません`}
+          title={forbiddenTitle}
           description="必要な場合は、組織の管理者に権限を依頼してください。"
           actions={
             <Button variant="secondary" onClick={rest.onCancel}>
@@ -237,7 +239,7 @@ function LoadingForm({ label }: { label: string }) {
   )
 }
 
-type FormProps = Omit<MultiStepRegistrationProps, "title" | "access" | "initialCustomer" | "idPrefix"> & {
+type FormProps = Omit<MultiStepRegistrationProps, "title" | "forbiddenTitle" | "access" | "initialCustomer" | "idPrefix"> & {
   title: string
   idPrefix: string
   initialCustomer: RegistrationCustomer | null
@@ -326,7 +328,8 @@ function RegistrationForm({
     onRegisteredRef.current = onRegistered
   })
 
-  const selectedName = form.values.customer?.name ?? null
+  // 登録された内容を示している間は、登録された顧客の名前（送信した時点の値）を示す
+  const selectedName = (registered?.changed ? registered.sent?.customer?.name : form.values.customer?.name) ?? null
   React.useEffect(() => onCustomerName(selectedName), [selectedName, onCustomerName])
 
   const unknown = form.status === "unknown"
@@ -354,7 +357,8 @@ function RegistrationForm({
   const registeredHeading = React.useRef<HTMLHeadingElement>(null)
   const changedRegistration = registered?.changed === true
   React.useEffect(() => {
-    if (changedRegistration) registeredHeading.current?.focus()
+    const active = document.activeElement
+    if (changedRegistration && (!active || active === document.body)) registeredHeading.current?.focus()
   }, [changedRegistration])
   React.useEffect(() => {
     if (unknown || !refocus.current) return
@@ -524,7 +528,7 @@ function RegistrationForm({
               onChange={(customer) => form.setValue("customer", customer, { commit: true })}
               error={err("customer")}
             />
-            {restriction && (
+            {restriction && !onRetryAccess && (
               <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-search-restriction`}>
                 {restriction}
               </p>
@@ -663,6 +667,25 @@ function RegistrationForm({
           )}
         </div>
 
+        {restriction && onRetryAccess && (
+          // 認可の再確認に失敗した：理由と、確かめ直す操作（ボタンの説明の領域の外に置く）
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={`${idPrefix}-access-retry`}>
+            <p className="text-ui text-muted-foreground">{restriction}</p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                onRetryAccess()
+                // 押したボタンは、確認が始まるとなくなる。手順の見出しへフォーカスを移す
+                document.getElementById(`${idPrefix}-heading`)?.focus()
+              }}
+              data-testid={`${idPrefix}-retry-access`}
+            >
+              権限を確かめ直す
+            </Button>
+          </div>
+        )}
         <FormActions
           notice={
             <div id={noticeId} className="flex flex-col gap-1" data-testid={noticeId}>
@@ -674,14 +697,7 @@ function RegistrationForm({
                 hidden={(unknown || !!restriction) && current === "review"}
               />
               {unknown && current === "review" && <p className="text-ui text-muted-foreground">登録されたかを確認するまで、もう一度は登録できません</p>}
-              {!unknown && current === "review" && restriction && <p className="text-ui text-muted-foreground">{restriction}</p>}
-              {!unknown && restriction && onRetryAccess && (
-                <div>
-                  <Button type="button" variant="secondary" size="sm" onClick={onRetryAccess} data-testid={`${idPrefix}-retry-access`}>
-                    権限を確かめ直す
-                  </Button>
-                </div>
-              )}
+              {!unknown && current === "review" && restriction && !onRetryAccess && <p className="text-ui text-muted-foreground">{restriction}</p>}
             </div>
           }
         >
