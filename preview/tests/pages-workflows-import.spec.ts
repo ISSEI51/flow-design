@@ -564,6 +564,8 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
     // 押したボタンはなくなる。フォーカスは「確認」へ移る（本文に落とさない）
     await expect(page.getByTestId("import-check-start")).toBeFocused()
+    // 再処理の結果が不明の間は、表に「再処理できる」と示さない（その行は、すでに再処理のジョブの対象であることがある）
+    await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(0)
     await page.getByTestId("import-check-start").click()
     await expect(page.getByText("失敗した行の再処理（1 回目）")).toBeVisible()
     expect(await c.requests("imports.retry")).toBe(1)

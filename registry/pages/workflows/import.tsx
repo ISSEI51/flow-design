@@ -1235,10 +1235,11 @@ function JobResult({
   const allRetryable = reconciled !== null && retryableCount > 0 && retryableCount === reconciled.result.failed
   // すべて正常な場合だけの方式：一部の行だけを再処理すると、行どうしの一括の登録が保てない。すべての失敗が再試行できる場合だけ再処理できる
   const offerRetry = atomic ? allRetryable : retryableCount > 0
-  // 表の「再処理」の列は、再処理の操作を置ける場合だけ示す（置かないのに「できる」と示さない）。
-  // 置かない場合：方式で再処理を提供しない、結果が不明な行がある、操作を止める理由がある、再処理が始まっていたが示せない（lost）
-  const showRetryColumn = offerRetry && reconciled?.outcome !== "unknown" && !restriction && !lost
+  // 再処理の操作（ボタン）を置ける間。結果が不明な再処理と、その照会の間は置かない（同じ行がすでに再処理のジョブの対象であることがある）
   const showRetryButton = !restriction && !lost && (!pending || pending.status === "sending")
+  // 表の「再処理」の列と「再処理できません」の注記は、再処理の操作を置ける間だけ示す（置かないのに「できる」と示さない）。
+  // 置かない場合：方式で再処理を提供しない、結果が不明な行がある、操作を止める理由がある、再処理の結果が不明か照会中、再処理が始まっていたが示せない（lost）
+  const showRetryColumn = offerRetry && reconciled?.outcome !== "unknown" && showRetryButton
   const retry = () => reconciled && onRetry(job, retryableRows, summarize(reconciled.result))
   const cellsOf = (row: number) => source?.rows.find((x) => x.row === row)?.cells ?? null
   const downloadFailed = () => {
@@ -1314,9 +1315,9 @@ function JobResult({
             />
           )}
           {/* 一部の失敗だけが再試行できる（ほかは、ファイルを直す必要がある）。件数を正確に示す。キャンセルした処理は、結果の Alert がないため、ここに置く */}
-          {(!allRetryable || job.state === "cancelled") && offerRetry && reconciled.outcome !== "unknown" && (showRetryButton || reconciled.result.failed > retryableCount) && (
+          {(!allRetryable || job.state === "cancelled") && showRetryColumn && (
             <div className="flex flex-col items-start gap-2">
-              {showRetryButton && (
+              {(
                 <Button variant="secondary" size="sm" loading={pending?.status === "sending"} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
                   再処理できる {fmt(retryableCount)}件だけを再処理
                 </Button>
