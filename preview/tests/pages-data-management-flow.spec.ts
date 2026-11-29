@@ -295,6 +295,20 @@ test.describe("Record Detail", () => {
     expect(new Set(ops).size).toBe(1)
   })
 
+  test("when the detail is discarded while the delete confirmation is open, the focus moves to the page title", async ({ page }) => {
+    await open(page, "#/pages-data-list")
+    const c = await customerWithoutContracts(page)
+    await open(page, `#/pages-record-detail?route=data.detail&customerId=${c.id}`)
+    await expect(page.getByTestId("record-detail-title")).toHaveText(c.name)
+    await page.getByTestId("record-detail-more").click()
+    await page.getByTestId("record-detail-delete").click()
+    await expect(page.getByRole("alertdialog")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.get", "forbidden"))
+    await page.evaluate((id) => window.__fdReference!.control.updateCustomer(id, { note: "拒否" }), c.id)
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    await expect(page.getByTestId("record-detail-title")).toBeFocused()
+  })
+
   test("while the authorization is rechecked, the name is hidden; without permission nothing is shown", async ({ page }) => {
     await open(page, "#/pages-record-detail?route=data.detail&customerId=cus_0002")
     await expect(page.getByTestId("record-detail-basics")).toContainText("地域")

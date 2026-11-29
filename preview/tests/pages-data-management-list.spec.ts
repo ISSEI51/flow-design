@@ -48,6 +48,16 @@ test.describe("Data List: conditions, URL and pages", () => {
     await expect(rowNames(page)).toHaveCount(12)
   })
 
+  test("moving pages with the keyboard keeps the focus on the current page button", { tag: "@webkit" }, async ({ page }) => {
+    await open(page)
+    const second = page.getByRole("button", { name: "2ページ目", exact: true })
+    await second.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+    await expect(page.locator('[data-slot=pagination] [aria-current="page"]')).toBeFocused()
+    await expect(page.locator('[data-slot=pagination] [aria-current="page"]')).toHaveAccessibleName("2ページ目")
+  })
+
   test("search resets the page, stays out of the URL, and the page size keeps the first visible row", async ({ page }) => {
     await open(page, `${BASE}?route=data.list&page=3`)
     const firstOnPage4 = await rowNames(page).first().textContent()
@@ -89,6 +99,8 @@ test.describe("Data List: conditions, URL and pages", () => {
     await expect(page.getByText("顧客の一覧を取得できませんでした")).toBeVisible()
     await page.getByRole("button", { name: "再試行" }).click()
     await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+    // 押した「再試行」は消えるため、フォーカスを検索欄へ移す（<body> に落とさない）
+    await expect(page.getByTestId("data-list-search")).toBeFocused()
     await expect(rowNames(page)).toHaveCount(25)
     // 同じ条件の取得し直しの失敗：行を残し、変更の操作を止める
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.list", "unavailable", 1))

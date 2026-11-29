@@ -252,6 +252,16 @@ function DataListBody(props: DataListProps) {
   const rows = React.useMemo(() => page?.rows ?? [], [page])
   const total = data.isCurrent ? (page?.total ?? null) : null
   const locked = !data.canOperate
+  // 利用者がページを移った：取得が終わった時点でフォーカスが <body> にある場合は、現在のページのボタンへ移す
+  // （一覧への復帰と、最初の表示では働かない。位置とフォーカスの復元は useListPositionRestore が行う）
+  const pageMoved = React.useRef(false)
+  const shownPage = data.isCurrent && data.status === "ready" ? q.pagination.pageIndex : null
+  React.useEffect(() => {
+    if (shownPage === null || !pageMoved.current) return
+    pageMoved.current = false
+    const active = document.activeElement
+    if (!active || active === document.body || !active.isConnected) root.current?.querySelector<HTMLElement>('[data-slot=pagination] [aria-current="page"]')?.focus()
+  }, [shownPage])
   // 最後のページの行がなくなった（削除、アーカイブ、条件の外への変更）：サーバーが返した最後のページへ移る
   React.useEffect(() => {
     if (!data.isCurrent || !page || data.status !== "ready") return
@@ -605,14 +615,19 @@ function DataListBody(props: DataListProps) {
     getRowId: (r) => r.id,
     state: { sorting: q.sorting, pagination: q.pagination, rowSelection: selection.rowSelection, columnVisibility: effectiveVisibility, columnPinning },
     onSortingChange: browse.onSortingChange,
-    onPaginationChange: browse.onPaginationChange,
+    onPaginationChange: (updater) => {
+      pageMoved.current = true
+      browse.onPaginationChange(updater)
+    },
     onRowSelectionChange: selection.onRowSelectionChange,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnPinningChange: setColumnPinning,
     manualFiltering: true,
     manualSorting: true,
     manualPagination: true,
-    rowCount: total ?? undefined,
+    // 取得し直しの間は、前に取得した総件数でページ番号の並びを保つ（押したボタンを消して、フォーカスを <body> に落とさない。
+    // 並びは locked で無効になる）
+    rowCount: total ?? (data.status === "refreshing" && page ? page.total : undefined),
     autoResetPageIndex: false,
   })
 
@@ -666,6 +681,10 @@ function DataListBody(props: DataListProps) {
   const refusedByServer = refusedNow || serverRefused
   // 拒否されたら、開いていた確認、書き出しの確認、簡易の詳細を閉じ、前の認可で取得した名前を捨てる
   // （回復したときに、利用者の操作なしに開き直さない。表の中の失敗として示す場合も同じ）
+  // 画面の側で閲覧の権限を失った（認可の確認中を含む）：開いている簡易の詳細を閉じる（URL の open も外す）
+  React.useEffect(() => {
+    if (viewAccess !== "allowed" && openId) onOpenChange(null)
+  }, [viewAccess])
   React.useEffect(() => {
     if (!discardedNow && !refusedByServer) return
     setConfirm(null)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
 
 import { DataList, type DataListQuery } from "@/pages/data-management/data-list"
 import { FormSaveError } from "@/patterns/form-state"
@@ -49,20 +49,30 @@ function DataListScreen({ params, backend, router, scope, createInSheet = false 
   const [query, setQuery] = useState<DataListQuery>(() => queryFromParams(params, record?.search ?? ""))
   const [sheetOpen, setSheetOpen] = useState(false)
   const open = params.open ?? null
+  // 最新の条件と開いている顧客（子の effect から呼ばれても、古い値を書かない。commit の時点で更新する）
   const openRef = useRef(open)
-  useEffect(() => {
+  const queryRef = useRef(query)
+  useLayoutEffect(() => {
     openRef.current = open
+    queryRef.current = query
   })
   const onQueryChange = useCallback(
     (q: DataListQuery) => {
       setQuery(q)
+      queryRef.current = q
       // 条件の変更は、同じ履歴の項目を置き換える（検索語は URL に入れない）。開いている簡易の詳細は保つ
       // （新しい結果にない場合は、Page が閉じる）
       router.replaceParams(destination("data.list", paramsFromQuery(q, openRef.current)))
     },
     [router]
   )
-  const onOpenChange = useCallback((id: string | null) => router.replaceParams(destination("data.list", paramsFromQuery(query, id))), [router, query])
+  const onOpenChange = useCallback(
+    (id: string | null) => {
+      openRef.current = id
+      router.replaceParams(destination("data.list", paramsFromQuery(queryRef.current, id)))
+    },
+    [router]
+  )
   const navigate = (d: ReferenceDestination) => {
     // 簡易の詳細を閉じた状態で履歴に残す（戻ったときに Sheet を開き直さず、開いた行へフォーカスを戻す）
     if (open) router.replaceParams(destination("data.list", paramsFromQuery(query, null)))
