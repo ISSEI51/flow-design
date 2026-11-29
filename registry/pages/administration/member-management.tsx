@@ -396,11 +396,21 @@ function MemberList<P extends string, F extends string, R extends string>({
     const drop = new Set(selectedOwners)
     selection.onRowSelectionChange((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !drop.has(id))))
   }, [selectedOwners.join(",")]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 表示中の一覧で所有者と分かっている人（commit の時点で更新する。一括の実行と再試行の直前に読む）
+  const knownOwners = React.useRef(new Set<string>())
+  React.useLayoutEffect(() => {
+    knownOwners.current = new Set(rows.filter((r) => r.kind === "member" && ownerRoleIds.has(r.roleId)).map((r) => r.id))
+  })
   const action = useBulkAction<MemberQuery<R>, { roleId: R; roleName: string }>({
     scopeKey,
-    run: (target, context) => {
-      if (target.kind !== "ids" || !actions.bulkChangeRole) return Promise.resolve([])
-      return actions.bulkChangeRole({ memberIds: target.ids, roleId: context.payload.roleId }, { signal: context.signal })
+    run: async (target, context) => {
+      if (target.kind !== "ids" || !actions.bulkChangeRole) return []
+      // 実行の直前（最初の実行と、失敗した人の再試行の両方）に、所有者と分かっている人を送らない。所有者が関わる変更は 1 人ずつ行う
+      const owners = target.ids.filter((id) => knownOwners.current.has(id))
+      const send = target.ids.filter((id) => !knownOwners.current.has(id))
+      const skipped: BulkItemResult[] = owners.map((id) => ({ id, outcome: "failed", message: "所有者は、一括では変更しません。1 人ずつ変更してください", retryable: false }))
+      if (send.length === 0) return skipped
+      return [...skipped, ...(await actions.bulkChangeRole({ memberIds: send, roleId: context.payload.roleId }, { signal: context.signal }))]
     },
     onSettled: (summary) => {
       selection.settle(summary)
@@ -439,6 +449,10 @@ function MemberList<P extends string, F extends string, R extends string>({
   }
   const [bulkRole, setBulkRole] = React.useState<{ snapshot: ScopeSnapshot; role: MemberRoleOption<P, R> } | null>(null)
   const bulkPending = bulkRole && operations.isCurrent(bulkRole.snapshot) ? bulkRole.role : null
+  // 選択がなくなった（全員が所有者になって選択から外れた、など）場合は、一括の確認を閉じる
+  React.useEffect(() => {
+    if (bulkPending && (selection.count ?? 0) === 0) setBulkRole(null)
+  }, [bulkPending, selection.count])
   const bulkTargetKey = JSON.stringify([scopeKey, [...selection.selectedIds].sort(), bulkPending?.id ?? null])
 
   // ---------------------------------------------------------------- 簡易の詳細、確認、ロールの変更
@@ -1050,12 +1064,11 @@ function MemberList<P extends string, F extends string, R extends string>({
         targetKey={bulkTargetKey}
         blockedReason={
           manageReason ??
+          (locked ? "一覧を取得し直すまで実行できません" : undefined) ??
           (selectedOwners.length > 0 ? `所有者（${selectedOwners.map(labelOf).join("、")}）は、一括では変更しません。1 人ずつ変更してください` : undefined)
         }
         onConfirm={() => {
           if (!bulkPending || !allowedNow()) return { error: "最新の権限では、この操作はできません。" }
-          // 実行の直前にも、表示中の一覧で所有者が対象に含まれていないかを確かめる（選んだ後に所有者になった人）
-          if (selectedOwners.length > 0) return { error: "所有者は、一括では変更しません。1 人ずつ変更してください。" }
           void action.start("ロールの変更", selection.snapshot(), { roleId: bulkPending.id, roleName: bulkPending.name })
         }}
         data-testid={`${idPrefix}-bulk-confirm`}

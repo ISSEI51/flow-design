@@ -301,7 +301,8 @@ test.describe("member management", () => {
     await open(page)
     await switchUser(page, "usr_suzuki")
     await expect(row(page, "鈴木 一郎")).toContainText("（自分）")
-    // 所有者のメンバーは、一括の対象に選べない
+    // 所有者のメンバーは、一括の対象に選べない（所有者でない人は選べる）
+    await expect(row(page, "高橋 健").getByRole("checkbox")).toBeEnabled()
     await expect(row(page, "佐藤 花子").getByRole("checkbox")).toBeDisabled()
     await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato"))
     await expect(row(page, "佐藤 花子")).toContainText("（自分）")
@@ -334,7 +335,32 @@ test.describe("member management", () => {
     await expect(row(page, "田中 美咲").getByRole("checkbox")).toBeChecked()
     await page.getByTestId("members-bulk-role").click()
     await page.getByTestId("members-bulk-role-rol_hq_member").click()
-    await expect(page.getByTestId("members-bulk-confirm").getByTestId("members-bulk-targets")).not.toContainText("高橋 健")
+    const targets = page.getByTestId("members-bulk-confirm").getByTestId("members-bulk-targets")
+    await expect(targets).toContainText("田中 美咲")
+    await expect(targets).not.toContainText("高橋 健")
+  })
+
+  test("retrying failed rows does not send members who became owners", async ({ page }) => {
+    await open(page)
+    // 要求の全体が拒否される（どの行も処理されていない。再試行できる）
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.bulk-change-role", "rejected"))
+    await row(page, "高橋 健").getByRole("checkbox").check()
+    await row(page, "田中 美咲").getByRole("checkbox").check()
+    await page.getByTestId("members-bulk-role").click()
+    await page.getByTestId("members-bulk-role-rol_hq_viewer").click()
+    await page.getByTestId("members-bulk-confirm").getByRole("button", { name: "2人のロールを変更" }).click()
+    const result = page.getByTestId("members-bulk-result")
+    await expect(result.getByRole("button", { name: /再試行/ })).toBeVisible()
+    // その後、高橋 健が所有者になった
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_owner"))
+    await expect(row(page, "高橋 健")).toContainText("所有者")
+    await result.getByRole("button", { name: /再試行/ }).click()
+    await expect(row(page, "田中 美咲")).toContainText("閲覧者")
+    await expect(result).toContainText("所有者は、一括では変更しません")
+    // 高橋 健は送らない（所有者のまま）
+    expect((await data(page)).members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")?.roleId).toBe("rol_hq_owner")
+    const sent = await page.evaluate(() => window.__fdReference!.control.requests("members.bulk-change-role").map((r) => r.key))
+    expect(sent).toHaveLength(2)
   })
 
   test("demoting an owner one by one asks for re-authentication", async ({ page }) => {
@@ -354,6 +380,7 @@ test.describe("member management", () => {
     await reauth.getByTestId("members-reauth-input").fill(password)
     await reauth.getByTestId("members-reauth-submit").click()
     await expect(row(page, "高橋 健")).toContainText("メンバー")
+    await expect(row(page, "高橋 健")).not.toContainText("所有者")
   })
 
   test("A → B → A shows only the current organization and closes toasts from the previous one", async ({ page }) => {
