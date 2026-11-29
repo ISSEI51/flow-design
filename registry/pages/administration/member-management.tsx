@@ -463,10 +463,10 @@ function MemberList<P extends string, F extends string, R extends string>({
       const moved = action.resolveUnknown(resolved, { from })
       // すべて完了した場合は、結果の表示が閉じる。完了を知らせ、なくなったボタンの代わりに検索欄へフォーカスを移す
       // 判定は、結果の表示を閉じる条件（isBulkFullySucceeded：失敗がなく、結果の照合が完全で、要求の全体の失敗がない）と同じにする
-      // moved は、不明だった行のうち解けた行の数（応答に同じ ID が重なっても数えない）
+      // moved は、不明だった行のうち解けた行の数（応答に同じ ID が重なっても数えない）。結果は、resolveUnknown と同じく同じ ID の後の結果で判定する
       const allResolved = moved > 0 && moved === summary.unknown.length
       const allDone =
-        allResolved && summary.failed.length === 0 && summary.integrity.complete && summary.requestError === null && resolved.every((r) => r.outcome === "succeeded")
+        allResolved && summary.failed.length === 0 && summary.integrity.complete && summary.requestError === null && [...new Map(resolved.map((r) => [r.id, r])).values()].every((r) => r.outcome === "succeeded")
       // 「状態を確認」は、不明がなくても、結果の照合が不完全な場合と、要求の全体の結果が不明な場合に残る（BulkResultAlert と同じ条件）
       const checkRemains = (summary.integrity.reconciled && !summary.integrity.complete) || summary.requestError?.outcome === "unknown"
       if (allDone) {
