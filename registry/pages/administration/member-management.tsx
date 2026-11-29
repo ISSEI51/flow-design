@@ -1283,7 +1283,7 @@ function MemberDetailSheet({
   busy: boolean
   /**
    * 変更の結果（結果が不明の照会、拒否の理由）。Sheet が一覧を覆う狭い画面でも見えるよう、Sheet の中にも示す
-   * （読み上げは、一覧の上の Live Region が行う。ここは見た目の表示だけ）
+   * （読み上げは、一覧の上の Live Region が行う。ここは見た目の表示と、照会の後のフォーカスの移動先）
    */
   operations: AdminOperations
   formatDay: (ms: number) => string
@@ -1292,16 +1292,21 @@ function MemberDetailSheet({
   onOpenRole?: (roleId: string) => void
   idPrefix: string
 }) {
-  // Sheet の中に示す結果の文：照会の結果（対象の名前を含むため、どの Sheet にも示す）と、この対象への拒否の文
+  // Sheet の中に示す結果の文：この Sheet で対象を開いた後に出た照会の結果（対象の名前を含むため、どのメンバーの Sheet にも示す）と、
+  // この対象への拒否の文。対象を開く前に出た照会の結果は示さない（Sheet を開く操作と関係のない、古い結果のため）
   const n = operations.notice
-  const sheetNotice = n && item && (n.fromCheck || (n.tone === "alert" && n.target === item.id)) ? n : null
+  const [openedAt, setOpenedAt] = React.useState<{ id: string | null; seq: number }>({ id: null, seq: 0 })
+  const itemId = item?.id ?? null
+  if (openedAt.id !== itemId) setOpenedAt({ id: itemId, seq: n?.seq ?? 0 })
+  const sheetNotice = n && item && ((n.fromCheck && n.seq > openedAt.seq) || (n.tone === "alert" && n.target === item.id)) ? n : null
   const sheetNoticeRef = React.useRef<HTMLParagraphElement>(null)
   // 「状態を確認」は、照会が確定すると描画されなくなる。フォーカスを、Sheet の中の結果の文へ移す（利用者が移した場合は奪わない）
   const checkFromSheet = async () => {
     await operations.check()
     requestAnimationFrame(() => {
-      const active = document.activeElement
-      if (!active || active === document.body || !document.contains(active)) sheetNoticeRef.current?.focus()
+      // ボタンがなくなると、Base UI は Sheet の枠（role=dialog）へフォーカスを戻す。枠と body にある場合だけ移す
+      const active = document.activeElement as HTMLElement | null
+      if (!active || active === document.body || !document.contains(active) || active.matches("[role=dialog],[role=alertdialog]")) sheetNoticeRef.current?.focus()
     })
   }
   const blocked = manageReason !== null || locked || busy

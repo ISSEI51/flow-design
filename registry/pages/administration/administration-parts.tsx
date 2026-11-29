@@ -443,7 +443,7 @@ export function ReauthenticateDialog({
 // ---------------------------------------------------------------- 操作の結果と、結果が不明の要求
 
 type Unknown = { label: string; snapshot: ScopeSnapshot; target: string | null; targetLabel: string | null; check: () => Promise<AdminCheckResult<unknown>>; onApplied?: () => void }
-type Notice = { tone: "status" | "alert"; text: string; snapshot: ScopeSnapshot; target: string | null; fromCheck: boolean }
+type Notice = { tone: "status" | "alert"; text: string; snapshot: ScopeSnapshot; target: string | null; fromCheck: boolean; seq: number }
 /** 照会の手段がない結果不明（製品の実装が例外を投げた） */
 const noCheck = new Error("照会の手段がありません")
 
@@ -486,7 +486,9 @@ export function useAdminOperations(scopeKey: string) {
   const busy = busyState && guard.isCurrent(busyState.snapshot) ? busyState.key : null
 
   /** 結果の文。target は操作の対象（簡易の詳細など、対象の画面にだけ示す場合に使う） */
-  const announce = (tone: Notice["tone"], text: string, target: string | null = null, fromCheck = false) => setNotice({ tone, text, snapshot: guard.capture(), target, fromCheck })
+  const noticeSeq = React.useRef(0)
+  const announce = (tone: Notice["tone"], text: string, target: string | null = null, fromCheck = false) =>
+    setNotice({ tone, text, snapshot: guard.capture(), target, fromCheck, seq: ++noticeSeq.current })
   /** 成功の Toast。スコープが変わったら閉じる（この hook を通さずに Toast を出さない） */
   const notify = (text: string) => {
     if (!mounted.current) return
@@ -585,7 +587,8 @@ export function useAdminOperations(scopeKey: string) {
     busy,
     /** 結果が不明の要求がある間は、次の変更を始めない（理由の文） */
     blockedReason: unknown ? `${unknown.label}の状態を確認するまで、ほかの変更はできません` : null,
-    notice: notice ? { tone: notice.tone, text: notice.text, target: notice.target, fromCheck: notice.fromCheck } : null,
+    /** seq：文を出した順の番号（画面を開いた後に出た文かを判断するため） */
+    notice: notice ? { tone: notice.tone, text: notice.text, target: notice.target, fromCheck: notice.fromCheck, seq: notice.seq } : null,
     announce,
     notify,
     /** 現在のスコープと世代（Dialog や確認の状態に持たせ、描画の中で isCurrent で照合する。A → B → A で前の状態を戻さない） */
