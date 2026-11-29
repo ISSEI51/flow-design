@@ -405,3 +405,39 @@ test.describe("third review", () => {
   })
 })
 
+test.describe("fourth and fifth review", () => {
+  test("Account Recovery: a lost resend response restores the code input and focuses it", async ({ page }) => {
+    await openAuth(page, "account-recovery")
+    await page.getByTestId("recovery-email").fill(TANAKA)
+    await page.getByTestId("recovery-submit").click()
+    await advance(page, 16 * 60_000)
+    await page.getByTestId("recovery-code").fill((await lastCode(page, TANAKA))!)
+    await page.getByTestId("recovery-verify").click()
+    await expect(page.getByTestId("recovery-code")).toBeDisabled()
+    // 応答の後に通信が切れた：サーバーは新しいコードを送っている。届いたコードを入力できる
+    await page.evaluate(() => window.__fdReference!.control.failNext("auth.request-recovery", "network-after"))
+    await page.getByTestId("recovery-resend").press("Enter")
+    await expect(page.getByTestId("recovery-error")).toContainText("確認コードを送信できたかを確認できませんでした")
+    await expect(page.getByTestId("recovery-code")).toBeEnabled()
+    await expect(page.getByTestId("recovery-code")).toBeFocused()
+    await page.getByTestId("recovery-code").fill((await lastCode(page, TANAKA))!)
+    await page.getByTestId("recovery-verify").click()
+    await expect(page.getByTestId("recovery")).toHaveAttribute("data-step", "password")
+  })
+
+  test("Initial Setup: a query result on the first step moves focus to the step heading", async ({ page }) => {
+    await openAuth(page, "initial-setup")
+    await submitSignIn(page, NAKAMURA)
+    await page.getByTestId("initial-setup-name").fill("見出しの組織")
+    await page.getByTestId("initial-setup-next").click()
+    await page.evaluate(() => window.__fdReference!.control.failNext("onboarding.create-workspace", "network-before"))
+    await page.getByTestId("initial-setup-create").click()
+    await expect(page.getByTestId("initial-setup-unknown")).toBeVisible()
+    await page.getByTestId("initial-setup-back").click()
+    await expect(page.getByTestId("initial-setup")).toHaveAttribute("data-step", "organization")
+    await page.getByTestId("initial-setup-confirm").click()
+    await expect(page.getByTestId("initial-setup-not-applied")).toBeVisible()
+    await expect(page.getByTestId("initial-setup-title")).toBeFocused()
+  })
+})
+

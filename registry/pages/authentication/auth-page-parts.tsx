@@ -131,9 +131,19 @@ export function focusIfIdle(target: HTMLElement | null, pressed: Element | null 
   if (!active || active === document.body || active === pressed || !active.isConnected || disabled) target?.focus()
 }
 
+/** 最新の描画の値（応答を受け取った時点の時刻など）を、イベントと応答の処理から読む。commit の時点で更新する */
+export function useLatest<T>(value: T) {
+  const ref = React.useRef(value)
+  React.useLayoutEffect(() => {
+    ref.current = value
+  })
+  return ref
+}
+
 /**
  * ログアウトなど、製品のコールバックを 1 回だけ実行し、終わったら done を呼ぶ。コールバックが同期的に例外を投げた場合も、
- * 非同期に失敗した場合も、done を呼ぶ（処理中の表示を残さない。未処理の Promise の失敗にしない）。失敗の扱いは製品の責務
+ * 非同期に失敗した場合も、done を呼ぶ（処理中の表示を残さない。未処理の Promise の失敗にしない）。
+ * 失敗の記録と、利用者への知らせは製品の責務（コールバックの中で行う）。この関数は、失敗を記録しない
  */
 export function runToEnd(task: () => unknown, done: () => void) {
   void Promise.resolve()

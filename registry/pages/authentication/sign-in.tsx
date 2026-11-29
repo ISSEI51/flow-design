@@ -23,6 +23,7 @@ import {
   linkButton,
   nextErrorId,
   runToEnd,
+  useLatest,
   SignedInNotice,
   useAuthRequest,
   useBlurAnnouncer,
@@ -209,10 +210,7 @@ function CredentialsStep({
   const emailRef = React.useRef<HTMLInputElement>(null)
   const passwordRef = React.useRef<HTMLInputElement>(null)
   // 応答を受け取った時点の時刻（送信した時点の描画の値ではなく）
-  const nowRef = React.useRef(now)
-  React.useLayoutEffect(() => {
-    nowRef.current = now
-  })
+  const nowRef = useLatest(now)
   // 再設定の案内は、製品が再設定の画面を提供する場合だけ示す
   const forgotHint = onForgotPassword ? "パスワードを忘れた場合は、下の「パスワードを忘れた場合」から再設定できます。" : ""
 

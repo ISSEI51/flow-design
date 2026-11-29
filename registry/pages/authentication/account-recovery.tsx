@@ -311,8 +311,10 @@ function CodeStep({
         else setError({ id: nextErrorId(), kind: "service-unavailable", title: "パスワードの再設定のサービスで障害が発生しています" })
       },
       () => {
-        // 送信されたかはわからない：届いたコードを入力できるように、止めた入力を戻す（古いコードは、サーバーが再び拒否する）
+        // 送信されたかはわからない：届いたコードを入力できるように、止めた入力を戻す（古いコードは、サーバーが再び拒否する）。
+        // 押した「新しいコードを送信」（Alert の中）は消えるため、コードの入力欄へフォーカスを移す
         setStale(false)
+        requestAnimationFrame(() => focusIfIdle(codeRef.current, pressed))
         setError({ id: nextErrorId(), kind: "network", title: "確認コードを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。コードが届いていない場合は、もう一度送信してください。" })
       }
     )

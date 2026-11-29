@@ -28,6 +28,7 @@ import {
   nextErrorId,
   runToEnd,
   SignedInNotice,
+  useLatest,
   useAuthRequest,
   useBlurAnnouncer,
   useSecondsUntil,
@@ -211,6 +212,8 @@ function FormStep({
   const [done, setDone] = React.useState(false)
   const [signingOut, setSigningOut] = React.useState(false)
   const { run, isPending, anyPending } = useAuthRequest("sign-up")
+  // 応答を受け取った時点の時刻（送信した時点の描画の値ではなく）
+  const nowRef = useLatest(now)
   const [announcer, announce] = useBlurAnnouncer()
   const refs = {
     name: React.useRef<HTMLInputElement>(null),
@@ -355,7 +358,7 @@ function FormStep({
           case "verification-sent":
             setError(null)
             setValues((v) => ({ ...v, password: "" }))
-            onSent(outcome.email, outcome.expiresAt, now ?? Date.now())
+            onSent(outcome.email, outcome.expiresAt, nowRef.current ?? Date.now())
             return
           case "signed-in":
             setValues((v) => ({ ...v, password: "" }))
@@ -501,6 +504,7 @@ function VerifyStep({
   // この画面で送った時刻。null は、この画面では送っていない（ログインの画面から、確認の途中の登録に戻った）
   const [sentAt, setSentAt] = React.useState(initialSentAt)
   const descriptionId = `${testId}-verify-description`
+  const verifyNowRef = useLatest(now)
   const [issue, setIssue] = React.useState(0)
   const [code, setCode] = React.useState("")
   const [fieldError, setFieldError] = React.useState<string | null>(null)
@@ -577,7 +581,7 @@ function VerifyStep({
         if (outcome.status === "sent") {
           setIssue((n) => n + 1)
           setExpiresAt(outcome.expiresAt)
-          setSentAt(now ?? Date.now())
+          setSentAt(verifyNowRef.current ?? Date.now())
           setStale(false)
           setCode("")
           setFieldError(null)
@@ -794,7 +798,7 @@ function AcceptInvitation({
         )}
         <div className="flex flex-col gap-3">
           {matches && state.kind !== "rejected" && (
-            <Button ref={submitRef} type="button" className="w-full" loading={isPending("accept")} disabled={state.kind === "unknown"} focusableWhenDisabled onClick={accept} data-testid={`${testId}-submit`}>
+            <Button ref={submitRef} type="button" className="w-full" loading={isPending("accept")} disabled={state.kind === "unknown" || signingOut} focusableWhenDisabled onClick={accept} data-testid={`${testId}-submit`}>
               参加する
             </Button>
           )}
