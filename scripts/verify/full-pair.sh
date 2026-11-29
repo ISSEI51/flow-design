@@ -7,7 +7,9 @@
 #   Node.js の版を変えるときは、PATH の先頭にその版の bin を置いて呼ぶ（env.json に記録される）。
 #
 # 方式:
-#   - 1 回 = typecheck → preview:build → test:tokens → test:ssr → test:patterns → test:components
+#   - 1 回 = typecheck → preview:build → test:tokens → test:ssr → test:patterns → test:pages → test:components
+#     （段階の一覧は、下の STEPS。test:pages は Pages の検品で、preview/tests/pages-*.spec.ts を実行する。
+#     test:components はすべての spec を実行するため、test:ssr、test:patterns、test:pages の検品を含む）
 #   - Playwright は 3 ワーカー。PREVIEW_TEST_PORT は worktree ごとに分ける。開始前にポートが空いていることを確かめる
 #   - 排他ロック：同じリポジトリのすべての worktree が共有するロック（git common directory の
 #     flow-design-verify.lock）を、2 回の実行の全体で持つ。取得は scripts/verify/lock.pl（flock(2)）。
@@ -32,7 +34,7 @@
 #
 #   <出力先>/verdict.json   判定（pass か fail と、その理由）。fail の場合、このスクリプトは終了コード 1 で終わる
 #
-# 判定: summary.jsonl の 12 行がすべて exit 0 で、counts に failed、flaky、interrupted、didNotRun がなく、Playwright の段階は
+# 判定: summary.jsonl の 14 行（7 段階 × 2 回）がすべて exit 0 で、counts に failed、flaky、interrupted、didNotRun がなく、Playwright の段階は
 #       passed が 1 件以上、pageErrors の unexplained と consoleProduct が 0、vite（HMR の更新、再読み込み、依存の再最適化）と
 #       anomalies がすべて 0、各回の終了で same-head=yes かつ dirty=0 であること。
 # 出力先は空のディレクトリにする（前回の記録が残っていると、判定を取り違えるため。空でなければ開始しない）。
@@ -51,6 +53,8 @@ mkdir -p "$1"
 OUT=$(cd "$1" && pwd)
 PORT=$2
 WORKERS=3
+# 1 回の実行の段階。Playwright の段階（test:ssr 以降）は、3 ワーカーで、回と段階ごとの出力先に成果物を分ける
+STEPS="typecheck preview:build test:tokens test:ssr test:patterns test:pages test:components"
 
 # 排他ロック（2 回の実行の全体で 1 回取る）
 if [ -z "${FLOW_VERIFY_LOCK_HELD:-}" ]; then
@@ -133,12 +137,12 @@ for r in 1 2; do
   wait_ready
   head=$(git rev-parse HEAD)
   log "run $r start head=$head dirty=$(dirty) load=$(sysctl -n vm.loadavg 2> /dev/null || cat /proc/loadavg 2> /dev/null) power=$(power)"
-  for step in typecheck preview:build test:tokens test:ssr test:patterns test:components; do
+  for step in $STEPS; do
     s=${step//:/_}
     start=$(date +%s)
     started=$(date '+%FT%T%z')
     case $step in
-      test:ssr | test:patterns | test:components)
+      test:ssr | test:patterns | test:pages | test:components)
         npm run "$step" -- --workers=$WORKERS --output="$OUT/results-run$r-$s" > "$OUT/run$r-$s.log" 2>&1 ;;
       *)
         npm run "$step" > "$OUT/run$r-$s.log" 2>&1 ;;
@@ -160,7 +164,8 @@ node -e '
   const lines = fs.readFileSync(out + "/summary.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const runs = fs.readFileSync(out + "/runs.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const reasons = [];
-  if (lines.length !== 12) reasons.push(`steps: ${lines.length} (expected 12)`);
+  const expected = Number(process.argv[2]);
+  if (lines.length !== expected) reasons.push(`steps: ${lines.length} (expected ${expected})`);
   for (const l of lines) {
     const d = l.detail ?? {};
     const c = d.counts ?? {};
@@ -183,7 +188,7 @@ node -e '
   fs.writeFileSync(out + "/verdict.json", JSON.stringify(verdict) + "\n");
   process.stdout.write(JSON.stringify(verdict) + "\n");
   process.exit(reasons.length ? 1 : 0);
-' "$OUT"
+' "$OUT" "$(($(echo $STEPS | wc -w) * 2))"
 code=$?
 log "verdict exit=$code $(cat "$OUT/verdict.json" 2> /dev/null)"
 exit $code

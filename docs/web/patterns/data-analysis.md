@@ -442,6 +442,7 @@ caffeinate -i -s scripts/verify/full-pair.sh /tmp/verify-$(git rev-parse --short
 - Vite の標準出力は `playwright.config.ts` の `webServer.stdout: "pipe"` で各段階のログに残る
 - 判定：`summary.jsonl` の 12 行がすべて exit 0 で、`counts` に failed と flaky がないこと
 - 前提：macOS（`pmset`、`caffeinate`、`sysctl` を使う）。CI では使わない
+- 上の段階と行数は、この検品の時点（2026-11-27）のものである。Pages の共通の基盤（2026-11-29）で `test:pages` の段階を加えたため、現在は 1 回が 7 段階で、`summary.jsonl` は 14 行になる。現在の方式は [Pages の共通の契約](../pages/reference-contract.md#全件の検品) にある
 
 ### 後続の課題（Patterns Integration Review などへの引き継ぎ）
 
