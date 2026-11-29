@@ -1,0 +1,61 @@
+import { expect, test, type Page } from "@playwright/test"
+import { createElement } from "react"
+import { renderToString } from "react-dom/server"
+import type { ViteDevServer } from "vite"
+import { collectPageErrors } from "./page-errors"
+import { createSsrServer } from "./ssr-server"
+
+// 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
+collectPageErrors(test)
+
+// Analytics の Pages の SSR と Hydration の検品。仕組みは pages-foundation-ssr.spec.ts と同じ。
+// ファイルの名前は、test:ssr（"ssr"）と test:pages（"tests/pages-"）の両方に含まれるように付けている。
+
+let vite: ViteDevServer
+let html = ""
+
+test.beforeAll(async ({}, workerInfo) => {
+  vite = await createSsrServer("pages-analytics-ssr", workerInfo)
+  const mod = (await vite.ssrLoadModule("/src/ssr/pages-analytics-fixture.tsx")) as typeof import("../src/ssr/pages-analytics-fixture")
+  html = renderToString(createElement(mod.PagesAnalyticsSsrFixture))
+})
+
+test.afterAll(async () => {
+  await vite?.close()
+})
+
+async function openSsr(page: Page) {
+  await page.route("**/ssr.html", async (route) => {
+    const res = await route.fetch()
+    const body = (await res.text()).replace("<!--ssr-outlet-->", html).replace("/src/ssr/client.tsx", "/src/ssr/pages-analytics-client.tsx")
+    await route.fulfill({ response: res, body })
+  })
+  await page.goto("/ssr.html")
+  await page.waitForFunction(() => window.__ssrHydrated === true)
+}
+
+test.describe("SSR (Pages analytics)", { tag: "@webkit" }, () => {
+  test("renders the three Registry pages on the server deterministically; the preview frame renders no protected data", async () => {
+    expect(typeof (globalThis as { window?: unknown }).window).toBe("undefined")
+    expect(html).toContain("解約の分析")
+    expect(html).toContain("期間の比較")
+    expect(html).toContain("解約した企業の明細")
+    // 集計の時刻は、組織のタイムゾーンで示す（実行した環境のタイムゾーンに依存しない）
+    expect(html).toContain("2026/11/25 10:00 時点の集計")
+    // 欠損（比較期間の値がない）を 0 として示さない。閲覧できない明細の件数を示す
+    expect(html).toContain("ほかに、閲覧の権限がない 2件があります")
+    // 個別のプレビューの枠は、セッションを確かめるまで、保護された情報を描画しない
+    expect(html).toContain('data-testid="reference-session-loading"')
+    expect(html).not.toContain('data-testid="overview-summary" data-status="ready"')
+    const mod = (await vite.ssrLoadModule("/src/ssr/pages-analytics-fixture.tsx")) as typeof import("../src/ssr/pages-analytics-fixture")
+    expect(renderToString(createElement(mod.PagesAnalyticsSsrFixture))).toBe(html)
+  })
+
+  test("hydrates without mismatches; the preview frame connects after hydration", async ({ page }) => {
+    await openSsr(page)
+    expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
+    await expect(page.getByTestId("ssr-analytics-pages").getByRole("heading", { level: 1, name: "解約の分析" })).toBeVisible()
+    await expect(page.getByTestId("analysis-overview").nth(1).getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
+  })
+})

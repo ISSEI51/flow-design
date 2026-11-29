@@ -1,0 +1,78 @@
+# Drill-down Detail
+
+分析で選んだ指標、期間、条件、区分の明細を確かめ、顧客の詳細と編集へ進む画面。
+
+- 状態：実装済み（2026-11-29。Integration Review の前）
+- Registry：`registry/pages/analytics/drill-down-detail.tsx`（`DrillDownDetail`）
+- route：`analytics.drill-down`（必須：`metric`、`from`、`to`。条件、`dimension`、`members`、`source`、`sort`、`desc`、`page`、`size`、`open`）
+- 個別のプレビュー：`#/pages-drill-down-detail`（`preview/src/reference/pages/analytics/drill-down-screen.tsx`）
+- グループの資料：[analytics.md](analytics.md)
+
+## 目的と利用者
+
+| | 内容 |
+| --- | --- |
+| 目的 | 集計の値を構成する具体的な顧客と契約を確かめ、業務の対応（顧客の詳細、編集）へ進み、元の分析に戻る |
+| 利用者 | Analysis Overview、Comparison Report（統合の後は Strategic Dashboard）から進む人（`analytics.view` と `customers.view`） |
+
+## 条件の引き継ぎ
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/pages-analytics-drill-dark.svg">
+  <img alt="明細の条件は、集計に実際に使った値の積集合にする。実際の期間（応答の meta の期間。相対期間も固定の日付）、ページ全体の条件（プラン、地域、契約期間、担当者）、内訳の選択（推移と明細にだけ適用）、選んだ区分（区分の集合。「その他」は含まれる区分）を合わせて、analytics.details にそのまま渡す。重なる場合は明細を示し、件数と指標の値・母集団の違いを示し、閲覧の権限がない明細は除いて方針に従い件数を示す。重ならない場合は対象なし（conflict）で、全件の明細にしない。" src="../../diagrams/pages-analytics-drill-light.svg">
+</picture>
+
+- 元の画面が実際に集計した期間（固定の日付）、条件、選んだ区分を、そのまま模擬のサーバーに渡す。画面は条件を書き換えない。
+- 「その他」から進んだ場合は、含まれる区分の集合（`members`）で絞り込み、見出しに区分をすべて示す。
+- 引き継いだ条件と区分が重ならない場合は、全件の明細にせず、対象がないことを示す。
+- 不正な条件（この組織にない担当者など）は、サーバーが 422 で拒否する。再試行を置かず、元の分析へ戻る操作を残す。
+
+## 構成
+
+| 順 | 部分 | 内容 |
+| --- | --- | --- |
+| 1 | Breadcrumb | 元の分析の画面 › 指標の明細（分析の階層だけ。条件は繰り返さない） |
+| 2 | 見出し | 元の指標の名前と定義、実際の期間、絞り込み、選んだ区分、1 行が表す単位（契約、顧客）、集計の時刻 |
+| 3 | 件数と母集団 | 明細の件数。率の指標は分母と、明細が分子であること。時点の指標は最終日の値であること。閲覧の権限がない件数（方針で示さない場合は「権限がある明細だけ」） |
+| 4 | 検索 | 会社名。「検索」で適用する。検索語は URL に入れない |
+| 5 | 表 | 並べ替えの見出し（`aria-sort`）、会社名のボタンで簡易の詳細、ページ送りと表示件数 |
+| 6 | 簡易の詳細 | 非モーダルの Sheet（狭い画面では画面の幅）。項目、前後の明細、顧客の詳細と編集へのリンク |
+
+最大幅は 1440px（`wide`）。表が中心の画面だが、分析の画面と同じ幅にし、移動の前後で表の幅を変えない。
+
+## 依存する Components と Patterns
+
+Components：Breadcrumb、Table、Input、Button、Pagination（`PaginationControls`）、Sheet。Patterns：Page Layout、Page Header、Analysis Region、Metric Overview（`MetricDefinition`）、Drill-down（`DrillDownLink`、位置の記録と復元）、List & Detail（`getRecordNeighbors`）、Data States。
+
+## 状態
+
+| 状態 | 表示 |
+| --- | --- |
+| 最初の読み込みと再取得 | Analysis Region の状態。ページ送りは再取得の間、操作を受け付けない |
+| 区分の衝突 | 「選んだ区分は、分析の条件と重なりません」（全件にしない） |
+| 検索の結果 0 件 | 「「〇〇」に一致する明細はありません」（未登録と区別する） |
+| 取得の失敗 | 再試行。元の分析へ戻る Breadcrumb は残る |
+| 開いている明細が結果にない | Sheet に「この明細は、表示中の結果にありません」。閉じると、表の見出しへフォーカスを戻す |
+| 期間に集計できる範囲の外の日 | 注意を示す。累積の値と率は「—」 |
+| 権限がない | 画面に Access State。編集の権限がない場合は、編集のリンクを置かない |
+
+## 戻る操作と復元
+
+- 元の分析へ：アプリの中から開いた場合は履歴を戻る（元の画面が条件と位置を復元する）。直接開いた場合は、同じ期間（固定の日付）と条件の元の画面へ移る。
+- 顧客の詳細と編集へ：開いている明細を閉じ、位置と検索語を記録してから移る。戻ると、検索語、並び順、ページ、スクロールを復元し、開いていた行のボタンへフォーカスを戻す。
+
+## アンチパターン
+
+- 区分の衝突を、条件を外した全件の明細にする。「その他」を表示の文字で絞り込む。
+- 明細の件数と指標の値が異なる理由を示さない（率の分母、閲覧の権限、顧客と契約の単位）。
+- 閲覧の権限がない行を、クライアントで隠す。
+- 検索語（氏名、メールアドレスに一致しうる）を URL に入れる。
+- 狭い画面で、分割表示（Split View）を強制する。
+
+## 製品の責務
+
+明細の定義（指標ごとの行と金額、日付の意味）、閲覧の権限と件数の公開の方針、検索の対象、業務の画面への移動先。
+
+## 検品の例
+
+`pages-analytics-drill-down.spec.ts`（[analytics.md の「検品」](analytics.md#検品)）。
