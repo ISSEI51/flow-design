@@ -166,6 +166,19 @@ test.describe("profile: instant save of the display preferences", { tag: "@webki
     await expect(page.getByTestId("preference-density")).toContainText("コンパクト")
   })
 
+  test("a preference changed elsewhere is shown after the next refetch", async ({ page }) => {
+    await openProfile(page)
+    await page.evaluate(async () => {
+      const api = window.__fdReference!.api.settings
+      await api.setPreference({ userId: "usr_sato", key: "density", value: "compact", ifMatch: 1 }, { operationId: "op-other-tab-1" })
+      // 氏名の変更は、業務データの変更の知らせを出す（画面が取得し直す）
+      await api.updateProfile({ userId: "usr_sato", expectedVersion: 1, values: { name: "佐藤 花子" + "（別のタブ）" } }, { operationId: "op-other-tab-2" })
+    })
+    await expect(page.getByTestId("preference-density")).toContainText("コンパクト")
+    // 明示的な保存のフォームは、取得し直した値で入力を置き換えない（保存のときに、版の照合で競合として示す）
+    await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花子")
+  })
+
   test("saving one unit keeps the unsaved input of another unit", async ({ page }) => {
     await openProfile(page)
     await page.getByTestId("profile-name").fill("佐藤 花子（入力中）")
@@ -281,6 +294,23 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await page.getByTestId("password-verify-row").click()
     await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
     expect(await control(page).requests("auth.change-password")).toBe(1)
+  })
+
+  test("leaving while the change is being sent waits for the response", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).hold("auth.change-password")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect.poll(() => control(page).held("auth.change-password")).toBe(1)
+    await page.evaluate(() => (location.hash = "#/pages-profile-settings?route=settings.notifications"))
+    await expect(page.getByRole("alertdialog")).toContainText("保存しています")
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "auth.change-password" })
+    await expect(page.getByTestId("notification-settings")).toBeVisible()
+    await page.goBack()
+    await expect(page.getByTestId("password-open")).toBeVisible()
+    await expect(page.getByTestId("password-verify-row")).toHaveCount(0)
   })
 
   test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {

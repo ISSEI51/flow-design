@@ -45,7 +45,7 @@ test.describe("settings navigation", { tag: "@webkit" }, () => {
     if (isMobile) await page.locator("[data-slot=settings-back-link]").click()
     await nav(page, "notifications").click()
     const dialog = page.getByRole("alertdialog")
-    await expect(dialog).toContainText("「氏名とメールアドレス」の変更は保存されていません。")
+    await expect(dialog).toContainText("「氏名」の変更は保存されていません。")
     await dialog.getByRole("button", { name: "編集を続ける" }).click()
     expect(await route(page)).toBe("settings.profile")
     await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花子（移動前）")
@@ -108,6 +108,17 @@ test.describe("settings navigation", { tag: "@webkit" }, () => {
     await page.getByTestId("settings-search-open").click()
     await page.keyboard.press("Escape")
     await expect(page.getByTestId("settings-search-open")).toBeFocused()
+  })
+
+  test("while the permission is re-verified, the search does not offer the security policies", async ({ page, isMobile }) => {
+    await openOrganization(page)
+    await control(page).hold("access.get")
+    await control(page).setMemberRole("ws_hq", "usr_takahashi", "rol_hq_viewer")
+    await expect(page.getByTestId("organization-pending")).toBeVisible()
+    if (isMobile) await page.locator("[data-slot=settings-back-link]").click()
+    await page.getByTestId("settings-search-open").click()
+    await page.getByTestId("settings-search-input").fill("MFA")
+    await expect(page.getByText("一致する設定がありません")).toBeVisible()
   })
 
   test("the route item focuses the setting when the page opens", async ({ page }) => {

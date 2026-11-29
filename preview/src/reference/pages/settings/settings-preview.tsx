@@ -49,12 +49,13 @@ export const OrganizationSettingsPreview = () => <SettingsPreview base="pages-or
 export const NotificationSettingsPreview = () => <SettingsPreview base="pages-notification-settings" initial={destination("settings.notifications")} />
 
 /** 結果が不明のパスワードの変更（照会の前の operationId と内容）。メモリの中だけに持つ（ストレージ、URL に残さない） */
-const pendingPasswords = new WeakMap<object, Map<string, { current: { operationId: string; newPassword: string } | null }>>()
+type PendingPassword = { current: { operationId: string; newPassword: string } | null; last: string | null }
+const pendingPasswords = new WeakMap<object, Map<string, PendingPassword>>()
 function pendingPasswordChange(backend: object, userId: string) {
   let byUser = pendingPasswords.get(backend)
   if (!byUser) pendingPasswords.set(backend, (byUser = new Map()))
   let record = byUser.get(userId)
-  if (!record) byUser.set(userId, (record = { current: null }))
+  if (!record) byUser.set(userId, (record = { current: null, last: null }))
   return record
 }
 
@@ -124,7 +125,9 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         pending.current = { operationId, newPassword }
         try {
           const result = await backend.api.auth.changePassword({ userId, newPassword }, { operationId })
+          // 結果が確定した。照会されたときに答えられるよう、最後の operationId を残す（画面を作り直した後の照会に使う）
           pending.current = null
+          pending.last = operationId
           if (result.outcome === "succeeded") return { status: "changed" }
           if (result.reason === "invalid") return { status: "invalid", message: result.message }
           return { status: "failed", message: result.message }
@@ -134,16 +137,19 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         }
       },
       verify: async () => {
-        const op = pending.current
-        if (!op) return { status: "not-applied" }
+        // 照会の前に応答が届いた場合（照会の操作を示した後に、送っていた要求が終わった）も、推測せずにサーバーに照会する
+        const operationId = pending.current?.operationId ?? pending.last
+        if (!operationId) return { status: "not-applied" }
         try {
-          const status = await backend.api.operations.status({ userId }, op.operationId)
+          const status = await backend.api.operations.status({ userId }, operationId)
           if (status.state === "applied") {
             pending.current = null
+            pending.last = null
             return { status: "changed" }
           }
           if (status.state === "rejected") {
             pending.current = null
+            pending.last = null
             return { status: "rejected", message: status.result && status.result.outcome === "rejected" ? status.result.message : "" }
           }
           // 届いていない：同じ内容なら、同じ operationId で送り直せる（pending を残す）
@@ -419,6 +425,7 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
         return withVersion({ digest: n.digest === "daily", quietHours: n.quietHours }, n.scheduleVersion)
       }}
       devicePermission="default"
+      readNote="メールやプッシュ通知で届いても、通知は既読になりません。既読になるのは、アプリ内で通知を開いたときです。"
       scheduleText={{
         digestLabel: "メールを 1 日 1 回にまとめて受け取る",
         digestNote: "まとめるのはメールの通知だけです。セキュリティの通知は、まとめずにすぐ送ります。",

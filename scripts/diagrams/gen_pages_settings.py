@@ -106,7 +106,7 @@ def save_units():
     CW = 340
     cols = [
         ("Profile Settings", [
-            ("明示的な保存", "アカウント（氏名）", "useSettingsForm・版を照合"),
+            ("明示的な保存", "氏名", "useSettingsForm・版を照合"),
             ("即時保存（項目ごと）", "表示（言語、密度、最初の画面）", "useInstantSettings・版を照合"),
             ("1 回だけの操作", "パスワードの変更", "再認証の後・operationId で照会"),
         ]),

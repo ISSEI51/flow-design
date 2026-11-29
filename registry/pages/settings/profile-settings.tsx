@@ -148,7 +148,7 @@ function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLeng
   const length = form.values.name.trim().length
   const tooLong = length > nameMaxLength
   // 送らない入力（上限を超えた氏名）は、移動の確認の「保存して移動」でも送らない
-  useSettingsFormUnsaved({ label: "氏名とメールアドレス", form, values: form.values, canSave: !tooLong })
+  useSettingsFormUnsaved({ label: "氏名", form, values: form.values, canSave: !tooLong })
   return (
     <form
       className="flex max-w-[40rem] flex-col gap-6"
@@ -306,7 +306,8 @@ function PasswordSection({ password }: { password: PasswordChange }) {
   const busy = state.kind === "busy" || state.kind === "verifying"
   const dirty = current !== "" || next !== ""
   // 結果が不明な変更は、移動の前に確かめる（「保存されたかを確認できていません」。保存して移動は出さない）
-  useUnsavedChanges({ dirty: unresolved, unknown: true, saving: state.kind === "verifying", label: "パスワードの変更", canSave: false })
+  // 変更を送っている間も対象にする（移動の確認は「保存しています」を示し、応答を待つ）
+  useUnsavedChanges({ dirty: unresolved || busy, unknown: unresolved, saving: busy, label: "パスワードの変更", canSave: false })
 
   // 入力したパスワードは、閉じたら消す（メモリの外に残さない）
   const close = () => {

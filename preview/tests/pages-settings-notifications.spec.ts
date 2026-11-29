@@ -88,6 +88,18 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("notification-matrix-status-job.email")).toHaveCount(0)
   })
 
+  test("a value changed elsewhere is shown after the next refetch", async ({ page }) => {
+    await openNotifications(page)
+    await page.evaluate(async () => {
+      const api = window.__fdReference!.api.settings
+      const scope = { userId: "usr_sato", workspaceId: "ws_hq" }
+      await api.setNotificationChannel(scope, { key: "system.push", value: true, ifMatch: 0 }, { operationId: "op-other-tab-1" })
+      // 組織の設定の変更は、業務データの変更の知らせを出す（画面が取得し直す）
+      await api.setPolicy(scope, { key: "defaultLanguage", value: "en" }, { operationId: "op-other-tab-2" })
+    })
+    await expect(sw(page, "system.push")).toBeChecked()
+  })
+
   test("returning to the standard is a single request for the changed items; a partial result is shown per item", async ({ page }) => {
     await openNotifications(page)
     await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 2 件を標準に戻します。受け取る量の設定は変わりません。")

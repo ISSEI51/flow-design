@@ -34,12 +34,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/pages-settings-save-units-dark.svg">
-  <img alt="保存の単位。Profile Settings は、アカウント（氏名）の明示的な保存、表示（言語、密度、最初の画面）の項目ごとの即時保存、パスワードの変更（再認証の後、operationId で照会）。Organization Settings は、組織の情報の明示的な保存、組織の標準（言語、通知）とセキュリティのポリシーの項目ごとの即時保存（強める変更は保存の前に確かめる）。Notification Settings は、種類 × チャネルの即時保存、標準に戻す（changeMany、項目ごとの結果）、まとめて受け取る設定と控える時間の明示的な保存。即時保存と明示的な保存は、すべて版を照合する。保存の結果は、成功（サーバーの値を表示）、確定した失敗（即時は戻す、明示は入力を残す）、競合（戻さない、確認する）、結果が不明（戻さない、照会まで送らない）。明示的な保存のフォームは、未保存の変更として移動の前に確かめる。" src="../../diagrams/pages-settings-save-units-light.svg">
+  <img alt="保存の単位。Profile Settings は、氏名の明示的な保存、表示（言語、密度、最初の画面）の項目ごとの即時保存、パスワードの変更（再認証の後、operationId で照会）。Organization Settings は、組織の情報の明示的な保存、組織の標準（言語、通知）とセキュリティのポリシーの項目ごとの即時保存（強める変更は保存の前に確かめる）。Notification Settings は、種類 × チャネルの即時保存、標準に戻す（changeMany、項目ごとの結果）、まとめて受け取る設定と控える時間の明示的な保存。即時保存と明示的な保存は、すべて版を照合する。保存の結果は、成功（サーバーの値を表示）、確定した失敗（即時は戻す、明示は入力を残す）、競合（戻さない、確認する）、結果が不明（戻さない、照会まで送らない）。明示的な保存のフォームは、未保存の変更として移動の前に確かめる。" src="../../diagrams/pages-settings-save-units-light.svg">
 </picture>
 
 | Page | 単位 | hook | 模擬の API | 版 |
 | --- | --- | --- | --- | --- |
-| Profile | アカウント（氏名） | `useSettingsForm` | `settings.updateProfile` | `User.version`（`expectedVersion`） |
+| Profile | 氏名 | `useSettingsForm` | `settings.updateProfile` | `User.version`（`expectedVersion`） |
 | Profile | 表示（項目ごと） | `useInstantSettings` | `settings.setPreference` | 項目ごと（`ifMatch`） |
 | Profile | パスワード | なし（1 回だけの操作） | `auth.reauthenticate` → `auth.changePassword`、`operations.status` | `operationId` |
 | Organization | 組織の情報 | `useSettingsForm` | `settings.updateOrganization` | `Workspace.version` |
@@ -205,6 +205,25 @@ Low（20 件。重なる 3 件（A-5、A-6、C-5）は上の表に含めた。�
 | C-7 | 型の境界で `as never` を使っている | `toPreferenceRecord` で変換する |
 | C-8 | 時刻の選択肢の重複、別の Page のファイルからの型の import | `settings-frame.tsx` に移した |
 
+### 2 回目（対象：`e31db15..0509b6d` の修正と、`82545a4..0509b6d` の全体）
+
+1 回目とは別のレビュー担当が、1 回目の修正と、3 つの観点で全体を確かめた。1 回目の指摘は、C-1（A-1）、B-1、A-3、C-2 が「部分的に解消」、B-11 が「資料が未反映」、ほかは「解消」または「判断事項として記録」と判定された。
+
+| Critical | High | Medium | Low |
+| --- | --- | --- | --- |
+| 0 | 0 | 2 | 6 |
+
+| ID | 重要度 | 指摘 | 対応 |
+| --- | --- | --- | --- |
+| N-1 | Medium | ポリシーの確認の Dialog が、権限の再確認で閉じると、フォーカスが隠した Switch へ戻ろうとして `body` に移り、確認の後も戻らない | 確認中のために閉じた場合は、Dialog はフォーカスを戻さず、確認中の文へ移し、確認の後にその Switch へ戻す。検品を追加した |
+| N-4 | Medium | パスワードの変更を送っている間に移動できる。戻った後の照会が、送っていた要求の結果を見ずに「変更されていませんでした」と示す | 送っている間も移動の確認の対象にする（「保存しています」で応答を待つ）。照会は、最後の `operationId` をサーバーに照会する（推測しない）。検品を追加した |
+| N-2 | Low | 取得し直した値が届いた時点で保存中だった項目は、その後に保存が失敗しても、取得した値が反映されない | 項目の状態が変わった後に、もう一度照合する |
+| N-3 | Low | 1 つの項目に 2 つの操作がある場合（業務時間の開始と終了）、フォーカスが最初の操作に戻る | フォーカスしていた要素そのものへ戻す。検品を追加した |
+| N-5 | Low | 結果が不明なパスワードの変更の移動の確認で、「変更を破棄」の文言が、実際の動作（何も破棄しない。戻ると照会から始まる）と一致しない | 変更していない（確認の文言は、共通の `UnsavedChangesProvider` が持つ）。08 の判断事項として記録した |
+| N-6 | Low | 既読の説明が、チャネルの名前を Registry に固定している | `readNote` で受け取る |
+| N-7 | Low | 資料と図の「アカウント（氏名）」、対象の文、移動の確認の名前（「氏名とメールアドレス」はメールアドレスも変更できるように読める） | 資料と図を直した。名前を「氏名」にした |
+| N-8 | Low | 取得し直した値の反映（Profile、Notification）、保存の前に始めた取得で上書きしないこと、再確認中の検索の候補の検品がない | 検品を追加した |
+
 ## 未対応の事項
 
 | 事項 | 状況 |
@@ -215,3 +234,4 @@ Low（20 件。重なる 3 件（A-5、A-6、C-5）は上の表に含めた。�
 | メールアドレスの変更、外部の認証、画像のアップロード、多要素認証の設定 | 模擬の API に操作がないため、置いていない |
 | 設定の変更の履歴 | 業務イベント（`settings.organization.updated`）は記録されるが、設定の画面で読む API がないため、示していない |
 | 通知の設定の、端末の許可を求める操作 | 製品の責務（この Page は求めない） |
+| 結果が不明な単位の移動の確認の文言 | 共通の `UnsavedChangesProvider` の「変更を破棄」は、結果が不明なパスワードの変更では、何も破棄しない（戻ると照会から始まる）。文言の調整は 08 で判断する（2 回目の N-5） |

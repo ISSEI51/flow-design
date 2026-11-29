@@ -94,6 +94,8 @@ export type NotificationSettingsProps = {
   verifySchedule: (context: { signal: AbortSignal }) => Promise<MaybeVersioned<NotificationSchedule>>
   /** 端末の通知の許可（製品が読み取る。渡さない場合は、許可の状態を示さない） */
   devicePermission?: DevicePermission
+  /** 配信と既読の関係の説明（「メールで届いても、通知は既読になりません。」など。既読の扱いは製品が決める） */
+  readNote?: string
   /** 配信についての補足（製品の配信の方法など）。Page の説明の下に置く */
   deliveryNote?: React.ReactNode
   /** 時刻の選択肢（"HH:MM"）。既定は 30 分ごと */
@@ -159,7 +161,7 @@ function NotificationContent(props: NotificationSettingsProps & { record: Notifi
 
 // ---------------------------------------------------------------- 種類 × チャネル（項目ごとの即時保存）
 
-function ChannelSection({ record, types, channels, scopeKey, saveChannel, verifyChannel, saveChannels, devicePermission, deliveryNote, describeError }: NotificationSettingsProps & { record: NotificationSettingsRecord }) {
+function ChannelSection({ record, types, channels, scopeKey, saveChannel, verifyChannel, saveChannels, devicePermission, deliveryNote, readNote, describeError }: NotificationSettingsProps & { record: NotificationSettingsRecord }) {
   const keys = React.useMemo(() => types.flatMap((t) => channels.map((c) => notificationKey(t.id, c.id))), [types, channels])
   const initial = React.useMemo(() => Object.fromEntries(keys.map((k) => [k, record.cells[k]?.user ?? null])) as ChannelValues, [keys, record])
   const versions = React.useMemo(() => Object.fromEntries(keys.map((k) => [k, record.cells[k]?.version ?? 0])), [keys, record])
@@ -249,7 +251,7 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
         <SectionHeading>
           <SectionTitle>通知の種類と受け取り方</SectionTitle>
           <SectionDescription>
-            変更はすぐに保存されます。変えていない項目は、組織の標準（組織が決めていない項目は製品の標準）に従います。メールやプッシュ通知で届いても、通知は既読になりません。
+            変更はすぐに保存されます。変えていない項目は、組織の標準（組織が決めていない項目は製品の標準）に従います。{readNote}
           </SectionDescription>
         </SectionHeading>
       </SectionHeader>

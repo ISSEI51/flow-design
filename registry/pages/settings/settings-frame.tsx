@@ -482,6 +482,10 @@ export function useFetchedSettingsSync(s: InstantLike, values: Record<string, un
   React.useLayoutEffect(() => {
     latest.current = s
   })
+  // 項目の状態。保存中などで反映しなかった項目は、状態が変わった後に、もう一度照合する
+  const states = Object.keys(versions)
+    .map((key) => s.statusOf(key).state)
+    .join(",")
   React.useEffect(() => {
     const known = seen.current!
     const next: Record<string, unknown> = {}
@@ -495,7 +499,7 @@ export function useFetchedSettingsSync(s: InstantLike, values: Record<string, un
     }
     if (Object.keys(next).length === 0) return
     if (latest.current.replace(next as Record<string, never>, nextVersions)) Object.assign(known, nextVersions)
-  }, [values, versions])
+  }, [values, versions, states])
   return React.useCallback(<T,>(key: string, result: MaybeVersioned<T>): MaybeVersioned<T> => {
     if (result instanceof VersionedValue && typeof result.version === "number") {
       const known = seen.current!

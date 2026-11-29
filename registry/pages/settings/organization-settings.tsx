@@ -171,27 +171,36 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
   const contentRef = React.useRef<HTMLDivElement>(null)
   const pendingRef = React.useRef<HTMLParagraphElement>(null)
   const lostRef = React.useRef<HTMLDivElement>(null)
-  const restoreTo = React.useRef<string | null>(null)
+  // 戻す先：フォーカスしていた要素（内容はアンマウントしないため、要素のまま保持する）と、その項目
+  const restoreTo = React.useRef<{ element: HTMLElement | null; id: string | null } | null>(null)
+  /** 内容の外（確認の Dialog）にあったフォーカスを、確認中の文へ移し、確認の後に戻す先を記録する */
+  const rememberFocus = React.useCallback((id: string) => {
+    restoreTo.current = { element: null, id }
+    window.requestAnimationFrame(() => pendingRef.current?.focus({ preventScroll: true }))
+  }, [])
   const hiding = pending !== null && organization.status === "ready"
   React.useLayoutEffect(() => {
     if (!hiding) return
     const active = document.activeElement
     if (active instanceof HTMLElement && contentRef.current?.contains(active)) {
-      restoreTo.current = active.closest("[data-setting-id]")?.getAttribute("data-setting-id") ?? null
+      restoreTo.current = { element: active, id: active.closest("[data-setting-id]")?.getAttribute("data-setting-id") ?? null }
       pendingRef.current?.focus({ preventScroll: true })
     }
   }, [hiding])
   React.useEffect(() => {
     if (hiding || !restoreTo.current) return
-    const id = restoreTo.current
+    const { element, id } = restoreTo.current
     restoreTo.current = null
     // 権限の知らせの表示（lost）が描画された後に判断する
     const frame = window.requestAnimationFrame(() => {
       const active = document.activeElement
       if (active && active !== document.body && active !== pendingRef.current) return
-      const row = contentRef.current?.querySelector(`[data-setting-id="${CSS.escape(id)}"]`)
-      const target = row?.matches("input, button, [role=switch], [role=combobox]") ? row : row?.querySelector<HTMLElement>("input:not([type=hidden]), button, [role=switch], [role=combobox]")
-      if (target instanceof HTMLElement && target.getClientRects().length > 0) target.focus({ preventScroll: true })
+      const shown = (el: Element | null | undefined): el is HTMLElement => el instanceof HTMLElement && el.isConnected && el.getClientRects().length > 0
+      // 同じ要素が表示されていれば、その要素へ。なければ、同じ項目の最初の操作へ
+      const row = id ? contentRef.current?.querySelector(`[data-setting-id="${CSS.escape(id)}"]`) : null
+      const fallback = row?.matches("input, button, [role=switch], [role=combobox]") ? row : row?.querySelector<HTMLElement>("input:not([type=hidden]), button, [role=switch], [role=combobox]")
+      const target = shown(element) ? element : shown(fallback) ? fallback : null
+      if (target) target.focus({ preventScroll: true })
       else lostRef.current?.focus({ preventScroll: true })
     })
     return () => window.cancelAnimationFrame(frame)
@@ -241,7 +250,7 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
         )}
         {/* 最新の権限を確認していない間は、保護された値を表示しない。入力中の内容を残すため、アンマウントせず、表示と操作の対象から外す */}
         <div ref={contentRef} className="flex flex-col gap-12" hidden={pending !== null} inert={pending !== null} data-testid="organization-content">
-          <OrganizationContent key={props.scopeKey} {...props} record={organization.value} editable={editable} unresolved={unresolved} />
+          <OrganizationContent key={props.scopeKey} {...props} record={organization.value} editable={editable} unresolved={unresolved} rememberFocus={rememberFocus} />
         </div>
       </>
     )
@@ -276,7 +285,13 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
   )
 }
 
-type ContentProps = OrganizationSettingsProps & { record: OrganizationRecord; editable: boolean; unresolved: ReturnType<typeof unresolvedAccess> }
+type ContentProps = OrganizationSettingsProps & {
+  record: OrganizationRecord
+  editable: boolean
+  unresolved: ReturnType<typeof unresolvedAccess>
+  /** 内容の外のフォーカスを、確認中の文へ移し、確認の後に戻す項目を記録する */
+  rememberFocus: (settingId: string) => void
+}
 
 function OrganizationContent(props: ContentProps) {
   return (
@@ -657,10 +672,25 @@ function PoliciesSection(props: ContentProps) {
   const track = useFetchedSettingsSync(s, record.policies.values, record.policies.versions)
   // 最新の権限を確認していない間は、確認の Dialog を閉じる（Portal の中は、内容を隠す inert の外にある）
   const [confirmScope, setConfirmScope] = React.useState(unresolved)
+  const [pendingFocus, setPendingFocus] = React.useState<string | null>(null)
   if (confirmScope !== unresolved) {
     setConfirmScope(unresolved)
-    if (unresolved !== null) setConfirm(null)
+    if (unresolved !== null && confirm) {
+      setConfirm(null)
+      setPendingFocus(confirm.key)
+    }
   }
+  // 確認中のために閉じた場合は、Dialog が隠した Switch へフォーカスを戻さず、確認中の文へ移す（確認の後に、その Switch へ戻す）
+  const unresolvedNow = React.useRef(unresolved)
+  React.useLayoutEffect(() => {
+    unresolvedNow.current = unresolved
+  })
+  const { rememberFocus } = props
+  React.useEffect(() => {
+    if (!pendingFocus) return
+    rememberFocus(pendingFocus)
+    setPendingFocus(null)
+  }, [pendingFocus, rememberFocus])
   const change = (item: PolicyItem, value: boolean) => {
     // 規制を強める変更（オンにする）は、保存の前に影響を確かめる。緩める変更は確かめない
     if (value && item.enableConfirm) {
@@ -705,7 +735,10 @@ function PoliciesSection(props: ContentProps) {
         ))}
       </div>
       <AlertDialog open={confirm !== null && unresolved === null} onOpenChange={(open) => !open && setConfirm(null)}>
-        <AlertDialogContent data-testid="policy-confirm">
+        <AlertDialogContent
+          data-testid="policy-confirm"
+          finalFocus={() => unresolvedNow.current === null}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{confirm?.enableConfirm?.title}</AlertDialogTitle>
             <AlertDialogDescription>{confirm?.enableConfirm?.description}</AlertDialogDescription>

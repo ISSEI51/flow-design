@@ -185,9 +185,12 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await control(page).setMemberRole(HQ, "usr_takahashi", "rol_hq_viewer")
     await expect(page.getByTestId("organization-content")).toBeHidden()
     await expect(page.getByTestId("policy-confirm")).toHaveCount(0)
+    // フォーカスは、隠した Switch ではなく、確認中の文へ移る。確認の後に、その Switch へ戻る
+    await expect(page.getByTestId("organization-pending")).toBeFocused()
     expect(await control(page).requests("settings.policy.set")).toBe(0)
     await page.evaluate(() => window.__fdReference!.control.unhold())
     await control(page).release({ kind: "access.get" })
+    await expect(page.getByTestId("policy-requireMfa")).toBeFocused()
     await expect(page.getByTestId("policy-requireMfa")).not.toBeChecked()
     expect(await control(page).requests("settings.policy.set")).toBe(0)
   })
@@ -219,6 +222,35 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await page.evaluate(() => window.__fdReference!.control.unhold())
     await control(page).release({ kind: "access.get" })
     await expect(page.getByTestId("org-name-input")).toBeFocused()
+  })
+
+  test("the focus returns to the same control when one setting has two controls", async ({ page }) => {
+    await openOrganization(page)
+    await page.getByTestId("org-hours-end").focus()
+    await control(page).hold("access.get")
+    await control(page).setMemberRole(HQ, "usr_takahashi", "rol_hq_viewer")
+    await expect(page.getByTestId("organization-pending")).toBeFocused()
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "access.get" })
+    await expect(page.getByTestId("org-hours-end")).toBeFocused()
+  })
+
+  test("a fetch started before a save does not overwrite the saved value", async ({ page }) => {
+    await openOrganization(page)
+    // 取得し直しを始める（ほかのタブの変更の知らせ）。応答だけを保留する（取得はサーバーで実行済み。保存の前の値）
+    await control(page).hold("settings.organization.get")
+    await page.evaluate(async () => {
+      await window.__fdReference!.api.settings.setNotificationDefault({ userId: "usr_sato", workspaceId: "ws_hq" }, { key: "product.email", value: false, ifMatch: 0 }, { operationId: "op-other-tab" })
+    })
+    await expect.poll(() => control(page).held("settings.organization.get")).toBe(1)
+    await page.getByTestId("policy-requireMfa").click()
+    await page.getByTestId("policy-confirm-action").click()
+    await expect(page.getByTestId("policy-requireMfa-status")).toHaveAttribute("data-state", "saved")
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "settings.organization.get" })
+    // 古い取得（オフ）で、保存した値（オン）を上書きしない
+    await expect(page.getByTestId("policy-requireMfa")).toBeChecked()
+    expect((await org(page)).policies.values.requireMfa).toBe(true)
   })
 
   test("when the permission cannot be fetched, the reason and a retry are shown", async ({ page }) => {
