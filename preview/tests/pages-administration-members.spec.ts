@@ -371,6 +371,30 @@ test.describe("member management", () => {
     await expect(result.getByRole("button", { name: /再試行/ })).toHaveCount(0)
   })
 
+  test("an unknown retry is checked with the members actually sent, not with the skipped owner", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.bulk-change-role", "rejected"))
+    await row(page, "高橋 健").getByRole("checkbox").check()
+    await row(page, "田中 美咲").getByRole("checkbox").check()
+    await page.getByTestId("members-bulk-role").click()
+    await page.getByTestId("members-bulk-role-rol_hq_viewer").click()
+    await page.getByTestId("members-bulk-confirm").getByRole("button", { name: "2人のロールを変更" }).click()
+    const result = page.getByTestId("members-bulk-result")
+    await expect(result.getByRole("button", { name: /再試行/ })).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_owner"))
+    await expect(row(page, "高橋 健")).toContainText("所有者")
+    // 再試行（田中 美咲だけを送る）の応答が届かない
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.bulk-change-role", "network-after"))
+    await result.getByRole("button", { name: /再試行/ }).click()
+    await expect(result.getByRole("button", { name: "状態を確認" })).toBeVisible()
+    await result.getByRole("button", { name: "状態を確認" }).click()
+    // 照会は送った人（田中 美咲）で行い、完了に移る。送らなかった高橋 健は「所有者は、一括では変更しません」のまま
+    await expect(row(page, "田中 美咲")).toContainText("閲覧者")
+    await expect(result).toContainText("所有者は、一括では変更しません")
+    await expect(result.getByRole("button", { name: "状態を確認" })).toHaveCount(0)
+    expect((await data(page)).members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")?.roleId).toBe("rol_hq_owner")
+  })
+
   test("demoting an owner one by one asks for re-authentication", async ({ page }) => {
     await open(page)
     await page.evaluate(() => {
@@ -656,8 +680,10 @@ test.describe("member management", () => {
     await expect(result).toBeVisible()
     await result.getByRole("button", { name: "状態を確認" }).click()
     await expect(row(page, "田中 美咲")).toContainText("メンバー")
-    // 照会の結果で、不明だった 2 件が完了になる（もう一度送らない）。すべて完了したため、結果の表示は閉じる
+    // 照会の結果で、不明だった 2 件が完了になる（もう一度送らない）。すべて完了したため、結果の表示を閉じ、完了を知らせる
     await expect(result).toBeHidden()
+    await expect(page.getByText("2人のロールをメンバーに変更しました")).toBeVisible()
+    await expect(page.getByTestId("members-search")).toBeFocused()
     expect(await page.evaluate(() => window.__fdReference!.control.requests("members.bulk-change-role").length)).toBe(1)
     const changed = (await data(page)).events.filter((e) => e.type === "member.role-changed" && e.operationId !== "op_seed_role_1")
     expect(changed).toHaveLength(1)

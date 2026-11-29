@@ -400,6 +400,8 @@ function MemberList<P extends string, F extends string, R extends string>({
   // 忘れない（表示した行で、所有者でないと分かった人だけを外す）。スコープが変わると、この画面は作り直される
   const knownOwners = React.useRef(new Set<string>())
   React.useLayoutEffect(() => {
+    // ロールの一覧を取得し直している間（所有者のロールが分からない間）は、記録を変えない
+    if (!rolesReady) return
     for (const r of rows) {
       if (r.kind !== "member") continue
       if (ownerRoleIds.has(r.roleId)) knownOwners.current.add(r.id)
@@ -455,7 +457,14 @@ function MemberList<P extends string, F extends string, R extends string>({
       const target = sentIds.current.get(JSON.stringify(fixed)) ?? fixed
       const results = await actions.checkBulkChangeRole({ memberIds: target, roleId: summary.payload.roleId })
       const unknownIds = new Set(summary.unknown.map((i) => i.id))
-      action.resolveUnknown(results.filter((r) => unknownIds.has(r.id)), { from })
+      const resolved = results.filter((r) => unknownIds.has(r.id))
+      const moved = action.resolveUnknown(resolved, { from })
+      // すべて完了した場合は、結果の表示が閉じる。完了を知らせ、なくなったボタンの代わりに検索欄へフォーカスを移す
+      const allDone = moved > 0 && summary.failed.length === 0 && resolved.length === summary.unknown.length && resolved.every((r) => r.outcome === "succeeded")
+      if (allDone) {
+        operations.notify(`${summary.target.kind === "ids" ? summary.target.ids.length : resolved.length}人のロールを${summary.payload.roleName}に変更しました`)
+        focusAfter(() => searchRef.current)
+      }
     } catch {
       // 照会できなかった：不明のまま残し、知らせる
       operations.announce("alert", "一括の変更の状態を確認できませんでした。時間をおいて、もう一度確認してください。")
@@ -861,9 +870,9 @@ function MemberList<P extends string, F extends string, R extends string>({
               getItemLabel={labelOf}
               onRetryFailed={() => void action.retryFailed()}
               onCheckLatest={() => void checkBulk()}
-              // 照会の間は、失敗した行の再試行も止める（再試行の結果が、照会した結果の表示を置き換えるため）
-              // 照会の間と、一覧を取得し直している間（所有者の判定が古い）は、失敗した行の再試行も止める
-              retrying={running || checkingBulk || locked}
+              // 失敗した行の再試行を止める間：実行中、照会の間（再試行の結果が、照会した結果の表示を置き換えるため）、一覧とロールの一覧が
+              // 最新でない間（所有者の判定が古い）。BulkResultAlert には理由つきで無効にする引数がないため、retrying で止める
+              retrying={running || checkingBulk || locked || !rolesReady}
               onDismiss={() => {
                 action.dismiss()
                 searchRef.current?.focus()
