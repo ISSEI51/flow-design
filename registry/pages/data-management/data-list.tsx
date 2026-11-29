@@ -1065,7 +1065,15 @@ function DataListBody(props: DataListProps) {
               }
             />
           </TableScrollArea>
-          <div onPointerDownCapture={() => void (pagingByUser.current = true)} onKeyDownCapture={() => void (pagingByUser.current = true)} data-testid="data-list-pagination">
+          <div
+            // ページの並びの押下（キーの Enter と Space もクリックになる）と、表示件数の選択の間だけ印を立てる。同じ処理の後に下ろす
+            // （ページを変えない操作の後に印を残さず、後の範囲の外の補正を利用者の移動として扱わない）
+            onClickCapture={() => {
+              pagingByUser.current = true
+              window.setTimeout(() => void (pagingByUser.current = false), 0)
+            }}
+            data-testid="data-list-pagination"
+          >
             <DataTablePagination table={table} pageSizeOptions={pageSizes} disabled={locked} />
           </div>
           {mobile && selection.hasSelection && (

@@ -273,6 +273,13 @@ Registry の既存の Components と Patterns は変更していない。
 | Medium | 認可の確認中（最初の表示、ほかのメンバーの認可の変更）にも簡易の詳細を閉じるため、URL の `open` で開けない | 閲覧の権限がないと確かめた場合（denied）だけ閉じる。検品を追加 |
 | Low | 範囲の外のページの補正でも、フォーカスがページ番号へ移る | ページの並びの利用者の操作（押下、キー、表示件数の選択）の後だけ移す。検品を追加 |
 
+12 回目（対象：`4b234b3..e3bb988` と全体。新しいレビュー担当）：Critical 0、High 0、Medium 0、Low 2。11 回目の Medium 3 件は解消、Low 1 件は一部だけ解消と判定された。
+
+| 重要度 | 指摘 | 対処 |
+| --- | --- | --- |
+| Low | ページの並びの操作の印が、ページを変えない操作（現在のページの押下、Tab での移動）の後に残り、後の範囲の外の補正でフォーカスがページ番号へ移る | 印を、ページの並びのクリック（キーの Enter と Space を含む）の処理の間だけ立てる。検品を追加 |
+| Low（仕様として記録） | ほかのメンバーの認可の変更で、認可の確認中に簡易の詳細が一度閉じ、確認の後に開き直る（フォーカスは Sheet の見出しへ移る） | 確認中は保護された内容を描画しない規則（resolveContentAccess の `whileUnverified: "hide"`）と、URL の `open` を保つことの両方を満たす挙動として受け入れる。確認中も Sheet の枠を残して本文だけを隠す方法は、Integration Review（08）で App Shell と合わせて判断する |
+
 5 回目のレビュー担当の実行で、webkit-mobile の `pages-data-management-forms.spec.ts` の「starts from the minimum」が 1 回失敗した（page-errors の記録は、WebKit の `elementsFromPoint` の座標が有限でない事象）。同じテストを webkit-mobile で 15 回続けて実行し、15 回とも成功した（再現しなかった。原因は特定していない）。
 
 
