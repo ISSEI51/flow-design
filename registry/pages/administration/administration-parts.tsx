@@ -442,8 +442,8 @@ export function ReauthenticateDialog({
 
 // ---------------------------------------------------------------- 操作の結果と、結果が不明の要求
 
-type Unknown = { label: string; snapshot: ScopeSnapshot; target: string | null; targetName: string | null; check: () => Promise<AdminCheckResult<unknown>>; onApplied?: () => void }
-type Notice = { tone: "status" | "alert"; text: string; snapshot: ScopeSnapshot; target: string | null }
+type Unknown = { label: string; snapshot: ScopeSnapshot; target: string | null; targetLabel: string | null; check: () => Promise<AdminCheckResult<unknown>>; onApplied?: () => void }
+type Notice = { tone: "status" | "alert"; text: string; snapshot: ScopeSnapshot; target: string | null; fromCheck: boolean }
 /** 照会の手段がない結果不明（製品の実装が例外を投げた） */
 const noCheck = new Error("照会の手段がありません")
 
@@ -481,12 +481,12 @@ export function useAdminOperations(scopeKey: string) {
   // 描画の中で、現在のスコープの世代の状態だけを使う（前のスコープの結果を表示しない）
   const unknownRaw = unknownState && guard.isCurrent(unknownState.snapshot) ? unknownState : null
   // 知らせの文の操作の名前には、対象の名前を含める（「高橋 健の利用の停止」）。どの対象の結果かを、別の対象の画面でもわかるようにする
-  const unknown = unknownRaw ? { ...unknownRaw, label: unknownRaw.targetName ? `${unknownRaw.targetName}の${unknownRaw.label}` : unknownRaw.label } : null
+  const unknown = unknownRaw ? { ...unknownRaw, label: unknownRaw.targetLabel ?? unknownRaw.label } : null
   const notice = noticeState && guard.isCurrent(noticeState.snapshot) ? noticeState : null
   const busy = busyState && guard.isCurrent(busyState.snapshot) ? busyState.key : null
 
   /** 結果の文。target は操作の対象（簡易の詳細など、対象の画面にだけ示す場合に使う） */
-  const announce = (tone: Notice["tone"], text: string, target: string | null = null) => setNotice({ tone, text, snapshot: guard.capture(), target })
+  const announce = (tone: Notice["tone"], text: string, target: string | null = null, fromCheck = false) => setNotice({ tone, text, snapshot: guard.capture(), target, fromCheck })
   /** 成功の Toast。スコープが変わったら閉じる（この hook を通さずに Toast を出さない） */
   const notify = (text: string) => {
     if (!mounted.current) return
@@ -507,8 +507,12 @@ export function useAdminOperations(scopeKey: string) {
     key: string,
     label: string,
     exec: () => Promise<AdminResult<T>>,
-    /** target、targetName：操作の対象の ID と名前（照会の結果の文を対象の画面にも示し、結果不明の知らせに対象の名前を含めるため） */
-    handlers: { success: (value: T) => string; onSucceeded?: (value: T) => void; onApplied?: () => void; target?: string; targetName?: string } = { success: () => `${label}が完了しました` },
+    /**
+     * target：操作の対象の ID（拒否の文を、その対象の画面にだけ示すため）。
+     * targetLabel：対象を含む操作の名前（「田中 美咲の利用の停止」「田中 美咲を組織から除外する操作」）。結果不明の知らせと照会の結果の文に使い、
+     * 別の対象の画面でも、どの対象の結果かがわかるようにする
+     */
+    handlers: { success: (value: T) => string; onSucceeded?: (value: T) => void; onApplied?: () => void; target?: string; targetLabel?: string } = { success: () => `${label}が完了しました` },
     /** 操作を始めた画面のスコープ（Dialog を開いたときの capture）。現在のスコープと異なれば始めない */
     from?: ScopeSnapshot
   ): Promise<AdminResult<T> | null> => {
@@ -532,7 +536,7 @@ export function useAdminOperations(scopeKey: string) {
         handlers.onSucceeded?.(result.value)
       } else if (result.outcome === "unknown") {
         setNotice(null)
-        setUnknown({ label, snapshot: guard.capture(), target: handlers.target ?? null, targetName: handlers.targetName ?? null, check: result.check as Unknown["check"], onApplied: handlers.onApplied })
+        setUnknown({ label, snapshot: guard.capture(), target: handlers.target ?? null, targetLabel: handlers.targetLabel ?? null, check: result.check as Unknown["check"], onApplied: handlers.onApplied })
       }
       return result
     } finally {
@@ -554,16 +558,17 @@ export function useAdminOperations(scopeKey: string) {
       setUnknown(null)
       setResolved((n) => n + 1)
       if (r.state === "applied") {
-        announce("status", `${target.label}は完了していました。`, target.target)
+        announce("status", `${target.label}は完了していました。`, target.target, true)
         target.onApplied?.()
-      } else if (r.state === "rejected") announce("alert", `${target.label}は行われていませんでした。${r.message}`, target.target)
-      else announce("status", `${target.label}は行われていませんでした。もう一度実行できます。`, target.target)
+      } else if (r.state === "rejected") announce("alert", `${target.label}は行われていませんでした。${r.message}`, target.target, true)
+      else announce("status", `${target.label}は行われていませんでした。もう一度実行できます。`, target.target, true)
     } catch (error) {
       if (!guard.isLatest(ticket)) return
       announce(
         "alert",
-        error === noCheck ? "この操作は、状態を照会できません。ページを読み込み直して、最新の内容で確かめてください。" : "確認できませんでした。時間をおいて、もう一度確認してください。",
-        target.target
+        error === noCheck ? `${target.label}は、状態を照会できません。ページを読み込み直して、最新の内容で確かめてください。` : `${target.label}の状態を確認できませんでした。時間をおいて、もう一度確認してください。`,
+        target.target,
+        true
       )
     } finally {
       if (guard.isLatest(ticket)) setChecking(false)
@@ -580,7 +585,7 @@ export function useAdminOperations(scopeKey: string) {
     busy,
     /** 結果が不明の要求がある間は、次の変更を始めない（理由の文） */
     blockedReason: unknown ? `${unknown.label}の状態を確認するまで、ほかの変更はできません` : null,
-    notice: notice ? { tone: notice.tone, text: notice.text, target: notice.target } : null,
+    notice: notice ? { tone: notice.tone, text: notice.text, target: notice.target, fromCheck: notice.fromCheck } : null,
     announce,
     notify,
     /** 現在のスコープと世代（Dialog や確認の状態に持たせ、描画の中で isCurrent で照合する。A → B → A で前の状態を戻さない） */

@@ -476,7 +476,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         {
           success: () => `${nameOf(c.item)}への招待を取り消しました`,
           target: c.item.id,
-          targetName: nameOf(c.item),
+          targetLabel: `${nameOf(c.item)}への招待の取り消し`,
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -497,7 +497,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         {
           success: () => `${name}を組織から除外しました`,
           target: c.item.id,
-          targetName: nameOf(c.item),
+          targetLabel: `${name}を組織から除外する操作`,
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -517,7 +517,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       {
         success: () => (c.kind === "deactivate" ? `${name}の利用を停止しました` : `${name}の利用を再開しました`),
         target: c.item.id,
-        targetName: name,
+        targetLabel: `${name}の${label}`,
         onSucceeded: () => {
           afterChange()
           // 押したボタンは、反対の操作のボタンに入れ替わる。入れ替わった後のボタンへフォーカスを移す
@@ -562,7 +562,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       .run(`resend:${item.id}`, "招待の送り直し", () => actions.resendInvitation({ invitationId: item.id, expectedVersion: item.version }), {
         success: () => `${item.email}に招待を送り直しました`,
         target: item.id,
-        targetName: item.email,
+        targetLabel: `${item.email}への招待の送り直し`,
         onSucceeded: afterChange,
         onApplied: afterChange,
       })
@@ -928,7 +928,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                 {
                   success: () => `${roleTarget.name}のロールを${role.name}に変更しました`,
                   target: roleTarget.id,
-                  targetName: roleTarget.name,
+                  targetLabel: `${roleTarget.name}のロールの変更`,
                   onSucceeded: () => {
                     setRoleChange(null)
                     afterChange()
@@ -1292,6 +1292,18 @@ function MemberDetailSheet({
   onOpenRole?: (roleId: string) => void
   idPrefix: string
 }) {
+  // Sheet の中に示す結果の文：照会の結果（対象の名前を含むため、どの Sheet にも示す）と、この対象への拒否の文
+  const n = operations.notice
+  const sheetNotice = n && item && (n.fromCheck || (n.tone === "alert" && n.target === item.id)) ? n : null
+  const sheetNoticeRef = React.useRef<HTMLParagraphElement>(null)
+  // 「状態を確認」は、照会が確定すると描画されなくなる。フォーカスを、Sheet の中の結果の文へ移す（利用者が移した場合は奪わない）
+  const checkFromSheet = async () => {
+    await operations.check()
+    requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (!active || active === document.body || !document.contains(active)) sheetNoticeRef.current?.focus()
+    })
+  }
   const blocked = manageReason !== null || locked || busy
   const self = item?.kind === "member" && item.isSelf
   const lastOwner = item?.kind === "member" && impact?.isLastOwner === true
@@ -1318,21 +1330,22 @@ function MemberDetailSheet({
               <SheetDescription className="[overflow-wrap:anywhere]">{item.kind === "member" ? item.email : item.status === "invited" ? "招待中のメールアドレス" : "期限が切れた招待"}</SheetDescription>
             </SheetHeader>
             <SheetBody className="flex flex-col gap-8">
-              {(operations.unknown || (operations.notice?.tone === "alert" && operations.notice.target === item.id)) && (
+              {(operations.unknown || (sheetNotice !== null)) && (
                 <div className="flex flex-col gap-3" data-testid={`${idPrefix}-sheet-status`}>
                   {operations.unknown && (
                     <Alert variant="warning">
                       <AlertTitle className="[word-break:auto-phrase]">{operations.unknown.label}が完了したかを確認できていません</AlertTitle>
                       <AlertAction>
-                        <Button size="sm" variant="secondary" onClick={() => void operations.check()} loading={operations.checking}>
+                        <Button size="sm" variant="secondary" onClick={() => void checkFromSheet()} loading={operations.checking}>
                           状態を確認
                         </Button>
                       </AlertAction>
                     </Alert>
                   )}
-                  {operations.notice?.tone === "alert" && operations.notice.target === item.id && (
-                    <p className="text-ui text-destructive [word-break:auto-phrase]" aria-hidden="true">
-                      {operations.notice.text}
+                  {sheetNotice && (
+                    // 読み上げは一覧の上の Live Region が行う。ここは見た目の表示と、照会の後のフォーカスの移動先
+                    <p ref={sheetNoticeRef} tabIndex={-1} className={cn("text-ui outline-none [word-break:auto-phrase]", sheetNotice.tone === "alert" && "text-destructive")} data-testid={`${idPrefix}-sheet-notice`}>
+                      {sheetNotice.text}
                     </p>
                   )}
                 </div>

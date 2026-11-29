@@ -461,7 +461,26 @@ test.describe("member management", () => {
     await expect(page.getByTestId("members-sheet-reason")).toContainText("田中 美咲の利用の停止の状態を確認するまで")
     await status.getByRole("button", { name: "状態を確認" }).click()
     await expect(page.getByTestId("members-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
+    // 照会を押した Sheet の中にも結果を示し、なくなったボタンの代わりに、結果の文へフォーカスを移す
+    await expect(page.getByTestId("members-sheet-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
+    await expect(page.getByTestId("members-sheet-notice")).toBeFocused()
     await expect(page.getByTestId("members-sheet-deactivate")).not.toHaveAttribute("aria-disabled", "true")
+  })
+
+  test("a failed check from another member's sheet is shown in that sheet", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.remove", "network-after"))
+    await row(page, "小林 直樹").getByRole("button", { name: "小林 直樹の操作" }).click()
+    await page.getByRole("menuitem", { name: "組織から除外" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "組織から除外" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
+    await expect(page.getByTestId("members-unknown")).toContainText("小林 直樹を組織から除外する操作が完了したかを確認できていません")
+    await page.evaluate(() => window.__fdReference!.control.failNext("operations.status", "network-before"))
+    await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
+    await expect(page.getByTestId("members-sheet-notice")).toHaveText("小林 直樹を組織から除外する操作の状態を確認できませんでした。時間をおいて、もう一度確認してください。")
+    // 照会できなかったため、結果が不明のまま（もう一度照会できる）
+    await expect(page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" })).toBeVisible()
   })
 
   test("offline blocks changes with a reason", async ({ page, context }) => {
