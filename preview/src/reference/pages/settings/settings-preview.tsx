@@ -48,9 +48,8 @@ export const ProfileSettingsPreview = () => <SettingsPreview base="pages-profile
 export const OrganizationSettingsPreview = () => <SettingsPreview base="pages-organization-settings" initial={destination("settings.organization")} />
 export const NotificationSettingsPreview = () => <SettingsPreview base="pages-notification-settings" initial={destination("settings.notifications")} />
 
-/** 結果が不明のパスワードの変更（照会の前の operationId と内容）。メモリの中だけに持つ（ストレージ、URL に残さない） */
 /**
- * パスワードの変更の最後の試み（利用者ごと）。画面より長く残し、作り直した画面の照会に使う。
+ * パスワードの変更の最後の試み（利用者ごと）。画面より長く残し、作り直した画面の照会に使う。メモリの中だけに持つ（ストレージ、URL に残さない）。
  * inFlight：送って、まだ応答（成功、拒否、例外）を受け取っていない。answered：応答を受け取った（結果が確定した）。
  * notSent：再認証に失敗し、変更を送っていない。notFound：応答が届かず、照会で「届いていない」と確かめた（同じ内容なら同じ operationId で送り直せる）
  */
@@ -125,7 +124,7 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         // 作り直した画面が、この変更を知らずに新しい変更を受け付けないため）。
         // 同じ operationId を使うのは、前の変更が「届いていない」と確かめられ、内容が同じ場合だけ（共通の基盤の 6 章）
         const previous = pending.attempt
-        const reuse = previous !== null && !previous.answered && !previous.notSent && previous.newPassword === newPassword
+        const reuse = previous !== null && previous.notFound && !previous.answered && !previous.notSent && previous.newPassword === newPassword
         const operationId = reuse ? previous.operationId : createOperationId()
         pending.seq += 1
         const attempt: PasswordAttempt = { seq: pending.seq, operationId, newPassword, inFlight: true, answered: false, notSent: false, notFound: false }
