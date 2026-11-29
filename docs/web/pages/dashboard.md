@@ -107,7 +107,7 @@ npx playwright test -c preview/playwright.config.ts tests/pages-dashboard   # �
 | `pages-dashboard-operational.spec.ts` | 17 | 対応が必要な事項の順、業務とジョブの件数の区別、目標と経過と仮定、接続の未確認と切断、確認できない間の操作の停止、システムの処理の状況を取得できない場合、部分的な障害、結果が不明のジョブの状態の確認（自動の更新を止めて確かめる）、保留中の新着の処理が結果不明になった場合、新しい処理の保留とキャンセルの要求（結果が不明の後の送り直しを含む）、新しい申込の保留とフォーカスとスクロール、承認と結果へのフォーカス、結果不明の照会、却下の確認（やめた場合は却下のボタンへ、確定した場合は結果へフォーカス）、届かなかった却下の確認と再度の却下、最後の事項の解消の後のフォーカス、目標 0 と未設定と再取得の失敗、閲覧者、A → B → A（途中の状態を含む）と jobId、新着の処理で表示中の項目の位置が動かないこと、一覧（新しい順の 50 件）の外の処理の確認と更新と取得の失敗、320px、スクリーンショット |
 | `pages-dashboard-ssr.spec.ts` | 2 | サーバーでの描画（window なし、決定的）、Hydration の不一致なし（Strategic の読み込み中と取得済み、Operational の読み込み中と取得済み） |
 
-すべての検品は `@webkit` を付け、Chromium（desktop、mobile）と WebKit（webkit、webkit-mobile）で実行する。独立レビューの 3 回目の対処の後の実行の結果（4 project）：このグループの 136 件（34 件 × 4）と `pages-foundation-registry.spec.ts` の 4 件（desktop）が成功、失敗 0。skip 4 件は `pages-foundation-registry.spec.ts` の desktop 以外の project（既存の規則）。同じ結果を 2 回続けて確かめた。Select の選択肢は、キーボードで選ぶ（WebKit の座標が NaN のポインターのイベントで選択肢の一覧が閉じ、検品が不安定になったため。独立レビュー C の 2 回目の M5）。WebKit では、既知の環境の事象（座標が NaN のポインターのイベント。page-errors.ts の environment）が記録されることがある（検品の失敗にしない区分）。
+すべての検品は `@webkit` を付け、Chromium（desktop、mobile）と WebKit（webkit、webkit-mobile）で実行する。独立レビューの 6 回目の対処の後の実行の結果（4 project）：このグループの 136 件（34 件 × 4）と `pages-foundation-registry.spec.ts` の 4 件（desktop）が成功、失敗 0。skip 4 件は `pages-foundation-registry.spec.ts` の desktop 以外の project（既存の規則）。同じ結果を 2 回続けて確かめた。Select の選択肢は、キーボードで選ぶ（WebKit の座標が NaN のポインターのイベントで選択肢の一覧が閉じ、検品が不安定になったため。独立レビュー C の 2 回目の M5）。WebKit では、既知の環境の事象（座標が NaN のポインターのイベント。page-errors.ts の environment）が記録されることがある（検品の失敗にしない区分）。
 
 ### スクリーンショット
 
