@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { CircleAlert, LoaderCircle, TriangleAlert } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
@@ -135,7 +136,8 @@ export function NotificationMatrix({
                       aria-label={itemLabel}
                       aria-describedby={state.lockReason ? `${baseId}-${key}-lock` : undefined}
                       data-testid={`${testId}-switch-${key}`}
-                      className="data-readonly:cursor-not-allowed data-readonly:opacity-50"
+                      // 固定の値（オン）を、オフと同じ灰色に見せない。変えられないことは、カーソルと行の理由の文で示す
+                      className="data-readonly:cursor-not-allowed"
                       onCheckedChange={(value) => {
                         if (state.lockReason || state.readOnly) return
                         onToggle(key, value, `${itemLabel}の設定`)
@@ -158,10 +160,13 @@ export function NotificationMatrix({
 function CellStatus({ label, status, onVerify, testId }: { label: string; status: SettingSaveState; onVerify?: () => void; testId: string }) {
   const definite = status.state === "failed" || status.state === "invalid"
   const text = status.state === "verifying" ? `${label}は、保存されたかを確認しています…` : "message" in status ? `${label}は、${status.message}` : ""
+  // 状態を文字とアイコンで示す（SettingSaveStatus と同じ）
+  const Icon = status.state === "verifying" ? LoaderCircle : definite ? CircleAlert : TriangleAlert
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-      <p data-testid={testId} data-state={status.state} className={cn("text-caption [word-break:auto-phrase]", definite ? "text-destructive" : status.state === "verifying" ? "text-muted-foreground" : "text-warning")}>
-        {text}
+      <p data-testid={testId} data-state={status.state} className={cn("flex items-start gap-2 text-caption [word-break:auto-phrase]", definite ? "text-destructive" : status.state === "verifying" ? "text-muted-foreground" : "text-warning")}>
+        <Icon aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", status.state === "verifying" && "motion-safe:animate-spin")} />
+        <span>{text}</span>
       </p>
       {(status.state === "unknown" || status.state === "conflict") && onVerify && (
         <Button variant="outline" size="sm" onClick={onVerify} aria-label={`${label}が保存されたかを確認`} data-testid={`${testId}-verify`}>

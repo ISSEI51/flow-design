@@ -13,7 +13,7 @@ import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle }
 import { PageLayout } from "@/patterns/page-layout"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
 import { toSettingSearchGroups, type SettingSearchEntry, type SettingSearchItem } from "@/patterns/setting-resolve"
-import type { SettingSaveState, SubmitOutcome } from "@/patterns/setting-save"
+import { VersionedValue, type MaybeVersioned, type SettingSaveState, type SettingVersion, type SubmitOutcome } from "@/patterns/setting-save"
 import { SettingSaveStatus } from "@/patterns/setting-status"
 import { SettingsBackLink, SettingsLayout, SettingsNav, type SettingsNavGroup } from "@/patterns/settings-layout"
 import { useUnsavedChanges } from "@/patterns/unsaved-changes"
@@ -238,8 +238,9 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
                   <SectionDescription data-testid="settings-scope">{scopeText}</SectionDescription>
                 </SectionHeading>
               </SectionHeader>
+              {/* 対象の文に続けて示す（権限の変更、変更できない理由） */}
+              {notice && <div className="mt-2">{notice}</div>}
             </div>
-            {notice}
             {children}
           </Section>
         </SettingsLayout>
@@ -438,4 +439,68 @@ export function statusSentence(label: string, status: SettingSaveState) {
   if (status.state === "saved") return `${label}を保存しました`
   if (status.state === "verifying") return `${label}は、保存されたかを確認しています`
   return "message" in status ? `${label}は、${status.message}` : ""
+}
+
+// ---------------------------------------------------------------- 項目と選択肢
+
+/** 単一の選択の設定の 1 項目。項目と選択肢は製品のデータ */
+export type PreferenceItem = {
+  key: string
+  label: string
+  description?: string
+  options: readonly { value: string; label: string }[]
+}
+
+/** 時刻の選択肢（30 分ごと、"HH:MM"） */
+export const halfHourTimes = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`)
+
+/** 選択肢に、現在の値（選択肢にない値）を加える */
+export const withCurrentTime = (options: readonly string[], current: string) => (options.includes(current) ? [...options] : [...options, current].sort())
+
+// ---------------------------------------------------------------- 取得し直した値の反映
+
+type InstantLike = {
+  replace: (values: Record<string, never>, versions?: Record<string, SettingVersion>) => boolean
+  statusOf: (key: string) => SettingSaveState
+}
+
+/**
+ * 即時保存の項目に、取得し直した値（ほかの場所の変更、組織の標準やポリシーの変更の後の取得）を反映する。
+ * useInstantSettings は、スコープが変わったときだけ values を読む。同じスコープの取得し直しは replace で反映する（Settings の Pattern）。
+ * 古い取得の値で新しい値を上書きしないよう、版が、この画面で確認できた版（取得と保存の応答）より新しい項目だけを反映する
+ * （版は数値で増えることを前提にする。数値でない版の項目は反映しない）。
+ * 保存中、確認中、結果が不明、競合の項目は反映しない（利用者が「保存されたかを確認」で確かめる。自動では取得し直さない）。
+ * 戻り値の track は、save の応答（withVersion）の版を記録する関数。save を包んで使う。
+ */
+export function useFetchedSettingsSync(s: InstantLike, values: Record<string, unknown>, versions: Record<string, SettingVersion>) {
+  const seen = React.useRef<Record<string, number> | null>(null)
+  if (seen.current === null) {
+    // 最初の描画の版（hook の初期値と同じ）。描画の中で 1 回だけ作り、以後は効果と応答の中で更新する
+    seen.current = Object.fromEntries(Object.entries(versions).filter(([, v]) => typeof v === "number")) as Record<string, number>
+  }
+  const latest = React.useRef(s)
+  React.useLayoutEffect(() => {
+    latest.current = s
+  })
+  React.useEffect(() => {
+    const known = seen.current!
+    const next: Record<string, unknown> = {}
+    const nextVersions: Record<string, SettingVersion> = {}
+    for (const [key, version] of Object.entries(versions)) {
+      if (typeof version !== "number" || version <= (known[key] ?? -Infinity)) continue
+      const state = latest.current.statusOf(key).state
+      if (state === "saving" || state === "verifying" || state === "unknown" || state === "conflict") continue
+      next[key] = values[key]
+      nextVersions[key] = version
+    }
+    if (Object.keys(next).length === 0) return
+    if (latest.current.replace(next as Record<string, never>, nextVersions)) Object.assign(known, nextVersions)
+  }, [values, versions])
+  return React.useCallback(<T,>(key: string, result: MaybeVersioned<T>): MaybeVersioned<T> => {
+    if (result instanceof VersionedValue && typeof result.version === "number") {
+      const known = seen.current!
+      known[key] = Math.max(known[key] ?? -Infinity, result.version)
+    }
+    return result
+  }, [])
 }

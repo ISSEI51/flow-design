@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useRef } from "react"
+import { useCallback, useMemo } from "react"
 
 import { NotificationSettings, type NotificationSettingsRecord } from "@/pages/settings/notification-settings"
 import { OrganizationSettings, type OrganizationRecord, type PolicyItem } from "@/pages/settings/organization-settings"
-import { ProfileSettings, type PasswordChange, type PreferenceItem } from "@/pages/settings/profile-settings"
+import { ProfileSettings, type PasswordChange, type PreferenceItem, type PreferenceRecord } from "@/pages/settings/profile-settings"
 import { partialSaveResult, withVersion, type MaybeVersioned } from "@/patterns/setting-save"
 
 import {
@@ -21,6 +21,7 @@ import {
   type NotificationSettings as NotificationSettingsData,
   type NotificationSettingKey,
   type OrganizationSettings as OrganizationSettingsData,
+  type PreferenceState,
   type ReferenceDestination,
   type RequestScope,
   type UserPreferences,
@@ -46,6 +47,24 @@ function SettingsPreview({ base, initial }: { base: string; initial: ReferenceDe
 export const ProfileSettingsPreview = () => <SettingsPreview base="pages-profile-settings" initial={destination("settings.profile")} />
 export const OrganizationSettingsPreview = () => <SettingsPreview base="pages-organization-settings" initial={destination("settings.organization")} />
 export const NotificationSettingsPreview = () => <SettingsPreview base="pages-notification-settings" initial={destination("settings.notifications")} />
+
+/** 結果が不明のパスワードの変更（照会の前の operationId と内容）。メモリの中だけに持つ（ストレージ、URL に残さない） */
+const pendingPasswords = new WeakMap<object, Map<string, { current: { operationId: string; newPassword: string } | null }>>()
+function pendingPasswordChange(backend: object, userId: string) {
+  let byUser = pendingPasswords.get(backend)
+  if (!byUser) pendingPasswords.set(backend, (byUser = new Map()))
+  let record = byUser.get(userId)
+  if (!record) byUser.set(userId, (record = { current: null }))
+  return record
+}
+
+/** 個人の表示の設定（基盤の型）を、Page の値の形（項目ごとの文字列と版）にする */
+function toPreferenceRecord(p: PreferenceState): PreferenceRecord {
+  return {
+    values: Object.fromEntries(Object.entries(p.values).map(([k, v]) => [k, String(v)])),
+    versions: { ...p.versions },
+  }
+}
 
 const workspaceNameOf = (context: ReferencePageContext, scope: RequestScope) => context.session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
 
@@ -80,13 +99,16 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
   const preferences = useSettingsData({
     scope,
     dataScope: `preferences:${userId}`,
-    fetcher: (signal) => settings.getPreferences({ userId }, { signal }),
+    fetcher: (signal) => settings.getPreferences({ userId }, { signal }).then(toPreferenceRecord),
   })
 
-  // パスワードの変更：結果が不明の要求の operationId と、送った内容を、照会するまで保持する（照会の後に別の内容を送る場合は、新しい ID）
-  const pending = useRef<{ operationId: string; newPassword: string } | null>(null)
+  // パスワードの変更：結果が不明の要求の operationId と、送った内容を、照会するまで保持する（照会の後に別の内容を送る場合は、新しい ID）。
+  // 画面より長く残す（ほかのカテゴリへ移って戻った場合も、照会の前に新しい変更を送らせない）。利用者ごと、バックエンドのインスタンスごとに持つ
+  const pending = pendingPasswordChange(backend, userId)
   const password: PasswordChange = useMemo(
     () => ({
+      description: "変更すると、セキュリティの通知が届きます。",
+      pending: pending.current !== null,
       requirements: passwordPolicy,
       change: async ({ currentPassword, newPassword }) => {
         // 重要な操作の前に、本人であることを確かめる（セッションは変わらない）。届かなかった場合は、変更を送っていない
@@ -131,7 +153,8 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         }
       },
     }),
-    [backend, userId]
+    // pending は、利用者とバックエンドごとに同じ記録（pendingPasswordChange）である
+    [backend, userId, pending]
   )
 
   return (
@@ -139,6 +162,8 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
       navigation={navigation}
       context={`${session?.name ?? ""}・${workspaceName}`}
       userName={session?.name ?? ""}
+      scopeNote="すべての組織で共通です"
+      emailDescription="ログインと、メールでの通知に使います。"
       scopeKey={userId}
       profile={profile.load}
       saveProfile={async (values, { ifMatch }) => {
@@ -151,7 +176,7 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
       }}
       nameMaxLength={50}
       preferenceItems={preferenceItems}
-      preferences={preferences.load as never}
+      preferences={preferences.load}
       savePreference={async (key, value, { ifMatch }) => {
         const result = unwrap(
           await settings.setPreference({ userId, key: key as keyof UserPreferences, value: value as never, ifMatch: ifMatch === undefined ? undefined : Number(ifMatch) }, { operationId: createOperationId() })
@@ -191,7 +216,16 @@ const policyItems: PolicyItem[] = [
       confirmLabel: "必須にする",
     },
   },
-  { key: "enforceSecurityEmail", label: "セキュリティの通知をメールで必ず送る", description: "メンバーは、セキュリティの通知のメールを個人の設定で止められなくなります。" },
+  {
+    key: "enforceSecurityEmail",
+    label: "セキュリティの通知をメールで必ず送る",
+    description: "メンバーは、セキュリティの通知のメールを個人の設定で止められなくなります。",
+    enableConfirm: {
+      title: "セキュリティの通知のメールを必須にしますか？",
+      description: "すべてのメンバーに、セキュリティの通知がメールでも届くようになります。メンバーが個人の設定でメールを止めていても、使われなくなります（個人の設定は残ります）。",
+      confirmLabel: "必須にする",
+    },
+  },
 ]
 const notificationTypeItems = notificationTypes.map((id) => ({ id, label: notificationTypeLabels[id] }))
 const notificationChannelItems = notificationChannels.map((id) => ({ id, label: notificationChannelLabels[id] }))
@@ -281,6 +315,12 @@ function OrganizationScreen(context: ReferencePageContext<"settings.organization
         return withVersion(o.notificationDefaults.values[key] ?? null, o.notificationDefaults.versions[key] ?? 0)
       }}
       onPermissionDenied={access.reload}
+      onRetryAccess={access.reload}
+      descriptions={{
+        basics: "タイムゾーン、週の始まり、会計年度は、ダッシュボードと分析の期間の区切りに使います。変更すると、集計の期間が変わります。",
+        timeZone: "集計の日付の区切りと、通知を控える時間の判定に使います。",
+        businessHours: "その日の業務の進み具合（処理した件数と、経過した業務時間の割合）の計算に使います。",
+      }}
       describeError={describeReferenceError}
     />
   )
@@ -379,6 +419,13 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
         return withVersion({ digest: n.digest === "daily", quietHours: n.quietHours }, n.scheduleVersion)
       }}
       devicePermission="default"
+      scheduleText={{
+        digestLabel: "メールを 1 日 1 回にまとめて受け取る",
+        digestNote: "まとめるのはメールの通知だけです。セキュリティの通知は、まとめずにすぐ送ります。",
+        quietLabel: "メールとプッシュ通知を控える時間を決める",
+        quietEffect: "メールとプッシュ通知を送りません。",
+        quietNote: "アプリ内の通知と、セキュリティの通知は、この時間も届きます。",
+      }}
       deliveryNote={<MockNote>検証用の表示：この画面の設定は模擬の処理です。メールとプッシュ通知は送信しません。端末の通知の許可も求めません。</MockNote>}
       describeError={describeReferenceError}
     />

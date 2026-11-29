@@ -31,7 +31,9 @@
 | --- | --- |
 | `navigation`、`context`、`workspaceName` | 枠と対象の文 |
 | `scopeKey` | 保存の単位のスコープ（利用者と組織）。認可の版を含めない |
-| `access?`、`viewPermissions`、`editPermissions` | 権限の状態（`useAccess`）と、閲覧と変更に必要な権限。`access` を渡さない場合は、変更できるとして扱う |
+| `access`、`viewPermissions`、`editPermissions` | 権限の状態（`useAccess`。必須）と、閲覧と変更に必要な権限 |
+| `onRetryAccess?` | 権限を取得できなかった場合に、もう一度取得する（`useAccess` の `reload`） |
+| `descriptions?` | 組織の情報、タイムゾーン、業務時間の用途の文（製品が決める） |
 | `organization` | `SettingsLoad<OrganizationRecord>`（`basics`、`version`、`standards`、`policies`、`notificationDefaults`、`productNotificationDefaults`） |
 | `timeZoneOptions`、`standardItems`、`policyItems` | 選択肢と項目（製品のデータ）。`policyItems` の `enableConfirm` は、オンにする前の確認の文 |
 | `notificationTypes`、`notificationChannels`、`mandatoryNotifications`、`policyNotificationLocks` | 通知の受け取り方の標準の表と、固定（製品の必須、ポリシーがオンの間の固定） |
@@ -44,13 +46,15 @@
 | 状態 | 表示 |
 | --- | --- |
 | 閲覧の権限がない | `AccessState`（「組織の設定を閲覧する権限がありません」）。値を取得しない（プレビュー） |
-| 最新の権限の確認中（読み込み、再確認、再確認の失敗） | 「最新の権限を確認しています。確認できるまで、内容を表示しません。」。内容は `hidden` と `inert` にし、入力中のフォームは残す（アンマウントしない）。保存を送らない |
+| 最新の権限の確認中（読み込み、再確認、再確認の失敗） | 「最新の権限を確認しています。確認できるまで、内容を表示しません。」。内容は `hidden` と `inert` にし、入力中のフォームは残す（アンマウントしない）。保存を送らない。内容の中にフォーカスがあった場合は、この文へ移し、確認の後に元の項目へ戻す。開いていたポリシーの確認の Dialog は閉じる |
+| 権限を取得できなかった | 理由と「もう一度確認」（`onRetryAccess`）。読み込み中の表示のままにしない |
 | 閲覧だけ | 「組織の設定を変更する権限がありません。…」を内容の先頭に 1 回。値を文字で示す。ポリシーを示さない |
-| 編集中に変更の権限を失った | 閲覧だけに変わり、「あなたのロールが変更されたため、…保存していない変更は反映されていません。」（Alert、warning） |
+| 編集中に変更の権限を失った | 閲覧だけに変わり、「あなたのロールが変更されたため、…保存していない変更は反映されていません。」（Alert、warning、`role="alert"`）。入力欄にあったフォーカスは、この Alert へ移す |
+| ほかの場所の変更 | 取得し直した値を、保存中でない即時保存の項目に反映する（`useFetchedSettingsSync`）。組織の情報のフォームの入力は変えない |
 | 保存が権限不足で拒否された | 保存の状態に権限の文（warning）。製品が権限を取り直す |
 | 保存の直前に、最新の権限で許可されない | 送らずに、確定した失敗として理由を示す（即時保存は元の値へ戻す） |
 | 業務時間の開始が終了より後、名前が空 | 入力欄の下に理由。保存を押すと理由を示し、送らない |
-| ポリシーを強める | Alert Dialog（初期フォーカスはキャンセル。確定のボタンは Primary）。キャンセルでは送らない |
+| ポリシーを強める | Alert Dialog（初期フォーカスはキャンセル。確定のボタンは Primary）。キャンセルでは送らない。`enableConfirm` を渡した項目だけ |
 | ポリシーで固定された通知の標準 | 表の行に理由。操作は `readOnly` |
 
 ## レスポンシブとアクセシビリティ

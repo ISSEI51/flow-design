@@ -148,7 +148,8 @@ export function useSettingsNavigation(context: ReferencePageContext, scope: Requ
   const recordScope = referenceScopeKey(scope)
   const href = (category: SettingsCategory) => router.href(destination(categoryRoutes[category]))
   const orgView = can(access, "settings.org.view")
-  const orgEdit = can(access, "settings.org.edit")
+  // 機密の設定（セキュリティのポリシー）の検索の候補は、最新の権限を確認できている間だけ示す（権限を下げた直後の再確認中に残さない）
+  const orgEdit = access.status === "ready" && access.verified && can(access, "settings.org.edit")
   const groups = [
     {
       id: "personal",

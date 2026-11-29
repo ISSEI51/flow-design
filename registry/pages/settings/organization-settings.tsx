@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -24,9 +25,12 @@ import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveCont
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
 
 import { NotificationMatrix, notificationItemLabel, notificationKey, type NotificationChannelItem, type NotificationTypeItem } from "./notification-matrix"
-import type { PreferenceItem } from "./profile-settings"
 import {
   allowedNow,
+  halfHourTimes,
+  useFetchedSettingsSync,
+  withCurrentTime,
+  type PreferenceItem,
   contentAccess,
   pendingAccessTexts,
   SettingsFormFooter,
@@ -93,8 +97,12 @@ export type OrganizationSettingsProps = {
   workspaceName: string
   /** 保存の単位のスコープ（利用者と組織）。権限の版は含めない（権限の変更だけで、入力を失わない） */
   scopeKey: string
-  /** 権限の取得の状態（useAccess）。渡さない場合は、viewable と editable を確認済みとして扱う */
-  access?: SettingsAccess
+  /** 権限の取得の状態（useAccess）。閲覧と変更の判断、操作の直前の判断に使う */
+  access: SettingsAccess
+  /** 権限を取得できなかった場合に、もう一度取得する（useAccess の reload） */
+  onRetryAccess?: () => void
+  /** 組織の情報、タイムゾーン、業務時間の補足（何に使われるか。製品が決める） */
+  descriptions?: { basics?: string; timeZone?: string; businessHours?: string }
   /** 閲覧と変更に必要な権限（製品のデータ） */
   viewPermissions: readonly string[]
   editPermissions: readonly string[]
@@ -124,7 +132,6 @@ export type OrganizationSettingsProps = {
 const noEditReason = "組織の設定を変更する権限がありません。変更が必要な場合は、管理者に依頼してください。"
 const weekdayLabels = ["日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"]
 const monthLabels = Array.from({ length: 12 }, (_, i) => `${i + 1}月`)
-const hourOptions = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`)
 
 /** 操作の直前に最新の権限を確かめる。許可されない場合は送らずに、確定した失敗として扱う（処理されていない） */
 class NotSentError extends Error {
@@ -144,7 +151,8 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
     setSettled({ scope: props.scopeKey, editable: content.mode === "edit" })
   }
   const editable = content.mode === "pending" && settled.scope === props.scopeKey ? settled.editable : content.mode === "edit"
-  const unresolved = access ? unresolvedAccess(access) : null
+  const unresolved = unresolvedAccess(access)
+  const pending = content.mode === "pending" ? content.status : null
 
   // 権限を失ったことを、閲覧だけの表示に変わった後も示す（入力していた内容は保存されていない）。同じスコープの中の変化だけを示す
   const [lost, setLost] = React.useState<string | null>(null)
@@ -158,6 +166,37 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
     previous.current = { scope: props.scopeKey, editable }
   }, [props.scopeKey, editable, content.mode])
 
+  // 内容を隠す間（最新の権限の確認中）のフォーカス。内容の中にフォーカスがあった場合は、確認中の文へ移し、
+  // 確認が終わって同じ項目が表示されていれば、その項目へ戻す（利用者が操作していない出来事で、入力の位置を失わせない）
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const pendingRef = React.useRef<HTMLParagraphElement>(null)
+  const lostRef = React.useRef<HTMLDivElement>(null)
+  const restoreTo = React.useRef<string | null>(null)
+  const hiding = pending !== null && organization.status === "ready"
+  React.useLayoutEffect(() => {
+    if (!hiding) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && contentRef.current?.contains(active)) {
+      restoreTo.current = active.closest("[data-setting-id]")?.getAttribute("data-setting-id") ?? null
+      pendingRef.current?.focus({ preventScroll: true })
+    }
+  }, [hiding])
+  React.useEffect(() => {
+    if (hiding || !restoreTo.current) return
+    const id = restoreTo.current
+    restoreTo.current = null
+    // 権限の知らせの表示（lost）が描画された後に判断する
+    const frame = window.requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (active && active !== document.body && active !== pendingRef.current) return
+      const row = contentRef.current?.querySelector(`[data-setting-id="${CSS.escape(id)}"]`)
+      const target = row?.matches("input, button, [role=switch], [role=combobox]") ? row : row?.querySelector<HTMLElement>("input:not([type=hidden]), button, [role=switch], [role=combobox]")
+      if (target instanceof HTMLElement && target.getClientRects().length > 0) target.focus({ preventScroll: true })
+      else lostRef.current?.focus({ preventScroll: true })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [hiding])
+
   let body: React.ReactNode
   if (content.mode === "hidden") {
     body = (
@@ -169,19 +208,39 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
         data-testid="organization-forbidden"
       />
     )
+  } else if (organization.status !== "ready" && (pending === "error" || pending === "stale")) {
+    // 権限を取得できなかった：内容を取得しないため、読み込み中のままにせず、理由ともう一度取得する操作を示す
+    body = (
+      <div className="flex flex-col items-start gap-3">
+        <p role="status" className="text-ui text-muted-foreground" data-testid="organization-pending">
+          {pendingAccessTexts[pending]}
+        </p>
+        {props.onRetryAccess && (
+          <Button variant="outline" onClick={props.onRetryAccess} data-testid="organization-retry-access">
+            もう一度確認
+          </Button>
+        )}
+      </div>
+    )
   } else if (organization.status !== "ready") {
     body = <SettingsLoadState load={organization} title="組織の設定" rows={5} />
   } else {
-    const pending = content.mode === "pending" ? content.status : null
     body = (
       <>
         {pending && (
-          <p role="status" className="text-ui text-muted-foreground" data-testid="organization-pending">
-            {pendingAccessTexts[pending]}
-          </p>
+          <div className="flex flex-col items-start gap-3">
+            <p ref={pendingRef} tabIndex={-1} role="status" className="text-ui text-muted-foreground outline-none" data-testid="organization-pending">
+              {pendingAccessTexts[pending]}
+            </p>
+            {(pending === "error" || pending === "stale") && props.onRetryAccess && (
+              <Button variant="outline" onClick={props.onRetryAccess} data-testid="organization-retry-access">
+                もう一度確認
+              </Button>
+            )}
+          </div>
         )}
         {/* 最新の権限を確認していない間は、保護された値を表示しない。入力中の内容を残すため、アンマウントせず、表示と操作の対象から外す */}
-        <div className="flex flex-col gap-12" hidden={pending !== null} inert={pending !== null} data-testid="organization-content">
+        <div ref={contentRef} className="flex flex-col gap-12" hidden={pending !== null} inert={pending !== null} data-testid="organization-content">
           <OrganizationContent key={props.scopeKey} {...props} record={organization.value} editable={editable} unresolved={unresolved} />
         </div>
       </>
@@ -196,10 +255,18 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
       context={context}
       scopeText={`対象：${workspaceName}（組織の設定。すべてのメンバーに適用されます）`}
       notice={
-        lost && (
-          <Alert variant="warning" data-testid="organization-lost">
+        lost ? (
+          // 権限の変更は、利用者の操作と関係なく起きるため、読み上げる（フォームが閲覧だけに変わり、フォーカスがなくなる場合は、ここへ移す）
+          <Alert ref={lostRef} tabIndex={-1} variant="warning" role="alert" className="outline-none" data-testid="organization-lost">
             <AlertDescription>{lost}</AlertDescription>
           </Alert>
+        ) : (
+          content.mode === "read-only" && (
+            // 変更できない理由は、対象の文の直後に 1 回だけ示す（項目ごとに繰り返さない）
+            <p className="text-ui text-muted-foreground" data-testid="basics-readonly-reason">
+              {noEditReason}
+            </p>
+          )
         )
       }
       data-testid="organization-settings"
@@ -214,12 +281,6 @@ type ContentProps = OrganizationSettingsProps & { record: OrganizationRecord; ed
 function OrganizationContent(props: ContentProps) {
   return (
     <>
-      {/* 変更できない理由は、ページの内容の先頭に 1 回だけ示す（項目ごとに繰り返さない） */}
-      {!props.editable && (
-        <p className="text-ui text-muted-foreground" data-testid="basics-readonly-reason">
-          {noEditReason}
-        </p>
-      )}
       <BasicsSection {...props} />
       <StandardsSection {...props} />
       {/* 機密の設定：変更の権限がある利用者だけに示す */}
@@ -256,7 +317,7 @@ function BasicsSection(props: ContentProps) {
       <SectionHeader>
         <SectionHeading>
           <SectionTitle>組織の情報</SectionTitle>
-          <SectionDescription>タイムゾーン、週の始まり、会計年度は、ダッシュボードと分析の期間の区切りに使います。変更すると、集計の期間が変わります。</SectionDescription>
+          {props.descriptions?.basics && <SectionDescription>{props.descriptions.basics}</SectionDescription>}
         </SectionHeading>
       </SectionHeader>
       {editable ? (
@@ -300,11 +361,12 @@ function BasicsForm(props: ContentProps) {
     describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
     onSettled: onDenied(props),
   })
-  useSettingsFormUnsaved({ label: "組織の情報", form, values: form.values, canSave: unresolved === null, beforeSave: () => allowedNow(props.access, { permissions: props.editPermissions }) })
   const v = form.values
   const nameEmpty = v.name.trim() === ""
   const hoursInvalid = v.businessHours.start >= v.businessHours.end
   const blocked = unresolved ? "最新の権限を確認できるまで、保存できません。" : nameEmpty ? "組織の名前を入力してください。" : hoursInvalid ? "業務時間は、開始を終了より前の時刻にしてください。" : null
+  // 送らない入力は、移動の確認の「保存して移動」でも送らない。最新の権限も、送る直前に確かめる
+  useSettingsFormUnsaved({ label: "組織の情報", form, values: form.values, canSave: blocked === null, beforeSave: () => allowedNow(props.access, { permissions: props.editPermissions }) })
   const select = (key: string, label: string, value: string, items: readonly { value: string; label: string }[], onChange: (v: string) => void, note?: string) => (
     <Field data-setting-id={key}>
       <FieldLabel id={`${id}-${key}`}>{label}</FieldLabel>
@@ -324,7 +386,7 @@ function BasicsForm(props: ContentProps) {
     </Field>
   )
   const zones = timeZoneOptions.some((o) => o.value === v.timeZone) ? timeZoneOptions : [...timeZoneOptions, { value: v.timeZone, label: v.timeZone }]
-  const hours = (current: string) => (hourOptions.includes(current) ? hourOptions : [...hourOptions, current].sort()).map((h) => ({ value: h, label: h }))
+  const hours = (current: string) => withCurrentTime(halfHourTimes, current).map((h) => ({ value: h, label: h }))
   return (
     <form
       noValidate
@@ -350,7 +412,7 @@ function BasicsForm(props: ContentProps) {
           />
           {nameEmpty && <FieldError id={`${id}-name-error`}>組織の名前を入力してください</FieldError>}
         </Field>
-        {select("org-time-zone", "タイムゾーン", v.timeZone, zones, (z) => form.setValue("timeZone", z), "集計の日付の区切りと、通知を控える時間の判定に使います。")}
+        {select("org-time-zone", "タイムゾーン", v.timeZone, zones, (z) => form.setValue("timeZone", z), props.descriptions?.timeZone)}
         {select(
           "org-week-start",
           "週の始まり",
@@ -367,15 +429,23 @@ function BasicsForm(props: ContentProps) {
         )}
         <FieldSet data-setting-id="org-business-hours">
           <FieldLegend variant="label">業務時間</FieldLegend>
-          <p id={`${id}-hours-note`} className="text-ui text-muted-foreground">
-            その日の業務の進み具合（処理した件数と、経過した業務時間の割合）の計算に使います。
-          </p>
+          {props.descriptions?.businessHours && (
+            <p id={`${id}-hours-note`} className="text-ui text-muted-foreground">
+              {props.descriptions.businessHours}
+            </p>
+          )}
           <div className="flex flex-wrap items-end gap-4">
             {(["start", "end"] as const).map((edge) => (
               <Field key={edge} className="w-32" data-invalid={hoursInvalid || undefined}>
                 <FieldLabel id={`${id}-hours-${edge}`}>{edge === "start" ? "開始" : "終了"}</FieldLabel>
                 <Select items={hours(v.businessHours[edge])} value={v.businessHours[edge]} onValueChange={(next) => next != null && form.setValue("businessHours", { ...v.businessHours, [edge]: String(next) })}>
-                  <SelectTrigger aria-labelledby={`${id}-hours-${edge}`} aria-describedby={`${id}-hours-note`} className="w-32" data-testid={`org-hours-${edge}`}>
+                  <SelectTrigger
+                    aria-labelledby={`${id}-hours-${edge}`}
+                    aria-describedby={[props.descriptions?.businessHours ? `${id}-hours-note` : "", hoursInvalid ? `${id}-hours-error` : ""].filter(Boolean).join(" ") || undefined}
+                    aria-invalid={hoursInvalid || undefined}
+                    className="w-32"
+                    data-testid={`org-hours-${edge}`}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -390,7 +460,7 @@ function BasicsForm(props: ContentProps) {
             ))}
           </div>
           {hoursInvalid && (
-            <p role="alert" className="text-ui text-destructive" data-testid="org-hours-error">
+            <p id={`${id}-hours-error`} role="alert" className="text-ui text-destructive" data-testid="org-hours-error">
               業務時間は、開始を終了より前の時刻にしてください
             </p>
           )}
@@ -412,8 +482,8 @@ function StandardsSection(props: ContentProps) {
     values: record.standards.values,
     versions: record.standards.versions,
     scopeKey,
-    save: (key, value, context) => guarded(() => saveStandard(key, value, context)),
-    verify: verifyStandard,
+    save: (key, value, context) => guarded(() => saveStandard(key, value, context)).then((r) => track(key, r)),
+    verify: (key, context) => verifyStandard(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(labels.get(key) ?? "", status))
@@ -421,6 +491,8 @@ function StandardsSection(props: ContentProps) {
     },
     onVerified: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status)),
   })
+  // ほかの場所の変更の後に取得し直した値を、保存中でない項目に反映する
+  const track = useFetchedSettingsSync(s, record.standards.values, record.standards.versions)
   const editAccess = settingAccess({ canView: true, canEdit: editable, unresolved, noPermissionReason: noEditReason })
   return (
     <Section data-setting-section="standards">
@@ -433,19 +505,18 @@ function StandardsSection(props: ContentProps) {
       <p role="status" className="sr-only" data-testid="standards-live">
         {announcement}
       </p>
-      <div className="flex max-w-[40rem] flex-col gap-6">
-        {standardItems.map((item) => {
-          const value = s.values[item.key]
-          const label = item.options.find((o) => o.value === value)?.label ?? value
-          return (
-            <SettingRow
-              key={item.key}
-              data-setting-id={item.key}
-              label={item.label}
-              description={item.description}
-              status={editable ? <SettingSaveStatus status={s.statusOf(item.key)} onVerify={() => s.verify(item.key)} data-testid={`standard-${item.key}-status`} /> : undefined}
-            >
-              {editable ? (
+      {editable ? (
+        <div className="flex max-w-[40rem] flex-col gap-6">
+          {standardItems.map((item) => {
+            const value = s.values[item.key]
+            return (
+              <SettingRow
+                key={item.key}
+                data-setting-id={item.key}
+                label={item.label}
+                description={item.description}
+                status={<SettingSaveStatus status={s.statusOf(item.key)} onVerify={() => s.verify(item.key)} data-testid={`standard-${item.key}-status`} />}
+              >
                 <Select
                   items={item.options}
                   value={value}
@@ -467,15 +538,26 @@ function StandardsSection(props: ContentProps) {
                     ))}
                   </SelectContent>
                 </Select>
-              ) : (
-                <span className="text-body" data-testid={`standard-${item.key}-value`}>
-                  {label}
-                </span>
-              )}
-            </SettingRow>
-          )
-        })}
-      </div>
+              </SettingRow>
+            )
+          })}
+        </div>
+      ) : (
+        // 閲覧だけ：取得した値を、組織の情報と同じ配置の文字で示す
+        <dl className="grid max-w-[40rem] grid-cols-1 gap-x-6 gap-y-4 @md/page:grid-cols-[12rem_minmax(0,1fr)]">
+          {standardItems.map((item) => {
+            const value = record.standards.values[item.key]
+            return (
+              <div key={item.key} className="contents" data-setting-id={item.key}>
+                <dt className="text-ui font-medium">{item.label}</dt>
+                <dd className="text-body" data-testid={`standard-${item.key}-value`}>
+                  {item.options.find((o) => o.value === value)?.label ?? value}
+                </dd>
+              </div>
+            )
+          })}
+        </dl>
+      )}
       <NotificationDefaults {...props} />
     </Section>
   )
@@ -494,8 +576,8 @@ function NotificationDefaults(props: ContentProps) {
     values: initial,
     versions,
     scopeKey,
-    save: (key, value, context) => guarded(() => saveNotificationDefault(key, value, context)),
-    verify: verifyNotificationDefault,
+    save: (key, value, context) => guarded(() => saveNotificationDefault(key, value, context)).then((r) => track(key, r)),
+    verify: (key, context) => verifyNotificationDefault(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(labelOf(key), status))
@@ -503,7 +585,10 @@ function NotificationDefaults(props: ContentProps) {
     },
     onVerified: (key, status) => setAnnouncement(statusSentence(labelOf(key), status)),
   })
-  // ポリシーによる固定は、表示中のポリシーの値（保存した値）で判断する
+  const track = useFetchedSettingsSync(s, initial, versions)
+  // 閲覧だけの表示は、取得した値を示す（変更の操作の状態を持たない）
+  const valueOf = (key: string) => (editable ? s.values[key] : (record.notificationDefaults.values[key] ?? null))
+  // ポリシーによる固定は、取得したポリシーの値で判断する
   const lockOf = (key: string) =>
     mandatoryNotifications[key] ?? policyNotificationLocks.find((l) => l.key === key && record.policies.values[l.policy])?.reason ?? null
   return (
@@ -527,7 +612,7 @@ function NotificationDefaults(props: ContentProps) {
         cell={(type, channel) => {
           const key = notificationKey(type, channel)
           const lock = lockOf(key)
-          const value = s.values[key]
+          const value = valueOf(key)
           return { checked: lock ? true : (value ?? record.productNotificationDefaults[key] ?? false), lockReason: lock, readOnly: !s.canChange(key) || unresolved !== null }
         }}
         onToggle={(key, value) => {
@@ -539,7 +624,7 @@ function NotificationDefaults(props: ContentProps) {
         rowNote={(type) => {
           const changed = notificationChannels.filter((c) => {
             const key = notificationKey(type, c.id)
-            const value = s.values[key]
+            const value = valueOf(key)
             return !lockOf(key) && value !== null && value !== record.productNotificationDefaults[key]
           })
           return changed.length ? `製品の標準から変えた項目：${changed.map((c) => c.label).join("、")}` : null
@@ -560,8 +645,8 @@ function PoliciesSection(props: ContentProps) {
     values: record.policies.values,
     versions: record.policies.versions,
     scopeKey,
-    save: (key, value, context) => guarded(() => savePolicy(key, value, context)),
-    verify: verifyPolicy,
+    save: (key, value, context) => guarded(() => savePolicy(key, value, context)).then((r) => track(key, r)),
+    verify: (key, context) => verifyPolicy(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(policyItems.find((p) => p.key === key)?.label ?? "", status))
@@ -569,6 +654,13 @@ function PoliciesSection(props: ContentProps) {
     },
     onVerified: (key, status) => setAnnouncement(statusSentence(policyItems.find((p) => p.key === key)?.label ?? "", status)),
   })
+  const track = useFetchedSettingsSync(s, record.policies.values, record.policies.versions)
+  // 最新の権限を確認していない間は、確認の Dialog を閉じる（Portal の中は、内容を隠す inert の外にある）
+  const [confirmScope, setConfirmScope] = React.useState(unresolved)
+  if (confirmScope !== unresolved) {
+    setConfirmScope(unresolved)
+    if (unresolved !== null) setConfirm(null)
+  }
   const change = (item: PolicyItem, value: boolean) => {
     // 規制を強める変更（オンにする）は、保存の前に影響を確かめる。緩める変更は確かめない
     if (value && item.enableConfirm) {
@@ -612,7 +704,7 @@ function PoliciesSection(props: ContentProps) {
           </SettingRow>
         ))}
       </div>
-      <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
+      <AlertDialog open={confirm !== null && unresolved === null} onOpenChange={(open) => !open && setConfirm(null)}>
         <AlertDialogContent data-testid="policy-confirm">
           <AlertDialogHeader>
             <AlertDialogTitle>{confirm?.enableConfirm?.title}</AlertDialogTitle>

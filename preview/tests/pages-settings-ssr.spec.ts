@@ -47,7 +47,7 @@ test.describe("SSR (Settings pages)", { tag: "@webkit" }, () => {
     expect(html).toContain('data-testid="basics-readonly"')
     expect(html).not.toContain("厳しいポリシー")
     // 通知を控える時間の日付の境界
-    expect(html).toContain("22:00〜翌日の 07:00（日本（東京））")
+    expect(html).toContain("日本（東京） の 22:00〜翌日の 07:00 は、通知を控えます。")
     const mod = (await vite.ssrLoadModule("/src/ssr/pages-settings-fixture.tsx")) as typeof import("../src/ssr/pages-settings-fixture")
     expect(renderToString(createElement(mod.PagesSettingsSsrFixture))).toBe(html)
   })

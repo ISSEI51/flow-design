@@ -90,7 +90,7 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
 
   test("returning to the standard is a single request for the changed items; a partial result is shown per item", async ({ page }) => {
     await openNotifications(page)
-    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 2 件を標準に戻します。まとめて受け取る設定と、通知を控える時間は変わりません。")
+    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 2 件を標準に戻します。受け取る量の設定は変わりません。")
     await control(page).setKeyOutcome("product.in-app", "failed")
     await page.getByTestId("notification-reset-button").click()
     await expect(page.getByTestId("notification-reset-status")).toHaveText("一部の項目を標準に戻せませんでした。各項目の状態を確かめてください。")
@@ -101,7 +101,16 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
     expect((await cell(page, "product.in-app")).user).toBe(false)
     await expect(sw(page, "product.in-app")).not.toBeChecked()
     await expect(page.getByTestId("notification-matrix-status-product.in-app")).toHaveAttribute("data-state", "failed")
-    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 1 件を標準に戻します。まとめて受け取る設定と、通知を控える時間は変わりません。")
+    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 1 件を標準に戻します。受け取る量の設定は変わりません。")
+  })
+
+  test("after returning everything to the standard, the focus stays on the button", async ({ page }) => {
+    await openNotifications(page)
+    await page.getByTestId("notification-reset-button").focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("notification-reset-status")).toHaveText("標準に戻しました。")
+    await expect(page.getByTestId("notification-reset-plan")).toHaveText("すべての項目が標準の設定です。")
+    await expect(page.getByTestId("notification-reset-button")).toBeFocused()
   })
 
   test("an unknown result is not reverted; verify fetches the server value", async ({ page }) => {
@@ -144,7 +153,7 @@ test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () =>
     await openNotifications(page)
     await expect(page.getByTestId("schedule-quiet-summary")).toHaveText("通知を控える時間を使っていません。時刻は保存したまま残ります。")
     await page.getByTestId("schedule-quiet").click()
-    await expect(page.getByTestId("schedule-quiet-summary")).toContainText("22:00〜翌日の 07:00（日本（東京））は、メールとプッシュ通知を送りません。")
+    await expect(page.getByTestId("schedule-quiet-summary")).toContainText("日本（東京） の 22:00〜翌日の 07:00 は、メールとプッシュ通知を送りません。")
     await page.getByTestId("schedule-digest").click()
     await page.getByTestId("schedule-save").click()
     await expect(page.getByTestId("schedule-status")).toHaveAttribute("data-state", "saved")
@@ -167,12 +176,21 @@ test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () =>
     await expect(page.getByTestId("schedule-same-time")).toBeVisible()
     await page.getByTestId("schedule-save").click()
     await expect(page.getByTestId("schedule-blocked")).toHaveText("開始と終了を別の時刻にしてください。")
+    await expect(page.getByTestId("schedule-same-time")).toHaveAttribute("role", "alert")
+    await expect(page.getByTestId("schedule-quiet-end")).toHaveAttribute("aria-invalid", "true")
+    expect(await control(page).requests("settings.notifications.schedule")).toBe(0)
+    // 移動の確認の「保存して移動」でも送らない
+    await page.evaluate(() => (location.hash = "#/pages-notification-settings?route=settings.profile"))
+    const dialog = page.getByRole("alertdialog")
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole("button", { name: "保存して移動" })).toHaveCount(0)
+    await dialog.getByRole("button", { name: "編集を続ける" }).click()
     expect(await control(page).requests("settings.notifications.schedule")).toBe(0)
   })
 
   test("device permission and delivery are explained separately from the setting", async ({ page }) => {
     await openNotifications(page)
-    await expect(page.getByTestId("notification-device-permission")).toContainText("オンにしている 1 件は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）")
+    await expect(page.getByTestId("notification-device-permission")).toContainText("業務のプッシュ通知は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）")
     await expect(page.getByTestId("notification-delivery-note")).toContainText("メールとプッシュ通知は送信しません")
     await expect(page.locator("[data-setting-section=channels]")).toContainText("メールやプッシュ通知で届いても、通知は既読になりません。")
   })

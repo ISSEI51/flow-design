@@ -12,9 +12,9 @@ import { PasswordInput } from "@/patterns/password-input"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
 import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SettingVersion } from "@/patterns/setting-save"
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
-import { DiscardChangesAlert } from "@/patterns/unsaved-changes"
+import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
-import { SettingsFormFooter, SettingsLoadState, SettingsPage, statusSentence, useSettingsFormUnsaved, type SettingsLoad, type SettingsNavigation } from "./settings-frame"
+import { SettingsFormFooter, SettingsLoadState, SettingsPage, statusSentence, useFetchedSettingsSync, useSettingsFormUnsaved, type PreferenceItem, type SettingsLoad, type SettingsNavigation } from "./settings-frame"
 
 // Flow Design Pages / Settings / Profile Settings
 // 利用者本人の設定（プロフィール、表示の設定、パスワード）。定義は docs/web/pages/profile-settings.md を参照。
@@ -33,13 +33,7 @@ import { SettingsFormFooter, SettingsLoadState, SettingsPage, statusSentence, us
 export type ProfileValues = { name: string }
 export type ProfileRecord = { name: string; email: string; version: SettingVersion }
 
-/** 個人の表示の設定の 1 項目（単一の選択）。項目と選択肢は製品のデータ */
-export type PreferenceItem = {
-  key: string
-  label: string
-  description?: string
-  options: readonly { value: string; label: string }[]
-}
+export type { PreferenceItem }
 export type PreferenceRecord = { values: Record<string, string>; versions: Record<string, SettingVersion> }
 
 /** パスワードの変更の結果。changed：変更した／invalid-current：現在のパスワードが一致しない／unknown：変更されたかがわからない */
@@ -54,6 +48,13 @@ export type PasswordChangeOutcome =
 export type PasswordVerifyOutcome = { status: "changed" } | { status: "not-applied" } | { status: "rejected"; message: string } | { status: "unknown" }
 
 export type PasswordChange = {
+  /** まとまりの補足（変更の後に起きることなど。製品が決める） */
+  description?: string
+  /**
+   * 結果が不明な変更がある（製品が、照会の前の operationId を保持している）。true の場合は、照会の操作から始める
+   * （画面を移動して戻った場合も、結果を確かめる前に、新しい変更を送らせない）
+   */
+  pending?: boolean
   /** パスワードの要件（表示と入力中の確認に使う。最終的な判断はサーバーが行う） */
   requirements: readonly { id: string; label: string; test: (value: string) => boolean }[]
   /** 現在のパスワードで確かめてから、変更する。応答が届かない場合は例外にせず unknown を返す */
@@ -68,6 +69,10 @@ export type ProfileSettingsProps = {
   context?: React.ReactNode
   /** 利用者の名前（対象の文） */
   userName: string
+  /** 対象の文に加える、適用範囲の補足（「すべての組織で共通です」など。製品の設定の範囲） */
+  scopeNote?: string
+  /** メールアドレスの補足（用途など） */
+  emailDescription?: string
   /** 保存の単位のスコープ（利用者）。変わったら、保存中の応答を反映せず、取得した値から始め直す */
   scopeKey: string
   profile: SettingsLoad<ProfileRecord>
@@ -87,19 +92,19 @@ export type ProfileSettingsProps = {
 }
 
 export function ProfileSettings(props: ProfileSettingsProps) {
-  const { navigation, userName, context } = props
+  const { navigation, userName, context, scopeNote } = props
   return (
     <SettingsPage
       navigation={navigation}
       categoryId="profile"
       title="プロフィール"
       context={context}
-      scopeText={`対象：${userName}さん（個人の設定。あなたのアカウントだけに適用され、すべての組織で共通です）`}
+      scopeText={`対象：${userName}さん（個人の設定。あなたのアカウントだけに適用されます${scopeNote ? `。${scopeNote}` : ""}）`}
       data-testid="profile-settings"
     >
       <ProfileSection {...props} />
       <PreferencesSection {...props} />
-      {props.password && <PasswordSection password={props.password} scopeKey={props.scopeKey} />}
+      {props.password && <PasswordSection key={props.scopeKey} password={props.password} />}
     </SettingsPage>
   )
 }
@@ -112,7 +117,7 @@ function ProfileSection(props: ProfileSettingsProps) {
     <Section data-setting-section="profile">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>アカウント</SectionTitle>
+          <SectionTitle>氏名とメールアドレス</SectionTitle>
           <SectionDescription>氏名は、ほかのメンバーに表示されます。</SectionDescription>
         </SectionHeading>
       </SectionHeader>
@@ -126,7 +131,7 @@ function ProfileSection(props: ProfileSettingsProps) {
   )
 }
 
-function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLength = 50, describeError }: ProfileSettingsProps & { record: ProfileRecord }) {
+function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLength = 50, describeError, emailDescription }: ProfileSettingsProps & { record: ProfileRecord }) {
   const id = React.useId()
   const form = useSettingsForm<ProfileValues>({
     values: { name: record.name },
@@ -139,10 +144,11 @@ function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLeng
     equals: (a, b) => (typeof a === "string" && typeof b === "string" ? a.trim() === b.trim() : Object.is(a, b)),
     describe: (error, kind) => (kind === "invalid" ? describeError?.(error) : undefined),
   })
-  useSettingsFormUnsaved({ label: "プロフィール", form, values: form.values })
   const invalid = form.status.state === "invalid"
   const length = form.values.name.trim().length
   const tooLong = length > nameMaxLength
+  // 送らない入力（上限を超えた氏名）は、移動の確認の「保存して移動」でも送らない
+  useSettingsFormUnsaved({ label: "氏名とメールアドレス", form, values: form.values, canSave: !tooLong })
   return (
     <form
       className="flex max-w-[40rem] flex-col gap-6"
@@ -173,15 +179,13 @@ function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLeng
             <FieldDescription id={`${id}-name-note`}>{nameMaxLength} 文字以内</FieldDescription>
           )}
         </Field>
-        <div className="flex flex-col gap-1" data-setting-id="profile-email">
-          <p id={`${id}-email`} className="text-ui font-medium">
-            メールアドレス
-          </p>
-          <p aria-labelledby={`${id}-email`} className="text-body [overflow-wrap:anywhere]" data-testid="profile-email">
+        <dl className="flex flex-col gap-1" data-setting-id="profile-email">
+          <dt className="text-ui font-medium">メールアドレス</dt>
+          <dd className="text-body [overflow-wrap:anywhere]" data-testid="profile-email">
             {record.email}
-          </p>
-          <p className="text-ui text-muted-foreground">ログインと、メールでの通知に使います。</p>
-        </div>
+          </dd>
+          {emailDescription && <dd className="text-ui text-muted-foreground">{emailDescription}</dd>}
+        </dl>
       </FieldGroup>
       <SettingsFormFooter form={form} saveLabel="プロフィールを保存" testId="profile" blocked={tooLong ? `氏名は ${nameMaxLength} 文字以内で入力してください。` : null} />
     </form>
@@ -218,12 +222,14 @@ function PreferenceRows({ record, preferenceItems, scopeKey, savePreference, ver
     versions: record.versions,
     scopeKey,
     // 変更の要求には、画面の移動で中止される signal を渡さない（製品の save で使わない）
-    save: (key, value, context) => savePreference(key, value, context),
-    verify: (key, context) => verifyPreference(key, context),
+    save: (key, value, context) => savePreference(key, value, context).then((r) => track(key, r)),
+    verify: (key, context) => verifyPreference(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (kind === "invalid" ? describeError?.(error) : undefined),
     onSettled: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status)),
     onVerified: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status)),
   })
+  // ほかの場所の変更の後に取得し直した値を、保存中でない項目に反映する
+  const track = useFetchedSettingsSync(s, record.values, record.versions)
   return (
     <div className="flex max-w-[40rem] flex-col gap-6" data-testid="preferences">
       <p role="status" className="sr-only" data-testid="preferences-live">
@@ -279,17 +285,13 @@ type PasswordState =
 
 const unknownText = "パスワードを変更できたかを確認できませんでした。確認するまで、もう一度変更できません。"
 
-function PasswordSection({ password, scopeKey }: { password: PasswordChange; scopeKey: string }) {
-  return <PasswordPanel key={scopeKey} password={password} />
-}
-
-function PasswordPanel({ password }: { password: PasswordChange }) {
+function PasswordSection({ password }: { password: PasswordChange }) {
   const id = React.useId()
   const [open, setOpen] = React.useState(false)
   const [discardOpen, setDiscardOpen] = React.useState(false)
   const [current, setCurrent] = React.useState("")
   const [next, setNext] = React.useState("")
-  const [state, setState] = React.useState<PasswordState>({ kind: "idle" })
+  const [state, setState] = React.useState<PasswordState>(() => (password.pending ? { kind: "unknown", message: unknownText } : { kind: "idle" }))
   const [note, setNote] = React.useState("")
   const mounted = React.useRef(true)
   React.useEffect(() => {
@@ -303,6 +305,8 @@ function PasswordPanel({ password }: { password: PasswordChange }) {
   const unresolved = state.kind === "unknown" || state.kind === "verifying"
   const busy = state.kind === "busy" || state.kind === "verifying"
   const dirty = current !== "" || next !== ""
+  // 結果が不明な変更は、移動の前に確かめる（「保存されたかを確認できていません」。保存して移動は出さない）
+  useUnsavedChanges({ dirty: unresolved, unknown: true, saving: state.kind === "verifying", label: "パスワードの変更", canSave: false })
 
   // 入力したパスワードは、閉じたら消す（メモリの外に残さない）
   const close = () => {
@@ -355,8 +359,17 @@ function PasswordPanel({ password }: { password: PasswordChange }) {
     else setState({ kind: "unknown", message: "変更されたかを確認できませんでした。時間をおいて、もう一度確認してください。" })
   }
 
+  // Dialog を閉じている間は、照会の結果（変更されていなかった、確かめられなかった）も行に示す
   const rowStatus =
-    state.kind === "changed" ? "パスワードを変更しました" : !open && unresolved ? (state.kind === "verifying" ? "変更されたかを確認しています" : state.message) : ""
+    state.kind === "changed"
+      ? "パスワードを変更しました"
+      : open
+        ? ""
+        : state.kind === "verifying"
+          ? "変更されたかを確認しています"
+          : state.kind === "unknown" || (state.kind === "error" && state.field === null)
+            ? state.message
+            : ""
 
   const errorFor = (field: "current" | "new") => (state.kind === "error" && state.field === field ? state.message : null)
   const formError = state.kind === "error" && state.field === null ? state.message : null
@@ -366,7 +379,7 @@ function PasswordPanel({ password }: { password: PasswordChange }) {
       <SectionHeader>
         <SectionHeading>
           <SectionTitle>パスワード</SectionTitle>
-          <SectionDescription>変更すると、セキュリティの通知が届きます。</SectionDescription>
+          {password.description && <SectionDescription>{password.description}</SectionDescription>}
         </SectionHeading>
       </SectionHeader>
       <div className="flex max-w-[40rem] flex-col gap-3" data-setting-id="password">
@@ -390,7 +403,7 @@ function PasswordPanel({ password }: { password: PasswordChange }) {
             </Button>
           )}
         </div>
-        <p role="status" className={state.kind === "unknown" ? "text-ui text-warning" : "text-ui text-muted-foreground"} data-testid="password-status">
+        <p role="status" className={state.kind === "unknown" ? "text-ui text-warning" : state.kind === "error" ? "text-ui text-destructive" : "text-ui text-muted-foreground"} data-testid="password-status">
           {rowStatus}
         </p>
       </div>

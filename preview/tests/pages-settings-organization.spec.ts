@@ -84,6 +84,9 @@ test.describe("organization: viewing and editing", { tag: "@webkit" }, () => {
     await page.getByTestId("org-name-input").fill("本社営業部（入力中）")
     await control(page).setMemberRole(HQ, "usr_suzuki", "rol_hq_member")
     await expect(page.getByTestId("organization-lost")).toContainText("保存していない変更は反映されていません")
+    await expect(page.getByTestId("organization-lost")).toHaveAttribute("role", "alert")
+    await expect(page.getByTestId("organization-lost")).toBeFocused()
+    await expect(page.getByTestId("basics-readonly-reason")).toHaveCount(0)
     await expect(page.getByTestId("basics-readonly")).toBeVisible()
     expect((await org(page)).workspace.name).toBe("本社営業部")
   })
@@ -126,7 +129,7 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await page.getByTestId("policy-confirm-action").click()
     await expect(page.getByTestId("policy-requireMfa-status")).toHaveAttribute("data-state", "saved")
     expect((await org(page)).policies.values.requireMfa).toBe(true)
-    // 緩める変更は確かめない
+    // 緩める変更は確かめない（セキュリティのメールの必須は、最初はオン）
     await page.getByTestId("policy-enforceSecurityEmail").click()
     await expect(page.getByTestId("policy-confirm")).toHaveCount(0)
     await expect(page.getByTestId("policy-enforceSecurityEmail-status")).toHaveAttribute("data-state", "saved")
@@ -174,12 +177,59 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     expect((await org(page)).policies.values.defaultLanguage).toBe("en")
   })
 
-  test("the policy save is not sent while the latest permission is unconfirmed", async ({ page }) => {
+  test("an open policy confirmation closes while the latest permission is re-verified; nothing is sent", async ({ page }) => {
     await openSettings(page, "pages-organization-settings")
-    await expect(page.getByTestId("policy-requireMfa")).toBeVisible()
+    await page.getByTestId("policy-requireMfa").click()
+    await expect(page.getByTestId("policy-confirm")).toBeVisible()
     await control(page).hold("access.get")
     await control(page).setMemberRole(HQ, "usr_takahashi", "rol_hq_viewer")
     await expect(page.getByTestId("organization-content")).toBeHidden()
+    await expect(page.getByTestId("policy-confirm")).toHaveCount(0)
     expect(await control(page).requests("settings.policy.set")).toBe(0)
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "access.get" })
+    await expect(page.getByTestId("policy-requireMfa")).not.toBeChecked()
+    expect(await control(page).requests("settings.policy.set")).toBe(0)
+  })
+
+  test("a change made elsewhere in the same scope updates an idle switch without reloading the page", async ({ page }) => {
+    await openOrganization(page)
+    await page.getByTestId("org-name-input").fill("本社営業部（入力中）")
+    // 同じ利用者のほかのタブでの変更（同じスコープ。データの変更の知らせで取得し直す）
+    await page.evaluate(async () => {
+      await window.__fdReference!.api.settings.setPolicy({ userId: "usr_sato", workspaceId: "ws_hq" }, { key: "enforceSecurityEmail", value: false }, { operationId: "op-other-tab" })
+    })
+    await expect(page.getByTestId("policy-enforceSecurityEmail")).not.toBeChecked()
+    await expect(page.getByTestId("org-notification-matrix-lock-security.email")).toHaveCount(0)
+    await page.evaluate(async () => {
+      await window.__fdReference!.api.settings.setPolicy({ userId: "usr_sato", workspaceId: "ws_hq" }, { key: "defaultLanguage", value: "en" }, { operationId: "op-other-tab-2" })
+    })
+    await expect(page.getByTestId("standard-defaultLanguage")).toContainText("English")
+    // 入力中のフォームは残る
+    await expect(page.getByTestId("org-name-input")).toHaveValue("本社営業部（入力中）")
+  })
+
+  test("the focus returns to the field after the permission is re-verified", async ({ page }) => {
+    await openOrganization(page)
+    await page.getByTestId("org-name-input").fill("本社営業部（入力中）")
+    await expect(page.getByTestId("org-name-input")).toBeFocused()
+    await control(page).hold("access.get")
+    await control(page).setMemberRole(HQ, "usr_takahashi", "rol_hq_viewer")
+    await expect(page.getByTestId("organization-pending")).toBeFocused()
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "access.get" })
+    await expect(page.getByTestId("org-name-input")).toBeFocused()
+  })
+
+  test("when the permission cannot be fetched, the reason and a retry are shown", async ({ page }) => {
+    await openSettings(page, "pages-profile-settings")
+    await expect(page.getByTestId("profile-name")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.failAlways("access.get", "network-before"))
+    await page.evaluate(() => (location.hash = "#/pages-profile-settings?route=settings.organization"))
+    await expect(page.getByTestId("organization-pending")).toContainText("権限を確認できませんでした")
+    await expect(page.getByTestId("settings-loading")).toHaveCount(0)
+    await page.evaluate(() => window.__fdReference!.control.failAlways("access.get", null))
+    await page.getByTestId("organization-retry-access").click()
+    await expect(page.getByTestId("org-name-input")).toHaveValue("本社営業部")
   })
 })

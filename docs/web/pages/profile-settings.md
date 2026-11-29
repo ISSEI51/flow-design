@@ -19,7 +19,7 @@
 | まとまり | 内容 | 保存 |
 | --- | --- | --- |
 | カテゴリの見出し | 「プロフィール」と「対象：佐藤 花子さん（個人の設定。あなたのアカウントだけに適用され、すべての組織で共通です）」 | — |
-| アカウント | 氏名（Input、上限の文字数）、メールアドレス（文字で示す。変更の操作は置かない） | 明示的な保存（「プロフィールを保存」） |
+| 氏名とメールアドレス | 氏名（Input、上限の文字数）、メールアドレス（`dl` で文字として示す。変更の操作は置かない） | 明示的な保存（「プロフィールを保存」） |
 | 表示 | 製品が渡す項目（プレビューでは、表示言語、一覧の表示の密度、ログインの後に開く画面）。Select | 項目ごとの即時保存 |
 | パスワード | 「パスワードを変更」→ Dialog（現在のパスワード、新しいパスワード、要件の一覧） | 1 回だけの操作 |
 
@@ -30,7 +30,8 @@
 | props | 内容 |
 | --- | --- |
 | `navigation`、`context` | 枠（[settings.md](settings.md)） |
-| `userName` | 対象の文に使う |
+| `userName`、`scopeNote?` | 対象の文と、適用範囲の補足（プレビュー：「すべての組織で共通です」） |
+| `emailDescription?` | メールアドレスの用途 |
 | `scopeKey` | 保存の単位のスコープ（利用者）。変わったら作り直す |
 | `profile` | `SettingsLoad<{ name, email, version }>` |
 | `saveProfile(values, { ifMatch })`、`verifyProfile({ signal })` | 氏名の保存と確認。`withVersion({ name }, 版)` を返す |
@@ -38,7 +39,7 @@
 | `preferenceItems` | `{ key, label, description?, options }[]`（製品のデータ） |
 | `preferences` | `SettingsLoad<{ values, versions }>` |
 | `savePreference(key, value, { ifMatch })`、`verifyPreference(key, { signal })` | 項目ごとの保存と確認 |
-| `password?` | `{ requirements, change({ currentPassword, newPassword }), verify() }`。渡さない場合は、パスワードのまとまりを置かない |
+| `password?` | `{ description?, pending?, requirements, change({ currentPassword, newPassword }), verify() }`。渡さない場合は、パスワードのまとまりを置かない。`pending` は、製品が照会の前の変更を保持している（照会の操作から始める） |
 | `describeError?` | 入力の拒否の文（サーバーの検証の文） |
 
 `password.change` は `changed`、`invalid-current`、`invalid`（要件）、`failed`、`unknown` を返す（例外を投げない）。`verify` は `changed`、`not-applied`（届いていない。もう一度変更できる）、`rejected`、`unknown` を返す。`operationId` の保持と照会は製品が行う（プレビュー：結果が不明の要求の `operationId` と内容を照会まで保持し、同じ内容の送り直しには同じ `operationId` を使う）。
@@ -54,7 +55,8 @@
 | 表示：失敗 | 元の値へ戻し「保存できなかったため、元の設定に戻しました。」 |
 | 表示：結果が不明、競合 | 戻さない。「保存されたかを確認」。結果が不明の間の変更は、最後に確認できた版で送る（サーバーで前の要求が処理されていれば、競合になる） |
 | パスワード：要件を満たさない、現在のパスワードが違う | 入力欄の下に理由。要求を送らない（要件）、変更を送らない（現在のパスワード） |
-| パスワード：結果が不明 | Dialog に Alert（`role="alert"`）と「変更されたかを確認」。もう一度の送信を止める。閉じた後も、行に「変更されたかを確認」を置き、「パスワードを変更」を置かない |
+| パスワード：結果が不明 | Dialog に Alert（`role="alert"`）と「変更されたかを確認」。もう一度の送信を止める。閉じた後も、行に「変更されたかを確認」を置き、「パスワードを変更」を置かない。ほかの画面へ移る前に確かめる（「保存して移動」は出さない）。戻った後も、照会の操作から始める |
+| パスワード：照会の結果 | 変更されていた：「パスワードを変更しました」。届いていなかった、拒否されていた：「パスワードは変更されていませんでした。…」（Dialog を閉じている間は、行に示す） |
 | パスワード：成功 | Dialog を閉じ、行に「パスワードを変更しました」。フォーカスは開いたボタンへ戻る。セキュリティの通知が作られる（サーバー） |
 
 ## レスポンシブとアクセシビリティ

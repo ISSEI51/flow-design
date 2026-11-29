@@ -244,6 +244,45 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     expect(ops[0]).toBe(ops[1])
   })
 
+  test("after closing the dialog, verifying from the row shows that the password was not changed", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).failNext("auth.change-password", "network-before")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-unknown")).toBeVisible()
+    await page.keyboard.press("Escape")
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードは変更されていませんでした。もう一度変更できます。")
+    await expect(page.getByTestId("password-open")).toBeVisible()
+  })
+
+  test("an unknown password change is confirmed before leaving and is still unknown after returning", async ({ page, isMobile }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).failNext("auth.change-password", "network-after")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-unknown")).toBeVisible()
+    await page.keyboard.press("Escape")
+    if (isMobile) await page.locator("[data-slot=settings-back-link]").click()
+    await page.locator('[data-setting-category="notifications"]').click()
+    const dialog = page.getByRole("alertdialog")
+    await expect(dialog).toContainText("「パスワードの変更」は、保存されたかを確認できていません")
+    await expect(dialog.getByRole("button", { name: "保存して移動" })).toHaveCount(0)
+    await dialog.getByRole("button", { name: "変更を破棄" }).click()
+    await expect(page.getByTestId("notification-settings")).toBeVisible()
+    await page.goBack()
+    await expect(page.getByTestId("profile-settings")).toBeVisible()
+    // 狭い領域では、一覧から移ったため、戻ると一覧を示す
+    if (isMobile) await page.locator('[data-setting-category="profile"]').click()
+    // 照会の前に、新しい変更を送らせない（同じ operationId で照会する）
+    await expect(page.getByTestId("password-open")).toHaveCount(0)
+    await page.getByTestId("password-verify-row").click()
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    expect(await control(page).requests("auth.change-password")).toBe(1)
+  })
+
   test("closing with input asks before discarding; the passwords are cleared", async ({ page }) => {
     await openProfile(page)
     await fill(page, "abc", "def")
