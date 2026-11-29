@@ -1,0 +1,750 @@
+"use client"
+
+import * as React from "react"
+
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxStatus,
+  ComboboxTrigger,
+  ComboboxValue,
+  useComboboxSearch,
+} from "@/components/ui/combobox"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldItem, FieldLabel, FieldLegend, FieldOptionalMark, FieldSet } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Skeleton } from "@/components/ui/skeleton"
+import { AccessState } from "@/patterns/access-state"
+import { DataRegionError } from "@/patterns/data-states"
+import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
+import { submitOnEnter, useFormState, type FormFields, type FormSaveResult } from "@/patterns/form-state"
+import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
+import { PageLayout } from "@/patterns/page-layout"
+import { useStepFlow, type StepDefinition } from "@/patterns/step-flow"
+import { Stepper } from "@/patterns/stepper"
+import { useUnsavedChanges } from "@/patterns/unsaved-changes"
+
+// Flow Design Pages：Multi-step Registration（Workflows）
+// 既存の顧客に、契約を登録する。顧客の選択 → 契約の内容 → 確認 → 登録。
+// 定義と判断基準は docs/web/pages/multi-step-registration.md を参照。
+//
+// この Page が持つもの
+// - 手順の状態（useStepFlow）、入力の値と検証（useFormState）、未保存の変更の確認（useUnsavedChanges）。
+// - 次へは、現在の手順の入力が完了しているときだけ押せる。戻るはいつでも押せ、入力は残る。完了した手順へは Stepper から移れる。
+// - プランを変えると、追加の席数の上限を確かめ直す（値は消さない。上限を超えた理由を示す）。
+// - 最終の送信は 1 回だけ行う（handleSubmit）。確定した失敗だけをもう一度登録できる状態にする。
+//   送信の処理が例外を投げた場合は、結果が不明として扱い、照会（onCheckUnknown）が終わるまで送り直さない。
+//
+// この Page が持たないもの（製品の責務。props で受け取る）
+// - 顧客の検索、プランと契約期間の一覧、月額の計算、開始日の範囲（製品の契約の規則）。
+// - 登録の API、冪等キー（operationId）、送信の直前の認可の確認、顧客の版の照合、結果の照会。
+// - 画面の移動（登録の後の移動先、キャンセル）。ルーターに依存しない。
+
+export type RegistrationCustomer = {
+  id: string
+  name: string
+  /** 選択肢と確認に添える補足（地域、担当者など） */
+  detail?: string
+  /** 選んだ時点の顧客の版。登録の要求で照合する（手続きの途中の変更を検出する） */
+  version: number
+}
+
+export type RegistrationPlan = {
+  id: string
+  name: string
+  /** 追加できる席数の上限（この値を含む） */
+  maxExtraSeats: number
+}
+
+export type RegistrationTerm = { id: string; label: string }
+
+export type ContractRegistrationValues = {
+  customer: RegistrationCustomer | null
+  planId: string | null
+  /** 追加の席数（入力した文字列。空欄は 0） */
+  extraSeats: string
+  termId: string | null
+  /** 開始日（YYYY-MM-DD） */
+  startDate: string
+}
+
+/** 登録の要求の内容（検証が終わった値） */
+export type ContractRegistrationInput = { customer: RegistrationCustomer; planId: string; extraSeats: number; termId: string; startDate: string }
+
+type FieldName = keyof ContractRegistrationValues
+
+/**
+ * 登録の結果（onSubmit の戻り値）。例外を投げた場合は、結果が不明として扱う（処理されなかったと断定しない）。
+ * - invalid：処理されていない（入力の拒否、顧客の変更、アーカイブ済み）。customer に最新の顧客を渡すと、確認の表示を置き換える
+ * - failed：処理されていない（権限がない、見つからない）。入力は残る
+ */
+export type ContractRegistrationResult =
+  | { status: "success"; contractId: string }
+  | { status: "invalid"; fieldErrors?: Partial<Record<FieldName, string>>; formError?: string; customer?: RegistrationCustomer }
+  | { status: "failed"; formError: string }
+
+/** 結果が不明の登録の照会（onCheckUnknown の戻り値）。例外を投げた場合は、結果が不明のまま */
+export type ContractRegistrationCheck =
+  /** 登録されていた。contractId は、現在の権限で確かめられない場合は null */
+  | { state: "registered"; contractId: string | null }
+  /** 届いていなかった。もう一度登録できる */
+  | { state: "not-registered" }
+  /** 拒否されていた */
+  | { state: "rejected"; message: string }
+
+/**
+ * この画面を利用できるか。製品が、現在の認可から決める。
+ * granted の restriction：最終の登録を止める理由（認可の再確認中など）。入力と手順の移動は止めない
+ */
+export type RegistrationAccess =
+  | { status: "checking" }
+  | { status: "error"; onRetry: () => void }
+  | { status: "forbidden" }
+  | { status: "granted"; restriction: string | null }
+
+/** 最初に選んでおく顧客（顧客の詳細から開いた場合） */
+export type RegistrationInitialCustomer =
+  | { status: "none" }
+  | { status: "loading" }
+  | { status: "ready"; customer: RegistrationCustomer }
+  | { status: "not-found" }
+  | { status: "error"; onRetry: () => void }
+
+export type MultiStepRegistrationProps = {
+  /** ページの見出し */
+  title?: string
+  access: RegistrationAccess
+  initialCustomer: RegistrationInitialCustomer
+  /** 顧客の検索（サーバー側の検索）。登録できる顧客だけを返す */
+  searchCustomers: (query: string, signal: AbortSignal) => Promise<RegistrationCustomer[]>
+  plans: readonly RegistrationPlan[]
+  terms: readonly RegistrationTerm[]
+  /** 月額の見積もり。計算できない場合は null。登録の時点の月額は、サーバーが決める */
+  quote: (planId: string, extraSeats: number) => number | null
+  formatFee: (fee: number) => string
+  /** 開始日に選べる範囲（YYYY-MM-DD。両端を含む） */
+  startDateRange: { min: string; max: string }
+  /** 開始日の初期値（YYYY-MM-DD） */
+  defaultStartDate?: string
+  onSubmit: (input: ContractRegistrationInput) => Promise<ContractRegistrationResult>
+  onCheckUnknown: () => Promise<ContractRegistrationCheck>
+  /** 登録が確定した後に呼ぶ（未保存の変更がない状態で呼ぶ）。製品が、登録した対象の画面へ移る */
+  onRegistered: (result: { contractId: string | null; customer: RegistrationCustomer }) => void
+  /** 登録をやめる（前の画面へ戻る）。未保存の変更の確認は、製品のルーターの移動が行う */
+  onCancel: () => void
+  /** 要素の id の接頭辞（同じ画面に 2 つ置く場合に変える） */
+  idPrefix?: string
+}
+
+type StepId = "customer" | "terms" | "review"
+
+const steps: StepDefinition<StepId>[] = [
+  { id: "customer", label: "顧客" },
+  { id: "terms", label: "契約の内容" },
+  { id: "review", label: "確認" },
+]
+
+const stepFields: Record<StepId, FieldName[]> = {
+  customer: ["customer"],
+  terms: ["planId", "extraSeats", "termId", "startDate"],
+  review: [],
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+const formatDay = (value: string) => value.replaceAll("-", "/")
+const seatsOf = (text: string) => (text.trim() === "" ? 0 : Number(text.trim()))
+
+function MultiStepRegistration({ title = "契約の登録", access, initialCustomer, idPrefix = "registration", ...rest }: MultiStepRegistrationProps) {
+  const granted = access.status === "granted"
+  // 入力のフォームは、最初の顧客が決まった後に 1 回だけ作る。その後に initialCustomer が変わっても（製品が取得し直した）、作り直さない。
+  // 認可の確認と権限の喪失の間は隠すだけにし、入力を捨てない（同じ利用者のまま権限が戻った場合に、入力を続けられる。
+  // 別の利用者と組織では、製品が画面ごと作り直す）
+  const [start, setStart] = React.useState<{ customer: RegistrationCustomer | null; missing: boolean } | null>(null)
+  // 見出しの補足に、選んでいる顧客の名前を示す（どの顧客の契約かを、すべての手順で確かめられる）。権限を確かめている間は示さない
+  const [customerName, setCustomerName] = React.useState<string | null>(null)
+  if (start === null && granted && (initialCustomer.status === "none" || initialCustomer.status === "ready" || initialCustomer.status === "not-found")) {
+    setStart({ customer: initialCustomer.status === "ready" ? initialCustomer.customer : null, missing: initialCustomer.status === "not-found" })
+  }
+  return (
+    <PageLayout width="focused" data-testid={idPrefix}>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>{title}</PageHeaderTitle>
+          {granted && customerName && <PageHeaderDescription data-testid={`${idPrefix}-customer-name`}>{customerName}</PageHeaderDescription>}
+        </PageHeaderContent>
+      </PageHeader>
+      {access.status === "checking" && <LoadingForm label="権限を確認しています" />}
+      {access.status === "error" && <DataRegionError title="権限を確認できませんでした" onRetry={access.onRetry} data-testid={`${idPrefix}-access-error`} />}
+      {access.status === "forbidden" && (
+        <AccessState
+          kind="forbidden"
+          headingLevel={2}
+          title="契約を登録する権限がありません"
+          description="必要な場合は、組織の管理者に権限を依頼してください。"
+          actions={
+            <Button variant="secondary" onClick={rest.onCancel}>
+              戻る
+            </Button>
+          }
+          data-testid={`${idPrefix}-forbidden`}
+        />
+      )}
+      {granted && !start && initialCustomer.status === "loading" && <LoadingForm label="顧客を読み込んでいます" />}
+      {granted && !start && initialCustomer.status === "error" && (
+        <DataRegionError title="顧客を読み込めませんでした" onRetry={initialCustomer.onRetry} data-testid={`${idPrefix}-customer-error`} />
+      )}
+      {start && (
+        <div hidden={!granted} className={granted ? undefined : "hidden"}>
+          <RegistrationForm
+            {...rest}
+            idPrefix={idPrefix}
+            initialCustomer={start.customer}
+            initialMissing={start.missing}
+            restriction={granted ? access.restriction : "権限を確認できていないため、登録できません"}
+            onCustomerName={setCustomerName}
+          />
+        </div>
+      )}
+    </PageLayout>
+  )
+}
+
+function LoadingForm({ label }: { label: string }) {
+  return (
+    <div className="flex flex-col gap-8" aria-busy="true">
+      <p role="status" className="sr-only">
+        {label}
+      </p>
+      <Skeleton className="h-10 w-full" />
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-12 w-full" />
+      </div>
+    </div>
+  )
+}
+
+type FormProps = Omit<MultiStepRegistrationProps, "title" | "access" | "initialCustomer" | "idPrefix"> & {
+  idPrefix: string
+  initialCustomer: RegistrationCustomer | null
+  initialMissing: boolean
+  restriction: string | null
+  onCustomerName: (name: string | null) => void
+}
+
+function RegistrationForm({
+  idPrefix,
+  initialCustomer,
+  initialMissing,
+  restriction,
+  searchCustomers,
+  plans,
+  terms,
+  quote,
+  formatFee,
+  startDateRange,
+  defaultStartDate = "",
+  onSubmit,
+  onCheckUnknown,
+  onRegistered,
+  onCancel,
+  onCustomerName,
+}: FormProps) {
+  const fields = React.useMemo<FormFields<ContractRegistrationValues>>(
+    () => ({
+      customer: { label: "顧客", required: true, requiredMessage: "顧客を選んでください" },
+      planId: {
+        label: "プラン",
+        required: true,
+        requiredMessage: "プランを選んでください",
+        validate: (v) => (plans.some((p) => p.id === v) ? null : "選んでいたプランは提供していません。別のプランを選んでください"),
+      },
+      extraSeats: {
+        label: "追加の席数",
+        validate: (v, all) => {
+          const text = v.trim()
+          if (text !== "" && !/^\d{1,3}$/.test(text)) return "追加の席数は 0 以上の整数で入力してください"
+          const plan = plans.find((p) => p.id === all.planId)
+          // 上限はプランで決まる。プランを変えると、席数が同じでも確かめ直す（値は消さない）
+          if (plan && seatsOf(text) > plan.maxExtraSeats) return `${plan.name}の追加の席数は ${plan.maxExtraSeats} 席までです。プランか席数を変えてください`
+          return null
+        },
+      },
+      termId: {
+        label: "契約期間",
+        required: true,
+        requiredMessage: "契約期間を選んでください",
+        validate: (v) => (terms.some((t) => t.id === v) ? null : "契約期間を選び直してください"),
+      },
+      startDate: {
+        label: "開始日",
+        required: true,
+        requiredMessage: "開始日を入力してください",
+        validate: (v) =>
+          !DATE.test(v)
+            ? "日付の形式が正しくありません"
+            : v < startDateRange.min || v > startDateRange.max
+              ? `開始日は ${formatDay(startDateRange.min)} から ${formatDay(startDateRange.max)} までの日付を入力してください`
+              : null,
+      },
+    }),
+    [plans, terms, startDateRange.min, startDateRange.max]
+  )
+  const [initialValues] = React.useState<ContractRegistrationValues>(() => ({ customer: initialCustomer, planId: null, extraSeats: "0", termId: null, startDate: defaultStartDate }))
+  const form = useFormState<ContractRegistrationValues>({ initialValues, fields })
+  const blocked = new Set(form.blockers.map((b) => b.name))
+  const isComplete = (id: StepId) => !stepFields[id].some((f) => blocked.has(f))
+  // 顧客の詳細から開いた場合は、顧客の手順を完了として、契約の内容から始める（顧客は戻って変えられる）
+  const flow = useStepFlow<StepId>({ steps, isComplete, initial: initialCustomer ? { current: "terms", reached: ["customer", "terms"], completed: ["customer"] } : undefined })
+  const current = flow.current ?? "customer"
+  const id = (name: FieldName) => `${idPrefix}-${name}`
+  const noticeId = `${idPrefix}-notice`
+
+  // 登録が確定した：未保存の変更がない状態を commit した後に、製品へ知らせる（移動の確認を出さない）
+  const [registered, setRegistered] = React.useState<{ contractId: string | null; customer: RegistrationCustomer } | null>(null)
+  const onRegisteredRef = React.useRef(onRegistered)
+  React.useEffect(() => {
+    onRegisteredRef.current = onRegistered
+  })
+
+  const selectedName = form.values.customer?.name ?? null
+  React.useEffect(() => onCustomerName(selectedName), [selectedName, onCustomerName])
+
+  const unknown = form.status === "unknown"
+  useUnsavedChanges({
+    dirty: (form.isDirty || unknown) && !registered,
+    saving: form.submitting,
+    unknown,
+    label: "契約の登録",
+    revision: form.revision,
+    onDiscard: form.discard,
+  })
+  // useUnsavedChanges の後に置く：同じ commit の effect は宣言の順に動くため、未保存の変更がない状態を登録した後に移動する
+  React.useEffect(() => {
+    if (registered) onRegisteredRef.current(registered)
+  }, [registered])
+
+  // 照会の状態。照会の結果は、結果が不明の状態を解く（resolveUnknown）
+  const [checking, setChecking] = React.useState(false)
+  const [checkMessage, setCheckMessage] = React.useState<{ tone: "status" | "alert"; text: string } | null>(null)
+  // 照会が終わると「登録されたかを確認」のボタンはなくなる。フォーカスを、確定のボタンへ移す
+  const submitButton = React.useRef<HTMLButtonElement>(null)
+  const refocus = React.useRef(false)
+  React.useEffect(() => {
+    if (unknown || !refocus.current) return
+    refocus.current = false
+    submitButton.current?.focus()
+  }, [unknown])
+
+  // 送信の結果で、最新の顧客を受け取った場合（版の照合で変更を検出した）。結果を反映した後に、確認の表示を置き換える
+  const latestCustomer = React.useRef<RegistrationCustomer | null>(null)
+  const submit = form.handleSubmit(
+    async (_values, { values }): Promise<FormSaveResult<ContractRegistrationValues>> => {
+      setCheckMessage(null)
+      const input: ContractRegistrationInput = { customer: values.customer!, planId: values.planId!, extraSeats: seatsOf(values.extraSeats), termId: values.termId!, startDate: values.startDate }
+      // 例外は捕まえない（結果が不明として、useFormState が扱う）
+      const result = await onSubmit(input)
+      if (result.status === "success") {
+        setRegistered({ contractId: result.contractId, customer: input.customer })
+        return { status: "success" }
+      }
+      if (result.status === "failed") return { status: "failed", formError: result.formError }
+      latestCustomer.current = result.customer ?? null
+      return { status: "invalid", fieldErrors: result.fieldErrors, formError: result.formError }
+    },
+    {
+      // 最終の送信の前に、すべての手順を確かめ直す。完了していない手順があれば、そこへ移る
+      onBlocked: () => {
+        const target = flow.firstIncomplete()
+        if (target) flow.goTo(target)
+      },
+    }
+  )
+
+  const register = async () => {
+    if (restriction) return
+    await submit()
+    const latest = latestCustomer.current
+    latestCustomer.current = null
+    if (latest) form.setValue("customer", latest, { commit: true })
+  }
+
+  // サーバーが項目のエラーを返した場合は、その項目の手順へ戻る（戻る操作は、完了の状態に関係なく行える）
+  const serverStep = (["customer", "terms"] as const).find((s) => stepFields[s].some((f) => form.status === "failed" && blocked.has(f) && form.error(f)))
+  React.useEffect(() => {
+    if (current === "review" && serverStep) flow.goTo(serverStep)
+  }, [current, serverStep, flow])
+
+  const checkUnknown = async () => {
+    if (checking || !unknown) return
+    setChecking(true)
+    setCheckMessage(null)
+    try {
+      const result = await onCheckUnknown()
+      refocus.current = true
+      if (result.state === "registered") {
+        form.resolveUnknown({ saved: true })
+        setRegistered({ contractId: result.contractId, customer: form.submittedValues?.customer ?? form.values.customer! })
+      } else if (result.state === "not-registered") {
+        form.resolveUnknown({ saved: false })
+        setCheckMessage({ tone: "status", text: "登録されていませんでした。内容を確かめて、もう一度登録できます。" })
+      } else {
+        form.resolveUnknown({ saved: false })
+        setCheckMessage({ tone: "alert", text: `登録されていませんでした。${result.message}` })
+      }
+    } catch {
+      // 照会の結果も受け取れなかった：結果は不明のまま。送り直さない
+      setCheckMessage({ tone: "alert", text: "確認できませんでした。時間をおいて、もう一度確認してください。" })
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  // 次へ、または確認の手順では登録。完了していない場合は、この手順の項目だけエラーを示し、最初の問題の項目へ移る
+  const stepBlockers = form.blockers.filter((b) => stepFields[current].includes(b.name))
+  const advance = () => {
+    if (current === "review") void register()
+    else if (!flow.next()) {
+      form.reveal(stepFields[current])
+      const first = stepBlockers[0]
+      if (first) focusFormControl(id(first.name))
+    }
+  }
+
+  const plan = plans.find((p) => p.id === form.values.planId) ?? null
+  const term = terms.find((t) => t.id === form.values.termId) ?? null
+  const seatsError = form.error("extraSeats")
+  const fee = plan && fields.extraSeats.validate?.(form.values.extraSeats, form.values) === null ? quote(plan.id, seatsOf(form.values.extraSeats)) : null
+  const err = (name: FieldName) => {
+    const e = form.error(name)
+    return e ? <FieldError data-testid={`${id(name)}-error`}>{e}</FieldError> : null
+  }
+  const busy = form.submitting || checking || registered !== null
+
+  return (
+    <div className="flex min-w-0 flex-col gap-8" data-step={current} data-status={form.status}>
+      <Stepper
+        items={flow.items}
+        total={flow.total}
+        // 登録の処理中と、登録の後は、手順を移らない
+        onSelect={busy ? undefined : (sid) => flow.goTo(sid)}
+        currentLabel="hidden"
+        aria-label="契約の登録の手順"
+        data-testid={`${idPrefix}-stepper`}
+      />
+      <form
+        noValidate
+        className="flex min-w-0 flex-col gap-8"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!busy) advance()
+        }}
+        onKeyDown={(e) => submitOnEnter(e, () => !busy && advance())}
+      >
+        <h2 ref={flow.headingRef} tabIndex={-1} className="text-section outline-none" data-testid={`${idPrefix}-heading`}>
+          {steps.find((s) => s.id === current)?.label}
+        </h2>
+
+        {current === "customer" && (
+          <FieldGroup>
+            {initialMissing && !form.values.customer && (
+              <Alert variant="warning" data-testid={`${idPrefix}-initial-missing`}>
+                <AlertTitle>指定された顧客が見つかりません</AlertTitle>
+                <AlertDescription>削除されたか、表示する権限がない可能性があります。登録する顧客を選んでください。</AlertDescription>
+              </Alert>
+            )}
+            <CustomerField
+              id={id("customer")}
+              value={form.values.customer}
+              invalid={!!form.error("customer")}
+              disabled={busy}
+              search={searchCustomers}
+              onChange={(customer) => form.setValue("customer", customer, { commit: true })}
+              error={err("customer")}
+            />
+          </FieldGroup>
+        )}
+
+        {current === "terms" && (
+          <FieldGroup>
+            <Field invalid={!!form.error("planId")}>
+              <FieldSet render={<RadioGroup value={form.values.planId} onValueChange={(v) => form.setValue("planId", v as string, { commit: true })} />}>
+                <FieldLegend variant="label">プラン</FieldLegend>
+                <div className="flex flex-col gap-1" id={id("planId")}>
+                  {plans.map((p) => {
+                    const base = quote(p.id, 0)
+                    return (
+                      <FieldItem key={p.id}>
+                        <RadioGroupItem value={p.id} data-testid={`${id("planId")}-${p.id}`} />
+                        <FieldLabel className="flex flex-wrap items-center gap-x-3">
+                          <span>{p.name}</span>
+                          {base !== null && <span className="text-ui font-normal text-muted-foreground tabular-nums">月額 {formatFee(base)}から</span>}
+                        </FieldLabel>
+                      </FieldItem>
+                    )
+                  })}
+                </div>
+              </FieldSet>
+              {err("planId")}
+            </Field>
+            <Field invalid={!!seatsError}>
+              <FieldLabel htmlFor={id("extraSeats")}>
+                追加の席数 <FieldOptionalMark />
+              </FieldLabel>
+              <div className="flex items-center gap-2">
+                <Input
+                  {...form.inputProps("extraSeats")}
+                  // 上限を超えた理由は、入力の間から示す（Blur で理由が現れて配置がずれ、次に押した選択肢を外さないため）
+                  onChange={(e) => {
+                    form.inputProps("extraSeats").onChange(e)
+                    form.reveal(["extraSeats"])
+                  }}
+                  id={id("extraSeats")} inputMode="numeric" autoComplete="off" className="max-w-32" data-testid={id("extraSeats")} />
+                <span className="text-body text-muted-foreground">席</span>
+              </div>
+              {seatsError ? err("extraSeats") : plan && <FieldDescription>{plan.name}は {plan.maxExtraSeats} 席まで追加できます</FieldDescription>}
+            </Field>
+            <Field invalid={!!form.error("termId")}>
+              <FieldSet render={<RadioGroup value={form.values.termId} onValueChange={(v) => form.setValue("termId", v as string, { commit: true })} />}>
+                <FieldLegend variant="label">契約期間</FieldLegend>
+                <div className="flex flex-wrap gap-x-6 gap-y-1" id={id("termId")}>
+                  {terms.map((t) => (
+                    <FieldItem key={t.id}>
+                      <RadioGroupItem value={t.id} data-testid={`${id("termId")}-${t.id}`} />
+                      <FieldLabel>{t.label}</FieldLabel>
+                    </FieldItem>
+                  ))}
+                </div>
+              </FieldSet>
+              {err("termId")}
+            </Field>
+            <Field invalid={!!form.error("startDate")}>
+              <FieldLabel htmlFor={id("startDate")}>開始日</FieldLabel>
+              <Input
+                id={id("startDate")}
+                type="date"
+                required
+                min={startDateRange.min}
+                max={startDateRange.max}
+                value={form.values.startDate}
+                onChange={(e) => form.setValue("startDate", e.target.value, { commit: true })}
+                onBlur={() => form.blur("startDate")}
+                className="max-w-60"
+                data-testid={id("startDate")}
+              />
+              {err("startDate")}
+            </Field>
+            <dl className="flex items-baseline gap-3" data-testid={`${idPrefix}-fee`}>
+              <dt className="text-ui text-muted-foreground">月額</dt>
+              <dd className="text-heading tabular-nums">{fee === null ? "—" : formatFee(fee)}</dd>
+            </dl>
+          </FieldGroup>
+        )}
+
+        {current === "review" && (
+          <div className="flex flex-col gap-8" data-testid={`${idPrefix}-review`}>
+            <ReviewSection title="顧客" idPrefix={idPrefix} step="customer" disabled={busy} onChange={(s) => flow.goTo(s)}>
+              <ReviewItem label="会社名">
+                {form.values.customer?.name ?? "—"}
+                {form.values.customer?.detail && <span className="block text-muted-foreground">{form.values.customer.detail}</span>}
+              </ReviewItem>
+            </ReviewSection>
+            <ReviewSection title="契約の内容" idPrefix={idPrefix} step="terms" disabled={busy} onChange={(s) => flow.goTo(s)}>
+              <ReviewItem label="プラン">{plan?.name ?? "—"}</ReviewItem>
+              <ReviewItem label="追加の席数">{seatsOf(form.values.extraSeats)} 席</ReviewItem>
+              <ReviewItem label="契約期間">{term?.label ?? "—"}</ReviewItem>
+              <ReviewItem label="開始日">{form.values.startDate ? formatDay(form.values.startDate) : "—"}</ReviewItem>
+              <ReviewItem label="月額">{fee === null ? "—" : formatFee(fee)}</ReviewItem>
+            </ReviewSection>
+          </div>
+        )}
+
+        {unknown ? (
+          // 結果が不明：失敗としてではなく、確かめる操作のある注意として示す。確かめるまで、送り直さない
+          <Alert variant="warning" role="alert" data-testid={`${idPrefix}-unknown`}>
+            <AlertTitle className="[word-break:auto-phrase]">登録されたかを確認できていません</AlertTitle>
+            <AlertDescription className="[word-break:auto-phrase]">応答を受け取れませんでした。登録されている場合があります。「登録されたかを確認」で確かめてください。</AlertDescription>
+            <AlertAction>
+              <Button size="sm" variant="secondary" onClick={() => void checkUnknown()} loading={checking} data-testid={`${idPrefix}-check`}>
+                登録されたかを確認
+              </Button>
+            </AlertAction>
+          </Alert>
+        ) : (
+          form.formError && (
+            <Alert variant="destructive" role="alert" data-testid={`${idPrefix}-error`}>
+              <AlertTitle>登録できませんでした</AlertTitle>
+              <AlertDescription className="[word-break:auto-phrase]">{form.formError}</AlertDescription>
+            </Alert>
+          )
+        )}
+        <div className="flex flex-col gap-1 text-ui empty:hidden">
+          {checkMessage?.tone === "status" && (
+            <p role="status" data-testid={`${idPrefix}-check-status`}>
+              {checkMessage.text}
+            </p>
+          )}
+          {checkMessage?.tone === "alert" && (
+            <p role="alert" className="text-destructive" data-testid={`${idPrefix}-check-alert`}>
+              {checkMessage.text}
+            </p>
+          )}
+          {registered && (
+            <p role="status" data-testid={`${idPrefix}-registered`}>
+              契約を登録しました
+            </p>
+          )}
+        </div>
+
+        <FormActions
+          notice={
+            <div id={noticeId} className="flex flex-col gap-1" data-testid={noticeId}>
+              <SaveBlockerNotice
+                blockers={stepBlockers}
+                reason={unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}
+                goal={current === "review" ? "登録できます" : "次へ進めます"}
+                onFocusField={(name) => focusFormControl(id(name))}
+                hidden={unknown || (current === "review" && !!restriction)}
+              />
+              {unknown && <p className="text-ui text-muted-foreground">登録されたかを確認するまで、もう一度は登録できません</p>}
+              {!unknown && current === "review" && restriction && <p className="text-ui text-muted-foreground">{restriction}</p>}
+            </div>
+          }
+        >
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={form.submitting} data-testid={`${idPrefix}-cancel`}>
+            キャンセル
+          </Button>
+          {!flow.isFirst && (
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => flow.back()} data-testid={`${idPrefix}-back`}>
+              戻る
+            </Button>
+          )}
+          {current === "review" ? (
+            <Button
+              ref={submitButton}
+              type="submit"
+              loading={form.submitting}
+              disabled={!form.canSubmit || !!restriction || checking || registered !== null}
+              focusableWhenDisabled
+              aria-describedby={noticeId}
+              data-testid={`${idPrefix}-submit`}
+            >
+              契約を登録する
+            </Button>
+          ) : (
+            <Button type="submit" disabled={!flow.canNext} focusableWhenDisabled aria-describedby={noticeId} data-testid={`${idPrefix}-next`}>
+              次へ
+            </Button>
+          )}
+        </FormActions>
+      </form>
+    </div>
+  )
+}
+
+type CustomerItem = { value: string; label: string; customer: RegistrationCustomer }
+const toItem = (customer: RegistrationCustomer): CustomerItem => ({ value: customer.id, label: customer.name, customer })
+
+function CustomerField({
+  id,
+  value,
+  invalid,
+  disabled,
+  search: searchCustomers,
+  onChange,
+  error,
+}: {
+  id: string
+  value: RegistrationCustomer | null
+  invalid: boolean
+  disabled: boolean
+  search: (query: string, signal: AbortSignal) => Promise<RegistrationCustomer[]>
+  onChange: (customer: RegistrationCustomer | null) => void
+  error: React.ReactNode
+}) {
+  const search = useComboboxSearch<CustomerItem>({ search: async (query, signal) => (await searchCustomers(query, signal)).map(toItem) })
+  const selected = value ? toItem(value) : null
+  const items = selected && !search.items.some((i) => i.value === selected.value) ? [selected, ...search.items] : search.items
+  return (
+    <Field invalid={invalid}>
+      <FieldLabel htmlFor={id}>顧客</FieldLabel>
+      <Combobox<CustomerItem>
+        items={items}
+        filter={null}
+        value={selected}
+        disabled={disabled}
+        onValueChange={(item) => onChange(item?.customer ?? null)}
+        onInputValueChange={search.onQueryChange}
+        isItemEqualToValue={(a, b) => a.value === b.value}
+      >
+        <ComboboxTrigger id={id} data-testid={id}>
+          <ComboboxValue placeholder="選択してください" />
+        </ComboboxTrigger>
+        <ComboboxContent aria-busy={search.status === "loading" || undefined} data-testid={`${id}-content`}>
+          <ComboboxInput placeholder="会社名で検索" aria-label="顧客を検索" />
+          <ComboboxStatus status={search.status} idleMessage="会社名を入力すると候補を表示します" onRetry={search.retry} />
+          {search.status === "success" && <ComboboxEmpty>「{search.query}」に一致する顧客がいません</ComboboxEmpty>}
+          <ComboboxList>
+            {(item: CustomerItem) => (
+              <ComboboxItem key={item.value} value={item}>
+                <span className="block">{item.label}</span>
+                {item.customer.detail && <span className="block text-caption text-muted-foreground">{item.customer.detail}</span>}
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
+      {value?.detail && !error && <FieldDescription data-testid={`${id}-detail`}>{value.detail}</FieldDescription>}
+      {error}
+    </Field>
+  )
+}
+
+function ReviewSection({
+  title,
+  idPrefix,
+  step,
+  disabled,
+  onChange,
+  children,
+}: {
+  title: string
+  idPrefix: string
+  step: StepId
+  disabled: boolean
+  onChange: (step: StepId) => void
+  children: React.ReactNode
+}) {
+  const headingId = `${idPrefix}-review-${step}`
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-4">
+        <h3 id={headingId} className="text-heading">
+          {title}
+        </h3>
+        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(step)} aria-label={`${title}を変更`} data-testid={`${idPrefix}-change-${step}`}>
+          変更
+        </Button>
+      </div>
+      <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[10rem_minmax(0,1fr)]">{children}</dl>
+    </section>
+  )
+}
+
+function ReviewItem({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="contents">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="[overflow-wrap:anywhere] tabular-nums">{children}</dd>
+    </div>
+  )
+}
+
+export { MultiStepRegistration }
