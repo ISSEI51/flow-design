@@ -1355,10 +1355,12 @@ function JobResult({
                   : "取り込みの方式を確かめられないため、一部の行だけを再処理できません。再処理が必要な行は、失敗した行をダウンロードしてファイルを直し、取り込み直してください。"}
             </p>
           )}
-          {/* すべての行が正常な場合だけの方式で、再試行で解決しない理由がある：正常な行も登録していないことと、次の操作を示す */}
-          {knownMode === "atomic" && reconciled.outcome === "failed" && reconciled.result.failed > 0 && retryableCount === 0 && (
+          {/* すべての行が正常な場合だけの方式で、再試行できる行がない：このジョブでは正常な行も登録していないことを示す。
+              行が再試行できない理由は、再試行で解決しない理由のほか、すでに再処理したこともある（API は区別しない）。そのため、次の操作は
+              「原因を確かめる」に留める（ファイルの修正と決めない）。再処理の結果が不明の間と、応答を失った間は置かない */}
+          {knownMode === "atomic" && reconciled.outcome === "failed" && reconciled.result.failed > 0 && retryableCount === 0 && !lost && (!pending || pending.status === "sending") && (
             <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-atomic-note`}>
-              すべての行が正常な場合だけ取り込む方式のため、どの行も登録していません。ファイルを直して、すべての行を取り込み直してください。
+              すべての行が正常な場合だけ取り込む方式のため、この取り込みでは、どの行も登録していません。失敗した行の原因を確かめてください。
             </p>
           )}
           {check?.status === "checking" && (

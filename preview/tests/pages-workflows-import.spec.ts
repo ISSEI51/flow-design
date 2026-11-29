@@ -532,7 +532,7 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("import-failed").locator("tbody tr").nth(1)).toContainText("ほかの行を登録できなかったため、この行も登録しませんでした")
     await expect(page.getByTestId("import-failed").locator("tbody tr").nth(0)).toContainText("担当者が、この組織の有効なメンバーではありません")
     // 正常な行も登録していないことと、次の操作を示す。一部の行だけの再処理の文は出さない
-    await expect(page.getByTestId("import-atomic-note")).toHaveText("すべての行が正常な場合だけ取り込む方式のため、どの行も登録していません。ファイルを直して、すべての行を取り込み直してください。")
+    await expect(page.getByTestId("import-atomic-note")).toHaveText("すべての行が正常な場合だけ取り込む方式のため、この取り込みでは、どの行も登録していません。失敗した行の原因を確かめてください。")
     await expect(page.getByTestId("import-retry-unavailable")).toHaveCount(0)
     await expect(page.getByTestId("import-retry-note")).toHaveCount(0)
     const retryable = await page.evaluate(() => window.__fdReference!.control.data().jobs.at(-1)!.rows!.map((r) => r.retryable))
@@ -566,6 +566,31 @@ test.describe("import", { tag: "@webkit" }, () => {
       return { title: job.title, rows: d.importInputs[job.id].rows.map((x) => x.row), mode: d.importInputs[job.id].options.mode }
     })
     expect(retried).toEqual({ title: `${source}の再処理`, rows: [2, 3], mode: "atomic" })
+  })
+
+  test("all-or-nothing: while the result of a whole-file retry is unknown, the original job shows no note about the rows", async ({ page }) => {
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "pair.csv", mimeType: "text/csv", buffer: Buffer.from("会社名,担当\n株式会社みなと,ken.takahashi@example.com\n株式会社やまて,\n") })
+    await page.getByTestId("import-next").click()
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="import-validation-summary"] [data-state="valid"] dd')).toHaveText("2件")
+    await page.getByTestId("import-mode-atomic").click()
+    await page.getByTestId("import-next").click()
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await control(page).advance()
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "failed")
+    // 再処理の応答が届かない：サーバーは再処理のジョブを作り、元のジョブの行は再試行できない行になる（表示は元のジョブのまま）
+    await page.evaluate(() => window.__fdReference!.control.failNext("imports.retry", "network-after"))
+    await result.getByRole("button", { name: /再処理/ }).click()
+    await expect(page.getByTestId("import-start-unknown")).toContainText("再処理を始められたかを確認できていません")
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.data().jobs.at(-2)!.rows!.map((r) => r.retryable))).toEqual([false, false])
+    await expect(page.getByTestId("import-atomic-note")).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-note")).toHaveCount(0)
+    await page.getByTestId("import-check-start").click()
+    await expect(page.getByText("失敗した行の再処理（1 回目）")).toBeVisible()
   })
 
   test("while the authorization is re-checked, the job result is hidden; it comes back when confirmed", async ({ page }) => {

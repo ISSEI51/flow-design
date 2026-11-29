@@ -1490,6 +1490,20 @@ test.describe("review regressions", () => {
     expect(count()).toBe(initial)
     expect(data.customers.find((c) => c.id === restricted.id)).toEqual(before)
 
+    // (2b) 開始の後に、始めた利用者が顧客を編集する権限を失った（上書きの行だけに理由を示す）
+    const visible = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && !c.restricted)!
+    const visibleBefore = structuredClone(visible)
+    b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "customers.edit", "imports.run"])
+    const noEdit = unwrap(await b.api.imports.start(takahashi, { rows: [{ row: 2, values: { name: "株式会社atomicの検品G" } }, { row: 3, values: { name: visible.name, note: "上書きの検品" } }], options: atomic }, op()))
+    b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "imports.run"])
+    b.clock.advance(JOB_STEP_MS)
+    expect(await reasons(takahashi, noEdit.id)).toEqual([
+      [2, "failed", "ほかの行を登録できなかったため、この行も登録しませんでした", false],
+      [3, "failed", "顧客を編集する権限がないため、更新しませんでした", false],
+    ])
+    expect(count()).toBe(initial)
+    expect(data.customers.find((c) => c.id === visible.id)).toEqual(visibleBefore)
+
     // (3) 上書きで、担当者が既存の顧客を閲覧できない（閲覧を限った顧客。始めた利用者は閲覧できる）：partial の行の処理と同じ規則で、どの行も登録しない
     b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "customers.edit", "imports.run"])
     b.control.signInAs("usr_sato")
