@@ -124,13 +124,15 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
     fetcher: async (_q, { signal }) => {
       // 一覧（新しい順の 50 件）と、対応が必要な処理（状態で絞る）。一覧の件数の上限で、対応が必要な処理を見落とさない。
       // 一覧の外で確かめた処理（pinnedIds）も、取得し直すたびに、現在の状態を取得する（確かめた時点の写しを使い続けない）
-      const ids = [...pinnedIdsRef.current]
-      const [list, attention, ...pinned] = await Promise.all([
+      const [list, attention] = await Promise.all([
         api.jobs.list(scope, { limit: 50 }, { signal }),
         api.jobs.list(scope, { states: ["unknown", "failed", "partial"], limit: 50 }, { signal }),
-        ...ids.map((id) => api.jobs.get(scope, id, { signal })),
       ])
-      return { ...list, attention: attention.jobs, pinned: pinned.filter((j): j is JobView => j !== null) }
+      // 一覧に含まれない処理だけを取得する。1 件の取得の失敗で、一覧の全体の更新を失敗にしない（失敗した処理は、前に確かめた状態を使う）
+      const listed = new Set(list.jobs.map((j) => j.id))
+      const ids = [...pinnedIdsRef.current].filter((id) => !listed.has(id))
+      const pinned = await Promise.allSettled(ids.map((id) => api.jobs.get(scope, id, { signal })))
+      return { ...list, attention: attention.jobs, pinned: pinned.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : [])) }
     },
   })
   // 業務時間（組織の設定を閲覧できる場合だけ。閲覧できない場合は、範囲を示さずに経過の割合だけを示す）
@@ -364,13 +366,15 @@ function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
       const at = clockTime(backend.clock.now(), timeZone)
       // 一覧に示している処理の状態が変わった場合は、その変化を JobStatusList が読み上げる（同じ結果を、二重に伝えない）。
       // 一覧の外の処理は、確かめた状態を一覧に加え、結果を文で示す
-      // 一覧に示している処理（取得した一覧の中の表示中の処理と、前に確かめて一覧に加えた処理）
-      const listed = ((!shownJobs || shownJobs.includes(job.id)) && (jobs.data?.jobs ?? []).some((j) => j.id === job.id)) || job.id in pinnedJobs
+      // 取得した一覧に含まれない処理は、確かめるたびに最新の状態で一覧に加える（更新する）。
+      // 状態の変化の読み上げは、一覧に示していた処理なら JobStatusList が行う。初めて一覧に加える処理は、文で知らせる
+      const inFetchedList = (jobs.data?.jobs ?? []).some((j) => j.id === job.id)
+      const shownBefore = (inFetchedList && (!shownJobs || shownJobs.includes(job.id))) || job.id in pinnedJobs
       if (!current) note(job, "処理が見つかりません。")
       else {
-        if (!listed) pin(current)
+        if (!inFetchedList) pin(current)
         if (current.state === job.state) note(current, `${at} に確認しました。まだ結果を確認できません。`)
-        else if (!listed) note(current, `${at} に確認しました。結果：${jobStateLabels[current.state]}`)
+        else if (!shownBefore) note(current, `${at} に確認しました。結果：${jobStateLabels[current.state]}`)
       }
       latest.current.jobs.reload()
     } catch {

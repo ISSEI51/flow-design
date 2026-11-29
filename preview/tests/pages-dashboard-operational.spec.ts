@@ -105,6 +105,10 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
     await expect(page.getByTestId("ops-issue-list").locator("li").first()).toContainText("サービスに接続できません")
     await expect(page.getByTestId("ops-connection")).toContainText("接続できません")
+    // 切断の間は、事項の「状態を確認」は、接続の事項の説明を理由として参照する（同じ趣旨の文を重ねない）
+    const offlineDescription = page.getByTestId("ops-issue-list").locator('li[data-issue-id="connection"] p[id]')
+    await expect(page.getByTestId("ops-issue-check-job_0005")).toHaveAttribute("aria-describedby", (await offlineDescription.getAttribute("id")) as string)
+    await expect(page.getByTestId("ops-issues").getByTestId("ops-block-reason")).toHaveCount(0)
     const approve = page.getByTestId("ops-queue-list").getByRole("button", { name: "承認" }).first()
     await expect(approve).toBeDisabled()
     await page.evaluate(() => window.__fdReference!.control.setConnection(true))

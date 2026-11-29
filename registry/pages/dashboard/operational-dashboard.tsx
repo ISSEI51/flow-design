@@ -234,8 +234,11 @@ function collectIssues(
   // この画面で送った処理の結果が不明（処理の対象の行の中にも示す）
   for (const r of queue.data?.rows ?? []) {
     if (r.processedLabel || (r.operation?.state !== "unknown" && r.operation?.state !== "checking")) continue
+    const permissionBlocked = queueActions.presentation.mode !== "enabled"
     issues.push({
       id: `item:${r.id}`,
+      // 権限で止めた場合は、この事項の説明（理由を含む）を、止めた操作の理由として参照する
+      descriptionId: permissionBlocked && !blocked ? `${blockId}-${r.id}` : undefined,
       blockable: true,
       severity: "critical",
       title: `${r.title}の${labels.item}の処理の結果を確認できません`,
@@ -249,7 +252,7 @@ function collectIssues(
           disabled={blocked || queueActions.presentation.mode !== "enabled"}
           focusableWhenDisabled
           aria-label={`${r.title}の${labels.item}の状態を確認`}
-          aria-describedby={describedBy}
+          aria-describedby={describedBy ?? (permissionBlocked ? `${blockId}-${r.id}` : undefined)}
           data-testid={`ops-issue-check-${r.id}`}
         >
           状態を確認
@@ -276,7 +279,7 @@ function collectIssues(
         title: `${j.name}の結果を確認できません`,
         // 状態の確認の結果（一覧の外の処理は、この事項の中にだけ示す）
         // 一覧に示していない処理（一覧の外の処理）だけ、状態の確認の結果をこの事項の中に示す（一覧の処理は、一覧の中に示す）
-        description: `処理が終わったかどうかが分かりません。もう一度実行せずに、状態を確認してください。${j.message && !shownJobIds.has(j.id) ? `（${j.message}）` : ""}`,
+        description: `処理が終わったかどうかが分かりません。もう一度実行せずに、状態を確認してください。${j.message ? (shownJobIds.has(j.id) ? "（確認の結果は、システムの処理の状況に示しています）" : `（${j.message}）`) : ""}`,
         action:
           showHeld ??
           (j.check ? (
