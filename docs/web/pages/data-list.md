@@ -101,6 +101,7 @@
 | `onOpenRecord`、`onEditRecord`、`onCreate`、`onImport` | 移動 |
 | `onRemember`、`restore`、`scrollElement` | 一覧への復帰（記録の保存と、戻ったときの復元） |
 | `refreshKey`、`errorMessage`、`now`、`timeZone` | 業務データの変更の知らせ、確定した失敗の文、ファイル名の時刻、日時の表示 |
+| `discardOnError` | 取得し直しの失敗のうち、前の行を捨てて閲覧できないことを示すもの。省略すると `defaultDiscardOnError`（例外の `status` が 401、403、404） |
 
 ## 検品の例
 

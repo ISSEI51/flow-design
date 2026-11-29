@@ -334,6 +334,18 @@ test.describe("Data List: authorization and scope", () => {
     await expect(page.locator("[data-slot=data-table] [role=checkbox]")).toHaveCount(0)
   })
 
+  test("a refusal by the server removes the rows even before the authorization is reloaded", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.list", "forbidden"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "拒否" }))
+    await expect(page.getByTestId("data-list-forbidden")).toBeVisible()
+    await expect(rowNames(page)).toHaveCount(0)
+    // 取得できるようになると、一覧に戻る
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.list", null))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "回復" }))
+    await expect(rowNames(page)).toHaveCount(25)
+  })
+
   test("losing the view permission removes the rows instead of showing stale data", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_owner", []))

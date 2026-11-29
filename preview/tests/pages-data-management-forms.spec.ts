@@ -255,10 +255,21 @@ test.describe("Record Edit", () => {
     await expect(page.locator("#record-edit-note")).toHaveCount(0)
     await expect(page.getByText(name)).toHaveCount(0)
     await expect(page.getByTestId("record-edit-refused")).toContainText("入力した内容は保存されていません")
+    // フォーカスは、知らせの見出しへ移る（入力欄にあったフォーカスを <body> に落とさない）
+    await expect(page.getByTestId("record-edit-refused").getByRole("heading", { name: "この顧客を表示できません" })).toBeFocused()
     // 外したフォームの未保存の変更の確認は残らない（移動しても確認を出さない）
     await page.getByTestId("record-edit-refused").getByText("顧客の一覧へ").click()
     await expect(page.getByRole("alertdialog")).toHaveCount(0)
     await expect(page.getByTestId("data-list")).toBeVisible()
+  })
+
+  test("a refusal without any input does not mention the input", async ({ page }) => {
+    await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0077")
+    await ready(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.get", "forbidden"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0077", { note: "入力なし" }))
+    await expect(page.getByTestId("record-edit-refused")).toBeVisible()
+    await expect(page.getByTestId("record-edit-refused")).not.toContainText("入力した内容")
   })
 
   test("after a refusal, refetching does not show the first values again until a fetch succeeds", async ({ page }) => {

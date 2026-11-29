@@ -51,6 +51,7 @@ import { TableScrollArea } from "@/patterns/table-scroll-area"
 
 import {
   defaultCustomerFilters,
+  defaultDiscardOnError,
   formatCount,
   formatDateTime,
   formatYen,
@@ -145,6 +146,11 @@ export type DataListProps = AccessInput & {
   refreshKey?: number
   /** 取得の失敗の理由の文（確定した失敗の場合）。null は既定の文 */
   errorMessage?: (error: unknown) => string | null
+  /**
+   * 取得し直しの失敗のうち、前の行を表示し続けてはいけないもの（権限の喪失、認証の失効）。true を返すと前の行を捨て、
+   * 閲覧できないことを示す。省略すると `defaultDiscardOnError`（例外の status が 401、403、404）
+   */
+  discardOnError?: (error: unknown) => boolean
   /** 現在の時刻（書き出しのファイル名）。既定は Date.now */
   now?: () => number
   /** 日時の表示のタイムゾーン（組織のタイムゾーン） */
@@ -197,6 +203,7 @@ function DataListBody(props: DataListProps) {
     scrollElement,
     refreshKey = 0,
     errorMessage,
+    discardOnError = defaultDiscardOnError,
     now = Date.now,
     timeZone,
   } = props
@@ -231,6 +238,8 @@ function DataListBody(props: DataListProps) {
     enabled: viewing,
     initialData: initial?.data ?? undefined,
     fetcher: (query, { signal }) => fetchPage(query, { signal }),
+    // 権限の喪失などの失敗では、前の行を捨てる（通信の一時的な失敗では、前の行と取得した時刻を示す）
+    discardOnError: (error) => discardOnError(error),
   })
   const { reload } = data
   const seenRefresh = React.useRef(refreshKey)
@@ -724,7 +733,10 @@ function DataListBody(props: DataListProps) {
     </PageHeader>
   )
 
-  if (viewAccess !== "allowed") {
+  // サーバーが閲覧を拒否した（クライアントの認可の確認より先に拒否した場合を含む）：前の行を捨て、閲覧できないことを示す。
+  // 絞り込みの条件による拒否（契約の権限のない条件など）は、条件をリセットできるよう、表の中の失敗として示す
+  const refusedByServer = data.status === "error" && data.data === undefined && data.error !== undefined && discardOnError(data.error) && !browse.isFiltered
+  if (viewAccess !== "allowed" || refusedByServer) {
     return (
       <PageLayout width="full" data-testid="data-list">
         {header}

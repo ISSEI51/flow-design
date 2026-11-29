@@ -98,6 +98,7 @@ function DataListScreen({ params, backend, router, scope, createInSheet = false 
         restore={record?.snapshot ?? null}
         refreshKey={c.refreshKey}
         errorMessage={describeError}
+        discardOnError={discardOnDefiniteFailure}
         now={backend.clock.now}
         timeZone={timeZone}
       />
