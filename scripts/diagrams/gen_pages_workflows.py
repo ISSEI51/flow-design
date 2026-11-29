@@ -107,7 +107,7 @@ def import_flow():
     RW = 230
     rx = [k * (RW + 22) for k in range(4)]
     state(d, rx[0], ry, RW, hh(3), "成功", ["顧客の一覧へ", "契約は変わらない"], fill=ACCENT_SURFACE, stroke=ACCENT)
-    state(d, rx[1], ry, RW, hh(3), "一部失敗、失敗", ["再試行できる行だけを再処理", "atomic と方式不明は全件の場合だけ", "失敗した行を保存できる"])
+    state(d, rx[1], ry, RW, hh(3), "一部失敗、失敗", ["再試行できる行だけを再処理", "atomic・方式不明は全件だけ", "失敗した行を保存できる"])
     state(d, rx[2], ry, RW, hh(3), "結果が不明", ["行の結果、件数が欠けた", "再処理しない。状態を確認"], stroke=WARNING_C)
     state(d, rx[3], ry, RW, hh(3), "応答の矛盾だけ", ["件数で判定し、成功の形に", "しない。矛盾を一覧で示す"])
     for k in range(4):
