@@ -558,6 +558,9 @@ test.describe("import", { tag: "@webkit" }, () => {
     await page.getByTestId("import-run").click()
     await c.advance(2)
     const result = page.locator('[data-slot="import-result"]')
+    // 押す前は、表に「再処理」の列がある（再処理できる行を示す）
+    await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(1)
+    await expect(page.getByTestId("import-failed").getByRole("cell", { name: "できる" })).toHaveCount(1)
     await page.evaluate(() => window.__fdReference!.control.failNext("imports.retry", "network-after"))
     await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
     await expect(page.getByTestId("import-start-unknown")).toContainText("再処理を始められたかを確認できていません")

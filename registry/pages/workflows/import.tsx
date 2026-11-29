@@ -126,8 +126,9 @@ export type ImportAccess =
   | { status: "error"; onRetry: () => void }
   | { status: "forbidden"; description?: string }
   /**
-   * restriction：取り込みの開始、再処理、キャンセルを止める理由。overwriteRestriction：上書きを選べない理由（権限がない）。
+   * restriction：取り込みの開始、再処理、キャンセルを止める理由（確認の手順と結果の手順に示す）。overwriteRestriction：上書きを選べない理由（権限がない）。
    * verified：最新の認可を確かめた。false の間（再確認中、再確認の失敗）は、取得したジョブの結果を表示しない（利用者の入力は表示したまま）。
+   * 再確認の間は、verified を false にし、restriction に理由を渡す。認可を確かめた後も残る制限（再処理の権限がないなど）は、verified を true にして restriction を渡す
    * onRetry：認可の再確認に失敗した場合に、確かめ直す操作
    */
   | { status: "granted"; restriction: string | null; overwriteRestriction: string | null; verified: boolean; onRetry?: () => void }
@@ -1237,7 +1238,7 @@ function JobResult({
   const offerRetry = atomic ? allRetryable : retryableCount > 0
   // 再処理の操作（ボタン）を置ける間。結果が不明な再処理と、その照会の間は置かない（同じ行がすでに再処理のジョブの対象であることがある）
   const showRetryButton = !restriction && !lost && (!pending || pending.status === "sending")
-  // 表の「再処理」の列と「再処理できません」の注記は、再処理の操作を置ける間だけ示す（置かないのに「できる」と示さない）。
+  // 表の「再処理」の列は、再処理の操作を置ける間だけ示す（置かないのに「できる」と示さない）。
   // 置かない場合：方式で再処理を提供しない、結果が不明な行がある、操作を止める理由がある、再処理の結果が不明か照会中、再処理が始まっていたが示せない（lost）
   const showRetryColumn = offerRetry && reconciled?.outcome !== "unknown" && showRetryButton
   const retry = () => reconciled && onRetry(job, retryableRows, summarize(reconciled.result))
@@ -1253,6 +1254,12 @@ function JobResult({
     return label ? `${row} 行目（${label}）` : `${row} 行目`
   }
 
+  // 認可を確かめた後も、操作（再処理、キャンセル）を止める理由がある場合は、結果の手順でも理由を示す
+  const restrictionNotice = verified && restriction ? (
+    <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-result-restriction`}>
+      {restriction}
+    </p>
+  ) : null
   if (!verified)
     return (
       <div className="flex flex-col gap-6">
@@ -1269,6 +1276,7 @@ function JobResult({
     )
   return (
     <div className="flex flex-col gap-6" data-job={job.id} data-state={state}>
+      {restrictionNotice}
       {active || job.state === "cancelled" ? (
         // 処理中と、キャンセルの完了。終わった状態への変化は、この一覧の読み上げの領域で 1 回だけ伝える
         // （処理中から完了などへ変わった場合は、下の結果の Alert が伝えるため、読み上げを重ねない）
@@ -1309,7 +1317,7 @@ function JobResult({
               retrying={pending?.status === "sending"}
               // 送信中もボタンを残す（読み込み中を示す）。二重の送信は、送信の処理が止める
               // 結果が不明と照会の間は置かない（押しても送らないボタンを残さない）
-              onRetryFailed={allRetryable && offerRetry && !restriction && !lost && (!pending || pending.status === "sending") ? retry : undefined}
+              onRetryFailed={allRetryable && offerRetry && showRetryButton ? retry : undefined}
               onDownloadFailed={reconciled.failed.length > 0 ? downloadFailed : undefined}
               onCheckStatus={() => void checkStatus()}
             />
@@ -1317,13 +1325,16 @@ function JobResult({
           {/* 一部の失敗だけが再試行できる（ほかは、ファイルを直す必要がある）。件数を正確に示す。キャンセルした処理は、結果の Alert がないため、ここに置く */}
           {(!allRetryable || job.state === "cancelled") && showRetryColumn && (
             <div className="flex flex-col items-start gap-2">
-              {(
-                <Button variant="secondary" size="sm" loading={pending?.status === "sending"} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
+              <Button variant="secondary" size="sm" loading={pending?.status === "sending"} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
                   再処理できる {fmt(retryableCount)}件だけを再処理
-                </Button>
-              )}
-              {reconciled.result.failed > retryableCount && <p className="text-ui text-muted-foreground">失敗した行のうち {fmt(reconciled.result.failed - retryableCount)}件は、再処理できません。ファイルを直して取り込み直してください。</p>}
+              </Button>
             </div>
+          )}
+          {/* 「再処理できません」の注記は、ボタンの有無に関係なく正しいため、操作を置けない間も示す（「できる」とは書かない） */}
+          {offerRetry && reconciled.outcome !== "unknown" && reconciled.result.failed > retryableCount && (
+            <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-note`}>
+              失敗した行のうち {fmt(reconciled.result.failed - retryableCount)}件は、再処理できません。ファイルを直して取り込み直してください。
+            </p>
           )}
           {!offerRetry && retryableCount > 0 && reconciled.outcome !== "unknown" && (
             <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-unavailable`}>

@@ -83,12 +83,12 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 | `ImportStartInput` | 送る行（検証でエラーではなかった行。対応付けの後の値）、`duplicates`（`skip`、`overwrite`）、`mode`（`partial`、`atomic`）、`fileName` |
 | `ImportJob` | `id`、`name`、`state`（Registry の `JobState`）、`progress`、`total`、`done`、`counts`（サーバーが返した件数のまま。欠けた件数を 0 にしない）、`rows`（行ごとの結果。返さない API では null）、`retryableRows` |
 | `ImportCopy` | `title`、`recordName`、`dropTitle`、`duplicateLegend`、`fileNote`。既定は汎用の文 |
-| `ImportAccess` の `granted` | `restriction`（開始、再処理、キャンセルを止める理由）、`overwriteRestriction`（上書きを選べない理由）、`verified`（false の間は、ジョブの結果と前の結果の要約を表示しない）、`onRetry`（再確認に失敗した場合の「権限を確かめ直す」） |
+| `ImportAccess` の `granted` | `restriction`（開始、再処理、キャンセルを止める理由。確認の手順と結果の手順に示す）、`overwriteRestriction`（上書きを選べない理由）、`verified`（false の間は、ジョブの結果と前の結果の要約を表示しない）、`onRetry`（再確認に失敗した場合の「権限を確かめ直す」） |
 | `ImportJob.rows[].retryable` | サーバーが再試行できるとした行だけ true。省略は、再試行できない |
 | `ImportJob.mode` | 取り込みの方式。`partial` と示されたジョブだけ、一部の行を再処理できる。`atomic` と、方式がわからないジョブは、すべての失敗が再試行できる場合だけ再処理できる（制約の強い側） |
 | `ImportFileError` | `readFile` と `validate` が、利用者に示す理由を伝える例外。それ以外の例外は、決まった文を示す |
 
-- `ImportAccess` の `granted` で `restriction` を渡す場合は、`verified` を false にする（プレビューの接続と同じ）。結果の手順は、`verified` が false の間に結果を隠し、理由と「権限を確かめ直す」を示す。`verified` が true のまま `restriction` を渡すと、結果の手順では、再処理とキャンセルの操作が理由を示さずに消える。
+- `ImportAccess` の `granted` の `restriction` と `verified`：認可の再確認の間は、`verified` を false にし、`restriction` に理由を渡す（プレビューの接続）。結果の手順は、結果を隠し、確認中は「権限を確認しています」、`onRetry` がある場合（再確認の失敗）は「権限を確認できませんでした」と「権限を確かめ直す」を示す。認可を確かめた後も残る制限（再処理やキャンセルの権限がないなど）は、`verified` を true にして `restriction` を渡す。結果を表示したまま、再処理とキャンセルの操作を置かず、結果の手順の先頭に `restriction` の文を示す。
 - Page は、表示するジョブ（`jobId`）と異なる ID のジョブを受け取った場合、読み込み中として扱う（前のジョブの結果を、次のジョブの結果として示さない）。
 - Page は、この画面で始めたジョブ（送った行がわかる）の結果を、送った行と行ごとに照合する。この画面で始めていないジョブ（通知から開いた）は、件数で照合し、結果だけを示す（元のファイルと対応付けは、この画面にない）。
 - 取り込みを始めると、Page は `onStarted(jobId)` を呼ぶ。製品は、表示するジョブを `jobId` にする（プレビューは `router.replaceParams`。画面は作り直されず、URL から同じ結果を開ける）。
