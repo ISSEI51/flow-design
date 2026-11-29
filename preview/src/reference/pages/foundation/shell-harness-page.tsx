@@ -26,8 +26,10 @@ export function FoundationShellHarness() {
         "data.edit": (context) => context.scope && <EditScreen {...context} />,
         "auth.sign-in": (context) => <SignInScreen {...context} />,
       }}
-      layout={({ children, pageKey, destination: shown }) =>
-        shown && referenceRoutes[shown.route].shell === "minimal" ? (
+      layout={({ children, pageKey, destination: shown, session }) => {
+        // layout が受け取った、利用者と移動先の組（検品用）。前の利用者の移動先を、別の利用者と一緒に受け取らないことを確かめる
+        received.push({ user: session?.userId ?? null, route: shown?.route ?? null })
+        return shown && referenceRoutes[shown.route].shell === "minimal" ? (
           children
         ) : (
           <AppShell>
@@ -41,10 +43,19 @@ export function FoundationShellHarness() {
             </AppShellBody>
           </AppShell>
         )
-      }
+      }}
     />
   )
 }
+
+/** layout が受け取った、利用者と移動先の組の記録（検品用） */
+const received: { user: string | null; route: string | null }[] = []
+declare global {
+  interface Window {
+    __fdShellLayout?: typeof received
+  }
+}
+if (typeof window !== "undefined") window.__fdShellLayout = received
 
 const page = "mx-auto flex w-full max-w-[640px] flex-col items-start gap-4 px-4 py-8 md:px-6"
 const field = "h-10 w-full max-w-80 rounded-md border border-border bg-background px-3 outline-none focus-visible:focus-ring"

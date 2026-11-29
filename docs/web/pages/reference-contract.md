@@ -238,7 +238,7 @@ import { createReferenceBackend, WORKSPACE_HQ } from "../src/reference"
 - 前の結果を返す前に、現在のセッションを確かめる（組織に属さない要求も同じ）。
 - 処理済みの要求の再送信を、確定した失敗（`rejected`。処理されていない）として答えない。再送信の時点で、セッションを失っている場合（失効、別の利用者のセッション）、操作の権限を失っている場合、利用者の権限が処理した時点と異なる場合（関係のない権限が増えた場合を含む。権限の一覧が同じかどうかで判定する）、応答が含む顧客を閲覧できなくなっている場合は、`unverifiable` の例外を返す（`outcome` は `unknown`。`isDefiniteFailure` は false）。画面は、結果が不明の状態を保ち、`operationId` を捨てない。ログインし直した後に照会するか、現在の認可で取得し直す（確定した失敗として扱って、新しい `operationId` で送り直すと、同じ処理が 2 回行われる）。
 - 処理されていない要求は、これまでどおり、確定した失敗（`rejected` の `unauthenticated`、`forbidden`）として答える。
-- `unverifiable` と、照会の `applied` は、その `operationId` の要求が処理済みであることだけを示す。送り直した内容が処理されたことは示さない（セッションを失っている間は、内容が同じかどうかを答えない）。結果が不明の間は、画面は、送った内容を変えさせない（Registry の `useFormState` は、結果が不明の間、保存を止める。create-and-edit.md）。内容を変えて送るのは、照会で `rejected` か `not-found` を確かめた後である（新しい `operationId` を使う。`not-found` で内容を変えない場合は、同じ `operationId` で送り直す）。結果を確かめずに、内容を変えた要求を新しい `operationId` で送ると、登録のような操作では、同じ処理が 2 回行われる。照会が `applied` の場合は、処理済みである。別の内容にする必要があれば、その後に、新しい `operationId` で、別の変更として送る。
+- `unverifiable` と、照会の `applied` は、その `operationId` の要求が処理済みであることだけを示す。送り直した内容が処理されたことは示さない（セッションを失っている間は、内容が同じかどうかを答えない）。結果が不明の間は、画面は、保存（送信）を止める（Registry の `useFormState` は、結果が不明の間、保存を止める。入力は変えられ、変えた値は未保存のまま残る。create-and-edit.md）。変えた内容を送るのは、照会で `rejected` か `not-found` を確かめた後である（新しい `operationId` を使う。`not-found` で内容を変えない場合は、同じ `operationId` で送り直す）。結果を確かめずに、内容を変えた要求を新しい `operationId` で送ると、登録のような操作では、同じ処理が 2 回行われる。照会が `applied` の場合は、処理済みである。別の内容にする必要があれば、その後に、新しい `operationId` で、別の変更として送る。
 - 結果が不明の要求は、`api.operations.status(scope, operationId)` で照会する。応答の `state` は、`applied`（処理されていた）、`rejected`、`not-found`（サーバーが受け付けていない。同じ `operationId` でもう一度送ってよい）のどれかである。照会にも、現在のセッション、スコープ、処理に必要だった権限が必要である（権限を失っている場合は 403）。
 - `applied` と `rejected` の `result` は、そのときの応答である。上の再送信と同じ条件（権限が変わった、応答が含む顧客を閲覧できない）では `null` になる。`null` の場合、画面は、処理されたことだけを示し、内容は現在の認可で取得し直す。
 - 認証の変更（`auth.changePassword`、`auth.acceptInvitation`）も `{ operationId }` を受け取り、再送信と照会ができる。記録する要求の内容（`control.operations()`、`control.requests()`）に、パスワードと招待のリンクの値は含めない。同じ `operationId` で別のパスワードを送った場合は、記録に出ない照合用の値で見分け、`operation-id-reused` で拒否する（前の変更の結果を、成功として返さない）。
@@ -336,7 +336,7 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 - **02 Data Management**：一覧は `customers.list`（要求したページが最後のページより後の場合は、最後のページを `pageIndex` で返す）。`CustomerRow` の契約から求めた項目は、`contracts.view` がなければ `null` である（5 章の表。「確認できません」と、0 件や「契約なし」を区別して表示する）。検索語は、URL の条件にしない（11 章。`router.records` に持つ）。全件の選択の対象は `customers.matchingIds` で固定する。一括操作は `customers.bulk`（対象の ID を渡す。検索条件を渡さない）、結果不明の対象は `customers.states` で照会する。書き出しは `customers.export`（選んだ ID か、検索条件のどちらか）。会社名の重複の確認は `customers.checkName`。担当者に選べるメンバーは `customers.owners`。業務の履歴は `customers.activity`。削除の前の影響は `customers.deletionImpact`（契約の件数は、`contracts.view` がなければ `null`）。会社名の重複の扱いは 5 章。
 - **03 Analytics**：期間と比較期間は、画面が Registry の `analysis-period.ts` で解決し、`"YYYY-MM-DD"` の期間を渡す。区間は `buildBuckets` で作り、`Bucket` の `from` と `to`（Date）を `toDateString`（`registry/lib/date.ts`）で `"YYYY-MM-DD"` にして `analytics.series` に渡す。区間は、日付の順で、重ならないこと。集計の単位は、Registry の `useAnalysisQuery` に `allowedGranularities: referenceGranularities` を渡して限る（data-analysis.md、analysis-filters.md の方式。選択肢、既定の単位、期間を変えたときの選び直しが、提供している単位の中で行われる）。Registry の `defaultGranularity`、`reconcileGranularity`、`availableGranularities` を直接呼ぶ場合は、1 日の期間（「今日」「昨日」）と 7 日以下の期間で `"hour"` が返るため、`toReferenceGranularity`（`"hour"` を `"day"` にする）を通し、選択肢から `"hour"` を除く。時間別の区間は、422（`invalid-buckets`）で拒否する。明細の表の並び順、ページ、開いている簡易の詳細は、route の条件（`sort`、`desc`、`page`、`size`、`open`）にある。明細の検索語は、URL に入れない。明細は `analytics.details` に、集計に使った指標、期間、条件をそのまま渡す。選んだ内訳の区分は、条件に混ぜずに `member: { dimension, keys }` で渡す（「その他」は、実際の区分の集合を渡す）。全体の条件と選んだ区分が重ならない場合、応答は `conflict: true`、`rows` は空、`value` は `null` になる（全件の明細にしない）。応答の `value` と `base` で、明細の件数と指標の母集団の違いを示す。閲覧を限った顧客の行は、権限がなければサーバーで除く（`hiddenCount`）。担当者の条件と内訳は、担当者が未設定の顧客を `UNASSIGNED_OWNER`（`"unassigned"`。表示は「未設定」）として扱う。不正な条件と期間は、422 で拒否する（黙って別の条件にしない）。
 - **04 Workflows**：契約の登録は `contracts.create`（月額はサーバーが `quoteFee` で求める。`expectedCustomerVersion` で、手続きの途中の顧客の変更を検出する。開始日は、今日の 31 日前から 1 年後まで）。プランと月額の表示は `referencePlans` と `quoteFee`。取り込みは `imports.validate` → `imports.start` → `imports.get`（`reconcileImportResult` と `importOutcome` で照合する）→ `imports.retryFailed`（再試行できる確定した失敗だけ。行は、サーバーが保持している元の入力から決まる）。必要な権限と、閲覧できない顧客の扱いは 5 章の表。列の対応付けは `importFields` と Registry の `autoMapColumns`。サンプルは `sampleImportCsv`。
-- **05 Settings**：保存の単位と hook の対応は `services/settings.ts` の冒頭の表にある。即時保存は `ifMatch` に最後に確認できた版を渡す（組織の標準の通知の設定 `setNotificationDefault` も、項目ごとの版を照合する）。通知の配信は、個人の値（`user`）と、実際に適用される値（`effective`）、強制（`enforced`、理由つき）を分けて返す。パスワードの変更は `auth.changePassword`（再認証が必要。`{ operationId }` を渡す。結果を照会で確かめた後に、別のパスワードへ変える場合は、新しい `operationId` を使う）。結果が不明の間は、パスワードの入力を変えさせない（6 章）。ログアウトの手順は 11 章。設定の項目を直接示す場合は、route の条件 `item` を使う（11 章）。メールアドレスの変更、外部の認証、ファイルのアップロードは提供していない（偽の操作を置かない）。
+- **05 Settings**：保存の単位と hook の対応は `services/settings.ts` の冒頭の表にある。即時保存は `ifMatch` に最後に確認できた版を渡す（組織の標準の通知の設定 `setNotificationDefault` も、項目ごとの版を照合する）。通知の配信は、個人の値（`user`）と、実際に適用される値（`effective`）、強制（`enforced`、理由つき）を分けて返す。パスワードの変更は `auth.changePassword`（再認証が必要。`{ operationId }` を渡す。結果を照会で確かめた後に、別のパスワードへ変える場合は、新しい `operationId` を使う）。結果が不明の間は、パスワードの変更の送信を止める（入力は変えられる。変えた内容を送るのは、照会の後。6 章）。ログアウトの手順は 11 章。設定の項目を直接示す場合は、route の条件 `item` を使う（11 章）。メールアドレスの変更、外部の認証、ファイルのアップロードは提供していない（偽の操作を置かない）。
 - **06 Authentication & Onboarding**：ログインの後の復帰先は `parseReturnTo`（11 章）。組織に所属していない利用者（`needsSetup`）だけが Initial Setup へ進む。招待から登録した利用者は、既存の組織に参加し、Initial Setup を通らない。招待のリンクの値と再設定の手続きの値の扱いは 5 章。確認待ちのアカウントと同じメールアドレスで登録し直した場合は、最後の登録の内容（パスワード）を採用し、新しい確認コードを送る。組織の作成（`onboarding.createWorkspace`）は、有効な所属のない利用者だけができる。招待の受け入れ（`auth.acceptInvitation`）は `{ operationId }` を渡す。Getting Started は `onboarding.checklist`（完了は実際のデータから求める。権限のない作業は `available: false`。配置する Page は 18 章）。セッションを失ったときの再認証の画面は、`ReferencePreview` の `sessionLost` で接続する（12 章）。枠が、要求された移動先の代わりにログインの画面や Initial Setup を表示している場合（`replacedFrom` が null でない）は、完了の後に、枠が元の移動先を表示する。画面は、自分で移動しない（12 章）。
 - **07 Administration**：5 章の規則。影響の確認は `members.impact`、`roles.impact`（`impactKey` を `roles.update` の `expectedImpactKey` に渡す）。認可の変更は、`control.setMemberRole` などで外から起こせる。変更の結果は、対象の利用者の次の要求から反映される（Data Management と Analytics の保護の検品に使える）。メンバーの通知の移動先は、`admin.members` の `open`（簡易の詳細を開くメンバー）で対象を示す。メンバーの検索語は、URL の条件にしない（11 章）。`members.impact` と `members.remove` の担当の顧客の件数は、操作した利用者が閲覧できる顧客だけを数える。一覧の並び順とページは、route の条件（`sort`、`desc`、`page`、`size`）にある。ロールの選択（`roleId`）と表示（`mode`）を、編集中に替える場合は、画面が未保存の変更を確かめてから `replaceParams` を呼ぶ（11 章）。
 
@@ -444,7 +444,7 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 | ほかの場所で起きた組織の変更（別のタブでの切り替え、検証用の操作） | 確認を通さない。`cancelNavigation()` で、表示中の移動の確認を取り消す（前の組織で求めた移動を、新しい組織で行わない。`ReferencePreview` が行う） |
 | 戻る操作 | `router.back(fallback)`。アプリの中から開いた画面は履歴を 1 つ戻り、直接開いた画面は `fallback` へ移動する |
 | 画面の作り直し | 画面は、スコープ、route、対象（必須の項目）、履歴の項目ごとに作り直される。同じ route を新しい履歴の項目で開いた場合（リンク、別の顧客の詳細）と、同じ履歴の項目のまま対象を替えた場合に、前の画面の状態を持ち越さない。スコープは、画面の利用の条件に合わせる：`workspace` の画面は利用者と組織、`session` の画面（Initial Setup）は利用者、`public` の画面は作り直さない（ログインの成功、組織の作成の後の処理を、同じ画面で続けられる） |
-| 移動の後のフォーカスとスクロール | 枠が内容を置き換えたとき（別の画面への移動、組織の選び直し、再認証の完了、対象の変更）に行う。別の履歴の項目へ移動した場合と、置き換えでフォーカスしていた要素がなくなった場合は、ページを先頭までスクロールする。フォーカスしていた要素がなくなった場合は、内容の先頭（`main`）へフォーカスを移す。未保存の変更の確認（`UnsavedChangesProvider` の Alert Dialog）を通った移動では、ダイアログが閉じた後に、同じ判定をする（ほかの Overlay は対象にしない）。フォーカスが内容の外（検証用の操作のパネル）にある場合は、スクロールもフォーカスも動かさない。戻る・進むで来た場合は、どちらも行わない（位置とフォーカスの復元は、画面が行う）。画面が自分でフォーカスを移した場合（見出しなど）は、変えない。最初の表示と、`replaceParams` では動かさない。`main={false}` の場合：内容の外側に `main` がある（`layout` の `AppShellMain`）ときは、枠は、スクロールもフォーカスも動かさない（`AppShellMain` が、`pageKey` の変化で、見出しへのフォーカスとスクロールを行う）。内容の中に `main` がある（Registry の `MinimalShell`）ときは、枠が、その `main` へフォーカスを移す |
+| 移動の後のフォーカスとスクロール | 枠が内容を置き換えたとき（別の画面への移動、組織の選び直し、再認証の完了、対象の変更）に行う。別の履歴の項目へ移動した場合と、置き換えでフォーカスしていた要素がなくなった場合は、ページを先頭までスクロールする。フォーカスしていた要素がなくなった場合は、内容の先頭（`main`）へフォーカスを移す。未保存の変更の確認（`UnsavedChangesProvider` の Alert Dialog）を通った移動では、ダイアログが閉じた後に、同じ判定をする（ほかの Overlay は対象にしない）。フォーカスが内容の外（検証用の操作のパネル）にある場合は、スクロールもフォーカスも動かさない。戻る・進むで来た場合は、どちらも行わない（位置とフォーカスの復元は、画面が行う）。画面が自分でフォーカスを移した場合（見出しなど）は、変えない。最初の表示と、`replaceParams` では動かさない。`main={false}` の場合：内容の外側に `main` があり（`layout` の `AppShellMain`）、その `main` が前の表示から続いているときは、枠は、スクロールもフォーカスも動かさない（`AppShellMain` が、`pageKey` の変化で、見出しへのフォーカスとスクロールを行う）。外側の `main` が、その表示で新しく作られたとき（Minimal Shell の画面から App Shell の画面へ移った、再認証の後）は、`AppShellMain` は最初の表示として扱って動かさないため、枠が、その `main` へフォーカスを移す。内容の中に `main` がある（Registry の `MinimalShell`）ときは、枠が、その `main` へフォーカスを移す |
 | 一覧に戻る場合と、新しく開く場合の区別 | `router.entry.arrival`（その履歴の項目に来た経路）。画面を作るときに読む。`pop`（戻る・進む）のときだけ、記録を復元に使う。`push` と `replace`（Sidebar、リンクから開いた）は、新しい状態から始める。`replaceParams` では変わらない |
 | 条件、スクロール、フォーカス、選択の記録 | `router.records.write(name, scope, value)` と `read(name, scope)`。履歴の項目ごとに、記録したときのスコープと組でメモリに持つ。スコープが一致する記録だけを返す。条件と位置（検索語、絞り込み、スクロール、フォーカス）の記録のスコープには `referenceScopeKey`（利用者と組織）を使う。取得したデータ（一覧の行）を記録する場合だけ、`referenceDataScopeKey`（認可の版を含む）で照合する（4 章）。離れる直前に書き、戻ったときに読む。記録は、その履歴の項目に残る（進む・戻るで、もう一度復元できる） |
 | 位置の復元そのもの | Registry の `captureListPosition`、`useListPositionRestore`、`captureAnalysisPosition`、`useAnalysisPositionRestore` |
@@ -524,8 +524,8 @@ function DataListScreen({ params, backend, router, scope }: ReferencePageContext
 | `backendOptions` | 模擬のバックエンドの設定（乱数の種、応答の遅延。既定の遅延は 120ms） |
 | `followRealTime` | 模擬の時計を、実時間に合わせて進める（既定は、止めたまま） |
 | `sessionLost` | 認証の後の画面を表示している間にセッションを失った場合に、ログインの画面の移動先の代わりに表示する画面（再認証）。`previous`（失う前の利用者）、`destination`（表示していた移動先）、`backend`、`router` を受け取る。同じ利用者がログインし直すと、元の移動先の画面を作り直す。別の利用者がログインした場合は、最初の画面に置き換える。入力の保持と復元は、この画面を渡す側が行う |
-| `layout` | 画面の内容の外側に置く、移動しても保たれる画面（App Shell、Sidebar、通知センター）。`children`（画面の内容）、`destination`（表示中の移動先）、`pageKey`（表示している内容の識別子）、`router`、`session`、`scope`、`setWorkspace`、`backend` を受け取る。画面の内容は履歴の項目ごとに作り直されるが、`layout` は作り直されない。Reference Application（08）が使う。セッションの確認が最初に終わるまでは、`layout` を描画しない。`pageKey` は、セッションの確認中は直前の値のままにする（確認の前後で内容が同じ場合に、移動として扱われない）。利用者と組織が変わると、`pageKey` は変わる（確定した検証画面の `AppShellMain` の使い方と同じ。検証用の操作のパネルで切り替えた場合も、`AppShellMain` は見出しへフォーカスを移す）。`layout` が `AppShellMain` を使う場合は、`main={false}` にし、`AppShellMain` の `pageKey` に、受け取った `pageKey` を渡す。戻る・進むで来た場合に位置を復元する画面では、`scrollOnNavigate` と `focusOnNavigate` を、`router.entry.arrival` が `pop` のときに働かせない設定にする（app-shell.md の「ページの移動の後のフォーカスとスクロール」） |
-| `main` | 画面の内容を `main` の landmark で囲む（既定は true）。Page か `layout` が自分で `main` を持つ場合（Registry の `AppShellMain`、`MinimalShell` を使う場合）は false にする（`main` を入れ子にしない）。false の場合の、移動の後のフォーカスとスクロールの分担は、11 章の表のとおりである（外側に `AppShellMain` があれば、`AppShellMain` が行う。内容の中に `main` があれば、枠が、その `main` へフォーカスを移す） |
+| `layout` | 画面の内容の外側に置く、移動しても保たれる画面（App Shell、Sidebar、通知センター）。`children`（画面の内容）、`destination`（表示中の移動先）、`pageKey`（表示している内容の識別子）、`router`、`session`、`scope`、`setWorkspace`、`backend` を受け取る。画面の内容は履歴の項目ごとに作り直されるが、`layout` は作り直されない。Reference Application（08）が使う。セッションの確認が最初に終わるまでは、`layout` を描画しない。`pageKey` と `destination` は、セッションの確認中は直前の値のままにする（確認の前後で内容が同じ場合に、移動として扱われない。Shell の種類を、確認の間に切り替えない。この間、`session` と `scope` は null である）。別の利用者に切り替わった直後は、`destination` を null にする（前の利用者の移動先を、新しい利用者の `session` と `scope` と一緒に渡さない）。利用者と組織が変わると、`pageKey` は変わる（確定した検証画面の `AppShellMain` の使い方と同じ。検証用の操作のパネルで切り替えた場合も、`AppShellMain` は見出しへフォーカスを移す）。`layout` が `AppShellMain` を使う場合は、`main={false}` にし、`AppShellMain` の `pageKey` に、受け取った `pageKey` を渡す。戻る・進むで来た場合に位置を復元する画面では、`scrollOnNavigate` と `focusOnNavigate` を、`router.entry.arrival` が `pop` のときに働かせない設定にする（app-shell.md の「ページの移動の後のフォーカスとスクロール」） |
+| `main` | 画面の内容を `main` の landmark で囲む（既定は true）。Page か `layout` が自分で `main` を持つ場合（Registry の `AppShellMain`、`MinimalShell` を使う場合）は false にする（`main` を入れ子にしない）。false の場合の、移動の後のフォーカスとスクロールの分担は、11 章の表のとおりである（外側の `AppShellMain` が前の表示から続いていれば、`AppShellMain` が行う。新しく作られた場合と、内容の中に `main` がある場合は、枠が、その `main` へフォーカスを移す） |
 | `home` | URL に移動先がない場合に表示する、20 種類の route に含まれない画面（共通の基盤の検証画面が使う。通常は `initial` を使う） |
 
 画面が受け取る値（`ReferencePageContext`）：`params`、`backend`、`router`、`scope`、`session`、`setWorkspace`、`replacedFrom`。`replacedFrom` は、枠が、要求された移動先の代わりにこの画面を表示している場合の、元の移動先である（それ以外は null）。
@@ -570,7 +570,7 @@ npx playwright test -c preview/playwright.config.ts tests/pages-dashboard   # 1 
 | `pages-foundation-routes.spec.ts` | route の ID、URL との変換、復帰先、利用の条件 |
 | `pages-foundation-preview.spec.ts` | 検証画面（`#/pages-foundation`）でのブラウザの検品、スクリーンショット |
 | `pages-foundation-harness.spec.ts` | 個別のプレビューの枠とルーター（`#/pages-foundation-harness`）：URL の置き換え、移動の確認、戻る・進むの取り消しと再開、一覧の記録とスコープ、捨てた履歴の項目の記録、画面の作り直しと `layout`、条件の変更（`replaceParams`）、利用者と組織の切り替え、セッションを失ったときの保護、ログアウト、別の利用者のログイン、認証の前の画面と Initial Setup、移動の後のスクロールとフォーカス |
-| `pages-foundation-shell.spec.ts` | 枠に Registry の App Shell を `layout` として接続した構成（`#/pages-foundation-shell`）：最初の表示、移動の後の見出しへのフォーカス、未保存の変更の確認を通った移動、`MinimalShell` の画面、検証用の操作で、枠と App Shell がフォーカスとスクロールを重ねて動かさないこと |
+| `pages-foundation-shell.spec.ts` | 枠に Registry の App Shell を `layout` として接続した構成（`#/pages-foundation-shell`）：最初の表示、移動の後の見出しへのフォーカス、未保存の変更の確認を通った移動、`MinimalShell` の画面との行き来、再認証の後、検証用の操作で、枠と App Shell が、フォーカスとスクロールを重ねて動かさず、どちらも動かさない経路もないこと。`layout` が、前の利用者の移動先を、別の利用者と一緒に受け取らないこと |
 | `pages-foundation-registry.spec.ts` | Registry と preview の責務の分離（下の「Registry の Page の規則」） |
 | `pages-foundation-ssr.spec.ts` | SSR と Hydration |
 
@@ -985,6 +985,34 @@ Low（2 件。すべて対応した）：
 | R5-5 | 6 章の表の `unverifiable` の説明に、セッションを失った場合がない | 直した |
 | R5-6 | `notification` と `job` の知らせが ID を含まないことの検品がない | 追加した |
 
+### 6 回目（対象：`a16d22c..92f9789`。5 回目の修正の確認）
+
+別のレビュー担当が、5 回目の修正を確かめた。
+
+| Critical | High | Medium | Low |
+| --- | --- | --- | --- |
+| 0 | 1 | 1 | 3 |
+
+High（1 件。修正した）：
+
+| ID | 指摘 | 対応 |
+| --- | --- | --- |
+| R6-1 | Minimal Shell の画面から、App Shell の画面へ移ると（ログインの画面からの移動、再認証の後）、フォーカスが `body` に残る。`AppShellMain` は新しく作られるため、最初の表示として扱ってフォーカスを動かさず、枠も、外側に `main` があるため処理をやめる（5 回目の R5-1 の修正で入った） | 枠が処理をやめるのは、外側の `main` が、前の表示から続いている場合だけにした。新しく作られた場合は、枠が、その `main` へフォーカスを移す。2 つの経路の検品を追加した |
+
+Medium（1 件。対応した）：
+
+| ID | 指摘 | 対応 |
+| --- | --- | --- |
+| R6-2 | 別の利用者に切り替わった直後に、前の利用者の `destination` が、新しい利用者の `session` と `scope` と一緒に `layout` へ渡る | 別の利用者に切り替わった直後は、`destination` を null にする。セッションの確認中の扱いを、12 章に書いた。検品を追加した |
+
+Low（3 件。すべて対応した）：
+
+| ID | 指摘 | 対応 |
+| --- | --- | --- |
+| R6-3 | 5 回目の R5-3 の検品が、修正を外しても失敗しないことがある（`AppShellMain` がフォーカスを移す時期を待っていない。WebKit で実行していない） | 描画の後の処理を待ってから確かめる。WebKit でも実行する |
+| R6-4 | 5 回目の R5-2 の修正（開いたままの Overlay を、後で閉じたとき）に、検品がない | 検品用の画面の `layout` に Popover を置き、検品を追加した |
+| R6-5 | 6 章と 8 章の「送った内容を変えさせない」の意味が、一つに決まらない（入力を止めるのか、保存を止めるのか） | 保存（送信）を止める、という意味に統一した（入力は変えられる。create-and-edit.md と同じ） |
+
 ## 18. 未対応の事項
 
 | 事項 | 状況 |
@@ -1023,6 +1051,6 @@ Low（2 件。すべて対応した）：
 15. **集計の単位（01、03）**：`useAnalysisQuery` に `allowedGranularities: referenceGranularities`（日、週、月、四半期、年）を渡す。時間別は提供していない（8 章の 03、9 章）。
 16. **未確定の事項**：Getting Started の Checklist を配置する Page は、決まっていない（18 章）。
 17. **ログアウト（05、08）**：`router.navigate(signInDestination(null, "signed-out"), { onNavigated: … signOut })` で、未保存の変更を確かめてから行う（11 章）。
-18. **結果が不明の後（すべて）**：`unverifiable` と `rejected` の `unauthenticated` を混同しない。処理済みの要求の再送信は、セッションや権限を失っていると `unverifiable`（結果は不明のまま）になる。`operationId` を捨てずに、ログインし直してから照会する。結果が不明の間は、送った内容を変えさせない（6 章）。
+18. **結果が不明の後（すべて）**：`unverifiable` と `rejected` の `unauthenticated` を混同しない。処理済みの要求の再送信は、セッションや権限を失っていると `unverifiable`（結果は不明のまま）になる。`operationId` を捨てずに、ログインし直してから照会する。結果が不明の間は、保存（送信）を止める。変えた内容を送るのは、照会の後である（6 章）。
 
 担当ごとの要点は 8 章、サーバーが拒否する規則は 5 章にある。

@@ -218,6 +218,24 @@ test.describe("list records and arrival", () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(at)
   })
 
+  test("closing an overlay that stayed open across a move does not scroll the page or take the focus", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await open(page)
+    // layout の Popover（通知センターの代わり）の中のリンクで移動する。Popover は開いたまま
+    await page.getByTestId("harness-menu").click()
+    await page.getByTestId("harness-menu-list").click()
+    await expect(page.getByTestId("harness-list")).toHaveAttribute("data-entry", "1")
+    await expect(page.getByTestId("harness-menu-list")).toBeVisible()
+    // 利用者が、新しい画面をスクロールしてから、Popover を閉じる
+    await page.evaluate(() => window.scrollTo(0, 300))
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(300)
+    await page.keyboard.press("Escape")
+    await expect(page.getByTestId("harness-menu-list")).toHaveCount(0)
+    // 閉じたことで、ページを先頭へ戻さない。フォーカスは、Popover を開いたボタンへ戻る（枠は奪わない）
+    await expect(page.getByTestId("harness-menu")).toBeFocused()
+    expect(await page.evaluate(() => window.scrollY)).toBe(300)
+  })
+
   test("an operation in the verification panel does not scroll the page away from the panel", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 })
     await open(page)

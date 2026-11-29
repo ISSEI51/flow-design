@@ -1,10 +1,11 @@
 import { useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 import { createOperationId, destination, referenceScopeKey, signInDestination, WORKSPACE_HQ, WORKSPACE_KYUSHU, type RequestScope } from "../.."
-import { ReferencePreview, type ReferencePageContext, type SessionLostContext } from "../../adapter"
+import { ReferencePreview, type ReferencePageContext, type ReferenceRouter, type SessionLostContext } from "../../adapter"
 
 // Pages の共通の基盤の、検品用の画面（#/pages-foundation-harness）。製品の画面ではない。
 // 個別のプレビューの枠（ReferencePreview）とルーターの分岐を、route を接続した最小の例で確かめる。
@@ -34,7 +35,11 @@ export function FoundationHarness() {
         "auth.initial-setup": (context) => <SetupScreen {...context} />,
       }}
       sessionLost={(context) => <Reauthentication {...context} />}
-      layout={({ children, destination: shown }) => <Layout route={shown?.route ?? null}>{children}</Layout>}
+      layout={({ children, destination: shown, router }) => (
+        <Layout route={shown?.route ?? null} router={router}>
+          {children}
+        </Layout>
+      )}
     />
   )
 }
@@ -49,10 +54,21 @@ let layouts = 0
 let instances = 0
 
 /** 移動しても保たれる外側の画面（App Shell の代わり）。画面の内容（children）だけが、履歴の項目ごとに作り直される */
-function Layout({ route, children }: { route: string | null; children: ReactNode }) {
+function Layout({ route, router, children }: { route: string | null; router: ReferenceRouter; children: ReactNode }) {
   const [instance] = useState(() => ++layouts)
   return (
     <div className="flex min-w-0 flex-1 flex-col" data-testid="harness-layout" data-instance={instance} data-route={route ?? ""}>
+      {/* 移動の後も開いたままになる Overlay（通知センターの Popover など）の代わり。中のリンクで移動しても、閉じない */}
+      <div className="mx-auto w-full max-w-[640px] px-4 pt-4 md:px-6">
+        <Popover>
+          <PopoverTrigger render={<Button variant="outline" size="sm" data-testid="harness-menu" />}>メニュー</PopoverTrigger>
+          <PopoverContent align="start">
+            <a {...router.linkProps(destination("data.list", { status: "archived" }))} className={link} data-testid="harness-menu-list">
+              アーカイブ済みの一覧
+            </a>
+          </PopoverContent>
+        </Popover>
+      </div>
       {children}
     </div>
   )

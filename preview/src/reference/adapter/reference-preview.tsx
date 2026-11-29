@@ -73,7 +73,11 @@ export type SessionLostContext = {
 
 /** 移動しても保たれる外側の画面（App Shell など）に渡す値 */
 export type ReferenceLayoutContext = Pick<ReferencePageContext, "backend" | "router" | "scope" | "session" | "setWorkspace"> & {
-  /** 表示中の移動先（枠が置き換えた場合は、置き換えた後の移動先）。移動先のない状態と、枠の検証用の表示（Notice）の表示中は null */
+  /**
+   * 表示中の移動先（枠が置き換えた場合は、置き換えた後の移動先）。移動先のない状態と、枠の検証用の表示（Notice）の表示中は null。
+   * セッションの確認中は、直前の値のままにする（session と scope は null。Shell の種類を、確認の間に切り替えないため）。
+   * 別の利用者に切り替わった直後は null にする（前の利用者の移動先を、新しい利用者の session と scope と一緒に渡さない）
+   */
   destination: ReferenceDestination | null
   /**
    * 表示している内容の識別子。内容が置き換わると変わる（Registry の AppShellMain の pageKey に渡す）。
@@ -406,27 +410,35 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
   // - 最初の表示と、セッションの確認中は、動かさない。戻る・進むで別の履歴の項目に来た場合も、動かさない
   //   （位置とフォーカスの復元は、画面が useListPositionRestore などで行う。復元は、フォーカスが動いていない場合だけ働く）。
   // main を枠が持たない場合（main が false）：
-  // - 内容の外側に main がある（layout の AppShellMain）：枠は、フォーカスもスクロールも動かさない（AppShellMain が行う）
+  // - 内容の外側に main があり（layout の AppShellMain）、その main が、前の表示から続いている：枠は、フォーカスも
+  //   スクロールも動かさない。AppShellMain が、pageKey の変化で行う（枠が先にフォーカスを移すと、AppShellMain は、利用者が
+  //   フォーカスを移したと判断して、見出しへの移動を取りやめる）
+  // - 内容の外側の main が、この表示で新しく作られた（Minimal Shell の画面から、App Shell の画面へ移った。再認証の後など）：
+  //   AppShellMain は、最初の表示として扱い、フォーカスを動かさない。枠が、その main へ移す
   // - 内容の中に main がある（Registry の MinimalShell など）：その main へ移す。どちらもなければ、内容を囲む要素へ移す
   const bodyRef = useRef<HTMLElement | null>(null)
   const previousBody = useRef<{ key: string; index: number } | null>(null)
+  // 前の表示のときに、内容の外側にあった main（layout の AppShellMain）
+  const previousOuterMain = useRef<HTMLElement | null>(null)
   const entryIndex = router.entry.index
   const arrival = router.entry.arrival
   useEffect(() => {
     if (bodyKey === "loading") return
+    const container = bodyRef.current
+    const outerMain = main ? null : (container?.parentElement?.closest<HTMLElement>("main") ?? null)
+    const outerPersisted = outerMain !== null && outerMain === previousOuterMain.current
+    previousOuterMain.current = outerMain
     const previous = previousBody.current
     previousBody.current = { key: bodyKey, index: entryIndex }
     if (previous === null || previous.key === bodyKey) return
     const moved = previous.index !== entryIndex
     if (moved && arrival === "pop") return
-    const container = bodyRef.current
     if (!container) return
-    // 内容の外側に main がある（layout の AppShellMain）：フォーカスとスクロールは、AppShellMain が pageKey の変化で行う。
-    // 枠が先にフォーカスを移すと、AppShellMain は、利用者がフォーカスを移したと判断して、見出しへの移動を取りやめる
-    if (!main && container.parentElement?.closest("main")) return
+    // 外側の main が、前の表示から続いている：AppShellMain が、pageKey の変化で、フォーカスとスクロールを行う
+    if (outerPersisted) return
     const lost = () => !document.activeElement || document.activeElement === document.body
     const focusContent = () => {
-      const element = main ? container : (container.querySelector<HTMLElement>("main") ?? container)
+      const element = main ? container : (outerMain ?? container.querySelector<HTMLElement>("main") ?? container)
       // フォーカスを移す間だけ、tabindex を付ける（付けたままにすると、内容の余白や文字のクリックで、フォーカスが移る）
       if (!element.hasAttribute("tabindex")) {
         element.setAttribute("tabindex", "-1")
@@ -472,7 +484,8 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
     if (bodyKey !== "loading") setSettledBody({ key: bodyKey, destination: shown })
     // shown は、shownKey（移動先の内容）が変わったときだけ読む
   }, [bodyKey, shownKey])
-  const layoutBody = bodyKey === "loading" ? settledBody : { key: bodyKey, destination: shown }
+  // 別の利用者に切り替わった直後（foreign）は、前の利用者の移動先を、新しい利用者の session と scope と一緒に渡さない
+  const layoutBody = bodyKey !== "loading" ? { key: bodyKey, destination: shown } : settledBody && foreign ? { key: settledBody.key, destination: null } : settledBody
 
   // 知らせは、次の移動（別の内容の表示）で消す
   useEffect(() => {

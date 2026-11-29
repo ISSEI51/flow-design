@@ -25,6 +25,8 @@ async function open(page: Page, hash = BASE) {
 }
 
 const activeTag = (page: Page) => page.evaluate(() => document.activeElement?.tagName ?? "")
+/** 描画の後の処理（AppShellMain は、フォーカスを requestAnimationFrame の後に移す）が終わるのを待つ */
+const settle = (page: Page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name })
 
 test.describe("frame with the App Shell as layout", { tag: "@webkit" }, () => {
@@ -33,7 +35,10 @@ test.describe("frame with the App Shell as layout", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("shell-list")).toBeVisible()
     await expect(page.getByRole("main")).toHaveCount(1)
     await expect(page.getByTestId("shell-main")).toHaveAttribute("data-slot", "app-shell-main")
-    // 最初の表示では、フォーカスを動かさない（セッションの確認の前後で、移動として扱わない）
+    // 最初の表示では、フォーカスを動かさない（セッションの確認の前後で、移動として扱わない）。
+    // AppShellMain がフォーカスを移す時期（次の描画の後）まで待ってから確かめる
+    await settle(page)
+    await settle(page)
     expect(await activeTag(page)).toBe("BODY")
   })
 
@@ -48,6 +53,68 @@ test.describe("frame with the App Shell as layout", { tag: "@webkit" }, () => {
     await page.goBack()
     await expect(page.getByTestId("shell-list")).toBeVisible()
     await expect(page.getByRole("main")).toHaveCount(1)
+  })
+})
+
+test.describe("frame with the App Shell as layout: session and shells", { tag: "@webkit" }, () => {
+  test("resetting the data from the verification panel keeps the focus on the panel", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("shell-list")).toBeVisible()
+    await page.getByTestId("reference-verify").locator("summary").click()
+    const reset = page.getByTestId("reference-verify-reset")
+    await reset.focus()
+    await page.keyboard.press("Enter")
+    // セッションを確かめ直す間も、layout の pageKey は変わらない（同じ内容に戻るため、移動として扱わない）
+    await page.waitForFunction(() => window.__fdReference!.control.requests("auth.session").length > 0)
+    await expect(page.getByTestId("shell-list")).toBeVisible()
+    await settle(page)
+    await settle(page)
+    await expect(reset).toBeFocused()
+  })
+
+  test("moving from a Minimal Shell screen into the App Shell puts the focus on the new main, not on the body", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("shell-open-sign-in").focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("main")).toHaveAttribute("data-slot", "minimal-shell-main")
+    // App Shell の画面へ移る：AppShellMain は、ここで新しく作られる（最初の表示）ため、フォーカスを動かさない。
+    // 押したリンクはなくなる。枠が、新しい main へフォーカスを移す
+    await page.getByTestId("shell-sign-in-to-list").focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("shell-list")).toBeVisible()
+    await expect(page.getByTestId("shell-main")).toBeFocused()
+    // その後の App Shell の中の移動は、AppShellMain が、見出しへ移す
+    await page.getByTestId("shell-open-detail").focus()
+    await page.keyboard.press("Enter")
+    await expect(heading(page, "検品用の詳細（App Shell）")).toBeFocused()
+  })
+
+  test("after re-authentication the App Shell screen comes back with the focus on its main", async ({ page }) => {
+    await open(page, `${BASE}?route=data.detail&customerId=cus_0002`)
+    await expect(page.getByTestId("shell-detail")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.expireSession())
+    // セッションを失った：ログインの画面（Minimal Shell）を、要求された移動先の代わりに表示する
+    await expect(page.getByTestId("shell-sign-in")).toBeVisible()
+    await expect(page.getByRole("main")).toHaveAttribute("data-slot", "minimal-shell-main")
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato"))
+    await expect(page.getByTestId("shell-detail")).toBeVisible()
+    await expect(page.getByTestId("shell-main")).toBeFocused()
+  })
+
+  test("the layout never receives the previous user's destination together with another user's session", async ({ page }) => {
+    await open(page, `${BASE}?route=data.detail&customerId=cus_0002`)
+    await expect(page.getByTestId("shell-detail")).toBeVisible()
+    await page.evaluate(() => {
+      window.__fdShellLayout!.length = 0
+      window.__fdReference!.control.signInAs("usr_suzuki")
+    })
+    // 別の利用者には、最初の画面（一覧）を表示する
+    await expect(page.getByTestId("shell-list")).toBeVisible()
+    const received = await page.evaluate(() => window.__fdShellLayout!.map((r) => `${r.user ?? "-"}:${r.route ?? "-"}`))
+    expect(received.length).toBeGreaterThan(0)
+    // 前の利用者（佐藤）が開いていた詳細を、鈴木の session と一緒に受け取っていない
+    expect(received).not.toContain("usr_suzuki:data.detail")
+    expect(received.at(-1)).toBe("usr_suzuki:data.list")
   })
 })
 
@@ -79,18 +146,5 @@ test.describe("frame with the App Shell as layout: other paths", () => {
     await page.getByTestId("shell-sign-in-to-list").click()
     await expect(page.getByTestId("shell-list")).toBeVisible()
     await expect(page.getByTestId("shell-main")).toBeVisible()
-  })
-
-  test("resetting the data from the verification panel keeps the focus on the panel", async ({ page }) => {
-    await open(page)
-    await expect(page.getByTestId("shell-list")).toBeVisible()
-    await page.getByTestId("reference-verify").locator("summary").click()
-    const reset = page.getByTestId("reference-verify-reset")
-    await reset.focus()
-    await page.keyboard.press("Enter")
-    // セッションを確かめ直す間も、layout の pageKey は変わらない（同じ内容に戻るため、移動として扱わない）
-    await page.waitForFunction(() => window.__fdReference!.control.requests("auth.session").length > 0)
-    await expect(page.getByTestId("shell-list")).toBeVisible()
-    await expect(reset).toBeFocused()
   })
 })
