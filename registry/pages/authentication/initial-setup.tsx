@@ -204,6 +204,8 @@ export function InitialSetupPage({
   }
 
   const createRef = React.useRef<HTMLButtonElement>(null)
+  // 最後の手順でない（作成のボタンがない）場合は、手順の見出しへ移す
+  const headingEl = React.useRef<HTMLHeadingElement | null>(null)
   const confirm = () => {
     if (!unknown || isPending("confirm")) return
     const pressed = document.activeElement
@@ -219,11 +221,11 @@ export function InitialSetupPage({
           setConfirmation({ kind: "not-applied", id: ++confirmSeq.current })
           announce("組織は作成されていませんでした。入力した内容で、もう一度作成できます。")
           // 押した「作成されたかを確認」は消える。次の操作（組織を作成して始める）へ移す
-          requestAnimationFrame(() => focusIfIdle(createRef.current, pressed))
+          requestAnimationFrame(() => focusIfIdle(createRef.current ?? headingEl.current, pressed))
         } else {
           form.resolveUnknown({ saved: false })
           setConfirmation({ kind: "rejected", id: ++confirmSeq.current, message: result.message })
-          requestAnimationFrame(() => focusIfIdle(createRef.current, pressed))
+          requestAnimationFrame(() => focusIfIdle(createRef.current ?? headingEl.current, pressed))
         }
       },
       () => setConfirmation({ kind: "error", id: ++confirmSeq.current })
@@ -255,7 +257,12 @@ export function InitialSetupPage({
             onKeyDown={(e) => submitOnEnter(e, advance)}
           >
             <div className="flex flex-col gap-2">
-              <h1 ref={flow.headingRef} tabIndex={-1} className="text-page-title outline-none [word-break:auto-phrase]" data-testid={`${testId}-title`}>
+              <h1
+                ref={(el) => {
+                  flow.headingRef(el)
+                  headingEl.current = el
+                }}
+                tabIndex={-1} className="text-page-title outline-none [word-break:auto-phrase]" data-testid={`${testId}-title`}>
                 {meta.title}
               </h1>
               <p className="text-body text-muted-foreground [word-break:auto-phrase]" data-testid={`${testId}-requirement`} data-required={meta.required}>

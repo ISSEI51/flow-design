@@ -26,6 +26,7 @@ import {
   linkButton,
   NewPasswordField,
   nextErrorId,
+  runToEnd,
   SignedInNotice,
   useAuthRequest,
   useBlurAnnouncer,
@@ -316,7 +317,7 @@ function FormStep({
           onSignOut={() => {
             if (signingOut) return
             setSigningOut(true)
-            void Promise.resolve(onSignOut()).finally(() => setSigningOut(false))
+            runToEnd(onSignOut, () => setSigningOut(false))
           }}
           testId={`${testId}-signed-in`}
         />
@@ -592,7 +593,11 @@ function VerifyStep({
       },
       // 送信できなかった：送信済みと示さない。再送信の操作を残す
       // 応答が届かなかった：送信されたかはわからない（送信できなかったと断定しない。送信済みとも示さない）
-      () => setError({ id: nextErrorId(), kind: "network", title: "メールを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。メールが届いていない場合は、もう一度送信してください。" })
+      () => {
+        // 送信されたかはわからない：届いたコードを入力できるように、止めた入力を戻す（古いコードは、サーバーが再び拒否する）
+        setStale(false)
+        setError({ id: nextErrorId(), kind: "network", title: "メールを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。メールが届いていない場合は、もう一度送信してください。" })
+      }
     )
   }
 
@@ -712,7 +717,7 @@ function AcceptInvitation({
   const matches = account.email.trim().toLowerCase() === invitation.email.trim().toLowerCase()
 
   const accept = () => {
-    if (anyPending || state.kind === "unknown") return
+    if (anyPending || signingOut || state.kind === "unknown") return
     // 前の結果の知らせを残さない（仮想カーソルで古い結果を読ませない）
     announce("")
     run(
@@ -727,7 +732,7 @@ function AcceptInvitation({
     )
   }
   const confirm = () => {
-    if (anyPending) return
+    if (anyPending || signingOut) return
     const pressed = document.activeElement
     run(
       "confirm",
@@ -808,7 +813,7 @@ function AcceptInvitation({
             onClick={() => {
               if (signingOut) return
               setSigningOut(true)
-              void Promise.resolve(onSignOut()).finally(() => setSigningOut(false))
+              runToEnd(onSignOut, () => setSigningOut(false))
             }}
             data-testid={`${testId}-sign-out`}
           >

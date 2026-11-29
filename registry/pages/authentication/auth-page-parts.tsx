@@ -131,6 +131,17 @@ export function focusIfIdle(target: HTMLElement | null, pressed: Element | null 
   if (!active || active === document.body || active === pressed || !active.isConnected || disabled) target?.focus()
 }
 
+/**
+ * ログアウトなど、製品のコールバックを 1 回だけ実行し、終わったら done を呼ぶ。コールバックが同期的に例外を投げた場合も、
+ * 非同期に失敗した場合も、done を呼ぶ（処理中の表示を残さない。未処理の Promise の失敗にしない）。失敗の扱いは製品の責務
+ */
+export function runToEnd(task: () => unknown, done: () => void) {
+  void Promise.resolve()
+    .then(task)
+    .catch(() => undefined)
+    .finally(done)
+}
+
 /** 文の中の、押せる範囲の高さを 40px にした補助の操作 */
 export const linkButton = "min-h-10 self-start"
 

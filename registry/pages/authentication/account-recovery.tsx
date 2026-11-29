@@ -310,7 +310,11 @@ function CodeStep({
         } else if (outcome.status === "too-soon") setResendAt(outcome.retryAt)
         else setError({ id: nextErrorId(), kind: "service-unavailable", title: "パスワードの再設定のサービスで障害が発生しています" })
       },
-      () => setError({ id: nextErrorId(), kind: "network", title: "確認コードを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。コードが届いていない場合は、もう一度送信してください。" })
+      () => {
+        // 送信されたかはわからない：届いたコードを入力できるように、止めた入力を戻す（古いコードは、サーバーが再び拒否する）
+        setStale(false)
+        setError({ id: nextErrorId(), kind: "network", title: "確認コードを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。コードが届いていない場合は、もう一度送信してください。" })
+      }
     )
   }
 

@@ -22,6 +22,7 @@ import {
   formatWait,
   linkButton,
   nextErrorId,
+  runToEnd,
   SignedInNotice,
   useAuthRequest,
   useBlurAnnouncer,
@@ -207,6 +208,11 @@ function CredentialsStep({
   const [announcer, announce] = useBlurAnnouncer()
   const emailRef = React.useRef<HTMLInputElement>(null)
   const passwordRef = React.useRef<HTMLInputElement>(null)
+  // 応答を受け取った時点の時刻（送信した時点の描画の値ではなく）
+  const nowRef = React.useRef(now)
+  React.useLayoutEffect(() => {
+    nowRef.current = now
+  })
   // 再設定の案内は、製品が再設定の画面を提供する場合だけ示す
   const forgotHint = onForgotPassword ? "パスワードを忘れた場合は、下の「パスワードを忘れた場合」から再設定できます。" : ""
 
@@ -265,7 +271,7 @@ function CredentialsStep({
           case "rate-limited":
             {
               // 残りの時間は、知らせた時点の値で文に入れる（role="alert" の中の文を、時間の経過で変えない。読み上げ直さない）
-              const wait = Math.max(0, Math.ceil((outcome.retryAt - (now ?? Date.now())) / 1000))
+              const wait = Math.max(0, Math.ceil((outcome.retryAt - (nowRef.current ?? Date.now())) / 1000))
               setError({
                 id: nextErrorId(),
                 kind: "rate-limited",
@@ -291,7 +297,7 @@ function CredentialsStep({
           pending={signingOut}
           onSignOut={() => {
             setSigningOut(true)
-            void Promise.resolve(onSignOut()).finally(() => setSigningOut(false))
+            runToEnd(onSignOut, () => setSigningOut(false))
           }}
           testId={`${testId}-signed-in`}
         />
@@ -553,7 +559,11 @@ function MfaStep({
         } else setError({ id: nextErrorId(), kind: "service-unavailable" })
       },
       // 応答が届かなかった：送信されたかはわからない（送信できなかったと断定しない）
-      () => setError({ id: nextErrorId(), kind: "network", title: "コードを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。コードが届いていない場合は、もう一度送信してください。" })
+      () => {
+        // 送信されたかはわからない：届いたコードを入力できるように、期限切れで止めた入力を戻す（古いコードは、サーバーが再び拒否する）
+        setCodeExpired(false)
+        setError({ id: nextErrorId(), kind: "network", title: "コードを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。コードが届いていない場合は、もう一度送信してください。" })
+      }
     )
   }
 
