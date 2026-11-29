@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 
 import {
   addDays,
-  addMonths,
+  startOfMonthAfter,
   allPermissionIds,
   buildDailySeries,
   createMockClock,
@@ -29,6 +29,7 @@ import {
   WORKSPACE_KYUSHU,
   zonedStartOfDay,
   type MetricFilters,
+  UNASSIGNED_OWNER,
   type ReferenceData,
   type WorkspaceId,
 } from "../src/reference"
@@ -119,8 +120,8 @@ test.describe("mock clock and dates", () => {
     expect(dayString(dayNumber("2026-11-25"))).toBe("2026-11-25")
     expect(endOfMonth("2024-02-10")).toBe("2024-02-29")
     expect(endOfMonth("2026-02-10")).toBe("2026-02-28")
-    expect(addMonths("2026-11-25", 2)).toBe("2027-01-01")
-    expect(addMonths("2026-01-31", -1)).toBe("2025-12-01")
+    expect(startOfMonthAfter("2026-11-25", 2)).toBe("2027-01-01")
+    expect(startOfMonthAfter("2026-01-31", -1)).toBe("2025-12-01")
     expect(() => dayNumber("2026-02-30")).toThrow(RangeError)
     expect(() => dayNumber("2026-2-3")).toThrow(RangeError)
   })
@@ -318,6 +319,49 @@ test.describe("referential integrity", () => {
     for (const n of fixture.notifications) expect(n.createdAt).toBeLessThanOrEqual(REFERENCE_INITIAL_TIME)
   })
 
+  test("the owner of a restricted customer can view it; invitation values are not derived from IDs", () => {
+    // 閲覧を限った顧客の担当者は、その顧客を閲覧できるロール（customers.view-restricted）のメンバー
+    const restricted = fixture.customers.filter((c) => c.restricted)
+    expect(restricted.length).toBeGreaterThan(10)
+    for (const c of restricted) {
+      const member = memberOf(c.ownerId!, c.workspaceId)!
+      expect(roleById.get(member.roleId)!.permissions, c.id).toContain("customers.view-restricted")
+    }
+    // 招待のリンクの値は、推測できない（ID を含まない）。種が同じなら同じ値になる
+    for (const i of fixture.invitations) {
+      expect(i.token).toMatch(/^inv-[0-9a-f]{16}$/)
+      expect(i.token).not.toContain(i.id)
+    }
+    expect(new Set(fixture.invitations.map((i) => i.token)).size).toBe(fixture.invitations.length)
+    expect(createReferenceFixture().invitations.map((i) => i.token)).toEqual(fixture.invitations.map((i) => i.token))
+  })
+
+  test("the documented initial figures of the default seed", () => {
+    // docs/web/pages/reference-contract.md の「fixture の制約」の表の値。生成の規則を変えた場合は、資料も直す
+    const figures = (ws: WorkspaceId) => {
+      const customers = fixture.customers.filter((c) => c.workspaceId === ws)
+      const contracts = fixture.contracts.filter((k) => k.workspaceId === ws)
+      const s = buildDailySeries(inputOf(fixture, ws))
+      const today = { from: TODAY, to: TODAY }
+      return {
+        customers: customers.length,
+        archived: customers.filter((c) => c.status === "archived").length,
+        restricted: customers.filter((c) => c.restricted).length,
+        withoutContract: customers.filter((c) => !contracts.some((k) => k.customerId === c.id)).length,
+        imported: customers.filter((c) => c.source === "import").length,
+        contracts: contracts.length,
+        activeCustomers: metricValue(s, "active-customers", today),
+        activeContracts: metricValue(s, "active-contracts", today),
+        mrr: metricValue(s, "mrr", today),
+        applications: fixture.applications.filter((a) => a.workspaceId === ws).length,
+        pending: fixture.applications.filter((a) => a.workspaceId === ws && a.processedAt === null).length,
+        jobs: fixture.jobs.filter((j) => j.workspaceId === ws).map((j) => j.state),
+      }
+    }
+    expect(figures(WORKSPACE_HQ)).toEqual({ customers: 961, archived: 24, restricted: 59, withoutContract: 36, imported: 20, contracts: 1005, activeCustomers: 618, activeContracts: 660, mrr: 97_430_000, applications: 68, pending: 7, jobs: ["partial", "succeeded", "running", "queued", "unknown"] })
+    expect(figures(WORKSPACE_KYUSHU)).toEqual({ customers: 69, archived: 0, restricted: 3, withoutContract: 8, imported: 6, contracts: 66, activeCustomers: 52, activeContracts: 54, mrr: 7_288_600, applications: 10, pending: 5, jobs: ["succeeded"] })
+  })
+
   test("settings, credentials and versions exist for every user and organization", () => {
     for (const u of fixture.users) {
       expect(fixture.preferences[u.id]).toBeTruthy()
@@ -414,16 +458,43 @@ test.describe("metrics are computed from the same contract records", () => {
     expect(rows.reduce((n, r) => n + (r.amount ?? 0), 0)).toBeCloseTo(expected, 4)
   })
 
-  test("the MRR bridge reconciles: start + new + expansion − contraction − churn = end", () => {
+  test("the MRR bridge reconciles: start + new + transfers in + expansion − contraction − churn − transfers out = end", () => {
     for (const filters of filterSets) {
       for (const range of [october, november, { from: "2026-04-01", to: TODAY }]) {
         const b = mrrBridge(hq, range, filters)
         const s = buildDailySeries(hq, filters)
         expect(b.start).toBe(metricValue(s, "mrr", { from: addDays(range.from, -1), to: addDays(range.from, -1) }))
         expect(b.end).toBe(metricValue(s, "mrr", range))
-        expect(b.start! + b.added + b.expansion - b.contraction - b.churn).toBe(b.end)
+        expect(b.start! + b.added + b.transferIn + b.expansion - b.contraction - b.churn - b.transferOut).toBe(b.end)
+        // プランの条件がない場合は、プランの変更による出入りはない
+        if (filters.plans.length === 0) expect([b.transferIn, b.transferOut]).toEqual([0, 0])
       }
     }
+  })
+
+  test("a plan change is not counted as churn of one plan and a new customer of another", () => {
+    // 2026 年度の途中までの期間。プランを変えた顧客を含む
+    const range = { from: "2025-04-01", to: TODAY }
+    const total = mrrBridge(hq, range)
+    const byPlan = (["light", "standard", "enterprise"] as const).map((p) => mrrBridge(hq, range, { ...defaultMetricFilters, plans: [p] }))
+    const sum = (key: "added" | "churn" | "transferIn" | "transferOut" | "start" | "end") => byPlan.reduce((n, b) => n + (b[key] ?? 0), 0)
+    // プランごとの新規と解約の合計は、全体の新規と解約と一致する
+    expect(sum("added")).toBe(total.added)
+    expect(sum("churn")).toBe(total.churn)
+    expect(sum("start")).toBe(total.start)
+    expect(sum("end")).toBe(total.end)
+    // プランの変更は、入った月額と出た月額に分けて数える（この期間には、プランの変更がある）
+    expect(sum("transferIn")).toBeGreaterThan(0)
+    expect(sum("transferOut")).toBeGreaterThan(0)
+  })
+
+  test("the owner breakdown includes customers without an owner, so it adds up to the total", () => {
+    const withoutOwner = { ...hq, customers: hq.customers.map((c, i) => (i % 50 === 0 ? { ...c, ownerId: null } : c)) }
+    const owners = [...new Set(withoutOwner.customers.map((c) => c.ownerId ?? UNASSIGNED_OWNER))]
+    expect(owners).toContain(UNASSIGNED_OWNER)
+    const parts = owners.map((o) => metricValue(buildDailySeries(withoutOwner, { ...defaultMetricFilters, ownerIds: [o] }), "mrr", november)!)
+    expect(parts.reduce((a, b) => a + b, 0)).toBe(metricValue(buildDailySeries(withoutOwner), "mrr", november))
+    expect(metricValue(buildDailySeries(withoutOwner, { ...defaultMetricFilters, ownerIds: [UNASSIGNED_OWNER] }), "mrr", november)).toBeGreaterThan(0)
   })
 
   test("the plan breakdown of MRR and of contract counts adds up to the total", () => {

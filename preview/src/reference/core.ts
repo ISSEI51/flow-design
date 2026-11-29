@@ -303,6 +303,9 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
   type MutationMeta = QueryMeta & { operationId: OperationId }
 
   function recordOperation(meta: MutationMeta, scope: { userId: UserId; workspaceId: WorkspaceId | null }, fingerprint: string, guard: Guard, result: MutationResult<unknown> | BatchResult) {
+    // 処理済み（applied）の記録は、後から届いた拒否（セッションの失効、権限の変更の後の再送信など）で上書きしない。
+    // 上書きすると、照会が「処理されていない」と答え、次の再送信で同じ処理がもう一度適用される
+    if (state.operations.get(meta.operationId)?.status === "applied") return
     state.operations.set(meta.operationId, {
       id: meta.operationId,
       kind: meta.kind,
@@ -320,10 +323,11 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
    * 前に処理した同じ operationId の要求があれば、その結果を返す（処理し直さない）。
    * 拒否した要求は副作用がないため、同じ operationId でも処理し直す。内容の異なる要求は、再送信として扱わずに拒否する。
    */
-  function replay(meta: MutationMeta, userId: UserId, fingerprint: string): MutationResult<unknown> | BatchResult | null {
+  function replay(meta: MutationMeta, scope: { userId: UserId; workspaceId: WorkspaceId | null }, fingerprint: string): MutationResult<unknown> | BatchResult | null {
     const prev = state.operations.get(meta.operationId)
     if (!prev || prev.status !== "applied") return null
-    if (prev.kind !== meta.kind || prev.userId !== userId || prev.fingerprint !== fingerprint) {
+    // 利用者、組織、種類、内容のどれかが異なる要求は、再送信ではない（別の組織で処理した結果を、成功として返さない）
+    if (prev.kind !== meta.kind || prev.userId !== scope.userId || prev.workspaceId !== scope.workspaceId || prev.fingerprint !== fingerprint) {
       throw new Reject("invalid", "同じ要求の ID が、別の内容の要求に使われています。", { code: "operation-id-reused" })
     }
     return { ...clone(prev.result), replayed: true } as MutationResult<unknown> | BatchResult
@@ -344,7 +348,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
         let result: MutationResult<T>
         try {
           const auth = authorize(scope, guard)
-          const prev = replay(meta, scope.userId, fingerprint)
+          const prev = replay(meta, scope, fingerprint)
           if (prev) return prev as MutationResult<T>
           const forced = injectedReject(injected)
           if (forced) throw forced
@@ -371,7 +375,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
         let result: BatchResult
         try {
           const auth = authorize(scope, guard)
-          const prev = replay(meta, scope.userId, fingerprint)
+          const prev = replay(meta, scope, fingerprint)
           if (prev) return prev as BatchResult
           const forced = injectedReject(injected)
           if (forced) throw forced
@@ -403,7 +407,9 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
         let result: MutationResult<T>
         try {
           if (operationId && meta.userId) {
-            const prev = replay({ ...meta, operationId }, meta.userId, fingerprint)
+            // 前の結果を返す前に、現在のセッションが、その利用者のものであることを確かめる
+            requireSession(meta.userId)
+            const prev = replay({ ...meta, operationId }, { userId: meta.userId, workspaceId: null }, fingerprint)
             if (prev) return prev as MutationResult<T>
           }
           const forced = injectedReject(injected)
@@ -503,13 +509,45 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     return event
   }
 
+  /** 利用者が、その組織で、顧客を閲覧できるか（閲覧を限った顧客は、customers.view-restricted が必要） */
+  function canViewCustomer(userId: UserId, workspaceId: WorkspaceId, customer: { workspaceId: WorkspaceId; restricted: boolean }): boolean {
+    const member = memberOf(userId, workspaceId)
+    const role = member && member.status === "active" ? roleOf(member) : undefined
+    if (!role || customer.workspaceId !== workspaceId || !role.permissions.includes("customers.view")) return false
+    return !customer.restricted || role.permissions.includes("customers.view-restricted")
+  }
+
+  /** 利用者が、通知の対象を閲覧できるか。対象が顧客と契約の場合は、その顧客を閲覧できること */
+  function canViewTarget(userId: UserId, workspaceId: WorkspaceId, target: TargetRef | null, requires: readonly PermissionId[]): boolean {
+    const member = memberOf(userId, workspaceId)
+    const role = member && member.status === "active" ? roleOf(member) : undefined
+    if (!role || requires.some((p) => !role.permissions.includes(p))) return false
+    if (target?.kind !== "customer" && target?.kind !== "contract") return true
+    const customerId = target.kind === "customer" ? target.id : target.customerId
+    const customer = state.data.customers.find((c) => c.id === customerId)
+    if (!customer || !canViewCustomer(userId, workspaceId, customer)) return false
+    return target.kind === "customer" || role.permissions.includes("contracts.view")
+  }
+
   /**
-   * 通知を作る。同じイベントと宛先の組からは 1 件だけ作る（重複を防ぐ）。宛先が組織の有効なメンバーでない場合と、
-   * 宛先のアプリ内の配信が無効な場合は作らない。作った通知は、購読している画面へ届ける。
+   * 通知を作る。同じイベントと宛先の組からは 1 件だけ作る（重複を防ぐ）。宛先が組織の有効なメンバーでない場合、
+   * 宛先が対象を閲覧できない場合、宛先のアプリ内の配信が無効な場合は作らない。作った通知は、購読している画面へ届ける。
    */
-  function notify(input: { eventId: string; workspaceId: WorkspaceId; userId: UserId; type: NotificationType; title: string; target: TargetRef | null; groupKey?: string | null }): NotificationRecord | null {
+  function notify(input: {
+    eventId: string
+    workspaceId: WorkspaceId
+    userId: UserId
+    type: NotificationType
+    title: string
+    target: TargetRef | null
+    groupKey?: string | null
+    /** 通知の内容を知るために必要な権限（契約の内容を含む通知の contracts.view など）。宛先が持たない場合は作らない */
+    requires?: readonly PermissionId[]
+  }): NotificationRecord | null {
     const member = memberOf(input.userId, input.workspaceId)
     if (!member || member.status !== "active") return null
+    // 宛先が対象を閲覧できない場合は、通知を作らない（通知の文と対象の名前から、閲覧できない情報を知らせない）
+    if (!canViewTarget(input.userId, input.workspaceId, input.target, input.requires ?? [])) return null
     if (state.data.notifications.some((n) => n.eventId === input.eventId && n.userId === input.userId && n.workspaceId === input.workspaceId)) return null
     if (!effectiveChannel(input.userId, input.workspaceId, `${input.type}.in-app`)) return null
     const n = state.data.counters.notification ?? 1
@@ -571,6 +609,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     bumpAuthz,
     metricsFor,
     effectiveChannel,
+    canViewCustomer,
     recordEvent,
     notify,
     clone,

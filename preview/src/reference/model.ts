@@ -169,7 +169,10 @@ export type Invitation = {
   invitedBy: UserId
   createdAt: number
   expiresAt: number
-  /** 模擬の招待のリンクに含める値（利用者が入力する秘密ではない） */
+  /**
+   * 模擬の招待のリンクに含める値。推測できない値で、招待を受け取った人だけが知る（招待された本人であることの確認に使う）。
+   * 利用者が入力する秘密ではない。ID から求められる値にしない
+   */
   token: string
   version: number
 }
@@ -296,7 +299,7 @@ export type NotificationChannel = "in-app" | "email" | "push"
 export type TargetRef =
   | { kind: "customer"; id: CustomerId; label: string }
   | { kind: "contract"; id: ContractId; customerId: CustomerId; label: string }
-  | { kind: "job"; id: JobId; label: string }
+  | { kind: "job"; id: JobId; label: string; jobKind: JobKind }
   | { kind: "member"; id: MemberId; label: string }
   | { kind: "role"; id: RoleId; label: string }
   | { kind: "application"; id: ApplicationId; label: string }
@@ -431,8 +434,9 @@ export type ReferenceData = {
   preferences: Record<UserId, { values: UserPreferences; versions: Record<keyof UserPreferences, number> }>
   /** 組織のポリシー（組織ごと）と、項目ごとの版 */
   policies: Record<WorkspaceId, { values: OrganizationPolicies; versions: Record<keyof OrganizationPolicies, number> }>
-  /** 組織の標準の通知の設定（組織ごと） */
+  /** 組織の標準の通知の設定（組織ごと）と、項目ごとの版（保存していない項目は 0） */
   notificationDefaults: Record<WorkspaceId, Partial<Record<NotificationSettingKey, boolean>>>
+  notificationDefaultVersions: Record<WorkspaceId, Partial<Record<NotificationSettingKey, number>>>
   /** 個人の通知の設定（`${userId}@${workspaceId}` ごと）と、項目ごとの版 */
   notificationPreferences: Record<string, { values: NotificationPreferences; versions: Record<string, number> }>
   /** Getting Started の Checklist の表示の状態（`${userId}@${workspaceId}` ごと） */
@@ -515,7 +519,7 @@ export const permissionAreas: PermissionArea[] = [
       { id: "customers.view", action: "view", label: "顧客を閲覧", requires: [] },
       { id: "customers.view-restricted", action: "view", label: "閲覧を限った顧客を閲覧", requires: ["customers.view"] },
       { id: "customers.create", action: "create", label: "顧客を登録", requires: ["customers.view"] },
-      { id: "customers.edit", action: "edit", label: "顧客を変更", requires: ["customers.view"] },
+      { id: "customers.edit", action: "edit", label: "顧客を編集", requires: ["customers.view"] },
       { id: "customers.delete", action: "delete", label: "顧客をアーカイブ・削除", requires: ["customers.view", "customers.edit"] },
       { id: "customers.export", action: "export", label: "顧客を書き出す", requires: ["customers.view"] },
     ],
@@ -572,8 +576,8 @@ export const permissionAreas: PermissionArea[] = [
   },
   {
     id: "audit",
-    label: "操作の記録",
-    permissions: [{ id: "audit.view", action: "view", label: "操作の記録を閲覧", requires: [] }],
+    label: "監査ログ",
+    permissions: [{ id: "audit.view", action: "view", label: "監査ログを閲覧", requires: [] }],
   },
 ]
 

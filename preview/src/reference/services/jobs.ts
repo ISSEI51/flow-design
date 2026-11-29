@@ -11,6 +11,9 @@
 // - キャンセルの要求（cancel-requested）は、停止の確認（cancelled）ではない。処理済みの行は取り消されない。
 // - 取り込みで登録するのは顧客だけである（契約は登録しない。MRR は変わらない）。
 // - 終了したら、業務イベントと、開始した利用者への処理の完了の通知を作る。
+// - 行の処理は、取り込みを始めた利用者の、処理の時点の権限で行う。開始には imports.run と customers.create、
+//   上書きには customers.edit が必要である。開始の後に権限を失った場合、残りの行は処理しない。
+// - 始めた利用者が閲覧できない顧客（閲覧を限った顧客）は、上書きしない。その顧客の ID を、行の結果に含めない。
 
 import type { ImportField } from "@/patterns/import-mapping"
 import type { JobState } from "@/patterns/system-status"
@@ -109,6 +112,14 @@ export function createJobService(core: Core) {
   }
   const findJob = (auth: Authorized, id: JobId) => data().jobs.find((j) => j.id === id && j.workspaceId === auth.workspace.id)
 
+  /** 取り込みを始めた利用者の、現在の権限（処理の時点）。所属を失った、利用を停止された場合は、どの権限もない */
+  function starterOf(job: Job) {
+    const member = job.startedBy ? core.memberOf(job.startedBy, job.workspaceId) : undefined
+    const role = member && member.status === "active" ? core.roleOf(member) : undefined
+    const has = (p: Parameters<Core["can"]>[1]) => !!role && role.permissions.includes(p)
+    return { userId: job.startedBy, has, canSee: (c: Customer) => !!job.startedBy && core.canViewCustomer(job.startedBy, job.workspaceId, c) }
+  }
+
   // ------------------------------------------------------------ 行の検証
   function checkRow(workspaceId: string, input: ImportRowInput, seen: Map<string, number>, canSeeRestricted: boolean): ImportRowCheck & { ownerId: UserId | null; region: Region | null; existing: Customer | null } {
     const v = input.values
@@ -169,7 +180,7 @@ export function createJobService(core: Core) {
             : state === "failed"
               ? `顧客の取り込みが失敗（失敗 ${job.failed} 件）`
               : `顧客の取り込みが一部失敗（成功 ${job.succeeded} 件、失敗 ${job.failed} 件）`
-    const target = { kind: "job" as const, id: job.id, label: job.title }
+    const target = { kind: "job" as const, id: job.id, label: job.title, jobKind: job.kind }
     const event = core.recordEvent({ workspaceId: job.workspaceId, type: "import.completed", actorId: null, target, summary, operationId: job.operationId })
     if (job.startedBy) {
       const title =
@@ -188,22 +199,32 @@ export function createJobService(core: Core) {
 
   /** 1 行を処理する。changed は、サーバーで実際に登録・更新した顧客（結果が不明として応答する行を含む） */
   function applyRow(job: Job, p: Pending, input: ImportRowInput, seen: Map<string, number>): { record: ImportRowRecord; changed: CustomerId | null } {
-    const check = checkRow(job.workspaceId, input, seen, true)
-    if (check.state === "error") return { record: { row: input.row, outcome: "failed", reason: check.issues.find((i) => i.level === "error")!.message, retryable: false }, changed: null }
+    const starter = starterOf(job)
+    const failed = (reason: string, retryable: boolean): { record: ImportRowRecord; changed: null } => ({ record: { row: input.row, outcome: "failed", reason, retryable }, changed: null })
+    // 開始の後に権限を失った場合は、処理しない
+    if (!starter.has("imports.run") || !starter.has("customers.create")) return failed("取り込む権限がなくなったため、登録しませんでした", false)
+    const check = checkRow(job.workspaceId, input, seen, starter.has("customers.view-restricted"))
+    if (check.state === "error") return failed(check.issues.find((i) => i.level === "error")!.message, false)
     const forced = control.rowOutcomes.get(input.row)
     if (forced) control.rowOutcomes.delete(input.row)
-    if (forced === "failed") return { record: { row: input.row, outcome: "failed", reason: "ほかの処理と重なったため、登録できませんでした", retryable: true }, changed: null }
+    if (forced === "failed") return failed("ほかの処理と重なったため、登録できませんでした", true)
     const unknown: ImportRowRecord = { row: input.row, outcome: "unknown", reason: "結果を確認できませんでした" }
     if (forced === "unknown" && !control.unknownApplied) return { record: unknown, changed: null }
     const v = input.values
     const t = core.now()
     let record: ImportRowRecord
     if (check.existing) {
-      if (p.options.duplicates === "skip") {
-        return { record: forced === "unknown" ? unknown : { row: input.row, outcome: "skipped", reason: "同じ会社名の顧客が登録されています", customerId: check.existing.id }, changed: null }
-      }
       const c = check.existing
-      // 上書き：値のある項目だけを更新する（空欄は既存の値を保つ）
+      // 始めた利用者が閲覧できない顧客の ID は、結果に含めない
+      const visible = starter.canSee(c)
+      if (p.options.duplicates === "skip") {
+        return { record: forced === "unknown" ? unknown : { row: input.row, outcome: "skipped", reason: "同じ会社名の顧客が登録されています", ...(visible ? { customerId: c.id } : {}) }, changed: null }
+      }
+      // 上書き：始めた利用者が閲覧でき、編集の権限がある顧客だけを更新する
+      if (!visible) return failed("同じ会社名の顧客が登録されているため、登録できませんでした", false)
+      if (!starter.has("customers.edit")) return failed("顧客を編集する権限がないため、更新しませんでした", false)
+      if (check.ownerId && !core.canViewCustomer(check.ownerId, job.workspaceId, c)) return failed("この顧客を閲覧できないメンバーは、担当者にできません", false)
+      // 値のある項目だけを更新する（空欄は既存の値を保つ）
       if (check.region) c.region = check.region
       if ((v.contactName ?? "").trim()) c.contactName = v.contactName!.trim()
       if ((v.email ?? "").trim()) c.email = v.email!.trim()
@@ -246,8 +267,11 @@ export function createJobService(core: Core) {
     const changed: CustomerId[] = []
     if (p.options.mode === "atomic") {
       // 1 行でも登録できない場合は、どの行も登録しない
-      const checks = batch.map((input) => checkRow(job.workspaceId, input, seen, true))
-      const blocked = checks.some((c, i) => c.state === "error" || control.rowOutcomes.has(batch[i].row))
+      const starter = starterOf(job)
+      const checks = batch.map((input) => checkRow(job.workspaceId, input, seen, starter.has("customers.view-restricted")))
+      // 上書きできない行（閲覧できない顧客、編集の権限がない）も、登録できない行として数える
+      const cannotOverwrite = (c: (typeof checks)[number]) => p.options.duplicates === "overwrite" && c.existing !== null && (!starter.canSee(c.existing) || !starter.has("customers.edit"))
+      const blocked = !starter.has("imports.run") || !starter.has("customers.create") || checks.some((c, i) => c.state === "error" || cannotOverwrite(c) || control.rowOutcomes.has(batch[i].row))
       if (blocked) {
         job.rows = batch.map((input, i) => ({
           row: input.row,
@@ -298,9 +322,20 @@ export function createJobService(core: Core) {
     }
     if (job.state !== "queued" && job.state !== "running") return
     if (job.state === "queued") job.state = "running"
-    const p = pending.get(jobId)
-    if (job.kind === "import" && p) {
-      stepImport(job, p)
+    if (job.kind === "import") {
+      // 行の入力は、サーバーが保持している（importInputs）。処理の途中の位置は、処理した件数から決める
+      let p = pending.get(jobId)
+      const retained = data().importInputs[jobId]
+      if (!p && retained) {
+        p = { inputs: structuredClone(retained.rows), options: { ...retained.options }, cursor: job.done }
+        pending.set(jobId, p)
+      }
+      if (p) {
+        stepImport(job, p)
+        return
+      }
+      // 入力がない取り込みは、処理できない。成功として終わらせない
+      finishImport(job, "unknown")
       return
     }
     // 取り込みのほかのジョブ（請求データの作成、レポート）は、件数だけが進む
@@ -315,16 +350,20 @@ export function createJobService(core: Core) {
     }
   }
 
-  /** 種付きのデータにある、処理中と待機中のジョブを、模擬の時計で進める */
+  /** 処理中と待機中のジョブを、模擬の時計で進める（時計に登録した処理だけを作り直す。処理の途中の入力は消さない） */
   function resume() {
     for (const cancel of timers.values()) cancel()
     timers.clear()
-    pending.clear()
     for (const j of data().jobs) if ((j.state === "queued" || j.state === "running" || j.state === "cancel-requested") && j.finishedAt === null) schedule(j.id)
   }
 
-  function importDetail(job: Job): ImportJobDetail {
-    const rows = job.rows ?? []
+  /** 取り込みの結果。行の結果の顧客の ID は、要求した利用者が閲覧できる顧客だけに付ける */
+  function importDetail(job: Job, auth: Authorized): ImportJobDetail {
+    const visible = (id: CustomerId) => {
+      const c = data().customers.find((x) => x.id === id)
+      return !!c && core.canViewCustomer(auth.user.id, auth.workspace.id, c)
+    }
+    const rows = (job.rows ?? []).map(({ customerId, ...r }) => (customerId && visible(customerId) ? { ...r, customerId } : r))
     const finished = job.finishedAt !== null
     const count = (o: ImportRowRecord["outcome"]) => rows.filter((r) => r.outcome === o).length
     const full = { created: count("created"), updated: count("updated"), skipped: count("skipped"), failed: count("failed"), unknown: count("unknown"), total: job.total }
@@ -354,7 +393,9 @@ export function createJobService(core: Core) {
 
     /** 取り込みの開始。処理の対象の行を固定し、ジョブを作る。応答はジョブの受け付けであり、登録の完了ではない */
     start(scope: RequestScope, input: { rows: ImportRowInput[]; options: ImportOptions }, options: MutationOptions): Promise<MutationResult<JobView>> {
-      return core.mutate({ kind: "imports.start", component: "imports", key: input.options.fileName, operationId: options.operationId, payload: { rows: input.rows.map((r) => r.row), options: input.options }, signal: options.signal }, scope, { permissions: ["imports.run"], feature: "import" }, (auth) => {
+      // 要求の内容の指紋に、行の値を含める（同じ operationId で、値だけを変えた取り込みを、再送信として扱わない）
+      const permissions: ("imports.run" | "customers.create" | "customers.edit")[] = input.options.duplicates === "overwrite" ? ["imports.run", "customers.create", "customers.edit"] : ["imports.run", "customers.create"]
+      return core.mutate({ kind: "imports.start", component: "imports", key: input.options.fileName, operationId: options.operationId, payload: input, signal: options.signal }, scope, { permissions, feature: "import" }, (auth) => {
         if (input.rows.length === 0) throw new Reject("invalid", "取り込む行がありません。", { code: "no-rows" })
         if (input.rows.length > 1000) throw new Reject("invalid", "1 回に取り込める行は 1,000 行までです。", { code: "too-many-rows" })
         if (new Set(input.rows.map((r) => r.row)).size !== input.rows.length) throw new Reject("invalid", "同じ行番号の行が含まれています。", { code: "duplicate-rows" })
@@ -391,7 +432,7 @@ export function createJobService(core: Core) {
     get(scope: RequestScope, jobId: JobId, options?: RequestOptions): Promise<ImportJobDetail | null> {
       return core.query({ kind: "imports.get", component: "imports", key: jobId, signal: options?.signal }, scope, { permissions: ["imports.run"] }, (auth) => {
         const job = findJob(auth, jobId)
-        return job && job.kind === "import" ? importDetail(job) : null
+        return job && job.kind === "import" ? importDetail(job, auth) : null
       })
     },
 
@@ -400,11 +441,12 @@ export function createJobService(core: Core) {
      * 対象の行は、サーバーが保持している元の入力から決める（画面は行を送り直さない。対象を広げられない）
      */
     retryFailed(scope: RequestScope, input: { jobId: JobId }, options: MutationOptions): Promise<MutationResult<JobView>> {
-      return core.mutate({ kind: "imports.retry", component: "imports", key: input.jobId, operationId: options.operationId, payload: input, signal: options.signal }, scope, { permissions: ["imports.run"], feature: "import" }, (auth) => {
+      return core.mutate({ kind: "imports.retry", component: "imports", key: input.jobId, operationId: options.operationId, payload: input, signal: options.signal }, scope, { permissions: ["imports.run", "customers.create"], feature: "import" }, (auth) => {
         const source = findJob(auth, input.jobId)
         if (!source || source.kind !== "import") throw new Reject("not-found", "取り込みが見つかりません。", { code: "job-not-found" })
         if (source.finishedAt === null) throw new Reject("precondition", "処理が終わるまで、再試行できません。", { code: "job-active" })
         const retained = data().importInputs[source.id]
+        if (retained?.options.duplicates === "overwrite" && !core.can(auth, "customers.edit")) throw new Reject("forbidden", "この操作の権限がありません。", { code: "missing-permission" })
         const retryable = new Set((source.rows ?? []).filter((r) => r.outcome === "failed" && r.retryable !== false).map((r) => r.row))
         const rows = (retained?.rows ?? []).filter((r) => retryable.has(r.row))
         if (!retained || rows.length === 0) throw new Reject("precondition", "再試行できる行がありません。", { code: "not-retryable" })
@@ -447,6 +489,9 @@ export function createJobService(core: Core) {
       return core.mutate({ kind: "jobs.cancel", component: "imports", key: input.jobId, operationId: options.operationId, payload: input, signal: options.signal }, scope, { permissions: ["imports.run"] }, (auth) => {
         const job = findJob(auth, input.jobId)
         if (!job) throw new Reject("not-found", "処理が見つかりません。", { code: "job-not-found" })
+        // キャンセルできるのは、利用者が始めた取り込みだけ。始めた本人か、所有者が要求できる
+        if (job.kind !== "import" || job.startedBy === null) throw new Reject("precondition", "この処理はキャンセルできません。", { code: "job-not-cancellable" })
+        if (job.startedBy !== auth.user.id && !auth.role.isOwner) throw new Reject("forbidden", "ほかの人が始めた処理は、キャンセルできません。", { code: "not-job-owner" })
         if (job.state !== "queued" && job.state !== "running") throw new Reject("precondition", "この処理はキャンセルできません。", { code: "job-not-active" })
         touch(job, "cancel-requested")
         return toView(job)
@@ -483,6 +528,7 @@ export function createJobService(core: Core) {
   }
 
   const reset = () => {
+    pending.clear()
     control.rowOutcomes.clear()
     control.unknownApplied = true
     control.responseMode = "full"

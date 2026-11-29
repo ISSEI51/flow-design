@@ -28,7 +28,9 @@ function Action({ onClick, children, testId }: { onClick: () => void; children: 
   )
 }
 
-const selectClass = "min-h-10 max-w-full rounded-md border border-border bg-background px-3 outline-none focus-visible:focus-ring"
+// 高さは h-10 で指定する（WebKit は、select の min-height を適用しない）。幅は、狭い画面で親の幅に収める
+const selectClass = "h-10 w-full min-w-0 rounded-md border border-border bg-background px-3 outline-none focus-visible:focus-ring sm:w-auto sm:max-w-full"
+const fieldClass = "flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto"
 
 const formatNow = (now: number) =>
   new Intl.DateTimeFormat("ja-JP", { timeZone: REFERENCE_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(now))
@@ -62,22 +64,27 @@ export function VerificationPanel({
 
   return (
     <details className="mx-4 my-8 rounded-xl border border-border p-4 text-ui md:mx-6" data-testid="reference-verify">
-      <summary className="min-h-10 cursor-pointer content-center font-medium">検証用の操作（模擬のデータ。製品の画面ではありません）</summary>
+      <summary className="min-h-10 cursor-pointer content-center rounded-md font-medium outline-none focus-visible:focus-ring">検証用の操作（模擬のデータ。製品の画面ではありません）</summary>
       <div className="mt-4 flex flex-col gap-4">
         <Group legend="利用者と組織">
-          <label className="flex min-w-0 flex-wrap items-center gap-2">
+          <label className={fieldClass}>
             利用者
             <select className={selectClass} value={user?.userId ?? ""} onChange={(e) => e.target.value && control.signInAs(e.target.value)} data-testid="reference-verify-user">
               {!user && <option value="">ログインしていません</option>}
               {backend.demo.accounts.map((a) => (
-                <option key={a.userId} value={a.userId}>
-                  {a.name}（{a.note}）
+                <option key={a.userId} value={a.userId} title={a.note}>
+                  {a.name}
                 </option>
               ))}
             </select>
           </label>
+          {user && (
+            <span className="w-full text-muted-foreground" data-testid="reference-verify-user-note">
+              {backend.demo.accounts.find((a) => a.userId === user.userId)?.note}
+            </span>
+          )}
           {memberships.length > 0 && (
-            <label className="flex min-w-0 flex-wrap items-center gap-2">
+            <label className={fieldClass}>
               組織
               <select className={selectClass} value={workspaceId ?? ""} onChange={(e) => onWorkspaceChange(e.target.value)} data-testid="reference-verify-workspace">
                 {memberships.map((m) => (
@@ -107,7 +114,7 @@ export function VerificationPanel({
             <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={control.isOffline()} onChange={(e) => control.setConnection(!e.target.checked)} data-testid="reference-verify-offline" />
             オフラインにする
           </label>
-          <label className="flex min-w-0 flex-wrap items-center gap-2">
+          <label className={fieldClass}>
             機能
             <select className={selectClass} value={component} onChange={(e) => setComponent(e.target.value as ServiceComponent)} data-testid="reference-verify-component">
               {serviceComponents.map((c) => (
@@ -117,7 +124,7 @@ export function VerificationPanel({
               ))}
             </select>
           </label>
-          <label className="flex min-w-0 flex-wrap items-center gap-2">
+          <label className={fieldClass}>
             状態
             <select className={selectClass} value={health} onChange={(e) => control.setServiceHealth(component, e.target.value as ComponentHealth)} data-testid="reference-verify-health">
               <option value="operational">正常</option>

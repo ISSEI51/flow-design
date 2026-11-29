@@ -76,11 +76,18 @@ export type AnalysisParams = {
   period?: string
   from?: DateString
   to?: DateString
-  /** 比較の方式（Registry の ComparisonMode）と、custom の場合の比較期間 */
+  /** 比較の対象（Registry の ComparisonMode）と、custom の場合の比較期間 */
   comparison?: "none" | "previous-period" | "previous-month" | "previous-quarter" | "previous-year" | "custom"
   compareFrom?: DateString
   compareTo?: DateString
+  /** 比較の方式（Registry の ComparisonBasis。同じ経過日数、暦の全体、同じ時点など）。実際に使った方式を渡す */
+  basis?: "calendar" | "elapsed-days" | "elapsed-time" | "weekday" | "business-days" | "point-in-time"
+  /** 目標との比較を示すか */
+  target?: boolean
   granularity?: "day" | "week" | "month" | "quarter" | "year"
+  /** 内訳の区分（グループ化）と、表示の方式（グラフ、表）。期間、集計の単位、比較、指標とは別の条件 */
+  dimension?: MetricDimension
+  view?: "chart" | "table"
   regions?: Region[]
   plans?: PlanId[]
   terms?: ContractTerm[]
@@ -139,7 +146,8 @@ export type ReferenceRouteParams = {
   "auth.sign-up": { invitation?: string }
   "auth.recovery": Record<never, never>
   "auth.initial-setup": Record<never, never>
-  "admin.members": { search?: string; roleIds?: RoleId[]; statuses?: ("active" | "deactivated" | "invited" | "expired")[] }
+  /** open：簡易の詳細を開いているメンバー */
+  "admin.members": { search?: string; roleIds?: RoleId[]; statuses?: ("active" | "deactivated" | "invited" | "expired")[]; open?: string }
   "admin.roles": { roleId?: RoleId; mode?: "view" | "edit" | "new" }
 }
 
@@ -153,7 +161,7 @@ export function destination<K extends ReferenceRouteId>(route: K, ...params: Rec
 
 // ---------------------------------------------------------------- route の定義
 /**
- * 利用の条件。public：ログインの前に開く（ログイン済みの場合は、利用を始める画面へ移る）。
+ * 利用の条件。public：ログインの前に開く（ログイン済みの利用者が開いた場合の移動は、認証の画面と Reference Application が決める）。
  * session：ログインが必要。組織への所属は不要（初回のセットアップ）。workspace：ログインと、組織への有効な所属が必要
  */
 export type RouteAccess = "public" | "session" | "workspace"
@@ -236,7 +244,11 @@ const analysisSpec: Record<keyof AnalysisParams, ParamSpec> = {
   comparison: one("none", "previous-period", "previous-month", "previous-quarter", "previous-year", "custom"),
   compareFrom: date,
   compareTo: date,
+  basis: one("calendar", "elapsed-days", "elapsed-time", "weekday", "business-days", "point-in-time"),
+  target: { kind: "bool" },
   granularity: one("day", "week", "month", "quarter", "year"),
+  dimension: one("plan", "region", "term", "owner"),
+  view: one("chart", "table"),
   regions: many(regions),
   plans: many(planIds),
   terms: many(contractTerms),
@@ -293,7 +305,7 @@ const paramSpecs: { [K in ReferenceRouteId]: { spec: Record<string, ParamSpec>; 
   "auth.sign-up": { spec: { invitation: str }, required: [] },
   "auth.recovery": { spec: {}, required: [] },
   "auth.initial-setup": { spec: {}, required: [] },
-  "admin.members": { spec: { search: str, roleIds: list, statuses: many(["active", "deactivated", "invited", "expired"]) }, required: [] },
+  "admin.members": { spec: { search: str, roleIds: list, statuses: many(["active", "deactivated", "invited", "expired"]), open: str }, required: [] },
   "admin.roles": { spec: { roleId: str, mode: one("view", "edit", "new") }, required: [] },
 }
 
@@ -435,9 +447,10 @@ export function destinationForTarget(target: TargetRef): ReferenceDestination {
     case "contract":
       return { route: "data.detail", params: { customerId: target.customerId, tab: "contracts" } }
     case "job":
-      return { route: "workflow.import", params: { jobId: target.id } }
+      // 取り込みのジョブは、取り込みの結果の画面。ほかのジョブは、業務の状況の画面で、そのジョブを示す
+      return target.jobKind === "import" ? { route: "workflow.import", params: { jobId: target.id } } : { route: "dashboard.operational", params: { jobId: target.id } }
     case "member":
-      return { route: "admin.members", params: {} }
+      return { route: "admin.members", params: { open: target.id } }
     case "role":
       return { route: "admin.roles", params: { roleId: target.id } }
     case "application":

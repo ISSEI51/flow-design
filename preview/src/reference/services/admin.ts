@@ -19,6 +19,7 @@ import { matchesSearch } from "@/lib/search"
 import { Reject, type Authorized, type Core, type MutationOptions, type RequestOptions, type RequestScope } from "../core"
 import { allPermissionIds, missingPermissionRequirements, permissionById, type Invitation, type InvitationId, type Member, type MemberId, type MemberStatus, type PermissionId, type Role, type RoleId, type UserId } from "../model"
 import type { BatchResult, ItemResult, MutationResult } from "../results"
+import { invitationToken } from "../fixture"
 import { invitationStatus, normalizeEmail } from "./auth"
 
 const DAY = 86_400_000
@@ -243,8 +244,9 @@ export function createAdminService(core: Core) {
         checkOwnerChange(auth, undefined, role)
         checkEscalation(auth, role.permissions)
         const t = core.now()
+        const number = data().counters.invitation ?? 1
         const id = core.nextId("invitation", "inv")
-        const inv: Invitation = { id, workspaceId: auth.workspace.id, email, roleId: role.id, status: "pending", invitedBy: auth.user.id, createdAt: t, expiresAt: t + INVITATION_TTL_MS, token: `invite-${id}`, version: 1 }
+        const inv: Invitation = { id, workspaceId: auth.workspace.id, email, roleId: role.id, status: "pending", invitedBy: auth.user.id, createdAt: t, expiresAt: t + INVITATION_TTL_MS, token: invitationToken(data().seed, number), version: 1 }
         data().invitations.push(inv)
         core.state.auth.outbox.push({ to: email, kind: "invitation", token: inv.token, at: t, expiresAt: inv.expiresAt })
         core.recordEvent({ workspaceId: inv.workspaceId, type: "member.invited", actorId: auth.user.id, target: null, summary: `${email}を${role.name}として招待`, operationId: options.operationId })
@@ -277,6 +279,12 @@ export function createAdminService(core: Core) {
         if (!inv) throw new Reject("not-found", "招待が見つかりません。", { code: "invitation-not-found" })
         core.checkVersion(inv, input.expectedVersion)
         if (inv.status !== "pending") throw new Reject("precondition", "この招待は送り直せません。", { code: `invitation-${inv.status}` })
+        // 期限が切れた招待を送り直す場合：その間に参加した人、招待し直した人と重ならないことを確かめる
+        const user = data().users.find((u) => u.email === inv.email)
+        if (user && core.memberOf(user.id, auth.workspace.id)) throw new Reject("precondition", "このメールアドレスのメンバーがいます。", { code: "duplicate-member" })
+        if (data().invitations.some((i) => i.id !== inv.id && i.workspaceId === inv.workspaceId && i.email === inv.email && invitationStatus(i, core.now()) === "pending")) {
+          throw new Reject("precondition", "このメールアドレスは、別の招待で招待中です。", { code: "duplicate-invitation" })
+        }
         inv.expiresAt = core.now() + INVITATION_TTL_MS
         inv.version += 1
         core.state.auth.outbox.push({ to: inv.email, kind: "invitation", token: inv.token, at: core.now(), expiresAt: inv.expiresAt })

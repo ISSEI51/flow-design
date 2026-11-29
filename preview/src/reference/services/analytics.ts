@@ -33,8 +33,9 @@ import {
   type MetricId,
   type MrrBridge,
   type OperationsSummary,
+  UNASSIGNED_OWNER,
 } from "../metrics"
-import { contractTerms, regionLabels, regions, termLabels, type ContractTerm, type PlanId, type Region, type TargetMetric, type UserId, type WeekStartsOn, type WorkspaceId } from "../model"
+import { contractTerms, regionLabels, regions, termLabels, type ContractTerm, type PlanId, type Region, type TargetMetric, type WeekStartsOn, type WorkspaceId } from "../model"
 import type { JobState } from "@/patterns/system-status"
 import type { DateString } from "@/lib/date"
 
@@ -72,6 +73,11 @@ export type MetricDetailQuery = {
   metric: MetricId
   range: DayRangeInput
   filters?: MetricFilters
+  /**
+   * 選んだ内訳の区分（Drill-down で選んだ分類。「その他」は、実際の区分の集合を渡す）。filters との積集合を、明細の条件にする。
+   * 積集合が空の場合は、条件を外さずに、対象なし（conflict）として応答する
+   */
+  member?: { dimension: MetricDimension; keys: string[] }
   search?: string
   sort?: { key: "customerName" | "amount" | "date"; desc: boolean } | null
   page?: { index: number; size: number }
@@ -90,6 +96,9 @@ export type MetricDetailPage = {
   /** 同じ期間と条件の指標の値と、率の分母。明細の件数と、指標の母集団の違いを示すために使う */
   value: number | null
   base: number | null
+  /** 全体の条件と、選んだ区分が重ならない（対象がない）。rows は空で、value は null。全件の明細にはしない */
+  conflict: boolean
+  /** 実際に使った期間と条件（meta.filters は、区分との積集合） */
   meta: AnalysisMeta
 }
 
@@ -127,7 +136,12 @@ export function createAnalyticsService(core: Core) {
     }
   }
 
-  const ownersOf = (auth: Authorized): UserId[] => [...new Set(data().customers.filter((c) => c.workspaceId === auth.workspace.id && c.ownerId !== null).map((c) => c.ownerId!))].sort()
+  /** 担当者の内訳の区分。担当者が未設定の顧客がある場合は、「未設定」の区分を最後に加える（内訳の合計が全体と一致するように） */
+  const ownersOf = (auth: Authorized): MetricFilters["ownerIds"] => {
+    const customers = data().customers.filter((c) => c.workspaceId === auth.workspace.id)
+    const ids: MetricFilters["ownerIds"] = [...new Set(customers.filter((c) => c.ownerId !== null).map((c) => c.ownerId!))].sort()
+    return customers.some((c) => c.ownerId === null) ? [...ids, UNASSIGNED_OWNER] : ids
+  }
 
   /** 条件の検証。未知の値を、黙って「すべて」や「対象なし」に変えない */
   function checkFilters(auth: Authorized, filters: MetricFilters | undefined): MetricFilters {
@@ -140,7 +154,7 @@ export function createAnalyticsService(core: Core) {
       f.regions.some((r) => !regions.includes(r)) ||
       f.plans.some((p) => !data().plans.some((x) => x.id === p)) ||
       f.terms.some((t) => !contractTerms.includes(t)) ||
-      f.ownerIds.some((o) => !core.memberOf(o, auth.workspace.id))
+      f.ownerIds.some((o) => o !== UNASSIGNED_OWNER && !core.memberOf(o, auth.workspace.id))
     if (bad) throw new Reject("invalid", "分析の条件が正しくありません。", { code: "invalid-filters" })
     return f
   }
@@ -156,9 +170,19 @@ export function createAnalyticsService(core: Core) {
   }
 
   const memberLabel = (dimension: MetricDimension, key: string) =>
-    dimension === "plan" ? planName(key as PlanId) : dimension === "region" ? regionLabels[key as Region] : dimension === "term" ? termLabels[key as ContractTerm] : (core.userOf(key)?.name ?? key)
+    dimension === "plan" ? planName(key as PlanId) : dimension === "region" ? regionLabels[key as Region] : dimension === "term" ? termLabels[key as ContractTerm] : key === UNASSIGNED_OWNER ? "未設定" : (core.userOf(key)?.name ?? key)
 
   const guard = { permissions: ["analytics.view"] as const, feature: "analytics" as const }
+
+  /** 条件に、内訳の区分を加える（積集合）。重ならない場合は null。区分の値は、条件と同じ規則で検証する */
+  function narrow(auth: Authorized, filters: MetricFilters, member: { dimension: MetricDimension; keys: string[] }): MetricFilters | null {
+    const field = ({ plan: "plans", region: "regions", term: "terms", owner: "ownerIds" } as const)[member.dimension]
+    if (!field || !Array.isArray(member.keys) || member.keys.length === 0) throw new Reject("invalid", "内訳の区分が正しくありません。", { code: "invalid-member" })
+    const current = filters[field] as string[]
+    const keys = current.length ? member.keys.filter((k) => current.includes(k)) : [...member.keys]
+    if (keys.length === 0) return null
+    return checkFilters(auth, { ...filters, [field]: keys } as MetricFilters)
+  }
 
   return {
     /** 集計の文脈（今日、タイムゾーン、週の始まり、会計年度、集計済みの時刻）。PeriodContext を作るために使う */
@@ -231,9 +255,15 @@ export function createAnalyticsService(core: Core) {
      */
     details(scope: RequestScope, input: MetricDetailQuery, options?: RequestOptions): Promise<MetricDetailPage> {
       return core.query({ kind: "analytics.details", component: "analytics", key: JSON.stringify(input), payload: input, signal: options?.signal }, scope, { ...guard, permissions: ["analytics.view", "customers.view"] }, (auth) => {
-        const filters = checkFilters(auth, input.filters)
+        const base = checkFilters(auth, input.filters)
         const range = checkRange(input.range)
         const metric = checkMetric(input.metric)
+        // 選んだ区分と、全体の条件の積集合。重ならない場合は、条件を外さずに、対象なしとして応答する
+        const narrowed = input.member ? narrow(auth, base, input.member) : base
+        if (narrowed === null) {
+          return { rows: [], total: 0, pageIndex: 0, hiddenCount: core.state.hiddenCountPolicy === "hide" ? null : 0, value: null, base: null, conflict: true, meta: metaOf(auth, range, base) }
+        }
+        const filters = narrowed
         const { input: metricsInput, series } = core.metricsFor(auth.workspace.id)
         const all = metricDetails(metricsInput, metric, range, filters) ?? []
         const visible = core.can(auth, "customers.view-restricted") ? all : all.filter((r) => !r.restricted)
@@ -257,6 +287,7 @@ export function createAnalyticsService(core: Core) {
           hiddenCount: core.state.hiddenCountPolicy === "hide" ? null : all.length - visible.length,
           value: metricValue(s, metric, range),
           base: metricBase(s, metric, range),
+          conflict: false,
           meta: metaOf(auth, range, filters),
         }
       })

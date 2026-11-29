@@ -6,8 +6,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/docs/diagrams"
 DRAWIO="${DRAWIO:-/Applications/draw.io.app/Contents/MacOS/draw.io}"
-for g in gen.py gen_advanced.py gen_data_display.py gen_app_structure.py gen_data_browsing.py gen_forms_workflows.py gen_data_analysis.py gen_system_account.py gen_patterns_integration.py gen_pages_foundation.py; do
+for g in gen.py gen_advanced.py gen_data_display.py gen_app_structure.py gen_data_browsing.py gen_forms_workflows.py gen_data_analysis.py gen_system_account.py gen_patterns_integration.py; do
   python3 -I "$ROOT/scripts/diagrams/$g" "$OUT"
+done
+# Pages: every gen_pages_<group>.py runs, in name order. A group adds its own file and does not edit this script.
+for g in "$ROOT"/scripts/diagrams/gen_pages_*.py; do
+  python3 -I "$g" "$OUT"
 done
 if [ "$#" -eq 0 ]; then
   set -- $(cd "$OUT" && ls *.drawio | sed 's/\.drawio$//')

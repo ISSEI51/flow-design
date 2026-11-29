@@ -89,11 +89,15 @@ export const metricCatalog: Record<MetricId, MetricDefinition> = {
 export const metricIds = Object.keys(metricCatalog) as MetricId[]
 
 // ---------------------------------------------------------------- 条件
+/** 担当者が未設定の顧客を表す、担当者の条件と内訳の区分の値 */
+export const UNASSIGNED_OWNER = "unassigned"
+
 /**
  * 分析の条件。空の配列は「制限なし（すべて）」（Registry の scopeFilters の契約と同じ）。
  * regions と ownerIds は顧客の属性、terms は契約の属性、plans はその日の月額の区間のプランで判定する。
+ * ownerIds の "unassigned"（UNASSIGNED_OWNER）は、担当者が未設定の顧客。
  */
-export type MetricFilters = { regions: Region[]; plans: PlanId[]; terms: ContractTerm[]; ownerIds: UserId[] }
+export type MetricFilters = { regions: Region[]; plans: PlanId[]; terms: ContractTerm[]; ownerIds: (UserId | typeof UNASSIGNED_OWNER)[] }
 export const defaultMetricFilters: MetricFilters = { regions: [], plans: [], terms: [], ownerIds: [] }
 export type MetricDimension = "plan" | "region" | "term" | "owner"
 
@@ -114,7 +118,7 @@ const filtersKey = (f: MetricFilters) => JSON.stringify([[...f.regions].sort(), 
 
 function customerMatches(c: Customer, f: MetricFilters) {
   if (f.regions.length && !f.regions.includes(c.region)) return false
-  if (f.ownerIds.length && (c.ownerId === null || !f.ownerIds.includes(c.ownerId))) return false
+  if (f.ownerIds.length && !f.ownerIds.includes(c.ownerId ?? UNASSIGNED_OWNER)) return false
   return true
 }
 const contractMatches = (k: Contract, f: MetricFilters) => !f.terms.length || f.terms.includes(k.term)
@@ -374,33 +378,45 @@ export function metricBase(s: DailySeries, metric: MetricId, range: DayRangeInpu
 export type MrrBridge = {
   /** 期間の初日の前日の MRR */
   start: number | null
-  /** 新規：前日に月額が 0 で、最終日に 0 より大きい顧客の月額 */
+  /** 新規：前日に契約がなく、最終日に契約がある顧客の月額 */
   added: number
-  /** 増額と減額：前日も最終日も契約があり、月額が変わった顧客の差 */
+  /** 増額と減額：前日も最終日も、条件に一致する契約があり、月額が変わった顧客の差 */
   expansion: number
   contraction: number
-  /** 解約：前日に月額があり、最終日に 0 の顧客の月額 */
+  /** 解約：前日に契約があり、最終日に契約がない顧客の月額 */
   churn: number
-  /** 期間の最終日の MRR。start + added + expansion − contraction − churn と一致する */
+  /**
+   * プランの条件で絞った場合だけ値を持つ。契約は続いているが、プランの変更で、条件の対象に入った月額（transferIn）と、
+   * 対象から出た月額（transferOut）。新規と解約に含めない。プランの条件がない場合は 0
+   */
+  transferIn: number
+  transferOut: number
+  /** 期間の最終日の MRR。start + added + transferIn + expansion − contraction − churn − transferOut と一致する */
   end: number | null
 }
 
-/** MRR の増減の内訳（顧客の単位）。データの範囲の外を含む場合は、start と end が null */
+/**
+ * MRR の増減の内訳（顧客の単位）。データの範囲の外を含む場合は、start と end が null。
+ * 新規と解約は、プランの条件を除いた条件（地域、契約期間、担当者）での契約の有無で判定する。プランを変えただけの顧客を、
+ * 変更の前のプランの「解約」と、変更の後のプランの「新規」に数えない（transferOut と transferIn に分ける）。
+ * そのため、プランごとの added と churn の合計は、全体の added と churn と一致する。
+ */
 export function mrrBridge(input: MetricsInput, range: DayRangeInput, filters: MetricFilters = defaultMetricFilters): MrrBridge {
   const startDay = addDays(range.from, -1)
   const inData = (day: DateString) => day >= input.dataStart && day <= input.today
-  const feeOn = (contracts: readonly Contract[], day: DateString) => {
+  const anyPlan: MetricFilters = { ...filters, plans: [] }
+  const feeOn = (contracts: readonly Contract[], day: DateString, f: MetricFilters) => {
     let total = 0
     for (const k of contracts) {
-      if (!contractMatches(k, filters)) continue
+      if (!contractMatches(k, f)) continue
       const seg = segmentOn(k, day)
-      if (seg && segmentMatches(seg, filters)) total += seg.fee
+      if (seg && segmentMatches(seg, f)) total += seg.fee
     }
     return total
   }
   const byCustomer = new Map<CustomerId, Contract[]>()
   for (const k of input.contracts) byCustomer.set(k.customerId, [...(byCustomer.get(k.customerId) ?? []), k])
-  const out: MrrBridge = { start: null, added: 0, expansion: 0, contraction: 0, churn: 0, end: null }
+  const out: MrrBridge = { start: null, added: 0, expansion: 0, contraction: 0, churn: 0, transferIn: 0, transferOut: 0, end: null }
   if (!inData(startDay) || !inData(range.to) || range.to < range.from) return out
   let start = 0
   let end = 0
@@ -408,13 +424,17 @@ export function mrrBridge(input: MetricsInput, range: DayRangeInput, filters: Me
     if (!customerMatches(c, filters)) continue
     const contracts = byCustomer.get(c.id)
     if (!contracts) continue
-    const f0 = feeOn(contracts, startDay)
-    const f1 = feeOn(contracts, range.to)
+    const f0 = feeOn(contracts, startDay, filters)
+    const f1 = feeOn(contracts, range.to, filters)
     start += f0
     end += f1
-    if (f0 === 0 && f1 > 0) out.added += f1
-    else if (f0 > 0 && f1 === 0) out.churn += f0
-    else if (f1 > f0) out.expansion += f1 - f0
+    if (f0 === 0 && f1 > 0) {
+      if (feeOn(contracts, startDay, anyPlan) === 0) out.added += f1
+      else out.transferIn += f1
+    } else if (f0 > 0 && f1 === 0) {
+      if (feeOn(contracts, range.to, anyPlan) === 0) out.churn += f0
+      else out.transferOut += f0
+    } else if (f1 > f0) out.expansion += f1 - f0
     else if (f1 < f0) out.contraction += f0 - f1
   }
   out.start = start
@@ -427,7 +447,7 @@ export function mrrBridge(input: MetricsInput, range: DayRangeInput, filters: Me
 export function dimensionMembers(
   dimension: MetricDimension,
   filters: MetricFilters,
-  all: { plans: readonly PlanId[]; regions: readonly Region[]; terms: readonly ContractTerm[]; ownerIds: readonly UserId[] }
+  all: { plans: readonly PlanId[]; regions: readonly Region[]; terms: readonly ContractTerm[]; ownerIds: readonly MetricFilters["ownerIds"][number][] }
 ): { key: string; filters: MetricFilters }[] {
   switch (dimension) {
     case "plan":

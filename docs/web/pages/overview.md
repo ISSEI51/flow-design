@@ -48,30 +48,32 @@ Pages の全体は 30 種類で、そのうち 20 種類を初期の対象にす
 
 ## 初期の 20 種類
 
-| グループ | Page | route の ID | Registry のファイル（`registry/pages/`） | 状態 |
-| --- | --- | --- | --- | --- |
-| Dashboard | Strategic Dashboard | `dashboard.strategic` | `dashboard/strategic-dashboard.tsx` | 未実装 |
-| | Operational Dashboard | `dashboard.operational` | `dashboard/operational-dashboard.tsx` | 未実装 |
-| Data Management | Data List | `data.list` | `data-management/data-list.tsx` | 未実装 |
-| | Record Detail | `data.detail` | `data-management/record-detail.tsx` | 未実装 |
-| | Record Create | `data.create` | `data-management/record-create.tsx` | 未実装 |
-| | Record Edit | `data.edit` | `data-management/record-edit.tsx` | 未実装 |
-| Analytics | Analysis Overview | `analytics.overview` | `analytics/analysis-overview.tsx` | 未実装 |
-| | Comparison Report | `analytics.comparison` | `analytics/comparison-report.tsx` | 未実装 |
-| | Drill-down Detail | `analytics.drill-down` | `analytics/drill-down-detail.tsx` | 未実装 |
-| Workflows | Multi-step Registration | `workflow.contract-registration` | `workflows/multi-step-registration.tsx` | 未実装 |
-| | Import | `workflow.import` | `workflows/import.tsx` | 未実装 |
-| Settings | Profile Settings | `settings.profile` | `settings/profile-settings.tsx` | 未実装 |
-| | Organization Settings | `settings.organization` | `settings/organization-settings.tsx` | 未実装 |
-| | Notification Settings | `settings.notifications` | `settings/notification-settings.tsx` | 未実装 |
-| Authentication & Onboarding | Sign In | `auth.sign-in` | `authentication/sign-in.tsx` | 未実装 |
-| | Sign Up | `auth.sign-up` | `authentication/sign-up.tsx` | 未実装 |
-| | Account Recovery | `auth.recovery` | `authentication/account-recovery.tsx` | 未実装 |
-| | Initial Setup | `auth.initial-setup` | `authentication/initial-setup.tsx` | 未実装 |
-| Administration | Member Management | `admin.members` | `administration/member-management.tsx` | 未実装 |
-| | Role Management | `admin.roles` | `administration/role-management.tsx` | 未実装 |
+| グループ | Page | route の ID | Registry のファイル（`registry/pages/`） |
+| --- | --- | --- | --- |
+| Dashboard | Strategic Dashboard | `dashboard.strategic` | `dashboard/strategic-dashboard.tsx` |
+| | Operational Dashboard | `dashboard.operational` | `dashboard/operational-dashboard.tsx` |
+| Data Management | Data List | `data.list` | `data-management/data-list.tsx` |
+| | Record Detail | `data.detail` | `data-management/record-detail.tsx` |
+| | Record Create | `data.create` | `data-management/record-create.tsx` |
+| | Record Edit | `data.edit` | `data-management/record-edit.tsx` |
+| Analytics | Analysis Overview | `analytics.overview` | `analytics/analysis-overview.tsx` |
+| | Comparison Report | `analytics.comparison` | `analytics/comparison-report.tsx` |
+| | Drill-down Detail | `analytics.drill-down` | `analytics/drill-down-detail.tsx` |
+| Workflows | Multi-step Registration | `workflow.contract-registration` | `workflows/multi-step-registration.tsx` |
+| | Import | `workflow.import` | `workflows/import.tsx` |
+| Settings | Profile Settings | `settings.profile` | `settings/profile-settings.tsx` |
+| | Organization Settings | `settings.organization` | `settings/organization-settings.tsx` |
+| | Notification Settings | `settings.notifications` | `settings/notification-settings.tsx` |
+| Authentication & Onboarding | Sign In | `auth.sign-in` | `authentication/sign-in.tsx` |
+| | Sign Up | `auth.sign-up` | `authentication/sign-up.tsx` |
+| | Account Recovery | `auth.recovery` | `authentication/account-recovery.tsx` |
+| | Initial Setup | `auth.initial-setup` | `authentication/initial-setup.tsx` |
+| Administration | Member Management | `admin.members` | `administration/member-management.tsx` |
+| | Role Management | `admin.roles` | `administration/role-management.tsx` |
 
-route の ID、条件、利用の条件（認証の前後、必要な権限）は、`preview/src/reference/routes.ts` で定義している（[reference-contract.md の「画面の移動の契約」](reference-contract.md#画面の移動の契約)）。
+各 Page の実装の状態は、この表に書かない（7 つのグループが、同じ表の隣の行を同時に編集しないため）。プレビューの一覧への登録（`preview/src/reference/pages/<グループ>/catalog.ts`）と、グループごとの資料（`docs/web/pages/` の各資料）で示す。統合の後に、Integration Review（08）が、この資料と README の状態を更新する。
+
+route の ID、条件、利用の条件（認証の前後、必要な権限）は、`preview/src/reference/routes.ts` で定義している（[reference-contract.md の「画面の移動の契約」](reference-contract.md#11-画面の移動の契約)）。
 
 ## 進め方
 
@@ -88,8 +90,8 @@ route の ID、条件、利用の条件（認証の前後、必要な権限）�
 | 08 | Integration Review | `fix/pages-integration` | Reference Application の接続、横断の検品、最終のレビュー |
 
 - 00 を main に統合してから、01〜07 を並行して進める。08 は、20 種類のすべてが main に統合されてから始める。
-- 01〜07 は、共通の基盤が定めた型、route、データ、イベントの契約を、独自に変更しない。追加が必要な場合は、理由と影響を報告し、共通の基盤の担当か統合の担当が調整する（[reference-contract.md の「共通の基盤への追加の依頼」](reference-contract.md#共通の基盤への追加の依頼)）。
-- 並行する担当が同じファイルを編集しないよう、プレビューの一覧、検品、SSR の検品、図、資料は、グループごとのファイルに分けている（[reference-contract.md の「担当ごとのファイル」](reference-contract.md#担当ごとのファイル)）。
+- 01〜07 は、共通の基盤が定めた型、route、データ、イベントの契約を、独自に変更しない。追加が必要な場合は、理由と影響を報告し、共通の基盤の担当か統合の担当が調整する（[reference-contract.md の「共通の基盤への追加の依頼」](reference-contract.md#15-共通の基盤への追加の依頼)）。
+- 並行する担当が同じファイルを編集しないよう、プレビューの一覧、検品、SSR の検品、図、資料は、グループごとのファイルに分けている（[reference-contract.md の「担当ごとのファイル」](reference-contract.md#14-担当ごとのファイル)）。
 
 ## ロードマップ
 

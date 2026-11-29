@@ -41,8 +41,8 @@ export function endOfMonth(day: DateString): DateString {
   return `${day.slice(0, 7)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`
 }
 
-/** 月を n か月ずらした月の初日（"YYYY-MM-01"） */
-export function addMonths(day: DateString, n: number): DateString {
+/** その日を含む月から n か月ずらした月の、初日（"YYYY-MM-01"）。日は引き継がない（date-fns の addMonths とは異なる） */
+export function startOfMonthAfter(day: DateString, n: number): DateString {
   const y = Number(day.slice(0, 4))
   const m = Number(day.slice(5, 7)) - 1 + n
   const d = new Date(Date.UTC(y + Math.floor(m / 12), ((m % 12) + 12) % 12, 1))

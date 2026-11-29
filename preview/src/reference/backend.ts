@@ -88,8 +88,10 @@ export function createReferenceBackend(options: ReferenceBackendOptions = {}) {
     }
   }
 
+  // 接続の切り替えは setConnection（画面へ知らせる）だけを公開する。transport の setOffline は公開しない
+  const { setOffline: _setOffline, ...transportControl } = transport.control
   const control = {
-    ...transport.control,
+    ...transportControl,
 
     /** 初期の状態に戻す（データ、時計、セッション、要求の記録、失敗と保留の設定）。検証用の UI と検品だけが呼ぶ */
     reset() {
@@ -199,6 +201,15 @@ export function createReferenceBackend(options: ReferenceBackendOptions = {}) {
       })
       core.bumpData(workspaceId, "application", ids, "external")
       return ids
+    },
+    /**
+     * 既存の通知と同じイベントと宛先で、もう一度通知を作ろうとする（イベントの再配信の再現）。同じ組の通知は 1 件だけのため、
+     * 作られない（null を返す）
+     */
+    redeliverNotification(notificationId: string) {
+      const n = data().notifications.find((x) => x.id === notificationId)
+      if (!n) throw new RangeError("通知が見つかりません")
+      return core.notify({ eventId: n.eventId, workspaceId: n.workspaceId, userId: n.userId, type: n.type, title: n.title, target: n.target })?.id ?? null
     },
     /** 通知を直接作り、購読中の画面へ届ける（お知らせ、または対象のある通知）。作らなかった場合は null */
     pushNotification(input: { workspaceId: WorkspaceId; userId: UserId; title: string; type?: NotificationType; target?: TargetRef | null }) {

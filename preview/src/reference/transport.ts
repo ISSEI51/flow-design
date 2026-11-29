@@ -137,9 +137,9 @@ export function createTransport({ latency = 0 }: { latency?: number } = {}) {
         record.executed = true
         return failure === "network-after" ? { ok: false, error: new ReferenceNetworkError() } : { ok: true, value }
       } catch (error) {
-        // 処理の中の例外（認証の失効、権限不足など）は、サーバーが応答した失敗
-        record.executed = true
-        return failure === "network-after" ? { ok: false, error: new ReferenceNetworkError() } : { ok: false, error }
+        // 処理の中の例外（認証の失効、権限不足など）は、サーバーが応答した失敗。サービスの停止（503）は、処理していない
+        record.executed = !(error instanceof ReferenceRequestError && error.code === "unavailable")
+        return failure === "network-after" && record.executed ? { ok: false, error: new ReferenceNetworkError() } : { ok: false, error }
       }
     }
 

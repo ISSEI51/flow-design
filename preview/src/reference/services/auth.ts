@@ -9,7 +9,7 @@
 import type { PasswordRequirement } from "@/patterns/auth-flow"
 
 import { RECENT_AUTH_WINDOW_MS, Reject, type Core, type MockMessage, type RequestOptions, type RequestScope } from "../core"
-import { DEMO_VERIFICATION_CODE, systemRolesFor } from "../fixture"
+import { DEMO_VERIFICATION_CODE, mockSecret, systemRolesFor } from "../fixture"
 import {
   referenceScopeKey,
   type FeatureId,
@@ -211,9 +211,9 @@ export function createAuthService(core: Core) {
         const challenge = auth().challenges[input.challengeId]
         if (!challenge) return { status: "expired" }
         if (core.now() - challenge.sentAt < RESEND_INTERVAL_MS) return { status: "too-soon", retryAt: challenge.sentAt + RESEND_INTERVAL_MS }
+        // 送り直しても、照合の失敗の回数は戻さない（送り直しで、試行の制限を回避できないようにする）
         challenge.sentAt = core.now()
         challenge.expiresAt = core.now() + MFA_CODE_TTL_MS
-        challenge.attempts = 0
         send({ to: core.userOf(challenge.userId)!.email, kind: "mfa-code", code: challenge.code, expiresAt: challenge.expiresAt })
         return { status: "sent", expiresAt: challenge.expiresAt }
       })
@@ -310,6 +310,8 @@ export function createAuthService(core: Core) {
           data().users.push({ id: userId, name: input.name.trim(), email, status: "pending-verification", mfaEnabled: false, createdAt: core.now(), version: 1 })
           data().preferences[userId] = { values: { language: "ja", density: "standard", startPage: "dashboard.strategic" }, versions: { language: 1, density: 1, startPage: 1 } }
         } else {
+          // 確認を待っているアカウントの登録のやり直し：最後に登録した氏名とパスワードを使い、新しい確認コードを発行する。
+          // 確認コードを受け取れる人（メールアドレスの持ち主）が最後に設定した値で有効になる。前の確認コードは使えなくなる
           existing.name = input.name.trim()
         }
         data().credentials[email] = { password: input.password, failedAttempts: [] }
@@ -358,6 +360,8 @@ export function createAuthService(core: Core) {
         if (!inv || inv.email !== user.email) throw new Reject("not-found", "招待が見つかりません。", { code: "invitation-not-found" })
         const status = invitationStatus(inv, core.now())
         if (status !== "pending") throw new Reject("precondition", "この招待は利用できません。", { code: `invitation-${status}` })
+        // すでに所属している利用者は、もう一度参加できない（所属を重ねて作らない）
+        if (core.memberOf(user.id, inv.workspaceId)) throw new Reject("precondition", "すでに、この組織に所属しています。", { code: "duplicate-member" })
         joinByInvitation(inv, user.id)
         return { workspaceId: inv.workspaceId }
       })
@@ -386,7 +390,11 @@ export function createAuthService(core: Core) {
         if (entry?.used) return { status: "used" }
         const problem = checkCode(entry, input.code)
         if (problem) return problem
-        const ticket = `recovery-${++auth().seq}`
+        // コードは 1 回だけ使える。照合に成功した時点で使用済みにし、そのメールアドレスの前の ticket を無効にする
+        entry.used = true
+        for (const key of Object.keys(auth().tickets)) if (auth().tickets[key].email === email) delete auth().tickets[key]
+        // 手続きの値は、それだけでパスワードを再設定できる。連番にしない（推測できない値にする）
+        const ticket = mockSecret("rcv", data().seed ^ 0x9e3779b9, ++auth().seq)
         const expiresAt = core.now() + RECOVERY_TICKET_TTL_MS
         auth().tickets[ticket] = { email, expiresAt }
         return { status: "valid", ticket, expiresAt }
@@ -399,7 +407,8 @@ export function createAuthService(core: Core) {
         if (!ticket || core.now() >= ticket.expiresAt) return { status: "expired" }
         const unmet = unmetRequirements(input.newPassword)
         if (unmet.length > 0) return { status: "invalid", unmetRequirements: unmet }
-        delete auth().tickets[input.ticket]
+        // 再設定の後は、そのメールアドレスの ticket をすべて無効にする
+        for (const key of Object.keys(auth().tickets)) if (auth().tickets[key].email === ticket.email) delete auth().tickets[key]
         const recovery = auth().recoveries[ticket.email]
         if (recovery) recovery.used = true
         const credential = data().credentials[ticket.email]

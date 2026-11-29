@@ -1,10 +1,15 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { useAccess } from "@/patterns/access"
+import { fromDateString, formatDate } from "@/lib/date"
+import { decideAccess, presentAction, restrictionText, useAccess } from "@/patterns/access"
+import type { ActionPresentation } from "@/patterns/access-decision"
 import { useBrowseData } from "@/patterns/browse-data"
-import { DataRegionError } from "@/patterns/data-states"
+import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
+import { captureListPosition, useListPositionRestore, type ListPosition } from "@/patterns/list-detail"
+import { RestrictedAction } from "@/patterns/restricted-action"
 import { useScopeGuard } from "@/patterns/scope-guard"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 
@@ -13,12 +18,16 @@ import {
   createOperationId,
   defaultCustomerListQuery,
   pageGroupLabels,
+  permissionById,
   planName,
   referenceDataScopeKey,
   referenceRouteIds,
   referenceRoutes,
   referenceScopeKey,
   yen,
+  type ContractView,
+  type CustomerRow,
+  type PermissionId,
   type ReferenceDestination,
   type ReferenceGrants,
   type ReferenceRouteId,
@@ -28,7 +37,11 @@ import { ReferencePreview, useAccessSignal, useDataSignal, type ReferencePageCon
 
 // Pages の共通の基盤の検証画面（#/pages-foundation）。製品の画面ではない。
 // 共通の基盤の接続（移動先、スコープ、模擬のデータ、検証用の操作）が動くことを、画面で確かめるために置く。
-// 各グループの個別のプレビューは、この画面と同じ方法（ReferencePreview、useAccess、useBrowseData、useScopeGuard）で接続する。
+// 各グループの個別のプレビューは、この画面と同じ方法で接続する。
+// - 認可：useAccess。操作の表示は presentAction と RestrictedAction、実行の直前に decideAccess(access.latest(), …)
+// - 取得：useBrowseData（取得したデータのスコープに、認可の版を含める）
+// - 変更：operationId を要求ごとに 1 つ作る。結果が不明の場合は、同じ operationId で照会するまで、次の要求を送らない
+// - 一覧への復帰：router.records に位置を記録し、戻る操作（arrival が pop）のときだけ、フォーカスを戻す
 
 export function FoundationPage() {
   return <ReferencePreview base="pages-foundation" home={(context) => <FoundationHome {...context} />} routes={{}} />
@@ -43,7 +56,7 @@ const samples: { [K in ReferenceRouteId]: ReferenceDestination } = {
   "data.create": { route: "data.create", params: {} },
   "data.edit": { route: "data.edit", params: { customerId: "cus_0002" } },
   "analytics.overview": { route: "analytics.overview", params: { period: "this-quarter", regions: ["kanto"] } },
-  "analytics.comparison": { route: "analytics.comparison", params: { period: "last-month", comparison: "previous-month", metric: "customer-churn-rate" } },
+  "analytics.comparison": { route: "analytics.comparison", params: { period: "last-month", comparison: "previous-month", basis: "calendar", metric: "customer-churn-rate" } },
   "analytics.drill-down": { route: "analytics.drill-down", params: { metric: "churned-contracts", from: "2026-10-01", to: "2026-10-31", plans: ["light"], source: "analytics.overview" } },
   "workflow.contract-registration": { route: "workflow.contract-registration", params: { customerId: "cus_0002" } },
   "workflow.import": { route: "workflow.import", params: { jobId: "job_0001" } },
@@ -51,7 +64,7 @@ const samples: { [K in ReferenceRouteId]: ReferenceDestination } = {
   "settings.organization": { route: "settings.organization", params: {} },
   "settings.notifications": { route: "settings.notifications", params: {} },
   "auth.sign-in": { route: "auth.sign-in", params: { reason: "signed-out" } },
-  "auth.sign-up": { route: "auth.sign-up", params: { invitation: "invite-inv_0001" } },
+  "auth.sign-up": { route: "auth.sign-up", params: {} },
   "auth.recovery": { route: "auth.recovery", params: {} },
   "auth.initial-setup": { route: "auth.initial-setup", params: {} },
   "admin.members": { route: "admin.members", params: { statuses: ["invited", "expired"] } },
@@ -61,12 +74,23 @@ const samples: { [K in ReferenceRouteId]: ReferenceDestination } = {
 const accessLabels = { public: "ログインの前", session: "ログインの後（組織への所属は不要）", workspace: "ログインと組織への所属" } as const
 
 function FoundationHome({ backend, router, scope, session }: ReferencePageContext<never>) {
+  // 一覧（移動先の表）への復帰：戻る・進むで来たときだけ、開いたリンクにフォーカスを戻す。
+  // 記録は、履歴の項目ごとに、記録したときのスコープと組で持つ
+  const recordScope = session?.userId ?? "signed-out"
+  const tableRoot = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLElement | null>(typeof document === "undefined" ? null : (document.scrollingElement as HTMLElement | null))
+  const [position] = useState<ListPosition | null>(() => (router.entry.arrival === "pop" ? router.records.read<ListPosition>("routes", recordScope) : null))
+  // 記録は、履歴の項目に残す（ブラウザの進む・戻るで、同じ項目にもう一度戻った場合も、同じ位置に戻す）。
+  // 次にこの項目から離れるときに、新しい位置で上書きする
+  useListPositionRestore({ position, ready: true, root: tableRoot, scrollElement: scroller })
+  const remember = (id: ReferenceRouteId) => router.records.write("routes", recordScope, captureListPosition({ scrollElement: scroller.current, root: tableRoot.current, rowId: id }))
+
   return (
     <div className="mx-auto flex w-full max-w-[960px] flex-col gap-12 px-4 py-8 md:px-6 md:py-12">
-      <header className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
         <h1 className="text-page-title">Pages の共通の基盤</h1>
         <p className="max-w-[40rem] text-body text-muted-foreground">20 種類の Reference Pages が共有する、模擬のデータと移動先を確かめる画面です。</p>
-      </header>
+      </div>
       {scope ? (
         <SharedData key={referenceScopeKey(scope)} backend={backend} scope={scope} workspaceName={session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""} />
       ) : (
@@ -78,24 +102,33 @@ function FoundationHome({ backend, router, scope, session }: ReferencePageContex
         <h2 id="foundation-routes" className="text-section">
           移動先
         </h2>
-        <TableScrollArea>
+        <div ref={tableRoot}>
+          <TableScrollArea>
           <Table data-testid="foundation-routes">
             <TableCaption className="sr-only">20 種類の Reference Pages の移動先</TableCaption>
             <TableHeader>
               <TableRow>
-                <TableHead>Page</TableHead>
+                <TableHead>画面</TableHead>
                 <TableHead>グループ</TableHead>
-                <TableHead>route</TableHead>
+                <TableHead>route の ID</TableHead>
                 <TableHead>利用の条件</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {referenceRouteIds.map((id) => {
                 const r = referenceRoutes[id]
+                const link = router.linkProps(samples[id])
                 return (
-                  <TableRow key={id} data-route={id}>
+                  <TableRow key={id} data-route={id} data-row-id={id}>
                     <TableCell className="min-w-44 font-medium">
-                      <a {...router.linkProps(samples[id])} className="rounded-sm underline underline-offset-4 outline-none focus-visible:focus-ring">
+                      <a
+                        href={link.href}
+                        onClick={(event) => {
+                          remember(id)
+                          link.onClick(event)
+                        }}
+                        className="rounded-sm underline underline-offset-4 outline-none focus-visible:focus-ring"
+                      >
                         {r.page}
                       </a>
                     </TableCell>
@@ -109,16 +142,21 @@ function FoundationHome({ backend, router, scope, session }: ReferencePageContex
               })}
             </TableBody>
           </Table>
-        </TableScrollArea>
+          </TableScrollArea>
+        </div>
       </section>
     </div>
   )
 }
 
 type Summary = { today: string; customers: number; mrr: number | null; activeCustomers: number | null; activeContracts: number | null }
-type Notice = { kind: "status" | "error"; text: string }
+type Created = Pick<CustomerRow, "id" | "name" | "version">
+/** 結果が不明の要求。照会するまで、同じ operationId を保持し、次の要求を送らない */
+type Unknown = { kind: "customer"; operationId: string; name: string } | { kind: "contract"; operationId: string; customer: Created }
 
 const count = (n: number | null, unit: string) => (n === null ? "—" : `${n.toLocaleString("ja-JP")}${unit}`)
+const permissionLabel = (p: string) => permissionById.get(p as PermissionId)?.label ?? p
+const UNKNOWN_TEXT = "登録されたかを確認できていません。"
 
 function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageContext["backend"]; scope: RequestScope; workspaceName: string }) {
   const scopeKey = referenceScopeKey(scope)
@@ -142,56 +180,127 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
   })
   // 取得と保存のほかの非同期の処理：開始したときのスコープの結果だけを反映する
   const guard = useScopeGuard(scopeKey)
-  const [created, setCreated] = useState<{ id: string; name: string; version: number } | null>(null)
-  const [notice, setNotice] = useState<Notice | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [created, setCreated] = useState<Created | null>(null)
   const [serial, setSerial] = useState(1)
+  const [busy, setBusy] = useState<"customer" | "contract" | "check" | null>(null)
+  const [unknown, setUnknown] = useState<Unknown | null>(null)
+  const [status, setStatus] = useState("")
+  const [alert, setAlert] = useState("")
 
-  const run = async (work: () => Promise<Notice>) => {
-    const ticket = guard.begin("foundation-action")
-    setBusy(true)
-    setNotice(null)
-    let result: Notice
-    try {
-      result = await work()
-    } catch (error) {
-      // 応答が届かなかった場合は、処理されなかったと断定しない
-      const kind = classifyReferenceError(error)
-      result = { kind: "error", text: kind === "unknown" || kind === "unavailable" || kind === "aborted" ? "結果を確認できませんでした。一覧で、登録されたかを確かめてください。" : "登録できませんでした。" }
-    }
-    if (!guard.isLatest(ticket)) return
-    setBusy(false)
-    setNotice(result)
+  const say = (kind: "status" | "alert", text: string) => {
+    setStatus(kind === "status" ? text : "")
+    setAlert(kind === "alert" ? text : "")
   }
 
-  const registerCustomer = () =>
-    run(async () => {
-      const name = `検証用の顧客 ${serial}`
-      const r = await backend.api.customers.create(scope, { name, region: "kanto", ownerId: null, contactName: "", email: "", phone: "", note: "" }, { operationId: createOperationId() })
-      if (r.outcome === "rejected") return { kind: "error", text: r.fieldErrors?.name ?? r.message }
-      setCreated({ id: r.value.id, name: r.value.name, version: r.value.version })
-      setSerial((n) => n + 1)
-      return { kind: "status", text: `${name}を登録しました。契約がないため、MRR は変わりません。` }
-    })
+  /** 操作の表示。権限は表示のための判断で、実行の直前にもう一度確かめる。結果が不明の要求がある間は、次の要求を止める */
+  const present = (permission: string): { presentation: ActionPresentation<string, string>; reason: string | undefined } => {
+    if (unknown) return { presentation: { mode: "disabled", reason: { kind: "pending" } }, reason: "登録されたかを確認するまで、次の登録はできません" }
+    const presentation = presentAction(decideAccess(access, { permissions: [permission] }), { relevance: "task" })
+    return { presentation, reason: presentation.mode === "disabled" ? restrictionText(presentation.reason, { permission: permissionLabel }) : undefined }
+  }
 
-  const registerContract = () =>
-    run(async () => {
-      if (!created) return { kind: "error", text: "先に顧客を登録してください。" }
-      const context = await backend.api.analytics.context(scope)
-      const r = await backend.api.contracts.create(scope, { customerId: created.id, planId: "standard", extraSeats: 0, term: "annual", startDate: context.today, expectedCustomerVersion: created.version }, { operationId: createOperationId() })
-      if (r.outcome === "rejected") return { kind: "error", text: r.message }
-      return { kind: "status", text: `${created.name}の契約（${planName(r.value.planId)}、月額 ${yen(r.value.fee)}）を登録しました。` }
-    })
+  /** 実行の直前に、最新の認可で判断し直す。許可されない場合は、要求を送らない */
+  const allowedNow = (permission: string) => {
+    const decision = decideAccess(access.latest(), { permissions: [permission] })
+    if (!decision.allowed) say("alert", `${restrictionText(decision.reason, { permission: permissionLabel })}。`)
+    return decision.allowed
+  }
 
-  const data = summary.status === "error" ? undefined : summary.data
-  const items: [string, string, string][] = data
-    ? [
-        ["customers", "顧客", count(data.customers, "件")],
-        ["active-customers", "契約企業数", count(data.activeCustomers, "社")],
-        ["active-contracts", "契約数", count(data.activeContracts, "件")],
-        ["mrr", "MRR", data.mrr === null ? "—" : yen(data.mrr)],
-      ]
-    : []
+  const registerCustomer = async () => {
+    if (busy || unknown || !allowedNow("customers.create")) return
+    const ticket = guard.begin("foundation-action")
+    const name = `検証用の顧客 ${serial}`
+    const operationId = createOperationId()
+    setBusy("customer")
+    say("status", "")
+    try {
+      const r = await backend.api.customers.create(scope, { name, region: "kanto", ownerId: null, contactName: "", email: "", phone: "", note: "" }, { operationId })
+      if (!guard.isLatest(ticket)) return
+      if (r.outcome === "rejected") say("alert", r.fieldErrors?.name ?? r.message)
+      else {
+        setCreated({ id: r.value.id, name: r.value.name, version: r.value.version })
+        setSerial((n) => n + 1)
+        say("status", `${name}を登録しました。契約がないため、MRR は変わりません。`)
+      }
+    } catch (error) {
+      if (!guard.isLatest(ticket)) return
+      // 応答が届かなかった：処理されなかったと断定しない。同じ operationId を保持し、照会するまで次の要求を送らない
+      if (classifyReferenceError(error) === "aborted") return
+      setUnknown({ kind: "customer", operationId, name })
+      say("status", UNKNOWN_TEXT)
+    } finally {
+      if (guard.isLatest(ticket)) setBusy(null)
+    }
+  }
+
+  const registerContract = async () => {
+    const today = summary.data?.today
+    if (busy || unknown || !created || !today || !allowedNow("contracts.manage")) return
+    const ticket = guard.begin("foundation-action")
+    const operationId = createOperationId()
+    const customer = created
+    setBusy("contract")
+    say("status", "")
+    try {
+      const r = await backend.api.contracts.create(scope, { customerId: customer.id, planId: "standard", extraSeats: 0, term: "annual", startDate: today, expectedCustomerVersion: customer.version }, { operationId })
+      if (!guard.isLatest(ticket)) return
+      if (r.outcome === "rejected") say("alert", r.message)
+      else say("status", contractText(customer, r.value))
+    } catch (error) {
+      if (!guard.isLatest(ticket)) return
+      if (classifyReferenceError(error) === "aborted") return
+      setUnknown({ kind: "contract", operationId, customer })
+      say("status", UNKNOWN_TEXT)
+    } finally {
+      if (guard.isLatest(ticket)) setBusy(null)
+    }
+  }
+
+  /** 結果が不明の要求を、同じ operationId と現在の認可で照会する。確定するまで、再実行しない */
+  const checkUnknown = async () => {
+    if (busy || !unknown) return
+    const ticket = guard.begin("foundation-action")
+    const target = unknown
+    setBusy("check")
+    try {
+      const result = await backend.api.operations.status(scope, target.operationId)
+      if (!guard.isLatest(ticket)) return
+      if (result.state === "not-found") {
+        setUnknown(null)
+        say("status", "登録されていませんでした。もう一度登録できます。")
+      } else if (result.state === "rejected" || result.result.outcome !== "succeeded") {
+        setUnknown(null)
+        say("alert", result.result.outcome === "rejected" ? `登録されていませんでした。${result.result.message}` : "登録されていませんでした。")
+      } else if (target.kind === "customer") {
+        const value = result.result.value as CustomerRow
+        setCreated({ id: value.id, name: value.name, version: value.version })
+        setSerial((n) => n + 1)
+        setUnknown(null)
+        say("status", `${target.name}は、登録されていました。`)
+      } else {
+        setUnknown(null)
+        say("status", `登録されていました。${contractText(target.customer, result.result.value as ContractView)}`)
+      }
+    } catch {
+      if (!guard.isLatest(ticket)) return
+      // 照会の結果も受け取れなかった：結果は不明のまま
+      say("status", `${UNKNOWN_TEXT}時間をおいて、もう一度確認してください。`)
+    } finally {
+      if (guard.isLatest(ticket)) setBusy(null)
+    }
+  }
+
+  const failed = access.status === "error" || summary.status === "error"
+  const data = failed ? undefined : summary.data
+  const loading = !failed && !data
+  const items: [string, string, string, string][] = [
+    ["mrr", "MRR", data ? (data.mrr === null ? "—" : yen(data.mrr)) : "", "col-span-3 sm:col-span-1"],
+    ["active-customers", "契約企業数", data ? count(data.activeCustomers, "社") : "", ""],
+    ["active-contracts", "契約数", data ? count(data.activeContracts, "件") : "", ""],
+    ["customers", "有効な顧客", data ? count(data.customers, "件") : "", ""],
+  ]
+  const customerAction = present("customers.create")
+  const contractAction = present("contracts.manage")
 
   return (
     <section aria-labelledby="foundation-data" className="flex flex-col gap-6" data-testid="foundation-data" data-scope={scopeKey}>
@@ -201,36 +310,61 @@ function SharedData({ backend, scope, workspaceName }: { backend: ReferencePageC
         </h2>
         <p className="text-ui text-muted-foreground" data-testid="foundation-context">
           {workspaceName}
-          {data ? `、${data.today} の時点` : ""}
+          {data ? `、${formatDate(fromDateString(data.today))}時点` : ""}
         </p>
       </div>
-      {access.status === "error" || summary.status === "error" ? (
+      {failed ? (
         <DataRegionError title="データを取得できませんでした" onRetry={access.status === "error" ? access.reload : summary.reload} data-testid="foundation-error" />
       ) : (
-        <dl className="flex flex-wrap gap-x-12 gap-y-6" aria-busy={!data || summary.status === "refreshing"} data-testid="foundation-summary">
-          {(data ? items : [["customers", "顧客", ""], ["active-customers", "契約企業数", ""], ["active-contracts", "契約数", ""], ["mrr", "MRR", ""]]).map(([key, label, value]) => (
-            <div key={key} className="flex min-w-24 flex-col gap-1 sm:min-w-40">
-              <dt className="text-ui text-muted-foreground">{label}</dt>
-              <dd className="min-h-9 whitespace-nowrap text-section tabular-nums" data-testid={`foundation-${key}`}>
-                {value}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <LoadingReveal loading={loading}>
+          <dl className="grid grid-cols-3 gap-x-8 gap-y-6 sm:grid-cols-4" aria-busy={loading || summary.status === "refreshing"} data-testid="foundation-summary">
+            {items.map(([key, label, value, span]) => (
+              <div key={key} className={`flex min-w-0 flex-col gap-1 ${span}`}>
+                <dt className="text-ui text-muted-foreground">{label}</dt>
+                <dd className="flex min-h-9 items-center whitespace-nowrap text-section tabular-nums" data-testid={`foundation-${key}`}>
+                  {loading ? <Skeleton className="h-6 w-20" /> : value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {loading && <span className="sr-only">読み込み中</span>}
+        </LoadingReveal>
       )}
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="outline" onClick={registerCustomer} loading={busy} disabled={!summary.canOperate} data-testid="foundation-create-customer">
-          顧客を登録
-        </Button>
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
+        {/* items-start：無効にしたときに、ボタンの幅を、理由の文の幅に広げない */}
+        <RestrictedAction className="items-start" presentation={customerAction.presentation} reason={customerAction.reason}>
+          {(control) => (
+            <Button variant="outline" {...control} onClick={registerCustomer} loading={busy === "customer"} data-testid="foundation-create-customer">
+              顧客を登録
+            </Button>
+          )}
+        </RestrictedAction>
         {created && (
-          <Button variant="outline" onClick={registerContract} disabled={busy || !summary.canOperate} data-testid="foundation-create-contract">
-            {created.name}の契約を登録
+          <RestrictedAction className="items-start" presentation={contractAction.presentation} reason={contractAction.reason}>
+            {(control) => (
+              <Button variant="outline" {...control} onClick={registerContract} loading={busy === "contract"} data-testid="foundation-create-contract">
+                {created.name}の契約を登録
+              </Button>
+            )}
+          </RestrictedAction>
+        )}
+        {unknown && (
+          <Button variant="outline" onClick={checkUnknown} loading={busy === "check"} data-testid="foundation-check-unknown">
+            登録されたかを確認
           </Button>
         )}
       </div>
-      <p role={notice?.kind === "error" ? "alert" : "status"} className={notice?.kind === "error" ? "min-h-6 text-ui text-destructive" : "min-h-6 text-ui"} data-testid="foundation-notice">
-        {notice?.text}
-      </p>
+      {/* 結果の文は、状態（status）とエラー（alert）の領域を分けて、あらかじめ置いておく */}
+      <div className="flex min-h-6 flex-col gap-1 text-ui">
+        <p role="status" data-testid="foundation-notice">
+          {status}
+        </p>
+        <p role="alert" className="text-destructive" data-testid="foundation-alert">
+          {alert}
+        </p>
+      </div>
     </section>
   )
 }
+
+const contractText = (customer: Created, contract: Pick<ContractView, "planId" | "fee">) => `${customer.name}の契約（${planName(contract.planId)}、月額 ${yen(contract.fee)}）を登録しました。`

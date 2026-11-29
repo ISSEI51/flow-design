@@ -27,6 +27,7 @@ import {
   type NotificationPreferences,
   type NotificationSettingKey,
   type OrganizationPolicies,
+  type ReferenceData,
   type UserId,
   type UserPreferences,
   type WeekStartsOn,
@@ -45,8 +46,9 @@ export type OrganizationSettings = {
   /** 基本の情報の版（明示的な保存の expectedVersion に使う） */
   version: number
   policies: { values: OrganizationPolicies; versions: Record<keyof OrganizationPolicies, number> }
-  /** 組織の標準の通知の設定（個人の設定がない場合に使う） */
+  /** 組織の標準の通知の設定（個人の設定がない場合に使う）と、項目ごとの版（保存していない項目は、版がない。ifMatch には 0 を渡す） */
   notificationDefaults: Partial<Record<NotificationSettingKey, boolean>>
+  notificationDefaultVersions: Partial<Record<NotificationSettingKey, number>>
 }
 
 export type NotificationChannelState = {
@@ -128,8 +130,10 @@ export function createSettingsService(core: Core) {
   const basicsOf = (w: Workspace): OrganizationBasics => ({ name: w.name, timeZone: w.timeZone, weekStartsOn: w.weekStartsOn, fiscalYearStartMonth: w.fiscalYearStartMonth, businessHours: { ...w.businessHours } })
 
   const notificationKey = (auth: Authorized) => `${auth.user.id}@${auth.workspace.id}`
-  function notificationPrefs(auth: Authorized) {
-    return (data().notificationPreferences[notificationKey(auth)] ??= { values: { channels: {}, digest: "off", quietHours: { enabled: false, start: "22:00", end: "07:00" } }, versions: {} })
+  const emptyPrefs = (): ReferenceData["notificationPreferences"][string] => ({ values: { channels: {}, digest: "off", quietHours: { enabled: false, start: "22:00", end: "07:00" } }, versions: {} })
+  /** 保存の直前に呼ぶ（検証と版の照合が終わった後）。拒否する要求では、記録を作らない */
+  function notificationPrefsForWrite(auth: Authorized) {
+    return (data().notificationPreferences[notificationKey(auth)] ??= emptyPrefs())
   }
 
   function enforcement(auth: Authorized, key: NotificationSettingKey): { value: boolean; reason: string; by: "product" | "organization" } | null {
@@ -165,8 +169,9 @@ export function createSettingsService(core: Core) {
     if (!isKey(key) || (value !== null && typeof value !== "boolean")) throw new Reject("invalid", "この値は設定できません。", { code: "validation" })
     const e = enforcement(auth, key)
     if (e) throw new Reject("precondition", e.reason, { code: e.by === "product" ? "mandatory-notification" : "enforced-by-organization" })
-    const prefs = notificationPrefs(auth)
-    checkIfMatch(prefs.versions[key] ?? 0, ifMatch, prefs.values.channels[key])
+    const current = data().notificationPreferences[notificationKey(auth)]
+    checkIfMatch(current?.versions[key] ?? 0, ifMatch, current?.values.channels[key])
+    const prefs = notificationPrefsForWrite(auth)
     if (value === null) delete prefs.values.channels[key]
     else prefs.values.channels[key] = value
     prefs.versions[key] = (prefs.versions[key] ?? 0) + 1
@@ -228,6 +233,7 @@ export function createSettingsService(core: Core) {
         version: auth.workspace.version,
         policies: data().policies[auth.workspace.id],
         notificationDefaults: data().notificationDefaults[auth.workspace.id] ?? {},
+        notificationDefaultVersions: data().notificationDefaultVersions[auth.workspace.id] ?? {},
       }))
     },
 
@@ -267,7 +273,7 @@ export function createSettingsService(core: Core) {
           })
           core.bumpData(w.id, "workspace", [w.id])
         }
-        return { workspaceId: w.id, basics: basicsOf(w), version: w.version, policies: data().policies[w.id], notificationDefaults: data().notificationDefaults[w.id] ?? {} }
+        return { workspaceId: w.id, basics: basicsOf(w), version: w.version, policies: data().policies[w.id], notificationDefaults: data().notificationDefaults[w.id] ?? {}, notificationDefaultVersions: data().notificationDefaultVersions[w.id] ?? {} }
       })
     },
 
@@ -290,15 +296,28 @@ export function createSettingsService(core: Core) {
       })
     },
 
-    /** 組織の標準の通知の設定の 1 項目を保存する。null は、設定を消して製品の既定に戻す */
-    setNotificationDefault(scope: RequestScope, input: { key: NotificationSettingKey; value: boolean | null }, options: MutationOptions): Promise<MutationResult<Saved<NotificationSettingKey, boolean | null>>> {
+    /**
+     * 組織の標準の通知の設定の 1 項目を保存する（即時保存）。null は、設定を消して製品の既定に戻す。
+     * ifMatch に、最後に確認できた版を渡す（保存していない項目は 0）。版が一致しない要求は、競合として拒否する
+     */
+    setNotificationDefault(scope: RequestScope, input: { key: NotificationSettingKey; value: boolean | null; ifMatch?: number }, options: MutationOptions): Promise<MutationResult<Saved<NotificationSettingKey, boolean | null>>> {
       return core.mutate({ kind: "settings.notification-default.set", component: "settings", key: input.key, operationId: options.operationId, payload: input, signal: options.signal }, scope, { permissions: ["settings.org.edit"] }, (auth) => {
         if (!isKey(input.key) || (input.value !== null && typeof input.value !== "boolean")) throw new Reject("invalid", "この値は設定できません。", { code: "validation" })
+        const before = data().notificationDefaults[auth.workspace.id]?.[input.key]
+        const version = data().notificationDefaultVersions[auth.workspace.id]?.[input.key] ?? 0
+        checkIfMatch(version, input.ifMatch, before ?? null)
+        rejectForced(input.key)
         const defaults = (data().notificationDefaults[auth.workspace.id] ??= {})
+        const versions = (data().notificationDefaultVersions[auth.workspace.id] ??= {})
         if (input.value === null) delete defaults[input.key]
         else defaults[input.key] = input.value
-        core.bumpData(auth.workspace.id, "settings", [input.key])
-        return { key: input.key, value: input.value, version: 0 }
+        versions[input.key] = version + 1
+        if ((before ?? null) !== input.value) {
+          const text = (v: boolean | null | undefined) => (v === true ? "送る" : v === false ? "送らない" : "製品の既定")
+          core.recordEvent({ workspaceId: auth.workspace.id, type: "settings.organization.updated", actorId: auth.user.id, target: { kind: "settings", id: "organization", label: "組織の設定" }, summary: "標準の通知の設定を変更", changes: [{ field: input.key, label: input.key, before: text(before), after: text(input.value) }], operationId: options.operationId })
+          core.bumpData(auth.workspace.id, "settings", [input.key])
+        }
+        return { key: input.key, value: input.value, version: version + 1 }
       })
     },
 
@@ -344,16 +363,17 @@ export function createSettingsService(core: Core) {
     /** 通知のまとめと、通知を控える時間の保存（明示的な保存）。時刻は、組織のタイムゾーンで判定する */
     updateNotificationSchedule(scope: RequestScope, input: { expectedVersion: number; values: Pick<NotificationPreferences, "digest" | "quietHours"> }, options: MutationOptions): Promise<MutationResult<Pick<NotificationSettings, "digest" | "quietHours" | "scheduleVersion">>> {
       return core.mutate({ kind: "settings.notifications.schedule", component: "settings", key: `${scope.userId}@${scope.workspaceId}`, operationId: options.operationId, payload: input, signal: options.signal }, scope, {}, (auth) => {
-        const prefs = notificationPrefs(auth)
-        const current = prefs.versions.schedule ?? 0
+        const saved = data().notificationPreferences[notificationKey(auth)] ?? emptyPrefs()
+        const current = saved.versions.schedule ?? 0
         if (current !== input.expectedVersion) {
-          throw new Reject("conflict", "ほかの場所で変更されていたため、保存しませんでした。", { code: "version-mismatch", current: { digest: prefs.values.digest, quietHours: prefs.values.quietHours, scheduleVersion: current } })
+          throw new Reject("conflict", "ほかの場所で変更されていたため、保存しませんでした。", { code: "version-mismatch", current: { digest: saved.values.digest, quietHours: saved.values.quietHours, scheduleVersion: current } })
         }
         const { digest, quietHours } = input.values
         if ((digest !== "off" && digest !== "daily") || typeof quietHours.enabled !== "boolean" || !validTime(quietHours.start) || !validTime(quietHours.end)) {
           throw new Reject("invalid", "入力した内容を保存できませんでした。", { code: "validation", fieldErrors: { quietHours: "時刻は HH:MM の形式で入力してください" } })
         }
         rejectForced("schedule")
+        const prefs = notificationPrefsForWrite(auth)
         prefs.values.digest = digest
         prefs.values.quietHours = { ...quietHours }
         prefs.versions.schedule = current + 1

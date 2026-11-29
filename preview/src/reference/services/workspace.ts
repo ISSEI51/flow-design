@@ -119,6 +119,7 @@ export function createOnboardingService(core: Core) {
         data().members.push({ id: core.nextId("member", "mem"), workspaceId, userId: user.id, roleId: roles.find((r) => r.isOwner)!.id, status: "active", joinedAt: t, version: 1 })
         data().policies[workspaceId] = { values: { defaultLanguage: "ja", requireMfa: false, enforceSecurityEmail: false }, versions: { defaultLanguage: 1, requireMfa: 1, enforceSecurityEmail: 1 } }
         data().notificationDefaults[workspaceId] = {}
+        data().notificationDefaultVersions[workspaceId] = {}
         data().authzRevisions[workspaceId] = 1
         data().dataVersions[workspaceId] = 1
         core.emit({ type: "access", workspaceId, revision: 1 })
@@ -164,7 +165,7 @@ export const serviceComponentLabels: Record<ServiceComponent, string> = {
   auth: "ログイン",
   customers: "顧客と契約",
   analytics: "ダッシュボードと分析",
-  imports: "取り込みとジョブ",
+  imports: "取り込みと長時間の処理",
   applications: "申込",
   members: "メンバーとロール",
   settings: "設定",

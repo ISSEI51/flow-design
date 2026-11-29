@@ -76,8 +76,11 @@ const noHorizontalScroll = (page: Page) => page.evaluate(() => document.document
 test.describe("foundation verification screen", { tag: "@webkit" }, () => {
   test("shows the shared data of the signed-in organization, computed from the mock backend", async ({ page }) => {
     await openHome(page)
-    await expect(page.getByTestId("foundation-context")).toHaveText("本社営業部、2026-11-25 の時点")
+    await expect(page.getByTestId("foundation-context")).toHaveText("本社営業部、2026/11/25時点")
     await expect(page.getByTestId("foundation-data")).toHaveAttribute("data-scope", "usr_sato@ws_hq")
+    // 画面の内容は、main の landmark の中にある（検証用の操作は、その外）
+    await expect(page.getByRole("main").getByRole("heading", { level: 1, name: "Pages の共通の基盤" })).toBeVisible()
+    await expect(page.getByRole("main").getByTestId("reference-verify")).toHaveCount(0)
     const v = await expectSummary(page, HQ)
     // 契約数と契約企業数は別の値（1 つの顧客が複数の契約を持つ）
     expect(v.activeContracts).toBeGreaterThan(v.activeCustomers)
@@ -114,29 +117,116 @@ test.describe("shared data stays consistent", () => {
     await expectSummary(page, HQ)
   })
 
-  test("the service refuses an operation the role does not allow and nothing is registered", async ({ page }) => {
+  test("an operation the role does not allow is disabled with its reason, stays focusable, and sends nothing", async ({ page }) => {
     await openHome(page)
     const before = await expected(page, HQ)
     const panel = await openVerify(page)
     await panel.getByTestId("reference-verify-user").selectOption("usr_tanaka")
     await expect(page.getByTestId("foundation-data")).toHaveAttribute("data-scope", "usr_tanaka@ws_hq")
     await expect(page.getByTestId("foundation-mrr")).not.toHaveText("")
-    await page.getByTestId("foundation-create-customer").click()
-    await expect(page.getByTestId("foundation-notice")).toHaveText("この操作の権限がありません。")
-    await expect(page.getByTestId("foundation-notice")).toHaveAttribute("role", "alert")
+    const button = page.getByTestId("foundation-create-customer")
+    // 無効にした操作は、フォーカスでき、理由が関連付けられている（押しても、要求を送らない）
+    await expect(button).toHaveAttribute("aria-disabled", "true")
+    await expect(button).toHaveAccessibleDescription("この操作には「顧客を登録」の権限が必要です")
+    await button.focus()
+    await expect(button).toBeFocused()
+    await button.click({ force: true })
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("customers.create").length)).toBe(0)
     expect((await expected(page, HQ)).customers).toBe(before.customers)
   })
 
-  test("a lost response is reported as unknown, not as a failure, and is not resent", async ({ page }) => {
+  test("the role changed after the screen was shown: the latest authorization is checked right before sending", async ({ page }) => {
+    await openHome(page)
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_takahashi"))
+    await expect(page.getByTestId("foundation-data")).toHaveAttribute("data-scope", "usr_takahashi@ws_hq")
+    const button = page.getByTestId("foundation-create-customer")
+    await expect(button).toBeEnabled()
+    // 認可の取得し直しの応答を保留したまま、ほかの管理者が権限を外す
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.hold("access.get")
+      c.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_viewer")
+    })
+    // 再確認中は、操作を無効にする（前の権限で送らない）
+    await expect(button).toHaveAttribute("aria-disabled", "true")
+    await expect(button).toHaveAccessibleDescription("最新の権限を確認しています")
+    await button.click({ force: true })
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("customers.create").length)).toBe(0)
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("access.get")
+      await c.release({ kind: "access.get" })
+    })
+    await expect(button).toHaveAccessibleDescription("この操作には「顧客を登録」の権限が必要です")
+  })
+
+  test("keyboard: the focus stays on the button while and after registering", async ({ page }) => {
+    await openHome(page)
+    const before = await expected(page, HQ)
+    const button = page.getByTestId("foundation-create-customer")
+    await button.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("foundation-notice")).toHaveText("検証用の顧客 1を登録しました。契約がないため、MRR は変わりません。")
+    await expect(page.getByTestId("foundation-customers")).toHaveText(count(before.customers + 1, "件"))
+    // 登録と、その後の取得し直しの間も、フォーカスはボタンに残る（body に移らない）
+    await expect(button).toBeFocused()
+    // 集計の取得に失敗しても、顧客の登録は続けられ、フォーカスは移らない
+    await page.evaluate(() => window.__fdReference!.control.setServiceHealth("analytics", "outage"))
+    await page.keyboard.press("Enter")
+    await expect(page.getByTestId("foundation-notice")).toContainText("検証用の顧客 2を登録しました。")
+    await expect(page.getByTestId("foundation-error")).toBeVisible()
+    await expect(button).toBeFocused()
+    await expect(button).toBeEnabled()
+  })
+
+  test("a lost response is unknown, not a failure: nothing is resent until the status is checked with the same operation ID", async ({ page }) => {
     await openHome(page)
     const before = await expected(page, HQ)
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.create", "network-after"))
-    await page.getByTestId("foundation-create-customer").click()
-    await expect(page.getByTestId("foundation-notice")).toHaveText("結果を確認できませんでした。一覧で、登録されたかを確かめてください。")
-    // サーバーでは処理されていた。要求は 1 回だけ（自動で送り直していない）
-    expect((await expected(page, HQ)).customers).toBe(before.customers + 1)
+    const button = page.getByTestId("foundation-create-customer")
+    await button.click()
+    // 結果が不明：失敗（alert）としてではなく、状態として示す。次の登録は、確認するまで止める
+    await expect(page.getByTestId("foundation-notice")).toHaveText("登録されたかを確認できていません。")
+    await expect(page.getByTestId("foundation-alert")).toHaveText("")
+    await expect(button).toHaveAttribute("aria-disabled", "true")
+    await expect(button).toHaveAccessibleDescription("登録されたかを確認するまで、次の登録はできません")
+    await button.click({ force: true })
     expect(await page.evaluate(() => window.__fdReference!.control.requests("customers.create").length)).toBe(1)
+    // 照会にも失敗した場合は、不明のまま
+    await page.evaluate(() => window.__fdReference!.control.failNext("operations.status", "network-before"))
+    await page.getByTestId("foundation-check-unknown").click()
+    await expect(page.getByTestId("foundation-notice")).toHaveText("登録されたかを確認できていません。時間をおいて、もう一度確認してください。")
+    await expect(button).toHaveAttribute("aria-disabled", "true")
+    // 同じ operationId で照会する：サーバーでは処理されていた
+    await page.getByTestId("foundation-check-unknown").click()
+    await expect(page.getByTestId("foundation-notice")).toHaveText("検証用の顧客 1は、登録されていました。")
+    await expect(page.getByTestId("foundation-check-unknown")).toHaveCount(0)
+    await expect(button).toBeEnabled()
+    const log = await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      return { create: c.requests("customers.create").map((r) => r.operationId), status: c.requests("operations.status").map((r) => r.key) }
+    })
+    expect(log.create.length).toBe(1)
+    expect(log.status).toEqual([log.create[0], log.create[0]])
+    expect((await expected(page, HQ)).customers).toBe(before.customers + 1)
     await expect(page.getByTestId("foundation-customers")).toHaveText(count(before.customers + 1, "件"))
+    // 登録されていた顧客に、契約を登録できる（照会の結果を、画面の状態に反映している）
+    await page.getByTestId("foundation-create-contract").click()
+    await expect(page.getByTestId("foundation-notice")).toHaveText("検証用の顧客 1の契約（スタンダード、月額 79,800円）を登録しました。")
+  })
+
+  test("a request that never reached the server is found not processed and can be registered again", async ({ page }) => {
+    await openHome(page)
+    const before = await expected(page, HQ)
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.create", "network-before"))
+    await page.getByTestId("foundation-create-customer").click()
+    await expect(page.getByTestId("foundation-notice")).toHaveText("登録されたかを確認できていません。")
+    await page.getByTestId("foundation-check-unknown").click()
+    await expect(page.getByTestId("foundation-notice")).toHaveText("登録されていませんでした。もう一度登録できます。")
+    expect((await expected(page, HQ)).customers).toBe(before.customers)
+    await page.getByTestId("foundation-create-customer").click()
+    await expect(page.getByTestId("foundation-notice")).toHaveText("検証用の顧客 1を登録しました。契約がないため、MRR は変わりません。")
+    expect((await expected(page, HQ)).customers).toBe(before.customers + 1)
   })
 })
 
@@ -147,7 +237,7 @@ test.describe("scope changes", () => {
     const panel = await openVerify(page)
     await panel.getByTestId("reference-verify-workspace").selectOption(KYUSHU)
     await expect(page.getByTestId("foundation-data")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
-    await expect(page.getByTestId("foundation-context")).toHaveText("九州支店、2026-11-25 の時点")
+    await expect(page.getByTestId("foundation-context")).toHaveText("九州支店、2026/11/25時点")
     // 佐藤は、九州支店では閲覧者：閲覧を限った顧客は、顧客の件数に含まれない（集計値には含まれる）
     const kyushu = await expectSummary(page, KYUSHU, false)
     expect((await expected(page, KYUSHU)).customers).toBeGreaterThan(kyushu.customers)
@@ -155,30 +245,51 @@ test.describe("scope changes", () => {
     expect(kyushu.customers).toBeLessThan(hq.customers)
   })
 
-  test("A → B → A: late responses of earlier scopes are not shown", async ({ page }) => {
+  test("A → B → A: late responses of the first A and of B are not shown", async ({ page }) => {
     await openHome(page)
     const hq = await expected(page, HQ)
     const panel = await openVerify(page)
-    // 集計の応答を保留してから、本社 → 九州 → 本社と切り替える
-    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    const held = (ws: string) => page.evaluate((w) => window.__fdReference!.control.held().filter((h) => h.workspaceId === w).length, ws)
+    // 集計の応答を保留してから、本社（取得し直し）→ 九州 → 本社と切り替える
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.hold("analytics.values")
+      // 本社営業部のデータを変えて、最初の A の取得し直しを始めさせる（この応答は、変更の前の MRR を持つ）
+      c.updateCustomer("cus_0002", { note: "取得し直しのきっかけ" })
+    })
+    await expect.poll(() => held(HQ)).toBe(1)
     await panel.getByTestId("reference-verify-workspace").selectOption(KYUSHU)
     await expect(page.getByTestId("foundation-data")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
-    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.workspaceId === "ws_kyushu").length)).toBe(1)
+    await expect.poll(() => held(KYUSHU)).toBe(1)
+    // 九州支店を表示している間に、本社営業部の契約中の顧客が 1 件なくなる（最初の A の応答と、最後の A の応答で、MRR が異なる）
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      const data = c.data()
+      const target = data.contracts.find((k) => k.workspaceId === "ws_hq" && k.endDate === null && k.startDate <= "2026-11-25")!
+      c.deleteCustomer(target.customerId)
+    })
+    const final = await expected(page, HQ)
+    expect(final.mrr).toBeLessThan(hq.mrr)
+    // 取得中は、前のスコープの値を表示しない。読み込み中であることを、支援技術に伝える
+    await expect(page.getByTestId("foundation-mrr")).not.toContainText("円")
+    await expect(page.getByTestId("foundation-summary")).toHaveAttribute("aria-busy", "true")
+    await expect(page.getByTestId("foundation-data").getByText("読み込み中")).toBeAttached()
     await panel.getByTestId("reference-verify-workspace").selectOption(HQ)
     await expect(page.getByTestId("foundation-data")).toHaveAttribute("data-scope", "usr_sato@ws_hq")
-    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.workspaceId === "ws_hq").length)).toBe(1)
-    // 取得中は、前のスコープの値を表示しない
-    await expect(page.getByTestId("foundation-mrr")).toHaveText("")
-    // 九州支店の応答を先に、本社営業部の応答を後に解放する
-    await page.evaluate(async () => {
+    await expect.poll(() => held(HQ)).toBe(2)
+    // 最初の A、B の順に解放する。どちらも、現在の画面（2 回目の A）には反映されない
+    const [first, second] = await page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.workspaceId === "ws_hq").map((h) => h.seq))
+    await page.evaluate(async (seq) => {
       const c = window.__fdReference!.control
       c.unhold("analytics.values")
+      await c.release({ seq })
       await c.release({ workspaceId: "ws_kyushu" })
-    })
-    await expect(page.getByTestId("foundation-mrr")).toHaveText("")
-    await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "ws_hq" }))
-    await expect(page.getByTestId("foundation-mrr")).toHaveText(count(hq.mrr, "円"))
-    await expect(page.getByTestId("foundation-context")).toHaveText("本社営業部、2026-11-25 の時点")
+    }, first)
+    await expect(page.getByTestId("foundation-mrr")).not.toContainText("円")
+    await expect(page.getByTestId("foundation-context")).toHaveText("本社営業部")
+    await page.evaluate((seq) => window.__fdReference!.control.release({ seq }), second)
+    await expect(page.getByTestId("foundation-mrr")).toHaveText(count(final.mrr, "円"))
+    await expect(page.getByTestId("foundation-context")).toHaveText("本社営業部、2026/11/25時点")
   })
 
   test("losing the session hides the data at once; signing in again shows it", async ({ page }) => {
@@ -222,20 +333,23 @@ test.describe("typed destinations and the router", () => {
     await page.getByTestId("foundation-routes").getByRole("link", { name: "Drill-down Detail" }).click()
     const notice = page.getByTestId("reference-unconnected")
     await expect(notice).toHaveAttribute("data-route", "analytics.drill-down")
-    await expect(notice.getByRole("heading", { level: 1 })).toHaveText("「明細」へ移動します")
+    await expect(notice.getByRole("heading", { level: 1 })).toHaveText("「明細」の画面は、このプレビューに接続していません")
     await expect(notice.getByRole("heading", { level: 1 })).toBeFocused()
     await expect(notice).toContainText("Drill-down Detail（analytics.drill-down）")
     await expect(page.getByTestId("reference-unconnected-params")).toHaveText("metricchurned-contractsfrom2026-10-01to2026-10-31planslightsourceanalytics.overview")
     expect(new URL(page.url()).hash).toBe("#/pages-foundation?route=analytics.drill-down&metric=churned-contracts&from=2026-10-01&to=2026-10-31&plans=light&source=analytics.overview")
-    // 前の画面に戻る
+    // 前の画面に戻る：開いたリンクにフォーカスを戻す（一覧への復帰）
+    const link = page.getByTestId("foundation-routes").getByRole("link", { name: "Drill-down Detail" })
     await page.getByTestId("reference-unconnected-back").click()
     await expect(page.getByRole("heading", { level: 1, name: "Pages の共通の基盤" })).toBeVisible()
     expect(new URL(page.url()).hash).toBe("#/pages-foundation")
+    await expect(link).toBeFocused()
     // ブラウザの進む・戻る
     await page.goForward()
     await expect(notice).toHaveAttribute("data-route", "analytics.drill-down")
     await page.goBack()
     await expect(page.getByTestId("foundation-routes")).toBeVisible()
+    await expect(link).toBeFocused()
   })
 
   test("a destination opened directly is parsed from the URL; unknown values are dropped", async ({ page }) => {
@@ -252,7 +366,7 @@ test.describe("typed destinations and the router", () => {
   test("a URL that is not a defined destination is reported, not silently replaced", async ({ page }) => {
     await open(page, "#/pages-foundation?route=data.detail")
     await expect(page.getByTestId("reference-invalid-destination")).toBeVisible()
-    await expect(page.getByTestId("reference-invalid-destination").getByRole("heading", { level: 1 })).toHaveText("移動先を解釈できません")
+    await expect(page.getByTestId("reference-invalid-destination").getByRole("heading", { level: 1 })).toHaveText("この URL は、定義された移動先ではありません")
     await page.getByRole("button", { name: "最初の画面を開く" }).click()
     await expect(page.getByRole("heading", { level: 1, name: "Pages の共通の基盤" })).toBeVisible()
   })
@@ -263,6 +377,10 @@ test.describe("typed destinations and the router", () => {
     await page.evaluate(() => window.__fdReference!.control.expireSession())
     const notice = page.getByTestId("reference-unconnected")
     await expect(notice).toHaveAttribute("data-route", "auth.sign-in")
+    // 要求した画面を置き換えた理由を示す。前の画面に戻る操作の代わりに、最初の画面を開く操作を置く
+    await expect(page.getByTestId("reference-unconnected-reason")).toHaveText("ログインしていないため、ログインの画面を移動先にしました。")
+    await expect(page.getByTestId("reference-unconnected-back")).toHaveCount(0)
+    await expect(page.getByTestId("reference-unconnected-start")).toBeVisible()
     await expect(page.getByTestId("reference-unconnected-params")).toHaveText("returnToroute=data.edit&customerId=cus_0001reasonexpired")
     // ログインし直すと、元の移動先に戻る
     await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato"))
@@ -292,6 +410,8 @@ test.describe("verification controls", () => {
     await page.getByTestId("foundation-create-customer").click()
     await expect(page.getByTestId("foundation-notice")).toContainText("検証用の顧客 1を登録しました。")
     await expect(page.getByTestId("foundation-error")).toBeVisible()
+    // 無関係な機能（顧客の登録）は、使えるまま
+    await expect(page.getByTestId("foundation-create-customer")).toBeEnabled()
     await panel.getByTestId("reference-verify-health").selectOption("operational")
     await page.getByTestId("foundation-error").getByRole("button", { name: "再試行" }).click()
     await expect(page.getByTestId("foundation-customers")).toHaveText(count(hq.customers + 1, "件"))
@@ -305,7 +425,7 @@ test.describe("verification controls", () => {
     const panel = await openVerify(page)
     await panel.getByTestId("reference-verify-offline").check()
     await page.getByTestId("foundation-create-customer").click()
-    await expect(page.getByTestId("foundation-notice")).toHaveText("結果を確認できませんでした。一覧で、登録されたかを確かめてください。")
+    await expect(page.getByTestId("foundation-notice")).toHaveText("登録されたかを確認できていません。")
     expect((await expected(page, HQ)).customers).toBe(before.customers + 1)
     await panel.getByTestId("reference-verify-offline").uncheck()
     await panel.getByTestId("reference-verify-reset").click()
@@ -330,26 +450,88 @@ test.describe("layout", () => {
 })
 
 // ------------------------------------------------------------------ スクリーンショット
-test.describe("screenshots", () => {
+// 範囲：Desktop 1280（既定）と 1440、幅 320px、Pixel 7、WebKit（デスクトップと iPhone 15）。
+// 状態：初期の表示、検証用の操作、権限のない利用者、読み込み中、結果が不明、接続していない移動先、ログインしていない状態、
+// 枠の状態（組織を利用できなくなった、再認証）。保存した画像は、目視で確かめる（preview/screenshots/。Git の管理外）
+test.describe("screenshots", { tag: "@webkit" }, () => {
   test("capture", async ({ page, isMobile }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await page.emulateMedia({ reducedMotion: "reduce" })
     const shot = async (name: string) => page.screenshot({ path: `${dir}/pages-foundation-${name}.png`, fullPage: true })
     await openHome(page)
     await shot("home")
-    await openVerify(page)
+    // 幅の違い（データを変える前に撮る）
+    const initial = page.viewportSize()!
+    if (!isMobile) {
+      for (const width of [1440, 320]) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect(page.getByTestId("foundation-mrr")).toBeVisible()
+        await shot(`home-${width}`)
+      }
+      await page.setViewportSize(initial)
+      // 幅を戻した後、表の端の影（横にスクロールできることの表示）が消えるのを待つ
+      await expect(page.locator('[data-slot="table-scroll-cue"][data-edge="end"]')).toHaveCSS("opacity", "0")
+    }
+    const panel = await openVerify(page)
     await shot("verify-open")
+    // 権限のない利用者（閲覧者）：操作は、理由つきの無効の表示。権限の確認と、値の取得が終わってから撮る
+    await panel.getByTestId("reference-verify-user").selectOption("usr_tanaka")
+    await expect(page.getByTestId("foundation-data")).toHaveAttribute("data-scope", "usr_tanaka@ws_hq")
+    await expect(page.getByTestId("foundation-create-customer")).toHaveAccessibleDescription("この操作には「顧客を登録」の権限が必要です")
+    await expect(page.getByTestId("foundation-mrr")).not.toHaveText("")
+    await shot("restricted")
+    // 読み込み中：集計の応答を保留して、利用者を切り替える
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await panel.getByTestId("reference-verify-user").selectOption("usr_sato")
+    await expect(page.getByTestId("foundation-summary").locator('[data-slot="skeleton"]').first()).toBeVisible()
+    await shot("loading")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({ kind: "analytics.values" })
+    })
+    await expect(page.getByTestId("foundation-mrr")).not.toHaveText("")
+    // 結果が不明
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.create", "network-after"))
+    await page.getByTestId("foundation-create-customer").click()
+    await expect(page.getByTestId("foundation-notice")).toHaveText("登録されたかを確認できていません。")
+    await shot("unknown")
+    // 接続していない移動先
     await page.getByTestId("foundation-routes").getByRole("link", { name: "Drill-down Detail" }).click()
     await expect(page.getByTestId("reference-unconnected")).toBeVisible()
     await shot("unconnected")
     if (isMobile) return
-    for (const width of [1440, 320]) {
-      await page.setViewportSize({ width, height: 900 })
-      await openHome(page)
-      await shot(`home-${width}`)
-    }
+    // ログインしていない状態（幅 320px）
+    await page.setViewportSize({ width: 320, height: 900 })
+    await page.goBack()
+    await expect(page.getByRole("heading", { level: 1, name: "Pages の共通の基盤" })).toBeVisible()
     await page.evaluate(() => window.__fdReference!.control.expireSession())
     await expect(page.getByTestId("foundation-signed-out")).toBeVisible()
     await shot("signed-out-320")
+  })
+
+  test("capture the frame states", async ({ page }, info) => {
+    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    const shot = async (name: string) => page.screenshot({ path: `${dir}/pages-foundation-${name}.png`, fullPage: true })
+    await open(page, "#/pages-foundation-harness")
+    await page.getByTestId("harness-open-edit").click()
+    await page.getByTestId("harness-input").fill("未保存の入力")
+    await page.getByTestId("harness-to-list").click()
+    await expect(page.getByRole("alertdialog")).toBeVisible()
+    // 開く動き（不透明度）が終わってから撮る。Alert Dialog は表示領域に固定されるため、ページ全体ではなく、表示領域を撮る
+    await expect(page.getByRole("alertdialog")).toHaveCSS("opacity", "1")
+    await page.screenshot({ path: `${dir}/pages-foundation-frame-confirm.png` })
+    await page.getByRole("alertdialog").getByRole("button", { name: "編集を続ける" }).click()
+    // セッションを失った：再認証の画面
+    await page.evaluate(() => window.__fdReference!.control.expireSession())
+    await expect(page.getByTestId("harness-reauth")).toBeVisible()
+    await shot("frame-reauth")
+    await page.getByTestId("harness-reauth-submit").click()
+    await expect(page.getByTestId("harness-edit")).toBeVisible()
+    // 選んでいる組織の所属を失った
+    await page.evaluate(() => window.__fdReference!.control.setMemberStatus("ws_hq", "usr_sato", "deactivated"))
+    await expect(page.getByTestId("reference-workspace-lost")).toBeVisible()
+    await shot("frame-workspace-lost")
   })
 })

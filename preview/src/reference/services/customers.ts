@@ -32,14 +32,18 @@ import {
 import type { BatchResult, ItemResult, MutationResult } from "../results"
 
 // ---------------------------------------------------------------- 型
+/**
+ * 一覧と詳細の顧客。契約から求めた項目（standing、mrr、activeContracts、planIds）は、contracts.view の権限がない
+ * 利用者には null（確認できない）で返す。0 や「契約なし」として返さない
+ */
 export type CustomerRow = Customer & {
   ownerName: string | null
   /** 契約の状態（今日の時点。契約から求めた値） */
-  standing: ContractStanding
+  standing: ContractStanding | null
   /** 今日の時点の月額の合計（契約中でなければ 0） */
-  mrr: number
-  activeContracts: number
-  planIds: PlanId[]
+  mrr: number | null
+  activeContracts: number | null
+  planIds: PlanId[] | null
 }
 
 export type CustomerListFilters = {
@@ -129,11 +133,15 @@ export function createCustomerService(core: Core) {
   const settings = { unknownApplied: true }
 
   const canSee = (auth: Authorized, c: Customer) => c.workspaceId === auth.workspace.id && (!c.restricted || core.can(auth, "customers.view-restricted"))
-  const summaries = (auth: Authorized) => summarizeContractsByCustomer(data().contracts.filter((k) => k.workspaceId === auth.workspace.id), core.todayIn(auth.workspace.id))
+  const summaries = (auth: Authorized) =>
+    core.can(auth, "contracts.view") ? summarizeContractsByCustomer(data().contracts.filter((k) => k.workspaceId === auth.workspace.id), core.todayIn(auth.workspace.id)) : null
   const none: CustomerContractSummary = { standing: "none", mrr: 0, activeContracts: 0, planIds: [] }
-  const toRow = (c: Customer, summary: Map<CustomerId, CustomerContractSummary>): CustomerRow => {
+  // 契約から求めた項目は、contracts.view の権限がある場合だけ返す（summary が null の場合は、確認できない）
+  const toRow = (c: Customer, summary: Map<CustomerId, CustomerContractSummary> | null): CustomerRow => {
+    const ownerName = core.userOf(c.ownerId)?.name ?? null
+    if (!summary) return { ...c, ownerName, standing: null, mrr: null, activeContracts: null, planIds: null }
     const s = summary.get(c.id) ?? none
-    return { ...c, ownerName: core.userOf(c.ownerId)?.name ?? null, standing: s.standing, mrr: s.mrr, activeContracts: s.activeContracts, planIds: [...s.planIds] }
+    return { ...c, ownerName, standing: s.standing, mrr: s.mrr, activeContracts: s.activeContracts, planIds: [...s.planIds] }
   }
 
   function findVisible(auth: Authorized, id: CustomerId): Customer {
@@ -144,28 +152,36 @@ export function createCustomerService(core: Core) {
 
   function filterRows(auth: Authorized, search: string, filters: CustomerListFilters): CustomerRow[] {
     const summary = summaries(auth)
+    // 契約の状態とプランでの絞り込みは、契約から求めた値を使う。contracts.view がない利用者の要求は、
+    // 条件を黙って外さずに拒否する（絞り込みの結果から、契約の情報を推測させない）
+    if (!summary && (filters.standing.length > 0 || filters.planIds.length > 0)) {
+      throw new Reject("forbidden", "契約の状態とプランで絞り込む権限がありません。", { code: "missing-permission" })
+    }
     return data()
       .customers.filter((c) => canSee(auth, c))
       .map((c) => toRow(c, summary))
       .filter(
         (r) =>
           (filters.status === "all" || r.status === filters.status) &&
-          (!filters.standing.length || filters.standing.includes(r.standing)) &&
+          (!filters.standing.length || (r.standing !== null && filters.standing.includes(r.standing))) &&
           (!filters.regions.length || filters.regions.includes(r.region)) &&
           (!filters.ownerIds.length || filters.ownerIds.includes(r.ownerId ?? "unassigned")) &&
-          (!filters.planIds.length || r.planIds.some((p) => filters.planIds.includes(p))) &&
+          (!filters.planIds.length || (r.planIds !== null && r.planIds.some((p) => filters.planIds.includes(p)))) &&
           matchesSearch([r.name, r.contactName, r.email], search)
       )
   }
 
-  function sortRows(rows: CustomerRow[], sort: CustomerListQuery["sort"]) {
+  function sortRows(rows: CustomerRow[], sort: CustomerListQuery["sort"], auth: Authorized) {
     if (!sort) return rows
+    if ((sort.key === "mrr" || sort.key === "standing") && !core.can(auth, "contracts.view")) {
+      throw new Reject("forbidden", "契約の状態と月額で並べ替える権限がありません。", { code: "missing-permission" })
+    }
     const dir = sort.desc ? -1 : 1
     const text = (a: string, b: string) => a.localeCompare(b, "ja")
     const compare: Record<CustomerSortKey, (a: CustomerRow, b: CustomerRow) => number> = {
       name: (a, b) => text(a.name, b.name),
-      standing: (a, b) => text(a.standing, b.standing),
-      mrr: (a, b) => a.mrr - b.mrr,
+      standing: (a, b) => text(a.standing ?? "", b.standing ?? ""),
+      mrr: (a, b) => (a.mrr ?? 0) - (b.mrr ?? 0),
       region: (a, b) => regions.indexOf(a.region) - regions.indexOf(b.region),
       owner: (a, b) => text(a.ownerName ?? "", b.ownerName ?? ""),
       createdAt: (a, b) => a.createdAt - b.createdAt,
@@ -181,8 +197,16 @@ export function createCustomerService(core: Core) {
     }
   }
 
+  /** 担当者にできるか：組織の有効なメンバーで、その顧客を閲覧できること（閲覧できない顧客の担当者にしない） */
+  function ownerProblem(auth: Authorized, ownerId: UserId, restricted: boolean): string | null {
+    const m = core.memberOf(ownerId, auth.workspace.id)
+    if (!m || m.status !== "active") return "担当者は、この組織の有効なメンバーから選んでください"
+    if (!core.canViewCustomer(ownerId, auth.workspace.id, { workspaceId: auth.workspace.id, restricted })) return "この顧客を閲覧できないメンバーは、担当者にできません"
+    return null
+  }
+
   /** 入力の検証。問題があれば Reject（invalid）。会社名の重複は、同じ組織の中で確かめる */
-  function validateValues(auth: Authorized, values: Partial<CustomerValues>, exceptId: CustomerId | null) {
+  function validateValues(auth: Authorized, values: Partial<CustomerValues>, exceptId: CustomerId | null, restricted = false) {
     const errors: Record<string, string> = {}
     if (values.name !== undefined) {
       const name = values.name.trim()
@@ -193,8 +217,8 @@ export function createCustomerService(core: Core) {
     if (values.region !== undefined && !regions.includes(values.region)) errors.region = "地域を選んでください"
     if (values.email !== undefined && values.email.trim() !== "" && !validEmail(values.email.trim())) errors.email = "メールアドレスの形式が正しくありません"
     if (values.ownerId !== undefined && values.ownerId !== null) {
-      const m = core.memberOf(values.ownerId, auth.workspace.id)
-      if (!m || m.status !== "active") errors.ownerId = "担当者は、この組織の有効なメンバーから選んでください"
+      const problem = ownerProblem(auth, values.ownerId, restricted)
+      if (problem) errors.ownerId = problem
     }
     if (values.note !== undefined && values.note.length > 2000) errors.note = "メモは 2,000 文字以内で入力してください"
     if (Object.keys(errors).length > 0) {
@@ -250,7 +274,7 @@ export function createCustomerService(core: Core) {
     list(scope: RequestScope, query: CustomerListQuery, options?: RequestOptions): Promise<CustomerListPage> {
       return core.query({ kind: "customers.list", component: "customers", key: JSON.stringify(query), payload: query, signal: options?.signal }, scope, { permissions: ["customers.view"] }, (auth) => {
         validateQuery(query)
-        const all = sortRows(filterRows(auth, query.search, query.filters), query.sort)
+        const all = sortRows(filterRows(auth, query.search, query.filters), query.sort, auth)
         const lastPage = Math.max(0, Math.ceil(all.length / query.page.size) - 1)
         const pageIndex = Math.min(query.page.index, lastPage)
         const offset = pageIndex * query.page.size
@@ -295,12 +319,15 @@ export function createCustomerService(core: Core) {
       }))
     },
 
-    /** 担当者に選べるメンバー（この組織の有効なメンバー） */
-    owners(scope: RequestScope, options?: RequestOptions): Promise<{ id: UserId; name: string }[]> {
+    /**
+     * 担当者に選べるメンバー（この組織の有効なメンバーで、顧客を閲覧できる人）。
+     * canViewRestricted が false のメンバーは、閲覧を限った顧客の担当者にできない
+     */
+    owners(scope: RequestScope, options?: RequestOptions): Promise<{ id: UserId; name: string; canViewRestricted: boolean }[]> {
       return core.query({ kind: "customers.owners", component: "customers", key: "owners", signal: options?.signal }, scope, { permissions: ["customers.view"] }, (auth) =>
         data()
-          .members.filter((m) => m.workspaceId === auth.workspace.id && m.status === "active")
-          .map((m) => ({ id: m.userId, name: core.userOf(m.userId)?.name ?? "" }))
+          .members.filter((m) => m.workspaceId === auth.workspace.id && m.status === "active" && core.canViewCustomer(m.userId, auth.workspace.id, { workspaceId: auth.workspace.id, restricted: false }))
+          .map((m) => ({ id: m.userId, name: core.userOf(m.userId)?.name ?? "", canViewRestricted: core.canViewCustomer(m.userId, auth.workspace.id, { workspaceId: auth.workspace.id, restricted: true }) }))
       )
     },
 
@@ -309,8 +336,10 @@ export function createCustomerService(core: Core) {
       return core.query({ kind: "customers.activity", component: "customers", key: id, payload: page, signal: options?.signal }, scope, { permissions: ["customers.view"] }, (auth) => {
         findVisible(auth, id)
         const limit = page.limit ?? 20
+        // 契約の業務イベント（月額、プラン、解約の理由を含む）は、contracts.view の権限がある場合だけ返す
+        const withContracts = core.can(auth, "contracts.view")
         const all = data()
-          .events.filter((e) => e.workspaceId === auth.workspace.id && ((e.target?.kind === "customer" && e.target.id === id) || (e.target?.kind === "contract" && e.target.customerId === id)))
+          .events.filter((e) => e.workspaceId === auth.workspace.id && ((e.target?.kind === "customer" && e.target.id === id) || (withContracts && e.target?.kind === "contract" && e.target.customerId === id)))
           .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id))
         const start = page.before ? all.findIndex((e) => e.id === page.before) + 1 : 0
         return { items: all.slice(start, start + limit), hasMore: all.length > start + limit }
@@ -339,7 +368,7 @@ export function createCustomerService(core: Core) {
           version: 1,
         }
         data().customers.push(c)
-        const event = core.recordEvent({ workspaceId: c.workspaceId, type: "customer.created", actorId: auth.user.id, target: { kind: "customer", id: c.id, label: c.name }, summary: `${c.name}を登録`, operationId: options.operationId })
+        const event = core.recordEvent({ workspaceId: c.workspaceId, type: "customer.created", actorId: auth.user.id, target: { kind: "customer", id: c.id, label: c.name }, summary: "顧客を登録", operationId: options.operationId })
         notifyOwner(event, c, auth.user.id)
         core.bumpData(c.workspaceId, "customer", [c.id])
         return toRow(c, summaries(auth))
@@ -350,7 +379,7 @@ export function createCustomerService(core: Core) {
       return core.mutate({ kind: "customers.update", component: "customers", key: input.id, operationId: options.operationId, payload: input, signal: options.signal }, scope, { permissions: ["customers.edit"] }, (auth) => {
         const c = findVisible(auth, input.id)
         core.checkVersion(c, input.expectedVersion, toRow(c, summaries(auth)))
-        validateValues(auth, input.patch, c.id)
+        validateValues(auth, input.patch, c.id, c.restricted)
         const changes: BusinessEvent["changes"] = []
         const ownerBefore = c.ownerId
         for (const field of Object.keys(fieldLabels) as (keyof CustomerValues)[]) {
@@ -401,7 +430,7 @@ export function createCustomerService(core: Core) {
         }
         data().customers = data().customers.filter((x) => x.id !== c.id)
         for (const a of data().applications) if (a.customerId === c.id) a.customerId = null
-        core.recordEvent({ workspaceId: c.workspaceId, type: "customer.deleted", actorId: auth.user.id, target: { kind: "customer", id: c.id, label: c.name }, summary: `${c.name}を削除`, operationId: options.operationId })
+        core.recordEvent({ workspaceId: c.workspaceId, type: "customer.deleted", actorId: auth.user.id, target: { kind: "customer", id: c.id, label: c.name }, summary: "顧客を削除", operationId: options.operationId })
         core.bumpData(c.workspaceId, "customer", [c.id])
         return { id: c.id }
       })
@@ -416,8 +445,8 @@ export function createCustomerService(core: Core) {
       return core.mutateBatch({ kind: "customers.bulk", component: "customers", key: input.action.type, operationId: options.operationId, payload: input, signal: options.signal }, scope, { permissions: [permission] }, (auth) => {
         const action = input.action
         if (action.type === "assign-owner" && action.ownerId !== null) {
-          const m = core.memberOf(action.ownerId, auth.workspace.id)
-          if (!m || m.status !== "active") throw new Reject("invalid", "担当者は、この組織の有効なメンバーから選んでください。", { code: "validation" })
+          const problem = ownerProblem(auth, action.ownerId, false)
+          if (problem) throw new Reject("invalid", `${problem}。`, { code: "validation" })
         }
         const changed: CustomerId[] = []
         const apply = (c: Customer) => {
@@ -431,7 +460,7 @@ export function createCustomerService(core: Core) {
             const next: CustomerStatus = action.type === "archive" ? "archived" : "active"
             if (c.status === next) return
             c.status = next
-            core.recordEvent({ workspaceId: c.workspaceId, type: next === "archived" ? "customer.archived" : "customer.restored", actorId: auth.user.id, target: { kind: "customer", id: c.id, label: c.name }, summary: next === "archived" ? "アーカイブ" : "アーカイブを解除", operationId: options.operationId })
+            core.recordEvent({ workspaceId: c.workspaceId, type: next === "archived" ? "customer.archived" : "customer.restored", actorId: auth.user.id, target: { kind: "customer", id: c.id, label: c.name }, summary: next === "archived" ? "顧客をアーカイブ" : "顧客のアーカイブを解除", operationId: options.operationId })
           }
           c.version += 1
           c.updatedAt = core.now()
@@ -440,6 +469,10 @@ export function createCustomerService(core: Core) {
         const items = input.ids.map((id): ItemResult => {
           const c = data().customers.find((x) => x.id === id)
           if (!c || !canSee(auth, c)) return { id, outcome: "failed", reason: "not-found", message: "顧客が見つかりません", retryable: false }
+          if (action.type === "assign-owner" && action.ownerId !== null) {
+            const problem = ownerProblem(auth, action.ownerId, c.restricted)
+            if (problem) return { id, outcome: "failed", reason: "invalid", message: problem, retryable: false }
+          }
           const forced = itemOutcomes.get(id)
           if (forced) itemOutcomes.delete(id)
           if (forced === "failed") return { id, outcome: "failed", reason: "failed", message: "ほかの処理と重なったため、変更できませんでした", retryable: true }
@@ -464,7 +497,7 @@ export function createCustomerService(core: Core) {
             ? data()
                 .customers.filter((c) => target.ids.includes(c.id) && canSee(auth, c))
                 .map((c) => toRow(c, summary))
-            : sortRows(filterRows(auth, target.search, target.filters), target.sort)
+            : sortRows(filterRows(auth, target.search, target.filters), target.sort, auth)
         return { rows, exportedAt: core.now() }
       })
     },
@@ -478,7 +511,7 @@ export function createCustomerService(core: Core) {
         c.status = status
         c.version += 1
         c.updatedAt = core.now()
-        core.recordEvent({ workspaceId: c.workspaceId, type: status === "archived" ? "customer.archived" : "customer.restored", actorId: auth.user.id, target: { kind: "customer", id: c.id, label: c.name }, summary: status === "archived" ? "アーカイブ" : "アーカイブを解除", operationId: options.operationId })
+        core.recordEvent({ workspaceId: c.workspaceId, type: status === "archived" ? "customer.archived" : "customer.restored", actorId: auth.user.id, target: { kind: "customer", id: c.id, label: c.name }, summary: status === "archived" ? "顧客をアーカイブ" : "顧客のアーカイブを解除", operationId: options.operationId })
         core.bumpData(c.workspaceId, "customer", [c.id])
       }
       return toRow(c, summaries(auth))
@@ -534,7 +567,7 @@ export function createCustomerService(core: Core) {
           operationId: options.operationId,
         })
         if (c.ownerId && c.ownerId !== auth.user.id) {
-          core.notify({ eventId: event.id, workspaceId: c.workspaceId, userId: c.ownerId, type: "business", title: `${c.name}の契約が登録されました`, target: { kind: "customer", id: c.id, label: c.name } })
+          core.notify({ eventId: event.id, workspaceId: c.workspaceId, userId: c.ownerId, type: "business", title: `${c.name}の契約が登録されました`, target: { kind: "customer", id: c.id, label: c.name }, requires: ["contracts.view"] })
         }
         core.bumpData(k.workspaceId, "contract", [k.id])
         return toContractView(k, today)
@@ -550,8 +583,9 @@ export function createCustomerService(core: Core) {
         if (k.endDate !== null) throw new Reject("precondition", "解約した契約は変更できません。", { code: "contract-ended" })
         validatePlan(input.planId, input.extraSeats)
         const last = k.segments[k.segments.length - 1]
-        if (!isDateString(input.effectiveDate) || input.effectiveDate <= last.from || input.effectiveDate > addDays(today, 366)) {
-          throw new Reject("invalid", "変更日が正しくありません。", { code: "validation", fieldErrors: { effectiveDate: "変更日は、前の変更より後の日付を入力してください" } })
+        // 31 日より前の日付には遡れない（契約の登録と同じ規則。確定した月の集計を、後から変えない）
+        if (!isDateString(input.effectiveDate) || input.effectiveDate <= last.from || input.effectiveDate < addDays(today, -31) || input.effectiveDate > addDays(today, 366)) {
+          throw new Reject("invalid", "変更日が正しくありません。", { code: "validation", fieldErrors: { effectiveDate: "変更日は、前の変更より後で、31 日前から 1 年後までの日付を入力してください" } })
         }
         const fee = quoteFee(input.planId, input.extraSeats)
         if (last.planId === input.planId && last.fee === fee) throw new Reject("invalid", "プランと席数が変わっていません。", { code: "unchanged" })
@@ -581,8 +615,8 @@ export function createCustomerService(core: Core) {
         core.checkVersion(k, input.expectedVersion, toContractView(k, today))
         if (k.endDate !== null) throw new Reject("precondition", "この契約は、すでに解約されています。", { code: "contract-ended" })
         const last = k.segments[k.segments.length - 1]
-        if (!isDateString(input.endDate) || input.endDate <= last.from || input.endDate > addDays(today, 366)) {
-          throw new Reject("invalid", "解約の発効日が正しくありません。", { code: "validation", fieldErrors: { endDate: "解約の発効日は、契約の開始と最後の変更より後の日付を入力してください" } })
+        if (!isDateString(input.endDate) || input.endDate <= last.from || input.endDate < addDays(today, -31) || input.endDate > addDays(today, 366)) {
+          throw new Reject("invalid", "解約の発効日が正しくありません。", { code: "validation", fieldErrors: { endDate: "解約の発効日は、契約の開始と最後の変更より後で、31 日前から 1 年後までの日付を入力してください" } })
         }
         k.endDate = input.endDate
         k.cancelReason = input.reason.trim() || null
@@ -598,7 +632,7 @@ export function createCustomerService(core: Core) {
           operationId: options.operationId,
         })
         if (c.ownerId && c.ownerId !== auth.user.id) {
-          core.notify({ eventId: event.id, workspaceId: c.workspaceId, userId: c.ownerId, type: "business", title: `${c.name}の契約が解約されました`, target: { kind: "customer", id: c.id, label: c.name } })
+          core.notify({ eventId: event.id, workspaceId: c.workspaceId, userId: c.ownerId, type: "business", title: `${c.name}の契約が解約されました`, target: { kind: "customer", id: c.id, label: c.name }, requires: ["contracts.view"] })
         }
         core.bumpData(k.workspaceId, "contract", [k.id])
         return toContractView(k, today)

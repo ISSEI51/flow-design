@@ -44,7 +44,8 @@ test.describe("SSR (Pages foundation)", { tag: "@webkit" }, () => {
     // サーバーでは、セッションを確かめていない。保護された情報（組織の名前、集計の値）を描画しない
     expect(html).toContain('data-testid="reference-session-loading"')
     expect(html).toContain('data-testid="reference-verify"')
-    expect(html).not.toContain("本社営業部、")
+    expect(html).not.toContain("時点")
+    expect(html).not.toContain("円")
     expect(html).not.toContain('data-testid="foundation-mrr"')
     // 模擬の時計の時刻は、サーバーとブラウザで同じ（実行した日時に依存しない）
     expect(html).toContain("2026/11/25 10:00:00")
@@ -56,8 +57,9 @@ test.describe("SSR (Pages foundation)", { tag: "@webkit" }, () => {
     await openSsr(page)
     expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
     await expect(page.getByRole("heading", { level: 1, name: "Pages の共通の基盤" })).toBeVisible()
-    await expect(page.getByTestId("foundation-context")).toHaveText("本社営業部、2026-11-25 の時点")
-    await expect(page.getByTestId("foundation-mrr")).toHaveText(/^[\d,]+円$/)
+    await expect(page.getByTestId("foundation-context")).toHaveText("本社営業部、2026/11/25時点")
+    // 既定の種の、本社営業部の MRR（資料の表の値）
+    await expect(page.getByTestId("foundation-mrr")).toHaveText("97,430,000円")
     await expect(page.getByTestId("foundation-routes").locator("tbody tr")).toHaveCount(20)
     expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
   })

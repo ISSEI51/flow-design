@@ -106,11 +106,12 @@ def data_model():
     label(d, cx[1] + BW / 2 + 8, cy[0] + BH + 10, 80, "1 : 多", align="left")
     edge(d, [(cx[1] + BW / 2, cy[1] + BH + 6), (cx[1] + BW / 2, cy[2] - 6)])
     label(d, cx[1] + BW / 2 + 8, cy[1] + BH + 10, 100, "ここから計算", align="left")
-    # 申込 → 顧客（任意）、ジョブ → 顧客
-    edge(d, [(cx[2] - 6, cy[0] + mid), (cx[1] + BW + 6, cy[0] + mid)], dashed=True)
-    edge(d, [(cx[2] - 6, cy[1] + mid), (cx[2] - 30, cy[1] + mid), (cx[2] - 30, cy[0] + mid + 14), (cx[1] + BW + 6, cy[0] + mid + 14)])
-    # 業務イベント → 顧客と契約（対象）
+    # 申込 → 顧客（任意）、ジョブ → 顧客（任意。取り込みが登録、更新した顧客）
+    edge(d, [(cx[2] - 6, cy[0] + mid - 14), (cx[1] + BW + 6, cy[0] + mid - 14)], dashed=True)
+    edge(d, [(cx[2] - 6, cy[1] + mid), (cx[2] - 30, cy[1] + mid), (cx[2] - 30, cy[0] + mid), (cx[1] + BW + 6, cy[0] + mid)], dashed=True)
+    # 業務イベント → 顧客と契約（対象。どちらか、またはほかの記録）
     edge(d, [(cx[2] - 6, cy[2] + mid), (cx[2] - 44, cy[2] + mid), (cx[2] - 44, cy[1] + mid), (cx[1] + BW + 6, cy[1] + mid)], dashed=True)
+    edge(d, [(cx[2] - 6, cy[2] + mid), (cx[2] - 44, cy[2] + mid), (cx[2] - 44, cy[0] + mid + 14), (cx[1] + BW + 6, cy[0] + mid + 14)], dashed=True)
     # 通知 → 業務イベント
     edge(d, [(cx[2] + BW / 2, cy[3] - 6), (cx[2] + BW / 2, cy[2] + BH + 6)])
     T(d, 0, OY + 28 + OH + 20, OX + OW, "顧客と契約は別の記録である。顧客を登録しただけでは、契約は増えない（MRR は変わらない）。実線：必ず持つ参照。破線：任意の参照と、計算した値。", S_SUB, MUTED)
@@ -136,20 +137,24 @@ def request_result():
     # 結果
     ry = y + H + 110
     heading(d, 0, ry - 32, 300, "呼び出した側が受け取るもの")
-    RW = 300
-    state(d, 0, ry, RW, hh(2), "確定した失敗", ["戻り値 rejected（理由つき）", "処理されていない"])
-    state(d, RW + 30, ry, RW, hh(2), "成功", ["戻り値 succeeded", "replayed：前に処理した結果"])
-    state(d, 2 * (RW + 30), ry, RW + 40, hh(2), "結果が不明", ["例外（応答が届かない、503、中止）", "処理されたかはわからない"], fill=ACCENT_SURFACE, stroke=ACCENT)
-    # 検証 → 確定した失敗、応答 → 成功 / 結果不明（線が交差しないよう、検証の下に確定した失敗を置く）
-    edge(d, [(xs[1] + 40, y + H + 6), (xs[1] + 40, y + H + 50), (250, y + H + 50), (250, ry - 6)])
-    edge(d, [(xs[3] + 40, y + H + 6), (xs[3] + 40, y + H + 30), (RW + 30 + RW / 2, y + H + 30), (RW + 30 + RW / 2, ry - 6)])
+    # 4 種類の結果。幅の合計は、上の段（1070）と同じ
+    rw = [235, 235, 250, 290]
+    rx = [0, 255, 510, 780]
+    state(d, rx[0], ry, rw[0], hh(2), "確定した失敗", ["戻り値 rejected（理由つき）", "処理されていない"])
+    state(d, rx[1], ry, rw[1], hh(2), "成功", ["戻り値 succeeded", "replayed：前に処理した結果"])
+    state(d, rx[2], ry, rw[2], hh(2), "複数の対象の結果", ["戻り値 batch（対象ごとの結果）", "一部だけ成功した場合を含む"])
+    state(d, rx[3], ry, rw[3], hh(2), "結果が不明", ["例外（応答が届かない、503、中止）", "処理されたかはわからない"], fill=ACCENT_SURFACE, stroke=ACCENT)
+    # 検証 → 確定した失敗、応答 → 成功 / 複数の対象の結果 / 結果不明（線が交差しないよう、検証の下に確定した失敗を置く）
+    edge(d, [(xs[1] + 40, y + H + 6), (xs[1] + 40, y + H + 50), (210, y + H + 50), (210, ry - 6)])
+    edge(d, [(xs[3] + 40, y + H + 6), (xs[3] + 40, y + H + 30), (rx[1] + rw[1] / 2, y + H + 30), (rx[1] + rw[1] / 2, ry - 6)])
+    edge(d, [(rx[2] + rw[2] / 2, y + H + 30), (rx[2] + rw[2] / 2, ry - 6)])
     edge(d, [(xs[3] + W - 60, y + H + 6), (xs[3] + W - 60, ry - 6)])
 
     # 照会
     qy = ry + hh(2) + 76
-    ux = 2 * (RW + 30)
-    state(d, ux, qy, RW + 40, hh(2), "operations.status で照会", ["同じ operationId、現在の認可", "自動で再実行しない"])
-    edge(d, [(ux + (RW + 40) / 2, ry + hh(2) + 6), (ux + (RW + 40) / 2, qy - 6)])
+    ux = rx[3]
+    state(d, ux, qy, rw[3], hh(2), "operations.status で照会", ["同じ operationId、現在の認可", "自動で再実行しない"])
+    edge(d, [(ux + rw[3] / 2, ry + hh(2) + 6), (ux + rw[3] / 2, qy - 6)])
     outs = [("applied", "処理されていた"), ("rejected", "拒否されていた"), ("not-found", "届いていない。もう一度送れる")]
     ow = 300
     for k, (t, s) in enumerate(outs):
@@ -157,7 +162,7 @@ def request_result():
         oy = qy + hh(2) + 56
         state(d, ox, oy, ow, hh(1), t, [s])
     oy = qy + hh(2) + 56
-    bx = ux + (RW + 40) / 2
+    bx = ux + rw[3] / 2
     edge(d, [(bx, qy + hh(2) + 6), (bx, oy - 28)], arrow=False)
     edge(d, [(ow / 2, oy - 28), (bx, oy - 28)], arrow=False)
     for k in range(3):
@@ -215,11 +220,16 @@ def routes():
     ay = 62 + 22
     edge(d, [(CW + 6, ay), (WX - 6, ay)])
     label(d, CW + 4, ay + 8, WX - CW - 8, "ログイン")
+    # 招待から登録した利用者は、すでに組織に所属している（Initial Setup を通らない）
+    uy = ay + PITCH
+    edge(d, [(CW + 6, uy), (WX - 6, uy)])
+    label(d, CW + 4, uy + 8, WX - CW - 8, "招待から登録")
     iy = sy + 62 + 22
     edge(d, [(CW + 6, iy), (WX - 6, iy)])
     label(d, CW + 4, iy + 8, WX - CW - 8, "組織を作成")
+    # 招待のない登録と、組織に所属していない利用者のログイン
     edge(d, [(CW / 2, end_public + 6), (CW / 2, sy - 6)], dashed=True)
-    T(d, 0, max(end_session, bottom2) + 36, WX + 3 * (CW + 24) + 24, "移動は、route の ID と型付きの条件で行う。利用者が入力した秘密（パスワード、確認コード）を URL に含めない。\nログインの後の復帰先は、この 20 種類のうち、組織への所属が必要な移動先だけを受け付ける。", S_SUB, MUTED)
+    T(d, 0, max(end_session, bottom2) + 36, WX + 3 * (CW + 24) + 24, "移動は、route の ID と型付きの条件で行う。利用者が入力した秘密（パスワード、確認コード）を URL に含めない。\nログインの後の復帰先は、この 20 種類のうち、組織への所属が必要な移動先だけを受け付ける。\n破線：組織に所属していない利用者（招待のない登録を含む）は、Initial Setup で組織を作成する。", S_SUB, MUTED)
     d.save("pages-routes")
 
 

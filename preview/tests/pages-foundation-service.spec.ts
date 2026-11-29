@@ -20,6 +20,7 @@ import {
   toJobSnapshot,
   toPeriodContext,
   unwrap,
+  unwrapBatch,
   WORKSPACE_HQ,
   WORKSPACE_KYUSHU,
   type CustomerValues,
@@ -96,6 +97,8 @@ test.describe("authentication", () => {
     b.clock.advance(5 * 60_000)
     expect(await b.api.auth.verifyMfa({ challengeId: first.challengeId, code: DEMO_VERIFICATION_CODE })).toEqual({ status: "expired" })
     expect((await b.api.auth.resendMfa({ challengeId: first.challengeId })).status).toBe("sent")
+    // 送り直しても、照合の失敗の回数は戻らない（残りは 3 回）
+    expect(await b.api.auth.verifyMfa({ challengeId: first.challengeId, code: "000000" })).toEqual({ status: "invalid-code", attemptsLeft: 3 })
     expect((await b.api.auth.verifyMfa({ challengeId: first.challengeId, code: DEMO_VERIFICATION_CODE })).status).toBe("signed-in")
     expect((await b.api.auth.session())?.userId).toBe("usr_suzuki")
   })
@@ -137,18 +140,23 @@ test.describe("authentication", () => {
 
   test("an invited user joins the existing organization without verification or setup", async () => {
     const b = createReferenceBackend()
-    expect(await b.api.auth.invitation({ token: "invite-inv_0001" })).toMatchObject({ status: "valid", workspaceName: "本社営業部", email: "yuki.kato@example.com", roleName: "メンバー" })
-    expect(await b.api.auth.invitation({ token: "invite-inv_0002" })).toEqual({ status: "expired" })
-    expect(await b.api.auth.invitation({ token: "invite-inv_0003" })).toEqual({ status: "revoked" })
+    const token = (id: string) => b.control.data().invitations.find((i) => i.id === id)!.token
+    const [t1, t2, t3] = [token("inv_0001"), token("inv_0002"), token("inv_0003")]
+    expect(await b.api.auth.invitation({ token: t1 })).toMatchObject({ status: "valid", workspaceName: "本社営業部", email: "yuki.kato@example.com", roleName: "メンバー" })
+    expect(await b.api.auth.invitation({ token: t2 })).toEqual({ status: "expired" })
+    expect(await b.api.auth.invitation({ token: t3 })).toEqual({ status: "revoked" })
     expect(await b.api.auth.invitation({ token: "unknown" })).toEqual({ status: "not-found" })
+    // 招待の値は、招待の ID からは求められない（ID を知っていても、招待の内容を取得できない）
+    expect(await b.api.auth.invitation({ token: "invite-inv_0001" })).toEqual({ status: "not-found" })
+    expect(await b.api.auth.invitation({ token: "inv_0001" })).toEqual({ status: "not-found" })
     const base = { name: "加藤 優希", password: "invited-pass-2026", acceptTerms: true }
-    expect(await b.api.auth.signUp({ ...base, email: "other@example.com", invitationToken: "invite-inv_0001" })).toEqual({ status: "invitation-invalid", reason: "email-mismatch" })
-    expect(await b.api.auth.signUp({ ...base, email: "ren.yoshida@example.com", invitationToken: "invite-inv_0002" })).toEqual({ status: "invitation-invalid", reason: "expired" })
-    const joined = await b.api.auth.signUp({ ...base, email: "yuki.kato@example.com", invitationToken: "invite-inv_0001" })
+    expect(await b.api.auth.signUp({ ...base, email: "other@example.com", invitationToken: t1 })).toEqual({ status: "invitation-invalid", reason: "email-mismatch" })
+    expect(await b.api.auth.signUp({ ...base, email: "ren.yoshida@example.com", invitationToken: t2 })).toEqual({ status: "invitation-invalid", reason: "expired" })
+    const joined = await b.api.auth.signUp({ ...base, email: "yuki.kato@example.com", invitationToken: t1 })
     if (joined.status !== "signed-in") throw new Error(joined.status)
     expect(joined.session.needsSetup).toBe(false)
     expect(joined.session.memberships).toEqual([expect.objectContaining({ workspaceId: WORKSPACE_HQ, roleName: "メンバー", status: "active" })])
-    expect(await b.api.auth.invitation({ token: "invite-inv_0001" })).toEqual({ status: "accepted" })
+    expect(await b.api.auth.invitation({ token: t1 })).toEqual({ status: "accepted" })
     // 参加した組織の認可の版が進む（メンバーの一覧を表示している画面が取得し直す）
     expect(b.control.data().authzRevisions[WORKSPACE_HQ]).toBe(2)
   })
@@ -163,6 +171,8 @@ test.describe("authentication", () => {
     expect((await b.api.auth.verifyRecoveryCode({ email: "hanako.sato@example.com", code: "999999" })).status).toBe("invalid-code")
     const ok = await b.api.auth.verifyRecoveryCode({ email: "hanako.sato@example.com", code })
     if (ok.status !== "valid") throw new Error(ok.status)
+    // コードは 1 回だけ使える：照合に成功した後は、同じコードで別の ticket を発行できない
+    expect(await b.api.auth.verifyRecoveryCode({ email: "hanako.sato@example.com", code })).toEqual({ status: "used" })
     expect(await b.api.auth.resetPassword({ ticket: ok.ticket, newPassword: "short" })).toMatchObject({ status: "invalid" })
     expect(await b.api.auth.resetPassword({ ticket: ok.ticket, newPassword: "renewed-pass-2026" })).toEqual({ status: "reset" })
     expect(await b.api.auth.session()).toBeNull()
@@ -355,7 +365,7 @@ test.describe("operations and aggregates stay consistent", () => {
     const rows = await b.api.analytics.details(sato, { metric: "new-contracts", range: { from: "2026-11-25", to: "2026-11-25" }, search: "検品テスト" })
     expect(rows.rows.map((r) => r.contractId)).toEqual([contract.id])
     const bridge = (await b.api.analytics.bridge(sato, { range: { from: "2026-11-25", to: "2026-11-25" } })).bridge
-    expect(bridge.start! + bridge.added + bridge.expansion - bridge.contraction - bridge.churn).toBe(bridge.end)
+    expect(bridge.start! + bridge.added + bridge.transferIn + bridge.expansion - bridge.contraction - bridge.churn - bridge.transferOut).toBe(bridge.end)
     expect(bridge.end).toBe(after.mrr)
     const byPlan = await b.api.analytics.breakdown(sato, { metric: "mrr", dimension: "plan", range: november })
     expect(byPlan.rows.reduce((n, r) => n + (r.value ?? 0), 0)).toBe(after.mrr)
@@ -642,6 +652,8 @@ test.describe("conflicts, unknown results and idempotent retries", () => {
     b.control.setServiceHealth("customers", "maintenance")
     const outage = (await errorOf(b.api.customers.create(sato, values("株式会社障害中"), op()))) as ReferenceRequestError
     expect([outage.status, outage.outcome, isDefiniteFailure(outage), classifySaveError(outage)]).toEqual([503, "unknown", false, "unknown"])
+    // 検品用の記録では、処理していないことがわかる
+    expect(b.control.requests("customers.create").at(-1)).toMatchObject({ executed: false, settled: true })
     b.control.setServiceHealth("customers", "operational")
     // オフライン：要求は届かず、疎通の確認も失敗する。復旧しても、送らなかった更新は送り直されない
     b.control.setConnection(false)
@@ -851,6 +863,12 @@ test.describe("imports and jobs", () => {
     expect(stopped.job).toMatchObject({ state: "cancelled", done: 5, total: 12 })
     expect((await b.api.customers.list(sato, { ...defaultCustomerListQuery, search: "キャンセル" })).total).toBe(5)
     expect(await b.api.jobs.cancel(sato, { jobId: job.id }, op())).toMatchObject({ outcome: "rejected", code: "job-not-active" })
+    // キャンセルできるのは、利用者が始めた取り込みだけ。始めた本人か、所有者が要求できる
+    expect(await b.api.jobs.cancel(sato, { jobId: "job_0003" }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "job-not-cancellable" })
+    const mine = unwrap(await b.api.imports.start(sato, { rows: [{ row: 2, values: { name: "株式会社ほかの人のジョブ" } }], options }, op()))
+    b.control.signInAs("usr_takahashi")
+    expect(await b.api.jobs.cancel(takahashi, { jobId: mine.id }, op())).toMatchObject({ outcome: "rejected", reason: "forbidden", code: "not-job-owner" })
+    expect((await b.api.jobs.get(takahashi, mine.id))!.state).toBe("queued")
   })
 
   test("incomplete result responses are detected instead of being shown as success", async () => {
@@ -1112,7 +1130,7 @@ test.describe("members and roles", () => {
     // 期限が切れた招待と同じメールアドレスは、招待し直せる
     const invited = unwrap(await b.api.members.invite(sato, { email: "ren.yoshida@example.com", roleId: "rol_hq_viewer" }, op()))
     expect(invited).toMatchObject({ kind: "invitation", status: "invited" })
-    expect(b.control.outbox("ren.yoshida@example.com")).toEqual([expect.objectContaining({ kind: "invitation", token: expect.stringMatching(/^invite-inv_/) })])
+    expect(b.control.outbox("ren.yoshida@example.com")).toEqual([expect.objectContaining({ kind: "invitation", token: expect.stringMatching(/^inv-[0-9a-f]{16}$/) })])
     // 取り消した招待は使えない
     unwrap(await b.api.members.revokeInvitation(sato, { id: invited.id, expectedVersion: invited.version }, op()))
     expect(await b.api.auth.invitation({ token: b.control.outbox("ren.yoshida@example.com")[0].token! })).toEqual({ status: "revoked" })
@@ -1272,5 +1290,270 @@ test.describe("onboarding and reset", () => {
     expect((await a.api.auth.session())?.userId).toBe("usr_sato")
     expect((await a.api.customers.get(sato, "cus_0001"))).not.toBeNull()
     expect((await mrr(a, sato)).mrr).toBe((await mrr(b, sato)).mrr)
+  })
+})
+
+// ------------------------------------------------------------------ 独立したレビューの指摘の、再発の防止
+test.describe("review regressions", () => {
+  test("a refused resend never overwrites the record of a processed operation, so it cannot be applied twice", async () => {
+    const b = as("usr_sato")
+    const c = unwrap(await b.api.customers.create(sato, values("株式会社二重適用の検品"), op()))
+    const input = { customerId: c.id, planId: "standard" as const, extraSeats: 0, term: "annual" as const, startDate: "2026-11-25" }
+    const id = op()
+    b.control.failNext("contracts.create", "network-after")
+    await errorOf(b.api.contracts.create(sato, input, id))
+    // セッションが切れた状態で再送信する：拒否されるが、処理済みの記録は残る
+    b.control.expireSession()
+    expect(await b.api.contracts.create(sato, input, id)).toMatchObject({ outcome: "rejected", reason: "unauthenticated" })
+    b.control.signInAs("usr_sato")
+    expect(await b.api.operations.status(sato, id.operationId)).toMatchObject({ state: "applied" })
+    // 権限を失った状態での再送信も、記録を変えない
+    b.control.setMemberStatus(WORKSPACE_HQ, "usr_sato", "deactivated")
+    expect(await b.api.contracts.create(sato, input, id)).toMatchObject({ outcome: "rejected", reason: "forbidden" })
+    b.control.setMemberStatus(WORKSPACE_HQ, "usr_sato", "active")
+    expect(await b.api.operations.status(sato, id.operationId)).toMatchObject({ state: "applied" })
+    expect(await b.api.contracts.create(sato, input, id)).toMatchObject({ outcome: "succeeded", replayed: true })
+    expect(b.control.data().contracts.filter((k) => k.customerId === c.id).length).toBe(1)
+  })
+
+  test("the same operation ID in another organization is refused, not answered with the other organization's result", async () => {
+    const b = as("usr_ito")
+    const hq = { userId: "usr_ito", workspaceId: WORKSPACE_HQ }
+    const kyushu = { userId: "usr_ito", workspaceId: WORKSPACE_KYUSHU }
+    const id = op()
+    unwrap(await b.api.customers.create(hq, values("株式会社組織をまたぐ再送信"), id))
+    const other = await b.api.customers.create(kyushu, values("株式会社組織をまたぐ再送信"), id)
+    expect(other).toMatchObject({ outcome: "rejected", reason: "invalid", code: "operation-id-reused" })
+    expect(b.control.data().customers.filter((c) => c.name === "株式会社組織をまたぐ再送信").map((c) => c.workspaceId)).toEqual([WORKSPACE_HQ])
+    expect(await b.api.operations.status(hq, id.operationId)).toMatchObject({ state: "applied" })
+    expect(await b.api.operations.status(kyushu, id.operationId)).toEqual({ state: "not-found" })
+  })
+
+  test("a stored result of an account-level operation is not returned to another signed-in user", async () => {
+    const b = as("usr_sato")
+    const id = op()
+    unwrap(await b.api.settings.updateProfile({ userId: "usr_sato", expectedVersion: 1, values: { name: "佐藤 華子" } }, id))
+    b.control.signInAs("usr_tanaka")
+    const replay = await b.api.settings.updateProfile({ userId: "usr_sato", expectedVersion: 1, values: { name: "佐藤 華子" } }, id)
+    expect(replay).toMatchObject({ outcome: "rejected", reason: "unauthenticated" })
+    expect(JSON.stringify(replay)).not.toContain("hanako.sato@example.com")
+  })
+
+  test("an import cannot overwrite or reveal customers its starter cannot see, and overwriting needs the edit permission", async () => {
+    const b = as("usr_takahashi")
+    const data = b.control.data()
+    const restricted = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && c.restricted)!
+    const before = structuredClone(restricted)
+    const rows = [{ row: 2, values: { name: restricted.name, phone: "03-0000-0000", note: "上書きの検品" } }]
+    const overwrite = { duplicates: "overwrite" as const, mode: "partial" as const, fileName: "overwrite.csv" }
+    expect((await b.api.imports.validate(takahashi, { rows })).rows[0].duplicateOf).toBeNull()
+    const job = unwrap(await b.api.imports.start(takahashi, { rows, options: overwrite }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    const detail = (await b.api.imports.get(takahashi, job.id))!
+    expect(detail.rows).toEqual([{ row: 2, outcome: "failed", reason: "同じ会社名の顧客が登録されているため、登録できませんでした", retryable: false }])
+    expect(JSON.stringify(detail)).not.toContain(restricted.id)
+    expect(data.customers.find((c) => c.id === restricted.id)).toEqual(before)
+    // 既定（登録しない）でも、閲覧できない顧客の ID は結果に含めない
+    const skipped = unwrap(await b.api.imports.start(takahashi, { rows, options: { ...overwrite, duplicates: "skip" } }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    expect((await b.api.imports.get(takahashi, skipped.id))!.rows).toEqual([{ row: 2, outcome: "skipped", reason: "同じ会社名の顧客が登録されています" }])
+    // 上書きの取り込みは、顧客を編集する権限がなければ開始できない
+    b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "imports.run"])
+    expect(await b.api.imports.start(takahashi, { rows: [{ row: 2, values: { name: "株式会社権限の検品" } }], options: overwrite }, op())).toMatchObject({ outcome: "rejected", reason: "forbidden" })
+    // 開始の後に権限を失った取り込みは、残りの行を登録しない
+    const late = unwrap(await b.api.imports.start(takahashi, { rows: [{ row: 2, values: { name: "株式会社開始の後に権限を失う" } }], options: { ...overwrite, duplicates: "skip" } }, op()))
+    b.control.setRolePermissions("rol_hq_member", ["customers.view"])
+    b.clock.advance(JOB_STEP_MS)
+    expect(data.jobs.find((j) => j.id === late.id)).toMatchObject({ state: "failed", succeeded: 0 })
+    expect(data.customers.some((c) => c.name === "株式会社開始の後に権限を失う")).toBe(false)
+    // 所有者が閲覧できる顧客の ID を、閲覧できない利用者の照会には含めない
+    b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "customers.edit", "imports.run"])
+    b.control.signInAs("usr_sato")
+    const byOwner = unwrap(await b.api.imports.start(sato, { rows, options: overwrite }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    expect((await b.api.imports.get(sato, byOwner.id))!.rows).toEqual([{ row: 2, outcome: "updated", customerId: restricted.id }])
+    b.control.signInAs("usr_takahashi")
+    expect((await b.api.imports.get(takahashi, byOwner.id))!.rows).toEqual([{ row: 2, outcome: "updated" }])
+  })
+
+  test("the values of an import are part of its identity: the same operation ID with other values is refused", async () => {
+    const b = as("usr_sato")
+    const id = op()
+    const options = { duplicates: "skip" as const, mode: "partial" as const, fileName: "identity.csv" }
+    unwrap(await b.api.imports.start(sato, { rows: [{ row: 2, values: { name: "株式会社最初の値" } }], options }, id))
+    expect(await b.api.imports.start(sato, { rows: [{ row: 2, values: { name: "株式会社別の値" } }], options }, id)).toMatchObject({ outcome: "rejected", code: "operation-id-reused" })
+  })
+
+  test("notifications are not created for recipients who cannot see the target", async () => {
+    const b = as("usr_sato")
+    const data = b.control.data()
+    const restricted = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && c.restricted && c.status === "active")!
+    const count = () => data.notifications.length
+    const before = count()
+    // 閲覧を限った顧客の担当者に、閲覧できないメンバーは設定できない（通知も作られない）
+    const refused = await b.api.customers.update(sato, { id: restricted.id, expectedVersion: restricted.version, patch: { ownerId: "usr_takahashi" } }, op())
+    expect(refused).toMatchObject({ outcome: "rejected", reason: "invalid", fieldErrors: { ownerId: "この顧客を閲覧できないメンバーは、担当者にできません" } })
+    const bulk = await b.api.customers.bulk(sato, { ids: [restricted.id], action: { type: "assign-owner", ownerId: "usr_takahashi" } }, op())
+    expect(bulk).toMatchObject({ outcome: "batch", summary: "failed" })
+    expect(count()).toBe(before)
+    expect((await b.api.customers.owners(sato)).map((o) => [o.id, o.canViewRestricted])).toEqual([["usr_sato", true], ["usr_suzuki", true], ["usr_takahashi", false], ["usr_tanaka", false], ["usr_ito", true]])
+    // 担当者が、後から閲覧の権限を失った場合：その顧客の契約の通知を作らない
+    const owned = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && c.restricted && c.status === "active" && c.ownerId === "usr_ito")!
+    b.control.setRolePermissions("rol_hq_lead", data.roles.find((r) => r.id === "rol_hq_lead")!.permissions.filter((p) => p !== "customers.view-restricted"))
+    unwrap(await b.api.contracts.create(sato, { customerId: owned.id, planId: "light", extraSeats: 0, term: "monthly", startDate: "2026-11-25" }, op()))
+    expect(count()).toBe(before)
+    // 契約の内容を含む通知は、契約を閲覧できない担当者には作らない
+    const plain = unwrap(await b.api.customers.create(sato, values("株式会社契約の通知の検品", { ownerId: "usr_takahashi" }), op()))
+    const afterCreate = count()
+    b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "customers.edit"])
+    unwrap(await b.api.contracts.create(sato, { customerId: plain.id, planId: "light", extraSeats: 0, term: "monthly", startDate: "2026-11-25" }, op()))
+    expect(count()).toBe(afterCreate)
+    // 同じイベントと宛先の通知は、もう一度配信しても増えない
+    const existing = data.notifications.find((n) => n.userId === "usr_takahashi" && n.target?.kind === "customer" && n.target.id === plain.id)!
+    expect(b.control.redeliverNotification(existing.id)).toBeNull()
+    expect(count()).toBe(afterCreate)
+  })
+
+  test("without the contract permission, rows, filters, sorting and activity do not expose contract data", async () => {
+    const b = as("usr_tanaka")
+    b.control.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    const data = b.control.data()
+    const target = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && !c.restricted && c.status === "active" && data.contracts.some((k) => k.customerId === c.id && k.endDate !== null))!
+    const row = (await b.api.customers.list(tanaka, { ...defaultCustomerListQuery, search: target.name })).rows.find((r) => r.id === target.id)!
+    // 契約から求めた項目は、確認できない（null）。0 や「契約なし」ではない
+    expect([row.standing, row.mrr, row.activeContracts, row.planIds]).toEqual([null, null, null, null])
+    const detail = (await b.api.customers.get(tanaka, target.id))!
+    expect(detail.contracts).toBeNull()
+    expect(detail.customer.mrr).toBeNull()
+    // 契約の状態とプランでの絞り込み、月額での並べ替えは、条件を外さずに拒否する
+    const filters = defaultCustomerListQuery.filters
+    expect(classifyReferenceError(await errorOf(b.api.customers.list(tanaka, { ...defaultCustomerListQuery, filters: { ...filters, standing: ["ended"] } })))).toBe("forbidden")
+    expect(classifyReferenceError(await errorOf(b.api.customers.matchingIds(tanaka, { search: "", filters: { ...filters, planIds: ["light"] } })))).toBe("forbidden")
+    expect(classifyReferenceError(await errorOf(b.api.customers.list(tanaka, { ...defaultCustomerListQuery, sort: { key: "mrr", desc: true } })))).toBe("forbidden")
+    expect((await b.api.customers.list(tanaka, { ...defaultCustomerListQuery, sort: { key: "name", desc: false } })).total).toBeGreaterThan(0)
+    // 業務の履歴から、契約のイベント（月額、プラン、解約の理由）を除く
+    const activity = await b.api.customers.activity(tanaka, target.id, { limit: 50 })
+    expect(activity.items.length).toBeGreaterThan(0)
+    expect(activity.items.every((e) => e.target?.kind === "customer")).toBe(true)
+    expect(JSON.stringify(activity)).not.toContain("月額")
+    // 契約を閲覧できる利用者には、契約のイベントも返す
+    b.control.signInAs("usr_sato")
+    expect((await b.api.customers.activity(sato, target.id, { limit: 50 })).items.some((e) => e.target?.kind === "contract")).toBe(true)
+  })
+
+  test("a verification control on one job does not drop the pending rows of a running import", async () => {
+    const b = as("usr_sato")
+    const many = Array.from({ length: 12 }, (_, i) => ({ row: i + 2, values: { name: `株式会社途中の取り込み${i + 1}` } }))
+    const job = unwrap(await b.api.imports.start(sato, { rows: many, options: { duplicates: "skip", mode: "partial", fileName: "pending.csv" } }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    // 別のジョブの状態を、検証用の操作で変える
+    b.control.setJobState("job_0005", "running")
+    b.clock.advance(JOB_STEP_MS * 3)
+    const detail = (await b.api.imports.get(sato, job.id))!
+    expect(detail.job).toMatchObject({ state: "succeeded", done: 12, succeeded: 12 })
+    expect(detail.rows!.length).toBe(12)
+    expect((await b.api.customers.list(sato, { ...defaultCustomerListQuery, search: "途中の取り込み" })).total).toBe(12)
+    expect((await b.api.notifications.list(sato)).items.filter((n) => n.target?.kind === "job" && n.target.id === job.id).length).toBe(1)
+  })
+
+  test("a member cannot join twice through a stale invitation; an expired invitation of a member is not resent", async () => {
+    const b = as("usr_sato")
+    const data = b.control.data()
+    const stale = data.invitations.find((i) => i.id === "inv_0002")!
+    // 期限が切れた招待と同じメールアドレスを、招待し直す。その招待で登録して参加する
+    const fresh = unwrap(await b.api.members.invite(sato, { email: stale.email, roleId: "rol_hq_viewer" }, op()))
+    const token = data.invitations.find((i) => i.id === fresh.id)!.token
+    expect((await b.api.auth.signUp({ name: "吉田 蓮", email: stale.email, password: "invited-pass-2026", acceptTerms: true, invitationToken: token })).status).toBe("signed-in")
+    const userId = data.users.find((u) => u.email === stale.email)!.id
+    // 参加済みの人の、古い招待は送り直せない
+    b.control.signInAs("usr_sato")
+    expect(await b.api.members.resendInvitation(sato, { id: stale.id, expectedVersion: stale.version }, op())).toMatchObject({ outcome: "rejected", code: "duplicate-member" })
+    // 期限を延ばされた古い招待があっても、参加済みの利用者は、もう一度参加できない
+    stale.expiresAt = b.clock.now() + 86_400_000
+    b.control.signInAs(userId)
+    expect(await b.api.auth.acceptInvitation({ userId, token: stale.token })).toMatchObject({ outcome: "rejected", code: "duplicate-member" })
+    expect(data.members.filter((m) => m.userId === userId && m.workspaceId === WORKSPACE_HQ).length).toBe(1)
+  })
+
+  test("a recovery code issues one ticket; a reset invalidates every ticket of that address", async () => {
+    const b = createReferenceBackend()
+    const email = "ken.takahashi@example.com"
+    await b.api.auth.requestRecovery({ email })
+    const first = await b.api.auth.verifyRecoveryCode({ email, code: b.demo.lastMessage(email)!.code! })
+    if (first.status !== "valid") throw new Error(first.status)
+    // ticket は、それだけでパスワードを再設定できる値である。連番ではなく、推測できない値にする（同じ種からは、同じ値になる）
+    expect(first.ticket).toMatch(/^rcv-[0-9a-f]{16}$/)
+    const again = createReferenceBackend()
+    await again.api.auth.requestRecovery({ email })
+    expect(await again.api.auth.verifyRecoveryCode({ email, code: again.demo.lastMessage(email)!.code! })).toMatchObject({ ticket: first.ticket })
+    expect(await b.api.auth.resetPassword({ ticket: "rcv-0000000000000001", newPassword: "guessed-ticket-2026" })).toEqual({ status: "expired" })
+    // もう一度申請して、新しいコードで 2 枚目の ticket を発行すると、1 枚目は使えなくなる
+    b.clock.advance(60_000)
+    await b.api.auth.requestRecovery({ email })
+    const second = await b.api.auth.verifyRecoveryCode({ email, code: b.demo.lastMessage(email)!.code! })
+    if (second.status !== "valid") throw new Error(second.status)
+    expect(await b.api.auth.resetPassword({ ticket: first.ticket, newPassword: "first-ticket-2026" })).toEqual({ status: "expired" })
+    expect(await b.api.auth.resetPassword({ ticket: second.ticket, newPassword: "second-ticket-2026" })).toEqual({ status: "reset" })
+    expect(await b.api.auth.resetPassword({ ticket: second.ticket, newPassword: "again-ticket-2026" })).toEqual({ status: "expired" })
+    expect((await b.api.auth.signIn({ email, password: "second-ticket-2026" })).status).toBe("signed-in")
+  })
+
+  test("organization notification defaults check the version like other instant settings", async () => {
+    const b = as("usr_sato")
+    const org = await b.api.settings.getOrganization(sato)
+    expect(org.notificationDefaultVersions).toEqual({ "job.email": 1 })
+    b.control.hold("settings.notification-default.set", "before-execute")
+    const older = b.api.settings.setNotificationDefault(sato, { key: "system.email", value: true, ifMatch: 0 }, op())
+    const newer = b.api.settings.setNotificationDefault(sato, { key: "system.email", value: false, ifMatch: 0 }, op())
+    const [first, second] = b.control.held()
+    b.control.unhold("settings.notification-default.set")
+    await b.control.release({ seq: second.seq })
+    await b.control.release({ seq: first.seq })
+    expect(await newer).toMatchObject({ outcome: "succeeded", value: { key: "system.email", value: false, version: 1 } })
+    expect(await older).toMatchObject({ outcome: "rejected", reason: "conflict", current: { value: false, version: 1 } })
+    expect((await b.api.settings.getOrganization(sato)).notificationDefaults["system.email"]).toBe(false)
+    // 拒否された保存は、個人の設定の記録を作らない
+    const keysBefore = Object.keys(b.control.data().notificationPreferences)
+    b.control.signInAs("usr_suzuki")
+    const suzuki = { userId: "usr_suzuki", workspaceId: WORKSPACE_HQ }
+    expect((await b.api.settings.setNotificationChannel(suzuki, { key: "business.push", value: true, ifMatch: 5 }, op())).outcome).toBe("rejected")
+    expect(Object.keys(b.control.data().notificationPreferences)).toEqual(keysBefore)
+  })
+
+  test("effective dates of contract changes cannot go back more than 31 days", async () => {
+    const b = as("usr_sato")
+    const data = b.control.data()
+    const old = data.contracts.find((k) => k.workspaceId === WORKSPACE_HQ && k.endDate === null && k.startDate < "2025-01-01" && k.segments.length === 1 && !data.customers.find((c) => c.id === k.customerId)!.restricted)!
+    const before = (await b.api.analytics.values(sato, { metrics: ["churned-contracts"], range: { from: "2024-06-01", to: "2024-06-30" } })).values
+    expect(await b.api.contracts.cancel(sato, { id: old.id, expectedVersion: old.version, endDate: "2024-06-15", reason: "" }, op())).toMatchObject({ outcome: "rejected", reason: "invalid", fieldErrors: { endDate: expect.any(String) } })
+    expect(await b.api.contracts.changePlan(sato, { id: old.id, expectedVersion: old.version, planId: "enterprise", extraSeats: 0, effectiveDate: "2024-06-15" }, op())).toMatchObject({ outcome: "rejected", reason: "invalid" })
+    // 確定した月の集計は変わらない
+    expect((await b.api.analytics.values(sato, { metrics: ["churned-contracts"], range: { from: "2024-06-01", to: "2024-06-30" } })).values).toEqual(before)
+    expect((await b.api.contracts.cancel(sato, { id: old.id, expectedVersion: old.version, endDate: "2026-11-01", reason: "検品" }, op())).outcome).toBe("succeeded")
+  })
+
+  test("drill-down rows intersect the selected members with the conditions; an empty intersection is a conflict, not all rows", async () => {
+    const b = as("usr_sato")
+    const range = november
+    const all = await b.api.analytics.details(sato, { metric: "mrr", range, page: { index: 0, size: 1 } })
+    const light = await b.api.analytics.details(sato, { metric: "mrr", range, member: { dimension: "plan", keys: ["light"] }, page: { index: 0, size: 1 } })
+    expect(light.conflict).toBe(false)
+    expect(light.total).toBeLessThan(all.total)
+    expect(light.meta.filters.plans).toEqual(["light"])
+    // 「その他」は、実際の区分の集合を渡す。全体の条件との積集合が、明細の条件になる
+    const others = await b.api.analytics.details(sato, { metric: "mrr", range, filters: { regions: [], plans: ["light", "standard"], terms: [], ownerIds: [] }, member: { dimension: "plan", keys: ["standard", "enterprise"] }, page: { index: 0, size: 1 } })
+    expect(others.meta.filters.plans).toEqual(["standard"])
+    // 重ならない場合：全件の明細にせず、対象なしとして応答する
+    const conflict = await b.api.analytics.details(sato, { metric: "mrr", range, filters: { regions: [], plans: ["light"], terms: [], ownerIds: [] }, member: { dimension: "plan", keys: ["enterprise"] } })
+    expect(conflict).toMatchObject({ conflict: true, rows: [], total: 0, value: null })
+    // 担当者が未設定の顧客は、「未設定」の区分になり、内訳の合計が全体と一致する
+    const top = (await b.api.customers.list(sato, { ...defaultCustomerListQuery, sort: { key: "mrr", desc: true }, page: { index: 0, size: 3 } })).rows
+    expect(unwrapBatch(await b.api.customers.bulk(sato, { ids: top.map((r) => r.id), action: { type: "assign-owner", ownerId: null } }, op())).summary).toBe("succeeded")
+    const byOwner = await b.api.analytics.breakdown(sato, { metric: "mrr", dimension: "owner", range })
+    expect(byOwner.rows.at(-1)).toMatchObject({ key: "unassigned", label: "未設定" })
+    expect(byOwner.rows.reduce((n, r) => n + (r.value ?? 0), 0)).toBe(byOwner.total)
+    const unassigned = await b.api.analytics.details(sato, { metric: "mrr", range, member: { dimension: "owner", keys: ["unassigned"] }, page: { index: 0, size: 200 } })
+    expect(unassigned.rows.every((r) => r.ownerId === null)).toBe(true)
+    expect(unassigned.value).toBe(byOwner.rows.at(-1)!.value)
   })
 })

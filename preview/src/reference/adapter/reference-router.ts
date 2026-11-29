@@ -13,6 +13,7 @@ import { parseHref, toHref, type ReferenceDestination } from "../routes"
 //   画面の状態（destination）は、確認が許可された後にだけ変える。
 // - ブラウザの戻る・進む：popstate の時点で URL はすでに変わっている。未保存の変更がある場合は、history.go(-delta) で
 //   元の項目に戻してから確かめ、許可されたら history.go(delta) で改めて移動する。
+//   未保存の変更の有無は、confirmNavigation の戻り値で判断する（hasUnsavedChanges の値は、入力の直後は古い場合がある）。
 // - 履歴の項目ごとに、位置（fdRefIdx）と、移動の元の項目の位置（fdRefFrom）を記録する。
 // - 履歴の項目に来た経路（arrival）を持つ。pop（戻る・進む）のときだけ、一覧の記録（records）を復元に使う。
 //   push と replace（Sidebar、リンクから新しく開いた）は、新しい状態から始める。
@@ -80,6 +81,8 @@ type State = { destination: ReferenceDestination | null; hasRoute: boolean; inde
 
 const hrefOf = (base: string, destination: Target) => (destination ? toHref(base, destination) : `#/${base}`)
 const routeInHash = (hash: string) => new URLSearchParams(hash.split("?")[1] ?? "").has("route")
+/** ハッシュが、このプレビューのページ（base）のものか。別のページの ID が、この ID で始まる場合と区別する */
+const isOwnHash = (base: string, hash: string) => hash.replace(/^#\/?/, "").split("?")[0] === base
 
 /**
  * initial：URL に移動先がない場合に開く移動先。null の場合は、移動先のない状態（プレビューのページの最初の表示）のままにする
@@ -114,29 +117,48 @@ export function useReferenceRouter({ base, initial }: { base: string; initial: T
 
   useEffect(() => {
     const onPop = (event: PopStateEvent) => {
-      if (!window.location.hash.startsWith(`#/${base}`)) return
-      const next = indexOf(event.state) ?? 0
+      if (!isOwnHash(base, window.location.hash)) return
+      // 位置の印がない項目は、利用者が URL を書き換えて作った新しい項目である。現在の次の位置として扱う
+      const marked = indexOf(event.state)
+      const next = marked ?? index.current + 1
       if (ignore.current > 0) {
         ignore.current--
         return
       }
       const delta = next - index.current
-      const g = guardRef.current
-      if (bypass.current || delta === 0 || (!g.hasUnsavedChanges && !g.saving)) {
+      // この履歴の項目を、現在の画面として受け入れる
+      const accept = () => {
         bypass.current = false
+        const from = marked === undefined ? index.current : fromOf(event.state)
+        if (marked === undefined) window.history.replaceState({ ...(window.history.state ?? {}), fdRefIdx: next, fdRefFrom: from }, "")
         index.current = next
-        setState({ destination: read(), hasRoute: routeInHash(window.location.hash), index: next, from: fromOf(event.state), arrival: "pop" })
+        // URL の書き換えで開いた項目は、新しく開いた画面として扱う（一覧の記録を復元しない）
+        setState({ destination: read(), hasRoute: routeInHash(window.location.hash), index: next, from, arrival: marked === undefined ? "push" : "pop" })
+      }
+      if (bypass.current || delta === 0) {
+        accept()
         return
       }
-      // 元の項目に戻してから確かめる
-      ignore.current++
-      window.history.go(-delta)
-      g.confirmNavigation(() => {
+      // 未保存の変更の有無は、confirmNavigation の戻り値（イベントの時点の登録）で判断する。
+      // useNavigationGuard().hasUnsavedChanges は React の state であり、入力の直後は、次の描画が終わるまで前の値のままである。
+      // その値で判断すると、入力の直後の戻る操作で、確かめずに入力を失う
+      let deferred = false
+      const moved = guardRef.current.confirmNavigation(() => {
+        if (!deferred) {
+          accept()
+          return
+        }
         bypass.current = true
         window.history.go(delta)
         // 移動が起きなかった（履歴の項目がない）場合に、印を残さない。残すと、次の戻る・進むで確かめずに移動してしまう
         window.setTimeout(() => (bypass.current = false), 1000)
       })
+      if (!moved) {
+        // 確認が開いた：元の項目に戻す。許可されたら、上の処理で改めて移動する
+        deferred = true
+        ignore.current++
+        window.history.go(-delta)
+      }
     }
     window.addEventListener("popstate", onPop)
     return () => window.removeEventListener("popstate", onPop)

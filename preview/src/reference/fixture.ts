@@ -15,7 +15,7 @@ import { fromDateString, toDateString, type DateString } from "@/lib/date"
 
 import { ANALYSIS_SEED, BASE_FEE, COST_RATE, DATA_START, SEAT_FEE, generateAccounts, planLabels, type Account } from "../data/data-analysis/subscriptions"
 import { REFERENCE_INITIAL_TIME } from "./clock"
-import { addDays, addMonths, dateStringIn, dayNumber, diffDays, endOfMonth, monthKey } from "./dates"
+import { addDays, startOfMonthAfter, dateStringIn, dayNumber, diffDays, endOfMonth, monthKey } from "./dates"
 import { buildDailySeries, metricValue } from "./metrics"
 import {
   allPermissionIds,
@@ -172,6 +172,24 @@ const STAFF: Record<WorkspaceId, UserId[]> = {
   [WORKSPACE_HQ]: ["usr_sato", "usr_suzuki", "usr_takahashi", "usr_ito"],
   [WORKSPACE_KYUSHU]: ["usr_watanabe", "usr_yamamoto", "usr_ito"],
 }
+// 閲覧を限った顧客の担当者にできるメンバー（customers.view-restricted を持つロールのメンバー）。
+// 閲覧できない顧客の担当者にはしない（担当者への通知で、閲覧できない顧客の名前を知らせないため）
+const RESTRICTED_STAFF: Record<WorkspaceId, UserId[]> = {
+  [WORKSPACE_HQ]: ["usr_sato", "usr_suzuki", "usr_ito"],
+  [WORKSPACE_KYUSHU]: ["usr_watanabe"],
+}
+
+/**
+ * 模擬の、持っていることが資格になる値（招待のリンクの値、パスワードの再設定の手続きの値）。
+ * 乱数の種と番号から決まる（毎回同じ）が、連番の ID からは求められない
+ */
+export function mockSecret(prefix: string, seed: number, n: number): string {
+  const rand = createRandom((seed ^ Math.imul(n + 1, 0x85ebca6b)) >>> 0)
+  return `${prefix}-${Array.from({ length: 4 }, () => Math.floor(rand() * 0x10000).toString(16).padStart(4, "0")).join("")}`
+}
+
+/** 模擬の招待のリンクの値 */
+export const invitationToken = (seed: number, n: number): string => mockSecret("inv", seed, n)
 
 export type FixtureOptions = {
   /** 乱数の種。省略すると REFERENCE_SEED（Data Analysis の検証画面と同じ契約の記録） */
@@ -263,7 +281,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
   }))
   const invite = (n: number, workspaceId: WorkspaceId, email: string, roleId: string, status: Invitation["status"], invitedBy: UserId, daysAgo: number): Invitation => {
     const createdAt = now - daysAgo * DAY
-    return { id: seq("inv", n), workspaceId, email, roleId, status, invitedBy, createdAt, expiresAt: createdAt + 7 * DAY, token: `invite-${seq("inv", n)}`, version: 1 }
+    return { id: seq("inv", n), workspaceId, email, roleId, status, invitedBy, createdAt, expiresAt: createdAt + 7 * DAY, token: invitationToken(seed, n), version: 1 }
   }
   const invitations: Invitation[] = [
     invite(1, WORKSPACE_HQ, "yuki.kato@example.com", "rol_hq_member", "pending", "usr_sato", 2),
@@ -287,7 +305,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
   accounts.forEach((a, i) => {
     const n = i + 1
     const workspaceId = a.region === "kyushu-okinawa" ? WORKSPACE_KYUSHU : WORKSPACE_HQ
-    const staff = STAFF[workspaceId]
+    const staff = (a.restricted ? RESTRICTED_STAFF : STAFF)[workspaceId]
     const ownerId = staff[Math.max(0, GENERATOR_OWNERS.indexOf(a.owner)) % staff.length]
     const last = a.end ?? a.segments[a.segments.length - 1].from
     customers.push({
@@ -526,7 +544,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
   const contractRef = (k: Contract, c: Customer): TargetRef => ({ kind: "contract", id: k.id, customerId: c.id, label: c.name })
   for (const c of customers) {
     if (c.source === "import") continue
-    drafts.push({ workspaceId: c.workspaceId, type: "customer.created", ...actorOf(c.ownerId), at: c.createdAt, target: customerRef(c), summary: `${c.name}を登録`, changes: [], operationId: null })
+    drafts.push({ workspaceId: c.workspaceId, type: "customer.created", ...actorOf(c.ownerId), at: c.createdAt, target: customerRef(c), summary: "顧客を登録", changes: [], operationId: null })
   }
   // 直近の契約の登録と解約のうち 1 件ずつは、担当者ではない管理者（鈴木）が操作した（担当者への通知の例）
   const hqRecent = contracts.filter((k) => k.workspaceId === WORKSPACE_HQ && customerById.get(k.customerId)!.ownerId !== "usr_suzuki")
@@ -594,7 +612,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
       operationId: "op_seed_reassign_1",
     })
   }
-  const jobRef = (j: Job): TargetRef => ({ kind: "job", id: j.id, label: j.title })
+  const jobRef = (j: Job): TargetRef => ({ kind: "job", id: j.id, label: j.title, jobKind: j.kind })
   for (const j of jobs) {
     if (j.kind !== "import" || j.finishedAt === null) continue
     drafts.push({
@@ -669,8 +687,8 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
     })
   const revenueTargets = (workspaceId: WorkspaceId, firstMonth: DateString, lastMonth: DateString) => {
     const series = seriesOf(workspaceId)
-    for (let m = firstMonth; m <= lastMonth; m = addMonths(m, 1)) {
-      const prev = addMonths(m, -12)
+    for (let m = firstMonth; m <= lastMonth; m = startOfMonthAfter(m, 1)) {
+      const prev = startOfMonthAfter(m, -12)
       const revenue = metricValue(series, "revenue", { from: prev, to: endOfMonth(prev) })
       // 前年の同じ月の売上の 1.27 倍を、10 万円の単位で切り上げた値（架空の設定）。前年の売上がない月は、目標を設定しない
       if (revenue !== null && revenue > 0) targets.push({ workspaceId, metric: "revenue", period: monthKey(m), value: Math.ceil((revenue * 1.27) / 100_000) * 100_000 })
@@ -682,7 +700,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
   const hqSeries = seriesOf(WORKSPACE_HQ)
   const fiscalBase = metricValue(hqSeries, "mrr", { from: "2026-03-31", to: "2026-03-31" })
   for (let k = 1; k <= 12; k++) {
-    const month = addMonths("2026-03-01", k)
+    const month = startOfMonthAfter("2026-03-01", k)
     if (fiscalBase !== null) targets.push({ workspaceId: WORKSPACE_HQ, metric: "mrr", period: monthKey(month), value: Math.ceil((fiscalBase * (1 + 0.012 * k)) / 100_000) * 100_000 })
     targets.push({ workspaceId: WORKSPACE_HQ, metric: "customer-churn-rate-limit", period: monthKey(month), value: 0.015 })
   }
@@ -741,6 +759,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
     policies,
     // 本社営業部は、処理の完了の通知をメールでも送ることを組織の標準にしている（製品の既定は「送らない」）
     notificationDefaults: { [WORKSPACE_HQ]: { "job.email": true }, [WORKSPACE_KYUSHU]: {} },
+    notificationDefaultVersions: { [WORKSPACE_HQ]: { "job.email": 1 }, [WORKSPACE_KYUSHU]: {} },
     notificationPreferences,
     checklists: {},
     authzRevisions: { [WORKSPACE_HQ]: 1, [WORKSPACE_KYUSHU]: 1 },

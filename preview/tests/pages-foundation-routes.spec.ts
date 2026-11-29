@@ -88,15 +88,17 @@ test.describe("route contract", () => {
     const cases: ReferenceDestination[] = [
       destination("dashboard.strategic"),
       destination("dashboard.strategic", { period: "this-month", comparison: "previous-year", regions: ["kanto", "kinki"], metric: "mrr" }),
+      // 比較の方式、目標、内訳の区分、表示の方式は、期間・比較の対象・指標とは別の条件として渡す
+      destination("analytics.comparison", { from: "2026-10-01", to: "2026-10-31", comparison: "previous-month", basis: "calendar", target: true, dimension: "plan", view: "table", metric: "revenue", ownerIds: ["usr_sato", "unassigned"] }),
       destination("data.list", { search: "青葉 商事", status: "all", standing: ["active", "ended"], ownerIds: ["usr_sato", "unassigned"], sort: "mrr", desc: true, page: 3, size: 50, open: "cus_0012" }),
       destination("data.detail", { customerId: "cus_0001", tab: "contracts" }),
       destination("data.edit", { customerId: "cus_0001" }),
       destination("analytics.drill-down", { metric: "churned-contracts", from: "2026-10-01", to: "2026-10-31", plans: ["light"], dimension: "plan", members: ["light", "standard"], source: "analytics.comparison" }),
       destination("workflow.contract-registration", { customerId: "cus_0100" }),
       destination("workflow.import", { jobId: "job_0001" }),
-      destination("auth.sign-up", { invitation: "invite-inv_0001" }),
+      destination("auth.sign-up", { invitation: "inv-0123456789abcdef" }),
       destination("admin.roles", { roleId: "rol_hq_lead", mode: "edit" }),
-      destination("admin.members", { search: "佐藤", statuses: ["invited", "expired"] }),
+      destination("admin.members", { search: "佐藤", statuses: ["invited", "expired"], open: "mem_0003" }),
     ]
     for (const dest of cases) {
       const text = serializeDestination(dest)
@@ -181,9 +183,11 @@ test.describe("route contract", () => {
     const map = (target: Parameters<typeof destinationForTarget>[0]) => serializeDestination(destinationForTarget(target))
     expect(map({ kind: "customer", id: "cus_0001", label: "x" })).toBe("route=data.detail&customerId=cus_0001")
     expect(map({ kind: "contract", id: "con_0001", customerId: "cus_0001", label: "x" })).toBe("route=data.detail&customerId=cus_0001&tab=contracts")
-    expect(map({ kind: "job", id: "job_0001", label: "x" })).toBe("route=workflow.import&jobId=job_0001")
+    // 取り込みのジョブは取り込みの結果、ほかのジョブは業務の状況の画面で、そのジョブを示す
+    expect(map({ kind: "job", id: "job_0001", label: "x", jobKind: "import" })).toBe("route=workflow.import&jobId=job_0001")
+    expect(map({ kind: "job", id: "job_0003", label: "x", jobKind: "billing-run" })).toBe("route=dashboard.operational&jobId=job_0003")
     expect(map({ kind: "role", id: "rol_hq_lead", label: "x" })).toBe("route=admin.roles&roleId=rol_hq_lead")
-    expect(map({ kind: "member", id: "mem_0001", label: "x" })).toBe("route=admin.members")
+    expect(map({ kind: "member", id: "mem_0001", label: "x" })).toBe("route=admin.members&open=mem_0001")
     expect(map({ kind: "application", id: "app_0001", label: "x" })).toBe("route=dashboard.operational")
     expect(map({ kind: "settings", id: "organization", label: "x" })).toBe("route=settings.organization")
     expect(startDestination()).toEqual({ route: "dashboard.strategic", params: {} })
