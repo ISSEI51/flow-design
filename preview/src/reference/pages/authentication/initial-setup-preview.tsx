@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react"
 
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { MinimalShell } from "@/patterns/app-shell"
 import { decideReauthenticationRestore, planReauthentication } from "@/patterns/auth-flow"
@@ -68,11 +67,16 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
     setRestore({ kind: "checking" })
     void (async () => {
       let pending: "applied" | "not-applied" | "unknown" | undefined
+      // 照会の結果が「拒否されていた」（処理されて拒否された。届いていなかった場合とは文を分ける）
+      let rejected = false
       if (draft.pendingOperationId) {
         try {
           const status = await backend.api.operations.status({ userId }, draft.pendingOperationId, { signal: ticket.signal })
           pending = status.state === "applied" ? "applied" : "not-applied"
-          if (status.state === "rejected") draft.pendingOperationId = null
+          if (status.state === "rejected") {
+            draft.pendingOperationId = null
+            rejected = true
+          }
         } catch {
           pending = "unknown"
         }
@@ -113,7 +117,11 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
         kind: "restored",
         values: draft.values,
         step: draft.step,
-        notice: pending === "not-applied" ? "前回の作成は処理されていませんでした。入力していた内容で、もう一度作成できます。" : "入力していた内容を復元しました。",
+        notice: rejected
+          ? "前回の作成は拒否されていました。入力していた内容を確かめて、もう一度作成してください。"
+          : pending === "not-applied"
+            ? "前回の作成は届いていませんでした。入力していた内容で、もう一度作成できます。"
+            : "入力していた内容を復元しました。",
       })
     })()
     // 利用者ごと、照会のやり直しごとに 1 回
@@ -162,16 +170,15 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
   if (restore.kind === "unresolved") {
     return (
       <MinimalShell>
-        <AuthLayout logo={<ProductLogo />} title="前回の作成の結果を確認しています" data-testid="initial-setup-unresolved">
-          <Alert variant="warning" role="alert">
-            <AlertTitle>前回の組織の作成の結果を確認できませんでした</AlertTitle>
-            <AlertDescription>同じ組織を二重に作成しないよう、結果を確かめてから続けます。</AlertDescription>
-            <AlertAction>
-              <Button variant="outline" size="sm" onClick={() => setRetry((n) => n + 1)} data-testid="initial-setup-unresolved-retry">
-                もう一度確認
-              </Button>
-            </AlertAction>
-          </Alert>
+        <AuthLayout logo={<ProductLogo />} title="前回の作成の結果を確認できませんでした" description="同じ組織を二重に作成しないよう、結果を確かめてから続けます。" data-testid="initial-setup-unresolved">
+          <div className="flex flex-col gap-3">
+            <Button className="w-full" onClick={() => setRetry((n) => n + 1)} data-testid="initial-setup-unresolved-retry">
+              もう一度確認
+            </Button>
+            <Button variant="outline" className="w-full" onClick={signOut} data-testid="initial-setup-unresolved-sign-out">
+              ログアウト
+            </Button>
+          </div>
         </AuthLayout>
       </MinimalShell>
     )

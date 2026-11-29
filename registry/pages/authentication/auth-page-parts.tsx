@@ -150,7 +150,11 @@ export function emailErrorOf(value: string) {
   return result.ok ? null : emailMessages[result.reason]
 }
 
-/** フォーカスが外れたときの入力の誤りを、フォームに 1 つ置いた領域で読み上げる（forms.md の「エラーの読み上げ」） */
+/**
+ * 常に置いた polite の読み上げの領域。フォーカスが外れたときの入力の誤り（forms.md の「エラーの読み上げ」）と、
+ * 同じ結果を繰り返した場合の知らせ（照会の結果など）に使う。領域を内容と同時に挿入すると読み上げられない場合があるため、
+ * 領域は常に置き、文だけを入れ替える（同じ文でも、いったん空にしてから入れる）
+ */
 export function useBlurAnnouncer() {
   const [message, setMessage] = React.useState("")
   const node = (

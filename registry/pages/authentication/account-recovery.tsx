@@ -361,7 +361,7 @@ function CodeStep({
             </p>
             {fieldError && <FieldError>{fieldError}</FieldError>}
           </Field>
-          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={stale} data-testid={`${testId}-verify`}>
+          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={stale || isPending("send")} focusableWhenDisabled={isPending("send")} data-testid={`${testId}-verify`}>
             確認する
           </Button>
         </form>

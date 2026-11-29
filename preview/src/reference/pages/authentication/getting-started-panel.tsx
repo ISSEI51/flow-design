@@ -108,7 +108,7 @@ export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope
     visibility.status === "failed"
       ? "表示の状態を保存できませんでした。保存されている状態を表示しています。"
       : visibility.status === "unknown"
-        ? "表示の状態を保存できたかを確認できませんでした。"
+        ? "表示の状態を保存できたかを確認できませんでした。確認するまで、表示を変えられません。"
         : visibility.status === "checking"
           ? "表示の状態を保存できたかを確認しています。"
           : ""

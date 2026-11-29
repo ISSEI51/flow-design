@@ -290,11 +290,13 @@ function CredentialsStep({
     )
   }
 
+  // 再設定の案内は、製品が再設定の画面を提供する場合だけ示す
+  const forgotHint = onForgotPassword ? "パスワードを忘れた場合は、下の「パスワードを忘れた場合」から再設定できます。" : ""
   const rateLimitedDescription =
     error?.kind === "rate-limited" && error.retryAt !== undefined
       ? retryLeft > 0
-        ? `${formatWait(retryLeft)}ほど時間をおいてから、もう一度お試しください。パスワードを忘れた場合は、下の「パスワードを忘れた場合」から再設定できます。`
-        : "もう一度お試しください。パスワードを忘れた場合は、下の「パスワードを忘れた場合」から再設定できます。"
+        ? `${formatWait(retryLeft)}ほど時間をおいてから、もう一度お試しください。${forgotHint}`
+        : `もう一度お試しください。${forgotHint}`
       : undefined
   const shownError = error && rateLimitedDescription ? { ...error, description: rateLimitedDescription } : error
 
@@ -580,7 +582,7 @@ function MfaStep({
             />
             {fieldError && <FieldError>{fieldError}</FieldError>}
           </Field>
-          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={ended} data-testid={`${testId}-submit`}>
+          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={ended || isPending("send")} focusableWhenDisabled={isPending("send")} data-testid={`${testId}-submit`}>
             確認する
           </Button>
         </form>

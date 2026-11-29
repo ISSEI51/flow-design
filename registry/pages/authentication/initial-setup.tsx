@@ -14,7 +14,7 @@ import { useStepFlow, type StepDefinition } from "@/patterns/step-flow"
 import { Stepper } from "@/patterns/stepper"
 import { useUnsavedChanges } from "@/patterns/unsaved-changes"
 
-import { useAuthRequest } from "./auth-page-parts"
+import { useAuthRequest, useBlurAnnouncer } from "./auth-page-parts"
 
 // Flow Design Pages / Initial Setup（Authentication & Onboarding）
 // 所属する組織がない利用者が、最初の組織を作成する。必須の手順（組織名）と、任意の手順（地域と会計年度）の 2 つ。
@@ -145,6 +145,8 @@ export function InitialSetupPage({
     { kind: "idle" } | { kind: "not-applied"; id: number } | { kind: "rejected"; id: number; message: string } | { kind: "error"; id: number }
   >({ kind: "idle" })
   const confirmSeq = React.useRef(0)
+  // 照会の結果の知らせ（同じ結果を繰り返した場合も読み上げる。領域は常に置く）
+  const [announcer, announce] = useBlurAnnouncer()
   const [created, setCreated] = React.useState(false)
   const { run, isPending } = useAuthRequest("initial-setup")
 
@@ -211,6 +213,7 @@ export function InitialSetupPage({
         } else if (result.state === "not-applied") {
           form.resolveUnknown({ saved: false })
           setConfirmation({ kind: "not-applied", id: ++confirmSeq.current })
+          announce("組織は作成されていませんでした。入力した内容で、もう一度作成できます。")
         } else {
           form.resolveUnknown({ saved: false })
           setConfirmation({ kind: "rejected", id: ++confirmSeq.current, message: result.message })
@@ -234,6 +237,7 @@ export function InitialSetupPage({
         <div className="flex min-w-0 flex-col gap-6">
           {/* 見出しが直後に続くため、簡易の Stepper には現在の手順の名前を重ねない（支援技術には伝える） */}
           <Stepper items={flow.items} total={flow.total} onSelect={(id) => flow.goTo(id)} layout="compact" currentLabel="hidden" aria-label="組織の作成の手順" data-testid={`${testId}-stepper`} />
+          {announcer}
           <form
             noValidate
             className="flex min-w-0 flex-col gap-8"
@@ -341,7 +345,7 @@ export function InitialSetupPage({
               </Alert>
             )}
             {confirmation.kind === "not-applied" && form.status === "idle" && (
-              <Alert key={confirmation.id} role="status" data-testid={`${testId}-not-applied`}>
+              <Alert data-testid={`${testId}-not-applied`}>
                 <AlertTitle>組織は作成されていませんでした</AlertTitle>
                 <AlertDescription>入力した内容で、もう一度作成できます。</AlertDescription>
               </Alert>

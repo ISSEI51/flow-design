@@ -274,3 +274,58 @@ test.describe("invitation acceptance", () => {
     await expect(page.getByTestId("sign-up-code")).toHaveAccessibleDescription(/に届いた確認コード/)
   })
 })
+
+test.describe("second review", () => {
+  test("multi-factor: a verify response that arrives after going back is not applied", async ({ page }) => {
+    await openAuth(page, "sign-in")
+    await submitSignIn(page, SUZUKI)
+    await page.evaluate(() => window.__fdReference!.control.hold("auth.verify-mfa"))
+    await page.getByTestId("sign-in-mfa-code").fill("999999")
+    await page.getByTestId("sign-in-mfa-submit").click()
+    await expect.poll(() => requestCount(page, "auth.verify-mfa")).toBe(1)
+    await page.getByTestId("sign-in-mfa-back").click()
+    await expect(page.getByTestId("sign-in")).toHaveAttribute("data-step", "credentials")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("auth.verify-mfa")
+      await c.release({ kind: "auth.verify-mfa" })
+    })
+    // 前の確認の結果（誤り）を、ログインの画面に出さない。画面も移らない
+    await expect(page.getByTestId("sign-in")).toHaveAttribute("data-step", "credentials")
+    await expect(page.getByTestId("sign-in-error")).toHaveText("")
+    await expectRoute(page, "auth.sign-in")
+  })
+
+  test("email verification: no attempts left stops input and moves focus to resend", async ({ page }) => {
+    await openAuth(page, "sign-up")
+    await page.getByTestId("sign-up-name").fill("上限 太郎")
+    await page.getByTestId("sign-up-email").fill("limit@example.com")
+    await page.getByTestId("sign-up-password").fill("new-pass-2026")
+    await page.getByTestId("sign-up-terms").click()
+    await page.getByTestId("sign-up-submit").click()
+    for (let i = 0; i < 5; i++) {
+      await page.getByTestId("sign-up-code").fill("999999")
+      await page.getByTestId("sign-up-verify").click()
+      await expect.poll(() => requestCount(page, "auth.verify-email")).toBe(i + 1)
+      await expect(page.getByTestId("sign-up-verify")).not.toHaveAttribute("data-loading", /.*/)
+    }
+    await expect(page.getByTestId("sign-up-error")).toContainText("確認コードの入力の上限に達しました")
+    await expect(page.getByTestId("sign-up-code")).toBeDisabled()
+    await expect(page.getByTestId("sign-up-resend")).toBeFocused()
+  })
+
+  test("Initial Setup: a not-arrived query result is announced in an always-present live region", async ({ page }) => {
+    await openAuth(page, "initial-setup")
+    await submitSignIn(page, NAKAMURA)
+    await page.getByTestId("initial-setup-name").fill("読み上げの組織")
+    await page.getByTestId("initial-setup-next").click()
+    const region = page.getByTestId("initial-setup").locator('[data-slot="auth-blur-announcer"]')
+    await expect(region).toHaveAttribute("aria-live", "polite")
+    await expect(region).toHaveText("")
+    await page.evaluate(() => window.__fdReference!.control.failNext("onboarding.create-workspace", "network-before"))
+    await page.getByTestId("initial-setup-create").click()
+    await page.getByTestId("initial-setup-confirm").click()
+    await expect(region).toHaveText("組織は作成されていませんでした。入力した内容で、もう一度作成できます。")
+  })
+})
+
