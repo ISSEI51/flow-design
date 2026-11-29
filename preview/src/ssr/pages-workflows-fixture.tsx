@@ -49,7 +49,8 @@ export function PagesWorkflowsSsrFixture() {
           onCancel={() => undefined}
         />
         <ImportPage
-          access={{ status: "granted", restriction: null, overwriteRestriction: null }}
+          access={{ status: "granted", restriction: null, overwriteRestriction: null, verified: true }}
+          copy={{ title: "顧客の取り込み", recordName: "顧客" }}
           jobId={null}
           job={null}
           fields={[

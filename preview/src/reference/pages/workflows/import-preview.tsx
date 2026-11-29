@@ -81,6 +81,10 @@ function readCsv(text: string): ImportSource {
     .split(/\r?\n/)
     .map((line, i) => ({ line, number: i + 1 }))
     .filter((x) => x.line.trim() !== "")
+  // parseCsv は、引用符の中の改行を扱わない。引用符が閉じていない行があるファイルは、行が分かれて別の値になるため受け付けない
+  // （" の数が奇数の行。引用符の中の "" は 2 つで数える）
+  const open = lines.find((x) => (x.line.match(/"/g)?.length ?? 0) % 2 === 1)
+  if (open) throw new ImportFileError(`${open.number} 行目の引用符（"）が閉じていません。引用符の中に改行を含むファイルは取り込めません`)
   const { headers, rows } = parseCsv(clean)
   if (rows.length > MAX_ROWS) throw new ImportFileError(`1 回に取り込める行は ${MAX_ROWS.toLocaleString("ja-JP")} 行までです。ファイルを分けてください`)
   return { headers, rows: rows.map((cells, i) => ({ row: lines[i + 1].number, cells })) }
@@ -126,6 +130,7 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
               status: "granted",
               restriction: access.status === "ready" ? null : access.status === "stale" ? "権限を確認できませんでした。時間をおいて、もう一度お試しください" : "権限を確認しています。確認が終わると取り込めます",
               overwriteRestriction: canEdit ? null : "顧客を編集する権限がないため、登録済みの顧客は更新できません",
+              verified: access.status === "ready",
             }
 
   // 表示するジョブ。ジョブの更新の知らせで取得し直す（取得したデータのスコープに、認可の版を含める）
@@ -191,7 +196,8 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
 
   const onCheckStart = async (): Promise<ImportStartCheck> => {
     const target = pending.current
-    if (!target) return { state: "not-started" }
+    // 照会する要求がない：「始まっていない」と答えない（結果が不明のまま残す）
+    if (!target) throw new Error("no pending request")
     const status = await backend.api.operations.status(scope, target.operationId)
     // 届いていない：同じ内容を、同じ operationId で送り直せる（pending を残す）
     if (status.state === "not-found") return { state: "not-started" }
@@ -203,6 +209,9 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
   }
 
   const onCancelJob = async (id: string) => {
+    // 送信の直前に、最新の認可で確かめる（キャンセルは、始めた本人か所有者だけ。最終の判断はサーバー）
+    const reason = denied(["imports.run"])
+    if (reason) return { status: "rejected", message: reason } as const
     const result = await backend.api.jobs.cancel(scope, { jobId: id }, { operationId: createOperationId() })
     return result.outcome === "succeeded" ? ({ status: "requested" } as const) : ({ status: "rejected", message: result.message } as const)
   }
@@ -230,6 +239,13 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
 
   return (
     <ImportPage
+      copy={{
+        title: "顧客の取り込み",
+        recordName: "顧客",
+        dropTitle: "CSV ファイルをドロップ",
+        duplicateLegend: "登録済みの顧客と会社名が同じ行",
+        fileNote: "Excel で直接開くと、電話番号の先頭の 0 が消えることがあります。",
+      }}
       access={pageAccess}
       jobId={jobId}
       job={job}

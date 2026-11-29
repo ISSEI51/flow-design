@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { AccessState } from "@/patterns/access-state"
 import { DataRegionError } from "@/patterns/data-states"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
-import { submitOnEnter, useFormState, type FormFields, type FormSaveResult } from "@/patterns/form-state"
+import { stableKey, submitOnEnter, useFormState, type FormFields, type FormSaveResult } from "@/patterns/form-state"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { PageLayout } from "@/patterns/page-layout"
 import { useStepFlow, type StepDefinition } from "@/patterns/step-flow"
@@ -270,7 +270,7 @@ function RegistrationForm({
         label: "追加の席数",
         validate: (v, all) => {
           const text = v.trim()
-          if (text !== "" && !/^\d{1,3}$/.test(text)) return "追加の席数は 0 以上の整数で入力してください"
+          if (text !== "" && !/^\d{1,6}$/.test(text)) return "追加の席数は 0 以上の整数で入力してください"
           const plan = plans.find((p) => p.id === all.planId)
           // 上限はプランで決まる。プランを変えると、席数が同じでも確かめ直す（値は消さない）
           if (plan && seatsOf(text) > plan.maxExtraSeats) return `${plan.name}の追加の席数は ${plan.maxExtraSeats} 席までです。プランか席数を変えてください`
@@ -308,7 +308,8 @@ function RegistrationForm({
   const noticeId = `${idPrefix}-notice`
 
   // 登録が確定した：未保存の変更がない状態を commit した後に、製品へ知らせる（移動の確認を出さない）
-  const [registered, setRegistered] = React.useState<{ contractId: string | null; customer: RegistrationCustomer } | null>(null)
+  // changed：照会で登録されていたとわかったが、送信の後に入力を変えていた（変えた値は登録されていない）。この場合は自動で移らない
+  const [registered, setRegistered] = React.useState<{ contractId: string | null; customer: RegistrationCustomer; changed?: boolean } | null>(null)
   const onRegisteredRef = React.useRef(onRegistered)
   React.useEffect(() => {
     onRegisteredRef.current = onRegistered
@@ -319,7 +320,7 @@ function RegistrationForm({
 
   const unknown = form.status === "unknown"
   useUnsavedChanges({
-    dirty: (form.isDirty || unknown) && !registered,
+    dirty: (form.isDirty || unknown) && (!registered || !!registered.changed),
     saving: form.submitting,
     unknown,
     label: "契約の登録",
@@ -328,7 +329,7 @@ function RegistrationForm({
   })
   // useUnsavedChanges の後に置く：同じ commit の effect は宣言の順に動くため、未保存の変更がない状態を登録した後に移動する
   React.useEffect(() => {
-    if (registered) onRegisteredRef.current(registered)
+    if (registered && !registered.changed) onRegisteredRef.current(registered)
   }, [registered])
 
   // 照会の状態。照会の結果は、結果が不明の状態を解く（resolveUnknown）
@@ -390,8 +391,10 @@ function RegistrationForm({
       const result = await onCheckUnknown()
       refocus.current = true
       if (result.state === "registered") {
+        const sent = form.submittedValues
+        const changed = sent !== null && stableKey(sent) !== stableKey(form.values)
         form.resolveUnknown({ saved: true })
-        setRegistered({ contractId: result.contractId, customer: form.submittedValues?.customer ?? form.values.customer! })
+        setRegistered({ contractId: result.contractId, customer: sent?.customer ?? form.values.customer!, changed })
       } else if (result.state === "not-registered") {
         form.resolveUnknown({ saved: false })
         setCheckMessage({ tone: "status", text: "登録されていませんでした。内容を確かめて、もう一度登録できます。" })
@@ -464,7 +467,8 @@ function RegistrationForm({
               id={id("customer")}
               value={form.values.customer}
               invalid={!!form.error("customer")}
-              disabled={busy}
+              // 認可の確認中は、検索しない（新しい候補を表示しない）。選んだ顧客は、利用者が選んだ値のまま示す
+              disabled={busy || !!restriction}
               search={searchCustomers}
               onChange={(customer) => form.setValue("customer", customer, { commit: true })}
               error={err("customer")}
@@ -585,6 +589,17 @@ function RegistrationForm({
             </Alert>
           )
         )}
+        {registered?.changed && (
+          <Alert variant="info" role="alert" data-testid={`${idPrefix}-registered-changed`}>
+            <AlertTitle>契約は登録されていました</AlertTitle>
+            <AlertDescription className="[word-break:auto-phrase]">登録されたのは、送信した時点の内容です。送信の後に変えた内容は、登録されていません。</AlertDescription>
+            <AlertAction>
+              <Button size="sm" variant="secondary" onClick={() => onRegistered(registered)} data-testid={`${idPrefix}-open-registered`}>
+                登録した契約を見る
+              </Button>
+            </AlertAction>
+          </Alert>
+        )}
         <div className="flex flex-col gap-1 text-ui empty:hidden">
           {checkMessage?.tone === "status" && (
             <p role="status" data-testid={`${idPrefix}-check-status`}>
@@ -596,7 +611,7 @@ function RegistrationForm({
               {checkMessage.text}
             </p>
           )}
-          {registered && (
+          {registered && !registered.changed && (
             <p role="status" data-testid={`${idPrefix}-registered`}>
               契約を登録しました
             </p>
@@ -608,12 +623,12 @@ function RegistrationForm({
             <div id={noticeId} className="flex flex-col gap-1" data-testid={noticeId}>
               <SaveBlockerNotice
                 blockers={stepBlockers}
-                reason={unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}
+                reason={form.submitting ? "submitting" : form.composing ? "composing" : undefined}
                 goal={current === "review" ? "登録できます" : "次へ進めます"}
                 onFocusField={(name) => focusFormControl(id(name))}
-                hidden={unknown || (current === "review" && !!restriction)}
+                hidden={(unknown || !!restriction) && current === "review"}
               />
-              {unknown && <p className="text-ui text-muted-foreground">登録されたかを確認するまで、もう一度は登録できません</p>}
+              {unknown && current === "review" && <p className="text-ui text-muted-foreground">登録されたかを確認するまで、もう一度は登録できません</p>}
               {!unknown && current === "review" && restriction && <p className="text-ui text-muted-foreground">{restriction}</p>}
             </div>
           }
@@ -690,7 +705,7 @@ function CustomerField({
         <ComboboxContent aria-busy={search.status === "loading" || undefined} data-testid={`${id}-content`}>
           <ComboboxInput placeholder="会社名で検索" aria-label="顧客を検索" />
           <ComboboxStatus status={search.status} idleMessage="会社名を入力すると候補を表示します" onRetry={search.retry} />
-          {search.status === "success" && <ComboboxEmpty>「{search.query}」に一致する顧客がいません</ComboboxEmpty>}
+          {search.status === "success" && <ComboboxEmpty>「{search.query}」に一致する顧客がありません</ComboboxEmpty>}
           <ComboboxList>
             {(item: CustomerItem) => (
               <ComboboxItem key={item.value} value={item}>
@@ -742,7 +757,8 @@ function ReviewItem({ label, children }: { label: string; children: React.ReactN
   return (
     <div className="contents">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="[overflow-wrap:anywhere] tabular-nums">{children}</dd>
+      {/* 狭い画面では項目名と値を縦に並べる。組の間を、項目名と値の間より広く空ける */}
+      <dd className="[overflow-wrap:anywhere] tabular-nums max-sm:mb-3">{children}</dd>
     </div>
   )
 }

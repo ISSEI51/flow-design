@@ -23,6 +23,20 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 4. 内容の確認：新規に登録、登録しない（重複）か更新、取り込まない（エラー）、処理の対象の件数。実行のボタンに件数と除く行を書く（「5件を取り込む（エラーの 3件と重複の 1件を除く）」）。
 5. 処理の結果：処理中は、処理した行 / 対象の行と Progress、「取り込みをキャンセル」。終わったら、照合した件数と、取り込めなかった行（原因、再処理できるか）。顧客の一覧へ、または別のファイルを取り込む。
 
+## 使用条件
+
+- 多くの記録を、ファイルからまとめて登録する業務がある場合。1 件ずつの登録は Record Create を使う。
+- 行どうしが独立した記録（顧客）は「正常な行だけ」、行どうしが関係する記録は「すべて正常な場合だけ」を既定にする。
+- 取り込みが長く続き、画面を離れても処理を続けられる場合（サーバーのジョブ）。結果は、処理の完了の通知から開ける。
+
+## バリエーション
+
+| 入口 | 表示 |
+| --- | --- |
+| 一覧の Page Header から（`jobId` なし） | 5 つの手順。始めた後は、結果の手順（この画面で送った行と照合する） |
+| 通知、処理の状況から（`jobId` あり） | 結果だけ（件数で照合する。元のファイルと対応付けは、この画面にない） |
+| 失敗した行の再処理の後 | 再処理のジョブの結果と、前の処理の結果の要約（「最初の取り込み：新規登録 4件、スキップ 1件、失敗 1件」） |
+
 ## 構成
 
 | 部分 | 部品 | 仕様 |
@@ -41,7 +55,8 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 
 ```tsx
 <ImportPage
-  access={{ status: "granted", restriction: null, overwriteRestriction: null }}
+  copy={{ title: "顧客の取り込み", recordName: "顧客", dropTitle: "CSV ファイルをドロップ", duplicateLegend: "登録済みの顧客と会社名が同じ行", fileNote: "Excel で直接開くと…" }}
+  access={{ status: "granted", restriction: null, overwriteRestriction: null, verified: true }}
   jobId={params.jobId ?? null}                // 表示するジョブ（URL の条件）
   job={jobLoad}                               // loading | ready（ImportJob）| not-found | error
   fields={importFields}                       // Registry の ImportField（id、label、required、aliases）
@@ -67,8 +82,13 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 | `ImportRowCheck` | `row`、`state`（`valid`、`review`、`error`）、`issues` |
 | `ImportStartInput` | 送る行（検証でエラーではなかった行。対応付けの後の値）、`duplicates`（`skip`、`overwrite`）、`mode`（`partial`、`atomic`）、`fileName` |
 | `ImportJob` | `id`、`name`、`state`（Registry の `JobState`）、`progress`、`total`、`done`、`counts`（サーバーが返した件数のまま。欠けた件数を 0 にしない）、`rows`（行ごとの結果。返さない API では null）、`retryableRows` |
+| `ImportCopy` | `title`、`recordName`、`dropTitle`、`duplicateLegend`、`fileNote`。既定は汎用の文 |
+| `ImportAccess` の `granted` | `restriction`（開始、再処理、キャンセルを止める理由）、`overwriteRestriction`（上書きを選べない理由）、`verified`（false の間は、ジョブの結果を表示しない） |
+| `ImportJob.rows[].retryable` | サーバーが再試行できるとした行だけ true。省略は、再試行できない |
+| `ImportJob.mode` | 取り込みの方式（わかる場合）。`atomic` のジョブは、すべての失敗が再試行できる場合だけ再処理できる |
 | `ImportFileError` | `readFile` と `validate` が、利用者に示す理由を伝える例外。それ以外の例外は、決まった文を示す |
 
+- Page は、表示するジョブ（`jobId`）と異なる ID のジョブを受け取った場合、読み込み中として扱う（前のジョブの結果を、次のジョブの結果として示さない）。
 - Page は、この画面で始めたジョブ（送った行がわかる）の結果を、送った行と行ごとに照合する。この画面で始めていないジョブ（通知から開いた）は、件数で照合し、結果だけを示す（元のファイルと対応付けは、この画面にない）。
 - 取り込みを始めると、Page は `onStarted(jobId)` を呼ぶ。製品は、表示するジョブを `jobId` にする（プレビューは `router.replaceParams`。画面は作り直されず、URL から同じ結果を開ける）。
 
@@ -93,7 +113,7 @@ CSV のファイルから、顧客をまとめて登録する。ファイルの�
 | ファイル | 列 | 対策 |
 | --- | --- | --- |
 | エラーと要確認の行 | 行、状態、項目、原因、直し方 | すべてのセルを `escapeCsvCell`（`"spreadsheet"`）。BOM 付きの UTF-8 |
-| 失敗した行（この画面で始めた取り込み） | 行、元のファイルの列（すべて）、原因 | 同じ。元の値のうち `=`、`+`、`-`、`@` などで始まる値には `'` が付く（取り込み直す前に、利用者が外す必要がある） |
+| 失敗した行（この画面で始めた取り込み） | 行、元のファイルの列（すべて）、原因 | 同じ。元の値のうち `=`、`+`、`-`、`@` などで始まる値には `'` が付く。画面の表の下に、このことを示す（取り込み直す前に、利用者が外す必要がある） |
 | 失敗した行（通知から開いた結果） | 行、原因 | 同じ |
 | テンプレート | 項目の名前 | 同じ |
 

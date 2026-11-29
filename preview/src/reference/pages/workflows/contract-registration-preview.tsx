@@ -177,8 +177,8 @@ export function ContractRegistrationScreen({ params, backend, router, scope }: R
 
   const onCheckUnknown = async (): Promise<ContractRegistrationCheck> => {
     const target = pending.current
-    // 照会する要求がない（この画面で送っていない）。結果が不明のまま残さない
-    if (!target) return { state: "not-registered" }
+    // 照会する要求がない：「登録されていない」と答えない（結果が不明のまま残す）
+    if (!target) throw new Error("no pending request")
     const status = await backend.api.operations.status(scope, target.operationId)
     // 届いていない：同じ内容を、同じ operationId で送り直せる（pending を残す）
     if (status.state === "not-found") return { state: "not-registered" }

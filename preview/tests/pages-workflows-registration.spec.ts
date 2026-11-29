@@ -53,7 +53,6 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     // 顧客の詳細から開いた：顧客の手順は完了。契約の内容から始める。見出しの補足に顧客の名前
     await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
     await expect(page.getByTestId("registration-customer-name")).toHaveText(name)
-    await expect(page.getByTestId("registration")).toHaveAttribute("data-testid", "registration")
     // 次へは、必須の項目がそろうまで押せない（Focusable Disabled。理由は近くに示す）
     await expect(page.getByTestId("registration-next")).toHaveAttribute("aria-disabled", "true")
     await expect(page.getByTestId("registration-notice")).toContainText("次へ進めます")
@@ -97,7 +96,7 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("registration-heading")).toHaveCount(0)
   })
 
-  test("from scratch: search and choose a customer; the business event notifies the owner; registering a customer alone does not change MRR", async ({ page }) => {
+  test("from scratch: search and choose a customer; the owner is notified; MRR and active contracts increase by the server's fee", async ({ page }) => {
     await open(page, null)
     await expect(page.getByTestId("registration-heading")).toHaveText("顧客")
     await expect(page.getByTestId("registration-next")).toHaveAttribute("aria-disabled", "true")
@@ -110,10 +109,19 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await toReview(page)
     const notifications = () => page.evaluate((owner) => window.__fdReference!.control.data().notifications.filter((n) => n.userId === owner && n.title.includes("契約が登録されました")).length, target.ownerId)
     const before = await notifications()
+    // 集計は、契約から計算する（画面が持つ値ではない）。登録の前後で、同じ集計の API から読む
+    const metrics = () =>
+      page.evaluate(async () => {
+        const v = await window.__fdReference!.api.analytics.values({ userId: "usr_sato", workspaceId: "ws_hq" }, { metrics: ["mrr", "active-contracts"], range: { from: "2026-11-25", to: "2026-11-25" } })
+        return { mrr: v.values.mrr as number, contracts: v.values["active-contracts"] as number }
+      })
+    const m0 = await metrics()
     await page.getByTestId("registration-submit").click()
     await expect(page.getByTestId("reference-unconnected")).toBeVisible()
     // 担当者（操作した本人ではない）に、業務の通知が 1 件届く
     expect(await notifications()).toBe(before + 1)
+    // スタンダード + 追加の 2 席 = 79,800円 + 2 × 8,000円。開始日は今日のため、今日の MRR に入る
+    expect(await metrics()).toEqual({ mrr: m0.mrr + 95800, contracts: m0.contracts + 1 })
   })
 
   test("a result that did not arrive is unknown: no resend until confirmed; confirming finds it registered and registers only once", async ({ page }) => {
@@ -130,6 +138,21 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await page.getByTestId("registration-check").click()
     await expect(page.getByTestId("reference-unconnected")).toBeVisible()
     expect((await contractsOf(page)).length).toBe(before + 1)
+  })
+
+  test("after an unknown result, values changed before confirming are not silently dropped when it turns out registered", async ({ page }) => {
+    await open(page)
+    await toReview(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("contracts.create", "network-after"))
+    await page.getByTestId("registration-submit").click()
+    await expect(page.getByTestId("registration-unknown")).toBeVisible()
+    await page.getByRole("button", { name: "契約の内容を変更" }).click()
+    await page.getByTestId("registration-extraSeats").fill("5")
+    await page.getByTestId("registration-next").click()
+    await page.getByTestId("registration-check").click()
+    await expect(page.getByTestId("registration-registered-changed")).toContainText("送信の後に変えた内容は、登録されていません")
+    await expect(page.getByTestId("reference-unconnected")).toHaveCount(0)
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("contracts.create").length)).toBe(1)
   })
 
   test("a request that never reached the server: confirming shows it was not registered, and the same content is sent again with the same operationId", async ({ page }) => {
@@ -211,7 +234,7 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("registration-heading")).toHaveCount(0)
   })
 
-  test("losing the permission keeps the input hidden; register is refused before sending; the permission coming back restores the input", async ({ page }) => {
+  test("while the permission is re-checked, register is stopped with a reason and nothing is sent; losing it hides the input; it coming back restores the input", async ({ page }) => {
     await open(page)
     await toReview(page)
     // 認可の再確認の間は、登録を止める（理由を示す）
@@ -219,6 +242,9 @@ test.describe("multi-step registration", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.setRolePermissions("rol_hq_member", ["customers.view"]))
     await expect(page.getByTestId("registration-notice")).toContainText("権限を確認しています")
     await expect(page.getByTestId("registration-submit")).toHaveAttribute("aria-disabled", "true")
+    await page.getByTestId("registration-submit").press("Enter")
+    await page.getByTestId("registration-submit").click({ force: true })
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("contracts.create").length)).toBe(0)
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
       c.unhold("access.get")
