@@ -185,6 +185,7 @@ type DashboardDailyCount = { key: string; label: string; fullLabel: string; valu
 /**
  * 日ごとの件数の棒（直近の数日の推移）。系列ごとに色を分け、凡例と数値の表を添える。
  * 集計の途中の日（今日）は、表の状態の列で示す（棒の高さで途中の値を完了した日と同じに見せない）。
+ * 取得し直すたびに値が変わる画面で使うため、棒を伸ばす動きを付けない（更新のたびに動かさない）。
  */
 function DashboardDailyBars({
   title,
@@ -225,7 +226,7 @@ function DashboardDailyBars({
           <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, payload) => (payload?.[0]?.payload as { fullLabel?: string } | undefined)?.fullLabel ?? ""} valueFormatter={(v) => fmt(v)} />} />
           <ChartLegend content={<ChartLegendContent />} />
           {series.map((s) => (
-            <Bar key={s.key} dataKey={s.key} fill={`var(--color-${s.key})`} radius={chartStyles.barRadius} {...chartAnimation} />
+            <Bar key={s.key} dataKey={s.key} fill={`var(--color-${s.key})`} radius={chartStyles.barRadius} isAnimationActive={false} />
           ))}
         </BarChart>
       </ChartContainer>
