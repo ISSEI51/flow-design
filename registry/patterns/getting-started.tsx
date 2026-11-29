@@ -19,9 +19,13 @@ import type { Checklist, ChecklistVisibility } from "@/patterns/onboarding"
 // - 状態を色やアイコンだけで伝えない（「完了」の文字と、支援技術向けの「完了」「未完了」）。
 // - 作業が完了したことを、常に置いた読み上げの領域（role="status"）で伝える。最初の表示とスコープの変更では読み上げない。
 //   フォーカスは動かさない。
+// - disabled の間（表示の状態の保存中、保存の結果が不明で確認中）は、表示の状態の変更（折りたたみ、展開、非表示、閉じる）を
+//   受け付けない。ボタンはフォーカスできるまま無効にし（focusableWhenDisabled）、理由（disabledReason）を説明として関連付ける。
+//   作業の画面への移動は、表示の状態と関係しないため止めない。既定（disabled を渡さない）では、すべて受け付ける。
 //
 // この部品が持たないもの（製品の責務）
-// - 表示の状態の保存（サーバーなど）。非表示にした後の再表示の入口（ヘルプのメニューなど）と、非表示にした後のフォーカスの移動先。
+// - 表示の状態の保存（サーバーなど）と、保存中・結果が不明の判定（disabled に渡す。useInstantSave の pending、unknown など）。
+//   結果が不明な保存の確認の操作。非表示にした後の再表示の入口（ヘルプのメニューなど）と、非表示にした後のフォーカスの移動先。
 // - 作業の画面への移動（onOpenTask で受け取り、製品のルーターで移る）。
 // - 必須の作業が残っている場合の案内（非表示にしても、関係する画面で示す）。
 
@@ -33,6 +37,8 @@ function GettingStartedChecklist<Id extends string>({
   title = "利用開始の準備",
   scopeKey,
   headingLevel = 2,
+  disabled = false,
+  disabledReason,
   className,
   ...props
 }: Omit<React.ComponentProps<"section">, "title" | "children"> & {
@@ -48,10 +54,27 @@ function GettingStartedChecklist<Id extends string>({
   /** 利用者と組織の組み合わせ。変わったら、完了の読み上げの比較をやり直す */
   scopeKey?: string
   headingLevel?: 2 | 3
+  /**
+   * 表示の状態の変更を受け付けない（保存中、保存の結果が不明で確認中）。ボタンはフォーカスできるまま無効にする。
+   * 作業の画面への移動は止めない。既定は false
+   */
+  disabled?: boolean
+  /** disabled の理由（「表示の状態を保存しています」など）。ボタンの説明として関連付け、画面にも示す */
+  disabledReason?: React.ReactNode
 }) {
   const id = React.useId()
   const headingId = `${id}-title`
   const listId = `${id}-list`
+  const reasonId = `${id}-disabled-reason`
+  // 表示の状態を変えるボタンに渡す props。既定（disabled が false）では、何も変えない
+  const visibilityControl = disabled
+    ? { disabled: true, focusableWhenDisabled: true, "aria-describedby": disabledReason ? reasonId : undefined }
+    : {}
+  const reason = disabled && disabledReason && (
+    <p id={reasonId} className="text-caption text-muted-foreground" data-slot="getting-started-disabled-reason">
+      {disabledReason}
+    </p>
+  )
   const Heading = headingLevel === 2 ? "h2" : "h3"
   const { items, doneCount, total, presentation } = checklist
 
@@ -95,17 +118,20 @@ function GettingStartedChecklist<Id extends string>({
         {message}
       </p>
       {presentation === "completed" ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <Heading id={headingId} className="text-heading">
-              {title}が完了しました
-            </Heading>
-            <p className="text-ui text-muted-foreground">{total} 件の作業がすべて完了しています。</p>
+        <>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <Heading id={headingId} className="text-heading">
+                {title}が完了しました
+              </Heading>
+              <p className="text-ui text-muted-foreground">{total} 件の作業がすべて完了しています。</p>
+            </div>
+            <Button variant="ghost" size="sm" {...visibilityControl} onClick={() => onVisibilityChange("hidden")}>
+              閉じる
+            </Button>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => onVisibilityChange("hidden")}>
-            閉じる
-          </Button>
-        </div>
+          {reason}
+        </>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -119,17 +145,19 @@ function GettingStartedChecklist<Id extends string>({
               <Button
                 variant="ghost"
                 size="sm"
+                {...visibilityControl}
                 aria-expanded={expanded}
                 aria-controls={expanded ? listId : undefined}
                 onClick={() => onVisibilityChange(expanded ? "collapsed" : "expanded")}
               >
                 {expanded ? "折りたたむ" : "作業を表示"}
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => onVisibilityChange("hidden")}>
+              <Button variant="ghost" size="sm" {...visibilityControl} onClick={() => onVisibilityChange("hidden")}>
                 非表示にする
               </Button>
             </div>
           </div>
+          {reason}
           <Progress value={total === 0 ? 0 : (doneCount / total) * 100} getAriaValueText={() => `${total} 件中 ${doneCount} 件完了`}>
             <ProgressLabel className="sr-only">{title}の進捗</ProgressLabel>
           </Progress>
