@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { animationsDone } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Data Management：Data List（#/pages-data-list）の検品。
@@ -122,17 +123,22 @@ test.describe("Data List: conditions, URL and pages", () => {
     await expect(rowNames(page).first()).toContainText("緑川")
   })
 
-  test("a visible filter is not repeated as a chip; hidden conditions are chips that can be removed", async ({ page }) => {
+  test("a visible filter is not repeated as a chip; hidden conditions are chips that can be removed", { tag: "@webkit" }, async ({ page }) => {
     await open(page)
     await page.getByTestId("data-list-filter-standing").click()
     await page.getByRole("option", { name: "契約中", exact: true }).click()
     await expect.poll(() => hashOf(page)).toContain("standing=active")
     await expect(page.locator("[data-slot=data-table-applied-filters]")).toHaveCount(0)
+    // Select の一覧の開閉の動きと、外側の Overlay の開閉の動きを重ねない（利用者の操作の順序。
+    // 重なると ResizeObserver の通知の持ち越しが記録される。docs/web/components/overlays.md の「検品で記録している事象」）
+    await expect(page.getByRole("listbox")).toBeHidden()
     await page.getByTestId("data-list-more").click()
+    await animationsDone(page.locator("[data-slot=popover-content]"))
     await page.getByRole("checkbox", { name: "九州・沖縄" }).click()
     // 単一選択（表示する顧客）は Select（Popover の中でも、選んだ後に Popover を閉じない）
     await page.getByTestId("data-list-filter-status").click()
     await page.getByRole("option", { name: "すべて" }).click()
+    await expect(page.getByRole("listbox")).toBeHidden()
     await expect(page.getByTestId("data-list-more-apply")).toBeVisible()
     await page.getByTestId("data-list-more-apply").click()
     await expect.poll(() => hashOf(page)).toContain("status=all")
@@ -172,6 +178,7 @@ test.describe("Data List: conditions, URL and pages", () => {
     await page.getByRole("checkbox", { name: "メールアドレス" }).click()
     await page.getByTestId("data-list-density").click()
     await page.getByRole("option", { name: "狭い" }).click()
+    await expect(page.getByRole("listbox")).toBeHidden()
     await page.keyboard.press("Escape")
     const header = page.locator("[data-slot=data-table] thead")
     await expect(header).not.toContainText("担当者")
@@ -349,7 +356,15 @@ test.describe("Data List: selection and bulk actions", () => {
     const dialog = page.getByRole("alertdialog")
     // 選ぶまで実行できない（既定で「未設定にする」にしない）
     await expect(dialog.getByRole("button", { name: "1件の担当者を変更" })).toHaveAttribute("aria-disabled", "true")
-    await page.getByTestId("data-list-bulk-owner-choice").getByRole("radio", { name: "高橋 健" }).click()
+    // 単一選択は Select。確認の Dialog が開き終わってから開き、一覧が閉じてから実行する（利用者の操作の順序。
+    // 動きが重なると ResizeObserver の通知の持ち越しが記録される。docs/web/components/overlays.md の「検品で記録している事象」）
+    await animationsDone(dialog)
+    await expect(dialog.getByRole("combobox", { name: "新しい担当者" })).toBeVisible()
+    await page.getByTestId("data-list-bulk-owner-choice").click()
+    await page.getByRole("option", { name: "高橋 健" }).click()
+    await expect(page.getByRole("listbox")).toBeHidden()
+    // 選んだ後も確認の Dialog は閉じない
+    await expect(dialog).toBeVisible()
     await dialog.getByRole("button", { name: "1件の担当者を高橋 健に変更" }).click()
     await expect(page.getByText("1件の顧客の担当者の変更が完了しました")).toBeVisible()
     expect((await customer(page, id!))!.ownerId).toBe("usr_takahashi")
@@ -529,5 +544,21 @@ test.describe("Data List: mobile", () => {
     // 一括操作のバーは、選択中だけ画面の下に固定する（選択で表を動かさない）
     await expect(page.getByTestId("data-list-mobile-bar").getByTestId("data-list-bulk-archive")).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  })
+
+  test("a single choice in the drawer is a Select that keeps the drawer open until applied", { tag: "@webkit" }, async ({ page }) => {
+    await open(page)
+    await page.getByTestId("data-list-filters-open").click()
+    const drawer = page.getByTestId("data-list-filters")
+    await animationsDone(drawer)
+    await drawer.getByTestId("data-list-filter-status").click()
+    await page.getByRole("option", { name: "すべて" }).click()
+    await expect(page.getByRole("listbox")).toBeHidden()
+    await expect(drawer).toBeVisible()
+    await expect(drawer.getByTestId("data-list-filter-status")).toContainText("すべて")
+    expect(hashOf(page)).not.toContain("status=")
+    await drawer.getByTestId("data-list-filters-apply").click()
+    await expect(drawer).toHaveCount(0)
+    await expect.poll(() => hashOf(page)).toContain("status=all")
   })
 })

@@ -28,7 +28,6 @@ import { Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, DrawerTi
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Field, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import type { TableDensity } from "@/components/ui/table"
@@ -648,6 +647,7 @@ function DataListBody(props: DataListProps) {
 
   // ---------------------------------------------------------------- 絞り込み
   const ownerFilterOptions: Option[] = [{ value: UNASSIGNED, label: "未設定" }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))]
+  const ownerChoiceItems: Option[] = [{ value: UNASSIGNED, label: "未設定にする" }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))]
   // 常に表示する条件（Select の中に値が見える）は Chip に重ねない。モバイルでは、すべての条件を Drawer にまとめるため、すべてを Chip で示す
   // 契約を閲覧できない利用者は、契約の状態の Select を表示しないため、URL などで受け取った条件を Chip で示す（原因の条件を隠さない）
   const hiddenKeys: (keyof CustomerFilters)[] = mobile || !contractsVisible ? ["standing", "ownerIds", "regions", "planIds", "status"].filter((k) => mobile || k !== "ownerIds") as (keyof CustomerFilters)[] : ["regions", "planIds", "status"]
@@ -1201,21 +1201,25 @@ function DataListBody(props: DataListProps) {
         }}
       >
         {confirm === "assign-owner" && (
-          // 例外として Radio を使う。単一選択は Select を優先する規則（components/forms.md）だが、Alert Dialog の中の Select で
-          // 選ぶと、Chromium で ResizeObserver のループのエラーが断続的に起きる（Components の事象。Integration Review で扱う）。
-          // Components が直ったら Select に戻す（docs/web/pages/data-management.md の「独自に判断した事項」）
+          // 単一選択は Select にそろえる（components/forms.md「単一選択は Select を優先する」）
           <Field>
-            <FieldSet>
-              <FieldLegend variant="label">新しい担当者</FieldLegend>
-              <RadioGroup value={ownerChoice === undefined ? null : (ownerChoice ?? UNASSIGNED)} onValueChange={(v) => setOwnerChoice(v === UNASSIGNED || v == null ? null : String(v))} className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2" data-testid="data-list-bulk-owner-choice">
-                {[{ value: UNASSIGNED, label: "未設定にする" }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))].map((o) => (
-                  <FieldItem key={o.value}>
-                    <RadioGroupItem value={o.value} />
-                    <FieldLabel className="font-normal">{o.label}</FieldLabel>
-                  </FieldItem>
+            <FieldLabel>新しい担当者</FieldLabel>
+            <Select
+              items={ownerChoiceItems}
+              value={ownerChoice === undefined ? null : (ownerChoice ?? UNASSIGNED)}
+              onValueChange={(v) => setOwnerChoice(v == null ? undefined : v === UNASSIGNED ? null : String(v))}
+            >
+              <SelectTrigger className="w-full" data-testid="data-list-bulk-owner-choice">
+                <SelectValue placeholder="担当者を選ぶ" />
+              </SelectTrigger>
+              <SelectContent>
+                {ownerChoiceItems.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
                 ))}
-              </RadioGroup>
-            </FieldSet>
+              </SelectContent>
+            </Select>
           </Field>
         )}
         {bulkTarget?.kind === "ids" && (
