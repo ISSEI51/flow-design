@@ -50,6 +50,8 @@ const counts = (page: Page, workspaceId: string) =>
 
 /** 要素にフォーカスを移し、キーで押す（ポインターの位置に依存しない） */
 async function activate(page: Page, target: Locator, key = "Enter") {
+  // 無効（処理中を含む）の間に押したキーは捨てられる。有効になるまで待ってから押す（click の操作の前の確認と同じ）
+  await expect(target).toBeEnabled()
   await target.focus()
   await expect(target).toBeFocused()
   await page.keyboard.press(key)
@@ -356,8 +358,8 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
 
   test("a job outside the newest 50 is checked from the issues, added to the list, and updated on every check", async ({ page }) => {
     await open(page)
-    // この検品は、ポインターではなくキーボードで操作する（処理を 50 件作った後の長い画面で、WebKit の座標が NaN のポインターの
-    // イベントの間に、押す位置の要素の判定が失敗したことがある。環境の事象で、製品の動作ではない）
+    // この検品は、ポインターではなくキーボードで操作する（処理を 50 件作った後の長い画面で、WebKit で押す位置の要素の判定が
+    // 失敗したことがある。座標が NaN のポインターのイベントと同時だったため、環境の事象と推定している。再現はしていない）
     // 新しい処理を 50 件作り、結果が不明の job_0005 を、一覧（新しい順の 50 件）の外に出す
     await page.evaluate(async () => {
       const r = window.__fdReference!
@@ -383,8 +385,12 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(item).toHaveAttribute("data-state", "cancelled")
     await expect(issue).toHaveCount(0)
     // 一覧の外の処理の取得が 1 件失敗しても、一覧の全体の更新を失敗にしない
+    const failedGets = () => page.evaluate(() => window.__fdReference!.control.requests("jobs.get").length)
+    const before = await failedGets()
     await page.evaluate(() => window.__fdReference!.control.failNext("jobs.get", "unavailable", 1))
     await activate(page, page.getByTestId("ops-refresh"))
+    // 一覧の外の処理の取得の要求が、実際に送られた（失敗を起こす設定が使われた）
+    await expect.poll(failedGets).toBeGreaterThan(before)
     await expect(page.getByTestId("ops-jobs")).not.toHaveAttribute("aria-busy", "true")
     await expect(page.getByTestId("ops-jobs").getByRole("alert")).toHaveCount(0)
     await expect(item).toHaveAttribute("data-state", "cancelled")

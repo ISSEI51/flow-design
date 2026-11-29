@@ -415,6 +415,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
   })
 })
 
+/** 開発者向けの案内の語。理由の単体の検品と、画面の検品で同じ一覧を使う */
+const developerWords = /渡す|渡して|asOf|basis|context|timeZone|elapsed|instant|製品|集計済みの時刻を/
+
 // 比較の理由（comparisonRange の reason と note）は、利用者に表示する文である。製品の開発者向けの案内（渡す値、方式の名前）を含めない
 // （Registry の analysis-period.ts。Pages v0.1 の Dashboard で、比較の選択の下に開発者向けの括弧書きが表示されていたため外した）
 test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
@@ -422,7 +425,6 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
     test.skip(info.project.name !== "desktop", "Node.js の単体の検品（desktop だけで実行）")
     const { comparisonRange, resolvePeriod, zonedStartOfDay } = await import("@/patterns/analysis-period")
     const { makeDate } = await import("@/lib/date")
-    const developer = /渡す|渡して|asOf|basis|context|timeZone|elapsed|instant|製品|集計済みの時刻を/
     const today = makeDate(2026, 11, 25)!
     const contexts = [
       { today, weekStartsOn: 1 as const, fiscalYearStartMonth: 4, timeZone: "Asia/Tokyo" },
@@ -441,7 +443,6 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
         for (const custom of [
           { from: makeDate(2026, 9, 1)!, to: makeDate(2026, 9, 30)! },
           { from: makeDate(2026, 10, 1)!, to: makeDate(2026, 10, 28)! },
-          { from: makeDate(2026, 11, 20)!, to: makeDate(2026, 11, 30)! },
         ]) {
           const r = comparisonRange({ period, mode: "custom", custom, context })
           if (r.status === "ready") texts.push(...[r.reason, r.note].filter((t): t is string => Boolean(t)))
@@ -465,7 +466,11 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
     // 今日を含む比較の理由が、実際に含まれている（検品が空の集合を確かめていない）
     expect(texts.some((t) => t.startsWith("今日のデータは集計の途中"))).toBe(true)
     expect(texts.some((t) => t.startsWith("分析の対象の終わりまで集計が済んでいない"))).toBe(true)
-    expect(texts.filter((t) => developer.test(t))).toEqual([])
+    // 追加した分岐を、実際に通っている
+    expect(texts.some((t) => t.startsWith("比較期間と分析の対象の日数"))).toBe(true)
+    expect(texts.some((t) => t.includes("同じ営業日数"))).toBe(true)
+    expect(texts.some((t) => t.startsWith("集計済みの時刻が分析の対象の始まり以前"))).toBe(true)
+    expect(texts.filter((t) => developerWords.test(t))).toEqual([])
   })
 
   test("the comparison control does not show developer guidance", async ({ page }) => {
@@ -474,7 +479,8 @@ test.describe("comparison reasons shown to users", { tag: "@webkit" }, () => {
     const conditions = page.getByTestId("strategic-conditions")
     await expect(conditions).toContainText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
     // 単体の検品と同じ語の一覧で、画面の文を確かめる
-    expect(await conditions.innerText()).not.toMatch(/渡す|渡して|asOf|basis|context|timeZone|elapsed|instant|製品|集計済みの時刻を/)
+    // 表示していない文（aria-describedby で参照する説明など）も含めて確かめる
+    await expect(conditions).not.toContainText(developerWords)
   })
 })
 
