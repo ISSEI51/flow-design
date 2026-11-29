@@ -139,7 +139,10 @@ export type MemberManagementProps<P extends string = string, F extends string = 
   /** 日付の表示に使うタイムゾーン（組織のタイムゾーン） */
   timeZone: string
   catalog: PermissionCatalog<P>
-  /** 選べるロール。ready でない間は、ロールの絞り込みと変更を示さない */
+  /**
+   * 組織のロール（付与できないロールを含めて、すべて渡す。付与できるかは canAssign で示す）。所有者のロール（isOwner）は、
+   * 一括の操作の対象から所有者を除く判断にも使う。ready でない間は、ロールの絞り込みと変更を示さない
+   */
   roles: { status: "loading" | "ready" | "unavailable" | "error"; items: readonly MemberRoleOption<P, R>[] }
   fetchMembers: (query: MemberQuery<R>, context: { signal: AbortSignal }) => Promise<MemberPage<R>>
   fetchImpact: (memberId: string, context: { signal: AbortSignal }) => Promise<MemberImpact>
@@ -385,6 +388,14 @@ function MemberList<P extends string, F extends string, R extends string>({
   const selectableIds = rows.filter(bulkSelectable).map((r) => r.id)
   const selectionKey = JSON.stringify([q.search, q.filters])
   const selection = useBulkSelection({ queryKey: selectionKey, query: memberQuery, scopeKey, visibleIds: bulkEnabled ? selectableIds : [], total })
+  // 選んだ後に所有者になった人（一覧の取得し直しで分かった人）は、選択から外す
+  const ownerIds = rows.filter((r) => r.kind === "member" && ownerRoleIds.has(r.roleId)).map((r) => r.id)
+  const selectedOwners = ownerIds.filter((id) => selection.selectedIds.includes(id))
+  React.useEffect(() => {
+    if (selectedOwners.length === 0) return
+    const drop = new Set(selectedOwners)
+    selection.onRowSelectionChange((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !drop.has(id))))
+  }, [selectedOwners.join(",")]) // eslint-disable-line react-hooks/exhaustive-deps
   const action = useBulkAction<MemberQuery<R>, { roleId: R; roleName: string }>({
     scopeKey,
     run: (target, context) => {
@@ -746,15 +757,16 @@ function MemberList<P extends string, F extends string, R extends string>({
                 const a = assignable(r)
                 // 所有者のロールは、一括では付与しない（1 人ずつ変更する。必要な場合は再認証を求める）
                 const owner = r.isOwner
+                const reason = !a.allowed ? a.reason : owner ? "1 人ずつ変更してください" : null
                 return (
                   <DropdownMenuItem
                     key={r.id}
-                    disabled={!a.allowed || owner}
+                    disabled={reason !== null}
                     onClick={() => setBulkRole({ snapshot: operations.capture(), role: r })}
                     data-testid={`${idPrefix}-bulk-role-${r.id}`}
                   >
                     {r.name}
-                    {owner && <span className="text-caption text-muted-foreground">（1 人ずつ変更してください）</span>}
+                    {reason && <span className="text-caption text-muted-foreground">（{reason}）</span>}
                   </DropdownMenuItem>
                 )
               })}
@@ -1036,9 +1048,14 @@ function MemberList<P extends string, F extends string, R extends string>({
         title={bulkPending ? `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
         confirmLabel={bulkPending ? `${selection.count ?? 0}人のロールを変更` : ""}
         targetKey={bulkTargetKey}
-        blockedReason={manageReason ?? undefined}
+        blockedReason={
+          manageReason ??
+          (selectedOwners.length > 0 ? `所有者（${selectedOwners.map(labelOf).join("、")}）は、一括では変更しません。1 人ずつ変更してください` : undefined)
+        }
         onConfirm={() => {
           if (!bulkPending || !allowedNow()) return { error: "最新の権限では、この操作はできません。" }
+          // 実行の直前にも、表示中の一覧で所有者が対象に含まれていないかを確かめる（選んだ後に所有者になった人）
+          if (selectedOwners.length > 0) return { error: "所有者は、一括では変更しません。1 人ずつ変更してください。" }
           void action.start("ロールの変更", selection.snapshot(), { roleId: bulkPending.id, roleName: bulkPending.name })
         }}
         data-testid={`${idPrefix}-bulk-confirm`}

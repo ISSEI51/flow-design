@@ -297,7 +297,7 @@ test.describe("member management", () => {
     await expect(row(page, "高橋 健")).toContainText("閲覧者")
   })
 
-  test("owners and the owner role are excluded from bulk changes and handled one by one", async ({ page }) => {
+  test("owners and the owner role are excluded from bulk changes", async ({ page }) => {
     await open(page)
     await switchUser(page, "usr_suzuki")
     await expect(row(page, "鈴木 一郎")).toContainText("（自分）")
@@ -321,6 +321,39 @@ test.describe("member management", () => {
     })
     expect(codes).toEqual(["reauthentication-required"])
     expect((await data(page)).members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")?.roleId).toBe("rol_hq_member")
+  })
+
+  test("a member who becomes an owner after being selected is removed from the bulk selection", async ({ page }) => {
+    await open(page)
+    await row(page, "高橋 健").getByRole("checkbox").check()
+    await row(page, "田中 美咲").getByRole("checkbox").check()
+    // 選んだ後に、ほかの所有者が高橋 健を所有者にした（一覧は知らせで取得し直す）
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_owner"))
+    await expect(row(page, "高橋 健")).toContainText("所有者")
+    await expect(row(page, "高橋 健").getByRole("checkbox")).not.toBeChecked()
+    await expect(row(page, "田中 美咲").getByRole("checkbox")).toBeChecked()
+    await page.getByTestId("members-bulk-role").click()
+    await page.getByTestId("members-bulk-role-rol_hq_member").click()
+    await expect(page.getByTestId("members-bulk-confirm").getByTestId("members-bulk-targets")).not.toContainText("高橋 健")
+  })
+
+  test("demoting an owner one by one asks for re-authentication", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.setMemberRole("ws_hq", "usr_takahashi", "rol_hq_owner")
+      c.clearRecentAuthentication()
+    })
+    await expect(row(page, "高橋 健")).toContainText("所有者")
+    const dialog = await openRoleDialog(page, "高橋 健")
+    await dialog.getByTestId("members-role-option-rol_hq_member").click()
+    await dialog.getByTestId("members-role-submit").click()
+    const reauth = page.getByTestId("members-reauth")
+    await expect(reauth).toBeVisible()
+    const password = await page.evaluate(() => window.__fdReference!.demo.password)
+    await reauth.getByTestId("members-reauth-input").fill(password)
+    await reauth.getByTestId("members-reauth-submit").click()
+    await expect(row(page, "高橋 健")).toContainText("メンバー")
   })
 
   test("A → B → A shows only the current organization and closes toasts from the previous one", async ({ page }) => {
