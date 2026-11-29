@@ -143,6 +143,34 @@ test.describe("Record Detail", () => {
     await expect(page.getByTestId("record-detail-contract-table")).toBeVisible()
   })
 
+  test("a temporary failure keeps the detail with the time it was fetched; activity fails alone on first load and on more", async ({ page }) => {
+    await open(page, "#/pages-record-detail?route=data.detail&customerId=cus_0002")
+    await expect(page.getByTestId("record-detail-activity-list")).toBeVisible()
+    const name = (await page.getByTestId("record-detail-title").textContent())!
+    // 通信の一時的な失敗：前の内容と取得した時刻を示し、画面の全体をエラーに置き換えない
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.get", "unavailable"))
+    await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { note: "一時的な失敗" }))
+    await expect(page.getByText("最新の情報を取得できませんでした")).toBeVisible()
+    await expect(page.getByTestId("record-detail-title")).toHaveText(name)
+    await expect(page.getByTestId("record-detail-basics")).toBeVisible()
+    // 「さらに表示」の失敗：取得できた分を残し、領域の中に理由と再試行を示す
+    const items = await page.getByTestId("record-detail-activity-item").count()
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.activity", "unavailable"))
+    const more = page.getByTestId("record-detail-activity-more")
+    if (await more.count()) {
+      await more.click()
+      await expect(page.getByTestId("record-detail-activity-more-error")).toBeVisible()
+      await expect(page.getByTestId("record-detail-activity-item")).toHaveCount(items)
+    }
+    // 初回の取得で業務の履歴だけが失敗する：ほかのセクションは表示する
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.activity", "unavailable"))
+    await page.getByTestId("record-detail-breadcrumb").getByRole("link", { name: "顧客" }).click()
+    await page.locator("[data-slot=data-table-row-trigger]").nth(3).click()
+    await page.getByTestId("data-list-sheet-open").click()
+    await expect(page.getByTestId("record-detail-activity-error")).toBeVisible()
+    await expect(page.getByTestId("record-detail-basics")).toBeVisible()
+  })
+
   test("a customer deleted elsewhere shows not found, without its name", async ({ page }) => {
     await open(page, "#/pages-record-detail?route=data.detail&customerId=cus_0002")
     await expect(page.getByTestId("record-detail-title")).not.toHaveText("顧客の詳細")

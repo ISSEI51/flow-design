@@ -83,6 +83,11 @@ export type RecordDetailProps = AccessInput & {
   onDeleted: () => void
   refreshKey?: number
   timeZone?: string
+  /**
+   * 取得し直しの失敗のうち、前の内容を表示し続けてはいけないもの（権限の喪失、見つからない、認証の失効など、サーバーが処理せずに拒否した失敗）。
+   * true を返すと前の内容を捨てる。それ以外（通信の一時的な失敗）は、前の内容と取得した時刻を示したまま、再試行を置く。省略すると捨てない
+   */
+  discardOnError?: (error: unknown) => boolean
 }
 
 const ACTIVITY_PAGE = 5
@@ -109,7 +114,7 @@ function RecordDetailBody(props: RecordDetailProps) {
     // 同じ顧客の取得し直し（保存の後、ほかの人の変更の後）は、前の内容を残す。別の顧客の内容は残さない
     keepPreviousData: (previousKey, nextKey) => previousKey === nextKey,
     // 権限を失った、見つからなくなった場合は、前の内容を表示しない
-    discardOnError: () => true,
+    discardOnError: (error) => props.discardOnError?.(error) === true,
     fetcher: (id, { signal }) => fetchDetail(id, { signal }),
   })
   const [activityPages, setActivityPages] = React.useState(1)
@@ -425,7 +430,8 @@ function RecordDetailBody(props: RecordDetailProps) {
         </AlertDialogContent>
       </AlertDialog>
       <ConfirmActionDialog
-        open={deleteOpen && record !== null && impact.data?.canDelete !== false}
+        // 影響を確かめ終えてから開く（契約のある顧客に、破壊的な確認を一瞬でも示さない。取得の失敗は、理由を示して実行を止める）
+        open={deleteOpen && record !== null && (impact.data?.canDelete === true || impact.status === "error")}
         onOpenChange={setDeleteOpen}
         variant="destructive"
         title="この顧客を削除しますか？"
@@ -453,7 +459,8 @@ function RecordDetailBody(props: RecordDetailProps) {
             setDeleteUnknown(true)
             return
           }
-          toast({ variant: "success", title: `${record.name}を削除しました` })
+          // 認可を確かめ直している間は、通知に顧客の名前を入れない
+          toast({ variant: "success", title: viewAccessOf(props.access.latest(), props.permissions) === "allowed" ? `${record.name}を削除しました` : "顧客を削除しました" })
           onDeleted()
         }}
       />
@@ -533,6 +540,8 @@ function Activity({
 }) {
   // 業務の履歴だけの失敗は、この領域だけで示す（詳細のほかの情報は表示したまま）
   if (state.status === "error" && !state.data) return <DataRegionError title="業務の履歴を取得できませんでした" onRetry={onRetry} data-testid="record-detail-activity-error" />
+  // 「さらに表示」の取得の失敗：取得できた分を残し、この領域に理由と再試行を示す
+  const moreFailed = state.status === "error" && state.data !== undefined
   if (!state.data) return <FactsSkeleton count={2} />
   const { items, hasMore } = state.data
   if (items.length === 0) return <p className="text-ui text-muted-foreground">業務の履歴はありません。</p>
@@ -544,7 +553,8 @@ function Activity({
         ))}
       </ol>
       {state.refreshFailed && <p className="text-ui text-muted-foreground">最新の履歴を取得できませんでした。前回取得した履歴を表示しています。</p>}
-      {hasMore && (
+      {moreFailed && <DataRegionError variant="warning" title="続きの業務の履歴を取得できませんでした" onRetry={onRetry} data-testid="record-detail-activity-more-error" />}
+      {hasMore && !moreFailed && (
         <div>
           <Button variant="secondary" size="sm" onClick={onMore} loading={state.status === "refreshing"} data-testid="record-detail-activity-more">
             さらに表示

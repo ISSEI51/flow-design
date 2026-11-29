@@ -11,6 +11,7 @@ import { ReferencePreview, type ReferenceRouteRenderers } from "../../adapter"
 import {
   archiveCustomer,
   describeError,
+  discardOnDefiniteFailure,
   listLink,
   LIST_RECORD,
   markOpenedFromList,
@@ -171,6 +172,7 @@ function RecordDetailScreen({ params, backend, router, scope }: Screen<"data.det
       onDeleted={() => (fromList ? router.back(list) : router.navigate(list, { replace: true }))}
       refreshKey={c.refreshKey}
       timeZone={timeZone}
+      discardOnError={discardOnDefiniteFailure}
     />
   )
 }
@@ -238,6 +240,7 @@ function RecordEditScreen({ params, backend, router, scope }: Screen<"data.edit"
       onSaved={() => router.back(detail)}
       onCancel={() => router.back(detail)}
       refreshKey={c.refreshKey}
+      discardOnError={discardOnDefiniteFailure}
     />
   )
 }

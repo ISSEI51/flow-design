@@ -101,6 +101,8 @@ export function useOwnerOptions(backend: ReferenceBackend, c: Connected): { opti
 }
 
 /** 取得の失敗の理由（サーバーが処理せずに拒否した場合だけ、その文を示す） */
+/** 前の内容を捨てる取得の失敗：サーバーが処理せずに拒否した（権限、認証、見つからない）。通信の一時的な失敗は、前の内容を残す */
+export const discardOnDefiniteFailure = (error: unknown) => error instanceof ReferenceRequestError && error.outcome === "failed"
 export const describeError = (error: unknown) => (error instanceof ReferenceRequestError && error.outcome === "failed" ? error.message : null)
 
 // ---------------------------------------------------------------- 値の変換

@@ -224,6 +224,26 @@ test.describe("Record Edit", () => {
     await disabled(page, "record-edit")
   })
 
+  test("a failed reload of the latest values does not stay loading; the conflict fits a 320px screen", async ({ page }, info) => {
+    test.skip(info.project.name.includes("mobile"), "幅を 320px に変えて確かめる（デスクトップの project）")
+    await page.setViewportSize({ width: 320, height: 800 })
+    await open(page, EDIT)
+    await ready(page)
+    await page.locator("#record-edit-note").fill("読み込みの失敗")
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.update", "conflict"))
+    await submit(page, "record-edit").click()
+    await expect(page.getByTestId("record-edit-conflict")).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.get", "unavailable"))
+    await page.getByTestId("record-edit-load-latest").click()
+    await expect(page.getByTestId("record-edit-load-latest-failed")).toBeVisible()
+    await expect(page.getByTestId("record-edit-load-latest")).not.toHaveAttribute("aria-busy", "true")
+    await page.getByTestId("record-edit-load-latest").click()
+    await expect(page.getByTestId("record-edit-use-theirs")).toBeVisible()
+    await expect(page.locator("#record-edit-note")).toHaveValue("読み込みの失敗")
+    // 320px でも、競合の表示と操作が画面の外へはみ出さない
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  })
+
   test("an unknown save is checked before saving again", async ({ page }) => {
     await open(page, EDIT)
     await ready(page)

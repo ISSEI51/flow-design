@@ -58,7 +58,8 @@ export type RecordEditProps = AccessInput & {
   confirmUnknown: () => Promise<UnknownResolution<CustomerRecord>>
   /**
    * 競合の解決の方法。overwrite：製品が版を照合して保存できる（入力した内容で、新しい版に保存し直せる）。
-   * none：解決の方法を置かず、保存されている内容を読み込むことだけを示す
+   * none：入力した内容を残す方法を置かない（保存されている内容にすることだけを置く）。変更が重なっていない場合は、
+   * どちらでも「ほかの人の変更と合わせる」を置く（利用者が変えた項目だけを入力した値にし、新しい版で保存する）
    */
   conflictResolution?: "overwrite" | "none"
   /** 一覧と詳細へのリンク（移動の階層。詳細の名前は、閲覧を確かめた後に顧客の名前にする） */
@@ -68,6 +69,8 @@ export type RecordEditProps = AccessInput & {
   onCancel: () => void
   /** 業務データの変更の知らせ。変わると取得し直し、ほかの人の変更を検出する */
   refreshKey?: number
+  /** 取得し直しの失敗のうち、前の内容を捨てるもの（Record Detail の discardOnError と同じ）。省略すると捨てない */
+  discardOnError?: (error: unknown) => boolean
 }
 
 /** 組織、利用者、顧客ごとに作り直す（前のスコープや前の顧客の内容を、表示も送信もしない） */
@@ -84,7 +87,7 @@ function RecordEditBody(props: RecordEditProps) {
     scopeKey: dataScopeKey,
     enabled: viewing,
     keepPreviousData: (previousKey, nextKey) => previousKey === nextKey,
-    discardOnError: () => true,
+    discardOnError: (error) => props.discardOnError?.(error) === true,
     fetcher: (id, { signal }) => fetchDetail(id, { signal }),
   })
   const reload = detail.reload
@@ -142,7 +145,7 @@ function RecordEditBody(props: RecordEditProps) {
         <DataRegionError title="顧客の情報を取得できませんでした" onRetry={reload} data-testid="record-edit-error" />
       ) : first ? (
         // 閲覧の権限を失った場合だけ作り直す（入力を表示しない）。認可の再確認や、編集の権限の変更では作り直さない
-        <EditForm key={`${scopeKey}:${first.id}`} {...props} record={first} latest={viewing ? latest : null} hidden={!viewing} reloadLatest={reload} />
+        <EditForm key={`${scopeKey}:${first.id}`} {...props} record={first} latest={viewing ? latest : null} hidden={!viewing} reloadLatest={reload} latestFailed={viewing && (detail.status === "error" || detail.refreshFailed)} />
       ) : viewAccess === "pending" ? (
         <AccessPending status={props.access.status} />
       ) : (
@@ -171,8 +174,8 @@ const fieldKeys: (keyof CustomerValues)[] = ["name", "region", "ownerId", "conta
 const fieldLabels: Record<keyof CustomerValues, string> = { name: "会社名", region: "地域", ownerId: "担当者", contactName: "連絡先の氏名", email: "メールアドレス", phone: "電話番号", note: "メモ" }
 const same = (a: unknown, b: unknown) => String(a ?? "").trim() === String(b ?? "").trim()
 
-function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: CustomerRecord | null; hidden: boolean; reloadLatest: () => void }) {
-  const { scopeKey, record, latest, hidden, reloadLatest, regionOptions, ownerOptions, ownerOptionsFailed, checkName, suggestRegion, save: saveRecord, confirmUnknown, conflictResolution = "none", onSaved, onCancel } = props
+function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: CustomerRecord | null; hidden: boolean; reloadLatest: () => void; latestFailed: boolean }) {
+  const { scopeKey, record, latest, hidden, reloadLatest, latestFailed, regionOptions, ownerOptions, ownerOptionsFailed, checkName, suggestRegion, save: saveRecord, confirmUnknown, conflictResolution = "none", onSaved, onCancel } = props
   const { toast } = useToast()
   const edit = permitOf(props, "edit")
   const fields = React.useMemo(() => customerFormFields(checkName), [checkName])
@@ -208,6 +211,10 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
   }, [latest?.version])
   // 競合の応答に、保存されている内容がなかった：利用者が「最新の内容を読み込む」を押した後に取得した内容で示す
   const [awaiting, setAwaiting] = React.useState(false)
+  // 読み込みに失敗した：読み込み中のまま止めず、理由を示してもう一度読み込めるようにする
+  React.useEffect(() => {
+    if (awaiting && latestFailed) setAwaiting(false)
+  }, [awaiting, latestFailed])
   React.useEffect(() => {
     if (!awaiting || !latest) return
     setAwaiting(false)
@@ -373,7 +380,13 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
               ))}
             </dl>
           )}
-          <AlertAction className="flex flex-wrap gap-2">
+          {!conflict.current && latestFailed && !awaiting && (
+            <p className="col-span-full text-ui text-destructive" data-testid="record-edit-load-latest-failed">
+              最新の内容を読み込めませんでした。時間をおいて、もう一度読み込んでください。
+            </p>
+          )}
+          {/* 狭い画面でも、ボタンを枠の外に出さない（全幅で縦に並べ、文字を折り返す） */}
+          <AlertAction className="col-span-full flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center [&_button]:h-auto [&_button]:min-h-8 [&_button]:whitespace-normal">
             {!conflict.current && (
               <Button
                 type="button"
@@ -396,7 +409,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
             )}
             {conflict.current && (
               <Button type="button" size="sm" variant="secondary" onClick={useTheirs} data-testid="record-edit-use-theirs">
-                入力を破棄して、保存されている内容にする
+                保存されている内容にする（入力を破棄）
               </Button>
             )}
           </AlertAction>
