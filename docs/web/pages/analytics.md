@@ -219,7 +219,7 @@ Low 5 件はすべて修正した：検索の待ち時間の検品で時計を�
 | 時間別の集計 | 提供していない（共通の契約 16 章） |
 | 実機、スクリーンリーダー、実際のルーター | 未検証（公開前、Registry & Gallery で確かめる） |
 | 狭い画面の絞り込み | Popover のまま（search-and-filter.md は、モバイルでは Sheet か Drawer を求める）。Popover を開いた状態の幅 320px の表示は、確かめていない。Sheet への切り替えは、Integration Review（08）で横断して判断する |
-| Registry の文言（報告済み） | `comparisonRange` の理由の文「（集計済みの時刻を渡すと、同じ経過時間で比べられます）」は、開発者向けの文で、`ComparisonSelect` が画面に示す。Analytics の画面は自分の文で理由を示す。`ComparisonSelect` の文は、Dashboard（PR #10）の共通の変更で直す（Orchestrator の連絡。Analytics では変更しない） |
+| Registry の文言（解消済み） | `comparisonRange` の理由の文にあった開発者向けの案内「（集計済みの時刻を渡すと、同じ経過時間で比べられます）」は、Dashboard（PR #10）の共通の変更で削除され、main（649a529）に入った。取り込みの後、自グループの検品をやり直した。Analytics の画面は、引き続き自分の文で理由を示す |
 | Registry の余白（報告） | `AnalysisRegion` は、更新中の表示の場所を見出しの右に常に確保するため、狭い画面で、領域の操作の位置がずれ、操作のない領域の見出しの下に 1 行の空白ができる（Orchestrator に報告） |
 | 夏時間 | 模擬の組織は日本時間で、夏時間がない。夏時間の区間は Registry（Data Analysis）の検品で確かめている |
 | 認可の再確認の間の、Overview の領域の中のフォーカス | 再確認の間は、保護された値を表示しないため、各領域の内容（内訳の棒のボタン、明細のリンク）を外す。その中にフォーカスがあった場合、フォーカスは失われる（Drill-down の検索欄と Sheet は、外さないようにした）。値を表示せずに要素を残す方法は、Registry の `AnalysisRegion`（読み込み中は内容を描かない）の変更が必要で、Integration Review（08）で判断する |
