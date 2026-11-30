@@ -344,7 +344,7 @@ API の変更は、追加した API（既存の呼び出しには影響しない
 | Vite のキャッシュ | 検品の開発サーバーは `node_modules/.vite-test`（手動の `preview:dev` と分ける）。SSR の検品は spec と project ごとに `node_modules/.vite-ssr/<spec>-<project>`。ブラウザ向けの依存の最適化をしない（約 710MB から約 8MB）。名前は固定で、実行のたびに増えない | SSR の検品 120 件 |
 | Node.js | 26.10.0（Homebrew）は LTS ではない（`process.release.lts` がない）。公式の 26.13.1（LTS「Lithium」、2026-11-10）を nodejs.org から取得し、SHA-256 を確かめて使った。正式な固定は Registry & Gallery で決める | 14 章 |
 | 時間に依存する検品 | Deferred の応答、要求の回数、`expect.poll`、`page.clock`、動きの完了、フォーカスの条件を使う。固定の時間の延長はしていない | Review C |
-| WebKit のポインターの入力（2026-11-30 に追加） | macOS の Mission Control の表示中と、Space を切り替える動きの間、Playwright の WebKit はマウスの入力を正しく受け取らない（WebKit の座標が NaN のイベントの発生元）。入力が届いたことを確かめ、届くまでやり直す（`preview/tests/pointer-guard.ts`）。`full-pair.sh` は、開始と終了の時刻を `window-server.log` に残す | [検品の安定化](../pages/verification-stability.md) |
+| WebKit のポインターの入力（2026-11-30 に追加） | macOS の Mission Control の表示中と、Space を切り替える動きの間、Playwright の WebKit はマウスの入力を正しく受け取らない（WebKit の座標が NaN のイベントの発生元）。入力が届くことを確かめ、届くまで待つ（`preview/tests/pointer-guard.ts`）。待った操作の件数は、`summary.jsonl` の `pointerGuard` に残る（判定には使わない） | [検品の安定化](../pages/verification-stability.md) |
 
 ## 13. 独立したレビュー
 
