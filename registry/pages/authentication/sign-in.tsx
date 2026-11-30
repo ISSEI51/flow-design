@@ -27,6 +27,7 @@ import {
   SignedInNotice,
   useAuthRequest,
   useBlurAnnouncer,
+  useFocusAfterCommit,
   useSecondsUntil,
 } from "./auth-page-parts"
 
@@ -442,6 +443,7 @@ function MfaStep({
   // 照合と再送信は、同時に実行しない（再送信で世代が進むと、照合の成功の応答を捨ててしまうため）
   const { run, isPending, anyPending } = useAuthRequest(`${challenge.id}:${issue}`)
   const codeRef = React.useRef<HTMLInputElement>(null)
+  const focusAfterCommit = useFocusAfterCommit()
   const format = mfaCode.format ?? "numeric"
 
   const descriptionId = `${testId}-description`
@@ -547,7 +549,7 @@ function MfaStep({
           setResendAt(null)
           setCodeExpired(false)
           setStatusText("確認コードを送信しました。")
-          requestAnimationFrame(() => focusIfIdle(codeRef.current, pressed))
+          focusAfterCommit(() => focusIfIdle(codeRef.current, pressed))
         } else if (outcome.status === "too-soon") {
           setResendAt(outcome.retryAt)
           setStatusText("")

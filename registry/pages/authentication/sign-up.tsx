@@ -31,6 +31,7 @@ import {
   useLatest,
   useAuthRequest,
   useBlurAnnouncer,
+  useFocusAfterCommit,
   useSecondsUntil,
 } from "./auth-page-parts"
 
@@ -522,6 +523,7 @@ function VerifyStep({
   // 照合と再送信は、同時に実行しない（再送信で世代が進むと、照合の成功の応答を捨ててしまうため）
   const { run, isPending, anyPending } = useAuthRequest(`verify:${email}:${issue}`)
   const codeRef = React.useRef<HTMLInputElement>(null)
+  const focusAfterCommit = useFocusAfterCommit()
   const format = verificationCode.format ?? "numeric"
   // 有効期限の長さ（送信した時点からの分）。送信の時刻がわからない場合（ログインの画面から戻った）は示さない
   const validMinutes = expiresAt !== null && sentAt !== null ? Math.round((expiresAt - sentAt) / 60_000) : null
@@ -588,7 +590,7 @@ function VerifyStep({
           setError(null)
           setResendAt(null)
           setStatusText("新しい確認コードを送信しました。前のコードは使えません。")
-          requestAnimationFrame(() => focusIfIdle(codeRef.current, pressed))
+          focusAfterCommit(() => focusIfIdle(codeRef.current, pressed))
         } else if (outcome.status === "too-soon") {
           setResendAt(outcome.retryAt)
         } else if (outcome.status === "expired") {
@@ -718,6 +720,7 @@ function AcceptInvitation({
     if (state.kind === "rejected") focusIfIdle(continueRef.current ?? signOutRef.current)
   }, [state])
   const { run, isPending, anyPending } = useAuthRequest(`accept-invitation:${account.email}`)
+  const focusAfterCommit = useFocusAfterCommit()
   const matches = account.email.trim().toLowerCase() === invitation.email.trim().toLowerCase()
 
   const accept = () => {
@@ -747,7 +750,7 @@ function AcceptInvitation({
           setState({ kind: "not-applied", n: next() })
           announce("参加の処理は届いていませんでした。もう一度参加できます。")
           // 押した「参加できたかを確認」は消える。次の操作（参加する）へ移す
-          requestAnimationFrame(() => focusIfIdle(submitRef.current, pressed))
+          focusAfterCommit(() => focusIfIdle(submitRef.current, pressed))
         }
         else setState({ kind: "rejected", reason: result.reason, n: next() })
       },

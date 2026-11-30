@@ -131,6 +131,26 @@ export function focusIfIdle(target: HTMLElement | null, pressed: Element | null 
   if (!active || active === document.body || active === pressed || !active.isConnected || disabled) target?.focus()
 }
 
+/**
+ * 応答の処理の中で状態を更新した後、その描画（commit）の後にフォーカスを移す。返す関数に、フォーカスを移す処理を渡す
+ * （状態の更新と同じ処理の中で呼ぶ）。
+ * requestAnimationFrame では、commit の後であることを保証できない。応答の処理の中の状態の更新は Scheduler のタスクで
+ * 描画され、次のフレームより遅れる場合がある（CPU の負荷が高いとき）。commit の前に移すと、まだ無効な入力欄と、
+ * まだ表示されていない要素にはフォーカスが移らず、押したボタンが消えた後にフォーカスが body に落ちる
+ */
+export function useFocusAfterCommit() {
+  const pending = React.useRef<(() => void) | null>(null)
+  React.useEffect(() => {
+    const focus = pending.current
+    if (!focus) return
+    pending.current = null
+    focus()
+  })
+  return React.useCallback((focus: () => void) => {
+    pending.current = focus
+  }, [])
+}
+
 /** 最新の描画の値（応答を受け取った時点の時刻など）を、イベントと応答の処理から読む。commit の時点で更新する */
 export function useLatest<T>(value: T) {
   const ref = React.useRef(value)

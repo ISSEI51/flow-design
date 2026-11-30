@@ -753,6 +753,18 @@ export function MfaScreen({
     if (focusOnMountRef.current) focusIfIdle(codeRef.current)
   }, [])
 
+  // 方式を変えた後と、コードを送り直した後に、コードの入力欄へフォーカスを移す依頼（pressed は押したボタン）。
+  // 方式（method）か送信の世代（issue）が変わった描画の commit の後に処理する。方式を変えると入力欄を作り直すため、
+  // commit の前に処理すると、作り直す前の入力欄へフォーカスを移し、作り直した入力欄にはフォーカスが残らない。
+  // requestAnimationFrame では、commit の後であることを保証できない（状態の更新の描画が、次のフレームより遅れる場合がある）
+  const focusRequest = useRef<{ pressed: Element | null } | null>(null)
+  useEffect(() => {
+    const request = focusRequest.current
+    if (!request) return
+    focusRequest.current = null
+    focusIfIdle(codeRef.current, request.pressed)
+  }, [method, issue])
+
   // SMS のコードを送った直後は、再送信までの待ち時間を示す（時刻は効果の中で読む）
   useEffect(() => {
     if (challenge.method === "sms" && challenge.resendAfterMs !== null) setResendAt(Date.now() + challenge.resendAfterMs)
@@ -842,8 +854,8 @@ export function MfaScreen({
         setError(null)
         setResendAt(Date.now() + r.retryAfterMs)
         setStatus(`${challenge.smsDestination ?? "登録した"}の電話番号に、${switching ? "" : "新しい"}コードを送信しました。`)
-        // 方式を変えると入力欄を作り直すため、描画の後にフォーカスを移す（利用者がフォーカスを動かしていない場合だけ）
-        requestAnimationFrame(() => focusIfIdle(codeRef.current, pressed))
+        // 描画の後に、入力欄へフォーカスを移す（利用者がフォーカスを動かしていない場合だけ）
+        focusRequest.current = { pressed }
       },
       (err) => {
         if (codeOf(err) === "too-soon") {
@@ -867,8 +879,7 @@ export function MfaScreen({
     setFieldError(null)
     setError(null)
     setStatus("")
-    const pressed = document.activeElement
-    requestAnimationFrame(() => focusIfIdle(codeRef.current, pressed))
+    focusRequest.current = { pressed: document.activeElement }
   }
 
   const others = challenge.methods.filter((m) => m !== method)
