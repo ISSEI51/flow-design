@@ -25,6 +25,7 @@ import {
   nextErrorId,
   useAuthRequest,
   useBlurAnnouncer,
+  useFocusAfterCommit,
   useSecondsUntil,
   type CodePolicy,
 } from "./auth-page-parts"
@@ -222,6 +223,7 @@ function CodeStep({
   const { run, isPending, anyPending } = useAuthRequest(`recovery:${email}:${issue}`)
   const codeRef = React.useRef<HTMLInputElement>(null)
   const resendRef = React.useRef<HTMLButtonElement>(null)
+  const focusAfterCommit = useFocusAfterCommit()
   const descriptionId = `${testId}-code-description`
   const hintId = `${testId}-code-hint`
 
@@ -306,7 +308,7 @@ function CodeStep({
           setStale(false)
           setResendAt(null)
           setStatusText("新しい確認コードを送信しました。前のコードは使えません。")
-          requestAnimationFrame(() => focusIfIdle(codeRef.current, pressed))
+          focusAfterCommit(() => focusIfIdle(codeRef.current, pressed))
         } else if (outcome.status === "too-soon") setResendAt(outcome.retryAt)
         else setError({ id: nextErrorId(), kind: "service-unavailable", title: "パスワードの再設定のサービスで障害が発生しています" })
       },
@@ -314,7 +316,7 @@ function CodeStep({
         // 送信されたかはわからない：届いたコードを入力できるように、止めた入力を戻す（古いコードは、サーバーが再び拒否する）。
         // 押した「新しいコードを送信」（Alert の中）は消えるため、コードの入力欄へフォーカスを移す
         setStale(false)
-        requestAnimationFrame(() => focusIfIdle(codeRef.current, pressed))
+        focusAfterCommit(() => focusIfIdle(codeRef.current, pressed))
         setError({ id: nextErrorId(), kind: "network", title: "確認コードを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。コードが届いていない場合は、もう一度送信してください。" })
       }
     )

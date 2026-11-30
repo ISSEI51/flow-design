@@ -162,9 +162,11 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
     await open(page, "sidebar")
     const nav = frame(page).getByRole("navigation", { name: "メインメニュー" })
     const other = nav.getByRole("link", { name: "請求書" })
+    // ホバーの前の面（透明）。Sidebar の面（--sidebar）とは別の値のため、--sidebar との違いでは、ホバーの面に変わったことを確かめられない
+    const rest = await css(other, "background-color")
     await other.hover()
-    // ホバーの面に変わり、色の変化（transition）が終わってから測る
-    await expect.poll(async () => sameColor(await settledCss(other, "background-color"), await token(page, "--sidebar"))).toBe(false)
+    // ホバーの前の面から変わり、色の変化（transition）が終わってから測る
+    await expect.poll(async () => sameColor(await settledCss(other, "background-color"), rest)).toBe(false)
     const hover = await settledCss(other, "background-color")
     const current = await css(nav.getByRole("link", { name: "顧客", exact: true }), "background-color")
     expect(sameColor(hover, current)).toBe(false)
