@@ -1,0 +1,1449 @@
+"use client"
+
+import * as React from "react"
+
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { FileUploadDropzone, FileUploadItem, FileUploadList } from "@/components/ui/file-upload"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { AccessState } from "@/patterns/access-state"
+import { DataRegionError } from "@/patterns/data-states"
+import { escapeCsvCell, exportFileName } from "@/patterns/export"
+import { FormActions } from "@/patterns/form-layout"
+import {
+  createImportColumns,
+  reconcileImportResult,
+  useColumnMapping,
+  type ImportField,
+  type ImportIntegrity,
+  type ImportResult,
+  type ImportRowOutcome,
+} from "@/patterns/import-mapping"
+import { ColumnMappingList, ImportIssueTable, ImportResultSummary, ImportValidationSummary, type ImportFilter, type ImportIssue, type ImportOutcome } from "@/patterns/import-review"
+import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
+import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@/patterns/page-header"
+import { PageLayout } from "@/patterns/page-layout"
+import { useStepFlow, type StepDefinition } from "@/patterns/step-flow"
+import { Stepper } from "@/patterns/stepper"
+import { displayJobState, isJobActive, type JobProgress, type JobState } from "@/patterns/system-status"
+import { TableScrollArea } from "@/patterns/table-scroll-area"
+import { useUnsavedChanges } from "@/patterns/unsaved-changes"
+
+// Flow Design Pages：Import（Workflows）
+// ファイルの選択 → 項目の対応付け → データの検証 → 内容の確認（ここで取り込む）→ 処理の結果。
+// 定義と判断基準は docs/web/pages/import.md を参照。
+//
+// この Page が持つもの
+// - 手順（useStepFlow）、列の対応付け（useColumnMapping）、検証の結果と対応付けのキーの組、重複と部分登録の方式、
+//   取り込みの対象の固定（検証した行だけを送る）、結果の照合（reconcileImportResult）、未保存の変更の確認。
+// - ファイルを替えたら、前のファイルの対応付けと検証の結果を使わない。対応付けを変えたら、検証をやり直す。
+//   遅れて届いた古い読み込みと検証の応答は使わない。
+// - 取り込みの開始、失敗した行の再処理は、1 回の操作で 1 回だけ送る。例外は結果が不明として扱い、照会が終わるまで送り直さない。
+// - 結果が不明な行は再処理しない（状態の確認を促す）。確定した失敗のうち、サーバーが再試行できるとした行だけを再処理する。
+// - キャンセルの要求は、停止の確認ではない（サーバーが停止を確かめるまで「キャンセルを要求しました」）。
+//
+// この Page が持たないもの（製品の責務。props で受け取る）
+// - ファイルの解析（readFile）、行の検証の規則（validate）、取り込みの API と冪等キー、ジョブの状態の取得と更新の知らせ、
+//   結果の照会、ファイルの保存（onDownload）、画面の移動。ルーターに依存しない。
+
+export type ImportSource = {
+  /** 見出しの行 */
+  headers: string[]
+  /** データの行。row は元のファイルの行番号（見出しの行を 1 とする） */
+  rows: { row: number; cells: string[] }[]
+}
+
+/** 対応付けの後の 1 行（登録先の項目の ID と値） */
+export type ImportRowValues = { row: number; values: Record<string, string> }
+
+export type ImportRowCheck = {
+  row: number
+  /** valid：登録できる。review：確認が必要（登録済みの記録との重なり）。error：登録できない */
+  state: "valid" | "review" | "error"
+  issues: { field: string; level: "error" | "warning"; message: string; fix?: string }[]
+}
+
+export type ImportDuplicates = "skip" | "overwrite"
+export type ImportMode = "partial" | "atomic"
+
+export type ImportStartInput = { rows: ImportRowValues[]; duplicates: ImportDuplicates; mode: ImportMode; fileName: string }
+
+/** 開始と再処理の結果。例外を投げた場合は、結果が不明として扱う（ジョブが作られたかは、照会で確かめる） */
+export type ImportStartResult = { status: "started"; jobId: string } | { status: "rejected"; message: string }
+
+/**
+ * 結果が不明の開始と再処理の照会。例外を投げた場合は、結果が不明のまま。
+ * started の jobId が null：始まっていたが、現在の権限では、そのジョブを示せない（もう一度は始めさせない）
+ */
+export type ImportStartCheck = { state: "started"; jobId: string | null } | { state: "not-started" } | { state: "rejected"; message: string }
+
+/** readFile と validate が、利用者に示す理由を伝える例外（それ以外の例外は、決まった文を示す） */
+export class ImportFileError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "ImportFileError"
+  }
+}
+
+/** 取り込みのジョブ（サーバーの応答。照合は Page が行う） */
+export type ImportJob = {
+  id: string
+  name: string
+  state: JobState
+  /** 実際の進捗。わからない場合は null */
+  progress: JobProgress | null
+  /** 処理の対象の件数 */
+  total: number
+  /** 処理を終えた行の件数 */
+  done: number
+  /** 処理が終わった後の件数。サーバーが返した値のまま（欠けた件数を 0 にしない） */
+  counts: Partial<Record<ImportRowOutcome, number>> | null
+  /** 行ごとの結果（処理した行だけ）。返さない API では null */
+  /** retryable：サーバーが再試行できるとした行だけ true（省略は、再試行できない） */
+  rows: { row: number; outcome: ImportRowOutcome; reason?: string; retryable?: boolean }[] | null
+  /** 確定した失敗のうち、サーバーが再試行できるとした行の件数（行ごとの結果がない場合に、再処理の件数として使う） */
+  retryableRows: number
+  /** 補足（開始した人、時刻など） */
+  description?: string
+  /**
+   * 取り込みの方式（わかる場合）。partial と示されたジョブだけ、一部の行を再処理できる。
+   * atomic と、方式がわからないジョブは、すべての失敗が再試行できる場合だけ再処理できる（行どうしの一括の登録を崩さない）
+   */
+  mode?: ImportMode
+}
+
+export type ImportJobLoad =
+  | { status: "loading" }
+  | { status: "ready"; job: ImportJob }
+  | { status: "not-found" }
+  | { status: "error"; onRetry: () => void }
+
+export type ImportAccess =
+  | { status: "checking" }
+  | { status: "error"; onRetry: () => void }
+  | { status: "forbidden"; description?: string }
+  /**
+   * restriction：取り込みの開始、再処理、キャンセルを止める理由（確認の手順と結果の手順に示す）。overwriteRestriction：上書きを選べない理由（権限がない）。
+   * verified：最新の認可を確かめた。false の間（再確認中、再確認の失敗）は、取得したジョブの結果を表示しない（利用者の入力は表示したまま）。
+   * 再確認の間は、verified を false にし、restriction に理由を渡す。認可を確かめた後も残る制限（再処理の権限がないなど）は、verified を true にして restriction を渡す
+   * onRetry：認可の再確認に失敗した場合に、確かめ直す操作
+   */
+  | { status: "granted"; restriction: string | null; overwriteRestriction: string | null; verified: boolean; onRetry?: () => void }
+
+/** 結果が不明な行の状態の確認の結果。unknownRows：まだ確かめられない行 */
+export type ImportStatusCheck = { unknownRows: number[] }
+
+/** 画面の文言のうち、対象の業務で変わるもの */
+export type ImportCopy = {
+  /** ページの見出し */
+  title: string
+  /** 取り込む記録の名前（「顧客」）。権限、一覧、ファイル名の文に使う */
+  recordName: string
+  /** ファイルを選ぶ領域の見出し */
+  dropTitle: string
+  /** 登録済みの記録と重なる行の扱いの見出し（重なりの判定は、製品の規則） */
+  duplicateLegend: string
+  /** 元の値を含む CSV の注意（先頭の 0 など）。null は示さない */
+  fileNote: string | null
+}
+
+const defaultCopy: ImportCopy = {
+  title: "データの取り込み",
+  recordName: "データ",
+  dropTitle: "ファイルをドロップ",
+  duplicateLegend: "登録済みのデータと重なる行",
+  fileNote: null,
+}
+
+export type ImportPageProps = {
+  copy?: Partial<ImportCopy>
+  access: ImportAccess
+  /** 表示するジョブ（URL などで示されたジョブ）。null は、取り込みを始めていない */
+  jobId: string | null
+  /** jobId のジョブの状態（製品が取得し、更新の知らせで取得し直す） */
+  job: ImportJobLoad | null
+  fields: readonly ImportField[]
+  /** ファイルの選択 */
+  accept: string
+  maxBytes: number
+  fileDescription: string
+  /** 見本のファイル（模擬のデータ） */
+  sample?: { label: string; create: () => File }
+  readFile: (file: File, signal: AbortSignal) => Promise<ImportSource>
+  validate: (rows: ImportRowValues[], signal: AbortSignal) => Promise<ImportRowCheck[]>
+  onStart: (input: ImportStartInput) => Promise<ImportStartResult>
+  onRetryFailed: (jobId: string) => Promise<ImportStartResult>
+  /** 結果が不明の開始と再処理の照会（直前の要求） */
+  onCheckStart: () => Promise<ImportStartCheck>
+  /** ジョブを始めた後に呼ぶ（製品が、表示するジョブを jobId にする） */
+  onStarted: (jobId: string) => void
+  /** キャンセルの要求。例外は、要求が届いたかわからない */
+  onCancelJob?: (jobId: string) => Promise<{ status: "requested" } | { status: "rejected"; message: string }>
+  /** 結果が不明な行の状態を、現在の認可で確かめ直す */
+  onCheckStatus: (jobId: string) => Promise<ImportStatusCheck>
+  /** ファイルを保存する（CSV の文字列。製品が BOM 付きの UTF-8 で保存する） */
+  onDownload: (file: { name: string; text: string }) => void
+  /** ファイル名の日時に使う、現在の時刻 */
+  now: () => Date
+  /** 取り込みをやめる（前の画面へ戻る） */
+  onCancel: () => void
+  /** 新しい取り込みを始める（別のファイル） */
+  onStartOver: () => void
+  /** 取り込んだ一覧へ移る */
+  onOpenList: () => void
+  idPrefix?: string
+}
+
+type StepId = "file" | "mapping" | "validate" | "confirm" | "result"
+const steps: StepDefinition<StepId>[] = [
+  { id: "file", label: "ファイルの選択" },
+  { id: "mapping", label: "項目の対応付け" },
+  { id: "validate", label: "データの検証" },
+  { id: "confirm", label: "内容の確認" },
+  { id: "result", label: "処理の結果" },
+]
+
+const fmt = (n: number) => n.toLocaleString("ja-JP")
+const PREVIEW_ROWS = 20
+
+function ImportPage({ copy: copyProp, access, idPrefix = "import", ...rest }: ImportPageProps) {
+  const copy = { ...defaultCopy, ...copyProp }
+  const granted = access.status === "granted"
+  // 手順は、最初に権限を確かめた後に 1 回だけ作る。その後の確認中と権限の喪失の間は隠すだけにし、入力を捨てない
+  // （別の利用者と組織では、製品が画面ごと作り直す）
+  const [mounted, setMounted] = React.useState(false)
+  if (!mounted && access.status !== "checking") setMounted(true)
+  const { title } = copy
+  return (
+    <PageLayout width="standard" data-testid={idPrefix}>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>{title}</PageHeaderTitle>
+        </PageHeaderContent>
+      </PageHeader>
+      {access.status === "checking" && !mounted && <Loading label="権限を確認しています" />}
+      {access.status === "checking" && mounted && (
+        <p role="status" className="text-ui text-muted-foreground">
+          権限を確認しています
+        </p>
+      )}
+      {access.status === "error" && <DataRegionError title="権限を確認できませんでした" onRetry={access.onRetry} data-testid={`${idPrefix}-access-error`} />}
+      {access.status === "forbidden" && (
+        <AccessState
+          kind="forbidden"
+          headingLevel={2}
+          title={`${copy.recordName}を取り込む権限がありません`}
+          description={access.description ?? "必要な場合は、組織の管理者に権限を依頼してください。"}
+          actions={
+            <Button variant="secondary" onClick={rest.onCancel}>
+              戻る
+            </Button>
+          }
+          data-testid={`${idPrefix}-forbidden`}
+        />
+      )}
+      {mounted && (
+        <div hidden={!granted} className={granted ? undefined : "hidden"}>
+          <ImportFlow
+            {...rest}
+            copy={copy}
+            idPrefix={idPrefix}
+            // 最新の認可を確かめていない間は、製品が理由を渡さなくても、開始、再処理、キャンセルを止める
+            restriction={granted ? (access.restriction ?? (access.verified ? null : "権限を確認しています。確認が終わると取り込めます")) : "権限を確認できていないため、取り込めません"}
+            overwriteRestriction={granted ? access.overwriteRestriction : null}
+            verified={granted && access.verified}
+            onRetryAccess={granted ? access.onRetry : undefined}
+          />
+        </div>
+      )}
+    </PageLayout>
+  )
+}
+
+function Loading({ label }: { label: string }) {
+  return (
+    <div className="flex flex-col gap-6" aria-busy="true">
+      <p role="status" className="sr-only">
+        {label}
+      </p>
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-40 w-full" />
+    </div>
+  )
+}
+
+type FlowProps = Omit<ImportPageProps, "copy" | "access" | "idPrefix"> & {
+  copy: ImportCopy
+  idPrefix: string
+  restriction: string | null
+  overwriteRestriction: string | null
+  verified: boolean
+  onRetryAccess?: () => void
+}
+
+type FileState = { file: File; key: string; status: "processing" | "done" | "error"; error?: string }
+type Parsed = { key: string; source: ImportSource }
+type Validation = { key: string; checks: ImportRowCheck[] }
+type ValidationError = { key: string; message: string }
+/**
+ * この画面で始めた処理。targets：送った行（元のファイルの行番号）。結果の照合に使う（わからない再処理は null。件数で照合する）。
+ * summary：再処理を始めたときの、この処理の結果（再処理の後も、前の結果を示す）
+ */
+type Run = { jobId: string; kind: "import" | "retry"; targets: number[] | null; mode: ImportMode; summary?: string }
+/** 照合した結果の件数の文（再処理の前の結果を、再処理の後も示すため） */
+const summarize = (r: ImportResult) =>
+  [`新規登録 ${fmt(r.created)}件`, r.updated > 0 && `更新 ${fmt(r.updated)}件`, r.skipped > 0 && `スキップ ${fmt(r.skipped)}件`, `失敗 ${fmt(r.failed)}件`, r.unknown > 0 && `結果が不明 ${fmt(r.unknown)}件`]
+    .filter(Boolean)
+    .join("、")
+
+/** 操作の後に、押した要素がなくなる場合のフォーカスの移動先（id） */
+function useFocusAfter() {
+  const [target, setTarget] = React.useState<{ id: string; seq: number } | null>(null)
+  React.useEffect(() => {
+    // 押した要素がなくなり、フォーカスが本文（body）に落ちた場合だけ移す（待っている間に利用者が移したフォーカスを奪わない）
+    const active = document.activeElement
+    if (target && (!active || active === document.body)) document.getElementById(target.id)?.focus()
+  }, [target])
+  return (id: string) => setTarget((t) => ({ id, seq: (t?.seq ?? 0) + 1 }))
+}
+
+/** 送った開始と再処理の状態 */
+type Pending = { kind: "import" | "retry"; targets: number[] | null; status: "sending" | "unknown" | "checking" }
+
+let fileSeq = 0
+
+function ImportFlow(props: FlowProps) {
+  const { jobId } = props
+  const [runs, setRuns] = React.useState<Run[]>([])
+  const run = jobId ? runs.find((r) => r.jobId === jobId) : undefined
+  // この画面で始めていないジョブ（通知や一覧から、ジョブを示して開いた）は、結果だけを示す
+  if (jobId && !run) return <StandaloneResult {...props} jobId={jobId} />
+  return <ImportWizard {...props} runs={runs} setRuns={setRuns} />
+}
+
+function ImportWizard({
+  idPrefix,
+  jobId,
+  job,
+  fields,
+  accept,
+  maxBytes,
+  fileDescription,
+  sample,
+  readFile,
+  validate,
+  onStart,
+  onRetryFailed,
+  onCheckStart,
+  onStarted,
+  onCancelJob,
+  onCheckStatus,
+  onDownload,
+  now,
+  onCancel,
+  onStartOver,
+  onOpenList,
+  restriction,
+  overwriteRestriction,
+  verified,
+  onRetryAccess,
+  copy,
+  runs,
+  setRuns,
+}: FlowProps & { runs: Run[]; setRuns: React.Dispatch<React.SetStateAction<Run[]>> }) {
+  const [file, setFile] = React.useState<FileState | null>(null)
+  const [rejection, setRejection] = React.useState<string | null>(null)
+  const [parsed, setParsed] = React.useState<Parsed | null>(null)
+  const sourceKey = parsed && file && parsed.key === file.key ? parsed.key : null
+  const source = sourceKey ? parsed!.source : null
+  const columns = React.useMemo(() => (source ? createImportColumns(source.headers, source.rows.map((r) => r.cells)) : []), [source])
+  const mapping = useColumnMapping({ sourceKey, columns, fields })
+
+  // 検証の結果は、対応付けの状態のキーと組で持つ（ファイル、列と項目の構成、対応付けが変わったら使わない）
+  const [validation, setValidation] = React.useState<Validation | null>(null)
+  const [validating, setValidating] = React.useState<string | null>(null)
+  const [validationFailure, setValidationFailure] = React.useState<ValidationError | null>(null)
+  const validationError = validationFailure?.key === mapping.key ? validationFailure.message : null
+  const current_ = validation?.key === mapping.key ? validation : null
+  const [filter, setFilter] = React.useState<ImportFilter>("all")
+  const [duplicates, setDuplicates] = React.useState<ImportDuplicates>("skip")
+  const [mode, setMode] = React.useState<ImportMode>("partial")
+  const focusAfter = useFocusAfter()
+  // 開始と再処理の送信と照会（通知から開いた結果と共通）。受け付けたジョブは、この画面の処理として記録する
+  const requests = useJobRequests({
+    idPrefix,
+    onCheckStart,
+    focusAfter,
+    onAccepted: (kind, targets, id) => {
+      setRuns((list) => (list.some((x) => x.jobId === id) ? list : [...list, { jobId: id, kind, targets, mode }]))
+      if (kind === "import") advanceTo.current = "confirm"
+      // 再処理：押したボタンは、新しいジョブの表示に置き換わる。見出しへフォーカスを移す
+      else focusAfter(`${idPrefix}-heading`)
+      onStarted(id)
+    },
+  })
+  const { pending, lost } = requests
+  const startMessage = requests.message
+
+  const started = runs.length > 0 || lost
+  const isComplete = (id: StepId) => {
+    switch (id) {
+      case "file":
+        return sourceKey !== null && (source?.rows.length ?? 0) > 0
+      case "mapping":
+        return mapping.isComplete
+      case "validate":
+        return current_ !== null
+      case "confirm":
+        return started
+      case "result":
+        return false
+    }
+  }
+  const flow = useStepFlow<StepId>({ steps, isComplete })
+  const current = flow.current ?? "file"
+
+  // 取り込みを始めた後に、結果の手順へ進む。完了の判定は、結果を反映した後の描画で行う
+  const advanceTo = React.useRef<StepId | null>(null)
+  React.useEffect(() => {
+    if (advanceTo.current && advanceTo.current === current && isComplete(current)) {
+      advanceTo.current = null
+      flow.next()
+    }
+  })
+
+  // 取り込みを始めるまでは、選んだファイルと対応付けを、移動の前に確かめる。始めた後は、処理がサーバーで続くため確かめない
+  const unknownRequest = pending?.status === "unknown" || pending?.status === "checking"
+  useUnsavedChanges({ dirty: (file !== null && !started) || unknownRequest, saving: pending?.status === "sending", unknown: unknownRequest, label: copy.title })
+  // 上書きの権限を失ったら、選択を「登録しない」に戻す（権限が戻っても、黙って上書きに戻さない）
+  React.useEffect(() => {
+    if (overwriteRestriction) setDuplicates("skip")
+  }, [overwriteRestriction])
+
+  // ---------------------------------------------------------------- ファイル
+  const readController = React.useRef<AbortController | null>(null)
+  const choose = (f: File) => {
+    setRejection(null)
+    setValidation(null)
+    setValidationFailure(null)
+    readController.current?.abort()
+    const controller = new AbortController()
+    readController.current = controller
+    const key = `${f.name}:${f.size}:${f.lastModified}:${++fileSeq}`
+    setFile({ file: f, key, status: "processing" })
+    // 新しいファイル：前のファイルの解析、対応付け、検証は、キーが変わるため使われない。遅れて届いた前の解析は捨てる
+    readFile(f, controller.signal).then(
+      (result) => {
+        if (controller.signal.aborted) return
+        if (result.headers.length === 0 || result.rows.length === 0) {
+          setFile((cur) => (cur?.key === key ? { ...cur, status: "error", error: "データの行が見つかりませんでした。1 行目に見出し、2 行目からデータがあるファイルを選んでください" } : cur))
+          return
+        }
+        setParsed({ key, source: result })
+        setFile((cur) => (cur?.key === key ? { ...cur, status: "done" } : cur))
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return
+        const message = error instanceof ImportFileError ? error.message : "ファイルを読み込めませんでした。CSV の形式を確かめてください"
+        setFile((cur) => (cur?.key === key ? { ...cur, status: "error", error: message } : cur))
+      }
+    )
+  }
+  const removeFile = () => {
+    readController.current?.abort()
+    setFile(null)
+    setParsed(null)
+    setValidation(null)
+  }
+
+  // ---------------------------------------------------------------- 検証
+  const validateController = React.useRef<AbortController | null>(null)
+  const mappedRows = React.useCallback((): ImportRowValues[] => {
+    if (!source) return []
+    const pairs = Object.entries(mapping.mapping).filter((e): e is [string, string] => e[1] !== null)
+    const indexOf = new Map(columns.map((c) => [c.key, c.index]))
+    return source.rows.map((r) => ({ row: r.row, values: Object.fromEntries(pairs.map(([col, field]) => [field, (r.cells[indexOf.get(col)!] ?? "").trim()])) }))
+  }, [source, mapping.mapping, columns])
+
+  const runValidation = React.useCallback(() => {
+    if (!sourceKey || !mapping.isComplete) return
+    validateController.current?.abort()
+    const controller = new AbortController()
+    validateController.current = controller
+    const key = mapping.key
+    setValidating(key)
+    setValidationFailure(null)
+    const rows = mappedRows()
+    validate(rows, controller.signal).then(
+      (checks) => {
+        // 対応付けを変えた後に届いた、前の対応付けの応答は使わない
+        if (controller.signal.aborted) return
+        // 応答の行が、送った行と一致しない場合は、検証の結果として使わない（欠けた行を、件数と処理の対象から黙って外さない）
+        const sent = new Set(rows.map((x) => x.row))
+        const got = new Set(checks.map((c) => c.row))
+        if (got.size !== checks.length || got.size !== sent.size || [...got].some((x) => !sent.has(x))) {
+          setValidationFailure({ key, message: "検証の結果が、ファイルの行と一致しませんでした。もう一度検証してください。" })
+          setValidating(null)
+          return
+        }
+        setValidation({ key, checks })
+        setFilter(checks.some((c) => c.state === "error") ? "error" : "all")
+        setValidating(null)
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return
+        setValidationFailure({ key, message: error instanceof ImportFileError ? error.message : "データを検証できませんでした。時間をおいて、もう一度お試しください。" })
+        setValidating(null)
+      }
+    )
+  }, [sourceKey, mapping.isComplete, mapping.key, validate, mappedRows])
+
+  // データの検証の手順に入ったら、検証する（対応付けを変えて戻った場合も、やり直す）
+  React.useEffect(() => {
+    if (current === "validate" && !current_ && validating !== mapping.key && !validationError) runValidation()
+  }, [current, current_, validating, mapping.key, validationError, runValidation])
+  React.useEffect(
+    () => () => {
+      validateController.current?.abort()
+      readController.current?.abort()
+    },
+    []
+  )
+  // 対応付けを変えたら、前の対応付けの検証を待たない（遅れて届いた応答は、キーが一致しないため使わない）
+  React.useEffect(() => {
+    if (validating !== null && validating !== mapping.key) {
+      validateController.current?.abort()
+      setValidating(null)
+    }
+  }, [validating, mapping.key])
+
+  const checks = current_?.checks ?? []
+  const counts = { valid: 0, review: 0, error: 0 }
+  for (const c of checks) counts[c.state] += 1
+  // 処理の対象：エラーではない行（登録しない重複を含む）。検証した行を、そのまま送る（対象を後から広げない）
+  const targetRows = React.useMemo(() => {
+    if (!current_) return []
+    const ok = new Set(current_.checks.filter((c) => c.state !== "error").map((c) => c.row))
+    return mappedRows().filter((r) => ok.has(r.row))
+  }, [current_, mappedRows])
+  const blockedByErrors = mode === "atomic" && counts.error > 0
+  const overwrite = duplicates === "overwrite" && !overwriteRestriction
+
+  // ---------------------------------------------------------------- 開始、再処理
+  const start = () => {
+    if (pending || started || blockedByErrors || !current_ || restriction || targetRows.length === 0) return
+    const rows = targetRows
+    void requests.send("import", rows.map((x) => x.row), () => onStart({ rows, duplicates: overwrite ? "overwrite" : "skip", mode, fileName: file!.file.name }))
+  }
+  const retry = (sourceJob: ImportJob, rowsToRetry: number[] | null, summary: string) => {
+    if (pending || restriction || lost) return
+    // 再処理の後も、前の結果を示す（表示するジョブは、再処理のジョブになる）
+    setRuns((list) => list.map((x) => (x.jobId === sourceJob.id ? { ...x, summary } : x)))
+    void requests.send("retry", rowsToRetry, () => onRetryFailed(sourceJob.id))
+  }
+  const checkStart = () => void requests.check()
+
+  // ---------------------------------------------------------------- ファイルの保存
+  const downloadIssues = () => {
+    const issues = issueList(checks, fields)
+    const lines = ["行,状態,項目,原因,直し方", ...issues.map((i) => [i.row, i.state === "error" ? "エラー" : "確認が必要", i.field, i.message, i.fix ?? ""].map((v) => escapeCsvCell(v)).join(","))]
+    onDownload({ name: exportFileName({ kind: `${copy.recordName}の取り込み`, scope: "エラーと要確認", date: now(), extension: "csv" }), text: lines.join("\r\n") })
+  }
+  const downloadTemplate = () => onDownload({ name: `${copy.recordName}の取り込み_テンプレート.csv`, text: `${fields.map((f) => escapeCsvCell(f.label)).join(",")}\r\n` })
+
+  const issues = issueList(checks, fields).filter((i) => filter === "all" || i.state === filter)
+  const latestRun = runs.at(-1)
+  const shownRun = runs.find((x) => x.jobId === jobId) ?? null
+  const runIndex = shownRun ? runs.indexOf(shownRun) : 0
+  // 行の名前：主な項目（最初の必須の項目）の値。結果が不明な行を、利用者が一覧で探せるように示す
+  const primary = fields.find((f) => f.required) ?? null
+  const labels = React.useMemo(() => (primary ? new Map(mappedRows().map((x) => [x.row, x.values[primary.id] || null])) : null), [primary, mappedRows])
+  const rowLabel = (row: number) => labels?.get(row) ?? null
+  const busy = pending !== null
+
+  return (
+    <div className="flex min-w-0 flex-col gap-8" data-step={current}>
+      <Stepper
+        items={flow.items}
+        total={flow.total}
+        currentLabel="hidden"
+        // 取り込みを始めた後は、前の手順へ移れない（取り込みは取り消せない）
+        onSelect={started || busy ? undefined : (sid) => flow.goTo(sid)}
+        aria-label="取り込みの手順"
+        data-testid={`${idPrefix}-stepper`}
+      />
+      <h2 ref={flow.headingRef} id={`${idPrefix}-heading`} tabIndex={-1} className="text-section outline-none" data-testid={`${idPrefix}-heading`}>
+        {steps.find((s) => s.id === current)?.label}
+      </h2>
+
+      {current === "file" && (
+        <div className="flex flex-col gap-6">
+          <FileUploadDropzone
+            accept={accept}
+            maxSize={maxBytes}
+            title={copy.dropTitle}
+            description={fileDescription}
+            onFilesSelected={({ accepted, rejected }) => {
+              if (accepted[0]) choose(accepted[0])
+              else if (rejected[0]) setRejection(rejected[0].errors.map((e) => e.message).join("。"))
+            }}
+            disabled={file?.status === "processing"}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" size="sm" onClick={downloadTemplate} data-testid={`${idPrefix}-template`}>
+              テンプレートをダウンロード
+            </Button>
+            {sample && (
+              <Button variant="ghost" size="sm" onClick={() => choose(sample.create())} data-testid={`${idPrefix}-sample`}>
+                {sample.label}
+              </Button>
+            )}
+          </div>
+          {rejection && (
+            <Alert variant="destructive" role="alert">
+              <AlertTitle>このファイルは選べません</AlertTitle>
+              <AlertDescription>{rejection}</AlertDescription>
+            </Alert>
+          )}
+          {file && (
+            <FileUploadList>
+              <FileUploadItem
+                name={file.file.name}
+                size={file.file.size}
+                type={file.file.type}
+                status={file.status}
+                error={file.error}
+                statusLabel={file.status === "processing" ? "読み込んでいます" : file.status === "done" ? `${fmt(source?.rows.length ?? 0)}行を読み込みました` : undefined}
+                onRemove={removeFile}
+                data-testid={`${idPrefix}-file`}
+              />
+            </FileUploadList>
+          )}
+        </div>
+      )}
+
+      {current === "mapping" && (
+        <div className="flex flex-col gap-6">
+          <p className="text-ui text-muted-foreground">値の例は先頭の 3 行で、ファイル全体の検証の結果ではありません。</p>
+          <ColumnMappingList columns={columns} fields={fields} mapping={mapping.mapping} issues={mapping.issues} ambiguous={mapping.ambiguous} isAuto={mapping.isAuto} onChange={mapping.setColumn} />
+        </div>
+      )}
+
+      {current === "validate" && (
+        <div className="flex flex-col gap-8">
+          {validationError ? (
+            <DataRegionError
+              title={validationError}
+              onRetry={() => {
+                setValidationFailure(null)
+                // 押したボタンは、検証中の表示に置き換わる。手順の見出しへフォーカスを移す
+                focusAfter(`${idPrefix}-heading`)
+              }}
+              retryLabel="もう一度検証"
+              data-testid={`${idPrefix}-validate-error`}
+            />
+          ) : !current_ ? (
+            <div className="flex flex-col gap-3" aria-busy="true" data-testid={`${idPrefix}-validating`}>
+              <p role="status" className="text-ui text-muted-foreground">
+                {fmt(source?.rows.length ?? 0)}行を検証しています
+              </p>
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-4">
+                <ImportValidationSummary counts={counts} filter={filter} onFilterChange={setFilter} />
+                {issues.length > 0 ? (
+                  <>
+                    <TableScrollArea className="[&_table]:min-w-[36rem]">
+                      <ImportIssueTable issues={issues.slice(0, PREVIEW_ROWS)} caption="確認が必要な行とエラーの行" />
+                    </TableScrollArea>
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                      <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-issue-range`}>
+                        {issues.length > PREVIEW_ROWS ? `先頭の ${PREVIEW_ROWS} 件を表示しています（全 ${fmt(issues.length)} 件）` : `${fmt(issues.length)} 件をすべて表示しています`}
+                      </p>
+                      <Button variant="secondary" size="sm" onClick={downloadIssues} data-testid={`${idPrefix}-download-issues`}>
+                        エラーと要確認の行をダウンロード
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-ui text-muted-foreground">{filter === "all" ? "確認が必要な行とエラーの行はありません。" : "この条件に当たる行はありません。"}</p>
+                )}
+              </div>
+              <div className="flex flex-col gap-6">
+                <Field>
+                  <FieldSet render={<RadioGroup value={overwrite ? "overwrite" : "skip"} onValueChange={(v) => setDuplicates(v as ImportDuplicates)} />}>
+                    <FieldLegend variant="label">{copy.duplicateLegend}</FieldLegend>
+                    <div className="flex flex-col gap-1">
+                      <FieldItem>
+                        <RadioGroupItem value="skip" data-testid={`${idPrefix}-duplicates-skip`} />
+                        <FieldLabel>スキップする（登録済みの{copy.recordName}を変えない）</FieldLabel>
+                      </FieldItem>
+                      <FieldItem>
+                        <RadioGroupItem value="overwrite" disabled={!!overwriteRestriction} data-testid={`${idPrefix}-duplicates-overwrite`} />
+                        <FieldLabel>登録済みの{copy.recordName}を更新する</FieldLabel>
+                      </FieldItem>
+                    </div>
+                  </FieldSet>
+                  <FieldDescription>{overwriteRestriction ?? "更新する場合、ファイルの空欄の項目は、登録済みの値を残します"}</FieldDescription>
+                </Field>
+                <Field>
+                  <FieldSet render={<RadioGroup value={mode} onValueChange={(v) => setMode(v as ImportMode)} />}>
+                    <FieldLegend variant="label">エラーの行がある場合</FieldLegend>
+                    <div className="flex flex-col gap-1">
+                      <FieldItem>
+                        <RadioGroupItem value="partial" data-testid={`${idPrefix}-mode-partial`} />
+                        <FieldLabel>正常な行だけを取り込む</FieldLabel>
+                      </FieldItem>
+                      <FieldItem>
+                        <RadioGroupItem value="atomic" data-testid={`${idPrefix}-mode-atomic`} />
+                        <FieldLabel>すべての行が正常な場合だけ取り込む</FieldLabel>
+                      </FieldItem>
+                    </div>
+                  </FieldSet>
+                  {mode === "atomic" && counts.error > 0 ? (
+                    <FieldDescription className="text-destructive" data-testid={`${idPrefix}-mode-blocked`}>
+                      エラーの行が {fmt(counts.error)} 件あるため、この方式では取り込めません。ファイルを直すか、「正常な行だけを取り込む」を選んでください
+                    </FieldDescription>
+                  ) : (
+                    <FieldDescription>「すべての行が正常な場合だけ取り込む」では、1 行でも登録できない場合に、どの行も登録しません</FieldDescription>
+                  )}
+                </Field>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {current === "confirm" && current_ && (
+        <div className="flex flex-col gap-6" data-testid={`${idPrefix}-confirm`}>
+          <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[14rem_minmax(0,1fr)]">
+            <dt className="text-muted-foreground">ファイル</dt>
+            <dd className="[overflow-wrap:anywhere] max-sm:mb-3">{file?.file.name}</dd>
+            <dt className="text-muted-foreground">新規登録</dt>
+            <dd className="tabular-nums max-sm:mb-3" data-testid={`${idPrefix}-count-create`}>
+              {fmt(counts.valid)}件
+            </dd>
+            <dt className="text-muted-foreground">{overwrite ? `更新（${copy.duplicateLegend}）` : `スキップ（${copy.duplicateLegend}）`}</dt>
+            <dd className="tabular-nums max-sm:mb-3" data-testid={`${idPrefix}-count-duplicate`}>
+              {fmt(counts.review)}件{overwrite && counts.review > 0 ? "（空欄の項目は、登録済みの値を残す）" : ""}
+            </dd>
+            <dt className="text-muted-foreground">取り込まない（エラー）</dt>
+            <dd className="tabular-nums max-sm:mb-3" data-testid={`${idPrefix}-count-error`}>
+              {fmt(counts.error)}件
+            </dd>
+            <dt className="text-muted-foreground">処理の対象{!overwrite && counts.review > 0 ? "（スキップする行を含む）" : ""}</dt>
+            <dd className="tabular-nums max-sm:mb-3" data-testid={`${idPrefix}-count-target`}>
+              {fmt(targetRows.length)}件
+            </dd>
+            <dt className="text-muted-foreground">エラーの行がある場合</dt>
+            <dd className="max-sm:mb-3">{mode === "atomic" ? "すべての行が正常な場合だけ取り込む" : "正常な行だけを取り込む"}</dd>
+          </dl>
+          {blockedByErrors && (
+            <Alert variant="warning" role="alert" data-testid={`${idPrefix}-blocked`}>
+              <AlertTitle>エラーの行があるため取り込めません</AlertTitle>
+              <AlertDescription>「すべての行が正常な場合だけ取り込む」を選んでいます。ファイルを直して選び直すか、データの検証で方式を変えてください。</AlertDescription>
+            </Alert>
+          )}
+          <PendingNotice pending={pending} message={startMessage} onCheck={() => void checkStart()} idPrefix={idPrefix} />
+          {lost && (
+            <div>
+              <Button id={`${idPrefix}-start-over`} variant="secondary" onClick={onStartOver} data-testid={`${idPrefix}-start-over`}>
+                別のファイルを取り込む
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {current === "result" && latestRun && (
+        <div className="flex flex-col gap-6" data-testid={`${idPrefix}-result`}>
+          {/* 再処理の後も、前の処理の結果を示す（ファイル全体の結果を、利用者が組み立てられるように） */}
+          {runIndex > 0 && verified && (
+            <dl className="flex flex-col gap-1 text-ui" data-testid={`${idPrefix}-earlier`}>
+              {runs.slice(0, runIndex).map((x, i) => (
+                <div key={x.jobId} className="flex flex-wrap gap-x-2">
+                  <dt className="text-muted-foreground">{i === 0 ? "最初の取り込み" : `再処理（${i} 回目）`}</dt>
+                  <dd>{x.summary ?? "—"}</dd>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-x-2">
+                <dt className="text-muted-foreground">下の結果</dt>
+                <dd>失敗した行の再処理（{runIndex} 回目）</dd>
+              </div>
+            </dl>
+          )}
+          {shownRun && jobId && (
+            <JobArea idPrefix={idPrefix} job={job} shownJobId={jobId} notFound={<p className="text-body">この取り込みは見つかりません。</p>}>
+              {(j) => (
+                <JobResult
+                  idPrefix={idPrefix}
+                  copy={copy}
+                  job={j}
+                  targets={shownRun.targets}
+                  // サーバーが返した方式を使う。返さない場合は、開始のときに選んだ方式
+                  atomic={(j.mode ?? shownRun.mode) === "atomic"}
+                  knownMode={j.mode ?? shownRun.mode}
+                  source={source}
+                  rowLabel={rowLabel}
+                  rowLabelName={primary?.label}
+                  verified={verified}
+                  onRetryAccess={onRetryAccess}
+                  pending={pending}
+                  message={startMessage}
+                  lost={lost}
+                  restriction={restriction}
+                  onRetry={retry}
+                  onCheckStart={checkStart}
+                  onCancelJob={onCancelJob}
+                  onCheckStatus={onCheckStatus}
+                  onDownload={onDownload}
+                  now={now}
+                  onStartOver={onStartOver}
+                  onOpenList={onOpenList}
+                  focusAfter={focusAfter}
+                />
+              )}
+            </JobArea>
+          )}
+        </div>
+      )}
+
+      {current !== "result" && restriction && onRetryAccess && (
+        // 認可の再確認に失敗した：理由と、確かめ直す操作（ボタンの説明の領域の外に置く）
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={`${idPrefix}-access-retry`}>
+          {/* 確認の手順では、理由の文は実行のボタンの説明（notice）にある。ほかの手順では、ここに示す */}
+          {current !== "confirm" && <p className="text-ui text-muted-foreground">{restriction}</p>}
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              onRetryAccess()
+              // 押したボタンは、確認が始まるとなくなる。手順の見出しへフォーカスを移す
+              focusAfter(`${idPrefix}-heading`)
+            }}
+            data-testid={`${idPrefix}-retry-access`}
+          >
+            権限を確かめ直す
+          </Button>
+        </div>
+      )}
+
+      {current !== "result" && (
+        <FormActions
+          notice={
+            <div id={`${idPrefix}-notice`} data-testid={`${idPrefix}-notice`} className="flex flex-col gap-1 text-ui text-muted-foreground empty:hidden">
+              {current === "mapping" && mapping.issues.missingRequired.length > 0 && <p>必須の項目{mapping.issues.missingRequired.map((f) => `「${f.label}」`).join("")}に、列を対応付けてください</p>}
+              {current === "mapping" && mapping.issues.duplicates.length > 0 && <p>{mapping.issues.duplicates.map((d) => `「${d.field.label}」`).join("")}に複数の列を対応付けています。1 つにしてください</p>}
+              {current === "mapping" && mapping.ambiguous.length > 0 && <p>見出しから登録先を決められない列が {mapping.ambiguous.length} つあります。各列で登録先を選んでください（取り込まない列は、「取り込まない」を選び直してください）</p>}
+              {current === "file" && !sourceKey && <p>{file?.status === "processing" ? "ファイルを読み込むと次へ進めます" : "CSV ファイルを選ぶと次へ進めます"}</p>}
+              {current === "validate" && !current_ && <p>{validationError ? "検証できると次へ進めます" : "検証が終わると次へ進めます"}</p>}
+              {current === "confirm" && restriction && <p>{restriction}</p>}
+              {current === "confirm" && !restriction && blockedByErrors && <p>エラーの行があるため、この方式では取り込めません</p>}
+              {current === "confirm" && pending?.status === "sending" && <p>取り込みを始めています</p>}
+              {current === "confirm" && (pending?.status === "unknown" || pending?.status === "checking") && <p>始められたかを確認するまで、取り込めません</p>}
+              {current === "confirm" && lost && <p>もう一度は取り込めません</p>}
+              {current === "confirm" && !restriction && targetRows.length === 0 && <p>取り込める行がありません</p>}
+            </div>
+          }
+        >
+          <Button variant="ghost" onClick={onCancel} disabled={pending?.status === "sending"} data-testid={`${idPrefix}-cancel`}>
+            キャンセル
+          </Button>
+          {!flow.isFirst && (
+            <Button variant="secondary" disabled={busy || started} onClick={() => flow.back()} data-testid={`${idPrefix}-back`}>
+              戻る
+            </Button>
+          )}
+          {current === "confirm" ? (
+            <Button
+              id={`${idPrefix}-run`}
+              // 件数と除く行を書いた文は長い。狭い画面では折り返し、1 行を使う（文の先頭を画面の外に出さない）
+              className="max-sm:basis-full max-sm:whitespace-normal!"
+              onClick={start}
+              loading={pending?.status === "sending"}
+              disabled={blockedByErrors || targetRows.length === 0 || !!restriction || busy || started}
+              focusableWhenDisabled
+              aria-describedby={`${idPrefix}-notice`}
+              data-testid={`${idPrefix}-run`}
+            >
+              {runLabel(counts, targetRows.length, overwrite)}
+            </Button>
+          ) : (
+            <Button onClick={() => flow.next()} disabled={!flow.canNext} focusableWhenDisabled aria-describedby={`${idPrefix}-notice`} data-testid={`${idPrefix}-next`}>
+              次へ
+            </Button>
+          )}
+        </FormActions>
+      )}
+    </div>
+  )
+}
+
+function runLabel(c: { valid: number; review: number; error: number }, targets: number, overwrite: boolean) {
+  const registered = overwrite ? targets : c.valid
+  const excluded = [c.error > 0 && `エラー ${fmt(c.error)}件`, !overwrite && c.review > 0 && `スキップ ${fmt(c.review)}件`].filter(Boolean).join("と")
+  return `${fmt(registered)}件を取り込む${excluded ? `（${excluded}を除く）` : ""}`
+}
+
+function issueList(checks: readonly ImportRowCheck[], fields: readonly ImportField[]): ImportIssue[] {
+  const label = (id: string) => fields.find((f) => f.id === id)?.label ?? id
+  return checks.flatMap((c) =>
+    c.state === "valid" ? [] : c.issues.map((i) => ({ row: c.row, state: i.level === "error" ? ("error" as const) : ("review" as const), field: label(i.field), message: i.message, fix: i.fix }))
+  )
+}
+
+/** 開始と再処理の、結果が不明の状態と、照会の結果 */
+function PendingNotice({ pending, message, onCheck, idPrefix }: { pending: Pending | null; message: { tone: "status" | "alert"; text: string } | null; onCheck: () => void; idPrefix: string }) {
+  const what = pending?.kind === "retry" ? "再処理" : "取り込み"
+  return (
+    <>
+      {pending && (pending.status === "unknown" || pending.status === "checking") && (
+        <Alert variant="warning" role="alert" data-testid={`${idPrefix}-start-unknown`}>
+          <AlertTitle className="[word-break:auto-phrase]">{what}を始められたかを確認できていません</AlertTitle>
+          <AlertDescription className="[word-break:auto-phrase]">応答を受け取れませんでした。{what}が始まっている場合があります。もう一度始める前に、「確認」で確かめてください。</AlertDescription>
+          <AlertAction>
+            <Button id={`${idPrefix}-check-start`} size="sm" variant="secondary" loading={pending.status === "checking"} onClick={onCheck} data-testid={`${idPrefix}-check-start`}>
+              確認
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+      <div className="text-ui empty:hidden">
+        {message?.tone === "status" && (
+          <p role="status" data-testid={`${idPrefix}-start-status`}>
+            {message.text}
+          </p>
+        )}
+        {message?.tone === "alert" && (
+          <p role="alert" className="text-destructive" data-testid={`${idPrefix}-start-alert`}>
+            {message.text}
+          </p>
+        )}
+      </div>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- 結果
+
+type Reconciled = { result: ImportResult; integrity: ImportIntegrity; outcome: ImportOutcome; failed: { row: number; reason: string; retryable: boolean }[]; unknownRows: number[] }
+
+/**
+ * ジョブの結果を、処理の対象と照合する。targets（この画面で送った行）がわかる場合は、行ごとに照合する。
+ * キャンセルしたジョブは、処理した行（done）だけを対象にする（残りの行は処理されていない）
+ */
+function reconcile(job: ImportJob, targets: number[] | null): Reconciled {
+  const cancelled = job.state === "cancelled"
+  const raw = { ...(job.counts ?? {}), ...(job.rows ? { rows: job.rows } : {}) }
+  const target = cancelled || !targets ? { total: cancelled ? job.done : job.total } : { total: targets.length, rows: targets }
+  const r = reconcileImportResult(target, raw)
+  const rows = r.rows ?? []
+  const byRow = new Map((job.rows ?? []).map((x) => [x.row, x]))
+  const failed = (r.rows ? rows.filter((x) => x.outcome === "failed") : (job.rows ?? []).filter((x) => x.outcome === "failed")).map((x) => ({
+    row: x.row,
+    reason: x.reason ?? "",
+    // サーバーが再試行できるとした行だけ（値がない行は、再試行できない）
+    retryable: byRow.get(x.row)?.retryable === true,
+  }))
+  const unknownRows = (r.rows ? rows.filter((x) => x.outcome === "unknown") : (job.rows ?? []).filter((x) => x.outcome === "unknown")).map((x) => x.row)
+  return { result: r.result, integrity: r.integrity, outcome: r.outcome, failed, unknownRows }
+}
+
+type Message = { tone: "status" | "alert"; text: string }
+
+/**
+ * 開始と再処理の送信、結果が不明の場合の照会（取り込みの手順と、通知から開いた結果で共通）。
+ * - 送信中と結果が不明の間は、次の送信をしない（pending）。
+ * - 照会で、始まっていたがジョブを示せない（jobId が null）とわかったら、開始も再処理もさせない（lost）。
+ * Page はスコープ（利用者と組織）ごとに作り直されるため、古いスコープの応答は、作り直した後の state に届かない。
+ */
+function useJobRequests({
+  idPrefix,
+  onCheckStart,
+  onAccepted,
+  focusAfter,
+}: {
+  idPrefix: string
+  onCheckStart: () => Promise<ImportStartCheck>
+  onAccepted: (kind: Pending["kind"], targets: number[] | null, jobId: string) => void
+  focusAfter: (id: string) => void
+}) {
+  const [pending, setPending] = React.useState<Pending | null>(null)
+  const [message, setMessage] = React.useState<Message | null>(null)
+  const [lost, setLost] = React.useState(false)
+  // 受け付けたジョブ。製品への知らせ（移動、URL の更新）は、commit の後の effect から行う。
+  // アンマウントの後（スコープが変わって画面を作り直した後）に応答が届いても、effect は動かないため、新しい画面を操作しない
+  const [accepted, setAccepted] = React.useState<{ kind: Pending["kind"]; targets: number[] | null; jobId: string; seq: number } | null>(null)
+  const onAcceptedRef = React.useRef(onAccepted)
+  React.useLayoutEffect(() => {
+    onAcceptedRef.current = onAccepted
+  })
+  React.useEffect(() => {
+    if (accepted) onAcceptedRef.current(accepted.kind, accepted.targets, accepted.jobId)
+  }, [accepted])
+  const mounted = React.useRef(false)
+  React.useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const what = (kind: Pending["kind"]) => (kind === "import" ? "取り込み" : "再処理")
+  const accept = (kind: Pending["kind"], targets: number[] | null, jobId: string | null) => {
+    if (jobId === null) {
+      setLost(true)
+      setMessage({ tone: "alert", text: `${what(kind)}は始まっていました。現在の権限では、処理の状態を表示できません。` })
+      // 「確認」のボタンはなくなる。次の操作へフォーカスを移す
+      focusAfter(kind === "import" ? `${idPrefix}-start-over` : `${idPrefix}-heading`)
+      return
+    }
+    setAccepted((a) => ({ kind, targets, jobId, seq: (a?.seq ?? 0) + 1 }))
+  }
+  const send = async (kind: Pending["kind"], targets: number[] | null, request: () => Promise<ImportStartResult>) => {
+    if (pending || lost) return
+    setPending({ kind, targets, status: "sending" })
+    setMessage(null)
+    let result: ImportStartResult
+    try {
+      result = await request()
+    } catch {
+      if (!mounted.current) return
+      // 応答が届かなかった：ジョブが作られた可能性がある。照会するまで送り直さない
+      setPending({ kind, targets, status: "unknown" })
+      // 押したボタンは、結果が不明の間はなくなる（再処理）。「確認」へフォーカスを移す
+      focusAfter(`${idPrefix}-check-start`)
+      return
+    }
+    if (!mounted.current) return
+    setPending(null)
+    if (result.status === "rejected") setMessage({ tone: "alert", text: result.message })
+    else accept(kind, targets, result.jobId)
+  }
+  const check = async () => {
+    if (!pending || pending.status !== "unknown") return
+    const target = pending
+    setPending({ ...target, status: "checking" })
+    try {
+      const r = await onCheckStart()
+      if (!mounted.current) return
+      setPending(null)
+      if (r.state === "started") accept(target.kind, target.targets, r.jobId)
+      else if (r.state === "not-started") {
+        setMessage({ tone: "status", text: `${what(target.kind)}は始まっていませんでした。もう一度${target.kind === "import" ? "取り込めます" : "再処理できます"}。` })
+        // 「確認」のボタンはなくなる。次の操作へフォーカスを移す
+        focusAfter(target.kind === "import" ? `${idPrefix}-run` : `${idPrefix}-heading`)
+      } else {
+        setMessage({ tone: "alert", text: r.message || `${what(target.kind)}は始まっていませんでした。` })
+        focusAfter(target.kind === "import" ? `${idPrefix}-run` : `${idPrefix}-heading`)
+      }
+    } catch {
+      if (!mounted.current) return
+      setPending({ ...target, status: "unknown" })
+      setMessage({ tone: "alert", text: "確認できませんでした。時間をおいて、もう一度確認してください。" })
+    }
+  }
+  return { pending, message, lost, send, check }
+}
+
+type ResultProps = {
+  idPrefix: string
+  copy: ImportCopy
+  job: ImportJob
+  /** この画面で送った行（元のファイルの行番号）。わからない場合は null（件数で照合する） */
+  targets: number[] | null
+  source: ImportSource | null
+  /** 行の名前（主な項目の値）。結果が不明な行を、利用者が一覧で探せるように示す */
+  rowLabel?: (row: number) => string | null
+  /** すべて正常な場合だけの方式のジョブ（一部の行だけの再処理をさせない） */
+  atomic: boolean
+  /** 取り込みの方式（わからない場合は null）。再処理を置かない理由の文に使う */
+  knownMode: ImportMode | null
+  /** 最新の認可を確かめた。false の間は、結果を表示しない */
+  verified: boolean
+  pending: Pending | null
+  message: Message | null
+  lost: boolean
+  restriction: string | null
+  onRetry: (source: ImportJob, rows: number[] | null, summary: string) => void
+  onCheckStart: () => void
+  onCancelJob?: ImportPageProps["onCancelJob"]
+  onCheckStatus: ImportPageProps["onCheckStatus"]
+  onDownload: ImportPageProps["onDownload"]
+  now: () => Date
+  onStartOver: () => void
+  onOpenList: () => void
+  focusAfter: (id: string) => void
+  onRetryAccess?: () => void
+  /** 行の名前の項目の名前（「会社名」）。失敗した行の表の列の見出し */
+  rowLabelName?: string
+}
+
+/** 表示するジョブの状態。示すジョブ（shownJobId）と異なるジョブの値は、読み込み中として扱う（前のジョブを、次のジョブの結果として示さない） */
+function JobArea({
+  idPrefix,
+  job,
+  shownJobId,
+  notFound,
+  children,
+}: {
+  idPrefix: string
+  job: ImportJobLoad | null
+  shownJobId: string
+  notFound: React.ReactNode
+  children: (job: ImportJob) => React.ReactNode
+}) {
+  if (!job || job.status === "loading" || (job.status === "ready" && job.job.id !== shownJobId)) return <Loading label="取り込みの状態を取得しています" />
+  if (job.status === "error") return <DataRegionError title="取り込みの状態を取得できませんでした" onRetry={job.onRetry} data-testid={`${idPrefix}-job-error`} />
+  if (job.status === "not-found") return <>{notFound}</>
+  return <>{children(job.job)}</>
+}
+
+/** 通知や一覧から、ジョブを示して開いた場合：結果だけを示す（元のファイルと対応付けは、この画面にない） */
+function StandaloneResult(props: FlowProps & { jobId: string; copy: ImportCopy }) {
+  const { idPrefix, job, restriction, jobId, copy, verified } = props
+  const focusAfter = useFocusAfter()
+  const requests = useJobRequests({
+    idPrefix,
+    onCheckStart: props.onCheckStart,
+    focusAfter,
+    onAccepted: (_kind, _targets, id) => {
+      focusAfter(`${idPrefix}-heading`)
+      props.onStarted(id)
+    },
+  })
+  // 再処理の結果が不明の間は、移動の前に確かめる（照会の操作を失わないため）
+  const unknownRequest = requests.pending?.status === "unknown" || requests.pending?.status === "checking"
+  useUnsavedChanges({ dirty: unknownRequest, unknown: unknownRequest, saving: requests.pending?.status === "sending", label: copy.title })
+  return (
+    <div className="flex flex-col gap-6" data-testid={`${idPrefix}-standalone`}>
+      <h2 id={`${idPrefix}-heading`} tabIndex={-1} className="text-section outline-none" data-testid={`${idPrefix}-heading`}>
+        処理の結果
+      </h2>
+      <JobArea
+        idPrefix={idPrefix}
+        job={job}
+        shownJobId={jobId}
+        notFound={
+          <div className="flex flex-col items-start gap-4" data-testid={`${idPrefix}-job-not-found`}>
+            <p className="text-body">この取り込みは見つかりません。削除されたか、表示する権限がない可能性があります。</p>
+            <Button variant="secondary" onClick={props.onStartOver}>
+              ファイルを選んで取り込む
+            </Button>
+          </div>
+        }
+      >
+        {(j) => (
+          <JobResult
+            idPrefix={idPrefix}
+            copy={copy}
+            job={j}
+            targets={null}
+            source={null}
+            // 方式がわからない場合は、すべて正常な場合だけの方式と同じに扱う（制約の強い側）
+            atomic={j.mode !== "partial"}
+            knownMode={j.mode ?? null}
+            verified={verified}
+            onRetryAccess={props.onRetryAccess}
+            pending={requests.pending}
+            message={requests.message}
+            lost={requests.lost}
+            restriction={restriction}
+            onRetry={(s, rows) => void requests.send("retry", rows, () => props.onRetryFailed(s.id))}
+            onCheckStart={() => void requests.check()}
+            onCancelJob={props.onCancelJob}
+            onCheckStatus={props.onCheckStatus}
+            onDownload={props.onDownload}
+            now={props.now}
+            onStartOver={props.onStartOver}
+            onOpenList={props.onOpenList}
+            focusAfter={focusAfter}
+          />
+        )}
+      </JobArea>
+    </div>
+  )
+}
+
+function JobResult({
+  idPrefix,
+  copy,
+  job,
+  targets,
+  source,
+  rowLabel,
+  atomic,
+  knownMode,
+  verified,
+  pending,
+  message,
+  lost,
+  restriction,
+  onRetry,
+  onCheckStart,
+  onCancelJob,
+  onCheckStatus,
+  onDownload,
+  now,
+  onStartOver,
+  onOpenList,
+  focusAfter,
+  onRetryAccess,
+  rowLabelName,
+}: ResultProps) {
+  // キャンセルの要求を受け付けた後は、サーバーが停止を確かめるまで「キャンセルを要求しました」と示す
+  // unknown（要求が届いたかわからない）の間は、送り直さない。ジョブの状態が変わったら（照会の代わり）、もう一度押せる
+  const jobStateKey = `${job.state}:${job.done}`
+  const [cancel, setCancel] = React.useState<{ jobId: string; status: "sending" | "requested" | "unknown" | "rejected"; message?: string; at?: string } | null>(null)
+  const cancelRequested = cancel?.jobId === job.id && cancel.status === "requested"
+  const cancelBlocked = cancel?.jobId === job.id && (cancel.status === "sending" || cancelRequested || (cancel.status === "unknown" && cancel.at === jobStateKey))
+  const state = displayJobState({ state: job.state, progress: job.progress, counts: job.counts ? { succeeded: (job.counts.created ?? 0) + (job.counts.updated ?? 0) + (job.counts.skipped ?? 0), failed: job.counts.failed ?? 0, total: job.total } : null }, cancelRequested)
+  const active = isJobActive(job.state)
+  const requestCancel = async () => {
+    if (!onCancelJob || cancelBlocked || restriction) return
+    const at = jobStateKey
+    setCancel({ jobId: job.id, status: "sending" })
+    // 押したボタンは、要求の後になくなる。見出しへフォーカスを移す（状態は、処理の状況の行で示す）
+    focusAfter(`${idPrefix}-heading`)
+    try {
+      const r = await onCancelJob(job.id)
+      setCancel(r.status === "requested" ? { jobId: job.id, status: "requested" } : { jobId: job.id, status: "rejected", message: r.message })
+    } catch {
+      setCancel({ jobId: job.id, status: "unknown", at, message: "キャンセルの要求が届いたかを確認できません。処理の状態が変わるまで、もう一度は送りません。" })
+    }
+  }
+
+  // 結果が不明な行の状態の確認
+  const [statusCheck, setStatusCheck] = React.useState<{ jobId: string; status: "checking" | "done" | "error"; unknownRows?: number[] } | null>(null)
+  const checkStatus = async () => {
+    if (statusCheck?.status === "checking") return
+    setStatusCheck({ jobId: job.id, status: "checking" })
+    try {
+      const r = await onCheckStatus(job.id)
+      setStatusCheck({ jobId: job.id, status: "done", unknownRows: r.unknownRows })
+    } catch {
+      setStatusCheck({ jobId: job.id, status: "error" })
+    }
+  }
+  const check = statusCheck?.jobId === job.id ? statusCheck : null
+
+  const reconciled = active || !verified ? null : reconcile(job, targets)
+  // 再処理できる行：サーバーが再試行できるとした行だけ。行ごとの結果がない場合は、サーバーが数えた件数（行はサーバーが決める）
+  const retryableRows = reconciled && job.rows ? reconciled.failed.filter((f) => f.retryable).map((f) => f.row) : null
+  const retryableCount = reconciled ? (retryableRows ? retryableRows.length : job.retryableRows) : 0
+  const allRetryable = reconciled !== null && retryableCount > 0 && retryableCount === reconciled.result.failed
+  // すべて正常な場合だけの方式：一部の行だけを再処理すると、行どうしの一括の登録が保てない。すべての失敗が再試行できる場合だけ再処理できる
+  const offerRetry = atomic ? allRetryable : retryableCount > 0
+  // 再処理の操作（ボタン）を置ける間。結果が不明な再処理と、その照会の間は置かない（同じ行がすでに再処理のジョブの対象であることがある）
+  const showRetryButton = !restriction && !lost && (!pending || pending.status === "sending")
+  // 表の「再処理」の列は、再処理の操作を置ける間だけ示す（置かないのに「できる」と示さない）。
+  // 置かない場合：方式で再処理を提供しない、結果が不明な行がある、操作を止める理由がある、再処理の結果が不明か照会中、再処理が始まっていたが示せない（lost）
+  const showRetryColumn = offerRetry && reconciled?.outcome !== "unknown" && showRetryButton
+  const retry = () => reconciled && onRetry(job, retryableRows, summarize(reconciled.result))
+  const cellsOf = (row: number) => source?.rows.find((x) => x.row === row)?.cells ?? null
+  const downloadFailed = () => {
+    if (!reconciled) return
+    const header = source ? ["行", ...source.headers, "原因"] : ["行", "原因"]
+    const lines = [header.map((h) => escapeCsvCell(h)).join(","), ...reconciled.failed.map((f) => [f.row, ...(source ? (cellsOf(f.row) ?? source.headers.map(() => "")) : []), f.reason].map((v) => escapeCsvCell(v)).join(","))]
+    onDownload({ name: exportFileName({ kind: `${copy.recordName}の取り込み`, scope: "失敗した行", date: now(), extension: "csv" }), text: lines.join("\r\n") })
+  }
+  const named = (row: number) => {
+    const label = rowLabel?.(row)
+    return label ? `${row} 行目（${label}）` : `${row} 行目`
+  }
+
+  // 認可を確かめた後も、操作（再処理、キャンセル）を止める理由がある場合は、結果の手順でも理由を示す
+  const restrictionNotice = verified && restriction ? (
+    <p role="status" className="text-ui text-muted-foreground" data-testid={`${idPrefix}-result-restriction`}>
+      {restriction}
+    </p>
+  ) : null
+  if (!verified)
+    return (
+      <div className="flex flex-col gap-6">
+        {onRetryAccess ? (
+          <DataRegionError title="権限を確認できませんでした" description="確かめ直すと、処理の結果を表示します。" onRetry={() => {
+              onRetryAccess()
+              focusAfter(`${idPrefix}-heading`)
+            }} retryLabel="権限を確かめ直す" data-testid={`${idPrefix}-access-stale`} />
+        ) : (
+          <Loading label="権限を確認しています" />
+        )}
+        <PendingNotice pending={pending} message={message} onCheck={onCheckStart} idPrefix={idPrefix} />
+      </div>
+    )
+  return (
+    // data-retryable-rows：表示している結果の、再試行できる行の件数（検品が、取得し直した結果の反映を待つために使う）
+    <div className="flex flex-col gap-6" data-job={job.id} data-state={state} data-retryable-rows={reconciled ? retryableCount : undefined}>
+      {restrictionNotice}
+      {active || job.state === "cancelled" ? (
+        // 処理中と、キャンセルの完了。終わった状態への変化は、この一覧の読み上げの領域で 1 回だけ伝える
+        // （処理中から完了などへ変わった場合は、下の結果の Alert が伝えるため、読み上げを重ねない）
+        <JobStatusList jobs={[{ id: job.id, name: job.name, state }]} label="取り込みの状況" announce={(s) => s === "cancelled" || s === "cancel-requested"}>
+          <JobStatusItem
+            name={job.name}
+            state={state}
+            progress={job.progress}
+            unit="行"
+            cancelLabel="取り込みをキャンセル"
+            description={job.description}
+            onCancel={onCancelJob && !cancelBlocked && !restriction ? () => void requestCancel() : undefined}
+            data-testid={`${idPrefix}-job`}
+          />
+        </JobStatusList>
+      ) : (
+        <p className="text-ui text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-job`}>
+          {job.name}
+          {job.description ? `（${job.description}）` : ""}
+        </p>
+      )}
+      {cancel?.jobId === job.id && (cancel.status === "unknown" || cancel.status === "rejected") && (
+        <p role="alert" className="text-ui text-destructive" data-testid={`${idPrefix}-cancel-error`}>
+          {cancel.message}
+        </p>
+      )}
+      {job.state === "cancelled" && reconciled && (
+        <p className="text-ui [word-break:auto-phrase]" data-testid={`${idPrefix}-cancelled`}>
+          処理した {fmt(reconciled.result.total)}行のうち、{summarize(reconciled.result)}。キャンセルしたため、残りの {fmt(Math.max(0, job.total - job.done))}行は取り込んでいません。
+        </p>
+      )}
+      {reconciled && (
+        <>
+          {job.state !== "cancelled" && (
+            <ImportResultSummary
+              result={reconciled.result}
+              integrity={reconciled.integrity}
+              retrying={pending?.status === "sending"}
+              // 送信中もボタンを残す（読み込み中を示す）。二重の送信は、送信の処理が止める
+              // 結果が不明と照会の間は置かない（押しても送らないボタンを残さない）
+              onRetryFailed={allRetryable && offerRetry && showRetryButton ? retry : undefined}
+              onDownloadFailed={reconciled.failed.length > 0 ? downloadFailed : undefined}
+              onCheckStatus={() => void checkStatus()}
+            />
+          )}
+          {/* 一部の失敗だけが再試行できる（ほかは、ファイルを直す必要がある）。件数を正確に示す。キャンセルした処理は、結果の Alert がないため、ここに置く */}
+          {/* 一部だけが再試行できる場合の再処理のボタン（操作を置ける間だけ）と、「再処理できません」の注記（「できる」とは書かないため、操作を置けない間も示す）。
+              キャンセルした処理は、結果の Alert がないため、ここに置く */}
+          {(() => {
+            const button = (!allRetryable || job.state === "cancelled") && showRetryColumn
+            const note = offerRetry && reconciled.outcome !== "unknown" && reconciled.result.failed > retryableCount
+            if (!button && !note) return null
+            return (
+              <div className="flex flex-col items-start gap-2">
+                {button && (
+                  <Button variant="secondary" size="sm" loading={pending?.status === "sending"} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
+                    再処理できる {fmt(retryableCount)}件だけを再処理
+                  </Button>
+                )}
+                {note && (
+                  <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-note`}>
+                    失敗した行のうち {fmt(reconciled.result.failed - retryableCount)}件は、再処理できません。ファイルを直して取り込み直してください。
+                  </p>
+                )}
+              </div>
+            )
+          })()}
+          {!offerRetry && retryableCount > 0 && reconciled.outcome !== "unknown" && (
+            <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-unavailable`}>
+              {knownMode === "atomic"
+                ? "すべての行が正常な場合だけ取り込む方式のため、一部の行だけを再処理できません。ファイルを直して、すべての行を取り込み直してください。"
+                : job.state === "cancelled"
+                  ? "取り込みの方式を確かめられないため、一部の行だけを再処理できません。再処理が必要な行は、ファイルを直して取り込み直してください。"
+                  : "取り込みの方式を確かめられないため、一部の行だけを再処理できません。再処理が必要な行は、失敗した行をダウンロードしてファイルを直し、取り込み直してください。"}
+            </p>
+          )}
+          {/* すべての行が正常な場合だけの方式で、再試行できる行がない：このジョブでは正常な行も登録していないことを示す。
+              行が再試行できない理由は、再試行で解決しない理由のほか、すでに再処理したこともある（API は区別しない）。そのため、次の操作は
+              「原因を確かめる」に留める（ファイルの修正と決めない）。再処理の結果が不明の間（照会中を含む）と、再処理が始まっていたがジョブを示せないとわかった後（lost）は置かない */}
+          {knownMode === "atomic" && reconciled.outcome === "failed" && reconciled.result.failed > 0 && retryableCount === 0 && !lost && (!pending || pending.status === "sending") && (
+            <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-atomic-note`}>
+              すべての行が正常な場合だけ取り込む方式のため、この取り込みでは、どの行も登録していません。失敗した行の原因を確かめてください。
+            </p>
+          )}
+          {check?.status === "checking" && (
+            <p role="status" className="text-ui text-muted-foreground">
+              状態を確認しています
+            </p>
+          )}
+          {check?.status === "error" && (
+            <p role="alert" className="text-ui text-destructive" data-testid={`${idPrefix}-status-error`}>
+              状態を確認できませんでした。時間をおいて、もう一度確認してください。
+            </p>
+          )}
+          {check?.status === "done" && (
+            <div className="flex flex-col items-start gap-3">
+              <p role="status" className="text-ui" data-testid={`${idPrefix}-status-result`}>
+                {check.unknownRows && check.unknownRows.length > 0
+                  ? `状態を確認しました。${check.unknownRows.map(named).join("、")}は、登録されたかを確かめられません。もう一度取り込む前に、${copy.recordName}の一覧で確かめてください。`
+                  : "状態を確認しました。すべての行の結果が確定しています。"}
+              </p>
+              {check.unknownRows && check.unknownRows.length > 0 && (
+                <Button variant="secondary" size="sm" onClick={onOpenList} data-testid={`${idPrefix}-verify-in-list`}>
+                  {copy.recordName}の一覧で確かめる
+                </Button>
+              )}
+            </div>
+          )}
+          {reconciled.failed.length > 0 && (
+            <section aria-labelledby={`${idPrefix}-failed-heading`} className="flex flex-col gap-3">
+              <h3 id={`${idPrefix}-failed-heading`} className="text-heading">
+                取り込めなかった行
+              </h3>
+              <TableScrollArea>
+                <Table density="compact" className="min-w-[32rem]" data-testid={`${idPrefix}-failed`}>
+                  <caption className="sr-only">取り込めなかった行と原因</caption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead align="right" className="w-20">
+                        行
+                      </TableHead>
+                      {rowLabel && rowLabelName && <TableHead className="w-48">{rowLabelName}</TableHead>}
+                      <TableHead>原因</TableHead>
+                      {showRetryColumn && <TableHead className="w-36">再処理</TableHead>}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {reconciled.failed.map((f) => (
+                      <TableRow key={f.row} data-row={f.row}>
+                        <TableCell align="right" className="tabular-nums">
+                          {f.row}
+                        </TableCell>
+                        {rowLabel && rowLabelName && <TableCell className="[overflow-wrap:anywhere]">{rowLabel(f.row) ?? "—"}</TableCell>}
+                        <TableCell className="[word-break:auto-phrase]">{f.reason}</TableCell>
+                        {showRetryColumn && <TableCell>{f.retryable ? "できる" : "ファイルを直す"}</TableCell>}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableScrollArea>
+              {job.state !== "cancelled" && <p className="text-caption text-muted-foreground">
+                「失敗した行をダウンロード」の CSV は、表計算ソフトで開くための形式です（「=」「+」「-」「@」で始まる値の先頭に「'」を付けます）。
+                {source && copy.fileNote ? ` ${copy.fileNote}` : ""}
+              </p>}
+            </section>
+          )}
+        </>
+      )}
+      <PendingNotice pending={pending} message={message} onCheck={onCheckStart} idPrefix={idPrefix} />
+      {!active && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={onStartOver} disabled={pending?.status === "sending"} data-testid={`${idPrefix}-start-over`}>
+            別のファイルを取り込む
+          </Button>
+          {/* 照合の結果で判定する。結果が不明な行がある間は、確認を先に促す */}
+          {reconciled && reconciled.outcome !== "unknown" && (
+            <Button onClick={onOpenList} disabled={pending?.status === "sending"} data-testid={`${idPrefix}-open-list`}>
+              {copy.recordName}の一覧へ
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export { ImportPage }

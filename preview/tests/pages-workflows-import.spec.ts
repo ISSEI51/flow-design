@@ -1,0 +1,728 @@
+import { readFile } from "node:fs/promises"
+
+import { expect, test, type Page } from "@playwright/test"
+
+import type { ReferenceBackend } from "../src/reference"
+import { collectPageErrors } from "./page-errors"
+
+// Workflows：Import（顧客の取り込み。#/pages-import）のブラウザでの検品。
+// このプレビューは、模擬の時計を実時間に合わせて進める（followRealTime）。検品では page.clock.setFixedTime で Date.now を止め、
+// 実時間で時計が進まないようにして、ジョブの進行を clock.advance で決める（固定の時間で待たない）。
+
+collectPageErrors(test)
+
+declare global {
+  interface Window {
+    __fdReference?: ReferenceBackend
+  }
+}
+
+const JOB_STEP_MS = 2_000
+
+async function open(page: Page, query = "") {
+  await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
+  await page.goto(`/#/pages-import?route=workflow.import${query}`)
+  await page.waitForFunction(() => window.__fdReference !== undefined)
+}
+
+const control = (page: Page) => ({
+  advance: (steps = 1) => page.evaluate((ms) => window.__fdReference!.clock.advance(ms), steps * JOB_STEP_MS),
+  data: () => page.evaluate(() => window.__fdReference!.control.data()),
+  requests: (kind: string) => page.evaluate((k) => window.__fdReference!.control.requests(k).length, kind),
+})
+
+/** 見本のファイルを読み込み、曖昧な列（同じ見出しの「メモ」）を解決して、データの検証まで進む */
+async function toValidation(page: Page) {
+  await page.getByTestId("import-sample").click()
+  await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+  await page.getByTestId("import-next").click()
+  await expect(page.getByTestId("import-heading")).toHaveText("項目の対応付け")
+  // 同じ見出しの 2 つの列は、曖昧として対応付けない。選ぶまで次へ進めない
+  await expect(page.getByTestId("import-next")).toHaveAttribute("aria-disabled", "true")
+  await expect(page.getByTestId("import-notice")).toContainText("見出しから登録先を決められない列が 2 つあります")
+  await choose(page, "col-6", "メモ")
+  await choose(page, "col-7", "取り込まない")
+  await page.getByTestId("import-next").click()
+  await expect(page.getByTestId("import-heading")).toHaveText("データの検証")
+  await expect(page.locator('[data-slot="import-validation-summary"]')).toBeVisible()
+}
+
+async function choose(page: Page, column: string, label: string) {
+  await page.getByTestId(`mapping-${column}`).click()
+  await page.getByRole("listbox").getByRole("option", { name: label, exact: true }).click()
+  // 閉じる動きが終わってから次の Select を開く（閉じている途中の一覧の選択肢と取り違えない）
+  await expect(page.getByRole("listbox")).toHaveCount(0)
+  await expect(page.getByTestId(`mapping-${column}`)).toHaveText(label)
+}
+
+/** Stepper から、完了した手順へ移る（狭い画面では「すべての手順」の一覧から選ぶ） */
+async function goToStep(page: Page, name: string) {
+  const stepper = page.getByTestId("import-stepper")
+  const all = stepper.getByRole("button", { name: "すべての手順" })
+  if (await all.isVisible()) await all.click()
+  await stepper.getByRole("button", { name: new RegExp(name) }).filter({ visible: true }).click()
+}
+
+async function toConfirm(page: Page) {
+  await toValidation(page)
+  await page.getByTestId("import-next").click()
+  await expect(page.getByTestId("import-confirm")).toBeVisible()
+}
+
+test.describe("import", { tag: "@webkit" }, () => {
+  // ファイル名の日時は、端末のタイムゾーンで決まる（exportFileName）。検品の結果を実行する環境に依存させない
+  test.use({ timezoneId: "Asia/Tokyo" })
+  test("file → mapping → validation → confirm → run: only valid rows are sent, progress is real, customers are added without contracts, and the starter is notified", async ({ page }) => {
+    await open(page)
+    const c = control(page)
+    const before = await c.data()
+    await toValidation(page)
+    // 件数はファイル全体。エラーがあるため、最初はエラーで絞り込む。行番号は元のファイルの行
+    const summary = page.locator('[data-slot="import-validation-summary"]')
+    await expect(summary.locator('[data-state="valid"] dd')).toHaveText("5件")
+    await expect(summary.locator('[data-state="review"] dd')).toHaveText("1件")
+    await expect(summary.locator('[data-state="error"] dd')).toHaveText("3件")
+    const issues = page.locator('[data-slot="import-issue-table"] tbody tr')
+    await expect(issues).toHaveCount(3)
+    expect(await issues.evaluateAll((rows) => rows.map((r) => r.getAttribute("data-row")))).toEqual(["7", "9", "10"])
+    await expect(issues.first()).toContainText("name@example.com の形式にしてください")
+    await page.getByRole("group", { name: "表示する行" }).getByRole("button", { name: /^すべて/ }).click()
+    await expect(issues).toHaveCount(4)
+
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-count-create")).toHaveText("5件")
+    // 実行のボタンを続けて押しても、開始の要求は 1 回だけ（送信中は押せない）
+    await page.evaluate(() => window.__fdReference!.control.hold("imports.start"))
+    await expect(page.getByTestId("import-count-duplicate")).toHaveText("1件")
+    await expect(page.getByTestId("import-count-error")).toHaveText("3件")
+    await expect(page.getByTestId("import-count-target")).toHaveText("6件")
+    await expect(page.getByTestId("import-run")).toHaveText("5件を取り込む（エラー 3件とスキップ 1件を除く）")
+    await page.getByTestId("import-run").click()
+    await page.getByTestId("import-run").click({ force: true })
+    expect(await c.requests("imports.start")).toBe(1)
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("imports.start")
+      await ctl.release({ kind: "imports.start" })
+    })
+    expect(await c.requests("imports.start")).toBe(1)
+
+    // 開始：表示するジョブを URL の条件にする。処理中は、実際に処理した行の件数を示す
+    await expect(page).toHaveURL(/jobId=job_\d+/)
+    await expect(page.getByTestId("import-heading")).toHaveText("処理の結果")
+    await expect(page.getByTestId("import-job")).toContainText("待機中")
+    // 実行中と実行の後は、前の手順へ移れない
+    await expect(page.getByTestId("import-stepper").getByRole("button", { name: /ファイルの選択|項目の対応付け|データの検証|内容の確認/, includeHidden: true })).toHaveCount(0)
+    const sent = await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      const job = d.jobs.at(-1)!
+      return { rows: d.importInputs[job.id].rows.map((r) => r.row), options: d.importInputs[job.id].options }
+    })
+    expect(sent.rows).toEqual([2, 3, 4, 5, 6, 8])
+    expect(sent.options).toEqual({ duplicates: "skip", mode: "partial", fileName: "sample-customers.csv" })
+    await c.advance()
+    await expect(page.getByTestId("import-job").getByRole("progressbar")).toHaveAttribute("aria-valuenow", String((5 / 6) * 100))
+    await c.advance()
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "success")
+    await expect(result).toContainText("新規登録5件")
+    await expect(result).toContainText("スキップ1件")
+
+    const after = await c.data()
+    const imported = after.customers.filter((x) => !before.customers.some((b) => b.id === x.id))
+    expect(imported.map((x) => x.name)).toEqual(["株式会社はるかぜ工房", "有限会社みずうみ印刷", "株式会社やまびこ物流", "ひだまり食品株式会社", "株式会社つきあかり企画"])
+    expect(imported.every((x) => x.source === "import" && x.workspaceId === "ws_hq")).toBe(true)
+    // 先頭が 0 の電話番号は、文字列のまま登録される
+    expect(imported[0].phone).toBe("03-5550-0101")
+    // 契約は登録しない（MRR は変わらない）
+    expect(after.contracts.length).toBe(before.contracts.length)
+    // 始めた利用者への、処理の完了の通知
+    expect(after.notifications.filter((n) => n.userId === "usr_sato" && n.title.startsWith("顧客の取り込みが完了しました")).length).toBe(1)
+
+    await page.getByTestId("import-open-list").click()
+    await expect(page).toHaveURL(/route=data\.list/)
+  })
+
+  test("changing the file or the mapping discards the previous mapping and validation; a late validation response for the old mapping is not used", async ({ page }) => {
+    await open(page)
+    const c = control(page)
+    await toValidation(page)
+    // 対応付けを変える：検証をやり直す。応答を保留して、変えた対応付けの応答を、さらに戻した後に届ける
+    await page.evaluate(() => window.__fdReference!.control.hold("imports.validate"))
+    await page.getByTestId("import-back").click()
+    await choose(page, "col-6", "取り込まない")
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-validating")).toBeVisible()
+    expect(await c.requests("imports.validate")).toBe(2)
+    // 元の対応付けに戻す：その対応付けの検証の結果を使う（もう一度は送らない）
+    await page.getByTestId("import-back").click()
+    await choose(page, "col-6", "メモ")
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="import-validation-summary"]')).toBeVisible()
+    // 遅れて届いた、別の対応付けの応答は使わない
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("imports.validate")
+      await ctl.release({ kind: "imports.validate" })
+    })
+    await expect(page.locator('[data-slot="import-validation-summary"] [data-state="review"] dd')).toHaveText("1件")
+    await expect(page.getByTestId("import-validating")).toHaveCount(0)
+    expect(await c.requests("imports.validate")).toBe(2)
+    await page.getByTestId("import-next").click()
+    await page.getByTestId("import-run").click()
+    await expect(page).toHaveURL(/jobId=job_\d+/)
+    const sent = await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      return d.importInputs[d.jobs.at(-1)!.id].rows.find((r) => r.row === 2)!.values
+    })
+    // 送った値は、表示中の対応付け（7 列目の「メモ」）のもの
+    expect(sent.note).toBe("展示会で名刺を交換")
+    // 新しい取り込み（別の履歴の項目）で、ファイルの差し替えを確かめる
+    await page.goto("/#/pages-import?route=workflow.import")
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await toValidation(page)
+
+    // ファイルを替える：前のファイルの対応付けと検証は使わない
+    await goToStep(page, "ファイルの選択")
+    await page.locator('input[type="file"]').setInputFiles({ name: "other.csv", mimeType: "text/csv", buffer: Buffer.from("会社名,メール\n株式会社しらかば,info@shirakaba.example.com\n") })
+    await expect(page.getByTestId("import-file")).toContainText("1行を読み込みました")
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="column-mapping"] > li')).toHaveCount(2)
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="import-validation-summary"] [data-state="valid"] dd')).toHaveText("1件")
+  })
+
+  test("all-or-nothing with error rows cannot run (the validation step says so first)", async ({ page }) => {
+    await open(page)
+    await toValidation(page)
+    await expect(page.getByTestId("import-mode-partial")).toHaveAttribute("data-checked", "")
+    await page.getByTestId("import-mode-atomic").click()
+    await expect(page.getByTestId("import-mode-blocked")).toBeVisible()
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-blocked")).toBeVisible()
+    await expect(page.getByTestId("import-run")).toHaveAttribute("aria-disabled", "true")
+    expect(await control(page).requests("imports.start")).toBe(0)
+  })
+
+  test("overwrite updates the duplicate with non-blank values only", async ({ page }) => {
+    await open(page)
+    const aoba = () => page.evaluate(() => window.__fdReference!.control.data().customers.find((x) => x.name === "株式会社青葉商事")!)
+    const original = await aoba()
+    await toValidation(page)
+    await page.getByTestId("import-duplicates-overwrite").click()
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-count-duplicate")).toContainText("1件（空欄の項目は、登録済みの値を残す）")
+    await expect(page.getByTestId("import-run")).toHaveText("6件を取り込む（エラー 3件を除く）")
+    await page.getByTestId("import-run").click()
+    await control(page).advance(2)
+    await expect(page.locator('[data-slot="import-result"]')).toContainText("更新1件")
+    const updated = await aoba()
+    expect(updated.email).toBe("info@aoba.example.com")
+    // 空欄（担当者のメールアドレス）は、登録済みの値を残す
+    expect(updated.ownerId).toBe(original.ownerId)
+  })
+
+  test("without the edit permission, overwrite cannot be chosen and a previous choice falls back to skip", async ({ page }) => {
+    await open(page)
+    await toValidation(page)
+    await page.getByTestId("import-duplicates-overwrite").click()
+    // 本人のロールから、顧客の編集の権限を外す（ほかの管理者による変更）
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.setMemberRole("ws_hq", "usr_sato", "rol_hq_member")
+      const role = ctl.data().roles.find((x) => x.id === "rol_hq_member")!
+      ctl.setRolePermissions("rol_hq_member", role.permissions.filter((x) => x !== "customers.edit"))
+    })
+    await expect(page.getByTestId("import-duplicates-overwrite")).toHaveAttribute("data-disabled", "")
+    await expect(page.getByText("顧客を編集する権限がないため、登録済みの顧客は更新できません")).toBeVisible()
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-run")).toHaveText("5件を取り込む（エラー 3件とスキップ 1件を除く）")
+    await page.getByTestId("import-run").click()
+    await expect(page.getByTestId("import-heading")).toHaveText("処理の結果")
+    const options = await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      return d.importInputs[d.jobs.at(-1)!.id].options.duplicates
+    })
+    expect(options).toBe("skip")
+  })
+
+  test("a partial failure retries only the rows the server can retry, as a new job with those rows; the earlier result stays visible", async ({ page }) => {
+    await open(page)
+    const c = control(page)
+    await toConfirm(page)
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await c.advance(2)
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "partial")
+    await expect(page.getByTestId("import-failed").locator("tbody tr")).toHaveCount(1)
+    await expect(page.getByTestId("import-failed")).toContainText("ほかの処理と重なったため")
+    await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
+    await expect(page.getByTestId("import-earlier")).toContainText("最初の取り込み新規登録 4件、スキップ 1件、失敗 1件")
+    // 押したボタンは、新しいジョブの表示に置き換わる。フォーカスは見出しへ移る
+    await expect(page.getByTestId("import-heading")).toBeFocused()
+    const retry = await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      const job = d.jobs.at(-1)!
+      return { id: job.id, rows: d.importInputs[job.id].rows.map((r) => r.row) }
+    })
+    expect(retry.rows).toEqual([3])
+    await expect(page).toHaveURL(new RegExp(`jobId=${retry.id}`))
+    await c.advance()
+    await expect(result).toHaveAttribute("data-outcome", "success")
+    await expect(result).toContainText("新規登録1件")
+    expect((await c.data()).customers.filter((x) => x.name === "有限会社みずうみ印刷").length).toBe(1)
+  })
+
+  test("rows with unknown results are not retried; checking the status says which rows are still unconfirmed", async ({ page }) => {
+    await open(page)
+    await toConfirm(page)
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(4, "unknown"))
+    await page.getByTestId("import-run").click()
+    await control(page).advance(2)
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "unknown")
+    await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+    await expect(page.getByTestId("import-open-list")).toHaveCount(0)
+    await result.getByRole("button", { name: "状態を確認" }).click()
+    await expect(page.getByTestId("import-status-result")).toContainText("4 行目（株式会社やまびこ物流）は、登録されたかを確かめられません")
+    await expect(page.getByTestId("import-verify-in-list")).toBeVisible()
+  })
+
+  test("results the server did not fully return are not shown as success", async ({ page }) => {
+    await open(page)
+    await toConfirm(page)
+    await page.evaluate(() => {
+      window.__fdReference!.control.imports.responseMode = "incomplete"
+    })
+    await page.getByTestId("import-run").click()
+    await control(page).advance(2)
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "unknown")
+    await expect(result).toContainText("件数を返しませんでした（0 件とはみなしていません）")
+  })
+
+  test("a start whose response was lost is unknown: no second start until confirmed; confirming shows the started job", async ({ page }) => {
+    await open(page)
+    await toConfirm(page)
+    const jobs = async () => (await control(page).data()).jobs.length
+    const before = await jobs()
+    await page.evaluate(() => window.__fdReference!.control.failNext("imports.start", "network-after"))
+    await page.getByTestId("import-run").click()
+    await expect(page.getByTestId("import-start-unknown")).toBeVisible()
+    await expect(page.getByTestId("import-run")).toBeDisabled()
+    await expect(page.getByTestId("import-back")).toBeDisabled()
+    await page.getByTestId("import-check-start").click()
+    await expect(page.getByTestId("import-heading")).toHaveText("処理の結果")
+    await expect(page).toHaveURL(/jobId=job_\d+/)
+    expect(await jobs()).toBe(before + 1)
+    expect(await control(page).requests("imports.start")).toBe(1)
+  })
+
+  test("a start that never arrived can be sent again with the same operationId", async ({ page }) => {
+    await open(page)
+    await toConfirm(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("imports.start", "network-before"))
+    await page.getByTestId("import-run").click()
+    await page.getByTestId("import-check-start").click()
+    await expect(page.getByTestId("import-start-status")).toHaveText("取り込みは始まっていませんでした。もう一度取り込めます。")
+    await page.getByTestId("import-run").click()
+    await expect(page.getByTestId("import-heading")).toHaveText("処理の結果")
+    const ids = await page.evaluate(() => window.__fdReference!.control.requests("imports.start").map((r) => r.operationId))
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).toBe(ids[1])
+  })
+
+  test("cancel is a request, not a stop: the page says requested until the server stops; processed rows stay", async ({ page }) => {
+    await open(page)
+    const c = control(page)
+    await toConfirm(page)
+    await page.getByTestId("import-run").click()
+    await c.advance()
+    await page.getByRole("button", { name: "取り込みをキャンセル" }).click()
+    await expect(page.getByTestId("import-job")).toContainText("キャンセルを要求しました")
+    await c.advance()
+    await expect(page.getByTestId("import-cancelled")).toContainText("処理した 5行のうち、新規登録 4件")
+    await expect(page.getByTestId("import-cancelled")).toContainText("残りの 1行は取り込んでいません")
+    await expect(page.getByTestId("import-job")).toContainText("キャンセルしました")
+  })
+
+  test("opened with a job from a notification: shows the result alone and uses the mode the server returns", async ({ page }) => {
+    await open(page, "&jobId=job_0001")
+    await expect(page.getByTestId("import-standalone")).toBeVisible()
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "partial")
+    // 2 件の失敗のうち、再試行できるのは 1 件だけ。サーバーが partial と返すため、再試行できる行だけを再処理できる
+    await expect(page.getByTestId("import-failed").locator("tbody tr")).toHaveCount(2)
+    await expect(page.getByTestId("import-retry-some")).toHaveText("再処理できる 1件だけを再処理")
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveCount(0)
+    await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toBeVisible()
+    await expect(page.getByTestId("import-failed").locator("tbody tr").filter({ hasText: "10" })).toContainText("ファイルを直す")
+    await expect(page.getByTestId("import-failed").locator("tbody tr").filter({ hasText: "11" })).toContainText("できる")
+    // ほかの組織のジョブと、存在しないジョブは「見つかりません」
+    await page.goto("/#/pages-import?route=workflow.import&jobId=job_0006")
+    await expect(page.getByTestId("import-job-not-found")).toBeVisible()
+  })
+
+  test("opened from a notification: with an unknown mode, a partial retry is not offered", async ({ page }) => {
+    // 模擬の API が今は作らない記録（以前の版の記録）を、検品だけが作る。方式を返さないジョブ（入力が残っていない）
+    await open(page)
+    await page.evaluate(() => {
+      delete window.__fdReference!.control.data().importInputs.job_0001
+      location.hash = "#/pages-import?route=workflow.import&jobId=job_0001"
+    })
+    await expect(page.getByTestId("import-standalone")).toBeVisible()
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "partial")
+    // 方式がわからない場合は、atomic と同じに扱う（制約の強い側）
+    await expect(page.getByTestId("import-retry-some")).toHaveCount(0)
+    await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveText("取り込みの方式を確かめられないため、一部の行だけを再処理できません。再処理が必要な行は、失敗した行をダウンロードしてファイルを直し、取り込み直してください。")
+    // 再処理を置かない場合は、表に「再処理できる」と示さない
+    await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(0)
+  })
+
+  test("opened from a notification: an atomic job with a non-retryable failure does not offer a partial retry", async ({ page }) => {
+    // 以前の版の記録：atomic で、行ごとに retryable が異なる（模擬の API は今は作らない。サーバーも再処理を拒否する）
+    await open(page)
+    await page.evaluate(() => {
+      window.__fdReference!.control.data().importInputs.job_0001.options.mode = "atomic"
+      location.hash = "#/pages-import?route=workflow.import&jobId=job_0001"
+    })
+    await expect(page.getByTestId("import-standalone")).toBeVisible()
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "partial")
+    await expect(page.getByTestId("import-retry-some")).toHaveCount(0)
+    await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveText("すべての行が正常な場合だけ取り込む方式のため、一部の行だけを再処理できません。ファイルを直して、すべての行を取り込み直してください。")
+    await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(0)
+  })
+
+  test("a viewer cannot import; selecting a file is protected from leaving without confirmation", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("import-sample").click()
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    await page.getByTestId("import-cancel").click()
+    await expect(page.getByRole("alertdialog")).toBeVisible()
+    await page.getByRole("alertdialog").getByRole("button", { name: "編集を続ける" }).click()
+    await page.evaluate(() => window.__fdReference!.control.setMemberRole("ws_hq", "usr_sato", "rol_hq_viewer"))
+    await expect(page.getByTestId("import-forbidden")).toBeVisible()
+    await expect(page.getByTestId("import-forbidden")).toContainText("顧客を取り込む")
+  })
+
+  test("downloads: the issue list and the failed rows are BOM-prefixed CSV, formula-like cells are escaped, and the file is named with the mock time", async ({ page }) => {
+    await open(page)
+    await toValidation(page)
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("import-download-issues").click()])
+    expect(download.suggestedFilename()).toBe("顧客の取り込み_エラーと要確認_20261125-1000.csv")
+    const text = await readFile((await download.path())!, "utf8")
+    expect(text.startsWith("﻿行,状態,項目,原因,直し方")).toBe(true)
+    expect(text).toContain("7,エラー,メールアドレス,メールアドレスの形式が正しくありません,name@example.com の形式にしてください")
+  })
+
+  test("failed rows: the CSV keeps the original columns and escapes values that a spreadsheet would run as formulas", async ({ page }) => {
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "formula.csv", mimeType: "text/csv", buffer: Buffer.from("会社名,メモ\n株式会社さざなみ,=1+1\n") })
+    await page.getByTestId("import-next").click()
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="import-validation-summary"]')).toBeVisible()
+    await page.getByTestId("import-next").click()
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(2, "failed"))
+    await page.getByTestId("import-run").click()
+    await control(page).advance()
+    const [download] = await Promise.all([page.waitForEvent("download"), page.locator('[data-slot="import-result"]').getByRole("button", { name: "失敗した行をダウンロード" }).click()])
+    const text = await readFile((await download.path())!, "utf8")
+    expect(text).toBe("\uFEFF行,会社名,メモ,原因\r\n2,株式会社さざなみ,'=1+1,ほかの処理と重なったため、登録できませんでした")
+  })
+
+  test("a file with an unclosed quote is refused before anything is sent", async ({ page }) => {
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "broken.csv", mimeType: "text/csv", buffer: Buffer.from('会社名,メモ\n株式会社A,"1行目\n2行目"\n') })
+    await expect(page.getByTestId("import-file")).toContainText("2 行目の引用符（\"）が閉じていません")
+    await expect(page.getByTestId("import-next")).toHaveAttribute("aria-disabled", "true")
+    expect(await control(page).requests("imports.validate")).toBe(0)
+  })
+
+  test("a start response that arrives after the organization changed does not touch the new page", async ({ page }) => {
+    await open(page)
+    // 伊藤 大輔は、本社営業部と九州支店の両方で取り込める
+    await page.getByTestId("reference-verify").locator("summary").click()
+    await page.getByTestId("reference-verify-user").selectOption("usr_ito")
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await toConfirm(page)
+    const itoJobs = () => page.evaluate(() => window.__fdReference!.control.data().jobs.filter((j) => j.workspaceId === "ws_hq" && j.startedBy === "usr_ito").length)
+    const before = await itoJobs()
+    await page.evaluate(() => window.__fdReference!.control.hold("imports.start"))
+    await page.getByTestId("import-run").click()
+    // ほかの場所で起きた組織の切り替え（検証用の操作）：枠が画面を作り直す
+    await page.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await page.getByTestId("import-sample").click()
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("imports.start")
+      await ctl.release({ kind: "imports.start" })
+    })
+    // 前の組織では、ジョブが作られている（応答は処理された）
+    expect(await itoJobs()).toBe(before + 1)
+    // 前の組織の応答は、新しい画面の URL と入力を変えない
+    await expect(page).not.toHaveURL(/jobId=/)
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+  })
+
+  test("opened from a notification, a job whose failures are all retryable is retried as a new job with the server's rows", async ({ page }) => {
+    await open(page)
+    const c = control(page)
+    await toConfirm(page)
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await c.advance(2)
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "partial")
+    const id = await page.evaluate(() => window.__fdReference!.control.data().jobs.at(-1)!.id)
+    // 同じジョブを、別の履歴の項目（通知から開いた場合と同じ）で開く。ページを読み込み直さない（WebKit の page.goto は、
+    // ハッシュだけの変更でも読み込み直し、模擬のデータが初期の状態に戻る）
+    // いまの URL はすでにこのジョブを示しているため、いったん新しい取り込みへ移ってから開く
+    await page.evaluate(() => {
+      location.hash = "#/pages-import?route=workflow.import"
+    })
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await page.evaluate((jobId) => {
+      location.hash = `#/pages-import?route=workflow.import&jobId=${jobId}`
+    }, id)
+    await expect(page.getByTestId("import-standalone")).toBeVisible()
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "partial")
+    // 再処理の間は、表示するジョブの取得を保留する：前のジョブの結果を、次のジョブとして示さない
+    await page.evaluate(() => window.__fdReference!.control.hold("imports.get"))
+    await page.locator('[data-slot="import-result"]').getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
+    await expect(page).not.toHaveURL(new RegExp(`jobId=${id}`))
+    await expect(page.locator('[data-slot="import-result"]')).toHaveCount(0)
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("imports.get")
+      await ctl.release({ kind: "imports.get" })
+    })
+    const retried = await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      return d.importInputs[d.jobs.at(-1)!.id].rows.map((x) => x.row)
+    })
+    expect(retried).toEqual([3])
+    await c.advance()
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "success")
+  })
+
+  test("all-or-nothing: when the server fails one row for a reason that needs a fixed file, the other rows are not retried alone", async ({ page }) => {
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "pair.csv", mimeType: "text/csv", buffer: Buffer.from("会社名,担当\n株式会社みなと,ken.takahashi@example.com\n株式会社やまて,\n") })
+    await page.getByTestId("import-next").click()
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="import-validation-summary"] [data-state="valid"] dd')).toHaveText("2件")
+    await page.getByTestId("import-mode-atomic").click()
+    await page.getByTestId("import-next").click()
+    // 検証の後に、担当者の利用を停止する：実行の時点の検証で、その行はエラーになる
+    await page.evaluate(() => window.__fdReference!.control.setMemberStatus("ws_hq", "usr_takahashi", "deactivated"))
+    await page.getByTestId("import-run").click()
+    await control(page).advance()
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "failed")
+    // サーバーは、エラーの行のために止まった行も再試行できない行として返す（一部の行だけを登録させない）。再処理の操作を置かない
+    await expect(page.getByTestId("import-retry-some")).toHaveCount(0)
+    await expect(page.locator('[data-slot="import-result"]').getByRole("button", { name: /再処理/ })).toHaveCount(0)
+    await expect(page.getByTestId("import-failed").locator("tbody tr")).toHaveCount(2)
+    await expect(page.getByTestId("import-failed").locator("tbody tr").nth(1)).toContainText("ほかの行を登録できなかったため、この行も登録しませんでした")
+    await expect(page.getByTestId("import-failed").locator("tbody tr").nth(0)).toContainText("担当者が、この組織の有効なメンバーではありません")
+    // 正常な行も登録していないことと、次の操作を示す。一部の行だけの再処理の文は出さない
+    await expect(page.getByTestId("import-atomic-note")).toHaveText("すべての行が正常な場合だけ取り込む方式のため、この取り込みでは、どの行も登録していません。失敗した行の原因を確かめてください。")
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-note")).toHaveCount(0)
+    const retryable = await page.evaluate(() => window.__fdReference!.control.data().jobs.at(-1)!.rows!.map((r) => r.retryable))
+    expect(retryable).toEqual([false, false])
+  })
+
+  test("all-or-nothing: when every row stopped only for a transient reason, the whole file is processed again as one job", async ({ page }) => {
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "pair.csv", mimeType: "text/csv", buffer: Buffer.from("会社名,担当\n株式会社みなと,ken.takahashi@example.com\n株式会社やまて,\n") })
+    await page.getByTestId("import-next").click()
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="import-validation-summary"] [data-state="valid"] dd')).toHaveText("2件")
+    await page.getByTestId("import-mode-atomic").click()
+    await page.getByTestId("import-next").click()
+    // 3 行目だけが、ほかの処理との重なり（一時的な理由）で登録できない：どの行も登録せず、すべての行が再試行できる
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await control(page).advance()
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "failed")
+    await expect(page.getByTestId("import-retry-some")).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveCount(0)
+    await expect(page.getByTestId("import-atomic-note")).toHaveCount(0)
+    const source = await page.evaluate(() => window.__fdReference!.control.data().jobs.at(-1)!.title)
+    await result.getByRole("button", { name: /再処理/ }).click()
+    await control(page).advance()
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "success")
+    const retried = await page.evaluate(() => {
+      const d = window.__fdReference!.control.data()
+      const job = d.jobs.at(-1)!
+      return { title: job.title, rows: d.importInputs[job.id].rows.map((x) => x.row), mode: d.importInputs[job.id].options.mode }
+    })
+    expect(retried).toEqual({ title: `${source}の再処理`, rows: [2, 3], mode: "atomic" })
+  })
+
+  test("all-or-nothing: while the result of a whole-file retry is unknown, the original job shows no note about the rows", async ({ page }) => {
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "pair.csv", mimeType: "text/csv", buffer: Buffer.from("会社名,担当\n株式会社みなと,ken.takahashi@example.com\n株式会社やまて,\n") })
+    await page.getByTestId("import-next").click()
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="import-validation-summary"] [data-state="valid"] dd')).toHaveText("2件")
+    await page.getByTestId("import-mode-atomic").click()
+    await page.getByTestId("import-next").click()
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await control(page).advance()
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "failed")
+    // 再処理の応答が届かない：サーバーは再処理のジョブを作り、元のジョブの行は再試行できない行になる（表示は元のジョブのまま）
+    await page.evaluate(() => window.__fdReference!.control.failNext("imports.retry", "network-after"))
+    await result.getByRole("button", { name: /再処理/ }).click()
+    await expect(page.getByTestId("import-start-unknown")).toContainText("再処理を始められたかを確認できていません")
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.data().jobs.at(-2)!.rows!.map((r) => r.retryable))).toEqual([false, false])
+    // 元のジョブを取得し直した結果（再試行できる行 0 件）が、画面に反映されるのを待ってから確かめる
+    await expect(page.locator("[data-job][data-retryable-rows]")).toHaveAttribute("data-retryable-rows", "0")
+    await expect(page.getByTestId("import-start-unknown")).toBeVisible()
+    await expect(page.getByTestId("import-atomic-note")).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-unavailable")).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-note")).toHaveCount(0)
+    await page.getByTestId("import-check-start").click()
+    await expect(page.getByText("失敗した行の再処理（1 回目）")).toBeVisible()
+  })
+
+  test("all-or-nothing: after a whole-file retry, the original job opened from a notification offers no retry and states only that this import registered no row", async ({ page }) => {
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "pair.csv", mimeType: "text/csv", buffer: Buffer.from("会社名,担当\n株式会社みなと,ken.takahashi@example.com\n株式会社やまて,\n") })
+    await page.getByTestId("import-next").click()
+    await page.getByTestId("import-next").click()
+    await expect(page.locator('[data-slot="import-validation-summary"] [data-state="valid"] dd')).toHaveText("2件")
+    await page.getByTestId("import-mode-atomic").click()
+    await page.getByTestId("import-next").click()
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await control(page).advance()
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "failed")
+    const original = await page.evaluate(() => window.__fdReference!.control.data().jobs.at(-1)!.id)
+    await page.locator('[data-slot="import-result"]').getByRole("button", { name: /再処理/ }).click()
+    await control(page).advance()
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "success")
+    // 通知から、元のジョブを開く（ページを読み込み直さない。WebKit の page.goto は、ハッシュだけの変更でも読み込み直す）
+    await page.evaluate(() => {
+      location.hash = "#/pages-import?route=workflow.import"
+    })
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await page.evaluate((jobId) => {
+      location.hash = `#/pages-import?route=workflow.import&jobId=${jobId}`
+    }, original)
+    await expect(page.getByTestId("import-standalone")).toBeVisible()
+    const result = page.locator('[data-slot="import-result"]')
+    await expect(result).toHaveAttribute("data-outcome", "failed")
+    await expect(page.locator(`[data-job="${original}"]`)).toHaveAttribute("data-retryable-rows", "0")
+    // 行はすでに再処理した（API は再処理済みかを返さない）。再処理の操作を出さず、事実と異なる操作（ファイルを直す）を示さない
+    await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+    await expect(page.getByTestId("import-retry-some")).toHaveCount(0)
+    await expect(page.getByTestId("import-atomic-note")).toHaveText("すべての行が正常な場合だけ取り込む方式のため、この取り込みでは、どの行も登録していません。失敗した行の原因を確かめてください。")
+  })
+
+  test("while the authorization is re-checked, the job result is hidden; it comes back when confirmed", async ({ page }) => {
+    await open(page)
+    await toConfirm(page)
+    await page.getByTestId("import-run").click()
+    await control(page).advance(2)
+    await expect(page.locator('[data-slot="import-result"]')).toBeVisible()
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.hold("access.get")
+      // ほかのメンバーのロールの変更でも、組織の認可の版は進む
+      ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    })
+    await expect(page.locator('[data-slot="import-result"]')).toHaveCount(0)
+    await page.evaluate(async () => {
+      const ctl = window.__fdReference!.control
+      ctl.unhold("access.get")
+      await ctl.release({ kind: "access.get" })
+    })
+    await expect(page.locator('[data-slot="import-result"]')).toBeVisible()
+  })
+
+  test("a cancel request whose response was lost is not sent again until the job state changes", async ({ page }) => {
+    await open(page)
+    const c = control(page)
+    await toConfirm(page)
+    await page.getByTestId("import-run").click()
+    await expect(page.getByTestId("import-job")).toContainText("待機中")
+    await page.evaluate(() => window.__fdReference!.control.failNext("jobs.cancel", "network-before"))
+    await page.getByRole("button", { name: "取り込みをキャンセル" }).click()
+    await expect(page.getByTestId("import-cancel-error")).toContainText("もう一度は送りません")
+    await expect(page.getByRole("button", { name: "取り込みをキャンセル" })).toHaveCount(0)
+    expect(await c.requests("jobs.cancel")).toBe(1)
+    // ジョブの状態が変わった（照会の代わり）：要求は届いていなかったため、もう一度キャンセルできる
+    await c.advance()
+    await expect(page.getByRole("button", { name: "取り込みをキャンセル" })).toBeVisible()
+  })
+
+  test("when the authorization re-check fails, the result says so and offers to check again; checking again shows the result", async ({ page }) => {
+    await open(page)
+    await toConfirm(page)
+    await page.getByTestId("import-run").click()
+    await control(page).advance(2)
+    await expect(page.locator('[data-slot="import-result"]')).toBeVisible()
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.failNext("access.get", "unavailable")
+      ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    })
+    await expect(page.getByTestId("import-access-stale")).toContainText("権限を確認できませんでした")
+    await expect(page.locator('[data-slot="import-result"]')).toHaveCount(0)
+    await page.getByTestId("import-access-stale").getByRole("button", { name: "権限を確かめ直す" }).click()
+    await expect(page.locator('[data-slot="import-result"]')).toBeVisible()
+    await expect(page.getByTestId("import-heading")).toBeFocused()
+  })
+
+  test("a retry whose result is unknown leaves no retry button that would do nothing", async ({ page }) => {
+    await open(page)
+    const c = control(page)
+    await toConfirm(page)
+    await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+    await page.getByTestId("import-run").click()
+    await c.advance(2)
+    const result = page.locator('[data-slot="import-result"]')
+    // 押す前は、表に「再処理」の列がある（再処理できる行を示す）
+    await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(1)
+    await expect(page.getByTestId("import-failed").getByRole("cell", { name: "できる" })).toHaveCount(1)
+    await page.evaluate(() => window.__fdReference!.control.failNext("imports.retry", "network-after"))
+    await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
+    await expect(page.getByTestId("import-start-unknown")).toContainText("再処理を始められたかを確認できていません")
+    await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+    // 押したボタンはなくなる。フォーカスは「確認」へ移る（本文に落とさない）
+    await expect(page.getByTestId("import-check-start")).toBeFocused()
+    // 再処理の結果が不明の間は、表に「再処理できる」と示さない（その行は、すでに再処理のジョブの対象であることがある）
+    await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(0)
+    await page.getByTestId("import-check-start").click()
+    await expect(page.getByText("失敗した行の再処理（1 回目）")).toBeVisible()
+    expect(await c.requests("imports.retry")).toBe(1)
+  })
+
+  test("when the re-check fails on the confirm step, the reason stays in the run button's description and only the check-again button sits outside it", async ({ page }) => {
+    await open(page)
+    await toConfirm(page)
+    await page.evaluate(() => {
+      const ctl = window.__fdReference!.control
+      ctl.failNext("access.get", "unavailable")
+      ctl.setRolePermissions("rol_hq_viewer", ["customers.view"])
+    })
+    await expect(page.getByTestId("import-notice")).toContainText("権限を確認できませんでした。確かめ直すと取り込めます")
+    await expect(page.getByTestId("import-run")).toHaveAttribute("aria-disabled", "true")
+    const retry = page.getByTestId("import-access-retry")
+    await expect(retry).not.toContainText("権限を確認できませんでした")
+    await retry.getByRole("button", { name: "権限を確かめ直す" }).click()
+    await expect(page.getByTestId("import-run")).not.toHaveAttribute("aria-disabled", "true")
+    await expect(page.getByTestId("import-heading")).toBeFocused()
+  })
+})

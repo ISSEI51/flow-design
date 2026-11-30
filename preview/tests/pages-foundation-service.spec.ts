@@ -9,6 +9,7 @@ import {
   isDefiniteFailure,
   importFields,
   JOB_STEP_MS,
+  parseCsv,
   RECENT_AUTH_WINDOW_MS,
   referenceScopeKey,
   ReferenceNetworkError,
@@ -33,6 +34,7 @@ import { classifySaveError } from "../../registry/patterns/setting-save"
 import { BulkRequestError } from "../../registry/patterns/bulk-selection"
 import { autoMapColumns, createImportColumns, importOutcome, reconcileImportResult } from "../../registry/patterns/import-mapping"
 import { toDateString } from "../../registry/lib/date"
+import { parseCsv as formsWorkflowsParseCsv } from "../src/data/forms-workflows/import-data"
 
 // Pages の共通の基盤（preview/src/reference）の、模擬のサービスの単体の検品。
 // 認証、認可、スコープの隔離、操作の結果と集計の整合、競合、結果不明、冪等な再送信、保留と解放、取り込み、通知、設定を確かめる。
@@ -815,8 +817,80 @@ test.describe("imports and jobs", () => {
     b.clock.advance(JOB_STEP_MS)
     const detail = (await b.api.imports.get(sato, job.id))!
     expect(detail.job).toMatchObject({ state: "failed", succeeded: 0, failed: 3 })
-    expect(detail.rows!.map((r) => [r.row, r.outcome, r.retryable])).toEqual([[2, "failed", true], [3, "failed", true], [4, "failed", false]])
+    expect(detail.mode).toBe("atomic")
+    // 4 行目のエラー（ファイルを直す必要がある）のために止まった 2、3 行目も、再試行できない（一部の行だけを登録させない）
+    expect(detail.rows!.map((r) => [r.row, r.outcome, r.retryable])).toEqual([[2, "failed", false], [3, "failed", false], [4, "failed", false]])
+    expect(detail.retryableRows).toBe(0)
     expect((await b.api.customers.list(sato, { ...defaultCustomerListQuery, search: "取り込み" })).total).toBe(0)
+    // サーバーも、再処理を受け付けない
+    expect(await b.api.imports.retryFailed(sato, { jobId: job.id }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "not-retryable" })
+    expect((await b.api.customers.list(sato, { ...defaultCustomerListQuery, search: "取り込み" })).total).toBe(0)
+  })
+
+  test("atomic mode: a job stopped only by a transient reason is retried as a whole, with the same mode, as a job named 再処理", async () => {
+    const b = as("usr_sato")
+    const target = rows.filter((r) => [2, 3, 9].includes(r.row))
+    // 3 行目だけが、ほかの処理との重なり（一時的な理由）で登録できない
+    b.control.imports.rowOutcomes.set(3, "failed")
+    const job = unwrap(await b.api.imports.start(sato, { rows: target, options: { ...options, mode: "atomic" } }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    const detail = (await b.api.imports.get(sato, job.id))!
+    expect(detail.job).toMatchObject({ state: "failed", succeeded: 0, failed: 3 })
+    expect(detail.mode).toBe("atomic")
+    expect(detail.rows!.map((r) => [r.row, r.outcome, r.retryable])).toEqual([[2, "failed", true], [3, "failed", true], [9, "failed", true]])
+    expect(detail.retryableRows).toBe(3)
+    expect((await b.api.customers.list(sato, { ...defaultCustomerListQuery, search: "取り込み" })).total).toBe(0)
+    const retry = unwrap(await b.api.imports.retryFailed(sato, { jobId: job.id }, op()))
+    expect(retry).toMatchObject({ title: `${detail.job.title}の再処理`, total: 3 })
+    b.clock.advance(JOB_STEP_MS)
+    const retried = (await b.api.imports.get(sato, retry.id))!
+    expect(retried.mode).toBe("atomic")
+    expect(retried.job).toMatchObject({ state: "succeeded", succeeded: 3, failed: 0 })
+    expect(retried.rows!.map((r) => [r.row, r.outcome])).toEqual([[2, "created"], [3, "created"], [9, "created"]])
+    expect((await b.api.customers.list(sato, { ...defaultCustomerListQuery, search: "取り込み" })).total).toBe(3)
+    // 元のジョブの行は、もう再試行できない（同じ行を二重に登録しない）
+    expect((await b.api.imports.get(sato, job.id))!.retryableRows).toBe(0)
+    expect(await b.api.imports.retryFailed(sato, { jobId: job.id }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "not-retryable" })
+    expect((await b.api.customers.list(sato, { ...defaultCustomerListQuery, search: "取り込み" })).total).toBe(3)
+  })
+
+  test("the result inquiry returns the mode; a missing retryable value means not retryable, and an atomic job with any non-retryable failure is refused", async () => {
+    const b = as("usr_sato")
+    const started = unwrap(await b.api.imports.start(sato, { rows: rows.filter((r) => r.row === 2), options }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    expect((await b.api.imports.get(sato, started.id))!.mode).toBe("partial")
+    expect((await b.api.imports.get(sato, "job_0001"))!.mode).toBe("partial")
+    // 入力が残っていない取り込み（種付きの成功したジョブ）は、方式を返さない
+    expect((await b.api.imports.get(sato, "job_0002"))!.mode).toBeNull()
+
+    // 模擬の API が今は作らない記録（以前の版の記録：retryable の値がない行、atomic で行ごとに異なる値）を、検品だけが作る
+    const seeded = b.control.data().jobs.find((j) => j.id === "job_0001")!
+    const before = b.control.data().customers.length
+    delete seeded.rows!.find((r) => r.row === 11)!.retryable
+    const legacy = (await b.api.imports.get(sato, "job_0001"))!
+    expect(legacy.rows!.filter((r) => r.outcome === "failed").map((r) => [r.row, r.retryable])).toEqual([[10, false], [11, undefined]])
+    expect(legacy.retryableRows).toBe(0)
+    expect(await b.api.imports.retryFailed(sato, { jobId: "job_0001" }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "not-retryable" })
+    // atomic：再試行できない失敗が 1 行でもある場合は、再試行できる行があっても、一部の行だけを再処理しない
+    seeded.rows!.find((r) => r.row === 11)!.retryable = true
+    b.control.data().importInputs.job_0001.options.mode = "atomic"
+    expect((await b.api.imports.get(sato, "job_0001"))!).toMatchObject({ mode: "atomic", retryableRows: 1 })
+    expect(await b.api.imports.retryFailed(sato, { jobId: "job_0001" }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "atomic-partial-retry" })
+    expect(b.control.data().customers.length).toBe(before)
+    expect(b.control.data().jobs.filter((j) => j.title.endsWith("の再処理"))).toEqual([])
+  })
+
+  test("parseCsv is provided from the entry of the shared foundation, as the same function the Forms & Workflows preview uses", () => {
+    expect(parseCsv).toBe(formsWorkflowsParseCsv)
+    // 既存の規則：BOM と空の行を除く。引用符の中の , と "" を扱う。1 行目は見出し
+    expect(parseCsv('\uFEFF会社名,メモ\r\n\r\n"株式会社A, 本社","""至急"""\n株式会社B,\n')).toEqual({
+      headers: ["会社名", "メモ"],
+      rows: [
+        ["株式会社A, 本社", '"至急"'],
+        ["株式会社B", ""],
+      ],
+    })
+    expect(parseCsv("")).toEqual({ headers: [], rows: [] })
   })
 
   test("failed rows can be retried once from the retained input; succeeded and unknown rows are not processed again", async () => {
@@ -844,7 +918,7 @@ test.describe("imports and jobs", () => {
     expect(await b.api.imports.retryFailed(sato, { jobId: job.id }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "not-retryable" })
     // 種付きの「一部失敗」の取り込みも、再試行できる行だけを処理する
     const seeded = unwrap(await b.api.imports.retryFailed(sato, { jobId: "job_0001" }, op()))
-    expect(seeded.total).toBe(1)
+    expect(seeded).toMatchObject({ title: "顧客の取り込み（customers-2026-11.csv）の再処理", total: 1 })
   })
 
   test("a cancel request is not a confirmed stop; processed rows stay", async () => {
@@ -1386,6 +1460,72 @@ test.describe("review regressions", () => {
     expect((await b.api.imports.get(sato, byOwner.id))!.rows).toEqual([{ row: 2, outcome: "updated", customerId: restricted.id }])
     b.control.signInAs("usr_takahashi")
     expect((await b.api.imports.get(takahashi, byOwner.id))!.rows).toEqual([{ row: 2, outcome: "updated" }])
+  })
+
+  test("atomic mode: every reason that a retry does not resolve makes all rows non-retryable, with the reason on the row that has it", async () => {
+    const b = as("usr_takahashi")
+    const data = b.control.data()
+    const restricted = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && c.restricted)!
+    const before = structuredClone(restricted)
+    const atomic = { duplicates: "overwrite" as const, mode: "atomic" as const, fileName: "atomic.csv" }
+    const count = () => data.customers.length
+    const initial = count()
+    const reasons = async (scope: RequestScope, id: string) => (await b.api.imports.get(scope, id))!.rows!.map((r) => [r.row, r.outcome, r.reason, r.retryable])
+    // (1) 上書きできない行（始めた利用者が閲覧できない顧客と同じ会社名）
+    const hidden = unwrap(await b.api.imports.start(takahashi, { rows: [{ row: 2, values: { name: "株式会社atomicの検品A" } }, { row: 3, values: { name: restricted.name, note: "上書きの検品" } }], options: atomic }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    expect(await reasons(takahashi, hidden.id)).toEqual([
+      [2, "failed", "ほかの行を登録できなかったため、この行も登録しませんでした", false],
+      [3, "failed", "同じ会社名の顧客が登録されているため、登録できませんでした", false],
+    ])
+    expect(await b.api.imports.retryFailed(takahashi, { jobId: hidden.id }, op())).toMatchObject({ outcome: "rejected", reason: "precondition", code: "not-retryable" })
+    // (2) 開始の後に、始めた利用者が取り込む権限を失った
+    const late = unwrap(await b.api.imports.start(takahashi, { rows: [{ row: 2, values: { name: "株式会社atomicの検品B" } }, { row: 3, values: { name: "株式会社atomicの検品C" } }], options: { ...atomic, duplicates: "skip" } }, op()))
+    b.control.setRolePermissions("rol_hq_member", ["customers.view"])
+    b.clock.advance(JOB_STEP_MS)
+    expect(data.jobs.find((j) => j.id === late.id)!.rows!.map((r) => [r.row, r.outcome, r.reason, r.retryable])).toEqual([
+      [2, "failed", "取り込む権限がなくなったため、登録しませんでした", false],
+      [3, "failed", "取り込む権限がなくなったため、登録しませんでした", false],
+    ])
+    expect(count()).toBe(initial)
+    expect(data.customers.find((c) => c.id === restricted.id)).toEqual(before)
+
+    // (2b) 開始の後に、始めた利用者が顧客を編集する権限を失った（上書きの行だけに理由を示す）
+    const visible = data.customers.find((c) => c.workspaceId === WORKSPACE_HQ && !c.restricted)!
+    const visibleBefore = structuredClone(visible)
+    b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "customers.edit", "imports.run"])
+    const noEdit = unwrap(await b.api.imports.start(takahashi, { rows: [{ row: 2, values: { name: "株式会社atomicの検品G" } }, { row: 3, values: { name: visible.name, note: "上書きの検品" } }], options: atomic }, op()))
+    b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "imports.run"])
+    b.clock.advance(JOB_STEP_MS)
+    expect(await reasons(takahashi, noEdit.id)).toEqual([
+      [2, "failed", "ほかの行を登録できなかったため、この行も登録しませんでした", false],
+      [3, "failed", "顧客を編集する権限がないため、更新しませんでした", false],
+    ])
+    expect(count()).toBe(initial)
+    expect(data.customers.find((c) => c.id === visible.id)).toEqual(visibleBefore)
+
+    // (3) 上書きで、担当者が既存の顧客を閲覧できない（閲覧を限った顧客。始めた利用者は閲覧できる）：partial の行の処理と同じ規則で、どの行も登録しない
+    b.control.setRolePermissions("rol_hq_member", ["customers.view", "customers.create", "customers.edit", "imports.run"])
+    b.control.signInAs("usr_sato")
+    const owner = unwrap(await b.api.imports.start(sato, { rows: [{ row: 2, values: { name: "株式会社atomicの検品D" } }, { row: 3, values: { name: restricted.name, ownerEmail: "ken.takahashi@example.com" } }], options: atomic }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    expect(await reasons(sato, owner.id)).toEqual([
+      [2, "failed", "ほかの行を登録できなかったため、この行も登録しませんでした", false],
+      [3, "failed", "この顧客を閲覧できないメンバーは、担当者にできません", false],
+    ])
+    expect((await b.api.imports.get(sato, owner.id))!.job).toMatchObject({ state: "failed", succeeded: 0, failed: 2 })
+    expect(count()).toBe(initial)
+    expect(data.customers.find((c) => c.id === restricted.id)).toEqual(before)
+
+    // (4) 一時的な理由（結果が不明として応答する行の指定も含む）だけなら、すべての行を再試行できる。その行には、一時的な理由を示す
+    b.control.imports.rowOutcomes.set(3, "unknown")
+    const transient = unwrap(await b.api.imports.start(sato, { rows: [{ row: 2, values: { name: "株式会社atomicの検品E" } }, { row: 3, values: { name: "株式会社atomicの検品F" } }], options: atomic }, op()))
+    b.clock.advance(JOB_STEP_MS)
+    expect(await reasons(sato, transient.id)).toEqual([
+      [2, "failed", "ほかの行を登録できなかったため、この行も登録しませんでした", true],
+      [3, "failed", "ほかの処理と重なったため、登録できませんでした", true],
+    ])
+    expect(count()).toBe(initial)
   })
 
   test("the values of an import are part of its identity: the same operation ID with other values is refused", async () => {

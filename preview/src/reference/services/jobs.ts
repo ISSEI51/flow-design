@@ -7,6 +7,10 @@
 // - 会社名が同じ既存の顧客がある行は、既定では登録しない（skip）。上書き（overwrite）を選んだ場合だけ、値のある項目で更新する。
 //   空欄の項目は、既存の値を保つ。
 // - partial：行ごとに独立して登録する（一部の失敗で、ほかの行を止めない）。atomic：1 行でも失敗する場合は、どの行も登録しない。
+// - 再試行できる行（retryable が true）：確定した失敗のうち、入力を変えずに処理し直せる行だけ。値がない行は、再試行できない。
+//   atomic で、再試行で解決しない理由（検証のエラー、上書きできない行、始めた利用者の権限がない）がある場合は、どの行も再試行できない（一部の行だけを登録させない）。
+//   atomic で、すべての行が一時的な理由（ほかの処理との重なり）だけで止まった場合は、すべての行を再試行できる（同じ方式で、全体を処理し直す）。
+// - 結果の照会（imports.get）は、取り込みの方式（mode）を返す。
 // - 進捗は、実際に処理した行の件数である。ジョブは模擬の時計で進む（JOB_STEP_MS ごとに、数行ずつ処理する）。
 // - キャンセルの要求（cancel-requested）は、停止の確認（cancelled）ではない。処理済みの行は取り消されない。
 // - 取り込みで登録するのは顧客だけである（契約は登録しない。MRR は変わらない）。
@@ -75,8 +79,10 @@ export type ImportJobDetail = {
   result: { created?: number; updated?: number; skipped?: number; failed?: number; unknown?: number; total: number } | null
   /** 行ごとの結果（処理した行だけ） */
   rows: ImportRowRecord[] | null
-  /** 再試行できる失敗の行の件数（確定した失敗のうち、retryable のもの） */
+  /** 再試行できる失敗の行の件数（確定した失敗のうち、retryable が true のもの） */
   retryableRows: number
+  /** 取り込みの方式（partial、atomic）。入力が残っていない取り込みは null */
+  mode: ImportOptions["mode"] | null
 }
 
 export type JobList = { jobs: JobView[]; counts: Record<JobState, number>; fetchedAt: number }
@@ -199,6 +205,17 @@ export function createJobService(core: Core) {
     }
   }
 
+  /** 上書きで、既存の顧客を更新できない理由（できる場合は null）。partial の行の処理と、atomic の事前の判定で同じ規則を使う */
+  function overwriteBlock(job: Job, p: Pending, check: ReturnType<typeof checkRow>, starter: ReturnType<typeof starterOf>): string | null {
+    const c = check.existing
+    if (!c || p.options.duplicates !== "overwrite") return null
+    // 始めた利用者が閲覧でき、編集の権限がある顧客だけを更新する
+    if (!starter.canSee(c)) return "同じ会社名の顧客が登録されているため、登録できませんでした"
+    if (!starter.has("customers.edit")) return "顧客を編集する権限がないため、更新しませんでした"
+    if (check.ownerId && !core.canViewCustomer(check.ownerId, job.workspaceId, c)) return "この顧客を閲覧できないメンバーは、担当者にできません"
+    return null
+  }
+
   /** 1 行を処理する。changed は、サーバーで実際に登録・更新した顧客（結果が不明として応答する行を含む） */
   function applyRow(job: Job, p: Pending, input: ImportRowInput, seen: Map<string, number>): { record: ImportRowRecord; changed: CustomerId | null } {
     const starter = starterOf(job)
@@ -223,9 +240,8 @@ export function createJobService(core: Core) {
         return { record: forced === "unknown" ? unknown : { row: input.row, outcome: "skipped", reason: "同じ会社名の顧客が登録されています", ...(visible ? { customerId: c.id } : {}) }, changed: null }
       }
       // 上書き：始めた利用者が閲覧でき、編集の権限がある顧客だけを更新する
-      if (!visible) return failed("同じ会社名の顧客が登録されているため、登録できませんでした", false)
-      if (!starter.has("customers.edit")) return failed("顧客を編集する権限がないため、更新しませんでした", false)
-      if (check.ownerId && !core.canViewCustomer(check.ownerId, job.workspaceId, c)) return failed("この顧客を閲覧できないメンバーは、担当者にできません", false)
+      const blocked = overwriteBlock(job, p, check, starter)
+      if (blocked) return failed(blocked, false)
       // 値のある項目だけを更新する（空欄は既存の値を保つ）
       if (check.region) c.region = check.region
       if ((v.contactName ?? "").trim()) c.contactName = v.contactName!.trim()
@@ -271,15 +287,19 @@ export function createJobService(core: Core) {
       // 1 行でも登録できない場合は、どの行も登録しない
       const starter = starterOf(job)
       const checks = batch.map((input) => checkRow(job.workspaceId, input, seen, starter.has("customers.view-restricted")))
-      // 上書きできない行（閲覧できない顧客、編集の権限がない）も、登録できない行として数える
-      const cannotOverwrite = (c: (typeof checks)[number]) => p.options.duplicates === "overwrite" && c.existing !== null && (!starter.canSee(c.existing) || !starter.has("customers.edit"))
-      const blocked = !starter.has("imports.run") || !starter.has("customers.create") || checks.some((c, i) => c.state === "error" || cannotOverwrite(c) || control.rowOutcomes.has(batch[i].row))
-      if (blocked) {
+      // 行ごとの、再試行で解決しない理由（検証のエラー、上書きできない行、始めた利用者の権限がない）。partial の行の処理と同じ規則と文
+      const permission = !starter.has("imports.run") || !starter.has("customers.create") ? "取り込む権限がなくなったため、登録しませんでした" : null
+      const fatalReasons = checks.map((c) => permission ?? (c.state === "error" ? c.issues.find((x) => x.level === "error")!.message : overwriteBlock(job, p, c, starter)))
+      // 一時的な理由（ほかの処理との重なり。検証用の control.rowOutcomes）だけなら、全体を再試行できる
+      const transient = batch.map((input) => control.rowOutcomes.has(input.row))
+      const fatal = fatalReasons.some((x) => x !== null)
+      if (fatal || transient.some(Boolean)) {
         job.rows = batch.map((input, i) => ({
           row: input.row,
           outcome: "failed",
-          reason: checks[i].state === "error" ? checks[i].issues.find((x) => x.level === "error")!.message : "ほかの行を登録できなかったため、この行も登録しませんでした",
-          retryable: checks[i].state !== "error",
+          reason: fatalReasons[i] ?? (transient[i] ? "ほかの処理と重なったため、登録できませんでした" : "ほかの行を登録できなかったため、この行も登録しませんでした"),
+          // atomic：一部の行だけを再試行させない。再試行で解決しない理由がある場合は、どの行も再試行できない
+          retryable: !fatal,
         }))
         control.rowOutcomes.clear()
         job.done = batch.length
@@ -373,7 +393,8 @@ export function createJobService(core: Core) {
       job: toView(job),
       result: !finished ? null : control.responseMode === "incomplete" ? { created: full.created, total: job.total } : full,
       rows: control.responseMode === "full" ? structuredClone(rows) : null,
-      retryableRows: rows.filter((r) => r.outcome === "failed" && r.retryable !== false).length,
+      retryableRows: rows.filter((r) => r.outcome === "failed" && r.retryable === true).length,
+      mode: data().importInputs[job.id]?.options.mode ?? null,
     }
   }
 
@@ -449,11 +470,16 @@ export function createJobService(core: Core) {
         if (source.finishedAt === null) throw new Reject("precondition", "処理が終わるまで、再試行できません。", { code: "job-active" })
         const retained = data().importInputs[source.id]
         if (retained?.options.duplicates === "overwrite" && !core.can(auth, "customers.edit")) throw new Reject("forbidden", "この操作の権限がありません。", { code: "missing-permission" })
-        const retryable = new Set((source.rows ?? []).filter((r) => r.outcome === "failed" && r.retryable !== false).map((r) => r.row))
+        const failedRows = (source.rows ?? []).filter((r) => r.outcome === "failed")
+        const retryable = new Set(failedRows.filter((r) => r.retryable === true).map((r) => r.row))
         const rows = (retained?.rows ?? []).filter((r) => retryable.has(r.row))
         if (!retained || rows.length === 0) throw new Reject("precondition", "再試行できる行がありません。", { code: "not-retryable" })
+        // atomic：再試行できない失敗がある場合は、一部の行だけを登録しない（サーバーで拒否する。画面の表示に頼らない）
+        if (retained.options.mode === "atomic" && failedRows.some((r) => r.retryable !== true)) {
+          throw new Reject("precondition", "すべての行が正常な場合だけ取り込む方式のため、一部の行だけを再処理できません。", { code: "atomic-partial-retry" })
+        }
         const t = core.now()
-        const job: Job = { id: core.nextId("job", "job"), workspaceId: auth.workspace.id, kind: "import", title: `${source.title}の再試行`, state: "queued", revision: 1, total: rows.length, done: 0, succeeded: 0, failed: 0, startedBy: auth.user.id, operationId: options.operationId, createdAt: t, updatedAt: t, finishedAt: null, rows: [] }
+        const job: Job = { id: core.nextId("job", "job"), workspaceId: auth.workspace.id, kind: "import", title: `${source.title}の再処理`, state: "queued", revision: 1, total: rows.length, done: 0, succeeded: 0, failed: 0, startedBy: auth.user.id, operationId: options.operationId, createdAt: t, updatedAt: t, finishedAt: null, rows: [] }
         data().jobs.push(job)
         // 再試行した行を、元のジョブからもう一度再試行できないようにする（同じ行の二重の登録を防ぐ）
         for (const r of source.rows ?? []) if (retryable.has(r.row)) r.retryable = false

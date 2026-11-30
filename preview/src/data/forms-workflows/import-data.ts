@@ -31,32 +31,8 @@ export function sampleCsv(rows = 40) {
   return lines.join("\n")
 }
 
-export function parseCsv(text: string) {
-  const rows: string[][] = []
-  for (const line of text.replace(/^﻿/, "").split(/\r?\n/)) {
-    if (line.trim() === "") continue
-    const cells: string[] = []
-    let cur = ""
-    let quoted = false
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i]
-      if (quoted) {
-        if (ch === '"' && line[i + 1] === '"') {
-          cur += '"'
-          i++
-        } else if (ch === '"') quoted = false
-        else cur += ch
-      } else if (ch === '"') quoted = true
-      else if (ch === ",") {
-        cells.push(cur)
-        cur = ""
-      } else cur += ch
-    }
-    cells.push(cur)
-    rows.push(cells)
-  }
-  return { headers: rows[0] ?? [], rows: rows.slice(1) }
-}
+// parseCsv は Pages の共通の基盤（preview/src/reference/csv.ts）に移した。既存の import のために、ここからも提供する
+export { parseCsv } from "../../reference/csv"
 
 const failedOnce = new Set<number>()
 // サーバーが処理を終えた行（結果を返せなかった行を含む）。結果が不明の行の状態の確認で使う
