@@ -2,11 +2,16 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
 import { installLoadSimulation } from "./load-simulation"
 import { collectPageErrors } from "./page-errors"
-import { deliver, hovered, movedTo, pointerReady } from "./pointer-guard"
+import { deliver, hovered, movedTo, pointerReady, pressed, type Recorded } from "./pointer-guard"
 
 // ポインターの入力の確認（pointer-guard.ts）と、負荷の再現（load-simulation.ts）の検品。
 // Mission Control の表示中の入力（届かない移動、座標が NaN の押下）は、検品の中で起こせない。届かない操作は、
 // 操作を実行しない関数で置き換えて確かめる。実際の事象での確認は docs/web/pages/verification-stability.md の 4 章。
+//
+// この検品の実行中に、実際の Mission Control や Space の切り替えが起きることがある。その間は、確認の仕組みが
+// 実際にやり直す（記録が増え、ページに届くイベントの並びも変わる）。そのため、
+// - やり直しの記録は、この検品が指定した操作の名前（test-…）のものだけを確かめる
+// - ページに届いたイベントの並びを確かめる検品は、実行中にやり直しの記録が増えた場合、状態を戻してやり直す（undisturbed）
 collectPageErrors(test)
 
 const HTML = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -27,17 +32,38 @@ async function openFixture(page: Page) {
   await page.route("**/__pointer-guard", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: HTML }))
   await page.goto("/__pointer-guard")
 }
-const notes = (info: TestInfo) => info.annotations.filter((a) => a.type === "pointer-guard")
+/** やり直しの記録。action を指定すると、その操作の名前のものだけ */
+const notes = (info: TestInfo, action?: string) =>
+  info.annotations.filter((a) => a.type === "pointer-guard" && (action === undefined || a.description?.startsWith(`${action}：`)))
 const sequence = (page: Page) => page.evaluate(() => window.__fdPointer!.seq)
 type Seen = [string, boolean, number, number]
 /** ページが受け取ったイベント（種類と座標）を取り出す */
 const seen = async (page: Page, ...types: string[]) =>
   (await page.evaluate(() => (window as unknown as { __seen: Seen[] }).__seen.splice(0))).filter((e) => types.includes(e[0])).map((e) => [e[0], e[2], e[3]])
 
+/**
+ * ページに届いたイベントの並びを確かめる。実行中に、実際の環境の事象（Mission Control など）でやり直しの記録が増えた
+ * 場合は、並びが変わるため、ポインターを (0, 0) に戻し、文書を読み込み直して、もう一度実行する。
+ * やり直しの記録が増えていない失敗は、そのまま失敗にする
+ */
+async function undisturbed(page: Page, info: TestInfo, run: () => Promise<void>) {
+  for (let attempt = 1; ; attempt++) {
+    await page.mouse.move(0, 0)
+    await openFixture(page)
+    const before = notes(info).length
+    try {
+      await run()
+      return
+    } catch (error) {
+      if (notes(info).length === before || attempt >= 5) throw error
+    }
+  }
+}
+
 test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
   test.skip(({ browserName }) => browserName !== "webkit", "WebKit のポインターの入力の確認")
 
-  test("a delivered hover and a delivered move are confirmed in one attempt, without a note", async ({ page }, info) => {
+  test("a delivered hover and a delivered move are confirmed", async ({ page }) => {
     await openFixture(page)
     const before = await sequence(page)
     await page.locator("#a").hover()
@@ -51,7 +77,6 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     const again = await sequence(page)
     await page.mouse.move(100, 162)
     expect(await movedTo(page, 100, 162, again)).toBe(true)
-    expect(notes(info)).toEqual([])
   })
 
   test("a move to another point, or no move, is not taken as delivered", async ({ page }) => {
@@ -73,18 +98,18 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     // 最初の 2 回は、操作が届かない（何も実行しない）
     const attempts = await deliver(
       page,
-      "mouse.move",
+      "test-move",
       async () => {
         if (++calls >= 3) await page.mouse.move(100, 82)
       },
-      (before) => movedTo(page, 100, 82, before),
+      (before) => movedTo(page, 100, 82, before.seq),
       { retryInterval: 10 }
     )
     expect(attempts).toBe(3)
     expect(calls).toBe(3)
-    expect(notes(info).map((a) => a.description)).toEqual([
-      "mouse.move：入力が届いていない。届くまでやり直す",
-      expect.stringMatching(/^mouse\.move：3 回目で入力が届いた（\d+ms）$/),
+    expect(notes(info, "test-move").map((a) => a.description)).toEqual([
+      "test-move：入力が届いていない。届くまでやり直す",
+      expect.stringMatching(/^test-move：3 回目で入力が届いた（\d+ms）$/),
     ])
   })
 
@@ -96,13 +121,13 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     let returned = false
     const pending = deliver(
       page,
-      "locator.hover",
+      "test-hover",
       async () => {
         calls++
         // 入力が届かない間は、何も実行しない
         if (reachable) await page.mouse.move(100, 82)
       },
-      (before) => hovered(a, before),
+      (before) => hovered(a, before.seq),
       { retryInterval: 10 }
     ).then(() => (returned = true))
     await expect.poll(() => calls).toBeGreaterThan(3)
@@ -119,92 +144,97 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     await openFixture(page)
     // 検品の残りの時間が 1 秒を切った後は、やり直さない（残りの時間は、3 回目の確認から 500ms とする）
     let checks = 0
-    const error = await deliver(page, "mouse.move", async () => undefined, (before) => movedTo(page, 100, 82, before), {
+    const error = await deliver(page, "test-move", async () => undefined, (before) => movedTo(page, 100, 82, before.seq), {
       retryInterval: 10,
       remaining: () => (++checks >= 3 ? 500 : 20_000),
     }).catch((e: Error) => e)
     expect(checks).toBe(3)
     expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message).toMatch(/^mouse\.move：ポインターの入力が \d+ms の間、ページに届かない。macOS の Mission Control/)
-    expect(notes(info).map((a) => a.description)).toEqual(["mouse.move：入力が届いていない。届くまでやり直す"])
+    expect((error as Error).message).toMatch(/^test-move：ポインターの入力が \d+ms の間、ページに届かない。macOS の Mission Control/)
+    expect(notes(info, "test-move").map((a) => a.description)).toEqual(["test-move：入力が届いていない。届くまでやり直す"])
   })
 
-  test("points outside the viewport and over an iframe are not checked", async ({ page }, info) => {
+  test("points outside the viewport and over an iframe are not checked", async ({ page }) => {
     await openFixture(page)
     const before = await sequence(page)
     expect(await movedTo(page, -5, -5, before)).toBeUndefined()
     expect(await movedTo(page, 100_000, 10, before)).toBeUndefined()
     expect(await movedTo(page, 250, 100, before)).toBeUndefined()
-    // 確かめられない点への移動は、1 回で終わる
+    // 確かめられない点への移動は、届いたかを確かめずに戻る（1 回だけ実行する）
+    let calls = 0
+    const attempts = await deliver(page, "test-move", async () => void calls++, (before) => movedTo(page, -5, -5, before.seq), { retryInterval: 10 })
+    expect([attempts, calls]).toEqual([1, 1])
     await page.mouse.move(-5, -5)
     await page.mouse.move(250, 100)
-    expect(notes(info)).toEqual([])
   })
 
-  test("a hover whose locator stops matching while hovered returns", async ({ page }, info) => {
+  test("a hover whose locator stops matching while hovered returns", async ({ page }) => {
     await openFixture(page)
     // ホバーすると、locator の条件に一致しなくなる。対象の要素を取得できないため、確かめずに戻る
     await page.locator("#a:not(:hover)").hover()
     expect(await page.locator("#a").evaluate((el) => el.matches(":hover"))).toBe(true)
-    expect(notes(info)).toEqual([])
   })
 
-  test("moves during a drag are confirmed, although no mousemove is fired", async ({ page }, info) => {
+  test("moves during a drag are confirmed, although no mousemove is fired", async ({ page }) => {
     await openFixture(page)
     await page.mouse.move(100, 242)
     await page.mouse.down()
     await seen(page)
+    const before = await sequence(page)
     await page.mouse.move(130, 250)
     await page.mouse.move(150, 260)
-    await page.mouse.up()
     // pointerdown の既定の動作を止めたため、mousemove は発生しない。pointermove の記録で確かめる
     expect(await seen(page, "mousemove")).toEqual([])
-    expect(notes(info)).toEqual([])
+    expect(await movedTo(page, 150, 260, before)).toBe(true)
+    await page.mouse.up()
   })
 
-  test("before a pointer action, the pointer is moved to where it already is, and the action follows", async ({ page }) => {
-    await openFixture(page)
-    // まだ動かしていない：ポインターは (0, 0) にある。そこで確かめてから、対象へ動かして押す
-    await page.locator("#a").click()
-    expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 0, 0], ["mousemove", 100, 82], ["click", 100, 82]])
-    // 2 回目：いまの位置（押した点）で確かめる。位置は変わらない
-    await page.locator("#a").dblclick()
-    expect(await seen(page, "mousemove", "dblclick")).toEqual([["mousemove", 100, 82], ["mousemove", 100, 82], ["dblclick", 100, 82]])
-    // page.mouse.move の後は、その点で確かめる
-    await page.mouse.move(60, 400)
-    await seen(page)
-    await page.locator("#a").hover()
-    expect(await seen(page, "mousemove")).toEqual([["mousemove", 60, 400], ["mousemove", 100, 82]])
+  test("before a pointer action, the pointer is moved to where it already is, and the action follows", async ({ page }, info) => {
+    await undisturbed(page, info, async () => {
+      // まだ動かしていない：ポインターは (0, 0) にある。そこで確かめてから、対象へ動かして押す
+      await page.locator("#a").click()
+      expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 0, 0], ["mousemove", 100, 82], ["click", 100, 82]])
+      // 2 回目：いまの位置（押した点）で確かめる。位置は変わらない
+      await page.locator("#a").dblclick()
+      expect(await seen(page, "mousemove", "dblclick")).toEqual([["mousemove", 100, 82], ["mousemove", 100, 82], ["dblclick", 100, 82]])
+      // page.mouse.move の後は、その点で確かめる
+      await page.mouse.move(60, 400)
+      await seen(page)
+      await page.locator("#a").hover()
+      expect(await seen(page, "mousemove")).toEqual([["mousemove", 60, 400], ["mousemove", 100, 82]])
+    })
   })
 
-  test("after a new document, the check uses the pointer's real position, not (0, 0)", async ({ page }) => {
-    await openFixture(page)
-    await page.locator("#a").click()
-    // 文書を読み込み直す。ページの記録は失われるが、ポインターは押した点にある
-    await page.goto("/__pointer-guard")
-    await page.locator("#b").hover({ force: true })
-    expect((await seen(page, "mousemove"))[0]).toEqual(["mousemove", 100, 82])
+  test("after a new document, the check uses the pointer's real position, not (0, 0)", async ({ page }, info) => {
+    await undisturbed(page, info, async () => {
+      await page.locator("#a").click()
+      // 文書を読み込み直す。ページの記録は失われるが、ポインターは押した点にある
+      await page.goto("/__pointer-guard")
+      await page.locator("#b").hover({ force: true })
+      expect((await seen(page, "mousemove"))[0]).toEqual(["mousemove", 100, 82])
+    })
   })
 
-  test("when the position is unknown, the pointer is not moved before the action", async ({ page }) => {
-    await openFixture(page)
-    await page.mouse.move(60, 400)
-    // iframe の中の要素の操作は、ページの文書に pointermove を記録しない：位置がわからなくなる
-    await page.frameLocator("iframe").locator("#inner").click()
-    await seen(page)
-    await page.locator("#a").click()
-    expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
-    // 既に目的の状態の check() も、ポインターを動かさない：次の操作の前は確かめない
-    await page.locator("#a").hover()
-    await page.locator("#box").check()
-    await seen(page)
-    await page.locator("#a").click()
-    expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
-    // locator を使わない操作の後も同じ
-    await page.click("#a")
-    await seen(page)
-    await page.locator("#a").click()
-    expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
+  test("when the position is unknown, the pointer is not moved before the action", async ({ page }, info) => {
+    await undisturbed(page, info, async () => {
+      await page.mouse.move(60, 400)
+      // iframe の中の要素の操作は、ページの文書に pointermove を記録しない：位置がわからなくなる
+      await page.frameLocator("iframe").locator("#inner").click()
+      await seen(page)
+      await page.locator("#a").click()
+      expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
+      // 既に目的の状態の check() も、ポインターを動かさない：次の操作の前は確かめない
+      await page.locator("#a").hover()
+      await page.locator("#box").check()
+      await seen(page)
+      await page.locator("#a").click()
+      expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
+      // locator を使わない操作の後も同じ
+      await page.click("#a")
+      await seen(page)
+      await page.locator("#a").click()
+      expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
+    })
   })
 
   test("the check before an action waits until the input arrives at the right coordinates", async ({ page }, info) => {
@@ -224,9 +254,49 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     expect(attempts).toBe(3)
     // 確かめる座標は、ポインターの実際の位置（ずれて届いた座標ではない）
     expect(raw).toEqual([[100, 82], [100, 82], [100, 82]])
-    expect(notes(info).map((a) => a.description)).toEqual([
+    expect(notes(info, "pointer-ready").map((a) => a.description)).toEqual([
       "pointer-ready：入力が届いていない。届くまでやり直す",
       expect.stringMatching(/^pointer-ready：3 回目で入力が届いた（\d+ms）$/),
+    ])
+  })
+
+  test("a click that delivers no pointerdown is repeated; a delivered one is not", async ({ page }, info) => {
+    await openFixture(page)
+    const record = () => page.evaluate(() => ({ ...window.__fdPointer! })) as Promise<Recorded>
+    const before = await record()
+    // 押下が届いていない
+    expect(await pressed(page, before)).toBe(false)
+    await page.locator("#a").click()
+    expect(await pressed(page, before)).toBe(true)
+    // 無効な部品を force で押した場合も、pointerdown は届く
+    const disabled = await record()
+    await page.locator("#b").click({ force: true })
+    expect(await pressed(page, disabled)).toBe(true)
+    // 文書が変わった後は、確かめられない
+    const old = await record()
+    await page.goto("/__pointer-guard")
+    expect(await pressed(page, old)).toBeUndefined()
+    // 1 回目は押下が届かない（何も実行しない）：2 回目で届く。ボタンは 1 回だけ押される
+    await page.evaluate(() => {
+      const w = window as unknown as { __clicks: number }
+      w.__clicks = 0
+      document.getElementById("a")!.addEventListener("click", () => w.__clicks++)
+    })
+    let calls = 0
+    const attempts = await deliver(
+      page,
+      "test-click",
+      async () => {
+        if (++calls >= 2) await page.locator("#a").click()
+      },
+      (record) => pressed(page, record),
+      { retryInterval: 10 }
+    )
+    expect([attempts, calls]).toEqual([2, 2])
+    expect(await page.evaluate(() => (window as unknown as { __clicks: number }).__clicks)).toBe(1)
+    expect(notes(info, "test-click").map((a) => a.description)).toEqual([
+      "test-click：入力が届いていない。届くまでやり直す",
+      expect.stringMatching(/^test-click：2 回目で入力が届いた（\d+ms）$/),
     ])
   })
 
