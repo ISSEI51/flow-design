@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, colorContrast, css, sameColor, token } from "./helpers"
+import { animationsDone, colorContrast, css, sameColor, startTabbingAtContent, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -22,6 +22,8 @@ const tabKey = (page: Page) => (page.context().browser()?.browserType().name() =
 
 async function tabTo(page: Page, target: Locator) {
   const key = tabKey(page)
+  // Tab の移動は、プレビューの内容（main）の先頭から始める（上部の一覧の長さに左右されない）
+  await startTabbingAtContent(page)
   for (let i = 0; i < 150; i++) {
     await page.keyboard.press(key)
     if (await target.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))) return

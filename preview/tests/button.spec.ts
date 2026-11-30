@@ -88,6 +88,8 @@ test.describe("contrast", () => {
     test.skip(isMobile, "pointer only")
     const b = page.getByTestId("variant-default")
     const before = await css(b, "background-color")
+    // 押す位置は画面の中で求める（プレビューの上部の一覧が長くなると、ボタンが最初の表示の画面の外に出る）
+    await b.scrollIntoViewIfNeeded()
     const box = (await b.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.down()
