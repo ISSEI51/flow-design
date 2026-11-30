@@ -136,7 +136,10 @@ export async function deliver(
     check?: "before" | "after"
     retryInterval?: number
     remaining?: () => number
-    /** やり直す前に、最初の試行の前の記録と、いまの記録を比べる。true を返すと、やり直さない（前の試行が届いていた） */
+    /**
+     * やり直す前に、最初の試行の前の記録と、いまの記録（同じ文書）を比べる。true を返すと、やり直さない（前の試行が届いていた）。
+     * 指定した場合、記録を読めないときと、文書が変わったときも、やり直さない
+     */
     settled?: (first: Recorded, now: Recorded) => boolean
   } = {}
 ) {
@@ -148,9 +151,16 @@ export async function deliver(
   for (let attempts = 1; ; attempts++) {
     const before = guard ? await recorded(page) : undefined
     if (!before && check === "before") return attempts - 1
-    if (before && first && settled?.(first, before)) {
-      if (guard) note(guard.info, action, attempts - 1, Date.now() - start, true)
-      return attempts - 1
+    if (guard && first && settled) {
+      // 記録を読めない（ページの移動中）、文書が変わった：前の試行が届いたかはわからない。もう一度は実行しない
+      if (!before || before.doc !== first.doc) {
+        note(guard.info, action, attempts - 1, Date.now() - start, null)
+        return attempts - 1
+      }
+      if (settled(first, before)) {
+        note(guard.info, action, attempts - 1, Date.now() - start, true)
+        return attempts - 1
+      }
     }
     first ??= before
     await act()
@@ -210,6 +220,9 @@ export const pressed = async (page: Page, before: Recorded) => {
   if (!after || after.doc !== before.doc) return undefined
   return after.down > before.down
 }
+
+/** 押下のやり直しの前の確認：最初の試行の後に、pointerdown が届いている（確認の後に、遅れて届いた） */
+export const pressSettled = (first: Recorded, now: Recorded) => now.down > first.down
 
 /**
  * 対象の要素への押下を、ページの文書の記録で確かめられないか（別の origin の iframe の中の要素、埋め込みの文書を含む要素）。
@@ -282,8 +295,8 @@ function patchLocator(page: Page) {
               if (delivered !== false) return delivered
               return (await unverifiable(this)) ? undefined : false
             },
-            // 前の試行の押下が、確認の後に届いていた場合と、文書が変わった場合は、もう一度押さない
-            { settled: (first, now) => now.doc !== first.doc || now.down > first.down }
+            // 前の試行の押下が、確認の後に届いていた場合（と、文書が変わった場合）は、もう一度押さない
+            { settled: pressSettled }
           )
         } else result = await call()
         // 操作の後の位置：操作が記録した pointermove の座標。記録しなかった場合は、わからない

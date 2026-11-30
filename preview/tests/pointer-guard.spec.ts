@@ -2,7 +2,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
 import { FRAME_DELAY_MS, installLoadSimulation, TASK_DELAY_MS } from "./load-simulation"
 import { collectPageErrors } from "./page-errors"
-import { deliver, hovered, movedTo, pointerReady, pressed, type Recorded } from "./pointer-guard"
+import { deliver, hovered, movedTo, pointerReady, pressed, pressSettled, type Recorded } from "./pointer-guard"
 
 // ポインターの入力の確認（pointer-guard.ts）と、負荷の再現（load-simulation.ts）の検品。
 // Mission Control の表示中の入力（届かない移動、座標が NaN の押下）は、検品の中で起こせない。届かない操作は、
@@ -303,8 +303,12 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
   test("a click inside an iframe is counted and is not repeated", async ({ page }) => {
     await openFixture(page)
     const inner = () => page.frames()[1].evaluate(() => (window as unknown as { __n?: number }).__n ?? 0)
-    // frameLocator の locator、frame の locator、iframe の要素そのもの：どれも 1 回だけ押される
+    const down = () => page.evaluate(() => window.__fdPointer!.down)
+    // iframe の中に届いた pointerdown は、ページの文書の記録にも数える
+    const before = await down()
     await page.frameLocator("iframe").locator("#inner").click()
+    expect(await down()).toBe(before + 1)
+    // frameLocator の locator、frame の locator、iframe の要素そのもの：どれも 1 回だけ押される
     expect(await inner()).toBe(1)
     await page.frames()[1].locator("#inner").click()
     expect(await inner()).toBe(2)
@@ -316,7 +320,7 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
 
   test("a press that arrives after its check is not repeated", async ({ page }, info) => {
     await openFixture(page)
-    // 確認の時点では届いていない押下が、次の試行の前に届く：もう一度押さない
+    // 確認の時点では届いていない押下が、次の試行の前に届く（記録の件数を増やして表す）：もう一度押さない
     let calls = 0
     const attempts = await deliver(
       page,
@@ -325,16 +329,36 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
         calls++
       },
       async () => {
-        // 確認の後に届く押下
-        if (calls === 1) setTimeout(() => void page.locator("#a").click(), 0)
+        await page.evaluate(() => {
+          window.__fdPointer!.down += 1
+        })
         return false
       },
-      { retryInterval: 300, settled: (first, now) => now.doc !== first.doc || now.down > first.down }
+      { retryInterval: 10, settled: pressSettled }
     )
     expect([attempts, calls]).toEqual([1, 1])
     expect(notes(info, "test-click").map((a) => a.description)).toEqual([
       "test-click：入力が届いていない。届くまでやり直す",
       expect.stringMatching(/^test-click：1 回目で入力が届いた（\d+ms）$/),
+    ])
+    // 文書が変わった場合も、もう一度は実行しない（届いたかはわからない、と記録する）
+    calls = 0
+    const reloaded = await deliver(
+      page,
+      "test-reload",
+      async () => {
+        calls++
+      },
+      async () => {
+        await page.goto("/__pointer-guard")
+        return false
+      },
+      { retryInterval: 10, settled: pressSettled }
+    )
+    expect([reloaded, calls]).toEqual([1, 1])
+    expect(notes(info, "test-reload").map((a) => a.description)).toEqual([
+      "test-reload：入力が届いていない。届くまでやり直す",
+      expect.stringMatching(/^test-reload：1 回目の後、届いたことを確かめられない（\d+ms）$/),
     ])
   })
 
