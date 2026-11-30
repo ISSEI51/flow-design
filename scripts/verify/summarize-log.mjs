@@ -6,6 +6,9 @@
 //   counts      Playwright の最後の集計行（passed、failed、flaky、skipped、interrupted、didNotRun）。Playwright でない段階は空
 //   pageErrors  preview/tests/page-errors.ts が出す "PAGE-ERRORS {...}" の行の合計
 //               （unexplained、consoleProduct は検品の失敗になるもの。environment、consoleEnvironment は記録だけ）
+//   pointerGuard  preview/tests/pointer-guard.ts が出す "POINTER-GUARD {...}" の行の件数（記録だけ。判定には使わない）
+//               WebKit でポインターの入力がページに届かず、やり直した操作（retried）と、その後に届いた操作（delivered）。
+//               Mission Control か Space の切り替えの間に起きる（docs/web/pages/verification-stability.md）
 //   vite        Vite の開発サーバーの出力（webServer.stdout: "pipe"）のうち、検品中に起きてはならない事象の件数
 //               （hmrUpdate、pageReload、depsOptimized）
 //   anomalies   環境の異常の件数（V8 の異常終了、SIGABRT、開発サーバーへの接続の失敗、ポートの使用中）
@@ -40,6 +43,18 @@ for (const line of lines) {
   }
 }
 
+const pointerGuard = { retried: 0, delivered: 0 }
+for (const line of lines) {
+  const i = line.indexOf("POINTER-GUARD {")
+  if (i < 0) continue
+  try {
+    const r = JSON.parse(line.slice(i + "POINTER-GUARD ".length))
+    pointerGuard[r.delivered ? "delivered" : "retried"] += 1
+  } catch {
+    pointerGuard.unparsed = (pointerGuard.unparsed ?? 0) + 1
+  }
+}
+
 const count = (re) => lines.filter((l) => re.test(l)).length
 const vite = {
   hmrUpdate: count(/\bhmr update\b/i),
@@ -52,4 +67,4 @@ const anomalies = {
   connectionRefused: count(/ERR_CONNECTION_REFUSED|Could not connect to the server/),
   portInUse: count(/is already used|EADDRINUSE|Port \d+ is in use/),
 }
-process.stdout.write(JSON.stringify({ counts, pageErrors, vite, anomalies }))
+process.stdout.write(JSON.stringify({ counts, pageErrors, pointerGuard, vite, anomalies }))

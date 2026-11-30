@@ -251,8 +251,8 @@ Dropdown Menu と Select の選択肢に共通する規則。Combobox、Multi Se
 
 | 事象 | 条件 | 原因 | 扱い |
 | --- | --- | --- | --- |
-| `TypeError: The provided value is non-finite` | WebKit。まれ（Overlay の検品 720 回中 2 回など）。別々のワーカーで同時に起きる | WebKit が、座標が NaN の信頼された `pointerdown`、`pointerup`、`click` を `<html>` に発生させ、Playwright がクリックの対象を確かめる処理（`expectHitTarget`）の `elementsFromPoint` が例外を出す。製品のコードと Base UI は関与しない。イベントの発生元は特定できていない | 下の条件をすべて満たすものだけ、記録と注記を残して検品を失敗にしない |
-| `ResizeObserver loop completed with undelivered notifications` | Chromium。Dialog の中の Select で選んだ直後、一覧が閉じる動きの途中で Dialog を閉じた場合 | ResizeObserver の通知が次のフレームに持ち越されたことのブラウザの報告。例外ではない | 検品は実際の操作の順序（一覧が閉じてから閉じる）で行う。重なった場合の影響は確認されていない |
+| `TypeError: The provided value is non-finite` | WebKit。macOS で Mission Control を表示している間（別々のワーカーで同時に起きる） | Mission Control の表示中、Playwright の WebKit（ヘッドレス。画面の外に置いたウィンドウ）に送ったマウスの押下は、座標が NaN の信頼された `pointerdown`、`pointerup`、`click` として `<html>` に届く。Playwright がクリックの対象を確かめる処理（`expectHitTarget`）の `elementsFromPoint` が例外を出す。製品のコードと Base UI は関与しない。発生元は 2026-11-30 に特定した（[検品の安定化](../pages/verification-stability.md) の 2 章の B） | 下の条件をすべて満たすものだけ、記録と注記を残して検品を失敗にしない。検品は、入力が正しく届くことを確かめてから操作を始める（`preview/tests/pointer-guard.ts`）ため、Mission Control の表示中に操作を始めた場合は、この例外は発生しない |
+| `ResizeObserver loop completed with undelivered notifications` | Chromium と WebKit。外側の Overlay（Dialog など）の開閉の動きの途中で、幅がトリガーに従うメニュー（Select、Combobox）が開いている場合。(1) Dialog の中の Select で選んだ直後、一覧が閉じる動きの途中で Dialog を閉じた。(2) Dialog を開く動きの途中で、中の Combobox を開いた | メニューの幅は、トリガーの見た目の幅（`--anchor-width`）に従う。Dialog の拡大・縮小の動きの間は、この幅がフレームごとに変わり、メニューの大きさが ResizeObserver の通知の処理（Base UI と Floating UI の位置の計算）の中で変わる。ブラウザが、通知が次のフレームに持ち越されたことを報告する。例外ではない | 検品は実際の操作の順序（開き終わってから操作する、一覧が閉じてから閉じる）で行う。開き終わるまで待つには `openedOverlay`（`preview/tests/helpers.ts`）を使う。重なった場合の影響は確認されていない |
 
 環境の事象として扱う条件（`classifyPageErrors`）は次のすべてである。条件は `preview/tests/page-errors.spec.ts` で検品している。
 
@@ -281,8 +281,8 @@ Dropdown Menu と Select の選択肢に共通する規則。Combobox、Multi Se
 | Safe Area | 未確認。`env(safe-area-inset-*)` を指定していることだけを検品している |
 | Android の戻る操作 | 未確認。`CloseWatcher` の経路は、プレビューのキー操作では起きなかった |
 | VoiceOver、NVDA | 未確認。役割、名前、`aria-hidden` の付け外しを Playwright で確かめている |
-| WebKit の座標が NaN のイベント | 発生元は未特定（上記）。Base UI がこのイベントを外側のクリックとして扱い、Overlay が閉じる可能性がある（検品では観測していない） |
-| ResizeObserver の通知 | Chromium で、Select の一覧が閉じる動きと Dialog が閉じる動きが重なった場合に記録される。影響は確認されていない |
+| WebKit の座標が NaN のイベント | 発生元は、macOS の Mission Control の表示中の、Playwright の WebKit へのマウスの入力である（上記）。実際の利用者の操作では起きない。Base UI がこのイベントを外側のクリックとして扱い、Overlay が閉じる可能性がある（Mission Control を開閉する実験では、Select は閉じなかった）。操作の途中で Mission Control が始まった場合は、このイベントが製品に届く |
+| ResizeObserver の通知 | Chromium と WebKit で、外側の Overlay の開閉の動きと、幅がトリガーに従うメニューの表示が重なった場合に記録される（上記）。利用者が、Dialog が開き終わる前（240ms）に中の Select や Combobox を開いた場合にも起きる。影響は確認されていない |
 | Base UI の内部の印 | 浮かぶ要素の層の切り替えは、Base UI の `data-base-ui-inert` に依存する。Base UI の更新時は、重なり順の検品で確かめる。依存の一覧は [integration-review.md](./integration-review.md) の「外部ライブラリへの依存」 |
 
 解消した項目：Toast を押した後のフォーカス（Components v0.1 の全体統合検品で修正）。モーダルの表示中に Toast のボタンをポインターで押すと、フォーカスがモーダルの外の Toast に移り、Toast が消えると `<body>` に落ちて、次の Tab で背後の `aria-hidden` の要素へ移っていた。Toast の `mousedown` の既定の動作（フォーカスの移動）を止めて解消した。キーボードでの操作（F6、Tab、Enter）は変わらない。詳細は [toast.md](./toast.md)。

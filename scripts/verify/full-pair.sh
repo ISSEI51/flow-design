@@ -30,6 +30,9 @@
 #                           detail は scripts/verify/summarize-log.mjs の出力（counts、pageErrors、vite、anomalies）
 #   <出力先>/env.json       OS、Node.js、npm、Vite、Playwright、ブラウザの版、ワーカーの数、ポート
 #   <出力先>/events.log     ロックの取得・解放、各回の開始・終了（HEAD、変更の有無、負荷、電源）、待機の理由
+#   <出力先>/window-server.log  macOS の Mission Control の開始・終了と Space の切り替えの時刻（Dock のログ）。
+#                           この間、Playwright の WebKit はポインターの入力を正しく受け取らない
+#                           （docs/web/pages/verification-stability.md）。失敗の時刻と照合するための記録で、判定には使わない
 #   <出力先>/run<回>-<段階>.log  各段階の出力
 #
 #   <出力先>/verdict.json   判定（pass か fail と、その理由）。fail の場合、このスクリプトは終了コード 1 で終わる
@@ -81,6 +84,18 @@ is_macos() { [ "$(uname -s)" = Darwin ]; }
 if is_macos && command -v caffeinate > /dev/null; then
   caffeinate -i -s -w $$ &
   log "caffeinate started pid=$!"
+fi
+
+# Mission Control と Space の切り替えの記録（判定には使わない。Dock のログは約 1 時間半で消えるため、実行中に残す）。
+# このスクリプトの log() と区別するため、/usr/bin/log を直接呼ぶ。終了のときに止める
+window_server_events() { grep -c 'Changing from mode \.none to \.' "$OUT/window-server.log" 2> /dev/null || echo 0; }
+if is_macos && [ -x /usr/bin/log ]; then
+  /usr/bin/log stream --style compact \
+    --predicate 'process == "Dock" AND (category == "missioncontrol" OR subsystem == "com.apple.dock.spaces")' \
+    > "$OUT/window-server.log" 2> /dev/null &
+  WINDOW_SERVER_LOG_PID=$!
+  trap 'kill "$WINDOW_SERVER_LOG_PID" 2> /dev/null' EXIT
+  log "window-server log started pid=$WINDOW_SERVER_LOG_PID"
 fi
 
 # ほかの worktree の Playwright の実行（この worktree の node_modules から起動したものを除く。
@@ -153,7 +168,7 @@ for r in 1 2; do
       "$r" "$step" "$code" "$started" "$(date '+%FT%T%z')" "$(($(date +%s) - start))" "$(git rev-parse --short HEAD)" "$detail" >> "$OUT/summary.jsonl"
   done
   after=$(git rev-parse HEAD)
-  log "run $r end head=$after dirty=$(dirty) same-head=$([ "$head" = "$after" ] && echo yes || echo no) power=$(power)"
+  log "run $r end head=$after dirty=$(dirty) same-head=$([ "$head" = "$after" ] && echo yes || echo no) power=$(power) mission-control-opened=$(window_server_events)"
   printf '{"run":%d,"sameHead":%s,"dirty":%d}\n' "$r" "$([ "$head" = "$after" ] && echo true || echo false)" "$(dirty)" >> "$OUT/runs.jsonl"
 done
 

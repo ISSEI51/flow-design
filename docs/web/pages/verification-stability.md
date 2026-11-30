@@ -1,0 +1,158 @@
+# 検品の安定化（Pages v0.1 の統合中の記録）
+
+Pages v0.1 の統合で、全件の検品（`scripts/verify/full-pair.sh`）が、統合する変更と関係のない検品の不定期な失敗で、繰り返し不合格になった。単独で実行すると再現しない。この資料は、失敗の原因、対処、検品を書くときの規則、残る条件を記録する。
+
+- 調査と対処の日：2026-11-30
+- 対象：`main` の `337a53a`（Pages の 7 グループのうち 3 グループを統合した時点）
+- 環境：macOS 26.6.2、Apple M5 Pro（18 コア）、Node.js 26.13.1、Playwright 1.65.1（Chromium 159.0.8154.6、WebKit 27.2）、3 ワーカー
+
+事実と推測を分けて書く。「確定」は、条件を変えて再現した、またはシステムの記録と時刻が一致したもの。「推定」は、同じ仕組みを別の実行で再現したが、その失敗の時点の記録が残っていないもの。
+
+## 1. 失敗と原因
+
+| No. | 検品（project） | 失敗の内容 | 原因 | 区分 |
+| --- | --- | --- | --- | --- |
+| 1 | `integration.spec.ts`「Combobox and Multi Select inside a Dialog」（desktop） | 操作と期待値は成功。ページのエラー `ResizeObserver loop completed with undelivered notifications.`（Dialog と Combobox のメニューが開いている。読み込みから 447ms） | Dialog を開く動きの途中で、中の Combobox を開いた（2 章の A） | 確定 |
+| 2 | `data-display.spec.ts`「Table › row states」（webkit） | `row.hover()` の後、背景色が 5 秒変わらない | ポインターの入力がページに届かなかった（2 章の B）。失敗の時点（12:26）の Dock の記録は残っていない。Mission Control を開いた記録（壁紙の縮小表示の取得）はこの時刻にないため、Space の切り替えと推定する | 推定 |
+| 3 | `overlays.spec.ts`「select: pointer hover shows no ring」（webkit） | `option.hover()` の後、`data-highlighted` が付かない | No. 2 と同じ（12:29） | 推定 |
+| 4 | `pages-settings-organization.spec.ts`「the standard language is saved immediately」（webkit-mobile） | 30 秒の制限時間 | Mission Control が 24 秒間表示されていた（13:02:00〜13:02:24）。その間、Playwright が押下をやり直し続けた（座標が NaN のイベントを毎秒約 4 件、24 秒間記録） | 確定 |
+| 5 | `navigation.spec.ts`「hover, focus and current are distinguishable」（webkit） | ホバー中の文字色が `--sidebar-accent-foreground` と一致しない | Mission Control の表示中（16:09:15.018〜16:09:16.123）の `hover()` が届かなかった（2 章の B）。加えて、ホバーの面への変化を待つ条件が、ホバーの前から成り立っていた（背景が `--sidebar` と異なること。ホバーしていない項目の背景は透明） | 確定 |
+| 6 | `patterns-integration-overlays-mobile.spec.ts`「S34 Drawer form and Toast at 320px」（webkit-mobile。2 回） | `hitTestable(cancel)` が `covered by nothing[] at 681/700` | Drawer が開き終わる前に位置を確かめた。待つ条件（動きが 0 件）が、開く動きが始まる前にも成り立つ（2 章の A） | 確定 |
+| 7 | `pages-settings-organization.spec.ts`「an owner edits the basic information」（webkit-mobile） | Select の選択肢の押下が 30 秒で終わらない。Playwright の記録は、`<html>` が押下を受け取る → App Shell のヘッダーが受け取る → 選択肢が見えない（53 回） | Mission Control の表示中（16:43:36.958〜16:43:38.247）に押下を始めた（2 章の B）。時刻と Playwright の記録（`<html> intercepts pointer events`）が一致する。その後に選択肢が見えなくなった経過は特定できていない（Mission Control を開閉して同じ操作を 1 回行ったが、再現しなかった） | 開始の原因は確定、経過は未確定 |
+| 8 | `system-account-auth.spec.ts`「alternatives and resend appear only for methods the user has」（mobile） | SMS に切り替えた後、コードの入力欄にフォーカスがない | 検証画面が、状態の更新の描画より前に、作り直す前の入力欄へフォーカスを移した（2 章の C） | 確定 |
+
+No. 2、3、4、5、7 は、同じ事象（2 章の B）である。この事象は、全件の検品のログに `TypeError: The provided value is non-finite` として記録されていた（4 回の全件の検品で 335 行）。
+
+## 2. 原因の詳細
+
+### A. 開く動きが始まる前に、次の操作へ進む
+
+Base UI の Overlay（Dialog、Drawer など）は、表示した時点では `data-starting-style` が付いていて、次のフレームでこの属性を外し、開く動き（transition）を始める。CPU の負荷が高いと、この状態が複数のフレームにわたって続く。この間は、動き（`getAnimations()`）が 0 件で、位置も変わらない。次の 2 つは、この間にも成り立つ。
+
+- `getAnimations().length === 0` を待つ（No. 6）。
+- Playwright の操作の前の「安定」の確認（2 フレーム続けて位置が同じ）（No. 1）。
+
+No. 1 では、Dialog の拡大の動き（95% → 100%）の途中で Combobox のメニューが開いた。メニューの幅は、Base UI が設定する `--anchor-width`（トリガーの見た目の幅）に従う。トリガーは Dialog の中にあるため、見た目の幅がフレームごとに変わり（422px → 426px → 428px → 430px）、メニューの大きさが ResizeObserver の通知の処理の中で変わる。ブラウザは、これを通知の持ち越しとして `error` イベントで報告する。
+
+| 条件 | Chromium | WebKit |
+| --- | --- | --- |
+| Dialog が表示された直後に、動きを待たずに Combobox を開く | 10 ページ中 10 ページで報告 | 6 ページ中 6 ページ |
+| Dialog の動きが終わってから開く | 10 ページ中 0 | 6 ページ中 0 |
+
+この報告は、Registry のコードではなく、Base UI と Floating UI の位置の計算（`autoUpdate` と `size`）の中で起きる。Registry の側で止めるには、メニューの幅をトリガーに合わせる指定（`w-(--anchor-width)`）か、Dialog の拡大の動きを変える必要があり、確定した外観と動きを変えることになるため、行っていない。検品は、利用者が見て操作する順序（開き終わってから操作する）で行う（[overlays.md](../components/overlays.md) の「ページの例外の記録」と同じ方針）。
+
+### B. Mission Control と Space の切り替えの間、WebKit にポインターの入力が届かない
+
+macOS で Mission Control を表示している間と、Space を切り替える動きの間、Playwright の WebKit（ヘッドレス。画面の外の座標 (-10000, -10180) に置いたウィンドウ）は、マウスの入力を正しく受け取らない。Chromium（ヘッドレスのシェル）は影響を受けない。
+
+確かめた方法：1 つの WebKit のページに、マウスの移動、押下、`hover()`、`click()`、タップを約 50ms の間隔で実行し、ページが受け取ったイベントの座標を記録した。同時に、Dock のログ（`log stream`。`com.apple.dock` の `missioncontrol` と `com.apple.dock.spaces`）で、Mission Control の開始と終了、Space の切り替えの時刻を記録した。
+
+| 状態 | ページに届くもの |
+| --- | --- |
+| Mission Control の開閉の動きの間（約 0.3〜0.5 秒）、Space の切り替えの動きの間 | 座標が縮小・移動されて届く。(100, 82) への移動が (86.97, 72.7)、(28.34, 32.87)、(-543.56, -182.2) のように届く |
+| Mission Control の表示中 | マウスの移動：届かない。押下：`PointerEvent` は座標が NaN、`MouseEvent` は `clientX` と `clientY` が 0 で `pageX` と `pageY` が NaN。対象はすべて `<html>` |
+| 終了の後 | 正しい座標に戻る |
+
+- タッチ（`tap`）、ページの状態（フォーカス、`visibilityState`、表示領域、`devicePixelRatio`）は変わらない。
+- 60 分間の記録（Mission Control 50 回、Space の切り替えの記録 126 件）：移動 57,387 回のうち 1,301 回が届かず、`hover()` 14,347 回のうち 308 回が何も起こさずに成功を返し（ほかに 4 回が 400ms の制限時間で失敗）、`click()` 14,347 回のうち 283 回が 400ms の制限時間で失敗した。**すべて、Mission Control か Space の切り替えの区間（Mission Control の終了の後 0.8 秒まで、Space の切り替えの記録の前後 1.5 秒を含む）の中だった。区間の外は 0 件。**
+- 同じ記録で、`click()` 1 回が、成功を返したがボタンに届かなかった（Space の切り替えの開始と重なった。`pointerdown` と `mousedown` は正しい座標、`mouseup` と `click` は画面の幅だけずれた座標で `<html>` に届いた）。
+- 全件の検品のログの `The provided value is non-finite` の 335 行は、すべて、Mission Control を開いた記録の 1 秒以内に始まっていた（Dock の `missioncontrol` の記録が残っていた 15:11 以降の 58 行は、開始と終了の区間の中。それより前は、Mission Control を開くときの壁紙の縮小表示の取得の記録と照合した）。
+- Mission Control は、利用者がトラックパッドの操作で開いていた。Dock の記録がある 15:11〜17:41 の 112 回は、1 時間に約 45 回、長さの中央値 1.7 秒（最短 0.1 秒）、合計は時間の 2.5%。6 秒を超えたのは 3 回（6.1 秒、9.4 秒、19.1 秒）。このほかに、13:02 に約 24 秒（No. 4）。Space の切り替えは、利用者の操作と、ほかのアプリケーションが別の Space のウィンドウを前面に出したときに起きる。
+
+Playwright の動作：
+
+- `locator.hover()`：マウスの移動がページに届かないと、Playwright は対象の確認のためのイベントを 1 件も受け取らない。この場合、Playwright は操作を成功として扱う（注入スクリプトの `setupHitTargetInterceptor` の `stop` が `result || "done"` を返す）。`hover()` は何も起こさずに成功を返す（No. 2、3、5）。
+- `locator.click()`：`mousedown`（座標 (0, 0)）で対象の違いを検出し、操作をやり直す（`<html> intercepts pointer events`）。その前の `pointerdown`（座標が NaN）では、対象の確認（`elementsFromPoint`）が `TypeError` を出す。この `TypeError` が、[overlays.md](../components/overlays.md) の「確認済みの環境の事象」である（発生元が特定できていなかった）。やり直しのたびに、対象を表示領域に入れるスクロールの位置合わせ（末尾、中央、先頭）が変わる。
+- Mission Control が長く続くと、やり直しが制限時間まで続く（No. 4）。
+
+Mission Control を `open -a "Mission Control"` で開閉して確かめた結果（WebKit。Select を開き、Mission Control を約 2.4 秒表示し、その間に選択肢を操作する）：
+
+| 操作 | 対処の前（`337a53a`） | 対処の後 |
+| --- | --- | --- |
+| 選択肢へ `hover()` | 34ms で成功を返し、`data-highlighted` が付かない（No. 3 と同じエラーで失敗） | 入力が届くまで 1.8 秒待ち（18 回確かめる）、成功 |
+| 選択肢を `click()` | Playwright のやり直しで、Mission Control の終了の後（1.9 秒後）に成功 | 入力が届くまで 1.8 秒待ち、1 回で成功。座標が NaN のイベントは発生しない |
+| 組織の設定（webkit-mobile）の Select の選択肢を `click()`（No. 7 の操作） | 1.9 秒後に成功（No. 7 の失敗は再現しなかった） | 入力が届くまで 1.8 秒待ち、1 回で成功 |
+
+### C. 描画より前に、フォーカスを移す
+
+検証画面（`preview/src/pages/system-account/auth-screens.tsx` の `MfaScreen`）は、SMS の送信の応答の処理の中で、状態を更新し（方式を変えると、コードの入力欄を `key` で作り直す）、`requestAnimationFrame` でコードの入力欄へフォーカスを移していた。応答の処理の中の状態の更新は、React の Scheduler のタスク（MessageChannel）で描画される。このタスクが次のフレームより遅れると、`requestAnimationFrame` のコールバックが描画（commit）より先に実行され、作り直す前の入力欄へフォーカスが移る。その入力欄は commit で DOM から外れ、作り直した入力欄にはフォーカスが残らない。
+
+同じ書き方（応答の処理の中で状態を更新し、`requestAnimationFrame` でフォーカスを移す）は、Registry の認証の Pages（`registry/pages/authentication/`）の 6 か所にあった。この場合は、まだ無効な入力欄、まだ表示されていない要素にフォーカスを移そうとして、移らない。
+
+## 3. 対処
+
+| 対象 | 対処 | ファイル |
+| --- | --- | --- |
+| A（No. 1、6） | Overlay が開き終わるまで待つ補助（`openedOverlay`）を加え、2 つの検品で使う。`data-starting-style` が外れた後に、有限の動きが終わったことを確かめる | `preview/tests/helpers.ts`、`integration.spec.ts`、`patterns-integration-overlays-mobile.spec.ts` |
+| B（No. 2、3、5、7） | WebKit のポインターの入力が、ページに正しく届くことを確かめる。ページを開くすべての spec に適用する。(1) 操作の前（locator の `click`、`dblclick`、`check`、`uncheck`、`setChecked`、`hover`、`dragTo`）：ポインターをいまの位置へ動かし、その座標に届くまで待つ（位置は変わらない）。(2) 操作の後（`page.mouse.move`、`page.mouse.click`、`locator.hover`）：届いていなければ、届くまで操作をやり直す | `preview/tests/pointer-guard.ts`、`page-errors.ts`（`collectPageErrors` から呼ぶ） |
+| No. 5 | ホバーの面への変化を待つ条件を、ホバーの前の面から変わったこと、に直した。期待値は変えていない | `navigation.spec.ts` |
+| C（No. 8） | 状態（方式、送信の世代）が変わった描画の commit の後に、フォーカスを移す | `preview/src/pages/system-account/auth-screens.tsx` |
+| C（同じ書き方） | commit の後にフォーカスを移す hook（`useFocusAfterCommit`）を加え、6 か所を置き換えた。公開の API、フォーカスを移す条件（`focusIfIdle`）は変えていない | `registry/pages/authentication/` の `auth-page-parts.tsx`、`account-recovery.tsx`、`sign-in.tsx`、`sign-up.tsx`、`initial-setup.tsx` |
+| No. 4 | 対処していない（5 章） | — |
+
+### 検品を弱めていないこと
+
+- 削除した検品、skip にした検品、期待値を変えた検品はない。許容誤差と制限時間は変えていない。固定の時間の待機は加えていない。
+- ページのエラーの判定（`page-errors.ts` の `classifyPageErrors`、`classifyConsoleErrors`）は変えていない。ResizeObserver の報告は、従来どおり検品を失敗にする。
+- `openedOverlay` は、待つ条件を、実際の状態（開き終わったこと）に合わせる。その後の確認（重なりの順序、押せること、フォーカス）は同じである。
+- ポインターの入力の確認は、利用者の操作（ポインターを要素の上に置く、点へ動かす）が行える状態であること、行われたことだけを確かめる。製品の状態と期待値は見ない。入力が届かない間は先へ進まないため、届かないまま成功していた確認（「ホバーしても変わらない」）は、成功しなくなる。
+- 操作の前の確認は、ポインターをいまの位置へ動かす（位置を変えない移動）。ページには、その位置の `mousemove` が 1 件多く届く。利用者のポインターがその場でわずかに動いた場合と同じで、ポインターの下の要素は変わらない。イベントを止めることはしない（`pointer-guard.spec.ts`）。
+- C は、製品の側の修正である。フォーカスを移す時期が、次のフレームから commit の直後に変わる。移す先と条件は同じである。
+
+## 4. 再現と、対処の後の確認
+
+負荷の再現（`preview/tests/load-simulation.ts`。環境変数を指定したときだけ動く）：
+
+- `PREVIEW_TEST_FRAME_DELAY_MS`：ページの `requestAnimationFrame` のコールバックを遅らせる。表示の直後の状態（`data-starting-style`）が長く続く。
+- `PREVIEW_TEST_TASK_DELAY_MS`：`MessageChannel` のメッセージ（React の Scheduler の描画のタスク）を遅らせる。`requestAnimationFrame` のコールバックが、描画より先に実行される。
+
+| No. | 条件 | 対処の前（`337a53a`） | 対処の後 |
+| --- | --- | --- | --- |
+| 1 | フレームの遅延 30ms、desktop | 6 回中 4 回失敗（同じエラー） | 4 project × 5 回、失敗 0 |
+| 1 | フレームの遅延 60ms、desktop | 6 回中 5 回失敗 | 4 project × 5 回、失敗 0 |
+| 6 | フレームの遅延 120ms、4 project × 320px・390px × 5 回 | 40 回中 39 回失敗（`covered by nothing[] at 962/700` など） | 40 回中、失敗 0（30ms、60ms も 0） |
+| 8 | タスクの遅延 20ms・50ms、desktop と mobile × 5 回 | 各 10 回中 10 回失敗（同じエラー） | 各 10 回、失敗 0 |
+| C の同じ書き方 | タスクの遅延 20ms、認証の spec（desktop） | `pages-authentication-recheck.spec.ts`「Account Recovery: a lost resend response…」が失敗（`recovery-code` にフォーカスがない） | 認証の spec（desktop と mobile）517 件成功、失敗 0、skip 3 |
+| 2、3、5 | WebKit、3 ワーカーで 3 つの検品を繰り返す。利用者の Mission Control と Space の切り替えが、実行中に起きる | 252 回中 1 回失敗（No. 5 と同じエラー。17:02:06。Space の切り替え 17:02:06.232〜06.522 と一致） | 400 回中、失敗 0。実行中（17:07:30〜17:16:13）に Mission Control 3 回（最長 19.1 秒）と Space の切り替え 1 回があり、届かなかった入力を 7 回やり直した（操作の後の確認だけの版での実行） |
+| 3、7 | Mission Control を開閉して、表示中に操作する（2 章の B の表） | `hover()` が失敗 | `hover()`、`click()` とも成功 |
+
+既存の検品への影響の確認（対処の後、負荷の再現なし）：
+
+- WebKit（webkit、webkit-mobile）で、`hover()` とマウスの直接の操作を使う 12 の spec（`button`、`data-display`、`data-browsing`、`feedback`、`feedback-v01`、`navigation`、`overlays`、`advanced`、`app-structure`、`app-structure-checks`、`forms`、`forms-workflows`）：941 件成功、失敗 0、skip 109。入力のやり直しの記録は 0 件（実行中に Mission Control と Space の切り替えはなかった）。
+- Chromium（desktop、mobile）で、変更した spec と認証の spec：673 件成功、失敗 0、skip 59。
+
+Mission Control の表示中の入力（届かない移動、座標が NaN の押下）は、全件の検品の中では起こさない（利用者の画面を操作するため）。届かない操作をやり直すことは、操作を実行しない関数に置き換えて確かめる（`pointer-guard.spec.ts`）。実際の事象での動作は、利用者の操作が起きている間の繰り返しと、Mission Control を開閉する実験（コミットしていない）で確かめた。
+
+負荷の再現の限界：
+
+- タスクの遅延は、`page.clock` を使う検品では使えない（遅延に使うタイマーが、止めた時計に従う）。
+- タスクの遅延は、ページの中のタスクの順序を変える。React の描画が、検品の次の操作より後になるため、描画の完了を待たずに値を読む検品（`system-account-settings-harness.spec.ts` の 4 件）は、実際の負荷では起きない順序で失敗する。失敗した検品は、コードで原因（`requestAnimationFrame` と描画の順序への依存）を確かめてから、製品の不具合と判断する。
+- フレームの遅延 120ms では、`integration.spec.ts` の同じ検品が、別の箇所で失敗する（Multi Select のメニューを Escape で閉じると、Dialog も閉じる。20 回中 10 回。対処の前の `337a53a` でも同じ条件で起きる）。原因は調べていない（5 章）。
+
+## 5. 残る条件と課題
+
+| 項目 | 状況 |
+| --- | --- |
+| 長い Mission Control（No. 4） | 対処していない。ポインターの入力の確認は、入力が届くまで待つ。Mission Control が検品の残りの制限時間（30 秒）より長く続くと、制限時間で失敗する（2 章の B の長さの記録）。**全件の検品の間は、Mission Control を数秒より長く開いたままにしない** |
+| 操作の途中で始まる Mission Control と Space の切り替え | 操作の前の確認の後、押下が終わるまでの間（数十 ms）に始まった場合は、防げない。60 分間の記録で、`click()` 14,347 回のうち 1 回が、成功を返したがボタンに届かなかった（2 章の B）。全件の検品の間は、Space の切り替え（別の Space のウィンドウを前面に出す操作を含む）も少ないほうがよい |
+| ポインターの入力の確認の対象 | 操作の前：locator の `click`、`dblclick`、`check`、`uncheck`、`setChecked`、`hover`、`dragTo`。操作の後：`page.mouse.move`、`page.mouse.click`、`locator.hover`。`page.mouse.down`、`up`、`wheel` は、直前の移動を確かめるだけで、その操作自体は確かめない。`page.click()` など locator を使わない操作、iframe の中、表示領域の外への移動は確かめない |
+| No. 7 の経過 | Mission Control の表示中に押下を始めた後、選択肢が見えなくなった経過は特定できていない。操作の前の確認により、入力が届かない間は押下を始めない |
+| ほかの検品の、開く動きの待ち方 | `openedOverlay` を使うのは、失敗した 2 つの検品だけである。開いた直後の Overlay の中で、幅がトリガーに従うメニュー（Select、Combobox、Multi Select）を開く検品は、同じ条件で ResizeObserver の報告が出る可能性がある |
+| フレームの遅延 120ms での Escape | 4 章。全件の検品では観測していない |
+| `requestAnimationFrame` でフォーカスを移すほかの箇所 | `registry/pages/settings/organization-settings.tsx` の `rememberFocus`、`registry/pages/authentication/initial-setup.tsx` の `onBlocked`、`sign-in.tsx` のアカウントの切り替え。イベントの処理の中の状態の更新は、同期して描画されるため、同じ順序の問題は起きないと考えている（確かめていない） |
+| `pages-settings-organization.spec.ts`「losing the edit permission while editing…」 | タスクの遅延 20ms で失敗する（`organization-lost` が表示されない）。利用者の切り替え（`signInAs`）の反映を待つ条件が、切り替えの前の表示でも成り立つためと推定する。実際の負荷で起きるかは確かめていない |
+
+## 6. 検品を書くときの規則
+
+1. Overlay を開いた後、中の部品を操作する前と、位置を確かめる前に、`openedOverlay(locator)` で開き終わるまで待つ。`getAnimations().length === 0` だけ、`settledBox` だけでは待たない（開く動きが始まる前にも成り立つ）。
+2. ポインターの操作は、locator の操作（`click()`、`hover()`、`check()` など）と `page.mouse.move()`、`page.mouse.click()` を、そのまま使う。WebKit では、入力が届くことを `collectPageErrors(test)` が確かめる。`page.click(selector)` のような、locator を使わない操作は使わない（確かめられない）。`page.mouse.down()` と `up()` は、`page.mouse.move()` の直後に使う。
+3. ホバーの後の状態を待つ条件は、ホバーの前の値から変わったこと、または期待する値になったこと、にする。ホバーの前から成り立つ条件にしない。
+4. 製品のコードで、状態の更新の描画の後にフォーカスを移す場合は、`requestAnimationFrame` ではなく、commit の後（effect、`useFocusAfterCommit`）に移す。
+5. 単独では再現しない失敗は、負荷の再現（`PREVIEW_TEST_FRAME_DELAY_MS`、`PREVIEW_TEST_TASK_DELAY_MS`）で確かめる。
+
+全件の検品の失敗を調べるとき：ログの `POINTER-GUARD` の行（入力が届かず、やり直した操作）と、`PAGE-ERRORS` の `non-finite-event` の記録は、その時刻に Mission Control か Space の切り替えがあったことを示す。時刻は、次で確かめられる（Dock の記録は、約 1 時間半で消える）。
+
+```sh
+log show --start "2026-11-30 16:06:00" --end "2026-11-30 16:36:30" --style compact \
+  --predicate 'process == "Dock" AND (category == "missioncontrol" OR subsystem == "com.apple.dock.spaces")'
+```
