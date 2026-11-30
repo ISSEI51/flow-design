@@ -32,7 +32,9 @@ import {
   type ReferenceData,
   type WorkspaceId,
 } from "../src/reference"
-import { accounts as analysisAccounts } from "../src/data/data-analysis/subscriptions"
+import { toDateString } from "@/lib/date"
+
+import { accounts as analysisAccounts, DATA_START as ANALYSIS_DATA_START } from "../src/data/data-analysis/subscriptions"
 
 // Pages の共通の基盤（preview/src/reference）の、fixture、時計、集計の業務ルールの単体の検品。
 // ブラウザを使わず Node.js で実行する。同じ処理を繰り返さないよう、desktop の project だけで実行する。
@@ -128,6 +130,28 @@ test.describe("mock clock and dates", () => {
 
 // ------------------------------------------------------------------ 種付きの再現性
 test.describe("seeded fixture", () => {
+  test("the fixture does not depend on the time zone of the runtime, even when it changes after the modules are loaded", () => {
+    // 同じワーカーで先に実行した検品が process.env.TZ を変えた場合も、fixture（集計の対象の最初の日を含む）は変わらない。
+    // 以前は、読み込みの時点の TZ で作った Date を文字列にしていたため、TZ を UTC にすると dataStart が 2022-12-31 になった
+    const original = process.env.TZ
+    const base = createReferenceFixture()
+    expect(base.dataStart).toBe("2023-01-01")
+    // 生成器（Data Analysis の検証画面）の DATA_START と同じ暦の日（読み込みの時点の TZ のまま比べる）
+    expect(base.dataStart).toBe(toDateString(ANALYSIS_DATA_START))
+    try {
+      // 東西の端（UTC−12、UTC+14）を含める。読み込みの時点の TZ がどこでも、前の日・次の日へのずれを検出できる
+      for (const tz of ["UTC", "Etc/GMT+12", "America/Los_Angeles", "Pacific/Kiritimati", "Asia/Kolkata", "Asia/Tokyo"]) {
+        process.env.TZ = tz
+        const data = createReferenceFixture()
+        expect(data.dataStart, tz).toBe("2023-01-01")
+        expect(data, tz).toEqual(base)
+      }
+    } finally {
+      if (original === undefined) delete process.env.TZ
+      else process.env.TZ = original
+    }
+  })
+
   test("the same seed always produces the same data, and instances do not share state", () => {
     const again = createReferenceFixture()
     expect(again).toEqual(fixture)

@@ -246,7 +246,7 @@ skip の 149 件は、次のテストである。
 | Android の実機 | 未検証。IME の制限（`advanced.md`）と戻る操作（`overlays.md`）を含む |
 | VoiceOver、NVDA | 未検証。役割、名前、`aria-hidden`、`aria-live` の属性までを Playwright で確かめている |
 | Next.js での導入 | 未検証。`"use client"` の境界は規則で確かめている。Registry & Gallery の段階で確かめる |
-| WebKit の座標が NaN のイベント | 発生元は未特定。条件を満たすものだけを環境の事象として記録している（`overlays.md`） |
+| WebKit の座標が NaN のイベント | 発生元は、macOS の Mission Control の表示中の、Playwright の WebKit へのマウスの入力である（2026-11-30 に特定。[検品の安定化](../pages/verification-stability.md)）。条件を満たすものだけを環境の事象として記録している（`overlays.md`） |
 | Overlay の中のフォームの検証の表示 | プレビューに例がない。フォームの検証は Forms の検品で確かめている |
 | Command から通常の Dialog を開く | プレビューに例がない。Command と Alert Dialog の組み合わせは確かめている。Patterns Integration Review でも検品を追加していない |
 | Tabs と Accordion の中の Chart | プレビューに例がない。非表示の領域（`<details>`）から表示したときの Chart の大きさは確かめている |

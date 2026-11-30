@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, colorContrast, css, sameColor, settledBox, token } from "./helpers"
+import { animationsDone, colorContrast, css, sameColor, settledBox, startTabbingAtContent, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -28,6 +28,8 @@ const checkedStates = (list: Locator, role: "checkbox" | "radio" | "switch") =>
   list.getByRole(role).evaluateAll((els) => els.map((e) => e.getAttribute("aria-checked")))
 
 async function tabTo(page: Page, target: Locator) {
+  // Tab の移動は、プレビューの内容（main）の先頭から始める（上部の一覧の長さに左右されない）
+  await startTabbingAtContent(page)
   for (let i = 0; i < 120; i++) {
     await page.keyboard.press("Tab")
     if (await target.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))) return

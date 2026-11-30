@@ -35,7 +35,10 @@ const ZONES = [
 
 const originalTZ = process.env.TZ
 test.afterEach(() => {
-  process.env.TZ = originalTZ
+  // undefined を代入すると "undefined" という文字列になり（Node.js は UTC として扱う）、同じワーカーで後に実行する
+  // spec の日付の計算を変えてしまう。元の値がない場合は消す
+  if (originalTZ === undefined) delete process.env.TZ
+  else process.env.TZ = originalTZ
 })
 
 const ymd = (d: Date | undefined) => (d ? toDateString(d) : undefined)

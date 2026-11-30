@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
 
 export type Rgb = [number, number, number]
 
@@ -129,6 +129,17 @@ export async function animationsDone(l: Locator) {
   })
 }
 
+// Overlay（Base UI の Popup）が開き終わるまで待つ。中の部品の操作と、位置の確認の前に使う。
+// 表示した直後は data-starting-style が付いていて、開く動き（transition）はまだ始まっていない。この間は、
+// getAnimations() が空で位置も変わらないため、「動きがない」「位置が変わらない」（Playwright の操作の前の「安定」の
+// 確認を含む）だけでは、開き終わったことにならない。CPU の負荷が高いと、この状態が複数のフレームにわたって続く。
+// data-starting-style が外れた後に、有限の動きが終わったことを確かめる。
+export async function openedOverlay(l: Locator) {
+  await expect(l).toBeVisible()
+  await expect(l).not.toHaveAttribute("data-starting-style")
+  await animationsDone(l)
+}
+
 // スクロールの位置が、数フレーム続けて変わらなくなるまで待ち、その位置を返す（タッチのスクロールの慣性が終わるまで待つ）。
 export async function settledScrollTop(l: Locator) {
   return l.evaluate(async (el) => {
@@ -142,5 +153,17 @@ export async function settledScrollTop(l: Locator) {
       prev = el.scrollTop
     }
     throw new Error("scroll position did not settle")
+  })
+}
+
+/**
+ * Tab で移動する検品の開始の位置を、プレビューの内容（main）の先頭にする。
+ * プレビューの上部の一覧（catalog の件数で長さが変わる）を通らないため、一覧に登録された画面の数に結果が左右されない。
+ * 検品の対象は main の中（か、main より後の Portal）にある
+ */
+export async function startTabbingAtContent(page: Page) {
+  await page.locator("main").first().evaluate((main) => {
+    main.tabIndex = -1
+    main.focus({ preventScroll: true })
   })
 }

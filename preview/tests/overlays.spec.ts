@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { buttonContrast, colorContrast, css, sameColor, settledBox, settledScrollTop, token } from "./helpers"
+import { buttonContrast, colorContrast, css, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
@@ -20,6 +20,8 @@ const isFocused = (l: Locator) => l.evaluate((el) => el === document.activeEleme
 const containsFocus = (l: Locator) => l.evaluate((el) => el.contains(document.activeElement))
 
 async function tabTo(page: Page, target: Locator) {
+  // Tab の移動は、プレビューの内容（main）の先頭から始める（上部の一覧の長さに左右されない）
+  await startTabbingAtContent(page)
   for (let i = 0; i < 150; i++) {
     await page.keyboard.press("Tab")
     if (await isFocused(target)) return
