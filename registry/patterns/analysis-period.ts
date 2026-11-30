@@ -579,7 +579,8 @@ const comparisonLabels: Record<ComparisonMode, string> = {
  * 比較の方式。指標に合う方式を製品が選ぶ（すべての指標に同じ方式を強制しない）。
  * - calendar：暦の期間どうし（10 月の全体と 9 月の全体）。途中の期間に使うと、途中の実績を比較期間の全体と比べる（fair: false）
  * - elapsed-days：同じ経過日数（11/1〜25 の 25 日間と、前月の初日から 25 日間）。期間の途中の累積（売上、新規の契約）の既定
- * - elapsed-time：同じ経過時間。context.asOf と timeZone が必要（11/25 14:30 までと、前月の同じ経過の時刻まで）
+ * - elapsed-time：同じ経過時間。context.asOf と timeZone が必要（11/25 14:30 までと、前月の同じ経過の時刻まで）。
+ *   比較期間は時刻の区間（instant）になるため、製品の集計は時刻の単位の値を返す必要がある（日の単位の集計では使えない）
  * - weekday：曜日をそろえる（7 日の倍数だけずらす）。曜日で変動する指標
  * - business-days：同じ営業日数。営業日の判定（businessCalendar）は製品が渡す
  * - point-in-time：時点の値（MRR、契約企業数）。期間の最終日（またはその比較の日）の 1 日だけを返す
@@ -613,6 +614,7 @@ type ComparisonRange =
       truncated: boolean
       /**
        * 公平な比較か。false の場合は reason に理由（途中の期間を比較期間の全体と比べている など）。
+       * reason と note は、利用者に表示する文である（製品の開発者向けの案内を含めない）。
        * 製品は、増減を評価として示す前に確かめる
        */
       fair: boolean
@@ -658,6 +660,7 @@ type ComparisonArgs = {
 
 /**
  * 比較期間を決める。どの方式でも、比較期間が分析の対象と重なる場合は invalid（overlap）。
+ * 分析の対象に未集計の部分（今日の途中など）がある場合は、elapsed-time 以外の比較を fair: false にする（markTodayIncomplete）。
  * 比較先が短く、求めた長さに届かない場合は truncated と note で示す（月をずらすだけで同じ経過日数になるとは判断しない）。
  */
 function comparisonRange(args: ComparisonArgs): ComparisonRange {
@@ -668,6 +671,13 @@ function comparisonRange(args: ComparisonArgs): ComparisonRange {
  * 分析の対象に今日を含み、今日のデータが確定しているとわからない場合（集計済みの時刻 asOf がない、または今日の終わりより前）、
  * 今日の途中までの値と、比較期間の確定した値を比べることになる。公平な比較としない（fair: false と理由）。
  * elapsed-time（同じ経過時間）は、集計済みの時刻までを比べるため対象外。
+ *
+ * 理由（reason）は利用者に表示する文である。製品の開発者向けの案内を含めない。
+ * 製品への案内：今日の途中まで公平に比べるには、context.asOf と context.timeZone を渡し、basis に elapsed-time を使う。
+ * この場合、比較期間は時刻の区間（instant）になるため、製品の集計は時刻の単位の値を返せる必要がある（日の単位の集計だけでは、
+ * 比較期間の最後の日を 1 日の全体で集計することになり、同じ経過時間の比較にならない）。今日の終わりまで集計済みの場合は、
+ * asOf に翌日の 0 時（集計のタイムゾーン）を渡す（この判定による fair: false の対象外になる。ほかの理由による fair: false は残る。
+ * 例：途中の期間を calendar で比べる場合）。
  */
 function markTodayIncomplete(result: ComparisonRange, { period, basis, context }: ComparisonArgs): ComparisonRange {
   if (result.status !== "ready" || result.basis === "elapsed-time" || basis === "elapsed-time") return result
@@ -690,7 +700,7 @@ function markTodayIncomplete(result: ComparisonRange, { period, basis, context }
     reason:
       result.reason ??
       (includesToday
-        ? "今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません（集計済みの時刻を渡すと、同じ経過時間で比べられます）"
+        ? "今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません"
         : "分析の対象の終わりまで集計が済んでいないため、比較期間の確定した値と公平に比べられません"),
   }
 }
