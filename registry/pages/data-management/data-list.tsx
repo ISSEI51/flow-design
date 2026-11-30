@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/data-table"
 import { Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Field, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { Field, FieldDescription, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -648,6 +648,14 @@ function DataListBody(props: DataListProps) {
   // ---------------------------------------------------------------- 絞り込み
   const ownerFilterOptions: Option[] = [{ value: UNASSIGNED, label: "未設定" }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))]
   const ownerChoiceItems: Option[] = [{ value: UNASSIGNED, label: "未設定にする" }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))]
+  // 担当者の候補を取得している間は選ばせない（「未設定にする」だけが見えて、理由がわからない状態にしない）。
+  // 取得できなかった場合は、担当者を外すこと（未設定にする）だけを選べる
+  const ownerChoiceLoading = ownerOptions === null && !ownerOptionsFailed
+  const ownerChoiceNote = ownerChoiceLoading
+    ? "担当者の候補を取得しています"
+    : ownerOptionsFailed
+      ? "担当者の候補を取得できませんでした。選べるのは「未設定にする」だけです"
+      : null
   // 常に表示する条件（Select の中に値が見える）は Chip に重ねない。モバイルでは、すべての条件を Drawer にまとめるため、すべてを Chip で示す
   // 契約を閲覧できない利用者は、契約の状態の Select を表示しないため、URL などで受け取った条件を Chip で示す（原因の条件を隠さない）
   const hiddenKeys: (keyof CustomerFilters)[] = mobile || !contractsVisible ? ["standing", "ownerIds", "regions", "planIds", "status"].filter((k) => mobile || k !== "ownerIds") as (keyof CustomerFilters)[] : ["regions", "planIds", "status"]
@@ -1181,7 +1189,7 @@ function DataListBody(props: DataListProps) {
         description={confirmDescription(confirm)}
         confirmLabel={confirmLabel(confirm, bulkCount, ownerChoice === undefined ? undefined : ownerChoice === null ? null : labelOf(ownerFilterOptions, ownerChoice))}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget, confirm) : undefined}
-        blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && ownerChoice === undefined ? "新しい担当者を選んでください" : undefined)}
+        blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && ownerChoice === undefined ? (ownerChoiceLoading ? "担当者の候補を取得しています" : "新しい担当者を選んでください") : undefined)}
         data-testid="data-list-bulk-confirm"
         finalFocus={() => root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status], [data-slot=bulk-result]") ?? searchRef.current ?? true}
         onConfirm={({ targetKey }) => {
@@ -1207,6 +1215,7 @@ function DataListBody(props: DataListProps) {
             <Select
               items={ownerChoiceItems}
               value={ownerChoice === undefined ? null : (ownerChoice ?? UNASSIGNED)}
+              disabled={ownerChoiceLoading}
               onValueChange={(v) => setOwnerChoice(v == null ? undefined : v === UNASSIGNED ? null : String(v))}
             >
               <SelectTrigger className="w-full" data-testid="data-list-bulk-owner-choice">
@@ -1220,6 +1229,7 @@ function DataListBody(props: DataListProps) {
                 ))}
               </SelectContent>
             </Select>
+            {ownerChoiceNote && <FieldDescription data-testid="data-list-bulk-owner-note">{ownerChoiceNote}</FieldDescription>}
           </Field>
         )}
         {bulkTarget?.kind === "ids" && (

@@ -130,7 +130,7 @@ test.describe("Data List: conditions, URL and pages", () => {
     await expect.poll(() => hashOf(page)).toContain("standing=active")
     await expect(page.locator("[data-slot=data-table-applied-filters]")).toHaveCount(0)
     // Select の一覧の開閉の動きと、外側の Overlay の開閉の動きを重ねない（利用者の操作の順序。
-    // 重なると ResizeObserver の通知の持ち越しが記録される。docs/web/components/overlays.md の「検品で記録している事象」）
+    // 重なると ResizeObserver の通知の持ち越しが記録される。docs/web/components/overlays.md の「7. 検品」→「ページの例外の記録」）
     await expect(page.getByRole("listbox")).toBeHidden()
     await page.getByTestId("data-list-more").click()
     await animationsDone(page.locator("[data-slot=popover-content]"))
@@ -348,7 +348,7 @@ test.describe("Data List: selection and bulk actions", () => {
     await expect.poll(async () => (await customer(page, ids[0]))!.status).toBe("archived")
   })
 
-  test("bulk owner change sends the chosen owner to the fixed targets", async ({ page }) => {
+  test("bulk owner change sends the chosen owner to the fixed targets", { tag: "@webkit" }, async ({ page }) => {
     await open(page)
     const id = await page.locator("[data-slot=data-table] tbody tr[data-row-id]").first().getAttribute("data-row-id")
     await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
@@ -357,7 +357,7 @@ test.describe("Data List: selection and bulk actions", () => {
     // 選ぶまで実行できない（既定で「未設定にする」にしない）
     await expect(dialog.getByRole("button", { name: "1件の担当者を変更" })).toHaveAttribute("aria-disabled", "true")
     // 単一選択は Select。確認の Dialog が開き終わってから開き、一覧が閉じてから実行する（利用者の操作の順序。
-    // 動きが重なると ResizeObserver の通知の持ち越しが記録される。docs/web/components/overlays.md の「検品で記録している事象」）
+    // 動きが重なると ResizeObserver の通知の持ち越しが記録される。docs/web/components/overlays.md の「7. 検品」→「ページの例外の記録」）
     await animationsDone(dialog)
     await expect(dialog.getByRole("combobox", { name: "新しい担当者" })).toBeVisible()
     await page.getByTestId("data-list-bulk-owner-choice").click()
@@ -368,6 +368,77 @@ test.describe("Data List: selection and bulk actions", () => {
     await dialog.getByRole("button", { name: "1件の担当者を高橋 健に変更" }).click()
     await expect(page.getByText("1件の顧客の担当者の変更が完了しました")).toBeVisible()
     expect((await customer(page, id!))!.ownerId).toBe("usr_takahashi")
+  })
+
+  test("the owner Select works by keyboard, closes in two steps, starts unselected again, and can unassign", { tag: "@webkit" }, async ({ page }) => {
+    await open(page)
+    const id = await page.locator("[data-slot=data-table] tbody tr[data-row-id]").first().getAttribute("data-row-id")
+    await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
+    const dialog = page.getByRole("alertdialog")
+    const choice = dialog.getByRole("combobox", { name: "新しい担当者" })
+    await page.getByTestId("data-list-bulk-owner").click()
+    await animationsDone(dialog)
+    await expect(choice).toContainText("担当者を選ぶ")
+    // キーボードで選ぶ。1 回目の Escape は一覧だけを閉じ、2 回目で確認を閉じる
+    await choice.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("listbox")).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("listbox")).toBeHidden()
+    await expect(dialog).toBeVisible()
+    await expect(choice).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    // 開き直すと、未選択から始まる（前に選びかけた値で実行しない）
+    await page.getByTestId("data-list-bulk-owner").click()
+    await animationsDone(dialog)
+    await expect(choice).toContainText("担当者を選ぶ")
+    await expect(dialog.getByRole("button", { name: "1件の担当者を変更" })).toHaveAttribute("aria-disabled", "true")
+    await choice.click()
+    await page.getByRole("option", { name: "未設定にする" }).click()
+    await expect(page.getByRole("listbox")).toBeHidden()
+    await dialog.getByRole("button", { name: "1件の担当者を未設定にする" }).click()
+    await expect(page.getByText("1件の顧客の担当者の変更が完了しました")).toBeVisible()
+    expect((await customer(page, id!))!.ownerId).toBeNull()
+  })
+
+  test("while the owner candidates load the Select is disabled with the reason; after a failure only unassigning is offered", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.owners"))
+    // 組織を切り替えて戻し、担当者の候補を取得し直す（応答を止めている）
+    await openVerification(page)
+    await page.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await page.getByTestId("reference-verify-workspace").selectOption("ws_hq")
+    await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+    await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
+    await page.getByTestId("data-list-bulk-owner").click()
+    const dialog = page.getByRole("alertdialog")
+    await animationsDone(dialog)
+    const choice = dialog.getByRole("combobox", { name: "新しい担当者" })
+    await expect(choice).toBeDisabled()
+    await expect(dialog.getByTestId("data-list-bulk-owner-note")).toHaveText("担当者の候補を取得しています")
+    await expect(choice).toHaveAccessibleDescription(/担当者の候補を取得しています/)
+    const run = dialog.getByRole("button", { name: "1件の担当者を変更" })
+    await expect(run).toHaveAttribute("aria-disabled", "true")
+    await expect(run).toHaveAccessibleDescription(/担当者の候補を取得しています/)
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    // 取得の失敗：「未設定にする」だけを選べ、理由を示す
+    await page.evaluate(() => window.__fdReference!.control.unhold("customers.owners"))
+    await page.evaluate(() => window.__fdReference!.control.failAlways("customers.owners", "unavailable"))
+    await page.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await page.getByTestId("reference-verify-workspace").selectOption("ws_hq")
+    await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+    await expect(page.getByTestId("data-list-filter-owner")).toBeVisible()
+    await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
+    await page.getByTestId("data-list-bulk-owner").click()
+    await animationsDone(dialog)
+    await expect(dialog.getByTestId("data-list-bulk-owner-note")).toHaveText("担当者の候補を取得できませんでした。選べるのは「未設定にする」だけです")
+    await expect(choice).toBeEnabled()
+    await choice.click()
+    await expect(page.getByRole("option")).toHaveText(["未設定にする"])
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("listbox")).toBeHidden()
   })
 })
 

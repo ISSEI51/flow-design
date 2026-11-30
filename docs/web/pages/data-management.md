@@ -88,7 +88,8 @@ Registry の既存の Components と Patterns は変更していない。
 | Page が Registry の hook を持つ | `useBrowseData`、`useBulkSelection`、`useFormState` などを Page の中で使い、取得と変更はコールバックで受け取る | 製品がコピーしたときに、状態の管理の誤りやすい部分（古い応答、選択、結果不明）を Page が保つため。データ、API、ルーターは持たない |
 | 詳細を Tabs にしない | 状態 → 基本の情報 → 契約 → 業務の履歴を、セクションで縦に並べる。route の `tab` は、開いたときに示すセクション（見出しへ移る） | 契約は顧客ごとに少数で、履歴は 5 件ずつ。Tabs で隠すと、関連の情報を確かめる操作が増える（原則 03、07）。通知から契約へ移る経路（`tab: "contracts"`）は保つ |
 | Split View | Page のバリエーションにしない（[list-and-detail.md](../patterns/list-and-detail.md) の構成例を参照する） | 非モーダルの Sheet が、一覧の上での連続した確認を満たす。2 つの方式を Page に持たせると、同じ操作の入口が増える |
-| 確認の Dialog の中の担当者の選択 | Select を使う。単一選択（契約の状態、担当者、表示する顧客、行の高さ、地域、新しい担当者）はすべて Select で、Radio Group は使わない | Flow Design の規則は、単一選択に Select を優先し、選択肢の数だけを理由に Radio Group にしないと定めている（[forms.md](../components/forms.md#単一選択は-select-を優先する)、[radio-group.md](../components/radio-group.md)）。以前は、Alert Dialog の中の Select で Chromium の `ResizeObserver loop completed with undelivered notifications` が記録されたため、一時的な例外として Radio Group にしていた。15 回目の独立レビューと追加の測定で、この記録は Alert Dialog に限らず、Select の一覧の開閉の動きと外側の Overlay（Alert Dialog、Popover）の開閉の動きが重なった場合に起きることを確かめた：Alert Dialog が開く動きの途中で Select を開いた場合（待たない手順で 6 回中 1 回、開き終わってから開いた手順で 6 回中 0 回）、選んだ直後に Popover を閉じた場合（WebKit、Chromium）。これは [overlays.md](../components/overlays.md) の「検品で記録している事象」に、例外ではないブラウザの報告として記録されている事象と同じ条件で、Radio Group を選ぶ理由にならないため、Select に戻した。検品は利用者の操作の順序（外側の Overlay が開き終わってから Select を開き、一覧が閉じてから次の操作をする）で行う |
+| 確認の Dialog の中の担当者の選択 | Select を使う。単一選択（契約の状態、担当者、表示する顧客、行の高さ、地域、新しい担当者）はすべて Select で、Radio Group は使わない | Flow Design の規則は、単一選択に Select を優先し、選択肢の数だけを理由に Radio Group にしないと定めている（[forms.md](../components/forms.md#単一選択は-select-を優先する)、[radio-group.md](../components/radio-group.md)）。以前は、Alert Dialog の中の Select で Chromium の `ResizeObserver loop completed with undelivered notifications` が記録されたため、一時的な例外として Radio Group にしていた。15 回目と 16 回目の独立レビューの測定で、この記録は Select の一覧の開閉の動きと、外側の Overlay の開閉の動きが重なった場合に起きることを確かめた。測定した条件と回数：確認の Dialog を開いた直後（約 30ms）に Select を押した場合は Chromium で 10 回中 10 回、15 回中 15 回、6 回中 5 回、WebKit で 15 回中 1 回、10 回中 0 回。開いてから 120ms 後と 300ms 後は Chromium で各 6 回中 0 回。開く動きが終わってから押した場合は Chromium で 10 回中 0 回、15 回中 0 回。Popover の中の Select で選んだ直後に「適用」を押した場合は Chromium で 6 回中 3 回、WebKit で 6 回中 5 回。Enter で選んだ約 80ms 後に Escape を押した場合は WebKit で 6 回中 3 回、Chromium で 6 回中 0 回。[overlays.md](../components/overlays.md) の「7. 検品」→「ページの例外の記録」と「8. 残存するリスク」は、同じ記録を例外ではないブラウザの報告として扱っている。ただし、そこに書かれた条件は「Chromium、Dialog の中の Select で選んだ直後、一覧が閉じる途中で Dialog を閉じた場合」だけで、今回測った条件（WebKit、Popover、Dialog が開く途中に Select を開いた場合）はそれより広い。どの条件でも、値、確定のボタンの名前、フォーカスへの影響は観測していないため、Radio Group を選ぶ理由にならないと判断して Select に戻した。検品は利用者の操作の順序（外側の Overlay が開き終わってから Select を開き、一覧が閉じてから次の操作をする）で行う |
+| 担当者の候補を取得できない間の担当者の選択 | 取得中は Select を無効にし、「担当者の候補を取得しています」を示す（確定のボタンの理由にも同じ文を渡す）。取得できなかった場合は「未設定にする」だけを選べるようにし、その理由を示す | 理由を示さずに「未設定にする」だけを並べると、利用者は担当者を選べない理由がわからない（16 回目の独立レビューの M-1）。担当者を外す操作は候補の一覧に依存しないため、失敗しても選べるようにする。登録と編集のフォーム（`customer-form.tsx`）の担当者の欄と同じ扱い |
 | 書き出しの形式 | 確認なしで、表示している列を、BOM 付きの UTF-8 の CSV（表計算ソフトで開く形式）で直接ダウンロードする。個人情報の列（連絡先の氏名、メールアドレス）を表示している場合だけ確かめる | import-and-export.md の「対象と形式が明確で、追加の設定が不要で、個人情報を含まない出力は、確認なしで直接ダウンロードしてよい」。独立した Export Page は作らない |
 | 権限による制限の表示（一覧） | 操作ごとの理由の文は支援技術にだけ示し（各操作の `aria-describedby`）、画面には「この組織でのあなたの権限では、顧客の登録、エクスポート、編集、アーカイブと削除はできません」と 1 行で示す。Registry の `RestrictionNotice` は使わない | 閲覧者に、同じ形の文を 4 行並べない（原則 04）。`RestrictionNotice` は領域の全体の制限を Alert で示す部品で、一覧の上に置くと、閲覧はできる画面に注意の枠が常に出る。接続の理由（オフライン）は、操作ごとの文を画面に示す。編集の画面で入力の途中に権限を失った場合は `RestrictionNotice` を使う |
 | 一括操作の権限がない利用者の行の選択 | 書き出し、編集、アーカイブのどれも権限でできない場合は、選択の列を置かない（接続の切断では外さない。表の配置が動くため） | bulk-actions.md「一括操作がない一覧には置かない」 |
@@ -116,7 +117,7 @@ Registry の既存の Components と Patterns は変更していない。
 
 | 事項 | 状況 |
 | --- | --- |
-| Select と外側の Overlay の動きの重なり（ResizeObserver） | Select の一覧の開閉の動きと、Alert Dialog、Popover の開閉の動きが重なると、Chromium と WebKit で `ResizeObserver loop completed with undelivered notifications` が `window` の `error` として記録される（例：キーボードで Enter で選んだ約 80ms 後に Escape、選んだ直後に「適用」）。条件と行の高さの反映とフォーカスへの影響は観測していない。本番でエラーを監視する製品では記録される。Components の事象（[overlays.md](../components/overlays.md)）で、Orchestrator の指示により Integration Review（08）で共通の修正として扱う。Components は変更していない |
+| Select と外側の Overlay の動きの重なり（ResizeObserver） | Select の一覧の開閉の動きと、Alert Dialog、Popover の開閉の動きが重なると、Chromium と WebKit で `ResizeObserver loop completed with undelivered notifications` が `window` の `error` として記録される（測定した条件と回数は「独自に判断した事項」の「確認の Dialog の中の担当者の選択」）。条件と行の高さの反映、確定のボタンの名前、フォーカスへの影響は観測していない。本番でエラーを監視する製品では記録される。[overlays.md](../components/overlays.md) に記録された条件はこれより狭いため、Integration Review（08）への報告に overlays.md の更新を含める。Components の事象で、Orchestrator の指示により 08 で共通の修正として扱う。この Page の担当では Components とその資料を変更していない |
 | Data Table の並べ替えの読み上げ | 開発の描画（StrictMode）で、最初の表示に「並べ替えを解除しました」が読み上げの領域に入る（`data-table.tsx` の `firstSort`。独立レビュー B の Low。担当外のため変更していない） |
 | 空の組織（顧客が 0 件）の一覧 | 個別のプレビューでは、種付きのデータに空の組織がないため、SSR の検品の画面（固定の props）で確かめる。実際の空の組織は、Initial Setup（06）で作った組織で 08 が確かめる |
 | 一括操作の冪等キー | プレビューは一括操作の `operationId` を保持しない。結果不明の行は、顧客の現在の状態で照会する（アーカイブと担当者の変更は、状態を設定する操作で、二重に実行しても結果は同じ） |
@@ -130,7 +131,7 @@ Registry の既存の Components と Patterns は変更していない。
 
 ### 独立レビュー
 
-実装に関与していないレビュー担当（独立したサブエージェント）が、差分と指示・仕様の場所だけを受け取り、3 つの観点で確かめた。修正のたびに、新しいレビュー担当が修正と全体をもう一度確かめた（15 回。14 回目で Critical、High、Medium、Low は 0 件。15 回目は単一選択を Select にした変更を確かめ、Low 3 件）。
+実装に関与していないレビュー担当（独立したサブエージェント）が、差分と指示・仕様の場所だけを受け取り、3 つの観点で確かめた。修正のたびに、新しいレビュー担当が修正と全体をもう一度確かめた（16 回。14 回目で Critical、High、Medium、Low は 0 件。15 回目と 16 回目は単一選択を Select にした変更を確かめ、15 回目は Low 3 件、16 回目は Medium 1 件と Low 3 件）。
 
 1 回目（対象：`82545a4..40cee3f`）
 
@@ -295,6 +296,15 @@ Registry の既存の Components と Patterns は変更していない。
 | L-1 Radio Group の例外の理由（「Popover の中の Select では起きない」）が測定と合わない。Popover でも、選んだ直後に閉じると ResizeObserver の記録が起きる | 追加の測定で、Alert Dialog でも開き終わってから操作すれば起きないことを確かめ、担当者の選択を Select に戻した。「独自に判断した事項」と「未対応の事項」を測定の結果に合わせて書き直した |
 | L-2 キーボードで選んですぐに閉じる操作で、Popover でも同じ記録が起きる | 機能への影響はない。Components の事象として「未対応の事項」に記録し、Integration Review（08）で扱う |
 | L-3 変更したテストに `@webkit` がない。モバイルの Drawer の中の Select の検品がない | 「a visible filter is not repeated as a chip」に `@webkit` を付け、「a single choice in the drawer is a Select」を加えた |
+
+16 回目（対象：`57b7490..51dd4c6`。担当者の選択を Select に戻した変更。新しいレビュー担当）：Critical 0、High 0、Medium 1、Low 3。担当者の Select の名前、未選択の表示、確定のボタンの理由と名前、Escape の 2 段階、開き直したときの未選択、「未設定にする」で `ownerId: null` を送ること、targetKey、モバイル幅は、Chromium と WebKit、デスクトップとモバイルで期待どおりと判定された。テストの待ち方は Components の `overlays.spec.ts` と同じ順序で、製品の不具合を隠していないと判定された。
+
+| 指摘 | 対処 |
+| --- | --- |
+| M-1 担当者の候補が取得中、または取得に失敗したとき、確認の Select に「未設定にする」だけが表示され、理由が示されない（Radio Group のときからの挙動） | 取得中は Select を無効にして理由を示し、失敗のときは「未設定にする」だけを選べることを示した（「独自に判断した事項」）。検品「while the owner candidates load the Select is disabled with the reason」を加えた |
+| L-1 変更した一括の担当者の変更のテストが Chromium のデスクトップだけで実行され、Escape の 2 段階、開き直し、「未設定にする」、キーボードの検品がない | 「bulk owner change」に `@webkit` を付け、「the owner Select works by keyboard, closes in two steps, starts unselected again, and can unassign」（`@webkit`）を加えた。モバイルの選択バーから開く場合は、同じ確認の部品のため加えていない |
+| L-2 測定の記述（「待たない手順で 6 回中 1 回」）が条件と頻度を正しく表していない | Select を押した時刻とブラウザごとの回数で書き直した |
+| L-3 参照した節の名前（「検品で記録している事象」）が overlays.md にない。「同じ条件」が overlays.md の記録と一致しない | 参照を「7. 検品」→「ページの例外の記録」に直し、overlays.md の条件より広いことを書いた。08 への報告に overlays.md の更新を含める |
 
 5 回目のレビュー担当の実行で、webkit-mobile の `pages-data-management-forms.spec.ts` の「starts from the minimum」が 1 回失敗した（page-errors の記録は、WebKit の `elementsFromPoint` の座標が有限でない事象）。同じテストを webkit-mobile で 15 回続けて実行し、15 回とも成功した（再現しなかった。原因は特定していない）。
 
