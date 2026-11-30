@@ -18,8 +18,21 @@ import type { Page } from "@playwright/test"
 //   React は、イベントの処理の外（Promise の応答など）で起きた状態の更新を、Scheduler の MessageChannel のタスクで描画する。
 //   このタスクが遅れると、同じ処理の中で予約した requestAnimationFrame のコールバックが、描画（commit）より先に実行される。
 //   「描画の後」を requestAnimationFrame で待つ処理は、描画の前の DOM を操作する。
-export const FRAME_DELAY_MS = Number(process.env.PREVIEW_TEST_FRAME_DELAY_MS ?? 0)
-export const TASK_DELAY_MS = Number(process.env.PREVIEW_TEST_TASK_DELAY_MS ?? 0)
+//
+// 限界
+//   - 遅延には、ページの setTimeout を使う。page.clock を使う検品では、遅延が止めた時計に従う（page.clock は
+//     requestAnimationFrame も置き換えるため、フレームの遅延も働かない）。page.clock を使う検品では使わない
+//   - タスクの遅延は、ページの中のタスクの順序を変える。React の描画が、検品の次の操作より後になるため、描画の完了を
+//     待たずに値を読む検品は、実際の負荷では起きない順序で失敗する。失敗した場合は、コードで原因を確かめる
+const delay = (name: string) => {
+  const value = process.env[name]
+  if (value === undefined || value === "") return 0
+  const ms = Number(value)
+  if (!Number.isFinite(ms) || ms < 0) throw new Error(`${name} は、0 以上のミリ秒の数値で指定する（指定された値：${value}）`)
+  return ms
+}
+export const FRAME_DELAY_MS = delay("PREVIEW_TEST_FRAME_DELAY_MS")
+export const TASK_DELAY_MS = delay("PREVIEW_TEST_TASK_DELAY_MS")
 
 export async function installLoadSimulation(page: Page, frameDelay = FRAME_DELAY_MS, taskDelay = TASK_DELAY_MS) {
   if (frameDelay > 0) {

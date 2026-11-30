@@ -134,21 +134,23 @@ export function focusIfIdle(target: HTMLElement | null, pressed: Element | null 
 /**
  * 応答の処理の中で状態を更新した後、その描画（commit）の後にフォーカスを移す。返す関数に、フォーカスを移す処理を渡す
  * （状態の更新と同じ処理の中で呼ぶ）。
+ * 依頼は状態として持つ。同じ処理の中のほかの状態の更新と同じ描画に入るため、effect は、その更新を含む commit の後に
+ * 実行される。ref に持つと、無関係な前の commit（再送信までの秒数の更新など）の effect が、状態の更新の描画より前に
+ * 依頼を処理する場合がある。
  * requestAnimationFrame では、commit の後であることを保証できない。応答の処理の中の状態の更新は Scheduler のタスクで
  * 描画され、次のフレームより遅れる場合がある（CPU の負荷が高いとき）。commit の前に移すと、まだ無効な入力欄と、
  * まだ表示されていない要素にはフォーカスが移らず、押したボタンが消えた後にフォーカスが body に落ちる
  */
 export function useFocusAfterCommit() {
-  const pending = React.useRef<(() => void) | null>(null)
+  const [request, setRequest] = React.useState<{ focus: () => void } | null>(null)
+  // 処理した依頼。同じ依頼を 2 回実行しない（StrictMode の effect の再実行、表示の切り替えによる effect の再実行）
+  const handled = React.useRef<object | null>(null)
   React.useEffect(() => {
-    const focus = pending.current
-    if (!focus) return
-    pending.current = null
-    focus()
-  })
-  return React.useCallback((focus: () => void) => {
-    pending.current = focus
-  }, [])
+    if (!request || handled.current === request) return
+    handled.current = request
+    request.focus()
+  }, [request])
+  return React.useCallback((focus: () => void) => setRequest({ focus }), [])
 }
 
 /** 最新の描画の値（応答を受け取った時点の時刻など）を、イベントと応答の処理から読む。commit の時点で更新する */

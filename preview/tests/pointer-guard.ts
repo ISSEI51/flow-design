@@ -5,7 +5,8 @@ import type { Locator, Page, TestInfo } from "@playwright/test"
 //
 // 対処する事象（調査の記録は docs/web/pages/verification-stability.md）
 //   macOS で Mission Control を表示している間と、Space を切り替える動きの間、Playwright の WebKit（ヘッドレス。画面の外に
-//   置いたウィンドウ）は、マウスの入力を正しく受け取らない。
+//   置いたウィンドウ）は、マウスの入力を正しく受け取らない。表示領域の大きさを変えた直後（page.setViewportSize の後の
+//   約 100ms）も、座標がずれるか、届かない。
 //   - マウスの移動（page.mouse.move、locator.hover）：イベントがページに届かない。Playwright は、イベントを 1 件も
 //     受け取らなかった場合を成功として扱う（注入スクリプトの setupHitTargetInterceptor の stop。「イベントがなければ
 //     動いているものとみなす」）ため、hover() は何も起こさずに成功を返す
@@ -13,32 +14,44 @@ import type { Locator, Page, TestInfo } from "@playwright/test"
 //   - 押下（locator.click）：座標が NaN の PointerEvent と、座標が (0, 0) の MouseEvent が <html> に届く。Playwright が
 //     対象の確認で検出し、操作をやり直す（page-errors.ts の「確認済みの環境の事象」）。やり直しのたびに、対象を表示領域に
 //     入れるスクロールの位置合わせ（末尾、中央、先頭）を変える
-//   タッチ（tap）、キーボード、ページの状態（フォーカス、表示領域）は影響を受けない。Chromium（ヘッドレスのシェル）は影響を受けない。
+//   タッチ（tap）、キーボード、ページの状態（フォーカス、表示領域）は影響を受けない。
 //
 // 方法
-//   ページの中で、信頼された（isTrusted）mousemove の最後の座標と通し番号を記録する（初期化スクリプト）。
-//   1. 操作の前の確認（locator の click、dblclick、check、uncheck、setChecked、hover、dragTo）
-//      ポインターを、いまの位置（最後に届いた mousemove の座標。まだなければ (0, 0)）へ動かし、新しい mousemove が
-//      その座標（±1px）に届くことを確かめる。届かない、または座標がずれている間は、100ms ごとにやり直し、操作を始めない。
-//      位置を変えない移動のため、ポインターの下の要素は変わらない（利用者のポインターが、その場でわずかに動いた場合と同じ）。
-//      入力が正しく届く状態で操作を始めるため、Playwright のやり直しが起きない
+//   ページの中で、信頼された（isTrusted）マウスの pointermove の最後の座標と通し番号を記録する（初期化スクリプト）。
+//   pointermove は、pointerdown の既定の動作を止めたドラッグの間も発生する（mousemove は発生しない）。
+//   ポインターの実際の位置は、検品の側で追跡する（POINTER_ACTIONS と page.mouse の操作の後の位置。ページの記録は、
+//   文書を読み込み直すと失われるため）。
+//   1. 操作の前の確認（POINTER_ACTIONS の locator の操作）
+//      ポインターを、いまの位置へ動かし、新しい pointermove がその座標（±1px）に届くことを確かめる。届かない、または
+//      座標がずれている間は、100ms ごとにやり直し、操作を始めない。位置を変えない移動のため、ポインターの下の要素は
+//      変わらない。ページには、その位置の pointermove と mousemove が 1 組多く届く（利用者のポインターが、その場で
+//      わずかに動いた場合と同じ。製品の pointermove の処理も実行される）。
+//      いまの位置がわからない場合（下記）と、ページに記録がない場合は、動かさずに操作を始める
 //   2. 操作の後の確認
-//      - page.mouse.move(x, y)：新しい mousemove が (x, y)（±1px）に届いたこと
-//      - page.mouse.click(x, y)：届くことを確かめた移動の後に押す
-//      - locator.hover()：新しい mousemove が対象の要素の範囲（±1px）に届いたこと
+//      - page.mouse.move(x, y)：新しい pointermove が (x, y)（±1px）に届いたこと
+//      - page.mouse.click(x, y)、dblclick(x, y)：届くことを確かめた移動の後に押す
+//      - locator.hover()：新しい pointermove が対象の要素の範囲（±1px）に届いたこと
 //      届いていなければ、100ms 後に操作をやり直す
-//   WebKit は、同じ座標への移動と、無効なフォームの部品の上への移動でも mousemove を発生させる（調査で確認）。
-//   表示領域の外と iframe の中は、ページの文書の記録で確かめられないため、確かめない。
-//   届くまで続ける（検品の制限時間の中で）。届かないまま先へ進むと、「ホバーしても変わらない」のような確認が、
-//   ホバーしないまま成功するためである。やり直した場合は、注記と標準出力の 1 行（POINTER-GUARD）に、最初のやり直しと、
-//   届いた時点を記録する。
+//   WebKit は、同じ座標への移動と、無効なフォームの部品の上への移動でも pointermove を発生させる（調査で確認）。
+//   表示領域の外と、iframe などの埋め込みの文書の中は、ページの文書の記録で確かめられないため、確かめない。
+//   届くまで続ける。届かないまま先へ進むと、「ホバーしても変わらない」のような確認が、ホバーしないまま成功するためである。
+//   検品の制限時間の直前まで届かない場合は、原因を示すエラーで失敗にする。やり直した場合は、注記と標準出力の 1 行
+//   （POINTER-GUARD）に、最初のやり直しと、届いた時点を記録する。
+//
+// いまの位置がわからなくなる場合（次に位置がわかる操作まで、操作の前の確認をしない）
+//   - locator の操作が pointermove を記録しなかった（iframe の中の要素、既に目的の状態の check() など）、または失敗した
+//   - page.click(selector) など、locator と page.mouse を使わないポインターの操作の後
 //
 // 検品を弱めないこと
 //   利用者の操作（ポインターを要素の上に置く、点へ動かす）が実際に行われたこと、行える状態であることを確かめるだけで、
-//   製品の状態と期待値は見ない。製品がホバーや押下に反応しない不具合は、従来どおり後続の検品が失敗にする。入力が届かない間は
-//   先へ進まないため、確かめる内容は減らない（届かないまま成功していた確認が、成功しなくなる）。
+//   製品の状態と期待値は見ない。イベントは止めない。製品がホバーや押下に反応しない不具合は、従来どおり後続の検品が
+//   失敗にする。入力が届かない間は先へ進まないため、確かめる内容は減らない（届かないまま成功していた確認が、成功しなくなる）。
 
 const RETRY_INTERVAL_MS = 100
+/** hover() の後、対象の要素を取得して確かめる時間の上限。ホバーで対象が locator に一致しなくなる場合は、確かめない */
+const CONFIRM_TIMEOUT_MS = 1000
+/** 検品の制限時間のこの時間だけ前までに届かなければ、原因を示すエラーにする */
+const DEADLINE_MARGIN_MS = 1000
 
 type PointerState = { seq: number; x: number; y: number }
 declare global {
@@ -48,61 +61,85 @@ declare global {
 }
 
 type Point = { x: number; y: number }
-type Guard = { info: TestInfo; move: Page["mouse"]["move"] }
+type Guard = {
+  info: TestInfo
+  /** 確認を通らない page.mouse.move */
+  move: Page["mouse"]["move"]
+  /** ポインターのいまの位置。わからない場合は null */
+  last: Point | null
+  startedAt: number
+}
 const guarded = new WeakMap<Page, Guard>()
 const PATCHED = Symbol.for("flow-design.pointer-guard")
-/** 操作の前に、入力が届くことを確かめる locator の操作（マウスを使うもの） */
-export const POINTER_ACTIONS = ["click", "dblclick", "check", "uncheck", "setChecked", "hover", "dragTo"] as const
+/** 操作の前に、入力が届くことを確かめる locator の操作（マウスを使うもの）。setChecked は check か uncheck を呼ぶ */
+export const POINTER_ACTIONS = ["click", "dblclick", "check", "uncheck", "hover", "dragTo"] as const
+/** locator を使わないポインターの操作。位置を追跡できないため、実行の後は「位置がわからない」として扱う */
+const UNTRACKED_PAGE_ACTIONS = ["click", "dblclick", "hover", "check", "uncheck", "setChecked", "dragAndDrop"] as const
 
-function note(info: TestInfo, action: string, attempts: number, ms: number, delivered: boolean) {
+/** delivered：届いた（true）、届いていない（false。やり直しを始める）、やり直しの後、確かめられなくなった（null） */
+function note(info: TestInfo, action: string, attempts: number, ms: number, delivered: boolean | null) {
   const record = { test: info.titlePath.join(" › "), project: info.project.name, action, attempts, ms, delivered }
-  info.annotations.push({
-    type: "pointer-guard",
-    description: delivered ? `${action}：${attempts} 回目で入力が届いた（${ms}ms）` : `${action}：入力が届いていない。届くまでやり直す`,
-  })
+  const text =
+    delivered === true
+      ? `${attempts} 回目で入力が届いた（${ms}ms）`
+      : delivered === false
+        ? "入力が届いていない。届くまでやり直す"
+        : `${attempts} 回目の後、届いたことを確かめられない（${ms}ms）`
+  info.annotations.push({ type: "pointer-guard", description: `${action}：${text}` })
   console.log(`POINTER-GUARD ${JSON.stringify(record)}`)
 }
 
-/** いまのポインターの位置（最後に届いた mousemove の座標。まだなければ (0, 0)）と、通し番号。記録がない文書では undefined */
-const pointer = (page: Page) =>
+/** ページの記録（最後に届いたマウスの pointermove の通し番号と座標）。記録がない文書と、ページの移動中は undefined */
+const recorded = (page: Page) =>
   page
     .evaluate(() => {
       const p = window.__fdPointer
-      return p ? { seq: p.seq, x: Number.isFinite(p.x) ? p.x : 0, y: Number.isFinite(p.y) ? p.y : 0 } : undefined
+      return p ? { seq: p.seq, x: p.x, y: p.y } : undefined
     })
     .catch(() => undefined)
 
 /**
  * 操作を実行し、ページに届いたことを確かめる。届いていなければ、届くまでやり直す。実行した回数を返す。
- * act は、操作の前のポインターの位置を受け取る。confirm は、届いた（true）、届いていない（false）、確かめられない
- * （undefined。記録がない文書、表示領域の外、iframe の中、ページの移動中）のいずれかを返す。確かめられない場合は、やり直さない。
- * retryInterval は、検品（pointer-guard.spec.ts）のための引数
+ * confirm は、届いた（true）、届いていない（false）、確かめられない（undefined。表示領域の外、埋め込みの文書の中、
+ * ページの移動中、対象の要素がない）のいずれかを返す。確かめられない場合は、やり直さない。
+ * ページに記録がない場合：check が "before" なら操作を実行しない（0 を返す）。"after" なら 1 回実行する。
+ * retryInterval と remaining（検品の残りの時間）は、検品（pointer-guard.spec.ts）のための引数
  */
 export async function deliver(
   page: Page,
   action: string,
-  act: (at: Point) => Promise<void>,
-  confirm: (before: number, at: Point) => Promise<boolean | undefined>,
-  retryInterval = RETRY_INTERVAL_MS
+  act: () => Promise<void>,
+  confirm: (before: number) => Promise<boolean | undefined>,
+  { check = "after", retryInterval = RETRY_INTERVAL_MS, remaining }: { check?: "before" | "after"; retryInterval?: number; remaining?: () => number } = {}
 ) {
-  const info = guarded.get(page)?.info
+  const guard = guarded.get(page)
   const start = Date.now()
+  // 検品の残りの時間（制限時間が 0 の場合は、制限なし）
+  const left = remaining ?? (() => (guard && guard.info.timeout > 0 ? guard.startedAt + guard.info.timeout - Date.now() : Infinity))
   for (let attempts = 1; ; attempts++) {
-    const before = await pointer(page)
-    await act(before ?? { x: 0, y: 0 })
-    if (!info || !before) return attempts
-    const delivered = await confirm(before.seq, before).catch(() => undefined)
+    const before = guard ? await recorded(page) : undefined
+    if (!before && check === "before") return attempts - 1
+    await act()
+    if (!guard || !before) return attempts
+    const delivered = await confirm(before.seq).catch(() => undefined)
+    const ms = Date.now() - start
     if (delivered !== false) {
-      if (attempts > 1) note(info, action, attempts, Date.now() - start, true)
+      if (attempts > 1) note(guard.info, action, attempts, ms, delivered ?? null)
       return attempts
     }
-    if (attempts === 1) note(info, action, attempts, Date.now() - start, false)
+    if (attempts === 1) note(guard.info, action, attempts, ms, false)
+    // 制限時間の直前まで届かない：制限時間の超過ではなく、原因を示すエラーにする
+    if (left() < DEADLINE_MARGIN_MS) {
+      throw new Error(
+        `${action}：ポインターの入力が ${ms}ms の間、ページに届かない。macOS の Mission Control の表示中か、Space の切り替えの途中の可能性がある（docs/web/pages/verification-stability.md）`
+      )
+    }
     // ページの時計（page.clock）に左右されないよう、Node のタイマーで待つ
     await new Promise((resolve) => setTimeout(resolve, retryInterval))
   }
 }
 
-/** page.mouse.move(x, y) の後、新しい mousemove が (x, y) に届いたか */
+/** page.mouse.move(x, y) の後、新しい pointermove が (x, y) に届いたか */
 export const movedTo = (page: Page, x: number, y: number, before: number) =>
   page.evaluate(
     ([x, y, before]) => {
@@ -110,38 +147,49 @@ export const movedTo = (page: Page, x: number, y: number, before: number) =>
       if (!p) return undefined
       // 表示領域の外への移動は、ページにイベントが届かない
       if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return undefined
-      // iframe の上への移動は、中の文書に届く（この文書の記録では確かめられない）
-      if (document.elementFromPoint(x, y) instanceof HTMLIFrameElement) return undefined
+      // 埋め込みの文書の上への移動は、中の文書に届く（この文書の記録では確かめられない）
+      if (document.elementFromPoint(x, y)?.matches("iframe, frame, object, embed")) return undefined
       return p.seq > before && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1
     },
     [x, y, before] as const
   )
 
-/** locator.hover() の後、新しい mousemove が対象の要素の範囲に届いたか */
+/** locator.hover() の後、新しい pointermove が対象の要素の範囲に届いたか */
 export const hovered = (locator: Locator, before: number) =>
-  locator.evaluate((el, before) => {
-    const p = window.__fdPointer
-    // iframe の中の要素は、中の文書の記録になる（通し番号を、ページの文書のものと比べられない）
-    if (!p || window !== window.top) return undefined
-    const r = el.getBoundingClientRect()
-    return p.seq > before && p.x >= r.left - 1 && p.x <= r.right + 1 && p.y >= r.top - 1 && p.y <= r.bottom + 1
-  }, before)
+  locator.evaluate(
+    (el, before) => {
+      const p = window.__fdPointer
+      // iframe の中の要素は、中の文書の記録になる（通し番号を、ページの文書のものと比べられない）
+      if (!p || window !== window.top) return undefined
+      const r = el.getBoundingClientRect()
+      return p.seq > before && p.x >= r.left - 1 && p.x <= r.right + 1 && p.y >= r.top - 1 && p.y <= r.bottom + 1
+    },
+    before,
+    { timeout: CONFIRM_TIMEOUT_MS }
+  )
 
 /**
- * 操作の前の確認：ポインターを、いまの位置へ動かし、その座標に届くことを確かめる。届くまで待つ。実行した回数を返す。
+ * 操作の前の確認：ポインターを、いまの位置へ動かし、その座標に届くことを確かめる。届くまで待つ。実行した回数を返す
+ * （いまの位置がわからない場合と、ページに記録がない場合は、動かさずに 0 を返す）。
  * move と retryInterval は、検品（pointer-guard.spec.ts）のための引数（既定は、確認を通らない page.mouse.move）
  */
 export async function pointerReady(page: Page, move?: Page["mouse"]["move"], retryInterval = RETRY_INTERVAL_MS) {
   const guard = guarded.get(page)
-  if (!guard) return 0
+  const at = guard?.last
+  if (!guard || !at) return 0
   const raw = move ?? guard.move
-  return deliver(
-    page,
-    "pointer-ready",
-    (at) => raw(at.x, at.y),
-    (before, at) => movedTo(page, at.x, at.y, before),
-    retryInterval
-  )
+  return deliver(page, "pointer-ready", () => raw(at.x, at.y), (before) => movedTo(page, at.x, at.y, before), { check: "before", retryInterval })
+}
+
+/** エラーの位置が、この基盤ではなく、操作を呼んだ spec の行を指すようにする */
+function withoutGuardFrames(error: unknown) {
+  if (error instanceof Error && error.stack) {
+    error.stack = error.stack
+      .split("\n")
+      .filter((line) => !/[/\\]pointer-guard\.ts:\d+/.test(line))
+      .join("\n")
+  }
+  return error
 }
 
 function patchLocator(page: Page) {
@@ -153,15 +201,31 @@ function patchLocator(page: Page) {
     const raw = proto[name]
     proto[name] = async function (this: Locator, ...args: unknown[]) {
       const page = this.page()
-      if (!guarded.has(page)) return raw.apply(this, args)
-      await pointerReady(page)
-      if (name !== "hover" || (args[0] as { trial?: boolean } | undefined)?.trial) return raw.apply(this, args)
-      await deliver(
-        page,
-        "locator.hover",
-        async () => void (await raw.apply(this, args)),
-        (before) => hovered(this, before)
-      )
+      const guard = guarded.get(page)
+      if (!guard) return raw.apply(this, args)
+      // 元の操作を、同じ名前のメソッドとして呼ぶ（Playwright は、エラーの文の API の名前を、呼び出しの名前から決める）
+      const target = Object.create(this, { [name]: { value: raw } }) as Record<string, (...args: unknown[]) => Promise<unknown>>
+      const call = () => target[name](...args)
+      try {
+        await pointerReady(page)
+        const before = await recorded(page)
+        let result: unknown
+        if (name === "hover" && !(args[0] as { trial?: boolean } | undefined)?.trial) {
+          await deliver(
+            page,
+            "locator.hover",
+            async () => void (await call()),
+            (seq) => hovered(this, seq)
+          )
+        } else result = await call()
+        // 操作の後の位置：操作が記録した pointermove の座標。記録しなかった場合は、わからない
+        const after = await recorded(page)
+        guard.last = before && after && after.seq > before.seq ? { x: after.x, y: after.y } : null
+        return result
+      } catch (error) {
+        guard.last = null
+        throw withoutGuardFrames(error)
+      }
     }
   }
   proto[PATCHED] = true
@@ -174,10 +238,10 @@ export async function installPointerGuard(page: Page, browserName: string, info:
     const state: PointerState = { seq: 0, x: NaN, y: NaN }
     Object.defineProperty(window, "__fdPointer", { value: state })
     window.addEventListener(
-      "mousemove",
+      "pointermove",
       (e) => {
-        // Mission Control の表示中の MouseEvent は、clientX が 0、pageX が NaN になる。座標が有限のものだけを数える
-        if (!e.isTrusted || ![e.clientX, e.clientY, e.pageX, e.pageY].every(Number.isFinite)) return
+        // タッチの pointermove と、座標が有限でないもの（Mission Control の表示中）は数えない
+        if (!e.isTrusted || e.pointerType !== "mouse" || ![e.clientX, e.clientY, e.pageX, e.pageY].every(Number.isFinite)) return
         state.seq += 1
         state.x = e.clientX
         state.y = e.clientY
@@ -188,13 +252,40 @@ export async function installPointerGuard(page: Page, browserName: string, info:
   const mouse = page.mouse
   const move = mouse.move.bind(mouse)
   const click = mouse.click.bind(mouse)
-  guarded.set(page, { info, move })
+  const dblclick = mouse.dblclick.bind(mouse)
+  // 新しいページのポインターは (0, 0) にある
+  const guard: Guard = { info, move, last: { x: 0, y: 0 }, startedAt: Date.now() }
+  guarded.set(page, guard)
   mouse.move = async (x, y, options) => {
-    await deliver(page, "mouse.move", () => move(x, y, options), (before) => movedTo(page, x, y, before))
+    try {
+      await deliver(page, "mouse.move", () => move(x, y, options), (before) => movedTo(page, x, y, before))
+      guard.last = { x, y }
+    } catch (error) {
+      guard.last = null
+      throw withoutGuardFrames(error)
+    }
   }
   mouse.click = async (x, y, options) => {
     await mouse.move(x, y)
     await click(x, y, options)
+  }
+  mouse.dblclick = async (x, y, options) => {
+    await mouse.move(x, y)
+    await dblclick(x, y, options)
+  }
+  // locator を使わないポインターの操作は、位置を追跡できない
+  type PageAction = (...args: unknown[]) => Promise<unknown>
+  const untracked = page as unknown as Record<(typeof UNTRACKED_PAGE_ACTIONS)[number], PageAction>
+  for (const name of UNTRACKED_PAGE_ACTIONS) {
+    const raw = untracked[name].bind(page)
+    untracked[name] = async (...args) => {
+      guard.last = null
+      try {
+        return await raw(...args)
+      } catch (error) {
+        throw withoutGuardFrames(error)
+      }
+    }
   }
   patchLocator(page)
 }

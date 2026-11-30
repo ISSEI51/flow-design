@@ -11,11 +11,16 @@ collectPageErrors(test)
 
 const HTML = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body{margin:0} .b{position:absolute;left:40px;width:120px;height:44px} #a{top:60px} #b{top:140px}
+#drag{position:absolute;left:40px;top:220px;width:120px;height:44px;background:#ddd} #box{position:absolute;left:40px;top:300px}
 iframe{position:absolute;left:200px;top:60px;width:150px;height:100px;border:0}</style>
-<button class="b" id="a">A</button><button class="b" id="b" disabled>B</button><iframe srcdoc="<body style='margin:0'>frame"></iframe>
+<button class="b" id="a">A</button><button class="b" id="b" disabled>B</button>
+<div id="drag"></div><input type="checkbox" id="box" checked>
+<iframe srcdoc="<body style='margin:0'><button id='inner' style='width:100px;height:40px'>in</button>"></iframe>
 <script>
   window.__seen = []
-  for (const type of ["pointerdown", "click", "mousemove"]) document.addEventListener(type, (e) => window.__seen.push([type, e.isTrusted]), true)
+  for (const type of ["pointerdown", "click", "mousemove", "dblclick"]) document.addEventListener(type, (e) => window.__seen.push([type, e.isTrusted, e.clientX, e.clientY]), true)
+  // pointerdown の既定の動作を止める要素（ドラッグの間、mousemove が発生しない）
+  document.getElementById("drag").addEventListener("pointerdown", (e) => e.preventDefault())
 </script>`
 
 async function openFixture(page: Page) {
@@ -24,6 +29,10 @@ async function openFixture(page: Page) {
 }
 const notes = (info: TestInfo) => info.annotations.filter((a) => a.type === "pointer-guard")
 const sequence = (page: Page) => page.evaluate(() => window.__fdPointer!.seq)
+type Seen = [string, boolean, number, number]
+/** ページが受け取ったイベント（種類と座標）を取り出す */
+const seen = async (page: Page, ...types: string[]) =>
+  (await page.evaluate(() => (window as unknown as { __seen: Seen[] }).__seen.splice(0))).filter((e) => types.includes(e[0])).map((e) => [e[0], e[2], e[3]])
 
 test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
   test.skip(({ browserName }) => browserName !== "webkit", "WebKit のポインターの入力の確認")
@@ -34,11 +43,11 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     await page.locator("#a").hover()
     expect(await sequence(page)).toBeGreaterThan(before)
     expect(await hovered(page.locator("#a"), before)).toBe(true)
-    // 無効なフォームの部品の上への移動も、mousemove が届く
+    // 無効なフォームの部品の上への移動も、pointermove が届く
     const mid = await sequence(page)
     await page.mouse.move(100, 162)
     expect(await movedTo(page, 100, 162, mid)).toBe(true)
-    // 同じ座標への移動も、mousemove が届く
+    // 同じ座標への移動も、pointermove が届く
     const again = await sequence(page)
     await page.mouse.move(100, 162)
     expect(await movedTo(page, 100, 162, again)).toBe(true)
@@ -49,7 +58,7 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     await openFixture(page)
     await page.mouse.move(100, 82)
     const before = await sequence(page)
-    // 届いていない（新しい mousemove がない）
+    // 届いていない（新しい pointermove がない）
     expect(await movedTo(page, 100, 82, before)).toBe(false)
     expect(await hovered(page.locator("#a"), before)).toBe(false)
     // 別の点に届いた（Mission Control の開閉の動きの間の、ずれた座標に当たる）
@@ -69,7 +78,7 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
         if (++calls >= 3) await page.mouse.move(100, 82)
       },
       (before) => movedTo(page, 100, 82, before),
-      10
+      { retryInterval: 10 }
     )
     expect(attempts).toBe(3)
     expect(calls).toBe(3)
@@ -94,7 +103,7 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
         if (reachable) await page.mouse.move(100, 82)
       },
       (before) => hovered(a, before),
-      10
+      { retryInterval: 10 }
     ).then(() => (returned = true))
     await expect.poll(() => calls).toBeGreaterThan(3)
     expect(returned).toBe(false)
@@ -104,6 +113,20 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     await pending
     expect(returned).toBe(true)
     expect(await a.evaluate((el) => el.matches(":hover"))).toBe(true)
+  })
+
+  test("an input that does not arrive until the test timeout fails with the cause", async ({ page }, info) => {
+    await openFixture(page)
+    // 検品の残りの時間が 1 秒を切った後は、やり直さない（残りの時間は、3 回目の確認から 500ms とする）
+    let checks = 0
+    const error = await deliver(page, "mouse.move", async () => undefined, (before) => movedTo(page, 100, 82, before), {
+      retryInterval: 10,
+      remaining: () => (++checks >= 3 ? 500 : 20_000),
+    }).catch((e: Error) => e)
+    expect(checks).toBe(3)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toMatch(/^mouse\.move：ポインターの入力が \d+ms の間、ページに届かない。macOS の Mission Control/)
+    expect(notes(info).map((a) => a.description)).toEqual(["mouse.move：入力が届いていない。届くまでやり直す"])
   })
 
   test("points outside the viewport and over an iframe are not checked", async ({ page }, info) => {
@@ -118,20 +141,70 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     expect(notes(info)).toEqual([])
   })
 
+  test("a hover whose locator stops matching while hovered returns", async ({ page }, info) => {
+    await openFixture(page)
+    // ホバーすると、locator の条件に一致しなくなる。対象の要素を取得できないため、確かめずに戻る
+    await page.locator("#a:not(:hover)").hover()
+    expect(await page.locator("#a").evaluate((el) => el.matches(":hover"))).toBe(true)
+    expect(notes(info)).toEqual([])
+  })
+
+  test("moves during a drag are confirmed, although no mousemove is fired", async ({ page }, info) => {
+    await openFixture(page)
+    await page.mouse.move(100, 242)
+    await page.mouse.down()
+    await seen(page)
+    await page.mouse.move(130, 250)
+    await page.mouse.move(150, 260)
+    await page.mouse.up()
+    // pointerdown の既定の動作を止めたため、mousemove は発生しない。pointermove の記録で確かめる
+    expect(await seen(page, "mousemove")).toEqual([])
+    expect(notes(info)).toEqual([])
+  })
+
   test("before a pointer action, the pointer is moved to where it already is, and the action follows", async ({ page }) => {
     await openFixture(page)
-    await page.evaluate(() => {
-      const w = window as unknown as { __moves: [string, number, number][] }
-      w.__moves = []
-      for (const type of ["mousemove", "click"]) document.addEventListener(type, (e) => w.__moves.push([type, (e as MouseEvent).clientX, (e as MouseEvent).clientY]), true)
-    })
-    const moves = () => page.evaluate(() => (window as unknown as { __moves: [string, number, number][] }).__moves.splice(0))
-    // まだ動かしていない：(0, 0) で確かめてから、対象へ動かして押す
+    // まだ動かしていない：ポインターは (0, 0) にある。そこで確かめてから、対象へ動かして押す
     await page.locator("#a").click()
-    expect(await moves()).toEqual([["mousemove", 0, 0], ["mousemove", 100, 82], ["click", 100, 82]])
+    expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 0, 0], ["mousemove", 100, 82], ["click", 100, 82]])
     // 2 回目：いまの位置（押した点）で確かめる。位置は変わらない
+    await page.locator("#a").dblclick()
+    expect(await seen(page, "mousemove", "dblclick")).toEqual([["mousemove", 100, 82], ["mousemove", 100, 82], ["dblclick", 100, 82]])
+    // page.mouse.move の後は、その点で確かめる
+    await page.mouse.move(60, 400)
+    await seen(page)
+    await page.locator("#a").hover()
+    expect(await seen(page, "mousemove")).toEqual([["mousemove", 60, 400], ["mousemove", 100, 82]])
+  })
+
+  test("after a new document, the check uses the pointer's real position, not (0, 0)", async ({ page }) => {
+    await openFixture(page)
     await page.locator("#a").click()
-    expect(await moves()).toEqual([["mousemove", 100, 82], ["mousemove", 100, 82], ["click", 100, 82]])
+    // 文書を読み込み直す。ページの記録は失われるが、ポインターは押した点にある
+    await page.goto("/__pointer-guard")
+    await page.locator("#b").hover({ force: true })
+    expect((await seen(page, "mousemove"))[0]).toEqual(["mousemove", 100, 82])
+  })
+
+  test("when the position is unknown, the pointer is not moved before the action", async ({ page }) => {
+    await openFixture(page)
+    await page.mouse.move(60, 400)
+    // iframe の中の要素の操作は、ページの文書に pointermove を記録しない：位置がわからなくなる
+    await page.frameLocator("iframe").locator("#inner").click()
+    await seen(page)
+    await page.locator("#a").click()
+    expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
+    // 既に目的の状態の check() も、ポインターを動かさない：次の操作の前は確かめない
+    await page.locator("#a").hover()
+    await page.locator("#box").check()
+    await seen(page)
+    await page.locator("#a").click()
+    expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
+    // locator を使わない操作の後も同じ
+    await page.click("#a")
+    await seen(page)
+    await page.locator("#a").click()
+    expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
   })
 
   test("the check before an action waits until the input arrives at the right coordinates", async ({ page }, info) => {
@@ -149,23 +222,45 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
       10
     )
     expect(attempts).toBe(3)
-    // 確かめる座標は、最後に届いた位置になる（ずれて届いた後は、その位置）
-    expect(raw).toEqual([[100, 82], [100, 82], [140, 112]])
+    // 確かめる座標は、ポインターの実際の位置（ずれて届いた座標ではない）
+    expect(raw).toEqual([[100, 82], [100, 82], [100, 82]])
     expect(notes(info).map((a) => a.description)).toEqual([
       "pointer-ready：入力が届いていない。届くまでやり直す",
       expect.stringMatching(/^pointer-ready：3 回目で入力が届いた（\d+ms）$/),
     ])
   })
 
+  test("a failing action reports its own name and the line of the spec", async ({ page }) => {
+    await openFixture(page)
+    const error = (await page.locator("#does-not-exist").click({ timeout: 300 }).catch((e: Error) => e)) as Error
+    expect(error.message).toMatch(/^locator\.click: Timeout 300ms exceeded/)
+    expect(error.stack).toContain("pointer-guard.spec.ts")
+    expect(error.stack).not.toMatch(/pointer-guard\.ts:\d+/)
+    const hover = (await page.locator("#does-not-exist").hover({ timeout: 300 }).catch((e: Error) => e)) as Error
+    expect(hover.message).toMatch(/^locator\.hover: Timeout 300ms exceeded/)
+    expect(hover.stack).not.toMatch(/pointer-guard\.ts:\d+/)
+  })
+
   test("the guard does not stop events: trusted and untrusted events reach the product", async ({ page }) => {
     await openFixture(page)
     await page.locator("#a").click()
     await page.evaluate(() => document.getElementById("a")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: NaN, clientY: NaN })))
-    const seen = await page.evaluate(() => (window as unknown as { __seen: [string, boolean][] }).__seen)
-    expect(seen).toContainEqual(["pointerdown", true])
-    expect(seen).toContainEqual(["click", true])
-    expect(seen).toContainEqual(["mousemove", true])
-    expect(seen).toContainEqual(["pointerdown", false])
+    const events = (await page.evaluate(() => (window as unknown as { __seen: Seen[] }).__seen)).map((e) => [e[0], e[1]])
+    expect(events).toContainEqual(["pointerdown", true])
+    expect(events).toContainEqual(["click", true])
+    expect(events).toContainEqual(["mousemove", true])
+    expect(events).toContainEqual(["pointerdown", false])
+  })
+})
+
+test.describe("pointer guard (other browsers)", () => {
+  test("the guard is not installed outside WebKit", async ({ page, browserName }) => {
+    test.skip(browserName === "webkit", "WebKit 以外")
+    await openFixture(page)
+    expect(await page.evaluate(() => "__fdPointer" in window)).toBe(false)
+    await page.locator("#a").click()
+    // 操作の前の移動はない
+    expect(await seen(page, "mousemove", "click")).toEqual([["mousemove", 100, 82], ["click", 100, 82]])
   })
 })
 
