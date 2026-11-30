@@ -1,5 +1,8 @@
 import type { Page, TestInfo, TestType } from "@playwright/test"
 
+import { installLoadSimulation } from "./load-simulation"
+import { installPointerGuard } from "./pointer-guard"
+
 // ページの例外とコンソールのエラーの共通の検品基盤。ページを開くすべての spec で collectPageErrors(test) を呼ぶ。
 //
 // 記録するもの（JSON で test-results/ に添付し、標準出力にも 1 行で出す）
@@ -261,8 +264,12 @@ export function judgePageErrors(list: ErrorRecord[], browserName: string, browse
 export function collectPageErrors(test: TestType<any, any>) {
   const records = new WeakMap<TestInfo, ErrorRecord[]>()
 
-  test.beforeEach(async ({ page }: { page: Page }, info: TestInfo) => {
+  test.beforeEach(async ({ page, browserName }: { page: Page; browserName: string }, info: TestInfo) => {
     records.set(info, await startPageErrorRecording(page))
+    // ページを開くすべての spec に共通の準備。WebKit のポインターの入力の確認（pointer-guard.ts）と、
+    // 負荷の再現（load-simulation.ts。環境変数を指定したときだけ）
+    await installPointerGuard(page, browserName, info)
+    await installLoadSimulation(page)
   })
 
   test.afterEach(async ({ page, browser, browserName }: { page: Page; browser: { version(): string }; browserName: string }, info: TestInfo) => {
