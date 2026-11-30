@@ -560,7 +560,8 @@ npx playwright test -c preview/playwright.config.ts tests/pages-dashboard   # 1 
 - `test:pages` は、ファイルの名前が `preview/tests/pages-` で始まる spec を実行する。**担当別の検品は、`preview/tests/pages-<グループ>-<内容>.spec.ts` を追加するだけで、`test:pages`、`test:components`、全件の検品に含まれる**（`package.json` と `full-pair.sh` を編集しない）。
 - Playwright の絞り込みは、ファイルの絶対パスに対する正規表現である。`test:pages` は `tests/pages-` で絞り込むため、worktree のディレクトリの名前（`pages-dashboard` など）とは一致しない。worktree のディレクトリの名前に、`ssr`、`app-structure`、`data-browsing`、`forms-workflows`、`data-analysis`、`system-account`、`patterns-integration` を含めない（`test:ssr`、`test:patterns` が、すべての spec に一致してしまう）。
 - ブラウザを使わない単体の検品は、`desktop` の project だけで実行する（既存の方式。`test.skip(info.project.name !== "desktop", …)`）。WebKit でも実行する検品には `@webkit` を付ける。
-- ページを開く spec は、`collectPageErrors(test)` を呼ぶ（`preview/tests/page-errors.ts`）。既知の環境の事象の条件を広げない。
+- ページを開く spec は、`collectPageErrors(test)` を呼ぶ（`preview/tests/page-errors.ts`）。既知の環境の事象の条件を広げない。`collectPageErrors` は、WebKit のポインターの入力がページに届くことの確認（`preview/tests/pointer-guard.ts`）と、環境変数を指定したときだけ働く負荷の再現（`preview/tests/load-simulation.ts`）も取り付ける。
+- Overlay を開いた後、中の部品を操作する前と、位置を確かめる前に、`openedOverlay(locator)`（`preview/tests/helpers.ts`）で開き終わるまで待つ。ホバーの後の状態を待つ条件は、ホバーの前から成り立つ条件にしない。理由と、単独では再現しない失敗の調べ方（負荷の再現）は、[検品の安定化](./verification-stability.md) にある。
 - 応答の順序は、`control.hold` と `control.release` で決める。時間は `clock.advance` で進める。固定の時間の待機（`waitForTimeout`）を書かない。
 
 共通の基盤の検品（後続の担当が、期待値の例として参照できる）：
@@ -653,6 +654,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 - 判定は、`verdict.json` と終了コードで行う。`summary.jsonl` の 14 行（7 段階 × 2 回）がすべて成功し、失敗、flaky、中断、未実行、製品の例外、Vite の再読み込み、環境の異常が 0 件で、各回の前後で HEAD が同じで、作業ツリーに変更がないこと。
 - 守ること（Patterns Integration Review の 12 章と同じ）：Playwright は 3 ワーカー。排他ロック（`flow-design-verify.lock`）は、同じリポジトリのすべての worktree が共有する。同じマシンで全件の検品を同時に実行しない。出力先は空のディレクトリにし、再利用しない。検品中に対象のコードを変更しない。AC 電源に接続する。正式な Node.js の LTS を使う。
 - 環境の異常で中断した実行は、成功に数えない。
+- 全件の検品の間は、macOS の Mission Control を数秒より長く開いたままにしない。Mission Control の表示中と、Space を切り替える動きの間、Playwright の WebKit はポインターの入力を正しく受け取らない。検品は、入力が届くまで待つが、検品の制限時間（30 秒）より長く続くと失敗する。待った操作の件数は、`summary.jsonl` の `pointerGuard` に残る（[検品の安定化](./verification-stability.md)）。
 
 ## 14. 担当ごとのファイル
 

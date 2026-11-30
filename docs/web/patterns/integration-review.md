@@ -344,6 +344,7 @@ API の変更は、追加した API（既存の呼び出しには影響しない
 | Vite のキャッシュ | 検品の開発サーバーは `node_modules/.vite-test`（手動の `preview:dev` と分ける）。SSR の検品は spec と project ごとに `node_modules/.vite-ssr/<spec>-<project>`。ブラウザ向けの依存の最適化をしない（約 710MB から約 8MB）。名前は固定で、実行のたびに増えない | SSR の検品 120 件 |
 | Node.js | 26.10.0（Homebrew）は LTS ではない（`process.release.lts` がない）。公式の 26.13.1（LTS「Lithium」、2026-11-10）を nodejs.org から取得し、SHA-256 を確かめて使った。正式な固定は Registry & Gallery で決める | 14 章 |
 | 時間に依存する検品 | Deferred の応答、要求の回数、`expect.poll`、`page.clock`、動きの完了、フォーカスの条件を使う。固定の時間の延長はしていない | Review C |
+| WebKit のポインターの入力（2026-11-30 に追加） | macOS の Mission Control の表示中と、Space を切り替える動きの間、Playwright の WebKit はマウスの入力を正しく受け取らない（WebKit の座標が NaN のイベントの発生元）。入力が届くことを確かめ、届くまで待つ（`preview/tests/pointer-guard.ts`）。待った操作の件数は、`summary.jsonl` の `pointerGuard` に残る（判定には使わない） | [検品の安定化](../pages/verification-stability.md) |
 
 ## 13. 独立したレビュー
 
@@ -457,7 +458,7 @@ Git の管理外に保存し、代表的なものを目視で確かめた。撮�
 | 実際の表計算ソフトでの CSV | 未検証（式の先頭の `'`、BOM） | 公開前 |
 | 実際の API、ルーター（React Router、TanStack Router）、Next.js App Router、React Server Components の境界 | 未検証。`"use client"` の境界は規則とファイルの検査だけ | Registry & Gallery |
 | Node.js の LTS の正式な固定、CI | 推奨の版を 14 章に記録した。固定の方法と CI は決めていない | Registry & Gallery |
-| 残っている環境の事象（V8 の異常終了、WebKit の座標が NaN のイベント） | V8 の異常終了は、この Review の実行では観測していない。WebKit の座標が NaN のイベントは、`77adf9e` の検品の 1 回目の `test:components` で 4 件の検品に 21 件を記録した（すべて再実行なしで成功。19 章）。どちらも原因は確定していない | Registry & Gallery |
+| 残っている環境の事象（V8 の異常終了、WebKit の座標が NaN のイベント） | V8 の異常終了は、この Review の実行では観測していない。WebKit の座標が NaN のイベントは、`77adf9e` の検品の 1 回目の `test:components` で 4 件の検品に 21 件を記録した（すべて再実行なしで成功。19 章）。どちらも原因は確定していない（この Review の時点。WebKit の座標が NaN のイベントの発生元は、2026-11-30 に特定した。[検品の安定化](../pages/verification-stability.md)） | Registry & Gallery |
 | バンドルの大きさ、マージの競合の印の CI の検査、Registry の版の管理と配信、ライセンス、Gallery | 対象外 | Registry & Gallery、公開前 |
 | `useFormState` の `fieldsRef`、`useAnalysisQuery` の ref の描画の中の更新 | 非同期の処理の開始に使わないため残した（5 章） | 将来の改善 |
 | 横断の検証画面の、結果を受け取らなかった保存の記録 | ページのメモリだけで、再読み込みで失われる（製品は保存の要求の ID をサーバーで照会する） | 個別の製品の責務 |
