@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { animationsDone, colorContrast, css, sameColor, token } from "./helpers"
+import { animationsDone, colorContrast, css, sameColor, startTabbingAtContent, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -22,6 +22,8 @@ const tabKey = (page: Page) => (page.context().browser()?.browserType().name() =
 
 async function tabTo(page: Page, target: Locator) {
   const key = tabKey(page)
+  // Tab の移動は、プレビューの内容（main）の先頭から始める（上部の一覧の長さに左右されない）
+  await startTabbingAtContent(page)
   for (let i = 0; i < 150; i++) {
     await page.keyboard.press(key)
     if (await target.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))) return
@@ -160,9 +162,11 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
     await open(page, "sidebar")
     const nav = frame(page).getByRole("navigation", { name: "メインメニュー" })
     const other = nav.getByRole("link", { name: "請求書" })
+    // ホバーの前の面（透明）。Sidebar の面（--sidebar）とは別の値のため、--sidebar との違いでは、ホバーの面に変わったことを確かめられない
+    const rest = await css(other, "background-color")
     await other.hover()
-    // ホバーの面に変わり、色の変化（transition）が終わってから測る
-    await expect.poll(async () => sameColor(await settledCss(other, "background-color"), await token(page, "--sidebar"))).toBe(false)
+    // ホバーの前の面から変わり、色の変化（transition）が終わってから測る
+    await expect.poll(async () => sameColor(await settledCss(other, "background-color"), rest)).toBe(false)
     const hover = await settledCss(other, "background-color")
     const current = await css(nav.getByRole("link", { name: "顧客", exact: true }), "background-color")
     expect(sameColor(hover, current)).toBe(false)

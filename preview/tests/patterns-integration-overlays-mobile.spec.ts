@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 import { listReady, noHorizontalScroll, openApp, pi, requests, row, setConfig, sidebarGo } from "./patterns-integration-helpers"
 
@@ -36,8 +37,9 @@ for (const width of [390, 320]) {
     await page.getByTestId("contact-add").click()
     const drawer = page.locator("[data-slot=drawer-popup]")
     await expect(drawer.getByRole("heading", { name: "連絡の記録を追加" })).toBeVisible()
-    // 開く動き（transform の transition）が終わってから、位置を確かめる
-    await expect.poll(() => drawer.evaluate((el) => el.getAnimations().length)).toBe(0)
+    // 開く動き（transform の transition）が終わってから、位置を確かめる。表示した直後は動きがまだ始まっていないため、
+    // 「動きがない」ことだけでは待てない（helpers.ts の openedOverlay）
+    await openedOverlay(drawer)
     const save = drawer.getByTestId("contact-save")
     const cancel = drawer.getByRole("button", { name: "キャンセル" })
     // 表示中の Toast は Drawer の上へずらす（Drawer の操作と重ねない）。Toast の移動の動き（transform の transition）が終わってから確かめる

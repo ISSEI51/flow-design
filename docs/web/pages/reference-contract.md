@@ -16,7 +16,7 @@
 
 | 入口 | 内容 | React |
 | --- | --- | --- |
-| `preview/src/reference`（`index.ts`） | 型、fixture、模擬のバックエンド、集計、route、結果の変換 | 使わない（Node.js の単体の検品から読み込める） |
+| `preview/src/reference`（`index.ts`） | 型、fixture、模擬のバックエンド、集計、route、結果の変換、CSV の簡易な分割（`parseCsv`） | 使わない（Node.js の単体の検品から読み込める） |
 | `preview/src/reference/adapter`（`adapter/index.ts`） | Provider、セッション、ルーター、個別のプレビューの枠、検証用の操作 | 使う |
 
 ```ts
@@ -39,6 +39,7 @@ import { createReferenceBackend, WORKSPACE_HQ } from "../src/reference"
 | `backend.ts` | `createReferenceBackend`（`api`、`control`、`clock`、`subscribe`、`demo`） |
 | `routes.ts` | 20 種類の移動先の定義と、URL との変換 |
 | `samples.ts` | 取り込みの検証用の、小さなサンプルの CSV |
+| `csv.ts` | CSV の簡易な分割（`parseCsv`）。Forms & Workflows のプレビュー（`preview/src/data/forms-workflows/import-data.ts`）も、同じ関数を再び export している |
 | `adapter/` | React の接続 |
 | `pages/<グループ>/` | 各担当の、個別のプレビューと `catalog.ts`（担当ごとに編集する） |
 | `pages/foundation/` | 共通の基盤の検証画面（`foundation-page.tsx`。接続の例）と、枠とルーターの検品用の画面（`harness-page.tsx`）、枠に Registry の App Shell を接続した検品用の画面（`shell-harness-page.tsx`） |
@@ -206,6 +207,8 @@ import { createReferenceBackend, WORKSPACE_HQ } from "../src/reference"
 | 顧客の担当者にできるのは、その顧客を閲覧できる有効なメンバーだけ（選べるメンバーは `customers.owners`。`canViewRestricted` が false のメンバーは、閲覧を限った顧客の担当者にできない）。取り込みで登録する顧客の担当者も同じ（行の検証のエラーになる） | `validation`、取り込みは `unknown-reference` |
 | 初回のセットアップ（`onboarding.createWorkspace`）は、有効な所属のない利用者だけができる | `already-member` |
 | 取り込みの開始には `imports.run` と `customers.create`、上書き（`duplicates: "overwrite"`）には `customers.edit` も必要。行の処理は、始めた利用者の、処理の時点の権限で行う（開始の後に権限を失うと、残りの行を処理しない） | `missing-permission` |
+| 失敗した行の再処理（`imports.retryFailed`）は、確定した失敗のうち `retryable` が `true` の行だけを、新しいジョブで処理する。`retryable` の値がない行は、再試行できない行として扱う。成功した行、スキップした行、結果が不明の行は処理しない。再処理した行は、元のジョブから再び再処理できない。再試行できる行がない場合は拒否する | `not-retryable`（`precondition`） |
+| すべての行が正常な場合だけ取り込む方式（`mode: "atomic"`）のジョブで、再試行できない失敗が 1 行でもある場合は、再試行できる行があっても、一部の行だけを再処理しない（画面の表示にかかわらず、サーバーが拒否する）。atomic のジョブで、再試行で解決しない理由（検証のエラー、上書きできない行、始めた利用者の権限がない）がある場合は、すべての行が `retryable: false`（理由は、その理由がある行に示す。ほかの行は、一時的な理由の指定がある行は「ほかの処理と重なったため…」、それ以外は「ほかの行を登録できなかったため…」）。すべての行が一時的な理由（ほかの処理との重なり）だけで止まった場合は、すべての行が `retryable: true` で、再処理は同じ方式で全体を処理し直す。上書きの可否（閲覧できない顧客、編集の権限、担当者が既存の顧客を閲覧できない）は、partial の行の処理と同じ規則で、atomic では処理の前に判定する（一部の行だけを登録しない） | `atomic-partial-retry`（`precondition`） |
 | ジョブのキャンセルは、始めた利用者か所有者だけができる。取り込みではないジョブと、始めた利用者のないジョブ（システムの処理）は、キャンセルできない。終了したジョブもキャンセルできない | `not-job-owner`、`job-not-cancellable`、`job-not-active` |
 | 契約の登録、プランの変更、解約の日付は、今日の 31 日前から 1 年後まで（それより前の月の集計値は、契約の操作では変わらない） | `validation` |
 | 再設定の確認コードは 1 回だけ使える（2 回目の照合は `used`）。照合に成功すると、そのメールアドレスの前の手続き（`ticket`）を無効にする。再設定が終わると、残りの手続きもすべて無効になる（`resetPassword` は `expired`） | 認証の応答の `status` |
@@ -335,7 +338,7 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 - **01 Dashboard**：KPI、推移、内訳、MRR の増減は `analytics.values`、`series`、`breakdown`、`bridge`。目標は `analytics.targets`（欠損は `null`）。業務の実績（申込の処理件数）とジョブの件数は `analytics.operations` が別の項目で返す。ジョブの一覧は `jobs.list`、結果不明のジョブの確認は `jobs.get`（再実行ではなく照会）。キャンセルは `jobs.cancel`（応答は要求の受け付けで、停止の確認ではない。できる人とできるジョブは 5 章の表）。新着の保留は、`useDataSignal` の知らせを受けて、画面が取得し直す時期を決める。集計の単位は、日、週、月、四半期、年（`referenceGranularities`）で、時間別は提供していない（9 章。期間「今日」「昨日」は、日別の 1 つの区間として表示する）。Registry の `useAnalysisQuery` には `allowedGranularities: referenceGranularities` を渡す（03 の項）。プランで絞った MRR の増減は、プランの変更による出入り（`transferIn`、`transferOut`）を、新規と解約とは別の項目で返す（9 章）。
 - **02 Data Management**：一覧は `customers.list`（要求したページが最後のページより後の場合は、最後のページを `pageIndex` で返す）。`CustomerRow` の契約から求めた項目は、`contracts.view` がなければ `null` である（5 章の表。「確認できません」と、0 件や「契約なし」を区別して表示する）。検索語は、URL の条件にしない（11 章。`router.records` に持つ）。全件の選択の対象は `customers.matchingIds` で固定する。一括操作は `customers.bulk`（対象の ID を渡す。検索条件を渡さない）、結果不明の対象は `customers.states` で照会する。書き出しは `customers.export`（選んだ ID か、検索条件のどちらか）。会社名の重複の確認は `customers.checkName`。担当者に選べるメンバーは `customers.owners`。業務の履歴は `customers.activity`。削除の前の影響は `customers.deletionImpact`（契約の件数は、`contracts.view` がなければ `null`）。会社名の重複の扱いは 5 章。
 - **03 Analytics**：期間と比較期間は、画面が Registry の `analysis-period.ts` で解決し、`"YYYY-MM-DD"` の期間を渡す。区間は `buildBuckets` で作り、`Bucket` の `from` と `to`（Date）を `toDateString`（`registry/lib/date.ts`）で `"YYYY-MM-DD"` にして `analytics.series` に渡す。区間は、日付の順で、重ならないこと。集計の単位は、Registry の `useAnalysisQuery` に `allowedGranularities: referenceGranularities` を渡して限る（data-analysis.md、analysis-filters.md の方式。選択肢、既定の単位、期間を変えたときの選び直しが、提供している単位の中で行われる）。Registry の `defaultGranularity`、`reconcileGranularity`、`availableGranularities` を直接呼ぶ場合は、1 日の期間（「今日」「昨日」）と 7 日以下の期間で `"hour"` が返るため、`toReferenceGranularity`（`"hour"` を `"day"` にする）を通し、選択肢から `"hour"` を除く。時間別の区間は、422（`invalid-buckets`）で拒否する。明細の表の並び順、ページ、開いている簡易の詳細は、route の条件（`sort`、`desc`、`page`、`size`、`open`）にある。明細の検索語は、URL に入れない。明細は `analytics.details` に、集計に使った指標、期間、条件をそのまま渡す。選んだ内訳の区分は、条件に混ぜずに `member: { dimension, keys }` で渡す（「その他」は、実際の区分の集合を渡す）。全体の条件と選んだ区分が重ならない場合、応答は `conflict: true`、`rows` は空、`value` は `null` になる（全件の明細にしない）。応答の `value` と `base` で、明細の件数と指標の母集団の違いを示す。閲覧を限った顧客の行は、権限がなければサーバーで除く（`hiddenCount`）。担当者の条件と内訳は、担当者が未設定の顧客を `UNASSIGNED_OWNER`（`"unassigned"`。表示は「未設定」）として扱う。不正な条件と期間は、422 で拒否する（黙って別の条件にしない）。
-- **04 Workflows**：契約の登録は `contracts.create`（月額はサーバーが `quoteFee` で求める。`expectedCustomerVersion` で、手続きの途中の顧客の変更を検出する。開始日は、今日の 31 日前から 1 年後まで）。プランと月額の表示は `referencePlans` と `quoteFee`。取り込みは `imports.validate` → `imports.start` → `imports.get`（`reconcileImportResult` と `importOutcome` で照合する）→ `imports.retryFailed`（再試行できる確定した失敗だけ。行は、サーバーが保持している元の入力から決まる）。必要な権限と、閲覧できない顧客の扱いは 5 章の表。列の対応付けは `importFields` と Registry の `autoMapColumns`。サンプルは `sampleImportCsv`。
+- **04 Workflows**：契約の登録は `contracts.create`（月額はサーバーが `quoteFee` で求める。`expectedCustomerVersion` で、手続きの途中の顧客の変更を検出する。開始日は、今日の 31 日前から 1 年後まで）。プランと月額の表示は `referencePlans` と `quoteFee`。取り込みは `imports.validate` → `imports.start` → `imports.get`（`reconcileImportResult` と `importOutcome` で照合する）→ `imports.retryFailed`（再試行できる確定した失敗だけ。行は、サーバーが保持している元の入力から決まる）。`imports.get` は、取り込みの方式（`mode`：`"partial"`、`"atomic"`。入力が残っていない取り込みは `null`）を返す。画面は、返された方式を使い、`null` の場合は atomic と同じに扱う（制約の強い側）。入力が残っていない取り込みは、`retryFailed` が `not-retryable` で拒否する（方式が `null` のジョブは再処理できない）。行の `retryable` は、`true` の行だけが再試行できる（値がない行は再試行できない）。再処理のジョブの名前は「〈元のジョブの名前〉の再処理」。再処理の規則（atomic の制約を含む）は 5 章の表。必要な権限と、閲覧できない顧客の扱いは 5 章の表。列の対応付けは `importFields` と Registry の `autoMapColumns`。サンプルは `sampleImportCsv`。CSV の簡易な分割は `parseCsv`（入口から import する。空白だけの行を飛ばす。引用符の中の改行は扱わない。引用符が閉じていない行の検出と、元のファイルの行番号の対応は、使う側で行う）。
 - **05 Settings**：保存の単位と hook の対応は `services/settings.ts` の冒頭の表にある。即時保存は `ifMatch` に最後に確認できた版を渡す（組織の標準の通知の設定 `setNotificationDefault` も、項目ごとの版を照合する）。通知の配信は、個人の値（`user`）と、実際に適用される値（`effective`）、強制（`enforced`、理由つき）を分けて返す。パスワードの変更は `auth.changePassword`（再認証が必要。`{ operationId }` を渡す。結果を照会で確かめた後に、別のパスワードへ変える場合は、新しい `operationId` を使う）。結果が不明の間は、パスワードの変更の送信を止める（入力は変えられる。変えた内容を送るのは、照会の後。6 章）。ログアウトの手順は 11 章。設定の項目を直接示す場合は、route の条件 `item` を使う（11 章）。メールアドレスの変更、外部の認証、ファイルのアップロードは提供していない（偽の操作を置かない）。
 - **06 Authentication & Onboarding**：ログインの後の復帰先は `parseReturnTo`（11 章）。組織に所属していない利用者（`needsSetup`）だけが Initial Setup へ進む。招待から登録した利用者は、既存の組織に参加し、Initial Setup を通らない。招待のリンクの値と再設定の手続きの値の扱いは 5 章。確認待ちのアカウントと同じメールアドレスで登録し直した場合は、最後の登録の内容（パスワード）を採用し、新しい確認コードを送る。組織の作成（`onboarding.createWorkspace`）は、有効な所属のない利用者だけができる。招待の受け入れ（`auth.acceptInvitation`）は `{ operationId }` を渡す。Getting Started は `onboarding.checklist`（完了は実際のデータから求める。権限のない作業は `available: false`。配置する Page は 18 章）。セッションを失ったときの再認証の画面は、`ReferencePreview` の `sessionLost` で接続する（12 章）。枠が、要求された移動先の代わりにログインの画面や Initial Setup を表示している場合（`replacedFrom` が null でない）は、完了の後に、枠が元の移動先を表示する。画面は、自分で移動しない（12 章）。
 - **07 Administration**：5 章の規則。影響の確認は `members.impact`、`roles.impact`（`impactKey` を `roles.update` の `expectedImpactKey` に渡す）。認可の変更は、`control.setMemberRole` などで外から起こせる。変更の結果は、対象の利用者の次の要求から反映される（Data Management と Analytics の保護の検品に使える）。メンバーの通知の移動先は、`admin.members` の `open`（簡易の詳細を開くメンバー）で対象を示す。メンバーの検索語は、URL の条件にしない（11 章）。`members.impact` と `members.remove` の担当の顧客の件数は、操作した利用者が閲覧できる顧客だけを数える。一覧の並び順とページは、route の条件（`sort`、`desc`、`page`、`size`）にある。ロールの選択（`roleId`）と表示（`mode`）を、編集中に替える場合は、画面が未保存の変更を確かめてから `replaceParams` を呼ぶ（11 章）。
@@ -560,7 +563,8 @@ npx playwright test -c preview/playwright.config.ts tests/pages-dashboard   # 1 
 - `test:pages` は、ファイルの名前が `preview/tests/pages-` で始まる spec を実行する。**担当別の検品は、`preview/tests/pages-<グループ>-<内容>.spec.ts` を追加するだけで、`test:pages`、`test:components`、全件の検品に含まれる**（`package.json` と `full-pair.sh` を編集しない）。
 - Playwright の絞り込みは、ファイルの絶対パスに対する正規表現である。`test:pages` は `tests/pages-` で絞り込むため、worktree のディレクトリの名前（`pages-dashboard` など）とは一致しない。worktree のディレクトリの名前に、`ssr`、`app-structure`、`data-browsing`、`forms-workflows`、`data-analysis`、`system-account`、`patterns-integration` を含めない（`test:ssr`、`test:patterns` が、すべての spec に一致してしまう）。
 - ブラウザを使わない単体の検品は、`desktop` の project だけで実行する（既存の方式。`test.skip(info.project.name !== "desktop", …)`）。WebKit でも実行する検品には `@webkit` を付ける。
-- ページを開く spec は、`collectPageErrors(test)` を呼ぶ（`preview/tests/page-errors.ts`）。既知の環境の事象の条件を広げない。
+- ページを開く spec は、`collectPageErrors(test)` を呼ぶ（`preview/tests/page-errors.ts`）。既知の環境の事象の条件を広げない。`collectPageErrors` は、WebKit のポインターの入力がページに届くことの確認（`preview/tests/pointer-guard.ts`）と、環境変数を指定したときだけ働く負荷の再現（`preview/tests/load-simulation.ts`）も取り付ける。
+- Overlay を開いた後、中の部品を操作する前と、位置を確かめる前に、`openedOverlay(locator)`（`preview/tests/helpers.ts`）で開き終わるまで待つ。ホバーの後の状態を待つ条件は、ホバーの前から成り立つ条件にしない。理由と、単独では再現しない失敗の調べ方（負荷の再現）は、[検品の安定化](./verification-stability.md) にある。
 - 応答の順序は、`control.hold` と `control.release` で決める。時間は `clock.advance` で進める。固定の時間の待機（`waitForTimeout`）を書かない。
 
 共通の基盤の検品（後続の担当が、期待値の例として参照できる）：
@@ -653,6 +657,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 - 判定は、`verdict.json` と終了コードで行う。`summary.jsonl` の 14 行（7 段階 × 2 回）がすべて成功し、失敗、flaky、中断、未実行、製品の例外、Vite の再読み込み、環境の異常が 0 件で、各回の前後で HEAD が同じで、作業ツリーに変更がないこと。
 - 守ること（Patterns Integration Review の 12 章と同じ）：Playwright は 3 ワーカー。排他ロック（`flow-design-verify.lock`）は、同じリポジトリのすべての worktree が共有する。同じマシンで全件の検品を同時に実行しない。出力先は空のディレクトリにし、再利用しない。検品中に対象のコードを変更しない。AC 電源に接続する。正式な Node.js の LTS を使う。
 - 環境の異常で中断した実行は、成功に数えない。
+- 全件の検品の間は、macOS の Mission Control を数秒より長く開いたままにしない。Mission Control の表示中と、Space を切り替える動きの間、Playwright の WebKit はポインターの入力を正しく受け取らない。検品は、入力が届くまで待つが、検品の制限時間（30 秒）より長く続くと失敗する。待った操作の件数は、`summary.jsonl` の `pointerGuard` に残る（[検品の安定化](./verification-stability.md)）。
 
 ## 14. 担当ごとのファイル
 
