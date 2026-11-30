@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
+import { openedOverlay } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -114,7 +115,10 @@ test.describe("integration: Combobox and Multi Select inside a Dialog", { tag: "
     const trigger = page.getByTestId("combobox-dialog-trigger")
     await trigger.click()
     const dialog = page.getByRole("dialog", { name: "配送の条件を編集" })
-    await expect(dialog).toBeVisible()
+    // Dialog が開き終わってから、中の部品を操作する。開く動き（拡大）の途中で Combobox を開くと、メニューの幅が
+    // トリガーの見た目の幅（拡大の途中の幅）に毎フレーム追従し、ブラウザが ResizeObserver の通知の持ち越しを報告する
+    // （docs/web/components/overlays.md の「ページの例外の記録」）
+    await openedOverlay(dialog)
 
     // Combobox：開くと検索欄にフォーカスが移り、メニューは Dialog より前面にある
     const account = page.getByTestId("combobox-dialog-account")

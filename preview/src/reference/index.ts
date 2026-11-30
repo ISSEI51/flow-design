@@ -7,6 +7,7 @@
 // - ./adapter：React の接続（Provider、セッション、ルーター、個別のプレビューの枠、検証用の操作）。
 
 export { createMockClock, REFERENCE_INITIAL_TIME, type MockClock } from "./clock"
+export { parseCsv } from "./csv"
 export { addDays, startOfMonthAfter, dateStringIn, dayNumber, dayString, diffDays, endOfMonth, isDateString, minutesOfDayIn, monthKey, startOfMonth } from "./dates"
 export * from "./model"
 export { invitationToken } from "./fixture"

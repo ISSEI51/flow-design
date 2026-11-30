@@ -206,6 +206,7 @@
 - 画面に示す実行中の状態（ボタンの Loading）と、保存中の表示の状態（Checklist の表示・非表示）も、処理を始めたときの Ticket と組で持ち、`isSameScope(ticket)` が `true` のものだけを使う。処理が終わったら、スコープにかかわらず、その Ticket の記録を外す。v0.1 の最終調整までは `scopeKey` の文字列と組で持っていたため、A → B → A の最初の A で始めた操作が、戻った A で「実行中」のまま残った（その応答は最初の A の世代のため反映せず、記録を消す処理にも届かなかった）。
 - 前のスコープの描画の関数から呼ばれた場合（`useScopeGuard` の無効な Ticket）は、要求を送らない（プレビューの `useActions` と表示の状態の保存）。
 - 保存の要求（表示の状態、閉じた案内、途中の入力、作成）は、画面を閉じても中止しない（中止しても、サーバーで処理されることがあるため）。結果は、開始したときのスコープの最新の要求にだけ反映し、アンマウントの後は反映しない。
+- 表示の状態の保存中と、保存の結果が不明で確認するまでの間は、表示の状態の変更（折りたたみ、展開、非表示、閉じる）を受け付けない。`GettingStartedChecklist` の `disabled` に渡す（Registry の `useInstantSave` を使う場合は、`pending` か `unknown`）。ボタンはフォーカスできるまま無効にし（`focusableWhenDisabled`）、`disabledReason` を説明として関連付ける。作業の画面への移動は止めない。既定（`disabled` を渡さない）では、すべて受け付ける。結果が不明な保存の確認の操作は、製品が置く（`useInstantSave` の `check`）。
 - 表示の状態の保存に失敗した場合は、保存されている状態に戻して知らせる。結果が不明な場合は、保存されている状態を取得し直す。取得し直した結果が届くまでは「表示の状態を保存できたかを確認しています。」と示し、届いた後に「表示の状態を保存できたかを確認できませんでした。保存されている状態を表示しています。」と示す（取得も失敗した場合は、保存されている状態も取得できなかったと示す）。以前は、取得の応答の前から「保存されている状態を表示しています」と示していた（ONB-4）。
 - 作業の変更の操作の結果が不明な場合は、操作ごとに「確認が必要」（要求の ID）を持ち、確認が終わるまで同じ操作を実行しない（プレビューの `useActions`）。確認が必要な状態も、開始したときのスコープの中だけで持つ。
 
@@ -246,6 +247,7 @@
 | 組織の作成 | 手順を移ったら、手順の見出し（`tabIndex={-1}`）にフォーカスを移す。失敗と結果の不明は `role="alert"` |
 | Contextual Help | `role="note"`。閉じるボタンは「この案内を閉じる」。閉じた後のフォーカスは関係する入力欄へ |
 | 非表示と再表示 | 非表示にしたら再表示の入口へ、再表示したら Checklist（`tabIndex={-1}`）へフォーカスを移す（`<body>` に落とさない） |
+| 保存中、結果が不明 | `disabled` の間、表示の状態を変えるボタンは `aria-disabled`（フォーカスできる）。`disabledReason` を `aria-describedby` で関連付け、画面にも示す |
 
 - キーボード、タッチ、スクリーンリーダーで、すべての操作ができる。ボタンの高さは 40px 以上（`size="sm"`）、主要な操作は 48px。
 - 状態の変化でフォーカスを奪わない。Checklist の完了の読み上げは polite。
@@ -353,6 +355,7 @@ const restricted = trialEnded && !checklist.requirementsMet
 | 狭い領域では Checklist の作業の補足の説明を省く（Container Query、28rem 未満） | 通常の操作の領域を圧迫しない。作業名とボタンは残す |
 | 新しい組織（`new`）を Onboarding のプレビューだけの例として加えた | model.ts の組織（本社営業部、西日本営業部）は利用中のため、作成した直後の状態を示す組織が必要だった |
 | 西日本営業部の顧客を 48 件とした（模擬のサーバー） | model.ts の通知「顧客の取り込みが一部失敗しました（成功 48 件、失敗 2 件）」と合わせた |
+| `GettingStartedChecklist` に `disabled` と `disabledReason` を加えた（Pages v0.1、2026-11-29。Authentication & Onboarding の独立レビュー V-1。Orchestrator の決定で共通の変更として扱った） | `useInstantSave` は保存中と結果が不明の間の変更を受け付けないが、部品に無効の表示を渡す props がなかったため、押しても反応しないボタンが残った。名前と挙動は `NotificationList` の `disabled`（既読の操作だけを止める）と同じ規約にした。既定では以前と同じ描画（後方互換。`system-account-getting-started-disabled.spec.ts` で同じ HTML になることを確かめる） |
 
 ## 統合時に確認する事項
 
@@ -386,7 +389,7 @@ const restricted = trialEnded && !checklist.requirementsMet
 
 ## 検品
 
-`preview/tests/system-account-onboarding.spec.ts`（資料のページ）と `preview/tests/system-account-onboarding-logic.spec.ts`（ブラウザを使わない）。
+`preview/tests/system-account-onboarding.spec.ts`（資料のページ）と `preview/tests/system-account-onboarding-logic.spec.ts`（ブラウザを使わない）。`GettingStartedChecklist` の `disabled` は `preview/tests/system-account-getting-started-disabled.spec.ts`（ブラウザを使わない。既定の描画が変わらないこと、表示の状態のボタンだけが無効になること、理由の関連付け）と、Pages の `pages-authentication-recheck.spec.ts`（保存中と結果が不明の間の操作）。
 
 | 対象 | 検品 |
 | --- | --- |

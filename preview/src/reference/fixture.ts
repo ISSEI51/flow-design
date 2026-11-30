@@ -11,9 +11,9 @@
 //
 // 既定の種（REFERENCE_SEED）と基準日は Data Analysis の検証画面と同じで、同じ会社名と契約の記録になる。
 
-import { fromDateString, toDateString, type DateString } from "@/lib/date"
+import { fromDateString, makeDate, toDateString, type DateString } from "@/lib/date"
 
-import { ANALYSIS_SEED, BASE_FEE, COST_RATE, DATA_START, SEAT_FEE, generateAccounts, planLabels, type Account } from "../data/data-analysis/subscriptions"
+import { ANALYSIS_SEED, BASE_FEE, COST_RATE, SEAT_FEE, generateAccounts, planLabels, type Account } from "../data/data-analysis/subscriptions"
 import { REFERENCE_INITIAL_TIME } from "./clock"
 import { addDays, startOfMonthAfter, dateStringIn, dayNumber, diffDays, endOfMonth, monthKey } from "./dates"
 import { buildDailySeries, metricValue } from "./metrics"
@@ -42,6 +42,9 @@ import {
   type Workspace,
   type WorkspaceId,
 } from "./model"
+
+/** 集計の対象の最初の日（生成器の DATA_START と同じ暦の日）。Date ではなく年月日で持つ（実行の環境の TZ に依存しない） */
+const DATA_START_YMD = { year: 2023, month: 1, day: 1 } as const
 
 export const REFERENCE_SEED = ANALYSIS_SEED
 export const REFERENCE_TIME_ZONE = "Asia/Tokyo"
@@ -203,7 +206,10 @@ export type FixtureOptions = {
 export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions = {}): ReferenceData {
   const now = REFERENCE_INITIAL_TIME
   const today = dateStringIn(REFERENCE_TIME_ZONE, now)
-  const dataStart = toDateString(DATA_START)
+  // 集計の対象の最初の日。生成器の DATA_START（2023 年 1 月 1 日のローカル時刻の 0 時の Date）を、読み込みの時点の TZ で作った
+  // Date のまま文字列にすると、その後に実行の環境の TZ が変わった場合（同じワーカーで TZ を変える検品など）に、前の日になる。
+  // 日付だけの値は、TZ に依存しない形で作る（生成器の DATA_START と同じ暦の日）
+  const dataStart = toDateString(makeDate(DATA_START_YMD.year, DATA_START_YMD.month, DATA_START_YMD.day)!)
   const rand = createRandom((seed ^ 0x9e3779b9) >>> 0)
   const pick = <T,>(list: readonly T[]) => list[Math.floor(rand() * list.length)]
   const accounts: Account[] = generateAccounts({ seed, today: fromDateString(today)! })

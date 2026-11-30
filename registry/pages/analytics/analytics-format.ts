@@ -1,0 +1,299 @@
+import type * as React from "react"
+
+import { formatDate, fromDateString, toDateString, type DateString } from "@/lib/date"
+import { comparisonLabels, comparisonRange, describeRange, type ComparisonMode, type ComparisonRange, type PeriodContext } from "@/patterns/analysis-period"
+import type { useAnalysisQuery } from "@/patterns/analysis-query"
+import type { BrowseDataStatus } from "@/patterns/browse-data"
+import type { EvaluationDirection } from "@/patterns/comparison"
+import { formatMetricValue, type MetricFormat } from "@/patterns/metric-format"
+
+// Flow Design Pages / Analytics：3 つの Page が共有する型と、表示の文字を作る関数（React の部品を含まない）。
+// 部品は analytics-parts.tsx にある。定義は docs/web/pages/analytics.md を参照。
+// このファイルは "use client" を宣言しない（サーバーの側でも、条件の文や比較期間を求められる）。
+
+// ---------------------------------------------------------------- 型
+
+/** 絞り込みの値。空の配列は「制限なし」（Registry の scopeFilters の契約と同じ） */
+type AnalyticsFilterValues = Record<string, string[]>
+
+/** 分析の条件の hook（Registry の useAnalysisQuery）の戻り値 */
+type AnalysisController<F extends AnalyticsFilterValues> = ReturnType<typeof useAnalysisQuery<F>>
+
+/**
+ * 指標の定義（製品のデータ）。
+ * kind：point（時点の値。期間の最終日の値）、cumulative（期間の合計）、ratio（率。内訳を足し合わせない）。
+ * 時点の指標は「同じ時点」と、累積の指標と率は分析の条件の比較の方式（同じ経過日数、暦の期間）で比べる
+ */
+type AnalyticsMetricSpec<M extends string = string> = {
+  id: M
+  label: string
+  format: MetricFormat
+  kind: "point" | "cumulative" | "ratio"
+  direction: EvaluationDirection
+  /** 指標の定義の文（見出しの近くと Drill-down の見出しに示す） */
+  definition: string
+  /** 明細の 1 行が表す対象（「契約」「顧客」）。明細の件数と、指標の母集団の違いを示すために使う */
+  detailUnit: string
+  /** 率の分母の名前（「期間の初日の前日の契約企業数」）と表記。率の指標だけ */
+  baseLabel?: string
+  baseFormat?: MetricFormat
+}
+
+type FilterOption = { value: string; label: string }
+
+/**
+ * 絞り込みの項目。primary：期間と比較の近くに置く、よく使う条件。more：「その他の条件」にまとめる条件。
+ * disabledReason：選べない理由（データの範囲が 1 つの値だけなど）。指定すると、項目を無効にして理由を示す
+ */
+type AnalyticsFilterField<K extends string = string> = {
+  key: K
+  label: string
+  options: FilterOption[]
+  placement: "primary" | "more"
+  disabledReason?: string | null
+}
+
+/**
+ * 1 つの領域のデータの状態（Registry の useBrowseData の戻り値の一部）。
+ * failure：製品が分類した失敗の内容。retry が false の失敗（権限の不足、不正な条件）には、再試行を置かない
+ */
+type RegionState<T> = {
+  status: BrowseDataStatus
+  data: T | undefined
+  reload: () => void
+  /**
+   * kind：error（取得の失敗。再試行できる場合がある）、restricted（権限の不足、不正な条件、対象がない。赤の表示にしない）
+   */
+  failure?: { title: string; description?: string; retry: boolean; kind?: "error" | "restricted" } | null
+  /** 再取得の間に表示している、前の結果の条件 */
+  staleLabel?: React.ReactNode
+}
+
+/** 実際に集計に使った期間と条件（製品の応答の値。要求した条件ではない） */
+type AppliedConditions<F extends AnalyticsFilterValues> = { range: { from: DateString; to: DateString } | null; filters: F }
+
+/** リンクの属性（製品のルーターの linkProps）。修飾キー付きのクリックは、ブラウザに任せる */
+type LinkProps = { href: string; onClick: (event: React.MouseEvent<HTMLAnchorElement>) => void }
+
+/**
+ * 明細へ進む要求。実際に集計に使った期間と条件、選んだ内訳の区分（「その他」は実際の区分の集合）を渡す。
+ * 製品が、明細の画面の移動先（URL）にする
+ */
+type DrillRequest<M extends string, F extends AnalyticsFilterValues, D extends string> = {
+  metric: M
+  range: { from: DateString; to: DateString }
+  filters: F
+  member: { dimension: D; keys: string[] } | null
+}
+
+/** 集計の時点。asOf：この時刻までの記録を集計した（組織のタイムゾーンで示す） */
+type Freshness = { asOf: number; timeZone: string }
+
+/**
+ * 区間ごとの値（製品の応答）。区間は Registry の buildBuckets で作り、実際の開始日と終了日（両端を含む）を持つ。
+ * status：in-progress は集計の途中の区間（今日を含む）。partial：期間の境界で切られ、区間の全体を含まない
+ */
+type SeriesPoint = {
+  key: string
+  label: string
+  fullLabel: string
+  from: DateString
+  to: DateString
+  status: "complete" | "in-progress" | "future" | "unknown"
+  partial: boolean
+  value: number | null
+}
+
+/**
+ * 内訳の 1 つの区分（製品が Registry の groupOther でまとめた結果）。
+ * other：「その他」。members は、実際に含まれる区分の値（明細へ進むときの条件）。value は、製品が元のデータから求めた値
+ * （率と、重なりのある数は、区分の値を足し合わせない）。base は率の分母、baseline は比較期間の値
+ */
+type BreakdownGroup = { key: string; label: string; value: number | null; baseline?: number | null; base?: number | null; members: string[]; other: boolean }
+
+/** 明細の表の列。sortKey を持つ列は、見出しで並べ替えられる（並べ替えは製品が行う） */
+type DetailColumn<R, S extends string = string> = {
+  id: string
+  header: string
+  align?: "left" | "right"
+  cell: (row: R) => React.ReactNode
+  sortKey?: S
+  /** 並べ替えの初めの向きを降順にする（金額と日付）。文字の列は昇順から（Data Table の規則） */
+  sortDescFirst?: boolean
+  /** 狭い画面で折り返さない（日付、金額） */
+  nowrap?: boolean
+}
+
+// ---------------------------------------------------------------- 表記
+
+const fmt = (value: number | null | undefined, format: MetricFormat) => formatMetricValue(value, format)?.text ?? "—"
+
+/**
+ * 並べて示す 2 つの値（現在と比較期間）の表記をそろえる。片方だけ省略表記（「約489万円」と「897,000円」）にしない。
+ * 割合と、表記を指定した書式は、そのまま
+ */
+function pairFormat(format: MetricFormat, ...values: (number | null | undefined)[]): MetricFormat {
+  if (format.style === "ratio" || (format.notation && format.notation !== "auto")) return format
+  const big = values.some((v) => typeof v === "number" && Math.abs(v) >= (format.compactFrom ?? 1_000_000))
+  return { ...format, notation: big ? "compact" : "standard" }
+}
+
+const dateText = (d: DateString) => formatDate(fromDateString(d))
+
+/** 期間の文（2026/10/01〜2026/10/31）。1 日だけの期間は 1 つの日付 */
+function rangeText(range: { from: DateString; to: DateString }) {
+  return range.from === range.to ? dateText(range.from) : `${dateText(range.from)}〜${dateText(range.to)}`
+}
+
+/** 時刻の文（組織のタイムゾーン）。サーバーとブラウザで同じ結果になるよう、タイムゾーンを必ず指定する */
+function instantText(ms: number, timeZone: string) {
+  return new Intl.DateTimeFormat("ja-JP", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms)
+}
+
+/** 絞り込みの条件の文。制限のない項目は書かない。すべて制限なしなら null */
+function filterText<F extends AnalyticsFilterValues>(filters: F, fields: readonly AnalyticsFilterField[]) {
+  const parts = fields
+    .filter((f) => (filters[f.key] ?? []).length > 0)
+    .map((f) => `${f.label}：${(filters[f.key] ?? []).map((v) => f.options.find((o) => o.value === v)?.label ?? v).join("、")}`)
+  return parts.length ? parts.join(" ・ ") : null
+}
+
+/** 表示中の結果の条件（再取得の間に示す staleLabel） */
+function conditionsLabel<F extends AnalyticsFilterValues>(applied: AppliedConditions<F> | undefined, fields: readonly AnalyticsFilterField[], extra: (string | null | undefined)[] = []) {
+  if (!applied?.range) return undefined
+  return [rangeText(applied.range), filterText(applied.filters, fields) ?? "絞り込みなし", ...extra].filter(Boolean).join(" ・ ")
+}
+
+// ---------------------------------------------------------------- 比較
+
+/**
+ * 指標の種類に合わせた比較期間。時点の指標は「同じ時点」（期間の最終日どうし）、ほかの指標は分析の条件の比較期間。
+ * 期間の途中を含む場合の公平さは、Registry の comparisonRange が判断する（fair と reason）
+ */
+function comparisonFor(kind: AnalyticsMetricSpec["kind"], analysis: Pick<AnalysisController<AnalyticsFilterValues>, "period" | "comparison" | "query">, context: PeriodContext): ComparisonRange {
+  if (kind !== "point" || analysis.period.status !== "ready" || analysis.comparison.status === "none") return analysis.comparison
+  const custom = analysis.query.comparisonCustom
+  return comparisonRange({
+    period: analysis.period,
+    mode: analysis.query.comparison,
+    custom: custom ? { from: fromDateString(custom.from)!, to: fromDateString(custom.to)! } : null,
+    basis: "point-in-time",
+    context,
+  })
+}
+
+const comparisonShortLabels: Record<ComparisonMode, string> = {
+  none: "",
+  "previous-period": "直前の期間との差",
+  "previous-month": "前月との差",
+  "previous-quarter": "前四半期との差",
+  "previous-year": "前年同期との差",
+  custom: "比較期間との差",
+}
+
+/** 比較の見出し（「前年同期との差」）。比較しない場合は空。3 つの画面で同じ言葉を使う */
+const comparisonShort = (mode: ComparisonMode) => comparisonShortLabels[mode]
+
+/** 比較期間の文（「前年同期 2025/10/01〜2025/10/31」） */
+function baselineText(range: ComparisonRange) {
+  if (range.status !== "ready") return null
+  return `${comparisonLabels[range.mode]} ${describeRange(range.range)}`
+}
+
+/** 比較期間の名前（「前年同期」）。比較しない、または比較期間を決められない場合は null */
+const baselineName = (range: ComparisonRange) => (range.status === "ready" ? comparisonLabels[range.mode] : null)
+
+/** 公平でない比較かどうか（増減の代わりに理由を示す） */
+const unfairReason = (range: ComparisonRange | undefined) => (range && range.status === "ready" && !range.fair ? range.reason : null)
+
+/** 表示中の結果の期間が、今日を含むか（集計の途中か）。表示中のデータの期間で判断する（再取得の間も、表示している値と一致させる） */
+const includesToday = (range: { from: DateString; to: DateString } | null | undefined, context: Pick<PeriodContext, "today">) => Boolean(range && range.to >= toDateString(context.today))
+
+/**
+ * 比較の条件の近くに 1 回だけ示す、公平でない理由（利用者が読む文）。表と指標には理由を繰り返さない。
+ * cumulative：期間の合計と率の比較期間、point：時点の指標の比較期間。どちらが公平でないかで文を変える。
+ * 今日を含む期間（inProgress）は、集計の途中の値と、比較期間の確定した値を比べることになる
+ */
+function unfairNote(ranges: { cumulative: ComparisonRange; point: ComparisonRange }, inProgress: boolean) {
+  const c = unfairReason(ranges.cumulative)
+  const p = unfairReason(ranges.point)
+  if (!c && !p) return null
+  if (inProgress) {
+    if (c && p) return "今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。"
+    return c ? "今日のデータは集計の途中のため、期間の合計と率は、比較期間との増減を示しません。" : "今日のデータは集計の途中のため、時点の指標は、比較期間との増減を示しません。"
+  }
+  return c ?? p
+}
+
+/**
+ * 領域の失敗の表示（AnalysisRegion の error）。再試行できない失敗には、再試行を置かない。
+ * 権限の不足、不正な条件、対象がない（restricted）は、赤の表示にしない（warning。permission-states.md）
+ */
+function regionError(state: Pick<RegionState<unknown>, "status" | "failure" | "reload">, fallback: string) {
+  if (state.status !== "error") return null
+  const f = state.failure
+  return {
+    title: f?.title ?? fallback,
+    // 製品が失敗の内容を渡した場合は、その説明だけを示す（決まった文で補わない）
+    description: f ? f.description : "ほかの領域は表示しています。",
+    onRetry: f && !f.retry ? undefined : state.reload,
+    variant: f?.kind === "restricted" ? ("warning" as const) : ("destructive" as const),
+  }
+}
+
+// ---------------------------------------------------------------- グラフの軸
+
+/** 1、2、2.5、5 の倍数の、切りのよい目盛り（count 個前後）。lo と hi を含む */
+function niceTicks(lo: number, hi: number, count = 5): number[] {
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, 1]
+  if (hi === lo) hi = lo === 0 ? 1 : lo + Math.abs(lo) * 0.1
+  const raw = (hi - lo) / Math.max(1, count - 1)
+  const pow = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw) ?? 10 * pow
+  const start = Math.floor(lo / step) * step
+  const ticks: number[] = []
+  for (let v = start; v <= hi + step * 1e-9; v += step) ticks.push(Number(v.toPrecision(12)))
+  if (ticks[ticks.length - 1] < hi) ticks.push(Number((ticks[ticks.length - 1] + step).toPrecision(12)))
+  return ticks
+}
+
+/** 軸の目盛りの文字。指標の書式（ロケール、単位、通貨）で、省略表記にする。割合は小数第 2 位まで */
+function axisText(v: number, format: MetricFormat) {
+  if (format.style === "ratio") return formatMetricValue(v, { ...format, minimumFractionDigits: 0, maximumFractionDigits: 2 })?.text ?? ""
+  return formatMetricValue(v, { ...format, notation: "compact", approximateLabel: "" })?.text ?? ""
+}
+
+export {
+  axisText,
+  baselineName,
+  baselineText,
+  comparisonFor,
+  comparisonShort,
+  conditionsLabel,
+  dateText,
+  filterText,
+  fmt,
+  includesToday,
+  instantText,
+  niceTicks,
+  pairFormat,
+  rangeText,
+  regionError,
+  unfairNote,
+  unfairReason,
+}
+export type {
+  AnalysisController,
+  AnalyticsFilterField,
+  AnalyticsFilterValues,
+  AnalyticsMetricSpec,
+  AppliedConditions,
+  BreakdownGroup,
+  DetailColumn,
+  DrillRequest,
+  FilterOption,
+  Freshness,
+  LinkProps,
+  RegionState,
+  SeriesPoint,
+}
