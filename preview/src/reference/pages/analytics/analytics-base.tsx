@@ -1,0 +1,188 @@
+import type { ReactNode } from "react"
+
+import { Skeleton } from "@/components/ui/skeleton"
+import { fromDateString } from "@/lib/date"
+import { decideAccess, resolveContentAccess, useAccess, type AccessResult } from "@/patterns/access"
+import type { PeriodContext } from "@/patterns/analysis-period"
+import { AccessState } from "@/patterns/access-state"
+import { useBrowseData } from "@/patterns/browse-data"
+import { DataRegionError } from "@/patterns/data-states"
+import { PageLayout } from "@/patterns/page-layout"
+import type { RegionState } from "@/pages/analytics/analytics-format"
+
+import { referenceDataScopeKey, referenceScopeKey, toPeriodContext, type AnalysisContext, type PermissionId, type ReferenceBackend, type ReferenceGrants, type RequestScope } from "../.."
+import { useAccessSignal, useDataSignal, useMockNow } from "../../adapter"
+import { failureOf, type DimensionChoices } from "./analytics-data"
+
+// Analytics の個別のプレビューの、3 つの画面が共有する接続（プレビュー専用）。
+// 1. 認可（useAccess）：スコープ（利用者と組織）ごとに取得し、認可の変更の知らせで取得し直す。
+//    閲覧は resolveContentAccess（確認中は、保護された情報を表示しない）。
+// 2. 集計の文脈（今日、タイムゾーン、週の始まり、会計年度、集計済みの時刻）と、絞り込みの選択肢（地域、担当者の区分）。
+//    業務データの変更の知らせと、模擬の時計の変化で取得し直す。文脈のスコープは利用者と組織（認可の版を含めない。
+//    権限の変更だけで画面を作り直さないため）。各領域の取得したデータのスコープには、認可の版を含める。
+// 3. 認可の再確認の間（verifying）は、画面を外さずに、各領域の値を表示しない（読み込み中として示す）。
+//    再確認に失敗した場合（stale）は、「最新の権限を確認できませんでした」と「権限を再確認」を示す（permission-states.md）。
+
+export type AnalyticsBase = {
+  context: AnalysisContext
+  period: PeriodContext
+  dataStart: Date
+  choices: DimensionChoices
+}
+
+export type AnalyticsAccess = AccessResult<PermissionId, string, ReferenceGrants>
+
+/** 認可の確認の状態。pending：再確認の間。stale：再確認に失敗した。false：確認できている */
+export type Verifying = false | "pending" | "stale"
+
+export function useAnalyticsAccess(backend: ReferenceBackend, scope: RequestScope) {
+  const scopeKey = referenceScopeKey(scope)
+  const accessSignal = useAccessSignal(scope.workspaceId)
+  const access = useAccess<PermissionId, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
+  // 取得したデータのスコープ：認可の版を含める（認可が変わったら、前の認可で取得した値を表示しない）
+  const dataScope = referenceDataScopeKey({ ...scope, authzRevision: access.grants?.revision ?? "unverified" })
+  return { access, scopeKey, dataScope }
+}
+
+/** 実行の直前の判断と同じ規則で、表示の可否を求める（確認中は false） */
+export const can = (access: AnalyticsAccess, permissions: PermissionId[]) => access.status === "ready" && access.verified && decideAccess(access, { permissions }).allowed
+
+export function useAnalyticsBase(backend: ReferenceBackend, scope: RequestScope, access: AnalyticsAccess, enabled: boolean) {
+  const dataSignal = useDataSignal(scope.workspaceId)
+  const now = useMockNow()
+  return useBrowseData<[number, number], AnalyticsBase>({
+    query: [dataSignal, now],
+    scopeKey: referenceScopeKey(scope),
+    enabled: enabled && access.status !== "loading",
+    fetcher: async (_q, { signal }) => {
+      const context = await backend.api.analytics.context(scope, { signal })
+      const day = { from: context.today, to: context.today }
+      const [regions, owners] = await Promise.all([
+        backend.api.analytics.breakdown(scope, { metric: "active-contracts", dimension: "region", range: day }, { signal }),
+        backend.api.analytics.breakdown(scope, { metric: "active-contracts", dimension: "owner", range: day }, { signal }),
+      ])
+      return {
+        context,
+        period: toPeriodContext(context),
+        dataStart: fromDateString(context.dataStart)!,
+        choices: { regions: regions.rows.map((r) => ({ value: r.key, label: r.label })), owners: owners.rows.map((r) => ({ value: r.key, label: r.label })) },
+      }
+    },
+  })
+}
+
+/**
+ * 画面の入口：認可と集計の文脈を確かめてから、画面の本体を描画する。
+ * 確認中は、見出しだけを示す（保護された情報を表示しない）。閲覧の権限がない場合は、権限がないことを示す
+ */
+export function AnalyticsGate({
+  backend,
+  scope,
+  title,
+  permissions,
+  forbiddenTitle,
+  children,
+}: {
+  backend: ReferenceBackend
+  scope: RequestScope
+  title: string
+  permissions: PermissionId[]
+  /** 閲覧の権限がない場合の見出し（「明細を表示する権限がありません」など）。既定は分析の画面の文 */
+  forbiddenTitle?: string
+  children: (props: { base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying }) => ReactNode
+}) {
+  const { access, scopeKey, dataScope } = useAnalyticsAccess(backend, scope)
+  const content = resolveContentAccess(access, { view: permissions, feature: "analytics" })
+  const allowed = content.mode === "edit" || content.mode === "read-only"
+  const verifying: Verifying = access.status === "stale" ? "stale" : content.mode === "pending" ? "pending" : false
+  const base = useAnalyticsBase(backend, scope, access, allowed || Boolean(verifying))
+  if (content.mode === "hidden") {
+    return (
+      <PageLayout width="wide">
+        <AccessState kind="forbidden" title={forbiddenTitle ?? "分析を表示する権限がありません"} data-testid="analytics-forbidden" />
+      </PageLayout>
+    )
+  }
+  if (access.status === "error") {
+    return (
+      <PageLayout width="wide">
+        <h1 className="text-page-title">{title}</h1>
+        <DataRegionError title="権限を確認できませんでした" onRetry={access.reload} data-testid="analytics-access-error" />
+      </PageLayout>
+    )
+  }
+  if (base.status === "error" && !base.data) {
+    const f = failureOf(base.error, "集計の条件を取得できませんでした")
+    return (
+      <PageLayout width="wide">
+        <h1 className="text-page-title">{title}</h1>
+        <DataRegionError
+          title={f.title}
+          // 画面の入口の失敗では、ほかの領域も表示していない（領域の失敗の既定の文を使わない）
+          description={f.kind === "restricted" ? f.description : "時間をおいて、もう一度お試しください。"}
+          onRetry={f.retry ? base.reload : undefined}
+          variant={f.kind === "restricted" ? "warning" : "destructive"}
+          data-testid="analytics-base-error"
+        />
+      </PageLayout>
+    )
+  }
+  // 最初の認可の確認と、文脈の最初の取得の間は、見出しだけを示す
+  if (!base.data) {
+    return (
+      <PageLayout width="wide" aria-busy="true" data-testid="analytics-pending">
+        <h1 className="text-page-title">{title}</h1>
+        <div className="flex flex-col gap-4" aria-hidden="true">
+          <Skeleton className="h-10 w-full max-w-xl" />
+          <Skeleton className="h-32 w-full" />
+        </div>
+        <span className="sr-only" role="status">
+          読み込み中
+        </span>
+      </PageLayout>
+    )
+  }
+  return (
+    <>
+      {/* 権限の再確認に失敗した（stale）：画面の構造は残し、各領域の値は表示しない。再確認の操作を示す */}
+      {access.status === "stale" && (
+        <div className="mx-auto w-full max-w-(--page-width-wide,90rem) px-4 pt-4 md:px-6" data-testid="analytics-access-stale">
+          <DataRegionError
+            variant="warning"
+            title="最新の権限を確認できませんでした"
+            description="確認できるまで、集計の値と明細を表示しません。"
+            onRetry={access.reload}
+            retryLabel="権限を再確認"
+          />
+        </div>
+      )}
+      {children({ base: base.data, access, scopeKey, dataScope, verifying })}
+    </>
+  )
+}
+
+type BrowseLike<T> = { status: RegionState<T>["status"]; data: T | undefined; error: unknown; reload: () => void; isCurrent: boolean }
+
+/**
+ * useBrowseData の結果を、Page の領域の状態にする。
+ * - verifying（認可の再確認の間）は、値を表示しない（読み込み中として示す）
+ * - 失敗は、再試行できるかを分類する（権限の不足、不正な条件は、再試行を置かない）
+ * - staleLabel は、表示中の結果の条件（再取得の間に示す）
+ */
+export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data: T | undefined) => ReactNode, verifying: Verifying): RegionState<T> {
+  // 再確認に失敗した間は、読み込み中ではなく、確認できていないことを示す（再確認の操作は、画面の上部に置く）
+  if (verifying === "stale") return { status: "error", data: undefined, reload: r.reload, failure: { title: "権限を確認できるまで、表示しません", retry: false, kind: "restricted" } }
+  if (verifying) return { status: "loading", data: undefined, reload: r.reload }
+  return {
+    status: r.status,
+    data: r.status === "error" ? undefined : r.data,
+    reload: r.reload,
+    failure: r.status === "error" ? failureOf(r.error, failureTitle) : null,
+    staleLabel: r.status === "refreshing" ? label(r.data) : undefined,
+  }
+}
+
+/** 取得しない領域（権限がない、対象がない）の状態 */
+export function staticRegion<T>(state: { kind: "error"; failure: NonNullable<RegionState<T>["failure"]> & { kind: "error" | "restricted" } } | { kind: "ready"; data: T }): RegionState<T> {
+  return state.kind === "error" ? { status: "error", data: undefined, reload: () => {}, failure: state.failure } : { status: "ready", data: state.data, reload: () => {} }
+}

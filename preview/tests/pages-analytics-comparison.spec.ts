@@ -1,0 +1,139 @@
+import { expect, test, type Page } from "@playwright/test"
+
+import { formatMetricValue } from "@/patterns/metric-format"
+
+import type { ReferenceBackend } from "../src/reference"
+import { collectPageErrors } from "./page-errors"
+
+// Comparison Report（#/pages-comparison-report）のブラウザでの検品。値は、模擬のバックエンドの応答と照合する。
+
+collectPageErrors(test)
+
+declare global {
+  interface Window {
+    __fdReference?: ReferenceBackend
+  }
+}
+
+const all = { regions: [], plans: [], terms: [], ownerIds: [] }
+const october = { from: "2026-10-01", to: "2026-10-31" }
+const september = { from: "2026-09-01", to: "2026-09-30" }
+const yen = { style: "currency" as const, unit: "円" }
+
+async function open(page: Page, query = "") {
+  await page.goto(`/#/pages-comparison-report${query}`)
+  await page.waitForFunction(() => window.__fdReference !== undefined)
+  await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+}
+
+async function values(page: Page, metrics: string[], r: { from: string; to: string }, workspaceId = "ws_hq") {
+  return page.evaluate(
+    ({ metrics, r, workspaceId, all }) => window.__fdReference!.api.analytics.values({ userId: "usr_sato", workspaceId }, { metrics: metrics as never, range: r, filters: all as never }).then((x) => x.values as Record<string, number | null>),
+    { metrics, r, workspaceId, all }
+  )
+}
+
+test.describe("Comparison Report", { tag: "@webkit" }, () => {
+  test("states the actual current and comparison periods first, and compares each metric with a fair basis", async ({ page }) => {
+    await open(page)
+    await expect(page.getByTestId("comparison-periods")).toContainText("現在 2026/10/01〜2026/10/31 と 前月 2026/09/01〜2026/09/30")
+    await expect(page.getByTestId("comparison-periods")).toContainText("比較の方式：暦の期間")
+    // 時点の指標は、同じ時点（比較期間の最終日）と比べる
+    await expect(page.getByTestId("comparison-periods")).toContainText("時点の指標は 2026/10/31 と 2026/09/30 の値を比べます")
+    const cur = await values(page, ["revenue", "mrr"], october)
+    const base = await values(page, ["revenue"], september)
+    const pointBase = await values(page, ["mrr"], { from: "2026-09-30", to: "2026-09-30" })
+    const table = page.getByTestId("comparison-detail-table")
+    await expect(table.locator("tr[data-row-key=revenue]")).toContainText(formatMetricValue(cur.revenue, yen)!.text)
+    await expect(table.locator("tr[data-row-key=revenue]")).toContainText(formatMetricValue(base.revenue, yen)!.text)
+    await expect(table.locator("tr[data-row-key=mrr]")).toContainText(formatMetricValue(pointBase.mrr, yen)!.text)
+    // 率の差は pt
+    await expect(page.getByTestId("comparison-diff-customer-churn-rate")).toContainText("pt")
+  })
+
+  test("an in-progress period is not compared as a change; an unavailable comparison is kept with its reason", async ({ page }) => {
+    await open(page, "?route=analytics.comparison&period=this-month&comparison=previous-month")
+    // 今日を含む期間は、集計の途中の値と比較期間の確定した値を比べることになる。増減の代わりに理由を示す
+    // 増減を示さず、比較期間の値だけを参考に示す
+    await expect(page.getByTestId("comparison-key-revenue")).toContainText("比較できません")
+    await expect(page.getByTestId("comparison-key-revenue")).not.toContainText("%")
+    // 詳しい理由は 1 回だけ示す（開発者向けの文を示さない）。時点の指標も比べられないため、「時点の指標は〜を比べます」と示さない
+    await expect(page.getByTestId("comparison-unfair")).toHaveText("今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。")
+    await expect(page.getByTestId("comparison-periods")).not.toContainText("時点の指標は")
+    await expect(page.getByTestId("comparison-summary").getByText("今日のデータは集計の途中のため")).toHaveCount(0)
+    for (const id of ["comparison-summary", "comparison-table", "comparison-periods"]) await expect(page.getByTestId(id)).not.toContainText("渡す")
+    // 比較期間が重なる比較（過去 90 日間の前月）は、黙って別の比較に変えない
+    await page.locator("[data-slot=analysis-period-select]").click()
+    await page.getByRole("option", { name: "過去12か月（先月まで）", exact: true }).click()
+    await expect(page).toHaveURL(/comparison=previous-month/)
+    await expect(page.getByTestId("analytics-conditions")).toContainText("前月")
+    await expect(page.getByTestId("comparison-periods")).not.toContainText("と 前月")
+  })
+
+  test("targets: only for a whole month; missing is not zero; a zero target is compared", async ({ page }) => {
+    await open(page, "?route=analytics.comparison&period=last-quarter&comparison=previous-quarter")
+    const target = page.getByTestId("comparison-target")
+    await expect(target.getByRole("switch")).toBeDisabled()
+    await expect(target).toContainText("期間に 1 か月の全体を選ぶと、目標と比べられます")
+    await page.locator("[data-slot=analysis-period-select]").click()
+    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await target.getByRole("switch").click()
+    await expect(page).toHaveURL(/target=1/)
+    await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+    const targets = await page.evaluate(() => window.__fdReference!.api.analytics.targets({ userId: "usr_sato", workspaceId: "ws_hq" }, { metric: "revenue", periods: ["2026-10"] }))
+    await expect(page.getByTestId("comparison-target-revenue")).toHaveText(formatMetricValue(targets.targets["2026-10"], yen)!.text)
+    await expect(page.getByTestId("comparison-target-active-customers")).toContainText("目標の設定がない指標")
+    // 目標 0 は「0 を目標にする」設定（欠損とは別）
+    await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq", "revenue", "2026-10", 0))
+    await expect(page.getByTestId("comparison-target-revenue")).toHaveText("0円")
+    // 設定のない月は「目標が未設定」（0 として扱わない）
+    await page.evaluate(() => window.__fdReference!.control.setTarget("ws_hq", "revenue", "2026-10", null))
+    await expect(page.getByTestId("comparison-target-revenue")).toHaveText("未設定")
+    // 絞り込んだ値は、組織の全体の目標と比べない
+    await page.getByTestId("analytics-filter-plans-trigger").click()
+    await page.getByTestId("analytics-filter-plans-popover").getByRole("checkbox").first().click()
+    await page.getByTestId("analytics-filter-plans-popover").getByRole("button", { name: "適用する" }).click()
+    await expect(target.getByRole("switch")).toBeDisabled()
+    await expect(target).toContainText("目標は組織の全体の値です")
+    await expect(page.getByTestId("comparison-target-revenue")).toHaveCount(0)
+  })
+
+  test("a region that is not in this workspace is removed from the URL and does not come back after switching workspaces", async ({ page }) => {
+    await open(page, "?route=analytics.comparison&period=last-month&comparison=previous-month&regions=kyushu-okinawa")
+    await expect(page.getByTestId("analytics-notice")).toContainText("九州・沖縄")
+    await expect(page).not.toHaveURL(/regions=/)
+    const panel = page.getByTestId("reference-verify")
+    if (!(await panel.evaluate((el) => (el as HTMLDetailsElement).open))) await panel.locator("summary").click()
+    await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
+    await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("comparison-applied")).toContainText("絞り込みなし")
+  })
+
+  test("the MRR change bridge adds up from the start to the end of the period", async ({ page }) => {
+    await open(page, "?route=analytics.comparison&period=last-month&comparison=previous-month&metric=mrr")
+    await expect(page.getByTestId("comparison-bridge")).toHaveAttribute("data-status", "ready")
+    const end = await values(page, ["mrr"], october)
+    await expect(page.getByTestId("comparison-bridge-table")).toContainText(formatMetricValue(end.mrr, { ...yen, notation: "standard" })!.text)
+    await expect(page.getByTestId("comparison-bridge-table").locator("tr[data-row-key]")).toHaveCount(4)
+    // 期首と、符号付きの項目の和が、期末と一致する
+    const b = await page.evaluate(() => window.__fdReference!.api.analytics.bridge({ userId: "usr_sato", workspaceId: "ws_hq" }, { range: { from: "2026-10-01", to: "2026-10-31" } }).then((x) => x.bridge))
+    expect(b.start! + b.added + b.expansion - b.contraction - b.churn).toBe(b.end)
+    const num = (t: string | null) => Number(t!.replace(/[^0-9]/g, "")) * (t!.includes("−") ? -1 : 1)
+    const cells = await page.getByTestId("comparison-bridge-table").locator("tbody tr td:nth-child(2)").allTextContents()
+    expect(cells.slice(0, -1).reduce((s, t) => s + num(t), 0)).toBe(num(cells[cells.length - 1]))
+  })
+
+  test("drills down from the comparison period's own dates, then returns", async ({ page }) => {
+    await open(page)
+    await page.getByTestId("comparison-detail-table").locator("tr[data-row-key=churned-customers]").getByRole("link", { name: "前月" }).click()
+    await expect(page.getByRole("heading", { level: 1, name: "解約した企業の明細" })).toBeVisible()
+    await expect(page).toHaveURL(/from=2026-09-01&to=2026-09-30/)
+    await expect(page).toHaveURL(/source=analytics\.comparison/)
+    const base = await values(page, ["churned-customers"], september)
+    await expect(page.getByTestId("drill-count")).toHaveText(`${base["churned-customers"]}件`)
+    await page.getByTestId("drill-back").click()
+    await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("comparison-detail-table").locator("tr[data-row-key=churned-customers]").getByRole("link", { name: "前月" })).toBeFocused()
+  })
+})
