@@ -458,7 +458,7 @@ Git の管理外に保存し、代表的なものを目視で確かめた。撮�
 | 実際の表計算ソフトでの CSV | 未検証（式の先頭の `'`、BOM） | 公開前 |
 | 実際の API、ルーター（React Router、TanStack Router）、Next.js App Router、React Server Components の境界 | 未検証。`"use client"` の境界は規則とファイルの検査だけ | Registry & Gallery |
 | Node.js の LTS の正式な固定、CI | 推奨の版を 14 章に記録した。固定の方法と CI は決めていない | Registry & Gallery |
-| 残っている環境の事象（V8 の異常終了、WebKit の座標が NaN のイベント） | V8 の異常終了は、この Review の実行では観測していない。WebKit の座標が NaN のイベントは、`77adf9e` の検品の 1 回目の `test:components` で 4 件の検品に 21 件を記録した（すべて再実行なしで成功。19 章）。どちらも原因は確定していない | Registry & Gallery |
+| 残っている環境の事象（V8 の異常終了、WebKit の座標が NaN のイベント） | V8 の異常終了は、この Review の実行では観測していない。WebKit の座標が NaN のイベントは、`77adf9e` の検品の 1 回目の `test:components` で 4 件の検品に 21 件を記録した（すべて再実行なしで成功。19 章）。どちらも原因は確定していない（この Review の時点。WebKit の座標が NaN のイベントの発生元は、2026-11-30 に特定した。[検品の安定化](../pages/verification-stability.md)） | Registry & Gallery |
 | バンドルの大きさ、マージの競合の印の CI の検査、Registry の版の管理と配信、ライセンス、Gallery | 対象外 | Registry & Gallery、公開前 |
 | `useFormState` の `fieldsRef`、`useAnalysisQuery` の ref の描画の中の更新 | 非同期の処理の開始に使わないため残した（5 章） | 将来の改善 |
 | 横断の検証画面の、結果を受け取らなかった保存の記録 | ページのメモリだけで、再読み込みで失われる（製品は保存の要求の ID をサーバーで照会する） | 個別の製品の責務 |

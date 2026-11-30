@@ -86,7 +86,7 @@ Mission Control を `open -a "Mission Control"` で開閉して確かめた結�
 | 対象 | 対処 | ファイル |
 | --- | --- | --- |
 | A（No. 1、6） | Overlay が開き終わるまで待つ補助（`openedOverlay`）を加え、2 つの検品で使う。`data-starting-style` が外れた後に、有限の動きが終わったことを確かめる | `preview/tests/helpers.ts`、`integration.spec.ts`、`patterns-integration-overlays-mobile.spec.ts` |
-| B（No. 2、3、5、7） | WebKit のポインターの入力が、ページに正しく届くことを確かめる。ページを開くすべての spec に適用する。ページの中で、信頼されたマウスの `pointermove` の最後の座標を記録し、ポインターの実際の位置を検品の側で追跡する。(1) 操作の前（locator の `click`、`dblclick`、`check`、`uncheck`、`hover`、`dragTo`）：ポインターをいまの位置へ動かし、その座標（±1px）に届くまで待つ。いまの位置がわからない場合は、動かさない。(2) 操作の後：届いていなければ、届くまで操作をやり直す。`page.mouse.move`、`page.mouse.click`、`page.mouse.dblclick`、`locator.hover` は、新しい `pointermove` が目的の座標（対象の要素の範囲）に届いたこと。`locator.click`、`locator.dblclick` は、新しい `pointerdown` が届いたこと（1 件も届いていない場合は、ページには何も起きていないため、やり直せる）。検品の制限時間の 1 秒前まで届かない場合は、原因を示すエラーで失敗にする | `preview/tests/pointer-guard.ts`、`page-errors.ts`（`collectPageErrors` から呼ぶ） |
+| B（No. 2、3、5、7） | WebKit のポインターの入力が、ページに正しく届くことを確かめる。ページを開くすべての spec に適用する。ページの中で、信頼されたマウスの `pointermove` の最後の座標を記録し、ポインターの実際の位置を検品の側で追跡する。(1) 操作の前（locator の `click`、`dblclick`、`check`、`uncheck`、`hover`、`dragTo`）：ポインターをいまの位置へ動かし、その座標（±1px）に届くまで待つ。いまの位置がわからない場合は、動かさない。(2) 操作の後：届いていなければ、届くまで操作をやり直す。`page.mouse.move`、`page.mouse.click`、`page.mouse.dblclick`、`locator.hover` は、新しい `pointermove` が目的の座標（対象の要素の範囲）に届いたこと。`locator.click`、`locator.dblclick` は、座標が有限の新しい `pointerdown` が届いたこと（1 件も届いていない場合は、対象の要素は押されていないため、やり直せる。同じ origin の iframe の中に届いたものも数える。やり直す前に、前の試行の押下が遅れて届いていないことを確かめる）。検品の制限時間の 1 秒前まで届かない場合は、原因を示すエラーで失敗にする | `preview/tests/pointer-guard.ts`、`page-errors.ts`（`collectPageErrors` から呼ぶ） |
 | No. 5 | ホバーの面への変化を待つ条件を、ホバーの前の面から変わったこと、に直した。期待値は変えていない | `navigation.spec.ts` |
 | C（No. 8） | 状態（方式、送信の世代）が変わった描画の commit の後に、フォーカスを移す | `preview/src/pages/system-account/auth-screens.tsx` |
 | C（同じ書き方） | commit の後にフォーカスを移す hook（`useFocusAfterCommit`）を加え、6 つの処理（7 か所）を置き換えた。依頼を状態として持ち、同じ処理の中のほかの状態の更新と同じ描画に入れる（無関係な前の commit の後に処理しないため）。Page の props、既存の export、フォーカスを移す先と条件（`focusIfIdle`）は変えていない。`auth-page-parts.tsx` に export を 1 つ加えた | `registry/pages/authentication/` の `auth-page-parts.tsx`、`account-recovery.tsx`、`sign-in.tsx`、`sign-up.tsx`、`initial-setup.tsx` |
@@ -100,7 +100,7 @@ Mission Control を `open -a "Mission Control"` で開閉して確かめた結�
 - ポインターの入力の確認は、利用者の操作（ポインターを要素の上に置く、点へ動かす）が行える状態であること、行われたことだけを確かめる。製品の状態と期待値は見ない。入力が届かない間は先へ進まないため、届かないまま成功していた確認（「ホバーしても変わらない」）は、成功しなくなる。
 - 操作の前の確認は、ポインターをいまの位置へ動かす（位置を変えない移動）。ページには、その位置の `pointermove` と `mousemove` が 1 組多く届く。利用者のポインターがその場でわずかに動いた場合と同じで、ポインターの下の要素は変わらない。製品の `pointermove` の処理（Popup の `data-pointer` の設定など）は実行される。ポインターが Popup の上で止まったままの状態を確かめる検品を書く場合は、この移動を考慮する。イベントを止めることはしない（`pointer-guard.spec.ts`）。
 - いまの位置がわからない場合（文書に記録を残さない操作の後、locator と `page.mouse` を使わない操作の後）は、操作の前の確認をしない。別の位置へ動かすことはしない。
-- 失敗した操作のエラーは、従来と同じ API の名前（`locator.click` など）と、spec の行を示す（`pointer-guard.spec.ts`）。Playwright の手順の記録（トレース）の位置は、`pointer-guard.ts` を指す。
+- 失敗した操作のエラーは、従来と同じ API の名前（`locator.click` など）と、spec の行を示す（`pointer-guard.spec.ts`）。`setChecked` の失敗は、内部で呼ぶ `locator.check`（`locator.uncheck`）の名前になる。Playwright の手順の記録（トレース）の位置は、`pointer-guard.ts` を指す。
 - C は、製品の側の修正である。フォーカスを移す時期が、次のフレームから、状態の更新を描画した commit の後（effect）に変わる。移す先と条件は同じである。
 
 ## 4. 再現と、対処の後の確認
@@ -112,19 +112,24 @@ Mission Control を `open -a "Mission Control"` で開閉して確かめた結�
 
 | No. | 条件 | 対処の前（`337a53a`） | 対処の後 |
 | --- | --- | --- | --- |
-| 1 | フレームの遅延 30ms、desktop | 6 回中 4 回失敗（同じエラー） | 4 project × 5 回、失敗 0 |
-| 1 | フレームの遅延 60ms、desktop | 6 回中 5 回失敗 | 4 project × 5 回、失敗 0 |
-| 6 | フレームの遅延 120ms、4 project × 320px・390px × 5 回 | 40 回中 39 回失敗（`covered by nothing[] at 962/700` など） | 40 回中、失敗 0（30ms、60ms も 0） |
-| 8 | タスクの遅延 20ms・50ms、desktop と mobile × 5 回 | 各 10 回中 10 回失敗（同じエラー） | 各 10 回、失敗 0 |
-| C の同じ書き方 | タスクの遅延 20ms、認証の spec（desktop） | `pages-authentication-recheck.spec.ts`「Account Recovery: a lost resend response…」が失敗（`recovery-code` にフォーカスがない） | 認証の spec（desktop と mobile）517 件成功、失敗 0、skip 3 |
+| 1 | フレームの遅延 30ms、desktop | 6 回中 4 回失敗（同じエラー） | 4 project × 5 回、失敗 0（`5195454`） |
+| 1 | フレームの遅延 60ms、desktop | 6 回中 5 回失敗 | 4 project × 5 回、失敗 0（`5195454`） |
+| 6 | フレームの遅延 120ms、4 project × 320px・390px × 5 回 | 40 回中 39 回失敗（`covered by nothing[] at 962/700` など） | 40 回中、失敗 0（30ms、60ms も 0。`5195454`） |
+| 8 | タスクの遅延 20ms・50ms、desktop と mobile × 5 回 | 各 10 回中 10 回失敗（同じエラー） | 各 10 回、失敗 0（`5195454`） |
+| C の同じ書き方 | タスクの遅延 20ms、認証の spec（desktop） | `pages-authentication-recheck.spec.ts`「Account Recovery: a lost resend response…」が失敗（`recovery-code` にフォーカスがない） | 認証の spec（desktop と mobile）517 件成功、失敗 0、skip 3（`useFocusAfterCommit` を最終の形にした後に実行） |
 | 2、3、5 | WebKit、3 ワーカーで 3 つの検品を繰り返す。利用者の Mission Control と Space の切り替えが、実行中に起きる | 252 回中 1 回失敗（No. 5 と同じエラー。17:02:06。Space の切り替え 17:02:06.232〜06.522 と一致） | 400 回中、失敗 0。実行中（17:07:30〜17:16:13）に Mission Control 3 回（最長 19.1 秒）と Space の切り替え 1 回があり、届かなかった入力を 7 回やり直した。この実行は、操作の後の確認だけの版（途中の版）で行った。統合する版での、利用者の操作が起きている間の実行は、下の「既存の検品への影響の確認」にある |
 | 3、7 | Mission Control を開閉して、表示中に操作する（2 章の B の表。対処の後は、独立したレビューの指摘を反映する前の版で実行） | `hover()` が失敗 | `hover()`、`click()` とも成功 |
 
-既存の検品への影響の確認（対処の後、負荷の再現なし）：
+既存の検品への影響の確認（負荷の再現なし）：
 
-- WebKit（webkit、webkit-mobile）で、`hover()` とマウスの直接の操作を使う 12 の spec（`button`、`data-display`、`data-browsing`、`feedback`、`feedback-v01`、`navigation`、`overlays`、`advanced`、`app-structure`、`app-structure-checks`、`forms`、`forms-workflows`）：941 件成功、失敗 0、skip 109。実行中（18:53:03〜19:02:00）に、利用者の操作で Mission Control が 11 回（0.1〜3.3 秒）、ほかのアプリケーションによる Space の切り替えが 10 回起きた。操作の前の確認が 23 回、入力が届くまで待ち（最長 3.4 秒）、すべて届いた。座標が NaN の例外は 2 件（1 つの検品。操作の途中で Mission Control が始まり、Playwright がやり直した。確認済みの環境の事象として記録）。
-- WebKit で、`patterns-integration`、`pages-`、`system-account`、`integration.spec`、`pointer-guard` の spec：467 件成功、失敗 0、skip 13。実行中に、操作の前の確認が 33 回、入力が届くまで待ち、すべて届いた（`pointer-guard.spec.ts` が意図して起こすやり直しを除く）。
-- Chromium（desktop、mobile）で、変更した spec と認証の spec：675 件成功、失敗 0、skip 75。
+| 対象 | 版 | 結果 | 実行中の環境の事象と、確認の動作 |
+| --- | --- | --- | --- |
+| WebKit（webkit、webkit-mobile）で、`hover()` とマウスの直接の操作を使う 12 の spec（`button`、`data-display`、`data-browsing`、`feedback`、`feedback-v01`、`navigation`、`overlays`、`advanced`、`app-structure`、`app-structure-checks`、`forms`、`forms-workflows`） | `5195454` | 941 件成功、失敗 0、skip 109 | 18:53:03〜19:02:00 に、利用者の操作で Mission Control が 11 回（0.1〜3.3 秒）、ほかのアプリケーションによる Space の切り替えが 10 回起きた。操作の前の確認が 23 回、入力が届くまで待ち（最長 3.4 秒）、すべて届いた。座標が NaN の例外は 2 件（1 つの検品。操作の途中で Mission Control が始まり、Playwright がやり直した。確認済みの環境の事象として記録） |
+| 同上 | `b207f68`（コードの最終の版） | 941 件成功、失敗 0、skip 109 | 20:49:31〜20:57:11 に、Mission Control が 2 回（1.6 秒、2.3 秒）、Space の切り替えが 1 回起きた。操作の前の確認が 3 回待ち（最長 2.0 秒）、すべて届いた。座標が NaN の例外は 0 件 |
+| WebKit で、`patterns-integration`、`pages-`、`system-account`、`integration.spec`、`pointer-guard` の spec | `5195454` | 467 件成功、失敗 0、skip 13 | 操作の前の確認が 33 回待ち、すべて届いた（`pointer-guard.spec.ts` が意図して起こすやり直しを除く） |
+| 同上 | `b207f68` | 471 件成功、失敗 0、skip 13 | Mission Control と Space の切り替えはなかった。操作の前の確認が 2 回待った（最長 130ms。表示領域の大きさを変えた直後） |
+| Chromium（desktop、mobile）で、変更した spec と認証の spec | `dd78dda`（製品のコードは最終の版と同じ） | 675 件成功、失敗 0、skip 75 | — |
+| `typecheck`、`preview:build`、`test:tokens`、`test:ssr` | `9550ef5`（製品のコードは最終の版と同じ） | 成功（`test:ssr` は 168 件成功） | — |
 
 Mission Control の表示中の入力（届かない移動、座標が NaN の押下）は、全件の検品の中では起こさない（利用者の画面を操作するため）。届かない操作をやり直すことは、操作を実行しない関数に置き換えて確かめる（`pointer-guard.spec.ts`）。実際の事象での動作は、利用者の操作が起きている間の繰り返しと、Mission Control を開閉する実験（コミットしていない）で確かめた。
 
@@ -141,6 +146,8 @@ Mission Control の表示中の入力（届かない移動、座標が NaN の�
 | 長い Mission Control（No. 4） | 対処していない。ポインターの入力の確認は、入力が届くまで待つ。Mission Control が検品の残りの制限時間（30 秒）より長く続くと、検品は失敗する（エラーの文は「ポインターの入力が … の間、ページに届かない」。2 章の B の長さの記録）。**全件の検品の間は、Mission Control を数秒より長く開いたままにしない** |
 | 押下の途中で始まる Space の切り替え | `pointerdown` が届いた後、`pointerup` までの間（数 ms）に始まった場合は、検出しない。製品は `pointerdown` を受け取っているため、やり直すと 2 回押したことになる。60 分間の記録で、`click()` 14,347 回のうち 1 回が、この形で、成功を返したがボタンに届かなかった（2 章の B）。全件の検品の間は、Space の切り替え（別の Space のウィンドウを前面に出す操作を含む）も少ないほうがよい |
 | `check()`、`uncheck()`、`dragTo()` の押下 | 操作の後の確認をしない（既に目的の状態の `check()` は、押さずに成功を返すため、区別できない）。押下が届かなかった `check()` は、Playwright が状態の変化を確かめて失敗にする |
+| ポインターの位置の追跡 | 操作の前の確認は、検品の側で追跡した位置へポインターを動かす。`elementHandle` と `frame` の操作（`frame.click()` など）は追跡しない。開閉の動きの間に、ずれた座標で届いたまま成功した操作は、ずれた座標を位置として記録する。これらの後は、次の操作の前の確認が、ポインターを実際の位置と違う点へ動かす（その後の操作が、対象へ動かし直す）。検品では、どちらも使っていない／観測していない |
+| 確かめられない文書 | 別の origin の iframe の中に届く押下、`page.setContent()` と `document.open()` で書き直した文書（記録の処理が外れる場合がある。WebKit での動作は確かめていない）。検品では使っていない |
 | ポインターの入力の確認の対象 | 操作の前：locator の `click`、`dblclick`、`check`、`uncheck`、`hover`、`dragTo`（`setChecked` は `check` か `uncheck` を呼ぶ）。操作の後：`page.mouse.move`、`page.mouse.click`、`page.mouse.dblclick`、`locator.hover`、`locator.click`、`locator.dblclick`。`page.mouse.down`、`up`、`wheel` は、直前の移動を確かめるだけで、その操作自体は確かめない。`page.click()` など locator を使わない操作、`elementHandle` の操作、iframe の中、表示領域の外への移動、`trial` と `force` を指定した押下は確かめない。操作に渡した `timeout` は、操作の前の確認の待ち時間には適用されない（検品の制限時間まで待つ） |
 | 開いている途中の Dialog の中で Combobox を開いたときの ResizeObserver の報告 | 製品の側は変えていない（2 章の A）。`integration.spec.ts` は、この順序で操作しなくなった。この順序を意図して確かめる検品はない。報告が出た場合の表示への影響（メニューの最終の幅と位置）を確かめる検品を加えるかは、未決定 |
 | No. 7 の経過 | Mission Control の表示中に押下を始めた後、選択肢が見えなくなった経過は特定できていない。操作の前の確認により、入力が届かない間は押下を始めない |
@@ -158,7 +165,7 @@ Mission Control の表示中の入力（届かない移動、座標が NaN の�
 4. 製品のコードで、状態の更新の描画の後にフォーカスを移す場合は、`requestAnimationFrame` ではなく、commit の後（effect、`useFocusAfterCommit`）に移す。
 5. 単独では再現しない失敗は、負荷の再現（`PREVIEW_TEST_FRAME_DELAY_MS`、`PREVIEW_TEST_TASK_DELAY_MS`）で確かめる。
 
-全件の検品の失敗を調べるとき：`PAGE-ERRORS` の `non-finite-event` の記録は、その時刻に Mission Control が表示されていたことを示す。ログの `POINTER-GUARD` の行（入力が届かず、やり直した操作。`summary.jsonl` の `pointerGuard` に件数がある）は、Mission Control、Space の切り替え、表示領域の大きさの変更の直後のいずれかで出る。Mission Control と Space の切り替えの時刻は、次で確かめられる（Dock の記録は、約 1 時間半で消える）。
+全件の検品の失敗を調べるとき：`PAGE-ERRORS` の `non-finite-event` の記録は、その時刻に Mission Control が表示されていたことを示す。ログの `POINTER-GUARD` の行（入力が届かず、やり直した操作）は、Mission Control、Space の切り替え、表示領域の大きさの変更の直後のいずれかで出る。確認の仕組みの検品（`pointer-guard.spec.ts`）は、この行を意図して出す（WebKit の project ごとに十数行）。`summary.jsonl` の `pointerGuard` の件数は、この検品の行を除いて数える。Mission Control と Space の切り替えの時刻は、次で確かめられる（Dock の記録は、約 1 時間半で消える）。
 
 ```sh
 log show --start "2026-11-30 16:06:00" --end "2026-11-30 16:36:30" --style compact \
