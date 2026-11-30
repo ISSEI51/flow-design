@@ -651,11 +651,10 @@ function DataListBody(props: DataListProps) {
   // 担当者の候補を取得している間は選ばせない（「未設定にする」だけが見えて、理由がわからない状態にしない）。
   // 取得できなかった場合は、担当者を外すこと（未設定にする）だけを選べる
   const ownerChoiceLoading = ownerOptions === null && !ownerOptionsFailed
-  const ownerChoiceNote = ownerChoiceLoading
-    ? "担当者の候補を取得しています"
-    : ownerOptionsFailed
-      ? "担当者の候補を取得できませんでした。選べるのは「未設定にする」だけです"
-      : null
+  // 選んだ値が現在の候補にない場合（候補の取得し直し、取得の失敗）は、未選択として扱う（選択肢にない ID で実行しない）
+  const chosenOwner = ownerChoice === null || (ownerChoice !== undefined && !ownerChoiceLoading && (ownerOptions ?? []).some((o) => o.value === ownerChoice)) ? ownerChoice : undefined
+  // 取得中の理由は、確認の Alert（blockedReason）だけに示す（同じ文を 2 回並べない）
+  const ownerChoiceNote = !ownerChoiceLoading && ownerOptionsFailed ? "担当者の候補を取得できませんでした。選べるのは「未設定にする」だけです" : null
   // 常に表示する条件（Select の中に値が見える）は Chip に重ねない。モバイルでは、すべての条件を Drawer にまとめるため、すべてを Chip で示す
   // 契約を閲覧できない利用者は、契約の状態の Select を表示しないため、URL などで受け取った条件を Chip で示す（原因の条件を隠さない）
   const hiddenKeys: (keyof CustomerFilters)[] = mobile || !contractsVisible ? ["standing", "ownerIds", "regions", "planIds", "status"].filter((k) => mobile || k !== "ownerIds") as (keyof CustomerFilters)[] : ["regions", "planIds", "status"]
@@ -1187,17 +1186,17 @@ function DataListBody(props: DataListProps) {
         progress="external"
         title={confirmTitle(confirm, bulkCount)}
         description={confirmDescription(confirm)}
-        confirmLabel={confirmLabel(confirm, bulkCount, ownerChoice === undefined ? undefined : ownerChoice === null ? null : labelOf(ownerFilterOptions, ownerChoice))}
+        confirmLabel={confirmLabel(confirm, bulkCount, chosenOwner === undefined ? undefined : chosenOwner === null ? null : labelOf(ownerFilterOptions, chosenOwner))}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget, confirm) : undefined}
-        blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && ownerChoice === undefined ? (ownerChoiceLoading ? "担当者の候補を取得しています" : "新しい担当者を選んでください") : undefined)}
+        blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && chosenOwner === undefined ? (ownerChoiceLoading ? "担当者の候補を取得しています。取得が終わるまで選べません" : "新しい担当者を選んでください") : undefined)}
         data-testid="data-list-bulk-confirm"
         finalFocus={() => root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status], [data-slot=bulk-result]") ?? searchRef.current ?? true}
         onConfirm={({ targetKey }) => {
           const kind = confirm
           if (!kind) return
           const target = selection.snapshot()
-          if (kind === "assign-owner" && ownerChoice === undefined) return
-          const payload: CustomerBulkAction = kind === "assign-owner" ? { type: "assign-owner", ownerId: ownerChoice ?? null } : { type: kind }
+          if (kind === "assign-owner" && chosenOwner === undefined) return
+          const payload: CustomerBulkAction = kind === "assign-owner" ? { type: "assign-owner", ownerId: chosenOwner ?? null } : { type: kind }
           const latest = permitLatest(props, kind === "assign-owner" ? "edit" : "archive")
           // 確かめた対象と、実行の時点の対象が一致し、操作を受け付けられる場合だけ実行する
           if (keyOfTarget(target, kind) !== targetKey || locked || running || !selection.hasSelection || !latest.allowed) {
@@ -1214,7 +1213,7 @@ function DataListBody(props: DataListProps) {
             <FieldLabel>新しい担当者</FieldLabel>
             <Select
               items={ownerChoiceItems}
-              value={ownerChoice === undefined ? null : (ownerChoice ?? UNASSIGNED)}
+              value={chosenOwner === undefined ? null : (chosenOwner ?? UNASSIGNED)}
               disabled={ownerChoiceLoading}
               onValueChange={(v) => setOwnerChoice(v == null ? undefined : v === UNASSIGNED ? null : String(v))}
             >
