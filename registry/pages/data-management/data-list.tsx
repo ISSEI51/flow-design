@@ -651,8 +651,9 @@ function DataListBody(props: DataListProps) {
   // 担当者の候補を取得している間は選ばせない（「未設定にする」だけが見えて、理由がわからない状態にしない）。
   // 取得できなかった場合は、担当者を外すこと（未設定にする）だけを選べる
   const ownerChoiceLoading = ownerOptions === null && !ownerOptionsFailed
-  // 選んだ値が現在の候補にない場合（候補の取得し直し、取得の失敗）は、未選択として扱う（選択肢にない ID で実行しない）
-  const chosenOwner = ownerChoice === null || (ownerChoice !== undefined && !ownerChoiceLoading && (ownerOptions ?? []).some((o) => o.value === ownerChoice)) ? ownerChoice : undefined
+  // 取得中と、選んだ値が現在の候補にない場合（候補の取得し直し、取得の失敗）は、未選択として扱う（選択肢にない ID で実行しない。
+  // 取得中は「未設定にする」も選べない状態として、理由を示す）
+  const chosenOwner = ownerChoiceLoading ? undefined : ownerChoice === null || (ownerChoice !== undefined && (ownerOptions ?? []).some((o) => o.value === ownerChoice)) ? ownerChoice : undefined
   // 取得中の理由は、確認の Alert（blockedReason）だけに示す（同じ文を 2 回並べない）
   const ownerChoiceNote = !ownerChoiceLoading && ownerOptionsFailed ? "担当者の候補を取得できませんでした。選べるのは「未設定にする」だけです" : null
   // 常に表示する条件（Select の中に値が見える）は Chip に重ねない。モバイルでは、すべての条件を Drawer にまとめるため、すべてを Chip で示す
