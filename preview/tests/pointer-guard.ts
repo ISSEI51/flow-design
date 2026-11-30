@@ -34,8 +34,10 @@ import type { Locator, Page, TestInfo } from "@playwright/test"
 //      - locator.hover()：新しい pointermove が対象の要素の範囲（±1px）に届いたこと
 //      - locator.click()、dblclick()：新しい pointerdown が届いたこと。操作の前の確認の直後に Space の切り替えが始まると、
 //        移動と押下のイベントが 1 件も届かないまま、Playwright が成功を返すことがある（hover と同じ経路）。
-//        1 件も届いていない場合は、ページには何も起きていないため、やり直せる。iframe の中の要素、trial、force の
-//        指定がある場合は確かめない
+//        座標が有限の pointerdown が 1 件も届いていない場合は、対象の要素は押されていないため、やり直せる。
+//        同じ origin の iframe の中に届いた pointerdown も数える。やり直す前に、最初の試行の後に pointerdown が
+//        届いていないことを、もう一度確かめる（遅れて届いた場合に、2 回押さないため）。trial と force の指定がある場合、
+//        対象が埋め込みの文書（iframe など）を含み、届いたことを確かめられない場合は、やり直さない
 //      届いていなければ、100ms 後に操作をやり直す
 //      押下の途中（pointerdown と pointerup の間）で座標がずれた場合は、検出しない（製品は pointerdown を受け取っている
 //      ため、やり直すと 2 回押したことになる）
@@ -47,7 +49,13 @@ import type { Locator, Page, TestInfo } from "@playwright/test"
 //
 // いまの位置がわからなくなる場合（次に位置がわかる操作まで、操作の前の確認をしない）
 //   - locator の操作が pointermove を記録しなかった（iframe の中の要素、既に目的の状態の check() など）、または失敗した
+//   - locator.dragTo() の後（ブラウザのドラッグの間は pointermove が発生しない場合がある）
 //   - page.click(selector) など、locator と page.mouse を使わないポインターの操作の後
+// 追跡しない操作（使った場合、次の操作の前の確認が、古い位置へポインターを動かす）
+//   - elementHandle と frame の操作（frame.click() など）、page.touchscreen の後の互換のマウスの位置
+//   - 開閉の動きの間に、ずれた座標で届いたまま成功した操作（ずれた座標を、いまの位置として記録する）
+// 確かめられない文書
+//   - page.setContent() と document.open() で書き直した文書（記録の処理が外れる場合がある）。検品では使っていない
 //
 // 検品を弱めないこと
 //   利用者の操作（ポインターを要素の上に置く、点へ動かす）が実際に行われたこと、行える状態であることを確かめるだけで、
@@ -119,15 +127,32 @@ export async function deliver(
   action: string,
   act: () => Promise<void>,
   confirm: (before: Recorded) => Promise<boolean | undefined>,
-  { check = "after", retryInterval = RETRY_INTERVAL_MS, remaining }: { check?: "before" | "after"; retryInterval?: number; remaining?: () => number } = {}
+  {
+    check = "after",
+    retryInterval = RETRY_INTERVAL_MS,
+    remaining,
+    settled,
+  }: {
+    check?: "before" | "after"
+    retryInterval?: number
+    remaining?: () => number
+    /** やり直す前に、最初の試行の前の記録と、いまの記録を比べる。true を返すと、やり直さない（前の試行が届いていた） */
+    settled?: (first: Recorded, now: Recorded) => boolean
+  } = {}
 ) {
   const guard = guarded.get(page)
   const start = Date.now()
   // 検品の残りの時間（制限時間が 0 の場合は、制限なし）
   const left = remaining ?? (() => (guard && guard.info.timeout > 0 ? guard.startedAt + guard.info.timeout - Date.now() : Infinity))
+  let first: Recorded | undefined
   for (let attempts = 1; ; attempts++) {
     const before = guard ? await recorded(page) : undefined
     if (!before && check === "before") return attempts - 1
+    if (before && first && settled?.(first, before)) {
+      if (guard) note(guard.info, action, attempts - 1, Date.now() - start, true)
+      return attempts - 1
+    }
+    first ??= before
     await act()
     if (!guard || !before) return attempts
     const delivered = await confirm(before).catch(() => undefined)
@@ -168,8 +193,10 @@ export const hovered = (locator: Locator, before: number) =>
   locator.evaluate(
     (el, before) => {
       const p = window.__fdPointer
-      // iframe の中の要素は、中の文書の記録になる（通し番号を、ページの文書のものと比べられない）
+      // iframe の中の要素は、中の文書の記録になる（通し番号を、ページの文書のものと比べられない）。
+      // 埋め込みの文書を含む要素は、移動が中の文書に届く場合がある
       if (!p || window !== window.top) return undefined
+      if (el.matches("iframe, frame, object, embed") || el.querySelector("iframe, frame, object, embed")) return undefined
       const r = el.getBoundingClientRect()
       return p.seq > before && p.x >= r.left - 1 && p.x <= r.right + 1 && p.y >= r.top - 1 && p.y <= r.bottom + 1
     },
@@ -183,6 +210,17 @@ export const pressed = async (page: Page, before: Recorded) => {
   if (!after || after.doc !== before.doc) return undefined
   return after.down > before.down
 }
+
+/**
+ * 対象の要素への押下を、ページの文書の記録で確かめられないか（別の origin の iframe の中の要素、埋め込みの文書を含む要素）。
+ * 要素を取得できない場合（押下の後に DOM から外れた）も、確かめられないものとして扱う
+ */
+const unverifiable = (locator: Locator) =>
+  locator
+    .evaluate((el) => window !== window.top || el.matches("iframe, frame, object, embed") || el.querySelector("iframe, frame, object, embed") !== null, undefined, {
+      timeout: CONFIRM_TIMEOUT_MS,
+    })
+    .catch(() => true)
 
 /**
  * 操作の前の確認：ポインターを、いまの位置へ動かし、その座標に届くことを確かめる。届くまで待つ。実行した回数を返す
@@ -234,17 +272,23 @@ function patchLocator(page: Page) {
             async () => void (await call()),
             (record) => hovered(this, record.seq)
           )
-        } else if ((name === "click" || name === "dblclick") && !options?.trial && !options?.force && !/\.contentFrame\(\)/.test(String(this))) {
+        } else if ((name === "click" || name === "dblclick") && !options?.trial && !options?.force) {
           await deliver(
             page,
             `locator.${name}`,
             async () => void (result = await call()),
-            (record) => pressed(page, record)
+            async (record) => {
+              const delivered = await pressed(page, record)
+              if (delivered !== false) return delivered
+              return (await unverifiable(this)) ? undefined : false
+            },
+            // 前の試行の押下が、確認の後に届いていた場合と、文書が変わった場合は、もう一度押さない
+            { settled: (first, now) => now.doc !== first.doc || now.down > first.down }
           )
         } else result = await call()
         // 操作の後の位置：操作が記録した pointermove の座標。記録しなかった場合は、わからない
         const after = await recorded(page)
-        guard.last = before && after && after.seq > before.seq ? { x: after.x, y: after.y } : null
+        guard.last = name !== "dragTo" && before && after && after.seq > before.seq ? { x: after.x, y: after.y } : null
         return result
       } catch (error) {
         guard.last = null
@@ -276,7 +320,17 @@ export async function installPointerGuard(page: Page, browserName: string, info:
     window.addEventListener(
       "pointerdown",
       (e) => {
-        if (counted(e)) state.down += 1
+        if (!counted(e)) return
+        state.down += 1
+        // iframe の中の文書：ページの文書の記録にも数える（別の origin の場合は、読めないため数えない）
+        if (window !== window.top) {
+          try {
+            const top = window.top?.__fdPointer
+            if (top) top.down += 1
+          } catch {
+            // 別の origin
+          }
+        }
       },
       true
     )

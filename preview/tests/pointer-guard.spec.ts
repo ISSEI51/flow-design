@@ -1,6 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
-import { installLoadSimulation } from "./load-simulation"
+import { FRAME_DELAY_MS, installLoadSimulation, TASK_DELAY_MS } from "./load-simulation"
 import { collectPageErrors } from "./page-errors"
 import { deliver, hovered, movedTo, pointerReady, pressed, type Recorded } from "./pointer-guard"
 
@@ -20,7 +20,7 @@ const HTML = `<!doctype html><meta name="viewport" content="width=device-width, 
 iframe{position:absolute;left:200px;top:60px;width:150px;height:100px;border:0}</style>
 <button class="b" id="a">A</button><button class="b" id="b" disabled>B</button>
 <div id="drag"></div><input type="checkbox" id="box" checked>
-<iframe srcdoc="<body style='margin:0'><button id='inner' style='width:100px;height:40px'>in</button>"></iframe>
+<iframe srcdoc="<body style='margin:0'><button id='inner' style='width:100px;height:40px' onclick='window.__n=(window.__n||0)+1'>in</button>"></iframe>
 <script>
   window.__seen = []
   for (const type of ["pointerdown", "click", "mousemove", "dblclick"]) document.addEventListener(type, (e) => window.__seen.push([type, e.isTrusted, e.clientX, e.clientY]), true)
@@ -44,11 +44,11 @@ const seen = async (page: Page, ...types: string[]) =>
 /**
  * ページに届いたイベントの並びを確かめる。実行中に、実際の環境の事象（Mission Control など）でやり直しの記録が増えた
  * 場合は、並びが変わるため、ポインターを (0, 0) に戻し、文書を読み込み直して、もう一度実行する。
- * やり直しの記録が増えていない失敗は、そのまま失敗にする
+ * やり直しの記録が増えていない失敗は、そのまま失敗にする。1 回目は、ポインターを動かさずに始める（新しいページの位置）
  */
 async function undisturbed(page: Page, info: TestInfo, run: () => Promise<void>) {
   for (let attempt = 1; ; attempt++) {
-    await page.mouse.move(0, 0)
+    if (attempt > 1) await page.mouse.move(0, 0)
     await openFixture(page)
     const before = notes(info).length
     try {
@@ -300,6 +300,44 @@ test.describe("pointer guard (WebKit)", { tag: "@webkit" }, () => {
     ])
   })
 
+  test("a click inside an iframe is counted and is not repeated", async ({ page }) => {
+    await openFixture(page)
+    const inner = () => page.frames()[1].evaluate(() => (window as unknown as { __n?: number }).__n ?? 0)
+    // frameLocator の locator、frame の locator、iframe の要素そのもの：どれも 1 回だけ押される
+    await page.frameLocator("iframe").locator("#inner").click()
+    expect(await inner()).toBe(1)
+    await page.frames()[1].locator("#inner").click()
+    expect(await inner()).toBe(2)
+    await page.locator("iframe").click({ position: { x: 50, y: 20 } })
+    expect(await inner()).toBe(3)
+    await page.frameLocator("iframe").locator("#inner").hover()
+    await page.locator("iframe").hover()
+  })
+
+  test("a press that arrives after its check is not repeated", async ({ page }, info) => {
+    await openFixture(page)
+    // 確認の時点では届いていない押下が、次の試行の前に届く：もう一度押さない
+    let calls = 0
+    const attempts = await deliver(
+      page,
+      "test-click",
+      async () => {
+        calls++
+      },
+      async () => {
+        // 確認の後に届く押下
+        if (calls === 1) setTimeout(() => void page.locator("#a").click(), 0)
+        return false
+      },
+      { retryInterval: 300, settled: (first, now) => now.doc !== first.doc || now.down > first.down }
+    )
+    expect([attempts, calls]).toEqual([1, 1])
+    expect(notes(info, "test-click").map((a) => a.description)).toEqual([
+      "test-click：入力が届いていない。届くまでやり直す",
+      expect.stringMatching(/^test-click：1 回目で入力が届いた（\d+ms）$/),
+    ])
+  })
+
   test("a failing action reports its own name and the line of the spec", async ({ page }) => {
     await openFixture(page)
     const error = (await page.locator("#does-not-exist").click({ timeout: 300 }).catch((e: Error) => e)) as Error
@@ -354,7 +392,7 @@ test.describe("load simulation", () => {
     )
 
   test("without the environment variables, frames and tasks are not delayed", async ({ page }) => {
-    test.skip(!!process.env.PREVIEW_TEST_FRAME_DELAY_MS || !!process.env.PREVIEW_TEST_TASK_DELAY_MS, "負荷の再現を指定した実行")
+    test.skip(FRAME_DELAY_MS > 0 || TASK_DELAY_MS > 0, "負荷の再現を指定した実行")
     await openFixture(page)
     expect(await page.evaluate(() => /\[native code\]/.test(String(window.requestAnimationFrame)))).toBe(true)
     expect(await page.evaluate(() => /\[native code\]/.test(String(MessagePort.prototype.postMessage)))).toBe(true)
