@@ -109,6 +109,8 @@ npx playwright test -c preview/playwright.config.ts tests/pages-dashboard   # �
 
 すべての検品は `@webkit` を付け、Chromium（desktop、mobile）と WebKit（webkit、webkit-mobile）で実行する。比較の理由の文の対処の後の実行の結果（4 project）：このグループの 141 件（36 件 × 4 から、desktop だけで実行する比較の理由の単体の検品の、ほかの 3 project の分を除く）と `pages-foundation-registry.spec.ts` の 4 件（desktop）が成功、失敗 0。skip 7 件は、`pages-foundation-registry.spec.ts` と比較の理由の単体の検品の desktop 以外の project（Node.js の単体の検品は desktop だけで実行する既存の規則）。同じ結果を 2 回続けて確かめた。Select の選択肢は、キーボードで選ぶ（WebKit の座標が NaN のポインターのイベントで選択肢の一覧が閉じ、検品が不安定になったため。独立レビュー C の 2 回目の M5）。WebKit では、既知の環境の事象（座標が NaN のポインターのイベント。page-errors.ts の environment）が記録されることがある（検品の失敗にしない区分）。
 
+`main` の `e23dc90`（PR #7 Auth & Onboarding、PR #8 Settings）を取り込んだ後（`44592dd`。競合なし）に、Node.js v26.13.1 LTS で `npm run typecheck`（成功）と `tests/pages-dashboard tests/pages-foundation-registry tests/data-analysis-logic`（3 ワーカー、PREVIEW_TEST_PORT=5481）を 2 回続けて実行した。2 回とも 214 件成功、失敗 0、skip 76。前のセッションの出力にあった「新着が 1件あります」を期待する失敗は、`051250e` の検品の期待であり、`eb5c960`（2 回目のレビューの対処）で Registry の告知を一覧ごとの件数（「新しいシステムの処理が N件あります」）に変えたときに期待も変えている。現在の検品と Registry は一致しており、ほかの担当の変更との食い違いではない。
+
 ### スクリーンショット
 
 検品の `screenshots` が `preview/screenshots/<project>/pages-dashboard-*.png` に保存する（Git の管理外）。Desktop 1440 と 1280（Chromium、WebKit）、Mobile（Pixel 7、iPhone 15）、320px（Chromium）、絞り込んだ状態、部分的な障害の状態、切断の状態。撮る前に動きを減らす設定にし、すべての領域の表示が終わるのを待つ（グラフの描画の途中を撮らない。独立レビュー B の H5）。目視で確かめ、次を直した：指標ごとに同じ長い比較の理由を繰り返していた、比較の選択の説明が条件の並びを崩していた、比較の値の表記が指標と異なっていた（「7820.4万円」）、結果が不明のジョブに「成功 212件」と示していた、更新のたびに棒が伸び直していた、機能の状態を取得できないときに対応が必要な事項の全体を隠していた。
