@@ -99,7 +99,7 @@ Mission Control を `open -a "Mission Control"` で開閉して確かめた結�
 - `openedOverlay` は、待つ条件を、実際の状態（開き終わったこと）に合わせる。その後の確認（重なりの順序、押せること、フォーカス）は同じである。
 - ポインターの入力の確認は、利用者の操作（ポインターを要素の上に置く、点へ動かす）が行える状態であること、行われたことだけを確かめる。製品の状態と期待値は見ない。入力が届かない間は先へ進まないため、届かないまま成功していた確認（「ホバーしても変わらない」）は、成功しなくなる。
 - 操作の前の確認は、ポインターをいまの位置へ動かす（位置を変えない移動）。ページには、その位置の `pointermove` と `mousemove` が 1 組多く届く。利用者のポインターがその場でわずかに動いた場合と同じで、ポインターの下の要素は変わらない。製品の `pointermove` の処理（Popup の `data-pointer` の設定など）は実行される。ポインターが Popup の上で止まったままの状態を確かめる検品を書く場合は、この移動を考慮する。イベントを止めることはしない（`pointer-guard.spec.ts`）。
-- いまの位置がわからない場合（文書に記録を残さない操作の後、locator と `page.mouse` を使わない操作の後）は、操作の前の確認をしない。別の位置へ動かすことはしない。
+- いまの位置がわからない場合（文書に記録を残さない操作の後、`dragTo()` の後、locator と `page.mouse` を使わない操作の後）は、操作の前の確認をしない。別の位置へ動かすことはしない。
 - 失敗した操作のエラーは、従来と同じ API の名前（`locator.click` など）と、spec の行を示す（`pointer-guard.spec.ts`）。`setChecked` の失敗は、内部で呼ぶ `locator.check`（`locator.uncheck`）の名前になる。Playwright の手順の記録（トレース）の位置は、`pointer-guard.ts` を指す。
 - C は、製品の側の修正である。フォーカスを移す時期が、次のフレームから、状態の更新を描画した commit の後（effect）に変わる。移す先と条件は同じである。
 
@@ -125,9 +125,10 @@ Mission Control を `open -a "Mission Control"` で開閉して確かめた結�
 | 対象 | 版 | 結果 | 実行中の環境の事象と、確認の動作 |
 | --- | --- | --- | --- |
 | WebKit（webkit、webkit-mobile）で、`hover()` とマウスの直接の操作を使う 12 の spec（`button`、`data-display`、`data-browsing`、`feedback`、`feedback-v01`、`navigation`、`overlays`、`advanced`、`app-structure`、`app-structure-checks`、`forms`、`forms-workflows`） | `5195454` | 941 件成功、失敗 0、skip 109 | 18:53:03〜19:02:00 に、利用者の操作で Mission Control が 11 回（0.1〜3.3 秒）、ほかのアプリケーションによる Space の切り替えが 10 回起きた。操作の前の確認が 23 回、入力が届くまで待ち（最長 3.4 秒）、すべて届いた。座標が NaN の例外は 2 件（1 つの検品。操作の途中で Mission Control が始まり、Playwright がやり直した。確認済みの環境の事象として記録） |
-| 同上 | `b207f68`（コードの最終の版） | 941 件成功、失敗 0、skip 109 | 20:49:31〜20:57:11 に、Mission Control が 2 回（1.6 秒、2.3 秒）、Space の切り替えが 1 回起きた。操作の前の確認が 3 回待ち（最長 2.0 秒）、すべて届いた。座標が NaN の例外は 0 件 |
+| 同上 | `b207f68` | 941 件成功、失敗 0、skip 109 | 20:49:31〜20:57:11 に、Mission Control が 2 回（1.6 秒、2.3 秒）、Space の切り替えが 1 回起きた。操作の前の確認が 3 回待ち（最長 2.0 秒）、すべて届いた。座標が NaN の例外は 0 件 |
 | WebKit で、`patterns-integration`、`pages-`、`system-account`、`integration.spec`、`pointer-guard` の spec | `5195454` | 467 件成功、失敗 0、skip 13 | 操作の前の確認が 33 回待ち、すべて届いた（`pointer-guard.spec.ts` が意図して起こすやり直しを除く） |
 | 同上 | `b207f68` | 471 件成功、失敗 0、skip 13 | Mission Control と Space の切り替えはなかった。操作の前の確認が 2 回待った（最長 130ms。表示領域の大きさを変えた直後） |
+| WebKit で、上の行の spec と `overlays.spec` | `4f6b576`（コードの最終の版。`b207f68` との差は、押下をやり直す前の確認だけ） | 650 件成功、失敗 0、skip 34 | 操作の前の確認が 2 回待ち、すべて届いた。座標が NaN の例外は 0 件 |
 | Chromium（desktop、mobile）で、変更した spec と認証の spec | `dd78dda`（製品のコードは最終の版と同じ） | 675 件成功、失敗 0、skip 75 | — |
 | `typecheck`、`preview:build`、`test:tokens`、`test:ssr` | `9550ef5`（製品のコードは最終の版と同じ） | 成功（`test:ssr` は 168 件成功） | — |
 
@@ -147,7 +148,8 @@ Mission Control の表示中の入力（届かない移動、座標が NaN の�
 | 押下の途中で始まる Space の切り替え | `pointerdown` が届いた後、`pointerup` までの間（数 ms）に始まった場合は、検出しない。製品は `pointerdown` を受け取っているため、やり直すと 2 回押したことになる。60 分間の記録で、`click()` 14,347 回のうち 1 回が、この形で、成功を返したがボタンに届かなかった（2 章の B）。全件の検品の間は、Space の切り替え（別の Space のウィンドウを前面に出す操作を含む）も少ないほうがよい |
 | `check()`、`uncheck()`、`dragTo()` の押下 | 操作の後の確認をしない（既に目的の状態の `check()` は、押さずに成功を返すため、区別できない）。押下が届かなかった `check()` は、Playwright が状態の変化を確かめて失敗にする |
 | ポインターの位置の追跡 | 操作の前の確認は、検品の側で追跡した位置へポインターを動かす。`elementHandle` と `frame` の操作（`frame.click()` など）は追跡しない。開閉の動きの間に、ずれた座標で届いたまま成功した操作は、ずれた座標を位置として記録する。これらの後は、次の操作の前の確認が、ポインターを実際の位置と違う点へ動かす（その後の操作が、対象へ動かし直す）。検品では、どちらも使っていない／観測していない |
-| 確かめられない文書 | 別の origin の iframe の中に届く押下、`page.setContent()` と `document.open()` で書き直した文書（記録の処理が外れる場合がある。WebKit での動作は確かめていない）。検品では使っていない |
+| 確かめられない文書 | iframe の中の要素への押下：同じ origin の iframe の中に届いた押下は、届いたものとして数える。届かなかった場合と、別の origin の iframe の場合は、確かめられないため、やり直さない。`page.setContent()` と `document.open()` で書き直した文書は、記録の処理が外れる場合がある（WebKit での動作は確かめていない。検品では使っていない） |
+| 押下のやり直しの直前に届く押下 | 押下をやり直す前に、前の試行の押下が遅れて届いていないことを確かめる。その確認の後、やり直しの押下を送るまでの間（数十 ms）に届いた場合は、検出しない（2 回押すことになる）。押下が遅れて届くことは、観測していない（観測したのは、1 件も届かない場合だけ） |
 | ポインターの入力の確認の対象 | 操作の前：locator の `click`、`dblclick`、`check`、`uncheck`、`hover`、`dragTo`（`setChecked` は `check` か `uncheck` を呼ぶ）。操作の後：`page.mouse.move`、`page.mouse.click`、`page.mouse.dblclick`、`locator.hover`、`locator.click`、`locator.dblclick`。`page.mouse.down`、`up`、`wheel` は、直前の移動を確かめるだけで、その操作自体は確かめない。`page.click()` など locator を使わない操作、`elementHandle` の操作、iframe の中、表示領域の外への移動、`trial` と `force` を指定した押下は確かめない。操作に渡した `timeout` は、操作の前の確認の待ち時間には適用されない（検品の制限時間まで待つ） |
 | 開いている途中の Dialog の中で Combobox を開いたときの ResizeObserver の報告 | 製品の側は変えていない（2 章の A）。`integration.spec.ts` は、この順序で操作しなくなった。この順序を意図して確かめる検品はない。報告が出た場合の表示への影響（メニューの最終の幅と位置）を確かめる検品を加えるかは、未決定 |
 | No. 7 の経過 | Mission Control の表示中に押下を始めた後、選択肢が見えなくなった経過は特定できていない。操作の前の確認により、入力が届かない間は押下を始めない |
