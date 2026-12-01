@@ -361,6 +361,7 @@ export function ReauthenticateDialog({
   action,
   hint,
   idPrefix,
+  finalFocus,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -372,6 +373,8 @@ export function ReauthenticateDialog({
   /** 補足（検証用の環境で、模擬のパスワードを示す場合など） */
   hint?: React.ReactNode
   idPrefix: string
+  /** 元の確認ダイアログが閉じている場合に戻す、残っている操作。 */
+  finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"]
 }) {
   const [password, setPassword] = React.useState("")
   const [error, setError] = React.useState<string | null>(null)
@@ -413,7 +416,7 @@ export function ReauthenticateDialog({
   const inputId = `${idPrefix}-reauth-password`
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <DialogContent size="sm" data-testid={`${idPrefix}-reauth`}>
+      <DialogContent size="sm" finalFocus={finalFocus} data-testid={`${idPrefix}-reauth`}>
         <form noValidate onSubmit={(e) => void submit(e)} className="contents">
           <DialogHeader>
             <DialogTitle>パスワードをもう一度入力してください</DialogTitle>

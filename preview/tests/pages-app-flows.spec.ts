@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
-import { expectRoute, hashOf, openApp, openAppAs, openFromSidebar, signInWithForm } from "./pages-app-helpers"
+import { expectRoute, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, signInWithForm } from "./pages-app-helpers"
 
 // Reference Application（#/reference-app）：業務の流れの横断の検品。画面の間の移動、データの整合（登録が一覧、詳細、
 // 指標、通知に反映される）、戻ったときの条件と位置の復元を、1 つの模擬のバックエンドで確かめる。
@@ -37,7 +37,7 @@ async function chooseRegion(page: Page, prefix: string, label: string) {
   await expect(page.getByRole("listbox")).toHaveCount(0)
 }
 
-test.describe("onboarding", () => {
+test.describe("onboarding", { tag: "@webkit" }, () => {
   test("a user without an organization signs in, creates one, and the home checklist counts the first customer registered from it", async ({ page }) => {
     await openApp(page)
     await signInWithForm(page, "usr_nakamura")
@@ -66,9 +66,8 @@ test.describe("onboarding", () => {
   })
 })
 
-test.describe("data management", () => {
-  test("list → sheet → detail → edit → save → list restores the conditions, page, selection, focus and the App Shell scroll", async ({ page }, info) => {
-    test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品（モバイルの流れは個別のプレビューで確かめている）")
+test.describe("data management", { tag: "@webkit" }, () => {
+  test("list → sheet → detail → edit → save → list restores the conditions, page, selection, focus and the App Shell scroll", async ({ page }) => {
     await openAppAs(page, "usr_sato", "?route=data.list&regions=kanto")
     await listReady(page)
     // 最初の表示では、並べ替えの結果を読み上げない（開発の描画の StrictMode で effect が 2 回実行されても）
@@ -113,7 +112,7 @@ test.describe("data management", () => {
   })
 })
 
-test.describe("contracts and metrics", () => {
+test.describe("contracts and metrics", { tag: "@webkit" }, () => {
   test("registering a customer does not change MRR; a contract registered from the customer raises MRR on home and in analytics by the server's fee", async ({ page }) => {
     await openAppAs(page, "usr_sato", "?route=dashboard.strategic")
     await expect(page.getByTestId("strategic-metric-mrr").locator("data")).toBeVisible()
@@ -160,9 +159,8 @@ test.describe("contracts and metrics", () => {
   })
 })
 
-test.describe("analysis", () => {
-  test("home → analysis → comparison → drill-down → customer → back keeps the actual period, conditions and focus", async ({ page }, info) => {
-    test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品")
+test.describe("analysis", { tag: "@webkit" }, () => {
+  test("home → analysis → comparison → drill-down → customer → back keeps the actual period, conditions and focus", async ({ page }) => {
     await openAppAs(page, "usr_sato", "?route=dashboard.strategic&period=last-month")
     await expect(page.getByTestId("strategic-metric-mrr").locator("data")).toBeVisible()
     await page.getByRole("link", { name: "同じ条件で分析する" }).click()
@@ -206,7 +204,7 @@ test.describe("analysis", () => {
   })
 })
 
-test.describe("import", () => {
+test.describe("import", { tag: "@webkit" }, () => {
   test.use({ timezoneId: "Asia/Tokyo" })
   test("data list → import → result → notification and the list show the imported customers; the operational dashboard links back to the result", async ({ page }) => {
     await openAppAs(page, "usr_sato", "?route=data.list")
@@ -253,7 +251,7 @@ test.describe("import", () => {
   })
 })
 
-test.describe("settings and permissions", () => {
+test.describe("settings and permissions", { tag: "@webkit" }, () => {
   test("turning off in-app business notifications in Notification Settings stops them in the notification center; turning them on again delivers them", async ({ page }) => {
     await openAppAs(page, "usr_sato", "?route=settings.notifications")
     const push = (title: string) =>
@@ -291,5 +289,70 @@ test.describe("settings and permissions", () => {
     }, roleId)
     await expect(page.getByTestId("record-edit-submit")).toHaveAttribute("aria-disabled", "true")
     await expect(page.locator("#record-edit-note")).toHaveValue("権限の変更の前のメモ")
+  })
+})
+
+test.describe("unknown results across screens", { tag: "@webkit" }, () => {
+  test("an approval with an unknown result stays blocked after leaving and returning, is checked with the original operation ID, and is not shown to another user or workspace", { tag: "@webkit" }, async ({ page }) => {
+    await openAppAs(page, "usr_sato", "?route=dashboard.operational")
+    const approve = page.locator("[data-testid^=ops-approve-]").first()
+    await expect(approve).toBeEnabled()
+    const id = (await approve.getAttribute("data-testid"))!.slice("ops-approve-".length)
+    // 要求が届かない（処理されていない）。画面は結果が不明として扱う
+    await page.evaluate(() => window.__fdReference!.control.failNext("applications.decide", "network-before", 1))
+    await approve.click()
+    const unknown = page.getByTestId(`ops-application-unknown-${id}`)
+    await expect(unknown).toBeVisible()
+    const decideOps = () => page.evaluate(() => window.__fdReference!.control.requests("applications.decide").map((r) => r.operationId))
+    const statusOps = () => page.evaluate(() => window.__fdReference!.control.requests("operations.status").map((r) => r.key))
+    const [original] = await decideOps()
+    expect(original).toBeTruthy()
+
+    // 画面を離れて戻る：結果が不明のまま示し、処理の操作を置かない（照会するまで、もう一度処理させない）
+    await openFromSidebar(page, "顧客")
+    await expectRoute(page, "data.list")
+    await openFromSidebar(page, "業務の状況")
+    await expectRoute(page, "dashboard.operational")
+    await expect(unknown).toBeVisible()
+    await expect(page.getByTestId(`ops-approve-${id}`)).toHaveCount(0)
+    await expect(page.getByTestId(`ops-reject-${id}`)).toHaveCount(0)
+    expect(await decideOps()).toEqual([original])
+    await page.screenshot({ path: test.info().outputPath("approval-unknown-return.png"), fullPage: true })
+
+    // A → B → A：別の組織には示さない。戻ると、同じ要求を追跡している
+    await openAccountMenu(page)
+    await page.getByTestId("app-workspace-ws_kyushu").click()
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-workspace", "ws_kyushu")
+    await expect(page.locator("[data-testid^=ops-application-unknown-]")).toHaveCount(0)
+    await openAccountMenu(page)
+    await page.getByTestId("app-workspace-ws_hq").click()
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-workspace", "ws_hq")
+    await expect(unknown).toBeVisible()
+    await expect(page.getByTestId(`ops-approve-${id}`)).toHaveCount(0)
+
+    // 別の利用者：前の利用者の要求を示さない
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_tanaka"))
+    await page.getByRole("button", { name: "続ける" }).click()
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-user", "usr_tanaka")
+    await openFromSidebar(page, "業務の状況")
+    await expectRoute(page, "dashboard.operational")
+    await expect(page.getByTestId("ops-queue-list")).toBeVisible()
+    await expect(page.locator("[data-testid^=ops-application-unknown-]")).toHaveCount(0)
+
+    // 同じ利用者に戻ると、同じ要求を追跡している。照会は元の operationId で行い、届いていなければ同じ operationId で処理し直す
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_sato"))
+    await page.getByRole("button", { name: "続ける" }).click()
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-user", "usr_sato")
+    await openFromSidebar(page, "業務の状況")
+    await expect(unknown).toBeVisible()
+    expect(await statusOps()).toEqual([])
+    await page.getByTestId(`ops-application-check-${id}`).click()
+    await expect(page.getByTestId(`ops-application-notice-${id}`)).toHaveText("処理されていませんでした。もう一度処理できます。")
+    expect(await statusOps()).toEqual([original])
+    await page.getByTestId(`ops-approve-${id}`).click()
+    await expect(page.getByTestId(`ops-application-done-${id}`)).toHaveText("承認しました")
+    expect(await decideOps()).toEqual([original, original])
+    const status = await page.evaluate((appId) => window.__fdReference!.control.data().applications.find((a) => a.id === appId)!.status, id)
+    expect(status).toBe("approved")
   })
 })

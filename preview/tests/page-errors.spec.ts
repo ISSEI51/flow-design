@@ -117,6 +117,17 @@ test.describe("classifyPageErrors", () => {
     expect(classifyPageErrors([event(1000, {}, "doc-0"), windowError(1001)], ...WEBKIT).unexplained).toHaveLength(1)
   })
 
+  test("each window error explains at most one pageerror, even when another window error is far away", () => {
+    // 2 件の window の error（1000ms と 2000ms）のうち、1001ms と 1003ms の pageerror と 50ms 以内に対になるのは 1000ms の 1 件だけ
+    const list = [event(1000), windowError(1001), event(2000), windowError(2001), pageError(1002), pageError(1003)]
+    const r = classifyPageErrors(list, ...WEBKIT)
+    expect(r.environment).toHaveLength(3)
+    expect(r.unexplained).toHaveLength(1)
+    expect(r.unexplained[0].kind).toBe("pageerror")
+    // それぞれの近くに 1 件ずつなら、すべて対になる
+    expect(classifyPageErrors([event(1000), windowError(1001), event(2000), windowError(2001), pageError(1002), pageError(2002)], ...WEBKIT).unexplained).toEqual([])
+  })
+
   test("a pageerror is matched by the Node time, not by the page time", () => {
     // ページの時計を固定しても、Node で受け取った時刻で照合する
     const r = classifyPageErrors([event(1000), windowError(1001), pageError(1030)], ...WEBKIT)
@@ -158,6 +169,7 @@ const HREF = "http://localhost:5488/#/dialog"
 const roNotice = (over: Partial<ErrorRecord> = {}): ErrorRecord => ({
   kind: "window-error",
   message: RESIZE_OBSERVER_MESSAGE,
+  errorIsNull: true,
   stack: undefined,
   filename: HREF,
   href: HREF,
@@ -206,6 +218,30 @@ test.describe("ResizeObserver notification", () => {
     expect(judgePageErrors([roNotice({ nodeTime: 1000 }), roPageError(1005), roPageError(1010)], "webkit", "27.2").unexplained).toHaveLength(1)
   })
 
+  test("WebKit's pageerror pairs one-to-one: a window error far away does not explain a second pageerror", () => {
+    // 受け入れた window の error は 1000ms と 2000ms。pageerror は 1001ms と 1002ms。2 件目の pageerror の 50ms 以内には、
+    // 対にしていない window の error がない（1000ms は 1 件目と対になった）
+    const r = judgePageErrors([roNotice({ nodeTime: 1000 }), roNotice({ nodeTime: 2000 }), roPageError(1001), roPageError(1002)], "webkit", "27.2")
+    expect(r.resizeObserver).toHaveLength(3)
+    expect(r.unexplained).toHaveLength(1)
+    expect(r.unexplained[0].kind).toBe("pageerror")
+    expect(r.failures).toHaveLength(1)
+    // それぞれの window の error の近くに 1 件ずつなら、すべて対になる
+    const both = judgePageErrors([roNotice({ nodeTime: 1000 }), roNotice({ nodeTime: 2000 }), roPageError(1001), roPageError(2001)], "webkit", "27.2")
+    expect(both.resizeObserver).toHaveLength(4)
+    expect(both.failures).toEqual([])
+  })
+
+  test("the pageerror pair is accepted only in WebKit (Chromium does not report it)", () => {
+    for (const [browser, version] of [["chromium", "159.0"], ["firefox", "150.0"]] as const) {
+      const r = judgePageErrors([roNotice({ nodeTime: 1000 }), roPageError(1001)], browser, version)
+      // window の error は受け入れる（ブラウザの条件を付けない）。pageerror は失敗にする
+      expect(r.resizeObserver.map((x) => x.kind), browser).toEqual(["window-error"])
+      expect(r.unexplained.map((x) => x.kind), browser).toEqual(["pageerror"])
+      expect(r.failures, browser).toHaveLength(1)
+    }
+  })
+
   test("anything that does not meet every condition still fails", () => {
     const cases: [string, ErrorRecord][] = [
       ["another message", roNotice({ message: "ResizeObserver loop limit exceeded" })],
@@ -213,6 +249,8 @@ test.describe("ResizeObserver notification", () => {
       ["a message without the period", roNotice({ message: RESIZE_OBSERVER_MESSAGE.slice(0, -1) })],
       ["an error object (stack)", roNotice({ stack: "Error: ResizeObserver loop completed with undelivered notifications.\n    at x (http://localhost/app.js:1:1)" })],
       ["an empty stack string", roNotice({ stack: "" })],
+      ["an error that is not null, without a stack", roNotice({ errorIsNull: false })],
+      ["error not recorded (an older record without errorIsNull)", roNotice({ errorIsNull: undefined })],
       ["a filename of a script", roNotice({ filename: "http://localhost:5174/src/main.tsx" })],
       ["a filename of another URL", roNotice({ filename: "http://localhost:5488/#/combobox" })],
       ["a filename without the recorded URL", roNotice({ href: undefined })],
@@ -301,5 +339,49 @@ test.describe("startPageErrorRecording", () => {
     expect(list.filter((r) => r.kind !== "console" && r.message.includes("timer boom"))).toEqual([])
     // コンソールのエラーとして、検品を失敗にする
     expect(judgePageErrors(list, "chromium", "159").failures.some((f) => f.includes("timer boom"))).toBe(true)
+  })
+
+  test("the recorder keeps whether ErrorEvent.error is null; only a null error with the ResizeObserver text is accepted", async ({ page }) => {
+    const list = await startPageErrorRecording(page)
+    await page.goto("/#/button")
+    await page.getByRole("heading", { level: 1 }).waitFor()
+    // 条件 3 の Overlay の記録を満たす要素（実際の Dialog と Select の data-slot と data-open）を置く
+    await page.evaluate(() => {
+      for (const slot of ["dialog-content", "select-content"]) {
+        const el = document.createElement("div")
+        el.dataset.open = ""
+        el.dataset.slot = slot
+        document.body.append(el)
+      }
+    })
+    // ブラウザの報告と同じ形（文言、filename は空、行と列は 0）で、error の値だけを変える
+    const cases = [
+      { name: "null", error: "null" },
+      { name: "an object without a stack", error: "object" },
+      { name: "a string", error: "string" },
+      { name: "an Error with a stack", error: "Error" },
+    ] as const
+    for (const c of cases) {
+      const before = list.length
+      await page.evaluate(
+        ([message, kind]) => {
+          const error = kind === "null" ? null : kind === "object" ? { message: "product error without stack" } : kind === "string" ? "product error" : new Error("product error")
+          window.dispatchEvent(new ErrorEvent("error", { message, error, filename: "", lineno: 0, colno: 0 }))
+        },
+        [RESIZE_OBSERVER_MESSAGE, c.error] as const
+      )
+      await expect.poll(() => list.length, c.name).toBe(before + 1)
+      const record = list[list.length - 1]
+      expect(record.kind, c.name).toBe("window-error")
+      expect(record.errorIsNull, c.name).toBe(c.error === "null")
+      const r = judgePageErrors([record], "chromium", "159")
+      if (c.error === "null") {
+        expect(r.resizeObserver, c.name).toHaveLength(1)
+        expect(r.failures, c.name).toEqual([])
+      } else {
+        expect(r.resizeObserver, c.name).toEqual([])
+        expect(r.failures, c.name).toHaveLength(1)
+      }
+    }
   })
 })

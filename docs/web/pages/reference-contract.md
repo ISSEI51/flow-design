@@ -387,6 +387,8 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 - 通知の対象（`target`）は、`destinationForTarget(target)` で移動先にする。対象が削除されても通知は残り、移動先の画面が「見つかりません」を示す（`customers.get` が `null` を返す）。取り込みのジョブは `workflow.import`（`jobId`）、ほかのジョブは `dashboard.operational`（`jobId`）、メンバーは `admin.members`（`open`）、契約は `data.detail`（`tab: "contracts"`）へ移る。
 - 通知の既読（`read`）は、利用者ごとの閲覧の状態である。対象の業務の状態（申込の処理、取り込みの失敗）は変えない。
 - `api.notifications.list` の応答は、Registry の `NotificationPage`、`setRead` と `markAllRead` の応答は `ReadUpdateReport` の形である（`useNotificationFeed` に、そのまま渡せる）。
+- 取得と購読は、通知の作成時だけでなく現在の対象認可と内容の必要権限（requires）を確認する。閲覧できない応答は withheld=true とし、title は空、target と groupKey は null にする。顧客の閲覧制限と組織も照合する。削除した顧客については名前を含まない閲覧判定用記録を残し、削除前から閲覧を制限された対象の通知を公開しない。現在の権限で閲覧できる削除済み顧客の通知は従来どおり残し、移動先で見つからないことを知らせる。
+- UI は認可再確認中と対象データ再取得中を保護し、通知ごとの内容を現在の認可で制限する。詳細は [修正と限定検品](integration-review-fixes.md)。
 
 ## 11. 画面の移動の契約
 

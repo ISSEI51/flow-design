@@ -209,3 +209,8 @@ PR #9 の本文から転記した（Pages Integration Review（08）が記入。
   failed、flaky、interrupted は 0。unexplained の page errors 0、consoleProduct 0。Vite の HMR、再読み込み、依存の再最適化 0。anomalies 0。
 - 不合格として数えなかった起動：`verify-465207d-1`（蓋を閉じたことによるスリープ）、`verify-465207d-2`（integration.spec.ts:112 の ResizeObserver の記録）、`verify-036a5ae-1`（WebKit のポインターの判定などの既存の不安定さ 4 件）。後の 2 つの原因は PR #14 で修正された。
 
+## Phase 4 の追加検品と修正
+
+`pages-app-review-gaps.spec.ts` は App Shell 上で、一括応答の1行欠落、最初のAの操作応答がA→B→A後に届く経路、古い再認証の続きから操作を始めないこと、再認証後のフォーカスを Chromium/WebKit の desktop/mobile で確認する。一括応答は実サービスの処理後の応答だけを検品内で欠落させる（サービスの権限検証は通す）。欠落した結果を成功扱いせず照会操作を残し、再送しない。
+
+再認証後は body にフォーカスが落ちることを再現した。元の確認 Dialog が閉じているため、残る Sheet（その中の操作が再確認で消える間は Sheet の枠）、または検索欄へ戻し、再確認と一覧取得の commit 後に操作へ復帰する。利用者が別の場所へ移したフォーカスと、スコープを越える古い復帰依頼は受け付けない。内部の ReauthenticateDialog に finalFocus を渡したが、MemberManagement の公開propsは変更していない。旧レビュー時の「未検証」はこの追記で更新する。詳細と各実行の失敗履歴は [修正と限定検品](integration-review-fixes.md)。

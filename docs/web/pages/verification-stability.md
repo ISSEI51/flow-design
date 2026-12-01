@@ -210,11 +210,11 @@ log show --start "2026-11-30 16:06:00" --end "2026-11-30 16:36:30" --style compa
 ### 条件（`preview/tests/page-errors.ts` の `isResizeObserverNotification`。条件を広げない）
 
 1. window の `error` で、文言が完全に一致する。
-2. stack がない（`ErrorEvent.error` が null）。`filename` は、空か、記録した時点の文書の URL（記録に加えた `href`）と完全に一致し、行と列が 0。
+2. 実際の `ErrorEvent.error === null` を記録した `errorIsNull` が true で、stack がない。`filename` は、空か、記録した時点の文書の URL（記録に加えた `href`）と完全に一致し、行と列が 0。
 3. 発生した時点に開いていた Overlay の記録に、幅がトリガーに従うメニュー（`select-content`、`combobox-content`、`listbox`）と、外側の Overlay（`dialog-content`、`alert-dialog-content`、`confirm-action-dialog`、`popover-content`、`sheet-content`、`drawer-popup`）の両方がある。
-4. `pageerror` は、文言が完全に一致し、stack が空文字で、1〜3 を満たして受け入れた window の `error` と、Node の受信時刻で 50ms 以内に対になるものだけ。件数は、対の window の `error` の件数を超えない（WebKit の座標が NaN の事象と同じ対の判定）。
+4. WebKit の `pageerror` だけが対象。文言が完全に一致し、stack が空文字で、1〜3 を満たして受け入れた window の `error` と、Node の受信時刻で 50ms 以内に対になるものだけ。一度対にした window の `error` は消費し、ほかの pageerror に再使用しない。離れた window error の件数で追加例外を免除しない（座標が NaN の事象も同じ一対一対応）。
 
-`unhandledrejection`、ほかの文言、ほかの URL の `filename`、0 でない行と列、stack のある報告、単独の `pageerror`、Overlay の条件を満たさない記録（メニューだけ、外側だけ）は、従来どおり失敗にする。ブラウザの種類と版の条件は付けない（Chromium と WebKit で同じ仕組み）。
+`unhandledrejection`、ほかの文言、ほかの URL の `filename`、0 でない行と列、stack のある報告、単独の `pageerror`、Overlay の条件を満たさない記録（メニューだけ、外側だけ）は、従来どおり失敗にする。window error にはブラウザの種類と版の条件を付けない。pageerror の免除は WebKit に限定する。
 
 記録の変更：開いている Overlay の記録の選択子に `[data-open][role=dialog]` と `[data-open][role=alertdialog]` を加えた（`data-slot` を上書きした Dialog を記録するため）。Overlay の記録は、この分類にだけ使う（ほかの分類と判定は、記録した Overlay を見ない）。window の `error` の記録に `href`（その時点の `location.href`）を加えた。
 
@@ -233,3 +233,7 @@ log show --start "2026-11-30 16:06:00" --end "2026-11-30 16:36:30" --style compa
 | Components の修正（メニューの幅の決め方、外側の拡大の動き） | Registry & Gallery へ引き継ぐ |
 | 動きの途中のフレームの見た目 | 目視では確かめていない（動きが終わった後の状態だけを検品で確かめている） |
 | 閉じる側の順序（一覧が閉じる動きの途中で Dialog を閉じる） | 記録の時点で `data-open` が外れている場合は、条件 3 を満たさず、従来どおり失敗になる。既存の検品は、一覧が閉じてから閉じる順序である |
+
+### 独立レビューで見つかった条件漏れの修正
+
+5486868 は stack の有無だけでは null を判別できず、件数制限だけでは一対一にならず、Chromium の pageerror も受け入れていた。実際の ErrorEvent を null・stackなしオブジェクト・文字列・Error で記録する試験、離れた window error がある負例、Chromium/Firefox の pageerror の負例を追加した。50ms、文言、stack、filename/行列、Overlay、記録・注記・集計は維持した。非有限座標の対応も既存の一対一条件を厳密にした（許容対象は増やさない）。限定実測は [修正記録](integration-review-fixes.md)。

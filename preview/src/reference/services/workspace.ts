@@ -6,7 +6,7 @@ import type { NotificationPage } from "@/patterns/notification-feed"
 import { Reject, type Authorized, type ComponentHealth, type Core, type MutationOptions, type RequestOptions, type RequestScope, type ServiceComponent } from "../core"
 import { isValidTimeZone } from "@/patterns/analysis-time"
 import { REFERENCE_TIME_ZONE, systemRolesFor } from "../fixture"
-import { referenceScopeKey, type NotificationId, type NotificationRecord, type OperationId, type PermissionId, type UserId, type WorkspaceId } from "../model"
+import { referenceScopeKey, type NotificationId, type NotificationView, type OperationId, type PermissionId, type UserId, type WorkspaceId } from "../model"
 import { ReferenceNetworkError, type BatchResult, type MutationResult } from "../results"
 
 // ---------------------------------------------------------------- 通知
@@ -22,13 +22,14 @@ export function createNotificationService(core: Core) {
      * 自分あての、この組織の通知（新しい順）。useNotificationFeed の fetcher に使う。
      * before に sequence を渡すと、それより古い通知を返す。asOf は、応答が反映している sequence の最大値
      */
-    list(scope: RequestScope, input: { limit?: number; before?: number } = {}, options?: RequestOptions): Promise<NotificationPage<NotificationRecord>> {
+    list(scope: RequestScope, input: { limit?: number; before?: number } = {}, options?: RequestOptions): Promise<NotificationPage<NotificationView>> {
       return core.query({ kind: "notifications.list", component: "notifications", key: JSON.stringify(input), payload: input, signal: options?.signal }, scope, {}, () => {
         const all = own(scope).sort((a, b) => b.sequence - a.sequence)
         const older = input.before === undefined ? all : all.filter((n) => n.sequence < input.before!)
         const limit = input.limit ?? 20
         return {
-          items: older.slice(0, limit),
+          // 宛先の現在の権限で、対象または内容を閲覧できない通知は、タイトルと対象を返さない（作った時点の判定に頼らない）
+          items: older.slice(0, limit).map(core.notificationView),
           unreadCount: all.filter((n) => !n.read).length,
           hasMore: older.length > limit,
           asOf: all.length > 0 ? all[0].sequence : 0,
@@ -56,9 +57,10 @@ export function createNotificationService(core: Core) {
 
     /**
      * 新着の通知の購読（リアルタイムの受信の模擬）。購読したセッションが有効な間、自分あての、この組織の通知だけが届く。
+     * 届く通知の形は、取得と同じ（NotificationView）。
      * 戻り値を呼ぶと解除する。ログインしていない、所属していない場合は例外
      */
-    subscribe(scope: RequestScope, listener: (notification: NotificationRecord) => void): () => void {
+    subscribe(scope: RequestScope, listener: (notification: NotificationView) => void): () => void {
       let auth
       try {
         auth = core.authorize(scope)

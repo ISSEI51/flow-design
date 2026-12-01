@@ -174,7 +174,7 @@ export function createReferenceBackend(options: ReferenceBackendOptions = {}) {
     deleteCustomer(id: CustomerId) {
       const c = data().customers.find((x) => x.id === id)
       if (!c) throw new RangeError("顧客が見つかりません")
-      data().customers = data().customers.filter((x) => x.id !== id)
+      core.removeCustomer(c)
       data().contracts = data().contracts.filter((k) => k.customerId !== id)
       for (const a of data().applications) if (a.customerId === id) a.customerId = null
       core.bumpData(c.workspaceId, "customer", [id], "external")
@@ -210,13 +210,13 @@ export function createReferenceBackend(options: ReferenceBackendOptions = {}) {
     redeliverNotification(notificationId: string) {
       const n = data().notifications.find((x) => x.id === notificationId)
       if (!n) throw new RangeError("通知が見つかりません")
-      return core.notify({ eventId: n.eventId, workspaceId: n.workspaceId, userId: n.userId, type: n.type, title: n.title, target: n.target })?.id ?? null
+      return core.notify({ eventId: n.eventId, workspaceId: n.workspaceId, userId: n.userId, type: n.type, title: n.title, target: n.target, requires: n.requires })?.id ?? null
     },
     /** 通知を直接作り、購読中の画面へ届ける（お知らせ、または対象のある通知）。作らなかった場合は null */
-    pushNotification(input: { workspaceId: WorkspaceId; userId: UserId; title: string; type?: NotificationType; target?: TargetRef | null }) {
+    pushNotification(input: { workspaceId: WorkspaceId; userId: UserId; title: string; type?: NotificationType; target?: TargetRef | null; requires?: PermissionId[] }) {
       const n = data().counters.announcement ?? 1
       data().counters.announcement = n + 1
-      return core.notify({ eventId: `ann_${String(n).padStart(4, "0")}`, workspaceId: input.workspaceId, userId: input.userId, type: input.type ?? "system", title: input.title, target: input.target ?? null })?.id ?? null
+      return core.notify({ eventId: `ann_${String(n).padStart(4, "0")}`, workspaceId: input.workspaceId, userId: input.userId, type: input.type ?? "system", title: input.title, target: input.target ?? null, requires: input.requires })?.id ?? null
     },
 
     // ------------------------------------------------------------ ジョブ

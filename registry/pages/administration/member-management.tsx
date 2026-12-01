@@ -500,6 +500,19 @@ function MemberList<P extends string, F extends string, R extends string>({
   const confirm = confirmState && operations.isCurrent(confirmState.snapshot) ? confirmState.confirm : null
   const [reauth, setReauth] = React.useState<{ snapshot: ScopeSnapshot; action: string; retry: () => void } | null>(null)
   const reauthNow = reauth && operations.isCurrent(reauth.snapshot) ? reauth : null
+  const [reauthFocus, setReauthFocus] = React.useState<{ snapshot: ScopeSnapshot; start: Element | null } | null>(null)
+  // 再認証後の変更は認可と一覧を再取得する。Sheet の操作が一度消えるため、再描画を待って戻す。
+  React.useEffect(() => {
+    if (!reauthFocus) return
+    if (!operations.isCurrent(reauthFocus.snapshot)) { setReauthFocus(null); return }
+    if (reauthNow || concealed || locked || operations.busy !== null) return
+    const sheet = document.querySelector<HTMLElement>(`[data-member-sheet="${idPrefix}"]`)
+    const target = sheet ? sheet.querySelector<HTMLElement>("[data-sheet-action=role]") : searchRef.current
+    if (!target) return
+    const active = document.activeElement
+    if (!active || active === document.body || active === reauthFocus.start || active.matches("[role=dialog],[role=alertdialog]")) target.focus()
+    setReauthFocus(null)
+  })
 
   // 影響を確かめる対象：開いているロールの変更、確認、簡易の詳細のメンバー（行のメニューから直接開いた場合も、影響を示す）
   const openImpact = roleTarget?.id ?? (confirm?.item.kind === "member" ? confirm.item.id : null) ?? (openRow?.kind === "member" ? openRow.id : null)
@@ -1139,10 +1152,18 @@ function MemberList<P extends string, F extends string, R extends string>({
         open={reauthNow !== null}
         onOpenChange={(open) => !open && setReauth(null)}
         onReauthenticate={onReauthenticate}
-        onConfirmed={() => reauthNow?.retry()}
+        onConfirmed={() => {
+          if (!reauthNow) return
+          setReauthFocus({ snapshot: reauthNow.snapshot, start: document.activeElement })
+          reauthNow.retry()
+        }}
         action={reauthNow?.action ?? ""}
         hint={reauthenticateHint}
         idPrefix={idPrefix}
+        finalFocus={() => {
+          const sheet = document.querySelector<HTMLElement>(`[data-member-sheet="${idPrefix}"]`)
+          return sheet?.querySelector<HTMLElement>("[data-sheet-action=role]") ?? sheet ?? searchRef.current
+        }}
       />
     </RowContext.Provider>
   )
@@ -1504,6 +1525,7 @@ function MemberDetailSheet({
                       focusableWhenDisabled
                       aria-describedby={blocked || lastOwner || item.status !== "active" ? reasonId : undefined}
                       onClick={() => handlers.changeRole(item)}
+                      data-sheet-action="role"
                       data-testid={`${idPrefix}-sheet-role`}
                     >
                       ロールを変更

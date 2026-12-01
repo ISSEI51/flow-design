@@ -19,6 +19,48 @@ declare global {
 
 const JOB_STEP_MS = 2_000
 
+test("a verified restriction is announced while results remain readable and retry stays absent", { tag: "@webkit" }, async ({ page }) => {
+  await page.route("**/ssr.html", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace("/src/ssr/client.tsx", "/src/ssr/pages-import-restriction-client.tsx") })
+  })
+  await page.goto("/ssr.html")
+  await expect(page.getByTestId("import-result-restriction")).toHaveCount(0)
+  await page.getByRole("button", { name: "認可確認を完了" }).click()
+  await expect(page.getByTestId("import-result-restriction")).toHaveAttribute("role", "status")
+  await expect(page.getByTestId("import-result-restriction")).toHaveText("結果の閲覧のみ許可されています")
+  await expect(page.getByTestId("import-failed")).toContainText("一時的な失敗")
+  await expect(page.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+  await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(0)
+})
+
+test("an applied retry whose status withholds its job enters lost and focuses the heading", { tag: "@webkit" }, async ({ page }) => {
+  await open(page)
+  await toConfirm(page)
+  await page.evaluate(() => window.__fdReference!.control.imports.rowOutcomes.set(3, "failed"))
+  await page.getByTestId("import-run").click()
+  await control(page).advance(2)
+  const result = page.locator('[data-slot="import-result"]')
+  await expect(result.getByRole("button", { name: "失敗した 1件だけを再処理" })).toBeVisible()
+  await page.evaluate(() => {
+    const b = window.__fdReference!
+    b.control.failNext("imports.retry", "network-after")
+  })
+  await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
+  await expect(page.getByTestId("import-check-start")).toBeFocused()
+  await page.evaluate(() => {
+    const c = window.__fdReference!.control
+    const role = c.data().roles.find((r) => r.id === "rol_hq_owner")!
+    c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "audit.view"))
+  })
+  await page.getByTestId("import-check-start").click()
+  await expect(page.getByText("再処理は始まっていました。現在の権限では、処理の状態を表示できません。")).toBeVisible()
+  await expect(page.getByTestId("import-heading")).toBeFocused()
+  await expect(result.getByRole("button", { name: /再処理/ })).toHaveCount(0)
+  await expect(page.getByTestId("import-failed").getByRole("columnheader", { name: "再処理" })).toHaveCount(0)
+  expect(await control(page).requests("imports.retry")).toBe(1)
+})
+
 async function open(page: Page, query = "") {
   await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
   await page.goto(`/#/pages-import?route=workflow.import${query}`)

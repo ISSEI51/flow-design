@@ -22,11 +22,13 @@ import {
   workspacePlanFeatures,
   type BusinessEvent,
   type BusinessEventType,
+  type Customer,
   type FeatureId,
   type Member,
   type NotificationRecord,
   type NotificationSettingKey,
   type NotificationType,
+  type NotificationView,
   type OperationId,
   type PermissionId,
   type ReferenceData,
@@ -164,7 +166,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     operationSecrets: new Map<OperationId, string>(),
     health: {} as Partial<Record<ServiceComponent, ComponentHealth>>,
     /** 通知の購読（利用者と組織ごと） */
-    subscriptions: new Set<{ token: string; userId: UserId; workspaceId: WorkspaceId; listener: (n: NotificationRecord) => void }>(),
+    subscriptions: new Set<{ token: string; userId: UserId; workspaceId: WorkspaceId; listener: (n: NotificationView) => void }>(),
     seriesCaches: new Map<string, ReturnType<typeof createSeriesCache>>(),
     /** 閲覧できない明細の件数を、応答に含めるか（製品の情報公開の方針の例） */
     hiddenCountPolicy: "show" as "show" | "hide",
@@ -619,16 +621,41 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     return !customer.restricted || role.permissions.includes("customers.view-restricted")
   }
 
-  /** 利用者が、通知の対象を閲覧できるか。対象が顧客と契約の場合は、その顧客を閲覧できること */
+  /**
+   * 利用者が、通知の対象を、現在の権限で閲覧できるか。対象が顧客と契約の場合は、その顧客を閲覧できること。
+   * 削除した顧客は、削除した時点の閲覧の制限（DeletedCustomer）で判定する（名前は残っていないため、移動先は「見つかりません」を示す）。
+   * どちらの記録もない顧客は、判定できないため閲覧できないとする
+   */
   function canViewTarget(userId: UserId, workspaceId: WorkspaceId, target: TargetRef | null, requires: readonly PermissionId[]): boolean {
     const member = memberOf(userId, workspaceId)
     const role = member && member.status === "active" ? roleOf(member) : undefined
     if (!role || requires.some((p) => !role.permissions.includes(p))) return false
-    if (target?.kind !== "customer" && target?.kind !== "contract") return true
+    if (!target) return true
+    if (target.kind === "job") return role.permissions.includes(target.jobKind === "import" ? "imports.run" : "analytics.view") && state.data.jobs.some((j) => j.id === target.id && j.workspaceId === workspaceId)
+    if (target.kind === "member") return role.permissions.includes("members.view") && state.data.members.some((m) => m.id === target.id && m.workspaceId === workspaceId)
+    if (target.kind === "role") return role.permissions.includes("roles.view") && state.data.roles.some((r) => r.id === target.id && r.workspaceId === workspaceId)
+    if (target.kind === "application") return role.permissions.includes("applications.view") && state.data.applications.some((a) => a.id === target.id && a.workspaceId === workspaceId)
+    if (target.kind === "settings") return target.id !== "organization" || role.permissions.includes("settings.org.view")
     const customerId = target.kind === "customer" ? target.id : target.customerId
-    const customer = state.data.customers.find((c) => c.id === customerId)
+    const customer = state.data.customers.find((c) => c.id === customerId) ?? state.data.deletedCustomers.find((c) => c.id === customerId)
     if (!customer || !canViewCustomer(userId, workspaceId, customer)) return false
     return target.kind === "customer" || role.permissions.includes("contracts.view")
+  }
+
+  /**
+   * 通知の応答の形。宛先が、現在の権限で対象または内容を閲覧できない場合は、タイトル、対象、集約のキーを返さない。
+   * 取得（notifications.list）と購読の両方で使う（作った時点の判定だけでは、後の権限の失効、閲覧の制限、削除を反映できない）
+   */
+  function notificationView(n: NotificationRecord): NotificationView {
+    const { title, target, groupKey, ...rest } = clone(n)
+    if (canViewTarget(n.userId, n.workspaceId, n.target, n.requires)) return { ...rest, withheld: false, title, target, groupKey }
+    return { ...rest, withheld: true, title: "", target: null, groupKey: null }
+  }
+
+  /** 顧客を削除する。閲覧の可否の判定に必要な値（組織、閲覧の制限）だけを残す */
+  function removeCustomer(customer: Customer) {
+    state.data.customers = state.data.customers.filter((c) => c.id !== customer.id)
+    state.data.deletedCustomers = [...state.data.deletedCustomers.filter((c) => c.id !== customer.id), { id: customer.id, workspaceId: customer.workspaceId, restricted: customer.restricted }]
   }
 
   /**
@@ -665,6 +692,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
       read: false,
       sequence: n,
       groupKey: input.groupKey ?? null,
+      requires: [...(input.requires ?? [])],
     }
     state.data.notifications.push(record)
     emit({ type: "notification", workspaceId: record.workspaceId })
@@ -672,7 +700,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
       // 購読したセッションが有効な間だけ届ける（ログアウト、別の利用者への切り替えの後は届けない）
       if (sub.userId !== record.userId || sub.workspaceId !== record.workspaceId) continue
       if (state.session?.token !== sub.token) continue
-      sub.listener(clone(record))
+      sub.listener(notificationView(record))
     }
     return record
   }
@@ -712,6 +740,8 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     metricsFor,
     effectiveChannel,
     canViewCustomer,
+    notificationView,
+    removeCustomer,
     resultVisible,
     recordEvent,
     notify,

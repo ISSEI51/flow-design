@@ -322,7 +322,22 @@ export type NotificationRecord = {
   /** サーバーが通知を受け付けた順の番号（一括既読のカーソル） */
   sequence: number
   groupKey: string | null
+  /**
+   * 通知の内容を知るために必要な権限（契約の内容を含む通知の contracts.view など）。作るときだけでなく、取得するたびに、
+   * 宛先の現在の権限と、対象の現在の閲覧の可否で確かめる
+   */
+  requires: PermissionId[]
 }
+
+/**
+ * 通知の取得と購読の応答。宛先が、現在の権限で対象または内容を閲覧できない通知は、タイトル、対象、集約のキーを返さない
+ * （withheld）。作った後の権限の失効、対象の閲覧の制限、対象の削除を、取得するたびに反映する
+ */
+export type NotificationView = Omit<NotificationRecord, "title" | "target" | "groupKey"> &
+  ({ withheld: false; title: string; target: TargetRef | null; groupKey: string | null } | { withheld: true; title: ""; target: null; groupKey: null })
+
+/** 削除した顧客の、閲覧の可否の判定に必要な値だけを残す記録（名前は残さない）。削除の後に、通知の内容を表示してよいかを確かめる */
+export type DeletedCustomer = { id: CustomerId; workspaceId: WorkspaceId; restricted: boolean }
 
 export type BusinessEventType =
   | "customer.created"
@@ -429,6 +444,8 @@ export type ReferenceData = {
   importInputs: Record<JobId, { rows: ImportRowInput[]; options: ImportOptions }>
   targets: Target[]
   notifications: NotificationRecord[]
+  /** 削除した顧客（閲覧の可否の判定だけに使う） */
+  deletedCustomers: DeletedCustomer[]
   events: BusinessEvent[]
   /** 個人の表示の設定（利用者ごと）と、項目ごとの版 */
   preferences: Record<UserId, { values: UserPreferences; versions: Record<keyof UserPreferences, number> }>

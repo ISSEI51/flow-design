@@ -32,6 +32,7 @@ import {
 } from "../.."
 import { ReferencePreview, useAccessSignal, useDataSignal, useReferenceSignal, type ReferencePageContext } from "../../adapter"
 import { clockTime, dateTime, fullDay, monthDay } from "./dashboard-preview-shared"
+import { decisionTracker, observeDecisionResets, type Decision } from "./decision-tracker"
 
 // Operational Dashboard の個別のプレビュー（#/pages-operational-dashboard）。
 // 模擬のバックエンド（analytics.operations、applications、jobs、system）とルーターを、Registry の Page の props に対応させる。
@@ -66,10 +67,7 @@ const impact: Partial<Record<ServiceComponent, string>> = {
   imports: "取り込みとシステムの処理の状況",
 }
 
-type Decision = "approved" | "rejected"
 type RowOp = { state: "saving" | "unknown" | "checking" | "failed" | "notice"; message?: string; decision?: Decision }
-/** 申込の処理の要求。operationId は、同じ申込、決定、版の要求だけに使い直す */
-type PendingOperation = { operationId: string; decision: Decision; version: number }
 /** ジョブへの要求の文。示したときのジョブの状態と組で持ち、状態が変わったら示さない */
 type JobNote = { state: JobView["state"]; text: string }
 
@@ -210,8 +208,14 @@ export function OperationalScreen({ params, backend, router, scope, session }: C
 
   // ---------------------------------------------------------------- 申込の処理
   const guard = useScopeGuard(scopeKey)
-  const operations = useRef(new Map<string, PendingOperation>())
-  const [rowOps, setRowOps] = useState<Record<string, RowOp>>({})
+  // 結果が確定していない要求は、画面より長く、利用者と組織の組ごとに保持する（decision-tracker.ts）
+  const operations = useMemo(() => decisionTracker(backend, scope), [backend, scope.userId, scope.workspaceId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { observeDecisionResets(backend) }, [backend])
+  const unknownMessage = "処理されたかを確認できません。もう一度処理せずに、状態を確認してください。"
+  // 前に開いた画面で送った要求のうち、結果を確かめていないものは、結果が不明として示す（照会するまで処理の操作を置かない）
+  const [rowOps, setRowOps] = useState<Record<string, RowOp>>(() =>
+    Object.fromEntries(operations.entries().map(([id, entry]) => [id, { state: "unknown", message: unknownMessage, decision: entry.decision } satisfies RowOp]))
+  )
   const [decided, setDecided] = useState<Record<string, string>>({})
   const setOp = (id: string, op: RowOp | null) =>
     setRowOps((s) => {
@@ -238,16 +242,23 @@ export function OperationalScreen({ params, backend, router, scope, session }: C
       setOp(id, { state: "failed", message })
       return { error: message }
     }
+    // 結果が不明の要求がある間は、送らない（元の operationId で照会してから。画面を離れて戻った場合を含む）
+    const prev = operations.get(id)
+    if (prev && (prev.outcome === "sending" || rowOps[id]?.state !== "notice")) {
+      setOp(id, { state: "unknown", message: unknownMessage, decision: prev.decision })
+      return { unknown: unknownMessage }
+    }
     const ticket = guard.begin(`decide:${id}`)
+    if (!guard.isCurrent(ticket)) return "done"
     // 同じ内容（決定と版）の要求だけ、前の operationId を使い直す（届いていなかった要求の送り直し）
-    const prev = operations.current.get(id)
-    const pending = prev && prev.decision === decision && prev.version === row.version ? prev : { operationId: createOperationId(), decision, version: row.version }
-    operations.current.set(id, pending)
+    const pending = prev && prev.decision === decision && prev.version === row.version ? { ...prev, outcome: "sending" as const } : { operationId: createOperationId(), decision, version: row.version, outcome: "sending" as const }
+    operations.set(id, pending)
     setOp(id, { state: "saving", decision })
     try {
       const result = await api.applications.decide(scope, { id, expectedVersion: row.version, decision }, { operationId: pending.operationId })
+      // 結果が確定した。画面を離れた後に応答が届いた場合も、記録は消す（同じ利用者と組織の記録だけ）
+      operations.settle(id, pending.operationId)
       if (!guard.isLatest(ticket)) return "done"
-      operations.current.delete(id)
       if (result.outcome === "succeeded") {
         setOp(id, null)
         setDecided((s) => ({ ...s, [id]: decisionLabel(decision) }))
@@ -260,37 +271,43 @@ export function OperationalScreen({ params, backend, router, scope, session }: C
       if (stale) latest.current.queue.reload()
       return { error: message }
     } catch (error) {
+      if (isDefiniteFailure(error)) operations.settle(id, pending.operationId)
+      else operations.markUnknown(id, pending.operationId)
       if (!guard.isLatest(ticket)) return "done"
       if (isDefiniteFailure(error)) {
-        operations.current.delete(id)
         const message = classifyReferenceError(error) === "unauthenticated" ? "ログインし直してから、もう一度処理してください。" : "処理できませんでした。"
         setOp(id, { state: "failed", message })
         return { error: message }
       }
       // 結果が不明：処理されたかわからない。operationId を保持し、照会するまで送り直さない
-      const message = "処理されたかを確認できません。もう一度処理せずに、状態を確認してください。"
-      setOp(id, { state: "unknown", message, decision })
-      return { unknown: message }
+      setOp(id, { state: "unknown", message: unknownMessage, decision })
+      return { unknown: unknownMessage }
     } finally {
       guard.release(ticket)
     }
   }
 
   const checkApplication = async (id: string) => {
-    const pending = operations.current.get(id)
+    const pending = operations.get(id)
     const op = rowOps[id]
-    if (!pending || !onlineRef.current) return
+    if (!onlineRef.current) return
+    if (!pending) {
+      // 前の画面で送った要求の応答が、その後に届いて結果が確定した：最新の状態を取得し直して示す
+      setOp(id, null)
+      latest.current.queue.reload()
+      return
+    }
     const ticket = guard.begin(`decide:${id}`)
+    if (!guard.isCurrent(ticket)) return
     setOp(id, { ...op, state: "checking" })
     try {
       const status = await api.operations.status(scope, pending.operationId)
+      if (status.state !== "not-found") operations.settle(id, pending.operationId)
       if (!guard.isLatest(ticket)) return
       if (status.state === "applied") {
-        operations.current.delete(id)
         setOp(id, null)
         setDecided((s) => ({ ...s, [id]: decisionLabel(pending.decision) }))
       } else if (status.state === "rejected") {
-        operations.current.delete(id)
         setOp(id, { state: "failed", message: "処理されませんでした。最新の状態を確かめて、もう一度処理してください。" })
         latest.current.queue.reload()
       } else {

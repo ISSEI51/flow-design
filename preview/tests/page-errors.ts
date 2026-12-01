@@ -50,6 +50,11 @@ export type ErrorRecord = {
   /** window の error を記録した時点の文書の URL（location.href）。ResizeObserver の通知の filename と照合する */
   href?: string
   overlays?: string[]
+  /**
+   * window の error の ErrorEvent.error が null だったか（=== null で判定した実際の値）。stack の有無だけでは、stack を持たない
+   * 例外（stack のないオブジェクト、文字列、undefined）と区別できないため、別に記録する。window の error 以外の記録にはない
+   */
+  errorIsNull?: boolean
   event?: NonFiniteEvent
   /** ページの中の時刻（ms）。イベントの timeStamp で、page.clock の影響を受けない。Node で受け取った記録にはない */
   time?: number
@@ -97,6 +102,25 @@ function isNonFinitePointerEvent(r: ErrorRecord) {
   )
 }
 
+/**
+ * pageerror と window の error を、1 件ずつ対にする（同じ window の error を、2 件の pageerror の対に使わない）。
+ * 対は、Node の受信時刻の差が windowMs 以内のものだけ。時刻の順に、まだ対にしていない最も早い window の error と組にする
+ * （差の上限が全件で同じため、この順で組めば、組める件数が最も多くなる）。対になった pageerror だけを返す
+ */
+export function pairOneToOne(pageErrors: ErrorRecord[], windowErrors: ErrorRecord[], windowMs: number): ErrorRecord[] {
+  const pages = [...pageErrors].sort((a, b) => a.nodeTime - b.nodeTime)
+  const windows = [...windowErrors].sort((a, b) => a.nodeTime - b.nodeTime)
+  const used = new Set<ErrorRecord>()
+  const paired: ErrorRecord[] = []
+  for (const p of pages) {
+    const w = windows.find((x) => !used.has(x) && Math.abs(p.nodeTime - x.nodeTime) <= windowMs)
+    if (!w) continue
+    used.add(w)
+    paired.push(p)
+  }
+  return paired
+}
+
 export type Classification = {
   environment: ErrorRecord[]
   /** 確認済みのブラウザの通知（ResizeObserver の持ち越し）。失敗にしないが、記録と注記と件数に必ず残す */
@@ -112,12 +136,14 @@ export type Classification = {
 // 調査と判断の記録は docs/web/pages/verification-stability.md の 7 章（Orchestrator の承認、2026-12-01）。
 // 次の条件をすべて満たす window の error だけを対象にする。条件を広げない。
 //   (1) 文言が完全に一致する
-//   (2) スタックがない（error が null）。ファイル名は、空か、記録した時点の文書の URL（location.href）と完全に一致し、
+//   (2) ErrorEvent.error が null で（記録した errorIsNull が true。stack がないだけでは受け入れない）、スタックがない。
+//       ファイル名は、空か、記録した時点の文書の URL（location.href）と完全に一致し、
 //       行と列が 0（ブラウザが位置を持たない報告。Chromium と WebKit は、文書の URL と 0 を入れる。実測）
 //   (3) 発生した時点に、幅がトリガーに従うメニューと、外側の Overlay の両方が開いている（記録した overlays）
-// WebKit は、同じ報告を Playwright の pageerror としても出す（stack は空文字。実測）。pageerror は、文言が完全に一致し、
-// stack が空文字で、受け入れた window の error と Node の受信時刻で 50ms 以内に対になるものだけを対象にし、件数は対の
-// window の error の件数を超えない。unhandledrejection、ほかの文言、条件を満たさない同じ文言は、従来どおり失敗にする。
+// WebKit は、同じ報告を Playwright の pageerror としても出す（stack は空文字。実測。Chromium は出さない）。pageerror は、
+// ブラウザが WebKit の場合だけ、文言が完全に一致し、stack が空文字で、受け入れた window の error と Node の受信時刻で
+// 50ms 以内に 1 対 1 で対になるものだけを対象にする（1 件の window の error は 1 件の pageerror とだけ対になる。pairOneToOne）。
+// unhandledrejection、ほかの文言、条件を満たさない同じ文言、WebKit 以外の pageerror は、従来どおり失敗にする。
 export const RESIZE_OBSERVER_MESSAGE = "ResizeObserver loop completed with undelivered notifications."
 const ANCHORED_MENUS = new Set(["select-content", "combobox-content", "listbox"])
 // confirm-action-dialog：Registry の ConfirmActionDialog（AlertDialogContent の data-slot を上書きしている）
@@ -127,6 +153,7 @@ export function isResizeObserverNotification(r: ErrorRecord) {
   return (
     r.kind === "window-error" &&
     r.message === RESIZE_OBSERVER_MESSAGE &&
+    r.errorIsNull === true &&
     r.stack === undefined &&
     (r.filename === undefined || r.filename === "" || (r.href !== undefined && r.href !== "" && r.filename === r.href)) &&
     (r.line ?? 0) === 0 &&
@@ -139,18 +166,17 @@ export function isResizeObserverNotification(r: ErrorRecord) {
 // 捕捉されなかった例外を、確認済みの環境の事象（environment）と、それ以外（unexplained）に分ける。
 export function classifyPageErrors(list: ErrorRecord[], browserName: string, browserVersion: string): Classification {
   const all = list.filter((r) => r.kind === "pageerror" || r.kind === "window-error" || r.kind === "unhandledrejection")
-  // ブラウザの種類と版の条件は付けない（Chromium と WebKit で同じ仕組み）
+  // window の error：ブラウザの種類と版の条件は付けない（Chromium と WebKit で同じ仕組み）
   const roWindowErrors = all.filter(isResizeObserverNotification)
-  // WebKit の pageerror：受け入れた window の error と対になるものだけ（Node の時刻で 50ms 以内、件数も超えない）
-  const roPageErrors = all
-    .filter(
-      (r) =>
-        r.kind === "pageerror" &&
-        r.message === RESIZE_OBSERVER_MESSAGE &&
-        r.stack === "" &&
-        roWindowErrors.some((w) => Math.abs(r.nodeTime - w.nodeTime) <= PAGEERROR_WINDOW_MS)
-    )
-    .slice(0, roWindowErrors.length)
+  // pageerror：WebKit だけ。受け入れた window の error と 1 対 1 で対になるものだけ（Node の時刻で 50ms 以内）
+  const roPageErrors =
+    browserName === "webkit"
+      ? pairOneToOne(
+          all.filter((r) => r.kind === "pageerror" && r.message === RESIZE_OBSERVER_MESSAGE && r.stack === ""),
+          roWindowErrors,
+          PAGEERROR_WINDOW_MS
+        )
+      : []
   const resizeObserver = [...roWindowErrors, ...roPageErrors]
   const uncaught = all.filter((r) => !resizeObserver.includes(r))
   if (browserName !== "webkit" || !WEBKIT_VERSION.test(browserVersion)) return { environment: [], resizeObserver, unexplained: uncaught }
@@ -177,14 +203,12 @@ export function classifyPageErrors(list: ErrorRecord[], browserName: string, bro
   )
   environment.push(...windowErrors)
   // pageerror は、判定した window の error と同じ例外の重複に限る（Node の時刻で 50ms 以内、件数も超えない）
-  const pageErrors = uncaught.filter(
-    (r) =>
-      r.kind === "pageerror" &&
-      NON_FINITE_MESSAGE.test(r.message) &&
-      isHitTargetStack(r.stack) &&
-      windowErrors.some((w) => Math.abs(r.nodeTime - w.nodeTime) <= PAGEERROR_WINDOW_MS)
+  const pageErrors = pairOneToOne(
+    uncaught.filter((r) => r.kind === "pageerror" && NON_FINITE_MESSAGE.test(r.message) && isHitTargetStack(r.stack)),
+    windowErrors,
+    PAGEERROR_WINDOW_MS
   )
-  environment.push(...pageErrors.slice(0, windowErrors.length))
+  environment.push(...pageErrors)
   return { environment, resizeObserver, unexplained: uncaught.filter((r) => !environment.includes(r)) }
 }
 
@@ -237,6 +261,8 @@ export async function startPageErrorRecording(page: Page) {
         kind: "window-error",
         message: String(e.message),
         stack: e.error?.stack,
+        // null かどうかを、実際の値で記録する（stack を持たない例外と区別する）
+        errorIsNull: e.error === null,
         filename: e.filename,
         line: e.lineno,
         column: e.colno,

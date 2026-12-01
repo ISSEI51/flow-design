@@ -50,7 +50,7 @@ import {
 import { useAccessSignal, useReferenceEvents, type ReferenceLayoutContext } from "../../adapter"
 import { ProductLogo } from "../authentication/auth-shared"
 import { GettingStartedPanel, GettingStartedReopen, useGettingStarted } from "../authentication/getting-started-panel"
-import { AppNotifications, useAppNotificationFeed } from "./app-notifications"
+import { AppNotifications, appNotificationContent, useAppNotificationFeed } from "./app-notifications"
 
 // Reference Application（Flow Business）の App Shell（プレビュー専用。Registry には含めない）。
 // ReferencePreview の layout に接続する。画面の内容だけが履歴の項目ごとに作り直され、この Shell は移動しても保たれる。
@@ -140,7 +140,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
     for (const t of toastsRef.current) dismiss(t.id)
   }, [scopeKey, dismiss])
 
-  const feed = useAppNotificationFeed({ backend, scope, revision: grants?.revision ?? null, verified: grants !== null, holdIncoming: centerOpen })
+  const { feed, targetSignal } = useAppNotificationFeed({ backend, scope, revision: grants?.revision ?? null, verified: grants !== null, holdIncoming: centerOpen })
   const gettingStarted = useGettingStarted(backend, scope)
   const status = useSystemIssues(backend, scopeKey)
   const workspaceName = session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
@@ -169,7 +169,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
           <span className="min-w-0 truncate text-ui text-muted-foreground md:hidden">{workspaceName}</span>
           <div className="ms-auto flex items-center gap-1">
             {onHome && <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} />}
-            <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} canViewContent={verified} />
+            <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} canViewContent={(item) => appNotificationContent(item, { verified, grants, targetSignal })} />
           </div>
         </AppShellHeader>
         {status.issues.length > 0 && <SystemBanner issues={status.issues} settlingIds={status.settlingIds} data-testid="app-banner" />}

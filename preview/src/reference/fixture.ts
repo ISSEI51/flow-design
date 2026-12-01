@@ -649,9 +649,9 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
 
   // ------------------------------------------------------------ 通知（業務イベントから）
   const notifications: NotificationRecord[] = []
-  const notify = (eventId: string, workspaceId: WorkspaceId, userId: UserId, type: NotificationRecord["type"], title: string, target: TargetRef | null, createdAt: number, groupKey: string | null = null) => {
+  const notify = (eventId: string, workspaceId: WorkspaceId, userId: UserId, type: NotificationRecord["type"], title: string, target: TargetRef | null, createdAt: number, requires: PermissionId[] = []) => {
     if (notifications.some((n) => n.eventId === eventId && n.userId === userId && n.workspaceId === workspaceId)) return
-    notifications.push({ id: "", eventId, workspaceId, userId, type, title, target, createdAt, read: now - createdAt > 2 * DAY, sequence: 0, groupKey })
+    notifications.push({ id: "", eventId, workspaceId, userId, type, title, target, createdAt, read: now - createdAt > 2 * DAY, sequence: 0, groupKey: null, requires })
   }
   for (const e of events) {
     if (e.type === "import.completed" && e.target?.kind === "job") {
@@ -664,7 +664,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
     } else if ((e.type === "contract.created" || e.type === "contract.cancelled") && e.target?.kind === "contract" && e.actorId === "usr_suzuki") {
       const c = customerById.get(e.target.customerId)!
       if (c.ownerId && c.ownerId !== e.actorId) {
-        notify(e.id, e.workspaceId, c.ownerId, "business", e.type === "contract.created" ? `${c.name}の契約が登録されました` : `${c.name}の契約が解約されました`, { kind: "customer", id: c.id, label: c.name }, e.at)
+        notify(e.id, e.workspaceId, c.ownerId, "business", e.type === "contract.created" ? `${c.name}の契約が登録されました` : `${c.name}の契約が解約されました`, { kind: "customer", id: c.id, label: c.name }, e.at, ["contracts.view"])
       }
     } else if (e.type === "member.role-changed" && e.target?.kind === "member") {
       notify(e.id, e.workspaceId, "usr_tanaka", "security", "あなたのロールが閲覧者に変更されました", { kind: "settings", id: "profile", label: "プロフィール" }, e.at)
@@ -760,6 +760,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
     },
     targets,
     notifications,
+    deletedCustomers: [],
     events,
     preferences,
     policies,

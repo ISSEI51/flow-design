@@ -97,6 +97,121 @@ test.describe("notifications", () => {
     await expect(page.getByTestId("app-notifications").getByText("削除される顧客の通知")).toBeVisible()
   })
 
+  test("a notification follows the current permission: re-checking, revoked, restricted, restored and deleted targets do not expose the title", { tag: "@webkit" }, async ({ page }) => {
+    // 閲覧者（田中 美咲）あての、閲覧を限っていない顧客の通知。顧客の名前を含む文を、画面と API の応答の両方で確かめる
+    await openAppAs(page, "usr_tanaka", "?route=data.list")
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-access", "verified")
+    const SECRET = "株式会社機密テストの担当者に設定されました"
+    const unread = () => page.evaluate(() => window.__fdReference!.control.data().notifications.filter((n) => n.userId === "usr_tanaka" && n.workspaceId === "ws_hq" && !n.read).length)
+    const before = await unread()
+    const { id, customerId, roleId } = await page.evaluate((title) => {
+      const c = window.__fdReference!.control
+      const customer = c.data().customers.find((x) => x.workspaceId === "ws_hq" && !x.restricted && !c.data().contracts.some((k) => k.customerId === x.id))!
+      const id = c.pushNotification({ workspaceId: "ws_hq", userId: "usr_tanaka", type: "business", title, target: { kind: "customer", id: customer.id, label: customer.name } })
+      const roleId = c.data().members.find((m) => m.userId === "usr_tanaka" && m.workspaceId === "ws_hq")!.roleId
+      return { id: id!, customerId: customer.id, roleId }
+    }, SECRET)
+    expect(id).toBeTruthy()
+    // 新着が一覧に加わってから開く（開いている間の新着は保留される）
+    await expect(page.getByTestId("app-notifications-trigger")).toHaveAccessibleName(new RegExp(`${before + 1}`))
+    const center = page.getByTestId("app-notifications")
+    const row = center.locator(`[data-row-id="${id}"]`)
+    const apiTitle = () => page.evaluate((nid) => window.__fdReference!.api.notifications.list({ userId: "usr_tanaka", workspaceId: "ws_hq" }, { limit: 50 }).then((p) => p.items.find((n) => n.id === nid)!), id)
+    // 本文（文字と、読み上げの名前）に機密の文がない。行は「閲覧できない内容のお知らせ」で、開けない
+    const expectHidden = async () => {
+      await expect(row).toContainText("閲覧できない内容のお知らせ")
+      await expect(center).not.toContainText(SECRET)
+      const names = await center.evaluate((el) => [...el.querySelectorAll("*")].flatMap((n) => [n.getAttribute("aria-label"), n.getAttribute("title")]).filter(Boolean).join("\n"))
+      expect(names).not.toContain("機密テスト")
+      await expect(row.getByRole("button", { name: /機密テスト/ })).toHaveCount(0)
+    }
+    const expectShown = async () => {
+      await expect(row).toContainText(SECRET)
+    }
+    await page.getByTestId("app-notifications-trigger").click()
+    await expect(center).toBeVisible()
+    await expectShown()
+    expect((await apiTitle()).title).toBe(SECRET)
+
+    // 1. 認可の再確認中：権限の取得を保留して認可の版を進める。確認できるまで本文を示さない
+    await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
+    await page.evaluate((rid) => {
+      const c = window.__fdReference!.control
+      c.setRolePermissions(rid, [...c.data().roles.find((r) => r.id === rid)!.permissions])
+    }, roleId)
+    await expect(page.getByTestId("app-shell")).not.toHaveAttribute("data-access", "verified")
+    await expectHidden()
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("access.get")
+      await c.release({ kind: "access.get" })
+    })
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-access", "verified")
+    await expectShown()
+
+    // 2. 権限の失効：顧客の閲覧の権限を外す。サーバーも本文を返さない
+    await page.evaluate((rid) => {
+      const c = window.__fdReference!.control
+      const role = c.data().roles.find((r) => r.id === rid)!
+      c.setRolePermissions(rid, role.permissions.filter((p) => p !== "customers.view" && p !== "customers.view-restricted"))
+    }, roleId)
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-access", "verified")
+    await expectHidden()
+    await page.screenshot({ path: test.info().outputPath("notifications-revoked.png"), fullPage: true })
+    const revoked = await apiTitle()
+    expect(revoked).toMatchObject({ withheld: true, title: "", target: null })
+    expect(JSON.stringify(revoked)).not.toContain("機密テスト")
+
+    // 3. 復権：権限を戻すと、取得し直した通知の本文を示す
+    await page.evaluate((rid) => {
+      const c = window.__fdReference!.control
+      const role = c.data().roles.find((r) => r.id === rid)!
+      c.setRolePermissions(rid, [...role.permissions, "customers.view"])
+    }, roleId)
+    await expectShown()
+    expect((await apiTitle()).withheld).toBe(false)
+
+    // 4. 閲覧の制限（認可の版は変わらない）：閲覧者は閲覧を限った顧客を閲覧できない。本文を伏せる
+    await page.evaluate((cid) => window.__fdReference!.control.updateCustomer(cid, { restricted: true }), customerId)
+    await expectHidden()
+    expect((await apiTitle()).withheld).toBe(true)
+    await page.evaluate((cid) => window.__fdReference!.control.updateCustomer(cid, { restricted: false }), customerId)
+    await expectShown()
+
+    // 5. 対象の削除：閲覧できた顧客の通知は残る（移動先が「見つかりません」を示す）。
+    //    削除した時点で閲覧を限っていた顧客、削除の後に閲覧の権限を失った場合は、本文を伏せる
+    await page.evaluate((cid) => window.__fdReference!.control.deleteCustomer(cid), customerId)
+    await expectShown()
+    await page.evaluate((rid) => {
+      const c = window.__fdReference!.control
+      const role = c.data().roles.find((r) => r.id === rid)!
+      c.setRolePermissions(rid, role.permissions.filter((p) => p !== "customers.view"))
+    }, roleId)
+    await expectHidden()
+    expect((await apiTitle()).withheld).toBe(true)
+  })
+
+  test("a notification for a customer restricted and then deleted stays hidden from a member without the restricted permission", async ({ page }) => {
+    await openAppAs(page, "usr_tanaka", "?route=data.list")
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-access", "verified")
+    const { id } = await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      const customer = c.data().customers.find((x) => x.workspaceId === "ws_hq" && !x.restricted && !c.data().contracts.some((k) => k.customerId === x.id))!
+      const id = c.pushNotification({ workspaceId: "ws_hq", userId: "usr_tanaka", type: "business", title: "削除前に制限した顧客の通知", target: { kind: "customer", id: customer.id, label: customer.name } })
+      c.updateCustomer(customer.id, { restricted: true })
+      c.deleteCustomer(customer.id)
+      return { id: id! }
+    })
+    // 削除の知らせで取得し直した一覧を開く（新着の保留ではなく、取得の結果で確かめる）
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests("notifications.list").filter((r) => r.settled).length)).toBeGreaterThan(1)
+    await page.getByTestId("app-notifications-trigger").click()
+    const row = page.getByTestId("app-notifications").locator(`[data-row-id="${id}"]`)
+    await expect(row).toContainText("閲覧できない内容のお知らせ")
+    await expect(page.getByTestId("app-notifications")).not.toContainText("削除前に制限した顧客の通知")
+    const item = await page.evaluate((nid) => window.__fdReference!.api.notifications.list({ userId: "usr_tanaka", workspaceId: "ws_hq" }, { limit: 50 }).then((p) => p.items.find((n) => n.id === nid)!), id)
+    expect(item).toMatchObject({ withheld: true, title: "", target: null })
+  })
+
   test("leaving an edit with unsaved changes from a notification asks first, and cancelling keeps the notification unread", async ({ page }) => {
     await openAppAs(page, "usr_sato", "?route=data.edit&customerId=cus_0002")
     await expect(page.getByTestId("record-edit-title")).toBeVisible()
