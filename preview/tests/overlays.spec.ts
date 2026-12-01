@@ -426,16 +426,48 @@ test.describe("Alert Dialog", { tag: "@webkit" }, () => {
     await open(page, "alert-dialog")
     await page.getByTestId("alert-delete-trigger").click()
     const popup = page.getByTestId("alert-delete")
-    const action = page.getByTestId("alert-delete-action")
-    await action.click()
-    await expect(action).toHaveAttribute("aria-busy", "true")
-    await expect(page.getByTestId("alert-delete-status")).toHaveText("山田商事を削除しています")
-    await action.click({ force: true })
-    await page.keyboard.press("Escape")
     await settle(popup)
-    await expect(popup.getByRole("button", { name: "キャンセル" })).toBeDisabled()
-    await expect(popup).toBeHidden()
-    await expect(page.getByTestId("alert-delete-status")).toHaveText("山田商事を削除しました")
+    // この例の処理完了（800ms のタイマー）だけを保留する。入力の到達が遅れても、
+    // pending の検品が終わる前に完了させない。描画や入力の時計は止めない。
+    const completion = await page.evaluateHandle(() => {
+      const original = window.setTimeout
+      const callbacks: (() => void)[] = []
+      window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+        if (delay === 800 && typeof handler === "function") {
+          callbacks.push(() => handler(...args))
+          return 0
+        }
+        return original(handler, delay, ...args)
+      }) as typeof window.setTimeout
+      return {
+        count: () => callbacks.length,
+        restore: () => { window.setTimeout = original },
+        release: () => { window.setTimeout = original; callbacks.forEach((done) => done()) },
+      }
+    })
+    try {
+      const action = page.getByTestId("alert-delete-action")
+      const cancel = popup.getByRole("button", { name: "キャンセル" })
+      await action.click()
+      await expect(action).toHaveAttribute("aria-busy", "true")
+      await expect(page.getByTestId("alert-delete-status")).toHaveText("山田商事を削除しています")
+      await action.click({ force: true })
+      await expect(cancel).toBeDisabled()
+      await cancel.click({ force: true })
+      await page.keyboard.press("Escape")
+      await clickOutside(page)
+      await expect(popup).toBeVisible()
+      await expect(action).toHaveAttribute("aria-busy", "true")
+      await expect(page.getByTestId("alert-delete-status")).toHaveText("山田商事を削除しています")
+      // 実行ハンドラーの完了待ちは1件だけ。二重に実行してから表示だけ戻す実装も失敗にする。
+      expect(await completion.evaluate((gate) => gate.count())).toBe(1)
+      await completion.evaluate((gate) => gate.release())
+      await expect(popup).toBeHidden()
+      await expect(page.getByTestId("alert-delete-status")).toHaveText("山田商事を削除しました")
+    } finally {
+      await completion.evaluate((gate) => gate.restore())
+      await completion.dispose()
+    }
   })
 
   test("additional confirmation for bulk deletion", async ({ page }) => {
