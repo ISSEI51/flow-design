@@ -8,7 +8,7 @@ import { RoleManagement, type RoleItem } from "@/pages/administration/role-manag
 import type { AdminCheckResult } from "@/pages/administration/administration-parts"
 
 import { destination, toBulkItemResults, type BatchResult, type MemberListStatus, type PermissionId, type ReferenceGrants, type ReferenceRouteParams, type RequestScope, type RoleId, type RoleView } from "../.."
-import type { ReferencePageContext, ReferenceRouteRenderers } from "../../adapter"
+import { contentScrollElement, type ReferencePageContext, type ReferenceRouteRenderers } from "../../adapter"
 import { reauthenticateHint, referenceCatalog, useAdminAvailability, useAdminScope, useReauthenticate } from "./admin-connect"
 
 // Administration の 2 つの route の接続（個別のプレビューの両方が使う。同じグループの画面どうしは接続する）。
@@ -83,6 +83,8 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
 
   return (
     <MemberManagement<PermissionId, string, RoleId>
+      // App Shell の中では AppShellMain がスクロールする（位置の記録と復元に、実際にスクロールする要素を渡す）
+      scrollElement={contentScrollElement}
       organizationName={organizationName}
       access={access}
       permissions={{ view: "members.view", manage: "members.manage" }}

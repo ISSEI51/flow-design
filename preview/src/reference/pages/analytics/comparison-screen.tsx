@@ -9,7 +9,7 @@ import { ComparisonReport, type ChangeBridgeData, type ComparisonBreakdownData, 
 import { comparisonFor, conditionsLabel, type SeriesPoint } from "@/pages/analytics/analytics-format"
 
 import { defaultMetricFilters, destination, monthKey, referenceGranularities, type MetricDimension, type MetricId, type RequestScope, type TargetMetric } from "../.."
-import type { ReferencePageContext } from "../../adapter"
+import { getContentScrollElement, type ReferencePageContext } from "../../adapter"
 import { AnalyticsGate, can, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
 import { comparisonBasisFrom, comparisonMetricIds, dimensionOptions, drillDestination, filterFields, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
 import { fetchGroupedBreakdown } from "./breakdown-groups"
@@ -223,6 +223,7 @@ function ComparisonLoaded({
 
   return (
     <ComparisonReport<MetricId, Filters, MetricDimension>
+      scrollElement={getContentScrollElement}
       title={TITLE}
       analysis={analysis}
       context={base.period}

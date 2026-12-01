@@ -75,7 +75,8 @@ type JobNote = { state: JobView["state"]; text: string }
 
 const decisionLabel = (d: Decision) => (d === "approved" ? "承認しました" : "却下しました")
 
-function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
+/** Reference Application（08）も、この画面をそのまま接続する */
+export function OperationalScreen({ params, backend, router, scope, session }: Ctx) {
   const api = backend.api
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)

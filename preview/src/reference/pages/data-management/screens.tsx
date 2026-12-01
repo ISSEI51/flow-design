@@ -7,7 +7,7 @@ import { RecordDetail } from "@/pages/data-management/record-detail"
 import { RecordEdit } from "@/pages/data-management/record-edit"
 
 import { destination, type ReferenceDestination } from "../.."
-import { ReferencePreview, type ReferenceRouteRenderers } from "../../adapter"
+import { contentScrollElement, ReferencePreview, type ReferenceRouteRenderers } from "../../adapter"
 import {
   archiveCustomer,
   describeError,
@@ -85,6 +85,8 @@ function DataListScreen({ params, backend, router, scope, createInSheet = false 
     <>
       <DataList
         {...c.input}
+        // App Shell の中では AppShellMain がスクロールする（位置の記録と復元に、実際にスクロールする要素を渡す）
+        scrollElement={contentScrollElement}
         scopeKey={c.scopeKey}
         dataScopeKey={c.dataScopeKey}
         query={query}

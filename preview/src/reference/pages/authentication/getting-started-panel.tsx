@@ -143,11 +143,22 @@ export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope
 const messageId = "getting-started-message-text"
 
 /** 利用画面の上部の Checklist。作業がない（none）、非表示（hidden）の場合は何も描画しない */
-export function GettingStartedPanel({ gettingStarted, router, checklistRef }: { gettingStarted: GettingStarted; router: ReferenceRouter; checklistRef?: Ref<HTMLElement> }) {
+export function GettingStartedPanel({
+  gettingStarted,
+  router,
+  checklistRef,
+  className = "mx-auto flex w-full max-w-[640px] flex-col gap-3 px-4 pt-6 md:px-6",
+}: {
+  gettingStarted: GettingStarted
+  router: ReferenceRouter
+  checklistRef?: Ref<HTMLElement>
+  /** 外側の配置（幅と余白）。置く画面の Page Layout に合わせる（Reference Application は、ホームの Page Layout の左端にそろえる） */
+  className?: string
+}) {
   const { checklist, failed, retry, setVisibility, message, unknown, checkVisibility, scopeKey, visibilityLocked, lockReason } = gettingStarted
   if (failed) {
     return (
-      <div className="mx-auto w-full max-w-[640px] px-4 pt-6 md:px-6">
+      <div className={className}>
         <DataRegionError title="利用開始の準備を読み込めませんでした" description="通信の状態を確かめて、もう一度読み込んでください。" onRetry={retry} data-testid="getting-started-error" />
       </div>
     )
@@ -155,7 +166,7 @@ export function GettingStartedPanel({ gettingStarted, router, checklistRef }: { 
   const visible = checklist && checklist.presentation !== "none" && checklist.presentation !== "hidden"
   if (!visible && !message) return null
   return (
-    <div className="mx-auto flex w-full max-w-[640px] flex-col gap-3 px-4 pt-6 md:px-6" data-testid="getting-started">
+    <div className={className} data-testid="getting-started">
       {visible && (
         <GettingStartedChecklist
           checklist={checklist}

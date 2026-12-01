@@ -1,0 +1,378 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, BarChart3, Bell, ChevronsUpDown, House, LogOut, Settings, ShieldCheck, Upload, UserCog, UserRound, Users } from "lucide-react"
+
+import { Avatar, AvatarFallback, getInitials } from "@/components/ui/avatar"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar"
+import { useToast } from "@/components/ui/toast"
+import { useAccess } from "@/patterns/access"
+import { AppShell, AppShellBody, AppShellHeader, AppShellMain } from "@/patterns/app-shell"
+import { useBrowseData } from "@/patterns/browse-data"
+import { SidebarNav, SidebarNavItem, type NavGroup, type NavLinkItem } from "@/patterns/sidebar-nav"
+import { SystemBanner } from "@/patterns/system-banner"
+import { summarizeIssues, type SystemIssue } from "@/patterns/system-status"
+import { useConnectivity, useStableIssues } from "@/patterns/system-status-hooks"
+
+import {
+  destination,
+  referenceRoutes,
+  referenceScopeKey,
+  serviceComponentLabels,
+  signInDestination,
+  type PermissionId,
+  type ReferenceDestination,
+  type ReferenceGrants,
+  type ReferenceRouteId,
+  type RequestScope,
+  type ServiceComponent,
+} from "../.."
+import { useAccessSignal, useReferenceEvents, type ReferenceLayoutContext } from "../../adapter"
+import { ProductLogo } from "../authentication/auth-shared"
+import { GettingStartedPanel, GettingStartedReopen, useGettingStarted } from "../authentication/getting-started-panel"
+import { AppNotifications, useAppNotificationFeed } from "./app-notifications"
+
+// Reference Application（Flow Business）の App Shell（プレビュー専用。Registry には含めない）。
+// ReferencePreview の layout に接続する。画面の内容だけが履歴の項目ごとに作り直され、この Shell は移動しても保たれる。
+// - 認証の画面（shell が minimal の route）と、表示する移動先がない間（再認証の画面、切り替えの直後）は、外側を囲まない。
+// - Sidebar：業務の順序で、主な入口だけを並べる（20 種類すべてを並べない）。深い画面（詳細、編集、比較、明細、契約の登録、
+//   組織と通知の設定）へは、画面の中の移動でたどり着く。権限のない入口は示さない（画面の表示の判断であり、認可の代わりではない）。
+// - 現在地の判定は、layout が受け取る destination で行う（router.destination は使わない）。
+// - アカウントメニュー：組織の切り替え（setWorkspace。未保存の変更の確認を通す）、個人の設定、ログアウト。
+// - 通知センター（app-notifications.tsx）と System Banner（接続とサービスの状態）を、ヘッダーと内容の上に置く。
+// - Getting Started の Checklist は、ホーム（ログインの後の最初の画面）の上部にだけ置く。
+
+type NavEntry = { id: string; label: string; icon: NavLinkItem["icon"]; route: ReferenceRouteId; needs: PermissionId[] }
+
+/** 主な入口（業務の順序）。ホームは、権限に応じて決める（homeDestination） */
+const workItems: NavEntry[] = [
+  { id: "operations", label: "業務の状況", icon: Activity, route: "dashboard.operational", needs: ["analytics.view", "applications.view"] },
+  { id: "customers", label: "顧客", icon: Users, route: "data.list", needs: ["customers.view"] },
+  { id: "analytics", label: "分析", icon: BarChart3, route: "analytics.overview", needs: ["analytics.view"] },
+  { id: "import", label: "取り込み", icon: Upload, route: "workflow.import", needs: ["imports.run"] },
+]
+const adminItems: NavEntry[] = [
+  { id: "members", label: "メンバー", icon: UserCog, route: "admin.members", needs: ["members.view"] },
+  { id: "roles", label: "ロール", icon: ShieldCheck, route: "admin.roles", needs: ["roles.view"] },
+]
+
+/** 画面の route と、Sidebar の現在地の対応。深い画面は、たどってきた入口を現在地にする */
+const currentOf: Partial<Record<ReferenceRouteId, string>> = {
+  "dashboard.operational": "operations",
+  "data.list": "customers",
+  "data.detail": "customers",
+  "data.create": "customers",
+  "data.edit": "customers",
+  "workflow.contract-registration": "customers",
+  "analytics.overview": "analytics",
+  "analytics.comparison": "analytics",
+  "analytics.drill-down": "analytics",
+  "workflow.import": "import",
+  "admin.members": "members",
+  "admin.roles": "roles",
+  "settings.profile": "settings",
+  "settings.organization": "settings",
+  "settings.notifications": "settings",
+}
+
+const has = (grants: ReferenceGrants | null, needs: readonly PermissionId[]) => grants !== null && needs.every((p) => (grants.permissions as readonly string[]).includes(p))
+
+/** ホーム：経営の指標を閲覧できる利用者は Strategic Dashboard、閲覧できない利用者は顧客の一覧、どちらもできない場合は個人の設定 */
+export function homeDestination(grants: ReferenceGrants | null): ReferenceDestination {
+  if (has(grants, ["analytics.view"])) return destination("dashboard.strategic")
+  if (has(grants, ["customers.view"])) return destination("data.list")
+  return destination("settings.profile")
+}
+
+/** layout：組織への所属が必要な画面だけを App Shell で囲む */
+export function ReferenceAppLayout(context: ReferenceLayoutContext) {
+  const { children, destination: shown, scope, session } = context
+  if (!shown || referenceRoutes[shown.route].access !== "workspace" || !scope || !session) return <>{children}</>
+  return (
+    <AppFrame {...context} shown={shown} scope={scope}>
+      {children}
+    </AppFrame>
+  )
+}
+
+function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspace, backend }: ReferenceLayoutContext & { shown: ReferenceDestination; scope: RequestScope; children: ReactNode }) {
+  const scopeKey = referenceScopeKey(scope)
+  const accessSignal = useAccessSignal(scope.workspaceId)
+  const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
+  const grants = access.grants ?? null
+  const verified = access.status === "ready" && access.verified
+  const home = homeDestination(grants)
+  const onHome = shown.route === home.route
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [centerOpen, setCenterOpen] = useState(false)
+  const { dismiss, toasts } = useToast()
+
+  // 利用者か組織が変わったら、前のスコープの通知（Toast）と、開いている通知センターを閉じる
+  const toastsRef = useRef(toasts)
+  toastsRef.current = toasts
+  const firstScope = useRef(true)
+  useEffect(() => {
+    setCenterOpen(false)
+    if (firstScope.current) {
+      firstScope.current = false
+      return
+    }
+    for (const t of toastsRef.current) dismiss(t.id)
+  }, [scopeKey, dismiss])
+
+  const feed = useAppNotificationFeed({ backend, scope, revision: grants?.revision ?? null, verified: grants !== null, holdIncoming: centerOpen })
+  const gettingStarted = useGettingStarted(backend, scope)
+  const status = useSystemIssues(backend, scopeKey)
+  const workspaceName = session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
+
+  // Checklist の非表示と再表示で、押したボタンが消えた場合に、フォーカスを再表示の入口と Checklist へ移す
+  const reopenRef = useRef<HTMLButtonElement>(null)
+  const checklistRef = useRef<HTMLElement>(null)
+  const presentation = gettingStarted.checklist?.presentation ?? null
+  const previous = useRef(presentation)
+  useEffect(() => {
+    const before = previous.current
+    previous.current = presentation
+    if (before === presentation || before === null) return
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (!lost) return
+    if (presentation === "hidden") reopenRef.current?.focus()
+    else if (before === "hidden") checklistRef.current?.focus()
+  }, [presentation])
+
+  return (
+    <AppShell sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId}>
+      <AppSidebar router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} />
+      <AppShellBody>
+        <AppShellHeader className="gap-2">
+          <SidebarTrigger className="-ml-2" data-testid="app-sidebar-trigger" />
+          <span className="min-w-0 truncate text-ui text-muted-foreground md:hidden">{workspaceName}</span>
+          <div className="ms-auto flex items-center gap-1">
+            {onHome && <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} />}
+            <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} canViewContent={verified} />
+          </div>
+        </AppShellHeader>
+        {status.issues.length > 0 && <SystemBanner issues={status.issues} settlingIds={status.settlingIds} data-testid="app-banner" />}
+        <AppShellMain pageKey={pageKey} scrollOnNavigate={router.entry.arrival === "pop" ? false : "top"} focusOnNavigate={router.entry.arrival === "pop" ? false : "heading"} data-testid="app-main">
+          {onHome && (
+            <GettingStartedPanel
+              gettingStarted={gettingStarted}
+              router={router}
+              checklistRef={checklistRef}
+              className="flex w-full max-w-[calc(40rem+3rem)] flex-col gap-3 px-4 pt-4 md:px-6 md:pt-6"
+            />
+          )}
+          {children}
+        </AppShellMain>
+      </AppShellBody>
+    </AppShell>
+  )
+}
+
+function AppSidebar({
+  router,
+  session,
+  scope,
+  setWorkspace,
+  backend,
+  shown,
+  grants,
+  home,
+  workspaceName,
+}: Pick<ReferenceLayoutContext, "router" | "session" | "setWorkspace" | "backend"> & {
+  scope: RequestScope
+  shown: ReferenceDestination
+  grants: ReferenceGrants | null
+  home: ReferenceDestination
+  workspaceName: string
+}) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  const [menuWorkspace, setMenuWorkspace] = useState(scope.workspaceId)
+  useEffect(() => setMenuWorkspace(scope.workspaceId), [scope.workspaceId])
+  const currentId = shown.route === home.route ? "home" : (currentOf[shown.route] ?? "")
+  const entries = useMemo(() => {
+    const homeEntry: NavEntry = { id: "home", label: "ホーム", icon: House, route: home.route, needs: [] }
+    return [homeEntry, ...workItems, ...adminItems].filter((e) => has(grants, e.needs) || e.needs.length === 0)
+  }, [grants, home.route])
+  if (!session) return null
+  const go = (target: ReferenceDestination, options?: Parameters<typeof router.navigate>[1]) => {
+    if (isMobile) setOpenMobile(false)
+    router.navigate(target, options)
+  }
+  const toItem = (e: NavEntry): NavLinkItem => ({ id: e.id, label: e.label, icon: e.icon, href: router.href(destination(e.route as "data.list")) })
+  const work = entries.filter((e) => e.id === "home" || workItems.some((w) => w.id === e.id))
+  const admin = entries.filter((e) => adminItems.some((a) => a.id === e.id))
+  const groups: NavGroup[] = [{ items: work.map(toItem) }, ...(admin.length > 0 ? [{ label: "管理", items: admin.map(toItem) }] : [])]
+  const memberships = session.memberships.filter((m) => m.status === "active")
+  return (
+    <Sidebar collapsible="icon" data-testid="app-sidebar">
+      <SidebarHeader>
+        <span className="flex min-h-11 items-center px-2 group-data-[collapsible=icon]/sidebar:hidden">
+          <ProductLogo />
+        </span>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarNav
+          groups={groups}
+          currentId={currentId}
+          onNavigate={(id, event) => {
+            event.preventDefault()
+            const entry = entries.find((e) => e.id === id)
+            if (entry) go(destination(entry.route as "data.list"))
+          }}
+        />
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarNavItem
+            item={{ id: "settings", label: "設定", icon: Settings, href: router.href(destination("settings.profile")) }}
+            currentId={currentId}
+            onNavigate={(_id, event) => {
+              event.preventDefault()
+              go(destination("settings.profile"))
+            }}
+          />
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <SidebarMenuButton size="lg" render={<DropdownMenuTrigger />} data-testid="app-account-menu">
+                <div className="flex shrink-0">
+                  <Avatar size="sm">
+                    <AvatarFallback className="bg-sidebar-accent text-sidebar-accent-foreground">{getInitials(session.name)}</AvatarFallback>
+                  </Avatar>
+                </div>
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate font-medium text-sidebar-foreground">{session.name}</span>
+                  <span className="truncate text-caption" data-testid="app-workspace-name">
+                    {workspaceName}
+                  </span>
+                </span>
+                <ChevronsUpDown aria-hidden="true" className="ml-auto size-4!" />
+              </SidebarMenuButton>
+              <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={12} className="min-w-60">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>{session.email}</DropdownMenuLabel>
+                </DropdownMenuGroup>
+                {memberships.length > 1 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>組織</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={menuWorkspace}
+                        onValueChange={(v) => {
+                          const next = String(v)
+                          if (next === scope.workspaceId) return
+                          setMenuWorkspace(next)
+                          if (isMobile) setOpenMobile(false)
+                          // 未保存の変更がある場合は、確認を通してから切り替える。やめた場合は、選択の表示を戻す
+                          setWorkspace(next, { onCancel: () => setMenuWorkspace(scope.workspaceId) })
+                        }}
+                      >
+                        {memberships.map((m) => (
+                          <DropdownMenuRadioItem key={m.workspaceId} value={m.workspaceId} closeOnClick data-testid={`app-workspace-${m.workspaceId}`}>
+                            {m.workspaceName}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuGroup>
+                  </>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => go(destination("settings.profile"))} data-testid="app-menu-profile">
+                  <UserRound />
+                  プロフィール
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => go(destination("settings.notifications"))} data-testid="app-menu-notifications">
+                  <Bell />
+                  通知の設定
+                </DropdownMenuItem>
+                {/* 利用者の操作によるログアウト：未保存の変更を確かめてから、ログインの画面へ移り、ログアウトする */}
+                <DropdownMenuItem
+                  onClick={() => go(signInDestination(null, "signed-out"), { onNavigated: () => void backend.api.auth.signOut() })}
+                  data-testid="app-menu-sign-out"
+                >
+                  <LogOut />
+                  ログアウト
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}
+
+// ---------------------------------------------------------------- 接続とサービスの状態（System Banner）
+
+const serviceImpact: Partial<Record<ServiceComponent, string>> = {
+  customers: "顧客の一覧、詳細、登録、編集",
+  analytics: "ダッシュボードと分析",
+  imports: "取り込みと、処理の状況",
+  applications: "申込の一覧と処理",
+  members: "メンバーとロールの管理",
+  settings: "設定の表示と変更",
+  notifications: "お知らせ",
+  auth: "ログインと再認証",
+}
+
+/**
+ * 製品の全体に関わる問題（オフライン、機能の障害、メンテナンス）を、System Banner の問題にする。
+ * 領域ごとの影響は、各画面が、その領域に示す（Banner は、全体の状況を 1 か所に示す）
+ */
+function useSystemIssues(backend: ReferenceLayoutContext["backend"], scopeKey: string) {
+  const browserOnline = useMemo(
+    () => ({ get: () => !backend.control.isOffline(), subscribe: (onChange: () => void) => backend.subscribe((e) => (e.type === "system" || e.type === "reset" ? onChange() : undefined)) }),
+    [backend]
+  )
+  const connectivity = useConnectivity({ probe: ({ signal }) => backend.api.system.probe({ signal }), browserOnline })
+  const [revision, setRevision] = useState(0)
+  useReferenceEvents((event) => {
+    if (event.type === "system" || event.type === "reset") setRevision((n) => n + 1)
+  })
+  const services = useBrowseData({ query: revision, scopeKey, enabled: connectivity.status !== "offline", fetcher: (_q, { signal }) => backend.api.system.status({ signal }) })
+  const issues: SystemIssue[] = []
+  if (connectivity.status === "offline")
+    issues.push({
+      id: "offline",
+      condition: "offline",
+      scope: "product",
+      title: "オフラインです",
+      impact: "保存や取り込みなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。",
+      immediate: true,
+    })
+  const components = services.data?.components
+  if (components && connectivity.status !== "offline") {
+    for (const [component, health] of Object.entries(components) as [ServiceComponent, string][]) {
+      if (health === "outage")
+        issues.push({ id: `service:${component}`, condition: "partial-outage", scope: "pages", title: `${serviceComponentLabels[component]}を利用できません`, impact: serviceImpact[component] ? `${serviceImpact[component]}を利用できません。ほかの機能は利用できます。` : undefined })
+      else if (health === "degraded")
+        issues.push({ id: `service:${component}`, condition: "degraded", scope: "pages", title: `${serviceComponentLabels[component]}の応答が遅くなっています` })
+      else if (health === "maintenance")
+        issues.push({ id: `service:${component}`, condition: "maintenance", scope: "pages", title: `${serviceComponentLabels[component]}はメンテナンス中です`, impact: serviceImpact[component] ? `${serviceImpact[component]}は、メンテナンスが終わるまで利用できません。` : undefined })
+    }
+  }
+  const { banner } = summarizeIssues(issues)
+  return useStableIssues(banner, { scopeKey, immediate: (i) => i.condition === "offline" })
+}

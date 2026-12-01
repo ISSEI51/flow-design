@@ -1,0 +1,293 @@
+import { expect, test, type Page } from "@playwright/test"
+
+import { collectPageErrors } from "./page-errors"
+import { expectRoute, hashOf, openApp, openAppAs, openFromSidebar, signInWithForm } from "./pages-app-helpers"
+
+// Reference Application（#/reference-app）：業務の流れの横断の検品。画面の間の移動、データの整合（登録が一覧、詳細、
+// 指標、通知に反映される）、戻ったときの条件と位置の復元を、1 つの模擬のバックエンドで確かめる。
+// 模擬の時計は実時間に合わせて進むため、page.clock.setFixedTime で Date.now を止める（ジョブは clock.advance で進める）。
+
+collectPageErrors(test)
+
+const FIXED_NOW = new Date("2026-11-25T10:00:00+09:00")
+const JOB_STEP_MS = 2_000
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(FIXED_NOW)
+})
+
+const listReady = (page: Page) => expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+const mainScrollTop = (page: Page) => page.locator("[data-slot=app-shell-main]").evaluate((el) => el.scrollTop)
+/** MRR（今日の時点）を、模擬の API から求める（画面の表示と比べる） */
+const mrrToday = (page: Page, userId = "usr_sato", workspaceId = "ws_hq") =>
+  page.evaluate(
+    async ([u, w]) => {
+      const b = window.__fdReference!
+      const today = (await b.api.analytics.context({ userId: u, workspaceId: w })).today
+      const r = await b.api.analytics.values({ userId: u, workspaceId: w }, { metrics: ["mrr"], range: { from: today, to: today } })
+      return r.values.mrr as number
+    },
+    [userId, workspaceId]
+  )
+const shownMrr = (page: Page) => page.getByTestId("strategic-metric-mrr").locator("data").getAttribute("value").then(Number)
+
+async function chooseRegion(page: Page, prefix: string, label: string) {
+  await page.locator(`#${prefix}-region`).click()
+  await page.getByRole("option", { name: label }).click()
+  await expect(page.getByRole("listbox")).toHaveCount(0)
+}
+
+test.describe("onboarding", () => {
+  test("a user without an organization signs in, creates one, and the home checklist counts the first customer registered from it", async ({ page }) => {
+    await openApp(page)
+    await signInWithForm(page, "usr_nakamura")
+    await expectRoute(page, "auth.initial-setup")
+    await page.getByTestId("initial-setup-name").fill("中村デザイン事務所")
+    await page.getByTestId("initial-setup-next").click()
+    await page.getByTestId("initial-setup-create").click()
+    // 成功の画面を挟まずに、ホームへ。上部に、実際の作業の Checklist
+    await expectRoute(page, "dashboard.strategic")
+    const checklist = page.getByTestId("getting-started-checklist")
+    await expect(checklist).toContainText("4 件中 0 件完了")
+    await checklist.getByRole("button", { name: "顧客を登録" }).click()
+    await expectRoute(page, "data.create")
+    await chooseRegion(page, "record-create", "関東")
+    await page.locator("#record-create-name").fill("最初のお客さま株式会社")
+    await expect(page.getByTestId("record-create-submit")).not.toHaveAttribute("aria-disabled", "true")
+    await page.getByTestId("record-create-submit").click()
+    await expectRoute(page, "data.detail")
+    await expect(page.getByTestId("record-detail-title")).toHaveText("最初のお客さま株式会社")
+    // 顧客の登録だけでは、契約と MRR は変わらない
+    await expect(page.getByTestId("record-detail-no-contracts")).toBeVisible()
+    await openFromSidebar(page, "ホーム")
+    await expect(page.getByTestId("getting-started-checklist")).toContainText("4 件中 1 件完了")
+    await expect(page.getByTestId("strategic-metric-mrr")).toBeVisible()
+    expect(await shownMrr(page)).toBe(0)
+  })
+})
+
+test.describe("data management", () => {
+  test("list → sheet → detail → edit → save → list restores the conditions, page, selection, focus and the App Shell scroll", async ({ page }, info) => {
+    test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品（モバイルの流れは個別のプレビューで確かめている）")
+    await openAppAs(page, "usr_sato", "?route=data.list&regions=kanto")
+    await listReady(page)
+    await page.getByTestId("data-list-search").fill("株式会社")
+    // 検索語が適用されるまで待つ（検索語を含む取得の要求が届く）
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests("customers.list").some((r) => r.key.includes("株式会社")))).toBe(true)
+    await listReady(page)
+    await page.getByRole("button", { name: "2ページ目", exact: true }).click()
+    await expect.poll(() => hashOf(page)).toContain("page=1")
+    await listReady(page)
+    await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
+    // 選択の操作の領域（下部）と重ならない、画面の下の方の行（開くために App Shell の中をスクロールする）
+    const row = page.locator("[data-slot=data-table] tbody tr[data-row-id]").nth(12)
+    const id = (await row.getAttribute("data-row-id"))!
+    const trigger = row.locator("[data-slot=data-table-row-trigger]")
+    const name = (await trigger.textContent())!
+    await trigger.scrollIntoViewIfNeeded()
+    const scrollBefore = await mainScrollTop(page)
+    expect(scrollBefore).toBeGreaterThan(0)
+    await trigger.click()
+    await page.getByTestId("data-list-sheet-open").click()
+    await expect(page.getByTestId("record-detail-title")).toHaveText(name)
+    await page.getByTestId("record-detail-edit").click()
+    await page.locator("#record-edit-note").fill("統合の検品で更新")
+    await page.getByTestId("record-edit-submit").click()
+    await expect(page.getByTestId("record-detail-basics")).toContainText("統合の検品で更新")
+    await page.getByTestId("record-detail-breadcrumb").getByRole("link", { name: "顧客" }).click()
+    await listReady(page)
+    await expect(page.getByTestId("data-list-search")).toHaveValue("株式会社")
+    expect(hashOf(page)).toContain("regions=kanto")
+    expect(hashOf(page)).toContain("page=1")
+    await expect(page.getByText("1件を選択中")).toBeVisible()
+    await expect(page.locator(`[data-row-id="${id}"] [data-slot=data-table-row-trigger]`)).toBeFocused()
+    // App Shell の中では、AppShellMain のスクロールの位置を復元する
+    await expect.poll(async () => Math.abs((await mainScrollTop(page)) - scrollBefore)).toBeLessThan(48)
+    // Sidebar から新しく開いた一覧は、条件を引き継がない
+    await openFromSidebar(page, "顧客")
+    await listReady(page)
+    await expect(page.getByTestId("data-list-search")).toHaveValue("")
+    expect(hashOf(page)).not.toContain("regions=kanto")
+  })
+})
+
+test.describe("contracts and metrics", () => {
+  test("registering a customer does not change MRR; a contract registered from the customer raises MRR on home and in analytics by the server's fee", async ({ page }) => {
+    await openAppAs(page, "usr_sato", "?route=dashboard.strategic")
+    await expect(page.getByTestId("strategic-metric-mrr").locator("data")).toBeVisible()
+    const before = await shownMrr(page)
+    expect(before).toBe(await mrrToday(page))
+    // 顧客を登録する（一覧の「顧客を登録」から）
+    await openFromSidebar(page, "顧客")
+    await listReady(page)
+    await page.getByRole("button", { name: "顧客を登録" }).first().click()
+    await expectRoute(page, "data.create")
+    await chooseRegion(page, "record-create", "関東")
+    await page.locator("#record-create-name").fill("株式会社統合検品")
+    await page.getByTestId("record-create-submit").click()
+    await expectRoute(page, "data.detail")
+    const customerId = new URL(page.url()).hash.match(/customerId=([^&]+)/)![1]
+    expect(await mrrToday(page)).toBe(before)
+    // 詳細から契約を登録する（Multi-step Registration）
+    await page.getByTestId("record-detail-register-contract").click()
+    await expectRoute(page, "workflow.contract-registration")
+    await expect(page.getByTestId("registration-heading")).toHaveText("契約の内容")
+    await page.getByTestId("registration-planId-standard").click()
+    await page.getByTestId("registration-extraSeats").fill("2")
+    await page.getByTestId("registration-termId-annual").click()
+    await page.getByTestId("registration-next").click()
+    await expect(page.getByTestId("registration-review")).toBeVisible()
+    await page.getByTestId("registration-submit").click()
+    // 登録の後は、顧客の詳細の契約へ
+    await expectRoute(page, "data.detail")
+    await expect(page.getByTestId("record-detail-contract-table")).toBeVisible()
+    const contract = await page.evaluate((cid) => {
+      const d = window.__fdReference!.control.data()
+      const k = d.contracts.find((x) => x.customerId === cid)!
+      return { fee: k.segments[0].fee, startDate: k.startDate }
+    }, customerId)
+    const today = await page.evaluate(() => window.__fdReference!.api.analytics.context({ userId: "usr_sato", workspaceId: "ws_hq" }).then((c) => c.today))
+    const expected = before + (contract.startDate <= today ? contract.fee : 0)
+    expect(await mrrToday(page)).toBe(expected)
+    // ホーム（Strategic Dashboard）と分析（Analysis Overview）が、同じ業務データから同じ値を示す
+    await openFromSidebar(page, "ホーム")
+    await expect.poll(() => shownMrr(page)).toBe(expected)
+    await openFromSidebar(page, "分析")
+    await expectRoute(page, "analytics.overview")
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+  })
+})
+
+test.describe("analysis", () => {
+  test("home → analysis → comparison → drill-down → customer → back keeps the actual period, conditions and focus", async ({ page }, info) => {
+    test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品")
+    await openAppAs(page, "usr_sato", "?route=dashboard.strategic&period=last-month")
+    await expect(page.getByTestId("strategic-metric-mrr").locator("data")).toBeVisible()
+    await page.getByRole("link", { name: "同じ条件で分析する" }).click()
+    await expectRoute(page, "analytics.overview")
+    expect(hashOf(page)).toContain("from=2026-10-01")
+    expect(hashOf(page)).toContain("to=2026-10-31")
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    await page.getByTestId("overview-comparison-link").click()
+    await expectRoute(page, "analytics.comparison")
+    await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+    const link = page.getByTestId("comparison-detail-table").locator("tr[data-row-key=churned-customers]").getByRole("link").first()
+    await link.click()
+    await expectRoute(page, "analytics.drill-down")
+    expect(hashOf(page)).toContain("source=analytics.comparison")
+    await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "ready")
+    const rows = page.getByTestId("drill-table").locator("tbody tr")
+    const first = rows.first()
+    const name = (await first.locator("td").first().textContent())!
+    await first.getByRole("button", { name: `${name}の詳細を開く` }).click()
+    await page.getByTestId("drill-sheet").getByTestId("drill-open-customer").click()
+    // Reference Application では、実際の顧客の詳細へ移る
+    await expectRoute(page, "data.detail")
+    await expect(page.getByTestId("record-detail-title")).toHaveText(name)
+    await page.goBack()
+    await expectRoute(page, "analytics.drill-down")
+    await expect(page.getByTestId("drill-results")).toHaveAttribute("data-status", "ready")
+    await expect(rows.first().getByRole("button", { name: `${name}の詳細を開く` })).toBeFocused()
+    await page.getByTestId("drill-back").click()
+    await expectRoute(page, "analytics.comparison")
+    await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+    await expect(link).toBeFocused()
+  })
+
+  test("the drill-down count equals the metric shown on the analysis page", async ({ page }) => {
+    await openAppAs(page, "usr_sato", "?route=analytics.overview&period=last-month&metric=churned-customers")
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    const v = await page.evaluate(() =>
+      window.__fdReference!.api.analytics.values({ userId: "usr_sato", workspaceId: "ws_hq" }, { metrics: ["churned-customers"], range: { from: "2026-10-01", to: "2026-10-31" } }).then((r) => r.values["churned-customers"])
+    )
+    await expect(page.getByTestId("overview-details-count")).toContainText(`顧客の明細 ${v}件`)
+  })
+})
+
+test.describe("import", () => {
+  test.use({ timezoneId: "Asia/Tokyo" })
+  test("data list → import → result → notification and the list show the imported customers; the operational dashboard links back to the result", async ({ page }) => {
+    await openAppAs(page, "usr_sato", "?route=data.list")
+    await listReady(page)
+    await page.getByRole("button", { name: "取り込む" }).first().click()
+    await expectRoute(page, "workflow.import")
+    await page.getByTestId("import-sample").click()
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    await page.getByTestId("import-next").click()
+    for (const [column, label] of [["col-6", "メモ"], ["col-7", "取り込まない"]] as const) {
+      await page.getByTestId(`mapping-${column}`).click()
+      await page.getByRole("listbox").getByRole("option", { name: label, exact: true }).click()
+      await expect(page.getByRole("listbox")).toHaveCount(0)
+    }
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-heading")).toHaveText("データの検証")
+    await page.getByTestId("import-next").click()
+    await page.getByTestId("import-run").click()
+    await expect(page).toHaveURL(/jobId=job_\d+/)
+    const jobId = new URL(page.url()).hash.match(/jobId=(job_\d+)/)![1]
+    await page.evaluate((ms) => window.__fdReference!.clock.advance(ms), JOB_STEP_MS)
+    await page.evaluate((ms) => window.__fdReference!.clock.advance(ms), JOB_STEP_MS)
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "success")
+    // 始めた利用者への、処理の完了の通知。通知センターから、同じ結果を開ける
+    await page.getByTestId("app-notifications-trigger").click()
+    await expect(page.getByTestId("app-notifications").getByText(/顧客の取り込みが完了しました/)).toBeVisible()
+    await page.keyboard.press("Escape")
+    // 業務の状況（Operational Dashboard）の処理の一覧から、取り込みの結果へ
+    await openFromSidebar(page, "業務の状況")
+    await expectRoute(page, "dashboard.operational")
+    const resultLink = page.locator(`a[href*="jobId=${jobId}"]`)
+    await expect(resultLink).toBeVisible()
+    await resultLink.click()
+    await expectRoute(page, "workflow.import")
+    expect(hashOf(page)).toContain(`jobId=${jobId}`)
+    await expect(page.locator('[data-slot="import-result"]')).toHaveAttribute("data-outcome", "success")
+    // 一覧へ：取り込んだ顧客が一覧に反映される
+    await page.getByTestId("import-open-list").click()
+    await expectRoute(page, "data.list")
+    await listReady(page)
+    await page.getByTestId("data-list-search").fill("はるかぜ工房")
+    await listReady(page)
+    await expect(page.locator("[data-slot=data-table-row-trigger]", { hasText: "株式会社はるかぜ工房" })).toBeVisible()
+  })
+})
+
+test.describe("settings and permissions", () => {
+  test("turning off in-app business notifications in Notification Settings stops them in the notification center; turning them on again delivers them", async ({ page }) => {
+    await openAppAs(page, "usr_sato", "?route=settings.notifications")
+    const push = (title: string) =>
+      page.evaluate((t) => window.__fdReference!.control.pushNotification({ workspaceId: "ws_hq", userId: "usr_sato", type: "business", title: t, target: { kind: "customer", id: "cus_0005", label: "顧客" } }), title)
+    const toggle = page.getByTestId("notification-matrix-switch-business.in-app")
+    await expect(toggle).toBeChecked()
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    await expect(page.getByTestId("notification-live")).toContainText("保存しました")
+    // 配信しない種類の通知は作られない（通知センターにも届かない）
+    expect(await push("止めている間の業務の通知")).toBeNull()
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+    await expect(page.getByTestId("notification-live")).toContainText("保存しました")
+    expect(await push("戻した後の業務の通知")).not.toBeNull()
+    await page.getByTestId("app-notifications-trigger").click()
+    const center = page.getByTestId("app-notifications")
+    await expect(center.getByText("戻した後の業務の通知")).toBeVisible()
+    await expect(center.getByText("止めている間の業務の通知")).toHaveCount(0)
+  })
+
+  test("removing the edit permission while editing protects the form and keeps the input", async ({ page }) => {
+    await openAppAs(page, "usr_sato", "?route=data.list")
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_takahashi"))
+    await page.getByRole("button", { name: "続ける" }).click()
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-user", "usr_takahashi")
+    await page.goto("/#/reference-app?route=data.edit&customerId=cus_0002")
+    await expect(page.getByTestId("record-edit-title")).toBeVisible()
+    await page.locator("#record-edit-note").fill("権限の変更の前のメモ")
+    const roleId = await page.evaluate(() => window.__fdReference!.control.data().members.find((m) => m.userId === "usr_takahashi" && m.workspaceId === "ws_hq")!.roleId)
+    await page.evaluate((rid) => {
+      const c = window.__fdReference!.control
+      const role = c.data().roles.find((r) => r.id === rid)!
+      c.setRolePermissions(rid, role.permissions.filter((p) => p !== "customers.edit"))
+    }, roleId)
+    await expect(page.getByTestId("record-edit-submit")).toHaveAttribute("aria-disabled", "true")
+    await expect(page.locator("#record-edit-note")).toHaveValue("権限の変更の前のメモ")
+  })
+})
