@@ -341,7 +341,7 @@ test.describe("Navigation (mobile)", { tag: "@webkit" }, () => {
     const dialog = page.getByRole("dialog", { name: "メニュー" })
     await expect(dialog).toBeVisible()
     // 左から開く。開く動きが終わってから位置を測る
-    await animationsDone(dialog)
+    await openedOverlay(dialog)
     expect((await box(dialog)).x).toBeCloseTo(0, 1)
     await expect(dialog.getByRole("link", { name: "顧客", exact: true })).toHaveAttribute("aria-current", "page")
     // 下部の設定とアカウントも、モバイルのメニューから使える
