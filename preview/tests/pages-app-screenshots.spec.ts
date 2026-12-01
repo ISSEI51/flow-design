@@ -18,13 +18,17 @@ const FIXED_NOW = new Date("2026-11-25T10:00:00+09:00")
 async function shotFull(page: Page, path: string) {
   const size = page.viewportSize()!
   const height = await page.evaluate(() => {
-    const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main]")
-    const header = document.querySelector<HTMLElement>("[data-slot=app-shell-header]")
+    const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main], [data-slot=minimal-shell-main]")
+    const header = document.querySelector<HTMLElement>("[data-slot=app-shell-header], [data-slot=minimal-shell-header]")
     const banner = document.querySelector<HTMLElement>("[data-slot=system-banner]")
     if (!main) return document.documentElement.scrollHeight
     return Math.ceil(main.scrollHeight + (header?.getBoundingClientRect().height ?? 0) + (banner?.getBoundingClientRect().height ?? 0))
   })
   await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) })
+  await expect.poll(() => page.evaluate(() => {
+    const main = document.querySelector<HTMLElement>("[data-slot=app-shell-main], [data-slot=minimal-shell-main]")
+    return main ? main.scrollHeight <= main.clientHeight : true
+  })).toBe(true)
   await page.screenshot({ path, fullPage: false })
   await page.setViewportSize(size)
 }
@@ -35,6 +39,12 @@ async function settled(page: Page) {
   await expect(page.getByTestId("app-shell")).toHaveAttribute("data-access", "verified", { timeout: 15_000 })
   await expect(page.getByText(/権限を確認しています/)).toHaveCount(0, { timeout: 15_000 })
   await expect(page.locator("[aria-busy=true], [data-slot=skeleton], [data-fetch-status=loading]")).toHaveCount(0, { timeout: 15_000 })
+  // 担当者候補はフォーム本体と別に取得する。通常状態は、実際に選べる状態になるまで撮らない。
+  const owner = page.locator('[data-testid="record-create-owner"], [data-testid="record-edit-owner"]')
+  if (await owner.count()) {
+    await expect(owner).toBeEnabled()
+    await expect(owner).not.toContainText("読み込み中")
+  }
 }
 
 const workspaceRoutes: [string, string][] = [
@@ -89,6 +99,39 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       }
     }
     await page.setViewportSize(initial)
+  })
+
+  test("capture owner loading separately from the ready create form at 320px", async ({ page }, info) => {
+    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+    await page.setViewportSize({ width: 320, height: 900 })
+    await openAppAs(page, "usr_sato", "?route=dashboard.strategic")
+    await settled(page)
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.owners", "before-execute"))
+    await page.goto("/#/reference-app?route=data.create")
+    const owner = page.getByTestId("record-create-owner")
+    await expect(owner).toContainText("読み込み中")
+    await expect(owner).toBeDisabled()
+    await shotFull(page, `${dir}/pages-app-record-create-owner-loading-320.png`)
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("customers.owners")
+      await c.release({})
+    })
+    await settled(page)
+    await shotFull(page, `${dir}/pages-app-record-create-owner-ready-320.png`)
+  })
+
+  test("capture the create form with the existing violet brand", async ({ page }, info) => {
+    await openAppAs(page, "usr_sato", "?route=data.create")
+    await settled(page)
+    // Fullscreen の Reference Application には Gallery のブランド切替UIがない。
+    // App.tsx の既存「紫」と同じ公開トークンを上書きする。
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty("--primary", "#6d28d9")
+      document.documentElement.style.setProperty("--primary-foreground", "#ffffff")
+    })
+    await expect(page.getByTestId("record-create-submit")).toHaveCSS("background-color", "rgb(109, 40, 217)")
+    await shotFull(page, join(info.project.testDir, "..", "screenshots", info.project.name, "pages-app-record-create-brand-violet.png"))
   })
 
   test("capture the shell states", async ({ page }, info) => {

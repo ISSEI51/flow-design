@@ -187,7 +187,7 @@ Natural Motion
 
 ## このリポジトリについて
 
-思想、原則、デザイントークンを定め、コンポーネント（39 種、v0.1）と Patterns（27 種）を作った。Components の段階は、全体統合検品（[integration-review.md](docs/web/components/integration-review.md)）を終えて完了した。Patterns の段階は、全体の統合の検品（[Patterns Integration Review](docs/web/patterns/integration-review.md)）と最終の承認（2026-11-28）を終えて完了した。Pages の段階は、初期の 20 種類の Reference Pages と、20 種類を 1 つの模擬のバックエンドで接続した Reference Application を実装し、横断の検品（[Pages Integration Review](docs/web/pages/integration-review.md)）を行った。Pages v0.1 は確定候補で、オーナーの最終の承認を待っている（まだ確定していない）。実機（iOS Safari、Android）とスクリーンリーダー（VoiceOver、NVDA）による検品は、まだ行っていない。
+思想、原則、デザイントークンを定め、コンポーネント（39 種、v0.1）と Patterns（27 種）を作った。Components の段階は、全体統合検品（[integration-review.md](docs/web/components/integration-review.md)）を終えて完了した。Patterns の段階は、全体の統合の検品（[Patterns Integration Review](docs/web/patterns/integration-review.md)）と最終の承認（2026-11-28）を終えて完了した。Pages の段階は、初期の 20 種類の Reference Pages と、20 種類を 1 つの模擬のバックエンドで接続した Reference Application を実装し、横断の検品（[Pages Integration Review](docs/web/pages/integration-review.md)）を行った。Pages v0.1 は確定候補で、オーナーの最終の承認を待っている（まだ確定していない）。独立再レビューの Low 2 件を修正し、[現候補の限定検品・画像確認](docs/web/pages/integration-review-low-fixes.md)を記録した。現候補の正式全件検品（full-pair の内部 2 回）は未実行で、独立確認とあわせて確定前に必要である。実機（iOS Safari、Android）とスクリーンリーダー（VoiceOver、NVDA）による検品は、まだ行っていない。
 
 ### ロードマップ
 

@@ -102,7 +102,7 @@
 
 ## 4. 横断の検品（シナリオ）
 
-`preview/tests/pages-app-shell.spec.ts`（10 件）、`pages-app-flows.spec.ts`（8 件）、`pages-app-screenshots.spec.ts`（2 件）。project は desktop と mobile（Pixel 7）、`@webkit` を付けた検品は webkit と webkit-mobile（iPhone 15）でも実行する。模擬の時計は `page.clock.setFixedTime` で止め、ジョブは `clock.advance` で進める。応答の順序は `control.hold` と `release` で決める。固定の時間の待機はない。
+`preview/tests/pages-app-shell.spec.ts`、`pages-app-flows.spec.ts`、`pages-app-review-gaps.spec.ts`、`pages-app-screenshots.spec.ts`。現候補の実測件数は末尾の限定検品報告を参照。project は desktop と mobile（Pixel 7）、`@webkit` を付けた検品は webkit と webkit-mobile（iPhone 15）でも実行する。模擬の時計は `page.clock.setFixedTime` で止め、ジョブは `clock.advance` で進める。応答の順序は `control.hold` と `release` で決める。固定の時間の待機はない。
 
 | シナリオ | 検品 | 確かめること |
 | --- | --- | --- |
@@ -209,11 +209,11 @@ Phase 1〜2 の担当と、検品の安定化の担当から引き継いだ事�
 | --- | --- |
 | 検品のポート | 全件の検品 5488、手動の `preview:dev` 5188（契約の 13 章） |
 | 全件の検品 | `caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> 5488`。Node.js v26.13.1 LTS（公式の tarball を SHA-256 で照合）。結果は PR の本文に記録する |
-| スクリーンショット | `pages-app-screenshots.spec.ts`。Desktop 1280 と 1440、幅 320px、Pixel 7、WebKit（デスクトップと iPhone 15）。20 種類の画面、通知センター、オフライン、見つからない顧客、権限のない画面、モバイルの Sidebar。目視の結果は PR の本文 |
+| スクリーンショット | `pages-app-screenshots.spec.ts`。Desktop 1280 と 1440、幅 320px、Pixel 7、WebKit（デスクトップと iPhone 15）。20 種類の画面、通知センター、オフライン、見つからない顧客、権限のない画面、モバイルの Sidebar。現候補の撮影と目視の範囲は [再レビュー後の画像確認](integration-review-low-fixes.md) |
 | 未検証 | 実機（iOS Safari、Android）、VoiceOver、NVDA、実際の IME、パスワードマネージャー、実際の表計算ソフト、Next.js App Router。検証していない結果を成功としない |
 
 独立レビューの記録、全件の検品の内部の各回の件数、失敗の履歴は、PR の本文に記録する（この資料の確定の前に、結果を転記する）。
 
 ## 10. 5486868 の独立レビュー後
 
-H1（通知の対象認可）、M1（画面往復後の結果不明）、M2（ErrorEvent.error の null 判定）、M3（WebKit の一対一対応）を修正した。追加検品と失敗履歴、環境の中断、残る工程は [修正と限定検品](integration-review-fixes.md) を参照。独立再レビューは未実施で、確定・統合済みとはしない。
+H1（通知の対象認可）、M1（画面往復後の結果不明）、M2（ErrorEvent.error の null 判定）、M3（WebKit の一対一対応）を修正した。追加検品と失敗履歴、環境の中断、残る工程は [修正と限定検品](integration-review-fixes.md) を参照。d621fb6 の独立再レビューは Critical/High/Medium 0、Low 2。Low の修正と現候補の限定検品・画像確認は [再レビュー後の修正報告](integration-review-low-fixes.md) を参照。現候補の独立確認と正式全件検品は未実施で、確定・統合済みとはしない。

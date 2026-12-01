@@ -94,6 +94,8 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
 
     await open(page, "#/pages-record-create")
     await expect(page.locator("#record-create-name")).toBeVisible()
+    await expect(page.getByTestId("record-create-owner")).toBeEnabled()
+    await expect(page.getByTestId("record-create-owner")).not.toContainText("読み込み中")
     await shot("create")
     await page.locator("#record-create-name").fill(await page.evaluate(() => window.__fdReference!.control.data().customers[3].name))
     await page.locator("#record-create-name").blur()
@@ -113,6 +115,8 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
 
     await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
     await expect(page.locator("#record-edit-name")).not.toHaveValue("")
+    await expect(page.getByTestId("record-edit-owner")).toBeEnabled()
+    await expect(page.getByTestId("record-edit-owner")).not.toContainText("読み込み中")
     await shot("edit")
     await page.locator("#record-edit-contactName").fill("入力した氏名")
     await page.evaluate(() => window.__fdReference!.control.updateCustomer("cus_0002", { contactName: "ほかの人の氏名", phone: "03-0000-0000" }))

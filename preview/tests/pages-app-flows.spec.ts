@@ -293,6 +293,38 @@ test.describe("settings and permissions", { tag: "@webkit" }, () => {
 })
 
 test.describe("unknown results across screens", { tag: "@webkit" }, () => {
+  test("a still-sending approval remains unavailable after a round trip and a not-found status", async ({ page }, info) => {
+    await openAppAs(page, "usr_sato", "?route=dashboard.operational")
+    const approve = page.locator("[data-testid^=ops-approve-]").first()
+    await expect(approve).toBeEnabled()
+    const id = (await approve.getAttribute("data-testid"))!.slice("ops-approve-".length)
+    await page.evaluate(() => window.__fdReference!.control.hold("applications.decide", "before-execute"))
+    await approve.click()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBe(1)
+    const [original] = await page.evaluate(() => window.__fdReference!.control.requests("applications.decide").map((r) => r.operationId))
+    await openFromSidebar(page, "顧客")
+    await openFromSidebar(page, "業務の状況")
+    const check = page.getByTestId(`ops-application-check-${id}`)
+    await check.click()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests("operations.status").at(-1)?.settled)).toBe(true)
+    await expect(page.getByTestId(`ops-application-unknown-${id}`)).toBeVisible()
+    await expect(page.getByText("処理されていませんでした。もう一度処理できます。")).toHaveCount(0)
+    await expect(page.getByTestId(`ops-approve-${id}`)).toHaveCount(0)
+    await expect(page.getByTestId(`ops-reject-${id}`)).toHaveCount(0)
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("operations.status").map((r) => r.key))).toEqual([original])
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("applications.decide").map((r) => ({ executed: r.executed, settled: r.settled })))).toEqual([{ executed: false, settled: false }])
+    await page.screenshot({ path: info.outputPath("approval-still-sending.png") })
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("applications.decide")
+      await c.release({})
+    })
+    await check.click()
+    await expect(page.getByTestId(`ops-application-unknown-${id}`)).toHaveCount(0)
+    expect(await page.evaluate((appId) => window.__fdReference!.control.data().applications.find((a) => a.id === appId)!.status, id)).toBe("approved")
+    expect(await page.evaluate(() => window.__fdReference!.control.requests("applications.decide").map((r) => r.operationId))).toEqual([original])
+  })
+
   test("an approval with an unknown result stays blocked after leaving and returning, is checked with the original operation ID, and is not shown to another user or workspace", { tag: "@webkit" }, async ({ page }) => {
     await openAppAs(page, "usr_sato", "?route=dashboard.operational")
     const approve = page.locator("[data-testid^=ops-approve-]").first()

@@ -310,6 +310,9 @@ export function OperationalScreen({ params, backend, router, scope, session }: C
       } else if (status.state === "rejected") {
         setOp(id, { state: "failed", message: "処理されませんでした。最新の状態を確かめて、もう一度処理してください。" })
         latest.current.queue.reload()
+      } else if (pending.outcome === "sending") {
+        // 元の要求が進行中なら、照会時点の未検出は未実行の確定ではない。再送の案内を出さない。
+        setOp(id, { state: "unknown", message: unknownMessage, decision: pending.decision })
       } else {
         // 届いていない：処理されていない。同じ内容なら、同じ operationId で、もう一度処理できる
         setOp(id, { state: "notice", message: "処理されていませんでした。もう一度処理できます。" })
