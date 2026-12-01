@@ -71,6 +71,8 @@ test.describe("data management", () => {
     test.skip(info.project.name.includes("mobile"), "デスクトップの配置の検品（モバイルの流れは個別のプレビューで確かめている）")
     await openAppAs(page, "usr_sato", "?route=data.list&regions=kanto")
     await listReady(page)
+    // 最初の表示では、並べ替えの結果を読み上げない（開発の描画の StrictMode で effect が 2 回実行されても）
+    await expect(page.locator("[data-slot=data-table-announcement]")).toHaveText("")
     await page.getByTestId("data-list-search").fill("株式会社")
     // 検索語が適用されるまで待つ（検索語を含む取得の要求が届く）
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.requests("customers.list").some((r) => r.key.includes("株式会社")))).toBe(true)

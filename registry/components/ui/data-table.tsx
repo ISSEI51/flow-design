@@ -229,12 +229,12 @@ function DataTable<TData extends RowData>({
   // 並べ替えの結果を読み上げる。aria-sort の変化は、支援技術によっては読み上げられない。
   const [announcement, setAnnouncement] = React.useState("")
   const sortKey = JSON.stringify(sorting)
-  const firstSort = React.useRef(true)
+  // 前回に読み上げの判断をした並べ替え。最初の表示と、同じ並べ替えのままの effect の再実行（StrictMode の開発の描画は
+  // effect を 2 回実行する）では読み上げない。「最初の 1 回だけ飛ばす」印にすると、2 回目の実行で「並べ替えを解除しました」が入る
+  const announcedSort = React.useRef(sortKey)
   React.useEffect(() => {
-    if (firstSort.current) {
-      firstSort.current = false
-      return
-    }
+    if (announcedSort.current === sortKey) return
+    announcedSort.current = sortKey
     const s = sorting[0]
     setAnnouncement(sortAnnouncement(s ? table.getColumn(s.id) : undefined, s ? (s.desc ? "desc" : "asc") : false))
   }, [sortKey])

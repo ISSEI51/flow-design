@@ -161,7 +161,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
   }, [presentation])
 
   return (
-    <AppShell sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId}>
+    <AppShell sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId} data-access={verified ? "verified" : grants ? "checking" : "pending"}>
       <AppSidebar router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} />
       <AppShellBody>
         <AppShellHeader className="gap-2">
