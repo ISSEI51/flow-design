@@ -3,7 +3,7 @@
 20 種類の Reference Pages を、1 つの模擬のバックエンドで接続した Reference Application（仮の名前 Flow Business）と、20 種類の横断の検品の記録である。Pages の分類と進め方は [overview.md](overview.md)、共通の契約は [reference-contract.md](reference-contract.md) にある。
 
 - 状態：**Pages v0.1 確定候補（オーナーの最終承認待ち）**。この資料の時点で、v0.1 は確定していない。
-- ブランチ：`fix/pages-integration`。基点は `origin/main` の `57cf779`（Phase 2 の 7 グループ（PR #7〜#13）と、検品の安定化（PR #14）を統合した後）
+- 現候補のブランチ：`fix/pages-integration-review-fixes`（元実装 `fix/pages-integration` の履歴を保持）。基点は `origin/main` の `57cf779ec63dcfb493e605d61c379002e2bf0ddd`（Phase 2 の 7 グループ（PR #7〜#13）と、検品の安定化（PR #14）を統合した後）
 - Reference Application：`#/reference-app`（`preview/src/reference/pages/app/`）
 - 検品：`preview/tests/pages-app-*.spec.ts`（`test:pages` と全件の検品に含まれる）、`preview/tests/overlay-opening-order.spec.ts`
 
@@ -197,7 +197,7 @@ Phase 1〜2 の担当と、検品の安定化の担当から引き継いだ事�
 
 | 区分 | 事項 |
 | --- | --- |
-| Pages v0.1 確定前 | 修正後の独立再レビュー、最新 main 上の正式全件2回、全20画面の最終候補での視覚確認、最終PRとオーナー承認。今回の限定検品は正式全件の代替ではない |
+| Pages v0.1 確定前 | 3944959の変更箇所の独立確認は新規指摘0、追加目視は下記修正報告の範囲で完了。資料反映後の候補で最新 main と環境条件を確認して正式全件2回を行い、結果を記録すること、最終PRとオーナー承認が残る。全状態×全幅、横スクロール先・内部スクロール外等の未確認は同報告に明記。限定検品は正式全件の代替ではない |
 | Registry & Gallery へ | ResizeObserver の通知を止める Components の修正（メニューの幅、外側の拡大の動き）。WebKit の確認を通った移動の後のフォーカス（Unsaved Changes の Alert Dialog）。「変更を破棄」の文言（結果が不明のとき）。BulkResultAlert の理由つきの無効、Data Table の行のチェックボックスの説明、Base UI の Switch の `focusableWhenDisabled`、AnalysisRegion の狭い画面の余白、ImportIssueTable の狭い画面の表示。実際のルーター（React Router、TanStack Router、Next.js App Router）での接続。Node.js の LTS の固定、Vite の cacheDir |
 | 公開前 | Linux と Windows の日本語のフォントでのレイアウトの余裕（6 章）。実機（iOS Safari、Android）、スクリーンリーダー（VoiceOver、NVDA）、実際の IME、パスワードマネージャー、実際の表計算ソフト。ライセンス、バージョニング、公開、CI |
 | 個別製品の責務 | 本番の認証、認可、API、データベース、決済、メールとプッシュ通知の配信、外部の連携。ポリシーの値の公開の範囲。一括のロールの変更の方針。申込の一覧の量に合わせた取得。集計値の公開の範囲 |
@@ -216,4 +216,6 @@ Phase 1〜2 の担当と、検品の安定化の担当から引き継いだ事�
 
 ## 10. 5486868 の独立レビュー後
 
-H1（通知の対象認可）、M1（画面往復後の結果不明）、M2（ErrorEvent.error の null 判定）、M3（WebKit の一対一対応）を修正した。追加検品と失敗履歴、環境の中断、残る工程は [修正と限定検品](integration-review-fixes.md) を参照。d621fb6 の独立再レビューは Critical/High/Medium 0、Low 2。Low の修正と現候補の限定検品・画像確認は [再レビュー後の修正報告](integration-review-low-fixes.md) を参照。現候補の独立確認と正式全件検品は未実施で、確定・統合済みとはしない。
+H1（通知の対象認可）、M1（画面往復後の結果不明）、M2（ErrorEvent.error の null 判定）、M3（WebKit の一対一対応）を修正した。追加検品と失敗履歴、環境の中断、残る工程は [修正と限定検品](integration-review-fixes.md) を参照。d621fb6 の独立再レビューは Critical/High/Medium 0、Low 2。Lowを修正した3944959の独立確認では新規製品指摘は全重要度0。最初の限定検品は41成功/1失敗（蓋閉じスリープと対応するWebKit分析フロー）、追加回帰16成功と分析別実行1成功は別結果として保持する。詳細は [再レビュー後の修正報告](integration-review-low-fixes.md) を参照。
+
+同報告に、3944959の既存673画像を引き継いだ追加目視も反映した。mobile/WebKitのStandalone状態、320pxの原寸相当分割、Chromiumモバイル長画面の最下部、1440pxの状態別全体構成、認証末尾等の補助撮影を確認し、新たな重大表示不具合は未発見。縮小構成確認と原寸詳細、撮影のみと目視済み、補助撮影の失敗と訂正、未確認範囲を区別した。資料更新時点で正式full-pairは未起動であり、Pages v0.1の確定・統合済みとはしない。

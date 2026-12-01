@@ -49,12 +49,48 @@ Standalone は各グループの既存撮影specで定義する幅・状態を�
 
 320pxの細部は Chromium の長い通常画像（analysis-overview / comparison / data-list / drill-down / home / members / notification-settings / operational / organization / profile / record-detail / record-edit / sign-up）を900pxごとの分割で確認。ラベルと説明の折返し、表の左端と横スクロールの影、グラフの軸、フッターの操作まで読めた。Record Create は別途通常・取得中・完了の320px画像で確認。確認した領域に新しい製品の重なりや欠落は見つからず、製品スタイルの変更はしていない。
 
-### 目視の限界・未検証
+### 3944959 の追加目視（2026-12-01）
 
-縮小一覧は配置の確認であり、全画像の全ピクセル・文字の原寸読取りではない。mobile と webkit のStandalone全状態、およびStandaloneの数字幅サフィックス別の全状態の詳細目視は未完了。表の横スクロール先の全列、全状態×全幅の直積、全ブランド色のコントラスト、実機、VoiceOver / NVDA、実IME、パスワードマネージャー、実表計算ソフト、Next.js App Routerも未検証。認証Standaloneの状態画像はviewportの撮影で、全ページの末尾まで確認したとはしない。Record Editの初期画像は会社名確認の保存抑止案内を含み、あらゆる非同期検証が完了した状態とは区別する。
+対象は `3944959b4f4bc2f5eada831aa5a8c4ddb462726b`。別工程の `/tmp/pages-visual-3944959/report.md` を反映した。既存673枚のSHA-256は一覧と全件一致し、旧SHAの画像は採用していない。App通常20画面160枚と追加状態30枚の構成確認は上記の結果を引き継ぎ、この追加工程で全面再確認したとは扱わない。
+
+| 追加で目視した対象 | 幅・ブラウザ・確認領域 |
+|---|---|
+| Standaloneの数字幅サフィックスなし状態 | mobile 412pxの82枚、WebKit 1280pxの79枚（契約制限各1枚は前工程）。見出し、状態理由、主要操作、一覧・フォーム・グラフの全体構成 |
+| 撮影済みStandalone 320px | desktop32 / WebKit30 / mobile8 / WebKit-mobile8枚。CSS原寸相当の縦分割で本文、エラー、フォーカス輪郭、下部操作、表左端と影 |
+| 長いStandaloneモバイル | Chromium 412px、33枚。Administration、Analytics、Dashboard、Data、Settings、Workflowsの上端から最下部まで原寸相当で確認 |
+| Standalone広幅 | 認証以外の1440pxをChromium/WebKit各29枚、Dashboard1280pxを各2枚。全高の縮小画像で主要操作・余白・グラフ・表・末尾を確認（全細字の原寸読取りではない） |
+| 認証の補助撮影104枚 | desktop/WebKit各36枚（1280/1440/320）、mobile412/WebKit-mobile393各16枚。入力エラー、MFA、招待/期限、メール確認、回復・初期設定の結果不明を含め、フォーム・状態理由・確認/再送/戻る・ログアウト・補足の末尾 |
+| その他の補助撮影から14枚 | ロール編集8枚（desktop/WebKit 1280/1440、mobile/WebKit-mobile通常幅/320）、Record Edit権限喪失4枚、一覧条件Popover2枚。状態確定後のチェック表示・不足権限・無効保存、担当者値、Popover背景と適用操作 |
+
+状態群は、上記認証のほか、Dataの入力エラー・結果不明・競合・権限なし・閲覧専用、Settingsの失敗・結果不明・権限なし・継承、Administrationの招待・結果不明・変更影響・依存権限・契約制限、Analyticsの条件・空・表・失敗/読み込み・詳細権限、Workflowsの各段階・部分失敗・結果不明を含む。確認領域に重大な新規表示不具合は見つからず、製品変更は行っていない。全状態と全幅の直積を確認した意味ではない。
+
+認証Standaloneは内部スクロールのため旧画像で末尾が欠けていた。外部コピーの撮影手順でMinimalShellの実際の高さに合わせ、内部スクロールが残らないことを待って撮影した。ロール編集の解除直後のチェック印と保存ボタン、Popoverの透過は、実状態と有限アニメーション完了後には整合した。Record Edit権限喪失は担当者取得完了を待ったが、会社名検証中の表示は別状態として残る。全非同期検証完了の通常画像とはしない。固定待ちの追加やリポジトリ内の試験変更はしていない。
+
+追加工程は指定Node v26.13.1 LTS、macOS26.6.2、Playwright1.65.1、専用5661/5662、2 workers、caffeinate -i、Battery Power（55%→51%）。ログ・画像・manifestは `/tmp/pages-visual-3944959/`。`tiles/manifest.json` は320pxと長画面77シート、`auth-sheets/manifest.json` は認証26シート、`wide-sheets/manifest.json` は広幅・補助45シート、`wide-sheets/dashboard1280-manifest.json` は2シートで、すべて目視した。補助画像は `auth/` と `supplement/`、ハッシュは `additional-image-inventory.json`。
+
+| 補助撮影の実行 | 成功 / 失敗 / skip・訂正 |
+|---|---|
+| `auth-capture.log` | 外部configのCJS/import.metaエラーで試験開始前に停止。外部package.jsonのtypeを訂正 |
+| `auth-capture2.log` | 4 / 0 / 0、104枚。pointer guardの未配送13記録は各再試行で配送確認 |
+| `supplement.log` | 10 / 2 / 0。存在しないrole=menuを待った外部撮影条件の誤り |
+| `supplement-retry.log` | 2 / 0 / 0。実際のPopover要素と有限アニメーション完了待ちに訂正し対象2件だけ再実行 |
+
+認証4ケースと補助12ケースが最終成功。途中失敗は保持し、連続全成功とはしない。補助80枚のうち14枚だけがこの工程の追加目視済みで、残り66枚は撮影のみ。前工程の検品件数と合算しない。
+
+### 目視の限界・未検証（追加工程後）
+
+縮小一覧は配置の確認であり、全画像の全ピクセル・文字の原寸読取りではない。WebKit-mobile393pxの長画面すべての原寸分割確認、広幅の全細字・全セル、表の横スクロール先の全列、Dialog/Sheetの内部スクロール外、sticky操作部下の領域は未確認。既存specにない320pxのData失敗/競合・Settings失敗・Analytics空等を含む全状態×全幅の直積は取得していない。追加認証画像は末尾を補ったが、高さを拡張したため320×480でのスクロール操作性は今回再検証していない。画像にない通知の認可再確認/復権/削除等の全遷移は前工程の機能検品を引き継ぎ、追加目視合格とはしない。全ブランド色のコントラスト、実機、VoiceOver / NVDA、実IME、パスワードマネージャー、実表計算ソフト、Next.js App Routerも未検証。Record Editの初期画像は会社名確認の保存抑止案内を含み、あらゆる非同期検証が完了した状態とは区別する。
+
+## 3944959 の独立確認
+
+管理原本 `review-3944959.md`（2026-12-01）の結果を反映。対象SHAは上記と同じ、開始・終了のremote mainは `57cf779ec63dcfb493e605d61c379002e2bf0ddd`。実装担当とは別のworktreeでL1/L2と変更箇所を確認し、新規製品指摘は Critical / High / Medium / Low すべて0。L1は独立probeで実行前保留→画面往復→2回照会でも元IDを維持し、再送案内と承認/却下がなく、解除後に承認成功・要求1件・フォーカスを確認。L2はChromium/WebKitの通常・取得中・完了320pxを区別して目視した。
+
+指定Node、専用5651、1 worker、バッテリーでの限定検品であり正式全件ではない。型検査成功。最初の42件はChromium21成功、WebKit20成功/1失敗（計41/1/0、exit1）。WebKit分析リンクの失敗は876699msのポインター未配送とtimeoutで、pmsetのClamshell Sleep879秒・lid wakeと時刻が対応する。追加回帰は16/0/0、分析フロー別実行は1/0/0（両exit0）。既存Playwright延べ59件は58成功/1失敗/skip0で、別実行を合成して連続成功とはしない。独立probeは期待文の誤記による初回失敗を訂正し、最終2ブラウザ成功を別計上した。
+
+最初のバッチと追加回帰の例外分類（unexplained、consoleProduct、environment、ResizeObserver、consoleEnvironment）・Vite異常・V8等は0。最初のバッチはポインター未配送1記録、分析別実行は初回未配送後4回目336msで配送確認。ログは `/tmp/pages-low-rereview-{typecheck,tests,regression,analysis,power}.log`、独立probeは `/tmp/pages-low-independent{,-final}.log`。独立確認は「本担当の範囲では正式全件へ進める」と判定したが、正式2回成功・最終承認の代替ではない。
 
 ## 次工程と正式full-pairの前提
 
-今回の工程は修正・限定検品・資料・コミットまで。現候補の独立確認、残る詳細目視、正式full-pair、最終PR、オーナー承認が残る。push / PR作成 / main統合は行っていない。既存の引継ぎ項目の分類は [Integration Review](integration-review.md) と [前回修正報告](integration-review-fixes.md) を継続し、Registry & Gallery・公開前・個別製品の責務・将来課題を今回完了扱いにしない。
+3944959の変更箇所の独立確認と上記範囲の追加目視を完了した。資料だけを反映した最終候補で、開始前の条件確認と正式full-pairの内部2回、結果の記録、最終PR、オーナー承認が残る。本資料の更新時点では正式full-pairは未起動。目視の未確認範囲は上記のまま残す。push / PR作成 / main統合は行っていない。既存の引継ぎ項目の分類は [Integration Review](integration-review.md) と [前回修正報告](integration-review-fixes.md) を継続し、Registry & Gallery・公開前・個別製品の責務・将来課題を今回完了扱いにしない。
 
-正式手順は `scripts/verify/full-pair.sh`。共有ロックは共通git dirの `/Users/isseikunimasa/dev/flow-design/.git/flow-design-verify.lock`（ファイルの存在だけで占有とは判定しない）。同じMacで他worktreeのPlaywrightを並行させず、最新mainと候補SHA、cleanな作業ツリー、新しい空の出力先、5488の未使用、Node PATH、AC電源を開始時に再確認する。今回の終了時は5488にlistenerなし、共有ロックファイルを開くプロセスなし、Playwright実行なし、電源はバッテリーでAC条件未達。`DEVELOPER_DIR=/Library/Developer/CommandLineTools` と指定Node PATHを設定し、次工程で許可された後 `nohup caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> 5488` を実行する。env.jsonのNode、同一候補で内部2回の終了コード・verdict・件数・例外分類を確認するまで正式合格とはしない。
+正式手順は `scripts/verify/full-pair.sh`。共有ロックは共通git dirの `/Users/isseikunimasa/dev/flow-design/.git/flow-design-verify.lock`（ファイルの存在だけで占有とは判定しない）。同じMacで他worktreeのPlaywrightを並行させず、最新mainと候補SHA、cleanな作業ツリー、新しい空の出力先、5488の未使用、Node PATH、AC電源を開始時に再確認する。Low修正工程の終了時は5488にlistenerなし、共有ロックファイルを開くプロセスなし、Playwright実行なし、電源はバッテリーでAC条件未達。`DEVELOPER_DIR=/Library/Developer/CommandLineTools` と指定Node PATHを設定し、正式検品を実施する工程で条件を再確認した後 `nohup caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> 5488` を実行する。env.jsonのNode、同一候補で内部2回の終了コード・verdict・件数・例外分類を確認するまで正式合格とはしない。
