@@ -328,6 +328,18 @@ API の変更は、追加した API（既存の呼び出しには影響しない
 | `ImportResultSummary` | `integrity` がなければ成功として示さない | `integrity` を渡す |
 | `decideReauthenticationRestore` | 閲覧の権限がなく結果不明の保存がある場合、`pendingMutation` は `"discarded"` | 結果を照会できないことを示す |
 
+### Pages v0.1 で追加・変更した API（Phase 2〜4。Pages の Integration Review が集約）
+
+Pages の各担当と Integration Review が、Patterns と Components に加えた変更である。既存の呼び出しは、そのまま動く。
+
+| 対象 | 変更 | 区分 | 理由（由来） |
+| --- | --- | --- | --- |
+| `GettingStartedChecklist` | `disabled`、`disabledReason` を追加。`disabled` の間は表示の状態の変更（折りたたみ、展開、非表示、閉じる）を受け付けず、ボタンはフォーカスできるまま無効にし、理由を説明として関連付ける。作業の画面への移動は止めない。既定（渡さない）は従来と同じ | 追加 | 表示の状態の保存中と、結果が不明で確認中に、状態を重ねて変えさせない（Authentication & Onboarding。PR #7） |
+| `comparisonRange`（`analysis-period.ts`） | 今日の途中のために公平でない比較の理由の文から、製品の開発者向けの案内を除いた（「集計済みの時刻を渡すと、同じ経過時間で比べられます」）。判定と値は変えていない。案内はコメントに移した | 表示の文の変更 | 理由は利用者に表示する文である（Analytics。PR #11） |
+| `DataTable`（`data-table.tsx`） | 並べ替えの読み上げを、前回に判断した並べ替えと比べて決める（以前は「最初の 1 回だけ飛ばす」）。最初の表示と、同じ並べ替えのままの effect の再実行（StrictMode）では読み上げない | 不具合の修正 | 開発の描画で、最初に「並べ替えを解除しました」が読み上げ領域に入っていた（Data Management からの引き継ぎ。Integration Review） |
+
+Pages の Page（`registry/pages/`）の props は、各グループの資料（`docs/web/pages/`）にある。
+
 ## 11. 既存の実装への影響
 
 - 既存の画面（`1ae85eb` の `preview/src`）を新しい `registry/` で型検査し、型のエラーがないことを確かめた（Review C）。

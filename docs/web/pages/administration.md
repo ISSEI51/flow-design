@@ -194,4 +194,18 @@ Low のうち 3 件は修正した：Sheet を開いた時点を、一覧の行�
 
 ## 検品の結果
 
-（全件の検品の後に記録する）
+PR #9 の本文から転記した（Pages Integration Review（08）が記入。統合の前は、検品した SHA で統合するため未記入にしていた）。
+
+- 全件の検品（`scripts/verify/full-pair.sh`、PREVIEW_TEST_PORT=5487、3 ワーカー、Node.js v26.13.1 LTS（Lithium）、AC 電源）：**合格**（`verdict.json`：pass）。対象 `e6458f9`（origin/main `f51a34c` を取り込んだもの）。2026-11-30 23:23〜2026-12-01 01:24。各回の終わりで same-head=yes、dirty=0。pmset のログにスリープなし。
+
+  | 段階 | 1 回目 | 2 回目 |
+  | --- | --- | --- |
+  | typecheck、preview:build、test:tokens | exit 0 | exit 0 |
+  | test:ssr | 176 passed | 176 passed |
+  | test:patterns | 2966 passed、skip 200 | 2966 passed、skip 200 |
+  | test:pages | 1015 passed、skip 211 | 1015 passed、skip 211 |
+  | test:components | 5571 passed、skip 601 | 5571 passed、skip 601 |
+
+  failed、flaky、interrupted は 0。unexplained の page errors 0、consoleProduct 0。Vite の HMR、再読み込み、依存の再最適化 0。anomalies 0。
+- 不合格として数えなかった起動：`verify-465207d-1`（蓋を閉じたことによるスリープ）、`verify-465207d-2`（integration.spec.ts:112 の ResizeObserver の記録）、`verify-036a5ae-1`（WebKit のポインターの判定などの既存の不安定さ 4 件）。後の 2 つの原因は PR #14 で修正された。
+

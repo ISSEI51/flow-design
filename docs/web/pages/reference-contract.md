@@ -1046,9 +1046,9 @@ Medium と Low は、動作するコードを変えずに、検品と資料で�
 
 | 事項 | 状況 |
 | --- | --- |
-| 共有の App Shell、通知センター、組織の切り替え、画面の間の実際の接続 | Integration Review（08）で接続する |
+| 共有の App Shell、通知センター、組織の切り替え、画面の間の実際の接続 | Integration Review（08）で接続した（Reference Application。[integration-review.md](integration-review.md) の 2 章） |
 | 将来の対象の 10 種類目の Page の名前 | 未確定（指示書に名前がない。overview.md）。名前を推測で補っていない |
-| Getting Started の Checklist を配置する Page | 未確定。`onboarding.checklist` は提供している。08 の指示書は「Home → 初回 Checklist」を求めるが、Home は 20 種類の route になく、ログインの後の既定の移動先は Strategic Dashboard（01）である。01 と 06 の指示書は、Checklist の配置を定めていない。共通の基盤では決めていない（担当の割り当ては、Orchestrator かオーナーが決める事項である）。決まるまで、01 と 06 は Checklist を配置しない。共通の基盤の担当からの提案（決定ではない）：06 が、Registry の Getting Started の Pattern と `onboarding.checklist` の接続を、プレビューの側の部品として作る。01 は配置しない。08 が、Reference Application の最初の画面の上部に配置する |
+| Getting Started の Checklist を配置する Page | 決定した（Orchestrator）：06 が接続をプレビューの側の部品として作り、08 が Reference Application のホーム（ログインの後の最初の画面）の上部に配置した（[integration-review.md](integration-review.md) の 2 章）。01 は配置しない |
 | 時間別の集計 | 提供していない（16 章）。期間「今日」「昨日」は、日別の 1 つの区間になる |
 | 設定の項目の ID（route の条件 `item` の値） | 値の一覧は、05 が各画面で定める。共通の基盤は、文字列として受け渡すだけである |
 | route の条件の列挙値（`sort`、`standing`、`statuses`、`dimension` など）と、型の対応 | 型と、URL で受け付ける値の一覧を、別々に書いている（型が変わっても、一覧は自動では変わらない）。値を変える場合は、`routes.ts` の型と `paramSpecs` の両方を直す。期間、比較、比較の方式、集計の単位は、Registry の定義から作っている |
@@ -1079,7 +1079,7 @@ Medium と Low は、動作するコードを変えずに、検品と資料で�
 13. **枠が置き換えた画面（06）**：`replacedFrom` が null でない場合、ログインや組織の作成の後に、画面は自分で移動しない（枠が元の移動先を表示する）。置き換えで表示している Initial Setup は、組織を作成した時点で外れる。組織の作成の後にも工程がある場合は、先に Initial Setup の移動先へ移る。Registry の `MinimalShell`（自分で `main` を持つ）を Page の中で使う場合は、`main={false}` にする（12 章）。
 14. **App Shell（08）**：`ReferencePreview` の `layout` に接続する。画面の内容だけが、履歴の項目ごとに作り直される。`AppShellMain` を使う場合は、`main={false}` にし、`pageKey` を渡す。例は `pages/foundation/shell-harness-page.tsx`。現在地の判定には、`layout` が受け取る `destination` を使う（`router.destination` を使わない）。枠と `AppShellMain` のフォーカスの分担と、既知の挙動は、11 章の表と 18 章にある（12 章）。
 15. **集計の単位（01、03）**：`useAnalysisQuery` に `allowedGranularities: referenceGranularities`（日、週、月、四半期、年）を渡す。時間別は提供していない（8 章の 03、9 章）。
-16. **未確定の事項**：Getting Started の Checklist を配置する Page は、決まっていない（18 章）。
+16. **Getting Started の Checklist**：Reference Application のホームの上部に置く（18 章）。
 17. **ログアウト（05、08）**：`router.navigate(signInDestination(null, "signed-out"), { onNavigated: … signOut })` で、未保存の変更を確かめてから行う（11 章）。
 18. **結果が不明の後（すべて）**：`unverifiable` と `rejected` の `unauthenticated` を混同しない。処理済みの要求の再送信は、セッションや権限を失っていると `unverifiable`（結果は不明のまま）になる。`operationId` を捨てずに、ログインし直してから照会する。結果が不明の間は、保存（送信）を止める。変えた内容を送るのは、照会の後である（6 章）。
 
