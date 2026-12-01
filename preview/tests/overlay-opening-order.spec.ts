@@ -1,0 +1,156 @@
+import { expect, test, type Locator, type Page } from "@playwright/test"
+
+import { openedOverlay } from "./helpers"
+import type { ReferenceBackend } from "../src/reference"
+import { collectPageErrors } from "./page-errors"
+
+// 外側の Overlay（Dialog、Alert Dialog、Popover）が開く動きの途中で、中の Select、Combobox、Multi Select を開く順序の検品。
+// 利用者が、外側が開き終わる前（拡大の動きの 240ms の間）に中のメニューを開いた場合と同じ順序である。
+// PR #14 で、既存の検品は「開き終わってから操作する」順序にした（検品の範囲が減った）。この spec が、その順序を確かめる。
+// - 外側の開く動き（CSS の transition）を、Web Animations の pause で途中に止めてから中のメニューを開き、動きを再開する
+//   （CPU の負荷に頼らず、毎回、動きの途中で開く）。
+// - この順序では、ブラウザが ResizeObserver の通知の持ち越しを報告する場合がある。page-errors.ts は、条件をすべて満たす
+//   報告だけを失敗にせず、記録と注記に残す（docs/web/pages/verification-stability.md の 7 章）。
+// - 利用者への影響がないことを、動きが終わった後の状態で確かめる：メニューの幅がトリガーの幅と一致する、メニューが
+//   トリガーに接している（上か下）、選べる、選んだ値が反映される。
+
+collectPageErrors(test)
+
+/** 外側の Overlay の開く動きが始まるのを待ち、途中で止める。止めた動きの数を返す */
+async function pauseOpening(outer: Locator) {
+  await expect(outer).toBeVisible()
+  await expect
+    .poll(() => outer.evaluate((el) => el.getAnimations().filter((a) => a.playState === "running").length))
+    .toBeGreaterThan(0)
+  const paused = await outer.evaluate((el) => {
+    const running = el.getAnimations().filter((a) => a.playState === "running")
+    for (const a of running) a.pause()
+    return running.length
+  })
+  expect(paused).toBeGreaterThan(0)
+  // 拡大の途中（scale が 1 未満）で止まっている
+  // Tailwind の scale-95 は CSS の scale の属性（transform ではない）
+  const scale = await outer.evaluate((el) => {
+    const s = getComputedStyle(el).scale
+    return s === "none" ? 1 : parseFloat(s)
+  })
+  expect(scale).toBeLessThan(1)
+}
+
+/** 止めた動きを再開する */
+const resumeOpening = (outer: Locator) => outer.evaluate((el) => el.getAnimations().forEach((a) => a.playState === "paused" && a.play()))
+
+/** 動きが終わった後の、メニューとトリガーの位置の関係 */
+async function expectMenuFitsTrigger(page: Page, trigger: Locator, menuSelector: string) {
+  const menu = page.locator(menuSelector)
+  await openedOverlay(menu)
+  const t = (await trigger.boundingBox())!
+  const m = (await menu.boundingBox())!
+  // 幅：トリガーの幅に従う（メニューの最小幅より狭いトリガーは、最小幅）
+  const min = await menu.evaluate((el) => parseFloat(getComputedStyle(el).minWidth) || 0)
+  expect(Math.abs(m.width - Math.max(t.width, min))).toBeLessThanOrEqual(1)
+  // 位置：トリガーの上か下に接している（間隔は sideOffset の範囲）
+  const gap = m.y >= t.y + t.height ? m.y - (t.y + t.height) : t.y - (m.y + m.height)
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThanOrEqual(16)
+}
+
+test.describe("opening a menu while the outer overlay is still opening", { tag: "@webkit" }, () => {
+  test("Combobox inside a Dialog", async ({ page }) => {
+    await page.goto("/#/combobox")
+    await page.getByRole("heading", { level: 1 }).waitFor()
+    await page.getByTestId("combobox-dialog-trigger").click()
+    const dialog = page.getByRole("dialog", { name: "配送の条件を編集" })
+    await pauseOpening(dialog)
+    const account = page.getByTestId("combobox-dialog-account")
+    await account.click()
+    await expect(page.locator("[data-slot=combobox-content][data-open]")).toBeVisible()
+    await resumeOpening(dialog)
+    await openedOverlay(dialog)
+    await expectMenuFitsTrigger(page, account, "[data-slot=combobox-content][data-open]")
+    await page.locator("[data-slot=combobox-input]").fill("ほくせい")
+    await page.getByRole("option", { name: "北星物流株式会社" }).click()
+    await expect(account).toHaveText(/北星物流株式会社/)
+    await expect(dialog).toBeVisible()
+  })
+
+  test("Multi Select inside a Dialog", async ({ page }) => {
+    await page.goto("/#/combobox")
+    await page.getByRole("heading", { level: 1 }).waitFor()
+    await page.getByTestId("combobox-dialog-trigger").click()
+    const dialog = page.getByRole("dialog", { name: "配送の条件を編集" })
+    await pauseOpening(dialog)
+    const regions = page.getByTestId("combobox-dialog-regions")
+    await regions.locator("[data-slot=multi-select-trigger]").click()
+    await expect(page.locator("[data-slot=combobox-content][data-open]")).toBeVisible()
+    await resumeOpening(dialog)
+    await openedOverlay(dialog)
+    await expectMenuFitsTrigger(page, regions.locator("[data-slot=multi-select-trigger]"), "[data-slot=combobox-content][data-open]")
+    await page.getByRole("option", { name: "東京都" }).click()
+    await expect(regions).toContainText("東京都")
+    await expect(dialog).toBeVisible()
+  })
+
+  test("Select inside a Dialog", async ({ page }) => {
+    await page.goto("/#/dialog")
+    await page.getByRole("heading", { level: 1 }).waitFor()
+    await page.getByTestId("dialog-select-trigger").click()
+    const dialog = page.getByTestId("dialog-select")
+    await pauseOpening(dialog)
+    const select = page.getByTestId("dialog-select-field")
+    await select.click()
+    await expect(page.locator("[data-slot=select-content][data-open]")).toBeVisible()
+    await resumeOpening(dialog)
+    await openedOverlay(dialog)
+    await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]")
+    await page.getByRole("option", { name: "請求管理" }).click()
+    await expect(page.getByRole("listbox")).toBeHidden()
+    await expect(select).toHaveText(/請求管理/)
+    await expect(dialog).toBeVisible()
+  })
+
+  test("Select inside a Popover", async ({ page }) => {
+    await page.goto("/#/popover")
+    await page.getByRole("heading", { level: 1 }).waitFor()
+    await page.getByTestId("popover-filter-trigger").click()
+    const popover = page.getByTestId("popover-filter")
+    await pauseOpening(popover)
+    const select = page.getByTestId("popover-filter-owner")
+    await select.click()
+    await expect(page.locator("[data-slot=select-content][data-open]")).toBeVisible()
+    await resumeOpening(popover)
+    await openedOverlay(popover)
+    await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]")
+    const option = page.getByRole("option").nth(1)
+    const label = (await option.textContent())!.trim()
+    await option.click()
+    await expect(page.getByRole("listbox")).toBeHidden()
+    await expect(select).toHaveText(new RegExp(label))
+    await expect(popover).toBeVisible()
+  })
+
+  test("Select inside an Alert Dialog (bulk owner change)", async ({ page }) => {
+    await page.goto("/#/pages-data-list?route=data.list")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.locator("[data-fetch-status]")).toHaveAttribute("data-fetch-status", "ready")
+    await page.locator("[data-slot=data-table] tbody [role=checkbox]").first().click()
+    await page.getByTestId("data-list-bulk-owner").click()
+    const dialog = page.getByRole("alertdialog")
+    await pauseOpening(dialog)
+    const select = page.getByTestId("data-list-bulk-owner-choice")
+    await select.click()
+    await expect(page.locator("[data-slot=select-content][data-open]")).toBeVisible()
+    await resumeOpening(dialog)
+    await openedOverlay(dialog)
+    await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]")
+    await page.getByRole("option", { name: "高橋 健" }).click()
+    await expect(page.getByRole("listbox")).toBeHidden()
+    await expect(dialog.getByRole("button", { name: "1件の担当者を高橋 健に変更" })).toBeVisible()
+  })
+})
+
+declare global {
+  interface Window {
+    __fdReference?: ReferenceBackend
+  }
+}

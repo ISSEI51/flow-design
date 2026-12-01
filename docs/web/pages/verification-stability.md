@@ -95,7 +95,7 @@ Mission Control を `open -a "Mission Control"` で開閉して確かめた結�
 ### 検品を弱めていないこと
 
 - 削除した検品、skip にした検品、期待値を変えた検品はない。許容誤差と制限時間は変えていない。固定の時間の待機は加えていない。
-- ページのエラーの判定（`page-errors.ts` の `classifyPageErrors`、`classifyConsoleErrors`）は変えていない。ResizeObserver の報告は、従来どおり検品を失敗にする。
+- ページのエラーの判定（`page-errors.ts` の `classifyPageErrors`、`classifyConsoleErrors`）は変えていない。ResizeObserver の報告は、従来どおり検品を失敗にする（この時点。Pages の Integration Review（08）で、条件を限って記録だけにした。7 章）。
 - `openedOverlay` は、待つ条件を、実際の状態（開き終わったこと）に合わせる。その後の確認（重なりの順序、押せること、フォーカス）は同じである。
 - ポインターの入力の確認は、利用者の操作（ポインターを要素の上に置く、点へ動かす）が行える状態であること、行われたことだけを確かめる。製品の状態と期待値は見ない。入力が届かない間は先へ進まないため、届かないまま成功していた確認（「ホバーしても変わらない」）は、成功しなくなる。
 - 操作の前の確認は、ポインターをいまの位置へ動かす（位置を変えない移動）。ページには、その位置の `pointermove` と `mousemove` が 1 組多く届く。利用者のポインターがその場でわずかに動いた場合と同じで、ポインターの下の要素は変わらない。製品の `pointermove` の処理（Popup の `data-pointer` の設定など）は実行される。ポインターが Popup の上で止まったままの状態を確かめる検品を書く場合は、この移動を考慮する。イベントを止めることはしない（`pointer-guard.spec.ts`）。
@@ -151,7 +151,7 @@ Mission Control の表示中の入力（届かない移動、座標が NaN の�
 | 確かめられない文書 | iframe の中の要素への押下：同じ origin の iframe の中に届いた押下は、届いたものとして数える。届かなかった場合と、別の origin の iframe の場合は、確かめられないため、やり直さない。`page.setContent()` と `document.open()` で書き直した文書は、記録の処理が外れる場合がある（WebKit での動作は確かめていない。検品では使っていない） |
 | 押下のやり直しの直前に届く押下 | 押下をやり直す前に、前の試行の押下が遅れて届いていないことを確かめる。その確認の後、やり直しの押下を送るまでの間（数十 ms）に届いた場合は、検出しない（2 回押すことになる）。押下が遅れて届くことは、観測していない（観測したのは、1 件も届かない場合だけ） |
 | ポインターの入力の確認の対象 | 操作の前：locator の `click`、`dblclick`、`check`、`uncheck`、`hover`、`dragTo`（`setChecked` は `check` か `uncheck` を呼ぶ）。操作の後：`page.mouse.move`、`page.mouse.click`、`page.mouse.dblclick`、`locator.hover`、`locator.click`、`locator.dblclick`。`page.mouse.down`、`up`、`wheel` は、直前の移動を確かめるだけで、その操作自体は確かめない。`page.click()` など locator を使わない操作、`elementHandle` の操作、iframe の中、表示領域の外への移動、`trial` と `force` を指定した押下は確かめない。操作に渡した `timeout` は、操作の前の確認の待ち時間には適用されない（検品の制限時間まで待つ） |
-| 開いている途中の Dialog の中で Combobox を開く順序の検品（**検品の範囲が減った**） | この対処の前は、`integration.spec.ts`「Combobox and Multi Select inside a Dialog」が、CPU の負荷が高いときに限り、Dialog を開く動きの途中で Combobox を開いていた（その場合に ResizeObserver の報告で失敗した）。この対処で、Dialog が開き終わってから操作するようにしたため、この順序で操作する検品はなくなった。製品の側は変えていない（2 章の A）ため、利用者が Dialog の開く動きの途中（240ms）で中の Select や Combobox を開いた場合の報告は、全件の検品で検出されない。この順序を確かめる検品を加えるか、ページのエラーの扱いをどうするかは、Components の修正（メニューの幅の指定、Dialog の拡大の動き）と合わせて、Pages の Integration Review（08）で決める（Orchestrator の判断、2026-11-30） |
+| 開いている途中の Dialog の中で Combobox を開く順序の検品（**検品の範囲が減った**。08 で戻した。7 章） | この対処の前は、`integration.spec.ts`「Combobox and Multi Select inside a Dialog」が、CPU の負荷が高いときに限り、Dialog を開く動きの途中で Combobox を開いていた（その場合に ResizeObserver の報告で失敗した）。この対処で、Dialog が開き終わってから操作するようにしたため、この順序で操作する検品はなくなった。製品の側は変えていない（2 章の A）ため、利用者が Dialog の開く動きの途中（240ms）で中の Select や Combobox を開いた場合の報告は、全件の検品で検出されない。この順序を確かめる検品を加えるか、ページのエラーの扱いをどうするかは、Components の修正（メニューの幅の指定、Dialog の拡大の動き）と合わせて、Pages の Integration Review（08）で決める（Orchestrator の判断、2026-11-30） |
 | No. 7 の経過 | Mission Control の表示中に押下を始めた後、選択肢が見えなくなった経過は特定できていない。操作の前の確認により、入力が届かない間は押下を始めない |
 | ほかの検品の、開く動きの待ち方 | `openedOverlay` を使うのは、失敗した 2 つの検品だけである。開いた直後の Overlay の中で、幅がトリガーに従うメニュー（Select、Combobox、Multi Select）を開く検品は、同じ条件で ResizeObserver の報告が出る可能性がある |
 | フレームの遅延 120ms での Escape | 4 章。全件の検品では観測していない |
@@ -173,3 +173,63 @@ Mission Control の表示中の入力（届かない移動、座標が NaN の�
 log show --start "2026-11-30 16:06:00" --end "2026-11-30 16:36:30" --style compact \
   --predicate 'process == "Dock" AND (category == "missioncontrol" OR subsystem == "com.apple.dock.spaces")'
 ```
+
+## 7. ResizeObserver の通知の扱い（Pages の Integration Review。2026-12-01）
+
+5 章で残した「開いている途中の Dialog の中で Combobox を開く順序」と、ページのエラーの扱いを、Integration Review（08）で決めた。Orchestrator の承認（2 回。2 回目は、実測に合わせた条件の修正）を受けている。
+
+### 判断
+
+| 事項 | 判断 | 理由 |
+| --- | --- | --- |
+| Components の修正 | 行わない。Registry & Gallery へ引き継ぐ | 報告を止めるには、(a) メニュー（Select、Combobox、Multi Select）の幅を、トリガーの見た目の幅ではなくレイアウトの幅に合わせる、(b) Dialog、Alert Dialog、Popover の拡大の動きをやめる、のどちらかが必要である。いずれも確定した Components の外観か動きの変更になる |
+| ページのエラーの分類 | 条件をすべて満たす報告だけを、失敗にせず、記録、注記（`resize-observer-notification`）、件数（`summary.jsonl` の `pageErrors.resizeObserver`）に残す | 報告は、製品のコードの例外ではない（`ErrorEvent.error` が null）。通知は次のフレームに持ち越されるだけである。利用者への影響（動きが終わった後の幅、位置、選択）は、下の検品で確かめる |
+| 開く途中の順序の検品 | 戻した（`preview/tests/overlay-opening-order.spec.ts`） | PR #14 で、この順序で操作する検品がなくなっていた |
+
+### 実測（2026-12-01）
+
+外側の開く動き（CSS の transition）を Web Animations の `pause()` で途中に止め（拡大の途中であることを `scale` で確かめる）、中のメニューを開いてから再開した。CPU の負荷に頼らず、毎回、動きの途中で開く。
+
+| 組み合わせ | desktop | mobile | webkit | webkit-mobile |
+| --- | --- | --- | --- | --- |
+| Dialog の中の Combobox | 報告あり | 報告あり | 報告あり | 報告あり |
+| Dialog の中の Multi Select | 報告あり | 報告あり | 報告あり | 報告あり |
+| Dialog の中の Select | 報告あり | 報告あり | 報告あり | 報告あり |
+| Popover の中の Select | 報告あり | 報告あり | 報告あり | 報告あり |
+| Alert Dialog（ConfirmActionDialog。Data List の一括の担当者の変更）の中の Select | 報告あり | 報告あり | 報告あり | 報告あり |
+
+20 件すべてで報告が出た。記録の内容（事実）：
+
+- window の `error`：文言は `ResizeObserver loop completed with undelivered notifications.` と完全に一致。`ErrorEvent.error` は null（stack なし）。`filename` は空ではなく、発生した時点の文書の URL（例 `http://localhost:5488/#/dialog`）、行と列は 0。Chromium と WebKit で同じ。
+- WebKit（webkit、webkit-mobile）は、同じ報告を Playwright の `pageerror` としても出す（文言は同じ、stack は空文字。window の `error` と対になる）。Chromium は出さない。
+- Alert Dialog の中の Select では、外側の Overlay が記録に入らなかった。Registry の `ConfirmActionDialog` が、`AlertDialogContent` の `data-slot` を `confirm-action-dialog` に上書きしており、記録の選択子（`[data-open][data-slot$=content]`）に一致しないためである。
+- Vite の開発サーバーの出力に、`[vite] (client) [Unhandled error] Error: ResizeObserver loop completed…` が出る（Vite のクライアントが、ページの error を開発サーバーへ送る）。`summarize-log.mjs` の判定の対象（HMR の更新、再読み込み、依存の再最適化）ではない。
+
+最初に承認された条件（filename が空、pageerror は失敗）は、この記録と一致しなかったため、条件を広げずに止め、実測に合わせた最小の修正を承認を受けて加えた。
+
+### 条件（`preview/tests/page-errors.ts` の `isResizeObserverNotification`。条件を広げない）
+
+1. window の `error` で、文言が完全に一致する。
+2. stack がない（`ErrorEvent.error` が null）。`filename` は、空か、記録した時点の文書の URL（記録に加えた `href`）と完全に一致し、行と列が 0。
+3. 発生した時点に開いていた Overlay の記録に、幅がトリガーに従うメニュー（`select-content`、`combobox-content`、`listbox`）と、外側の Overlay（`dialog-content`、`alert-dialog-content`、`confirm-action-dialog`、`popover-content`、`sheet-content`、`drawer-popup`）の両方がある。
+4. `pageerror` は、文言が完全に一致し、stack が空文字で、1〜3 を満たして受け入れた window の `error` と、Node の受信時刻で 50ms 以内に対になるものだけ。件数は、対の window の `error` の件数を超えない（WebKit の座標が NaN の事象と同じ対の判定）。
+
+`unhandledrejection`、ほかの文言、ほかの URL の `filename`、0 でない行と列、stack のある報告、単独の `pageerror`、Overlay の条件を満たさない記録（メニューだけ、外側だけ）は、従来どおり失敗にする。ブラウザの種類と版の条件は付けない（Chromium と WebKit で同じ仕組み）。
+
+記録の変更：開いている Overlay の記録の選択子に `[data-open][role=dialog]` と `[data-open][role=alertdialog]` を加えた（`data-slot` を上書きした Dialog を記録するため）。Overlay の記録は、この分類にだけ使う（ほかの分類と判定は、記録した Overlay を見ない）。window の `error` の記録に `href`（その時点の `location.href`）を加えた。
+
+### 検品を弱めていないこと
+
+- 失敗にしないのは、上の 4 つの条件をすべて満たす記録だけである。条件を満たさない同じ文言は失敗のままである（`page-errors.spec.ts` の「anything that does not meet every condition still fails」と「WebKit's paired pageerror…」：文言違い、文言の追加と欠落、stack あり、空でない stack、スクリプトの filename、別の URL の filename、記録した URL がない、0 でない行、0 でない列、メニューだけ、外側だけ、Overlay なし、Overlay の記録なし、Tooltip、同じ文言の unhandledrejection、単独の pageerror、stack のある pageerror、stack の欄のない pageerror、時刻が離れた pageerror、件数を超えた pageerror、受け入れなかった window の error の隣の pageerror、別の文言の pageerror）。
+- 同じ検品の中のほかの例外は、受け入れた報告があっても失敗にする（「an accepted notice does not hide another error」）。
+- 受け入れた報告は、`PAGE-ERRORS` の行の `resizeObserver`、注記、`summary.jsonl` の `pageErrors.resizeObserver` に残る。全件の検品の報告では、内部の各回の件数を示す。
+- 開く途中の順序の検品を加えた（それまでは、この順序の検品がなかった）。検品は、動きが終わった後のメニューの幅がトリガーの幅（最小幅より狭い場合は最小幅）と 1px 以内で一致すること、メニューがトリガーの上か下に 0〜16px の間隔で接していること、選べて、選んだ値が反映されることを確かめる。
+- 削除した検品、skip にした検品、期待値を弱めた検品はない。許容誤差と制限時間は変えていない。
+
+### 残る課題
+
+| 事項 | 状況 |
+| --- | --- |
+| Components の修正（メニューの幅の決め方、外側の拡大の動き） | Registry & Gallery へ引き継ぐ |
+| 動きの途中のフレームの見た目 | 目視では確かめていない（動きが終わった後の状態だけを検品で確かめている） |
+| 閉じる側の順序（一覧が閉じる動きの途中で Dialog を閉じる） | 記録の時点で `data-open` が外れている場合は、条件 3 を満たさず、従来どおり失敗になる。既存の検品は、一覧が閉じてから閉じる順序である |
