@@ -74,8 +74,11 @@ export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: ()
   frame.addEventListener("load", onLoad)
   window.addEventListener("message", onMessage)
   setSource()
-  const observer = new MutationObserver(() => { if (!frame.isConnected) disconnect() })
-  observer.observe(document.documentElement, { childList: true, subtree: true })
+  const observer = new MutationObserver((changes) => {
+    if (!frame.isConnected) { disconnect(); return }
+    if (changes.some((change) => change.target === frame && change.type === "attributes" && change.attributeName === "src")) { ready = false; requestId = null }
+  })
+  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] })
   function disconnect() {
     if (!connected) return
     connected = false; ready = false; requestId = null
