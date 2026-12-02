@@ -64,6 +64,7 @@
 - `name` を指定すると、隠れた入力欄でフォームとして送信される。
 - 動きを減らす設定では、大きさの変化とアイコンの回転を止め、透明度だけで開閉する。
 - shadcn/ui は、開いたメニューを欄に重ねる（`alignItemWithTrigger`）を既定にしている。Flow Design は欄の下に開くことを既定にしている。開閉の動きと位置がいつも同じになるため。
+- Dialog などの拡大中に Select を開いても、メニューの幅はトリガーのレイアウト幅を基準にする。`Select.Positioner` の公開 `anchor` API に VirtualElement を渡し、位置はトリガーの表示座標、幅は `offsetWidth` から読む。これにより、拡大途中の一時的な `getBoundingClientRect().width` が `--anchor-width` に残らない。Portal、位置補正、最小幅、選択とキーボード操作は Base UI の Positioner に委ねる。API: [Base UI Select — Positioner](https://base-ui.com/react/components/select#positioner)。
 
 ```tsx
 <Field name="industry">
