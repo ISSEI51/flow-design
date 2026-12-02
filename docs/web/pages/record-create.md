@@ -2,7 +2,8 @@
 
 顧客の登録。最小限の必須の情報から始め、登録したら作成した顧客の詳細へ移る。
 
-状態：実装済み（[Data Management](data-management.md)）・ 実装：[`registry/pages/data-management/record-create.tsx`](../../../registry/pages/data-management/record-create.tsx)（`RecordCreate`、構成例 `RecordCreateSheet`）、[`customer-form.tsx`](../../../registry/pages/data-management/customer-form.tsx)・ プレビュー：`#/pages-record-create`、`#/pages-record-create-sheet`
+- 状態は **Pages v0.1 確定**。グループは [Data Management](data-management.md)。[最終承認の記録](integration-review.md#11-オーナー最終承認)
+- 実装：[`registry/pages/data-management/record-create.tsx`](../../../registry/pages/data-management/record-create.tsx)（`RecordCreate`、構成例 `RecordCreateSheet`）、[`customer-form.tsx`](../../../registry/pages/data-management/customer-form.tsx)・ プレビュー：`#/pages-record-create`、`#/pages-record-create-sheet`
 
 ## 目的と利用者
 

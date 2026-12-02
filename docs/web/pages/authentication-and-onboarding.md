@@ -2,7 +2,7 @@
 
 Pages のグループ 06。ログインの前の 3 つの画面（Sign In、Sign Up、Account Recovery）と、ログインの後に組織を作成する画面（Initial Setup）、Initial Setup の後に利用画面の上部に置く Getting Started の Checklist の接続を提供する。
 
-- 状態：実装済み（2026-11-29。ブランチ `feat/pages-auth-onboarding`）。独立レビューと全件の検品の結果は、この資料の「独立レビューの記録」と PR に記録する
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当 06、ブランチ `feat/pages-auth-onboarding`。担当のレビュー結果は本資料と当時の PR に記録した。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - 各 Page の資料：[sign-in.md](sign-in.md)、[sign-up.md](sign-up.md)、[account-recovery.md](account-recovery.md)、[initial-setup.md](initial-setup.md)
 - 前提：[reference-contract.md](reference-contract.md)（共通の契約）、[Authentication](../patterns/authentication.md)、[Onboarding](../patterns/onboarding.md)、[Multi-step Workflow](../patterns/multi-step-workflow.md)、[Create & Edit](../patterns/create-and-edit.md)、[Unsaved Changes](../patterns/unsaved-changes.md)
 
@@ -139,6 +139,8 @@ Orchestrator の決定（2026-11-29）により、06 が、Registry の Getting 
 実機（iOS Safari、Android Chrome）、スクリーンリーダー（VoiceOver、NVDA）、実際の IME、実際のパスワードマネージャーと自動入力（`autocomplete` の属性までを確かめた）、実際のクリップボードからの貼り付け（paste のイベントを取り消さないことと、まとめて入力された値の整形までを確かめた）、ソフトウェアキーボードの表示（表示領域の大きさを変えて確かめただけで、visualViewport の変化は再現していない）、SMS の確認コードの自動入力、実際のメールの送信、Next.js App Router などの実際のルーターは、検証していない（公開前、Registry & Gallery で確かめる）。
 
 ## 8. 未対応の事項
+
+この節は担当工程での引き継ぎ記録。統合時の判断と残課題は [Pages Integration Review](integration-review.md#6-引き継いだ事項の判断) を参照。
 
 | 事項 | 状況 |
 | --- | --- |

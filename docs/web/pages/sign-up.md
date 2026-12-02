@@ -2,6 +2,7 @@
 
 アカウントを作成する。招待のリンクから開いた場合は、招待された組織に参加する（Initial Setup を通らない）。メールアドレスの確認は、この Page の中の状態である。
 
+- 状態は **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/authentication/sign-up.tsx`](../../../registry/pages/authentication/sign-up.tsx)（`SignUpPage`）、共通の部品 [`auth-page-parts.tsx`](../../../registry/pages/authentication/auth-page-parts.tsx)
 - route：`auth.sign-up`（`invitation`：模擬の招待のリンクの値）。public
 - プレビュー：`#/pages-sign-up`（接続：`preview/src/reference/pages/authentication/sign-up-preview.tsx`）

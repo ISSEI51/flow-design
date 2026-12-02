@@ -2,6 +2,7 @@
 
 メールアドレスとパスワードでログインし、必要な場合は多要素認証を行う。多要素認証は、この Page の中の状態である（独立した Page として数えない）。
 
+- 状態は **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/authentication/sign-in.tsx`](../../../registry/pages/authentication/sign-in.tsx)（`SignInPage`）、共通の部品 [`auth-page-parts.tsx`](../../../registry/pages/authentication/auth-page-parts.tsx)
 - route：`auth.sign-in`（`returnTo`：ログインの後に戻る移動先、`reason`：`expired`、`signed-out`、`reset`）。public
 - プレビュー：`#/pages-sign-in`（接続：`preview/src/reference/pages/authentication/sign-in-preview.tsx`）

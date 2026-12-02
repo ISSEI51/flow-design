@@ -2,7 +2,7 @@
 
 組織のメンバーと招待を一覧で確かめ、招待、ロールの変更、利用の停止と再開、組織からの除外、招待の送り直しと取り消しを行う画面。グループの全体と共通の判断は [administration.md](administration.md) にある。
 
-- 状態：実装済み（2026-11-29。Pages v0.1 の Administration。Integration Review の前）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/administration/member-management.tsx`](../../../registry/pages/administration/member-management.tsx)（共通の部品：[`administration-parts.tsx`](../../../registry/pages/administration/administration-parts.tsx)）
 - route：`admin.members`（条件：`roleIds`、`statuses`、`sort`、`desc`、`page`、`size`、`open`。検索語は URL に入れない）
 - プレビュー：`#/pages-member-management`

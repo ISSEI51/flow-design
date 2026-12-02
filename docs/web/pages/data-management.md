@@ -2,7 +2,7 @@
 
 顧客（取引先の企業）を探し、確かめ、登録し、変更する 4 種類の Reference Pages。Data List、Record Detail、Record Create、Record Edit からなる。
 
-- 状態：実装済み（2026-11-29。担当 02、ブランチ `feat/pages-data-management`）。Integration Review（08）の前で、v0.1 確定ではない
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当 02、ブランチ `feat/pages-data-management`。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - 共通の契約：[reference-contract.md](reference-contract.md)。前提：[Data Browsing](../patterns/data-browsing.md)、[Forms & Workflows](../patterns/forms-and-workflows.md)、[Patterns Integration Review](../patterns/integration-review.md)
 
 | Page | 資料 | route の ID | Registry（`registry/pages/data-management/`） | 幅 |
@@ -114,6 +114,8 @@ Registry の既存の Components と Patterns は変更していない。
 検品の結果、スクリーンショットの確認、独立レビューの記録は、下の「検品の記録」に書く。
 
 ## 未対応の事項
+
+この節は担当工程での引き継ぎ記録。統合時の判断と残課題は [Pages Integration Review](integration-review.md#6-引き継いだ事項の判断) を参照。
 
 | 事項 | 状況 |
 | --- | --- |

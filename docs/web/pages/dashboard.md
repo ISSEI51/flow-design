@@ -2,7 +2,7 @@
 
 Pages の Dashboard のグループ（担当 01）の資料。Strategic Dashboard と Operational Dashboard の 2 種類の Reference Pages を持つ。
 
-- 状態：実装済み（2026-11-29）。Integration Review（08）の前。Reference Application への接続は 08 が行う
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当 01。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - ブランチ：`feat/pages-dashboard`。基点は `main` の `82545a4`（共通の基盤の統合。PR #6）
 - 共通の契約：[reference-contract.md](reference-contract.md)、全体：[overview.md](overview.md)
 

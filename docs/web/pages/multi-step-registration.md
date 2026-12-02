@@ -2,7 +2,8 @@
 
 既存の顧客に、契約を登録する。顧客の選択 → 契約の内容 → 確認 → 登録。
 
-状態：実装済み（2026-11-29） ・ 実装：[`registry/pages/workflows/multi-step-registration.tsx`](../../../registry/pages/workflows/multi-step-registration.tsx)（`MultiStepRegistration`） ・ route：`workflow.contract-registration`（`customerId`） ・ プレビュー：`#/pages-contract-registration` ・ グループ：[Workflows](workflows.md)
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。[最終承認の記録](integration-review.md#11-オーナー最終承認)
+- 実装：[`registry/pages/workflows/multi-step-registration.tsx`](../../../registry/pages/workflows/multi-step-registration.tsx)（`MultiStepRegistration`） ・ route：`workflow.contract-registration`（`customerId`） ・ プレビュー：`#/pages-contract-registration` ・ グループ：[Workflows](workflows.md)
 
 ## 目的と利用者
 

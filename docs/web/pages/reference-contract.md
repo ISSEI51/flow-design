@@ -2,7 +2,7 @@
 
 20 種類の Reference Pages の担当（01〜07）と、Integration Review（08）が共有する、型、import path、route の ID、模擬の API、検品の方式をまとめる。Pages の分類と進め方は [overview.md](overview.md) にある。
 
-- 状態：実装済み（2026-11-29）。20 種類の Page は含まない
+- 共通の基盤は 2026-11-29 に実装した。初期 20 種類の Reference Pages と Reference Application は、この契約に基づいて **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - ブランチ：`feat/pages-foundation`。基点は `origin/main` の `aa8063c`（Patterns v0.1 の統合。PR #5）
 - コード：`preview/src/reference/`（プレビュー専用。Registry には含めない。Registry から import しない）
 - 検品：`npm run test:pages`（`preview/tests/pages-*.spec.ts`）

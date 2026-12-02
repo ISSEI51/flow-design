@@ -2,7 +2,7 @@
 
 原因と根拠を分析する 3 種類の Reference Pages。Dashboard が「状況の把握」を担うのに対し、Analytics は「なぜ変化したか」「どこに問題があるか」を確かめ、具体的な対象（明細）と業務の操作へ進むことを担う。
 
-- 状態：実装済み（2026-11-29。担当 03。Integration Review（08）の前。v0.1 確定ではない）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当 03。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - ブランチ：`feat/pages-analytics`（基点 `82545a4`）
 - 前提：[共通の契約](reference-contract.md)（特に 8 章の 03、9 章、11 章、19 章）、[Data Analysis](../patterns/data-analysis.md)（Metric Overview、Dashboard Layout、Analysis Filters、Period Comparison、Drill-down）
 

@@ -187,7 +187,11 @@ Natural Motion
 
 ## このリポジトリについて
 
-思想、原則、デザイントークンを定め、コンポーネント（39 種、v0.1）と Patterns（27 種）を作った。Components の段階は、全体統合検品（[integration-review.md](docs/web/components/integration-review.md)）を終えて完了した。Patterns の段階は、全体の統合の検品（[Patterns Integration Review](docs/web/patterns/integration-review.md)）と最終の承認（2026-11-28）を終えて完了した。Pages の段階は、初期の 20 種類の Reference Pages と、20 種類を 1 つの模擬のバックエンドで接続した Reference Application を実装し、横断の検品（[Pages Integration Review](docs/web/pages/integration-review.md)）を行った。Pages v0.1 は確定候補で、オーナーの最終の承認を待っている（まだ確定していない）。独立再レビューの Low 2 件を修正し、3944959の変更箇所の独立確認は新規製品指摘0となった。[限定検品・追加目視と未確認範囲](docs/web/pages/integration-review-low-fixes.md)を記録した。候補の正式全件検品は full-pair の内部 2 回とも失敗 0 件で完了した。[検品結果と先行起動の記録](docs/web/pages/integration-review.md#最終候補の正式全件検品第8回)を参照。実機（iOS Safari、Android）とスクリーンリーダー（VoiceOver、NVDA）による検品は、まだ行っていない。
+思想、原則、デザイントークンを定め、コンポーネント（39 種、v0.1）と Patterns（27 種）を作った。Components の段階は、全体統合検品（[integration-review.md](docs/web/components/integration-review.md)）を終えて完了した。Patterns の段階は、全体の統合の検品（[Patterns Integration Review](docs/web/patterns/integration-review.md)）と最終の承認（2026-11-28）を終えて完了した。
+
+初期の 20 種類の Reference Pages と、20 種類を 1 つの模擬のバックエンドで接続した Reference Application は、横断の検品とオーナーの最終承認を経て 2026-12-02（JST）に **Pages v0.1** として正式に確定した。[Pages Integration Review](docs/web/pages/integration-review.md#11-オーナー最終承認)
+
+独立再レビューの Low 2 件を修正し、`3944959` の変更箇所の独立確認では新規製品指摘は 0 件だった。候補の正式全件検品は full-pair の内部 2 回とも失敗 0 件で完了した。実機（iOS Safari、Android）とスクリーンリーダー（VoiceOver、NVDA）による検品は未実施。[限定検品・追加目視と未確認範囲](docs/web/pages/integration-review-low-fixes.md)、[検品結果と先行起動の記録](docs/web/pages/integration-review.md#最終候補の正式全件検品第8回)
 
 ### ロードマップ
 
@@ -198,7 +202,7 @@ Natural Motion
 | 3 | Design Tokens v0.1 | 完了 |
 | 4 | Components v0.1（39 種） | 完了 |
 | 5 | Patterns v0.1（27 種。複数のコンポーネントを組み合わせた画面の型） | 完了（v0.1 確定。2026-11-28） |
-| 6 | Pages（Reference Pages。Registry の第 4 層） | v0.1 確定候補（初期の 20 種類と Reference Application を実装。オーナーの最終承認待ち） |
+| 6 | Pages（Reference Pages。Registry の第 4 層） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
 | 7 | Registry & Gallery | 予定 |
 | 8 | Agent Skills | 予定 |
 | 9 | Benchmarks | 予定 |

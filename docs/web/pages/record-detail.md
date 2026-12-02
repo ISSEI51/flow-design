@@ -2,7 +2,8 @@
 
 1 件の顧客の詳細。対象の名前 → 状態 → 基本の情報 → 関連の情報（契約）→ 業務の履歴の順に確かめ、編集やアーカイブへ進む。
 
-状態：実装済み（[Data Management](data-management.md)）・ 実装：[`registry/pages/data-management/record-detail.tsx`](../../../registry/pages/data-management/record-detail.tsx)（`RecordDetail`）・ プレビュー：`#/pages-record-detail`
+- 状態は **Pages v0.1 確定**。グループは [Data Management](data-management.md)。[最終承認の記録](integration-review.md#11-オーナー最終承認)
+- 実装：[`registry/pages/data-management/record-detail.tsx`](../../../registry/pages/data-management/record-detail.tsx)（`RecordDetail`）・ プレビュー：`#/pages-record-detail`
 
 ## 目的と利用者
 

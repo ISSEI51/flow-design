@@ -2,8 +2,8 @@
 
 20 種類の Reference Pages を、1 つの模擬のバックエンドで接続した Reference Application（仮の名前 Flow Business）と、20 種類の横断の検品の記録である。Pages の分類と進め方は [overview.md](overview.md)、共通の契約は [reference-contract.md](reference-contract.md) にある。
 
-- 状態：**Pages v0.1 確定候補（オーナーの最終承認待ち）**。この資料の時点で、v0.1 は確定していない。
-- 現候補のブランチ：`fix/pages-integration-review-fixes`（元実装 `fix/pages-integration` の履歴を保持）。基点は `origin/main` の `57cf779ec63dcfb493e605d61c379002e2bf0ddd`（Phase 2 の 7 グループ（PR #7〜#13）と、検品の安定化（PR #14）を統合した後）
+- 初期の 20 種類の Reference Pages と Reference Application は、2026-12-02（JST）のオーナー最終承認を経て **Pages v0.1 確定**。[最終承認の記録](#11-オーナー最終承認)
+- 統合 PR は [#15](https://github.com/ISSEI51/flow-design/pull/15)（`fix/pages-integration → main`）。基点は `origin/main` の `57cf779ec63dcfb493e605d61c379002e2bf0ddd`（Phase 2 の 7 グループ（PR #7〜#13）と、検品の安定化（PR #14）を統合した後）
 - Reference Application：`#/reference-app`（`preview/src/reference/pages/app/`）
 - 検品：`preview/tests/pages-app-*.spec.ts`（`test:pages` と全件の検品に含まれる）、`preview/tests/overlay-opening-order.spec.ts`
 
@@ -11,7 +11,7 @@
 
 | グループ | Page | route の ID | Registry（`registry/pages/`） | 接続（`preview/src/reference/pages/`） | 資料 | 状態 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Dashboard | Strategic Dashboard | `dashboard.strategic` | `dashboard/strategic-dashboard.tsx` | `dashboard/strategic-preview.tsx` | [strategic-dashboard.md](strategic-dashboard.md) | 実装済み、Reference Application に接続 |
+| Dashboard | Strategic Dashboard | `dashboard.strategic` | `dashboard/strategic-dashboard.tsx` | `dashboard/strategic-preview.tsx` | [strategic-dashboard.md](strategic-dashboard.md) | Pages v0.1 確定、Reference Application に接続 |
 | | Operational Dashboard | `dashboard.operational` | `dashboard/operational-dashboard.tsx` | `dashboard/operational-preview.tsx` | [operational-dashboard.md](operational-dashboard.md) | 同上 |
 | Data Management | Data List | `data.list` | `data-management/data-list.tsx` | `data-management/screens.tsx` | [data-list.md](data-list.md) | 同上 |
 | | Record Detail | `data.detail` | `data-management/record-detail.tsx` | 同上 | [record-detail.md](record-detail.md) | 同上 |
@@ -48,6 +48,8 @@
 | Reference Application（App Shell） | app-shell、sidebar-nav、notification-center、notification-feed、notification-indicator、scope-guard、system-banner、system-status、system-status-hooks（useConnectivity、useStableIssues）、access、browse-data、getting-started と onboarding（Authentication の接続を再利用） |
 
 ## 2. Reference Application
+
+20 種類を接続した統合プレビューは **Pages v0.1 確定**。[最終承認の記録](#11-オーナー最終承認)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../diagrams/pages-integration-app-dark.svg">
@@ -151,7 +153,7 @@ Phase 1〜2 の担当と、検品の安定化の担当から引き継いだ事�
 | 06（Phase 1） | Getting Started の Checklist の配置 | 対応 | Reference Application のホームの上部（2 章） |
 | 00（Phase 1） | WebKit で、App Shell の中の確認を通った移動の後に、見出しではなく最初の操作できる要素にフォーカスが移る | 残存（Registry & Gallery） | 閉じたダイアログ（Base UI）が `main` の中へフォーカスを戻し、`AppShellMain` が見出しへの移動を取りやめる。直すには、Unsaved Changes の Alert Dialog の、確定した移動のときのフォーカスの戻し方（Patterns）を変える必要がある。フォーカスは `body` に落ちない（新しい画面の中に留まる） |
 | 00（Phase 1） | reference-contract.md の検証用の利用者の表の、山本 翔の記載漏れ | 対応 | 九州支店のメンバーとして行を分けた |
-| 00（Phase 1） | overview.md と README の実装状態 | 対応 | Pages v0.1 確定候補（オーナーの最終承認待ち）に更新 |
+| 00（Phase 1） | overview.md と README の実装状態 | 対応 | 統合レビュー時に Pages v0.1 確定候補として記録し、オーナー最終承認後に v0.1 確定へ更新した |
 | 07 | 役割の継承、所属（部署） | 残存（将来） | 20 種類の Page の要求にない。共通の基盤に加えると、ロールの影響の確認と集計の規則が変わる |
 | llm-server 試験 | Linux の日本語のフォント（WenQuanYi Zen Hei）で、レイアウトの余裕が数 px しかない（Bottom Navigation のラベル、表の端の影、compact の行の高さ） | 残存（公開前） | macOS の検品の環境では起きない。原因はフォントの字幅と行の高さの違いで、Pages の Page ではなく Components とトークン（フォントの指定の順序、行の高さ、ラベルの折り返し）の範囲である。製品としては、Linux と Windows の利用者が同じ見た目になる可能性がある（推測）。Registry & Gallery の複数の OS とフォントでの目視と検品の対象にする。Pages v0.1 では、確定した見た目を変えない |
 | 05 | 狭い画面で設定のカテゴリの一覧を開く route がない | 判断 | route は追加しない。カテゴリの一覧は Settings の Page の中の表示の状態で、戻る操作で復元する（`router.records`）。route の 20 種類と契約を変えない。Reference Application の「設定」はプロフィールを開き、狭い画面では「設定」へ戻るリンクで一覧を示す |
@@ -197,7 +199,7 @@ Phase 1〜2 の担当と、検品の安定化の担当から引き継いだ事�
 
 | 区分 | 事項 |
 | --- | --- |
-| Pages v0.1 確定前 | 独立レビューと修正後の確認、第8回の正式全件検品の内部2回を完了。最終PRでオーナーの承認を待つ。全状態と全幅の組み合わせ、横スクロール先・内部スクロール外などの未確認範囲は [追加目視の報告](integration-review-low-fixes.md) に記録した |
+| 目視の未確認範囲 | 全状態と全幅の組み合わせ、横スクロール先・内部スクロール外などは [追加目視の報告](integration-review-low-fixes.md) に記録した |
 | Registry & Gallery へ | ResizeObserver の通知を止める Components の修正（メニューの幅、外側の拡大の動き）。WebKit の確認を通った移動の後のフォーカス（Unsaved Changes の Alert Dialog）。「変更を破棄」の文言（結果が不明のとき）。BulkResultAlert の理由つきの無効、Data Table の行のチェックボックスの説明、Base UI の Switch の `focusableWhenDisabled`、AnalysisRegion の狭い画面の余白、ImportIssueTable の狭い画面の表示。実際のルーター（React Router、TanStack Router、Next.js App Router）での接続。Node.js の LTS の固定、Vite の cacheDir |
 | 公開前 | Linux と Windows の日本語のフォントでのレイアウトの余裕（6 章）。実機（iOS Safari、Android）、スクリーンリーダー（VoiceOver、NVDA）、実際の IME、パスワードマネージャー、実際の表計算ソフト。ライセンス、バージョニング、公開、CI |
 | 個別製品の責務 | 本番の認証、認可、API、データベース、決済、メールとプッシュ通知の配信、外部の連携。ポリシーの値の公開の範囲。一括のロールの変更の方針。申込の一覧の量に合わせた取得。集計値の公開の範囲 |
@@ -214,7 +216,7 @@ Phase 1〜2 の担当と、検品の安定化の担当から引き継いだ事�
 
 ### 最終候補の正式全件検品（第8回）
 
-2026-12-02 12:26:50 JST に起動し、15:06:43 JST に `verdict.json` の `pass`（理由なし）、実終了コード `0` で完了。検品した候補は `a51671461cb53343dd85618bfcfb09f0c1768b3d`、開始・終了時に直接確認したリモート main は `57cf779ec63dcfb493e605d61c379002e2bf0ddd`。内部各回の前後も同じ候補で作業ツリーは clean。検品後の説明資料の差分と最終PR headの完全SHAはPR本文に記録する。
+2026-12-02 12:26:50 JST に起動し、15:06:43 JST に `verdict.json` の `pass`（理由なし）、実終了コード `0` で完了。検品した候補は `a51671461cb53343dd85618bfcfb09f0c1768b3d`、開始・終了時に直接確認したリモート main は `57cf779ec63dcfb493e605d61c379002e2bf0ddd`。内部各回の前後も同じ候補で作業ツリーは clean。検品後の資料差分と最終 PR head の完全 SHA は [PR #15](https://github.com/ISSEI51/flow-design/pull/15) に記録する。
 
 | 内部回 | 開始〜終了 JST | 成功 | 失敗 | skip | flaky | 中断 | 未実行 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -245,4 +247,12 @@ H1（通知の対象認可）、M1（画面往復後の結果不明）、M2（Er
 
 同報告に、3944959の既存673画像を引き継いだ追加目視も反映した。mobile/WebKitのStandalone状態、320pxの原寸相当分割、Chromiumモバイル長画面の最下部、1440pxの状態別全体構成、認証末尾等の補助撮影を確認し、新たな重大表示不具合は未発見。縮小構成確認と原寸詳細、撮影のみと目視済み、補助撮影の失敗と訂正、未確認範囲を区別した。
 
-後続の `5f53ad3`（処理中・申込照会）、`defdc35`（`useAccess` の要求と応答）、`4ba3615`（Header Shell 左シート）、`a516714`（モバイル Sidebar）は各対象の試験同期を別の作業ツリーで独立確認した。再現範囲で期待する操作と結果を維持し、試験の不要な skip や固定待ちの延長を加えていない。最終候補の正式全件検品は9章の第8回。Pages v0.1 はオーナーの最終承認待ち。
+後続の `5f53ad3`（処理中・申込照会）、`defdc35`（`useAccess` の要求と応答）、`4ba3615`（Header Shell 左シート）、`a516714`（モバイル Sidebar）は各対象の試験同期を別の作業ツリーで独立確認した。再現範囲で期待する操作と結果を維持し、試験の不要な skip や固定待ちの延長を加えていない。最終候補の正式全件検品は 9 章の第 8 回。
+
+## 11. オーナー最終承認
+
+2026-12-02（JST）、オーナーが [PR #15](https://github.com/ISSEI51/flow-design/pull/15) の承認時 head `646b82375e2e63b63c97e4306090d3509376e063` と検品対象 `a51671461cb53343dd85618bfcfb09f0c1768b3d` を指定し、実装・統合、独立レビュー、正式全件検品の結果を最終承認した。初期の 20 種類の Reference Pages と Reference Application（Flow Business）を Pages v0.1 として確定した。
+
+正式全件検品は最新 main `57cf779ec63dcfb493e605d61c379002e2bf0ddd` を基点に実施した。第 8 回は内部 2 回とも 11,043 成功・0 失敗・1,131 skip、flaky・中断・未実行は各 0、判定 `pass`、実終了コード `0`。検品対象から承認時 head までの差分は `README.md` と本資料の記録のみ。最終確定は README と Pages の Markdown 資料への記録で反映した。[正式全件検品の内訳](#最終候補の正式全件検品第8回)
+
+残存課題は 6〜9 章に記録した。ResizeObserver の Components 側の修正、WebKit の画面遷移後のフォーカス、実ルーター（Next.js App Router を含む）での接続、Node.js LTS の正式固定は Registry & Gallery に引き継ぐ。WebKit の検品環境で観測した例外と先行起動の経緯は 9 章に残す。実機と VoiceOver／NVDA などの支援技術、CI は公開前の課題とする。

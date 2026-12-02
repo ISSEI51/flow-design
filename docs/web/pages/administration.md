@@ -2,7 +2,7 @@
 
 組織のメンバー、招待、ロールを管理する 2 種類の Reference Pages。共通の基盤の契約は [reference-contract.md](reference-contract.md)、Pages の全体は [overview.md](overview.md) にある。
 
-- 状態：実装済み（2026-11-29。担当 07、ブランチ `feat/pages-administration`。Integration Review（08）の前）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当 07、ブランチ `feat/pages-administration`。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Page：[Member Management](member-management.md)（`admin.members`）、[Role Management](role-management.md)（`admin.roles`）
 - 検品：`preview/tests/pages-administration-*.spec.ts`（`npm run test:pages` に含まれる）
 
@@ -58,6 +58,8 @@ Page は、変更の結果を `AdminResult` で受け取る。結果が不明の
 | 簡易の詳細の対象が一覧にない | 「メンバーが見つかりません」と示す | 共通の基盤に、1 人のメンバーを取得する API がない（下の未対応の事項） |
 
 ## 未対応の事項（Integration Review と製品への引き継ぎ）
+
+この節は担当工程での引き継ぎ記録。統合時の判断と残課題は [Pages Integration Review](integration-review.md#6-引き継いだ事項の判断) を参照。
 
 | 事項 | 状況 |
 | --- | --- |

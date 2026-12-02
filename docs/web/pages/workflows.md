@@ -2,7 +2,7 @@
 
 複数の判断と処理を順に行う業務の画面。初期の対象は、Multi-step Registration（契約の登録）と Import（顧客の取り込み）の 2 種類である。Export、Approval、Job History は将来の対象で、独立した Page として作らない（[overview.md](overview.md)）。
 
-- 状態：実装済み（2026-11-29。担当：04 Workflows。ブランチ `feat/pages-workflows`）。v0.1 の確定は、Integration Review（08）の後に行う
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当 04、ブランチ `feat/pages-workflows`。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - 前提：[共通の契約](reference-contract.md)、[Multi-step Workflow](../patterns/multi-step-workflow.md)、[Import & Export](../patterns/import-and-export.md)、[Create & Edit](../patterns/create-and-edit.md)、[Unsaved Changes](../patterns/unsaved-changes.md)、[Permission States](../patterns/permission-states.md)
 
 | Page | 資料 | Registry | route の ID | 個別のプレビュー |
@@ -130,6 +130,8 @@ Orchestrator の指示で、この PR の中で、共通の模擬の API と入�
 検品：`pages-foundation-service.spec.ts` の「atomic mode registers nothing when one row fails」の期待値を、新しい契約（すべての行が `false`、`retryableRows` が 0、`retryFailed` は `not-retryable`、顧客は増えない）に改めた（期待値を緩めていない。拒否の検品を加えた）。次の検品を加えた：一時的な理由だけで止まった atomic のジョブの全体の再処理（方式、名前、行、二重の再処理の拒否）、atomic の再試行で解決しない理由（上書きできない行：閲覧できない顧客、開始の後の編集の権限の喪失、担当者が既存の顧客を閲覧できない。開始の後の取り込む権限の喪失）と一時的な理由（結果が不明の指定）の、行ごとの理由と `retryable`、`imports.get` の方式（partial、`null`）、値がない `retryable`（再試行しない）、行ごとに値が異なる atomic のジョブの拒否（`atomic-partial-retry`）、入口の `parseCsv`（Forms & Workflows のプレビューと同じ関数、既存の規則）。Page の検品（`pages-workflows-import.spec.ts`）：エラーの行で止まった atomic の取り込みで、「この取り込みでは、どの行も登録していません」の注記を示し、一部の行だけの再処理の文を出さないこと、全体の再処理の結果が不明の間は注記を出さないこと、全体の再処理の後に通知から開いた元のジョブで、再処理の操作を出さず注記だけを示すこと、通知から開いた partial のジョブで、再試行できる行だけを再処理できること、方式を返さないジョブと、行ごとに値が異なる atomic のジョブで、一部の行だけの再処理を出さないこと、エラーの行で止まった atomic の取り込みで、再処理の操作を出さないこと。値がない `retryable` と、行ごとに値が異なる atomic の記録は、模擬の API が今は作らないため、検品だけが `control.data()` を書き換えて作る（以前の版の記録の再現）。
 
 ## 未解決の事項
+
+この節は担当工程での引き継ぎ記録。統合時の判断と残課題は [Pages Integration Review](integration-review.md#6-引き継いだ事項の判断) を参照。
 
 | 事項 | 状況 |
 | --- | --- |

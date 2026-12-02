@@ -2,7 +2,7 @@
 
 業務の処理の状況を確かめ、対応が必要な事項と処理の対象に、すぐ取りかかれるようにする画面。
 
-- 状態：実装済み（2026-11-29。Pages v0.1 の担当 01。Integration Review の前）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/dashboard/operational-dashboard.tsx`](../../../registry/pages/dashboard/operational-dashboard.tsx)（`OperationalDashboard`）。共通の部品は [`dashboard-parts.tsx`](../../../registry/pages/dashboard/dashboard-parts.tsx)
 - 個別のプレビュー：`#/pages-operational-dashboard`（[`preview/src/reference/pages/dashboard/operational-preview.tsx`](../../../preview/src/reference/pages/dashboard/operational-preview.tsx)）
 - route の ID：`dashboard.operational`（条件 `jobId`：示す処理）

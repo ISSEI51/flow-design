@@ -2,7 +2,7 @@
 
 設定の 3 つの Reference Pages：[Profile Settings](profile-settings.md)、[Organization Settings](organization-settings.md)、[Notification Settings](notification-settings.md)。3 つの Page は、同じ枠（カテゴリの一覧、設定の検索、狭い領域の一覧と個別のページ）を共有する。
 
-- 状態：実装済み（2026-11-29。担当の検品と独立レビューを済ませ、統合の順番を待っている。v0.1 の確定は、Integration Review（08）の後）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当の検品と独立レビューを経て統合した。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - ブランチ：`feat/pages-settings`。基点は `main` の `82545a4`（共通の基盤の統合。PR #6）
 - Registry：`registry/pages/settings/`（`profile-settings.tsx`、`organization-settings.tsx`、`notification-settings.tsx`、共有の `settings-frame.tsx`、`notification-matrix.tsx`）
 - 個別のプレビュー：`#/pages-profile-settings`、`#/pages-organization-settings`、`#/pages-notification-settings`（`preview/src/reference/pages/settings/`）
@@ -272,6 +272,8 @@ WebKit の検品で 1 回、スクリーンショットの検品（未保存の�
 推測として示された事項（再現していない）：パスワードの変更を送っている間に Escape を押すと、破棄の確認が開く可能性がある。送っている間は Dialog の未保存の変更の扱いを外し、閉じる操作を受け付けないようにした（コードの読解による対応）。
 
 ## 未対応の事項
+
+この節は担当工程での引き継ぎ記録。統合時の判断と残課題は [Pages Integration Review](integration-review.md#6-引き継いだ事項の判断) を参照。
 
 | 事項 | 状況 |
 | --- | --- |

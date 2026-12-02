@@ -2,7 +2,8 @@
 
 CSV のファイルから、顧客をまとめて登録する。ファイルの選択 → 項目の対応付け → データの検証 → 内容の確認（ここで取り込む）→ 処理の結果。
 
-状態：実装済み（2026-11-29） ・ 実装：[`registry/pages/workflows/import.tsx`](../../../registry/pages/workflows/import.tsx)（`ImportPage`） ・ route：`workflow.import`（`jobId`） ・ プレビュー：`#/pages-import` ・ グループ：[Workflows](workflows.md)
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。[最終承認の記録](integration-review.md#11-オーナー最終承認)
+- 実装：[`registry/pages/workflows/import.tsx`](../../../registry/pages/workflows/import.tsx)（`ImportPage`） ・ route：`workflow.import`（`jobId`） ・ プレビュー：`#/pages-import` ・ グループ：[Workflows](workflows.md)
 
 ## 目的と利用者
 
