@@ -1,0 +1,25 @@
+import rawPages from "../content/pages.json"
+
+export type Locale = "ja" | "en"
+export type PageId = "home" | "philosophy" | "docs" | "gallery"
+export type Link = { label: string; target?: PageId; external?: string }
+export type Translation = {
+  title: string; description: string; eyebrow: string; heading: string; body: string; links: Link[]
+}
+export type SitePage = {
+  id: PageId; path: string; source: string; published: boolean; ja: Translation; en: Translation
+}
+export const pages = rawPages as SitePage[]
+export const base = "/flow-design/"
+export const siteOrigin = "https://issei51.github.io"
+export function pageUrl(locale: Locale, id: PageId): string {
+  const page = pages.find((candidate) => candidate.id === id)
+  if (!page) throw new Error(`Unknown page: ${id}`)
+  return `${base}${locale}/${page.path ? `${page.path}/` : ""}`
+}
+export function routeFromPath(pathname: string): { locale: Locale; page: SitePage } | null {
+  const match = pathname.match(/^\/flow-design\/(ja|en)\/(.*)$/)
+  if (!match) return null
+  const page = pages.find((candidate) => (candidate.path ? `${candidate.path}/` : "") === match[2])
+  return page ? { locale: match[1] as Locale, page } : null
+}

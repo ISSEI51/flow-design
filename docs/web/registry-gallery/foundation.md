@@ -1,0 +1,69 @@
+# Registry & Gallery v0.1 — Common Foundation contract
+
+Status: Phase 1 review candidate. The site and Registry distribution are **not published**. Pages v0.1 was approved in PR #15 (`8c273fd`). This contract defines the extension points for Phase 2; it does not claim those features are complete.
+
+## Scope and ownership
+
+| Area | Source of truth | Phase 2 owner / extension |
+| --- | --- | --- |
+| Routes, locale copy, sitemap eligibility | `site/content/pages.json` | Website, Documentation, Gallery add pages through this manifest; shared edits require integration review |
+| Site layout and navigation | `site/src/app.tsx`, `site/src/style.css` | Website proposes shared changes in a separate review |
+| Locale and theme preference | `site/src/preferences.ts` | Theme Builder owns only its isolated builder state; no global token mutation |
+| Registry source and public item inventory | `registry/` and the future Registry manifest | Registry owner adds shadcn item metadata, dependency graph, and generated JSON; site imports/reads those records, never copies component source |
+| Preview implementation | `registry/` plus existing `preview/src/reference/pages/` | Preview owner supplies adapter modules per item; each complex preview uses an iframe |
+| Search | existing Markdown in `docs/web/`, generated `site/dist/search-index.json` | Documentation owner adds translated documents and route mapping, not a second hand-maintained index |
+| Site build and validation | `site/vite.config.ts`, `site/scripts/` | Quality owner integrates these commands into CI and publishing, preserving `scripts/verify/full-pair.sh` |
+
+No site package is imported from `registry/`. The existing `@/` alias in site and preview points to `registry/`; the Registry does not depend on either consumer. The site adds no npm dependency.
+
+## Routes and content
+
+Information architecture: [editable draw.io](information-architecture.drawio), [light SVG](information-architecture-light.svg), [dark SVG](information-architecture-dark.svg). Regenerate both SVGs from the native diagram with `node scripts/diagrams/render-registry-gallery.mjs` (draw.io CLI; override `DRAWIO_CLI` when needed).
+
+`site/content/pages.json` is the page manifest. Every entry has a stable `id`, language-independent `path`, `source` document, `published` flag, and `ja`/`en` copy with the same fields. `site/src/content.ts` exposes `PageId`, `Locale`, `pageUrl()`, and `routeFromPath()`. The pathname is under `/flow-design/`, including direct `/ja/` and `/en/` URLs. Add a new page by adding one manifest entry, both locale objects, a real source document, and a site view when the page needs more than the common overview. Preserve the same `id` across languages so the selector stays on the same page. Route slugs are stable and language neutral. The fallback for a missing localized item is its section landing page; do not emit a broken link.
+
+The current Philosophy, Docs, and Gallery pages are navigable Phase 1 overviews that link to the established repository source. Their `published: false` prevents them from entering the public sitemap and adds `noindex`. Change this flag only when the corresponding Phase 2 content is ready. Home is indexed. This avoids listing preliminary explanations as completed documentation while keeping the route contract executable.
+
+`npm run site:build` runs Vite with `base: "/flow-design/"`, then creates `site/dist/{ja,en}/.../index.html` for GitHub Pages. Each generated page includes static visible text, language, title, description, canonical, reciprocal `hreflang` including `x-default`, OGP, and an early theme script. `/flow-design/` is an automatic language selector with English and Japanese non-JavaScript links and `noindex`; it is not in the sitemap. This is a Vite multi-output static build, with no server rewrite requirement. Publish `site/dist` at the project site root when authorized.
+
+## Locale and theme API
+
+Language resolution: explicit URL > saved manual selection > first supported `navigator.languages` entry > English. `preferredLocale()`, `browserLocale()`, `saveLocale()` handle localStorage denial without throwing. Explicit URLs always win and do not overwrite the saved choice. The language selector saves only a manual selection and opens `pageUrl(nextLocale, currentPageId)`. Static HTML has the matching `lang`, so content is available before JavaScript.
+
+`ThemePreference = "system" | "light" | "dark"`. Initial state follows `prefers-color-scheme`; manual state is saved when storage is available. `applyTheme()` only adds or removes `.dark` on `<html>` and sets `color-scheme`. The early inline script applies the same rule before the stylesheet renders. The Registry foundation defines light values only; `site/src/style.css` supplies the official site's dark semantic values without changing Registry tokens. Theme Builder must scope generated variables to its own preview/export; it must not alter the official site root tokens.
+
+## Registry item metadata and examples
+
+`registry/metadata/contract.ts` defines `RegistryItemMetadata` and a draft Button extension example. The Registry owner should complete one typed manifest for each installable item: stable item name, layer (`foundation`, `component`, `pattern`, `page`), source paths in `registry/`, public files and targets, npm dependencies, registry dependencies, document page ID, and preview adapter ID. Generate `registry.json`, per-item JSON, installation commands, and site install UI from that manifest. `@flow-design/button` is an **address shape**, not a verified install command in this phase. The example refers to `registry/components/ui/button.tsx`, `docs/web/components/button.md`, and an adapter key whose implementation should import `@/components/ui/button`; it must not copy the Button implementation. Dependencies and install targets are deliberately unverified and the record remains `draft`. Validate the official shadcn item schema, dependency closure, cycles, and target conflicts before publishing. Product installs must not acquire site routing, search, or translation packages.
+
+## Preview boundary
+
+`site/src/preview-contract.ts` defines versioned `PreviewRequest` (`configure` or `reset`) and `PreviewResponse` (`ready` or `error`). Requests carry a bounded item ID, locale, theme, optional state, and integer width 320–2560. The parent sends only to an exact expected origin with `sendPreview()`. Responses are accepted only when `event.origin`, `event.source === frame.contentWindow`, message shape, and item ID all match through `receivePreview()`. The child must apply equivalent checks to the parent's origin and request shape. The iframe should have a title, lazy loading, an explicit load/error state, and a minimal sandbox (`allow-scripts` only where possible); same-origin access is not required for `postMessage`. Unmount offscreen previews. Direct rendering is reserved for low-interference components. This phase defines the boundary; it does not ship a populated iframe preview.
+
+## Search and lazy loading
+
+`site/scripts/postbuild.mjs` reads headings from `docs/web/**/*.md` and creates a static search index. Existing Japanese source documents link to their GitHub source until site routes and translations exist. Phase 2 should map document IDs to localized site paths in one manifest and generate translated title, summary, aliases, headings, and related terms from localized documents. The current `SearchDialog` loads only after the search control or Cmd/Ctrl+K opens, fetches the index then, and uses the existing Registry Command for filtering, arrow keys, Enter, Escape, and focus management. Results in the current locale sort first; language labels identify other results. IME composition does not trigger the shortcut. Future page and preview adapters should use dynamic imports so the 39/27/20 inventory is not part of the Home bundle.
+
+## Build and review commands
+
+```sh
+npm ci
+npm run site:typecheck
+npm run site:build
+npm run site:verify
+SITE_PORT=5198 npm run site:dev
+npx vite preview --config site/vite.config.ts --host 127.0.0.1 --port 5199 --strictPort
+```
+
+`site:verify` checks every explicit localized HTML page, links, source paths, sitemap eligibility, and generated search entries. `site:dev` is a client development server; static SEO and direct access must be checked against the built preview server. Its 5198/5199 ports are separate from the existing preview 5173/5174 and full-pair 5488. `site/dist` and `site/screenshots` are ignored; capture PR evidence there or attach it to the PR. Existing preview validation remains `npm run typecheck`, `npm run preview:build`, `npm run test:tokens`, and the full-pair script where required. Do not run full-pair concurrently in separate worktrees; honor its shared lock, power/sleep checks, verdict file, and exit code. Quality & Release owns CI and Pages settings after approval.
+
+## External decisions checked on 2026-12-02
+
+- [Vite build and public base path](https://vite.dev/guide/build): the `base` option rewrites built assets for a project subpath; explicit HTML files provide direct access without Pages fallback routing.
+- [Vite Node support](https://vite.dev/guide/) and [Node release page](https://nodejs.org/en/download/current/): Vite 8 supports Node 20.19+ or 22.12+; Node 26 is current LTS. The existing lockfile and Vite 8 are retained; CI runtime selection belongs to Quality & Release.
+- [GitHub Pages publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site): a custom Actions workflow can upload a static artifact and deploy on the default branch. This phase does not configure or deploy Pages.
+- [shadcn namespaced registries](https://ui.shadcn.com/docs/registry/namespace), [components.json](https://ui.shadcn.com/docs/components-json), and [registry item schema](https://ui.shadcn.com/docs/registry/registry-item-json): namespace URL templates are supported; `registryDependencies` must use fully qualified item addresses for this namespace, and files/targets follow the current schema. Distribution and installation testing belong to the Registry and Quality owners.
+
+## Open boundaries
+
+Phase 2 still owns complete translated content, Gallery details, interactive previews, Theme Builder, Registry JSON and install verification, CI, Pages settings, and the license decision. The current overviews and source search links must be replaced or intentionally retained during those additions. Direct page content is static and then mounted by React; document-specific rendering can replace the common overview while keeping the manifest and generated head contract.

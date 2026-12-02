@@ -5,6 +5,11 @@
   "scripts": {
     "preview:dev": "vite --config preview/vite.config.ts",
     "preview:build": "vite build --config preview/vite.config.ts",
+    "site:dev": "vite --config site/vite.config.ts",
+    "site:build": "vite build --config site/vite.config.ts && node site/scripts/postbuild.mjs",
+    "site:typecheck": "tsc -p site/tsconfig.json",
+    "site:verify": "node site/scripts/verify.mjs",
+    "site:test": "npm run site:build && playwright test -c site/playwright.config.ts",
     "typecheck": "tsc -p preview/tsconfig.json",
     "test:components": "playwright test -c preview/playwright.config.ts",
     "test:tokens": "node scripts/tokens/check-contrast.mjs && node scripts/tokens/verify-theme.mjs",

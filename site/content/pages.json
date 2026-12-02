@@ -1,0 +1,34 @@
+[
+  {
+    "id": "home",
+    "published": true,
+    "path": "",
+    "source": "README.md",
+    "ja": { "title": "Flow Design", "description": "画面ではなく、目的からゴールまでをデザインする。", "eyebrow": "FLOW DESIGN", "heading": "画面ではなく、目的からゴールまでをデザインする。", "body": "理解、判断、行動が自然につながるデザインシステム。", "links": [{ "label": "資料を読む", "target": "docs" }, { "label": "Galleryを見る", "target": "gallery" }] },
+    "en": { "title": "Flow Design", "description": "Design the journey, not just the interface.", "eyebrow": "FLOW DESIGN", "heading": "Design the journey, not just the interface.", "body": "A design system for clear understanding, confident decisions, and natural action.", "links": [{ "label": "Read the docs", "target": "docs" }, { "label": "Explore the gallery", "target": "gallery" }] }
+  },
+  {
+    "id": "philosophy",
+    "published": false,
+    "path": "philosophy",
+    "source": "README.md",
+    "ja": { "title": "デザイン思想 | Flow Design", "description": "考えなくても理解できる体験のための設計思想。", "eyebrow": "PHILOSOPHY", "heading": "考えなくてもわかる。", "body": "複雑さを設計者が引き受け、理解、判断、行動を自然につなげる。8つの原則をREADMEで公開しています。", "links": [{ "label": "8つの設計原則を読む", "external": "https://github.com/ISSEI51/flow-design#8つの設計原則" }] },
+    "en": { "title": "Philosophy | Flow Design", "description": "The design philosophy behind effortless understanding.", "eyebrow": "PHILOSOPHY", "heading": "Make understanding effortless.", "body": "The designer takes responsibility for complexity so people can understand, decide, and act naturally. The eight principles are documented in the repository.", "links": [{ "label": "Read the design principles", "external": "https://github.com/ISSEI51/flow-design#8つの設計原則" }] }
+  },
+  {
+    "id": "docs",
+    "published": false,
+    "path": "docs",
+    "source": "docs/web/stack.md",
+    "ja": { "title": "Docs | Flow Design", "description": "Flow Designの技術構成と確定済みの設計資料。", "eyebrow": "DOCUMENTATION", "heading": "設計から実装まで。", "body": "Foundation、Components、Patterns、Pages の4層を、既存の資料とソースコードから確認できます。", "links": [{ "label": "技術構成を読む", "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md" }] },
+    "en": { "title": "Docs | Flow Design", "description": "Architecture and established design documents for Flow Design.", "eyebrow": "DOCUMENTATION", "heading": "From design to implementation.", "body": "Explore the four layers—Foundation, Components, Patterns, and Pages—through the existing documents and source code.", "links": [{ "label": "Read the architecture", "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md" }] }
+  },
+  {
+    "id": "gallery",
+    "published": false,
+    "path": "gallery",
+    "source": "docs/web/pages/overview.md",
+    "ja": { "title": "Gallery | Flow Design", "description": "Flow Businessと確定済みのReference Pages。", "eyebrow": "GALLERY", "heading": "実際の画面から学ぶ。", "body": "20種類のReference Pagesと、それらを接続したFlow Businessを既存のプレビューで確認できます。", "links": [{ "label": "既存のプレビューを開く", "external": "https://github.com/ISSEI51/flow-design/tree/main/preview" }] },
+    "en": { "title": "Gallery | Flow Design", "description": "Flow Business and the established reference pages.", "eyebrow": "GALLERY", "heading": "Learn from working screens.", "body": "The existing preview contains 20 reference pages and Flow Business, which connects them in one application.", "links": [{ "label": "View the preview source", "external": "https://github.com/ISSEI51/flow-design/tree/main/preview" }] }
+  }
+]
