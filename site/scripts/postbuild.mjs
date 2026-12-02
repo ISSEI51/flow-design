@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises"
 import { resolve, dirname } from "node:path"
 import { gzipSync } from "node:zlib"
-import { transformWithOxc } from "vite"
+import { createPreviewArtifacts } from "./preview-artifacts.mjs"
 
 const root = resolve("site")
 const dist = resolve(root, "dist")
@@ -53,14 +53,11 @@ if (indexedHeadingCount !== markdownHeadingCount) throw new Error(`Search headin
 const searchJson = JSON.stringify(entries)
 await writeFile(resolve(dist, "search-index.json"), searchJson)
 console.log(`search-index: ${entries.length} entries, ${markdownHeadingCount} Markdown headings, ${Buffer.byteLength(searchJson)} bytes, ${gzipSync(searchJson).byteLength} gzip bytes`)
-const transpile = async (path) => (await transformWithOxc(await readFile(resolve(root, "src", path), "utf8"), path)).code
-const protocolJs = await transpile("preview-contract.ts")
-const childJs = (await transpile("preview-child.ts")).replaceAll(/\bexport\s*\{\s*\};?/g, "")
+const { protocolJs, frameHtml } = await createPreviewArtifacts()
 await writeFile(resolve(dist, "preview-contract.js"), protocolJs)
-const inlineProtocol = protocolJs.replaceAll(/\bexport\s+/g, "")
 const childDir = resolve(dist, "preview-frame")
 await mkdir(childDir, { recursive: true })
-await writeFile(resolve(childDir, "index.html"), `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Flow Design preview connection</title><style>body{font:14px system-ui;margin:1rem;color:#202020;background:#fff}</style></head><body><output id="preview-status">Ready</output><script>\n${inlineProtocol}\n${childJs}\n</script></body></html>`)
+await writeFile(resolve(childDir, "index.html"), frameHtml)
 await writeFile(resolve(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">${sitemap.join("")}</urlset>`)
 await writeFile(resolve(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${origin}${base}sitemap.xml\n`)
 await writeFile(resolve(dist, ".nojekyll"), "")

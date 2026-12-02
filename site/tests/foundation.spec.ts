@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test"
 import { mkdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
-import { isPreviewRequest, isPreviewResponse, isControlledPreviewUrl } from "../src/preview-contract"
+import { isPreviewRequest, isPreviewResponse, isControlledPreviewUrl, isTrustedSiteOrigin } from "../src/preview-contract"
 
 const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
 
@@ -13,6 +13,8 @@ test("preview messages reject malformed payloads and unrelated windows", () => {
   expect(isPreviewResponse({ ...request, type: "ready" })).toBe(false)
   expect(isControlledPreviewUrl("https://issei51.github.io/flow-design/preview-frame/#id=button&generation=one", "https://issei51.github.io")).toBe(true)
   expect(isControlledPreviewUrl("https://attacker.example/flow-design/preview-frame/#id=button&generation=one", "https://issei51.github.io")).toBe(false)
+  expect(isTrustedSiteOrigin("http://127.0.0.1:5198")).toBe(true)
+  expect(isTrustedSiteOrigin("http://localhost:5198")).toBe(false)
 })
 
 test("explicit localized HTML and same-page language switch", async ({ page, request }) => {

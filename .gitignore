@@ -5,4 +5,5 @@ preview/screenshots/
 site/dist/
 site/screenshots/
 site/test-results/
+site/test-results-dev/
 __pycache__/

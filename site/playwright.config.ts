@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url"
 
 export default defineConfig({
   testDir: "tests",
+  testIgnore: /preview-dev\.spec\.ts/,
   timeout: 30_000,
   workers: 2,
   reporter: "list",

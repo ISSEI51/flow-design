@@ -10,6 +10,7 @@
     "site:typecheck": "tsc -p site/tsconfig.json",
     "site:verify": "node site/scripts/verify.mjs",
     "site:test": "npm run site:build && playwright test -c site/playwright.config.ts",
+    "site:test:dev": "npm run site:build && playwright test -c site/playwright.dev.config.ts",
     "typecheck": "tsc -p preview/tsconfig.json",
     "test:components": "playwright test -c preview/playwright.config.ts",
     "test:tokens": "node scripts/tokens/check-contrast.mjs && node scripts/tokens/verify-theme.mjs",
