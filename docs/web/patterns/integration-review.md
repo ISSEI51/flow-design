@@ -1,5 +1,7 @@
 # Patterns v0.1 Integration Review
 
+現在のリポジトリ全体に適用する失敗対応、実行条件、判定条件は [共通の検品規約](../pages/reference-contract.md#全件の検品)を参照。
+
 27 種類の Patterns（5 つのグループ）と 39 種類の Components を、組み合わせて使う状態で検品した記録。
 Pattern ごとの設計、実装、検品は各グループの資料にある。この資料は、Pattern をまたぐ問題、共通の状態管理の責務、横断の検品、検品の環境、Pages への引き継ぎを扱う。
 
