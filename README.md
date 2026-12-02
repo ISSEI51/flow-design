@@ -187,6 +187,8 @@ Natural Motion
 
 ## このリポジトリについて
 
+実装・検品・レビューを始める前に、全担当は [共通の検品規約と検品失敗への対応](docs/web/pages/reference-contract.md#全件の検品)を確認する。Pages の資料内にある節だが、リポジトリ全体に適用する。検品環境、全件検品の判定、排他も同じ節に記載している。
+
 思想、原則、デザイントークンを定め、コンポーネント（39 種、v0.1）と Patterns（27 種）を作った。Components の段階は、全体統合検品（[integration-review.md](docs/web/components/integration-review.md)）を終えて完了した。Patterns の段階は、全体の統合の検品（[Patterns Integration Review](docs/web/patterns/integration-review.md)）と最終の承認（2026-11-28）を終えて完了した。
 
 初期の 20 種類の Reference Pages と、20 種類を 1 つの模擬のバックエンドで接続した Reference Application は、横断の検品とオーナーの最終承認を経て 2026-12-02（JST）に **Pages v0.1** として正式に確定した。[Pages Integration Review](docs/web/pages/integration-review.md#11-オーナー最終承認)
