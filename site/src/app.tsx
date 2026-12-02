@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { Globe2, Moon, Search, Sun } from "lucide-react"
+import { useCommandShortcut, useCommandShortcutLabel } from "@/components/ui/command-shortcut"
 import { pageUrl, pages, routeFromPath, type Locale, type PageId } from "./content"
 import { applyTheme, preferredLocale, savedTheme, saveLocale, saveTheme, type ThemePreference } from "./preferences"
 
@@ -19,6 +20,8 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const openSearch = () => { searchReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setSearchLoaded(true); setSearchOpen(true) }
   const changeSearchOpen = (next: boolean) => { setSearchOpen(next); if (!next) window.setTimeout(() => searchReturnFocus.current?.focus(), 0) }
+  const shortcutLabel = useCommandShortcutLabel()
+  useCommandShortcut(openSearch)
   useEffect(() => {
     if (!route) { window.location.replace(pageUrl(locale, "home")); return }
     const media = window.matchMedia("(prefers-color-scheme: dark)")
@@ -27,16 +30,6 @@ export function App() {
     media.addEventListener("change", update)
     return () => media.removeEventListener("change", update)
   }, [locale, route, theme])
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (event.isComposing || event.repeat || event.shiftKey || event.altKey || event.key.toLowerCase() !== "k") return
-      if (navigator.platform.toLowerCase().includes("mac") ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) return
-      if (event.target instanceof HTMLElement && event.target.isContentEditable) return
-      event.preventDefault(); openSearch()
-    }
-    document.addEventListener("keydown", handler)
-    return () => document.removeEventListener("keydown", handler)
-  }, [])
   const changeLocale = (next: Locale) => { saveLocale(next); window.location.assign(pageUrl(next, page.id)) }
   const cycleTheme = () => { const next: ThemePreference = theme === "system" ? "light" : theme === "light" ? "dark" : "system"; saveTheme(next); setTheme(next) }
   const nav: Array<Exclude<PageId, "home">> = ["philosophy", "docs", "gallery"]
@@ -45,7 +38,7 @@ export function App() {
     <header className="site-header"><div className="header-inner">
       <a className="wordmark" href={pageUrl(locale, "home")}>Flow Design<span aria-hidden="true"> / </span><span className="wordmark-sub">a design system</span></a>
       <nav className="desktop-nav" aria-label={locale === "ja" ? "メインナビゲーション" : "Main navigation"}>{nav.map((id) => <a key={id} href={pageUrl(locale, id)} aria-current={page.id === id ? "page" : undefined}>{labels[locale][id]}</a>)}<a href={github} target="_blank" rel="noreferrer">GitHub<span className="sr-only"> ({locale === "ja" ? "新しいタブ" : "new tab"})</span></a></nav>
-      <div className="header-actions"><button type="button" className="search-trigger" onClick={openSearch}><Search size={18} aria-hidden="true"/><span>{labels[locale].search}</span><kbd>⌘ K</kbd></button>
+      <div className="header-actions"><button type="button" className="search-trigger" onClick={openSearch}><Search size={18} aria-hidden="true"/><span>{labels[locale].search}</span><kbd>{shortcutLabel}</kbd></button>
         <label className="locale-control"><Globe2 size={18} aria-hidden="true"/><span className="sr-only">{locale === "ja" ? "言語" : "Language"}</span><select aria-label={locale === "ja" ? "言語" : "Language"} value={locale} onChange={(event) => changeLocale(event.target.value as Locale)}><option value="ja">日本語</option><option value="en">English</option></select></label>
         <button className="icon-button" type="button" onClick={cycleTheme} aria-label={locale === "ja" ? `テーマ: ${theme}` : `Theme: ${theme}`} title={locale === "ja" ? `テーマ: ${theme}` : `Theme: ${theme}`}>{theme === "dark" ? <Moon size={18}/> : <Sun size={18}/>}</button>
         <button className="icon-button mobile-menu-button" type="button" aria-expanded={menuOpen} aria-controls="mobile-nav" onClick={() => setMenuOpen((value) => !value)}>{labels[locale].menu}</button>

@@ -1,18 +1,18 @@
 import { test, expect } from "@playwright/test"
 import { mkdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
-import { isPreviewRequest, isPreviewResponse, receivePreview } from "../src/preview-contract"
+import { isPreviewRequest, isPreviewResponse, isControlledPreviewUrl } from "../src/preview-contract"
 
 const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
 
 test("preview messages reject malformed payloads and unrelated windows", () => {
-  expect(isPreviewRequest({ channel: "flow-design-preview", version: 1, id: "button", type: "configure", locale: "ja", theme: "light", width: 390 })).toBe(true)
-  expect(isPreviewRequest({ channel: "flow-design-preview", version: 1, id: "button", type: "configure", locale: "ja", theme: "light", width: 99999 })).toBe(false)
-  expect(isPreviewResponse({ channel: "flow-design-preview", version: 1, id: "button", type: "ready" })).toBe(true)
-  // A same-shaped response from another window must not be accepted.
-  const fakeFrame = { contentWindow: {} } as HTMLIFrameElement
-  const event = { origin: "https://example.com", source: {}, data: { channel: "flow-design-preview", version: 1, id: "button", type: "ready" } } as unknown as MessageEvent
-  expect(receivePreview(event, fakeFrame, "https://example.com", "button")).toBeNull()
+  const request = { channel: "flow-design-preview", version: 1, id: "button", generation: "generation-1", requestId: "request-1", type: "configure", locale: "ja", theme: "light", width: 390 }
+  expect(isPreviewRequest(request)).toBe(true)
+  expect(isPreviewRequest({ ...request, width: 99999 })).toBe(false)
+  expect(isPreviewResponse({ channel: "flow-design-preview", version: 1, id: "button", generation: "generation-1", requestId: "request-1", type: "applied" })).toBe(true)
+  expect(isPreviewResponse({ ...request, type: "ready" })).toBe(false)
+  expect(isControlledPreviewUrl("https://issei51.github.io/flow-design/preview-frame/#id=button&generation=one", "https://issei51.github.io")).toBe(true)
+  expect(isControlledPreviewUrl("https://attacker.example/flow-design/preview-frame/#id=button&generation=one", "https://issei51.github.io")).toBe(false)
 })
 
 test("explicit localized HTML and same-page language switch", async ({ page, request }) => {
@@ -54,6 +54,8 @@ test("search loads generated document index and restores focus", async ({ page }
   await expect(input).toBeFocused()
   await input.fill("Command")
   await expect(page.getByRole("option", { name: /Command/ }).first()).toBeVisible()
+  await input.fill("オーナー最終承認")
+  await expect(page.getByRole("option", { name: /Pages Integration Review/ })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(trigger).toBeFocused()
   await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")

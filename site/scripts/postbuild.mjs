@@ -1,5 +1,7 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises"
 import { resolve, dirname } from "node:path"
+import { gzipSync } from "node:zlib"
+import { transformWithOxc } from "vite"
 
 const root = resolve("site")
 const dist = resolve(root, "dist")
@@ -11,6 +13,7 @@ const escape = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<",
 const url = (locale, page) => `${base}${locale}/${page.path ? `${page.path}/` : ""}`
 const entries = []
 const sitemap = []
+let markdownHeadingCount = 0
 for (const page of pages) {
   for (const locale of ["ja", "en"]) {
     const copy = page[locale]
@@ -39,12 +42,25 @@ async function scan(dir) {
       const markdown = await readFile(path, "utf8")
       const headings = [...markdown.matchAll(/^#{1,3} (.+)$/gm)].map((match) => match[1].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1"))
       if (!headings.length) continue
-      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1, 18), href: `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
+      markdownHeadingCount += headings.length
+      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), href: `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
     }
   }
 }
 await scan(resolve("docs/web"))
-await writeFile(resolve(dist, "search-index.json"), JSON.stringify(entries))
+const indexedHeadingCount = entries.filter((entry) => entry.value.startsWith("source:")).reduce((sum, entry) => sum + 1 + entry.keywords.length, 0)
+if (indexedHeadingCount !== markdownHeadingCount) throw new Error(`Search headings truncated: ${indexedHeadingCount}/${markdownHeadingCount}`)
+const searchJson = JSON.stringify(entries)
+await writeFile(resolve(dist, "search-index.json"), searchJson)
+console.log(`search-index: ${entries.length} entries, ${markdownHeadingCount} Markdown headings, ${Buffer.byteLength(searchJson)} bytes, ${gzipSync(searchJson).byteLength} gzip bytes`)
+const transpile = async (path) => (await transformWithOxc(await readFile(resolve(root, "src", path), "utf8"), path)).code
+const protocolJs = await transpile("preview-contract.ts")
+const childJs = (await transpile("preview-child.ts")).replaceAll(/\bexport\s*\{\s*\};?/g, "")
+await writeFile(resolve(dist, "preview-contract.js"), protocolJs)
+const inlineProtocol = protocolJs.replaceAll(/\bexport\s+/g, "")
+const childDir = resolve(dist, "preview-frame")
+await mkdir(childDir, { recursive: true })
+await writeFile(resolve(childDir, "index.html"), `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Flow Design preview connection</title><style>body{font:14px system-ui;margin:1rem;color:#202020;background:#fff}</style></head><body><output id="preview-status">Ready</output><script>\n${inlineProtocol}\n${childJs}\n</script></body></html>`)
 await writeFile(resolve(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">${sitemap.join("")}</urlset>`)
 await writeFile(resolve(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${origin}${base}sitemap.xml\n`)
 await writeFile(resolve(dist, ".nojekyll"), "")

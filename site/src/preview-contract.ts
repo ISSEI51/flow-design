@@ -1,23 +1,96 @@
 import type { Locale } from "./content"
 
+export const previewChannel = "flow-design-preview"
+export const previewPath = "/flow-design/preview-frame/"
 export type PreviewTheme = "light" | "dark"
-export type PreviewRequest = { channel: "flow-design-preview"; version: 1; id: string; type: "configure" | "reset"; locale: Locale; theme: PreviewTheme; state?: string; width?: number }
-export type PreviewResponse = { channel: "flow-design-preview"; version: 1; id: string; type: "ready" | "error"; message?: string }
+export type PreviewSignal = { channel: typeof previewChannel; version: 1; type: "ready"; id: string; generation: string }
+export type PreviewRequest = { channel: typeof previewChannel; version: 1; type: "configure" | "reset"; id: string; generation: string; requestId: string; locale: Locale; theme: PreviewTheme; state?: string; width?: number }
+export type PreviewResponse = { channel: typeof previewChannel; version: 1; type: "applied" | "error"; id: string; generation: string; requestId: string; message?: string }
+export type PreviewOptions = Pick<PreviewRequest, "locale" | "theme" | "state" | "width">
 
-export function isPreviewResponse(value: unknown): value is PreviewResponse {
-  if (!value || typeof value !== "object") return false
-  const item = value as Record<string, unknown>
-  return item.channel === "flow-design-preview" && item.version === 1 && typeof item.id === "string" && item.id.length > 0 && item.id.length <= 128 && (item.type === "ready" || item.type === "error") && (item.message === undefined || (typeof item.message === "string" && item.message.length <= 500))
+const token = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9-]{1,128}$/.test(value)
+const record = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
+const envelope = (item: Record<string, unknown>) => item.channel === previewChannel && item.version === 1 && token(item.id) && token(item.generation)
+
+/** Production is the existing GitHub Pages project host. Loopback ports are limited to local development and tests. */
+export function isTrustedSiteOrigin(origin: string): boolean {
+  return origin === "https://issei51.github.io" || /^http:\/\/127\.0\.0\.1:(5198|5199|5200)$/.test(origin)
+}
+export function isControlledPreviewUrl(href: string, parentOrigin: string): boolean {
+  try {
+    const url = new URL(href)
+    const hash = new URLSearchParams(url.hash.slice(1))
+    return isTrustedSiteOrigin(parentOrigin) && url.origin === parentOrigin && url.pathname === previewPath && !url.search && hash.size === 2 && token(hash.get("id")) && token(hash.get("generation"))
+  } catch { return false }
+}
+export function isPreviewSignal(value: unknown): value is PreviewSignal {
+  const item = record(value)
+  return !!item && envelope(item) && item.type === "ready"
 }
 export function isPreviewRequest(value: unknown): value is PreviewRequest {
-  if (!value || typeof value !== "object") return false
-  const item = value as Record<string, unknown>
-  return item.channel === "flow-design-preview" && item.version === 1 && typeof item.id === "string" && item.id.length > 0 && item.id.length <= 128 && (item.type === "configure" || item.type === "reset") && (item.locale === "ja" || item.locale === "en") && (item.theme === "light" || item.theme === "dark") && (item.state === undefined || (typeof item.state === "string" && item.state.length <= 128)) && (item.width === undefined || (typeof item.width === "number" && Number.isInteger(item.width) && item.width >= 320 && item.width <= 2560))
+  const item = record(value)
+  return !!item && envelope(item) && token(item.requestId) && (item.type === "configure" || item.type === "reset") && (item.locale === "ja" || item.locale === "en") && (item.theme === "light" || item.theme === "dark") && (item.state === undefined || (typeof item.state === "string" && item.state.length <= 128)) && (item.width === undefined || (typeof item.width === "number" && Number.isInteger(item.width) && item.width >= 320 && item.width <= 2560))
 }
-export function sendPreview(frame: HTMLIFrameElement, origin: string, request: PreviewRequest): void {
-  if (new URL(frame.src).origin !== origin || !isPreviewRequest(request) || !frame.contentWindow) throw new Error("Invalid preview target or request")
-  frame.contentWindow.postMessage(request, origin)
+export function isPreviewResponse(value: unknown): value is PreviewResponse {
+  const item = record(value)
+  return !!item && envelope(item) && token(item.requestId) && (item.type === "applied" || item.type === "error") && (item.message === undefined || (typeof item.message === "string" && item.message.length <= 500))
 }
-export function receivePreview(event: MessageEvent, frame: HTMLIFrameElement, origin: string, id: string): PreviewResponse | null {
-  return event.origin === origin && event.source === frame.contentWindow && isPreviewResponse(event.data) && event.data.id === id ? event.data : null
+
+/** Opaque-origin frames report event.origin as "null"; source, URL, generation, and request ID provide the remaining checks. */
+export function receivePreview(event: MessageEvent, frame: HTMLIFrameElement, expectedHref: string, id: string, generation: string, requestId: string): PreviewResponse | null {
+  return frame.isConnected && frame.getAttribute("sandbox") === "allow-scripts" && frame.src === expectedHref && isControlledPreviewUrl(expectedHref, window.location.origin) && event.origin === "null" && event.source === frame.contentWindow && isPreviewResponse(event.data) && event.data.id === id && event.data.generation === generation && event.data.requestId === requestId ? event.data : null
+}
+
+export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: () => void, onResponse: (response: PreviewResponse) => void) {
+  const parentOrigin = window.location.origin
+  if (!isTrustedSiteOrigin(parentOrigin) || !token(id) || frame.getAttribute("sandbox") !== "allow-scripts") throw new Error("Invalid preview host or sandbox")
+  let generation = crypto.randomUUID()
+  let requestId: string | null = null
+  let ready = false
+  let connected = true
+  let loadPhase: "initial" | "connected" | "blank" | "reconnecting" = "initial"
+  let expectedHref = ""
+  const setSource = () => {
+    const url = new URL(previewPath, parentOrigin)
+    url.hash = new URLSearchParams({ id, generation }).toString()
+    expectedHref = url.href
+    frame.src = expectedHref
+  }
+  const onLoad = () => {
+    if (!connected || !frame.isConnected) return
+    if (loadPhase === "initial" || loadPhase === "reconnecting") { loadPhase = "connected"; return }
+    if (loadPhase === "blank") { loadPhase = "reconnecting"; setSource(); return }
+    generation = crypto.randomUUID(); requestId = null; ready = false
+    loadPhase = "blank"
+    frame.src = "about:blank"
+  }
+  const onMessage = (event: MessageEvent) => {
+    if (!connected || !frame.isConnected || frame.getAttribute("sandbox") !== "allow-scripts" || frame.src !== expectedHref || event.origin !== "null" || event.source !== frame.contentWindow) return
+    if (isPreviewSignal(event.data) && event.data.id === id && event.data.generation === generation) { ready = true; onReady(); return }
+    if (!ready || !requestId) return
+    const response = receivePreview(event, frame, expectedHref, id, generation, requestId)
+    if (response) onResponse(response)
+  }
+  frame.addEventListener("load", onLoad)
+  window.addEventListener("message", onMessage)
+  setSource()
+  const observer = new MutationObserver(() => { if (!frame.isConnected) disconnect() })
+  observer.observe(document.documentElement, { childList: true, subtree: true })
+  function disconnect() {
+    if (!connected) return
+    connected = false; ready = false; requestId = null
+    frame.removeEventListener("load", onLoad)
+    window.removeEventListener("message", onMessage)
+    observer.disconnect()
+  }
+  function request(type: PreviewRequest["type"], options: PreviewOptions): string {
+    if (!connected || !ready || !frame.isConnected || frame.getAttribute("sandbox") !== "allow-scripts" || frame.src !== expectedHref || !frame.contentWindow) throw new Error("Preview is not connected")
+    const next: PreviewRequest = { channel: previewChannel, version: 1, type, id, generation, requestId: crypto.randomUUID(), ...options }
+    if (!isPreviewRequest(next)) throw new Error("Invalid preview request")
+    requestId = next.requestId
+    // An opaque origin cannot be named as targetOrigin. No confidential data or untrusted URL is allowed in this channel.
+    frame.contentWindow.postMessage(next, "*")
+    return requestId
+  }
+  return { request, disconnect, isReady: () => ready, currentRequestId: () => requestId, generation: () => generation }
 }
