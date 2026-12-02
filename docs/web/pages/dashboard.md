@@ -2,7 +2,7 @@
 
 Pages の Dashboard のグループ（担当 01）の資料。Strategic Dashboard と Operational Dashboard の 2 種類の Reference Pages を持つ。
 
-- 状態：実装済み（2026-11-29）。Integration Review（08）の前。Reference Application への接続は 08 が行う
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当 01。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - ブランチ：`feat/pages-dashboard`。基点は `main` の `82545a4`（共通の基盤の統合。PR #6）
 - 共通の契約：[reference-contract.md](reference-contract.md)、全体：[overview.md](overview.md)
 
@@ -124,7 +124,7 @@ npx playwright test -c preview/playwright.config.ts tests/pages-dashboard   # �
 | 実機、スクリーンリーダー、実際の IME | 未検証（公開前） |
 | 申込の処理の取り消し | 模擬のサービスにない。製品の責務として記録した |
 | 申込の一覧の取得の上限（500 件） | 状態で絞らずに取得し、表示中の行の処理済みをその場で示すため。500 件を超える組織では、新しい申込が欠ける。先頭の 500 件がすべて処理済みの場合は、処理を待っている申込があっても「ありません」と示す。製品は、処理を待っている申込と、表示中の申込の状態を分けて取得する（独立レビュー A の L2。未対処。模擬のデータは 100 件未満） |
-| 画面を離れて戻ったときの、結果が不明の処理 | 画面のメモリにだけ持つため、離れると照会の手段が消える。サーバーの版の照合で二重の処理は防がれる。ただし、自分の処理が先に適用されていた場合も、2 回目の送信は「ほかの利用者が先に変更しました」と示す。製品は、要求の ID をサーバーかブラウザの記録に持つ（独立レビュー A の L7。未対処） |
+| 画面を離れて戻ったときの、結果が不明の処理 | Phase 4 独立レビュー M1 で修正。クライアントの追跡をバックエンド・利用者・組織ごとに画面より長く保持し、元の operationId の照会まで再実行しない。画面往復と組織・利用者切替を4 projectで検品。文書の再読込を越える永続化は製品の責務（[修正記録](integration-review-fixes.md)） |
 | 共通の Pattern の比較の理由の文 | 対処した（Orchestrator の判断により、共通の変更としてこの PR で行った）。`comparisonRange` の理由から、開発者向けの括弧書き「（集計済みの時刻を渡すと、同じ経過時間で比べられます）」を外した。先頭の「今日のデータは集計の途中」は維持した（既存の検品と同じ）。開発者向けの案内は `analysis-period.ts` のコメントと period-comparison.md、data-analysis.md に移した。API は変えていない。検品：`pages-dashboard-strategic.spec.ts` の「comparison reasons shown to users」（理由と注記に開発者向けの語がないこと、比較の選択の下に表示されないこと） |
 | 時点の指標の、今日を含む期間の比較 | 今月の MRR と契約企業数も、今日は集計の途中のため比較しない（Registry の判定のまま）。時刻で比べる方式（`elapsed-time`）は、日の単位の模擬の集計では求められない（独立レビュー B の 2 回目の M7。判断の事項として記録） |
 | 内訳の行ごとの明細のリンク | 行の数だけリンクが並ぶ（8 個）。区分ごとの明細へ直接移れるため残した（独立レビュー B の 2 回目の L3） |

@@ -34,7 +34,8 @@ import { describeReferenceError, MockNote, orgDataScope, settingsAccessOf, Setti
 // 3 つの設定の route を同じ枠に接続する（カテゴリの間を移動できる）。ほかのグループの route は、枠の検証用の表示になる。
 // Registry の Page に、模擬のバックエンド（backend.api.settings、auth、access）と、ルーターを、データとコールバックとして渡す。
 
-const settingsRoutes = {
+/** 3 つの設定の route（Reference Application（08）も、そのまま接続する） */
+export const settingsRoutes = {
   "settings.profile": (context: ReferencePageContext<"settings.profile">) => context.scope && <ProfileScreen {...context} scope={context.scope} />,
   "settings.organization": (context: ReferencePageContext<"settings.organization">) => context.scope && <OrganizationScreen {...context} scope={context.scope} />,
   "settings.notifications": (context: ReferencePageContext<"settings.notifications">) => context.scope && <NotificationScreen {...context} scope={context.scope} />,

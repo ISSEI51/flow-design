@@ -187,7 +187,11 @@ Natural Motion
 
 ## このリポジトリについて
 
-思想、原則、デザイントークンを定め、コンポーネント（39 種、v0.1）と Patterns（27 種）を作った。Components の段階は、全体統合検品（[integration-review.md](docs/web/components/integration-review.md)）を終えて完了した。Patterns の段階は、全体の統合の検品（[Patterns Integration Review](docs/web/patterns/integration-review.md)）と最終の承認（2026-11-28）を終えて完了した。Pages の段階は、20 種類の Reference Pages が共有する共通の基盤（[Pages](docs/web/pages/overview.md)）を実装した。Reference Pages は、まだ実装していない。実機（iOS Safari、Android）とスクリーンリーダー（VoiceOver、NVDA）による検品は、まだ行っていない。
+思想、原則、デザイントークンを定め、コンポーネント（39 種、v0.1）と Patterns（27 種）を作った。Components の段階は、全体統合検品（[integration-review.md](docs/web/components/integration-review.md)）を終えて完了した。Patterns の段階は、全体の統合の検品（[Patterns Integration Review](docs/web/patterns/integration-review.md)）と最終の承認（2026-11-28）を終えて完了した。
+
+初期の 20 種類の Reference Pages と、20 種類を 1 つの模擬のバックエンドで接続した Reference Application は、横断の検品とオーナーの最終承認を経て 2026-12-02（JST）に **Pages v0.1** として正式に確定した。[Pages Integration Review](docs/web/pages/integration-review.md#11-オーナー最終承認)
+
+独立再レビューの Low 2 件を修正し、`3944959` の変更箇所の独立確認では新規製品指摘は 0 件だった。候補の正式全件検品は full-pair の内部 2 回とも失敗 0 件で完了した。実機（iOS Safari、Android）とスクリーンリーダー（VoiceOver、NVDA）による検品は未実施。[限定検品・追加目視と未確認範囲](docs/web/pages/integration-review-low-fixes.md)、[検品結果と先行起動の記録](docs/web/pages/integration-review.md#最終候補の正式全件検品第8回)
 
 ### ロードマップ
 
@@ -198,12 +202,12 @@ Natural Motion
 | 3 | Design Tokens v0.1 | 完了 |
 | 4 | Components v0.1（39 種） | 完了 |
 | 5 | Patterns v0.1（27 種。複数のコンポーネントを組み合わせた画面の型） | 完了（v0.1 確定。2026-11-28） |
-| 6 | Pages（Reference Pages。Registry の第 4 層） | 共通の基盤を実装（2026-11-29）。初期の 20 種類は未実装 |
+| 6 | Pages（Reference Pages。Registry の第 4 層） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
 | 7 | Registry & Gallery | 予定 |
 | 8 | Agent Skills | 予定 |
 | 9 | Benchmarks | 予定 |
 
-Registry は、Design Tokens、Components、Patterns、Pages の 4 つの層で構成する。Pages は第 4 層で、Components と Patterns を組み合わせた業務の画面の参照の実装である。全体は 30 種類で、初期の 20 種類（Dashboard 2、Data Management 4、Analytics 3、Workflows 2、Settings 3、Authentication & Onboarding 4、Administration 2）を先に作る。20 種類は設計を終え、まだ実装していない。20 種類が共有する業務モデル、模擬のバックエンド、画面の移動の契約、検品の方式（共通の基盤）は実装した（[Pages](docs/web/pages/overview.md)、[Pages の共通の契約](docs/web/pages/reference-contract.md)）。
+Registry は、Design Tokens、Components、Patterns、Pages の 4 つの層で構成する。Pages は第 4 層で、Components と Patterns を組み合わせた業務の画面の参照の実装である。全体は 30 種類で、初期の 20 種類（Dashboard 2、Data Management 4、Analytics 3、Workflows 2、Settings 3、Authentication & Onboarding 4、Administration 2）を先に作る。初期の 20 種類は、共有する業務モデル、模擬のバックエンド、画面の移動の契約、検品の方式（共通の基盤）の上に実装し、Reference Application（仮の名前 Flow Business）で接続した（[Pages](docs/web/pages/overview.md)、[Pages の共通の契約](docs/web/pages/reference-contract.md)、[Pages Integration Review](docs/web/pages/integration-review.md)）。残りの 10 種類は将来の対象である。
 
 今後、AI エージェントが再現できるデザインシステムへ発展させることを目標にしている。
 
@@ -221,6 +225,6 @@ Components が個々の UI の部品であるのに対し、Patterns はユー�
 
 Web で実装するときの技術構成は [Web 技術スタック](docs/web/stack.md)、余白・文字・色などの値は [デザイントークン v0.1](docs/web/tokens.md)、コンポーネントは [コンポーネント](docs/web/components/README.md)、画面の構造の Patterns は [App Structure](docs/web/patterns/app-structure.md)、一覧の検索と閲覧の Patterns は [Data Browsing](docs/web/patterns/data-browsing.md)、登録・編集と手続きの Patterns は [Forms & Workflows](docs/web/patterns/forms-and-workflows.md)、分析とダッシュボードの Patterns は [Data Analysis](docs/web/patterns/data-analysis.md)、認証、設定、権限、障害、通知などの共通の体験の Patterns は [System & Account](docs/web/patterns/system-and-account.md) にまとめている。Pattern をまたぐ状態の管理、hook の選び方、横断の検品、Pages への引き継ぎは [Patterns Integration Review](docs/web/patterns/integration-review.md) にまとめている。
 
-図は [draw.io](https://www.drawio.com/) で作成している。正本は `docs/diagrams/*.drawio` で、そこから書き出したライト用とダーク用の SVG を掲載している。`.drawio` は `scripts/diagrams/gen.py`（Advanced Components の図は `gen_advanced.py`、Data Display の図は `gen_data_display.py`、App Structure の図は `gen_app_structure.py`、Data Browsing の図は `gen_data_browsing.py`、Forms & Workflows の図は `gen_forms_workflows.py`、Data Analysis の図は `gen_data_analysis.py`、System & Account の図は `gen_system_account.py` と `sa_*.py`、Patterns Integration Review の図は `gen_patterns_integration.py`、Pages の共通の基盤の図は `gen_pages_foundation.py`）で生成し、`scripts/diagrams/build.sh` で SVG まで書き出せる。
+図は [draw.io](https://www.drawio.com/) で作成している。正本は `docs/diagrams/*.drawio` で、そこから書き出したライト用とダーク用の SVG を掲載している。`.drawio` は `scripts/diagrams/gen.py`（Advanced Components の図は `gen_advanced.py`、Data Display の図は `gen_data_display.py`、App Structure の図は `gen_app_structure.py`、Data Browsing の図は `gen_data_browsing.py`、Forms & Workflows の図は `gen_forms_workflows.py`、Data Analysis の図は `gen_data_analysis.py`、System & Account の図は `gen_system_account.py` と `sa_*.py`、Patterns Integration Review の図は `gen_patterns_integration.py`、Pages の図は `gen_pages_<グループ>.py`（共通の基盤は `gen_pages_foundation.py`、Integration Review は `gen_pages_integration.py`））で生成し、`scripts/diagrams/build.sh` で SVG まで書き出せる。
 
 ライセンスは未定。

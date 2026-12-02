@@ -433,7 +433,7 @@ export function createCustomerService(core: Core) {
         if (data().contracts.some((k) => k.customerId === c.id)) {
           throw new Reject("precondition", "契約の記録がある顧客は削除できません。一覧に表示しない場合は、アーカイブしてください。", { code: "has-contracts" })
         }
-        data().customers = data().customers.filter((x) => x.id !== c.id)
+        core.removeCustomer(c)
         for (const a of data().applications) if (a.customerId === c.id) a.customerId = null
         core.recordEvent({ workspaceId: c.workspaceId, type: "customer.deleted", actorId: auth.user.id, target: { kind: "customer", id: c.id, label: c.name }, summary: "顧客を削除", operationId: options.operationId })
         core.bumpData(c.workspaceId, "customer", [c.id])

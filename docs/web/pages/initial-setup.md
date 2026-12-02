@@ -2,6 +2,7 @@
 
 所属する組織がない利用者が、最初の組織を作成する。作成の後は、成功の画面を挟まずに、製品の利用画面へ移る。利用画面の上部には、Getting Started の Checklist を置く（[グループの資料の 4 章](authentication-and-onboarding.md#4-初回の利用と最初の価値)）。
 
+- 状態は **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/authentication/initial-setup.tsx`](../../../registry/pages/authentication/initial-setup.tsx)（`InitialSetupPage`）
 - route：`auth.initial-setup`。session（ログインの後。組織への所属は不要）
 - プレビュー：`#/pages-initial-setup`（接続：`preview/src/reference/pages/authentication/initial-setup-preview.tsx`、Checklist：`getting-started-panel.tsx`）

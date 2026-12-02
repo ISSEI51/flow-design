@@ -1062,18 +1062,35 @@ test.describe("useAccess: state table", () => {
     [
       "reload: the first commit is refreshing; latest() refuses right after reload(), before any commit",
       async (page) => {
+        const latestRequestId = () => probe(page, (p) => p.requests.filter((r) => !r.aborted).at(-1)!.id)
+        const readyCommit = () => expect.poll(async () => last(await records(page))).toMatchObject({ status: "ready", verified: true, allowed: true })
+        const finishReload = async (previousId: number, from: number) => {
+          // reloadAndDecideLatest は commit 前に戻る。新しい要求の生成前に respond すると、
+          // 既に解決済みの前の要求に応答してしまう。要求を特定し、未応答中の拒否も確かめる。
+          await expect.poll(latestRequestId).toBeGreaterThan(previousId)
+          const id = await latestRequestId()
+          expect(since(await records(page), from)[0]).toMatchObject({ status: "refreshing", allowed: false })
+          expect(since(await records(page), from).every((r) => !r.allowed && !r.verified)).toBe(true)
+          expect(await probe(page, (p) => p.decideLatest())).toBe(false)
+          await respond(page, { id })
+          // settle のタイマー経過は React の commit 完了を保証しない。
+          await readyCommit()
+          expect(await probe(page, (p) => p.decideLatest())).toBe(true)
+        }
         await mount(page, { scopeKey: "A" })
         await respond(page, {})
+        await readyCommit()
         expect(await probe(page, (p) => p.decideLatest())).toBe(true)
         const n = (await records(page)).length
+        const firstId = await latestRequestId()
         await probe(page, (p) => p.reload())
         expect(since(await records(page), n)[0]).toMatchObject({ status: "refreshing", allowed: false })
-        await respond(page, {})
-        expect(await probe(page, (p) => p.decideLatest())).toBe(true)
+        await finishReload(firstId, n)
+        const next = (await records(page)).length
+        const secondId = await latestRequestId()
         // reload() を呼んだ同じ処理の中（描画の前）から、latest() は確認済みの権限を返さない
         expect(await probe(page, (p) => p.reloadAndDecideLatest())).toBe(false)
-        await respond(page, {})
-        expect(await probe(page, (p) => p.decideLatest())).toBe(true)
+        await finishReload(secondId, next)
       },
     ],
     [

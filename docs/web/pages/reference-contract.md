@@ -2,7 +2,7 @@
 
 20 種類の Reference Pages の担当（01〜07）と、Integration Review（08）が共有する、型、import path、route の ID、模擬の API、検品の方式をまとめる。Pages の分類と進め方は [overview.md](overview.md) にある。
 
-- 状態：実装済み（2026-11-29）。20 種類の Page は含まない
+- 共通の基盤は 2026-11-29 に実装した。初期 20 種類の Reference Pages と Reference Application は、この契約に基づいて **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - ブランチ：`feat/pages-foundation`。基点は `origin/main` の `aa8063c`（Patterns v0.1 の統合。PR #5）
 - コード：`preview/src/reference/`（プレビュー専用。Registry には含めない。Registry から import しない）
 - 検品：`npm run test:pages`（`preview/tests/pages-*.spec.ts`）
@@ -116,7 +116,8 @@ import { createReferenceBackend, WORKSPACE_HQ } from "../src/reference"
 | 田中 美咲（`usr_tanaka`） | 閲覧者 | — | |
 | 伊藤 大輔（`usr_ito`） | 営業リーダー（組織が作ったロール） | メンバー | |
 | 小林 直樹（`usr_kobayashi`） | メンバー（利用を停止） | — | 検証用の利用者の一覧には含めていない |
-| 渡辺 さくら（`usr_watanabe`）、山本 翔（`usr_yamamoto`） | — | 所有者、メンバー | |
+| 渡辺 さくら（`usr_watanabe`） | — | 所有者 | |
+| 山本 翔（`usr_yamamoto`） | — | メンバー | 検証用の利用者の一覧には含めていない（九州支店の取り込みのジョブを始めた利用者） |
 | 中村 葵（`usr_nakamura`） | — | — | 組織に所属していない（初回のセットアップが必要） |
 
 所有者、管理者、メンバー、閲覧者は例である。権限の一覧（`permissionAreas`。業務の領域 × 操作）も製品のデータで、存在する組み合わせだけを定義している。前提の権限（`requires`）を満たさない組み合わせは、模擬のサービスが保存を拒否する。
@@ -386,6 +387,8 @@ await page.evaluate(() => window.__fdReference!.control.release({ workspaceId: "
 - 通知の対象（`target`）は、`destinationForTarget(target)` で移動先にする。対象が削除されても通知は残り、移動先の画面が「見つかりません」を示す（`customers.get` が `null` を返す）。取り込みのジョブは `workflow.import`（`jobId`）、ほかのジョブは `dashboard.operational`（`jobId`）、メンバーは `admin.members`（`open`）、契約は `data.detail`（`tab: "contracts"`）へ移る。
 - 通知の既読（`read`）は、利用者ごとの閲覧の状態である。対象の業務の状態（申込の処理、取り込みの失敗）は変えない。
 - `api.notifications.list` の応答は、Registry の `NotificationPage`、`setRead` と `markAllRead` の応答は `ReadUpdateReport` の形である（`useNotificationFeed` に、そのまま渡せる）。
+- 取得と購読は、通知の作成時だけでなく現在の対象認可と内容の必要権限（requires）を確認する。閲覧できない応答は withheld=true とし、title は空、target と groupKey は null にする。顧客の閲覧制限と組織も照合する。削除した顧客については名前を含まない閲覧判定用記録を残し、削除前から閲覧を制限された対象の通知を公開しない。現在の権限で閲覧できる削除済み顧客の通知は従来どおり残し、移動先で見つからないことを知らせる。
+- UI は認可再確認中と対象データ再取得中を保護し、通知ごとの内容を現在の認可で制限する。詳細は [修正と限定検品](integration-review-fixes.md)。
 
 ## 11. 画面の移動の契約
 
@@ -1045,9 +1048,9 @@ Medium と Low は、動作するコードを変えずに、検品と資料で�
 
 | 事項 | 状況 |
 | --- | --- |
-| 共有の App Shell、通知センター、組織の切り替え、画面の間の実際の接続 | Integration Review（08）で接続する |
+| 共有の App Shell、通知センター、組織の切り替え、画面の間の実際の接続 | Integration Review（08）で接続した（Reference Application。[integration-review.md](integration-review.md) の 2 章） |
 | 将来の対象の 10 種類目の Page の名前 | 未確定（指示書に名前がない。overview.md）。名前を推測で補っていない |
-| Getting Started の Checklist を配置する Page | 未確定。`onboarding.checklist` は提供している。08 の指示書は「Home → 初回 Checklist」を求めるが、Home は 20 種類の route になく、ログインの後の既定の移動先は Strategic Dashboard（01）である。01 と 06 の指示書は、Checklist の配置を定めていない。共通の基盤では決めていない（担当の割り当ては、Orchestrator かオーナーが決める事項である）。決まるまで、01 と 06 は Checklist を配置しない。共通の基盤の担当からの提案（決定ではない）：06 が、Registry の Getting Started の Pattern と `onboarding.checklist` の接続を、プレビューの側の部品として作る。01 は配置しない。08 が、Reference Application の最初の画面の上部に配置する |
+| Getting Started の Checklist を配置する Page | 決定した（Orchestrator）：06 が接続をプレビューの側の部品として作り、08 が Reference Application のホーム（ログインの後の最初の画面）の上部に配置した（[integration-review.md](integration-review.md) の 2 章）。01 は配置しない |
 | 時間別の集計 | 提供していない（16 章）。期間「今日」「昨日」は、日別の 1 つの区間になる |
 | 設定の項目の ID（route の条件 `item` の値） | 値の一覧は、05 が各画面で定める。共通の基盤は、文字列として受け渡すだけである |
 | route の条件の列挙値（`sort`、`standing`、`statuses`、`dimension` など）と、型の対応 | 型と、URL で受け付ける値の一覧を、別々に書いている（型が変わっても、一覧は自動では変わらない）。値を変える場合は、`routes.ts` の型と `paramSpecs` の両方を直す。期間、比較、比較の方式、集計の単位は、Registry の定義から作っている |
@@ -1078,7 +1081,7 @@ Medium と Low は、動作するコードを変えずに、検品と資料で�
 13. **枠が置き換えた画面（06）**：`replacedFrom` が null でない場合、ログインや組織の作成の後に、画面は自分で移動しない（枠が元の移動先を表示する）。置き換えで表示している Initial Setup は、組織を作成した時点で外れる。組織の作成の後にも工程がある場合は、先に Initial Setup の移動先へ移る。Registry の `MinimalShell`（自分で `main` を持つ）を Page の中で使う場合は、`main={false}` にする（12 章）。
 14. **App Shell（08）**：`ReferencePreview` の `layout` に接続する。画面の内容だけが、履歴の項目ごとに作り直される。`AppShellMain` を使う場合は、`main={false}` にし、`pageKey` を渡す。例は `pages/foundation/shell-harness-page.tsx`。現在地の判定には、`layout` が受け取る `destination` を使う（`router.destination` を使わない）。枠と `AppShellMain` のフォーカスの分担と、既知の挙動は、11 章の表と 18 章にある（12 章）。
 15. **集計の単位（01、03）**：`useAnalysisQuery` に `allowedGranularities: referenceGranularities`（日、週、月、四半期、年）を渡す。時間別は提供していない（8 章の 03、9 章）。
-16. **未確定の事項**：Getting Started の Checklist を配置する Page は、決まっていない（18 章）。
+16. **Getting Started の Checklist**：Reference Application のホームの上部に置く（18 章）。
 17. **ログアウト（05、08）**：`router.navigate(signInDestination(null, "signed-out"), { onNavigated: … signOut })` で、未保存の変更を確かめてから行う（11 章）。
 18. **結果が不明の後（すべて）**：`unverifiable` と `rejected` の `unauthenticated` を混同しない。処理済みの要求の再送信は、セッションや権限を失っていると `unverifiable`（結果は不明のまま）になる。`operationId` を捨てずに、ログインし直してから照会する。結果が不明の間は、保存（送信）を止める。変えた内容を送るのは、照会の後である（6 章）。
 

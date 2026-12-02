@@ -58,7 +58,7 @@ import {
   type RequestScope,
   type TargetMetric,
 } from "../.."
-import { ReferencePreview, useAccessSignal, useDataSignal, useMockNow, type ReferencePageContext } from "../../adapter"
+import { contentScrollElement, ReferencePreview, useAccessSignal, useDataSignal, useMockNow, type ReferencePageContext } from "../../adapter"
 import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams, formatOf, monthDay, shortUnfairReason, yenFormat } from "./dashboard-preview-shared"
 
 // Strategic Dashboard の個別のプレビュー（#/pages-strategic-dashboard）。
@@ -81,7 +81,8 @@ export function StrategicDashboardPreview() {
 
 type Ctx = ReferencePageContext<"dashboard.strategic"> & { scope: RequestScope }
 
-function StrategicScreen(props: Ctx) {
+/** Reference Application（08）も、この画面をそのまま接続する */
+export function StrategicScreen(props: Ctx) {
   const { backend, scope } = props
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)
@@ -382,7 +383,8 @@ function StrategicContent({
 
   // 戻る・進むで来た場合の、位置の復元（すべての領域の表示が終わった後に 1 回）
   const root = useRef<HTMLDivElement>(null)
-  const scroller = useRef<HTMLElement | null>(typeof document === "undefined" ? null : (document.scrollingElement as HTMLElement | null))
+  // App Shell の中では AppShellMain がスクロールする（Reference Application）。個別のプレビューは文書
+  const scroller = contentScrollElement
   const allReady = [overview, trend, bridge, planBreakdown, regionBreakdown].every((r) => r.status === "ready")
   useAnalysisPositionRestore({ position: restoredPosition?.position ?? null, ready: allReady, root, scrollElement: scroller })
   const linkTo = (dest: ReferenceDestination): DashboardLink => {

@@ -2,7 +2,7 @@
 
 2 つの期間を比べる画面。実際の現在の期間と比較期間を最初に示し、主要な差 → 時系列 → 分類別の差 → 詳細表の順に並べる。
 
-- 状態：実装済み（2026-11-29。Integration Review の前）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：`registry/pages/analytics/comparison-report.tsx`（`ComparisonReport`）
 - route：`analytics.comparison`（条件：`AnalysisParams` と `metric`。`target` は目標との比較、`basis` は比較の方式）
 - 個別のプレビュー：`#/pages-comparison-report`（`preview/src/reference/pages/analytics/comparison-screen.tsx`）

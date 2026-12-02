@@ -2,7 +2,7 @@
 
 Pages は、Registry の第 4 層である。Foundation（デザイントークン）、Components（39 種類）、Patterns（27 種類）を組み合わせた、業務の画面の参照の実装（Reference Pages）を提供する。
 
-- 状態：共通の基盤を実装した（2026-11-29）。初期の 20 種類の Reference Pages は、まだ実装していない。
+- 初期の 20 種類の Reference Pages と Reference Application は、2026-12-02（JST）に **Pages v0.1 確定**。共通の基盤は 2026-11-29 に実装し、初期の 20 種類を Phase 2（PR #7〜#13）で統合した。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - 共通の基盤の契約（型、import path、route の ID、模擬の API、検品の方式）：[reference-contract.md](reference-contract.md)
 - 前提：[Patterns v0.1 Integration Review](../patterns/integration-review.md)（特に 5 章、6 章、10 章、16 章）
 
@@ -71,7 +71,7 @@ Pages の全体は 30 種類で、そのうち 20 種類を初期の対象にす
 | Administration | Member Management | `admin.members` | `administration/member-management.tsx` |
 | | Role Management | `admin.roles` | `administration/role-management.tsx` |
 
-各 Page の実装の状態は、この表に書かない（7 つのグループが、同じ表の隣の行を同時に編集しないため）。プレビューの一覧への登録（`preview/src/reference/pages/<グループ>/catalog.ts`）と、グループごとの資料（`docs/web/pages/` の各資料）で示す。統合の後に、Integration Review（08）が、この資料と README の状態を更新する。
+20 種類とも実装し、個別のプレビュー（`#/pages-<page>`）と Reference Application（`#/reference-app`）の両方から、同じ Registry の Page を描画する。Page ごとの実装のファイル、接続、資料は [integration-review.md の 1 章](integration-review.md#1-20-種類の-page-の対応表) にある。
 
 route の ID、条件、利用の条件（認証の前後、必要な権限）は、`preview/src/reference/routes.ts` で定義している（[reference-contract.md の「画面の移動の契約」](reference-contract.md#11-画面の移動の契約)）。
 
@@ -102,7 +102,7 @@ route の ID、条件、利用の条件（認証の前後、必要な権限）�
 | 03 | Design Tokens v0.1 | 完了 |
 | 04 | Components v0.1（39 種類） | 完了 |
 | 05 | Patterns v0.1（27 種類） | 完了（v0.1 確定。2026-11-28） |
-| 06 | Pages（Reference Pages） | 共通の基盤を実装（2026-11-29）。初期の 20 種類は未実装 |
+| 06 | Pages（Reference Pages） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
 | 07 | Registry & Gallery | 予定 |
 | 08 | Agent Skills | 予定 |
 | 09 | Benchmarks | 予定 |

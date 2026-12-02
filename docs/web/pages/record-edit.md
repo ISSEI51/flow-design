@@ -2,7 +2,8 @@
 
 顧客の編集。保存済みの値を基準に変更し、ほかの人の変更を上書きも破棄もせずに保存して、元の画面へ戻る。
 
-状態：実装済み（[Data Management](data-management.md)）・ 実装：[`registry/pages/data-management/record-edit.tsx`](../../../registry/pages/data-management/record-edit.tsx)（`RecordEdit`）、[`customer-form.tsx`](../../../registry/pages/data-management/customer-form.tsx)・ プレビュー：`#/pages-record-edit`
+- 状態は **Pages v0.1 確定**。グループは [Data Management](data-management.md)。[最終承認の記録](integration-review.md#11-オーナー最終承認)
+- 実装：[`registry/pages/data-management/record-edit.tsx`](../../../registry/pages/data-management/record-edit.tsx)（`RecordEdit`）、[`customer-form.tsx`](../../../registry/pages/data-management/customer-form.tsx)・ プレビュー：`#/pages-record-edit`
 
 ## 目的と利用者
 

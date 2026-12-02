@@ -47,7 +47,14 @@ export type ErrorRecord = {
   column?: number
   url?: string
   hash?: string
+  /** window の error を記録した時点の文書の URL（location.href）。ResizeObserver の通知の filename と照合する */
+  href?: string
   overlays?: string[]
+  /**
+   * window の error の ErrorEvent.error が null だったか（=== null で判定した実際の値）。stack の有無だけでは、stack を持たない
+   * 例外（stack のないオブジェクト、文字列、undefined）と区別できないため、別に記録する。window の error 以外の記録にはない
+   */
+  errorIsNull?: boolean
   event?: NonFiniteEvent
   /** ページの中の時刻（ms）。イベントの timeStamp で、page.clock の影響を受けない。Node で受け取った記録にはない */
   time?: number
@@ -95,15 +102,84 @@ function isNonFinitePointerEvent(r: ErrorRecord) {
   )
 }
 
+/**
+ * pageerror と window の error を、1 件ずつ対にする（同じ window の error を、2 件の pageerror の対に使わない）。
+ * 対は、Node の受信時刻の差が windowMs 以内のものだけ。時刻の順に、まだ対にしていない最も早い window の error と組にする
+ * （差の上限が全件で同じため、この順で組めば、組める件数が最も多くなる）。対になった pageerror だけを返す
+ */
+export function pairOneToOne(pageErrors: ErrorRecord[], windowErrors: ErrorRecord[], windowMs: number): ErrorRecord[] {
+  const pages = [...pageErrors].sort((a, b) => a.nodeTime - b.nodeTime)
+  const windows = [...windowErrors].sort((a, b) => a.nodeTime - b.nodeTime)
+  const used = new Set<ErrorRecord>()
+  const paired: ErrorRecord[] = []
+  for (const p of pages) {
+    const w = windows.find((x) => !used.has(x) && Math.abs(p.nodeTime - x.nodeTime) <= windowMs)
+    if (!w) continue
+    used.add(w)
+    paired.push(p)
+  }
+  return paired
+}
+
 export type Classification = {
   environment: ErrorRecord[]
+  /** 確認済みのブラウザの通知（ResizeObserver の持ち越し）。失敗にしないが、記録と注記と件数に必ず残す */
+  resizeObserver: ErrorRecord[]
   unexplained: ErrorRecord[]
+}
+
+// ---------------------------------------------------------------- 確認済みのブラウザの通知（ResizeObserver の持ち越し）
+// 幅がトリガーの見た目の幅（--anchor-width）に従うメニュー（Select、Combobox、Multi Select）が、外側の Overlay（Dialog、
+// Alert Dialog、Popover、Sheet、Drawer）の開閉の動きと重なって開いていると、メニューの大きさが ResizeObserver の通知の処理
+// （Base UI と Floating UI の位置の計算）の中で変わり、ブラウザが window の error イベントで、通知を次のフレームに
+// 持ち越したことを報告する（ErrorEvent.error は null。製品のコードの例外ではない）。
+// 調査と判断の記録は docs/web/pages/verification-stability.md の 7 章（Orchestrator の承認、2026-12-01）。
+// 次の条件をすべて満たす window の error だけを対象にする。条件を広げない。
+//   (1) 文言が完全に一致する
+//   (2) ErrorEvent.error が null で（記録した errorIsNull が true。stack がないだけでは受け入れない）、スタックがない。
+//       ファイル名は、空か、記録した時点の文書の URL（location.href）と完全に一致し、
+//       行と列が 0（ブラウザが位置を持たない報告。Chromium と WebKit は、文書の URL と 0 を入れる。実測）
+//   (3) 発生した時点に、幅がトリガーに従うメニューと、外側の Overlay の両方が開いている（記録した overlays）
+// WebKit は、同じ報告を Playwright の pageerror としても出す（stack は空文字。実測。Chromium は出さない）。pageerror は、
+// ブラウザが WebKit の場合だけ、文言が完全に一致し、stack が空文字で、受け入れた window の error と Node の受信時刻で
+// 50ms 以内に 1 対 1 で対になるものだけを対象にする（1 件の window の error は 1 件の pageerror とだけ対になる。pairOneToOne）。
+// unhandledrejection、ほかの文言、条件を満たさない同じ文言、WebKit 以外の pageerror は、従来どおり失敗にする。
+export const RESIZE_OBSERVER_MESSAGE = "ResizeObserver loop completed with undelivered notifications."
+const ANCHORED_MENUS = new Set(["select-content", "combobox-content", "listbox"])
+// confirm-action-dialog：Registry の ConfirmActionDialog（AlertDialogContent の data-slot を上書きしている）
+const OUTER_OVERLAYS = new Set(["dialog-content", "alert-dialog-content", "confirm-action-dialog", "popover-content", "sheet-content", "drawer-popup"])
+
+export function isResizeObserverNotification(r: ErrorRecord) {
+  return (
+    r.kind === "window-error" &&
+    r.message === RESIZE_OBSERVER_MESSAGE &&
+    r.errorIsNull === true &&
+    r.stack === undefined &&
+    (r.filename === undefined || r.filename === "" || (r.href !== undefined && r.href !== "" && r.filename === r.href)) &&
+    (r.line ?? 0) === 0 &&
+    (r.column ?? 0) === 0 &&
+    (r.overlays ?? []).some((o) => ANCHORED_MENUS.has(o)) &&
+    (r.overlays ?? []).some((o) => OUTER_OVERLAYS.has(o))
+  )
 }
 
 // 捕捉されなかった例外を、確認済みの環境の事象（environment）と、それ以外（unexplained）に分ける。
 export function classifyPageErrors(list: ErrorRecord[], browserName: string, browserVersion: string): Classification {
-  const uncaught = list.filter((r) => r.kind === "pageerror" || r.kind === "window-error" || r.kind === "unhandledrejection")
-  if (browserName !== "webkit" || !WEBKIT_VERSION.test(browserVersion)) return { environment: [], unexplained: uncaught }
+  const all = list.filter((r) => r.kind === "pageerror" || r.kind === "window-error" || r.kind === "unhandledrejection")
+  // window の error：ブラウザの種類と版の条件は付けない（Chromium と WebKit で同じ仕組み）
+  const roWindowErrors = all.filter(isResizeObserverNotification)
+  // pageerror：WebKit だけ。受け入れた window の error と 1 対 1 で対になるものだけ（Node の時刻で 50ms 以内）
+  const roPageErrors =
+    browserName === "webkit"
+      ? pairOneToOne(
+          all.filter((r) => r.kind === "pageerror" && r.message === RESIZE_OBSERVER_MESSAGE && r.stack === ""),
+          roWindowErrors,
+          PAGEERROR_WINDOW_MS
+        )
+      : []
+  const resizeObserver = [...roWindowErrors, ...roPageErrors]
+  const uncaught = all.filter((r) => !resizeObserver.includes(r))
+  if (browserName !== "webkit" || !WEBKIT_VERSION.test(browserVersion)) return { environment: [], resizeObserver, unexplained: uncaught }
   const events = list.filter(isNonFinitePointerEvent)
   const environment: ErrorRecord[] = []
   // window の error：同じ文書で、座標が有限でないイベントの 0〜5ms 後（ページの時刻）、かつ Node の時刻で 50ms 以内
@@ -127,15 +203,13 @@ export function classifyPageErrors(list: ErrorRecord[], browserName: string, bro
   )
   environment.push(...windowErrors)
   // pageerror は、判定した window の error と同じ例外の重複に限る（Node の時刻で 50ms 以内、件数も超えない）
-  const pageErrors = uncaught.filter(
-    (r) =>
-      r.kind === "pageerror" &&
-      NON_FINITE_MESSAGE.test(r.message) &&
-      isHitTargetStack(r.stack) &&
-      windowErrors.some((w) => Math.abs(r.nodeTime - w.nodeTime) <= PAGEERROR_WINDOW_MS)
+  const pageErrors = pairOneToOne(
+    uncaught.filter((r) => r.kind === "pageerror" && NON_FINITE_MESSAGE.test(r.message) && isHitTargetStack(r.stack)),
+    windowErrors,
+    PAGEERROR_WINDOW_MS
   )
-  environment.push(...pageErrors.slice(0, windowErrors.length))
-  return { environment, unexplained: uncaught.filter((r) => !environment.includes(r)) }
+  environment.push(...pageErrors)
+  return { environment, resizeObserver, unexplained: uncaught.filter((r) => !environment.includes(r)) }
 }
 
 // ---------------------------------------------------------------- コンソールのエラー
@@ -158,8 +232,9 @@ export function classifyConsoleErrors(list: ErrorRecord[]): ConsoleClassificatio
 
 // ---------------------------------------------------------------- 記録
 // 開いている Overlay の data-slot（dialog-content、sheet-content など）
+// role=dialog、role=alertdialog は、data-slot を上書きした Dialog（ConfirmActionDialog の confirm-action-dialog など）を記録するため
 const OVERLAY_SELECTOR =
-  "[data-open][data-slot$=content], [data-open][data-slot=drawer-popup], [data-slot=toast], [role=listbox], [role=tooltip]"
+  "[data-open][data-slot$=content], [data-open][data-slot=drawer-popup], [data-open][role=dialog], [data-open][role=alertdialog], [data-slot=toast], [role=listbox], [role=tooltip]"
 
 type PageRecord = Omit<ErrorRecord, "nodeTime">
 
@@ -186,9 +261,12 @@ export async function startPageErrorRecording(page: Page) {
         kind: "window-error",
         message: String(e.message),
         stack: e.error?.stack,
+        // null かどうかを、実際の値で記録する（stack を持たない例外と区別する）
+        errorIsNull: e.error === null,
         filename: e.filename,
         line: e.lineno,
         column: e.colno,
+        href: location.href,
         time: realNow(),
         docId,
         overlays: overlaysNow(),
@@ -252,13 +330,13 @@ export async function startPageErrorRecording(page: Page) {
 
 // 記録の判定と報告。失敗にする記録があれば Error を返す。
 export function judgePageErrors(list: ErrorRecord[], browserName: string, browserVersion: string) {
-  const { environment, unexplained } = classifyPageErrors(list, browserName, browserVersion)
+  const { environment, resizeObserver, unexplained } = classifyPageErrors(list, browserName, browserVersion)
   const consoleErrors = classifyConsoleErrors(list)
   const failures = [
     ...unexplained.map((r) => `例外（${r.kind}）：${r.message}`),
     ...consoleErrors.product.map((r) => `コンソールのエラー：${r.message}`),
   ]
-  return { environment, unexplained, consoleErrors, failures }
+  return { environment, resizeObserver, unexplained, consoleErrors, failures }
 }
 
 export function collectPageErrors(test: TestType<any, any>) {
@@ -279,13 +357,14 @@ export function collectPageErrors(test: TestType<any, any>) {
     await page.evaluate(() => undefined).catch(() => undefined)
     if (list.length === 0) return
     const version = browser.version()
-    const { environment, unexplained, consoleErrors, failures } = judgePageErrors(list, browserName, version)
+    const { environment, resizeObserver, unexplained, consoleErrors, failures } = judgePageErrors(list, browserName, version)
     const report = {
       test: info.titlePath.join(" › "),
       project: info.project.name,
       browser: `${browserName} ${version}`,
       retry: info.retry,
       environment: environment.length,
+      resizeObserver: resizeObserver.length,
       unexplained: unexplained.length,
       consoleEnvironment: consoleErrors.environment.length,
       consoleProduct: consoleErrors.product.length,
@@ -298,6 +377,12 @@ export function collectPageErrors(test: TestType<any, any>) {
       info.annotations.push({
         type: "webkit-non-finite-pointer-event",
         description: `座標が有限でないイベント ${events} 件、そのうえで Playwright の expectHitTarget で起きた例外 ${environment.length} 件（${browserName} ${version}）`,
+      })
+    }
+    if (resizeObserver.length > 0) {
+      info.annotations.push({
+        type: "resize-observer-notification",
+        description: `ResizeObserver の通知の持ち越し ${resizeObserver.length} 件（外側の Overlay の動きと、幅がトリガーに従うメニューが重なった。記録だけ。${resizeObserver.map((r) => (r.overlays ?? []).join("+")).join(" / ")}）`,
       })
     }
     if (consoleErrors.environment.length > 0) {

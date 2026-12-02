@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { customers } from "../src/data/data-display/customers"
-import { animationsDone, css, sameColor, settledBox, token } from "./helpers"
+import { animationsDone, css, openedOverlay, sameColor, settledBox, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / App Structure（App Shell、Navigation、Page Header、Page Layout、Section Layout）の検品。
@@ -341,7 +341,7 @@ test.describe("Navigation (mobile)", { tag: "@webkit" }, () => {
     const dialog = page.getByRole("dialog", { name: "メニュー" })
     await expect(dialog).toBeVisible()
     // 左から開く。開く動きが終わってから位置を測る
-    await animationsDone(dialog)
+    await openedOverlay(dialog)
     expect((await box(dialog)).x).toBeCloseTo(0, 1)
     await expect(dialog.getByRole("link", { name: "顧客", exact: true })).toHaveAttribute("aria-current", "page")
     // 下部の設定とアカウントも、モバイルのメニューから使える
@@ -713,8 +713,8 @@ test.describe("Shell examples", { tag: "@webkit" }, () => {
       await page.getByRole("button", { name: "メニュー", exact: true }).click()
       const dialog = page.getByRole("dialog", { name: "メニュー" })
       // 左から開く。開く動きが終わってから位置を測る
-    await animationsDone(dialog)
-    expect((await box(dialog)).x).toBeCloseTo(0, 1)
+      await openedOverlay(dialog)
+      expect((await box(dialog)).x).toBeCloseTo(0, 1)
       await dialog.getByRole("link", { name: "顧客" }).click()
       await expect(page.getByRole("dialog")).toHaveCount(0)
     } else {

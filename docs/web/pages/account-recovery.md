@@ -2,6 +2,7 @@
 
 パスワードを再設定する。申請 → 一般化した受付の案内と確認コード → 新しいパスワード → ログインの画面（製品が移動する）。
 
+- 状態は **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/authentication/account-recovery.tsx`](../../../registry/pages/authentication/account-recovery.tsx)（`AccountRecoveryPage`）
 - route：`auth.recovery`。public
 - プレビュー：`#/pages-account-recovery`（接続：`preview/src/reference/pages/authentication/account-recovery-preview.tsx`）

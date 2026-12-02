@@ -18,7 +18,7 @@ import {
   type MetricId,
   type RequestScope,
 } from "../.."
-import type { ReferencePageContext } from "../../adapter"
+import { getContentScrollElement, type ReferencePageContext } from "../../adapter"
 import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
 import { comparisonBasisFrom, comparisonMetricIds, dimensionOptions, drillDestination, filterFields, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
 import { fetchGroupedBreakdown, filterKeyOf } from "./breakdown-groups"
@@ -201,6 +201,7 @@ function OverviewLoaded({
 
   return (
     <AnalysisOverview<MetricId, Filters, MetricDimension, DetailRow>
+      scrollElement={getContentScrollElement}
       title={TITLE}
       analysis={analysis}
       context={base.period}

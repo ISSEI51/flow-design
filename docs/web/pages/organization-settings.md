@@ -2,6 +2,7 @@
 
 選んでいる組織の設定を、すべてのメンバーに適用されることを確かめながら変える。グループの構成、保存の単位、接続は [settings.md](settings.md) にある。
 
+- 状態は **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/settings/organization-settings.tsx`](../../../registry/pages/settings/organization-settings.tsx)（`OrganizationSettings`）
 - route：`settings.organization`（条件 `item`）。画面を開くには `settings.org.view`、変更には `settings.org.edit`（模擬のデータ。Page は権限の名前を props で受け取る）
 - 個別のプレビュー：`#/pages-organization-settings`

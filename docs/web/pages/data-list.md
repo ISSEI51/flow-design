@@ -2,7 +2,8 @@
 
 顧客の一覧。対象を理解し、検索と絞り込みで特定し、簡易の詳細で確かめ、個別または一括で操作する。
 
-状態：実装済み（[Data Management](data-management.md)）・ 実装：[`registry/pages/data-management/data-list.tsx`](../../../registry/pages/data-management/data-list.tsx)（`DataList`）・ プレビュー：`#/pages-data-list`
+- 状態は **Pages v0.1 確定**。グループは [Data Management](data-management.md)。[最終承認の記録](integration-review.md#11-オーナー最終承認)
+- 実装：[`registry/pages/data-management/data-list.tsx`](../../../registry/pages/data-management/data-list.tsx)（`DataList`）・ プレビュー：`#/pages-data-list`
 
 ## 目的と利用者
 

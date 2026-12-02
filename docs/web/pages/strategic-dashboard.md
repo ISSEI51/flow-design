@@ -2,7 +2,7 @@
 
 経営の判断のために、事業の現在の状況、推移、増減の要因を、考える順に示す画面。
 
-- 状態：実装済み（2026-11-29。Pages v0.1 の担当 01。Integration Review の前）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/dashboard/strategic-dashboard.tsx`](../../../registry/pages/dashboard/strategic-dashboard.tsx)（`StrategicDashboard`）。共通の部品は [`dashboard-parts.tsx`](../../../registry/pages/dashboard/dashboard-parts.tsx)
 - 個別のプレビュー：`#/pages-strategic-dashboard`（[`preview/src/reference/pages/dashboard/strategic-preview.tsx`](../../../preview/src/reference/pages/dashboard/strategic-preview.tsx)）
 - route の ID：`dashboard.strategic`

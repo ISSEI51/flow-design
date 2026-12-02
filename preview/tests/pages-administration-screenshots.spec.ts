@@ -109,6 +109,8 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("roles-organization")).toContainText("九州支店")
     await expect(page.getByTestId("roles-create")).toHaveAttribute("aria-disabled", "true")
     await expect(page.getByTestId("roles-list")).toBeVisible()
+    await expect(page.getByTestId("roles-list").getByRole("button", { name: /^所有者/ })).toBeVisible()
+    await expect(page.getByTestId("roles-list").locator("[aria-busy=true]")).toHaveCount(0)
     await shot("roles-entitlement")
   })
 

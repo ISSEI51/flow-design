@@ -2,7 +2,7 @@
 
 複数の判断と処理を順に行う業務の画面。初期の対象は、Multi-step Registration（契約の登録）と Import（顧客の取り込み）の 2 種類である。Export、Approval、Job History は将来の対象で、独立した Page として作らない（[overview.md](overview.md)）。
 
-- 状態：実装済み（2026-11-29。担当：04 Workflows。ブランチ `feat/pages-workflows`）。v0.1 の確定は、Integration Review（08）の後に行う
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当 04、ブランチ `feat/pages-workflows`。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - 前提：[共通の契約](reference-contract.md)、[Multi-step Workflow](../patterns/multi-step-workflow.md)、[Import & Export](../patterns/import-and-export.md)、[Create & Edit](../patterns/create-and-edit.md)、[Unsaved Changes](../patterns/unsaved-changes.md)、[Permission States](../patterns/permission-states.md)
 
 | Page | 資料 | Registry | route の ID | 個別のプレビュー |
@@ -131,12 +131,14 @@ Orchestrator の指示で、この PR の中で、共通の模擬の API と入�
 
 ## 未解決の事項
 
+この節は担当工程での引き継ぎ記録。統合時の判断と残課題は [Pages Integration Review](integration-review.md#6-引き継いだ事項の判断) を参照。
+
 | 事項 | 状況 |
 | --- | --- |
 | 結果が不明な行の照会の API | 共通の模擬の API に、行ごとに処理されたかを照会する操作がない（`imports.get` は、結果が不明の行を「結果が不明」のまま返す）。「状態を確認」は、現在の認可で取り込みの結果を取得し直し、まだ確かめられない行の行番号と会社名を示し、顧客の一覧で確かめるよう案内する。Orchestrator の判断で、Integration Review（08）に引き継ぐ |
 | 権限の再確認の間の結果の表示 | 組織の中の関係のない認可の変更でも、ジョブの結果は再確認の間だけ隠れる（明滅する）。保護された情報を表示しない規則を優先した |
 | 再処理の後のフォーカス | 再処理を受け付けた後、押したボタンが消える commit で見出しへフォーカスを移す。プレビューのルーター（`replaceParams`）は同期的に URL と表示を更新するため、確かめている。URL の更新が非同期のルーター（Next.js の `router.replace` など）では、ボタンが残っている間に移動の判定が終わり、フォーカスが本文に残る可能性がある（未検証）。製品は、表示するジョブを替えた後に見出しへフォーカスを移す |
-| 検品のない経路 | 照会で「始まっていたが、現在の権限ではジョブを示せない」（`jobId` が null）の表示とフォーカス（atomic の注記を置かないことを含む）。処理の後に、照会した利用者の権限が処理した時点と異なる状態を、検品で作る必要がある。認可を確かめた後も残る制限（`verified` が true で `restriction` がある）の結果の表示と読み上げ（プレビューの接続では起きない）。再処理の操作を置けない間の「再処理できません」の注記。いずれも、コードの読解とレビューだけで確かめた |
+| 旧レビュー時に検品のなかった経路 | Phase 4 で追加。imports.retry の network-after の後、処理時と異なる権限にして、実サービスの operations.status が結果を伏せる lost を作り、表示・見出しのフォーカス・再処理操作と列の不在を検品。verified=true と restriction の組は現在の接続が作らないため、型付き Registry fixture を4 projectで描画し、制限の status と読める結果、再処理の不在を検品。接続全体でこの組を検証したとは扱わない（[修正記録](integration-review-fixes.md)） |
 | SSR の検品の範囲 | 固定の props は `granted` だけ。最初の描画の `checking` の状態は、個別のプレビューのブラウザの検品で確かめている（SSR では確かめていない） |
 | 検品の環境の事象 | WebKit（iPhone 15）で、並列の実行中に 1 回、対応付けの Select の操作で検品が止まった（30 秒の上限。同時に、既知の座標が NaN のポインターのイベントを記録）。同じ検品を単独で 3 回、WebKit の 2 つの project で 3 回ずつ繰り返して、再現しなかった。原因は特定していない |
 | 取り込みの再処理の前の結果 | 再処理を始めると、表示するジョブは再処理のジョブになる（前の取り込みの結果は、通知から開ける）。複数の処理の履歴を 1 つの画面で示すことは、Job History（将来の対象）の範囲 |

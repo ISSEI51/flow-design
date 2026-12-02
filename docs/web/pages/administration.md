@@ -2,7 +2,7 @@
 
 組織のメンバー、招待、ロールを管理する 2 種類の Reference Pages。共通の基盤の契約は [reference-contract.md](reference-contract.md)、Pages の全体は [overview.md](overview.md) にある。
 
-- 状態：実装済み（2026-11-29。担当 07、ブランチ `feat/pages-administration`。Integration Review（08）の前）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。担当 07、ブランチ `feat/pages-administration`。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Page：[Member Management](member-management.md)（`admin.members`）、[Role Management](role-management.md)（`admin.roles`）
 - 検品：`preview/tests/pages-administration-*.spec.ts`（`npm run test:pages` に含まれる）
 
@@ -58,6 +58,8 @@ Page は、変更の結果を `AdminResult` で受け取る。結果が不明の
 | 簡易の詳細の対象が一覧にない | 「メンバーが見つかりません」と示す | 共通の基盤に、1 人のメンバーを取得する API がない（下の未対応の事項） |
 
 ## 未対応の事項（Integration Review と製品への引き継ぎ）
+
+この節は担当工程での引き継ぎ記録。統合時の判断と残課題は [Pages Integration Review](integration-review.md#6-引き継いだ事項の判断) を参照。
 
 | 事項 | 状況 |
 | --- | --- |
@@ -194,4 +196,23 @@ Low のうち 3 件は修正した：Sheet を開いた時点を、一覧の行�
 
 ## 検品の結果
 
-（全件の検品の後に記録する）
+PR #9 の本文から転記した（Pages Integration Review（08）が記入。統合の前は、検品した SHA で統合するため未記入にしていた）。
+
+- 全件の検品（`scripts/verify/full-pair.sh`、PREVIEW_TEST_PORT=5487、3 ワーカー、Node.js v26.13.1 LTS（Lithium）、AC 電源）：**合格**（`verdict.json`：pass）。対象 `e6458f9`（origin/main `f51a34c` を取り込んだもの）。2026-11-30 23:23〜2026-12-01 01:24。各回の終わりで same-head=yes、dirty=0。pmset のログにスリープなし。
+
+  | 段階 | 1 回目 | 2 回目 |
+  | --- | --- | --- |
+  | typecheck、preview:build、test:tokens | exit 0 | exit 0 |
+  | test:ssr | 176 passed | 176 passed |
+  | test:patterns | 2966 passed、skip 200 | 2966 passed、skip 200 |
+  | test:pages | 1015 passed、skip 211 | 1015 passed、skip 211 |
+  | test:components | 5571 passed、skip 601 | 5571 passed、skip 601 |
+
+  failed、flaky、interrupted は 0。unexplained の page errors 0、consoleProduct 0。Vite の HMR、再読み込み、依存の再最適化 0。anomalies 0。
+- 不合格として数えなかった起動：`verify-465207d-1`（蓋を閉じたことによるスリープ）、`verify-465207d-2`（integration.spec.ts:112 の ResizeObserver の記録）、`verify-036a5ae-1`（WebKit のポインターの判定などの既存の不安定さ 4 件）。後の 2 つの原因は PR #14 で修正された。
+
+## Phase 4 の追加検品と修正
+
+`pages-app-review-gaps.spec.ts` は App Shell 上で、一括応答の1行欠落、最初のAの操作応答がA→B→A後に届く経路、古い再認証の続きから操作を始めないこと、再認証後のフォーカスを Chromium/WebKit の desktop/mobile で確認する。一括応答は実サービスの処理後の応答だけを検品内で欠落させる（サービスの権限検証は通す）。欠落した結果を成功扱いせず照会操作を残し、再送しない。
+
+再認証後は body にフォーカスが落ちることを再現した。元の確認 Dialog が閉じているため、残る Sheet（その中の操作が再確認で消える間は Sheet の枠）、または検索欄へ戻し、再確認と一覧取得の commit 後に操作へ復帰する。利用者が別の場所へ移したフォーカスと、スコープを越える古い復帰依頼は受け付けない。内部の ReauthenticateDialog に finalFocus を渡したが、MemberManagement の公開propsは変更していない。旧レビュー時の「未検証」はこの追記で更新する。詳細と各実行の失敗履歴は [修正と限定検品](integration-review-fixes.md)。

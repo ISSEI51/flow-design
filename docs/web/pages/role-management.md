@@ -2,7 +2,7 @@
 
 ロールの一覧から対象を選び、ロールで実際にできる操作を確かめ、組織が作ったロールを作成、編集、削除する画面。グループの全体と共通の判断は [administration.md](administration.md) にある。
 
-- 状態：実装済み（2026-11-29。Pages v0.1 の Administration。Integration Review の前）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/administration/role-management.tsx`](../../../registry/pages/administration/role-management.tsx)（共通の部品：[`administration-parts.tsx`](../../../registry/pages/administration/administration-parts.tsx)）
 - route：`admin.roles`（条件：`roleId`、`mode`（`view`、`edit`、`new`））
 - プレビュー：`#/pages-role-management`。継承の表示と取得の状態は `#/pages-administration-checks?case=…`（検品用。固定のデータ）

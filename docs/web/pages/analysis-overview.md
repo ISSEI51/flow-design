@@ -2,7 +2,7 @@
 
 原因と根拠を確かめる分析の画面。主要な指標 → 推移 → 内訳 → 明細と次の操作の順に、考える順で並べる。
 
-- 状態：実装済み（2026-11-29。Integration Review の前）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：`registry/pages/analytics/analysis-overview.tsx`（`AnalysisOverview`）
 - route：`analytics.overview`（条件：`AnalysisParams` と `metric`）
 - 個別のプレビュー：`#/pages-analysis-overview`（`preview/src/reference/pages/analytics/overview-screen.tsx`）

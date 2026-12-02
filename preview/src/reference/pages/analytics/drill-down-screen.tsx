@@ -8,7 +8,7 @@ import { TableNoValue } from "@/components/ui/table"
 import { conditionsLabel, dateText, fmt, rangeText, type LinkProps } from "@/pages/analytics/analytics-format"
 
 import { destination, metricCatalog, planName, referencePlans, regionLabels, termLabels, type ContractTerm, type MetricDetailPage, type PlanId, type Region, type RequestScope } from "../.."
-import type { ReferencePageContext } from "../../adapter"
+import { getContentScrollElement, type ReferencePageContext } from "../../adapter"
 import { AnalyticsGate, can, staticRegion, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
 import { dimensionOptions, filterFields, filtersFromDrill, metricSpec } from "./analytics-data"
 import { detailColumnsFor, hasAmount, type DetailSortKey } from "./detail-columns"
@@ -136,6 +136,7 @@ function DrillDownLoaded({
 
   return (
     <DrillDownDetail<Row, DetailSortKey, typeof filters>
+      scrollElement={getContentScrollElement}
       metric={spec}
       // 認可を確認できていない間は、区分の名前（担当者の氏名を含む）を示さない
       conditions={{ range, filters, member: member ? { dimensionLabel: dimensionOptions.find((d) => d.value === member.dimension)!.label, labels: verifying ? [verifying === "stale" ? "（権限を確認できていません）" : "（権限を確認しています）"] : member.keys.map(memberLabel) } : null }}

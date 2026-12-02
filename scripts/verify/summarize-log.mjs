@@ -5,7 +5,8 @@
 // 出力の項目
 //   counts      Playwright の最後の集計行（passed、failed、flaky、skipped、interrupted、didNotRun）。Playwright でない段階は空
 //   pageErrors  preview/tests/page-errors.ts が出す "PAGE-ERRORS {...}" の行の合計
-//               （unexplained、consoleProduct は検品の失敗になるもの。environment、consoleEnvironment は記録だけ）
+//               （unexplained、consoleProduct は検品の失敗になるもの。environment、resizeObserver、consoleEnvironment は記録だけ。
+//               resizeObserver は page-errors.ts の isResizeObserverNotification の件数）
 //   pointerGuard  preview/tests/pointer-guard.ts が出す "POINTER-GUARD {...}" の行の件数（記録だけ。判定には使わない）
 //               WebKit でポインターの入力がページに届かず、やり直した操作（retried）、その後に届いた操作（delivered）、
 //               やり直しの後に確かめられなくなった操作（unverified）。macOS の Mission Control の表示中、Space の切り替えの
@@ -31,14 +32,14 @@ for (const line of lines) {
   if (m) counts[names[m[2]]] = Number(m[1])
 }
 
-const pageErrors = { reports: 0, unexplained: 0, consoleProduct: 0, environment: 0, consoleEnvironment: 0 }
+const pageErrors = { reports: 0, unexplained: 0, consoleProduct: 0, environment: 0, resizeObserver: 0, consoleEnvironment: 0 }
 for (const line of lines) {
   const i = line.indexOf("PAGE-ERRORS {")
   if (i < 0) continue
   try {
     const r = JSON.parse(line.slice(i + "PAGE-ERRORS ".length))
     pageErrors.reports += 1
-    for (const k of ["unexplained", "consoleProduct", "environment", "consoleEnvironment"]) pageErrors[k] += Number(r[k] ?? 0)
+    for (const k of ["unexplained", "consoleProduct", "environment", "resizeObserver", "consoleEnvironment"]) pageErrors[k] += Number(r[k] ?? 0)
   } catch {
     pageErrors.reports += 1
     pageErrors.unparsed = (pageErrors.unparsed ?? 0) + 1

@@ -2,6 +2,7 @@
 
 選んでいる組織で、どの通知をどのチャネルで受け取るかを、標準と固定を確かめながら決める。グループの構成、保存の単位、継承の図は [settings.md](settings.md) にある。
 
+- 状態は **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/settings/notification-settings.tsx`](../../../registry/pages/settings/notification-settings.tsx)（`NotificationSettings`）、[`notification-matrix.tsx`](../../../registry/pages/settings/notification-matrix.tsx)（`NotificationMatrix`。Organization Settings と共有）
 - route：`settings.notifications`（条件 `item`）。必要な権限はない
 - 個別のプレビュー：`#/pages-notification-settings`

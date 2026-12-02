@@ -2,7 +2,7 @@
 
 分析で選んだ指標、期間、条件、区分の明細を確かめ、顧客の詳細と編集へ進む画面。
 
-- 状態：実装済み（2026-11-29。Integration Review の前）
+- 状態は **Pages v0.1 確定**。初期実装は 2026-11-29。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：`registry/pages/analytics/drill-down-detail.tsx`（`DrillDownDetail`）
 - route：`analytics.drill-down`（必須：`metric`、`from`、`to`。条件、`dimension`、`members`、`source`、`sort`、`desc`、`page`、`size`、`open`）
 - 個別のプレビュー：`#/pages-drill-down-detail`（`preview/src/reference/pages/analytics/drill-down-screen.tsx`）

@@ -2,6 +2,7 @@
 
 利用者本人の設定（氏名、表示、パスワード）を確かめて変える。グループの構成、保存の単位、接続は [settings.md](settings.md) にある。
 
+- 状態は **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - Registry：[`registry/pages/settings/profile-settings.tsx`](../../../registry/pages/settings/profile-settings.tsx)（`ProfileSettings`）
 - route：`settings.profile`（条件 `item`）。必要な権限はない
 - 個別のプレビュー：`#/pages-profile-settings`
