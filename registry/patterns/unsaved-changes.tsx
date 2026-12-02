@@ -269,7 +269,8 @@ function UnsavedChangesProvider({
 
   const targets = blocking()
   // 保存の結果が不明な単位は、保存して移動の対象にしない（再送信しない）
-  const canSaveAll = targets.length > 0 && targets.every((e) => e.save && e.canSave && !e.unknown)
+  const hasSaveSlot = targets.length > 0 && targets.every((e) => e.save)
+  const canSaveAll = hasSaveSlot && targets.every((e) => e.canSave && !e.unknown)
   const labelsOf = (list: Entry[]) => list.map((e) => e.label).filter((l): l is string => Boolean(l))
   const unknownTargets = targets.filter((e) => e.unknown)
   const knownTargets = targets.filter((e) => !e.unknown)
@@ -340,8 +341,8 @@ function UnsavedChangesProvider({
           if (!open) cancel()
         }}
       >
-        {/* ボタンが 3 つ（保存して移動を含む）の場合は、標準の幅にする（sm の幅では 2 つと 1 つに折り返す） */}
-        <AlertDialogContent size={!waiting && canSaveAll ? "default" : "sm"} data-slot="unsaved-changes-dialog" data-phase={request?.phase}>
+        {/* 保存の検証待ちでも 3 つ目の位置を確保し、破棄の操作中に Dialog とボタンが動かないようにする */}
+        <AlertDialogContent size={!waiting && hasSaveSlot ? "default" : "sm"} data-slot="unsaved-changes-dialog" data-phase={request?.phase}>
           <AlertDialogHeader>
             <AlertDialogTitle>{waiting ? labels.waitingTitle : labels.title}</AlertDialogTitle>
             <AlertDialogDescription>
@@ -355,11 +356,15 @@ function UnsavedChangesProvider({
                 {labels.discard}
               </AlertDialogAction>
             )}
-            {!waiting && canSaveAll && (
+            {!waiting && hasSaveSlot && (canSaveAll ? (
               <AlertDialogAction loading={request?.phase === "saving"} onClick={() => void saveAndLeave()}>
                 {labels.saveAndLeave}
               </AlertDialogAction>
-            )}
+            ) : (
+              <Button aria-hidden="true" tabIndex={-1} disabled className="invisible" data-slot="unsaved-save-placeholder">
+                {labels.saveAndLeave}
+              </Button>
+            ))}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
