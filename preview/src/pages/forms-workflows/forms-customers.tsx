@@ -165,13 +165,13 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
     run: async (target) => {
       // 全件の選択は、実行の時点の条件でサーバーが対象を確定する（確定した件数を返す）
       const scope = target.scope ?? ws
-      if (target.kind === "ids") return (await deleteCustomers(target.ids, scope)).map((item) => ({ ...item, ...(item.outcome === "failed" && { message: tr(item.message) }) }))
+      if (target.kind === "ids") return deleteCustomers(target.ids, scope)
       const ids = listCustomers(false, scope)
         .filter((c) => !target.query.search || `${c.code} ${customerName(c)} ${c.email}`.includes(target.query.search))
         .map((c) => c.id)
         .filter((id) => !target.excludedIds.includes(id))
-      if (!ids.length) throw new BulkRequestError(tr("削除する顧客がありません"), "failed")
-      return { items: (await deleteCustomers(ids, scope)).map((item) => ({ ...item, ...(item.outcome === "failed" && { message: tr(item.message) }) })), confirmedCount: ids.length }
+      if (!ids.length) throw new BulkRequestError("削除する顧客がありません", "failed")
+      return { items: await deleteCustomers(ids, scope), confirmedCount: ids.length }
     },
     onSettled: (summary) => {
       selection.settle(summary)
@@ -370,7 +370,7 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
         </div>
 
         {action.summary && !isBulkFullySucceeded(action.summary) && (
-          <BulkResultAlert summary={action.summary} getItemLabel={nameOf} onCheckLatest={data.reload} onDismiss={action.dismiss} locale={locale} />
+          <BulkResultAlert summary={action.summary} getItemLabel={nameOf} formatMessage={tr} onCheckLatest={data.reload} onDismiss={action.dismiss} locale={locale} />
         )}
 
         <div className="flex min-h-12 items-center" data-testid="customers-bar">
