@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 
 import { toDateString } from "@/lib/date"
-import { alignBuckets, buildBuckets, granularityLabels, type DayRange } from "@/patterns/analysis-period"
+import { alignBuckets, buildBuckets, type DayRange } from "@/patterns/analysis-period"
 import { useAnalysisQuery } from "@/patterns/analysis-query"
 import { useBrowseData } from "@/patterns/browse-data"
 import type { AnalysisPosition } from "@/patterns/drill-down"
@@ -11,7 +11,7 @@ import { comparisonFor, conditionsLabel, type SeriesPoint } from "@/pages/analyt
 import { defaultMetricFilters, destination, monthKey, referenceGranularities, type MetricDimension, type MetricId, type RequestScope, type TargetMetric } from "../.."
 import { getContentScrollElement, type ReferencePageContext } from "../../adapter"
 import { AnalyticsGate, can, toRegion, type AnalyticsAccess, type AnalyticsBase, type Verifying } from "./analytics-base"
-import { comparisonBasisFrom, comparisonMetricIds, dimensionOptions, drillDestination, filterFields, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
+import { bucketLabel, comparisonBasisFrom, comparisonMetricIds, dimensionsFor, drillDestination, filterFields, granularityLabel, initialQueryFrom, metricSpec, overviewMetricIds, paramsFromQuery, siblingDestination, type Filters } from "./analytics-data"
 import { fetchGroupedBreakdown } from "./breakdown-groups"
 
 // Comparison Report の個別のプレビューの画面（プレビュー専用）。
@@ -22,13 +22,12 @@ import { fetchGroupedBreakdown } from "./breakdown-groups"
 type Record_ = { position: AnalysisPosition }
 const RECORD = "analytics-comparison"
 const TITLE = "期間の比較"
-const metrics = comparisonMetricIds.map(metricSpec)
 const targetMetricOf: Partial<Record<MetricId, TargetMetric>> = { revenue: "revenue", mrr: "mrr", "customer-churn-rate": "customer-churn-rate-limit" }
 
-export function ComparisonScreen({ params, backend, router, scope }: ReferencePageContext<"analytics.comparison"> & { scope: RequestScope }) {
+export function ComparisonScreen({ params, backend, router, scope, locale = "ja" }: ReferencePageContext<"analytics.comparison"> & { scope: RequestScope; locale?: "ja" | "en" }) {
   return (
-    <AnalyticsGate backend={backend} scope={scope} title={TITLE} permissions={["analytics.view"]}>
-      {(gate) => <ComparisonLoaded {...gate} params={params} backend={backend} router={router} scope={scope} />}
+    <AnalyticsGate backend={backend} scope={scope} title={locale === "en" ? "Period comparison" : TITLE} permissions={["analytics.view"]} locale={locale}>
+      {(gate) => <ComparisonLoaded {...gate} params={params} backend={backend} router={router} scope={scope} locale={locale} />}
     </AnalyticsGate>
   )
 }
@@ -43,10 +42,13 @@ function ComparisonLoaded({
   scopeKey,
   dataScope,
   verifying,
-}: Pick<ReferencePageContext<"analytics.comparison">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying }) {
+  locale,
+}: Pick<ReferencePageContext<"analytics.comparison">, "params" | "backend" | "router"> & { scope: RequestScope; base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying; locale: "ja" | "en" }) {
+  const en = locale === "en"
+  const metrics = useMemo(() => comparisonMetricIds.map((id) => metricSpec(id, locale)), [locale])
   const [record] = useState(() => (router.entry.arrival === "pop" ? router.records.read<Record_>(RECORD, scopeKey) : null))
-  const [initial] = useState(() => initialQueryFrom(params, base.choices))
-  const fields = useMemo(() => filterFields(base.choices, verifying), [base.choices, verifying])
+  const [initial] = useState(() => initialQueryFrom(params, base.choices, locale))
+  const fields = useMemo(() => filterFields(base.choices, verifying, locale), [base.choices, verifying, locale])
   const metric: MetricId = params.metric && comparisonMetricIds.includes(params.metric) ? params.metric : "customer-churn-rate"
   const dimension: MetricDimension = params.dimension ?? "plan"
   const view = params.view ?? "chart"
@@ -62,6 +64,7 @@ function ComparisonLoaded({
     context: base.period,
     allowedGranularities: referenceGranularities,
     comparisonBasis: basis,
+    locale,
     onQueryChange: (q) => {
       setNotice(null)
       router.replaceParams(destination("analytics.comparison", paramsFromQuery(q, extras)))
@@ -84,7 +87,7 @@ function ComparisonLoaded({
   const filters = analysis.query.filters
   const key = analysis.key === null ? null : JSON.stringify([analysis.key, base.context.dataVersion])
   const pointCmp = comparisonFor("point", analysis, base.period)
-  const cmpOf = (m: MetricId) => (metricSpec(m).kind === "point" ? pointCmp : analysis.comparison)
+  const cmpOf = (m: MetricId) => (metricSpec(m, locale).kind === "point" ? pointCmp : analysis.comparison)
 
   // 目標：1 か月の全体の期間だけ（目標は月ごとに設定されている）
   const period = analysis.period
@@ -95,12 +98,12 @@ function ComparisonLoaded({
   // 目標は組織の全体の値である。絞り込んだ値とは比べない（母集団が異なる）
   const filtered = Object.values(filters).some((v) => v.length > 0)
   const targetReason = filtered
-    ? "目標は組織の全体の値です。絞り込みを外すと、目標と比べられます。"
+    ? en ? "Targets apply to the whole organization. Clear filters to compare with targets." : "目標は組織の全体の値です。絞り込みを外すと、目標と比べられます。"
     : month
       ? null
       : period.status === "ready" && period.inProgress
-        ? "目標は月ごとです。集計の途中の月とは比べません。終わった 1 か月を選んでください。"
-        : "目標は月ごとに設定されています。期間に 1 か月の全体を選ぶと、目標と比べられます。"
+        ? en ? "Targets are monthly. Select a completed month." : "目標は月ごとです。集計の途中の月とは比べません。終わった 1 か月を選んでください。"
+        : en ? "Targets are monthly. Select one complete month to compare." : "目標は月ごとに設定されています。期間に 1 か月の全体を選ぶと、目標と比べられます。"
   const targetAvailable = month !== null && !filtered
   const showTarget = targetOn && targetAvailable
 
@@ -136,7 +139,7 @@ function ComparisonLoaded({
   })
 
   // ---------------------------------------------------------------- 時系列
-  const spec = metricSpec(metric)
+  const spec = metricSpec(metric, locale)
   const seriesKey = key === null ? null : JSON.stringify([key, metric, analysis.granularity, showTarget])
   const series = useBrowseData<string | null, ComparisonSeriesData<MetricId, Filters>>({
     query: seriesKey,
@@ -153,7 +156,7 @@ function ComparisonLoaded({
         baseline.length ? req(baseline) : null,
         showTarget && metric === "mrr" ? backend.api.analytics.targets(scope, { metric: "mrr", periods: [month!] }, { signal }) : null,
       ])
-      const point = (b: (typeof current)[number], values: Map<string, number | null>): SeriesPoint => ({ key: b.key, label: b.label, fullLabel: b.fullLabel, ...day(b), status: b.status, partial: b.partial, value: values.get(b.key) ?? null })
+      const point = (b: (typeof current)[number], values: Map<string, number | null>): SeriesPoint => ({ key: b.key, ...bucketLabel(b, analysis.granularity, locale), ...day(b), status: b.status, partial: b.partial, value: values.get(b.key) ?? null })
       const curValues = new Map(cur.points.map((p) => [p.key, p.value]))
       const basValues = new Map(bas?.points.map((p) => [p.key, p.value]) ?? [])
       const rows = alignBuckets(current, baseline, { by: "elapsed", allowDifferentLength: spec.kind === "point" }).map((r) => ({
@@ -164,7 +167,7 @@ function ComparisonLoaded({
         reason: r.reason,
       }))
       const t = target?.targets[month!] ?? null
-      return { applied: { range: cur.meta.range, filters: cur.meta.filters }, metric, granularity: analysis.granularity, comparison: cmp, rows, target: t === null ? null : { value: t, label: `${month!.replace("-", "年")}月末の目標` } }
+      return { applied: { range: cur.meta.range, filters: cur.meta.filters }, metric, granularity: analysis.granularity, comparison: cmp, rows, target: t === null ? null : { value: t, label: en ? `Target for ${new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(new Date(`${month}-01T00:00:00`))}` : `${month!.replace("-", "年")}月末の目標` } }
     },
   })
 
@@ -176,7 +179,7 @@ function ComparisonLoaded({
     enabled: breakdownKey !== null && range !== null,
     fetcher: async (_k, { signal }) => {
       const cmp = cmpOf(metric)
-      const { groups, meta } = await fetchGroupedBreakdown(backend, scope, { metric, dimension, range: day(range!), baselineRange: cmp.status === "ready" ? day(cmp.range) : null, filters }, signal)
+      const { groups, meta } = await fetchGroupedBreakdown(backend, scope, { metric, dimension, range: day(range!), baselineRange: cmp.status === "ready" ? day(cmp.range) : null, filters, locale }, signal)
       return {
         applied: { range: meta.range, filters: meta.filters },
         metric,
@@ -199,32 +202,33 @@ function ComparisonLoaded({
       const transfer = filters.plans.length > 0
       return {
         applied: { range: res.meta.range, filters: res.meta.filters },
-        label: "MRRの増減の内訳",
-        valueLabel: "月額",
+        label: en ? "MRR change breakdown" : "MRRの増減の内訳",
+        valueLabel: en ? "Monthly amount" : "月額",
         start: b.start,
         end: b.end,
         format: spec.format,
         items: [
-          { key: "added", label: "新規", value: b.added, sign: 1 as const },
-          { key: "expansion", label: "増額", value: b.expansion, sign: 1 as const },
-          ...(transfer ? [{ key: "transferIn", label: "プランの変更で対象に入った月額", value: b.transferIn, sign: 1 as const }] : []),
-          { key: "contraction", label: "減額", value: b.contraction, sign: -1 as const },
-          { key: "churn", label: "解約", value: b.churn, sign: -1 as const },
-          ...(transfer ? [{ key: "transferOut", label: "プランの変更で対象から出た月額", value: b.transferOut, sign: -1 as const }] : []),
+          { key: "added", label: en ? "New" : "新規", value: b.added, sign: 1 as const },
+          { key: "expansion", label: en ? "Expansion" : "増額", value: b.expansion, sign: 1 as const },
+          ...(transfer ? [{ key: "transferIn", label: en ? "Monthly amount added by plan change" : "プランの変更で対象に入った月額", value: b.transferIn, sign: 1 as const }] : []),
+          { key: "contraction", label: en ? "Contraction" : "減額", value: b.contraction, sign: -1 as const },
+          { key: "churn", label: en ? "Churn" : "解約", value: b.churn, sign: -1 as const },
+          ...(transfer ? [{ key: "transferOut", label: en ? "Monthly amount removed by plan change" : "プランの変更で対象から出た月額", value: b.transferOut, sign: -1 as const }] : []),
         ],
       }
     },
   })
 
   const canDrill = can(access, ["analytics.view", "customers.view"])
-  const label = (extra: string[] = []) => (d: { applied: { range: { from: string; to: string } | null; filters: Filters } } | undefined) => conditionsLabel(d?.applied, fields, extra)
+  const label = (extra: string[] = []) => (d: { applied: { range: { from: string; to: string } | null; filters: Filters } } | undefined) => conditionsLabel(d?.applied, fields, extra, locale)
   // 指標ごとの領域は、表示中の結果の指標の名前も示す（指標を変えた直後の再取得の間に、前の指標の値であることがわかる）
-  const metricLabel = (d: { applied: { range: { from: string; to: string } | null; filters: Filters }; metric: MetricId } | undefined) => conditionsLabel(d?.applied, fields, d ? [metricSpec(d.metric).label] : [])
+  const metricLabel = (d: { applied: { range: { from: string; to: string } | null; filters: Filters }; metric: MetricId } | undefined) => conditionsLabel(d?.applied, fields, d ? [metricSpec(d.metric, locale).label] : [], locale)
 
   return (
     <ComparisonReport<MetricId, Filters, MetricDimension>
       scrollElement={getContentScrollElement}
-      title={TITLE}
+      title={en ? "Period comparison" : TITLE}
+      locale={locale}
       analysis={analysis}
       context={base.period}
       dataStart={base.dataStart}
@@ -235,16 +239,16 @@ function ComparisonLoaded({
       metrics={metrics}
       metric={metric}
       onMetricChange={(m) => setExtras({ metric: m })}
-      dimensions={dimensionOptions}
+      dimensions={dimensionsFor(locale)}
       dimension={dimension}
       onDimensionChange={(d) => setExtras({ dimension: d })}
       view={view}
       onViewChange={(v) => setExtras({ view: v })}
       target={{ enabled: targetOn, available: targetAvailable, reason: targetReason, onChange: (t) => setExtras({ target: t || undefined }) }}
-      summary={toRegion(summary, "比較の値を取得できませんでした", label(), verifying)}
-      series={toRegion(series, "推移を取得できませんでした", (d) => conditionsLabel(d?.applied, fields, d ? [metricSpec(d.metric).label, granularityLabels[d.granularity]] : []), verifying)}
-      breakdown={toRegion(breakdown, "分類別の差を取得できませんでした", metricLabel, verifying)}
-      bridge={metric === "mrr" ? toRegion(bridge, "増減の内訳を取得できませんでした", label(), verifying) : null}
+      summary={toRegion(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", label(), verifying, locale)}
+      series={toRegion(series, en ? "Could not load trend" : "推移を取得できませんでした", (d) => conditionsLabel(d?.applied, fields, d ? [metricSpec(d.metric, locale).label, granularityLabel(d.granularity, locale)] : [], locale), verifying, locale)}
+      breakdown={toRegion(breakdown, en ? "Could not load segment differences" : "分類別の差を取得できませんでした", metricLabel, verifying, locale)}
+      bridge={metric === "mrr" ? toRegion(bridge, en ? "Could not load change breakdown" : "増減の内訳を取得できませんでした", label(), verifying, locale) : null}
       freshness={!verifying && summary.isCurrent && summary.data ? { asOf: summary.data.asOf, timeZone: base.context.timeZone } : null}
       notice={notice}
       drillLink={(request) => (canDrill ? router.linkProps(drillDestination(request, "analytics.comparison")) : null)}
