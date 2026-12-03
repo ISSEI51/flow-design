@@ -64,6 +64,25 @@ test("search loads generated document index and restores focus", async ({ page }
   await expect(input).toBeFocused()
 })
 
+test("search filters titles and keywords while preserving empty state and keyboard navigation", async ({ page }) => {
+  await page.goto("en/")
+  await page.getByRole("button", { name: /Search/ }).click()
+  const input = page.getByRole("combobox", { name: "Search documentation" })
+  await input.fill("button")
+  await expect(page.getByRole("option", { name: /Button/ }).first()).toBeVisible()
+  await expect(page.getByRole("option", { name: /Philosophy/ })).toHaveCount(0)
+  await input.fill("オーナー最終承認")
+  await expect(page.getByRole("option", { name: /Pages Integration Review/ })).toBeVisible()
+  await input.fill("flow-design-no-match-48291")
+  await expect(page.getByRole("option")).toHaveCount(0)
+  await expect(page.getByText("No results.")).toBeVisible()
+  await input.fill("Button | Flow Design Docs")
+  await expect(page.getByRole("option", { name: /Button/ }).first()).toBeVisible()
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/\/en\/docs\/components\/button\/$/)
+})
+
 test("desktop and mobile layouts, theme, and screenshots", async ({ page }) => {
   await mkdir(screenshotDir, { recursive: true })
   await page.setViewportSize({ width: 1440, height: 900 })
