@@ -220,7 +220,26 @@ function unfairNote(ranges: { cumulative: ComparisonRange; point: ComparisonRang
   const c = unfairReason(ranges.cumulative)
   const p = unfairReason(ranges.point)
   if (!c && !p) return null
-  if (locale === "en") return inProgress ? "Today's data is still being aggregated, so changes against the completed comparison period are not shown." : "The selected periods are not directly comparable."
+  if (locale === "en") {
+    const reason = (value: string) => {
+      if (inProgress) return "today's data is still being aggregated while the comparison period is complete"
+      if (value === "比較期間と分析の対象の日数が異なります") return "the analysis and comparison periods have different numbers of days"
+      if (value === "比較先の期間が、同じ経過時間より短くなります") return "the comparison period is shorter than the same elapsed time in the analysis period"
+      if (value === "集計済みの時刻が分析の対象の始まり以前のため、比べる経過時間がありません") return "no elapsed time remains to compare after the recorded aggregation time"
+      if (value === "途中の期間を、比較期間の全体と比べています") return "the analysis period is still in progress while the entire comparison period is complete"
+      if (value === "今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません") return "today's data is still being aggregated while the comparison period is complete"
+      if (value === "分析の対象の終わりまで集計が済んでいないため、比較期間の確定した値と公平に比べられません") return "aggregation has not finished through the end of the analysis period"
+      const businessDays = value.match(/^比較先の営業日が (\d+) 日しかありません（分析の対象は (\d+) 日）$/)
+      if (businessDays) return `the comparison period has only ${businessDays[1]} business days while the analysis period has ${businessDays[2]}`
+      const shortPeriod = value.match(/^比較先は (\d+) 日間しかありません（分析の対象は (\d+) 日間）$/)
+      if (shortPeriod) return `the comparison period has only ${shortPeriod[1]} days while the analysis period has ${shortPeriod[2]}`
+      const differentDays = value.match(/^比較期間と分析の対象の日数が異なります（分析の対象は (\d+) 日間、比較期間は (\d+) 日間）$/)
+      if (differentDays) return `the analysis period has ${differentDays[1]} days while the comparison period has ${differentDays[2]}`
+      return "the comparison period cannot be aligned with the analysis period"
+    }
+    if (c && p && c === p) return `Changes in period totals, rates, and point-in-time metrics are not shown because ${reason(c)}.`
+    return [c && `Changes in period totals and rates are not shown because ${reason(c)}.`, p && `Changes in point-in-time metrics are not shown because ${reason(p)}.`].filter(Boolean).join(" ")
+  }
   if (inProgress) {
     if (c && p) return "今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。"
     return c ? "今日のデータは集計の途中のため、期間の合計と率は、比較期間との増減を示しません。" : "今日のデータは集計の途中のため、時点の指標は、比較期間との増減を示しません。"

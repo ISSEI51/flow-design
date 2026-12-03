@@ -240,7 +240,7 @@ export function SettingsShellLayout(context: ReferenceLayoutContext & { locale?:
   const { children, destination: shown, pageKey } = context
   if (shown && referenceRoutes[shown.route].shell === "minimal") return <>{children}</>
   return (
-    <AppShell>
+    <AppShell skipLinkLabel={context.locale === "en" ? "Skip to main content" : undefined}>
       {context.session && context.scope ? <SettingsSidebar {...context} locale={context.locale} /> : null}
       <AppShellBody>
         <AppShellHeader>
