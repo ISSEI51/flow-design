@@ -143,7 +143,11 @@
     "gallery": {
       "previewId": "reference-app",
       "category": "flow-business",
-      "patternSources": []
+      "patternSources": [],
+      "note": {
+        "ja": "20種類の画面を1つの模擬バックエンドでつなぎます。顧客の登録と編集がダッシュボード、分析、通知に反映される流れを確かめられます。",
+        "en": "One simulated backend connects all 20 pages. Create or edit a customer and see the change flow through dashboards, analysis, and notifications."
+      }
     },
     "ja": {
       "title": "Flow Business | Gallery | Flow Design",
@@ -183,7 +187,11 @@
       "patternSources": [
         "docs/web/patterns/dashboard-layout.md",
         "docs/web/patterns/data-analysis.md"
-      ]
+      ],
+      "note": {
+        "ja": "事業の状況、推移、増減の要因を経営判断の順に示します。",
+        "en": "Business status, trends, and the reasons behind changes follow the order of a strategic decision."
+      }
     },
     "ja": {
       "title": "戦略ダッシュボード | Gallery | Flow Design",
@@ -223,7 +231,11 @@
       "patternSources": [
         "docs/web/patterns/dashboard-layout.md",
         "docs/web/patterns/data-analysis.md"
-      ]
+      ],
+      "note": {
+        "ja": "処理状況から対応が必要な項目を見つけ、対象の仕事へ進めます。",
+        "en": "Review work in progress, identify what needs attention, and open the relevant task."
+      }
     },
     "ja": {
       "title": "業務ダッシュボード | Gallery | Flow Design",
@@ -264,7 +276,11 @@
         "docs/web/patterns/data-browsing.md",
         "docs/web/patterns/list-and-detail.md",
         "docs/web/patterns/create-and-edit.md"
-      ]
+      ],
+      "note": {
+        "ja": "検索と絞り込みで顧客を特定し、簡易詳細で確かめてから操作します。",
+        "en": "Find a customer with search and filters, inspect a concise summary, then act on one or many records."
+      }
     },
     "ja": {
       "title": "データ一覧 | Gallery | Flow Design",
@@ -305,7 +321,11 @@
         "docs/web/patterns/data-browsing.md",
         "docs/web/patterns/list-and-detail.md",
         "docs/web/patterns/create-and-edit.md"
-      ]
+      ],
+      "note": {
+        "ja": "名前、状態、基本情報、契約、履歴の順に1件の顧客を確認します。",
+        "en": "Inspect one customer in order: identity, status, core details, contracts, and history."
+      }
     },
     "ja": {
       "title": "レコード詳細 | Gallery | Flow Design",
@@ -346,7 +366,11 @@
         "docs/web/patterns/data-browsing.md",
         "docs/web/patterns/list-and-detail.md",
         "docs/web/patterns/create-and-edit.md"
-      ]
+      ],
+      "note": {
+        "ja": "最小限の必須情報から登録を始め、完了後は作成した顧客の詳細へ移ります。",
+        "en": "Begin with only the required information, then move directly to the created customer's detail."
+      }
     },
     "ja": {
       "title": "レコード登録 | Gallery | Flow Design",
@@ -387,7 +411,11 @@
         "docs/web/patterns/data-browsing.md",
         "docs/web/patterns/list-and-detail.md",
         "docs/web/patterns/create-and-edit.md"
-      ]
+      ],
+      "note": {
+        "ja": "保存済みの値を基準に編集し、ほかの人の変更を上書きせずに保存します。",
+        "en": "Edit against saved values and resolve concurrent changes without silently overwriting another person's work."
+      }
     },
     "ja": {
       "title": "レコード編集 | Gallery | Flow Design",
@@ -426,7 +454,11 @@
       "category": "analytics",
       "patternSources": [
         "docs/web/patterns/data-analysis.md"
-      ]
+      ],
+      "note": {
+        "ja": "主要な指標から推移、内訳、明細へ進み、分析の根拠を確かめます。",
+        "en": "Move from key metrics to trends, breakdowns, and records to verify the reason behind a result."
+      }
     },
     "ja": {
       "title": "分析の概要 | Gallery | Flow Design",
@@ -465,7 +497,11 @@
       "category": "analytics",
       "patternSources": [
         "docs/web/patterns/data-analysis.md"
-      ]
+      ],
+      "note": {
+        "ja": "比較する2期間を明示し、主要な差から時系列と分類別の差へ進みます。",
+        "en": "Show the exact two periods first, then move from the headline difference to trends and category breakdowns."
+      }
     },
     "ja": {
       "title": "比較レポート | Gallery | Flow Design",
@@ -504,7 +540,11 @@
       "category": "analytics",
       "patternSources": [
         "docs/web/patterns/data-analysis.md"
-      ]
+      ],
+      "note": {
+        "ja": "選んだ指標と条件の明細を確認し、対象の顧客へ進みます。",
+        "en": "Inspect the records behind a selected metric and condition, then open the relevant customer."
+      }
     },
     "ja": {
       "title": "内訳の詳細 | Gallery | Flow Design",
@@ -545,7 +585,11 @@
         "docs/web/patterns/multi-step-workflow.md",
         "docs/web/patterns/import-and-export.md",
         "docs/web/patterns/unsaved-changes.md"
-      ]
+      ],
+      "note": {
+        "ja": "顧客の選択、契約内容、確認、登録の順に進めます。",
+        "en": "Select a customer, enter contract terms, review them, and register the contract in a clear sequence."
+      }
     },
     "ja": {
       "title": "段階的な登録 | Gallery | Flow Design",
@@ -586,7 +630,11 @@
         "docs/web/patterns/multi-step-workflow.md",
         "docs/web/patterns/import-and-export.md",
         "docs/web/patterns/unsaved-changes.md"
-      ]
+      ],
+      "note": {
+        "ja": "ファイル、項目の対応、検証、確認、結果を段階ごとに示します。",
+        "en": "Move through file selection, field mapping, validation, confirmation, and results one step at a time."
+      }
     },
     "ja": {
       "title": "データの取り込み | Gallery | Flow Design",
@@ -625,7 +673,11 @@
       "category": "settings",
       "patternSources": [
         "docs/web/patterns/settings.md"
-      ]
+      ],
+      "note": {
+        "ja": "本人の氏名、表示、パスワードを変更する操作を保存単位ごとに分けます。",
+        "en": "Keep personal name, display, and password changes in clear save units."
+      }
     },
     "ja": {
       "title": "プロフィール設定 | Gallery | Flow Design",
@@ -664,7 +716,11 @@
       "category": "settings",
       "patternSources": [
         "docs/web/patterns/settings.md"
-      ]
+      ],
+      "note": {
+        "ja": "設定が組織の全メンバーに適用されることを確認しながら変更します。",
+        "en": "Make changes while showing that the settings apply to every member of the selected organization."
+      }
     },
     "ja": {
       "title": "組織の設定 | Gallery | Flow Design",
@@ -703,7 +759,11 @@
       "category": "settings",
       "patternSources": [
         "docs/web/patterns/settings.md"
-      ]
+      ],
+      "note": {
+        "ja": "通知のチャネルと組織の標準・固定設定を確かめて選びます。",
+        "en": "Choose notification channels with the organization's defaults and enforced settings visible."
+      }
     },
     "ja": {
       "title": "通知の設定 | Gallery | Flow Design",
@@ -743,7 +803,11 @@
       "patternSources": [
         "docs/web/patterns/authentication.md",
         "docs/web/patterns/onboarding.md"
-      ]
+      ],
+      "note": {
+        "ja": "メールアドレスとパスワードから始め、必要な場合だけ多要素認証を示します。",
+        "en": "Start with email and password, then show multi-factor verification only when it is required."
+      }
     },
     "ja": {
       "title": "ログイン | Gallery | Flow Design",
@@ -783,7 +847,11 @@
       "patternSources": [
         "docs/web/patterns/authentication.md",
         "docs/web/patterns/onboarding.md"
-      ]
+      ],
+      "note": {
+        "ja": "通常の登録と招待からの参加を同じ画面で扱い、メール確認の状態を示します。",
+        "en": "Support both new accounts and invitations, with email verification as a visible state of the same flow."
+      }
     },
     "ja": {
       "title": "アカウント登録 | Gallery | Flow Design",
@@ -823,7 +891,11 @@
       "patternSources": [
         "docs/web/patterns/authentication.md",
         "docs/web/patterns/onboarding.md"
-      ]
+      ],
+      "note": {
+        "ja": "申請、確認コード、新しいパスワードの順に復旧を進めます。",
+        "en": "Move through a recovery request, verification code, and new password in order."
+      }
     },
     "ja": {
       "title": "アカウントの復旧 | Gallery | Flow Design",
@@ -863,7 +935,11 @@
       "patternSources": [
         "docs/web/patterns/authentication.md",
         "docs/web/patterns/onboarding.md"
-      ]
+      ],
+      "note": {
+        "ja": "最初の組織を作成したら利用画面へ進み、Getting Started の項目につなぎます。",
+        "en": "Create the first organization, enter the application, and continue with the Getting Started checklist."
+      }
     },
     "ja": {
       "title": "初期設定 | Gallery | Flow Design",
@@ -902,7 +978,11 @@
       "category": "administration",
       "patternSources": [
         "docs/web/patterns/permission-states.md"
-      ]
+      ],
+      "note": {
+        "ja": "メンバーと招待を一覧にまとめ、招待やロール変更を対象の近くで行います。",
+        "en": "Review members and invitations together, with invitations and role changes beside the relevant person."
+      }
     },
     "ja": {
       "title": "メンバー管理 | Gallery | Flow Design",
@@ -941,7 +1021,11 @@
       "category": "administration",
       "patternSources": [
         "docs/web/patterns/permission-states.md"
-      ]
+      ],
+      "note": {
+        "ja": "ロールでできる操作を確かめてから、組織のロールを作成・変更します。",
+        "en": "Review the permissions a role grants before creating or changing an organization role."
+      }
     },
     "ja": {
       "title": "ロール管理 | Gallery | Flow Design",

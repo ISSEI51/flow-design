@@ -17,6 +17,7 @@ for (const group of ["app", "dashboard", "data-management", "analytics", "workfl
 for (const item of galleryPages) {
   assert.ok(catalogIds.has(item.gallery.previewId), `Missing existing preview: ${item.gallery.previewId}`)
   assert.ok(item.path.startsWith("gallery/"), `Gallery route outside gallery: ${item.path}`)
+  assert.ok(item.gallery.note?.ja && item.gallery.note?.en, `Missing localized design note: ${item.id}`)
   assert.ok(item.gallery.patternSources.every((source) => source.startsWith("docs/web/patterns/") && source.endsWith(".md")))
   for (const source of item.gallery.patternSources) await access(source)
   await access(resolve(dist, "gallery-images", `${item.gallery.previewId}.jpg`))

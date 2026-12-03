@@ -1,6 +1,6 @@
 export function galleryStatic(page, locale, pages, base, url, escape) {
   const galleryPages = pages.filter((candidate) => candidate.gallery)
   if (page.id === "gallery") return `<section class="gallery-static"><h2>${locale === "ja" ? "Flow Business と20の画面" : "Flow Business and 20 pages"}</h2><ul>${galleryPages.map((item) => `<li><a href="${url(locale, item)}"><img src="${base}gallery-images/${escape(item.gallery.previewId)}.jpg" alt="" loading="lazy">${escape(item[locale].heading)}</a></li>`).join("")}</ul></section>`
-  if (page.gallery) return `<section class="gallery-static"><img src="${base}gallery-images/${escape(page.gallery.previewId)}.jpg" alt="${escape(page[locale].heading)}"><p><a href="${url(locale, pages.find((candidate) => candidate.id === "gallery"))}">${locale === "ja" ? "Galleryに戻る" : "Back to Gallery"}</a></p></section>`
+  if (page.gallery) return `<section class="gallery-static"><img src="${base}gallery-images/${escape(page.gallery.previewId)}.jpg" alt="${escape(page[locale].heading)}"><h2>${locale === "ja" ? "設計の要点" : "Design notes"}</h2><p>${escape(page.gallery.note[locale])}</p><p><a href="${url(locale, pages.find((candidate) => candidate.id === "gallery"))}">${locale === "ja" ? "Galleryに戻る" : "Back to Gallery"}</a></p></section>`
   return ""
 }
