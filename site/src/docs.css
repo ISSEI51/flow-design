@@ -30,6 +30,7 @@
 .docs-topics li{break-inside:avoid;padding:.25rem 0}
 .docs-related{list-style:none;padding:0;margin:0}
 .docs-api-sources ul{list-style:none;padding:0;margin:0 0 1.5rem}.docs-api-sources li{padding:.35rem 0;overflow-wrap:anywhere}.docs-api-sources code{font-size:.82rem}
+.docs-symbols{display:flex;flex-wrap:wrap;gap:.3rem 1rem}.docs-props{max-width:100%;overflow-x:auto}.docs-props table{border-collapse:collapse;min-width:100%;font-size:.82rem;text-align:left}.docs-props th,.docs-props td{border-bottom:1px solid var(--border);padding:.65rem;vertical-align:top}.docs-props th{font-weight:600}.docs-props td code{white-space:pre-wrap;overflow-wrap:anywhere}
 .docs-aside{position:sticky;top:2rem;align-self:start;display:flex;flex-direction:column;gap:.75rem;padding:3rem 0;font-size:.82rem;color:var(--muted-foreground)}
 .docs-aside p{font-weight:700;color:var(--foreground)}
 .docs-aside a:hover{color:var(--foreground)}

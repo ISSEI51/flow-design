@@ -48,19 +48,22 @@ function SourceSections({ source, locale }: { source: string; locale: Locale }) 
   </section>
 }
 
-function ApiSources({ source, locale }: { source: string; locale: Locale }) {
-  const [files, setFiles] = useState<string[]>([])
+type ApiRecord = { files: string[]; symbols: { name: string; kind: string; file: string }[]; props: { name: string; signature: string; file: string }[] }
+function ApiSources({ page, locale }: { page: SitePage; locale: Locale }) {
+  const [api, setApi] = useState<ApiRecord | null>(null)
   useEffect(() => {
-    const load = sourceModules[`../../${source}`]
     let active = true
-    if (load) load().then((value) => {
-      const paths = [...new Set([...String(value).matchAll(/registry\/(?:components|patterns|pages)\/[a-z0-9./-]+\.tsx?/g)].map((match) => match[0]))].slice(0, 6)
-      if (active) setFiles(paths)
-    }).catch(() => { if (active) setFiles([]) })
+    fetch(`${import.meta.env.BASE_URL}docs-api/${page.id}.json`).then((response) => {
+      if (!response.ok) throw new Error("API index unavailable")
+      return response.json() as Promise<ApiRecord>
+    }).then((value) => { if (active) setApi(value) }).catch(() => { if (active) setApi(null) })
     return () => { active = false }
-  }, [source])
-  if (!files.length) return null
-  return <div className="docs-api-sources"><h3>{locale === "ja" ? "実装ファイル" : "Implementation and exported types"}</h3><ul>{files.map((file) => <li key={file}><a href={`${repo}${file}`} target="_blank" rel="noreferrer"><code>{file}</code> ↗</a></li>)}</ul></div>
+  }, [page.id])
+  if (!api) return null
+  return <div className="docs-api-sources"><h3>{locale === "ja" ? "実装ファイル" : "Implementation files"}</h3><ul>{api.files.map((file) => <li key={file}><a href={`${repo}${file}`} target="_blank" rel="noreferrer"><code>{file}</code> ↗</a></li>)}</ul>
+    {api.symbols.length > 0 && <><h3>{locale === "ja" ? "公開シンボル" : "Exported symbols"}</h3><ul className="docs-symbols">{api.symbols.map((symbol) => <li key={`${symbol.file}:${symbol.name}`}><code>{symbol.name}</code></li>)}</ul></>}
+    {api.props.length > 0 && <><h3>{locale === "ja" ? "ソースで宣言された Props" : "Props declared in source"}</h3><p>{locale === "ja" ? "継承した Props と union の条件は実装ファイルの型定義で確認してください。" : "Check the complete source type for inherited props and union alternatives."}</p><div className="docs-props"><table><thead><tr><th scope="col">Prop</th><th scope="col">{locale === "ja" ? "宣言" : "Declaration"}</th></tr></thead><tbody>{api.props.map((prop, index) => <tr key={`${prop.file}:${prop.name}:${index}`}><th scope="row"><code>{prop.name}</code></th><td><code>{prop.signature}</code></td></tr>)}</tbody></table></div></>}
+  </div>
 }
 
 function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
@@ -111,7 +114,7 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
       <Preview page={page} locale={locale} theme={theme}/>
       <Installation page={page} locale={locale}/>
       <SourceSections source={page.source} locale={locale}/>
-      <section className="docs-section" aria-labelledby="docs-api"><h2 id="docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</h2><p>{page.docs?.layer === "page" ? (locale === "ja" ? "Page は型付きのデータ、コールバック、状態を受け取ります。認証、API、ルーターは製品側の責務です。" : "Pages receive typed data, callbacks, and state. Authentication, APIs, and routing belong to the product.") : (locale === "ja" ? "公開 props と型は Registry のソースで確認してください。" : "Use the Registry source as the authority for public props and types.")}</p><ApiSources source={page.source} locale={locale}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "API と利用条件の資料 ↗" : "API and usage specification (Japanese) ↗"}</a></section>
+      <section className="docs-section" aria-labelledby="docs-api"><h2 id="docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</h2><p>{page.docs?.layer === "page" ? (locale === "ja" ? "Page は型付きのデータ、コールバック、状態を受け取ります。認証、API、ルーターは製品側の責務です。" : "Pages receive typed data, callbacks, and state. Authentication, APIs, and routing belong to the product.") : (locale === "ja" ? "公開 props と型は Registry のソースで確認してください。" : "Use the Registry source as the authority for public props and types.")}</p><ApiSources page={page} locale={locale}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "API と利用条件の資料 ↗" : "API and usage specification (Japanese) ↗"}</a></section>
       <section className="docs-section" aria-labelledby="docs-related"><h2 id="docs-related">Related</h2><ul className="docs-related">{related.map((candidate) => <li key={candidate.id}><a href={pageUrl(locale, candidate.id)}>{candidate[locale].heading} <span aria-hidden="true">↗</span></a></li>)}</ul></section>
     </div><aside className="docs-aside"><p>{locale === "ja" ? "このページ" : "On this page"}</p><a href="#docs-overview">{locale === "ja" ? "利用判断" : "When to use"}</a>{page.docs?.previewId && <a href="#docs-preview">Preview</a>}<a href="#docs-installation">Installation</a><a href="#docs-specification">{locale === "ja" ? "設計仕様" : "Specification"}</a><a href="#docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</a><a href="#docs-related">Related</a></aside></div>
   </article>

@@ -7,7 +7,7 @@ const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
 const root = fileURLToPath(new URL("../../", import.meta.url))
 
 test("Docs inventory and preview keys match established source catalogs", async () => {
-  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { source: string; docs?: { layer: string; previewId: string }; ja: { usage?: string }; en: { usage?: string } }[]
+  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { id: string; source: string; docs?: { layer: string; previewId: string }; ja: { usage?: string }; en: { usage?: string } }[]
   const read = (path: string) => readFile(resolve(root, path), "utf8")
   const components = [...(await read("docs/web/components/README.md")).matchAll(/^\| [^|]+ \| \[([\w-]+)\.md\]/gm)].map((match) => `docs/web/components/${match[1]}.md`)
   const patternTable = (await read("docs/web/patterns/integration-review.md")).split("### Patterns（27 種類）", 2)[1].split("## 3.", 1)[0]
@@ -32,6 +32,8 @@ test("Docs inventory and preview keys match established source catalogs", async 
     const files = [...new Set([...source.matchAll(/registry\/(?:components|patterns|pages)\/[a-z0-9./-]+\.tsx?/g)].map((match) => match[0]))]
     expect(files.length, `${page.source}: API source`).toBeGreaterThan(0)
     for (const file of files) await access(resolve(root, file))
+    const api = JSON.parse(await readFile(resolve(root, "site/dist/docs-api", `${page.id}.json`), "utf8")) as { files: string[] }
+    expect(api.files, `${page.source}: generated API links`).toEqual(files)
   }
 })
 
@@ -51,6 +53,8 @@ test("Docs index exposes every established item and localized routes", async ({ 
   await expect(page).toHaveURL(/\/en\/docs\/components\/button\/$/)
   await expect(page.getByRole("heading", { name: "Installation" })).toBeVisible()
   await expect(page.getByRole("link", { name: /registry\/components\/ui\/button\.tsx/ })).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design/blob/main/registry/components/ui/button.tsx")
+  await expect(page.getByRole("heading", { name: "Exported symbols" })).toBeVisible()
+  await expect(page.getByRole("row", { name: /loading loading\?: boolean/ })).toBeVisible()
   await expect(page.getByText("The CLI installation command appears after Registry validation for this item.")).toBeVisible()
   await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
   await expect(page).toHaveURL(/\/ja\/docs\/components\/button\/$/)
