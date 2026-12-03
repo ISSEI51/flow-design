@@ -263,7 +263,8 @@ const activitySummary = (summary: string, locale: "ja" | "en") => {
   const price = (value: string) => activityValue(value, locale)
   let match: RegExpExecArray | null
   if ((match = /^(.+)（月額 ([\d,]+円)(?:、(.+))?）の契約を登録$/.exec(summary))) {
-    return `Registered a ${label(match[1])} contract with a monthly fee of ${price(match[2])}${match[3] ? ` and a ${label(match[3])} term` : ""}.`
+    const plan = label(match[1])
+    return `Registered ${/^[AEIOU]/i.test(plan) ? "an" : "a"} ${plan} contract with a monthly fee of ${price(match[2])}${match[3] ? ` and a ${label(match[3])} term` : ""}.`
   }
   if ((match = /^プランを(.+)から(.+)に変更$/.exec(summary))) return `Changed the plan from ${label(match[1])} to ${label(match[2])}.`
   if ((match = /^月額を ([\d,]+円) から ([\d,]+円) に変更$/.exec(summary))) return `Changed the monthly fee from ${price(match[1])} to ${price(match[2])}.`
