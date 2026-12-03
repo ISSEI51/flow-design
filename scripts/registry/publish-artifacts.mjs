@@ -1,0 +1,53 @@
+/** Copy approved immutable releases into a static site artifact. Never includes the candidate. */
+import { readFile, mkdir, writeFile, rm } from "node:fs/promises"
+import { resolve, join } from "node:path"
+import { createHash } from "node:crypto"
+import { fileURLToPath } from "node:url"
+import { validateReleaseNotes } from "./release-notes.mjs"
+
+const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
+const output = process.argv[2]
+if (!output) throw new Error("Usage: node scripts/registry/publish-artifacts.mjs <site-dist-root>")
+const target = join(resolve(output), "r")
+const manifest = JSON.parse(await readFile(join(root, "registry/releases/manifest.json"), "utf8"))
+if (manifest.latest !== null && manifest.versions[manifest.latest]?.status !== "released") throw new Error("latest does not refer to a released archive")
+if (manifest.latest && !/^\d+\.\d+\.\d+$/.test(manifest.cli ?? "")) throw new Error("latest requires a CLI version verified during release review")
+const catalog = JSON.parse(await readFile(join(root, "registry/metadata/catalog.json"), "utf8"))
+const releaseBytes = new Map()
+const changelog = []
+for (const [version, record] of Object.entries(manifest.versions)) {
+  if (!/^v\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid release version ${version}`)
+  if (record.status === "candidate") continue
+  if (record.status !== "released") throw new Error(`${version}: unknown release status`)
+  validateReleaseNotes(record.release, new Set(catalog.items.map((item) => item.name)))
+  changelog.push({ version, ...record.release })
+  const files = new Map()
+  for (const [name, expectedHash] of Object.entries(record.files)) {
+    if (!/^[a-z0-9-]+\.json$/.test(name)) throw new Error(`Unsafe archive file ${name}`)
+    const bytes = await readFile(join(root, "registry/releases", version, name))
+    const hash = createHash("sha256").update(bytes).digest("hex")
+    if (hash !== expectedHash) throw new Error(`Archived release changed: ${version}/${name}`)
+    files.set(name, bytes)
+  }
+  if (files.size !== catalog.items.length + 1) throw new Error(`${version}: incomplete release archive`)
+  releaseBytes.set(version, files)
+}
+await rm(target, { recursive: true, force: true })
+await mkdir(target, { recursive: true })
+for (const [version, files] of releaseBytes) {
+  const directory = join(target, version)
+  await mkdir(directory, { recursive: true })
+  for (const [name, bytes] of files) await writeFile(join(directory, name), bytes)
+}
+if (manifest.latest) {
+  for (const [name, bytes] of releaseBytes.get(manifest.latest)) await writeFile(join(target, name), bytes)
+  const url = "https://issei51.github.io/flow-design/r"
+  for (const item of catalog.items) {
+    if (item.auxiliary) continue
+    item.install = { command: `npx shadcn@${manifest.cli} add @flow-design/${item.name}`, namespace: `${url}/{name}.json`, url: `${url}/${item.name}.json`, version: manifest.latest }
+  }
+}
+await writeFile(join(target, "catalog.json"), `${JSON.stringify(catalog, null, 2)}\n`)
+changelog.sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))
+await writeFile(join(target, "changelog.json"), `${JSON.stringify({ source: "registry/releases/manifest.json", releases: changelog }, null, 2)}\n`)
+console.log(`Copied ${releaseBytes.size} immutable versions; latest ${manifest.latest ?? "unset"}`)
