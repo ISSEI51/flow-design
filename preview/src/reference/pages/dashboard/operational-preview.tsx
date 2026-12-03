@@ -74,6 +74,17 @@ type JobNote = { state: JobView["state"]; text: string }
 
 const decisionLabel = (d: Decision, locale: "ja" | "en") => locale === "en" ? (d === "approved" ? "Approved" : "Rejected") : (d === "approved" ? "承認しました" : "却下しました")
 
+function englishJobTitle(title: string): string {
+  const month = (value: string) => new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2026, Number(value) - 1, 1)))
+  let match = /^顧客の取り込み（(.+)）$/.exec(title)
+  if (match) return `Customer import (${match[1]})`
+  match = /^(\d+) 月分の請求データの(再?)作成$/.exec(title)
+  if (match) return `${match[2] ? "Regenerate" : "Generate"} billing data for ${month(match[1])}`
+  match = /^(\d+) 月の月次レポートの作成$/.exec(title)
+  if (match) return `Generate monthly report for ${month(match[1])}`
+  return title
+}
+
 /** Reference Application（08）も、この画面をそのまま接続する */
 export function OperationalScreen({ params, backend, router, scope, session, locale = "ja" }: Ctx & { locale?: "ja" | "en" }) {
   const en = locale === "en"
@@ -498,7 +509,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
     const n = jobNotes[j.id]
     return {
       id: j.id,
-      name: j.title,
+      name: en ? englishJobTitle(j.title) : j.title,
       state,
       progress: j.total > 0 ? { done: j.done, total: j.total } : null,
       startedLabel: en ? `Started ${dateTime(j.createdAt, timeZone, locale)} · ${j.startedByName ?? "System"}` : `${dateTime(j.createdAt, timeZone)} 開始・${j.startedByName ?? "システム"}`,
@@ -510,7 +521,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
             : null,
       onCancel: canCancel(j) && !cancelling.includes(j.id) && !cancelRequested.includes(j.id) ? () => void cancelJob(j) : undefined,
       check: state === "unknown" ? { onCheck: () => void checkJob(j), checking: checkingJobs.includes(j.id) } : null,
-      link: j.kind === "import" ? { label: tr("取り込みの結果を確認", "View import results"), accessibleLabel: en ? `View ${j.title} results` : `${j.title}の結果を確認`, ...linkTo(destination("workflow.import", { jobId: j.id })) } : undefined,
+      link: j.kind === "import" ? { label: tr("取り込みの結果を確認", "View import results"), accessibleLabel: en ? `View ${englishJobTitle(j.title)} results` : `${j.title}の結果を確認`, ...linkTo(destination("workflow.import", { jobId: j.id })) } : undefined,
       // 要求の文は、示したときのジョブの状態のままの間だけ示す（状態が変わった後に、古い文を残さない）
       message: n && n.state === j.state ? n.text : null,
     }

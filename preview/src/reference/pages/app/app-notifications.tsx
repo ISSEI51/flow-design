@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Sheet, SheetBody, SheetContent } from "@/components/ui/sheet"
 import { NotificationCenter } from "@/patterns/notification-center"
@@ -142,6 +142,25 @@ const englishTargetLabels: typeof targetLabels = {
   role: "Role", application: "Operations", settings: "Settings",
 }
 
+/** The mock backend stores Japanese notification content; adapt only content already authorized for display. */
+function englishNotificationTitle(title: string): string {
+  let match = /^顧客の取り込みが一部失敗しました（成功 (\d+) 件、失敗 (\d+) 件）$/.exec(title)
+  if (match) return `Customer import partially failed (${match[1]} succeeded, ${match[2]} failed)`
+  match = /^顧客の取り込みが完了しました（(\d+) 件）$/.exec(title)
+  if (match) return `Customer import completed (${match[1]} records)`
+  match = /^(.*)の担当者に設定されました$/.exec(title)
+  if (match) return `You were assigned to ${match[1]}`
+  match = /^(.*)の契約が登録されました$/.exec(title)
+  if (match) return `A contract was registered for ${match[1]}`
+  match = /^(.*)の契約が解約されました$/.exec(title)
+  if (match) return `A contract was cancelled for ${match[1]}`
+  if (title === "あなたのロールが閲覧者に変更されました") return "Your role was changed to Viewer"
+  if (title === "取り込みの結果を CSV で書き出せるようになりました") return "Import results can now be exported as CSV"
+  match = /^(\d+) 月 (\d+) 日（.）(\d+):(\d+)〜(\d+):(\d+) にメンテナンスを行います$/.exec(title)
+  if (match) return `Maintenance is scheduled for ${match[1]}/${match[2]}, ${match[3]}:${match[4]}–${match[5]}:${match[6]}`
+  return title
+}
+
 /** ヘッダーのお知らせ（ボタンと、Sheet の通知センター） */
 export function AppNotifications({
   feed,
@@ -172,6 +191,11 @@ export function AppNotifications({
     feedRef.current = feed
   })
   const [notice, setNotice] = useState<string | null>(null)
+  const displayFeed = useMemo<AppFeed>(() => locale === "en" ? {
+    ...feed,
+    items: feed.items.map((item) => item.withheld ? item : { ...item, title: englishNotificationTitle(item.title) }),
+    pending: feed.pending.map((item) => item.withheld ? item : { ...item, title: englishNotificationTitle(item.title) }),
+  } : feed, [feed, locale])
 
   const onOpen = (item: AppNotification) => {
     setNotice(null)
@@ -203,7 +227,7 @@ export function AppNotifications({
       >
         <SheetBody className="pt-[max(1.5rem,env(safe-area-inset-top))] [&_[data-slot=notification-center-header]]:pr-12">
           <NotificationCenter
-            feed={feed}
+            feed={displayFeed}
             locale={locale}
             headingId={headingId}
             scopeLabel={workspaceName}

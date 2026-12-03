@@ -109,6 +109,7 @@ test("English Flow Business localizes operations and notification controls", asy
   await frame.getByTestId("app-notifications-trigger").click()
   await expect(frame.getByRole("heading", { name: "Notifications" })).toBeVisible()
   await expect(frame.getByRole("button", { name: "Unread", exact: true })).toBeVisible()
+  await expect(frame.getByText("Import results can now be exported as CSV")).toBeVisible()
   await expect(frame.getByTestId("app-notifications-settings")).toHaveText("Notification settings")
 })
 
