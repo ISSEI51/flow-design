@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 
 import { Compare, Row, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
+import { landscapeAvatarSource, portraitAvatarSource } from "./demo-avatar-assets"
 
 const sizes = [
   ["xs", "24px"],
@@ -15,7 +16,7 @@ const sizes = [
 ] as const
 
 export function AvatarPage() {
-  const [src, setSrc] = useState("/avatars/landscape.png")
+  const [src, setSrc] = useState(landscapeAvatarSource)
   return (
     <article>
       <PageHeader name="Avatar" lead="人物や組織を識別する。円形だけを使う。画像、頭文字、アイコンの順に表示する。" />
@@ -24,7 +25,7 @@ export function AvatarPage() {
         {sizes.map(([size, px]) => (
           <Row key={size} label={px} note={`size="${size}"`}>
             <Avatar data-testid={`avatar-${size}`} size={size}>
-              <AvatarImage src="/avatars/landscape.png" />
+              <AvatarImage src={landscapeAvatarSource} />
               <AvatarFallback>山</AvatarFallback>
             </Avatar>
             <Avatar data-testid={`avatar-initial-${size}`} size={size}>
@@ -40,11 +41,11 @@ export function AvatarPage() {
       <Section title="表示の順番" lead="画像がない場合と、画像の取得に失敗した場合は、頭文字かアイコンを表示する。">
         <Row label="画像" note="縦横比が違っても円に切り抜く">
           <Avatar data-testid="avatar-landscape">
-            <AvatarImage src="/avatars/landscape.png" />
+            <AvatarImage src={landscapeAvatarSource} />
             <AvatarFallback>横</AvatarFallback>
           </Avatar>
           <Avatar data-testid="avatar-portrait">
-            <AvatarImage src="/avatars/portrait.png" />
+            <AvatarImage src={portraitAvatarSource} />
             <AvatarFallback>縦</AvatarFallback>
           </Avatar>
         </Row>
@@ -57,9 +58,9 @@ export function AvatarPage() {
             data-testid="avatar-break"
             variant="secondary"
             size="sm"
-            onClick={() => setSrc(src.includes("missing") ? "/avatars/landscape.png" : "/avatars/missing.png")}
+            onClick={() => setSrc(src?.includes("missing") ? landscapeAvatarSource : "/avatars/missing.png")}
           >
-            {src.includes("missing") ? "画像を戻す" : "画像の取得を失敗させる"}
+            {src?.includes("missing") ? "画像を戻す" : "画像の取得を失敗させる"}
           </Button>
         </Row>
         <Row label="頭文字" note="日本語は先頭の 1 文字、英語は姓名の頭文字。法人格は除く">
@@ -86,7 +87,7 @@ export function AvatarPage() {
         <Row label="名前と並べる">
           <span className="flex items-center gap-3 text-ui" data-testid="avatar-with-name">
             <Avatar>
-              <AvatarImage src="/avatars/portrait.png" />
+              <AvatarImage src={portraitAvatarSource} />
               <AvatarFallback>佐</AvatarFallback>
             </Avatar>
             佐藤 健
@@ -94,13 +95,13 @@ export function AvatarPage() {
         </Row>
         <Row label="単独" note='label="佐藤 健"'>
           <Avatar data-testid="avatar-labelled" label="佐藤 健">
-            <AvatarImage src="/avatars/portrait.png" />
+            <AvatarImage src={portraitAvatarSource} />
             <AvatarFallback>佐</AvatarFallback>
           </Avatar>
         </Row>
         <Row label="画像の alt" note="label がなければ alt を名前にする（shadcn/ui と同じ）">
           <Avatar data-testid="avatar-alt">
-            <AvatarImage src="/avatars/portrait.png" alt="佐藤 健" />
+            <AvatarImage src={portraitAvatarSource} alt="佐藤 健" />
             <AvatarFallback>佐</AvatarFallback>
           </Avatar>
         </Row>
@@ -113,7 +114,7 @@ export function AvatarPage() {
         <Row label="ボタンの中" note="名前はボタンの aria-label に付け、Avatar は装飾にする">
           <Button data-testid="avatar-in-button" size="icon" variant="ghost" aria-label="佐藤 健のプロフィールを開く">
             <Avatar size="sm">
-              <AvatarImage src="/avatars/portrait.png" />
+              <AvatarImage src={portraitAvatarSource} />
               <AvatarFallback>佐</AvatarFallback>
             </Avatar>
           </Button>
@@ -131,7 +132,7 @@ export function AvatarPage() {
               <AvatarFallback>{getInitials("山田 花子")}</AvatarFallback>
             </Avatar>
             <Avatar size="sm">
-              <AvatarImage src="/avatars/portrait.png" />
+              <AvatarImage src={portraitAvatarSource} />
               <AvatarFallback>佐</AvatarFallback>
             </Avatar>
             <Avatar size="sm">

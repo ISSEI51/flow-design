@@ -3,6 +3,19 @@ import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
 import { createCustomerFromList, editCustomerFromDetail } from "./preview-form-routes"
 
+test("DataTable sort announcement follows locale changes in the same mounted table", async ({ page }) => {
+  await page.goto("tests/preview-harness.html")
+  await expect.poll(() => page.evaluate(() => !!window.__mountDataTableLocale)).toBe(true)
+  await page.evaluate(() => (window as any).__mountDataTableLocale("ja"))
+  const table = page.locator("#data-table-locale-test")
+  await table.getByRole("button", { name: "Name" }).click()
+  await expect(table.locator('[data-slot="data-table-announcement"]')).toHaveText("Nameで昇順に並べ替えました")
+  await page.evaluate(() => (window as any).__mountDataTableLocale("en"))
+  await expect(table.locator('[data-slot="data-table-announcement"]')).toHaveText("Name sorted ascending")
+  await page.evaluate(() => (window as any).__mountDataTableLocale("ja"))
+  await expect(table.locator('[data-slot="data-table-announcement"]')).toHaveText("Nameで昇順に並べ替えました")
+})
+
 test("development embed shows an accessible error for an unregistered route", async ({ page }) => {
   await page.goto("preview-embed/?id=unknown&locale=en&theme=light")
   await expect(page.getByRole("alert")).toHaveText("Preview unavailable")

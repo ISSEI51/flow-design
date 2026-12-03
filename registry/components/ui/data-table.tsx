@@ -238,7 +238,9 @@ function DataTable<TData extends RowData>({
     filtered ?? (Boolean(table.atoms.globalFilter.get()) || table.atoms.columnFilters.get().length > 0)
 
   // 並べ替えの結果を読み上げる。aria-sort の変化は、支援技術によっては読み上げられない。
-  const [announcement, setAnnouncement] = React.useState("")
+  // Store the sort event, not its translated text. A locale change can replace
+  // announcementLabels while this table remains mounted and sorting is unchanged.
+  const [announcedSorting, setAnnouncedSorting] = React.useState<{ columnId: string | null; direction: false | "asc" | "desc" } | null>(null)
   const sortKey = JSON.stringify(sorting)
   // 前回に読み上げの判断をした並べ替え。最初の表示と、同じ並べ替えのままの effect の再実行（StrictMode の開発の描画は
   // effect を 2 回実行する）では読み上げない。「最初の 1 回だけ飛ばす」印にすると、2 回目の実行で「並べ替えを解除しました」が入る
@@ -247,7 +249,7 @@ function DataTable<TData extends RowData>({
     if (announcedSort.current === sortKey) return
     announcedSort.current = sortKey
     const s = sorting[0]
-    setAnnouncement(sortAnnouncement(s ? table.getColumn(s.id) : undefined, s ? (s.desc ? "desc" : "asc") : false, announcementLabels))
+    setAnnouncedSorting({ columnId: s?.id ?? null, direction: s ? (s.desc ? "desc" : "asc") : false })
   }, [sortKey])
 
   const openRow = React.useCallback((row: unknown) => onRowOpen?.(row as DataTableRow<TData>), [onRowOpen])
@@ -359,7 +361,7 @@ function DataTable<TData extends RowData>({
   return (
     <DataTableContext.Provider value={context}>
       <p role="status" className="sr-only" data-slot="data-table-announcement">
-        {status === "loading" ? announcementLabels?.loading ?? "読み込み中" : status === "refreshing" ? announcementLabels?.refreshing ?? "更新中" : announcement}
+        {status === "loading" ? announcementLabels?.loading ?? "読み込み中" : status === "refreshing" ? announcementLabels?.refreshing ?? "更新中" : announcedSorting ? sortAnnouncement(announcedSorting.columnId ? table.getColumn(announcedSorting.columnId) : undefined, announcedSorting.direction, announcementLabels) : ""}
       </p>
       <Table
         data-slot="data-table"
