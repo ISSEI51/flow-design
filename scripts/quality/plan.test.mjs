@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import test from "node:test"
 import { classify } from "./plan.mjs"
 
@@ -61,4 +64,35 @@ test("verification rules and token safety changes require full verification", ()
     "scripts/tokens/check-contrast.mjs",
     "scripts/tokens/verify-theme.mjs",
   ]) assert.equal(actual(path).full, true, path)
+  assert.equal(classify(["scripts/new-shared-check.mjs"]).full, true)
+})
+
+test("Git rename and deletion classification keeps the original path", () => {
+  function change(oldPath, newPath) {
+    const directory = mkdtempSync(join(tmpdir(), "flow-quality-plan-"))
+    const git = (...args) => execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim()
+    try {
+      git("init", "-q")
+      mkdirSync(join(directory, dirname(oldPath)), { recursive: true })
+      writeFileSync(join(directory, oldPath), "unchanged content\n")
+      git("add", ".")
+      git("-c", "user.name=Quality Test", "-c", "user.email=quality@example.test", "commit", "-qm", "base")
+      const base = git("rev-parse", "HEAD")
+      if (newPath) {
+        mkdirSync(join(directory, dirname(newPath)), { recursive: true })
+        git("mv", oldPath, newPath)
+      } else git("rm", oldPath)
+      git("-c", "user.name=Quality Test", "-c", "user.email=quality@example.test", "commit", "-qm", "change")
+      return JSON.parse(execFileSync(process.execPath, [new URL("./plan.mjs", import.meta.url).pathname, base, "HEAD"], { cwd: directory, encoding: "utf8" }))
+    } finally { rmSync(directory, { recursive: true, force: true }) }
+  }
+  const sharedToNarrow = change("preview/src/app.tsx", "preview/src/pages/advanced/app.tsx")
+  assert.deepEqual(new Set(sharedToNarrow.files), new Set(["preview/src/app.tsx", "preview/src/pages/advanced/app.tsx"]))
+  assert.equal(sharedToNarrow.full, true)
+  const narrowToShared = change("preview/src/pages/advanced/app.tsx", "preview/src/app.tsx")
+  assert.equal(narrowToShared.full, true)
+  assert.equal(change("preview/src/app.tsx", null).full, true)
+  const narrowToNarrow = change("preview/src/pages/advanced/first.tsx", "preview/src/pages/advanced/second.tsx")
+  assert.equal(narrowToNarrow.full, false)
+  assert.equal(narrowToNarrow.preview, true)
 })
