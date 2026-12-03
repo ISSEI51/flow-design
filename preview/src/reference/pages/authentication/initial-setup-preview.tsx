@@ -27,13 +27,13 @@ type Restore =
   /** 結果が不明な作成を、照会できなかった（入力を表示せず、照会をやり直す）。retrying：照会をやり直している */
   | { kind: "unresolved"; retrying: boolean }
 
-export function InitialSetupScreen({ backend, router, session, replacedFrom, handoff }: ReferencePageContext<"auth.initial-setup"> & { handoff: AuthHandoff }) {
+export function InitialSetupScreen({ backend, router, session, replacedFrom, handoff, locale = "ja" }: ReferencePageContext<"auth.initial-setup"> & { handoff: AuthHandoff; locale?: "ja" | "en" }) {
   // 枠は、ログインしていない利用者には、ログインの画面を表示する。この画面は、セッションがある場合だけ描画される
   if (!session) return null
-  return <SetupScreen backend={backend} router={router} session={session} replacedFrom={replacedFrom} handoff={handoff} />
+  return <SetupScreen backend={backend} router={router} session={session} replacedFrom={replacedFrom} handoff={handoff} locale={locale} />
 }
 
-function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<ReferencePageContext<"auth.initial-setup">, "backend" | "router" | "replacedFrom"> & { session: SessionInfo; handoff: AuthHandoff }) {
+function SetupScreen({ backend, router, session, replacedFrom, handoff, locale }: Pick<ReferencePageContext<"auth.initial-setup">, "backend" | "router" | "replacedFrom"> & { session: SessionInfo; handoff: AuthHandoff; locale: "ja" | "en" }) {
   const userId = session.userId
   // この画面で作成を始めた（作成の後に、所属のある利用者になっても、作成の操作の表示を続ける）
   const [startedHere, setStartedHere] = useState(false)
@@ -256,6 +256,7 @@ function SetupScreen({ backend, router, session, replacedFrom, handoff }: Pick<R
 
   return (
     <InitialSetupPage
+      locale={locale}
       logo={<ProductLogo />}
       account={{ name: session.name, email: session.email }}
       onSignOut={signOut}

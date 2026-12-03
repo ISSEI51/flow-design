@@ -19,10 +19,14 @@ const DEFAULT_SIZE = 25
 const PAGE_SIZES = [25, 50, 100] as const
 
 /** 個別のプレビューが接続する route */
-export const administrationRoutes: ReferenceRouteRenderers = {
-  "admin.members": (context) => context.scope && <MembersScreen {...context} scope={context.scope} />,
-  "admin.roles": (context) => context.scope && <RolesScreen {...context} scope={context.scope} />,
+export function createAdministrationRoutes(locale: "ja" | "en" = "ja"): ReferenceRouteRenderers {
+  return {
+    "admin.members": (context) => context.scope && <MembersScreen {...context} scope={context.scope} locale={locale} />,
+    "admin.roles": (context) => context.scope && <RolesScreen {...context} scope={context.scope} locale={locale} />,
+  }
 }
+
+export const administrationRoutes = createAdministrationRoutes()
 
 const toRoleOption = (r: RoleView): MemberRoleOption<PermissionId, RoleId> => ({ id: r.id, name: r.name, description: r.description, isOwner: r.isOwner, permissions: r.permissions })
 
@@ -40,7 +44,7 @@ const assignability =
 /** 検索語の記録（URL に入れない。戻る・進むのときだけ復元する） */
 type MembersRecord = { search: string; position: ListPosition | null }
 
-function MembersScreen({ params, backend, router, scope, session }: ReferencePageContext<"admin.members"> & { scope: RequestScope }) {
+function MembersScreen({ params, backend, router, scope, session, locale }: ReferencePageContext<"admin.members"> & { scope: RequestScope; locale: "ja" | "en" }) {
   const { scopeKey, dataScopeKey, access, dataSignal, run } = useAdminScope(backend, scope)
   const availability = useAdminAvailability(backend)
   const onReauthenticate = useReauthenticate(backend, scope)
@@ -83,6 +87,7 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
 
   return (
     <MemberManagement<PermissionId, string, RoleId>
+      locale={locale}
       // App Shell の中では AppShellMain がスクロールする（位置の記録と復元に、実際にスクロールする要素を渡す）
       scrollElement={contentScrollElement}
       organizationName={organizationName}
@@ -166,7 +171,7 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
   )
 }
 
-function RolesScreen({ params, backend, router, scope, session }: ReferencePageContext<"admin.roles"> & { scope: RequestScope }) {
+function RolesScreen({ params, backend, router, scope, session, locale }: ReferencePageContext<"admin.roles"> & { scope: RequestScope; locale: "ja" | "en" }) {
   const { scopeKey, dataScopeKey, access, dataSignal, run } = useAdminScope(backend, scope)
   const availability = useAdminAvailability(backend)
   const onReauthenticate = useReauthenticate(backend, scope)
@@ -174,6 +179,7 @@ function RolesScreen({ params, backend, router, scope, session }: ReferencePageC
   const organizationName = grants?.workspace.name ?? session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
   return (
     <RoleManagement<PermissionId, string, RoleId>
+      locale={locale}
       organizationName={organizationName}
       access={access}
       permissions={{ view: "roles.view", manage: "roles.manage", feature: "custom-roles" }}
