@@ -5,6 +5,7 @@ import { BulkRequestError } from "@/patterns/bulk-selection"
 import type { ListPosition } from "@/patterns/list-detail"
 import { MemberManagement, type MemberQuery, type MemberRoleOption, type RoleAssignability } from "@/pages/administration/member-management"
 import { RoleManagement, type RoleItem } from "@/pages/administration/role-management"
+import { translatePageText } from "@/pages/authentication/page-locale"
 import type { AdminCheckResult } from "@/pages/administration/administration-parts"
 
 import { destination, toBulkItemResults, type BatchResult, type MemberListStatus, type PermissionId, type ReferenceGrants, type ReferenceRouteParams, type RequestScope, type RoleId, type RoleView } from "../.."
@@ -28,7 +29,13 @@ export function createAdministrationRoutes(locale: "ja" | "en" = "ja"): Referenc
 
 export const administrationRoutes = createAdministrationRoutes()
 
-const toRoleOption = (r: RoleView): MemberRoleOption<PermissionId, RoleId> => ({ id: r.id, name: r.name, description: r.description, isOwner: r.isOwner, permissions: r.permissions })
+const toRoleOption = (r: RoleView, locale: "ja" | "en"): MemberRoleOption<PermissionId, RoleId> => ({
+  id: r.id,
+  name: r.kind === "system" ? translatePageText(locale, r.name) : r.name,
+  description: r.kind === "system" ? translatePageText(locale, r.description) : r.description,
+  isOwner: r.isOwner,
+  permissions: r.permissions,
+})
 
 /** ロールを付与できるか（共通の基盤の規則と同じ。最終の判断は模擬のサービスが行う）。メンバーの変更と、ロールの削除の移行先に使う */
 const assignability =
@@ -56,7 +63,7 @@ function MembersScreen({ params, backend, router, scope, session, locale }: Refe
     enabled: access.status === "ready" && canViewRoles,
     fetcher: async (_q, { signal }) => (await backend.api.roles.list(scope, { signal })).roles,
   })
-  const roleOptions = useMemo(() => (roles.data ?? []).map(toRoleOption), [roles.data])
+  const roleOptions = useMemo(() => (roles.data ?? []).map((role) => toRoleOption(role, locale)), [roles.data, locale])
   // 戻る・進むで来たときだけ、記録（検索語と位置）を復元する。最初の描画の値を保つ
   const [record] = useState(() => (router.entry.arrival === "pop" ? router.records.read<MembersRecord>("members", scopeKey) : null))
   const latestQuery = useRef<MemberQuery<RoleId> | null>(null)

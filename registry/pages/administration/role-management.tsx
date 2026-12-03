@@ -1,6 +1,6 @@
 "use client"
 
-import { PageLocaleBoundary, usePageLocale, usePageText } from "../authentication/page-locale"
+import { PageLocaleBoundary, translatePageText, usePageLocale, usePageText, type PageLocale } from "../authentication/page-locale"
 
 import * as React from "react"
 import { ArrowLeft } from "lucide-react"
@@ -76,6 +76,34 @@ export type RoleItem<P extends string = string, R extends string = string> = {
   /** 操作する人が、このロールを持っている（自分のロールは変更できない） */
   isOwnRole: boolean
   version: number
+}
+
+/** System names are product copy. Custom names and descriptions are user input. */
+function roleName(role: RoleItem, locale: PageLocale): string {
+  return role.kind === "system" ? translatePageText(locale, role.name) : role.name
+}
+
+function roleDescription(role: RoleItem, locale: PageLocale): string {
+  return role.kind === "system" ? translatePageText(locale, role.description) : role.description
+}
+
+function displaySources<P extends string, R extends string>(
+  sources: RoleItem<P, R>["sources"],
+  roles: readonly RoleItem<P, R>[],
+  locale: PageLocale
+): RoleItem<P, R>["sources"] {
+  if (locale === "ja" || !sources) return sources
+  return Object.fromEntries((Object.keys(sources) as P[]).map((permission) => {
+    const source = sources[permission]
+    return [
+      permission,
+      source?.source === "inherited"
+        ? { ...source, from: roles.find((role) => role.name === source.from && role.kind === "system")
+            ? translatePageText(locale, source.from)
+            : source.from }
+        : source,
+    ]
+  })) as RoleItem<P, R>["sources"]
 }
 
 /** 権限を変えた場合の影響。impactKey は、影響を受けるメンバーの集合を表す（人数が同じでも、対象が変われば変わる） */
@@ -298,7 +326,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
                     actions={
                       list.length > 0 ? (
                         <Button variant="outline" onClick={() => onSelectionChange({ roleId: list[0].id, mode: "view" })}>
-                          {locale === "en" ? `View ${t(list[0].name)}` : `${list[0].name}を表示`}</Button>
+                          {locale === "en" ? `View ${roleName(list[0], locale)}` : `${list[0].name}を表示`}</Button>
                       ) : undefined
                     }
                     data-testid={`${idPrefix}-not-found`}
@@ -416,7 +444,7 @@ function RoleList<P extends string, R extends string>({
                   )}
                   data-testid={`${idPrefix}-item-${r.id}`}
                 >
-                  <span className="text-ui font-medium [overflow-wrap:anywhere]">{t(r.name)}</span>
+                  <span className="text-ui font-medium [overflow-wrap:anywhere]">{roleName(r, locale)}</span>
                   <span className="text-caption text-muted-foreground">
                     {locale === "en"
                       ? `${r.kind === "system" ? "Standard" : "Organization-created"} · ${r.memberCount.toLocaleString("en-US")} members`
@@ -484,7 +512,7 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-col gap-1">
             <h2 id={`${idPrefix}-role-title`} tabIndex={-1} data-focus-target className="text-section outline-none [overflow-wrap:anywhere]">
-              {t(role.name)}
+              {roleName(role, locale)}
             </h2>
             <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-kind`}>
               {t(role.kind === "system" ? "標準のロール（変更できません）" : "組織が作ったロール")}
@@ -497,7 +525,7 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
             </div>
           ))}
         </div>
-        {t(role.description && <p className="max-w-[40rem] text-body [word-break:auto-phrase]">{t(role.description)}</p>)}
+        {t(role.description && <p className="max-w-[40rem] text-body [word-break:auto-phrase]">{roleDescription(role, locale)}</p>)}
         {t(canManage && role.kind === "custom" && (fixedReason ?? blockedReason) && (
           <p id={`${idPrefix}-role-reason`} className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-reason`}>
             {t(fixedReason ?? blockedReason)}
@@ -528,9 +556,9 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
         <PermissionMatrix
           catalog={catalog}
           granted={role.permissions}
-          sources={role.sources}
+          sources={displaySources(role.sources, roles, locale)}
           mode="view"
-          caption={t(`${role.name}のロールでできる操作`)}
+          caption={locale === "en" ? `Permissions granted by ${roleName(role, locale)}` : `${role.name}のロールでできる操作`}
           idPrefix={`${idPrefix}-view`}
           data-testid={`${idPrefix}-matrix`}
         />
@@ -553,10 +581,12 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
             const run = () =>
               operations.run(
                 `delete:${role.id}`,
-                locale === "en" ? `deletion of role ${role.name}` : "ロールの削除",
+                locale === "en" ? `deletion of role ${roleName(role, locale)}` : "ロールの削除",
                 () => props.actions.delete({ roleId: role.id, expectedVersion: role.version, reassignTo: reassignTo ?? undefined }),
                 {
-                  success: (v) => (v.reassignedMembers > 0 ? `ロール「${role.name}」を削除しました。${v.reassignedMembers}人を移行しました` : `ロール「${role.name}」を削除しました`),
+                  success: (v) => locale === "en"
+                    ? v.reassignedMembers > 0 ? `Role "${roleName(role, locale)}" has been deleted. ${v.reassignedMembers} people migrated` : `Role "${roleName(role, locale)}" has been deleted`
+                    : v.reassignedMembers > 0 ? `ロール「${role.name}」を削除しました。${v.reassignedMembers}人を移行しました` : `ロール「${role.name}」を削除しました`,
                   onSucceeded: props.onDeleted,
                   onApplied: props.onDeleted,
                 },
@@ -613,6 +643,7 @@ function DeleteRoleDialog<P extends string, R extends string>({
   idPrefix: string
 }) {
   const t = usePageText()
+  const locale = usePageLocale()
   const [target, setTarget] = React.useState<R | null>(null)
   const candidates = roles.filter((r) => r.id !== role.id)
   const next = candidates.find((r) => r.id === target)
@@ -634,13 +665,13 @@ function DeleteRoleDialog<P extends string, R extends string>({
       changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
       onOpenChange={(open) => !open && onClose()}
       variant="destructive"
-      title={t(`ロール「${role.name}」を削除しますか？`)}
+      title={locale === "en" ? `Do you want to delete role "${roleName(role, locale)}"?` : `ロール「${role.name}」を削除しますか？`}
       description={
         t(needsTarget
           ? `このロールは${[role.memberCount > 0 ? ` ${role.memberCount}人のメンバー` : "", role.pendingInvitations > 0 ? ` ${role.pendingInvitations}件の招待` : ""].filter(Boolean).join("と")}で使われています。移行先のロールに移してから削除します。削除は取り消せません。`
           : "このロールを使っているメンバーと招待はありません。削除は取り消せません。")
       }
-      confirmLabel={needsTarget && next ? t(`${next.name}に移行してロールを削除`) : t("ロールを削除")}
+      confirmLabel={needsTarget && next ? locale === "en" ? `Migrate to ${roleName(next, locale)} and remove role` : `${next.name}に移行してロールを削除` : t("ロールを削除")}
       // 移行先の選択は、対象の変更ではない（実行のボタンの名前に示す）。対象のロール、版、使用している人数が変われば確かめ直す
       targetKey={JSON.stringify([role.id, role.version, role.memberCount, role.pendingInvitations])}
       blockedReason={t(blocked ?? undefined)}
@@ -651,14 +682,14 @@ function DeleteRoleDialog<P extends string, R extends string>({
         <div className="flex flex-col gap-4">
           <Field>
             <FieldLabel htmlFor={`${idPrefix}-reassign`}>{t("移行先のロール")}</FieldLabel>
-            <Select items={candidates.map((r) => ({ value: r.id, label: t(r.name) }))} value={target} onValueChange={(v) => setTarget(v as R | null)}>
+            <Select items={candidates.map((r) => ({ value: r.id, label: roleName(r, locale) }))} value={target} onValueChange={(v) => setTarget(v as R | null)}>
               <SelectTrigger id={`${idPrefix}-reassign`} className="w-full sm:max-w-72" data-testid={`${idPrefix}-reassign`}>
                 <SelectValue placeholder={t("選んでください")} />
               </SelectTrigger>
               <SelectContent>
                 {t(candidates.map((r) => (
                   <SelectItem key={r.id} value={r.id} disabled={!assign(r).allowed}>
-                    {t(r.name)}
+                    {roleName(r, locale)}
                     {t(!assign(r).allowed && <span className="text-muted-foreground">（{t((assign(r) as { reason: string }).reason)}）</span>)}
                   </SelectItem>
                 )))}
@@ -754,7 +785,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
     requireChanges: role !== null,
   })
   const unknown = form.status === "unknown"
-  useUnsavedChanges({ dirty: form.isDirty || unknown, unknown, saving: form.submitting, label: role ? t(`ロール「${role.name}」`) : t("新しいロール"), revision: form.revision, onDiscard: () => form.discard() })
+  useUnsavedChanges({ dirty: form.isDirty || unknown, unknown, saving: form.submitting, label: role ? locale === "en" ? `Role "${roleName(role, locale)}"` : `ロール「${role.name}」` : t("新しいロール"), revision: form.revision, onDiscard: () => form.discard() })
 
   const granted = orderPermissions(catalog, [...form.values.permissions, ...inherited])
   const added = role ? granted.filter((p) => !role.permissions.includes(p)) : granted
@@ -818,7 +849,8 @@ function RoleEditor<P extends string, F extends string, R extends string>({
         onSuccess: () => {
           const r = lastResult.current
           setConfirming(false)
-          operations.notify(role ? t(`ロール「${(form.values.name ?? "").trim()}」を保存しました`) : t(`ロール「${(form.values.name ?? "").trim()}」を登録しました`))
+          const name = (form.values.name ?? "").trim()
+          operations.notify(locale === "en" ? role ? `Role "${name}" saved` : `Role "${name}" has been registered` : role ? `ロール「${name}」を保存しました` : `ロール「${name}」を登録しました`)
           if (r?.outcome === "succeeded") onDone(r.value.id)
         },
       }
@@ -887,7 +919,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
     >
       <div className="flex flex-col gap-1">
         <h2 tabIndex={-1} data-focus-target className="text-section outline-none [overflow-wrap:anywhere]">
-          {t(role ? `ロール「${role.name}」を編集` : "ロールを作成")}
+          {role ? locale === "en" ? `Edit role "${roleName(role, locale)}"` : `ロール「${role.name}」を編集` : t("ロールを作成")}
         </h2>
         <p className="text-ui text-muted-foreground">{t("「任意」と書かれていない項目は必須です。")}</p>
       </div>
@@ -934,11 +966,11 @@ function RoleEditor<P extends string, F extends string, R extends string>({
           <PermissionMatrix
             catalog={catalog}
             granted={granted}
-            sources={role?.sources}
+            sources={role ? displaySources(role.sources, roles, locale) : undefined}
             mode="edit"
             onChange={(next) => form.setValue("permissions", next.filter((p) => !inherited.includes(p)), { commit: true })}
             disabled={form.submitting || unknown}
-            caption={role ? t(`${role.name}のロールでできる操作`) : t("新しいロールでできる操作")}
+            caption={role ? locale === "en" ? `Permissions granted by ${roleName(role, locale)}` : `${role.name}のロールでできる操作` : t("新しいロールでできる操作")}
             idPrefix={`${idPrefix}-editor-perm`}
             describedBy={permissionsError ? permissionsErrorId : undefined}
             data-testid={`${idPrefix}-editor-matrix`}
@@ -1025,7 +1057,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
           onOpenChange={(open) => {
             if (!open) setConfirming(false)
           }}
-          title={t(`ロール「${role.name}」の権限を変更しますか？`)}
+          title={locale === "en" ? `Do you want to change the permissions of role "${roleName(role, locale)}"?` : `ロール「${role.name}」の権限を変更しますか？`}
           description={
             t(impactShown && impactShown.memberCount > 0
               ? `保存すると、${impactShown.memberCount}人のメンバーのできる操作がすぐに変わります。`

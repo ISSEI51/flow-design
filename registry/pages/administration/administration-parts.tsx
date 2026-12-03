@@ -191,7 +191,7 @@ export function PermissionMatrix<P extends string>({
   const sourceOf = (p: P): PermissionGrantSource => sources?.[p] ?? { source: "explicit" }
   const inheritedText = (p: P) => {
     const s = sourceOf(p)
-    return s.source === "inherited" ? t(`${s.from}から継承`) : null
+    return s.source === "inherited" ? locale === "en" ? `Inherited from ${s.from}` : `${s.from}から継承` : null
   }
 
   const control = (p: PermissionDefinition<P>, withLabel: boolean, note?: React.ReactNode) => {
