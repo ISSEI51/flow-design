@@ -1,9 +1,10 @@
 /** Copy approved immutable releases into a static site artifact. Never includes the candidate. */
-import { readFile, mkdir, writeFile, rm } from "node:fs/promises"
+import { readFile, readdir, mkdir, writeFile, rm } from "node:fs/promises"
 import { resolve, join } from "node:path"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { validateReleaseNotes } from "./release-notes.mjs"
+import { validateArtifactSet } from "./validate-artifact-set.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const output = process.argv[2]
@@ -21,9 +22,13 @@ for (const [version, record] of Object.entries(manifest.versions)) {
   if (record.status === "candidate") continue
   if (record.status !== "released") throw new Error(`${version}: unknown release status`)
   const files = new Map()
+  const archive = join(root, "registry/releases", version)
+  const actualNames = (await readdir(archive)).filter((name) => name.endsWith(".json")).sort()
+  const recordedNames = Object.keys(record.files).sort()
+  if (JSON.stringify(actualNames) !== JSON.stringify(recordedNames)) throw new Error(`${version}: archive JSON files differ from manifest`)
   for (const [name, expectedHash] of Object.entries(record.files)) {
     if (!/^[a-z0-9-]+\.json$/.test(name)) throw new Error(`Unsafe archive file ${name}`)
-    const bytes = await readFile(join(root, "registry/releases", version, name))
+    const bytes = await readFile(join(archive, name))
     const hash = createHash("sha256").update(bytes).digest("hex")
     if (hash !== expectedHash) throw new Error(`Archived release changed: ${version}/${name}`)
     files.set(name, bytes)
@@ -31,7 +36,8 @@ for (const [version, record] of Object.entries(manifest.versions)) {
   const catalogBytes = files.get("catalog.json")
   if (!catalogBytes) throw new Error(`${version}: catalog snapshot is missing`)
   const catalog = JSON.parse(catalogBytes.toString("utf8"))
-  if (catalog.version !== version || files.size !== catalog.items.length + 2) throw new Error(`${version}: incomplete release archive`)
+  const itemFiles = new Map([...files].filter(([name]) => name !== "catalog.json").map(([name, bytes]) => [name, JSON.parse(bytes.toString("utf8"))]))
+  validateArtifactSet(catalog, itemFiles, version)
   validateReleaseNotes(record.release, new Set(catalog.items.map((item) => item.name)))
   changelog.push({ version, ...record.release })
   releaseCatalogs.set(version, catalog)

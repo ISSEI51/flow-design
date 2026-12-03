@@ -4,6 +4,7 @@ import { resolve, join } from "node:path"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { registryItemSchema, registrySchema } from "shadcn/schema"
+import { validateArtifactSet } from "./validate-artifact-set.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const version = process.argv[2]
@@ -15,14 +16,16 @@ const manifest = JSON.parse(await readFile(manifestPath, "utf8"))
 if (manifest.versions[version]) throw new Error(`${version} is already archived and cannot be overwritten`)
 const catalog = JSON.parse(await readFile(join(input, "r/catalog.json"), "utf8"))
 if (catalog.version !== version) throw new Error(`Candidate version ${catalog.version} differs from ${version}`)
-const names = new Set(catalog.items.map((item) => item.name))
 const files = (await readdir(candidate)).filter((name) => name.endsWith(".json"))
-if (files.length !== names.size + 1) throw new Error("Candidate item set is incomplete")
+const candidateItems = new Map()
+for (const file of files) candidateItems.set(file, JSON.parse(await readFile(join(candidate, file), "utf8")))
+validateArtifactSet(catalog, candidateItems, version)
+const names = new Set(catalog.items.map((item) => item.name))
 const archive = join(root, "registry/releases", version)
 const hashes = {}
 const prepared = new Map()
 for (const file of files) {
-  const item = JSON.parse(await readFile(join(candidate, file), "utf8"))
+  const item = candidateItems.get(file)
   const pinDependencies = (dependencies = []) => dependencies.map((dependency) => {
     const name = dependency.replace(/^@flow-design\//, "")
     if (!names.has(name) || dependency !== `@flow-design/${name}`) throw new Error(`${file}: invalid dependency ${dependency}`)
