@@ -19,6 +19,7 @@ await visit(dist)
 const present = new Set(files.map((file) => relative(dist, file).split(sep).join("/")))
 for (const path of present) {
   if (/(^|\/)avatars\/(portrait|landscape)\.png$/.test(path)) throw new Error(`Uncleared avatar in public artifact: ${path}`)
+  if (path.split("/").some((part) => part.startsWith(".")) && path !== ".nojekyll") throw new Error(`Unexpected hidden file in public artifact: ${path}`)
 }
 for (const page of manifest) for (const locale of ["ja", "en"]) {
   const path = `${locale}/${page.path ? `${page.path}/` : ""}index.html`
@@ -70,4 +71,11 @@ if (requireRegistry) {
   assert.deepEqual(new Set([...present].filter((path) => path.startsWith("r/"))), expected, "Unexpected Registry public files")
 }
 const bytes = (await Promise.all(files.map(async (file) => (await stat(file)).size))).reduce((a, b) => a + b, 0)
-console.log(`Artifact check passed: ${files.length} files, ${bytes} bytes, Registry ${requireRegistry ? "release-safe artifact checked" : "not checked"}`)
+const digest = createHash("sha256")
+for (const file of [...files].sort()) {
+  digest.update(relative(dist, file).split(sep).join("/"))
+  digest.update("\0")
+  digest.update(await readFile(file))
+  digest.update("\0")
+}
+console.log(`Artifact check passed: ${files.length} files, ${bytes} bytes, sha256 ${digest.digest("hex")}, Registry ${requireRegistry ? "release-safe artifact checked" : "not checked"}`)
