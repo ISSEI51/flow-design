@@ -1,3 +1,4 @@
+import { useFormsText } from "./forms-copy"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -22,6 +23,7 @@ import {
   updateCustomer,
   type Customer,
 } from "../../data/forms-workflows/server"
+import { usePreviewLocale } from "../../preview-locale"
 
 // 顧客の登録と編集のフォーム（製品側のコードの例）。登録と編集で、項目の順序とまとまりを同じにする。
 // - 保存ボタンは、必須の項目がそろい、すべての検証が成功するまで押せない。理由をボタンの近くに示す。
@@ -71,38 +73,38 @@ const kinds = [
   { value: "individual", label: "個人" },
 ]
 
-function customerFields(exceptId: string | undefined, ws: string): FormFields<CustomerValues> {
+function customerFields(exceptId: string | undefined, ws: string, tr: (text: string) => string, locale: "ja" | "en"): FormFields<CustomerValues> {
   return {
-    kind: { label: "種類", required: true },
-    company: { label: "会社名", required: true, active: (v) => v.kind === "corporate", normalize: (v) => v.trim() },
-    lastName: { label: "姓", required: true, requiredMessage: "姓を入力してください", normalize: (v) => v.trim() },
-    firstName: { label: "名", required: true, requiredMessage: "名を入力してください", normalize: (v) => v.trim() },
+    kind: { label: tr("種類"), required: true },
+    company: { label: tr("会社名"), required: true, active: (v) => v.kind === "corporate", normalize: (v) => v.trim() },
+    lastName: { label: tr("姓"), required: true, requiredMessage: tr("姓を入力してください"), normalize: (v) => v.trim() },
+    firstName: { label: tr("名"), required: true, requiredMessage: tr("名を入力してください"), normalize: (v) => v.trim() },
     code: {
-      label: "顧客コード",
+      label: tr("顧客コード"),
       required: true,
-      validate: (v) => (/^C-\d{4}$/.test(v) ? null : "顧客コードは「C-」と 4 桁の数字で入力してください（例：C-0123）"),
+      validate: (v) => (/^C-\d{4}$/.test(v) ? null : tr("顧客コードは「C-」と 4 桁の数字で入力してください（例：C-0123）")),
       // 顧客コードの重複は、ワークスペースごとに確かめる（ワークスペースは scopeKey として検証のキーに入る）。
       // 確かめられなかった場合は保存できない（asyncFailure の既定 block）。保存の処理でもサーバーが重複を確かめる
-      validateAsync: (v, _all, { signal }) => checkCustomerCode(v, { signal, exceptId, ws }),
+      validateAsync: (v, _all, { signal }) => checkCustomerCode(v, { signal, exceptId, ws, locale }),
       asyncTimeoutMs: 5000,
     },
     email: {
-      label: "メールアドレス",
+      label: tr("メールアドレス"),
       required: true,
       normalize: (v) => v.trim().toLowerCase(),
       validate: (v) =>
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : "メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）",
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）"),
     },
-    phone: { label: "電話番号", validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : "電話番号は数字とハイフンで入力してください（例：03-1234-5678）") },
-    zip: { label: "郵便番号", validate: (v) => (/^\d{3}-?\d{4}$/.test(v) ? null : "郵便番号は 7 桁の数字で入力してください（例：100-0001）") },
-    address: { label: "住所", normalize: (v) => v.trim() },
-    plan: { label: "契約プラン", required: true, requiredMessage: "契約プランを選んでください" },
-    start: { label: "開始日", required: true, requiredMessage: "契約の開始日を入力してください" },
+    phone: { label: tr("電話番号"), validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : tr("電話番号は数字とハイフンで入力してください（例：03-1234-5678）")) },
+    zip: { label: tr("郵便番号"), validate: (v) => (/^\d{3}-?\d{4}$/.test(v) ? null : tr("郵便番号は 7 桁の数字で入力してください（例：100-0001）")) },
+    address: { label: tr("住所"), normalize: (v) => v.trim() },
+    plan: { label: tr("契約プラン"), required: true, requiredMessage: tr("契約プランを選んでください") },
+    start: { label: tr("開始日"), required: true, requiredMessage: tr("契約の開始日を入力してください") },
     end: {
-      label: "終了日",
-      validate: (v, all) => (all.start && v < all.start ? "終了日は開始日と同じか、後の日付にしてください" : null),
+      label: tr("終了日"),
+      validate: (v, all) => (all.start && v < all.start ? tr("終了日は開始日と同じか、後の日付にしてください") : null),
     },
-    note: { label: "備考", validate: (v) => (v.length <= NOTE_MAX ? null : `備考は ${NOTE_MAX} 文字以内で入力してください（現在 ${v.length} 文字）`) },
+    note: { label: tr("備考"), validate: (v) => (v.length <= NOTE_MAX ? null : locale === "en" ? `Enter no more than ${NOTE_MAX} characters (currently ${v.length}).` : `備考は ${NOTE_MAX} 文字以内で入力してください（現在 ${v.length} 文字）`) },
   }
 }
 
@@ -142,7 +144,9 @@ export function CustomerForm({
   sticky?: boolean
   testId?: string
 }) {
-  const fields = useMemo(() => customerFields(customerId, ws), [customerId, ws])
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
+  const fields = useMemo(() => customerFields(customerId, ws, tr, locale), [customerId, ws, locale])
   // スコープ：ワークスペースとレコード。編集は変更がなければ保存しない（requireChanges）
   const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey: `${ws}:${customerId ?? "new"}`, requireChanges: mode === "edit" })
   const id = (name: keyof CustomerValues) => `${idPrefix}-${name}`
@@ -266,7 +270,7 @@ export function CustomerForm({
   })
   const err = (name: keyof CustomerValues, testid?: string) => {
     const e = form.error(name)
-    return e ? <FieldError data-testid={testid ?? `${idPrefix}-${name}-error`}>{e}</FieldError> : null
+    return e ? <FieldError data-testid={testid ?? `${idPrefix}-${name}-error`}>{tr(e)}</FieldError> : null
   }
   const corporate = form.values.kind === "corporate"
   const codeStatus = form.asyncStatus("code")
@@ -289,23 +293,23 @@ export function CustomerForm({
       data-status={form.status}
       className="flex min-w-0 flex-col gap-8"
     >
-      <p className="text-ui text-muted-foreground">「任意」と書かれていない項目は必須です。</p>
+      <p className="text-ui text-muted-foreground">{tr("「任意」と書かれていない項目は必須です。")}</p>
       <SectionStack>
         <Section>
           <SectionHeader>
-            <SectionTitle>基本の情報</SectionTitle>
+            <SectionTitle>{tr("基本の情報")}</SectionTitle>
           </SectionHeader>
           <FieldGroup>
             <Field invalid={!!form.error("kind")}>
-              <FieldLabel>種類</FieldLabel>
-              <Select items={kinds} value={form.values.kind} onValueChange={(v) => form.setValue("kind", v as CustomerValues["kind"], { commit: true })}>
+              <FieldLabel>{tr("種類")}</FieldLabel>
+              <Select items={kinds.map((kind) => ({ ...kind, label: tr(kind.label) }))} value={form.values.kind} onValueChange={(v) => form.setValue("kind", v as CustomerValues["kind"], { commit: true })}>
                 <SelectTrigger id={id("kind")} className="max-w-60" data-testid={`${idPrefix}-kind`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {kinds.map((k) => (
                     <SelectItem key={k.value} value={k.value}>
-                      {k.label}
+                      {tr(k.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -313,35 +317,33 @@ export function CustomerForm({
             </Field>
             {corporate && (
               <Field invalid={!!form.error("company")}>
-                <FieldLabel>会社名</FieldLabel>
+                <FieldLabel>{tr("会社名")}</FieldLabel>
                 <Input {...text("company")} autoComplete="organization" />
-                <FieldDescription>「株式会社」などを含む正式な名前</FieldDescription>
+                <FieldDescription>{tr("「株式会社」などを含む正式な名前")}</FieldDescription>
                 {err("company")}
               </Field>
             )}
             <FieldSet>
-              <FieldLegend variant="label">{corporate ? "担当者の氏名" : "氏名"}</FieldLegend>
+              <FieldLegend variant="label">{corporate ? tr("担当者の氏名") : tr("氏名")}</FieldLegend>
               <FormRow>
                 <Field invalid={!!form.error("lastName")}>
-                  <FieldLabel>姓</FieldLabel>
+                  <FieldLabel>{tr("姓")}</FieldLabel>
                   <Input {...text("lastName")} autoComplete="family-name" />
                   {err("lastName")}
                 </Field>
                 <Field invalid={!!form.error("firstName")}>
-                  <FieldLabel>名</FieldLabel>
+                  <FieldLabel>{tr("名")}</FieldLabel>
                   <Input {...text("firstName")} autoComplete="given-name" />
                   {err("firstName")}
                 </Field>
               </FormRow>
             </FieldSet>
             <Field invalid={!!form.error("code") || codeStatus === "error"}>
-              <FieldLabel>顧客コード</FieldLabel>
+              <FieldLabel>{tr("顧客コード")}</FieldLabel>
               <div className="flex flex-wrap items-center gap-2">
                 <Input {...text("code")} className="max-w-48" autoComplete="off" spellCheck={false} />
                 {codeStatus === "error" && (
-                  <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("code")} data-testid={`${idPrefix}-code-recheck`}>
-                    もう一度確かめる
-                  </Button>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("code")} data-testid={`${idPrefix}-code-recheck`}>{tr("もう一度確かめる")}</Button>
                 )}
               </div>
               {form.error("code") ? (
@@ -349,12 +351,12 @@ export function CustomerForm({
               ) : (
                 <FieldDescription role="status" data-testid={`${idPrefix}-code-status`}>
                   {codeStatus === "validating" || codeStatus === "pending"
-                    ? "登録済みのコードと重ならないかを確かめています"
+                    ? tr("登録済みのコードと重ならないかを確かめています")
                     : codeStatus === "valid"
-                      ? "このコードは使えます"
+                      ? tr("このコードは使えます")
                       : codeStatus === "error"
-                        ? (form.asyncMessage("code") ?? "重複を確かめられませんでした")
-                        : "C-0123 の形。ほかの顧客と同じコードは使えません"}
+                        ? tr(form.asyncMessage("code") ?? "重複を確かめられませんでした")
+                        : tr("C-0123 の形。ほかの顧客と同じコードは使えません")}
                 </FieldDescription>
               )}
             </Field>
@@ -363,45 +365,39 @@ export function CustomerForm({
 
         <Section>
           <SectionHeader>
-            <SectionTitle>連絡先</SectionTitle>
+            <SectionTitle>{tr("連絡先")}</SectionTitle>
           </SectionHeader>
           <FieldGroup>
             <Field invalid={!!form.error("email")}>
-              <FieldLabel>メールアドレス</FieldLabel>
+              <FieldLabel>{tr("メールアドレス")}</FieldLabel>
               <Input {...text("email")} type="email" autoComplete="email" />
               {err("email")}
             </Field>
             <Field invalid={!!form.error("phone")}>
-              <FieldLabel>
-                電話番号
-                <FieldOptionalMark />
+              <FieldLabel>{tr("電話番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
               </FieldLabel>
               <Input {...text("phone")} type="tel" autoComplete="tel" className="max-w-60" />
               {err("phone")}
             </Field>
             <Field invalid={!!form.error("zip")}>
-              <FieldLabel>
-                郵便番号
-                <FieldOptionalMark />
+              <FieldLabel>{tr("郵便番号")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
               </FieldLabel>
               <Input {...text("zip")} inputMode="numeric" autoComplete="postal-code" className="max-w-40" />
-              {form.error("zip") ? err("zip") : <FieldDescription>入力すると、住所の都道府県と市区町村を補完します</FieldDescription>}
+              {form.error("zip") ? err("zip") : <FieldDescription>{tr("入力すると、住所の都道府県と市区町村を補完します")}</FieldDescription>}
             </Field>
             <Field>
-              <FieldLabel>
-                住所
-                <FieldOptionalMark />
+              <FieldLabel>{tr("住所")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
               </FieldLabel>
               <Input {...text("address")} autoComplete="street-address" />
               <FieldDescription role="status" data-testid={`${idPrefix}-zip-status`}>
                 {zipState === "loading"
-                  ? "郵便番号から住所を探しています"
+                  ? tr("郵便番号から住所を探しています")
                   : zipState === "filled"
-                    ? "郵便番号から入力しました。番地を続けて入力してください"
+                    ? tr("郵便番号から入力しました。番地を続けて入力してください")
                     : zipState === "none"
-                      ? "この郵便番号の住所は見つかりませんでした"
+                      ? tr("この郵便番号の住所は見つかりませんでした")
                       : zipState === "kept"
-                        ? "入力した住所を残しました（郵便番号からの補完で上書きしていません）"
+                        ? tr("入力した住所を残しました（郵便番号からの補完で上書きしていません）")
                         : ""}
               </FieldDescription>
             </Field>
@@ -410,19 +406,19 @@ export function CustomerForm({
 
         <Section>
           <SectionHeader>
-            <SectionTitle>契約</SectionTitle>
+            <SectionTitle>{tr("契約")}</SectionTitle>
           </SectionHeader>
           <FieldGroup>
             <Field invalid={!!form.error("plan")}>
-              <FieldLabel>契約プラン</FieldLabel>
-              <Select items={plans} value={form.values.plan} onValueChange={(v) => form.setValue("plan", v as string | null, { commit: true })}>
+              <FieldLabel>{tr("契約プラン")}</FieldLabel>
+              <Select items={plans.map((plan) => ({ ...plan, label: tr(plan.label) }))} value={form.values.plan} onValueChange={(v) => form.setValue("plan", v as string | null, { commit: true })}>
                 <SelectTrigger id={id("plan")} data-testid={`${idPrefix}-plan`}>
-                  <SelectValue placeholder="選択してください" />
+                  <SelectValue placeholder={tr("選択してください")} />
                 </SelectTrigger>
                 <SelectContent>
                   {plans.map((p) => (
                     <SelectItem key={p.value} value={p.value}>
-                      {p.label}
+                      {tr(p.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -430,17 +426,15 @@ export function CustomerForm({
               {err("plan")}
             </Field>
             <FieldSet>
-              <FieldLegend variant="label">契約の期間</FieldLegend>
+              <FieldLegend variant="label">{tr("契約の期間")}</FieldLegend>
               <FormRow>
                 <Field invalid={!!form.error("start")}>
-                  <FieldLabel>開始日</FieldLabel>
+                  <FieldLabel>{tr("開始日")}</FieldLabel>
                   <Input id={id("start")} type="date" value={form.values.start} required onChange={(e) => form.setValue("start", e.target.value, { commit: true })} />
                   {err("start")}
                 </Field>
                 <Field invalid={!!form.error("end")}>
-                  <FieldLabel>
-                    終了日
-                    <FieldOptionalMark />
+                  <FieldLabel>{tr("終了日")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
                   </FieldLabel>
                   <Input id={id("end")} type="date" value={form.values.end} onChange={(e) => form.setValue("end", e.target.value, { commit: true })} />
                   {err("end")}
@@ -448,17 +442,14 @@ export function CustomerForm({
               </FormRow>
             </FieldSet>
             <Field invalid={!!form.error("note")}>
-              <FieldLabel>
-                備考
-                <FieldOptionalMark />
+              <FieldLabel>{tr("備考")}<FieldOptionalMark>{tr("任意")}</FieldOptionalMark>
               </FieldLabel>
               <Textarea {...text("note")} rows={3} />
               {form.error("note") ? (
                 err("note")
               ) : (
                 <FieldDescription>
-                  {form.values.note.length} / {NOTE_MAX} 文字
-                </FieldDescription>
+                  {form.values.note.length} / {NOTE_MAX}{tr("文字")}</FieldDescription>
               )}
             </Field>
           </FieldGroup>
@@ -467,12 +458,12 @@ export function CustomerForm({
 
       {form.formError && (
         <Alert variant={unknown ? "warning" : "destructive"} role="alert" data-testid={`${idPrefix}-form-error`}>
-          <AlertTitle>{unknown ? "保存されたかを確かめられていません" : "保存できませんでした"}</AlertTitle>
-          <AlertDescription>{form.formError}</AlertDescription>
+          <AlertTitle>{unknown ? tr("保存されたかを確かめられていません") : tr("保存できませんでした")}</AlertTitle>
+          <AlertDescription>{tr(form.formError)}</AlertDescription>
           {unknown && (
             <AlertAction>
               <Button size="sm" variant="secondary" loading={checking} onClick={checkSaved}>
-                {mode === "create" ? "登録されたかを確認" : "保存されたかを確認"}
+                {mode === "create" ? tr("登録されたかを確認") : tr("保存されたかを確認")}
               </Button>
             </AlertAction>
           )}
@@ -487,6 +478,7 @@ export function CustomerForm({
               id={noticeId}
               data-testid={`${idPrefix}-save-notice`}
               blockers={form.blockers}
+              locale={locale}
               // 結果が不明、保存中、変換中も、保存ボタンの aria-describedby の参照先に理由を置く（空にしない）
               reason={unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}
               unchanged={form.unchanged}
@@ -494,16 +486,12 @@ export function CustomerForm({
               onFocusField={(name) => focusFormControl(id(name))}
             />
             {form.status === "succeeded" && form.isDirty && (
-              <p className="text-ui text-muted-foreground" role="status">
-                保存中に変えた内容は、まだ保存していません
-              </p>
+              <p className="text-ui text-muted-foreground" role="status">{tr("保存中に変えた内容は、まだ保存していません")}</p>
             )}
           </>
         }
       >
-        <Button type="button" variant="secondary" onClick={onCancel} disabled={form.submitting}>
-          キャンセル
-        </Button>
+        <Button type="button" variant="secondary" onClick={onCancel} disabled={form.submitting}>{tr("キャンセル")}</Button>
         {allowContinue && (
           <Button
             type="button"
@@ -515,9 +503,7 @@ export function CustomerForm({
               continueRef.current = true
               void save()
             }}
-          >
-            登録して次へ
-          </Button>
+          >{tr("登録して次へ")}</Button>
         )}
         <Button
           type="submit"
@@ -527,7 +513,7 @@ export function CustomerForm({
           aria-describedby={noticeId}
           data-testid={`${idPrefix}-submit`}
         >
-          {mode === "create" ? "登録する" : "保存する"}
+          {mode === "create" ? tr("登録する") : tr("保存する")}
         </Button>
       </FormActions>
     </form>
