@@ -19,6 +19,7 @@ English display keeps customer and member proper names from the shared fictional
 - Node 26.14.0 `npm run preview:build`: passed after localization changes.
 - Node 26.14.0 `node scripts/tokens/check-contrast.mjs`: passed, 0 failed checks.
 - Node 26.14.0 `npm run site:typecheck` and `npm run site:build`: blocked by the fixed base's unresolved `site/src/managed-preview` import. The fixed base `site/src/gallery.tsx` already imports this absent file; the Preview/Gallery integration owns it.
+- In the dedicated integration worktree combining Gallery, Preview, and this branch, Node 26.14.0 `npm run typecheck`, `npm run site:typecheck`, and `npm run site:build` passed. `ReferenceApplication` calls `createDataManagementRoutes(locale)` and passes `locale` to the contract and import Screens there.
 - `git diff --check`: passed.
 - Source literal check: English translation of extracted Data Management and Workflows copy leaves no Japanese characters.
 - Browser scenarios: pending the coordinator's shared validation slot. Record English and default Japanese interaction evidence and any remaining translation gaps before final review.
