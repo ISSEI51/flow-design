@@ -145,6 +145,27 @@ test("English Flow Business uses the same signed-in dashboard and localized cont
   await expect(frame.getByTestId("roles").getByText("View customers", { exact: true })).toBeVisible()
 })
 
+test("English Flow Business keeps a custom role name through its managed route", async ({ page }) => {
+  await page.goto("/flow-design/en/gallery/flow-business/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
+  await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
+  await frame.getByTestId("sign-in-submit").click()
+  await expect(frame.getByTestId("app-shell")).toBeVisible()
+  await frame.getByTestId("app-sidebar").getByRole("link", { name: "Roles" }).click()
+  await expect(frame.getByRole("heading", { name: "Roles", level: 1 })).toBeVisible()
+  await frame.getByTestId("roles-create").click()
+  await frame.getByTestId("roles-editor-name").fill("ロール")
+  await frame.getByTestId("roles-editor-description").fill("ロール")
+  await frame.getByTestId("roles-editor-perm-check-customers.view").click()
+  await frame.getByTestId("roles-editor-save").click()
+  await expect(frame.getByText('Role "ロール" has been registered')).toBeVisible()
+  await expect(frame.getByTestId("roles-detail").locator('p[class*="max-w-"]')).toHaveText("ロール")
+  await expect(frame.getByTestId("roles-matrix").getByRole("table")).toHaveAccessibleName("Permissions granted by ロール")
+  await expect(frame.getByTestId("roles-item-rol_hq_admin")).toContainText("administrator")
+})
+
 test("English dashboard explains invalid comparison and date input in English", async ({ page }) => {
   await page.goto("/flow-design/en/gallery/strategic-dashboard/")
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
