@@ -29,7 +29,7 @@ export const englishCopy: Record<string, string> = {
   "応答を受け取れませんでした。処理されている場合があります。閉じた後に、一覧の上の「状態を確認」で確かめてください。": "No response received. It may be processed. After closing, please check the status by clicking \"Check status\" above the list.",
   "応答を受け取れませんでした。保存されている場合があります。閉じた後に「保存されたかを確認」で確かめてください。": "No response received. It may be saved. After closing, please check if it has been saved.",
   "アカウントは削除されません。ほかの組織への所属も残ります。この組織のデータを利用できなくなります。__0__": "Your account will not be deleted. Membership in other organizations will also remain. This organization's data will no longer be available. __0__",
-  "任意の手順です。変更しない場合は、__0__、__1__始まりで作成します。あとで組織の設定で変更できます。": "This is an optional step. If you do not change it, create it starting with __0__, __1__. You can change it later in your organization's settings.",
+  "任意の手順です。変更しない場合は、__0__、__1__始まりで作成します。あとで組織の設定で変更できます。": "This step is optional. Default time zone: __0__. Default fiscal year start: __1__. You can change both later in organization settings.",
   "がアカウントに登録されている場合は、確認コードを送信しました。メールに記載されたコードを入力してください。": "is registered in your account, we have sent you a verification code. Please enter the code provided in the email.",
   "に届いた確認コードを入力してください。届いていない場合や、期限が切れた場合は、コードを再送信してください。": "Please enter the confirmation code you received. If you haven't received it or it has expired, please resend the code.",
   "表示中の一覧に含まれていません。組織から除外された場合や、条件に一致しない場合も、このように表示されます。": "This member is not in the current list. They may have been removed from the organization or may not match the current filters.",

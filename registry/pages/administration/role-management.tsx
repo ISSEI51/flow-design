@@ -553,7 +553,7 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
             const run = () =>
               operations.run(
                 `delete:${role.id}`,
-                "ロールの削除",
+                locale === "en" ? `deletion of role ${role.name}` : "ロールの削除",
                 () => props.actions.delete({ roleId: role.id, expectedVersion: role.version, reassignTo: reassignTo ?? undefined }),
                 {
                   success: (v) => (v.reassignedMembers > 0 ? `ロール「${role.name}」を削除しました。${v.reassignedMembers}人を移行しました` : `ロール「${role.name}」を削除しました`),

@@ -494,6 +494,7 @@ const noCheck = new Error("照会の手段がありません")
  */
 export function useAdminOperations(scopeKey: string) {
   const t = usePageText()
+  const locale = usePageLocale()
   const guard = useScopeGuard(scopeKey)
   const { toast, dismiss } = useToast()
   const [unknownState, setUnknown] = React.useState<Unknown | null>(null)
@@ -600,15 +601,19 @@ export function useAdminOperations(scopeKey: string) {
       setUnknown(null)
       setResolved((n) => n + 1)
       if (r.state === "applied") {
-        announce("status", `${target.label}は完了していました。`, target.target, true)
+        announce("status", locale === "en" ? `The ${target.label} was completed.` : `${target.label}は完了していました。`, target.target, true)
         target.onApplied?.()
-      } else if (r.state === "rejected") announce("alert", `${target.label}は行われていませんでした。${r.message}`, target.target, true)
-      else announce("status", `${target.label}は行われていませんでした。もう一度実行できます。`, target.target, true)
+      } else if (r.state === "rejected") announce("alert", locale === "en" ? `The ${target.label} was not completed. ${t(r.message)}` : `${target.label}は行われていませんでした。${r.message}`, target.target, true)
+      else announce("status", locale === "en" ? `The ${target.label} was not completed. You can try again.` : `${target.label}は行われていませんでした。もう一度実行できます。`, target.target, true)
     } catch (error) {
       if (!guard.isLatest(ticket)) return
       announce(
         "alert",
-        error === noCheck ? `${target.label}は、状態を照会できません。ページを読み込み直して、最新の内容で確かめてください。` : `${target.label}の状態を確認できませんでした。時間をおいて、もう一度確認してください。`,
+        locale === "en"
+          ? error === noCheck
+            ? `The status of the ${target.label} cannot be checked. Reload the page and review the latest information.`
+            : `Could not check the status of the ${target.label}. Try again later.`
+          : error === noCheck ? `${target.label}は、状態を照会できません。ページを読み込み直して、最新の内容で確かめてください。` : `${target.label}の状態を確認できませんでした。時間をおいて、もう一度確認してください。`,
         target.target,
         true
       )
@@ -626,7 +631,7 @@ export function useAdminOperations(scopeKey: string) {
     unknown: unknown ? { label: unknown.label, target: unknown.target } : null,
     busy,
     /** 結果が不明の要求がある間は、次の変更を始めない（理由の文） */
-    blockedReason: unknown ? `${unknown.label}の状態を確認するまで、ほかの変更はできません` : null,
+    blockedReason: unknown ? locale === "en" ? `Check the status of the ${unknown.label} before making another change` : `${unknown.label}の状態を確認するまで、ほかの変更はできません` : null,
     /** seq：文を出した順の番号（画面を開いた後に出た文かを判断するため） */
     notice: notice ? { tone: notice.tone, text: notice.text, target: notice.target, fromCheck: notice.fromCheck, seq: notice.seq } : null,
     announce,
@@ -654,7 +659,7 @@ export function OperationStatus({ operations, idPrefix, className }: { operation
     <div className={cn("contents", className)}>
       {t(unknown && (
         <Alert variant="warning" role="alert" data-testid={`${idPrefix}-unknown`}>
-          <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Cannot confirm whether ${t(unknown.label)} completed` : `${unknown.label}が完了したかを確認できていません`}</AlertTitle>
+          <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Cannot confirm whether the ${t(unknown.label)} was completed` : `${unknown.label}が完了したかを確認できていません`}</AlertTitle>
           <AlertDescription className="[word-break:auto-phrase]">{t("応答を受け取れませんでした。処理されている場合があります。「状態を確認」で確かめてください。")}</AlertDescription>
           <AlertAction>
             <Button size="sm" variant="secondary" onClick={() => void check()} loading={checking} data-testid={`${idPrefix}-check`}>{t("状態を確認")}</Button>

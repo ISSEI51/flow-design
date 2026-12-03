@@ -50,6 +50,9 @@ for (const locale of ["ja", "en"] as const) {
     await page.getByTestId("initial-setup-name").fill("Example Studio")
     await page.getByTestId("initial-setup-next").click()
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Region and fiscal year" : "地域と会計年度")
+    await expect(page.getByTestId("initial-setup-requirement")).toContainText(english
+      ? "Default time zone: Japan time (Tokyo). Default fiscal year start: April."
+      : "日本時間（東京）、4 月始まり")
     await page.getByTestId("initial-setup-create").click()
     await expect(page).toHaveURL(/route=dashboard\.strategic/)
     const workspaces = await page.evaluate(() => window.__fdReference!.control.data().workspaces.filter((w) => w.name === "Example Studio"))
@@ -86,3 +89,23 @@ for (const locale of ["ja", "en"] as const) {
     await expect(matrix).toContainText(english ? "Allowed" : "できる")
   })
 }
+
+test("en: member deactivation and reactivation resolve unknown results without resending", async ({ page }) => {
+  await open(page, "member-management", "en")
+  const actions = page.getByRole("button", { name: "Actions for Misaki Tanaka" })
+  for (const [kind, menu, result] of [
+    ["deactivate", "members-menu-deactivate", "deactivation"],
+    ["reactivate", "members-menu-reactivate", "reactivation"],
+  ] as const) {
+    await page.evaluate((operation) => window.__fdReference!.control.failNext(`members.${operation}`, "network-after"), kind)
+    await actions.click()
+    await page.getByTestId(menu).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: kind === "deactivate" ? "Deactivate" : "Reactivate", exact: true }).click()
+    await expect(page.getByTestId("members-unknown")).toContainText(`Cannot confirm whether the ${result} of 田中 美咲 was completed`)
+    await page.getByTestId("members-confirm").getByRole("button", { name: "Close" }).click()
+    await page.getByTestId("members-check").click()
+    await expect(page.getByTestId("members-notice")).toHaveText(`The ${result} of 田中 美咲 was completed.`)
+    const requests = await page.evaluate((operation) => window.__fdReference!.control.requests(`members.${operation}`).length, kind)
+    expect(requests).toBe(1)
+  }
+})

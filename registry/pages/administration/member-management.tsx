@@ -599,7 +599,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         {
           success: () => t(`${nameOf(c.item)}への招待を取り消しました`),
           target: c.item.id,
-          targetLabel: t(`${nameOf(c.item)}への招待の取り消し`),
+          targetLabel: locale === "en" ? `cancellation of the invitation for ${nameOf(c.item)}` : `${nameOf(c.item)}への招待の取り消し`,
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -620,7 +620,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         {
           success: () => t(`${name}を組織から除外しました`),
           target: c.item.id,
-          targetLabel: t(`${name}を組織から除外する操作`),
+          targetLabel: locale === "en" ? `removal of ${name} from the organization` : `${name}を組織から除外する操作`,
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -640,7 +640,9 @@ function MemberList<P extends string, F extends string, R extends string>({
       {
         success: () => (c.kind === "deactivate" ? t(`${name}の利用を停止しました`) : t(`${name}の利用を再開しました`)),
         target: c.item.id,
-        targetLabel: t(`${name}の${label}`),
+        targetLabel: locale === "en"
+          ? `${c.kind === "deactivate" ? "deactivation" : "reactivation"} of ${name}`
+          : `${name}の${label}`,
         onSucceeded: () => {
           afterChange()
           // 押したボタンは、反対の操作のボタンに入れ替わる。入れ替わった後のボタンへフォーカスを移す
@@ -685,7 +687,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       .run(`resend:${item.id}`, t("招待の送り直し"), () => actions.resendInvitation({ invitationId: item.id, expectedVersion: item.version }), {
         success: () => t(`${item.email}に招待を送り直しました`),
         target: item.id,
-        targetLabel: t(`${item.email}への招待の送り直し`),
+        targetLabel: locale === "en" ? `invitation resend to ${item.email}` : `${item.email}への招待の送り直し`,
         onSucceeded: afterChange,
         onApplied: afterChange,
       })
@@ -1066,7 +1068,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                 {
                   success: () => `${roleTarget.name}のロールを${role.name}に変更しました`,
                   target: roleTarget.id,
-                  targetLabel: `${roleTarget.name}のロールの変更`,
+                  targetLabel: locale === "en" ? `role change for ${roleTarget.name}` : `${roleTarget.name}のロールの変更`,
                   onSucceeded: () => {
                     setRoleChange(null)
                     afterChange()
@@ -1512,7 +1514,7 @@ function MemberDetailSheet({
                 <div className="flex flex-col gap-3" data-testid={`${idPrefix}-sheet-status`}>
                   {t(operations.unknown && (
                     <Alert variant="warning">
-                      <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Cannot confirm whether ${t(operations.unknown.label)} completed` : `${operations.unknown.label}が完了したかを確認できていません`}</AlertTitle>
+                      <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Cannot confirm whether the ${t(operations.unknown.label)} was completed` : `${operations.unknown.label}が完了したかを確認できていません`}</AlertTitle>
                       <AlertAction>
                         <Button size="sm" variant="secondary" onClick={checkFromSheet} loading={operations.checking}>{t("状態を確認")}</Button>
                       </AlertAction>
