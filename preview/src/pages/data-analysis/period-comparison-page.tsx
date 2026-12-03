@@ -39,6 +39,31 @@ const todays: [string, Date][] = [
   ["2024/02/29（うるう日）", makeDate(2024, 2, 29)!],
   ["2026/01/10（年をまたぐ）", makeDate(2026, 1, 10)!],
 ]
+const englishTodayLabels = ["Nov 25, 2026 (mid-month)", "Mar 30, 2026 (no matching day last month)", "Feb 29, 2024 (leap day)", "Jan 10, 2026 (year boundary)"]
+const englishModes: Partial<Record<ComparisonMode, string>> = { "previous-month": "Previous month", "previous-year": "Same period last year", "previous-period": "Previous period" }
+const englishBasis: Partial<Record<ComparisonBasis, string>> = { calendar: "Calendar period", "elapsed-days": "Same elapsed days", "elapsed-time": "Same elapsed time", "point-in-time": "Same point in time", weekday: "Same weekdays", "business-days": "Same business days" }
+const englishBucketReason: Record<string, string> = {
+  "現在の期間に対応する区間がありません": "No matching interval in the current period",
+  "比較期間に対応する区間がありません": "No matching interval in the comparison period",
+  "まだ始まっていない区間です": "This interval has not started",
+  "集計済みの時刻がわからない区間です": "The data as-of time is unknown for this interval",
+  "集計の途中の区間です": "This interval is still being aggregated",
+  "比較期間の区間が確定していません": "The comparison interval is incomplete",
+  "区間の長さが異なります": "The intervals have different lengths",
+}
+function englishComparisonExplanation(value: string | null, kind: "reason" | "note") {
+  if (!value) return ""
+  if (value.startsWith("今日のデータは集計の途中")) return "Today's data is still being aggregated, so this is not a fair comparison."
+  if (value.startsWith("比較期間と分析の対象の日数が異なります")) return "The periods have different lengths."
+  if (value.startsWith("途中の期間を、比較期間の全体と比べています")) return "A partial period is compared with a complete period."
+  if (value.startsWith("比較先の期間が、同じ経過時間より短くなります")) return "The comparison period is shorter than the elapsed time in the selected period."
+  if (value.startsWith("集計済みの時刻が分析の対象の始まり以前")) return "No elapsed time is available for comparison."
+  const days = value.match(/(\d+) 日間.*?(\d+) 日間/)
+  if (days) return `The periods have different lengths (${days[1]} and ${days[2]} days).`
+  const business = value.match(/比較先の営業日が (\d+) 日/)
+  if (business) return `The comparison period has ${business[1]} business days.`
+  return kind === "reason" ? "The periods cannot be fairly compared." : "The comparison dates reflect the selected method."
+}
 
 function RangeDemo() {
   const __previewLocale = usePreviewLocale()
@@ -56,7 +81,7 @@ function RangeDemo() {
         <DemoControls legend={__previewLocale === "en" ? "today" : "今日"}>
           {todays.map(([l], i) => (
             <Radio key={l} name="pc-today" checked={today === i} onChange={() => setToday(i)}>
-              {l}
+              {__previewLocale === "en" ? englishTodayLabels[i] : l}
             </Radio>
           ))}
         </DemoControls>
@@ -68,7 +93,7 @@ function RangeDemo() {
               <TableRow>
                 <TableHead>{__previewLocale === "en" ? "Target of analysis" : "分析の対象"}</TableHead>
                 {modes.map((m) => (
-                  <TableHead key={m}>{comparisonLabels[m]}</TableHead>
+                  <TableHead key={m}>{__previewLocale === "en" ? englishModes[m] : comparisonLabels[m]}</TableHead>
                 ))}
               </TableRow>
             </TableHeader>
@@ -77,7 +102,7 @@ function RangeDemo() {
                 p.status !== "ready" ? null : (
                   <TableRow key={label}>
                     <TableCell className="whitespace-nowrap">
-                      {label}
+                      {__previewLocale === "en" ? ({ "今月": "This month", "先月（月の全体）": "Last month (full month)", "過去7日間": "Last 7 days" } as Record<string, string>)[label] ?? label : label}
                       <span className="block text-caption text-muted-foreground tabular-nums">{describeRange(p.range, __previewLocale === "en" ? "en-US" : "ja-JP")}</span>
                     </TableCell>
                     {modes.map((m) => {
@@ -88,8 +113,8 @@ function RangeDemo() {
                             <>
                               <span className="tabular-nums">{describeRange(c.range, __previewLocale === "en" ? "en-US" : "ja-JP")}</span>
                               <span className="block text-caption text-muted-foreground">
-                                {c.alignment === "same-elapsed" ? "同じ経過日数" : c.alignment === "full" ? "月の全体" : `${c.days} 日間`}
-                                {c.note && `。${c.note}`}
+                                {__previewLocale === "en" ? (c.alignment === "same-elapsed" ? "Same elapsed days" : c.alignment === "full" ? "Full month" : `${c.days} days`) : (c.alignment === "same-elapsed" ? "同じ経過日数" : c.alignment === "full" ? "月の全体" : `${c.days} 日間`)}
+                                {c.note && (__previewLocale === "en" ? `. ${englishComparisonExplanation(c.note, "note")}` : `。${c.note}`)}
                               </span>
                             </>
                           )}
@@ -124,7 +149,7 @@ function BasisDemo() {
         <DemoControls legend={__previewLocale === "en" ? "Today (collected time is 14:30)" : "今日（集計済みの時刻は 14:30）"}>
           {todays.map(([l], k) => (
             <Radio key={l} name="pc-basis-today" checked={todayIndex === k} onChange={() => setTodayIndex(k)}>
-              {l}
+              {__previewLocale === "en" ? englishTodayLabels[k] : l}
             </Radio>
           ))}
         </DemoControls>
@@ -145,12 +170,12 @@ function BasisDemo() {
                 const c = comparisonRange({ period: p, mode: "previous-month", basis: b, context: ctx, businessCalendar: weekdays })
                 return (
                   <TableRow key={b} data-basis={b}>
-                    <TableCell className="whitespace-nowrap">{comparisonBasisLabels[b]}</TableCell>
+                    <TableCell className="whitespace-nowrap">{__previewLocale === "en" ? englishBasis[b] : comparisonBasisLabels[b]}</TableCell>
                     <TableCell className="tabular-nums">
                       {c.status === "ready" ? describeRange(c.range, __previewLocale === "en" ? "en-US" : "ja-JP") : "—"}
-                      {c.status === "ready" && c.note && <span className="block text-caption text-muted-foreground">{c.note}</span>}
+                      {c.status === "ready" && c.note && <span className="block text-caption text-muted-foreground">{__previewLocale === "en" ? englishComparisonExplanation(c.note, "note") : c.note}</span>}
                     </TableCell>
-                    <TableCell>{c.status === "ready" ? (c.fair ? "公平" : `公平ではない：${c.reason}`) : "比較できない"}</TableCell>
+                    <TableCell>{c.status === "ready" ? (c.fair ? (__previewLocale === "en" ? "Fair" : "公平") : (__previewLocale === "en" ? `Not fair: ${englishComparisonExplanation(c.reason, "reason")}` : `公平ではない：${c.reason}`)) : (__previewLocale === "en" ? "Cannot compare" : "比較できない")}</TableCell>
                   </TableRow>
                 )
               })}
@@ -182,7 +207,7 @@ function AlignDemo() {
             ] as [AlignBy, string][]
           ).map(([v, l]) => (
             <Radio key={v} name="pc-align-by" checked={by === v} onChange={() => setBy(v)}>
-              {l}
+              {__previewLocale === "en" ? ({ position: "By position", elapsed: "Elapsed from the period start", calendar: "Calendar position" } as Record<AlignBy, string>)[v] : l}
             </Radio>
           ))}
         </DemoControls>
@@ -200,9 +225,9 @@ function AlignDemo() {
             <TableBody>
               {rows.map((r) => (
                 <TableRow key={r.key} data-comparable={r.comparable}>
-                  <TableCell className="tabular-nums">{r.current ? `${describeRange(r.current, __previewLocale === "en" ? "en-US" : "ja-JP")}（${r.current.days}日）` : "—"}</TableCell>
-                  <TableCell className="tabular-nums">{r.baseline ? `${describeRange(r.baseline, __previewLocale === "en" ? "en-US" : "ja-JP")}（${r.baseline.days}日）` : "—"}</TableCell>
-                  <TableCell>{r.comparable ? "比べられる" : `比べない：${r.reason}`}</TableCell>
+                  <TableCell className="tabular-nums">{r.current ? (__previewLocale === "en" ? `${describeRange(r.current, "en-US")} (${r.current.days} days)` : `${describeRange(r.current, "ja-JP")}（${r.current.days}日）`) : "—"}</TableCell>
+                  <TableCell className="tabular-nums">{r.baseline ? (__previewLocale === "en" ? `${describeRange(r.baseline, "en-US")} (${r.baseline.days} days)` : `${describeRange(r.baseline, "ja-JP")}（${r.baseline.days}日）`) : "—"}</TableCell>
+                  <TableCell>{r.comparable ? (__previewLocale === "en" ? "Comparable" : "比べられる") : (__previewLocale === "en" ? `Not compared: ${r.reason ? englishBucketReason[r.reason] ?? "The intervals cannot be compared" : "No matching interval"}` : `比べない：${r.reason}`)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -226,6 +251,13 @@ const cases: { label: string; current: ComparableValue; baseline: ComparableValu
   { label: "比較のデータの取得に失敗", current: ready(18), baseline: { status: "unavailable" }, unit: "件" },
   { label: "集計の条件が異なる", current: ready(18), baseline: ready(15), reason: "前年は解約の定義が異なる", unit: "件" },
 ]
+const englishCaseLabels: Record<string, string> = {
+  "通常": "Standard", "基準値が 0": "Baseline is zero", "ともに 0": "Both are zero",
+  "基準値がマイナス": "Negative baseline", "赤字から黒字": "Loss to profit",
+  "割合（4.0% → 3.2%）": "Percentage (4.0% → 3.2%)",
+  "比較のデータがない": "No comparison data", "比較のデータの取得に失敗": "Comparison data unavailable",
+  "集計の条件が異なる": "Different aggregation criteria",
+}
 
 function CasesDemo() {
   const __previewLocale = usePreviewLocale()
@@ -244,17 +276,17 @@ function CasesDemo() {
         </TableHeader>
         <TableBody>
           {cases.map((c) => {
-            const r = compareValues({ current: c.current, baseline: c.baseline, kind: c.kind, incomparableReason: c.reason })
-            const format = c.kind === "ratio" ? { style: "ratio" as const, maximumFractionDigits: 1, minimumFractionDigits: 1 } : { unit: c.unit }
+            const r = compareValues({ current: c.current, baseline: c.baseline, kind: c.kind, incomparableReason: c.reason && __previewLocale === "en" ? "Churn was defined differently last year" : c.reason })
+            const format = localizedMetricFormat(c.kind === "ratio" ? { style: "ratio" as const, maximumFractionDigits: 1, minimumFractionDigits: 1 } : { unit: c.unit }, __previewLocale)
             const rate = describeComparison(r, { format, show: "rate" })
             return (
               <TableRow key={c.label} data-case={c.label}>
-                <TableCell>{c.label}</TableCell>
+                <TableCell>{__previewLocale === "en" ? englishCaseLabels[c.label] : c.label}</TableCell>
                 <TableCell align="right" className="whitespace-nowrap tabular-nums">
                   {r.status === "ready" ? (c.kind === "ratio" ? describeComparison(r, { format, show: "points" }).text : describeComparison(r, { format, show: "difference" }).text) : "—"}
                 </TableCell>
                 <TableCell align="right" className="whitespace-nowrap tabular-nums text-muted-foreground">
-                  {r.status === "ready" ? (r.rate === null ? "算出できない" : rate.text) : "—"}
+                  {r.status === "ready" ? (r.rate === null ? (__previewLocale === "en" ? "Cannot calculate" : "算出できない") : rate.text) : "—"}
                 </TableCell>
                 <TableCell>
                   <ComparisonValue result={r} label={__previewLocale === "en" ? "Compared to previous period" : "前期比"} format={format} kind={c.kind} direction="increase" evaluationLabel="never" />
@@ -276,6 +308,10 @@ const overlayConfig = {
 
 function OverlayChart() {
   const __previewLocale = usePreviewLocale()
+  const config = __previewLocale === "en" ? {
+    current: { ...overlayConfig.current, label: "This month (Nov 1–25)" },
+    baseline: { ...overlayConfig.baseline, label: "Previous month (Oct 1–31)" },
+  } : overlayConfig
   const p = resolvePeriod({ kind: "relative", id: "this-month" }, analysisContext)
   if (p.status !== "ready") return null
   const cur = buildBuckets({ from: p.range.from, to: makeDate(2026, 11, 30)! }, "day", analysisContext)
@@ -290,27 +326,27 @@ function OverlayChart() {
     if (r.current && !future) a = add(a, revenueIn(r.current, defaultAnalysisFilters))
     if (r.baseline) b = add(b, revenueIn(r.baseline, defaultAnalysisFilters))
     return {
-      day: `${index + 1}日目`,
+      day: __previewLocale === "en" ? `Day ${index + 1}` : `${index + 1}日目`,
       current: r.current && !future ? a : null,
       baseline: r.baseline ? b : null,
-      currentDate: r.current ? formatDate(r.current.from) : "—",
-      baselineDate: r.baseline ? formatDate(r.baseline.from) : "—",
+      currentDate: r.current ? formatDate(r.current.from, __previewLocale === "en" ? "en-US" : "ja-JP") : "—",
+      baselineDate: r.baseline ? formatDate(r.baseline.from, __previewLocale === "en" ? "en-US" : "ja-JP") : "—",
     }
   })
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid="pc-overlay">
       <p id="pc-overlay-desc" className="text-caption text-muted-foreground">{__previewLocale === "en" ? "The cumulative sales from the 1st of the month are stacked by the elapsed day. You can check the original date in the tooltip and table." : "月の 1 日からの累計の売上を、経過した日でそろえて重ねる。Tooltip と表で元の日付を確かめられる。"}</p>
-      <ChartContainer config={overlayConfig} aria-label={__previewLocale === "en" ? "Cumulative sales for this month and the previous month" : "今月と前月の累計の売上"} aria-describedby="pc-overlay-desc" className="aspect-auto h-64 w-full">
+      <ChartContainer config={config} aria-label={__previewLocale === "en" ? "Cumulative sales for this month and the previous month" : "今月と前月の累計の売上"} aria-describedby="pc-overlay-desc" className="aspect-auto h-64 w-full">
         <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid {...chartStyles.grid} />
           <XAxis dataKey="day" {...chartStyles.axis} interval="preserveStartEnd" minTickGap={24} />
-          <YAxis {...chartStyles.axis} width={64} tickFormatter={manYen} />
+          <YAxis {...chartStyles.axis} width={64} tickFormatter={(v: number) => __previewLocale === "en" ? fmt(v, localizedMetricFormat(yenFormat, "en")) : manYen(v)} />
           <ChartTooltip
             content={
               <ChartTooltipContent
                 labelFormatter={(_, payload) => {
                   const r = payload?.[0]?.payload as (typeof rows)[number] | undefined
-                  return r ? `${r.day}（今月 ${r.currentDate}、前月 ${r.baselineDate}）` : ""
+                  return r ? (__previewLocale === "en" ? `${r.day} (this month ${r.currentDate}; previous month ${r.baselineDate})` : `${r.day}（今月 ${r.currentDate}、前月 ${r.baselineDate}）`) : ""
                 }}
                 valueFormatter={(v) => fmt(v, localizedMetricFormat(yenFormat, __previewLocale))}
               />

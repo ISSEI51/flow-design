@@ -110,7 +110,7 @@ export function OperationsDashboard() {
       <PageHeader>
         <PageHeaderContent>
           <PageHeaderTitle>{__previewLocale === "en" ? "Process monitoring" : "処理の監視"}</PageHeaderTitle>
-          <PageHeaderDescription>{__previewLocale === "en" ? "fictitious data. Value for the last 15 minutes." : "架空のデータ。直近 15 分の値。"}{auto ? `${analysisServer.realtime.intervalMs / 1000} 秒ごとに更新します。` : "自動の更新を止めています。"}</PageHeaderDescription>
+          <PageHeaderDescription>{__previewLocale === "en" ? "Fictitious data. Values for the last 15 minutes. " : "架空のデータ。直近 15 分の値。"}{__previewLocale === "en" ? (auto ? `Updates every ${analysisServer.realtime.intervalMs / 1000} seconds.` : "Automatic updates are paused.") : (auto ? `${analysisServer.realtime.intervalMs / 1000} 秒ごとに更新します。` : "自動の更新を止めています。")}</PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions className="items-center gap-4">
           <span className="text-caption text-muted-foreground tabular-nums" data-testid="ops-updated">
@@ -142,7 +142,7 @@ export function OperationsDashboard() {
                     {a.severity === "critical" ? <CircleX aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-destructive" /> : <AlertTriangle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-warning" />}
                     <div className="min-w-0">
                       <p className="text-ui font-medium [word-break:auto-phrase]">
-                        <span className={a.severity === "critical" ? "text-destructive" : "text-warning"}>{a.severity === "critical" ? "重大" : "注意"}</span>
+                        <span className={a.severity === "critical" ? "text-destructive" : "text-warning"}>{__previewLocale === "en" ? (a.severity === "critical" ? "Critical" : "Warning") : (a.severity === "critical" ? "重大" : "注意")}</span>
                         <span className="mx-2 text-muted-foreground">・</span>
                         {a.title}
                       </p>

@@ -50,7 +50,7 @@ function InlineExpansionDemo() {
                     size="icon-sm"
                     aria-expanded={expanded}
                     aria-controls={`${inv.id}-lines`}
-                    aria-label={`${inv.id}の明細`}
+                    aria-label={__previewLocale === "en" ? `Details for ${inv.id}` : `${inv.id}の明細`}
                     onClick={() => setOpen((o) => (expanded ? o.filter((x) => x !== inv.id) : [...o, inv.id]))}
                   >
                     {expanded ? <ChevronDown /> : <ChevronRight />}

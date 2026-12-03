@@ -13,9 +13,11 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { formatDate, fromDateString, toDateString } from "@/lib/date"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { useAppShell } from "@/patterns/app-shell"
-import { AnalysisPeriodFilter, ComparisonSelect, GranularitySelect } from "@/patterns/analysis-controls"
+import { AnalysisPeriodFilter, ComparisonSelect } from "@/patterns/analysis-controls"
+import { GranularitySelect } from "./analysis-controls-locale"
 import { describeRange, type ComparisonRange, type DayRange } from "@/patterns/analysis-period"
-import { scopeFilters, useAnalysisQuery, useCrossFilter, type CrossFilterSelection } from "@/patterns/analysis-query"
+import { scopeFilters, useCrossFilter, type CrossFilterSelection } from "@/patterns/analysis-query"
+import { useAnalysisQuery } from "./analysis-query-locale"
 import { AnalysisRegion, AnalysisScopeNote } from "./analysis-region"
 import { useFilterDraft } from "@/patterns/browse-query"
 import { useBrowseData } from "@/patterns/browse-data"
@@ -112,6 +114,10 @@ function useDrillCapture(key: string, snapshot: () => Omit<Snapshot, "position">
 }
 
 const reasons = ["利用頻度が低い", "予算の削減", "他社の製品に移行", "事業の縮小", "機能が不足している", "担当者の異動"]
+const englishReasons: Record<string, string> = {
+  "利用頻度が低い": "Low usage", "予算の削減": "Budget reduction", "他社の製品に移行": "Moved to another product",
+  "事業の縮小": "Business downsizing", "機能が不足している": "Missing features", "担当者の異動": "Contact reassigned",
+}
 const PAGE_SIZE = 10
 
 const toKey = (d: Date) => toDateString(d)
@@ -138,8 +144,9 @@ export function RetentionDashboard({ route }: { route: Route }) {
   const scope = scopeOf(session)
   const context = useMemo(() => analysisContextFor(session.timeZone), [session.timeZone])
   // URL の地域が複数の場合は、この画面で選べる 1 つにし、知らせる（画面に示す条件と、集計の条件を同じにする）
-  const restored = useMemo(() => singleRegionQuery(queryFromParams(route.params)), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const restored = useMemo(() => singleRegionQuery(queryFromParams(route.params), __previewLocale), [__previewLocale]) // eslint-disable-line react-hooks/exhaustive-deps
   const a = useAnalysisQuery<AnalysisFilters>({
+    locale: __previewLocale,
     defaultQuery: { period: { kind: "relative", id: "last-12-months" }, comparison: "previous-year", filters: defaultAnalysisFilters },
     initialQuery: restored.query,
     context,
@@ -192,7 +199,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
     listKey,
     () => ({
       ...churnedAccountList({ range: range!, filters: listFilters!, role: session.role, reason, hiddenCountPolicy: session.hiddenCountPolicy }),
-      cond: condOf(listFilters!, { extra: reason ? [__previewLocale === "en" ? `Churn reason: ${reason}` : `解約の理由：${reason}`] : [] }),
+      cond: condOf(listFilters!, { extra: reason ? [__previewLocale === "en" ? `Churn reason: ${englishReasons[reason] ?? reason}` : `解約の理由：${reason}`] : [] }),
     }),
     scope
   )
@@ -279,6 +286,8 @@ export function RetentionDashboard({ route }: { route: Route }) {
         <div className="flex min-w-0 flex-col gap-3">
           <div role="group" aria-label={__previewLocale === "en" ? "Conditions for the entire page" : "ページ全体の条件"} className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4" data-testid="analysis-global-filters">
             <AnalysisPeriodFilter
+              locale={__previewLocale === "en" ? "en-US" : "ja-JP"}
+              label={__previewLocale === "en" ? "Period" : undefined}
               value={a.query.period}
               onValueChange={a.setPeriod}
               presets={["last-12-months", "this-fiscal-year", "last-fiscal-year", "last-90-days", "last-month"]}
@@ -287,6 +296,8 @@ export function RetentionDashboard({ route }: { route: Route }) {
               min={DATA_START}
             />
             <ComparisonSelect
+              locale={__previewLocale === "en" ? "en-US" : "ja-JP"}
+              label={__previewLocale === "en" ? "Compare with" : undefined}
               value={a.query.comparison}
               onValueChange={(m) => a.setComparison(m)}
               options={["previous-year", "previous-month", "previous-period", "custom", "none"]}
@@ -380,7 +391,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
             status={trend.status}
             staleLabel={stale(trend)}
             error={trend.status === "error" ? { title: "解約率の推移を取得できませんでした", onRetry: trend.reload } : null}
-            actions={<GranularitySelect value={a.granularity} onValueChange={a.setGranularity} options={a.granularities} shown={["day", "week", "month", "quarter", "year"]} />}
+            actions={<GranularitySelect locale={__previewLocale === "en" ? "en-US" : "ja-JP"} label={__previewLocale === "en" ? "Aggregation unit" : undefined} value={a.granularity} onValueChange={a.setGranularity} options={a.granularities} shown={["day", "week", "month", "quarter", "year"]} />}
             conditions={
               a.notice ? (
                 <p role="status" className="text-caption text-foreground" data-testid="granularity-notice">
@@ -467,12 +478,12 @@ export function RetentionDashboard({ route }: { route: Route }) {
             conditions={
               <>
                 {listSel && <AnalysisScopeNote>{__previewLocale === "en" ? `Plan: ${listSel.label} (selected from the plan breakdown)` : `プラン：${listSel.label}（プラン別の内訳で選択）`}</AnalysisScopeNote>}
-                {reason && <AnalysisScopeNote>{__previewLocale === "en" ? `Churn reason: ${reason} (filter for this list only)` : `解約の理由：${reason}（この一覧だけの条件）`}</AnalysisScopeNote>}
+                {reason && <AnalysisScopeNote>{__previewLocale === "en" ? `Churn reason: ${englishReasons[reason] ?? reason} (filter for this list only)` : `解約の理由：${reason}（この一覧だけの条件）`}</AnalysisScopeNote>}
               </>
             }
             actions={
               <>
-                <ListSelect label={__previewLocale === "en" ? "Reason for cancellation" : "解約の理由"} value={reason ?? "all"} items={[{ value: "all", label: "すべての理由" }, ...reasons.map((r) => ({ value: r, label: r }))]} onChange={(v) => setReason(v === "all" ? null : v)} testId="retention-reason" />
+                <ListSelect label={__previewLocale === "en" ? "Reason for cancellation" : "解約の理由"} value={reason ?? "all"} items={[{ value: "all", label: __previewLocale === "en" ? "All reasons" : "すべての理由" }, ...reasons.map((r) => ({ value: r, label: __previewLocale === "en" ? englishReasons[r] : r }))]} onChange={(v) => setReason(v === "all" ? null : v)} testId="retention-reason" />
                 <ListSelect label={__previewLocale === "en" ? "sort order" : "並び順"} value={sort} items={[{ value: "end", label: "解約日の新しい順" }, { value: "fee", label: "月額の大きい順" }]} onChange={(v) => setSort(v as "end" | "fee")} testId="retention-sort" />
               </>
             }
@@ -539,6 +550,16 @@ type TrendPoint = ReturnType<typeof churnTrend>[number]
 
 function ChurnTrend({ rows, drill }: { rows: TrendPoint[]; drill: (row: TrendPoint, series: "current" | "baseline") => string }) {
   const __previewLocale = usePreviewLocale()
+  const fullLabel = (row: TrendPoint) => {
+    const from = fromDateString(row.from)
+    const to = fromDateString(row.to)
+    return __previewLocale === "en" && from && to ? describeRange({ from, to }, "en-US").replace("〜", " – ") : row.fullLabel
+  }
+  const config = __previewLocale === "en" ? {
+    ratePct: { ...trendConfig.ratePct, label: "Churn rate (complete intervals)" },
+    partialPct: { ...trendConfig.partialPct, label: "Current interval" },
+    previousYearPct: { ...trendConfig.previousYearPct, label: "Previous year" },
+  } : trendConfig
   // 途中の区間（今日を含み、区間の単位が続いている区間）は、確定した区間と同じ線で描かない（日数が少なく、値が低く見える）。
   // 直前の確定した区間と途中の区間の 2 点を、点線の別の系列にする。
   const progressIndex = rows.findIndex((r) => r.open)
@@ -546,6 +567,7 @@ function ChurnTrend({ rows, drill }: { rows: TrendPoint[]; drill: (row: TrendPoi
     const pct = r.rate === null ? null : r.rate * 100
     return {
       ...r,
+      label: __previewLocale === "en" ? fromDateString(r.from)?.toLocaleDateString("en-US", { month: "short", day: "numeric" }) ?? r.label : r.label,
       ratePct: r.open ? null : pct,
       partialPct: progressIndex >= 0 && (i === progressIndex || i === progressIndex - 1) ? pct : null,
       previousYearPct: r.previousYear === null ? null : r.previousYear * 100,
@@ -559,12 +581,15 @@ function ChurnTrend({ rows, drill }: { rows: TrendPoint[]; drill: (row: TrendPoi
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid="retention-trend-chart">
       <p id="retention-trend-desc" className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Churn rate for each section. The previous year is the value for the same section one year ago (gray dashed line). The denominator is the number of contracts on the day before the first day of the section. The interval including today is the intermediate value (dotted line)." : "区間ごとの解約率。前年は同じ区間の 1 年前の値（灰色の破線）。区間の初日の前日の契約中の件数が分母。今日を含む区間は途中の値（点線）。"}</p>
-      <ChartContainer config={trendConfig} aria-label={__previewLocale === "en" ? "Churn rate trends" : "解約率の推移"} aria-describedby="retention-trend-desc" className="aspect-auto h-64 w-full">
+      <ChartContainer config={config} aria-label={__previewLocale === "en" ? "Churn rate trends" : "解約率の推移"} aria-describedby="retention-trend-desc" className="aspect-auto h-64 w-full">
         <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid {...chartStyles.grid} />
           <XAxis dataKey="label" {...chartStyles.axis} interval="preserveStartEnd" minTickGap={12} />
           <YAxis {...chartStyles.axis} width={48} tickFormatter={(v: number) => `${v.toFixed(1)}%`} domain={[0, top]} ticks={ticks} />
-          <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => (p?.[0]?.payload as TrendPoint | undefined)?.fullLabel ?? ""} valueFormatter={(v) => `${v.toFixed(1)}%`} />} />
+          <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => {
+            const row = p?.[0]?.payload as TrendPoint | undefined
+            return row ? fullLabel(row) : ""
+          }} valueFormatter={(v) => `${v.toFixed(1)}%`} />} />
           <ChartLegend content={<ChartLegendContent />} />
           <Line dataKey="previousYearPct" stroke="var(--color-previousYearPct)" {...chartStyles.forecastLine} strokeDasharray="4 4" {...chartAnimation} />
           <Line dataKey="ratePct" stroke="var(--color-ratePct)" {...chartStyles.line} {...chartAnimation} />
@@ -587,7 +612,7 @@ function ChurnTrend({ rows, drill }: { rows: TrendPoint[]; drill: (row: TrendPoi
               return (
                 <TableRow key={r.key}>
                   <TableCell>
-                    {r.fullLabel}
+                    {fullLabel(r)}
                     {r.open ? <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "(Intermediate section)" : "（途中の区間）"}</span> : r.partial && <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "(Part of the period)" : "（期間の一部）"}</span>}
                   </TableCell>
                   <TableCell align="right" className="tabular-nums">
@@ -599,11 +624,11 @@ function ChurnTrend({ rows, drill }: { rows: TrendPoint[]; drill: (row: TrendPoi
                   <TableCell>
                     <span className="flex flex-wrap gap-x-4">
                       <DrillDownLink origin={`trend:${r.key}`} href={drill(r, "current")} showIcon={false} className="text-caption">
-                        {r.fullLabel}
+                        {fullLabel(r)}
                       </DrillDownLink>
                       {r.previousYear !== null && (
                         <DrillDownLink origin={`trend-py:${r.key}`} href={drill(r, "baseline")} showIcon={false} className="text-caption text-muted-foreground">
-                          {__previewLocale === "en" ? `Previous year (${r.previousYearLabel})` : `前年（${r.previousYearLabel}）`}
+                          {__previewLocale === "en" ? `Previous year (${fromDateString(r.pyFrom)?.toLocaleDateString("en-US", { month: "short", year: "numeric" }) ?? r.previousYearLabel})` : `前年（${r.previousYearLabel}）`}
                         </DrillDownLink>
                       )}
                     </span>
@@ -706,7 +731,7 @@ function AccountList({
                   {fmt(r.fee, localizedMetricFormat({ ...yenFormat, notation: "standard" }, __previewLocale))}
                 </TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">{formatDate(fromDateString(r.end))}</TableCell>
-                <TableCell>{r.reason}</TableCell>
+                <TableCell>{__previewLocale === "en" ? englishReasons[r.reason] ?? r.reason : r.reason}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -756,7 +781,7 @@ function AccountSummary({ account }: { account: AccountDetail }) {
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Cancellation date" : "解約日"}</dt>
       <dd className="tabular-nums">{account.end ? (__previewLocale === "en" ? fromDateString(account.end)?.toLocaleDateString("en-US") ?? "—" : formatDate(fromDateString(account.end))) : (__previewLocale === "en" ? "Active" : "契約中")}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Reason for cancellation" : "解約の理由"}</dt>
-      <dd>{account.churnReason ?? "—"}</dd>
+      <dd>{account.churnReason ? (__previewLocale === "en" ? englishReasons[account.churnReason] ?? account.churnReason : account.churnReason) : "—"}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Contact person" : "担当者"}</dt>
       <dd>{account.owner}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Monthly change" : "月額の推移"}</dt>

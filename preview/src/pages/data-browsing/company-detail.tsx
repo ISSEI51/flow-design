@@ -139,7 +139,7 @@ export function EditCompanySheet({
       toast({ variant: "success", title: __previewLocale === "en" ? `${saved.company} was saved` : `${saved.company}を保存しました` })
     } catch {
       setSaving(false)
-      setError("サーバーに接続できませんでした。入力した内容は残っています。時間をおいて、もう一度保存してください。")
+      setError(__previewLocale === "en" ? "Could not connect to the server. Your input has been preserved. Please try saving again later." : "サーバーに接続できませんでした。入力した内容は残っています。時間をおいて、もう一度保存してください。")
     }
   }
 

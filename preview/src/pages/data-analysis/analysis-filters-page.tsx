@@ -3,10 +3,12 @@ import { useState } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
-import { AnalysisPeriodFilter, ComparisonSelect, GranularitySelect } from "@/patterns/analysis-controls"
+import { AnalysisPeriodFilter, ComparisonSelect } from "@/patterns/analysis-controls"
+import { GranularitySelect } from "./analysis-controls-locale"
 import { buildBuckets, describeRange, granularityLabels, hoursInDay, toInstantRange, type WeekStartsOn } from "@/patterns/analysis-period"
 import { fromDateString, makeDate } from "@/lib/date"
-import { scopeFilters, useAnalysisQuery } from "@/patterns/analysis-query"
+import { scopeFilters } from "@/patterns/analysis-query"
+import { useAnalysisQuery } from "./analysis-query-locale"
 
 import { defaultAnalysisFilters, newAccountsIn, planLabels, plans, regionLabels, regions, type AnalysisFilters, type Plan, type Region } from "../../data/data-analysis/subscriptions"
 import { Compare, Section } from "../../layout/section"
@@ -24,6 +26,7 @@ function PeriodDemo() {
   const [weekStartsOn, setWeekStartsOn] = useState<WeekStartsOn>(1)
   const context = { ...analysisContext, weekStartsOn }
   const a = useAnalysisQuery<AnalysisFilters>({
+    locale: __previewLocale,
     defaultQuery: { period: { kind: "relative", id: "this-month" }, comparison: "previous-month", filters: defaultAnalysisFilters },
     context,
   })
@@ -37,13 +40,15 @@ function PeriodDemo() {
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
           <AnalysisPeriodFilter
+              locale={__previewLocale === "en" ? "en-US" : "ja-JP"}
+              label={__previewLocale === "en" ? "Period" : undefined}
             value={a.query.period}
             onValueChange={a.setPeriod}
             presets={["today", "this-week", "last-week", "this-month", "last-month", "last-30-days", "last-90-days", "this-quarter", "this-fiscal-year"]}
             resolved={p}
             context={context}
           />
-          <GranularitySelect value={a.query.granularity} onValueChange={a.setGranularity} options={a.granularities} />
+          <GranularitySelect locale={__previewLocale === "en" ? "en-US" : "ja-JP"} label={__previewLocale === "en" ? "Aggregation unit" : undefined} value={a.query.granularity} onValueChange={a.setGranularity} options={a.granularities} />
           <ComparisonSelect value={a.query.comparison} onValueChange={(m) => a.setComparison(m)} options={["previous-month", "previous-year", "previous-period", "none"]} comparison={a.comparison} />
         </div>
         <DemoControls legend={__previewLocale === "en" ? "Start of the week (product settings)" : "週の始まり（製品の設定）"}>
