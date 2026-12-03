@@ -8,6 +8,7 @@ test("Gallery filters 20 existing Pages and keeps the feature visible", async ({
   await page.goto("/flow-design/en/gallery/")
   await expect(page.getByRole("heading", { name: "Explore working screens." })).toBeVisible()
   await expect(page.getByRole("link", { name: /Explore the application/ })).toHaveAttribute("href", "/flow-design/en/gallery/flow-business/")
+  await expect(page.locator(".gallery-feature img")).toHaveAttribute("src", "/flow-design/images/flow-business-dashboard-en.png")
   await expect(page.locator(".gallery-card")).toHaveCount(20)
   await page.getByRole("button", { name: "Analytics" }).click()
   await expect(page.locator(".gallery-card")).toHaveCount(3)

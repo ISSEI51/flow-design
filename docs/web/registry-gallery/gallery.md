@@ -32,7 +32,7 @@ node site/scripts/capture-gallery.mjs
 npm run site:build
 ```
 
-The script starts a loopback server on port 5199, loads each localized Gallery detail in Chromium with reduced motion, and captures its managed iframe as JPEG. For Flow Business it signs in through the regular demo form and captures its dashboard. It fails if either unverified `preview/public/avatars/landscape.png` or `portrait.png` is requested during a capture. The 21 JPG files are publication assets. Other review screenshots belong in the ignored `site/screenshots/` directory. The listing image set uses Japanese; the English live dashboard is available through the same Preview frame.
+The script starts a loopback server on port 5199, loads each localized Gallery detail in Chromium with reduced motion, and captures its managed iframe as JPEG. For Flow Business it signs in through the regular demo form and captures its dashboard. It fails if either unverified `preview/public/avatars/landscape.png` or `portrait.png` is requested during a capture. The 21 JPG files are publication assets. The English Gallery feature reuses Website's verified screenshot at `site/public/images/flow-business-dashboard-en.png`; its manifest path is shared by static HTML and the hydrated list. Other review screenshots belong in the ignored `site/screenshots/` directory. The remaining Page listing images use Japanese until their existing Pages have verified English rendering.
 
 ## Verification
 

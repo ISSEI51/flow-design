@@ -18,7 +18,7 @@ const categoryNames: Record<string, { ja: string; en: string }> = {
   authentication: { ja: "認証と導入", en: "Authentication & Onboarding" },
   administration: { ja: "管理", en: "Administration" },
 }
-const imageUrl = (item: SitePage) => `/flow-design/gallery-images/${item.gallery?.previewId}.jpg`
+const imageUrl = (item: SitePage, locale: Locale) => `/flow-design/${locale === "en" && item.gallery?.imageEn ? item.gallery.imageEn : `gallery-images/${item.gallery?.previewId}.jpg`}`
 const app = galleryPages.find((item) => item.gallery?.previewId === "reference-app")!
 
 export function GalleryIndex({ locale }: { locale: Locale }) {
@@ -28,7 +28,7 @@ export function GalleryIndex({ locale }: { locale: Locale }) {
     <header className="gallery-heading"><p>Gallery</p><h1>{locale === "ja" ? "完成した画面を体験する。" : "Explore working screens."}</h1><p>{locale === "ja" ? "画面を見て、操作して、設計の理由を確かめる。" : "See the screens, use them, and understand their design."}</p></header>
     <a className="gallery-feature" href={pageUrl(locale, app.id)}>
       <div className="gallery-feature-copy"><span>Flow Business</span><h2>{locale === "ja" ? "20の画面が、ひとつの仕事につながる。" : "Twenty screens. One connected journey."}</h2><p>{locale === "ja" ? "架空の業務アプリで、登録から分析までを体験できます。" : "Explore a fictional business application, from records to analysis."}</p><strong>{locale === "ja" ? "アプリを体験する" : "Explore the application"}<ArrowUpRight size={18} aria-hidden="true" /></strong></div>
-      <img src={imageUrl(app)} alt={locale === "ja" ? "Flow Business の画面" : "Flow Business screen"} loading="eager" />
+      <img src={imageUrl(app, locale)} alt={locale === "ja" ? "Flow Business の画面" : "Flow Business screen"} loading="eager" />
     </a>
     <section className="gallery-collection" aria-label={locale === "ja" ? "20種類の画面" : "20 pages"}>
       <div className="gallery-collection-heading"><h2>{locale === "ja" ? "画面を探す" : "Browse pages"}</h2><span>{shown.length} / 20</span></div>
@@ -36,7 +36,7 @@ export function GalleryIndex({ locale }: { locale: Locale }) {
         <button type="button" aria-pressed={category === "all"} onClick={() => setCategory("all")}>{locale === "ja" ? "すべて" : "All"}</button>
         {categories.map((id) => <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}>{categoryNames[id][locale]}</button>)}
       </div>
-      <div className="gallery-grid">{shown.map((item) => <a className="gallery-card" key={item.id} href={pageUrl(locale, item.id)}><div className="gallery-card-image"><img src={imageUrl(item)} alt="" loading="lazy" /></div><div className="gallery-card-caption"><div><span>{categoryNames[item.gallery!.category][locale]}</span><h3>{item[locale].heading}</h3></div><ArrowUpRight size={19} aria-hidden="true" /></div></a>)}</div>
+      <div className="gallery-grid">{shown.map((item) => <a className="gallery-card" key={item.id} href={pageUrl(locale, item.id)}><div className="gallery-card-image"><img src={imageUrl(item, locale)} alt="" loading="lazy" /></div><div className="gallery-card-caption"><div><span>{categoryNames[item.gallery!.category][locale]}</span><h3>{item[locale].heading}</h3></div><ArrowUpRight size={19} aria-hidden="true" /></div></a>)}</div>
     </section>
   </div>
 }
