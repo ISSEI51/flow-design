@@ -939,6 +939,7 @@ function DataTablePagination<TData extends RowData>({
   hasNextPage,
   disabled,
   labels,
+  unit,
   "aria-label": ariaLabel,
   className,
 }: {
@@ -948,6 +949,8 @@ function DataTablePagination<TData extends RowData>({
   hasNextPage?: boolean
   disabled?: boolean
   labels?: PaginationLabels
+  /** 件数の単位。省略時は PaginationControls の「件」。 */
+  unit?: string
   "aria-label"?: string
   className?: string
 }) {
@@ -963,6 +966,7 @@ function DataTablePagination<TData extends RowData>({
       hasNextPage={hasNextPage}
       disabled={disabled}
       labels={labels}
+      unit={unit}
       aria-label={ariaLabel}
       pageSizeOptions={pageSizeOptions}
       onPageChange={onPageChange}
