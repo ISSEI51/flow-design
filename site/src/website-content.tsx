@@ -37,7 +37,7 @@ const words = {
     journeyTitle: "Design the entire path to a goal.",
     journeyBody: "Arrange information in the order people understand it, make a decision, and act.",
     journeyCaption: "The Flow Design journey diagram connects purpose, understanding, decision, action, and goal. Its detailed notes are in Japanese; the steps above provide the English sequence.",
-    journeyAlt: "A five-step path from purpose to understanding, decision, action, and goal. The source image labels are in Japanese.",
+    journeyAlt: "A five-step path from purpose to understanding, decision, action, and goal. Each stage has an English name and Japanese detailed notes.",
     journeyDiagramLabel: "Journey diagram",
     journeyScrollHint: "Scroll horizontally to see the full diagram.",
     realTitle: "See the system in a working screen.",
