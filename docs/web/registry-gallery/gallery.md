@@ -22,14 +22,15 @@ The Flow Business data and accounts are fictional. The mock backend performs no 
 
 ## Published images
 
-`site/public/gallery-images/<previewId>.jpg` contains one listing image per Gallery item. Regenerate images from the existing `preview/` application:
+`site/public/gallery-images/<previewId>.jpg` contains one listing image per Gallery item. Regenerate images through the built Gallery and its `ManagedPreview` adapter:
 
 ```sh
-npm run preview:build
+npm run site:build
 node site/scripts/capture-gallery.mjs
+npm run site:build
 ```
 
-The script starts a loopback server on port 5187, loads each established preview ID in Chromium at 1280 × 800 with reduced motion, and writes JPEG images. For Flow Business it signs in to the fictional backend through the existing test control and captures its dashboard. It fails if either unverified `preview/public/avatars/landscape.png` or `portrait.png` is requested during a capture. The 21 JPG files are publication assets. Other review screenshots belong in the ignored `site/screenshots/` directory. The current image set is Japanese; English live previews depend on the Preview owner's locale adapter.
+The script starts a loopback server on port 5199, loads each localized Gallery detail in Chromium with reduced motion, and captures its managed iframe as JPEG. For Flow Business it signs in to the fictional backend through the existing test control and captures its dashboard. It fails if either unverified `preview/public/avatars/landscape.png` or `portrait.png` is requested during a capture. The 21 JPG files are publication assets. Other review screenshots belong in the ignored `site/screenshots/` directory. The current image set is Japanese; English live previews depend on the Preview owner's locale adapter.
 
 ## Verification
 

@@ -36,6 +36,8 @@ for (const page of pages) {
     assert.ok(html.includes('hreflang="ja"') && html.includes('hreflang="en"'))
     assert.ok(html.includes('property="og:title"') && html.includes('property="og:description"'))
     assert.ok(html.includes(`<h1>${copy.heading}</h1>`))
+    if (page.id === "gallery") for (const item of galleryPages) assert.ok(html.includes(`/flow-design/gallery-images/${item.gallery.previewId}.jpg`), `Missing static Gallery image: ${item.gallery.previewId}`)
+    if (page.gallery) assert.ok(html.includes(`/flow-design/gallery-images/${page.gallery.previewId}.jpg`), `Missing static detail image: ${page.gallery.previewId}`)
     assert.equal(sitemap.includes(`<loc>https://issei51.github.io${path}</loc>`), page.published)
     assert.equal(html.includes('<meta name="robots" content="noindex">'), !page.published)
     assert.ok(index.some((item) => item.href === path && item.locale === locale))
