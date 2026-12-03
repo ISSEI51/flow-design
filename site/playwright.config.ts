@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test"
 import { fileURLToPath } from "node:url"
 
 const port = process.env.SITE_TEST_PORT ?? "5200"
+if (!["5198", "5199", "5200"].includes(port)) throw new Error(`SITE_TEST_PORT ${port} is not permitted by the preview contract`)
 
 export default defineConfig({
   testDir: "tests",
