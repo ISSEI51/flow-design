@@ -641,6 +641,15 @@ const trendConfig = {
   // 予測（Pattern では chart-3 の破線）と区別する色
   target: { label: "目標", color: "var(--chart-4)", indicator: "dashed" },
 } satisfies ChartConfig
+const englishBucketReasons: Record<string, string> = {
+  "現在の期間に対応する区間がありません": "No matching interval in the current period",
+  "比較期間に対応する区間がありません": "No matching interval in the comparison period",
+  "まだ始まっていない区間です": "This interval has not started",
+  "集計済みの時刻がわからない区間です": "The aggregation time is unknown for this interval",
+  "集計の途中の区間です": "This interval is still being aggregated",
+  "比較期間の区間が確定していません": "The comparison interval is not complete",
+  "区間の長さが異なります": "The intervals have different lengths",
+}
 
 /** 集計の途中の区間の点（白抜き。Period Comparison の「途中経過」の印）。途中の区間だけに描く */
 function InProgressDot(props: { cx?: number; cy?: number; payload?: { status?: string }; index?: number }) {
@@ -750,7 +759,7 @@ function TrendChart({
                     <TableCell align="right" className="text-muted-foreground">
                       {r.baseline === undefined ? null : <ValueText value={r.baseline} format={format} missingLabel={en ? "No data" : undefined} />}
                       {r.baselineLabel && <span className="block text-caption whitespace-nowrap">{r.baselineLabel}</span>}
-                      {r.comparable === false && r.reason && <span className="block text-caption">{en ? "Cannot compare: " : "比較できません："}{r.reason}</span>}
+                      {r.comparable === false && r.reason && <span className="block text-caption">{en ? "Cannot compare: " : "比較できません："}{en ? englishBucketReasons[r.reason] ?? "These intervals cannot be compared" : r.reason}</span>}
                     </TableCell>
                   )}
                   <TableCell>

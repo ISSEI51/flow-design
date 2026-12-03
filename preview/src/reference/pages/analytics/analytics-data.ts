@@ -56,8 +56,8 @@ export function bucketLabel(bucket: { from: Date; to: Date; label: string; fullL
   if (granularity === "day") return { label: new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(bucket.from), fullLabel: date }
   if (granularity === "week") return { label: `Week of ${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(bucket.from)}`, fullLabel: `Week of ${date}` }
   if (granularity === "month") return { label: new Intl.DateTimeFormat("en-US", { month: "short" }).format(bucket.from), fullLabel: new Intl.DateTimeFormat("en-US", { year: "numeric", month: "long" }).format(bucket.from) }
-  if (granularity === "quarter") return { label: `Q${Math.floor(bucket.from.getMonth() / 3) + 1}`, fullLabel: `Q${Math.floor(bucket.from.getMonth() / 3) + 1} ${bucket.from.getFullYear()}` }
-  if (granularity === "year") return { label: String(bucket.from.getFullYear()), fullLabel: String(bucket.from.getFullYear()) }
+  if (granularity === "quarter") return { label: bucket.label, fullLabel: bucket.fullLabel.replace(/(\d{4})年度/, "FY$1").replace(/(\d{4})年/, "$1") }
+  if (granularity === "year") return { label: bucket.label.replace(/(\d{4})年度/, "FY$1").replace(/(\d{4})年/, "$1"), fullLabel: bucket.fullLabel.replace(/(\d{4})年度/, "FY$1").replace(/(\d{4})年/, "$1") }
   return { label: date, fullLabel: date }
 }
 

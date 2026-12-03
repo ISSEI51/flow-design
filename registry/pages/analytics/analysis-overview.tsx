@@ -249,7 +249,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                     format={trendSpec.format}
                     view={view}
                     zeroBased={trendSpec.kind !== "point"}
-                    description={`${trendSpec.definition}。`}
+                    description={`${trendSpec.definition}${en ? "." : "。"}`}
                     rows={trend.data.points.map((p) => ({
                       key: p.key,
                       label: p.label,
