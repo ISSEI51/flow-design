@@ -21,10 +21,29 @@
 ## 共通の確認条件
 
 - [ ] 英語 Gallery の 6 詳細画面で、見出し、操作、可視の模擬データ、通知、アクセシブル名を確認する。
-- [ ] 英語 Flow Business 内の Analytics と Settings から同じ route factory に移動して代表操作を行う。
-- [ ] 日本語既定の 6 Page で、既存の代表操作と日本語の文言を確認する。
-- [ ] JPY の金額、英語の日付・数値、既定日本語の日付・数値を確認する。
+- [x] 英語 Flow Business 内の Analytics と Settings から同じ route factory に移動して代表操作を行う。
+- [x] 日本語既定の 6 Page で、既存の代表操作と日本語の文言を確認する。
+- [x] JPY の金額、英語の日付・数値、既定日本語の日付・数値を確認する。
 - [ ] 日本語の人名と法人名は、模擬バックエンドの検索キーおよび保存値に対応する固有名として維持する。
 - [ ] 認可、更新失敗、入力検証、結果不明時の照会、再試行とフォーカス移動を確認する。
-- [ ] 固定 Node LTS で型検査、ビルド、静的検査を別ログに記録する。
-- [ ] 共有ロックの許可後、日英の代表操作をブラウザで確認し、ログと画面を記録する。
+- [x] 固定 Node LTS で型検査、ビルド、静的検査を別ログに記録する。
+- [x] 共有ロックの許可後、日英の代表操作をブラウザで確認し、ログと画面を記録する。
+
+## 限定ブラウザ検品の記録（2026-12-03）
+
+Node v24.10.0 LTS、desktop Chromium、共有 flock を即時取得し、各実行後に解放した。`5193` と `5198` の listener は終了時に残っていない。英語の固定結合 `cf96e60d63df6600d7fa29825126d99c03ff6a94` は Gallery `bef8958`、Preview `14d6c4f`、この PR の `215cd74` を含む。後続の比較理由とスキップリンク修正 `7485e22` は、このブラウザ証拠には含まれない。
+
+| 言語・入口 | Page | 実際に行った操作 | 結果 |
+| --- | --- | --- | --- |
+| en Gallery | Analysis Overview | 推移を Table に切替、MRR の JPY 表示 | 成功 |
+| en Gallery | Comparison Report | 推移を Table に切替、比較期間を確認 | 成功 |
+| en Gallery | Drill Down Detail | `物産` を検索、7件の結果を確認 | 成功 |
+| en Gallery | Profile Settings | 氏名を保存 | 成功 |
+| en Gallery | Organization Settings | 組織名を保存 | 成功 |
+| en Gallery | Notification Settings | System の Email を切替・保存 | 成功 |
+| en Flow Business | Analytics → Settings | ログイン後、Analytics で Table に切替、Settings で氏名を保存 | 成功 |
+| ja 既定 standalone | 上記 6 Page | 期間・比較値、検索と URL、氏名・組織名・通知チャネル保存の既存 spec を各1件 | 6件成功 |
+
+英語6画面の操作記録は `/tmp/flow-i18n-analytics-settings-browser-20261203-1614/en-operations.json` と同じディレクトリの画面、Flow Business は `1616/en-flow.json`、日本語6件は `1608/ja-six.log`。英語操作の最初の2回は検品スクリプトが存在しない比較値 test ID を参照して失敗した。Page の操作は通過しており、スクリプトを修正して新規出力先で6件を再実行し、すべて成功した。
+
+権限失効、取得失敗、競合、結果不明、すべての入力検証、狭幅・キーボードの網羅は今回の限定ブラウザ枠では未実測。これらの実装は既存 Page の状態・操作を保持し、英語ラベルを接続した。正式な全件検品はコーディネーターの統合後に実施する。
