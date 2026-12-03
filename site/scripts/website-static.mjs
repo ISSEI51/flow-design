@@ -11,12 +11,15 @@ export async function createWebsiteStaticRenderer() {
     server: { middlewareMode: true, hmr: false },
   })
   try {
-    const { HomeContent, PhilosophyContent } = await loader.ssrLoadModule("/src/website-content.tsx")
+    const { HomeContent, PhilosophyContent, philosophySearchEntries } = await loader.ssrLoadModule("/src/website-content.tsx")
     const views = { home: HomeContent, philosophy: PhilosophyContent }
     return {
       render(id, locale) {
         const View = views[id]
         return View ? renderToStaticMarkup(createElement(View, { locale })) : ""
+      },
+      searchEntries(id, locale) {
+        return id === "philosophy" ? philosophySearchEntries(locale) : []
       },
       close: () => loader.close(),
     }

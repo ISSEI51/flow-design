@@ -29,6 +29,12 @@
 .primary-link { display: inline-flex; align-items: center; min-height: 48px; padding: 0 1.3rem; border-radius: .4rem; background: var(--foreground); color: var(--background); font-size: .9rem; font-weight: 600; }
 .primary-link:hover { opacity: .82; }
 .philosophy-journey .journey-steps { margin-top: 3rem; }
+.philosophy-diagram { margin: clamp(2.5rem, 5vw, 5rem) 0 0; }
+.philosophy-diagram img { display: block; width: 100%; height: auto; }
+.philosophy-diagram .diagram-dark, .dark .philosophy-diagram .diagram-light { display: none; }
+.dark .philosophy-diagram .diagram-dark { display: block; }
+.philosophy-diagram figcaption { max-width: 65ch; margin-top: .9rem; color: var(--muted-foreground); font-size: .78rem; line-height: 1.6; }
+.diagram-scroll-hint { display: none; }
 .idea-section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: clamp(3rem, 7vw, 7rem); }
 .idea-section h2 { position: sticky; top: 2rem; align-self: start; }
 .idea-list { margin: 0; padding: 0; list-style: none; }
@@ -54,4 +60,7 @@
   .closing-section { padding-bottom: 6rem; }
   .idea-list li { grid-template-columns: 2.5rem minmax(0, 1fr); }
   .philosophy-source { margin-bottom: 5rem; }
+  .diagram-viewport { overflow-x: auto; overscroll-behavior-inline: contain; }
+  .diagram-viewport img { width: 760px; max-width: none; }
+  .diagram-scroll-hint { display: inline; }
 }

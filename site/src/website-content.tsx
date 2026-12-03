@@ -1,10 +1,18 @@
-import { pageUrl, type Locale } from "./content"
+import { base, pageUrl, type Locale } from "./content"
+
+// The public paths are symlinks to the established repository diagrams.
+const journeyLight = `${base}diagrams/journey-light.svg`
+const journeyDark = `${base}diagrams/journey-dark.svg`
 
 const words = {
   ja: {
     journey: ["目的", "理解", "判断", "行動", "ゴール"],
     journeyTitle: "目的からゴールまで、ひとつの流れとして考える。",
     journeyBody: "情報を理解し、次を判断し、行動する。その順序から画面を設計します。",
+    journeyCaption: "目的、理解、判断、行動、ゴールをつなぐ Flow Design の図。",
+    journeyAlt: "目的から、状況を理解し、次を判断して行動し、ゴールに進む流れ。",
+    journeyDiagramLabel: "目的からゴールまでの図",
+    journeyScrollHint: "図は左右にスクロールできます。",
     realTitle: "実際の画面で確かめる。",
     realBody: "Flow Business は、20 種類の Reference Pages を接続した検証用アプリケーションです。画面には模擬データを使用しています。",
     realCaption: "Flow Business / 事業の状況。既存プレビューから撮影した検証用画面。",
@@ -28,6 +36,10 @@ const words = {
     journey: ["Purpose", "Understand", "Decide", "Act", "Goal"],
     journeyTitle: "Design the entire path to a goal.",
     journeyBody: "Arrange information in the order people understand it, make a decision, and act.",
+    journeyCaption: "The Flow Design journey diagram connects purpose, understanding, decision, action, and goal. Its detailed notes are in Japanese; the steps above provide the English sequence.",
+    journeyAlt: "A five-step path from purpose to understanding, decision, action, and goal. The source image labels are in Japanese.",
+    journeyDiagramLabel: "Journey diagram",
+    journeyScrollHint: "Scroll horizontally to see the full diagram.",
     realTitle: "See the system in a working screen.",
     realBody: "Flow Business connects 20 reference pages in a test application. The screen uses simulated data.",
     realCaption: "Flow Business / Business overview. Captured from the existing test preview.",
@@ -85,7 +97,35 @@ const avoided = [
 ] as const
 
 function OrderedIdeas({ title, items, locale, id }: { title: string; items: readonly (readonly [string, string, string?, string?])[]; locale: Locale; id: string }) {
-  return <section className="idea-section" aria-labelledby={id}><h2 id={id}>{title}</h2><ol className="idea-list">{items.map((item, index) => <li key={index}><span className="idea-number">{String(index + 1).padStart(2, "0")}</span><div><span>{item[locale === "ja" ? 0 : 1]}</span>{item[locale === "ja" ? 2 : 3] && <p>{item[locale === "ja" ? 2 : 3]}</p>}</div></li>)}</ol></section>
+  return <section className="idea-section" aria-labelledby={id}><h2 id={id}>{title}</h2><ol className="idea-list">{items.map((item, index) => <li id={`${id}-${index + 1}`} key={index}><span className="idea-number">{String(index + 1).padStart(2, "0")}</span><div><span>{item[locale === "ja" ? 0 : 1]}</span>{item[locale === "ja" ? 2 : 3] && <p>{item[locale === "ja" ? 2 : 3]}</p>}</div></li>)}</ol></section>
+}
+
+function philosophySections(locale: Locale) {
+  const copy = words[locale]
+  return [
+    { id: "principles", title: copy.principleTitle, items: principles },
+    { id: "aesthetics", title: copy.aestheticTitle, items: aesthetics },
+    { id: "steps", title: copy.stepsTitle, items: steps },
+    { id: "avoid", title: copy.avoidTitle, items: avoided },
+  ] as const
+}
+
+export function philosophySearchEntries(locale: Locale) {
+  const copy = words[locale]
+  const labelIndex = locale === "ja" ? 0 : 1
+  const descriptionIndex = locale === "ja" ? 2 : 3
+  return [
+    { value: `philosophy:${locale}:journey`, label: copy.journeyTitle, keywords: [copy.journeyBody, ...copy.journey], anchor: "philosophy-journey-title" },
+    ...philosophySections(locale).flatMap(({ id, title, items }) => [
+      { value: `philosophy:${locale}:${id}`, label: title, keywords: [], anchor: id },
+      ...items.map((item, index) => ({
+        value: `philosophy:${locale}:${id}:${index + 1}`,
+        label: item[labelIndex],
+        keywords: [title, item[descriptionIndex] ?? ""].filter(Boolean),
+        anchor: `${id}-${index + 1}`,
+      })),
+    ]),
+  ]
 }
 
 export function HomeContent({ locale }: { locale: Locale }) {
@@ -102,11 +142,8 @@ export function HomeContent({ locale }: { locale: Locale }) {
 export function PhilosophyContent({ locale }: { locale: Locale }) {
   const copy = words[locale]
   return <>
-    <section className="site-section philosophy-journey" aria-labelledby="philosophy-journey-title"><h2 id="philosophy-journey-title">{copy.journeyTitle}</h2><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol></section>
-    <OrderedIdeas title={copy.principleTitle} items={principles} locale={locale} id="principles"/>
-    <OrderedIdeas title={copy.aestheticTitle} items={aesthetics} locale={locale} id="aesthetics"/>
-    <OrderedIdeas title={copy.stepsTitle} items={steps} locale={locale} id="steps"/>
-    <OrderedIdeas title={copy.avoidTitle} items={avoided} locale={locale} id="avoid"/>
+    <section className="site-section philosophy-journey" aria-labelledby="philosophy-journey-title"><h2 id="philosophy-journey-title">{copy.journeyTitle}</h2><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol><figure className="philosophy-diagram"><div className="diagram-viewport" tabIndex={0} role="region" aria-label={copy.journeyDiagramLabel}><img className="diagram-light" src={journeyLight} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/><img className="diagram-dark" src={journeyDark} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/></div><figcaption>{copy.journeyCaption}<span className="diagram-scroll-hint"> {copy.journeyScrollHint}</span></figcaption></figure></section>
+    {philosophySections(locale).map(({ id, title, items }) => <OrderedIdeas key={id} title={title} items={items} locale={locale} id={id}/>)}
     <p className="philosophy-source"><a className="text-link" href="https://github.com/ISSEI51/flow-design#8つの設計原則" target="_blank" rel="noreferrer">{copy.source}<span className="sr-only"> ({locale === "ja" ? "新しいタブ" : "new tab"})</span></a></p>
   </>
 }

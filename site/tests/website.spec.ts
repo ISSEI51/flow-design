@@ -29,3 +29,63 @@ test("mobile Home and Philosophy keep their actions and content within the viewp
   await expect(page.getByRole("heading", { name: "11の避けるべきパターン" })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test("Philosophy index entries match localized static content and section anchors", async ({ request }) => {
+  const index = await (await request.get("search-index.json")).json() as Array<{ value: string; label: string; href: string; locale: "ja" | "en" }>
+  const entries = index.filter((item) => item.value.startsWith("philosophy:"))
+  expect(entries).toHaveLength(80)
+  const html = {
+    ja: await (await request.get("ja/philosophy/")).text(),
+    en: await (await request.get("en/philosophy/")).text(),
+  }
+  for (const entry of entries) {
+    const target = new URL(entry.href, "http://127.0.0.1:5200")
+    expect(target.pathname).toBe(`/flow-design/${entry.locale}/philosophy/`)
+    expect(html[entry.locale], entry.value).toContain(`id="${target.hash.slice(1)}"`)
+    expect(html[entry.locale], entry.value).toContain(entry.label)
+  }
+  expect(entries.find((item) => item.label === "Quiet elegance")?.href).toBe("/flow-design/en/philosophy/#aesthetics-1")
+  expect(entries.find((item) => item.label === "必要なものは削らない")?.href).toBe("/flow-design/ja/philosophy/#principles-8")
+})
+
+test("search opens representative Philosophy results in the correct language", async ({ page }) => {
+  await page.goto("en/")
+  await page.getByRole("button", { name: "Search" }).click()
+  await page.getByRole("combobox", { name: "Search documentation" }).fill("Quiet elegance")
+  await page.getByRole("option", { name: /Quiet elegance/ }).click()
+  await expect(page).toHaveURL(/\/en\/philosophy\/#aesthetics-1$/)
+  await expect(page.locator("#aesthetics-1")).toBeVisible()
+
+  await page.goto("ja/")
+  await page.getByRole("button", { name: "検索" }).click()
+  await page.getByRole("combobox", { name: "資料を検索" }).fill("必要なものは削らない")
+  await page.getByRole("option", { name: /必要なものは削らない/ }).click()
+  await expect(page).toHaveURL(/\/ja\/philosophy\/#principles-8$/)
+  await expect(page.locator("#principles-8")).toBeVisible()
+})
+
+test("established journey diagram is available in both themes with localized text alternatives", async ({ page, request }) => {
+  for (const mode of ["light", "dark"] as const) {
+    const response = await request.get(`diagrams/journey-${mode}.svg`)
+    expect(response.status()).toBe(200)
+    expect(response.headers()["content-type"]).toContain("image/svg+xml")
+  }
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.goto("en/philosophy/")
+  await expect(page.locator(".philosophy-diagram figcaption")).toContainText("purpose, understanding, decision, action, and goal")
+  await expect(page.locator(".philosophy-diagram .diagram-light")).toBeVisible()
+  expect(await page.locator(".philosophy-diagram .diagram-light").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await page.getByRole("button", { name: "Theme: system" }).click()
+  await page.getByRole("button", { name: "Theme: light" }).click()
+  const darkDiagram = page.locator(".philosophy-diagram .diagram-dark")
+  await darkDiagram.scrollIntoViewIfNeeded()
+  await expect(darkDiagram).toBeVisible()
+  await expect.poll(() => darkDiagram.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await page.goto("ja/philosophy/")
+  await expect(page.locator(".philosophy-diagram figcaption")).toContainText("目的、理解、判断、行動、ゴール")
+  await expect(page.locator(".philosophy-diagram .diagram-dark")).toHaveAttribute("alt", /目的から、状況を理解し/)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const widths = await page.locator(".diagram-viewport").evaluate((region) => ({ visible: region.clientWidth, full: region.scrollWidth }))
+  expect(widths.full).toBeGreaterThan(widths.visible)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
