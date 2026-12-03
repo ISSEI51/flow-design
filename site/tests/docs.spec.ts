@@ -154,6 +154,7 @@ test("Docs index exposes every established item and localized routes", async ({ 
   await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
   await expect(page).toHaveURL(/\/ja\/docs\/components\/button\/$/)
   await expect(page.getByText("処理を実行するための操作。ページの移動にはリンクを使う。").first()).toBeVisible()
+  for (const heading of ["プレビュー", "導入", "設計仕様", "API リファレンス", "関連項目"]) await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible()
 })
 
 test("Changelog shows only released manifest versions in static and interactive content", async ({ page, request }) => {
