@@ -386,7 +386,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                 value={st === "error" ? { status: "unavailable" } : !s ? { status: "loading" } : { status: "ready", value: value ?? null }}
                 format={format}
                 definition={
-                  <MetricDefinition label={m.label}>
+                  <MetricDefinition label={m.label} locale={locale}>
                     <p>
                       {m.definition}
                       {m.kind === "point" ? en ? " (value at the end of the period)" : "（期間の最終日の値）" : ""}{en ? "." : "。"}

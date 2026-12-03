@@ -168,7 +168,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
           <PageHeaderContent>
             <div className="flex items-center gap-1">
               <PageHeaderTitle>{en ? `${metric.label} details` : `${metric.label}の明細`}</PageHeaderTitle>
-              <MetricDefinition label={metric.label}>
+              <MetricDefinition label={metric.label} locale={locale}>
                 <p>{metric.definition}{en ? "." : "。"}</p>
               </MetricDefinition>
             </div>
