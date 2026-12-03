@@ -36,15 +36,22 @@ test("Docs inventory and preview keys match established source catalogs", async 
     const api = JSON.parse(await readFile(resolve(root, "site/dist/docs-api", `${page.id}.json`), "utf8")) as { files: string[] }
     expect(api.files, `${page.source}: generated API links`).toEqual(files)
   }
+  const buttonApi = JSON.parse(await readFile(resolve(root, "site/dist/docs-api/docs-component-button.json"), "utf8")) as { defaults: { symbol: string; name: string; expression: string }[] }
+  expect(buttonApi.defaults).toEqual(expect.arrayContaining([
+    expect.objectContaining({ symbol: "Button", name: "variant", expression: '"default"' }),
+    expect.objectContaining({ symbol: "Button", name: "size", expression: '"default"' }),
+    expect.objectContaining({ symbol: "Button", name: "loading", expression: "false" }),
+  ]))
 })
 
 test("English detailed guidance covers each source and its actual sections", async () => {
-  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { id: string; source: string; docs?: { layer: "component" | "pattern" | "page" } }[]
-  const guidance = JSON.parse(await readFile(resolve(root, "site/content/docs-guidance.en.json"), "utf8")) as Record<string, { title: string; sourceHeading: string; text: string; example?: string }[]>
+  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { id: string; path: string; source: string; docs?: { layer: "component" | "pattern" | "page" } }[]
+  const guidance = JSON.parse(await readFile(resolve(root, "site/content/docs-guidance.en.json"), "utf8")) as Record<string, { title: string; sourceHeading: string; text: string; example?: string; searchTerms?: string[]; rows?: { avoid: string; reason: string; instead: string }[] }[]>
+  const searchIndex = JSON.parse(await readFile(resolve(root, "site/dist/search-index.json"), "utf8")) as { value: string; href: string; keywords: string[] }[]
   const docsPages = pages.filter((page) => page.docs)
   const sources = docsPages.map((page) => page.source)
   expect(Object.keys(guidance).sort()).toEqual(sources.sort())
-  for (const { id, source, docs } of docsPages) {
+  for (const { id, path, source, docs } of docsPages) {
     const markdown = await readFile(resolve(root, source), "utf8")
     const headings = new Set([...markdown.matchAll(/^## (.+)$/gm)].map((match) => match[1]))
     expect(guidance[source], source).toHaveLength(docs?.layer === "component" ? 5 : 4)
@@ -53,8 +60,43 @@ test("English detailed guidance covers each source and its actual sections", asy
       expect(headings.has(section.sourceHeading), `${source}: ${section.sourceHeading}`).toBe(true)
       expect(section.text.trim(), `${source}: ${section.title}`).not.toBe("")
       expect(section.text, `${source}: untranslated text`).not.toMatch(/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u)
+      for (const term of section.searchTerms ?? []) expect(section.text.toLowerCase(), `${source}: search term`).toContain(term.toLowerCase())
+    }
+    const entry = searchIndex.find((candidate) => candidate.value === `en:${id}`)
+    expect(entry?.href, `${source}: search route`).toBe(`/flow-design/en/${path}/`)
+    for (const section of guidance[source]) {
+      expect(entry?.keywords, `${source}: section heading`).toContain(section.title)
+      for (const term of section.searchTerms ?? []) expect(entry?.keywords, `${source}: important term`).toContain(term)
+    }
+    if (docs?.layer === "component") {
+      const antiPattern = markdown.split("## 6. Anti-patterns\n")[1]?.split(/^## /m)[0] ?? ""
+      const sourceRows = antiPattern.split("\n").filter((line) => line.trim().startsWith("|") && !/^\|[\s:|-]+\|$/.test(line.trim())).slice(1)
+      const rows = guidance[source].find((section) => section.sourceHeading === "6. Anti-patterns")?.rows
+      expect(rows?.length, `${source}: anti-pattern row count`).toBe(sourceRows.length)
+      const html = await readFile(resolve(root, "site/dist/en", path, "index.html"), "utf8")
+      for (const row of rows ?? []) for (const cell of [row.avoid, row.reason, row.instead]) {
+        expect(cell.trim(), `${source}: anti-pattern cell`).not.toBe("")
+        const escaped = cell.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
+        expect(html, `${source}: static anti-pattern cell`).toContain(escaped)
+      }
     }
   }
+  const lookup = (term: string, href: string) => {
+    expect(searchIndex.some((entry) => entry.href === href && entry.keywords.some((keyword) => keyword.toLowerCase().includes(term.toLowerCase()))), `${term}: search mapping`).toBe(true)
+  }
+  lookup("loading prevents another activation", "/flow-design/en/docs/components/button/")
+  lookup("canOperate", "/flow-design/en/docs/patterns/data-states/")
+  lookup("aggregate values", "/flow-design/en/docs/pages/analysis-overview/")
+  lookup("drillLink", "/flow-design/en/docs/pages/analysis-overview/")
+  const chart = guidance["docs/web/components/chart.md"].find((section) => section.title === "Variant rules")?.text ?? ""
+  expect(chart).toContain("Do not distinguish series by color alone")
+  expect(chart).toContain("color-vision simulations and grayscale")
+  const fieldRow = guidance["docs/web/components/field.md"].find((section) => section.title === "Design guidelines")?.rows?.[0]
+  expect(fieldRow?.avoid).toContain("errors only on top")
+  expect(fieldRow?.instead).toContain("FieldError directly below")
+  const textareaRow = guidance["docs/web/components/textarea.md"].find((section) => section.title === "Design guidelines")?.rows?.[0]
+  expect(textareaRow?.avoid).toContain("one line tall")
+  expect(textareaRow?.instead).toContain("Set rows")
   expect(guidance["docs/web/components/button.md"].find((section) => section.title === "Behavior and accessibility")?.text).toContain("loading prevents another activation")
   const buttonExample = guidance["docs/web/components/button.md"].find((section) => section.title === "Behavior and accessibility")?.example
   expect(buttonExample).toContain('import { Button, buttonVariants } from "@/components/ui/button"')
@@ -74,6 +116,16 @@ test("English direct HTML and hydrated Docs expose source-based decisions and st
     expect(await response.text()).toContain(phrase)
     await page.goto(`en/docs/${path}/`)
     await expect(page.getByText(phrase, { exact: false }).first()).toBeVisible()
+    if (path === "components/button") {
+      await expect(page.locator(".docs-guide .docs-code-keyword").first()).toBeVisible()
+      await expect(page.getByRole("heading", { name: "Defaults declared by exported functions" })).toBeVisible()
+      await page.getByRole("button", { name: "Copy code" }).click()
+      await expect(page.getByRole("button", { name: "Copied" })).toBeVisible()
+    }
+    if (path === "pages/analysis-overview") {
+      await expect(page.locator("#docs-related").getByRole("link", { name: /Data States/ })).toHaveAttribute("href", "/flow-design/en/docs/patterns/data-states/")
+      await expect(page.locator("#docs-related").getByRole("link", { name: /Chart/ })).toHaveAttribute("href", "/flow-design/en/docs/components/chart/")
+    }
   }
 })
 

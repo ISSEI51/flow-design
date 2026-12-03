@@ -9,6 +9,7 @@ import { writeDocsGuidance } from "./docs-guidance.mjs"
 const root = resolve("site")
 const dist = resolve(root, "dist")
 const pages = JSON.parse(await readFile(resolve(root, "content/pages.json"), "utf8"))
+const englishGuidance = JSON.parse(await readFile(resolve(root, "content/docs-guidance.en.json"), "utf8"))
 const shell = await readFile(resolve(dist, "index.html"), "utf8")
 const origin = "https://issei51.github.io"
 const base = "/flow-design/"
@@ -32,7 +33,15 @@ for (const page of pages) {
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, html)
     if (page.published) sitemap.push(`<url><loc>${canonical}</loc><xhtml:link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"/><xhtml:link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"/></url>`)
-    if (!(locale === "ja" && (page.docs || page.id === "changelog" || page.id === "docs-get-started" || page.id === "docs-design-tokens" || page.id === "docs-registry"))) entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body, ...(copy.usage ? [copy.usage] : [])], href: url(locale, page), locale })
+    if (!(locale === "ja" && (page.docs || page.id === "changelog" || page.id === "docs-get-started" || page.id === "docs-design-tokens" || page.id === "docs-registry"))) {
+      const sections = page.docs && locale === "en" ? englishGuidance[page.source] ?? [] : []
+      const guideKeywords = sections.flatMap((section) => [
+        section.title,
+        ...[...section.text.matchAll(/\b[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*\b/g)].map((match) => match[0]),
+        ...(section.searchTerms ?? []),
+      ])
+      entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body, ...(copy.usage ? [copy.usage] : []), ...new Set(guideKeywords)], href: url(locale, page), locale })
+    }
   }
 }
 // Repository documents remain the source of search labels and headings. Their results link to source until routed documentation exists.
