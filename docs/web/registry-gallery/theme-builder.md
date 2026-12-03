@@ -16,6 +16,8 @@ Copy and download produce the same CSS, with a `:root` light block and `.dark` b
 
 The selected preview uses the Registry item IDs `button`, `search-filter`, `pages-strategic-dashboard`, and `reference-app`. These are representative views from Components, Patterns, Pages, and Reference Application; the item inventory remains with the Registry and preview catalogs. The preview adapter owns iframe lifecycle and unmount cleanup.
 
+The current preview adapter applies `locale` to the iframe document and protocol, but much of `preview/src` still contains Japanese-only copy. English preview content is a Preview-owner dependency and remains open; the Theme Builder does not duplicate Registry views or replace text after rendering.
+
 ## Verification and remaining review
 
 Use `npm run site:typecheck`, `npm run site:build`, `npm run site:verify`, and the focused `site/tests/theme-builder.spec.ts`. Run the shared full-pair verification only after coordinating its repository-wide lock. The public launch review must also verify the published origin, mobile devices, keyboard and assistive technology, and browser combinations described in the Phase 2 specification.

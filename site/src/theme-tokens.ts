@@ -93,7 +93,11 @@ export function previewTokens(settings: ThemeSettings, mode: Mode): Record<strin
   return { ...colors, ...radiusTokens(settings.radius), "--radius": `${settings.radius}rem`, "--fd-font-sans": fontOptions.find((item) => item.id === settings.font)!.value }
 }
 export function exportCss(settings: ThemeSettings): string {
-  const lines = (mode: Mode) => colorNames.map((name) => `  --${name}: ${settings[mode][name]};`).join("\n")
+  const lines = (mode: Mode) => colorNames.map((name) => {
+    // Keep the Registry's primitive-to-semantic references when a light value was not edited.
+    const value = mode === "light" && settings.light[name] === light[name] ? foundation[`--${name}`] : settings[mode][name]
+    return `  --${name}: ${value};`
+  }).join("\n")
   const common = Object.entries(radiusTokens(settings.radius)).map(([name, value]) => `  ${name}: ${value};`).join("\n")
   const font = fontOptions.find((item) => item.id === settings.font)!.value
   return `/* Flow Design Theme Builder; import after registry/foundation/theme.css */\n:root {\n${lines("light")}\n${common}\n  --radius: var(--fd-radius-lg);\n  --fd-font-sans: ${font};\n}\n\n.dark {\n${lines("dark")}\n}\n`
