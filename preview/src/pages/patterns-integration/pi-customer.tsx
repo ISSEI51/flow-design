@@ -31,7 +31,7 @@ import {
 } from "../../data/patterns-integration/server"
 import { conditionParams, conditionsFrom } from "./pi-analysis"
 import { onlyOfflineReason, ProtectedContent, usePi } from "./pi-context"
-import { ContactRecords, Facts, PiBreadcrumb } from "./pi-parts"
+import { ContactRecords, customerSavedTitle, displayCustomerName, Facts, PiBreadcrumb } from "./pi-parts"
 import { piHref } from "./pi-router"
 import { useInteractionText } from "../interaction-i18n"
 import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
@@ -102,6 +102,7 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
   // 権限の確認中と閲覧の権限がない間は、名前を含めて顧客の内容を使わない（見出し、階層、Drawer、確認の文）
   const viewing = viewAccess === "allowed"
   const c = viewing ? (detail.data ?? undefined) : undefined
+  const displayName = c ? displayCustomerName(c, i18nText) : i18nText("顧客")
   const f = fromOf(params)
   const w = ws === "hq" ? null : ws
   // 「元に戻す」の通知は、顧客の名前を含む。権限の確認中（閲覧を確かめていない間）と、編集の権限が変わったときは、
@@ -132,8 +133,8 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
         await setCustomerStatus(res.ws, res.id, customer.status)
         detail.reload()
       },
-      title: locale === "en" ? `${i18nText(customer.name)} changed to ${i18nText(statusLabel[next])}` : `${customer.name}を${statusLabel[next]}にしました`,
-      undoneTitle: locale === "en" ? `${i18nText(customer.name)} restored to ${i18nText(statusLabel[customer.status])}` : `${customer.name}を${statusLabel[customer.status]}に戻しました`,
+      title: locale === "en" ? `${displayCustomerName(customer, i18nText)} changed to ${i18nText(statusLabel[next])}` : `${customer.name}を${statusLabel[next]}にしました`,
+      undoneTitle: locale === "en" ? `${displayCustomerName(customer, i18nText)} restored to ${i18nText(statusLabel[customer.status])}` : `${customer.name}を${statusLabel[customer.status]}に戻しました`,
     })
     // 検品用：最後の「元に戻す」（古いスコープから呼んでも取り消さないことの検品）
     if (r.ok && window.__fdPi) (window.__fdPi as Record<string, unknown>).lastUndo = r.handle as UndoHandle
@@ -144,10 +145,10 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
     <PageLayout width="standard" data-testid="pi-customer">
       <PageHeader>
         <div className="basis-full">
-          <PiBreadcrumb items={trail(ws, f, locale, i18nText)} current={c?.name ?? i18nText("顧客")} />
+          <PiBreadcrumb items={trail(ws, f, locale, i18nText)} current={displayName} currentIsCustomerName={Boolean(c)} />
         </div>
         <PageHeaderContent>
-          <PageHeaderTitle>{c?.name ?? i18nText("顧客")}</PageHeaderTitle>
+          <PageHeaderTitle>{displayName}</PageHeaderTitle>
           {c && <PageHeaderDescription>{locale === "en" ? `${i18nText(c.region)} · ${i18nText(planLabel(c.plan))}` : `${c.region}・${planLabel(c.plan)}`}</PageHeaderDescription>}
         </PageHeaderContent>
         {c && (
@@ -383,7 +384,7 @@ function ContactDrawer({
         <DrawerContent data-testid="contact-drawer">
           <DrawerHeader>
             <DrawerTitle>{i18nText("連絡の記録を追加")}</DrawerTitle>
-            <DrawerDescription>{showName ? customer.name : i18nText("権限を確認しています")}</DrawerDescription>
+            <DrawerDescription>{showName ? displayCustomerName(customer, i18nText) : i18nText("権限を確認しています")}</DrawerDescription>
           </DrawerHeader>
           <DrawerBody>
             <form
@@ -487,7 +488,7 @@ export function CustomerEditScreen({ id, params }: { id: string; params: URLSear
           <PiBreadcrumb
             items={[
               ...trail(ws, f, locale, i18nText),
-              { label: viewing && c ? c.name : i18nText("顧客"), href: piHref("customer", { ws: w, id, ...(f.from === "metric" ? { from: "metric", ...f.extra } : f.from === "list" ? { from: "list" } : {}) }) },
+              { label: viewing && c ? displayCustomerName(c, i18nText) : i18nText("顧客"), isCustomerName: viewing && Boolean(c), href: piHref("customer", { ws: w, id, ...(f.from === "metric" ? { from: "metric", ...f.extra } : f.from === "list" ? { from: "list" } : {}) }) },
             ]}
             current={i18nText("編集")}
           />
@@ -496,10 +497,10 @@ export function CustomerEditScreen({ id, params }: { id: string; params: URLSear
           {/* 権限の確認中は、見出しに顧客の名前を入れない。「を編集」は途中で改行しない（WebKit は語句の単位の改行に対応していない） */}
           <PageHeaderTitle>
             {viewing && c ? locale === "en" ? (
-              <>Edit {i18nText(c.name)}</>
+              <>Edit {displayCustomerName(c, i18nText)}</>
             ) : (
               <>
-                {i18nText(c.name)}
+                {displayCustomerName(c, i18nText)}
                 <span className="whitespace-nowrap">を編集</span>
               </>
             ) : (
@@ -533,6 +534,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
   const edit = permit("edit")
   // 保存の競合の確認に送る版。保存に成功したら、サーバーが返した版に進める（続けて保存しても、自分の保存を競合としない）
   const versionRef = useRef(customer.version)
+  const savedNameOrigin = useRef(customer.nameOrigin)
   // 権限の確認中に保存が終わった場合の、確認の後の移動
   const [backAfterCheck, setBackAfterCheck] = useState(false)
   useEffect(() => {
@@ -604,8 +606,11 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
       const submitted = { ...valuesOf(customer), ...values } as CustomerValues
       // 結果を受け取る前にフォームが外れた場合に備えて記録する。通信の例外（結果が不明）では記録を残し、照会で解く
       inflightSaves.set(saveKey, { submitted })
-      const result = await saveCustomer(ws, customer.id, submitted, versionRef.current)
-      if (result.status === "success" && result.version !== undefined) versionRef.current = result.version
+      const result = await saveCustomer(ws, customer.id, submitted, versionRef.current, { nameEntered: form.isInteracted("name") })
+      if (result.status === "success") {
+        if (result.version !== undefined) versionRef.current = result.version
+        savedNameOrigin.current = result.nameOrigin ?? savedNameOrigin.current
+      }
       // 結果を受け取った（フォームが外れていても、ここは実行される）。次に開くフォームで照会を求めない
       inflightSaves.delete(saveKey)
       return result
@@ -618,7 +623,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
       onSuccess: (saved, { changedWhileSaving }) => {
         // 権限の確認中に応答が届いた場合は、通知に顧客の名前を入れず、移動は確認が終わってから行う
         const viewingNow = viewAllowedLatest()
-        toast({ variant: "success", title: viewingNow ? (locale === "en" ? `${i18nText(saved.name)} saved` : `${saved.name}を保存しました`) : i18nText("顧客を保存しました") })
+        toast({ variant: "success", title: viewingNow ? customerSavedTitle({ name: saved.name, nameOrigin: savedNameOrigin.current }, locale, i18nText) : i18nText("顧客を保存しました") })
         // 保存中に変えた内容が残っている場合と、保存して移動の途中は、ここでは移動しない
         if (nav.pending() || changedWhileSaving) return
         if (viewingNow) nav.navigate(back, { replace: true })

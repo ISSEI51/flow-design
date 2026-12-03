@@ -9,7 +9,7 @@ const vite = await createServer({
   configFile: false,
   root: process.cwd(),
   resolve: { alias: { "@": `${process.cwd()}/registry` } },
-  server: { middlewareMode: true, hmr: false },
+  server: { middlewareMode: true, hmr: false, ws: false },
 })
 
 try {
