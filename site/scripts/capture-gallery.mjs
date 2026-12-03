@@ -4,7 +4,8 @@ import { resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
-const selected = process.argv[2]
+const locale = process.argv[2] === "en" ? "en" : "ja"
+const selected = locale === "en" ? process.argv[3] : process.argv[2]
 const output = resolve("site/public/gallery-images")
 const origin = "http://127.0.0.1:5199"
 await mkdir(output, { recursive: true })
@@ -33,12 +34,14 @@ try {
   for (const item of items) {
     const id = item.gallery.previewId
     if (selected && selected !== id) continue
-    await page.goto(`${origin}/flow-design/ja/${item.path}/`, { waitUntil: "load" })
+    await page.goto(`${origin}/flow-design/${locale}/${item.path}/`, { waitUntil: "load" })
     try { await page.locator(".managed-preview[data-status=ready]").waitFor({ timeout: 10_000 }) }
     catch (error) { console.error("Gallery detail", page.url(), await page.locator("body").innerText(), logs); throw error }
     await page.locator(".main").evaluate((element) => { element.style.maxWidth = "none" })
     const frame = page.frames().find((candidate) => candidate.url().includes("/flow-design/preview-frame/"))
     if (!frame) throw new Error(`Missing preview frame: ${id}`)
+    const frameLocale = await frame.locator("html").getAttribute("lang")
+    if (frameLocale !== locale) throw new Error(`Preview locale mismatch for ${id}: expected ${locale}, received ${frameLocale}`)
     if (id === "reference-app") {
       await frame.waitForFunction(() => window.__fdReference !== undefined)
       await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
@@ -51,8 +54,8 @@ try {
     await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
     await frame.evaluate(async () => { await document.fonts.ready; await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))) })
     if (requests.size) throw new Error(`Unverified avatar asset was requested for ${id}: ${[...requests].join(", ")}`)
-    await page.locator(".managed-preview iframe").screenshot({ path: resolve(output, `${id}.jpg`), type: "jpeg", quality: 78, animations: "disabled" })
-    console.log(`Captured ${id}`)
+    await page.locator(".managed-preview iframe").screenshot({ path: resolve(output, `${id}${locale === "en" ? "-en" : ""}.jpg`), type: "jpeg", quality: 78, animations: "disabled" })
+    console.log(`Captured ${id} (${locale})`)
   }
   await page.close()
 } finally {

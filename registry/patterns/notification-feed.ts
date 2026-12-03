@@ -100,6 +100,8 @@ type NotificationUpdateError = {
 type NotificationSubscription = { readonly snapshot: ScopeSnapshot; readonly scope: string | undefined }
 
 type NotificationFeedOptions<T extends NotificationLike> = {
+  /** 読み上げる操作結果の言語。省略時は既存の日本語 */
+  locale?: "ja" | "en"
   /** アカウント、ワークスペース、認可の範囲（権限の版）など。変わったら前の通知と非同期の応答を破棄する */
   scopeKey: string | undefined
   fetcher: (context: RequestContext) => Promise<NotificationPage<T>>
@@ -185,7 +187,13 @@ const without = <V,>(map: Map<string, V>, ids: Iterable<string>) => {
   return next ?? map
 }
 
-function readAllAnnouncement(summary: ReadUpdateSummary) {
+function readAllAnnouncement(summary: ReadUpdateSummary, locale: "ja" | "en" = "ja") {
+  if (locale === "en") {
+    const count = summary.count ?? summary.updatedIds.length
+    if (summary.status === "unknown") return summary.count !== null ? `${count} marked as read. Checking the result.` : "Checking how many were marked as read."
+    if (summary.status === "partial") return `${count} marked as read. Some could not be marked as read.`
+    return `${count} marked as read.`
+  }
   if (summary.status === "unknown") {
     return summary.count !== null ? `${summary.count} 件を既読にしました。結果を確認しています` : "既読にした件数を確認しています"
   }
@@ -198,6 +206,7 @@ function readAllAnnouncement(summary: ReadUpdateSummary) {
 
 function useNotificationFeed<T extends NotificationLike>({
   scopeKey,
+  locale = "ja",
   fetcher,
   updateRead,
   markAllRead,
@@ -405,7 +414,7 @@ function useNotificationFeed<T extends NotificationLike>({
             const staleTotalBefore = cursor && !confirmedRange ? ++clock.current : s.staleTotalBefore
             const error: NotificationUpdateError | null =
               missing.length > 0 ? { kind, outcome: "not-applied", ids: missing, read } : summary.status === "unknown" && kind === "read" && unknownIds.length > 0 ? { kind, outcome: "unknown", ids: unknownIds, read } : s.error
-            const announcement = kind === "read-all" ? readAllAnnouncement(summary) : s.announcement
+            const announcement = kind === "read-all" ? readAllAnnouncement(summary, locale) : s.announcement
             return { ...s, overrides, confirmed, verifying, confirmedRange: nextRange, staleTotalBefore, error, announcement }
           })
           // cursor：読み込んでいない通知の件数はサーバーの結果で確かめる。確認できなかった結果、更新されなかった ID も確かめる。

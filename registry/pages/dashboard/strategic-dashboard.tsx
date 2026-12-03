@@ -261,7 +261,7 @@ function StrategicMetricView({
       note={m.note}
       definition={
         m.definition ? (
-          <MetricDefinition label={m.label} exact={m.format.style === "ratio" ? null : exact}>
+          <MetricDefinition label={m.label} exact={m.format.style === "ratio" ? null : exact} locale={locale}>
             <p>{m.definition}</p>
           </MetricDefinition>
         ) : undefined
@@ -579,7 +579,7 @@ function StrategicDashboard({
           title={en ? "Key metrics" : "主要な指標"}
           status={st}
           staleLabel={overview.staleLabel}
-          error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標")}
+          error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標", locale)}
           conditions={
             scopeNote || sharedReason ? (
               <>
@@ -627,7 +627,7 @@ function StrategicDashboard({
           divider
           status={trend.status}
           staleLabel={trend.staleLabel}
-          error={regionErrorOf(trend, en ? "Trend" : "推移")}
+          error={regionErrorOf(trend, en ? "Trend" : "推移", locale)}
           actions={
             <div className="flex min-w-0 flex-wrap items-end gap-3">
               <TrendMetricSelect controls={trendControls} label={en ? "Metric" : "指標"} />
@@ -645,6 +645,7 @@ function StrategicDashboard({
               format={trendData.format}
               currentLabel={trendData.currentLabel}
               baselineLabel={trendData.baselineLabel}
+              locale={locale}
               testId="strategic-trend-chart"
             />
           ) : (
@@ -660,7 +661,7 @@ function StrategicDashboard({
             divider
             status={bridge.status}
             staleLabel={bridge.staleLabel}
-            error={regionErrorOf(bridge, bridgeTitle)}
+            error={regionErrorOf(bridge, bridgeTitle, locale)}
             data-testid="strategic-bridge"
           >
             {bridge.data ? <BridgeContent data={bridge.data} title={bridgeTitle} locale={locale} /> : <div className="h-64" />}
@@ -776,7 +777,7 @@ function BreakdownRegion({
       title={b.title}
       status={b.region.status}
       staleLabel={b.region.staleLabel}
-      error={regionErrorOf(b.region, b.title)}
+      error={regionErrorOf(b.region, b.title, locale)}
       conditions={crossFilter && applied ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} locale={locale} /> : null}
       data-testid={`strategic-breakdown-${b.id}`}
     >
@@ -789,6 +790,7 @@ function BreakdownRegion({
             onSelect={crossFilter ? (item) => crossFilter.onToggle(b.id, item) : undefined}
             hintId={crossFilter ? hintId : undefined}
             testId={`strategic-breakdown-${b.id}-list`}
+            locale={locale}
           />
           <p className="text-caption text-muted-foreground tabular-nums" data-testid={`strategic-breakdown-${b.id}-total`}>
             {d.additive && (sum === null || d.total === null)

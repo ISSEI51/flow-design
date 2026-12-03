@@ -56,17 +56,22 @@ type NotificationButtonProps = Omit<React.ComponentProps<typeof Button>, "childr
   display?: "dot" | "count"
   /** アクセシブルな名前の基本の文。未読の状態を後ろに加える（「お知らせ、未読 3 件」） */
   label?: string
+  locale?: "ja" | "en"
 }
 
 // Header の右側（Header がない場合は Sidebar の下部）に置く、通知センターを開くアイコンのボタン。
 // PopoverTrigger や SheetTrigger の render に渡せる（props と ref をそのまま Button に渡す）。
-function NotificationButton({ count, hasUnread = null, display = "count", label = "お知らせ", variant = "ghost", className, ...props }: NotificationButtonProps) {
+function NotificationButton({ count, hasUnread = null, display = "count", label, locale = "ja", variant = "ghost", className, ...props }: NotificationButtonProps) {
   const indicator = getUnreadIndicator({ count, hasUnread, display })
+  const base = label ?? (locale === "en" ? "Notifications" : "お知らせ")
+  const accessibleLabel = locale === "en"
+    ? count !== null && count > 0 ? `${base}, ${count.toLocaleString("en-US")} unread` : hasUnread ? `${base}, unread` : base
+    : notificationTriggerLabel(base, indicator)
   return (
     <Button
       variant={variant}
       size="icon"
-      aria-label={notificationTriggerLabel(label, indicator)}
+      aria-label={accessibleLabel}
       data-slot="notification-button"
       data-unread={indicator.kind === "none" ? undefined : indicator.kind}
       className={cn("relative", className)}

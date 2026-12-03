@@ -33,6 +33,7 @@ type NotificationGroupEntry<T extends NotificationLike> = Extract<NotificationEn
 
 type NotificationListProps<T extends NotificationLike> = {
   entries: NotificationEntry<T>[]
+  locale?: "ja" | "en"
   /** 一覧のアクセシブルな名前 */
   label: string
   /** 相対時刻の基準の時刻。描画中に Date.now() を読まないよう、製品が渡す */
@@ -76,6 +77,7 @@ const ROOT = "data-notification-key"
 
 function NotificationList<T extends NotificationLike>({
   entries,
+  locale = "ja",
   label,
   now,
   timeZone,
@@ -85,16 +87,18 @@ function NotificationList<T extends NotificationLike>({
   getTargetLabel,
   renderMeta,
   renderActions,
-  groupTitle = (g) => `${g.latest.title} ほか ${g.items.length - 1} 件`,
+  groupTitle,
   disabled = false,
   verifyingIds,
   canViewContent,
-  hiddenTitle = "閲覧できない内容のお知らせ",
+  hiddenTitle,
   showAbsoluteTime = false,
   fallbackFocus,
   initialExpandedFor = null,
   className,
 }: NotificationListProps<T>) {
+  const en = locale === "en"
+  const groupHeading = groupTitle ?? ((g: NotificationGroupEntry<T>) => en ? `${g.latest.title} and ${g.items.length - 1} more` : `${g.latest.title} ほか ${g.items.length - 1} 件`)
   const listRef = React.useRef<HTMLUListElement>(null)
   const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(() => {
     const group = entries.find((e) => e.kind === "group" && e.items.some((n) => n.id === initialExpandedFor))
@@ -165,7 +169,7 @@ function NotificationList<T extends NotificationLike>({
         nested={nested}
         now={now}
         timeZone={timeZone}
-        title={visible ? item.title : hiddenTitle}
+        title={visible ? item.title : (hiddenTitle ?? (en ? "Notification content unavailable" : "閲覧できない内容のお知らせ"))}
         hidden={!visible}
         verifying={verifyingIds?.has(item.id) ?? false}
         openable={visible && Boolean(onOpen) && hasTarget(item)}
@@ -176,6 +180,7 @@ function NotificationList<T extends NotificationLike>({
         actions={renderActions?.(item)}
         disabled={disabled}
         showAbsoluteTime={showAbsoluteTime}
+        locale={locale}
       />
     )
   }
@@ -193,8 +198,8 @@ function NotificationList<T extends NotificationLike>({
         if (entry.kind === "item") return row(entry.item, false)
         const open = expanded.has(entry.key)
         const subId = `${baseId}-${entry.groupKey}`
-        const title = groupTitle(entry)
-        const time = formatNotificationTime(entry.latest.createdAt, { now, timeZone })
+        const title = groupHeading(entry)
+        const time = formatNotificationTime(entry.latest.createdAt, { now, timeZone, locale })
         return (
           <li key={entry.key} {...{ [ROOT]: entry.key }} data-row-id={entry.key} data-group="" className="border-b border-border last:border-b-0">
             <div className="flex items-start gap-3 py-3">
@@ -209,11 +214,11 @@ function NotificationList<T extends NotificationLike>({
               >
                 <span className="min-w-0">
                   <span className={cn("block text-ui [word-break:auto-phrase]", entry.unread > 0 && "font-semibold")}>
-                    {entry.unread > 0 && <span className="sr-only">未読 {entry.unread} 件、</span>}
+                    {entry.unread > 0 && <span className="sr-only">{en ? `${entry.unread} unread, ` : `未読 ${entry.unread} 件、`}</span>}
                     {title}
                   </span>
                   <span className="mt-1 flex flex-wrap gap-x-2 text-caption text-muted-foreground">
-                    <span>{entry.items.length} 件</span>
+                    <span>{en ? `${entry.items.length} notifications` : `${entry.items.length} 件`}</span>
                     <time dateTime={time.iso} title={time.absolute}>
                       {time.text}
                     </time>
@@ -227,8 +232,8 @@ function NotificationList<T extends NotificationLike>({
                   size="icon-sm"
                   disabled={disabled}
                   focusableWhenDisabled
-                  aria-label={`「${title}」の ${entry.unread} 件を既読にする`}
-                  title="まとめて既読にする"
+                  aria-label={en ? `Mark ${entry.unread} notifications in ${title} as read` : `「${title}」の ${entry.unread} 件を既読にする`}
+                  title={en ? "Mark group as read" : "まとめて既読にする"}
                   className="pointer-coarse:size-12"
                   onClick={() => onReadChange(entry.items.filter((n) => !n.read).map((n) => n.id), true)}
                 >
@@ -274,6 +279,7 @@ function NotificationRow<T extends NotificationLike>({
   actions,
   disabled,
   showAbsoluteTime,
+  locale = "ja",
 }: {
   item: T
   nested: boolean
@@ -290,19 +296,21 @@ function NotificationRow<T extends NotificationLike>({
   actions: React.ReactNode
   disabled: boolean
   showAbsoluteTime: boolean
+  locale?: "ja" | "en"
 }) {
-  const time = formatNotificationTime(item.createdAt, { now, timeZone })
+  const en = locale === "en"
+  const time = formatNotificationTime(item.createdAt, { now, timeZone, locale })
   const content = (
     <>
       <span className={cn("block text-ui [word-break:auto-phrase]", !item.read && "font-semibold")}>
-        {!item.read && <span className="sr-only">未読、</span>}
+        {!item.read && <span className="sr-only">{en ? "Unread, " : "未読、"}</span>}
         {title}
       </span>
       <span className="mt-1 flex flex-wrap gap-x-2 text-caption text-muted-foreground">
-        {verifying && <span data-slot="notification-verifying">状態を確認中</span>}
+        {verifying && <span data-slot="notification-verifying">{en ? "Checking status" : "状態を確認中"}</span>}
         {targetLabel && <span>{targetLabel}</span>}
         <time dateTime={time.iso} title={time.absolute}>
-          {showAbsoluteTime && time.relative ? `${time.relative}（${time.absolute}）` : showAbsoluteTime ? time.absolute : time.text}
+          {showAbsoluteTime && time.relative ? (en ? `${time.relative} (${time.absolute})` : `${time.relative}（${time.absolute}）`) : showAbsoluteTime ? time.absolute : time.text}
         </time>
         {meta}
       </span>
@@ -340,8 +348,8 @@ function NotificationRow<T extends NotificationLike>({
             disabled={disabled || verifying}
             // 再取得中、確認中に無効になっても、フォーカスを失わせない。
             focusableWhenDisabled
-            aria-label={`「${title}」を${item.read ? "未読に戻す" : "既読にする"}`}
-            title={item.read ? "未読に戻す" : "既読にする"}
+            aria-label={en ? `${item.read ? "Mark" : "Mark"} ${title} as ${item.read ? "unread" : "read"}` : `「${title}」を${item.read ? "未読に戻す" : "既読にする"}`}
+            title={en ? (item.read ? "Mark as unread" : "Mark as read") : (item.read ? "未読に戻す" : "既読にする")}
             data-slot="notification-read-toggle"
             className="pointer-coarse:size-12"
             onClick={() => onReadChange([item.id], !item.read)}

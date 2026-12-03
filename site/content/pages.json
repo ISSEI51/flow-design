@@ -142,6 +142,7 @@
     "source": "docs/web/pages/overview.md",
     "gallery": {
       "previewId": "reference-app",
+      "imageEn": "images/flow-business-dashboard-en.png",
       "category": "flow-business",
       "patternSources": [],
       "note": {

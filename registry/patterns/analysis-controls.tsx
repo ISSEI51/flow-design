@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { enUS } from "react-day-picker/locale"
 
 import { Button } from "@/components/ui/button"
 import { DateRangePicker, dateErrorMessage, type DateRangeErrors } from "@/components/ui/date-picker"
@@ -225,8 +226,8 @@ function AnalysisPeriodFilter({
                 locale={locale}
                 min={min}
                 max={max ?? context.today}
-                calendarProps={{ weekStartsOn: context.weekStartsOn ?? 1 }}
-                labels={{ start: en ? "Start date" : "開始日", end: en ? "End date" : "終了日" }}
+                calendarProps={{ weekStartsOn: context.weekStartsOn ?? 1, locale: en ? enUS : undefined }}
+                labels={{ start: en ? "Start date" : "開始日", end: en ? "End date" : "終了日", ...(en ? { open: "Choose a period from the calendar", title: "Select a period" } : {}) }}
                 aria-describedby={messages.length ? `${id}-errors` : undefined}
                 onErrorChange={setErrors}
                 onValueChange={setDraft}
@@ -335,7 +336,8 @@ function ComparisonSelect({
               locale={locale}
               min={min}
               max={max}
-              labels={{ start: en ? "Comparison start" : "比較の開始日", end: en ? "Comparison end" : "比較の終了日" }}
+              calendarProps={{ locale: en ? enUS : undefined }}
+              labels={{ start: en ? "Comparison start" : "比較の開始日", end: en ? "Comparison end" : "比較の終了日", ...(en ? { open: "Choose a comparison period from the calendar", title: "Select a comparison period" } : {}) }}
               onErrorChange={setErrors}
               onValueChange={setDraft}
             />
