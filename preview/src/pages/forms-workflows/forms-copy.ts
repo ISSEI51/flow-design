@@ -749,6 +749,9 @@ export function useFormsConfirmationLabels(localeOverride?: "ja" | "en") {
     changedNotice: "The target or details changed while this dialog was open. Review the updated action.",
     changedAcknowledgeLabel: "I reviewed the updated action",
     closeLabel: "Close",
+    confirmationMismatchMessage: "The text does not match",
+    unknownFallbackMessage: "We could not confirm whether the action completed. Check the latest state before trying again.",
+    formatResultMessage: (message: string) => formsText("en", message),
   } : {}
 }
 
