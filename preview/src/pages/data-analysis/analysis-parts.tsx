@@ -22,7 +22,7 @@ import { formatDate } from "@/lib/date"
 import { cn } from "@/lib/utils"
 
 import type { TrendRow } from "../../data/data-analysis/analysis-model"
-import { ANALYSIS_TODAY } from "../../data/data-analysis/subscriptions"
+import { ANALYSIS_TODAY, planLabels, regionLabels, termLabels, type Plan, type Region, type Term } from "../../data/data-analysis/subscriptions"
 import { usePreviewLocale } from "../../preview-locale"
 
 // Data Analysis の検証画面と資料のページで共有する、プレビュー専用の部品。Registry には含めない。
@@ -31,6 +31,12 @@ export const yenFormat: MetricFormat = { style: "currency", unit: "円" }
 export const ratioFormat: MetricFormat = { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 }
 export const marginFormat: MetricFormat = { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 }
 export const countFormat = (unit: string): MetricFormat => ({ unit })
+const englishRegions: Record<Region, string> = { "hokkaido-tohoku": "Hokkaido and Tohoku", kanto: "Kanto", chubu: "Chubu", kinki: "Kinki", "chugoku-shikoku": "Chugoku and Shikoku", "kyushu-okinawa": "Kyushu and Okinawa" }
+const englishPlans: Record<Plan, string> = { light: "Light", standard: "Standard", enterprise: "Enterprise" }
+const englishTerms: Record<Term, string> = { monthly: "Monthly", annual: "One year", "multi-year": "Three years" }
+export const analysisRegionLabel = (value: Region, locale: "ja" | "en") => locale === "en" ? englishRegions[value] : regionLabels[value]
+export const analysisPlanLabel = (value: Plan, locale: "ja" | "en") => locale === "en" ? englishPlans[value] : planLabels[value]
+export const analysisTermLabel = (value: Term, locale: "ja" | "en") => locale === "en" ? englishTerms[value] : termLabels[value]
 export const localizedMetricFormat = (format: MetricFormat, locale: "ja" | "en"): MetricFormat => {
   if (locale === "ja") return format
   if (format.style === "currency" && format.unit === "円") return { ...format, locale: "en-US", unit: undefined, currency: "JPY" }

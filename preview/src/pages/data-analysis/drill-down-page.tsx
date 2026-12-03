@@ -9,12 +9,12 @@ import { scopeFilters } from "@/patterns/analysis-query"
 import { drillPeriodFor, groupOther } from "@/patterns/drill-down"
 
 import { churnByRegion } from "../../data/data-analysis/analysis-model"
-import { churnRateIn, defaultAnalysisFilters, planLabels, regionLabels, termLabels, type AnalysisFilters, type Plan, type Region, type Term } from "../../data/data-analysis/subscriptions"
+import { churnRateIn, defaultAnalysisFilters, planLabels, termLabels, type AnalysisFilters, type Plan, type Region, type Term } from "../../data/data-analysis/subscriptions"
 import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
-import { countFormat, fmt, ratioFormat , localizedMetricFormat} from "./analysis-parts"
+import { analysisPlanLabel, analysisRegionLabel, analysisTermLabel, countFormat, fmt, ratioFormat , localizedMetricFormat} from "./analysis-parts"
 import { analysisContext, analysisContextFor } from "./business-dashboard"
 import { usePreviewLocale } from "../../preview-locale"
 
@@ -60,10 +60,10 @@ function HierarchyDemo() {
         </Breadcrumb>
         <p className="text-ui" data-testid="dd-conditions">
           {scoped.status !== "ready" ? (
-            <span className="text-destructive">{__previewLocale === "en" ? `The selected item is outside the global contract-term filter (${globalTerm === "annual" ? "one-year contract" : termLabels[globalTerm!]}). Keep the filter and show that no item matches.` : `選んだ対象が全体の条件（契約期間：${termLabels[globalTerm!]}）に含まれません。条件を上書きせず、対象がないことを示す。`}</span>
+            <span className="text-destructive">{__previewLocale === "en" ? `The selected item is outside the global contract-term filter (${analysisTermLabel(globalTerm!, __previewLocale)}). Keep the filter and show that no item matches.` : `選んだ対象が全体の条件（契約期間：${termLabels[globalTerm!]}）に含まれません。条件を上書きせず、対象がないことを示す。`}</span>
           ) : (
-            <>{__previewLocale === "en" ? "Aggregation criteria: Region Kanto" : "集計の条件：地域 関東"}{scoped.filters.plans.length > 0 && ` ・ プラン ${scoped.filters.plans.map((p) => planLabels[p]).join("、")}`}
-              {scoped.filters.terms.length > 0 && ` ・ 契約期間 ${scoped.filters.terms.map((t) => termLabels[t]).join("、")}`}
+            <>{__previewLocale === "en" ? "Aggregation criteria: Region Kanto" : "集計の条件：地域 関東"}{scoped.filters.plans.length > 0 && (__previewLocale === "en" ? ` · Plans: ${scoped.filters.plans.map((p) => analysisPlanLabel(p, __previewLocale)).join(", ")}` : ` ・ プラン ${scoped.filters.plans.map((p) => planLabels[p]).join("、")}`)}
+              {scoped.filters.terms.length > 0 && (__previewLocale === "en" ? ` · Contract periods: ${scoped.filters.terms.map((t) => analysisTermLabel(t, __previewLocale)).join(", ")}` : ` ・ 契約期間 ${scoped.filters.terms.map((t) => termLabels[t]).join("、")}`)}
             </>
           )}
         </p>
@@ -103,7 +103,7 @@ function OtherDemo() {
   const range = { from: new Date(2025, 10, 1), to: new Date(2026, 9, 31) }
   const rows = churnByRegion({ range, filters: defaultAnalysisFilters })
   // 件数は加算できる（sum）。解約率は加算できないため、「その他」の地域の契約から再集計する（解約した件数 ÷ 期首の件数）
-  const byCount = groupOther(rows, { limit: 3, key: (r) => r.key, label: (r) => regionLabels[r.key], value: (r) => r.churned, aggregate: "sum" })
+  const byCount = groupOther(rows, { limit: 3, key: (r) => r.key, label: (r) => analysisRegionLabel(r.key, __previewLocale), value: (r) => r.churned, aggregate: "sum", otherLabel: __previewLocale === "en" ? "Other" : "その他" })
   const otherRegions = (byCount.groups.find((g) => g.kind === "other") as { members: string[] } | undefined)?.members ?? []
   const otherRate = otherRegions.length ? churnRateIn(range, { ...defaultAnalysisFilters, regions: otherRegions as Region[] }) : null
   const rateOf = (g: (typeof byCount.groups)[number]) => (g.kind === "other" ? otherRate : (g.item.rate ?? null))
@@ -132,7 +132,7 @@ function OtherDemo() {
                 {fmt(rateOf(g), localizedMetricFormat(ratioFormat, __previewLocale))}
               </TableCell>
               <TableCell className="text-muted-foreground" data-testid={g.kind === "other" ? "dd-other-members" : undefined}>
-                {__previewLocale === "en" ? `Regions: ${g.kind === "other" ? g.members.map((m) => regionLabels[m as keyof typeof regionLabels]).join(", ") : g.label}` : `地域：${g.kind === "other" ? g.members.map((m) => regionLabels[m as keyof typeof regionLabels]).join("、") : g.label}`}
+                {__previewLocale === "en" ? `Regions: ${g.kind === "other" ? g.members.map((m) => analysisRegionLabel(m as Region, __previewLocale)).join(", ") : g.label}` : `地域：${g.kind === "other" ? g.members.map((m) => analysisRegionLabel(m as Region, __previewLocale)).join("、") : g.label}`}
               </TableCell>
             </TableRow>
           ))}

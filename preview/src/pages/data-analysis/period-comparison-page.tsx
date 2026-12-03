@@ -22,12 +22,12 @@ import { compareValues, describeComparison, type ComparableValue } from "@/patte
 import { ComparisonValue } from "./analysis-metric"
 
 import { mrrTrend } from "../../data/data-analysis/analysis-model"
-import { ANALYSIS_TODAY, defaultAnalysisFilters, planLabels, plans, revenueIn } from "../../data/data-analysis/subscriptions"
+import { ANALYSIS_TODAY, defaultAnalysisFilters, plans, revenueIn } from "../../data/data-analysis/subscriptions"
 import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
-import { ChartDetails, ComparisonTable, DiffBarChart, MrrTrendChart, fmt, manYen, ready, yenFormat , localizedMetricFormat} from "./analysis-parts"
+import { ChartDetails, ComparisonTable, DiffBarChart, MrrTrendChart, analysisPlanLabel, fmt, manYen, ready, yenFormat , localizedMetricFormat} from "./analysis-parts"
 import { analysisContext } from "./business-dashboard"
 import { usePreviewLocale } from "../../preview-locale"
 
@@ -402,7 +402,7 @@ function PlanComparison() {
   const base = { from: makeDate(2026, 10, 1)!, to: makeDate(2026, 10, 25)! }
   const rows = plans.map((p) => {
     const f = { ...defaultAnalysisFilters, plans: [p] }
-    return { key: p, label: planLabels[p], current: revenueIn(cur, f), baseline: revenueIn(base, f) }
+    return { key: p, label: analysisPlanLabel(p, __previewLocale), current: revenueIn(cur, f), baseline: revenueIn(base, f) }
   })
   return (
     <div className="flex min-w-0 flex-col gap-8">
