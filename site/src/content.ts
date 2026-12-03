@@ -9,6 +9,7 @@ export type Translation = {
 export type SitePage = {
   id: PageId; path: string; source: string; published: boolean; ja: Translation; en: Translation
   gallery?: { previewId: string; category: GalleryCategory; patternSources: string[] }
+  docs?: { layer: "component" | "pattern" | "page"; slug: string; previewId: string }
 }
 export type GalleryCategory = "flow-business" | "dashboard" | "data-management" | "analytics" | "workflows" | "settings" | "authentication" | "administration"
 export const pages = rawPages as SitePage[]
