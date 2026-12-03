@@ -348,6 +348,8 @@ export function pageText(locale: PageLocale, source: string): string {
   const trimmed = source.trim()
   const exact = english[trimmed]
   if (exact !== undefined) return source.replace(trimmed, exact)
+  const numberedJob = /^顧客の取り込み（処理 (\d+)）$/.exec(trimmed)
+  if (numberedJob) return source.replace(trimmed, `Customer import (Job ${numberedJob[1]})`)
   const permissionSentence = trimmed.endsWith("。") ? trimmed.slice(0, -1) : trimmed
   if (permissionSentence.startsWith("この操作には「") && permissionSentence.endsWith("」の権限が必要です")) {
     const names = permissionSentence.slice("この操作には「".length, -"」の権限が必要です".length).split("」「").map((name) => english[name] ?? name)
