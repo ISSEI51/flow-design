@@ -82,11 +82,12 @@ for (const locale of ["ja", "en"] as const) {
 
   test(`${locale}: role detail retains permission states`, async ({ page }) => {
     await open(page, "role-management", locale, "?route=admin.roles&roleId=rol_hq_viewer")
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Role" : "ロール")
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Roles" : "ロール")
     const matrix = page.getByTestId("roles-matrix")
     await expect(matrix.locator('[data-permission="customers.view"]')).toHaveAttribute("data-granted", "true")
     await expect(matrix.locator('[data-permission="customers.create"]')).toHaveAttribute("data-granted", "false")
     await expect(matrix).toContainText(english ? "Allowed" : "できる")
+    await expect(matrix.locator('[data-permission="roles.manage"]')).toContainText(english ? "Create, edit, and delete roles" : "ロールを作成・変更・削除")
   })
 }
 

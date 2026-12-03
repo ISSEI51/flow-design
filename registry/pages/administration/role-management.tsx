@@ -213,7 +213,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
     <PageLayout width="wide" data-testid={idPrefix} data-scope={scopeKey}>
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>{t("ロール")}</PageHeaderTitle>
+          <PageHeaderTitle>{locale === "en" ? "Roles" : "ロール"}</PageHeaderTitle>
           <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{t(`${organizationName}のロールと、ロールごとにできる操作`)}</PageHeaderDescription>
         </PageHeaderContent>
         {t(createPresentation.mode !== "hidden" && structure.mode !== "hidden" && !editingMode && !(mobile && !showList) && (
