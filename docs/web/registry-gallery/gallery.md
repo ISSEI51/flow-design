@@ -46,7 +46,7 @@ The following table tracks the 20 established Pages and Flow Business. “Implem
 
 ## Content and installation links
 
-The route manifest holds localized Gallery titles and the existing Page design document path. Detail links lead to the Docs landing page for installation and to the source Page specification for design rationale. Pattern links point to the established Pattern documents. Once Documentation adds stable localized item routes, the final integration can map the existing source paths to those routes without maintaining a second Gallery-specific route table.
+The route manifest holds localized Gallery titles and the existing Page design document path. The Flow Business installation link resolves the Docs Get Started item from that same manifest when it is present; until the Docs branch is integrated, it leads to the Docs landing page. Page detail links resolve the matching Docs Page item when available. Pattern links resolve existing Pattern Docs items. These lookups do not maintain a second Gallery-specific route table.
 
 The Flow Business data and accounts are fictional. The mock backend performs no external authentication, billing, mail sending, or notification delivery. The application view must display that distinction to users in both languages.
 
