@@ -35,7 +35,7 @@ import { defaultListFilters, planLabel, regions, statusLabel, yen, type ListFilt
 import { exportCustomers, fetchCustomers, lookupPaused, matchingIds, pauseCustomers, peekCustomer, type ListPage } from "../../data/patterns-integration/server"
 import { ExportDialog, type ExportColumn } from "../forms-workflows/export-dialog"
 import { onlyOfflineReason, ProtectedContent, usePi } from "./pi-context"
-import { Facts } from "./pi-parts"
+import { customerSelectionLabel, displayCustomerName, Facts } from "./pi-parts"
 import { historyMarks, piHref } from "./pi-router"
 import { useInteractionText } from "../interaction-i18n"
 import { usePreviewLocale } from "../../preview-locale"
@@ -156,9 +156,12 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
   const edit = permit("edit")
   const exporting = permit("export")
   const locked = !data.canOperate
-  const names = useRef(new Map<string, string>())
-  for (const r of rows) names.current.set(r.id, r.name)
-  const nameOf = (id: string) => names.current.get(id) ?? peekCustomer(ws, id)?.name ?? id
+  const names = useRef(new Map<string, PiCustomer>())
+  for (const r of rows) names.current.set(r.id, r)
+  const nameOf = (id: string) => {
+    const customer = names.current.get(id) ?? peekCustomer(ws, id)
+    return customer ? displayCustomerName(customer, i18nText) : id
+  }
 
   const selection = useBulkSelection({ queryKey: JSON.stringify([q.search, q.filters]), query: q, scopeKey: scope, visibleIds: rows.map((r) => r.id), total })
   useEffect(() => {
@@ -307,7 +310,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
         helper.display({
           id: "select",
           header: ({ table }) => <DataTablePageCheckbox table={table} label={locale === "en" ? "Select all rows on this page" : undefined} />,
-          cell: ({ row }) => <DataTableRowCheckbox row={row} label={locale === "en" ? `Select ${i18nText(row.original.name)}` : `${row.original.name}を選択`} />,
+          cell: ({ row }) => <DataTableRowCheckbox row={row} label={customerSelectionLabel(row.original, locale, i18nText)} />,
           size: 48,
           enableSorting: false,
           enableHiding: false,
@@ -315,7 +318,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
         helper.accessor("name", {
           header: ({ column }) => <DataTableColumnHeader column={column} title={i18nText("顧客")} />,
           meta: { label: i18nText("顧客") },
-          cell: ({ row }) => <DataTableRowTrigger row={row}>{i18nText(row.original.name)}</DataTableRowTrigger>,
+          cell: ({ row }) => <DataTableRowTrigger row={row}>{displayCustomerName(row.original, i18nText)}</DataTableRowTrigger>,
         }),
         helper.accessor((r) => i18nText(r.region), { id: "region", header: i18nText("地域"), meta: { label: i18nText("地域") }, enableSorting: false }),
         helper.accessor((r) => i18nText(planLabel(r.plan)), { id: "plan", header: i18nText("プラン"), meta: { label: i18nText("プラン") }, enableSorting: false }),
@@ -569,7 +572,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
           finalFocus={() => root.current?.querySelector<HTMLElement>(`[data-row-id="${lastOpen.current}"] [data-slot=data-table-row-trigger]`) ?? true}
         >
           <SheetHeader>
-            <SheetTitle>{openRow?.name ?? ""}</SheetTitle>
+            <SheetTitle>{openRow ? displayCustomerName(openRow, i18nText) : ""}</SheetTitle>
             <SheetDescription>{openRow ? `${i18nText(openRow.region)} · ${i18nText(planLabel(openRow.plan))}` : ""}</SheetDescription>
           </SheetHeader>
           <SheetBody>
@@ -578,7 +581,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
                 testId="sheet-facts"
                 items={[
                   { label: i18nText("状態"), value: i18nText(statusLabel[openRow.status]) },
-                  { label: i18nText("月額"), value: yen(openRow.mrr), testId: "sheet-mrr" },
+                  { label: i18nText("月額"), value: i18nText(yen(openRow.mrr)), testId: "sheet-mrr" },
                   { label: i18nText("メールアドレス"), value: openRow.email },
                   { label: i18nText("電話番号"), value: openRow.phone || i18nText("未登録") },
                 ]}

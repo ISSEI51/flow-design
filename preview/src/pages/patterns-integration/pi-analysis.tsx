@@ -26,7 +26,7 @@ import {
 } from "../../data/patterns-integration/model"
 import { fetchMetricDetails, fetchSummary } from "../../data/patterns-integration/server"
 import { ProtectedContent, usePi } from "./pi-context"
-import { PiBreadcrumb } from "./pi-parts"
+import { displayCustomerName, PiBreadcrumb } from "./pi-parts"
 import { piHref } from "./pi-router"
 import { useInteractionText } from "../interaction-i18n"
 import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
@@ -290,7 +290,7 @@ export function MetricDetailsScreen({ params }: { params: URLSearchParams }) {
                 <TableRow key={c.id} data-row-id={c.id}>
                   <TableCell>
                     <a {...nav.linkProps(piHref("customer", { ws: wsParam, id: c.id, ...here }))} className="font-medium underline-offset-4 outline-none hover:underline focus-visible:focus-ring">
-                      {i18nText(c.name)}
+                      {displayCustomerName(c, i18nText)}
                     </a>
                   </TableCell>
                   <TableCell>{i18nText(c.region)}</TableCell>
