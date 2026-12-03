@@ -1,5 +1,6 @@
-import { PageLocaleBoundary } from "./page-locale"
 "use client"
+
+import { PageLocaleBoundary, usePageText } from "./page-locale"
 
 import * as React from "react"
 
@@ -107,22 +108,23 @@ function InitialSetupContent({
   notice,
   testId = "initial-setup",
 }: InitialSetupPageProps) {
+  const t = usePageText()
   const idPrefix = React.useId().replace(/[^a-zA-Z0-9_-]/g, "")
   const fieldId = (name: keyof InitialSetupValues) => `${idPrefix}-${name}`
   const noticeId = `${idPrefix}-notice`
   const fields = React.useMemo<FormFields<InitialSetupValues>>(
     () => ({
       name: {
-        label: "組織名",
+        label: t("組織名"),
         required: true,
-        requiredMessage: "組織名を入力してください",
+        requiredMessage: t("組織名を入力してください"),
         normalize: (v) => v.trim(),
-        validate: (v) => (v.trim().length > 60 ? `組織名は 60 文字以内で入力してください（入力：${v.trim().length} 文字）` : null),
+        validate: (v) => (v.trim().length > 60 ? t(`組織名は 60 文字以内で入力してください（入力：${v.trim().length} 文字）`) : null),
       },
-      timeZone: { label: "タイムゾーン", required: true },
-      fiscalYearStartMonth: { label: "会計年度の開始月", required: true },
+      timeZone: { label: t("タイムゾーン"), required: true },
+      fiscalYearStartMonth: { label: t("会計年度の開始月"), required: true },
     }),
-    []
+    [t]
   )
   // 基準値は、任意の手順の初期値と、空の組織名（作成の前の入力は、すべて未保存の変更として守る）
   const [baseline] = React.useState<InitialSetupValues>(() => ({ name: "", timeZone: defaults.timeZone, fiscalYearStartMonth: String(defaults.fiscalYearStartMonth) }))
@@ -167,7 +169,7 @@ function InitialSetupContent({
   }, [form.values, step])
 
   // 作成の前の入力と、結果が不明な作成を、移動と再読み込みから守る
-  useUnsavedChanges({ dirty: (form.isDirty || unknown) && !created, saving: form.submitting, unknown, label: "組織の作成", revision: form.revision, onDiscard: () => {
+  useUnsavedChanges({ dirty: (form.isDirty || unknown) && !created, saving: form.submitting, unknown, label: t("組織の作成"), revision: form.revision, onDiscard: () => {
       form.discard()
       onDiscard?.()
     },
@@ -227,7 +229,7 @@ function InitialSetupContent({
         } else if (result.state === "not-applied") {
           form.resolveUnknown({ saved: false })
           setConfirmation({ kind: "not-applied", id: ++confirmSeq.current })
-          announce("組織は作成されていませんでした。入力した内容で、もう一度作成できます。")
+          announce(t("組織は作成されていませんでした。入力した内容で、もう一度作成できます。"))
           // 押した「作成されたかを確認」は消える。次の操作（組織を作成して始める）へ移す
           focusAfterCommit(() => focusIfIdle(createRef.current ?? headingEl.current, pressed))
         } else {
@@ -242,7 +244,7 @@ function InitialSetupContent({
 
   const err = (name: keyof InitialSetupValues) => {
     const e = form.error(name)
-    return e ? <FieldError>{e}</FieldError> : null
+    return e ? <FieldError>{t(e)}</FieldError> : null
   }
   const stepBlockers = form.blockers.filter((b) => stepFields[step].includes(b.name))
   const defaultZone = timeZones.find((z) => z.value === defaults.timeZone)?.label ?? defaults.timeZone
@@ -250,11 +252,11 @@ function InitialSetupContent({
   return (
     <MinimalShell skipLinkLabel={locale === "en" ? "Skip to main content" : undefined}>
       <div className="mx-auto flex w-full max-w-160 min-w-0 flex-col gap-8 px-4 py-10 md:px-6" data-testid={testId} data-step={step}>
-        <div>{logo}</div>
+        <div>{t(logo)}</div>
         <div className="flex min-w-0 flex-col gap-6">
           {/* 見出しが直後に続くため、簡易の Stepper には現在の手順の名前を重ねない（支援技術には伝える） */}
-          <Stepper items={flow.items} total={flow.total} onSelect={(id) => flow.goTo(id)} layout="compact" currentLabel="hidden" aria-label="組織の作成の手順" data-testid={`${testId}-stepper`} />
-          {announcer}
+          <Stepper items={flow.items} total={flow.total} onSelect={(id) => flow.goTo(id)} layout="compact" currentLabel="hidden" aria-label={t("組織の作成の手順")} data-testid={`${testId}-stepper`} />
+          {t(announcer)}
           <form
             noValidate
             className="flex min-w-0 flex-col gap-8"
@@ -271,50 +273,50 @@ function InitialSetupContent({
                   headingEl.current = el
                 }}
                 tabIndex={-1} className="text-page-title outline-none [word-break:auto-phrase]" data-testid={`${testId}-title`}>
-                {meta.title}
+                {t(meta.title)}
               </h1>
               <p className="text-body text-muted-foreground [word-break:auto-phrase]" data-testid={`${testId}-requirement`} data-required={meta.required}>
-                {meta.required
+                {t(meta.required
                   ? "必須の手順です。組織は、データとメンバーをまとめる単位です。"
-                  : `任意の手順です。変更しない場合は、${defaultZone}、${monthLabel(defaults.fiscalYearStartMonth)}始まりで作成します。あとで組織の設定で変更できます。`}
+                  : `任意の手順です。変更しない場合は、${defaultZone}、${monthLabel(defaults.fiscalYearStartMonth)}始まりで作成します。あとで組織の設定で変更できます。`)}
               </p>
-              {restoredNotice && (
+              {t(restoredNotice && (
                 <p role="status" className="text-ui text-muted-foreground" data-testid={`${testId}-restored`}>
-                  {restoredNotice}
+                  {t(restoredNotice)}
                 </p>
-              )}
+              ))}
             </div>
 
-            {step === "organization" && (
+            {t(step === "organization" && (
               <Field invalid={!!form.error("name")}>
-                <FieldLabel>組織名</FieldLabel>
+                <FieldLabel>{t("組織名")}</FieldLabel>
                 <Input {...form.inputProps("name")} id={fieldId("name")} autoComplete="organization" data-testid={`${testId}-name`} />
-                <FieldDescription>会社名や部署名など。メンバーに表示されます。あとで組織の設定で変更できます。</FieldDescription>
-                {err("name")}
+                <FieldDescription>{t("会社名や部署名など。メンバーに表示されます。あとで組織の設定で変更できます。")}</FieldDescription>
+                {t(err("name"))}
               </Field>
-            )}
+            ))}
 
-            {step === "region" && (
+            {t(step === "region" && (
               <FieldGroup>
                 <Field>
-                  <FieldLabel>タイムゾーン</FieldLabel>
+                  <FieldLabel>{t("タイムゾーン")}</FieldLabel>
                   <Select items={timeZones.map((z) => ({ value: z.value, label: z.label }))} value={form.values.timeZone} onValueChange={(v) => v && form.setValue("timeZone", v as string, { commit: true })}>
                     <SelectTrigger id={fieldId("timeZone")} className="w-full max-w-80" data-testid={`${testId}-time-zone`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {timeZones.map((z) => (
+                      {t(timeZones.map((z) => (
                         <SelectItem key={z.value} value={z.value}>
-                          {z.label}
+                          {t(z.label)}
                         </SelectItem>
-                      ))}
+                      )))}
                     </SelectContent>
                   </Select>
-                  <FieldDescription>日付の区切りと、集計の「今日」の基準になります。</FieldDescription>
-                  {err("timeZone")}
+                  <FieldDescription>{t("日付の区切りと、集計の「今日」の基準になります。")}</FieldDescription>
+                  {t(err("timeZone"))}
                 </Field>
                 <Field>
-                  <FieldLabel>会計年度の開始月</FieldLabel>
+                  <FieldLabel>{t("会計年度の開始月")}</FieldLabel>
                   <Select
                     items={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: monthLabel(i + 1) }))}
                     value={form.values.fiscalYearStartMonth}
@@ -324,72 +326,69 @@ function InitialSetupContent({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {Array.from({ length: 12 }, (_, i) => (
+                      {t(Array.from({ length: 12 }, (_, i) => (
                         <SelectItem key={i + 1} value={String(i + 1)}>
-                          {monthLabel(i + 1)}
+                          {t(monthLabel(i + 1))}
                         </SelectItem>
-                      ))}
+                      )))}
                     </SelectContent>
                   </Select>
-                  <FieldDescription>年度と四半期の集計に使います。</FieldDescription>
-                  {err("fiscalYearStartMonth")}
+                  <FieldDescription>{t("年度と四半期の集計に使います。")}</FieldDescription>
+                  {t(err("fiscalYearStartMonth"))}
                 </Field>
               </FieldGroup>
-            )}
+            ))}
 
-            {form.status === "failed" && form.formError && (
+            {t(form.status === "failed" && form.formError && (
               <Alert variant="destructive" role="alert" data-testid={`${testId}-error`}>
-                <AlertTitle>組織を作成できませんでした</AlertTitle>
-                <AlertDescription>{form.formError}</AlertDescription>
+                <AlertTitle>{t("組織を作成できませんでした")}</AlertTitle>
+                <AlertDescription>{t(form.formError)}</AlertDescription>
               </Alert>
-            )}
-            {unknown && (
+            ))}
+            {t(unknown && (
               <Alert variant="warning" role="alert" data-testid={`${testId}-unknown`}>
-                <AlertTitle className="[word-break:auto-phrase]">組織が作成されたかを確認できませんでした</AlertTitle>
-                <AlertDescription>通信が途中で切れました。もう一度作成する前に、作成されたかを確かめます。</AlertDescription>
+                <AlertTitle className="[word-break:auto-phrase]">{t("組織が作成されたかを確認できませんでした")}</AlertTitle>
+                <AlertDescription>{t("通信が途中で切れました。もう一度作成する前に、作成されたかを確かめます。")}</AlertDescription>
                 <AlertAction>
-                  <Button type="button" variant="outline" size="sm" loading={isPending("confirm")} onClick={confirm} data-testid={`${testId}-confirm`}>
-                    作成されたかを確認
-                  </Button>
+                  <Button type="button" variant="outline" size="sm" loading={isPending("confirm")} onClick={confirm} data-testid={`${testId}-confirm`}>{t("作成されたかを確認")}</Button>
                 </AlertAction>
               </Alert>
-            )}
-            {confirmation.kind === "error" && (
+            ))}
+            {t(confirmation.kind === "error" && (
               <Alert key={confirmation.id} variant="destructive" role="alert" data-testid={`${testId}-confirm-error`}>
-                <AlertTitle>作成されたかを確認できませんでした</AlertTitle>
-                <AlertDescription>通信の状態を確かめて、もう一度確認してください。</AlertDescription>
+                <AlertTitle>{t("作成されたかを確認できませんでした")}</AlertTitle>
+                <AlertDescription>{t("通信の状態を確かめて、もう一度確認してください。")}</AlertDescription>
               </Alert>
-            )}
-            {confirmation.kind === "rejected" && form.status === "idle" && (
+            ))}
+            {t(confirmation.kind === "rejected" && form.status === "idle" && (
               <Alert key={confirmation.id} role="alert" data-testid={`${testId}-confirm-rejected`}>
-                <AlertTitle>組織は作成されていませんでした</AlertTitle>
-                <AlertDescription>{confirmation.message}</AlertDescription>
+                <AlertTitle>{t("組織は作成されていませんでした")}</AlertTitle>
+                <AlertDescription>{t(confirmation.message)}</AlertDescription>
               </Alert>
-            )}
-            {confirmation.kind === "not-applied" && form.status === "idle" && (
+            ))}
+            {t(confirmation.kind === "not-applied" && form.status === "idle" && (
               <Alert data-testid={`${testId}-not-applied`}>
-                <AlertTitle>組織は作成されていませんでした</AlertTitle>
-                <AlertDescription>入力した内容で、もう一度作成できます。</AlertDescription>
+                <AlertTitle>{t("組織は作成されていませんでした")}</AlertTitle>
+                <AlertDescription>{t("入力した内容で、もう一度作成できます。")}</AlertDescription>
               </Alert>
-            )}
+            ))}
 
             <FormActions
               notice={
-                <SaveBlockerNotice
+                t(<SaveBlockerNotice
+                  locale={locale}
                   id={noticeId}
                   blockers={stepBlockers}
-                  reason={unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}
-                  goal={flow.isLast ? "作成できます" : "次へ進めます"}
+                  reason={t(unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined)}
+                  goal={t(flow.isLast ? "作成できます" : "次へ進めます")}
                   data-testid={`${testId}-notice`}
-                />
+                />)
               }
             >
-              {!flow.isFirst && (
-                <Button type="button" variant="secondary" onClick={() => flow.back()} disabled={form.submitting || isPending("confirm")} data-testid={`${testId}-back`}>
-                  戻る
-                </Button>
-              )}
-              {flow.isLast ? (
+              {t(!flow.isFirst && (
+                <Button type="button" variant="secondary" onClick={() => flow.back()} disabled={form.submitting || isPending("confirm")} data-testid={`${testId}-back`}>{t("戻る")}</Button>
+              ))}
+              {t(flow.isLast ? (
                 <Button
                   ref={createRef}
                   type="submit"
@@ -398,25 +397,18 @@ function InitialSetupContent({
                   focusableWhenDisabled
                   aria-describedby={noticeId}
                   data-testid={`${testId}-create`}
-                >
-                  組織を作成して始める
-                </Button>
+                >{t("組織を作成して始める")}</Button>
               ) : (
-                <Button type="submit" disabled={!flow.canNext} focusableWhenDisabled aria-describedby={noticeId} data-testid={`${testId}-next`}>
-                  次へ
-                </Button>
-              )}
+                <Button type="submit" disabled={!flow.canNext} focusableWhenDisabled aria-describedby={noticeId} data-testid={`${testId}-next`}>{t("次へ")}</Button>
+              ))}
             </FormActions>
           </form>
         </div>
-        {notice}
+        {t(notice)}
         <p className="flex flex-wrap items-center gap-x-2 border-t border-border pt-6 text-ui text-muted-foreground" data-testid={`${testId}-account`}>
           <span>
-            <span className="[word-break:break-all]">{account.email}</span> でログインしています
-          </span>
-          <Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignOut} data-testid={`${testId}-sign-out`}>
-            ログアウト
-          </Button>
+            <span className="[word-break:break-all]">{t(account.email)}</span>{t(" でログインしています")}</span>
+          <Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignOut} data-testid={`${testId}-sign-out`}>{t("ログアウト")}</Button>
         </p>
       </div>
     </MinimalShell>

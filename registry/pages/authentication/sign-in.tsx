@@ -1,5 +1,6 @@
-import { PageLocaleBoundary } from "./page-locale"
 "use client"
+
+import { PageLocaleBoundary, usePageText } from "./page-locale"
 
 import * as React from "react"
 
@@ -130,6 +131,7 @@ export function SignInPage(props: SignInPageProps) {
 }
 
 function SignInContent(props: SignInPageProps) {
+  const t = usePageText()
   const { logo, layout = "minimal", aside, testId = "sign-in" } = props
   const [step, setStep] = React.useState<Step>({ kind: "credentials" })
   // メールアドレスと、固定の解除は、段階を移っても保つ（多要素認証から戻ったときに入力し直させない）。パスワードは保たない
@@ -139,7 +141,7 @@ function SignInContent(props: SignInPageProps) {
   const [returned, setReturned] = React.useState(false)
   return (
     <MinimalShell skipLinkLabel={props.locale === "en" ? "Skip to main content" : undefined}>
-      {step.kind === "mfa" ? (
+      {t(step.kind === "mfa" ? (
         <MfaStep
           {...props}
           layout={layout}
@@ -164,7 +166,7 @@ function SignInContent(props: SignInPageProps) {
           onMfa={(challenge) => setStep({ kind: "mfa", challenge })}
           testId={testId}
         />
-      )}
+      ))}
     </MinimalShell>
   )
 }
@@ -206,6 +208,7 @@ function CredentialsStep({
   returned: boolean
   testId: string
 }) {
+  const t = usePageText()
   const [password, setPassword] = React.useState("")
   const [emailError, setEmailError] = React.useState<string | null>(null)
   const [passwordError, setPasswordError] = React.useState<string | null>(null)
@@ -220,7 +223,7 @@ function CredentialsStep({
   // 応答を受け取った時点の時刻（送信した時点の描画の値ではなく）
   const nowRef = useLatest(now)
   // 再設定の案内は、製品が再設定の画面を提供する場合だけ示す
-  const forgotHint = onForgotPassword ? "パスワードを忘れた場合は、下の「パスワードを忘れた場合」から再設定できます。" : ""
+  const forgotHint = onForgotPassword ? t("パスワードを忘れた場合は、下の「パスワードを忘れた場合」から再設定できます。") : ""
 
   React.useEffect(() => {
     if (returned) focusIfIdle(emailRef.current)
@@ -233,7 +236,7 @@ function CredentialsStep({
     if (anyPending) return
     // 必要な入力が揃うまで、要求を送らない。ログインのパスワードには、新規の設定の規則を適用しない（空かどうかだけ）
     const emailMessage = emailErrorOf(email)
-    const passwordMessage = checkPasswordInput(password, { purpose: "current" }).ok ? null : "パスワードを入力してください"
+    const passwordMessage = checkPasswordInput(password, { purpose: "current" }).ok ? null : t("パスワードを入力してください")
     setEmailError(emailMessage)
     setPasswordError(passwordMessage)
     if (emailMessage || passwordMessage) {
@@ -258,19 +261,17 @@ function CredentialsStep({
             return
           case "invalid-credentials":
             // 次の行動（再設定）は、フォームの中の「パスワードを忘れた場合」で示す（同じ操作を Alert に重ねない）
-            setError({ id: nextErrorId(), kind: "invalid-credentials", description: "入力した内容を確かめて、もう一度お試しください。" })
+            setError({ id: nextErrorId(), kind: "invalid-credentials", description: t("入力した内容を確かめて、もう一度お試しください。") })
             return
           case "verification-required":
             setPassword("")
             setError({
               id: nextErrorId(),
               kind: "expired",
-              title: "メールアドレスの確認が済んでいません",
-              description: "登録の手続きの途中です。メールアドレスに届いた確認コードを入力すると、登録が完了します。",
+              title: t("メールアドレスの確認が済んでいません"),
+              description: t("登録の手続きの途中です。メールアドレスに届いた確認コードを入力すると、登録が完了します。"),
               action: onResumeVerification && (
-                <Button type="button" variant="outline" size="sm" onClick={() => onResumeVerification(outcome.email)} data-testid={`${testId}-resume-verification`}>
-                  確認コードを入力する
-                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => onResumeVerification(outcome.email)} data-testid={`${testId}-resume-verification`}>{t("確認コードを入力する")}</Button>
               ),
             })
             return
@@ -281,7 +282,7 @@ function CredentialsStep({
               setError({
                 id: nextErrorId(),
                 kind: "rate-limited",
-                description: wait > 0 ? `${formatWait(wait)}ほど時間をおいてから、もう一度お試しください。${forgotHint}` : `もう一度お試しください。${forgotHint}`,
+                description: wait > 0 ? t(`${formatWait(wait)}ほど時間をおいてから、もう一度お試しください。${forgotHint}`) : t(`もう一度お試しください。${forgotHint}`),
               })
             }
             return
@@ -296,10 +297,10 @@ function CredentialsStep({
   // ログイン済みの利用者が開いた：自動で別の画面へ移らずに、続けるか、別のアカウントにするかを示す
   if (signedInAccount && !authenticated && !anyPending && !lockedEmail && onContinue && onSignOut) {
     return (
-      <AuthLayout variant={layout} logo={logo} aside={aside} title="ログイン" data-testid={testId} data-step="signed-in">
+      <AuthLayout variant={layout} logo={logo} aside={aside} title={t("ログイン")} data-testid={testId} data-step="signed-in">
         <SignedInNotice
           account={signedInAccount}
-          continueLabel={locale === "en" ? "Continue" : undefined}
+          continueLabel={t(locale === "en" ? "Continue" : undefined)}
           onContinue={onContinue}
           pending={signingOut}
           onSignOut={() => {
@@ -319,15 +320,11 @@ function CredentialsStep({
       variant={layout}
       logo={logo}
       aside={aside}
-      title={title ?? "ログイン"}
-      description={description}
+      title={t(title ?? "ログイン")}
+      description={t(description)}
       footer={
         onSignUp && !lockedEmail ? (
-          <p className="flex flex-wrap items-center justify-center gap-x-2 text-muted-foreground">
-            アカウントをお持ちでない場合
-            <Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignUp} data-testid={`${testId}-sign-up`}>
-              アカウントを作成
-            </Button>
+          <p className="flex flex-wrap items-center justify-center gap-x-2 text-muted-foreground">{t("アカウントをお持ちでない場合")}<Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignUp} data-testid={`${testId}-sign-up`}>{t("アカウントを作成")}</Button>
           </p>
         ) : undefined
       }
@@ -335,13 +332,13 @@ function CredentialsStep({
       data-step="credentials"
     >
       <div className="flex flex-col gap-6">
-        <AuthStatus data-testid={`${testId}-status`}>{status}</AuthStatus>
+        <AuthStatus data-testid={`${testId}-status`}>{t(status)}</AuthStatus>
         <AuthFormError error={shownError} data-testid={`${testId}-error`} />
-        {announcer}
+        {t(announcer)}
         <form noValidate onSubmit={submit} className="flex flex-col gap-6" data-testid={`${testId}-form`}>
           <FieldGroup>
             <EmailField
-              label={locale === "en" ? "Email address" : undefined}
+              label={t(locale === "en" ? "Email address" : undefined)}
               value={email}
               onValueChange={setEmail}
               error={emailError}
@@ -351,7 +348,7 @@ function CredentialsStep({
               inputRef={emailRef}
               testId={`${testId}-email`}
             />
-            {locked && (
+            {t(locked && (
               <Button
                 type="button"
                 variant="link"
@@ -367,12 +364,10 @@ function CredentialsStep({
                   requestAnimationFrame(() => focusIfIdle(emailRef.current))
                 }}
                 data-testid={`${testId}-switch-account`}
-              >
-                別のアカウントでログイン
-              </Button>
-            )}
+              >{t("別のアカウントでログイン")}</Button>
+            ))}
             <Field invalid={!!passwordError}>
-              <FieldLabel>パスワード</FieldLabel>
+              <FieldLabel>{t("パスワード")}</FieldLabel>
               <PasswordInput
                 ref={passwordRef}
                 name="password"
@@ -385,31 +380,27 @@ function CredentialsStep({
                 }}
                 data-testid={`${testId}-password`}
               />
-              {passwordError && <FieldError>{passwordError}</FieldError>}
+              {t(passwordError && <FieldError>{t(passwordError)}</FieldError>)}
             </Field>
-            {onForgotPassword && (
-              <Button type="button" variant="link" size="sm" className={linkButton} onClick={() => onForgotPassword(email.trim())} data-testid={`${testId}-forgot`}>
-                パスワードを忘れた場合
-              </Button>
-            )}
+            {t(onForgotPassword && (
+              <Button type="button" variant="link" size="sm" className={linkButton} onClick={() => onForgotPassword(email.trim())} data-testid={`${testId}-forgot`}>{t("パスワードを忘れた場合")}</Button>
+            ))}
           </FieldGroup>
-          <Button type="submit" className="w-full" loading={isPending("password")} data-testid={`${testId}-submit`}>
-            ログイン
-          </Button>
+          <Button type="submit" className="w-full" loading={isPending("password")} data-testid={`${testId}-submit`}>{t("ログイン")}</Button>
         </form>
-        {providers.length > 0 && (
+        {t(providers.length > 0 && (
           <>
-            <FieldSeparator>または</FieldSeparator>
+            <FieldSeparator>{t("または")}</FieldSeparator>
             <div className="flex flex-col gap-3">
-              {providers.map((p) => (
+              {t(providers.map((p) => (
                 <Button key={p.id} type="button" variant="outline" className="w-full" loading={p.pending} onClick={p.onSelect}>
-                  {p.label}
+                  {t(p.label)}
                 </Button>
-              ))}
+              )))}
             </div>
           </>
-        )}
-        {notice}
+        ))}
+        {t(notice)}
       </div>
     </AuthLayout>
   )
@@ -431,6 +422,7 @@ function MfaStep({
   onCancel,
   testId,
 }: SignInPageProps & { challenge: SignInChallenge; onCancel: () => void; testId: string }) {
+  const t = usePageText()
   const [challenge, setChallenge] = React.useState(initialChallenge)
   // 送信したコードの世代。再送信のたびに進め、前のコードの確認の結果を反映しない
   const [issue, setIssue] = React.useState(0)
@@ -470,14 +462,10 @@ function MfaStep({
   }, [ended])
 
   const backToSignIn = (
-    <Button type="button" variant="link" size="sm" className={linkButton} onClick={onCancel} data-testid={`${testId}-back`}>
-      ログインに戻る
-    </Button>
+    <Button type="button" variant="link" size="sm" className={linkButton} onClick={onCancel} data-testid={`${testId}-back`}>{t("ログインに戻る")}</Button>
   )
   const endAction = (
-    <Button ref={endActionRef} type="button" variant="outline" size="sm" onClick={onCancel} data-testid={`${testId}-restart`}>
-      ログインに戻る
-    </Button>
+    <Button ref={endActionRef} type="button" variant="outline" size="sm" onClick={onCancel} data-testid={`${testId}-restart`}>{t("ログインに戻る")}</Button>
   )
 
 
@@ -504,10 +492,10 @@ function MfaStep({
               // 残りの回数がない：上限と同じ扱い（入力を止め、最初からログインし直す）
               setEnded(true)
               setCode("")
-              setError({ id: nextErrorId(), kind: "rate-limited", title: "確認コードの入力の上限に達しました", description: "安全のため、この確認は続けられません。最初からログインし直してください。", action: endAction })
+              setError({ id: nextErrorId(), kind: "rate-limited", title: t("確認コードの入力の上限に達しました"), description: t("安全のため、この確認は続けられません。最初からログインし直してください。"), action: endAction })
               return
             }
-            setError({ id: nextErrorId(), kind: "invalid-credentials", title: "確認コードが正しくありません", description: `入力し直してください。あと ${outcome.attemptsLeft} 回入力できます。` })
+            setError({ id: nextErrorId(), kind: "invalid-credentials", title: t("確認コードが正しくありません"), description: t(`入力し直してください。あと ${outcome.attemptsLeft} 回入力できます。`) })
             codeRef.current?.select()
             return
           case "expired":
@@ -515,8 +503,8 @@ function MfaStep({
             setError({
               id: nextErrorId(),
               kind: "expired",
-              title: "確認コードの有効期限が切れました",
-              description: onResendMfa ? "新しいコードを送信して、入力してください。" : "最初からログインし直してください。",
+              title: t("確認コードの有効期限が切れました"),
+              description: onResendMfa ? t("新しいコードを送信して、入力してください。") : t("最初からログインし直してください。"),
               action: onResendMfa ? undefined : endAction,
             })
             if (!onResendMfa) setEnded(true)
@@ -528,8 +516,8 @@ function MfaStep({
             setError({
               id: nextErrorId(),
               kind: "rate-limited",
-              title: "確認コードの入力の上限に達しました",
-              description: "安全のため、この確認は続けられません。最初からログインし直してください。",
+              title: t("確認コードの入力の上限に達しました"),
+              description: t("安全のため、この確認は続けられません。最初からログインし直してください。"),
               action: endAction,
             })
             return
@@ -557,21 +545,21 @@ function MfaStep({
           setError(null)
           setResendAt(null)
           setCodeExpired(false)
-          setStatusText("確認コードを送信しました。")
+          setStatusText(t("確認コードを送信しました。"))
           focusAfterCommit(() => focusIfIdle(codeRef.current, pressed))
         } else if (outcome.status === "too-soon") {
           setResendAt(outcome.retryAt)
           setStatusText("")
         } else if (outcome.status === "expired") {
           setEnded(true)
-          setError({ id: nextErrorId(), kind: "expired", title: "確認の有効期限が切れました", description: "最初からログインし直してください。", action: endAction })
+          setError({ id: nextErrorId(), kind: "expired", title: t("確認の有効期限が切れました"), description: t("最初からログインし直してください。"), action: endAction })
         } else setError({ id: nextErrorId(), kind: "service-unavailable" })
       },
       // 応答が届かなかった：送信されたかはわからない（送信できなかったと断定しない）
       () => {
         // 送信されたかはわからない：届いたコードを入力できるように、期限切れで止めた入力を戻す（古いコードは、サーバーが再び拒否する）
         setCodeExpired(false)
-        setError({ id: nextErrorId(), kind: "network", title: "コードを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。コードが届いていない場合は、もう一度送信してください。" })
+        setError({ id: nextErrorId(), kind: "network", title: t("コードを送信できたかを確認できませんでした"), description: t("通信の状態を確かめてください。コードが届いていない場合は、もう一度送信してください。") })
       }
     )
   }
@@ -581,18 +569,18 @@ function MfaStep({
       variant={layout}
       logo={logo}
       aside={aside}
-      title="確認コードを入力"
-      description={<span id={descriptionId}>{describeMfa ? describeMfa(challenge) : `登録したメールアドレスに送信した ${mfaCode.length} 桁の確認コードを入力してください。`}</span>}
+      title={t("確認コードを入力")}
+      description={t(<span id={descriptionId}>{t(describeMfa ? describeMfa(challenge) : `登録したメールアドレスに送信した ${mfaCode.length} 桁の確認コードを入力してください。`)}</span>)}
       footer={backToSignIn}
       data-testid={testId}
       data-step="mfa"
     >
       <div className="flex flex-col gap-6">
-        <AuthStatus data-testid={`${testId}-status`}>{statusText}</AuthStatus>
+        <AuthStatus data-testid={`${testId}-status`}>{t(statusText)}</AuthStatus>
         <AuthFormError error={error} data-testid={`${testId}-error`} />
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
           <Field invalid={!!fieldError || error?.kind === "invalid-credentials"}>
-            <FieldLabel>確認コード</FieldLabel>
+            <FieldLabel>{t("確認コード")}</FieldLabel>
             <VerificationCodeInput
               ref={codeRef}
               name="one-time-code"
@@ -608,23 +596,19 @@ function MfaStep({
               aria-describedby={descriptionId}
               data-testid={`${testId}-code`}
             />
-            {fieldError && <FieldError>{fieldError}</FieldError>}
+            {t(fieldError && <FieldError>{t(fieldError)}</FieldError>)}
           </Field>
-          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={ended || codeExpired || isPending("send")} focusableWhenDisabled={isPending("send")} data-testid={`${testId}-submit`}>
-            確認する
-          </Button>
+          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={ended || codeExpired || isPending("send")} focusableWhenDisabled={isPending("send")} data-testid={`${testId}-submit`}>{t("確認する")}</Button>
         </form>
-        {onResendMfa && !ended && (
+        {t(onResendMfa && !ended && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Button ref={resendRef} type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0 || isPending("verify")} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>
-              コードを再送信
-            </Button>
+            <Button ref={resendRef} type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0 || isPending("verify")} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>{t("コードを再送信")}</Button>
             <span id={`${testId}-resend-wait`} className="text-ui text-muted-foreground" data-testid={`${testId}-resend-wait`}>
-              {resendLeft > 0 ? `${formatWait(resendLeft)}後に再送信できます` : ""}
+              {t(resendLeft > 0 ? `${formatWait(resendLeft)}後に再送信できます` : "")}
             </span>
           </div>
-        )}
-        {notice}
+        ))}
+        {t(notice)}
       </div>
     </AuthLayout>
   )

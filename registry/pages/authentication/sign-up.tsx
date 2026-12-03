@@ -1,5 +1,6 @@
-import { PageLocaleBoundary } from "./page-locale"
 "use client"
+
+import { PageLocaleBoundary, usePageText } from "./page-locale"
 
 import * as React from "react"
 
@@ -157,6 +158,7 @@ export function SignUpPage(props: SignUpPageProps) {
 }
 
 function SignUpContent(props: SignUpPageProps) {
+  const t = usePageText()
   const { resumeVerification } = props
   const [step, setStep] = React.useState<Step>(() => (resumeVerification ? { kind: "verify", email: resumeVerification.email, expiresAt: null, sentAt: null } : { kind: "form" }))
   const [values, setValues] = React.useState<Fields>({ name: "", email: resumeVerification?.email ?? "", password: "", acceptTerms: false, marketingOptIn: false })
@@ -179,7 +181,7 @@ function SignUpContent(props: SignUpPageProps) {
     ) : (
       <FormStep {...props} values={values} setValues={setValues} returned={returned} onSent={(email, expiresAt, sentAt) => setStep({ kind: "verify", email, expiresAt, sentAt })} />
     )
-  return <MinimalShell skipLinkLabel={props.locale === "en" ? "Skip to main content" : undefined}>{content}</MinimalShell>
+  return <MinimalShell skipLinkLabel={props.locale === "en" ? "Skip to main content" : undefined}>{t(content)}</MinimalShell>
 }
 
 function FormStep({
@@ -214,6 +216,7 @@ function FormStep({
   returned: boolean
   onSent: (email: string, expiresAt: number, sentAt: number | null) => void
 }) {
+  const t = usePageText()
   const [errors, setErrors] = React.useState<FieldErrors>({})
   const [error, setError] = React.useState<AuthFormErrorValue | null>(null)
   const [problem, setProblem] = React.useState<InvitationProblem | null>(null)
@@ -242,26 +245,24 @@ function FormStep({
   // 招待の内容を確かめている：フォームを表示しない（招待のメールアドレスを固定する前に入力させない）
   if (invitation?.status === "loading") {
     return (
-      <AuthLayout variant={layout} logo={logo} aside={aside} title="アカウントを作成" data-testid={testId} data-step="invitation-loading">
+      <AuthLayout variant={layout} logo={logo} aside={aside} title={t("アカウントを作成")} data-testid={testId} data-step="invitation-loading">
         <div aria-busy="true" className="min-h-40">
-          <p className="text-ui text-muted-foreground">招待の内容を確認しています</p>
+          <p className="text-ui text-muted-foreground">{t("招待の内容を確認しています")}</p>
         </div>
       </AuthLayout>
     )
   }
   if (invitation?.status === "error") {
     return (
-      <AuthLayout variant={layout} logo={logo} aside={aside} title="アカウントを作成" data-testid={testId} data-step="invitation-error">
+      <AuthLayout variant={layout} logo={logo} aside={aside} title={t("アカウントを作成")} data-testid={testId} data-step="invitation-error">
         <Alert variant="destructive" data-testid={`${testId}-invitation-error`}>
-          <AlertTitle>招待の内容を確認できませんでした</AlertTitle>
-          <AlertDescription>通信の状態を確かめて、もう一度お試しください。</AlertDescription>
-          {onRetryInvitation && (
+          <AlertTitle>{t("招待の内容を確認できませんでした")}</AlertTitle>
+          <AlertDescription>{t("通信の状態を確かめて、もう一度お試しください。")}</AlertDescription>
+          {t(onRetryInvitation && (
             <AlertAction>
-              <Button type="button" variant="outline" size="sm" onClick={onRetryInvitation}>
-                もう一度確認
-              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={onRetryInvitation}>{t("もう一度確認")}</Button>
             </AlertAction>
-          )}
+          ))}
         </Alert>
       </AuthLayout>
     )
@@ -270,25 +271,21 @@ function FormStep({
   if (invitation && invalidReason) {
     const copy = invitationCopy[invalidReason]
     return (
-      <AuthLayout variant={layout} logo={logo} aside={aside} title="この招待は使えません" data-testid={testId} data-step="invitation-invalid" data-reason={invalidReason}>
+      <AuthLayout variant={layout} logo={logo} aside={aside} title={t("この招待は使えません")} data-testid={testId} data-step="invitation-invalid" data-reason={invalidReason}>
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-1" role="alert">
-            <p className="text-body font-medium">{copy.title}</p>
-            <p className="text-ui text-muted-foreground">{copy.description}</p>
+            <p className="text-body font-medium">{t(copy.title)}</p>
+            <p className="text-ui text-muted-foreground">{t(copy.description)}</p>
           </div>
           <div className="flex flex-col gap-3">
-            {onSignIn && (
-              <Button type="button" className="w-full" onClick={onSignIn} data-testid={`${testId}-to-sign-in`}>
-                ログイン
-              </Button>
-            )}
-            {onSignUpWithoutInvitation && invalidReason !== "email-mismatch" && (
-              <Button type="button" variant="outline" className="w-full" onClick={onSignUpWithoutInvitation} data-testid={`${testId}-without-invitation`}>
-                招待なしでアカウントを作成
-              </Button>
-            )}
+            {t(onSignIn && (
+              <Button type="button" className="w-full" onClick={onSignIn} data-testid={`${testId}-to-sign-in`}>{t("ログイン")}</Button>
+            ))}
+            {t(onSignUpWithoutInvitation && invalidReason !== "email-mismatch" && (
+              <Button type="button" variant="outline" className="w-full" onClick={onSignUpWithoutInvitation} data-testid={`${testId}-without-invitation`}>{t("招待なしでアカウントを作成")}</Button>
+            ))}
           </div>
-          {notice}
+          {t(notice)}
         </div>
       </AuthLayout>
     )
@@ -320,10 +317,10 @@ function FormStep({
   }
   if (signedInAccount && !invited && !done && !anyPending && onContinue && onSignOut) {
     return (
-      <AuthLayout variant={layout} logo={logo} aside={aside} title="アカウントを作成" data-testid={testId} data-step="signed-in">
+      <AuthLayout variant={layout} logo={logo} aside={aside} title={t("アカウントを作成")} data-testid={testId} data-step="signed-in">
         <SignedInNotice
           account={signedInAccount}
-          continueLabel={locale === "en" ? "Continue" : undefined}
+          continueLabel={t(locale === "en" ? "Continue" : undefined)}
           onContinue={onContinue}
           pending={signingOut}
           onSignOut={() => {
@@ -339,12 +336,12 @@ function FormStep({
 
   const validate = (): FieldErrors => {
     const next: FieldErrors = {}
-    if (!values.name.trim()) next.name = "氏名を入力してください"
+    if (!values.name.trim()) next.name = t("氏名を入力してください")
     const emailMessage = invited ? null : emailErrorOf(values.email)
     if (emailMessage) next.email = emailMessage
     const password = checkPasswordInput(values.password, { purpose: "new", requirements: passwordRequirements })
-    if (!password.ok) next.password = password.reason === "empty" ? "パスワードを入力してください" : "パスワードの要件を満たしていません"
-    if (!values.acceptTerms) next.acceptTerms = "アカウントを作成するには、利用規約への同意が必要です"
+    if (!password.ok) next.password = password.reason === "empty" ? t("パスワードを入力してください") : t("パスワードの要件を満たしていません")
+    if (!values.acceptTerms) next.acceptTerms = t("アカウントを作成するには、利用規約への同意が必要です")
     return next
   }
 
@@ -384,10 +381,10 @@ function FormStep({
             setProblem(outcome.reason)
             return
           case "service-unavailable":
-            setError({ id: nextErrorId(), kind: "service-unavailable", title: "登録のサービスで障害が発生しています" })
+            setError({ id: nextErrorId(), kind: "service-unavailable", title: t("登録のサービスで障害が発生しています") })
         }
       },
-      () => setError({ id: nextErrorId(), kind: "network", description: "通信の状態を確かめて、もう一度お試しください。確認のメールは、送信できた場合だけ届きます。" })
+      () => setError({ id: nextErrorId(), kind: "network", description: t("通信の状態を確かめて、もう一度お試しください。確認のメールは、送信できた場合だけ届きます。") })
     )
   }
 
@@ -396,15 +393,11 @@ function FormStep({
       variant={layout}
       logo={logo}
       aside={aside}
-      title={invited ? `${invited.workspaceName}に参加` : "アカウントを作成"}
-      description={invited ? `${invited.roleName}として招待されています。アカウントを作成すると、組織に参加します。` : undefined}
+      title={t(invited ? `${invited.workspaceName}に参加` : "アカウントを作成")}
+      description={t(invited ? `${invited.roleName}として招待されています。アカウントを作成すると、組織に参加します。` : undefined)}
       footer={
         onSignIn ? (
-          <p className="flex flex-wrap items-center justify-center gap-x-2 text-muted-foreground">
-            アカウントをお持ちの場合
-            <Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignIn} data-testid={`${testId}-sign-in`}>
-              ログイン
-            </Button>
+          <p className="flex flex-wrap items-center justify-center gap-x-2 text-muted-foreground">{t("アカウントをお持ちの場合")}<Button type="button" variant="link" size="sm" className="min-h-10" onClick={onSignIn} data-testid={`${testId}-sign-in`}>{t("ログイン")}</Button>
           </p>
         ) : undefined
       }
@@ -414,11 +407,11 @@ function FormStep({
     >
       <div className="flex flex-col gap-6">
         <AuthFormError error={error} data-testid={`${testId}-error`} />
-        {announcer}
+        {t(announcer)}
         <form noValidate onSubmit={submit} className="flex flex-col gap-6" data-testid={`${testId}-form`}>
           <FieldGroup>
             <Field invalid={!!errors.name}>
-              <FieldLabel>氏名</FieldLabel>
+              <FieldLabel>{t("氏名")}</FieldLabel>
               <Input
                 ref={refs.name}
                 name="name"
@@ -431,22 +424,22 @@ function FormStep({
                 }}
                 data-testid={`${testId}-name`}
               />
-              {errors.name && <FieldError>{errors.name}</FieldError>}
+              {t(errors.name && <FieldError>{t(errors.name)}</FieldError>)}
             </Field>
             <EmailField
-              label={locale === "en" ? "Email address" : undefined}
+              label={t(locale === "en" ? "Email address" : undefined)}
               value={email}
               onValueChange={(v) => set("email", v)}
               error={errors.email ?? null}
               onErrorChange={(e) => setErrors((x) => ({ ...x, email: e ?? undefined }))}
               announce={announce}
               readOnly={!!invited}
-              description={invited ? "招待されたメールアドレスです。" : undefined}
+              description={t(invited ? "招待されたメールアドレスです。" : undefined)}
               inputRef={refs.email}
               testId={`${testId}-email`}
             />
             <NewPasswordField
-              label={locale === "en" ? "Password" : undefined}
+              label={t(locale === "en" ? "Password" : undefined)}
               value={values.password}
               onValueChange={(v) => {
                 set("password", v)
@@ -471,25 +464,25 @@ function FormStep({
                     }}
                     data-testid={`${testId}-terms`}
                   />
-                  <FieldLabel>{termsLabel}</FieldLabel>
+                  <FieldLabel>{t(termsLabel)}</FieldLabel>
                 </FieldItem>
-                {errors.acceptTerms && <FieldError>{errors.acceptTerms}</FieldError>}
+                {t(errors.acceptTerms && <FieldError>{t(errors.acceptTerms)}</FieldError>)}
               </Field>
-              {marketingLabel && (
+              {t(marketingLabel && (
                 <Field>
                   <FieldItem>
                     <Checkbox name="marketing" checked={values.marketingOptIn} onCheckedChange={(checked) => set("marketingOptIn", checked === true)} data-testid={`${testId}-marketing`} />
-                    <FieldLabel>{marketingLabel}</FieldLabel>
+                    <FieldLabel>{t(marketingLabel)}</FieldLabel>
                   </FieldItem>
                 </Field>
-              )}
+              ))}
             </div>
           </FieldGroup>
           <Button type="submit" className="w-full" loading={isPending("sign-up")} data-testid={`${testId}-submit`}>
-            {invited ? "アカウントを作成して参加" : "アカウントを作成"}
+            {t(invited ? "アカウントを作成して参加" : "アカウントを作成")}
           </Button>
         </form>
-        {notice}
+        {t(notice)}
       </div>
     </AuthLayout>
   )
@@ -511,6 +504,7 @@ function VerifyStep({
   onChangeEmail,
   testId = "sign-up",
 }: SignUpPageProps & { email: string; expiresAt: number | null; sentAt: number | null; onChangeEmail: () => void }) {
+  const t = usePageText()
   const [expiresAt, setExpiresAt] = React.useState(initialExpiresAt)
   // この画面で送った時刻。null は、この画面では送っていない（ログインの画面から、確認の途中の登録に戻った）
   const [sentAt, setSentAt] = React.useState(initialSentAt)
@@ -564,19 +558,19 @@ function VerifyStep({
             // 残りの回数がない：このコードでは続けられない。入力を止め、再送信へ
             setStale(true)
             setCode("")
-            setError({ id: nextErrorId(), kind: "rate-limited", title: "確認コードの入力の上限に達しました", description: "新しいコードを送信して、入力してください。" })
+            setError({ id: nextErrorId(), kind: "rate-limited", title: t("確認コードの入力の上限に達しました"), description: t("新しいコードを送信して、入力してください。") })
             return
           }
-          setError({ id: nextErrorId(), kind: "invalid-credentials", title: "確認コードが正しくありません", description: `入力し直してください。あと ${outcome.attemptsLeft} 回入力できます。` })
+          setError({ id: nextErrorId(), kind: "invalid-credentials", title: t("確認コードが正しくありません"), description: t(`入力し直してください。あと ${outcome.attemptsLeft} 回入力できます。`) })
           codeRef.current?.select()
         } else if (outcome.status === "expired") {
           setCode("")
           setStale(true)
-          setError({ id: nextErrorId(), kind: "expired", title: "確認コードの有効期限が切れました", description: "新しいコードを送信して、入力してください。" })
+          setError({ id: nextErrorId(), kind: "expired", title: t("確認コードの有効期限が切れました"), description: t("新しいコードを送信して、入力してください。") })
         } else if (outcome.status === "rate-limited") {
           setCode("")
           setStale(true)
-          setError({ id: nextErrorId(), kind: "rate-limited", title: "確認コードの入力の上限に達しました", description: "新しいコードを送信して、入力してください。" })
+          setError({ id: nextErrorId(), kind: "rate-limited", title: t("確認コードの入力の上限に達しました"), description: t("新しいコードを送信して、入力してください。") })
         } else setError({ id: nextErrorId(), kind: "service-unavailable" })
       },
       () => setError({ id: nextErrorId(), kind: "network" })
@@ -599,12 +593,12 @@ function VerifyStep({
           setFieldError(null)
           setError(null)
           setResendAt(null)
-          setStatusText("新しい確認コードを送信しました。前のコードは使えません。")
+          setStatusText(t("新しい確認コードを送信しました。前のコードは使えません。"))
           focusAfterCommit(() => focusIfIdle(codeRef.current, pressed))
         } else if (outcome.status === "too-soon") {
           setResendAt(outcome.retryAt)
         } else if (outcome.status === "expired") {
-          setError({ id: nextErrorId(), kind: "expired", title: "登録の手続きの有効期限が切れました", description: "メールアドレスを入力し直して、もう一度登録してください。" })
+          setError({ id: nextErrorId(), kind: "expired", title: t("登録の手続きの有効期限が切れました"), description: t("メールアドレスを入力し直して、もう一度登録してください。") })
         } else setError({ id: nextErrorId(), kind: "service-unavailable" })
       },
       // 送信できなかった：送信済みと示さない。再送信の操作を残す
@@ -612,7 +606,7 @@ function VerifyStep({
       () => {
         // 送信されたかはわからない：届いたコードを入力できるように、止めた入力を戻す（古いコードは、サーバーが再び拒否する）
         setStale(false)
-        setError({ id: nextErrorId(), kind: "network", title: "メールを送信できたかを確認できませんでした", description: "通信の状態を確かめてください。メールが届いていない場合は、もう一度送信してください。" })
+        setError({ id: nextErrorId(), kind: "network", title: t("メールを送信できたかを確認できませんでした"), description: t("通信の状態を確かめてください。メールが届いていない場合は、もう一度送信してください。") })
       }
     )
   }
@@ -622,37 +616,33 @@ function VerifyStep({
       variant={layout}
       logo={logo}
       aside={aside}
-      title="メールアドレスを確認"
+      title={t("メールアドレスを確認")}
       description={
-        <>
+        t(<>
           <span id={descriptionId}>
-            {sentAt !== null ? (
+            {t(sentAt !== null ? (
               <>
-                <span className="font-medium text-foreground [word-break:break-all]">{email}</span> にメールを送信しました。メールの案内に従って、確認コードを入力してください。
-              </>
+                <span className="font-medium text-foreground [word-break:break-all]">{t(email)}</span>{t(" にメールを送信しました。メールの案内に従って、確認コードを入力してください。")}</>
             ) : (
               // この画面では送っていない：送信済みとは示さない
               <>
-                <span className="font-medium text-foreground [word-break:break-all]">{email}</span> に届いた確認コードを入力してください。届いていない場合や、期限が切れた場合は、コードを再送信してください。
-              </>
-            )}
+                <span className="font-medium text-foreground [word-break:break-all]">{t(email)}</span>{t(" に届いた確認コードを入力してください。届いていない場合や、期限が切れた場合は、コードを再送信してください。")}</>
+            ))}
           </span>
-        </>
+        </>)
       }
       footer={
-        <Button type="button" variant="link" size="sm" className={linkButton} onClick={onChangeEmail} data-testid={`${testId}-change-email`}>
-          メールアドレスを変更
-        </Button>
+        <Button type="button" variant="link" size="sm" className={linkButton} onClick={onChangeEmail} data-testid={`${testId}-change-email`}>{t("メールアドレスを変更")}</Button>
       }
       data-testid={testId}
       data-step="verify"
     >
       <div className="flex flex-col gap-6">
-        <AuthStatus data-testid={`${testId}-status`}>{statusText}</AuthStatus>
+        <AuthStatus data-testid={`${testId}-status`}>{t(statusText)}</AuthStatus>
         <AuthFormError error={error} data-testid={`${testId}-error`} />
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
           <Field invalid={!!fieldError || error?.kind === "invalid-credentials"}>
-            <FieldLabel>確認コード</FieldLabel>
+            <FieldLabel>{t("確認コード")}</FieldLabel>
             <VerificationCodeInput
               ref={codeRef}
               name="one-time-code"
@@ -668,23 +658,19 @@ function VerifyStep({
               data-testid={`${testId}-code`}
             />
             <p id={`${testId}-code-hint`} className="text-ui text-muted-foreground" data-testid={`${testId}-code-hint`}>
-              {codeFormatText(verificationCode)}{validMinutes !== null && validMinutes > 0 ? `コードの有効期限は ${validMinutes} 分です。` : ""}
+              {t(codeFormatText(verificationCode))}{t(validMinutes !== null && validMinutes > 0 ? `コードの有効期限は ${validMinutes} 分です。` : "")}
             </p>
-            {fieldError && <FieldError>{fieldError}</FieldError>}
+            {t(fieldError && <FieldError>{t(fieldError)}</FieldError>)}
           </Field>
-          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={stale || isPending("send")} focusableWhenDisabled={isPending("send")} data-testid={`${testId}-verify`}>
-            確認して登録を完了
-          </Button>
+          <Button type="submit" className="w-full" loading={isPending("verify")} disabled={stale || isPending("send")} focusableWhenDisabled={isPending("send")} data-testid={`${testId}-verify`}>{t("確認して登録を完了")}</Button>
         </form>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Button ref={resendRef} type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0 || isPending("verify")} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>
-            コードを再送信
-          </Button>
+          <Button ref={resendRef} type="button" variant="outline" size="sm" loading={isPending("send")} disabled={resendLeft > 0 || isPending("verify")} focusableWhenDisabled onClick={resend} aria-describedby={`${testId}-resend-wait`} data-testid={`${testId}-resend`}>{t("コードを再送信")}</Button>
           <span id={`${testId}-resend-wait`} className="text-ui text-muted-foreground" data-testid={`${testId}-resend-wait`}>
-            {resendLeft > 0 ? `${formatWait(resendLeft)}後に再送信できます` : ""}
+            {t(resendLeft > 0 ? `${formatWait(resendLeft)}後に再送信できます` : "")}
           </span>
         </div>
-        {notice}
+        {t(notice)}
       </div>
     </AuthLayout>
   )
@@ -716,6 +702,7 @@ function AcceptInvitation({
   onJoined: () => void
   testId: string
 }) {
+  const t = usePageText()
   // n：同じ状態に戻った場合も、Alert を作り直して読み上げ直す（照会の失敗を繰り返した場合など）
   const [state, setState] = React.useState<{ kind: "idle" } | { kind: "rejected"; reason: InvitationProblem | "already-member"; n: number } | { kind: "unknown"; n: number } | { kind: "not-applied"; n: number }>({ kind: "idle" })
   const seq = React.useRef(0)
@@ -758,7 +745,7 @@ function AcceptInvitation({
         if (result.state === "applied") onJoined()
         else if (result.state === "not-applied") {
           setState({ kind: "not-applied", n: next() })
-          announce("参加の処理は届いていませんでした。もう一度参加できます。")
+          announce(t("参加の処理は届いていませんでした。もう一度参加できます。"))
           // 押した「参加できたかを確認」は消える。次の操作（参加する）へ移す
           focusAfterCommit(() => focusIfIdle(submitRef.current, pressed))
         }
@@ -766,60 +753,51 @@ function AcceptInvitation({
       },
       () => {
         // 照会にも失敗した：同じ表示のまま（押したボタンを作り直さない）、常に置いた領域で知らせる
-        announce("参加できたかを確認できませんでした。通信の状態を確かめて、もう一度確認してください。")
+        announce(t("参加できたかを確認できませんでした。通信の状態を確かめて、もう一度確認してください。"))
         setState((s) => (s.kind === "unknown" ? s : { kind: "unknown", n: next() }))
       }
     )
   }
 
   return (
-    <AuthLayout variant={layout} logo={logo} aside={aside} title={`${invitation.workspaceName}に参加`} data-testid={testId} data-state={state.kind}>
+    <AuthLayout variant={layout} logo={logo} aside={aside} title={t(`${invitation.workspaceName}に参加`)} data-testid={testId} data-state={state.kind}>
       <div className="flex flex-col gap-6">
-        {announcer}
-        {matches ? (
+        {t(announcer)}
+        {t(matches ? (
           <p className="text-body [word-break:auto-phrase]">
-            {invitation.roleName}として招待されています。<span className="font-medium">{account.name}</span>
-            <span className="text-muted-foreground">（<span className="[word-break:break-all]">{account.email}</span>）</span>で参加します。
-          </p>
+            {t(invitation.roleName)}{t("として招待されています。")}<span className="font-medium">{t(account.name)}</span>
+            <span className="text-muted-foreground">（<span className="[word-break:break-all]">{t(account.email)}</span>）</span>{t("で参加します。")}</p>
         ) : (
-          <p className="text-body [word-break:auto-phrase]" data-testid={`${testId}-mismatch`}>
-            この招待は <span className="font-medium [word-break:break-all]">{invitation.email}</span> あてです。現在は <span className="[word-break:break-all]">{account.email}</span> でログインしています。招待されたメールアドレスのアカウントでログインしてください。
-          </p>
-        )}
-        {state.kind === "rejected" && (
+          <p className="text-body [word-break:auto-phrase]" data-testid={`${testId}-mismatch`}>{t("この招待は ")}<span className="font-medium [word-break:break-all]">{t(invitation.email)}</span>{t(" あてです。現在は ")}<span className="[word-break:break-all]">{t(account.email)}</span>{t(" でログインしています。招待されたメールアドレスのアカウントでログインしてください。")}</p>
+        ))}
+        {t(state.kind === "rejected" && (
           <Alert key={state.n} variant={state.reason === "already-member" || state.reason === "accepted" ? "default" : "destructive"} role="alert" data-testid={`${testId}-rejected`} data-reason={state.reason}>
-            <AlertTitle>{acceptCopy[state.reason].title}</AlertTitle>
-            <AlertDescription>{acceptCopy[state.reason].description}</AlertDescription>
+            <AlertTitle>{t(acceptCopy[state.reason].title)}</AlertTitle>
+            <AlertDescription>{t(acceptCopy[state.reason].description)}</AlertDescription>
           </Alert>
-        )}
-        {state.kind === "unknown" && (
+        ))}
+        {t(state.kind === "unknown" && (
           <Alert key={state.n} variant="warning" role="alert" data-testid={`${testId}-unknown`}>
-            <AlertTitle>参加できたかを確認できませんでした</AlertTitle>
-            <AlertDescription>通信が途中で切れました。もう一度参加する前に、参加できたかを確かめます。</AlertDescription>
+            <AlertTitle>{t("参加できたかを確認できませんでした")}</AlertTitle>
+            <AlertDescription>{t("通信が途中で切れました。もう一度参加する前に、参加できたかを確かめます。")}</AlertDescription>
             <AlertAction>
-              <Button type="button" variant="outline" size="sm" loading={isPending("confirm")} onClick={confirm} data-testid={`${testId}-confirm`}>
-                参加できたかを確認
-              </Button>
+              <Button type="button" variant="outline" size="sm" loading={isPending("confirm")} onClick={confirm} data-testid={`${testId}-confirm`}>{t("参加できたかを確認")}</Button>
             </AlertAction>
           </Alert>
-        )}
-        {state.kind === "not-applied" && (
+        ))}
+        {t(state.kind === "not-applied" && (
           <Alert data-testid={`${testId}-not-applied`}>
-            <AlertTitle>参加の処理は届いていませんでした</AlertTitle>
-            <AlertDescription>もう一度参加できます。</AlertDescription>
+            <AlertTitle>{t("参加の処理は届いていませんでした")}</AlertTitle>
+            <AlertDescription>{t("もう一度参加できます。")}</AlertDescription>
           </Alert>
-        )}
+        ))}
         <div className="flex flex-col gap-3">
-          {matches && state.kind !== "rejected" && (
-            <Button ref={submitRef} type="button" className="w-full" loading={isPending("accept")} disabled={state.kind === "unknown" || signingOut} focusableWhenDisabled onClick={accept} data-testid={`${testId}-submit`}>
-              参加する
-            </Button>
-          )}
-          {state.kind === "rejected" && (state.reason === "already-member" || state.reason === "accepted") && onContinue && (
-            <Button ref={continueRef} type="button" className="w-full" onClick={onContinue} data-testid={`${testId}-continue`}>
-              続ける
-            </Button>
-          )}
+          {t(matches && state.kind !== "rejected" && (
+            <Button ref={submitRef} type="button" className="w-full" loading={isPending("accept")} disabled={state.kind === "unknown" || signingOut} focusableWhenDisabled onClick={accept} data-testid={`${testId}-submit`}>{t("参加する")}</Button>
+          ))}
+          {t(state.kind === "rejected" && (state.reason === "already-member" || state.reason === "accepted") && onContinue && (
+            <Button ref={continueRef} type="button" className="w-full" onClick={onContinue} data-testid={`${testId}-continue`}>{t("続ける")}</Button>
+          ))}
           <Button
             ref={signOutRef}
             type="button"
@@ -833,9 +811,7 @@ function AcceptInvitation({
               runToEnd(onSignOut, () => setSigningOut(false))
             }}
             data-testid={`${testId}-sign-out`}
-          >
-            別のアカウントでログイン
-          </Button>
+          >{t("別のアカウントでログイン")}</Button>
         </div>
       </div>
     </AuthLayout>

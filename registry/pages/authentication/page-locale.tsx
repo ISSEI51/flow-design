@@ -1,12 +1,13 @@
+"use client"
+
 import * as React from "react"
 
 import { englishCopy } from "./english-copy"
 
 export type PageLocale = "ja" | "en"
 
+const LocaleContext = React.createContext<PageLocale>("ja")
 const japanese = /[\u3040-\u30ff\u3400-\u9fff]/
-const attributes = ["aria-label", "aria-description", "aria-valuetext", "title", "placeholder", "alt"] as const
-const portalSelector = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"], [data-slot="select-content"]'
 
 const templates = Object.entries(englishCopy)
   .filter(([source]) => {
@@ -20,65 +21,36 @@ const templates = Object.entries(englishCopy)
   })
   .sort((a, b) => b.pattern.source.length - a.pattern.source.length)
 
-/**
- * Localizes the existing Registry Page tree, including text rendered by shared Patterns.
- * The observer covers asynchronous status, validation and notification updates.
- * Japanese remains the default and does not enter the translation path.
- */
+/** Pure text selection. The Registry Page and its Portal descendants share a React locale context. */
+export function translatePageText(locale: PageLocale, value: string): string {
+  if (locale === "ja" || !japanese.test(value)) return value
+  const leading = value.match(/^\s*/)?.[0] ?? ""
+  const trailing = value.match(/\s*$/)?.[0] ?? ""
+  const source = value.trim().replace(/\s+/g, " ")
+  const exact = englishCopy[source]
+  if (exact !== undefined) return `${leading}${exact}${trailing}`
+  for (const { pattern, translation } of templates) {
+    const match = source.match(pattern)
+    if (!match) continue
+    return `${leading}${translation.replace(/__(\d+)__/g, (_, index: string) => translatePageText(locale, match[Number(index) + 1] ?? ""))}${trailing}`
+  }
+  return value
+}
+
 export function PageLocaleBoundary({ locale = "ja", children }: { locale?: PageLocale; children: React.ReactNode }) {
-  const root = React.useRef<HTMLDivElement>(null)
+  return <LocaleContext.Provider value={locale}>{children}</LocaleContext.Provider>
+}
 
-  React.useLayoutEffect(() => {
-    if (locale !== "en" || !root.current) return
-    const element = root.current
-    let queued = false
-    const translate = (value: string): string => {
-      if (!japanese.test(value)) return value
-      const leading = value.match(/^\s*/)?.[0] ?? ""
-      const trailing = value.match(/\s*$/)?.[0] ?? ""
-      const source = value.trim().replace(/\s+/g, " ")
-      const exact = englishCopy[source as keyof typeof englishCopy]
-      if (exact) return `${leading}${exact}${trailing}`
-      for (const { pattern, translation } of templates) {
-        const match = source.match(pattern)
-        if (!match) continue
-        return `${leading}${translation.replace(/__(\d+)__/g, (_, index: string) => translate(match[Number(index) + 1] ?? ""))}${trailing}`
-      }
-      return value
-    }
-    const updateTree = (target: Element) => {
-      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT)
-      let node: Node | null
-      while ((node = walker.nextNode())) {
-        const next = translate(node.textContent ?? "")
-        if (node.textContent !== next) node.textContent = next
-      }
-      for (const child of [target, ...target.querySelectorAll("*")]) {
-        for (const attribute of attributes) {
-          const current = child.getAttribute(attribute)
-          if (current === null) continue
-          const next = translate(current)
-          if (current !== next) child.setAttribute(attribute, next)
-        }
-      }
-    }
-    const update = () => {
-      queued = false
-      updateTree(element)
-      for (const portal of document.querySelectorAll(portalSelector)) {
-        if (!element.contains(portal) && !portal.parentElement?.closest(portalSelector)) updateTree(portal)
-      }
-    }
-    const observer = new MutationObserver(() => {
-      if (queued) return
-      queued = true
-      queueMicrotask(update)
-    })
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [...attributes] })
-    update()
-    return () => observer.disconnect()
+export function usePageLocale(): PageLocale {
+  return React.useContext(LocaleContext)
+}
+
+/** Localize rendered string values while preserving element identity and non-text values. */
+export function usePageText() {
+  const locale = React.useContext(LocaleContext)
+  return React.useCallback(<T,>(value: T): T => {
+    if (typeof value === "string") return translatePageText(locale, value) as T
+    if (Array.isArray(value)) return value.map((item) => typeof item === "string" ? translatePageText(locale, item) : item) as T
+    return value
   }, [locale])
-
-  if (locale === "ja") return <>{children}</>
-  return <div ref={root} lang="en" style={{ display: "contents" }}>{children}</div>
 }
