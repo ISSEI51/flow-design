@@ -54,7 +54,7 @@ export function GalleryDetail({ locale, page }: { locale: Locale; page: SitePage
   useEffect(() => { document.body.classList.toggle("gallery-fullscreen-open", full); return () => document.body.classList.remove("gallery-fullscreen-open") }, [full])
   useEffect(() => { const media = window.matchMedia("(max-width: 350px)"); const update = () => setNarrow(media.matches); media.addEventListener("change", update); return () => media.removeEventListener("change", update) }, [])
   const setFullscreen = (value: boolean) => { setFull(value); const url = new URL(window.location.href); value ? url.searchParams.set("fullscreen", "1") : url.searchParams.delete("fullscreen"); window.history.replaceState(null, "", url) }
-  const reset = () => preview.current?.reset()
+  const reset = () => { preview.current?.reset(); setBrand("neutral") }
   const allPatterns = item.patternSources
   const docsPage = pages.find((candidate) => candidate.docs?.layer === "page" && candidate.source === page.source)
   return <div className={`gallery-detail${full ? " gallery-fullscreen" : ""}`}>

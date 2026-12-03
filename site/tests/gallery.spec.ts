@@ -32,6 +32,8 @@ test("localized Gallery detail offers responsive and full screen controls", asyn
   expect(await frame.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"))).toBe("#1e40af")
   await page.getByRole("button", { name: "初期化" }).click()
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  await expect(page.locator(".gallery-toolbar-selects").getByLabel("色")).toHaveValue("neutral")
+  await expect.poll(() => frame.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"))).not.toBe("#1e40af")
   await page.getByRole("button", { name: "全画面" }).click()
   await expect(page.locator(".gallery-fullscreen")).toBeVisible()
   await expect(page).toHaveURL(/fullscreen=1/)

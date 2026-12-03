@@ -6,7 +6,7 @@ Status: Phase 2 review candidate. The official site is not published.
 
 The Gallery presents the working Flow Business application first, followed by the 20 established Reference Pages. The list links to language-specific details at `/flow-design/{ja|en}/gallery/<slug>/`. Categories filter the list in the browser; filtering does not start a Page application. Direct detail URLs are generated as static HTML by `site/scripts/postbuild.mjs`, then hydrated by the site app. Each localized route, title, description, and source path is held in `site/content/pages.json`, following the Phase 1 route contract.
 
-Flow Business has a dedicated fullscreen presentation at `/flow-design/{ja|en}/gallery/flow-business/?fullscreen=1`. The Gallery toolbar remains available to change viewport, theme, color, or reset the current demo. Exiting fullscreen preserves the same detail route. Gallery uses the global site language selector and does not alter saved site preferences when resetting a demo.
+Flow Business has a dedicated fullscreen presentation at `/flow-design/{ja|en}/gallery/flow-business/?fullscreen=1`. The Gallery toolbar remains available to change viewport, theme, color, or reset the current demo. Reset clears the current demo and custom brand tokens, so the color control returns to Neutral; it retains the selected locale, theme, and width. Exiting fullscreen preserves the same detail route. Gallery uses the global site language selector and does not alter saved site preferences when resetting a demo.
 
 ## Product and preview boundary
 
