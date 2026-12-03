@@ -6,6 +6,7 @@ import { useBrowseData } from "@/patterns/browse-data"
 import { FormSaveError } from "@/patterns/form-state"
 import { useConnectivity } from "@/patterns/system-status-hooks"
 import type { AccessInput, ActivityItem, ContractSummary, CustomerDetail as PageDetail, CustomerRecord, CustomerValues as PageValues, DataManagementPermissions, MutationOutcome, OwnerOption, UnknownResolution } from "@/pages/data-management/customer-data"
+import { formatYen } from "@/pages/data-management/customer-data"
 import type { DataListQuery, DataListSnapshot, ExportTarget } from "@/pages/data-management/data-list"
 import type { TrailLink } from "@/pages/data-management/record-parts"
 import { pageText } from "@/pages/data-management/locale"
@@ -250,7 +251,38 @@ export async function runBulk(backend: ReferenceBackend, scope: RequestScope, id
 export const archiveCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">, locale: "ja" | "en" = "ja") => definite((operationId) => backend.api.customers.archive(scope, { id: r.id, expectedVersion: r.version }, { operationId }), locale).then((c) => ({ id: c.id, version: c.version }))
 export const restoreCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">, locale: "ja" | "en" = "ja") => definite((operationId) => backend.api.customers.restore(scope, { id: r.id, expectedVersion: r.version }, { operationId }), locale).then((c) => ({ id: c.id, version: c.version }))
 
-export const toActivity = (e: { id: string; at: number; actorName: string; summary: string; changes: { label: string; before: string | null; after: string | null }[] }, locale: "ja" | "en" = "ja"): ActivityItem => ({ id: e.id, at: e.at, actorName: e.actorName || null, summary: pageText(locale, e.summary), changes: e.changes.map((c) => ({ label: pageText(locale, c.label), before: c.before, after: c.after })) })
+const planValues = new Set(["ライト", "スタンダード", "エンタープライズ"])
+const fixtureCancelReasons = new Set(["追加の契約が不要になった", "担当者の異動", "予算の削減", "機能が不足している", "事業の縮小", "他社の製品に移行", "利用頻度が低い", "未記入"])
+
+const activityValue = (value: string | null, fieldLabel: string, locale: "ja" | "en") => {
+  if (value === null || locale === "ja") return value
+  const yen = fieldLabel === "月額" ? /^([\d,]+)円$/.exec(value) : null
+  if (yen) return formatYen(Number(yen[1].replaceAll(",", "")), locale)
+  return fieldLabel === "プラン" && planValues.has(value) ? pageText(locale, value) : value
+}
+
+const activitySummary = (summary: string, locale: "ja" | "en", fixture: boolean) => {
+  if (locale === "ja") return summary
+  const label = (value: string) => pageText(locale, value)
+  const price = (value: string) => activityValue(value, "月額", locale)
+  let match: RegExpExecArray | null
+  if ((match = /^(.+)（月額 ([\d,]+円)(?:、(.+))?）の契約を登録$/.exec(summary))) {
+    const plan = label(match[1])
+    return `Registered ${/^[AEIOU]/i.test(plan) ? "an" : "a"} ${plan} contract with a monthly fee of ${price(match[2])}${match[3] ? ` and a ${label(match[3])} term` : ""}.`
+  }
+  if ((match = /^プランを(.+)から(.+)に変更$/.exec(summary))) return `Changed the plan from ${label(match[1])} to ${label(match[2])}.`
+  if ((match = /^月額を ([\d,]+円) から ([\d,]+円) に変更$/.exec(summary))) return `Changed the monthly fee from ${price(match[1])} to ${price(match[2])}.`
+  if ((match = /^担当者を(.+)から(.+)に変更$/.exec(summary))) return `Changed the owner from ${match[1]} to ${match[2]}.`
+  if ((match = /^契約を解約（理由：(.+)）$/.exec(summary))) return `Canceled the contract. Reason: ${fixture && fixtureCancelReasons.has(match[1]) ? label(match[1]) : match[1]}.`
+  if (summary === "顧客を登録") return "Created the customer."
+  if (summary === "顧客を削除") return "Deleted the customer."
+  if (summary === "顧客をアーカイブ") return "Archived the customer."
+  if (summary === "顧客のアーカイブを解除") return "Restored the customer."
+  if ((match = /^(.+)を変更$/.exec(summary))) return `Changed ${match[1].split("、").map(label).join(", ")}.`
+  return summary
+}
+
+export const toActivity = (e: { id: string; at: number; actorName: string; summary: string; operationId: string | null; changes: { label: string; before: string | null; after: string | null }[] }, locale: "ja" | "en" = "ja"): ActivityItem => ({ id: e.id, at: e.at, actorName: e.actorName || null, summary: activitySummary(e.summary, locale, e.operationId === null), changes: e.changes.map((c) => ({ label: pageText(locale, c.label), before: activityValue(c.before, c.label, locale), after: activityValue(c.after, c.label, locale) })) })
 
 /**
  * 電話番号の市外局番から地域を推定する（製品の規則の例。架空のデータのための簡単な対応）。携帯電話と IP 電話の番号は推定しない。

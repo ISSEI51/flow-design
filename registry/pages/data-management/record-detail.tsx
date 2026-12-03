@@ -630,7 +630,7 @@ function ActivityEntry({ item, timeZone }: { item: ActivityItem; timeZone?: stri
         <ul className="flex flex-col gap-0.5 text-ui">
           {item.changes.map((c) => (
             <li key={c.label} className="[overflow-wrap:anywhere]">
-              {c.before === null ? `${c.label}：${c.after ?? t("未設定")}` : `${c.label}：${c.before} → ${c.after ?? t("未設定")}`}
+              {c.before === null ? `${c.label}${locale === "en" ? ": " : "："}${c.after ?? t("未設定")}` : `${c.label}${locale === "en" ? ": " : "："}${c.before} → ${c.after ?? t("未設定")}`}
             </li>
           ))}
         </ul>

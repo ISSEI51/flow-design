@@ -312,6 +312,8 @@ Object.assign(english, {
   "検索結果": "Search results", "表示中のページ": "Current page", "選んだ行": "Selected rows", "すべて": "All", "エクスポート": "Export", "再試行": "Retry", "さらに表示": "Show more",
   "北海道・東北": "Hokkaido / Tohoku", "関東": "Kanto", "中部": "Chubu", "近畿": "Kinki", "中国・四国": "Chugoku / Shikoku", "九州・沖縄": "Kyushu / Okinawa",
   "ライト": "Light", "スタンダード": "Standard", "エンタープライズ": "Enterprise", "月契約": "Monthly", "1年契約": "Annual", "3年契約": "Three years",
+  "追加の契約が不要になった": "An additional contract is no longer needed", "未記入": "Not provided",
+  "担当者の異動": "The owner changed roles", "予算の削減": "The budget was reduced", "機能が不足している": "Required features were missing", "事業の縮小": "The business scaled down", "他社の製品に移行": "The customer moved to another product", "利用頻度が低い": "Usage was low",
   "結果を受け取れませんでした。処理されている場合があります。": "The response was not received. The operation may have completed.",
   "このページの行をすべて選択": "Select every row on this page",
   "変更を破棄しますか？": "Discard changes?",
