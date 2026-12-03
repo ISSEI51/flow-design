@@ -2,10 +2,9 @@ import { fileURLToPath } from "node:url"
 import { build } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
-import { previewPageInventory } from "./preview-page-inventory.mjs"
+import { previewLegacyInventory, previewPageInventory } from "./preview-page-inventory.mjs"
 
 const bootstrap = fileURLToPath(new URL("../src/preview-frame-app.tsx", import.meta.url))
-const legacy = fileURLToPath(new URL("../src/preview-frame-legacy.tsx", import.meta.url))
 const root = fileURLToPath(new URL("../", import.meta.url))
 const registry = fileURLToPath(new URL("../../registry", import.meta.url))
 async function bundle(entry, plugin) {
@@ -18,18 +17,23 @@ async function bundle(entry, plugin) {
   })
   return Array.isArray(result) ? result.flatMap((item) => item.output) : result.output
 }
-const outputs = await bundle(legacy)
+const legacyItems = await previewLegacyInventory()
+const legacyImports = legacyItems.map((item, index) => `import { ${item.imported} as Preview${index} } from ${JSON.stringify(item.path)};`).join("\n")
+const legacyMap = legacyItems.map((item, index) => `${JSON.stringify(item.id)}: Preview${index}`).join(",")
+const legacyCode = `${legacyImports}\nimport { mountPreview } from ${JSON.stringify(bootstrap)}; const id = new URLSearchParams(location.hash.slice(1)).get("id"); const Page = ({${legacyMap}})[id]; if (!Page) throw new Error("Unknown preview item"); mountPreview(Page);`
+const virtualEntry = (code) => ({
+  name: "flow-design-preview-item-entry",
+  resolveId(id) { if (id.endsWith("virtual:preview-item")) return "\0preview-item" },
+  load(id) { if (id === "\0preview-item") return code },
+})
+const outputs = await bundle("virtual:preview-item", virtualEntry(legacyCode))
 const frameJs = outputs.find((item) => item.type === "chunk")?.code
 const frameCss = outputs.find((item) => item.type === "asset" && item.fileName.endsWith(".css"))?.source
 if (!frameJs || !frameCss) throw new Error("Preview frame bundle is incomplete")
 const pageJs = {}
 for (const item of await previewPageInventory()) {
-  const plugin = {
-    name: "flow-design-preview-item-entry",
-    resolveId(id) { if (id.endsWith("virtual:preview-item")) return "\0preview-item" },
-    load(id) { if (id === "\0preview-item") return `import { ${item.imported} as Page } from ${JSON.stringify(item.path)}; import { mountPreview } from ${JSON.stringify(bootstrap)}; mountPreview(Page);` },
-  }
-  const itemOutputs = await bundle("virtual:preview-item", plugin)
+  const entryCode = `import { ${item.imported} as Page } from ${JSON.stringify(item.path)}; import { mountPreview } from ${JSON.stringify(bootstrap)}; mountPreview(Page);`
+  const itemOutputs = await bundle("virtual:preview-item", virtualEntry(entryCode))
   const code = itemOutputs.find((output) => output.type === "chunk")?.code
   if (!code) throw new Error(`Preview Page bundle missing: ${item.id}`)
   pageJs[item.id] = code

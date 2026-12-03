@@ -34,6 +34,7 @@ test("documented development server serves the same preview artifacts with corre
   expect(bundle.status()).toBe(200)
   expect(bundle.headers()["content-type"]).toMatch(/^text\/javascript/)
   expect(await bundle.text()).toBe(await readFile(`${dist}/preview-frame-app.js`, "utf8"))
+  expect(await bundle.text()).not.toContain("pages-foundation-harness")
   const pageBundle = await request.get("preview-pages/pages-data-list.js")
   expect(pageBundle.status()).toBe(200)
   expect(pageBundle.headers()["content-type"]).toMatch(/^text\/javascript/)
