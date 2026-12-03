@@ -14,7 +14,7 @@ import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { CompanyBrowser } from "./company-browser"
-import { companyColumns, StatusText } from "./company-parts"
+import { companyColumns, StatusText, localizedStatusOptions } from "./company-parts"
 import { SimpleCards, SimpleList } from "./company-views"
 import { DemoFrame, Mock, Rules } from "./doc-parts"
 import { usePreviewLocale } from "../../preview-locale"
@@ -29,6 +29,7 @@ const fiveViews: ViewOption<FiveView>[] = [
   { value: "kanban", label: "カンバン", icon: <Kanban /> },
   { value: "calendar", label: "カレンダー", icon: <CalendarDays /> },
 ]
+const englishFiveViews: ViewOption<FiveView>[] = fiveViews.map((option) => ({ ...option, label: ({ table: "Table", list: "List", card: "Cards", kanban: "Kanban", calendar: "Calendar" } as Record<FiveView, string>)[option.value] }))
 
 const sample = customers.filter((c) => c.renewalDate !== null).slice(0, 24)
 
@@ -86,7 +87,7 @@ function FiveViewsDemo() {
             {__previewLocale === "en" ? `${rows.length} items${selected > 0 ? ` (${selected} selected)` : ""}` : `${rows.length}件${selected > 0 ? `（${selected}件を選択中）` : ""}`}
           </p>
           <div className="ms-auto">
-            <ViewSwitcherMenu value={view} onValueChange={setView} options={fiveViews} />
+            <ViewSwitcherMenu value={view} onValueChange={setView} options={__previewLocale === "en" ? englishFiveViews : fiveViews} />
           </div>
         </div>
         {selected > 0 && view !== "table" && (
@@ -111,8 +112,8 @@ function FiveViewsDemo() {
                 <span id="vs-group-label">{__previewLocale === "en" ? "Group" : "グループ"}</span>
                 <Select
                   items={[
-                    { value: "status", label: "契約状況" },
-                    { value: "owner", label: "担当者" },
+                    { value: "status", label: __previewLocale === "en" ? "Contract status" : "契約状況" },
+                    { value: "owner", label: __previewLocale === "en" ? "Contact person" : "担当者" },
                   ]}
                   value={groupBy}
                   onValueChange={(v) => setGroupBy(v as "status" | "owner")}
@@ -165,7 +166,7 @@ function FiveViewsDemo() {
               <ol className="flex flex-col">
                 {inMonth.map((c) => (
                   <li key={c.id} className="flex gap-4 border-b border-border py-2 text-ui">
-                    <span className="w-24 text-muted-foreground tabular-nums">{formatDate(c.renewalDate!)}</span>
+                    <span className="w-24 text-muted-foreground tabular-nums">{__previewLocale === "en" ? new Date(`${c.renewalDate}T00:00:00`).toLocaleDateString("en-US") : formatDate(c.renewalDate!)}</span>
                     <button type="button" data-row-id={c.id} aria-pressed={activeId === c.id} onClick={() => setActiveId(c.id)} className="rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:focus-ring aria-pressed:font-semibold">
                       {c.company}
                     </button>
@@ -176,7 +177,7 @@ function FiveViewsDemo() {
           )}
         </div>
         <p className="border-t border-border pt-3 text-ui" data-testid="vs-five-active" aria-live="polite">
-          {active ? (__previewLocale === "en" ? `Selected record: ${active.company} (${statusLabel[active.status]})` : `選択中のレコード：${active.company}（${statusLabel[active.status]}）`) : (__previewLocale === "en" ? "Select a record to keep it selected when switching views" : "レコードを選ぶと、表示形式を変えても選択が残る")}
+          {active ? (__previewLocale === "en" ? `Selected record: ${active.company} (${localizedStatusOptions("en").find((option) => option.value === active.status)?.label})` : `選択中のレコード：${active.company}（${statusLabel[active.status]}）`) : (__previewLocale === "en" ? "Select a record to keep it selected when switching views" : "レコードを選ぶと、表示形式を変えても選択が残る")}
         </p>
       </div>
     </DemoFrame>
@@ -187,9 +188,9 @@ function SegmentedDemo() {
   const __previewLocale = usePreviewLocale()
   const [v, setV] = useState<"table" | "kanban" | "calendar">("table")
   const options: ViewOption<typeof v>[] = [
-    { value: "table", label: "表", icon: <Table2 /> },
-    { value: "kanban", label: "カンバン", icon: <Kanban /> },
-    { value: "calendar", label: "カレンダー", icon: <CalendarDays /> },
+    { value: "table", label: __previewLocale === "en" ? "Table" : "表", icon: <Table2 /> },
+    { value: "kanban", label: __previewLocale === "en" ? "Kanban" : "カンバン", icon: <Kanban /> },
+    { value: "calendar", label: __previewLocale === "en" ? "Calendar" : "カレンダー", icon: <CalendarDays /> },
   ]
   return (
     <div className="flex flex-wrap items-center gap-8" data-testid="vs-segmented">

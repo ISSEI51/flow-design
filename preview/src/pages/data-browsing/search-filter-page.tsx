@@ -16,6 +16,7 @@ import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { CompanyBrowser } from "./company-browser"
+import { localizedRegionLabel } from "./company-parts"
 import { DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
 import { usePreviewLocale } from "../../preview-locale"
 import { englishAppliedFilterLabels } from "../data-display/table-control-labels"
@@ -118,7 +119,7 @@ function PopoverFilterDemo() {
                             browse.setFilters({ regions: c ? [...filters.regions, r] : filters.regions.filter((x) => x !== r) })
                           }
                         />
-                        <FieldLabel>{r}</FieldLabel>
+                        <FieldLabel>{localizedRegionLabel(r, __previewLocale)}</FieldLabel>
                       </FieldItem>
                     ))}
                   </div>
@@ -133,8 +134,8 @@ function PopoverFilterDemo() {
               labels={__previewLocale === "en" ? englishAppliedFilterLabels : undefined}
               filters={filters.regions.map((r) => ({
                 id: r,
-                label: "地域",
-                value: r,
+                label: __previewLocale === "en" ? "Region" : "地域",
+                value: localizedRegionLabel(r, __previewLocale),
                 onRemove: () => browse.setFilters({ regions: filters.regions.filter((x) => x !== r) }),
               }))}
             />

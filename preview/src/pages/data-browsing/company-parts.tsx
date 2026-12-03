@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react"
 import { createColumnHelper } from "@tanstack/react-table"
+import { enUS } from "react-day-picker/locale"
 import { Copy, Ellipsis, ExternalLink } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -20,26 +21,25 @@ import { Input } from "@/components/ui/input"
 import { fromDateString, toDateString } from "@/lib/date"
 import { DataValue } from "@/patterns/data-states"
 
-import { formatDate, formatYen, owners, regions, statusOptions, type Customer } from "../../data/data-display/customers"
+import { formatDate, formatYen, owners, regions, type Customer } from "../../data/data-display/customers"
 import type { CompanyFilters } from "../../data/data-browsing/company-server"
-import { FilterSelect, StatusText } from "../data-display/customer-parts"
+import { FilterSelect, StatusText, localizedRegionLabel, localizedStatusOptions } from "../data-display/customer-parts"
 import { usePreviewLocale } from "../../preview-locale"
 
 // Data Browsing の検証画面（製品側のコード）で共通に使う、列の定義、条件の入力、適用中の条件の表示。
 
 export const ownerOptions = owners.map((o) => ({ value: o, label: o }))
-export const statusSelectOptions = statusOptions.map((s) => ({ value: s.value, label: s.label }))
-export { FilterSelect, StatusText }
+export { FilterSelect, StatusText, localizedRegionLabel, localizedStatusOptions }
 
 const yen = new Intl.NumberFormat("ja-JP")
-export const feeLabel = (min: number | null, max: number | null) =>
-  min !== null && max !== null
-    ? `${yen.format(min)}〜${yen.format(max)}円`
-    : min !== null
-      ? `${yen.format(min)}円以上`
-      : `${yen.format(max ?? 0)}円以下`
-const dateLabel = (from: string | null, to: string | null) =>
-  from && to ? `${formatDate(from)}〜${formatDate(to)}` : from ? `${formatDate(from)}以降` : `${formatDate(to ?? "")}以前`
+export const feeLabel = (min: number | null, max: number | null, locale: "ja" | "en" = "ja") =>
+  locale === "en"
+    ? min !== null && max !== null ? `JPY ${yen.format(min)}–${yen.format(max)}` : min !== null ? `At least JPY ${yen.format(min)}` : `At most JPY ${yen.format(max ?? 0)}`
+    : min !== null && max !== null ? `${yen.format(min)}〜${yen.format(max)}円` : min !== null ? `${yen.format(min)}円以上` : `${yen.format(max ?? 0)}円以下`
+const dateLabel = (from: string | null, to: string | null, locale: "ja" | "en") => {
+  const display = (value: string) => locale === "en" ? new Date(`${value}T00:00:00`).toLocaleDateString("en-US") : formatDate(value)
+  return from && to ? `${display(from)}${locale === "en" ? "–" : "〜"}${display(to)}` : from ? `${display(from)}${locale === "en" ? " or later" : "以降"}` : `${display(to ?? "")}${locale === "en" ? " or earlier" : "以前"}`
+}
 
 // 行の中の操作。行を押したときの詳細の表示とは別にする（DataTable が行の中の button と Portal を除く）。
 export type RowAction = "open-page" | "copy-id"
@@ -179,7 +179,7 @@ export function ExtraFilterFields({
             <FilterSelect
               label={__previewLocale === "en" ? "Contract status" : "契約状況"}
               value={value.status}
-              options={statusSelectOptions}
+              options={localizedStatusOptions(__previewLocale)}
               onChange={(v) => onChange({ status: v as CompanyFilters["status"] })}
             />
           </Field>
@@ -199,7 +199,7 @@ export function ExtraFilterFields({
                   checked={value.regions.includes(r)}
                   onCheckedChange={(checked) => onChange({ regions: checked ? [...value.regions, r] : value.regions.filter((x) => x !== r) })}
                 />
-                <FieldLabel>{r}</FieldLabel>
+                <FieldLabel>{localizedRegionLabel(r, __previewLocale)}</FieldLabel>
               </FieldItem>
             ))}
           </div>
@@ -215,7 +215,7 @@ export function ExtraFilterFields({
             value={value.feeMin ?? ""}
             onChange={(e) => onChange({ feeMin: num(e.target.value) })}
           />
-          <span aria-hidden="true">〜</span>
+          <span aria-hidden="true">{__previewLocale === "en" ? "–" : "〜"}</span>
           <Input
             inputMode="numeric"
             aria-label={__previewLocale === "en" ? "Monthly maximum (JPY)" : "月額の上限（円）"}
@@ -226,13 +226,15 @@ export function ExtraFilterFields({
         </div>
       </FieldSet>
       <FieldSet>
-        <FieldLegend variant="label">{__previewLocale === "en" ? "Date updated" : "更新日"}</FieldLegend>
+        <FieldLegend variant="label">{__previewLocale === "en" ? "Renewal date" : "更新日"}</FieldLegend>
         <DateRangePicker
+          locale={__previewLocale === "en" ? "en-US" : "ja-JP"}
+          calendarProps={{ locale: __previewLocale === "en" ? enUS : undefined }}
           value={{ from: fromDateString(value.renewalFrom), to: fromDateString(value.renewalTo) }}
           onValueChange={(r) =>
             onChange({ renewalFrom: r.from ? toDateString(r.from) : null, renewalTo: r.to ? toDateString(r.to) : null })
           }
-          labels={{ start: "更新日の開始", end: "更新日の終了" }}
+          labels={__previewLocale === "en" ? { start: "Renewal start date", end: "Renewal end date", open: "Choose renewal dates from the calendar", title: "Select renewal dates" } : { start: "更新日の開始", end: "更新日の終了" }}
         />
       </FieldSet>
     </div>
@@ -243,29 +245,29 @@ export function ExtraFilterFields({
 export function hiddenAppliedFilters(
   filters: CompanyFilters,
   update: (patch: Partial<CompanyFilters>) => void,
-  { includeFrequent = false }: { includeFrequent?: boolean } = {}
+  { includeFrequent = false, locale = "ja" }: { includeFrequent?: boolean; locale?: "ja" | "en" } = {}
 ): AppliedFilter[] {
   const list: AppliedFilter[] = []
   if (includeFrequent && filters.status) {
     list.push({
       id: "status",
-      label: "契約状況",
-      value: statusOptions.find((s) => s.value === filters.status)!.label,
+      label: locale === "en" ? "Contract status" : "契約状況",
+      value: localizedStatusOptions(locale).find((s) => s.value === filters.status)!.label,
       onRemove: () => update({ status: null }),
     })
   }
-  if (includeFrequent && filters.owner) list.push({ id: "owner", label: "担当者", value: filters.owner, onRemove: () => update({ owner: null }) })
+  if (includeFrequent && filters.owner) list.push({ id: "owner", label: locale === "en" ? "Contact person" : "担当者", value: filters.owner, onRemove: () => update({ owner: null }) })
   for (const r of filters.regions) {
-    list.push({ id: `region-${r}`, label: "地域", value: r, onRemove: () => update({ regions: filters.regions.filter((x) => x !== r) }) })
+    list.push({ id: `region-${r}`, label: locale === "en" ? "Region" : "地域", value: localizedRegionLabel(r, locale), onRemove: () => update({ regions: filters.regions.filter((x) => x !== r) }) })
   }
   if (filters.feeMin !== null || filters.feeMax !== null) {
-    list.push({ id: "fee", label: "月額", value: feeLabel(filters.feeMin, filters.feeMax), onRemove: () => update({ feeMin: null, feeMax: null }) })
+    list.push({ id: "fee", label: locale === "en" ? "Monthly fee" : "月額", value: feeLabel(filters.feeMin, filters.feeMax, locale), onRemove: () => update({ feeMin: null, feeMax: null }) })
   }
   if (filters.renewalFrom || filters.renewalTo) {
     list.push({
       id: "renewal",
-      label: "更新日",
-      value: dateLabel(filters.renewalFrom, filters.renewalTo),
+      label: locale === "en" ? "Renewal date" : "更新日",
+      value: dateLabel(filters.renewalFrom, filters.renewalTo, locale),
       onRemove: () => update({ renewalFrom: null, renewalTo: null }),
     })
   }

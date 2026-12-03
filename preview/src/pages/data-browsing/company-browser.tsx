@@ -45,8 +45,8 @@ import {
   RowActionContext,
   companyColumns,
   hiddenAppliedFilters,
+  localizedStatusOptions,
   ownerOptions,
-  statusSelectOptions,
   type RowAction,
 } from "./company-parts"
 import { CompanyDetailSheet } from "./company-detail"
@@ -166,7 +166,7 @@ export function CompanyBrowser({
     defaultValue: defaultCompanyFilters,
     onApply: (f) => browse.setFilters(f),
   })
-  const applied = hiddenAppliedFilters(q.filters, setFilter, { includeFrequent: mobile })
+  const applied = hiddenAppliedFilters(q.filters, setFilter, { includeFrequent: mobile, locale: __previewLocale })
   // 隠れている適用済みの条件の数（Chip の数と同じ）を、追加の条件のボタンに示す。
   const extraCount = applied.length
   const clearAll = () => {
@@ -553,7 +553,7 @@ export function CompanyBrowser({
                 label={__previewLocale === "en" ? "Contract status" : "契約状況"}
                 testId={`${testId}-status`}
                 value={q.filters.status}
-                options={statusSelectOptions}
+                options={localizedStatusOptions(__previewLocale)}
                 onChange={(v) => setFilter({ status: v as ContractStatus | null })}
               />
               <FilterSelect label={__previewLocale === "en" ? "Contact person" : "担当者"} testId={`${testId}-owner`} value={q.filters.owner} options={ownerOptions} onChange={(v) => setFilter({ owner: v })} />
@@ -562,7 +562,7 @@ export function CompanyBrowser({
           <Button variant="outline" className="text-ui" data-testid={`${testId}-more`} onClick={() => extraDraft.onOpenChange(true)}>
             <SlidersHorizontal />
             {mobile ? (__previewLocale === "en" ? "Filters" : "条件") : (__previewLocale === "en" ? "More filters" : "その他の条件")}
-            {extraCount > 0 && <span className="tabular-nums">（{extraCount}）</span>}
+            {extraCount > 0 && <span className="tabular-nums">{__previewLocale === "en" ? ` (${extraCount})` : `（${extraCount}）`}</span>}
           </Button>
         </div>
 

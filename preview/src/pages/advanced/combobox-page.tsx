@@ -196,6 +196,14 @@ function LoadingCombobox() {
 }
 
 type Tag = Option & { create?: boolean }
+const englishTagLabels: Record<string, string> = { "t-1": "Important customer", "t-2": "New", "t-3": "Dormant" }
+const displayTag = (tag: Tag, locale: "ja" | "en") => locale === "en" ? { ...tag, label: englishTagLabels[tag.value] ?? tag.label } : tag
+
+export function creatableCategoryOptions(tags: readonly Tag[], query: string, locale: "ja" | "en"): Tag[] {
+  const trimmed = query.trim()
+  const exists = tags.some((tag) => tag.label === trimmed || englishTagLabels[tag.value] === trimmed)
+  return (trimmed && !exists ? [...tags, { value: `create:${trimmed}`, label: trimmed, create: true }] : [...tags]).map((tag) => displayTag(tag, locale))
+}
 
 // 新規作成が許可される場合だけ、明示的な「追加」の操作を置く。登録の処理は製品が行う。
 function CreatableCombobox() {
@@ -207,15 +215,14 @@ function CreatableCombobox() {
   ])
   const [value, setValue] = useState<Tag | null>(null)
   const [query, setQuery] = useState("")
-  const trimmed = query.trim()
-  const exists = tags.some((t) => t.label === trimmed)
-  const items: Tag[] = trimmed && !exists ? [...tags, { value: `create:${trimmed}`, label: trimmed, create: true }] : tags
+  const items = creatableCategoryOptions(tags, query, __previewLocale)
+  const displayedValue = value ? items.find((item) => item.value === value.value) ?? displayTag(value, __previewLocale) : null
   return (
     <Field className="max-w-sm">
       <FieldLabel>{__previewLocale === "en" ? "Category" : "分類"}</FieldLabel>
       <Combobox<Tag>
         items={items}
-        value={value}
+        value={displayedValue}
         onInputValueChange={setQuery}
         onValueChange={(v) => {
           if (v?.create) {
@@ -223,7 +230,7 @@ function CreatableCombobox() {
             const created = { value: `t-${tags.length + 1}`, label: v.label }
             setTags((t) => [...t, created])
             setValue(created)
-          } else setValue(v)
+          } else setValue(v ? tags.find((tag) => tag.value === v.value) ?? v : null)
         }}
       >
         <ComboboxTrigger data-testid="combobox-creatable">

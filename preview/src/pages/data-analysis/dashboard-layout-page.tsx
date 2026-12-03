@@ -10,12 +10,12 @@ import { Metric, MetricGroup } from "./analysis-metric"
 import { PageColumns } from "@/patterns/page-layout"
 
 import { request, analysisServer } from "../../data/data-analysis/analysis-server"
-import { activeOn, ANALYSIS_TODAY, churnRateIn, defaultAnalysisFilters, mrrBridge, operatingProfitIn, regionLabels, regions } from "../../data/data-analysis/subscriptions"
+import { activeOn, ANALYSIS_TODAY, churnRateIn, defaultAnalysisFilters, mrrBridge, operatingProfitIn, regions } from "../../data/data-analysis/subscriptions"
 import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets, S, Schematic } from "../app-structure/parts"
 import { DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
-import { DiffBarChart, countFormat, ratioFormat, yenFormat } from "./analysis-parts"
+import { DiffBarChart, analysisRegionLabel, countFormat, ratioFormat, yenFormat } from "./analysis-parts"
 import { loadable } from "./business-dashboard"
 import { cn } from "@/lib/utils"
 import { usePreviewLocale } from "../../preview-locale"
@@ -139,12 +139,12 @@ function HiddenChartsDemo() {
   const range = { from: new Date(ANALYSIS_TODAY.getFullYear(), ANALYSIS_TODAY.getMonth(), 1), to: ANALYSIS_TODAY }
   const b = mrrBridge(range, defaultAnalysisFilters)
   const bridge = [
-    { key: "added", label: "新規の契約", value: b.added },
-    { key: "expansion", label: "増額", value: b.expansion },
-    { key: "contraction", label: "減額", value: -b.contraction },
-    { key: "churn", label: "解約", value: -b.churn },
+    { key: "added", label: __previewLocale === "en" ? "New contracts" : "新規の契約", value: b.added },
+    { key: "expansion", label: __previewLocale === "en" ? "Expansion" : "増額", value: b.expansion },
+    { key: "contraction", label: __previewLocale === "en" ? "Contraction" : "減額", value: -b.contraction },
+    { key: "churn", label: __previewLocale === "en" ? "Churn" : "解約", value: -b.churn },
   ]
-  const profit = regions.map((r) => ({ key: r, label: regionLabels[r], value: operatingProfitIn(range, { ...defaultAnalysisFilters, regions: [r] }) }))
+  const profit = regions.map((r) => ({ key: r, label: analysisRegionLabel(r, __previewLocale), value: operatingProfitIn(range, { ...defaultAnalysisFilters, regions: [r] }) }))
   return (
     <DemoFrame testId="dl-hidden-charts">
       <div className="flex flex-col gap-8">

@@ -47,7 +47,6 @@ import {
   DATA_START,
   defaultAnalysisFilters,
   inDataRange,
-  planLabels,
   plans,
   regionLabels,
   termLabels,
@@ -56,10 +55,10 @@ import {
   type Plan,
   type Term,
 } from "../../data/data-analysis/subscriptions"
-import { BreakdownBars, ChartDetails, countFormat, fmt, ratioFormat, ready, yenFormat , localizedMetricFormat} from "./analysis-parts"
+import { BreakdownBars, ChartDetails, analysisPlanLabel, analysisRegionLabel, analysisTermLabel, countFormat, fmt, ratioFormat, ready, yenFormat , localizedMetricFormat} from "./analysis-parts"
 import { scopeOf, staleLabelOf, useAnalysisData, useSession, type ShownConditions } from "./analysis-session"
 import { APP, appHref, paramsFromQuery, queryFromParams, replaceHash, singleRegionQuery, type Route } from "./analysis-route"
-import { OutOfScopeNotice, RegionNotice, RegionSelect, analysisContextFor, unfairReason, baselineShort, comparisonShort, loadable, workspaceRegionReason } from "./business-dashboard"
+import { OutOfScopeNotice, RegionNotice, RegionSelect, analysisContextFor, unfairReason, localizedBaselineShort, localizedComparisonShort, loadable, workspaceRegionReason } from "./business-dashboard"
 import { usePreviewLocale } from "../../preview-locale"
 import { englishAppliedFilterLabels } from "../data-display/table-control-labels"
 
@@ -233,8 +232,8 @@ export function RetentionDashboard({ route }: { route: Route }) {
   const draft = useFilterDraft({ value: { terms: filters.terms }, defaultValue: { terms: [] as Term[] }, onApply: (v) => a.setFilters({ terms: v.terms }) })
   const hidden: AppliedFilter[] = filters.terms.map((t) => ({
     id: `term-${t}`,
-    label: "契約期間",
-    value: termLabels[t],
+    label: __previewLocale === "en" ? "Contract period" : "契約期間",
+    value: analysisTermLabel(t, __previewLocale),
     onRemove: () => a.setFilters({ terms: filters.terms.filter((x) => x !== t) }),
   }))
 
@@ -242,8 +241,8 @@ export function RetentionDashboard({ route }: { route: Route }) {
   const st = summary.status
   const shownCmp = s?.cmp ?? a.comparison
   const cmpReady = shownCmp.status === "ready" && a.comparison.status === "ready"
-  const cmpLabel = shownCmp.status === "ready" ? comparisonShort[shownCmp.mode] : ""
-  const baseLabel = shownCmp.status === "ready" ? baselineShort[shownCmp.mode] : ""
+  const cmpLabel = shownCmp.status === "ready" ? localizedComparisonShort(shownCmp.mode, __previewLocale) : ""
+  const baseLabel = shownCmp.status === "ready" ? localizedBaselineShort(shownCmp.mode, __previewLocale) : ""
   const cv = (pair: { current: number | null; baseline: number | null } | undefined, kind: "amount" | "ratio" = "amount") =>
     st === "error"
       ? compareValues({ current: { status: "unavailable" }, baseline: undefined })
@@ -308,13 +307,13 @@ export function RetentionDashboard({ route }: { route: Route }) {
               context={context}
               min={DATA_START}
             />
-            <RegionSelect value={filters.regions} onChange={(regions) => a.setFilters({ regions })} disabledReason={workspaceRegionReason(session.workspace)} />
+            <RegionSelect value={filters.regions} onChange={(regions) => a.setFilters({ regions })} disabledReason={workspaceRegionReason(session.workspace, __previewLocale)} />
             <div className="flex flex-col gap-1">
               <span className="text-caption text-transparent select-none" aria-hidden="true">
                 .
               </span>
               <Popover open={draft.open} onOpenChange={draft.onOpenChange}>
-                <PopoverTrigger render={<Button variant="secondary" size="sm" data-testid="retention-more" />}>{__previewLocale === "en" ? "Other criteria" : "その他の条件"}{filters.terms.length ? `（${filters.terms.length}）` : ""}
+                <PopoverTrigger render={<Button variant="secondary" size="sm" data-testid="retention-more" />}>{__previewLocale === "en" ? "Other criteria" : "その他の条件"}{filters.terms.length ? (__previewLocale === "en" ? ` (${filters.terms.length})` : `（${filters.terms.length}）`) : ""}
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-72" data-testid="retention-more-popover">
                   <fieldset className="flex flex-col gap-2">
@@ -325,7 +324,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
                           checked={draft.draft.terms.includes(t)}
                           onCheckedChange={(c) => draft.set((d) => ({ terms: c ? [...d.terms, t] : d.terms.filter((x) => x !== t) }))}
                         />
-                        {termLabels[t]}
+                        {analysisTermLabel(t, __previewLocale)}
                       </label>
                     ))}
                   </fieldset>
@@ -415,7 +414,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
               <div className="flex flex-wrap items-center gap-3" data-testid="cross-filter-state">
                 <DataTableAppliedFilters
                   labels={__previewLocale === "en" ? englishAppliedFilterLabels : undefined}
-                  filters={[{ id: "cross", label: "選択中のプラン", value: cross.selection.label, onRemove: cross.clear }]}
+                  filters={[{ id: "cross", label: __previewLocale === "en" ? "Selected plan" : "選択中のプラン", value: cross.selection.label, onRemove: cross.clear }]}
                 />
                 <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "It is applied to the breakdown by contract period and the list of companies that have canceled their contracts." : "契約期間別の内訳と、解約した企業の一覧に適用しています。"}</span>
               </div>
@@ -432,7 +431,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
                 {byPlan.data && (
                   <BreakdownBars
                     testId="by-plan"
-                    items={byPlan.data.rows.map((r) => ({ key: r.key, label: planLabels[r.key], value: r.rate, detail: __previewLocale === "en" ? `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))} churned (${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))} at start)` : `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))}が解約（期首 ${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))}）` }))}
+                    items={byPlan.data.rows.map((r) => ({ key: r.key, label: analysisPlanLabel(r.key, __previewLocale), value: r.rate, detail: __previewLocale === "en" ? `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))} churned (${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))} at start)` : `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))}が解約（期首 ${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))}）` }))}
                     format={ratioFormat}
                     max={axisMax}
                     selected={cross.selection?.source === "by-plan" && cross.selection.field === "plan" ? cross.selection.value : null}
@@ -458,7 +457,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
                 ) : byTerm.data && (
                   <BreakdownBars
                     testId="by-term"
-                    items={byTerm.data.rows.map((r) => ({ key: r.key, label: termLabels[r.key], value: r.rate, detail: __previewLocale === "en" ? `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))} churned (${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))} at start)` : `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))}が解約（期首 ${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))}）` }))}
+                    items={byTerm.data.rows.map((r) => ({ key: r.key, label: analysisTermLabel(r.key, __previewLocale), value: r.rate, detail: __previewLocale === "en" ? `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))} churned (${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))} at start)` : `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))}が解約（期首 ${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))}）` }))}
                     format={ratioFormat}
                     max={axisMax}
                     drillHref={(item) => drillHref({ dplan: planSel?.value, dterm: item.key })}
@@ -484,7 +483,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
             actions={
               <>
                 <ListSelect label={__previewLocale === "en" ? "Reason for cancellation" : "解約の理由"} value={reason ?? "all"} items={[{ value: "all", label: __previewLocale === "en" ? "All reasons" : "すべての理由" }, ...reasons.map((r) => ({ value: r, label: __previewLocale === "en" ? englishReasons[r] : r }))]} onChange={(v) => setReason(v === "all" ? null : v)} testId="retention-reason" />
-                <ListSelect label={__previewLocale === "en" ? "sort order" : "並び順"} value={sort} items={[{ value: "end", label: "解約日の新しい順" }, { value: "fee", label: "月額の大きい順" }]} onChange={(v) => setSort(v as "end" | "fee")} testId="retention-sort" />
+                <ListSelect label={__previewLocale === "en" ? "Sort order" : "並び順"} value={sort} items={[{ value: "end", label: __previewLocale === "en" ? "Newest cancellation date" : "解約日の新しい順" }, { value: "fee", label: __previewLocale === "en" ? "Highest monthly fee" : "月額の大きい順" }]} onChange={(v) => setSort(v as "end" | "fee")} testId="retention-sort" />
               </>
             }
             data-testid="retention-accounts"
@@ -724,13 +723,13 @@ function AccountList({
                     {r.name}
                   </button>
                 </TableCell>
-                <TableCell>{planLabels[r.plan]}</TableCell>
-                <TableCell className="whitespace-nowrap">{termLabels[r.term]}</TableCell>
-                <TableCell className="whitespace-nowrap">{regionLabels[r.region]}</TableCell>
+                <TableCell>{analysisPlanLabel(r.plan, __previewLocale)}</TableCell>
+                <TableCell className="whitespace-nowrap">{analysisTermLabel(r.term, __previewLocale)}</TableCell>
+                <TableCell className="whitespace-nowrap">{analysisRegionLabel(r.region, __previewLocale)}</TableCell>
                 <TableCell align="right" className="whitespace-nowrap tabular-nums">
                   {fmt(r.fee, localizedMetricFormat({ ...yenFormat, notation: "standard" }, __previewLocale))}
                 </TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">{formatDate(fromDateString(r.end))}</TableCell>
+                <TableCell className="whitespace-nowrap tabular-nums">{__previewLocale === "en" ? fromDateString(r.end)?.toLocaleDateString("en-US") ?? "—" : formatDate(fromDateString(r.end))}</TableCell>
                 <TableCell>{__previewLocale === "en" ? englishReasons[r.reason] ?? r.reason : r.reason}</TableCell>
               </TableRow>
             ))}
@@ -771,11 +770,11 @@ function AccountSummary({ account }: { account: AccountDetail }) {
   return (
     <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-3 text-ui">
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Region" : "地域"}</dt>
-      <dd>{regionLabels[account.region]}</dd>
+      <dd>{analysisRegionLabel(account.region, __previewLocale)}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "plan" : "プラン"}</dt>
-      <dd>{planLabels[seg.plan]}</dd>
+      <dd>{analysisPlanLabel(seg.plan, __previewLocale)}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Contract period" : "契約期間"}</dt>
-      <dd>{termLabels[account.term]}</dd>
+      <dd>{analysisTermLabel(account.term, __previewLocale)}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Start of contract" : "契約の開始"}</dt>
       <dd className="tabular-nums">{__previewLocale === "en" ? fromDateString(account.start)?.toLocaleDateString("en-US") ?? "—" : formatDate(fromDateString(account.start))}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Cancellation date" : "解約日"}</dt>
@@ -927,7 +926,7 @@ export function AnalysisBreadcrumb({ items }: { items: { label: string; href?: s
   )
 }
 
-export function drillCrumbs(route: Route, last?: string) {
+export function drillCrumbs(route: Route, last?: string, locale: "ja" | "en" = "ja") {
   const c = drillContext(route)
   const base = new URLSearchParams(route.params)
   const href = (page: string, drop: string[]) => {
@@ -937,10 +936,10 @@ export function drillCrumbs(route: Route, last?: string) {
     p.delete("id")
     return `${APP}?${p.toString()}`
   }
-  const items: { label: string; href?: string }[] = [{ label: "顧客維持の分析", href: href("retention", ["dplan", "dterm"]) }]
-  if (c.plan) items.push({ label: planLabels[c.plan], href: c.term || last ? href("retention-accounts", ["dterm"]) : undefined })
-  if (c.term) items.push({ label: termLabels[c.term], href: last ? href("retention-accounts", []) : undefined })
-  if (!c.plan && !c.term) items.push({ label: "解約した企業", href: last ? href("retention-accounts", []) : undefined })
+  const items: { label: string; href?: string }[] = [{ label: locale === "en" ? "Retention analysis" : "顧客維持の分析", href: href("retention", ["dplan", "dterm"]) }]
+  if (c.plan) items.push({ label: analysisPlanLabel(c.plan, locale), href: c.term || last ? href("retention-accounts", ["dterm"]) : undefined })
+  if (c.term) items.push({ label: analysisTermLabel(c.term, locale), href: last ? href("retention-accounts", []) : undefined })
+  if (!c.plan && !c.term) items.push({ label: locale === "en" ? "Churned companies" : "解約した企業", href: last ? href("retention-accounts", []) : undefined })
   if (last) items.push({ label: last })
   return items
 }
@@ -970,7 +969,7 @@ export function RetentionAccountsPage({ route }: { route: Route }) {
     onRestored: () => snapshots.delete(historyKey),
   })
   const onClickCapture = useDrillCapture(historyKey, () => ({ cross: null, sort: "end", page, reason: null }), rootRef)
-  const title = [c.plan && planLabels[c.plan], c.term && termLabels[c.term]].filter(Boolean).join(__previewLocale === "en" ? " · " : "・")
+  const title = [c.plan && analysisPlanLabel(c.plan, __previewLocale), c.term && analysisTermLabel(c.term, __previewLocale)].filter(Boolean).join(__previewLocale === "en" ? " · " : "・")
   const nextParams = (extra: Record<string, string>) => Object.fromEntries([...new URLSearchParams(route.params).entries(), ...Object.entries(extra)].filter(([k]) => k !== "page"))
 
   return (
@@ -978,15 +977,15 @@ export function RetentionAccountsPage({ route }: { route: Route }) {
       <div ref={rootRef} onClickCapture={onClickCapture} className="flex min-w-0 flex-col gap-8">
         <PageHeader>
           <div className="basis-full">
-            <AnalysisBreadcrumb items={drillCrumbs(route)} />
+            <AnalysisBreadcrumb items={drillCrumbs(route, undefined, __previewLocale)} />
           </div>
           <PageHeaderContent>
             <PageHeaderTitle>{__previewLocale === "en" ? (title ? `Churned companies: ${title}` : "Churned companies") : (title ? `${title}の解約` : "解約した企業")}</PageHeaderTitle>
             {/* Breadcrumb は分析の階層、ここは集計の条件。同じ情報を繰り返さない */}
             <PageHeaderDescription data-testid="drill-conditions">
               {__previewLocale === "en" ? "Period: " : "期間："}{c.range ? describeRange(c.range, __previewLocale === "en" ? "en-US" : "ja-JP") : "—"}
-              {__previewLocale === "en" ? (c.global.regions.length ? ` · Regions: ${c.global.regions.map((r) => regionLabels[r]).join(", ")}` : " · All regions") : (c.global.regions.length ? ` ・ 地域：${c.global.regions.map((r) => regionLabels[r]).join("、")}` : " ・ すべての地域")}
-              {!c.term && c.global.terms.length ? (__previewLocale === "en" ? ` · Contract periods: ${c.global.terms.map((t) => termLabels[t]).join(", ")}` : ` ・ 契約期間：${c.global.terms.map((t) => termLabels[t]).join("、")}`) : ""}
+              {__previewLocale === "en" ? (c.global.regions.length ? ` · Regions: ${c.global.regions.map((r) => analysisRegionLabel(r, __previewLocale)).join(", ")}` : " · All regions") : (c.global.regions.length ? ` ・ 地域：${c.global.regions.map((r) => regionLabels[r]).join("、")}` : " ・ すべての地域")}
+              {!c.term && c.global.terms.length ? (__previewLocale === "en" ? ` · Contract periods: ${c.global.terms.map((t) => analysisTermLabel(t, __previewLocale)).join(", ")}` : ` ・ 契約期間：${c.global.terms.map((t) => termLabels[t]).join("、")}`) : ""}
             </PageHeaderDescription>
           </PageHeaderContent>
         </PageHeader>
@@ -996,14 +995,14 @@ export function RetentionAccountsPage({ route }: { route: Route }) {
           <DataRegionError
             variant="warning"
             title={__previewLocale === "en" ? "There are no targets in this workspace" : "このワークスペースでは対象がありません"}
-            description={__previewLocale === "en" ? `The inherited regions (${c.global.regions.map((r) => regionLabels[r]).join(", ")}) are not included in this workspace’s data. The filters remain in effect.` : `引き継いだ地域（${c.global.regions.map((r) => regionLabels[r]).join("、")}）は、このワークスペースのデータに含まれません。条件を外して表示することはしません。`}
+            description={__previewLocale === "en" ? `The inherited regions (${c.global.regions.map((r) => analysisRegionLabel(r, __previewLocale)).join(", ")}) are not included in this workspace’s data. The filters remain in effect.` : `引き継いだ地域（${c.global.regions.map((r) => regionLabels[r]).join("、")}）は、このワークスペースのデータに含まれません。条件を外して表示することはしません。`}
             data-testid="drill-out-of-scope"
           />
         ) : conflict ? (
           <DataRegionError
             variant="warning"
             title={__previewLocale === "en" ? "There are no companies that match the conditions on the entire page." : "ページ全体の条件と重なる企業がありません"}
-            description={__previewLocale === "en" ? `The selected target (${title}) is not included in the analysis filters (contract periods: ${c.global.terms.map((t) => termLabels[t]).join(", ")}). The filters remain in effect.` : `選んだ対象（${title}）が、分析の画面の条件（契約期間：${c.global.terms.map((t) => termLabels[t]).join("、")}）に含まれていません。条件を外して表示することはしません。`}
+            description={__previewLocale === "en" ? `The selected target (${title}) is not included in the analysis filters (contract periods: ${c.global.terms.map((t) => analysisTermLabel(t, __previewLocale)).join(", ")}). The filters remain in effect.` : `選んだ対象（${title}）が、分析の画面の条件（契約期間：${c.global.terms.map((t) => termLabels[t]).join("、")}）に含まれていません。条件を外して表示することはしません。`}
             data-testid="drill-conflict"
           />
         ) : (
@@ -1013,7 +1012,7 @@ export function RetentionAccountsPage({ route }: { route: Route }) {
                 {byTerm.data && (
                   <BreakdownBars
                     testId="drill-term"
-                    items={byTerm.data.map((r) => ({ key: r.key, label: termLabels[r.key], value: r.rate, detail: __previewLocale === "en" ? `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))} churned` : `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))}が解約` }))}
+                    items={byTerm.data.map((r) => ({ key: r.key, label: analysisTermLabel(r.key, __previewLocale), value: r.rate, detail: __previewLocale === "en" ? `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))} churned` : `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))}が解約` }))}
                     format={ratioFormat}
                     drillHref={(item) => appHref("retention-accounts", nextParams({ dterm: item.key }))}
                     drillLabel={(item) => __previewLocale === "en" ? `View companies for ${item.label}` : `${item.label}の企業を見る`}
@@ -1077,12 +1076,12 @@ function DrillAccountTable({
                     {r.name}
                   </DrillDownLink>
                 </TableCell>
-                <TableCell>{planLabels[r.plan]}</TableCell>
-                <TableCell className="whitespace-nowrap">{termLabels[r.term]}</TableCell>
+                <TableCell>{analysisPlanLabel(r.plan, __previewLocale)}</TableCell>
+                <TableCell className="whitespace-nowrap">{analysisTermLabel(r.term, __previewLocale)}</TableCell>
                 <TableCell align="right" className="whitespace-nowrap tabular-nums">
                   {fmt(r.fee, localizedMetricFormat({ ...yenFormat, notation: "standard" }, __previewLocale))}
                 </TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">{formatDate(fromDateString(r.end))}</TableCell>
+                <TableCell className="whitespace-nowrap tabular-nums">{__previewLocale === "en" ? fromDateString(r.end)?.toLocaleDateString("en-US") ?? "—" : formatDate(fromDateString(r.end))}</TableCell>
               </TableRow>
             ))}
           </TableBody>

@@ -51,13 +51,12 @@ import {
   queryCustomers,
   owners,
   regions,
-  statusOptions,
   type ContractStatus,
   type Customer,
   type CustomerPage,
   type CustomerQuery,
 } from "../../data/data-display/customers"
-import { CustomerDetail, FilterSelect, RowActionContext, customerColumns } from "./customer-parts"
+import { CustomerDetail, FilterSelect, RowActionContext, customerColumns, localizedRegionLabel, localizedStatusOptions } from "./customer-parts"
 import { usePreviewLocale } from "../../preview-locale"
 import { englishAppliedFilterLabels, englishColumnOptionLabels, englishPaginationLabels, englishTableAnnouncements, englishSelectionLabels } from "./table-control-labels"
 
@@ -66,7 +65,6 @@ import { englishAppliedFilterLabels, englishColumnOptionLabels, englishPaginatio
 // mode="server" … 1 ページ分だけを模擬のサーバーから受け取る。表は manual* で処理を行わない
 
 const ownerOptions = owners.map((o) => ({ value: o, label: o }))
-const statusSelectOptions = statusOptions.map((s) => ({ value: s.value, label: s.label }))
 const narrowHidden: ColumnVisibilityState = { seats: false, phone: false, renewalDate: false }
 const initialPinning: ColumnPinningState = { start: ["select", "company"], end: [] }
 
@@ -245,8 +243,8 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
   // Popover の中の条件だけを、解除できる形で一覧の上に示す。
   const applied: AppliedFilter[] = filters.regions.map((r) => ({
     id: `region-${r}`,
-    label: "地域",
-    value: r,
+    label: __previewLocale === "en" ? "Region" : "地域",
+    value: localizedRegionLabel(r, __previewLocale),
     onRemove: () => updateFilters({ regions: filters.regions.filter((x) => x !== r) }),
   }))
 
@@ -355,7 +353,7 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
             label={__previewLocale === "en" ? "Contract status" : "契約状況"}
             testId={`${testId}-status`}
             value={filters.status}
-            options={__previewLocale === "en" ? statusSelectOptions.map((option) => ({ ...option, label: ({ active: "Active", trial: "Trial", paused: "Paused", cancelled: "Canceled" } as Record<ContractStatus, string>)[option.value] })) : statusSelectOptions}
+            options={localizedStatusOptions(__previewLocale)}
             onChange={(v) => updateFilters({ status: v as ContractStatus | null })}
           />
           <FilterSelect label={__previewLocale === "en" ? "Owner" : "担当者"} testId={`${testId}-owner`} value={filters.owner} options={ownerOptions} onChange={(v) => updateFilters({ owner: v })} />
@@ -378,7 +376,7 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
                         updateFilters({ regions: checked ? [...filters.regions, r] : filters.regions.filter((x) => x !== r) })
                       }
                     />
-                    <FieldLabel>{r}</FieldLabel>
+                    <FieldLabel>{localizedRegionLabel(r, __previewLocale)}</FieldLabel>
                   </FieldItem>
                 ))}
               </div>
