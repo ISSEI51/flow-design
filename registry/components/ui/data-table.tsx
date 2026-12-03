@@ -39,7 +39,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, type EmptyStatus } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { PaginationControls } from "@/components/ui/pagination"
+import { PaginationControls, type PaginationLabels } from "@/components/ui/pagination"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
@@ -585,6 +585,15 @@ type DataTableSelectionBarProps = {
   disabled?: boolean
   /** disabled の理由の文。既定は「更新が終わるまで操作できません」 */
   disabledReason?: React.ReactNode
+  /** 選択数と一括操作の文言。省略時は日本語。 */
+  labels?: Partial<{
+    region: string
+    selectedCount: (count: number) => string
+    hiddenCount: (count: number) => string
+    allSelected: (matchingCount: number | undefined, excludedCount: number) => string
+    selectAll: (matchingCount?: number) => string
+    clearSelection: string
+  }>
   className?: string
 }
 
@@ -602,6 +611,7 @@ function DataTableSelectionBar({
   children,
   disabled = false,
   disabledReason = "更新が終わるまで操作できません",
+  labels,
   className,
 }: DataTableSelectionBarProps) {
   if (selectedCount === 0 && !selectAll?.allSelected) return null
@@ -619,6 +629,7 @@ function DataTableSelectionBar({
           ? `検索条件に一致する ${countFormat.format(matching)}件のうち ${countFormat.format(Math.max(0, matching - excluded))}件を選択中`
           : `検索条件に一致する ${countFormat.format(matching)}件をすべて選択中`
     }
+    allText = labels?.allSelected?.(matching, excluded) ?? allText
   }
   const offerAll =
     selectAll !== undefined &&
@@ -628,24 +639,24 @@ function DataTableSelectionBar({
   return (
     <div
       role="region"
-      aria-label="選択した行の操作"
+      aria-label={labels?.region ?? "選択した行の操作"}
       data-slot="data-table-selection-bar"
       className={cn("flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-4", className)}
     >
       <p aria-live="polite" className="text-ui font-medium tabular-nums">
-        {all ? allText : `${countFormat.format(selectedCount)}件を選択中`}
+        {all ? allText : labels?.selectedCount?.(selectedCount) ?? `${countFormat.format(selectedCount)}件を選択中`}
         {!all && hiddenCount > 0 && (
-          <span className="font-normal text-muted-foreground">（表示していない {countFormat.format(hiddenCount)}件を含む）</span>
+          <span className="font-normal text-muted-foreground">{labels?.hiddenCount?.(hiddenCount) ?? `（表示していない ${countFormat.format(hiddenCount)}件を含む）`}</span>
         )}
       </p>
       {offerAll && (
         <Button variant="link" size="sm" disabled={disabled} onClick={selectAll.onSelectAll}>
-          {matching === undefined ? "検索条件に一致するすべてのデータを選択" : `検索条件に一致する ${countFormat.format(matching)}件をすべて選択`}
+          {labels?.selectAll?.(matching) ?? (matching === undefined ? "検索条件に一致するすべてのデータを選択" : `検索条件に一致する ${countFormat.format(matching)}件をすべて選択`)}
         </Button>
       )}
       <Button variant="ghost" size="sm" onClick={onClearSelection} className="max-sm:px-2">
         <X aria-hidden="true" className="sm:hidden" />
-        <span className="max-sm:sr-only">選択を解除</span>
+        <span className="max-sm:sr-only">{labels?.clearSelection ?? "選択を解除"}</span>
       </Button>
       {disabled && (
         <span data-slot="data-table-selection-disabled" className="text-ui text-muted-foreground">
@@ -743,11 +754,14 @@ type AppliedFilter = {
 function DataTableAppliedFilters({
   filters,
   onClearAll,
+  labels,
   className,
 }: {
   filters: AppliedFilter[]
   /** 指定すると「すべて解除」を表示する。検索と個別のフィルターも含めて解除する */
   onClearAll?: () => void
+  /** 条件のグループ、解除ボタンの文言。省略時は日本語。 */
+  labels?: Partial<{ group: string; remove: (label: string, value: string) => string; clearAll: string }>
   className?: string
 }) {
   const ref = React.useRef<HTMLDivElement>(null)
@@ -767,7 +781,7 @@ function DataTableAppliedFilters({
     <div
       ref={ref}
       role="group"
-      aria-label="適用中の条件"
+      aria-label={labels?.group ?? "適用中の条件"}
       tabIndex={-1}
       data-slot="data-table-applied-filters"
       className={cn("flex flex-wrap items-center gap-2 outline-none", className)}
@@ -776,7 +790,7 @@ function DataTableAppliedFilters({
         <button
           key={filter.id}
           type="button"
-          aria-label={`${filter.label}：${filter.value}の条件を解除`}
+          aria-label={labels?.remove?.(filter.label, filter.value) ?? `${filter.label}：${filter.value}の条件を解除`}
           onClick={() => {
             pendingFocus.current = index
             filter.onRemove()
@@ -795,7 +809,7 @@ function DataTableAppliedFilters({
       ))}
       {onClearAll && (
         <Button variant="ghost" size="xs" onClick={onClearAll} className="pointer-coarse:min-h-10">
-          すべて解除
+          {labels?.clearAll ?? "すべて解除"}
         </Button>
       )}
     </div>
@@ -809,11 +823,20 @@ function DataTableColumnOptions<TData extends RowData>({
   table,
   reorder = true,
   pin = true,
+  labels,
   className,
 }: {
   table: DataTableInstance<TData>
   reorder?: boolean
   pin?: boolean
+  /** 列設定と移動ボタンの文言。省略時は日本語。 */
+  labels?: Partial<{
+    group: string
+    alwaysVisible: string
+    pin: (column: string) => string
+    moveLeft: (column: string) => string
+    moveRight: (column: string) => string
+  }>
   className?: string
 }) {
   const ref = React.useRef<HTMLUListElement>(null)
@@ -841,7 +864,7 @@ function DataTableColumnOptions<TData extends RowData>({
 
   const unpinned = columns.filter((c) => !c.getIsPinned())
   return (
-    <ul ref={ref} data-slot="data-table-column-options" aria-label="列の設定" className={cn("flex flex-col", className)}>
+    <ul ref={ref} data-slot="data-table-column-options" aria-label={labels?.group ?? "列の設定"} className={cn("flex flex-col", className)}>
       {columns.map((column) => {
         const label = columnLabel(column)
         const pinned = column.getIsPinned()
@@ -856,14 +879,14 @@ function DataTableColumnOptions<TData extends RowData>({
               />
               <FieldLabel className="text-ui font-normal [word-break:auto-phrase]">
                 {label}
-                {!column.getCanHide() && <span className="text-muted-foreground">（常に表示）</span>}
+                {!column.getCanHide() && <span className="text-muted-foreground">{labels?.alwaysVisible ?? "（常に表示）"}</span>}
               </FieldLabel>
             </Field>
             {pin && column.getCanPin() && (
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`${label}を左端に固定`}
+                aria-label={labels?.pin?.(label) ?? `${label}を左端に固定`}
                 aria-pressed={pinned === "start"}
                 data-focus-key={`${column.id}:pin`}
                 onClick={() => {
@@ -880,7 +903,7 @@ function DataTableColumnOptions<TData extends RowData>({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`${label}を左へ移動`}
+                  aria-label={labels?.moveLeft?.(label) ?? `${label}を左へ移動`}
                   data-focus-key={`${column.id}:-1`}
                   disabled={Boolean(pinned) || index <= 0}
                   onClick={() => move(column.id, -1)}
@@ -891,7 +914,7 @@ function DataTableColumnOptions<TData extends RowData>({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`${label}を右へ移動`}
+                  aria-label={labels?.moveRight?.(label) ?? `${label}を右へ移動`}
                   data-focus-key={`${column.id}:1`}
                   disabled={Boolean(pinned) || index < 0 || index >= unpinned.length - 1}
                   onClick={() => move(column.id, 1)}
@@ -915,6 +938,8 @@ function DataTablePagination<TData extends RowData>({
   pageSizeOptions,
   hasNextPage,
   disabled,
+  labels,
+  "aria-label": ariaLabel,
   className,
 }: {
   table: DataTableInstance<TData>
@@ -922,6 +947,8 @@ function DataTablePagination<TData extends RowData>({
   /** 総件数がわからないときに、次のページがあるか */
   hasNextPage?: boolean
   disabled?: boolean
+  labels?: PaginationLabels
+  "aria-label"?: string
   className?: string
 }) {
   const { pageIndex, pageSize } = table.atoms.pagination.get()
@@ -935,6 +962,8 @@ function DataTablePagination<TData extends RowData>({
       totalCount={known ? table.getRowCount() : undefined}
       hasNextPage={hasNextPage}
       disabled={disabled}
+      labels={labels}
+      aria-label={ariaLabel}
       pageSizeOptions={pageSizeOptions}
       onPageChange={onPageChange}
       onPageSizeChange={(size, page) => table.setPagination({ pageIndex: page - 1, pageSize: size })}

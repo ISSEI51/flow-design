@@ -35,6 +35,12 @@ type FileUploadStatus = "selected" | "validating" | "uploading" | "uploaded" | "
 
 type FileRejectionCode = "type" | "size" | "count" | "duplicate"
 type FileRejection = { file: File; errors: { code: FileRejectionCode; message: string }[] }
+type FileValidationLabels = Partial<{
+  duplicate: (file: File) => string
+  type: (file: File, extensions: readonly string[]) => string
+  size: (file: File, maxSize: number) => string
+  count: (maxFiles: number) => string
+}>
 
 type FileLimits = {
   /** input の accept と同じ形式（".csv,text/csv"、"image/*"） */
@@ -47,6 +53,8 @@ type FileLimits = {
   currentCount?: number
   /** すでに選んでいるファイル。名前、大きさ、更新日時が同じファイルを、重複として選べないようにする。 */
   existingFiles?: readonly File[]
+  /** 拒否理由の文言。検証条件とエラーコードは変えない。省略時は日本語。 */
+  validationLabels?: FileValidationLabels
 }
 
 // ---- 検証と表示の補助
@@ -100,26 +108,26 @@ function isSameFile(a: File, b: File) {
  * クライアント側の検証。結果は選べたファイルと、理由つきの選べなかったファイルに分ける。
  * 件数の上限は、すでに選んでいる件数（currentCount）を含めて数える。重複は existingFiles と、同じ選択の中で調べる。
  */
-function validateFiles(files: File[], { accept, maxSize, maxFiles, currentCount = 0, existingFiles = [] }: FileLimits) {
+function validateFiles(files: File[], { accept, maxSize, maxFiles, currentCount = 0, existingFiles = [], validationLabels }: FileLimits) {
   const accepted: File[] = []
   const rejected: FileRejection[] = []
   for (const file of files) {
     const errors: FileRejection["errors"] = []
     if (existingFiles.some((f) => isSameFile(f, file)) || accepted.some((f) => isSameFile(f, file))) {
-      rejected.push({ file, errors: [{ code: "duplicate", message: "同じファイルがすでに選ばれています" }] })
+      rejected.push({ file, errors: [{ code: "duplicate", message: validationLabels?.duplicate?.(file) ?? "同じファイルがすでに選ばれています" }] })
       continue
     }
     if (!matchesAccept(file, accept)) {
       const exts = acceptList(accept).filter((a) => a.startsWith("."))
-      errors.push({ code: "type", message: exts.length ? `${exts.join("、")} のファイルを選んでください` : "この形式のファイルは選べません" })
+      errors.push({ code: "type", message: validationLabels?.type?.(file, exts) ?? (exts.length ? `${exts.join("、")} のファイルを選んでください` : "この形式のファイルは選べません") })
     }
     if (maxSize !== undefined && file.size > maxSize)
       errors.push({
         code: "size",
-        message: `${formatFileSize(maxSize)} 以下のファイルを選んでください（このファイルは ${formatFileSize(file.size)}）`,
+        message: validationLabels?.size?.(file, maxSize) ?? `${formatFileSize(maxSize)} 以下のファイルを選んでください（このファイルは ${formatFileSize(file.size)}）`,
       })
     if (errors.length === 0 && maxFiles !== undefined && currentCount + accepted.length >= maxFiles)
-      errors.push({ code: "count", message: `選べるのは ${maxFiles} 件までです` })
+      errors.push({ code: "count", message: validationLabels?.count?.(maxFiles) ?? `選べるのは ${maxFiles} 件までです` })
     if (errors.length) rejected.push({ file, errors })
     else accepted.push(file)
   }
@@ -138,7 +146,7 @@ type FileSelectProps = FileLimits & {
 }
 
 /** ファイルの選択とドラッグ＆ドロップの処理。独自の見た目を作るときに使う。 */
-function useFileSelect({ accept, maxSize, maxFiles, currentCount, existingFiles, multiple, disabled, onFilesSelected, name }: FileSelectProps) {
+function useFileSelect({ accept, maxSize, maxFiles, currentCount, existingFiles, validationLabels, multiple, disabled, onFilesSelected, name }: FileSelectProps) {
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = React.useState(false)
   const depth = React.useRef(0)
@@ -146,7 +154,7 @@ function useFileSelect({ accept, maxSize, maxFiles, currentCount, existingFiles,
   const handle = (list: FileList | null) => {
     if (!list || disabled) return
     const files = Array.from(list)
-    onFilesSelected?.(validateFiles(multiple ? files : files.slice(0, 1), { accept, maxSize, maxFiles, currentCount, existingFiles }))
+    onFilesSelected?.(validateFiles(multiple ? files : files.slice(0, 1), { accept, maxSize, maxFiles, currentCount, existingFiles, validationLabels }))
   }
 
   const open = () => {
@@ -355,7 +363,16 @@ function FileUploadItem({
   onCancel?: () => void
   /** 再試行。失敗と中止の状態で表示する。 */
   onRetry?: () => void
-  labels?: Partial<{ remove: string; cancel: string; retry: string }>
+  /** 操作と進捗の文言。省略時は日本語。 */
+  labels?: Partial<{
+    remove: string
+    cancel: string
+    retry: string
+    removeAria: (name: string) => string
+    cancelAria: (name: string) => string
+    retryAria: (name: string) => string
+    progress: (name: string, status: "validating" | "uploading" | "processing") => string
+  }>
 }) {
   const Icon = iconFor(name, type)
   const ext = name.includes(".") ? name.split(".").pop()!.toUpperCase() : undefined
@@ -396,7 +413,7 @@ function FileUploadItem({
         {showProgress && (
           <Progress
             value={status === "validating" ? null : pct}
-            aria-label={`${name}の${status === "processing" ? "処理" : status === "validating" ? "確認" : "アップロード"}の進捗`}
+            aria-label={labels?.progress?.(name, status as "validating" | "uploading" | "processing") ?? `${name}の${status === "processing" ? "処理" : status === "validating" ? "確認" : "アップロード"}の進捗`}
           />
         )}
         {status === "error" && error && (
@@ -407,18 +424,18 @@ function FileUploadItem({
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {onRetry && (status === "error" || status === "canceled") && (
-          <Button variant="outline" size="xs" onClick={onRetry} aria-label={`${name}を${labels?.retry ?? "再試行"}`}>
+          <Button variant="outline" size="xs" onClick={onRetry} aria-label={labels?.retryAria?.(name) ?? `${name}を${labels?.retry ?? "再試行"}`}>
             <RotateCcw aria-hidden="true" />
             {labels?.retry ?? "再試行"}
           </Button>
         )}
         {onCancel && (status === "uploading" || status === "processing") && (
-          <Button variant="ghost" size="xs" onClick={onCancel} aria-label={`${name}の${labels?.cancel ?? "中止"}`}>
+          <Button variant="ghost" size="xs" onClick={onCancel} aria-label={labels?.cancelAria?.(name) ?? `${name}の${labels?.cancel ?? "中止"}`}>
             {labels?.cancel ?? "中止"}
           </Button>
         )}
         {onRemove && !active(status) && status !== "done" && (
-          <Button variant="ghost" size="icon-sm" onClick={onRemove} aria-label={`${name}を${labels?.remove ?? "一覧から外す"}`}>
+          <Button variant="ghost" size="icon-sm" onClick={onRemove} aria-label={labels?.removeAria?.(name) ?? `${name}を${labels?.remove ?? "一覧から外す"}`}>
             <X />
           </Button>
         )}
@@ -439,4 +456,4 @@ export {
   useFileSelect,
   validateFiles,
 }
-export type { FileRejection, FileRejectionCode, FileUploadStatus }
+export type { FileRejection, FileRejectionCode, FileUploadStatus, FileValidationLabels }
