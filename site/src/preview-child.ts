@@ -14,6 +14,8 @@ const generation = parameters.get("generation")
 if (!isControlledPreviewUrl(physicalUrl.href, expectedParentOrigin) || physicalUrl.pathname !== previewPath || !id || !generation || window.parent === window) throw new Error("Invalid preview document")
 
 const output = document.getElementById("preview-status")
+// The controlled demos handle submit with React. Prevent any native navigation even if a handler fails.
+document.addEventListener("submit", (event) => event.preventDefault(), { capture: true })
 const appScript = document.getElementById("preview-app") as HTMLScriptElement | null
 if (!appScript) throw new Error("Missing preview application")
 appScript.addEventListener("load", () => {
@@ -21,11 +23,17 @@ appScript.addEventListener("load", () => {
   window.parent.postMessage({ channel: previewChannel, version: 1, type: "ready", id, generation }, expectedParentOrigin)
 })
 appScript.addEventListener("error", () => { if (output) output.textContent = "Preview unavailable" })
+let latestRequestId: string | null = null
+let delayedResponse: number | null = null
 window.addEventListener("message", (event) => {
   if (event.origin !== expectedParentOrigin || event.source !== window.parent || !isPreviewRequest(event.data)) return
   const request = event.data
   if (request.id !== id || request.generation !== generation) return
+  latestRequestId = request.requestId
+  if (delayedResponse !== null) window.clearTimeout(delayedResponse)
+  delayedResponse = null
   const respond = () => {
+    if (latestRequestId !== request.requestId) return
     try {
       if (typeof window.__fdPreviewRender !== "function") throw new Error("Preview unavailable")
       window.__fdPreviewRender(request)
@@ -37,6 +45,6 @@ window.addEventListener("message", (event) => {
     }
   }
   // A controlled delayed state exercises stale-response handling without loading untrusted content.
-  if (request.state === "delayed") window.setTimeout(respond, 180)
+  if (request.state === "delayed") delayedResponse = window.setTimeout(respond, 180)
   else respond()
 })

@@ -33,6 +33,7 @@ export function isPreviewTokens(value: unknown): value is PreviewTokens {
 const token = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9-]{1,128}$/.test(value)
 const record = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
 const envelope = (item: Record<string, unknown>) => item.channel === previewChannel && item.version === 1 && token(item.id) && token(item.generation)
+const isPreviewSandbox = (frame: HTMLIFrameElement) => frame.getAttribute("sandbox") === "allow-scripts" || frame.getAttribute("sandbox") === "allow-scripts allow-forms"
 
 /** Production is the existing GitHub Pages project host. Loopback ports are limited to local development and tests. */
 export function isTrustedSiteOrigin(origin: string): boolean {
@@ -60,12 +61,12 @@ export function isPreviewResponse(value: unknown): value is PreviewResponse {
 
 /** Opaque-origin frames report event.origin as "null"; source, URL, generation, and request ID provide the remaining checks. */
 export function receivePreview(event: MessageEvent, frame: HTMLIFrameElement, expectedHref: string, id: string, generation: string, requestId: string): PreviewResponse | null {
-  return frame.isConnected && frame.getAttribute("sandbox") === "allow-scripts" && frame.src === expectedHref && isControlledPreviewUrl(expectedHref, window.location.origin) && event.origin === "null" && event.source === frame.contentWindow && isPreviewResponse(event.data) && event.data.id === id && event.data.generation === generation && event.data.requestId === requestId ? event.data : null
+  return frame.isConnected && isPreviewSandbox(frame) && frame.src === expectedHref && isControlledPreviewUrl(expectedHref, window.location.origin) && event.origin === "null" && event.source === frame.contentWindow && isPreviewResponse(event.data) && event.data.id === id && event.data.generation === generation && event.data.requestId === requestId ? event.data : null
 }
 
 export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: () => void, onResponse: (response: PreviewResponse) => void) {
   const parentOrigin = window.location.origin
-  if (!isTrustedSiteOrigin(parentOrigin) || !token(id) || frame.getAttribute("sandbox") !== "allow-scripts") throw new Error("Invalid preview host or sandbox")
+  if (!isTrustedSiteOrigin(parentOrigin) || !token(id) || !isPreviewSandbox(frame)) throw new Error("Invalid preview host or sandbox")
   let generation = crypto.randomUUID()
   let requestId: string | null = null
   let ready = false
@@ -87,7 +88,7 @@ export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: ()
     frame.src = "about:blank"
   }
   const onMessage = (event: MessageEvent) => {
-    if (!connected || !frame.isConnected || frame.getAttribute("sandbox") !== "allow-scripts" || frame.src !== expectedHref || event.origin !== "null" || event.source !== frame.contentWindow) return
+    if (!connected || !frame.isConnected || !isPreviewSandbox(frame) || frame.src !== expectedHref || event.origin !== "null" || event.source !== frame.contentWindow) return
     if (isPreviewSignal(event.data) && event.data.id === id && event.data.generation === generation) { ready = true; onReady(); return }
     if (!ready || !requestId) return
     const response = receivePreview(event, frame, expectedHref, id, generation, requestId)
@@ -109,7 +110,7 @@ export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: ()
     observer.disconnect()
   }
   function request(type: PreviewRequest["type"], options: PreviewOptions): string {
-    if (!connected || !ready || !frame.isConnected || frame.getAttribute("sandbox") !== "allow-scripts" || frame.src !== expectedHref || !frame.contentWindow) throw new Error("Preview is not connected")
+    if (!connected || !ready || !frame.isConnected || !isPreviewSandbox(frame) || frame.src !== expectedHref || !frame.contentWindow) throw new Error("Preview is not connected")
     const next: PreviewRequest = { channel: previewChannel, version: 1, type, id, generation, requestId: crypto.randomUUID(), ...options }
     if (!isPreviewRequest(next)) throw new Error("Invalid preview request")
     requestId = next.requestId
