@@ -70,6 +70,7 @@ test("English Flow Business uses the same signed-in dashboard and localized cont
   await frame.getByTestId("sign-in-submit").click()
   await expect(frame.getByTestId("app-shell")).toBeVisible()
   await expect(frame.getByRole("heading", { name: "Business overview" })).toBeVisible()
+  await expect(frame.getByRole("link", { name: "Skip to main content", includeHidden: true })).toHaveCount(1)
   await expect(frame.getByRole("heading", { name: "Getting started" })).toBeVisible()
   await expect(frame.getByRole("link", { name: "Customers" })).toBeVisible()
   await expect(frame.getByRole("heading", { name: "Key metrics" })).toBeVisible()
