@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { createServer } from "node:http"
 import { closeSync, createWriteStream, mkdtempSync, openSync } from "node:fs"
@@ -176,6 +176,18 @@ try {
     await page.getByTestId("sign-in-submit").click()
     await expect(page.getByTestId("sign-in-error")).toContainText("入力した内容を確かめて、もう一度お試しください。")
   })
+  const versions = {
+    node: process.version,
+    npm: execFileSync("npm", ["--version"], { encoding: "utf8" }).trim(),
+    createVite: "9.4.0",
+    vite: JSON.parse(await readFile(join(vite, "node_modules/vite/package.json"), "utf8")).version,
+    createNextApp: "16.5.0",
+    next: JSON.parse(await readFile(join(next, "node_modules/next/package.json"), "utf8")).version,
+    shadcn: JSON.parse(await readFile(join(repo, "node_modules/shadcn/package.json"), "utf8")).version,
+    items: names.length,
+  }
+  await writeFile(join(record, "versions.json"), `${JSON.stringify(versions, null, 2)}\n`)
+  console.log(`Fixture versions: ${JSON.stringify(versions)}`)
   console.log(`Candidate installation passed on ${process.version}; evidence: ${record}`)
 } catch (error) {
   console.error(`Candidate installation failed; evidence: ${record}`)
