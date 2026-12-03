@@ -51,3 +51,14 @@ test("site shell, preview contract, and unknown site paths require full verifica
   for (const path of ["site/src/new-shared.ts", "site/scripts/new-build.mjs", "site/new-config.ts"]) assert.equal(classify([path]).full, true, path)
   assert.deepEqual(actual("site/src/search.tsx"), { full: false, preview: false, site: true, registry: false })
 })
+
+test("verification rules and token safety changes require full verification", () => {
+  for (const path of [
+    "AGENTS.md",
+    ".gitignore",
+    "docs/web/pages/reference-contract.md",
+    "docs/web/registry-gallery/foundation.md",
+    "scripts/tokens/check-contrast.mjs",
+    "scripts/tokens/verify-theme.mjs",
+  ]) assert.equal(actual(path).full, true, path)
+})

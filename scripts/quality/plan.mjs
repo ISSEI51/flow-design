@@ -15,7 +15,7 @@ export function classify(files) {
     || narrowPageTest.test(file)
     || narrowFeatureTest.test(file)
   const narrowSite = (file) => file === "site/src/style.css" || file === "site/src/search.tsx" || file === "site/tests/shortcut.spec.ts"
-  const full = files.some((file) => /^(registry\/|scripts\/verify\/|package(-lock)?\.json$|\.node-version$|\.github\/workflows\/|scripts\/quality\/|LICENSE$)/.test(file)
+  const full = files.some((file) => /^(registry\/|scripts\/(?:verify|quality|tokens)\/|package(-lock)?\.json$|\.node-version$|\.github\/|\.gitignore$|AGENTS\.md$|LICENSE$|docs\/web\/(?:pages\/reference-contract\.md$|registry-gallery\/foundation\.md$))/.test(file)
     || (file.startsWith("preview/") && !narrowPreview(file))
     || (file.startsWith("site/") && !narrowSite(file)))
   const preview = full || matches(/^(preview\/|docs\/web\/(components|patterns|pages)\/)/)
