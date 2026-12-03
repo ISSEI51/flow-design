@@ -36,6 +36,9 @@ for (const file of files) {
   prepared.set(file, text)
   hashes[file] = createHash("sha256").update(text).digest("hex")
 }
+const catalogText = `${JSON.stringify(catalog, null, 2)}\n`
+prepared.set("catalog.json", catalogText)
+hashes["catalog.json"] = createHash("sha256").update(catalogText).digest("hex")
 await mkdir(archive, { recursive: false })
 for (const [file, text] of prepared) await writeFile(join(archive, file), text, { flag: "wx" })
 manifest.versions[version] = { status: "candidate", files: hashes, release: null }

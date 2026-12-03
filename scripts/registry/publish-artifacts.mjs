@@ -12,15 +12,14 @@ const target = join(resolve(output), "r")
 const manifest = JSON.parse(await readFile(join(root, "registry/releases/manifest.json"), "utf8"))
 if (manifest.latest !== null && manifest.versions[manifest.latest]?.status !== "released") throw new Error("latest does not refer to a released archive")
 if (manifest.latest && !/^\d+\.\d+\.\d+$/.test(manifest.cli ?? "")) throw new Error("latest requires a CLI version verified during release review")
-const catalog = JSON.parse(await readFile(join(root, "registry/metadata/catalog.json"), "utf8"))
+const candidateCatalog = JSON.parse(await readFile(join(root, "registry/metadata/catalog.json"), "utf8"))
 const releaseBytes = new Map()
+const releaseCatalogs = new Map()
 const changelog = []
 for (const [version, record] of Object.entries(manifest.versions)) {
   if (!/^v\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid release version ${version}`)
   if (record.status === "candidate") continue
   if (record.status !== "released") throw new Error(`${version}: unknown release status`)
-  validateReleaseNotes(record.release, new Set(catalog.items.map((item) => item.name)))
-  changelog.push({ version, ...record.release })
   const files = new Map()
   for (const [name, expectedHash] of Object.entries(record.files)) {
     if (!/^[a-z0-9-]+\.json$/.test(name)) throw new Error(`Unsafe archive file ${name}`)
@@ -29,7 +28,13 @@ for (const [version, record] of Object.entries(manifest.versions)) {
     if (hash !== expectedHash) throw new Error(`Archived release changed: ${version}/${name}`)
     files.set(name, bytes)
   }
-  if (files.size !== catalog.items.length + 1) throw new Error(`${version}: incomplete release archive`)
+  const catalogBytes = files.get("catalog.json")
+  if (!catalogBytes) throw new Error(`${version}: catalog snapshot is missing`)
+  const catalog = JSON.parse(catalogBytes.toString("utf8"))
+  if (catalog.version !== version || files.size !== catalog.items.length + 2) throw new Error(`${version}: incomplete release archive`)
+  validateReleaseNotes(record.release, new Set(catalog.items.map((item) => item.name)))
+  changelog.push({ version, ...record.release })
+  releaseCatalogs.set(version, catalog)
   releaseBytes.set(version, files)
 }
 await rm(target, { recursive: true, force: true })
@@ -40,7 +45,10 @@ for (const [version, files] of releaseBytes) {
   for (const [name, bytes] of files) await writeFile(join(directory, name), bytes)
 }
 if (manifest.latest) {
-  for (const [name, bytes] of releaseBytes.get(manifest.latest)) await writeFile(join(target, name), bytes)
+  for (const [name, bytes] of releaseBytes.get(manifest.latest)) if (name !== "catalog.json") await writeFile(join(target, name), bytes)
+}
+const catalog = manifest.latest ? releaseCatalogs.get(manifest.latest) : candidateCatalog
+if (manifest.latest) {
   const url = "https://issei51.github.io/flow-design/r"
   for (const item of catalog.items) {
     if (item.auxiliary) continue
