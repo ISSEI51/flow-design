@@ -95,6 +95,8 @@ test("development frame runs the Flow Business sign-in form", async ({ page }) =
   await page.evaluate(() => window.scrollTo(0, 0))
   await expect(frame.getByTestId("app-shell")).toBeVisible()
   await expect(preview.locator("iframe")).toHaveAttribute("data-original", "yes")
+  await preview.getByRole("button", { name: "初期化" }).click()
+  await expect(frame.getByTestId("sign-in")).toBeVisible()
   await page.evaluate(() => window.__mountManagedPreview?.({ id: "badge", locale: "ja", theme: "light" }))
   await expect(preview.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts")
   await expect(preview.locator("iframe")).not.toHaveAttribute("data-original", "yes")

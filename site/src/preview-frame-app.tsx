@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client"
 import type { ComponentType } from "react"
 import { ToastProvider, Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { PreviewLocaleProvider } from "../../preview/src/preview-locale"
 import type { PreviewRequest } from "./preview-contract"
 import type { Locale } from "./content"
 import "../../preview/src/app.css"
@@ -14,7 +15,7 @@ export function mountPreview(Page: ComponentType<{ locale?: Locale }>) {
   let revision = 0
   let activeTokenNames: string[] = []
   let locale: Locale = "ja"
-  const render = () => root.render(<ToastProvider><TooltipProvider><div className="min-h-dvh bg-background text-foreground" key={revision}><Page locale={locale} /></div><Toaster /></TooltipProvider></ToastProvider>)
+  const render = () => root.render(<PreviewLocaleProvider locale={locale}><ToastProvider key={revision}><TooltipProvider><div className="min-h-dvh bg-background text-foreground"><Page locale={locale} /></div><Toaster /></TooltipProvider></ToastProvider></PreviewLocaleProvider>)
   window.__fdPreviewRender = (request: PreviewRequest) => {
     const html = document.documentElement
     for (const name of activeTokenNames) html.style.removeProperty(name)
