@@ -15,6 +15,7 @@ try {
   const pagination = await vite.ssrLoadModule("/registry/components/ui/pagination.tsx")
   const dataTable = await vite.ssrLoadModule("/registry/components/ui/data-table.tsx")
   const fileUpload = await vite.ssrLoadModule("/registry/components/ui/file-upload.tsx")
+  const datePicker = await vite.ssrLoadModule("/registry/components/ui/date-picker.tsx")
   const render = (component, props) => renderToStaticMarkup(React.createElement(component, props))
   const defaultPage = render(pagination.PaginationControls, { page: 2, pageSize: 25, totalCount: 61, onPageChange() {}, onPageSizeChange() {} })
   const englishPage = render(pagination.PaginationControls, { page: 2, pageSize: 25, totalCount: 61, onPageChange() {}, onPageSizeChange() {}, labels: { pageSize: "Items per page", previous: "Previous", next: "Next", first: "First page", last: "Last page", page: (n) => `Page ${n}`, compactPage: (n, total) => `Page ${n} of ${total}`, range: (from, to, total) => ({ text: `${from}–${to} of ${total}`, label: `Items ${from} to ${to} of ${total}` }) } })
@@ -45,6 +46,11 @@ try {
     size: fileUpload.validateFiles([file], { maxSize: 1, validationLabels }).rejected[0]?.errors[0],
     count: fileUpload.validateFiles([file], { maxFiles: 1, currentCount: 1, validationLabels }).rejected[0]?.errors[0],
   }
+  const min = new Date(2026, 3, 1)
+  const max = new Date(2026, 3, 30)
+  const dateErrors = ["format", "nonexistent", "out-of-range", "unavailable", "end-before-start"]
+  const japaneseDateErrors = dateErrors.map((error) => datePicker.dateErrorMessage(error, { min, max }))
+  const englishDateErrors = dateErrors.map((error) => datePicker.dateErrorMessage(error, { min, max, locale: "en-US" }))
   const checks = {
     defaultPage: defaultPage.includes("表示件数") && defaultPage.includes("61件中 26〜50件目"),
     englishPage: englishPage.includes("Items per page") && englishPage.includes("Items 26 to 50 of 61") && englishPage.includes("Page 2"),
@@ -58,6 +64,8 @@ try {
     englishFile: englishFile.includes("report.csv processing progress") && englishFile.includes("37"),
     validationDefault: Object.values(messages).every((entry) => entry?.message.match(/[ぁ-んァ-ン一-龯]/)) && Object.entries(messages).every(([code, entry]) => entry?.code === code),
     validationEnglish: JSON.stringify(Object.values(englishMessages).map((entry) => entry?.message)) === JSON.stringify(["Already selected", "Choose .txt", "3 exceeds 1", "Limit 1"]) && Object.entries(englishMessages).every(([code, entry]) => entry?.code === code),
+    dateDefault: japaneseDateErrors.every((message) => /[ぁ-んァ-ン一-龯]/.test(message)) && japaneseDateErrors[0].includes("2026/04/01"),
+    dateEnglish: englishDateErrors.every((message) => !/[ぁ-んァ-ン一-龯]/.test(message)) && englishDateErrors[0].includes("04/01/2026") && englishDateErrors[2].includes("04/30/2026"),
   }
   console.log(checks)
   if (Object.values(checks).some((value) => !value)) process.exitCode = 1
