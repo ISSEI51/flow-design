@@ -30,6 +30,11 @@ const call = <K extends keyof Server>(page: Page, method: K, ...args: Server[K] 
   page.evaluate(([m, a]) => (window.__fdSaSystemServer as unknown as Record<string, (...x: unknown[]) => unknown>)[m as string](...(a as unknown[])), [method, args] as const)
 const read = <T,>(page: Page, fn: string) => page.evaluate((src) => new Function("s", `return (${src})(s)`)(window.__fdSaSystemServer), fn) as Promise<T>
 const requests = (page: Page, kind: string) => read<{ kind: string }[]>(page, "(s) => s.requests").then((r) => r.filter((x) => x.kind === kind).length)
+// System States の主 monitor には target がない。通話の接続先別 probe は同じ mock API に記録される。
+const monitorProbes = (page: Page) =>
+  read<{ kind: string; detail?: string }[]>(page, "(s) => s.requests").then((r) => r.filter((x) => x.kind === "probe" && x.detail === undefined).length)
+const callTargetProbes = (page: Page, target: string) =>
+  read<{ kind: string; detail?: string }[]>(page, "(s) => s.requests").then((r) => r.filter((x) => x.kind === "probe" && x.detail === target).length)
 /**
  * 保留している要求（応答の順序を検品で決める）。既定では、中止された要求（StrictMode の仮のアンマウント、新しい確認、
  * タイムアウト）を除く。ignoreAbort の場合、中止された要求も解放するまで応答しない。
@@ -210,25 +215,29 @@ test.describe("System States: conditions and placement", () => {
     await page.clock.install()
     await open(page, { maintenance: [] })
     await call(page, "setReachable", false)
-    const probesBefore = await requests(page, "probe")
+    const probesBefore = await monitorProbes(page)
     await page.getByTestId("sys-retry").getByRole("button", { name: "再接続を試す" }).click()
     await expect(banner(page)).toContainText("再接続しています")
     await expect(live(banner(page))).toContainText("再接続しています")
     const announced = await live(banner(page)).textContent()
     await expect(page.getByTestId("sys-retry-attempt")).toHaveText(/^2 回/, { timeout: 6000 })
     await expect(banner(page)).toContainText("2 回失敗しました")
+    // 別インスタンスの疎通要求を意図的に発生させても、主 monitor の試行上限は変わらない。
+    const osakaBefore = await callTargetProbes(page, "osaka")
+    await page.getByTestId("sys-call").getByLabel("大阪の通話サーバー").check()
+    await expect.poll(() => callTargetProbes(page, "osaka")).toBeGreaterThan(osakaBefore)
     // 回数が変わっても、読み上げの内容は変えない
     expect(await live(banner(page)).textContent()).toBe(announced)
     // 上限（4 回）で自動の確認をやめ、利用者の操作を待つ
     await expect(page.getByTestId("sys-retry-status")).toHaveAttribute("data-status", "offline", { timeout: 15_000 })
     await expect(page.getByTestId("sys-retry-attempt")).toHaveText(/^4 回/)
     await expect(page.getByTestId("sys-retry-next")).toHaveText("予定していません")
-    const probes = (await requests(page, "probe")) - probesBefore
+    const probes = (await monitorProbes(page)) - probesBefore
     expect(probes).toBe(4)
     // 上限の後は確認を送らない。偽の時計を、間隔の上限（8 秒）の 3 倍を超えて進めて確かめる（実時間で待たない）
     await pauseClock(page)
     await advance(page, 30_000, 500)
-    expect((await requests(page, "probe")) - probesBefore).toBe(4)
+    expect((await monitorProbes(page)) - probesBefore).toBe(4)
     await expect(page.getByTestId("sys-retry-status")).toHaveAttribute("data-status", "offline")
     await page.clock.resume()
     await expect(banner(page)).toContainText("サービスに接続できません")
