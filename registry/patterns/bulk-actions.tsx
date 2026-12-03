@@ -17,7 +17,9 @@ import type { BulkIntegrity, BulkSummary } from "@/patterns/bulk-selection"
 const fmt = new Intl.NumberFormat("ja-JP")
 const n = (count: number) => `${fmt.format(count)}件`
 type BulkLocale = "ja" | "en"
-const countText = (count: number, locale: BulkLocale) => locale === "en" ? `${fmt.format(count)} items` : n(count)
+const countText = (count: number, locale: BulkLocale) => locale === "en" ? `${fmt.format(count)} ${count === 1 ? "item" : "items"}` : n(count)
+const resultText = (count: number) => `${fmt.format(count)} ${count === 1 ? "result" : "results"}`
+const wasWere = (count: number) => count === 1 ? "was" : "were"
 
 // 実行中の表示。実際の進捗（progress）がある場合だけ進捗率を示す。ない場合は、進捗率を推測して示さない。
 // 読み上げは、製品が常に置いている読み上げの領域（aria-live）で開始と終了を伝える。この要素は表示と同時に挿入されるため、
@@ -64,21 +66,21 @@ function IntegrityNote({ integrity, advice, label, locale = "ja" }: { integrity:
   const lines: string[] = []
   // 結果が返らなかった行は、結果が不明な行の説明（BulkResultAlert）に含める。ここでは繰り返さない。
   if (integrity.countChanged && integrity.expectedCount !== null && integrity.confirmedCount !== null)
-    lines.push(locale === "en" ? `${countText(integrity.expectedCount, locale)} were selected, but ${countText(integrity.confirmedCount, locale)} were targeted at execution.` : `選択したときは ${n(integrity.expectedCount)}でしたが、実行の時点では ${n(integrity.confirmedCount)}が対象になりました`)
+    lines.push(locale === "en" ? `${countText(integrity.expectedCount, locale)} ${wasWere(integrity.expectedCount)} selected, but ${countText(integrity.confirmedCount, locale)} ${wasWere(integrity.confirmedCount)} targeted at execution.` : `選択したときは ${n(integrity.expectedCount)}でしたが、実行の時点では ${n(integrity.confirmedCount)}が対象になりました`)
   if (integrity.unreported !== null && integrity.unreported > 0 && integrity.confirmedCount !== null)
     lines.push(locale === "en" ? `No result was returned for ${countText(integrity.unreported, locale)} of ${countText(integrity.confirmedCount, locale)} targeted.` : `対象の ${n(integrity.confirmedCount)}のうち、${n(integrity.unreported)}は結果が返されませんでした`)
   if (integrity.confirmedCount === null && integrity.unreported === null)
     lines.push(locale === "en" ? "The server did not return the target count, so completion for all rows cannot be confirmed." : "サーバーが処理の対象の件数を返さなかったため、すべての行が処理されたかを確認できません")
-  if (integrity.overReported > 0) lines.push(locale === "en" ? `Received ${countText(integrity.overReported, locale)} more results than targets.` : `対象の件数より ${n(integrity.overReported)}多い結果を受け取りました`)
+  if (integrity.overReported > 0) lines.push(locale === "en" ? `Received ${fmt.format(integrity.overReported)} more ${integrity.overReported === 1 ? "result" : "results"} than targets.` : `対象の件数より ${n(integrity.overReported)}多い結果を受け取りました`)
   if (integrity.duplicates > 0) lines.push(locale === "en" ? `Received duplicate results for ${countText(integrity.duplicates, locale)} (excluded from counts).` : `同じ行の結果を重ねて ${n(integrity.duplicates)}受け取りました（件数に含めていません）`)
   if (integrity.unexpected > 0) {
     const names = integrity.unexpectedIds.slice(0, 3).map(label).join("、")
-    const more = integrity.unexpectedIds.length > 3 ? (locale === "en" ? ` and ${countText(integrity.unexpectedIds.length - 3, locale)} more` : ` ほか ${n(integrity.unexpectedIds.length - 3)}`) : ""
+    const more = integrity.unexpectedIds.length > 3 ? (locale === "en" ? ` and ${fmt.format(integrity.unexpectedIds.length - 3)} more ${integrity.unexpectedIds.length - 3 === 1 ? "item" : "items"}` : ` ほか ${n(integrity.unexpectedIds.length - 3)}`) : ""
     lines.push(
-      locale === "en" ? `Received results for ${countText(integrity.unexpected, locale)} outside the target set (${names}${more}). These are excluded from counts, but the rows may have changed.` : `対象ではない行の結果を ${n(integrity.unexpected)}受け取りました（${names}${more}）。件数には含めていませんが、これらの行が変更された可能性があります`
+      locale === "en" ? `Received results for ${countText(integrity.unexpected, locale)} outside the target set (${names}${more}). ${integrity.unexpected === 1 ? "This result is excluded from counts, but the row may have changed." : "These results are excluded from counts, but the rows may have changed."}` : `対象ではない行の結果を ${n(integrity.unexpected)}受け取りました（${names}${more}）。件数には含めていませんが、これらの行が変更された可能性があります`
     )
   }
-  if (integrity.invalid > 0) lines.push(locale === "en" ? `Received ${countText(integrity.invalid, locale)} malformed results (excluded from counts).` : `形式が正しくない結果を ${n(integrity.invalid)}受け取りました（件数に含めていません）`)
+  if (integrity.invalid > 0) lines.push(locale === "en" ? `Received ${resultText(integrity.invalid)} with an invalid format (excluded from counts).` : `形式が正しくない結果を ${n(integrity.invalid)}受け取りました（件数に含めていません）`)
   const adviceText = locale === "en" ? "Check status before operating again on only the rows that need it." : "「状態を確認」で確かめてから、必要な行だけをもう一度操作してください。"
   if (lines.length === 0) return advice ? <p data-slot="bulk-result-integrity">{adviceText}</p> : null
   return (
@@ -142,7 +144,10 @@ function BulkResultAlert({
     title = locale === "en" ? `${action} completed for ${countText(succeeded.length, locale)}, but some results could not be verified.` : `${n(succeeded.length)}の${action}の完了を受け取りました。結果を確認できない部分があります`
   } else if (succeeded.length === 0 && unknown.length === 0) {
     variant = "destructive"
-    title = locale === "en" ? `${action} failed for all ${countText(failed.length, locale)}.` : `${n(failed.length)}の${action}がすべて失敗しました`
+    title = locale === "en" ? `${action} failed for ${failed.length === 1 ? countText(1, locale) : `all ${countText(failed.length, locale)}`}.` : `${n(failed.length)}の${action}がすべて失敗しました`
+  } else if (locale === "en" && succeeded.length === 0 && failed.length === 0) {
+    variant = "warning"
+    title = `Could not confirm ${action} for ${countText(unknown.length, locale)}.`
   } else {
     variant = "warning"
     title = locale === "en" ? `${action} completed for ${countText(succeeded.length, locale)} of ${countText(total, locale)}.` : `${n(total)}のうち、${n(succeeded.length)}の${action}が完了しました`
@@ -189,7 +194,7 @@ function BulkResultAlert({
         )}
         {failed.length > 0 && (
           <div className="flex flex-col gap-1">
-            <p className="font-medium text-foreground">{locale === "en" ? `Failed rows${failed.length > maxItems ? `: first ${fmt.format(maxItems)} of ${fmt.format(failed.length)}` : ""}` : <>失敗した{failed.length > maxItems ? `${n(failed.length)}（先頭の ${n(maxItems)}）` : "行"}</>}</p>
+            <p className="font-medium text-foreground">{locale === "en" ? `${failed.length === 1 ? "Failed row" : "Failed rows"}${failed.length > maxItems ? `: first ${fmt.format(maxItems)} of ${fmt.format(failed.length)}` : ""}` : <>失敗した{failed.length > maxItems ? `${n(failed.length)}（先頭の ${n(maxItems)}）` : "行"}</>}</p>
             <ul className="flex list-disc flex-col gap-1 ps-5" data-slot="bulk-result-failed">
               {failed.slice(0, maxItems).map((i) => (
                 <li key={i.id} className="[word-break:auto-phrase]">
@@ -198,15 +203,15 @@ function BulkResultAlert({
                 </li>
               ))}
             </ul>
-            {failed.length > maxItems && <p>{locale === "en" ? `${fmt.format(failed.length - maxItems)} more. Failed rows remain selected.` : <>ほか {n(failed.length - maxItems)}。失敗した行は選択したままにしています。</>}</p>}
-            {failed.length <= maxItems && <p>{locale === "en" ? "Failed rows remain selected." : "失敗した行は選択したままにしています。"}</p>}
+            {failed.length > maxItems && <p>{locale === "en" ? `${fmt.format(failed.length - maxItems)} more. ${failed.length === 1 ? "The failed row remains selected." : "Failed rows remain selected."}` : <>ほか {n(failed.length - maxItems)}。失敗した行は選択したままにしています。</>}</p>}
+            {failed.length <= maxItems && <p>{locale === "en" ? failed.length === 1 ? "The failed row remains selected." : "Failed rows remain selected." : "失敗した行は選択したままにしています。"}</p>}
           </div>
         )}
         {/* 結果が不明な行の説明（下）と、同じ案内を重ねない */}
         {integrity.reconciled && !integrity.complete && <IntegrityNote integrity={integrity} label={label} advice={unknown.length === 0} locale={locale} />}
         {unknown.length > 0 && (
           <p data-slot="bulk-result-unknown">
-            {locale === "en" ? `Could not confirm whether ${countText(unknown.length, locale)} were processed${integrity.missing > 0 ? `; no result was returned for ${countText(integrity.missing, locale)}` : ""}. They have been deselected to prevent duplicate execution. Check status before operating again on rows that need it.` : <>{n(unknown.length)}は、処理されたかを確認できませんでした{integrity.missing > 0 && `（うち ${n(integrity.missing)}は、結果が返されませんでした）`}。重複して実行しないよう、選択を解除しています。「状態を確認」で確かめてから、必要な行だけをもう一度操作してください。</>}
+            {locale === "en" ? `Could not confirm whether ${countText(unknown.length, locale)} ${wasWere(unknown.length)} processed${integrity.missing > 0 ? `; no result was returned for ${countText(integrity.missing, locale)}` : ""}. ${unknown.length === 1 ? "It has" : "They have"} been deselected to prevent duplicate execution. Check status before operating again on rows that need it.` : <>{n(unknown.length)}は、処理されたかを確認できませんでした{integrity.missing > 0 && `（うち ${n(integrity.missing)}は、結果が返されませんでした）`}。重複して実行しないよう、選択を解除しています。「状態を確認」で確かめてから、必要な行だけをもう一度操作してください。</>}
           </p>
         )}
       </AlertDescription>
