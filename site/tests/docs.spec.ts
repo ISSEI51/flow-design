@@ -122,14 +122,26 @@ test("English direct HTML and hydrated Docs expose source-based decisions and st
     if (path === "components/button") {
       await expect(page.locator(".docs-guide .docs-code-keyword").first()).toBeVisible()
       await expect(page.getByRole("heading", { name: "Defaults declared by exported functions" })).toBeVisible()
+      await page.context().grantPermissions(["clipboard-write"], { origin: new URL(page.url()).origin })
       await page.getByRole("button", { name: "Copy code" }).click()
       await expect(page.getByRole("button", { name: "Copied" })).toBeVisible()
     }
     if (path === "pages/analysis-overview") {
-      await expect(page.locator("#docs-related").getByRole("link", { name: /Data States/ })).toHaveAttribute("href", "/flow-design/en/docs/patterns/data-states/")
-      await expect(page.locator("#docs-related").getByRole("link", { name: /Chart/ })).toHaveAttribute("href", "/flow-design/en/docs/components/chart/")
+      const related = page.getByRole("region", { name: "Related" })
+      await expect(related.getByRole("link", { name: /Data States/ })).toHaveAttribute("href", "/flow-design/en/docs/patterns/data-states/")
+      await expect(related.getByRole("link", { name: /Chart/ })).toHaveAttribute("href", "/flow-design/en/docs/components/chart/")
     }
   }
+})
+
+test("code copy explains a denied Clipboard write", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: () => Promise.reject(new DOMException("denied", "NotAllowedError")) })
+  })
+  await page.goto("en/docs/components/button/")
+  await page.getByRole("button", { name: "Copy code" }).click()
+  await expect(page.getByRole("alert")).toHaveText("Could not copy the code. Select it and copy manually.")
+  await expect(page.getByRole("button", { name: "Copy code" })).toBeVisible()
 })
 
 test("Docs index exposes every established item and localized routes", async ({ page, request }) => {

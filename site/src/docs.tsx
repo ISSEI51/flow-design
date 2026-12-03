@@ -45,8 +45,13 @@ type GuideSection = { title: string; sourceHeading: string; text: string; exampl
 
 function CodeExample({ code }: { code: string }) {
   const [copied, setCopied] = useState(false)
+  const [copyError, setCopyError] = useState(false)
   const parts = code.split(/("(?:[^"\\]|\\.)*"|\b(?:import|from|type|export|function|return|const|boolean)\b|<\/?[A-Z][A-Za-z]*)/g)
-  return <div className="docs-code"><pre><code>{parts.map((part, index) => <span key={index} className={/^"/.test(part) ? "docs-code-string" : /^(?:import|from|type|export|function|return|const|boolean)$/.test(part) ? "docs-code-keyword" : /^<\/?[A-Z]/.test(part) ? "docs-code-tag" : undefined}>{part}</span>)}</code></pre><button type="button" onClick={() => { navigator.clipboard.writeText(code).then(() => setCopied(true)).catch(() => setCopied(false)) }}>{copied ? "Copied" : "Copy code"}</button></div>
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(code); setCopied(true); setCopyError(false) }
+    catch { setCopied(false); setCopyError(true) }
+  }
+  return <div className="docs-code"><pre><code>{parts.map((part, index) => <span key={index} className={/^"/.test(part) ? "docs-code-string" : /^(?:import|from|type|export|function|return|const|boolean)$/.test(part) ? "docs-code-keyword" : /^<\/?[A-Z]/.test(part) ? "docs-code-tag" : undefined}>{part}</span>)}</code></pre><button type="button" onClick={() => { void copy() }}>{copied ? "Copied" : "Copy code"}</button>{copyError && <p className="docs-copy-error" role="alert">Could not copy the code. Select it and copy manually.</p>}</div>
 }
 
 function SourceSections({ page, locale }: { page: SitePage; locale: Locale }) {
@@ -104,6 +109,7 @@ function ApiSources({ page, locale }: { page: SitePage; locale: Locale }) {
 function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
   const [item, setItem] = useState<RegistryRecord | null>(null)
   const [copied, setCopied] = useState(false)
+  const [copyError, setCopyError] = useState(false)
   useEffect(() => {
     if (!registryCatalogPresent) return
     let active = true
@@ -115,8 +121,12 @@ function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
     }).catch(() => { if (active) setItem(null) })
     return () => { active = false }
   }, [page.source])
+  const copyCommand = async (command: string) => {
+    try { await navigator.clipboard.writeText(command); setCopied(true); setCopyError(false) }
+    catch { setCopied(false); setCopyError(true) }
+  }
   return <section className="docs-section" aria-labelledby="docs-installation"><h2 id="docs-installation">{locale === "ja" ? "導入" : "Installation"}</h2>
-    {item?.install ? <><p>{locale === "ja" ? "このコマンドは Registry の CLI 導入検品済みカタログから取得しています。" : "This command comes from the Registry catalog after CLI installation validation."}</p><div className="docs-code"><pre><code>{item.install.command}</code></pre><button type="button" onClick={() => { navigator.clipboard.writeText(item.install!.command).then(() => setCopied(true)).catch(() => setCopied(false)) }}>{copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")}</button></div><p>{locale === "ja" ? "バージョン" : "Version"}: <code>{item.install.version}</code></p></> : <p>{locale === "ja" ? "このアイテムの CLI 導入コマンドは、Registry の検品が完了してから表示します。" : "The CLI installation command appears after Registry validation for this item."}</p>}
+    {item?.install ? <><p>{locale === "ja" ? "このコマンドは Registry の CLI 導入検品済みカタログから取得しています。" : "This command comes from the Registry catalog after CLI installation validation."}</p><div className="docs-code"><pre><code>{item.install.command}</code></pre><button type="button" onClick={() => { void copyCommand(item.install!.command) }}>{copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。コマンドを選択して手動でコピーしてください。" : "Could not copy the command. Select it and copy manually."}</p>}</div><p>{locale === "ja" ? "バージョン" : "Version"}: <code>{item.install.version}</code></p></> : <p>{locale === "ja" ? "このアイテムの CLI 導入コマンドは、Registry の検品が完了してから表示します。" : "The CLI installation command appears after Registry validation for this item."}</p>}
     {item && <><p>{locale === "ja" ? "導入ファイル" : "Installed files"}: {item.files.map((file) => file.path).join(", ")}</p>{item.registryDependencies.length > 0 && <p>Registry dependencies: {item.registryDependencies.join(", ")}</p>}{item.npmDependencies.length > 0 && <p>npm dependencies: {item.npmDependencies.join(", ")}</p>}</>}
   </section>
 }

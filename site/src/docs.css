@@ -23,6 +23,7 @@
 .docs-section a,.docs-general a{font-weight:600;text-decoration:underline;text-underline-offset:4px}
 .docs-section pre,.docs-general pre{padding:1.3rem;overflow-x:auto;border:1px solid var(--border);background:var(--muted);border-radius:.55rem;color:var(--foreground);font-size:.85rem;line-height:1.65}
 .docs-code{position:relative}.docs-code pre{padding-right:6rem}.docs-code button{position:absolute;right:.65rem;top:.65rem;border:1px solid var(--border);border-radius:.3rem;background:var(--background);color:var(--foreground);padding:.3rem .55rem;cursor:pointer;font-size:.75rem}
+.docs-code .docs-copy-error{margin:.4rem 0 0;color:var(--destructive);font-size:.82rem}
 .docs-code-keyword,.docs-code-tag{font-weight:700;color:var(--foreground)}.docs-code-string{color:var(--muted-foreground)}
 .docs-section code,.docs-general code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 .docs-topics ul{columns:2;list-style:none;padding:0;color:var(--muted-foreground)}
