@@ -11,7 +11,7 @@ async function bundle(entry, plugin) {
   const result = await build({
     configFile: false, logLevel: "silent", root,
     plugins: [...(plugin ? [plugin] : []), react(), tailwindcss()],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    define: { "process.env.NODE_ENV": JSON.stringify("production"), __FD_PUBLIC_SITE_PREVIEW__: "true" },
     resolve: { alias: { "@": registry } },
     build: { write: false, emptyOutDir: false, cssCodeSplit: false, minify: "oxc", lib: { entry, name: "FlowDesignPreview", formats: ["iife"], fileName: () => "preview-frame-app.js" } },
   })
