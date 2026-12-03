@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
@@ -763,26 +764,99 @@ test.describe("System States: review fixes", () => {
   const jobsFrame = (page: Page) => page.getByTestId("sys-jobs-demo")
   const startButton = (page: Page) => jobsDemo(page).getByRole("button", { name: "顧客を書き出す" })
 
+  // ページや afterEach が応答しなくても、最後に届いた状態を test runner の出力先に残す。
+  function jobStartEvidence(page: Page) {
+    let path: string | null = null
+    try { path = test.info().outputPath("job-start-evidence.jsonl") } catch { /* 診断先の異常は元の検品に影響させない */ }
+    let lastState: unknown = null
+    let nextId = 0
+    const write = (entry: Record<string, unknown>) => {
+      try {
+        const line = `${JSON.stringify({ at: new Date().toISOString(), runnerMonoNs: process.hrtime.bigint().toString(), ...entry })}\n`
+        if (path) appendFileSync(path, line)
+        else console.log(`JOB-START-EVIDENCE ${line.trimEnd()}`)
+      } catch (error) {
+        // 記録先の異常で製品の失敗や元の assertion を置き換えない。
+        console.error("JOB-START-EVIDENCE write failed", String(error))
+      }
+    }
+    try {
+      page.on("pageerror", (error) => write({ event: "pageerror", message: error.message }))
+      page.on("crash", () => write({ event: "crash" }))
+      page.on("console", (message) => {
+        if (message.type() === "error") write({ event: "console-error", message: message.text() })
+      })
+    } catch (error) {
+      write({ event: "listener-error", message: String(error) })
+    }
+    const checkpoint = (phase: string) => {
+      const id = ++nextId
+      write({ event: "checkpoint", id, phase, lastState })
+      try {
+        // 読み取りを待たない。ブラウザが止まっても元の操作と30秒の assertion を続ける。
+        void page.evaluate(() => {
+          const server = window.__fdSaSystemServer
+          const jobs = document.querySelector('[data-testid="sys-jobs"]')
+          const button = Array.from(jobs?.querySelectorAll("button") ?? []).find((node) => node.textContent?.includes("顧客を書き出す"))
+          return {
+            browserAt: new Date().toISOString(), browserMonoMs: performance.now(),
+            workspace: jobs?.getAttribute("data-workspace") ?? null,
+            busy: button?.getAttribute("aria-busy") ?? null,
+            disabled: button instanceof HTMLButtonElement ? button.disabled : null,
+            ariaDisabled: button?.getAttribute("aria-disabled") ?? null,
+            disabledReason: jobs?.querySelector('[data-testid="sys-jobs-reason"]')?.textContent ?? null,
+            message: jobs?.querySelector('[data-testid="sys-jobs-message"]')?.textContent ?? null,
+            visibleJobIds: Array.from(jobs?.querySelectorAll("[data-job]") ?? [], (node) => node.getAttribute("data-job")),
+            held: server?.held().filter((request) => request.kind === "job-start" || request.kind === "job-list") ?? [],
+            requests: server?.requests.filter((request) => request.kind === "job-start" || request.kind === "job-list") ?? [],
+            hqJobs: server?.jobsOf("hq").map((job) => ({ id: job.id, state: job.state })) ?? [],
+          }
+        }).then(
+          (state) => { lastState = state; write({ event: "state", id, phase, state }) },
+          (error) => write({ event: "read-error", id, phase, message: String(error), lastState }),
+        )
+      } catch (error) {
+        write({ event: "read-error", id, phase, message: String(error), lastState })
+      }
+    }
+    return { checkpoint, record: write, last: (phase: string) => write({ event: "last-state", phase, lastState }) }
+  }
+
   test("switching workspaces while a job start is pending: the busy state belongs to its workspace and is released by the response", async ({ page }) => {
+    const evidence = jobStartEvidence(page)
     await open(page, { hold: { "job-start": true } })
+    evidence.checkpoint("opened")
     await startButton(page).click()
     await expect(startButton(page)).toHaveAttribute("aria-busy", "true")
     // 開始の要求を保留している間に、ワークスペースを切り替える
     await expect.poll(async () => (await heldRequests(page, "job-start")).length).toBe(1)
+    evidence.checkpoint("job-start held in HQ")
     await jobsFrame(page).getByLabel("西日本営業部").check()
     await expect(jobsDemo(page)).toHaveAttribute("data-workspace", "west")
+    evidence.checkpoint("West rendered")
     // 別のワークスペースでは、開始の要求中として示さない
     await expect(startButton(page)).toBeEnabled()
     await expect(startButton(page)).not.toHaveAttribute("aria-busy", "true")
     await jobsFrame(page).getByLabel("本社営業部").check()
     // A → B → A と戻った後も、最初の A の要求が終わるまでは開始を受け付けない（サーバーで処理されている可能性があるため）
     await expect(startButton(page)).toHaveAttribute("aria-busy", "true")
+    evidence.checkpoint("HQ rendered with pending job-start")
     // 応答が届いたら、どちらのワークスペースでも解除する。サーバーで始まった処理は、一覧の取得で示す
     await call(page, "set", { hold: {} })
-    await call(page, "releaseAll", "job-start", "success")
-    await expect(startButton(page)).toBeEnabled()
+    evidence.checkpoint("before job-start response")
+    const released = await call(page, "releaseAll", "job-start", "success")
+    evidence.record({ event: "job-start response", released })
+    evidence.checkpoint("after job-start response")
+    try {
+      await expect(startButton(page)).toBeEnabled()
+    } finally {
+      // この行は browser に問い合わせないため、assertion 失敗時にも最後の観測を残せる。
+      evidence.last("button enabled assertion finished")
+    }
+    evidence.checkpoint("button enabled")
     await expect(startButton(page)).not.toHaveAttribute("aria-busy", "true")
     await expect(jobsDemo(page).locator("[data-job=job-export-1]")).toBeVisible()
+    evidence.checkpoint("HQ job-list displayed")
     await jobsFrame(page).getByLabel("西日本営業部").check()
     await expect(startButton(page)).toBeEnabled()
     await expect(startButton(page)).not.toHaveAttribute("aria-busy", "true")
