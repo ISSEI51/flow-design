@@ -1014,7 +1014,7 @@ function DataListBody(props: DataListProps) {
           </div>
           {(reasons.length > 0 || deniedLabels.length > 0) && (
             <div className="flex flex-col gap-1 text-ui text-muted-foreground" data-testid="data-list-restrictions">
-              {deniedLabels.length > 0 && <p aria-hidden="true">{t("この組織でのあなたの権限では、顧客の")}{deniedLabels.join("、")}{t("はできません。")}</p>}
+              {deniedLabels.length > 0 && <p aria-hidden="true">{locale === "en" ? `Your permissions in this organization do not allow these customer actions: ${deniedLabels.join(", ")}.` : <>{t("この組織でのあなたの権限では、顧客の")}{deniedLabels.join("、")}{t("はできません。")}</>}</p>}
               {reasons.map((r) => (
                 <p key={r} id={reasonId(r)} className={authorizationReasons.has(r) ? "sr-only" : undefined}>
                   {r}

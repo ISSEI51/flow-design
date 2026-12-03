@@ -660,7 +660,7 @@ function ImportWizard({
           ) : !current_ ? (
             <div className="flex flex-col gap-3" aria-busy="true" data-testid={`${idPrefix}-validating`}>
               <p role="status" className="text-ui text-muted-foreground">
-                {fmt(source?.rows.length ?? 0)}{t("行を検証しています")}
+                {locale === "en" ? `Validating ${fmt(source?.rows.length ?? 0)} rows` : <>{fmt(source?.rows.length ?? 0)}{t("行を検証しています")}</>}
               </p>
               <Skeleton className="h-16 w-full" />
             </div>
@@ -693,11 +693,11 @@ function ImportWizard({
                     <div className="flex flex-col gap-1">
                       <FieldItem>
                         <RadioGroupItem value="skip" data-testid={`${idPrefix}-duplicates-skip`} />
-                        <FieldLabel>{t("スキップする（登録済みの")}{copy.recordName}{t("を変えない）")}</FieldLabel>
+                        <FieldLabel>{locale === "en" ? `Skip existing ${copy.recordName.toLowerCase()} records (leave them unchanged)` : <>{t("スキップする（登録済みの")}{copy.recordName}{t("を変えない）")}</>}</FieldLabel>
                       </FieldItem>
                       <FieldItem>
                         <RadioGroupItem value="overwrite" disabled={!!overwriteRestriction} data-testid={`${idPrefix}-duplicates-overwrite`} />
-                        <FieldLabel>{t("登録済みの")}{copy.recordName}{t("を更新する")}</FieldLabel>
+                        <FieldLabel>{locale === "en" ? `Update existing ${copy.recordName.toLowerCase()} records` : <>{t("登録済みの")}{copy.recordName}{t("を更新する")}</>}</FieldLabel>
                       </FieldItem>
                     </div>
                   </FieldSet>
@@ -719,7 +719,7 @@ function ImportWizard({
                   </FieldSet>
                   {mode === "atomic" && counts.error > 0 ? (
                     <FieldDescription className="text-destructive" data-testid={`${idPrefix}-mode-blocked`}>
-                      {t("エラーの行が")} {fmt(counts.error)} {t("件あるため、この方式では取り込めません。ファイルを直すか、「正常な行だけを取り込む」を選んでください")}
+                      {locale === "en" ? `${fmt(counts.error)} rows have errors, so this mode cannot import them. Fix the file or choose Import valid rows only.` : <>{t("エラーの行が")} {fmt(counts.error)} {t("件あるため、この方式では取り込めません。ファイルを直すか、「正常な行だけを取り込む」を選んでください")}</>}
                     </FieldDescription>
                   ) : (
                     <FieldDescription>{t("「すべての行が正常な場合だけ取り込む」では、1 行でも登録できない場合に、どの行も登録しません")}</FieldDescription>
@@ -849,9 +849,9 @@ function ImportWizard({
         <FormActions
           notice={
             <div id={`${idPrefix}-notice`} data-testid={`${idPrefix}-notice`} className="flex flex-col gap-1 text-ui text-muted-foreground empty:hidden">
-              {current === "mapping" && mapping.issues.missingRequired.length > 0 && <p>{t("必須の項目")}{mapping.issues.missingRequired.map((f) => `「${f.label}」`).join("")}{t("に、列を対応付けてください")}</p>}
-              {current === "mapping" && mapping.issues.duplicates.length > 0 && <p>{mapping.issues.duplicates.map((d) => `「${d.field.label}」`).join("")}{t("に複数の列を対応付けています。1 つにしてください")}</p>}
-              {current === "mapping" && mapping.ambiguous.length > 0 && <p>{t("見出しから登録先を決められない列が")} {mapping.ambiguous.length} {t("つあります。各列で登録先を選んでください（取り込まない列は、「取り込まない」を選び直してください）")}</p>}
+              {current === "mapping" && mapping.issues.missingRequired.length > 0 && <p>{locale === "en" ? `Map a column to each required field: ${mapping.issues.missingRequired.map((f) => f.label).join(", ")}.` : <>{t("必須の項目")}{mapping.issues.missingRequired.map((f) => `「${f.label}」`).join("")}{t("に、列を対応付けてください")}</>}</p>}
+              {current === "mapping" && mapping.issues.duplicates.length > 0 && <p>{locale === "en" ? `Map only one column to each of these fields: ${mapping.issues.duplicates.map((d) => d.field.label).join(", ")}.` : <>{mapping.issues.duplicates.map((d) => `「${d.field.label}」`).join("")}{t("に複数の列を対応付けています。1 つにしてください")}</>}</p>}
+              {current === "mapping" && mapping.ambiguous.length > 0 && <p>{locale === "en" ? `${mapping.ambiguous.length} ${mapping.ambiguous.length === 1 ? "column needs" : "columns need"} a target field. Select one for each column, or select Do not import.` : <>{t("見出しから登録先を決められない列が")} {mapping.ambiguous.length} {t("つあります。各列で登録先を選んでください（取り込まない列は、「取り込まない」を選び直してください）")}</>}</p>}
               {current === "file" && !sourceKey && <p>{file?.status === "processing" ? t("ファイルを読み込むと次へ進めます") : t("CSV ファイルを選ぶと次へ進めます")}</p>}
               {current === "validate" && !current_ && <p>{validationError ? t("検証できると次へ進めます") : t("検証が終わると次へ進めます")}</p>}
               {current === "confirm" && restriction && <p>{restriction}</p>}
@@ -1361,12 +1361,12 @@ function JobResult({
               <div className="flex flex-col items-start gap-2">
                 {button && (
                   <Button variant="secondary" size="sm" loading={pending?.status === "sending"} onClick={retry} data-testid={`${idPrefix}-retry-some`}>
-                    {t("再処理できる")} {fmt(retryableCount)}{t("件だけを再処理")}
+                    {locale === "en" ? `Retry ${fmt(retryableCount)} eligible ${retryableCount === 1 ? "row" : "rows"}` : <>{t("再処理できる")} {fmt(retryableCount)}{t("件だけを再処理")}</>}
                   </Button>
                 )}
                 {note && (
                   <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-retry-note`}>
-                    {t("失敗した行のうち")} {fmt(reconciled.result.failed - retryableCount)}{t("件は、再処理できません。ファイルを直して取り込み直してください。")}
+                    {locale === "en" ? `${fmt(reconciled.result.failed - retryableCount)} failed ${reconciled.result.failed - retryableCount === 1 ? "row cannot" : "rows cannot"} be retried. Fix the file and import it again.` : <>{t("失敗した行のうち")} {fmt(reconciled.result.failed - retryableCount)}{t("件は、再処理できません。ファイルを直して取り込み直してください。")}</>}
                   </p>
                 )}
               </div>
@@ -1408,7 +1408,7 @@ function JobResult({
               </p>
               {check.unknownRows && check.unknownRows.length > 0 && (
                 <Button variant="secondary" size="sm" onClick={onOpenList} data-testid={`${idPrefix}-verify-in-list`}>
-                  {copy.recordName}{t("の一覧で確かめる")}
+                  {locale === "en" ? `Check ${copy.recordName.toLowerCase()} list` : <>{copy.recordName}{t("の一覧で確かめる")}</>}
                 </Button>
               )}
             </div>
@@ -1462,7 +1462,7 @@ function JobResult({
           {/* 照合の結果で判定する。結果が不明な行がある間は、確認を先に促す */}
           {reconciled && reconciled.outcome !== "unknown" && (
             <Button onClick={onOpenList} disabled={pending?.status === "sending"} data-testid={`${idPrefix}-open-list`}>
-              {copy.recordName}{t("の一覧へ")}
+              {locale === "en" ? `Go to ${copy.recordName.toLowerCase()} list` : <>{copy.recordName}{t("の一覧へ")}</>}
             </Button>
           )}
         </div>

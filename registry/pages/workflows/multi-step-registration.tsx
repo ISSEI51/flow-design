@@ -323,7 +323,7 @@ function RegistrationForm({
               : null,
       },
     }),
-    [plans, terms, startDateRange.min, startDateRange.max]
+    [plans, terms, startDateRange.min, startDateRange.max, t, locale]
   )
   const [initialValues] = React.useState<ContractRegistrationValues>(() => ({ customer: initialCustomer, planId: null, extraSeats: "0", termId: null, startDate: defaultStartDate }))
   const form = useFormState<ContractRegistrationValues>({ initialValues, fields })
@@ -488,7 +488,7 @@ function RegistrationForm({
         <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[10rem_minmax(0,1fr)]">
           <ReviewItem label={t("会社名")}>{sent.customer?.name ?? "—"}</ReviewItem>
           <ReviewItem label={t("プラン")}>{sentPlan?.name ?? "—"}</ReviewItem>
-          <ReviewItem label={t("追加の席数")}>{seatsOf(sent.extraSeats)} {t("席")}</ReviewItem>
+          <ReviewItem label={t("追加の席数")}>{seatsOf(sent.extraSeats)} {locale === "en" ? (seatsOf(sent.extraSeats) === 1 ? "seat" : "seats") : t("席")}</ReviewItem>
           <ReviewItem label={t("契約期間")}>{terms.find((t) => t.id === sent.termId)?.label ?? "—"}</ReviewItem>
           <ReviewItem label={t("開始日")}>{sent.startDate ? formatDay(sent.startDate, locale) : "—"}</ReviewItem>
           <ReviewItem label={t("月額")}>{sentFee === null ? "—" : formatFee(sentFee)}</ReviewItem>
@@ -566,7 +566,7 @@ function RegistrationForm({
                         <RadioGroupItem value={p.id} data-testid={`${id("planId")}-${p.id}`} />
                         <FieldLabel className="flex flex-wrap items-center gap-x-3">
                           <span>{p.name}</span>
-                          {base !== null && <span className="text-ui font-normal text-muted-foreground tabular-nums">{t("月額")} {formatFee(base)}{t("から")}</span>}
+                          {base !== null && <span className="text-ui font-normal text-muted-foreground tabular-nums">{locale === "en" ? `From ${formatFee(base)} per month` : <>{t("月額")} {formatFee(base)}{t("から")}</>}</span>}
                         </FieldLabel>
                       </FieldItem>
                     )
@@ -588,9 +588,9 @@ function RegistrationForm({
                     form.reveal(["extraSeats"])
                   }}
                   id={id("extraSeats")} inputMode="numeric" autoComplete="off" className="max-w-32" data-testid={id("extraSeats")} />
-                <span className="text-body text-muted-foreground">{t("席")}</span>
+                <span className="text-body text-muted-foreground">{locale === "en" ? "seats" : t("席")}</span>
               </div>
-              {seatsError ? err("extraSeats") : plan && <FieldDescription>{plan.name}{t("は")} {plan.maxExtraSeats} {t("席まで追加できます")}</FieldDescription>}
+              {seatsError ? err("extraSeats") : plan && <FieldDescription>{locale === "en" ? `You can add up to ${plan.maxExtraSeats} ${plan.maxExtraSeats === 1 ? "seat" : "seats"} to ${plan.name}.` : <>{plan.name}{t("は")} {plan.maxExtraSeats} {t("席まで追加できます")}</>}</FieldDescription>}
             </Field>
             <Field invalid={!!form.error("termId")}>
               <FieldSet render={<RadioGroup value={form.values.termId} onValueChange={(v) => form.setValue("termId", v as string, { commit: true })} />}>
@@ -639,7 +639,7 @@ function RegistrationForm({
             </ReviewSection>
             <ReviewSection title={t("契約の内容")} idPrefix={idPrefix} step="terms" disabled={busy} onChange={(s) => flow.goTo(s)}>
               <ReviewItem label={t("プラン")}>{plan?.name ?? "—"}</ReviewItem>
-              <ReviewItem label={t("追加の席数")}>{seatsOf(form.values.extraSeats)} {t("席")}</ReviewItem>
+              <ReviewItem label={t("追加の席数")}>{seatsOf(form.values.extraSeats)} {locale === "en" ? (seatsOf(form.values.extraSeats) === 1 ? "seat" : "seats") : t("席")}</ReviewItem>
               <ReviewItem label={t("契約期間")}>{term?.label ?? "—"}</ReviewItem>
               <ReviewItem label={t("開始日")}>{form.values.startDate ? formatDay(form.values.startDate, locale) : "—"}</ReviewItem>
               <ReviewItem label={t("月額")}>{fee === null ? "—" : formatFee(fee)}</ReviewItem>
@@ -773,6 +773,7 @@ function CustomerField({
 }) {
   const t = usePageText()
   const search = useComboboxSearch<CustomerItem>({ search: async (query, signal) => (await searchCustomers(query, signal)).map(toItem) })
+  const locale = usePageLocale()
   const selected = value ? toItem(value) : null
   const items = selected && !search.items.some((i) => i.value === selected.value) ? [selected, ...search.items] : search.items
   return (
@@ -793,7 +794,7 @@ function CustomerField({
         <ComboboxContent aria-busy={search.status === "loading" || undefined} data-testid={`${id}-content`}>
           <ComboboxInput placeholder={t("会社名で検索")} aria-label={t("顧客を検索")} />
           <ComboboxStatus status={search.status} idleMessage={t("会社名を入力すると候補を表示します")} onRetry={search.retry} />
-          {search.status === "success" && <ComboboxEmpty>「{search.query}{t("」に一致する顧客がありません")}</ComboboxEmpty>}
+          {search.status === "success" && <ComboboxEmpty>{locale === "en" ? `No customers match “${search.query}”.` : <>「{search.query}{t("」に一致する顧客がありません")}</>}</ComboboxEmpty>}
           <ComboboxList>
             {(item: CustomerItem) => (
               <ComboboxItem key={item.value} value={item}>

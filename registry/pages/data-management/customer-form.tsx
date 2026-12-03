@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { pageText, usePageText } from "./locale"
+import { pageText, usePageLocale, usePageText } from "./locale"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldRequiredMark, FieldSet, FieldLegend } from "@/components/ui/field"
@@ -75,6 +75,7 @@ export type CustomerFormFieldsProps = {
 /** 登録と編集の入力欄。見出しの階層は、ページの Section の中（h2 の下）に置く前提 */
 export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions, ownerOptionsFailed = false, restricted = false, suggestRegion, collapsibleDetails = false }: CustomerFormFieldsProps) {
   const t = usePageText()
+  const locale = usePageLocale()
   const id = (name: keyof CustomerValues) => `${idPrefix}-${name}`
   const err = (name: keyof CustomerValues) => {
     const e = form.error(name)
@@ -159,9 +160,9 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
           {suggestion && (
             // 推定した地域は、利用者が選んだときだけ反映する（入力済みの地域を黙って上書きしない）
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid={`${idPrefix}-region-suggestion`}>
-              <FieldDescription>{t("電話番号から推定した地域は「")}{labelOf(regionOptions, suggestion)}{t("」です")}</FieldDescription>
+              <FieldDescription>{locale === "en" ? `Suggested region from the phone number: ${labelOf(regionOptions, suggestion)}.` : <>{t("電話番号から推定した地域は「")}{labelOf(regionOptions, suggestion)}{t("」です")}</>}</FieldDescription>
               <Button type="button" size="sm" variant="secondary" onClick={() => form.setValue("region", suggestion, { commit: true })} data-testid={`${idPrefix}-region-apply`}>
-                {t("地域を")}{labelOf(regionOptions, suggestion)}{t("にする")}
+                {locale === "en" ? `Use ${labelOf(regionOptions, suggestion)}` : <>{t("地域を")}{labelOf(regionOptions, suggestion)}{t("にする")}</>}
               </Button>
             </div>
           )}
