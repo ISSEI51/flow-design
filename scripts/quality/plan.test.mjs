@@ -30,3 +30,24 @@ test("bounded page and site edits keep their narrower browser scope", () => {
   assert.deepEqual(actual("preview/tests/pages-dashboard-strategic.spec.ts"), { full: false, preview: true, site: false, registry: false })
   assert.deepEqual(actual("site/src/style.css"), { full: false, preview: false, site: true, registry: false })
 })
+
+test("shared and unknown preview paths require full verification", () => {
+  for (const path of [
+    "preview/src/catalog.ts",
+    "preview/src/app.tsx",
+    "preview/src/layout/section.tsx",
+    "preview/src/reference/pages/catalog.ts",
+  ]) assert.equal(actual(path).full, true, path)
+  for (const path of [
+    "preview/src/new-shared/api.ts",
+    "preview/src/pages/new-group/example.tsx",
+    "preview/tests/new-shared.spec.ts",
+    "preview/new-config.ts",
+  ]) assert.equal(classify([path]).full, true, path)
+})
+
+test("site shell, preview contract, and unknown site paths require full verification", () => {
+  for (const path of ["site/src/app.tsx", "site/src/main.tsx", "site/src/preview-contract.ts", "site/vite.config.ts"]) assert.equal(actual(path).full, true, path)
+  for (const path of ["site/src/new-shared.ts", "site/scripts/new-build.mjs", "site/new-config.ts"]) assert.equal(classify([path]).full, true, path)
+  assert.deepEqual(actual("site/src/search.tsx"), { full: false, preview: false, site: true, registry: false })
+})

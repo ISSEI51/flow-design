@@ -4,11 +4,20 @@ import { pathToFileURL } from "node:url"
 
 export function classify(files) {
   const matches = (pattern) => files.some((file) => pattern.test(file))
-  const full = matches(/^(registry\/|scripts\/verify\/|package(-lock)?\.json$|\.node-version$|\.github\/workflows\/|scripts\/quality\/)/)
-    || matches(/^preview\/src\/reference\/(?!pages\/(?:dashboard|data-management|analytics|workflows|settings|authentication|administration)\/)/)
-    || matches(/^preview\/src\/(?:ssr|data)\//)
-    || matches(/^preview\/(?:playwright\.config\.ts|vite\.config\.ts|tsconfig\.json|tests\/(?:page-errors|pointer-guard|helpers|ssr-server|load-simulation)\.(?:ts|tsx))$/)
-    || matches(/^site\/(?:content\/pages\.json|vite\.config\.ts|scripts\/(?:postbuild|preview-artifacts|verify)\.mjs|src\/(?:preferences|preview-contract|preview-child|content)\.)/)
+  const pageGroups = "dashboard|data-management|analytics|workflows|settings|authentication|administration"
+  const narrowReferencePage = new RegExp(`^preview/src/reference/pages/(?:${pageGroups})/`)
+  const narrowPreviewPage = /^preview\/src\/pages\/(?:advanced|app-structure|data-analysis|data-browsing|data-display|feedback|forms|forms-workflows|navigation|overlays|patterns-integration|system-account)\//
+  const narrowPageTest = new RegExp(`^preview/tests/pages-(?:${pageGroups})-[a-z0-9-]+\\.spec\\.ts$`)
+  const narrowFeatureTest = /^preview\/tests\/(?:button|advanced|app-structure|data-analysis|data-browsing|data-display|feedback|forms|forms-workflows|navigation|overlays|patterns-integration|system-account)(?:-[a-z0-9-]+)?\.spec\.ts$/
+  const narrowPreview = (file) => narrowReferencePage.test(file)
+    || narrowPreviewPage.test(file)
+    || file === "preview/src/pages/button-page.tsx"
+    || narrowPageTest.test(file)
+    || narrowFeatureTest.test(file)
+  const narrowSite = (file) => file === "site/src/style.css" || file === "site/src/search.tsx" || file === "site/tests/shortcut.spec.ts"
+  const full = files.some((file) => /^(registry\/|scripts\/verify\/|package(-lock)?\.json$|\.node-version$|\.github\/workflows\/|scripts\/quality\/|LICENSE$)/.test(file)
+    || (file.startsWith("preview/") && !narrowPreview(file))
+    || (file.startsWith("site/") && !narrowSite(file)))
   const preview = full || matches(/^(preview\/|docs\/web\/(components|patterns|pages)\/)/)
   const site = full || matches(/^(site\/|docs\/web\/|README\.md$)/)
   const registry = full || matches(/^(registry\/|site\/scripts\/postbuild\.mjs$)/)
