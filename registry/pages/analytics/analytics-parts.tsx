@@ -287,6 +287,7 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
       {hidden.length > 0 && (
         <DataTableAppliedFilters
           filters={hidden}
+          labels={en ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } : undefined}
           onClearAll={() => {
             analysis.setFilters((cur) => ({ ...cur, ...Object.fromEntries(more.map((f) => [f.key, []])) }))
             refocusMore()
@@ -487,6 +488,11 @@ function DetailTable<R extends RowData, S extends string>({
         <DataTable
           table={table}
           status={status}
+          announcementLabels={locale === "en" ? {
+            loading: "Loading details", refreshing: "Refreshing details", sortCleared: "Sorting cleared",
+            sorted: (column, direction) => `Sorted by ${column}, ${direction === "asc" ? "ascending" : "descending"}`,
+            resize: (column) => `${column} column width`,
+          } : undefined}
           caption={caption}
           onRowOpen={onOpen ? (row) => onOpen(row.original) : undefined}
           activeRowId={activeKey ?? null}
@@ -495,7 +501,11 @@ function DetailTable<R extends RowData, S extends string>({
           noResults={<DataTableMessage title={noResults ?? (locale === "en" ? "No matching details" : "条件に一致する明細はありません")} action={noResultsAction} />}
         />
       </TableScrollArea>
-      {page && <DataTablePagination table={table} pageSizeOptions={page.sizeOptions} disabled={status !== "ready"} />}
+      {page && <DataTablePagination table={table} pageSizeOptions={page.sizeOptions} disabled={status !== "ready"} unit={locale === "en" ? " items" : undefined} aria-label={locale === "en" ? "Details pagination" : undefined} labels={locale === "en" ? {
+        pageSize: "Items per page", previous: "Previous", next: "Next", first: "First page", last: "Last page",
+        page: (number) => `Page ${number}`, compactPage: (number, count) => `Page ${number} of ${count}`,
+        range: (from, to, total) => ({ text: total === undefined ? `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} items` : `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} items`, label: total === undefined ? `Items ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")}` : `Items ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}` }),
+      } : undefined} />}
     </div>
   )
 }

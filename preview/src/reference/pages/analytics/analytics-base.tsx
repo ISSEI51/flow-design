@@ -109,7 +109,7 @@ export function AnalyticsGate({
     return (
       <PageLayout width="wide">
         <h1 className="text-page-title">{title}</h1>
-        <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} onRetry={access.reload} data-testid="analytics-access-error" />
+        <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} onRetry={access.reload} retryLabel={locale === "en" ? "Try again" : undefined} data-testid="analytics-access-error" />
       </PageLayout>
     )
   }
@@ -123,6 +123,7 @@ export function AnalyticsGate({
           // 画面の入口の失敗では、ほかの領域も表示していない（領域の失敗の既定の文を使わない）
           description={f.kind === "restricted" ? f.description : locale === "en" ? "Please try again later." : "時間をおいて、もう一度お試しください。"}
           onRetry={f.retry ? base.reload : undefined}
+          retryLabel={locale === "en" ? "Try again" : undefined}
           variant={f.kind === "restricted" ? "warning" : "destructive"}
           data-testid="analytics-base-error"
         />
