@@ -89,10 +89,32 @@ const japaneseInvalidComparison: Record<Extract<ComparisonRange, { status: "inva
 function englishComparisonExplanation(value: string, kind: "reason" | "note"): string {
   if (value.startsWith("今日のデータは集計の途中")) return "Today's data is still being aggregated, so it cannot be fairly compared with the completed comparison period."
   if (value.startsWith("分析の対象の終わりまで集計が済んでいない")) return "The current period has not finished aggregating, so it cannot be fairly compared with the completed comparison period."
+  if (value.startsWith("集計済みの時刻が分析の対象の始まり以前")) return "No elapsed time is available to compare because the data as-of time is at or before the start of the selected period."
   if (value.startsWith("比較期間と分析の対象の日数が異なります")) return "The selected and comparison periods have different lengths."
   if (value.startsWith("途中の期間を、比較期間の全体と比べています")) return "A partial period is being compared with a complete period."
-  if (value.startsWith("曜日をそろえるため")) return "The comparison period is shifted to align weekdays."
-  if (value.startsWith("同じ営業日数")) return "The periods use the same number of business days."
+  const businessShort = value.match(/^比較先の営業日が (\d+) 日しかありません（分析の対象は (\d+) 日）$/)
+  if (businessShort) return `The comparison period has only ${businessShort[1]} business days; the selected period has ${businessShort[2]}.`
+  const businessTruncated = value.match(/^比較先の営業日が (\d+) 日のため、(\d+) 日分と比べます$/)
+  if (businessTruncated) return `The comparison uses ${businessTruncated[2]} business days because only ${businessTruncated[1]} are available in the comparison period.`
+  const businessEqual = value.match(/^同じ営業日数（(\d+) 日）で比べます$/)
+  if (businessEqual) return `Comparing the same ${businessEqual[1]} business days.`
+  const shiftedWeekdays = value.match(/^曜日をそろえるため、(\d+) 日前の期間と比べます$/)
+  if (shiftedWeekdays) return `The comparison period is shifted ${shiftedWeekdays[1]} days earlier to align weekdays.`
+  const elapsedShort = value.match(/^比較先は (\d+) 日間しかありません（分析の対象は (\d+) 日間）$/)
+  if (elapsedShort) return `The comparison period has only ${elapsedShort[1]} days; the selected period has ${elapsedShort[2]}.`
+  const elapsedNote = value.match(/^比較先は (.+) までの (\d+) 日間です（分析の対象は (\d+) 日間）$/)
+  if (elapsedNote) return `The comparison period ends on ${elapsedNote[1]} after ${elapsedNote[2]} days; the selected period has ${elapsedNote[3]} days.`
+  if (value.startsWith("比較先の期間が、同じ経過時間より短くなります")) return "The comparison period is shorter than the elapsed time in the selected period."
+  const missingCalendarDate = value.match(/^(.+) に対応する日がないため、(.+) (?:の時点|まで)と比べます$/)
+  if (missingCalendarDate) return `There is no corresponding date for ${missingCalendarDate[1]}; comparing through ${missingCalendarDate[2]}.`
+  const elapsedTime = value.match(/^(.+) から (.+) まで（(?:同じ経過時間|経過時間 0)）$/)
+  if (elapsedTime) return `Comparison interval: ${elapsedTime[1]} to ${elapsedTime[2]}.`
+  const calendarLength = value.match(/^暦の月の日数が異なります（(\d+) 日間と (\d+) 日間）$/)
+  if (calendarLength) return `The calendar months have different lengths (${calendarLength[1]} and ${calendarLength[2]} days).`
+  const comparedLength = value.match(/^比較期間は (\d+) 日間（分析の対象は (\d+) 日間）$/)
+  if (comparedLength) return `The comparison period has ${comparedLength[1]} days; the selected period has ${comparedLength[2]} days.`
+  const comparedFullLength = value.match(/^比較期間は (\d+) 日間の全体です（分析の対象は (\d+) 日間の途中）$/)
+  if (comparedFullLength) return `The full comparison period has ${comparedFullLength[1]} days; the selected partial period has ${comparedFullLength[2]} days so far.`
   return kind === "reason" ? "The selected periods are not directly comparable." : "The displayed comparison dates reflect the selected method."
 }
 const displayRange = (range: { from: Date; to: Date }, locale: string) =>
