@@ -74,6 +74,7 @@ test("Flow Business keeps its session and route after signing in inside the mana
   await expect(frame.getByRole("heading", { name: "メンバー", level: 1 })).toBeVisible()
   await frame.getByTestId("app-sidebar").getByRole("link", { name: "ロール" }).click()
   await expect(frame.getByRole("heading", { name: "ロール", level: 1 })).toBeVisible()
+  await expect(frame.getByTestId("roles").getByText("ロールを作成・変更・削除", { exact: true })).toBeVisible()
 })
 
 test("Flow Business keeps the signed-in session after the Gallery frame leaves the viewport", async ({ page }) => {
@@ -140,6 +141,8 @@ test("English Flow Business uses the same signed-in dashboard and localized cont
   await expect(frame.getByRole("heading", { name: "Members", level: 1 })).toBeVisible()
   await frame.getByTestId("app-sidebar").getByRole("link", { name: "Roles" }).click()
   await expect(frame.getByRole("heading", { name: "Roles", level: 1 })).toBeVisible()
+  await expect(frame.getByTestId("roles").getByText("Create, edit, and delete roles", { exact: true })).toBeVisible()
+  await expect(frame.getByTestId("roles").getByText("View customers", { exact: true })).toBeVisible()
 })
 
 test("English dashboard explains invalid comparison and date input in English", async ({ page }) => {
