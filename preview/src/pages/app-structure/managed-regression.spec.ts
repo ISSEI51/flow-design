@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test"
 
-type MountWindow = Window & { __mountManagedPreview?: (props: { id: string; locale: "en"; theme: "light" }) => void }
+type MountWindow = Window & { __mountManagedPreview?: (props: { id: string; locale: "ja" | "en"; theme: "light" }) => void }
 
-async function mountManaged(page: Page, id: string) {
+async function mountManaged(page: Page, id: string, locale: "ja" | "en" = "en") {
   await page.goto("tests/preview-harness.html")
   await expect.poll(() => page.evaluate(() => !!(window as MountWindow).__mountManagedPreview)).toBe(true)
-  await page.evaluate((itemId) => (window as MountWindow).__mountManagedPreview?.({ id: itemId, locale: "en", theme: "light" }), id)
+  await page.evaluate(({ itemId, language }) => (window as MountWindow).__mountManagedPreview?.({ id: itemId, locale: language, theme: "light" }), { itemId: id, language: locale })
   const host = page.locator("#managed-preview-test")
   await host.scrollIntoViewIfNeeded()
   await expect(host.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
@@ -40,6 +40,33 @@ test("managed App Shell keeps form permissions, routes, and parent full screen",
   await nested.getByTestId("bottom-nav").getByRole("link", { name: "My account" }).click()
   await expect(nested.getByRole("heading", { level: 1, name: "My account" })).toBeVisible()
   await expect.poll(() => nested.locator("body").evaluate(() => window.location.hash)).toBe("#/shell-examples?type=bottom&page=account")
+})
+
+test("managed Japanese App Shell keeps customer and login form routes", async ({ page }) => {
+  const host = await mountManaged(page, "app-shell", "ja")
+  await expect(host.locator("iframe").first()).toHaveAttribute("sandbox", "allow-scripts allow-forms")
+  const outer = page.frameLocator("#managed-preview-test > .managed-preview iframe")
+  const shell = outer.getByTestId("shell-frame")
+  const nested = shell.frameLocator("iframe")
+  await expect(shell.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts allow-forms")
+  await expect(nested.getByTestId("screen-customers")).toBeVisible()
+  await expect(nested.getByRole("heading", { level: 1, name: "顧客" })).toBeVisible()
+
+  await nested.getByTestId("screen-customers").getByRole("link", { name: "顧客を登録" }).click()
+  await expect(nested.getByTestId("screen-customer-new")).toBeVisible()
+  await nested.getByRole("button", { name: "登録する" }).click()
+  await expect(nested.getByText("会社名を入力してください")).toBeVisible()
+  await nested.locator('input[name="company"]').fill("検証用顧客株式会社")
+  await nested.getByRole("button", { name: "登録する" }).click()
+  await expect(nested.getByTestId("screen-customers")).toBeVisible()
+  await nested.getByTestId("customers-table").getByRole("link").first().click()
+  await expect(nested.getByTestId("screen-customer")).toBeVisible()
+
+  await outer.getByRole("radio", { name: "Minimal Shell" }).check()
+  await expect(nested.getByTestId("screen-login")).toBeVisible()
+  await nested.getByRole("button", { name: "ログイン" }).click()
+  await expect(nested.getByTestId("screen-dashboard")).toBeVisible()
+  await expect(nested.getByRole("heading", { level: 1, name: "ホーム" })).toBeVisible()
 })
 
 test("managed Page Layout keeps its nested route and 390px width", async ({ page }) => {
