@@ -64,12 +64,14 @@ const englishBasis: Record<ComparisonBasis, string> = {
   calendar: "calendar period", "elapsed-days": "same elapsed days", "elapsed-time": "same elapsed time",
   "point-in-time": "same point in time", weekday: "same weekdays", "business-days": "same business days",
 }
-function englishComparisonExplanation(value: string): string {
+function englishComparisonExplanation(value: string, kind: "reason" | "note"): string {
   if (value.startsWith("今日のデータは集計の途中")) return "Today's data is still being aggregated, so it cannot be fairly compared with the completed comparison period."
   if (value.startsWith("分析の対象の終わりまで集計が済んでいない")) return "The current period has not finished aggregating, so it cannot be fairly compared with the completed comparison period."
   if (value.startsWith("比較期間と分析の対象の日数が異なります")) return "The selected and comparison periods have different lengths."
   if (value.startsWith("途中の期間を、比較期間の全体と比べています")) return "A partial period is being compared with a complete period."
-  return "The comparison period was adjusted for the selected comparison method."
+  if (value.startsWith("曜日をそろえるため")) return "The comparison period is shifted to align weekdays."
+  if (value.startsWith("同じ営業日数")) return "The periods use the same number of business days."
+  return kind === "reason" ? "The selected periods are not directly comparable." : "The displayed comparison dates reflect the selected method."
 }
 const displayRange = (range: { from: Date; to: Date }, locale: string) =>
   locale.startsWith("en") ? describeRange(range, locale).replace("〜", " – ") : describeRange(range, locale)
@@ -311,8 +313,8 @@ function ComparisonSelect({
             {displayRange(comparison.range, locale)}
             {/* 期間を指定した比較は、比較の方式でそろえた期間ではないため、方式の名前を示さない（長さが異なる場合は理由を示す） */}
             {comparison.mode !== "custom" && comparison.basis !== "calendar" && (en ? ` (${englishBasis[comparison.basis]})` : `（${comparisonBasisLabels[comparison.basis]}）`)}
-            {!comparison.fair && comparison.reason && <span className="block text-foreground" data-slot="comparison-unfair">{en ? englishComparisonExplanation(comparison.reason) : comparison.reason}</span>}
-            {comparison.note && <span className="block">{en ? englishComparisonExplanation(comparison.note) : comparison.note}</span>}
+            {!comparison.fair && comparison.reason && <span className="block text-foreground" data-slot="comparison-unfair">{en ? englishComparisonExplanation(comparison.reason, "reason") : comparison.reason}</span>}
+            {comparison.note && <span className="block">{en ? englishComparisonExplanation(comparison.note, "note") : comparison.note}</span>}
           </>
         ) : comparison.status === "invalid" ? (
           <span className="text-foreground" data-slot="comparison-unavailable">
