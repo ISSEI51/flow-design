@@ -193,7 +193,7 @@ export function AnalysisScreen({ params }: { params: URLSearchParams }) {
                   value={value(shown?.metrics[m])}
                   format={m === "revenue"
                     ? locale === "en" ? { style: "currency", locale: "en-US", currency: "JPY" } : { style: "currency", unit: "円" }
-                    : { style: "number", locale: locale === "en" ? "en-US" : "ja-JP", unit: locale === "en" ? " customers" : "件" }}
+                    : { style: "number", locale: locale === "en" ? "en-US" : "ja-JP", unit: locale === "en" ? shown?.metrics[m] === 1 ? " customer" : " customers" : "件" }}
                   data-testid={`metric-${m}`}
                   action={
                     shown && (
@@ -227,7 +227,7 @@ export function AnalysisScreen({ params }: { params: URLSearchParams }) {
                         {i18nText(r.region)}
                       </DrillDownLink>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{r.active.toLocaleString(locale === "en" ? "en-US" : "ja-JP")}{locale === "en" ? " customers" : "件"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.active.toLocaleString(locale === "en" ? "en-US" : "ja-JP")}{locale === "en" ? r.active === 1 ? " customer" : " customers" : "件"}</TableCell>
                     <TableCell className="text-right tabular-nums">{i18nText(yen(r.revenue))}</TableCell>
                   </TableRow>
                 ))}
@@ -301,7 +301,7 @@ export function MetricDetailsScreen({ params }: { params: URLSearchParams }) {
             </TableBody>
             <TableFooter>
               <TableRow>
-                <TableCell colSpan={3}>{locale === "en" ? `Total (${list.length.toLocaleString("en-US")} customers)` : `合計（${list.length.toLocaleString("ja-JP")}件）`}</TableCell>
+                <TableCell colSpan={3}>{locale === "en" ? `Total (${list.length.toLocaleString("en-US")} ${list.length === 1 ? "customer" : "customers"})` : `合計（${list.length.toLocaleString("ja-JP")}件）`}</TableCell>
                 <TableCell className="text-right tabular-nums" data-testid="metric-total">
                   {i18nText(total)}
                 </TableCell>

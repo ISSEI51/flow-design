@@ -337,7 +337,7 @@ function CustomerDetail({ customer }: { customer: (typeof customers)[number] }) 
         {i18nText(customer.industry)}{locale === "en" ? " · Owner: " : "・担当"} {i18nText(customer.owner)}
       </p>
       <Tabs defaultValue="overview" className="mt-8">
-        <TabsList aria-label={locale === "en" ? `Information for ${customer.name}` : `${customer.name}の情報`}>
+        <TabsList aria-label={locale === "en" ? `Information for ${i18nText(customer.name)}` : `${customer.name}の情報`}>
           <TabsTrigger value="overview">{i18nText("概要")}</TabsTrigger>
           <TabsTrigger value="contracts">{i18nText("契約")}</TabsTrigger>
           <TabsTrigger value="invoices">{i18nText("請求")}</TabsTrigger>

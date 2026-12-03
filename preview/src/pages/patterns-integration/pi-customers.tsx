@@ -201,7 +201,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
       setLookupNotice(null)
       data.reload()
       if (isBulkFullySucceeded(summary)) {
-        toast({ variant: "success", title: locale === "en" ? `Paused ${fmt(summary.succeeded.length)} customers` : `${fmt(summary.succeeded.length)}件の顧客を停止にしました` })
+        toast({ variant: "success", title: locale === "en" ? `Paused ${fmt(summary.succeeded.length)} ${summary.succeeded.length === 1 ? "customer" : "customers"}` : `${fmt(summary.succeeded.length)}件の顧客を停止にしました` })
         keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
       } else keepFocus(() => resultRef.current)
     },
@@ -503,7 +503,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
               </DataTableSelectionBar>
             ) : (
               <p className="text-ui text-muted-foreground" aria-live="polite" data-testid="customers-count">
-                {total === null ? "" : locale === "en" ? `${fmt(total)} customers` : `${fmt(total)}件`}
+                {total === null ? "" : locale === "en" ? `${fmt(total)} ${total === 1 ? "customer" : "customers"}` : `${fmt(total)}件`}
               </p>
             )}
           </div>
@@ -609,9 +609,9 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
         changedNotice={i18nText("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
         {...{ unknownFallbackMessage: locale === "en" ? "The result could not be confirmed. Check the latest status before trying again." : undefined, changedAcknowledgeLabel: locale === "en" ? "I reviewed the updated details" : undefined, closeLabel: locale === "en" ? "Close" : undefined }}
         progress="external"
-        title={bulkCount === null ? i18nText("検索条件に一致する顧客をすべて停止にしますか？") : locale === "en" ? `Pause ${fmt(bulkCount)} customers?` : `${fmt(bulkCount)}件の顧客を停止にしますか？`}
+        title={bulkCount === null ? i18nText("検索条件に一致する顧客をすべて停止にしますか？") : locale === "en" ? `Pause ${fmt(bulkCount)} ${bulkCount === 1 ? "customer" : "customers"}?` : `${fmt(bulkCount)}件の顧客を停止にしますか？`}
         description={i18nText("停止にした顧客は、月額の売上に含めません。実行の時点で、サーバーが対象と権限を確かめます。")}
-        confirmLabel={bulkCount === null ? i18nText("すべて停止にする") : locale === "en" ? `Pause ${fmt(bulkCount)} customers` : `${fmt(bulkCount)}件を停止にする`}
+        confirmLabel={bulkCount === null ? i18nText("すべて停止にする") : locale === "en" ? `Pause ${fmt(bulkCount)} ${bulkCount === 1 ? "customer" : "customers"}` : `${fmt(bulkCount)}件を停止にする`}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget) : undefined}
         data-testid="pause-confirm"
         finalFocus={() => root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status], [data-slot=bulk-result]") ?? searchRef.current ?? true}

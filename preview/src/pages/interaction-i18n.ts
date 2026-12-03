@@ -1,7 +1,7 @@
 import { useCallback } from "react"
 import { usePreviewLocale } from "../preview-locale"
 import { interactionTranslations } from "./interaction-translations"
-import { interactionOverrides } from "./interaction-overrides"
+import { interactionCompanyBases, interactionOverrides } from "./interaction-overrides"
 import { interactionQuality } from "./interaction-quality"
 import { interactionCommon } from "./interaction-common"
 
@@ -13,6 +13,8 @@ function formatEnglishValue(value: string): string | null {
   if (range) return `${date(range[1], range[2], range[3])}–${date(range[4], range[5], range[6])}`
   const single = value.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日$/)
   if (single) return date(single[1], single[2], single[3])
+  const isoDate = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (isoDate) return date(isoDate[1], isoDate[2], isoDate[3])
   const month = value.match(/^(\d{4})年(\d{1,2})月$/)
   if (month) return new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", timeZone: "UTC" })
     .format(new Date(Date.UTC(Number(month[1]), Number(month[2]) - 1, 1)))
@@ -28,6 +30,15 @@ function formatEnglishValue(value: string): string | null {
   if (noteLimit) return `Enter no more than ${noteLimit[1]} characters in Notes (${noteLimit[2]} entered).`
   const characterLimit = value.match(/^(\d+) 文字以内で入力してください（現在 (\d+) 文字）$/)
   if (characterLimit) return `Enter no more than ${characterLimit[1]} characters (${characterLimit[2]} entered).`
+  // The integration demo builds company names from a fixed mock-data name list.
+  if (value.startsWith("株式会社")) {
+    const baseName = interactionCompanyBases[value.slice("株式会社".length)]
+    if (baseName) return `${baseName} Co., Ltd.`
+  }
+  if (value.endsWith("九州")) {
+    const baseName = interactionCompanyBases[value.slice(0, -"九州".length)]
+    if (baseName) return `${baseName} Kyushu`
+  }
   return null
 }
 

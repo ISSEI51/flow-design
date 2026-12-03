@@ -224,7 +224,7 @@ function EditCompanyDialog() {
         </DialogContent>
       </Dialog>
       <p role="status" data-testid="dialog-dirty-status" className="text-ui text-muted-foreground">
-        {status || (locale === "en" ? `Current company: ${current.name}` : `現在の会社名：${current.name}`)}
+        {status || (locale === "en" ? `Current company: ${i18nText(current.name)}` : `現在の会社名：${current.name}`)}
       </p>
     </div>
   )

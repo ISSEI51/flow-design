@@ -419,7 +419,7 @@ export function CustomerFormPage() {
             {result.map(([k, v]) => (
               <div key={k} className="contents">
                 <dt className="text-muted-foreground">{i18nText(k)}</dt>
-                <dd data-key={k}>{i18nText(v)}</dd>
+                <dd data-key={k}>{v}</dd>
               </div>
             ))}
           </dl>
