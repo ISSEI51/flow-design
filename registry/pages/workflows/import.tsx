@@ -1307,12 +1307,18 @@ function JobResult({
       {active || job.state === "cancelled" ? (
         // 処理中と、キャンセルの完了。終わった状態への変化は、この一覧の読み上げの領域で 1 回だけ伝える
         // （処理中から完了などへ変わった場合は、下の結果の Alert が伝えるため、読み上げを重ねない）
-        <JobStatusList jobs={[{ id: job.id, name: job.name, state }]} label={t("取り込みの状況")} announce={(s) => s === "cancelled" || s === "cancel-requested"}>
+        <JobStatusList
+          jobs={[{ id: job.id, name: job.name, state }]}
+          label={t("取り込みの状況")}
+          announce={(s) => s === "cancelled" || s === "cancel-requested"}
+          {...(locale === "en" ? { locale } : {})}
+        >
           <JobStatusItem
             name={job.name}
             state={state}
             progress={job.progress}
             unit={locale === "en" ? " rows" : t("行")}
+            {...(locale === "en" ? { locale } : {})}
             cancelLabel={t("取り込みをキャンセル")}
             description={job.description}
             onCancel={onCancelJob && !cancelBlocked && !restriction ? () => void requestCancel() : undefined}
