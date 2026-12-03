@@ -1,4 +1,5 @@
 import { useFormsStepperLabels, useFormsText } from "./forms-copy"
+import { FormsCsvOutput, isManagedFormsPreview, useFormsCsvOutput } from "./csv-output"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -68,6 +69,8 @@ let fileSeq = 0
 export function ImportWizard({ idPrefix, onFinished }: { idPrefix: string; onFinished?: () => void }) {
   const tr = useFormsText()
   const locale = usePreviewLocale()
+  const csv = useFormsCsvOutput()
+  const managed = isManagedFormsPreview()
   const stepperLabels = useFormsStepperLabels()
   const localizedSteps = steps.map((step) => ({ ...step, label: tr(step.label) }))
   const localizedFields = useMemo(() => importFields.map((field) => ({ ...field, label: tr(field.label), aliases: [...(field.aliases ?? []), field.label] })), [locale])
@@ -128,6 +131,7 @@ export function ImportWizard({ idPrefix, onFinished }: { idPrefix: string; onFin
 
   // ---------------------------------------------------------------- 1 ファイル
   const choose = (f: File) => {
+    csv.clear()
     setRejection(null)
     // 新しいファイル：前のファイルの解析、対応付け、検証は、キーが変わるため使われない
     setFile({ file: f, key: `${f.name}:${f.size}:${f.lastModified}:${++fileSeq}`, status: "selected", progress: null })
@@ -158,6 +162,7 @@ export function ImportWizard({ idPrefix, onFinished }: { idPrefix: string; onFin
   // ---------------------------------------------------------------- 3 検証
   const validate = async () => {
     if (!sourceKey || !parsed) return
+    csv.clear()
     validateController.current?.abort()
     const controller = new AbortController()
     validateController.current = controller
@@ -260,6 +265,7 @@ export function ImportWizard({ idPrefix, onFinished }: { idPrefix: string; onFin
   }
 
   const restart = () => {
+    csv.clear()
     setFile(null)
     setParsed(null)
     setValidation(null)
@@ -274,12 +280,16 @@ export function ImportWizard({ idPrefix, onFinished }: { idPrefix: string; onFin
   const downloadIssues = () => {
     if (!validationCurrent) return
     const lines = [tr("行,状態,項目,原因,直し方"), ...validationCurrent.issues.map((i) => [i.row, i.state === "error" ? tr("エラー") : tr("確認が必要"), i.field, i.message, i.fix ?? ""].map((v) => escapeCsvCell(v)).join(","))]
-    downloadText(exportFileName({ kind: tr("取り込みの確認"), scope: tr("エラーと要確認"), date: new Date(), extension: "csv" }), lines.join("\r\n"), { bom: true })
+    const name = exportFileName({ kind: tr("取り込みの確認"), scope: tr("エラーと要確認"), date: new Date(), extension: "csv" })
+    const contents = lines.join("\r\n")
+    csv.present(name, contents, () => downloadText(name, contents, { bom: true }))
   }
   const downloadFailed = () => {
     if (!outcome) return
     const lines = [tr("行,原因"), ...outcome.failedRows.map((f) => [f.row, f.reason].map((v) => escapeCsvCell(v)).join(","))]
-    downloadText(exportFileName({ kind: tr("取り込みの失敗"), date: new Date(), extension: "csv" }), lines.join("\r\n"), { bom: true })
+    const name = exportFileName({ kind: tr("取り込みの失敗"), date: new Date(), extension: "csv" })
+    const contents = lines.join("\r\n")
+    csv.present(name, contents, () => downloadText(name, contents, { bom: true }))
   }
 
   const visibleIssues = validationCurrent ? validationCurrent.issues.filter((i) => filter === "all" || i.state === filter) : []
@@ -326,8 +336,12 @@ export function ImportWizard({ idPrefix, onFinished }: { idPrefix: string; onFin
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => downloadText(tr("顧客の取り込み_テンプレート.csv"), `${localizedFields.map((f) => f.label).join(",")}\r\n`, { bom: true })}
-            >{tr("テンプレートをダウンロード")}</Button>
+              onClick={() => {
+                const name = tr("顧客の取り込み_テンプレート.csv")
+                const contents = `${localizedFields.map((f) => f.label).join(",")}\r\n`
+                csv.present(name, contents, () => downloadText(name, contents, { bom: true }))
+              }}
+            >{managed ? tr("テンプレートの CSV を表示") : tr("テンプレートをダウンロード")}</Button>
             <Button
               variant="ghost"
               size="sm"
@@ -406,11 +420,11 @@ export function ImportWizard({ idPrefix, onFinished }: { idPrefix: string; onFin
                   <ImportIssueTable issues={visibleIssues.slice(0, PREVIEW)} caption={tr("確認が必要な行とエラーの行")} locale={locale} />
                   <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-issue-range`}>
                     {visibleIssues.length > PREVIEW
-                      ? locale === "en" ? `Showing the first ${PREVIEW} of ${fmt(visibleIssues.length)} issues. Download the file for all issues.` : `先頭の ${PREVIEW} 件を表示しています（全 ${fmt(visibleIssues.length)} 件）。すべてはファイルでダウンロードできます。`
+                      ? locale === "en" ? `Showing the first ${PREVIEW} of ${fmt(visibleIssues.length)} issues. ${managed ? "Show the CSV to see all issues." : "Download the file for all issues."}` : `先頭の ${PREVIEW} 件を表示しています（全 ${fmt(visibleIssues.length)} 件）。${managed ? "すべては CSV のテキストで表示できます。" : "すべてはファイルでダウンロードできます。"}`
                       : locale === "en" ? `Showing all ${fmt(visibleIssues.length)} issues.` : `${fmt(visibleIssues.length)} 件をすべて表示しています。`}
                   </p>
                   <div>
-                    <Button variant="secondary" size="sm" onClick={downloadIssues}>{tr("エラーと要確認の行をダウンロード")}</Button>
+                    <Button variant="secondary" size="sm" onClick={downloadIssues}>{managed ? tr("エラーと要確認の行を CSV で表示") : tr("エラーと要確認の行をダウンロード")}</Button>
                   </div>
                 </>
               ) : (
@@ -512,9 +526,10 @@ export function ImportWizard({ idPrefix, onFinished }: { idPrefix: string; onFin
             integrity={outcome.integrity}
             retrying={retrying || checkingStatus}
             onRetryFailed={outcome.result.failed > 0 ? () => void retryFailed() : undefined}
-            onDownloadFailed={outcome.result.failed > 0 ? downloadFailed : undefined}
+            onDownloadFailed={outcome.result.failed > 0 && !managed ? downloadFailed : undefined}
             onCheckStatus={() => void checkStatus()}
           />
+          {outcome.result.failed > 0 && managed && <Button variant="secondary" size="sm" onClick={downloadFailed}>{tr("失敗した行を CSV で表示")}</Button>}
           {statusError && (
             <p className="text-ui text-destructive" role="alert" data-testid={`${idPrefix}-status-error`}>{tr("状態を確認できませんでした。時間をおいて、もう一度確認してください。")}</p>
           )}
@@ -543,6 +558,7 @@ export function ImportWizard({ idPrefix, onFinished }: { idPrefix: string; onFin
         </div>
       )}
 
+      <FormsCsvOutput output={csv.output} />
       {current !== "result" && (
         <FormActions
           notice={

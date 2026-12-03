@@ -1,5 +1,5 @@
 import { formsText, useFormsConfirmationLabels } from "./forms-copy"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -11,6 +11,7 @@ import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { defaultExportScope, escapeCsvCell, exportFileName, exportScopeLabel, type ExportOrigin, type ExportScope } from "@/patterns/export"
 
 import { downloadText } from "./import-wizard"
+import { FormsCsvOutput, isManagedFormsPreview, useFormsCsvOutput } from "./csv-output"
 
 // エクスポートの設定（製品側のコードの例）。
 // - 対象の範囲は、操作を始めた場所で初期値を決める（一括操作のバーは選んだ行、表の右上は検索結果のすべて）。
@@ -57,6 +58,8 @@ export function ExportDialog({
 }) {
   const locale = localeOverride ?? "ja"
   const tr = (japanese: string) => formsText(locale, japanese)
+  const csv = useFormsCsvOutput()
+  const managed = isManagedFormsPreview()
   const dialogLabels = useFormsConfirmationLabels(locale)
   // 選んだ行がない場合は「選んだ行」を、ページに分けていない一覧（page が undefined）では「表示中のページ」を、選択肢にしない
   const scopes = (["selected", "page", "results", "all"] as ExportScope[]).filter(
@@ -76,6 +79,7 @@ export function ExportDialog({
       setScope(defaultExportScope(origin, { selectedCount: counts.selected ?? 0 }))
       setSelected(new Set(columns.filter((c) => c.visible).map((c) => c.id)))
       setError(null)
+      csv.clear()
     }
   }
 
@@ -85,6 +89,13 @@ export function ExportDialog({
   const sensitive = chosen.filter((c) => c.sensitive)
   const noSelection = scope === "selected" && (counts.selected ?? 0) === 0
   const [confirmSensitive, setConfirmSensitive] = useState(false)
+  const outputTarget = JSON.stringify([scope, targetOf?.(scope) ?? null, chosen.map((c) => c.id), format])
+  const previousOutputTarget = useRef(outputTarget)
+  useEffect(() => {
+    if (previousOutputTarget.current === outputTarget) return
+    previousOutputTarget.current = outputTarget
+    csv.clear()
+  }, [outputTarget])
 
   const request = () => {
     if (pending || chosen.length === 0 || noSelection) return
@@ -103,8 +114,8 @@ export function ExportDialog({
       const mode = format === "excel" ? "spreadsheet" : "raw"
       const cell = (v: unknown) => escapeCsvCell(v, { mode })
       const lines = [chosen.map((c) => cell(tr(c.label))).join(","), ...rows.map((r) => chosen.map((c) => cell(r[c.id])).join(","))]
-      downloadText(fileName, lines.join("\r\n"), { bom: format === "excel" })
-      onOpenChange(false)
+      const contents = lines.join("\r\n")
+      if (!csv.present(fileName, contents, () => downloadText(fileName, contents, { bom: format === "excel" }))) onOpenChange(false)
     } catch {
       setError(tr("データを取得できませんでした。時間をおいて、もう一度ダウンロードしてください。"))
     } finally {
@@ -131,7 +142,7 @@ export function ExportDialog({
           <FieldGroup className="gap-6">
             <Field>
               <FieldLabel>{tr("対象")}</FieldLabel>
-              <Select items={scopeItems} value={scope} onValueChange={(v) => setScope(v as ExportScope)}>
+              <Select items={scopeItems} value={scope} onValueChange={(v) => { csv.clear(); setScope(v as ExportScope) }}>
                 <SelectTrigger data-testid="export-scope">
                   <SelectValue />
                 </SelectTrigger>
@@ -153,14 +164,15 @@ export function ExportDialog({
                   <FieldItem key={c.id}>
                     <Checkbox
                       checked={selected.has(c.id)}
-                      onCheckedChange={(on) =>
+                      onCheckedChange={(on) => {
+                        csv.clear()
                         setSelected((prev) => {
                           const next = new Set(prev)
                           if (on) next.add(c.id)
                           else next.delete(c.id)
                           return next
                         })
-                      }
+                      }}
                     />
                     <FieldLabel>{tr(c.label)}</FieldLabel>
                   </FieldItem>
@@ -171,7 +183,7 @@ export function ExportDialog({
             </Field>
             <Field>
               <FieldLabel>{tr("形式")}</FieldLabel>
-              <Select items={formats} value={format} onValueChange={(v) => setFormat(v as "utf8" | "excel")}>
+              <Select items={formats} value={format} onValueChange={(v) => { csv.clear(); setFormat(v as "utf8" | "excel") }}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -202,18 +214,19 @@ export function ExportDialog({
               </Alert>
             )}
           </FieldGroup>
+          <FormsCsvOutput output={csv.output} />
         </DialogBody>
         <DialogFooter>
           <Button variant="secondary" disabled={pending} onClick={() => onOpenChange(false)}>{tr("キャンセル")}</Button>
-          <Button loading={pending} disabled={chosen.length === 0 || noSelection} onClick={request} data-testid="export-run">{tr("ダウンロード")}</Button>
+          <Button loading={pending} disabled={chosen.length === 0 || noSelection} onClick={request} data-testid="export-run">{managed ? tr("CSV を表示") : tr("ダウンロード")}</Button>
         </DialogFooter>
         <ConfirmActionDialog
           {...dialogLabels}
           open={confirmSensitive}
           onOpenChange={setConfirmSensitive}
-          title={locale === "en" ? `Download ${scopeLabel(scope, counts[scope] ?? null, locale)} with personal information?` : `個人情報を含む${exportScopeLabel(scope, counts[scope] ?? null)}をダウンロードしますか？`}
-          description={locale === "en" ? `Includes ${sensitive.map((c) => tr(c.label)).join(", ")}. Handle the downloaded file according to your organization's policies.` : `${sensitive.map((c) => `「${c.label}」`).join("")}を含みます。ダウンロードしたファイルは、社内の規程に従って管理してください。`}
-          confirmLabel={tr("ダウンロード")}
+          title={managed ? locale === "en" ? `Show ${scopeLabel(scope, counts[scope] ?? null, locale)} with personal information as CSV?` : `個人情報を含む${exportScopeLabel(scope, counts[scope] ?? null)}を CSV で表示しますか？` : locale === "en" ? `Download ${scopeLabel(scope, counts[scope] ?? null, locale)} with personal information?` : `個人情報を含む${exportScopeLabel(scope, counts[scope] ?? null)}をダウンロードしますか？`}
+          description={locale === "en" ? `Includes ${sensitive.map((c) => tr(c.label)).join(", ")}. ${managed ? "Handle the copied data" : "Handle the downloaded file"} according to your organization's policies.` : `${sensitive.map((c) => `「${c.label}」`).join("")}を含みます。${managed ? "コピーしたデータ" : "ダウンロードしたファイル"}は、社内の規程に従って管理してください。`}
+          confirmLabel={managed ? tr("CSV を表示") : tr("ダウンロード")}
           targetKey={JSON.stringify([scope, targetOf?.(scope) ?? null, chosen.map((c) => c.id)])}
           data-testid="export-sensitive-confirm"
           onConfirm={() => run()}

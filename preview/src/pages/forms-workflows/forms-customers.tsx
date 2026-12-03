@@ -1,3 +1,4 @@
+import { useFormsText } from "./forms-copy"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createColumnHelper, useTable } from "@tanstack/react-table"
 import { ChevronDown, Ellipsis } from "lucide-react"
@@ -42,6 +43,9 @@ import {
   type Customer,
 } from "../../data/forms-workflows/server"
 import { ExportDialog, type ExportColumn } from "./export-dialog"
+import { FormsCsvOutput, isManagedFormsPreview, useFormsCsvOutput } from "./csv-output"
+import { useFormsConfirmationLabels } from "./forms-copy"
+import { usePreviewLocale } from "../../preview-locale"
 import { formsHref } from "./forms-router"
 import { downloadText } from "./import-wizard"
 import type { Nav } from "./forms-screens"
@@ -98,8 +102,7 @@ const exportColumns: ExportColumn[] = [
   { id: "phone", label: "電話番号", visible: false, sensitive: true },
   { id: "address", label: "住所", visible: false, sensitive: true },
 ]
-const rowFor = (c: Customer) => ({ code: c.code, name: customerName(c), email: c.email, plan: planLabel(c.plan), phone: c.phone, address: c.address })
-const fmt = (n: number) => n.toLocaleString("ja-JP")
+const rowFor = (c: Customer, tr: (text: string) => string) => ({ code: c.code, name: customerName(c), email: c.email, plan: tr(planLabel(c.plan)), phone: c.phone, address: c.address })
 
 declare global {
   interface Window {
@@ -110,6 +113,12 @@ declare global {
 }
 
 export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; restore: boolean }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
+  const managed = isManagedFormsPreview()
+  const csv = useFormsCsvOutput()
+  const confirmLabels = useFormsConfirmationLabels()
+  const fmt = (n: number) => n.toLocaleString(locale === "en" ? "en-US" : "ja-JP")
   const { toast } = useToast()
   const undo = useUndoableAction({ scopeKey: ws })
   const { mainRef } = useAppShell()
@@ -138,7 +147,7 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
     initialData: initial?.page ?? undefined,
     // 要求の宛先は、取得を始めた時点のワークスペース（描画の後に変わっても、別のワークスペースの結果を混ぜない）
     fetcher: (query, { signal }) => {
-      if (formsServer.listMode === "fail") return Promise.reject(new Error("一覧を取得できませんでした"))
+      if (formsServer.listMode === "fail") return Promise.reject(new Error(tr("一覧を取得できませんでした")))
       return fetchCustomerPage(ws, { search: query.search, pageIndex: query.pagination.pageIndex, pageSize: query.pagination.pageSize }, { signal })
     },
   })
@@ -156,18 +165,18 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
     run: async (target) => {
       // 全件の選択は、実行の時点の条件でサーバーが対象を確定する（確定した件数を返す）
       const scope = target.scope ?? ws
-      if (target.kind === "ids") return deleteCustomers(target.ids, scope)
+      if (target.kind === "ids") return (await deleteCustomers(target.ids, scope)).map((item) => ({ ...item, ...(item.outcome === "failed" && { message: tr(item.message) }) }))
       const ids = listCustomers(false, scope)
         .filter((c) => !target.query.search || `${c.code} ${customerName(c)} ${c.email}`.includes(target.query.search))
         .map((c) => c.id)
         .filter((id) => !target.excludedIds.includes(id))
-      if (!ids.length) throw new BulkRequestError("削除する顧客がありません", "failed")
-      return { items: await deleteCustomers(ids, scope), confirmedCount: ids.length }
+      if (!ids.length) throw new BulkRequestError(tr("削除する顧客がありません"), "failed")
+      return { items: (await deleteCustomers(ids, scope)).map((item) => ({ ...item, ...(item.outcome === "failed" && { message: tr(item.message) }) })), confirmedCount: ids.length }
     },
     onSettled: (summary) => {
       selection.settle(summary)
       data.reload()
-      if (isBulkFullySucceeded(summary)) toast({ variant: "success", title: `${fmt(summary.succeeded.length)}件の顧客を削除しました` })
+      if (isBulkFullySucceeded(summary)) toast({ variant: "success", title: locale === "en" ? `Deleted ${fmt(summary.succeeded.length)} customers` : `${fmt(summary.succeeded.length)}件の顧客を削除しました` })
     },
   })
 
@@ -228,9 +237,10 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
           await restoreCustomer(r.id, r.ws)
           data.reload()
         },
-        title: `${customerName(c)}をアーカイブしました`,
-        undoneTitle: `${customerName(c)}を元に戻しました`,
-        expiredDescription: "アーカイブ済みの顧客の一覧から戻せます",
+        title: locale === "en" ? `Archived ${customerName(c)}` : `${customerName(c)}をアーカイブしました`,
+        undoneTitle: locale === "en" ? `Restored ${customerName(c)}` : `${customerName(c)}を元に戻しました`,
+        expiredDescription: tr("アーカイブ済みの顧客の一覧から戻せます"),
+        ...(locale === "en" && { undoLabel: "Undo", retryUndoLabel: "Try restoring again", failedTitle: "Could not archive the customer", unknownTitle: "Could not confirm whether the customer was archived", undoFailedTitle: "Could not restore the customer", undoUnknownTitle: "Could not confirm whether the customer was restored", expiredTitle: "The undo period ended", staleTitle: "The workspace changed; this customer cannot be restored here" }),
       })
       .then(() => data.reload())
 
@@ -241,8 +251,10 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
   // 対象と形式が明確で、個人情報を含まない出力は、確認を挟まずにダウンロードする
   const downloadDirect = () => {
     const visible = exportColumns.filter((c) => c.visible)
-    const lines = [visible.map((c) => escapeCsvCell(c.label)).join(","), ...searchRows().map((c) => visible.map((col) => escapeCsvCell(rowFor(c)[col.id as keyof ReturnType<typeof rowFor>])).join(","))]
-    downloadText(exportFileName({ kind: "顧客", scope: "検索結果", date: new Date(), extension: "csv" }), lines.join("\r\n"), { bom: true })
+    const lines = [visible.map((c) => escapeCsvCell(tr(c.label))).join(","), ...searchRows().map((c) => visible.map((col) => escapeCsvCell(rowFor(c, tr)[col.id as keyof ReturnType<typeof rowFor>])).join(","))]
+    const name = exportFileName({ kind: locale === "en" ? "customers" : tr("顧客"), scope: tr("検索結果"), date: new Date(), extension: "csv" })
+    const contents = lines.join("\r\n")
+    csv.present(name, contents, () => downloadText(name, contents, { bom: true }))
   }
   const selectedIds = selection.mode === "ids" ? Object.keys(selection.rowSelection) : []
 
@@ -252,18 +264,18 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
       helper.columns([
       helper.display({
         id: "select",
-        header: ({ table }) => <DataTablePageCheckbox table={table} />,
-        cell: ({ row }) => <DataTableRowCheckbox row={row} label={`${customerName(row.original)}を選択`} />,
+        header: ({ table }) => <DataTablePageCheckbox table={table} label={tr("このページの行をすべて選択")} />,
+        cell: ({ row }) => <DataTableRowCheckbox row={row} label={locale === "en" ? `Select ${customerName(row.original)}` : `${customerName(row.original)}を選択`} />,
         size: 48,
         enableSorting: false,
         enableHiding: false,
         enableResizing: false,
       }),
-      helper.accessor("code", { header: "顧客コード", meta: { label: "顧客コード", cellClassName: "tabular-nums whitespace-nowrap" }, size: 120, enableSorting: false }),
+      helper.accessor("code", { header: tr("顧客コード"), meta: { label: tr("顧客コード"), cellClassName: "tabular-nums whitespace-nowrap" }, size: 120, enableSorting: false }),
       helper.display({
         id: "name",
-        header: "名前",
-        meta: { label: "名前" },
+        header: tr("名前"),
+        meta: { label: tr("名前") },
         size: 220,
         cell: ({ row }) => (
           <a
@@ -281,33 +293,31 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
           </a>
         ),
       }),
-      helper.accessor("email", { header: "メールアドレス", meta: { label: "メールアドレス" }, size: 220, enableSorting: false }),
-      helper.accessor((r) => planLabel(r.plan), { id: "plan", header: "プラン", meta: { label: "プラン" }, size: 200, enableSorting: false }),
+      helper.accessor("email", { header: tr("メールアドレス"), meta: { label: tr("メールアドレス") }, size: 220, enableSorting: false }),
+      helper.accessor((r) => tr(planLabel(r.plan)), { id: "plan", header: tr("プラン"), meta: { label: tr("プラン") }, size: 200, enableSorting: false }),
       helper.display({
         id: "actions",
-        header: () => <span className="sr-only">操作</span>,
+        header: () => <span className="sr-only">{tr("操作")}</span>,
         size: 64,
         cell: ({ row }) => (
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="ghost" size="icon-sm" aria-label={`${customerName(row.original)}の操作`} disabled={locked} data-testid={`row-actions-${row.original.id}`} />}
+              render={<Button variant="ghost" size="icon-sm" aria-label={locale === "en" ? `Actions for ${customerName(row.original)}` : `${customerName(row.original)}の操作`} disabled={locked} data-testid={`row-actions-${row.original.id}`} />}
             >
               <Ellipsis />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => openEdit(row.original)}>編集</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => archive(row.original)}>アーカイブ</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => openEdit(row.original)}>{tr("編集")}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => archive(row.original)}>{tr("アーカイブ")}</DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onClick={() => setConfirm({ kind: "one", id: row.original.id, name: customerName(row.original) })}>
-                削除
-              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onClick={() => setConfirm({ kind: "one", id: row.original.id, name: customerName(row.original) })}>{tr("削除")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ),
       }),
       ]),
     // nav と ws と locked の変化で作り直す
-    [nav, ws, locked]
+    [nav, ws, locked, locale]
   )
   const table = useTable({
     ...dataTableDefaults,
@@ -330,15 +340,11 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
     <PageLayout width="full" data-testid="forms-customers">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>顧客</PageHeaderTitle>
+          <PageHeaderTitle>{locale === "en" ? "Customers" : tr("顧客")}</PageHeaderTitle>
         </PageHeaderContent>
         <PageHeaderActions>
-          <a {...nav.linkProps(formsHref("import", { ws }))} className="inline-flex min-h-control items-center rounded-lg px-5 text-ui font-medium outline-none hover:bg-accent focus-visible:focus-ring">
-            CSV から取り込む
-          </a>
-          <Button onClick={() => nav.navigate(formsHref("customer-new", { ws }))} data-testid="customers-new">
-            顧客を登録
-          </Button>
+          <a {...nav.linkProps(formsHref("import", { ws }))} className="inline-flex min-h-control items-center rounded-lg px-5 text-ui font-medium outline-none hover:bg-accent focus-visible:focus-ring">{tr("CSV から取り込む")}</a>
+          <Button onClick={() => nav.navigate(formsHref("customer-new", { ws }))} data-testid="customers-new">{tr("顧客を登録")}</Button>
         </PageHeaderActions>
       </PageHeader>
 
@@ -346,34 +352,40 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
         <div className="flex flex-wrap items-center justify-between gap-3">
           <DataTableSearch
             className="sm:max-w-80"
-            placeholder="コード、名前、メールアドレスで検索"
+            placeholder={tr("コード、名前、メールアドレスで検索")}
             value={browse.searchInput}
             onValueChange={browse.setSearchInput}
             data-testid="customers-search"
           />
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="secondary" disabled={locked} data-testid="customers-export" />}>
-              エクスポート
-              <ChevronDown />
+            <DropdownMenuTrigger render={<Button variant="secondary" disabled={locked} data-testid="customers-export" />}>{tr("エクスポート")}<ChevronDown />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={downloadDirect} data-testid="customers-export-direct">
-                {total === null ? "検索結果を CSV でダウンロード" : `検索結果の ${fmt(total)}件を CSV でダウンロード`}
+                {managed ? locale === "en" ? `Show ${total === null ? "search results" : `${fmt(total)} results`} as CSV` : `検索結果${total === null ? "" : `の ${fmt(total)}件`}を CSV で表示` : total === null ? tr("検索結果を CSV でダウンロード") : locale === "en" ? `Download ${fmt(total)} search results as CSV` : `検索結果の ${fmt(total)}件を CSV でダウンロード`}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setExportOrigin("table")}>項目を選んでエクスポート…</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setExportOrigin("table")}>{tr("項目を選んでエクスポート…")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
 
         {action.summary && !isBulkFullySucceeded(action.summary) && (
-          <BulkResultAlert summary={action.summary} getItemLabel={nameOf} onCheckLatest={data.reload} onDismiss={action.dismiss} />
+          <BulkResultAlert summary={action.summary} getItemLabel={nameOf} onCheckLatest={data.reload} onDismiss={action.dismiss} locale={locale} />
         )}
 
         <div className="flex min-h-12 items-center" data-testid="customers-bar">
           {selection.hasSelection ? (
             <DataTableSelectionBar
+              labels={locale === "en" ? {
+                region: "Selected row actions",
+                selectedCount: (count) => `${fmt(count)} rows selected`,
+                hiddenCount: (count) => ` (including ${fmt(count)} hidden rows)`,
+                allSelected: (matching, excluded) => matching === undefined ? `All matching rows selected${excluded ? ` except ${fmt(excluded)}` : ""}` : `${fmt(Math.max(0, matching - excluded))} of ${fmt(matching)} matching rows selected`,
+                selectAll: (matching) => matching === undefined ? "Select all matching rows" : `Select all ${fmt(matching)} matching rows`,
+                clearSelection: "Clear selection",
+              } : undefined}
               disabled={locked}
-              disabledReason={data.refreshFailed ? "再試行するまで操作できません" : undefined}
+              disabledReason={data.refreshFailed ? tr("再試行するまで操作できません") : undefined}
               selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
               hiddenCount={selection.hiddenCount ?? 0}
               onClearSelection={selection.clear}
@@ -386,21 +398,17 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
               }}
             >
               {running ? (
-                <BulkRunStatus action="削除" count={bulkCount} progress={action.progress} />
+                <BulkRunStatus action={tr("削除")} count={bulkCount} progress={action.progress} locale={locale} />
               ) : (
                 <>
-                  <Button size="sm" variant="secondary" disabled={locked || selection.mode !== "ids"} onClick={() => setExportOrigin("selection-bar")} data-testid="customers-export-selected">
-                    エクスポート
-                  </Button>
-                  <Button size="sm" variant="secondary" className="text-destructive" disabled={locked} onClick={() => setConfirm({ kind: "bulk" })} data-testid="customers-delete-selected">
-                    削除
-                  </Button>
+                  <Button size="sm" variant="secondary" disabled={locked || selection.mode !== "ids"} onClick={() => setExportOrigin("selection-bar")} data-testid="customers-export-selected">{tr("エクスポート")}</Button>
+                  <Button size="sm" variant="secondary" className="text-destructive" disabled={locked} onClick={() => setConfirm({ kind: "bulk" })} data-testid="customers-delete-selected">{tr("削除")}</Button>
                 </>
               )}
             </DataTableSelectionBar>
           ) : (
             <p className="text-ui text-muted-foreground" aria-live="polite">
-              {total === null ? "" : `${fmt(total)}件`}
+              {total === null ? "" : locale === "en" ? `${fmt(total)} customers` : `${fmt(total)}件`}
             </p>
           )}
         </div>
@@ -408,58 +416,69 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
         <TableScrollArea>
           <DataTable
             table={table}
+            announcementLabels={locale === "en" ? {
+              loading: "Loading customers",
+              refreshing: "Refreshing customers",
+              sortCleared: "Sorting cleared",
+              sorted: (column, direction) => `Sorted by ${column}, ${direction === "asc" ? "ascending" : "descending"}`,
+              resize: (column) => `${column} column width`,
+            } : undefined}
             layout="fixed"
             status={data.status === "idle" ? "loading" : data.status}
             locked={locked}
             filtered={browse.isFiltered}
-            caption="顧客の一覧"
+            caption={tr("顧客の一覧")}
+            empty={<DataTableMessage title={locale === "en" ? "No customers yet" : "顧客がありません"} />}
+            noResults={<DataTableMessage title={locale === "en" ? "No customers match your search" : "条件に一致する顧客がありません"} />}
             loadingRowCount={q.pagination.pageSize}
             error={
               <DataTableMessage
                 status="error"
-                title="顧客の一覧を取得できませんでした"
-                description="時間をおいて、もう一度お試しください。"
+                title={tr("顧客の一覧を取得できませんでした")}
+                description={tr("時間をおいて、もう一度お試しください。")}
                 action={
-                  <Button variant="outline" size="sm" onClick={data.reload}>
-                    再試行
-                  </Button>
+                  <Button variant="outline" size="sm" onClick={data.reload}>{tr("再試行")}</Button>
                 }
               />
             }
           />
         </TableScrollArea>
-        <DataTablePagination table={table} pageSizeOptions={[5, 20]} disabled={locked} />
+        <DataTablePagination table={table} pageSizeOptions={[5, 20]} disabled={locked} aria-label={locale === "en" ? "Customer pages" : "顧客のページ送り"} labels={locale === "en" ? {
+          pageSize: "Rows per page", previous: "Previous", next: "Next", first: "First page", last: "Last page",
+          page: (page) => `Page ${page}`,
+          compactPage: (page, count) => `Page ${page} of ${count}`,
+          range: (from, to, total) => ({ text: total === undefined ? `${fmt(from)}–${fmt(to)} rows` : `${fmt(from)}–${fmt(to)} of ${fmt(total)} rows`, label: total === undefined ? `Rows ${fmt(from)} through ${fmt(to)}` : `Rows ${fmt(from)} through ${fmt(to)} of ${fmt(total)}` }),
+          shownCount: (count) => `${fmt(count)} rows`,
+        } : undefined} />
         {data.refreshFailed && (
-          <p role="alert" className="text-ui text-destructive">
-            一覧を最新にできませんでした。再試行するまで、変更の操作はできません。
-            <Button variant="link" className="ml-2 h-auto min-h-0 p-0" onClick={data.reload}>
-              再試行
-            </Button>
+          <p role="alert" className="text-ui text-destructive">{tr("一覧を最新にできませんでした。再試行するまで、変更の操作はできません。")}<Button variant="link" className="ml-2 h-auto min-h-0 p-0" onClick={data.reload}>{tr("再試行")}</Button>
           </p>
         )}
         <a {...nav.linkProps(formsHref("archived", { ws }))} className="inline-flex min-h-10 w-fit items-center text-ui underline underline-offset-4 outline-none focus-visible:focus-ring">
-          アーカイブ済みの顧客（{listCustomers(true, ws).length}件）
+          {locale === "en" ? `Archived customers (${fmt(listCustomers(true, ws).length)})` : `アーカイブ済みの顧客（${listCustomers(true, ws).length}件）`}
         </a>
+        <FormsCsvOutput output={csv.output} />
       </div>
 
       <ConfirmActionDialog
+        {...confirmLabels}
         open={confirm?.kind === "bulk"}
         onOpenChange={(o) => !o && setConfirm(null)}
         variant="destructive"
         progress="external"
-        title={bulkCount === null ? "検索条件に一致する顧客をすべて削除しますか？" : `${fmt(bulkCount)}件の顧客を削除しますか？`}
-        description="削除した顧客は元に戻せません。契約と請求の履歴も表示できなくなります。実行の時点で、サーバーが対象と権限を確かめます。"
-        confirmLabel={bulkCount === null ? "すべて削除" : `${fmt(bulkCount)}件を削除`}
+        title={bulkCount === null ? tr("検索条件に一致する顧客をすべて削除しますか？") : locale === "en" ? `Delete ${fmt(bulkCount)} customers?` : `${fmt(bulkCount)}件の顧客を削除しますか？`}
+        description={tr("削除した顧客は元に戻せません。契約と請求の履歴も表示できなくなります。実行の時点で、サーバーが対象と権限を確かめます。")}
+        confirmLabel={bulkCount === null ? tr("すべて削除") : locale === "en" ? `Delete ${fmt(bulkCount)} customers` : `${fmt(bulkCount)}件を削除`}
         targetKey={bulkKey}
         data-testid="customers-delete-dialog"
         onConfirm={({ targetKey }) => {
           // 確かめた対象（確認の表示と同じ選択）で実行する。実行の時点の対象が、確かめた対象と異なる場合は実行しない
           const target = selection.snapshot()
           if (keyOfTarget(target) !== targetKey) {
-            toast({ title: "削除を実行していません", description: "選択が変わりました。選択を確かめてから、もう一度実行してください。" })
+            toast({ title: tr("削除を実行していません"), description: tr("選択が変わりました。選択を確かめてから、もう一度実行してください。") })
             return
           }
-          void action.start("削除", target, { kind: "delete" })
+          void action.start(tr("削除"), target, { kind: "delete" })
         }}
       >
         {bulkTarget?.kind === "ids" && (
@@ -467,34 +486,36 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
             {bulkTarget.ids.slice(0, 3).map((id) => (
               <li key={id}>{nameOf(id)}</li>
             ))}
-            {bulkTarget.ids.length > 3 && <li className="text-muted-foreground">ほか {fmt(bulkTarget.ids.length - 3)}件</li>}
+            {bulkTarget.ids.length > 3 && <li className="text-muted-foreground">{locale === "en" ? `${fmt(bulkTarget.ids.length - 3)} more` : `ほか ${fmt(bulkTarget.ids.length - 3)}件`}</li>}
           </ul>
         )}
       </ConfirmActionDialog>
 
       <ConfirmActionDialog
+        {...confirmLabels}
         open={confirm?.kind === "one"}
         onOpenChange={(o) => !o && setConfirm(null)}
         variant="destructive"
-        title={confirm?.kind === "one" ? `「${confirm.name}」を削除しますか？` : ""}
-        description="削除した顧客は元に戻せません。契約と請求の履歴も表示できなくなります。"
-        confirmLabel="顧客を削除"
+        title={confirm?.kind === "one" ? locale === "en" ? `Delete ${confirm.name}?` : `「${confirm.name}」を削除しますか？` : ""}
+        description={tr("削除した顧客は元に戻せません。契約と請求の履歴も表示できなくなります。")}
+        confirmLabel={tr("顧客を削除")}
         targetKey={confirm?.kind === "one" ? confirm.id : undefined}
         data-testid="customers-delete-one"
         onConfirm={async ({ targetKey }) => {
           // 確かめた対象（表示していた ID）とワークスペースで実行する
           await deleteCustomer(targetKey!, ws)
           data.reload()
-          toast({ variant: "success", title: "顧客を削除しました" })
+          toast({ variant: "success", title: tr("顧客を削除しました") })
         }}
       />
 
       {exportOrigin && (
         <ExportDialog
+          locale={locale}
           open
           onOpenChange={(o) => !o && setExportOrigin(null)}
           origin={exportOrigin}
-          kind="顧客"
+          kind={locale === "en" ? "Customers" : tr("顧客")}
           columns={exportColumns}
           counts={{ selected: selectedIds.length, page: rows.length, results: total, all: listCustomers(false, ws).length + listCustomers(true, ws).length }}
           // 個人情報の確認の対象に、範囲の中身を含める（選んだ行の ID、検索の条件、表示中のページの ID）
@@ -511,11 +532,11 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
             if (scope === "selected") {
               // 実行の時点の選択で出す。選択がなくなった場合に、検索結果へ広げない
               const ids = selection.mode === "ids" ? Object.keys(selection.rowSelection) : []
-              return listCustomers(false, ws).filter((c) => ids.includes(c.id)).map(rowFor)
+              return listCustomers(false, ws).filter((c) => ids.includes(c.id)).map((c) => rowFor(c, tr))
             }
-            if (scope === "page") return rows.map(rowFor)
-            if (scope === "all") return [...listCustomers(false, ws), ...listCustomers(true, ws)].map(rowFor)
-            return searchRows().map(rowFor)
+            if (scope === "page") return rows.map((c) => rowFor(c, tr))
+            if (scope === "all") return [...listCustomers(false, ws), ...listCustomers(true, ws)].map((c) => rowFor(c, tr))
+            return searchRows().map((c) => rowFor(c, tr))
           }}
         />
       )}

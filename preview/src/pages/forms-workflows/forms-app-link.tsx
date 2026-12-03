@@ -35,8 +35,8 @@ export function FormsAppLink({ href, children }: { href: string; children: React
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((value) => !value)} className="min-h-10 w-fit rounded-xs text-left text-ui underline underline-offset-4 outline-none focus-visible:focus-ring">
         {children} — {open ? tr("検証画面を閉じる") : tr("検証画面を開く")}
       </button>
-      {open && (
-        <div id={id} className="min-w-0 overflow-hidden rounded-lg border border-border">
+      <div id={id} hidden={!open} className="min-w-0 overflow-hidden rounded-lg border border-border">
+        {open && (
           <iframe
             src={embed.href}
             sandbox="allow-scripts allow-forms"
@@ -44,8 +44,8 @@ export function FormsAppLink({ href, children }: { href: string; children: React
             title={tr("営業管理の検証画面")}
             className="h-[min(80dvh,52rem)] min-h-[32rem] w-full bg-background"
           />
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }
