@@ -11,8 +11,9 @@ assert.match(html, /name="robots" content="noindex"/)
 assert.match(bundle, /new Map\(/)
 assert.ok(!bundle.includes("pages-foundation-harness"))
 
-function load(search) {
-  const output = { textContent: "Ready" }
+function load(search, scriptOutcome = "load") {
+  const attributes = new Map([["aria-hidden", "true"]])
+  const output = { textContent: "Ready", removeAttribute: (name) => attributes.delete(name), setAttribute: (name, value) => attributes.set(name, value) }
   const scripts = []
   const requests = []
   const window = { location: { search }, __fdPreviewRender: (request) => requests.push(request) }
@@ -26,8 +27,8 @@ function load(search) {
     head: { append: (script) => scripts.push(script) },
   }
   runInNewContext(code, { window, document, URLSearchParams, Set })
-  for (const script of scripts) script.listeners.load()
-  return { output: output.textContent, scripts, requests }
+  for (const script of scripts) script.listeners[scriptOutcome]()
+  return { output: output.textContent, attributes, scripts, requests }
 }
 
 for (const [search, id, locale, theme] of [
@@ -44,6 +45,7 @@ for (const [search, id, locale, theme] of [
   assert.equal(result.scripts[0].src, "/flow-design/preview-frame-app.js", search)
   assert.equal(result.requests.length, 1, search)
   assert.deepEqual([result.requests[0].id, result.requests[0].locale, result.requests[0].theme], [id, locale, theme], search)
+  assert.equal(result.attributes.get("aria-hidden"), "true", search)
 }
 
 for (const search of [
@@ -61,5 +63,13 @@ for (const search of [
   assert.equal(result.scripts.length, 0, search)
   assert.equal(result.requests.length, 0, search)
   assert.equal(result.output, "Preview unavailable", search)
+  assert.equal(result.attributes.get("role"), "alert", search)
+  assert.equal(result.attributes.get("data-error"), "true", search)
+  assert.equal(result.attributes.has("aria-hidden"), false, search)
 }
+assert.equal(load("?id=unknown&locale=ja&theme=light").output, "プレビューを表示できません")
+const failedScript = load("?id=structure-app&page=login&locale=en&theme=light", "error")
+assert.equal(failedScript.output, "Preview unavailable")
+assert.equal(failedScript.attributes.get("role"), "alert")
+assert.equal(failedScript.requests.length, 0)
 console.log("preview-embed: 7 public cases and 9 rejected cases passed")

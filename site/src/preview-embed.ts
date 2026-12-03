@@ -27,20 +27,27 @@ const shellRoute = id === "shell-examples" && (
 )
 const valid = uniqueKeys && (locale === "ja" || locale === "en") && (theme === "light" || theme === "dark") && (structureRoute || shellRoute)
 const output = document.getElementById("preview-status")
+const showError = () => {
+  if (!output) return
+  output.textContent = locale === "ja" ? "プレビューを表示できません" : "Preview unavailable"
+  output.removeAttribute("aria-hidden")
+  output.setAttribute("role", "alert")
+  output.setAttribute("data-error", "true")
+}
 
 if (!valid) {
-  if (output) output.textContent = "Preview unavailable"
+  showError()
 } else {
   // The script is a fixed artifact generated from the existing public catalog; no query value becomes a URL.
   const app = document.createElement("script")
   app.src = "/flow-design/preview-frame-app.js"
   app.addEventListener("load", () => {
     if (typeof window.__fdPreviewRender !== "function") {
-      if (output) output.textContent = "Preview unavailable"
+      showError()
       return
     }
     window.__fdPreviewRender({ channel: "flow-design-preview", version: 1, type: "configure", id: id!, generation: "embed", requestId: "initial", locale: locale as "ja" | "en", theme: theme as "light" | "dark" })
   })
-  app.addEventListener("error", () => { if (output) output.textContent = "Preview unavailable" })
+  app.addEventListener("error", showError)
   document.head.append(app)
 }
