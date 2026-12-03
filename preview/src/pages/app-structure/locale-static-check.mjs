@@ -53,12 +53,17 @@ try {
     for (const [key, value] of Object.entries(expected)) assert.equal(url.searchParams.get(key), value)
   }
   globalThis.document = { documentElement: { classList: { contains: () => false } } }
-  const nested = renderToStaticMarkup(React.createElement(PreviewLocaleProvider, { locale: "en" }, React.createElement(ShellFrame, { src: "#/structure-app?page=customers", title: "Sidebar Shell" })))
-  assert.ok(nested.includes('sandbox="allow-scripts"'))
-  assert.ok(nested.includes("/flow-design/preview-embed/"))
+  const renderShell = (src) => renderToStaticMarkup(React.createElement(PreviewLocaleProvider, { locale: "en" }, React.createElement(ShellFrame, { src, title: "Shell" })))
+  const structureFrame = renderShell("#/structure-app?page=customers")
+  assert.ok(structureFrame.includes('sandbox="allow-scripts allow-forms"'))
+  assert.ok(structureFrame.includes("/flow-design/preview-embed/"))
+  const examplesFrame = renderShell("#/shell-examples?type=bottom")
+  assert.ok(examplesFrame.includes('sandbox="allow-scripts"'))
+  assert.ok(!examplesFrame.includes("allow-forms"))
   delete globalThis.document
   globalThis.window.location.pathname = "/preview/"
   assert.equal(shellSource("#/structure-app?page=customers", "en", "dark"), "#/structure-app?page=customers")
+  assert.ok(!renderShell("#/structure-app?page=customers").includes("sandbox="))
   delete globalThis.window
 
   console.log(`App Structure locale: ${pages.length} pages, ${cases.length} embed routes, Japanese defaults and stable navigation IDs passed`)

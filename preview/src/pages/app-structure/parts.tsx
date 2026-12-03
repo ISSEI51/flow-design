@@ -55,6 +55,8 @@ export function ShellFrame({
   const [device, setDevice] = useState(defaultDevice)
   const name = `device-${testId ?? title}`
   const frameSrc = shellSource(src, locale, typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light")
+  const managedStructureApp = frameSrc !== src && src.split("?")[0] === "#/structure-app"
+  const sandbox = frameSrc === src ? undefined : managedStructureApp ? "allow-scripts allow-forms" : "allow-scripts"
   return (
     <div data-testid={testId} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -84,7 +86,7 @@ export function ShellFrame({
         </a>
       </div>
       <div className={cn("min-w-0 overflow-hidden rounded-xl border border-border", device === "mobile" && "w-[390px] max-w-full")}>
-        <iframe title={title} src={frameSrc} sandbox={frameSrc === src ? undefined : "allow-scripts"} className="block w-full" style={{ height: device === "mobile" ? 720 : height }} />
+        <iframe title={title} src={frameSrc} sandbox={sandbox} className="block w-full" style={{ height: device === "mobile" ? 720 : height }} />
       </div>
     </div>
   )
