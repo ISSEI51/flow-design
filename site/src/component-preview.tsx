@@ -1,0 +1,83 @@
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Separator } from "@/components/ui/separator"
+import { ManagedPreview, type ManagedPreviewProps } from "./managed-preview"
+import { isPreviewTokens } from "./preview-contract"
+import siteCss from "./style.css?inline"
+import "./component-preview.css"
+
+export type ComponentPreviewProps = ManagedPreviewProps
+type DirectId = "button" | "badge" | "avatar" | "separator"
+const directIds = new Set(["button", "badge", "avatar", "separator"])
+
+function ShadowPreview({ theme, tokens, children }: { theme: "light" | "dark"; tokens?: ManagedPreviewProps["tokens"]; children: ReactNode }) {
+  const host = useRef<HTMLDivElement>(null)
+  const activeTokenNames = useRef<string[]>([])
+  const [mount, setMount] = useState<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const element = host.current
+    if (!element) return
+    const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" })
+    const style = document.createElement("style")
+    // The Registry styles are scoped to the shadow host. The official site's root is untouched.
+    style.textContent = siteCss.replaceAll(":root", ":host").replaceAll(/\.dark(?=[\s:{])/g, ":host(.dark)")
+    const target = document.createElement("div")
+    target.className = "min-h-40 bg-background p-8 text-foreground"
+    shadow.append(style, target)
+    setMount(target)
+    return () => { shadow.replaceChildren() }
+  }, [])
+  useEffect(() => {
+    const element = host.current
+    if (!element) return
+    element.classList.toggle("dark", theme === "dark")
+    element.style.colorScheme = theme
+    for (const name of activeTokenNames.current) element.style.removeProperty(name)
+    activeTokenNames.current = []
+    for (const [name, value] of Object.entries(isPreviewTokens(tokens) ? tokens : {})) { element.style.setProperty(name, value); activeTokenNames.current.push(name) }
+  }, [theme, tokens])
+  return <div ref={host} className="component-preview-shadow">{mount && createPortal(children, mount)}</div>
+}
+
+function Code({ value, locale }: { value: string; locale: "ja" | "en" }) {
+  const [copied, setCopied] = useState(false)
+  const pieces = value.split(/("[^"]*"|\b(?:import|from|true|false)\b|<[\w/]+|\/>)/g)
+  const copy = async () => { try { await navigator.clipboard.writeText(value); setCopied(true) } catch { setCopied(false) } }
+  return <div className="component-preview-code"><button type="button" onClick={copy}>{copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コードをコピー" : "Copy code")}</button><pre><code>{pieces.map((piece, index) => <span key={index} className={piece.startsWith('"') ? "code-string" : /^(import|from|true|false|<)/.test(piece) ? "code-keyword" : undefined}>{piece}</span>)}</code></pre></div>
+}
+
+function DirectPreview(props: ComponentPreviewProps & { id: DirectId }) {
+  const [tab, setTab] = useState<"preview" | "code">("preview")
+  const [variant, setVariant] = useState("default")
+  const [size, setSize] = useState("default")
+  const [disabled, setDisabled] = useState(false)
+  const [focusableWhenDisabled, setFocusableWhenDisabled] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [orientation, setOrientation] = useState<"horizontal" | "vertical">("horizontal")
+  const [decorative, setDecorative] = useState(false)
+  const label = props.locale === "ja" ? "操作を試す" : "Try the action"
+  const badgeLabel = props.locale === "ja" ? "確認済み" : "Verified"
+  const code = props.id === "button"
+    ? `import { Button } from "@/components/ui/button"\n\n<Button${variant !== "default" ? ` variant="${variant}"` : ""}${size !== "default" ? ` size="${size}"` : ""}${disabled ? " disabled" : ""}${focusableWhenDisabled ? " focusableWhenDisabled" : ""}${loading ? " loading" : ""}>${label}</Button>`
+    : props.id === "badge" ? `import { Badge } from "@/components/ui/badge"\n\n<Badge variant="${variant === "default" ? "neutral" : variant}">${badgeLabel}</Badge>`
+    : props.id === "avatar" ? `import { Avatar, AvatarFallback } from "@/components/ui/avatar"\n\n<Avatar label="${props.locale === "ja" ? "山田 花子" : "Hanako Yamada"}"><AvatarFallback>${props.locale === "ja" ? "山" : "HY"}</AvatarFallback></Avatar>`
+    : `import { Separator } from "@/components/ui/separator"\n\n<Separator orientation="${orientation}"${decorative ? " decorative" : ""} />`
+  const reset = () => { setVariant("default"); setSize("default"); setDisabled(false); setFocusableWhenDisabled(false); setLoading(false); setOrientation("horizontal"); setDecorative(false) }
+  const buttonVariants = ["default", "secondary", "outline", "ghost", "destructive", "link"]
+  const badgeVariants = ["neutral", "success", "warning", "destructive", "info"]
+  return <section className="component-preview" aria-label={`${props.id} preview`}>
+    <div className="component-preview-toolbar"><div role="tablist" aria-label={props.locale === "ja" ? "表示" : "View"}><button type="button" role="tab" aria-selected={tab === "preview"} onClick={() => setTab("preview")}>Preview</button><button type="button" role="tab" aria-selected={tab === "code"} onClick={() => setTab("code")}>Code</button></div><button type="button" onClick={reset}>{props.locale === "ja" ? "初期化" : "Reset"}</button></div>
+    {tab === "preview" ? <><div className="component-preview-controls">
+      {(props.id === "button" || props.id === "badge") && <label>Variant<select value={variant} onChange={(event) => setVariant(event.target.value)}>{(props.id === "button" ? buttonVariants : badgeVariants).map((item) => <option key={item}>{item}</option>)}</select></label>}
+      {props.id === "button" && <><label>Size<select value={size} onChange={(event) => setSize(event.target.value)}>{["xs", "sm", "default", "lg"].map((item) => <option key={item}>{item}</option>)}</select></label><label><input type="checkbox" checked={disabled} onChange={(event) => { setDisabled(event.target.checked); if (!event.target.checked) setFocusableWhenDisabled(false) }}/>Disabled</label><label><input type="checkbox" checked={focusableWhenDisabled} disabled={!disabled} onChange={(event) => setFocusableWhenDisabled(event.target.checked)}/>Focusable disabled</label><label><input type="checkbox" checked={loading} onChange={(event) => setLoading(event.target.checked)}/>Loading</label></>}
+      {props.id === "separator" && <><label>Orientation<select value={orientation} onChange={(event) => setOrientation(event.target.value as typeof orientation)}><option>horizontal</option><option>vertical</option></select></label><label><input type="checkbox" checked={decorative} onChange={(event) => setDecorative(event.target.checked)}/>Decorative</label></>}
+    </div><ShadowPreview theme={props.theme} tokens={props.tokens}><div className="flex min-h-24 items-center justify-center gap-6">{props.id === "button" ? <Button variant={variant as "default"} size={size as "default"} disabled={disabled} focusableWhenDisabled={focusableWhenDisabled} loading={loading}>{label}</Button> : props.id === "badge" ? <Badge variant={(variant === "default" ? "neutral" : variant) as "neutral"}>{badgeLabel}</Badge> : props.id === "avatar" ? <Avatar label={props.locale === "ja" ? "山田 花子" : "Hanako Yamada"}><AvatarFallback>{props.locale === "ja" ? "山" : "HY"}</AvatarFallback></Avatar> : <div className={orientation === "vertical" ? "flex h-16" : "w-full"}><Separator orientation={orientation} decorative={decorative}/></div>}</div></ShadowPreview></> : <Code value={code} locale={props.locale}/ >}
+  </section>
+}
+
+export function ComponentPreview(props: ComponentPreviewProps) {
+  return directIds.has(props.id) ? <DirectPreview key={props.id} {...props} id={props.id as DirectId}/> : <ManagedPreview {...props}/>
+}

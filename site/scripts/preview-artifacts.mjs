@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { transformWithOxc } from "vite"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
 
 const source = (name) => fileURLToPath(new URL(`../src/${name}`, import.meta.url))
 const transpile = async (name) => (await transformWithOxc(await readFile(source(name), "utf8"), name)).code
@@ -10,6 +12,10 @@ export async function createPreviewArtifacts() {
   const protocolJs = await transpile("preview-contract.ts")
   const childJs = (await transpile("preview-child.ts")).replaceAll(/\bexport\s*\{\s*\};?/g, "")
   const inlineProtocol = protocolJs.replaceAll(/\bexport\s+/g, "")
-  const frameHtml = `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Flow Design preview connection</title><style>body{font:14px system-ui;margin:1rem;color:#202020;background:#fff}</style></head><body><output id="preview-status">Ready</output><script>\n${inlineProtocol}\n${childJs}\n</script></body></html>`
-  return { protocolJs, frameHtml }
+  // Build in a child process: Vite's React transform reads NODE_ENV globally, while the dev server must retain its own environment.
+  const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL("./build-preview-bundle.mjs", import.meta.url))], { env: { ...process.env, NODE_ENV: "production" }, maxBuffer: 16 * 1024 * 1024 })
+  const { frameJs, frameCss } = JSON.parse(stdout)
+  if (!frameJs || !frameCss) throw new Error("Preview frame bundle is incomplete")
+  const frameHtml = `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Flow Design preview</title><link rel="stylesheet" href="/flow-design/preview-frame-app.css"><script id="preview-app" src="/flow-design/preview-frame-app.js" defer></script></head><body><output id="preview-status">Ready</output><div id="preview-root"></div><script>\n${inlineProtocol}\n${childJs}\n</script></body></html>`
+  return { protocolJs, frameHtml, frameJs, frameCss: String(frameCss) }
 }
