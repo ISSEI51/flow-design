@@ -44,6 +44,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run quality:source
+      - run: npm run quality:plan:test
       - run: npm ls --all
       - run: npm run quality:licenses
       - run: npm audit --audit-level=high

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-test("built artifact serves JSON and the static not-found page", async ({ request }) => {
+test("built artifact serves search JSON and a static 404 file", async ({ request }) => {
   const search = await request.get("/flow-design/search-index.json")
   expect(search.ok()).toBeTruthy()
   expect(search.headers()["content-type"]).toMatch(/^application\/json\b/)
