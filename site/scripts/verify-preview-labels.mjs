@@ -20,6 +20,7 @@ try {
   const section = await vite.ssrLoadModule("/preview/src/layout/section.tsx")
   const previewLocale = await vite.ssrLoadModule("/preview/src/preview-locale.tsx")
   const stepper = await vite.ssrLoadModule("/registry/patterns/stepper.tsx")
+  const dataStates = await vite.ssrLoadModule("/registry/patterns/data-states.tsx")
   const sidebar = await vite.ssrLoadModule("/registry/components/ui/sidebar.tsx")
   const sidebarNav = await vite.ssrLoadModule("/registry/patterns/sidebar-nav.tsx")
   const render = (component, props) => renderToStaticMarkup(React.createElement(component, props))
@@ -51,6 +52,8 @@ try {
   const nav = (childItemsLabel) => render(sidebar.SidebarProvider, { children: React.createElement(sidebar.Sidebar, { children: React.createElement(sidebar.SidebarContent, { children: React.createElement(sidebarNav.SidebarNav, { groups: [{ items: [{ id: "customers", label: "Customers", icon: () => null, href: "#customers", children: [{ id: "all", label: "All", href: "#all" }], ...(childItemsLabel ? { childItemsLabel } : {}) }] }] }) }) }) })
   const defaultNav = nav()
   const englishNav = nav("Items under Customers")
+  const defaultValue = render(dataStates.DataValue, { value: { status: "loading" } })
+  const englishValue = render(dataStates.DataValue, { value: { status: "loading" }, loadingLabel: "Loading" })
   const defaultFile = render(fileUpload.FileUploadItem, { name: "report.csv", status: "processing", progress: 37 })
   const englishFile = render(fileUpload.FileUploadItem, { name: "report.csv", status: "processing", progress: 37, statusLabel: "Processing", labels: { progress: (name, status) => `${name} ${status} progress` } })
   const file = new File(["abc"], "report.csv", { type: "text/csv" })
@@ -96,6 +99,8 @@ try {
     englishStepper: englishStepper.includes("Step 1") && englishStepper.includes("All steps") && englishStepper.includes("Needs review") && englishStepper.includes("Later steps depend on your choices") && !/[ぁ-んァ-ン一-龯]/.test(englishStepper),
     defaultNav: defaultNav.includes('aria-label="Customersの下の項目"') && defaultNav.includes('href="#customers"') && defaultNav.includes('aria-expanded="false"'),
     englishNav: englishNav.includes('aria-label="Items under Customers"') && !englishNav.includes("の下の項目") && englishNav.includes('href="#customers"') && englishNav.includes('aria-expanded="false"'),
+    defaultValue: defaultValue.includes('class="sr-only">読み込み中</span>'),
+    englishValue: englishValue.includes('class="sr-only">Loading</span>') && !englishValue.includes("読み込み中"),
     defaultFile: defaultFile.includes("report.csvの処理の進捗") && defaultFile.includes("37"),
     englishFile: englishFile.includes("report.csv processing progress") && englishFile.includes("37"),
     validationDefault: Object.values(messages).every((entry) => entry?.message.match(/[ぁ-んァ-ン一-龯]/)) && Object.entries(messages).every(([code, entry]) => entry?.code === code),
