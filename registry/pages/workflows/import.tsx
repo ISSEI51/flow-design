@@ -719,7 +719,7 @@ function ImportWizard({
                   </FieldSet>
                   {mode === "atomic" && counts.error > 0 ? (
                     <FieldDescription className="text-destructive" data-testid={`${idPrefix}-mode-blocked`}>
-                      {locale === "en" ? `${fmt(counts.error)} rows have errors, so this mode cannot import them. Fix the file or choose Import valid rows only.` : <>{t("エラーの行が")} {fmt(counts.error)} {t("件あるため、この方式では取り込めません。ファイルを直すか、「正常な行だけを取り込む」を選んでください")}</>}
+                      {locale === "en" ? `${fmt(counts.error)} ${counts.error === 1 ? "row has an error" : "rows have errors"}, so this mode cannot import any rows from the file. Fix the file or choose Import valid rows only.` : <>{t("エラーの行が")} {fmt(counts.error)} {t("件あるため、この方式では取り込めません。ファイルを直すか、「正常な行だけを取り込む」を選んでください")}</>}
                     </FieldDescription>
                   ) : (
                     <FieldDescription>{t("「すべての行が正常な場合だけ取り込む」では、1 行でも登録できない場合に、どの行も登録しません")}</FieldDescription>
@@ -855,7 +855,7 @@ function ImportWizard({
               {current === "file" && !sourceKey && <p>{file?.status === "processing" ? t("ファイルを読み込むと次へ進めます") : t("CSV ファイルを選ぶと次へ進めます")}</p>}
               {current === "validate" && !current_ && <p>{validationError ? t("検証できると次へ進めます") : t("検証が終わると次へ進めます")}</p>}
               {current === "confirm" && restriction && <p>{restriction}</p>}
-              {current === "confirm" && !restriction && blockedByErrors && <p>{t("エラーの行があるため、この方式では取り込めません")}</p>}
+              {current === "confirm" && !restriction && blockedByErrors && <p>{locale === "en" ? `${fmt(counts.error)} ${counts.error === 1 ? "row has an error" : "rows have errors"}, so this mode cannot import any rows from the file.` : t("エラーの行があるため、この方式では取り込めません")}</p>}
               {current === "confirm" && pending?.status === "sending" && <p>{t("取り込みを始めています")}</p>}
               {current === "confirm" && (pending?.status === "unknown" || pending?.status === "checking") && <p>{t("始められたかを確認するまで、取り込めません")}</p>}
               {current === "confirm" && lost && <p>{t("もう一度は取り込めません")}</p>}
