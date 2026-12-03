@@ -4,6 +4,31 @@ import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { createCustomerFromList, editCustomerFromDetail } from "./preview-form-routes"
 
+test("public Avatar and Billing previews use fallback without requesting local demo photos", async ({ page }) => {
+  const photoRequests: string[] = []
+  page.on("request", (request) => {
+    if (/\/avatars\/(?:landscape|portrait)\.png(?:\?|$)/.test(request.url())) photoRequests.push(request.url())
+  })
+  await page.goto("en/")
+  await page.evaluate(async () => {
+    const protocol = await import("/flow-design/preview-contract.js")
+    ;(window as any).__photoFrames = ["avatar", "billing"].map((id) => {
+      const frame = document.createElement("iframe")
+      frame.title = `${id} public preview`
+      frame.setAttribute("sandbox", "allow-scripts")
+      document.body.append(frame)
+      const item = { id, frame, applied: false, connection: null as ReturnType<typeof protocol.connectPreview> | null }
+      item.connection = protocol.connectPreview(frame, id, () => item.connection?.request("configure", { locale: "ja", theme: "light" }), (response) => { item.applied = response.type === "applied" })
+      return item
+    })
+  })
+  await expect.poll(() => page.evaluate(() => (window as any).__photoFrames.every((item: { applied: boolean }) => item.applied))).toBe(true)
+  await expect(page.frameLocator('iframe[title="avatar public preview"]').getByTestId("avatar-portrait").locator('[data-slot="avatar-fallback"]')).toBeVisible()
+  await expect(page.frameLocator('iframe[title="billing public preview"]').locator('[data-slot="avatar-fallback"]').first()).toBeVisible()
+  expect(photoRequests).toEqual([])
+  await page.evaluate(() => (window as any).__photoFrames.forEach((item: { frame: HTMLIFrameElement; connection: { disconnect: () => void } }) => { item.connection.disconnect(); item.frame.remove() }))
+})
+
 test("hidden Reference Pages do not have public frame bundles", async ({ request }) => {
   const dist = fileURLToPath(new URL("../dist/preview-pages/pages-foundation-harness.js", import.meta.url))
   expect(existsSync(dist)).toBe(false)
