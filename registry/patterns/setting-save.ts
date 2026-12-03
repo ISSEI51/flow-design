@@ -94,10 +94,15 @@ type SaveManyContext<V> = { signal: AbortSignal; ifMatch: { [K in keyof V]?: Set
 
 /** 版の番号つきの値。save と verify は、値の代わりにこれを返せる */
 class VersionedValue<T> {
+  readonly value: T
+  readonly version: SettingVersion
   constructor(
-    readonly value: T,
-    readonly version: SettingVersion
-  ) {}
+    value: T,
+    version: SettingVersion
+  ) {
+    this.value = value
+    this.version = version
+  }
 }
 const withVersion = <T,>(value: T, version: SettingVersion) => new VersionedValue(value, version)
 type MaybeVersioned<T> = T | VersionedValue<T>
@@ -109,10 +114,15 @@ const unwrap = <T,>(v: MaybeVersioned<T>): { value: T; version?: SettingVersion 
  * （errors の値は classify で分類する）。どちらにもない項目は、結果が不明として扱う。
  */
 class PartialSaveResult<V> {
+  readonly saved: { [K in keyof V]?: MaybeVersioned<V[K]> }
+  readonly errors: { [K in keyof V]?: unknown }
   constructor(
-    readonly saved: { [K in keyof V]?: MaybeVersioned<V[K]> },
-    readonly errors: { [K in keyof V]?: unknown } = {}
-  ) {}
+    saved: { [K in keyof V]?: MaybeVersioned<V[K]> },
+    errors: { [K in keyof V]?: unknown } = {}
+  ) {
+    this.saved = saved
+    this.errors = errors
+  }
 }
 const partialSaveResult = <V,>(saved: { [K in keyof V]?: MaybeVersioned<V[K]> }, errors: { [K in keyof V]?: unknown } = {}) =>
   new PartialSaveResult<V>(saved, errors)
