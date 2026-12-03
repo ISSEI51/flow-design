@@ -57,6 +57,9 @@ export function StructureSidebar({
   homeHref,
   user,
   productName = "Flow 営業管理",
+  profileLabel,
+  signOutLabel,
+  profileUnavailableLabel,
   onSignOut,
   showProduct = true,
   className,
@@ -68,6 +71,9 @@ export function StructureSidebar({
   homeHref: string
   user: { name: string; email: string }
   productName?: string
+  profileLabel?: string
+  signOutLabel?: string
+  profileUnavailableLabel?: string
   onSignOut: () => void
   /** 製品名をヘッダーに置く画面（Hybrid Shell）では false にし、同じ表示を重ねない */
   showProduct?: boolean
@@ -126,15 +132,15 @@ export function StructureSidebar({
               <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={12} className="min-w-56">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
-                  <DropdownMenuItem onClick={() => toast({ title: localizedCopy("プロフィールは、この検証用の画面では表示しない", "The profile is not available in this demo.") })}>
+                  <DropdownMenuItem onClick={() => toast({ title: profileUnavailableLabel ?? localizedCopy("プロフィールは、この検証用の画面では表示しない", "The profile is not available in this demo.") })}>
                     <UserRound />
-                    {localizedCopy("プロフィール", "Profile")}
+                    {profileLabel ?? localizedCopy("プロフィール", "Profile")}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={onSignOut}>
                   <LogOut />
-                  {localizedCopy("ログアウト", "Sign out")}
+                  {signOutLabel ?? localizedCopy("ログアウト", "Sign out")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
