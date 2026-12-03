@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 import { PageHeader } from "../../layout/page-header"
+import { portraitAvatarSource } from "./demo-avatar-assets"
 
 // 7 種類の Feedback を組み合わせた業務画面の例：11 月分の請求書の一括送信。
 // - 読み込み中は Skeleton（一覧の aria-busy と状態の文字で伝える）
@@ -129,7 +130,7 @@ export function BillingPage() {
           <h2 className="text-section">11 月分の請求書</h2>
           <p className="mt-2 flex items-center gap-2 text-ui text-muted-foreground">
             <Avatar size="xs">
-              <AvatarImage src="/avatars/portrait.png" />
+              <AvatarImage src={portraitAvatarSource} />
               <AvatarFallback>佐</AvatarFallback>
             </Avatar>
             最終更新：佐藤 健
@@ -137,7 +138,7 @@ export function BillingPage() {
         </div>
         <AvatarGroup role="img" aria-label="担当者 3 名：佐藤 健、山田 花子、Hanako Yamada">
           <Avatar size="sm">
-            <AvatarImage src="/avatars/portrait.png" />
+            <AvatarImage src={portraitAvatarSource} />
             <AvatarFallback>佐</AvatarFallback>
           </Avatar>
           <Avatar size="sm">

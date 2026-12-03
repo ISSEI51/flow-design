@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react"
 
 import { useNavigationGuard } from "@/patterns/unsaved-changes"
+import { FORMS_APP, formsRouteFromLocation, type FormsRoute } from "./forms-route-initial"
 
 // 検証画面のルーター（製品側のコードの例）。URL のハッシュ（#/forms-app?page=...）で画面を切り替える。
 // Registry の useNavigationGuard は特定のルーターに依存しないため、移動の阻止と再開はこのルーターが行う。
@@ -16,13 +17,10 @@ import { useNavigationGuard } from "@/patterns/unsaved-changes"
 // プレビューの制約：検証画面の外（プレビューの別のページ）へ戻る場合は、プレビューの一覧が先に画面を切り替えるため確認できない。
 // 製品では、アプリの外への移動は beforeunload で確認する。
 
-export const FORMS_APP = "#/forms-app"
-
-export type FormsRoute = { page: string; id: string | null; params: URLSearchParams }
+const isFormsEmbed = () => window.location.pathname.endsWith("/preview-embed/") && new URLSearchParams(window.location.search).get("id") === "forms-app"
 
 export function readFormsRoute(): FormsRoute {
-  const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "")
-  return { page: params.get("page") ?? "customers", id: params.get("id"), params }
+  return formsRouteFromLocation(window.location.hash, window.location.search, window.location.pathname)
 }
 
 export const formsHref = (page: string, extra?: Record<string, string>) => `${FORMS_APP}?${new URLSearchParams({ page, ...extra }).toString()}`
@@ -44,7 +42,7 @@ export function useFormsRouter() {
 
   useEffect(() => {
     const onPop = (event: PopStateEvent) => {
-      if (!window.location.hash.startsWith(FORMS_APP)) return
+      if (window.location.hash !== FORMS_APP && !window.location.hash.startsWith(`${FORMS_APP}?`) && !isFormsEmbed()) return
       const next = indexOf(event.state) ?? 0
       if (ignore.current > 0) {
         ignore.current--
