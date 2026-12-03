@@ -3,6 +3,12 @@ import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
 import { createCustomerFromList, editCustomerFromDetail } from "./preview-form-routes"
 
+test("development embed shows an accessible error for an unregistered route", async ({ page }) => {
+  await page.goto("preview-embed/?id=unknown&locale=en&theme=light")
+  await expect(page.getByRole("alert")).toHaveText("Preview unavailable")
+  await expect(page.locator("#preview-root")).toBeEmpty()
+})
+
 test("managed Data Management previews permit forms reached through their routes", async ({ page }) => {
   await page.goto("tests/preview-harness.html")
   await expect.poll(() => page.evaluate(() => !!window.__mountManagedPreview)).toBe(true)

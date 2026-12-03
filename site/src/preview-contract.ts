@@ -12,7 +12,8 @@ export type PreviewOptions = Pick<PreviewRequest, "locale" | "theme" | "state" |
 // Catalog IDs whose controlled demos contain native forms handled by React.
 export const previewFormIds = new Set([
   "button", "customer-form", "combobox", "date-picker", "multi-select", "report-filter", "app", "sidebar", "tabs", "dialog", "drawer", "sheet",
-  "structure-app", "browsing-app", "form-layout", "create-edit", "unsaved-changes", "confirmation", "multi-step", "forms-app",
+  // App Shell embeds the controlled structure-app login and customer forms; sandbox restrictions inherit into nested frames.
+  "app-shell", "structure-app", "browsing-app", "form-layout", "create-edit", "unsaved-changes", "confirmation", "multi-step", "import-export", "forms-app",
   "authentication", "settings", "onboarding", "permission-states", "system-states", "account-app",
   // The Data Management previews share routes: list and detail can navigate to create/edit forms.
   "reference-app", "pages-data-list", "pages-record-detail", "pages-record-create", "pages-record-edit", "pages-record-create-sheet", "pages-contract-registration",

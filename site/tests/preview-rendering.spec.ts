@@ -198,3 +198,9 @@ test("Flow Business login navigates without reconnecting the managed frame", asy
   expect(page.url()).toBe(parentUrl)
   expect(page.frames().find((item) => item !== page.mainFrame())!.url()).toBe(frameUrl)
 })
+test("static embed shows an accessible error for an unregistered route", async ({ page }) => {
+  await page.goto("preview-embed/?id=unknown&locale=en&theme=light")
+  await expect(page.getByRole("alert")).toHaveText("Preview unavailable")
+  await expect(page.locator("#preview-root")).toBeEmpty()
+})
+
