@@ -39,8 +39,11 @@ try {
     if (!frame) throw new Error(`Missing preview frame: ${id}`)
     if (id === "reference-app") {
       await frame.waitForFunction(() => window.__fdReference !== undefined)
-      await frame.evaluate(() => window.__fdReference.control.signInAs("usr_sato"))
-      await frame.getByTestId("app-shell").waitFor({ state: "visible" })
+      await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
+      await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
+      await frame.getByTestId("sign-in-submit").click()
+      try { await frame.getByTestId("app-shell").waitFor({ state: "visible", timeout: 10_000 }) }
+      catch (error) { console.error("Flow Business frame", frame.url(), await frame.locator("body").innerText()); throw error }
     }
     await page.waitForTimeout(500)
     if (requests.size) throw new Error(`Unverified avatar asset was requested for ${id}: ${[...requests].join(", ")}`)

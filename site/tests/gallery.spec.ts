@@ -31,3 +31,14 @@ test("Gallery language selector remains on the same Page", async ({ page }) => {
   await expect(page).toHaveURL("/flow-design/en/gallery/data-list/")
   await expect(page.getByRole("heading", { name: "Data List" })).toBeVisible()
 })
+
+test("Flow Business keeps its session and route after signing in inside the managed frame", async ({ page }) => {
+  await page.goto("/flow-design/ja/gallery/flow-business/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
+  await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
+  await frame.getByTestId("sign-in-submit").click()
+  await expect(frame.getByTestId("app-shell")).toBeVisible()
+  await expect(frame.getByRole("heading", { name: "事業の状況" })).toBeVisible()
+})
