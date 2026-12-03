@@ -2,6 +2,7 @@ import { createServer } from "vite"
 import react from "@vitejs/plugin-react"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { useTable } from "@tanstack/react-table"
 import { resolve } from "node:path"
 
 const vite = await createServer({
@@ -16,15 +17,31 @@ try {
   const dataTable = await vite.ssrLoadModule("/registry/components/ui/data-table.tsx")
   const fileUpload = await vite.ssrLoadModule("/registry/components/ui/file-upload.tsx")
   const datePicker = await vite.ssrLoadModule("/registry/components/ui/date-picker.tsx")
+  const section = await vite.ssrLoadModule("/preview/src/layout/section.tsx")
+  const previewLocale = await vite.ssrLoadModule("/preview/src/preview-locale.tsx")
   const render = (component, props) => renderToStaticMarkup(React.createElement(component, props))
   const defaultPage = render(pagination.PaginationControls, { page: 2, pageSize: 25, totalCount: 61, onPageChange() {}, onPageSizeChange() {} })
-  const englishPage = render(pagination.PaginationControls, { page: 2, pageSize: 25, totalCount: 61, onPageChange() {}, onPageSizeChange() {}, labels: { pageSize: "Items per page", previous: "Previous", next: "Next", first: "First page", last: "Last page", page: (n) => `Page ${n}`, compactPage: (n, total) => `Page ${n} of ${total}`, range: (from, to, total) => ({ text: `${from}–${to} of ${total}`, label: `Items ${from} to ${to} of ${total}` }) } })
+  const englishPage = render(pagination.PaginationControls, { page: 2, pageSize: 25, totalCount: 61, onPageChange() {}, onPageSizeChange() {}, unit: " items", "aria-label": "Pagination", labels: { pageSize: "Items per page", previous: "Previous", next: "Next", first: "First page", last: "Last page", page: (n) => `Page ${n}`, compactPage: (n, total) => `Page ${n} of ${total}`, range: (from, to, total) => ({ text: `${from}–${to} of ${total}`, label: `Items ${from} to ${to} of ${total}` }) } })
   const defaultSelection = render(dataTable.DataTableSelectionBar, { selectedCount: 12, hiddenCount: 3, onClearSelection() {} })
   const englishSelection = render(dataTable.DataTableSelectionBar, { selectedCount: 12, hiddenCount: 3, onClearSelection() {}, labels: { region: "Selected row actions", selectedCount: (n) => `${n} selected`, hiddenCount: (n) => `(${n} hidden)`, clearSelection: "Clear selection" } })
   const defaultFilters = render(dataTable.DataTableAppliedFilters, { filters: [{ id: "region", label: "地域", value: "東日本", onRemove() {} }], onClearAll() {} })
   const englishFilters = render(dataTable.DataTableAppliedFilters, { filters: [{ id: "region", label: "Region", value: "East", onRemove() {} }], onClearAll() {}, labels: { group: "Active filters", remove: (label, value) => `Remove ${label}: ${value}`, clearAll: "Clear all" } })
   const defaultCursor = render(pagination.CursorPagination, { hasPrevious: true, hasNext: true, onPrevious() {}, onNext() {}, shownCount: 37 })
   const englishCursor = render(pagination.CursorPagination, { hasPrevious: true, hasNext: true, onPrevious() {}, onNext() {}, shownCount: 37, labels: { shownCount: (n) => `Showing ${n} items`, previous: "Previous", next: "Next" } })
+  const compare = (locale) => render(previewLocale.PreviewLocaleProvider, { locale, children: React.createElement(section.Compare, { bad: "Old", good: "New", badNote: "Old example", goodNote: "New example" }) })
+  const defaultCompare = render(section.Compare, { bad: "Old", good: "New", badNote: "Old example", goodNote: "New example" })
+  function TableExample({ status, announcementLabels }) {
+    const table = useTable({ ...dataTable.dataTableDefaults, features: dataTable.dataTableFeatures, data: [], columns: [] })
+    return React.createElement(dataTable.DataTable, { table, status, announcementLabels })
+  }
+  const defaultAnnouncement = render(TableExample, { status: "loading" })
+  const englishAnnouncement = render(TableExample, { status: "refreshing", announcementLabels: { loading: "Loading", refreshing: "Refreshing" } })
+  function TablePaginationExample({ unit, labels, ariaLabel }) {
+    const table = useTable({ ...dataTable.dataTableDefaults, features: dataTable.dataTableFeatures, data: [{ id: "one" }], columns: [] })
+    return React.createElement(dataTable.DataTablePagination, { table, pageSizeOptions: [10, 25], unit, labels, "aria-label": ariaLabel })
+  }
+  const defaultTablePagination = render(TablePaginationExample, {})
+  const englishTablePagination = render(TablePaginationExample, { unit: " items", ariaLabel: "Table pagination", labels: { pageSize: "Items per page", previous: "Previous", next: "Next", range: (from, to, total) => ({ text: `${from}–${to} of ${total}`, label: `Items ${from} to ${to} of ${total}` }) } })
   const defaultFile = render(fileUpload.FileUploadItem, { name: "report.csv", status: "processing", progress: 37 })
   const englishFile = render(fileUpload.FileUploadItem, { name: "report.csv", status: "processing", progress: 37, statusLabel: "Processing", labels: { progress: (name, status) => `${name} ${status} progress` } })
   const file = new File(["abc"], "report.csv", { type: "text/csv" })
@@ -53,13 +70,19 @@ try {
   const englishDateErrors = dateErrors.map((error) => datePicker.dateErrorMessage(error, { min, max, locale: "en-US" }))
   const checks = {
     defaultPage: defaultPage.includes("表示件数") && defaultPage.includes("61件中 26〜50件目"),
-    englishPage: englishPage.includes("Items per page") && englishPage.includes("Items 26 to 50 of 61") && englishPage.includes("Page 2"),
+    englishPage: englishPage.includes("Items per page") && englishPage.includes("Items 26 to 50 of 61") && englishPage.includes("Page 2") && englishPage.includes("25 items") && !englishPage.includes("件") && !englishPage.includes("ページ"),
     defaultSelection: defaultSelection.includes("12件を選択中") && defaultSelection.includes("表示していない 3件を含む"),
     englishSelection: englishSelection.includes("12 selected") && englishSelection.includes("(3 hidden)"),
     defaultFilters: defaultFilters.includes("適用中の条件") && defaultFilters.includes("すべて解除"),
     englishFilters: englishFilters.includes("Active filters") && englishFilters.includes("Remove Region: East") && englishFilters.includes("Clear all"),
     defaultCursor: defaultCursor.includes("37件を表示中") && defaultCursor.includes("前へ"),
     englishCursor: englishCursor.includes("Showing 37 items") && englishCursor.includes("Previous") && englishCursor.includes("Next"),
+    defaultCompare: defaultCompare.includes("避ける") && defaultCompare.includes("使う"),
+    englishCompare: compare("en").includes("Avoid") && compare("en").includes("Use") && compare("ja").includes("避ける"),
+    defaultAnnouncement: defaultAnnouncement.includes("読み込み中"),
+    englishAnnouncement: englishAnnouncement.includes("Refreshing") && !englishAnnouncement.includes("更新中"),
+    defaultTablePagination: defaultTablePagination.includes("10件") && defaultTablePagination.includes("表示件数"),
+    englishTablePagination: englishTablePagination.includes("10 items") && englishTablePagination.includes("Items per page") && englishTablePagination.includes("Table pagination") && !englishTablePagination.includes("件"),
     defaultFile: defaultFile.includes("report.csvの処理の進捗") && defaultFile.includes("37"),
     englishFile: englishFile.includes("report.csv processing progress") && englishFile.includes("37"),
     validationDefault: Object.values(messages).every((entry) => entry?.message.match(/[ぁ-んァ-ン一-龯]/)) && Object.entries(messages).every(([code, entry]) => entry?.code === code),
