@@ -208,14 +208,17 @@ function CreatableCombobox() {
   const [value, setValue] = useState<Tag | null>(null)
   const [query, setQuery] = useState("")
   const trimmed = query.trim()
-  const exists = tags.some((t) => t.label === trimmed)
-  const items: Tag[] = trimmed && !exists ? [...tags, { value: `create:${trimmed}`, label: trimmed, create: true }] : tags
+  const englishTagLabels: Record<string, string> = { "t-1": "Important customer", "t-2": "New", "t-3": "Dormant" }
+  const displayTag = (tag: Tag) => __previewLocale === "en" ? { ...tag, label: englishTagLabels[tag.value] ?? tag.label } : tag
+  const exists = tags.some((t) => displayTag(t).label === trimmed)
+  const items: Tag[] = (trimmed && !exists ? [...tags, { value: `create:${trimmed}`, label: trimmed, create: true }] : tags).map(displayTag)
+  const displayedValue = value ? items.find((item) => item.value === value.value) ?? displayTag(value) : null
   return (
     <Field className="max-w-sm">
       <FieldLabel>{__previewLocale === "en" ? "Category" : "分類"}</FieldLabel>
       <Combobox<Tag>
         items={items}
-        value={value}
+        value={displayedValue}
         onInputValueChange={setQuery}
         onValueChange={(v) => {
           if (v?.create) {
@@ -223,7 +226,7 @@ function CreatableCombobox() {
             const created = { value: `t-${tags.length + 1}`, label: v.label }
             setTags((t) => [...t, created])
             setValue(created)
-          } else setValue(v)
+          } else setValue(v ? tags.find((tag) => tag.value === v.value) ?? v : null)
         }}
       >
         <ComboboxTrigger data-testid="combobox-creatable">
