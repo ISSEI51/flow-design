@@ -227,7 +227,7 @@ export function ContractWizard({
       <div data-testid={`${idPrefix}-done`} className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
           <h2 ref={doneHeading} tabIndex={-1} className="text-section outline-none">{tr("契約を登録しました")}</h2>
-          <p className="text-body text-muted-foreground">{locale === "en" ? `Contract number ${doneId}. A confirmation email will be sent the day before the start date.` : <>契約番号{doneId}。開始日の前日に、確認のメールを送ります。</>}</p>
+          <p className="text-body text-muted-foreground">{locale === "en" ? `Contract number ${doneId}. A confirmation email will be sent the day before the start date.` : <>契約番号 {doneId}。開始日の前日に、確認のメールを送ります。</>}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
