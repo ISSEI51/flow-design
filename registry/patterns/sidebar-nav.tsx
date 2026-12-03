@@ -90,6 +90,8 @@ type NavLinkItem = NavItemBase & {
 type NavParentItem = NavItemBase & {
   badge?: undefined
   badgeLabel?: undefined
+  /** 子項目の開閉ボタンの読み上げ名。省略時は「{label}の下の項目」 */
+  childItemsLabel?: string
 } & (
     | {
         href: string
@@ -370,7 +372,7 @@ function SidebarNavParent({
             <span>{item.label}</span>
           </SidebarMenuButton>
           <SidebarMenuAction
-            aria-label={`${item.label}の下の項目`}
+            aria-label={item.childItemsLabel ?? `${item.label}の下の項目`}
             aria-expanded={open}
             aria-controls={open ? subId : undefined}
             onClick={() => setOpen(!open)}

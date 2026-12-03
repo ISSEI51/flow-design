@@ -51,7 +51,7 @@ function ToastProvider({ limit = TOAST_LIMIT, ...props }: ToastPrimitive.Provide
 // 下から開く Drawer と、下・左右の Sheet の Footer の表示中は、Footer が --toast-offset-overlay を設定する（大きい方を使う）。
 // 優先度 high（失敗）の通知は、Base UI が読み上げ用の領域で知らせ、F6 で通知の領域へ移動するまで
 // 見た目の通知を支援技術から隠す。重複して読み上げないため。
-function Toaster({ className, "aria-label": label = "通知", ...props }: ToastPrimitive.Viewport.Props) {
+function Toaster({ className, "aria-label": label = "通知", closeLabel = "通知を閉じる", ...props }: ToastPrimitive.Viewport.Props & { closeLabel?: string }) {
   const { toasts } = ToastPrimitive.useToastManager()
   return (
     <ToastPrimitive.Portal>
@@ -67,7 +67,7 @@ function Toaster({ className, "aria-label": label = "通知", ...props }: ToastP
         {...props}
       >
         {toasts.map((toast) => (
-          <ToastItem key={toast.id} toast={toast} />
+          <ToastItem key={toast.id} toast={toast} closeLabel={closeLabel} />
         ))}
       </ToastPrimitive.Viewport>
     </ToastPrimitive.Portal>
@@ -85,7 +85,7 @@ const keepFocus = (event: React.MouseEvent) => {
   event.preventDefault()
 }
 
-function ToastItem({ toast }: { toast: ToastPrimitive.Root.ToastObject }) {
+function ToastItem({ toast, closeLabel }: { toast: ToastPrimitive.Root.ToastObject; closeLabel: string }) {
   const variant = (toast.type as ToastVariant) ?? "neutral"
   const { Icon, className } = icons[variant] ?? icons.neutral
   return (
@@ -117,8 +117,8 @@ function ToastItem({ toast }: { toast: ToastPrimitive.Root.ToastObject }) {
         </div>
         <ToastPrimitive.Close
           data-slot="toast-close"
-          aria-label="通知を閉じる"
-          render={<Button size="icon-xs" variant="ghost" aria-label="通知を閉じる" />}
+          aria-label={closeLabel}
+          render={<Button size="icon-xs" variant="ghost" aria-label={closeLabel} />}
         >
           <X />
         </ToastPrimitive.Close>

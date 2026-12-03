@@ -35,13 +35,13 @@ type SystemBannerNotice = { id: string; title: string; description?: string }
 
 // 文の終わりに句点がなければ補う（「〜です」と「〜できます。」を同じようにつなぐ）
 const sentence = (text: string, locale: "ja" | "en") => (/[。．.!?！？]$/.test(text) ? text : `${text}${locale === "en" ? "." : "。"}`)
-const sentences = (locale: "ja" | "en", ...parts: (string | undefined)[]) => parts.filter((p): p is string => Boolean(p)).map((p) => sentence(p, locale)).join(locale === "en" ? " " : "")
+const sentences = (locale: "ja" | "en", ...parts: (string | undefined)[]) => parts.filter((p): p is string => Boolean(p)).map((part) => sentence(part, locale)).join(locale === "en" ? " " : "")
 
 const announcementOf = (issues: readonly SystemBannerIssue[], notice: SystemBannerNotice | null | undefined, locale: "ja" | "en" = "ja") => {
   if (issues.length === 0) return notice ? sentences(locale, notice.title, notice.description) : ""
   const [first, ...rest] = issues
   const head = sentences(locale, first.title, first.impact, first.action)
-  return rest.length > 0 ? (locale === "en" ? `${head} ${rest.length} more issues.` : `${head}ほかに ${rest.length} 件の問題があります。`) : head
+  return rest.length > 0 ? `${head}${locale === "en" ? ` There ${rest.length === 1 ? "is" : "are"} ${rest.length} other ${rest.length === 1 ? "issue" : "issues"}.` : `ほかに ${rest.length} 件の問題があります。`}` : head
 }
 
 function SystemBanner({
@@ -69,6 +69,7 @@ function SystemBanner({
   /** 領域の名前 */
   label?: string
   dismissLabel?: string
+  /** 追加の問題の件数と読み上げ文の言語。省略時は日本語 */
   locale?: "ja" | "en"
 }) {
   label ??= locale === "en" ? "System status" : "システムの状態"
@@ -143,7 +144,7 @@ function SystemBanner({
             <p className="text-ui font-medium [word-break:auto-phrase]">{first.title}</p>
             {(first.impact || first.action) && (
               <p className="text-ui text-muted-foreground [word-break:auto-phrase]">
-                {[first.impact, first.action].filter(Boolean).join("")}
+                {[first.impact, first.action].filter(Boolean).join(locale === "en" ? " " : "")}
               </p>
             )}
             {(first.actions || rest.length > 0) && (
@@ -158,7 +159,7 @@ function SystemBanner({
                     onClick={() => setExpanded((v) => !v)}
                     className="inline-flex min-h-10 items-center gap-1 rounded-xs text-ui font-medium underline-offset-4 outline-none hover:underline focus-visible:focus-ring"
                   >
-                    {locale === "en" ? `${rest.length} more issues` : `ほか ${rest.length} 件の問題`}
+                    {locale === "en" ? `${rest.length} other ${rest.length === 1 ? "issue" : "issues"}` : `ほか ${rest.length} 件の問題`}
                     <ChevronDown
                       aria-hidden="true"
                       className={cn("size-4 transition-transform duration-(--duration-fast) motion-reduce:transition-none", expanded && "rotate-180")}
@@ -176,7 +177,7 @@ function SystemBanner({
                       <p className="text-ui font-medium [word-break:auto-phrase]">{issue.title}</p>
                       {(issue.impact || issue.action) && (
                         <p className="text-ui text-muted-foreground [word-break:auto-phrase]">
-                          {[issue.impact, issue.action].filter(Boolean).join("")}
+                          {[issue.impact, issue.action].filter(Boolean).join(locale === "en" ? " " : "")}
                         </p>
                       )}
                       {issue.actions && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{issue.actions}</div>}

@@ -121,6 +121,7 @@ function DataValue<T>({
   format = (v) => String(v),
   emptyLabel = "未登録",
   unavailableLabel = "取得できません",
+  loadingLabel = "読み込み中",
   className,
 }: {
   value: Loadable<T>
@@ -130,13 +131,15 @@ function DataValue<T>({
   emptyLabel?: string
   /** 取得できないときの表示 */
   unavailableLabel?: string
+  /** 読み込み中に支援技術に伝える文言。省略時は日本語 */
+  loadingLabel?: string
   className?: string
 }) {
   if (value.status === "loading") {
     return (
       <span data-slot="data-value" data-state="loading" className={cn("inline-flex align-middle", className)}>
         <span data-slot="skeleton" aria-hidden="true" className="inline-block h-4 w-16 rounded-sm bg-border motion-safe:animate-pulse motion-safe:[animation-duration:1.8s]" />
-        <span className="sr-only">読み込み中</span>
+        <span className="sr-only">{loadingLabel}</span>
       </span>
     )
   }
