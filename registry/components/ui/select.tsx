@@ -1,6 +1,6 @@
 "use client"
 
-import type * as React from "react"
+import * as React from "react"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
@@ -12,7 +12,16 @@ import { cn } from "@/lib/utils"
 // 追加のアニメーション用パッケージを使わない。
 // 定義は docs/web/components/select.md を参照。
 
-const Select = SelectPrimitive.Root
+const SelectTriggerRefContext = React.createContext<React.RefObject<HTMLButtonElement | null> | null>(null)
+
+function Select<Value, Multiple extends boolean | undefined = false>(props: SelectPrimitive.Root.Props<Value, Multiple>) {
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+  return (
+    <SelectTriggerRefContext.Provider value={triggerRef}>
+      <SelectPrimitive.Root {...props} />
+    </SelectTriggerRefContext.Provider>
+  )
+}
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return <SelectPrimitive.Group data-slot="select-group" className={cn("py-1", className)} {...props} />
@@ -32,10 +41,17 @@ function SelectTrigger({
   className,
   size = "default",
   children,
+  ref,
   ...props
 }: SelectPrimitive.Trigger.Props & { size?: "sm" | "default" }) {
+  const triggerRef = React.useContext(SelectTriggerRefContext)
   return (
     <SelectPrimitive.Trigger
+      ref={(node) => {
+        if (triggerRef) triggerRef.current = node
+        if (typeof ref === "function") ref(node)
+        else if (ref) ref.current = node
+      }}
       data-slot="select-trigger"
       data-size={size}
       className={cn(
@@ -78,9 +94,24 @@ function SelectContent({
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<SelectPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger">) {
+  const triggerRef = React.useContext(SelectTriggerRefContext)
+  const anchor = React.useCallback(() => {
+    const trigger = triggerRef?.current
+    if (!trigger) return null
+    return {
+      contextElement: trigger,
+      getBoundingClientRect() {
+        const rect = trigger.getBoundingClientRect()
+        // A parent Dialog may still be scaling when Select opens. Its visual width is transient,
+        // while the trigger's layout width remains stable for the popup's --anchor-width.
+        return new DOMRect(rect.x, rect.y, trigger.offsetWidth, rect.height)
+      },
+    }
+  }, [triggerRef])
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
+        anchor={anchor}
         side={side}
         sideOffset={sideOffset}
         align={align}

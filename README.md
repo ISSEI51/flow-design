@@ -1,5 +1,7 @@
 # Flow Design
 
+Registry & Gallery の共通基盤（Phase 1）の契約は [foundation.md](docs/web/registry-gallery/foundation.md) に記録しています。公式サイトと Registry 配信は、Phase 2 と最終承認が完了するまで未公開です。
+
 **Design the journey, not just the interface.**
 
 A design philosophy for effortless understanding and intuitive interaction.

@@ -1354,20 +1354,47 @@ test.describe("Chart", { tag: "@webkit" }, () => {
   test("highlight uses primary and neutral; brand palette override", async ({ page }) => {
     await open(page, "chart")
     const chart = page.getByTestId("chart-bar-highlight")
+    // 毎回現在の棒を取得する。ブランド変更時に Recharts が path を置き換える。
+    const currentBar = (scope: Locator, index: number) =>
+      bars(scope).evaluateAll((els, index) => {
+        const path = els[index]
+        const connected = path?.isConnected === true
+        return {
+          fills: els.map((el) => el.getAttribute("fill")),
+          connected,
+          fill: connected ? getComputedStyle(path).getPropertyValue("fill") : "",
+          primary: getComputedStyle(document.querySelector("main")!).getPropertyValue("--primary").trim(),
+          violetSelected: document.querySelector<HTMLInputElement>('input[name="brand"][value="violet"]')?.checked === true,
+          paletteSelected: document.querySelector<HTMLInputElement>('input[name="chart-palette"][value="brand"]')?.checked === true,
+        }
+      }, index)
     await page.waitForTimeout(400)
     const fills = await bars(chart).evaluateAll((els) => els.map((e) => e.getAttribute("fill")))
     expect(fills.filter((f) => f === "var(--primary)")).toHaveLength(1)
     expect(fills.filter((f) => f === "var(--border-strong)")).toHaveLength(7)
     // ブランドカラーの変更が強調の色に反映される
     await page.getByRole("radio", { name: "紫" }).check()
-    const kanto = bars(chart).nth(2)
-    expect(sameColor(await css(kanto, "fill"), await tokenIn(page, "--primary"))).toBe(true)
+    await expect.poll(async () => {
+      const state = await currentBar(chart, 2)
+      return state.fills.length === 8 && state.fills.filter((f) => f === "var(--primary)").length === 1 &&
+        state.fills.filter((f) => f === "var(--border-strong)").length === 7 &&
+        state.connected && state.violetSelected && state.primary === "#6d28d9" && state.fill !== "" &&
+        sameColor(state.fill, state.primary)
+    }).toBe(true)
     // グラフの色の上書き
-    const single = bars(page.getByTestId("chart-bar")).first()
-    const before = await css(single, "fill")
+    const singleChart = page.getByTestId("chart-bar")
+    let before = ""
+    await expect.poll(async () => {
+      const state = await currentBar(singleChart, 0)
+      before = state.fill
+      return state.fills.length === 8 && state.connected && state.violetSelected && state.primary === "#6d28d9" && before !== ""
+    }).toBe(true)
     await page.getByTestId("chart-palette-brand").check()
-    await expect.poll(() => css(single, "fill")).not.toBe(before)
-    expect(sameColor(await css(single, "fill"), await tokenIn(page, "--primary"))).toBe(true)
+    await expect.poll(async () => {
+      const state = await currentBar(singleChart, 0)
+      return state.fills.length === 8 && state.connected && state.violetSelected && state.paletteSelected &&
+        state.primary === "#6d28d9" && state.fill !== "" && state.fill !== before && sameColor(state.fill, state.primary)
+    }).toBe(true)
   })
 
   test("donut: proportions, legend values, total", async ({ page }) => {

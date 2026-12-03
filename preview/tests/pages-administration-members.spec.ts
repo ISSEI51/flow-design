@@ -590,6 +590,60 @@ test.describe("member management", () => {
     await expect(page.getByTestId("members-sheet-deactivate")).not.toHaveAttribute("aria-disabled", "true")
   })
 
+  test("a sheet status result focuses its committed notice even if an animation frame runs before the commit", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.deactivate", "network-after"))
+    await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲の操作" }).click()
+    await page.getByRole("menuitem", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
+    await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await page.evaluate(() => window.__fdReference!.control.hold("operations.status", "before-respond"))
+    await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "operations.status").length)).toBe(1)
+    await page.evaluate(() => {
+      const original = window.requestAnimationFrame
+      window.requestAnimationFrame = (callback) => {
+        window.requestAnimationFrame = original
+        document.documentElement.dataset.sheetFrameBeforeNotice = String(document.querySelector('[data-testid="members-sheet-notice"]') === null)
+        callback(performance.now())
+        return 0
+      }
+    })
+    await page.evaluate(async () => {
+      const control = window.__fdReference!.control
+      control.unhold("operations.status")
+      await control.release({ kind: "operations.status" })
+    })
+    const notice = page.getByTestId("members-sheet-notice")
+    await expect(page.locator("html")).toHaveAttribute("data-sheet-frame-before-notice", "true")
+    await expect(notice).toHaveText("田中 美咲の利用の停止は完了していました。")
+    await expect(notice).toBeFocused()
+  })
+
+  test("a sheet status result does not take focus from a control chosen while the check is pending", async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("members.deactivate", "network-after"))
+    await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲の操作" }).click()
+    await page.getByRole("menuitem", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "利用を停止" }).click()
+    await page.getByTestId("members-confirm").getByRole("button", { name: "閉じる" }).click()
+    await row(page, "高橋 健").getByRole("button", { name: "高橋 健", exact: true }).click()
+    await page.evaluate(() => window.__fdReference!.control.hold("operations.status", "before-respond"))
+    await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "operations.status").length)).toBe(1)
+    const close = page.getByTestId("members-sheet").getByRole("button", { name: "閉じる" })
+    await close.focus()
+    await expect(close).toBeFocused()
+    await page.evaluate(async () => {
+      const control = window.__fdReference!.control
+      control.unhold("operations.status")
+      await control.release({ kind: "operations.status" })
+    })
+    await expect(page.getByTestId("members-sheet-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
+    await expect(close).toBeFocused()
+  })
+
   test("a failed check from another member's sheet is shown in that sheet", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.failNext("members.remove", "network-after"))

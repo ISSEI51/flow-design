@@ -55,6 +55,13 @@ async function expectMenuFitsTrigger(page: Page, trigger: Locator, menuSelector:
   expect(gap).toBeLessThanOrEqual(16)
 }
 
+/** 親が scale 中でも、Select の anchor 幅はトリガーのレイアウト幅を使う。 */
+async function expectSelectAnchorUsesLayoutWidth(trigger: Locator, menu: Locator) {
+  const layoutWidth = await trigger.evaluate((el) => (el as HTMLElement).offsetWidth)
+  const anchorWidth = await menu.evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--anchor-width")))
+  expect(Math.abs(anchorWidth - layoutWidth)).toBeLessThanOrEqual(1)
+}
+
 test.describe("opening a menu while the outer overlay is still opening", { tag: "@webkit" }, () => {
   test("Combobox inside a Dialog", async ({ page }) => {
     await page.goto("/#/combobox")
@@ -99,7 +106,9 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await pauseOpening(dialog)
     const select = page.getByTestId("dialog-select-field")
     await select.click()
-    await expect(page.locator("[data-slot=select-content][data-open]")).toBeVisible()
+    const menu = page.locator("[data-slot=select-content][data-open]")
+    await expect(menu).toBeVisible()
+    await expectSelectAnchorUsesLayoutWidth(select, menu)
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]")
@@ -139,7 +148,9 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await pauseOpening(dialog)
     const select = page.getByTestId("data-list-bulk-owner-choice")
     await select.click()
-    await expect(page.locator("[data-slot=select-content][data-open]")).toBeVisible()
+    const menu = page.locator("[data-slot=select-content][data-open]")
+    await expect(menu).toBeVisible()
+    await expectSelectAnchorUsesLayoutWidth(select, menu)
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, select, "[data-slot=select-content][data-open]")

@@ -2,4 +2,8 @@ node_modules/
 preview/dist/
 preview/test-results/
 preview/screenshots/
+site/dist/
+site/screenshots/
+site/test-results/
+site/test-results-dev/
 __pycache__/

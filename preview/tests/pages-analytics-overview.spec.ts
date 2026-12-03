@@ -342,13 +342,49 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("analytics-access-stale")).toBeVisible()
     await expect(note).toHaveText("担当者：（権限を確認できていません）（内訳で選択）")
     // 画面の入口（集計の文脈）の取得が権限の不足で失敗した場合は、赤ではなく注意として示す
+    await page.evaluate(() => window.__fdReference!.control.hold("access.get"))
     await page.getByTestId("analytics-access-stale").getByRole("button", { name: "権限を再確認" }).click()
     await expect(page.getByTestId("analytics-access-stale")).toHaveCount(0)
+    // stale の表示は再確認が始まった時点で消える。現在の画面の取得が終わってから、
+    // 次の組織だけに analytics.context の失敗を指定し、検証パネルを操作する。
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "loading")
+    await page.evaluate(async () => {
+      const control = window.__fdReference!.control
+      control.unhold("access.get")
+      await control.release({ kind: "access.get" })
+    })
+    await test.step("the current overview has recovered", async () => {
+      for (const region of ["summary", "trend", "breakdown", "details"]) {
+        await expect(page.getByTestId(`overview-${region}`)).toHaveAttribute("data-status", "ready")
+      }
+    })
     await page.evaluate(() => window.__fdReference!.control.failAlways("analytics.context", "forbidden"))
-    const panel = await openVerify(page)
-    await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
-    await expect(page.getByTestId("analytics-base-error")).toBeVisible()
-    await expect(page.getByTestId("analytics-base-error")).toHaveAttribute("data-variant", "warning")
-    await expect(page.getByTestId("analytics-base-error").getByRole("button", { name: "再試行" })).toHaveCount(0)
+    const panel = await test.step("open the verification panel", async () => {
+      const result = await openVerify(page)
+      await expect(result).toHaveAttribute("open", "")
+      return result
+    })
+    const workspace = panel.getByTestId("reference-verify-workspace")
+    await test.step("the workspace selector is available", async () => {
+      await expect(workspace).toBeVisible()
+      await expect(workspace).toBeEnabled()
+      await expect(workspace).toHaveValue("ws_hq")
+    })
+    await test.step("switch the workspace through its change event", async () => {
+      await workspace.evaluate((select) => {
+        select.addEventListener("change", (event) => {
+          document.documentElement.dataset.analyticsWorkspaceChange = (event.target as HTMLSelectElement).value
+        }, { once: true })
+      })
+      await workspace.selectOption("ws_kyushu")
+      await expect(page.locator("html")).toHaveAttribute("data-analytics-workspace-change", "ws_kyushu")
+      await expect(workspace).toHaveValue("ws_kyushu")
+      await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
+    })
+    await test.step("the destination shows the permission warning", async () => {
+      await expect(page.getByTestId("analytics-base-error")).toBeVisible()
+      await expect(page.getByTestId("analytics-base-error")).toHaveAttribute("data-variant", "warning")
+      await expect(page.getByTestId("analytics-base-error").getByRole("button", { name: "再試行" })).toHaveCount(0)
+    })
   })
 })

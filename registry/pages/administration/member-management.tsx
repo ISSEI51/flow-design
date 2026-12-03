@@ -1407,14 +1407,21 @@ function MemberDetailSheet({
   if (openedAt.id !== openId) setOpenedAt({ id: openId, seq: n?.seq ?? 0 })
   const sheetNotice = n && item && ((n.fromCheck && n.seq > openedAt.seq) || (n.tone === "alert" && n.target === item.id)) ? n : null
   const sheetNoticeRef = React.useRef<HTMLParagraphElement>(null)
-  // 「状態を確認」は、照会が確定すると描画されなくなる。フォーカスを、Sheet の中の結果の文へ移す（利用者が移した場合は奪わない）
-  const checkFromSheet = async () => {
-    await operations.check()
-    requestAnimationFrame(() => {
-      // ボタンがなくなった後、フォーカスは body か、Sheet の枠（role=dialog）に戻る場合がある。そのどちらかにある場合だけ移す
-      const active = document.activeElement as HTMLElement | null
-      if (!active || active === document.body || !document.contains(active) || active.matches("[role=dialog],[role=alertdialog]")) sheetNoticeRef.current?.focus()
-    })
+  const pendingCheckFocus = React.useRef<{ openId: string | null; noticeSeq: number } | null>(null)
+  // 照会ボタンが消え、結果の文が DOM に入った commit でだけ移す。応答直後の animation frame は commit より先に実行され得る。
+  React.useLayoutEffect(() => {
+    const pending = pendingCheckFocus.current
+    if (!pending) return
+    if (!open || pending.openId !== openId) { pendingCheckFocus.current = null; return }
+    if (!sheetNotice?.fromCheck || sheetNotice.seq <= pending.noticeSeq || !sheetNoticeRef.current) return
+    pendingCheckFocus.current = null
+    // 利用者がほかの操作へ移したフォーカスは奪わない。消えたボタンの代わりに body / Sheet 枠が残った場合だけ移す。
+    const active = document.activeElement as HTMLElement | null
+    if (!active || active === document.body || !document.contains(active) || active.matches("[role=dialog],[role=alertdialog]")) sheetNoticeRef.current.focus()
+  }, [open, openId, sheetNotice])
+  const checkFromSheet = () => {
+    pendingCheckFocus.current = { openId, noticeSeq: n?.seq ?? 0 }
+    void operations.check()
   }
   const blocked = manageReason !== null || locked || busy
   const self = item?.kind === "member" && item.isSelf
@@ -1448,7 +1455,7 @@ function MemberDetailSheet({
                     <Alert variant="warning">
                       <AlertTitle className="[word-break:auto-phrase]">{operations.unknown.label}が完了したかを確認できていません</AlertTitle>
                       <AlertAction>
-                        <Button size="sm" variant="secondary" onClick={() => void checkFromSheet()} loading={operations.checking}>
+                        <Button size="sm" variant="secondary" onClick={checkFromSheet} loading={operations.checking}>
                           状態を確認
                         </Button>
                       </AlertAction>
