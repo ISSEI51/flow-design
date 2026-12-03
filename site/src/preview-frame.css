@@ -1,7 +1,5 @@
-@import "tailwindcss";
-@import "shadcn/tailwind.css";
-@import "../../registry/foundation/theme.css";
-@source "../../registry";
+@import "./style.css";
 @source "../../preview/src";
 
 html, body, #preview-root { min-height: 100%; margin: 0; }
+#preview-status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

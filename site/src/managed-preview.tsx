@@ -17,7 +17,7 @@ export type ManagedPreviewProps = {
   onStatus?: (status: ManagedPreviewStatus) => void
 }
 
-const brandTokens: Record<NonNullable<ManagedPreviewProps["brand"]>, PreviewTokens> = {
+export const previewBrandTokens: Record<NonNullable<ManagedPreviewProps["brand"]>, PreviewTokens> = {
   neutral: {}, blue: { "--primary": "#1e40af", "--primary-foreground": "#ffffff" }, violet: { "--primary": "#6d28d9", "--primary-foreground": "#ffffff" },
 }
 
@@ -34,7 +34,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   const [fullscreen, setFullscreen] = useState(false)
   const focusBeforeFullscreen = useRef<HTMLElement | null>(null)
   callback.current = props.onStatus
-  const tokens = JSON.stringify({ ...brandTokens[props.brand ?? "neutral"], ...props.tokens })
+  const tokens = JSON.stringify({ ...previewBrandTokens[props.brand ?? "neutral"], ...props.tokens })
   options.current = { locale: props.locale, theme: props.theme, state: props.state, width: props.width, tokens: JSON.parse(tokens) as PreviewTokens }
 
   const update = (next: ManagedPreviewStatus) => { setStatus(next); callback.current?.(next) }
@@ -44,7 +44,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
     if (!current?.isReady()) return
     clearTimer()
     update("loading")
-    try { current.request(type, options.current) }
+    try { current.request(type, type === "reset" ? { ...options.current, tokens: undefined, state: undefined } : options.current) }
     catch { update("error"); return }
     timer.current = setTimeout(() => update("error"), 15_000)
   }
@@ -83,7 +83,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   return <div className="managed-preview" ref={wrapper} data-status={status}>
     <div className="managed-preview-actions"><button type="button" onClick={() => send("reset")} disabled={status !== "ready"}>{text.reset}</button><button type="button" onClick={toggleFullscreen}>{fullscreen ? text.exit : text.fullscreen}</button></div>
     <div className="managed-preview-viewport">
-      {active && <iframe key={`${props.id}-${attempt}`} ref={frame} sandbox="allow-scripts" loading="lazy" title={props.title ?? `${props.id} preview`} style={{ width: props.width ?? "100%" }} />}
+      {active && <iframe key={`${props.id}-${attempt}`} ref={frame} sandbox="allow-scripts allow-forms" loading="lazy" title={props.title ?? `${props.id} preview`} style={{ width: props.width ?? "100%" }} />}
       {active && status !== "ready" && <div className="managed-preview-status" role={status === "error" ? "alert" : "status"}>{text[status]}{status === "error" && <button type="button" onClick={() => setAttempt((value) => value + 1)}>{text.retry}</button>}</div>}
     </div>
   </div>

@@ -24,8 +24,8 @@ test("documented development server serves the same preview artifacts with corre
 })
 
 test("direct Registry preview keeps its theme scoped and updates the code example", async ({ page }) => {
-  await page.goto("en/")
-  await page.addScriptTag({ type: "module", url: "/flow-design/tests/preview-harness.tsx" })
+  await page.goto("tests/preview-harness.html")
+  await expect.poll(() => page.evaluate(() => !!window.__mountComponentPreview)).toBe(true)
   await page.evaluate(() => window.__mountComponentPreview?.({ id: "button", locale: "en", theme: "dark", tokens: { "--primary": "#123456" } }))
   const preview = page.locator("#component-preview-test")
   await expect(preview.locator('[data-slot="button"]')).toBeVisible()
@@ -40,4 +40,40 @@ test("direct Registry preview keeps its theme scoped and updates the code exampl
   await preview.getByRole("button", { name: "Reset" }).click()
   await preview.getByRole("tab", { name: "Code" }).click()
   await expect(preview.locator("pre")).not.toContainText('variant="secondary"')
+  await page.evaluate(() => window.__mountComponentPreview?.({ id: "button", locale: "en", theme: "light", brand: "blue" }))
+  await preview.getByRole("tab", { name: "Preview" }).click()
+  await expect.poll(() => host.evaluate((element) => getComputedStyle(element).getPropertyValue("--primary").trim())).toBe("#1e40af")
+})
+
+test("development frame runs the Flow Business sign-in form", async ({ page }) => {
+  await page.goto("en/")
+  await page.evaluate(async () => {
+    const protocol = await import("/flow-design/preview-contract.js")
+    const frame = document.createElement("iframe")
+    frame.title = "Development Flow Business"
+    frame.setAttribute("sandbox", "allow-scripts allow-forms")
+    document.body.append(frame)
+    protocol.connectPreview(frame, "reference-app", () => {}, () => {})
+  })
+  const frame = page.frameLocator('iframe[title="Development Flow Business"]')
+  await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
+  await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
+  await frame.getByTestId("sign-in-submit").click()
+  await expect(frame.getByTestId("app-shell")).toBeVisible()
+})
+
+test("managed preview reset restores frame defaults and preserves site preferences", async ({ page }) => {
+  await page.goto("tests/preview-harness.html")
+  await expect.poll(() => page.evaluate(() => !!window.__mountManagedPreview)).toBe(true)
+  await page.evaluate(() => { localStorage.setItem("flow-design-language", "en"); localStorage.setItem("flow-design-theme", "dark") })
+  await page.evaluate(() => window.__mountManagedPreview?.({ id: "button", locale: "en", theme: "light", tokens: { "--primary": "#ff0000" } }))
+  const preview = page.locator("#managed-preview-test")
+  await preview.scrollIntoViewIfNeeded()
+  await expect(preview.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator('#managed-preview-test iframe')
+  expect(await frame.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"))).toBe("#ff0000")
+  await page.evaluate(() => window.__resetManagedPreview?.())
+  await expect(preview.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  expect(await frame.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"))).toBe("")
+  expect(await page.evaluate(() => [localStorage.getItem("flow-design-language"), localStorage.getItem("flow-design-theme")])).toEqual(["en", "dark"])
 })
