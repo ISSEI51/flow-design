@@ -16,6 +16,8 @@ import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { companyColumns } from "./company-parts"
 import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
+import { usePreviewLocale } from "../../preview-locale"
+import { englishTableAnnouncements } from "../data-display/table-control-labels"
 
 // ---------------------------------------------------------------- 状態の区別
 type Scenario = "normal" | "fast" | "slow" | "empty" | "no-results" | "error" | "forbidden" | "refresh-error" | "refresh-forbidden"
@@ -41,10 +43,11 @@ declare global {
   }
 }
 
-const columns = companyColumns({ selectable: false })
 const PAGE = 6
 
 function StatesDemo() {
+  const __previewLocale = usePreviewLocale()
+  const columns = useMemo(() => companyColumns({ selectable: false, locale: __previewLocale }), [__previewLocale])
   const [scenario, setScenario] = useState<Scenario>("normal")
   const calls = useRef(0)
   const data = useBrowseData({
@@ -89,7 +92,7 @@ function StatesDemo() {
   return (
     <DemoFrame testId="ds-states">
       <div className="flex flex-col gap-4">
-        <DemoControls legend="取得の結果">
+        <DemoControls legend={__previewLocale === "en" ? "Results of acquisition" : "取得の結果"}>
           {scenarios.map(([v, l]) => (
             <Radio
               key={v}
@@ -109,15 +112,13 @@ function StatesDemo() {
             状態：{data.refreshFailed ? "再取得の失敗（前の内容を表示中）" : { idle: "待機", loading: "初回の読み込み", refreshing: "再取得中", ready: rows.length === 0 ? (scenario === "no-results" ? "検索結果 0件" : "未登録") : "取得成功", error: "取得失敗" }[data.status]}
           </p>
           <DataRefreshIndicator active={data.status === "refreshing"} />
-          <Button variant="outline" size="sm" className="ms-auto" onClick={data.reload} disabled={data.status === "loading" || data.status === "refreshing"}>
-            最新の情報に更新
-          </Button>
+          <Button variant="outline" size="sm" className="ms-auto" onClick={data.reload} disabled={data.status === "loading" || data.status === "refreshing"}>{__previewLocale === "en" ? "Update to the latest information" : "最新の情報に更新"}</Button>
         </div>
         {data.refreshFailed && (
           <DataRegionError
             variant="warning"
-            title="最新の内容を取得できませんでした"
-            description="前回取得した時点の内容を表示しています。"
+            title={__previewLocale === "en" ? "Unable to retrieve the latest information" : "最新の内容を取得できませんでした"}
+            description={__previewLocale === "en" ? "The information from the last time it was retrieved is displayed." : "前回取得した時点の内容を表示しています。"}
             onRetry={data.reload}
             data-testid="ds-refresh-error"
           />
@@ -125,26 +126,25 @@ function StatesDemo() {
         <LoadingReveal loading={data.status === "loading"} data-testid="ds-region">
           <TableScrollArea>
             <DataTable
+              announcementLabels={__previewLocale === "en" ? englishTableAnnouncements : undefined}
               table={table}
-              caption="顧客（状態の例）"
+              caption={__previewLocale === "en" ? "Customer (example of status)" : "顧客（状態の例）"}
               status={status}
               filtered={scenario === "no-results"}
               loadingRowCount={PAGE}
-              noResults={<DataTableMessage title="条件に一致する顧客はいません" description="検索語や条件を変えてください。" />}
-              empty={<DataTableMessage title="顧客はまだ登録されていません" description="登録した顧客が、ここに表示されます。" />}
+              noResults={<DataTableMessage title={__previewLocale === "en" ? "No customers match the criteria" : "条件に一致する顧客はいません"} description={__previewLocale === "en" ? "Please change the search term or criteria." : "検索語や条件を変えてください。"} />}
+              empty={<DataTableMessage title={__previewLocale === "en" ? "The customer has not been registered yet" : "顧客はまだ登録されていません"} description={__previewLocale === "en" ? "Registered customers will be displayed here." : "登録した顧客が、ここに表示されます。"} />}
               error={
                 forbidden ? (
                   // 権限不足は、再取得では解決しない。再試行を置かず、次にすべきことを示す。
-                  <DataTableMessage status="error" title="この一覧を表示する権限がありません" description="管理者に、閲覧の権限を依頼してください。" />
+                  <DataTableMessage status="error" title={__previewLocale === "en" ? "You do not have permission to view this list." : "この一覧を表示する権限がありません"} description={__previewLocale === "en" ? "Please request viewing permission from the administrator." : "管理者に、閲覧の権限を依頼してください。"} />
                 ) : (
                   <DataTableMessage
                     status="error"
-                    title="顧客の一覧を取得できませんでした"
-                    description="サーバーに接続できませんでした。"
+                    title={__previewLocale === "en" ? "Unable to retrieve the list of customers" : "顧客の一覧を取得できませんでした"}
+                    description={__previewLocale === "en" ? "Unable to connect to the server." : "サーバーに接続できませんでした。"}
                     action={
-                      <Button variant="outline" size="sm" onClick={data.reload}>
-                        再試行
-                      </Button>
+                      <Button variant="outline" size="sm" onClick={data.reload}>{__previewLocale === "en" ? "Retry" : "再試行"}</Button>
                     }
                   />
                 )
@@ -159,6 +159,7 @@ function StatesDemo() {
 
 // ---------------------------------------------------------------- 部分的な失敗：失敗した領域だけを示し、その領域だけを再取得する
 function PartialDemo() {
+  const __previewLocale = usePreviewLocale()
   const [failSales, setFailSales] = useState(true)
   const contracts = useBrowseData({ query: "contracts", fetcher: () => new Promise<number>((r) => setTimeout(() => r(328), 300)) })
   const sales = useBrowseData({
@@ -176,20 +177,20 @@ function PartialDemo() {
       <div className="flex flex-col gap-6">
         <dl className="grid grid-cols-1 gap-8 sm:grid-cols-3">
           <div aria-busy={contracts.status === "loading" || undefined}>
-            <dt className="text-ui text-muted-foreground">契約中の顧客</dt>
+            <dt className="text-ui text-muted-foreground">{__previewLocale === "en" ? "Customers under contract" : "契約中の顧客"}</dt>
             <dd className="mt-1 text-metric tabular-nums">
               <DataValue value={value(contracts)} format={(n) => `${n}件`} />
             </dd>
           </div>
           <div aria-busy={sales.status === "loading" || undefined} data-testid="ds-sales">
-            <dt className="text-ui text-muted-foreground">今月の売上</dt>
+            <dt className="text-ui text-muted-foreground">{__previewLocale === "en" ? "This month's sales" : "今月の売上"}</dt>
             {/* 取得できない値は、数値と同じ大きさで強調しない */}
             <dd className={sales.status === "error" ? "mt-3 text-heading" : "mt-1 text-metric tabular-nums"}>
               <DataValue value={value(sales)} format={(n) => `${(n / 10000).toLocaleString("ja-JP")}万円`} />
             </dd>
           </div>
           <div aria-busy={unpaid.status === "loading" || undefined}>
-            <dt className="text-ui text-muted-foreground">未入金</dt>
+            <dt className="text-ui text-muted-foreground">{__previewLocale === "en" ? "Unpaid" : "未入金"}</dt>
             {/* 実際の 0 は 0 と表示する。取得できない値や未登録の値を 0 にしない */}
             <dd className="mt-1 text-metric tabular-nums">
               <DataValue value={value(unpaid)} format={(n) => `${n}円`} />
@@ -198,8 +199,8 @@ function PartialDemo() {
         </dl>
         {sales.status === "error" && (
           <DataRegionError
-            title="今月の売上を取得できませんでした"
-            description="ほかの指標は表示しています。売上だけを再取得できます。"
+            title={__previewLocale === "en" ? "Unable to retrieve this month's sales" : "今月の売上を取得できませんでした"}
+            description={__previewLocale === "en" ? "Other metrics are displayed. You can only retrieve the sales again." : "ほかの指標は表示しています。売上だけを再取得できます。"}
             onRetry={() => {
               setFailSales(false)
               sales.reload()
@@ -222,14 +223,15 @@ const missing: [string, Loadable<number>, string][] = [
 ]
 
 function MissingDemo() {
+  const __previewLocale = usePreviewLocale()
   return (
     <Table data-testid="ds-missing">
-      <TableCaption className="sr-only">値の状態の表示</TableCaption>
+      <TableCaption className="sr-only">{__previewLocale === "en" ? "Display value status" : "値の状態の表示"}</TableCaption>
       <TableHeader>
         <TableRow>
-          <TableHead>状態</TableHead>
-          <TableHead align="right">表示</TableHead>
-          <TableHead>説明</TableHead>
+          <TableHead>{__previewLocale === "en" ? "Status" : "状態"}</TableHead>
+          <TableHead align="right">{__previewLocale === "en" ? "Display" : "表示"}</TableHead>
+          <TableHead>{__previewLocale === "en" ? "Description" : "説明"}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -249,6 +251,7 @@ function MissingDemo() {
 
 // ---------------------------------------------------------------- 長時間の処理（実際の進捗）
 function LongTaskDemo() {
+  const __previewLocale = usePreviewLocale()
   const [state, setState] = useState<"idle" | "running" | "done" | "cancelled">("idle")
   const [done, setDone] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -279,18 +282,14 @@ function LongTaskDemo() {
     <DemoFrame testId="ds-long">
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={start} disabled={state === "running"}>
-            580件の CSV を作成する
-          </Button>
+          <Button variant="secondary" size="sm" onClick={start} disabled={state === "running"}>{__previewLocale === "en" ? "Create 580 CSV files" : "580件の CSV を作成する"}</Button>
           {state === "running" && (
-            <Button variant="ghost" size="sm" onClick={cancel}>
-              作成を中止
-            </Button>
+            <Button variant="ghost" size="sm" onClick={cancel}>{__previewLocale === "en" ? "Cancel creation" : "作成を中止"}</Button>
           )}
         </div>
         {state !== "idle" && (
           <Progress value={(done / total) * 100} status={state === "cancelled" ? "paused" : "default"} className="max-w-md">
-            <ProgressLabel>CSV の作成</ProgressLabel>
+            <ProgressLabel>{__previewLocale === "en" ? "Create CSV" : "CSV の作成"}</ProgressLabel>
             <ProgressValue>{() => `${done} / ${total}件`}</ProgressValue>
           </Progress>
         )}
@@ -309,6 +308,7 @@ const accounts = [
 ]
 
 function AccountDemo() {
+  const __previewLocale = usePreviewLocale()
   const [account, setAccount] = useState("a")
   const data = useBrowseData({
     query: account,
@@ -319,7 +319,7 @@ function AccountDemo() {
     <DemoFrame testId="ds-account">
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-3 text-ui">
-          <span id="ds-account-label">アカウント</span>
+          <span id="ds-account-label">{__previewLocale === "en" ? "Account" : "アカウント"}</span>
           <Select items={accounts} value={account} onValueChange={(v) => setAccount(String(v))}>
             <SelectTrigger aria-labelledby="ds-account-label" className="w-72 max-w-full" data-testid="ds-account-select">
               <SelectValue />
@@ -355,35 +355,36 @@ function AccountDemo() {
 }
 
 export function DataStatesPage() {
+  const __previewLocale = usePreviewLocale()
   return (
     <article>
       <PageHeader
         eyebrow="Patterns / Data Browsing"
         name="Data States"
-        lead="読み込み、再取得、未登録、検索結果 0件、取得失敗、部分的な失敗を区別して伝える。古いデータを最新の結果と誤認させず、失敗を 0 や空として表示しない。"
+        lead={__previewLocale === "en" ? "Clearly distinguish between loading, re-retrieval, unregistered, 0 search results, retrieval failure, and partial failure. Do not mistakenly identify old data as the latest results, and do not display failures as 0 or empty." : "読み込み、再取得、未登録、検索結果 0件、取得失敗、部分的な失敗を区別して伝える。古いデータを最新の結果と誤認させず、失敗を 0 や空として表示しない。"}
       />
 
-      <Section title="状態の区別" lead="200ms 未満の読み込みでは Skeleton を見せない（ちらつきを抑える）。操作の制限は遅らせない。再取得中は前のデータを残し、再取得に失敗した場合も取得成功と区別する。">
+      <Section title={__previewLocale === "en" ? "Distinguishing between states" : "状態の区別"} lead={__previewLocale === "en" ? "Do not show the Skeleton for loads of less than 200ms (to reduce flickering). Do not delay operation restrictions. Retain the previous data during re-fetching, and distinguish between successful and failed re-fetching attempts." : "200ms 未満の読み込みでは Skeleton を見せない（ちらつきを抑える）。操作の制限は遅らせない。再取得中は前のデータを残し、再取得に失敗した場合も取得成功と区別する。"}>
         <StatesDemo />
       </Section>
 
-      <Section title="部分的な失敗" lead="失敗した領域に対応する範囲で示し、ほかの利用できる情報を隠さない。失敗した領域だけを再取得できる。">
+      <Section title={__previewLocale === "en" ? "Partial failure" : "部分的な失敗"} lead={__previewLocale === "en" ? "Indicate the area corresponding to the failed region without hiding other available information. Only the failed areas can be re-acquired." : "失敗した領域に対応する範囲で示し、ほかの利用できる情報を隠さない。失敗した領域だけを再取得できる。"}>
         <PartialDemo />
       </Section>
 
-      <Section title="欠損値" lead="取得済みの値、実際の 0、未登録、取得できない、取得中を区別する。欠損や取得の失敗を 0 にしない。集計値と Chart も同じ。">
+      <Section title={__previewLocale === "en" ? "Missing values" : "欠損値"} lead={__previewLocale === "en" ? "Distinguish between values already obtained, actual 0s, unregistered values, values that cannot be obtained, and values currently being obtained. Do not set missing values or failed acquisitions to 0. The same applies to aggregated values and charts." : "取得済みの値、実際の 0、未登録、取得できない、取得中を区別する。欠損や取得の失敗を 0 にしない。集計値と Chart も同じ。"}>
         <MissingDemo />
       </Section>
 
-      <Section title="長時間の処理" lead="実際の進捗を取得できる場合だけ Progress を使う。時間がかかる場合は、状況の説明と中止を示す。">
+      <Section title={__previewLocale === "en" ? "Long-duration processing" : "長時間の処理"} lead={__previewLocale === "en" ? "Use Progress only when you can obtain the actual progress. If it takes a long time, provide an explanation of the situation and an option to cancel." : "実際の進捗を取得できる場合だけ Progress を使う。時間がかかる場合は、状況の説明と中止を示す。"}>
         <LongTaskDemo />
       </Section>
 
-      <Section title="アカウントの切り替え" lead="アカウント、ワークスペース、権限が変わったら、古いデータを表示し続けない。初回の読み込みとして扱う。">
+      <Section title={__previewLocale === "en" ? "Switching accounts" : "アカウントの切り替え"} lead={__previewLocale === "en" ? "If the account, workspace, or permissions change, do not continue to display the old data. Treat it as the first load." : "アカウント、ワークスペース、権限が変わったら、古いデータを表示し続けない。初回の読み込みとして扱う。"}>
         <AccountDemo />
       </Section>
 
-      <Section title="判断基準">
+      <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
             ["初回の読み込み", "表示予定の構造に合わせた Skeleton。数と高さは表示予定の領域から決める（ページサイズが既知なら loadingRowCount に渡す）"],
@@ -396,7 +397,7 @@ export function DataStatesPage() {
         />
       </Section>
 
-      <Section title="アクセシビリティ">
+      <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
             "読み込み中の領域に aria-busy を付ける。Skeleton は装飾（aria-hidden）として扱う。",
@@ -407,45 +408,45 @@ export function DataStatesPage() {
           ]}
         />
         <div className="mt-6">
-          <AppLink href="#/browsing-app?page=customers">検証画面で、遅い応答と取得失敗を試す</AppLink>
+          <AppLink href="#/browsing-app?page=customers">{__previewLocale === "en" ? "Test slow responses and retrieval failures on the verification screen" : "検証画面で、遅い応答と取得失敗を試す"}</AppLink>
         </div>
       </Section>
 
-      <Section title="使う・避ける">
+      <Section title={__previewLocale === "en" ? "Use/Avoid" : "使う・避ける"}>
         <Compare
           bad={
-            <Mock label="取得できなかった売上を 0円と表示した例">
-              <p className="text-ui text-muted-foreground">今月の売上</p>
-              <p className="text-metric">0円</p>
+            <Mock label={__previewLocale === "en" ? "Example of sales that could not be retrieved being displayed as 0 yen" : "取得できなかった売上を 0円と表示した例"}>
+              <p className="text-ui text-muted-foreground">{__previewLocale === "en" ? "This month's sales" : "今月の売上"}</p>
+              <p className="text-metric">{__previewLocale === "en" ? "0 yen" : "0円"}</p>
             </Mock>
           }
-          badNote="売上がなかったのか、取得できなかったのかを区別できない。"
+          badNote={__previewLocale === "en" ? "It is not possible to distinguish whether there were no sales or whether the data could not be obtained." : "売上がなかったのか、取得できなかったのかを区別できない。"}
           good={
-            <Mock label="取得できなかった売上を「取得できません」と示し、領域のエラーを添えた例">
-              <p className="text-ui text-muted-foreground">今月の売上</p>
-              <p className="mt-2 text-heading text-muted-foreground">取得できません</p>
+            <Mock label={__previewLocale === "en" ? "Example showing sales that could not be retrieved as \"Unable to retrieve\" with an error in the field" : "取得できなかった売上を「取得できません」と示し、領域のエラーを添えた例"}>
+              <p className="text-ui text-muted-foreground">{__previewLocale === "en" ? "This month's sales" : "今月の売上"}</p>
+              <p className="mt-2 text-heading text-muted-foreground">{__previewLocale === "en" ? "Unable to retrieve" : "取得できません"}</p>
             </Mock>
           }
-          goodNote="取得できない値は、文字で示す。0 は実際の 0 だけに使う。"
+          goodNote={__previewLocale === "en" ? "Values that cannot be obtained are indicated in text. Use 0 only for actual zeros." : "取得できない値は、文字で示す。0 は実際の 0 だけに使う。"}
         />
         <Compare
           bad={
-            <Mock label="どの画面でも 50 行の Skeleton を表示する例">
+            <Mock label={__previewLocale === "en" ? "Example of displaying 50 lines of Skeleton on any screen" : "どの画面でも 50 行の Skeleton を表示する例"}>
               {Array.from({ length: 7 }, (_, i) => (
                 <div key={i} className="h-2 rounded-full bg-border" />
               ))}
-              <p className="text-caption text-muted-foreground">…（50 行）</p>
+              <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? "…(50 lines)" : "…（50 行）"}</p>
             </Mock>
           }
-          badNote="実際の表示と高さが合わず、読み込みの後に領域が大きく縮む。"
+          badNote={__previewLocale === "en" ? "The actual display and height do not match, and the area shrinks significantly after loading." : "実際の表示と高さが合わず、読み込みの後に領域が大きく縮む。"}
           good={
-            <Mock label="ページサイズに合わせた数の Skeleton を表示する例">
+            <Mock label={__previewLocale === "en" ? "Example of displaying a number of Skeletons that matches the page size" : "ページサイズに合わせた数の Skeleton を表示する例"}>
               {Array.from({ length: 4 }, (_, i) => (
                 <div key={i} className="h-2 rounded-full bg-border" />
               ))}
             </Mock>
           }
-          goodNote="表示予定の行数（ページサイズ）に合わせ、読み込みの前後で高さを保つ。"
+          goodNote={__previewLocale === "en" ? "Maintain the height before and after loading to match the number of rows to be displayed (page size)." : "表示予定の行数（ページサイズ）に合わせ、読み込みの前後で高さを保つ。"}
         />
       </Section>
     </article>

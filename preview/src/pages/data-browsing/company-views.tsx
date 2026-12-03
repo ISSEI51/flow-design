@@ -13,6 +13,7 @@ import { HorizontalScrollArea } from "@/patterns/table-scroll-area"
 import { formatDate, formatYen, statusLabel, type Customer } from "../../data/data-display/customers"
 import { listBoard, listRenewals, type CompanyQuery } from "../../data/data-browsing/company-server"
 import { StatusText } from "./company-parts"
+import { usePreviewLocale } from "../../preview-locale"
 
 // 表示形式ごとの表示（製品側のコード）。Kanban と Calendar は、閲覧のための簡単な例であり、
 // ドラッグによる状態の変更や予定の変更は行わない（表示形式の変更と、データの変更を分ける）。
@@ -48,10 +49,11 @@ const timeOf = (fetchedAt: number | null) =>
 
 // 同じ条件の再取得の失敗：前の内容を表示していることを、表と同じ文で示す（取得成功と同じ表示にしない）。
 function RefreshFailed({ fetchedAt, onRetry, testId }: { fetchedAt: number | null; onRetry: () => void; testId: string }) {
+  const __previewLocale = usePreviewLocale()
   return (
     <DataRegionError
       variant="warning"
-      title="最新の内容を取得できませんでした"
+      title={__previewLocale === "en" ? "Unable to retrieve the latest information" : "最新の内容を取得できませんでした"}
       description={`${timeOf(fetchedAt)}の時点の内容を表示しています。`}
       onRetry={onRetry}
       data-testid={`${testId}-refresh-error`}
@@ -75,24 +77,24 @@ function RecordButton({ customer, active, onOpen, className, children }: { custo
 }
 
 function ViewMessage({ state, onClearAll }: { state: "empty" | "no-results"; onClearAll: () => void }) {
+  const __previewLocale = usePreviewLocale()
   return state === "no-results" ? (
     <DataTableMessage
       status="no-results"
-      title="条件に一致する顧客はいません"
-      description="検索語や条件を変えてください。"
+      title={__previewLocale === "en" ? "No customers match the criteria" : "条件に一致する顧客はいません"}
+      description={__previewLocale === "en" ? "Please change the search term or criteria." : "検索語や条件を変えてください。"}
       action={
-        <Button variant="outline" size="sm" onClick={onClearAll}>
-          検索語と条件をすべて解除
-        </Button>
+        <Button variant="outline" size="sm" onClick={onClearAll}>{__previewLocale === "en" ? "Clear all search terms and criteria" : "検索語と条件をすべて解除"}</Button>
       }
     />
   ) : (
-    <DataTableMessage status="empty" title="顧客はまだ登録されていません" description="登録した顧客が、ここに表示されます。" />
+    <DataTableMessage status="empty" title={__previewLocale === "en" ? "The customer has not been registered yet" : "顧客はまだ登録されていません"} description={__previewLocale === "en" ? "Registered customers will be displayed here." : "登録した顧客が、ここに表示されます。"} />
   )
 }
 
 // ---------------------------------------------------------------- Kanban：契約状況ごとの件数と進み具合を把握する
 export function BoardView({ workspace, query, filtered, activeId, onOpen, onClearAll, refetchToken, testId }: ViewProps) {
+  const __previewLocale = usePreviewLocale()
   const data = useBrowseData({
     query,
     fetcher: (q, { signal }) => listBoard(workspace, q, PER_COLUMN, signal),
@@ -102,15 +104,15 @@ export function BoardView({ workspace, query, filtered, activeId, onOpen, onClea
   const total = data.data?.reduce((n, c) => n + c.total, 0) ?? 0
   const state = getBrowseViewState({ status: data.status, count: total, filtered })
   return (
-    <section aria-label="カンバン（契約状況ごと）" aria-busy={data.status === "loading" || data.status === "refreshing" || undefined} data-testid={testId} className="flex flex-col gap-4">
+    <section aria-label={__previewLocale === "en" ? "Kanban (by contract status)" : "カンバン（契約状況ごと）"} aria-busy={data.status === "loading" || data.status === "refreshing" || undefined} data-testid={testId} className="flex flex-col gap-4">
       <div className="flex min-h-6 flex-wrap items-center gap-x-4 gap-y-1">
         {/* 表示形式に固有の範囲を明示する（各列は先頭の一部だけ） */}
-        <p className="text-ui text-muted-foreground">各列の先頭 {PER_COLUMN}件を、現在の並べ替えの順に表示しています。すべての行は表で確認できます。</p>
+        <p className="text-ui text-muted-foreground">{__previewLocale === "en" ? "Beginning of each column " : "各列の先頭 "}{PER_COLUMN}{__previewLocale === "en" ? "Items are displayed in the current sort order. All rows can be viewed in the table." : "件を、現在の並べ替えの順に表示しています。すべての行は表で確認できます。"}</p>
         <DataRefreshIndicator active={data.status === "refreshing"} className="ms-auto" />
       </div>
       {data.refreshFailed && <RefreshFailed fetchedAt={data.fetchedAt} onRetry={data.reload} testId={testId} />}
       {state === "error" ? (
-        <DataRegionError title="カンバンを表示できませんでした" description="サーバーに接続できませんでした。" onRetry={data.reload} />
+        <DataRegionError title={__previewLocale === "en" ? "Unable to display the kanban" : "カンバンを表示できませんでした"} description={__previewLocale === "en" ? "Unable to connect to the server." : "サーバーに接続できませんでした。"} onRetry={data.reload} />
       ) : state === "empty" || state === "no-results" ? (
         <ViewMessage state={state} onClearAll={onClearAll} />
       ) : (
@@ -151,7 +153,7 @@ export function BoardView({ workspace, query, filtered, activeId, onOpen, onClea
                       ))}
                 </ul>
                 {data.status !== "loading" && col.total > col.rows.length && (
-                  <p className="text-caption text-muted-foreground">ほか {(col.total - col.rows.length).toLocaleString("ja-JP")}件</p>
+                  <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Other " : "ほか "}{(col.total - col.rows.length).toLocaleString("ja-JP")}件</p>
                 )}
               </div>
             ))}
@@ -182,6 +184,7 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
   month: string
   onMonthChange: (month: string) => void
 }) {
+  const __previewLocale = usePreviewLocale()
   const mobile = useIsMobile()
   const q = { search: query.search, filters: query.filters }
   const data = useBrowseData({
@@ -206,13 +209,13 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
     <section aria-label={`カレンダー（${monthLabel(month)}の更新日）`} aria-busy={data.status === "loading" || data.status === "refreshing" || undefined} data-testid={testId} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon-sm" aria-label="前の月" onClick={() => onMonthChange(shiftMonth(month, -1))}>
+          <Button variant="ghost" size="icon-sm" aria-label={__previewLocale === "en" ? "Previous month" : "前の月"} onClick={() => onMonthChange(shiftMonth(month, -1))}>
             <ChevronLeft />
           </Button>
           <h3 className="min-w-28 text-center text-heading tabular-nums" aria-live="polite">
             {monthLabel(month)}
           </h3>
-          <Button variant="ghost" size="icon-sm" aria-label="次の月" onClick={() => onMonthChange(shiftMonth(month, 1))}>
+          <Button variant="ghost" size="icon-sm" aria-label={__previewLocale === "en" ? "Next month" : "次の月"} onClick={() => onMonthChange(shiftMonth(month, 1))}>
             <ChevronRight />
           </Button>
         </div>
@@ -224,15 +227,12 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
       </div>
       {data.refreshFailed && <RefreshFailed fetchedAt={data.fetchedAt} onRetry={data.reload} testId={testId} />}
       {state === "error" ? (
-        <DataRegionError title="カレンダーを表示できませんでした" description="サーバーに接続できませんでした。" onRetry={data.reload} />
+        <DataRegionError title={__previewLocale === "en" ? "Unable to display the calendar" : "カレンダーを表示できませんでした"} description={__previewLocale === "en" ? "Unable to connect to the server." : "サーバーに接続できませんでした。"} onRetry={data.reload} />
       ) : state === "empty" || state === "no-results" ? (
         // 0 件は「この月に該当がない」ことであり、データの未登録とは限らないため、月の範囲で伝える。
         <p className="flex flex-wrap items-center justify-center gap-x-2 py-8 text-center text-ui text-muted-foreground">
-          {monthLabel(month)}に更新を迎える顧客はいません。
-          {filtered && (
-            <Button variant="link" size="sm" onClick={onClearAll}>
-              検索語と条件をすべて解除
-            </Button>
+          {monthLabel(month)}{__previewLocale === "en" ? "There are no customers with renewals on ." : "に更新を迎える顧客はいません。"}{filtered && (
+            <Button variant="link" size="sm" onClick={onClearAll}>{__previewLocale === "en" ? "Clear all search terms and criteria" : "検索語と条件をすべて解除"}</Button>
           )}
         </p>
       ) : mobile ? (
@@ -301,7 +301,7 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
                           </div>
                         ))}
                       {data.status !== "loading" && list.length > 3 && (
-                        <span className="text-caption text-muted-foreground">ほか {list.length - 3}件</span>
+                        <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Other " : "ほか "}{list.length - 3}件</span>
                       )}
                     </div>
                   )
@@ -332,6 +332,7 @@ export function SimpleList({ rows, activeId, onOpen }: { rows: Customer[]; activ
 }
 
 export function SimpleCards({ rows, activeId, onOpen }: { rows: Customer[]; activeId: string | null; onOpen: (id: string) => void }) {
+  const __previewLocale = usePreviewLocale()
   return (
     <ul className="grid grid-cols-1 gap-4 @xl/page:grid-cols-2 @4xl/page:grid-cols-3" data-testid="view-card">
       {rows.map((c) => (
@@ -339,9 +340,9 @@ export function SimpleCards({ rows, activeId, onOpen }: { rows: Customer[]; acti
           <RecordButton customer={c} active={activeId === c.id} onOpen={onOpen} className="text-body" />
           <StatusText status={c.status} />
           <dl className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-1 text-muted-foreground">
-            <dt>担当者</dt>
+            <dt>{__previewLocale === "en" ? "Contact person" : "担当者"}</dt>
             <dd className="text-foreground">{c.owner}</dd>
-            <dt>月額</dt>
+            <dt>{__previewLocale === "en" ? "Monthly fee" : "月額"}</dt>
             <dd className="text-foreground tabular-nums">{c.monthlyFee === null ? "未設定" : formatYen(c.monthlyFee)}</dd>
           </dl>
         </li>

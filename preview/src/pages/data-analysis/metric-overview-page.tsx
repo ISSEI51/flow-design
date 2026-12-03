@@ -16,6 +16,7 @@ import { Bullets } from "../app-structure/parts"
 import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
 import { analysisContext, analysisContextFor } from "./business-dashboard"
 import { countFormat, fmt, ratioFormat, ready, yenFormat } from "./analysis-parts"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Patterns / Data Analysis / Metric Overview の資料のページ。数値はすべて架空の記録（data-analysis/subscriptions.ts）から集計する。
 
@@ -26,28 +27,29 @@ const o = overviewData({ period, full, comparison, filters: defaultAnalysisFilte
 
 // ---------------------------------------------------------------- 重要度と文字の大きさ
 function HierarchyDemo() {
+  const __previewLocale = usePreviewLocale()
   return (
     <DemoFrame testId="mo-hierarchy">
       <MetricGroup minItemWidth="14rem" className="gap-y-12">
         <Metric
           className="col-span-full"
           size="hero"
-          label="MRR（月額の契約金額）"
+          label={__previewLocale === "en" ? "MRR (Monthly Recurring Revenue)" : "MRR（月額の契約金額）"}
           value={ready(o.mrr.current)}
           format={yenFormat}
           status={{ kind: "partial", text: "2026/11/25時点" }}
-          comparison={<ComparisonValue result={compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) })} label="前月比" baseline={`2026/10/25時点 ${fmt(o.mrr.baseline, yenFormat)}`} direction="increase" format={yenFormat} />}
+          comparison={<ComparisonValue result={compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) })} label={__previewLocale === "en" ? "Monthly change" : "前月比"} baseline={`2026/10/25時点 ${fmt(o.mrr.baseline, yenFormat)}`} direction="increase" format={yenFormat} />}
           sparkline={<Sparkline data={o.mrrSpark} label={`過去 12 か月の月末の MRR は ${fmt(o.mrrSpark[0], yenFormat)}から ${fmt(o.mrrSpark[11], yenFormat)}に変化`} />}
           definition={
             <MetricDefinition label="MRR">
-              <p>その日に有効な契約の月額の合計（税抜き）。初期費用と従量の料金を含めない。</p>
+              <p>{__previewLocale === "en" ? "Total monthly amount (excluding tax) for contracts in effect on that date. Does not include initial costs and usage charges." : "その日に有効な契約の月額の合計（税抜き）。初期費用と従量の料金を含めない。"}</p>
               <p className="tabular-nums">正確な値：{formatMetricValue(o.mrr.current, { ...yenFormat, notation: "standard" })?.text}</p>
             </MetricDefinition>
           }
         />
-        <Metric size="primary" label="契約企業数" value={ready(o.accounts.current)} format={countFormat("社")} />
-        <Metric size="secondary" label="新規の契約（今月）" value={ready(o.newAccounts.current)} format={countFormat("件")} />
-        <Metric size="compact" label="粗利率" value={ready(o.grossMargin.current)} format={ratioFormat} />
+        <Metric size="primary" label={__previewLocale === "en" ? "Number of contracted companies" : "契約企業数"} value={ready(o.accounts.current)} format={countFormat("社")} />
+        <Metric size="secondary" label={__previewLocale === "en" ? "New contract (this month)" : "新規の契約（今月）"} value={ready(o.newAccounts.current)} format={countFormat("件")} />
+        <Metric size="compact" label={__previewLocale === "en" ? "Gross profit margin" : "粗利率"} value={ready(o.grossMargin.current)} format={ratioFormat} />
       </MetricGroup>
     </DemoFrame>
   )
@@ -64,38 +66,31 @@ const samples: [string, number, MetricFormat][] = [
 ]
 
 function FormatDemo() {
+  const __previewLocale = usePreviewLocale()
   const [locale, setLocale] = useState<"ja-JP" | "en-US">("ja-JP")
   const [notation, setNotation] = useState<"auto" | "standard">("auto")
   return (
     <DemoFrame testId="mo-format">
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap gap-x-8 gap-y-2">
-          <DemoControls legend="ロケール">
-            <Radio name="mo-locale" checked={locale === "ja-JP"} onChange={() => setLocale("ja-JP")}>
-              日本語（ja-JP、円）
-            </Radio>
-            <Radio name="mo-locale" checked={locale === "en-US"} onChange={() => setLocale("en-US")}>
-              英語（en-US、USD）
-            </Radio>
+          <DemoControls legend={__previewLocale === "en" ? "locale" : "ロケール"}>
+            <Radio name="mo-locale" checked={locale === "ja-JP"} onChange={() => setLocale("ja-JP")}>{__previewLocale === "en" ? "Japanese (ja-JP, yen)" : "日本語（ja-JP、円）"}</Radio>
+            <Radio name="mo-locale" checked={locale === "en-US"} onChange={() => setLocale("en-US")}>{__previewLocale === "en" ? "English (en-US, USD)" : "英語（en-US、USD）"}</Radio>
           </DemoControls>
-          <DemoControls legend="表記">
-            <Radio name="mo-notation" checked={notation === "auto"} onChange={() => setNotation("auto")}>
-              大きな値は省略
-            </Radio>
-            <Radio name="mo-notation" checked={notation === "standard"} onChange={() => setNotation("standard")}>
-              省略しない
-            </Radio>
+          <DemoControls legend={__previewLocale === "en" ? "Notation" : "表記"}>
+            <Radio name="mo-notation" checked={notation === "auto"} onChange={() => setNotation("auto")}>{__previewLocale === "en" ? "Omit large values" : "大きな値は省略"}</Radio>
+            <Radio name="mo-notation" checked={notation === "standard"} onChange={() => setNotation("standard")}>{__previewLocale === "en" ? "Don't omit" : "省略しない"}</Radio>
           </DemoControls>
         </div>
         <div className="min-w-0 max-w-full">
           <TableScrollArea>
           <Table>
-            <TableCaption className="sr-only">数値の表記の例</TableCaption>
+            <TableCaption className="sr-only">{__previewLocale === "en" ? "Example of numerical notation" : "数値の表記の例"}</TableCaption>
             <TableHeader>
               <TableRow>
-                <TableHead>指標</TableHead>
-                <TableHead align="right">表示</TableHead>
-                <TableHead align="right">省略前の値</TableHead>
+                <TableHead>{__previewLocale === "en" ? "Indicator" : "指標"}</TableHead>
+                <TableHead align="right">{__previewLocale === "en" ? "Display" : "表示"}</TableHead>
+                <TableHead align="right">{__previewLocale === "en" ? "Value before omission" : "省略前の値"}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -118,7 +113,7 @@ function FormatDemo() {
             </TableBody>
           </Table></TableScrollArea>
         </div>
-        <p className="text-caption text-muted-foreground">en-US の例は表記の確認のため、同じ数値をドルとして示している（為替の換算はしていない）。</p>
+        <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? "In the en-US example, the same numbers are shown in dollars to confirm the notation (no currency conversion was done)." : "en-US の例は表記の確認のため、同じ数値をドルとして示している（為替の換算はしていない）。"}</p>
       </div>
     </DemoFrame>
   )
@@ -126,6 +121,7 @@ function FormatDemo() {
 
 // ---------------------------------------------------------------- 増減と良否
 function EvaluationDemo() {
+  const __previewLocale = usePreviewLocale()
   const rows: { label: string; current: number; baseline: number; direction: "increase" | "decrease" | "neutral"; format: MetricFormat; kind?: "ratio" }[] = [
     { label: "売上", current: 8_310_000, baseline: 7_680_000, direction: "increase", format: yenFormat },
     { label: "解約率", current: 0.032, baseline: 0.04, direction: "decrease", format: ratioFormat, kind: "ratio" },
@@ -143,7 +139,7 @@ function EvaluationDemo() {
             label={r.label}
             value={ready(r.current)}
             format={r.format}
-            comparison={<ComparisonValue result={compareValues({ current: ready(r.current), baseline: ready(r.baseline), kind: r.kind })} label="前月比" baseline={`前月 ${fmt(r.baseline, r.format)}`} direction={r.direction} kind={r.kind} format={r.format} />}
+            comparison={<ComparisonValue result={compareValues({ current: ready(r.current), baseline: ready(r.baseline), kind: r.kind })} label={__previewLocale === "en" ? "Monthly change" : "前月比"} baseline={`前月 ${fmt(r.baseline, r.format)}`} direction={r.direction} kind={r.kind} format={r.format} />}
           />
         ))}
       </MetricGroup>
@@ -153,18 +149,19 @@ function EvaluationDemo() {
 
 // ---------------------------------------------------------------- 目標
 function TargetDemo() {
+  const __previewLocale = usePreviewLocale()
   const elapsed = getPeriodElapsed(full, ANALYSIS_TODAY)
   return (
     <DemoFrame testId="mo-target">
       <MetricGroup minItemWidth="14rem">
-        <Metric size="compact" label="売上（目標に未達）" value={ready(83_100_000)} format={yenFormat} target={<MetricTarget value={83_100_000} target={97_100_000} format={yenFormat} label="今月の目標" elapsed={elapsed} />} />
-        <Metric size="compact" label="売上（目標を超過）" value={ready(108_700_000)} format={yenFormat} target={<MetricTarget value={108_700_000} target={97_100_000} format={yenFormat} label="今月の目標" />} />
-        <Metric size="compact" label="解約率（上限の目標）" value={ready(0.018)} format={ratioFormat} target={<MetricTarget value={0.018} target={0.015} direction="decrease" format={ratioFormat} label="月の上限" />} />
-        <Metric size="compact" label="解約率（上限の内）" value={ready(0.006)} format={ratioFormat} target={<MetricTarget value={0.006} target={0.015} direction="decrease" format={ratioFormat} label="月の上限" elapsed={getPeriodElapsed(full, ANALYSIS_TODAY)} />} />
-        <Metric size="compact" label="重大な障害（上限 0 件）" value={ready(3)} format={countFormat("件")} target={<MetricTarget value={3} target={0} direction="decrease" format={countFormat("件")} label="上限" />} />
-        <Metric size="compact" label="営業利益（損益 0 円の目標）" value={ready(120_000)} format={yenFormat} target={<MetricTarget value={120_000} target={0} format={yenFormat} />} />
-        <Metric size="compact" label="赤字の削減（−50万円まで）" value={ready(-1_200_000)} format={yenFormat} target={<MetricTarget value={-1_200_000} target={-500_000} format={yenFormat} />} />
-        <Metric size="compact" label="目標が未設定" value={ready(52)} format={countFormat("件")} target={<MetricTarget value={52} target={null} format={countFormat("件")} />} />
+        <Metric size="compact" label={__previewLocale === "en" ? "Sales (target not achieved)" : "売上（目標に未達）"} value={ready(83_100_000)} format={yenFormat} target={<MetricTarget value={83_100_000} target={97_100_000} format={yenFormat} label={__previewLocale === "en" ? "This month's goal" : "今月の目標"} elapsed={elapsed} />} />
+        <Metric size="compact" label={__previewLocale === "en" ? "Sales (exceeds target)" : "売上（目標を超過）"} value={ready(108_700_000)} format={yenFormat} target={<MetricTarget value={108_700_000} target={97_100_000} format={yenFormat} label={__previewLocale === "en" ? "This month's goal" : "今月の目標"} />} />
+        <Metric size="compact" label={__previewLocale === "en" ? "Churn rate (upper limit target)" : "解約率（上限の目標）"} value={ready(0.018)} format={ratioFormat} target={<MetricTarget value={0.018} target={0.015} direction="decrease" format={ratioFormat} label={__previewLocale === "en" ? "Monthly limit" : "月の上限"} />} />
+        <Metric size="compact" label={__previewLocale === "en" ? "Churn rate (within upper limit)" : "解約率（上限の内）"} value={ready(0.006)} format={ratioFormat} target={<MetricTarget value={0.006} target={0.015} direction="decrease" format={ratioFormat} label={__previewLocale === "en" ? "Monthly limit" : "月の上限"} elapsed={getPeriodElapsed(full, ANALYSIS_TODAY)} />} />
+        <Metric size="compact" label={__previewLocale === "en" ? "Serious failure (maximum 0)" : "重大な障害（上限 0 件）"} value={ready(3)} format={countFormat("件")} target={<MetricTarget value={3} target={0} direction="decrease" format={countFormat("件")} label={__previewLocale === "en" ? "Upper limit" : "上限"} />} />
+        <Metric size="compact" label={__previewLocale === "en" ? "Operating income (target of 0 yen profit/loss)" : "営業利益（損益 0 円の目標）"} value={ready(120_000)} format={yenFormat} target={<MetricTarget value={120_000} target={0} format={yenFormat} />} />
+        <Metric size="compact" label={__previewLocale === "en" ? "Reduce deficit (to -500,000 yen)" : "赤字の削減（−50万円まで）"} value={ready(-1_200_000)} format={yenFormat} target={<MetricTarget value={-1_200_000} target={-500_000} format={yenFormat} />} />
+        <Metric size="compact" label={__previewLocale === "en" ? "No goals set" : "目標が未設定"} value={ready(52)} format={countFormat("件")} target={<MetricTarget value={52} target={null} format={countFormat("件")} />} />
       </MetricGroup>
     </DemoFrame>
   )
@@ -184,13 +181,14 @@ const stateCases: [StateCase, string][] = [
 ]
 
 function StatesDemo() {
+  const __previewLocale = usePreviewLocale()
   const [c, setC] = useState<StateCase>("ready")
   const value: Loadable<number> =
     c === "loading" ? { status: "loading" } : c === "unavailable" ? { status: "unavailable" } : c === "missing" ? ready(null) : c === "zero" ? ready(0) : c === "nan" ? ready(Number.NaN) : ready(384_000)
   return (
     <DemoFrame testId="mo-states">
       <div className="flex flex-col gap-6">
-        <DemoControls legend="値の状態">
+        <DemoControls legend={__previewLocale === "en" ? "value state" : "値の状態"}>
           {stateCases.map(([v, l]) => (
             <Radio key={v} name="mo-state" checked={c === v} onChange={() => setC(v)}>
               {l}
@@ -199,16 +197,16 @@ function StatesDemo() {
         </DemoControls>
         <MetricGroup>
           <Metric
-            label="未入金"
+            label={__previewLocale === "en" ? "Unpaid" : "未入金"}
             value={value}
             format={yenFormat}
             status={c === "stale" ? { kind: "stale", text: "14:32 の時点の値（最新の値を取得できませんでした）" } : c === "provisional" ? { kind: "provisional", text: "未確定（月末に確定）" } : undefined}
-            emptyLabel="データなし"
+            emptyLabel={__previewLocale === "en" ? "No data" : "データなし"}
             data-testid="mo-state-metric"
           />
-          <Metric label="契約企業数" value={ready(428)} format={countFormat("社")} />
+          <Metric label={__previewLocale === "en" ? "Number of contracted companies" : "契約企業数"} value={ready(428)} format={countFormat("社")} />
         </MetricGroup>
-        <p className="text-caption text-muted-foreground">取得できない値、データのない値、算出できない値は、数値と同じ大きさで強調しない。読み込みの前後で、指標の高さを変えない。</p>
+        <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Values that cannot be obtained, have no data, or cannot be calculated are given the same size as numerical values and are not emphasized. Do not change the height of the indicator before and after loading." : "取得できない値、データのない値、算出できない値は、数値と同じ大きさで強調しない。読み込みの前後で、指標の高さを変えない。"}</p>
       </div>
     </DemoFrame>
   )
@@ -216,51 +214,53 @@ function StatesDemo() {
 
 // ---------------------------------------------------------------- Sparkline
 function SparklineDemo() {
+  const __previewLocale = usePreviewLocale()
   const withGap = [12, 14, 13, null, null, 16, 18, 17, 19, 21, 20, 22]
   return (
     <DemoFrame testId="mo-sparkline">
       <MetricGroup minItemWidth="14rem">
-        <Metric size="compact" label="欠損がある推移" value={ready(22)} format={countFormat("件")} sparkline={<Sparkline data={withGap} label="12 か月の件数。4 月と 5 月はデータなし。12 件から 22 件に増加" />} note="4〜5 月はデータなし（線を途切れさせ、0 として描かない）" />
-        <Metric size="compact" label="データ点が足りない" value={ready(3)} format={countFormat("件")} sparkline={<Sparkline data={[1, 3]} label="2 か月だけの値" />} note="値のある点が 4 つ未満のため、推移を描かない" data-testid="mo-sparkline-few" />
+        <Metric size="compact" label={__previewLocale === "en" ? "Transition with deficit" : "欠損がある推移"} value={ready(22)} format={countFormat("件")} sparkline={<Sparkline data={withGap} label={__previewLocale === "en" ? "12 month count. No data for April and May. Increased from 12 to 22" : "12 か月の件数。4 月と 5 月はデータなし。12 件から 22 件に増加"} />} note={__previewLocale === "en" ? "No data from April to May (line is broken and not drawn as 0)" : "4〜5 月はデータなし（線を途切れさせ、0 として描かない）"} />
+        <Metric size="compact" label={__previewLocale === "en" ? "Not enough data points" : "データ点が足りない"} value={ready(3)} format={countFormat("件")} sparkline={<Sparkline data={[1, 3]} label={__previewLocale === "en" ? "Value for only 2 months" : "2 か月だけの値"} />} note={__previewLocale === "en" ? "No trend drawn because there are fewer than 4 points with values" : "値のある点が 4 つ未満のため、推移を描かない"} data-testid="mo-sparkline-few" />
       </MetricGroup>
     </DemoFrame>
   )
 }
 
 export function MetricOverviewPage() {
+  const __previewLocale = usePreviewLocale()
   return (
     <article>
       <PageHeader
         eyebrow="Patterns / Data Analysis"
         name="Metric Overview"
-        lead="現在の状況を、判断に必要な指標の名前と値から伝える。重要度を文字の大きさと配置で示し、比較値、目標、推移、定義は意味がある場合だけ加える。数値はすべて架空のデータ。"
+        lead={__previewLocale === "en" ? "Convey the current situation through the names and values of indicators necessary for judgment. Indicate importance by font size and placement, and add comparative values, goals, trends, and definitions only when meaningful. All numbers are fictitious data." : "現在の状況を、判断に必要な指標の名前と値から伝える。重要度を文字の大きさと配置で示し、比較値、目標、推移、定義は意味がある場合だけ加える。数値はすべて架空のデータ。"}
       />
 
-      <Section title="重要度と文字の大きさ" lead="特に強調する指標 48px / 700、主要な指標 36px / 600、補助の指標 28px / 600、コンパクトな指標 20px / 600。Card で囲まず、余白で区切る。">
+      <Section title={__previewLocale === "en" ? "Importance and font size" : "重要度と文字の大きさ"} lead={__previewLocale === "en" ? "Especially highlighted indicators 48px / 700, main indicators 36px / 600, auxiliary indicators 28px / 600, compact indicators 20px / 600. Don't surround it with Cards, separate it with a margin." : "特に強調する指標 48px / 700、主要な指標 36px / 600、補助の指標 28px / 600、コンパクトな指標 20px / 600。Card で囲まず、余白で区切る。"}>
         <HierarchyDemo />
       </Section>
 
-      <Section title="数値の表記" lead="大きな値は省略表記にし、値が変わる場合は「約」を付ける。省略前の値は定義などで確かめられるようにする。計算には丸める前の値を使う。">
+      <Section title={__previewLocale === "en" ? "Numerical representation" : "数値の表記"} lead={__previewLocale === "en" ? "Large values are abbreviated, and if the value changes, add \"approximately\". The value before omission can be checked in the definition, etc. Use the unrounded value for calculations." : "大きな値は省略表記にし、値が変わる場合は「約」を付ける。省略前の値は定義などで確かめられるようにする。計算には丸める前の値を使う。"}>
         <FormatDemo />
       </Section>
 
-      <Section title="増減と良否" lead="増減の向きは矢印と符号、良否は色で示す。減少が望ましい指標は、向きと良否が逆になるため「改善」「悪化」を文字でも示す。良否を定義できない指標は色を付けない。">
+      <Section title={__previewLocale === "en" ? "Increase/decrease and quality" : "増減と良否"} lead={__previewLocale === "en" ? "The direction of increase or decrease is indicated by an arrow and a sign, and the quality is indicated by color. For indicators that are desirable to decrease, the directions are reversed, indicating ``improvement'' or ``deterioration.'' Indicators whose quality cannot be defined are not colored." : "増減の向きは矢印と符号、良否は色で示す。減少が望ましい指標は、向きと良否が逆になるため「改善」「悪化」を文字でも示す。良否を定義できない指標は色を付けない。"}>
         <EvaluationDemo />
       </Section>
 
-      <Section title="目標" lead="目標がある場合だけ示す。達成率と期間の経過を別の文で示す。100% を超える値はそのまま示し、Progress の表示の範囲と区別する。目標に届かないことだけを理由に Destructive にしない。">
+      <Section title={__previewLocale === "en" ? "goal" : "目標"} lead={__previewLocale === "en" ? "Indicate only if you have a goal. Indicate the percentage of completion and the passage of time in separate sentences. Values ​​exceeding 100% are shown as is, and are distinguished from the Progress display range. Don't become Destructive just because you don't reach your goal." : "目標がある場合だけ示す。達成率と期間の経過を別の文で示す。100% を超える値はそのまま示し、Progress の表示の範囲と区別する。目標に届かないことだけを理由に Destructive にしない。"}>
         <TargetDemo />
       </Section>
 
-      <Section title="データの状態" lead="正常、実際の 0、欠損、読み込み、取得失敗、古いデータ、未確定を区別する。NaN や Infinity を数値として表示しない。">
+      <Section title={__previewLocale === "en" ? "Data status" : "データの状態"} lead={__previewLocale === "en" ? "Distinguish between normal, real 0, missing, read, failed to retrieve, stale data, and indeterminate. Do not display NaN or Infinity as numbers." : "正常、実際の 0、欠損、読み込み、取得失敗、古いデータ、未確定を区別する。NaN や Infinity を数値として表示しない。"}>
         <StatesDemo />
       </Section>
 
-      <Section title="Sparkline" lead="推移が判断に関係する場合だけ使う。欠損は線を途切れさせる。データ点が足りない場合、同じ内容の詳しいグラフが直下にある場合は使わない。">
+      <Section title="Sparkline" lead={__previewLocale === "en" ? "Use only when the transition is related to judgment. Defects break the line. Do not use it if there are not enough data points or if there is a detailed graph with the same content directly below." : "推移が判断に関係する場合だけ使う。欠損は線を途切れさせる。データ点が足りない場合、同じ内容の詳しいグラフが直下にある場合は使わない。"}>
         <SparklineDemo />
       </Section>
 
-      <Section title="判断基準">
+      <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
             ["主要な指標", "3〜5 個を目安にする（固定の上限ではない）。利用者の判断に必要な指標を先に置き、補助の指標は関連する分析の領域に置く"],
@@ -273,7 +273,7 @@ export function MetricOverviewPage() {
         />
       </Section>
 
-      <Section title="アクセシビリティ">
+      <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
             "指標の並びは dl（名前は dt、値は dd）。読み上げは画面の文字と同じ（「約4.42億円」）。省略前の値は定義の Popover で示す。",
@@ -284,14 +284,14 @@ export function MetricOverviewPage() {
           ]}
         />
         <div className="mt-6">
-          <AppLink href="#/analysis-app?page=business">検証画面（事業の状況）で確かめる</AppLink>
+          <AppLink href="#/analysis-app?page=business">{__previewLocale === "en" ? "Check on the verification screen (business status)" : "検証画面（事業の状況）で確かめる"}</AppLink>
         </div>
       </Section>
 
-      <Section title="使う・避ける">
+      <Section title={__previewLocale === "en" ? "Use/Avoid" : "使う・避ける"}>
         <Compare
           bad={
-            <Mock label="同じ大きさの 6 枚のカードに、アイコンと比較値を機械的に付けた例">
+            <Mock label={__previewLocale === "en" ? "Example of mechanically attaching icons and comparison values to six cards of the same size" : "同じ大きさの 6 枚のカードに、アイコンと比較値を機械的に付けた例"}>
               <div className="grid grid-cols-3 gap-2">
                 {Array.from({ length: 6 }, (_, i) => (
                   <div key={i} className="flex flex-col gap-1 rounded-md border border-border p-2">
@@ -304,38 +304,37 @@ export function MetricOverviewPage() {
               </div>
             </Mock>
           }
-          badNote="すべてが同じ重要度に見え、何と比べた値かもわからない。"
+          badNote={__previewLocale === "en" ? "Everything seems to have the same importance, and I don't know what it is compared to." : "すべてが同じ重要度に見え、何と比べた値かもわからない。"}
           good={
-            <Mock label="最も重要な指標を大きく示し、ほかの指標を小さく並べた例">
+            <Mock label={__previewLocale === "en" ? "An example of showing the most important indicators in a larger size and arranging other indicators in a smaller size." : "最も重要な指標を大きく示し、ほかの指標を小さく並べた例"}>
               <span className="text-caption text-muted-foreground">MRR</span>
               <span className="text-page-title">{fmt(o.mrr.current, yenFormat)}</span>
-              <span className="text-caption text-muted-foreground">
-                前月比 {describeComparison(compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) }), { show: "rate" }).text}（10/25時点 {fmt(o.mrr.baseline, yenFormat)}）
+              <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Monthly change " : "前月比 "}{describeComparison(compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) }), { show: "rate" }).text}{__previewLocale === "en" ? "(As of 10/25 " : "（10/25時点 "}{fmt(o.mrr.baseline, yenFormat)}）
               </span>
               <div className="mt-2 flex gap-6">
                 <span className="text-ui">{fmt(o.accounts.current, countFormat("社"))}</span>
-                <span className="text-ui">解約率 {fmt(o.churnRate.current, ratioFormat)}</span>
+                <span className="text-ui">{__previewLocale === "en" ? "Cancellation rate " : "解約率 "}{fmt(o.churnRate.current, ratioFormat)}</span>
               </div>
             </Mock>
           }
-          goodNote="重要度を文字の大きさで示し、比較の対象と値を添える。"
+          goodNote={__previewLocale === "en" ? "Indicate importance by font size, and include comparison targets and values." : "重要度を文字の大きさで示し、比較の対象と値を添える。"}
         />
         <Compare
           bad={
-            <Mock label="解約率の減少を赤い色だけで示した例">
-              <span className="text-caption text-muted-foreground">解約率</span>
+            <Mock label={__previewLocale === "en" ? "Example showing reduction in churn rate using only red color" : "解約率の減少を赤い色だけで示した例"}>
+              <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Cancellation rate" : "解約率"}</span>
               <span className="text-heading text-destructive">3.2%</span>
             </Mock>
           }
-          badNote="減ったのか増えたのか、良いのか悪いのかが色だけでは伝わらない。減少を自動で Destructive にしている。"
+          badNote={__previewLocale === "en" ? "Color alone cannot tell whether it has decreased or increased, whether it is good or bad. Decrease is automatically set to Destructive." : "減ったのか増えたのか、良いのか悪いのかが色だけでは伝わらない。減少を自動で Destructive にしている。"}
           good={
-            <Mock label="解約率の減少を矢印、符号、「改善」の文字で示した例">
-              <span className="text-caption text-muted-foreground">解約率</span>
+            <Mock label={__previewLocale === "en" ? "Example showing reduction in churn rate with arrows, signs, and the word “improvement”" : "解約率の減少を矢印、符号、「改善」の文字で示した例"}>
+              <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Cancellation rate" : "解約率"}</span>
               <span className="text-heading">3.2%</span>
-              <span className="text-caption text-success">↘ −0.8pt 改善（前月 4.0%）</span>
+              <span className="text-caption text-success">{__previewLocale === "en" ? "↘ -0.8pt improvement (4.0% from previous month)" : "↘ −0.8pt 改善（前月 4.0%）"}</span>
             </Mock>
           }
-          goodNote="向きは矢印と符号、良否は色と文字で示す。評価の方向は指標ごとに製品が定義する。"
+          goodNote={__previewLocale === "en" ? "Direction is indicated by arrows and symbols, and quality is indicated by color and text. The direction of evaluation is defined by the product for each indicator." : "向きは矢印と符号、良否は色と文字で示す。評価の方向は指標ごとに製品が定義する。"}
         />
       </Section>
     </article>

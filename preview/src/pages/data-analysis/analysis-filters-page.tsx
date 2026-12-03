@@ -14,11 +14,13 @@ import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
 import { analysisContext } from "./business-dashboard"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Patterns / Data Analysis / Analysis Filters の資料のページ。
 
 // ---------------------------------------------------------------- 期間、集計単位、比較
 function PeriodDemo() {
+  const __previewLocale = usePreviewLocale()
   const [weekStartsOn, setWeekStartsOn] = useState<WeekStartsOn>(1)
   const context = { ...analysisContext, weekStartsOn }
   const a = useAnalysisQuery<AnalysisFilters>({
@@ -44,30 +46,24 @@ function PeriodDemo() {
           <GranularitySelect value={a.query.granularity} onValueChange={a.setGranularity} options={a.granularities} />
           <ComparisonSelect value={a.query.comparison} onValueChange={(m) => a.setComparison(m)} options={["previous-month", "previous-year", "previous-period", "none"]} comparison={a.comparison} />
         </div>
-        <DemoControls legend="週の始まり（製品の設定）">
-          <Radio name="af-week" checked={weekStartsOn === 1} onChange={() => setWeekStartsOn(1)}>
-            月曜日
-          </Radio>
-          <Radio name="af-week" checked={weekStartsOn === 0} onChange={() => setWeekStartsOn(0)}>
-            日曜日
-          </Radio>
+        <DemoControls legend={__previewLocale === "en" ? "Start of the week (product settings)" : "週の始まり（製品の設定）"}>
+          <Radio name="af-week" checked={weekStartsOn === 1} onChange={() => setWeekStartsOn(1)}>{__previewLocale === "en" ? "Monday" : "月曜日"}</Radio>
+          <Radio name="af-week" checked={weekStartsOn === 0} onChange={() => setWeekStartsOn(0)}>{__previewLocale === "en" ? "Sunday" : "日曜日"}</Radio>
         </DemoControls>
         <p role="status" className="min-h-5 text-ui" data-testid="af-notice">
           {a.notice}
         </p>
         <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[12rem_1fr]" data-testid="af-resolved">
-          <dt className="text-muted-foreground">期間の種類</dt>
+          <dt className="text-muted-foreground">{__previewLocale === "en" ? "Type of period" : "期間の種類"}</dt>
           <dd>{a.query.period.kind === "relative" ? "相対期間（保存すると、使う日の「今日」から決まる）" : "固定の期間（保存しても変わらない）"}</dd>
-          <dt className="text-muted-foreground">集計単位</dt>
+          <dt className="text-muted-foreground">{__previewLocale === "en" ? "Aggregation unit" : "集計単位"}</dt>
           <dd data-testid="af-granularity">
-            {granularityLabels[a.query.granularity]}（{a.query.granularityMode === "manual" ? "手動で選択" : "期間に合わせて自動"}）・ {buckets.length} 区間
-            {buckets.some((b) => b.partial) && "（期間の境界で切られた区間を含む）"}
+            {granularityLabels[a.query.granularity]}（{a.query.granularityMode === "manual" ? "手動で選択" : "期間に合わせて自動"}）・ {buckets.length}{__previewLocale === "en" ? " Section" : " 区間"}{buckets.some((b) => b.partial) && "（期間の境界で切られた区間を含む）"}
           </dd>
-          <dt className="text-muted-foreground">新規の契約の合計</dt>
+          <dt className="text-muted-foreground">{__previewLocale === "en" ? "Total number of new contracts" : "新規の契約の合計"}</dt>
           <dd className="tabular-nums" data-testid="af-total">
-            {total}件（集計単位を変えても同じ）
-          </dd>
-          <dt className="text-muted-foreground">バックエンドへ渡す期間</dt>
+            {total}{__previewLocale === "en" ? "Contracts (same even if the aggregation unit is changed)" : "件（集計単位を変えても同じ）"}</dd>
+          <dt className="text-muted-foreground">{__previewLocale === "en" ? "Period to pass to the backend" : "バックエンドへ渡す期間"}</dt>
           <dd className="flex flex-col gap-1 tabular-nums [overflow-wrap:anywhere]" data-testid="af-instant">
             <span>[{tokyo?.start}, {tokyo?.end})（Asia/Tokyo）</span>
             <span className="text-muted-foreground">[{la?.start}, {la?.end})（America/Los_Angeles）</span>
@@ -76,12 +72,12 @@ function PeriodDemo() {
         <div className="min-w-0 max-w-full">
           <TableScrollArea>
           <Table density="compact">
-            <TableCaption className="sr-only">集計の区間</TableCaption>
+            <TableCaption className="sr-only">{__previewLocale === "en" ? "Aggregation period" : "集計の区間"}</TableCaption>
             <TableHeader>
               <TableRow>
-                <TableHead>区間</TableHead>
-                <TableHead>日付</TableHead>
-                <TableHead>状態</TableHead>
+                <TableHead>{__previewLocale === "en" ? "Section" : "区間"}</TableHead>
+                <TableHead>{__previewLocale === "en" ? "Date" : "日付"}</TableHead>
+                <TableHead>{__previewLocale === "en" ? "Status" : "状態"}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -94,7 +90,7 @@ function PeriodDemo() {
               ))}
             </TableBody>
           </Table></TableScrollArea>
-          {buckets.length > 12 && <p className="mt-2 text-caption text-muted-foreground">ほか {buckets.length - 12} 区間</p>}
+          {buckets.length > 12 && <p className="mt-2 text-caption text-muted-foreground">{__previewLocale === "en" ? "Other " : "ほか "}{buckets.length - 12}{__previewLocale === "en" ? " Section" : " 区間"}</p>}
         </div>
       </div>
     </DemoFrame>
@@ -112,6 +108,7 @@ const tzCases: [string, string, string][] = [
 ]
 
 function TimeZoneDemo() {
+  const __previewLocale = usePreviewLocale()
   const [i, setI] = useState(2)
   const [tz, date, name] = tzCases[i]
   const d = fromDateString(date)!
@@ -119,7 +116,7 @@ function TimeZoneDemo() {
   return (
     <DemoFrame testId="af-timezone">
       <div className="flex flex-col gap-4">
-        <DemoControls legend="集計のタイムゾーンと日付（製品が明示的に渡す）">
+        <DemoControls legend={__previewLocale === "en" ? "Time zone and date for aggregation (explicitly provided by the product)" : "集計のタイムゾーンと日付（製品が明示的に渡す）"}>
           {tzCases.map(([, , label], k) => (
             <Radio key={label} name="af-tz" checked={i === k} onChange={() => setI(k)}>
               {label}
@@ -127,17 +124,17 @@ function TimeZoneDemo() {
           ))}
         </DemoControls>
         <p className="text-ui" data-testid="af-tz-summary">
-          {name}：{date.replaceAll("-", "/")} は {hoursInDay(date, tz)} 時間、時間別の区間は {buckets.length} 個
+          {name}：{date.replaceAll("-", "/")} は {hoursInDay(date, tz)}{__previewLocale === "en" ? " Hours, time-based intervals are " : " 時間、時間別の区間は "}{buckets.length} 個
         </p>
         <div className="min-w-0 max-w-full">
           <TableScrollArea>
           <Table density="compact" data-testid="af-tz-table">
-            <TableCaption className="sr-only">時間別の区間</TableCaption>
+            <TableCaption className="sr-only">{__previewLocale === "en" ? "Time-based intervals" : "時間別の区間"}</TableCaption>
             <TableHeader>
               <TableRow>
-                <TableHead>区間</TableHead>
-                <TableHead>開始の時刻（キー）</TableHead>
-                <TableHead align="right">長さ</TableHead>
+                <TableHead>{__previewLocale === "en" ? "Section" : "区間"}</TableHead>
+                <TableHead>{__previewLocale === "en" ? "Start time (key)" : "開始の時刻（キー）"}</TableHead>
+                <TableHead align="right">{__previewLocale === "en" ? "Length" : "長さ"}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -146,7 +143,7 @@ function TimeZoneDemo() {
                   <TableCell className="whitespace-nowrap">{b.label}</TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{b.key}</TableCell>
                   <TableCell align="right" className="whitespace-nowrap tabular-nums">
-                    {b.durationMinutes}分{b.partial && <span className="text-caption text-muted-foreground">（夏時間）</span>}
+                    {b.durationMinutes}分{b.partial && <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "(Daylight Saving Time)" : "（夏時間）"}</span>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -160,6 +157,7 @@ function TimeZoneDemo() {
 
 // ---------------------------------------------------------------- 全体条件と個別条件
 function ScopeDemo() {
+  const __previewLocale = usePreviewLocale()
   const [region, setRegion] = useState<Region | "all">("kanto")
   const [globalPlan, setGlobalPlan] = useState<Plan | "all">("all")
   const [localPlan, setLocalPlan] = useState<Plan | "all">("standard")
@@ -191,25 +189,25 @@ function ScopeDemo() {
     <DemoFrame testId="af-scope">
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap gap-6">
-          <div role="group" aria-label="ページ全体の条件" className="flex flex-wrap gap-4">
+          <div role="group" aria-label={__previewLocale === "en" ? "Conditions for the entire page" : "ページ全体の条件"} className="flex flex-wrap gap-4">
             {select("af-global-region", "全体：地域", region, setRegion, regions.map((r) => [r, regionLabels[r]]), "すべての地域")}
             {select("af-global-plan", "全体：プラン", globalPlan, setGlobalPlan, plans.map((p) => [p, planLabels[p]]), "すべてのプラン")}
           </div>
-          <div role="group" aria-label="グラフだけの条件" className="flex flex-wrap gap-4">
+          <div role="group" aria-label={__previewLocale === "en" ? "Conditions for graphs only" : "グラフだけの条件"} className="flex flex-wrap gap-4">
             {select("af-local-plan", "このグラフ：プラン", localPlan, setLocalPlan, plans.map((p) => [p, planLabels[p]]), "絞り込まない")}
           </div>
         </div>
         <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[12rem_1fr]" data-testid="af-scope-result">
-          <dt className="text-muted-foreground">全体の条件</dt>
+          <dt className="text-muted-foreground">{__previewLocale === "en" ? "Overall conditions" : "全体の条件"}</dt>
           <dd>{describe(global)}</dd>
-          <dt className="text-muted-foreground">このグラフに適用する条件</dt>
+          <dt className="text-muted-foreground">{__previewLocale === "en" ? "Conditions to apply to this graph" : "このグラフに適用する条件"}</dt>
           <dd data-testid="af-scope-effective">
             {scoped.status !== "ready" ? (
-              <span className="text-destructive">全体の条件と重ならないため、このグラフに表示できる対象はありません（全体の条件を上書きしません）</span>
+              <span className="text-destructive">{__previewLocale === "en" ? "There are no items that can be displayed in this graph because they do not overlap with the overall conditions (the overall conditions are not overwritten)." : "全体の条件と重ならないため、このグラフに表示できる対象はありません（全体の条件を上書きしません）"}</span>
             ) : (
               <>
                 {describe(scoped.filters)}
-                {scoped.narrowed.length > 0 && <span className="text-muted-foreground">（全体の条件を引き継ぎ、さらに絞り込み）</span>}
+                {scoped.narrowed.length > 0 && <span className="text-muted-foreground">{__previewLocale === "en" ? "(Inherit the overall conditions and further refine them)" : "（全体の条件を引き継ぎ、さらに絞り込み）"}</span>}
               </>
             )}
           </dd>
@@ -229,31 +227,32 @@ const operations: [string, string, string][] = [
 ]
 
 export function AnalysisFiltersPage() {
+  const __previewLocale = usePreviewLocale()
   return (
     <article>
       <PageHeader
         eyebrow="Patterns / Data Analysis"
         name="Analysis Filters"
-        lead="分析の対象と期間を決める。ページ全体の条件と、グラフや表だけの条件の適用範囲を明確にし、絞り込み、集計の軸、集計単位を別の操作として扱う。"
+        lead={__previewLocale === "en" ? "Determine the subject and period of the analysis. Clarify the scope of application of the conditions for the entire page and the conditions for graphs and tables only, and treat filtering, aggregation axes, and aggregation units as separate operations." : "分析の対象と期間を決める。ページ全体の条件と、グラフや表だけの条件の適用範囲を明確にし、絞り込み、集計の軸、集計単位を別の操作として扱う。"}
       />
 
-      <Section title="期間、集計単位、比較" lead="プリセットはすぐに適用する。期間の指定は「この期間で集計」で適用する（片方の日付だけを変えた途中の期間で集計しない）。今日より後の日は選べない。期間と集計単位は別に持ち、手動で選んだ集計単位は使える限り維持する。">
+      <Section title={__previewLocale === "en" ? "Period, aggregation unit, comparison" : "期間、集計単位、比較"} lead={__previewLocale === "en" ? "Presets are applied immediately. The specified period is applied with \"Aggregate for this period\" (aggregation is not performed for a period in which only one of the dates has been changed). You cannot select a date later than today. The period and aggregation unit are kept separately, and the manually selected aggregation unit is retained for as long as it can be used." : "プリセットはすぐに適用する。期間の指定は「この期間で集計」で適用する（片方の日付だけを変えた途中の期間で集計しない）。今日より後の日は選べない。期間と集計単位は別に持ち、手動で選んだ集計単位は使える限り維持する。"}>
         <PeriodDemo />
       </Section>
 
-      <Section title="時間別の区間とタイムゾーン" lead="時間別の区間は、集計のタイムゾーンのローカル時刻の「時」で区切った実際の区間（半開区間）。夏時間の開始日は存在しない時刻の区間を作らず（23 区間）、終了日は同じ時刻を時差で区別する（25 区間）。">
+      <Section title={__previewLocale === "en" ? "Time-based intervals and time zones" : "時間別の区間とタイムゾーン"} lead={__previewLocale === "en" ? "The intervals by hour are the actual intervals (half-open intervals) divided by the \"hour\" of the local time in the aggregation time zone. The start date of daylight saving time does not create a time interval that does not exist (23 intervals), and the end date distinguishes the same time by the time difference (25 intervals)." : "時間別の区間は、集計のタイムゾーンのローカル時刻の「時」で区切った実際の区間（半開区間）。夏時間の開始日は存在しない時刻の区間を作らず（23 区間）、終了日は同じ時刻を時差で区別する（25 区間）。"}>
         <TimeZoneDemo />
       </Section>
 
-      <Section title="全体条件と個別条件" lead="個別条件は全体条件を引き継ぎ、さらに絞り込む。重ならない場合は、全体条件を黙って上書きせず、表示できる対象がないことを示す。">
+      <Section title={__previewLocale === "en" ? "Overall conditions and individual conditions" : "全体条件と個別条件"} lead={__previewLocale === "en" ? "Individual conditions inherit the overall conditions and further narrow them down. If there is no overlap, do not silently overwrite the overall conditions, but indicate that there are no items that can be displayed." : "個別条件は全体条件を引き継ぎ、さらに絞り込む。重ならない場合は、全体条件を黙って上書きせず、表示できる対象がないことを示す。"}>
         <ScopeDemo />
       </Section>
 
-      <Section title="操作の区別" lead="次の 6 つは別の操作。1 つのフィルターのメニューにまとめない。">
+      <Section title={__previewLocale === "en" ? "Distinguishing between operations" : "操作の区別"} lead={__previewLocale === "en" ? "The following six are different operations. Do not combine them into a single filter menu." : "次の 6 つは別の操作。1 つのフィルターのメニューにまとめない。"}>
         <Rules rows={operations.map(([name, what, ex]) => [name, `${what}。例：${ex}`])} />
       </Section>
 
-      <Section title="判断基準">
+      <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
             ["配置", "全体の条件は Page Header の直下。グラフや表だけの条件は、その見出しの右。同じ条件の選択欄を各グラフに繰り返さない"],
@@ -269,7 +268,7 @@ export function AnalysisFiltersPage() {
         />
       </Section>
 
-      <Section title="アクセシビリティ">
+      <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
             "全体の条件と個別の条件を、名前の付いたグループ（role=\"group\"）に分ける。",
@@ -279,32 +278,32 @@ export function AnalysisFiltersPage() {
           ]}
         />
         <div className="mt-6">
-          <AppLink href="#/analysis-app?page=retention">検証画面（顧客維持の分析）で確かめる</AppLink>
+          <AppLink href="#/analysis-app?page=retention">{__previewLocale === "en" ? "Check on the verification screen (customer retention analysis)" : "検証画面（顧客維持の分析）で確かめる"}</AppLink>
         </div>
       </Section>
 
-      <Section title="使う・避ける">
+      <Section title={__previewLocale === "en" ? "Use/Avoid" : "使う・避ける"}>
         <Compare
           bad={
-            <Mock label="期間、集計単位、指標、表示形式を 1 つのフィルターのメニューにまとめた例">
-              <span className="rounded-md border border-border px-3 py-1 text-ui">フィルター（6）</span>
-              <span className="text-caption text-muted-foreground">期間 ・ 地域 ・ 集計単位 ・ 指標 ・ 表示形式 ・ 比較</span>
+            <Mock label={__previewLocale === "en" ? "Example of combining the time period, aggregation unit, metrics, and display format into a single filter menu" : "期間、集計単位、指標、表示形式を 1 つのフィルターのメニューにまとめた例"}>
+              <span className="rounded-md border border-border px-3 py-1 text-ui">{__previewLocale === "en" ? "Filter (6)" : "フィルター（6）"}</span>
+              <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Period ・ Region ・ Aggregation Unit ・ Indicator ・ Display Format ・ Comparison" : "期間 ・ 地域 ・ 集計単位 ・ 指標 ・ 表示形式 ・ 比較"}</span>
             </Mock>
           }
-          badNote="何が対象を絞り込み、何が表示だけを変えるのかがわからない。"
+          badNote={__previewLocale === "en" ? "I don't know what narrows down the scope and what only changes the display." : "何が対象を絞り込み、何が表示だけを変えるのかがわからない。"}
           good={
-            <Mock label="期間と比較をページの上部に、集計単位をグラフの右に置いた例">
+            <Mock label={__previewLocale === "en" ? "Example with the time period and comparison at the top of the page, and the aggregation unit to the right of the graph" : "期間と比較をページの上部に、集計単位をグラフの右に置いた例"}>
               <div className="flex gap-2">
-                <span className="rounded-md border border-border px-2 py-1 text-caption">今月</span>
-                <span className="rounded-md border border-border px-2 py-1 text-caption">前月と比較</span>
+                <span className="rounded-md border border-border px-2 py-1 text-caption">{__previewLocale === "en" ? "This month" : "今月"}</span>
+                <span className="rounded-md border border-border px-2 py-1 text-caption">{__previewLocale === "en" ? "Comparison with the previous month" : "前月と比較"}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-ui font-semibold">解約率の推移</span>
-                <span className="rounded-md border border-border px-2 py-1 text-caption">月別</span>
+                <span className="text-ui font-semibold">{__previewLocale === "en" ? "Churn rate trends" : "解約率の推移"}</span>
+                <span className="rounded-md border border-border px-2 py-1 text-caption">{__previewLocale === "en" ? "By month" : "月別"}</span>
               </div>
             </Mock>
           }
-          goodNote="ページ全体の条件と、グラフだけの設定を、置く場所で区別する。"
+          goodNote={__previewLocale === "en" ? "Distinguish between the conditions for the entire page and the settings for the graph only based on their placement." : "ページ全体の条件と、グラフだけの設定を、置く場所で区別する。"}
         />
       </Section>
     </article>

@@ -18,6 +18,7 @@ import { TableNoValue } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 
 import { formatDate, formatYen, statusLabel, type ContractStatus, type Customer } from "../../data/data-display/customers"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 
 // 顧客管理の例で共通に使う、列の定義、契約状況の表示、絞り込みの Select、詳細の表示。
 
@@ -30,10 +31,12 @@ const statusTone: Record<ContractStatus, string> = {
 
 // 色の印と文字で示す。色だけに頼らない。文字は foreground にし、選択中の行の面でもコントラストを保つ。
 export function StatusText({ status }: { status: ContractStatus }) {
+  const en = usePreviewLocale() === "en"
+  const english: Record<ContractStatus, string> = { active: "Active", trial: "Trial", paused: "Paused", cancelled: "Canceled" }
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
       <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", statusTone[status])} />
-      {statusLabel[status]}
+      {en ? english[status] : statusLabel[status]}
     </span>
   )
 }
@@ -44,11 +47,11 @@ const regionFilter: FilterFn<DataTableFeatures, Customer> = (row, id, value: str
 
 const helper = createColumnHelper<DataTableFeatures, Customer>()
 
-export const customerColumns = helper.columns([
+export const customerColumns = (locale: PreviewLocale = "ja") => helper.columns([
   helper.display({
     id: "select",
     header: ({ table }) => <DataTablePageCheckbox table={table} />,
-    cell: ({ row }) => <DataTableRowCheckbox row={row} label={`${row.original.company}を選択`} />,
+    cell: ({ row }) => <DataTableRowCheckbox row={row} label={locale === "en" ? `Select ${row.original.company}` : `${row.original.company}を選択`} />,
     size: 48,
     enableSorting: false,
     enableHiding: false,
@@ -58,7 +61,7 @@ export const customerColumns = helper.columns([
   helper.accessor("company", {
     header: ({ column }) => <DataTableColumnHeader column={column} />,
     cell: ({ row, getValue }) => <DataTableRowTrigger row={row}>{getValue()}</DataTableRowTrigger>,
-    meta: { label: "会社名" },
+    meta: { label: locale === "en" ? "Company" : "会社名" },
     size: 260,
     minSize: 160,
     enableHiding: false,
@@ -68,21 +71,21 @@ export const customerColumns = helper.columns([
   helper.accessor("status", {
     header: ({ column }) => <DataTableColumnHeader column={column} />,
     cell: ({ getValue }) => <StatusText status={getValue()} />,
-    meta: { label: "契約状況" },
+    meta: { label: locale === "en" ? "Contract status" : "契約状況" },
     size: 128,
     enableSorting: false,
     filterFn: "equalsString",
   }),
   helper.accessor("owner", {
     header: ({ column }) => <DataTableColumnHeader column={column} />,
-    meta: { label: "担当者", cellClassName: "whitespace-nowrap" },
+    meta: { label: locale === "en" ? "Owner" : "担当者", cellClassName: "whitespace-nowrap" },
     size: 128,
     enableSorting: false,
     filterFn: "equalsString",
   }),
   helper.accessor("region", {
     header: ({ column }) => <DataTableColumnHeader column={column} />,
-    meta: { label: "地域", cellClassName: "whitespace-nowrap" },
+    meta: { label: locale === "en" ? "Region" : "地域", cellClassName: "whitespace-nowrap" },
     size: 112,
     enableSorting: false,
     filterFn: regionFilter,
@@ -91,9 +94,9 @@ export const customerColumns = helper.columns([
     header: ({ column }) => <DataTableColumnHeader column={column} />,
     cell: ({ getValue }) => {
       const v = getValue()
-      return v === null ? <TableNoValue label="未設定" /> : formatYen(v)
+      return v === null ? <TableNoValue label={locale === "en" ? "Not set" : "未設定"} /> : locale === "en" ? new Intl.NumberFormat("en-US", { style: "currency", currency: "JPY" }).format(v) : formatYen(v)
     },
-    meta: { label: "月額", align: "right", cellClassName: "whitespace-nowrap" },
+    meta: { label: locale === "en" ? "Monthly fee" : "月額", align: "right", cellClassName: "whitespace-nowrap" },
     size: 136,
     // 金額は大きい順から見ることが多いため、初めに押したときは降順にする。
     sortDescFirst: true,
@@ -102,8 +105,8 @@ export const customerColumns = helper.columns([
   }),
   helper.accessor("seats", {
     header: ({ column }) => <DataTableColumnHeader column={column} />,
-    cell: ({ getValue }) => `${getValue().toLocaleString("ja-JP")}人`,
-    meta: { label: "利用者数", align: "right", cellClassName: "whitespace-nowrap" },
+    cell: ({ getValue }) => locale === "en" ? `${getValue().toLocaleString("en-US")} users` : `${getValue().toLocaleString("ja-JP")}人`,
+    meta: { label: locale === "en" ? "Users" : "利用者数", align: "right", cellClassName: "whitespace-nowrap" },
     size: 120,
     sortDescFirst: true,
     sortFn: "basic",
@@ -111,8 +114,8 @@ export const customerColumns = helper.columns([
   helper.accessor((c) => (c.renewalDate ? new Date(c.renewalDate) : undefined), {
     id: "renewalDate",
     header: ({ column }) => <DataTableColumnHeader column={column} />,
-    cell: ({ row }) => (row.original.renewalDate ? formatDate(row.original.renewalDate) : <TableNoValue label="未定" />),
-    meta: { label: "更新日", cellClassName: "whitespace-nowrap tabular-nums" },
+    cell: ({ row }) => (row.original.renewalDate ? locale === "en" ? new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric" }).format(new Date(`${row.original.renewalDate}T00:00:00`)) : formatDate(row.original.renewalDate) : <TableNoValue label={locale === "en" ? "TBD" : "未定"} />),
+    meta: { label: locale === "en" ? "Renewal date" : "更新日", cellClassName: "whitespace-nowrap tabular-nums" },
     size: 128,
     // 更新日は近い順に見るため、初めに押したときは昇順にする（日付の列の既定は降順）。
     sortDescFirst: false,
@@ -122,13 +125,13 @@ export const customerColumns = helper.columns([
   helper.accessor("phone", {
     header: ({ column }) => <DataTableColumnHeader column={column} />,
     // 電話番号は数値として比べないため、左寄せのまま桁だけそろえる。
-    meta: { label: "電話番号", cellClassName: "whitespace-nowrap tabular-nums" },
+    meta: { label: locale === "en" ? "Phone" : "電話番号", cellClassName: "whitespace-nowrap tabular-nums" },
     size: 152,
     enableSorting: false,
   }),
   helper.display({
     id: "actions",
-    header: () => <span className="sr-only">操作</span>,
+    header: () => <span className="sr-only">{locale === "en" ? "Actions" : "操作"}</span>,
     cell: ({ row }) => <RowActions customer={row.original} />,
     size: 64,
     enableSorting: false,
@@ -145,25 +148,22 @@ export const RowActionContext = createContext<(action: "compose" | "copy", custo
 
 // 再取得中などで表が locked の間は、表示中の古い行を対象にした操作を防ぐため、メニューを開けない。
 function RowActions({ customer }: { customer: Customer }) {
+  const __previewLocale = usePreviewLocale()
   const run = useContext(RowActionContext)
   const { locked } = useDataTableStatus()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={locked}
-        render={<Button variant="ghost" size="icon-sm" aria-label={`${customer.company}の操作`} className="pointer-coarse:size-12" />}
+        render={<Button variant="ghost" size="icon-sm" aria-label={__previewLocale === "en" ? `Actions for ${customer.company}` : `${customer.company}の操作`} className="pointer-coarse:size-12" />}
       >
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => run("compose", customer)}>
-          <Mail />
-          メールを作成
-        </DropdownMenuItem>
+          <Mail />{__previewLocale === "en" ? "Compose email" : "メールを作成"}</DropdownMenuItem>
         <DropdownMenuItem onClick={() => run("copy", customer)}>
-          <Copy />
-          顧客IDをコピー
-        </DropdownMenuItem>
+          <Copy />{__previewLocale === "en" ? "Copy Customer ID" : "顧客IDをコピー"}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -185,11 +185,12 @@ export function FilterSelect({
   onChange: (value: string | null) => void
   testId?: string
 }) {
-  const items = [{ value: "all", label: "すべて" }, ...options]
+  const locale = usePreviewLocale()
+  const items = [{ value: "all", label: locale === "en" ? "All" : "すべて" }, ...options]
   return (
     <Select items={items} value={value ?? "all"} onValueChange={(v) => onChange(v === "all" || v == null ? null : String(v))}>
       <SelectTrigger aria-label={label} data-testid={testId} className="w-auto min-w-0 text-ui">
-        <SelectValue>{(v: string) => `${label}：${items.find((i) => i.value === v)?.label ?? "すべて"}`}</SelectValue>
+        <SelectValue>{(v: string) => `${label}${locale === "en" ? ": " : "："}${items.find((i) => i.value === v)?.label ?? (locale === "en" ? "All" : "すべて")}`}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         {items.map((i) => (
@@ -223,9 +224,10 @@ export function CustomerDetail({
   /** 閉じた後にフォーカスを戻す要素 */
   returnFocus: () => HTMLElement | null
 }) {
+  const __previewLocale = usePreviewLocale()
   return (
     <Sheet mode="view" open={customer !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent data-testid="customer-detail" closeLabel="詳細を閉じる" finalFocus={() => returnFocus() ?? true}>
+      <SheetContent data-testid="customer-detail" closeLabel={__previewLocale === "en" ? "Close details" : "詳細を閉じる"} finalFocus={() => returnFocus() ?? true}>
         {customer && (
           <>
             <SheetHeader>
@@ -234,18 +236,18 @@ export function CustomerDetail({
             </SheetHeader>
             <SheetBody>
               <dl className="grid gap-3 text-ui">
-                <DetailRow label="契約状況">
+                <DetailRow label={__previewLocale === "en" ? "Contract status" : "契約状況"}>
                   <StatusText status={customer.status} />
                 </DetailRow>
-                <DetailRow label="担当者">{customer.owner}</DetailRow>
-                <DetailRow label="地域">{customer.region}</DetailRow>
-                <DetailRow label="業種">{customer.industry}</DetailRow>
-                <DetailRow label="月額">{customer.monthlyFee === null ? <TableNoValue label="未設定" /> : formatYen(customer.monthlyFee)}</DetailRow>
-                <DetailRow label="利用者数">{customer.seats.toLocaleString("ja-JP")}人</DetailRow>
-                <DetailRow label="更新日">{customer.renewalDate ? formatDate(customer.renewalDate) : <TableNoValue label="未定" />}</DetailRow>
-                <DetailRow label="電話番号">{customer.phone}</DetailRow>
-                <DetailRow label="メール">{customer.email}</DetailRow>
-                <DetailRow label="備考">{customer.note ?? <TableNoValue label="なし" />}</DetailRow>
+                <DetailRow label={__previewLocale === "en" ? "Contact person" : "担当者"}>{customer.owner}</DetailRow>
+                <DetailRow label={__previewLocale === "en" ? "Region" : "地域"}>{customer.region}</DetailRow>
+                <DetailRow label={__previewLocale === "en" ? "Industry" : "業種"}>{customer.industry}</DetailRow>
+                <DetailRow label={__previewLocale === "en" ? "Monthly fee" : "月額"}>{customer.monthlyFee === null ? <TableNoValue label={__previewLocale === "en" ? "Not set" : "未設定"} /> : __previewLocale === "en" ? new Intl.NumberFormat("en-US", { style: "currency", currency: "JPY" }).format(customer.monthlyFee) : formatYen(customer.monthlyFee)}</DetailRow>
+                <DetailRow label={__previewLocale === "en" ? "Number of users" : "利用者数"}>{customer.seats.toLocaleString(__previewLocale === "en" ? "en-US" : "ja-JP")}{__previewLocale === "en" ? " users" : "人"}</DetailRow>
+                <DetailRow label={__previewLocale === "en" ? "Renewal date" : "更新日"}>{customer.renewalDate ? __previewLocale === "en" ? new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric" }).format(new Date(`${customer.renewalDate}T00:00:00`)) : formatDate(customer.renewalDate) : <TableNoValue label={__previewLocale === "en" ? "TBD" : "未定"} />}</DetailRow>
+                <DetailRow label={__previewLocale === "en" ? "Phone number" : "電話番号"}>{customer.phone}</DetailRow>
+                <DetailRow label={__previewLocale === "en" ? "Email" : "メール"}>{customer.email}</DetailRow>
+                <DetailRow label={__previewLocale === "en" ? "Remarks" : "備考"}>{customer.note ?? <TableNoValue label={__previewLocale === "en" ? "None" : "なし"} />}</DetailRow>
               </dl>
             </SheetBody>
           </>

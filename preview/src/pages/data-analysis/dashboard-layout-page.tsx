@@ -17,6 +17,7 @@ import { AppLink, DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
 import { DiffBarChart, countFormat, ratioFormat, yenFormat } from "./analysis-parts"
 import { loadable } from "./business-dashboard"
 import { cn } from "@/lib/utils"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Patterns / Data Analysis / Dashboard Layout の資料のページ。
 
@@ -42,6 +43,7 @@ const types = [
 ]
 
 function TypesDemo() {
+  const __previewLocale = usePreviewLocale()
   return (
     <div className="grid gap-10 @container/page sm:grid-cols-3 sm:gap-8" data-testid="dl-types">
       {types.map((t) => (
@@ -53,7 +55,7 @@ function TypesDemo() {
               <li key={o}>{o}</li>
             ))}
           </ol>
-          <AppLink href={`#/analysis-app?page=${t.id}`}>検証画面で開く</AppLink>
+          <AppLink href={`#/analysis-app?page=${t.id}`}>{__previewLocale === "en" ? "Open in the verification screen" : "検証画面で開く"}</AppLink>
         </div>
       ))}
     </div>
@@ -83,6 +85,7 @@ function LayoutsDemo() {
 
 // 独立した領域：個別に読み込み、失敗し、再取得する。
 function RegionsDemo() {
+  const __previewLocale = usePreviewLocale()
   const [failA, setFailA] = useState(false)
   const [token, setToken] = useState(0)
   const range = { from: new Date(ANALYSIS_TODAY.getFullYear(), ANALYSIS_TODAY.getMonth(), 1), to: ANALYSIS_TODAY }
@@ -102,28 +105,24 @@ function RegionsDemo() {
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap items-center gap-3 text-ui">
           <label className="flex min-h-10 cursor-pointer items-center gap-2">
-            <input type="checkbox" checked={failA} onChange={(e) => setFailA(e.target.checked)} className="size-4 accent-[var(--primary)]" data-testid="dl-fail-a" />
-            契約企業数の取得を失敗させる
-          </label>
-          <Button variant="outline" size="xs" onClick={() => setToken((n) => n + 1)} data-testid="dl-reload">
-            両方を取得し直す
-          </Button>
+            <input type="checkbox" checked={failA} onChange={(e) => setFailA(e.target.checked)} className="size-4 accent-[var(--primary)]" data-testid="dl-fail-a" />{__previewLocale === "en" ? "Cause the retrieval of the number of contracted companies to fail" : "契約企業数の取得を失敗させる"}</label>
+          <Button variant="outline" size="xs" onClick={() => setToken((n) => n + 1)} data-testid="dl-reload">{__previewLocale === "en" ? "Re-retrieve both" : "両方を取得し直す"}</Button>
         </div>
         <PageColumns layout="equal">
           <AnalysisRegion
-            title="契約企業数"
+            title={__previewLocale === "en" ? "Number of contracted companies" : "契約企業数"}
             level={3}
             status={a.status}
             error={a.status === "error" ? { title: "契約企業数を取得できませんでした", description: "解約率は表示しています。", onRetry: () => { setFailA(false); a.reload() } } : null}
             data-testid="dl-region-a"
           >
             <MetricGroup>
-              <Metric size="secondary" label="2026/11/25時点" value={loadable(a.status, a.data)} format={countFormat("社")} />
+              <Metric size="secondary" label={__previewLocale === "en" ? "As of November 25, 2026" : "2026/11/25時点"} value={loadable(a.status, a.data)} format={countFormat("社")} />
             </MetricGroup>
           </AnalysisRegion>
-          <AnalysisRegion title="今月の解約率" level={3} status={b.status} data-testid="dl-region-b">
+          <AnalysisRegion title={__previewLocale === "en" ? "This month's cancellation rate" : "今月の解約率"} level={3} status={b.status} data-testid="dl-region-b">
             <MetricGroup>
-              <Metric size="secondary" label="途中経過（25日間）" value={loadable(b.status, b.data)} format={ratioFormat} />
+              <Metric size="secondary" label={__previewLocale === "en" ? "Interim results (25 days)" : "途中経過（25日間）"} value={loadable(b.status, b.data)} format={ratioFormat} />
             </MetricGroup>
           </AnalysisRegion>
         </PageColumns>
@@ -135,6 +134,7 @@ function RegionsDemo() {
 // タブと折りたたみの中のグラフ。Tabs と Accordion は既定で非表示の内容も DOM に残す（keepMounted）。
 // 非表示の間は大きさが 0 になるため、Chart は大きさを測れるまで描かず、表示されたときに親の幅で描く。
 function HiddenChartsDemo() {
+  const __previewLocale = usePreviewLocale()
   const range = { from: new Date(ANALYSIS_TODAY.getFullYear(), ANALYSIS_TODAY.getMonth(), 1), to: ANALYSIS_TODAY }
   const b = mrrBridge(range, defaultAnalysisFilters)
   const bridge = [
@@ -149,21 +149,21 @@ function HiddenChartsDemo() {
       <div className="flex flex-col gap-8">
         <Tabs defaultValue="bridge">
           <TabsList>
-            <TabsTrigger value="bridge">MRR の増減の内訳</TabsTrigger>
-            <TabsTrigger value="profit">地域別の営業利益</TabsTrigger>
+            <TabsTrigger value="bridge">{__previewLocale === "en" ? "Breakdown of MRR fluctuations" : "MRR の増減の内訳"}</TabsTrigger>
+            <TabsTrigger value="profit">{__previewLocale === "en" ? "Operating profit by region" : "地域別の営業利益"}</TabsTrigger>
           </TabsList>
           <TabsContent value="bridge" data-testid="dl-tab-bridge">
-            <DiffBarChart items={bridge} format={yenFormat} title="今月の MRR の増減の内訳" testId="dl-tab-bridge-chart" />
+            <DiffBarChart items={bridge} format={yenFormat} title={__previewLocale === "en" ? "Breakdown of this month's MRR increase/decrease" : "今月の MRR の増減の内訳"} testId="dl-tab-bridge-chart" />
           </TabsContent>
           <TabsContent value="profit" data-testid="dl-tab-profit">
-            <DiffBarChart items={profit} format={yenFormat} title="今月の地域別の営業利益" testId="dl-tab-profit-chart" />
+            <DiffBarChart items={profit} format={yenFormat} title={__previewLocale === "en" ? "Operating profit by region this month" : "今月の地域別の営業利益"} testId="dl-tab-profit-chart" />
           </TabsContent>
         </Tabs>
         <Accordion>
           <AccordionItem value="profit">
-            <AccordionTrigger>地域別の営業利益（折りたたみ）</AccordionTrigger>
+            <AccordionTrigger>{__previewLocale === "en" ? "Operating profit by region (collapsible)" : "地域別の営業利益（折りたたみ）"}</AccordionTrigger>
             <AccordionContent>
-              <DiffBarChart items={profit} format={yenFormat} title="今月の地域別の営業利益（折りたたみ）" testId="dl-accordion-chart" />
+              <DiffBarChart items={profit} format={yenFormat} title={__previewLocale === "en" ? "Operating profit by region for this month (collapsible)" : "今月の地域別の営業利益（折りたたみ）"} testId="dl-accordion-chart" />
             </AccordionContent>
           </AccordionItem>
         </Accordion>
@@ -173,31 +173,32 @@ function HiddenChartsDemo() {
 }
 
 export function DashboardLayoutPage() {
+  const __previewLocale = usePreviewLocale()
   return (
     <article>
       <PageHeader
         eyebrow="Patterns / Data Analysis"
         name="Dashboard Layout"
-        lead="分析の画面を、利用者が考える順（現在の状況 → 変化 → 要因 → 具体的なデータ → 次の行動）に並べる。すべての領域を必須にせず、目的に応じて厚くする領域を変える。"
+        lead={__previewLocale === "en" ? "Arrange the analysis screens in the order that users think (current situation → change → factors → specific data → next action). Do not make all areas mandatory, but change the areas to focus on depending on the objective." : "分析の画面を、利用者が考える順（現在の状況 → 変化 → 要因 → 具体的なデータ → 次の行動）に並べる。すべての領域を必須にせず、目的に応じて厚くする領域を変える。"}
       />
 
-      <Section title="3 つの型" lead="固定のテンプレートではなく、設計の判断の基準として使う。">
+      <Section title={__previewLocale === "en" ? "Three types" : "3 つの型"} lead={__previewLocale === "en" ? "Use them as criteria for design decisions rather than as fixed templates." : "固定のテンプレートではなく、設計の判断の基準として使う。"}>
         <TypesDemo />
       </Section>
 
-      <Section title="Chart と Table の配置" lead="情報の関係から選ぶ。画面を埋めるためだけに複数の列にしない。">
+      <Section title={__previewLocale === "en" ? "Placement of Charts and Tables" : "Chart と Table の配置"} lead={__previewLocale === "en" ? "Choose based on the relationship between the information. Do not use multiple columns solely to fill the screen." : "情報の関係から選ぶ。画面を埋めるためだけに複数の列にしない。"}>
         <LayoutsDemo />
       </Section>
 
-      <Section title="独立した領域" lead="領域ごとに読み込み、再取得、エラーを示す。一部の失敗で、ほかの領域を隠さない。比べる必要のある指標（同じ時点の値）は、1 回の取得でそろえる。">
+      <Section title={__previewLocale === "en" ? "Independent areas" : "独立した領域"} lead={__previewLocale === "en" ? "Load, re-retrieve, and indicate errors for each area. Do not hide other areas due to partial failures. Metrics that need to be compared (values at the same point in time) should be collected in a single retrieval." : "領域ごとに読み込み、再取得、エラーを示す。一部の失敗で、ほかの領域を隠さない。比べる必要のある指標（同じ時点の値）は、1 回の取得でそろえる。"}>
         <RegionsDemo />
       </Section>
 
-      <Section title="タブと折りたたみの中のグラフ" lead="Tabs と Accordion は、非表示の内容も DOM に残す。非表示の間のグラフは描かずに場所だけを確保し、表示したときに親の幅で描く。">
+      <Section title={__previewLocale === "en" ? "Graphs in tabs and accordions" : "タブと折りたたみの中のグラフ"} lead={__previewLocale === "en" ? "Tabs and Accordions leave hidden content in the DOM. For graphs that are hidden, do not render them but reserve space for them, and when they are displayed, render them with the width of their parent." : "Tabs と Accordion は、非表示の内容も DOM に残す。非表示の間のグラフは描かずに場所だけを確保し、表示したときに親の幅で描く。"}>
         <HiddenChartsDemo />
       </Section>
 
-      <Section title="判断基準">
+      <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
             ["最大幅と余白", "Page Layout の Wide（最大 1440px）。余白はデスクトップ 24px、モバイル 16px。並べたグラフの間は 24px、セクションの間は 48px、大きな分析の章の間は 64〜96px。列の多い監視の表は最大幅を設けなくてよい"],
@@ -213,7 +214,7 @@ export function DashboardLayoutPage() {
         />
       </Section>
 
-      <Section title="アクセシビリティ">
+      <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
             "各領域は見出し（h2、h3）を持ち、見出しの一覧から移動できる。",
@@ -224,10 +225,10 @@ export function DashboardLayoutPage() {
         />
       </Section>
 
-      <Section title="使う・避ける">
+      <Section title={__previewLocale === "en" ? "Use/Avoid" : "使う・避ける"}>
         <Compare
           bad={
-            <Mock label="同じ大きさのカードを 3 列 2 行に並べたダッシュボードの例">
+            <Mock label={__previewLocale === "en" ? "Example of a dashboard with cards of the same size arranged in 3 columns and 2 rows" : "同じ大きさのカードを 3 列 2 行に並べたダッシュボードの例"}>
               <div className="grid grid-cols-3 gap-2">
                 {Array.from({ length: 6 }, (_, i) => (
                   <div key={i} className="h-12 rounded-md border border-border" />
@@ -235,9 +236,9 @@ export function DashboardLayoutPage() {
               </div>
             </Mock>
           }
-          badNote="考える順がなく、どこから読めばよいかわからない。"
+          badNote={__previewLocale === "en" ? "There is no logical order, so it's unclear where to start reading." : "考える順がなく、どこから読めばよいかわからない。"}
           good={
-            <Mock label="主要な指標、全幅の推移、内訳と表の順に並べたダッシュボードの例">
+            <Mock label={__previewLocale === "en" ? "Example of a dashboard arranged in the order of key indicators, full-width trends, breakdowns, and tables" : "主要な指標、全幅の推移、内訳と表の順に並べたダッシュボードの例"}>
               <div className="flex gap-4">
                 <span className="h-6 w-20 rounded-sm bg-muted-foreground/40" />
                 <span className="h-4 w-12 self-end rounded-sm bg-border" />
@@ -250,7 +251,7 @@ export function DashboardLayoutPage() {
               </div>
             </Mock>
           }
-          goodNote="現在の状況 → 推移 → 内訳の順に、重要度を大きさと位置で示す。"
+          goodNote={__previewLocale === "en" ? "The importance is indicated by size and position, in the order of current status → trends → breakdown." : "現在の状況 → 推移 → 内訳の順に、重要度を大きさと位置で示す。"}
         />
       </Section>
     </article>

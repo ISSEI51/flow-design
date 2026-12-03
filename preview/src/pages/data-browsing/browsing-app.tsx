@@ -30,6 +30,7 @@ import { PlaceholderScreen } from "../app-structure/structure-screens"
 import { ProductMark, StructureSidebar } from "../app-structure/structure-sidebar"
 import { CompanyBrowser, viewOptions, type BrowseView, type BrowserSnapshot } from "./company-browser"
 import { CompanyDetailPage } from "./company-detail"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Data Browsing の 5 種類を組み合わせた、営業管理の検証用の画面。正式な Pages の実装ではない。
 // App Structure の検証画面（structure-app）と同じ Sidebar と App Shell を使い、顧客の一覧と詳細を作る。
@@ -143,6 +144,7 @@ function CustomersScreen({
   onReload: () => void
   onWorkspaceChange: (ws: string) => void
 }) {
+  const __previewLocale = usePreviewLocale()
   const { mainRef } = useAppShell()
   useEffect(() => {
     if (readListKey() !== listKey) window.history.replaceState({ ...(window.history.state ?? {}), fdListKey: listKey }, "")
@@ -166,9 +168,7 @@ function CustomersScreen({
         </PageHeaderContent>
         <PageHeaderActions>
           <Button onClick={() => setCreating(true)} data-testid="browsing-create">
-            <Plus />
-            顧客を登録
-          </Button>
+            <Plus />{__previewLocale === "en" ? "Register a customer" : "顧客を登録"}</Button>
         </PageHeaderActions>
       </PageHeader>
       <CompanyBrowser
@@ -211,6 +211,7 @@ function CustomersScreen({
 }
 
 function CreateCompanySheet({ open, onOpenChange, workspace, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; workspace: string; onCreated: () => void }) {
+  const __previewLocale = usePreviewLocale()
   const [name, setName] = useState("")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -225,7 +226,7 @@ function CreateCompanySheet({ open, onOpenChange, workspace, onCreated }: { open
     <Sheet mode="edit" open={open} onOpenChange={(o) => !saving && onOpenChange(o)} unsavedChanges={name.trim() !== ""} onDiscardRequest={null}>
       <SheetContent size="sm" data-testid="browsing-create-sheet">
         <SheetHeader>
-          <SheetTitle>顧客を登録</SheetTitle>
+          <SheetTitle>{__previewLocale === "en" ? "Register a customer" : "顧客を登録"}</SheetTitle>
         </SheetHeader>
         <SheetBody>
           <form
@@ -254,19 +255,15 @@ function CreateCompanySheet({ open, onOpenChange, workspace, onCreated }: { open
                 </p>
               )}
               <Field>
-                <FieldLabel>会社名</FieldLabel>
+                <FieldLabel>{__previewLocale === "en" ? "Company name" : "会社名"}</FieldLabel>
                 <Input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="organization" />
               </Field>
             </FieldGroup>
           </form>
         </SheetBody>
         <SheetFooter>
-          <Button variant="secondary" disabled={saving} onClick={() => onOpenChange(false)}>
-            キャンセル
-          </Button>
-          <Button type="submit" form="browsing-create-form" loading={saving}>
-            登録する
-          </Button>
+          <Button variant="secondary" disabled={saving} onClick={() => onOpenChange(false)}>{__previewLocale === "en" ? "Cancel" : "キャンセル"}</Button>
+          <Button type="submit" form="browsing-create-form" loading={saving}>{__previewLocale === "en" ? "Register" : "登録する"}</Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>
@@ -285,6 +282,7 @@ function ServerControls({
   onRefetch: () => void
   onWorkspaceChange: (ws: string) => void
 }) {
+  const __previewLocale = usePreviewLocale()
   const [, force] = useState(0)
   const set = (fn: () => void) => {
     fn()
@@ -301,13 +299,13 @@ function ServerControls({
     <Section divider data-testid="browsing-controls" className="mt-8">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>検証用の操作</SectionTitle>
-          <SectionDescription>模擬のサーバーの設定。製品の画面には含めない。</SectionDescription>
+          <SectionTitle>{__previewLocale === "en" ? "Operations for verification" : "検証用の操作"}</SectionTitle>
+          <SectionDescription>{__previewLocale === "en" ? "Configuration of a simulated server. Not included in the product screen." : "模擬のサーバーの設定。製品の画面には含めない。"}</SectionDescription>
         </SectionHeading>
       </SectionHeader>
       <div className="grid gap-6 text-ui @3xl/page:grid-cols-2">
         <fieldset className="flex flex-wrap items-center gap-x-4">
-          <legend className="mb-1 font-medium">応答までの時間</legend>
+          <legend className="mb-1 font-medium">{__previewLocale === "en" ? "Time to response" : "応答までの時間"}</legend>
           {(
             [
               [100, "短い（100ms）"],
@@ -325,12 +323,12 @@ function ServerControls({
           )}
         </fieldset>
         <fieldset className="flex flex-wrap items-center gap-x-4">
-          <legend className="mb-1 font-medium">件数</legend>
+          <legend className="mb-1 font-medium">{__previewLocale === "en" ? "Number of items" : "件数"}</legend>
           {radio("count", "exact", companyServer.countMode, "正確な件数を返す", () => set(() => (companyServer.countMode = "exact")))}
           {radio("count", "unknown", companyServer.countMode, "件数を返さない", () => set(() => (companyServer.countMode = "unknown")))}
         </fieldset>
         <fieldset className="flex flex-wrap items-center gap-x-4">
-          <legend className="mb-1 font-medium">一括操作の結果</legend>
+          <legend className="mb-1 font-medium">{__previewLocale === "en" ? "Result of batch operation" : "一括操作の結果"}</legend>
           {(
             [
               ["success", "すべて成功"],
@@ -344,13 +342,13 @@ function ServerControls({
           ).map(([v, l]) => radio("bulk", v, companyServer.bulkMode, l, () => set(() => (companyServer.bulkMode = v))))}
         </fieldset>
         <div className="flex flex-col gap-2">
-          <p className="font-medium">ワークスペース</p>
+          <p className="font-medium">{__previewLocale === "en" ? "Workspace" : "ワークスペース"}</p>
           <Select
             items={workspaces.map((w) => ({ value: w.id, label: w.name }))}
             value={ws}
             onValueChange={(v) => onWorkspaceChange(String(v))}
           >
-            <SelectTrigger aria-label="ワークスペース" className="w-72 max-w-full" data-testid="browsing-workspace">
+            <SelectTrigger aria-label={__previewLocale === "en" ? "Workspace" : "ワークスペース"} className="w-72 max-w-full" data-testid="browsing-workspace">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -363,24 +361,16 @@ function ServerControls({
           </Select>
         </div>
         <div className="flex flex-wrap items-center gap-3 @3xl/page:col-span-2">
-          <Button variant="outline" size="xs" data-testid="browsing-fail-next" onClick={() => set(() => (companyServer.failNext.list = true))}>
-            次の一覧の取得を失敗させる
-          </Button>
+          <Button variant="outline" size="xs" data-testid="browsing-fail-next" onClick={() => set(() => (companyServer.failNext.list = true))}>{__previewLocale === "en" ? "Cause the retrieval of the following list to fail" : "次の一覧の取得を失敗させる"}</Button>
           <label className="flex min-h-10 cursor-pointer items-center gap-2">
             <input
               type="checkbox"
               checked={companyServer.activityAlwaysFails}
               onChange={(e) => set(() => (companyServer.activityAlwaysFails = e.target.checked))}
               className="size-4 accent-[var(--primary)]"
-            />
-            詳細ページの取引の履歴の取得を失敗させる
-          </label>
-          <Button variant="outline" size="xs" data-testid="browsing-refetch" onClick={onRefetch}>
-            最新の情報に更新
-          </Button>
-          <Button variant="outline" size="xs" onClick={onReload}>
-            一覧を作り直す
-          </Button>
+            />{__previewLocale === "en" ? "Cause the retrieval of the transaction history on the details page to fail" : "詳細ページの取引の履歴の取得を失敗させる"}</label>
+          <Button variant="outline" size="xs" data-testid="browsing-refetch" onClick={onRefetch}>{__previewLocale === "en" ? "Update to the latest information" : "最新の情報に更新"}</Button>
+          <Button variant="outline" size="xs" onClick={onReload}>{__previewLocale === "en" ? "Recreate the list" : "一覧を作り直す"}</Button>
         </div>
       </div>
     </Section>
@@ -404,6 +394,7 @@ function navFor(groups: NavGroup[]): NavGroup[] {
 }
 
 export function BrowsingApp() {
+  const __previewLocale = usePreviewLocale()
   const [route, setRoute] = useState(() => withListKey(readRoute()))
   const [reloadToken, setReloadToken] = useState(0)
   const [open, setOpen] = useState(true)
@@ -500,7 +491,7 @@ export function BrowsingApp() {
           <SidebarTrigger className="-ml-2" />
           <span className="flex min-w-0 items-center gap-3 text-ui font-semibold">
             <ProductMark />
-            <span className="truncate">Flow 営業管理</span>
+            <span className="truncate">{__previewLocale === "en" ? "Flow Sales Management" : "Flow 営業管理"}</span>
           </span>
         </AppShellHeader>
         <AppShellMain

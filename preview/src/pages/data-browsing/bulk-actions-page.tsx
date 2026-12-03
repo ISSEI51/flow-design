@@ -6,6 +6,7 @@ import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { CompanyBrowser } from "./company-browser"
 import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
+import { usePreviewLocale } from "../../preview-locale"
 
 const modes: [BulkMode, string][] = [
   ["success", "すべて成功"],
@@ -18,6 +19,7 @@ const modes: [BulkMode, string][] = [
 ]
 
 function BulkOptions() {
+  const __previewLocale = usePreviewLocale()
   const [mode, setMode] = useState<BulkMode>(companyServer.bulkMode)
   const [progress, setProgress] = useState(companyServer.bulkReportsProgress)
   useEffect(() => {
@@ -30,45 +32,42 @@ function BulkOptions() {
   }, [mode, progress])
   return (
     <div className="flex flex-col gap-2">
-      <DemoControls legend="模擬のサーバーの結果">
+      <DemoControls legend={__previewLocale === "en" ? "Results from the simulated server" : "模擬のサーバーの結果"}>
         {modes.map(([v, l]) => (
           <Radio key={v} name="ba-mode" checked={mode === v} onChange={() => setMode(v)}>
             {l}
           </Radio>
         ))}
       </DemoControls>
-      <DemoControls legend="進捗">
-        <Radio name="ba-progress" checked={progress} onChange={() => setProgress(true)}>
-          実際の進捗を報告する
-        </Radio>
-        <Radio name="ba-progress" checked={!progress} onChange={() => setProgress(false)}>
-          進捗を報告しない
-        </Radio>
+      <DemoControls legend={__previewLocale === "en" ? "Progress" : "進捗"}>
+        <Radio name="ba-progress" checked={progress} onChange={() => setProgress(true)}>{__previewLocale === "en" ? "Report actual progress" : "実際の進捗を報告する"}</Radio>
+        <Radio name="ba-progress" checked={!progress} onChange={() => setProgress(false)}>{__previewLocale === "en" ? "Do not report progress" : "進捗を報告しない"}</Radio>
       </DemoControls>
     </div>
   )
 }
 
 export function BulkActionsPage() {
+  const __previewLocale = usePreviewLocale()
   return (
     <article>
       <PageHeader
         eyebrow="Patterns / Data Browsing"
         name="Bulk Actions"
-        lead="選んだ複数の行に、まとめて操作する。選択の範囲（このページ、検索結果の全件）を区別し、実行を始めた時点で対象を固定する。成功、失敗、結果の不明を分けて伝える。"
+        lead={__previewLocale === "en" ? "Perform operations on multiple selected rows at once. Distinguish between the scope of selection (this page, all search results) and fix the target when execution begins. Communicate success, failure, and unknown results separately." : "選んだ複数の行に、まとめて操作する。選択の範囲（このページ、検索結果の全件）を区別し、実行を始めた時点で対象を固定する。成功、失敗、結果の不明を分けて伝える。"}
       />
 
-      <Section title="操作できる例" lead="行を選ぶと、件数の行が一括操作のバーに変わる（表の位置は動かない）。ページをまたいで選び、検索結果の全件を選び、担当者の変更や削除を実行する。一部失敗では、失敗した行だけを選択したまま残し、その行だけを再試行できる。">
+      <Section title={__previewLocale === "en" ? "Examples of operations that can be performed" : "操作できる例"} lead={__previewLocale === "en" ? "When a row is selected, the row showing the number of items changes to a batch operation bar (the position of the table does not change). Select across pages, select all items in the search results, and change or delete the person in charge. If some rows fail, you can leave only the failed rows selected and retry only those rows." : "行を選ぶと、件数の行が一括操作のバーに変わる（表の位置は動かない）。ページをまたいで選び、検索結果の全件を選び、担当者の変更や削除を実行する。一部失敗では、失敗した行だけを選択したまま残し、その行だけを再試行できる。"}>
         <div className="flex flex-col gap-6">
           <BulkOptions />
           <DemoFrame>
             <CompanyBrowser testId="ba-demo" workspace="hq" features={{ bulk: true }} />
           </DemoFrame>
-          <AppLink href="#/browsing-app?page=customers">検証画面で、表示形式の切り替えと組み合わせて試す</AppLink>
+          <AppLink href="#/browsing-app?page=customers">{__previewLocale === "en" ? "On the verification screen, try it in combination with switching the display format." : "検証画面で、表示形式の切り替えと組み合わせて試す"}</AppLink>
         </div>
       </Section>
 
-      <Section title="選択の範囲">
+      <Section title={__previewLocale === "en" ? "Selection range" : "選択の範囲"}>
         <Rules
           rows={[
             ["ページ内の選択", "見出しの Checkbox は、表示中のページの選択できる行だけを選ぶ。一部を選んでいるときは Indeterminate"],
@@ -81,7 +80,7 @@ export function BulkActionsPage() {
         />
       </Section>
 
-      <Section title="実行と結果">
+      <Section title={__previewLocale === "en" ? "Implementation and results" : "実行と結果"}>
         <Bullets
           items={[
             "よく使う操作を 1〜3 個直接置き、その他は Dropdown Menu にまとめる。Secondary と Ghost を基本にし、危険な操作は Destructive の文字の色にする。",
@@ -95,45 +94,45 @@ export function BulkActionsPage() {
         />
       </Section>
 
-      <Section title="使う・避ける">
+      <Section title={__previewLocale === "en" ? "Use/Avoid" : "使う・避ける"}>
         <Compare
           bad={
-            <Mock label="「本当によろしいですか？」だけの確認">
-              <p className="text-heading">本当によろしいですか？</p>
+            <Mock label={__previewLocale === "en" ? "Only confirming with \"Are you sure?\"" : "「本当によろしいですか？」だけの確認"}>
+              <p className="text-heading">{__previewLocale === "en" ? "Are you sure?" : "本当によろしいですか？"}</p>
               <div className="flex justify-end gap-2 text-ui">
-                <span className="rounded-md px-3 py-2">いいえ</span>
-                <span className="rounded-md bg-destructive px-3 py-2 text-destructive-foreground">はい</span>
+                <span className="rounded-md px-3 py-2">{__previewLocale === "en" ? "No" : "いいえ"}</span>
+                <span className="rounded-md bg-destructive px-3 py-2 text-destructive-foreground">{__previewLocale === "en" ? "Yes" : "はい"}</span>
               </div>
             </Mock>
           }
-          badNote="何を、何件、どう変えるのか、取り消せるのかがわからない。"
+          badNote={__previewLocale === "en" ? "I don't know what, how many, how to change, or whether I can cancel it." : "何を、何件、どう変えるのか、取り消せるのかがわからない。"}
           good={
-            <Mock label="対象、件数、取り消せないことを示した削除の確認">
-              <p className="text-heading">12件の顧客を削除しますか？</p>
-              <p className="text-ui text-muted-foreground">対象：株式会社青葉製作所、朝日商事 ほか 10件。削除すると元に戻せません。</p>
+            <Mock label={__previewLocale === "en" ? "Confirmation of deletion indicating the target, number of items, and that it cannot be undone" : "対象、件数、取り消せないことを示した削除の確認"}>
+              <p className="text-heading">{__previewLocale === "en" ? "Do you want to delete 12 customers?" : "12件の顧客を削除しますか？"}</p>
+              <p className="text-ui text-muted-foreground">{__previewLocale === "en" ? "Targets: Aoba Seisakusho Co., Ltd., Asahi Shoji Co., Ltd., and 10 others. Once deleted, they cannot be restored." : "対象：株式会社青葉製作所、朝日商事 ほか 10件。削除すると元に戻せません。"}</p>
               <div className="flex justify-end gap-2 text-ui">
-                <span className="rounded-md px-3 py-2">キャンセル</span>
-                <span className="rounded-md bg-destructive px-3 py-2 text-destructive-foreground">12件を削除する</span>
+                <span className="rounded-md px-3 py-2">{__previewLocale === "en" ? "Cancel" : "キャンセル"}</span>
+                <span className="rounded-md bg-destructive px-3 py-2 text-destructive-foreground">{__previewLocale === "en" ? "Delete 12 items" : "12件を削除する"}</span>
               </div>
             </Mock>
           }
-          goodNote="実行のボタンにも、操作と件数を書く。"
+          goodNote={__previewLocale === "en" ? "The action and the number of items should also be written on the Execute button." : "実行のボタンにも、操作と件数を書く。"}
         />
         <Compare
           bad={
-            <Mock label="一部の失敗を、数秒で消える Toast だけで知らせた例">
-              <p className="ml-auto rounded-md bg-foreground px-3 py-2 text-ui text-background">一部の更新に失敗しました</p>
+            <Mock label={__previewLocale === "en" ? "Example of notifying some failures only with a Toast that disappears after a few seconds" : "一部の失敗を、数秒で消える Toast だけで知らせた例"}>
+              <p className="ml-auto rounded-md bg-foreground px-3 py-2 text-ui text-background">{__previewLocale === "en" ? "Some updates failed" : "一部の更新に失敗しました"}</p>
             </Mock>
           }
-          badNote="どの行が失敗したかを確かめられず、再試行の対象もわからない。"
+          badNote={__previewLocale === "en" ? "It is not possible to determine which rows failed, and it is also unclear which ones should be retried." : "どの行が失敗したかを確かめられず、再試行の対象もわからない。"}
           good={
-            <Mock label="完了と失敗の件数、失敗した行と理由、失敗した行だけの再試行を一覧の上に残した例">
-              <p className="text-ui font-medium">12件のうち、9件の担当者の変更が完了しました</p>
-              <p className="text-ui text-muted-foreground">失敗 3件：朝日商事（ほかの利用者が編集中）…</p>
-              <span className="w-fit rounded-md bg-secondary px-3 py-1.5 text-ui">失敗した 3件を再試行</span>
+            <Mock label={__previewLocale === "en" ? "Example of the number of completed and failed items, the failed rows and reasons, and a retry of only the failed rows being left at the top of the list" : "完了と失敗の件数、失敗した行と理由、失敗した行だけの再試行を一覧の上に残した例"}>
+              <p className="text-ui font-medium">{__previewLocale === "en" ? "Changes to 9 out of 12 responsible parties have been completed." : "12件のうち、9件の担当者の変更が完了しました"}</p>
+              <p className="text-ui text-muted-foreground">{__previewLocale === "en" ? "3 failures: Asahi Trading (being edited by another user)…" : "失敗 3件：朝日商事（ほかの利用者が編集中）…"}</p>
+              <span className="w-fit rounded-md bg-secondary px-3 py-1.5 text-ui">{__previewLocale === "en" ? "Retry the 3 failed items" : "失敗した 3件を再試行"}</span>
             </Mock>
           }
-          goodNote="結果を一覧の上に残し、失敗した行だけを選択したままにする。"
+          goodNote={__previewLocale === "en" ? "Leave the results at the top of the list and keep only the failed rows selected." : "結果を一覧の上に残し、失敗した行だけを選択したままにする。"}
         />
       </Section>
     </article>

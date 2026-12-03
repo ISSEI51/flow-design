@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 import { analysisServer, request } from "../../data/data-analysis/analysis-server"
 import { alertsAt, opsClock, opsTime, servicesAt, transfersAt, type ServiceState } from "../../data/data-analysis/operations"
 import { countFormat, fmt, ready } from "./analysis-parts"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Operational Dashboard（業務・リアルタイムの監視）の例：決済と請求の処理の監視。
 // 考える順：対応が必要な情報（アラート）→ 現在の状態（指標）→ サービスごとの状態 → 個別の処理の進捗。
@@ -65,6 +66,7 @@ const stateText: Record<ServiceState, { label: string; icon: typeof CircleCheck;
 const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`
 
 export function OperationsDashboard() {
+  const __previewLocale = usePreviewLocale()
   const tick = useTick()
   const [auto, setAuto] = useState(!analysisServer.realtime.paused)
   useEffect(() => {
@@ -107,20 +109,15 @@ export function OperationsDashboard() {
     <PageLayout width="wide" data-testid="analysis-operations">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>処理の監視</PageHeaderTitle>
-          <PageHeaderDescription>架空のデータ。直近 15 分の値。{auto ? `${analysisServer.realtime.intervalMs / 1000} 秒ごとに更新します。` : "自動の更新を止めています。"}</PageHeaderDescription>
+          <PageHeaderTitle>{__previewLocale === "en" ? "Process monitoring" : "処理の監視"}</PageHeaderTitle>
+          <PageHeaderDescription>{__previewLocale === "en" ? "fictitious data. Value for the last 15 minutes." : "架空のデータ。直近 15 分の値。"}{auto ? `${analysisServer.realtime.intervalMs / 1000} 秒ごとに更新します。` : "自動の更新を止めています。"}</PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions className="items-center gap-4">
           <span className="text-caption text-muted-foreground tabular-nums" data-testid="ops-updated">
-            {opsClock(opsTime(tick))} 時点
-          </span>
+            {opsClock(opsTime(tick))}{__previewLocale === "en" ? " point in time" : " 時点"}</span>
           <label className="flex min-h-10 cursor-pointer items-center gap-2 text-ui">
-            <Switch checked={auto} onCheckedChange={setAuto} data-testid="ops-auto" />
-            自動で更新
-          </label>
-          <Button variant="secondary" size="sm" onClick={() => opsTicker.advance()} data-testid="ops-refresh">
-            最新の情報に更新
-          </Button>
+            <Switch checked={auto} onCheckedChange={setAuto} data-testid="ops-auto" />{__previewLocale === "en" ? "Update automatically" : "自動で更新"}</label>
+          <Button variant="secondary" size="sm" onClick={() => opsTicker.advance()} data-testid="ops-refresh">{__previewLocale === "en" ? "Update to the latest information" : "最新の情報に更新"}</Button>
         </PageHeaderActions>
       </PageHeader>
 
@@ -128,17 +125,15 @@ export function OperationsDashboard() {
         {/* 対応が必要な情報を最初に置く（Operational Dashboard の例外の順序） */}
         <section aria-labelledby="ops-alerts-title" className="flex flex-col gap-4" data-testid="ops-alerts">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="ops-alerts-title" tabIndex={-1} className="text-section outline-none">
-              対応が必要なアラート <span className="tabular-nums">{open.length}件</span>
+            <h2 id="ops-alerts-title" tabIndex={-1} className="text-section outline-none">{__previewLocale === "en" ? "Alerts that require action " : "対応が必要なアラート "}<span className="tabular-nums">{open.length}件</span>
             </h2>
             {pending.length > 0 && (
               <Button variant="outline" size="sm" onClick={() => setShownIds(latest.map((a) => a.id))} data-testid="ops-show-new">
-                新しいアラートを表示（{pending.length}件）
-              </Button>
+                新しいアラートを表示（{pending.length}{__previewLocale === "en" ? "items)" : "件）"}</Button>
             )}
           </div>
           {open.length === 0 ? (
-            <p className="text-ui text-muted-foreground">対応が必要なアラートはありません。</p>
+            <p className="text-ui text-muted-foreground">{__previewLocale === "en" ? "There are no alerts that require action." : "対応が必要なアラートはありません。"}</p>
           ) : (
             <ul ref={listRef} className="flex flex-col">
               {open.map((a, i) => (
@@ -164,40 +159,38 @@ export function OperationsDashboard() {
                       pendingFocus.current = i
                       setAcknowledged((x) => [...x, a.id])
                     }}
-                  >
-                    対応済みにする
-                  </Button>
+                  >{__previewLocale === "en" ? "Mark as supported" : "対応済みにする"}</Button>
                 </li>
               ))}
             </ul>
           )}
         </section>
 
-        <AnalysisRegion title="現在の状態" divider status="ready" data-testid="ops-metrics">
+        <AnalysisRegion title={__previewLocale === "en" ? "current status" : "現在の状態"} divider status="ready" data-testid="ops-metrics">
           <MetricGroup>
             <Metric
-              label="エラー率が上限を超えたサービス"
+              label={__previewLocale === "en" ? "Services whose error rate exceeds the upper limit" : "エラー率が上限を超えたサービス"}
               value={ready(overLimit.length)}
               format={countFormat("件")}
               note={overLimit.length ? overLimit.map((s) => s.name).join("、") : `${services.length} サービスすべてが上限の内`}
               data-testid="ops-over-limit"
             />
-            <Metric label="対応が必要なアラート" value={ready(open.length)} format={countFormat("件")} />
-            <Metric label="処理件数" value={ready(processed)} format={countFormat("件")} note="直近 15 分、すべてのサービス" />
+            <Metric label={__previewLocale === "en" ? "Alerts that require action" : "対応が必要なアラート"} value={ready(open.length)} format={countFormat("件")} />
+            <Metric label={__previewLocale === "en" ? "Number of cases processed" : "処理件数"} value={ready(processed)} format={countFormat("件")} note={__previewLocale === "en" ? "Last 15 minutes, all services" : "直近 15 分、すべてのサービス"} />
           </MetricGroup>
         </AnalysisRegion>
 
-        <AnalysisRegion title="サービスごとの状態" divider status="ready" data-testid="ops-services">
+        <AnalysisRegion title={__previewLocale === "en" ? "Status of each service" : "サービスごとの状態"} divider status="ready" data-testid="ops-services">
           <TableScrollArea className="max-w-full">
             <Table>
-              <TableCaption className="sr-only">サービスごとの状態</TableCaption>
+              <TableCaption className="sr-only">{__previewLocale === "en" ? "Status of each service" : "サービスごとの状態"}</TableCaption>
               <TableHeader>
                 <TableRow>
-                  <TableHead>サービス</TableHead>
-                  <TableHead>状態</TableHead>
-                  <TableHead align="right">エラー率</TableHead>
-                  <TableHead align="right">応答時間</TableHead>
-                  <TableHead align="right">処理件数</TableHead>
+                  <TableHead>{__previewLocale === "en" ? "service" : "サービス"}</TableHead>
+                  <TableHead>{__previewLocale === "en" ? "Status" : "状態"}</TableHead>
+                  <TableHead align="right">{__previewLocale === "en" ? "error rate" : "エラー率"}</TableHead>
+                  <TableHead align="right">{__previewLocale === "en" ? "response time" : "応答時間"}</TableHead>
+                  <TableHead align="right">{__previewLocale === "en" ? "Number of cases processed" : "処理件数"}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -215,7 +208,7 @@ export function OperationsDashboard() {
                       </TableCell>
                       <TableCell align="right" className="whitespace-nowrap tabular-nums">
                         <span className={s.errorRate > s.errorLimit ? "font-semibold" : undefined}>{pct(s.errorRate, 2)}</span>
-                        <span className="text-caption text-muted-foreground">（上限 {pct(s.errorLimit)}）</span>
+                        <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "(upper limit " : "（上限 "}{pct(s.errorLimit)}）</span>
                       </TableCell>
                       <TableCell align="right" className="whitespace-nowrap tabular-nums">
                         {s.p95Ms.toLocaleString("ja-JP")}ms
@@ -232,7 +225,7 @@ export function OperationsDashboard() {
         </AnalysisRegion>
 
         <AnalysisRegion
-          title="口座振替の処理状況"
+          title={__previewLocale === "en" ? "Account transfer processing status" : "口座振替の処理状況"}
           description={`12 月分の口座振替のデータの作成。${transfers.data ? `${opsClock(opsTime(transfers.data.tick))} 時点の値。` : ""}`}
           divider
           status={transfers.status}
@@ -242,12 +235,10 @@ export function OperationsDashboard() {
           {tr ? (
             <div className="flex max-w-xl flex-col gap-3">
               <Progress value={(tr.processed / tr.total) * 100}>
-                <ProgressLabel>作成済み</ProgressLabel>
+                <ProgressLabel>{__previewLocale === "en" ? "Already created" : "作成済み"}</ProgressLabel>
                 <ProgressValue>{() => `${tr.processed.toLocaleString("ja-JP")} / ${tr.total.toLocaleString("ja-JP")}件`}</ProgressValue>
               </Progress>
-              <p className="text-ui text-muted-foreground tabular-nums">
-                作成できなかった口座 {tr.failed.toLocaleString("ja-JP")}件（口座の情報の不備）
-              </p>
+              <p className="text-ui text-muted-foreground tabular-nums">{__previewLocale === "en" ? "Account that could not be created " : "作成できなかった口座 "}{tr.failed.toLocaleString("ja-JP")}{__previewLocale === "en" ? "(Inaccurate account information)" : "件（口座の情報の不備）"}</p>
             </div>
           ) : (
             <div className="h-16" />

@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils"
 
 import type { TrendRow } from "../../data/data-analysis/analysis-model"
 import { ANALYSIS_TODAY } from "../../data/data-analysis/subscriptions"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Data Analysis の検証画面と資料のページで共有する、プレビュー専用の部品。Registry には含めない。
 
@@ -30,6 +31,13 @@ export const yenFormat: MetricFormat = { style: "currency", unit: "円" }
 export const ratioFormat: MetricFormat = { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 }
 export const marginFormat: MetricFormat = { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 }
 export const countFormat = (unit: string): MetricFormat => ({ unit })
+export const localizedMetricFormat = (format: MetricFormat, locale: "ja" | "en"): MetricFormat => {
+  if (locale === "ja") return format
+  if (format.style === "currency" && format.unit === "円") return { ...format, locale: "en-US", unit: undefined, currency: "JPY" }
+  if (format.unit === "件") return { ...format, locale: "en-US", unit: " items" }
+  if (format.unit === "社") return { ...format, locale: "en-US", unit: " companies" }
+  return { ...format, locale: "en-US" }
+}
 
 export const fmt = (v: number | null | undefined, format: MetricFormat) => formatMetricValue(v, format)?.text ?? "—"
 /** 万円の単位の軸の目盛り */
@@ -58,18 +66,15 @@ const trendConfig = {
 } satisfies ChartConfig
 
 export function MrrTrendChart({ rows, forecastBasis, testId, height = "h-80" }: { rows: TrendRow[]; forecastBasis: Date | null; testId?: string; height?: string }) {
+  const __previewLocale = usePreviewLocale()
   const titleId = useId()
   const descId = useId()
   const shown = forecastBasis ? rows : rows.filter((r) => !r.isFuture)
   const config = forecastBasis ? trendConfig : (({ forecast: _f, ...rest }) => rest)(trendConfig)
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
-      <p id={titleId} className="sr-only">
-        月末の MRR の推移
-      </p>
-      <p id={descId} className="text-caption text-muted-foreground">
-        月末の時点の値。今月は {ANALYSIS_TODAY.getMonth() + 1}月{ANALYSIS_TODAY.getDate()}日時点の途中経過（点線）。前年は同じ月の値（灰色の破線）。
-        {forecastBasis ? `予測は ${formatDate(forecastBasis)} を基準にした製品の算出（橙の破線と範囲）。` : "予測のデータはありません。"}
+      <p id={titleId} className="sr-only">{__previewLocale === "en" ? "MRR trends at the end of the month" : "月末の MRR の推移"}</p>
+      <p id={descId} className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Value as of the end of the month. This month is " : "月末の時点の値。今月は "}{ANALYSIS_TODAY.getMonth() + 1}月{ANALYSIS_TODAY.getDate()}{__previewLocale === "en" ? "Progress as of the specified day (dotted line). The value for the same month in the previous year (gray dashed line)." : "日時点の途中経過（点線）。前年は同じ月の値（灰色の破線）。"}{forecastBasis ? `予測は ${formatDate(forecastBasis)} を基準にした製品の算出（橙の破線と範囲）。` : "予測のデータはありません。"}
       </p>
       <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className={cn("aspect-auto w-full", height)}>
         <ComposedChart data={shown} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
@@ -96,7 +101,7 @@ export function MrrTrendChart({ rows, forecastBasis, testId, height = "h-80" }: 
       </ChartContainer>
       <ChartDetails>
         <ChartDataTable
-          caption="月末の MRR の推移"
+          caption={__previewLocale === "en" ? "MRR trends at the end of the month" : "月末の MRR の推移"}
           data={shown.map((r) => ({
             month: r.fullLabel,
             actual: r.confirmed ?? (r.inProgress ? r.partial : null),
@@ -186,6 +191,7 @@ export function ComparisonTable({
   /** compact：すべての行を省略表記にする（同じ単位の列で、表記を混在させない）。省略すると行ごとに、現在値と基準値で同じ表記にする */
   notation?: "compact"
 }) {
+  const __previewLocale = usePreviewLocale()
   // 同じ行（同じ列）の値の表記をそろえる。「約102万円」と「173,000円」を並べない。
   const rowFormat = (r: ComparisonRowSpec): MetricFormat => {
     if (r.format.style === "ratio") return r.format
@@ -198,9 +204,9 @@ export function ComparisonTable({
         <TableCaption className="sr-only">{caption}</TableCaption>
         <TableHeader>
           <TableRow>
-            <TableHead>指標</TableHead>
+            <TableHead>{__previewLocale === "en" ? "Indicator" : "指標"}</TableHead>
             <TableHead align="right">{currentLabel}</TableHead>
-            <TableHead>増減</TableHead>
+            <TableHead>{__previewLocale === "en" ? "Increase/decrease" : "増減"}</TableHead>
             <TableHead align="right">{baselineLabel}</TableHead>
           </TableRow>
         </TableHeader>
@@ -213,7 +219,7 @@ export function ComparisonTable({
               </TableCell>
               <TableCell className="min-w-32">
                 <ComparisonValue
-                  label={<span className="sr-only">増減</span>}
+                  label={<span className="sr-only">{__previewLocale === "en" ? "Increase/decrease" : "増減"}</span>}
                   result={compareValues({
                     current: ready(r.current),
                     baseline: r.baselineUnavailable ? { status: "unavailable" } : ready(r.baseline),
@@ -269,6 +275,7 @@ export function BreakdownBars({
   max?: number
   testId?: string
 }) {
+  const __previewLocale = usePreviewLocale()
   const top = max ?? Math.max(...items.map((i) => i.value ?? 0), 0)
   return (
     <ul className="flex flex-col gap-1" data-testid={testId}>
@@ -280,7 +287,7 @@ export function BreakdownBars({
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 text-ui font-medium [word-break:auto-phrase]">{item.label}</span>
-              <span className="shrink-0 text-ui tabular-nums">{item.value === null ? <span className="text-muted-foreground">データなし</span> : fmt(item.value, format)}</span>
+              <span className="shrink-0 text-ui tabular-nums">{item.value === null ? <span className="text-muted-foreground">{__previewLocale === "en" ? "No data" : "データなし"}</span> : fmt(item.value, format)}</span>
             </span>
             <span aria-hidden="true" className="block h-2 w-full rounded-full bg-muted">
               <span
