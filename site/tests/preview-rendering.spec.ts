@@ -18,6 +18,7 @@ test("managed frames render Registry and keep tokens, focus, reset, and state se
   })
   const frame = page.frameLocator('iframe[title="button test preview"]')
   const other = page.frameLocator('iframe[title="badge test preview"]')
+  await expect(page.locator('iframe[title="badge test preview"]')).toHaveAttribute("sandbox", "allow-scripts")
   await expect.poll(() => page.evaluate(() => (window as any).__frames.every((item: { ready: boolean }) => item.ready))).toBe(true)
   await expect(frame.locator('[data-slot="button"]')).not.toHaveCount(0)
   await expect(other.locator('[data-slot="badge"]')).not.toHaveCount(0)
@@ -97,6 +98,7 @@ test("Flow Business login navigates without reconnecting the managed frame", asy
     ;(window as typeof window & { __flowBusiness: typeof harness }).__flowBusiness = harness
   })
   const frame = page.frameLocator('iframe[title="Flow Business test preview"]')
+  await expect(page.locator('iframe[title="Flow Business test preview"]')).toHaveAttribute("sandbox", "allow-scripts allow-forms")
   await expect.poll(() => page.evaluate(() => (window as any).__flowBusiness.readyCount)).toBe(1)
   await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
   await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
