@@ -504,7 +504,7 @@ function DetailTable<R extends RowData, S extends string>({
       {page && <DataTablePagination table={table} pageSizeOptions={page.sizeOptions} disabled={status !== "ready"} unit={locale === "en" ? " items" : undefined} aria-label={locale === "en" ? "Details pagination" : undefined} labels={locale === "en" ? {
         pageSize: "Items per page", previous: "Previous", next: "Next", first: "First page", last: "Last page",
         page: (number) => `Page ${number}`, compactPage: (number, count) => `Page ${number} of ${count}`,
-        range: (from, to, total) => ({ text: total === undefined ? `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} items` : `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} items`, label: total === undefined ? `Items ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")}` : `Items ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}` }),
+        range: (from, to, total) => total === 0 ? { text: "0 items", label: "No items" } : ({ text: total === undefined ? `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} items` : `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} items`, label: total === undefined ? `Items ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")}` : `Items ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}` }),
       } : undefined} />}
     </div>
   )
