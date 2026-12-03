@@ -30,6 +30,12 @@ simulated administrator's request in both locales. Node 26 Vite SSR module
 evaluation passed 12 assertions covering the original Japanese sentences,
 English plan feature list, and English zero, singular, and plural counts.
 
+The organization security panel also uses the existing English labels for
+Organization SSO, Required, and Optional. Node 26 SSR checked the standard
+and business plan branches, MFA and SSO required/optional states, Japanese
+default text, and adjacent entitlement, audit, and contact copy; the English
+panel output contained no Japanese characters in those states.
+
 Shared dependencies remain separate from this page-only branch: Compare labels
 `425880df3214dc8290cddb3793e4dfc0c93f2a94`, Job Status labels and
 announcements `4364a1b57244f2e4bf33da21ecfea115f5d52952`, Notification

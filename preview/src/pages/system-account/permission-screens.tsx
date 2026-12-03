@@ -841,17 +841,17 @@ export function OrgSecuritySettings({ scope, access }: { scope: PermissionScope;
       <dl className="flex flex-col">
         <div className="grid gap-1 border-b border-border py-4 first:pt-0 sm:grid-cols-[14rem_1fr] sm:gap-6">
           <dt className="text-ui font-medium"><T>多要素認証を必須にする</T></dt>
-          <dd className="text-ui">{org.requireMfa ? "必須" : "任意"}</dd>
+          <dd className="text-ui">{t(org.requireMfa ? "必須" : "任意")}</dd>
         </div>
         <div
           className="grid gap-1 border-b border-border py-4 sm:grid-cols-[14rem_1fr] sm:gap-6"
           data-testid="perm-org-sso"
           data-restriction={ssoEntitled ? undefined : ssoReason.kind}
         >
-          <dt className="text-ui font-medium">{featureLabel("sso")}</dt>
+          <dt className="text-ui font-medium">{t(featureLabel("sso"))}</dt>
           <dd className="flex min-w-0 flex-col gap-2 text-ui">
             <T>{ssoEntitled ? (
-              <span>{org.requireSso ? "必須" : "任意"}</span>
+              <span>{t(org.requireSso ? "必須" : "任意")}</span>
             ) : (
               <>
                 <span>{t(restrictionText(ssoReason, labels))}<T>。ビジネスプランで利用できます。</T></span>
