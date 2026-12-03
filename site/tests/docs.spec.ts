@@ -74,10 +74,10 @@ test("English detailed guidance covers each source and its actual sections", asy
       const rows = guidance[source].find((section) => section.sourceHeading === "6. Anti-patterns")?.rows
       expect(rows?.length, `${source}: anti-pattern row count`).toBe(sourceRows.length)
       const html = await readFile(resolve(root, "site/dist/en", path, "index.html"), "utf8")
-      for (const row of rows ?? []) for (const cell of [row.avoid, row.reason, row.instead]) {
-        expect(cell.trim(), `${source}: anti-pattern cell`).not.toBe("")
-        const escaped = cell.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
-        expect(html, `${source}: static anti-pattern cell`).toContain(escaped)
+      const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
+      for (const row of rows ?? []) {
+        for (const cell of [row.avoid, row.reason, row.instead]) expect(cell.trim(), `${source}: anti-pattern cell`).not.toBe("")
+        expect(html, `${source}: static anti-pattern row`).toContain(`<tr><th scope="row">${escape(row.avoid)}</th><td>${escape(row.reason)}</td><td>${escape(row.instead)}</td></tr>`)
       }
     }
   }
