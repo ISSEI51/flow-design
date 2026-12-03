@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
-import { decideAccess, presentAction, resolveContentAccess, restrictionText, type AccessResult } from "@/patterns/access"
+import { decideAccess, presentAction, resolveContentAccess, type AccessResult } from "@/patterns/access"
 import { AccessState } from "@/patterns/access-state"
 import { useBrowseData } from "@/patterns/browse-data"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
@@ -28,6 +28,7 @@ import { useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-change
 import { useScopeGuard, type ScopeSnapshot } from "@/patterns/scope-guard"
 
 import {
+  administrationRestrictionText,
   OperationStatus,
   PermissionChanges,
   PermissionMatrix,
@@ -148,7 +149,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
   const createPresentation = presentAction(decideAccess(access, requirement), { relevance: "admin" })
   const label = permissionLabelOf(props.catalog)
   const reasonText = (d: ReturnType<typeof decideAccess<P, F>>) =>
-    d.allowed ? null : operations.blockedReason && d.reason.kind === "pending" ? operations.blockedReason : restrictionText(d.reason, { permission: label, feature: () => t("ロールの作成と変更") })
+    d.allowed ? null : operations.blockedReason && d.reason.kind === "pending" ? t(operations.blockedReason) : administrationRestrictionText(d.reason, locale, { permission: label, feature: () => "ロールの作成と変更" })
 
   const roles = useBrowseData<string, readonly RoleItem<P, R>[]>({
     query: "roles",
@@ -328,7 +329,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
                     restrictedNow={() => {
                       if (operations.blockedReason) return operations.blockedReason
                       const d = decideAccess(access.latest(), requirement)
-                      return d.allowed ? null : `${restrictionText(d.reason, { permission: label, feature: () => "ロールの作成と変更" })}。`
+                      return d.allowed ? null : `${administrationRestrictionText(d.reason, locale, { permission: label, feature: () => "ロールの作成と変更" })}${locale === "en" ? "." : "。"}`
                     }}
                     // 再認証の後の続きも、実行の直前に最新の認可で判断し直す
                     onReauthenticateNeeded={(action, retry) => {
@@ -339,7 +340,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
                         retry: () => {
                           const d = decideAccess(access.latest(), requirement)
                           if (d.allowed) retry()
-                          else operations.announce("alert", `${restrictionText(d.reason, { permission: label, feature: () => "ロールの作成と変更" })}。`)
+                          else operations.announce("alert", `${administrationRestrictionText(d.reason, locale, { permission: label, feature: () => "ロールの作成と変更" })}${locale === "en" ? "." : "。"}`)
                         },
                       })
                     }}
@@ -642,7 +643,7 @@ function DeleteRoleDialog<P extends string, R extends string>({
       confirmLabel={needsTarget && next ? t(`${next.name}に移行してロールを削除`) : t("ロールを削除")}
       // 移行先の選択は、対象の変更ではない（実行のボタンの名前に示す）。対象のロール、版、使用している人数が変われば確かめ直す
       targetKey={JSON.stringify([role.id, role.version, role.memberCount, role.pendingInvitations])}
-      blockedReason={blocked ?? undefined}
+      blockedReason={t(blocked ?? undefined)}
       onConfirm={() => onConfirm(needsTarget ? target : null)}
       data-testid={`${idPrefix}-delete-dialog`}
     >
@@ -1032,7 +1033,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
           }
           confirmLabel={t("保存する")}
           targetKey={impactShown ? JSON.stringify([impactShown.impactKey, granted]) : undefined}
-          blockedReason={!impactReady ? (impact.status === "error" || impact.refreshFailed ? "影響を確認できませんでした" : "影響を確認しています") : (blockedReason ?? undefined)}
+          blockedReason={t(!impactReady ? (impact.status === "error" || impact.refreshFailed ? "影響を確認できませんでした" : "影響を確認しています") : (blockedReason ?? undefined))}
           onConfirm={async () => {
             if (!impactShown || !impactReady) return { error: "影響を確認できていません。" }
             const ok = await send(impactShown.impactKey)()

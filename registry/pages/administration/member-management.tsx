@@ -34,7 +34,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHea
 import { Skeleton } from "@/components/ui/skeleton"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
-import { decideAccess, diffPermissions, presentAction, resolveContentAccess, restrictionText, type AccessResult } from "@/patterns/access"
+import { decideAccess, diffPermissions, presentAction, resolveContentAccess, type AccessResult } from "@/patterns/access"
 import { AccessState } from "@/patterns/access-state"
 import { checkEmailFormat, type EmailCheck } from "@/patterns/auth-flow"
 import { useBrowseData, useDelayedFlag } from "@/patterns/browse-data"
@@ -54,9 +54,11 @@ import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 import {
+  administrationRestrictionText,
   OperationStatus,
   PermissionChanges,
   ReauthenticateDialog,
+  permissionLabelOf,
   useAdminOperations,
   type AdminCheckResult,
   type AdminOperations,
@@ -234,6 +236,7 @@ export function MemberManagement<P extends string, F extends string, R extends s
 
 function MemberManagementContent<P extends string, F extends string, R extends string>(props: MemberManagementProps<P, F, R>) {
   const t = usePageText()
+  const locale = usePageLocale()
   const { organizationName, access, permissions, idPrefix = "members" } = props
   const view = resolveContentAccess(access, { view: [props.permissions.view], edit: [props.permissions.manage] })
   // 画面の構造（操作の列、選択の列）は、確認中も前の権限で決める（表示を揺らさない。操作は decideAccess が止める）
@@ -246,7 +249,9 @@ function MemberManagementContent<P extends string, F extends string, R extends s
     pending: operations.blockedReason !== null,
   })
   const invitePresentation = presentAction(inviteDecision, { relevance: "admin" })
-  const inviteReason = inviteDecision.allowed ? undefined : inviteDecision.reason.kind === "pending" && operations.blockedReason ? operations.blockedReason : restrictionText(inviteDecision.reason)
+  const inviteReason = inviteDecision.allowed ? undefined : inviteDecision.reason.kind === "pending" && operations.blockedReason
+    ? t(operations.blockedReason)
+    : administrationRestrictionText(inviteDecision.reason, locale, locale === "en" ? { permission: permissionLabelOf(props.catalog) } : undefined)
   // Dialog と確認の状態は、開いたときのスコープと世代（capture）と組で持つ。A → B → A で、最初の A の状態を戻さない
   const [inviteState, setInviteState] = React.useState<ScopeSnapshot | null>(null)
   const inviteOpen = inviteState !== null && operations.isCurrent(inviteState)
@@ -406,11 +411,13 @@ function MemberList<P extends string, F extends string, R extends string>({
   // ---------------------------------------------------------------- 権限と、変更の操作の可否
   const requirement = { permissions: [permissions.manage], connectivity: availability?.connectivity, service: availability?.service }
   const manage = decideAccess(access, { ...requirement, pending: operations.blockedReason !== null })
-  const manageReason = !manage.allowed ? (operations.blockedReason && manage.reason.kind === "pending" ? operations.blockedReason : restrictionText(manage.reason)) : null
+  const manageReason = !manage.allowed ? (operations.blockedReason && manage.reason.kind === "pending"
+    ? t(operations.blockedReason)
+    : administrationRestrictionText(manage.reason, locale, locale === "en" ? { permission: permissionLabelOf(catalog) } : undefined)) : null
   /** 実行の直前に、最新の認可で判断し直す。許可されない場合は、理由を示して送らない */
   const allowedNow = (target: string | null = null) => {
     const d = decideAccess(access.latest(), requirement)
-    if (!d.allowed) operations.announce("alert", `${restrictionText(d.reason)}。`, target)
+    if (!d.allowed) operations.announce("alert", `${administrationRestrictionText(d.reason, locale, locale === "en" ? { permission: permissionLabelOf(catalog) } : undefined)}${locale === "en" ? "." : "。"}`, target)
     return d.allowed && operations.blockedReason === null
   }
   const assignable = (role: MemberRoleOption<P, R>): RoleAssignability => canAssign?.(role) ?? { allowed: true }
@@ -897,7 +904,7 @@ function MemberList<P extends string, F extends string, R extends string>({
               label={t("ロール")}
               value={roleFilterValue}
               allLabel={t("すべてのロール")}
-              multipleLabel={q.filters.roleIds.map((id) => roleOptions.find((r) => r.id === id)?.name ?? id).join("、")}
+              multipleLabel={q.filters.roleIds.map((id) => t(roleOptions.find((r) => r.id === id)?.name ?? id)).join(locale === "en" ? ", " : "、")}
               options={roleOptions.map((r) => ({ value: r.id, label: r.name }))}
               onChange={(v) => browse.setFilters({ roleIds: v === "all" ? [] : [v as R] })}
               testId={`${idPrefix}-filter-role`}
@@ -907,7 +914,7 @@ function MemberList<P extends string, F extends string, R extends string>({
             label={t("状態")}
             value={statusFilterValue}
             allLabel={t("すべての状態")}
-            multipleLabel={q.filters.statuses.map((s) => statusLabels[s]).join("、")}
+            multipleLabel={q.filters.statuses.map((s) => t(statusLabels[s])).join(locale === "en" ? ", " : "、")}
             options={memberStatuses.map((s) => ({ value: s, label: statusLabels[s] }))}
             onChange={(v) => browse.setFilters({ statuses: v === "all" ? [] : [v as MemberStatus] })}
             testId={`${idPrefix}-filter-status`}
@@ -932,7 +939,7 @@ function MemberList<P extends string, F extends string, R extends string>({
               locale={locale}
               formatMessage={t}
               summary={action.summary}
-              getItemLabel={labelOf}
+              getItemLabel={(id) => t(labelOf(id))}
               onRetryFailed={() => void action.retryFailed()}
               onCheckLatest={() => void checkBulk()}
               // 失敗した行の再試行を止める間：実行中、照会の間（再試行の結果が、照会した結果の表示を置き換えるため）、一覧とロールの一覧が
@@ -1114,7 +1121,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じない。実行は blockedReason で止める）
         title={t(!confirm ? "" : concealed ? "最新の権限を確認しています" : confirmTitle(confirm))}
         description={t(confirm && !concealed ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined) : undefined)}
-        confirmLabel={confirm ? confirmLabel[confirm.kind] : ""}
+        confirmLabel={t(confirm ? confirmLabel[confirm.kind] : "")}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
         targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
         blockedReason={manageReason ?? undefined}

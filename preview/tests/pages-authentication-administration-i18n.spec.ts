@@ -64,6 +64,13 @@ for (const locale of ["ja", "en"] as const) {
     await page.getByRole("option", { name: english ? "Invited" : "招待中" }).click()
     await expect(page.getByTestId("members-count")).toHaveText(english ? "1 member" : "1件")
     await expect(page).toHaveURL(/statuses=invited/)
+    await page.evaluate(() => window.__fdReference!.control.setConnection(false))
+    await expect(page.getByTestId("members-invite")).toHaveAttribute("aria-disabled", "true")
+    await expect(page.getByText(english
+      ? "Checking the connection. This action is unavailable until the check succeeds"
+      : "接続を確認しています。確認できるまで、この操作は行えません").first()).toBeVisible()
+    await page.evaluate(() => window.__fdReference!.control.setConnection(true))
+    await expect(page.getByTestId("members-invite")).not.toHaveAttribute("aria-disabled", "true")
     await page.getByTestId("members-invite").click()
     await page.getByTestId("members-invite-email").fill("invalid")
     await page.getByTestId("members-invite-email").blur()

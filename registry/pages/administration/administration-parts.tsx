@@ -1,6 +1,6 @@
 "use client"
 
-import { usePageLocale, usePageText } from "../authentication/page-locale"
+import { translatePageText, usePageLocale, usePageText, type PageLocale } from "../authentication/page-locale"
 
 import * as React from "react"
 import { Check, Minus } from "lucide-react"
@@ -15,6 +15,7 @@ import { useToast } from "@/components/ui/toast"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 import { PasswordInput } from "@/patterns/password-input"
+import { restrictionText, type Restriction } from "@/patterns/access"
 import { useScopeGuard, type ScopeSnapshot } from "@/patterns/scope-guard"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 
@@ -39,6 +40,42 @@ export type PermissionCatalog<P extends string = string> = { areas: readonly Per
  * 由来を渡さない権限は、明示的な付与として扱う
  */
 export type PermissionGrantSource = { source: "explicit" } | { source: "inherited"; from: string }
+
+/** Keep the shared Japanese restriction contract while naming each blocked state in English Pages. */
+export function administrationRestrictionText<P extends string, F extends string>(
+  reason: Restriction<P, F>,
+  locale: PageLocale,
+  labels: { permission?: (permission: P) => string; feature?: (feature: F) => string; prerequisite?: (id: string) => string } = {},
+): string {
+  if (locale === "ja") return restrictionText(reason, labels)
+  const name = (value: string) => translatePageText(locale, value)
+  switch (reason.kind) {
+    case "unresolved":
+      return {
+        loading: "Checking permissions",
+        error: "Could not check permissions. This action is unavailable until the check succeeds",
+        refreshing: "Checking current permissions",
+        stale: "Could not check current permissions. This action is unavailable until the check succeeds",
+      }[reason.status]
+    case "entitlement":
+      if (reason.missing.length > 0) return "This action is unavailable"
+      return `${name(labels.feature?.(reason.feature) ?? "This feature")} is unavailable on the current plan`
+    case "authorization": {
+      const permissions = reason.missing.map((permission) => name(labels.permission?.(permission) ?? permission))
+      return `This action requires the following permission${permissions.length === 1 ? "" : "s"}: ${permissions.join(", ")}`
+    }
+    case "prerequisite":
+      return `Complete ${name(labels.prerequisite?.(reason.prerequisite) ?? "the required setup")} to use this action`
+    case "service":
+      return "This feature is temporarily unavailable because of a service issue"
+    case "connectivity":
+      return reason.status === "unconfirmed"
+        ? "Checking the connection. This action is unavailable until the check succeeds"
+        : "This action is unavailable offline. It will be available when the connection returns"
+    case "pending":
+      return "Wait for the current operation to finish"
+  }
+}
 
 /**
  * 変更の要求の結果（製品が、模擬の API や本番の API の結果から作る）。
