@@ -36,11 +36,11 @@ for (const locale of ["ja", "en"] as const) {
   test(`${locale}: account recovery requests a code without revealing account existence`, async ({ page }) => {
     await open(page, "account-recovery", locale)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Reset password" : "パスワードを再設定")
-    await page.getByTestId("account-recovery-email").fill(SATO)
-    await page.getByTestId("account-recovery-submit").click()
-    await expect(page.getByTestId("account-recovery")).toHaveAttribute("data-step", "code")
+    await page.getByTestId("recovery-email").fill(SATO)
+    await page.getByTestId("recovery-submit").click()
+    await expect(page.getByTestId("recovery")).toHaveAttribute("data-step", "code")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Enter verification code" : "確認コードを入力")
-    await expect(page.getByTestId("account-recovery-code")).toBeVisible()
+    await expect(page.getByTestId("recovery-code")).toBeVisible()
   })
 
   test(`${locale}: initial setup creates an organization with the same defaults`, async ({ page }) => {

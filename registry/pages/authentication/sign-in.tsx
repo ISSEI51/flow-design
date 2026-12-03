@@ -170,6 +170,7 @@ function SignInContent(props: SignInPageProps) {
 }
 
 function CredentialsStep({
+  locale,
   logo,
   layout,
   aside,
@@ -298,6 +299,7 @@ function CredentialsStep({
       <AuthLayout variant={layout} logo={logo} aside={aside} title="ログイン" data-testid={testId} data-step="signed-in">
         <SignedInNotice
           account={signedInAccount}
+          continueLabel={locale === "en" ? "Continue" : undefined}
           onContinue={onContinue}
           pending={signingOut}
           onSignOut={() => {
@@ -339,6 +341,7 @@ function CredentialsStep({
         <form noValidate onSubmit={submit} className="flex flex-col gap-6" data-testid={`${testId}-form`}>
           <FieldGroup>
             <EmailField
+              label={locale === "en" ? "Email address" : undefined}
               value={email}
               onValueChange={setEmail}
               error={emailError}

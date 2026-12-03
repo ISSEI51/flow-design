@@ -183,6 +183,7 @@ function SignUpContent(props: SignUpPageProps) {
 }
 
 function FormStep({
+  locale,
   logo,
   layout = "minimal",
   aside,
@@ -322,6 +323,7 @@ function FormStep({
       <AuthLayout variant={layout} logo={logo} aside={aside} title="アカウントを作成" data-testid={testId} data-step="signed-in">
         <SignedInNotice
           account={signedInAccount}
+          continueLabel={locale === "en" ? "Continue" : undefined}
           onContinue={onContinue}
           pending={signingOut}
           onSignOut={() => {
@@ -432,6 +434,7 @@ function FormStep({
               {errors.name && <FieldError>{errors.name}</FieldError>}
             </Field>
             <EmailField
+              label={locale === "en" ? "Email address" : undefined}
               value={email}
               onValueChange={(v) => set("email", v)}
               error={errors.email ?? null}
@@ -443,6 +446,7 @@ function FormStep({
               testId={`${testId}-email`}
             />
             <NewPasswordField
+              label={locale === "en" ? "Password" : undefined}
               value={values.password}
               onValueChange={(v) => {
                 set("password", v)

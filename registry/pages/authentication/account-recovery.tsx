@@ -114,6 +114,7 @@ function AccountRecoveryContent(props: AccountRecoveryPageProps) {
 }
 
 function RequestStep({
+  locale,
   logo,
   layout = "minimal",
   aside,
@@ -182,6 +183,7 @@ function RequestStep({
         {announcer}
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
           <EmailField
+            label={locale === "en" ? "Email address" : undefined}
             value={email}
             onValueChange={setEmail}
             error={emailError}
@@ -399,6 +401,7 @@ function CodeStep({
 }
 
 function PasswordStep({
+  locale,
   logo,
   layout = "minimal",
   aside,
@@ -496,7 +499,7 @@ function PasswordStep({
               <Input type="email" name="username" autoComplete="username" value={email} readOnly data-testid={`${testId}-username`} />
             </Field>
             <NewPasswordField
-              label="新しいパスワード"
+              label={locale === "en" ? "New password" : "新しいパスワード"}
               value={password}
               onValueChange={(v) => {
                 setPassword(v)
