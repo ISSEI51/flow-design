@@ -162,6 +162,23 @@ const metricFormat = (id: MetricId, locale: "ja" | "en") => {
   return base.style === "currency" ? { ...base, locale: "en-US", unit: undefined, currency: "JPY" } : { ...base, locale: "en-US", unit: base.unit === "社" || base.unit === "件" ? undefined : base.unit }
 }
 const yenFor = (locale: "ja" | "en") => locale === "en" ? { ...yenFormat, locale: "en-US", unit: undefined, currency: "JPY" } : yenFormat
+const englishBucketLabel = (bucket: ReturnType<typeof buildBuckets>[number], fiscalStartMonth: number | undefined) => {
+  const start = bucket.unitStart
+  const fiscalMonth = fiscalStartMonth ?? 1
+  const month = new Intl.DateTimeFormat("en-US", { month: "short" }).format(start)
+  const year = start.getFullYear()
+  const date = `${month} ${start.getDate()}, ${year}`
+  if (bucket.granularity === "day") return { label: `${month} ${start.getDate()}`, fullLabel: date }
+  if (bucket.granularity === "week") return { label: `${month} ${start.getDate()}–`, fullLabel: `Week of ${date}` }
+  if (bucket.granularity === "month") return { label: month, fullLabel: `${month} ${year}` }
+  if (bucket.granularity === "quarter") {
+    const fiscalYear = start.getMonth() + 1 < fiscalMonth ? year - 1 : year
+    const quarter = Math.floor(((start.getMonth() + 1 - fiscalMonth + 12) % 12) / 3) + 1
+    return { label: `Q${quarter}`, fullLabel: `${fiscalMonth === 1 ? "" : "FY"}${fiscalYear} Q${quarter}` }
+  }
+  if (bucket.granularity === "year") return { label: fiscalMonth === 1 ? String(year) : `FY${year}`, fullLabel: fiscalMonth === 1 ? String(year) : `Fiscal year ${year}` }
+  return { label: bucket.label, fullLabel: bucket.fullLabel }
+}
 const shortComparisonReason = (comparison: ComparisonRange, locale: "ja" | "en") => {
   const reason = shortUnfairReason(comparison)
   if (!reason || locale === "ja") return reason
@@ -247,6 +264,7 @@ function StrategicContent({
   const [metric, setMetricState] = useState<MetricId>(params.metric && trendMetrics.includes(params.metric) ? params.metric : "mrr")
   const metricRef = useRef(metric)
   const a = useAnalysisQuery<StrategicFilters>({
+    locale,
     defaultQuery: { period: { kind: "relative", id: "this-month" }, comparison: "previous-month", filters: defaultFilters },
     initialQuery: restored.query,
     context: pctx,
@@ -367,7 +385,7 @@ function StrategicContent({
         filters: trendFilters!,
         meta: cur.meta,
         // 応答の点は、区間のキーで対応させる（順序に頼らない）
-        points: buckets.map((b) => ({ key: b.key, label: b.label, fullLabel: b.fullLabel, value: curValue.get(b.key) ?? null, baseline: baseFor.get(b.key) ?? null, inProgress: b.inProgress })),
+        points: buckets.map((b) => ({ key: b.key, ...(en ? englishBucketLabel(b, pctx.fiscalYearStartMonth) : { label: b.label, fullLabel: b.fullLabel }), value: curValue.get(b.key) ?? null, baseline: baseFor.get(b.key) ?? null, inProgress: b.inProgress })),
       }
     },
   })
@@ -608,7 +626,7 @@ function StrategicContent({
           context: pctx,
           min: fromDateString(raw.dataStart),
           filters: filterControls,
-          notice: [restored.notice, a.notice].filter(Boolean).join("。") || null,
+          notice: [restored.notice, a.notice].filter(Boolean).join(en ? " " : "。") || null,
         }}
         scopeNote={scopeText ? en ? `Showing contracts for ${scopeText}. Workspace-wide targets are hidden while filters are active.` : `${scopeText}の契約だけを集計しています。目標は組織の全体の目標のため、絞り込んでいる間は示しません。` : null}
         overview={{ ...region(overview, stale(o?.meta, undefined, filters, o ? JSON.stringify(o.cmp) === JSON.stringify(cmp) : true)), data: overviewView }}
