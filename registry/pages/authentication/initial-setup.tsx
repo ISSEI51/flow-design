@@ -74,7 +74,8 @@ export type InitialSetupPageProps = {
   testId?: string
 }
 
-const monthLabel = (m: number) => `${m} 月`
+const monthLabel = (m: number, locale: "ja" | "en" = "ja") =>
+  locale === "en" ? new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2000, m - 1, 1))) : `${m} 月`
 
 const stepMeta: Record<InitialSetupStepId, { title: string; required: boolean }> = {
   organization: { title: "組織を作成", required: true },
@@ -278,7 +279,7 @@ function InitialSetupContent({
               <p className="text-body text-muted-foreground [word-break:auto-phrase]" data-testid={`${testId}-requirement`} data-required={meta.required}>
                 {t(meta.required
                   ? "必須の手順です。組織は、データとメンバーをまとめる単位です。"
-                  : `任意の手順です。変更しない場合は、${defaultZone}、${monthLabel(defaults.fiscalYearStartMonth)}始まりで作成します。あとで組織の設定で変更できます。`)}
+                  : `任意の手順です。変更しない場合は、${defaultZone}、${monthLabel(defaults.fiscalYearStartMonth, locale)}始まりで作成します。あとで組織の設定で変更できます。`)}
               </p>
               {t(restoredNotice && (
                 <p role="status" className="text-ui text-muted-foreground" data-testid={`${testId}-restored`}>
@@ -300,7 +301,7 @@ function InitialSetupContent({
               <FieldGroup>
                 <Field>
                   <FieldLabel>{t("タイムゾーン")}</FieldLabel>
-                  <Select items={timeZones.map((z) => ({ value: z.value, label: z.label }))} value={form.values.timeZone} onValueChange={(v) => v && form.setValue("timeZone", v as string, { commit: true })}>
+                  <Select items={timeZones.map((z) => ({ value: z.value, label: t(z.label) }))} value={form.values.timeZone} onValueChange={(v) => v && form.setValue("timeZone", v as string, { commit: true })}>
                     <SelectTrigger id={fieldId("timeZone")} className="w-full max-w-80" data-testid={`${testId}-time-zone`}>
                       <SelectValue />
                     </SelectTrigger>
@@ -318,7 +319,7 @@ function InitialSetupContent({
                 <Field>
                   <FieldLabel>{t("会計年度の開始月")}</FieldLabel>
                   <Select
-                    items={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: monthLabel(i + 1) }))}
+                    items={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: t(monthLabel(i + 1, locale)) }))}
                     value={form.values.fiscalYearStartMonth}
                     onValueChange={(v) => v && form.setValue("fiscalYearStartMonth", v as string, { commit: true })}
                   >
@@ -328,7 +329,7 @@ function InitialSetupContent({
                     <SelectContent>
                       {t(Array.from({ length: 12 }, (_, i) => (
                         <SelectItem key={i + 1} value={String(i + 1)}>
-                          {t(monthLabel(i + 1))}
+                          {t(monthLabel(i + 1, locale))}
                         </SelectItem>
                       )))}
                     </SelectContent>

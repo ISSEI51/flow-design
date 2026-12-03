@@ -1,6 +1,6 @@
 "use client"
 
-import { usePageText } from "../authentication/page-locale"
+import { usePageLocale, usePageText } from "../authentication/page-locale"
 
 import * as React from "react"
 import { Check, Minus } from "lucide-react"
@@ -136,6 +136,7 @@ export function PermissionMatrix<P extends string>({
   "data-testid"?: string
 }) {
   const t = usePageText()
+  const locale = usePageLocale()
   const mobile = useIsMobile()
   const stacked = layout === "stacked" || (layout === "auto" && mobile)
   const set = new Set(granted)
@@ -196,7 +197,7 @@ export function PermissionMatrix<P extends string>({
         <span className={cn("flex min-w-0 flex-col gap-0.5", !withLabel && "sr-only")}>
           <span className={cn("text-ui [word-break:auto-phrase]", !on && "text-muted-foreground")}>
             {t(withLabel ? p.label : "")}
-            <span className="sr-only">{t(withLabel ? "：" : "")}{t(on ? "できる" : "できない")}</span>
+            <span className="sr-only">{locale === "en" ? `${withLabel ? ": " : ""}${on ? "Allowed" : "Not allowed"}` : `${withLabel ? "：" : ""}${on ? "できる" : "できない"}`}</span>
           </span>
           {t(inheritText && withLabel && <span className="text-caption text-muted-foreground">{t(inheritText)}</span>)}
         </span>
@@ -210,12 +211,12 @@ export function PermissionMatrix<P extends string>({
   const withRequirements = catalog.areas.flatMap((a) => a.permissions.filter((p) => p.requires.length > 0))
   const requirementItems = withRequirements.map((p) => (
     <li key={p.id} id={requirementId(p.id)} className="[word-break:auto-phrase]">
-      「{t(p.label)}{t("」には「")}{t(p.requires.map(label).join("」「"))}{t("」が必要です")}</li>
+      {locale === "en" ? `${t(p.label)} requires ${p.requires.map((required) => t(label(required))).join(", ")}` : `「${p.label}」には「${p.requires.map(label).join("」「")}」が必要です`}</li>
   ))
   const requirementList =
     mode === "edit" && withRequirements.length > 0 ? (
       <details className="text-ui" data-testid={testId ? `${testId}-requirements` : undefined}>
-        <summary className="min-h-10 cursor-pointer content-center rounded-md text-muted-foreground outline-none focus-visible:focus-ring">{t("前提となる権限（")}{t(withRequirements.length)}）</summary>
+        <summary className="min-h-10 cursor-pointer content-center rounded-md text-muted-foreground outline-none focus-visible:focus-ring">{locale === "en" ? `Required permissions (${withRequirements.length.toLocaleString("en-US")})` : `前提となる権限（${withRequirements.length}）`}</summary>
         <ul className="mt-2 flex flex-col gap-1 text-caption text-muted-foreground">{t(requirementItems)}</ul>
       </details>
     ) : null
@@ -236,7 +237,7 @@ export function PermissionMatrix<P extends string>({
                     true,
                     // 前提は、項目の名前のすぐ下に置く（次の項目と離す）。読み上げは aria-describedby の文で行う
                     mode === "edit" && p.requires.length > 0 ? (
-                      <span className="text-caption text-muted-foreground [word-break:auto-phrase]" aria-hidden="true">{t("前提：")}{t(p.requires.map(label).join("、"))}
+                      <span className="text-caption text-muted-foreground [word-break:auto-phrase]" aria-hidden="true">{locale === "en" ? `Requires: ${p.requires.map((required) => t(label(required))).join(", ")}` : `前提：${p.requires.map(label).join("、")}`}
                       </span>
                     ) : undefined
                   ))}
@@ -377,6 +378,7 @@ export function ReauthenticateDialog({
   finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"]
 }) {
   const t = usePageText()
+  const locale = usePageLocale()
   const [password, setPassword] = React.useState("")
   const [error, setError] = React.useState<string | null>(null)
   const [pending, setPending] = React.useState(false)
@@ -421,7 +423,7 @@ export function ReauthenticateDialog({
         <form noValidate onSubmit={(e) => void submit(e)} className="contents">
           <DialogHeader>
             <DialogTitle>{t("パスワードをもう一度入力してください")}</DialogTitle>
-            <DialogDescription>{t(action)}{t("は重要な操作のため、本人であることを確かめます。")}</DialogDescription>
+            <DialogDescription>{locale === "en" ? `${t(action)} is an important action. Confirm your identity to continue.` : `${action}は重要な操作のため、本人であることを確かめます。`}</DialogDescription>
           </DialogHeader>
           <DialogBody>
             <Field invalid={!!error}>
@@ -454,6 +456,7 @@ const noCheck = new Error("照会の手段がありません")
  * - 結果が不明の要求は、照会するまで次の変更を止める（blocked）。自動で送り直さない。照会は製品の check で行う。
  */
 export function useAdminOperations(scopeKey: string) {
+  const t = usePageText()
   const guard = useScopeGuard(scopeKey)
   const { toast, dismiss } = useToast()
   const [unknownState, setUnknown] = React.useState<Unknown | null>(null)
@@ -492,7 +495,7 @@ export function useAdminOperations(scopeKey: string) {
   /** 成功の Toast。スコープが変わったら閉じる（この hook を通さずに Toast を出さない） */
   const notify = (text: string) => {
     if (!mounted.current) return
-    const id = toast({ variant: "success", title: text })
+    const id = toast({ variant: "success", title: t(text) })
     if (id) toasts.current.push(id)
   }
   const succeeded = (text: string) => {
@@ -605,6 +608,7 @@ export type AdminOperations = ReturnType<typeof useAdminOperations>
  */
 export function OperationStatus({ operations, idPrefix, className }: { operations: AdminOperations; idPrefix: string; className?: string }) {
   const t = usePageText()
+  const locale = usePageLocale()
   const { unknown, notice, checking, check } = operations
   const status = notice?.tone === "status" ? notice.text : ""
   const alert = notice?.tone === "alert" ? notice.text : ""
@@ -613,7 +617,7 @@ export function OperationStatus({ operations, idPrefix, className }: { operation
     <div className={cn("contents", className)}>
       {t(unknown && (
         <Alert variant="warning" role="alert" data-testid={`${idPrefix}-unknown`}>
-          <AlertTitle className="[word-break:auto-phrase]">{t(unknown.label)}{t("が完了したかを確認できていません")}</AlertTitle>
+          <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Cannot confirm whether ${t(unknown.label)} completed` : `${unknown.label}が完了したかを確認できていません`}</AlertTitle>
           <AlertDescription className="[word-break:auto-phrase]">{t("応答を受け取れませんでした。処理されている場合があります。「状態を確認」で確かめてください。")}</AlertDescription>
           <AlertAction>
             <Button size="sm" variant="secondary" onClick={() => void check()} loading={checking} data-testid={`${idPrefix}-check`}>{t("状態を確認")}</Button>

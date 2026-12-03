@@ -1,6 +1,6 @@
 "use client"
 
-import { PageLocaleBoundary, usePageText } from "./page-locale"
+import { PageLocaleBoundary, usePageLocale, usePageText } from "./page-locale"
 
 import * as React from "react"
 
@@ -506,6 +506,7 @@ function VerifyStep({
   testId = "sign-up",
 }: SignUpPageProps & { email: string; expiresAt: number | null; sentAt: number | null; onChangeEmail: () => void }) {
   const t = usePageText()
+  const locale = usePageLocale()
   const [expiresAt, setExpiresAt] = React.useState(initialExpiresAt)
   // この画面で送った時刻。null は、この画面では送っていない（ログインの画面から、確認の途中の登録に戻った）
   const [sentAt, setSentAt] = React.useState(initialSentAt)
@@ -659,7 +660,7 @@ function VerifyStep({
               data-testid={`${testId}-code`}
             />
             <p id={`${testId}-code-hint`} className="text-ui text-muted-foreground" data-testid={`${testId}-code-hint`}>
-              {t(codeFormatText(verificationCode))}{t(validMinutes !== null && validMinutes > 0 ? `コードの有効期限は ${validMinutes} 分です。` : "")}
+              {t(codeFormatText(verificationCode, locale))}{locale === "en" ? " " : ""}{t(validMinutes !== null && validMinutes > 0 ? `コードの有効期限は ${validMinutes} 分です。` : "")}
             </p>
             {t(fieldError && <FieldError>{t(fieldError)}</FieldError>)}
           </Field>
@@ -704,6 +705,7 @@ function AcceptInvitation({
   testId: string
 }) {
   const t = usePageText()
+  const locale = usePageLocale()
   // n：同じ状態に戻った場合も、Alert を作り直して読み上げ直す（照会の失敗を繰り返した場合など）
   const [state, setState] = React.useState<{ kind: "idle" } | { kind: "rejected"; reason: InvitationProblem | "already-member"; n: number } | { kind: "unknown"; n: number } | { kind: "not-applied"; n: number }>({ kind: "idle" })
   const seq = React.useRef(0)
@@ -764,7 +766,13 @@ function AcceptInvitation({
     <AuthLayout variant={layout} logo={logo} aside={aside} title={t(`${invitation.workspaceName}に参加`)} data-testid={testId} data-state={state.kind}>
       <div className="flex flex-col gap-6">
         {t(announcer)}
-        {t(matches ? (
+        {t(locale === "en" ? (
+          <p className="text-body [word-break:auto-phrase]" data-testid={!matches ? `${testId}-mismatch` : undefined}>
+            {matches
+              ? `You were invited as ${t(invitation.roleName)}. Continue as ${t(account.name)} (${account.email}).`
+              : `This invitation is for ${invitation.email}. You are signed in as ${account.email}. Sign in with the invited account.`}
+          </p>
+        ) : matches ? (
           <p className="text-body [word-break:auto-phrase]">
             {t(invitation.roleName)}{t("として招待されています。")}<span className="font-medium">{t(account.name)}</span>
             <span className="text-muted-foreground">（<span className="[word-break:break-all]">{t(account.email)}</span>）</span>{t("で参加します。")}</p>

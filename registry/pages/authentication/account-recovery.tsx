@@ -1,6 +1,6 @@
 "use client"
 
-import { PageLocaleBoundary, usePageText } from "./page-locale"
+import { PageLocaleBoundary, usePageLocale, usePageText } from "./page-locale"
 
 import * as React from "react"
 
@@ -219,6 +219,7 @@ function CodeStep({
   testId = "recovery",
 }: AccountRecoveryPageProps & { email: string; initialResendAt: number | null; onValid: (ticket: string) => void; onChangeEmail: () => void }) {
   const t = usePageText()
+  const locale = usePageLocale()
   const [issue, setIssue] = React.useState(0)
   const [code, setCode] = React.useState("")
   const [fieldError, setFieldError] = React.useState<string | null>(null)
@@ -371,7 +372,7 @@ function CodeStep({
               data-testid={`${testId}-code`}
             />
             <p id={hintId} className="text-ui text-muted-foreground">
-              {t(codeFormatText(policy))}{t("コードには有効期限があり、1 回だけ使えます。")}</p>
+              {t(codeFormatText(policy, locale))}{locale === "en" ? " " : ""}{t("コードには有効期限があり、1 回だけ使えます。")}</p>
             {t(fieldError && <FieldError>{t(fieldError)}</FieldError>)}
           </Field>
           <Button type="submit" className="w-full" loading={isPending("verify")} disabled={stale || isPending("send")} focusableWhenDisabled={isPending("send")} data-testid={`${testId}-verify`}>{t("確認する")}</Button>

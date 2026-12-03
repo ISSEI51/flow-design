@@ -134,6 +134,7 @@ export function RoleManagement<P extends string, F extends string, R extends str
 
 function RoleManagementContent<P extends string, F extends string, R extends string>(props: RoleManagementProps<P, F, R>) {
   const t = usePageText()
+  const locale = usePageLocale()
   const { organizationName, access, permissions, scopeKey, dataScopeKey, selection, onSelectionChange, idPrefix = "roles" } = props
   const mobile = useIsMobile()
   const guard = useNavigationGuard()
@@ -296,7 +297,7 @@ function RoleManagementContent<P extends string, F extends string, R extends str
                     actions={
                       list.length > 0 ? (
                         <Button variant="outline" onClick={() => onSelectionChange({ roleId: list[0].id, mode: "view" })}>
-                          {t(list[0].name)}{t("を表示")}</Button>
+                          {locale === "en" ? `View ${t(list[0].name)}` : `${list[0].name}を表示`}</Button>
                       ) : undefined
                     }
                     data-testid={`${idPrefix}-not-found`}
@@ -381,6 +382,7 @@ function RoleList<P extends string, R extends string>({
   idPrefix: string
 }) {
   const t = usePageText()
+  const locale = usePageLocale()
   return (
     <nav aria-label={t("ロールの一覧")} className="flex min-w-0 flex-col gap-2" data-testid={`${idPrefix}-list`}>
       <div className="flex min-h-6 items-center justify-between gap-2">
@@ -415,7 +417,9 @@ function RoleList<P extends string, R extends string>({
                 >
                   <span className="text-ui font-medium [overflow-wrap:anywhere]">{t(r.name)}</span>
                   <span className="text-caption text-muted-foreground">
-                    {t(r.kind === "system" ? "標準" : "組織が作成")}{t("・")}{t(r.memberCount)}{t("人")}</span>
+                    {locale === "en"
+                      ? `${r.kind === "system" ? "Standard" : "Organization-created"} · ${r.memberCount.toLocaleString("en-US")} members`
+                      : `${r.kind === "system" ? "標準" : "組織が作成"}・${r.memberCount}人`}</span>
                 </button>
               </li>
             )
@@ -450,6 +454,7 @@ type DetailProps<P extends string, F extends string, R extends string> = RoleMan
 
 function RoleDetail<P extends string, F extends string, R extends string>(props: DetailProps<P, F, R>) {
   const t = usePageText()
+  const locale = usePageLocale()
   const { role, roles, catalog, canManage, manageDecision, blockedReason, operations, onOpenMembers, idPrefix } = props
   const [deletingFrom, setDeletingFrom] = React.useState<ScopeSnapshot | null>(null)
   const deleting = deletingFrom !== null && operations.isCurrent(deletingFrom)
@@ -506,14 +511,14 @@ function RoleDetail<P extends string, F extends string, R extends string>(props:
         <div className="flex flex-col gap-0.5">
           <dt className="text-muted-foreground">{t("メンバー")}</dt>
           <dd className="flex min-h-6 flex-wrap items-center gap-x-3 tabular-nums">
-            {t(role.memberCount)}{t("人")}{t(onOpenMembers && role.memberCount > 0 && (
+            {locale === "en" ? `${role.memberCount.toLocaleString("en-US")} members` : `${role.memberCount}人`}{t(onOpenMembers && role.memberCount > 0 && (
               <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenMembers(role.id)} data-testid={`${idPrefix}-open-members`}>{t("メンバーを見る")}</Button>
             ))}
           </dd>
         </div>
         <div className="flex flex-col gap-0.5">
           <dt className="text-muted-foreground">{t("招待中")}</dt>
-          <dd className="flex min-h-6 items-center tabular-nums">{t(role.pendingInvitations)}{t("件")}</dd>
+          <dd className="flex min-h-6 items-center tabular-nums">{locale === "en" ? `${role.pendingInvitations.toLocaleString("en-US")} invitations` : `${role.pendingInvitations}件`}</dd>
         </div>
       </dl>
 
@@ -645,7 +650,7 @@ function DeleteRoleDialog<P extends string, R extends string>({
         <div className="flex flex-col gap-4">
           <Field>
             <FieldLabel htmlFor={`${idPrefix}-reassign`}>{t("移行先のロール")}</FieldLabel>
-            <Select items={candidates.map((r) => ({ value: r.id, label: r.name }))} value={target} onValueChange={(v) => setTarget(v as R | null)}>
+            <Select items={candidates.map((r) => ({ value: r.id, label: t(r.name) }))} value={target} onValueChange={(v) => setTarget(v as R | null)}>
               <SelectTrigger id={`${idPrefix}-reassign`} className="w-full sm:max-w-72" data-testid={`${idPrefix}-reassign`}>
                 <SelectValue placeholder={t("選んでください")} />
               </SelectTrigger>
@@ -1047,7 +1052,7 @@ function RoleEditor<P extends string, F extends string, R extends string>({
             <div className="flex flex-col gap-4">
               {t(impactShown.memberCount > 0 && !concealed && (
                 <div className="text-ui">
-                  <p className="font-medium">{t("影響を受けるメンバー（")}{t(impactShown.memberCount)}{t("人）")}</p>
+                  <p className="font-medium">{locale === "en" ? `Affected members (${impactShown.memberCount.toLocaleString("en-US")})` : `影響を受けるメンバー（${impactShown.memberCount}人）`}</p>
                   <p className="mt-1 text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-impact-members`}>
                     {t(impactShown.memberNames.join("、"))}
                   </p>

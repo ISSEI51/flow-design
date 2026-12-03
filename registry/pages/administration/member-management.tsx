@@ -750,6 +750,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         helper.accessor("roleName", {
           id: "role",
           header: ({ column }) => <DataTableColumnHeader column={column} />,
+          cell: ({ row }) => t(row.original.roleName),
           meta: { label: t("ロール"), cellClassName: "whitespace-nowrap" },
           size: 160,
           sortDescFirst: false,
@@ -829,7 +830,9 @@ function MemberList<P extends string, F extends string, R extends string>({
       : members.status === "error"
         ? t("件数を取得できませんでした")
         : page
-          ? t(`${page.total.toLocaleString(locale === "en" ? "en-US" : "ja-JP")}件`)
+          ? locale === "en"
+            ? `${page.total.toLocaleString("en-US")} ${page.total === 1 ? "member" : "members"}`
+            : `${page.total.toLocaleString("ja-JP")}件`
           : ""
 
   const bar = bulkEnabled && selection.hasSelection && (
@@ -852,7 +855,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuGroup>
-              <DropdownMenuLabel>{t(selection.count ?? 0)}{t("人のロールを変更")}</DropdownMenuLabel>
+              <DropdownMenuLabel>{locale === "en" ? `Change roles for ${(selection.count ?? 0).toLocaleString("en-US")} members` : `${selection.count ?? 0}人のロールを変更`}</DropdownMenuLabel>
               {t(roleOptions.map((r) => {
                 const a = assignable(r)
                 // 所有者のロールは、一括では付与しない（1 人ずつ変更する。必要な場合は再認証を求める）
@@ -1273,6 +1276,7 @@ function BulkRoleImpact<P extends string, R extends string>({
   idPrefix: string
 }) {
   const t = usePageText()
+  const locale = usePageLocale()
   const groups = new Map<string, string[]>()
   for (const id of ids) {
     const r = rows.find((x) => x.id === id)
@@ -1287,10 +1291,12 @@ function BulkRoleImpact<P extends string, R extends string>({
         return (
           <div key={roleId || "unknown"} className="flex flex-col gap-2">
             <p className="font-medium [word-break:auto-phrase]">
-              {t(from?.name ?? "現在のロールを確認できない人")}{t("から")}{t(next.name)}（{t(members.map(labelOf).join("、"))}）
+              {locale === "en"
+                ? `${t(from?.name ?? "現在のロールを確認できない人")} to ${t(next.name)} (${members.map((id) => t(labelOf(id))).join(", ")})`
+                : `${from?.name ?? "現在のロールを確認できない人"}から${next.name}（${members.map(labelOf).join("、")}）`}
             </p>
             {t(from && from.id !== next.id && <PermissionChanges catalog={catalog} added={added} removed={removed} />)}
-            {t(from && from.id === next.id && <p className="text-muted-foreground">{t("すでに")}{t(next.name)}{t("です")}</p>)}
+            {t(from && from.id === next.id && <p className="text-muted-foreground">{locale === "en" ? `Already ${t(next.name)}` : `すでに${next.name}です`}</p>)}
           </div>
         )
       }))}
@@ -1376,7 +1382,7 @@ function FilterSelect({
   testId: string
 }) {
   const t = usePageText()
-  const items = [{ value: "all", label: allLabel }, ...options, ...(value === "multiple" ? [{ value: "multiple", label: multipleLabel }] : [])]
+  const items = [{ value: "all", label: t(allLabel) }, ...options.map((option) => ({ ...option, label: t(option.label) })), ...(value === "multiple" ? [{ value: "multiple", label: t(multipleLabel) }] : [])]
   return (
     <Select items={items} value={value} onValueChange={(v) => v !== null && v !== "multiple" && onChange(v as string)}>
       <SelectTrigger aria-label={t(label)} className="w-full sm:w-44" data-testid={testId}>
@@ -1442,6 +1448,7 @@ function MemberDetailSheet({
   idPrefix: string
 }) {
   const t = usePageText()
+  const locale = usePageLocale()
   // Sheet の中に示す結果の文：
   // - 照会の結果：この Sheet で対象を開いた後に出たものだけ（対象の名前を含むため、どのメンバーの Sheet にも示す）。開く前に出た照会の
   //   結果は、Sheet を開く操作と関係のない古い結果のため示さない
@@ -1498,7 +1505,7 @@ function MemberDetailSheet({
                 <div className="flex flex-col gap-3" data-testid={`${idPrefix}-sheet-status`}>
                   {t(operations.unknown && (
                     <Alert variant="warning">
-                      <AlertTitle className="[word-break:auto-phrase]">{t(operations.unknown.label)}{t("が完了したかを確認できていません")}</AlertTitle>
+                      <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Cannot confirm whether ${t(operations.unknown.label)} completed` : `${operations.unknown.label}が完了したかを確認できていません`}</AlertTitle>
                       <AlertAction>
                         <Button size="sm" variant="secondary" onClick={checkFromSheet} loading={operations.checking}>{t("状態を確認")}</Button>
                       </AlertAction>
@@ -1645,6 +1652,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
   idPrefix: string
 }) {
   const t = usePageText()
+  const locale = usePageLocale()
   const [selected, setSelected] = React.useState<R>(item.roleId)
   const [error, setError] = React.useState<string | null>(null)
   const [unknown, setUnknown] = React.useState(false)
@@ -1701,7 +1709,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
             {t(changed && next && (
               <section aria-label={t("変更の影響")} className="flex flex-col gap-2" data-testid={`${idPrefix}-role-impact`}>
                 <h3 className="text-ui font-medium">
-                  {t(current?.name ?? item.roleName)}{t("から")}{t(next.name)}{t("に変わると")}</h3>
+                  {locale === "en" ? `Changing from ${t(current?.name ?? item.roleName)} to ${t(next.name)}` : `${current?.name ?? item.roleName}から${next.name}に変わると`}</h3>
                 <PermissionChanges catalog={catalog} added={added} removed={removed} data-testid={`${idPrefix}-role-changes`} />
               </section>
             ))}

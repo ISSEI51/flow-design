@@ -56,7 +56,10 @@ export function codeErrorOf(value: string, policy: CodePolicy) {
 }
 
 /** 確認コードの形式の説明（「6 桁の数字です。」） */
-export const codeFormatText = (policy: CodePolicy) => `${policy.length} ${(policy.format ?? "numeric") === "numeric" ? "桁の数字" : "文字の英数字"}です。`
+export const codeFormatText = (policy: CodePolicy, locale: "ja" | "en" = "ja") =>
+  locale === "en"
+    ? (policy.format ?? "numeric") === "numeric" ? `Enter a ${policy.length}-digit code.` : `Enter a ${policy.length}-character alphanumeric code.`
+    : `${policy.length} ${(policy.format ?? "numeric") === "numeric" ? "桁の数字" : "文字の英数字"}です。`
 
 /** 1 つの要求の実行。key ごとに、同じスコープで 1 つだけ実行する */
 export function useAuthRequest(scope: string) {

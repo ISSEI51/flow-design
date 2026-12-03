@@ -62,7 +62,7 @@ for (const locale of ["ja", "en"] as const) {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Members" : "メンバー")
     await page.getByTestId("members-filter-status").click()
     await page.getByRole("option", { name: english ? "Invited" : "招待中" }).click()
-    await expect(page.getByTestId("members-count")).toHaveText(english ? "1 results" : "1件")
+    await expect(page.getByTestId("members-count")).toHaveText(english ? "1 member" : "1件")
     await expect(page).toHaveURL(/statuses=invited/)
     await page.getByTestId("members-invite").click()
     await page.getByTestId("members-invite-email").fill("invalid")
