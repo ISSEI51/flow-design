@@ -154,7 +154,7 @@ function TimeZoneDemo() {
             <TableBody>
               {buckets.map((b) => (
                 <TableRow key={b.key}>
-                  <TableCell className="whitespace-nowrap">{__previewLocale === "en" ? `${b.hour ?? 0}:00` : b.label}</TableCell>
+                  <TableCell className="whitespace-nowrap">{__previewLocale === "en" ? b.key.replace(/^.*T(\d{2}:\d{2}):\d{2}([+-]\d{2}:\d{2})$/, "$1 (UTC$2)") : b.label}</TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{b.key}</TableCell>
                   <TableCell align="right" className="whitespace-nowrap tabular-nums">
                     {__previewLocale === "en" ? `${b.durationMinutes} min` : `${b.durationMinutes}分`}{b.partial && <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? " (Daylight Saving Time)" : "（夏時間）"}</span>}
