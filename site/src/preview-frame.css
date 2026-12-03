@@ -1,0 +1,7 @@
+@import "tailwindcss";
+@import "shadcn/tailwind.css";
+@import "../../registry/foundation/theme.css";
+@source "../../registry";
+@source "../../preview/src";
+
+html, body, #preview-root { min-height: 100%; margin: 0; }

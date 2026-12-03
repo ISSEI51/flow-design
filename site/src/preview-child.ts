@@ -14,16 +14,29 @@ const generation = parameters.get("generation")
 if (!isControlledPreviewUrl(physicalUrl.href, expectedParentOrigin) || physicalUrl.pathname !== previewPath || !id || !generation || window.parent === window) throw new Error("Invalid preview document")
 
 const output = document.getElementById("preview-status")
+const appScript = document.getElementById("preview-app") as HTMLScriptElement | null
+if (!appScript) throw new Error("Missing preview application")
+appScript.addEventListener("load", () => {
+  if (typeof window.__fdPreviewRender !== "function") { if (output) output.textContent = "Preview unavailable"; return }
+  window.parent.postMessage({ channel: previewChannel, version: 1, type: "ready", id, generation }, expectedParentOrigin)
+})
+appScript.addEventListener("error", () => { if (output) output.textContent = "Preview unavailable" })
 window.addEventListener("message", (event) => {
   if (event.origin !== expectedParentOrigin || event.source !== window.parent || !isPreviewRequest(event.data)) return
   const request = event.data
   if (request.id !== id || request.generation !== generation) return
   const respond = () => {
-    if (output) output.textContent = request.type === "reset" ? "Ready" : `${request.locale} / ${request.theme} / ${request.state ?? "default"}`
-    window.parent.postMessage({ channel: previewChannel, version: 1, type: "applied", id, generation, requestId: request.requestId }, expectedParentOrigin)
+    try {
+      if (typeof window.__fdPreviewRender !== "function") throw new Error("Preview unavailable")
+      window.__fdPreviewRender(request)
+      if (output) output.textContent = request.type === "reset" ? "Ready" : `${request.locale} / ${request.theme} / ${request.state ?? "default"}`
+      window.parent.postMessage({ channel: previewChannel, version: 1, type: "applied", id, generation, requestId: request.requestId }, expectedParentOrigin)
+    } catch {
+      if (output) output.textContent = "Preview unavailable"
+      window.parent.postMessage({ channel: previewChannel, version: 1, type: "error", id, generation, requestId: request.requestId, message: "Preview unavailable" }, expectedParentOrigin)
+    }
   }
   // A controlled delayed state exercises stale-response handling without loading untrusted content.
   if (request.state === "delayed") window.setTimeout(respond, 180)
   else respond()
 })
-window.parent.postMessage({ channel: previewChannel, version: 1, type: "ready", id, generation }, expectedParentOrigin)

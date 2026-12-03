@@ -4,9 +4,31 @@ export const previewChannel = "flow-design-preview"
 export const previewPath = "/flow-design/preview-frame/"
 export type PreviewTheme = "light" | "dark"
 export type PreviewSignal = { channel: typeof previewChannel; version: 1; type: "ready"; id: string; generation: string }
-export type PreviewRequest = { channel: typeof previewChannel; version: 1; type: "configure" | "reset"; id: string; generation: string; requestId: string; locale: Locale; theme: PreviewTheme; state?: string; width?: number }
+export type PreviewTokens = Partial<Record<PreviewTokenName, string>>
+export type PreviewRequest = { channel: typeof previewChannel; version: 1; type: "configure" | "reset"; id: string; generation: string; requestId: string; locale: Locale; theme: PreviewTheme; state?: string; width?: number; tokens?: PreviewTokens }
 export type PreviewResponse = { channel: typeof previewChannel; version: 1; type: "applied" | "error"; id: string; generation: string; requestId: string; message?: string }
-export type PreviewOptions = Pick<PreviewRequest, "locale" | "theme" | "state" | "width">
+export type PreviewOptions = Pick<PreviewRequest, "locale" | "theme" | "state" | "width" | "tokens">
+
+// These names come from registry/foundation/theme.css. Values are data, never arbitrary CSS.
+export const previewColorTokens = [
+  "--fd-neutral-0", "--fd-neutral-100", "--fd-neutral-200", "--fd-neutral-400", "--fd-neutral-500", "--fd-neutral-800", "--fd-neutral-900",
+  "--background", "--foreground", "--card", "--card-foreground", "--popover", "--popover-foreground", "--primary", "--primary-foreground", "--secondary", "--secondary-foreground", "--muted", "--muted-foreground", "--accent", "--accent-foreground", "--border", "--border-strong", "--input", "--ring", "--destructive", "--destructive-foreground", "--success", "--success-foreground", "--warning", "--warning-foreground", "--info", "--info-foreground", "--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--sidebar", "--sidebar-foreground", "--sidebar-primary", "--sidebar-primary-foreground", "--sidebar-accent", "--sidebar-accent-foreground", "--sidebar-border", "--sidebar-ring",
+] as const
+export const previewRadiusTokens = ["--fd-radius-xs", "--fd-radius-sm", "--fd-radius-md", "--fd-radius-lg", "--fd-radius-xl", "--fd-radius-2xl", "--radius"] as const
+export const previewFontChoices = ["ui-sans-serif, system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"", "ui-sans-serif, system-ui, sans-serif", "Arial, sans-serif", "Georgia, serif", "ui-monospace, monospace"] as const
+export type PreviewTokenName = typeof previewColorTokens[number] | typeof previewRadiusTokens[number] | "--fd-font-sans"
+const colorKeys = new Set<string>(previewColorTokens)
+const radiusKeys = new Set<string>(previewRadiusTokens)
+export function isPreviewTokens(value: unknown): value is PreviewTokens {
+  const item = record(value)
+  if (!item) return false
+  const entries = Object.entries(item)
+  return entries.length <= 64 && entries.every(([key, entry]) =>
+    (colorKeys.has(key) && typeof entry === "string" && /^#[0-9a-fA-F]{6}$/.test(entry)) ||
+    (radiusKeys.has(key) && typeof entry === "string" && /^(?:0|[01](?:\.\d{1,3})?|2(?:\.0{1,3})?)rem$/.test(entry)) ||
+    (key === "--fd-font-sans" && previewFontChoices.includes(entry as typeof previewFontChoices[number]))
+  )
+}
 
 const token = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9-]{1,128}$/.test(value)
 const record = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
@@ -29,7 +51,7 @@ export function isPreviewSignal(value: unknown): value is PreviewSignal {
 }
 export function isPreviewRequest(value: unknown): value is PreviewRequest {
   const item = record(value)
-  return !!item && envelope(item) && token(item.requestId) && (item.type === "configure" || item.type === "reset") && (item.locale === "ja" || item.locale === "en") && (item.theme === "light" || item.theme === "dark") && (item.state === undefined || (typeof item.state === "string" && item.state.length <= 128)) && (item.width === undefined || (typeof item.width === "number" && Number.isInteger(item.width) && item.width >= 320 && item.width <= 2560))
+  return !!item && envelope(item) && token(item.requestId) && (item.type === "configure" || item.type === "reset") && (item.locale === "ja" || item.locale === "en") && (item.theme === "light" || item.theme === "dark") && (item.state === undefined || (typeof item.state === "string" && item.state.length <= 128)) && (item.width === undefined || (typeof item.width === "number" && Number.isInteger(item.width) && item.width >= 320 && item.width <= 2560)) && (item.tokens === undefined || isPreviewTokens(item.tokens))
 }
 export function isPreviewResponse(value: unknown): value is PreviewResponse {
   const item = record(value)
