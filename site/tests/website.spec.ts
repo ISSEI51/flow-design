@@ -2,17 +2,36 @@ import { expect, test } from "@playwright/test"
 
 test("localized Home and Philosophy content is present in direct HTML responses", async ({ request }) => {
   const home = await (await request.get("en/")).text()
+  const homeJa = await (await request.get("ja/")).text()
   const philosophyJa = await (await request.get("ja/philosophy/")).text()
   const philosophyEn = await (await request.get("en/philosophy/")).text()
   expect(home).toContain("Design the journey, not just the interface.")
   expect(home).toContain("Flow Business")
-  expect(home).toContain("flow-business-dashboard.png")
+  expect(home).toContain("flow-business-dashboard-en.png")
+  expect(home).toContain("flow-business-dashboard-en-mobile.png")
+  expect(homeJa).toContain("flow-business-dashboard.png")
+  expect(homeJa).toContain("flow-business-dashboard-mobile.png")
+  expect(homeJa).not.toContain("flow-business-dashboard-en.png")
   expect(philosophyJa).toContain("8つの美的基準")
   expect(philosophyJa).toContain("11の避けるべきパターン")
   expect(philosophyJa).not.toContain("Eight aesthetic standards")
   expect(philosophyEn).toContain("Eight aesthetic standards")
   expect(philosophyEn).toContain("Eleven patterns to avoid")
   expect(philosophyEn).not.toContain("8つの美的基準")
+})
+
+test("English Home loads the English application capture at desktop and mobile widths", async ({ page }) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto("en/")
+    const image = page.locator(".product-figure img")
+    await image.scrollIntoViewIfNeeded()
+    await expect(image).toHaveJSProperty("complete", true)
+    expect(await image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
+    expect(await image.evaluate((element: HTMLImageElement) => element.currentSrc)).toMatch(
+      width === 390 ? /flow-business-dashboard-en-mobile\.png$/ : /flow-business-dashboard-en\.png$/,
+    )
+  }
 })
 
 test("mobile Home and Philosophy keep their actions and content within the viewport", async ({ page }) => {
