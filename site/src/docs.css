@@ -36,6 +36,7 @@
 .docs-api-sources ul{list-style:none;padding:0;margin:0 0 1.5rem}.docs-api-sources li{padding:.35rem 0;overflow-wrap:anywhere}.docs-api-sources code{font-size:.82rem}
 .docs-symbols{display:flex;flex-wrap:wrap;gap:.3rem 1rem}.docs-props{max-width:100%;overflow-x:auto}.docs-props table{border-collapse:collapse;min-width:100%;font-size:.82rem;text-align:left}.docs-props th,.docs-props td{border-bottom:1px solid var(--border);padding:.65rem;vertical-align:top}.docs-props th{font-weight:600}.docs-props td code{white-space:pre-wrap;overflow-wrap:anywhere}
 .docs-guidelines table{table-layout:fixed;min-width:620px;line-height:1.6}.docs-guidelines th,.docs-guidelines td{width:33.333%;overflow-wrap:anywhere}
+.docs-guideline-cards{display:none}.docs-guideline-cards dl{margin:0 0 1rem;padding:1rem;border:1px solid var(--border);border-radius:.45rem;overflow-wrap:anywhere}.docs-guideline-cards dl:last-child{margin-bottom:0}.docs-guideline-cards dt{font-size:.72rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted-foreground)}.docs-guideline-cards dd{margin:.25rem 0 .9rem;line-height:1.6}.docs-guideline-cards dd:last-child{margin-bottom:0}
 .docs-aside{position:sticky;top:2rem;align-self:start;display:flex;flex-direction:column;gap:.75rem;padding:3rem 0;font-size:.82rem;color:var(--muted-foreground)}
 .docs-aside p{font-weight:700;color:var(--foreground)}
 .docs-aside a:hover{color:var(--foreground)}
@@ -46,4 +47,4 @@
 .docs-back{margin-top:4rem}
 .docs-release{border-top:1px solid var(--border);padding:2rem 0}.docs-release header{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}.docs-release h3{font-size:1.8rem;letter-spacing:-.04em;margin:0}.docs-release h4{margin:1.5rem 0 .5rem}.docs-release time{color:var(--muted-foreground)}.docs-release ul{padding-left:1.5rem}.docs-release li{line-height:1.7;margin:.35rem 0}
 @media(max-width:800px){.docs-index-group{display:block}.docs-index-intro{margin-bottom:2rem}.docs-body{display:block}.docs-aside{display:none}}
-@media(max-width:560px){.docs-entry-links{grid-template-columns:1fr}.docs-topics ul{columns:1}.docs-index,.docs-detail,.docs-general{padding-top:2rem}.docs-index header{padding-bottom:2.5rem}}
+@media(max-width:560px){.docs-entry-links{grid-template-columns:1fr}.docs-topics ul{columns:1}.docs-index,.docs-detail,.docs-general{padding-top:2rem}.docs-index header{padding-bottom:2.5rem}.docs-guidelines{display:none}.docs-guideline-cards{display:block}}

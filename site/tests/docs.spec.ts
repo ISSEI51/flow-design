@@ -78,6 +78,7 @@ test("English detailed guidance covers each source and its actual sections", asy
       for (const row of rows ?? []) {
         for (const cell of [row.avoid, row.reason, row.instead]) expect(cell.trim(), `${source}: anti-pattern cell`).not.toBe("")
         expect(html, `${source}: static anti-pattern row`).toContain(`<tr><th scope="row">${escape(row.avoid)}</th><td>${escape(row.reason)}</td><td>${escape(row.instead)}</td></tr>`)
+        expect(html, `${source}: static narrow anti-pattern card`).toContain(`<dl><dt>Avoid</dt><dd>${escape(row.avoid)}</dd><dt>Why</dt><dd>${escape(row.reason)}</dd><dt>Use instead</dt><dd>${escape(row.instead)}</dd></dl>`)
       }
     }
   }
@@ -199,6 +200,12 @@ test("Docs layouts at desktop and narrow mobile widths", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("en/docs/components/button/")
   await expect(page.getByRole("heading", { name: "Installation" })).toBeVisible()
+  const firstGuideline = page.locator(".docs-guide .docs-guideline-cards dl").first()
+  await expect(firstGuideline).toBeVisible()
+  await expect(firstGuideline.locator("dt")).toHaveText(["Avoid", "Why", "Use instead"])
+  await expect(firstGuideline.locator("dd")).toHaveCount(3)
+  await expect(page.locator(".docs-guide .docs-guidelines").first()).toBeHidden()
+  expect(await firstGuideline.evaluate((element) => element.getBoundingClientRect().right <= innerWidth)).toBe(true)
   await page.screenshot({ path: `${screenshotDir}/docs-button-en-mobile.png`, fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole("button", { name: "Theme: system" }).click()

@@ -43,6 +43,10 @@ function sourceLead(markdown: string): string[] {
 
 type GuideSection = { title: string; sourceHeading: string; text: string; example?: string; rows?: { avoid: string; reason: string; instead: string }[] }
 
+function GuidelineRows({ rows }: { rows: NonNullable<GuideSection["rows"]> }) {
+  return <><div className="docs-props docs-guidelines"><table><thead><tr><th scope="col">Avoid</th><th scope="col">Why</th><th scope="col">Use instead</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><th scope="row">{row.avoid}</th><td>{row.reason}</td><td>{row.instead}</td></tr>)}</tbody></table></div><div className="docs-guideline-cards">{rows.map((row, index) => <dl key={index}><dt>Avoid</dt><dd>{row.avoid}</dd><dt>Why</dt><dd>{row.reason}</dd><dt>Use instead</dt><dd>{row.instead}</dd></dl>)}</div></>
+}
+
 function CodeExample({ code }: { code: string }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
@@ -82,7 +86,7 @@ function SourceSections({ page, locale }: { page: SitePage; locale: Locale }) {
     <p>{locale === "ja" ? "確定済みの設計資料には、利用条件、構造、状態、API と検品の詳細があります。" : "The following guidance follows the established source specification. Open the source for its complete tables and validation details."}</p>
     {locale === "ja" && lead.length > 0 && <div className="docs-source-lead">{lead.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>}
     {locale === "ja" && headings.length > 0 && <div className="docs-topics"><h3>主な見出し</h3><ul>{headings.map((heading, index) => <li key={`${heading}-${index}`}>{heading}</li>)}</ul></div>}
-    {locale === "en" && <div className="docs-guide">{guide?.map((section) => <section key={section.title}><h3>{section.title}</h3><p>{section.text}</p>{section.rows && <div className="docs-props docs-guidelines"><table><thead><tr><th scope="col">Avoid</th><th scope="col">Why</th><th scope="col">Use instead</th></tr></thead><tbody>{section.rows.map((row, index) => <tr key={index}><th scope="row">{row.avoid}</th><td>{row.reason}</td><td>{row.instead}</td></tr>)}</tbody></table></div>}{section.example && <CodeExample code={section.example}/>}</section>)}</div>}
+    {locale === "en" && <div className="docs-guide">{guide?.map((section) => <section key={section.title}><h3>{section.title}</h3><p>{section.text}</p>{section.rows && <GuidelineRows rows={section.rows}/>}{section.example && <CodeExample code={section.example}/>}</section>)}</div>}
     <a href={`${repo}${source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "確定済みの資料を読む ↗" : "Read the source specification (Japanese) ↗"}</a>
   </section>
 }
