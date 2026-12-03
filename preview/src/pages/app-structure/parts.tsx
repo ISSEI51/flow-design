@@ -3,6 +3,7 @@ import { ExternalLink } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { usePreviewLocale } from "../../preview-locale"
+import { allowedShellPage } from "./embed-routes"
 import { usePatternCopy } from "./locale"
 
 const embedPath = "/flow-design/preview-embed/"
@@ -24,9 +25,9 @@ export function shellSource(src: string, locale: "ja" | "en", theme: "light" | "
     const type = input.get("type")
     if (type && allowedShellTypes.has(type)) output.set("type", type)
     const page = input.get("page")
-    if (page === "customers") output.set("page", page)
+    if (page && allowedShellPage(type, page)) output.set("page", page)
     const width = input.get("width")
-    if (width && allowedWidths.has(width)) output.set("width", width)
+    if (type === "layout" && width && allowedWidths.has(width)) output.set("width", width)
     const align = input.get("align")
     if (type === "layout") output.set("align", align === "center" ? "center" : "start")
   } else return src
@@ -54,6 +55,7 @@ export function ShellFrame({
   const localizedCopy = usePatternCopy()
   const [device, setDevice] = useState(defaultDevice)
   const name = `device-${testId ?? title}`
+  const managed = typeof window !== "undefined" && window.location.pathname === "/flow-design/preview-frame/"
   const frameSrc = shellSource(src, locale, typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light")
   const managedStructureApp = frameSrc !== src && src.split("?")[0] === "#/structure-app"
   const sandbox = frameSrc === src ? undefined : managedStructureApp ? "allow-scripts allow-forms" : "allow-scripts"
@@ -74,7 +76,7 @@ export function ShellFrame({
             </label>
           ))}
         </fieldset>
-        <a
+        {!managed && <a
           href={frameSrc}
           target="_blank"
           rel="noreferrer"
@@ -83,7 +85,7 @@ export function ShellFrame({
           {localizedCopy("全画面で開く", "Open full screen")}
           <ExternalLink aria-hidden="true" className="size-4" />
           <span className="sr-only">{localizedCopy("（新しいタブ）", "(new tab)")}</span>
-        </a>
+        </a>}
       </div>
       <div className={cn("min-w-0 overflow-hidden rounded-xl border border-border", device === "mobile" && "w-[390px] max-w-full")}>
         <iframe title={title} src={frameSrc} sandbox={sandbox} className="block w-full" style={{ height: device === "mobile" ? 720 : height }} />

@@ -98,6 +98,7 @@ export function StructureApp() {
   if (route.page === "login") {
     return (
       <MinimalShell
+        skipLinkLabel={localizedCopy("メインコンテンツへ移動", "Skip to main content")}
         header={
           <span className="flex items-center gap-3 text-ui font-semibold">
             <ProductMark />
@@ -143,7 +144,7 @@ export function StructureApp() {
   const pageKey = `${route.page}:${route.id ?? ""}`
 
   return (
-    <AppShell sidebarOpen={open} onSidebarOpenChange={setOpen}>
+    <AppShell sidebarOpen={open} onSidebarOpenChange={setOpen} skipLinkLabel={localizedCopy("メインコンテンツへ移動", "Skip to main content")}>
       <StructureSidebar
         groups={structureNav(route.long, extra)}
         settingsItem={structureSettingsItem(route.long, extra)}

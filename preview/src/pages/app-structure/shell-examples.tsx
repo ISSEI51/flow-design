@@ -22,6 +22,7 @@ import { ProductMark, StructureSidebar } from "./structure-sidebar"
 import { usePatternCopy } from "./locale"
 import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 import { localizedStructureLabels } from "./structure-copy"
+import { allowedShellPage } from "./embed-routes"
 
 // App Shell の 4 種類（Sidebar Shell 以外の 3 種類）と Bottom Navigation の検証用の画面。
 // #/shell-examples?type=header | hybrid | minimal | bottom
@@ -36,7 +37,7 @@ function readParams() {
     const width = params.get("width")
     return {
       type: type && ["header", "hybrid", "minimal", "bottom", "layout"].includes(type) ? type : "header",
-      page: params.get("page") === "customers" ? "customers" : null,
+      page: allowedShellPage(type, params.get("page")) ? params.get("page") : null,
       width: width && ["full", "wide", "standard", "focused", "compact"].includes(width) ? width : null,
       align: params.get("align") === "center" ? "center" : "start",
     }
@@ -149,7 +150,7 @@ function HeaderShellExample({ page }: { page: string }) {
   const current = headerPages.find((p) => p.id === page) ?? headerPages[0]
   return (
     // Sidebar を置かないため、Ctrl / ⌘ + B を受け取らない
-    <AppShell keyboardShortcut={false}>
+    <AppShell keyboardShortcut={false} skipLinkLabel={localizedCopy("メインコンテンツへ移動", "Skip to main content")}>
       <AppShellBody>
         <AppShellHeader className="gap-4" data-testid="header-shell-header">
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
@@ -225,7 +226,7 @@ function HybridShellExample({ page }: { page: string }) {
   }))
   const label = localizedStructureLabels(false, locale)[page] ?? localizedCopy("ページ", "Page")
   return (
-    <AppShell>
+    <AppShell skipLinkLabel={localizedCopy("メインコンテンツへ移動", "Skip to main content")}>
       <div className="flex h-full min-h-0 w-full flex-col">
         <AppShellHeader className="gap-3" data-testid="hybrid-shell-header">
           <SidebarTrigger aria-label={localizedCopy("メニュー", "Menu")} className="-ml-2 md:hidden" />
@@ -281,6 +282,7 @@ function MinimalShellExample() {
   const previewOnly = (action: string) => () => toast({ title: locale === "en" ? `${action} is not available in this demo.` : `${action}は、この例では実行しない` })
   return (
     <MinimalShell
+      skipLinkLabel={localizedCopy("メインコンテンツへ移動", "Skip to main content")}
       header={
         <>
           <span className="flex min-w-0 items-center gap-3 text-ui font-semibold">
@@ -337,7 +339,7 @@ function BottomNavExample({ page }: { page: string }) {
   const current = consumerPages.find((p) => p.id === page) ?? consumerPages[0]
   return (
     // Sidebar を置かないため、Ctrl / ⌘ + B を受け取らない
-    <AppShell keyboardShortcut={false}>
+    <AppShell keyboardShortcut={false} skipLinkLabel={localizedCopy("メインコンテンツへ移動", "Skip to main content")}>
       <AppShellBody>
         <AppShellHeader className="gap-4">
           <span className="flex items-center gap-3 text-ui font-semibold">
@@ -428,7 +430,7 @@ function LayoutExample({ width, align }: { width: PageWidth; align: "start" | "c
   }, [width, align])
   const href = (w: string, a: string) => `#/shell-examples?type=layout&width=${w}&align=${a}`
   return (
-    <AppShell>
+    <AppShell skipLinkLabel={localizedCopy("メインコンテンツへ移動", "Skip to main content")}>
       <StructureSidebar
         groups={structureNav(false)}
         settingsItem={structureSettingsItem(false)}
