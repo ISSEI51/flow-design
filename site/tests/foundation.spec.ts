@@ -83,8 +83,9 @@ test("search filters titles and keywords while preserving empty state and keyboa
   await input.fill("Button | Flow Design Docs")
   await expect(dialog.getByRole("option", { name: /Button/ }).first()).toBeVisible()
   await page.keyboard.press("ArrowDown")
+  await expect(dialog.getByRole("option", { name: /Drawer/ })).toHaveAttribute("data-highlighted", "")
   await page.keyboard.press("Enter")
-  await expect(page).toHaveURL(/\/en\/docs\/components\/button\/$/)
+  await expect(page).toHaveURL(/\/en\/docs\/components\/drawer\/$/)
 })
 
 test("desktop and mobile layouts, theme, and screenshots", async ({ page }) => {
