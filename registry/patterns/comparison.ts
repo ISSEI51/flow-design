@@ -185,6 +185,7 @@ function signed(value: number, digits: number, locale: string, unit: string) {
   if (value !== 0 && Number(abs.toFixed(digits)) === 0) {
     // 丸めると 0 になる小さな差。増加は「+0.1pt未満」、減少は「−0.1〜0pt」（「−0.1pt未満」は −0.1pt より小さい意味になるため）
     const min = nf.format(1 / 10 ** digits)
+    if (locale.toLowerCase().startsWith("en")) return value > 0 ? `Between 0${unit} and +${min}${unit}` : `Between ${MINUS}${min}${unit} and 0${unit}`
     return value > 0 ? `+${min}${unit}未満` : `${MINUS}${min}〜0${unit}`
   }
   return `${sign}${nf.format(abs)}${unit}`
@@ -199,6 +200,10 @@ function formatDifference(difference: number, format: MetricFormat = {}) {
   }
   const f = formatMetricValue(Math.abs(difference), format)
   if (!f) return null
+  if (format.locale?.toLowerCase().startsWith("en") && f.parts.number.startsWith("Between ")) {
+    if (difference < 0) return formatMetricValue(difference, format)?.text ?? null
+    return f.text.replace(" and ", " and +")
+  }
   // 丸めると 0 になる小さな減少は「−0.1〜0%」のように範囲で示す（「−0.1%未満」は −0.1% より小さい意味になる）
   if (difference < 0 && Math.abs(difference) > 0 && f.parts.suffix.endsWith("未満")) return formatMetricValue(difference, format)?.text ?? null
   const sign = difference > 0 ? "+" : MINUS
