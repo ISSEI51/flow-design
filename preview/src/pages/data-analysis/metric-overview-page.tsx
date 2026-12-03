@@ -318,7 +318,7 @@ export function MetricOverviewPage() {
             <Mock label={__previewLocale === "en" ? "An example of showing the most important indicators in a larger size and arranging other indicators in a smaller size." : "最も重要な指標を大きく示し、ほかの指標を小さく並べた例"}>
               <span className="text-caption text-muted-foreground">MRR</span>
               <span className="text-page-title">{fmt(o.mrr.current, localizedMetricFormat(yenFormat, __previewLocale))}</span>
-              <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Monthly change " : "前月比 "}{describeComparison(compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) }), { show: "rate" }).text}{__previewLocale === "en" ? "(As of 10/25 " : "（10/25時点 "}{fmt(o.mrr.baseline, localizedMetricFormat(yenFormat, __previewLocale))}）
+              <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Monthly change " : "前月比 "}{describeComparison(compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) }), { show: "rate" }).text}{__previewLocale === "en" ? "(As of 10/25 " : "（10/25時点 "}{fmt(o.mrr.baseline, localizedMetricFormat(yenFormat, __previewLocale))}{__previewLocale === "en" ? ")" : "）"}
               </span>
               <div className="mt-2 flex gap-6">
                 <span className="text-ui">{fmt(o.accounts.current, localizedMetricFormat(countFormat("社"), __previewLocale))}</span>

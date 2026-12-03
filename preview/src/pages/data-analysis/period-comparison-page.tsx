@@ -536,7 +536,7 @@ export function PeriodComparisonPage() {
               <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "This month's sales (25 days)" : "今月の売上（25日間）"}</span>
               <span className="text-heading">{fmt(mtd, localizedMetricFormat(yenFormat, __previewLocale))}</span>
               <span className="text-caption text-destructive">
-                ↘ {signedPct(mtd, prevFull)}{__previewLocale === "en" ? "(previous month " : "（前月 "}{fmt(prevFull, localizedMetricFormat(yenFormat, __previewLocale))}）
+                ↘ {signedPct(mtd, prevFull)}{__previewLocale === "en" ? "(previous month " : "（前月 "}{fmt(prevFull, localizedMetricFormat(yenFormat, __previewLocale))}{__previewLocale === "en" ? ")" : "）"}
               </span>
             </Mock>
           }
@@ -546,7 +546,7 @@ export function PeriodComparisonPage() {
               <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "This month's sales (25 days)" : "今月の売上（25日間）"}</span>
               <span className="text-heading">{fmt(mtd, localizedMetricFormat(yenFormat, __previewLocale))}</span>
               <span className="text-caption text-success">
-                ↗ {signedPct(mtd, prevSame)}{__previewLocale === "en" ? "(same 25 days in the previous month) " : "（前月の同じ 25 日間 "}{fmt(prevSame, localizedMetricFormat(yenFormat, __previewLocale))}）
+                ↗ {signedPct(mtd, prevSame)}{__previewLocale === "en" ? "(same 25 days in the previous month: " : "（前月の同じ 25 日間 "}{fmt(prevSame, localizedMetricFormat(yenFormat, __previewLocale))}{__previewLocale === "en" ? ")" : "）"}
               </span>
             </Mock>
           }
