@@ -40,6 +40,8 @@ try {
     await page.locator(".main").evaluate((element) => { element.style.maxWidth = "none" })
     const frame = page.frames().find((candidate) => candidate.url().includes("/flow-design/preview-frame/"))
     if (!frame) throw new Error(`Missing preview frame: ${id}`)
+    const frameLocale = await frame.locator("html").getAttribute("lang")
+    if (frameLocale !== locale) throw new Error(`Preview locale mismatch for ${id}: expected ${locale}, received ${frameLocale}`)
     if (id === "reference-app") {
       await frame.waitForFunction(() => window.__fdReference !== undefined)
       await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
