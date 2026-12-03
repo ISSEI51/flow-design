@@ -22,6 +22,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { industries, plans } from "../../data/industries"
 import { PageHeader } from "../../layout/page-header"
 import { useInstantSetting } from "./switch-page"
+import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale } from "../../preview-locale"
 
 // 顧客登録のフォームの例。検証の規則は、コンポーネントではなくこの画面が持つ。
 // - 文字の項目は、フォーカスが外れたとき（blur）と送信時に検証する。
@@ -127,6 +129,8 @@ function focusControl(id: string) {
 }
 
 export function CustomerFormPage() {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const [values, setValues] = useState<Values>(initial)
   const [errors, setErrors] = useState<Partial<Record<Name, string>>>({})
   const [summary, setSummary] = useState(false)
@@ -206,16 +210,16 @@ export function CustomerFormPage() {
   return (
     <article>
       <PageHeader
-        name="フォームの例：顧客の登録"
-        lead="8 種類の入力コンポーネントと Button を組み合わせた、操作できるフォーム。単一選択は Select にそろえている。"
+        name={i18nText("フォームの例：顧客の登録")}
+        lead={i18nText("8 種類の入力コンポーネントと Button を組み合わせた、操作できるフォーム。単一選択は Select にそろえている。")}
       />
 
       <form noValidate onSubmit={onSubmit} className="flex max-w-xl flex-col gap-8" data-testid="customer-form">
         <p aria-live="polite" className="sr-only" data-testid="form-live">
-          {announcement}
+          {i18nText(announcement)}
         </p>
         <p className="text-ui text-muted-foreground" data-testid="form-legend">
-          「任意」と書かれていない項目は必須です。
+          {i18nText("「任意」と書かれていない項目は必須です。")}
         </p>
 
         {summary && errorList.length > 0 && (
@@ -226,7 +230,7 @@ export function CustomerFormPage() {
             data-testid="error-summary"
             className="rounded-xl border border-destructive p-6 outline-none focus-visible:focus-ring"
           >
-            <p className="text-heading">入力内容を確認してください（{errorList.length} 件）</p>
+            <p className="text-heading">{locale === "en" ? `Check your entries (${errorList.length} ${errorList.length === 1 ? "error" : "errors"})` : `入力内容を確認してください（${errorList.length} 件）`}</p>
             <ul className="mt-4 flex flex-col gap-2 text-ui">
               {errorList.map((n) => (
                 <li key={n}>
@@ -238,7 +242,7 @@ export function CustomerFormPage() {
                       focusControl(ids[n])
                     }}
                   >
-                    {errors[n]}
+                    {i18nText(errors[n])}
                   </a>
                 </li>
               ))}
@@ -247,102 +251,103 @@ export function CustomerFormPage() {
         )}
 
         <FieldSet>
-          <FieldLegend>会社の情報</FieldLegend>
+          <FieldLegend>{i18nText("会社の情報")}</FieldLegend>
           <FieldGroup>
             <Field name="companyName" invalid={!!errors.companyName}>
-              <FieldLabel>会社名</FieldLabel>
+              <FieldLabel>{i18nText("会社名")}</FieldLabel>
               <Input {...text("companyName")} required autoComplete="organization" />
-              <FieldDescription>「株式会社」などを含む正式な名前</FieldDescription>
-              {errors.companyName && <FieldError>{errors.companyName}</FieldError>}
+              <FieldDescription>{i18nText("「株式会社」などを含む正式な名前")}</FieldDescription>
+              {errors.companyName && <FieldError>{i18nText(errors.companyName)}</FieldError>}
             </Field>
             <Field name="companyKana" invalid={!!errors.companyKana}>
-              <FieldLabel>会社名（フリガナ）</FieldLabel>
+              <FieldLabel>{i18nText("会社名（フリガナ）")}</FieldLabel>
               <Input {...text("companyKana")} required />
-              {errors.companyKana && <FieldError data-testid="kana-error">{errors.companyKana}</FieldError>}
+              {locale === "en" && <FieldDescription>Use full-width katakana (for example, ヤマダショウジ).</FieldDescription>}
+              {errors.companyKana && <FieldError data-testid="kana-error">{i18nText(errors.companyKana)}</FieldError>}
             </Field>
             <Field name="industry" invalid={!!errors.industry}>
-              <FieldLabel>業種</FieldLabel>
+              <FieldLabel>{i18nText("業種")}</FieldLabel>
               <Select
-                items={industries}
+                items={industries.map((item) => ({ ...item, label: i18nText(item.label) }))}
                 required
                 value={values.industry}
                 onValueChange={(v) => update("industry", v as string | null)}
               >
                 <SelectTrigger id={ids.industry}>
-                  <SelectValue placeholder="選択してください" />
+                  <SelectValue placeholder={i18nText("選択してください")} />
                 </SelectTrigger>
                 <SelectContent>
                   {industries.map((i) => (
                     <SelectItem key={i.value} value={i.value}>
-                      {i.label}
+                      {i18nText(i.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {errors.industry && <FieldError>{errors.industry}</FieldError>}
+              {errors.industry && <FieldError>{i18nText(errors.industry)}</FieldError>}
             </Field>
             <Field name="employees" invalid={!!errors.employees}>
               <FieldLabel>
-                従業員数
-                <FieldOptionalMark />
+                {i18nText("従業員数")}
+                <FieldOptionalMark>{i18nText("任意")}</FieldOptionalMark>
               </FieldLabel>
               <Input {...text("employees")} type="number" inputMode="numeric" min={1} className="max-w-40" />
-              {errors.employees && <FieldError>{errors.employees}</FieldError>}
+              {errors.employees && <FieldError>{i18nText(errors.employees)}</FieldError>}
             </Field>
           </FieldGroup>
         </FieldSet>
 
         <FieldSet>
-          <FieldLegend>担当者</FieldLegend>
+          <FieldLegend>{i18nText("担当者")}</FieldLegend>
           <FieldGroup>
             <Field name="contactName" invalid={!!errors.contactName}>
-              <FieldLabel>担当者名</FieldLabel>
+              <FieldLabel>{i18nText("担当者名")}</FieldLabel>
               <Input {...text("contactName")} required autoComplete="name" />
-              {errors.contactName && <FieldError>{errors.contactName}</FieldError>}
+              {errors.contactName && <FieldError>{i18nText(errors.contactName)}</FieldError>}
             </Field>
             <Field name="email" invalid={!!errors.email}>
-              <FieldLabel>メールアドレス</FieldLabel>
+              <FieldLabel>{i18nText("メールアドレス")}</FieldLabel>
               <Input {...text("email")} type="email" required autoComplete="email" />
-              {errors.email && <FieldError data-testid="email-error">{errors.email}</FieldError>}
+              {errors.email && <FieldError data-testid="email-error">{i18nText(errors.email)}</FieldError>}
             </Field>
             <Field name="phone" invalid={!!errors.phone}>
               <FieldLabel>
-                電話番号
-                <FieldOptionalMark />
+                {i18nText("電話番号")}
+                <FieldOptionalMark>{i18nText("任意")}</FieldOptionalMark>
               </FieldLabel>
               <Input {...text("phone")} type="tel" autoComplete="tel" />
-              {errors.phone && <FieldError>{errors.phone}</FieldError>}
+              {errors.phone && <FieldError>{i18nText(errors.phone)}</FieldError>}
             </Field>
           </FieldGroup>
         </FieldSet>
 
         <FieldSet>
-          <FieldLegend>契約</FieldLegend>
+          <FieldLegend>{i18nText("契約")}</FieldLegend>
           <FieldGroup>
             <Field name="plan" invalid={!!errors.plan}>
-              <FieldLabel>契約プラン</FieldLabel>
-              <Select items={plans} required value={values.plan} onValueChange={(v) => update("plan", v as string | null)}>
+              <FieldLabel>{i18nText("契約プラン")}</FieldLabel>
+              <Select items={plans.map((item) => ({ ...item, label: i18nText(item.label) }))} required value={values.plan} onValueChange={(v) => update("plan", v as string | null)}>
                 <SelectTrigger id={ids.plan}>
-                  <SelectValue placeholder="選択してください" />
+                  <SelectValue placeholder={i18nText("選択してください")} />
                 </SelectTrigger>
                 <SelectContent>
                   {plans.map((p) => (
                     <SelectItem key={p.value} value={p.value}>
-                      {p.label}
+                      {i18nText(p.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {errors.plan && <FieldError>{errors.plan}</FieldError>}
+              {errors.plan && <FieldError>{i18nText(errors.plan)}</FieldError>}
             </Field>
             <Field invalid={!!errors.delivery}>
               <FieldSet>
-                <FieldLegend variant="label">請求書の送付方法</FieldLegend>
-                <FieldDescription>複数選べる</FieldDescription>
+                <FieldLegend variant="label">{i18nText("請求書の送付方法")}</FieldLegend>
+                <FieldDescription>{i18nText("複数選べる")}</FieldDescription>
                 <div>
                   {[
-                    { value: "email", label: "メール" },
-                    { value: "post", label: "郵送" },
+                    { value: "email", label: i18nText("メール") },
+                    { value: "post", label: i18nText("郵送") },
                   ].map((o) => (
                     <FieldItem key={o.value}>
                       <Checkbox
@@ -357,24 +362,24 @@ export function CustomerFormPage() {
                           )
                         }
                       />
-                      <FieldLabel>{o.label}</FieldLabel>
+                      <FieldLabel>{i18nText(o.label)}</FieldLabel>
                     </FieldItem>
                   ))}
                 </div>
               </FieldSet>
-              {errors.delivery && <FieldError>{errors.delivery}</FieldError>}
+              {errors.delivery && <FieldError>{i18nText(errors.delivery)}</FieldError>}
             </Field>
             <Field name="note" invalid={!!errors.note}>
               <FieldLabel>
-                備考
-                <FieldOptionalMark />
+                {i18nText("備考")}
+                <FieldOptionalMark>{i18nText("任意")}</FieldOptionalMark>
               </FieldLabel>
               <Textarea {...text("note")} rows={4} data-testid="note" />
               {errors.note ? (
-                <FieldError>{errors.note}</FieldError>
+                <FieldError>{i18nText(errors.note)}</FieldError>
               ) : (
                 <FieldDescription>
-                  {values.note.length} / {NOTE_MAX} 文字
+                  {i18nText(values.note.length)} / {i18nText(NOTE_MAX)} {i18nText("文字")}
                 </FieldDescription>
               )}
             </Field>
@@ -383,8 +388,8 @@ export function CustomerFormPage() {
 
         <Field orientation="horizontal" name="agree" invalid={!!errors.agree} className="flex-wrap">
           <Checkbox id={ids.agree} required checked={values.agree} onCheckedChange={(c) => update("agree", c)} />
-          <FieldLabel>利用規約に同意する</FieldLabel>
-          {errors.agree && <FieldError className="w-full">{errors.agree}</FieldError>}
+          <FieldLabel>{i18nText("利用規約に同意する")}</FieldLabel>
+          {errors.agree && <FieldError className="w-full">{i18nText(errors.agree)}</FieldError>}
         </Field>
 
         <div className="flex justify-end gap-2">
@@ -399,22 +404,22 @@ export function CustomerFormPage() {
               setResult(null)
             }}
           >
-            入力内容を消す
+            {i18nText("入力内容を消す")}
           </Button>
           <Button type="submit" loading={saving} data-testid="customer-submit">
-            顧客を登録
+            {i18nText("顧客を登録")}
           </Button>
         </div>
 
         <div role="status" data-testid="customer-status" className="text-ui">
-          {saving ? "登録しています" : result ? "顧客を登録しました" : ""}
+          {saving ? i18nText("登録しています") : result ? i18nText("顧客を登録しました") : ""}
         </div>
         {result && (
           <dl data-testid="customer-result" className="grid grid-cols-[10rem_1fr] gap-x-4 gap-y-2 text-ui">
             {result.map(([k, v]) => (
               <div key={k} className="contents">
-                <dt className="text-muted-foreground">{k}</dt>
-                <dd data-key={k}>{v}</dd>
+                <dt className="text-muted-foreground">{i18nText(k)}</dt>
+                <dd data-key={k}>{i18nText(v)}</dd>
               </div>
             ))}
           </dl>
@@ -423,22 +428,22 @@ export function CustomerFormPage() {
 
       <section className="mt-24 max-w-xl" aria-labelledby="notify-heading">
         <h2 id="notify-heading" className="text-section">
-          通知の設定
+          {i18nText("通知の設定")}
         </h2>
-        <p className="mt-2 text-body text-muted-foreground">切り替えた時点で保存される。保存ボタンはない。</p>
+        <p className="mt-2 text-body text-muted-foreground">{i18nText("切り替えた時点で保存される。保存ボタンはない。")}</p>
         <div className="mt-6 flex flex-col">
           <Field orientation="horizontal">
             <FieldContent>
-              <FieldLabel>請求書の発行を通知する</FieldLabel>
-              <FieldDescription role="status">{billing.message}</FieldDescription>
+              <FieldLabel>{i18nText("請求書の発行を通知する")}</FieldLabel>
+              <FieldDescription role="status">{i18nText(billing.message)}</FieldDescription>
             </FieldContent>
             <Switch checked={billing.checked} onCheckedChange={billing.change} disabled={billing.pending} />
           </Field>
           <Field orientation="horizontal" invalid={overdue.failed}>
             <FieldContent>
-              <FieldLabel>入金の遅れを通知する</FieldLabel>
+              <FieldLabel>{i18nText("入金の遅れを通知する")}</FieldLabel>
               <FieldDescription role="status" className={overdue.failed ? "text-destructive" : undefined}>
-                {overdue.message}
+                {i18nText(overdue.message)}
               </FieldDescription>
             </FieldContent>
             <Switch checked={overdue.checked} onCheckedChange={overdue.change} disabled={overdue.pending} />
