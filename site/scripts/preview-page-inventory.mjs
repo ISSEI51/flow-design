@@ -13,7 +13,7 @@ export async function previewPageInventory() {
   if (catalogs.length < 9) throw new Error("Reference Pages group catalogs are missing")
   for (const catalogPath of catalogs) {
     const source = await readFile(catalogPath, "utf8")
-    const before = items.length
+    let parsed = 0
     const imports = new Map()
     for (const match of source.matchAll(/import\s*\{([^}]+)\}\s*from\s*"([^"]+)"/g)) {
       for (const name of match[1].split(",").map((item) => item.trim()).filter(Boolean)) {
@@ -23,11 +23,14 @@ export async function previewPageInventory() {
       }
     }
     for (const match of source.matchAll(/\{\s*id:\s*"([a-z0-9-]+)"[^{}]*?\bpage:\s*([A-Za-z][A-Za-z0-9]*)/g)) {
+      parsed++
       const imported = imports.get(match[2])
       if (!imported) throw new Error(`Missing Page import for ${match[1]}`)
-      items.push({ id: match[1], ...imported })
+      const closing = source.indexOf("}", match.index)
+      if (closing < 0) throw new Error(`Unclosed Reference Page entry: ${match[1]}`)
+      if (!/\bhidden:\s*true\b/.test(source.slice(match.index, closing))) items.push({ id: match[1], ...imported })
     }
-    if (items.length - before !== [...source.matchAll(/\{\s*id:\s*"[a-z0-9-]+"/g)].length) throw new Error(`Unsupported Reference Page catalog shape: ${catalogPath}`)
+    if (parsed !== [...source.matchAll(/\{\s*id:\s*"[a-z0-9-]+"/g)].length) throw new Error(`Unsupported Reference Page catalog shape: ${catalogPath}`)
   }
   if (new Set(items.map((item) => item.id)).size !== items.length || items.length < 20) throw new Error("Reference Pages inventory is incomplete or duplicated")
   return items

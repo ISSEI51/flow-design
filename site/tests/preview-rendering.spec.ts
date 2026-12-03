@@ -1,7 +1,17 @@
 import { expect, test } from "@playwright/test"
-import { mkdir } from "node:fs/promises"
+import { mkdir, readFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { createCustomerFromList, editCustomerFromDetail } from "./preview-form-routes"
+
+test("hidden Reference Pages do not have public frame bundles", async ({ request }) => {
+  const dist = fileURLToPath(new URL("../dist/preview-pages/pages-foundation-harness.js", import.meta.url))
+  expect(existsSync(dist)).toBe(false)
+  const frameHtml = fileURLToPath(new URL("../dist/preview-frame/index.html", import.meta.url))
+  expect(await readFile(frameHtml, "utf8")).not.toContain('"pages-foundation-harness"')
+  const fallback = await request.get("preview-pages/pages-foundation-harness.js")
+  expect(fallback.headers()["content-type"]).not.toMatch(/javascript/)
+})
 
 test("Data Management routes can submit forms reached from list and detail", async ({ page }) => {
   await page.goto("en/")
