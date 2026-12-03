@@ -52,7 +52,7 @@ export function OperationalDashboardPreview({ locale = "ja" }: { locale?: "ja" |
       base="pages-operational-dashboard"
       locale={locale}
       initial={destination("dashboard.operational")}
-      routes={{ "dashboard.operational": (context) => context.scope && <OperationalScreen {...context} scope={context.scope} locale={locale} /> }}
+      routes={{ "dashboard.operational": (context) => context.scope && <OperationalScreen key={locale} {...context} scope={context.scope} locale={locale} /> }}
     />
   )
 }
@@ -230,7 +230,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   const [rowOps, setRowOps] = useState<Record<string, RowOp>>(() =>
     Object.fromEntries(operations.entries().map(([id, entry]) => [id, { state: "unknown", message: unknownMessage, decision: entry.decision } satisfies RowOp]))
   )
-  const [decided, setDecided] = useState<Record<string, string>>({})
+  const [decided, setDecided] = useState<Record<string, Decision>>({})
   const setOp = (id: string, op: RowOp | null) =>
     setRowOps((s) => {
       const next = { ...s }
@@ -275,7 +275,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
       if (!guard.isLatest(ticket)) return "done"
       if (result.outcome === "succeeded") {
         setOp(id, null)
-        setDecided((s) => ({ ...s, [id]: decisionLabel(decision, locale) }))
+        setDecided((s) => ({ ...s, [id]: decision }))
         return "done"
       }
       // 競合（ほかの利用者が先に変更した）と、処理済み：最新の状態を取得し直す（同じ版のままでは、何度送っても拒否される）
@@ -320,7 +320,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
       if (!guard.isLatest(ticket)) return
       if (status.state === "applied") {
         setOp(id, null)
-        setDecided((s) => ({ ...s, [id]: decisionLabel(pending.decision, locale) }))
+        setDecided((s) => ({ ...s, [id]: pending.decision }))
       } else if (status.state === "rejected") {
         setOp(id, { state: "failed", message: tr("処理されませんでした。最新の状態を確かめて、もう一度処理してください。", "The application was not processed. Check its latest status before trying again.") })
         latest.current.queue.reload()
@@ -488,7 +488,7 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
         const done = a.status === "approved" || a.status === "rejected"
         const verb = a.status === "approved" ? tr("承認", "approved") : tr("却下", "rejected")
         // 自分の処理は、照会の前に取得し直した結果で分かった場合も「承認しました」と示す（結果が不明だった処理を含む）
-        const processedLabel = decided[a.id] ?? (done ? (en ? `${a.assigneeId === userId ? "You" : a.assigneeName ?? "Another user"} ${verb} this application` : (a.assigneeId === userId ? `${verb}しました` : `${a.assigneeName ?? "ほかの利用者"}が${verb}しました`)) : null)
+        const processedLabel = decided[a.id] ? decisionLabel(decided[a.id], locale) : (done ? (en ? `${a.assigneeId === userId ? "You" : a.assigneeName ?? "Another user"} ${verb} this application` : (a.assigneeId === userId ? `${verb}しました` : `${a.assigneeName ?? "ほかの利用者"}が${verb}しました`)) : null)
         return {
           id: a.id,
           version: a.version,

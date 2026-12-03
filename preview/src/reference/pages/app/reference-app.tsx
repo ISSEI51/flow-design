@@ -52,7 +52,7 @@ export function ReferenceApplication({ locale = "ja" }: { locale?: "ja" | "en" }
   const routes = useMemo<ReferenceRouteRenderers>(() => ({
     ...authenticationRoutes(handoff), ...workspaceRoutes,
     "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} locale={locale} />,
-    "dashboard.operational": (context) => context.scope && <OperationalScreen {...context} scope={context.scope} locale={locale} />,
+    "dashboard.operational": (context) => context.scope && <OperationalScreen key={locale} {...context} scope={context.scope} locale={locale} />,
   }), [handoff, locale])
   return (
     <ReferencePreview

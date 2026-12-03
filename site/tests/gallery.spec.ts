@@ -111,6 +111,7 @@ test("English Flow Business localizes operations and notification controls", asy
   await expect(frame.getByRole("button", { name: "Unread", exact: true })).toBeVisible()
   await expect(frame.getByText("Import results can now be exported as CSV")).toBeVisible()
   await expect(frame.getByTestId("app-notifications-settings")).toHaveText("Notification settings")
+  await expect(frame.getByTestId("reference-verify").locator("summary")).toContainText("Verification controls")
 })
 
 test("Gallery reset clears only the current demo input", async ({ page }) => {

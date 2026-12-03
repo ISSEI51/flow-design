@@ -168,20 +168,21 @@ export function ReferencePreview({ base, initial, home, routes, signedInAs = def
   return (
     <ReferenceProvider backend={backend}>
       <UnsavedChangesProvider labels={locale === "en" ? englishUnsavedLabels : undefined}>
-        <Frame base={base} initial={initial ?? null} home={home} routes={routes} selected={signedInAs} sessionLost={sessionLost} main={main} layout={layout} />
+        <Frame base={base} initial={initial ?? null} home={home} routes={routes} selected={signedInAs} sessionLost={sessionLost} main={main} layout={layout} locale={locale} />
       </UnsavedChangesProvider>
     </ReferenceProvider>
   )
 }
 
-type FrameProps = Pick<ReferencePreviewCommonProps, "base" | "routes" | "sessionLost" | "layout"> & {
+type FrameProps = Pick<ReferencePreviewCommonProps, "base" | "routes" | "sessionLost" | "layout" | "locale"> & {
   initial: ReferenceDestination | null
   home: ((context: ReferencePageContext<never>) => ReactNode) | undefined
   selected: { userId: UserId; workspaceId: WorkspaceId } | null
   main: boolean
 }
 
-function Frame({ base, initial, home, routes, selected, sessionLost, main, layout }: FrameProps) {
+function Frame({ base, initial, home, routes, selected, sessionLost, main, layout, locale = "ja" }: FrameProps) {
+  const en = locale === "en"
   const backend = useReferenceBackend()
   const guard = useNavigationGuard()
   const router = useReferenceRouter({ base, initial })
@@ -253,17 +254,17 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
     if (!info || viewer === info.userId) return
     if (viewer !== null && !onPublic) {
       router.force(initial, { replace: true })
-      setAnnouncement({ text: "別の利用者がログインしたため、最初の画面を表示しました。", at: null })
+      setAnnouncement({ text: en ? "A different user signed in, so the first screen is shown." : "別の利用者がログインしたため、最初の画面を表示しました。", at: null })
     }
     setViewer(info.userId)
-  }, [info, viewer, onPublic, router, initial])
+  }, [info, viewer, onPublic, router, initial, en])
 
   // 利用できる組織がなくなった：理由を知らせる（home を使うプレビューでは、画面の側の文だけでは、失ったことが分からない）
   const previousLostAll = useRef(false)
   useEffect(() => {
-    if (lostAll && !previousLostAll.current) setAnnouncement({ text: "利用できる組織がなくなりました（所属が解除されたか、利用が停止されています）。", at: null })
+    if (lostAll && !previousLostAll.current) setAnnouncement({ text: en ? "No workspaces are available. Membership may have been removed or access disabled." : "利用できる組織がなくなりました（所属が解除されたか、利用が停止されています）。", at: null })
     previousLostAll.current = lostAll
-  }, [lostAll])
+  }, [lostAll, en])
 
   // 組織が変わった：表示中の移動の確認を取り消す（前の組織で求めた移動先へ移動しない）
   const previousWorkspace = useRef(workspaceId)
@@ -285,12 +286,12 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
   const context = { backend, router, scope, session: info, setWorkspace }
   const loading = <div aria-busy="true" className="min-h-40" data-testid="reference-session-loading" />
   const lostNotice = (
-    <Notice title="この組織を利用できなくなりました" testId="reference-workspace-lost">
-      <p>所属が解除されたか、利用が停止されています。利用する組織を選んでください。</p>
+    <Notice title={en ? "This workspace is no longer available" : "この組織を利用できなくなりました"} testId="reference-workspace-lost" locale={locale}>
+      <p>{en ? "Membership may have been removed or access disabled. Choose an available workspace." : "所属が解除されたか、利用が停止されています。利用する組織を選んでください。"}</p>
       <div className="flex flex-wrap gap-3">
         {active.map((m) => (
           <Button key={m.workspaceId} variant="outline" onClick={() => switchWorkspace(m.workspaceId)}>
-            {m.workspaceName}に切り替える
+            {en ? `Switch to ${m.workspaceName}` : `${m.workspaceName}に切り替える`}
           </Button>
         ))}
       </div>
@@ -326,9 +327,9 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
     }
   } else if (!requested) {
     body = (
-      <Notice title="この URL は、定義された移動先ではありません" testId="reference-invalid-destination">
+      <Notice title={en ? "This URL is not a defined destination" : "この URL は、定義された移動先ではありません"} testId="reference-invalid-destination" locale={locale}>
         <Button variant="outline" onClick={openStart}>
-          最初の画面を開く
+          {en ? "Open the first screen" : "最初の画面を開く"}
         </Button>
       </Notice>
     )
@@ -339,10 +340,10 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
       // セッションを確かめている間は、保護された画面を描画しない
       if (session.status === "error") {
         body = (
-          <Notice title="ログインの状態を確認できません" testId="reference-session-error">
-            <p>通信の状態を確かめてから、もう一度確認してください。</p>
+          <Notice title={en ? "Could not verify the sign-in status" : "ログインの状態を確認できません"} testId="reference-session-error" locale={locale}>
+            <p>{en ? "Check the connection and try again." : "通信の状態を確かめてから、もう一度確認してください。"}</p>
             <Button variant="outline" onClick={session.reload}>
-              もう一度確認
+              {en ? "Check again" : "もう一度確認"}
             </Button>
           </Notice>
         )
@@ -370,19 +371,19 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
           ? lastSession
             ? {
                 destination: signInDestination(requested, "expired"),
-                reason: "ログインの有効期限が切れたため、ログインの画面を移動先にしました。",
-                guidance: "下の「検証用の操作」で利用者を選ぶと、ログインした状態になります。",
+                reason: en ? "The session expired, so the sign-in screen is shown." : "ログインの有効期限が切れたため、ログインの画面を移動先にしました。",
+                guidance: en ? "Choose a user in the verification controls below to simulate signing in." : "下の「検証用の操作」で利用者を選ぶと、ログインした状態になります。",
               }
             : {
                 destination: signInDestination(requested),
-                reason: "ログインしていないため、ログインの画面を移動先にしました。",
-                guidance: "下の「検証用の操作」で利用者を選ぶと、ログインした状態になります。",
+                reason: en ? "You are signed out, so the sign-in screen is shown." : "ログインしていないため、ログインの画面を移動先にしました。",
+                guidance: en ? "Choose a user in the verification controls below to simulate signing in." : "下の「検証用の操作」で利用者を選ぶと、ログインした状態になります。",
               }
           : access === "workspace" && !scope
             ? {
                 destination: { route: "auth.initial-setup", params: {} },
-                reason: lostAll ? "利用できる組織がなくなったため、組織の作成の画面を移動先にしました。" : "組織に所属していないため、組織の作成の画面を移動先にしました。",
-                guidance: "下の「検証用の操作」で、組織に所属している利用者を選ぶと、元の画面を表示します。",
+                reason: en ? (lostAll ? "No workspaces are available, so the workspace setup screen is shown." : "You do not belong to a workspace, so the workspace setup screen is shown.") : (lostAll ? "利用できる組織がなくなったため、組織の作成の画面を移動先にしました。" : "組織に所属していないため、組織の作成の画面を移動先にしました。"),
+                guidance: en ? "Choose a user with a workspace in the verification controls below to return to the original screen." : "下の「検証用の操作」で、組織に所属している利用者を選ぶと、元の画面を表示します。",
               }
             : null
       const effective = replaced?.destination ?? requested
@@ -410,6 +411,7 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
           guidance={replaced?.guidance}
           onBack={replaced ? undefined : () => router.back(initial)}
           onOpenStart={replaced ? undefined : openStart}
+          locale={locale}
         />
       )
     }
@@ -516,7 +518,7 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
       {/* 枠が画面を置き換えた理由の知らせ（検証用の表示）。領域は、あらかじめ置いておく。内容の中に置く
           （layout の外に置くと、App Shell の高さを押し出す） */}
       <p role="status" className={announcement ? "mx-4 mt-4 text-ui text-muted-foreground md:mx-6" : "sr-only"} data-testid="reference-frame-status">
-        {announcement ? `検証用の表示：${announcement.text}` : ""}
+        {announcement ? (en ? `Verification notice: ${announcement.text}` : `検証用の表示：${announcement.text}`) : ""}
       </p>
       {body}
     </Body>
@@ -524,12 +526,12 @@ function Frame({ base, initial, home, routes, selected, sessionLost, main, layou
   return (
     <div className="flex min-h-dvh min-w-0 flex-col">
       {layout && layoutBody ? layout({ ...context, destination: layoutBody.destination, pageKey: layoutBody.key, children: content }) : content}
-      <VerificationPanel session={session} workspaceId={workspaceId} onWorkspaceChange={switchWorkspace} onReset={() => clearEntryRecords(base)} />
+      <VerificationPanel session={session} workspaceId={workspaceId} onWorkspaceChange={switchWorkspace} onReset={() => clearEntryRecords(base)} locale={locale} />
     </div>
   )
 }
 
-function Notice({ title, children, testId, route }: { title: string; children?: ReactNode; testId: string; route?: string }) {
+function Notice({ title, children, testId, route, locale = "ja" }: { title: string; children?: ReactNode; testId: string; route?: string; locale?: "ja" | "en" }) {
   const heading = useRef<HTMLHeadingElement>(null)
   // 移動の結果として表示する。見出しへフォーカスを移し、画面が変わったことを支援技術に伝える
   useEffect(() => {
@@ -537,7 +539,7 @@ function Notice({ title, children, testId, route }: { title: string; children?: 
   }, [])
   return (
     <section aria-labelledby={`${testId}-title`} className="mx-auto flex w-full max-w-[640px] flex-col items-start gap-4 px-4 py-12 text-body md:px-6" data-testid={testId} data-route={route}>
-      <p className="text-caption text-muted-foreground">検証用の表示</p>
+      <p className="text-caption text-muted-foreground">{locale === "en" ? "Verification view" : "検証用の表示"}</p>
       {/* 見出しは、文節の区切りで折り返す（1 文字だけの行を作らない）。対応していないブラウザでは、行の長さをそろえる */}
       <h1 id={`${testId}-title`} ref={heading} tabIndex={-1} className="text-section text-balance outline-none [word-break:auto-phrase]">
         {title}
@@ -557,6 +559,7 @@ export function UnconnectedDestination({
   guidance,
   onBack,
   onOpenStart,
+  locale = "ja",
 }: {
   destination: ReferenceDestination
   replacedReason?: string
@@ -565,22 +568,23 @@ export function UnconnectedDestination({
   /** 前の画面に戻る。省略すると、操作を表示しない */
   onBack?: () => void
   onOpenStart?: () => void
+  locale?: "ja" | "en"
 }) {
   const route = referenceRoutes[destination.route]
   const params = Object.entries(destination.params as Record<string, unknown>).filter(([, v]) => v !== undefined)
   return (
-    <Notice title={`「${route.title}」の画面は、このプレビューに接続していません`} testId="reference-unconnected" route={destination.route}>
+    <Notice title={locale === "en" ? `The ${destination.route} screen is not connected in this preview` : `「${route.title}」の画面は、このプレビューに接続していません`} testId="reference-unconnected" route={destination.route} locale={locale}>
       {replacedReason && <p data-testid="reference-unconnected-reason">{replacedReason}</p>}
       <p>
-        Reference Application では、{route.page}（<code>{destination.route}</code>）が開きます。
+        {locale === "en" ? "In Reference Application, the following route opens: " : "Reference Application では、"}{locale === "en" ? <code>{destination.route}</code> : <>{route.page}（<code>{destination.route}</code>）が開きます。</>}
       </p>
-      {params.length > 0 && <p className="text-ui text-muted-foreground">この移動先に渡される条件（検証用の表示。URL の値のまま示しています）</p>}
+      {params.length > 0 && <p className="text-ui text-muted-foreground">{locale === "en" ? "Route parameters (verification view; values are shown as they appear in the URL)" : "この移動先に渡される条件（検証用の表示。URL の値のまま示しています）"}</p>}
       {params.length > 0 && (
         <dl className="grid w-full grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-ui" data-testid="reference-unconnected-params">
           {params.map(([name, value]) => (
             <div key={name} className="col-span-2 grid grid-cols-subgrid">
               <dt className="text-muted-foreground">{name}</dt>
-              <dd className="min-w-0 break-words">{Array.isArray(value) ? value.join("、") : String(value)}</dd>
+              <dd className="min-w-0 break-words">{Array.isArray(value) ? value.join(locale === "en" ? ", " : "、") : String(value)}</dd>
             </div>
           ))}
         </dl>
@@ -589,12 +593,12 @@ export function UnconnectedDestination({
       <div className="flex flex-wrap gap-3">
         {onBack && (
           <Button variant="outline" onClick={onBack} data-testid="reference-unconnected-back">
-            前の画面に戻る
+            {locale === "en" ? "Go back" : "前の画面に戻る"}
           </Button>
         )}
         {!onBack && onOpenStart && (
           <Button variant="outline" onClick={onOpenStart} data-testid="reference-unconnected-start">
-            最初の画面を開く
+            {locale === "en" ? "Open the first screen" : "最初の画面を開く"}
           </Button>
         )}
       </div>
