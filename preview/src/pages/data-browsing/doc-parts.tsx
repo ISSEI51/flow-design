@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { ExternalLink } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Data Browsing の資料のページで使う、プレビュー専用の部品。Registry には含めない。
 
@@ -20,6 +21,7 @@ export function Mock({ children, className, label }: { children: ReactNode; clas
 
 // 実際の画面（検証画面）を新しいタブで開くリンク。
 export function AppLink({ href, children }: { href: string; children: ReactNode }) {
+  const __previewLocale = usePreviewLocale()
   return (
     <a
       href={href}
@@ -29,7 +31,7 @@ export function AppLink({ href, children }: { href: string; children: ReactNode 
     >
       {children}
       <ExternalLink aria-hidden="true" className="size-4" />
-      <span className="sr-only">（新しいタブ）</span>
+      <span className="sr-only">{__previewLocale === "en" ? "(Opens in a new tab)" : "（新しいタブ）"}</span>
     </a>
   )
 }

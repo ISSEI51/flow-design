@@ -9,6 +9,8 @@ import { customers, formatDate, formatYen, type Customer } from "../../data/data
 import { contractChangeByRegion, monthlyRevenue, newContractsByRegion } from "../../data/data-display/metrics"
 import { RegionBarChart, RevenueLineChart } from "./charts"
 import { StatusText } from "./customer-parts"
+import { usePreviewLocale } from "../../preview-locale"
+import { englishPaginationLabels, englishTableAnnouncements } from "./table-control-labels"
 
 // 業務ダッシュボードの例。カードで囲まず、余白と文字の階層で区切る（Navigation & Layout の方針）。
 // 理解する順：全体の数値 → 推移と内訳 → 次に対応する顧客の一覧。
@@ -20,25 +22,25 @@ const renewals = customers
   .map((c) => ({ ...c }))
 
 const helper = createColumnHelper<DataTableFeatures, Customer>()
-const columns = helper.columns([
+const columnsFor = (locale: "ja" | "en") => helper.columns([
   helper.accessor("company", {
     header: ({ column }) => <DataTableColumnHeader column={column} />,
-    meta: { label: "会社名" },
+    meta: { label: locale === "en" ? "Company" : "会社名" },
     sortFn: "text",
   }),
   helper.accessor("status", {
-    header: "契約状況",
+    header: locale === "en" ? "Contract status" : "契約状況",
     cell: ({ getValue }) => <StatusText status={getValue()} />,
     enableSorting: false,
   }),
-  helper.accessor("owner", { header: "担当者", enableSorting: false, meta: { cellClassName: "whitespace-nowrap" } }),
+  helper.accessor("owner", { header: locale === "en" ? "Owner" : "担当者", enableSorting: false, meta: { cellClassName: "whitespace-nowrap" } }),
   helper.accessor("monthlyFee", {
     header: ({ column }) => <DataTableColumnHeader column={column} />,
     cell: ({ getValue }) => {
       const v = getValue()
-      return v === null ? <TableNoValue label="未設定" /> : formatYen(v)
+      return v === null ? <TableNoValue label={locale === "en" ? "Not set" : "未設定"} /> : locale === "en" ? `¥${v.toLocaleString("en-US")}` : formatYen(v)
     },
-    meta: { label: "月額", align: "right", cellClassName: "whitespace-nowrap" },
+    meta: { label: locale === "en" ? "Monthly fee" : "月額", align: "right", cellClassName: "whitespace-nowrap" },
     sortDescFirst: true,
     sortFn: "basic",
     sortUndefined: "last",
@@ -46,8 +48,8 @@ const columns = helper.columns([
   helper.accessor((c) => (c.renewalDate ? new Date(c.renewalDate) : undefined), {
     id: "renewalDate",
     header: ({ column }) => <DataTableColumnHeader column={column} />,
-    cell: ({ row }) => formatDate(row.original.renewalDate!),
-    meta: { label: "更新日", cellClassName: "whitespace-nowrap tabular-nums" },
+    cell: ({ row }) => locale === "en" ? new Date(`${row.original.renewalDate!}T00:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : formatDate(row.original.renewalDate!),
+    meta: { label: locale === "en" ? "Renewal date" : "更新日", cellClassName: "whitespace-nowrap tabular-nums" },
     sortDescFirst: false,
     sortFn: "datetime",
   }),
@@ -75,6 +77,8 @@ function Metric({ label, value, note }: { label: string; value: string; note: st
 }
 
 export function DashboardPage() {
+  const __previewLocale = usePreviewLocale()
+  const columns = useMemo(() => columnsFor(__previewLocale), [__previewLocale])
   const [sorting, setSorting] = useState<SortingState>([{ id: "renewalDate", desc: false }])
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 25 })
   const data = useMemo(() => renewals, [])
@@ -93,18 +97,18 @@ export function DashboardPage() {
     <article data-testid="dashboard">
       <header className="mb-12">
         <p className="text-caption text-muted-foreground">Patterns</p>
-        <h1 className="mt-2 text-page-title">営業の状況</h1>
-        <p className="mt-4 text-body text-muted-foreground">2026 年 11 月 25 日時点。金額は税抜き。</p>
+        <h1 className="mt-2 text-page-title">{__previewLocale === "en" ? "Business status" : "営業の状況"}</h1>
+        <p className="mt-4 text-body text-muted-foreground">{__previewLocale === "en" ? "As of November 25, 2026. Amounts are exclusive of tax." : "2026 年 11 月 25 日時点。金額は税抜き。"}</p>
       </header>
 
       <dl className="grid grid-cols-2 gap-x-8 gap-y-10 lg:grid-cols-4">
-        <Metric label="今月の売上" value={`${thisMonth.toLocaleString("ja-JP")}万円`} note={`前月比 ${mom >= 0 ? "+" : "−"}${Math.abs(mom).toFixed(1)}%`} />
-        <Metric label="契約中の顧客" value={`${active}件`} note={`試用中 ${trial}件`} />
-        <Metric label="30 日以内に更新" value={`${renewals.length}件`} note="12 月 25 日まで" />
-        <Metric label="10 月の新規契約" value={`${newTotal}件`} note={`前年同月 ${newTotal - changeTotal}件`} />
+        <Metric label={__previewLocale === "en" ? "This month's sales" : "今月の売上"} value={__previewLocale === "en" ? `¥${(thisMonth * 10_000).toLocaleString("en-US")}` : `${thisMonth.toLocaleString("ja-JP")}万円`} note={__previewLocale === "en" ? `${mom >= 0 ? "+" : "−"}${Math.abs(mom).toFixed(1)}% vs. last month` : `前月比 ${mom >= 0 ? "+" : "−"}${Math.abs(mom).toFixed(1)}%`} />
+        <Metric label={__previewLocale === "en" ? "Customers under contract" : "契約中の顧客"} value={__previewLocale === "en" ? `${active} customers` : `${active}件`} note={__previewLocale === "en" ? `${trial} in trial` : `試用中 ${trial}件`} />
+        <Metric label={__previewLocale === "en" ? "Renew within 30 days" : "30 日以内に更新"} value={__previewLocale === "en" ? `${renewals.length} customers` : `${renewals.length}件`} note={__previewLocale === "en" ? "Until December 25" : "12 月 25 日まで"} />
+        <Metric label={__previewLocale === "en" ? "New contracts in October" : "10 月の新規契約"} value={__previewLocale === "en" ? `${newTotal} contracts` : `${newTotal}件`} note={__previewLocale === "en" ? `${newTotal - changeTotal} in October last year` : `前年同月 ${newTotal - changeTotal}件`} />
       </dl>
 
-      <section className="mt-16 grid gap-16 border-t border-border pt-12 lg:grid-cols-2 lg:gap-12" aria-label="推移と内訳">
+      <section className="mt-16 grid gap-16 border-t border-border pt-12 lg:grid-cols-2 lg:gap-12" aria-label={__previewLocale === "en" ? "Trends and breakdown" : "推移と内訳"}>
         <RevenueLineChart testId="dashboard-line" />
         <RegionBarChart highlight="関東" testId="dashboard-bar" />
       </section>
@@ -112,19 +116,15 @@ export function DashboardPage() {
       <section className="mt-16 border-t border-border pt-12" aria-labelledby="renewal-title">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 id="renewal-title" className="text-section">
-              更新が近い顧客
-            </h2>
-            <p className="mt-2 text-ui text-muted-foreground">更新日が 12 月 25 日までの {renewals.length}件。担当者が更新の意向を確認する。</p>
+            <h2 id="renewal-title" className="text-section">{__previewLocale === "en" ? "Customers nearing renewal" : "更新が近い顧客"}</h2>
+            <p className="mt-2 text-ui text-muted-foreground">{__previewLocale === "en" ? `${renewals.length} customers have renewal dates by December 25. Their owners will confirm whether they intend to renew.` : `更新日が 12 月 25 日までの ${renewals.length}件。担当者が更新の意向を確認する。`}</p>
           </div>
-          <a href="#/data-table" className={buttonVariants({ variant: "outline", size: "sm" })}>
-            顧客の一覧を開く
-          </a>
+          <a href="#/data-table" className={buttonVariants({ variant: "outline", size: "sm" })}>{__previewLocale === "en" ? "Open the list of customers" : "顧客の一覧を開く"}</a>
         </div>
         <div className="mt-6">
-          <DataTable table={table} density="compact" caption="更新が近い顧客" />
+          <DataTable table={table} announcementLabels={__previewLocale === "en" ? englishTableAnnouncements : undefined} density="compact" caption={__previewLocale === "en" ? "Customers nearing renewal" : "更新が近い顧客"} />
         </div>
-        <DataTablePagination table={table} className="mt-6" />
+        <DataTablePagination table={table} className="mt-6" unit={__previewLocale === "en" ? " items" : undefined} labels={__previewLocale === "en" ? englishPaginationLabels : undefined} aria-label={__previewLocale === "en" ? "Renewal table pagination" : undefined} />
       </section>
     </article>
   )
