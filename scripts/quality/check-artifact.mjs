@@ -1,6 +1,7 @@
 import { readFile, readdir, stat } from "node:fs/promises"
 import { resolve, relative, sep } from "node:path"
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 
 const dist = resolve("site/dist")
 const manifest = JSON.parse(await readFile("site/content/pages.json", "utf8"))
@@ -36,16 +37,37 @@ for (const file of files.filter((path) => path.endsWith(".html"))) {
   }
 }
 if (requireRegistry) {
-  const names = present.has("r/registry.json") ? JSON.parse(await readFile(resolve(dist, "r/registry.json"), "utf8")).items?.map((item) => item.name) : null
-  assert.ok(Array.isArray(names) && names.length > 0, "Missing Registry index or items")
-  for (const name of names) {
-    assert.match(name, /^[a-z0-9][a-z0-9-]*$/)
-    for (const path of [`r/${name}.json`, `r/v0.1.0/${name}.json`]) {
-      assert.ok(present.has(path), `Missing Registry item: ${path}`)
-      const item = JSON.parse(await readFile(resolve(dist, path), "utf8"))
-      assert.equal(item.name, name, `Registry item name mismatch: ${path}`)
+  for (const path of present) assert.ok(!path.startsWith("r/candidate/"), `Candidate leaked into public artifact: ${path}`)
+  for (const path of ["r/catalog.json", "r/changelog.json"]) assert.ok(present.has(path), `Missing Registry metadata: ${path}`)
+  const catalog = JSON.parse(await readFile(resolve(dist, "r/catalog.json"), "utf8"))
+  const changelog = JSON.parse(await readFile(resolve(dist, "r/changelog.json"), "utf8"))
+  const release = JSON.parse(await readFile("registry/releases/manifest.json", "utf8"))
+  assert.ok(Array.isArray(catalog.items) && catalog.items.length > 0, "Empty Registry catalog")
+  assert.equal(changelog.source, "registry/releases/manifest.json")
+  assert.ok(Array.isArray(changelog.releases), "Invalid Registry changelog")
+  const published = Object.entries(release.versions).filter(([, record]) => record.status === "released")
+  assert.deepEqual(new Set(changelog.releases.map((entry) => entry.version)), new Set(published.map(([version]) => version)), "Changelog and released versions differ")
+  const expected = new Set(["r/catalog.json", "r/changelog.json"])
+  for (const [version, record] of published) {
+    assert.match(version, /^v\d+\.\d+\.\d+$/)
+    assert.equal(Object.keys(record.files).length, catalog.items.length + 1, `${version}: incomplete archive manifest`)
+    for (const [file, hash] of Object.entries(record.files)) {
+      assert.match(file, /^[a-z0-9-]+\.json$/)
+      const path = `r/${version}/${file}`
+      expected.add(path)
+      assert.ok(present.has(path), `Missing immutable item: ${path}`)
+      const bytes = await readFile(resolve(dist, path))
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), hash, `Changed immutable item: ${path}`)
+      if (file !== "registry.json") assert.equal(JSON.parse(bytes).name, file.slice(0, -5), `Registry item name mismatch: ${path}`)
+      if (version === release.latest) {
+        const latest = `r/${file}`
+        expected.add(latest)
+        assert.ok(present.has(latest), `Missing latest item: ${latest}`)
+        assert.deepEqual(await readFile(resolve(dist, latest)), bytes, `Latest differs from ${version}: ${file}`)
+      }
     }
   }
+  assert.deepEqual(new Set([...present].filter((path) => path.startsWith("r/"))), expected, "Unexpected Registry public files")
 }
 const bytes = (await Promise.all(files.map(async (file) => (await stat(file)).size))).reduce((a, b) => a + b, 0)
-console.log(`Artifact check passed: ${files.length} files, ${bytes} bytes, Registry ${requireRegistry ? "required" : "not required in this phase"}`)
+console.log(`Artifact check passed: ${files.length} files, ${bytes} bytes, Registry ${requireRegistry ? "release-safe artifact checked" : "not checked"}`)
