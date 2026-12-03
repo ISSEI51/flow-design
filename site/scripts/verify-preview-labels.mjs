@@ -2,6 +2,7 @@ import { createServer } from "vite"
 import react from "@vitejs/plugin-react"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { useTable } from "@tanstack/react-table"
 import { resolve } from "node:path"
 
 const vite = await createServer({
@@ -16,6 +17,8 @@ try {
   const dataTable = await vite.ssrLoadModule("/registry/components/ui/data-table.tsx")
   const fileUpload = await vite.ssrLoadModule("/registry/components/ui/file-upload.tsx")
   const datePicker = await vite.ssrLoadModule("/registry/components/ui/date-picker.tsx")
+  const section = await vite.ssrLoadModule("/preview/src/layout/section.tsx")
+  const previewLocale = await vite.ssrLoadModule("/preview/src/preview-locale.tsx")
   const render = (component, props) => renderToStaticMarkup(React.createElement(component, props))
   const defaultPage = render(pagination.PaginationControls, { page: 2, pageSize: 25, totalCount: 61, onPageChange() {}, onPageSizeChange() {} })
   const englishPage = render(pagination.PaginationControls, { page: 2, pageSize: 25, totalCount: 61, onPageChange() {}, onPageSizeChange() {}, labels: { pageSize: "Items per page", previous: "Previous", next: "Next", first: "First page", last: "Last page", page: (n) => `Page ${n}`, compactPage: (n, total) => `Page ${n} of ${total}`, range: (from, to, total) => ({ text: `${from}–${to} of ${total}`, label: `Items ${from} to ${to} of ${total}` }) } })
@@ -25,6 +28,14 @@ try {
   const englishFilters = render(dataTable.DataTableAppliedFilters, { filters: [{ id: "region", label: "Region", value: "East", onRemove() {} }], onClearAll() {}, labels: { group: "Active filters", remove: (label, value) => `Remove ${label}: ${value}`, clearAll: "Clear all" } })
   const defaultCursor = render(pagination.CursorPagination, { hasPrevious: true, hasNext: true, onPrevious() {}, onNext() {}, shownCount: 37 })
   const englishCursor = render(pagination.CursorPagination, { hasPrevious: true, hasNext: true, onPrevious() {}, onNext() {}, shownCount: 37, labels: { shownCount: (n) => `Showing ${n} items`, previous: "Previous", next: "Next" } })
+  const compare = (locale) => render(previewLocale.PreviewLocaleProvider, { locale, children: React.createElement(section.Compare, { bad: "Old", good: "New", badNote: "Old example", goodNote: "New example" }) })
+  const defaultCompare = render(section.Compare, { bad: "Old", good: "New", badNote: "Old example", goodNote: "New example" })
+  function TableExample({ status, announcementLabels }) {
+    const table = useTable({ ...dataTable.dataTableDefaults, features: dataTable.dataTableFeatures, data: [], columns: [] })
+    return React.createElement(dataTable.DataTable, { table, status, announcementLabels })
+  }
+  const defaultAnnouncement = render(TableExample, { status: "loading" })
+  const englishAnnouncement = render(TableExample, { status: "refreshing", announcementLabels: { loading: "Loading", refreshing: "Refreshing" } })
   const defaultFile = render(fileUpload.FileUploadItem, { name: "report.csv", status: "processing", progress: 37 })
   const englishFile = render(fileUpload.FileUploadItem, { name: "report.csv", status: "processing", progress: 37, statusLabel: "Processing", labels: { progress: (name, status) => `${name} ${status} progress` } })
   const file = new File(["abc"], "report.csv", { type: "text/csv" })
@@ -60,6 +71,10 @@ try {
     englishFilters: englishFilters.includes("Active filters") && englishFilters.includes("Remove Region: East") && englishFilters.includes("Clear all"),
     defaultCursor: defaultCursor.includes("37件を表示中") && defaultCursor.includes("前へ"),
     englishCursor: englishCursor.includes("Showing 37 items") && englishCursor.includes("Previous") && englishCursor.includes("Next"),
+    defaultCompare: defaultCompare.includes("避ける") && defaultCompare.includes("使う"),
+    englishCompare: compare("en").includes("Avoid") && compare("en").includes("Use") && compare("ja").includes("避ける"),
+    defaultAnnouncement: defaultAnnouncement.includes("読み込み中"),
+    englishAnnouncement: englishAnnouncement.includes("Refreshing") && !englishAnnouncement.includes("更新中"),
     defaultFile: defaultFile.includes("report.csvの処理の進捗") && defaultFile.includes("37"),
     englishFile: englishFile.includes("report.csv processing progress") && englishFile.includes("37"),
     validationDefault: Object.values(messages).every((entry) => entry?.message.match(/[ぁ-んァ-ン一-龯]/)) && Object.entries(messages).every(([code, entry]) => entry?.code === code),
