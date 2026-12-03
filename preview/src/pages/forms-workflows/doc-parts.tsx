@@ -1,3 +1,4 @@
+import { useFormsText } from "./forms-copy"
 import { useEffect, useState } from "react"
 
 import { formsServer, type ActionMode, type CheckMode, type ImportMode, type SaveMode } from "../../data/forms-workflows/server"
@@ -59,6 +60,7 @@ const defaults: Record<ModeKey, string> = { saveMode: "success", actionMode: "su
 
 /** 模擬のサーバーの結果を切り替える。ページを離れたら既定に戻す */
 export function ServerModes({ keys, name }: { keys: ModeKey[]; name: string }) {
+  const tr = useFormsText()
   const [values, setValues] = useState(() => Object.fromEntries(keys.map((k) => [k, formsServer[k]])) as Record<ModeKey, string>)
   useEffect(() => {
     for (const k of keys) (formsServer as Record<string, unknown>)[k] = values[k]
@@ -73,10 +75,10 @@ export function ServerModes({ keys, name }: { keys: ModeKey[]; name: string }) {
   return (
     <div className="flex flex-col gap-2">
       {keys.map((k) => (
-        <DemoControls key={k} legend={modeOptions[k].legend}>
+        <DemoControls key={k} legend={tr(modeOptions[k].legend)}>
           {modeOptions[k].options.map(([v, l]) => (
             <Radio key={v} name={`${name}-${k}`} checked={values[k] === v} onChange={() => setValues((s) => ({ ...s, [k]: v }))}>
-              {l}
+              {tr(l)}
             </Radio>
           ))}
         </DemoControls>
