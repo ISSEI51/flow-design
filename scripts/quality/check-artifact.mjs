@@ -73,11 +73,9 @@ if (requireRegistry) {
       }
     }
     if (version === release.latest) {
-      assert.equal(catalog.version, version, "Latest catalog version differs from selected release")
-      assert.equal(catalog.items.length, snapshot.items.length, "Latest catalog item count differs from selected release")
+      assert.deepEqual({ ...catalog, items: catalog.items.map((item, index) => ({ ...item, install: snapshot.items[index]?.install })) }, snapshot, "Latest catalog differs from selected release snapshot")
       for (let index = 0; index < snapshot.items.length; index++) {
         const item = catalog.items[index]
-        assert.deepEqual({ ...item, install: snapshot.items[index].install }, snapshot.items[index], `Latest catalog item differs from archived version: ${item.name}`)
         if (!item.auxiliary) {
           assert.equal(item.install?.version, version)
           assert.equal(item.install?.url, `https://issei51.github.io/flow-design/r/${item.name}.json`)
