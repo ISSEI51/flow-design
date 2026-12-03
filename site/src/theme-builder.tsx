@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { Locale } from "./content"
-import { ManagedPreview, type ManagedPreviewHandle } from "./managed-preview"
-import { chartResults, clearSettings, colorNames, contrastResults, defaultSettings, exportCss, loadSettings, previewTokens, saveSettings, type ColorName, type Mode, type ThemeSettings } from "./theme-tokens"
+import { ManagedPreview } from "./managed-preview"
+import { chartResults, clearSettings, colorNames, contrastResults, defaultSettings, editColor, effectiveColors, exportCss, loadSettings, previewTokens, saveSettings, type ColorName, type Mode, type ThemeSettings } from "./theme-tokens"
 import "./theme-builder.css"
 
 const previewChoices = [
@@ -14,6 +14,21 @@ const primaryFields: ColorName[] = ["primary", "primary-foreground", "background
 const advancedFields: ColorName[] = colorNames.filter((name) => !primaryFields.includes(name))
 const names: Record<ColorName, { ja: string; en: string }> = Object.fromEntries(colorNames.map((name) => [name, { ja: name.replaceAll("-", " "), en: name.replaceAll("-", " ") }])) as Record<ColorName, { ja: string; en: string }>
 const hex = /^#[0-9a-f]{6}$/i
+
+function contrastDetail(result: ReturnType<typeof contrastResults>[number], locale: Locale): string {
+  if (result.pass) return locale === "ja" ? "適合" : "Pass"
+  const candidate = result.suggestion
+  if (!candidate) return locale === "ja" ? `${result.required}:1 以上になるよう色を調整` : `Adjust colors to reach ${result.required}:1`
+  return locale === "ja"
+    ? `要修正 · ${result.required}:1 以上。候補: --${candidate.name}: ${candidate.color}（${candidate.covers.length} 組を確認）`
+    : `Adjust to ${result.required}:1. Candidate: --${candidate.name}: ${candidate.color} (${candidate.covers.length} checked pairs)`
+}
+function chartDetail(result: ReturnType<typeof chartResults>[number], locale: Locale): string {
+  if (result.pass) return locale === "ja" ? "適合" : "Pass"
+  const candidate = result.suggestion
+  if (!candidate) return locale === "ja" ? `色差と明度差 ${result.lightness.toFixed(1)} を確認` : `Adjust color or lightness (ΔL ${result.lightness.toFixed(1)})`
+  return locale === "ja" ? `要修正 · 候補: --${candidate.name}: ${candidate.color}` : `Candidate: --${candidate.name}: ${candidate.color}`
+}
 
 function ColorField({ name, value, locale, onChange }: { name: ColorName; value: string; locale: Locale; onChange: (value: string) => void }) {
   const [draft, setDraft] = useState(value)
@@ -36,15 +51,16 @@ export function ThemeBuilder({ locale }: { locale: Locale }) {
   const [width, setWidth] = useState<number | undefined>(() => window.innerWidth < 600 ? undefined : 760)
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [message, setMessage] = useState("")
-  const previewRef = useRef<ManagedPreviewHandle>(null)
+  const [previewGeneration, setPreviewGeneration] = useState(0)
   useEffect(() => saveSettings(settings), [settings])
-  const results = useMemo(() => contrastResults(settings[mode]), [settings, mode])
+  const resolved = useMemo(() => effectiveColors(settings, mode), [settings, mode])
+  const results = useMemo(() => contrastResults(resolved), [resolved])
   const failed = results.filter((result) => !result.pass)
-  const series = useMemo(() => chartResults(settings[mode]), [settings, mode])
+  const series = useMemo(() => chartResults(resolved), [resolved])
   const failedSeries = series.filter((result) => !result.pass)
   const tokens = useMemo(() => previewTokens(settings, mode), [settings, mode])
-  const setColor = (name: ColorName, value: string) => setSettings((current) => ({ ...current, [mode]: { ...current[mode], [name]: value } }))
-  const reset = () => { const defaults = defaultSettings(); clearSettings(); setSettings(defaults); setMessage(locale === "ja" ? "初期値に戻しました。" : "Defaults restored."); previewRef.current?.reset() }
+  const setColor = (name: ColorName, value: string) => setSettings((current) => editColor(current, mode, name, value))
+  const reset = () => { const defaults = defaultSettings(); clearSettings(); setSettings(defaults); setPreviewGeneration((current) => current + 1); setStatus("loading"); setMessage(locale === "ja" ? "初期値に戻しました。" : "Defaults restored.") }
   const copy = async () => {
     try { await navigator.clipboard.writeText(exportCss(settings)); setMessage(locale === "ja" ? "CSS をコピーしました。" : "CSS copied.") }
     catch { setMessage(locale === "ja" ? "コピーできませんでした。ダウンロードを使用してください。" : "Copy failed. Use the download instead.") }
@@ -60,14 +76,14 @@ export function ThemeBuilder({ locale }: { locale: Locale }) {
       <div className="tb-mode" role="group" aria-label={locale === "ja" ? "編集中のテーマ" : "Theme being edited"}><button type="button" aria-pressed={mode === "light"} onClick={() => setMode("light")}>{locale === "ja" ? "ライト" : "Light"}</button><button type="button" aria-pressed={mode === "dark"} onClick={() => setMode("dark")}>{locale === "ja" ? "ダーク" : "Dark"}</button></div>
     </div>
     <div className="tb-grid"><div className="tb-editor">
-      <div className="tb-fields">{primaryFields.map((name) => <ColorField key={`${mode}-${name}`} name={name} value={settings[mode][name]} locale={locale} onChange={(value) => setColor(name, value)} />)}</div>
+      <div className="tb-fields">{primaryFields.map((name) => <ColorField key={`${mode}-${name}`} name={name} value={resolved[name]} locale={locale} onChange={(value) => setColor(name, value)} />)}</div>
       <div className="tb-options"><label>{locale === "ja" ? "書体" : "Font"}<select value={settings.font} onChange={(event) => setSettings((current) => ({ ...current, font: event.target.value as ThemeSettings["font"] }))}><option value="system">System sans</option><option value="arial">Arial</option><option value="serif">Georgia</option><option value="mono">System mono</option></select></label><label>{locale === "ja" ? "角丸の基準" : "Base radius"}<span className="tb-range"><input type="range" min="0.25" max="1.125" step="0.125" value={settings.radius} onChange={(event) => setSettings((current) => ({ ...current, radius: Number(event.target.value) }))} /><output>{Math.round(settings.radius * 16)}px</output></span></label></div>
-      <details className="tb-advanced"><summary>{locale === "ja" ? "詳細な色を調整" : "Refine individual colors"}<span>{advancedFields.length}</span></summary><p>{locale === "ja" ? "状態色、チャート、境界線、サイドバーを編集できます。チャートは色以外のラベルや線種でも区別してください。" : "Edit status, chart, boundary, and sidebar colors. Keep chart labels and distinct line styles as well as color."}</p><div className="tb-fields">{advancedFields.map((name) => <ColorField key={`${mode}-${name}`} name={name} value={settings[mode][name]} locale={locale} onChange={(value) => setColor(name, value)} />)}</div></details>
+      <details className="tb-advanced"><summary>{locale === "ja" ? "詳細な色を調整" : "Refine individual colors"}<span>{advancedFields.length}</span></summary><p>{locale === "ja" ? "状態色、チャート、境界線、サイドバーを編集できます。チャートは色以外のラベルや線種でも区別してください。" : "Edit status, chart, boundary, and sidebar colors. Keep chart labels and distinct line styles as well as color."}</p><div className="tb-fields">{advancedFields.map((name) => <ColorField key={`${mode}-${name}`} name={name} value={resolved[name]} locale={locale} onChange={(value) => setColor(name, value)} />)}</div></details>
       <div className="tb-actions"><button type="button" onClick={reset}>{locale === "ja" ? "初期値に戻す" : "Restore defaults"}</button></div>
     </div><div className="tb-inspection">
-      <section className="tb-panel" aria-labelledby="tb-contrast-title"><p className="tb-kicker">02 / {locale === "ja" ? "検証" : "Check"}</p><h3 id="tb-contrast-title">{locale === "ja" ? "色のコントラスト" : "Color contrast"}</h3><p>{locale === "ja" ? `${results.length + series.length} 組を検査 · ${failed.length + failedSeries.length} 組に修正が必要` : `${results.length + series.length} pairs checked · ${failed.length + failedSeries.length} need adjustment`}</p><p className="tb-caution">{locale === "ja" ? "この結果は色のコントラストと系列の識別性のみです。アクセシビリティ全体の適合を示しません。" : "This checks color contrast and series distinction only; it does not certify overall accessibility."}</p><ul className="tb-results">{results.map((result) => <li key={`${result.a}-${result.b}`} className={result.pass ? "" : "tb-fail"}><span>{result.a} / {result.b}</span><strong>{result.ratio.toFixed(2)}:1</strong><span>{result.pass ? (locale === "ja" ? "適合" : "Pass") : (locale === "ja" ? `要修正 · ${result.required}:1 以上。いずれかの色を調整` : `Adjust either color to reach ${result.required}:1`)}</span></li>)}</ul><h4>{locale === "ja" ? "チャート系列の区別" : "Chart series distinction"}</h4><ul className="tb-results">{series.map((result) => <li key={`${result.a}-${result.b}`} className={result.pass ? "" : "tb-fail"}><span>{result.a} / {result.b}</span><strong>ΔE {result.minDeltaE.toFixed(1)}</strong><span>{result.pass ? (locale === "ja" ? "適合" : "Pass") : (locale === "ja" ? `要修正 · 色差と明度差 ${result.lightness.toFixed(1)} を確認` : `Adjust color or lightness (ΔL ${result.lightness.toFixed(1)})`)}</span></li>)}</ul></section>
+      <section className="tb-panel" aria-labelledby="tb-contrast-title"><p className="tb-kicker">02 / {locale === "ja" ? "検証" : "Check"}</p><h3 id="tb-contrast-title">{locale === "ja" ? "色のコントラスト" : "Color contrast"}</h3><p>{locale === "ja" ? `${results.length + series.length} 組を検査 · ${failed.length + failedSeries.length} 組に修正が必要` : `${results.length + series.length} pairs checked · ${failed.length + failedSeries.length} need adjustment`}</p><p className="tb-caution">{locale === "ja" ? "この結果は色のコントラストと系列の識別性のみです。アクセシビリティ全体の適合を示しません。" : "This checks color contrast and series distinction only; it does not certify overall accessibility."}</p><ul className="tb-results">{results.map((result) => <li key={`${result.a}-${result.b}`} className={result.pass ? "" : "tb-fail"}><span>{result.a} / {result.b}</span><strong>{result.ratio.toFixed(2)}:1</strong><span>{contrastDetail(result, locale)}</span></li>)}</ul><h4>{locale === "ja" ? "チャート系列の区別" : "Chart series distinction"}</h4><ul className="tb-results">{series.map((result) => <li key={`${result.a}-${result.b}`} className={result.pass ? "" : "tb-fail"}><span>{result.a} / {result.b}</span><strong>ΔE {result.minDeltaE.toFixed(1)}</strong><span>{chartDetail(result, locale)}</span></li>)}</ul></section>
       <section className="tb-panel" aria-labelledby="tb-export-title"><p className="tb-kicker">03 / {locale === "ja" ? "出力" : "Export"}</p><h3 id="tb-export-title">CSS Variables</h3><p>{locale === "ja" ? "既存の theme.css の後に読み込んでください。ライトとダークの設定を一緒に出力します。" : "Import after the existing theme.css. The file contains both light and dark settings."}</p><div className="tb-actions"><button type="button" onClick={copy}>{locale === "ja" ? "CSS をコピー" : "Copy CSS"}</button><button type="button" onClick={download}>{locale === "ja" ? "CSS をダウンロード" : "Download CSS"}</button></div><p className="tb-message" role="status">{message}</p></section>
     </div></div>
-    <section className="tb-preview-section" aria-labelledby="tb-preview-title"><div className="tb-preview-heading"><div><p className="tb-kicker">04 / {locale === "ja" ? "プレビュー" : "Preview"}</p><h2 id="tb-preview-title">{locale === "ja" ? "実際の画面で確認" : "Inspect the real interface"}</h2><p>{locale === "ja" ? "Registry の実装を分離されたプレビューで表示します。" : "The Registry implementation runs inside an isolated preview."}</p></div><div className="tb-preview-controls"><label>{locale === "ja" ? "対象" : "Item"}<select value={item} onChange={(event) => { setItem(event.target.value); setStatus("loading") }}>{previewChoices.map((choice) => <option value={choice.id} key={choice.id}>{choice[locale]}</option>)}</select></label><label>{locale === "ja" ? "幅" : "Width"}<select value={width ?? "auto"} onChange={(event) => setWidth(event.target.value === "auto" ? undefined : Number(event.target.value))}><option value="auto">{locale === "ja" ? "表示幅に合わせる" : "Fit available width"}</option><option value={760}>Desktop · 760px</option><option value={390}>Mobile · 390px</option><option value={320}>Mobile · 320px</option></select></label></div></div><p className="tb-preview-status" role="status">{status === "loading" ? (locale === "ja" ? "プレビューを読み込み中" : "Loading preview") : status === "error" ? (locale === "ja" ? "プレビューを読み込めませんでした" : "Preview could not load") : (locale === "ja" ? "プレビュー準備完了" : "Preview ready")}</p><ManagedPreview ref={previewRef} id={item} locale={locale} theme={mode} width={width} tokens={tokens} onStatus={setStatus} /></section>
+    <section className="tb-preview-section" aria-labelledby="tb-preview-title"><div className="tb-preview-heading"><div><p className="tb-kicker">04 / {locale === "ja" ? "プレビュー" : "Preview"}</p><h2 id="tb-preview-title">{locale === "ja" ? "実際の画面で確認" : "Inspect the real interface"}</h2><p>{locale === "ja" ? "Registry の実装を分離されたプレビューで表示します。" : "The Registry implementation runs inside an isolated preview."}</p></div><div className="tb-preview-controls"><label>{locale === "ja" ? "対象" : "Item"}<select value={item} onChange={(event) => { setItem(event.target.value); setStatus("loading") }}>{previewChoices.map((choice) => <option value={choice.id} key={choice.id}>{choice[locale]}</option>)}</select></label><label>{locale === "ja" ? "幅" : "Width"}<select value={width ?? "auto"} onChange={(event) => setWidth(event.target.value === "auto" ? undefined : Number(event.target.value))}><option value="auto">{locale === "ja" ? "表示幅に合わせる" : "Fit available width"}</option><option value={760}>Desktop · 760px</option><option value={390}>Mobile · 390px</option><option value={320}>Mobile · 320px</option></select></label></div></div><p className="tb-preview-status" role="status">{status === "loading" ? (locale === "ja" ? "プレビューを読み込み中" : "Loading preview") : status === "error" ? (locale === "ja" ? "プレビューを読み込めませんでした" : "Preview could not load") : (locale === "ja" ? "プレビュー準備完了" : "Preview ready")}</p><ManagedPreview key={previewGeneration} id={item} locale={locale} theme={mode} width={width} tokens={tokens} onStatus={setStatus} /></section>
   </section>
 }

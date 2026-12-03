@@ -48,14 +48,89 @@ test("Registry preview selections use the current theme tokens", async ({ page }
   await expect(page.frameLocator('iframe[title="reference-app preview"]').locator("html")).toHaveClass(/dark/)
 })
 
+test("primary hover and active checks match the token checker", async ({ page }, testInfo) => {
+  await page.goto("en/theme-builder/")
+  await page.getByLabel("primary color", { exact: true }).fill("#757575")
+  const normal = page.getByText("primary-foreground / primary", { exact: true }).locator("..")
+  await expect(normal).toContainText("Pass")
+  const hoverCases = ["primary/90", "primary/80", "primary/90@muted", "primary/80@muted"]
+  for (const background of hoverCases) {
+    const row = page.getByText(`primary-foreground / ${background}`, { exact: true }).locator("..")
+    await expect(row).toHaveClass(/tb-fail/)
+    await expect(row).toContainText(/#[0-9a-f]{6}/i)
+  }
+  const suggestionText = await page.getByText("primary-foreground / primary/90", { exact: true }).locator("..").innerText()
+  const candidate = /--primary: (#[0-9a-f]{6})/i.exec(suggestionText)?.[1]
+  expect(candidate).toBeTruthy()
+  await page.getByLabel("primary color", { exact: true }).fill(candidate!)
+  for (const background of hoverCases) {
+    const row = page.getByText(`primary-foreground / ${background}`, { exact: true }).locator("..")
+    await expect(row).not.toHaveClass(/tb-fail/)
+    await expect(row).toContainText("Pass")
+  }
+  const downloadPromise = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Download CSS" }).click()
+  const download = await downloadPromise
+  const source = await readFile(`${root}/registry/foundation/theme.css`, "utf8")
+  const cssPath = testInfo.outputPath("candidate.css")
+  await writeFile(cssPath, `${source}\n${await readFile(await download.path(), "utf8")}`)
+  const check = spawnSync(process.execPath, [`${root}/scripts/tokens/check-contrast.mjs`, cssPath], { cwd: root, encoding: "utf8" })
+  expect(check.status, check.stdout + check.stderr).toBe(0)
+})
+
+test("resolved preview tokens equal exported CSS references in both modes", async ({ page, context }) => {
+  await page.goto("en/theme-builder/")
+  const sitePrimary = await page.locator("html").evaluate((element) => getComputedStyle(element).getPropertyValue("--primary").trim())
+  await page.getByRole("combobox", { name: "Item" }).selectOption("reference-app")
+  const frame = page.frameLocator('iframe[title="reference-app preview"]')
+  const inspect = async () => frame.locator("html").evaluate((element) => {
+    const style = getComputedStyle(element)
+    return Object.fromEntries(["--primary", "--sidebar-primary", "--primary-foreground", "--sidebar-primary-foreground", "--ring", "--sidebar-ring"].map((name) => [name, style.getPropertyValue(name).trim()]))
+  })
+  await page.getByLabel("primary color", { exact: true }).fill("#154ea0")
+  await page.getByRole("heading", { name: "Inspect the real interface" }).scrollIntoViewIfNeeded()
+  await expect(page.getByText("Preview ready", { exact: true })).toBeVisible()
+  await expect.poll(async () => (await inspect())["--sidebar-primary"]).toBe("#154ea0")
+  const light = await inspect()
+  await page.getByRole("button", { name: "Dark", exact: true }).click()
+  await page.getByLabel("primary color", { exact: true }).fill("#aabbcc")
+  await page.getByRole("heading", { name: "Inspect the real interface" }).scrollIntoViewIfNeeded()
+  await expect(page.getByText("Preview ready", { exact: true })).toBeVisible()
+  await expect.poll(async () => (await inspect())["--sidebar-primary"]).toBe("#aabbcc")
+  const dark = await inspect()
+  const downloadPromise = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Download CSS" }).click()
+  const download = await downloadPromise
+  const source = await readFile(`${root}/registry/foundation/theme.css`, "utf8")
+  const exported = await readFile(await download.path(), "utf8")
+  expect(exported).toContain("--sidebar-primary: var(--primary)")
+  const isolated = await context.newPage()
+  for (const [mode, expected] of [["light", light], ["dark", dark]] as const) {
+    await isolated.setContent(`<style>${source}\n${exported}</style>`)
+    await isolated.locator("html").evaluate((element, selected) => element.classList.toggle("dark", selected === "dark"), mode)
+    const actual = await isolated.locator("html").evaluate((element) => {
+      const style = getComputedStyle(element)
+      return Object.fromEntries(["--primary", "--sidebar-primary", "--primary-foreground", "--sidebar-primary-foreground", "--ring", "--sidebar-ring"].map((name) => [name, style.getPropertyValue(name).trim()]))
+    })
+    expect(actual).toEqual(expected)
+  }
+  await isolated.close()
+  expect(await page.locator("html").evaluate((element) => getComputedStyle(element).getPropertyValue("--primary").trim())).toBe(sitePrimary)
+  await page.getByRole("button", { name: "Restore defaults" }).click()
+  await page.getByRole("heading", { name: "Inspect the real interface" }).scrollIntoViewIfNeeded()
+  await expect(page.getByText("Preview ready", { exact: true })).toBeVisible()
+  await expect.poll(async () => (await inspect())["--primary"]).not.toBe("#aabbcc")
+  await expect.poll(async () => (await inspect())["--sidebar-primary"]).toBe((await inspect())["--primary"])
+})
+
 test("contrast warning, CSS copy/download, and existing token checker", async ({ page, context, browserName }, testInfo) => {
   await page.goto("en/theme-builder/")
   await page.getByLabel("primary color", { exact: true }).fill("#ffffff")
   await expect(page.getByText(/need adjustment/)).toBeVisible()
-  await expect(page.getByText(/Adjust either color/).first()).toBeVisible()
+  await expect(page.getByText(/Candidate: --/).first()).toBeVisible()
   await page.locator("summary").filter({ hasText: "Refine individual colors" }).click()
   await page.getByLabel("chart-2 color", { exact: true }).fill("#2563eb")
-  await expect(page.getByText(/Adjust color or lightness/).first()).toBeVisible()
+  await expect(page.getByText(/Candidate: --chart-/).first()).toBeVisible()
   await page.getByRole("button", { name: "Restore defaults" }).click()
   if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"])
   await page.getByRole("button", { name: "Copy CSS" }).click()
