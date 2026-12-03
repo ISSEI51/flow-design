@@ -1,0 +1,112 @@
+import { pageUrl, type Locale } from "./content"
+
+const words = {
+  ja: {
+    journey: ["目的", "理解", "判断", "行動", "ゴール"],
+    journeyTitle: "目的からゴールまで、ひとつの流れとして考える。",
+    journeyBody: "情報を理解し、次を判断し、行動する。その順序から画面を設計します。",
+    realTitle: "実際の画面で確かめる。",
+    realBody: "Flow Business は、20 種類の Reference Pages を接続した検証用アプリケーションです。画面には模擬データを使用しています。",
+    realCaption: "Flow Business / 事業の状況。既存プレビューから撮影した検証用画面。",
+    realLink: "Gallery を見る",
+    layersTitle: "思想を実装までつなぐ、4つの層。",
+    layerText: ["設計原則とトークン", "操作を支える部品", "共通する画面の使い方", "目的を持つ完成画面"],
+    browseTitle: "必要なところから見ていく。",
+    browse: ["Components", "Patterns", "Pages"],
+    browseText: ["基本の部品", "繰り返す操作", "完成した画面"],
+    startTitle: "Flow Design を使い始める。",
+    startBody: "設計思想を確認し、技術構成と実装例を読む。導入用 Registry は公開準備中です。",
+    startLink: "Get Started",
+    repoLink: "GitHub でソースを見る",
+    principleTitle: "8つの設計原則",
+    aestheticTitle: "8つの美的基準",
+    stepsTitle: "8つの設計ステップ",
+    avoidTitle: "11の避けるべきパターン",
+    source: "詳しい説明を README で読む",
+  },
+  en: {
+    journey: ["Purpose", "Understand", "Decide", "Act", "Goal"],
+    journeyTitle: "Design the entire path to a goal.",
+    journeyBody: "Arrange information in the order people understand it, make a decision, and act.",
+    realTitle: "See the system in a working screen.",
+    realBody: "Flow Business connects 20 reference pages in a test application. The screen uses simulated data.",
+    realCaption: "Flow Business / Business overview. Captured from the existing test preview.",
+    realLink: "Explore the gallery",
+    layersTitle: "Four layers connect ideas to implementation.",
+    layerText: ["Principles and tokens", "Components for interaction", "Reusable interaction patterns", "Complete pages for real tasks"],
+    browseTitle: "Start with what you need.",
+    browse: ["Components", "Patterns", "Pages"],
+    browseText: ["Building blocks", "Common interactions", "Complete screens"],
+    startTitle: "Get started with Flow Design.",
+    startBody: "Explore the philosophy, architecture, and working examples. Registry distribution is in preparation.",
+    startLink: "Get Started",
+    repoLink: "View the source on GitHub",
+    principleTitle: "Eight design principles",
+    aestheticTitle: "Eight aesthetic standards",
+    stepsTitle: "Eight design steps",
+    avoidTitle: "Eleven patterns to avoid",
+    source: "Read the full explanation in the README",
+  },
+} as const
+
+const layers = ["Foundation", "Components", "Patterns", "Pages"]
+const principles = [
+  ["考えなくてもわかる", "Make understanding effortless"],
+  ["すべてに理由がある", "Give every decision a reason"],
+  ["考える順に並べる", "Follow the order people think"],
+  ["意味のない要素を置かない", "Remove elements without a purpose"],
+  ["普段の言葉で伝える", "Use familiar words"],
+  ["慣れた形と言葉を使う", "Use familiar forms and language"],
+  ["少ない負荷で目的に届く", "Reach goals with less effort"],
+  ["必要なものは削らない", "Keep what people need"],
+] as const
+const aesthetics = [
+  ["静けさと上品さ", "Quiet elegance"], ["豊かな余白", "Generous space"],
+  ["区切りは余白から", "Use space before borders"], ["大胆な文字の強弱", "Clear typographic contrast"],
+  ["柔らかな形", "Soft geometry"], ["意図のある色", "Intentional color"],
+  ["リズムとバランス", "Rhythm and balance"], ["自然な動き", "Natural motion"],
+] as const
+const steps = [
+  ["目的", "Purpose"], ["ユーザー", "People"], ["構造", "Structure"], ["順序", "Sequence"],
+  ["操作", "Interaction"], ["見た目", "Visual design"], ["実装", "Implementation"], ["確認", "Verification"],
+] as const
+const avoided = [
+  ["あらゆる情報をカードで囲む", "Putting everything in cards"],
+  ["意味の薄いバッジやアイコンを多用する", "Adding badges and icons without purpose"],
+  ["理由なくグラデーションや影を使う", "Using gradients or shadows without reason"],
+  ["見出しと同じ意味の説明文を添える", "Repeating headings in body copy"],
+  ["簡単なことを難しい言葉で表す", "Using complex words for simple ideas"],
+  ["すべての情報を同じ重要度で表す", "Giving everything equal visual weight"],
+  ["考える順序を無視した均一なグリッドを使う", "Using uniform grids that ignore thinking order"],
+  ["主要な機能をメニューの奥に隠す", "Hiding primary actions deep in menus"],
+  ["テンプレートやコンポーネントを起点に設計する", "Starting design from a template or component"],
+  ["シンプルさを理由に必要な機能を削る", "Removing necessary features for simplicity"],
+  ["操作や理解を妨げるアニメーションを使う", "Using motion that obstructs interaction"],
+] as const
+
+function OrderedIdeas({ title, items, locale, id }: { title: string; items: readonly (readonly [string, string])[]; locale: Locale; id: string }) {
+  return <section className="idea-section" aria-labelledby={id}><h2 id={id}>{title}</h2><ol className="idea-list">{items.map((item, index) => <li key={index}><span className="idea-number">{String(index + 1).padStart(2, "0")}</span><span>{item[locale === "ja" ? 0 : 1]}</span></li>)}</ol></section>
+}
+
+export function HomeContent({ locale }: { locale: Locale }) {
+  const copy = words[locale]
+  return <>
+    <section className="site-section journey-section" aria-labelledby="journey-title"><div className="section-side"><h2 id="journey-title">{copy.journeyTitle}</h2><p>{copy.journeyBody}</p></div><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol></section>
+    <section className="site-section product-section" aria-labelledby="product-title"><div className="section-heading"><h2 id="product-title">{copy.realTitle}</h2><p>{copy.realBody}</p></div><figure className="product-figure"><picture><source media="(max-width: 600px)" srcSet="/flow-design/images/flow-business-dashboard-mobile.png"/><img src="/flow-design/images/flow-business-dashboard.png" width="1440" height="900" loading="lazy" decoding="async" alt={locale === "ja" ? "Flow Business の事業の状況。期間と地域の条件、MRR などの主要指標を表示" : "Flow Business business overview with date and region filters and key metrics including MRR"}/></picture><figcaption>{copy.realCaption}</figcaption></figure><a className="text-link" href={pageUrl(locale, "gallery")}>{copy.realLink}</a></section>
+    <section className="site-section layer-section" aria-labelledby="layers-title"><h2 id="layers-title">{copy.layersTitle}</h2><ol className="layer-list">{layers.map((layer, index) => <li key={layer}><span>{layer}</span><p>{copy.layerText[index]}</p></li>)}</ol></section>
+    <section className="site-section browse-section" aria-labelledby="browse-title"><h2 id="browse-title">{copy.browseTitle}</h2><div className="browse-links">{copy.browse.map((label, index) => <a key={label} href={index === 2 ? pageUrl(locale, "gallery") : pageUrl(locale, "docs")}><strong>{label}</strong><span>{copy.browseText[index]}</span></a>)}</div></section>
+    <section className="site-section closing-section" aria-labelledby="start-title"><h2 id="start-title">{copy.startTitle}</h2><p>{copy.startBody}</p><div className="closing-links"><a className="primary-link" href={pageUrl(locale, "docs")}>{copy.startLink}</a><a className="text-link" href="https://github.com/ISSEI51/flow-design" target="_blank" rel="noreferrer">{copy.repoLink}<span className="sr-only"> ({locale === "ja" ? "新しいタブ" : "new tab"})</span></a></div></section>
+  </>
+}
+
+export function PhilosophyContent({ locale }: { locale: Locale }) {
+  const copy = words[locale]
+  return <>
+    <section className="site-section philosophy-journey" aria-labelledby="philosophy-journey-title"><h2 id="philosophy-journey-title">{copy.journeyTitle}</h2><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol></section>
+    <OrderedIdeas title={copy.principleTitle} items={principles} locale={locale} id="principles"/>
+    <OrderedIdeas title={copy.aestheticTitle} items={aesthetics} locale={locale} id="aesthetics"/>
+    <OrderedIdeas title={copy.stepsTitle} items={steps} locale={locale} id="steps"/>
+    <OrderedIdeas title={copy.avoidTitle} items={avoided} locale={locale} id="avoid"/>
+    <p className="philosophy-source"><a className="text-link" href="https://github.com/ISSEI51/flow-design#8つの設計原則" target="_blank" rel="noreferrer">{copy.source}<span className="sr-only"> ({locale === "ja" ? "新しいタブ" : "new tab"})</span></a></p>
+  </>
+}
