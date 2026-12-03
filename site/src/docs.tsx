@@ -30,20 +30,37 @@ function sourceLead(markdown: string): string[] {
     .filter((line) => line.length > 20).slice(0, 3)
 }
 
-function SourceSections({ source, locale }: { source: string; locale: Locale }) {
+type GuideSection = { title: string; sourceHeading: string; text: string; example?: string }
+
+function SourceSections({ page, locale }: { page: SitePage; locale: Locale }) {
+  const source = page.source
   const [markdown, setMarkdown] = useState<string | null>(null)
+  const [guide, setGuide] = useState<GuideSection[] | null>(null)
   useEffect(() => {
+    if (locale !== "ja") return
+    setMarkdown(null)
     const load = sourceModules[`../../${source}`]
     let active = true
     if (load) load().then((value) => { if (active) setMarkdown(String(value)) }).catch(() => { if (active) setMarkdown(null) })
     return () => { active = false }
-  }, [source])
+  }, [source, locale])
+  useEffect(() => {
+    if (locale !== "en") return
+    setGuide(null)
+    let active = true
+    fetch(`${import.meta.env.BASE_URL}docs-guide/${page.id}.json`).then((response) => {
+      if (!response.ok) throw new Error("English guidance unavailable")
+      return response.json() as Promise<GuideSection[]>
+    }).then((sections) => { if (active) setGuide(sections) }).catch(() => { if (active) setGuide(null) })
+    return () => { active = false }
+  }, [page.id, locale])
   const headings = markdown?.split("\n").filter((line) => /^##? /.test(line)).slice(1, 22).map((line) => line.replace(/^#+ /, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")) ?? []
   const lead = markdown ? sourceLead(markdown) : []
   return <section className="docs-section" aria-labelledby="docs-specification"><h2 id="docs-specification">{locale === "ja" ? "設計仕様" : "Design specification"}</h2>
-    <p>{locale === "ja" ? "確定済みの設計資料には、利用条件、構造、状態、API と検品の詳細があります。" : "The established source specification records usage conditions, anatomy, behavior, API details, and validation. The source document is in Japanese."}</p>
+    <p>{locale === "ja" ? "確定済みの設計資料には、利用条件、構造、状態、API と検品の詳細があります。" : "The following guidance follows the established source specification. Open the source for its complete tables and validation details."}</p>
     {locale === "ja" && lead.length > 0 && <div className="docs-source-lead">{lead.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>}
     {locale === "ja" && headings.length > 0 && <div className="docs-topics"><h3>主な見出し</h3><ul>{headings.map((heading, index) => <li key={`${heading}-${index}`}>{heading}</li>)}</ul></div>}
+    {locale === "en" && <div className="docs-guide">{guide?.map((section) => <section key={section.title}><h3>{section.title}</h3><p>{section.text}</p>{section.example && <pre><code>{section.example}</code></pre>}</section>)}</div>}
     <a href={`${repo}${source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "確定済みの資料を読む ↗" : "Read the source specification (Japanese) ↗"}</a>
   </section>
 }
@@ -113,7 +130,7 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
       <section className="docs-section" aria-labelledby="docs-overview"><h2 id="docs-overview">{locale === "ja" ? "利用判断" : "When to use"}</h2><p>{copy.usage}</p></section>
       <Preview page={page} locale={locale} theme={theme}/>
       <Installation page={page} locale={locale}/>
-      <SourceSections source={page.source} locale={locale}/>
+      <SourceSections page={page} locale={locale}/>
       <section className="docs-section" aria-labelledby="docs-api"><h2 id="docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</h2><p>{page.docs?.layer === "page" ? (locale === "ja" ? "Page は型付きのデータ、コールバック、状態を受け取ります。認証、API、ルーターは製品側の責務です。" : "Pages receive typed data, callbacks, and state. Authentication, APIs, and routing belong to the product.") : (locale === "ja" ? "公開 props と型は Registry のソースで確認してください。" : "Use the Registry source as the authority for public props and types.")}</p><ApiSources page={page} locale={locale}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "API と利用条件の資料 ↗" : "API and usage specification (Japanese) ↗"}</a></section>
       <section className="docs-section" aria-labelledby="docs-related"><h2 id="docs-related">Related</h2><ul className="docs-related">{related.map((candidate) => <li key={candidate.id}><a href={pageUrl(locale, candidate.id)}>{candidate[locale].heading} <span aria-hidden="true">↗</span></a></li>)}</ul></section>
     </div><aside className="docs-aside"><p>{locale === "ja" ? "このページ" : "On this page"}</p><a href="#docs-overview">{locale === "ja" ? "利用判断" : "When to use"}</a>{page.docs?.previewId && <a href="#docs-preview">Preview</a>}<a href="#docs-installation">Installation</a><a href="#docs-specification">{locale === "ja" ? "設計仕様" : "Specification"}</a><a href="#docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</a><a href="#docs-related">Related</a></aside></div>

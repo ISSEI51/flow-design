@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test"
 import { access, mkdir, readFile, readdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
+import { parse } from "@babel/parser"
 
 const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
 const root = fileURLToPath(new URL("../../", import.meta.url))
@@ -34,6 +35,45 @@ test("Docs inventory and preview keys match established source catalogs", async 
     for (const file of files) await access(resolve(root, file))
     const api = JSON.parse(await readFile(resolve(root, "site/dist/docs-api", `${page.id}.json`), "utf8")) as { files: string[] }
     expect(api.files, `${page.source}: generated API links`).toEqual(files)
+  }
+})
+
+test("English detailed guidance covers each source and its actual sections", async () => {
+  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { id: string; source: string; docs?: { layer: "component" | "pattern" | "page" } }[]
+  const guidance = JSON.parse(await readFile(resolve(root, "site/content/docs-guidance.en.json"), "utf8")) as Record<string, { title: string; sourceHeading: string; text: string; example?: string }[]>
+  const docsPages = pages.filter((page) => page.docs)
+  const sources = docsPages.map((page) => page.source)
+  expect(Object.keys(guidance).sort()).toEqual(sources.sort())
+  for (const { id, source, docs } of docsPages) {
+    const markdown = await readFile(resolve(root, source), "utf8")
+    const headings = new Set([...markdown.matchAll(/^## (.+)$/gm)].map((match) => match[1]))
+    expect(guidance[source], source).toHaveLength(docs?.layer === "component" ? 5 : 4)
+    expect(JSON.parse(await readFile(resolve(root, "site/dist/docs-guide", `${id}.json`), "utf8"))).toEqual(guidance[source])
+    for (const section of guidance[source]) {
+      expect(headings.has(section.sourceHeading), `${source}: ${section.sourceHeading}`).toBe(true)
+      expect(section.text.trim(), `${source}: ${section.title}`).not.toBe("")
+      expect(section.text, `${source}: untranslated text`).not.toMatch(/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u)
+    }
+  }
+  expect(guidance["docs/web/components/button.md"].find((section) => section.title === "Behavior and accessibility")?.text).toContain("loading prevents another activation")
+  const buttonExample = guidance["docs/web/components/button.md"].find((section) => section.title === "Behavior and accessibility")?.example
+  expect(buttonExample).toContain('import { Button, buttonVariants } from "@/components/ui/button"')
+  parse(buttonExample!, { sourceType: "module", plugins: ["typescript", "jsx"] })
+  expect(guidance["docs/web/patterns/data-states.md"].find((section) => section.title === "Variations and decisions")?.text).toContain("canOperate")
+  expect(guidance["docs/web/pages/analysis-overview.md"].find((section) => section.title === "States and decisions")?.text).toContain("aggregate values")
+})
+
+test("English direct HTML and hydrated Docs expose source-based decisions and states", async ({ page, request }) => {
+  for (const [path, phrase] of [
+    ["components/button", "loading prevents another activation"],
+    ["patterns/data-states", "canOperate is false while refreshing"],
+    ["pages/analysis-overview", "keep aggregate values"],
+  ] as const) {
+    const response = await request.get(`en/docs/${path}/`)
+    expect(response.status()).toBe(200)
+    expect(await response.text()).toContain(phrase)
+    await page.goto(`en/docs/${path}/`)
+    await expect(page.getByText(phrase, { exact: false }).first()).toBeVisible()
   }
 })
 

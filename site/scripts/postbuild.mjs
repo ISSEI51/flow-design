@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib"
 import { createPreviewArtifacts } from "./preview-artifacts.mjs"
 import { renderDocsStatic } from "./docs-static.mjs"
 import { writeDocsApi } from "./docs-api.mjs"
+import { writeDocsGuidance } from "./docs-guidance.mjs"
 
 const root = resolve("site")
 const dist = resolve(root, "dist")
@@ -68,5 +69,6 @@ await writeFile(resolve(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: 
 await writeFile(resolve(dist, ".nojekyll"), "")
 const docsApi = await writeDocsApi(pages, dist)
 console.log(`docs-api: ${Object.keys(docsApi).length} item records, ${Object.values(docsApi).reduce((sum, entry) => sum + entry.props, 0)} declared props`)
+console.log(`docs-guidance: ${await writeDocsGuidance(pages, dist)} English item records`)
 const redirect = `<script>try{const saved=localStorage.getItem('flow-design-language');const languages=navigator.languages||[];const browser=languages.map(x=>x.split('-')[0].toLowerCase()).find(x=>x==='ja'||x==='en');location.replace('${base}'+(saved==='ja'||saved==='en'?saved:browser||'en')+'/')}catch{location.replace('${base}'+((navigator.languages||[]).map(x=>x.split('-')[0].toLowerCase()).find(x=>x==='ja'||x==='en')||'en')+'/')}</script><noscript><a href="${base}en/">English</a> · <a href="${base}ja/">日本語</a></noscript>`
 await writeFile(resolve(dist, "index.html"), `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Flow Design</title><meta name="robots" content="noindex"></head><body>${redirect}</body></html>`)
