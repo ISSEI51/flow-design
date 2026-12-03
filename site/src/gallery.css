@@ -57,3 +57,4 @@ body.gallery-fullscreen-open .site-header, body.gallery-fullscreen-open .footer 
 .gallery-fullscreen .gallery-stage-inner iframe { min-height: calc(100vh - 180px); }
 @media (max-width: 760px) { .gallery-feature { grid-template-columns: 1fr; } .gallery-feature img { min-height: 0; height: 280px; } .gallery-grid { grid-template-columns: 1fr; } .gallery-detail-notes { grid-template-columns: 1fr; gap: 2rem; } }
 @media (max-width: 420px) { .gallery-heading { padding: 4.5rem 0 3rem; } .gallery-heading h1 { font-size: 2.75rem; } .gallery-feature h2 { font-size: 2.3rem; } .gallery-stage { min-height: 520px; } .gallery-toolbar { align-items: flex-start; } .gallery-toolbar-selects { width: 100%; } }
+@media (max-width: 350px) { .gallery-detail .gallery-stage { margin-inline: -1.25rem; padding: 0; border-radius: 0; } }

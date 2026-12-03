@@ -27,14 +27,16 @@ let browser
 try {
   await ready()
   browser = await chromium.launch()
-  const page = await browser.newPage({ viewport: { width: 1520, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce" })
+  const page = await browser.newPage({ viewport: { width: 1920, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce" })
   const requests = new Set()
   page.on("request", (request) => { if (/\/avatars\/(landscape|portrait)\.png/.test(request.url())) requests.add(request.url()) })
   for (const item of items) {
     const id = item.gallery.previewId
     if (selected && selected !== id) continue
     await page.goto(`${origin}/flow-design/ja/${item.path}/`, { waitUntil: "load" })
-    await page.locator(".managed-preview[data-status=ready]").waitFor({ timeout: 25_000 })
+    try { await page.locator(".managed-preview[data-status=ready]").waitFor({ timeout: 10_000 }) }
+    catch (error) { console.error("Gallery detail", page.url(), await page.locator("body").innerText(), logs); throw error }
+    await page.locator(".main").evaluate((element) => { element.style.maxWidth = "none" })
     const frame = page.frames().find((candidate) => candidate.url().includes("/flow-design/preview-frame/"))
     if (!frame) throw new Error(`Missing preview frame: ${id}`)
     if (id === "reference-app") {

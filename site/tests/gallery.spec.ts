@@ -1,4 +1,8 @@
 import { expect, test } from "@playwright/test"
+import { mkdir } from "node:fs/promises"
+import { fileURLToPath } from "node:url"
+
+const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
 
 test("Gallery filters 20 existing Pages and keeps the feature visible", async ({ page }) => {
   await page.goto("/flow-design/en/gallery/")
@@ -17,6 +21,15 @@ test("localized Gallery detail offers responsive and full screen controls", asyn
   await expect(page.getByRole("heading", { name: "戦略ダッシュボード" })).toBeVisible()
   await page.getByRole("button", { name: "Mobile" }).click()
   await expect(page.locator(".gallery-stage-inner")).toHaveCSS("width", "390px")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  expect(await frame.locator("html").evaluate(() => innerWidth)).toBe(390)
+  await page.locator(".gallery-toolbar-selects").getByLabel("テーマ").selectOption("dark")
+  await expect(frame.locator("html")).toHaveClass(/dark/)
+  await page.locator(".gallery-toolbar-selects").getByLabel("色").selectOption("blue")
+  expect(await frame.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"))).toBe("#1e40af")
+  await page.getByRole("button", { name: "初期化" }).click()
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
   await page.getByRole("button", { name: "全画面" }).click()
   await expect(page.locator(".gallery-fullscreen")).toBeVisible()
   await expect(page).toHaveURL(/fullscreen=1/)
@@ -41,4 +54,37 @@ test("Flow Business keeps its session and route after signing in inside the mana
   await frame.getByTestId("sign-in-submit").click()
   await expect(frame.getByTestId("app-shell")).toBeVisible()
   await expect(frame.getByRole("heading", { name: "事業の状況" })).toBeVisible()
+  await frame.getByTestId("app-sidebar").getByRole("link", { name: "顧客" }).click()
+  await expect(frame.getByRole("heading", { name: "顧客" })).toBeVisible()
+})
+
+test("Gallery reset clears only the current demo input", async ({ page }) => {
+  await page.goto("/flow-design/ja/gallery/sign-in/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
+  await page.getByRole("button", { name: "初期化" }).click()
+  await expect(frame.getByTestId("sign-in-email")).toHaveValue("")
+  await expect(page).toHaveURL(/\/ja\/gallery\/sign-in\/$/)
+})
+
+test("Gallery representative views remain usable at desktop and mobile widths", async ({ page }) => {
+  await mkdir(screenshotDir, { recursive: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/flow-design/en/gallery/")
+  await expect(page.locator(".gallery-card")).toHaveCount(20)
+  await page.screenshot({ path: `${screenshotDir}/gallery-en-light-1440.png`, fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/flow-design/ja/gallery/")
+  await page.getByRole("button", { name: "テーマ: system" }).click()
+  await page.getByRole("button", { name: "テーマ: light" }).click()
+  await expect(page.locator("html")).toHaveClass(/dark/)
+  await page.screenshot({ path: `${screenshotDir}/gallery-ja-dark-390.png`, fullPage: true })
+  await page.setViewportSize({ width: 320, height: 740 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.goto("/flow-design/ja/gallery/data-list/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  await expect(page.locator(".gallery-stage-inner")).toHaveCSS("width", "320px")
+  await page.screenshot({ path: `${screenshotDir}/gallery-detail-ja-dark-320.png`, fullPage: true })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

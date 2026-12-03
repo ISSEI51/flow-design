@@ -43,13 +43,16 @@ export function GalleryIndex({ locale }: { locale: Locale }) {
 
 export function GalleryDetail({ locale, page }: { locale: Locale; page: SitePage }) {
   const [device, setDevice] = useState<Device>(() => window.matchMedia("(max-width: 600px)").matches ? "mobile" : "desktop")
+  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 350px)").matches)
   const [theme, setTheme] = useState<"light" | "dark">(() => document.documentElement.classList.contains("dark") ? "dark" : "light")
   const [brand, setBrand] = useState<Brand>("neutral")
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [full, setFull] = useState(() => new URLSearchParams(window.location.search).get("fullscreen") === "1")
   const preview = useRef<PreviewHandle>(null)
   const item = page.gallery!
+  const activeWidth = device === "mobile" && narrow ? 320 : widths[device]
   useEffect(() => { document.body.classList.toggle("gallery-fullscreen-open", full); return () => document.body.classList.remove("gallery-fullscreen-open") }, [full])
+  useEffect(() => { const media = window.matchMedia("(max-width: 350px)"); const update = () => setNarrow(media.matches); media.addEventListener("change", update); return () => media.removeEventListener("change", update) }, [])
   const setFullscreen = (value: boolean) => { setFull(value); const url = new URL(window.location.href); value ? url.searchParams.set("fullscreen", "1") : url.searchParams.delete("fullscreen"); window.history.replaceState(null, "", url) }
   const reset = () => preview.current?.reset()
   const allPatterns = item.patternSources
@@ -62,8 +65,8 @@ export function GalleryDetail({ locale, page }: { locale: Locale; page: SitePage
       <div className="gallery-toolbar-selects"><label>{locale === "ja" ? "テーマ" : "Theme"}<select value={theme} onChange={(event) => setTheme(event.target.value as "light" | "dark")}><option value="light">Light</option><option value="dark">Dark</option></select></label><label>{locale === "ja" ? "色" : "Color"}<select value={brand} onChange={(event) => setBrand(event.target.value as Brand)}><option value="neutral">Neutral</option><option value="blue">Blue</option><option value="violet">Violet</option></select></label></div>
       <div className="gallery-toolbar-actions"><button type="button" onClick={reset}><RotateCcw size={16} aria-hidden="true" />{locale === "ja" ? "初期化" : "Reset"}</button><button type="button" onClick={() => setFullscreen(!full)}><Maximize2 size={16} aria-hidden="true" />{full ? locale === "ja" ? "閉じる" : "Exit" : locale === "ja" ? "全画面" : "Fullscreen"}</button></div>
     </div>
-    <div className="gallery-stage" aria-label={locale === "ja" ? "操作可能な画面" : "Interactive screen"}><div className="gallery-stage-inner" style={{ width: widths[device] }}><Suspense fallback={<p className="gallery-loading">{locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…"}</p>}><ManagedPreview ref={preview} id={item.previewId} locale={locale} theme={theme} brand={brand} width={widths[device]} onStatus={setStatus} /></Suspense></div></div>
-    <p className="gallery-status" role="status">{status === "loading" ? locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…" : status === "error" ? locale === "ja" ? "画面を読み込めませんでした。初期化をお試しください。" : "The screen could not load. Try Reset." : locale === "ja" ? `${widths[device]}px の画面で操作できます。` : `Interactive at ${widths[device]}px.`}</p>
+    <div className="gallery-stage" aria-label={locale === "ja" ? "操作可能な画面" : "Interactive screen"}><div className="gallery-stage-inner" style={{ width: activeWidth }}><Suspense fallback={<p className="gallery-loading">{locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…"}</p>}><ManagedPreview ref={preview} id={item.previewId} locale={locale} theme={theme} brand={brand} width={activeWidth} onStatus={setStatus} /></Suspense></div></div>
+    <p className="gallery-status" role="status">{status === "loading" ? locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…" : status === "error" ? locale === "ja" ? "画面を読み込めませんでした。初期化をお試しください。" : "The screen could not load. Try Reset." : locale === "ja" ? `${activeWidth}px の画面で操作できます。` : `Interactive at ${activeWidth}px.`}</p>
     {!full && <div className="gallery-detail-notes"><section><h2>{locale === "ja" ? "設計の要点" : "Design notes"}</h2><p>{item.note[locale]}</p><a href={pageUrl(locale, docsPage?.id ?? "docs")}>{locale === "ja" ? "Docsで導入方法を見る" : "Read installation in Docs"}<ArrowUpRight size={16} aria-hidden="true" /></a><a href={`https://github.com/ISSEI51/flow-design/blob/main/${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Pageの設計資料" : "Page design reference"}<ArrowUpRight size={16} aria-hidden="true" /></a></section><section><h2>{locale === "ja" ? "使用するPatterns" : "Patterns used"}</h2>{allPatterns.length ? <ul>{allPatterns.map((source) => { const pattern = pages.find((candidate) => candidate.docs?.layer === "pattern" && candidate.source === source); return <li key={source}><a href={pattern ? pageUrl(locale, pattern.id) : `https://github.com/ISSEI51/flow-design/blob/main/${source}`} target={pattern ? undefined : "_blank"} rel={pattern ? undefined : "noreferrer"}>{pattern?.[locale].heading ?? source.split("/").at(-1)?.replace(".md", "").replaceAll("-", " ")}<ArrowUpRight size={15} aria-hidden="true" /></a></li> })}</ul> : <a href={pageUrl(locale, "docs")}>{locale === "ja" ? "DocsでPatternsを見る" : "Explore Patterns in Docs"}<ArrowUpRight size={16} aria-hidden="true" /></a>}</section></div>}
   </div>
 }
