@@ -29,7 +29,7 @@ export function renderDocsStatic(page, locale, pages, url, escape) {
     return ["component", "pattern", "page"].map((group) => `<section aria-labelledby="static-${group}"><h2 id="static-${group}">${group === "component" ? "Components" : group === "pattern" ? "Patterns" : "Pages"}</h2><ul>${pages.filter((candidate) => candidate.docs?.layer === group).map((candidate) => `<li><a href="${url(locale, candidate)}">${escape(candidate[locale].heading)}</a></li>`).join("")}</ul></section>`).join("")
   }
   if (page.docs) {
-    const guidance = locale === "en" ? (englishGuidance[page.source] ?? []).map((section, index) => `<section aria-labelledby="static-guide-${index}"><h2 id="static-guide-${index}">${escape(section.title)}</h2><p>${escape(section.text)}</p>${section.example ? `<pre><code>${escape(section.example)}</code></pre>` : ""}</section>`).join("") : ""
+    const guidance = locale === "en" ? (englishGuidance[page.source] ?? []).map((section, index) => `<section aria-labelledby="static-guide-${index}"><h2 id="static-guide-${index}">${escape(section.title)}</h2><p>${escape(section.text)}</p>${section.rows ? `<div class="docs-props docs-guidelines"><table><thead><tr><th scope="col">Avoid</th><th scope="col">Why</th><th scope="col">Use instead</th></tr></thead><tbody>${section.rows.map((row) => `<tr><th scope="row">${escape(row.avoid)}</th><td>${escape(row.reason)}</td><td>${escape(row.instead)}</td></tr>`).join("")}</tbody></table></div>` : ""}${section.example ? `<pre><code>${escape(section.example)}</code></pre>` : ""}</section>`).join("") : ""
     return `<section aria-labelledby="static-overview"><h2 id="static-overview">${locale === "ja" ? "利用判断" : "When to use"}</h2><p>${escape(page[locale].usage)}</p></section>${guidance}`
   }
   return ""

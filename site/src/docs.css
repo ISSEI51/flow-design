@@ -23,6 +23,7 @@
 .docs-section a,.docs-general a{font-weight:600;text-decoration:underline;text-underline-offset:4px}
 .docs-section pre,.docs-general pre{padding:1.3rem;overflow-x:auto;border:1px solid var(--border);background:var(--muted);border-radius:.55rem;color:var(--foreground);font-size:.85rem;line-height:1.65}
 .docs-code{position:relative}.docs-code pre{padding-right:6rem}.docs-code button{position:absolute;right:.65rem;top:.65rem;border:1px solid var(--border);border-radius:.3rem;background:var(--background);color:var(--foreground);padding:.3rem .55rem;cursor:pointer;font-size:.75rem}
+.docs-code-keyword,.docs-code-tag{font-weight:700;color:var(--foreground)}.docs-code-string{color:var(--muted-foreground)}
 .docs-section code,.docs-general code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 .docs-topics ul{columns:2;list-style:none;padding:0;color:var(--muted-foreground)}
 .docs-source-lead{border-left:2px solid var(--border-strong);padding:.1rem 0 .1rem 1.2rem;margin:1.8rem 0}
@@ -32,6 +33,7 @@
 .docs-related{list-style:none;padding:0;margin:0}
 .docs-api-sources ul{list-style:none;padding:0;margin:0 0 1.5rem}.docs-api-sources li{padding:.35rem 0;overflow-wrap:anywhere}.docs-api-sources code{font-size:.82rem}
 .docs-symbols{display:flex;flex-wrap:wrap;gap:.3rem 1rem}.docs-props{max-width:100%;overflow-x:auto}.docs-props table{border-collapse:collapse;min-width:100%;font-size:.82rem;text-align:left}.docs-props th,.docs-props td{border-bottom:1px solid var(--border);padding:.65rem;vertical-align:top}.docs-props th{font-weight:600}.docs-props td code{white-space:pre-wrap;overflow-wrap:anywhere}
+.docs-guidelines table{table-layout:fixed;min-width:620px;line-height:1.6}.docs-guidelines th,.docs-guidelines td{width:33.333%;overflow-wrap:anywhere}
 .docs-aside{position:sticky;top:2rem;align-self:start;display:flex;flex-direction:column;gap:.75rem;padding:3rem 0;font-size:.82rem;color:var(--muted-foreground)}
 .docs-aside p{font-weight:700;color:var(--foreground)}
 .docs-aside a:hover{color:var(--foreground)}

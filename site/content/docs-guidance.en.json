@@ -19,12 +19,72 @@
       "title": "Behavior and accessibility",
       "sourceHeading": "5. Behavior",
       "text": "Tab reaches the button; Enter and Space activate it. loading prevents another activation, keeps focus and the accessible name, sets aria-busy, and replaces the visible label with a spinner without changing dimensions. Announce start, completion, and failure through a live status message in the product; also prevent duplicate work in the submit handler. For a disabled action whose reason must be explained, use disabled with focusableWhenDisabled and aria-describedby pointing to the reason. An icon-only size requires aria-label or aria-labelledby. Keep the focus ring and do not use Button for page navigation.",
-      "example": "import { Button, buttonVariants } from \"@/components/ui/button\"\n\ntype Props = { saving: boolean; onSave: () => void }\n\nexport function SaveActions({ saving, onSave }: Props) {\n  return (\n    <div>\n      <Button type=\"button\" loading={saving} onClick={onSave}>Save customer</Button>\n      <a href=\"/customers\" className={buttonVariants({ variant: \"outline\" })}>Customer list</a>\n      <p role=\"status\">{saving ? \"Saving customer…\" : \"\"}</p>\n    </div>\n  )\n}"
+      "example": "import { Button, buttonVariants } from \"@/components/ui/button\"\n\ntype Props = { saving: boolean; onSave: () => void }\n\nexport function SaveActions({ saving, onSave }: Props) {\n  return (\n    <div>\n      <Button type=\"button\" loading={saving} onClick={onSave}>Save customer</Button>\n      <a href=\"/customers\" className={buttonVariants({ variant: \"outline\" })}>Customer list</a>\n      <p role=\"status\">{saving ? \"Saving customer…\" : \"\"}</p>\n    </div>\n  )\n}",
+      "searchTerms": [
+        "loading prevents another activation"
+      ]
     },
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Do not place two primary actions in one group or use vague labels such as “OK”. A secondary button can disappear on a muted surface; use outline there when its border carries meaning. Give icon-only actions an accessible name, keep the visible focus ring, and use a destructive appearance for irreversible actions. Navigation remains a link, even when buttonVariants() gives it a button appearance. Avoid confirmation for actions that can be undone; provide an undo path instead."
+      "text": "Do not place two primary actions in one group or use vague labels such as “OK”. A secondary button can disappear on a muted surface; use outline there when its border carries meaning. Give icon-only actions an accessible name, keep the visible focus ring, and use a destructive appearance for irreversible actions. Navigation remains a link, even when buttonVariants() gives it a button appearance. Avoid confirmation for actions that can be undone; provide an undo path instead.",
+      "rows": [
+        {
+          "avoid": "Place two or more primaries in one operation group",
+          "reason": "Not sure which is the main operation (Principle 03)",
+          "instead": "Make only the main operations Primary, and make the others Secondary"
+        },
+        {
+          "avoid": "Arranging outlines for no reason",
+          "reason": "Increasing meaningless boundaries (aesthetic standard 03)",
+          "instead": "Make it Secondary"
+        },
+        {
+          "avoid": "Place Secondary on muted face",
+          "reason": "It becomes the same color as the surface, and I don't know what range I can press.",
+          "instead": "Make it an outline"
+        },
+        {
+          "avoid": "Labels such as \"OK\", \"Run\", \"Yes\", etc.",
+          "reason": "I don't know the result of pressing (Principle 05)",
+          "instead": "Show results like \"Send invoice\""
+        },
+        {
+          "avoid": "Buttons with only icons and no shared meaning",
+          "reason": "Have them guess the meaning of the icon (Principle 06)",
+          "instead": "add text"
+        },
+        {
+          "avoid": "Make an irreversible operation Primary",
+          "reason": "Indistinguishable from normal operation",
+          "instead": "Make it destructive"
+        },
+        {
+          "avoid": "Use Buttons to move pages",
+          "reason": "Cannot be treated as a link (cannot be opened in a new tab, assistive technology does not recognize it as a link)",
+          "instead": "Add buttonVariants() to <a>"
+        },
+        {
+          "avoid": "Display a confirmation dialog for operations that can be undone",
+          "reason": "More steps (Principle 07)",
+          "instead": "Provide a way to cancel after execution"
+        },
+        {
+          "avoid": "Remove the button or replace its label with a shorter word while processing.",
+          "reason": "Surroundings move and focus is lost",
+          "instead": "Use loading"
+        },
+        {
+          "avoid": "Erase the focus frame",
+          "reason": "Cannot be operated using the keyboard (Principle 08)",
+          "instead": "leave focus-ring"
+        },
+        {
+          "avoid": "Make the height less than 32px in className",
+          "reason": "becomes difficult to press",
+          "instead": "Use at least Compact (32px)."
+        }
+      ]
     }
   ],
   "docs/web/components/field.md": [
@@ -51,7 +111,24 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, display the error only on top of the form: You don't know which field has the problem: Place a FieldError directly below the input field. The summary is used as an aid. Write id and htmlFor by hand and do not use Field: Associations are omitted: Use Field. Incorporate validation rules into Field: Rules for each product are mixed into parts: Rules are held by the product and passed as invalid."
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Show errors only on top of form",
+          "reason": "Users cannot tell which field has the error.",
+          "instead": "Place FieldError directly below the input field. Use the summary as a supplement."
+        },
+        {
+          "avoid": "Write id and htmlFor by hand, do not use Field",
+          "reason": "Missing association occurs",
+          "instead": "Use Field"
+        },
+        {
+          "avoid": "Incorporate validation rules into Fields",
+          "reason": "Rules for each product are mixed into parts",
+          "instead": "Keep validation rules in the product and pass the invalid state to Field."
+        }
+      ]
     }
   ],
   "docs/web/components/label.md": [
@@ -78,7 +155,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reasons: Use placeholders as labels instead: Disappears when you start typing: Put labels on top Stuffing descriptions in labels: Field names are confusing: Supplements are FieldDescription Mark both required and optional: markings become less meaningful: only put on fewer, put a legend Putting labels to the left for no reason: increases eye movement and breaks down on narrow screens: put on top"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Make a placeholder a label",
+          "reason": "It disappears when I start typing.",
+          "instead": "put the label on top"
+        },
+        {
+          "avoid": "Include descriptions on labels",
+          "reason": "Item names are difficult to understand",
+          "instead": "Additional information is FieldDescription"
+        },
+        {
+          "avoid": "Mark both required and optional",
+          "reason": "The meaning of the mark fades",
+          "instead": "Attach only to the lesser number and place a legend"
+        },
+        {
+          "avoid": "Put the label on the left for no reason",
+          "reason": "Eye movement increases and collapses on narrow screens",
+          "instead": "put on top"
+        }
+      ]
     }
   ],
   "docs/web/components/input.md": [
@@ -105,7 +204,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reasons: Use placeholders as labels instead: I don't know what field it is while typing: Place the label on top Accept everything with type=\"text\": Can't use input assist and mobile keyboards: Match content with type and autoComplete Gives an error while typing: Negated before finishing input: Validates when out of focus and on submit \"Input is incorrect\": I don't know how to fix it: Write the cause and how to fix it"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Make a placeholder a label",
+          "reason": "I don't know what field I'm typing in",
+          "instead": "put the label on top"
+        },
+        {
+          "avoid": "Accept everything with type=\"text\"",
+          "reason": "Typing assistance and mobile keyboards don't work",
+          "instead": "type and autoComplete that match the content"
+        },
+        {
+          "avoid": "error while inputting",
+          "reason": "Negated before finishing input",
+          "instead": "Validate when out of focus and on submit"
+        },
+        {
+          "avoid": "\"Input is incorrect\"",
+          "reason": "I don't know how to fix it",
+          "instead": "Write down the cause and how to fix it"
+        }
+      ]
     }
   ],
   "docs/web/components/textarea.md": [
@@ -132,7 +253,24 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Make long text fields one line high: Can't review what you've written: Rows to match the length of the text Allow horizontal resizing: Extrudes layout: Vertical only Notify character limit only when sending: Increases amount of rewriting: Shows remaining characters while typing"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Make long text fields one line tall",
+          "reason": "I can't review what I've written",
+          "instead": "Set rows to fit the expected length of the text."
+        },
+        {
+          "avoid": "Allow horizontal resizing",
+          "reason": "The layout protrudes",
+          "instead": "Vertical only"
+        },
+        {
+          "avoid": "Notify character limit only when sending",
+          "reason": "Increased amount of rewriting",
+          "instead": "Show number of characters remaining while typing"
+        }
+      ]
     }
   ],
   "docs/web/components/select.md": [
@@ -159,7 +297,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Use a Radio Group instead because there are only two choices: Mixed single selection expressions in the form: Align with Select Omit the name of the choice: Can't see what's selected: Wrap to display the full text Label placeholder: Don't know what field it's in after selecting: Put a FieldLabel on top Put hundreds of choices in Select: Takes a long time to search: Use Combobox"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Use Radio Group only because there are two choices.",
+          "reason": "Single selection expressions mixed in form",
+          "instead": "Align to Select"
+        },
+        {
+          "avoid": "Omit the name of the choice",
+          "reason": "Unable to confirm selected content",
+          "instead": "Fold back and display the full text"
+        },
+        {
+          "avoid": "Make a placeholder a label",
+          "reason": "I don't know what column to select after selecting it.",
+          "instead": "Place FieldLabel on top"
+        },
+        {
+          "avoid": "Select hundreds of choices",
+          "reason": "It takes time to search",
+          "instead": "Use Combobox"
+        }
+      ]
     }
   ],
   "docs/web/components/checkbox.md": [
@@ -186,7 +346,24 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reasons: Instead Put the Switch on a form with a save button: Appears to be reflected when pressed: Checkbox Negative label (“do not accept”): Makes you think about the meaning of the check: Make it an affirmative word Make it a selection card: More decoration, less obvious selection status: Simple Checkbox"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Put a Switch on a form with a save button",
+          "reason": "It appears to be reflected when you press it.",
+          "instead": "Checkbox"
+        },
+        {
+          "avoid": "Negative label (“do not accept”)",
+          "reason": "Make people think about the meaning of checking",
+          "instead": "make words of affirmation"
+        },
+        {
+          "avoid": "Make it a selection card format",
+          "reason": "More decoration and less obvious selection status",
+          "instead": "Simple Checkbox"
+        }
+      ]
     }
   ],
   "docs/web/components/radio-group.md": [
@@ -213,7 +390,24 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, there are few options, so use Radio Group: Mix of Select and expressions: Use Select selection card format: More decorations: Simple Radio Create a design that makes it impossible to return from the unselected state: Once selected, it is impossible to return to \"Not selected\": Provide an option of \"Do not specify\""
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Use Radio Group only because there are few choices.",
+          "reason": "Select and expression are mixed",
+          "instead": "Select"
+        },
+        {
+          "avoid": "Make it a selection card format",
+          "reason": "more decorations",
+          "instead": "simple radio"
+        },
+        {
+          "avoid": "Create a design that cannot be returned from an unselected state",
+          "reason": "Once selected, it cannot be changed back to \"not selected\".",
+          "instead": "Provide an option of “not specified”"
+        }
+      ]
     }
   ],
   "docs/web/components/switch.md": [
@@ -240,7 +434,24 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, put it in a form with a save button: It appears to be applied when you press it: Checkbox Leave it ON even if it fails: The actual setting and the display are inconsistent: Undo it and notify with text Put it without a label: I don't know what setting it is: Always label it"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Put it in a form with a save button",
+          "reason": "It appears to be reflected when you press it.",
+          "instead": "Checkbox"
+        },
+        {
+          "avoid": "Leave it ON even if it fails",
+          "reason": "There is a discrepancy between the actual settings and the display",
+          "instead": "Revert and notify by text"
+        },
+        {
+          "avoid": "leave without label",
+          "reason": "I don't know what settings",
+          "instead": "Be sure to label"
+        }
+      ]
     }
   ],
   "docs/web/components/badge.md": [
@@ -267,7 +478,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, use Success or Destructive for classification: The meaning of the status color is lost: Neutral Use a pale background or fill: The screen becomes noisy (aesthetic standard 01): Make the border type Badge pushable: You don't know if it can be operated: Button Convey the status only by color: Can't be understood by people who can't distinguish between colors: Write the status in text"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Use Success and Destructive for classification",
+          "reason": "The meaning of state colors is lost.",
+          "instead": "Neutral"
+        },
+        {
+          "avoid": "Use a light background or fill",
+          "reason": "The screen becomes noisy (aesthetic standard 01)",
+          "instead": "border type"
+        },
+        {
+          "avoid": "Make Badge pushable",
+          "reason": "I don't know if it can be operated",
+          "instead": "Button"
+        },
+        {
+          "avoid": "Convey the status just by color",
+          "reason": "Can't be understood by people who can't distinguish between colors",
+          "instead": "write the condition in words"
+        }
+      ]
     }
   ],
   "docs/web/components/avatar.md": [
@@ -294,7 +527,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Random background colors for each person: Colors have no meaning and the screen becomes noisy: Align to muted Avatars with squares and rounded corners: Shapes do not match: Use only circles Have the Avatar next to the name also read the name: Duplicate reading: Leave as default (aria-hidden) Show empty circle when there is no image: Don't know who it is: Show initials or icon"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Random background color for each person",
+          "reason": "Colors have no meaning and the screen is noisy",
+          "instead": "Align to muted"
+        },
+        {
+          "avoid": "Avatar with square or rounded corners",
+          "reason": "The shape doesn't match",
+          "instead": "use only circular shapes"
+        },
+        {
+          "avoid": "Have the Avatar next to your name also read your name",
+          "reason": "Duplicate readings",
+          "instead": "Leave as default (aria-hidden)"
+        },
+        {
+          "avoid": "Generate empty circle when there is no image",
+          "reason": "I don't know who",
+          "instead": "Display initials or icons"
+        }
+      ]
     }
   ],
   "docs/web/components/tooltip.md": [
@@ -321,7 +576,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, indicate the input conditions only with a Tooltip: Cannot be conveyed through touch operations or read out loud: Write text on the screen Put links and buttons in Tooltips: When you move the pointer, it closes and cannot be operated: Attach a Tooltip with the same text to a popover or a button with text on the screen: The same information overlaps (Principle 04): Do not attach Tooltips in brand colors: Hard to distinguish from operations: Leave as default color"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Indicate input conditions using Tooltip only",
+          "reason": "Cannot be understood by touch operation or reading aloud",
+          "instead": "write on the screen"
+        },
+        {
+          "avoid": "Add links and buttons to Tooltips",
+          "reason": "When you move the pointer, it closes and cannot be operated.",
+          "instead": "Popover or screen text"
+        },
+        {
+          "avoid": "Add a Tooltip with the same text to a button with text",
+          "reason": "The same information overlaps (Principle 04)",
+          "instead": "Not attached"
+        },
+        {
+          "avoid": "Tooltip in brand colors",
+          "reason": "Difficult to distinguish from operation",
+          "instead": "Leave default color"
+        }
+      ]
     }
   ],
   "docs/web/components/alert.md": [
@@ -348,7 +625,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Just \"An error has occurred\": You don't know what happened or what to do: Write the cause and what to do next Strong background color, left-hand line: Too much decoration, ruining the screen's tranquility: Achromatic surfaces and colored icons Make all static descriptions role=\"alert\": Interrupt with reading: Add only to dynamic important errors Make errors in input fields Alert: I don't know which field has the problem: FieldError"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Just \"An error has occurred\"",
+          "reason": "I don't know what happened or what to do",
+          "instead": "Write the cause and next action"
+        },
+        {
+          "avoid": "Strong background color, left line",
+          "reason": "Strong decoration spoils the quietness of the screen",
+          "instead": "Achromatic faces and colored icons"
+        },
+        {
+          "avoid": "Make all static descriptions role=\"alert\"",
+          "reason": "Reading interrupts",
+          "instead": "Attach only to dynamic important errors"
+        },
+        {
+          "avoid": "Alert input item errors",
+          "reason": "I don't know which item is the problem",
+          "instead": "FieldError"
+        }
+      ]
     }
   ],
   "docs/web/components/toast.md": [
@@ -375,7 +674,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, display the result that can be seen by the change in the screen every time: Take away attention: Do not issue Serious errors are reported only by Toast: Cannot be confirmed if they disappear: Leave on the screen too Repeat the same notification: Can't read the content: Combine by ID Transfer focus to notification: Work is interrupted: Do not transfer focus"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Displays results that can be seen by changes on the screen every time",
+          "reason": "steal attention",
+          "instead": "don't give out"
+        },
+        {
+          "avoid": "Communicate critical errors with just Toast",
+          "reason": "I can't check if it disappears",
+          "instead": "leave on screen"
+        },
+        {
+          "avoid": "Receive the same notification multiple times",
+          "reason": "I can't read the contents",
+          "instead": "Combine by id"
+        },
+        {
+          "avoid": "Focus on notification",
+          "reason": "work is interrupted",
+          "instead": "do not change focus"
+        }
+      ]
     }
   ],
   "docs/web/components/skeleton.md": [
@@ -402,7 +723,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Large squares that have nothing to do with loading: Layout moves when switching: Keep the same structure Continue displaying the Skeleton even if it fails: Misunderstanding that it will appear if you wait: Failure statement and next operation Loading that finishes in an instant: Screen flickers: Does not appear Shimmer (flowing movement of light): Strong movement and steals attention: Subtle flickering"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "A large square that has nothing to do with after loading",
+          "reason": "Layout moves when switching",
+          "instead": "have the same structure"
+        },
+        {
+          "avoid": "Continue to send Skeleton even if it fails",
+          "reason": "Misunderstanding that it will be displayed if you wait",
+          "instead": "Failure statement and next action"
+        },
+        {
+          "avoid": "Load it in an instant",
+          "reason": "Screen flickers",
+          "instead": "don't give out"
+        },
+        {
+          "avoid": "Shimmer (movement of flowing light)",
+          "reason": "Strong movement that steals attention",
+          "instead": "low-key flickering"
+        }
+      ]
     }
   ],
   "docs/web/components/progress.md": [
@@ -429,7 +772,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, advance in time and stop at 99%: Not relevant to actual processing, undermines trust: Deriving from actual amount or displaying unknown Giving 0% or a fictitious value when unknown: Communicating incorrect values to assistive technology: value={null} Indicating failure only with color: Doesn't communicate to people who can't distinguish between colors: Adding icons and text Achieving 100% before completion: Falsely think it's done: 100% only when it's done"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Advance in time and stop at 99%",
+          "reason": "Unrelated to actual processing and undermines trust",
+          "instead": "Calculate progress from the actual amount of work, or show an indeterminate state."
+        },
+        {
+          "avoid": "Give 0% or a fictitious value even though it is unknown",
+          "reason": "Assistive technology receives incorrect values",
+          "instead": "value={null}"
+        },
+        {
+          "avoid": "Indicate failure with color only",
+          "reason": "Can't be understood by people who can't distinguish between colors",
+          "instead": "Add icons and text"
+        },
+        {
+          "avoid": "Give 100% before completion",
+          "reason": "mistakenly think it's over",
+          "instead": "100% only when completed"
+        }
+      ]
     }
   ],
   "docs/web/components/dialog.md": [
@@ -456,7 +821,39 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reasons: Instead Pack long or complex tasks into a Dialog: You lose a lot when you close it, and you can't go back with a URL: Make it a dedicated page Make the title \"Confirm\" and the buttons \"Yes\" and \"No\": You don't know what's going to happen (Principle 05): The title tells you what you want and the button shows the result Open list details in a Dialog: The list hides and reopens every time you look at another row: Use the View Sheet Click outside to close even though there are unsaved changes: Entered content is lost: Pass unsavedChanges Auto-focus input field on mobile: Keyboard covers screen immediately after opening: Leave to Base UI default (focus on Dialog itself on touch) Continue working by stacking another Dialog on top of Dialog: Don't know where to return to: Nesting Limited to Select, Popover, and Discard confirmations"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Pack long or complex tasks into Dialog",
+          "reason": "You lose a lot when you close it, and you can't go back with the URL.",
+          "instead": "Use a dedicated page."
+        },
+        {
+          "avoid": "Set the title to \"Confirm\" and the buttons to \"Yes\" and \"No\"",
+          "reason": "Not knowing what will happen (Principle 05)",
+          "instead": "Indicate the purpose with the title and the result of pressing the button"
+        },
+        {
+          "avoid": "Open list details in Dialog",
+          "reason": "List hides and reopens every time I see another row",
+          "instead": "Use the viewing Sheet"
+        },
+        {
+          "avoid": "Outside click closes even though there are unsaved changes",
+          "reason": "What I entered is lost",
+          "instead": "Pass unsavedChanges"
+        },
+        {
+          "avoid": "Auto focus on input field on mobile",
+          "reason": "Keyboard covers screen immediately after opening",
+          "instead": "Leave to Base UI default (focus on Dialog itself on touch)"
+        },
+        {
+          "avoid": "Stack another Dialog on top of one Dialog to continue working",
+          "reason": "I don't know where to go back",
+          "instead": "Nest only Select, Popover, or a discard confirmation."
+        }
+      ]
     }
   ],
   "docs/web/components/alert-dialog.md": [
@@ -483,7 +880,44 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reasons: Ask for confirmation on regular saves instead: Adds more steps and gets into the habit of pressing the confirmation without reading it (Principle 07): Save immediately and notify the result Ask for confirmation on reversible actions: Undoing is faster than confirming: Execute immediately and indicate how to cancel Set the title to \"Confirm\" and the buttons to \"Yes\" or \"OK\": You don't know what's going to disappear (Principle 05): \"Do you want to delete Yamada Shoji?\" \"Delete\" Make the dangerous operation Primary: Indistinguishable from normal operations: Make it Destructive Give the initial focus to the dangerous operation: Executed by pressing Enter incorrectly: Focus on cancel (default) Put a large warning icon: The meaning overlaps with the text, making the screen noisy (Principle 04): Tell it in text Keep the button pressed during processing: Executed twice: Use loading"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Ask for confirmation on regular saves",
+          "reason": "The number of steps increases and you get into the habit of pressing the confirmation button without reading it (Principle 07)",
+          "instead": "Save immediately and let us know your results"
+        },
+        {
+          "avoid": "Ask for confirmation for undoable actions",
+          "reason": "Cancellation is faster than confirmation",
+          "instead": "Run now and provide a means to cancel"
+        },
+        {
+          "avoid": "Set the title to \"Confirm\" and the buttons to \"Yes\" and \"OK\"",
+          "reason": "I don’t know what will disappear (Principle 05)",
+          "instead": "\"Do you want to delete Yamada Shoji?\" \"Delete\""
+        },
+        {
+          "avoid": "Make dangerous operations Primary",
+          "reason": "Indistinguishable from normal operation",
+          "instead": "Make it destructive"
+        },
+        {
+          "avoid": "Put initial focus on risky operations",
+          "reason": "Executed if Enter is pressed incorrectly",
+          "instead": "Apply to cancellation (default)"
+        },
+        {
+          "avoid": "put a big warning icon",
+          "reason": "The meaning overlaps with the text and the screen becomes noisy (Principle 04)",
+          "instead": "convey in writing"
+        },
+        {
+          "avoid": "Keep buttons pressed during processing",
+          "reason": "executed twice",
+          "instead": "Use loading"
+        }
+      ]
     }
   ],
   "docs/web/components/popover.md": [
@@ -510,7 +944,29 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Why: Put a long form instead: Input is lost on outside clicks. Protrudes from the screen: Make it a Dialog or a dedicated page Insert only one supplementary sentence: The opening operation becomes necessary, increasing the load: Write on the screen in text or use a Tooltip Input only a list of operations to be executed: Dropdown Menu key operations (↑↓, character input) cannot be used: Use the Dropdown Menu Opening another Popover from within a Popover: You don't know how far you have closed it: 1 organize into columns"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "enter long form",
+          "reason": "Input is lost on outside clicks. protrude from the screen",
+          "instead": "Make it a Dialog or a dedicated page"
+        },
+        {
+          "avoid": "Add only one supplementary sentence",
+          "reason": "Opening operation is required, increasing load",
+          "instead": "Write on the screen or use the Tooltip"
+        },
+        {
+          "avoid": "Include only a list of operations to perform",
+          "reason": "Dropdown Menu key operations (↑↓, character input) cannot be used",
+          "instead": "Use the Dropdown Menu"
+        },
+        {
+          "avoid": "Open another popover from within a popover",
+          "reason": "I don't know how far it's closed",
+          "instead": "Consolidate into one column"
+        }
+      ]
     }
   ],
   "docs/web/components/dropdown-menu.md": [
@@ -537,7 +993,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reasons: Instead, select form values using the Dropdown Menu: Selected results are not left in the field and are not submitted: Use Select Place dangerous operations at the beginning or between other operations: Easy to press incorrectly: Place at the end after the separator line Give all items meaningless icons: Make the screen noisy without providing clues to find them (Principle 04): Add only icons that have a shared meaning Putting the main operations deep in the menu: Increases the burden of getting there (Principle 07): Places them on the screen as buttons Create unnecessary submenus: Increases the burden of remembering the location of the operations: Organize with a single-level menu and a dividing line"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Select form values from Dropdown Menu",
+          "reason": "The selected result does not remain in the field and is not sent.",
+          "instead": "Use Select"
+        },
+        {
+          "avoid": "Place dangerous operations first or between other operations",
+          "reason": "Easy to press the wrong button",
+          "instead": "put at the end after the separator line"
+        },
+        {
+          "avoid": "Add meaningless icons to all items",
+          "reason": "There are no clues to search for, and the screen becomes noisy (Principle 04)",
+          "instead": "Attach only icons that have a shared meaning"
+        },
+        {
+          "avoid": "Put the main operations deep in the menu",
+          "reason": "The burden of getting there increases (Principle 07)",
+          "instead": "put it on the screen as a button"
+        },
+        {
+          "avoid": "Create unnecessary submenus",
+          "reason": "Increased burden of remembering where to operate",
+          "instead": "Organize with single-level menus and separators"
+        }
+      ]
     }
   ],
   "docs/web/components/sheet.md": [
@@ -564,7 +1047,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead open the list details in a central Dialog: The list is hidden and closes and reopens every time you look at another row: Make it a view Sheet Make the Sheet you're editing close by clicking outside: You think you've pressed the list, but the input is lost: Use mode=\"edit\" and unsavedChanges Darken the background in the view Sheet: Looks like you can't interact with the list: mode=\"view\" Automatically switch between viewing and editing depending on whether the focus is on the input field: You don't know which side the user is in: Switch explicitly with the \"Edit\" button Performing complex editing or long tasks in Sheet: You can't go back with the URL, and you have a lot to lose when you close it: Make it a dedicated page"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Open list details in central Dialog",
+          "reason": "The list is hidden and closes and reopens every time I see another row",
+          "instead": "Make it a viewing sheet"
+        },
+        {
+          "avoid": "Allow editing Sheet to be closed by clicking outside",
+          "reason": "I thought I pressed List but the input is lost.",
+          "instead": "Use mode=\"edit\" and unsavedChanges"
+        },
+        {
+          "avoid": "Darken the background of the viewing Sheet",
+          "reason": "I can't seem to manipulate the list",
+          "instead": "Set mode=\"view\""
+        },
+        {
+          "avoid": "Automatically switch between viewing and editing depending on whether or not the input field is focused",
+          "reason": "I don't know where the user is right now",
+          "instead": "Switch explicitly with the \"Edit\" button"
+        },
+        {
+          "avoid": "Perform complex edits and long tasks with Sheet",
+          "reason": "You can't go back with the URL, and you lose a lot when you close it.",
+          "instead": "Make it your own page"
+        }
+      ]
     }
   ],
   "docs/web/components/drawer.md": [
@@ -591,7 +1101,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Use Drawer to confirm irreversible actions: Swipe to close, the weight of confirmation is not conveyed: Alert Dialog Make all Dialogs Drawers on mobile: The shape of the operation changes for each screen (Principle 06): Select by content Make swipe the only closing operation: People who don't notice or can't swipe won't close (Principle 08): Leave a close button Long forms Put it in a Drawer: The keyboard and fixed parts reduce the visibility of the input field: A full-screen Sheet or a dedicated page Keep a Drawer with input closed by swiping: Inputs are lost due to unintended operations: Pass unsavedChanges"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Confirm irreversible operations as Drawer",
+          "reason": "It closes with a swipe, and the weight of confirmation is not conveyed.",
+          "instead": "Alert Dialog"
+        },
+        {
+          "avoid": "Make all Dialogs Drawers on mobile",
+          "reason": "The form of operation changes for each screen (Principle 06)",
+          "instead": "Select by content"
+        },
+        {
+          "avoid": "Only swipe to close",
+          "reason": "People who don't notice or can't swipe can't close the page (Principle 08)",
+          "instead": "leave close button"
+        },
+        {
+          "avoid": "Put long form into Drawer",
+          "reason": "The visible area of the input field is narrower between the keyboard and the fixed part.",
+          "instead": "Full screen Sheet or dedicated page"
+        },
+        {
+          "avoid": "Keep Drawer with input closed on swipe",
+          "reason": "Input is lost due to unintended operation",
+          "instead": "Pass unsavedChanges"
+        }
+      ]
     }
   ],
   "docs/web/components/sidebar.md": [
@@ -618,7 +1155,64 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Paint the current position with your brand color: Most visible on the screen and seen before the content (Aesthetics Standard 06): Indicate by sidebar-accent surface, font color, and thickness Add a line to the left of the current position: More decoration. Area and thickness are sufficient (Principle 04): Indicate by area and thickness Draw a border even though it can be distinguished by the background: Dividers overlap (Aesthetic Standard 03): Distinguish only by the background Place the same navigation in the Header: Can't decide which one to use: Organize into a Sidebar Have 3 or more layers: Increases the effort to find the desired function (Principle 07): Divide into meaningful groups Cut item names with ellipsis: Unreadable: Fold back Unable to navigate to some functions when folded: Remove necessary functions (Principle 08): Leave all major functions as icons"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Paint your current location with your brand color",
+          "reason": "Most noticeable on the screen and seen before the content (Aesthetic Standard 06)",
+          "instead": "Indicate by sidebar-accent surface, font color, and thickness"
+        },
+        {
+          "avoid": "Add a line to the left at the current position",
+          "reason": "More decorations. Surface and thickness are sufficient (Principle 04)",
+          "instead": "Shown by area and thickness"
+        },
+        {
+          "avoid": "Draw a border even though it can be distinguished by the background",
+          "reason": "Overlapping divisions (aesthetic standard 03)",
+          "instead": "Distinguish only by background"
+        },
+        {
+          "avoid": "Put the same navigation in the Header",
+          "reason": "I'm not sure which one to use",
+          "instead": "Organize in Sidebar"
+        },
+        {
+          "avoid": "Have 3 or more layers",
+          "reason": "Increased time spent searching for the desired function (Principle 07)",
+          "instead": "divide into meaningful groups"
+        },
+        {
+          "avoid": "Cut field name with ellipsis",
+          "reason": "can't read",
+          "instead": "turn around"
+        },
+        {
+          "avoid": "Some functions cannot be accessed when collapsed",
+          "reason": "Remove necessary functions (Principle 08)",
+          "instead": "Leave all main features in icons"
+        },
+        {
+          "avoid": "Save open/close state in component",
+          "reason": "This overlaps with the method of preserving the product.",
+          "instead": "Product saves on open and onOpenChange"
+        },
+        {
+          "avoid": "There is no way to move to child items when collapsed.",
+          "reason": "Remove necessary functions (Principle 08)",
+          "instead": "Open child item in Dropdown Menu"
+        },
+        {
+          "avoid": "Place a link or button inside a Tooltip",
+          "reason": "When you move the pointer, it closes and cannot be operated.",
+          "instead": "Use the Dropdown Menu"
+        },
+        {
+          "avoid": "Change the name depending on the state: \"Open menu\" or \"Close menu\"",
+          "reason": "Both the status and name change, and the way they are conveyed overlaps.",
+          "instead": "Keep the name fixed and use aria-expanded to convey the status"
+        }
+      ]
     }
   ],
   "docs/web/components/tabs.md": [
@@ -645,7 +1239,39 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Arrange unrelated main functions with Tabs: Indistinguishable from application navigation: Use Sidebar Representing operation steps with Tabs: Skip the order of selection and don't know how far you've progressed: Show progress and press \"Next\" Make text smaller to fit: Makes it harder to read: Make horizontal scrolling, review structure Make bold only when selected: Width changes and neighboring tabs move: All 500 and indicate it with color and underlining Use fill type for no reason: The operation is too noticeable on the screen: Use underline type Erase input content in hidden tabs: Force input to be redone (Principle 08): Leave keepMounted"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Arrange unrelated main functions with Tabs",
+          "reason": "Indistinguishable from application navigation",
+          "instead": "Use Sidebar"
+        },
+        {
+          "avoid": "Representing operation steps with Tabs",
+          "reason": "You can choose out of order and don't know how you're progressing.",
+          "instead": "Progress display and “Next” operation"
+        },
+        {
+          "avoid": "make the text smaller",
+          "reason": "becomes difficult to read",
+          "instead": "Make it horizontal scroll, review the structure"
+        },
+        {
+          "avoid": "Make selection bold",
+          "reason": "Width changes and adjacent tabs move",
+          "instead": "All 500, indicated by color and underline"
+        },
+        {
+          "avoid": "Use fill type for no reason",
+          "reason": "Operations are too noticeable on the screen",
+          "instead": "use underline type"
+        },
+        {
+          "avoid": "Erase input content in hidden tabs",
+          "reason": "Retry input (Principle 08)",
+          "instead": "leave keepMounted"
+        }
+      ]
     }
   ],
   "docs/web/components/breadcrumb.md": [
@@ -672,7 +1298,39 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Sort your browsing history: I don't understand the hierarchy. The display changes depending on the route even on the same screen: Arrange the information hierarchy Make the current position a link: Open the same screen when pressed: Make it BreadcrumbPage Skip to the nearest parent: Can't go back up one level: Leave the current position and the nearest parent Put it on a simple list screen: Repeat the same as Sidebar (Principle 04): Don't put it Surround it with a background or frame: Add more decorations: Make it just text Don't name the home icon: Assistive technology doesn't know what link: aria-label=\"Home\""
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Sort browsing history",
+          "reason": "I don't understand the hierarchy. The display changes depending on the route even on the same screen",
+          "instead": "Arrange the hierarchy of information"
+        },
+        {
+          "avoid": "Make current location a link",
+          "reason": "The same screen opens when you press it.",
+          "instead": "Make it a BreadcrumbPage"
+        },
+        {
+          "avoid": "Skip to the nearest parent",
+          "reason": "Can't go back up one level",
+          "instead": "Leave current location and nearest parent"
+        },
+        {
+          "avoid": "Also placed on a simple list screen",
+          "reason": "Repeat the same thing as Sidebar (Principle 04)",
+          "instead": "don't put it"
+        },
+        {
+          "avoid": "Surround with background or frame",
+          "reason": "more decorations",
+          "instead": "text only"
+        },
+        {
+          "avoid": "Don't name home icons",
+          "reason": "I don't know what link to use with assistive technology",
+          "instead": "aria-label=\"Home\""
+        }
+      ]
     }
   ],
   "docs/web/components/card.md": [
@@ -699,7 +1357,39 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Surround text and forms with Cards for no reason: The number of frames increases, and it is difficult to tell which information is independent (Aesthetic Standard 03): Organize with headings and margins Surround the entire table with Cards: Double frames: Place only the table Stack Cards inside Cards: Unable to read hierarchy: Organize with margins, text strength, and Separator Add shadow to Cards: Cannot distinguish from floating elements: Shadows are limited to floating elements such as Popovers and Dialogs Make pushable Cards and display-only Cards look the same: You don't know if they can be pushed: Add hover and focus display Repeat the title in the description: Repeat the same meaning (Principle 04): Use only the title"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Surround text and forms with Cards for no reason",
+          "reason": "The number of frames increases and it is difficult to tell which information is independent (Aesthetic Standard 03)",
+          "instead": "Organize with headings and margins"
+        },
+        {
+          "avoid": "Surround the entire table with cards",
+          "reason": "double frame",
+          "instead": "put only a table"
+        },
+        {
+          "avoid": "Layer Cards inside Cards",
+          "reason": "Unable to read hierarchy",
+          "instead": "Organize with margins, text strength, and Separator"
+        },
+        {
+          "avoid": "Add a shadow to the card",
+          "reason": "Indistinguishable from floating elements",
+          "instead": "Shadows are limited to floating elements such as Popovers and Dialogs."
+        },
+        {
+          "avoid": "Make pushable Cards and display-only Cards look the same",
+          "reason": "I don't know if I can press it",
+          "instead": "Add hover and focus indication"
+        },
+        {
+          "avoid": "Repeat title in description",
+          "reason": "Repeating the same meaning (Principle 04)",
+          "instead": "Just the title"
+        }
+      ]
     }
   ],
   "docs/web/components/accordion.md": [
@@ -726,7 +1416,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Collapse required input fields: Cannot be entered unless opened, leading to forgetting inputs: Display from the beginning Insert frequently used key information: Increases the effort of opening each time (Principle 07): Display from the beginning Nesting Accordions: Repeated opening operations, making it difficult to locate: Separate the structure with headings Surround items with backgrounds and shadows: Increase decoration (Aesthetic Standard 03): Between items Use only 1px lines Single expansion for no reason: Other items close by themselves: Use multiple expansion"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Collapse required fields",
+          "reason": "If you don't open it, you can't enter it, and you may forget to enter it.",
+          "instead": "display from beginning"
+        },
+        {
+          "avoid": "Enter frequently used main information",
+          "reason": "It takes more time to open each time (Principle 07)",
+          "instead": "display from beginning"
+        },
+        {
+          "avoid": "Nest Accordions",
+          "reason": "The opening operation overlaps, and the location becomes unclear.",
+          "instead": "Separate the structure with headings"
+        },
+        {
+          "avoid": "Surround items with a background or shadow",
+          "reason": "Increased decoration (aesthetic standard 03)",
+          "instead": "Only 1px lines between items"
+        },
+        {
+          "avoid": "Single deployment for no reason",
+          "reason": "Other items close automatically",
+          "instead": "Use multiple expansions"
+        }
+      ]
     }
   ],
   "docs/web/components/separator.md": [
@@ -753,7 +1470,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, draw a line between all closely related items: Add lines, and don't know where the content changes: Use margins to summarize. Add lines when margins and text strength are sufficient: Separators overlap (Principle 04): Do not place lines. Shadows and gradient lines: Decorate: 1px border line indicates the range of operation: Border does not reach 3:1: Use parts with frames (input, border-strong) Convey lines that are only for appearance as divisions: Increase divisions with assistive technology: Add decorative"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Draw a line between all closely related items",
+          "reason": "There are more lines and I don't know where the content changes.",
+          "instead": "Summarize in the margins"
+        },
+        {
+          "avoid": "Adding lines even though the margins and text strength are sufficient",
+          "reason": "Overlapping sections (Principle 04)",
+          "instead": "don't put a line"
+        },
+        {
+          "avoid": "shadows and gradient lines",
+          "reason": "become a decoration",
+          "instead": "1px border"
+        },
+        {
+          "avoid": "Indicate the range of operation with a line",
+          "reason": "border does not reach 3:1",
+          "instead": "Use parts with borders (input, border-strong)"
+        },
+        {
+          "avoid": "Convey lines that are only for appearance as delimiters",
+          "reason": "Assistive technology increases the number of boundaries",
+          "instead": "add decorative"
+        }
+      ]
     }
   ],
   "docs/web/components/combobox.md": [
@@ -780,7 +1524,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, search by typing directly into the input field and use the entered characters as the value: The character you are searching for cannot be distinguished from the selected value, and a value that does not exist is sent: The closed state is the same as Select, and the search is done in the menu. Use a Combobox for 5 choices: The search field just adds more operations: Use Select. Change the value as soon as you enter the character: The value changes unintentionally and you do not notice after closing: Change the value only when selected Indicate no result and retrieval failure in the same sentence: Not noticing failure and misunderstanding that there is no item: Indicating failure and retry with ComboboxStatus Automatically registering free input characters as new items: Increased duplication with shaky notation: Make new creation an explicit operation"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Search by typing directly into the input field and use the entered characters as the value",
+          "reason": "It is not possible to distinguish between the characters being searched and the selected value, and a non-existent value is sent.",
+          "instead": "The closed state is the same as Select, and the search is performed in the menu."
+        },
+        {
+          "avoid": "Use Combobox for 5 choices",
+          "reason": "The search field just adds more operations.",
+          "instead": "Use Select"
+        },
+        {
+          "avoid": "Change the value when entering characters",
+          "reason": "The value changes unintentionally and I don't notice it after closing",
+          "instead": "Change the value only when selected"
+        },
+        {
+          "avoid": "Indicate no result and retrieval failure in the same statement",
+          "reason": "Not noticing the failure and misunderstanding that the item is missing",
+          "instead": "ComboboxStatus indicates failure and retry"
+        },
+        {
+          "avoid": "Automatically register free input characters as new items",
+          "reason": "Increasing duplication of wording",
+          "instead": "Make new creation an explicit operation"
+        }
+      ]
     }
   ],
   "docs/web/components/multi-select.md": [
@@ -807,7 +1578,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reasons: Use Multi Select instead for 5 or so choices: More openings to see them all: Arrange Checkboxes Close the menu each time you select one: Must reopen each time you select multiple items: Leave it open so you can select Show only the number of selected items: Can't see what you've selected until you open it: Show names for up to 3 items Put a cancel button inside a column trigger: Nesting of buttons is invalid In HTML, it cannot be operated with the keyboard: Place it outside the trigger and overlap it Make the display name a value: The value changes when the name changes. Indistinguishable names: use stable IDs as values"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Use Multi Select for about 5 choices",
+          "reason": "More operations to open to see everything",
+          "instead": "Arrange checkboxes"
+        },
+        {
+          "avoid": "Close the menu each time you select one item",
+          "reason": "You need to reopen each time you select multiple items.",
+          "instead": "Allow selection while open"
+        },
+        {
+          "avoid": "Indicate the selected items only by the number of items",
+          "reason": "You can't check what you've selected unless you open it.",
+          "instead": "Display up to 3 names"
+        },
+        {
+          "avoid": "Put a release button in the column trigger",
+          "reason": "Nested button is invalid HTML and cannot be operated with keyboard.",
+          "instead": "Place the clear button outside the trigger and layer it visually."
+        },
+        {
+          "avoid": "Set display name to value",
+          "reason": "If the name changes, the value changes. cannot distinguish between the same name",
+          "instead": "Set the value to a stable ID"
+        }
+      ]
     }
   ],
   "docs/web/components/command.md": [
@@ -834,7 +1632,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Omit the Sidebar because there is a Command instead: People who don't know the name of the shortcut or function won't be able to reach the function: Leave the normal navigation Open with just the shortcut: People who don't know the shortcut won't be able to use it: Place a search button Execute immediately after selecting \"Delete\": Can't undo an operation selected by mistake: Check with Alert Dialog Suggest an operation that you don't have permission for and generate an error after selecting it: Make the user search for an operation that cannot be used and make it fail: Do not include it in the suggestions Change the height of the Dialog according to the search result: The search field moves up and down with each input: Fix the height"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Omit Sidebar because there is Command",
+          "reason": "People who don't know the shortcut or the name of the feature won't be able to access the feature.",
+          "instead": "Leave normal navigation"
+        },
+        {
+          "avoid": "Open with shortcut only",
+          "reason": "Cannot be used by people who do not know shortcuts",
+          "instead": "put a search button"
+        },
+        {
+          "avoid": "Execute immediately after selecting \"Delete\"",
+          "reason": "Unable to cancel operation selected by mistake",
+          "instead": "Check with Alert Dialog"
+        },
+        {
+          "avoid": "Suggests unauthorized operations and generates an error after selecting one",
+          "reason": "Make them search for operations that cannot be used and cause them to fail.",
+          "instead": "Do not include as a candidate"
+        },
+        {
+          "avoid": "Change Dialog height according to search results",
+          "reason": "The search field moves up and down each time you type.",
+          "instead": "fix height"
+        }
+      ]
     }
   ],
   "docs/web/components/calendar.md": [
@@ -861,7 +1686,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, show today as a fill: Can't distinguish it from the selected one: Today is a border, the selected one is filled Let people look for the date of birth with just the previous month button: Must be pressed dozens of times: Use dropdowns for year and month Put a list of public holidays in a component: Depends on the country, year, and product: Product passes in modifiers Sends the selected date with toISOString(): It becomes the previous day depending on the time zone: Set to \"YYYY-MM-DD\" with toDateString() Arrange 2 months on a narrow screen: The cell becomes small and difficult to press: Set only 1 month (Date Picker switches automatically)"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Indicate today by coloring",
+          "reason": "Cannot be distinguished from selected",
+          "instead": "Today is the border, while selected it is filled"
+        },
+        {
+          "avoid": "Let you search for your date of birth using just the previous month button",
+          "reason": "You have to press it dozens of times",
+          "instead": "Use year and month dropdowns"
+        },
+        {
+          "avoid": "Put a list of holidays in a component",
+          "reason": "Varies depending on country, year, and product",
+          "instead": "Products pass in modifiers"
+        },
+        {
+          "avoid": "Send the selected date using toISOString()",
+          "reason": "Depending on the time zone, it will be the previous day.",
+          "instead": "Format the selected date as YYYY-MM-DD using toDateString()."
+        },
+        {
+          "avoid": "Line up two months on a narrow screen",
+          "reason": "Cells are small and difficult to press",
+          "instead": "Only one month (Date Picker switches automatically)"
+        }
+      ]
     }
   ],
   "docs/web/components/date-picker.md": [
@@ -888,7 +1740,39 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Change 2026/02/30 to 2026/03/02 instead: A date that is not intended by the user is saved: Makes an error as a non-existent date Generates an error while inputting: Accusates you before completing the input: When the focus is removed, confirm with Enter and then validate If the end date is before, replace: Do not notice the input error: Make it an error and have it fixed Calendar Make the user enter only the preset period: You need to search for known dates one day at a time: Direct input is also accepted Place a preset in all Date Pickers: Options that are not used increase judgment: Place only on screens with frequently used periods Write the preset period as a fixed date: If the day changes, the period will be incorrect: Calculate from today"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Change 2026/02/30 to 2026/03/02",
+          "reason": "Dates saved that were not intended by the user",
+          "instead": "Error as non-existent date"
+        },
+        {
+          "avoid": "An error occurs during input",
+          "reason": "I get criticized before I can finish typing.",
+          "instead": "When out of focus, confirm with Enter and then validate"
+        },
+        {
+          "avoid": "If the end date is before, replace it.",
+          "reason": "Not noticing input errors",
+          "instead": "Please fix the error"
+        },
+        {
+          "avoid": "Input using only Calendar",
+          "reason": "You need to search for known dates one by one.",
+          "instead": "Also accepts direct input"
+        },
+        {
+          "avoid": "Put a preset in every Date Picker",
+          "reason": "Unused options increase decisions",
+          "instead": "Place it only on screens that you use often"
+        },
+        {
+          "avoid": "Write the preset period as a fixed date",
+          "reason": "If the day changes, the period will be incorrect",
+          "instead": "calculate from today"
+        }
+      ]
     }
   ],
   "docs/web/components/file-upload.md": [
@@ -915,7 +1799,39 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reasons: Import immediately after selecting CSV instead: Can't stop if you select the wrong file: Begin with the upload button after confirming Display \"Complete\" when the submission reaches 100%: Leave the screen while the server is processing, and don't notice that the import is not finished: Mark it as complete only after the process is finished Advance the progress rate over time: Contrary to the actual situation: Display as unknown Put an abort button on processes that cannot be aborted: It doesn't stop when you press it, and the status is unclear: Display it only for processes that can be canceled. Allow selection only by drag and drop: Cannot select by keyboard or touch operation: Place a selection button. It is considered safe because the extension has been confirmed: The extension can be changed: Verify the contents on the server."
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Immediately import CSV after selecting it",
+          "reason": "Can't stop even if you select the wrong file",
+          "instead": "Check it and start by clicking the upload button"
+        },
+        {
+          "avoid": "Display “Complete” when sending reaches 100%",
+          "reason": "Leaving the screen while the server is processing and not realizing that the import is not finished",
+          "instead": "Complete after processing"
+        },
+        {
+          "avoid": "Advance progress rate over time",
+          "reason": "different from the actual situation",
+          "instead": "Display as unknown"
+        },
+        {
+          "avoid": "Place a cancel button on processes that cannot be canceled",
+          "reason": "It doesn't stop even if I press it, and I don't know what's going on.",
+          "instead": "Send only to processes that can be canceled"
+        },
+        {
+          "avoid": "Just drag and drop to select",
+          "reason": "Cannot be selected using keyboard or touch operation",
+          "instead": "put a selection button"
+        },
+        {
+          "avoid": "It is considered safe because the extension has been verified.",
+          "reason": "Extension can be changed",
+          "instead": "Validate content on server"
+        }
+      ]
     }
   ],
   "docs/web/components/empty.md": [
@@ -942,7 +1858,34 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reasons: Instead Show retrieval failures as \"no data\": Not noticing the failure and misinterpreting it as missing data: Showing the cause and retry Putting a meaningless operation on a normal empty state: Makes you think you have to do something: Don't put an action Decorating the empty state with large illustrations: Doesn't help with understanding and decision making and spoils the quietness of the screen: Makes it a simple icon Surrounding the empty state with a frame or a card with a shadow: It looks like it has the same weight as the surrounding content, and there are more breaks: Show it with white space and text hierarchy Add an explanation that has the same meaning as the title: Make people read the same thing twice: Omit the explanation"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Display acquisition failure as \"No data\"",
+          "reason": "Not noticing failures and misunderstanding that there is no data",
+          "instead": "Indicate cause and retry"
+        },
+        {
+          "avoid": "Putting meaningless operations into a normal, empty state",
+          "reason": "mislead someone into thinking something has to be done",
+          "instead": "do not operate"
+        },
+        {
+          "avoid": "Decorate your empty state with large illustrations",
+          "reason": "Doesn't help with understanding and judgment and ruins screen tranquility",
+          "instead": "make a simple icon"
+        },
+        {
+          "avoid": "Surround the empty state with a card with a frame or shadow",
+          "reason": "It looks like it has the same weight as the surrounding content, and there are more divisions.",
+          "instead": "Indicate by the hierarchy of margins and characters"
+        },
+        {
+          "avoid": "Add an explanation that has the same meaning as the title",
+          "reason": "make them read the same thing twice",
+          "instead": "omit explanation"
+        }
+      ]
     }
   ],
   "docs/web/components/table.md": [
@@ -969,7 +1912,49 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Automatically switch variants by count instead: The appearance changes each time you filter or page through, making it look like a different list: Specified by the product on each screen Draw a grid of lines on a regular list: There will be more lines, and the lines will stand out more than the values: Horizontal lines or alternating background colors Surround the entire table with Cards: Separation methods will overlap, making the screen heavy: Separate with margins and headings. bordered Only when necessary Represent missing fields with blanks or 0: Indistinguishable from 0: TableNoValue Align amounts to the left, do not align the width of digits: Difficult to compare digits: align=\"right\" Put text in the state color in cells: Insufficient contrast on the selected surface. Communicate through color alone: ​​Color marks and text Make text smaller to increase density: Make it harder to read: Reduce margins with density=\"compact\""
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Automatically switch variant based on number of cases",
+          "reason": "The appearance changes each time you filter or turn pages, making it look like a different list.",
+          "instead": "Specified by the product for each screen"
+        },
+        {
+          "avoid": "Draw grid lines on regular list",
+          "reason": "There are more lines, and the lines are more noticeable than the values.",
+          "instead": "horizontal lines or alternating background colors"
+        },
+        {
+          "avoid": "Surround the entire table with Cards",
+          "reason": "Separation methods overlap, making the screen heavy",
+          "instead": "Separate with margins and headings. bordered only when necessary"
+        },
+        {
+          "avoid": "Represent missing fields with blanks or 0s",
+          "reason": "indistinguishable from 0",
+          "instead": "TableNoValue"
+        },
+        {
+          "avoid": "Aligning the amount to the left or not aligning the width of the digits",
+          "reason": "Difficult to compare digits",
+          "instead": "align=\"right\""
+        },
+        {
+          "avoid": "Use state-colored text alone in a cell.",
+          "reason": "Contrast can be insufficient on a selected row, and color alone does not convey state.",
+          "instead": "colored marks and letters"
+        },
+        {
+          "avoid": "Make text smaller to increase density",
+          "reason": "becomes difficult to read",
+          "instead": "Reduce margins with density=\"compact\""
+        },
+        {
+          "avoid": "omit long characters without reason",
+          "reason": "Unable to see the content necessary for judgment",
+          "instead": "Fold back. If omitted, make it possible to check the complete contents"
+        }
+      ]
     }
   ],
   "docs/web/components/data-table.md": [
@@ -996,7 +1981,69 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Switch all functions with one component's props: It is easy to display even unused operations on the screen, and it is difficult to change them: Combine parts Always display all operations: Operations that are not necessary on the screen burden judgment: Place only necessary parts on the screen Manage selection by array position: Different rows are selected when sorting or moving pages: Use ID with getRowId Select all on the page treats all data that matches the search conditions as if it were selected: A batch operation is performed on unintended rows: Separately displays \"Select all that matches the search conditions\" Assume that unloaded rows are selected by ID on the server side: The selected range does not match the actual data: The status is \"Selecting all data\" Insert a new bulk operation bar above the table: The table position moves each time you select: Place it in the same position as the count row Display 0 items when retrieval fails: Misunderstood when there is no data: status=\"error\" and retry"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Toggle all functionality with props in one component",
+          "reason": "Even unused operations are easily displayed on the screen and difficult to change.",
+          "instead": "combine parts"
+        },
+        {
+          "avoid": "Always show all operations",
+          "reason": "Unnecessary operations on the screen add to the burden of judgment",
+          "instead": "Place only the necessary parts on the screen"
+        },
+        {
+          "avoid": "Manage selection by array position",
+          "reason": "Different rows are selected when sorting or moving pages",
+          "instead": "Use ID with getRowId"
+        },
+        {
+          "avoid": "When selecting all on a page, treat all data that matches the search conditions as if they were selected.",
+          "reason": "Bulk operations are performed on unintended rows",
+          "instead": "Separately shows \"Select all items matching search conditions\""
+        },
+        {
+          "avoid": "On the server side, select the unread row by ID.",
+          "reason": "The selected range does not match the actual data",
+          "instead": "Represent selection as an explicit “selecting all data” state."
+        },
+        {
+          "avoid": "Insert a new batch operation bar above the table",
+          "reason": "The position of the table moves each time you make a selection.",
+          "instead": "Place it in the same position as the count row"
+        },
+        {
+          "avoid": "Display 0 items when acquisition fails",
+          "reason": "Misunderstood due to lack of data",
+          "instead": "status=\"error\" and retry"
+        },
+        {
+          "avoid": "Show no search results and unregistered data the same way",
+          "reason": "The next operation is different.",
+          "instead": "Separate noResults and empty"
+        },
+        {
+          "avoid": "Search while converting IME",
+          "reason": "The search is performed using the characters before conversion, and the results change over and over again.",
+          "instead": "DataTableSearch"
+        },
+        {
+          "avoid": "Also opens details when button in row is pressed",
+          "reason": "Unintended operation occurs",
+          "instead": "Leave it to the judgment of clicking a row in the DataTable"
+        },
+        {
+          "avoid": "Reorder columns and change width by dragging",
+          "reason": "Cannot be operated using keyboard or touch",
+          "instead": "buttons and arrow keys"
+        },
+        {
+          "avoid": "Make infinite scrolling standard for task list",
+          "reason": "I don't know the current position and total amount.",
+          "instead": "Pagination"
+        }
+      ]
     }
   ],
   "docs/web/components/pagination.md": [
@@ -1023,7 +2070,44 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead, make infinite scrolling the norm for task lists: You don't know the current position and total amount. Unable to return to a specific line: Pagination Estimating and displaying the total number of records or pages that have not been retrieved: Making a judgment based on a value different from the actual number: Do not display the total number of records. CursorPagination Change the length of the row according to the number of pages: The position of the button moves and you press it incorrectly: getPaginationItems Return to the first page when changing the number of displayed items: You need to search for the line you were looking at again: Go to the page that contains the first item Display \"1–0 / 0 items\" when there are 0 items: It becomes a meaningless range: \"0 items\" Show the current page only by color: Not communicated to assistive technology: aria-current=\"page\" Make the button 32px: Difficult to press with finger: 40px, 48px with finger operation"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Make infinite scrolling standard for task list",
+          "reason": "The current location and total amount are unknown. Can't go back to a specific line",
+          "instead": "Pagination"
+        },
+        {
+          "avoid": "Estimating and displaying the total number of unobtained items and pages",
+          "reason": "make a judgment based on a value different from the actual value",
+          "instead": "Do not display the total number of items. CursorPagination"
+        },
+        {
+          "avoid": "Change the length of the row according to the number of pages",
+          "reason": "The button moves and you press it incorrectly",
+          "instead": "getPaginationItems"
+        },
+        {
+          "avoid": "Return to the first page when changing the number of displayed items",
+          "reason": "I need to find the line I was looking at again.",
+          "instead": "Move to the page containing the first item"
+        },
+        {
+          "avoid": "Display “1–0 / 0 items” when there are 0 items",
+          "reason": "become meaningless",
+          "instead": "\"0 items\""
+        },
+        {
+          "avoid": "Show current page in color only",
+          "reason": "Not communicated to assistive technology",
+          "instead": "aria-current=\"page\""
+        },
+        {
+          "avoid": "Make the button 32px",
+          "reason": "Difficult to press with fingers",
+          "instead": "40px, 48px with finger operation"
+        }
+      ]
     }
   ],
   "docs/web/components/chart.md": [
@@ -1040,7 +2124,7 @@
     {
       "title": "Variant rules",
       "sourceHeading": "4. Variants",
-      "text": "One series: 1 color (var(--chart-1)) Emphasize a specific item: Use a color such as var(--primary) for the item to be emphasized, and use a neutral color for the rest (such as var(--border-strong)) Multiple series, composition ratio: Use each series in order starting from chart-1. For up to 3 series, use a combination that can be distinguished by color alone.For 4 or more series: Add chart-4 and chart-5, and always use line types, markers, direct labels, and numerical tables.Formal values ​​are in \"Graph color\" in tokens.md. chart-1 #2563eb, chart-2 #134e4a, chart-3 #d0620c, chart-4 #4c1d95, chart-5 #be185d. All five colors have a ratio of 3:1 or higher to background, card, muted, and popover (Tooltip side). Do not write in the colors of the graph. Chart-1 to chart-3 can also be distinguished from the simulation of type 1, type 2, and type 3 color vision and gray scale. You can visually check it using \"Check in grayscale\" in the preview. If the product overrides --chart-, check the contrast with the background and distinction of series in scripts/tokens/check-contrast.mjs (tokens.md). An example of using brand colors in chart-1 can be found in the preview."
+      "text": "Use var(--chart-1) for a single series. To emphasize one item, give it a color such as var(--primary) and use a neutral color for the others. For multiple series or parts of a whole, assign chart-1 onward in series order. The initial chart-1 to chart-3 palette remains distinguishable in type 1, 2, and 3 color-vision simulations and grayscale. Do not distinguish series by color alone: combine a legend, value text, and line styles or indicators. For four or more series, add chart-4 and chart-5 and also use line styles, markers, direct labels, and a numerical table. The token values are in tokens.md under Graph colors; all five chart colors meet at least 3:1 contrast against background, card, muted, and popover. Do not use chart colors for text. If a product overrides --chart-* tokens, run scripts/tokens/check-contrast.mjs to check contrast and series distinction. Set each series color in ChartConfig and reference it with var(--color-<key>); keep ChartLegendContent in ChartConfig order and match the Tooltip indicator to the series color and legend shape. Use semantic status colors only when the value represents that status. Avoid decorative gradients, 3D effects, and a different color for every bar."
     },
     {
       "title": "Behavior and accessibility",
@@ -1050,7 +2134,54 @@
     {
       "title": "Design guidelines",
       "sourceHeading": "6. Anti-patterns",
-      "text": "Avoid: Reason: Instead Start the value axis of the bars at a non-zero value: Differences appear larger than they actually are: Include 0s Draw missing values with 0s and connect them with lines: Make unmeasured values look like actual measurements: Break lines and indicate \"no data\" Continue actual and forecast on the same line: Misunderstand forecasts as firm values: Distinguish with dashed lines and legends Make all bars a different color: The colors seem to have meaning and the differences you want to compare are not noticeable: 1 color. Change colors only for highlighted items Distinguish series by color alone: ​​Cannot be understood by people who have difficulty distinguishing colors: Legends, value text, line types Decorative gradations, 3D, shadows: Obstruct reading of values: Flat fill Numerical values ​​that are not composition ratios or negative values ​​can be used as a Donut Chart: Cannot be read as a percentage of the whole: Bar Chart"
+      "text": "Use the alternatives below when the listed practice would cause the stated problem.",
+      "rows": [
+        {
+          "avoid": "Start the bar value axis from a value other than 0",
+          "reason": "the difference appears larger than it actually is",
+          "instead": "include 0"
+        },
+        {
+          "avoid": "Plot missing data as zero or connect the line across the gap.",
+          "reason": "Make unmeasured values look like actual measurements",
+          "instead": "Break the line and indicate \"no data\""
+        },
+        {
+          "avoid": "Keep actual and forecast on the same line",
+          "reason": "Mistaking predictions for fixed values",
+          "instead": "Distinguish with dashed lines and legends"
+        },
+        {
+          "avoid": "make all bars a different color",
+          "reason": "The colors seem to have meaning, and the differences you want to compare are not noticeable.",
+          "instead": "1 color. Change the color of only the highlighted items"
+        },
+        {
+          "avoid": "Distinguish series by color only",
+          "reason": "Cannot be understood by people who have difficulty distinguishing colors",
+          "instead": "Combine a legend, value text, and line styles or indicators."
+        },
+        {
+          "avoid": "Decorative gradients, 3D, shadows",
+          "reason": "Prevent reading of value",
+          "instead": "Use flat fills."
+        },
+        {
+          "avoid": "Turn numbers that are not composition ratios or negative values into a Donut Chart",
+          "reason": "Cannot be read as a percentage of the whole",
+          "instead": "Bar Chart"
+        },
+        {
+          "avoid": "Put numbers only in Tooltip",
+          "reason": "People who can't hover can't see the numbers.",
+          "instead": "Heading, Description, ChartDataTable"
+        },
+        {
+          "avoid": "Surround the graph with a Card and add a shadow",
+          "reason": "The means of separation overlap",
+          "instead": "Separate with margins and headings"
+        }
+      ]
     }
   ],
   "docs/web/patterns/app-shell.md": [
@@ -1788,7 +2919,10 @@
     {
       "title": "States and decisions",
       "sourceHeading": "状態",
-      "text": "Show a skeleton per region after 200ms while keeping the heading visible. During refresh, retain the prior result and state which conditions produced it. A failed region shows its own error; retry only network or service failures that may recover. Distinguish missing data from zero, explain comparisons that are not comparable, and avoid loading trend/details when a breakdown selection and overall filters do not overlap. If the user lacks details permission, keep aggregate values but replace the details region with a permission message and omit detail links; if the page permission is absent, show Access State."
+      "text": "Show a skeleton per region after 200ms while keeping the heading visible. During refresh, retain the prior result and state which conditions produced it. A failed region shows its own error; retry only network or service failures that may recover. Distinguish missing data from zero, explain comparisons that are not comparable, and avoid loading trend/details when a breakdown selection and overall filters do not overlap. If the user lacks details permission, keep aggregate values but replace the details region with a permission message and omit detail links; if the page permission is absent, show Access State.",
+      "searchTerms": [
+        "aggregate values"
+      ]
     },
     {
       "title": "Responsive and integration",

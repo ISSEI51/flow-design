@@ -30,7 +30,13 @@ function sourceLead(markdown: string): string[] {
     .filter((line) => line.length > 20).slice(0, 3)
 }
 
-type GuideSection = { title: string; sourceHeading: string; text: string; example?: string }
+type GuideSection = { title: string; sourceHeading: string; text: string; example?: string; rows?: { avoid: string; reason: string; instead: string }[] }
+
+function CodeExample({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false)
+  const parts = code.split(/("(?:[^"\\]|\\.)*"|\b(?:import|from|type|export|function|return|const|boolean)\b|<\/?[A-Z][A-Za-z]*)/g)
+  return <div className="docs-code"><pre><code>{parts.map((part, index) => <span key={index} className={/^"/.test(part) ? "docs-code-string" : /^(?:import|from|type|export|function|return|const|boolean)$/.test(part) ? "docs-code-keyword" : /^<\/?[A-Z]/.test(part) ? "docs-code-tag" : undefined}>{part}</span>)}</code></pre><button type="button" onClick={() => { navigator.clipboard.writeText(code).then(() => setCopied(true)).catch(() => setCopied(false)) }}>{copied ? "Copied" : "Copy code"}</button></div>
+}
 
 function SourceSections({ page, locale }: { page: SitePage; locale: Locale }) {
   const source = page.source
@@ -60,12 +66,12 @@ function SourceSections({ page, locale }: { page: SitePage; locale: Locale }) {
     <p>{locale === "ja" ? "確定済みの設計資料には、利用条件、構造、状態、API と検品の詳細があります。" : "The following guidance follows the established source specification. Open the source for its complete tables and validation details."}</p>
     {locale === "ja" && lead.length > 0 && <div className="docs-source-lead">{lead.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>}
     {locale === "ja" && headings.length > 0 && <div className="docs-topics"><h3>主な見出し</h3><ul>{headings.map((heading, index) => <li key={`${heading}-${index}`}>{heading}</li>)}</ul></div>}
-    {locale === "en" && <div className="docs-guide">{guide?.map((section) => <section key={section.title}><h3>{section.title}</h3><p>{section.text}</p>{section.example && <pre><code>{section.example}</code></pre>}</section>)}</div>}
+    {locale === "en" && <div className="docs-guide">{guide?.map((section) => <section key={section.title}><h3>{section.title}</h3><p>{section.text}</p>{section.rows && <div className="docs-props docs-guidelines"><table><thead><tr><th scope="col">Avoid</th><th scope="col">Why</th><th scope="col">Use instead</th></tr></thead><tbody>{section.rows.map((row, index) => <tr key={index}><th scope="row">{row.avoid}</th><td>{row.reason}</td><td>{row.instead}</td></tr>)}</tbody></table></div>}{section.example && <CodeExample code={section.example}/>}</section>)}</div>}
     <a href={`${repo}${source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "確定済みの資料を読む ↗" : "Read the source specification (Japanese) ↗"}</a>
   </section>
 }
 
-type ApiRecord = { files: string[]; symbols: { name: string; kind: string; file: string }[]; props: { name: string; signature: string; file: string }[] }
+type ApiRecord = { files: string[]; symbols: { name: string; kind: string; file: string }[]; props: { name: string; signature: string; file: string }[]; defaults: { symbol: string; name: string; expression: string; file: string }[] }
 function ApiSources({ page, locale }: { page: SitePage; locale: Locale }) {
   const [api, setApi] = useState<ApiRecord | null>(null)
   useEffect(() => {
@@ -80,6 +86,7 @@ function ApiSources({ page, locale }: { page: SitePage; locale: Locale }) {
   return <div className="docs-api-sources"><h3>{locale === "ja" ? "実装ファイル" : "Implementation files"}</h3><ul>{api.files.map((file) => <li key={file}><a href={`${repo}${file}`} target="_blank" rel="noreferrer"><code>{file}</code> ↗</a></li>)}</ul>
     {api.symbols.length > 0 && <><h3>{locale === "ja" ? "公開シンボル" : "Exported symbols"}</h3><ul className="docs-symbols">{api.symbols.map((symbol) => <li key={`${symbol.file}:${symbol.name}`}><code>{symbol.name}</code></li>)}</ul></>}
     {api.props.length > 0 && <><h3>{locale === "ja" ? "ソースで宣言された Props" : "Props declared in source"}</h3><p>{locale === "ja" ? "継承した Props と union の条件は実装ファイルの型定義で確認してください。" : "Check the complete source type for inherited props and union alternatives."}</p><div className="docs-props"><table><thead><tr><th scope="col">Prop</th><th scope="col">{locale === "ja" ? "宣言" : "Declaration"}</th></tr></thead><tbody>{api.props.map((prop, index) => <tr key={`${prop.file}:${prop.name}:${index}`}><th scope="row"><code>{prop.name}</code></th><td><code>{prop.signature}</code></td></tr>)}</tbody></table></div></>}
+    {api.defaults.length > 0 && <><h3>{locale === "ja" ? "公開関数で宣言された既定値" : "Defaults declared by exported functions"}</h3><div className="docs-props"><table><thead><tr><th scope="col">{locale === "ja" ? "関数" : "Function"}</th><th scope="col">Prop</th><th scope="col">{locale === "ja" ? "既定値" : "Default"}</th></tr></thead><tbody>{api.defaults.map((entry, index) => <tr key={`${entry.file}:${entry.symbol}:${entry.name}:${index}`}><th scope="row"><code>{entry.symbol}</code></th><td><code>{entry.name}</code></td><td><code>{entry.expression}</code></td></tr>)}</tbody></table></div></>}
   </div>
 }
 
@@ -123,6 +130,22 @@ function Preview({ page, locale, theme }: { page: SitePage; locale: Locale; them
 function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; theme: ThemePreference }) {
   const copy = page[locale]
   const related = pages.filter((candidate) => candidate.docs?.layer === page.docs?.layer && candidate.docs?.group === page.docs?.group && candidate.id !== page.id).slice(0, 5)
+  const [references, setReferences] = useState<SitePage[]>([])
+  useEffect(() => {
+    const load = sourceModules[`../../${page.source}`]
+    let active = true
+    setReferences([])
+    if (load) load().then((value) => {
+      const markdown = String(value)
+      const found = pages.filter((candidate) => {
+        if (!candidate.docs || candidate.id === page.id || candidate.docs.layer === page.docs?.layer) return false
+        const name = candidate.en.heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        return new RegExp(`(^|[^A-Za-z0-9])${name}(?=$|[^A-Za-z0-9])`).test(markdown)
+      })
+      if (active) setReferences(found)
+    }).catch(() => { if (active) setReferences([]) })
+    return () => { active = false }
+  }, [page.id, page.source])
   return <article className="docs-detail">
     <nav className="docs-breadcrumb" aria-label={locale === "ja" ? "パンくずリスト" : "Breadcrumb"}><a href={pageUrl(locale, "docs")}>Docs</a><span aria-hidden="true">/</span><a href={`${pageUrl(locale, "docs")}#${page.docs?.layer}s`}>{groupName[page.docs!.layer]}</a><span aria-hidden="true">/</span><span>{page.docs?.group}</span><span aria-hidden="true">/</span><span aria-current="page">{copy.heading}</span></nav>
     <header className="docs-heading"><p className="section-index">{page.docs?.group}</p><h1>{copy.heading}</h1><p>{copy.body}</p></header>
@@ -132,7 +155,7 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
       <Installation page={page} locale={locale}/>
       <SourceSections page={page} locale={locale}/>
       <section className="docs-section" aria-labelledby="docs-api"><h2 id="docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</h2><p>{page.docs?.layer === "page" ? (locale === "ja" ? "Page は型付きのデータ、コールバック、状態を受け取ります。認証、API、ルーターは製品側の責務です。" : "Pages receive typed data, callbacks, and state. Authentication, APIs, and routing belong to the product.") : (locale === "ja" ? "公開 props と型は Registry のソースで確認してください。" : "Use the Registry source as the authority for public props and types.")}</p><ApiSources page={page} locale={locale}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "API と利用条件の資料 ↗" : "API and usage specification (Japanese) ↗"}</a></section>
-      <section className="docs-section" aria-labelledby="docs-related"><h2 id="docs-related">Related</h2><ul className="docs-related">{related.map((candidate) => <li key={candidate.id}><a href={pageUrl(locale, candidate.id)}>{candidate[locale].heading} <span aria-hidden="true">↗</span></a></li>)}</ul></section>
+      <section className="docs-section" aria-labelledby="docs-related"><h2 id="docs-related">Related</h2>{references.length > 0 && <><h3>{locale === "ja" ? "資料で参照する部品と構成" : "Components and patterns referenced by the source"}</h3><ul className="docs-related">{references.map((candidate) => <li key={candidate.id}><a href={pageUrl(locale, candidate.id)}>{candidate[locale].heading} <span aria-hidden="true">↗</span></a></li>)}</ul></>}<h3>{locale === "ja" ? "同じ分類" : "In the same group"}</h3><ul className="docs-related">{related.map((candidate) => <li key={candidate.id}><a href={pageUrl(locale, candidate.id)}>{candidate[locale].heading} <span aria-hidden="true">↗</span></a></li>)}</ul></section>
     </div><aside className="docs-aside"><p>{locale === "ja" ? "このページ" : "On this page"}</p><a href="#docs-overview">{locale === "ja" ? "利用判断" : "When to use"}</a>{page.docs?.previewId && <a href="#docs-preview">Preview</a>}<a href="#docs-installation">Installation</a><a href="#docs-specification">{locale === "ja" ? "設計仕様" : "Specification"}</a><a href="#docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</a><a href="#docs-related">Related</a></aside></div>
   </article>
 }
