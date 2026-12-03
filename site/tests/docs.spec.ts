@@ -1,8 +1,31 @@
 import { expect, test } from "@playwright/test"
-import { mkdir } from "node:fs/promises"
+import { mkdir, readFile, readdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
+import { resolve } from "node:path"
 
 const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
+const root = fileURLToPath(new URL("../../", import.meta.url))
+
+test("Docs inventory and preview keys match established source catalogs", async () => {
+  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { source: string; docs?: { layer: string; previewId: string } }[]
+  const read = (path: string) => readFile(resolve(root, path), "utf8")
+  const components = [...(await read("docs/web/components/README.md")).matchAll(/^\| [^|]+ \| \[([\w-]+)\.md\]/gm)].map((match) => `docs/web/components/${match[1]}.md`)
+  const patternTable = (await read("docs/web/patterns/integration-review.md")).split("### Patterns（27 種類）", 2)[1].split("## 3.", 1)[0]
+  const patterns = [...patternTable.matchAll(/^\|(?: [^|]+|) \| ([^|]+) \| `/gm)].map((match) => match[1].trim().toLowerCase().replaceAll(" & ", "-and-").replaceAll(" ", "-")).filter((slug) => !slug.startsWith("（")).map((slug) => `docs/web/patterns/${slug}.md`)
+  const pageTable = (await read("docs/web/pages/overview.md")).split("## 初期の 20 種類", 2)[1].split("## 進め方", 1)[0]
+  const referencePages = [...pageTable.matchAll(/^\|(?: [^|]+|) \| [^|]+ \| `[^`]+` \| `[^`]+\/([\w-]+)\.tsx`/gm)].map((match) => `docs/web/pages/${match[1]}.md`)
+  for (const [layer, source] of [["component", components], ["pattern", patterns], ["page", referencePages]] as const) {
+    expect(pages.filter((page) => page.docs?.layer === layer).map((page) => page.source).sort()).toEqual(source.sort())
+  }
+  const previewIds = new Set([...(await read("preview/src/catalog.ts")).matchAll(/\bid: "([^"]+)"/g)].map((match) => match[1]))
+  const catalogDir = resolve(root, "preview/src/reference/pages")
+  for (const group of await readdir(catalogDir, { withFileTypes: true })) {
+    if (!group.isDirectory()) continue
+    const catalog = await readFile(resolve(catalogDir, group.name, "catalog.ts"), "utf8").catch(() => "")
+    for (const match of catalog.matchAll(/\bid: "([^"]+)"/g)) previewIds.add(match[1])
+  }
+  for (const page of pages.filter((candidate) => candidate.docs)) expect(previewIds.has(page.docs!.previewId), page.source).toBe(true)
+})
 
 test("Docs index exposes every established item and localized routes", async ({ page, request }) => {
   await page.goto("en/docs/")
@@ -46,6 +69,10 @@ test("Docs layouts at desktop and narrow mobile widths", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Installation" })).toBeVisible()
   await page.screenshot({ path: `${screenshotDir}/docs-button-en-mobile.png`, fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole("button", { name: "Theme: system" }).click()
+  await page.getByRole("button", { name: "Theme: light" }).click()
+  await expect(page.locator("html")).toHaveClass(/dark/)
+  await page.screenshot({ path: `${screenshotDir}/docs-button-en-dark-mobile.png`, fullPage: true })
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto("ja/docs/")
   await expect(page.locator("#components li")).toHaveCount(39)
