@@ -182,7 +182,7 @@ test("Docs layouts at desktop and narrow mobile widths", async ({ page }) => {
   await expect(page.locator("#components li")).toHaveCount(39)
   await page.screenshot({ path: `${screenshotDir}/docs-index-en-desktop.png`, fullPage: true })
   await page.goto("ja/docs/pages/data-list/")
-  await expect(page.getByRole("heading", { name: "Installation" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "導入" })).toBeVisible()
   await page.screenshot({ path: `${screenshotDir}/docs-data-list-ja-desktop.png`, fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("en/docs/components/button/")
