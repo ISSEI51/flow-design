@@ -46,6 +46,20 @@ function ControlLabel({ id, children }: { id: string; children: React.ReactNode 
 }
 
 const CUSTOM = "custom"
+const englishPeriods: Record<RelativePeriodId, string> = {
+  today: "Today", yesterday: "Yesterday", "this-week": "This week", "last-week": "Last week",
+  "this-month": "This month", "last-month": "Last month", "last-7-days": "Last 7 days",
+  "last-30-days": "Last 30 days", "last-90-days": "Last 90 days", "last-12-months": "Last 12 months",
+  "this-quarter": "This quarter", "last-quarter": "Last quarter", "this-year": "This year",
+  "this-fiscal-year": "This fiscal year", "last-fiscal-year": "Last fiscal year",
+}
+const englishComparisons: Record<ComparisonMode, string> = {
+  none: "No comparison", "previous-period": "Previous period", "previous-month": "Previous month",
+  "previous-quarter": "Previous quarter", "previous-year": "Same period last year", custom: "Custom range",
+}
+const englishGranularities: Record<Granularity, string> = {
+  hour: "Hourly", day: "Daily", week: "Weekly", month: "Monthly", quarter: "Quarterly", year: "Yearly",
+}
 
 function AnalysisPeriodFilter({
   value,
@@ -54,7 +68,7 @@ function AnalysisPeriodFilter({
   resolved,
   context,
   allowCustom = true,
-  label = "期間",
+  label,
   min,
   max,
   className,
@@ -77,6 +91,8 @@ function AnalysisPeriodFilter({
   className?: string
   locale?: string
 }) {
+  const en = locale.startsWith("en")
+  label ??= en ? "Period" : "期間"
   const id = React.useId()
   const appliedRange = resolved.status === "ready" ? resolved.range : null
   const [editing, setEditing] = React.useState(value.kind === "absolute")
@@ -92,16 +108,16 @@ function AnalysisPeriodFilter({
   }
   const selectValue = editing ? CUSTOM : value.kind === "absolute" ? CUSTOM : value.id
   const items = [
-    ...presets.map((p) => ({ value: p, label: relativePeriods[p].label })),
-    ...(allowCustom ? [{ value: CUSTOM, label: "期間を指定" }] : []),
+    ...presets.map((p) => ({ value: p, label: en ? englishPeriods[p] : relativePeriods[p].label })),
+    ...(allowCustom ? [{ value: CUSTOM, label: en ? "Custom range" : "期間を指定" }] : []),
   ]
   const draftComplete = isValidDate(draft.from) && isValidDate(draft.to) && !isBeforeDate(draft.to!, draft.from!)
   const hasError = Boolean(errors.from || errors.to || errors.range)
   const draftApplied =
     draftComplete && appliedRange && toDateString(draft.from!) === toDateString(appliedRange.from) && toDateString(draft.to!) === toDateString(appliedRange.to)
   const messages = [
-    errors.from && `開始日：${dateErrorMessage(errors.from, { min, max: max ?? context.today, locale })}`,
-    errors.to && `終了日：${dateErrorMessage(errors.to, { min, max: max ?? context.today, locale })}`,
+    errors.from && `${en ? "Start date" : "開始日"}：${dateErrorMessage(errors.from, { min, max: max ?? context.today, locale })}`,
+    errors.to && `${en ? "End date" : "終了日"}：${dateErrorMessage(errors.to, { min, max: max ?? context.today, locale })}`,
     errors.range && dateErrorMessage(errors.range),
   ].filter(Boolean) as string[]
   const pending = editing && !draftApplied
@@ -151,18 +167,18 @@ function AnalysisPeriodFilter({
                 min={min}
                 max={max ?? context.today}
                 calendarProps={{ weekStartsOn: context.weekStartsOn ?? 1 }}
-                labels={{ start: "開始日", end: "終了日" }}
+                labels={{ start: en ? "Start date" : "開始日", end: en ? "End date" : "終了日" }}
                 aria-describedby={messages.length ? `${id}-errors` : undefined}
                 onErrorChange={setErrors}
                 onValueChange={setDraft}
               />
             </div>
             <Button size="sm" variant="secondary" className="h-control" disabled={!pending || !draftComplete || hasError} onClick={apply} data-slot="analysis-period-apply">
-              この期間で集計
+              {en ? "Apply range" : "この期間で集計"}
             </Button>
             {pending && appliedRange && (
               <Button size="sm" variant="ghost" className="h-control" onClick={() => setDraft({ ...appliedRange })}>
-                元に戻す
+                {en ? "Restore" : "元に戻す"}
               </Button>
             )}
           </div>
@@ -174,11 +190,11 @@ function AnalysisPeriodFilter({
         </p>
       )}
       <p data-slot="analysis-period-applied" className="text-caption text-muted-foreground tabular-nums">
-        {pending ? "適用中の期間：" : ""}
+        {pending ? (en ? "Applied range: " : "適用中の期間：") : ""}
         {appliedRange ? describeRange(appliedRange, locale) : "—"}
-        {resolved.status === "ready" && resolved.inProgress && "（途中の期間）"}
+        {resolved.status === "ready" && resolved.inProgress && (en ? " (in progress)" : "（途中の期間）")}
         {resolved.status === "ready" && resolved.truncated && resolved.requestedTo && `（${describeRange({ from: resolved.requestedTo, to: resolved.requestedTo }, locale)}までの指定のうち、今日まで）`}
-        {pending && " ・ 入力した期間は、まだ適用していません"}
+        {pending && (en ? " · The entered range has not been applied" : " ・ 入力した期間は、まだ適用していません")}
       </p>
     </div>
   )
@@ -195,7 +211,7 @@ function ComparisonSelect({
   context,
   customRange,
   onCustomRangeChange,
-  label = "比較",
+  label,
   min,
   className,
   locale = "ja-JP",
@@ -222,13 +238,15 @@ function ComparisonSelect({
   className?: string
   locale?: string
 }) {
+  const en = locale.startsWith("en")
+  label ??= en ? "Compare with" : "比較"
   const id = React.useId()
   const disabled = new Set(disabledOptions)
   // 分析の対象と重なる比較期間は、同じ日を両方で数えるため選べない（3 か月の期間の前月など）。
   if (period?.status === "ready") {
     for (const m of options) if (m !== "custom" && m !== "none" && comparisonRange({ period, mode: m, basis: basis ?? undefined, context }).status === "invalid") disabled.add(m)
   }
-  const items = options.map((o) => ({ value: o, label: comparisonLabels[o] }))
+  const items = options.map((o) => ({ value: o, label: en ? englishComparisons[o] : comparisonLabels[o] }))
   const initialDraft = (): DateRange => ({ from: fromDateString(customRange?.from), to: fromDateString(customRange?.to) })
   const [draft, setDraft] = React.useState<DateRange>(initialDraft)
   const [errors, setErrors] = React.useState<DateRangeErrors>({ from: null, to: null, range: null })
@@ -258,7 +276,7 @@ function ComparisonSelect({
               locale={locale}
               min={min}
               max={max}
-              labels={{ start: "比較の開始日", end: "比較の終了日" }}
+              labels={{ start: en ? "Comparison start" : "比較の開始日", end: en ? "Comparison end" : "比較の終了日" }}
               onErrorChange={setErrors}
               onValueChange={setDraft}
             />
@@ -270,7 +288,7 @@ function ComparisonSelect({
             disabled={!draftComplete || draftApplied || Boolean(errors.from || errors.to || errors.range)}
             onClick={() => onCustomRangeChange({ from: toDateString(draft.from!), to: toDateString(draft.to!) })}
           >
-            この期間と比較
+            {en ? "Compare range" : "この期間と比較"}
           </Button>
         </div>
       )}
@@ -279,7 +297,7 @@ function ComparisonSelect({
           <>
             {describeRange(comparison.range, locale)}
             {/* 期間を指定した比較は、比較の方式でそろえた期間ではないため、方式の名前を示さない（長さが異なる場合は理由を示す） */}
-            {comparison.mode !== "custom" && comparison.basis !== "calendar" && `（${comparisonBasisLabels[comparison.basis]}）`}
+            {comparison.mode !== "custom" && comparison.basis !== "calendar" && (en ? ` (${comparison.basis})` : `（${comparisonBasisLabels[comparison.basis]}）`)}
             {!comparison.fair && comparison.reason && <span className="block text-foreground" data-slot="comparison-unfair">{comparison.reason}</span>}
             {comparison.note && <span className="block">{comparison.note}</span>}
           </>
@@ -300,7 +318,7 @@ function ComparisonSelect({
             }
           </span>
         ) : (
-          "比較しません"
+          (en ? "No comparison" : "比較しません")
         )}
       </p>
     </div>
@@ -312,7 +330,8 @@ function GranularitySelect({
   onValueChange,
   options,
   shown,
-  label = "集計単位",
+  label,
+  locale = "ja-JP",
   className,
 }: {
   value: Granularity
@@ -322,13 +341,16 @@ function GranularitySelect({
   /** 一覧に示す単位（固定）。既定はすべての単位 */
   shown?: readonly Granularity[]
   label?: string
+  locale?: string
   className?: string
 }) {
+  const en = locale.startsWith("en")
+  label ??= en ? "Interval" : "集計単位"
   const id = React.useId()
   // 選択肢の一覧は固定し、期間に対して使えない単位は無効にする。
   // Base UI の Select は、選択肢の一覧が変わった時点で現在の値が一覧にないと、値を最初の値に戻す（onValueChange を呼ぶ）。
   // 期間の変更で一覧を入れ替えると、この処理が変更の前の値で走り、利用者が選んでいない単位に変わるため。
-  const items = (shown ?? granularityOrder).map((g) => ({ value: g, label: granularityLabels[g] }))
+  const items = (shown ?? granularityOrder).map((g) => ({ value: g, label: en ? englishGranularities[g] : granularityLabels[g] }))
   return (
     <div data-slot="granularity-select" className={cn("flex min-w-0 flex-col gap-1", className)}>
       <ControlLabel id={`${id}-label`}>{label}</ControlLabel>

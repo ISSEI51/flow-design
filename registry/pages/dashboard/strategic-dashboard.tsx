@@ -194,6 +194,8 @@ type StrategicTrendControls = {
 }
 
 type StrategicDashboardProps = {
+  /** Display language. Omitted for existing Japanese product integrations. */
+  locale?: "ja" | "en"
   title?: string
   description?: React.ReactNode
   /** 集計の時点（「2026/11/25 10:00 時点の集計」）。集計の応答から作る */
@@ -478,7 +480,8 @@ function CrossFilterNote({ crossFilter, onCleared, chip = true }: { crossFilter:
 const withNo = (noun: string) => (/[A-Za-z0-9]$/.test(noun) ? `${noun} の` : `${noun}の`)
 
 function StrategicDashboard({
-  title = "事業の状況",
+  locale = "ja",
+  title,
   description,
   asOfLabel,
   conditions: c,
@@ -495,6 +498,7 @@ function StrategicDashboard({
   scopeNote,
   className,
 }: StrategicDashboardProps) {
+  const en = locale === "en"
   const o = overview.data
   const st = overview.status
   // Cross-filtering を解除した後に、選択元の行へフォーカスを戻す（押した Chip がなくなるため）。
@@ -530,11 +534,11 @@ function StrategicDashboard({
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>{title}</PageHeaderTitle>
+          <PageHeaderTitle>{title ?? (en ? "Business overview" : "事業の状況")}</PageHeaderTitle>
           {(description || asOfLabel) && (
             <PageHeaderDescription>
               {asOfLabel && <span data-testid="strategic-as-of">{asOfLabel}</span>}
-              {asOfLabel && description ? "。" : null}
+              {asOfLabel && description ? (en ? ". " : "。") : null}
               {description}
             </PageHeaderDescription>
           )}
@@ -543,8 +547,8 @@ function StrategicDashboard({
 
       {/* ページ全体の条件。Page Header の直下に置き、すべての領域に適用する */}
       <div className="flex min-w-0 flex-col gap-3">
-        <div role="group" aria-label="ページ全体の条件" className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4" data-testid="strategic-conditions">
-          <AnalysisPeriodFilter value={c.period} onValueChange={c.onPeriodChange} presets={c.presets} resolved={c.resolved} context={c.context} min={c.min} />
+        <div role="group" aria-label={en ? "Dashboard filters" : "ページ全体の条件"} className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4" data-testid="strategic-conditions">
+          <AnalysisPeriodFilter value={c.period} onValueChange={c.onPeriodChange} presets={c.presets} resolved={c.resolved} context={c.context} min={c.min} locale={en ? "en-US" : "ja-JP"} />
           <ComparisonSelect
             value={c.comparison}
             onValueChange={c.onComparisonChange}
@@ -555,6 +559,7 @@ function StrategicDashboard({
             customRange={c.customRange}
             onCustomRangeChange={c.onCustomRangeChange}
             min={c.min}
+            locale={en ? "en-US" : "ja-JP"}
             className="max-w-sm"
           />
           {c.filters}
@@ -568,10 +573,10 @@ function StrategicDashboard({
       <SectionStack spacing="section">
         {/* 1 現在の状況 */}
         <AnalysisRegion
-          title="主要な指標"
+          title={en ? "Key metrics" : "主要な指標"}
           status={st}
           staleLabel={overview.staleLabel}
-          error={regionErrorOf(overview, "主要な指標")}
+          error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標")}
           conditions={
             scopeNote || sharedReason ? (
               <>
@@ -615,15 +620,15 @@ function StrategicDashboard({
 
         {/* 2 推移 */}
         <AnalysisRegion
-          title={trendData ? `${withNo(trendData.metricLabel)}推移` : "推移"}
+          title={en ? `${trendData?.metricLabel ?? "Metric"} trend` : trendData ? `${withNo(trendData.metricLabel)}推移` : "推移"}
           divider
           status={trend.status}
           staleLabel={trend.staleLabel}
-          error={regionErrorOf(trend, "推移")}
+          error={regionErrorOf(trend, en ? "Trend" : "推移")}
           actions={
             <div className="flex min-w-0 flex-wrap items-end gap-3">
-              <TrendMetricSelect controls={trendControls} />
-              <GranularitySelect value={trendControls.granularity} onValueChange={trendControls.onGranularityChange} options={trendControls.granularities} shown={trendControls.shownGranularities} />
+              <TrendMetricSelect controls={trendControls} label={en ? "Metric" : "指標"} />
+              <GranularitySelect value={trendControls.granularity} onValueChange={trendControls.onGranularityChange} options={trendControls.granularities} shown={trendControls.shownGranularities} locale={en ? "en-US" : "ja-JP"} />
             </div>
           }
           conditions={crossFilter && appliesTo("trend") ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} chip={false} /> : null}
@@ -631,7 +636,7 @@ function StrategicDashboard({
         >
           {trendData ? (
             <DashboardTrendChart
-              title={`${withNo(trendData.metricLabel)}推移`}
+              title={en ? `${trendData.metricLabel} trend` : `${withNo(trendData.metricLabel)}推移`}
               description={trendData.description}
               points={trendData.points}
               format={trendData.format}
@@ -662,7 +667,7 @@ function StrategicDashboard({
         {/* 3 内訳：関連する 2 つの内訳を並べる（狭い画面では 1 列） */}
         {breakdowns.length > 0 && (
           <AnalysisRegion
-            title="内訳"
+            title={en ? "Breakdown" : "内訳"}
             // 行を選ぶと何が起きるかを、両方の内訳に共通の説明として 1 回だけ示す（選択のボタンから aria-describedby で参照する）
             description={crossFilter ? <span id={hintId}>行を選ぶと、{crossFilter.targetsLabel}を絞り込みます（主要な指標は全体の値のまま）。もう一度選ぶと解除します。</span> : undefined}
             divider
@@ -679,7 +684,7 @@ function StrategicDashboard({
 
         {/* 4 確認が必要な事項：実際の判断の対象がある場合だけ */}
         {attention.length > 0 && (
-          <AnalysisRegion title="確認が必要な事項" divider status="ready" data-testid="strategic-attention">
+          <AnalysisRegion title={en ? "Needs attention" : "確認が必要な事項"} divider status="ready" data-testid="strategic-attention">
             <ul className="flex max-w-3xl flex-col divide-y divide-border">
               {attention.map((a) => (
                 <li key={a.id} data-attention-id={a.id} className="flex flex-col gap-1 py-4 first:pt-0">
@@ -701,7 +706,7 @@ function StrategicDashboard({
 
         {/* 5 次の操作 */}
         {actions.length > 0 && (
-          <AnalysisRegion title="次の操作" divider status="ready" data-testid="strategic-actions">
+          <AnalysisRegion title={en ? "Next actions" : "次の操作"} divider status="ready" data-testid="strategic-actions">
             <ul className="flex flex-col gap-4">
               {actions.map((a) => (
                 <li key={a.id} className="flex flex-col gap-1">
@@ -720,12 +725,12 @@ function StrategicDashboard({
   )
 }
 
-function TrendMetricSelect({ controls }: { controls: StrategicTrendControls }) {
+function TrendMetricSelect({ controls, label = "指標" }: { controls: StrategicTrendControls; label?: string }) {
   const id = React.useId()
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <span id={id} className="text-caption text-muted-foreground">
-        指標
+        {label}
       </span>
       <Select items={controls.metricOptions} value={controls.metric} onValueChange={(v) => v && controls.onMetricChange(String(v))}>
         <SelectTrigger aria-labelledby={id} size="sm" className="w-44 max-w-full text-ui" data-testid="strategic-trend-metric">
