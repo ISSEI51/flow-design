@@ -9,7 +9,7 @@
     "site:build": "vite build --config site/vite.config.ts && node site/scripts/postbuild.mjs",
     "site:typecheck": "tsc -p site/tsconfig.json",
     "site:verify": "node site/scripts/verify.mjs",
-    "site:test": "npm run site:build && playwright test -c site/playwright.config.ts",
+    "site:test": "npm run quality:site && playwright test -c site/playwright.config.ts",
     "site:test:dev": "npm run site:build && playwright test -c site/playwright.dev.config.ts",
     "quality:source": "node scripts/quality/check-source.mjs",
     "quality:licenses": "node scripts/quality/audit-licenses.mjs",

@@ -16,6 +16,9 @@ async function visit(dir) {
 }
 await visit(dist)
 const present = new Set(files.map((file) => relative(dist, file).split(sep).join("/")))
+for (const path of present) {
+  if (/(^|\/)avatars\/(portrait|landscape)\.png$/.test(path)) throw new Error(`Uncleared avatar in public artifact: ${path}`)
+}
 for (const page of manifest) for (const locale of ["ja", "en"]) {
   const path = `${locale}/${page.path ? `${page.path}/` : ""}index.html`
   assert.ok(present.has(path), `Missing direct-access page: ${path}`)

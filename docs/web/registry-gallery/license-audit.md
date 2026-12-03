@@ -4,7 +4,7 @@ Status: incomplete for public licensing. Flow Design intends MIT licensing, incl
 
 ## Checked dependencies
 
-The direct npm package inventory comes from installed `node_modules/*/package.json` at the lockfile versions. `npm run quality:licenses` records every direct package's declared license; `npm audit` checks known advisories. After the lockfile update, `npm audit --audit-level=high` reports 0 vulnerabilities. This does not establish copyright clearance for copied source or media.
+The npm package inventory comes from installed package metadata at the lockfile versions. `npm run quality:licenses` records every installed package's declared license; `npm audit` checks known advisories. The macOS installation contained 322 packages with a license declaration; 59 lockfile entries marked optional were not installed on this platform, so Linux must be checked separately. The installed declarations were MIT 262, ISC 26, Apache-2.0 12, BSD-3-Clause 7, BSD-2-Clause 4, BlueOak-1.0.0 4, 0BSD 2, MPL-2.0 2, CC-BY-4.0 1, MIT OR CC0-1.0 1, and MIT AND ISC AND BSD-3-Clause 1. The last categories include build tooling (`lightningcss`, `caniuse-lite`) and `victory-vendor`; review their notices in any redistributed bundle. After the lockfile update, `npm audit --audit-level=high` reports 0 vulnerabilities. These declarations do not establish copyright clearance for copied source or media.
 
 | Package or source | Declared license / evidence | Distribution treatment |
 | --- | --- | --- |
