@@ -1,5 +1,6 @@
 import { LocalizedRules, LocalizedBullets } from "./locale"
-import { useSystemAccountText } from "./locale"
+import { systemAccountText, useSystemAccountText } from "./locale"
+import { usePreviewLocale } from "../../preview-locale"
 import { T, LocalizedAccessState } from "./locale"
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 
@@ -221,7 +222,14 @@ function requestsSnapshot() {
   return lastRequests
 }
 
+export function administratorRequestText(name: string, permission: string, locale: "ja" | "en") {
+  return locale === "en"
+    ? `${systemAccountText(name, locale)}: “${systemAccountText(permission, locale)}”`
+    : `${name}さん：「${permission}」`
+}
+
 function RequestDemo() {
+  const locale = usePreviewLocale()
   const { access, revision } = usePermissionAccess({ scope: tanakaHq, api })
   const requests = usePendingRequests().filter((r) => r.status === "pending")
   return (
@@ -244,7 +252,7 @@ function RequestDemo() {
               {requests.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2" data-request={r.id}>
                   <span>
-                    <T>{users[r.scope.split(":")[0] as UserId].name}</T>さん：「<T>{permissionLabels[r.permission]}</T>」
+                    {administratorRequestText(users[r.scope.split(":")[0] as UserId].name, permissionLabels[r.permission], locale)}
                   </span>
                   <span className="flex gap-2">
                     <Button size="sm" variant="secondary" onClick={() => permissionServer.simulate.decide(r.id, "approved")}>

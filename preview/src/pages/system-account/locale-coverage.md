@@ -23,6 +23,13 @@ outcomes, revoked-permission actions, settings policy reasons, maintenance,
 and the smaller account, onboarding, and notification captions. Japanese
 branches and operation decisions retain their existing behavior.
 
+The independent recheck at `d8dbd868f64d8f59de098033c7151a514c74194f`
+found three remaining Permission States display strings. The follow-up now
+formats the expanded plan explanation, customer and export counts, and the
+simulated administrator's request in both locales. Node 26 Vite SSR module
+evaluation passed 12 assertions covering the original Japanese sentences,
+English plan feature list, and English zero, singular, and plural counts.
+
 Shared dependencies remain separate from this page-only branch: Compare labels
 `425880df3214dc8290cddb3793e4dfc0c93f2a94`, Job Status labels and
 announcements `4364a1b57244f2e4bf33da21ecfea115f5d52952`, Notification

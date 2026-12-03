@@ -165,10 +165,22 @@ export function usePermissionAccess({ scope, api, onResolved }: { scope: Permiss
 }
 
 // ---------------------------------------------------------------- 解決の方法
+export function planExplanation(planName: string, businessName: string, addedFeatures: string[], locale: PreviewLocale) {
+  if (locale === "ja") return `現在のプランは${planName}です。${businessName}プランでは、${addedFeatures.join("と")}も利用できます。`
+  const current = systemAccountText(planName, locale)
+  if (addedFeatures.length === 0) return `Your current plan is ${current}.`
+  const business = systemAccountText(businessName, locale)
+  const features = new Intl.ListFormat("en", { style: "long", type: "conjunction" })
+    .format(addedFeatures.map((feature) => systemAccountText(feature, locale)))
+  return `Your current plan is ${current}. The ${business} plan also includes ${features}.`
+}
+
 function PlanInfo({ scope }: { scope: PermissionScope }) {
+  const locale = usePreviewLocale()
   const [open, setOpen] = useState(false)
   const plan = plans[workspaces[scope.workspaceId].plan]
   const business = plans.business
+  const addedFeatures = business.features.filter((f) => !plan.features.includes(f)).map(featureLabel)
   return (
     <div className="flex flex-col gap-2">
       <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="self-start">
@@ -176,12 +188,7 @@ function PlanInfo({ scope }: { scope: PermissionScope }) {
       </Button>
       <T>{open && (
         <p className="text-ui" data-testid="perm-plan-info">
-          <T>現在のプランは</T><T>{plan.name}</T>です。<T>{business.name}</T>プランでは、
-          {business.features
-            .filter((f) => !plan.features.includes(f))
-            .map(featureLabel)
-            .join("と")}
-          も利用できます。
+          {planExplanation(plan.name, business.name, addedFeatures, locale)}
         </p>
       )}</T>
     </div>
@@ -695,12 +702,23 @@ export function PageAccessView({
 }
 
 // ---------------------------------------------------------------- 部分的な閲覧権限
+export function customerCountText(count: number, locale: PreviewLocale) {
+  return locale === "en" ? `${count} customer${count === 1 ? "" : "s"}` : `${count} 件`
+}
+
+export function exportCountText(count: number, locale: PreviewLocale) {
+  return locale === "en"
+    ? `The export includes the ${count} customer${count === 1 ? "" : "s"} shown.`
+    : `書き出しの対象は、表示している ${count} 件です。`
+}
+
 /**
  * ワークスペースの概要。閲覧できる情報は表示し、閲覧できない情報はサーバーが送らない。
  * 担当者だけが閲覧できる顧客は、件数、検索の結果、書き出しの対象に含めない（存在を明かさない）。
  * メンバーの一覧は存在を明かしてよいため、権限がない場合は理由と申請を示す。契約と請求は管理の機能のため、セクションごと表示しない。
  */
 export function PartialOverview({ scope, api, access, revision }: { scope: PermissionScope; api: PermissionApi; access: Access; revision: number }) {
+  const locale = usePreviewLocale()
   const t = useSystemAccountText()
   const scopeKey = scopeKeyOf(scope)
   const [search, setSearch] = useState("")
@@ -727,7 +745,7 @@ export function PartialOverview({ scope, api, access, revision }: { scope: Permi
         ) : (
           <div aria-busy={!current || undefined} className="flex flex-col gap-3">
             <p className="text-ui" data-testid="perm-overview-count" data-ready={Boolean(current) || undefined}>
-              {current ? `${current.customerCount} ${t("件")}` : t("読み込んでいます")}
+              {current ? customerCountText(current.customerCount, locale) : t("読み込んでいます")}
             </p>
             {current && (
               <ul className="flex flex-col text-ui" data-testid="perm-overview-results">
@@ -738,7 +756,7 @@ export function PartialOverview({ scope, api, access, revision }: { scope: Permi
                 ))}
               </ul>
             )}
-            {current && <p className="text-ui text-muted-foreground"><T>書き出しの対象は、表示している</T> {current.customerCount} 件です。</p>}
+            {current && <p className="text-ui text-muted-foreground">{exportCountText(current.customerCount, locale)}</p>}
           </div>
         )}</T>
       </section>
