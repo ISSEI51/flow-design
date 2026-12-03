@@ -30,7 +30,7 @@ export function TextareaPage() {
             <Textarea data-testid="textarea-counter" value={note} onChange={(e) => setNote(e.target.value)} />
             {over ? (
               <FieldError data-testid="textarea-counter-error">
-                {i18nText(MAX)} {i18nText("文字以内で入力してください（現在")} {i18nText(note.length)} {i18nText("文字）")}
+                {i18nText(`${MAX} 文字以内で入力してください（現在 ${note.length} 文字）`)}
               </FieldError>
             ) : (
               <FieldDescription data-testid="textarea-counter-count">

@@ -230,7 +230,7 @@ export function CustomerFormPage() {
             data-testid="error-summary"
             className="rounded-xl border border-destructive p-6 outline-none focus-visible:focus-ring"
           >
-            <p className="text-heading">{locale === "en" ? `Check your entries (${errorList.length} errors)` : `入力内容を確認してください（${errorList.length} 件）`}</p>
+            <p className="text-heading">{locale === "en" ? `Check your entries (${errorList.length} ${errorList.length === 1 ? "error" : "errors"})` : `入力内容を確認してください（${errorList.length} 件）`}</p>
             <ul className="mt-4 flex flex-col gap-2 text-ui">
               {errorList.map((n) => (
                 <li key={n}>
@@ -262,6 +262,7 @@ export function CustomerFormPage() {
             <Field name="companyKana" invalid={!!errors.companyKana}>
               <FieldLabel>{i18nText("会社名（フリガナ）")}</FieldLabel>
               <Input {...text("companyKana")} required />
+              {locale === "en" && <FieldDescription>Use full-width katakana (for example, ヤマダショウジ).</FieldDescription>}
               {errors.companyKana && <FieldError data-testid="kana-error">{i18nText(errors.companyKana)}</FieldError>}
             </Field>
             <Field name="industry" invalid={!!errors.industry}>

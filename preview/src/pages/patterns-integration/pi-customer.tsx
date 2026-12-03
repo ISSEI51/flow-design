@@ -503,10 +503,12 @@ export function CustomerEditScreen({ id, params }: { id: string; params: URLSear
         <PageHeaderContent>
           {/* 権限の確認中は、見出しに顧客の名前を入れない。「を編集」は途中で改行しない（WebKit は語句の単位の改行に対応していない） */}
           <PageHeaderTitle>
-            {viewing && c ? (
+            {viewing && c ? locale === "en" ? (
+              <>Edit {i18nText(c.name)}</>
+            ) : (
               <>
                 {i18nText(c.name)}
-                <span className="whitespace-nowrap">{i18nText("を編集")}</span>
+                <span className="whitespace-nowrap">を編集</span>
               </>
             ) : (
               i18nText("顧客を編集")

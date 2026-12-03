@@ -92,10 +92,10 @@ export function CheckboxPage() {
       <Section title={i18nText("押せる範囲")} lead={i18nText("行全体が押せる範囲になる。行どうしは重ならない。")}>
         <Row label={i18nText("横に並べる")} note={i18nText("選択肢の間は 16px 以上あける")}>
           <Field className="flex-row flex-wrap gap-x-4" data-testid="checkbox-inline">
-            {[i18nText("月"), i18nText("火"), i18nText("水"), i18nText("木"), i18nText("金")].map((d) => (
+            {["月", "火", "水", "木", "金"].map((d) => (
               <FieldItem key={d}>
                 <Checkbox name="weekday" value={d} />
-                <FieldLabel>{i18nText(d)}{i18nText("曜日")}</FieldLabel>
+                <FieldLabel>{i18nText(`${d}曜日`)}</FieldLabel>
               </FieldItem>
             ))}
           </Field>

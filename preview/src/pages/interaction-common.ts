@@ -1,5 +1,10 @@
 /** Common controls and states whose short Japanese copy needs contextual English. */
 export const interactionCommon: Record<string, string> = {
+  "月曜日": "Monday",
+  "火曜日": "Tuesday",
+  "水曜日": "Wednesday",
+  "木曜日": "Thursday",
+  "金曜日": "Friday",
   "・": " · ",
   " 文字）": " characters)",
   "あとで確認する": "Review later",

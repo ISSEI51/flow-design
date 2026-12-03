@@ -180,6 +180,7 @@ function PageTitle({ title, children }: { title: string; children?: ReactNode })
 
 function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const renewals = customers.filter((c) => c.renewal.startsWith("2026年12月"))
   return (
     <div data-testid="app-dashboard">
@@ -221,7 +222,7 @@ function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
                   {i18nText(c.name)}
                 </a>
                 <p className="mt-1 text-caption text-muted-foreground">
-                  {i18nText(c.renewal)}{i18nText("に更新・")}{i18nText(c.plan)}
+                  {locale === "en" ? `Renews ${i18nText(c.renewal)} · ${i18nText(c.plan)}` : `${c.renewal}に更新・${c.plan}`}
                 </p>
               </li>
             ))}

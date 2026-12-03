@@ -7,6 +7,7 @@ import { Progress, ProgressCircle, ProgressLabel, ProgressValue } from "@/compon
 import { Compare, Row, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale } from "../../preview-locale"
 
 const TOTAL = 40
 
@@ -42,6 +43,7 @@ function useBulkSend() {
 
 export function ProgressPage() {
   const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const job = useBulkSend()
   const value = job.state === "idle" ? 0 : Math.floor((job.done / TOTAL) * 100)
   const status = job.state === "error" ? "error" : job.state === "paused" ? "paused" : "default"
@@ -136,7 +138,7 @@ export function ProgressPage() {
             <p data-testid="progress-count" className="flex items-center gap-2 text-ui text-muted-foreground tabular-nums">
               {job.state === "complete" && <CircleCheck aria-hidden="true" className="size-4 text-success" />}
               {job.state === "paused" && <Pause aria-hidden="true" className="size-4" />}
-              {i18nText(job.done)} / {i18nText(TOTAL)} {i18nText("件")}
+              {locale === "en" ? `${job.done} / ${TOTAL} invoices` : `${job.done} / ${TOTAL} 件`}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button data-testid="progress-start" size="sm" variant="secondary" onClick={() => job.start()}>

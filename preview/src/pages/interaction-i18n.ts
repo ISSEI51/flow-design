@@ -26,6 +26,8 @@ function formatEnglishValue(value: string): string | null {
   if (yen) return `¥${yen[1]}`
   const noteLimit = value.match(/^備考は (\d+) 文字以内で入力してください（現在 (\d+) 文字）$/)
   if (noteLimit) return `Enter no more than ${noteLimit[1]} characters in Notes (${noteLimit[2]} entered).`
+  const characterLimit = value.match(/^(\d+) 文字以内で入力してください（現在 (\d+) 文字）$/)
+  if (characterLimit) return `Enter no more than ${characterLimit[1]} characters (${characterLimit[2]} entered).`
   return null
 }
 

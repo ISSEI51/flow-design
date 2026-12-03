@@ -123,7 +123,7 @@ export function ImportScreen() {
         </div>
         {rows && !outcome && (
           <p className="text-ui" data-testid="import-ready">
-            {i18nText(fileName)}：{rows.length.toLocaleString("ja-JP")}{i18nText("件")}
+            {locale === "en" ? `${fileName}: ${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "record" : "records"}` : `${fileName}：${rows.length.toLocaleString("ja-JP")}件`}
           </p>
         )}
         {error && (

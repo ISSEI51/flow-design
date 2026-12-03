@@ -1,5 +1,7 @@
 # Interaction Preview locale coverage (draft)
 
+Second-pass translation findings and per-entry source mapping are recorded in [interaction-locale-review.md](interaction-locale-review.md) and [interaction-locale-review.tsv](interaction-locale-review.tsv). The second pass corrected the independent review's High findings and 440 generated or effective translation keys. Registration counts and semantic review status are recorded separately; browser confirmation and shared API integration remain pending.
+
 Base: `bc43b28cf0507b3ea6e3062c9e128909d41e54fd`. The catalog in `preview/src/catalog.ts` points to the page components below. `patterns-integration` is a hidden verification application; its modules are listed separately because each route has distinct operations. The English strings are selected by `usePreviewLocale()` through `useInteractionText()` in the page components. With no locale, Japanese remains the default. IDs, option values, form data, and server calls remain unchanged.
 
 This records **implementation scope and static confirmation**, not publication readiness. For every row below, the page source and its catalog entry were checked, the English branch was added to visible labels/copy in the indicated states, and fixed Node LTS `typecheck` and `preview:build` completed. No browser or Playwright confirmation was performed because the shared Registry test slot was unavailable. The generated translation dictionary has not received a full editorial review, and interaction behavior in English remains unverified in a browser.
