@@ -22,7 +22,7 @@ The following table tracks the 20 established Pages and Flow Business. “Implem
 
 | Existing preview ID | Area | English source and adapter | English managed iframe | English listing image |
 | --- | --- | --- | --- | --- |
-| `reference-app` | Flow Business | Common shell, both dashboards, Data Management, Workflows, Analytics, and Settings integrated; Authentication and Administration pending | Pending | Verified English dashboard source from Website |
+| `reference-app` | Flow Business | Common shell, both dashboards, and all six Page groups integrated; pending browser check | Pending | Verified English dashboard source from Website |
 | `pages-strategic-dashboard` | Dashboard | Implemented; chart and error copy added | Pending | Pending capture |
 | `pages-operational-dashboard` | Dashboard | Implemented; jobs, issues, errors, chart, and accessible names added | Pending | Pending capture |
 | `pages-data-list` | Data Management | Integrated from PR #30; pending browser check | Pending | Pending capture |
@@ -37,12 +37,12 @@ The following table tracks the 20 established Pages and Flow Business. “Implem
 | `pages-profile-settings` | Settings | Integrated from PR #28; pending browser check | Pending | Pending capture |
 | `pages-organization-settings` | Settings | Integrated from PR #28; pending browser check | Pending | Pending capture |
 | `pages-notification-settings` | Settings | Integrated from PR #28; pending browser check | Pending | Pending capture |
-| `pages-sign-in` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
-| `pages-sign-up` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
-| `pages-account-recovery` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
-| `pages-initial-setup` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
-| `pages-member-management` | Administration | Assigned to Authentication / Administration | Pending | Pending capture |
-| `pages-role-management` | Administration | Assigned to Authentication / Administration | Pending | Pending capture |
+| `pages-sign-in` | Authentication | Integrated from PR #26; pending browser check | Pending | Pending capture |
+| `pages-sign-up` | Authentication | Integrated from PR #26; pending browser check | Pending | Pending capture |
+| `pages-account-recovery` | Authentication | Integrated from PR #26; pending browser check | Pending | Pending capture |
+| `pages-initial-setup` | Authentication | Integrated from PR #26; pending browser check | Pending | Pending capture |
+| `pages-member-management` | Administration | Integrated from PR #26; pending browser check | Pending | Pending capture |
+| `pages-role-management` | Administration | Integrated from PR #26; pending browser check | Pending | Pending capture |
 
 ## Content and installation links
 
