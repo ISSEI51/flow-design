@@ -443,6 +443,8 @@ export function PermissionRequest({
   access?: Access
   onRequested?: (request: PermissionRequestRecord, created: boolean) => void
 }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const scopeKey = scopeKeyOf(scope)
   const list = useBrowseData({
     query: permission,
@@ -481,9 +483,13 @@ export function PermissionRequest({
           list.setData((rows) => [...rows.filter((r) => r.id !== request.id), request], { scopeKey: target.scopeKey })
           setMessage({
             scope: target.scopeKey,
-            text: created
-              ? `「${target.label}」の権限を申請しました。承認されると、この操作を利用できます。`
-              : `「${target.label}」の権限は、すでに申請しています（承認待ち）。`,
+            text: locale === "en"
+              ? created
+                ? `Requested ${t(target.label)} permission. You can use this action after approval.`
+                : `${t(target.label)} permission has already been requested (awaiting approval).`
+              : created
+                ? `「${target.label}」の権限を申請しました。承認されると、この操作を利用できます。`
+                : `「${target.label}」の権限は、すでに申請しています（承認待ち）。`,
             error: false,
           })
           onRequested?.(request, created)
@@ -498,12 +504,11 @@ export function PermissionRequest({
           }
           setMessage({
             scope: target.scopeKey,
-            text:
-              error instanceof MockUnknownError
-                ? "申請の結果を確認できませんでした。申請の状態を確認しています。"
-                : code === "already-granted"
-                  ? "すでに権限があります。表示を更新しています。"
-                  : "申請を送れませんでした。もう一度お試しください。",
+            text: t(error instanceof MockUnknownError
+              ? "申請の結果を確認できませんでした。申請の状態を確認しています。"
+              : code === "already-granted"
+                ? "すでに権限があります。表示を更新しています。"
+                : "申請を送れませんでした。もう一度お試しください。"),
             error: !(error instanceof MockUnknownError) && code !== "already-granted",
           })
         },
@@ -521,9 +526,13 @@ export function PermissionRequest({
     setChecking(null)
     setMessage({
       scope: scopeKey,
-      text: found
-        ? `「${label}」の権限は申請されていました。承認を待っています。`
-        : `「${label}」の権限は申請されていませんでした。必要な場合は、もう一度申請してください。`,
+      text: locale === "en"
+        ? found
+          ? `${t(label)} permission was requested. Awaiting approval.`
+          : `${t(label)} permission was not requested. Request it again if needed.`
+        : found
+          ? `「${label}」の権限は申請されていました。承認を待っています。`
+          : `「${label}」の権限は申請されていませんでした。必要な場合は、もう一度申請してください。`,
       error: false,
     })
   }, [checking, list.status, list.fetchedAt]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -542,7 +551,7 @@ export function PermissionRequest({
   else if (latest?.status === "pending")
     body = (
       <p className="text-ui" data-testid="perm-request-status" data-status="pending">
-        「<T>{label}</T><T>」の権限を申請しています（承認待ち）。</T>
+        {locale === "en" ? `${t(label)} permission requested (awaiting approval).` : <>「{label}」の権限を申請しています（承認待ち）。</>}
       </p>
     )
   else if (latest?.status === "approved")
@@ -570,7 +579,9 @@ export function PermissionRequest({
       <div className="flex flex-col gap-2">
         <T>{latest?.status === "rejected" && (
           <p className="text-ui" data-testid="perm-request-status" data-status="rejected">
-            「<T>{label}</T>」の権限の申請は却下されました。必要な場合は、理由を添えて管理者に相談してください。
+            {locale === "en"
+              ? `Your request for ${t(label)} permission was rejected. If needed, contact an administrator and explain why you need access.`
+              : <>「{label}」の権限の申請は却下されました。必要な場合は、理由を添えて管理者に相談してください。</>}
           </p>
         )}</T>
         <Button
@@ -581,7 +592,7 @@ export function PermissionRequest({
           disabled={list.status === "refreshing" || !accessVerified}
           onClick={submit}
         >
-          <T>{latest?.status === "rejected" ? "もう一度申請する" : `「${label}」の権限を申請`}</T>
+          {latest?.status === "rejected" ? t("もう一度申請する") : locale === "en" ? `Request ${t(label)} permission` : `「${label}」の権限を申請`}
         </Button>
       </div>
     )
@@ -1325,7 +1336,7 @@ export function RoleManagement({
     // 確定を押した時点の最新の状態で判断し直す（確認の Dialog を開いた後に権限を失った場合を含む）。
     if (!decideAccess(access.latest(), { permissions: ["members.manage"] }).allowed) {
       setPending(null)
-      setResult({ scope: scopeKey, text: "権限が変更されたため、ロールを変更しませんでした。", error: true })
+      setResult({ scope: scopeKey, text: locale === "en" ? "Permissions changed, so the role was not changed." : "権限が変更されたため、ロールを変更しませんでした。", error: true })
       return
     }
     const ticket = guard.begin(`role:${member.userId}`)
@@ -1336,15 +1347,18 @@ export function RoleManagement({
         () => {
           if (!guard.isLatest(ticket)) return
           members.reload()
-          setResult({ scope: scopeKey, text: `${member.name}さんのロールを${roles[to].name}に変更しました。`, error: false })
+          setResult({ scope: scopeKey, text: locale === "en" ? `Changed ${t(member.name)}'s role to ${t(roles[to].name)}.` : `${member.name}さんのロールを${roles[to].name}に変更しました。`, error: false })
           onChanged?.({ userId: member.userId, role: to })
         },
         (error: unknown) => {
           if (!guard.isLatest(ticket)) return
           setResult({
             scope: scopeKey,
-            text:
-              error instanceof MockRequestError && error.code !== "network"
+            text: locale === "en"
+              ? error instanceof MockRequestError && error.code !== "network"
+                ? `Could not change the role. ${t(error.message)}.`
+                : "Could not change the role. Could not connect to the server."
+              : error instanceof MockRequestError && error.code !== "network"
                 ? `ロールを変更できませんでした。${error.message}。`
                 : "ロールを変更できませんでした。サーバーに接続できませんでした。",
             error: true,
@@ -1422,12 +1436,12 @@ export function RoleManagement({
                     ) : manage.allowed && view.mode === "edit" ? (
                       <div className="flex min-w-0 flex-col gap-1">
                         <Select
-                          items={roleList.map((r) => ({ value: r.id, label: r.name }))}
+                          items={roleList.map((r) => ({ value: r.id, label: t(r.name) }))}
                           value={m.role}
                           disabled={committing}
                           onValueChange={(v) => request(m, v as RoleId)}
                         >
-                          <SelectTrigger size="sm" aria-label={`${m.name}さんのロール`} data-testid={`perm-role-${m.userId}`}>
+                          <SelectTrigger size="sm" aria-label={locale === "en" ? `Role for ${t(m.name)}` : `${m.name}さんのロール`} data-testid={`perm-role-${m.userId}`}>
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -1459,7 +1473,9 @@ export function RoleManagement({
             <>
               <AlertDialogHeader>
                 <AlertDialogTitle>
-                  <T>{pending.member.name}</T>さんを<T>{roles[pending.to].name}</T>に変更しますか？
+                  {locale === "en"
+                    ? `Change ${t(pending.member.name)}'s role to ${t(roles[pending.to].name)}?`
+                    : <><T>{pending.member.name}</T>さんを<T>{roles[pending.to].name}</T>に変更しますか？</>}
                 </AlertDialogTitle>
                 <AlertDialogDescription><T>変更はすぐに反映されます。</T></AlertDialogDescription>
               </AlertDialogHeader>
@@ -1493,7 +1509,7 @@ export function RoleManagement({
               <AlertDialogFooter>
                 <AlertDialogCancel disabled={committing}><T>キャンセル</T></AlertDialogCancel>
                 <AlertDialogAction loading={committing} disabled={!manage.allowed} onClick={() => commit(pending.member, pending.to)}>
-                  <T>{roles[pending.to].name}</T>に変更
+                  {locale === "en" ? `Change to ${t(roles[pending.to].name)}` : <><T>{roles[pending.to].name}</T>に変更</>}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </>
@@ -1521,7 +1537,9 @@ const failureText = (error: unknown, subject: string) =>
  * - サーバーは、受け付けた時点の権限で認可する（UI の判断は、操作を始めるかの制御であり、認可の代わりではない）。
  */
 export function RevokedActions({ scope, api, access }: { scope: PermissionScope; api: PermissionApi; access: Access }) {
+  const locale = usePreviewLocale()
   const t = useSystemAccountText()
+  const copy = (ja: string, en: string) => locale === "en" ? en : ja
   const scopeKey = scopeKeyOf(scope)
   const guard = useScopeGuard(scopeKey)
   const inFlight = useInFlight<"delete" | "export" | "navigate">(guard)
@@ -1531,8 +1549,14 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
   const show = (text: string, kind: RevokedResult["kind"]) => setResult({ scope: scopeKey, text, kind })
   const blockedText = (subject: string, reason: Restriction<Permission, Feature>) =>
     reason.kind === "unresolved"
-      ? `最新の権限を確認できるまで、${subject}を始めません。`
-      : `権限が変更されたため、${subject}を始めませんでした。${restrictionText(reason, labels)}。`
+      ? copy(`最新の権限を確認できるまで、${subject}を始めません。`, `We cannot start ${subject === "削除" ? "deletion" : "export"} until we verify your current permissions.`)
+      : copy(`権限が変更されたため、${subject}を始めませんでした。${restrictionText(reason, labels)}。`, `Your permissions changed, so ${subject === "削除" ? "deletion" : "export"} was not started. ${t(restrictionText(reason, labels))}.`)
+  const operationFailure = (error: unknown, subject: string, english: string) =>
+    locale === "en"
+      ? error instanceof MockRequestError && error.code !== "network"
+        ? `The server rejected ${english}. ${t(error.message)}.`
+        : `Could not send ${english}. Could not connect to the server.`
+      : failureText(error, subject)
 
   // 削除：確認の Dialog を開いた時点のスコープと世代を持つ。確定の直前に、最新の権限で判断し直す。
   const deleteRequirement: AccessRequirement<Permission, Feature> = { permissions: ["customers.delete"] }
@@ -1545,13 +1569,13 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
     const latest = decideAccess(access.latest(), deleteRequirement)
     if (!latest.allowed) return show(blockedText("削除", latest.reason), "blocked")
     const ticket = guard.beginIfCurrent(confirm.snapshot, "delete")
-    if (!ticket) return show("確認の画面を開いた後に、利用者かワークスペースが変わりました。削除を始めませんでした。", "blocked")
+    if (!ticket) return show(copy("確認の画面を開いた後に、利用者かワークスペースが変わりました。削除を始めませんでした。", "The user or workspace changed after the confirmation opened. Deletion was not started."), "blocked")
     inFlight.start(ticket, "delete")
     api
       .runOperation(scopeKey, ["customers.delete"], null, { signal: ticket.signal })
       .then(
-        () => guard.isLatest(ticket) && show("「顧客を削除」をサーバーが受け付けました（模擬。実際には削除しません）。", "done"),
-        (error: unknown) => guard.isLatest(ticket) && show(failureText(error, "削除"), "rejected"),
+        () => guard.isLatest(ticket) && show(copy("「顧客を削除」をサーバーが受け付けました（模擬。実際には削除しません）。", "The server accepted the delete customer request (simulated; no customer was deleted)."), "done"),
+        (error: unknown) => guard.isLatest(ticket) && show(operationFailure(error, "削除", "deletion"), "rejected"),
       )
       .finally(() => {
         inFlight.finish(ticket)
@@ -1575,10 +1599,10 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
         const latest = decideAccess(access.latest(), exportRequirement)
         if (!latest.allowed) return show(blockedText("書き出し", latest.reason), "blocked")
         return api.runOperation(scopeKey, ["customers.export"], "export", { signal: ticket.signal }).then(() => {
-          if (guard.isLatest(ticket)) show(`${overview.customerCount} 件の書き出しをサーバーが受け付けました（模擬。ファイルは作りません）。`, "done")
+          if (guard.isLatest(ticket)) show(copy(`${overview.customerCount} 件の書き出しをサーバーが受け付けました（模擬。ファイルは作りません）。`, `The server accepted an export of ${overview.customerCount} customers (simulated; no file was created).`), "done")
         })
       })
-      .catch((error: unknown) => guard.isLatest(ticket) && show(failureText(error, "書き出し"), "rejected"))
+      .catch((error: unknown) => guard.isLatest(ticket) && show(operationFailure(error, "書き出し", "export"), "rejected"))
       .finally(() => {
         inFlight.finish(ticket)
         guard.release(ticket)
@@ -1598,9 +1622,9 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
     if (!notification || busy) return
     const latest = decideAccess(access.latest(), viewRequirement)
     if (!latest.allowed)
-      return show(latest.reason.kind === "unresolved" ? "最新の権限を確認できるまで、移動しません。" : "この対象を閲覧する権限がありません。移動しませんでした。", "blocked")
+      return show(latest.reason.kind === "unresolved" ? copy("最新の権限を確認できるまで、移動しません。", "We cannot open the member list until we verify your current permissions.") : copy("この対象を閲覧する権限がありません。移動しませんでした。", "You do not have permission to view this item. The member list was not opened."), "blocked")
     const ticket = guard.beginIfCurrent(notification.snapshot, "navigate")
-    if (!ticket) return show("古い通知のため、移動しませんでした。", "blocked")
+    if (!ticket) return show(copy("古い通知のため、移動しませんでした。", "The notification is out of date, so the member list was not opened."), "blocked")
     inFlight.start(ticket, "navigate")
     setOpened(null)
     // 移動先の内容は、サーバーがその時点の権限で返す（通知のリンクを認可済みとして信頼しない）。
@@ -1609,13 +1633,13 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
       .then(
         (members) => {
           if (!guard.isLatest(ticket)) return
-          if (!decideAccess(access.latest(), viewRequirement).allowed) return show("最新の権限を確認できるまで、移動しません。", "blocked")
+          if (!decideAccess(access.latest(), viewRequirement).allowed) return show(copy("最新の権限を確認できるまで、移動しません。", "We cannot open the member list until we verify your current permissions."), "blocked")
           setOpened({ scope: scopeKey, count: members.length })
-          show("メンバーの一覧を開きました（模擬）。", "done")
+          show(copy("メンバーの一覧を開きました（模擬）。", "The member list opened (simulated)."), "done")
         },
         (error: unknown) =>
           guard.isLatest(ticket) &&
-          show(error instanceof MockRequestError && error.code !== "network" ? "この対象を閲覧する権限がありません。移動しませんでした。" : failureText(error, "移動の確認"), "rejected"),
+          show(error instanceof MockRequestError && error.code !== "network" ? copy("この対象を閲覧する権限がありません。移動しませんでした。", "You do not have permission to view this item. The member list was not opened.") : operationFailure(error, "移動の確認", "the navigation check"), "rejected"),
       )
       .finally(() => {
         inFlight.finish(ticket)
@@ -1662,7 +1686,7 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
         </div>
         <T>{opened && (
           <p className="text-ui" data-testid="perm-revoked-opened">
-            メンバーの一覧（{opened.count} 人）を表示しています（模擬）。
+            {copy(`メンバーの一覧（${opened.count} 人）を表示しています（模擬）。`, `Showing the member list (${opened.count} members; simulated).`)}
           </p>
         )}</T>
       </div>

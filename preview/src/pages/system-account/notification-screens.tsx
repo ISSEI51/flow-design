@@ -479,9 +479,13 @@ export function NotificationInbox({
       setRemoveError({
         scope: scopeKey,
         unknown,
-        message: unknown
-          ? `「${item.title}」を削除できたかを確認できませんでした。最新の状態を取得し直しています。`
-          : `「${item.title}」を削除できませんでした。もう一度お試しください。`,
+        message: locale === "en"
+          ? unknown
+            ? `Could not confirm whether “${t(item.title)}” was deleted. Refreshing the latest state.`
+            : `Could not delete “${t(item.title)}”. Try again.`
+          : unknown
+            ? `「${item.title}」を削除できたかを確認できませんでした。最新の状態を取得し直しています。`
+            : `「${item.title}」を削除できませんでした。もう一度お試しください。`,
       })
       if (unknown) feed.reload()
       return
@@ -527,7 +531,7 @@ export function NotificationInbox({
               <T>{notice && <NavigateNotice message={notice} />}</T>
               <T>{removeMessage && (
                 <Alert variant="warning" data-slot="notification-remove-error">
-                  <AlertTitle>{removeError!.unknown ? "削除の結果を確認しています" : "削除できませんでした"}</AlertTitle>
+                  <AlertTitle>{t(removeError!.unknown ? "削除の結果を確認しています" : "削除できませんでした")}</AlertTitle>
                   <AlertDescription>{removeMessage}</AlertDescription>
                 </Alert>
               )}</T>
@@ -540,7 +544,7 @@ export function NotificationInbox({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`「${item.title}」のお知らせを削除`}
+            aria-label={locale === "en" ? `Delete notification: ${t(item.title)}` : `「${item.title}」のお知らせを削除`}
             title={t("お知らせを削除")}
             className="pointer-coarse:size-12"
             loading={removingIds.has(item.id)}
@@ -572,11 +576,12 @@ export function TargetScreen({
   onBack?: () => void
   backLabel?: string
 }) {
+  const t = useSystemAccountText()
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="ntf-target">
       {onBack && (
         <Button variant="link" size="sm" className="self-start" onClick={onBack} data-testid="ntf-back">
-          {backLabel}
+          {t(backLabel)}
         </Button>
       )}
       <h3 className="text-heading" tabIndex={-1} data-testid="ntf-target-title">

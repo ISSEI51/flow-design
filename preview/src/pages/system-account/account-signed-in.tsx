@@ -1,4 +1,5 @@
 import { LocalizedDataRegionError } from "./locale"
+import { usePreviewLocale } from "../../preview-locale"
 import { useSystemAccountText } from "./locale"
 import { T } from "./locale"
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
@@ -672,6 +673,7 @@ function CustomersPage(props: PageBodyProps) {
 /** 閲覧できる顧客の一覧。担当者だけに制限された顧客は、サーバーが件数と一覧に含めない */
 function CustomerLinks({ scope, revision, go, limit, title }: PageBodyProps & { limit?: number; title: string }) {
   const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const scopeKey = scopeKeyOf(scope)
   const data = useBrowseData({
     query: revision,
@@ -690,7 +692,7 @@ function CustomerLinks({ scope, revision, go, limit, title }: PageBodyProps & { 
       </h2>
       <T>{!limit && (
         <p className="text-ui text-muted-foreground" data-testid="acct-customer-count">
-          {current ? `${current.customerCount} 件` : "読み込んでいます"}
+          {current ? locale === "en" ? `${current.customerCount} customers` : `${current.customerCount} 件` : t("読み込んでいます")}
         </p>
       )}</T>
       <T>{!current && limit && <p className="text-ui text-muted-foreground"><T>読み込んでいます</T></p>}</T>
@@ -716,7 +718,7 @@ function CustomerLinks({ scope, revision, go, limit, title }: PageBodyProps & { 
       {limit && current && current.customerCount > limit && (
         <div>
           <Button variant="link" className="px-0" onClick={() => go({ page: "customers" })}>
-            <T>すべての顧客を見る（</T>{current.customerCount} 件）
+            {locale === "en" ? `View all customers (${current.customerCount})` : <><T>すべての顧客を見る（</T>{current.customerCount} 件）</>}
           </Button>
         </div>
       )}
@@ -726,13 +728,14 @@ function CustomerLinks({ scope, revision, go, limit, title }: PageBodyProps & { 
 
 function SettingsPage({ userId, route, permissions, access, monitor, notificationsApi: connectedNotificationsApi, go }: PageBodyProps) {
   const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const ws = route.ws
   // 設定の保存を接続の監視とつなぐ。接続を確認できない間（オフラインなど）は、即時保存と明示的な保存を送らない（SYS-3）
   const connectedSettingsApi = useConnectedApi(settingsApi, monitor, settingsMutations)
   const settingsScope = useMemo(() => ({ userId, workspaceId: ws, permissions }), [userId, ws, permissions])
   const [browserPermission, setBrowserPermission] = useState<BrowserPermission>("default")
   return (
-    <PageFrame title={t("設定")} description={`${users[userId].name}さんの個人の設定と、${orgNameOf(ws)}の設定`}>
+    <PageFrame title={t("設定")} description={locale === "en" ? `Personal settings for ${t(users[userId].name)} and settings for ${t(orgNameOf(ws))}` : `${users[userId].name}さんの個人の設定と、${orgNameOf(ws)}の設定`}>
       <SettingsArea
         scope={settingsScope}
         api={connectedSettingsApi}

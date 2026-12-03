@@ -756,6 +756,7 @@ function CustomersScreen({
   Title: Heading
 }) {
   const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const scope = `${viewerScope(viewer)}|${space}`
   const canCreate = can(viewer, "customers.edit")
   const [search, setSearch] = useState({ scope, value: "" })
@@ -912,7 +913,7 @@ function CustomersScreen({
               </li>
             ))}
             {list.data.total > list.data.rows.length && (
-              <li className="pt-3 text-caption text-muted-foreground">ほか {list.data.total - list.data.rows.length} <T>件</T></li>
+              <li className="pt-3 text-caption text-muted-foreground">{locale === "en" ? `${list.data.total - list.data.rows.length} more` : <>ほか {list.data.total - list.data.rows.length} <T>件</T></>}</li>
             )}
           </ul>
         )}</T>

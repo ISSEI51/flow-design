@@ -84,6 +84,15 @@ const english: Record<string, string> = {
 }
 
 Object.assign(english, {
+  "申請の結果を確認できませんでした。申請の状態を確認しています。": "Could not confirm the request outcome. Checking request status.",
+  "すでに権限があります。表示を更新しています。": "You already have this permission. Updating the display.",
+  "申請を送れませんでした。もう一度お試しください。": "Could not send the request. Try again.",
+  "もう一度申請する": "Request again",
+  "メンバーのロールを変更する権限がありません": "You do not have permission to change member roles",
+  "自分にない権限を含むロールは付与できません": "You cannot assign a role containing permissions you do not have",
+  "メンバーが見つかりません": "Member not found",
+  "ワークスペースの最後の管理者のため、ロールを変更できません": "The last workspace administrator's role cannot be changed",
+  "自分自身のロールは変更できません。ほかの管理者に依頼してください": "You cannot change your own role. Ask another administrator",
   "正常": "Operational", "接続中": "Connecting", "動作が遅い": "Degraded performance",
   "一部の障害": "Partial outage", "停止中": "Outage", "メンテナンス中": "Under maintenance",
   "状態を確認できません": "Status unavailable",
@@ -1382,6 +1391,10 @@ Object.assign(english, {
   "削除できませんでした": "Could not delete",
   "この作業は対応待ちです。対応を完了しても、お知らせの既読・未読は変わりません。": "This task needs attention. Completing it does not change whether the notification is read.",
   "業務の対応が必要な作業はありません。": "There are no tasks requiring action.",
+  "佐藤 花子としてログインし直す（模擬）": "Sign in again as Hanako Sato (simulated)",
+  "接続を解除": "Disconnect",
+  "ログインのときに、パスワードに加えて認証アプリのコードを求めます。": "Require an authenticator app code as well as a password when signing in.",
+  "現在の契約プランでは利用できません": "Unavailable on the current plan",
 })
 
 export function systemAccountText(ja: string, locale: PreviewLocale): string {
@@ -1390,6 +1403,8 @@ export function systemAccountText(ja: string, locale: PreviewLocale): string {
   if (exact) return exact
   const permission = /^この操作には「(.+)」の権限が必要です$/.exec(ja)
   if (permission) return `This action requires ${permission[1].split("」「").map((name) => systemAccountText(name, locale)).join(" and ")} permission.`
+  const missingPermission = /^「(.+)」の権限がありません$/.exec(ja)
+  if (missingPermission) return `You do not have ${missingPermission[1].split("」「").map((name) => systemAccountText(name, locale)).join(" or ")} permission`
   const invalidCode = /^(.+)が正しくありません$/.exec(ja)
   if (invalidCode) return `Incorrect ${systemAccountText(invalidCode[1], locale).toLowerCase()}.`
   const attempts = /^入力し直してください。(?:あと (\d+) 回入力できます。)?$/.exec(ja)

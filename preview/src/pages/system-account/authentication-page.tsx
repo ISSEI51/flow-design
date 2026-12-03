@@ -1127,6 +1127,7 @@ function AccountContent({ account, onDirtyChange, exportApi }: { account: Accoun
 }
 
 function AccountDemo() {
+  const t = useSystemAccountText()
   const { toast, dismiss } = useToast()
   const [account, setAccount] = useState<Account | null>({ userId: "u-sato", workspaceId: "hq" })
   const [dirty, setDirty] = useState(false)
@@ -1229,7 +1230,7 @@ function AccountDemo() {
         </div>
       ) : (
         <div className="flex flex-col items-start gap-4" data-testid="auth-account-signed-out">
-          <Button onClick={() => change({ userId: "u-sato", workspaceId: "hq" })}>佐藤 花子としてログインし直す（模擬）</Button>
+          <Button onClick={() => change({ userId: "u-sato", workspaceId: "hq" })}>{t("佐藤 花子としてログインし直す（模擬）")}</Button>
         </div>
       )}</T>
       <DiscardChangesAlert

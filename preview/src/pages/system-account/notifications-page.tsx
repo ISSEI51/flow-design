@@ -604,7 +604,7 @@ function LifecycleDemo() {
         </div>
         <T>{item ? (
           <Table data-testid="ntf-lifecycle-table">
-            <TableCaption className="sr-only">「<T>{item.title}</T>」の状態</TableCaption>
+            <TableCaption className="sr-only">{locale === "en" ? `Status of “${t(item.title)}”` : <>「<T>{item.title}</T>」の状態</>}</TableCaption>
             <TableHeader>
               <TableRow>
                 <TableHead><T>段階</T></TableHead>

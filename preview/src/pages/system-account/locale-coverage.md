@@ -15,9 +15,18 @@ copy is translated at the page boundary.
 | Notifications | Center and list operations, unread states, navigation, delivery lifecycle, browser permission, dates, and product-specific notification titles | Internal center labels depend on Gallery commit `ba88c9f`; new-item and scope transitions need browser verification. |
 | Account App | Shared authentication, settings, onboarding, permissions, system, and notification views; integrated route labels and notices | It reads `window` during initial render and cannot be rendered with Node SSR. Its integrated route and state transitions need browser verification. |
 
-The six documentation pages were rendered in English with Node SSR. The
-remaining Japanese strings in that initial render are mock proper names and
-shared Preview labels. Compare's Use/Avoid labels are provided by shared commit
-`425880d`. AppLink's new-tab accessible label is awaiting the Preview
-foundation owner's shared change. The shared commits are not duplicated in
-this page-only branch.
+The six documentation pages were rendered in English with Node SSR at the
+initial implementation head. The independent review at `4e7a19282ec9081ae399956927077a34e10e346f`
+identified additional composed strings and accessible names. The follow-up
+localized notification deletion outcomes, permission request and role-change
+outcomes, revoked-permission actions, settings policy reasons, maintenance,
+and the smaller account, onboarding, and notification captions. Japanese
+branches and operation decisions retain their existing behavior.
+
+Shared dependencies remain separate from this page-only branch: Compare labels
+`425880df3214dc8290cddb3793e4dfc0c93f2a94`, Job Status labels and
+announcements `4364a1b57244f2e4bf33da21ecfea115f5d52952`, Notification
+Center labels `ba88c9f89dc4eba1b56006464406129f2b6bba75`, and AppLink's
+new-tab accessible name `f43ff866bc5c73be83ffa94fe05c03e64279644e`.
+These commits are not duplicated here. Browser verification of interactive
+states and integrated Account App routes remains pending an assigned slot.

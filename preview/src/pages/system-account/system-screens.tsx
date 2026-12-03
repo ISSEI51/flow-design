@@ -1598,7 +1598,9 @@ export function StatusPageExample({ api = systemServer, headingLevel = 3 }: { ap
                     <p className="text-ui font-medium"><T>{m.title}</T></p>
                     <p className="text-ui">{formatWindow(m.start, m.end, locale)}</p>
                     <p className="text-ui text-muted-foreground">
-                      {m.components.map((k) => serviceComponentLabels[k]).join("と")}を利用できません。{m.action}
+                      {locale === "en"
+                        ? `${m.components.map((k) => systemAccountText(serviceComponentLabels[k], locale)).join(" and ")} ${m.components.length === 1 ? "is" : "are"} unavailable. ${systemAccountText(m.action, locale)}`
+                        : `${m.components.map((k) => serviceComponentLabels[k]).join("と")}を利用できません。${m.action}`}
                     </p>
                   </li>
                 ))}

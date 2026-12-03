@@ -1,4 +1,5 @@
 import { useSystemAccountText } from "./locale"
+import { usePreviewLocale } from "../../preview-locale"
 import { T } from "./locale"
 import { useState, type FormEvent } from "react"
 
@@ -370,13 +371,16 @@ export function QuietHoursSection(props: SettingsSectionProps) {
 
 function QuietHoursForm(props: SettingsSectionProps & { record: PersonalRecord }) {
   const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const s = useDisplaySettings(props)
   const child = resolveDependent({
     parentEnabled: s.values.quietEnabled,
     value: { start: s.values.quietStart, end: s.values.quietEnd },
     inactiveReason: "「通知を止める時間帯」がオフのため、この時刻は使われていません。値は保持しています。",
   })
-  const mandatory = mandatoryNotifications.map((m) => `${notificationTypeLabels[m.type].replace(/（.*）/, "")}（${channelLabels[m.channel]}）`)
+  const mandatory = mandatoryNotifications.map((m) => locale === "en"
+    ? `Security notifications (${t(channelLabels[m.channel])})`
+    : `${notificationTypeLabels[m.type].replace(/（.*）/, "")}（${channelLabels[m.channel]}）`)
   const hourSelect = (key: "quietStart" | "quietEnd", testId: string) => (
     <Select items={hours} value={s.values[key]} readOnly={!s.canChange(key)} onValueChange={(v) => v && s.change(key, String(v))}>
       <SelectTrigger className="w-32" data-testid={testId}>
@@ -404,7 +408,7 @@ function QuietHoursForm(props: SettingsSectionProps & { record: PersonalRecord }
           data-setting-id="quiet"
           layout="inline"
           label={t("指定した時間帯は、プッシュ通知とメールを送らない")}
-          description={`${mandatory.join("、")}は、組織のポリシーで必須のため、この時間帯にも届きます。`}
+          description={locale === "en" ? `${mandatory.join(", ")} are required by your organization and will still be delivered during these hours.` : `${mandatory.join("、")}は、組織のポリシーで必須のため、この時間帯にも届きます。`}
           status={status(s, "quietEnabled", "set-quiet-status")}
         >
           <Switch checked={s.values.quietEnabled} readOnly={!s.canChange("quietEnabled")} onCheckedChange={(v) => s.change("quietEnabled", v)} data-testid="set-quiet-switch" />
@@ -412,7 +416,7 @@ function QuietHoursForm(props: SettingsSectionProps & { record: PersonalRecord }
         <div className="flex flex-col gap-6 border-s border-border ps-4" data-testid="set-quiet-children" data-active={child.active || undefined}>
           <SettingRow
             label={t("開始")}
-            description={child.active ? undefined : child.inactiveReason}
+            description={child.active ? undefined : locale === "en" ? "Quiet hours are off, so this time is not in use. Your selection is saved." : child.inactiveReason}
             status={status(s, "quietStart", "set-quiet-start-status")}
           >
             {hourSelect("quietStart", "set-quiet-start")}
@@ -422,7 +426,9 @@ function QuietHoursForm(props: SettingsSectionProps & { record: PersonalRecord }
           </SettingRow>
         </div>
         <p className="text-ui" data-testid="set-quiet-effective">
-          <T>現在の動作：</T>{child.active ? `${child.stored.start}〜${child.stored.end} の通知を止めています。` : "通知を止めていません。"}
+          <T>現在の動作：</T>{locale === "en"
+            ? child.active ? `Notifications are paused from ${child.stored.start} to ${child.stored.end}.` : "Notifications are not paused."
+            : child.active ? `${child.stored.start}〜${child.stored.end} の通知を止めています。` : "通知を止めていません。"}
         </p>
       </div>
     </Section>
@@ -644,6 +650,7 @@ function LoginSecurityForm(
   }
 ) {
   const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const { scope, api, policy } = props
   const s = useDisplaySettings(props)
   const [confirmOff, setConfirmOff] = useState(false)
@@ -708,7 +715,7 @@ function LoginSecurityForm(
           </SectionHeading>
         </SectionHeader>
         <div className="flex flex-col gap-6">
-          <SettingRow data-setting-id="password" label={t("パスワード")} description={`最終変更：${changedOn.replace(/-/g, "/")}`} status={<ActionStatus state={passwordState} onVerify={verifyPassword} testId="set-password-status" />}>
+          <SettingRow data-setting-id="password" label={t("パスワード")} description={locale === "en" ? `Last changed: ${new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${changedOn}T00:00:00Z`))}` : `最終変更：${changedOn.replace(/-/g, "/")}`} status={<ActionStatus state={passwordState} onVerify={verifyPassword} testId="set-password-status" />}>
             <Button variant="outline" onClick={() => setPasswordOpen(true)} data-testid="set-password-open">
               <T>パスワードを変更</T>
             </Button>
@@ -719,8 +726,8 @@ function LoginSecurityForm(
             label={t("2 段階認証")}
             description={
               mfa.locked
-                ? `${mfa.lockReason}${mfa.userValueIgnored ? "あなたの設定（オフ）は保持しており、ポリシーが変わると使われます。" : ""}`
-                : "ログインのときに、パスワードに加えて認証アプリのコードを求めます。"
+                ? locale === "en" ? `Your organization (${t(ws)}) requires two-step verification, so it cannot be turned off.${mfa.userValueIgnored ? " Your off preference is saved and will apply if the policy changes." : ""}` : `${mfa.lockReason}${mfa.userValueIgnored ? "あなたの設定（オフ）は保持しており、ポリシーが変わると使われます。" : ""}`
+                : t("ログインのときに、パスワードに加えて認証アプリのコードを求めます。")
             }
             status={status(s, "mfa", "set-mfa-status")}
           >
@@ -735,12 +742,12 @@ function LoginSecurityForm(
           <SettingRow
             data-setting-id="google"
             label={t("Google アカウントでのログイン")}
-            description={[google.connected ? `接続中：${google.account}` : "接続していません", !google.connected && socialReason].filter(Boolean).join("。")}
+            description={locale === "en" ? [google.connected ? `Connected: ${google.account}` : "Not connected", !google.connected && socialReason && (policy.requireSso ? `Your organization (${t(ws)}) requires SSO, so external accounts cannot be connected.` : `Your organization (${t(ws)}) does not allow sign-in with external accounts.`)].filter(Boolean).join(" ") : [google.connected ? `接続中：${google.account}` : "接続していません", !google.connected && socialReason].filter(Boolean).join("。")}
             status={<ActionStatus state={googleState} onVerify={verifyGoogle} testId="set-google-status" />}
           >
             {googleState.kind === "unknown" ? null : google.connected ? (
               <Button variant="outline" loading={googleState.kind === "busy"} onClick={() => toggleGoogle(false)} data-testid="set-google">
-                接続を解除
+                {t("接続を解除")}
               </Button>
             ) : (
               !socialReason && (
