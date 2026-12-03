@@ -15,6 +15,7 @@ type ConnectionState = {
 }
 
 type RecordEntry = { at: string; kind: string; name?: string; state?: ConnectionState; durationMs?: number }
+type DiagnosticStage = "trace-start" | "binding-registration" | "binding-callback" | "observer-setup" | "observer-callback" | "json-output" | "trace-output"
 
 // This recorder lives in the test process. It can still be attached after a test timeout,
 // when another page.evaluate would be unable to obtain the final browser state.
@@ -22,6 +23,8 @@ export class OperationalDashboardDiagnostics {
   private entries: RecordEntry[] = []
   private latest: ConnectionState | undefined
   private tracing = false
+  private bindingReady = false
+  private failedStages = new Set<DiagnosticStage>()
 
   constructor(private readonly page: Page, private readonly context: BrowserContext) {}
 
@@ -29,46 +32,85 @@ export class OperationalDashboardDiagnostics {
     this.entries.push({ at: entry.at ?? new Date().toISOString(), ...entry })
   }
 
+  private diagnosticFailure(stage: DiagnosticStage) {
+    if (this.failedStages.has(stage)) return
+    this.failedStages.add(stage)
+    this.add({ kind: "diagnostic-failure", name: stage })
+  }
+
   async start() {
     try {
       await this.context.tracing.start({ screenshots: true, snapshots: true, sources: true })
       this.tracing = true
-    } catch (error) {
-      this.add({ kind: "trace-start-error", name: String(error) })
+    } catch {
+      // Playwright may already own tracing (for example --trace=on). Leave it running.
+      this.diagnosticFailure("trace-start")
     }
-    await this.page.exposeBinding("__fdOperationalDashboardRecord", (_source, entry: RecordEntry) => {
-      this.latest = entry.state
-      this.add(entry)
-    })
+    try {
+      await this.page.exposeBinding("__fdOperationalDashboardRecord", (_source, entry: RecordEntry) => {
+        try {
+          this.latest = entry.state ?? this.latest
+          this.add(entry)
+        } catch {
+          try {
+            this.diagnosticFailure("binding-callback")
+          } catch {
+            // Even a failure in the diagnostic recorder must not reject the binding.
+          }
+        }
+      })
+      this.bindingReady = true
+    } catch {
+      this.diagnosticFailure("binding-registration")
+    }
   }
 
   async observe() {
-    await this.page.evaluate(() => {
-      const backend = window.__fdReference as ReferenceBackend
-      const control = backend.control
-      const record = (kind: string) => {
-        const connectionText = document.querySelector('[data-testid="ops-connection"]')?.textContent ?? ""
-        const approve = document.querySelector<HTMLButtonElement>('[data-testid="ops-queue-list"] [data-testid^="ops-approve-"]')
-        const state: ConnectionState = {
-          workspace: document.querySelector<HTMLSelectElement>('[data-testid="reference-verify-workspace"]')?.value ?? null,
-          transportOffline: control.isOffline(),
-          connection: connectionText.includes("確認しています") ? "checking" : connectionText.includes("接続できません") ? "offline" : connectionText ? "other" : "absent",
-          approve: !approve ? "absent" : approve.disabled || approve.getAttribute("aria-disabled") === "true" ? "disabled" : "enabled",
-          probes: control.requests("system.probe").slice(-4).map(({ seq, executed, settled, aborted, failure }) => ({ seq, executed, settled, aborted, failure })),
-          heldProbes: control.held().filter(({ kind }) => kind === "system.probe").map(({ seq }) => seq),
+    if (!this.bindingReady) return
+    try {
+      await this.page.evaluate(() => {
+        const backend = window.__fdReference as ReferenceBackend
+        const control = backend.control
+        let previous = ""
+        let observerFailed = false
+        const reportCallbackFailure = () => {
+          if (observerFailed) return
+          observerFailed = true
+          try {
+            void window.__fdOperationalDashboardRecord({ at: new Date().toISOString(), kind: "diagnostic-failure", name: "observer-callback" }).catch(() => undefined)
+          } catch {
+            // The diagnostic binding must not interrupt a system event or DOM update.
+          }
         }
-        const key = JSON.stringify(state)
-        if (key === previous && kind !== "system-event") return
-        previous = key
-        void window.__fdOperationalDashboardRecord({ at: new Date().toISOString(), kind, state }).catch(() => undefined)
-      }
-      let previous = ""
-      backend.subscribe((event) => {
-        if (event.type === "system") record("system-event")
+        const record = (kind: string) => {
+          try {
+            const connectionText = document.querySelector('[data-testid="ops-connection"]')?.textContent ?? ""
+            const approve = document.querySelector<HTMLButtonElement>('[data-testid="ops-queue-list"] [data-testid^="ops-approve-"]')
+            const state: ConnectionState = {
+              workspace: document.querySelector<HTMLSelectElement>('[data-testid="reference-verify-workspace"]')?.value ?? null,
+              transportOffline: control.isOffline(),
+              connection: connectionText.includes("確認しています") ? "checking" : connectionText.includes("接続できません") ? "offline" : connectionText ? "other" : "absent",
+              approve: !approve ? "absent" : approve.disabled || approve.getAttribute("aria-disabled") === "true" ? "disabled" : "enabled",
+              probes: control.requests("system.probe").slice(-4).map(({ seq, executed, settled, aborted, failure }) => ({ seq, executed, settled, aborted, failure })),
+              heldProbes: control.held().filter(({ kind }) => kind === "system.probe").map(({ seq }) => seq),
+            }
+            const key = JSON.stringify(state)
+            if (key === previous && kind !== "system-event") return
+            previous = key
+            void window.__fdOperationalDashboardRecord({ at: new Date().toISOString(), kind, state }).catch(reportCallbackFailure)
+          } catch {
+            reportCallbackFailure()
+          }
+        }
+        backend.subscribe((event) => {
+          if (event.type === "system") record("system-event")
+        })
+        new MutationObserver(() => record("dom-change")).observe(document.body, { childList: true, attributes: true, characterData: true, subtree: true })
+        record("observer-ready")
       })
-      new MutationObserver(() => record("dom-change")).observe(document.body, { childList: true, attributes: true, characterData: true, subtree: true })
-      record("observer-ready")
-    })
+    } catch {
+      this.diagnosticFailure("observer-setup")
+    }
   }
 
   async step<T>(name: string, action: () => Promise<T>): Promise<T> {
@@ -103,8 +145,9 @@ export class OperationalDashboardDiagnostics {
           path,
           contentType: "application/json",
         })
-      } catch (error) {
-        console.error(`Operational Dashboard diagnostic attachment failed: ${String(error)}`)
+      } catch {
+        this.diagnosticFailure("json-output")
+        console.error("Operational Dashboard diagnostic JSON output failed")
       }
     }
     if (!this.tracing) return
@@ -116,8 +159,9 @@ export class OperationalDashboardDiagnostics {
       } else {
         await this.context.tracing.stop()
       }
-    } catch (error) {
-      console.error(`Operational Dashboard trace attachment failed: ${String(error)}`)
+    } catch {
+      this.diagnosticFailure("trace-output")
+      console.error("Operational Dashboard diagnostic trace output failed")
     }
   }
 }
