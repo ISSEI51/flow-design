@@ -1,3 +1,7 @@
+import { LocalizedDataRegionError } from "./locale"
+import { systemAccountText, useSystemAccountText } from "./locale"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
+import { T, LocalizedAccessState } from "./locale"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Check, Minus } from "lucide-react"
 
@@ -31,9 +35,7 @@ import {
   type Restriction,
   type UnverifiedContentPolicy,
 } from "@/patterns/access"
-import { AccessState } from "@/patterns/access-state"
 import { useBrowseData } from "@/patterns/browse-data"
-import { DataRegionError } from "@/patterns/data-states"
 import { RestrictedAction, RestrictionNotice, useFocusRecovery } from "@/patterns/restricted-action"
 import { useScopeGuard, type ScopeGuard, type ScopeSnapshot, type ScopeTicket } from "@/patterns/scope-guard"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
@@ -103,8 +105,15 @@ const pendingText: Record<"loading" | "error" | "refreshing" | "stale", string> 
 }
 
 /** 問い合わせ先の文。管理者が登録されていない場合は、名前を出さない */
-export function contactText(scope: PermissionScope, subject = "") {
+export function contactText(scope: PermissionScope, subject = "", locale: PreviewLocale = "ja") {
   const admins = adminContactOf(scope.workspaceId).filter((u) => u.id !== scope.userId)
+  if (locale === "en") {
+    const who = admins.length
+      ? admins.map((u) => `${systemAccountText(u.name, locale)} (${u.email})`).join(", ")
+      : "a workspace administrator"
+    const lead = ({ "必要な場合は、": "If needed, contact ", "契約の変更は、": "For subscription changes, contact ", "設定は、": "For setup, contact ", "変更が必要な場合は、": "If changes are needed, contact " } as Record<string, string>)[subject] ?? "Contact "
+    return `${lead}${who}.`
+  }
   const who = admins.length ? `管理者の${admins.map((u) => `${u.name}さん（${u.email}）`).join("、")}` : "ワークスペースの管理者"
   return `${subject}${who}に問い合わせてください。`
 }
@@ -156,25 +165,32 @@ export function usePermissionAccess({ scope, api, onResolved }: { scope: Permiss
 }
 
 // ---------------------------------------------------------------- 解決の方法
+export function planExplanation(planName: string, businessName: string, addedFeatures: string[], locale: PreviewLocale) {
+  if (locale === "ja") return `現在のプランは${planName}です。${businessName}プランでは、${addedFeatures.join("と")}も利用できます。`
+  const current = systemAccountText(planName, locale)
+  if (addedFeatures.length === 0) return `Your current plan is ${current}.`
+  const business = systemAccountText(businessName, locale)
+  const features = new Intl.ListFormat("en", { style: "long", type: "conjunction" })
+    .format(addedFeatures.map((feature) => systemAccountText(feature, locale)))
+  return `Your current plan is ${current}. The ${business} plan also includes ${features}.`
+}
+
 function PlanInfo({ scope }: { scope: PermissionScope }) {
+  const locale = usePreviewLocale()
   const [open, setOpen] = useState(false)
   const plan = plans[workspaces[scope.workspaceId].plan]
   const business = plans.business
+  const addedFeatures = business.features.filter((f) => !plan.features.includes(f)).map(featureLabel)
   return (
     <div className="flex flex-col gap-2">
       <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="self-start">
-        契約プランを確認
+        <T>契約プランを確認</T>
       </Button>
-      {open && (
+      <T>{open && (
         <p className="text-ui" data-testid="perm-plan-info">
-          現在のプランは{plan.name}です。{business.name}プランでは、
-          {business.features
-            .filter((f) => !plan.features.includes(f))
-            .map(featureLabel)
-            .join("と")}
-          も利用できます。
+          {planExplanation(plan.name, business.name, addedFeatures, locale)}
         </p>
-      )}
+      )}</T>
     </div>
   )
 }
@@ -186,9 +202,9 @@ function PrerequisiteForm({ id, onResolve }: { id: string; onResolve: (id: strin
   return (
     <div className="flex w-full flex-col gap-3">
       <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="self-start">
-        {prerequisiteLabels[id] ?? "設定"}を開く
+        {prerequisiteLabels[id] ?? "設定"}<T>を開く</T>
       </Button>
-      {open && (
+      <T>{open && (
         <form
           className="flex max-w-md flex-col gap-3"
           onSubmit={(e) => {
@@ -198,16 +214,16 @@ function PrerequisiteForm({ id, onResolve }: { id: string; onResolve: (id: strin
           }}
         >
           <Field invalid={error}>
-            <FieldLabel>送信元のアドレス</FieldLabel>
+            <FieldLabel><T>送信元のアドレス</T></FieldLabel>
             <Input type="email" value={value} onChange={(e) => (setValue(e.target.value), setError(false))} placeholder="sales@example.com" />
-            <FieldDescription>例の設定です。送信の確認は行いません。</FieldDescription>
+            <FieldDescription><T>例の設定です。送信の確認は行いません。</T></FieldDescription>
           </Field>
-          {error && <p className="text-ui text-destructive">メールアドレスの形式で入力してください。</p>}
+          {error && <p className="text-ui text-destructive"><T>メールアドレスの形式で入力してください。</T></p>}
           <Button type="submit" size="sm" className="self-start">
-            設定を保存
+            <T>設定を保存</T>
           </Button>
         </form>
-      )}
+      )}</T>
     </div>
   )
 }
@@ -228,10 +244,11 @@ export function Resolution({
   revision: number
   onResolvePrerequisite?: (id: string) => void
 }): ReactNode {
+  const locale = usePreviewLocale()
   const authorizationResolution = (missing: Permission[]) => {
     const requestable = missing.every((p) => requestablePermissions.includes(p))
     if (requestable && missing.length === 1) return <PermissionRequest scope={scope} permission={missing[0]} api={api} revision={revision} access={access} />
-    return <p className="text-ui text-muted-foreground">{contactText(scope, "必要な場合は、")}</p>
+    return <p className="text-ui text-muted-foreground">{contactText(scope, "必要な場合は、", locale)}</p>
   }
   switch (reason.kind) {
     case "unresolved":
@@ -240,24 +257,24 @@ export function Resolution({
       if (reason.missing?.length && reason.status === "refreshing") return authorizationResolution(reason.missing)
       return reason.status === "error" || reason.status === "stale" ? (
         <Button variant="outline" size="sm" onClick={access.reload}>
-          権限を再確認
+          <T>権限を再確認</T>
         </Button>
       ) : null
     case "authorization":
       return authorizationResolution(reason.missing)
     case "entitlement":
       // 権限もない利用者には、契約プランの案内を示さない（契約プランを変えても解決せず、機能の存在を知らせることになるため）。
-      if (reason.missing.length > 0) return <p className="text-ui text-muted-foreground">{contactText(scope, "必要な場合は、")}</p>
+      if (reason.missing.length > 0) return <p className="text-ui text-muted-foreground">{contactText(scope, "必要な場合は、", locale)}</p>
       return can(access, "billing.manage") ? (
         <PlanInfo scope={scope} />
       ) : (
-        <p className="text-ui text-muted-foreground">{contactText(scope, "契約の変更は、")}</p>
+        <p className="text-ui text-muted-foreground">{contactText(scope, "契約の変更は、", locale)}</p>
       )
     case "prerequisite":
       return can(access, "settings.org.edit") && onResolvePrerequisite ? (
         <PrerequisiteForm id={reason.prerequisite} onResolve={onResolvePrerequisite} />
       ) : (
-        <p className="text-ui text-muted-foreground">{contactText(scope, "設定は、")}</p>
+        <p className="text-ui text-muted-foreground">{contactText(scope, "設定は、", locale)}</p>
       )
     default:
       return null
@@ -302,6 +319,7 @@ export function RestrictedOperations({
   onResolvePrerequisite?: (id: string) => void
   onRun?: (result: { operation: ExampleOperation; ok: boolean; message: string }) => void
 }) {
+  const t = useSystemAccountText()
   const guard = useScopeGuard(access.scopeKey)
   const running = useInFlight<string>(guard)
   const [result, setResult] = useState("")
@@ -362,7 +380,7 @@ export function RestrictedOperations({
       aria-busy={access.status === "loading" || undefined}
     >
       <ul className="flex flex-col gap-6">
-        {operations.map((op) => {
+        <T>{operations.map((op) => {
           const decision = decideAccess(access, requirementOf(op, conditions.pending || runningShown !== null))
           const presentation = presentAction(decision, {
             relevance: op.relevance,
@@ -375,7 +393,7 @@ export function RestrictedOperations({
               <RestrictedAction
                 presentation={presentation}
                 data-testid={`perm-op-${op.id}`}
-                reason={presentation.reason ? restrictionText(presentation.reason, labels) : undefined}
+                reason={presentation.reason ? t(restrictionText(presentation.reason, labels)) : undefined}
                 resolution={
                   presentation.reason ? (
                     <Resolution
@@ -391,13 +409,13 @@ export function RestrictedOperations({
               >
                 {(control) => (
                   <Button variant="outline" className="self-start" {...control} loading={runningShown === op.id} onClick={() => run(op)}>
-                    {op.label}
+                    <T>{op.label}</T>
                   </Button>
                 )}
               </RestrictedAction>
             </li>
           )
-        })}
+        })}</T>
       </ul>
       <p role="status" className={shownResult ? "mt-6 text-ui" : "text-ui"} data-testid="perm-ops-result">
         {shownResult}
@@ -432,6 +450,8 @@ export function PermissionRequest({
   access?: Access
   onRequested?: (request: PermissionRequestRecord, created: boolean) => void
 }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const scopeKey = scopeKeyOf(scope)
   const list = useBrowseData({
     query: permission,
@@ -470,9 +490,13 @@ export function PermissionRequest({
           list.setData((rows) => [...rows.filter((r) => r.id !== request.id), request], { scopeKey: target.scopeKey })
           setMessage({
             scope: target.scopeKey,
-            text: created
-              ? `「${target.label}」の権限を申請しました。承認されると、この操作を利用できます。`
-              : `「${target.label}」の権限は、すでに申請しています（承認待ち）。`,
+            text: locale === "en"
+              ? created
+                ? `Requested ${t(target.label)} permission. You can use this action after approval.`
+                : `${t(target.label)} permission has already been requested (awaiting approval).`
+              : created
+                ? `「${target.label}」の権限を申請しました。承認されると、この操作を利用できます。`
+                : `「${target.label}」の権限は、すでに申請しています（承認待ち）。`,
             error: false,
           })
           onRequested?.(request, created)
@@ -487,12 +511,11 @@ export function PermissionRequest({
           }
           setMessage({
             scope: target.scopeKey,
-            text:
-              error instanceof MockUnknownError
-                ? "申請の結果を確認できませんでした。申請の状態を確認しています。"
-                : code === "already-granted"
-                  ? "すでに権限があります。表示を更新しています。"
-                  : "申請を送れませんでした。もう一度お試しください。",
+            text: t(error instanceof MockUnknownError
+              ? "申請の結果を確認できませんでした。申請の状態を確認しています。"
+              : code === "already-granted"
+                ? "すでに権限があります。表示を更新しています。"
+                : "申請を送れませんでした。もう一度お試しください。"),
             error: !(error instanceof MockUnknownError) && code !== "already-granted",
           })
         },
@@ -510,58 +533,64 @@ export function PermissionRequest({
     setChecking(null)
     setMessage({
       scope: scopeKey,
-      text: found
-        ? `「${label}」の権限は申請されていました。承認を待っています。`
-        : `「${label}」の権限は申請されていませんでした。必要な場合は、もう一度申請してください。`,
+      text: locale === "en"
+        ? found
+          ? `${t(label)} permission was requested. Awaiting approval.`
+          : `${t(label)} permission was not requested. Request it again if needed.`
+        : found
+          ? `「${label}」の権限は申請されていました。承認を待っています。`
+          : `「${label}」の権限は申請されていませんでした。必要な場合は、もう一度申請してください。`,
       error: false,
     })
   }, [checking, list.status, list.fetchedAt]) // eslint-disable-line react-hooks/exhaustive-deps
   const shownMessage = message?.scope === scopeKey ? message : null
   let body: ReactNode
-  if (list.status === "loading" || list.status === "idle") body = <p className="text-ui text-muted-foreground">申請の状態を確認しています</p>
+  if (list.status === "loading" || list.status === "idle") body = <p className="text-ui text-muted-foreground"><T>申請の状態を確認しています</T></p>
   else if (list.status === "error")
     body = (
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-ui text-muted-foreground">申請の状態を確認できませんでした。</p>
+        <p className="text-ui text-muted-foreground"><T>申請の状態を確認できませんでした。</T></p>
         <Button variant="outline" size="sm" onClick={list.reload}>
-          再試行
+          <T>再試行</T>
         </Button>
       </div>
     )
   else if (latest?.status === "pending")
     body = (
       <p className="text-ui" data-testid="perm-request-status" data-status="pending">
-        「{label}」の権限を申請しています（承認待ち）。
+        {locale === "en" ? `${t(label)} permission requested (awaiting approval).` : <>「{label}」の権限を申請しています（承認待ち）。</>}
       </p>
     )
   else if (latest?.status === "approved")
     body = (
       <p className="text-ui" data-testid="perm-request-status" data-status="approved">
-        申請が承認されました。権限を反映しています。
+        <T>申請が承認されました。権限を反映しています。</T>
       </p>
     )
   else if (checking)
     // 照会の結果が出るまで、申請の操作を置かない（申請されていた場合に重ねて申請しない）。照会に失敗した場合は、照会をやり直す。
     body = list.refreshFailed ? (
       <div className="flex flex-wrap items-center gap-2" data-testid="perm-request-checking" data-failed="true">
-        <p className="text-ui text-muted-foreground">申請の状態を確認できませんでした。申請し直す前に、状態を確認してください。</p>
+        <p className="text-ui text-muted-foreground"><T>申請の状態を確認できませんでした。申請し直す前に、状態を確認してください。</T></p>
         <Button variant="outline" size="sm" onClick={list.reload}>
-          申請の状態を確認
+          <T>申請の状態を確認</T>
         </Button>
       </div>
     ) : (
       <p className="text-ui text-muted-foreground" aria-busy="true" data-testid="perm-request-checking">
-        申請の状態を確認しています
+        <T>申請の状態を確認しています</T>
       </p>
     )
   else
     body = (
       <div className="flex flex-col gap-2">
-        {latest?.status === "rejected" && (
+        <T>{latest?.status === "rejected" && (
           <p className="text-ui" data-testid="perm-request-status" data-status="rejected">
-            「{label}」の権限の申請は却下されました。必要な場合は、理由を添えて管理者に相談してください。
+            {locale === "en"
+              ? `Your request for ${t(label)} permission was rejected. If needed, contact an administrator and explain why you need access.`
+              : <>「{label}」の権限の申請は却下されました。必要な場合は、理由を添えて管理者に相談してください。</>}
           </p>
-        )}
+        )}</T>
         <Button
           variant="secondary"
           size="sm"
@@ -570,7 +599,7 @@ export function PermissionRequest({
           disabled={list.status === "refreshing" || !accessVerified}
           onClick={submit}
         >
-          {latest?.status === "rejected" ? "もう一度申請する" : `「${label}」の権限を申請`}
+          {latest?.status === "rejected" ? t("もう一度申請する") : locale === "en" ? `Request ${t(label)} permission` : `「${label}」の権限を申請`}
         </Button>
       </div>
     )
@@ -582,7 +611,7 @@ export function PermissionRequest({
     >
       {body}
       <p role="status" className={shownMessage?.error ? "text-ui text-destructive" : "text-ui text-muted-foreground"}>
-        {shownMessage?.text ?? ""}
+        <T>{shownMessage?.text ?? ""}</T>
       </p>
     </div>
   )
@@ -610,6 +639,8 @@ export function PageAccessView({
   concealForbidden?: boolean
   headingLevel?: 1 | 2 | 3
 }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const scopeKey = scope ? scopeKeyOf(scope) : "anonymous"
   const page = useBrowseData({
     query: path,
@@ -619,9 +650,9 @@ export function PageAccessView({
   })
   if (page.status === "error")
     return (
-      <DataRegionError
-        title="ページを読み込めませんでした"
-        description="サーバーに接続できませんでした。"
+      <LocalizedDataRegionError
+        title={t("ページを読み込めませんでした")}
+        description={t("サーバーに接続できませんでした。")}
         onRetry={page.reload}
         data-testid="perm-page-error"
       />
@@ -629,52 +660,66 @@ export function PageAccessView({
   if (!page.isCurrent || !page.data)
     return (
       <p className="py-12 text-center text-ui text-muted-foreground" aria-busy="true" data-testid="perm-page-loading">
-        読み込んでいます
+        <T>読み込んでいます</T>
       </p>
     )
   const kind = pageAccessFromStatus(page.data.status, { concealForbidden })
   const back = (
     <Button variant="outline" onClick={() => onNavigate("/customers")}>
-      顧客の一覧へ
+      <T>顧客の一覧へ</T>
     </Button>
   )
   if (kind === "unauthenticated")
     return (
-      <AccessState
+      <LocalizedAccessState
         kind="unauthenticated"
         headingLevel={headingLevel}
         data-testid="perm-page-state"
-        actions={<Button onClick={onSignIn}>ログイン（模擬）</Button>}
+        actions={<Button onClick={onSignIn}><T>ログイン（模擬）</T></Button>}
       />
     )
   if (kind === "forbidden")
     return (
-      <AccessState
+      <LocalizedAccessState
         kind="forbidden"
         headingLevel={headingLevel}
         data-testid="perm-page-state"
-        description={`契約と請求の設定は、管理者だけが表示できます。${scope ? contactText(scope, "必要な場合は、") : ""}`}
+        description={locale === "en"
+          ? `Only administrators can view contracts and billing settings. ${scope ? contactText(scope, "必要な場合は、", locale) : ""}`
+          : `契約と請求の設定は、管理者だけが表示できます。${scope ? contactText(scope, "必要な場合は、") : ""}`}
         actions={back}
       />
     )
   if (kind === "not-found" || page.data.status !== 200)
-    return <AccessState kind="not-found" headingLevel={headingLevel} data-testid="perm-page-state" actions={back} />
+    return <LocalizedAccessState kind="not-found" headingLevel={headingLevel} data-testid="perm-page-state" actions={back} />
   const Heading = `h${headingLevel}` as const
   return (
     <div className="flex flex-col gap-2 py-6" data-testid="perm-page-content">
-      <Heading className="text-heading">{page.data.title}</Heading>
+      <Heading className="text-heading"><T>{page.data.title}</T></Heading>
       <p className="text-ui text-muted-foreground">{page.data.body}</p>
     </div>
   )
 }
 
 // ---------------------------------------------------------------- 部分的な閲覧権限
+export function customerCountText(count: number, locale: PreviewLocale) {
+  return locale === "en" ? `${count} customer${count === 1 ? "" : "s"}` : `${count} 件`
+}
+
+export function exportCountText(count: number, locale: PreviewLocale) {
+  return locale === "en"
+    ? `The export includes the ${count} customer${count === 1 ? "" : "s"} shown.`
+    : `書き出しの対象は、表示している ${count} 件です。`
+}
+
 /**
  * ワークスペースの概要。閲覧できる情報は表示し、閲覧できない情報はサーバーが送らない。
  * 担当者だけが閲覧できる顧客は、件数、検索の結果、書き出しの対象に含めない（存在を明かさない）。
  * メンバーの一覧は存在を明かしてよいため、権限がない場合は理由と申請を示す。契約と請求は管理の機能のため、セクションごと表示しない。
  */
 export function PartialOverview({ scope, api, access, revision }: { scope: PermissionScope; api: PermissionApi; access: Access; revision: number }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const scopeKey = scopeKeyOf(scope)
   const [search, setSearch] = useState("")
   const data = useBrowseData({
@@ -689,45 +734,45 @@ export function PartialOverview({ scope, api, access, revision }: { scope: Permi
     <div className="flex flex-col gap-10" data-testid="perm-overview" data-scope={access.grants?.scope ?? ""}>
       <section className="flex flex-col gap-4" aria-labelledby="perm-overview-customers">
         <h3 id="perm-overview-customers" className="text-heading">
-          顧客
+          <T>顧客</T>
         </h3>
         <Field className="max-w-sm">
-          <FieldLabel>顧客を検索</FieldLabel>
+          <FieldLabel><T>顧客を検索</T></FieldLabel>
           <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="perm-overview-search" />
         </Field>
-        {data.status === "error" ? (
-          <DataRegionError title="顧客を取得できませんでした" onRetry={data.reload} />
+        <T>{data.status === "error" ? (
+          <LocalizedDataRegionError title={t("顧客を取得できませんでした")} onRetry={data.reload} />
         ) : (
           <div aria-busy={!current || undefined} className="flex flex-col gap-3">
             <p className="text-ui" data-testid="perm-overview-count" data-ready={Boolean(current) || undefined}>
-              {current ? `${current.customerCount} 件` : "読み込んでいます"}
+              {current ? customerCountText(current.customerCount, locale) : t("読み込んでいます")}
             </p>
             {current && (
               <ul className="flex flex-col text-ui" data-testid="perm-overview-results">
                 {current.customers.map((c) => (
                   <li key={c.id} className="border-b border-border py-2 last:border-b-0">
-                    {c.company}
+                    <T>{c.company}</T>
                   </li>
                 ))}
               </ul>
             )}
-            {current && <p className="text-ui text-muted-foreground">書き出しの対象は、表示している {current.customerCount} 件です。</p>}
+            {current && <p className="text-ui text-muted-foreground">{exportCountText(current.customerCount, locale)}</p>}
           </div>
-        )}
+        )}</T>
       </section>
 
       <section className="flex flex-col gap-4" aria-labelledby="perm-overview-members" data-testid="perm-overview-members">
         <h3 id="perm-overview-members" className="text-heading">
-          メンバー
+          <T>メンバー</T>
         </h3>
-        {members.mode === "pending" ? (
+        <T>{members.mode === "pending" ? (
           <p className="text-ui text-muted-foreground" data-testid="perm-overview-members-pending" data-status={members.status}>
-            {pendingText[members.status]}
+            <T>{pendingText[members.status]}</T>
           </p>
         ) : members.mode === "hidden" ? (
           <RestrictionNotice
-            title="メンバーの一覧を表示する権限がありません"
-            description="顧客の情報は、引き続き表示できます。"
+            title={t("メンバーの一覧を表示する権限がありません")}
+            description={t("顧客の情報は、引き続き表示できます。")}
             restriction={members.reason.kind}
             actions={<PermissionRequest scope={scope} permission="members.view" api={api} revision={revision} />}
           />
@@ -735,29 +780,29 @@ export function PartialOverview({ scope, api, access, revision }: { scope: Permi
           <ul className="flex flex-col text-ui">
             {current.members.map((m) => (
               <li key={m.userId} className="flex flex-wrap justify-between gap-x-4 border-b border-border py-2 last:border-b-0">
-                <span>{m.name}</span>
-                <span className="text-muted-foreground">{modelRoles[m.role].name}</span>
+                <span><T>{m.name}</T></span>
+                <span className="text-muted-foreground"><T>{modelRoles[m.role].name}</T></span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-ui text-muted-foreground">読み込んでいます</p>
-        )}
+          <p className="text-ui text-muted-foreground"><T>読み込んでいます</T></p>
+        )}</T>
       </section>
 
-      {current?.billing && (
+      <T>{current?.billing && (
         <section className="flex flex-col gap-4" aria-labelledby="perm-overview-billing" data-testid="perm-overview-billing">
           <h3 id="perm-overview-billing" className="text-heading">
-            契約と請求
+            <T>契約と請求</T>
           </h3>
           <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-ui">
-            <dt className="text-muted-foreground">プラン</dt>
+            <dt className="text-muted-foreground"><T>プラン</T></dt>
             <dd>{current.billing.plan}</dd>
-            <dt className="text-muted-foreground">席の数</dt>
+            <dt className="text-muted-foreground"><T>席の数</T></dt>
             <dd>{current.billing.seats}</dd>
           </dl>
         </section>
-      )}
+      )}</T>
     </div>
   )
 }
@@ -768,9 +813,11 @@ export function PartialOverview({ scope, api, access, revision }: { scope: Permi
  * 組織の設定を閲覧できない利用者には、何も描画しない（管理の機能のため）。
  */
 export function OrgSecuritySettings({ scope, access }: { scope: PermissionScope; access: Access }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const content = resolveContentAccess(access, { view: ["settings.org.view"], edit: ["settings.org.edit"] })
   if (content.mode === "hidden") return null
-  if (content.mode === "pending") return <p className="text-ui text-muted-foreground">{pendingText[content.status]}</p>
+  if (content.mode === "pending") return <p className="text-ui text-muted-foreground"><T>{pendingText[content.status]}</T></p>
   // 組織のポリシーの正本は Settings の模擬のサーバー（保存した値を示す）
   const org = orgPolicyOf(scope.workspaceId)
   // 表示の判断であり、操作の判断ではない。契約プランの機能だけを確かめる。
@@ -780,51 +827,53 @@ export function OrgSecuritySettings({ scope, access }: { scope: PermissionScope;
   const editNoticeId = "perm-org-edit-notice"
   return (
     <div className="flex flex-col gap-6" data-testid="perm-org-settings" data-scope={access.grants?.scope ?? ""}>
-      {content.mode === "read-only" && (
+      <T>{content.mode === "read-only" && (
         <RestrictionNotice
           id={editNoticeId}
-          title="組織の設定は閲覧だけできます"
-          description={`変更には「${permissionLabel("settings.org.edit")}」の権限が必要です。${contactText(scope, "変更が必要な場合は、")}`}
+          title={t("組織の設定は閲覧だけできます")}
+          description={locale === "en"
+            ? `Changes require ${t(permissionLabel("settings.org.edit"))} permission. ${contactText(scope, "変更が必要な場合は、", locale)}`
+            : `変更には「${permissionLabel("settings.org.edit")}」の権限が必要です。${contactText(scope, "変更が必要な場合は、")}`}
           restriction={content.reason.kind}
           data-testid="perm-org-readonly"
         />
-      )}
+      )}</T>
       <dl className="flex flex-col">
         <div className="grid gap-1 border-b border-border py-4 first:pt-0 sm:grid-cols-[14rem_1fr] sm:gap-6">
-          <dt className="text-ui font-medium">多要素認証を必須にする</dt>
-          <dd className="text-ui">{org.requireMfa ? "必須" : "任意"}</dd>
+          <dt className="text-ui font-medium"><T>多要素認証を必須にする</T></dt>
+          <dd className="text-ui">{t(org.requireMfa ? "必須" : "任意")}</dd>
         </div>
         <div
           className="grid gap-1 border-b border-border py-4 sm:grid-cols-[14rem_1fr] sm:gap-6"
           data-testid="perm-org-sso"
           data-restriction={ssoEntitled ? undefined : ssoReason.kind}
         >
-          <dt className="text-ui font-medium">{featureLabel("sso")}</dt>
+          <dt className="text-ui font-medium">{t(featureLabel("sso"))}</dt>
           <dd className="flex min-w-0 flex-col gap-2 text-ui">
-            {ssoEntitled ? (
-              <span>{org.requireSso ? "必須" : "任意"}</span>
+            <T>{ssoEntitled ? (
+              <span>{t(org.requireSso ? "必須" : "任意")}</span>
             ) : (
               <>
-                <span>{restrictionText(ssoReason, labels)}。ビジネスプランで利用できます。</span>
+                <span>{t(restrictionText(ssoReason, labels))}<T>。ビジネスプランで利用できます。</T></span>
                 {/* 利用できる既存の機能を先に示す */}
-                {org.requireMfa && <span className="text-muted-foreground">現在は、多要素認証を必須にしてログインを保護しています。</span>}
+                {org.requireMfa && <span className="text-muted-foreground"><T>現在は、多要素認証を必須にしてログインを保護しています。</T></span>}
                 {can(access, "billing.manage") ? (
                   <PlanInfo scope={scope} />
                 ) : (
-                  <span className="text-muted-foreground">{contactText(scope, "契約の変更は、")}</span>
+                  <span className="text-muted-foreground">{contactText(scope, "契約の変更は、", locale)}</span>
                 )}
               </>
-            )}
+            )}</T>
           </dd>
         </div>
-        {audit.mode !== "hidden" && (
+        <T>{audit.mode !== "hidden" && (
           <div className="grid gap-1 py-4 sm:grid-cols-[14rem_1fr] sm:gap-6" data-testid="perm-org-audit" data-restriction={audit.reason?.kind}>
-            <dt className="text-ui font-medium">{featureLabel("audit-log")}</dt>
+            <dt className="text-ui font-medium">{t(featureLabel("audit-log"))}</dt>
             <dd className="text-ui">
-              {audit.mode === "enabled" ? "記録しています" : `${restrictionText(audit.reason, labels)}。ビジネスプランで利用できます。`}
+              {audit.mode === "enabled" ? t("記録しています") : `${t(restrictionText(audit.reason, labels))}${t("。ビジネスプランで利用できます。")}`}
             </dd>
           </div>
-        )}
+        )}</T>
       </dl>
     </div>
   )
@@ -899,6 +948,7 @@ export function CustomerEditor({
   serviceUnavailable?: boolean
   onSaved?: (record: RecordResponse) => void
 }) {
+  const t = useSystemAccountText()
   const scopeKey = scopeKeyOf(scope)
   const content = resolveContentAccess(access, { view: ["customers.view"], edit: ["customers.edit"], sensitivity: "protected", whileUnverified })
   // 確認中（内容を表示しない間）も、顧客の内容は取得し直す（サーバーが、その時点の権限で応答を決める）。
@@ -1078,19 +1128,19 @@ export function CustomerEditor({
     <div ref={containerRef} className="flex flex-col" data-testid="perm-editor" data-mode={mode} data-scope={access.grants?.scope ?? ""}>
       {/* 常に置いた Live Region。権限の変化と、その結果の扱いを知らせる */}
       <div role="status" data-testid="perm-editor-notice" data-notice={notice}>
-        {shownNotice && (
+        <T>{shownNotice && (
           <div className="flex flex-col gap-1 rounded-md bg-muted p-4">
             <p ref={noticeRef} tabIndex={-1} className="text-ui font-medium outline-none focus-visible:focus-ring">
-              {shownNotice.title}
+              <T>{shownNotice.title}</T>
             </p>
-            <p className="text-ui text-muted-foreground">{shownNotice.description}</p>
+            <p className="text-ui text-muted-foreground"><T>{shownNotice.description}</T></p>
           </div>
-        )}
+        )}</T>
       </div>
       <div className={shownNotice ? "mt-6" : undefined}>
-        {mode === "pending" || mode === "loading" ? (
+        <T>{mode === "pending" || mode === "loading" ? (
           <p className="text-ui text-muted-foreground" aria-busy="true">
-            {mode === "pending" ? "権限を確認しています" : "読み込んでいます"}
+            <T>{mode === "pending" ? "権限を確認しています" : "読み込んでいます"}</T>
           </p>
         ) : mode === "verifying" ? (
           // 最新の権限を確認している間は、顧客の内容を表示しない（whileUnverified: "hide"）。入力中の内容は保持する。
@@ -1103,20 +1153,20 @@ export function CustomerEditor({
             </p>
             {access.status === "stale" && (
               <Button variant="outline" size="sm" className="self-start" onClick={access.reload}>
-                権限を再確認
+                <T>権限を再確認</T>
               </Button>
             )}
           </div>
         ) : mode === "error" ? (
-          <DataRegionError
-            title="この顧客を表示できませんでした"
-            description="権限か内容を取得できませんでした。"
+          <LocalizedDataRegionError
+            title={t("この顧客を表示できませんでした")}
+            description={t("権限か内容を取得できませんでした。")}
             onRetry={() => (access.reload(), record.reload())}
           />
         ) : mode === "hidden" || !data ? null : (
           <div className="flex flex-col gap-6">
             <div className="flex flex-col gap-1">
-              <H className="text-heading">{data.company}</H>
+              <H className="text-heading"><T>{data.company}</T></H>
               <p className="text-ui text-muted-foreground">
                 {data.region}・{data.industry}
               </p>
@@ -1137,11 +1187,11 @@ export function CustomerEditor({
               >
                 {/* 一部の項目だけ変更できない場合は、その項目を Read Only の Input にする（値を選択してコピーできる） */}
                 <Field className="max-w-xs">
-                  <FieldLabel>顧客 ID</FieldLabel>
+                  <FieldLabel><T>顧客 ID</T></FieldLabel>
                   <Input readOnly value={data.id} data-testid="perm-editor-id" />
                 </Field>
                 <Field className="max-w-sm">
-                  <FieldLabel>担当者</FieldLabel>
+                  <FieldLabel><T>担当者</T></FieldLabel>
                   <Input
                     value={draft.values.owner}
                     onChange={(e) => setDraft({ ...draft, values: { ...draft.values, owner: e.target.value } })}
@@ -1149,7 +1199,7 @@ export function CustomerEditor({
                   />
                 </Field>
                 <Field>
-                  <FieldLabel>備考</FieldLabel>
+                  <FieldLabel><T>備考</T></FieldLabel>
                   <Textarea
                     value={draft.values.note}
                     onChange={(e) => setDraft({ ...draft, values: { ...draft.values, note: e.target.value } })}
@@ -1159,7 +1209,7 @@ export function CustomerEditor({
                 </Field>
                 <RestrictedAction
                   presentation={saveDecision.allowed ? { mode: "enabled", reason: null } : { mode: "disabled", reason: saveDecision.reason }}
-                  reason={saveDecision.allowed ? undefined : restrictionText(saveDecision.reason, labels)}
+                  reason={saveDecision.allowed ? undefined : t(restrictionText(saveDecision.reason, labels))}
                 >
                   {(control) => (
                     <Button
@@ -1170,25 +1220,25 @@ export function CustomerEditor({
                       loading={saving || save.status === "checking"}
                       data-testid="perm-editor-save"
                     >
-                      保存する
+                      <T>保存する</T>
                     </Button>
                   )}
                 </RestrictedAction>
               </form>
             ) : (
               <dl className="grid max-w-xl gap-x-6 gap-y-3 text-ui sm:grid-cols-[8rem_1fr]" data-testid="perm-editor-readonly">
-                <dt className="text-muted-foreground">顧客 ID</dt>
+                <dt className="text-muted-foreground"><T>顧客 ID</T></dt>
                 <dd>{data.id}</dd>
-                <dt className="text-muted-foreground">担当者</dt>
+                <dt className="text-muted-foreground"><T>担当者</T></dt>
                 <dd>{data.owner}</dd>
-                <dt className="text-muted-foreground">電話番号</dt>
+                <dt className="text-muted-foreground"><T>電話番号</T></dt>
                 <dd>{data.phone}</dd>
-                <dt className="text-muted-foreground">備考</dt>
+                <dt className="text-muted-foreground"><T>備考</T></dt>
                 <dd className="[word-break:auto-phrase]">{data.note ?? "—"}</dd>
               </dl>
             )}
           </div>
-        )}
+        )}</T>
       </div>
       <p role="status" className={saveMessage ? "mt-4 text-ui" : "text-ui"} data-testid="perm-editor-save-status" data-status={save.status}>
         {saveMessage}
@@ -1213,22 +1263,22 @@ export function PermissionMatrix<R extends string, P extends string>({
   return (
     <TableScrollArea>
       <Table data-testid="perm-matrix" density="compact">
-        <TableCaption className="sr-only">{caption}</TableCaption>
+        <TableCaption className="sr-only"><T>{caption}</T></TableCaption>
         <TableHeader>
           <TableRow>
-            <TableHead scope="col">操作</TableHead>
-            {roles.map((r) => (
+            <TableHead scope="col"><T>操作</T></TableHead>
+            <T>{roles.map((r) => (
               <TableHead key={r.id} scope="col" align="center">
-                {r.name}
+                <T>{r.name}</T>
               </TableHead>
-            ))}
+            ))}</T>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {permissions.map((p) => (
+          <T>{permissions.map((p) => (
             <TableRow key={p} data-permission={p}>
               <TableHead scope="row" className="font-normal">
-                {labelOf(p)}
+                <T>{labelOf(p)}</T>
               </TableHead>
               {roles.map((r) => {
                 const ok = r.permissions.includes(p)
@@ -1239,12 +1289,12 @@ export function PermissionMatrix<R extends string, P extends string>({
                     ) : (
                       <Minus aria-hidden="true" className="mx-auto size-4 text-muted-foreground" />
                     )}
-                    <span className="sr-only">{ok ? "できる" : "できない"}</span>
+                    <span className="sr-only"><T>{ok ? "できる" : "できない"}</T></span>
                   </TableCell>
                 )
               })}
             </TableRow>
-          ))}
+          ))}</T>
         </TableBody>
       </Table>
     </TableScrollArea>
@@ -1277,6 +1327,8 @@ export function RoleManagement({
   /** 区切りの見出しの要素。ページの h1 の直下に置く場合は h2 */
   headingAs?: "h2" | "h3"
 }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const scopeKey = scopeKeyOf(scope)
   // メンバーの一覧は保護された情報。最新の権限を確認している間は表示しない（既定の hide）。Permission Matrix は画面の構造
   // （ロールの定義。製品のデータ）であり、権限の確認と関係なく表示する。
@@ -1302,7 +1354,7 @@ export function RoleManagement({
     // 確定を押した時点の最新の状態で判断し直す（確認の Dialog を開いた後に権限を失った場合を含む）。
     if (!decideAccess(access.latest(), { permissions: ["members.manage"] }).allowed) {
       setPending(null)
-      setResult({ scope: scopeKey, text: "権限が変更されたため、ロールを変更しませんでした。", error: true })
+      setResult({ scope: scopeKey, text: locale === "en" ? "Permissions changed, so the role was not changed." : "権限が変更されたため、ロールを変更しませんでした。", error: true })
       return
     }
     const ticket = guard.begin(`role:${member.userId}`)
@@ -1313,15 +1365,18 @@ export function RoleManagement({
         () => {
           if (!guard.isLatest(ticket)) return
           members.reload()
-          setResult({ scope: scopeKey, text: `${member.name}さんのロールを${roles[to].name}に変更しました。`, error: false })
+          setResult({ scope: scopeKey, text: locale === "en" ? `Changed ${t(member.name)}'s role to ${t(roles[to].name)}.` : `${member.name}さんのロールを${roles[to].name}に変更しました。`, error: false })
           onChanged?.({ userId: member.userId, role: to })
         },
         (error: unknown) => {
           if (!guard.isLatest(ticket)) return
           setResult({
             scope: scopeKey,
-            text:
-              error instanceof MockRequestError && error.code !== "network"
+            text: locale === "en"
+              ? error instanceof MockRequestError && error.code !== "network"
+                ? `Could not change the role. ${t(error.message)}.`
+                : "Could not change the role. Could not connect to the server."
+              : error instanceof MockRequestError && error.code !== "network"
                 ? `ロールを変更できませんでした。${error.message}。`
                 : "ロールを変更できませんでした。サーバーに接続できませんでした。",
             error: true,
@@ -1345,33 +1400,35 @@ export function RoleManagement({
     <div className="flex flex-col gap-10" data-testid="perm-roles" data-scope={access.grants?.scope ?? ""}>
       <section className="flex flex-col gap-4" aria-labelledby="perm-roles-matrix">
         <H id="perm-roles-matrix" className="text-heading">
-          ロールごとにできる操作
+          <T>ロールごとにできる操作</T>
         </H>
         <PermissionMatrix roles={roleList} permissions={Object.keys(permissionLabels) as Permission[]} permissionLabel={permissionLabel} />
       </section>
 
-      {view.mode !== "hidden" && (
+      <T>{view.mode !== "hidden" && (
         <section className="flex flex-col gap-4" aria-labelledby="perm-roles-members">
           <H id="perm-roles-members" className="text-heading">
-            メンバー
+            <T>メンバー</T>
           </H>
           {view.mode === "read-only" && (
             <RestrictionNotice
-              title="ロールは閲覧だけできます"
-              description={`ロールの変更には「${permissionLabel("members.manage")}」の権限が必要です。${contactText(scope, "変更が必要な場合は、")}`}
+              title={t("ロールは閲覧だけできます")}
+              description={locale === "en"
+                ? `Changing roles requires ${t(permissionLabel("members.manage"))} permission. ${contactText(scope, "変更が必要な場合は、", locale)}`
+                : `ロールの変更には「${permissionLabel("members.manage")}」の権限が必要です。${contactText(scope, "変更が必要な場合は、")}`}
               restriction={view.reason.kind}
             />
           )}
           {view.mode === "pending" && view.status !== "loading" ? (
             <p className="text-ui text-muted-foreground" aria-busy={view.status === "refreshing" || undefined} data-testid="perm-members-pending">
-              {pendingText[view.status]}
+              <T>{pendingText[view.status]}</T>
             </p>
           ) : view.mode === "pending" || !members.isCurrent || !members.data ? (
             members.status === "error" ? (
-              <DataRegionError title="メンバーを取得できませんでした" onRetry={members.reload} />
+              <LocalizedDataRegionError title={t("メンバーを取得できませんでした")} onRetry={members.reload} />
             ) : (
               <p className="text-ui text-muted-foreground" aria-busy="true">
-                読み込んでいます
+                <T>読み込んでいます</T>
               </p>
             )
           ) : (
@@ -1385,37 +1442,37 @@ export function RoleManagement({
                     data-user={m.userId}
                   >
                     <div className="min-w-0">
-                      <p className="text-ui font-medium">{m.name}</p>
+                      <p className="text-ui font-medium"><T>{m.name}</T></p>
                       <p className="text-caption text-muted-foreground [overflow-wrap:anywhere]">{m.email}</p>
                     </div>
                     {self && manage.allowed && view.mode === "edit" ? (
                       // 自分自身の行は、押せない Select を置かず、ロールを文字で示して理由を添える。
                       <div className="flex min-w-0 flex-col gap-1">
-                        <p className="text-ui">{roles[m.role].name}（自分）</p>
-                        <p className="text-caption text-muted-foreground">自分自身のロールは、ほかの管理者が変更します。</p>
+                        <p className="text-ui"><T>{roles[m.role].name}</T><T>（自分）</T></p>
+                        <p className="text-caption text-muted-foreground"><T>自分自身のロールは、ほかの管理者が変更します。</T></p>
                       </div>
                     ) : manage.allowed && view.mode === "edit" ? (
                       <div className="flex min-w-0 flex-col gap-1">
                         <Select
-                          items={roleList.map((r) => ({ value: r.id, label: r.name }))}
+                          items={roleList.map((r) => ({ value: r.id, label: t(r.name) }))}
                           value={m.role}
                           disabled={committing}
                           onValueChange={(v) => request(m, v as RoleId)}
                         >
-                          <SelectTrigger size="sm" aria-label={`${m.name}さんのロール`} data-testid={`perm-role-${m.userId}`}>
+                          <SelectTrigger size="sm" aria-label={locale === "en" ? `Role for ${t(m.name)}` : `${m.name}さんのロール`} data-testid={`perm-role-${m.userId}`}>
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
                             {roleList.map((r) => (
                               <SelectItem key={r.id} value={r.id}>
-                                {r.name}
+                                <T>{r.name}</T>
                               </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
                       </div>
                     ) : (
-                      <p className="text-ui">{roles[m.role].name}</p>
+                      <p className="text-ui"><T>{roles[m.role].name}</T></p>
                     )}
                   </li>
                 )
@@ -1426,35 +1483,37 @@ export function RoleManagement({
             {shownResult?.text ?? ""}
           </p>
         </section>
-      )}
+      )}</T>
 
       <AlertDialog open={pending !== null} onOpenChange={(open) => !open && !committing && setPending(null)}>
         <AlertDialogContent data-testid="perm-role-confirm">
-          {pending && (
+          <T>{pending && (
             <>
               <AlertDialogHeader>
                 <AlertDialogTitle>
-                  {pending.member.name}さんを{roles[pending.to].name}に変更しますか？
+                  {locale === "en"
+                    ? `Change ${t(pending.member.name)}'s role to ${t(roles[pending.to].name)}?`
+                    : <><T>{pending.member.name}</T>さんを<T>{roles[pending.to].name}</T>に変更しますか？</>}
                 </AlertDialogTitle>
-                <AlertDialogDescription>変更はすぐに反映されます。</AlertDialogDescription>
+                <AlertDialogDescription><T>変更はすぐに反映されます。</T></AlertDialogDescription>
               </AlertDialogHeader>
               <div className="flex flex-col gap-4 text-ui">
                 {pending.added.length > 0 && (
                   <div>
-                    <p className="font-medium">できるようになる操作</p>
+                    <p className="font-medium"><T>できるようになる操作</T></p>
                     <ul className="mt-1 list-disc ps-5 text-muted-foreground" data-testid="perm-role-added">
                       {pending.added.map((p) => (
-                        <li key={p}>{permissionLabel(p)}</li>
+                        <li key={p}>{t(permissionLabel(p))}</li>
                       ))}
                     </ul>
                   </div>
                 )}
                 {pending.removed.length > 0 && (
                   <div>
-                    <p className="font-medium">できなくなる操作</p>
+                    <p className="font-medium"><T>できなくなる操作</T></p>
                     <ul className="mt-1 list-disc ps-5 text-muted-foreground" data-testid="perm-role-removed">
                       {pending.removed.map((p) => (
-                        <li key={p}>{permissionLabel(p)}</li>
+                        <li key={p}>{t(permissionLabel(p))}</li>
                       ))}
                     </ul>
                   </div>
@@ -1462,17 +1521,17 @@ export function RoleManagement({
               </div>
               {!manage.allowed && (
                 <p className="text-ui text-muted-foreground" data-testid="perm-role-confirm-reason">
-                  {restrictionText(manage.reason, labels)}
+                  {t(restrictionText(manage.reason, labels))}
                 </p>
               )}
               <AlertDialogFooter>
-                <AlertDialogCancel disabled={committing}>キャンセル</AlertDialogCancel>
+                <AlertDialogCancel disabled={committing}><T>キャンセル</T></AlertDialogCancel>
                 <AlertDialogAction loading={committing} disabled={!manage.allowed} onClick={() => commit(pending.member, pending.to)}>
-                  {roles[pending.to].name}に変更
+                  {locale === "en" ? `Change to ${t(roles[pending.to].name)}` : <><T>{roles[pending.to].name}</T>に変更</>}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </>
-          )}
+          )}</T>
         </AlertDialogContent>
       </AlertDialog>
     </div>
@@ -1496,6 +1555,9 @@ const failureText = (error: unknown, subject: string) =>
  * - サーバーは、受け付けた時点の権限で認可する（UI の判断は、操作を始めるかの制御であり、認可の代わりではない）。
  */
 export function RevokedActions({ scope, api, access }: { scope: PermissionScope; api: PermissionApi; access: Access }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
+  const copy = (ja: string, en: string) => locale === "en" ? en : ja
   const scopeKey = scopeKeyOf(scope)
   const guard = useScopeGuard(scopeKey)
   const inFlight = useInFlight<"delete" | "export" | "navigate">(guard)
@@ -1505,8 +1567,14 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
   const show = (text: string, kind: RevokedResult["kind"]) => setResult({ scope: scopeKey, text, kind })
   const blockedText = (subject: string, reason: Restriction<Permission, Feature>) =>
     reason.kind === "unresolved"
-      ? `最新の権限を確認できるまで、${subject}を始めません。`
-      : `権限が変更されたため、${subject}を始めませんでした。${restrictionText(reason, labels)}。`
+      ? copy(`最新の権限を確認できるまで、${subject}を始めません。`, `We cannot start ${subject === "削除" ? "deletion" : "export"} until we verify your current permissions.`)
+      : copy(`権限が変更されたため、${subject}を始めませんでした。${restrictionText(reason, labels)}。`, `Your permissions changed, so ${subject === "削除" ? "deletion" : "export"} was not started. ${t(restrictionText(reason, labels))}.`)
+  const operationFailure = (error: unknown, subject: string, english: string) =>
+    locale === "en"
+      ? error instanceof MockRequestError && error.code !== "network"
+        ? `The server rejected ${english}. ${t(error.message)}.`
+        : `Could not send ${english}. Could not connect to the server.`
+      : failureText(error, subject)
 
   // 削除：確認の Dialog を開いた時点のスコープと世代を持つ。確定の直前に、最新の権限で判断し直す。
   const deleteRequirement: AccessRequirement<Permission, Feature> = { permissions: ["customers.delete"] }
@@ -1519,13 +1587,13 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
     const latest = decideAccess(access.latest(), deleteRequirement)
     if (!latest.allowed) return show(blockedText("削除", latest.reason), "blocked")
     const ticket = guard.beginIfCurrent(confirm.snapshot, "delete")
-    if (!ticket) return show("確認の画面を開いた後に、利用者かワークスペースが変わりました。削除を始めませんでした。", "blocked")
+    if (!ticket) return show(copy("確認の画面を開いた後に、利用者かワークスペースが変わりました。削除を始めませんでした。", "The user or workspace changed after the confirmation opened. Deletion was not started."), "blocked")
     inFlight.start(ticket, "delete")
     api
       .runOperation(scopeKey, ["customers.delete"], null, { signal: ticket.signal })
       .then(
-        () => guard.isLatest(ticket) && show("「顧客を削除」をサーバーが受け付けました（模擬。実際には削除しません）。", "done"),
-        (error: unknown) => guard.isLatest(ticket) && show(failureText(error, "削除"), "rejected"),
+        () => guard.isLatest(ticket) && show(copy("「顧客を削除」をサーバーが受け付けました（模擬。実際には削除しません）。", "The server accepted the delete customer request (simulated; no customer was deleted)."), "done"),
+        (error: unknown) => guard.isLatest(ticket) && show(operationFailure(error, "削除", "deletion"), "rejected"),
       )
       .finally(() => {
         inFlight.finish(ticket)
@@ -1549,10 +1617,10 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
         const latest = decideAccess(access.latest(), exportRequirement)
         if (!latest.allowed) return show(blockedText("書き出し", latest.reason), "blocked")
         return api.runOperation(scopeKey, ["customers.export"], "export", { signal: ticket.signal }).then(() => {
-          if (guard.isLatest(ticket)) show(`${overview.customerCount} 件の書き出しをサーバーが受け付けました（模擬。ファイルは作りません）。`, "done")
+          if (guard.isLatest(ticket)) show(copy(`${overview.customerCount} 件の書き出しをサーバーが受け付けました（模擬。ファイルは作りません）。`, `The server accepted an export of ${overview.customerCount} customers (simulated; no file was created).`), "done")
         })
       })
-      .catch((error: unknown) => guard.isLatest(ticket) && show(failureText(error, "書き出し"), "rejected"))
+      .catch((error: unknown) => guard.isLatest(ticket) && show(operationFailure(error, "書き出し", "export"), "rejected"))
       .finally(() => {
         inFlight.finish(ticket)
         guard.release(ticket)
@@ -1572,9 +1640,9 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
     if (!notification || busy) return
     const latest = decideAccess(access.latest(), viewRequirement)
     if (!latest.allowed)
-      return show(latest.reason.kind === "unresolved" ? "最新の権限を確認できるまで、移動しません。" : "この対象を閲覧する権限がありません。移動しませんでした。", "blocked")
+      return show(latest.reason.kind === "unresolved" ? copy("最新の権限を確認できるまで、移動しません。", "We cannot open the member list until we verify your current permissions.") : copy("この対象を閲覧する権限がありません。移動しませんでした。", "You do not have permission to view this item. The member list was not opened."), "blocked")
     const ticket = guard.beginIfCurrent(notification.snapshot, "navigate")
-    if (!ticket) return show("古い通知のため、移動しませんでした。", "blocked")
+    if (!ticket) return show(copy("古い通知のため、移動しませんでした。", "The notification is out of date, so the member list was not opened."), "blocked")
     inFlight.start(ticket, "navigate")
     setOpened(null)
     // 移動先の内容は、サーバーがその時点の権限で返す（通知のリンクを認可済みとして信頼しない）。
@@ -1583,13 +1651,13 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
       .then(
         (members) => {
           if (!guard.isLatest(ticket)) return
-          if (!decideAccess(access.latest(), viewRequirement).allowed) return show("最新の権限を確認できるまで、移動しません。", "blocked")
+          if (!decideAccess(access.latest(), viewRequirement).allowed) return show(copy("最新の権限を確認できるまで、移動しません。", "We cannot open the member list until we verify your current permissions."), "blocked")
           setOpened({ scope: scopeKey, count: members.length })
-          show("メンバーの一覧を開きました（模擬）。", "done")
+          show(copy("メンバーの一覧を開きました（模擬）。", "The member list opened (simulated)."), "done")
         },
         (error: unknown) =>
           guard.isLatest(ticket) &&
-          show(error instanceof MockRequestError && error.code !== "network" ? "この対象を閲覧する権限がありません。移動しませんでした。" : failureText(error, "移動の確認"), "rejected"),
+          show(error instanceof MockRequestError && error.code !== "network" ? copy("この対象を閲覧する権限がありません。移動しませんでした。", "You do not have permission to view this item. The member list was not opened.") : operationFailure(error, "移動の確認", "the navigation check"), "rejected"),
       )
       .finally(() => {
         inFlight.finish(ticket)
@@ -1603,7 +1671,7 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
         <RestrictedAction
           presentation={presentAction(deleteDecision, { relevance: "task" })}
           data-testid="perm-revoked-delete"
-          reason={deleteDecision.allowed ? undefined : restrictionText(deleteDecision.reason, labels)}
+          reason={deleteDecision.allowed ? undefined : t(restrictionText(deleteDecision.reason, labels))}
         >
           {(control) => (
             <Button
@@ -1613,51 +1681,51 @@ export function RevokedActions({ scope, api, access }: { scope: PermissionScope;
               loading={busy === "delete"}
               onClick={() => setConfirm({ snapshot: guard.capture(), scope: scopeKey })}
             >
-              顧客を削除
+              <T>顧客を削除</T>
             </Button>
           )}
         </RestrictedAction>
         <RestrictedAction
           presentation={presentAction(exportDecision, { relevance: "task" })}
           data-testid="perm-revoked-export"
-          reason={exportDecision.allowed ? undefined : restrictionText(exportDecision.reason, labels)}
+          reason={exportDecision.allowed ? undefined : t(restrictionText(exportDecision.reason, labels))}
         >
           {(control) => (
             <Button variant="outline" className="self-start" {...control} loading={busy === "export"} onClick={startExport}>
-              顧客を書き出す
+              <T>顧客を書き出す</T>
             </Button>
           )}
         </RestrictedAction>
         <div className="flex flex-col gap-2 rounded-md border border-border p-4" data-testid="perm-revoked-notification">
-          <p className="text-ui">お知らせ：新しいメンバーがワークスペースに参加しました。</p>
+          <p className="text-ui"><T>お知らせ：新しいメンバーがワークスペースに参加しました。</T></p>
           <Button variant="link" className="self-start px-0" loading={busy === "navigate"} onClick={openFromNotification}>
-            メンバーの一覧を開く
+            <T>メンバーの一覧を開く</T>
           </Button>
         </div>
-        {opened && (
+        <T>{opened && (
           <p className="text-ui" data-testid="perm-revoked-opened">
-            メンバーの一覧（{opened.count} 人）を表示しています（模擬）。
+            {copy(`メンバーの一覧（${opened.count} 人）を表示しています（模擬）。`, `Showing the member list (${opened.count} members; simulated).`)}
           </p>
-        )}
+        )}</T>
       </div>
       <p role="status" className="text-ui" data-testid="perm-revoked-result" data-kind={result?.kind ?? ""}>
-        {result?.text ?? ""}
+        <T>{result?.text ?? ""}</T>
       </p>
       <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
         <AlertDialogContent data-testid="perm-revoked-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>この顧客を削除しますか？</AlertDialogTitle>
-            <AlertDialogDescription>削除した顧客は元に戻せません（模擬。実際には削除しません）。</AlertDialogDescription>
+            <AlertDialogTitle><T>この顧客を削除しますか？</T></AlertDialogTitle>
+            <AlertDialogDescription><T>削除した顧客は元に戻せません（模擬。実際には削除しません）。</T></AlertDialogDescription>
           </AlertDialogHeader>
-          {!deleteDecision.allowed && (
+          <T>{!deleteDecision.allowed && (
             <p className="text-ui text-muted-foreground" data-testid="perm-revoked-confirm-reason">
-              {restrictionText(deleteDecision.reason, labels)}
+              {t(restrictionText(deleteDecision.reason, labels))}
             </p>
-          )}
+          )}</T>
           <AlertDialogFooter>
-            <AlertDialogCancel>キャンセル</AlertDialogCancel>
+            <AlertDialogCancel><T>キャンセル</T></AlertDialogCancel>
             <AlertDialogAction variant="destructive" disabled={!deleteDecision.allowed} onClick={confirmDelete}>
-              削除する
+              <T>削除する</T>
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1685,24 +1753,25 @@ export function PermissionChangeControls({
   recordId?: string
   legend?: string
 }) {
+  const t = useSystemAccountText()
   const name = users[scope.userId].name
   return (
     <fieldset className="flex min-w-0 flex-col gap-2 text-ui">
-      <legend className="mb-1 font-medium">{legend}</legend>
+      <legend className="mb-1 font-medium">{t(legend)}</legend>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" size="sm" className="max-w-full" onClick={() => server.simulate.setRole(scope.userId, scope.workspaceId, "viewer")}>
-          {name}さんを閲覧者にする
+          <T>{name}</T><T>さんを閲覧者にする</T>
         </Button>
         <Button variant="secondary" size="sm" className="max-w-full" onClick={() => server.simulate.setRole(scope.userId, scope.workspaceId, "member")}>
-          {name}さんをメンバーに戻す
+          <T>{name}</T><T>さんをメンバーに戻す</T>
         </Button>
         {recordId && (
           <>
             <Button variant="secondary" size="sm" className="max-w-full" onClick={() => server.simulate.restrictRecord(recordId, ["u-sato"])}>
-              この顧客の閲覧を担当者だけにする
+              <T>この顧客の閲覧を担当者だけにする</T>
             </Button>
             <Button variant="secondary" size="sm" className="max-w-full" onClick={() => server.simulate.restrictRecord(recordId, null)}>
-              この顧客の閲覧の制限を外す
+              <T>この顧客の閲覧の制限を外す</T>
             </Button>
             <Button
               variant="secondary"
@@ -1710,7 +1779,7 @@ export function PermissionChangeControls({
               className="max-w-full"
               onClick={() => server.simulate.updateRecord(recordId, { note: "ほかの利用者が更新した備考（模擬）" })}
             >
-              ほかの人が備考を更新する
+              <T>ほかの人が備考を更新する</T>
             </Button>
           </>
         )}

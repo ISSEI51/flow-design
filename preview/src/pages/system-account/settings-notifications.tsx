@@ -1,10 +1,12 @@
+import { LocalizedDataRegionError } from "./locale"
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
 import { useId, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { useBrowseData } from "@/patterns/browse-data"
-import { DataRegionError } from "@/patterns/data-states"
 import { formatAbsoluteTime, isWithinQuietHours } from "@/patterns/notification-state"
 import { resolveDeliveryChannel, type DevicePermission } from "@/patterns/setting-resolve"
 import { useInstantSettings, type SettingSaveState } from "@/patterns/setting-save"
@@ -87,13 +89,13 @@ function StatusText({ label, status, onVerify }: { label: string; status: Settin
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
       <p data-testid="ntf-setting-error" data-state={status.state} className={cn("text-caption", definite ? "text-destructive" : status.state === "verifying" ? "text-muted-foreground" : "text-warning")}>
-        {statusText(label, status)}
+        <T>{statusText(label, status)}</T>
       </p>
-      {(status.state === "unknown" || status.state === "conflict") && (
+      <T>{(status.state === "unknown" || status.state === "conflict") && (
         <Button variant="outline" size="sm" onClick={onVerify} aria-label={`${label}が保存されたかを確認`} data-testid="ntf-setting-verify">
-          保存されたかを確認
+          <T>保存されたかを確認</T>
         </Button>
-      )}
+      )}</T>
     </div>
   )
 }
@@ -103,16 +105,17 @@ function StatusText({ label, status, onVerify }: { label: string; status: Settin
  * 組織のポリシーで使えないチャネルと、ブラウザの通知の許可（製品の設定とは別）を区別して示す。
  */
 export function NotificationSettingsMatrix(props: NotificationSettingsMatrixProps) {
+  const t = useSystemAccountText()
   const { userId, workspaceId, api = notificationsApi } = props
   const scopeKey = `${userId}:${workspaceId}`
   const data = useBrowseData({ query: userId, scopeKey, fetcher: (u, { signal }) => api.loadSettings(u, { signal }) })
   if (data.status === "error") {
-    return <DataRegionError title="通知の設定を取得できませんでした" description="通信の状態を確かめて、もう一度お試しください。" onRetry={data.reload} />
+    return <LocalizedDataRegionError title={t("通知の設定を取得できませんでした")} description={t("通信の状態を確かめて、もう一度お試しください。")} onRetry={data.reload} />
   }
   if (!data.isCurrent || !data.data) {
     return (
       <div aria-busy="true" className="py-8 text-ui text-muted-foreground">
-        通知の設定を読み込んでいます
+        <T>通知の設定を読み込んでいます</T>
       </div>
     )
   }
@@ -130,6 +133,7 @@ function MatrixForm({
   onPermissionDenied,
   settings,
 }: NotificationSettingsMatrixProps & { api: NotificationsApi; settings: PersonalSettings }) {
+  const t = useSystemAccountText()
   const baseId = useId()
   const H = headingLevel === 2 ? "h2" : "h3"
   const H2 = headingLevel === 2 ? "h3" : "h4"
@@ -196,11 +200,11 @@ function MatrixForm({
       </p>
       <section aria-labelledby={`${baseId}-matrix`} className="@container/matrix min-w-0">
         <H id={`${baseId}-matrix`} className="text-heading">
-          通知の種類と受け取り方
+          <T>通知の種類と受け取り方</T>
         </H>
-        <p className="mt-2 text-ui text-muted-foreground">変更はすぐに保存されます。この設定は、すべてのワークスペースで共通です。</p>
+        <p className="mt-2 text-ui text-muted-foreground"><T>変更はすぐに保存されます。この設定は、すべてのワークスペースで共通です。</T></p>
         <p className="mt-2 text-ui text-muted-foreground" data-testid="ntf-delivery-note">
-          ここでは、通知を届けるかどうかを決めます。メールやプッシュ通知で届いても、通知は既読になりません。既読になるのは、アプリ内で通知を開いたときです。
+          <T>ここでは、通知を届けるかどうかを決めます。メールやプッシュ通知で届いても、通知は既読になりません。既読になるのは、アプリ内で通知を開いたときです。</T>
         </p>
 
         {/* ブラウザ（OS）の通知の許可。製品の設定（下の Switch）とは別のもの */}
@@ -216,27 +220,27 @@ function MatrixForm({
           </p>
           {browserPermission === "default" && onRequestBrowserPermission && (
             <Button variant="outline" size="sm" onClick={onRequestBrowserPermission}>
-              ブラウザの通知を許可する
+              <T>ブラウザの通知を許可する</T>
             </Button>
           )}
         </div>
-        {pushPolicy && (
+        <T>{pushPolicy && (
           <p id={`${baseId}-policy-push`} className="mt-2 text-ui text-muted-foreground" data-testid="ntf-policy">
-            プッシュ通知：{pushPolicy.reason}。個人の設定は残り、このワークスペースでは届きません。
+            <T>プッシュ通知：</T><T>{pushPolicy.reason}</T><T>。個人の設定は残り、このワークスペースでは届きません。</T>
           </p>
-        )}
+        )}</T>
 
-        <div className="mt-6" role="group" aria-label="通知の種類と配信チャネル">
+        <div className="mt-6" role="group" aria-label={t("通知の種類と配信チャネル")}>
           {/* 列の見出し。各 Switch のアクセシブルな名前に種類とチャネルを含めるため、支援技術からは隠す */}
           <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_repeat(3,6.5rem)] gap-x-2 pb-2 text-caption text-muted-foreground @xl/matrix:grid">
-            <span>種類</span>
-            {channels.map((c) => (
+            <span><T>種類</T></span>
+            <T>{channels.map((c) => (
               <span key={c} className="text-center">
-                {channelLabels[c]}
+                <T>{channelLabels[c]}</T>
               </span>
-            ))}
+            ))}</T>
           </div>
-          {types.map((type) => {
+          <T>{types.map((type) => {
             const mandatory = mandatoryNotifications.filter((m) => m.type === type)
             const rowErrors = channels.flatMap((c) => {
               const key = `${type}:${c}`
@@ -253,11 +257,11 @@ function MatrixForm({
               >
                 <div className="min-w-0">
                   <p id={`${baseId}-${type}`} className="text-ui font-medium [word-break:auto-phrase]">
-                    {notificationTypeLabels[type]}
+                    <T>{notificationTypeLabels[type]}</T>
                   </p>
                   {mandatory.map((m) => (
                     <p key={m.channel} id={`${baseId}-${type}-${m.channel}-reason`} className="mt-1 text-caption text-muted-foreground [word-break:auto-phrase]">
-                      {channelLabels[m.channel]}は無効にできません：{m.reason}
+                      <T>{channelLabels[m.channel]}</T><T>は無効にできません：</T><T>{m.reason}</T>
                     </p>
                   ))}
                   {rowErrors.map((e) => (
@@ -276,7 +280,7 @@ function MatrixForm({
                   return (
                     <div key={channel} className="flex min-h-12 items-center justify-between gap-3 @xl/matrix:justify-center">
                       <span aria-hidden="true" className="text-ui text-muted-foreground @xl/matrix:hidden">
-                        {channelLabels[channel]}
+                        <T>{channelLabels[channel]}</T>
                       </span>
                       <Switch
                         checked={resolved.setting.value}
@@ -296,24 +300,24 @@ function MatrixForm({
                 })}
               </div>
             )
-          })}
+          })}</T>
         </div>
       </section>
 
       <section aria-labelledby={`${baseId}-fatigue`} className="min-w-0">
         <H2 id={`${baseId}-fatigue`} className="text-heading">
-          受け取る量を減らす
+          <T>受け取る量を減らす</T>
         </H2>
         <div className="mt-4 flex flex-col">
           <div className="flex min-h-12 items-start justify-between gap-4 border-t border-border py-4">
             <div className="min-w-0">
               <p id={`${baseId}-digest`} className="text-ui font-medium">
-                メールを 1 日 1 回まとめて受け取る
+                <T>メールを 1 日 1 回まとめて受け取る</T>
               </p>
               <p id={`${baseId}-digest-note`} className="mt-1 text-caption text-muted-foreground">
-                セキュリティの通知と、すぐに対応が必要な通知は、まとめずにすぐ届きます。
+                <T>セキュリティの通知と、すぐに対応が必要な通知は、まとめずにすぐ届きます。</T>
               </p>
-              {shown(register("digest", "まとめて受け取る設定")) && <StatusText label="まとめて受け取る設定" status={shown("digest")!} onVerify={() => s.verify("digest")} />}
+              <T>{shown(register("digest", "まとめて受け取る設定")) && <StatusText label={t("まとめて受け取る設定")} status={shown("digest")!} onVerify={() => s.verify("digest")} />}</T>
             </div>
             <Switch
               checked={digest === "daily"}
@@ -328,15 +332,15 @@ function MatrixForm({
             <div className="flex min-h-12 items-start justify-between gap-4">
               <div className="min-w-0">
                 <p id={`${baseId}-quiet`} className="text-ui font-medium">
-                  通知を控える時間
+                  <T>通知を控える時間</T>
                 </p>
                 <p id={`${baseId}-quiet-note`} className="mt-1 text-caption text-muted-foreground [word-break:auto-phrase]" data-testid="ntf-quiet-summary">
                   {quiet.enabled
                     ? `${quiet.start}〜${crosses ? "翌 " : ""}${quiet.end}（${settings.timezone}）は、メールとプッシュ通知を控えます。基準の時刻（${formatAbsoluteTime(now, settings.timezone)}）は${inQuiet ? "控える時間の中" : "控える時間の外"}です。`
                     : "設定していません。"}
-                  セキュリティの通知と、すぐに対応が必要な通知は、この時間も届きます。
+                  <T>セキュリティの通知と、すぐに対応が必要な通知は、この時間も届きます。</T>
                 </p>
-                {shown(register("quiet", "通知を控える時間")) && <StatusText label="通知を控える時間" status={shown("quiet")!} onVerify={() => s.verify("quiet")} />}
+                <T>{shown(register("quiet", "通知を控える時間")) && <StatusText label={t("通知を控える時間")} status={shown("quiet")!} onVerify={() => s.verify("quiet")} />}</T>
               </div>
               <Switch
                 checked={quiet.enabled}
@@ -347,7 +351,7 @@ function MatrixForm({
                 onCheckedChange={(on) => change("quiet", { ...quiet, enabled: on }, "通知を控える時間")}
               />
             </div>
-            {quiet.enabled && (
+            <T>{quiet.enabled && (
               <div className="flex flex-wrap items-center gap-3 text-ui">
                 {(["start", "end"] as const).map((edge) => (
                   <div key={edge} className="flex items-center gap-2">
@@ -372,7 +376,7 @@ function MatrixForm({
                   </div>
                 ))}
               </div>
-            )}
+            )}</T>
           </div>
         </div>
       </section>

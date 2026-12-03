@@ -1,3 +1,6 @@
+import { useSystemAccountText } from "./locale"
+import { usePreviewLocale } from "../../preview-locale"
+import { T } from "./locale"
 import { useState, type FormEvent } from "react"
 
 import {
@@ -116,9 +119,10 @@ function ThemeSample({ theme }: { theme: Theme }) {
 }
 
 export function DisplaySettingsSection(props: SettingsSectionProps) {
+  const t = useSystemAccountText()
   const personal = usePersonalData(props.scope, props.api)
   const org = useOrgData(props.scope, props.api)
-  if (personal.status === "error") return <SectionLoadError title="表示の設定を取得できませんでした" onRetry={personal.reload} />
+  if (personal.status === "error") return <SectionLoadError title={t("表示の設定を取得できませんでした")} onRetry={personal.reload} />
   if (!personal.isCurrent || !(org.isCurrent || org.status === "error")) return <SectionLoading rows={3} testId="set-display-loading" />
   return (
     <DisplayForm
@@ -132,6 +136,7 @@ export function DisplaySettingsSection(props: SettingsSectionProps) {
 }
 
 function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; orgLanguage: Language | undefined }) {
+  const t = useSystemAccountText()
   const { scope, api, orgLanguage, saveContract } = props
   const s = useDisplaySettings(props)
   const [density, setDensity] = useState<"standard" | "compact">("standard")
@@ -214,14 +219,14 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
       <Section>
         <SectionHeader>
           <SectionHeading>
-            <SectionTitle>表示</SectionTitle>
-            <SectionDescription>変更すると、すぐに保存します。{userName(scope)}さんのアカウントだけに適用されます。</SectionDescription>
+            <SectionTitle><T>表示</T></SectionTitle>
+            <SectionDescription><T>変更すると、すぐに保存します。</T>{userName(scope)}<T>さんのアカウントだけに適用されます。</T></SectionDescription>
           </SectionHeading>
         </SectionHeader>
         <div className="flex flex-col gap-6">
           <FieldSet data-setting-id="theme">
-            <FieldLegend variant="label">テーマ</FieldLegend>
-            <p className="text-ui text-muted-foreground">Flow Design v0.1 にはダークモードの値がないため、この例では保存だけを行い、表示は変わりません。</p>
+            <FieldLegend variant="label"><T>テーマ</T></FieldLegend>
+            <p className="text-ui text-muted-foreground"><T>Flow Design v0.1 にはダークモードの値がないため、この例では保存だけを行い、表示は変わりません。</T></p>
             <div className="@container/theme max-w-lg">
             <RadioGroup
               value={s.values.theme}
@@ -230,7 +235,7 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
               className="grid grid-cols-1 gap-3 @sm/theme:grid-cols-3"
               data-testid="set-theme"
             >
-              {themes.map((t) => (
+              <T>{themes.map((t) => (
                 <label
                   key={t.value}
                   className="flex min-w-0 cursor-pointer flex-col gap-3 rounded-md border border-input p-3 has-data-checked:border-primary has-[:focus-visible]:focus-ring"
@@ -238,18 +243,18 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
                   <ThemeSample theme={t.value} />
                   <span className="flex min-h-6 items-center gap-2 text-ui">
                     <RadioGroupItem value={t.value} className="focus-visible:outline-none" />
-                    {t.label}
+                    <T>{t.label}</T>
                   </span>
                 </label>
-              ))}
+              ))}</T>
             </RadioGroup>
             </div>
-            {status(s, "theme", "set-theme-status")}
+            <T>{status(s, "theme", "set-theme-status")}</T>
           </FieldSet>
 
           <SettingRow
             data-setting-id="language"
-            label="表示言語"
+            label={t("表示言語")}
             description={
               language.source === "user"
                 ? `あなたが選んだ言語を使っています。${orgLanguage ? "組織" : "製品"}の標準は${languageLabels[language.inherited.value]}です。`
@@ -270,23 +275,23 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="inherit">{orgDefaultLabel}</SelectItem>
-                <SelectItem value="ja">日本語</SelectItem>
+                <SelectItem value="ja"><T>日本語</T></SelectItem>
                 <SelectItem value="en">English</SelectItem>
               </SelectContent>
             </Select>
           </SettingRow>
 
-          <SettingRow data-setting-id="timezone" label="タイムゾーン" description="予定と通知の時刻の表示に使います。" status={status(s, "timezone", "set-timezone-status")}>
+          <SettingRow data-setting-id="timezone" label={t("タイムゾーン")} description={t("予定と通知の時刻の表示に使います。")} status={status(s, "timezone", "set-timezone-status")}>
             <Select items={timezones} value={s.values.timezone} readOnly={!s.canChange("timezone")} onValueChange={(v) => v && s.change("timezone", String(v))}>
               <SelectTrigger className="w-64 max-w-full" data-testid="set-timezone">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {timezones.map((t) => (
+                <T>{timezones.map((t) => (
                   <SelectItem key={t.value} value={t.value}>
-                    {t.label}
+                    <T>{t.label}</T>
                   </SelectItem>
-                ))}
+                ))}</T>
               </SelectContent>
             </Select>
           </SettingRow>
@@ -294,7 +299,7 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
           <div className="flex flex-col gap-2" data-testid="set-display-reset" data-resetting={resetting || undefined}>
             <div className="flex flex-wrap items-center gap-3">
               <Button variant="outline" onClick={reset} loading={resetting} disabled={plan.changes.length === 0 || saving || unresolved.length > 0} data-testid="set-display-reset-button">
-                表示の設定を標準に戻す
+                <T>表示の設定を標準に戻す</T>
               </Button>
             </div>
             <p className="text-ui text-muted-foreground">
@@ -312,10 +317,10 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
           <div className="flex flex-col gap-2" data-testid="set-display-reload">
             <div>
               <Button variant="outline" onClick={reload} data-testid="set-display-reload-button">
-                サーバーの設定を取得し直す
+                <T>サーバーの設定を取得し直す</T>
               </Button>
             </div>
-            <p className="text-ui text-muted-foreground">ほかの端末で変更した場合に、テーマ、表示言語、タイムゾーンの保存されている値を表示します。</p>
+            <p className="text-ui text-muted-foreground"><T>ほかの端末で変更した場合に、テーマ、表示言語、タイムゾーンの保存されている値を表示します。</T></p>
             <p role="status" className="text-ui text-muted-foreground" data-testid="set-display-reload-status">
               {reloadNote}
             </p>
@@ -326,11 +331,11 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
       <Section>
         <SectionHeader>
           <SectionHeading>
-            <SectionTitle>この端末だけの設定</SectionTitle>
-            <SectionDescription>この端末のブラウザに保存し、ほかの端末とアカウントの設定には影響しません（この例では保存せず、再読み込みで元に戻ります）。</SectionDescription>
+            <SectionTitle><T>この端末だけの設定</T></SectionTitle>
+            <SectionDescription><T>この端末のブラウザに保存し、ほかの端末とアカウントの設定には影響しません（この例では保存せず、再読み込みで元に戻ります）。</T></SectionDescription>
           </SectionHeading>
         </SectionHeader>
-        <SettingRow data-setting-id="density" label="表の行の高さ" description={density === "compact" ? "行を 40px にして、多くの行を表示します。" : "行を 48px にします。"}>
+        <SettingRow data-setting-id="density" label={t("表の行の高さ")} description={density === "compact" ? "行を 40px にして、多くの行を表示します。" : "行を 48px にします。"}>
           <Select
             items={[
               { value: "standard", label: "標準" },
@@ -343,8 +348,8 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="standard">標準</SelectItem>
-              <SelectItem value="compact">コンパクト</SelectItem>
+              <SelectItem value="standard"><T>標準</T></SelectItem>
+              <SelectItem value="compact"><T>コンパクト</T></SelectItem>
             </SelectContent>
           </Select>
         </SettingRow>
@@ -357,31 +362,36 @@ const resetLabels = { theme: "テーマ", language: "表示言語", timezone: "�
 
 // ---------------------------------------------------------------- 通知を止める時間帯（即時保存、親と子の設定）
 export function QuietHoursSection(props: SettingsSectionProps) {
+  const t = useSystemAccountText()
   const personal = usePersonalData(props.scope, props.api)
-  if (personal.status === "error") return <SectionLoadError title="通知の設定を取得できませんでした" onRetry={personal.reload} />
+  if (personal.status === "error") return <SectionLoadError title={t("通知の設定を取得できませんでした")} onRetry={personal.reload} />
   if (!personal.isCurrent) return <SectionLoading rows={2} testId="set-quiet-loading" />
   return <QuietHoursForm key={`${props.scope.userId}:${props.saveContract ?? "ordered"}`} {...props} record={personal.data!} />
 }
 
 function QuietHoursForm(props: SettingsSectionProps & { record: PersonalRecord }) {
+  const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const s = useDisplaySettings(props)
   const child = resolveDependent({
     parentEnabled: s.values.quietEnabled,
     value: { start: s.values.quietStart, end: s.values.quietEnd },
     inactiveReason: "「通知を止める時間帯」がオフのため、この時刻は使われていません。値は保持しています。",
   })
-  const mandatory = mandatoryNotifications.map((m) => `${notificationTypeLabels[m.type].replace(/（.*）/, "")}（${channelLabels[m.channel]}）`)
+  const mandatory = mandatoryNotifications.map((m) => locale === "en"
+    ? `Security notifications (${t(channelLabels[m.channel])})`
+    : `${notificationTypeLabels[m.type].replace(/（.*）/, "")}（${channelLabels[m.channel]}）`)
   const hourSelect = (key: "quietStart" | "quietEnd", testId: string) => (
     <Select items={hours} value={s.values[key]} readOnly={!s.canChange(key)} onValueChange={(v) => v && s.change(key, String(v))}>
       <SelectTrigger className="w-32" data-testid={testId}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {hours.map((h) => (
+        <T>{hours.map((h) => (
           <SelectItem key={h.value} value={h.value}>
-            {h.label}
+            <T>{h.label}</T>
           </SelectItem>
-        ))}
+        ))}</T>
       </SelectContent>
     </Select>
   )
@@ -389,34 +399,36 @@ function QuietHoursForm(props: SettingsSectionProps & { record: PersonalRecord }
     <Section data-testid="set-quiet">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>通知を止める時間帯</SectionTitle>
-          <SectionDescription>変更すると、すぐに保存します。</SectionDescription>
+          <SectionTitle><T>通知を止める時間帯</T></SectionTitle>
+          <SectionDescription><T>変更すると、すぐに保存します。</T></SectionDescription>
         </SectionHeading>
       </SectionHeader>
       <div className="flex flex-col gap-6">
         <SettingRow
           data-setting-id="quiet"
           layout="inline"
-          label="指定した時間帯は、プッシュ通知とメールを送らない"
-          description={`${mandatory.join("、")}は、組織のポリシーで必須のため、この時間帯にも届きます。`}
+          label={t("指定した時間帯は、プッシュ通知とメールを送らない")}
+          description={locale === "en" ? `${mandatory.join(", ")} are required by your organization and will still be delivered during these hours.` : `${mandatory.join("、")}は、組織のポリシーで必須のため、この時間帯にも届きます。`}
           status={status(s, "quietEnabled", "set-quiet-status")}
         >
           <Switch checked={s.values.quietEnabled} readOnly={!s.canChange("quietEnabled")} onCheckedChange={(v) => s.change("quietEnabled", v)} data-testid="set-quiet-switch" />
         </SettingRow>
         <div className="flex flex-col gap-6 border-s border-border ps-4" data-testid="set-quiet-children" data-active={child.active || undefined}>
           <SettingRow
-            label="開始"
-            description={child.active ? undefined : child.inactiveReason}
+            label={t("開始")}
+            description={child.active ? undefined : locale === "en" ? "Quiet hours are off, so this time is not in use. Your selection is saved." : child.inactiveReason}
             status={status(s, "quietStart", "set-quiet-start-status")}
           >
             {hourSelect("quietStart", "set-quiet-start")}
           </SettingRow>
-          <SettingRow label="終了" status={status(s, "quietEnd", "set-quiet-end-status")}>
+          <SettingRow label={t("終了")} status={status(s, "quietEnd", "set-quiet-end-status")}>
             {hourSelect("quietEnd", "set-quiet-end")}
           </SettingRow>
         </div>
         <p className="text-ui" data-testid="set-quiet-effective">
-          現在の動作：{child.active ? `${child.stored.start}〜${child.stored.end} の通知を止めています。` : "通知を止めていません。"}
+          <T>現在の動作：</T>{locale === "en"
+            ? child.active ? `Notifications are paused from ${child.stored.start} to ${child.stored.end}.` : "Notifications are not paused."
+            : child.active ? `${child.stored.start}〜${child.stored.end} の通知を止めています。` : "通知を止めていません。"}
         </p>
       </div>
     </Section>
@@ -425,13 +437,15 @@ function QuietHoursForm(props: SettingsSectionProps & { record: PersonalRecord }
 
 // ---------------------------------------------------------------- プロフィール（明示的な保存）
 export function ProfileSection(props: SettingsSectionProps) {
+  const t = useSystemAccountText()
   const personal = usePersonalData(props.scope, props.api)
-  if (personal.status === "error") return <SectionLoadError title="プロフィールを取得できませんでした" onRetry={personal.reload} />
+  if (personal.status === "error") return <SectionLoadError title={t("プロフィールを取得できませんでした")} onRetry={personal.reload} />
   if (!personal.isCurrent) return <SectionLoading rows={3} testId="set-profile-loading" />
   return <ProfileForm key={props.scope.userId} {...props} initial={personal.data!.profile} />
 }
 
 function ProfileForm({ scope, api, onDirtyChange, onPermissionDenied, initial }: SettingsSectionProps & { initial: Profile }) {
+  const t = useSystemAccountText()
   const form = useSettingsForm<Profile>({
     values: initial,
     scopeKey: scope.userId,
@@ -457,32 +471,32 @@ function ProfileForm({ scope, api, onDirtyChange, onPermissionDenied, initial }:
       <Section>
         <SectionHeader>
           <SectionHeading>
-            <SectionTitle>メンバーに表示する情報</SectionTitle>
-            <SectionDescription>組織のメンバーに表示されます。「プロフィールを保存」を押すまで反映されません。</SectionDescription>
+            <SectionTitle><T>メンバーに表示する情報</T></SectionTitle>
+            <SectionDescription><T>組織のメンバーに表示されます。「プロフィールを保存」を押すまで反映されません。</T></SectionDescription>
           </SectionHeading>
         </SectionHeader>
         <div className="flex max-w-[40rem] flex-col gap-8">
           <FieldGroup>
             <Field invalid={showErrors && !!nameError} data-setting-id="profile-name">
-              <FieldLabel>表示名</FieldLabel>
+              <FieldLabel><T>表示名</T></FieldLabel>
               <Input value={form.values.name} onChange={(e) => form.setValue("name", e.target.value)} required autoComplete="name" data-testid="set-profile-name" />
               {showErrors && nameError && <FieldError>{nameError}</FieldError>}
             </Field>
             <Field data-setting-id="profile-title">
-              <FieldLabel>役職</FieldLabel>
+              <FieldLabel><T>役職</T></FieldLabel>
               <Input value={form.values.title} onChange={(e) => form.setValue("title", e.target.value)} autoComplete="organization-title" data-testid="set-profile-title" />
             </Field>
             <Field data-setting-id="profile-bio">
-              <FieldLabel>自己紹介</FieldLabel>
+              <FieldLabel><T>自己紹介</T></FieldLabel>
               <Textarea rows={3} value={form.values.bio} onChange={(e) => form.setValue("bio", e.target.value)} data-testid="set-profile-bio" />
             </Field>
             <div className="flex flex-col gap-1">
-              <p className="text-ui font-medium">メールアドレス</p>
-              <p className="text-ui">{users[scope.userId].email}</p>
-              <p className="text-ui text-muted-foreground">メールアドレスの変更には確認のメールが必要なため、このフォームでは変更しません。</p>
+              <p className="text-ui font-medium"><T>メールアドレス</T></p>
+              <p className="text-ui"><T>{users[scope.userId].email}</T></p>
+              <p className="text-ui text-muted-foreground"><T>メールアドレスの変更には確認のメールが必要なため、このフォームでは変更しません。</T></p>
             </div>
           </FieldGroup>
-          <FormFooter form={form} saveLabel="プロフィールを保存" testId="set-profile" />
+          <FormFooter form={form} saveLabel={t("プロフィールを保存")} testId="set-profile" />
         </div>
       </Section>
     </form>
@@ -542,9 +556,9 @@ export function AccountDeletionSection({ scope, api }: SettingsSectionProps) {
     <Section divider data-testid="set-account-delete" data-setting-id="account-delete">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>アカウントの削除</SectionTitle>
+          <SectionTitle><T>アカウントの削除</T></SectionTitle>
           <SectionDescription>
-            すべてのワークスペースから退出し、プロフィールと個人の設定を削除します。削除を予約してから 30 日間は取り消せます。
+            <T>すべてのワークスペースから退出し、プロフィールと個人の設定を削除します。削除を予約してから 30 日間は取り消せます。</T>
           </SectionDescription>
         </SectionHeading>
       </SectionHeader>
@@ -556,11 +570,11 @@ export function AccountDeletionSection({ scope, api }: SettingsSectionProps) {
         <div>
           {action.kind === "unknown" ? null : scheduledOn ? (
             <Button variant="outline" loading={busy} onClick={() => run(false)} data-testid="set-account-delete-cancel">
-              アカウントの削除を取り消す
+              <T>アカウントの削除を取り消す</T>
             </Button>
           ) : (
             <Button variant="destructive" onClick={() => setOpen(true)} disabled={!personal.isCurrent} data-testid="set-account-delete-open">
-              アカウントを削除
+              <T>アカウントを削除</T>
             </Button>
           )}
         </div>
@@ -585,19 +599,19 @@ export function AccountDeletionSection({ scope, api }: SettingsSectionProps) {
             }}
           >
             <AlertDialogHeader>
-              <AlertDialogTitle>{users[scope.userId].name}さんのアカウントを削除しますか？</AlertDialogTitle>
-              <AlertDialogDescription>本人であることを確かめるため、パスワードを入力してください。30 日後に削除されます。</AlertDialogDescription>
+              <AlertDialogTitle><T>{users[scope.userId].name}</T><T>さんのアカウントを削除しますか？</T></AlertDialogTitle>
+              <AlertDialogDescription><T>本人であることを確かめるため、パスワードを入力してください。30 日後に削除されます。</T></AlertDialogDescription>
             </AlertDialogHeader>
             <Field invalid={!!error}>
-              <FieldLabel>パスワード</FieldLabel>
+              <FieldLabel><T>パスワード</T></FieldLabel>
               <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} data-testid="set-account-delete-password" />
-              <FieldDescription>模擬のパスワード：{demoPassword}（実際のパスワードは入力しないでください）</FieldDescription>
-              {error && <FieldError>{error}</FieldError>}
+              <FieldDescription><T>模擬のパスワード：</T>{demoPassword}<T>（実際のパスワードは入力しないでください）</T></FieldDescription>
+              <T>{error && <FieldError><T>{error}</T></FieldError>}</T>
             </Field>
             <AlertDialogFooter>
-              <AlertDialogCancel>キャンセル</AlertDialogCancel>
+              <AlertDialogCancel><T>キャンセル</T></AlertDialogCancel>
               <AlertDialogAction type="submit" variant="destructive" loading={busy} disabled={!password} data-testid="set-account-delete-confirm">
-                アカウントを削除
+                <T>アカウントを削除</T>
               </AlertDialogAction>
             </AlertDialogFooter>
           </form>
@@ -609,10 +623,11 @@ export function AccountDeletionSection({ scope, api }: SettingsSectionProps) {
 
 // ---------------------------------------------------------------- ログインとセキュリティ
 export function LoginSecuritySection(props: SettingsSectionProps) {
+  const t = useSystemAccountText()
   const personal = usePersonalData(props.scope, props.api)
   const org = useOrgData(props.scope, props.api)
   if (personal.status === "error" || org.status === "error")
-    return <SectionLoadError title="セキュリティの設定を取得できませんでした" onRetry={() => (personal.status === "error" ? personal.reload() : org.reload())} />
+    return <SectionLoadError title={t("セキュリティの設定を取得できませんでした")} onRetry={() => (personal.status === "error" ? personal.reload() : org.reload())} />
   if (!personal.isCurrent || !org.isCurrent) return <SectionLoading rows={3} testId="set-security-loading" />
   return (
     <LoginSecurityForm
@@ -634,6 +649,8 @@ function LoginSecurityForm(
     policy: { requireMfa: boolean; allowSocialLogin: boolean; requireSso: boolean }
   }
 ) {
+  const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const { scope, api, policy } = props
   const s = useDisplaySettings(props)
   const [confirmOff, setConfirmOff] = useState(false)
@@ -693,24 +710,24 @@ function LoginSecurityForm(
       <Section>
         <SectionHeader>
           <SectionHeading>
-            <SectionTitle>ログイン</SectionTitle>
-            <SectionDescription>認証は模擬の処理です。実際のパスワードは入力しないでください。</SectionDescription>
+            <SectionTitle><T>ログイン</T></SectionTitle>
+            <SectionDescription><T>認証は模擬の処理です。実際のパスワードは入力しないでください。</T></SectionDescription>
           </SectionHeading>
         </SectionHeader>
         <div className="flex flex-col gap-6">
-          <SettingRow data-setting-id="password" label="パスワード" description={`最終変更：${changedOn.replace(/-/g, "/")}`} status={<ActionStatus state={passwordState} onVerify={verifyPassword} testId="set-password-status" />}>
+          <SettingRow data-setting-id="password" label={t("パスワード")} description={locale === "en" ? `Last changed: ${new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${changedOn}T00:00:00Z`))}` : `最終変更：${changedOn.replace(/-/g, "/")}`} status={<ActionStatus state={passwordState} onVerify={verifyPassword} testId="set-password-status" />}>
             <Button variant="outline" onClick={() => setPasswordOpen(true)} data-testid="set-password-open">
-              パスワードを変更
+              <T>パスワードを変更</T>
             </Button>
           </SettingRow>
           <SettingRow
             data-setting-id="mfa"
             layout="inline"
-            label="2 段階認証"
+            label={t("2 段階認証")}
             description={
               mfa.locked
-                ? `${mfa.lockReason}${mfa.userValueIgnored ? "あなたの設定（オフ）は保持しており、ポリシーが変わると使われます。" : ""}`
-                : "ログインのときに、パスワードに加えて認証アプリのコードを求めます。"
+                ? locale === "en" ? `Your organization (${t(ws)}) requires two-step verification, so it cannot be turned off.${mfa.userValueIgnored ? " Your off preference is saved and will apply if the policy changes." : ""}` : `${mfa.lockReason}${mfa.userValueIgnored ? "あなたの設定（オフ）は保持しており、ポリシーが変わると使われます。" : ""}`
+                : t("ログインのときに、パスワードに加えて認証アプリのコードを求めます。")
             }
             status={status(s, "mfa", "set-mfa-status")}
           >
@@ -724,18 +741,18 @@ function LoginSecurityForm(
           </SettingRow>
           <SettingRow
             data-setting-id="google"
-            label="Google アカウントでのログイン"
-            description={[google.connected ? `接続中：${google.account}` : "接続していません", !google.connected && socialReason].filter(Boolean).join("。")}
+            label={t("Google アカウントでのログイン")}
+            description={locale === "en" ? [google.connected ? `Connected: ${google.account}` : "Not connected", !google.connected && socialReason && (policy.requireSso ? `Your organization (${t(ws)}) requires SSO, so external accounts cannot be connected.` : `Your organization (${t(ws)}) does not allow sign-in with external accounts.`)].filter(Boolean).join(" ") : [google.connected ? `接続中：${google.account}` : "接続していません", !google.connected && socialReason].filter(Boolean).join("。")}
             status={<ActionStatus state={googleState} onVerify={verifyGoogle} testId="set-google-status" />}
           >
             {googleState.kind === "unknown" ? null : google.connected ? (
               <Button variant="outline" loading={googleState.kind === "busy"} onClick={() => toggleGoogle(false)} data-testid="set-google">
-                接続を解除
+                {t("接続を解除")}
               </Button>
             ) : (
               !socialReason && (
                 <Button variant="outline" loading={googleState.kind === "busy"} onClick={() => toggleGoogle(true)} data-testid="set-google">
-                  接続する
+                  <T>接続する</T>
                 </Button>
               )
             )}
@@ -745,11 +762,11 @@ function LoginSecurityForm(
       <AlertDialog open={confirmOff} onOpenChange={setConfirmOff}>
         <AlertDialogContent size="sm" data-testid="set-mfa-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>2 段階認証を無効にしますか？</AlertDialogTitle>
-            <AlertDialogDescription>パスワードだけでログインできるようになります。</AlertDialogDescription>
+            <AlertDialogTitle><T>2 段階認証を無効にしますか？</T></AlertDialogTitle>
+            <AlertDialogDescription><T>パスワードだけでログインできるようになります。</T></AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>有効のままにする</AlertDialogCancel>
+            <AlertDialogCancel><T>有効のままにする</T></AlertDialogCancel>
             {/* 取り消せる設定の変更のため、Destructive にしない（Destructive は取り消せない操作だけに使う） */}
             <AlertDialogAction
               onClick={() => {
@@ -757,7 +774,7 @@ function LoginSecurityForm(
                 s.change("mfa", false)
               }}
             >
-              無効にする
+              <T>無効にする</T>
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -794,6 +811,7 @@ function PasswordDialog({
   onOpenChange: (open: boolean) => void
   onSubmit: (current: string, next: string) => Promise<void>
 }) {
+  const t = useSystemAccountText()
   const [current, setCurrent] = useState("")
   const [next, setNext] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -835,26 +853,26 @@ function PasswordDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>パスワードを変更</DialogTitle>
-            <DialogDescription>模擬の処理です。現在のパスワードは「{demoPassword}」です。</DialogDescription>
+            <DialogTitle><T>パスワードを変更</T></DialogTitle>
+            <DialogDescription><T>模擬の処理です。現在のパスワードは「</T>{demoPassword}<T>」です。</T></DialogDescription>
           </DialogHeader>
           <DialogBody>
             <FieldGroup>
               <Field>
-                <FieldLabel>現在のパスワード</FieldLabel>
+                <FieldLabel><T>現在のパスワード</T></FieldLabel>
                 <Input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} data-testid="set-password-current" />
               </Field>
               <Field invalid={!!error}>
-                <FieldLabel>新しいパスワード</FieldLabel>
+                <FieldLabel><T>新しいパスワード</T></FieldLabel>
                 <Input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} data-testid="set-password-new" />
-                <FieldDescription>12 文字以上</FieldDescription>
-                {error && <FieldError>{error}</FieldError>}
+                <FieldDescription><T>12 文字以上</T></FieldDescription>
+                <T>{error && <FieldError><T>{error}</T></FieldError>}</T>
               </Field>
             </FieldGroup>
           </DialogBody>
-          <DialogFooter showCloseButton closeLabel="キャンセル">
+          <DialogFooter showCloseButton closeLabel={t("キャンセル")}>
             <Button type="submit" loading={busy} disabled={!current || !next} data-testid="set-password-submit">
-              パスワードを変更
+              <T>パスワードを変更</T>
             </Button>
           </DialogFooter>
         </form>
