@@ -38,6 +38,7 @@ for (const file of files.filter((path) => path.endsWith(".html"))) {
   }
 }
 if (requireRegistry) {
+  const { validateArtifactSet } = await import("../registry/validate-artifact-set.mjs")
   for (const path of present) assert.ok(!path.startsWith("r/candidate/"), `Candidate leaked into public artifact: ${path}`)
   for (const path of ["r/catalog.json", "r/changelog.json"]) assert.ok(present.has(path), `Missing Registry metadata: ${path}`)
   const catalog = JSON.parse(await readFile(resolve(dist, "r/catalog.json"), "utf8"))
@@ -47,7 +48,8 @@ if (requireRegistry) {
   assert.equal(changelog.source, "registry/releases/manifest.json")
   assert.ok(Array.isArray(changelog.releases), "Invalid Registry changelog")
   const published = Object.entries(release.versions).filter(([, record]) => record.status === "released")
-  assert.deepEqual(new Set(changelog.releases.map((entry) => entry.version)), new Set(published.map(([version]) => version)), "Changelog and released versions differ")
+  const expectedChangelog = published.map(([version, record]) => ({ version, ...record.release })).sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))
+  assert.deepEqual(changelog.releases, expectedChangelog, "Changelog differs from release manifest")
   const expected = new Set(["r/catalog.json", "r/changelog.json"])
   for (const [version, record] of published) {
     assert.match(version, /^v\d+\.\d+\.\d+$/)
@@ -56,7 +58,8 @@ if (requireRegistry) {
     const snapshot = JSON.parse(await readFile(resolve(dist, snapshotPath), "utf8"))
     assert.equal(snapshot.version, version, `Wrong catalog version: ${snapshotPath}`)
     assert.ok(Array.isArray(snapshot.items) && snapshot.items.length > 0, `Empty version catalog: ${snapshotPath}`)
-    assert.equal(Object.keys(record.files).length, snapshot.items.length + 2, `${version}: incomplete archive manifest`)
+    const archivedItems = new Map()
+    const latestItems = new Map()
     for (const [file, hash] of Object.entries(record.files)) {
       assert.match(file, /^[a-z0-9-]+\.json$/)
       const path = `r/${version}/${file}`
@@ -64,16 +67,20 @@ if (requireRegistry) {
       assert.ok(present.has(path), `Missing immutable item: ${path}`)
       const bytes = await readFile(resolve(dist, path))
       assert.equal(createHash("sha256").update(bytes).digest("hex"), hash, `Changed immutable item: ${path}`)
-      if (file !== "registry.json" && file !== "catalog.json") assert.equal(JSON.parse(bytes).name, file.slice(0, -5), `Registry item name mismatch: ${path}`)
+      if (file !== "catalog.json") archivedItems.set(file, JSON.parse(bytes))
       if (version === release.latest && file !== "catalog.json") {
         const latest = `r/${file}`
         expected.add(latest)
         assert.ok(present.has(latest), `Missing latest item: ${latest}`)
-        assert.deepEqual(await readFile(resolve(dist, latest)), bytes, `Latest differs from ${version}: ${file}`)
+        const latestBytes = await readFile(resolve(dist, latest))
+        assert.deepEqual(latestBytes, bytes, `Latest differs from ${version}: ${file}`)
+        latestItems.set(file, JSON.parse(latestBytes))
       }
     }
+    validateArtifactSet(snapshot, archivedItems, version)
     if (version === release.latest) {
       assert.deepEqual({ ...catalog, items: catalog.items.map((item, index) => ({ ...item, install: snapshot.items[index]?.install })) }, snapshot, "Latest catalog differs from selected release snapshot")
+      validateArtifactSet(catalog, latestItems, version)
       for (let index = 0; index < snapshot.items.length; index++) {
         const item = catalog.items[index]
         if (!item.auxiliary) {
