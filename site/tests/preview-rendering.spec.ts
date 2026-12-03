@@ -228,4 +228,3 @@ test("static embed shows an accessible error for an unregistered route", async (
   await expect(page.getByRole("alert")).toHaveText("Preview unavailable")
   await expect(page.locator("#preview-root")).toBeEmpty()
 })
-
