@@ -51,14 +51,14 @@ const words = {
 
 const layers = ["Foundation", "Components", "Patterns", "Pages"]
 const principles = [
-  ["考えなくてもわかる", "Make understanding effortless"],
-  ["すべてに理由がある", "Give every decision a reason"],
-  ["考える順に並べる", "Follow the order people think"],
-  ["意味のない要素を置かない", "Remove elements without a purpose"],
-  ["普段の言葉で伝える", "Use familiar words"],
-  ["慣れた形と言葉を使う", "Use familiar forms and language"],
-  ["少ない負荷で目的に届く", "Reach goals with less effort"],
-  ["必要なものは削らない", "Keep what people need"],
+  ["考えなくてもわかる", "Make understanding effortless", "理解や判断に必要な負荷を減らし、必要な情報を必要なときに示す。", "Reduce the work needed to understand and decide. Show information when it is needed."],
+  ["すべてに理由がある", "Give every decision a reason", "ユーザーの目的から構造を決め、設計判断の理由を明確にする。", "Start from the person's goal and make the reason for each design decision clear."],
+  ["考える順に並べる", "Follow the order people think", "目的に向かう理解、判断、行動の順に情報を示す。", "Present information in the order people understand, decide, and act."],
+  ["意味のない要素を置かない", "Remove elements without a purpose", "説明を繰り返さず、理解や行動に役立つものだけを置く。", "Avoid repeating explanations. Keep elements that help people understand or act."],
+  ["普段の言葉で伝える", "Use familiar words", "一般的な言葉を選び、操作の結果がわかる名前を付ける。", "Use plain language and name actions by what they do."],
+  ["慣れた形と言葉を使う", "Use familiar forms and language", "広く知られた操作と表現を使い、同じ意味には同じ言葉を使う。", "Use familiar interactions and consistent words for the same meaning."],
+  ["少ない負荷で目的に届く", "Reach goals with less effort", "クリック数だけでなく、待ち時間や覚えておくことを含む総負荷を減らす。", "Reduce the total effort to reach a goal, including waiting and things to remember."],
+  ["必要なものは削らない", "Keep what people need", "安全性、実用性、アクセシビリティを見た目のために削らない。", "Keep safety, usefulness, and accessibility even when simplifying the interface."],
 ] as const
 const aesthetics = [
   ["静けさと上品さ", "Quiet elegance"], ["豊かな余白", "Generous space"],
@@ -84,8 +84,8 @@ const avoided = [
   ["操作や理解を妨げるアニメーションを使う", "Using motion that obstructs interaction"],
 ] as const
 
-function OrderedIdeas({ title, items, locale, id }: { title: string; items: readonly (readonly [string, string])[]; locale: Locale; id: string }) {
-  return <section className="idea-section" aria-labelledby={id}><h2 id={id}>{title}</h2><ol className="idea-list">{items.map((item, index) => <li key={index}><span className="idea-number">{String(index + 1).padStart(2, "0")}</span><span>{item[locale === "ja" ? 0 : 1]}</span></li>)}</ol></section>
+function OrderedIdeas({ title, items, locale, id }: { title: string; items: readonly (readonly [string, string, string?, string?])[]; locale: Locale; id: string }) {
+  return <section className="idea-section" aria-labelledby={id}><h2 id={id}>{title}</h2><ol className="idea-list">{items.map((item, index) => <li key={index}><span className="idea-number">{String(index + 1).padStart(2, "0")}</span><div><span>{item[locale === "ja" ? 0 : 1]}</span>{item[locale === "ja" ? 2 : 3] && <p>{item[locale === "ja" ? 2 : 3]}</p>}</div></li>)}</ol></section>
 }
 
 export function HomeContent({ locale }: { locale: Locale }) {

@@ -9,7 +9,7 @@
   },
   {
     "id": "philosophy",
-    "published": false,
+    "published": true,
     "path": "philosophy",
     "source": "README.md",
     "ja": { "title": "デザイン思想 | Flow Design", "description": "考えなくても理解できる体験のための設計思想。", "eyebrow": "PHILOSOPHY", "heading": "考えなくてもわかる。", "body": "複雑さを設計者が引き受け、理解、判断、行動を自然につなげる。", "links": [{ "label": "設計原則を読む", "external": "https://github.com/ISSEI51/flow-design#8つの設計原則" }] },

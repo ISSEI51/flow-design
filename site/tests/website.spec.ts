@@ -1,0 +1,31 @@
+import { expect, test } from "@playwright/test"
+
+test("localized Home and Philosophy content is present in direct HTML responses", async ({ request }) => {
+  const home = await (await request.get("en/")).text()
+  const philosophyJa = await (await request.get("ja/philosophy/")).text()
+  const philosophyEn = await (await request.get("en/philosophy/")).text()
+  expect(home).toContain("Design the journey, not just the interface.")
+  expect(home).toContain("Flow Business")
+  expect(home).toContain("flow-business-dashboard.png")
+  expect(philosophyJa).toContain("8つの美的基準")
+  expect(philosophyJa).toContain("11の避けるべきパターン")
+  expect(philosophyJa).not.toContain("Eight aesthetic standards")
+  expect(philosophyEn).toContain("Eight aesthetic standards")
+  expect(philosophyEn).toContain("Eleven patterns to avoid")
+  expect(philosophyEn).not.toContain("8つの美的基準")
+})
+
+test("mobile Home and Philosophy keep their actions and content within the viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto("ja/")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("画面ではなく、目的からゴールまでをデザインする。")
+  await expect(page.getByRole("button", { name: "検索" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Get Started" }).first()).toBeVisible()
+  await expect(page.locator(".product-figure source")).toHaveAttribute("srcset", /dashboard-mobile\.png$/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole("button", { name: "メニュー" }).click()
+  await expect(page.getByRole("navigation", { name: "モバイルナビゲーション" })).toBeVisible()
+  await page.getByRole("navigation", { name: "モバイルナビゲーション" }).getByRole("link", { name: "思想" }).click()
+  await expect(page.getByRole("heading", { name: "11の避けるべきパターン" })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
