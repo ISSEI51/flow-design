@@ -19,6 +19,9 @@ import { analysisContext } from "./business-dashboard"
 import { usePreviewLocale } from "../../preview-locale"
 
 // Patterns / Data Analysis / Analysis Filters の資料のページ。
+const englishGranularity: Record<string, string> = { hour: "Hourly", day: "Daily", week: "Weekly", month: "Monthly", quarter: "Quarterly", year: "Yearly" }
+const englishRegions: Record<Region, string> = { "hokkaido-tohoku": "Hokkaido and Tohoku", kanto: "Kanto", chubu: "Chubu", kinki: "Kinki", "chugoku-shikoku": "Chugoku and Shikoku", "kyushu-okinawa": "Kyushu and Okinawa" }
+const englishPlans: Record<Plan, string> = { light: "Light", standard: "Standard", enterprise: "Enterprise" }
 
 // ---------------------------------------------------------------- 期間、集計単位、比較
 function PeriodDemo() {
@@ -49,7 +52,7 @@ function PeriodDemo() {
             context={context}
           />
           <GranularitySelect locale={__previewLocale === "en" ? "en-US" : "ja-JP"} label={__previewLocale === "en" ? "Aggregation unit" : undefined} value={a.query.granularity} onValueChange={a.setGranularity} options={a.granularities} />
-          <ComparisonSelect value={a.query.comparison} onValueChange={(m) => a.setComparison(m)} options={["previous-month", "previous-year", "previous-period", "none"]} comparison={a.comparison} />
+          <ComparisonSelect locale={__previewLocale === "en" ? "en-US" : "ja-JP"} label={__previewLocale === "en" ? "Compare with" : undefined} value={a.query.comparison} onValueChange={(m) => a.setComparison(m)} options={["previous-month", "previous-year", "previous-period", "none"]} comparison={a.comparison} />
         </div>
         <DemoControls legend={__previewLocale === "en" ? "Start of the week (product settings)" : "週の始まり（製品の設定）"}>
           <Radio name="af-week" checked={weekStartsOn === 1} onChange={() => setWeekStartsOn(1)}>{__previewLocale === "en" ? "Monday" : "月曜日"}</Radio>
@@ -60,18 +63,18 @@ function PeriodDemo() {
         </p>
         <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[12rem_1fr]" data-testid="af-resolved">
           <dt className="text-muted-foreground">{__previewLocale === "en" ? "Type of period" : "期間の種類"}</dt>
-          <dd>{a.query.period.kind === "relative" ? "相対期間（保存すると、使う日の「今日」から決まる）" : "固定の期間（保存しても変わらない）"}</dd>
+          <dd>{__previewLocale === "en" ? (a.query.period.kind === "relative" ? "Relative period (calculated from today when used)" : "Fixed period (unchanged when saved)") : (a.query.period.kind === "relative" ? "相対期間（保存すると、使う日の「今日」から決まる）" : "固定の期間（保存しても変わらない）")}</dd>
           <dt className="text-muted-foreground">{__previewLocale === "en" ? "Aggregation unit" : "集計単位"}</dt>
           <dd data-testid="af-granularity">
-            {granularityLabels[a.query.granularity]}（{a.query.granularityMode === "manual" ? "手動で選択" : "期間に合わせて自動"}）・ {buckets.length}{__previewLocale === "en" ? " Section" : " 区間"}{buckets.some((b) => b.partial) && "（期間の境界で切られた区間を含む）"}
+            {__previewLocale === "en" ? englishGranularity[a.query.granularity] : granularityLabels[a.query.granularity]}{__previewLocale === "en" ? ` (${a.query.granularityMode === "manual" ? "selected manually" : "automatic for period"}) · ` : `（${a.query.granularityMode === "manual" ? "手動で選択" : "期間に合わせて自動"}）・ `}{buckets.length}{__previewLocale === "en" ? " intervals" : " 区間"}{buckets.some((b) => b.partial) && (__previewLocale === "en" ? " (includes intervals cut by the period boundary)" : "（期間の境界で切られた区間を含む）")}
           </dd>
           <dt className="text-muted-foreground">{__previewLocale === "en" ? "Total number of new contracts" : "新規の契約の合計"}</dt>
           <dd className="tabular-nums" data-testid="af-total">
-            {total}{__previewLocale === "en" ? "Contracts (same even if the aggregation unit is changed)" : "件（集計単位を変えても同じ）"}</dd>
+            {total}{__previewLocale === "en" ? " contracts (unchanged when the aggregation unit changes)" : "件（集計単位を変えても同じ）"}</dd>
           <dt className="text-muted-foreground">{__previewLocale === "en" ? "Period to pass to the backend" : "バックエンドへ渡す期間"}</dt>
           <dd className="flex flex-col gap-1 tabular-nums [overflow-wrap:anywhere]" data-testid="af-instant">
-            <span>[{tokyo?.start}, {tokyo?.end})（Asia/Tokyo）</span>
-            <span className="text-muted-foreground">[{la?.start}, {la?.end})（America/Los_Angeles）</span>
+            <span>[{tokyo?.start}, {tokyo?.end}){__previewLocale === "en" ? " (Asia/Tokyo)" : "（Asia/Tokyo）"}</span>
+            <span className="text-muted-foreground">[{la?.start}, {la?.end}){__previewLocale === "en" ? " (America/Los_Angeles)" : "（America/Los_Angeles）"}</span>
           </dd>
         </dl>
         <div className="min-w-0 max-w-full">
@@ -88,9 +91,9 @@ function PeriodDemo() {
             <TableBody>
               {buckets.slice(0, 12).map((b) => (
                 <TableRow key={`${b.key}:${b.hour ?? ""}`}>
-                  <TableCell>{b.fullLabel}</TableCell>
+                  <TableCell>{__previewLocale === "en" ? describeRange(b, "en-US").replace("〜", " – ") : b.fullLabel}</TableCell>
                   <TableCell className="tabular-nums">{describeRange(b, __previewLocale === "en" ? "en-US" : "ja-JP")}</TableCell>
-                  <TableCell className="text-muted-foreground">{[b.partial && "期間の一部", b.inProgress && "途中の区間"].filter(Boolean).join("、") || "—"}</TableCell>
+                  <TableCell className="text-muted-foreground">{[b.partial && (__previewLocale === "en" ? "Partial interval" : "期間の一部"), b.inProgress && (__previewLocale === "en" ? "In progress" : "途中の区間")].filter(Boolean).join(__previewLocale === "en" ? ", " : "、") || "—"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -111,6 +114,11 @@ const tzCases: [string, string, string][] = [
   ["Asia/Kathmandu", "2026-11-25", "カトマンズ：UTC+5:45"],
   ["Australia/Lord_Howe", "2026-10-04", "ロード・ハウ島：30 分の夏時間（23.5 時間）"],
 ]
+const englishTimeZoneCases = [
+  "Japan (no daylight saving time)", "New York: daylight saving time begins (23 hours)",
+  "New York: daylight saving time ends (25 hours)", "Berlin: daylight saving time ends (25 hours)",
+  "Kathmandu: UTC+5:45", "Lord Howe Island: 30-minute daylight saving shift (23.5 hours)",
+]
 
 function TimeZoneDemo() {
   const __previewLocale = usePreviewLocale()
@@ -124,12 +132,12 @@ function TimeZoneDemo() {
         <DemoControls legend={__previewLocale === "en" ? "Time zone and date for aggregation (explicitly provided by the product)" : "集計のタイムゾーンと日付（製品が明示的に渡す）"}>
           {tzCases.map(([, , label], k) => (
             <Radio key={label} name="af-tz" checked={i === k} onChange={() => setI(k)}>
-              {label}
+              {__previewLocale === "en" ? englishTimeZoneCases[k] : label}
             </Radio>
           ))}
         </DemoControls>
         <p className="text-ui" data-testid="af-tz-summary">
-          {__previewLocale === "en" ? `${name}: ${new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })} has ${hoursInDay(date, tz)} hours and ${buckets.length} hourly intervals.` : `${name}：${date.replaceAll("-", "/")} は ${hoursInDay(date, tz)} 時間、時間別の区間は ${buckets.length} 個`}
+          {__previewLocale === "en" ? `${englishTimeZoneCases[i]}: ${new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })} has ${hoursInDay(date, tz)} hours and ${buckets.length} hourly intervals.` : `${name}：${date.replaceAll("-", "/")} は ${hoursInDay(date, tz)} 時間、時間別の区間は ${buckets.length} 個`}
         </p>
         <div className="min-w-0 max-w-full">
           <TableScrollArea>
@@ -145,7 +153,7 @@ function TimeZoneDemo() {
             <TableBody>
               {buckets.map((b) => (
                 <TableRow key={b.key}>
-                  <TableCell className="whitespace-nowrap">{b.label}</TableCell>
+                  <TableCell className="whitespace-nowrap">{__previewLocale === "en" ? `${b.hour ?? 0}:00` : b.label}</TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{b.key}</TableCell>
                   <TableCell align="right" className="whitespace-nowrap tabular-nums">
                     {__previewLocale === "en" ? `${b.durationMinutes} min` : `${b.durationMinutes}分`}{b.partial && <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? " (Daylight Saving Time)" : "（夏時間）"}</span>}
@@ -168,8 +176,9 @@ function ScopeDemo() {
   const [localPlan, setLocalPlan] = useState<Plan | "all">("standard")
   const global: AnalysisFilters = { ...defaultAnalysisFilters, regions: region === "all" ? [] : [region], plans: globalPlan === "all" ? [] : [globalPlan] }
   const scoped = scopeFilters(global, { plans: localPlan === "all" ? [] : [localPlan] })
-  const describe = (f: AnalysisFilters) =>
-    [f.regions.length ? `地域：${f.regions.map((r) => regionLabels[r]).join("、")}` : "すべての地域", f.plans.length ? `プラン：${f.plans.map((p) => planLabels[p]).join("、")}` : "すべてのプラン"].join(" ・ ")
+  const describe = (f: AnalysisFilters) => __previewLocale === "en"
+    ? [f.regions.length ? `Regions: ${f.regions.map((r) => englishRegions[r]).join(", ")}` : "All regions", f.plans.length ? `Plans: ${f.plans.map((p) => englishPlans[p]).join(", ")}` : "All plans"].join(" · ")
+    : [f.regions.length ? `地域：${f.regions.map((r) => regionLabels[r]).join("、")}` : "すべての地域", f.plans.length ? `プラン：${f.plans.map((p) => planLabels[p]).join("、")}` : "すべてのプラン"].join(" ・ ")
   const select = <T extends string>(id: string, label: string, value: T | "all", onChange: (v: T | "all") => void, options: [T, string][], allLabel: string) => (
     <div className="flex flex-col gap-1">
       <span id={id} className="text-caption text-muted-foreground">
@@ -195,11 +204,11 @@ function ScopeDemo() {
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap gap-6">
           <div role="group" aria-label={__previewLocale === "en" ? "Conditions for the entire page" : "ページ全体の条件"} className="flex flex-wrap gap-4">
-            {select("af-global-region", "全体：地域", region, setRegion, regions.map((r) => [r, regionLabels[r]]), "すべての地域")}
-            {select("af-global-plan", "全体：プラン", globalPlan, setGlobalPlan, plans.map((p) => [p, planLabels[p]]), "すべてのプラン")}
+            {select("af-global-region", __previewLocale === "en" ? "Overall: Region" : "全体：地域", region, setRegion, regions.map((r) => [r, __previewLocale === "en" ? englishRegions[r] : regionLabels[r]]), __previewLocale === "en" ? "All regions" : "すべての地域")}
+            {select("af-global-plan", __previewLocale === "en" ? "Overall: Plan" : "全体：プラン", globalPlan, setGlobalPlan, plans.map((p) => [p, __previewLocale === "en" ? englishPlans[p] : planLabels[p]]), __previewLocale === "en" ? "All plans" : "すべてのプラン")}
           </div>
           <div role="group" aria-label={__previewLocale === "en" ? "Conditions for graphs only" : "グラフだけの条件"} className="flex flex-wrap gap-4">
-            {select("af-local-plan", "このグラフ：プラン", localPlan, setLocalPlan, plans.map((p) => [p, planLabels[p]]), "絞り込まない")}
+            {select("af-local-plan", __previewLocale === "en" ? "This chart: Plan" : "このグラフ：プラン", localPlan, setLocalPlan, plans.map((p) => [p, __previewLocale === "en" ? englishPlans[p] : planLabels[p]]), __previewLocale === "en" ? "No filter" : "絞り込まない")}
           </div>
         </div>
         <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[12rem_1fr]" data-testid="af-scope-result">
