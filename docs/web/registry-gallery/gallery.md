@@ -22,21 +22,21 @@ The following table tracks the 20 established Pages and Flow Business. “Implem
 
 | Existing preview ID | Area | English source and adapter | English managed iframe | English listing image |
 | --- | --- | --- | --- | --- |
-| `reference-app` | Flow Business | Common shell, both dashboards implemented; group routes pending integration | Pending | Verified English dashboard source from Website |
+| `reference-app` | Flow Business | Common shell, both dashboards, Data Management, Workflows, Analytics, and Settings integrated; Authentication and Administration pending | Pending | Verified English dashboard source from Website |
 | `pages-strategic-dashboard` | Dashboard | Implemented; chart and error copy added | Pending | Pending capture |
 | `pages-operational-dashboard` | Dashboard | Implemented; jobs, issues, errors, chart, and accessible names added | Pending | Pending capture |
-| `pages-data-list` | Data Management | Assigned to Data Management / Workflows | Pending | Pending capture |
-| `pages-record-detail` | Data Management | Assigned to Data Management / Workflows | Pending | Pending capture |
-| `pages-record-create` | Data Management | Assigned to Data Management / Workflows | Pending | Pending capture |
-| `pages-record-edit` | Data Management | Assigned to Data Management / Workflows | Pending | Pending capture |
-| `pages-analysis-overview` | Analytics | Assigned to Analytics / Settings | Pending | Pending capture |
-| `pages-comparison-report` | Analytics | Assigned to Analytics / Settings | Pending | Pending capture |
-| `pages-drill-down-detail` | Analytics | Assigned to Analytics / Settings | Pending | Pending capture |
-| `pages-contract-registration` | Workflows | Assigned to Data Management / Workflows | Pending | Pending capture |
-| `pages-import` | Workflows | Assigned to Data Management / Workflows | Pending | Pending capture |
-| `pages-profile-settings` | Settings | Assigned to Analytics / Settings | Pending | Pending capture |
-| `pages-organization-settings` | Settings | Assigned to Analytics / Settings | Pending | Pending capture |
-| `pages-notification-settings` | Settings | Assigned to Analytics / Settings | Pending | Pending capture |
+| `pages-data-list` | Data Management | Integrated from PR #30; pending browser check | Pending | Pending capture |
+| `pages-record-detail` | Data Management | Integrated from PR #30; pending browser check | Pending | Pending capture |
+| `pages-record-create` | Data Management | Integrated from PR #30; pending browser check | Pending | Pending capture |
+| `pages-record-edit` | Data Management | Integrated from PR #30; pending browser check | Pending | Pending capture |
+| `pages-analysis-overview` | Analytics | Integrated from PR #28; pending browser check | Pending | Pending capture |
+| `pages-comparison-report` | Analytics | Integrated from PR #28; pending browser check | Pending | Pending capture |
+| `pages-drill-down-detail` | Analytics | Integrated from PR #28; pending browser check | Pending | Pending capture |
+| `pages-contract-registration` | Workflows | Integrated from PR #30; pending browser check | Pending | Pending capture |
+| `pages-import` | Workflows | Integrated from PR #30; pending browser check | Pending | Pending capture |
+| `pages-profile-settings` | Settings | Integrated from PR #28; pending browser check | Pending | Pending capture |
+| `pages-organization-settings` | Settings | Integrated from PR #28; pending browser check | Pending | Pending capture |
+| `pages-notification-settings` | Settings | Integrated from PR #28; pending browser check | Pending | Pending capture |
 | `pages-sign-in` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
 | `pages-sign-up` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
 | `pages-account-recovery` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
