@@ -92,6 +92,8 @@ export type ReferenceLayoutContext = Pick<ReferencePageContext, "backend" | "rou
 }
 
 type ReferencePreviewCommonProps = {
+  /** 画面と未保存変更の確認の言語。省略時は日本語 */
+  locale?: "ja" | "en"
   /** プレビューのページの ID（catalog の ID。URL の基点） */
   base: string
   /** この個別のプレビューが接続している route と、その描画 */
@@ -141,7 +143,19 @@ export type ReferencePreviewProps = ReferencePreviewCommonProps &
 
 const defaultUser = { userId: "usr_sato", workspaceId: WORKSPACE_HQ }
 
-export function ReferencePreview({ base, initial, home, routes, signedInAs = defaultUser, backendOptions, followRealTime = false, sessionLost, main = true, layout }: ReferencePreviewProps) {
+const englishUnsavedLabels = {
+  title: "Discard changes?",
+  description: (labels: string[]) => labels.length ? `Unsaved changes in ${labels.join(", ")} will be lost.` : "Your input will not be saved.",
+  unknownDescription: (labels: string[]) => `Could not confirm whether ${labels.length ? labels.join(", ") : "your changes"} were saved. Check before leaving.`,
+  keepEditing: "Keep editing",
+  discard: "Discard changes",
+  saveAndLeave: "Save and leave",
+  waitingTitle: "Saving",
+  waitingDescription: "You will leave after saving finishes.",
+  stopLeaving: "Stay on this page",
+}
+
+export function ReferencePreview({ base, initial, home, routes, signedInAs = defaultUser, backendOptions, followRealTime = false, sessionLost, main = true, layout, locale = "ja" }: ReferencePreviewProps) {
   const [backend] = useState(() => createReferenceBackend({ latency: 120, ...backendOptions, signedInAs: signedInAs?.userId }))
   useEffect(() => {
     window.__fdReference = backend
@@ -153,7 +167,7 @@ export function ReferencePreview({ base, initial, home, routes, signedInAs = def
   }, [backend, followRealTime])
   return (
     <ReferenceProvider backend={backend}>
-      <UnsavedChangesProvider>
+      <UnsavedChangesProvider labels={locale === "en" ? englishUnsavedLabels : undefined}>
         <Frame base={base} initial={initial ?? null} home={home} routes={routes} selected={signedInAs} sessionLost={sessionLost} main={main} layout={layout} />
       </UnsavedChangesProvider>
     </ReferenceProvider>

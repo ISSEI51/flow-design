@@ -92,6 +92,26 @@ test("English Flow Business uses the same signed-in dashboard and localized cont
   await expect(frame.getByTestId("strategic-plan-filter")).toContainText("Standard")
 })
 
+test("English Flow Business localizes operations and notification controls", async ({ page }) => {
+  await page.goto("/flow-design/en/gallery/flow-business/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
+  await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
+  await frame.getByTestId("sign-in-submit").click()
+  await expect(frame.getByRole("heading", { name: "Business overview" })).toBeVisible()
+  await frame.getByTestId("app-sidebar").getByRole("link", { name: "Operations" }).click()
+  await expect(frame.getByRole("heading", { name: "Operations", exact: true })).toBeVisible()
+  await expect(frame.getByTestId("ops-issues")).toContainText("Needs attention")
+  await expect(frame.getByTestId("ops-job-counts")).toContainText("System jobs")
+  await expect(frame.getByTestId("ops-job-list")).toContainText("Result unknown")
+  await expect(frame.getByTestId("ops-refresh")).toHaveText("Refresh")
+  await frame.getByTestId("app-notifications-trigger").click()
+  await expect(frame.getByRole("heading", { name: "Notifications" })).toBeVisible()
+  await expect(frame.getByRole("button", { name: "Unread", exact: true })).toBeVisible()
+  await expect(frame.getByTestId("app-notifications-settings")).toHaveText("Notification settings")
+})
+
 test("Gallery reset clears only the current demo input", async ({ page }) => {
   await page.goto("/flow-design/ja/gallery/sign-in/")
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")

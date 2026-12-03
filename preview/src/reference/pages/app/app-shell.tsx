@@ -140,9 +140,9 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
     for (const t of toastsRef.current) dismiss(t.id)
   }, [scopeKey, dismiss])
 
-  const { feed, targetSignal } = useAppNotificationFeed({ backend, scope, revision: grants?.revision ?? null, verified: grants !== null, holdIncoming: centerOpen })
+  const { feed, targetSignal } = useAppNotificationFeed({ backend, scope, revision: grants?.revision ?? null, verified: grants !== null, holdIncoming: centerOpen, locale })
   const gettingStarted = useGettingStarted(backend, scope)
-  const status = useSystemIssues(backend, scopeKey)
+  const status = useSystemIssues(backend, scopeKey, locale)
   const workspaceName = session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
 
   // Checklist の非表示と再表示で、押したボタンが消えた場合に、フォーカスを再表示の入口と Checklist へ移す
@@ -165,14 +165,14 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
       <AppSidebar router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} locale={locale} />
       <AppShellBody>
         <AppShellHeader className="gap-2">
-          <SidebarTrigger className="-ml-2" data-testid="app-sidebar-trigger" />
+          <SidebarTrigger className="-ml-2" aria-label={locale === "en" ? "Menu" : undefined} data-testid="app-sidebar-trigger" />
           <span className="min-w-0 truncate text-ui text-muted-foreground md:hidden">{workspaceName}</span>
           <div className="ms-auto flex items-center gap-1">
             {onHome && <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} locale={locale} />}
-            <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} canViewContent={(item) => appNotificationContent(item, { verified, grants, targetSignal })} />
+            <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} locale={locale} canViewContent={(item) => appNotificationContent(item, { verified, grants, targetSignal })} />
           </div>
         </AppShellHeader>
-        {status.issues.length > 0 && <SystemBanner issues={status.issues} settlingIds={status.settlingIds} data-testid="app-banner" />}
+        {status.issues.length > 0 && <SystemBanner issues={status.issues} settlingIds={status.settlingIds} locale={locale} data-testid="app-banner" />}
         <AppShellMain pageKey={pageKey} scrollOnNavigate={router.entry.arrival === "pop" ? false : "top"} focusOnNavigate={router.entry.arrival === "pop" ? false : "heading"} data-testid="app-main">
           {onHome && (
             <GettingStartedPanel
@@ -340,12 +340,19 @@ const serviceImpact: Partial<Record<ServiceComponent, string>> = {
   notifications: "お知らせ",
   auth: "ログインと再認証",
 }
+const englishServiceImpact: Partial<Record<ServiceComponent, string>> = {
+  customers: "customer lists, details, creation, and editing", analytics: "dashboards and analytics",
+  imports: "imports and job status", applications: "application lists and processing",
+  members: "member and role management", settings: "settings display and changes",
+  notifications: "notifications", auth: "sign in and reauthentication",
+}
 
 /**
  * 製品の全体に関わる問題（オフライン、機能の障害、メンテナンス）を、System Banner の問題にする。
  * 領域ごとの影響は、各画面が、その領域に示す（Banner は、全体の状況を 1 か所に示す）
  */
-function useSystemIssues(backend: ReferenceLayoutContext["backend"], scopeKey: string) {
+function useSystemIssues(backend: ReferenceLayoutContext["backend"], scopeKey: string, locale: "ja" | "en" = "ja") {
+  const en = locale === "en"
   const browserOnline = useMemo(
     () => ({ get: () => !backend.control.isOffline(), subscribe: (onChange: () => void) => backend.subscribe((e) => (e.type === "system" || e.type === "reset" ? onChange() : undefined)) }),
     [backend]
@@ -362,19 +369,21 @@ function useSystemIssues(backend: ReferenceLayoutContext["backend"], scopeKey: s
       id: "offline",
       condition: "offline",
       scope: "product",
-      title: "オフラインです",
-      impact: "保存や取り込みなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。",
+      title: en ? "Offline" : "オフラインです",
+      impact: en ? "Changes such as saving and importing are unavailable. The displayed content was loaded before the connection was lost." : "保存や取り込みなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。",
       immediate: true,
     })
   const components = services.data?.components
   if (components && connectivity.status !== "offline") {
     for (const [component, health] of Object.entries(components) as [ServiceComponent, string][]) {
+      const label = en ? component.replaceAll("-", " ") : serviceComponentLabels[component]
+      const impact = en ? englishServiceImpact[component] : serviceImpact[component]
       if (health === "outage")
-        issues.push({ id: `service:${component}`, condition: "partial-outage", scope: "pages", title: `${serviceComponentLabels[component]}を利用できません`, impact: serviceImpact[component] ? `${serviceImpact[component]}を利用できません。ほかの機能は利用できます。` : undefined })
+        issues.push({ id: `service:${component}`, condition: "partial-outage", scope: "pages", title: en ? `${label} is unavailable` : `${label}を利用できません`, impact: impact ? (en ? `${impact} are unavailable. Other features remain available.` : `${impact}を利用できません。ほかの機能は利用できます。`) : undefined })
       else if (health === "degraded")
-        issues.push({ id: `service:${component}`, condition: "degraded", scope: "pages", title: `${serviceComponentLabels[component]}の応答が遅くなっています` })
+        issues.push({ id: `service:${component}`, condition: "degraded", scope: "pages", title: en ? `${label} is responding slowly` : `${label}の応答が遅くなっています` })
       else if (health === "maintenance")
-        issues.push({ id: `service:${component}`, condition: "maintenance", scope: "pages", title: `${serviceComponentLabels[component]}はメンテナンス中です`, impact: serviceImpact[component] ? `${serviceImpact[component]}は、メンテナンスが終わるまで利用できません。` : undefined })
+        issues.push({ id: `service:${component}`, condition: "maintenance", scope: "pages", title: en ? `${label} is under maintenance` : `${label}はメンテナンス中です`, impact: impact ? (en ? `${impact} are unavailable until maintenance ends.` : `${impact}は、メンテナンスが終わるまで利用できません。`) : undefined })
     }
   }
   const { banner } = summarizeIssues(issues)

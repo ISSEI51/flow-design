@@ -72,6 +72,7 @@ export function StrategicDashboardPreview({ locale = "ja" }: { locale?: "ja" | "
   return (
     <ReferencePreview
       base="pages-strategic-dashboard"
+      locale={locale}
       initial={destination("dashboard.strategic")}
       routes={{ "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} locale={locale} /> }}
     />

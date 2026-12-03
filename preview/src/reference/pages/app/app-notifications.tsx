@@ -68,6 +68,7 @@ export function useAppNotificationFeed({
   revision,
   verified,
   holdIncoming,
+  locale = "ja",
 }: {
   backend: ReferenceBackend
   scope: RequestScope
@@ -75,6 +76,7 @@ export function useAppNotificationFeed({
   revision: number | null
   verified: boolean
   holdIncoming: boolean
+  locale?: "ja" | "en"
 }) {
   const api = backend.api.notifications
   const scopeKey = referenceDataScopeKey({ ...scope, authzRevision: revision ?? "unverified" })
@@ -86,6 +88,7 @@ export function useAppNotificationFeed({
   })
   const feed = useNotificationFeed<AppNotification>({
     scopeKey,
+    locale,
     enabled,
     holdIncoming,
     readAllBy: "cursor",
@@ -134,6 +137,10 @@ const targetLabels: Record<NonNullable<NotificationView["target"]>["kind"], stri
   application: "業務の状況",
   settings: "設定",
 }
+const englishTargetLabels: typeof targetLabels = {
+  customer: "Customer details", contract: "Customer contract", job: "Job results", member: "Member",
+  role: "Role", application: "Operations", settings: "Settings",
+}
 
 /** ヘッダーのお知らせ（ボタンと、Sheet の通知センター） */
 export function AppNotifications({
@@ -144,6 +151,7 @@ export function AppNotifications({
   scope,
   workspaceName,
   canViewContent,
+  locale = "ja",
 }: {
   feed: AppFeed
   open: boolean
@@ -153,6 +161,7 @@ export function AppNotifications({
   workspaceName: string
   /** 通知ごとの本文の表示の可否（appNotificationContent。確認中、権限のない通知は、内容を表示しない） */
   canViewContent: (item: AppNotification) => boolean
+  locale?: "ja" | "en"
 }) {
   const headingId = useId()
   const popupRef = useRef<HTMLDivElement>(null)
@@ -184,7 +193,7 @@ export function AppNotifications({
 
   return (
     <Sheet open={open} onOpenChange={(o) => (setNotice(null), onOpenChange(o))} mode="view" modal>
-      <NotificationButton count={feed.unreadCount} hasUnread={feed.hasUnread} display="count" onClick={() => onOpenChange(true)} data-testid="app-notifications-trigger" />
+      <NotificationButton count={feed.unreadCount} hasUnread={feed.hasUnread} display="count" locale={locale} onClick={() => onOpenChange(true)} data-testid="app-notifications-trigger" />
       <SheetContent
         ref={popupRef}
         side="right"
@@ -195,13 +204,14 @@ export function AppNotifications({
         <SheetBody className="pt-[max(1.5rem,env(safe-area-inset-top))] [&_[data-slot=notification-center-header]]:pr-12">
           <NotificationCenter
             feed={feed}
+            locale={locale}
             headingId={headingId}
             scopeLabel={workspaceName}
             now={now}
             timeZone={REFERENCE_TIME_ZONE}
             onOpen={onOpen}
             hasTarget={(n) => n.target !== null}
-            getTargetLabel={(n) => (n.target ? targetLabels[n.target.kind] : "")}
+            getTargetLabel={(n) => (n.target ? (locale === "en" ? englishTargetLabels : targetLabels)[n.target.kind] : "")}
             // 権限の確認中、現在の権限で閲覧できない通知は、内容（顧客の名前を含む）を表示しない
             canViewContent={canViewContent}
             notice={
@@ -223,7 +233,7 @@ export function AppNotifications({
                 className="inline-flex min-h-10 items-center rounded-sm text-ui underline underline-offset-4 outline-none focus-visible:focus-ring"
                 data-testid="app-notifications-settings"
               >
-                通知の設定
+                {locale === "en" ? "Notification settings" : "通知の設定"}
               </a>
             }
           />
