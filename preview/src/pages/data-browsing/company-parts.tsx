@@ -226,7 +226,7 @@ export function ExtraFilterFields({
         </div>
       </FieldSet>
       <FieldSet>
-        <FieldLegend variant="label">{__previewLocale === "en" ? "Date updated" : "更新日"}</FieldLegend>
+        <FieldLegend variant="label">{__previewLocale === "en" ? "Renewal date" : "更新日"}</FieldLegend>
         <DateRangePicker
           locale={__previewLocale === "en" ? "en-US" : "ja-JP"}
           calendarProps={{ locale: __previewLocale === "en" ? enUS : undefined }}
