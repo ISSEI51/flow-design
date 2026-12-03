@@ -93,6 +93,7 @@ function takeListSnapshot(ws: string) {
 }
 
 const helper = createColumnHelper<DataTableFeatures, Customer>()
+export const customerPageSizeOptions = [5, 20] as const
 const exportColumns: ExportColumn[] = [
   { id: "code", label: "顧客コード", visible: true },
   { id: "name", label: "名前", visible: true },
@@ -443,7 +444,7 @@ export function CustomersScreen({ nav, ws, restore }: { nav: Nav; ws: string; re
             }
           />
         </TableScrollArea>
-        <DataTablePagination table={table} pageSizeOptions={[5, 20]} disabled={locked} aria-label={locale === "en" ? "Customer pages" : "顧客のページ送り"} labels={locale === "en" ? {
+        <DataTablePagination table={table} pageSizeOptions={customerPageSizeOptions} disabled={locked} unit={locale === "en" ? " rows" : undefined} aria-label={locale === "en" ? "Customer pages" : "顧客のページ送り"} labels={locale === "en" ? {
           pageSize: "Rows per page", previous: "Previous", next: "Next", first: "First page", last: "Last page",
           page: (page) => `Page ${page}`,
           compactPage: (page, count) => `Page ${page} of ${count}`,
