@@ -143,7 +143,8 @@
     "docs": {
       "layer": "component",
       "slug": "button",
-      "previewId": "button"
+      "previewId": "button",
+      "group": "Forms"
     },
     "ja": {
       "title": "Button | Flow Design Docs",
@@ -180,7 +181,8 @@
     "docs": {
       "layer": "component",
       "slug": "field",
-      "previewId": "field"
+      "previewId": "field",
+      "group": "Forms"
     },
     "ja": {
       "title": "Field | Flow Design Docs",
@@ -217,7 +219,8 @@
     "docs": {
       "layer": "component",
       "slug": "label",
-      "previewId": "label"
+      "previewId": "label",
+      "group": "Forms"
     },
     "ja": {
       "title": "Label | Flow Design Docs",
@@ -254,7 +257,8 @@
     "docs": {
       "layer": "component",
       "slug": "input",
-      "previewId": "input"
+      "previewId": "input",
+      "group": "Forms"
     },
     "ja": {
       "title": "Input | Flow Design Docs",
@@ -291,7 +295,8 @@
     "docs": {
       "layer": "component",
       "slug": "textarea",
-      "previewId": "textarea"
+      "previewId": "textarea",
+      "group": "Forms"
     },
     "ja": {
       "title": "Textarea | Flow Design Docs",
@@ -328,7 +333,8 @@
     "docs": {
       "layer": "component",
       "slug": "select",
-      "previewId": "select"
+      "previewId": "select",
+      "group": "Forms"
     },
     "ja": {
       "title": "Select | Flow Design Docs",
@@ -365,7 +371,8 @@
     "docs": {
       "layer": "component",
       "slug": "checkbox",
-      "previewId": "checkbox"
+      "previewId": "checkbox",
+      "group": "Forms"
     },
     "ja": {
       "title": "Checkbox | Flow Design Docs",
@@ -402,7 +409,8 @@
     "docs": {
       "layer": "component",
       "slug": "radio-group",
-      "previewId": "radio-group"
+      "previewId": "radio-group",
+      "group": "Forms"
     },
     "ja": {
       "title": "Radio Group | Flow Design Docs",
@@ -439,7 +447,8 @@
     "docs": {
       "layer": "component",
       "slug": "switch",
-      "previewId": "switch"
+      "previewId": "switch",
+      "group": "Forms"
     },
     "ja": {
       "title": "Switch | Flow Design Docs",
@@ -476,7 +485,8 @@
     "docs": {
       "layer": "component",
       "slug": "badge",
-      "previewId": "badge"
+      "previewId": "badge",
+      "group": "Feedback"
     },
     "ja": {
       "title": "Badge | Flow Design Docs",
@@ -513,7 +523,8 @@
     "docs": {
       "layer": "component",
       "slug": "avatar",
-      "previewId": "avatar"
+      "previewId": "avatar",
+      "group": "Feedback"
     },
     "ja": {
       "title": "Avatar | Flow Design Docs",
@@ -550,7 +561,8 @@
     "docs": {
       "layer": "component",
       "slug": "tooltip",
-      "previewId": "tooltip"
+      "previewId": "tooltip",
+      "group": "Feedback"
     },
     "ja": {
       "title": "Tooltip | Flow Design Docs",
@@ -587,7 +599,8 @@
     "docs": {
       "layer": "component",
       "slug": "alert",
-      "previewId": "alert"
+      "previewId": "alert",
+      "group": "Feedback"
     },
     "ja": {
       "title": "Alert | Flow Design Docs",
@@ -624,7 +637,8 @@
     "docs": {
       "layer": "component",
       "slug": "toast",
-      "previewId": "toast"
+      "previewId": "toast",
+      "group": "Feedback"
     },
     "ja": {
       "title": "Toast | Flow Design Docs",
@@ -661,7 +675,8 @@
     "docs": {
       "layer": "component",
       "slug": "skeleton",
-      "previewId": "skeleton"
+      "previewId": "skeleton",
+      "group": "Feedback"
     },
     "ja": {
       "title": "Skeleton | Flow Design Docs",
@@ -698,7 +713,8 @@
     "docs": {
       "layer": "component",
       "slug": "progress",
-      "previewId": "progress"
+      "previewId": "progress",
+      "group": "Feedback"
     },
     "ja": {
       "title": "Progress | Flow Design Docs",
@@ -735,7 +751,8 @@
     "docs": {
       "layer": "component",
       "slug": "dialog",
-      "previewId": "dialog"
+      "previewId": "dialog",
+      "group": "Overlays"
     },
     "ja": {
       "title": "Dialog | Flow Design Docs",
@@ -772,7 +789,8 @@
     "docs": {
       "layer": "component",
       "slug": "alert-dialog",
-      "previewId": "alert-dialog"
+      "previewId": "alert-dialog",
+      "group": "Overlays"
     },
     "ja": {
       "title": "Alert Dialog | Flow Design Docs",
@@ -809,7 +827,8 @@
     "docs": {
       "layer": "component",
       "slug": "popover",
-      "previewId": "popover"
+      "previewId": "popover",
+      "group": "Overlays"
     },
     "ja": {
       "title": "Popover | Flow Design Docs",
@@ -846,7 +865,8 @@
     "docs": {
       "layer": "component",
       "slug": "dropdown-menu",
-      "previewId": "dropdown-menu"
+      "previewId": "dropdown-menu",
+      "group": "Overlays"
     },
     "ja": {
       "title": "Dropdown Menu | Flow Design Docs",
@@ -883,7 +903,8 @@
     "docs": {
       "layer": "component",
       "slug": "sheet",
-      "previewId": "sheet"
+      "previewId": "sheet",
+      "group": "Overlays"
     },
     "ja": {
       "title": "Sheet | Flow Design Docs",
@@ -920,7 +941,8 @@
     "docs": {
       "layer": "component",
       "slug": "drawer",
-      "previewId": "drawer"
+      "previewId": "drawer",
+      "group": "Overlays"
     },
     "ja": {
       "title": "Drawer | Flow Design Docs",
@@ -957,7 +979,8 @@
     "docs": {
       "layer": "component",
       "slug": "sidebar",
-      "previewId": "sidebar"
+      "previewId": "sidebar",
+      "group": "Navigation & Layout"
     },
     "ja": {
       "title": "Sidebar | Flow Design Docs",
@@ -994,7 +1017,8 @@
     "docs": {
       "layer": "component",
       "slug": "tabs",
-      "previewId": "tabs"
+      "previewId": "tabs",
+      "group": "Navigation & Layout"
     },
     "ja": {
       "title": "Tabs | Flow Design Docs",
@@ -1031,7 +1055,8 @@
     "docs": {
       "layer": "component",
       "slug": "breadcrumb",
-      "previewId": "breadcrumb"
+      "previewId": "breadcrumb",
+      "group": "Navigation & Layout"
     },
     "ja": {
       "title": "Breadcrumb | Flow Design Docs",
@@ -1068,7 +1093,8 @@
     "docs": {
       "layer": "component",
       "slug": "card",
-      "previewId": "card"
+      "previewId": "card",
+      "group": "Navigation & Layout"
     },
     "ja": {
       "title": "Card | Flow Design Docs",
@@ -1105,7 +1131,8 @@
     "docs": {
       "layer": "component",
       "slug": "accordion",
-      "previewId": "accordion"
+      "previewId": "accordion",
+      "group": "Navigation & Layout"
     },
     "ja": {
       "title": "Accordion | Flow Design Docs",
@@ -1142,7 +1169,8 @@
     "docs": {
       "layer": "component",
       "slug": "separator",
-      "previewId": "separator"
+      "previewId": "separator",
+      "group": "Navigation & Layout"
     },
     "ja": {
       "title": "Separator | Flow Design Docs",
@@ -1179,7 +1207,8 @@
     "docs": {
       "layer": "component",
       "slug": "combobox",
-      "previewId": "combobox"
+      "previewId": "combobox",
+      "group": "Advanced"
     },
     "ja": {
       "title": "Combobox | Flow Design Docs",
@@ -1216,7 +1245,8 @@
     "docs": {
       "layer": "component",
       "slug": "multi-select",
-      "previewId": "multi-select"
+      "previewId": "multi-select",
+      "group": "Advanced"
     },
     "ja": {
       "title": "Multi Select | Flow Design Docs",
@@ -1253,7 +1283,8 @@
     "docs": {
       "layer": "component",
       "slug": "command",
-      "previewId": "command"
+      "previewId": "command",
+      "group": "Advanced"
     },
     "ja": {
       "title": "Command | Flow Design Docs",
@@ -1290,7 +1321,8 @@
     "docs": {
       "layer": "component",
       "slug": "calendar",
-      "previewId": "calendar"
+      "previewId": "calendar",
+      "group": "Advanced"
     },
     "ja": {
       "title": "Calendar | Flow Design Docs",
@@ -1327,7 +1359,8 @@
     "docs": {
       "layer": "component",
       "slug": "date-picker",
-      "previewId": "date-picker"
+      "previewId": "date-picker",
+      "group": "Advanced"
     },
     "ja": {
       "title": "Date Picker | Flow Design Docs",
@@ -1364,7 +1397,8 @@
     "docs": {
       "layer": "component",
       "slug": "file-upload",
-      "previewId": "file-upload"
+      "previewId": "file-upload",
+      "group": "Advanced"
     },
     "ja": {
       "title": "File Upload | Flow Design Docs",
@@ -1401,7 +1435,8 @@
     "docs": {
       "layer": "component",
       "slug": "empty",
-      "previewId": "empty"
+      "previewId": "empty",
+      "group": "Advanced"
     },
     "ja": {
       "title": "Empty | Flow Design Docs",
@@ -1438,7 +1473,8 @@
     "docs": {
       "layer": "component",
       "slug": "table",
-      "previewId": "table"
+      "previewId": "table",
+      "group": "Data Display"
     },
     "ja": {
       "title": "Table | Flow Design Docs",
@@ -1475,7 +1511,8 @@
     "docs": {
       "layer": "component",
       "slug": "data-table",
-      "previewId": "data-table"
+      "previewId": "data-table",
+      "group": "Data Display"
     },
     "ja": {
       "title": "Data Table | Flow Design Docs",
@@ -1512,7 +1549,8 @@
     "docs": {
       "layer": "component",
       "slug": "pagination",
-      "previewId": "pagination"
+      "previewId": "pagination",
+      "group": "Data Display"
     },
     "ja": {
       "title": "Pagination | Flow Design Docs",
@@ -1549,7 +1587,8 @@
     "docs": {
       "layer": "component",
       "slug": "chart",
-      "previewId": "chart"
+      "previewId": "chart",
+      "group": "Data Display"
     },
     "ja": {
       "title": "Chart | Flow Design Docs",
@@ -1586,7 +1625,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "app-shell",
-      "previewId": "app-shell"
+      "previewId": "app-shell",
+      "group": "App Structure"
     },
     "ja": {
       "title": "App Shell | Flow Design Docs",
@@ -1623,7 +1663,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "navigation",
-      "previewId": "navigation"
+      "previewId": "navigation",
+      "group": "App Structure"
     },
     "ja": {
       "title": "Navigation | Flow Design Docs",
@@ -1660,7 +1701,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "page-header",
-      "previewId": "page-header"
+      "previewId": "page-header",
+      "group": "App Structure"
     },
     "ja": {
       "title": "Page Header | Flow Design Docs",
@@ -1697,7 +1739,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "page-layout",
-      "previewId": "page-layout"
+      "previewId": "page-layout",
+      "group": "App Structure"
     },
     "ja": {
       "title": "Page Layout | Flow Design Docs",
@@ -1734,7 +1777,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "section-layout",
-      "previewId": "section-layout"
+      "previewId": "section-layout",
+      "group": "App Structure"
     },
     "ja": {
       "title": "Section Layout | Flow Design Docs",
@@ -1771,7 +1815,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "search-and-filter",
-      "previewId": "search-filter"
+      "previewId": "search-filter",
+      "group": "Data Browsing"
     },
     "ja": {
       "title": "Search & Filter | Flow Design Docs",
@@ -1808,7 +1853,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "list-and-detail",
-      "previewId": "list-detail"
+      "previewId": "list-detail",
+      "group": "Data Browsing"
     },
     "ja": {
       "title": "List & Detail | Flow Design Docs",
@@ -1845,7 +1891,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "bulk-actions",
-      "previewId": "bulk-actions"
+      "previewId": "bulk-actions",
+      "group": "Data Browsing"
     },
     "ja": {
       "title": "Bulk Actions | Flow Design Docs",
@@ -1882,7 +1929,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "view-switching",
-      "previewId": "view-switching"
+      "previewId": "view-switching",
+      "group": "Data Browsing"
     },
     "ja": {
       "title": "View Switching | Flow Design Docs",
@@ -1919,7 +1967,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "data-states",
-      "previewId": "data-states"
+      "previewId": "data-states",
+      "group": "Data Browsing"
     },
     "ja": {
       "title": "Data States | Flow Design Docs",
@@ -1956,7 +2005,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "form-layout",
-      "previewId": "form-layout"
+      "previewId": "form-layout",
+      "group": "Forms & Workflows"
     },
     "ja": {
       "title": "Form Layout | Flow Design Docs",
@@ -1993,7 +2043,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "create-and-edit",
-      "previewId": "create-edit"
+      "previewId": "create-edit",
+      "group": "Forms & Workflows"
     },
     "ja": {
       "title": "Create & Edit | Flow Design Docs",
@@ -2030,7 +2081,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "unsaved-changes",
-      "previewId": "unsaved-changes"
+      "previewId": "unsaved-changes",
+      "group": "Forms & Workflows"
     },
     "ja": {
       "title": "Unsaved Changes | Flow Design Docs",
@@ -2067,7 +2119,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "confirmation",
-      "previewId": "confirmation"
+      "previewId": "confirmation",
+      "group": "Forms & Workflows"
     },
     "ja": {
       "title": "Confirmation | Flow Design Docs",
@@ -2104,7 +2157,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "multi-step-workflow",
-      "previewId": "multi-step"
+      "previewId": "multi-step",
+      "group": "Forms & Workflows"
     },
     "ja": {
       "title": "Multi-step Workflow | Flow Design Docs",
@@ -2141,7 +2195,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "import-and-export",
-      "previewId": "import-export"
+      "previewId": "import-export",
+      "group": "Forms & Workflows"
     },
     "ja": {
       "title": "Import & Export | Flow Design Docs",
@@ -2178,7 +2233,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "metric-overview",
-      "previewId": "metric-overview"
+      "previewId": "metric-overview",
+      "group": "Data Analysis"
     },
     "ja": {
       "title": "Metric Overview | Flow Design Docs",
@@ -2215,7 +2271,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "dashboard-layout",
-      "previewId": "dashboard-layout"
+      "previewId": "dashboard-layout",
+      "group": "Data Analysis"
     },
     "ja": {
       "title": "Dashboard Layout | Flow Design Docs",
@@ -2252,7 +2309,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "analysis-filters",
-      "previewId": "analysis-filters"
+      "previewId": "analysis-filters",
+      "group": "Data Analysis"
     },
     "ja": {
       "title": "Analysis Filters | Flow Design Docs",
@@ -2289,7 +2347,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "period-comparison",
-      "previewId": "period-comparison"
+      "previewId": "period-comparison",
+      "group": "Data Analysis"
     },
     "ja": {
       "title": "Period Comparison | Flow Design Docs",
@@ -2326,7 +2385,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "drill-down",
-      "previewId": "drill-down"
+      "previewId": "drill-down",
+      "group": "Data Analysis"
     },
     "ja": {
       "title": "Drill-down | Flow Design Docs",
@@ -2363,7 +2423,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "authentication",
-      "previewId": "authentication"
+      "previewId": "authentication",
+      "group": "System & Account"
     },
     "ja": {
       "title": "Authentication | Flow Design Docs",
@@ -2400,7 +2461,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "settings",
-      "previewId": "settings"
+      "previewId": "settings",
+      "group": "System & Account"
     },
     "ja": {
       "title": "Settings | Flow Design Docs",
@@ -2437,7 +2499,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "onboarding",
-      "previewId": "onboarding"
+      "previewId": "onboarding",
+      "group": "System & Account"
     },
     "ja": {
       "title": "Onboarding | Flow Design Docs",
@@ -2474,7 +2537,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "permission-states",
-      "previewId": "permission-states"
+      "previewId": "permission-states",
+      "group": "System & Account"
     },
     "ja": {
       "title": "Permission States | Flow Design Docs",
@@ -2511,7 +2575,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "system-states",
-      "previewId": "system-states"
+      "previewId": "system-states",
+      "group": "System & Account"
     },
     "ja": {
       "title": "System States | Flow Design Docs",
@@ -2548,7 +2613,8 @@
     "docs": {
       "layer": "pattern",
       "slug": "notifications",
-      "previewId": "notifications"
+      "previewId": "notifications",
+      "group": "System & Account"
     },
     "ja": {
       "title": "Notifications | Flow Design Docs",
@@ -2585,7 +2651,8 @@
     "docs": {
       "layer": "page",
       "slug": "strategic-dashboard",
-      "previewId": "pages-strategic-dashboard"
+      "previewId": "pages-strategic-dashboard",
+      "group": "Dashboard"
     },
     "ja": {
       "title": "Strategic Dashboard | Flow Design Docs",
@@ -2622,7 +2689,8 @@
     "docs": {
       "layer": "page",
       "slug": "operational-dashboard",
-      "previewId": "pages-operational-dashboard"
+      "previewId": "pages-operational-dashboard",
+      "group": "Dashboard"
     },
     "ja": {
       "title": "Operational Dashboard | Flow Design Docs",
@@ -2659,7 +2727,8 @@
     "docs": {
       "layer": "page",
       "slug": "data-list",
-      "previewId": "pages-data-list"
+      "previewId": "pages-data-list",
+      "group": "Data Management"
     },
     "ja": {
       "title": "Data List | Flow Design Docs",
@@ -2696,7 +2765,8 @@
     "docs": {
       "layer": "page",
       "slug": "record-detail",
-      "previewId": "pages-record-detail"
+      "previewId": "pages-record-detail",
+      "group": "Data Management"
     },
     "ja": {
       "title": "Record Detail | Flow Design Docs",
@@ -2733,7 +2803,8 @@
     "docs": {
       "layer": "page",
       "slug": "record-create",
-      "previewId": "pages-record-create"
+      "previewId": "pages-record-create",
+      "group": "Data Management"
     },
     "ja": {
       "title": "Record Create | Flow Design Docs",
@@ -2770,7 +2841,8 @@
     "docs": {
       "layer": "page",
       "slug": "record-edit",
-      "previewId": "pages-record-edit"
+      "previewId": "pages-record-edit",
+      "group": "Data Management"
     },
     "ja": {
       "title": "Record Edit | Flow Design Docs",
@@ -2807,7 +2879,8 @@
     "docs": {
       "layer": "page",
       "slug": "analysis-overview",
-      "previewId": "pages-analysis-overview"
+      "previewId": "pages-analysis-overview",
+      "group": "Analytics"
     },
     "ja": {
       "title": "Analysis Overview | Flow Design Docs",
@@ -2844,7 +2917,8 @@
     "docs": {
       "layer": "page",
       "slug": "comparison-report",
-      "previewId": "pages-comparison-report"
+      "previewId": "pages-comparison-report",
+      "group": "Analytics"
     },
     "ja": {
       "title": "Comparison Report | Flow Design Docs",
@@ -2881,7 +2955,8 @@
     "docs": {
       "layer": "page",
       "slug": "drill-down-detail",
-      "previewId": "pages-drill-down-detail"
+      "previewId": "pages-drill-down-detail",
+      "group": "Analytics"
     },
     "ja": {
       "title": "Drill-down Detail | Flow Design Docs",
@@ -2918,7 +2993,8 @@
     "docs": {
       "layer": "page",
       "slug": "multi-step-registration",
-      "previewId": "pages-contract-registration"
+      "previewId": "pages-contract-registration",
+      "group": "Workflows"
     },
     "ja": {
       "title": "Multi-step Registration | Flow Design Docs",
@@ -2955,7 +3031,8 @@
     "docs": {
       "layer": "page",
       "slug": "import",
-      "previewId": "pages-import"
+      "previewId": "pages-import",
+      "group": "Workflows"
     },
     "ja": {
       "title": "Import | Flow Design Docs",
@@ -2992,7 +3069,8 @@
     "docs": {
       "layer": "page",
       "slug": "profile-settings",
-      "previewId": "pages-profile-settings"
+      "previewId": "pages-profile-settings",
+      "group": "Settings"
     },
     "ja": {
       "title": "Profile Settings | Flow Design Docs",
@@ -3029,7 +3107,8 @@
     "docs": {
       "layer": "page",
       "slug": "organization-settings",
-      "previewId": "pages-organization-settings"
+      "previewId": "pages-organization-settings",
+      "group": "Settings"
     },
     "ja": {
       "title": "Organization Settings | Flow Design Docs",
@@ -3066,7 +3145,8 @@
     "docs": {
       "layer": "page",
       "slug": "notification-settings",
-      "previewId": "pages-notification-settings"
+      "previewId": "pages-notification-settings",
+      "group": "Settings"
     },
     "ja": {
       "title": "Notification Settings | Flow Design Docs",
@@ -3103,7 +3183,8 @@
     "docs": {
       "layer": "page",
       "slug": "sign-in",
-      "previewId": "pages-sign-in"
+      "previewId": "pages-sign-in",
+      "group": "Authentication & Onboarding"
     },
     "ja": {
       "title": "Sign In | Flow Design Docs",
@@ -3140,7 +3221,8 @@
     "docs": {
       "layer": "page",
       "slug": "sign-up",
-      "previewId": "pages-sign-up"
+      "previewId": "pages-sign-up",
+      "group": "Authentication & Onboarding"
     },
     "ja": {
       "title": "Sign Up | Flow Design Docs",
@@ -3177,7 +3259,8 @@
     "docs": {
       "layer": "page",
       "slug": "account-recovery",
-      "previewId": "pages-account-recovery"
+      "previewId": "pages-account-recovery",
+      "group": "Authentication & Onboarding"
     },
     "ja": {
       "title": "Account Recovery | Flow Design Docs",
@@ -3214,7 +3297,8 @@
     "docs": {
       "layer": "page",
       "slug": "initial-setup",
-      "previewId": "pages-initial-setup"
+      "previewId": "pages-initial-setup",
+      "group": "Authentication & Onboarding"
     },
     "ja": {
       "title": "Initial Setup | Flow Design Docs",
@@ -3251,7 +3335,8 @@
     "docs": {
       "layer": "page",
       "slug": "member-management",
-      "previewId": "pages-member-management"
+      "previewId": "pages-member-management",
+      "group": "Administration"
     },
     "ja": {
       "title": "Member Management | Flow Design Docs",
@@ -3288,7 +3373,8 @@
     "docs": {
       "layer": "page",
       "slug": "role-management",
-      "previewId": "pages-role-management"
+      "previewId": "pages-role-management",
+      "group": "Administration"
     },
     "ja": {
       "title": "Role Management | Flow Design Docs",

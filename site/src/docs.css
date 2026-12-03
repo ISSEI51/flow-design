@@ -9,6 +9,8 @@
 .docs-index-group h2{font-size:clamp(2rem,3vw,3.5rem);letter-spacing:-.05em;margin:.8rem 0}
 .docs-index-intro>p:last-child{color:var(--muted-foreground);line-height:1.7}
 .docs-index-group ul{margin:0;padding:0;list-style:none;border-top:1px solid var(--border)}
+.docs-subgroup{margin-bottom:2.4rem}
+.docs-subgroup h3{font-size:.73rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted-foreground);margin:0 0 .8rem}
 .docs-index-group li a,.docs-related a{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.85rem .3rem;border-bottom:1px solid var(--border);min-height:3.3rem}
 .docs-breadcrumb{display:flex;gap:.7rem;flex-wrap:wrap;font-size:.8rem;color:var(--muted-foreground);margin-bottom:3rem}
 .docs-breadcrumb a:hover{text-decoration:underline}
@@ -20,8 +22,11 @@
 .docs-section p,.docs-general p,.docs-general li{line-height:1.8;color:var(--muted-foreground)}
 .docs-section a,.docs-general a{font-weight:600;text-decoration:underline;text-underline-offset:4px}
 .docs-section pre,.docs-general pre{padding:1.3rem;overflow-x:auto;border:1px solid var(--border);background:var(--muted);border-radius:.55rem;color:var(--foreground);font-size:.85rem;line-height:1.65}
+.docs-code{position:relative}.docs-code pre{padding-right:6rem}.docs-code button{position:absolute;right:.65rem;top:.65rem;border:1px solid var(--border);border-radius:.3rem;background:var(--background);color:var(--foreground);padding:.3rem .55rem;cursor:pointer;font-size:.75rem}
 .docs-section code,.docs-general code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 .docs-topics ul{columns:2;list-style:none;padding:0;color:var(--muted-foreground)}
+.docs-source-lead{border-left:2px solid var(--border-strong);padding:.1rem 0 .1rem 1.2rem;margin:1.8rem 0}
+.docs-source-lead p{margin:.5rem 0}
 .docs-topics li{break-inside:avoid;padding:.25rem 0}
 .docs-related{list-style:none;padding:0;margin:0}
 .docs-aside{position:sticky;top:2rem;align-self:start;display:flex;flex-direction:column;gap:.75rem;padding:3rem 0;font-size:.82rem;color:var(--muted-foreground)}

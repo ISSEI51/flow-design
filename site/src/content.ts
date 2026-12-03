@@ -9,7 +9,7 @@ export type Translation = {
 }
 export type SitePage = {
   id: PageId; path: string; source: string; published: boolean; ja: Translation; en: Translation
-  docs?: { layer: DocLayer; slug: string; previewId: string }
+  docs?: { layer: DocLayer; slug: string; previewId: string; group: string }
 }
 export const pages = rawPages as SitePage[]
 export const base = "/flow-design/"

@@ -20,6 +20,14 @@ const groups = ["component", "pattern", "page"] as const
 const groupName = { component: "Components", pattern: "Patterns", page: "Pages" }
 const repo = "https://github.com/ISSEI51/flow-design/blob/main/"
 
+function sourceLead(markdown: string): string[] {
+  const firstSection = markdown.split(/^## /m)[1]?.split(/^## /m)[0] ?? ""
+  return firstSection.split("\n").slice(1).map((line) => line.trim())
+    .filter((line) => line && !/^(#|\||<|```|!)/.test(line))
+    .map((line) => line.replace(/^- /, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*]/g, ""))
+    .filter((line) => line.length > 20).slice(0, 3)
+}
+
 function SourceSections({ source, locale }: { source: string; locale: Locale }) {
   const [markdown, setMarkdown] = useState<string | null>(null)
   useEffect(() => {
@@ -29,8 +37,10 @@ function SourceSections({ source, locale }: { source: string; locale: Locale }) 
     return () => { active = false }
   }, [source])
   const headings = markdown?.split("\n").filter((line) => /^##? /.test(line)).slice(1, 22).map((line) => line.replace(/^#+ /, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")) ?? []
+  const lead = markdown ? sourceLead(markdown) : []
   return <section className="docs-section" aria-labelledby="docs-specification"><h2 id="docs-specification">{locale === "ja" ? "設計仕様" : "Design specification"}</h2>
     <p>{locale === "ja" ? "確定済みの設計資料には、利用条件、構造、状態、API と検品の詳細があります。" : "The established source specification records usage conditions, anatomy, behavior, API details, and validation. The source document is in Japanese."}</p>
+    {locale === "ja" && lead.length > 0 && <div className="docs-source-lead">{lead.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>}
     {locale === "ja" && headings.length > 0 && <div className="docs-topics"><h3>主な見出し</h3><ul>{headings.map((heading, index) => <li key={`${heading}-${index}`}>{heading}</li>)}</ul></div>}
     <a href={`${repo}${source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "確定済みの資料を読む ↗" : "Read the source specification (Japanese) ↗"}</a>
   </section>
@@ -38,6 +48,7 @@ function SourceSections({ source, locale }: { source: string; locale: Locale }) 
 
 function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
   const [item, setItem] = useState<RegistryRecord | null>(null)
+  const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!registryCatalogPresent) return
     let active = true
@@ -50,7 +61,7 @@ function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
     return () => { active = false }
   }, [page.source])
   return <section className="docs-section" aria-labelledby="docs-installation"><h2 id="docs-installation">Installation</h2>
-    {item?.install ? <><p>{locale === "ja" ? "このコマンドは Registry の CLI 導入検品済みカタログから取得しています。" : "This command comes from the Registry catalog after CLI installation validation."}</p><pre><code>{item.install.command}</code></pre><p>{locale === "ja" ? "バージョン" : "Version"}: <code>{item.install.version}</code></p></> : <p>{locale === "ja" ? "このアイテムの CLI 導入コマンドは、Registry の検品が完了してから表示します。" : "The CLI installation command appears after Registry validation for this item."}</p>}
+    {item?.status === "verified" && item.install ? <><p>{locale === "ja" ? "このコマンドは Registry の CLI 導入検品済みカタログから取得しています。" : "This command comes from the Registry catalog after CLI installation validation."}</p><div className="docs-code"><pre><code>{item.install.command}</code></pre><button type="button" onClick={() => { navigator.clipboard.writeText(item.install!.command).then(() => setCopied(true)).catch(() => setCopied(false)) }}>{copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")}</button></div><p>{locale === "ja" ? "バージョン" : "Version"}: <code>{item.install.version}</code></p></> : <p>{locale === "ja" ? "このアイテムの CLI 導入コマンドは、Registry の検品が完了してから表示します。" : "The CLI installation command appears after Registry validation for this item."}</p>}
     {item && <><p>{locale === "ja" ? "導入ファイル" : "Installed files"}: {item.files.map((file) => file.path).join(", ")}</p>{item.registryDependencies.length > 0 && <p>Registry dependencies: {item.registryDependencies.join(", ")}</p>}{item.npmDependencies.length > 0 && <p>npm dependencies: {item.npmDependencies.join(", ")}</p>}</>}
   </section>
 }
@@ -74,10 +85,10 @@ function Preview({ page, locale, theme }: { page: SitePage; locale: Locale; them
 
 function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; theme: ThemePreference }) {
   const copy = page[locale]
-  const related = pages.filter((candidate) => candidate.docs?.layer === page.docs?.layer && candidate.id !== page.id).slice(0, 4)
+  const related = pages.filter((candidate) => candidate.docs?.layer === page.docs?.layer && candidate.docs?.group === page.docs?.group && candidate.id !== page.id).slice(0, 5)
   return <article className="docs-detail">
-    <nav className="docs-breadcrumb" aria-label={locale === "ja" ? "パンくずリスト" : "Breadcrumb"}><a href={pageUrl(locale, "docs")}>Docs</a><span aria-hidden="true">/</span><a href={`${pageUrl(locale, "docs")}#${page.docs?.layer}s`}>{groupName[page.docs!.layer]}</a><span aria-hidden="true">/</span><span aria-current="page">{copy.heading}</span></nav>
-    <header className="docs-heading"><p className="section-index">{groupName[page.docs!.layer]}</p><h1>{copy.heading}</h1><p>{copy.body}</p></header>
+    <nav className="docs-breadcrumb" aria-label={locale === "ja" ? "パンくずリスト" : "Breadcrumb"}><a href={pageUrl(locale, "docs")}>Docs</a><span aria-hidden="true">/</span><a href={`${pageUrl(locale, "docs")}#${page.docs?.layer}s`}>{groupName[page.docs!.layer]}</a><span aria-hidden="true">/</span><span>{page.docs?.group}</span><span aria-hidden="true">/</span><span aria-current="page">{copy.heading}</span></nav>
+    <header className="docs-heading"><p className="section-index">{page.docs?.group}</p><h1>{copy.heading}</h1><p>{copy.body}</p></header>
     <div className="docs-body"><div>
       <section className="docs-section" aria-labelledby="docs-overview"><h2 id="docs-overview">Overview</h2><p>{copy.body}</p><p>{locale === "ja" ? "採用する前に、下の設計仕様で利用条件と状態を確認してください。" : "Review the design specification and its conditions before using this item in a product."}</p></section>
       <Preview page={page} locale={locale} theme={theme}/>
@@ -92,7 +103,11 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
 function IndexPage({ locale }: { locale: Locale }) {
   return <div className="docs-index"><header><p className="section-index">DOCUMENTATION / 01</p><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{locale === "ja" ? "用途を選び、設計判断を確認し、実装へ進む。既存の確定資料と Registry のソースに接続します。" : "Choose what you need, review the design decision, and connect the Registry source to your product."}</p></header>
     <nav className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">↗</span></a>)}</nav>
-    {groups.map((group) => <section id={`${group}s`} className="docs-index-group" key={group}><div className="docs-index-intro"><p className="section-index">{groupName[group].toUpperCase()}</p><h2>{groupName[group]}</h2><p>{group === "component" ? (locale === "ja" ? "39 種類の操作と表示の部品。" : "39 controls and display elements.") : group === "pattern" ? (locale === "ja" ? "27 種類の画面を組み立てる方法。" : "27 ways to connect components into a workflow.") : (locale === "ja" ? "20 種類の業務画面の参照実装。" : "20 reference implementations for product screens.")}</p></div><ul>{pages.filter((page) => page.docs?.layer === group).map((page) => <li key={page.id}><a href={pageUrl(locale, page.id)}>{page[locale].heading}<span aria-hidden="true">↗</span></a></li>)}</ul></section>)}
+    {groups.map((group) => {
+      const items = pages.filter((page) => page.docs?.layer === group)
+      const sections = [...new Set(items.map((page) => page.docs!.group))]
+      return <section id={`${group}s`} className="docs-index-group" key={group}><div className="docs-index-intro"><p className="section-index">{groupName[group].toUpperCase()}</p><h2>{groupName[group]}</h2><p>{group === "component" ? (locale === "ja" ? "39 種類の操作と表示の部品。" : "39 controls and display elements.") : group === "pattern" ? (locale === "ja" ? "27 種類の画面を組み立てる方法。" : "27 ways to connect components into a workflow.") : (locale === "ja" ? "20 種類の業務画面の参照実装。" : "20 reference implementations for product screens.")}</p></div><div>{sections.map((section) => <div className="docs-subgroup" key={section}><h3>{section}</h3><ul>{items.filter((page) => page.docs?.group === section).map((page) => <li key={page.id}><a href={pageUrl(locale, page.id)}>{page[locale].heading}<span aria-hidden="true">↗</span></a></li>)}</ul></div>)}</div></section>
+    })}
   </div>
 }
 
