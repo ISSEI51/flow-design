@@ -45,6 +45,8 @@ import { ImportScreen } from "./pi-import"
 import { NotificationsSheet, SettingsScreen, usePiFeed } from "./pi-notify"
 import { piHref, PI_APP, usePiRouter } from "./pi-router"
 import { VerifyPanel } from "./pi-verify"
+import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Patterns の横断の検証画面（#/patterns-integration）。Patterns の接続部分を検証するための画面であり、
 // Pages フェーズの Reference Application の本実装ではない。Registry の Patterns を組み合わせ、1 つのデータモデル
@@ -72,6 +74,8 @@ const pageNeeds = (page: string): Permission | null => (page === "settings" ? nu
 let sessionSeq = 0
 
 export function PatternsIntegrationApp() {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const [phase, setPhase] = useState<Phase>(() => {
     const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "")
     return { kind: "login", returnTo: params.get("page") ? pathOfHash(window.location.hash) : null }
@@ -146,18 +150,18 @@ export function PatternsIntegrationApp() {
         // 保存されていた場合は、サーバーの版を基準にする。保存の後に入力した内容（values が送った値と異なる項目）だけを戻す
         const onlySaved = pendingMutation === "applied" && keys.every((k) => String(draft.values[k]) === String(sent?.[k]))
         restoredDraft.current = onlySaved ? null : { ...draft, version: target.version }
-        if (pendingMutation === "applied") notice = onlySaved ? "保存されていたことを確かめました" : "保存されていたことを確かめました。その後の入力は、まだ保存していません"
+        if (pendingMutation === "applied") notice = onlySaved ? i18nText("保存されていたことを確かめました") : i18nText("保存されていたことを確かめました。その後の入力は、まだ保存していません")
       } else {
         restoredDraft.current = null
         notice =
           pendingMutation === "applied"
-            ? "保存されていたことを確かめました"
+            ? i18nText("保存されていたことを確かめました")
             : decision.reason === "no-edit-permission"
-              ? "編集の権限がないため、ログインし直す前の入力を破棄しました"
+              ? i18nText("編集の権限がないため、ログインし直す前の入力を破棄しました")
               : decision.reason === "target-changed"
-                ? "ログインし直す前に、ほかの利用者がこの顧客を変更しました。入力は戻していません"
+                ? i18nText("ログインし直す前に、ほかの利用者がこの顧客を変更しました。入力は戻していません")
                 : decision.reason === "no-view-permission" || decision.reason === "target-missing"
-                  ? "ログインし直す前の画面を開けないため、入力を破棄しました"
+                  ? i18nText("ログインし直す前の画面を開けないため、入力を破棄しました")
                   : null
         if (!decision.showTarget) path = fallback
         else if (!decision.allowEdit) path = `/patterns-integration?page=customer&id=${draft.id}${draft.ws === "hq" ? "" : `&ws=${draft.ws}`}`
@@ -205,7 +209,17 @@ export function PatternsIntegrationApp() {
       />
     )
   return (
-    <UnsavedChangesProvider key={phase.session}>
+    <UnsavedChangesProvider key={phase.session} labels={locale === "en" ? {
+      title: "Discard changes?",
+      description: (labels) => labels.length ? `Changes to ${labels.map(i18nText).join(", ")} have not been saved.` : "Your input will not be saved.",
+      unknownDescription: (labels) => `${labels.length ? `${labels.map(i18nText).join(", ")}: ` : ""}We could not confirm whether the changes were saved. Check before leaving.`,
+      keepEditing: "Keep editing",
+      discard: "Discard changes",
+      saveAndLeave: "Save and leave",
+      waitingTitle: "Saving",
+      waitingDescription: "You will leave when saving finishes.",
+      stopLeaving: "Stay on this page",
+    } : undefined}>
       <SignedInApp
         user={phase.user}
         notice={phase.notice}
@@ -230,13 +244,14 @@ export function PatternsIntegrationApp() {
 }
 
 function ReauthGate({ phase, onSignedIn }: { phase: Extract<Phase, { kind: "reauth" }>; onSignedIn: (user: PiUser) => void }) {
+  const i18nText = useInteractionText()
   const [other, setOther] = useState(false)
   return (
     <LoginScreen
       key={other ? "other" : "same"}
       lockedEmail={other ? undefined : phase.previous.email}
-      title={other ? "別のアカウントでログイン" : "もう一度ログインしてください"}
-      description={other ? "前のアカウントの入力と表示していた内容は引き継ぎません。" : "ログインの有効期限が切れました。ログインすると、権限を確かめてから作業していた画面に戻ります。"}
+      title={other ? i18nText("別のアカウントでログイン") : i18nText("もう一度ログインしてください")}
+      description={other ? i18nText("前のアカウントの入力と表示していた内容は引き継ぎません。") : i18nText("ログインの有効期限が切れました。ログインすると、権限を確かめてから作業していた画面に戻ります。")}
       onOtherAccount={other ? undefined : () => setOther(true)}
       onSignedIn={onSignedIn}
     />
@@ -261,6 +276,7 @@ function withWs(groups: NavGroup[], ws: string): NavGroup[] {
 }
 
 function PiSidebar({ ws, currentId, user, onNavigate, onSignOut }: { ws: string; currentId: string; user: PiUser; onNavigate: (id: string) => void; onSignOut: () => void }) {
+  const i18nText = useInteractionText()
   const { isMobile, setOpenMobile } = useSidebar()
   const go = (id: string, e: React.MouseEvent) => {
     e.preventDefault()
@@ -271,7 +287,7 @@ function PiSidebar({ ws, currentId, user, onNavigate, onSignOut }: { ws: string;
       <SidebarHeader className="flex-row items-center group-data-[collapsible=icon]/sidebar:flex-col">
         <span className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-2 group-data-[collapsible=icon]/sidebar:justify-center group-data-[collapsible=icon]/sidebar:px-0">
           <ProductMark />
-          <span className="truncate text-ui font-semibold group-data-[collapsible=icon]/sidebar:sr-only">Flow 営業管理</span>
+          <span className="truncate text-ui font-semibold group-data-[collapsible=icon]/sidebar:sr-only">{i18nText("Flow 営業管理")}</span>
         </span>
         {!isMobile && <SidebarTrigger />}
       </SidebarHeader>
@@ -291,8 +307,8 @@ function PiSidebar({ ws, currentId, user, onNavigate, onSignOut }: { ws: string;
             >
               <LogOut />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate">ログアウト</span>
-                <span className="truncate text-caption text-muted-foreground">{user.name}</span>
+                <span className="truncate">{i18nText("ログアウト")}</span>
+                <span className="truncate text-caption text-muted-foreground">{i18nText(user.name)}</span>
               </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -318,6 +334,8 @@ function SignedInApp({
   onExpired: (user: PiUser, draft: PiDraft | null) => void
   onSignedOut: () => void
 }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { route, nav } = usePiRouter()
   const guard = useNavigationGuard()
   const { dismiss, toasts } = useToast()
@@ -425,9 +443,9 @@ function SignedInApp({
   // ---------------------------------------------------------------- システムの状態の表示
   const issues: SystemIssue[] = []
   if (connectivity.status === "offline")
-    issues.push({ id: "offline", condition: "offline", scope: "product", title: "オフラインです", impact: "保存、停止、エクスポートなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。", immediate: true })
+    issues.push({ id: "offline", condition: "offline", scope: "product", title: i18nText("オフラインです"), impact: i18nText("保存、停止、エクスポートなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。"), immediate: true })
   if (services.analysis === "outage")
-    issues.push({ id: "analysis", condition: "partial-outage", scope: "pages", title: "分析を表示できません", impact: "顧客の一覧、詳細、編集は利用できます。" })
+    issues.push({ id: "analysis", condition: "partial-outage", scope: "pages", title: i18nText("分析を表示できません"), impact: i18nText("顧客の一覧、詳細、編集は利用できます。") })
   const { banner } = summarizeIssues(issues)
   const stable = useStableIssues(banner, { scopeKey: dataScope, immediate: (i) => i.condition === "offline" })
 
@@ -441,10 +459,10 @@ function SignedInApp({
   if (grants === null)
     body = (
       <p role="status" className="px-4 py-6 text-ui text-muted-foreground md:px-6" data-testid="access-loading">
-        権限を確認しています
+        {i18nText("権限を確認しています")}
       </p>
     )
-  else if (!pageAllowed) body = <div className="px-4 py-6 md:px-6"><AccessState kind="forbidden" /></div>
+  else if (!pageAllowed) body = <div className="px-4 py-6 md:px-6"><AccessState kind="forbidden" title={locale === "en" ? "You do not have access to this page" : undefined} description={locale === "en" ? "Ask your workspace administrator for viewing access if you need it." : undefined} /></div>
   else
     switch (route.page) {
       case "customers":
@@ -469,7 +487,7 @@ function SignedInApp({
         body = <AnalysisScreen key={`${scope}:${route.params.get("back") ?? ""}:${route.params.get("region") ?? ""}:${route.params.get("plan") ?? ""}`} params={route.params} />
     }
 
-  const wsItems = memberOf.map((w) => ({ value: w.id, label: w.name }))
+  const wsItems = memberOf.map((w) => ({ value: w.id, label: i18nText(w.name) }))
   const switchWs = (next: string) => {
     if (next === ws) return
     const page = route.page === "customer" || route.page === "customer-edit" || route.page === "metric" ? (route.page === "metric" ? "analysis" : "customers") : route.page
@@ -490,23 +508,23 @@ function SignedInApp({
           <AppShellHeader className="gap-3">
             <span className="flex min-w-0 items-center gap-2 md:hidden">
               <SidebarTrigger className="-ml-2" />
-              <span className="sr-only">Flow 営業管理</span>
+              <span className="sr-only">{i18nText("Flow 営業管理")}</span>
             </span>
             <Select items={wsItems} value={ws} onValueChange={(v) => switchWs(String(v))}>
-              <SelectTrigger aria-label="ワークスペース" className="ml-auto w-auto min-w-0 max-w-48 sm:min-w-40" data-testid="workspace-switcher">
+              <SelectTrigger aria-label={i18nText("ワークスペース")} className="ml-auto w-auto min-w-0 max-w-48 sm:min-w-40" data-testid="workspace-switcher">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {wsItems.map((w) => (
                   <SelectItem key={w.value} value={w.value}>
-                    {w.label}
+                    {i18nText(w.label)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <NotificationsSheet feed={feed} open={centerOpen} onOpenChange={setCenterOpen} />
           </AppShellHeader>
-          {stable.issues.length > 0 && <SystemBanner issues={stable.issues} settlingIds={stable.settlingIds} data-testid="pi-banner" />}
+          {stable.issues.length > 0 && <SystemBanner {...{ locale }} issues={stable.issues} settlingIds={stable.settlingIds} label={i18nText("システムの状態")} dismissLabel={i18nText("お知らせを閉じる")} data-testid="pi-banner" />}
           <AppShellMain
             pageKey={`${route.page}:${route.id ?? ""}:${ws}`}
             scrollOnNavigate={restore ? false : "top"}
@@ -515,10 +533,10 @@ function SignedInApp({
           >
             {notice && (
               <p role="status" className="mx-4 mt-4 text-ui md:mx-6" data-testid="reauth-notice">
-                {notice}
+                {i18nText(notice)}
               </p>
             )}
-            {body}
+            {i18nText(body)}
             <HeadingWhenReady ready={grants !== null} pageKey={`${route.page}:${route.id ?? ""}:${ws}`} />
             <VerifyPanel user={user} ws={ws} />
           </AppShellMain>

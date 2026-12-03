@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { useInteractionText } from "../interaction-i18n"
 
 // 未保存の変更を破棄するかを確かめる。Dialog、Sheet、Drawer の onDiscardRequest から開く。
 // 親の Overlay の中に置くと入れ子として扱われ、Escape はこの Alert Dialog だけを閉じる。
@@ -23,17 +24,18 @@ export function DiscardAlert({
   onDiscard: () => void
   testId?: string
 }) {
+  const i18nText = useInteractionText()
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent size="sm" data-testid={testId}>
         <AlertDialogHeader>
-          <AlertDialogTitle>変更を破棄しますか？</AlertDialogTitle>
-          <AlertDialogDescription>入力した内容は保存されません。</AlertDialogDescription>
+          <AlertDialogTitle>{i18nText("変更を破棄しますか？")}</AlertDialogTitle>
+          <AlertDialogDescription>{i18nText("入力した内容は保存されません。")}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>編集を続ける</AlertDialogCancel>
+          <AlertDialogCancel>{i18nText("編集を続ける")}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onDiscard}>
-            変更を破棄
+            {i18nText("変更を破棄")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
