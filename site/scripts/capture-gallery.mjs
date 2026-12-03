@@ -46,8 +46,10 @@ try {
       await frame.getByTestId("sign-in-submit").click()
       try { await frame.getByTestId("app-shell").waitFor({ state: "visible", timeout: 10_000 }) }
       catch (error) { console.error("Flow Business frame", frame.url(), await frame.locator("body").innerText()); throw error }
+      await frame.getByTestId("strategic-metric-mrr").locator("data").waitFor({ state: "visible", timeout: 10_000 })
     }
-    await page.waitForTimeout(500)
+    await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
+    await frame.evaluate(async () => { await document.fonts.ready; await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))) })
     if (requests.size) throw new Error(`Unverified avatar asset was requested for ${id}: ${[...requests].join(", ")}`)
     await page.locator(".managed-preview iframe").screenshot({ path: resolve(output, `${id}.jpg`), type: "jpeg", quality: 78, animations: "disabled" })
     console.log(`Captured ${id}`)
