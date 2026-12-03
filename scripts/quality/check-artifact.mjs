@@ -51,7 +51,12 @@ if (requireRegistry) {
   const expected = new Set(["r/catalog.json", "r/changelog.json"])
   for (const [version, record] of published) {
     assert.match(version, /^v\d+\.\d+\.\d+$/)
-    assert.equal(Object.keys(record.files).length, catalog.items.length + 1, `${version}: incomplete archive manifest`)
+    const snapshotPath = `r/${version}/catalog.json`
+    assert.ok(present.has(snapshotPath), `Missing version catalog: ${snapshotPath}`)
+    const snapshot = JSON.parse(await readFile(resolve(dist, snapshotPath), "utf8"))
+    assert.equal(snapshot.version, version, `Wrong catalog version: ${snapshotPath}`)
+    assert.ok(Array.isArray(snapshot.items) && snapshot.items.length > 0, `Empty version catalog: ${snapshotPath}`)
+    assert.equal(Object.keys(record.files).length, snapshot.items.length + 2, `${version}: incomplete archive manifest`)
     for (const [file, hash] of Object.entries(record.files)) {
       assert.match(file, /^[a-z0-9-]+\.json$/)
       const path = `r/${version}/${file}`
@@ -59,15 +64,30 @@ if (requireRegistry) {
       assert.ok(present.has(path), `Missing immutable item: ${path}`)
       const bytes = await readFile(resolve(dist, path))
       assert.equal(createHash("sha256").update(bytes).digest("hex"), hash, `Changed immutable item: ${path}`)
-      if (file !== "registry.json") assert.equal(JSON.parse(bytes).name, file.slice(0, -5), `Registry item name mismatch: ${path}`)
-      if (version === release.latest) {
+      if (file !== "registry.json" && file !== "catalog.json") assert.equal(JSON.parse(bytes).name, file.slice(0, -5), `Registry item name mismatch: ${path}`)
+      if (version === release.latest && file !== "catalog.json") {
         const latest = `r/${file}`
         expected.add(latest)
         assert.ok(present.has(latest), `Missing latest item: ${latest}`)
         assert.deepEqual(await readFile(resolve(dist, latest)), bytes, `Latest differs from ${version}: ${file}`)
       }
     }
+    if (version === release.latest) {
+      assert.equal(catalog.version, version, "Latest catalog version differs from selected release")
+      assert.equal(catalog.items.length, snapshot.items.length, "Latest catalog item count differs from selected release")
+      for (let index = 0; index < snapshot.items.length; index++) {
+        const item = catalog.items[index]
+        assert.deepEqual({ ...item, install: snapshot.items[index].install }, snapshot.items[index], `Latest catalog item differs from archived version: ${item.name}`)
+        if (!item.auxiliary) {
+          assert.equal(item.install?.version, version)
+          assert.equal(item.install?.url, `https://issei51.github.io/flow-design/r/${item.name}.json`)
+          assert.equal(item.install?.namespace, "https://issei51.github.io/flow-design/r/{name}.json")
+          assert.equal(item.install?.command, `npx shadcn@${release.cli} add @flow-design/${item.name}`)
+        }
+      }
+    }
   }
+  if (release.latest === null) assert.deepEqual(catalog, JSON.parse(await readFile("registry/metadata/catalog.json", "utf8")), "Unreleased catalog differs from generated metadata")
   assert.deepEqual(new Set([...present].filter((path) => path.startsWith("r/"))), expected, "Unexpected Registry public files")
 }
 const bytes = (await Promise.all(files.map(async (file) => (await stat(file)).size))).reduce((a, b) => a + b, 0)
