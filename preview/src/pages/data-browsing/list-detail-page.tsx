@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { DataAppLink as AppLink } from "./data-app-link"
 import { ChevronDown, ChevronRight } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -12,7 +13,7 @@ import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { CompanyBrowser } from "./company-browser"
-import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
 import { usePreviewLocale } from "../../preview-locale"
 
 // ---------------------------------------------------------------- Inline Expansion：少量の補足を、行の下に開く

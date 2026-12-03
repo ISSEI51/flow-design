@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { DataAppLink as AppLink } from "../data-browsing/data-app-link"
 
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -12,7 +13,7 @@ import { churnRateIn, defaultAnalysisFilters, planLabels, regionLabels, termLabe
 import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
-import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
 import { countFormat, fmt, ratioFormat , localizedMetricFormat} from "./analysis-parts"
 import { analysisContext, analysisContextFor } from "./business-dashboard"
 import { usePreviewLocale } from "../../preview-locale"

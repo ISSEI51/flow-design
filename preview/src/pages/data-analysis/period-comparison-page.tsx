@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { DataAppLink as AppLink } from "../data-browsing/data-app-link"
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, chartAnimation, chartStyles, type ChartConfig } from "@/components/ui/chart"
@@ -25,7 +26,7 @@ import { ANALYSIS_TODAY, defaultAnalysisFilters, planLabels, plans, revenueIn } 
 import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
-import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
 import { ChartDetails, ComparisonTable, DiffBarChart, MrrTrendChart, fmt, manYen, ready, yenFormat , localizedMetricFormat} from "./analysis-parts"
 import { analysisContext } from "./business-dashboard"
 import { usePreviewLocale } from "../../preview-locale"

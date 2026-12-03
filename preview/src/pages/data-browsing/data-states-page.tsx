@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { DataAppLink as AppLink } from "./data-app-link"
 import { useTable } from "@tanstack/react-table"
 
 import { Button } from "@/components/ui/button"
@@ -15,7 +16,7 @@ import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { companyColumns } from "./company-parts"
-import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
 import { usePreviewLocale } from "../../preview-locale"
 import { englishTableAnnouncements } from "../data-display/table-control-labels"
 

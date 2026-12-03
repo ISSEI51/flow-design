@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { DataAppLink as AppLink } from "../data-browsing/data-app-link"
 
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { Button } from "@/components/ui/button"
@@ -13,7 +14,7 @@ import { activeOn, ANALYSIS_TODAY, churnRateIn, defaultAnalysisFilters, mrrBridg
 import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets, S, Schematic } from "../app-structure/parts"
-import { AppLink, DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
+import { DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
 import { DiffBarChart, countFormat, ratioFormat, yenFormat } from "./analysis-parts"
 import { loadable } from "./business-dashboard"
 import { cn } from "@/lib/utils"

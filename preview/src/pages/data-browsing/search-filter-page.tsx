@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { DataAppLink as AppLink } from "./data-app-link"
 import { ChevronDown, SlidersHorizontal } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -15,7 +16,7 @@ import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { CompanyBrowser } from "./company-browser"
-import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
 import { usePreviewLocale } from "../../preview-locale"
 import { englishAppliedFilterLabels } from "../data-display/table-control-labels"
 

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { DataAppLink as AppLink } from "./data-app-link"
 import { useTable, type PaginationState, type RowSelectionState, type SortingState } from "@tanstack/react-table"
 import { CalendarDays, Kanban, LayoutGrid, List, Table2 } from "lucide-react"
 
@@ -15,7 +16,7 @@ import { Bullets } from "../app-structure/parts"
 import { CompanyBrowser } from "./company-browser"
 import { companyColumns, StatusText } from "./company-parts"
 import { SimpleCards, SimpleList } from "./company-views"
-import { AppLink, DemoFrame, Mock, Rules } from "./doc-parts"
+import { DemoFrame, Mock, Rules } from "./doc-parts"
 import { usePreviewLocale } from "../../preview-locale"
 import { englishPaginationLabels, englishTableAnnouncements } from "../data-display/table-control-labels"
 

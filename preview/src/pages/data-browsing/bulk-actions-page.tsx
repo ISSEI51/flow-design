@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
+import { DataAppLink as AppLink } from "./data-app-link"
 
 import { companyServer, type BulkMode } from "../../data/data-browsing/company-server"
 import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { CompanyBrowser } from "./company-browser"
-import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio, Rules } from "./doc-parts"
 import { usePreviewLocale } from "../../preview-locale"
 
 const modes: [BulkMode, string][] = [

@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { DataAppLink as AppLink } from "../data-browsing/data-app-link"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -14,7 +15,7 @@ import { defaultAnalysisFilters, newAccountsIn, planLabels, plans, regionLabels,
 import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
-import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
 import { analysisContext } from "./business-dashboard"
 import { usePreviewLocale } from "../../preview-locale"
 
