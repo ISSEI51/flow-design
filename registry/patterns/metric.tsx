@@ -76,9 +76,9 @@ function MetricValue({
   value,
   format,
   size = "primary",
-  emptyLabel = "データなし",
-  unavailableLabel = "取得できません",
-  invalidLabel = "算出できません",
+  emptyLabel,
+  unavailableLabel,
+  invalidLabel,
   className,
 }: {
   value: Loadable<number>
@@ -91,12 +91,13 @@ function MetricValue({
   invalidLabel?: string
   className?: string
 }) {
+  const en = format?.locale?.startsWith("en") ?? false
   if (value.status === "loading") {
     return (
       <span data-slot="metric-value" data-state="loading" className={cn("block", valueSize[size], className)}>
         {/* 数値と同じ行の高さの Skeleton。読み込みの前後でレイアウトを保つ */}
         <span data-slot="skeleton" aria-hidden="true" className="inline-block h-[0.9em] w-[4.5em] max-w-full rounded-sm bg-border align-middle motion-safe:animate-pulse motion-safe:[animation-duration:1.8s]" />
-        <span className="sr-only">読み込み中</span>
+        <span className="sr-only">{en ? "Loading" : "読み込み中"}</span>
       </span>
     )
   }
@@ -106,10 +107,10 @@ function MetricValue({
       <span className="text-heading text-muted-foreground">{text}</span>
     </span>
   )
-  if (value.status === "unavailable") return statusText(unavailableLabel, "unavailable")
-  if (value.value === null) return statusText(emptyLabel, "empty")
+  if (value.status === "unavailable") return statusText(unavailableLabel ?? (en ? "Unavailable" : "取得できません"), "unavailable")
+  if (value.value === null) return statusText(emptyLabel ?? (en ? "No data" : "データなし"), "empty")
   const f = formatMetricValue(value.value, format)
-  if (!f) return statusText(invalidLabel, "invalid")
+  if (!f) return statusText(invalidLabel ?? (en ? "Cannot calculate" : "算出できません"), "invalid")
   return (
     <span data-slot="metric-value" data-state="ready" className={cn("flex min-w-0 flex-wrap items-baseline tabular-nums", valueSize[size], className)}>
       {/* 画面の文字と読み上げを一致させる。省略した場合も、表示した値（約4.42億円）を読む */}
@@ -247,7 +248,7 @@ function ComparisonValue({
         <span className={cn("inline-flex items-center gap-0.5 font-medium tabular-nums", evaluationClass[d.evaluation ?? "neutral"])}>
           {d.change !== "unchanged" && <Icon aria-hidden="true" className="size-4 shrink-0 self-center" />}
           <span>{d.text}</span>
-          {changeWord && <span className="sr-only">（{changeWord}{d.evaluationLabel ? `、${d.evaluationLabel}` : ""}）</span>}
+          {changeWord && <span className="sr-only">{en ? ` (${changeWord}${d.evaluationLabel ? `, ${d.evaluationLabel}` : ""})` : `（${changeWord}${d.evaluationLabel ? `、${d.evaluationLabel}` : ""}）`}</span>}
           {showEvaluation && <span aria-hidden="true" className="ms-1">{d.evaluationLabel}</span>}
         </span>
       ) : (
@@ -417,28 +418,31 @@ function Sparkline({
 function MetricDefinition({
   label,
   exact,
+  locale = "ja",
   children,
 }: {
   label: string
   /** 省略前の正確な値（formatMetricValue の exactText）。省略表記の指標は、ここで正確な値を確かめられるようにする */
   exact?: string | null
+  locale?: "ja" | "en"
   children: React.ReactNode
 }) {
+  const en = locale === "en"
   return (
     <Popover>
       <PopoverTrigger
-        aria-label={`${label}の定義`}
+        aria-label={en ? `Definition of ${label}` : `${label}の定義`}
         data-slot="metric-definition-trigger"
         className="relative inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:focus-ring pointer-coarse:after:absolute pointer-coarse:after:-inset-2 pointer-coarse:after:content-['']"
       >
         <Info aria-hidden="true" className="size-4" />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80" data-slot="metric-definition">
-        <p className="text-ui font-semibold">{label}の定義</p>
+        <p className="text-ui font-semibold">{en ? `Definition of ${label}` : `${label}の定義`}</p>
         <div className="flex flex-col gap-2 text-ui text-muted-foreground [word-break:auto-phrase]">{children}</div>
         {exact && (
           <p className="text-ui tabular-nums" data-slot="metric-definition-exact">
-            正確な値：{exact}
+            {en ? "Exact value: " : "正確な値："}{exact}
           </p>
         )}
       </PopoverContent>
