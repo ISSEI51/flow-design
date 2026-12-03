@@ -46,10 +46,13 @@ const workspaceRoutes: ReferenceRouteRenderers = {
   ...administrationRoutes,
 }
 
-export function ReferenceApplication() {
+export function ReferenceApplication({ locale = "ja" }: { locale?: "ja" | "en" }) {
   // 認証の画面の間で受け渡す値（入力していたメールアドレス、確認の途中の登録、初回のセットアップの入力）。メモリだけに持つ
   const [handoff] = useState(createHandoff)
-  const [routes] = useState<ReferenceRouteRenderers>(() => ({ ...authenticationRoutes(handoff), ...workspaceRoutes }))
+  const [routes] = useState<ReferenceRouteRenderers>(() => ({
+    ...authenticationRoutes(handoff), ...workspaceRoutes,
+    "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} locale={locale} />,
+  }))
   return (
     <ReferencePreview
       base="reference-app"
@@ -58,7 +61,7 @@ export function ReferenceApplication() {
       followRealTime
       main={false}
       routes={routes}
-      layout={ReferenceAppLayout}
+      layout={(context) => ReferenceAppLayout(context, locale)}
       sessionLost={(context) => <ReauthenticationScreen {...context} handoff={handoff} />}
     />
   )

@@ -69,12 +69,12 @@ import { baselineShort, comparisonShort, dateTime, describeFilters, filterParams
 // - 移動：Drill-down は、応答の meta（実際に集計に使った期間と条件）を渡す。離れる前に位置と Cross-filtering の選択を記録し、
 //   戻る・進むで来た場合だけ復元する。
 
-export function StrategicDashboardPreview() {
+export function StrategicDashboardPreview({ locale = "ja" }: { locale?: "ja" | "en" }) {
   return (
     <ReferencePreview
       base="pages-strategic-dashboard"
       initial={destination("dashboard.strategic")}
-      routes={{ "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} /> }}
+      routes={{ "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} locale={locale} /> }}
     />
   )
 }
@@ -82,8 +82,8 @@ export function StrategicDashboardPreview() {
 type Ctx = ReferencePageContext<"dashboard.strategic"> & { scope: RequestScope }
 
 /** Reference Application（08）も、この画面をそのまま接続する */
-export function StrategicScreen(props: Ctx) {
-  const { backend, scope } = props
+export function StrategicScreen(props: Ctx & { locale?: "ja" | "en" }) {
+  const { backend, scope, locale = "ja" } = props
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)
   const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
@@ -104,7 +104,7 @@ export function StrategicScreen(props: Ctx) {
   if (content.mode === "hidden") {
     return (
       <PageLayout width="wide">
-        <AccessState kind="forbidden" title="ダッシュボードを表示する権限がありません" description="必要な場合は、組織の管理者に閲覧の権限を依頼してください。" data-testid="strategic-forbidden" />
+        <AccessState kind="forbidden" title={locale === "en" ? "You cannot view this dashboard" : "ダッシュボードを表示する権限がありません"} description={locale === "en" ? "Ask a workspace administrator for access." : "必要な場合は、組織の管理者に閲覧の権限を依頼してください。"} data-testid="strategic-forbidden" />
       </PageLayout>
     )
   }
@@ -112,7 +112,7 @@ export function StrategicScreen(props: Ctx) {
   if (content.mode === "pending" && (content.status === "error" || content.status === "stale")) {
     return (
       <PageLayout width="wide" data-testid="strategic-access-error">
-        <h1 className="text-page-title">事業の状況</h1>
+        <h1 className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
         <DataRegionError title="権限を確認できませんでした" description="接続を確かめてから、もう一度確認してください。権限を確認するまで、集計の値は表示しません。" onRetry={access.reload} retryLabel="もう一度確認" />
       </PageLayout>
     )
@@ -121,7 +121,7 @@ export function StrategicScreen(props: Ctx) {
     const failed = context.status === "error"
     return (
       <PageLayout width="wide" data-testid="strategic-loading" aria-busy={failed ? undefined : "true"}>
-        <h1 className="text-page-title">事業の状況</h1>
+        <h1 className="text-page-title">{locale === "en" ? "Business overview" : "事業の状況"}</h1>
         {failed ? (
           <DataRegionError title="集計の情報を取得できませんでした" description="接続を確かめてから、もう一度取得してください。" onRetry={context.reload} />
         ) : (
@@ -133,7 +133,7 @@ export function StrategicScreen(props: Ctx) {
       </PageLayout>
     )
   }
-  return <StrategicContent {...props} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
+  return <StrategicContent {...props} locale={locale} context={context.data} access={access} verified={content.mode !== "pending"} dataSignal={dataSignal} />
 }
 
 type StrategicFilters = { regions: Region[]; plans: PlanId[] }
@@ -142,6 +142,26 @@ const presets: RelativePeriodId[] = ["this-month", "last-month", "this-quarter",
 const comparisonOptions: ComparisonMode[] = ["previous-month", "previous-quarter", "previous-year", "previous-period", "custom", "none"]
 const trendMetrics: MetricId[] = ["mrr", "active-customers", "revenue", "customer-churn-rate", "gross-margin", "new-customers", "churned-customers"]
 const overviewMetrics: MetricId[] = ["mrr", "active-customers", "customer-churn-rate", "gross-margin", "revenue"]
+const englishMetricLabels: Partial<Record<MetricId, string>> = {
+  mrr: "MRR", "active-customers": "Active customers", "customer-churn-rate": "Customer churn rate",
+  "gross-margin": "Gross margin", revenue: "Revenue", "new-customers": "New customers",
+  "churned-customers": "Churned customers", "churned-mrr": "Churned MRR",
+}
+const englishComparisonShort: Record<ComparisonMode, string> = {
+  none: "", "previous-period": "vs. previous period", "previous-month": "vs. previous month",
+  "previous-quarter": "vs. previous quarter", "previous-year": "vs. last year", custom: "vs. comparison range",
+}
+const englishBaselineShort: Record<ComparisonMode, string> = {
+  none: "", "previous-period": "Previous period", "previous-month": "Previous month",
+  "previous-quarter": "Previous quarter", "previous-year": "Last year", custom: "Comparison range",
+}
+const labelOf = (id: MetricId, locale: "ja" | "en") => locale === "en" ? englishMetricLabels[id] ?? metricCatalog[id].label : metricCatalog[id].label
+const metricFormat = (id: MetricId, locale: "ja" | "en") => {
+  const base = formatOf(id)
+  if (locale === "ja") return base
+  return base.style === "currency" ? { ...base, locale: "en-US", unit: undefined, currency: "JPY" } : { ...base, locale: "en-US", unit: base.unit === "社" || base.unit === "件" ? undefined : base.unit }
+}
+const yenFor = (locale: "ja" | "en") => locale === "en" ? { ...yenFormat, locale: "en-US", unit: undefined, currency: "JPY" } : yenFormat
 
 const toMetricFilters = (f: StrategicFilters): MetricFilters => ({ regions: [...f.regions], plans: [...f.plans], terms: [], ownerIds: [] })
 const day = (d: Date) => toDateString(d)
@@ -201,6 +221,7 @@ const fetchTargets = async (api: Ctx["backend"]["api"], scope: RequestScope, met
 }
 
 function StrategicContent({
+  locale = "ja",
   params,
   backend,
   router,
@@ -209,7 +230,8 @@ function StrategicContent({
   access,
   verified,
   dataSignal,
-}: Ctx & { context: AnalysisContext; access: ReturnType<typeof useAccess<string, string, ReferenceGrants>>; verified: boolean; dataSignal: number }) {
+}: Ctx & { locale?: "ja" | "en"; context: AnalysisContext; access: ReturnType<typeof useAccess<string, string, ReferenceGrants>>; verified: boolean; dataSignal: number }) {
+  const en = locale === "en"
   const api = backend.api
   const scopeKey = referenceScopeKey(scope)
   const dataScope = referenceDataScopeKey({ ...scope, authzRevision: verified && access.grants ? access.grants.revision : "unverified" })
@@ -431,29 +453,29 @@ function StrategicContent({
     onRetry: r.reload,
   })
 
-  const overviewView = useMemo(() => (o ? buildOverview(o, pctx, drillTo) : undefined), [o]) // eslint-disable-line react-hooks/exhaustive-deps
+  const overviewView = useMemo(() => (o ? buildOverview(o, pctx, drillTo, locale) : undefined), [o, locale]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const t = trend.data
   const trendView = t
     ? {
-        metricLabel: metricCatalog[t.metric].label,
-        format: formatOf(t.metric),
+        metricLabel: labelOf(t.metric, locale),
+        format: metricFormat(t.metric, locale),
         points: t.points,
-        currentLabel: "今回の期間",
-        baselineLabel: t.cmp.status === "ready" ? `${baselineShort[t.cmp.mode]}（${describeRange(t.cmp.range)}）` : null,
-        description: `${describeRange(ready?.range ?? { from: pctx.today, to: pctx.today })}の${t.granularity === "day" ? "日" : t.granularity === "week" ? "週" : t.granularity === "month" ? "月" : t.granularity === "quarter" ? "四半期" : "年"}ごとの値。${metricCatalog[t.metric].kind === "point" ? "各区間の最終日の値。" : ""}${t.points.some((p) => p.inProgress) ? "今日を含む区間は集計の途中（点線）。" : ""}${t.cmp.status === "ready" ? "比較の期間は、同じ順番の区間の値（灰色の破線）。" : ""}`,
+        currentLabel: en ? "Current period" : "今回の期間",
+        baselineLabel: t.cmp.status === "ready" ? en ? `${englishBaselineShort[t.cmp.mode]} (${describeRange(t.cmp.range, "en-US")})` : `${baselineShort[t.cmp.mode]}（${describeRange(t.cmp.range)}）` : null,
+        description: en ? `Values by ${t.granularity} for ${describeRange(ready?.range ?? { from: pctx.today, to: pctx.today }, "en-US")}.` : `${describeRange(ready?.range ?? { from: pctx.today, to: pctx.today })}の${t.granularity === "day" ? "日" : t.granularity === "week" ? "週" : t.granularity === "month" ? "月" : t.granularity === "quarter" ? "四半期" : "年"}ごとの値。${metricCatalog[t.metric].kind === "point" ? "各区間の最終日の値。" : ""}${t.points.some((p) => p.inProgress) ? "今日を含む区間は集計の途中（点線）。" : ""}${t.cmp.status === "ready" ? "比較の期間は、同じ順番の区間の値（灰色の破線）。" : ""}`,
       }
     : undefined
 
   const b = bridge.data
   const bridgeView = b
     ? {
-        format: yenFormat,
+        format: yenFor(locale),
         startLabel: monthDay(shiftDay(b.meta.range!.from, -1)),
         endLabel: monthDay(b.meta.range!.to),
         total: b.total as MrrBridgeValues,
         rows: b.rows,
-        rowLabel: "プラン",
+        rowLabel: en ? "Plan" : "プラン",
         showTransfers: b.meta.filters.plans.length > 0,
       }
     : undefined
@@ -461,7 +483,7 @@ function StrategicContent({
   const breakdownView = (r: typeof planBreakdown, dimension: MetricDimension) =>
     r.data
       ? {
-          format: formatOf(r.data.metric),
+          format: metricFormat(r.data.metric, locale),
           total: r.data.total,
           additive: metricCatalog[r.data.metric].additive,
           items: r.data.rows.map((row) => ({
@@ -472,10 +494,10 @@ function StrategicContent({
           })),
         }
       : undefined
-  const metricLabel = metricCatalog[metric].label
+  const metricLabel = labelOf(metric, locale)
   const breakdowns: StrategicBreakdownRegion[] = [
-    { id: "plan", title: `プラン別の${spaced(metricLabel)}`, dimensionLabel: "プラン", region: { ...region(planBreakdown, stale(planBreakdown.data?.meta, undefined, planQ.filters, planBreakdown.data?.metric === metric)), data: breakdownView(planBreakdown, "plan") } },
-    { id: "region", title: `地域別の${spaced(metricLabel)}`, dimensionLabel: "地域", region: { ...region(regionBreakdown, stale(regionBreakdown.data?.meta, undefined, regionQ.filters, regionBreakdown.data?.metric === metric)), data: breakdownView(regionBreakdown, "region") } },
+    { id: "plan", title: en ? `${metricLabel} by plan` : `プラン別の${spaced(metricLabel)}`, dimensionLabel: en ? "plan" : "プラン", region: { ...region(planBreakdown, stale(planBreakdown.data?.meta, undefined, planQ.filters, planBreakdown.data?.metric === metric)), data: breakdownView(planBreakdown, "plan") } },
+    { id: "region", title: en ? `${metricLabel} by region` : `地域別の${spaced(metricLabel)}`, dimensionLabel: en ? "region" : "地域", region: { ...region(regionBreakdown, stale(regionBreakdown.data?.meta, undefined, regionQ.filters, regionBreakdown.data?.metric === metric)), data: breakdownView(regionBreakdown, "region") } },
   ]
 
   const selection = cross.selection
@@ -538,18 +560,18 @@ function StrategicContent({
     <>
       {regionChoices.length > 1 && (
         <FilterSelect
-          label="地域"
+          label={en ? "Region" : "地域"}
           testId="strategic-region-filter"
           value={a.query.filters.regions[0] ?? "all"}
-          items={[{ value: "all", label: "すべての地域" }, ...regionChoices.map((r) => ({ value: r, label: regionLabels[r] }))]}
+          items={[{ value: "all", label: en ? "All regions" : "すべての地域" }, ...regionChoices.map((r) => ({ value: r, label: regionLabels[r] }))]}
           onChange={(v) => a.setFilters({ regions: v === "all" ? [] : [v as Region] })}
         />
       )}
       <FilterSelect
-        label="プラン"
+        label={en ? "Plan" : "プラン"}
         testId="strategic-plan-filter"
         value={a.query.filters.plans[0] ?? "all"}
-        items={[{ value: "all", label: "すべてのプラン" }, ...referencePlans.map((p) => ({ value: p.id, label: p.name }))]}
+        items={[{ value: "all", label: en ? "All plans" : "すべてのプラン" }, ...referencePlans.map((p) => ({ value: p.id, label: p.name }))]}
         onChange={(v) => a.setFilters({ plans: v === "all" ? [] : [v as PlanId] })}
       />
     </>
@@ -560,8 +582,9 @@ function StrategicContent({
   return (
     <div ref={root} className="min-w-0">
       <StrategicDashboard
-        description="模擬のデータです。金額は税抜き。"
-        asOfLabel={o ? `${dateTime(o.meta.asOf, tz)} 時点の集計` : null}
+        locale={locale}
+        description={en ? "Demo data. Amounts exclude tax." : "模擬のデータです。金額は税抜き。"}
+        asOfLabel={o ? en ? `Data as of ${dateTime(o.meta.asOf, tz)}` : `${dateTime(o.meta.asOf, tz)} 時点の集計` : null}
         conditions={{
           period: a.query.period,
           resolved: period,
@@ -578,12 +601,12 @@ function StrategicContent({
           filters: filterControls,
           notice: [restored.notice, a.notice].filter(Boolean).join("。") || null,
         }}
-        scopeNote={scopeText ? `${scopeText}の契約だけを集計しています。目標は組織の全体の目標のため、絞り込んでいる間は示しません。` : null}
+        scopeNote={scopeText ? en ? `Showing contracts for ${scopeText}. Workspace-wide targets are hidden while filters are active.` : `${scopeText}の契約だけを集計しています。目標は組織の全体の目標のため、絞り込んでいる間は示しません。` : null}
         overview={{ ...region(overview, stale(o?.meta, undefined, filters, o ? JSON.stringify(o.cmp) === JSON.stringify(cmp) : true)), data: overviewView }}
-        trend={{ ...region(trend, stale(t?.meta, t ? metricCatalog[t.metric].label : undefined, trendFilters, t?.metric === metric && t?.granularity === a.granularity && JSON.stringify(t?.cmp) === JSON.stringify(cmp))), data: trendView }}
+        trend={{ ...region(trend, stale(t?.meta, t ? labelOf(t.metric, locale) : undefined, trendFilters, t?.metric === metric && t?.granularity === a.granularity && JSON.stringify(t?.cmp) === JSON.stringify(cmp))), data: trendView }}
         trendControls={{
           metric,
-          metricOptions: trendMetrics.map((m) => ({ value: m, label: metricCatalog[m].label })),
+          metricOptions: trendMetrics.map((m) => ({ value: m, label: labelOf(m, locale) })),
           onMetricChange: setMetric,
           granularity: a.granularity,
           granularities: a.granularities,
@@ -591,16 +614,18 @@ function StrategicContent({
           onGranularityChange: a.setGranularity,
         }}
         bridge={{ ...region(bridge, stale(b?.meta)), data: bridgeView }}
+        bridgeTitle={en ? "MRR changes" : undefined}
+        bridgeDescription={en ? "Compares monthly values per customer from the start to the end of the period." : undefined}
         breakdowns={breakdowns}
         crossFilter={{
-          selected: selection ? { source: selection.source, key: selection.value, label: selection.label, dimensionLabel: selection.source === "plan" ? "プラン" : "地域" } : null,
+          selected: selection ? { source: selection.source, key: selection.value, label: selection.label, dimensionLabel: selection.source === "plan" ? (en ? "plan" : "プラン") : (en ? "region" : "地域") } : null,
           targets: selection ? (selection.targets ?? []) : [],
           onToggle: (source, item) => {
             const id = source as "plan" | "region"
             cross.toggle({ source: id, field: fieldOf[id], value: item.key, label: item.label, targets: ["trend", id === "plan" ? "region" : "plan"] })
           },
           onClear: cross.clear,
-          targetsLabel: "推移ともう一方の内訳",
+          targetsLabel: en ? "the trend and other breakdown" : "推移ともう一方の内訳",
         }}
         attention={attention}
         actions={actions}
@@ -641,91 +666,92 @@ function shiftDay(d: DateString, n: number): DateString {
 }
 
 /** 主要な指標の表示。比較は、取得した結果の比較の条件（再取得の間は前の結果の条件）で示す */
-function buildOverview(o: Overview, pctx: PeriodContext, drillTo: (m: MetricId, meta: AnalysisMeta) => DashboardLink) {
+function buildOverview(o: Overview, pctx: PeriodContext, drillTo: (m: MetricId, meta: AnalysisMeta) => DashboardLink, locale: "ja" | "en") {
+  const en = locale === "en"
   const meta = o.meta
   const end = meta.range!.to
-  const asOf = `${monthDay(end)}時点`
+  const asOf = en ? `As of ${monthDay(end)}` : `${monthDay(end)}時点`
   const cmp = o.cmp
   const pcmp = o.pointCmp
   const period = { from: fromDateString(meta.range!.from)!, to: fromDateString(end)! }
   const inProgress = end === meta.today
-  const month = monthLabel(end)
+  const month = en ? new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(new Date(`${end}T00:00:00Z`)) : monthLabel(end)
   // 目標と比べる期間の経過（累積の指標と、期間の率だけに使う。時点の指標には使わない）
   const full = fullPeriodOf({ status: "ready", range: period, days: 0, inProgress, unit: "month", label: null, truncated: false, requestedTo: null }, pctx)
   const elapsed = full && inProgress ? getPeriodElapsed(full, pctx.today, { todayComplete: false }) : undefined
   const pointCmpOf = (m: MetricId): StrategicMetric["comparison"] =>
     pcmp.status === "ready"
-      ? { label: comparisonShort[pcmp.mode], baseline: o.pointBaseline?.[m] ?? null, baselineLabel: `${monthDay(day(pcmp.range.to))}時点 ${fmtValue(o.pointBaseline?.[m], m)}`, incomparableReason: shortUnfairReason(pcmp) }
+      ? { label: en ? englishComparisonShort[pcmp.mode] : comparisonShort[pcmp.mode], baseline: o.pointBaseline?.[m] ?? null, baselineLabel: en ? `As of ${monthDay(day(pcmp.range.to))}: ${fmtValue(o.pointBaseline?.[m], m, locale)}` : `${monthDay(day(pcmp.range.to))}時点 ${fmtValue(o.pointBaseline?.[m], m, locale)}`, incomparableReason: shortUnfairReason(pcmp) }
       : null
   const periodCmpOf = (m: MetricId): StrategicMetric["comparison"] =>
-    cmp.status === "ready" ? { label: comparisonShort[cmp.mode], baseline: o.baseline?.[m] ?? null, baselineLabel: `${baselineShort[cmp.mode]} ${fmtValue(o.baseline?.[m], m)}`, incomparableReason: shortUnfairReason(cmp) } : null
+    cmp.status === "ready" ? { label: en ? englishComparisonShort[cmp.mode] : comparisonShort[cmp.mode], baseline: o.baseline?.[m] ?? null, baselineLabel: `${en ? englishBaselineShort[cmp.mode] : baselineShort[cmp.mode]} ${fmtValue(o.baseline?.[m], m, locale)}`, incomparableReason: shortUnfairReason(cmp) } : null
   const t = o.targets
   const primary: StrategicMetric = {
     id: "mrr",
-    label: "MRR（月額の契約金額）",
+    label: en ? "MRR (monthly recurring revenue)" : "MRR（月額の契約金額）",
     value: o.values.mrr ?? null,
-    format: yenFormat,
+    format: yenFor(locale),
     kind: "point",
     direction: "increase",
     status: { kind: "partial", text: asOf },
-    definition: metricCatalog.mrr.definition + "（税抜き）。解約は、解約の発効日から除く。",
+    definition: en ? "Monthly value of active contracts, excluding tax. Churned contracts are removed on their effective date." : metricCatalog.mrr.definition + "（税抜き）。解約は、解約の発効日から除く。",
     comparison: pointCmpOf("mrr"),
     // 月末の MRR の目標。時点の指標のため、期間の経過を渡さない
-    target: t.mrr ? { value: t.mrr.value, label: `${month}末の目標` } : undefined,
-    link: { label: "MRR の明細を見る", ...drillTo("mrr", meta) },
+    target: t.mrr ? { value: t.mrr.value, label: en ? `${month} target` : `${month}末の目標` } : undefined,
+    link: { label: en ? "View MRR details" : "MRR の明細を見る", ...drillTo("mrr", meta) },
   }
   const metrics: StrategicMetric[] = [
     {
       id: "active-customers",
-      label: "契約企業数",
+      label: en ? "Active customers" : "契約企業数",
       value: o.values["active-customers"] ?? null,
-      format: formatOf("active-customers"),
+      format: metricFormat("active-customers", locale),
       kind: "point",
       direction: "increase",
       status: { kind: "partial", text: asOf },
-      definition: metricCatalog["active-customers"].definition + "。契約を登録していない顧客は含めない。",
+      definition: en ? "Customers with at least one active contract. Customers without a contract are excluded." : metricCatalog["active-customers"].definition + "。契約を登録していない顧客は含めない。",
       comparison: pointCmpOf("active-customers"),
-      link: { label: "契約企業の明細を見る", ...drillTo("active-customers", meta) },
+      link: { label: en ? "View customer details" : "契約企業の明細を見る", ...drillTo("active-customers", meta) },
     },
     {
       id: "customer-churn-rate",
-      label: "解約率",
+      label: en ? "Customer churn rate" : "解約率",
       value: o.values["customer-churn-rate"] ?? null,
-      format: formatOf("customer-churn-rate"),
+      format: metricFormat("customer-churn-rate", locale),
       kind: "ratio",
       direction: "decrease",
-      definition: metricCatalog["customer-churn-rate"].definition + "。契約の 1 件を解約しても、ほかの契約が有効な企業は数えない。",
+      definition: en ? "Share of customers whose last active contract ended during the period." : metricCatalog["customer-churn-rate"].definition + "。契約の 1 件を解約しても、ほかの契約が有効な企業は数えない。",
       comparison: periodCmpOf("customer-churn-rate"),
-      target: t["customer-churn-rate-limit"] ? { value: t["customer-churn-rate-limit"].value, label: `${month}の上限`, elapsed } : undefined,
-      link: { label: "解約した企業を見る", ...drillTo("churned-customers", meta) },
+      target: t["customer-churn-rate-limit"] ? { value: t["customer-churn-rate-limit"].value, label: en ? `${month} limit` : `${month}の上限`, elapsed } : undefined,
+      link: { label: en ? "View churned customers" : "解約した企業を見る", ...drillTo("churned-customers", meta) },
     },
     {
       id: "gross-margin",
-      label: "粗利率",
+      label: en ? "Gross margin" : "粗利率",
       value: o.values["gross-margin"] ?? null,
-      format: formatOf("gross-margin"),
+      format: metricFormat("gross-margin", locale),
       kind: "ratio",
       direction: "increase",
-      emptyLabel: "算出できません",
-      definition: metricCatalog["gross-margin"].definition + "。原価率の設定がないプランの売上を含む場合は、算出できません。",
+      emptyLabel: en ? "Unavailable" : "算出できません",
+      definition: en ? "Gross profit divided by revenue. Unavailable when a plan has no cost rate." : metricCatalog["gross-margin"].definition + "。原価率の設定がないプランの売上を含む場合は、算出できません。",
       comparison: periodCmpOf("gross-margin"),
     },
     {
       id: "revenue",
-      label: "売上",
+      label: en ? "Revenue" : "売上",
       value: o.values.revenue ?? null,
-      format: yenFormat,
+      format: yenFor(locale),
       kind: "cumulative",
       direction: "increase",
-      status: inProgress ? { kind: "provisional", text: `途中経過（${asOf}）` } : undefined,
-      definition: metricCatalog.revenue.definition + "（税抜き）。",
+      status: inProgress ? { kind: "provisional", text: en ? `In progress (${asOf})` : `途中経過（${asOf}）` } : undefined,
+      definition: en ? "Revenue based on daily prorated MRR, excluding tax." : metricCatalog.revenue.definition + "（税抜き）。",
       comparison: periodCmpOf("revenue"),
-      target: t.revenue ? { value: t.revenue.value, label: `${month}の目標`, elapsed } : undefined,
+      target: t.revenue ? { value: t.revenue.value, label: en ? `${month} target` : `${month}の目標`, elapsed } : undefined,
     },
   ]
   return { primary, metrics }
 }
 
-function fmtValue(v: number | null | undefined, m: MetricId) {
-  return formatMetricValue(v, formatOf(m))?.text ?? "データなし"
+function fmtValue(v: number | null | undefined, m: MetricId, locale: "ja" | "en") {
+  return formatMetricValue(v, metricFormat(m, locale))?.text ?? (locale === "en" ? "No data" : "データなし")
 }

@@ -105,17 +105,17 @@ export function homeDestination(grants: ReferenceGrants | null): ReferenceDestin
 }
 
 /** layout：組織への所属が必要な画面だけを App Shell で囲む */
-export function ReferenceAppLayout(context: ReferenceLayoutContext) {
+export function ReferenceAppLayout(context: ReferenceLayoutContext, locale: "ja" | "en" = "ja") {
   const { children, destination: shown, scope, session } = context
   if (!shown || referenceRoutes[shown.route].access !== "workspace" || !scope || !session) return <>{children}</>
   return (
-    <AppFrame {...context} shown={shown} scope={scope}>
+    <AppFrame {...context} shown={shown} scope={scope} locale={locale}>
       {children}
     </AppFrame>
   )
 }
 
-function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspace, backend }: ReferenceLayoutContext & { shown: ReferenceDestination; scope: RequestScope; children: ReactNode }) {
+function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspace, backend, locale }: ReferenceLayoutContext & { shown: ReferenceDestination; scope: RequestScope; children: ReactNode; locale: "ja" | "en" }) {
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)
   const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
@@ -162,13 +162,13 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
 
   return (
     <AppShell sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId} data-access={verified ? "verified" : grants ? "checking" : "pending"}>
-      <AppSidebar router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} />
+      <AppSidebar router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} locale={locale} />
       <AppShellBody>
         <AppShellHeader className="gap-2">
           <SidebarTrigger className="-ml-2" data-testid="app-sidebar-trigger" />
           <span className="min-w-0 truncate text-ui text-muted-foreground md:hidden">{workspaceName}</span>
           <div className="ms-auto flex items-center gap-1">
-            {onHome && <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} />}
+            {onHome && <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} locale={locale} />}
             <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} canViewContent={(item) => appNotificationContent(item, { verified, grants, targetSignal })} />
           </div>
         </AppShellHeader>
@@ -177,6 +177,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
           {onHome && (
             <GettingStartedPanel
               gettingStarted={gettingStarted}
+              locale={locale}
               router={router}
               checklistRef={checklistRef}
               className="flex w-full max-w-[calc(40rem+3rem)] flex-col gap-3 px-4 pt-4 md:px-6 md:pt-6"
@@ -190,6 +191,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
 }
 
 function AppSidebar({
+  locale,
   router,
   session,
   scope,
@@ -205,15 +207,17 @@ function AppSidebar({
   grants: ReferenceGrants | null
   home: ReferenceDestination
   workspaceName: string
+  locale: "ja" | "en"
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const [menuWorkspace, setMenuWorkspace] = useState(scope.workspaceId)
   useEffect(() => setMenuWorkspace(scope.workspaceId), [scope.workspaceId])
   const currentId = shown.route === home.route ? "home" : (currentOf[shown.route] ?? "")
   const entries = useMemo(() => {
-    const homeEntry: NavEntry = { id: "home", label: "ホーム", icon: House, route: home.route, needs: [] }
-    return [homeEntry, ...workItems, ...adminItems].filter((e) => has(grants, e.needs) || e.needs.length === 0)
-  }, [grants, home.route])
+    const homeEntry: NavEntry = { id: "home", label: locale === "en" ? "Home" : "ホーム", icon: House, route: home.route, needs: [] }
+    const labels: Record<string, string> = { operations: "Operations", customers: "Customers", analytics: "Analytics", import: "Import", members: "Members", roles: "Roles" }
+    return [homeEntry, ...workItems, ...adminItems].filter((e) => has(grants, e.needs) || e.needs.length === 0).map((e) => locale === "en" ? { ...e, label: labels[e.id] ?? e.label } : e)
+  }, [grants, home.route, locale])
   if (!session) return null
   const go = (target: ReferenceDestination, options?: Parameters<typeof router.navigate>[1]) => {
     if (isMobile) setOpenMobile(false)
@@ -222,7 +226,7 @@ function AppSidebar({
   const toItem = (e: NavEntry): NavLinkItem => ({ id: e.id, label: e.label, icon: e.icon, href: router.href(destination(e.route as "data.list")) })
   const work = entries.filter((e) => e.id === "home" || workItems.some((w) => w.id === e.id))
   const admin = entries.filter((e) => adminItems.some((a) => a.id === e.id))
-  const groups: NavGroup[] = [{ items: work.map(toItem) }, ...(admin.length > 0 ? [{ label: "管理", items: admin.map(toItem) }] : [])]
+  const groups: NavGroup[] = [{ items: work.map(toItem) }, ...(admin.length > 0 ? [{ label: locale === "en" ? "Administration" : "管理", items: admin.map(toItem) }] : [])]
   const memberships = session.memberships.filter((m) => m.status === "active")
   return (
     <Sidebar collapsible="icon" data-testid="app-sidebar">
@@ -245,7 +249,7 @@ function AppSidebar({
       <SidebarFooter>
         <SidebarMenu>
           <SidebarNavItem
-            item={{ id: "settings", label: "設定", icon: Settings, href: router.href(destination("settings.profile")) }}
+            item={{ id: "settings", label: locale === "en" ? "Settings" : "設定", icon: Settings, href: router.href(destination("settings.profile")) }}
             currentId={currentId}
             onNavigate={(_id, event) => {
               event.preventDefault()
@@ -276,7 +280,7 @@ function AppSidebar({
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
-                      <DropdownMenuLabel>組織</DropdownMenuLabel>
+                      <DropdownMenuLabel>{locale === "en" ? "Workspaces" : "組織"}</DropdownMenuLabel>
                       <DropdownMenuRadioGroup
                         value={menuWorkspace}
                         onValueChange={(v) => {
@@ -300,11 +304,11 @@ function AppSidebar({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => go(destination("settings.profile"))} data-testid="app-menu-profile">
                   <UserRound />
-                  プロフィール
+                  {locale === "en" ? "Profile" : "プロフィール"}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => go(destination("settings.notifications"))} data-testid="app-menu-notifications">
                   <Bell />
-                  通知の設定
+                  {locale === "en" ? "Notification settings" : "通知の設定"}
                 </DropdownMenuItem>
                 {/* 利用者の操作によるログアウト：未保存の変更を確かめてから、ログインの画面へ移り、ログアウトする */}
                 <DropdownMenuItem
@@ -312,7 +316,7 @@ function AppSidebar({
                   data-testid="app-menu-sign-out"
                 >
                   <LogOut />
-                  ログアウト
+                  {locale === "en" ? "Sign out" : "ログアウト"}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
