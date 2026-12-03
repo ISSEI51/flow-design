@@ -34,14 +34,14 @@ type SystemBannerIssue = SystemIssue & {
 type SystemBannerNotice = { id: string; title: string; description?: string }
 
 // 文の終わりに句点がなければ補う（「〜です」と「〜できます。」を同じようにつなぐ）
-const sentence = (text: string) => (/[。．.!?！？]$/.test(text) ? text : `${text}。`)
-const sentences = (...parts: (string | undefined)[]) => parts.filter((p): p is string => Boolean(p)).map(sentence).join("")
+const sentence = (text: string, locale: "ja" | "en") => (/[。．.!?！？]$/.test(text) ? text : `${text}${locale === "en" ? "." : "。"}`)
+const sentences = (locale: "ja" | "en", ...parts: (string | undefined)[]) => parts.filter((p): p is string => Boolean(p)).map((p) => sentence(p, locale)).join(locale === "en" ? " " : "")
 
-const announcementOf = (issues: readonly SystemBannerIssue[], notice: SystemBannerNotice | null | undefined) => {
-  if (issues.length === 0) return notice ? sentences(notice.title, notice.description) : ""
+const announcementOf = (issues: readonly SystemBannerIssue[], notice: SystemBannerNotice | null | undefined, locale: "ja" | "en" = "ja") => {
+  if (issues.length === 0) return notice ? sentences(locale, notice.title, notice.description) : ""
   const [first, ...rest] = issues
-  const head = sentences(first.title, first.impact, first.action)
-  return rest.length > 0 ? `${head}ほかに ${rest.length} 件の問題があります。` : head
+  const head = sentences(locale, first.title, first.impact, first.action)
+  return rest.length > 0 ? (locale === "en" ? `${head} ${rest.length} more issues.` : `${head}ほかに ${rest.length} 件の問題があります。`) : head
 }
 
 function SystemBanner({
@@ -50,8 +50,9 @@ function SystemBanner({
   onDismiss,
   settlingIds = [],
   announceDelay = 1000,
-  label = "システムの状態",
-  dismissLabel = "お知らせを閉じる",
+  label,
+  dismissLabel,
+  locale = "ja",
   className,
   ...props
 }: Omit<React.ComponentProps<"section">, "children"> & {
@@ -68,7 +69,10 @@ function SystemBanner({
   /** 領域の名前 */
   label?: string
   dismissLabel?: string
+  locale?: "ja" | "en"
 }) {
+  label ??= locale === "en" ? "System status" : "システムの状態"
+  dismissLabel ??= locale === "en" ? "Dismiss notice" : "お知らせを閉じる"
   const issues = React.useMemo(
     () => [...issuesProp].sort(compareIssues),
     [issuesProp]
@@ -98,12 +102,12 @@ function SystemBanner({
       () => {
         const { issues: now, notice: n } = latest.current
         announcedImmediate.current = now.filter((i) => i.immediate).map((i) => `${i.id}:${i.condition}`)
-        setAnnouncement(announcementOf(now, n))
+        setAnnouncement(announcementOf(now, n, locale))
       },
       fresh ? 0 : announceDelay
     )
     return () => clearTimeout(timer)
-  }, [announceKey, announceDelay])
+  }, [announceKey, announceDelay, locale])
 
   // 問題が 1 件以下になったら、まとめた一覧を閉じる
   if (expanded && rest.length === 0) setExpanded(false)
@@ -154,7 +158,7 @@ function SystemBanner({
                     onClick={() => setExpanded((v) => !v)}
                     className="inline-flex min-h-10 items-center gap-1 rounded-xs text-ui font-medium underline-offset-4 outline-none hover:underline focus-visible:focus-ring"
                   >
-                    ほか {rest.length} 件の問題
+                    {locale === "en" ? `${rest.length} more issues` : `ほか ${rest.length} 件の問題`}
                     <ChevronDown
                       aria-hidden="true"
                       className={cn("size-4 transition-transform duration-(--duration-fast) motion-reduce:transition-none", expanded && "rotate-180")}

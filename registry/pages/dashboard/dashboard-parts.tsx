@@ -49,12 +49,12 @@ type DashboardLink = { href: string; onClick?: (event: React.MouseEvent<HTMLAnch
 type DashboardAction = { id: string; label: string; description?: string; link: DashboardLink; linkLabel?: string }
 
 /** 領域の取得の失敗の表示（AnalysisRegion の error）。前の結果がある再取得の失敗は warning にして、前の結果を残す */
-function regionErrorOf<T>(region: DashboardRegionData<T>, name: string) {
+function regionErrorOf<T>(region: DashboardRegionData<T>, name: string, locale: "ja" | "en" = "ja") {
   if (region.status === "error") {
-    return { title: `${name}を取得できませんでした`, description: "ほかの領域は表示しています。この領域だけを取得し直せます。", onRetry: region.onRetry }
+    return { title: locale === "en" ? `Could not load ${name}` : `${name}を取得できませんでした`, description: locale === "en" ? "Other sections remain available. You can retry this section." : "ほかの領域は表示しています。この領域だけを取得し直せます。", onRetry: region.onRetry }
   }
   if (region.refreshFailed) {
-    return { title: `${name}を更新できませんでした`, description: "前に取得した結果を表示しています。", onRetry: region.onRetry, variant: "warning" as const }
+    return { title: locale === "en" ? `Could not refresh ${name}` : `${name}を更新できませんでした`, description: locale === "en" ? "Previously loaded results are shown." : "前に取得した結果を表示しています。", onRetry: region.onRetry, variant: "warning" as const }
   }
   return null
 }
@@ -244,6 +244,7 @@ function DashboardDailyBars({
   days,
   series,
   unit,
+  locale = "ja",
   height = 200,
   testId,
 }: {
@@ -252,6 +253,7 @@ function DashboardDailyBars({
   days: readonly DashboardDailyCount[]
   series: readonly { key: string; label: string }[]
   unit: string
+  locale?: "ja" | "en"
   height?: number
   testId?: string
 }) {
@@ -260,7 +262,7 @@ function DashboardDailyBars({
   const colors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"]
   const config = Object.fromEntries(series.map((s, i) => [s.key, { label: s.label, color: colors[i % colors.length] }])) satisfies ChartConfig
   const rows = days.map((d) => ({ label: d.label, fullLabel: d.fullLabel, ...d.values }))
-  const fmt = (v: unknown) => (typeof v === "number" ? `${v.toLocaleString("ja-JP")}${unit}` : "—")
+  const fmt = (v: unknown) => (typeof v === "number" ? `${v.toLocaleString(locale === "en" ? "en-US" : "ja-JP")}${locale === "en" ? ` ${unit}` : unit}` : "—")
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
       <p id={titleId} className="sr-only">
@@ -281,13 +283,13 @@ function DashboardDailyBars({
           ))}
         </BarChart>
       </ChartContainer>
-      <ChartDetails>
+      <ChartDetails label={locale === "en" ? "View values as a table" : undefined}>
         <ChartDataTable<Record<string, unknown>>
           caption={title}
-          data={days.map((d) => ({ day: d.fullLabel, state: d.inProgress ? "集計の途中" : "確定", ...d.values }))}
+          data={days.map((d) => ({ day: d.fullLabel, state: d.inProgress ? (locale === "en" ? "In progress" : "集計の途中") : (locale === "en" ? "Final" : "確定"), ...d.values }))}
           columns={[
-            { key: "day", label: "日" },
-            { key: "state", label: "状態" },
+            { key: "day", label: locale === "en" ? "Day" : "日" },
+            { key: "state", label: locale === "en" ? "Status" : "状態" },
             ...series.map((s) => ({ key: s.key, label: s.label, numeric: true, format: (v: unknown) => fmt(v) })),
           ]}
         />
