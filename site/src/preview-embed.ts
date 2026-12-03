@@ -30,6 +30,8 @@ const formsPages = ["customers", "customer-new", "customer", "settings", "contra
 const formsRoute = id === "forms-app" && formsPages.includes(page ?? "") && !type && !width && !align && (page === "customer" ? record === "cu-1" : !record)
 const valid = uniqueKeys && (locale === "ja" || locale === "en") && (theme === "light" || theme === "dark") && (structureRoute || shellRoute || formsRoute)
 const output = document.getElementById("preview-status")
+// The controlled demos handle submit with React. Prevent native navigation if a handler fails.
+document.addEventListener("submit", (event) => event.preventDefault(), { capture: true })
 const showError = () => {
   if (!output) return
   output.textContent = locale === "ja" ? "プレビューを表示できません" : "Preview unavailable"
