@@ -1,3 +1,4 @@
+import { PageLocaleBoundary } from "./page-locale"
 "use client"
 
 import * as React from "react"
@@ -58,6 +59,7 @@ export type RecoveryCodeOutcome =
 export type ResetPasswordOutcome = { status: "reset" } | { status: "invalid"; unmet: string[] } | { status: "expired" } | { status: "service-unavailable" }
 
 export type AccountRecoveryPageProps = {
+  locale?: "ja" | "en"
   logo: React.ReactNode
   layout?: AuthLayoutVariant
   aside?: React.ReactNode
@@ -80,6 +82,10 @@ export type AccountRecoveryPageProps = {
 type Step = { kind: "request" } | { kind: "code"; email: string; resendAt: number | null } | { kind: "password"; email: string; ticket: string }
 
 export function AccountRecoveryPage(props: AccountRecoveryPageProps) {
+  return <PageLocaleBoundary locale={props.locale}><AccountRecoveryContent {...props} /></PageLocaleBoundary>
+}
+
+function AccountRecoveryContent(props: AccountRecoveryPageProps) {
   const [step, setStep] = React.useState<Step>({ kind: "request" })
   const [email, setEmail] = React.useState(props.initialEmail ?? "")
   // 後の段階から申請に戻った：押したボタンが消えるため、メールアドレスの欄へフォーカスを移す
@@ -104,7 +110,7 @@ export function AccountRecoveryPage(props: AccountRecoveryPageProps) {
   } else {
     content = <RequestStep {...props} email={email} setEmail={setEmail} returned={returned} onAccepted={(to, resendAt) => setStep({ kind: "code", email: to, resendAt })} />
   }
-  return <MinimalShell>{content}</MinimalShell>
+  return <MinimalShell skipLinkLabel={props.locale === "en" ? "Skip to main content" : undefined}>{content}</MinimalShell>
 }
 
 function RequestStep({

@@ -1,3 +1,4 @@
+import { PageLocaleBoundary } from "./page-locale"
 "use client"
 
 import * as React from "react"
@@ -81,6 +82,7 @@ export type { CodePolicy, ResendOutcome }
 export type SignInProvider = { id: string; label: string; onSelect: () => void; pending?: boolean }
 
 export type SignInPageProps = {
+  locale?: "ja" | "en"
   /** 製品を識別できるロゴ（製品名を含める） */
   logo: React.ReactNode
   layout?: AuthLayoutVariant
@@ -124,6 +126,10 @@ export type SignInPageProps = {
 type Step = { kind: "credentials" } | { kind: "mfa"; challenge: SignInChallenge }
 
 export function SignInPage(props: SignInPageProps) {
+  return <PageLocaleBoundary locale={props.locale}><SignInContent {...props} /></PageLocaleBoundary>
+}
+
+function SignInContent(props: SignInPageProps) {
   const { logo, layout = "minimal", aside, testId = "sign-in" } = props
   const [step, setStep] = React.useState<Step>({ kind: "credentials" })
   // メールアドレスと、固定の解除は、段階を移っても保つ（多要素認証から戻ったときに入力し直させない）。パスワードは保たない
@@ -132,7 +138,7 @@ export function SignInPage(props: SignInPageProps) {
   // 多要素認証から戻った：押したボタンが消えるため、メールアドレスの欄へフォーカスを移す
   const [returned, setReturned] = React.useState(false)
   return (
-    <MinimalShell>
+    <MinimalShell skipLinkLabel={props.locale === "en" ? "Skip to main content" : undefined}>
       {step.kind === "mfa" ? (
         <MfaStep
           {...props}

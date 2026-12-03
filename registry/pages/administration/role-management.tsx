@@ -1,3 +1,4 @@
+import { PageLocaleBoundary } from "../authentication/page-locale"
 "use client"
 
 import * as React from "react"
@@ -95,6 +96,7 @@ export type RoleActions<P extends string = string, R extends string = string> = 
 export type RoleSelection<R extends string = string> = { roleId: R | null; mode: "view" | "edit" | "new" }
 
 export type RoleManagementProps<P extends string = string, F extends string = string, R extends string = string> = {
+  locale?: "ja" | "en"
   organizationName: string
   access: AccessResult<P, F>
   /** 閲覧と管理に必要な権限。feature は、ロールの作成と変更に必要な契約プランの機能（ない場合は省略） */
@@ -126,6 +128,10 @@ export type RoleManagementProps<P extends string = string, F extends string = st
 const defaultLimits = { name: 40, description: 200 }
 
 export function RoleManagement<P extends string, F extends string, R extends string>(props: RoleManagementProps<P, F, R>) {
+  return <PageLocaleBoundary locale={props.locale}><RoleManagementContent {...props} /></PageLocaleBoundary>
+}
+
+function RoleManagementContent<P extends string, F extends string, R extends string>(props: RoleManagementProps<P, F, R>) {
   const { organizationName, access, permissions, scopeKey, dataScopeKey, selection, onSelectionChange, idPrefix = "roles" } = props
   const mobile = useIsMobile()
   const guard = useNavigationGuard()

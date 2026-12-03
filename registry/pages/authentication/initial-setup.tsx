@@ -1,3 +1,4 @@
+import { PageLocaleBoundary } from "./page-locale"
 "use client"
 
 import * as React from "react"
@@ -42,6 +43,7 @@ export type SetupConfirmation = { state: "applied" } | { state: "not-applied" } 
 export type InitialSetupStepId = "organization" | "region"
 
 export type InitialSetupPageProps = {
+  locale?: "ja" | "en"
   logo: React.ReactNode
   /** ログインしている利用者（画面の下に示し、ログアウトできるようにする） */
   account: { name: string; email: string }
@@ -83,7 +85,12 @@ const steps: StepDefinition<InitialSetupStepId>[] = (["organization", "region"] 
 }))
 const stepFields: Record<InitialSetupStepId, (keyof InitialSetupValues)[]> = { organization: ["name"], region: ["timeZone", "fiscalYearStartMonth"] }
 
-export function InitialSetupPage({
+export function InitialSetupPage(props: InitialSetupPageProps) {
+  return <PageLocaleBoundary locale={props.locale}><InitialSetupContent {...props} /></PageLocaleBoundary>
+}
+
+function InitialSetupContent({
+  locale,
   logo,
   account,
   onSignOut,
@@ -241,7 +248,7 @@ export function InitialSetupPage({
   const defaultZone = timeZones.find((z) => z.value === defaults.timeZone)?.label ?? defaults.timeZone
 
   return (
-    <MinimalShell>
+    <MinimalShell skipLinkLabel={locale === "en" ? "Skip to main content" : undefined}>
       <div className="mx-auto flex w-full max-w-160 min-w-0 flex-col gap-8 px-4 py-10 md:px-6" data-testid={testId} data-step={step}>
         <div>{logo}</div>
         <div className="flex min-w-0 flex-col gap-6">

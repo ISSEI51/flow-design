@@ -1,3 +1,4 @@
+import { PageLocaleBoundary } from "../authentication/page-locale"
 "use client"
 
 import * as React from "react"
@@ -126,6 +127,7 @@ export type MemberActions<R extends string = string> = {
 }
 
 export type MemberManagementProps<P extends string = string, F extends string = string, R extends string = string> = {
+  locale?: "ja" | "en"
   /** 管理対象の組織の名前（見出しの下に示す） */
   organizationName: string
   /** useAccess の結果（利用者と組織のスコープの権限） */
@@ -193,6 +195,10 @@ const RowContext = React.createContext<{ handlers: RowHandlers; canEdit: boolean
 const helper = createColumnHelper<DataTableFeatures, MemberItem>()
 
 export function MemberManagement<P extends string, F extends string, R extends string>(props: MemberManagementProps<P, F, R>) {
+  return <PageLocaleBoundary locale={props.locale}><MemberManagementContent {...props} /></PageLocaleBoundary>
+}
+
+function MemberManagementContent<P extends string, F extends string, R extends string>(props: MemberManagementProps<P, F, R>) {
   const { organizationName, access, permissions, idPrefix = "members" } = props
   const view = resolveContentAccess(access, { view: [props.permissions.view], edit: [props.permissions.manage] })
   // 画面の構造（操作の列、選択の列）は、確認中も前の権限で決める（表示を揺らさない。操作は decideAccess が止める）
@@ -215,7 +221,7 @@ export function MemberManagement<P extends string, F extends string, R extends s
     <PageLayout width="wide" data-testid={idPrefix} data-scope={props.scopeKey}>
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>メンバー</PageHeaderTitle>
+          <PageHeaderTitle>{props.locale === "en" ? "Members" : "メンバー"}</PageHeaderTitle>
           <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{`${organizationName}のメンバーと招待`}</PageHeaderDescription>
         </PageHeaderContent>
         {invitePresentation.mode !== "hidden" && view.mode !== "hidden" && (
@@ -268,6 +274,7 @@ function MemberList<P extends string, F extends string, R extends string>({
   scopeKey,
   dataScopeKey,
   timeZone,
+  locale = "ja",
   catalog,
   roles,
   fetchMembers,
@@ -307,7 +314,7 @@ function MemberList<P extends string, F extends string, R extends string>({
   const resultRef = React.useRef<HTMLDivElement>(null)
   const docScroll = React.useRef<HTMLElement | null>(typeof document === "undefined" ? null : (document.scrollingElement as HTMLElement | null))
   const scroller = scrollElement ?? docScroll
-  const dates = React.useMemo(() => new Intl.DateTimeFormat("ja-JP", { timeZone, year: "numeric", month: "numeric", day: "numeric" }), [timeZone])
+  const dates = React.useMemo(() => new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ja-JP", { timeZone, year: "numeric", month: "numeric", day: "numeric" }), [timeZone, locale])
   const formatDay = (ms: number) => dates.format(new Date(ms))
 
   // ---------------------------------------------------------------- 条件
@@ -792,7 +799,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       : members.status === "error"
         ? "件数を取得できませんでした"
         : page
-          ? `${page.total.toLocaleString("ja-JP")}件`
+          ? `${page.total.toLocaleString(locale === "en" ? "en-US" : "ja-JP")}件`
           : ""
 
   const bar = bulkEnabled && selection.hasSelection && (

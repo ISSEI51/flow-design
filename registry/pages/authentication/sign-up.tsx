@@ -1,3 +1,4 @@
+import { PageLocaleBoundary } from "./page-locale"
 "use client"
 
 import * as React from "react"
@@ -87,6 +88,7 @@ export type AcceptInvitationOutcome = { status: "joined" } | { status: "rejected
 export type AcceptConfirmation = { state: "applied" } | { state: "not-applied" } | { state: "rejected"; reason: InvitationProblem | "already-member" }
 
 export type SignUpPageProps = {
+  locale?: "ja" | "en"
   logo: React.ReactNode
   layout?: AuthLayoutVariant
   aside?: React.ReactNode
@@ -151,6 +153,10 @@ const acceptCopy: Record<InvitationProblem | "already-member", { title: string; 
 }
 
 export function SignUpPage(props: SignUpPageProps) {
+  return <PageLocaleBoundary locale={props.locale}><SignUpContent {...props} /></PageLocaleBoundary>
+}
+
+function SignUpContent(props: SignUpPageProps) {
   const { resumeVerification } = props
   const [step, setStep] = React.useState<Step>(() => (resumeVerification ? { kind: "verify", email: resumeVerification.email, expiresAt: null, sentAt: null } : { kind: "form" }))
   const [values, setValues] = React.useState<Fields>({ name: "", email: resumeVerification?.email ?? "", password: "", acceptTerms: false, marketingOptIn: false })
@@ -173,7 +179,7 @@ export function SignUpPage(props: SignUpPageProps) {
     ) : (
       <FormStep {...props} values={values} setValues={setValues} returned={returned} onSent={(email, expiresAt, sentAt) => setStep({ kind: "verify", email, expiresAt, sentAt })} />
     )
-  return <MinimalShell>{content}</MinimalShell>
+  return <MinimalShell skipLinkLabel={props.locale === "en" ? "Skip to main content" : undefined}>{content}</MinimalShell>
 }
 
 function FormStep({

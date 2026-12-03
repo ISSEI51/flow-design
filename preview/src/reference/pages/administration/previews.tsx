@@ -1,15 +1,16 @@
 import { destination } from "../.."
 import { ReferencePreview } from "../../adapter"
-import { administrationRoutes } from "./admin-screens"
+import { createAdministrationRoutes } from "./admin-screens"
+import { previewLocale } from "../authentication/preview-locale"
 
 // Administration の個別のプレビュー（#/pages-member-management、#/pages-role-management）。
 // 同じグループの 2 つの route を接続する（メンバーの「できる操作を見る」と、ロールの「メンバーを見る」の移動を確かめるため）。
 // ほかのグループの移動先は、枠の検証用の表示になる。
 
-export function MemberManagementPreview() {
-  return <ReferencePreview base="pages-member-management" initial={destination("admin.members")} routes={administrationRoutes} />
+export function MemberManagementPreview({ locale }: { locale?: "ja" | "en" }) {
+  return <ReferencePreview base="pages-member-management" initial={destination("admin.members")} routes={createAdministrationRoutes(previewLocale(locale))} />
 }
 
-export function RoleManagementPreview() {
-  return <ReferencePreview base="pages-role-management" initial={destination("admin.roles")} routes={administrationRoutes} />
+export function RoleManagementPreview({ locale }: { locale?: "ja" | "en" }) {
+  return <ReferencePreview base="pages-role-management" initial={destination("admin.roles")} routes={createAdministrationRoutes(previewLocale(locale))} />
 }

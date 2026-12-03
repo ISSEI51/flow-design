@@ -107,7 +107,7 @@ const mailLabels: Record<MockMessage["kind"], string> = {
   "already-registered": "登録済みのお知らせ（確認コードなし）",
 }
 
-const formatTime = (at: number) => new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at))
+const formatTime = (at: number, locale: "ja" | "en") => new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at))
 
 /**
  * 検証用の案内（製品の UI ではない）。模擬の環境であること、検証用のアカウント、模擬の送信の記録を示す。
@@ -120,6 +120,7 @@ export function DemoNotice({
   invitations,
   revision,
   testId = "auth-demo",
+  locale = "ja",
 }: {
   backend: ReferenceBackend
   /** 送信の記録を示すメールアドレス（入力中の値） */
@@ -130,6 +131,7 @@ export function DemoNotice({
   /** 送信の記録を読み直すきっかけ（画面の要求の後に変える） */
   revision?: number
   testId?: string
+  locale?: "ja" | "en"
 }) {
   const [open, setOpen] = useState(false)
   const to = email?.trim() ?? ""
@@ -173,13 +175,13 @@ export function DemoNotice({
             <ul className="flex flex-col gap-1">
               {messages.map((m, i) => (
                 <li key={`${m.at}-${i}`} data-testid={`${testId}-message`} data-kind={m.kind}>
-                  {formatTime(m.at)} {mailLabels[m.kind]}
+                  {formatTime(m.at, locale)} {mailLabels[m.kind]}
                   {m.code && (
                     <>
                       ：<code className="font-mono text-foreground" data-testid={`${testId}-code`}>{m.code}</code>
                     </>
                   )}
-                  {m.expiresAt !== null && <span className="text-muted-foreground">（{m.expiresAt > now ? `${formatTime(m.expiresAt)} まで有効` : "期限切れ"}）</span>}
+                  {m.expiresAt !== null && <span className="text-muted-foreground">（{m.expiresAt > now ? `${formatTime(m.expiresAt, locale)} まで有効` : "期限切れ"}）</span>}
                 </li>
               ))}
             </ul>
