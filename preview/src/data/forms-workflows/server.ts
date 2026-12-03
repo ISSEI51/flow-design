@@ -5,6 +5,7 @@
 // 保存した値は、このページを開いている間のメモリにだけ残る。実際には保存していない。
 
 import { FormSaveError, type FormSaveResult } from "@/patterns/form-state"
+import type { PreviewLocale } from "../../preview-locale"
 
 /** throw：予期しない例外（通信の例外など。サーバーで処理が終わっていることがある） */
 export type SaveMode = "success" | "fail" | "invalid" | "unknown" | "throw"
@@ -218,23 +219,31 @@ export async function fetchCustomerPage(
 
 // ---------------------------------------------------------------- 非同期の検証と自動補完
 /** 顧客コードの重複の確認。ワークスペースごとに結果が変わる */
-export async function checkCustomerCode(code: string, { signal, exceptId, ws = "hq" }: { signal?: AbortSignal; exceptId?: string; ws?: string } = {}) {
+export async function checkCustomerCode(code: string, { signal, exceptId, ws = "hq", locale = "ja" }: { signal?: AbortSignal; exceptId?: string; ws?: string; locale?: PreviewLocale } = {}) {
   log("check-code", { code, ws })
   const mode = formsServer.checkMode
   if (mode === "timeout") return new Promise<string | null>(() => undefined)
   // 中止を無視する検証：signal を渡さずに待ち、遅れて応答する
   await wait(mode === "ignore-abort" ? formsServer.latency.check * 3 : formsServer.latency.check, mode === "ignore-abort" ? undefined : signal, { kind: "check", key: code })
-  if (mode === "fail") throw new Error("サーバーに接続できませんでした")
-  return db(ws).customers.some((c) => c.code === code && c.id !== exceptId) ? `顧客コード「${code}」は登録済みです。別のコードを入力してください` : null
+  if (mode === "fail") throw new Error(locale === "en" ? "Could not connect to the server" : "サーバーに接続できませんでした")
+  return db(ws).customers.some((c) => c.code === code && c.id !== exceptId)
+    ? locale === "en" ? `Customer code “${code}” is already registered. Enter a different code.` : `顧客コード「${code}」は登録済みです。別のコードを入力してください`
+    : null
 }
 
 /** 契約の内容の確認（プランと利用人数の組み合わせ。利用人数の検証が、プランにも依存する） */
-export async function checkSeats(plan: string | null, seats: string, { signal }: { signal?: AbortSignal } = {}) {
+export async function checkSeats(plan: string | null, seats: string, { signal, locale = "ja" }: { signal?: AbortSignal; locale?: PreviewLocale } = {}) {
   log("check-seats", { plan, seats })
   await wait(formsServer.latency.check, signal)
-  if (formsServer.checkMode === "fail") throw new Error("サーバーに接続できませんでした")
+  if (formsServer.checkMode === "fail") throw new Error(locale === "en" ? "Could not connect to the server" : "サーバーに接続できませんでした")
   const max = plan === "light" ? 10 : plan === "standard" ? 100 : 999
-  return Number(seats) > max ? `${planLabel(plan ?? "")}の利用人数は ${max} 人までです。プランか人数を変えてください` : null
+  if (Number(seats) <= max) return null
+  if (locale === "en") {
+    const englishPlans: Record<string, string> = { light: "Light (¥9,800/month)", standard: "Standard (¥29,800/month)", enterprise: "Enterprise (custom quote)" }
+    const englishPlan = englishPlans[plan ?? ""] ?? plan ?? ""
+    return `${englishPlan} allows up to ${max} users. Change the plan or number of users.`
+  }
+  return `${planLabel(plan ?? "")}の利用人数は ${max} 人までです。プランか人数を変えてください`
 }
 
 const zipTable: Record<string, string> = {
