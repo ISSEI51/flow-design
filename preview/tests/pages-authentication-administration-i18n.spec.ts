@@ -110,3 +110,33 @@ test("en: member deactivation and reactivation resolve unknown results without r
     expect(requests).toBe(1)
   }
 })
+
+test("en: a custom role named like UI copy keeps its input in results and accessible names", async ({ page }) => {
+  await open(page, "role-management", "en")
+  await page.getByTestId("roles-create").click()
+  await page.getByTestId("roles-editor-name").fill("ロール")
+  await page.getByTestId("roles-editor-description").fill("ロール")
+  await page.getByTestId("roles-editor-perm-check-customers.view").click()
+  await page.getByTestId("roles-editor-save").click()
+  await expect(page.getByText('Role "ロール" has been registered')).toBeVisible()
+
+  const created = await page.evaluate(() => window.__fdReference!.control.data().roles.find((role) => role.name === "ロール"))
+  expect(created).toMatchObject({ name: "ロール", description: "ロール", kind: "custom", permissions: ["customers.view"] })
+  await expect(page.getByTestId(`roles-item-${created!.id}`)).toContainText("ロール")
+  await expect(page.locator("#roles-role-title")).toHaveText("ロール")
+  await expect(page.getByTestId("roles-detail").locator('p[class*="max-w-"]')).toHaveText("ロール")
+  await expect(page.getByTestId("roles-matrix").getByRole("table")).toHaveAccessibleName("Permissions granted by ロール")
+  await expect(page.getByTestId("roles-item-rol_hq_admin")).toContainText("administrator")
+
+  await page.getByTestId("roles-edit").click()
+  await expect(page.getByTestId("roles-editor-name")).toHaveValue("ロール")
+  await expect(page.getByTestId("roles-editor-description")).toHaveValue("ロール")
+  await expect(page.getByTestId("roles-editor-matrix").getByRole("table")).toHaveAccessibleName("Permissions granted by ロール")
+
+  await page.getByTestId("roles-item-rol_hq_lead").click()
+  await page.getByTestId("roles-delete").click()
+  const dialog = page.getByTestId("roles-delete-dialog")
+  await dialog.getByTestId("roles-reassign").click()
+  await page.getByRole("option", { name: "ロール", exact: true }).click()
+  await expect(dialog.getByRole("button", { name: "Migrate to ロール and remove role" })).toBeVisible()
+})

@@ -1,6 +1,6 @@
 "use client"
 
-import { PageLocaleBoundary, usePageLocale, usePageText } from "../authentication/page-locale"
+import { PageLocaleBoundary, translatePageText, usePageLocale, usePageText } from "../authentication/page-locale"
 
 import * as React from "react"
 import { createColumnHelper, useTable } from "@tanstack/react-table"
@@ -83,10 +83,10 @@ import {
 export type MemberStatus = "active" | "deactivated" | "invited" | "expired"
 export type MemberSortKey = "name" | "role" | "status" | "joinedAt"
 
-/** 一覧の 1 行。参加済みのメンバーと、招待（招待中、期限切れ）を区別する */
+/** 一覧の 1 行。roleKind はロール一覧を取得できない場合の表示用分類で、省略時は名前を原文で示す。 */
 export type MemberItem<R extends string = string> =
-  | { kind: "member"; id: string; name: string; email: string; roleId: R; roleName: string; status: "active" | "deactivated"; joinedAt: number; isSelf: boolean; version: number }
-  | { kind: "invitation"; id: string; email: string; roleId: R; roleName: string; status: "invited" | "expired"; invitedAt: number; expiresAt: number; invitedByName: string; version: number }
+  | { kind: "member"; id: string; name: string; email: string; roleId: R; roleName: string; roleKind?: "system" | "custom"; status: "active" | "deactivated"; joinedAt: number; isSelf: boolean; version: number }
+  | { kind: "invitation"; id: string; email: string; roleId: R; roleName: string; roleKind?: "system" | "custom"; status: "invited" | "expired"; invitedAt: number; expiresAt: number; invitedByName: string; version: number }
 
 /** 一覧の取得の条件。検索語は、氏名とメールアドレスに一致しうる（製品は URL に入れない） */
 export type MemberQuery<R extends string = string> = {
@@ -98,8 +98,8 @@ export type MemberQuery<R extends string = string> = {
 }
 export type MemberPage<R extends string = string> = { rows: MemberItem<R>[]; total: number; pageIndex: number }
 
-/** 選べるロール（製品のデータ）。permissions は、ロールの変更の影響（増える操作、減る操作）の表示に使う */
-export type MemberRoleOption<P extends string = string, R extends string = string> = { id: R; name: string; description: string; isOwner: boolean; permissions: readonly P[] }
+/** 選べるロール（製品のデータ）。kind は表示用分類、permissions は変更の影響の表示に使う。 */
+export type MemberRoleOption<P extends string = string, R extends string = string> = { id: R; name: string; description: string; kind?: "system" | "custom"; isOwner: boolean; permissions: readonly P[] }
 
 /**
  * メンバーの変更の影響。isLastOwner：組織の最後の所有者か（ロールの変更、利用の停止、除外を止める）。
@@ -422,6 +422,16 @@ function MemberList<P extends string, F extends string, R extends string>({
   }
   const assignable = (role: MemberRoleOption<P, R>): RoleAssignability => canAssign?.(role) ?? { allowed: true }
   const rolesReady = roles.status === "ready"
+  // The role list can require a separate permission. A member row's classification
+  // remains usable when that list is loading, failed, or unavailable.
+  const roleOptions = React.useMemo(() => roles.items.map((role) => role.kind === "system"
+    ? { ...role, name: translatePageText(locale, role.name), description: translatePageText(locale, role.description) }
+    : role), [roles.items, locale])
+  const roleNameOf = React.useCallback((item: MemberItem) => {
+    const option = rolesReady ? roleOptions.find((role) => role.id === item.roleId) : undefined
+    const name = option?.name ?? item.roleName
+    return (option?.kind ?? item.roleKind) === "system" ? translatePageText(locale, name) : name
+  }, [rolesReady, roleOptions, locale])
 
   // ---------------------------------------------------------------- 一括の選択と操作（ロールの変更だけ）
   const bulkEnabled = canEdit && !!actions.bulkChangeRole && rolesReady
@@ -476,7 +486,7 @@ function MemberList<P extends string, F extends string, R extends string>({
     onSettled: (summary) => {
       selection.settle(summary)
       members.reload()
-      if (isBulkFullySucceeded(summary)) operations.notify(t(`${summary.succeeded.length}人のロールを${summary.payload.roleName}に変更しました`))
+      if (isBulkFullySucceeded(summary)) operations.notify(locale === "en" ? `Changed the roles of ${summary.succeeded.length} people to ${summary.payload.roleName}.` : `${summary.succeeded.length}人のロールを${summary.payload.roleName}に変更しました`)
       else requestAnimationFrame(() => resultRef.current?.focus())
     },
   })
@@ -514,7 +524,8 @@ function MemberList<P extends string, F extends string, R extends string>({
       // 「状態を確認」は、不明がなくても、結果の照合が不完全な場合と、要求の全体の結果が不明な場合に残る（BulkResultAlert と同じ条件）
       const checkRemains = (summary.integrity.reconciled && !summary.integrity.complete) || summary.requestError?.outcome === "unknown"
       if (allDone) {
-        operations.notify(t(`${summary.target.kind === "ids" ? summary.target.ids.length : resolved.length}人のロールを${summary.payload.roleName}に変更しました`))
+        const count = summary.target.kind === "ids" ? summary.target.ids.length : resolved.length
+        operations.notify(locale === "en" ? `Changed the roles of ${count} people to ${summary.payload.roleName}.` : `${count}人のロールを${summary.payload.roleName}に変更しました`)
         focusAfter(() => searchRef.current, undefined, startFocus)
       } else if (allResolved && !checkRemains) {
         // 不明がすべて解けて「状態を確認」がなくなった（失敗が残る）：結果の表示へフォーカスを移す
@@ -759,7 +770,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         helper.accessor("roleName", {
           id: "role",
           header: ({ column }) => <DataTableColumnHeader column={column} />,
-          cell: ({ row }) => t(row.original.roleName),
+          cell: ({ row }) => roleNameOf(row.original),
           meta: { label: t("ロール"), cellClassName: "whitespace-nowrap" },
           size: 160,
           sortDescFirst: false,
@@ -799,7 +810,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           : []),
       ]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bulkEnabled, canEdit, dates, mobile, t]
+    [bulkEnabled, canEdit, dates, mobile, t, roleNameOf]
   )
 
   const table = useTable({
@@ -825,7 +836,6 @@ function MemberList<P extends string, F extends string, R extends string>({
     enableRowSelection: (row) => bulkEnabled && bulkSelectable(row.original),
   })
 
-  const roleOptions = roles.items
   const roleFilterValue = q.filters.roleIds.length === 0 ? "all" : q.filters.roleIds.length === 1 ? q.filters.roleIds[0] : "multiple"
   const statusFilterValue = q.filters.statuses.length === 0 ? "all" : q.filters.statuses.length === 1 ? q.filters.statuses[0] : "multiple"
   const clearAll = () => {
@@ -877,7 +887,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                     onClick={() => setBulkRole({ snapshot: operations.capture(), role: r })}
                     data-testid={`${idPrefix}-bulk-role-${r.id}`}
                   >
-                    {t(r.name)}
+                    {r.name}
                     {t(reason && <span className="text-caption text-muted-foreground">（{t(reason)}）</span>)}
                   </DropdownMenuItem>
                 )
@@ -906,8 +916,9 @@ function MemberList<P extends string, F extends string, R extends string>({
               label={t("ロール")}
               value={roleFilterValue}
               allLabel={t("すべてのロール")}
-              multipleLabel={q.filters.roleIds.map((id) => t(roleOptions.find((r) => r.id === id)?.name ?? id)).join(locale === "en" ? ", " : "、")}
+              multipleLabel={q.filters.roleIds.map((id) => roleOptions.find((r) => r.id === id)?.name ?? id).join(locale === "en" ? ", " : "、")}
               options={roleOptions.map((r) => ({ value: r.id, label: r.name }))}
+              translateOptions={false}
               onChange={(v) => browse.setFilters({ roleIds: v === "all" ? [] : [v as R] })}
               testId={`${idPrefix}-filter-role`}
             />
@@ -1038,6 +1049,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         formatDay={formatDay}
         handlers={handlers}
         rolesReady={rolesReady}
+        roleName={openRow ? roleNameOf(openRow) : ""}
         onOpenRole={onOpenRole ? (roleId) => openRole(roleId as R, openId) : undefined}
         idPrefix={idPrefix}
       />
@@ -1066,7 +1078,7 @@ function MemberList<P extends string, F extends string, R extends string>({
                 "ロールの変更",
                 () => actions.changeRole({ memberId: roleTarget.id, roleId: role.id, expectedVersion: roleTarget.version }),
                 {
-                  success: () => `${roleTarget.name}のロールを${role.name}に変更しました`,
+                  success: () => locale === "en" ? `Changed role of ${roleTarget.name} to ${role.name}` : `${roleTarget.name}のロールを${role.name}に変更しました`,
                   target: roleTarget.id,
                   targetLabel: locale === "en" ? `role change for ${roleTarget.name}` : `${roleTarget.name}のロールの変更`,
                   onSucceeded: () => {
@@ -1122,7 +1134,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
         // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じない。実行は blockedReason で止める）
         title={t(!confirm ? "" : concealed ? "最新の権限を確認しています" : confirmTitle(confirm))}
-        description={t(confirm && !concealed ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined) : undefined)}
+        description={confirm && !concealed ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined, roleNameOf(confirm.item), locale, t) : undefined}
         confirmLabel={t(confirm ? confirmLabel[confirm.kind] : "")}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
         targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
@@ -1174,7 +1186,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
         onOpenChange={(open) => !open && setBulkRole(null)}
         progress="external"
-        title={t(bulkPending ? `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : "")}
+        title={bulkPending ? locale === "en" ? `Change the roles of ${selection.count ?? 0} people to ${bulkPending.name}?` : `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
         confirmLabel={bulkPending ? t(`${selection.count ?? 0}人のロールを変更`) : ""}
         targetKey={bulkTargetKey}
         blockedReason={
@@ -1250,19 +1262,19 @@ function confirmTitle(c: Confirm) {
   }
 }
 
-function confirmDescription(c: Confirm, impact: MemberImpact | undefined) {
+function confirmDescription(c: Confirm, impact: MemberImpact | undefined, roleName: string, locale: "ja" | "en", t: (value: string) => string) {
   switch (c.kind) {
     case "deactivate":
-      return "この組織にログインできなくなり、操作もできなくなります。所属とロールは残り、あとで再開できます。"
+      return t("この組織にログインできなくなり、操作もできなくなります。所属とロールは残り、あとで再開できます。")
     case "reactivate":
-      return `${c.item.roleName}のロールで、この組織を再び利用できるようになります。`
+      return locale === "en" ? `The ${roleName} role will allow you to use this organization again.` : `${roleName}のロールで、この組織を再び利用できるようになります。`
     case "remove": {
       const o = impact?.ownership
       const owned = !o ? "" : o.count === null ? `${o.label}：${o.onRemove}` : o.count > 0 ? `${o.label} ${o.count}件：${o.onRemove}` : ""
-      return `アカウントは削除されません。ほかの組織への所属も残ります。この組織のデータを利用できなくなります。${owned}`
+      return t(`アカウントは削除されません。ほかの組織への所属も残ります。この組織のデータを利用できなくなります。${owned}`)
     }
     case "revoke":
-      return "送った招待のリンクは使えなくなります。もう一度招待するには、新しく招待してください。"
+      return t("送った招待のリンクは使えなくなります。もう一度招待するには、新しく招待してください。")
   }
 }
 
@@ -1301,11 +1313,11 @@ function BulkRoleImpact<P extends string, R extends string>({
           <div key={roleId || "unknown"} className="flex flex-col gap-2">
             <p className="font-medium [word-break:auto-phrase]">
               {locale === "en"
-                ? `${t(from?.name ?? "現在のロールを確認できない人")} to ${t(next.name)} (${members.map((id) => t(labelOf(id))).join(", ")})`
+                ? `${from?.name ?? t("現在のロールを確認できない人")} to ${next.name} (${members.map(labelOf).join(", ")})`
                 : `${from?.name ?? "現在のロールを確認できない人"}から${next.name}（${members.map(labelOf).join("、")}）`}
             </p>
             {t(from && from.id !== next.id && <PermissionChanges catalog={catalog} added={added} removed={removed} />)}
-            {t(from && from.id === next.id && <p className="text-muted-foreground">{locale === "en" ? `Already ${t(next.name)}` : `すでに${next.name}です`}</p>)}
+            {t(from && from.id === next.id && <p className="text-muted-foreground">{locale === "en" ? `Already ${next.name}` : `すでに${next.name}です`}</p>)}
           </div>
         )
       }))}
@@ -1379,6 +1391,7 @@ function FilterSelect({
   allLabel,
   multipleLabel,
   options,
+  translateOptions = true,
   onChange,
   testId,
 }: {
@@ -1387,11 +1400,12 @@ function FilterSelect({
   allLabel: string
   multipleLabel: string
   options: { value: string; label: string }[]
+  translateOptions?: boolean
   onChange: (value: string) => void
   testId: string
 }) {
   const t = usePageText()
-  const items = [{ value: "all", label: t(allLabel) }, ...options.map((option) => ({ ...option, label: t(option.label) })), ...(value === "multiple" ? [{ value: "multiple", label: t(multipleLabel) }] : [])]
+  const items = [{ value: "all", label: t(allLabel) }, ...options.map((option) => ({ ...option, label: translateOptions ? t(option.label) : option.label })), ...(value === "multiple" ? [{ value: "multiple", label: translateOptions ? t(multipleLabel) : multipleLabel }] : [])]
   return (
     <Select items={items} value={value} onValueChange={(v) => v !== null && v !== "multiple" && onChange(v as string)}>
       <SelectTrigger aria-label={t(label)} className="w-full sm:w-44" data-testid={testId}>
@@ -1400,7 +1414,7 @@ function FilterSelect({
       <SelectContent>
         {t(items.map((o) => (
           <SelectItem key={o.value} value={o.value} disabled={o.value === "multiple"}>
-            {t(o.label)}
+            {o.label}
           </SelectItem>
         )))}
       </SelectContent>
@@ -1427,6 +1441,7 @@ function MemberDetailSheet({
   formatDay,
   handlers,
   rolesReady,
+  roleName,
   onOpenRole,
   idPrefix,
 }: {
@@ -1453,6 +1468,7 @@ function MemberDetailSheet({
   formatDay: (ms: number) => string
   handlers: RowHandlers
   rolesReady: boolean
+  roleName: string
   onOpenRole?: (roleId: string) => void
   idPrefix: string
 }) {
@@ -1531,7 +1547,7 @@ function MemberDetailSheet({
               <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 text-ui" data-testid={`${idPrefix}-sheet-details`}>
                 <dt className="text-muted-foreground">{t("ロール")}</dt>
                 <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  {t(item.roleName)}
+                  {roleName}
                   {t(onOpenRole && rolesReady && (
                     <button
                       type="button"
@@ -1704,10 +1720,10 @@ function ChangeRoleDialog<P extends string, R extends string>({
                         <RadioGroupItem value={r.id} disabled={disabled} className="mt-3" />
                         <FieldLabel className="flex-col items-start gap-0.5 py-2">
                           <span>
-                            {t(r.name)}
+                            {r.name}
                             {t(r.id === item.roleId && <span className="font-normal text-muted-foreground">{t("（現在のロール）")}</span>)}
                           </span>
-                          <span className="text-caption font-normal text-muted-foreground">{t(disabled && !a.allowed ? a.reason : r.description)}</span>
+                          <span className="text-caption font-normal text-muted-foreground">{disabled && !a.allowed ? t(a.reason) : r.description}</span>
                         </FieldLabel>
                       </FieldItem>
                     )
@@ -1718,7 +1734,7 @@ function ChangeRoleDialog<P extends string, R extends string>({
             {t(changed && next && (
               <section aria-label={t("変更の影響")} className="flex flex-col gap-2" data-testid={`${idPrefix}-role-impact`}>
                 <h3 className="text-ui font-medium">
-                  {locale === "en" ? `Changing from ${t(current?.name ?? item.roleName)} to ${t(next.name)}` : `${current?.name ?? item.roleName}から${next.name}に変わると`}</h3>
+                  {locale === "en" ? `Changing from ${current?.name ?? item.roleName} to ${next.name}` : `${current?.name ?? item.roleName}から${next.name}に変わると`}</h3>
                 <PermissionChanges catalog={catalog} added={added} removed={removed} data-testid={`${idPrefix}-role-changes`} />
               </section>
             ))}
@@ -1923,8 +1939,8 @@ function InviteDialog<P extends string, R extends string>({
                           <FieldItem key={r.id} className="items-start" data-testid={`${idPrefix}-invite-role-${r.id}`}>
                             <RadioGroupItem value={r.id} disabled={!a.allowed} className="mt-3" />
                             <FieldLabel className="flex-col items-start gap-0.5 py-2">
-                              <span>{t(r.name)}</span>
-                              <span className="text-caption font-normal text-muted-foreground">{t(a.allowed ? r.description : a.reason)}</span>
+                              <span>{r.name}</span>
+                              <span className="text-caption font-normal text-muted-foreground">{a.allowed ? r.description : t(a.reason)}</span>
                             </FieldLabel>
                           </FieldItem>
                         )

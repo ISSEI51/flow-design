@@ -28,7 +28,14 @@ export function createAdministrationRoutes(locale: "ja" | "en" = "ja"): Referenc
 
 export const administrationRoutes = createAdministrationRoutes()
 
-const toRoleOption = (r: RoleView): MemberRoleOption<PermissionId, RoleId> => ({ id: r.id, name: r.name, description: r.description, isOwner: r.isOwner, permissions: r.permissions })
+const toRoleOption = (r: RoleView): MemberRoleOption<PermissionId, RoleId> => ({
+  id: r.id,
+  kind: r.kind,
+  name: r.name,
+  description: r.description,
+  isOwner: r.isOwner,
+  permissions: r.permissions,
+})
 
 /** ロールを付与できるか（共通の基盤の規則と同じ。最終の判断は模擬のサービスが行う）。メンバーの変更と、ロールの削除の移行先に使う */
 const assignability =
