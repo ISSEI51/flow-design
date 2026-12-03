@@ -7,6 +7,20 @@ const pages = JSON.parse(await readFile("site/content/pages.json", "utf8"))
 const dist = resolve("site/dist")
 const sitemap = await readFile(resolve(dist, "sitemap.xml"), "utf8")
 const index = JSON.parse(await readFile(resolve(dist, "search-index.json"), "utf8"))
+const galleryPages = pages.filter((page) => page.gallery)
+assert.equal(galleryPages.length, 21, "Flow Business and 20 Pages must have gallery routes")
+const catalogIds = new Set()
+for (const group of ["app", "dashboard", "data-management", "analytics", "workflows", "settings", "authentication", "administration"]) {
+  const catalog = await readFile(resolve("preview/src/reference/pages", group, "catalog.ts"), "utf8")
+  for (const match of catalog.matchAll(/id:\s*["']([^"']+)["']/g)) catalogIds.add(match[1])
+}
+for (const item of galleryPages) {
+  assert.ok(catalogIds.has(item.gallery.previewId), `Missing existing preview: ${item.gallery.previewId}`)
+  assert.ok(item.path.startsWith("gallery/"), `Gallery route outside gallery: ${item.path}`)
+  assert.ok(item.gallery.patternSources.every((source) => source.startsWith("docs/web/patterns/") && source.endsWith(".md")))
+  for (const source of item.gallery.patternSources) await access(source)
+  await access(resolve(dist, "gallery-images", `${item.gallery.previewId}.jpg`))
+}
 assert.equal(new Set(pages.map((page) => page.id)).size, pages.length)
 let checked = 0
 for (const page of pages) {
