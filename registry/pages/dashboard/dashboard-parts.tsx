@@ -148,6 +148,7 @@ function DashboardTrendChart({
   format,
   currentLabel,
   baselineLabel,
+  locale = "ja",
   height = 320,
   testId,
 }: {
@@ -160,6 +161,7 @@ function DashboardTrendChart({
   currentLabel: string
   /** 比較の系列の名前。null の場合は比較の系列を描かない */
   baselineLabel: string | null
+  locale?: "ja" | "en"
   /** 主要なグラフは 320〜480px（Dashboard Layout） */
   height?: number
   testId?: string
@@ -170,7 +172,7 @@ function DashboardTrendChart({
   const firstPartial = points.findIndex((p) => p.inProgress)
   const config = {
     confirmed: { label: currentLabel, color: "var(--chart-1)", indicator: "line" },
-    ...(firstPartial >= 0 ? { partial: { label: "集計の途中", color: "var(--chart-1)", indicator: "dashed" } } : {}),
+    ...(firstPartial >= 0 ? { partial: { label: locale === "en" ? "In progress" : "集計の途中", color: "var(--chart-1)", indicator: "dashed" } } : {}),
     ...(baselineLabel ? { baseline: { label: baselineLabel, color: "var(--border-strong)", indicator: "dashed" } } : {}),
   } satisfies ChartConfig
   // 描画のたびに配列を作り直さない（同じ値で、グラフの線の描き直しの動きを繰り返さない）
@@ -213,13 +215,13 @@ function DashboardTrendChart({
           {firstPartial >= 0 && <Line dataKey="partial" stroke="var(--color-partial)" {...chartStyles.line} strokeDasharray="2 3" dot={{ r: 3, fill: "var(--background)", strokeWidth: 2 }} connectNulls={false} {...chartAnimation} />}
         </ComposedChart>
       </ChartContainer>
-      <ChartDetails>
+      <ChartDetails label={locale === "en" ? "View values as a table" : undefined}>
         <ChartDataTable
           caption={title}
-          data={points.map((p) => ({ period: p.fullLabel, state: p.inProgress ? "集計の途中" : "確定", value: p.value, baseline: p.baseline }))}
+          data={points.map((p) => ({ period: p.fullLabel, state: p.inProgress ? (locale === "en" ? "In progress" : "集計の途中") : (locale === "en" ? "Final" : "確定"), value: p.value, baseline: p.baseline }))}
           columns={[
-            { key: "period", label: "区間" },
-            { key: "state", label: "状態" },
+            { key: "period", label: locale === "en" ? "Period" : "区間" },
+            { key: "state", label: locale === "en" ? "Status" : "状態" },
             { key: "value", label: currentLabel, numeric: true, format: (v) => formatText(v as number, format) },
             ...(baselineLabel ? [{ key: "baseline" as const, label: baselineLabel, numeric: true, format: (v: unknown) => formatText(v as number, format) }] : []),
           ]}
@@ -323,6 +325,7 @@ function DashboardBreakdownList({
   onSelect,
   hintId,
   testId,
+  locale = "ja",
 }: {
   items: readonly DashboardBreakdownItem[]
   format: MetricFormat
@@ -335,6 +338,7 @@ function DashboardBreakdownList({
    */
   hintId?: string
   testId?: string
+  locale?: "ja" | "en"
 }) {
   const top = Math.max(0, ...items.map((i) => i.value ?? 0))
   return (
@@ -348,7 +352,7 @@ function DashboardBreakdownList({
             <span className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 text-ui font-medium [word-break:auto-phrase]">{item.label}</span>
               <span className="shrink-0 text-ui tabular-nums" data-slot="breakdown-value">
-                {item.value === null ? <span className="text-muted-foreground">データなし</span> : formatText(item.value, format)}
+                {item.value === null ? <span className="text-muted-foreground">{locale === "en" ? "No data" : "データなし"}</span> : formatText(item.value, format)}
               </span>
             </span>
             <span aria-hidden="true" className="block h-2 w-full rounded-full bg-muted">
