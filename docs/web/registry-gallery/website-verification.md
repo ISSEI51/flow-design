@@ -51,4 +51,6 @@ The first post-change `site:test` run passed 13 of 14 tests. Its sole failure wa
 
 After the review changes, a new Lighthouse 13.7.0 mobile lab run on English Home at the local built preview reported Performance, Accessibility, and SEO scores of 100, LCP 0.91 s, CLS 0, and TBT 0 ms. This run is in ignored `site/screenshots/lighthouse-home-en-mobile-review-followup.json`; it does not establish production results or INP.
 
+The same Lighthouse setup on English Philosophy reported Performance, Accessibility, and SEO scores of 100, LCP 1.58 s, CLS 0, and TBT 0 ms. Its ignored report is `site/screenshots/lighthouse-philosophy-en-mobile-review-followup.json`.
+
 The English Home still uses a Japanese Flow Business screenshot. The intended replacement is a capture of the real English Strategic Dashboard from `/flow-design/en/gallery/flow-business/` after normal demo sign-in, once the Gallery and Preview owners provide a single integrated commit and verified desktop/mobile state. The current PNGs will not be edited to imitate an English UI. This is an open publication condition for PR #22.
