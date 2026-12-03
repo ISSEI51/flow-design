@@ -65,7 +65,7 @@ async function ready(url, process) {
   throw new Error(`Server did not become ready: ${url}`)
 }
 
-async function browserRun(label, cwd, executable, args, url, check) {
+async function browserRun(label, cwd, executable, args, url, check, checkServerDom) {
   const log = join(record, `${label}-server.log`)
   const stream = createWriteStream(log)
   const child = spawn(executable, args, { cwd, env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", "pipe", "pipe"] })
@@ -74,6 +74,17 @@ async function browserRun(label, cwd, executable, args, url, check) {
   try {
     await ready(url, child)
     browser = await chromium.launch()
+    if (checkServerDom) {
+      const noJsContext = await browser.newContext({ javaScriptEnabled: false })
+      try {
+        const noJsPage = await noJsContext.newPage()
+        await noJsPage.goto(url)
+        await checkServerDom(noJsPage)
+        console.log(`${label}: server DOM without JavaScript pass`)
+      } finally {
+        await noJsContext.close()
+      }
+    }
     const page = await browser.newPage()
     const errors = []
     page.on("pageerror", (error) => errors.push(error.message))
@@ -185,6 +196,12 @@ try {
     await page.getByTestId("sign-in-password").fill("candidate-password")
     await page.getByTestId("sign-in-submit").click()
     await expect(page.getByTestId("sign-in-error")).toContainText("入力した内容を確かめて、もう一度お試しください。")
+  }, async (page) => {
+    const button = page.getByRole("button", { name: "Count 0" })
+    await expect(button).toBeVisible()
+    await expect(button).toHaveAttribute("data-slot", "button")
+    await expect(page.locator('[data-slot="page-header-title"]')).toHaveText("Registry client components")
+    await expect(page.locator('[data-slot="chart"][aria-label="Monthly totals"]')).toHaveCount(1)
   })
   const versions = {
     node: process.version,
