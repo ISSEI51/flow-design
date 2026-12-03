@@ -1,0 +1,66 @@
+import { createServer } from "vite"
+import react from "@vitejs/plugin-react"
+import React from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { resolve } from "node:path"
+
+const vite = await createServer({
+  configFile: false,
+  root: process.cwd(),
+  plugins: [react()],
+  resolve: { alias: { "@": resolve("registry") } },
+  server: { middlewareMode: true, hmr: false },
+})
+try {
+  const pagination = await vite.ssrLoadModule("/registry/components/ui/pagination.tsx")
+  const dataTable = await vite.ssrLoadModule("/registry/components/ui/data-table.tsx")
+  const fileUpload = await vite.ssrLoadModule("/registry/components/ui/file-upload.tsx")
+  const render = (component, props) => renderToStaticMarkup(React.createElement(component, props))
+  const defaultPage = render(pagination.PaginationControls, { page: 2, pageSize: 25, totalCount: 61, onPageChange() {}, onPageSizeChange() {} })
+  const englishPage = render(pagination.PaginationControls, { page: 2, pageSize: 25, totalCount: 61, onPageChange() {}, onPageSizeChange() {}, labels: { pageSize: "Items per page", previous: "Previous", next: "Next", first: "First page", last: "Last page", page: (n) => `Page ${n}`, compactPage: (n, total) => `Page ${n} of ${total}`, range: (from, to, total) => ({ text: `${from}–${to} of ${total}`, label: `Items ${from} to ${to} of ${total}` }) } })
+  const defaultSelection = render(dataTable.DataTableSelectionBar, { selectedCount: 12, hiddenCount: 3, onClearSelection() {} })
+  const englishSelection = render(dataTable.DataTableSelectionBar, { selectedCount: 12, hiddenCount: 3, onClearSelection() {}, labels: { region: "Selected row actions", selectedCount: (n) => `${n} selected`, hiddenCount: (n) => `(${n} hidden)`, clearSelection: "Clear selection" } })
+  const defaultFilters = render(dataTable.DataTableAppliedFilters, { filters: [{ id: "region", label: "地域", value: "東日本", onRemove() {} }], onClearAll() {} })
+  const englishFilters = render(dataTable.DataTableAppliedFilters, { filters: [{ id: "region", label: "Region", value: "East", onRemove() {} }], onClearAll() {}, labels: { group: "Active filters", remove: (label, value) => `Remove ${label}: ${value}`, clearAll: "Clear all" } })
+  const defaultCursor = render(pagination.CursorPagination, { hasPrevious: true, hasNext: true, onPrevious() {}, onNext() {}, shownCount: 37 })
+  const englishCursor = render(pagination.CursorPagination, { hasPrevious: true, hasNext: true, onPrevious() {}, onNext() {}, shownCount: 37, labels: { shownCount: (n) => `Showing ${n} items`, previous: "Previous", next: "Next" } })
+  const defaultFile = render(fileUpload.FileUploadItem, { name: "report.csv", status: "processing", progress: 37 })
+  const englishFile = render(fileUpload.FileUploadItem, { name: "report.csv", status: "processing", progress: 37, statusLabel: "Processing", labels: { progress: (name, status) => `${name} ${status} progress` } })
+  const file = new File(["abc"], "report.csv", { type: "text/csv" })
+  const messages = {
+    duplicate: fileUpload.validateFiles([file], { existingFiles: [file] }).rejected[0]?.errors[0],
+    type: fileUpload.validateFiles([file], { accept: ".txt" }).rejected[0]?.errors[0],
+    size: fileUpload.validateFiles([file], { maxSize: 1 }).rejected[0]?.errors[0],
+    count: fileUpload.validateFiles([file], { maxFiles: 1, currentCount: 1 }).rejected[0]?.errors[0],
+  }
+  const validationLabels = {
+    duplicate: () => "Already selected",
+    type: (_file, extensions) => `Choose ${extensions.join(", ")}`,
+    size: (file, maxSize) => `${file.size} exceeds ${maxSize}`,
+    count: (maxFiles) => `Limit ${maxFiles}`,
+  }
+  const englishMessages = {
+    duplicate: fileUpload.validateFiles([file], { existingFiles: [file], validationLabels }).rejected[0]?.errors[0],
+    type: fileUpload.validateFiles([file], { accept: ".txt", validationLabels }).rejected[0]?.errors[0],
+    size: fileUpload.validateFiles([file], { maxSize: 1, validationLabels }).rejected[0]?.errors[0],
+    count: fileUpload.validateFiles([file], { maxFiles: 1, currentCount: 1, validationLabels }).rejected[0]?.errors[0],
+  }
+  const checks = {
+    defaultPage: defaultPage.includes("表示件数") && defaultPage.includes("61件中 26〜50件目"),
+    englishPage: englishPage.includes("Items per page") && englishPage.includes("Items 26 to 50 of 61") && englishPage.includes("Page 2"),
+    defaultSelection: defaultSelection.includes("12件を選択中") && defaultSelection.includes("表示していない 3件を含む"),
+    englishSelection: englishSelection.includes("12 selected") && englishSelection.includes("(3 hidden)"),
+    defaultFilters: defaultFilters.includes("適用中の条件") && defaultFilters.includes("すべて解除"),
+    englishFilters: englishFilters.includes("Active filters") && englishFilters.includes("Remove Region: East") && englishFilters.includes("Clear all"),
+    defaultCursor: defaultCursor.includes("37件を表示中") && defaultCursor.includes("前へ"),
+    englishCursor: englishCursor.includes("Showing 37 items") && englishCursor.includes("Previous") && englishCursor.includes("Next"),
+    defaultFile: defaultFile.includes("report.csvの処理の進捗") && defaultFile.includes("37"),
+    englishFile: englishFile.includes("report.csv processing progress") && englishFile.includes("37"),
+    validationDefault: Object.values(messages).every((entry) => entry?.message.match(/[ぁ-んァ-ン一-龯]/)) && Object.entries(messages).every(([code, entry]) => entry?.code === code),
+    validationEnglish: JSON.stringify(Object.values(englishMessages).map((entry) => entry?.message)) === JSON.stringify(["Already selected", "Choose .txt", "3 exceeds 1", "Limit 1"]) && Object.entries(englishMessages).every(([code, entry]) => entry?.code === code),
+  }
+  console.log(checks)
+  if (Object.values(checks).some((value) => !value)) process.exitCode = 1
+} finally {
+  await vite.close()
+}
