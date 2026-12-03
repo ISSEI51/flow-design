@@ -1,6 +1,8 @@
 "use client"
 
 import * as React from "react"
+import { usePageLocale, usePageText } from "./locale"
+import { PageLocaleProvider } from "./locale"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -118,6 +120,8 @@ export type RegistrationInitialCustomer =
   | { status: "error"; onRetry: () => void }
 
 export type MultiStepRegistrationProps = {
+  /** Display language; omitted for existing Japanese integrations. */
+  locale?: "ja" | "en"
   /** ページの見出し */
   title?: string
   /** 権限がない場合の見出し */
@@ -163,10 +167,20 @@ const stepFields: Record<StepId, FieldName[]> = {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
-const formatDay = (value: string) => value.replaceAll("-", "/")
+const formatDay = (value: string, locale: "ja" | "en" = "ja") => {
+  const [year, month, day] = value.split("-")
+  return locale === "en" ? `${month}/${day}/${year}` : value.replaceAll("-", "/")
+}
 const seatsOf = (text: string) => (text.trim() === "" ? 0 : Number(text.trim()))
 
-function MultiStepRegistration({ title = "契約の登録", forbiddenTitle = "契約を登録する権限がありません", access, initialCustomer, idPrefix = "registration", ...rest }: MultiStepRegistrationProps) {
+function MultiStepRegistration(props: MultiStepRegistrationProps) {
+  return <PageLocaleProvider locale={props.locale}><MultiStepRegistrationBody {...props} /></PageLocaleProvider>
+}
+
+function MultiStepRegistrationBody({ title = "契約の登録", forbiddenTitle = "契約を登録する権限がありません", access, initialCustomer, idPrefix = "registration", ...rest }: MultiStepRegistrationProps) {
+  const t = usePageText()
+  title = t(title)
+  forbiddenTitle = t(forbiddenTitle)
   const granted = access.status === "granted"
   // 入力のフォームは、最初の顧客が決まった後に 1 回だけ作る。その後に initialCustomer が変わっても（製品が取得し直した）、作り直さない。
   // 認可の確認と権限の喪失の間は隠すだけにし、入力を捨てない（同じ利用者のまま権限が戻った場合に、入力を続けられる。
@@ -185,25 +199,25 @@ function MultiStepRegistration({ title = "契約の登録", forbiddenTitle = "�
           {granted && customerName && <PageHeaderDescription data-testid={`${idPrefix}-customer-name`}>{customerName}</PageHeaderDescription>}
         </PageHeaderContent>
       </PageHeader>
-      {access.status === "checking" && <LoadingForm label="権限を確認しています" />}
-      {access.status === "error" && <DataRegionError title="権限を確認できませんでした" onRetry={access.onRetry} data-testid={`${idPrefix}-access-error`} />}
+      {access.status === "checking" && <LoadingForm label={t("権限を確認しています")} />}
+      {access.status === "error" && <DataRegionError retryLabel={t("再試行")} title={t("権限を確認できませんでした")} onRetry={access.onRetry} data-testid={`${idPrefix}-access-error`} />}
       {access.status === "forbidden" && (
         <AccessState
           kind="forbidden"
           headingLevel={2}
           title={forbiddenTitle}
-          description="必要な場合は、組織の管理者に権限を依頼してください。"
+          description={t("必要な場合は、組織の管理者に権限を依頼してください。")}
           actions={
             <Button variant="secondary" onClick={rest.onCancel}>
-              戻る
+              {t("戻る")}
             </Button>
           }
           data-testid={`${idPrefix}-forbidden`}
         />
       )}
-      {granted && !start && initialCustomer.status === "loading" && <LoadingForm label="顧客を読み込んでいます" />}
+      {granted && !start && initialCustomer.status === "loading" && <LoadingForm label={t("顧客を読み込んでいます")} />}
       {granted && !start && initialCustomer.status === "error" && (
-        <DataRegionError title="顧客を読み込めませんでした" onRetry={initialCustomer.onRetry} data-testid={`${idPrefix}-customer-error`} />
+        <DataRegionError retryLabel={t("再試行")} title={t("顧客を読み込めませんでした")} onRetry={initialCustomer.onRetry} data-testid={`${idPrefix}-customer-error`} />
       )}
       {start && (
         <div hidden={!granted} className={granted ? undefined : "hidden"}>
@@ -212,7 +226,7 @@ function MultiStepRegistration({ title = "契約の登録", forbiddenTitle = "�
             idPrefix={idPrefix}
             initialCustomer={start.customer}
             initialMissing={start.missing}
-            restriction={granted ? access.restriction : "権限を確認できていないため、登録できません"}
+            restriction={granted ? access.restriction : t("権限を確認できていないため、登録できません")}
             onRetryAccess={granted ? access.onRetry : undefined}
             title={title}
             onCustomerName={setCustomerName}
@@ -269,41 +283,43 @@ function RegistrationForm({
   onCancel,
   onCustomerName,
 }: FormProps) {
+  const t = usePageText()
+  const locale = usePageLocale()
   const fields = React.useMemo<FormFields<ContractRegistrationValues>>(
     () => ({
-      customer: { label: "顧客", required: true, requiredMessage: "顧客を選んでください" },
+      customer: { label: t("顧客"), required: true, requiredMessage: t("顧客を選んでください") },
       planId: {
-        label: "プラン",
+        label: t("プラン"),
         required: true,
-        requiredMessage: "プランを選んでください",
-        validate: (v) => (plans.some((p) => p.id === v) ? null : "選んでいたプランは提供していません。別のプランを選んでください"),
+        requiredMessage: t("プランを選んでください"),
+        validate: (v) => (plans.some((p) => p.id === v) ? null : t("選んでいたプランは提供していません。別のプランを選んでください")),
       },
       extraSeats: {
-        label: "追加の席数",
+        label: t("追加の席数"),
         validate: (v, all) => {
           const text = v.trim()
-          if (text !== "" && !/^\d{1,6}$/.test(text)) return "追加の席数は 0 以上の整数で入力してください"
+          if (text !== "" && !/^\d{1,6}$/.test(text)) return t("追加の席数は 0 以上の整数で入力してください")
           const plan = plans.find((p) => p.id === all.planId)
           // 上限はプランで決まる。プランを変えると、席数が同じでも確かめ直す（値は消さない）
-          if (plan && seatsOf(text) > plan.maxExtraSeats) return `${plan.name}の追加の席数は ${plan.maxExtraSeats} 席までです。プランか席数を変えてください`
+          if (plan && seatsOf(text) > plan.maxExtraSeats) return t(`${plan.name}の追加の席数は ${plan.maxExtraSeats} 席までです。プランか席数を変えてください`)
           return null
         },
       },
       termId: {
-        label: "契約期間",
+        label: t("契約期間"),
         required: true,
-        requiredMessage: "契約期間を選んでください",
-        validate: (v) => (terms.some((t) => t.id === v) ? null : "契約期間を選び直してください"),
+        requiredMessage: t("契約期間を選んでください"),
+        validate: (v) => (terms.some((t) => t.id === v) ? null : t("契約期間を選び直してください")),
       },
       startDate: {
-        label: "開始日",
+        label: t("開始日"),
         required: true,
-        requiredMessage: "開始日を入力してください",
+        requiredMessage: t("開始日を入力してください"),
         validate: (v) =>
           !DATE.test(v)
-            ? "日付の形式が正しくありません"
+            ? t("日付の形式が正しくありません")
             : v < startDateRange.min || v > startDateRange.max
-              ? `開始日は ${formatDay(startDateRange.min)} から ${formatDay(startDateRange.max)} までの日付を入力してください`
+              ? locale === "en" ? `Enter a start date from ${formatDay(startDateRange.min, locale)} through ${formatDay(startDateRange.max, locale)}.` : t(`開始日は ${formatDay(startDateRange.min)} から ${formatDay(startDateRange.max)} までの日付を入力してください`)
               : null,
       },
     }),
@@ -314,7 +330,7 @@ function RegistrationForm({
   const blocked = new Set(form.blockers.map((b) => b.name))
   const isComplete = (id: StepId) => !stepFields[id].some((f) => blocked.has(f))
   // 顧客の詳細から開いた場合は、顧客の手順を完了として、契約の内容から始める（顧客は戻って変えられる）
-  const flow = useStepFlow<StepId>({ steps, isComplete, initial: initialCustomer ? { current: "terms", reached: ["customer", "terms"], completed: ["customer"] } : undefined })
+  const flow = useStepFlow<StepId>({ steps: steps.map((step) => ({ ...step, label: t(step.label) })), isComplete, initial: initialCustomer ? { current: "terms", reached: ["customer", "terms"], completed: ["customer"] } : undefined })
   const current = flow.current ?? "customer"
   const id = (name: FieldName) => `${idPrefix}-${name}`
   const noticeId = `${idPrefix}-notice`
@@ -423,14 +439,14 @@ function RegistrationForm({
         setRegistered({ contractId: result.contractId, customer: sent?.customer ?? form.values.customer!, changed, sent: sent ?? undefined })
       } else if (result.state === "not-registered") {
         form.resolveUnknown({ saved: false })
-        setCheckMessage({ tone: "status", text: "登録されていませんでした。内容を確かめて、もう一度登録できます。" })
+        setCheckMessage({ tone: "status", text: t("登録されていませんでした。内容を確かめて、もう一度登録できます。") })
       } else {
         form.resolveUnknown({ saved: false })
-        setCheckMessage({ tone: "alert", text: `登録されていませんでした。${result.message}` })
+        setCheckMessage({ tone: "alert", text: t(`登録されていませんでした。${result.message}`) })
       }
     } catch {
       // 照会の結果も受け取れなかった：結果は不明のまま。送り直さない
-      setCheckMessage({ tone: "alert", text: "確認できませんでした。時間をおいて、もう一度確認してください。" })
+      setCheckMessage({ tone: "alert", text: t("確認できませんでした。時間をおいて、もう一度確認してください。") })
     } finally {
       setChecking(false)
     }
@@ -466,20 +482,20 @@ function RegistrationForm({
     return (
       <div className="flex min-w-0 flex-col gap-6" data-step="registered" data-testid={`${idPrefix}-registered-changed`}>
         <h2 ref={registeredHeading} tabIndex={-1} className="text-section outline-none">
-          契約は登録されていました
+          {t("契約は登録されていました")}
         </h2>
-        <p className="text-body [word-break:auto-phrase]">登録されたのは、送信した時点の次の内容です。送信の後に変えた内容は、登録されていません。</p>
+        <p className="text-body [word-break:auto-phrase]">{t("登録されたのは、送信した時点の次の内容です。送信の後に変えた内容は、登録されていません。")}</p>
         <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[10rem_minmax(0,1fr)]">
-          <ReviewItem label="会社名">{sent.customer?.name ?? "—"}</ReviewItem>
-          <ReviewItem label="プラン">{sentPlan?.name ?? "—"}</ReviewItem>
-          <ReviewItem label="追加の席数">{seatsOf(sent.extraSeats)} 席</ReviewItem>
-          <ReviewItem label="契約期間">{terms.find((t) => t.id === sent.termId)?.label ?? "—"}</ReviewItem>
-          <ReviewItem label="開始日">{sent.startDate ? formatDay(sent.startDate) : "—"}</ReviewItem>
-          <ReviewItem label="月額">{sentFee === null ? "—" : formatFee(sentFee)}</ReviewItem>
+          <ReviewItem label={t("会社名")}>{sent.customer?.name ?? "—"}</ReviewItem>
+          <ReviewItem label={t("プラン")}>{sentPlan?.name ?? "—"}</ReviewItem>
+          <ReviewItem label={t("追加の席数")}>{seatsOf(sent.extraSeats)} {t("席")}</ReviewItem>
+          <ReviewItem label={t("契約期間")}>{terms.find((t) => t.id === sent.termId)?.label ?? "—"}</ReviewItem>
+          <ReviewItem label={t("開始日")}>{sent.startDate ? formatDay(sent.startDate, locale) : "—"}</ReviewItem>
+          <ReviewItem label={t("月額")}>{sentFee === null ? "—" : formatFee(sentFee)}</ReviewItem>
         </dl>
         <div>
           <Button onClick={() => onRegistered(registered)} data-testid={`${idPrefix}-open-registered`}>
-            登録した契約を見る
+            {t("登録した契約を見る")}
           </Button>
         </div>
       </div>
@@ -489,12 +505,13 @@ function RegistrationForm({
   return (
     <div className="flex min-w-0 flex-col gap-8" data-step={current} data-status={form.status}>
       <Stepper
+        {...(locale === "en" ? { labels: { status: { complete: "(Complete)", current: "(Current step)", "needs-review": "(Needs review)", upcoming: "(Not complete)" }, future: "More steps may follow", position: (position: number, total: number | null) => total === null ? `Step ${position}` : `Step ${position} of ${total}`, current: "Current step", currentNamed: (label: string) => `Current step: ${label}`, allSteps: "All steps" } } : {})}
         items={flow.items}
         total={flow.total}
         // 登録の処理中と、登録の後は、手順を移らない
         onSelect={busy ? undefined : (sid) => flow.goTo(sid)}
         currentLabel="hidden"
-        aria-label="契約の登録の手順"
+        aria-label={t("契約の登録の手順")}
         data-testid={`${idPrefix}-stepper`}
       />
       <form
@@ -507,15 +524,15 @@ function RegistrationForm({
         onKeyDown={(e) => submitOnEnter(e, () => !busy && advance())}
       >
         <h2 ref={flow.headingRef} id={`${idPrefix}-heading`} tabIndex={-1} className="text-section outline-none" data-testid={`${idPrefix}-heading`}>
-          {steps.find((s) => s.id === current)?.label}
+          {steps.find((s) => s.id === current) && t(steps.find((s) => s.id === current)!.label)}
         </h2>
 
         {current === "customer" && (
           <FieldGroup>
             {initialMissing && !form.values.customer && (
               <Alert variant="warning" data-testid={`${idPrefix}-initial-missing`}>
-                <AlertTitle>指定された顧客が見つかりません</AlertTitle>
-                <AlertDescription>削除されたか、表示する権限がない可能性があります。登録する顧客を選んでください。</AlertDescription>
+                <AlertTitle>{t("指定された顧客が見つかりません")}</AlertTitle>
+                <AlertDescription>{t("削除されたか、表示する権限がない可能性があります。登録する顧客を選んでください。")}</AlertDescription>
               </Alert>
             )}
             <CustomerField
@@ -540,7 +557,7 @@ function RegistrationForm({
           <FieldGroup>
             <Field invalid={!!form.error("planId")}>
               <FieldSet render={<RadioGroup value={form.values.planId} onValueChange={(v) => form.setValue("planId", v as string, { commit: true })} />}>
-                <FieldLegend variant="label">プラン</FieldLegend>
+                <FieldLegend variant="label">{t("プラン")}</FieldLegend>
                 <div className="flex flex-col gap-1" id={id("planId")}>
                   {plans.map((p) => {
                     const base = quote(p.id, 0)
@@ -549,7 +566,7 @@ function RegistrationForm({
                         <RadioGroupItem value={p.id} data-testid={`${id("planId")}-${p.id}`} />
                         <FieldLabel className="flex flex-wrap items-center gap-x-3">
                           <span>{p.name}</span>
-                          {base !== null && <span className="text-ui font-normal text-muted-foreground tabular-nums">月額 {formatFee(base)}から</span>}
+                          {base !== null && <span className="text-ui font-normal text-muted-foreground tabular-nums">{t("月額")} {formatFee(base)}{t("から")}</span>}
                         </FieldLabel>
                       </FieldItem>
                     )
@@ -560,7 +577,7 @@ function RegistrationForm({
             </Field>
             <Field invalid={!!seatsError}>
               <FieldLabel htmlFor={id("extraSeats")}>
-                追加の席数 <FieldOptionalMark />
+                {t("追加の席数")} <FieldOptionalMark />
               </FieldLabel>
               <div className="flex items-center gap-2">
                 <Input
@@ -571,13 +588,13 @@ function RegistrationForm({
                     form.reveal(["extraSeats"])
                   }}
                   id={id("extraSeats")} inputMode="numeric" autoComplete="off" className="max-w-32" data-testid={id("extraSeats")} />
-                <span className="text-body text-muted-foreground">席</span>
+                <span className="text-body text-muted-foreground">{t("席")}</span>
               </div>
-              {seatsError ? err("extraSeats") : plan && <FieldDescription>{plan.name}は {plan.maxExtraSeats} 席まで追加できます</FieldDescription>}
+              {seatsError ? err("extraSeats") : plan && <FieldDescription>{plan.name}{t("は")} {plan.maxExtraSeats} {t("席まで追加できます")}</FieldDescription>}
             </Field>
             <Field invalid={!!form.error("termId")}>
               <FieldSet render={<RadioGroup value={form.values.termId} onValueChange={(v) => form.setValue("termId", v as string, { commit: true })} />}>
-                <FieldLegend variant="label">契約期間</FieldLegend>
+                <FieldLegend variant="label">{t("契約期間")}</FieldLegend>
                 <div className="flex flex-wrap gap-x-6 gap-y-1" id={id("termId")}>
                   {terms.map((t) => (
                     <FieldItem key={t.id}>
@@ -590,7 +607,7 @@ function RegistrationForm({
               {err("termId")}
             </Field>
             <Field invalid={!!form.error("startDate")}>
-              <FieldLabel htmlFor={id("startDate")}>開始日</FieldLabel>
+              <FieldLabel htmlFor={id("startDate")}>{t("開始日")}</FieldLabel>
               <Input
                 id={id("startDate")}
                 type="date"
@@ -606,7 +623,7 @@ function RegistrationForm({
               {err("startDate")}
             </Field>
             <dl className="flex items-baseline gap-3" data-testid={`${idPrefix}-fee`}>
-              <dt className="text-ui text-muted-foreground">月額</dt>
+              <dt className="text-ui text-muted-foreground">{t("月額")}</dt>
               <dd className="text-heading tabular-nums">{fee === null ? "—" : formatFee(fee)}</dd>
             </dl>
           </FieldGroup>
@@ -614,18 +631,18 @@ function RegistrationForm({
 
         {current === "review" && (
           <div className="flex flex-col gap-8" data-testid={`${idPrefix}-review`}>
-            <ReviewSection title="顧客" idPrefix={idPrefix} step="customer" disabled={busy} onChange={(s) => flow.goTo(s)}>
-              <ReviewItem label="会社名">
+            <ReviewSection title={t("顧客")} idPrefix={idPrefix} step="customer" disabled={busy} onChange={(s) => flow.goTo(s)}>
+              <ReviewItem label={t("会社名")}>
                 {form.values.customer?.name ?? "—"}
                 {form.values.customer?.detail && <span className="block text-muted-foreground">{form.values.customer.detail}</span>}
               </ReviewItem>
             </ReviewSection>
-            <ReviewSection title="契約の内容" idPrefix={idPrefix} step="terms" disabled={busy} onChange={(s) => flow.goTo(s)}>
-              <ReviewItem label="プラン">{plan?.name ?? "—"}</ReviewItem>
-              <ReviewItem label="追加の席数">{seatsOf(form.values.extraSeats)} 席</ReviewItem>
-              <ReviewItem label="契約期間">{term?.label ?? "—"}</ReviewItem>
-              <ReviewItem label="開始日">{form.values.startDate ? formatDay(form.values.startDate) : "—"}</ReviewItem>
-              <ReviewItem label="月額">{fee === null ? "—" : formatFee(fee)}</ReviewItem>
+            <ReviewSection title={t("契約の内容")} idPrefix={idPrefix} step="terms" disabled={busy} onChange={(s) => flow.goTo(s)}>
+              <ReviewItem label={t("プラン")}>{plan?.name ?? "—"}</ReviewItem>
+              <ReviewItem label={t("追加の席数")}>{seatsOf(form.values.extraSeats)} {t("席")}</ReviewItem>
+              <ReviewItem label={t("契約期間")}>{term?.label ?? "—"}</ReviewItem>
+              <ReviewItem label={t("開始日")}>{form.values.startDate ? formatDay(form.values.startDate, locale) : "—"}</ReviewItem>
+              <ReviewItem label={t("月額")}>{fee === null ? "—" : formatFee(fee)}</ReviewItem>
             </ReviewSection>
           </div>
         )}
@@ -633,18 +650,18 @@ function RegistrationForm({
         {unknown ? (
           // 結果が不明：失敗としてではなく、確かめる操作のある注意として示す。確かめるまで、送り直さない
           <Alert variant="warning" role="alert" data-testid={`${idPrefix}-unknown`}>
-            <AlertTitle className="[word-break:auto-phrase]">登録されたかを確認できていません</AlertTitle>
-            <AlertDescription className="[word-break:auto-phrase]">応答を受け取れませんでした。登録されている場合があります。「登録されたかを確認」で確かめてください。</AlertDescription>
+            <AlertTitle className="[word-break:auto-phrase]">{t("登録されたかを確認できていません")}</AlertTitle>
+            <AlertDescription className="[word-break:auto-phrase]">{t("応答を受け取れませんでした。登録されている場合があります。「登録されたかを確認」で確かめてください。")}</AlertDescription>
             <AlertAction>
               <Button size="sm" variant="secondary" onClick={() => void checkUnknown()} loading={checking} data-testid={`${idPrefix}-check`}>
-                登録されたかを確認
+                {t("登録されたかを確認")}
               </Button>
             </AlertAction>
           </Alert>
         ) : (
           form.formError && (
             <Alert variant="destructive" role="alert" data-testid={`${idPrefix}-error`}>
-              <AlertTitle>登録できませんでした</AlertTitle>
+              <AlertTitle>{t("登録できませんでした")}</AlertTitle>
               <AlertDescription className="[word-break:auto-phrase]">{form.formError}</AlertDescription>
             </Alert>
           )
@@ -662,7 +679,7 @@ function RegistrationForm({
           )}
           {registered && !registered.changed && (
             <p role="status" data-testid={`${idPrefix}-registered`}>
-              契約を登録しました
+              {t("契約を登録しました")}
             </p>
           )}
         </div>
@@ -683,7 +700,7 @@ function RegistrationForm({
               }}
               data-testid={`${idPrefix}-retry-access`}
             >
-              権限を確かめ直す
+              {t("権限を確かめ直す")}
             </Button>
           </div>
         )}
@@ -691,23 +708,24 @@ function RegistrationForm({
           notice={
             <div id={noticeId} className="flex flex-col gap-1" data-testid={noticeId}>
               <SaveBlockerNotice
+                {...(locale === "en" ? { locale } : {})}
                 blockers={stepBlockers}
                 reason={form.submitting ? "submitting" : form.composing ? "composing" : undefined}
-                goal={current === "review" ? "登録できます" : "次へ進めます"}
+                goal={current === "review" ? t("登録できます") : t("次へ進めます")}
                 onFocusField={(name) => focusFormControl(id(name))}
                 hidden={(unknown || !!restriction) && current === "review"}
               />
-              {unknown && current === "review" && <p className="text-ui text-muted-foreground">登録されたかを確認するまで、もう一度は登録できません</p>}
+              {unknown && current === "review" && <p className="text-ui text-muted-foreground">{t("登録されたかを確認するまで、もう一度は登録できません")}</p>}
               {current === "review" && restriction && <p className="text-ui text-muted-foreground">{restriction}</p>}
             </div>
           }
         >
           <Button type="button" variant="ghost" onClick={onCancel} disabled={form.submitting} data-testid={`${idPrefix}-cancel`}>
-            キャンセル
+            {t("キャンセル")}
           </Button>
           {!flow.isFirst && (
             <Button type="button" variant="secondary" disabled={busy} onClick={() => flow.back()} data-testid={`${idPrefix}-back`}>
-              戻る
+              {t("戻る")}
             </Button>
           )}
           {current === "review" ? (
@@ -720,11 +738,11 @@ function RegistrationForm({
               aria-describedby={noticeId}
               data-testid={`${idPrefix}-submit`}
             >
-              契約を登録する
+              {t("契約を登録する")}
             </Button>
           ) : (
             <Button type="submit" disabled={!flow.canNext} focusableWhenDisabled aria-describedby={noticeId} data-testid={`${idPrefix}-next`}>
-              次へ
+              {t("次へ")}
             </Button>
           )}
         </FormActions>
@@ -753,12 +771,13 @@ function CustomerField({
   onChange: (customer: RegistrationCustomer | null) => void
   error: React.ReactNode
 }) {
+  const t = usePageText()
   const search = useComboboxSearch<CustomerItem>({ search: async (query, signal) => (await searchCustomers(query, signal)).map(toItem) })
   const selected = value ? toItem(value) : null
   const items = selected && !search.items.some((i) => i.value === selected.value) ? [selected, ...search.items] : search.items
   return (
     <Field invalid={invalid}>
-      <FieldLabel htmlFor={id}>顧客</FieldLabel>
+      <FieldLabel htmlFor={id}>{t("顧客")}</FieldLabel>
       <Combobox<CustomerItem>
         items={items}
         filter={null}
@@ -769,12 +788,12 @@ function CustomerField({
         isItemEqualToValue={(a, b) => a.value === b.value}
       >
         <ComboboxTrigger id={id} data-testid={id}>
-          <ComboboxValue placeholder="選択してください" />
+          <ComboboxValue placeholder={t("選択してください")} />
         </ComboboxTrigger>
         <ComboboxContent aria-busy={search.status === "loading" || undefined} data-testid={`${id}-content`}>
-          <ComboboxInput placeholder="会社名で検索" aria-label="顧客を検索" />
-          <ComboboxStatus status={search.status} idleMessage="会社名を入力すると候補を表示します" onRetry={search.retry} />
-          {search.status === "success" && <ComboboxEmpty>「{search.query}」に一致する顧客がありません</ComboboxEmpty>}
+          <ComboboxInput placeholder={t("会社名で検索")} aria-label={t("顧客を検索")} />
+          <ComboboxStatus status={search.status} idleMessage={t("会社名を入力すると候補を表示します")} onRetry={search.retry} />
+          {search.status === "success" && <ComboboxEmpty>「{search.query}{t("」に一致する顧客がありません")}</ComboboxEmpty>}
           <ComboboxList>
             {(item: CustomerItem) => (
               <ComboboxItem key={item.value} value={item}>
@@ -806,6 +825,7 @@ function ReviewSection({
   onChange: (step: StepId) => void
   children: React.ReactNode
 }) {
+  const t = usePageText()
   const headingId = `${idPrefix}-review-${step}`
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
@@ -813,8 +833,8 @@ function ReviewSection({
         <h3 id={headingId} className="text-heading">
           {title}
         </h3>
-        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(step)} aria-label={`${title}を変更`} data-testid={`${idPrefix}-change-${step}`}>
-          変更
+        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(step)} aria-label={t(`${title}を変更`)} data-testid={`${idPrefix}-change-${step}`}>
+          {t("変更")}
         </Button>
       </div>
       <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[10rem_minmax(0,1fr)]">{children}</dl>
