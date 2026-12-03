@@ -97,6 +97,9 @@ test("English detailed guidance covers each source and its actual sections", asy
   const textareaRow = guidance["docs/web/components/textarea.md"].find((section) => section.title === "Design guidelines")?.rows?.[0]
   expect(textareaRow?.avoid).toContain("one line tall")
   expect(textareaRow?.instead).toContain("Set rows")
+  expect(guidance["docs/web/components/field.md"].find((section) => section.title === "Variants and anatomy")?.text).toContain("FieldDescription provides supporting text")
+  expect(guidance["docs/web/components/dialog.md"].find((section) => section.title === "Behavior and accessibility")?.text).toContain("onDiscardRequest")
+  expect(guidance["docs/web/patterns/authentication.md"].find((section) => section.title === "Variations and decisions")?.text).toContain("not authenticated until that additional check succeeds")
   expect(guidance["docs/web/components/button.md"].find((section) => section.title === "Behavior and accessibility")?.text).toContain("loading prevents another activation")
   const buttonExample = guidance["docs/web/components/button.md"].find((section) => section.title === "Behavior and accessibility")?.example
   expect(buttonExample).toContain('import { Button, buttonVariants } from "@/components/ui/button"')
