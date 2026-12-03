@@ -6,7 +6,6 @@ import { AppShell, AppShellBody, AppShellHeader, AppShellMain, MinimalShell } fr
 
 import {
   structureHref,
-  structureLabels,
   structureNav,
   structureSettingsItem,
   structureUser,
@@ -21,6 +20,9 @@ import {
   PlaceholderScreen,
   SettingsScreen,
 } from "./structure-screens"
+import { usePatternCopy } from "./locale"
+import { usePreviewLocale } from "../../preview-locale"
+import { localizedStructureLabels } from "./structure-copy"
 
 // App Structure の 5 つの Pattern を組み合わせた、業務アプリケーション（営業管理）の検証用の画面。
 // 正式な Pages の実装ではない。
@@ -34,8 +36,15 @@ import {
 const STORAGE_KEY = "flow-design-preview:structure-sidebar-open"
 
 function readRoute() {
-  const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "")
-  return { page: params.get("page") ?? "home", id: params.get("id"), long: params.get("long") === "1" }
+  const embedded = window.location.pathname === "/flow-design/preview-embed/"
+  const hashRoute = window.location.hash.startsWith("#/structure-app")
+  const params = new URLSearchParams(hashRoute ? window.location.hash.split("?")[1] ?? "" : embedded ? window.location.search : window.location.hash.split("?")[1] ?? "")
+  const initialPage = params.get("page")
+  return {
+    page: embedded && !hashRoute ? initialPage === "customers" || initialPage === "login" ? initialPage : "home" : initialPage ?? "home",
+    id: embedded && !hashRoute ? null : params.get("id"),
+    long: params.get("long") === "1",
+  }
 }
 
 function readOpen() {
@@ -50,6 +59,8 @@ function readOpen() {
 const navIdFor = (page: string) => (page === "customer" || page === "customer-new" ? "customers" : page)
 
 export function StructureApp() {
+  const localizedCopy = usePatternCopy()
+  const locale = usePreviewLocale()
   const [route, setRoute] = useState(readRoute)
   const [open, setOpenState] = useState(readOpen)
   const { toast } = useToast()
@@ -81,8 +92,8 @@ export function StructureApp() {
     navigateTo(page, more)
   }
 
-  const labels = structureLabels(route.long)
-  const title = (page: string) => labels[page] ?? "ページ"
+  const labels = localizedStructureLabels(route.long, locale)
+  const title = (page: string) => labels[page] ?? localizedCopy("ページ", "Page")
 
   if (route.page === "login") {
     return (
@@ -90,7 +101,7 @@ export function StructureApp() {
         header={
           <span className="flex items-center gap-3 text-ui font-semibold">
             <ProductMark />
-            Flow 営業管理
+            {localizedCopy("Flow 営業管理", "Flow Sales Management")}
           </span>
         }
       >
@@ -117,7 +128,7 @@ export function StructureApp() {
           go={go}
           onCreated={(company) => {
             navigateTo("customers")
-            toast({ variant: "success", title: `${company}を登録しました` })
+            toast({ variant: "success", title: locale === "en" ? `${company} was added.` : `${company}を登録しました` })
           }}
         />
       )
@@ -143,15 +154,16 @@ export function StructureApp() {
           navigateTo(id)
         }}
         user={structureUser}
+        productName={localizedCopy("Flow 営業管理", "Flow Sales Management")}
         onSignOut={() => navigateTo("login")}
       />
       <AppShellBody>
         {/* デスクトップでは全画面に共通の操作がないため、グローバルヘッダーを置かない。モバイルだけ、メニューを開くボタンを置く */}
         <AppShellHeader className="md:hidden" data-testid="structure-mobile-header">
-          <SidebarTrigger className="-ml-2" />
+          <SidebarTrigger aria-label={localizedCopy("メニュー", "Menu")} className="-ml-2" />
           <span className="flex min-w-0 items-center gap-3 text-ui font-semibold">
             <ProductMark />
-            <span className="truncate">Flow 営業管理</span>
+            <span className="truncate">{localizedCopy("Flow 営業管理", "Flow Sales Management")}</span>
           </span>
         </AppShellHeader>
         <AppShellMain pageKey={pageKey} data-testid="structure-main">

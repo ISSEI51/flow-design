@@ -2,6 +2,36 @@ import { useState, type ReactNode } from "react"
 import { ExternalLink } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { usePreviewLocale } from "../../preview-locale"
+import { usePatternCopy } from "./locale"
+
+const embedPath = "/flow-design/preview-embed/"
+const allowedShellTypes = new Set(["header", "hybrid", "minimal", "bottom", "layout"])
+const allowedWidths = new Set(["full", "wide", "standard", "focused", "compact"])
+
+/** The official frame has a connection hash, so nested demos need their own document. */
+export function shellSource(src: string, locale: "ja" | "en", theme: "light" | "dark") {
+  if (typeof window === "undefined" || window.location.pathname !== "/flow-design/preview-frame/") return src
+  const [route, query] = src.split("?")
+  const input = new URLSearchParams(query ?? "")
+  const output = new URLSearchParams({ locale, theme })
+  if (route === "#/structure-app") {
+    output.set("id", "structure-app")
+    const page = input.get("page")
+    if (page === "customers" || page === "login") output.set("page", page)
+  } else if (route === "#/shell-examples") {
+    output.set("id", "shell-examples")
+    const type = input.get("type")
+    if (type && allowedShellTypes.has(type)) output.set("type", type)
+    const page = input.get("page")
+    if (page === "customers") output.set("page", page)
+    const width = input.get("width")
+    if (width && allowedWidths.has(width)) output.set("width", width)
+    const align = input.get("align")
+    if (type === "layout") output.set("align", align === "center" ? "center" : "start")
+  } else return src
+  return `${embedPath}?${output}`
+}
 
 // App Structure の資料のページで使う、プレビュー専用の部品。Registry には含めない。
 
@@ -20,17 +50,20 @@ export function ShellFrame({
   defaultDevice?: "desktop" | "mobile"
   height?: number
 }) {
+  const locale = usePreviewLocale()
+  const localizedCopy = usePatternCopy()
   const [device, setDevice] = useState(defaultDevice)
   const name = `device-${testId ?? title}`
+  const frameSrc = shellSource(src, locale, typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light")
   return (
     <div data-testid={testId} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <fieldset className="flex flex-wrap items-center gap-x-4 text-ui">
-          <legend className="sr-only">{title}の表示の幅</legend>
+          <legend className="sr-only">{locale === "en" ? `${title} display width` : `${title}の表示の幅`}</legend>
           {(
             [
-              ["desktop", "デスクトップ"],
-              ["mobile", "モバイル（390px）"],
+              ["desktop", localizedCopy("デスクトップ", "Desktop")],
+              ["mobile", localizedCopy("モバイル（390px）", "Mobile (390px)")],
             ] as const
           ).map(([v, l]) => (
             <label key={v} className="flex min-h-10 cursor-pointer items-center gap-2">
@@ -40,18 +73,18 @@ export function ShellFrame({
           ))}
         </fieldset>
         <a
-          href={src}
+          href={frameSrc}
           target="_blank"
           rel="noreferrer"
           className="inline-flex min-h-10 items-center gap-2 rounded-xs text-ui underline underline-offset-4 outline-none focus-visible:focus-ring"
         >
-          全画面で開く
+          {localizedCopy("全画面で開く", "Open full screen")}
           <ExternalLink aria-hidden="true" className="size-4" />
-          <span className="sr-only">（新しいタブ）</span>
+          <span className="sr-only">{localizedCopy("（新しいタブ）", "(new tab)")}</span>
         </a>
       </div>
       <div className={cn("min-w-0 overflow-hidden rounded-xl border border-border", device === "mobile" && "w-[390px] max-w-full")}>
-        <iframe title={title} src={src} className="block w-full" style={{ height: device === "mobile" ? 720 : height }} />
+        <iframe title={title} src={frameSrc} className="block w-full" style={{ height: device === "mobile" ? 720 : height }} />
       </div>
     </div>
   )

@@ -19,13 +19,28 @@ import { cn } from "@/lib/utils"
 
 import { structureNav, structureSettingsItem, structureUser } from "../../data/app-structure"
 import { ProductMark, StructureSidebar } from "./structure-sidebar"
+import { usePatternCopy } from "./locale"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
+import { localizedStructureLabels } from "./structure-copy"
 
 // App Shell の 4 種類（Sidebar Shell 以外の 3 種類）と Bottom Navigation の検証用の画面。
 // #/shell-examples?type=header | hybrid | minimal | bottom
 // Sidebar Shell は業務アプリの例（#/structure-app）で確かめる。
 
 function readParams() {
-  const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "")
+  const embedded = window.location.pathname === "/flow-design/preview-embed/"
+  const hashRoute = window.location.hash.startsWith("#/shell-examples")
+  const params = new URLSearchParams(hashRoute ? window.location.hash.split("?")[1] ?? "" : embedded ? window.location.search : window.location.hash.split("?")[1] ?? "")
+  if (embedded && !hashRoute) {
+    const type = params.get("type")
+    const width = params.get("width")
+    return {
+      type: type && ["header", "hybrid", "minimal", "bottom", "layout"].includes(type) ? type : "header",
+      page: params.get("page") === "customers" ? "customers" : null,
+      width: width && ["full", "wide", "standard", "focused", "compact"].includes(width) ? width : null,
+      align: params.get("align") === "center" ? "center" : "start",
+    }
+  }
   return { type: params.get("type") ?? "header", page: params.get("page"), width: params.get("width"), align: params.get("align") }
 }
 
@@ -57,6 +72,7 @@ export function ShellExamples() {
 }
 
 function LongContent({ count = 12, label }: { count?: number; label: string }) {
+  const localizedCopy = usePatternCopy()
   return (
     <ul className="flex flex-col">
       {Array.from({ length: count }, (_, i) => (
@@ -64,7 +80,7 @@ function LongContent({ count = 12, label }: { count?: number; label: string }) {
           <p className="text-ui font-medium">
             {label} {i + 1}
           </p>
-          <p className="mt-1 text-caption text-muted-foreground">内容が画面に収まらない場合も、スクロールするのはメインの領域だけ</p>
+          <p className="mt-1 text-caption text-muted-foreground">{localizedCopy("内容が画面に収まらない場合も、スクロールするのはメインの領域だけ", "Only the main region scrolls, even when content exceeds the viewport.")}</p>
         </li>
       ))}
     </ul>
@@ -78,6 +94,11 @@ const headerPages = [
   { id: "customers", label: "顧客" },
   { id: "staff", label: "スタッフ" },
 ]
+const englishShellLabels: Record<string, string> = {
+  "予約": "Reservations", "顧客": "Customers", "スタッフ": "Staff", "営業": "Sales", "請求": "Billing", "分析": "Analytics",
+  "ホーム": "Home", "さがす": "Explore", "マイページ": "My account",
+}
+const shellLabel = (label: string, locale: PreviewLocale) => locale === "en" ? englishShellLabels[label] ?? label : label
 
 function TopNavLinks({
   items,
@@ -95,6 +116,7 @@ function TopNavLinks({
   /** page：リンク先が現在のページ。true：リンク先を含む集合（機能群）が現在地（Hybrid Shell） */
   currentValue?: "page" | "true"
 }) {
+  const locale = usePreviewLocale()
   return (
     <ul className={cn("flex gap-1", className)}>
       {items.map((p) => (
@@ -112,7 +134,7 @@ function TopNavLinks({
               "aria-[current]:bg-sidebar-accent aria-[current]:font-semibold aria-[current]:text-foreground"
             )}
           >
-            {p.label}
+            {shellLabel(p.label, locale)}
           </a>
         </li>
       ))}
@@ -121,6 +143,8 @@ function TopNavLinks({
 }
 
 function HeaderShellExample({ page }: { page: string }) {
+  const localizedCopy = usePatternCopy()
+  const locale = usePreviewLocale()
   const [menuOpen, setMenuOpen] = useState(false)
   const current = headerPages.find((p) => p.id === page) ?? headerPages[0]
   return (
@@ -130,26 +154,26 @@ function HeaderShellExample({ page }: { page: string }) {
         <AppShellHeader className="gap-4" data-testid="header-shell-header">
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             {/* Sidebar Shell の SidebarTrigger と同じアイコンにし、メニューを開くボタンの形をそろえる */}
-            <SheetTrigger render={<Button variant="ghost" size="icon-sm" aria-label="メニュー" className="-ml-2 pointer-coarse:size-12 md:hidden" />}>
+            <SheetTrigger render={<Button variant="ghost" size="icon-sm" aria-label={localizedCopy("メニュー", "Menu")} className="-ml-2 pointer-coarse:size-12 md:hidden" />}>
               <PanelLeft />
             </SheetTrigger>
-            <SheetContent side="left" size="sm" closeLabel="メニューを閉じる">
+            <SheetContent side="left" size="sm" closeLabel={localizedCopy("メニューを閉じる", "Close menu")}>
               <SheetHeader>
-                <SheetTitle>メニュー</SheetTitle>
+                <SheetTitle>{localizedCopy("メニュー", "Menu")}</SheetTitle>
               </SheetHeader>
-              <nav aria-label="メインメニュー" className="px-4 pb-6">
+              <nav aria-label={localizedCopy("メインメニュー", "Main menu")} className="px-4 pb-6">
                 <TopNavLinks items={headerPages} current={current.id} type="header" className="flex-col" onNavigate={() => setMenuOpen(false)} />
               </nav>
             </SheetContent>
           </Sheet>
           <span className="flex items-center gap-3 text-ui font-semibold">
             <ProductMark />
-            Flow 予約
+            {localizedCopy("Flow 予約", "Flow Reservations")}
           </span>
-          <nav aria-label="メインメニュー" className="hidden md:block">
+          <nav aria-label={localizedCopy("メインメニュー", "Main menu")} className="hidden md:block">
             <TopNavLinks items={headerPages} current={current.id} type="header" />
           </nav>
-          <Avatar size="sm" label={`アカウント：${structureUser.name}`} className="ml-auto">
+          <Avatar size="sm" label={locale === "en" ? `Account: ${structureUser.name}` : `アカウント：${structureUser.name}`} className="ml-auto">
             <AvatarFallback>{getInitials(structureUser.name)}</AvatarFallback>
           </Avatar>
         </AppShellHeader>
@@ -157,13 +181,13 @@ function HeaderShellExample({ page }: { page: string }) {
           <PageLayout width="standard">
             <PageHeader>
               <PageHeaderContent>
-                <PageHeaderTitle>{current.label}</PageHeaderTitle>
+                <PageHeaderTitle>{shellLabel(current.label, locale)}</PageHeaderTitle>
               </PageHeaderContent>
               <PageHeaderActions>
-                <Button>{current.id === "reservations" ? "予約を追加" : `${current.label}を追加`}</Button>
+                <Button>{current.id === "reservations" ? localizedCopy("予約を追加", "Add reservation") : locale === "en" ? `Add ${shellLabel(current.label, locale).toLowerCase()}` : `${current.label}を追加`}</Button>
               </PageHeaderActions>
             </PageHeader>
-            <LongContent label={`${current.label}の項目`} />
+            <LongContent label={locale === "en" ? `${shellLabel(current.label, locale)} item` : `${current.label}の項目`} />
           </PageLayout>
         </AppShellMain>
       </AppShellBody>
@@ -180,6 +204,8 @@ const areas = [
 ]
 
 function HybridShellExample({ page }: { page: string }) {
+  const localizedCopy = usePatternCopy()
+  const locale = usePreviewLocale()
   const { toast } = useToast()
   const groups = structureNav(false)
   const areaOf = (id: string) => (["invoices", "payments"].includes(id) ? "billing" : ["sales-report", "contract-report"].includes(id) ? "analytics" : "sales")
@@ -197,17 +223,17 @@ function HybridShellExample({ page }: { page: string }) {
       return { ...i, children: [link(first), ...rest.map(link)] }
     }),
   }))
-  const label = groups.flatMap((g) => g.items.flatMap((i) => [i, ...(i.children ?? [])])).find((i) => i.id === page)?.label ?? "ページ"
+  const label = localizedStructureLabels(false, locale)[page] ?? localizedCopy("ページ", "Page")
   return (
     <AppShell>
       <div className="flex h-full min-h-0 w-full flex-col">
         <AppShellHeader className="gap-3" data-testid="hybrid-shell-header">
-          <SidebarTrigger className="-ml-2 md:hidden" />
+          <SidebarTrigger aria-label={localizedCopy("メニュー", "Menu")} className="-ml-2 md:hidden" />
           <span className="flex items-center gap-3 text-ui font-semibold">
             <ProductMark />
             <span className="max-sm:sr-only">Flow</span>
           </span>
-          <nav aria-label="機能群" className="min-w-0 overflow-x-auto">
+          <nav aria-label={localizedCopy("機能群", "Feature groups")} className="min-w-0 overflow-x-auto">
             <TopNavLinks
               items={areas.map((a) => ({ id: a.first, label: a.label }))}
               current={areas.find((a) => a.id === area)!.first}
@@ -225,7 +251,7 @@ function HybridShellExample({ page }: { page: string }) {
             homeHref={hrefFor("hybrid", "customers")}
             onNavigate={(id, e) => go(hrefFor("hybrid", id))(e)}
             user={structureUser}
-            onSignOut={() => toast({ title: "ログアウトは、この例では実行しない" })}
+            onSignOut={() => toast({ title: localizedCopy("ログアウトは、この例では実行しない", "Sign out is not available in this demo.") })}
             showProduct={false}
           />
           <AppShellBody>
@@ -236,7 +262,7 @@ function HybridShellExample({ page }: { page: string }) {
                     <PageHeaderTitle>{label}</PageHeaderTitle>
                   </PageHeaderContent>
                 </PageHeader>
-                <LongContent label={`${label}の項目`} count={8} />
+                <LongContent label={locale === "en" ? `${label} item` : `${label}の項目`} count={8} />
               </PageLayout>
             </AppShellMain>
           </AppShellBody>
@@ -249,19 +275,21 @@ function HybridShellExample({ page }: { page: string }) {
 // ---------------------------------------------------------------- Minimal Shell
 // 集中して行う操作。ナビゲーションを置かず、作業を終える操作（閉じる）だけを置く。ログインは業務アプリの例を参照。
 function MinimalShellExample() {
+  const localizedCopy = usePatternCopy()
+  const locale = usePreviewLocale()
   const { toast } = useToast()
-  const previewOnly = (action: string) => () => toast({ title: `${action}は、この例では実行しない` })
+  const previewOnly = (action: string) => () => toast({ title: locale === "en" ? `${action} is not available in this demo.` : `${action}は、この例では実行しない` })
   return (
     <MinimalShell
       header={
         <>
           <span className="flex min-w-0 items-center gap-3 text-ui font-semibold">
             <ProductMark />
-            <span className="truncate">見積もりの作成</span>
+            <span className="truncate">{localizedCopy("見積もりの作成", "Create quote")}</span>
           </span>
-          <a href="#/app-shell" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "ml-auto")}>
+          <a href="#/app-shell" onClick={(event) => { if (window.location.pathname === "/flow-design/preview-embed/") { event.preventDefault(); toast({ title: localizedCopy("この例を閉じるには、プレビューに戻ってください", "Return to the preview to close this example.") }) } }} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "ml-auto")}>
             <X />
-            閉じる
+            {localizedCopy("閉じる", "Close")}
           </a>
         </>
       }
@@ -269,25 +297,25 @@ function MinimalShellExample() {
       <PageLayout width="focused" align="center" data-testid="minimal-content">
         <PageHeader>
           <PageHeaderContent>
-            <PageHeaderTitle>見積もりの内容</PageHeaderTitle>
-            <PageHeaderDescription>3 つの手順のうち 2 つ目。入力した内容は自動で保存する。</PageHeaderDescription>
+            <PageHeaderTitle>{localizedCopy("見積もりの内容", "Quote details")}</PageHeaderTitle>
+            <PageHeaderDescription>{localizedCopy("3 つの手順のうち 2 つ目。入力した内容は自動で保存する。", "Step 2 of 3. Your entries are saved automatically.")}</PageHeaderDescription>
           </PageHeaderContent>
         </PageHeader>
         <FieldGroup>
           <Field>
-            <FieldLabel>件名</FieldLabel>
-            <Input defaultValue="営業管理システムの導入" />
+            <FieldLabel>{localizedCopy("件名", "Subject")}</FieldLabel>
+            <Input defaultValue={localizedCopy("営業管理システムの導入", "Introducing the sales management system")} />
           </Field>
           <Field>
-            <FieldLabel>備考</FieldLabel>
+            <FieldLabel>{localizedCopy("備考", "Notes")}</FieldLabel>
             <Textarea rows={4} />
           </Field>
         </FieldGroup>
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={previewOnly("前の手順への移動")}>
-            戻る
+          <Button variant="ghost" onClick={previewOnly(localizedCopy("前の手順への移動", "Go to the previous step"))}>
+            {localizedCopy("戻る", "Back")}
           </Button>
-          <Button onClick={previewOnly("次の手順への移動")}>次へ</Button>
+          <Button onClick={previewOnly(localizedCopy("次の手順への移動", "Go to the next step"))}>{localizedCopy("次へ", "Next")}</Button>
         </div>
       </PageLayout>
     </MinimalShell>
@@ -304,6 +332,8 @@ const consumerPages = [
 ]
 
 function BottomNavExample({ page }: { page: string }) {
+  const localizedCopy = usePatternCopy()
+  const locale = usePreviewLocale()
   const current = consumerPages.find((p) => p.id === page) ?? consumerPages[0]
   return (
     // Sidebar を置かないため、Ctrl / ⌘ + B を受け取らない
@@ -312,9 +342,9 @@ function BottomNavExample({ page }: { page: string }) {
         <AppShellHeader className="gap-4">
           <span className="flex items-center gap-3 text-ui font-semibold">
             <ProductMark />
-            Flow トラベル
+            {localizedCopy("Flow トラベル", "Flow Travel")}
           </span>
-          <nav aria-label="メインメニュー" className="hidden md:block">
+          <nav aria-label={localizedCopy("メインメニュー", "Main menu")} className="hidden md:block">
             <TopNavLinks items={consumerPages} current={current.id} type="bottom" />
           </nav>
         </AppShellHeader>
@@ -322,32 +352,32 @@ function BottomNavExample({ page }: { page: string }) {
           <PageLayout width="standard">
             <PageHeader>
               <PageHeaderContent>
-                <PageHeaderTitle>{current.label}</PageHeaderTitle>
+                <PageHeaderTitle>{shellLabel(current.label, locale)}</PageHeaderTitle>
               </PageHeaderContent>
             </PageHeader>
             <SectionStack>
               <Section>
                 <SectionHeader>
-                  <SectionTitle>行き先をさがす</SectionTitle>
+                  <SectionTitle>{localizedCopy("行き先をさがす", "Search destinations")}</SectionTitle>
                 </SectionHeader>
                 <div className="relative">
                   <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" />
-                  <Input aria-label="行き先" placeholder="都市名、施設名" className="pl-11" data-testid="bottom-search" />
+                  <Input aria-label={localizedCopy("行き先", "Destination")} placeholder={localizedCopy("都市名、施設名", "City or facility name")} className="pl-11" data-testid="bottom-search" />
                 </div>
               </Section>
               <Section>
                 <SectionHeader>
-                  <SectionTitle>おすすめ</SectionTitle>
+                  <SectionTitle>{localizedCopy("おすすめ", "Recommended")}</SectionTitle>
                 </SectionHeader>
-                <LongContent label="おすすめの宿" count={10} />
+                <LongContent label={localizedCopy("おすすめの宿", "Recommended stays")} count={10} />
               </Section>
             </SectionStack>
-            <ExampleFootnote>最後の項目まで、Bottom Navigation に隠れずに操作できる</ExampleFootnote>
+            <ExampleFootnote>{localizedCopy("最後の項目まで、Bottom Navigation に隠れずに操作できる", "The last item remains accessible above Bottom Navigation.")}</ExampleFootnote>
           </PageLayout>
         </AppShellMain>
         <BottomNav data-testid="bottom-nav">
           {consumerPages.map((p) => (
-            <BottomNavItem key={p.id} icon={p.icon} label={p.label} href={hrefFor("bottom", p.id)} isActive={p.id === current.id} onClick={go(hrefFor("bottom", p.id))} />
+            <BottomNavItem key={p.id} icon={p.icon} label={shellLabel(p.label, locale)} href={hrefFor("bottom", p.id)} isActive={p.id === current.id} onClick={go(hrefFor("bottom", p.id))} />
           ))}
         </BottomNav>
       </AppShellBody>
@@ -380,6 +410,8 @@ const toggleClass = cn(
 )
 
 function LayoutExample({ width, align }: { width: PageWidth; align: "start" | "center" }) {
+  const localizedCopy = usePatternCopy()
+  const locale = usePreviewLocale()
   const ref = useRef<HTMLDivElement>(null)
   const [measured, setMeasured] = useState<{ content: number; padding: number } | null>(null)
   useEffect(() => {
@@ -404,12 +436,13 @@ function LayoutExample({ width, align }: { width: PageWidth; align: "start" | "c
         homeHref="#/shell-examples?type=layout"
         onNavigate={(_, e) => e.preventDefault()}
         user={structureUser}
+        productName={localizedCopy("Flow 営業管理", "Flow Sales Management")}
         onSignOut={() => undefined}
       />
       <AppShellBody>
         <AppShellHeader className="md:hidden">
-          <SidebarTrigger className="-ml-2" />
-          <span className="text-ui font-semibold">ページ幅の切り替え</span>
+          <SidebarTrigger aria-label={localizedCopy("メニュー", "Menu")} className="-ml-2" />
+          <span className="text-ui font-semibold">{localizedCopy("ページ幅の切り替え", "Change page width")}</span>
         </AppShellHeader>
         <AppShellMain pageKey={`${width}:${align}`} data-testid="layout-main">
           {/* ページの余白の領域を薄い面、最大幅の内容の領域を破線で示す（検証のための表示） */}
@@ -419,11 +452,11 @@ function LayoutExample({ width, align }: { width: PageWidth; align: "start" | "c
                 <PageHeaderContent>
                   <PageHeaderTitle>{widthOptions.find((w) => w.value === width)!.label}</PageHeaderTitle>
                   <PageHeaderDescription data-testid="layout-measure">
-                    {measured ? `内容の幅 ${measured.content}px・ページの余白 ${measured.padding}px` : "測定中"}
+                    {measured ? locale === "en" ? `Content width ${measured.content}px · Page padding ${measured.padding}px` : `内容の幅 ${measured.content}px・ページの余白 ${measured.padding}px` : localizedCopy("測定中", "Measuring…")}
                   </PageHeaderDescription>
                 </PageHeaderContent>
               </PageHeader>
-              <nav aria-label="幅と配置" className="flex flex-col gap-4">
+              <nav aria-label={localizedCopy("幅と配置", "Width and alignment")} className="flex flex-col gap-4">
                 <ul className="flex flex-wrap gap-2">
                   {widthOptions.map((w) => (
                     <li key={w.value}>
@@ -441,8 +474,8 @@ function LayoutExample({ width, align }: { width: PageWidth; align: "start" | "c
                 <ul className="flex flex-wrap gap-2">
                   {(
                     [
-                      ["start", "左寄せ"],
-                      ["center", "中央寄せ"],
+                      ["start", localizedCopy("左寄せ", "Align left")],
+                      ["center", localizedCopy("中央寄せ", "Center")],
                     ] as const
                   ).map(([a, l]) => (
                     <li key={a}>
@@ -458,7 +491,7 @@ function LayoutExample({ width, align }: { width: PageWidth; align: "start" | "c
                   ))}
                 </ul>
               </nav>
-              <LongContent label="内容" count={6} />
+              <LongContent label={localizedCopy("内容", "Content")} count={6} />
             </PageLayout>
           </div>
         </AppShellMain>
