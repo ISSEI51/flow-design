@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { Locale } from "./content"
 import { ManagedPreview } from "./managed-preview"
 import { chartResults, clearSettings, colorNames, contrastResults, defaultSettings, editColor, effectiveColors, exportCss, loadSettings, previewTokens, saveSettings, type ColorName, type Mode, type ThemeSettings } from "./theme-tokens"
@@ -52,7 +52,8 @@ export function ThemeBuilder({ locale }: { locale: Locale }) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [message, setMessage] = useState("")
   const [previewGeneration, setPreviewGeneration] = useState(0)
-  useEffect(() => saveSettings(settings), [settings])
+  const skipSave = useRef(false)
+  useEffect(() => { if (skipSave.current) { skipSave.current = false; return } saveSettings(settings) }, [settings])
   const resolved = useMemo(() => effectiveColors(settings, mode), [settings, mode])
   const results = useMemo(() => contrastResults(resolved), [resolved])
   const failed = results.filter((result) => !result.pass)
@@ -60,7 +61,7 @@ export function ThemeBuilder({ locale }: { locale: Locale }) {
   const failedSeries = series.filter((result) => !result.pass)
   const tokens = useMemo(() => previewTokens(settings, mode), [settings, mode])
   const setColor = (name: ColorName, value: string) => setSettings((current) => editColor(current, mode, name, value))
-  const reset = () => { const defaults = defaultSettings(); clearSettings(); setSettings(defaults); setPreviewGeneration((current) => current + 1); setStatus("loading"); setMessage(locale === "ja" ? "初期値に戻しました。" : "Defaults restored.") }
+  const reset = () => { const defaults = defaultSettings(); skipSave.current = true; clearSettings(); setSettings(defaults); setPreviewGeneration((current) => current + 1); setStatus("loading"); setMessage(locale === "ja" ? "初期値に戻しました。" : "Defaults restored.") }
   const copy = async () => {
     try { await navigator.clipboard.writeText(exportCss(settings)); setMessage(locale === "ja" ? "CSS をコピーしました。" : "CSS copied.") }
     catch { setMessage(locale === "ja" ? "コピーできませんでした。ダウンロードを使用してください。" : "Copy failed. Use the download instead.") }
