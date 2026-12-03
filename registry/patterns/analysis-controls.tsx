@@ -64,6 +64,28 @@ const englishBasis: Record<ComparisonBasis, string> = {
   calendar: "calendar period", "elapsed-days": "same elapsed days", "elapsed-time": "same elapsed time",
   "point-in-time": "same point in time", weekday: "same weekdays", "business-days": "same business days",
 }
+const englishInvalidComparison: Record<Extract<ComparisonRange, { status: "invalid" }>["reason"], string> = {
+  overlap: "The comparison period overlaps the selected period. Change the comparison or period.",
+  "end-before-start": "The comparison end date is before its start date. Select the comparison period again.",
+  missing: "Select a comparison period.",
+  future: "The comparison period includes a future date. Select the comparison period again.",
+  "unknown-mode": "The comparison type is invalid. Select another type.",
+  "no-business-days": "The selected period has no business days. Change the comparison method or period.",
+  "as-of-required": "Comparing the same elapsed time requires a data as-of time. Change the comparison method.",
+  "invalid-time-zone": "The analytics time zone is invalid, so the periods cannot be compared.",
+  "business-calendar-required": "Comparing the same number of business days requires a business calendar. Change the comparison method.",
+}
+const japaneseInvalidComparison: Record<Extract<ComparisonRange, { status: "invalid" }>["reason"], string> = {
+  overlap: "比較期間が分析の対象の期間と重なるため、比較できません。比較の対象か期間を変えてください",
+  "end-before-start": "比較の終了日が開始日より前です。比較期間を指定し直してください",
+  missing: "比較期間を指定してください",
+  future: "比較期間に今日より後の日が含まれます。比較期間を指定し直してください",
+  "unknown-mode": "比較の対象が不正です。比較の対象を選び直してください",
+  "no-business-days": "分析の対象に営業日がないため、同じ営業日数で比べられません。比較の方式か期間を変えてください",
+  "as-of-required": "同じ経過時間で比べるには、集計済みの時刻が必要です。比較の方式を変えてください",
+  "invalid-time-zone": "集計のタイムゾーンが不正なため、比較できません",
+  "business-calendar-required": "同じ営業日数で比べるには、営業日のカレンダーが必要です。比較の方式を変えてください",
+}
 function englishComparisonExplanation(value: string, kind: "reason" | "note"): string {
   if (value.startsWith("今日のデータは集計の途中")) return "Today's data is still being aggregated, so it cannot be fairly compared with the completed comparison period."
   if (value.startsWith("分析の対象の終わりまで集計が済んでいない")) return "The current period has not finished aggregating, so it cannot be fairly compared with the completed comparison period."
@@ -131,9 +153,9 @@ function AnalysisPeriodFilter({
   const draftApplied =
     draftComplete && appliedRange && toDateString(draft.from!) === toDateString(appliedRange.from) && toDateString(draft.to!) === toDateString(appliedRange.to)
   const messages = [
-    errors.from && `${en ? "Start date" : "開始日"}：${dateErrorMessage(errors.from, { min, max: max ?? context.today, locale })}`,
-    errors.to && `${en ? "End date" : "終了日"}：${dateErrorMessage(errors.to, { min, max: max ?? context.today, locale })}`,
-    errors.range && dateErrorMessage(errors.range),
+    errors.from && `${en ? "Start date: " : "開始日："}${dateErrorMessage(errors.from, { min, max: max ?? context.today, locale })}`,
+    errors.to && `${en ? "End date: " : "終了日："}${dateErrorMessage(errors.to, { min, max: max ?? context.today, locale })}`,
+    errors.range && dateErrorMessage(errors.range, { locale }),
   ].filter(Boolean) as string[]
   const pending = editing && !draftApplied
   // 期間の指定は「この期間で集計」で適用する。開始日と終了日は欄ごとに確定するため、片方だけを変えた途中の期間で集計しない。
@@ -318,19 +340,7 @@ function ComparisonSelect({
           </>
         ) : comparison.status === "invalid" ? (
           <span className="text-foreground" data-slot="comparison-unavailable">
-            {
-              {
-                overlap: "比較期間が分析の対象の期間と重なるため、比較できません。比較の対象か期間を変えてください",
-                "end-before-start": "比較の終了日が開始日より前です。比較期間を指定し直してください",
-                missing: "比較期間を指定してください",
-                future: "比較期間に今日より後の日が含まれます。比較期間を指定し直してください",
-                "unknown-mode": "比較の対象が不正です。比較の対象を選び直してください",
-                "no-business-days": "分析の対象に営業日がないため、同じ営業日数で比べられません。比較の方式か期間を変えてください",
-                "as-of-required": "同じ経過時間で比べるには、集計済みの時刻が必要です。比較の方式を変えてください",
-                "invalid-time-zone": "集計のタイムゾーンが不正なため、比較できません",
-                "business-calendar-required": "同じ営業日数で比べるには、営業日のカレンダーが必要です。比較の方式を変えてください",
-              }[comparison.reason]
-            }
+            {en ? englishInvalidComparison[comparison.reason] : japaneseInvalidComparison[comparison.reason]}
           </span>
         ) : (
           (en ? "No comparison" : "比較しません")
