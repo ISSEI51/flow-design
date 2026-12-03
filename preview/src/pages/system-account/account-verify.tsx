@@ -1,3 +1,5 @@
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
 import { useId, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -77,6 +79,7 @@ export function AccountVerifyPanel({
   signedIn: { userId: UserId; workspaceId: WorkspaceId } | null
   onExpireSession?: () => void
 }) {
+  const t = useSystemAccountText()
   const [open, setOpen] = useState(false)
   const id = useId()
   const name = `acct-${id.replace(/[^a-zA-Z0-9]/g, "")}`
@@ -86,7 +89,7 @@ export function AccountVerifyPanel({
     <section aria-labelledby={`${name}-title`} data-testid="acct-verify" className="mt-16 border-t border-border pt-6">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 id={`${name}-title`} className="text-ui font-semibold">
-          検証用の操作（プレビュー専用）
+          <T>検証用の操作（プレビュー専用）</T>
         </h2>
         <Button variant="outline" size="sm" aria-expanded={open} aria-controls={`${name}-body`} onClick={() => setOpen((v) => !v)} data-testid="acct-verify-toggle">
           {open ? "閉じる" : "開く"}
@@ -94,49 +97,49 @@ export function AccountVerifyPanel({
       </div>
       <div id={`${name}-body`} hidden={!open} className="mt-6 flex flex-col gap-6">
         <p className="max-w-[40rem] text-ui text-muted-foreground">
-          認証、認可、メールの送信、通知の配信、障害の監視は、すべてこの画面の中の模擬の処理です。実際のパスワードを入力しないでください。入力したパスワードと確認コードは、この画面のメモリだけに置き、保存しません。
+          <T>認証、認可、メールの送信、通知の配信、障害の監視は、すべてこの画面の中の模擬の処理です。実際のパスワードを入力しないでください。入力したパスワードと確認コードは、この画面のメモリだけに置き、保存しません。</T>
         </p>
         <dl className="grid gap-x-8 gap-y-2 text-ui sm:grid-cols-[10rem_1fr]">
-          <dt className="font-medium">アカウント</dt>
+          <dt className="font-medium"><T>アカウント</T></dt>
           <dd className="min-w-0 text-muted-foreground [word-break:break-all]">
-            {(["u-sato", "u-suzuki", "u-tanaka"] as const).map((u) => `${users[u].email}（${users[u].name}）`).join("、")}
+            <T>{(["u-sato", "u-suzuki", "u-tanaka"] as const).map((u) => `${users[u].email}（${users[u].name}）`).join("、")}</T>
           </dd>
-          <dt className="font-medium">パスワード</dt>
+          <dt className="font-medium"><T>パスワード</T></dt>
           <dd className="text-muted-foreground">{demoPassword}</dd>
-          <dt className="font-medium">確認コード</dt>
+          <dt className="font-medium"><T>確認コード</T></dt>
           <dd className="text-muted-foreground">
             {demoVerificationCode}（リカバリーコード：{demoRecoveryCodes.join("、")}）
           </dd>
         </dl>
 
-        {phase === "auth" && (
-          <Group legend="ログインの前の開き方">
+        <T>{phase === "auth" && (
+          <Group legend={t("ログインの前の開き方")}>
             {startOptions.map(([v, label]) => (
               <Radio key={v} name={`${name}-start`} checked={start === v} onChange={() => onStartChange(v)}>
-                {label}
+                <T>{label}</T>
               </Radio>
             ))}
           </Group>
-        )}
+        )}</T>
 
-        {phase === "app" && signedIn && (
+        <T>{phase === "app" && signedIn && (
           <>
             <Group legend={`${users[signedIn.userId].name}さんのロール（管理者が変更したことの模擬）`}>
               {(Object.keys(roles) as RoleId[]).map((r) => (
                 <Radio key={r} name={`${name}-role`} checked={role === r} onChange={() => setRoleEverywhere(signedIn.userId, signedIn.workspaceId, r)}>
-                  {roles[r].name}
+                  <T>{roles[r].name}</T>
                 </Radio>
               ))}
             </Group>
             <div className="flex flex-col gap-2">
-              <p className="text-ui font-medium">セッション（模擬）</p>
+              <p className="text-ui font-medium"><T>セッション（模擬）</T></p>
               <div>
                 <Button variant="secondary" size="sm" onClick={onExpireSession} data-testid="acct-expire">
-                  セッションの有効期限を切る
+                  <T>セッションの有効期限を切る</T>
                 </Button>
               </div>
             </div>
-            <Group legend="設定の保存の結果（模擬）">
+            <Group legend={t("設定の保存の結果（模擬）")}>
               {outcomeOptions.map(([v, label]) => (
                 <Radio
                   key={v}
@@ -148,11 +151,11 @@ export function AccountVerifyPanel({
                     bump()
                   }}
                 >
-                  {label}
+                  <T>{label}</T>
                 </Radio>
               ))}
             </Group>
-            <Group legend="お知らせの取得（模擬）">
+            <Group legend={t("お知らせの取得（模擬）")}>
               <Radio
                 name={`${name}-ntf`}
                 checked={notificationsServer.outcome.list === "success"}
@@ -161,7 +164,7 @@ export function AccountVerifyPanel({
                   bump()
                 }}
               >
-                成功する
+                <T>成功する</T>
               </Radio>
               <Radio
                 name={`${name}-ntf`}
@@ -171,7 +174,7 @@ export function AccountVerifyPanel({
                   bump()
                 }}
               >
-                失敗する
+                <T>失敗する</T>
               </Radio>
               <Button
                 variant="secondary"
@@ -179,11 +182,11 @@ export function AccountVerifyPanel({
                 onClick={() => notificationsServer.push(signedIn.workspaceId, { title: "高橋 由紀さんが商談のメモであなたをメンションしました", type: "mention" })}
                 data-testid="acct-push"
               >
-                新着のお知らせを届ける
+                <T>新着のお知らせを届ける</T>
               </Button>
             </Group>
           </>
-        )}
+        )}</T>
 
         <SystemSimulatorControls name={`${name}-sys`} />
       </div>

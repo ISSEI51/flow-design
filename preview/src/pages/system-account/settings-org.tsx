@@ -1,3 +1,5 @@
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { createColumnHelper, useTable } from "@tanstack/react-table"
 
@@ -58,6 +60,7 @@ const noEditReason = "組織の設定を変更する権限がありません。�
 
 /** 組織の設定：組織の情報、セキュリティのポリシー、ワークスペースの削除 */
 export function OrgSettingsScreen(props: SettingsSectionProps) {
+  const t = useSystemAccountText()
   const { scope } = props
   const org = useOrgData(scope, props.api)
   const canEdit = can(scope, "settings.org.edit")
@@ -78,34 +81,34 @@ export function OrgSettingsScreen(props: SettingsSectionProps) {
   // 入力中の内容を残すため、フォームはアンマウントせず、表示と操作の対象から外す（hidden と inert）
   const content = resolveContentAccess(accessOf(props), { view: ["settings.org.view"], edit: ["settings.org.edit"] })
   if (content.mode === "hidden" || !can(scope, "settings.org.view")) {
-    return <p className="text-ui text-muted-foreground">組織の設定を閲覧する権限がありません。</p>
+    return <p className="text-ui text-muted-foreground"><T>組織の設定を閲覧する権限がありません。</T></p>
   }
   const pending = content.mode === "pending" ? content.status : null
   return (
     <div className="flex flex-col" data-testid="set-org" data-access={pending ?? "verified"}>
-      {pending && (
+      <T>{pending && (
         <p className="mb-12 text-ui text-muted-foreground" aria-busy={pending === "refreshing" || pending === "loading" || undefined} data-testid="set-org-pending">
           {pendingAccessText[pending]}
         </p>
-      )}
+      )}</T>
       {/* 読み上げの領域は常に置き、中身だけを変える。空の間は高さ 0 */}
       <div role="status" className={lost ? "mb-12" : undefined} data-testid="set-org-permission-notice">
         {lost && (
           <Alert variant="warning">
-            <AlertTitle>組織の設定を変更できなくなりました</AlertTitle>
+            <AlertTitle><T>組織の設定を変更できなくなりました</T></AlertTitle>
             <AlertDescription>{lost}</AlertDescription>
           </Alert>
         )}
       </div>
-      {org.status === "error" ? (
-        <SectionLoadError title="組織の設定を取得できませんでした" onRetry={org.reload} />
+      <T>{org.status === "error" ? (
+        <SectionLoadError title={t("組織の設定を取得できませんでした")} onRetry={org.reload} />
       ) : !org.isCurrent ? (
         <SectionLoading rows={4} testId="set-org-loading" />
       ) : (
         <div className="flex flex-col gap-12" hidden={pending !== null} inert={pending !== null}>
           <OrgBody key={`${scope.workspaceId}:${scope.userId}:${permissionKey(scope)}`} {...props} record={org.data!} />
         </div>
-      )}
+      )}</T>
     </div>
   )
 }
@@ -128,13 +131,14 @@ function LastChange({ history, testId }: { history: ChangeRecord[]; testId: stri
   if (!last) return null
   return (
     <p className="text-ui text-muted-foreground" data-testid={testId}>
-      最終変更：{last.by}・{last.at}（{last.summary}）
+      <T>最終変更：</T>{last.by}・{last.at}（{last.summary}）
     </p>
   )
 }
 
 // ---------------------------------------------------------------- 組織の情報（明示的な保存）
 function OrgInfoForm(props: SettingsSectionProps & { initial: OrgInfo; onSaved: (h: ChangeRecord[]) => void; history: ChangeRecord[] }) {
+  const t = useSystemAccountText()
   const { scope, api, onDirtyChange, onPermissionDenied, initial, onSaved, history } = props
   const access = settingAccess({
     canView: can(scope, "settings.org.view"),
@@ -172,26 +176,26 @@ function OrgInfoForm(props: SettingsSectionProps & { initial: OrgInfo; onSaved: 
       <Section>
         <SectionHeader>
           <SectionHeading>
-            <SectionTitle>組織の情報</SectionTitle>
+            <SectionTitle><T>組織の情報</T></SectionTitle>
             <SectionDescription>
-              {workspaceName(scope)}のすべてのメンバーに適用されます。{access.editable ? "「組織の情報を保存」を押すまで反映されません。" : ""}
+              {workspaceName(scope)}<T>のすべてのメンバーに適用されます。</T>{access.editable ? "「組織の情報を保存」を押すまで反映されません。" : ""}
             </SectionDescription>
           </SectionHeading>
         </SectionHeader>
         <div className="flex max-w-[40rem] flex-col gap-8">
-          {!access.editable && (
+          <T>{!access.editable && (
             <p className="text-ui" data-testid="set-org-info-readonly">
-              {access.reason}
+              <T>{access.reason}</T>
             </p>
-          )}
+          )}</T>
           <FieldGroup>
             <Field invalid={showErrors && !!nameError} data-setting-id="org-name">
-              <FieldLabel>組織名</FieldLabel>
+              <FieldLabel><T>組織名</T></FieldLabel>
               <Input value={form.values.name} readOnly={!access.editable} onChange={(e) => form.setValue("name", e.target.value)} data-testid="set-org-name" />
               {showErrors && nameError && <FieldError>{nameError}</FieldError>}
             </Field>
             <Field data-setting-id="org-language">
-              <FieldLabel>組織の標準の表示言語</FieldLabel>
+              <FieldLabel><T>組織の標準の表示言語</T></FieldLabel>
               <Select
                 items={(["ja", "en"] as Language[]).map((l) => ({ value: l, label: languageLabels[l] }))}
                 value={form.values.defaultLanguage}
@@ -202,15 +206,15 @@ function OrgInfoForm(props: SettingsSectionProps & { initial: OrgInfo; onSaved: 
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ja">日本語</SelectItem>
+                  <SelectItem value="ja"><T>日本語</T></SelectItem>
                   <SelectItem value="en">English</SelectItem>
                 </SelectContent>
               </Select>
-              <FieldDescription>個人の設定で表示言語を選んでいないメンバーに使われます。</FieldDescription>
+              <FieldDescription><T>個人の設定で表示言語を選んでいないメンバーに使われます。</T></FieldDescription>
             </Field>
           </FieldGroup>
           <LastChange history={history} testId="set-org-last-change" />
-          {access.editable && <FormFooter form={form} saveLabel="組織の情報を保存" testId="set-org-info" />}
+          {access.editable && <FormFooter form={form} saveLabel={t("組織の情報を保存")} testId="set-org-info" />}
         </div>
       </Section>
     </form>
@@ -226,6 +230,7 @@ const policyLabels: Record<keyof SecurityPolicy, string> = {
 const onOff = (v: unknown) => (v ? "オン" : "オフ")
 
 function SecurityPolicyForm(props: SettingsSectionProps & { initial: SecurityPolicy; plan: OrgRecord["plan"]; onSaved: (h: ChangeRecord[]) => void; history: ChangeRecord[] }) {
+  const t = useSystemAccountText()
   const { scope, api, onDirtyChange, onPermissionDenied, initial, plan, onSaved, history } = props
   const form = useSettingsForm<SecurityPolicy>({
     values: initial,
@@ -283,7 +288,7 @@ function SecurityPolicyForm(props: SettingsSectionProps & { initial: SecurityPol
       />
       <FieldContent>
         <FieldLabel>{policyLabels[key]}</FieldLabel>
-        <FieldDescription className="[word-break:auto-phrase]">{description}</FieldDescription>
+        <FieldDescription className="[word-break:auto-phrase]"><T>{description}</T></FieldDescription>
       </FieldContent>
     </Field>
   )
@@ -292,24 +297,24 @@ function SecurityPolicyForm(props: SettingsSectionProps & { initial: SecurityPol
       <Section>
         <SectionHeader>
           <SectionHeading>
-            <SectionTitle>セキュリティのポリシー</SectionTitle>
-            <SectionDescription>すべてのメンバーのログインに適用され、個人の設定より優先されます。「ポリシーを保存」を押すまで反映されません。</SectionDescription>
+            <SectionTitle><T>セキュリティのポリシー</T></SectionTitle>
+            <SectionDescription><T>すべてのメンバーのログインに適用され、個人の設定より優先されます。「ポリシーを保存」を押すまで反映されません。</T></SectionDescription>
           </SectionHeading>
           <SectionActions>
             <Button type="button" variant="outline" size="sm" disabled={resetPlan.changes.length === 0 || form.saving} onClick={() => setConfirm("reset")} data-testid="set-policy-reset">
-              標準のポリシーに戻す
+              <T>標準のポリシーに戻す</T>
             </Button>
           </SectionActions>
         </SectionHeader>
         <div className="flex max-w-[40rem] flex-col gap-8">
           <FieldGroup className="gap-2">
             {check("requireMfa", "ログインのときに、すべてのメンバーに 2 段階認証を求めます。個人の設定では無効にできません。")}
-            {check("requireSso", ssoAccess.reason ?? "組織の ID プロバイダーでのログインだけを許可します。", !ssoAccess.editable && !form.values.requireSso)}
+            <T>{check("requireSso", ssoAccess.reason ?? "組織の ID プロバイダーでのログインだけを許可します。", !ssoAccess.editable && !form.values.requireSso)}</T>
             {check("allowSocialLogin", social.active ? "メンバーが個人の設定で Google アカウントを接続できます。" : (social.inactiveReason ?? ""))}
           </FieldGroup>
-          <FormFooter form={form} saveLabel="ポリシーを保存" testId="set-policy" />
+          <FormFooter form={form} saveLabel={t("ポリシーを保存")} testId="set-policy" />
           <div className="flex flex-col gap-2">
-            <p className="text-ui font-medium">変更の履歴</p>
+            <p className="text-ui font-medium"><T>変更の履歴</T></p>
             <ol className="flex flex-col gap-1 text-ui text-muted-foreground" data-testid="set-policy-history">
               {history.slice(0, 5).map((h) => (
                 <li key={h.id}>
@@ -331,7 +336,7 @@ function SecurityPolicyForm(props: SettingsSectionProps & { initial: SecurityPol
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>キャンセル</AlertDialogCancel>
+            <AlertDialogCancel><T>キャンセル</T></AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 const kind = confirm
@@ -408,8 +413,8 @@ function WorkspaceDeletion(props: SettingsSectionProps & { initialDeletion: OrgR
     <Section divider data-testid="set-ws-delete" data-setting-id="workspace-delete">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>ワークスペースの削除</SectionTitle>
-          <SectionDescription>{name}の顧客、商談、設定をすべて削除し、メンバーは利用できなくなります。削除を予約してから 30 日間は取り消せます。</SectionDescription>
+          <SectionTitle><T>ワークスペースの削除</T></SectionTitle>
+          <SectionDescription><T>{name}</T><T>の顧客、商談、設定をすべて削除し、メンバーは利用できなくなります。削除を予約してから 30 日間は取り消せます。</T></SectionDescription>
         </SectionHeading>
       </SectionHeader>
       <div className="flex flex-col gap-3">
@@ -420,11 +425,11 @@ function WorkspaceDeletion(props: SettingsSectionProps & { initialDeletion: OrgR
         <div>
           {action.kind === "unknown" ? null : scheduledOn ? (
             <Button variant="outline" loading={busy} onClick={() => run(false)} data-testid="set-ws-delete-cancel">
-              ワークスペースの削除を取り消す
+              <T>ワークスペースの削除を取り消す</T>
             </Button>
           ) : (
             <Button variant="destructive" onClick={() => setOpen(true)} data-testid="set-ws-delete-open">
-              ワークスペースを削除
+              <T>ワークスペースを削除</T>
             </Button>
           )}
         </div>
@@ -449,18 +454,18 @@ function WorkspaceDeletion(props: SettingsSectionProps & { initialDeletion: OrgR
             }}
           >
             <AlertDialogHeader>
-              <AlertDialogTitle>{name}を削除しますか？</AlertDialogTitle>
-              <AlertDialogDescription>すべてのメンバーが利用できなくなります。30 日後に、データをすべて削除します。</AlertDialogDescription>
+              <AlertDialogTitle><T>{name}</T><T>を削除しますか？</T></AlertDialogTitle>
+              <AlertDialogDescription><T>すべてのメンバーが利用できなくなります。30 日後に、データをすべて削除します。</T></AlertDialogDescription>
             </AlertDialogHeader>
             <Field invalid={!!error}>
-              <FieldLabel>確認のため、ワークスペースの名前「{name}」を入力してください</FieldLabel>
+              <FieldLabel><T>確認のため、ワークスペースの名前「</T><T>{name}</T><T>」を入力してください</T></FieldLabel>
               <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" data-testid="set-ws-delete-input" />
-              {error && <FieldError>{error}</FieldError>}
+              <T>{error && <FieldError><T>{error}</T></FieldError>}</T>
             </Field>
             <AlertDialogFooter>
-              <AlertDialogCancel>キャンセル</AlertDialogCancel>
+              <AlertDialogCancel><T>キャンセル</T></AlertDialogCancel>
               <AlertDialogAction type="submit" variant="destructive" loading={busy} disabled={typed.trim() !== name} data-testid="set-ws-delete-confirm">
-                ワークスペースを削除
+                <T>ワークスペースを削除</T>
               </AlertDialogAction>
             </AlertDialogFooter>
           </form>
@@ -475,7 +480,7 @@ const helper = createColumnHelper<DataTableFeatures, Member>()
 const memberColumns = helper.columns([
   helper.accessor("name", {
     header: "名前",
-    cell: ({ getValue }) => getValue() || <span className="text-muted-foreground">（招待中）</span>,
+    cell: ({ getValue }) => getValue() || <span className="text-muted-foreground"><T>（招待中）</T></span>,
     meta: { label: "名前" },
     size: 160,
   }),
@@ -490,6 +495,7 @@ const memberColumns = helper.columns([
 ])
 
 export function MembersScreen(props: SettingsSectionProps) {
+  const t = useSystemAccountText()
   const { scope, api, onPermissionDenied } = props
   // メンバーの一覧は保護された情報。最新の権限を確認していない間は表示せず、招待も始めない
   const content = resolveContentAccess(accessOf(props), { view: ["members.view"], edit: ["members.manage"] })
@@ -506,7 +512,7 @@ export function MembersScreen(props: SettingsSectionProps) {
   const table = useTable({ ...dataTableDefaults, features: dataTableFeatures, columns: memberColumns, data: rows, getRowId: (r) => r.userId })
   const [inviteOpen, setInviteOpen] = useState(false)
   const [note, setNote] = useState("")
-  if (!can(scope, "members.view") || content.mode === "hidden") return <p className="text-ui text-muted-foreground">メンバーの一覧を閲覧する権限がありません。</p>
+  if (!can(scope, "members.view") || content.mode === "hidden") return <p className="text-ui text-muted-foreground"><T>メンバーの一覧を閲覧する権限がありません。</T></p>
   if (pending)
     return (
       <p className="text-ui text-muted-foreground" data-testid="set-members-pending">
@@ -517,15 +523,15 @@ export function MembersScreen(props: SettingsSectionProps) {
     <Section data-testid="set-members">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>メンバーの一覧</SectionTitle>
+          <SectionTitle><T>メンバーの一覧</T></SectionTitle>
           <SectionDescription>
-            {workspaceName(scope)}のメンバー。{canManage ? "招待のメールは模擬の処理で、送信しません。" : "メンバーの招待とロールの変更は、管理者が行います。"}
+            {workspaceName(scope)}<T>のメンバー。</T>{canManage ? "招待のメールは模擬の処理で、送信しません。" : "メンバーの招待とロールの変更は、管理者が行います。"}
           </SectionDescription>
         </SectionHeading>
         {canManage && (
           <SectionActions>
             <Button variant="secondary" onClick={() => setInviteOpen(true)} data-testid="set-invite-open" data-setting-id="invite">
-              メンバーを招待
+              <T>メンバーを招待</T>
             </Button>
           </SectionActions>
         )}
@@ -540,15 +546,15 @@ export function MembersScreen(props: SettingsSectionProps) {
             caption={`${workspaceName(scope)}のメンバー`}
             status={members.status === "idle" ? "loading" : members.status}
             loadingRowCount={4}
-            empty={<DataTableMessage title="メンバーはいません" />}
+            empty={<DataTableMessage title={t("メンバーはいません")} />}
             error={
               <DataTableMessage
                 status="error"
-                title="メンバーの一覧を取得できませんでした"
-                description="サーバーに接続できませんでした（模擬）。"
+                title={t("メンバーの一覧を取得できませんでした")}
+                description={t("サーバーに接続できませんでした（模擬）。")}
                 action={
                   <Button variant="outline" size="sm" onClick={members.reload}>
-                    再試行
+                    <T>再試行</T>
                   </Button>
                 }
               />
@@ -556,7 +562,7 @@ export function MembersScreen(props: SettingsSectionProps) {
           />
         </TableScrollArea>
       </div>
-      {canManage && (
+      <T>{canManage && (
         <InviteDialog
           open={inviteOpen}
           onOpenChange={setInviteOpen}
@@ -582,12 +588,13 @@ export function MembersScreen(props: SettingsSectionProps) {
             )
           }
         />
-      )}
+      )}</T>
     </Section>
   )
 }
 
 function InviteDialog({ open, onOpenChange, onInvite }: { open: boolean; onOpenChange: (o: boolean) => void; onInvite: (email: string, role: RoleId) => Promise<void> }) {
+  const t = useSystemAccountText()
   const [email, setEmail] = useState("")
   const [role, setRole] = useState<RoleId>("member")
   const [busy, setBusy] = useState(false)
@@ -630,37 +637,37 @@ function InviteDialog({ open, onOpenChange, onInvite }: { open: boolean; onOpenC
             }}
           >
             <DialogHeader>
-              <DialogTitle>メンバーを招待</DialogTitle>
-              <DialogDescription>招待されたメンバーは、メールのリンクから参加します（模擬）。</DialogDescription>
+              <DialogTitle><T>メンバーを招待</T></DialogTitle>
+              <DialogDescription><T>招待されたメンバーは、メールのリンクから参加します（模擬）。</T></DialogDescription>
             </DialogHeader>
             <DialogBody>
               <FieldGroup>
                 <Field invalid={!!error}>
-                  <FieldLabel>メールアドレス</FieldLabel>
+                  <FieldLabel><T>メールアドレス</T></FieldLabel>
                   <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" data-testid="set-invite-email" />
-                  {error && <FieldError>{error}</FieldError>}
+                  <T>{error && <FieldError><T>{error}</T></FieldError>}</T>
                 </Field>
                 <Field>
-                  <FieldLabel>ロール</FieldLabel>
+                  <FieldLabel><T>ロール</T></FieldLabel>
                   <Select items={(Object.keys(roles) as RoleId[]).map((r) => ({ value: r, label: roles[r].name }))} value={role} onValueChange={(v) => v && setRole(v as RoleId)}>
                     <SelectTrigger data-testid="set-invite-role">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {(Object.keys(roles) as RoleId[]).map((r) => (
+                      <T>{(Object.keys(roles) as RoleId[]).map((r) => (
                         <SelectItem key={r} value={r}>
-                          {roles[r].name}
+                          <T>{roles[r].name}</T>
                         </SelectItem>
-                      ))}
+                      ))}</T>
                     </SelectContent>
                   </Select>
-                  <FieldDescription>{roles[role].description}</FieldDescription>
+                  <FieldDescription><T>{roles[role].description}</T></FieldDescription>
                 </Field>
               </FieldGroup>
             </DialogBody>
-            <DialogFooter showCloseButton closeLabel="キャンセル">
+            <DialogFooter showCloseButton closeLabel={t("キャンセル")}>
               <Button type="submit" loading={busy} data-testid="set-invite-submit">
-                招待する
+                <T>招待する</T>
               </Button>
             </DialogFooter>
           </form>

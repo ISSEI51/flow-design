@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { LocalizedDataRegionError } from "./locale"
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement, type ReactNode } from "react"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
+import { systemAccountText } from "./locale"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -6,12 +11,12 @@ import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/toast"
 import { MinimalShell } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
-import { DataRegionError } from "@/patterns/data-states"
 import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
 import { useScopeGuard } from "@/patterns/scope-guard"
 import { SystemBanner, type SystemBannerIssue, type SystemBannerNotice } from "@/patterns/system-banner"
 import { ConditionIcon, ServiceHealthLabel, ServiceUnavailable, SystemStatusIndicator } from "@/patterns/service-state"
 import {
+  conditionLabels,
   canAutoRetry,
   displayJobState,
   getMutationAvailability,
@@ -53,18 +58,29 @@ import { Radio } from "../data-browsing/doc-parts"
 
 export type SystemApi = SystemServer
 
+// The optional Registry labels are provided by the shared Preview foundation
+// commit. Keep this independent branch based on the pinned Preview commit.
+const LocaleJobStatusItem = JobStatusItem as (props: ComponentProps<typeof JobStatusItem> & { stateLabel?: string; progressLabel?: string }) => ReactElement
+const LocaleJobStatusList = JobStatusList as (props: ComponentProps<typeof JobStatusList> & { announcementLabel?: (job: { id: string; name: string; state: JobState }) => string; announcementSeparator?: string }) => ReactElement
+const englishJobState: Record<JobState, string> = {
+  queued: "Queued", running: "Running", "cancel-requested": "Cancellation requested", cancelled: "Canceled",
+  succeeded: "Complete", partial: "Partly failed", failed: "Failed", unknown: "Outcome unknown",
+}
+
 // ---------------------------------------------------------------- 時刻の表示（日本時間に固定する）
 
-const timeFormat = new Intl.DateTimeFormat("ja-JP", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Tokyo" })
-const dateTimeFormat = new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Tokyo" })
-export const formatTime = (ms: number) => timeFormat.format(ms)
-const formatDateTime = (ms: number) => dateTimeFormat.format(ms)
+const timeFormat = { ja: new Intl.DateTimeFormat("ja-JP", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Tokyo" }), en: new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Tokyo" }) }
+const dateTimeFormat = { ja: new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Tokyo" }), en: new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Tokyo" }) }
+export const formatTime = (ms: number, locale: PreviewLocale = "ja") => timeFormat[locale].format(ms)
+const formatDateTime = (ms: number, locale: PreviewLocale = "ja") => dateTimeFormat[locale].format(ms)
 /** メンテナンスの時間帯（同じ日なら終了の時刻だけ） */
-export function formatWindow(start: string, end: string) {
+export function formatWindow(start: string, end: string, locale: PreviewLocale = "ja") {
   const s = new Date(start).getTime()
   const e = new Date(end).getTime()
   const sameDay = new Date(s + 9 * 3600_000).toISOString().slice(0, 10) === new Date(e + 9 * 3600_000).toISOString().slice(0, 10)
-  return `${formatDateTime(s)}〜${sameDay ? formatTime(e) : formatDateTime(e)}（日本時間）`
+  return locale === "en"
+    ? `${formatDateTime(s, locale)}–${sameDay ? formatTime(e, locale) : formatDateTime(e, locale)} JST`
+    : `${formatDateTime(s)}〜${sameDay ? formatTime(e) : formatDateTime(e)}（日本時間）`
 }
 
 const isNetworkError = (error: unknown) => error instanceof MockRequestError && error.code === "network"
@@ -100,8 +116,18 @@ const componentStopImpact: Record<ServiceComponent, string> = {
   billing: "契約と請求のページを利用できません。",
 }
 
-const healthTitle = (component: ServiceComponent, health: ServiceHealth) => {
-  const label = serviceComponentLabels[component]
+const healthTitle = (component: ServiceComponent, health: ServiceHealth, locale: PreviewLocale = "ja") => {
+  const label = systemAccountText(serviceComponentLabels[component], locale)
+  if (locale === "en") {
+    switch (health) {
+      case "degraded": return `${label} is slow`
+      case "partial-outage": return `${label} is partly unavailable`
+      case "outage": return `${label} is unavailable`
+      case "maintenance": return `${label} is under maintenance`
+      case "recovering": return `Checking recovery of ${label}`
+      default: return label
+    }
+  }
   switch (health) {
     case "degraded":
       return `${label}の動作が遅くなっています`
@@ -287,7 +313,7 @@ function useRecoveryTask(monitor: SystemMonitor, id: string, active: boolean) {
 /** 監視の状態から、利用者に示す問題を作る。文はこの製品の例 */
 export function buildSystemIssues(
   monitor: SystemMonitor,
-  { onRetryConnect, onShowDetails }: { onRetryConnect?: () => void; onShowDetails?: () => void } = {}
+  { onRetryConnect, onShowDetails, locale = "ja" }: { onRetryConnect?: () => void; onShowDetails?: () => void; locale?: PreviewLocale } = {}
 ): SystemBannerIssue[] {
   const { connectivity: c, status } = monitor
   const issues: SystemBannerIssue[] = []
@@ -304,7 +330,7 @@ export function buildSystemIssues(
       action: "ネットワークの接続を確かめてから、再接続を試してください。",
       actions: onRetryConnect && (
         <Button variant="outline" size="sm" loading={c.checking} onClick={onRetryConnect}>
-          再接続を試す
+          <T>再接続を試す</T>
         </Button>
       ),
     })
@@ -344,7 +370,9 @@ export function buildSystemIssues(
   // 状態の取得に失敗した間は、最後に取得した状態を時点つきで示す（問題が消えたように見せない）
   const data = status.last
   if (data) {
-    const note = monitor.stale && monitor.status.lastAt !== null ? `（${formatTime(monitor.status.lastAt)}の時点の状態です。最新の状態を確認できません）` : ""
+    const note = monitor.stale && monitor.status.lastAt !== null
+      ? locale === "en" ? ` (as of ${formatTime(monitor.status.lastAt, locale)}; latest status unavailable)` : `（${formatTime(monitor.status.lastAt)}の時点の状態です。最新の状態を確認できません）`
+      : ""
     const healths = serviceComponents.map((k) => data.components[k])
     const product = healths.every((h) => h === "outage") ? "outage" : healths.every((h) => h === "maintenance") ? "maintenance" : null
     if (product) {
@@ -362,7 +390,7 @@ export function buildSystemIssues(
         if (h === "operational" || h === "unknown") continue
         // 停止とメンテナンスは操作を止めるため、表示と読み上げを遅らせない（immediate）
         const impact = h === "outage" || h === "maintenance" ? componentStopImpact[k] : componentImpact[k]
-        issues.push({ id: `service:${k}`, condition: h, scope: componentScope[k], immediate: h === "outage" || h === "maintenance", title: healthTitle(k, h), impact: impact + note })
+        issues.push({ id: `service:${k}`, condition: h, scope: componentScope[k], immediate: h === "outage" || h === "maintenance", title: healthTitle(k, h, locale), impact: systemAccountText(impact, locale) + note })
       }
     }
     for (const m of data.maintenance) {
@@ -372,18 +400,25 @@ export function buildSystemIssues(
         scope: "pages",
         timing: "upcoming",
         dismissible: true,
-        title: `${formatWindow(m.start, m.end)}に、${m.title}を行います`,
-        impact: `この間、${m.components.map((k) => serviceComponentLabels[k]).join("と")}を利用できません。ほかの機能は利用できます。`,
+        title: locale === "en" ? `${formatWindow(m.start, m.end, locale)}: ${systemAccountText(m.title, locale)}` : `${formatWindow(m.start, m.end)}に、${m.title}を行います`,
+        impact: locale === "en"
+          ? `During this time, ${m.components.map((k) => systemAccountText(serviceComponentLabels[k], locale)).join(" and ")} will be unavailable. Other features remain available.`
+          : `この間、${m.components.map((k) => serviceComponentLabels[k]).join("と")}を利用できません。ほかの機能は利用できます。`,
         action: m.action,
         actions: onShowDetails && (
           <Button variant="link" size="sm" onClick={onShowDetails}>
-            詳細を見る
+            <T>詳細を見る</T>
           </Button>
         ),
       })
     }
   }
-  return issues
+  return locale === "en" ? issues.map((issue) => ({
+    ...issue,
+    title: issue.title ? systemAccountText(issue.title, locale) : issue.title,
+    impact: issue.impact ? systemAccountText(issue.impact, locale) : issue.impact,
+    action: issue.action ? systemAccountText(issue.action, locale) : issue.action,
+  })) : issues
 }
 
 /**
@@ -416,15 +451,16 @@ export function SystemBannerArea({
   hideDelay?: number
   className?: string
 }) {
+  const locale = usePreviewLocale()
   const [dismissedState, setDismissed] = useState<string[]>([])
   const dismissed = dismissedProp ?? dismissedState
-  const raw = buildSystemIssues(monitor, { onRetryConnect: monitor.connectivity.check, onShowDetails })
+  const raw = buildSystemIssues(monitor, { onRetryConnect: monitor.connectivity.check, onShowDetails, locale })
   const { banner } = summarizeIssues(include ? raw.filter(include) : raw, { dismissed })
   const stable = useStableIssues(banner, { showDelay, hideDelay, scopeKey })
   // 解消した後に表示を残している接続の問題は、最後の文（オフラインなど）ではなく、確かめていることを示す
   const shown = stable.issues.map((i) =>
     stable.settlingIds.includes(i.id) && i.id === "connectivity"
-      ? { id: i.id, condition: "recovering" as const, scope: i.scope, title: "接続を確認しました", impact: "接続が安定しているかを確かめています。" }
+      ? { id: i.id, condition: "recovering" as const, scope: i.scope, title: systemAccountText("接続を確認しました", locale), impact: systemAccountText("接続が安定しているかを確かめています。", locale) }
       : i
   )
 
@@ -527,49 +563,49 @@ export function SystemSimulatorControls({
   const scenario = currentScenario(api)
   return (
     <div className="flex flex-col gap-4" data-testid={`${name}-controls`}>
-      {parts.includes("network") && (
+      <T>{parts.includes("network") && (
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui">
-          <legend className="mb-1 font-medium">端末のネットワーク（模擬）</legend>
+          <legend className="mb-1 font-medium"><T>端末のネットワーク（模擬）</T></legend>
           <Radio name={`${name}-network`} checked={api.browserOnline} onChange={() => api.setBrowserOnline(true)}>
-            接続している
+            <T>接続している</T>
           </Radio>
           <Radio name={`${name}-network`} checked={!api.browserOnline} onChange={() => api.setBrowserOnline(false)}>
-            切断した
+            <T>切断した</T>
           </Radio>
         </fieldset>
-      )}
-      {parts.includes("reach") && (
+      )}</T>
+      <T>{parts.includes("reach") && (
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui">
-          <legend className="mb-1 font-medium">サービスへの経路（模擬。端末はオンラインのまま）</legend>
+          <legend className="mb-1 font-medium"><T>サービスへの経路（模擬。端末はオンラインのまま）</T></legend>
           <Radio name={`${name}-reach`} checked={api.reachable} onChange={() => api.setReachable(true)}>
-            届く
+            <T>届く</T>
           </Radio>
           <Radio name={`${name}-reach`} checked={!api.reachable} onChange={() => api.setReachable(false)}>
-            届かない
+            <T>届かない</T>
           </Radio>
         </fieldset>
-      )}
-      {parts.includes("service") && (
+      )}</T>
+      <T>{parts.includes("service") && (
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui">
-          <legend className="mb-1 font-medium">サービスの状態（模擬の障害の監視）</legend>
+          <legend className="mb-1 font-medium"><T>サービスの状態（模擬の障害の監視）</T></legend>
           {scenarioOptions.map(([id, label]) => (
             <Radio key={id} name={`${name}-scenario`} checked={scenario === id} onChange={() => api.applyScenario(id)}>
-              {label}
+              <T>{label}</T>
             </Radio>
           ))}
         </fieldset>
-      )}
-      {parts.includes("status") && (
+      )}</T>
+      <T>{parts.includes("status") && (
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui">
-          <legend className="mb-1 font-medium">状態の取得（模擬）</legend>
+          <legend className="mb-1 font-medium"><T>状態の取得（模擬）</T></legend>
           <Radio name={`${name}-status`} checked={!api.statusFails} onChange={() => api.setStatusFails(false)}>
-            成功する
+            <T>成功する</T>
           </Radio>
           <Radio name={`${name}-status`} checked={api.statusFails} onChange={() => api.setStatusFails(true)}>
-            失敗する
+            <T>失敗する</T>
           </Radio>
         </fieldset>
-      )}
+      )}</T>
     </div>
   )
 }
@@ -594,13 +630,14 @@ export function ServiceUnavailableScreen({
   /** 実在する問い合わせ先。ない場合は渡さない */
   contact?: ReactNode
 }) {
+  const locale = usePreviewLocale()
   const { connectivity: c, status, refreshStatus } = monitor
   const condition = status.last && serviceComponents.every((k) => status.last!.components[k] === "maintenance") ? "maintenance" : "outage"
   const [checked, setChecked] = useState(false)
   const statusText = status.checking
     ? "状態を確認しています。"
     : checked && status.lastAt !== null
-      ? `${formatTime(status.lastAt)}に確認しました。まだ利用できません。`
+      ? locale === "en" ? `Checked at ${formatTime(status.lastAt, locale)}. Still unavailable.` : `${formatTime(status.lastAt)}に確認しました。まだ利用できません。`
       : status.report.status === "failed"
         ? "状態を確認できませんでした。"
         : ""
@@ -610,11 +647,11 @@ export function ServiceUnavailableScreen({
       condition={condition}
       className={embedded ? "py-10" : undefined}
       titleAs={embedded ? "h3" : "h1"}
-      title={condition === "maintenance" ? "メンテナンス中です" : "サービスを利用できません"}
+      title={systemAccountText(condition === "maintenance" ? "メンテナンス中です" : "サービスを利用できません", locale)}
       description={
-        condition === "maintenance"
+        systemAccountText(condition === "maintenance"
           ? "顧客の閲覧と編集を含む、すべての機能を利用できません。終了の予定は、わかり次第お知らせします。"
-          : "現在、すべての機能を利用できません。原因を調べています。入力中の内容は、この画面を閉じると失われます。"
+          : "現在、すべての機能を利用できません。原因を調べています。入力中の内容は、この画面を閉じると失われます。", locale)
       }
       actions={
         <Button
@@ -626,16 +663,16 @@ export function ServiceUnavailableScreen({
             c.check()
           }}
         >
-          状態を再確認
+          <T>状態を再確認</T>
         </Button>
       }
-      status={statusText}
+      status={systemAccountText(statusText, locale)}
       links={
         (onOpenStatusPage || contact) && (
           <>
             {onOpenStatusPage && (
               <Button variant="link" className="w-fit" onClick={onOpenStatusPage}>
-                稼働状況のページを見る
+                <T>稼働状況のページを見る</T>
               </Button>
             )}
             {contact}
@@ -645,7 +682,7 @@ export function ServiceUnavailableScreen({
     />
   )
   if (embedded) return <div className="flex min-h-[24rem] items-center">{content}</div>
-  return <MinimalShell header={<span className="text-ui font-medium">営業管理</span>}>{content}</MinimalShell>
+  return <MinimalShell header={<span className="text-ui font-medium"><T>営業管理</T></span>}>{content}</MinimalShell>
 }
 
 // ---------------------------------------------------------------- 製品の画面の例（影響範囲と表示位置）
@@ -671,12 +708,13 @@ export function SystemAppExample({
   onShowDetails?: () => void
   onOpenStatusPage?: () => void
 }) {
-  const { screen } = summarizeIssues(buildSystemIssues(monitor))
+  const locale = usePreviewLocale()
+  const { screen } = summarizeIssues(buildSystemIssues(monitor, { locale }))
   return (
     <div data-testid="sys-app" className="min-w-0 overflow-hidden rounded-lg border border-border">
       <div className="flex min-h-12 flex-wrap items-center gap-x-3 border-b border-border px-4 sm:px-6">
-        <span className="text-ui font-medium">営業管理</span>
-        <span className="text-ui text-muted-foreground">{workspaces[workspace].name}</span>
+        <span className="text-ui font-medium"><T>営業管理</T></span>
+        <span className="text-ui text-muted-foreground"><T>{workspaces[workspace].name}</T></span>
       </div>
       {screen ? (
         <ServiceUnavailableScreen monitor={monitor} embedded onOpenStatusPage={onOpenStatusPage} />
@@ -691,21 +729,22 @@ export function SystemAppExample({
 }
 
 function AppBody({ monitor, workspace }: { monitor: SystemMonitor; workspace: WorkspaceId }) {
+  const t = useSystemAccountText()
   const [query, setQuery] = useState("")
   const [page, setPage] = useState<"customers" | "billing">("customers")
   return (
     <div className="flex flex-col gap-8 px-4 py-6 sm:px-6">
-      <nav aria-label="例の画面のページ" className="flex flex-wrap gap-2">
-        {(
+      <nav aria-label={t("例の画面のページ")} className="flex flex-wrap gap-2">
+        <T>{(
           [
             ["customers", "顧客"],
             ["billing", "契約と請求"],
           ] as const
         ).map(([id, label]) => (
           <Button key={id} variant={page === id ? "secondary" : "ghost"} size="sm" aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>
-            {label}
+            <T>{label}</T>
           </Button>
-        ))}
+        ))}</T>
       </nav>
       {page === "customers" ? (
         <div className="flex flex-col gap-10">
@@ -725,24 +764,26 @@ function AppBody({ monitor, workspace }: { monitor: SystemMonitor; workspace: Wo
 
 // 特定のページに影響する問題は、そのページの中に示す（Banner にしない）
 function BillingPage({ monitor, workspace }: { monitor: SystemMonitor; workspace: WorkspaceId }) {
+  const t = useSystemAccountText()
   const health = monitor.health("billing")
   const down = health === "outage" || health === "partial-outage" || health === "maintenance"
   const plan = workspaces[workspace].plan === "business" ? "ビジネス" : "スタンダード"
   return (
     <section aria-labelledby="sys-billing-title" data-testid="sys-billing" className="flex flex-col gap-4">
       <h3 id="sys-billing-title" className="text-heading">
-        契約と請求
+        <T>契約と請求</T>
       </h3>
-      {down ? (
-        <DataRegionError title={healthTitle("billing", health)} description="顧客の閲覧と編集は利用できます。" data-testid="sys-billing-error" />
+      <T>{down ? (
+        <LocalizedDataRegionError title={healthTitle("billing", health)} description={t("顧客の閲覧と編集は利用できます。")} data-testid="sys-billing-error" />
       ) : (
-        <p className="text-ui">現在のプラン：{plan}</p>
-      )}
+        <p className="text-ui"><T>現在のプラン：</T>{t(plan)}</p>
+      )}</T>
     </section>
   )
 }
 
 function SearchRegion({ monitor, onSearch }: { monitor: SystemMonitor; onSearch: (q: string) => void }) {
+  const t = useSystemAccountText()
   const [text, setText] = useState("")
   const health = monitor.health("search")
   const unavailable = health === "partial-outage" || health === "outage" || health === "maintenance"
@@ -751,16 +792,16 @@ function SearchRegion({ monitor, onSearch }: { monitor: SystemMonitor; onSearch:
   return (
     <section aria-labelledby="sys-search-title" data-testid="sys-search" className="flex flex-col gap-3">
       <h3 id="sys-search-title" className="text-heading">
-        検索
+        <T>検索</T>
       </h3>
-      {unavailable && (
-        <DataRegionError
+      <T>{unavailable && (
+        <LocalizedDataRegionError
           variant="warning"
           title={healthTitle("search", health)}
-          description="一覧の表示と編集は利用できます。"
+          description={t("一覧の表示と編集は利用できます。")}
           data-testid="sys-search-error"
         />
-      )}
+      )}</T>
       <form
         className="flex flex-wrap items-start gap-2"
         onSubmit={(e) => {
@@ -768,21 +809,23 @@ function SearchRegion({ monitor, onSearch }: { monitor: SystemMonitor; onSearch:
           onSearch(text.trim())
         }}
       >
-        <Input aria-label="会社名で検索" value={text} onChange={(e) => setText(e.target.value)} disabled={unavailable} className="w-72 max-w-full" />
+        <Input aria-label={t("会社名で検索")} value={text} onChange={(e) => setText(e.target.value)} disabled={unavailable} className="w-72 max-w-full" />
         <Button type="submit" variant="secondary" disabled={unavailable || offline} aria-describedby={offline && !unavailable ? "sys-search-offline" : undefined}>
-          検索
+          <T>検索</T>
         </Button>
-        {offline && !unavailable && (
+        <T>{offline && !unavailable && (
           <p id="sys-search-offline" className="basis-full text-ui text-muted-foreground">
-            接続が回復すると、検索できます。
+            <T>接続が回復すると、検索できます。</T>
           </p>
-        )}
+        )}</T>
       </form>
     </section>
   )
 }
 
 function CustomersRegion({ monitor, workspace, query }: { monitor: SystemMonitor; workspace: WorkspaceId; query: string }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const { api, connectivity } = monitor
   const { reportFailure, reportReachable } = connectivity
   const data = useBrowseData<{ workspace: WorkspaceId; query: string }, CustomerRow[]>({
@@ -841,30 +884,30 @@ function CustomersRegion({ monitor, workspace, query }: { monitor: SystemMonitor
     <section aria-labelledby="sys-customers-title" data-testid="sys-customers" className="flex flex-col gap-3" aria-busy={data.status === "loading" || undefined}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id="sys-customers-title" className="text-heading">
-          顧客
+          <T>顧客</T>
         </h3>
         <p className="min-h-6 text-ui text-muted-foreground" data-testid="sys-customers-time">
-          {showTime ? `${formatTime(data.fetchedAt!)}の時点の内容` : ""}
+          {showTime ? locale === "en" ? `As of ${formatTime(data.fetchedAt!, locale)}` : `${formatTime(data.fetchedAt!)}の時点の内容` : ""}
         </p>
       </div>
-      {data.refreshFailed && !offline && (
-        <DataRegionError
+      <T>{data.refreshFailed && !offline && (
+        <LocalizedDataRegionError
           variant="warning"
-          title="最新の内容を取得できませんでした"
-          description={data.fetchedAt !== null ? `${formatTime(data.fetchedAt)}の時点の内容を表示しています。` : undefined}
+          title={t("最新の内容を取得できませんでした")}
+          description={data.fetchedAt !== null ? locale === "en" ? `Showing content as of ${formatTime(data.fetchedAt, locale)}.` : `${formatTime(data.fetchedAt)}の時点の内容を表示しています。` : undefined}
           onRetry={data.reload}
           data-testid="sys-customers-refresh-error"
         />
-      )}
-      {data.status === "error" && !outage && !offline && (
-        <DataRegionError title="顧客の一覧を取得できませんでした" onRetry={data.reload} data-testid="sys-customers-error" />
-      )}
-      {data.status === "error" && (offline || outage) && rows.length === 0 && (
+      )}</T>
+      <T>{data.status === "error" && !outage && !offline && (
+        <LocalizedDataRegionError title={t("顧客の一覧を取得できませんでした")} onRetry={data.reload} data-testid="sys-customers-error" />
+      )}</T>
+      <T>{data.status === "error" && (offline || outage) && rows.length === 0 && (
         <p className="text-ui text-muted-foreground" data-testid="sys-customers-empty">
-          接続が回復すると、一覧を表示します。
+          <T>接続が回復すると、一覧を表示します。</T>
         </p>
-      )}
-      {data.status === "loading" ? (
+      )}</T>
+      <T>{data.status === "loading" ? (
         <ul aria-hidden="true" className="flex flex-col">
           {Array.from({ length: 5 }, (_, i) => (
             <li key={i} className="border-b border-border py-3 last:border-b-0">
@@ -877,25 +920,26 @@ function CustomersRegion({ monitor, workspace, query }: { monitor: SystemMonitor
           <ul className={offline || !data.canOperate ? "flex flex-col text-muted-foreground" : "flex flex-col"} data-testid="sys-customers-list">
             {rows.map((r) => (
               <li key={r.id} className="flex flex-wrap justify-between gap-x-4 border-b border-border py-2 text-ui last:border-b-0">
-                <span className="text-foreground">{r.company}</span>
+                <span className="text-foreground"><T>{r.company}</T></span>
                 <span className="text-muted-foreground">{r.owner}</span>
               </li>
             ))}
           </ul>
         )
-      )}
-      {data.status === "ready" && rows.length === 0 && <p className="text-ui text-muted-foreground">条件に一致する顧客はいません</p>}
+      )}</T>
+      <T>{data.status === "ready" && rows.length === 0 && <p className="text-ui text-muted-foreground"><T>条件に一致する顧客はいません</T></p>}</T>
     </section>
   )
 }
 
 function ExportAction({ monitor, workspace }: { monitor: SystemMonitor; workspace: WorkspaceId }) {
+  const locale = usePreviewLocale()
   const availability = monitor.mutation("export")
   const maintenance = monitor.status.last?.maintenance.filter((m) => m.components.includes("export")) ?? []
   return (
     <section aria-labelledby="sys-export-title" data-testid="sys-export" className="flex min-w-0 flex-col gap-3">
       <h3 id="sys-export-title" className="text-heading">
-        書き出し
+        <T>書き出し</T>
       </h3>
       <BackgroundJobsPanel
         monitor={monitor}
@@ -905,30 +949,31 @@ function ExportAction({ monitor, workspace }: { monitor: SystemMonitor; workspac
         unavailableReason={!availability.allowed ? mutationReason(availability.reason, "書き出しを開始") : undefined}
       />
       {/* 閉じられるお知らせを閉じた後も、重大な制限は操作の近くで確認できるようにする */}
-      {maintenance.map((m) => (
+      <T>{maintenance.map((m) => (
         <p key={m.id} className="text-ui text-muted-foreground" data-testid="sys-export-maintenance">
-          {formatWindow(m.start, m.end)}は、メンテナンスのため書き出しを利用できません。
+          {formatWindow(m.start, m.end, locale)}<T>は、メンテナンスのため書き出しを利用できません。</T>
         </p>
-      ))}
+      ))}</T>
     </section>
   )
 }
 
 function NotificationsRegion({ monitor, workspace }: { monitor: SystemMonitor; workspace: WorkspaceId }) {
+  const t = useSystemAccountText()
   const health = monitor.health("notifications")
   const unread = notificationsOf(workspace).filter((n) => !n.read).length
   const down = health === "outage" || health === "partial-outage" || health === "maintenance"
   return (
     <section aria-labelledby="sys-notifications-title" data-testid="sys-notifications" className="flex min-w-0 flex-col gap-3">
       <h3 id="sys-notifications-title" className="text-heading">
-        通知
+        <T>通知</T>
       </h3>
-      {down ? (
+      <T>{down ? (
         // 再取得では解決しない障害のため、再試行を置かない。復旧は監視の状態で反映する
-        <DataRegionError title={healthTitle("notifications", health)} description="ほかの機能は利用できます。" data-testid="sys-notifications-error" />
+        <LocalizedDataRegionError title={healthTitle("notifications", health)} description={t("ほかの機能は利用できます。")} data-testid="sys-notifications-error" />
       ) : (
-        <p className="text-ui">未読の通知が {unread} 件あります</p>
-      )}
+        <p className="text-ui"><T>未読の通知が</T> {unread} <T>件あります</T></p>
+      )}</T>
     </section>
   )
 }
@@ -940,7 +985,21 @@ const toastedJobStates: readonly JobState[] = ["succeeded", "cancelled"]
 
 const fmt = new Intl.NumberFormat("ja-JP")
 
-function jobDescription(job: JobRecord, state: ReturnType<typeof displayJobState>) {
+function jobDescription(job: JobRecord, state: ReturnType<typeof displayJobState>, locale: PreviewLocale = "ja") {
+  if (locale === "en") {
+    const no = `Job ${job.number}`
+    const count = new Intl.NumberFormat("en-US")
+    switch (state) {
+      case "queued": return `${no} is waiting to start.`
+      case "running": return job.progress ? `${no} is running.` : `${no} is running. Progress is unavailable; the job continues if you leave this page.`
+      case "cancel-requested": return `${no}: results may still be applied until the job stops.`
+      case "cancelled": return `${no} was stopped. Partial results were not saved.`
+      case "succeeded": return `${no} processed ${count.format(job.counts?.succeeded ?? 0)} items.`
+      case "partial": return `${no}: ${count.format(job.counts?.succeeded ?? 0)} succeeded, ${count.format(job.counts?.failed ?? 0)} failed. Failed rows were not processed.`
+      case "failed": return `${no} failed. Start it again.`
+      case "unknown": return `${no}: completion could not be confirmed. Check the data before starting it again if needed.`
+    }
+  }
   const no = `処理 ${job.number}`
   switch (state) {
     case "queued":
@@ -996,6 +1055,8 @@ export function BackgroundJobsPanel({
    */
   canStart?: (kind: JobKind) => string | null
 }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const { api, connectivity } = monitor
   const reportFailure = connectivity.reportFailure
   const guard = useScopeGuard(workspace)
@@ -1077,12 +1138,12 @@ export function BackgroundJobsPanel({
     for (const { job: j, state } of views) {
       const before = prev.get(j.id)
       if (!before || before === state || isJobActive(state)) continue
-      if (state === "succeeded") toast({ id: `job-${j.id}`, variant: "success", title: `${j.name}が完了しました`, description: `処理 ${j.number}` })
-      else if (state === "cancelled") toast({ id: `job-${j.id}`, variant: "neutral", title: `${j.name}をキャンセルしました`, description: `処理 ${j.number}` })
+      if (state === "succeeded") toast({ id: `job-${j.id}`, variant: "success", title: locale === "en" ? `${systemAccountText(j.name, locale)} completed` : `${j.name}が完了しました`, description: locale === "en" ? `Job ${j.number}` : `処理 ${j.number}` })
+      else if (state === "cancelled") toast({ id: `job-${j.id}`, variant: "neutral", title: locale === "en" ? `${systemAccountText(j.name, locale)} canceled` : `${j.name}をキャンセルしました`, description: locale === "en" ? `Job ${j.number}` : `処理 ${j.number}` })
     }
     // views は jobs と cancel から作る
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobs, current.cancel, current.loaded, notifyWith, workspace, toast])
+  }, [jobs, current.cancel, current.loaded, notifyWith, workspace, toast, locale])
 
   // 開始の応答（スコープの変更の後に届く場合がある）から、最新の load（最新の guard）を呼ぶ。
   // 応答を待つ間に保持した closure の load は、前のスコープの guard を使うため、begin が無効な Ticket になる
@@ -1156,7 +1217,7 @@ export function BackgroundJobsPanel({
   return (
     <div data-testid={compact ? "sys-export-jobs" : "sys-jobs"} data-workspace={workspace} className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        {kinds.map((kind) => (
+        <T>{kinds.map((kind) => (
           <Button
             key={kind}
             variant="secondary"
@@ -1166,58 +1227,66 @@ export function BackgroundJobsPanel({
             aria-describedby={unavailableReason ? reasonId : undefined}
             onClick={() => start(kind)}
           >
-            {kind === "export" ? "顧客を書き出す" : kind === "import" ? "顧客を取り込む" : jobKindLabels[kind]}
+            <T>{kind === "export" ? "顧客を書き出す" : kind === "import" ? "顧客を取り込む" : jobKindLabels[kind]}</T>
           </Button>
-        ))}
+        ))}</T>
         {!compact && (
           <Button variant="ghost" size="sm" onClick={load}>
-            最新の情報に更新
+            <T>最新の情報に更新</T>
           </Button>
         )}
       </div>
-      {unavailableReason && (
+      <T>{unavailableReason && (
         <p id={reasonId} className="text-ui text-muted-foreground" data-testid="sys-jobs-reason">
-          {unavailableReason}
+          <T>{unavailableReason}</T>
         </p>
-      )}
-      {current.message && (
+      )}</T>
+      <T>{current.message && (
         <p className="text-ui text-muted-foreground" data-testid="sys-jobs-message">
-          {current.message}
+          <T>{current.message}</T>
         </p>
-      )}
-      {current.error && current.fetchedAt !== null && (
-        <DataRegionError
+      )}</T>
+      <T>{current.error && current.fetchedAt !== null && (
+        <LocalizedDataRegionError
           variant="warning"
-          title={current.error}
-          description={`${formatTime(current.fetchedAt)}の時点の状況を表示しています。`}
+          title={t(current.error)}
+          description={locale === "en" ? `Showing status as of ${formatTime(current.fetchedAt, locale)}.` : `${formatTime(current.fetchedAt)}の時点の状況を表示しています。`}
           onRetry={load}
         />
-      )}
-      <JobStatusList
-        jobs={views.map((v) => ({ id: v.job.id, name: `${v.job.name}（処理 ${v.job.number}）`, state: v.state }))}
+      )}</T>
+      <LocaleJobStatusList
+        jobs={views.map((v) => ({ id: v.job.id, name: locale === "en" ? `${t(v.job.name)} (job ${v.job.number})` : `${v.job.name}（処理 ${v.job.number}）`, state: v.state }))}
+        label={locale === "en" ? "Job status" : undefined}
+        announcementLabel={locale === "en" ? (job) => `${job.name}: ${englishJobState[job.state]}` : undefined}
+        announcementSeparator={locale === "en" ? ". " : undefined}
         // Toast で伝える成功とキャンセルの完了だけを除き、失敗、部分的な失敗、結果不明は一覧の読み上げの領域で伝える
         announce={notifyWith === "live-region" ? true : (state) => !toastedJobStates.includes(state)}
-        empty={current.loaded && !compact ? <p className="text-ui text-muted-foreground">処理中の作業はありません</p> : null}
+        empty={current.loaded && !compact ? <p className="text-ui text-muted-foreground"><T>処理中の作業はありません</T></p> : null}
       >
-        {views.map(({ job, state: s }) => (
-          <JobStatusItem
+        <T>{views.map(({ job, state: s }) => (
+          <LocaleJobStatusItem
             key={job.id}
             data-job={job.id}
-            name={job.name}
+            name={t(job.name)}
             state={s}
+            stateLabel={locale === "en" ? englishJobState[s] : undefined}
             progress={job.progress}
-            description={jobDescription(job, s)}
+            progressLabel={locale === "en" ? `${t(job.name)} progress` : undefined}
+            description={jobDescription(job, s, locale)}
+            unit={locale === "en" ? "items" : undefined}
+            progressUnknownLabel={locale === "en" ? "Progress unavailable" : undefined}
+            cancelLabel={locale === "en" ? "Cancel" : undefined}
             onCancel={() => cancel(job)}
             actions={
               s === "unknown" ? (
                 <Button variant="outline" size="sm" onClick={load}>
-                  状態を確認
+                  <T>状態を確認</T>
                 </Button>
               ) : undefined
             }
           />
-        ))}
-      </JobStatusList>
+        ))}</T>
+      </LocaleJobStatusList>
     </div>
   )
 }
@@ -1395,39 +1464,39 @@ export function UnknownSaveExample({
                 : ""
   return (
     <div data-testid="sys-save" data-workspace={workspace} className="flex min-w-0 flex-col gap-4">
-      {onWorkspaceChange && (
+      <T>{onWorkspaceChange && (
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui">
-          <legend className="mb-1 font-medium">ワークスペース</legend>
+          <legend className="mb-1 font-medium"><T>ワークスペース</T></legend>
           {(["hq", "west"] as const).map((w) => (
             <Radio key={w} name="sys-save-workspace" checked={workspace === w} onChange={() => onWorkspaceChange(w)}>
-              {workspaces[w].name}
+              <T>{workspaces[w].name}</T>
             </Radio>
           ))}
         </fieldset>
-      )}
+      )}</T>
       <div className="flex flex-col gap-2">
         <label htmlFor="sys-save-memo" className="text-ui font-medium">
-          {customer.company}のメモ
+          <T>{customer.company}</T><T>のメモ</T>
         </label>
         <Textarea id="sys-save-memo" rows={3} value={d.text} disabled={d.saved === null} onChange={(e) => setDraft({ ...d, text: e.target.value })} aria-describedby="sys-save-status" />
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="secondary" size="sm" onClick={submit} loading={s.status === "saving"} disabled={!canSubmit || (!dirty && s.status !== "failed")}>
-          保存する
+          <T>保存する</T>
         </Button>
         {d.saved === null && d.loadFailed && online && (
           <Button variant="outline" size="sm" onClick={loadMemo}>
-            再試行
+            <T>再試行</T>
           </Button>
         )}
-        {(s.status === "unknown" || s.status === "checking") && (
+        <T>{(s.status === "unknown" || s.status === "checking") && (
           <Button variant="outline" size="sm" loading={s.status === "checking"} disabled={connectivity.status !== "online"} onClick={() => s.status === "unknown" && check(s.requestId, s.text)}>
-            保存されたかを確認
+            <T>保存されたかを確認</T>
           </Button>
-        )}
+        )}</T>
       </div>
       <p id="sys-save-status" role="status" data-testid="sys-save-status" data-status={s.status} data-loaded={d.saved !== null} className="min-h-6 text-ui text-muted-foreground">
-        {message}
+        <T>{message}</T>
       </p>
     </div>
   )
@@ -1435,7 +1504,7 @@ export function UnknownSaveExample({
 
 // ---------------------------------------------------------------- Status Page の例
 
-const incidentTime = (api: SystemApi, minutes: number) => formatDateTime(api.at(minutes))
+const incidentTime = (api: SystemApi, minutes: number, locale: PreviewLocale = "ja") => formatDateTime(api.at(minutes), locale)
 
 /**
  * Status Page の構成の例。全体の稼働状況、機能ごとの状態、現在の障害と対応状況、メンテナンスの予定、過去の障害、最終更新の時刻。
@@ -1443,6 +1512,7 @@ const incidentTime = (api: SystemApi, minutes: number) => formatDateTime(api.at(
  * 実際の Status Page は、主要なサービスと異なる障害の境界で運用する（模擬のため、同じ模擬のサーバーから取得する）。
  */
 export function StatusPageExample({ api = systemServer, headingLevel = 3 }: { api?: SystemApi; headingLevel?: 2 | 3 }) {
+  const locale = usePreviewLocale()
   const guard = useScopeGuard("status-page")
   const [state, setState] = useState<{ data: ServiceStatusResponse | null; status: "loading" | "ready" | "failed" }>({ data: null, status: "loading" })
   const load = useCallback(() => {
@@ -1482,53 +1552,55 @@ export function StatusPageExample({ api = systemServer, headingLevel = 3 }: { ap
   return (
     <div data-testid="sys-status-page" data-overall={overall} className="flex min-w-0 flex-col gap-10">
       <div className="flex flex-col gap-2">
-        <H className="text-section">営業管理の稼働状況</H>
-        <p className="text-caption text-muted-foreground">模擬の Status Page です。実際の障害の監視は行っていません。</p>
+        <H className="text-section"><T>営業管理の稼働状況</T></H>
+        <p className="text-caption text-muted-foreground"><T>模擬の Status Page です。実際の障害の監視は行っていません。</T></p>
       </div>
       <div className="flex flex-col gap-3" aria-busy={state.status === "loading" || undefined}>
         <p role="status" className="flex items-center gap-3 text-heading" data-testid="sys-status-overall">
-          <ServiceHealthLabel health={overall} label={state.status === "loading" ? "状態を取得しています" : overallText[overall]} className="text-heading [&_svg]:size-5" />
+          <ServiceHealthLabel health={overall} label={systemAccountText(state.status === "loading" ? "状態を取得しています" : overallText[overall], locale)} className="text-heading [&_svg]:size-5" />
         </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-ui text-muted-foreground" data-testid="sys-status-updated">
-            {data ? `最終更新：${incidentTime(api, data.updatedAt)}` : state.status === "failed" ? "状態を取得できませんでした。時間をおいて、もう一度更新してください。" : ""}
+            <T>{data ? locale === "en" ? `Last updated: ${incidentTime(api, data.updatedAt, locale)}` : `最終更新：${incidentTime(api, data.updatedAt)}` : state.status === "failed" ? "状態を取得できませんでした。時間をおいて、もう一度更新してください。" : ""}</T>
           </p>
           <Button variant="outline" size="sm" onClick={load} loading={state.status === "loading" && state.data !== null}>
-            最新の情報に更新
+            <T>最新の情報に更新</T>
           </Button>
         </div>
       </div>
-      {data && (
+      <T>{data && (
         <>
           <section className="flex flex-col gap-3">
-            <Sub className="text-heading">機能ごとの状態</Sub>
+            <Sub className="text-heading"><T>機能ごとの状態</T></Sub>
             <dl className="flex flex-col" data-testid="sys-status-components">
               {serviceComponents.map((k) => (
                 <div key={k} className="flex flex-wrap justify-between gap-x-6 gap-y-1 border-b border-border py-3 last:border-b-0">
-                  <dt className="text-ui">{serviceComponentLabels[k]}</dt>
+                  <dt className="text-ui"><T>{serviceComponentLabels[k]}</T></dt>
                   <dd>
-                    <ServiceHealthLabel health={data.components[k]} className="text-muted-foreground" />
+                    <ServiceHealthLabel health={data.components[k]} label={systemAccountText(conditionLabels[data.components[k]], locale)} className="text-muted-foreground" />
                   </dd>
                 </div>
               ))}
             </dl>
           </section>
           <section className="flex flex-col gap-3">
-            <Sub className="text-heading">現在の障害</Sub>
-            {current.length === 0 ? <p className="text-ui text-muted-foreground">現在の障害はありません</p> : <IncidentList api={api} incidents={current} />}
+            <Sub className="text-heading"><T>現在の障害</T></Sub>
+            {current.length === 0 ? <p className="text-ui text-muted-foreground"><T>現在の障害はありません</T></p> : <IncidentList api={api} incidents={current} />}
           </section>
           <section className="flex flex-col gap-3">
-            <Sub className="text-heading">メンテナンスの予定</Sub>
+            <Sub className="text-heading"><T>メンテナンスの予定</T></Sub>
             {data.maintenance.length === 0 ? (
-              <p className="text-ui text-muted-foreground">予定はありません</p>
+              <p className="text-ui text-muted-foreground"><T>予定はありません</T></p>
             ) : (
               <ul className="flex flex-col gap-4" data-testid="sys-status-maintenance">
                 {data.maintenance.map((m) => (
                   <li key={m.id} className="flex flex-col gap-1">
-                    <p className="text-ui font-medium">{m.title}</p>
-                    <p className="text-ui">{formatWindow(m.start, m.end)}</p>
+                    <p className="text-ui font-medium"><T>{m.title}</T></p>
+                    <p className="text-ui">{formatWindow(m.start, m.end, locale)}</p>
                     <p className="text-ui text-muted-foreground">
-                      {m.components.map((k) => serviceComponentLabels[k]).join("と")}を利用できません。{m.action}
+                      {locale === "en"
+                        ? `${m.components.map((k) => systemAccountText(serviceComponentLabels[k], locale)).join(" and ")} ${m.components.length === 1 ? "is" : "are"} unavailable. ${systemAccountText(m.action, locale)}`
+                        : `${m.components.map((k) => serviceComponentLabels[k]).join("と")}を利用できません。${m.action}`}
                     </p>
                   </li>
                 ))}
@@ -1536,37 +1608,39 @@ export function StatusPageExample({ api = systemServer, headingLevel = 3 }: { ap
             )}
           </section>
           <section className="flex flex-col gap-3">
-            <Sub className="text-heading">過去の障害</Sub>
+            <Sub className="text-heading"><T>過去の障害</T></Sub>
             <IncidentList api={api} incidents={past} />
           </section>
         </>
-      )}
+      )}</T>
     </div>
   )
 }
 
 function IncidentList({ api, incidents }: { api: SystemApi; incidents: Incident[] }) {
+  const locale = usePreviewLocale()
   return (
     <ul className="flex flex-col gap-6">
-      {incidents.map((i) => (
+      <T>{incidents.map((i) => (
         <li key={i.id} className="flex flex-col gap-2" data-incident={i.id}>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <p className="text-ui font-medium">{i.title}</p>
-            <p className="text-ui text-muted-foreground">{incidentStatusLabels[i.status]}</p>
+            <p className="text-ui font-medium"><T>{i.title}</T></p>
+            <p className="text-ui text-muted-foreground"><T>{incidentStatusLabels[i.status]}</T></p>
           </div>
           <p className="text-caption text-muted-foreground">
-            {i.components.map((k) => serviceComponentLabels[k]).join("、")} ・ {incidentTime(api, i.startedAt)}に発生
-            {i.resolvedAt !== null && ` ・ ${incidentTime(api, i.resolvedAt)}に解決`}
+            {locale === "en" ? i.components.map((k) => systemAccountText(serviceComponentLabels[k], locale)).join(", ") : i.components.map((k) => serviceComponentLabels[k]).join("、")}
+            {locale === "en" ? ` · Started ${incidentTime(api, i.startedAt, locale)}` : ` ・ ${incidentTime(api, i.startedAt)}に発生`}
+            {i.resolvedAt !== null && (locale === "en" ? ` · Resolved ${incidentTime(api, i.resolvedAt, locale)}` : ` ・ ${incidentTime(api, i.resolvedAt)}に解決`)}
           </p>
           <ol className="flex flex-col gap-1">
             {i.updates.map((u) => (
               <li key={u.at} className="text-ui text-muted-foreground">
-                {formatTime(api.at(u.at))}　{u.text}
+                {formatTime(api.at(u.at), locale)}　<T>{u.text}</T>
               </li>
             ))}
           </ol>
         </li>
-      ))}
+      ))}</T>
     </ul>
   )
 }
@@ -1604,7 +1678,7 @@ function StateText({ condition, label }: { condition: SystemCondition; label: st
   return (
     <span className="inline-flex items-center gap-2 text-ui text-muted-foreground">
       <ConditionIcon condition={condition} className="size-4" />
-      {label}
+      <T>{label}</T>
     </span>
   )
 }
@@ -1619,6 +1693,7 @@ type QueueItem = { localId: string; name: string; state: SyncState; attempts: nu
  *   送るときは端末の ID（localId）を重複の防止のキーにする（冪等性）。結果が不明なら、登録されたかを確かめてから送り直す。
  */
 export function OfflineRegistrationExample({ monitor, workspace = "hq", mode, onModeChange }: { monitor: SystemMonitor; workspace?: WorkspaceId; mode: OfflineMode; onModeChange: (m: OfflineMode) => void }) {
+  const t = useSystemAccountText()
   const { api, connectivity } = monitor
   const reportFailure = connectivity.reportFailure
   // 登録は接続を確認できた間（online）だけ。確認していない間（unknown）と再接続の確認中は送らない
@@ -1818,12 +1893,12 @@ export function OfflineRegistrationExample({ monitor, workspace = "hq", mode, on
   return (
     <div data-testid="sys-offline-register" data-mode={mode} className="flex min-w-0 flex-col gap-6">
       <fieldset className="flex flex-col gap-1 text-ui">
-        <legend className="mb-1 font-medium">新規登録の方式</legend>
-        {(Object.keys(offlineModeLabels) as OfflineMode[]).map((m) => (
+        <legend className="mb-1 font-medium"><T>新規登録の方式</T></legend>
+        <T>{(Object.keys(offlineModeLabels) as OfflineMode[]).map((m) => (
           <Radio key={m} name="sys-offline-mode" checked={mode === m} onChange={() => onModeChange(m)}>
-            {offlineModeLabels[m]}
+            <T>{offlineModeLabels[m]}</T>
           </Radio>
-        ))}
+        ))}</T>
       </fieldset>
       <form
         className="flex flex-col gap-2"
@@ -1833,55 +1908,55 @@ export function OfflineRegistrationExample({ monitor, workspace = "hq", mode, on
         }}
       >
         <label htmlFor="sys-offline-name" className="text-ui font-medium">
-          会社名
+          <T>会社名</T>
         </label>
         <div className="flex flex-wrap items-start gap-2">
           <Input id="sys-offline-name" value={name} disabled={inputDisabled} onChange={(e) => changeName(e.target.value)} className="w-72 max-w-full" aria-describedby="sys-offline-reason" />
           <Button type="submit" variant="secondary" loading={online && direct.status === "sending"} disabled={submitDisabled || !name.trim()}>
-            {mode === "offline-queue" && !online ? "端末に保存" : "登録"}
+            <T>{mode === "offline-queue" && !online ? "端末に保存" : "登録"}</T>
           </Button>
         </div>
         <p id="sys-offline-reason" className="min-h-6 text-ui text-muted-foreground" data-testid="sys-offline-reason">
-          {reason}
+          <T>{reason}</T>
         </p>
       </form>
       <div className="flex flex-wrap items-center gap-3">
         <p role="status" className="min-h-6 text-ui text-muted-foreground" data-testid="sys-offline-message" data-direct={direct.status}>
-          {message}
+          <T>{message}</T>
         </p>
-        {(direct.status === "unknown" || direct.status === "checking") && (
+        <T>{(direct.status === "unknown" || direct.status === "checking") && (
           <Button variant="outline" size="sm" loading={direct.status === "checking"} disabled={!online} onClick={confirmDirect}>
-            登録されたかを確認
+            <T>登録されたかを確認</T>
           </Button>
-        )}
+        )}</T>
       </div>
-      {mode === "offline-queue" && queue.length > 0 && (
-        <ul aria-label="端末に保存した登録" className="flex flex-col divide-y divide-border" data-testid="sys-offline-queue">
+      <T>{mode === "offline-queue" && queue.length > 0 && (
+        <ul aria-label={t("端末に保存した登録")} className="flex flex-col divide-y divide-border" data-testid="sys-offline-queue">
           {queue.map((item) => (
             <li key={item.localId} data-sync={item.state} data-registered={isRegisteredOnServer(item.state)} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
               <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-ui font-medium">{item.name}</span>
+                <span className="text-ui font-medium"><T>{item.name}</T></span>
                 <StateText condition={syncCondition[item.state]} label={syncStateLabels[item.state]} />
               </div>
               {item.state === "unknown" && (
                 <Button variant="outline" size="sm" disabled={!online} onClick={() => confirm(item)}>
-                  登録されたかを確認
+                  <T>登録されたかを確認</T>
                 </Button>
               )}
               {(item.state === "failed" || item.state === "conflict") && (
                 <Button variant="ghost" size="sm" onClick={() => setQueue((q) => q.filter((i) => i.localId !== item.localId))}>
-                  端末から削除
+                  <T>端末から削除</T>
                 </Button>
               )}
               {item.state === "failed" && (
                 <Button variant="outline" size="sm" disabled={!online} onClick={() => send({ ...item, attempts: 0 })}>
-                  もう一度送る
+                  <T>もう一度送る</T>
                 </Button>
               )}
             </li>
           ))}
         </ul>
-      )}
+      )}</T>
     </div>
   )
 }
@@ -1890,14 +1965,14 @@ export function OfflineRegistrationExample({ monitor, workspace = "hq", mode, on
 export function SyncStatesList() {
   return (
     <dl className="grid gap-x-8 gap-y-3 text-ui sm:grid-cols-[12rem_1fr]" data-testid="sys-sync-states">
-      {(Object.keys(syncStateLabels) as SyncState[]).map((s) => (
+      <T>{(Object.keys(syncStateLabels) as SyncState[]).map((s) => (
         <div key={s} className="contents">
-          <dt className="font-medium">{({ "saved-locally": "端末への保存", waiting: "同期待ち", syncing: "同期中", synced: "同期成功", failed: "同期失敗", conflict: "競合", unknown: "結果不明" } as const)[s]}</dt>
+          <dt className="font-medium"><T>{({ "saved-locally": "端末への保存", waiting: "同期待ち", syncing: "同期中", synced: "同期成功", failed: "同期失敗", conflict: "競合", unknown: "結果不明" } as const)[s]}</T></dt>
           <dd>
             <StateText condition={syncCondition[s]} label={syncStateLabels[s]} />
           </dd>
         </div>
-      ))}
+      ))}</T>
     </dl>
   )
 }
@@ -1924,20 +1999,20 @@ export function CallConnectionIndicator({ api = systemServer }: { api?: SystemAp
     <div className="flex flex-col gap-6" data-testid="sys-call">
       <div className="flex flex-col gap-4">
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui">
-          <legend className="mb-1 font-medium">接続先</legend>
-          {(Object.keys(callTargets) as CallTarget[]).map((t) => (
+          <legend className="mb-1 font-medium"><T>接続先</T></legend>
+          <T>{(Object.keys(callTargets) as CallTarget[]).map((t) => (
             <Radio key={t} name="sys-call-target" checked={target === t} onChange={() => setTarget(t)}>
-              {callTargets[t]}
+              <T>{callTargets[t]}</T>
             </Radio>
-          ))}
+          ))}</T>
         </fieldset>
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui">
-          <legend className="mb-1 font-medium">接続の確認の方法（模擬）</legend>
+          <legend className="mb-1 font-medium"><T>接続の確認の方法（模擬）</T></legend>
           <Radio name="sys-call-mode" checked={mode === "probe"} onChange={() => setMode("probe")}>
-            疎通の確認の API
+            <T>疎通の確認の API</T>
           </Radio>
           <Radio name="sys-call-mode" checked={mode === "request"} onChange={() => setMode("request")}>
-            業務の要求の応答（疎通の確認の API なし）
+            <T>業務の要求の応答（疎通の確認の API なし）</T>
           </Radio>
         </fieldset>
       </div>
@@ -1948,6 +2023,7 @@ export function CallConnectionIndicator({ api = systemServer }: { api?: SystemAp
 }
 
 function CallConnectionPanel({ api, target, mode }: { api: SystemApi; target: CallTarget; mode: CallConfirmMode }) {
+  const locale = usePreviewLocale()
   const c = useConnectivity({
     probe: mode === "probe" ? ({ signal, target: t }) => api.probe({ signal, target: t }) : undefined,
     browserOnline: api.browser,
@@ -1959,7 +2035,11 @@ function CallConnectionPanel({ api, target, mode }: { api: SystemApi; target: Ca
   const [message, setMessage] = useState("")
   const condition: SystemCondition =
     c.status === "offline" ? "offline" : c.status === "connecting" ? "connecting" : c.status === "unknown" ? "unknown" : "operational"
-  const label =
+  const label = locale === "en"
+    ? condition === "operational" ? `Connected to ${systemAccountText(callTargets[target], locale)}`
+      : condition === "connecting" ? c.confirmedAt === null ? "Connecting" : "Reconnecting"
+      : condition === "offline" ? "Disconnected" : c.checking ? "Checking connection" : "Connection not checked"
+    :
     condition === "operational"
       ? `${callTargets[target]}に接続しています`
       : condition === "connecting"
@@ -1993,15 +2073,17 @@ function CallConnectionPanel({ api, target, mode }: { api: SystemApi; target: Ca
           data-testid="sys-indicator"
           data-status={c.status}
           data-confirmed-by={c.confirmedBy ?? undefined}
-          detail={c.confirmedAt !== null && condition === "operational" && c.confirmedBy ? `${formatTime(c.confirmedAt)}に確認（${confirmedByLabels[c.confirmedBy]}）` : undefined}
+          detail={c.confirmedAt !== null && condition === "operational" && c.confirmedBy
+            ? locale === "en" ? `Confirmed at ${formatTime(c.confirmedAt, locale)} (${systemAccountText(confirmedByLabels[c.confirmedBy], locale)})` : `${formatTime(c.confirmedAt)}に確認（${confirmedByLabels[c.confirmedBy]}）`
+            : undefined}
         />
         {mode === "probe" ? (
           <Button variant="outline" size="sm" onClick={c.check} loading={c.checking} disabled={!api.browserOnline}>
-            接続を確認
+            <T>接続を確認</T>
           </Button>
         ) : (
           <Button variant="outline" size="sm" onClick={fetchHistory} disabled={!api.browserOnline}>
-            通話の履歴を取得
+            <T>通話の履歴を取得</T>
           </Button>
         )}
       </div>
@@ -2014,10 +2096,10 @@ function CallConnectionPanel({ api, target, mode }: { api: SystemApi; target: Ca
           aria-describedby={!call.allowed ? "sys-call-reason" : undefined}
           onClick={() => setMessage(`（模擬）${callTargets[target]}で通話を開始しました。`)}
         >
-          通話を開始
+          <T>通話を開始</T>
         </Button>
         <p id="sys-call-reason" className="min-h-6 text-ui text-muted-foreground" data-testid="sys-call-reason">
-          {call.allowed ? message : call.reason === "unconfirmed" ? "接続を確認できるまで、通話を開始できません。" : mutationReason(call.reason, "通話を開始")}
+          <T>{call.allowed ? message : call.reason === "unconfirmed" ? "接続を確認できるまで、通話を開始できません。" : mutationReason(call.reason, "通話を開始")}</T>
         </p>
       </div>
     </div>
