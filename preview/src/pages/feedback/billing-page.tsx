@@ -13,7 +13,9 @@ import { useToast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 import { PageHeader } from "../../layout/page-header"
+import { useInteractionText } from "../interaction-i18n"
 import { portraitAvatarSource } from "./demo-avatar-assets"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 
 // 7 種類の Feedback を組み合わせた業務画面の例：11 月分の請求書の一括送信。
 // - 読み込み中は Skeleton（一覧の aria-busy と状態の文字で伝える）
@@ -50,24 +52,29 @@ const filters = [
   { value: "no-address", label: "送付先未設定" },
 ]
 
-const yen = (n: number) => `${n.toLocaleString("ja-JP")} 円`
+const yen = (n: number, locale: PreviewLocale) => locale === "en"
+  ? new Intl.NumberFormat("en-US", { style: "currency", currency: "JPY", maximumFractionDigits: 0 }).format(n)
+  : `${n.toLocaleString("ja-JP")} 円`
 
 function IconAction({ label, children }: { label: string; children: React.ReactNode }) {
+  const i18nText = useInteractionText()
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button size="icon-sm" variant="ghost" aria-label={label}>
-            {children}
+          <Button size="icon-sm" variant="ghost" aria-label={i18nText(label)}>
+            {i18nText(children)}
           </Button>
         }
       />
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>{i18nText(label)}</TooltipContent>
     </Tooltip>
   )
 }
 
 export function BillingPage() {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { toast } = useToast()
   const [loading, setLoading] = useState(true)
   const [invoices, setInvoices] = useState(initial)
@@ -107,15 +114,15 @@ export function BillingPage() {
         window.clearInterval(timer.current)
         window.setTimeout(() => setJob(null), 600)
         const sent = queue.length - failures
-        if (sent) toast({ variant: "success", title: `${sent} 件の請求書を送信しました` })
+        if (sent) toast({ variant: "success", title: locale === "en" ? `Sent ${sent} invoices` : `${sent} 件の請求書を送信しました` })
         // 同じ処理の失敗は 1 つの通知にまとめる。失敗は一覧の Badge にも残る
         if (failures)
           toast({
             id: "billing-failed",
             variant: "destructive",
-            title: `${failures} 件の請求書を送信できませんでした`,
-            description: "メールサーバーが応答しませんでした。一覧の「送信失敗」から再送できます",
-            action: { label: "失敗した請求書を表示", onClick: () => setFilter("failed") },
+            title: locale === "en" ? `Failed to send ${failures} invoices` : `${failures} 件の請求書を送信できませんでした`,
+            description: i18nText("メールサーバーが応答しませんでした。一覧の「送信失敗」から再送できます"),
+            action: { label: i18nText("失敗した請求書を表示"), onClick: () => setFilter("failed") },
           })
       }
     }, 400)
@@ -123,26 +130,26 @@ export function BillingPage() {
 
   return (
     <article>
-      <PageHeader name="例：請求書の一括送信" lead="7 種類の Feedback と Button、Select を組み合わせた業務画面。" />
+      <PageHeader name={i18nText("例：請求書の一括送信")} lead={i18nText("7 種類の Feedback と Button、Select を組み合わせた業務画面。")} />
 
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div>
-          <h2 className="text-section">11 月分の請求書</h2>
+          <h2 className="text-section">{i18nText("11 月分の請求書")}</h2>
           <p className="mt-2 flex items-center gap-2 text-ui text-muted-foreground">
             <Avatar size="xs">
               <AvatarImage src={portraitAvatarSource} />
-              <AvatarFallback>佐</AvatarFallback>
+              <AvatarFallback>{i18nText("佐")}</AvatarFallback>
             </Avatar>
-            最終更新：佐藤 健
+            {i18nText("最終更新：佐藤 健")}
           </p>
         </div>
-        <AvatarGroup role="img" aria-label="担当者 3 名：佐藤 健、山田 花子、Hanako Yamada">
+        <AvatarGroup role="img" aria-label={i18nText("担当者 3 名：佐藤 健、山田 花子、Hanako Yamada")}>
           <Avatar size="sm">
             <AvatarImage src={portraitAvatarSource} />
-            <AvatarFallback>佐</AvatarFallback>
+            <AvatarFallback>{i18nText("佐")}</AvatarFallback>
           </Avatar>
           <Avatar size="sm">
-            <AvatarFallback>{getInitials("山田 花子")}</AvatarFallback>
+            <AvatarFallback>{getInitials(i18nText("山田 花子"))}</AvatarFallback>
           </Avatar>
           <Avatar size="sm">
             <AvatarFallback>{getInitials("Hanako Yamada")}</AvatarFallback>
@@ -153,15 +160,15 @@ export function BillingPage() {
 
       <div className="mt-8 flex flex-wrap items-end justify-between gap-4" data-testid="billing-toolbar">
         <Field className="w-56">
-          <FieldLabel>表示</FieldLabel>
-          <Select items={filters} value={filter} onValueChange={(v) => setFilter(v as string)}>
+          <FieldLabel>{i18nText("表示")}</FieldLabel>
+          <Select items={filters.map((item) => ({ ...item, label: i18nText(item.label) }))} value={filter} onValueChange={(v) => setFilter(v as string)}>
             <SelectTrigger data-testid="billing-filter" size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {filters.map((f) => (
                 <SelectItem key={f.value} value={f.value}>
-                  {f.label}
+                  {i18nText(f.label)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -169,30 +176,32 @@ export function BillingPage() {
         </Field>
         <Button data-testid="billing-send" onClick={send} loading={!!job} disabled={loading || !targets.length}>
           <Send />
-          {failed ? `未送信と失敗の請求書を送信（${targets.length} 件）` : `未送信の請求書を送信（${targets.length} 件）`}
+          {locale === "en"
+            ? `Send ${targets.length} ${failed ? "unsent and failed" : "unsent"} invoices`
+            : failed ? `未送信と失敗の請求書を送信（${targets.length} 件）` : `未送信の請求書を送信（${targets.length} 件）`}
         </Button>
       </div>
 
       {job && (
         <Progress data-testid="billing-progress" value={Math.floor((job.done / job.total) * 100)} className="mt-6">
-          <ProgressLabel>請求書を送信しています</ProgressLabel>
-          <ProgressValue>{() => `${job.done} / ${job.total} 件`}</ProgressValue>
+          <ProgressLabel>{i18nText("請求書を送信しています")}</ProgressLabel>
+          <ProgressValue>{() => locale === "en" ? `${job.done} / ${job.total} invoices` : `${job.done} / ${job.total} 件`}</ProgressValue>
         </Progress>
       )}
 
-      <section aria-label="請求書の一覧" aria-busy={loading} className="mt-6" data-testid="billing-list">
+      <section aria-label={i18nText("請求書の一覧")} aria-busy={loading} className="mt-6" data-testid="billing-list">
         <p role="status" className="sr-only">
-          {loading ? "請求書の一覧を読み込んでいます" : ""}
+          {loading ? i18nText("請求書の一覧を読み込んでいます") : ""}
         </p>
         {/* 読み込みの結果として出る注意は、操作の欄（表示の切り替え、送信）より下に置く。
             読み込みが終わっても、操作の欄の位置は動かない。 */}
         {!loading && noAddress > 0 && (
         <Alert variant="warning" className="mb-6" data-testid="billing-alert">
-          <AlertTitle>送付先が未設定の顧客が {noAddress} 件あります</AlertTitle>
-          <AlertDescription>送付先を設定するまで、これらの請求書は送信できません。</AlertDescription>
+          <AlertTitle>{locale === "en" ? `${noAddress} customers have no invoice recipient` : `送付先が未設定の顧客が ${noAddress} 件あります`}</AlertTitle>
+          <AlertDescription>{i18nText("送付先を設定するまで、これらの請求書は送信できません。")}</AlertDescription>
           <AlertAction>
             <Button size="sm" variant="secondary" onClick={() => setFilter("no-address")}>
-              未設定の請求書を表示
+              {i18nText("未設定の請求書を表示")}
             </Button>
           </AlertAction>
         </Alert>
@@ -215,19 +224,19 @@ export function BillingPage() {
                     <AvatarFallback kind="organization">{getInitials(inv.company)}</AvatarFallback>
                   </Avatar>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-ui font-medium">{inv.company}</p>
+                    <p className="truncate text-ui font-medium">{i18nText(inv.company)}</p>
                     <p className="text-caption text-muted-foreground tabular-nums">
-                      {inv.id}　{yen(inv.amount)}
+                      {i18nText(inv.id)}　{yen(inv.amount, locale)}
                     </p>
                   </div>
                   <Badge data-testid={`billing-badge-${inv.id}`} variant={badge[inv.status].variant}>
-                    {badge[inv.status].label}
+                    {i18nText(badge[inv.status].label)}
                   </Badge>
                   <div className="flex">
-                    <IconAction label="請求書を表示">
+                    <IconAction label={i18nText("請求書を表示")}>
                       <Eye />
                     </IconAction>
-                    <IconAction label="送付先を編集">
+                    <IconAction label={i18nText("送付先を編集")}>
                       <Pencil />
                     </IconAction>
                   </div>
@@ -237,7 +246,7 @@ export function BillingPage() {
           ))}
         </ul>
         {!loading && shown.length === 0 && (
-          <p className="py-12 text-center text-ui text-muted-foreground">該当する請求書はありません</p>
+          <p className="py-12 text-center text-ui text-muted-foreground">{i18nText("該当する請求書はありません")}</p>
         )}
       </section>
     </article>

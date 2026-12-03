@@ -4,6 +4,8 @@ import { ArrowRight, Download, Filter, MoreHorizontal, Plus, Search, Sparkles, T
 import { Button, buttonVariants } from "@/components/ui/button"
 
 import { Compare, Row, Section } from "../layout/section"
+import { useInteractionText } from "./interaction-i18n"
+import { usePreviewLocale } from "../preview-locale"
 
 const variants = [
   { variant: "default", name: "Primary", note: "最も重要な操作。1 つの操作グループに原則 1 つ", label: "保存する" },
@@ -35,6 +37,8 @@ function useLoadingDemo() {
 }
 
 export function ButtonPage() {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const demo = useLoadingDemo()
   const form = useLoadingDemo()
   const [clicks, setClicks] = useState(0)
@@ -44,67 +48,67 @@ export function ButtonPage() {
       <p className="text-caption text-muted-foreground">Components</p>
       <h1 className="mt-2 text-page-title">Button</h1>
       <p className="mt-4 max-w-[40rem] text-body text-muted-foreground">
-        処理を実行する操作。ページの移動にはリンクを使う。
+        {i18nText("処理を実行する操作。ページの移動にはリンクを使う。")}
       </p>
 
-      <Section title="種類" lead="重要度の高い順に並べている。補助操作に迷ったら Secondary を使う。">
+      <Section title={i18nText("種類")} lead={i18nText("重要度の高い順に並べている。補助操作に迷ったら Secondary を使う。")}>
         {variants.map((v) => (
-          <Row key={v.variant} label={v.name} note={`variant="${v.variant}"　${v.note}`}>
+          <Row key={v.variant} label={i18nText(v.name)} note={`variant="${v.variant}"　${i18nText(v.note)}`}>
             <Button data-testid={`variant-${v.variant}`} variant={v.variant}>
-              {v.label}
+              {i18nText(v.label)}
             </Button>
             <Button variant={v.variant} disabled>
-              {v.label}
+              {i18nText(v.label)}
             </Button>
           </Row>
         ))}
       </Section>
 
-      <Section title="大きさ" lead="Compact から Default までは文字を 14px、Large だけ 16px にする。">
+      <Section title={i18nText("大きさ")} lead={i18nText("Compact から Default までは文字を 14px、Large だけ 16px にする。")}>
         {sizes.map((s) => (
-          <Row key={s.size} label={`${s.name}　${s.px}`} note={`size="${s.size}"　${s.note}`}>
+          <Row key={s.size} label={`${s.name}　${s.px}`} note={`size="${s.size}"　${i18nText(s.note)}`}>
             <Button data-testid={`size-${s.size}`} size={s.size}>
-              保存する
+              {i18nText("保存する")}
             </Button>
             <Button size={s.size} variant="outline">
               <Plus />
-              追加
+              {i18nText("追加")}
             </Button>
-            <Button data-testid={`size-${s.icon}`} size={s.icon} variant="outline" aria-label="検索">
+            <Button data-testid={`size-${s.icon}`} size={s.icon} variant="outline" aria-label={i18nText("検索")}>
               <Search />
             </Button>
           </Row>
         ))}
       </Section>
 
-      <Section title="状態" lead="ホバー、押下、フォーカスは、実際に操作して確認する。">
-        <Row label="通常 / ホバー / 押下" note="ポインターを重ね、押して確認する">
+      <Section title={i18nText("状態")} lead={i18nText("ホバー、押下、フォーカスは、実際に操作して確認する。")}>
+        <Row label={i18nText("通常 / ホバー / 押下")} note={i18nText("ポインターを重ね、押して確認する")}>
           <Button data-testid="state-default" onClick={() => setClicks((c) => c + 1)}>
-            保存する
+            {i18nText("保存する")}
           </Button>
           <span className="text-ui text-muted-foreground" data-testid="click-count">
-            押した回数：{clicks}
+            {i18nText("押した回数：")}{i18nText(clicks)}
           </span>
         </Row>
-        <Row label="フォーカス" note="Tab キーで移動する">
-          <Button variant="secondary">前へ</Button>
-          <Button variant="secondary">次へ</Button>
+        <Row label={i18nText("フォーカス")} note={i18nText("Tab キーで移動する")}>
+          <Button variant="secondary">{i18nText("前へ")}</Button>
+          <Button variant="secondary">{i18nText("次へ")}</Button>
         </Row>
-        <Row label="無効" note="押せない理由を、近くの文字で示す">
+        <Row label={i18nText("無効")} note={i18nText("押せない理由を、近くの文字で示す")}>
           <Button data-testid="state-disabled" disabled onClick={() => setClicks((c) => c + 1)}>
-            保存する
+            {i18nText("保存する")}
           </Button>
-          <span className="text-ui text-muted-foreground">必須の項目を入力すると押せる</span>
+          <span className="text-ui text-muted-foreground">{i18nText("必須の項目を入力すると押せる")}</span>
         </Row>
-        <Row label="処理中" note="押すと 2 秒間処理中になる。幅は変わらない">
+        <Row label={i18nText("処理中")} note={i18nText("押すと 2 秒間処理中になる。幅は変わらない")}>
           <Button data-testid="state-loading" loading={demo.loading} onClick={demo.run}>
-            請求書を送信
+            {i18nText("請求書を送信")}
           </Button>
           <span className="text-ui text-muted-foreground" data-testid="submit-count">
-            送信した回数：{demo.count}
+            {i18nText("送信した回数：")}{i18nText(demo.count)}
           </span>
         </Row>
-        <Row label="フォームの送信" note="Enter キーでも送信できる。処理中は二重に送信しない">
+        <Row label={i18nText("フォームの送信")} note={i18nText("Enter キーでも送信できる。処理中は二重に送信しない")}>
           <form
             data-testid="form"
             className="flex w-full flex-wrap items-end gap-4"
@@ -114,7 +118,7 @@ export function ButtonPage() {
             }}
           >
             <label className="block w-64">
-              <span className="text-ui font-medium">メールアドレス</span>
+              <span className="text-ui font-medium">{i18nText("メールアドレス")}</span>
               <input
                 data-testid="form-input"
                 type="email"
@@ -123,63 +127,63 @@ export function ButtonPage() {
               />
             </label>
             <Button data-testid="form-submit" type="submit" loading={form.loading}>
-              招待を送信
+              {i18nText("招待を送信")}
             </Button>
           </form>
           <p role="status" data-testid="form-status" className="w-full text-ui text-muted-foreground">
-            {form.loading ? "招待を送信しています" : form.count > 0 ? `招待を送信しました（${form.count} 回）` : ""}
+            {form.loading ? i18nText("招待を送信しています") : form.count > 0 ? (locale === "en" ? `Invitations sent (${form.count} times)` : `招待を送信しました（${form.count} 回）`) : ""}
           </p>
         </Row>
-        <Row label="処理中（固定）" note="表示の確認用">
+        <Row label={i18nText("処理中（固定）")} note={i18nText("表示の確認用")}>
           <Button data-testid="state-loading-fixed" loading>
-            請求書を送信
+            {i18nText("請求書を送信")}
           </Button>
           <Button loading variant="outline">
-            書き出す
+            {i18nText("書き出す")}
           </Button>
         </Row>
       </Section>
 
-      <Section title="アイコン" lead="アイコンは 20px、線の太さは 1.75。文字との間隔は 8px。">
-        <Row label="文字だけ">
-          <Button variant="secondary">書き出す</Button>
+      <Section title={i18nText("アイコン")} lead={i18nText("アイコンは 20px、線の太さは 1.75。文字との間隔は 8px。")}>
+        <Row label={i18nText("文字だけ")}>
+          <Button variant="secondary">{i18nText("書き出す")}</Button>
         </Row>
-        <Row label="前にアイコン" note="操作の種類を補足する">
+        <Row label={i18nText("前にアイコン")} note={i18nText("操作の種類を補足する")}>
           <Button data-testid="icon-start" variant="secondary">
             <Download />
-            書き出す
+            {i18nText("書き出す")}
           </Button>
         </Row>
-        <Row label="後ろにアイコン" note="次の段階へ進む操作">
+        <Row label={i18nText("後ろにアイコン")} note={i18nText("次の段階へ進む操作")}>
           <Button>
-            次へ進む
+            {i18nText("次へ進む")}
             <ArrowRight />
           </Button>
         </Row>
-        <Row label="アイコンだけ" note="aria-label が必須">
-          <Button size="icon" variant="ghost" aria-label="検索">
+        <Row label={i18nText("アイコンだけ")} note={i18nText("aria-label が必須")}>
+          <Button size="icon" variant="ghost" aria-label={i18nText("検索")}>
             <Search />
           </Button>
-          <Button size="icon" variant="ghost" aria-label="絞り込み">
+          <Button size="icon" variant="ghost" aria-label={i18nText("絞り込み")}>
             <Filter />
           </Button>
-          <Button size="icon" variant="ghost" aria-label="その他の操作">
+          <Button size="icon" variant="ghost" aria-label={i18nText("その他の操作")}>
             <MoreHorizontal />
           </Button>
         </Row>
       </Section>
 
-      <Section title="ラベル">
-        <Row label="日本語">
-          <Button>保存する</Button>
+      <Section title={i18nText("ラベル")}>
+        <Row label={i18nText("日本語")}>
+          <Button lang="ja">保存する</Button>
         </Row>
-        <Row label="英語">
+        <Row label={i18nText("英語")}>
           <Button>Save changes</Button>
         </Row>
-        <Row label="長いラベル" note="幅 16rem の中。省略せずに折り返す">
+        <Row label={i18nText("長いラベル")} note={i18nText("幅 16rem の中。省略せずに折り返す")}>
           <div className="w-64" data-testid="long-container">
             <Button data-testid="long-label" className="w-full">
-              請求書をまとめて送信してから一覧に戻る
+              {i18nText("請求書をまとめて送信してから一覧に戻る")}
             </Button>
           </div>
           <div className="w-64">
@@ -190,53 +194,53 @@ export function ButtonPage() {
         </Row>
       </Section>
 
-      <Section title="使用例">
-        <Row label="フォームの操作" note="Primary は 1 つ。右端に置く">
+      <Section title={i18nText("使用例")}>
+        <Row label={i18nText("フォームの操作")} note={i18nText("Primary は 1 つ。右端に置く")}>
           <div className="flex w-full justify-end gap-2">
-            <Button variant="secondary">キャンセル</Button>
-            <Button>保存する</Button>
+            <Button variant="secondary">{i18nText("キャンセル")}</Button>
+            <Button>{i18nText("保存する")}</Button>
           </div>
         </Row>
-        <Row label="取り消せない操作" note="結果を文章で示し、操作の名前を具体的にする">
+        <Row label={i18nText("取り消せない操作")} note={i18nText("結果を文章で示し、操作の名前を具体的にする")}>
           <div className="w-full">
-            <p className="text-body">「山田商事」を削除すると、契約の履歴も削除されます。</p>
+            <p className="text-body">{i18nText("「山田商事」を削除すると、契約の履歴も削除されます。")}</p>
             <div className="mt-6 flex justify-end gap-2">
-              <Button variant="secondary">キャンセル</Button>
+              <Button variant="secondary">{i18nText("キャンセル")}</Button>
               <Button variant="destructive">
                 <Trash2 />
-                山田商事を削除
+                {i18nText("山田商事を削除")}
               </Button>
             </div>
           </div>
         </Row>
-        <Row label="ツールバー" note="よく知られたアイコンだけを使う">
+        <Row label={i18nText("ツールバー")} note={i18nText("よく知られたアイコンだけを使う")}>
           <div className="flex items-center gap-1">
-            <Button size="icon-sm" variant="ghost" aria-label="検索">
+            <Button size="icon-sm" variant="ghost" aria-label={i18nText("検索")}>
               <Search />
             </Button>
-            <Button size="icon-sm" variant="ghost" aria-label="絞り込み">
+            <Button size="icon-sm" variant="ghost" aria-label={i18nText("絞り込み")}>
               <Filter />
             </Button>
             <Button size="sm" variant="secondary">
               <Plus />
-              顧客を追加
+              {i18nText("顧客を追加")}
             </Button>
           </div>
         </Row>
-        <Row label="面の上の補助操作" note="Secondary は面と同じ色になるため、Outline で範囲を示す">
+        <Row label={i18nText("面の上の補助操作")} note={i18nText("Secondary は面と同じ色になるため、Outline で範囲を示す")}>
           <div className="flex w-full flex-wrap items-center justify-between gap-4 rounded-xl bg-muted p-6">
-            <p className="text-ui">CSV ファイルから顧客を読み込めます。</p>
+            <p className="text-ui">{i18nText("CSV ファイルから顧客を読み込めます。")}</p>
             <Button data-testid="outline-on-muted" variant="outline">
-              ファイルを選ぶ
+              {i18nText("ファイルを選ぶ")}
             </Button>
           </div>
         </Row>
-        <Row label="ページの移動" note="見た目をそろえる場合も <a> を使う。Button ではない">
+        <Row label={i18nText("ページの移動")} note={i18nText("見た目をそろえる場合も <a> を使う。Button ではない")}>
           <a data-testid="link-outline" href="#/button?from=link" className={buttonVariants({ variant: "outline" })}>
-            顧客一覧へ
+            {i18nText("顧客一覧へ")}
           </a>
           <a data-testid="link-ghost" href="#/button?from=link" className={buttonVariants({ variant: "ghost" })}>
-            請求書一覧へ
+            {i18nText("請求書一覧へ")}
           </a>
           <div className="w-64" data-testid="link-long-container">
             <a
@@ -244,92 +248,92 @@ export function ButtonPage() {
               href="#/button?from=link"
               className={buttonVariants({ variant: "secondary", className: "w-full" })}
             >
-              今月の請求書と入金の状況をまとめて確認する
+              {i18nText("今月の請求書と入金の状況をまとめて確認する")}
             </a>
           </div>
         </Row>
       </Section>
 
-      <Section title="良い例と悪い例">
+      <Section title={i18nText("良い例と悪い例")}>
         <Compare
           bad={
             <>
-              <Button>キャンセル</Button>
-              <Button>保存する</Button>
+              <Button>{i18nText("キャンセル")}</Button>
+              <Button>{i18nText("保存する")}</Button>
             </>
           }
-          badNote="Primary が 2 つあり、どちらが主要な操作かわからない。"
+          badNote={i18nText("Primary が 2 つあり、どちらが主要な操作かわからない。")}
           good={
             <>
-              <Button variant="secondary">キャンセル</Button>
-              <Button>保存する</Button>
+              <Button variant="secondary">{i18nText("キャンセル")}</Button>
+              <Button>{i18nText("保存する")}</Button>
             </>
           }
-          goodNote="主要な操作だけを Primary にする。"
+          goodNote={i18nText("主要な操作だけを Primary にする。")}
         />
         <Compare
           bad={
             <>
-              <Button variant="outline">キャンセル</Button>
-              <Button variant="outline">下書きを保存</Button>
-              <Button>公開する</Button>
+              <Button variant="outline">{i18nText("キャンセル")}</Button>
+              <Button variant="outline">{i18nText("下書きを保存")}</Button>
+              <Button>{i18nText("公開する")}</Button>
             </>
           }
-          badNote="意味のない境界線が並び、画面の静けさを損なう。"
+          badNote={i18nText("意味のない境界線が並び、画面の静けさを損なう。")}
           good={
             <>
-              <Button variant="secondary">キャンセル</Button>
-              <Button variant="secondary">下書きを保存</Button>
-              <Button>公開する</Button>
+              <Button variant="secondary">{i18nText("キャンセル")}</Button>
+              <Button variant="secondary">{i18nText("下書きを保存")}</Button>
+              <Button>{i18nText("公開する")}</Button>
             </>
           }
-          goodNote="補助操作は Secondary を標準にする。"
+          goodNote={i18nText("補助操作は Secondary を標準にする。")}
         />
         <Compare
           bad={
             <div className="rounded-xl bg-muted p-4">
-              <Button variant="secondary">ファイルを選ぶ</Button>
+              <Button variant="secondary">{i18nText("ファイルを選ぶ")}</Button>
             </div>
           }
-          badNote="面と同じ色になり、押せる範囲がわからない。"
+          badNote={i18nText("面と同じ色になり、押せる範囲がわからない。")}
           good={
             <div className="rounded-xl bg-muted p-4">
-              <Button variant="outline">ファイルを選ぶ</Button>
+              <Button variant="outline">{i18nText("ファイルを選ぶ")}</Button>
             </div>
           }
-          goodNote="範囲を示す必要がある場所では Outline を使う。"
+          goodNote={i18nText("範囲を示す必要がある場所では Outline を使う。")}
         />
         <Compare
-          bad={<Button>実行</Button>}
-          badNote="押した結果がわからない。"
-          good={<Button>請求書を送信</Button>}
-          goodNote="押した結果を、具体的な言葉で示す。"
+          bad={<Button>{i18nText("実行")}</Button>}
+          badNote={i18nText("押した結果がわからない。")}
+          good={<Button>{i18nText("請求書を送信")}</Button>}
+          goodNote={i18nText("押した結果を、具体的な言葉で示す。")}
         />
         <Compare
           bad={
-            <Button size="icon" variant="secondary" aria-label="要約を作成">
+            <Button size="icon" variant="secondary" aria-label={i18nText("要約を作成")}>
               <Sparkles />
             </Button>
           }
-          badNote="アイコンの意味が広く共有されていない。"
+          badNote={i18nText("アイコンの意味が広く共有されていない。")}
           good={
             <Button variant="secondary">
               <Sparkles />
-              要約を作成
+              {i18nText("要約を作成")}
             </Button>
           }
-          goodNote="意味が伝わらないアイコンには文字を添える。"
+          goodNote={i18nText("意味が伝わらないアイコンには文字を添える。")}
         />
         <Compare
-          bad={<Button>顧客を削除</Button>}
-          badNote="取り消せない操作が、通常の主要操作と同じ見た目になっている。"
+          bad={<Button>{i18nText("顧客を削除")}</Button>}
+          badNote={i18nText("取り消せない操作が、通常の主要操作と同じ見た目になっている。")}
           good={
             <Button variant="destructive">
               <Trash2 />
-              顧客を削除
+              {i18nText("顧客を削除")}
             </Button>
           }
-          goodNote="取り消せない操作には Destructive を使う。"
+          goodNote={i18nText("取り消せない操作には Destructive を使う。")}
         />
       </Section>
     </article>

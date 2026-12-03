@@ -23,6 +23,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { SidebarNav, type NavGroup as RegistryNavGroup, type NavItem as RegistryNavItem } from "@/patterns/sidebar-nav"
+import { useInteractionText } from "../interaction-i18n"
 
 // 顧客管理・契約管理の BtoB SaaS のナビゲーション。プレビュー（製品）側のコード。
 // 項目、現在位置、ユーザー情報は、コンポーネントではなくこの画面が持つ。
@@ -100,17 +101,18 @@ export type User = { name: string; email: string }
 
 // 画面が持つ項目（id）に、製品のルーティングで決まるリンク先（href）を付ける。
 // 子の項目を持つ親は、pageLabel がある場合だけ自身のページ（href）を持つ。
-function toRegistryGroups(groups: NavGroup[], hrefFor: (id: string) => string): RegistryNavGroup[] {
+function toRegistryGroups(groups: NavGroup[], hrefFor: (id: string) => string, text: (value: string) => string): RegistryNavGroup[] {
   return groups.map((g) => ({
-    label: g.label,
+    label: g.label && text(g.label),
     items: g.items.map((i): RegistryNavItem => {
       const { children, pageLabel, badge, badgeLabel, ...base } = i
-      if (!children) return badge && badgeLabel ? { ...base, href: hrefFor(i.id), badge, badgeLabel } : { ...base, href: hrefFor(i.id) }
-      const kids = children.map((c) => ({ ...c, href: hrefFor(c.id) }))
-      if (pageLabel) return { ...base, href: hrefFor(i.id), pageLabel, children: kids }
+      const localBase = { ...base, label: text(base.label) }
+      if (!children) return badge && badgeLabel ? { ...localBase, href: hrefFor(i.id), badge, badgeLabel: text(badgeLabel) } : { ...localBase, href: hrefFor(i.id) }
+      const kids = children.map((c) => ({ ...c, label: text(c.label), href: hrefFor(c.id) }))
+      if (pageLabel) return { ...localBase, href: hrefFor(i.id), pageLabel: text(pageLabel), children: kids }
       const [first, ...rest] = kids
       // ページを持たない親は、子の項目が 1 つ以上必要。子がない場合は描画しない項目にせず、通常の項目にする
-      return first ? { ...base, children: [first, ...rest] } : { ...base, href: hrefFor(i.id) }
+      return first ? { ...localBase, children: [first, ...rest] } : { ...localBase, href: hrefFor(i.id) }
     }),
   }))
 }
@@ -132,6 +134,7 @@ export function AppSidebar({
   productName?: string
   className?: string
 }) {
+  const i18nText = useInteractionText()
   const { isMobile, setOpenMobile } = useSidebar()
 
   // ルーティングはこの画面の責務。移動したら、モバイルでは Sheet を閉じる。
@@ -158,13 +161,13 @@ export function AppSidebar({
             F
           </span>
           <span className="truncate text-ui font-semibold group-data-[collapsible=icon]/sidebar:sr-only">
-            {productName}
+            {i18nText(productName)}
           </span>
         </a>
       </SidebarHeader>
       <SidebarContent>
         <SidebarNav
-          groups={toRegistryGroups(groups, hrefFor)}
+          groups={toRegistryGroups(groups, hrefFor, i18nText)}
           currentId={current}
           onNavigate={(id, e) => {
             e.preventDefault()
@@ -178,10 +181,10 @@ export function AppSidebar({
             <SidebarMenuButton
               isActive={current === settingsItem.id}
               render={link(settingsItem)}
-              tooltip={settingsItem.label}
+              tooltip={i18nText(settingsItem.label)}
             >
               <Settings />
-              <span>{settingsItem.label}</span>
+              <span>{i18nText(settingsItem.label)}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -192,8 +195,8 @@ export function AppSidebar({
             </AvatarFallback>
           </Avatar>
           <span className="min-w-0 flex-1 group-data-[collapsible=icon]/sidebar:sr-only">
-            <span className="block truncate text-ui font-medium text-sidebar-foreground">{user.name}</span>
-            <span className="block truncate text-caption text-muted-foreground">{user.email}</span>
+            <span className="block truncate text-ui font-medium text-sidebar-foreground">{i18nText(user.name)}</span>
+            <span className="block truncate text-caption text-muted-foreground">{i18nText(user.email)}</span>
           </span>
         </div>
       </SidebarFooter>
