@@ -62,6 +62,8 @@ function ConfirmActionDialog({
   confirmLabel,
   retryLabel,
   cancelLabel = "キャンセル",
+  changedAcknowledgeLabel = "変更後の内容を確かめました",
+  closeLabel = "閉じる",
   variant = "default",
   progress = "inline",
   confirmationText,
@@ -86,6 +88,10 @@ function ConfirmActionDialog({
   /** 失敗した後の実行のボタン。省略すると confirmLabel */
   retryLabel?: string
   cancelLabel?: string
+  /** 対象の変更を確認したボタン。省略時は日本語。 */
+  changedAcknowledgeLabel?: string
+  /** 結果不明時に実行ボタンの代わりに置く閉じるボタン。省略時は日本語。 */
+  closeLabel?: string
   /** destructive：削除などの破壊的な操作。default：通常の確認（Primary） */
   variant?: "default" | "destructive"
   /** inline：Dialog の中で処理中を示す。external：実行を始めた時点で閉じる（一括の操作） */
@@ -226,7 +232,7 @@ function ConfirmActionDialog({
             <AlertDescription>{changedNotice}</AlertDescription>
             <AlertAction>
               <Button size="sm" variant="secondary" onClick={() => setAckedKey(targetKey)}>
-                変更後の内容を確かめました
+                {changedAcknowledgeLabel}
               </Button>
             </AlertAction>
           </Alert>
@@ -265,7 +271,7 @@ function ConfirmActionDialog({
           </Alert>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>{unknown ? "閉じる" : cancelLabel}</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>{unknown ? closeLabel : cancelLabel}</AlertDialogCancel>
           {!unknown && (
             <AlertDialogAction
               variant={variant === "destructive" ? "destructive" : "default"}
