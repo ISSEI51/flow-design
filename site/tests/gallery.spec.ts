@@ -62,6 +62,23 @@ test("Flow Business keeps its session and route after signing in inside the mana
   await expect(frame.getByRole("heading", { name: "顧客" })).toBeVisible()
 })
 
+test("Flow Business keeps the signed-in session after the Gallery frame leaves the viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 600 })
+  await page.goto("/flow-design/ja/gallery/flow-business/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
+  await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
+  await frame.getByTestId("sign-in-submit").click()
+  await expect(frame.getByTestId("app-shell")).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await expect.poll(() => page.locator(".gallery-stage").evaluate((element) => element.getBoundingClientRect().bottom < 0)).toBe(true)
+  await expect(page.locator(".managed-preview iframe")).toHaveCount(1)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(frame.getByTestId("app-shell")).toBeVisible()
+  await expect(frame.getByRole("heading", { name: "事業の状況" })).toBeVisible()
+})
+
 test("English Flow Business uses the same signed-in dashboard and localized controls", async ({ page }) => {
   await page.goto("/flow-design/en/gallery/flow-business/")
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
