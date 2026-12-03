@@ -578,7 +578,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
                 testId="sheet-facts"
                 items={[
                   { label: i18nText("状態"), value: i18nText(statusLabel[openRow.status]) },
-                  { label: i18nText("月額"), value: yen(openRow.mrr), testId: "sheet-mrr" },
+                  { label: i18nText("月額"), value: i18nText(yen(openRow.mrr)), testId: "sheet-mrr" },
                   { label: i18nText("メールアドレス"), value: openRow.email },
                   { label: i18nText("電話番号"), value: openRow.phone || i18nText("未登録") },
                 ]}

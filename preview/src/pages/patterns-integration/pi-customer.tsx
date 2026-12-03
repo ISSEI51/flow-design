@@ -31,7 +31,7 @@ import {
 } from "../../data/patterns-integration/server"
 import { conditionParams, conditionsFrom } from "./pi-analysis"
 import { onlyOfflineReason, ProtectedContent, usePi } from "./pi-context"
-import { Facts, PiBreadcrumb } from "./pi-parts"
+import { ContactRecords, Facts, PiBreadcrumb } from "./pi-parts"
 import { piHref } from "./pi-router"
 import { useInteractionText } from "../interaction-i18n"
 import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
@@ -216,10 +216,10 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
                 <Facts
                   testId="detail-contract"
                   items={[
-                    { label: i18nText("状態"), value: statusLabel[c.status], testId: "detail-status" },
-                    { label: i18nText("地域"), value: c.region },
-                    { label: i18nText("プラン"), value: planLabel(c.plan) },
-                    { label: i18nText("月額"), value: yen(c.mrr), testId: "detail-mrr" },
+                    { label: i18nText("状態"), value: i18nText(statusLabel[c.status]), testId: "detail-status" },
+                    { label: i18nText("地域"), value: i18nText(c.region) },
+                    { label: i18nText("プラン"), value: i18nText(planLabel(c.plan)) },
+                    { label: i18nText("月額"), value: i18nText(yen(c.mrr)), testId: "detail-mrr" },
                   ]}
                 />
               )}
@@ -255,15 +255,7 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
                   </Button>
                 )}
               </SectionHeader>
-              {c && (c.contacts.length === 0 ? <p className="text-ui text-muted-foreground">{i18nText("記録はありません")}</p> : (
-                <ul className="flex flex-col gap-2 text-ui" data-testid="contact-list">
-                  {c.contacts.map((t, i) => (
-                    <li key={i} className="[overflow-wrap:anywhere]">
-                      {i18nText(t)}
-                    </li>
-                  ))}
-                </ul>
-              ))}
+              {c && <ContactRecords contacts={c.contacts} />}
             </Section>
           </SectionStack>
         )}
