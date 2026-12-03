@@ -779,13 +779,13 @@ function ImportWizard({
             <dl className="flex flex-col gap-1 text-ui" data-testid={`${idPrefix}-earlier`}>
               {runs.slice(0, runIndex).map((x, i) => (
                 <div key={x.jobId} className="flex flex-wrap gap-x-2">
-                  <dt className="text-muted-foreground">{i === 0 ? t("最初の取り込み") : t(`再処理（${i} 回目）`)}</dt>
+                  <dt className="text-muted-foreground">{locale === "en" ? i === 0 ? "Initial import" : `Retry ${i}` : i === 0 ? t("最初の取り込み") : t(`再処理（${i} 回目）`)}</dt>
                   <dd>{x.summary ?? "—"}</dd>
                 </div>
               ))}
               <div className="flex flex-wrap gap-x-2">
                 <dt className="text-muted-foreground">{t("下の結果")}</dt>
-                <dd>{t("失敗した行の再処理（")}{runIndex} {t("回目）")}</dd>
+                <dd>{locale === "en" ? `Retry ${runIndex} of failed rows` : <>{t("失敗した行の再処理（")}{runIndex} {t("回目）")}</>}</dd>
               </div>
             </dl>
           )}
@@ -1328,7 +1328,7 @@ function JobResult({
       ) : (
         <p className="text-ui text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-job`}>
           {job.name}
-          {job.description ? `（${job.description}）` : ""}
+          {job.description ? locale === "en" ? ` (${job.description})` : `（${job.description}）` : ""}
         </p>
       )}
       {cancel?.jobId === job.id && (cancel.status === "unknown" || cancel.status === "rejected") && (
