@@ -414,7 +414,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
               <div className="flex flex-wrap items-center gap-3" data-testid="cross-filter-state">
                 <DataTableAppliedFilters
                   labels={__previewLocale === "en" ? englishAppliedFilterLabels : undefined}
-                  filters={[{ id: "cross", label: "選択中のプラン", value: cross.selection.label, onRemove: cross.clear }]}
+                  filters={[{ id: "cross", label: __previewLocale === "en" ? "Selected plan" : "選択中のプラン", value: cross.selection.label, onRemove: cross.clear }]}
                 />
                 <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "It is applied to the breakdown by contract period and the list of companies that have canceled their contracts." : "契約期間別の内訳と、解約した企業の一覧に適用しています。"}</span>
               </div>
@@ -483,7 +483,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
             actions={
               <>
                 <ListSelect label={__previewLocale === "en" ? "Reason for cancellation" : "解約の理由"} value={reason ?? "all"} items={[{ value: "all", label: __previewLocale === "en" ? "All reasons" : "すべての理由" }, ...reasons.map((r) => ({ value: r, label: __previewLocale === "en" ? englishReasons[r] : r }))]} onChange={(v) => setReason(v === "all" ? null : v)} testId="retention-reason" />
-                <ListSelect label={__previewLocale === "en" ? "sort order" : "並び順"} value={sort} items={[{ value: "end", label: "解約日の新しい順" }, { value: "fee", label: "月額の大きい順" }]} onChange={(v) => setSort(v as "end" | "fee")} testId="retention-sort" />
+                <ListSelect label={__previewLocale === "en" ? "Sort order" : "並び順"} value={sort} items={[{ value: "end", label: __previewLocale === "en" ? "Newest cancellation date" : "解約日の新しい順" }, { value: "fee", label: __previewLocale === "en" ? "Highest monthly fee" : "月額の大きい順" }]} onChange={(v) => setSort(v as "end" | "fee")} testId="retention-sort" />
               </>
             }
             data-testid="retention-accounts"

@@ -17,7 +17,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTit
 import { TableNoValue } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 
-import { formatDate, formatYen, statusLabel, type ContractStatus, type Customer } from "../../data/data-display/customers"
+import { formatDate, formatYen, statusLabel, statusOptions, type ContractStatus, type Customer } from "../../data/data-display/customers"
 import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 
 // 顧客管理の例で共通に使う、列の定義、契約状況の表示、絞り込みの Select、詳細の表示。
@@ -28,15 +28,20 @@ const statusTone: Record<ContractStatus, string> = {
   paused: "bg-warning",
   cancelled: "bg-border-strong",
 }
+const statusSelectOptions = statusOptions.map((s) => ({ value: s.value, label: s.label }))
+const englishStatusLabels: Record<ContractStatus, string> = { active: "Active", trial: "Trial", paused: "Paused", cancelled: "Canceled" }
+const englishStatusOptions = statusOptions.map((s) => ({ value: s.value, label: englishStatusLabels[s.value] }))
+export const localizedStatusOptions = (locale: PreviewLocale) => locale === "en" ? englishStatusOptions : statusSelectOptions
+const englishRegions: Record<string, string> = { "北海道": "Hokkaido", "東北": "Tohoku", "関東": "Kanto", "中部": "Chubu", "近畿": "Kinki", "中国": "Chugoku", "四国": "Shikoku", "九州・沖縄": "Kyushu and Okinawa" }
+export const localizedRegionLabel = (region: string, locale: PreviewLocale) => locale === "en" ? englishRegions[region] ?? region : region
 
 // 色の印と文字で示す。色だけに頼らない。文字は foreground にし、選択中の行の面でもコントラストを保つ。
 export function StatusText({ status }: { status: ContractStatus }) {
   const en = usePreviewLocale() === "en"
-  const english: Record<ContractStatus, string> = { active: "Active", trial: "Trial", paused: "Paused", cancelled: "Canceled" }
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
       <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", statusTone[status])} />
-      {en ? english[status] : statusLabel[status]}
+      {en ? englishStatusLabels[status] : statusLabel[status]}
     </span>
   )
 }
