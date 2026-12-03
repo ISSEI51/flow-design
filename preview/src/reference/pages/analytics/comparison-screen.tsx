@@ -167,7 +167,7 @@ function ComparisonLoaded({
         reason: r.reason,
       }))
       const t = target?.targets[month!] ?? null
-      return { applied: { range: cur.meta.range, filters: cur.meta.filters }, metric, granularity: analysis.granularity, comparison: cmp, rows, target: t === null ? null : { value: t, label: en ? `Target for ${month}` : `${month!.replace("-", "年")}月末の目標` } }
+      return { applied: { range: cur.meta.range, filters: cur.meta.filters }, metric, granularity: analysis.granularity, comparison: cmp, rows, target: t === null ? null : { value: t, label: en ? `Target for ${new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(new Date(`${month}-01T00:00:00`))}` : `${month!.replace("-", "年")}月末の目標` } }
     },
   })
 
