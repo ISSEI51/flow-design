@@ -16,7 +16,7 @@ export function WorkScreen({ route }: { route: Route }) {
   const from = fromDateString(p.get("from"))
   const to = fromDateString(p.get("to"))
   const rows: [string, string][] = []
-  if (from && to) rows.push(["解約日", describeRange({ from, to })])
+  if (from && to) rows.push(["解約日", describeRange({ from, to }, __previewLocale === "en" ? "en-US" : "ja-JP")])
   if (p.get("plan")) rows.push(["プラン", p.get("plan")!.split(",").map((v) => planLabels[v as Plan] ?? v).join("、")])
   if (p.get("region")) rows.push(["地域", p.get("region")!.split(",").map((v) => regionLabels[v as Region] ?? v).join("、")])
   if (p.get("reason")) rows.push(["解約の理由", p.get("reason")!])

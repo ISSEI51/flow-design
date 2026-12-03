@@ -35,8 +35,10 @@ const lineConfig = { actual: { label: "実績", color: "var(--chart-1)" } } sati
 const rainbow = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"]
 
 function MiniBar({ truncated, colorful, gradient, highlight, label }: { truncated?: boolean; colorful?: boolean; gradient?: boolean; highlight?: string; label: string }) {
+  const en = usePreviewLocale() === "en"
+  const config = en ? { count: { ...barConfig.count, label: "New contracts" } } : barConfig
   return (
-    <ChartContainer config={barConfig} aria-label={label} className="aspect-auto h-44 w-full">
+    <ChartContainer config={config} aria-label={label} className="aspect-auto h-44 w-full">
       <BarChart data={bars} margin={{ left: 0, right: 8 }}>
         {gradient && (
           <defs>
@@ -47,7 +49,7 @@ function MiniBar({ truncated, colorful, gradient, highlight, label }: { truncate
           </defs>
         )}
         <CartesianGrid {...chartStyles.grid} />
-        <XAxis dataKey="region" {...chartStyles.axis} interval={0} />
+        <XAxis dataKey="region" {...chartStyles.axis} interval={0} tickFormatter={(value: string) => en ? ({ "関東": "Kanto", "関西": "Kansai", "中部": "Chubu", "九州": "Kyushu", "北海道": "Hokkaido" } as Record<string, string>)[value] ?? value : value} />
         <YAxis
           {...chartStyles.axis}
           width={40}
@@ -55,7 +57,7 @@ function MiniBar({ truncated, colorful, gradient, highlight, label }: { truncate
           ticks={truncated ? [10, 40, 70, 100] : [0, 25, 50, 75, 100]}
           allowDataOverflow
         />
-        <ChartTooltip cursor={false} content={<ChartTooltipContent valueFormatter={(v) => `${v}件`} />} />
+        <ChartTooltip cursor={false} content={<ChartTooltipContent valueFormatter={(v) => en ? `${Number(v).toLocaleString("en-US")} contracts` : `${v}件`} />} />
         <Bar dataKey="count" fill={gradient ? "url(#fd-bad-gradient)" : "var(--color-count)"} radius={[4, 4, 0, 0]} {...chartAnimation}>
           {colorful && bars.map((b, i) => <Cell key={b.region} fill={rainbow[i]} />)}
           {highlight && bars.map((b) => <Cell key={b.region} fill={b.region === highlight ? "var(--primary)" : "var(--border-strong)"} />)}
@@ -66,14 +68,16 @@ function MiniBar({ truncated, colorful, gradient, highlight, label }: { truncate
 }
 
 function MiniLine({ zeroFilled, label }: { zeroFilled?: boolean; label: string }) {
-  const data = monthlyRevenue.slice(2, 10).map((d) => ({ month: d.month.slice(5) + "月", actual: zeroFilled ? (d.actual ?? 0) : d.actual }))
+  const en = usePreviewLocale() === "en"
+  const config = en ? { actual: { ...lineConfig.actual, label: "Actual" } } : lineConfig
+  const data = monthlyRevenue.slice(2, 10).map((d) => ({ month: d.month.slice(5) + (en ? "" : "月"), actual: zeroFilled ? (d.actual ?? 0) : d.actual }))
   return (
-    <ChartContainer config={lineConfig} aria-label={label} className="aspect-auto h-44 w-full">
+    <ChartContainer config={config} aria-label={label} className="aspect-auto h-44 w-full">
       <LineChart data={data} margin={{ left: 0, right: 8 }}>
         <CartesianGrid {...chartStyles.grid} />
         <XAxis dataKey="month" {...chartStyles.axis} />
-        <YAxis {...chartStyles.axis} width={48} domain={zeroFilled ? [0, "auto"] : [1600, 2600]} tickFormatter={(v: number) => v.toLocaleString("ja-JP")} />
-        <ChartTooltip content={<ChartTooltipContent valueFormatter={(v) => `${v.toLocaleString("ja-JP")}万円`} />} />
+        <YAxis {...chartStyles.axis} width={48} domain={zeroFilled ? [0, "auto"] : [1600, 2600]} tickFormatter={(v: number) => v.toLocaleString(en ? "en-US" : "ja-JP")} />
+        <ChartTooltip content={<ChartTooltipContent valueFormatter={(v) => en ? `¥${(Number(v) * 10_000).toLocaleString("en-US")}` : `${v.toLocaleString("ja-JP")}万円`} />} />
         <Line dataKey="actual" stroke="var(--color-actual)" connectNulls={false} {...chartStyles.line} {...chartAnimation} />
       </LineChart>
     </ChartContainer>
@@ -93,7 +97,7 @@ export function ChartPage() {
 
       <Section
         title={__previewLocale === "en" ? "6 types of graphs" : "6 種類のグラフ"}
-        lead={__previewLocale === "en" ? "Press or focus on the graph and use the ← → keys to display the numerical values for each point. The numerical values can also be checked in the table below the graph." : "押すか、グラフにフォーカスして ← → キーで、各点の数値を表示する。数値はグラフの下の表でも確認できる。"}
+        lead={__previewLocale === "en" ? "Press or focus on the graph and use the ← → keys to display the numericactual values for each point. The numericactual values can also be checked in the table below the graph." : "押すか、グラフにフォーカスして ← → キーで、各点の数値を表示する。数値はグラフの下の表でも確認できる。"}
       >
         <fieldset className="mb-10 flex flex-wrap items-center gap-4 text-ui">
           <legend className="sr-only">{__previewLocale === "en" ? "Graph color" : "グラフの色"}</legend>

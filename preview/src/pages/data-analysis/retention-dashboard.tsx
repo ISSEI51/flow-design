@@ -16,14 +16,14 @@ import { useAppShell } from "@/patterns/app-shell"
 import { AnalysisPeriodFilter, ComparisonSelect, GranularitySelect } from "@/patterns/analysis-controls"
 import { describeRange, type ComparisonRange, type DayRange } from "@/patterns/analysis-period"
 import { scopeFilters, useAnalysisQuery, useCrossFilter, type CrossFilterSelection } from "@/patterns/analysis-query"
-import { AnalysisRegion, AnalysisScopeNote } from "@/patterns/analysis-region"
+import { AnalysisRegion, AnalysisScopeNote } from "./analysis-region"
 import { useFilterDraft } from "@/patterns/browse-query"
 import { useBrowseData } from "@/patterns/browse-data"
 import { compareValues } from "@/patterns/comparison"
 import { DataRegionError } from "@/patterns/data-states"
 import { DrillDownLink, captureAnalysisPosition, useAnalysisPositionRestore, type AnalysisPosition } from "@/patterns/drill-down"
 import { getRecordNeighbors } from "@/patterns/list-detail"
-import { ComparisonValue, Metric, MetricDefinition, MetricGroup, Sparkline } from "@/patterns/metric"
+import { ComparisonValue, Metric, MetricDefinition, MetricGroup, Sparkline } from "./analysis-metric"
 import { PageColumns, PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { Section, SectionHeader, SectionHeading, SectionStack, SectionTitle } from "@/patterns/section-layout"
@@ -54,7 +54,7 @@ import {
   type Plan,
   type Term,
 } from "../../data/data-analysis/subscriptions"
-import { BreakdownBars, ChartDetails, countFormat, fmt, ratioFormat, ready, yenFormat } from "./analysis-parts"
+import { BreakdownBars, ChartDetails, countFormat, fmt, ratioFormat, ready, yenFormat , localizedMetricFormat} from "./analysis-parts"
 import { scopeOf, staleLabelOf, useAnalysisData, useSession, type ShownConditions } from "./analysis-session"
 import { APP, appHref, paramsFromQuery, queryFromParams, replaceHash, singleRegionQuery, type Route } from "./analysis-route"
 import { OutOfScopeNotice, RegionNotice, RegionSelect, analysisContextFor, unfairReason, baselineShort, comparisonShort, loadable, workspaceRegionReason } from "./business-dashboard"
@@ -176,7 +176,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
   // Cross-filtering：プラン別の内訳で選んだプランを、契約期間別の内訳と企業の一覧に適用する（選択元のプラン別の内訳と、指標には適用しない）。
   // 適用する領域ごとに forRegion で選択を取り出す（targets に含めない領域には適用しない）
   const scopeFor = (sel: CrossFilterSelection | null) => (sel ? scopeFilters(filters, { plans: [sel.value as Plan] }) : ({ status: "ready", filters, narrowed: [] } as const))
-  const noTargetText = "選んだプランは、ページ全体の条件と重ならないため、対象がありません。"
+  const noTargetText = __previewLocale === "en" ? "The selected plan does not overlap with the page filters, so there are no results." : "選んだプランは、ページ全体の条件と重ならないため、対象がありません。"
   const planSel = cross.forRegion("by-term")
   const scoped = scopeFor(planSel)
   // 全体条件と重ならない場合（conflict）は、対象がない。条件を外して全件を取得しない。
@@ -192,11 +192,11 @@ export function RetentionDashboard({ route }: { route: Route }) {
     listKey,
     () => ({
       ...churnedAccountList({ range: range!, filters: listFilters!, role: session.role, reason, hiddenCountPolicy: session.hiddenCountPolicy }),
-      cond: condOf(listFilters!, { extra: reason ? [`解約の理由：${reason}`] : [] }),
+      cond: condOf(listFilters!, { extra: reason ? [__previewLocale === "en" ? `Churn reason: ${reason}` : `解約の理由：${reason}`] : [] }),
     }),
     scope
   )
-  const stale = (d: Parameters<typeof staleLabelOf>[0]) => staleLabelOf(d, session)
+  const stale = (d: Parameters<typeof staleLabelOf>[0]) => staleLabelOf(d, session, __previewLocale)
   const noTarget = scoped.status !== "ready" ? noTargetText : null
   const listNoTarget = listScoped.status !== "ready" ? noTargetText : null
 
@@ -335,7 +335,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
           <DataRegionError
             variant="warning"
             title={__previewLocale === "en" ? "The period includes days outside the scope of the aggregation" : "期間に、集計の対象の範囲の外の日が含まれます"}
-            description={`集計できるのは ${formatDate(DATA_START)}〜${formatDate(ANALYSIS_TODAY)} です。範囲の外を含む期間の値は「データなし」と示し、0 として数えません。`}
+            description={__previewLocale === "en" ? `Data can be aggregated from ${DATA_START.toLocaleDateString("en-US")} through ${ANALYSIS_TODAY.toLocaleDateString("en-US")}. Values for periods outside this range are shown as “No data” and are not counted as zero.` : `集計できるのは ${formatDate(DATA_START)}〜${formatDate(ANALYSIS_TODAY)} です。範囲の外を含む期間の値は「データなし」と示し、0 として数えません。`}
             data-testid="retention-out-of-range"
           />
         )}
@@ -351,17 +351,17 @@ export function RetentionDashboard({ route }: { route: Route }) {
                 format={ratioFormat}
                 definition={
                   <MetricDefinition label={__previewLocale === "en" ? "Cancellation rate" : "解約率"}>
-                    <p>期間に解約した件数 ÷ 期間の初日の前日に契約中だった件数（{fmt(s?.activeAtStart, countFormat("件"))}）。期間の途中に契約した企業は分母に含めない。</p>
+                    <p>{__previewLocale === "en" ? `Companies churned in the period ÷ companies under contract the day before the period began (${fmt(s?.activeAtStart, localizedMetricFormat(countFormat("件"), "en"))}). Companies that joined during the period are excluded from the denominator.` : `期間に解約した件数 ÷ 期間の初日の前日に契約中だった件数（${fmt(s?.activeAtStart, countFormat("件"))}）。期間の途中に契約した企業は分母に含めない。`}</p>
                   </MetricDefinition>
                 }
-                comparison={cmpReady && <ComparisonValue result={cv(s?.churnRate, "ratio")} label={cmpLabel} baseline={`${baseLabel} ${fmt(s?.churnRate.baseline, ratioFormat)}`} direction="decrease" kind="ratio" format={ratioFormat} data-testid="retention-rate-comparison" />}
+                comparison={cmpReady && <ComparisonValue result={cv(s?.churnRate, "ratio")} label={cmpLabel} baseline={`${baseLabel} ${fmt(s?.churnRate.baseline, localizedMetricFormat(ratioFormat, __previewLocale))}`} direction="decrease" kind="ratio" format={ratioFormat} data-testid="retention-rate-comparison" />}
                 data-testid="retention-rate"
               />
               <Metric
                 label={__previewLocale === "en" ? "Companies that canceled their contracts" : "解約した企業"}
                 value={loadable(st, s?.churned.current)}
                 format={countFormat("社")}
-                comparison={cmpReady && <ComparisonValue result={cv(s?.churned)} label={cmpLabel} baseline={`${baseLabel} ${fmt(s?.churned.baseline, countFormat("社"))}`} direction="decrease" format={countFormat("社")} show="difference" />}
+                comparison={cmpReady && <ComparisonValue result={cv(s?.churned)} label={cmpLabel} baseline={`${baseLabel} ${fmt(s?.churned.baseline, localizedMetricFormat(countFormat("社"), __previewLocale))}`} direction="decrease" format={countFormat("社")} show="difference" />}
                 action={range && <DrillDownLink origin="metric-churned" href={drillHref({})}>{__previewLocale === "en" ? "See list of companies" : "企業の一覧を見る"}</DrillDownLink>}
                 data-testid="retention-churned"
               />
@@ -369,7 +369,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
                 label={__previewLocale === "en" ? "Total monthly amount canceled" : "解約した月額の合計"}
                 value={loadable(st, s?.churnMrr.current)}
                 format={yenFormat}
-                comparison={cmpReady && <ComparisonValue result={cv(s?.churnMrr)} label={cmpLabel} baseline={`${baseLabel} ${fmt(s?.churnMrr.baseline, yenFormat)}`} direction="decrease" format={yenFormat} />}
+                comparison={cmpReady && <ComparisonValue result={cv(s?.churnMrr)} label={cmpLabel} baseline={`${baseLabel} ${fmt(s?.churnMrr.baseline, localizedMetricFormat(yenFormat, __previewLocale))}`} direction="decrease" format={yenFormat} />}
               />
             </MetricGroup>
           </AnalysisRegion>
@@ -421,15 +421,15 @@ export function RetentionDashboard({ route }: { route: Route }) {
                 {byPlan.data && (
                   <BreakdownBars
                     testId="by-plan"
-                    items={byPlan.data.rows.map((r) => ({ key: r.key, label: planLabels[r.key], value: r.rate, detail: `${fmt(r.churned, countFormat("社"))}が解約（期首 ${fmt(r.base, countFormat("社"))}）` }))}
+                    items={byPlan.data.rows.map((r) => ({ key: r.key, label: planLabels[r.key], value: r.rate, detail: __previewLocale === "en" ? `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))} churned (${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))} at start)` : `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))}が解約（期首 ${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))}）` }))}
                     format={ratioFormat}
                     max={axisMax}
                     selected={cross.selection?.source === "by-plan" && cross.selection.field === "plan" ? cross.selection.value : null}
                     // 適用する領域を選ぶ（契約期間別の内訳と企業の一覧）。主要な指標とプラン別の内訳（選択元）には適用しない
                     onSelect={(item) => cross.toggle({ source: "by-plan", field: "plan", value: item.key, label: item.label, targets: ["by-term", "accounts"] })}
-                    selectLabel={(item) => `${item.label}で絞り込む（解約率 ${fmt(item.value, ratioFormat)}）`}
+                    selectLabel={(item) => __previewLocale === "en" ? `Filter by ${item.label} (churn rate ${fmt(item.value, localizedMetricFormat(ratioFormat, __previewLocale))})` : `${item.label}で絞り込む（解約率 ${fmt(item.value, localizedMetricFormat(ratioFormat, __previewLocale))}）`}
                     drillHref={(item) => drillHref({ dplan: item.key })}
-                    drillLabel={(item) => `${item.label}の内訳を見る`}
+                    drillLabel={(item) => __previewLocale === "en" ? `View breakdown for ${item.label}` : `${item.label}の内訳を見る`}
                   />
                 )}
               </AnalysisRegion>
@@ -438,7 +438,7 @@ export function RetentionDashboard({ route }: { route: Route }) {
                 level={3}
                 status={noTarget ? "ready" : byTerm.status}
                 staleLabel={stale(byTerm)}
-                conditions={planSel ? <AnalysisScopeNote>プラン：{planSel.label}{__previewLocale === "en" ? "(Select by plan breakdown)" : "（プラン別の内訳で選択）"}</AnalysisScopeNote> : null}
+                conditions={planSel ? <AnalysisScopeNote>{__previewLocale === "en" ? `Plan: ${planSel.label} (selected from the plan breakdown)` : `プラン：${planSel.label}（プラン別の内訳で選択）`}</AnalysisScopeNote> : null}
                 error={byTerm.status === "error" ? { title: "契約期間別の内訳を取得できませんでした", onRetry: byTerm.reload } : null}
                 data-testid="retention-by-term"
               >
@@ -447,11 +447,11 @@ export function RetentionDashboard({ route }: { route: Route }) {
                 ) : byTerm.data && (
                   <BreakdownBars
                     testId="by-term"
-                    items={byTerm.data.rows.map((r) => ({ key: r.key, label: termLabels[r.key], value: r.rate, detail: `${fmt(r.churned, countFormat("社"))}が解約（期首 ${fmt(r.base, countFormat("社"))}）` }))}
+                    items={byTerm.data.rows.map((r) => ({ key: r.key, label: termLabels[r.key], value: r.rate, detail: __previewLocale === "en" ? `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))} churned (${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))} at start)` : `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))}が解約（期首 ${fmt(r.base, localizedMetricFormat(countFormat("社"), __previewLocale))}）` }))}
                     format={ratioFormat}
                     max={axisMax}
                     drillHref={(item) => drillHref({ dplan: planSel?.value, dterm: item.key })}
-                    drillLabel={(item) => `${item.label}の企業を見る`}
+                    drillLabel={(item) => __previewLocale === "en" ? `View companies for ${item.label}` : `${item.label}の企業を見る`}
                   />
                 )}
               </AnalysisRegion>
@@ -466,8 +466,8 @@ export function RetentionDashboard({ route }: { route: Route }) {
             error={list.status === "error" ? { title: "解約した企業の一覧を取得できませんでした", onRetry: list.reload } : null}
             conditions={
               <>
-                {listSel && <AnalysisScopeNote>プラン：{listSel.label}{__previewLocale === "en" ? "(Select by plan breakdown)" : "（プラン別の内訳で選択）"}</AnalysisScopeNote>}
-                {reason && <AnalysisScopeNote>解約の理由：{reason}{__previewLocale === "en" ? "(Conditions only for this list)" : "（この一覧だけの条件）"}</AnalysisScopeNote>}
+                {listSel && <AnalysisScopeNote>{__previewLocale === "en" ? `Plan: ${listSel.label} (selected from the plan breakdown)` : `プラン：${listSel.label}（プラン別の内訳で選択）`}</AnalysisScopeNote>}
+                {reason && <AnalysisScopeNote>{__previewLocale === "en" ? `Churn reason: ${reason} (filter for this list only)` : `解約の理由：${reason}（この一覧だけの条件）`}</AnalysisScopeNote>}
               </>
             }
             actions={
@@ -504,9 +504,10 @@ export function RetentionDashboard({ route }: { route: Route }) {
 
 /** 期間がデータの範囲の外を含む場合。0 件と区別する */
 export function OutOfRangeNote() {
+  const __previewLocale = usePreviewLocale()
   return (
     <p className="text-ui text-muted-foreground" data-testid="out-of-range">
-      期間に、集計の対象の範囲（{formatDate(DATA_START)}〜{formatDate(ANALYSIS_TODAY)}）の外の日が含まれるため、集計できません。期間を範囲の中に変えてください。
+      {__previewLocale === "en" ? `The selected period includes dates outside the available range (${DATA_START.toLocaleDateString("en-US")}–${ANALYSIS_TODAY.toLocaleDateString("en-US")}). Choose a period within this range.` : `期間に、集計の対象の範囲（${formatDate(DATA_START)}〜${formatDate(ANALYSIS_TODAY)}）の外の日が含まれるため、集計できません。期間を範囲の中に変えてください。`}
     </p>
   )
 }
@@ -602,7 +603,7 @@ function ChurnTrend({ rows, drill }: { rows: TrendPoint[]; drill: (row: TrendPoi
                       </DrillDownLink>
                       {r.previousYear !== null && (
                         <DrillDownLink origin={`trend-py:${r.key}`} href={drill(r, "baseline")} showIcon={false} className="text-caption text-muted-foreground">
-                          前年（{r.previousYearLabel}）
+                          {__previewLocale === "en" ? `Previous year (${r.previousYearLabel})` : `前年（${r.previousYearLabel}）`}
                         </DrillDownLink>
                       )}
                     </span>
@@ -623,16 +624,16 @@ function CountLine({ total, shown, hidden, concealed, testId }: { total: number 
   // 閲覧できない明細の件数を公開しない設定（concealed）では、件数を示さず、表示できる明細だけであることを示す。
   if (concealed) {
     return (
-      <p className="text-ui tabular-nums" data-testid={testId}>{__previewLocale === "en" ? "Can be displayed " : "表示できる "}{shown}社
+      <p className="text-ui tabular-nums" data-testid={testId}>{__previewLocale === "en" ? `${shown} companies visible` : `表示できる ${shown}社`}
         <span className="text-muted-foreground" data-testid="retention-concealed">{__previewLocale === "en" ? "(Only the business partners that you have permission to view are displayed. The number may not match the total number.)" : "（閲覧の権限がある取引先だけを表示しています。集計の件数と一致しない場合があります）"}</span>
       </p>
     )
   }
   return (
     <p className="text-ui tabular-nums" data-testid={testId}>
-      {total}社
+      {__previewLocale === "en" ? `${total} companies` : `${total}社`}
       {hidden !== null && hidden > 0 && (
-        <span className="text-muted-foreground" data-testid="retention-hidden">{__previewLocale === "en" ? "(You can display " : "（表示できるのは "}{shown}{__previewLocale === "en" ? "Company." : "社。"}{hidden}{__previewLocale === "en" ? "company is a business partner that you do not have permission to view)" : "社は閲覧の権限がない取引先です）"}</span>
+        <span className="text-muted-foreground" data-testid="retention-hidden">{__previewLocale === "en" ? ` (${shown} visible; ${hidden} cannot be viewed with your permissions)` : `（表示できるのは ${shown}社。${hidden}社は閲覧の権限がない取引先です）`}</span>
       )}
     </p>
   )
@@ -702,7 +703,7 @@ function AccountList({
                 <TableCell className="whitespace-nowrap">{termLabels[r.term]}</TableCell>
                 <TableCell className="whitespace-nowrap">{regionLabels[r.region]}</TableCell>
                 <TableCell align="right" className="whitespace-nowrap tabular-nums">
-                  {fmt(r.fee, { ...yenFormat, notation: "standard" })}
+                  {fmt(r.fee, localizedMetricFormat({ ...yenFormat, notation: "standard" }, __previewLocale))}
                 </TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">{formatDate(fromDateString(r.end))}</TableCell>
                 <TableCell>{r.reason}</TableCell>
@@ -713,11 +714,11 @@ function AccountList({
       </TableScrollArea>
       {pages > 1 && (
         <nav aria-label={__previewLocale === "en" ? "List page" : "一覧のページ"} className="flex flex-wrap items-center gap-3 text-ui">
-          <Button variant="outline" size="sm" disabled={current === 0} onClick={() => onPage(current - 1)}>{__previewLocale === "en" ? "previous " : "前の "}{PAGE_SIZE} 社
+          <Button variant="outline" size="sm" disabled={current === 0} onClick={() => onPage(current - 1)}>{__previewLocale === "en" ? `Previous ${PAGE_SIZE} companies` : `前の ${PAGE_SIZE} 社`}
           </Button>
           <span className="tabular-nums" data-testid="retention-page">
             {current + 1} / {pages}{__previewLocale === "en" ? " page" : " ページ"}</span>
-          <Button variant="outline" size="sm" disabled={current >= pages - 1} onClick={() => onPage(current + 1)}>{__previewLocale === "en" ? "next " : "次の "}{PAGE_SIZE} 社
+          <Button variant="outline" size="sm" disabled={current >= pages - 1} onClick={() => onPage(current + 1)}>{__previewLocale === "en" ? `Next ${PAGE_SIZE} companies` : `次の ${PAGE_SIZE} 社`}
           </Button>
         </nav>
       )}
@@ -751,16 +752,16 @@ function AccountSummary({ account }: { account: AccountDetail }) {
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Contract period" : "契約期間"}</dt>
       <dd>{termLabels[account.term]}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Start of contract" : "契約の開始"}</dt>
-      <dd className="tabular-nums">{formatDate(fromDateString(account.start))}</dd>
+      <dd className="tabular-nums">{__previewLocale === "en" ? fromDateString(account.start)?.toLocaleDateString("en-US") ?? "—" : formatDate(fromDateString(account.start))}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Cancellation date" : "解約日"}</dt>
-      <dd className="tabular-nums">{account.end ? formatDate(fromDateString(account.end)) : "契約中"}</dd>
+      <dd className="tabular-nums">{account.end ? (__previewLocale === "en" ? fromDateString(account.end)?.toLocaleDateString("en-US") ?? "—" : formatDate(fromDateString(account.end))) : (__previewLocale === "en" ? "Active" : "契約中")}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Reason for cancellation" : "解約の理由"}</dt>
       <dd>{account.churnReason ?? "—"}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Contact person" : "担当者"}</dt>
       <dd>{account.owner}</dd>
       <dt className="text-muted-foreground">{__previewLocale === "en" ? "Monthly change" : "月額の推移"}</dt>
       <dd>
-        <Sparkline data={account.history} minPoints={2} label={`最後の 12 か月の月額。最後は ${fmt(account.history.filter((v) => v !== null).at(-1), yenFormat)}`} />
+        <Sparkline data={account.history} minPoints={2} label={__previewLocale === "en" ? `Monthly amount over the last 12 months. Last value: ${fmt(account.history.filter((v) => v !== null).at(-1), localizedMetricFormat(yenFormat, __previewLocale))}` : `最後の 12 か月の月額。最後は ${fmt(account.history.filter((v) => v !== null).at(-1), localizedMetricFormat(yenFormat, __previewLocale))}`} />
       </dd>
     </dl>
   )
@@ -770,7 +771,10 @@ function AccountSummary({ account }: { account: AccountDetail }) {
  * 企業が見つからない場合の文。権限不足を不存在と同じに扱う方針（forbiddenDetail: "not-found"）では、本当に存在しない場合と
  * 権限がない場合を同じ文にし、表示の違いから存在を推測できないようにする（Permission States）
  */
-export function accountNotFoundText(forbiddenDetail: "forbidden" | "not-found") {
+export function accountNotFoundText(forbiddenDetail: "forbidden" | "not-found", locale: "ja" | "en" = "ja") {
+  if (locale === "en") return forbiddenDetail === "not-found"
+    ? "This company was not found. The same message appears if it was deleted or you do not have permission to view it."
+    : "This company was not found. It may have been deleted or the URL may be incorrect."
   return forbiddenDetail === "not-found"
     ? "この企業は見つかりません。削除された場合や、表示する権限がない場合も、このように表示されます。"
     : "この企業は見つかりません。削除されたか、URL が正しくない可能性があります。"
@@ -794,9 +798,9 @@ function AccountSheet({ id, onClose, neighbors, onMove }: { id: string | null; o
     <Sheet mode="view" open={id !== null} onOpenChange={(o) => !o && onClose()}>
       <SheetContent size="default" data-testid="account-sheet" aria-busy={account.status === "loading" || undefined}>
         <SheetHeader>
-          <SheetTitle>{d?.name ?? (account.status === "error" ? "企業の詳細" : "読み込み中")}</SheetTitle>
+          <SheetTitle>{d?.name ?? (account.status === "error" ? (__previewLocale === "en" ? "Company details" : "企業の詳細") : (__previewLocale === "en" ? "Loading" : "読み込み中"))}</SheetTitle>
           <SheetDescription>
-            {neighbors.position !== null ? `解約した企業の ${neighbors.position} / ${neighbors.total} 件目` : "解約した企業"}
+            {neighbors.position !== null ? (__previewLocale === "en" ? `Churned company ${neighbors.position} of ${neighbors.total}` : `解約した企業の ${neighbors.position} / ${neighbors.total} 件目`) : (__previewLocale === "en" ? "Churned companies" : "解約した企業")}
           </SheetDescription>
         </SheetHeader>
         <SheetBody>
@@ -805,7 +809,7 @@ function AccountSheet({ id, onClose, neighbors, onMove }: { id: string | null; o
           ) : d ? (
             <AccountSummary account={d} />
           ) : account.isCurrent && d === null ? (
-            <p className="text-ui text-muted-foreground">{accountNotFoundText(session.forbiddenDetail)}</p>
+            <p className="text-ui text-muted-foreground">{accountNotFoundText(session.forbiddenDetail, __previewLocale)}</p>
           ) : (
             <div className="flex flex-col gap-3" aria-hidden="true">
               {Array.from({ length: 6 }, (_, i) => (
@@ -941,7 +945,7 @@ export function RetentionAccountsPage({ route }: { route: Route }) {
     onRestored: () => snapshots.delete(historyKey),
   })
   const onClickCapture = useDrillCapture(historyKey, () => ({ cross: null, sort: "end", page, reason: null }), rootRef)
-  const title = [c.plan && planLabels[c.plan], c.term && termLabels[c.term]].filter(Boolean).join("・")
+  const title = [c.plan && planLabels[c.plan], c.term && termLabels[c.term]].filter(Boolean).join(__previewLocale === "en" ? " · " : "・")
   const nextParams = (extra: Record<string, string>) => Object.fromEntries([...new URLSearchParams(route.params).entries(), ...Object.entries(extra)].filter(([k]) => k !== "page"))
 
   return (
@@ -952,12 +956,12 @@ export function RetentionAccountsPage({ route }: { route: Route }) {
             <AnalysisBreadcrumb items={drillCrumbs(route)} />
           </div>
           <PageHeaderContent>
-            <PageHeaderTitle>{title ? `${title}の解約` : "解約した企業"}</PageHeaderTitle>
+            <PageHeaderTitle>{__previewLocale === "en" ? (title ? `Churned companies: ${title}` : "Churned companies") : (title ? `${title}の解約` : "解約した企業")}</PageHeaderTitle>
             {/* Breadcrumb は分析の階層、ここは集計の条件。同じ情報を繰り返さない */}
             <PageHeaderDescription data-testid="drill-conditions">
-              期間：{c.range ? describeRange(c.range) : "—"}
-              {c.global.regions.length ? ` ・ 地域：${c.global.regions.map((r) => regionLabels[r]).join("、")}` : " ・ すべての地域"}
-              {!c.term && c.global.terms.length ? ` ・ 契約期間：${c.global.terms.map((t) => termLabels[t]).join("、")}` : ""}
+              {__previewLocale === "en" ? "Period: " : "期間："}{c.range ? describeRange(c.range, __previewLocale === "en" ? "en-US" : "ja-JP") : "—"}
+              {__previewLocale === "en" ? (c.global.regions.length ? ` · Regions: ${c.global.regions.map((r) => regionLabels[r]).join(", ")}` : " · All regions") : (c.global.regions.length ? ` ・ 地域：${c.global.regions.map((r) => regionLabels[r]).join("、")}` : " ・ すべての地域")}
+              {!c.term && c.global.terms.length ? (__previewLocale === "en" ? ` · Contract periods: ${c.global.terms.map((t) => termLabels[t]).join(", ")}` : ` ・ 契約期間：${c.global.terms.map((t) => termLabels[t]).join("、")}`) : ""}
             </PageHeaderDescription>
           </PageHeaderContent>
         </PageHeader>
@@ -967,14 +971,14 @@ export function RetentionAccountsPage({ route }: { route: Route }) {
           <DataRegionError
             variant="warning"
             title={__previewLocale === "en" ? "There are no targets in this workspace" : "このワークスペースでは対象がありません"}
-            description={`引き継いだ地域（${c.global.regions.map((r) => regionLabels[r]).join("、")}）は、このワークスペースのデータに含まれません。条件を外して表示することはしません。`}
+            description={__previewLocale === "en" ? `The inherited regions (${c.global.regions.map((r) => regionLabels[r]).join(", ")}) are not included in this workspace’s data. The filters remain in effect.` : `引き継いだ地域（${c.global.regions.map((r) => regionLabels[r]).join("、")}）は、このワークスペースのデータに含まれません。条件を外して表示することはしません。`}
             data-testid="drill-out-of-scope"
           />
         ) : conflict ? (
           <DataRegionError
             variant="warning"
             title={__previewLocale === "en" ? "There are no companies that match the conditions on the entire page." : "ページ全体の条件と重なる企業がありません"}
-            description={`選んだ対象（${title}）が、分析の画面の条件（契約期間：${c.global.terms.map((t) => termLabels[t]).join("、")}）に含まれていません。条件を外して表示することはしません。`}
+            description={__previewLocale === "en" ? `The selected target (${title}) is not included in the analysis filters (contract periods: ${c.global.terms.map((t) => termLabels[t]).join(", ")}). The filters remain in effect.` : `選んだ対象（${title}）が、分析の画面の条件（契約期間：${c.global.terms.map((t) => termLabels[t]).join("、")}）に含まれていません。条件を外して表示することはしません。`}
             data-testid="drill-conflict"
           />
         ) : (
@@ -984,10 +988,10 @@ export function RetentionAccountsPage({ route }: { route: Route }) {
                 {byTerm.data && (
                   <BreakdownBars
                     testId="drill-term"
-                    items={byTerm.data.map((r) => ({ key: r.key, label: termLabels[r.key], value: r.rate, detail: `${fmt(r.churned, countFormat("社"))}が解約` }))}
+                    items={byTerm.data.map((r) => ({ key: r.key, label: termLabels[r.key], value: r.rate, detail: __previewLocale === "en" ? `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))} churned` : `${fmt(r.churned, localizedMetricFormat(countFormat("社"), __previewLocale))}が解約` }))}
                     format={ratioFormat}
                     drillHref={(item) => appHref("retention-accounts", nextParams({ dterm: item.key }))}
-                    drillLabel={(item) => `${item.label}の企業を見る`}
+                    drillLabel={(item) => __previewLocale === "en" ? `View companies for ${item.label}` : `${item.label}の企業を見る`}
                   />
                 )}
               </AnalysisRegion>
@@ -1051,7 +1055,7 @@ function DrillAccountTable({
                 <TableCell>{planLabels[r.plan]}</TableCell>
                 <TableCell className="whitespace-nowrap">{termLabels[r.term]}</TableCell>
                 <TableCell align="right" className="whitespace-nowrap tabular-nums">
-                  {fmt(r.fee, { ...yenFormat, notation: "standard" })}
+                  {fmt(r.fee, localizedMetricFormat({ ...yenFormat, notation: "standard" }, __previewLocale))}
                 </TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">{formatDate(fromDateString(r.end))}</TableCell>
               </TableRow>
@@ -1061,11 +1065,11 @@ function DrillAccountTable({
       </TableScrollArea>
       {pages > 1 && (
         <nav aria-label={__previewLocale === "en" ? "List page" : "一覧のページ"} className="flex flex-wrap items-center gap-3 text-ui">
-          <Button variant="outline" size="sm" disabled={current === 0} onClick={() => onPage(current - 1)}>{__previewLocale === "en" ? "previous " : "前の "}{PAGE_SIZE} 社
+          <Button variant="outline" size="sm" disabled={current === 0} onClick={() => onPage(current - 1)}>{__previewLocale === "en" ? `Previous ${PAGE_SIZE} companies` : `前の ${PAGE_SIZE} 社`}
           </Button>
           <span className="tabular-nums">
             {current + 1} / {pages}{__previewLocale === "en" ? " page" : " ページ"}</span>
-          <Button variant="outline" size="sm" disabled={current >= pages - 1} onClick={() => onPage(current + 1)}>{__previewLocale === "en" ? "next " : "次の "}{PAGE_SIZE} 社
+          <Button variant="outline" size="sm" disabled={current >= pages - 1} onClick={() => onPage(current + 1)}>{__previewLocale === "en" ? `Next ${PAGE_SIZE} companies` : `次の ${PAGE_SIZE} 社`}
           </Button>
         </nav>
       )}

@@ -4,7 +4,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { compareValues, describeComparison } from "@/patterns/comparison"
 import type { Loadable } from "@/patterns/data-states"
-import { ComparisonValue, Metric, MetricDefinition, MetricGroup, MetricTarget, Sparkline } from "@/patterns/metric"
+import { ComparisonValue, Metric, MetricDefinition, MetricGroup, MetricTarget, Sparkline } from "./analysis-metric"
 import { formatMetricValue, type MetricFormat } from "@/patterns/metric-format"
 
 import { overviewData } from "../../data/data-analysis/analysis-model"
@@ -15,7 +15,7 @@ import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
 import { analysisContext, analysisContextFor } from "./business-dashboard"
-import { countFormat, fmt, ratioFormat, ready, yenFormat } from "./analysis-parts"
+import { countFormat, fmt, ratioFormat, ready, yenFormat , localizedMetricFormat} from "./analysis-parts"
 import { usePreviewLocale } from "../../preview-locale"
 
 // Patterns / Data Analysis / Metric Overview の資料のページ。数値はすべて架空の記録（data-analysis/subscriptions.ts）から集計する。
@@ -37,13 +37,13 @@ function HierarchyDemo() {
           label={__previewLocale === "en" ? "MRR (Monthly Recurring Revenue)" : "MRR（月額の契約金額）"}
           value={ready(o.mrr.current)}
           format={yenFormat}
-          status={{ kind: "partial", text: "2026/11/25時点" }}
-          comparison={<ComparisonValue result={compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) })} label={__previewLocale === "en" ? "Monthly change" : "前月比"} baseline={`2026/10/25時点 ${fmt(o.mrr.baseline, yenFormat)}`} direction="increase" format={yenFormat} />}
-          sparkline={<Sparkline data={o.mrrSpark} label={`過去 12 か月の月末の MRR は ${fmt(o.mrrSpark[0], yenFormat)}から ${fmt(o.mrrSpark[11], yenFormat)}に変化`} />}
+          status={{ kind: "partial", text: __previewLocale === "en" ? "As of Nov 25, 2026" : "2026/11/25時点" }}
+          comparison={<ComparisonValue result={compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) })} label={__previewLocale === "en" ? "Monthly change" : "前月比"} baseline={__previewLocale === "en" ? `As of Oct 25, 2026: ${fmt(o.mrr.baseline, localizedMetricFormat(yenFormat, "en"))}` : `2026/10/25時点 ${fmt(o.mrr.baseline, yenFormat)}`} direction="increase" format={yenFormat} />}
+          sparkline={<Sparkline data={o.mrrSpark} label={__previewLocale === "en" ? `Month-end MRR changed from ${fmt(o.mrrSpark[0], localizedMetricFormat(yenFormat, "en"))} to ${fmt(o.mrrSpark[11], localizedMetricFormat(yenFormat, "en"))} over the past 12 months.` : `過去 12 か月の月末の MRR は ${fmt(o.mrrSpark[0], yenFormat)}から ${fmt(o.mrrSpark[11], yenFormat)}に変化`} />}
           definition={
             <MetricDefinition label="MRR">
               <p>{__previewLocale === "en" ? "Total monthly amount (excluding tax) for contracts in effect on that date. Does not include initial costs and usage charges." : "その日に有効な契約の月額の合計（税抜き）。初期費用と従量の料金を含めない。"}</p>
-              <p className="tabular-nums">正確な値：{formatMetricValue(o.mrr.current, { ...yenFormat, notation: "standard" })?.text}</p>
+              <p className="tabular-nums">{__previewLocale === "en" ? "Exact value: " : "正確な値："}{formatMetricValue(o.mrr.current, localizedMetricFormat({ ...yenFormat, notation: "standard" }, __previewLocale))?.text}</p>
             </MetricDefinition>
           }
         />
@@ -64,6 +64,10 @@ const samples: [string, number, MetricFormat][] = [
   ["契約企業数", 428, { unit: "社" }],
   ["営業利益（赤字）", -1_234_000, { unit: "円" }],
 ]
+const englishSampleLabels: Record<string, string> = {
+  "売上": "Revenue", "年間の契約金額": "Annual contract value", "処理件数": "Processed items",
+  "解約率（0〜1 の値 0.032）": "Churn rate (0.032 on a 0–1 scale)", "契約企業数": "Contracted companies", "営業利益（赤字）": "Operating loss",
+}
 
 function FormatDemo() {
   const __previewLocale = usePreviewLocale()
@@ -100,12 +104,12 @@ function FormatDemo() {
                 const r = formatMetricValue(v, { ...format, notation })
                 return (
                   <TableRow key={label}>
-                    <TableCell>{label}</TableCell>
+                    <TableCell>{__previewLocale === "en" ? englishSampleLabels[label] : label}</TableCell>
                     <TableCell align="right" className="whitespace-nowrap tabular-nums" data-testid="mo-format-text">
                       {r?.text}
                     </TableCell>
                     <TableCell align="right" className="whitespace-nowrap tabular-nums text-muted-foreground">
-                      {r?.approximate ? r.exactText : "（同じ）"}
+                      {r?.approximate ? r.exactText : (__previewLocale === "en" ? "(same)" : "（同じ）")}
                     </TableCell>
                   </TableRow>
                 )
@@ -136,10 +140,10 @@ function EvaluationDemo() {
           <Metric
             key={r.label}
             size="compact"
-            label={r.label}
+            label={__previewLocale === "en" ? ({ "売上": "Revenue", "解約率": "Churn rate", "エラー率": "Error rate", "問い合わせ件数": "Inquiries", "契約企業数": "Contracted companies" } as Record<string, string>)[r.label] : r.label}
             value={ready(r.current)}
             format={r.format}
-            comparison={<ComparisonValue result={compareValues({ current: ready(r.current), baseline: ready(r.baseline), kind: r.kind })} label={__previewLocale === "en" ? "Monthly change" : "前月比"} baseline={`前月 ${fmt(r.baseline, r.format)}`} direction={r.direction} kind={r.kind} format={r.format} />}
+            comparison={<ComparisonValue result={compareValues({ current: ready(r.current), baseline: ready(r.baseline), kind: r.kind })} label={__previewLocale === "en" ? "Monthly change" : "前月比"} baseline={__previewLocale === "en" ? `Previous month: ${fmt(r.baseline, localizedMetricFormat(r.format, "en"))}` : `前月 ${fmt(r.baseline, r.format)}`} direction={r.direction} kind={r.kind} format={r.format} />}
           />
         ))}
       </MetricGroup>
@@ -179,6 +183,10 @@ const stateCases: [StateCase, string][] = [
   ["provisional", "未確定"],
   ["nan", "算出できない値（NaN）"],
 ]
+const englishStateLabels: Record<StateCase, string> = {
+  ready: "Ready", zero: "Actual zero", missing: "Missing", loading: "Initial loading", unavailable: "Retrieval failed",
+  stale: "Stale data", provisional: "Provisional", nan: "Cannot calculate (NaN)",
+}
 
 function StatesDemo() {
   const __previewLocale = usePreviewLocale()
@@ -191,7 +199,7 @@ function StatesDemo() {
         <DemoControls legend={__previewLocale === "en" ? "value state" : "値の状態"}>
           {stateCases.map(([v, l]) => (
             <Radio key={v} name="mo-state" checked={c === v} onChange={() => setC(v)}>
-              {l}
+              {__previewLocale === "en" ? englishStateLabels[v] : l}
             </Radio>
           ))}
         </DemoControls>
@@ -200,13 +208,13 @@ function StatesDemo() {
             label={__previewLocale === "en" ? "Unpaid" : "未入金"}
             value={value}
             format={yenFormat}
-            status={c === "stale" ? { kind: "stale", text: "14:32 の時点の値（最新の値を取得できませんでした）" } : c === "provisional" ? { kind: "provisional", text: "未確定（月末に確定）" } : undefined}
+            status={c === "stale" ? { kind: "stale", text: __previewLocale === "en" ? "Value as of 2:32 PM (latest value unavailable)" : "14:32 の時点の値（最新の値を取得できませんでした）" } : c === "provisional" ? { kind: "provisional", text: __previewLocale === "en" ? "Provisional (confirmed at month end)" : "未確定（月末に確定）" } : undefined}
             emptyLabel={__previewLocale === "en" ? "No data" : "データなし"}
             data-testid="mo-state-metric"
           />
           <Metric label={__previewLocale === "en" ? "Number of contracted companies" : "契約企業数"} value={ready(428)} format={countFormat("社")} />
         </MetricGroup>
-        <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Values that cannot be obtained, have no data, or cannot be calculated are given the same size as numerical values and are not emphasized. Do not change the height of the indicator before and after loading." : "取得できない値、データのない値、算出できない値は、数値と同じ大きさで強調しない。読み込みの前後で、指標の高さを変えない。"}</p>
+        <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Values that cannot be obtained, have no data, or cannot be calculated are given the same size as numericactual values and are not emphasized. Do not change the height of the indicator before and after loading." : "取得できない値、データのない値、算出できない値は、数値と同じ大きさで強調しない。読み込みの前後で、指標の高さを変えない。"}</p>
       </div>
     </DemoFrame>
   )
@@ -263,12 +271,12 @@ export function MetricOverviewPage() {
       <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
-            ["主要な指標", "3〜5 個を目安にする（固定の上限ではない）。利用者の判断に必要な指標を先に置き、補助の指標は関連する分析の領域に置く"],
-            ["比較値", "比較の対象（前月比、前年同期比）と、比較の対象の値（前月 4,240万円）を示す。比較に意味がない指標には付けない"],
-            ["時点の指標", "MRR、契約企業数などは、いつの時点の値か（2026/11/25時点）と、比較の基準の時点を示す"],
-            ["定義", "定義によって結果が変わる指標（MRR、解約率など）は、押すと開く Popover で集計方法を示す。判断に必要な情報をホバーだけの Tooltip に置かない"],
-            ["詳細への移動", "実際の詳細がある場合だけ、リンク（「解約の内訳を見る」）を置く。指標の全体をリンクにせず、閲覧だけの指標を押せるように見せない"],
-            ["モバイル", "重要度の順を保ったまま 1 列に並べる。横のスクロールやカルーセルにしない。画面が狭いことを理由に重要な指標を削らない"],
+            [(__previewLocale === "en" ? "Main indicators" : "主要な指標"), (__previewLocale === "en" ? "3 to 5 pieces (not fixed limit). Place the necessary indicators for the user's judgment first, and the auxiliary indicators are placed in the relevant analysis area" : "3〜5 個を目安にする（固定の上限ではない）。利用者の判断に必要な指標を先に置き、補助の指標は関連する分析の領域に置く")],
+            [(__previewLocale === "en" ? "Comparison" : "比較値"), (__previewLocale === "en" ? "The comparison target (from the previous month to the previous year) and the comparison target value (from the previous month 4,240 million yen). No indicators that are not meaningful to comparison" : "比較の対象（前月比、前年同期比）と、比較の対象の値（前月 4,240万円）を示す。比較に意味がない指標には付けない")],
+            [(__previewLocale === "en" ? "Current Indicators" : "時点の指標"), (__previewLocale === "en" ? "MRR, the number of contract companies, etc., indicates the time of comparison (as of 2026/11/25)" : "MRR、契約企業数などは、いつの時点の値か（2026/11/25時点）と、比較の基準の時点を示す")],
+            ["定義", (__previewLocale === "en" ? "The index (MRR, cancellation rate, etc.) that changes the result depending on the definition indicates the aggregate method in Popover to open. Don't put the necessary information in a hover-only tooltip" : "定義によって結果が変わる指標（MRR、解約率など）は、押すと開く Popover で集計方法を示す。判断に必要な情報をホバーだけの Tooltip に置かない")],
+            [(__previewLocale === "en" ? "Move to Details" : "詳細への移動"), (__previewLocale === "en" ? "Set the link (see breakdown of cancellation) only if there is actual details. Do not link the entire indicator and do not show it to press the indicators only for viewing" : "実際の詳細がある場合だけ、リンク（「解約の内訳を見る」）を置く。指標の全体をリンクにせず、閲覧だけの指標を押せるように見せない")],
+            [(__previewLocale === "en" ? "Mobile" : "モバイル"), (__previewLocale === "en" ? "Keep the order of importance and arrange it in one column. Do not scroll horizontally or carousel. Do not sharpen important indicators for reasons that the screen is narrow" : "重要度の順を保ったまま 1 列に並べる。横のスクロールやカルーセルにしない。画面が狭いことを理由に重要な指標を削らない")],
           ]}
         />
       </Section>
@@ -276,11 +284,11 @@ export function MetricOverviewPage() {
       <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
-            "指標の並びは dl（名前は dt、値は dd）。読み上げは画面の文字と同じ（「約4.42億円」）。省略前の値は定義の Popover で示す。",
-            "比較値は、増減と評価を文で読み上げる（「+1.7%（増加、改善）」）。色だけで伝えない。",
-            "目標の Progress の読み上げの値は、表示の範囲に収める前の実際の割合（112.0%）。",
-            "Sparkline は装飾として隠し、推移の要約を支援技術向けの文で示す。",
-            "読み込み中の指標に aria-busy を付け、Skeleton は装飾として扱う。",
+            (__previewLocale === "en" ? "dl (name dt, value dd). The reading is the same as the screen character (approx. 4.42 billion yen). The default value is defined in Popover." : "指標の並びは dl（名前は dt、値は dd）。読み上げは画面の文字と同じ（「約4.42億円」）。省略前の値は定義の Popover で示す。"),
+            (__previewLocale === "en" ? "Compared values are read by sentences (\"+1.7% (increase, improvement)). I don't tell the color only." : "比較値は、増減と評価を文で読み上げる（「+1.7%（増加、改善）」）。色だけで伝えない。"),
+            (__previewLocale === "en" ? "Announce the actual target percentage before clamping the visible Progress bar, for example, 112.0%." : "目標の Progress の読み上げの値は、表示の範囲に収める前の実際の割合（112.0%）。"),
+            (__previewLocale === "en" ? "Sparkline is a text for technology that hides as decorations and helps to summarize trends." : "Sparkline は装飾として隠し、推移の要約を支援技術向けの文で示す。"),
+            (__previewLocale === "en" ? "aria-busy is attached to the reading indicator and Skeleton is treated as decoration." : "読み込み中の指標に aria-busy を付け、Skeleton は装飾として扱う。"),
           ]}
         />
         <div className="mt-6">
@@ -308,12 +316,12 @@ export function MetricOverviewPage() {
           good={
             <Mock label={__previewLocale === "en" ? "An example of showing the most important indicators in a larger size and arranging other indicators in a smaller size." : "最も重要な指標を大きく示し、ほかの指標を小さく並べた例"}>
               <span className="text-caption text-muted-foreground">MRR</span>
-              <span className="text-page-title">{fmt(o.mrr.current, yenFormat)}</span>
-              <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Monthly change " : "前月比 "}{describeComparison(compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) }), { show: "rate" }).text}{__previewLocale === "en" ? "(As of 10/25 " : "（10/25時点 "}{fmt(o.mrr.baseline, yenFormat)}）
+              <span className="text-page-title">{fmt(o.mrr.current, localizedMetricFormat(yenFormat, __previewLocale))}</span>
+              <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Monthly change " : "前月比 "}{describeComparison(compareValues({ current: ready(o.mrr.current), baseline: ready(o.mrr.baseline) }), { show: "rate" }).text}{__previewLocale === "en" ? "(As of 10/25 " : "（10/25時点 "}{fmt(o.mrr.baseline, localizedMetricFormat(yenFormat, __previewLocale))}）
               </span>
               <div className="mt-2 flex gap-6">
-                <span className="text-ui">{fmt(o.accounts.current, countFormat("社"))}</span>
-                <span className="text-ui">{__previewLocale === "en" ? "Cancellation rate " : "解約率 "}{fmt(o.churnRate.current, ratioFormat)}</span>
+                <span className="text-ui">{fmt(o.accounts.current, localizedMetricFormat(countFormat("社"), __previewLocale))}</span>
+                <span className="text-ui">{__previewLocale === "en" ? "Cancellation rate " : "解約率 "}{fmt(o.churnRate.current, localizedMetricFormat(ratioFormat, __previewLocale))}</span>
               </div>
             </Mock>
           }

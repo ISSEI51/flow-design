@@ -33,6 +33,11 @@ const scenarios: [Scenario, string][] = [
   ["refresh-error", "再取得に失敗"],
   ["refresh-forbidden", "再取得で権限を失う"],
 ]
+const englishScenarios: Record<Scenario, string> = {
+  normal: "Standard (600 ms)", fast: "Fast (100 ms)", slow: "Slow (3 seconds)", empty: "No records yet",
+  "no-results": "Zero search results", error: "Retrieval failed", forbidden: "No permission",
+  "refresh-error": "Refresh failed", "refresh-forbidden": "Permission lost on refresh",
+}
 
 class ForbiddenError extends Error {}
 
@@ -103,15 +108,17 @@ function StatesDemo() {
                 setScenario(v)
               }}
             >
-              {l}
+              {__previewLocale === "en" ? englishScenarios[v] : l}
             </Radio>
           ))}
         </DemoControls>
         <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-ui" data-testid="ds-state-name">
-            状態：{data.refreshFailed ? "再取得の失敗（前の内容を表示中）" : { idle: "待機", loading: "初回の読み込み", refreshing: "再取得中", ready: rows.length === 0 ? (scenario === "no-results" ? "検索結果 0件" : "未登録") : "取得成功", error: "取得失敗" }[data.status]}
+            {__previewLocale === "en"
+              ? `Status: ${data.refreshFailed ? "Refresh failed (showing previous data)" : { idle: "Waiting", loading: "Initial load", refreshing: "Refreshing", ready: rows.length === 0 ? (scenario === "no-results" ? "Zero search results" : "No records yet") : "Loaded", error: "Retrieval failed" }[data.status]}`
+              : `状態：${data.refreshFailed ? "再取得の失敗（前の内容を表示中）" : { idle: "待機", loading: "初回の読み込み", refreshing: "再取得中", ready: rows.length === 0 ? (scenario === "no-results" ? "検索結果 0件" : "未登録") : "取得成功", error: "取得失敗" }[data.status]}`}
           </p>
-          <DataRefreshIndicator active={data.status === "refreshing"} />
+          <DataRefreshIndicator active={data.status === "refreshing"}>{__previewLocale === "en" ? "Refreshing" : "更新中"}</DataRefreshIndicator>
           <Button variant="outline" size="sm" className="ms-auto" onClick={data.reload} disabled={data.status === "loading" || data.status === "refreshing"}>{__previewLocale === "en" ? "Update to the latest information" : "最新の情報に更新"}</Button>
         </div>
         {data.refreshFailed && (
@@ -120,6 +127,7 @@ function StatesDemo() {
             title={__previewLocale === "en" ? "Unable to retrieve the latest information" : "最新の内容を取得できませんでした"}
             description={__previewLocale === "en" ? "The information from the last time it was retrieved is displayed." : "前回取得した時点の内容を表示しています。"}
             onRetry={data.reload}
+            retryLabel={__previewLocale === "en" ? "Retry" : undefined}
             data-testid="ds-refresh-error"
           />
         )}
@@ -179,21 +187,21 @@ function PartialDemo() {
           <div aria-busy={contracts.status === "loading" || undefined}>
             <dt className="text-ui text-muted-foreground">{__previewLocale === "en" ? "Customers under contract" : "契約中の顧客"}</dt>
             <dd className="mt-1 text-metric tabular-nums">
-              <DataValue value={value(contracts)} format={(n) => `${n}件`} />
+              <DataValue value={value(contracts)} format={(n) => __previewLocale === "en" ? `${n} customers` : `${n}件`} emptyLabel={__previewLocale === "en" ? "No data" : undefined} unavailableLabel={__previewLocale === "en" ? "Unavailable" : undefined} loadingLabel={__previewLocale === "en" ? "Loading" : undefined} />
             </dd>
           </div>
           <div aria-busy={sales.status === "loading" || undefined} data-testid="ds-sales">
             <dt className="text-ui text-muted-foreground">{__previewLocale === "en" ? "This month's sales" : "今月の売上"}</dt>
             {/* 取得できない値は、数値と同じ大きさで強調しない */}
             <dd className={sales.status === "error" ? "mt-3 text-heading" : "mt-1 text-metric tabular-nums"}>
-              <DataValue value={value(sales)} format={(n) => `${(n / 10000).toLocaleString("ja-JP")}万円`} />
+              <DataValue value={value(sales)} format={(n) => __previewLocale === "en" ? `¥${n.toLocaleString("en-US")}` : `${(n / 10000).toLocaleString("ja-JP")}万円`} emptyLabel={__previewLocale === "en" ? "No data" : undefined} unavailableLabel={__previewLocale === "en" ? "Unavailable" : undefined} loadingLabel={__previewLocale === "en" ? "Loading" : undefined} />
             </dd>
           </div>
           <div aria-busy={unpaid.status === "loading" || undefined}>
             <dt className="text-ui text-muted-foreground">{__previewLocale === "en" ? "Unpaid" : "未入金"}</dt>
             {/* 実際の 0 は 0 と表示する。取得できない値や未登録の値を 0 にしない */}
             <dd className="mt-1 text-metric tabular-nums">
-              <DataValue value={value(unpaid)} format={(n) => `${n}円`} />
+              <DataValue value={value(unpaid)} format={(n) => __previewLocale === "en" ? `¥${n.toLocaleString("en-US")}` : `${n}円`} emptyLabel={__previewLocale === "en" ? "No data" : undefined} unavailableLabel={__previewLocale === "en" ? "Unavailable" : undefined} loadingLabel={__previewLocale === "en" ? "Loading" : undefined} />
             </dd>
           </div>
         </dl>
@@ -201,6 +209,7 @@ function PartialDemo() {
           <DataRegionError
             title={__previewLocale === "en" ? "Unable to retrieve this month's sales" : "今月の売上を取得できませんでした"}
             description={__previewLocale === "en" ? "Other metrics are displayed. You can only retrieve the sales again." : "ほかの指標は表示しています。売上だけを再取得できます。"}
+            retryLabel={__previewLocale === "en" ? "Retry" : undefined}
             onRetry={() => {
               setFailSales(false)
               sales.reload()
@@ -221,6 +230,10 @@ const missing: [string, Loadable<number>, string][] = [
   ["取得できない", { status: "unavailable", reason: "権限がありません" }, "取得できません"],
   ["取得中", { status: "loading" }, "Skeleton（読み上げ：読み込み中）"],
 ]
+const englishMissing = [
+  ["Retrieved value", "¥1,200"], ["Actual zero", "¥0"], ["Not registered", "— (announced as Not registered)"],
+  ["Unavailable", "Unavailable"], ["Loading", "Skeleton (announced as Loading)"],
+] as const
 
 function MissingDemo() {
   const __previewLocale = usePreviewLocale()
@@ -235,13 +248,13 @@ function MissingDemo() {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {missing.map(([k, v, note]) => (
+        {missing.map(([k, v, note], index) => (
           <TableRow key={k}>
-            <TableCell>{k}</TableCell>
+            <TableCell>{__previewLocale === "en" ? englishMissing[index][0] : k}</TableCell>
             <TableCell align="right">
-              <DataValue value={v} format={formatYen} />
+              <DataValue value={v} format={__previewLocale === "en" ? (amount) => `¥${amount.toLocaleString("en-US")}` : formatYen} emptyLabel={__previewLocale === "en" ? "Not registered" : undefined} unavailableLabel={__previewLocale === "en" ? "Unavailable" : undefined} loadingLabel={__previewLocale === "en" ? "Loading" : undefined} />
             </TableCell>
-            <TableCell className="text-muted-foreground">{note}</TableCell>
+            <TableCell className="text-muted-foreground">{__previewLocale === "en" ? englishMissing[index][1] : note}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -290,11 +303,13 @@ function LongTaskDemo() {
         {state !== "idle" && (
           <Progress value={(done / total) * 100} status={state === "cancelled" ? "paused" : "default"} className="max-w-md">
             <ProgressLabel>{__previewLocale === "en" ? "Create CSV" : "CSV の作成"}</ProgressLabel>
-            <ProgressValue>{() => `${done} / ${total}件`}</ProgressValue>
+            <ProgressValue>{() => __previewLocale === "en" ? `${done} / ${total} items` : `${done} / ${total}件`}</ProgressValue>
           </Progress>
         )}
         <p className="text-ui text-muted-foreground" role="status">
-          {state === "done" ? "CSV を作成しました。" : state === "cancelled" ? `中止しました（${done}件まで作成済み）。` : showWaitNote ? "件数が多いため、1 分ほどかかります。この画面を離れても作成を続けます。" : ""}
+          {__previewLocale === "en"
+            ? state === "done" ? "CSV files created." : state === "cancelled" ? `Cancelled after creating ${done} files.` : showWaitNote ? "This may take about a minute. Creation continues if you leave this screen." : ""
+            : state === "done" ? "CSV を作成しました。" : state === "cancelled" ? `中止しました（${done}件まで作成済み）。` : showWaitNote ? "件数が多いため、1 分ほどかかります。この画面を離れても作成を続けます。" : ""}
         </p>
       </div>
     </DemoFrame>
@@ -320,14 +335,14 @@ function AccountDemo() {
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-3 text-ui">
           <span id="ds-account-label">{__previewLocale === "en" ? "Account" : "アカウント"}</span>
-          <Select items={accounts} value={account} onValueChange={(v) => setAccount(String(v))}>
+          <Select items={__previewLocale === "en" ? accounts.map((a) => ({ ...a, label: a.value === "a" ? "Sample Co. (Head office)" : "Sample Co. (Kyushu branch)" })) : accounts} value={account} onValueChange={(v) => setAccount(String(v))}>
             <SelectTrigger aria-labelledby="ds-account-label" className="w-72 max-w-full" data-testid="ds-account-select">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {accounts.map((a) => (
                 <SelectItem key={a.value} value={a.value}>
-                  {a.label}
+                  {__previewLocale === "en" ? (a.value === "a" ? "Sample Co. (Head office)" : "Sample Co. (Kyushu branch)") : a.label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -387,12 +402,12 @@ export function DataStatesPage() {
       <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
-            ["初回の読み込み", "表示予定の構造に合わせた Skeleton。数と高さは表示予定の領域から決める（ページサイズが既知なら loadingRowCount に渡す）"],
-            ["再取得", "前のデータを残し、更新中を示す。古いデータに依存する一括操作と変更の操作を、すぐに制限する"],
-            ["未登録", "Empty。必要な場合だけ登録の操作を置く。Page Header に同じ操作がある場合は重複させない"],
-            ["検索結果 0件", "Empty と、条件の変更・解除"],
-            ["取得失敗", "失敗した範囲の Error と、再取得。権限不足など、再取得で解決しない場合は再試行を置かない"],
-            ["鮮度", "データの鮮度が重要な場合だけ、最終更新の時刻を示す。架空の時刻や進捗率を示さない"],
+            [(__previewLocale === "en" ? "First time loading" : "初回の読み込み"), (__previewLocale === "en" ? "Skeleton to match the structure of the display schedule. Numbers and heights are determined from the expected area of the display (pass to loadingRowCount if the page size is known)" : "表示予定の構造に合わせた Skeleton。数と高さは表示予定の領域から決める（ページサイズが既知なら loadingRowCount に渡す）")],
+            [(__previewLocale === "en" ? "Refresh" : "再取得"), (__previewLocale === "en" ? "Keep previous data visible and indicate that it is refreshing. Immediately restrict bulk actions and edits that depend on stale data." : "前のデータを残し、更新中を示す。古いデータに依存する一括操作と変更の操作を、すぐに制限する")],
+            [(__previewLocale === "en" ? "Unregistered" : "未登録"), (__previewLocale === "en" ? "Empty. Put the registration operation only if necessary. Page Header does not overlap if there is the same operation" : "Empty。必要な場合だけ登録の操作を置く。Page Header に同じ操作がある場合は重複させない")],
+            [(__previewLocale === "en" ? "Search results 0" : "検索結果 0件"), (__previewLocale === "en" ? "Empty and condition change/unsubscribe" : "Empty と、条件の変更・解除")],
+            [(__previewLocale === "en" ? "Failure to get" : "取得失敗"), (__previewLocale === "en" ? "Failed error and re-acquiring. If you do not solve it by re-acquisition, such as a lack of authority, do not put a retry" : "失敗した範囲の Error と、再取得。権限不足など、再取得で解決しない場合は再試行を置かない")],
+            [(__previewLocale === "en" ? "Freshness" : "鮮度"), (__previewLocale === "en" ? "Shows the last update time only if the data is fresh. No hollow time or progress rate" : "データの鮮度が重要な場合だけ、最終更新の時刻を示す。架空の時刻や進捗率を示さない")],
           ]}
         />
       </Section>
@@ -400,11 +415,11 @@ export function DataStatesPage() {
       <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
-            "読み込み中の領域に aria-busy を付ける。Skeleton は装飾（aria-hidden）として扱う。",
-            "結果の件数は、確定したときだけ読み上げる。再取得中は古い件数を読み上げない（Data Table は再取得の開始時に「更新中」を 1 回読み上げる）。",
-            "後から表示する重要なエラーは role=\"alert\"、補足の状態は role=\"status\"。",
-            "読み込みが終わったときに、フォーカスを動かさない。",
-            "動きを減らす設定では、Skeleton の明滅と Spinner の回転を止める。",
+            (__previewLocale === "en" ? "Enable aria-busy to the area being read. Skeleton treats as decoration (aria-hidden)." : "読み込み中の領域に aria-busy を付ける。Skeleton は装飾（aria-hidden）として扱う。"),
+            (__previewLocale === "en" ? "The number of results is read only when it is confirmed. Do not read the number of old cases while reacquiring Data Table reads \"updated\" once at the start of re-acquiring." : "結果の件数は、確定したときだけ読み上げる。再取得中は古い件数を読み上げない（Data Table は再取得の開始時に「更新中」を 1 回読み上げる）。"),
+            (__previewLocale === "en" ? "The key error to display after is=\" rolealert\", the supplement state is role=\"status\"." : "後から表示する重要なエラーは role=\"alert\"、補足の状態は role=\"status\"。"),
+            (__previewLocale === "en" ? "Do not move focus when loading." : "読み込みが終わったときに、フォーカスを動かさない。"),
+            (__previewLocale === "en" ? "Set to reduce movement, stop Skeleton flicker and spinner rotation." : "動きを減らす設定では、Skeleton の明滅と Spinner の回転を止める。"),
           ]}
         />
         <div className="mt-6">

@@ -6,9 +6,9 @@ import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
-import { AnalysisRegion } from "@/patterns/analysis-region"
+import { AnalysisRegion } from "./analysis-region"
 import { useBrowseData } from "@/patterns/browse-data"
-import { Metric, MetricGroup } from "@/patterns/metric"
+import { Metric, MetricGroup } from "./analysis-metric"
 import { PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { SectionStack } from "@/patterns/section-layout"
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils"
 
 import { analysisServer, request } from "../../data/data-analysis/analysis-server"
 import { alertsAt, opsClock, opsTime, servicesAt, transfersAt, type ServiceState } from "../../data/data-analysis/operations"
-import { countFormat, fmt, ready } from "./analysis-parts"
+import { countFormat, fmt, ready , localizedMetricFormat} from "./analysis-parts"
 import { usePreviewLocale } from "../../preview-locale"
 
 // Operational Dashboard（業務・リアルタイムの監視）の例：決済と請求の処理の監視。
@@ -125,11 +125,11 @@ export function OperationsDashboard() {
         {/* 対応が必要な情報を最初に置く（Operational Dashboard の例外の順序） */}
         <section aria-labelledby="ops-alerts-title" className="flex flex-col gap-4" data-testid="ops-alerts">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="ops-alerts-title" tabIndex={-1} className="text-section outline-none">{__previewLocale === "en" ? "Alerts that require action " : "対応が必要なアラート "}<span className="tabular-nums">{open.length}件</span>
+            <h2 id="ops-alerts-title" tabIndex={-1} className="text-section outline-none">{__previewLocale === "en" ? "Alerts that require action " : "対応が必要なアラート "}<span className="tabular-nums">{__previewLocale === "en" ? `${open.length} items` : `${open.length}件`}</span>
             </h2>
             {pending.length > 0 && (
               <Button variant="outline" size="sm" onClick={() => setShownIds(latest.map((a) => a.id))} data-testid="ops-show-new">
-                新しいアラートを表示（{pending.length}{__previewLocale === "en" ? "items)" : "件）"}</Button>
+                {__previewLocale === "en" ? `Show ${pending.length} new alerts` : `新しいアラートを表示（${pending.length}件）`}</Button>
             )}
           </div>
           {open.length === 0 ? (
@@ -172,7 +172,7 @@ export function OperationsDashboard() {
               label={__previewLocale === "en" ? "Services whose error rate exceeds the upper limit" : "エラー率が上限を超えたサービス"}
               value={ready(overLimit.length)}
               format={countFormat("件")}
-              note={overLimit.length ? overLimit.map((s) => s.name).join("、") : `${services.length} サービスすべてが上限の内`}
+              note={overLimit.length ? overLimit.map((s) => s.name).join(__previewLocale === "en" ? ", " : "、") : (__previewLocale === "en" ? `All ${services.length} services are within the limit` : `${services.length} サービスすべてが上限の内`)}
               data-testid="ops-over-limit"
             />
             <Metric label={__previewLocale === "en" ? "Alerts that require action" : "対応が必要なアラート"} value={ready(open.length)} format={countFormat("件")} />
@@ -203,18 +203,18 @@ export function OperationsDashboard() {
                       <TableCell>
                         <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap", st.className)}>
                           <Icon aria-hidden="true" className="size-4" />
-                          {st.label}
+                          {__previewLocale === "en" ? ({ normal: "Normal", degraded: "Above limit", down: "At risk of stopping" } as Record<ServiceState, string>)[s.state] : st.label}
                         </span>
                       </TableCell>
                       <TableCell align="right" className="whitespace-nowrap tabular-nums">
                         <span className={s.errorRate > s.errorLimit ? "font-semibold" : undefined}>{pct(s.errorRate, 2)}</span>
-                        <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "(upper limit " : "（上限 "}{pct(s.errorLimit)}）</span>
+                        <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "(upper limit " : "（上限 "}{pct(s.errorLimit)}{__previewLocale === "en" ? ")" : "）"}</span>
                       </TableCell>
                       <TableCell align="right" className="whitespace-nowrap tabular-nums">
-                        {s.p95Ms.toLocaleString("ja-JP")}ms
+                        {s.p95Ms.toLocaleString(__previewLocale === "en" ? "en-US" : "ja-JP")}ms
                       </TableCell>
                       <TableCell align="right" className="tabular-nums">
-                        {fmt(s.processed, countFormat("件"))}
+                        {fmt(s.processed, localizedMetricFormat(countFormat("件"), __previewLocale))}
                       </TableCell>
                     </TableRow>
                   )
@@ -226,7 +226,7 @@ export function OperationsDashboard() {
 
         <AnalysisRegion
           title={__previewLocale === "en" ? "Account transfer processing status" : "口座振替の処理状況"}
-          description={`12 月分の口座振替のデータの作成。${transfers.data ? `${opsClock(opsTime(transfers.data.tick))} 時点の値。` : ""}`}
+          description={__previewLocale === "en" ? `Creation of bank-transfer data for December. ${transfers.data ? `Values as of ${opsClock(opsTime(transfers.data.tick))}.` : ""}` : `12 月分の口座振替のデータの作成。${transfers.data ? `${opsClock(opsTime(transfers.data.tick))} 時点の値。` : ""}`}
           divider
           status={transfers.status}
           error={transfers.status === "error" ? { title: "口座振替の処理状況を取得できませんでした", description: "ほかの領域は表示しています。この領域だけを再取得できます。", onRetry: transfers.reload } : null}
@@ -236,9 +236,9 @@ export function OperationsDashboard() {
             <div className="flex max-w-xl flex-col gap-3">
               <Progress value={(tr.processed / tr.total) * 100}>
                 <ProgressLabel>{__previewLocale === "en" ? "Already created" : "作成済み"}</ProgressLabel>
-                <ProgressValue>{() => `${tr.processed.toLocaleString("ja-JP")} / ${tr.total.toLocaleString("ja-JP")}件`}</ProgressValue>
+                <ProgressValue>{() => __previewLocale === "en" ? `${tr.processed.toLocaleString("en-US")} of ${tr.total.toLocaleString("en-US")} items` : `${tr.processed.toLocaleString("ja-JP")} / ${tr.total.toLocaleString("ja-JP")}件`}</ProgressValue>
               </Progress>
-              <p className="text-ui text-muted-foreground tabular-nums">{__previewLocale === "en" ? "Account that could not be created " : "作成できなかった口座 "}{tr.failed.toLocaleString("ja-JP")}{__previewLocale === "en" ? "(Inaccurate account information)" : "件（口座の情報の不備）"}</p>
+              <p className="text-ui text-muted-foreground tabular-nums">{__previewLocale === "en" ? `Accounts not created: ${tr.failed.toLocaleString("en-US")} (invalid account information)` : `作成できなかった口座 ${tr.failed.toLocaleString("ja-JP")}件（口座の情報の不備）`}</p>
             </div>
           ) : (
             <div className="h-16" />

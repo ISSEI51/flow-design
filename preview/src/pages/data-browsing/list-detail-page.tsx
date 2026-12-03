@@ -184,7 +184,7 @@ function ScrollCueDemo() {
                   <TableCell className="whitespace-nowrap">{c.owner}</TableCell>
                   <TableCell className="whitespace-nowrap">{c.region}</TableCell>
                   <TableCell className="whitespace-nowrap">{c.industry}</TableCell>
-                  <TableCell align="right">{c.seats}人</TableCell>
+                  <TableCell align="right">{__previewLocale === "en" ? `${c.seats} users` : `${c.seats}人`}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -217,11 +217,11 @@ export function ListDetailPage() {
       <Section title={__previewLocale === "en" ? "Using different display methods" : "表示方式の使い分け"}>
         <Rules
           rows={[
-            ["Sheet（非モーダル）", "簡単な詳細の確認。背景を暗くせず、一覧の別の行に切り替えられる。詳細を表示中の行（左端の線）と、一括操作の選択（面の色）を分ける"],
-            ["別ページ", "情報量が多い詳細、複雑な操作、URL で共有する必要がある場合。戻ったときは条件、スクロールの位置、フォーカスを復元する"],
-            ["Split View", "連続して複数の情報を処理する場合（問い合わせの対応など）"],
-            ["Inline Expansion", "少量の補足、複数の行の比較（請求の明細など）"],
-            ["編集", "原則としてモーダルの Sheet。複雑な編集は別ページ。未保存の変更は、閉じる前に破棄を確認する"],
+            [(__previewLocale === "en" ? "Sheet (Non-modal)" : "Sheet（非モーダル）"), (__previewLocale === "en" ? "Check the details. You can switch the background to another line in the list. Separate the line (the line on the left) and the selection of b、 operation (the color of the face) while displaying details" : "簡単な詳細の確認。背景を暗くせず、一覧の別の行に切り替えられる。詳細を表示中の行（左端の線）と、一括操作の選択（面の色）を分ける")],
+            [(__previewLocale === "en" ? "Page Top" : "別ページ"), (__previewLocale === "en" ? "You can share information with more details, complex operations, and URLs. Restore conditions, scroll position and focus when back" : "情報量が多い詳細、複雑な操作、URL で共有する必要がある場合。戻ったときは条件、スクロールの位置、フォーカスを復元する")],
+            ["Split View", (__previewLocale === "en" ? "When processing multiple information continuously (e.g. response to inquiries)" : "連続して複数の情報を処理する場合（問い合わせの対応など）")],
+            ["Inline Expansion", (__previewLocale === "en" ? "Comparison of small amounts, multiple lines (such as billing statements)" : "少量の補足、複数の行の比較（請求の明細など）")],
+            ["編集", (__previewLocale === "en" ? "In principle, the sheet of modal. Complex editing is another page. Unsaved changes confirm destruction before closing" : "原則としてモーダルの Sheet。複雑な編集は別ページ。未保存の変更は、閉じる前に破棄を確認する")],
           ]}
         />
       </Section>
@@ -241,10 +241,10 @@ export function ListDetailPage() {
       <Section title={__previewLocale === "en" ? "Return to the list" : "一覧への復帰"}>
         <Bullets
           items={[
-            "検索語、フィルター、ソート、ページ番号とページサイズ、縦と横のスクロールの位置、フォーカスしていた行を復元する。",
-            "復元は、データの表示が終わってから行う（AppShellMain の scrollOnNavigate と focusOnNavigate を false にし、製品が useListPositionRestore で戻す）。",
-            "対象の行がなくなった場合は、同じ位置の行、なければ検索欄や Empty の操作にフォーカスを移す。",
-            "ブラウザの戻る・進むに対応するため、履歴の項目ごとに一覧の記録を持つ。URL への同期と保存は製品の責務。",
+            (__previewLocale === "en" ? "Restore search terms, filters, sorts, page numbers and page sizes, vertical and horizontal scroll positions, focus lines." : "検索語、フィルター、ソート、ページ番号とページサイズ、縦と横のスクロールの位置、フォーカスしていた行を復元する。"),
+            (__previewLocale === "en" ? "Restoration is done after the data is displayed (the scrollOnNavigate and focusOnNavigate of AppShellMain are false and the product is returned in useListPositionRestore)." : "復元は、データの表示が終わってから行う（AppShellMain の scrollOnNavigate と focusOnNavigate を false にし、製品が useListPositionRestore で戻す）。"),
+            (__previewLocale === "en" ? "If the target line is no longer available, move the focus to the search field and the Empty operation." : "対象の行がなくなった場合は、同じ位置の行、なければ検索欄や Empty の操作にフォーカスを移す。"),
+            (__previewLocale === "en" ? "To correspond to the back and forward of the browser, have a list record for each item of history. Synchronization and storage of URLs is the responsibility of the product." : "ブラウザの戻る・進むに対応するため、履歴の項目ごとに一覧の記録を持つ。URL への同期と保存は製品の責務。"),
           ]}
         />
       </Section>

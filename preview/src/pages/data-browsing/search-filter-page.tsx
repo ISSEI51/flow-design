@@ -60,14 +60,14 @@ function SearchStateDemo() {
         />
         <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[10rem_1fr]">
           <dt className="text-muted-foreground">{__previewLocale === "en" ? "Input value" : "入力値"}</dt>
-          <dd data-testid="sf-input-value">{browse.searchInput || "（空）"}</dd>
+          <dd data-testid="sf-input-value">{browse.searchInput || (__previewLocale === "en" ? "(empty)" : "（空）")}</dd>
           <dt className="text-muted-foreground">{__previewLocale === "en" ? "Applied search term" : "適用した検索語"}</dt>
-          <dd data-testid="sf-applied-value">{browse.query.search || "（空）"}</dd>
+          <dd data-testid="sf-applied-value">{browse.query.search || (__previewLocale === "en" ? "(empty)" : "（空）")}</dd>
           <dt className="text-muted-foreground">{__previewLocale === "en" ? "Requested search term" : "要求した検索語"}</dt>
-          <dd data-testid="sf-request-log">{log.join(" → ") || "（なし）"}</dd>
+          <dd data-testid="sf-request-log">{log.join(" → ") || (__previewLocale === "en" ? "(none)" : "（なし）")}</dd>
           <dt className="text-muted-foreground">{__previewLocale === "en" ? "Results" : "結果"}</dt>
           <dd data-testid="sf-result" aria-live="polite">
-            {data.isCurrent ? `${data.data!.toLocaleString("ja-JP")}件（「${browse.query.search}」の結果）` : "取得中"}
+            {data.isCurrent ? (__previewLocale === "en" ? `${data.data!.toLocaleString("en-US")} results for “${browse.query.search}”` : `${data.data!.toLocaleString("ja-JP")}件（「${browse.query.search}」の結果）`) : (__previewLocale === "en" ? "Loading" : "取得中")}
           </dd>
         </dl>
         <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? "During Japanese conversion, neither the input value nor the applied search term change. Count after confirming the conversion. Search terms with an odd number of characters delay the response, ensuring that older responses do not overwrite newer results." : "日本語の変換中は、入力値も適用した検索語も変わらない。変換を確定してから数える。奇数の文字数の検索語は応答を遅らせ、古い応答が新しい結果を上書きしないことを確かめられる。"}</p>
@@ -159,7 +159,7 @@ function PopoverFilterDemo() {
           </div>
         )}
         <p className="text-ui tabular-nums" data-testid="sf-popover-count" aria-live="polite">
-          {count.toLocaleString("ja-JP")}件
+          {__previewLocale === "en" ? `${count.toLocaleString("en-US")} items` : `${count.toLocaleString("ja-JP")}件`}
         </p>
       </div>
     </DemoFrame>
@@ -226,13 +226,13 @@ export function SearchFilterPage() {
       <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
-            ["常に表示する", "検索欄と、よく使う条件（1〜3 個）。検索欄のプレースホルダーには検索の対象を書く（「会社名・電話番号で検索」）"],
-            ["まとめる", "使う頻度の低い条件。少数なら Popover、多数なら Sheet、モバイルは Drawer か Sheet"],
-            ["即時に適用する", "Select、Checkbox などの単純な条件（原則）"],
+            [(__previewLocale === "en" ? "Always display" : "常に表示する"), (__previewLocale === "en" ? "Search fields and common conditions (1 to 3 pieces). Write search targets for placeholders in the search field (search by company name and phone number)" : "検索欄と、よく使う条件（1〜3 個）。検索欄のプレースホルダーには検索の対象を書く（「会社名・電話番号で検索」）")],
+            [(__previewLocale === "en" ? "Close" : "まとめる"), (__previewLocale === "en" ? "Low frequency conditions. For a few, Popover is a large number of sheets and mobile is Drawer or Sheet" : "使う頻度の低い条件。少数なら Popover、多数なら Sheet、モバイルは Drawer か Sheet")],
+            [(__previewLocale === "en" ? "Apply immediately" : "即時に適用する"), (__previewLocale === "en" ? "Simple conditions such as Select and Checkbox (Principles)" : "Select、Checkbox などの単純な条件（原則）")],
             ["まとめて適用する", "複数の条件を組み合わせる場合。編集中の条件を「適用する」で反映し、キャンセル、Escape、閉じる操作では破棄する"],
-            ["Debounce", "サーバー側の検索は 300ms。クライアント側の軽い検索は待たない。高負荷・高コストな検索は検索ボタンで実行してよい"],
-            ["1 ページ目に戻す", "検索語、フィルター、ソートを変えたとき。ページサイズの変更は、表示していた先頭の行を含むページへ移る（Pagination v0.1）"],
-            ["件数", "正確な総件数がわかる場合だけ示す。わからない場合は表示中の範囲だけを示す。再取得中の件数は、薄い色にして新しい結果と区別する"],
+            ["Debounce", (__previewLocale === "en" ? "Server-side search is 300ms. We don't wait for the client to search for light. High load and high cost search can be executed by search button" : "サーバー側の検索は 300ms。クライアント側の軽い検索は待たない。高負荷・高コストな検索は検索ボタンで実行してよい")],
+            [(__previewLocale === "en" ? "1 Back to Page" : "1 ページ目に戻す"), (__previewLocale === "en" ? "Change search terms, filters and sorts. Change the page size to the page containing the line at the beginning of the display (Pagination v0.1)" : "検索語、フィルター、ソートを変えたとき。ページサイズの変更は、表示していた先頭の行を含むページへ移る（Pagination v0.1）")],
+            [(__previewLocale === "en" ? "Number" : "件数"), (__previewLocale === "en" ? "Shows only if you know the exact total number. If you don't know, only the range in display. The number of re-acquisitions is different from new results with a thin color" : "正確な総件数がわかる場合だけ示す。わからない場合は表示中の範囲だけを示す。再取得中の件数は、薄い色にして新しい結果と区別する")],
           ]}
         />
       </Section>
@@ -240,9 +240,9 @@ export function SearchFilterPage() {
       <Section title={__previewLocale === "en" ? "Currently applied filters" : "適用中の条件"}>
         <Bullets
           items={[
-            "常に表示している条件（Select の中に値が見える）は、Chip に重複して表示しない。",
-            "まとめた条件（隠れている条件）だけを Chip で示し、個別に解除できるようにする。Chip は状態を示す Badge と区別し、解除の名前（「地域：関東の条件を解除」）と押せる範囲を持たせる。",
-            "条件がないときは、Chip も解除のボタンも表示しない。",
+            (__previewLocale === "en" ? "The condition that is always displayed (which looks different in Select) does not appear overlapping with Chip." : "常に表示している条件（Select の中に値が見える）は、Chip に重複して表示しない。"),
+            (__previewLocale === "en" ? "Show only grouped, hidden conditions as removable chips. Distinguish a chip from a status badge and provide a clear accessible removal name, such as “Remove region: Kanto”, with a usable target size." : "まとめた条件（隠れている条件）だけを Chip で示し、個別に解除できるようにする。Chip は状態を示す Badge と区別し、解除の名前（「地域：関東の条件を解除」）と押せる範囲を持たせる。"),
+            (__previewLocale === "en" ? "If there is no condition, neither Chip nor Release button is displayed." : "条件がないときは、Chip も解除のボタンも表示しない。"),
           ]}
         />
       </Section>

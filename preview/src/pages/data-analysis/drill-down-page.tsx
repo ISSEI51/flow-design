@@ -13,7 +13,7 @@ import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
-import { countFormat, fmt, ratioFormat } from "./analysis-parts"
+import { countFormat, fmt, ratioFormat , localizedMetricFormat} from "./analysis-parts"
 import { analysisContext, analysisContextFor } from "./business-dashboard"
 import { usePreviewLocale } from "../../preview-locale"
 
@@ -27,7 +27,7 @@ function HierarchyDemo() {
   const [globalTerm, setGlobalTerm] = useState<Term | null>(null)
   const global: AnalysisFilters = { ...defaultAnalysisFilters, regions: ["kanto"], terms: globalTerm ? [globalTerm] : [] }
   const scoped = scopeFilters(global, { plans: plan ? [plan] : [], terms: term ? [term] : [] })
-  const levels = ["顧客維持の分析", plan && planLabels[plan], term && termLabels[term], "企業の一覧"].filter(Boolean) as string[]
+  const levels = [__previewLocale === "en" ? "Retention analysis" : "顧客維持の分析", plan && (__previewLocale === "en" ? "Standard" : planLabels[plan]), term && (__previewLocale === "en" ? (term === "monthly" ? "Monthly contract" : term === "annual" ? "One-year contract" : "Three-year contract") : termLabels[term]), __previewLocale === "en" ? "Company list" : "企業の一覧"].filter(Boolean) as string[]
   return (
     <DemoFrame testId="dd-hierarchy">
       <div className="flex flex-col gap-6">
@@ -59,7 +59,7 @@ function HierarchyDemo() {
         </Breadcrumb>
         <p className="text-ui" data-testid="dd-conditions">
           {scoped.status !== "ready" ? (
-            <span className="text-destructive">選んだ対象が全体の条件（契約期間：{termLabels[globalTerm!]}）に含まれません。条件を上書きせず、対象がないことを示す。</span>
+            <span className="text-destructive">{__previewLocale === "en" ? `The selected item is outside the global contract-term filter (${globalTerm === "annual" ? "one-year contract" : termLabels[globalTerm!]}). Keep the filter and show that no item matches.` : `選んだ対象が全体の条件（契約期間：${termLabels[globalTerm!]}）に含まれません。条件を上書きせず、対象がないことを示す。`}</span>
           ) : (
             <>{__previewLocale === "en" ? "Aggregation criteria: Region Kanto" : "集計の条件：地域 関東"}{scoped.filters.plans.length > 0 && ` ・ プラン ${scoped.filters.plans.map((p) => planLabels[p]).join("、")}`}
               {scoped.filters.terms.length > 0 && ` ・ 契約期間 ${scoped.filters.terms.map((t) => termLabels[t]).join("、")}`}
@@ -88,7 +88,7 @@ function SeriesDemo() {
           <Radio name="dd-series" checked={series === "baseline"} onChange={() => setSeries("baseline")}>{__previewLocale === "en" ? "Same period last year (dashed line)" : "前年同期（破線）"}</Radio>
         </DemoControls>
         <p className="text-ui" data-testid="dd-series-period">
-          詳細に引き継ぐ期間：{next && next.kind === "absolute" ? `${next.from.replaceAll("-", "/")}〜${next.to.replaceAll("-", "/")}` : "—"}
+          {__previewLocale === "en" ? "Period carried into details: " : "詳細に引き継ぐ期間："}{next && next.kind === "absolute" ? (__previewLocale === "en" ? `${new Date(`${next.from}T00:00:00`).toLocaleDateString("en-US")}–${new Date(`${next.to}T00:00:00`).toLocaleDateString("en-US")}` : `${next.from.replaceAll("-", "/")}〜${next.to.replaceAll("-", "/")}`) : "—"}
           <span className="text-muted-foreground">{__previewLocale === "en" ? "(Fixed date. Does not carry over \"this month\" of relative period)" : "（固定の日付。相対期間の「今月」を引き継がない）"}</span>
         </p>
       </div>
@@ -111,7 +111,7 @@ function OtherDemo() {
     <div className="min-w-0 max-w-full" data-testid="dd-other">
       <TableScrollArea>
       <Table>
-        <TableCaption>地域別の解約した企業（{describeRange(range)}）。上位 3 地域と「その他」。「その他」の件数は合計、解約率は含まれる地域の契約から再集計した値（地域の解約率の合計ではない）</TableCaption>
+        <TableCaption>{__previewLocale === "en" ? `Companies that churned by region (${describeRange(range, "en-US")}). Top three regions and Other. The Other count is a sum; its churn rate is recalculated from included contracts.` : `地域別の解約した企業（${describeRange(range, "ja-JP")}）。上位 3 地域と「その他」。「その他」の件数は合計、解約率は含まれる地域の契約から再集計した値（地域の解約率の合計ではない）`}</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead>{__previewLocale === "en" ? "Region" : "地域"}</TableHead>
@@ -125,13 +125,13 @@ function OtherDemo() {
             <TableRow key={g.key}>
               <TableCell>{g.label}</TableCell>
               <TableCell align="right" className="tabular-nums">
-                {fmt(g.value, countFormat("社"))}
+                {fmt(g.value, localizedMetricFormat(countFormat("社"), __previewLocale))}
               </TableCell>
               <TableCell align="right" className="tabular-nums" data-testid={g.kind === "other" ? "dd-other-rate" : undefined}>
-                {fmt(rateOf(g), ratioFormat)}
+                {fmt(rateOf(g), localizedMetricFormat(ratioFormat, __previewLocale))}
               </TableCell>
               <TableCell className="text-muted-foreground" data-testid={g.kind === "other" ? "dd-other-members" : undefined}>
-                地域：{g.kind === "other" ? g.members.map((m) => regionLabels[m as keyof typeof regionLabels]).join("、") : g.label}
+                {__previewLocale === "en" ? `Regions: ${g.kind === "other" ? g.members.map((m) => regionLabels[m as keyof typeof regionLabels]).join(", ") : g.label}` : `地域：${g.kind === "other" ? g.members.map((m) => regionLabels[m as keyof typeof regionLabels]).join("、") : g.label}`}
               </TableCell>
             </TableRow>
           ))}
@@ -166,11 +166,11 @@ export function DrillDownPage() {
       <Section title={__previewLocale === "en" ? "Display method" : "表示の方法"}>
         <Rules
           rows={[
-            ["同じ画面", "簡単な内訳や関連するデータ（Breakdown の領域、表の行の展開）"],
-            ["非モーダルの Sheet", "元の分析を見ながら詳細を確かめる（検証画面の解約した企業の行）。前後の移動は、元の一覧の並び順と一致させる"],
-            ["別のページ", "本格的な詳細の分析（プラン別、契約期間別、企業の詳細）。Breadcrumb で階層を示す"],
-            ["Popover", "短い補足（指標の定義）。複雑な分析の画面を Popover の中に作らない"],
-            ["モバイル", "全画面の Sheet か別のページ。狭い画面に Split View を無理に収めない。小さなデータ点だけに頼るタッチの操作を避ける"],
+            [(__previewLocale === "en" ? "Same screen" : "同じ画面"), (__previewLocale === "en" ? "Simple breakdown and related data (Breakdown area, table line deployment)" : "簡単な内訳や関連するデータ（Breakdown の領域、表の行の展開）")],
+            [(__previewLocale === "en" ? "Non-modal Sheet" : "非モーダルの Sheet"), (__previewLocale === "en" ? "Check the details while looking at the original analysis. Move before and after matches the order of the original list" : "元の分析を見ながら詳細を確かめる（検証画面の解約した企業の行）。前後の移動は、元の一覧の並び順と一致させる")],
+            [(__previewLocale === "en" ? "Other pages" : "別のページ"), (__previewLocale === "en" ? "Use a full detail analysis for plan, contract term, and company views. Show the hierarchy with breadcrumbs." : "本格的な詳細の分析（プラン別、契約期間別、企業の詳細）。Breadcrumb で階層を示す")],
+            ["Popover", (__previewLocale === "en" ? "Short supplement (indices definition). Make complex analysis screens inside Popover" : "短い補足（指標の定義）。複雑な分析の画面を Popover の中に作らない")],
+            [(__previewLocale === "en" ? "Mobile" : "モバイル"), (__previewLocale === "en" ? "Sheet or another page on all screens. Split View cannot be put on a narrow screen. Avoid touch operations that only rely on small data points" : "全画面の Sheet か別のページ。狭い画面に Split View を無理に収めない。小さなデータ点だけに頼るタッチの操作を避ける")],
           ]}
         />
       </Section>
@@ -178,13 +178,13 @@ export function DrillDownPage() {
       <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
-            ["開始の操作", "KPI、グラフの数値の表、表の行から進めるようにする。押せることを、押す前に文字とリンクの形で示す。すべてのグラフの要素にアイコンを付けない。ホバーだけの操作にしない"],
-            ["Cross-filtering との区別", "Cross-filtering は同じ画面の対象を変え、Drill-down は具体的な画面へ進む。1 回のクリックで両方を実行しない（検証画面では、棒の選択とリンクを別の要素にしている）"],
-            ["戻る", "分析の対象の期間、全体・個別の条件、比較、集計単位、グラフの設定、表の並び順とページ、選択、スクロールの位置、操作元へのフォーカスを復元する。データは最新を取得し直してよい。操作元がない場合は、近い見出しにフォーカスする"],
-            ["連続した確認", "選んだ対象が素早く切り替わった場合に、前の対象の詳細を表示しない（useBrowseData の keepPreviousData: false）"],
-            ["集計と明細の整合", "期間、絞り込み、集計の時点、指標の定義、単位、母集団をそろえる。企業の数と契約の数を混同しない。割合や平均は、明細の合計で再現できない場合がある"],
-            ["権限", "集計と明細の閲覧の権限を分ける。権限のない明細をクライアントに渡して隠す方式にしない（サーバーが除き、件数だけを返す）。件数が集計と異なる理由を示す"],
-            ["業務画面への移動", "分析の対象の条件を引き継いで業務画面へ移る。分析の画面に編集の機能を加えない。引き継いだ条件を、操作の権限や一括の処理の対象として信頼しない（バックエンドが確かめる）"],
+            [(__previewLocale === "en" ? "Start operation" : "開始の操作"), (__previewLocale === "en" ? "KPI, chart number table, and table line. marking, before , in the form of letters and links. Don't add icons to all chart elements. Not only hover operation" : "KPI、グラフの数値の表、表の行から進めるようにする。押せることを、押す前に文字とリンクの形で示す。すべてのグラフの要素にアイコンを付けない。ホバーだけの操作にしない")],
+            [(__previewLocale === "en" ? "Cross-filtering" : "Cross-filtering との区別"), (__previewLocale === "en" ? "Cross-filtering changes the target of the same screen, and D。-down proceeds to the specific screen. Do not run both in one click (in the validation screen, select the stick and link to another element)" : "Cross-filtering は同じ画面の対象を変え、Drill-down は具体的な画面へ進む。1 回のクリックで両方を実行しない（検証画面では、棒の選択とリンクを別の要素にしている）")],
+            [(__previewLocale === "en" ? "Home" : "戻る"), (__previewLocale === "en" ? "Restore the duration of the analysis, overall and individual conditions, comparison, aggregation unit, chart setting, table order and page, selection, scroll position, and focus on the operator. Data should be updated. If there is no operating source, focus on close heading" : "分析の対象の期間、全体・個別の条件、比較、集計単位、グラフの設定、表の並び順とページ、選択、スクロールの位置、操作元へのフォーカスを復元する。データは最新を取得し直してよい。操作元がない場合は、近い見出しにフォーカスする")],
+            [(__previewLocale === "en" ? "ation" : "連続した確認"), (__previewLocale === "en" ? "Do not display the details of the previous target if the selected target is switched quickly (useBrowseData keepPreviousData: false)" : "選んだ対象が素早く切り替わった場合に、前の対象の詳細を表示しない（useBrowseData の keepPreviousData: false）")],
+            ["集計と明細の整合", (__previewLocale === "en" ? "Period, narrowing down, counting, index definition, unit and population. No number of companies and number of contracts. The ratio and average may not be reproduced in the sum of the statement" : "期間、絞り込み、集計の時点、指標の定義、単位、母集団をそろえる。企業の数と契約の数を混同しない。割合や平均は、明細の合計で再現できない場合がある")],
+            ["権限", (__previewLocale === "en" ? "Separate the permissions to view aggregates and statements. Don’t hide unauthorised statements to clients (except for servers and only counts). Shows why the number is different from the aggregation" : "集計と明細の閲覧の権限を分ける。権限のない明細をクライアントに渡して隠す方式にしない（サーバーが除き、件数だけを返す）。件数が集計と異なる理由を示す")],
+            [(__previewLocale === "en" ? "Move to Business Screen" : "業務画面への移動"), (__previewLocale === "en" ? "Move to the business screen by inheriting the conditions of the analysis. Do not add editing functions to the analysis screen. Unrelied on the inherited condition as the subject of operation rights and bulk processing (check backend)" : "分析の対象の条件を引き継いで業務画面へ移る。分析の画面に編集の機能を加えない。引き継いだ条件を、操作の権限や一括の処理の対象として信頼しない（バックエンドが確かめる）")],
           ]}
         />
       </Section>
@@ -192,9 +192,9 @@ export function DrillDownPage() {
       <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
-            "詳細へ進む要素はリンク（a）。Sheet を開く要素はボタン（aria-haspopup=\"dialog\"）。",
-            "グラフの上の操作が難しい場合は、数値の表のリンクから同じ詳細へ進める（「数値を表で見る」）。",
-            "戻ったときは、操作元のリンクやボタンにフォーカスを戻す。AppShellMain の「h1 へフォーカス」は、復元する間は止める。",
+            (__previewLocale === "en" ? "Links (a). Button (aria-haspopup=\"dialog\")." : "詳細へ進む要素はリンク（a）。Sheet を開く要素はボタン（aria-haspopup=\"dialog\"）。"),
+            (__previewLocale === "en" ? "If it is difficult to operate on a graph, click the link in the table of numbers to the same detail. (See the number in the table.)" : "グラフの上の操作が難しい場合は、数値の表のリンクから同じ詳細へ進める（「数値を表で見る」）。"),
+            (__previewLocale === "en" ? "Back to focus on the link or button of the operator. \"H1 Focus\" of AppShellMain stops while restoring." : "戻ったときは、操作元のリンクやボタンにフォーカスを戻す。AppShellMain の「h1 へフォーカス」は、復元する間は止める。"),
             "Sheet には、対象の名前と一覧の中の位置（「12 / 84 件目」）を示す。",
           ]}
         />

@@ -3,9 +3,9 @@ import { useState } from "react"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { AnalysisRegion } from "@/patterns/analysis-region"
+import { AnalysisRegion } from "./analysis-region"
 import { useBrowseData } from "@/patterns/browse-data"
-import { Metric, MetricGroup } from "@/patterns/metric"
+import { Metric, MetricGroup } from "./analysis-metric"
 import { PageColumns } from "@/patterns/page-layout"
 
 import { request, analysisServer } from "../../data/data-analysis/analysis-server"
@@ -201,15 +201,15 @@ export function DashboardLayoutPage() {
       <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
-            ["最大幅と余白", "Page Layout の Wide（最大 1440px）。余白はデスクトップ 24px、モバイル 16px。並べたグラフの間は 24px、セクションの間は 48px、大きな分析の章の間は 64〜96px。列の多い監視の表は最大幅を設けなくてよい"],
-            ["区切り", "余白 → 文字の強弱 → 細い線 → 背景 → Card の順に検討する。グラフや指標を機械的に Card で囲まない。Card を入れ子にしない"],
-            ["グラフの高さ", "補助のグラフ 96〜160px、標準 240〜320px、主要なグラフ 320〜480px を目安にし、軸の文字、凡例、データの量で決める"],
-            ["操作の位置", "ページ全体の条件は Page Header の直下。グラフだけの集計単位や表示形式は、そのグラフの見出しの右"],
-            ["最初の表示", "ページの目的、主要な指標、分析の対象の期間、重要な異常を先に置く。全体を 1 画面に収めることを目標にしない。入れ子のスクロールの領域を作らない"],
-            ["再取得", "前の結果を残す場合は、内容を薄くせずに、「更新中」と表示中の結果の条件を文字で示す（200ms 未満の再取得では示さない）。古い結果を現在の条件の結果と誤認させない"],
-            ["リアルタイムの更新", "値をその場で書き換え、行の順序、フォーカス、スクロールの位置を変えない。新しい項目は件数を示し、利用者が押したときに表示する。自動の更新を止められるようにする"],
-            ["カスタマイズ", "製品が合理的な初期の構成を作る。並べ替えなどは、利用者ごとに目的が異なる場合だけ検討し、標準の構成に戻せるようにする"],
-            ["モバイル", "考える順を保ったまま 1 列にする。グラフを読めない大きさまで縮めない。表の横スクロールは表の領域の中だけ"],
+            [(__previewLocale === "en" ? "Maximum width and margin" : "最大幅と余白"), (__previewLocale === "en" ? "Page Layout Wide (up to 1440px). Desktop 24px, mobile 16px. 24px between charts arranged, 48px between sections, 64-96px between chapters of large analysis. A large number of column monitoring tables should not have a maximum width" : "Page Layout の Wide（最大 1440px）。余白はデスクトップ 24px、モバイル 16px。並べたグラフの間は 24px、セクションの間は 48px、大きな分析の章の間は 64〜96px。列の多い監視の表は最大幅を設けなくてよい")],
+            ["区切り", (__previewLocale === "en" ? "Consider margin → character weakness → narrow line → background → card order. Do not enclose graphs and indicators mechanically with Card. Don't put the Card" : "余白 → 文字の強弱 → 細い線 → 背景 → Card の順に検討する。グラフや指標を機械的に Card で囲まない。Card を入れ子にしない")],
+            [(__previewLocale === "en" ? "Chart Height" : "グラフの高さ"), (__previewLocale === "en" ? "Auxiliary chart 96-160px, standard 240-320px, major chart 320-480px, and axis characters, legends, and data quantity" : "補助のグラフ 96〜160px、標準 240〜320px、主要なグラフ 320〜480px を目安にし、軸の文字、凡例、データの量で決める")],
+            [(__previewLocale === "en" ? "Operation position" : "操作の位置"), (__previewLocale === "en" ? "Page Header The graph-only aggregation unit and display format are the right of the graph heading" : "ページ全体の条件は Page Header の直下。グラフだけの集計単位や表示形式は、そのグラフの見出しの右")],
+            [(__previewLocale === "en" ? "First View" : "最初の表示"), (__previewLocale === "en" ? "The purpose of the page, the main indicator, the duration of the analysis, and the important abnormalities are explained first. Do not aim to fit the entire screen. Don't create a nested scroll area" : "ページの目的、主要な指標、分析の対象の期間、重要な異常を先に置く。全体を 1 画面に収めることを目標にしない。入れ子のスクロールの領域を作らない")],
+            [(__previewLocale === "en" ? "Refresh" : "再取得"), (__previewLocale === "en" ? "If the previous result is left, the condition of the result displayed as \"updated\" without having to specify the contents (in Japanese) not re-acquiring less than 200ms). Do not misunderstand old results with current condition results" : "前の結果を残す場合は、内容を薄くせずに、「更新中」と表示中の結果の条件を文字で示す（200ms 未満の再取得では示さない）。古い結果を現在の条件の結果と誤認させない")],
+            [(__previewLocale === "en" ? "Real-time Updates" : "リアルタイムの更新"), (__previewLocale === "en" ? "Rewrite the value on the spot, change the line order, focus, and scroll position. The new item indicates the number of cases and displays when the user presses. Enable automatic updates to be stopped" : "値をその場で書き換え、行の順序、フォーカス、スクロールの位置を変えない。新しい項目は件数を示し、利用者が押したときに表示する。自動の更新を止められるようにする")],
+            [(__previewLocale === "en" ? "Customization" : "カスタマイズ"), (__previewLocale === "en" ? "The product makes a reasonable shape composition. Consider only if the purpose is different for each user and return to the standard configuration" : "製品が合理的な初期の構成を作る。並べ替えなどは、利用者ごとに目的が異なる場合だけ検討し、標準の構成に戻せるようにする")],
+            [(__previewLocale === "en" ? "Mobile" : "モバイル"), (__previewLocale === "en" ? "Make one column while keeping the order of thinking. It does not shrink to the size that does not read the graph. The horizontal scroll of the table is only in the table area" : "考える順を保ったまま 1 列にする。グラフを読めない大きさまで縮めない。表の横スクロールは表の領域の中だけ")],
           ]}
         />
       </Section>
@@ -217,10 +217,10 @@ export function DashboardLayoutPage() {
       <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
-            "各領域は見出し（h2、h3）を持ち、見出しの一覧から移動できる。",
-            "読み込み中と再取得中の領域に aria-busy を付ける。領域のエラーは role=\"alert\" で、失敗した領域の中に示す。",
-            "グラフには目的の名前を付け、同じ数値を表で確かめられるようにする（「数値を表で見る」）。",
-            "リアルタイムの更新のたびに読み上げない。新しいアラートの件数はボタンの名前で示す。",
+            (__previewLocale === "en" ? "Each area has a heading (h2, h3) and can be moved from the list of headings." : "各領域は見出し（h2、h3）を持ち、見出しの一覧から移動できる。"),
+            (__previewLocale === "en" ? "Enable aria-busy to read and re-acquire areas. The error in the area is role=\"alert\" and indicates in the failed area." : "読み込み中と再取得中の領域に aria-busy を付ける。領域のエラーは role=\"alert\" で、失敗した領域の中に示す。"),
+            (__previewLocale === "en" ? "The graph should have the name of the purpose and make sure that the same number is checked in the table." : "グラフには目的の名前を付け、同じ数値を表で確かめられるようにする（「数値を表で見る」）。"),
+            (__previewLocale === "en" ? "Not read every time you update real-time. The number of new alerts is shown by the name of the button." : "リアルタイムの更新のたびに読み上げない。新しいアラートの件数はボタンの名前で示す。"),
           ]}
         />
       </Section>

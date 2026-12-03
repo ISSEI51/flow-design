@@ -241,10 +241,10 @@ function CreateCompanySheet({ open, onOpenChange, workspace, onCreated }: { open
                 setSaving(false)
                 onOpenChange(false)
                 onCreated()
-                toast({ variant: "success", title: `${c.company}を登録しました` })
+                toast({ variant: "success", title: __previewLocale === "en" ? `${c.company} was created` : `${c.company}を登録しました` })
               } catch {
                 setSaving(false)
-                setError("登録できませんでした。入力した内容は残っています。時間をおいて、もう一度登録してください。")
+                setError(__previewLocale === "en" ? "Could not create the company. Your input has been preserved. Please try again later." : "登録できませんでした。入力した内容は残っています。時間をおいて、もう一度登録してください。")
               }
             }}
           >

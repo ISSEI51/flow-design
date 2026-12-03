@@ -1,0 +1,34 @@
+# Preview data and analysis locale audit
+
+Scope: published Preview catalog entries whose implementation is under `preview/src/pages/{advanced,data-display,data-browsing,data-analysis}`. The catalog ID and data keys remain stable across locales. Japanese remains the default when no locale is supplied. The source changes use `usePreviewLocale()` inside the existing demonstration; Registry behavior and fixture values are retained. This record does not claim a completed browser or formal full-pair check.
+
+| Catalog ID | English coverage and representative interaction to verify | Current check |
+| --- | --- | --- |
+| `combobox` | Search options, required-field error, selected value, empty result, and accessible search name | Source and type check; browser pending |
+| `multi-select` | Selected chips, limit and required states, result text, item labels, remove names | Source and type check; browser pending |
+| `command` | Command groups, searchable results, no result, shortcut and selection notice | Source and type check; browser pending |
+| `calendar` | Calendar locale, weekday and month names, single/multiple/range choices and result dates | Source and type check; browser pending |
+| `date-picker` | Typed date and range, preset labels, unavailable/out-of-range/nonexistent dates and reversed range | Source and type check; browser pending |
+| `file-upload` | Drop/select, progress, retry/cancel/remove accessible names and duplicate/type/size/count rejections | Source and type check; browser pending |
+| `empty` | Empty, loading, retry and unavailable examples with announcements | Source and type check; browser pending |
+| `report-filter` | Applied period and region, date validation, result count and reset | Source and type check; browser pending |
+| `csv-import` | File validation, column mapping, preview, progress, completion and error messages | Source and type check; browser pending |
+| `table` | Header, cell and numeric/date formatting, sort and selection controls | Source and type check; browser pending |
+| `data-table` | Search, filters, column menu, selection announcements, page count/unit and accessible pagination names | Source and type check; browser pending |
+| `pagination` | Numbered, compact and cursor controls, range/count/unit, page-size and accessible names | Source and type check; browser pending |
+| `chart` | Figure title, axis, tooltip, legend, data table, empty/missing/zero and palette controls | Source and type check; browser pending |
+| `dashboard` | KPI, chart and table labels, dates, counts, JPY values and drill controls | Source and type check; browser pending |
+| `search-filter` | Server/client search, IME composition, applied query, count, loading and request log | Source and type check; browser pending |
+| `list-detail` | Row selection, detail panel, dates, status and accessible detail names | Source and type check; browser pending |
+| `bulk-actions` | Selection, result counts, partial failure, unknown result, retry and error announcement | Source and type check; shared Registry locale integration and browser pending |
+| `view-switching` | List/board/calendar views, persistent selection, status and renewal date | Source and type check; browser pending |
+| `data-states` | Initial/refresh/empty/error states, stale data, export progress and cancellation | Source and type check; browser pending |
+| `browsing-app` | Company search/filter, table selection/pagination, create/edit, bulk actions, detail and notices | Source and type check; shared Registry locale integration and browser pending |
+| `metric-overview` | Metric value/loading/definition, comparison/target, trend, number and JPY format controls | Source and type check; shared Registry metric integration and browser pending |
+| `dashboard-layout` | Dashboard arrangements, KPI/chart labels and displayed values | Source and type check; browser pending |
+| `analysis-filters` | Global filters, period/region/plan, applied conditions, validation and reset | Source and type check; browser pending |
+| `period-comparison` | Alignment and fairness, comparison status, dates, chart/table values | Source and type check; browser pending |
+| `drill-down` | Scope, selection, breadcrumb, breakdown and error/empty states | Source and type check; browser pending |
+| `analysis-app` | Business/operations/retention dashboards, cross-filter, drill navigation, stale/error/retry, dates and values | Source and type check; shared Registry region/metric integration and browser pending |
+
+Shared Registry implementation dependencies are owned by the Preview and Gallery integrators: Pagination/DataTable/FileUpload/DatePicker/DataValue locale labels, AnalysisRegion `stalePrefix`/`refreshLabel`/`retryLabel`, Metric format/definition/loading, and BulkResultAlert `locale`/`formatMessage`. This branch changes only Preview call sites and page-local helpers. The Gallery integration must run type/build and the formal browser checks with those shared commits present before publication.

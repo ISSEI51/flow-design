@@ -82,7 +82,7 @@ function FiveViewsDemo() {
         {/* 切り替えは、対象のデータ領域の直上・右に置く。5 種類は Dropdown にする */}
         <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-ui tabular-nums" data-testid="vs-five-count">
-            {rows.length}件{selected > 0 && `（${selected}件を選択中）`}
+            {__previewLocale === "en" ? `${rows.length} items${selected > 0 ? ` (${selected} selected)` : ""}` : `${rows.length}件${selected > 0 ? `（${selected}件を選択中）` : ""}`}
           </p>
           <div className="ms-auto">
             <ViewSwitcherMenu value={view} onValueChange={setView} options={fiveViews} />
@@ -90,7 +90,7 @@ function FiveViewsDemo() {
         </div>
         {selected > 0 && view !== "table" && (
           <p className="text-ui" data-testid="vs-five-selection">
-            {selected}{__previewLocale === "en" ? "items selected. Batch operations can be performed in the table." : "件を選択中。一括操作は表で行えます。"}<Button variant="link" size="sm" onClick={() => setView("table")}>{__previewLocale === "en" ? "Switch to table" : "表に切り替える"}</Button>
+            {__previewLocale === "en" ? `${selected} items selected. Bulk actions are available in the table.` : `${selected}件を選択中。一括操作は表で行えます。`}<Button variant="link" size="sm" onClick={() => setView("table")}>{__previewLocale === "en" ? "Switch to table" : "表に切り替える"}</Button>
           </p>
         )}
         <div data-testid={`vs-five-${view}`}>
@@ -131,7 +131,7 @@ function FiveViewsDemo() {
                   <div key={g.key} className="flex w-56 shrink-0 flex-col gap-2 rounded-md bg-muted p-3">
                     <h3 className="text-ui font-semibold">
                       {groupBy === "status" ? <StatusText status={g.key as ContractStatus} /> : g.label}
-                      <span className="ms-2 font-normal text-muted-foreground">{g.rows.length}件</span>
+                      <span className="ms-2 font-normal text-muted-foreground">{__previewLocale === "en" ? `${g.rows.length} items` : `${g.rows.length}件`}</span>
                     </h3>
                     {g.rows.map((c) => (
                       <button
@@ -156,10 +156,10 @@ function FiveViewsDemo() {
               <div className="flex items-center gap-2">
                 <Button variant="ghost" size="sm" onClick={() => setMonth(month === "2027-01" ? "2026-12" : "2026-11")} disabled={month === "2026-11"}>{__previewLocale === "en" ? "Previous month" : "前の月"}</Button>
                 <h3 className="text-heading tabular-nums" data-testid="vs-month">
-                  {month.replace("-", "年").replace(/年0?/, "年")}月
+                  {__previewLocale === "en" ? new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "long" }) : `${month.replace("-", "年").replace(/年0?/, "年")}月`}
                 </h3>
                 <Button variant="ghost" size="sm" onClick={() => setMonth(month === "2026-11" ? "2026-12" : "2027-01")} disabled={month === "2027-01"}>{__previewLocale === "en" ? "Next month" : "次の月"}</Button>
-                <span className="text-ui text-muted-foreground">{__previewLocale === "en" ? "Display period " : "表示期間の "}{inMonth.length}件</span>
+                <span className="text-ui text-muted-foreground">{__previewLocale === "en" ? `${inMonth.length} items in the displayed period` : `表示期間の ${inMonth.length}件`}</span>
               </div>
               <ol className="flex flex-col">
                 {inMonth.map((c) => (
@@ -175,7 +175,7 @@ function FiveViewsDemo() {
           )}
         </div>
         <p className="border-t border-border pt-3 text-ui" data-testid="vs-five-active" aria-live="polite">
-          {active ? `選択中のレコード：${active.company}（${statusLabel[active.status]}）` : "レコードを選ぶと、表示形式を変えても選択が残る"}
+          {active ? (__previewLocale === "en" ? `Selected record: ${active.company} (${statusLabel[active.status]})` : `選択中のレコード：${active.company}（${statusLabel[active.status]}）`) : (__previewLocale === "en" ? "Select a record to keep it selected when switching views" : "レコードを選ぶと、表示形式を変えても選択が残る")}
         </p>
       </div>
     </DemoFrame>
@@ -228,13 +228,13 @@ export function ViewSwitchingPage() {
       <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
-            ["Table", "多数の属性を比較する（標準）"],
-            ["List", "順番に情報を確認する"],
-            ["Card", "個々の情報を独立した単位として認識する（画像や要約を見て選ぶ）"],
-            ["Kanban", "状態や進み具合を把握する"],
-            ["Calendar", "日付や時間の関係を把握する"],
-            ["最初の表示形式", "1 URL などで明示された形式 → 2 利用者がそのページで前回使った形式 → 3 製品の標準。保存は製品の責務"],
-            ["モバイル", "作業の目的で選ぶ。比較が重要な場合は Table を残す。Table を無条件に Card に変えない"],
+            ["Table", (__previewLocale === "en" ? "Compare multiple attributes (standard)" : "多数の属性を比較する（標準）")],
+            ["List", (__previewLocale === "en" ? "Check information in order" : "順番に情報を確認する")],
+            ["Card", (__previewLocale === "en" ? "Reco ze individual information as an independent unit (see image and summary)" : "個々の情報を独立した単位として認識する（画像や要約を見て選ぶ）")],
+            ["Kanban", (__previewLocale === "en" ? "Understand state and progress" : "状態や進み具合を把握する")],
+            ["Calendar", (__previewLocale === "en" ? "Know the relationship between dates and time" : "日付や時間の関係を把握する")],
+            [(__previewLocale === "en" ? "First display format" : "最初の表示形式"), (__previewLocale === "en" ? "1 Format expressed by URL etc. → 2 Format used by the user in that page → Standard of 3 products. Product Responsibility" : "1 URL などで明示された形式 → 2 利用者がそのページで前回使った形式 → 3 製品の標準。保存は製品の責務")],
+            [(__previewLocale === "en" ? "Mobile" : "モバイル"), (__previewLocale === "en" ? "Select for work purposes. Leave Table if it is important to compare. Not changing Table to Card unconditionally" : "作業の目的で選ぶ。比較が重要な場合は Table を残す。Table を無条件に Card に変えない")],
           ]}
         />
       </Section>
@@ -242,10 +242,10 @@ export function ViewSwitchingPage() {
       <Section title={__previewLocale === "en" ? "Handling of status" : "状態の扱い"}>
         <Bullets
           items={[
-            "維持する：検索語、フィルター、選択中のレコードの ID、対応できる詳細の表示、切り替え先でも意味を持つソート。",
-            "表示形式ごとに持つ：ページ番号、スクロールの位置、Table の列の設定、Kanban のグループ、Calendar の表示期間。",
-            "一括操作に対応しない表示形式では、選択を無言で隠さない（「3件を選択中。一括操作は表で行えます」）。",
-            "表示形式の変更は、データの変更ではない。切り替えで条件や権限を変えない。Kanban のドラッグによる状態の変更などは、このパターンの範囲外。",
+            (__previewLocale === "en" ? "Keep: search terms, filters, IDs of selected records, displaying corresponding details, sorting meaningful to switch destinations." : "維持する：検索語、フィルター、選択中のレコードの ID、対応できる詳細の表示、切り替え先でも意味を持つソート。"),
+            (__previewLocale === "en" ? "Each display format has: page number, scroll position, Table column setting, Kanban group, Calendar display period." : "表示形式ごとに持つ：ページ番号、スクロールの位置、Table の列の設定、Kanban のグループ、Calendar の表示期間。"),
+            (__previewLocale === "en" ? "Do not silently hide a selection in a view without bulk actions. Show “3 selected. Bulk actions are available in the table.”" : "一括操作に対応しない表示形式では、選択を無言で隠さない（「3件を選択中。一括操作は表で行えます」）。"),
+            (__previewLocale === "en" ? "Changes in display format are not data changes. Do not change conditions or permissions by . Changes in the condition by dragging Kanban are not included in this pattern." : "表示形式の変更は、データの変更ではない。切り替えで条件や権限を変えない。Kanban のドラッグによる状態の変更などは、このパターンの範囲外。"),
           ]}
         />
       </Section>

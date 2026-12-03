@@ -1,6 +1,6 @@
 import { PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
-import { AnalysisRegion } from "@/patterns/analysis-region"
+import { AnalysisRegion } from "./analysis-region"
 import { DrillDownLink } from "@/patterns/drill-down"
 
 import { appHref, type Route } from "./analysis-route"

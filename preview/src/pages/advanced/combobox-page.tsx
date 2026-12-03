@@ -26,7 +26,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldLabel, FieldRequiredMark } from "@/components/ui/field"
-import { LocalizedMultiSelect } from "./multi-select-localization"
+import { LocalizedMultiSelect, englishPrefecture } from "./multi-select-localization"
 
 import { accounts, prefectures, searchPeople, type Option, type Person } from "../../data/advanced"
 import { Compare, Row, Section } from "../../layout/section"
@@ -110,13 +110,13 @@ function InDialog() {
             <DialogClose render={<Button variant="outline" />}>{__previewLocale === "en" ? "Cancel" : "キャンセル"}</DialogClose>
             <DialogClose
               render={<Button data-testid="combobox-dialog-save" />}
-              onClick={() => setSaved(`${account?.label ?? "未選択"} ／ ${regions.length}件`)}
+              onClick={() => setSaved(__previewLocale === "en" ? `${account?.label ?? "Not selected"} / ${regions.length} regions` : `${account?.label ?? "未選択"} ／ ${regions.length}件`)}
             >{__previewLocale === "en" ? "Save" : "保存"}</DialogClose>
           </DialogFooter>
         </DialogContent>
       </Dialog>
       <p className="text-caption text-muted-foreground" data-testid="combobox-dialog-state">
-        保存した条件：{saved ?? "なし"}
+        {__previewLocale === "en" ? `Saved criteria: ${saved ?? "none"}` : `保存した条件：${saved ?? "なし"}`}
       </p>
     </div>
   )
@@ -149,10 +149,13 @@ function PersonCombobox() {
           <ComboboxInput placeholder={__previewLocale === "en" ? "Search by name or email address" : "名前かメールアドレスで検索"} aria-label={__previewLocale === "en" ? "Search for a representative" : "担当者を検索"} />
           <ComboboxStatus
             status={search.status}
-            idleMessage={value ? undefined : "名前を入力すると候補を表示します"}
+            idleMessage={value ? undefined : (__previewLocale === "en" ? "Enter a name to see suggestions" : "名前を入力すると候補を表示します")}
+            loadingMessage={__previewLocale === "en" ? "Searching" : undefined}
+            errorMessage={__previewLocale === "en" ? "Could not retrieve search results." : undefined}
+            retryLabel={__previewLocale === "en" ? "Retry" : undefined}
             onRetry={search.retry}
           />
-          {search.status === "success" && <ComboboxEmpty>「{search.query}」に一致する担当者がいません</ComboboxEmpty>}
+          {search.status === "success" && <ComboboxEmpty>{__previewLocale === "en" ? `No people match “${search.query}”` : `「${search.query}」に一致する担当者がいません`}</ComboboxEmpty>}
           <ComboboxList>
             {(p: Person) => (
               <ComboboxItem key={p.value} value={p}>
@@ -166,7 +169,7 @@ function PersonCombobox() {
         </ComboboxContent>
       </Combobox>
       <FieldDescription data-testid="combobox-async-status">
-        検索の状態：{{ idle: "未検索", loading: "読み込み中", success: `${search.items.length} 件`, error: "取得失敗" }[search.status]}{__previewLocale === "en" ? "(Including \"Error\" will reproduce the failure)" : "（「エラー」を含めると失敗を再現します）"}</FieldDescription>
+        {__previewLocale === "en" ? `Search status: ${{ idle: "Not searched", loading: "Loading", success: `${search.items.length} results`, error: "Retrieval failed" }[search.status]} (Enter “error” to simulate a failure)` : `検索の状態：${{ idle: "未検索", loading: "読み込み中", success: `${search.items.length} 件`, error: "取得失敗" }[search.status]}（「エラー」を含めると失敗を再現します）`}</FieldDescription>
     </Field>
   )
 }
@@ -184,7 +187,7 @@ function LoadingCombobox() {
         </ComboboxTrigger>
         <ComboboxContent aria-busy>
           <ComboboxInput placeholder={__previewLocale === "en" ? "Search by name" : "名前で検索"} aria-label={__previewLocale === "en" ? "Search for a representative" : "担当者を検索"} />
-          <ComboboxStatus status={search.status} />
+          <ComboboxStatus status={search.status} loadingMessage={__previewLocale === "en" ? "Searching" : undefined} errorMessage={__previewLocale === "en" ? "Could not retrieve search results." : undefined} />
           <ComboboxList>{(p: Person) => <ComboboxItem key={p.value} value={p}>{p.label}</ComboboxItem>}</ComboboxList>
         </ComboboxContent>
       </Combobox>
@@ -232,7 +235,7 @@ function CreatableCombobox() {
             {(t: Tag) =>
               t.create ? (
                 <ComboboxCreateItem key={t.value} value={t}>
-                  「{t.label}」を新しい分類として追加
+                  {__previewLocale === "en" ? `Add “${t.label}” as a new category` : `「${t.label}」を新しい分類として追加`}
                 </ComboboxCreateItem>
               ) : (
                 <ComboboxItem key={t.value} value={t}>
@@ -263,7 +266,7 @@ function RequiredForm() {
       <Field name="prefecture" invalid={invalid}>
         <FieldLabel>{__previewLocale === "en" ? "Prefecture of location " : "所在地の都道府県 "}<FieldRequiredMark />
         </FieldLabel>
-        <Combobox items={prefectures} required onValueChange={(v) => v && setInvalid(false)}>
+        <Combobox items={__previewLocale === "en" ? prefectures.map((p) => ({ ...p, label: englishPrefecture(p.value) })) : prefectures} required onValueChange={(v) => v && setInvalid(false)}>
           <ComboboxTrigger data-testid="combobox-required">
             <ComboboxValue placeholder={__previewLocale === "en" ? "Please select" : "選択してください"} />
           </ComboboxTrigger>
@@ -279,12 +282,12 @@ function RequiredForm() {
             </ComboboxList>
           </ComboboxContent>
         </Combobox>
-        <FieldError>{invalid ? "都道府県を選んでください" : null}</FieldError>
+        <FieldError>{invalid ? (__previewLocale === "en" ? "Select a prefecture" : "都道府県を選んでください") : null}</FieldError>
       </Field>
       <div className="flex items-center gap-4">
         <Button type="submit">{__previewLocale === "en" ? "Send" : "送信"}</Button>
         <output data-testid="combobox-form-result" className="text-ui text-muted-foreground">
-          {submitted === null ? "" : `送信される値：${submitted || "（なし）"}`}
+          {submitted === null ? "" : (__previewLocale === "en" ? `Submitted value: ${submitted || "(none)"}` : `送信される値：${submitted || "（なし）"}`)}
         </output>
       </div>
     </form>
@@ -332,14 +335,14 @@ export function ComboboxPage() {
               </ComboboxContent>
             </Combobox>
             <FieldDescription data-testid="combobox-keep-state">
-              確定済みの値：{account?.label ?? "なし"} ／ 検索文字列：{query || "なし"}
+              {__previewLocale === "en" ? `Selected value: ${account?.label ?? "none"} / Search text: ${query || "none"}` : `確定済みの値：${account?.label ?? "なし"} ／ 検索文字列：${query || "なし"}`}
             </FieldDescription>
           </Field>
         </Row>
         <Row label={__previewLocale === "en" ? "Search by alternative name" : "別名で探す"} note={__previewLocale === "en" ? "Can also be found by pronunciation (hiragana/katakana) and romanization" : "読み（ひらがな・カタカナ）とローマ字でも見つかる"}>
           <Field className="max-w-sm">
             <FieldLabel>{__previewLocale === "en" ? "Prefecture" : "都道府県"}</FieldLabel>
-            <Combobox items={prefectures}>
+            <Combobox items={__previewLocale === "en" ? prefectures.map((p) => ({ ...p, label: englishPrefecture(p.value) })) : prefectures}>
               <ComboboxTrigger data-testid="combobox-pref">
                 <ComboboxValue placeholder={__previewLocale === "en" ? "Please select" : "選択してください"} />
               </ComboboxTrigger>

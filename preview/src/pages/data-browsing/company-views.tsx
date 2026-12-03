@@ -44,8 +44,10 @@ function useRefetchToken(token: number | undefined, reload: () => void) {
   }, [token])
 }
 
-const timeOf = (fetchedAt: number | null) =>
-  fetchedAt ? new Date(fetchedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "前回"
+const timeOf = (fetchedAt: number | null, locale: "ja" | "en") =>
+  fetchedAt ? new Date(fetchedAt).toLocaleTimeString(locale === "en" ? "en-US" : "ja-JP", { hour: "2-digit", minute: "2-digit" }) : locale === "en" ? "the previous request" : "前回"
+const dateOf = (value: string, locale: "ja" | "en") => locale === "en" ? new Date(`${value}T00:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : formatDate(value)
+const statusOf = (status: keyof typeof statusLabel, locale: "ja" | "en") => locale === "en" ? ({ active: "Active", trial: "Trial", paused: "Paused", cancelled: "Cancelled" } as const)[status] : statusLabel[status]
 
 // 同じ条件の再取得の失敗：前の内容を表示していることを、表と同じ文で示す（取得成功と同じ表示にしない）。
 function RefreshFailed({ fetchedAt, onRetry, testId }: { fetchedAt: number | null; onRetry: () => void; testId: string }) {
@@ -54,8 +56,9 @@ function RefreshFailed({ fetchedAt, onRetry, testId }: { fetchedAt: number | nul
     <DataRegionError
       variant="warning"
       title={__previewLocale === "en" ? "Unable to retrieve the latest information" : "最新の内容を取得できませんでした"}
-      description={`${timeOf(fetchedAt)}の時点の内容を表示しています。`}
+      description={__previewLocale === "en" ? `Showing data from ${timeOf(fetchedAt, "en")}.` : `${timeOf(fetchedAt, "ja")}の時点の内容を表示しています。`}
       onRetry={onRetry}
+      retryLabel={__previewLocale === "en" ? "Retry" : undefined}
       data-testid={`${testId}-refresh-error`}
     />
   )
@@ -107,12 +110,12 @@ export function BoardView({ workspace, query, filtered, activeId, onOpen, onClea
     <section aria-label={__previewLocale === "en" ? "Kanban (by contract status)" : "カンバン（契約状況ごと）"} aria-busy={data.status === "loading" || data.status === "refreshing" || undefined} data-testid={testId} className="flex flex-col gap-4">
       <div className="flex min-h-6 flex-wrap items-center gap-x-4 gap-y-1">
         {/* 表示形式に固有の範囲を明示する（各列は先頭の一部だけ） */}
-        <p className="text-ui text-muted-foreground">{__previewLocale === "en" ? "Beginning of each column " : "各列の先頭 "}{PER_COLUMN}{__previewLocale === "en" ? "Items are displayed in the current sort order. All rows can be viewed in the table." : "件を、現在の並べ替えの順に表示しています。すべての行は表で確認できます。"}</p>
-        <DataRefreshIndicator active={data.status === "refreshing"} className="ms-auto" />
+        <p className="text-ui text-muted-foreground">{__previewLocale === "en" ? `Showing the first ${PER_COLUMN} items in each column in the current sort order. All rows are available in the table.` : `各列の先頭 ${PER_COLUMN}件を、現在の並べ替えの順に表示しています。すべての行は表で確認できます。`}</p>
+        <DataRefreshIndicator active={data.status === "refreshing"} className="ms-auto">{__previewLocale === "en" ? "Refreshing" : "更新中"}</DataRefreshIndicator>
       </div>
       {data.refreshFailed && <RefreshFailed fetchedAt={data.fetchedAt} onRetry={data.reload} testId={testId} />}
       {state === "error" ? (
-        <DataRegionError title={__previewLocale === "en" ? "Unable to display the kanban" : "カンバンを表示できませんでした"} description={__previewLocale === "en" ? "Unable to connect to the server." : "サーバーに接続できませんでした。"} onRetry={data.reload} />
+        <DataRegionError title={__previewLocale === "en" ? "Unable to display the kanban" : "カンバンを表示できませんでした"} description={__previewLocale === "en" ? "Unable to connect to the server." : "サーバーに接続できませんでした。"} onRetry={data.reload} retryLabel={__previewLocale === "en" ? "Retry" : undefined} />
       ) : state === "empty" || state === "no-results" ? (
         <ViewMessage state={state} onClearAll={onClearAll} />
       ) : (
@@ -127,7 +130,7 @@ export function BoardView({ workspace, query, filtered, activeId, onOpen, onClea
                   {data.status === "loading" ? (
                     <Skeleton className="h-4 w-10 rounded-sm" />
                   ) : (
-                    <span className="font-normal text-muted-foreground tabular-nums">{col.total.toLocaleString("ja-JP")}件</span>
+                    <span className="font-normal text-muted-foreground tabular-nums">{__previewLocale === "en" ? `${col.total.toLocaleString("en-US")} items` : `${col.total.toLocaleString("ja-JP")}件`}</span>
                   )}
                 </h3>
                 <ul className="flex flex-col gap-2">
@@ -147,13 +150,13 @@ export function BoardView({ workspace, query, filtered, activeId, onOpen, onClea
                         >
                           <RecordButton customer={c} active={activeId === c.id} onOpen={onOpen} />
                           <span className="text-caption text-muted-foreground">
-                            {c.owner}・{c.renewalDate ? `${formatDate(c.renewalDate)} 更新` : "更新日 未定"}
+                            {__previewLocale === "en" ? `${c.owner} · ${c.renewalDate ? `Renews ${dateOf(c.renewalDate, "en")}` : "Renewal date TBD"}` : `${c.owner}・${c.renewalDate ? `${formatDate(c.renewalDate)} 更新` : "更新日 未定"}`}
                           </span>
                         </li>
                       ))}
                 </ul>
                 {data.status !== "loading" && col.total > col.rows.length && (
-                  <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Other " : "ほか "}{(col.total - col.rows.length).toLocaleString("ja-JP")}件</p>
+                  <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? `${(col.total - col.rows.length).toLocaleString("en-US")} more items` : `ほか ${(col.total - col.rows.length).toLocaleString("ja-JP")}件`}</p>
                 )}
               </div>
             ))}
@@ -167,10 +170,11 @@ export function BoardView({ workspace, query, filtered, activeId, onOpen, onClea
 
 // ---------------------------------------------------------------- Calendar：更新日の関係を把握する
 const WEEK = ["月", "火", "水", "木", "金", "土", "日"]
+const EN_WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
-function monthLabel(month: string) {
+function monthLabel(month: string, locale: "ja" | "en" = "ja") {
   const [y, m] = month.split("-")
-  return `${y}年${Number(m)}月`
+  return locale === "en" ? new Date(Number(y), Number(m) - 1, 1).toLocaleDateString("en-US", { year: "numeric", month: "long" }) : `${y}年${Number(m)}月`
 }
 
 export function shiftMonth(month: string, delta: number) {
@@ -206,14 +210,14 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
   }
 
   return (
-    <section aria-label={`カレンダー（${monthLabel(month)}の更新日）`} aria-busy={data.status === "loading" || data.status === "refreshing" || undefined} data-testid={testId} className="flex flex-col gap-4">
+    <section aria-label={__previewLocale === "en" ? `Renewal calendar for ${monthLabel(month, "en")}` : `カレンダー（${monthLabel(month)}の更新日）`} aria-busy={data.status === "loading" || data.status === "refreshing" || undefined} data-testid={testId} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon-sm" aria-label={__previewLocale === "en" ? "Previous month" : "前の月"} onClick={() => onMonthChange(shiftMonth(month, -1))}>
             <ChevronLeft />
           </Button>
           <h3 className="min-w-28 text-center text-heading tabular-nums" aria-live="polite">
-            {monthLabel(month)}
+            {monthLabel(month, __previewLocale)}
           </h3>
           <Button variant="ghost" size="icon-sm" aria-label={__previewLocale === "en" ? "Next month" : "次の月"} onClick={() => onMonthChange(shiftMonth(month, 1))}>
             <ChevronRight />
@@ -221,17 +225,17 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
         </div>
         {/* 表示期間によって表示の対象が変わることを示す */}
         <p className="text-ui text-muted-foreground" data-testid={`${testId}-range`}>
-          {data.isCurrent ? `この月に更新を迎える ${rows.length.toLocaleString("ja-JP")}件（表示期間の中だけ）` : "この月に更新を迎える顧客（表示期間の中だけ）"}
+          {__previewLocale === "en" ? data.isCurrent ? `${rows.length.toLocaleString("en-US")} customers renew this month (within the displayed period)` : "Customers renewing this month (within the displayed period)" : data.isCurrent ? `この月に更新を迎える ${rows.length.toLocaleString("ja-JP")}件（表示期間の中だけ）` : "この月に更新を迎える顧客（表示期間の中だけ）"}
         </p>
-        <DataRefreshIndicator active={data.status === "refreshing"} className="ms-auto" />
+        <DataRefreshIndicator active={data.status === "refreshing"} className="ms-auto">{__previewLocale === "en" ? "Refreshing" : "更新中"}</DataRefreshIndicator>
       </div>
       {data.refreshFailed && <RefreshFailed fetchedAt={data.fetchedAt} onRetry={data.reload} testId={testId} />}
       {state === "error" ? (
-        <DataRegionError title={__previewLocale === "en" ? "Unable to display the calendar" : "カレンダーを表示できませんでした"} description={__previewLocale === "en" ? "Unable to connect to the server." : "サーバーに接続できませんでした。"} onRetry={data.reload} />
+        <DataRegionError title={__previewLocale === "en" ? "Unable to display the calendar" : "カレンダーを表示できませんでした"} description={__previewLocale === "en" ? "Unable to connect to the server." : "サーバーに接続できませんでした。"} onRetry={data.reload} retryLabel={__previewLocale === "en" ? "Retry" : undefined} />
       ) : state === "empty" || state === "no-results" ? (
         // 0 件は「この月に該当がない」ことであり、データの未登録とは限らないため、月の範囲で伝える。
         <p className="flex flex-wrap items-center justify-center gap-x-2 py-8 text-center text-ui text-muted-foreground">
-          {monthLabel(month)}{__previewLocale === "en" ? "There are no customers with renewals on ." : "に更新を迎える顧客はいません。"}{filtered && (
+          {__previewLocale === "en" ? `No customers renew in ${monthLabel(month, "en")}.` : `${monthLabel(month)}に更新を迎える顧客はいません。`}{filtered && (
             <Button variant="link" size="sm" onClick={onClearAll}>{__previewLocale === "en" ? "Clear all search terms and criteria" : "検索語と条件をすべて解除"}</Button>
           )}
         </p>
@@ -247,7 +251,7 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
                 ))
               : [...byDay.entries()].map(([day, list]) => (
                   <li key={day} className="flex gap-4 border-b border-border py-3 text-ui">
-                    <span className="w-14 shrink-0 text-muted-foreground tabular-nums">{m}/{day}（{WEEK[(lead + day - 1) % 7]}）</span>
+                    <span className="w-14 shrink-0 text-muted-foreground tabular-nums">{__previewLocale === "en" ? `${m}/${day} (${EN_WEEK[(lead + day - 1) % 7]})` : `${m}/${day}（${WEEK[(lead + day - 1) % 7]}）`}</span>
                     <ul className="flex min-w-0 flex-col gap-1">
                       {list.map((c) => (
                         <li key={c.id} data-row-id={c.id}>
@@ -264,9 +268,9 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
           {/* 矢印キーで移動する grid ではないため、role は付けない。日付は各セルの文字（支援技術には月日）で示す。 */}
           <div className="grid grid-cols-7 border-t border-l border-border text-ui">
             <div aria-hidden="true" className="contents">
-              {WEEK.map((w) => (
+              {WEEK.map((w, index) => (
                 <div key={w} className="border-r border-b border-border px-2 py-1 text-caption text-muted-foreground">
-                  {w}
+                  {__previewLocale === "en" ? EN_WEEK[index] : w}
                 </div>
               ))}
             </div>
@@ -286,7 +290,7 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
                         <span className="text-caption text-muted-foreground tabular-nums">
                           <span aria-hidden="true">{day}</span>
                           <span className="sr-only">
-                            {m}月{day}日（{WEEK[i]}）{list.length > 0 ? `、${list.length}件` : ""}
+                            {__previewLocale === "en" ? `${monthLabel(month, "en")} ${day} (${EN_WEEK[i]})${list.length > 0 ? `, ${list.length} items` : ""}` : `${m}月${day}日（${WEEK[i]}）${list.length > 0 ? `、${list.length}件` : ""}`}
                           </span>
                         </span>
                       )}
@@ -301,7 +305,7 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
                           </div>
                         ))}
                       {data.status !== "loading" && list.length > 3 && (
-                        <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Other " : "ほか "}{list.length - 3}件</span>
+                        <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? `${list.length - 3} more items` : `ほか ${list.length - 3}件`}</span>
                       )}
                     </div>
                   )
@@ -317,13 +321,14 @@ export function CalendarView({ workspace, query, filtered, activeId, onOpen, onC
 
 // ---------------------------------------------------------------- List と Card（View Switching の資料のページで使う）
 export function SimpleList({ rows, activeId, onOpen }: { rows: Customer[]; activeId: string | null; onOpen: (id: string) => void }) {
+  const __previewLocale = usePreviewLocale()
   return (
     <ul className="flex flex-col" data-testid="view-list">
       {rows.map((c) => (
         <li key={c.id} data-row-id={c.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border py-3 text-ui last:border-b-0">
           <RecordButton customer={c} active={activeId === c.id} onOpen={onOpen} />
           <span className="text-muted-foreground tabular-nums">
-            {statusLabel[c.status]}・{c.owner}・{c.renewalDate ? formatDate(c.renewalDate) : "更新日 未定"}
+            {__previewLocale === "en" ? `${statusOf(c.status, "en")} · ${c.owner} · ${c.renewalDate ? dateOf(c.renewalDate, "en") : "Renewal date TBD"}` : `${statusLabel[c.status]}・${c.owner}・${c.renewalDate ? formatDate(c.renewalDate) : "更新日 未定"}`}
           </span>
         </li>
       ))}
@@ -343,7 +348,7 @@ export function SimpleCards({ rows, activeId, onOpen }: { rows: Customer[]; acti
             <dt>{__previewLocale === "en" ? "Contact person" : "担当者"}</dt>
             <dd className="text-foreground">{c.owner}</dd>
             <dt>{__previewLocale === "en" ? "Monthly fee" : "月額"}</dt>
-            <dd className="text-foreground tabular-nums">{c.monthlyFee === null ? "未設定" : formatYen(c.monthlyFee)}</dd>
+            <dd className="text-foreground tabular-nums">{c.monthlyFee === null ? (__previewLocale === "en" ? "Not set" : "未設定") : (__previewLocale === "en" ? `¥${c.monthlyFee.toLocaleString("en-US")}` : formatYen(c.monthlyFee))}</dd>
           </dl>
         </li>
       ))}

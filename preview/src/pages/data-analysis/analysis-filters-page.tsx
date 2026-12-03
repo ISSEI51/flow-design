@@ -84,7 +84,7 @@ function PeriodDemo() {
               {buckets.slice(0, 12).map((b) => (
                 <TableRow key={`${b.key}:${b.hour ?? ""}`}>
                   <TableCell>{b.fullLabel}</TableCell>
-                  <TableCell className="tabular-nums">{describeRange(b)}</TableCell>
+                  <TableCell className="tabular-nums">{describeRange(b, __previewLocale === "en" ? "en-US" : "ja-JP")}</TableCell>
                   <TableCell className="text-muted-foreground">{[b.partial && "期間の一部", b.inProgress && "途中の区間"].filter(Boolean).join("、") || "—"}</TableCell>
                 </TableRow>
               ))}
@@ -124,7 +124,7 @@ function TimeZoneDemo() {
           ))}
         </DemoControls>
         <p className="text-ui" data-testid="af-tz-summary">
-          {name}：{date.replaceAll("-", "/")} は {hoursInDay(date, tz)}{__previewLocale === "en" ? " Hours, time-based intervals are " : " 時間、時間別の区間は "}{buckets.length} 個
+          {__previewLocale === "en" ? `${name}: ${new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })} has ${hoursInDay(date, tz)} hours and ${buckets.length} hourly intervals.` : `${name}：${date.replaceAll("-", "/")} は ${hoursInDay(date, tz)} 時間、時間別の区間は ${buckets.length} 個`}
         </p>
         <div className="min-w-0 max-w-full">
           <TableScrollArea>
@@ -143,7 +143,7 @@ function TimeZoneDemo() {
                   <TableCell className="whitespace-nowrap">{b.label}</TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{b.key}</TableCell>
                   <TableCell align="right" className="whitespace-nowrap tabular-nums">
-                    {b.durationMinutes}分{b.partial && <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "(Daylight Saving Time)" : "（夏時間）"}</span>}
+                    {__previewLocale === "en" ? `${b.durationMinutes} min` : `${b.durationMinutes}分`}{b.partial && <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? " (Daylight Saving Time)" : "（夏時間）"}</span>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -255,15 +255,15 @@ export function AnalysisFiltersPage() {
       <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
-            ["配置", "全体の条件は Page Header の直下。グラフや表だけの条件は、その見出しの右。同じ条件の選択欄を各グラフに繰り返さない"],
-            ["例外の条件", "全体の期間と異なる期間（過去 24 か月の推移など）を使う領域は、その見出しの近くで「ページの期間とは別」と示す"],
-            ["表示", "期間とよく使う条件は常に表示する。使う頻度の低い条件は Popover や Sheet にまとめ、適用中の隠れた条件だけを Chip で示す（見えている条件を重ねて示さない）"],
-            ["適用", "原則はすぐに適用する。複雑な条件や重い集計は、まとめて適用し、キャンセルで未適用の変更を破棄できる。古い応答で新しい条件の結果を上書きしない（useBrowseData）"],
-            ["相対期間と固定の期間", "「今月」を保存すると、翌月はその月を指す。開始日と終了日を保存すると固定の期間になる。再現が必要な共有の URL や報告には、固定の期間か集計の基準日を使う"],
-            ["時間の定義", "タイムゾーン、週の始まり、暦月と会計期間、期間の端を含むか、相対期間の基準の時刻、途中の期間を一貫させる。バックエンドへは半開区間 [開始日 0 時, 終了日の翌日 0 時) で渡す。夏時間で 1 日が 23 時間や 25 時間になる"],
-            ["Cross-filtering", "分析に意味がある場合だけ提供する。選んだ要素、影響を受ける領域、解除の方法を示す。選択元のグラフには適用しない。ホバーだけで選ばない"],
-            ["保持と共有", "詳細から戻ったら元の条件を復元する。URL と保存は製品の責務。個人情報を含む条件を URL に入れない。アカウントやワークスペースを変えたら、古い条件とデータを持ち越さない"],
-            ["モバイル", "期間を常に表示し、ほかの条件は Drawer や Sheet にまとめる。適用中の条件と解除の方法を示す"],
+            ["配置", (__previewLocale === "en" ? "Page Header Graphs and tables are the right of their headings. Do not repeat the selection column of the same condition to each graph" : "全体の条件は Page Header の直下。グラフや表だけの条件は、その見出しの右。同じ条件の選択欄を各グラフに繰り返さない")],
+            [(__previewLocale === "en" ? "Conditions" : "例外の条件"), (__previewLocale === "en" ? "Areas that use periods different from the entire period (e.g., the past 24 months) are indicated as \"not the period of the page\" near the heading." : "全体の期間と異なる期間（過去 24 か月の推移など）を使う領域は、その見出しの近くで「ページの期間とは別」と示す")],
+            [(__previewLocale === "en" ? "Display" : "表示"), (__previewLocale === "en" ? "Always display period and common conditions. Less frequently used conditions are summarized in Popover and Sheet, and only hidden conditions in the application are shown in Chip." : "期間とよく使う条件は常に表示する。使う頻度の低い条件は Popover や Sheet にまとめ、適用中の隠れた条件だけを Chip で示す（見えている条件を重ねて示さない）")],
+            [(__previewLocale === "en" ? "Application" : "適用"), (__previewLocale === "en" ? "Principles are explained immediately. Complex conditions and heavy aggregation can be applied together and can be destroyed by cancellation. Do not override the results of new conditions in older responses (useBrowseData)" : "原則はすぐに適用する。複雑な条件や重い集計は、まとめて適用し、キャンセルで未適用の変更を破棄できる。古い応答で新しい条件の結果を上書きしない（useBrowseData）")],
+            [(__previewLocale === "en" ? "Relative period and fixed period" : "相対期間と固定の期間"), (__previewLocale === "en" ? "The following month refers to the month when saving \"This month\". When you save the start date and end date, it will be fixed period. For shared URLs and reports that require reproduction, use fixed periods or aggregate reference dates" : "「今月」を保存すると、翌月はその月を指す。開始日と終了日を保存すると固定の期間になる。再現が必要な共有の URL や報告には、固定の期間か集計の基準日を使う")],
+            [(__previewLocale === "en" ? "Time Definition" : "時間の定義"), (__previewLocale === "en" ? "Consistently, the beginning of the week, the calendar and the accounting period, the end of the period, or the time and duration of the relative period. Pass to the backend with half-open intervals [0:00 start day, 0:00 next day]. 1 day in summer time is 23 hours or 25 hours" : "タイムゾーン、週の始まり、暦月と会計期間、期間の端を含むか、相対期間の基準の時刻、途中の期間を一貫させる。バックエンドへは半開区間 [開始日 0 時, 終了日の翌日 0 時) で渡す。夏時間で 1 日が 23 時間や 25 時間になる")],
+            ["Cross-filtering", (__previewLocale === "en" ? "Provide only if the analysis is meaningful. Shows the selected elements, the affected areas, and how to cancel. Not applicable to the original chart. Select by hover" : "分析に意味がある場合だけ提供する。選んだ要素、影響を受ける領域、解除の方法を示す。選択元のグラフには適用しない。ホバーだけで選ばない")],
+            [(__previewLocale === "en" ? "Retention and sharing" : "保持と共有"), (__previewLocale === "en" ? "Restore the original condition when you return from the details. URL and storage are the responsibility of the product. Do not include any personal information in the URL. If you change your account or workspace, don’t override old conditions and data" : "詳細から戻ったら元の条件を復元する。URL と保存は製品の責務。個人情報を含む条件を URL に入れない。アカウントやワークスペースを変えたら、古い条件とデータを持ち越さない")],
+            [(__previewLocale === "en" ? "Mobile" : "モバイル"), (__previewLocale === "en" ? "Always display the period, and other conditions are summarized in Drawer and Sheet. Indicates the conditions and methods of cancellation" : "期間を常に表示し、ほかの条件は Drawer や Sheet にまとめる。適用中の条件と解除の方法を示す")],
           ]}
         />
       </Section>
@@ -271,10 +271,10 @@ export function AnalysisFiltersPage() {
       <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
-            "全体の条件と個別の条件を、名前の付いたグループ（role=\"group\"）に分ける。",
-            "集計単位を自動で変えたときは、role=\"status\" の文で知らせる。",
-            "Cross-filtering の選択は aria-pressed のボタンで、キーボードとタッチで選べる。解除は Chip のボタン。",
-            "期間の入力の誤りは、入力欄に関連付けた文で示す（Date Picker の仕様）。",
+            (__previewLocale === "en" ? "Separate all conditions and individual conditions into the named group (role=\"group\")." : "全体の条件と個別の条件を、名前の付いたグループ（role=\"group\"）に分ける。"),
+            (__previewLocale === "en" ? "When the aggregation unit is changed automatically, it is notified in the statement of role=\"status\"." : "集計単位を自動で変えたときは、role=\"status\" の文で知らせる。"),
+            (__previewLocale === "en" ? "Cross-filtering is the aria-pressed button to choose between keyboard and touch. Chip button." : "Cross-filtering の選択は aria-pressed のボタンで、キーボードとタッチで選べる。解除は Chip のボタン。"),
+            (__previewLocale === "en" ? "Associate period input errors with the relevant input field, following the Date Picker specification." : "期間の入力の誤りは、入力欄に関連付けた文で示す（Date Picker の仕様）。"),
           ]}
         />
         <div className="mt-6">

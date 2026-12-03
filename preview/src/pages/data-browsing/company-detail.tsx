@@ -22,6 +22,15 @@ import { getActivity, getCompany, updateCompany, type CompanyPatch } from "../..
 import { DiscardAlert } from "../overlays/discard-alert"
 import { DetailRow, StatusText } from "./company-parts"
 import { usePreviewLocale } from "../../preview-locale"
+const formatCompanyDate = (value: string, locale: "ja" | "en") => locale === "en" ? new Date(`${value}T00:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : formatDate(value)
+const companyError = (error: unknown, locale: "ja" | "en") => {
+  if (!(error instanceof Error)) return undefined
+  if (locale === "ja") return error.message
+  if (error.message === "この顧客は見つかりませんでした。削除された可能性があります。") return "This customer was not found. They may have been deleted."
+  if (error.message === "この顧客は見つかりませんでした") return "This customer was not found."
+  if (error.message === "サーバーに接続できませんでした（模擬）") return "Could not connect to the server (demo)."
+  return error.message
+}
 
 // 顧客の詳細（製品側のコード）。閲覧は非モーダルの Sheet か別ページ、編集はモーダルの Sheet。
 // 詳細の情報は、1 対象を識別する情報 → 2 現在の状態 → 3 判断や操作に必要な情報 → 4 その他 → 5 使用頻度の低い情報 の順に置く。
@@ -40,12 +49,12 @@ function DetailBody({ customer, level }: { customer: Customer; level: 2 | 3 }) {
           </DetailRow>
           <DetailRow label={__previewLocale === "en" ? "Contact person" : "担当者"}>{customer.owner}</DetailRow>
           <DetailRow label={__previewLocale === "en" ? "Monthly fee" : "月額"}>
-            <DataValue value={{ status: "ready", value: customer.monthlyFee }} format={formatYen} emptyLabel={__previewLocale === "en" ? "Not set" : "未設定"} />
+            <DataValue value={{ status: "ready", value: customer.monthlyFee }} format={__previewLocale === "en" ? (amount) => `¥${amount.toLocaleString("en-US")}` : formatYen} emptyLabel={__previewLocale === "en" ? "Not set" : "未設定"} />
           </DetailRow>
           <DetailRow label={__previewLocale === "en" ? "Date updated" : "更新日"}>
-            <DataValue value={{ status: "ready", value: customer.renewalDate }} format={formatDate} emptyLabel={__previewLocale === "en" ? "TBD" : "未定"} />
+            <DataValue value={{ status: "ready", value: customer.renewalDate }} format={__previewLocale === "en" ? (value) => formatCompanyDate(value, "en") : formatDate} emptyLabel={__previewLocale === "en" ? "TBD" : "未定"} />
           </DetailRow>
-          <DetailRow label={__previewLocale === "en" ? "Number of users" : "利用者数"}>{customer.seats.toLocaleString("ja-JP")}人</DetailRow>
+          <DetailRow label={__previewLocale === "en" ? "Number of users" : "利用者数"}>{__previewLocale === "en" ? `${customer.seats.toLocaleString("en-US")} users` : `${customer.seats.toLocaleString("ja-JP")}人`}</DetailRow>
         </dl>
       </Section>
       <Section level={level}>
@@ -127,7 +136,7 @@ export function EditCompanySheet({
       onSaved(saved)
       onOpenChange(false)
       // 保存の成功は Toast で知らせる。失敗は Sheet の中に残す（入力を失わない）。
-      toast({ variant: "success", title: `${saved.company}を保存しました` })
+      toast({ variant: "success", title: __previewLocale === "en" ? `${saved.company} was saved` : `${saved.company}を保存しました` })
     } catch {
       setSaving(false)
       setError("サーバーに接続できませんでした。入力した内容は残っています。時間をおいて、もう一度保存してください。")
@@ -144,7 +153,7 @@ export function EditCompanySheet({
     >
       <SheetContent data-testid="company-edit" closeLabel={__previewLocale === "en" ? "Close editing" : "編集を閉じる"}>
         <SheetHeader>
-          <SheetTitle>{customer ? `${customer.company}を編集` : "編集"}</SheetTitle>
+          <SheetTitle>{__previewLocale === "en" ? (customer ? `Edit ${customer.company}` : "Edit") : (customer ? `${customer.company}を編集` : "編集")}</SheetTitle>
           <SheetDescription>{customer?.id}</SheetDescription>
         </SheetHeader>
         <SheetBody>
@@ -256,7 +265,7 @@ export function CompanyDetailSheet({
   })
   const customer = detail.isCurrent || detail.status === "refreshing" ? (detail.data ?? null) : null
   const title = listRow?.company ?? customer?.company ?? ""
-  const position = neighbors.position !== null && neighbors.total !== null ? `${neighbors.total.toLocaleString("ja-JP")}件中 ${neighbors.position.toLocaleString("ja-JP")}件目` : null
+  const position = neighbors.position !== null && neighbors.total !== null ? (__previewLocale === "en" ? `${neighbors.position.toLocaleString("en-US")} of ${neighbors.total.toLocaleString("en-US")} items` : `${neighbors.total.toLocaleString("ja-JP")}件中 ${neighbors.position.toLocaleString("ja-JP")}件目`) : null
 
   return (
     <>
@@ -266,12 +275,12 @@ export function CompanyDetailSheet({
           <SheetTitle data-testid="company-detail-title">{title}</SheetTitle>
           <SheetDescription>
             {openId}
-            {position && <span className="ms-3 tabular-nums">（{position}）</span>}
+            {position && <span className="ms-3 tabular-nums">{__previewLocale === "en" ? `(${position})` : `（${position}）`}</span>}
           </SheetDescription>
         </SheetHeader>
         <SheetBody aria-busy={detail.status === "loading" || undefined} data-testid="company-detail-body" data-detail-id={customer?.id}>
           {detail.status === "error" ? (
-            <DataRegionError title={__previewLocale === "en" ? "Unable to retrieve details" : "詳細を取得できませんでした"} description={detail.error instanceof Error ? detail.error.message : undefined} onRetry={detail.reload} />
+            <DataRegionError title={__previewLocale === "en" ? "Unable to retrieve details" : "詳細を取得できませんでした"} description={companyError(detail.error, __previewLocale)} onRetry={detail.reload} retryLabel={__previewLocale === "en" ? "Retry" : undefined} />
           ) : customer ? (
             <DetailBody customer={customer} level={3} />
           ) : (
@@ -346,7 +355,7 @@ export function CompanyDetailPage({
 
   let body: ReactNode
   if (detail.status === "error") {
-    body = <DataRegionError title={__previewLocale === "en" ? "Unable to retrieve customer information" : "顧客の情報を取得できませんでした"} description={detail.error instanceof Error ? detail.error.message : undefined} onRetry={detail.reload} />
+    body = <DataRegionError title={__previewLocale === "en" ? "Unable to retrieve customer information" : "顧客の情報を取得できませんでした"} description={companyError(detail.error, __previewLocale)} onRetry={detail.reload} retryLabel={__previewLocale === "en" ? "Retry" : undefined} />
   } else if (!customer) {
     body = (
       <LoadingReveal loading>
@@ -368,13 +377,14 @@ export function CompanyDetailPage({
               title={__previewLocale === "en" ? "Unable to retrieve transaction history" : "取引の履歴を取得できませんでした"}
               description={__previewLocale === "en" ? "Other information is displayed. You can only retrieve the history again." : "ほかの情報は表示しています。履歴だけを再取得できます。"}
               onRetry={activity.reload}
+              retryLabel={__previewLocale === "en" ? "Retry" : undefined}
               data-testid="company-activity-error"
             />
           ) : activity.isCurrent ? (
             <ul className="flex flex-col">
               {activity.data!.map((a) => (
                 <li key={a.id} className="grid grid-cols-[6rem_8rem_1fr] gap-4 border-b border-border py-3 text-ui last:border-b-0 max-sm:grid-cols-[6rem_1fr]">
-                  <span className="text-muted-foreground tabular-nums">{formatDate(a.date)}</span>
+                  <span className="text-muted-foreground tabular-nums">{formatCompanyDate(a.date, __previewLocale)}</span>
                   <span>{a.kind}</span>
                   <span className="text-muted-foreground max-sm:col-span-2">{a.note}</span>
                 </li>

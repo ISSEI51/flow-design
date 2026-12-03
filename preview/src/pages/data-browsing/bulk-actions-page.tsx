@@ -70,12 +70,12 @@ export function BulkActionsPage() {
       <Section title={__previewLocale === "en" ? "Selection range" : "選択の範囲"}>
         <Rules
           rows={[
-            ["ページ内の選択", "見出しの Checkbox は、表示中のページの選択できる行だけを選ぶ。一部を選んでいるときは Indeterminate"],
-            ["ページをまたぐ選択", "行の ID で持ち、フィルター、ソート、ページを変えても残す。表示していない件数を「3件を選択中（表示していない 2件を含む）」と示す"],
-            ["検索結果の全件", "ページ内をすべて選んだ後の、別の明示的な操作。検索条件と、外した行の ID で持つ。正確な件数がわからない場合は件数を示さない"],
-            ["条件を変えたとき", "全件の選択は解除し、そのことを知らせる（選択の対象が暗黙に広がらない）。もう 1 つの方式として、元の条件に固定して「元の条件の 580件」と示す方式がある"],
-            ["詳細の表示との関係", "一括操作の選択（面の色）と、詳細を表示中の行（左端の線）を別に持つ"],
-            ["スコープ", "別のワークスペースやアカウントに選択を持ち越さない"],
+            [(__previewLocale === "en" ? "Select a page" : "ページ内の選択"), (__previewLocale === "en" ? "The header checkbox selects only selectable rows on the current page. It is indeterminate when only some rows are selected." : "見出しの Checkbox は、表示中のページの選択できる行だけを選ぶ。一部を選んでいるときは Indeterminate")],
+            [(__previewLocale === "en" ? "Select Page" : "ページをまたぐ選択"), (__previewLocale === "en" ? "Keep selections by row ID when filters, sorting, or pages change. Show hidden selections, for example, “3 selected (including 2 outside this page).”" : "行の ID で持ち、フィルター、ソート、ページを変えても残す。表示していない件数を「3件を選択中（表示していない 2件を含む）」と示す")],
+            [(__previewLocale === "en" ? "All search results" : "検索結果の全件"), (__previewLocale === "en" ? "Another explicit operation after choosing all of the pages. The search condition and the ID of the removed line. If you don't know the exact number of cases, it will not show the number of cases." : "ページ内をすべて選んだ後の、別の明示的な操作。検索条件と、外した行の ID で持つ。正確な件数がわからない場合は件数を示さない")],
+            [(__previewLocale === "en" ? "When changing conditions" : "条件を変えたとき"), (__previewLocale === "en" ? "Clear selection of all matching results when conditions change, and announce it so the selection cannot expand silently. Alternatively, keep the original conditions and label the original 580 matches." : "全件の選択は解除し、そのことを知らせる（選択の対象が暗黙に広がらない）。もう 1 つの方式として、元の条件に固定して「元の条件の 580件」と示す方式がある")],
+            [(__previewLocale === "en" ? "Relationship with display of details" : "詳細の表示との関係"), (__previewLocale === "en" ? "Keep the selected state for bulk actions (row background) separate from the row whose details are open (leading border)." : "一括操作の選択（面の色）と、詳細を表示中の行（左端の線）を別に持つ")],
+            [(__previewLocale === "en" ? "Scope" : "スコープ"), (__previewLocale === "en" ? "Don’t have any choice in another workspace or account" : "別のワークスペースやアカウントに選択を持ち越さない")],
           ]}
         />
       </Section>
@@ -83,13 +83,13 @@ export function BulkActionsPage() {
       <Section title={__previewLocale === "en" ? "Implementation and results" : "実行と結果"}>
         <Bullets
           items={[
-            "よく使う操作を 1〜3 個直接置き、その他は Dropdown Menu にまとめる。Secondary と Ghost を基本にし、危険な操作は Destructive の文字の色にする。",
-            "削除などの不可逆な操作は Alert Dialog で確かめる。対象、件数、変更の内容、取り消せるかを示す。",
-            "取り消せる低リスクの操作（担当者の変更）は、確認を挟まずに実行し、Toast の「元に戻す」で取り消せる。",
-            "実行を始めた時点で対象を固定する。実行中に選択や条件を変えても、対象は変わらない。実行中は同じ操作を受け付けない。",
-            "実際の進捗を取得できる場合だけ、進捗を示す。",
-            "成功した行の選択を解除し、失敗した行は選択を残す。結果が不明な行は再試行のボタンを置かず、最新の状態の確認を促す。",
-            "重要な部分失敗は、Toast だけで伝えない。一覧の上に、利用者が閉じるまで残す。",
+            (__previewLocale === "en" ? "Put 1 to 3 operations directly, and put them in Dropdown Menu. Based on Secondary and Ghost, dangerous operations make Destructive characters color." : "よく使う操作を 1〜3 個直接置き、その他は Dropdown Menu にまとめる。Secondary と Ghost を基本にし、危険な操作は Destructive の文字の色にする。"),
+            (__previewLocale === "en" ? "Confirm irreversible actions such as deletion in an Alert Dialog. State the target, count, change, and whether it can be undone." : "削除などの不可逆な操作は Alert Dialog で確かめる。対象、件数、変更の内容、取り消せるかを示す。"),
+            (__previewLocale === "en" ? "Revoke low-risk operations (changes in person) can be executed without checking and revoked by Toast's \"Revert\"." : "取り消せる低リスクの操作（担当者の変更）は、確認を挟まずに実行し、Toast の「元に戻す」で取り消せる。"),
+            (__previewLocale === "en" ? "Fix the target at the time of execution. Even if you change the selection or condition while running, the target is not changed. Do not accept the same operation while running." : "実行を始めた時点で対象を固定する。実行中に選択や条件を変えても、対象は変わらない。実行中は同じ操作を受け付けない。"),
+            (__previewLocale === "en" ? "Show progress only if you can get actual progress." : "実際の進捗を取得できる場合だけ、進捗を示す。"),
+            (__previewLocale === "en" ? "Clear selection for successful rows and retain failed rows. For unknown results, offer status checking instead of a retry button." : "成功した行の選択を解除し、失敗した行は選択を残す。結果が不明な行は再試行のボタンを置かず、最新の状態の確認を促す。"),
+            (__previewLocale === "en" ? "The important partial failure is to tell only Toast. On the list, leave until the user closes." : "重要な部分失敗は、Toast だけで伝えない。一覧の上に、利用者が閉じるまで残す。"),
           ]}
         />
       </Section>

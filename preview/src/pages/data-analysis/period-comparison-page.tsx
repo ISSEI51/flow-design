@@ -18,7 +18,7 @@ import {
 } from "@/patterns/analysis-period"
 import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { compareValues, describeComparison, type ComparableValue } from "@/patterns/comparison"
-import { ComparisonValue } from "@/patterns/metric"
+import { ComparisonValue } from "./analysis-metric"
 
 import { mrrTrend } from "../../data/data-analysis/analysis-model"
 import { ANALYSIS_TODAY, defaultAnalysisFilters, planLabels, plans, revenueIn } from "../../data/data-analysis/subscriptions"
@@ -26,7 +26,7 @@ import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { Bullets } from "../app-structure/parts"
 import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
-import { ChartDetails, ComparisonTable, DiffBarChart, MrrTrendChart, fmt, manYen, ready, yenFormat } from "./analysis-parts"
+import { ChartDetails, ComparisonTable, DiffBarChart, MrrTrendChart, fmt, manYen, ready, yenFormat , localizedMetricFormat} from "./analysis-parts"
 import { analysisContext } from "./business-dashboard"
 import { usePreviewLocale } from "../../preview-locale"
 
@@ -78,7 +78,7 @@ function RangeDemo() {
                   <TableRow key={label}>
                     <TableCell className="whitespace-nowrap">
                       {label}
-                      <span className="block text-caption text-muted-foreground tabular-nums">{describeRange(p.range)}</span>
+                      <span className="block text-caption text-muted-foreground tabular-nums">{describeRange(p.range, __previewLocale === "en" ? "en-US" : "ja-JP")}</span>
                     </TableCell>
                     {modes.map((m) => {
                       const c = comparisonRange({ period: p, mode: m })
@@ -86,7 +86,7 @@ function RangeDemo() {
                         <TableCell key={m} className="align-top" data-testid={`pc-range-${m}`}>
                           {c.status === "ready" && (
                             <>
-                              <span className="tabular-nums">{describeRange(c.range)}</span>
+                              <span className="tabular-nums">{describeRange(c.range, __previewLocale === "en" ? "en-US" : "ja-JP")}</span>
                               <span className="block text-caption text-muted-foreground">
                                 {c.alignment === "same-elapsed" ? "同じ経過日数" : c.alignment === "full" ? "月の全体" : `${c.days} 日間`}
                                 {c.note && `。${c.note}`}
@@ -128,7 +128,7 @@ function BasisDemo() {
             </Radio>
           ))}
         </DemoControls>
-        <p className="text-ui">今月（{describeRange(p.range)}）を前月と比べる場合</p>
+        <p className="text-ui">{__previewLocale === "en" ? `Comparing this month (${describeRange(p.range, "en-US")}) with the previous month` : `今月（${describeRange(p.range, "ja-JP")}）を前月と比べる場合`}</p>
         <div className="min-w-0 max-w-full">
           <TableScrollArea>
           <Table>
@@ -147,7 +147,7 @@ function BasisDemo() {
                   <TableRow key={b} data-basis={b}>
                     <TableCell className="whitespace-nowrap">{comparisonBasisLabels[b]}</TableCell>
                     <TableCell className="tabular-nums">
-                      {c.status === "ready" ? describeRange(c.range) : "—"}
+                      {c.status === "ready" ? describeRange(c.range, __previewLocale === "en" ? "en-US" : "ja-JP") : "—"}
                       {c.status === "ready" && c.note && <span className="block text-caption text-muted-foreground">{c.note}</span>}
                     </TableCell>
                     <TableCell>{c.status === "ready" ? (c.fair ? "公平" : `公平ではない：${c.reason}`) : "比較できない"}</TableCell>
@@ -200,8 +200,8 @@ function AlignDemo() {
             <TableBody>
               {rows.map((r) => (
                 <TableRow key={r.key} data-comparable={r.comparable}>
-                  <TableCell className="tabular-nums">{r.current ? `${describeRange(r.current)}（${r.current.days}日）` : "—"}</TableCell>
-                  <TableCell className="tabular-nums">{r.baseline ? `${describeRange(r.baseline)}（${r.baseline.days}日）` : "—"}</TableCell>
+                  <TableCell className="tabular-nums">{r.current ? `${describeRange(r.current, __previewLocale === "en" ? "en-US" : "ja-JP")}（${r.current.days}日）` : "—"}</TableCell>
+                  <TableCell className="tabular-nums">{r.baseline ? `${describeRange(r.baseline, __previewLocale === "en" ? "en-US" : "ja-JP")}（${r.baseline.days}日）` : "—"}</TableCell>
                   <TableCell>{r.comparable ? "比べられる" : `比べない：${r.reason}`}</TableCell>
                 </TableRow>
               ))}
@@ -312,7 +312,7 @@ function OverlayChart() {
                   const r = payload?.[0]?.payload as (typeof rows)[number] | undefined
                   return r ? `${r.day}（今月 ${r.currentDate}、前月 ${r.baselineDate}）` : ""
                 }}
-                valueFormatter={(v) => fmt(v, yenFormat)}
+                valueFormatter={(v) => fmt(v, localizedMetricFormat(yenFormat, __previewLocale))}
               />
             }
           />
@@ -339,11 +339,11 @@ function OverlayChart() {
                 <TableCell>{r.day}</TableCell>
                 <TableCell className="tabular-nums">{r.currentDate}</TableCell>
                 <TableCell align="right" className="tabular-nums">
-                  {r.current === null ? "—" : fmt(r.current, yenFormat)}
+                  {r.current === null ? "—" : fmt(r.current, localizedMetricFormat(yenFormat, __previewLocale))}
                 </TableCell>
                 <TableCell className="tabular-nums">{r.baselineDate}</TableCell>
                 <TableCell align="right" className="tabular-nums">
-                  {r.baseline === null ? "—" : fmt(r.baseline, yenFormat)}
+                  {r.baseline === null ? "—" : fmt(r.baseline, localizedMetricFormat(yenFormat, __previewLocale))}
                 </TableCell>
               </TableRow>
             ))}
@@ -375,7 +375,7 @@ function PlanComparison() {
             <CartesianGrid {...chartStyles.grid} />
             <XAxis dataKey="label" {...chartStyles.axis} />
             <YAxis {...chartStyles.axis} width={64} tickFormatter={manYen} domain={[0, "auto"]} />
-            <ChartTooltip content={<ChartTooltipContent valueFormatter={(v) => fmt(v, yenFormat)} />} />
+            <ChartTooltip content={<ChartTooltipContent valueFormatter={(v) => fmt(v, localizedMetricFormat(yenFormat, __previewLocale))} />} />
             <ChartLegend content={<ChartLegendContent />} />
             <Bar dataKey="baseline" fill="var(--color-baseline)" radius={chartStyles.barRadius} {...chartAnimation} />
             <Bar dataKey="current" fill="var(--color-current)" radius={chartStyles.barRadius} {...chartAnimation} />
@@ -412,7 +412,7 @@ function ForecastDemo() {
         <MrrTrendChart rows={t.rows} forecastBasis={t.forecastBasis} height="h-72" />
         {forecast && (
           <p className="text-caption text-muted-foreground">
-            予測の基準日：{formatDate(ANALYSIS_TODAY)}。算出の方法：直近 6 か月の月末の MRR の増加の平均を加える（架空の例）。範囲は月ごとに ±1.5% ずつ広げた値。
+            {__previewLocale === "en" ? `Forecast basis: ${ANALYSIS_TODAY.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}. This fictional example adds the average month-end MRR increase from the previous six months. The range widens by ±1.5% each month.` : `予測の基準日：${formatDate(ANALYSIS_TODAY)}。算出の方法：直近 6 か月の月末の MRR の増加の平均を加える（架空の例）。範囲は月ごとに ±1.5% ずつ広げた値。`}
           </p>
         )}
       </div>
@@ -466,15 +466,15 @@ export function PeriodComparisonPage() {
       <Section title={__previewLocale === "en" ? "Criteria for decision-making" : "判断基準"}>
         <Rules
           rows={[
-            ["比較の対象", "前日・前週、前月・前四半期、前年同期、直前の同じ長さの期間、目標・予算、期間の指定、比較なし。分析の目的に必要なものだけを示す"],
-            ["期間の途中の累積", "売上や新規の契約などは、過去の同じ経過の期間と比べる。月の途中の実績を前月の全体と比べて、悪化と評価しない"],
-            ["時点の指標", "MRR、契約企業数などは、比較の基準の時点（10/25時点）を示す"],
-            ["割合と平均", "母集団、分母、集計の方法をそろえる。割合の内部の値は 0〜1 に統一する（API で 0〜100 と混在させない）"],
-            ["表示", "主に示す値を 1 つにする。実数差と増減率の両方を示すのは、判断に役立つ場合だけ。計算は丸める前の値で行う"],
-            ["グラフの軸", "比べるグラフを並べる場合は、軸の範囲と単位をそろえる。重ねる場合は、元の日付を Tooltip と表で確かめられるようにする"],
-            ["目標との比較", "過去の実績との比較と、目標の達成率を区別する。両方が必要な場合だけ並べる。小さい方が望ましい指標は上限として示す"],
-            ["Waterfall Chart", "期首から期末への増減の内訳（新規、増額、減額、解約）を順に積み上げる場合に有効。汎用の部品にはせず、この段階では内訳の増減差のグラフと数値の表で示す（検証画面の「MRR の増減の内訳」）。製品が作る場合は、棒の始点を前の棒の終点にそろえ、合計の棒を区別し、数値の表を併記する"],
-            ["操作の位置", "ページ全体の比較は期間の近く。表やグラフだけの比較は、その見出しの右。モバイルでも比較の対象と変更の操作を残す"],
+            [(__previewLocale === "en" ? "Comparison" : "比較の対象"), (__previewLocale === "en" ? "No comparison of the day before, last week, last month, previous quarter, previous year hronization, the same length period before, target, budget, period. Show only what you need for analysis purposes" : "前日・前週、前月・前四半期、前年同期、直前の同じ長さの期間、目標・予算、期間の指定、比較なし。分析の目的に必要なものだけを示す")],
+            [(__previewLocale === "en" ? "cumulative during the period" : "期間の途中の累積"), (__previewLocale === "en" ? "Sales and new contracts are compared to the same period of the past. Do not evaluate the results in the middle of the month as worse as the whole of the previous month" : "売上や新規の契約などは、過去の同じ経過の期間と比べる。月の途中の実績を前月の全体と比べて、悪化と評価しない")],
+            [(__previewLocale === "en" ? "Current Indicators" : "時点の指標"), (__previewLocale === "en" ? "MRR, the number of contract companies, etc., indicates at the point of comparison (as of October 25)" : "MRR、契約企業数などは、比較の基準の時点（10/25時点）を示す")],
+            [(__previewLocale === "en" ? "Rate and Average" : "割合と平均"), (__previewLocale === "en" ? "Learn how to group, group, and aggregate. Unify the inner value of the proportion to 0-1 (not mixed with 0-100 with API)" : "母集団、分母、集計の方法をそろえる。割合の内部の値は 0〜1 に統一する（API で 0〜100 と混在させない）")],
+            [(__previewLocale === "en" ? "Display" : "表示"), (__previewLocale === "en" ? "Show one primary value. Show both the absolute difference and change rate only when both help the decision. Calculate from unrounded values." : "主に示す値を 1 つにする。実数差と増減率の両方を示すのは、判断に役立つ場合だけ。計算は丸める前の値で行う")],
+            [(__previewLocale === "en" ? "Graph Axes" : "グラフの軸"), (__previewLocale === "en" ? "When comparing graphs, the range and unit of the axis can be pulled. To make sure the original date is checked in the table with Tooltip" : "比べるグラフを並べる場合は、軸の範囲と単位をそろえる。重ねる場合は、元の日付を Tooltip と表で確かめられるようにする")],
+            [(__previewLocale === "en" ? "Comparison with goals" : "目標との比較"), (__previewLocale === "en" ? "Distinguish comparison with past results from progress toward a target. Show both only when needed. Treat a lower-is-better metric as an upper limit." : "過去の実績との比較と、目標の達成率を区別する。両方が必要な場合だけ並べる。小さい方が望ましい指標は上限として示す")],
+            ["Waterfall Chart", (__previewLocale === "en" ? "Effective when stacking breakdowns (new, increase, decrease, cancellation) from the end of period. Not a general-purpose component, at this stage, the graph of the increase and decrease of the breakdown and the table of the actual values (the breakdown of the increase and decrease of MRR on the verification screen). When the product is made, the starting point of the pole is returned to the end point of the previous pole, the total pole is distinguished, and the table of the number is combined" : "期首から期末への増減の内訳（新規、増額、減額、解約）を順に積み上げる場合に有効。汎用の部品にはせず、この段階では内訳の増減差のグラフと数値の表で示す（検証画面の「MRR の増減の内訳」）。製品が作る場合は、棒の始点を前の棒の終点にそろえ、合計の棒を区別し、数値の表を併記する")],
+            [(__previewLocale === "en" ? "Operation position" : "操作の位置"), (__previewLocale === "en" ? "The whole page comparison is close to the period. The comparison of tables and graphs is the right of the heading. Leave the comparison target and change operation even on mobile" : "ページ全体の比較は期間の近く。表やグラフだけの比較は、その見出しの右。モバイルでも比較の対象と変更の操作を残す")],
           ]}
         />
       </Section>
@@ -482,9 +482,9 @@ export function PeriodComparisonPage() {
       <Section title={__previewLocale === "en" ? "Accessibility" : "アクセシビリティ"}>
         <Bullets
           items={[
-            "比較値は「+7.0%（増加、改善）」のように、向きと評価を文で読み上げる。",
-            "比較のグラフは、凡例の文字と線の種類で系列を区別し、数値の表を併記する。",
-            "比較できない場合は、記号ではなく理由の文（「比較データなし」「比較できません（前年は解約の定義が異なる）」）で示す。",
+            (__previewLocale === "en" ? "The comparison value reads the orientation and evaluation in sentences like \"+7.0% (increase, improvement)\"." : "比較値は「+7.0%（増加、改善）」のように、向きと評価を文で読み上げる。"),
+            (__previewLocale === "en" ? "The comparison chart distinguishes the series by the character of the legend and the type of line, and the table of numbers is combined." : "比較のグラフは、凡例の文字と線の種類で系列を区別し、数値の表を併記する。"),
+            (__previewLocale === "en" ? "If it is not possible to compare, it is not a symbol, but a reason statement (\"No comparison data\" \"I can not compare\" ( In the previous year, the definition of cancellation is different)" : "比較できない場合は、記号ではなく理由の文（「比較データなし」「比較できません（前年は解約の定義が異なる）」）で示す。"),
           ]}
         />
         <div className="mt-6">
@@ -497,9 +497,9 @@ export function PeriodComparisonPage() {
           bad={
             <Mock label={__previewLocale === "en" ? "Example of displaying sales in the middle of a month as worse compared to the whole of the previous month" : "月の途中の売上を前月の全体と比べて、悪化と表示した例"}>
               <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "This month's sales (25 days)" : "今月の売上（25日間）"}</span>
-              <span className="text-heading">{fmt(mtd, yenFormat)}</span>
+              <span className="text-heading">{fmt(mtd, localizedMetricFormat(yenFormat, __previewLocale))}</span>
               <span className="text-caption text-destructive">
-                ↘ {signedPct(mtd, prevFull)}{__previewLocale === "en" ? "(previous month " : "（前月 "}{fmt(prevFull, yenFormat)}）
+                ↘ {signedPct(mtd, prevFull)}{__previewLocale === "en" ? "(previous month " : "（前月 "}{fmt(prevFull, localizedMetricFormat(yenFormat, __previewLocale))}）
               </span>
             </Mock>
           }
@@ -507,9 +507,9 @@ export function PeriodComparisonPage() {
           good={
             <Mock label={__previewLocale === "en" ? "Example of sales during the middle of the month compared to the same 25 days of the previous month" : "月の途中の売上を前月の同じ 25 日間と比べた例"}>
               <span className="text-caption text-muted-foreground">{__previewLocale === "en" ? "This month's sales (25 days)" : "今月の売上（25日間）"}</span>
-              <span className="text-heading">{fmt(mtd, yenFormat)}</span>
+              <span className="text-heading">{fmt(mtd, localizedMetricFormat(yenFormat, __previewLocale))}</span>
               <span className="text-caption text-success">
-                ↗ {signedPct(mtd, prevSame)}{__previewLocale === "en" ? "(same 25 days in the previous month) " : "（前月の同じ 25 日間 "}{fmt(prevSame, yenFormat)}）
+                ↗ {signedPct(mtd, prevSame)}{__previewLocale === "en" ? "(same 25 days in the previous month) " : "（前月の同じ 25 日間 "}{fmt(prevSame, localizedMetricFormat(yenFormat, __previewLocale))}）
               </span>
             </Mock>
           }

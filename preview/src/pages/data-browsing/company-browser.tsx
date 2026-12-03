@@ -607,6 +607,7 @@ export function CompanyBrowser({
             title={__previewLocale === "en" ? "Unable to retrieve the latest information" : "最新の内容を取得できませんでした"}
             description={__previewLocale === "en" ? `Showing data from ${data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "the previous request"}.` : `${data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "前回"}の時点の内容を表示しています。`}
             onRetry={data.reload}
+            retryLabel={__previewLocale === "en" ? "Retry" : undefined}
             data-testid={`${testId}-refresh-error`}
           />
         )}
@@ -653,7 +654,7 @@ export function CompanyBrowser({
               </p>
             </div>
             <div className="flex items-center justify-self-end gap-3">
-              {view === "table" && <DataRefreshIndicator active={data.status === "refreshing"} />}
+              {view === "table" && <DataRefreshIndicator active={data.status === "refreshing"}>{__previewLocale === "en" ? "Refreshing" : "更新中"}</DataRefreshIndicator>}
               {switcher}
             </div>
           </div>

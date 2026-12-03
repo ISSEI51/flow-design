@@ -174,6 +174,8 @@ const usersConfig = {
 
 export function UsersLineChart() {
   const __previewLocale = usePreviewLocale()
+  const en = __previewLocale === "en"
+  const config = en ? { basic: { ...usersConfig.basic, label: "Basic" }, standard: { ...usersConfig.standard, label: "Standard" }, enterprise: { ...usersConfig.enterprise, label: "Enterprise" } } : usersConfig
   return (
     <ChartFigure
       testId="chart-line-multi"
@@ -181,19 +183,19 @@ export function UsersLineChart() {
       description={__previewLocale === "en" ? "Unit: people. As of the end of each month from June to November 2026. In addition to color, series are distinguished by line type and legend." : "単位：人。2026 年 6 月〜11 月の月末時点。系列は色に加えて線の種類と凡例で区別する。"}
       data={usersByPlan}
       columns={[
-        { key: "month", label: "月" },
-        { key: "basic", label: "ベーシック（人）", numeric: true },
-        { key: "standard", label: "スタンダード（人）", numeric: true },
-        { key: "enterprise", label: "エンタープライズ（人）", numeric: true },
+        { key: "month", label: en ? "Month" : "月" },
+        { key: "basic", label: en ? "Basic (users)" : "ベーシック（人）", numeric: true },
+        { key: "standard", label: en ? "Standard (users)" : "スタンダード（人）", numeric: true },
+        { key: "enterprise", label: en ? "Enterprise (users)" : "エンタープライズ（人）", numeric: true },
       ]}
     >
       {({ titleId, descId }) => (
-        <ChartContainer config={usersConfig} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-64 w-full">
+        <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-64 w-full">
           <LineChart data={usersByPlan} margin={{ left: 8, right: 8 }}>
             <CartesianGrid {...chartStyles.grid} />
-            <XAxis dataKey="month" {...chartStyles.axis} />
-            <YAxis {...chartStyles.axis} width={56} tickFormatter={(v: number) => v.toLocaleString("ja-JP")} />
-            <ChartTooltip content={<ChartTooltipContent valueFormatter={nin} />} />
+            <XAxis dataKey="month" {...chartStyles.axis} tickFormatter={en ? (value: string) => value.replace("月", "") : undefined} />
+            <YAxis {...chartStyles.axis} width={56} tickFormatter={(v: number) => v.toLocaleString(en ? "en-US" : "ja-JP")} />
+            <ChartTooltip content={<ChartTooltipContent valueFormatter={en ? (v) => `${Number(v).toLocaleString("en-US")} users` : nin} />} />
             <ChartLegend content={<ChartLegendContent />} />
             <Line dataKey="basic" stroke="var(--color-basic)" {...chartStyles.line} {...chartAnimation} />
             <Line dataKey="standard" stroke="var(--color-standard)" {...chartStyles.line} strokeDasharray="6 4" {...chartAnimation} />
@@ -282,26 +284,28 @@ const changeConfig = { change: { label: "前年同月比", color: "var(--chart-1
 
 export function ChangeBarChart() {
   const __previewLocale = usePreviewLocale()
+  const en = __previewLocale === "en"
+  const data = en ? contractChangeByRegion.map((row) => ({ ...row, region: ({ 北海道: "Hokkaido", 東北: "Tohoku", 関東: "Kanto", 中部: "Chubu", 近畿: "Kinki", 中国: "Chugoku", 四国: "Shikoku", 九州: "Kyushu", 沖縄: "Okinawa" } as Record<string, string>)[row.region] ?? row.region })) : contractChangeByRegion
   const narrow = useNarrow()
   return (
     <ChartFigure
       testId="chart-bar-negative"
       title={__previewLocale === "en" ? "Changes in the number of new contracts by region" : "地域別の新規契約数の増減"}
       description={__previewLocale === "en" ? "Unit: number of contracts. Difference between October 2026 and the same month of the previous year. Negative values extend below the 0 line. The direction of the increase or decrease is indicated by position, and the color does not change." : "単位：件。2026 年 10 月と前年同月の差。負の値は 0 の線より下に伸ばす。増減の向きは位置で示し、色を変えない。"}
-      data={contractChangeByRegion}
+      data={data}
       columns={[
-        { key: "region", label: "地域" },
-        { key: "change", label: "増減（件）", numeric: true, format: (v) => ((v as number) > 0 ? `+${v}` : (v as number) < 0 ? `−${Math.abs(v as number)}` : "0") },
+        { key: "region", label: en ? "Region" : "地域" },
+        { key: "change", label: en ? "Change (contracts)" : "増減（件）", numeric: true, format: (v) => ((v as number) > 0 ? `+${v}` : (v as number) < 0 ? `−${Math.abs(v as number)}` : "0") },
       ]}
     >
       {({ titleId, descId }) => (
         <ChartContainer
-          config={changeConfig}
+          config={en ? { change: { ...changeConfig.change, label: "Year-over-year change" } } : changeConfig}
           aria-labelledby={titleId}
           aria-describedby={descId}
           className={narrow ? "aspect-auto h-80 w-full" : "aspect-auto h-64 w-full"}
         >
-          <BarChart data={contractChangeByRegion} layout={narrow ? "vertical" : "horizontal"} margin={{ left: 8, right: 8 }}>
+          <BarChart data={data} layout={narrow ? "vertical" : "horizontal"} margin={{ left: 8, right: 8 }}>
             <CartesianGrid {...(narrow ? { horizontal: false } : chartStyles.grid)} />
             {narrow ? (
               <>
@@ -316,7 +320,7 @@ export function ChangeBarChart() {
                 <ReferenceLine y={0} stroke="var(--border-strong)" />
               </>
             )}
-            <ChartTooltip cursor={false} content={<ChartTooltipContent valueFormatter={(v) => (v > 0 ? `+${v}件` : `${v}件`)} />} />
+            <ChartTooltip cursor={false} content={<ChartTooltipContent valueFormatter={(v) => en ? `${v > 0 ? "+" : ""}${v} contracts` : (v > 0 ? `+${v}件` : `${v}件`)} />} />
             <Bar dataKey="change" fill="var(--color-change)" radius={chartStyles.barRadius} {...chartAnimation} />
           </BarChart>
         </ChartContainer>
@@ -331,24 +335,25 @@ const totalUsers = usersByPlan.map((d) => ({ month: d.month, total: d.basic + d.
 
 export function UsersAreaChart() {
   const __previewLocale = usePreviewLocale()
+  const en = __previewLocale === "en"
   return (
     <ChartFigure
       testId="chart-area"
       title={__previewLocale === "en" ? "Total number of users" : "利用者数の合計"}
-      description={__previewLocale === "en" ? "Unit: people. As of the end of each month from June to November 2026. Show the change in quantity on the graph. The axis for the numerical values on the chart starts from 0." : "単位：人。2026 年 6 月〜11 月の月末時点。量の推移を面で示す。面の数値の軸は 0 から始める。"}
+      description={__previewLocale === "en" ? "Unit: people. As of the end of each month from June to November 2026. Show the change in quantity on the graph. The axis for the numericactual values on the chart starts from 0." : "単位：人。2026 年 6 月〜11 月の月末時点。量の推移を面で示す。面の数値の軸は 0 から始める。"}
       data={totalUsers}
       columns={[
-        { key: "month", label: "月" },
-        { key: "total", label: "利用者数（人）", numeric: true },
+        { key: "month", label: en ? "Month" : "月" },
+        { key: "total", label: en ? "Users" : "利用者数（人）", numeric: true },
       ]}
     >
       {({ titleId, descId }) => (
-        <ChartContainer config={areaConfig} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-64 w-full">
+        <ChartContainer config={en ? { total: { ...areaConfig.total, label: "Users" } } : areaConfig} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-64 w-full">
           <AreaChart data={totalUsers} margin={{ left: 8, right: 8 }}>
             <CartesianGrid {...chartStyles.grid} />
-            <XAxis dataKey="month" {...chartStyles.axis} />
-            <YAxis {...chartStyles.axis} width={56} domain={[0, "auto"]} tickFormatter={(v: number) => v.toLocaleString("ja-JP")} />
-            <ChartTooltip content={<ChartTooltipContent valueFormatter={nin} indicator="line" />} />
+            <XAxis dataKey="month" {...chartStyles.axis} tickFormatter={en ? (value: string) => value.replace("月", "") : undefined} />
+            <YAxis {...chartStyles.axis} width={56} domain={[0, "auto"]} tickFormatter={(v: number) => v.toLocaleString(en ? "en-US" : "ja-JP")} />
+            <ChartTooltip content={<ChartTooltipContent valueFormatter={en ? (v) => `${Number(v).toLocaleString("en-US")} users` : nin} indicator="line" />} />
             {/* グラデーションは使わず、同じ色の透明度だけで面を示す。 */}
             <Area dataKey="total" type="linear" stroke="var(--color-total)" fill="var(--color-total)" fillOpacity={0.16} {...chartStyles.line} {...chartAnimation} />
           </AreaChart>
@@ -369,25 +374,28 @@ const planData = contractsByPlan.map((d) => ({ ...d, fill: `var(--color-${d.plan
 
 export function PlanDonutChart({ headingLevel }: { headingLevel?: 3 | 4 }) {
   const __previewLocale = usePreviewLocale()
+  const en = __previewLocale === "en"
+  const data = en ? planData.map((row) => ({ ...row, label: ({ basic: "Basic", standard: "Standard", enterprise: "Enterprise" } as Record<string, string>)[row.plan] ?? row.label })) : planData
+  const config = en ? { basic: { ...planConfig.basic, label: "Basic" }, standard: { ...planConfig.standard, label: "Standard" }, enterprise: { ...planConfig.enterprise, label: "Enterprise" } } : planConfig
   return (
     <ChartFigure
       testId="chart-donut"
       headingLevel={headingLevel}
       title={__previewLocale === "en" ? "Composition ratio of the number of contracts by plan" : "プラン別の契約数の構成比"}
-      description={`2026 年 11 月末の全契約 ${planTotal}件に対する割合。凡例に件数と割合を示す。`}
-      data={planData}
+      description={en ? `Share of ${planTotal} contracts at the end of November 2026. The legend shows counts and percentages.` : `2026 年 11 月末の全契約 ${planTotal}件に対する割合。凡例に件数と割合を示す。`}
+      data={data}
       columns={[
-        { key: "label", label: "プラン" },
-        { key: "count", label: "契約数（件）", numeric: true },
-        { key: "share", label: "割合（%）", numeric: true, format: (v) => `${(v as number).toFixed(1)}%` },
+        { key: "label", label: en ? "Plan" : "プラン" },
+        { key: "count", label: en ? "Contracts" : "契約数（件）", numeric: true },
+        { key: "share", label: en ? "Share (%)" : "割合（%）", numeric: true, format: (v) => `${(v as number).toFixed(1)}%` },
       ]}
     >
       {({ titleId, descId }) => (
         <div className="flex flex-col items-center gap-6 sm:flex-row">
-          <ChartContainer config={planConfig} aria-labelledby={titleId} aria-describedby={descId} className="aspect-square w-full max-w-56">
+          <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className="aspect-square w-full max-w-56">
             <PieChart>
-              <ChartTooltip content={<ChartTooltipContent nameKey="plan" valueFormatter={ken} />} />
-              <Pie data={planData} dataKey="count" nameKey="plan" innerRadius="62%" outerRadius="100%" strokeWidth={2} {...chartAnimation}>
+              <ChartTooltip content={<ChartTooltipContent nameKey={en ? "label" : "plan"} valueFormatter={en ? (value) => `${Number(value).toLocaleString("en-US")} contracts` : ken} />} />
+              <Pie data={data} dataKey="count" nameKey={en ? "label" : "plan"} innerRadius="62%" outerRadius="100%" strokeWidth={2} {...chartAnimation}>
                 <Label
                   content={({ viewBox }) => {
                     const vb = viewBox as { cx?: number; cy?: number }
@@ -398,7 +406,7 @@ export function PlanDonutChart({ headingLevel }: { headingLevel?: 3 | 4 }) {
                           {planTotal}
                         </tspan>
                         <tspan x={vb.cx} y={vb.cy + 14} className="fill-muted-foreground text-caption">
-                          件
+                          {en ? "contracts" : "件"}
                         </tspan>
                       </text>
                     )
@@ -408,11 +416,11 @@ export function PlanDonutChart({ headingLevel }: { headingLevel?: 3 | 4 }) {
             </PieChart>
           </ChartContainer>
           <ul className="grid w-full max-w-64 gap-3 text-ui" aria-label={__previewLocale === "en" ? "Legend" : "凡例"}>
-            {planData.map((d) => (
+            {data.map((d) => (
               <li key={d.plan} className="flex items-center gap-2">
                 <span aria-hidden="true" className="size-2.5 shrink-0 rounded-[2px]" style={{ background: `var(--chart-${d.plan === "basic" ? 1 : d.plan === "standard" ? 2 : 3})` }} />
                 <span className="flex-1">{d.label}</span>
-                <span className="tabular-nums">{d.count}件</span>
+                <span className="tabular-nums">{en ? `${d.count} contracts` : `${d.count}件`}</span>
                 <span className="w-14 text-right text-muted-foreground tabular-nums">{d.share.toFixed(1)}%</span>
               </li>
             ))}
@@ -432,6 +440,8 @@ const stackConfig = {
 
 export function StatusStackedBarChart() {
   const __previewLocale = usePreviewLocale()
+  const en = __previewLocale === "en"
+  const config = en ? { active: { ...stackConfig.active, label: "Active" }, trial: { ...stackConfig.trial, label: "Trial" }, paused: { ...stackConfig.paused, label: "Paused" } } : stackConfig
   return (
     <ChartFigure
       testId="chart-stacked"
@@ -439,23 +449,23 @@ export function StatusStackedBarChart() {
       description={__previewLocale === "en" ? "Unit: number of contracts. As of the last day of the quarter. For Q4 2026, the figures are interim totals as of the end of November and are not final (indicated as \"interim\" on the axis label)." : "単位：件。四半期の末日時点。2026 年 4Q は 11 月末時点の途中集計で、確定値ではない（軸のラベルに「途中」と示す）。"}
       data={statusByQuarter}
       columns={[
-        { key: "quarter", label: "四半期", format: (v, row) => `${v}${row.provisional ? "（途中集計）" : ""}` },
-        { key: "active", label: "契約中（件）", numeric: true },
-        { key: "trial", label: "試用中（件）", numeric: true },
-        { key: "paused", label: "休止中（件）", numeric: true },
+        { key: "quarter", label: en ? "Quarter" : "四半期", format: (v, row) => `${v}${row.provisional ? (en ? " (interim)" : "（途中集計）") : ""}` },
+        { key: "active", label: en ? "Active contracts" : "契約中（件）", numeric: true },
+        { key: "trial", label: en ? "Trial contracts" : "試用中（件）", numeric: true },
+        { key: "paused", label: en ? "Paused contracts" : "休止中（件）", numeric: true },
       ]}
     >
       {({ titleId, descId }) => (
-        <ChartContainer config={stackConfig} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-64 w-full">
+        <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-64 w-full">
           <BarChart data={statusByQuarter} margin={{ left: 8, right: 8 }}>
             <CartesianGrid {...chartStyles.grid} />
             <XAxis
               dataKey="quarter"
               {...chartStyles.axis}
-              tickFormatter={(v: string) => (statusByQuarter.find((q) => q.quarter === v)?.provisional ? `${v}（途中）` : v)}
+              tickFormatter={(v: string) => (statusByQuarter.find((q) => q.quarter === v)?.provisional ? (en ? `${v} (interim)` : `${v}（途中）`) : v)}
             />
             <YAxis {...chartStyles.axis} width={40} domain={[0, "auto"]} />
-            <ChartTooltip cursor={false} content={<ChartTooltipContent valueFormatter={ken} />} />
+            <ChartTooltip cursor={false} content={<ChartTooltipContent valueFormatter={en ? (value) => `${Number(value).toLocaleString("en-US")} contracts` : ken} />} />
             <ChartLegend content={<ChartLegendContent />} />
             {/* 系列の間に背景色の細い線を入れ、隣り合う色の境目を色だけに頼らずに示す。 */}
             {/* 途中集計の四半期は、すべての系列を淡くして確定値と区別する（軸のラベルにも「途中」と示す）。 */}
@@ -491,6 +501,7 @@ const scatterData = customers
 
 export function SeatsFeeScatterChart() {
   const __previewLocale = usePreviewLocale()
+  const en = __previewLocale === "en"
   return (
     <ChartFigure
       testId="chart-scatter"
@@ -498,19 +509,19 @@ export function SeatsFeeScatterChart() {
       description={__previewLocale === "en" ? "120 customers under contract. The horizontal axis represents the number of users (people), and the vertical axis represents the monthly fee (in ten thousand yen). Customers with an unset monthly fee are not included." : "契約中の顧客 120 社。横軸は利用者数（人）、縦軸は月額（万円）。月額が未設定の顧客は含めない。"}
       data={scatterData.slice(0, 20)}
       columns={[
-        { key: "company", label: "会社名（先頭 20 社）" },
-        { key: "seats", label: "利用者数（人）", numeric: true },
-        { key: "fee", label: "月額（万円）", numeric: true },
+        { key: "company", label: en ? "Company (first 20)" : "会社名（先頭 20 社）" },
+        { key: "seats", label: en ? "Users" : "利用者数（人）", numeric: true },
+        { key: "fee", label: en ? "Monthly fee (¥10,000)" : "月額（万円）", numeric: true },
       ]}
     >
       {({ titleId, descId }) => (
-        <ChartContainer config={scatterConfig} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-72 w-full">
+        <ChartContainer config={en ? { customer: { ...scatterConfig.customer, label: "Customer" } } : scatterConfig} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-72 w-full">
           <ScatterChart margin={{ left: 8, right: 8, bottom: 16 }}>
             <CartesianGrid {...chartStyles.grid} />
-            <XAxis type="number" dataKey="seats" name="利用者数" unit="人" {...chartStyles.axis} domain={[0, "auto"]}>
-              <Label value="利用者数（人）" position="insideBottom" offset={-12} className="text-caption" />
+            <XAxis type="number" dataKey="seats" name={en ? "Users" : "利用者数"} unit={en ? " users" : "人"} {...chartStyles.axis} domain={[0, "auto"]}>
+              <Label value={en ? "Users" : "利用者数（人）"} position="insideBottom" offset={-12} className="text-caption" />
             </XAxis>
-            <YAxis type="number" dataKey="fee" name="月額" unit={__previewLocale === "en" ? "10,000 yen" : "万円"} {...chartStyles.axis} width={64} domain={[0, "auto"]} />
+            <YAxis type="number" dataKey="fee" name={en ? "Monthly fee" : "月額"} unit={en ? " ×¥10,000" : "万円"} {...chartStyles.axis} width={64} domain={[0, "auto"]} />
             <ZAxis range={[36, 36]} />
             <ChartTooltip
               cursor={{ strokeDasharray: "3 3" }}
@@ -522,7 +533,7 @@ export function SeatsFeeScatterChart() {
                     <div className="flex w-full justify-between gap-4">
                       <span className="text-muted-foreground">{name}</span>
                       <span className="font-medium text-foreground tabular-nums">
-                        {Number(value).toLocaleString("ja-JP")}
+                        {Number(value).toLocaleString(en ? "en-US" : "ja-JP")}
                         {item.unit}
                       </span>
                     </div>
@@ -552,20 +563,22 @@ const visits: { region: string; visits: number | null }[] = [
 
 export function ZeroAndMissingBarChart() {
   const __previewLocale = usePreviewLocale()
+  const en = __previewLocale === "en"
+  const data = en ? visits.map((item) => ({ ...item, region: ({ 北海道: "Hokkaido", 東北: "Tohoku", 関東: "Kanto", 中部: "Chubu", 近畿: "Kinki" } as Record<string, string>)[item.region] ?? item.region })) : visits
   return (
     <ChartFigure
       testId="chart-zero-missing"
       title={__previewLocale === "en" ? "Number of visits by region" : "地域別の訪問件数"}
       description={__previewLocale === "en" ? "Unit: number of visits. November 2026. Tohoku has 0 visits (no visits), and there are no records for Chubu (no data). Distinguish by showing the values on the horizontal axis." : "単位：件。2026 年 11 月。東北は 0 件（訪問なし）、中部は記録がない（データなし）。横軸に値を示して区別する。"}
-      data={visits}
+      data={data}
       columns={[
-        { key: "region", label: "地域" },
-        { key: "visits", label: "訪問件数（件）", numeric: true },
+        { key: "region", label: en ? "Region" : "地域" },
+        { key: "visits", label: en ? "Visits" : "訪問件数（件）", numeric: true },
       ]}
     >
       {({ titleId, descId }) => (
-        <ChartContainer config={visitsConfig} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-56 w-full">
-          <BarChart data={visits} margin={{ left: 8, right: 8, top: 8 }}>
+        <ChartContainer config={en ? { visits: { ...visitsConfig.visits, label: "Visits" } } : visitsConfig} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto h-56 w-full">
+          <BarChart data={data} margin={{ left: 8, right: 8, top: 8 }}>
             <CartesianGrid {...chartStyles.grid} />
             {/* 0 と欠損は、どちらも棒の長さが 0 になる。横軸の 2 行目に値を常に示し、「0件」と「データなし」を区別する。 */}
             <XAxis
@@ -577,7 +590,7 @@ export function ZeroAndMissingBarChart() {
                 const x = Number(props.x)
                 const y = Number(props.y)
                 const payload = props.payload as { value: string }
-                const v = visits.find((d) => d.region === payload.value)?.visits
+                const v = data.find((d) => d.region === payload.value)?.visits
                 const missing = v === null || v === undefined
                 return (
                   <text x={x} y={y + 4} textAnchor="middle" className="text-caption" data-slot="chart-category" data-value={missing ? "missing" : String(v)}>
@@ -585,7 +598,7 @@ export function ZeroAndMissingBarChart() {
                       {payload.value}
                     </tspan>
                     <tspan x={x} dy="1.5em" className={missing ? "fill-muted-foreground" : "fill-foreground"}>
-                      {missing ? "データなし" : `${v}件`}
+                      {en ? (missing ? "No data" : `${v} visits`) : (missing ? "データなし" : `${v}件`)}
                     </tspan>
                   </text>
                 )
@@ -640,7 +653,7 @@ export function InvalidCompositionChart() {
               <CircleAlert />
             </EmptyMedia>
             <EmptyTitle>{__previewLocale === "en" ? "Unable to display the composition ratio" : "構成比を表示できません"}</EmptyTitle>
-            <EmptyDescription>{error}。増減は棒グラフで、0 の線をはさんで表します。</EmptyDescription>
+            <EmptyDescription>{__previewLocale === "en" ? "A negative value cannot be used for a composition ratio. Show the changes in a bar chart around a zero baseline." : `${error}。増減は棒グラフで、0 の線をはさんで表します。`}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
