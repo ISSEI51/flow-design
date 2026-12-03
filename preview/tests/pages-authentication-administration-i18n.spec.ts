@@ -15,7 +15,7 @@ for (const locale of ["ja", "en"] as const) {
 
   test(`${locale}: sign-in validation and successful navigation`, async ({ page }) => {
     await open(page, "sign-in", locale)
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Login" : "ログイン")
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Sign in" : "ログイン")
     await expect(page.getByRole("link", { name: english ? "Skip to main content" : "メインコンテンツへ移動" })).toHaveCount(1)
     await page.getByTestId("sign-in-submit").click()
     await expect(page.getByTestId("sign-in-form")).toContainText(english ? "Please enter your email address" : "メールアドレスを入力してください")
@@ -67,7 +67,7 @@ for (const locale of ["ja", "en"] as const) {
     await page.getByTestId("members-invite").click()
     await page.getByTestId("members-invite-email").fill("invalid")
     await page.getByTestId("members-invite-email").blur()
-    await expect(page.getByTestId("members-invite-email-error")).toContainText(english ? "email address format" : "メールアドレスの形式")
+    await expect(page.getByTestId("members-invite-email-error")).toContainText(english ? "Enter a valid email address" : "メールアドレスの形式")
   })
 
   test(`${locale}: role detail retains permission states`, async ({ page }) => {
