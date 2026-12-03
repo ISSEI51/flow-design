@@ -33,6 +33,7 @@ import {
   type PreferenceItem,
   contentAccess,
   englishPendingAccessTexts,
+  englishSaveMessages,
   englishSaveStatusTexts,
   pendingAccessTexts,
   SettingsFormFooter,
@@ -413,6 +414,7 @@ function BasicsForm(props: ContentProps) {
     requireChanges: true,
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
     describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    messages: en ? englishSaveMessages : undefined,
     onSettled: onDenied(props),
   })
   const v = form.values
@@ -546,6 +548,7 @@ function StandardsSection(props: ContentProps) {
     save: (key, value, context) => guarded(() => saveStandard(key, value, context)).then((r) => track(key, r)),
     verify: (key, context) => verifyStandard(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(labels.get(key) ?? "", status, props.locale))
       onDenied(props)(status)
@@ -643,6 +646,7 @@ function NotificationDefaults(props: ContentProps) {
     save: (key, value, context) => guarded(() => saveNotificationDefault(key, value, context)).then((r) => track(key, r)),
     verify: (key, context) => verifyNotificationDefault(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(labelOf(key), status, props.locale))
       onDenied(props)(status)
@@ -714,6 +718,7 @@ function PoliciesSection(props: ContentProps) {
     save: (key, value, context) => guarded(() => savePolicy(key, value, context)).then((r) => track(key, r)),
     verify: (key, context) => verifyPolicy(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(policyItems.find((p) => p.key === key)?.label ?? "", status, props.locale))
       onDenied(props)(status)

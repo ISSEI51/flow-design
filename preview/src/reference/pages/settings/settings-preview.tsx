@@ -79,6 +79,7 @@ function toPreferenceRecord(p: PreferenceState): PreferenceRecord {
 }
 
 const workspaceNameOf = (context: ReferencePageContext, scope: RequestScope) => context.session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
+const settingsErrorText = (locale: "ja" | "en" | undefined) => locale === "en" ? () => undefined : describeReferenceError
 
 // ---------------------------------------------------------------- Profile Settings
 
@@ -128,7 +129,7 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
       // 結果を確かめていない変更がある（送っている、または応答が届かなかった）
       // 送っていない試みと、「届いていない」と確かめた試みは、結果を確かめる必要がない
       pending: pending.attempt !== null && !pending.attempt.answered && !pending.attempt.notSent && !pending.attempt.notFound,
-      requirements: passwordPolicy,
+      requirements: locale === "en" ? passwordPolicy.map((r) => ({ ...r, label: ({ length: "At least 10 characters", letter: "Contains a letter", digit: "Contains a number" } as Record<string, string>)[r.id] ?? r.label })) : passwordPolicy,
       change: async ({ currentPassword, newPassword }) => {
         // 要求の内容を決めた時点で operationId を決め、再認証の前から「送っている」と記録する（再認証の間に画面を作り直しても、
         // 作り直した画面が、この変更を知らずに新しい変更を受け付けないため）。
@@ -160,8 +161,8 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
           // 結果が確定した。作り直した画面が照会したときに答えられるよう、記録は残す（answered）
           if (mine()) pending.attempt = { ...attempt, inFlight: false, answered: true }
           if (result.outcome === "succeeded") return { status: "changed" }
-          if (result.reason === "invalid") return { status: "invalid", message: result.message }
-          return { status: "failed", message: result.message }
+          if (result.reason === "invalid") return { status: "invalid", message: locale === "en" ? "The new password does not meet the requirements." : result.message }
+          return { status: "failed", message: locale === "en" ? "The password could not be changed." : result.message }
         } catch {
           // 応答が届かなかった。処理されたかはわからない（operationId を保持して、照会する）
           if (mine()) pending.attempt = { ...attempt, inFlight: false }
@@ -189,7 +190,7 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
             if (same()) pending.attempt = { ...pending.attempt!, inFlight: false, answered: true }
             return status.state === "applied"
               ? { status: "changed" }
-              : { status: "rejected", message: status.result && status.result.outcome === "rejected" ? status.result.message : "" }
+              : { status: "rejected", message: locale === "en" ? "The password change was rejected." : status.result && status.result.outcome === "rejected" ? status.result.message : "" }
           }
           // 送った要求の応答を、まだ受け取っていない：サーバーは「届いていない」（not-found）と答えたが、この後に届いて処理される
           // 場合がある。「変更されていませんでした」とは判断せず、結果が不明のままにする（応答が届いた後に、もう一度照会する）
@@ -239,7 +240,7 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         return withVersion(String(p.values[k]), p.versions[k])
       }}
       password={password}
-      describeError={describeReferenceError}
+      describeError={settingsErrorText(locale)}
     />
   )
 }
@@ -386,7 +387,7 @@ function OrganizationScreen(context: ReferencePageContext<"settings.organization
         timeZone: context.locale === "en" ? "Used for reporting date boundaries and quiet hours." : "集計の日付の区切りと、通知を控える時間の判定に使います。",
         businessHours: context.locale === "en" ? "Used to calculate daily work progress from completed work and elapsed business hours." : "その日の業務の進み具合（処理した件数と、経過した業務時間の割合）の計算に使います。",
       }}
-      describeError={describeReferenceError}
+      describeError={settingsErrorText(context.locale)}
     />
   )
 }
@@ -503,7 +504,7 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
         quietNote: context.locale === "en" ? "In-app and security notifications still arrive during this time." : "アプリ内の通知と、セキュリティの通知は、この時間も届きます。",
       }}
       deliveryNote={<MockNote>{context.locale === "en" ? "Demo: settings here use simulated processing. Email and push notifications are not sent, and device permission is not requested." : "検証用の表示：この画面の設定は模擬の処理です。メールとプッシュ通知は送信しません。端末の通知の許可も求めません。"}</MockNote>}
-      describeError={describeReferenceError}
+      describeError={settingsErrorText(context.locale)}
     />
   )
 }

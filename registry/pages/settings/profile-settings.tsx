@@ -14,7 +14,7 @@ import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveCont
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
 import { DiscardChangesAlert, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
-import { englishSaveStatusTexts, SettingsFormFooter, SettingsLoadState, SettingsPage, statusSentence, useFetchedSettingsSync, useSettingsFormUnsaved, type PreferenceItem, type SettingsLoad, type SettingsNavigation } from "./settings-frame"
+import { englishSaveMessages, englishSaveStatusTexts, SettingsFormFooter, SettingsLoadState, SettingsPage, statusSentence, useFetchedSettingsSync, useSettingsFormUnsaved, type PreferenceItem, type SettingsLoad, type SettingsNavigation } from "./settings-frame"
 
 // Flow Design Pages / Settings / Profile Settings
 // 利用者本人の設定（プロフィール、表示の設定、パスワード）。定義は docs/web/pages/profile-settings.md を参照。
@@ -148,6 +148,7 @@ function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLeng
     // 前後の空白は、サーバーが取り除く。空白だけの違いは、変更として扱わない
     equals: (a, b) => (typeof a === "string" && typeof b === "string" ? a.trim() === b.trim() : Object.is(a, b)),
     describe: (error, kind) => (kind === "invalid" ? describeError?.(error) : undefined),
+    messages: en ? englishSaveMessages : undefined,
   })
   const invalid = form.status.state === "invalid"
   const length = form.values.name.trim().length
@@ -231,6 +232,7 @@ function PreferenceRows({ record, preferenceItems, scopeKey, savePreference, ver
     save: (key, value, context) => savePreference(key, value, context).then((r) => track(key, r)),
     verify: (key, context) => verifyPreference(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (kind === "invalid" ? describeError?.(error) : undefined),
+    messages: locale === "en" ? englishSaveMessages : undefined,
     onSettled: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status, locale)),
     onVerified: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status, locale)),
   })

@@ -370,6 +370,23 @@ const blockedTexts = {
  * 結果が不明な間は、変更を取り消せない（サーバーに保存された可能性がある）。
  */
 export const englishSaveStatusTexts = { saving: "Saving…", verifying: "Checking whether the change was saved…", saved: "Saved", dirty: "Unsaved changes" }
+export const englishSaveMessages = {
+  instantFailed: "Could not save. The previous setting was restored.",
+  formFailed: "Could not save. Your entries are still here. Try again.",
+  instantInvalid: "This value could not be saved. The previous setting was restored.",
+  formInvalid: "Could not save your entries. Check them and try again.",
+  unknown: "Could not confirm whether the change was saved.",
+  unknownLocked: "This setting cannot be changed until the result is confirmed.",
+  formUnknownLocked: "You cannot save again until the result is confirmed.",
+  aborted: "The wait for a response was canceled. Verify whether the change was saved.",
+  missing: "The save response did not include this setting, so its result could not be confirmed.",
+  forbidden: "You do not have permission to save this change.",
+  conflict: "The setting changed elsewhere, so it was not saved. Verify to show the currently saved setting.",
+  formConflict: "The setting changed elsewhere, so it was not saved. Your entries remain. Verify to load the currently saved value.",
+  notSaved: "The change was not saved. The currently saved setting is shown.",
+  formNotSaved: "The change was not saved. Your entries remain.",
+  unconfirmedFailed: "Could not save. Verify the previous save result to determine the currently saved setting.",
+} as const
 
 export function SettingsFormFooter({ form, saveLabel, testId, blocked, locale = "ja" }: { form: FormLike; saveLabel: string; testId: string; blocked?: string | null; locale?: "ja" | "en" }) {
   const [note, setNote] = React.useState<string | null>(null)

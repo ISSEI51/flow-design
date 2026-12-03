@@ -21,6 +21,7 @@ import {
 import { NotificationMatrix, notificationItemLabel, notificationKey, type NotificationChannelItem, type NotificationTypeItem } from "./notification-matrix"
 import {
   halfHourTimes,
+  englishSaveMessages,
   SettingsFormFooter,
   SettingsLoadState,
   SettingsPage,
@@ -181,6 +182,7 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
     save: (key, value, context) => saveChannel(key, value, context).then((r) => track(key, r)),
     verify: (key, context) => verifyChannel(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (kind === "invalid" ? describeError?.(error) : undefined),
+    messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => setAnnouncement(statusSentence(labelOf(key), status, locale)),
     onVerified: (key, status) => setAnnouncement(statusSentence(labelOf(key), status, locale)),
   })
@@ -343,6 +345,7 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
     requireChanges: true,
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
     describe: (error, kind) => (kind === "invalid" ? describeError?.(error) : undefined),
+    messages: en ? englishSaveMessages : undefined,
   })
   const text = { ...(en ? { digestLabel: "Receive one daily digest", digestNote: "", quietLabel: "Set quiet hours", quietEffect: "Notifications are paused.", quietNote: "" } : defaultScheduleText), ...scheduleText }
   const quiet = form.values.quietHours
