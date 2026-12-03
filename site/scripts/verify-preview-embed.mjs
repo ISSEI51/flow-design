@@ -16,9 +16,11 @@ function load(search, scriptOutcome = "load") {
   const output = { textContent: "Ready", removeAttribute: (name) => attributes.delete(name), setAttribute: (name, value) => attributes.set(name, value) }
   const scripts = []
   const requests = []
+  const documentListeners = new Map()
   const window = { location: { search }, __fdPreviewRender: (request) => requests.push(request) }
   const document = {
     getElementById: (id) => id === "preview-status" ? output : null,
+    addEventListener: (name, handler, options) => documentListeners.set(name, { handler, options }),
     createElement: (tag) => {
       assert.equal(tag, "script")
       const listeners = {}
@@ -28,7 +30,7 @@ function load(search, scriptOutcome = "load") {
   }
   runInNewContext(code, { window, document, URLSearchParams, Set })
   for (const script of scripts) script.listeners[scriptOutcome]()
-  return { output: output.textContent, attributes, scripts, requests }
+  return { output: output.textContent, attributes, scripts, requests, documentListeners }
 }
 
 for (const [search, id, locale, theme] of [
@@ -52,6 +54,10 @@ for (const [search, id, locale, theme] of [
   assert.equal(result.requests.length, 1, search)
   assert.deepEqual([result.requests[0].id, result.requests[0].locale, result.requests[0].theme], [id, locale, theme], search)
   assert.equal(result.attributes.get("aria-hidden"), "true", search)
+  let nativeStopped = false
+  result.documentListeners.get("submit").handler({ preventDefault: () => { nativeStopped = true } })
+  assert.equal(result.documentListeners.get("submit").options.capture, true)
+  assert.equal(nativeStopped, true)
 }
 
 for (const search of [
