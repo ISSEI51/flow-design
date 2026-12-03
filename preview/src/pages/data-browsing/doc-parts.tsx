@@ -22,17 +22,16 @@ export function Mock({ children, className, label }: { children: ReactNode; clas
 // 実際の画面（検証画面）を新しいタブで開くリンク。
 export function AppLink({ href, children }: { href: string; children: ReactNode }) {
   const __previewLocale = usePreviewLocale()
-  const opensNewTab = !(href.startsWith("#/forms-app") && typeof window !== "undefined" && window.parent !== window)
   return (
     <a
       href={href}
-      target={opensNewTab ? "_blank" : undefined}
-      rel={opensNewTab ? "noreferrer" : undefined}
+      target="_blank"
+      rel="noreferrer"
       className="inline-flex min-h-10 items-center gap-2 rounded-xs text-ui underline underline-offset-4 outline-none focus-visible:focus-ring"
     >
       {children}
-      {opensNewTab && <ExternalLink aria-hidden="true" className="size-4" />}
-      {opensNewTab && <span className="sr-only">{__previewLocale === "en" ? "(Opens in a new tab)" : "（新しいタブ）"}</span>}
+      <ExternalLink aria-hidden="true" className="size-4" />
+      <span className="sr-only">{__previewLocale === "en" ? "(Opens in a new tab)" : "（新しいタブ）"}</span>
     </a>
   )
 }
