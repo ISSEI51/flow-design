@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 
 import { destination } from "../.."
 import { ReferencePreview, type ReferenceRouteRenderers } from "../../adapter"
@@ -49,10 +49,10 @@ const workspaceRoutes: ReferenceRouteRenderers = {
 export function ReferenceApplication({ locale = "ja" }: { locale?: "ja" | "en" }) {
   // 認証の画面の間で受け渡す値（入力していたメールアドレス、確認の途中の登録、初回のセットアップの入力）。メモリだけに持つ
   const [handoff] = useState(createHandoff)
-  const [routes] = useState<ReferenceRouteRenderers>(() => ({
+  const routes = useMemo<ReferenceRouteRenderers>(() => ({
     ...authenticationRoutes(handoff), ...workspaceRoutes,
     "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} locale={locale} />,
-  }))
+  }), [handoff, locale])
   return (
     <ReferencePreview
       base="reference-app"

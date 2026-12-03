@@ -162,6 +162,13 @@ const metricFormat = (id: MetricId, locale: "ja" | "en") => {
   return base.style === "currency" ? { ...base, locale: "en-US", unit: undefined, currency: "JPY" } : { ...base, locale: "en-US", unit: base.unit === "社" || base.unit === "件" ? undefined : base.unit }
 }
 const yenFor = (locale: "ja" | "en") => locale === "en" ? { ...yenFormat, locale: "en-US", unit: undefined, currency: "JPY" } : yenFormat
+const shortComparisonReason = (comparison: ComparisonRange, locale: "ja" | "en") => {
+  const reason = shortUnfairReason(comparison)
+  if (!reason || locale === "ja") return reason
+  return reason.startsWith("今日は集計の途中") || reason.startsWith("今日のデータは集計の途中")
+    ? "today's data is still being aggregated"
+    : "the selected periods are not directly comparable"
+}
 
 const toMetricFilters = (f: StrategicFilters): MetricFilters => ({ regions: [...f.regions], plans: [...f.plans], terms: [], ownerIds: [] })
 const day = (d: Date) => toDateString(d)
@@ -584,7 +591,7 @@ function StrategicContent({
       <StrategicDashboard
         locale={locale}
         description={en ? "Demo data. Amounts exclude tax." : "模擬のデータです。金額は税抜き。"}
-        asOfLabel={o ? en ? `Data as of ${dateTime(o.meta.asOf, tz)}` : `${dateTime(o.meta.asOf, tz)} 時点の集計` : null}
+        asOfLabel={o ? en ? `Data as of ${dateTime(o.meta.asOf, tz, locale)}` : `${dateTime(o.meta.asOf, tz)} 時点の集計` : null}
         conditions={{
           period: a.query.period,
           resolved: period,
@@ -681,10 +688,10 @@ function buildOverview(o: Overview, pctx: PeriodContext, drillTo: (m: MetricId, 
   const elapsed = full && inProgress ? getPeriodElapsed(full, pctx.today, { todayComplete: false }) : undefined
   const pointCmpOf = (m: MetricId): StrategicMetric["comparison"] =>
     pcmp.status === "ready"
-      ? { label: en ? englishComparisonShort[pcmp.mode] : comparisonShort[pcmp.mode], baseline: o.pointBaseline?.[m] ?? null, baselineLabel: en ? `As of ${monthDay(day(pcmp.range.to))}: ${fmtValue(o.pointBaseline?.[m], m, locale)}` : `${monthDay(day(pcmp.range.to))}時点 ${fmtValue(o.pointBaseline?.[m], m, locale)}`, incomparableReason: shortUnfairReason(pcmp) }
+      ? { label: en ? englishComparisonShort[pcmp.mode] : comparisonShort[pcmp.mode], baseline: o.pointBaseline?.[m] ?? null, baselineLabel: en ? `As of ${monthDay(day(pcmp.range.to))}: ${fmtValue(o.pointBaseline?.[m], m, locale)}` : `${monthDay(day(pcmp.range.to))}時点 ${fmtValue(o.pointBaseline?.[m], m, locale)}`, incomparableReason: shortComparisonReason(pcmp, locale) }
       : null
   const periodCmpOf = (m: MetricId): StrategicMetric["comparison"] =>
-    cmp.status === "ready" ? { label: en ? englishComparisonShort[cmp.mode] : comparisonShort[cmp.mode], baseline: o.baseline?.[m] ?? null, baselineLabel: `${en ? englishBaselineShort[cmp.mode] : baselineShort[cmp.mode]} ${fmtValue(o.baseline?.[m], m, locale)}`, incomparableReason: shortUnfairReason(cmp) } : null
+    cmp.status === "ready" ? { label: en ? englishComparisonShort[cmp.mode] : comparisonShort[cmp.mode], baseline: o.baseline?.[m] ?? null, baselineLabel: `${en ? englishBaselineShort[cmp.mode] : baselineShort[cmp.mode]} ${fmtValue(o.baseline?.[m], m, locale)}`, incomparableReason: shortComparisonReason(cmp, locale) } : null
   const t = o.targets
   const primary: StrategicMetric = {
     id: "mrr",

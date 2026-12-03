@@ -33,10 +33,10 @@ export function fullDay(day: DateString): string {
 }
 
 /** 時刻（模擬の時計の ms）を、組織のタイムゾーンで「2026/11/25 10:00」にする */
-export function dateTime(epochMs: number, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("ja-JP", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(epochMs))
+export function dateTime(epochMs: number, timeZone: string, locale: "ja" | "en" = "ja"): string {
+  const parts = new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ja-JP", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(epochMs))
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ""
-  return `${get("year")}/${get("month")}/${get("day")} ${get("hour")}:${get("minute")}`
+  return locale === "en" ? `${get("month")}/${get("day")}/${get("year")} ${get("hour")}:${get("minute")}` : `${get("year")}/${get("month")}/${get("day")} ${get("hour")}:${get("minute")}`
 }
 
 /** 時刻を「10:00」にする */
