@@ -9,7 +9,7 @@ import type { AdminCheckResult } from "@/pages/administration/administration-par
 
 import { destination, toBulkItemResults, type BatchResult, type MemberListStatus, type PermissionId, type ReferenceGrants, type ReferenceRouteParams, type RequestScope, type RoleId, type RoleView } from "../.."
 import { contentScrollElement, type ReferencePageContext, type ReferenceRouteRenderers } from "../../adapter"
-import { reauthenticateHint, referenceCatalog, useAdminAvailability, useAdminScope, useReauthenticate } from "./admin-connect"
+import { reauthenticateHint, referenceCatalogForLocale, useAdminAvailability, useAdminScope, useReauthenticate } from "./admin-connect"
 
 // Administration の 2 つの route の接続（個別のプレビューの両方が使う。同じグループの画面どうしは接続する）。
 // ほかのグループの route は接続しない（枠が、検証用の表示を示す）。
@@ -96,7 +96,7 @@ function MembersScreen({ params, backend, router, scope, session, locale }: Refe
       scopeKey={scopeKey}
       dataScopeKey={dataScopeKey}
       timeZone={grants?.workspace.timeZone ?? "Asia/Tokyo"}
-      catalog={referenceCatalog}
+      catalog={referenceCatalogForLocale(locale)}
       roles={{ status: !canViewRoles ? "unavailable" : roles.isCurrent ? "ready" : roles.status === "error" ? "error" : "loading", items: roleOptions }}
       fetchMembers={(q, { signal }) => backend.api.members.list(scope, q, { signal })}
       fetchImpact={async (id, { signal }) => {
@@ -185,7 +185,7 @@ function RolesScreen({ params, backend, router, scope, session, locale }: Refere
       permissions={{ view: "roles.view", manage: "roles.manage", feature: "custom-roles" }}
       scopeKey={scopeKey}
       dataScopeKey={dataScopeKey}
-      catalog={referenceCatalog}
+      catalog={referenceCatalogForLocale(locale)}
       fetchRoles={async ({ signal }) => (await backend.api.roles.list(scope, { signal })).roles.map((r): RoleItem<PermissionId, RoleId> => ({ ...r }))}
       canAssign={assignability(grants)}
       // 名前の上限は、模擬のサービスの検証と同じ。説明の上限は、模擬のサービスにはなく、この製品の値として 200 にした
