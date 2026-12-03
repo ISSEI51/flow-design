@@ -1,6 +1,6 @@
 # License and provenance audit (2026-12-03)
 
-Status: incomplete for public licensing. Flow Design intends MIT licensing, including commercial use, modification, and redistribution, with no product-screen credit requirement. The MIT text requires retaining the copyright notice and license text in copies or substantial portions ([OSI MIT text](https://opensource.org/license/mit)). The repository has no root `LICENSE` and no verified statement identifying the Flow Design copyright holder. Do not infer the holder from Git authorship or the GitHub account name. The rights holder must confirm the exact notice and authority to license the repository before a root MIT file is added or the project is described as MIT-licensed.
+Status: Flow Design's rights holder confirmed the exact name `ISSEI KUNIMASA` through the coordinator's Orca item #9. The root [LICENSE](../../../LICENSE) applies MIT to Flow Design-owned material, allowing commercial use, modification, and redistribution without a product-screen credit requirement. The MIT text requires retaining the copyright notice and license text in copies or substantial portions ([OSI MIT text](https://opensource.org/license/mit)). The year `2026` is supported by the repository's first Flow Design commit, `edd2f03248ddb5a5994ee8f61e91bc9e3a5c00b8`, dated 2026-11-25, and by the README's 2026-11-28 and 2026-12-02 approval records. This license does not supersede third-party rights or clear media of unknown provenance.
 
 ## Checked dependencies
 
@@ -26,7 +26,6 @@ The intended MIT code permission does not make a modified project an official Fl
 
 ## Publication blockers and checks
 
-1. Confirm the Flow Design copyright holder and authority to apply MIT; add the root license with the approved exact notice.
-2. Complete file-level provenance for copied UI source and deliver the canonical third-party notice through every applicable Registry item. Verify actual CLI output contains the notice file and text.
-3. Clear or exclude the two avatar images and confirm rights for diagrams, generated SVG, new Gallery images, icons, fonts, and any later third-party material.
-4. Re-run `quality:licenses` and `npm audit`, review transitive licenses in the lockfile and package distributions, and record exact versions at the final release head.
+1. Complete file-level provenance for copied UI source and deliver the canonical third-party notice through every applicable Registry item. Verify actual CLI output contains the notice file and text.
+2. Clear or exclude the two avatar images and confirm rights for diagrams, generated SVG, new Gallery images, icons, fonts, and any later third-party material.
+3. Re-run `quality:licenses` and `npm audit`, review transitive licenses in the lockfile and package distributions, and record exact versions at the final release head.
