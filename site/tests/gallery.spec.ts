@@ -56,6 +56,7 @@ test("Flow Business keeps its session and route after signing in inside the mana
   await expect(frame.getByTestId("app-shell")).toBeVisible()
   await expect(frame.getByRole("heading", { name: "事業の状況" })).toBeVisible()
   await expect(frame.locator('[data-slot="analysis-period-select"]')).toContainText("今月")
+  await expect(frame.getByTestId("strategic-plan-filter")).toContainText("すべてのプラン")
   await frame.getByTestId("app-sidebar").getByRole("link", { name: "顧客" }).click()
   await expect(frame.getByRole("heading", { name: "顧客" })).toBeVisible()
 })
@@ -83,6 +84,10 @@ test("English Flow Business uses the same signed-in dashboard and localized cont
   await expect(frame.getByRole("option", { name: "Last month" })).toBeVisible()
   await frame.getByRole("option", { name: "Last month" }).click()
   await expect(frame.locator('[data-slot="analysis-period-select"]')).toContainText("Last month")
+  await frame.getByTestId("strategic-plan-filter").click()
+  await expect(frame.getByRole("option", { name: "Standard" })).toBeVisible()
+  await frame.getByRole("option", { name: "Standard" }).click()
+  await expect(frame.getByTestId("strategic-plan-filter")).toContainText("Standard")
 })
 
 test("Gallery reset clears only the current demo input", async ({ page }) => {

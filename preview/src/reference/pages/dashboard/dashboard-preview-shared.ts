@@ -5,10 +5,17 @@ import { fromDateString, type DateString } from "@/lib/date"
 import type { ComparisonMode, ComparisonRange } from "@/patterns/analysis-period"
 import type { MetricFormat } from "@/patterns/metric-format"
 
-import { metricCatalog, regionLabels, type AnalysisParams, type MetricFilters, type MetricId, type PlanId, type Region } from "../.."
+import { metricCatalog, planName as metricPlanName, regionLabels, type AnalysisParams, type MetricFilters, type MetricId, type PlanId, type Region } from "../.."
 
 export const yenFormat: MetricFormat = { style: "currency", unit: "円" }
 export const ratioFormat: MetricFormat = { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 }
+const englishRegions: Record<Region, string> = {
+  "hokkaido-tohoku": "Hokkaido / Tohoku", kanto: "Kanto", chubu: "Chubu", kinki: "Kinki",
+  "chugoku-shikoku": "Chugoku / Shikoku", "kyushu-okinawa": "Kyushu / Okinawa",
+}
+const englishPlans: Record<PlanId, string> = { light: "Light", standard: "Standard", enterprise: "Enterprise" }
+export const regionName = (id: Region, locale: "ja" | "en" = "ja") => locale === "en" ? englishRegions[id] : regionLabels[id]
+export const planDisplayName = (id: PlanId, locale: "ja" | "en" = "ja") => locale === "en" ? englishPlans[id] : metricPlanName(id)
 
 /** 指標の単位から、表示の形式を決める */
 export function formatOf(metric: MetricId): MetricFormat {
@@ -92,6 +99,6 @@ export function filterParams(filters: MetricFilters): Pick<AnalysisParams, "regi
 }
 
 /** 条件の文（「関東・スタンダード」）。条件がなければ空 */
-export function describeFilters(filters: { regions: Region[]; plans: PlanId[] }, planName: (id: PlanId) => string): string {
-  return [...filters.regions.map((r) => regionLabels[r]), ...filters.plans.map(planName)].join("・")
+export function describeFilters(filters: { regions: Region[]; plans: PlanId[] }, planName: (id: PlanId) => string, locale: "ja" | "en" = "ja"): string {
+  return [...filters.regions.map((r) => regionName(r, locale)), ...filters.plans.map((id) => locale === "en" ? planDisplayName(id, locale) : planName(id))].join(locale === "en" ? ", " : "・")
 }
