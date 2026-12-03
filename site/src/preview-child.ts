@@ -3,6 +3,7 @@ import type { PreviewRequest } from "./preview-contract"
 // The build inlines this script together with the shared protocol functions. No external module is fetched by the opaque-origin frame.
 declare const previewChannel: "flow-design-preview"
 declare const previewPath: "/flow-design/preview-frame/"
+declare const previewPageIds: Set<string>
 declare function isControlledPreviewUrl(href: string, origin: string): boolean
 declare function isPreviewRequest(value: unknown): value is PreviewRequest
 
@@ -16,13 +17,15 @@ if (!isControlledPreviewUrl(physicalUrl.href, expectedParentOrigin) || physicalU
 const output = document.getElementById("preview-status")
 // The controlled demos handle submit with React. Prevent any native navigation even if a handler fails.
 document.addEventListener("submit", (event) => event.preventDefault(), { capture: true })
-const appScript = document.getElementById("preview-app") as HTMLScriptElement | null
-if (!appScript) throw new Error("Missing preview application")
+const appScript = document.createElement("script")
+appScript.id = "preview-app"
+appScript.src = previewPageIds.has(id) ? `/flow-design/preview-pages/${id}.js` : "/flow-design/preview-frame-app.js"
 appScript.addEventListener("load", () => {
   if (typeof window.__fdPreviewRender !== "function") { if (output) output.textContent = "Preview unavailable"; return }
   window.parent.postMessage({ channel: previewChannel, version: 1, type: "ready", id, generation }, expectedParentOrigin)
 })
 appScript.addEventListener("error", () => { if (output) output.textContent = "Preview unavailable" })
+document.head.append(appScript)
 let latestRequestId: string | null = null
 let delayedResponse: number | null = null
 window.addEventListener("message", (event) => {

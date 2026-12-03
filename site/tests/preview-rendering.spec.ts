@@ -1,6 +1,27 @@
 import { expect, test } from "@playwright/test"
 import { mkdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
+import { createCustomerFromList, editCustomerFromDetail } from "./preview-form-routes"
+
+test("Data Management routes can submit forms reached from list and detail", async ({ page }) => {
+  await page.goto("en/")
+  for (const id of ["pages-data-list", "pages-record-detail"]) {
+    await page.evaluate(async (itemId) => {
+      const protocol = await import("/flow-design/preview-contract.js")
+      const frame = document.createElement("iframe")
+      frame.title = `${itemId} route preview`
+      frame.setAttribute("sandbox", "allow-scripts allow-forms")
+      frame.style.width = "1280px"
+      frame.style.height = "900px"
+      document.body.append(frame)
+      ;(window as any).__routeConnection = protocol.connectPreview(frame, itemId, () => {}, () => {})
+    }, id)
+    const frame = page.frameLocator(`iframe[title="${id} route preview"]`)
+    if (id === "pages-data-list") await createCustomerFromList(frame)
+    else await editCustomerFromDetail(frame)
+    await page.evaluate(() => { (window as any).__routeConnection.disconnect(); document.querySelector("iframe[title$='route preview']")?.remove() })
+  }
+})
 
 test("managed frames render Registry and keep tokens, focus, reset, and state separate", async ({ page }) => {
   await page.goto("en/")
@@ -84,6 +105,8 @@ test("a delayed older request cannot overwrite the latest frame configuration", 
 })
 
 test("Flow Business login navigates without reconnecting the managed frame", async ({ page }) => {
+  const scripts: string[] = []
+  page.on("request", (request) => { if (request.url().endsWith(".js")) scripts.push(request.url()) })
   await page.goto("en/")
   await page.evaluate(async () => {
     const protocol = await import("/flow-design/preview-contract.js")
@@ -100,6 +123,8 @@ test("Flow Business login navigates without reconnecting the managed frame", asy
   const frame = page.frameLocator('iframe[title="Flow Business test preview"]')
   await expect(page.locator('iframe[title="Flow Business test preview"]')).toHaveAttribute("sandbox", "allow-scripts allow-forms")
   await expect.poll(() => page.evaluate(() => (window as any).__flowBusiness.readyCount)).toBe(1)
+  expect(scripts.some((url) => url.endsWith("/preview-pages/reference-app.js"))).toBe(true)
+  expect(scripts.some((url) => url.endsWith("/preview-frame-app.js"))).toBe(false)
   await frame.getByTestId("sign-in-email").fill("hanako.sato@example.com")
   await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
   await frame.getByTestId("sign-in-submit").click()
