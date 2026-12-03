@@ -111,6 +111,22 @@ test("English Flow Business uses the same signed-in dashboard and localized cont
   await expect(frame.getByTestId("strategic-plan-filter")).toContainText("Standard")
 })
 
+test("English dashboard explains invalid comparison and date input in English", async ({ page }) => {
+  await page.goto("/flow-design/en/gallery/strategic-dashboard/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const frame = page.frameLocator(".managed-preview iframe")
+  await expect(frame.getByRole("heading", { name: "Business overview" })).toBeVisible()
+  await frame.locator('[data-slot="comparison-select"] [role="combobox"]').click()
+  await frame.getByRole("option", { name: "Custom range" }).click()
+  await expect(frame.locator('[data-slot="comparison-unavailable"]')).toHaveText("Select a comparison period.")
+  await frame.locator('[data-slot="analysis-period-select"]').click()
+  await frame.getByRole("option", { name: "Custom range" }).click()
+  await expect(frame.getByRole("button", { name: "Choose a period from the calendar" })).toBeVisible()
+  await frame.getByRole("textbox", { name: "Start date" }).fill("02/30/2026")
+  await frame.getByRole("textbox", { name: "Start date" }).press("Tab")
+  await expect(frame.locator('[data-slot="analysis-period-filter"]')).toContainText("This date does not exist")
+})
+
 test("English Flow Business localizes operations and notification controls", async ({ page }) => {
   await page.goto("/flow-design/en/gallery/flow-business/")
   await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
