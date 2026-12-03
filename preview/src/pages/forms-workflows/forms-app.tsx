@@ -1,3 +1,4 @@
+import { useFormsText } from "./forms-copy"
 import { useEffect, useMemo, useState } from "react"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -10,6 +11,7 @@ import { UnsavedChangesProvider, useNavigationGuard } from "@/patterns/unsaved-c
 
 import { structureLabels, structureNav, structureSettingsItem, structureUser } from "../../data/app-structure"
 import { formsServer, workspaces, type ActionMode, type CheckMode, type ImportMode, type SaveMode } from "../../data/forms-workflows/server"
+import { usePreviewLocale } from "../../preview-locale"
 import { PlaceholderScreen } from "../app-structure/structure-screens"
 import { ProductMark, StructureSidebar } from "../app-structure/structure-sidebar"
 import { DemoControls, Radio } from "../data-browsing/doc-parts"
@@ -40,16 +42,20 @@ import {
 //   認可の失効（401、セッションの期限切れ、別のアカウントへの切り替え）は、確かめずに移動する（releaseAll。破棄の確認で失効を遅らせない）。
 // - 保存、検証、取り込みの API（模擬のサーバー。window.__fdFormsServer で遅延と結果を切り替える）。
 
-function navFor(groups: NavGroup[], ws: string): NavGroup[] {
+function navFor(groups: NavGroup[], ws: string, tr: (text: string) => string): NavGroup[] {
   const extra = ws === "hq" ? undefined : { ws }
   return groups.map((g) => ({
     ...g,
+    ...(g.label && { label: tr(g.label) }),
     items: g.items.map(
       (it) =>
         ({
           ...it,
+          label: it.id === "customers" && tr(it.label) === "Customer" ? "Customers" : tr(it.label),
+          ...(it.pageLabel && { pageLabel: tr(it.pageLabel) }),
+          ...(it.badgeLabel && { badgeLabel: tr(it.badgeLabel) }),
           ...(it.href !== undefined && { href: formsHref(it.id, extra) }),
-          ...(it.children && { children: it.children.map((c) => ({ ...c, href: formsHref(c.id, extra) })) }),
+          ...(it.children && { children: it.children.map((c) => ({ ...c, label: tr(c.label), href: formsHref(c.id, extra) })) }),
         }) as NavItem
     ),
   }))
@@ -68,21 +74,21 @@ const navIdFor: Record<string, string> = {
 const pageAfterSwitch: Record<string, string> = { customer: "customers", "customer-edit": "customers", archived: "archived" }
 
 function SignedOutScreen() {
+  const tr = useFormsText()
   return (
     <PageLayout width="focused" data-testid="forms-signed-out">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>もう一度ログインしてください</PageHeaderTitle>
+          <PageHeaderTitle>{tr("もう一度ログインしてください")}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
-      <p className="text-ui text-muted-foreground">
-        ログインの有効期限が切れたため、ログアウトしました。保存していない入力は、この画面に残していません。検証画面では、Sidebar から操作を続けられます。
-      </p>
+      <p className="text-ui text-muted-foreground">{tr("ログインの有効期限が切れたため、ログアウトしました。保存していない入力は、この画面に残していません。検証画面では、Sidebar から操作を続けられます。")}</p>
     </PageLayout>
   )
 }
 
 function VerifyControls({ onExternalSwitch, onSessionExpired, ws }: { onExternalSwitch: (ws: string) => void; onSessionExpired: () => void; ws: string }) {
+  const tr = useFormsText()
   const [, setN] = useState(0)
   const set = (fn: () => void) => {
     fn()
@@ -99,42 +105,42 @@ function VerifyControls({ onExternalSwitch, onSessionExpired, ws }: { onExternal
     </DemoControls>
   )
   const action: [ActionMode, string][] = [
-    ["success", "成功"],
-    ["fail", "失敗"],
-    ["unknown", "結果が不明"],
+    ["success", tr("成功")],
+    ["fail", tr("失敗")],
+    ["unknown", tr("結果が不明")],
   ]
   return (
     <details className="mx-4 mb-8 rounded-xl border border-border p-4 text-ui md:mx-6" data-testid="forms-verify">
-      <summary className="min-h-10 cursor-pointer content-center font-medium">検証用の操作（模擬のサーバー）</summary>
+      <summary className="min-h-10 cursor-pointer content-center font-medium">{tr("検証用の操作（模擬のサーバー）")}</summary>
       <div className="mt-4 flex flex-col gap-4">
-        {radios<SaveMode>("保存の結果", "saveMode", [
-          ["success", "成功"],
-          ["fail", "失敗"],
-          ["invalid", "サーバー側の検証のエラー"],
-          ["unknown", "結果が不明"],
-          ["throw", "予期しない例外"],
+        {radios<SaveMode>(tr("保存の結果"), "saveMode", [
+          ["success", tr("成功")],
+          ["fail", tr("失敗")],
+          ["invalid", tr("サーバー側の検証のエラー")],
+          ["unknown", tr("結果が不明")],
+          ["throw", tr("予期しない例外")],
         ])}
-        {radios<CheckMode>("非同期の検証（顧客コードの重複）", "checkMode", [
-          ["success", "成功"],
-          ["fail", "通信の失敗"],
-          ["timeout", "応答しない"],
-          ["ignore-abort", "中止を無視して遅れて応答"],
+        {radios<CheckMode>(tr("非同期の検証（顧客コードの重複）"), "checkMode", [
+          ["success", tr("成功")],
+          ["fail", tr("通信の失敗")],
+          ["timeout", tr("応答しない")],
+          ["ignore-abort", tr("中止を無視して遅れて応答")],
         ])}
-        {radios<ActionMode>("アーカイブと削除の結果", "actionMode", action)}
-        {radios<ActionMode>("元に戻すの結果", "undoMode", action)}
-        {radios<ActionMode>("即時保存の結果", "instantMode", action)}
-        {radios<ActionMode>("自動保存の結果", "autosaveMode", action)}
-        {radios<"success" | "fail">("一覧の取得", "listMode", [
-          ["success", "成功"],
-          ["fail", "失敗（再取得すると、変更の操作ができなくなる）"],
+        {radios<ActionMode>(tr("アーカイブと削除の結果"), "actionMode", action)}
+        {radios<ActionMode>(tr("元に戻すの結果"), "undoMode", action)}
+        {radios<ActionMode>(tr("即時保存の結果"), "instantMode", action)}
+        {radios<ActionMode>(tr("自動保存の結果"), "autosaveMode", action)}
+        {radios<"success" | "fail">(tr("一覧の取得"), "listMode", [
+          ["success", tr("成功")],
+          ["fail", tr("失敗（再取得すると、変更の操作ができなくなる）")],
         ])}
-        {radios<ImportMode>("取り込みの結果", "importMode", [
-          ["success", "すべて成功"],
-          ["partial", "一部失敗"],
-          ["fail", "すべて失敗"],
-          ["unknown", "途中で通信が切れる"],
-          ["throw", "途中で通信の例外になる（応答がない）"],
-          ["inconsistent", "結果に矛盾がある"],
+        {radios<ImportMode>(tr("取り込みの結果"), "importMode", [
+          ["success", tr("すべて成功")],
+          ["partial", tr("一部失敗")],
+          ["fail", tr("すべて失敗")],
+          ["unknown", tr("途中で通信が切れる")],
+          ["throw", tr("途中で通信の例外になる（応答がない）")],
+          ["inconsistent", tr("結果に矛盾がある")],
         ])}
         <div className="flex flex-wrap gap-x-6">
           <label className="flex min-h-10 cursor-pointer items-center gap-2">
@@ -143,11 +149,9 @@ function VerifyControls({ onExternalSwitch, onSessionExpired, ws }: { onExternal
               checked={Boolean(window.__fdFormsChangeWhileConfirm)}
               onChange={(e) => set(() => (window.__fdFormsChangeWhileConfirm = e.target.checked))}
               className="size-4 accent-[var(--primary)]"
-            />
-            削除の確認の表示中に、選んだ行の 1 件を選択から外す（2 件以上を選んだとき）
-          </label>
+            />{tr("削除の確認の表示中に、選んだ行の 1 件を選択から外す（2 件以上を選んだとき）")}</label>
         </div>
-        <DemoControls legend="確認なしでワークスペースを切り替える（別のタブでの切り替えを再現）">
+        <DemoControls legend={tr("確認なしでワークスペースを切り替える（別のタブでの切り替えを再現）")}>
           {workspaces.map((w) => (
             <button
               key={w.id}
@@ -157,14 +161,12 @@ function VerifyControls({ onExternalSwitch, onSessionExpired, ws }: { onExternal
               className="min-h-10 rounded-md px-3 underline underline-offset-4 disabled:opacity-50"
               data-testid={`external-ws-${w.id}`}
             >
-              {w.name}
+              {tr(w.name)}
             </button>
           ))}
         </DemoControls>
-        <DemoControls legend="認可の失効（サーバーが 401 を返した、別のアカウントでログインした）">
-          <button type="button" onClick={onSessionExpired} className="min-h-10 rounded-md px-3 underline underline-offset-4" data-testid="session-expired">
-            未保存の変更を確かめずに、ログアウトの画面へ移る
-          </button>
+        <DemoControls legend={tr("認可の失効（サーバーが 401 を返した、別のアカウントでログインした）")}>
+          <button type="button" onClick={onSessionExpired} className="min-h-10 rounded-md px-3 underline underline-offset-4" data-testid="session-expired">{tr("未保存の変更を確かめずに、ログアウトの画面へ移る")}</button>
         </DemoControls>
       </div>
     </details>
@@ -172,6 +174,7 @@ function VerifyControls({ onExternalSwitch, onSessionExpired, ws }: { onExternal
 }
 
 function FormsAppInner() {
+  const tr = useFormsText()
   const { route, navigate, linkProps, isPending, replaceSilently } = useFormsRouter()
   const guard = useNavigationGuard()
   const [open, setOpen] = useState(true)
@@ -230,15 +233,16 @@ function FormsAppInner() {
       body = <SignedOutScreen />
       break
     default:
-      body = <PlaceholderScreen title={labels[route.page] ?? "ページ"} />
+      body = <PlaceholderScreen title={tr(labels[route.page] ?? "ページ")} />
   }
 
-  const wsItems = workspaces.map((w) => ({ value: w.id, label: w.name }))
+  const wsItems = workspaces.map((w) => ({ value: w.id, label: tr(w.name) }))
   return (
     <AppShell sidebarOpen={open} onSidebarOpenChange={setOpen}>
       <StructureSidebar
-        groups={navFor(structureNav(false), ws)}
-        settingsItem={{ ...structureSettingsItem(false), href: formsHref("settings", wsExtra) }}
+        groups={navFor(structureNav(false), ws, tr)}
+        settingsItem={{ ...structureSettingsItem(false), label: tr(structureSettingsItem(false).label), href: formsHref("settings", wsExtra) }}
+        productName={tr("Flow 営業管理")}
         currentId={navIdFor[route.page] ?? route.page}
         homeHref={formsHref("home", wsExtra)}
         onNavigate={(id, e) => {
@@ -253,11 +257,11 @@ function FormsAppInner() {
           <span className="flex min-w-0 items-center gap-2 md:hidden">
             <SidebarTrigger className="-ml-2" />
             <ProductMark />
-            <span className="truncate text-ui font-semibold">Flow 営業管理</span>
+            <span className="truncate text-ui font-semibold">{tr("Flow 営業管理")}</span>
           </span>
           {/* ワークスペースの切り替えは、画面の移動と同じく、未保存の変更を確かめてから行う */}
           <Select items={wsItems} value={ws} onValueChange={(v) => v !== ws && navigate(switchHref(String(v)))}>
-            <SelectTrigger aria-label="ワークスペース" className="ml-auto w-auto min-w-40" data-testid="workspace-switcher">
+            <SelectTrigger aria-label={tr("ワークスペース")} className="ml-auto w-auto min-w-40" data-testid="workspace-switcher">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -286,8 +290,19 @@ function FormsAppInner() {
 }
 
 export function FormsApp() {
+  const locale = usePreviewLocale()
   return (
-    <UnsavedChangesProvider>
+    <UnsavedChangesProvider labels={locale === "en" ? {
+      title: "Discard changes?",
+      description: (names) => names.length ? `Changes to ${names.join(", ")} have not been saved.` : "Your entries will not be saved.",
+      unknownDescription: (names) => `Could not confirm whether ${names.length ? names.join(", ") : "your changes"} were saved. Check before leaving.`,
+      keepEditing: "Keep editing",
+      discard: "Discard changes",
+      saveAndLeave: "Save and leave",
+      waitingTitle: "Saving",
+      waitingDescription: "You will leave when saving finishes.",
+      stopLeaving: "Stop leaving",
+    } : undefined}>
       <FormsAppInner />
     </UnsavedChangesProvider>
   )
