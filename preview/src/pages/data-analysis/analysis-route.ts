@@ -64,13 +64,19 @@ export function queryFromParams(p: URLSearchParams): Partial<AnalysisQuery<Analy
  * 画面に示す条件と、集計に使う条件を同じにする（画面は 1 つの地域を示し、集計は全部の地域で行う、という状態を作らない）。
  * 外した地域は notice で知らせる。製品が URL から条件を読み取るときの検証の例（useAnalysisQuery は filters を検証しない）
  */
-export function singleRegionQuery(q: Partial<AnalysisQuery<AnalysisFilters>>): { query: Partial<AnalysisQuery<AnalysisFilters>>; notice: string | null } {
+export function singleRegionQuery(q: Partial<AnalysisQuery<AnalysisFilters>>, locale: "ja" | "en" = "ja"): { query: Partial<AnalysisQuery<AnalysisFilters>>; notice: string | null } {
   const list = q.filters?.regions ?? []
   if (!q.filters || list.length <= 1) return { query: q, notice: null }
   const [first, ...dropped] = list
+  const englishRegions = {
+    "hokkaido-tohoku": "Hokkaido and Tohoku", kanto: "Kanto", chubu: "Chubu", kinki: "Kinki",
+    "chugoku-shikoku": "Chugoku and Shikoku", "kyushu-okinawa": "Kyushu and Okinawa",
+  } as const
   return {
     query: { ...q, filters: { ...q.filters, regions: [first] } },
-    notice: `この画面で選べる地域は 1 つです。URL で指定された地域のうち、${regionLabels[first]}で集計しています（${dropped.map((r) => regionLabels[r]).join("、")}は使っていません）`,
+    notice: locale === "en"
+      ? `This screen supports one region. Aggregating the URL selection for ${englishRegions[first]}; ${dropped.map((r) => englishRegions[r]).join(", ")} will not be used.`
+      : `この画面で選べる地域は 1 つです。URL で指定された地域のうち、${regionLabels[first]}で集計しています（${dropped.map((r) => regionLabels[r]).join("、")}は使っていません）`,
   }
 }
 

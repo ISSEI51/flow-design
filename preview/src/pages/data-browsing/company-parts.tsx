@@ -23,6 +23,7 @@ import { DataValue } from "@/patterns/data-states"
 import { formatDate, formatYen, owners, regions, statusOptions, type Customer } from "../../data/data-display/customers"
 import type { CompanyFilters } from "../../data/data-browsing/company-server"
 import { FilterSelect, StatusText } from "../data-display/customer-parts"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Data Browsing の検証画面（製品側のコード）で共通に使う、列の定義、条件の入力、適用中の条件の表示。
 
@@ -45,6 +46,7 @@ export type RowAction = "open-page" | "copy-id"
 export const RowActionContext = createContext<(action: RowAction, customer: Customer) => void>(() => {})
 
 function RowActions({ customer }: { customer: Customer }) {
+  const __previewLocale = usePreviewLocale()
   const run = useContext(RowActionContext)
   // 再取得中など、表示中の行が最新と確定していない間は、行を対象にした操作を開けない。
   const { locked } = useDataTableStatus()
@@ -52,19 +54,15 @@ function RowActions({ customer }: { customer: Customer }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={locked}
-        render={<Button variant="ghost" size="icon-sm" aria-label={`${customer.company}の操作`} className="pointer-coarse:size-12" />}
+        render={<Button variant="ghost" size="icon-sm" aria-label={__previewLocale === "en" ? `Actions for ${customer.company}` : `${customer.company}の操作`} className="pointer-coarse:size-12" />}
       >
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => run("open-page", customer)}>
-          <ExternalLink />
-          詳細ページを開く
-        </DropdownMenuItem>
+          <ExternalLink />{__previewLocale === "en" ? "Open the details page" : "詳細ページを開く"}</DropdownMenuItem>
         <DropdownMenuItem onClick={() => run("copy-id", customer)}>
-          <Copy />
-          顧客IDをコピー
-        </DropdownMenuItem>
+          <Copy />{__previewLocale === "en" ? "Copy Customer ID" : "顧客IDをコピー"}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -73,12 +71,12 @@ function RowActions({ customer }: { customer: Customer }) {
 const helper = createColumnHelper<DataTableFeatures, Customer>()
 
 // サーバー側で並べ替える列だけを enableSorting にする（並べ替えの処理は模擬のサーバーが行う）。
-export function companyColumns({ selectable }: { selectable: boolean }) {
+export function companyColumns({ selectable, locale = "ja" }: { selectable: boolean; locale?: "ja" | "en" }) {
   const cols = helper.columns([
     helper.display({
       id: "select",
       header: ({ table }) => <DataTablePageCheckbox table={table} />,
-      cell: ({ row }) => <DataTableRowCheckbox row={row} label={`${row.original.company}を選択`} />,
+      cell: ({ row }) => <DataTableRowCheckbox row={row} label={locale === "en" ? `Select ${row.original.company}` : `${row.original.company}を選択`} />,
       size: 48,
       enableSorting: false,
       enableHiding: false,
@@ -88,7 +86,7 @@ export function companyColumns({ selectable }: { selectable: boolean }) {
       header: ({ column }) => <DataTableColumnHeader column={column} />,
       // キーボードで詳細を開くボタン。行全体のクリックと同じ操作になる。
       cell: ({ row, getValue }) => <DataTableRowTrigger row={row}>{getValue()}</DataTableRowTrigger>,
-      meta: { label: "会社名" },
+      meta: { label: locale === "en" ? "Company" : "会社名" },
       size: 240,
       minSize: 140,
       enableHiding: false,
@@ -97,34 +95,34 @@ export function companyColumns({ selectable }: { selectable: boolean }) {
     helper.accessor("status", {
       header: ({ column }) => <DataTableColumnHeader column={column} />,
       cell: ({ getValue }) => <StatusText status={getValue()} />,
-      meta: { label: "契約状況" },
+      meta: { label: locale === "en" ? "Contract status" : "契約状況" },
       size: 120,
       enableSorting: false,
     }),
     helper.accessor("owner", {
       header: ({ column }) => <DataTableColumnHeader column={column} />,
-      meta: { label: "担当者", cellClassName: "whitespace-nowrap" },
+      meta: { label: locale === "en" ? "Owner" : "担当者", cellClassName: "whitespace-nowrap" },
       size: 120,
       enableSorting: false,
     }),
     helper.accessor("region", {
       header: ({ column }) => <DataTableColumnHeader column={column} />,
-      meta: { label: "地域", cellClassName: "whitespace-nowrap" },
+      meta: { label: locale === "en" ? "Region" : "地域", cellClassName: "whitespace-nowrap" },
       size: 112,
       enableSorting: false,
     }),
     helper.accessor("monthlyFee", {
       header: ({ column }) => <DataTableColumnHeader column={column} />,
       // 未設定（null）と、無料のプラン（0円）を区別する。
-      cell: ({ getValue }) => <DataValue value={{ status: "ready", value: getValue() }} format={formatYen} emptyLabel="未設定" />,
-      meta: { label: "月額", align: "right", cellClassName: "whitespace-nowrap" },
+      cell: ({ getValue }) => <DataValue value={{ status: "ready", value: getValue() }} format={locale === "en" ? (amount) => `¥${amount.toLocaleString("en-US")}` : formatYen} emptyLabel={locale === "en" ? "Not set" : "未設定"} />,
+      meta: { label: locale === "en" ? "Monthly fee" : "月額", align: "right", cellClassName: "whitespace-nowrap" },
       size: 128,
       sortDescFirst: true,
     }),
     helper.accessor("renewalDate", {
       header: ({ column }) => <DataTableColumnHeader column={column} />,
-      cell: ({ getValue }) => <DataValue value={{ status: "ready", value: getValue() }} format={formatDate} emptyLabel="未定" />,
-      meta: { label: "更新日", cellClassName: "whitespace-nowrap tabular-nums" },
+      cell: ({ getValue }) => <DataValue value={{ status: "ready", value: getValue() }} format={locale === "en" ? (value) => new Date(`${value}T00:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : formatDate} emptyLabel={locale === "en" ? "TBD" : "未定"} />,
+      meta: { label: locale === "en" ? "Renewal date" : "更新日", cellClassName: "whitespace-nowrap tabular-nums" },
       size: 120,
       sortDescFirst: false,
     }),
@@ -139,13 +137,13 @@ export function companyColumns({ selectable }: { selectable: boolean }) {
           {getValue()}
         </a>
       ),
-      meta: { label: "電話番号", cellClassName: "whitespace-nowrap" },
+      meta: { label: locale === "en" ? "Phone number" : "電話番号", cellClassName: "whitespace-nowrap" },
       size: 148,
       enableSorting: false,
     }),
     helper.display({
       id: "actions",
-      header: () => <span className="sr-only">操作</span>,
+      header: () => <span className="sr-only">{locale === "en" ? "Actions" : "操作"}</span>,
       cell: ({ row }) => <RowActions customer={row.original} />,
       size: 64,
       enableSorting: false,
@@ -170,29 +168,30 @@ export function ExtraFilterFields({
   /** モバイルの Drawer では、常時表示の条件（契約状況、担当者）も含める */
   includeFrequent?: boolean
 }) {
+  const __previewLocale = usePreviewLocale()
   const num = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? null : Number(v))
   return (
     <div className="flex flex-col gap-6">
       {includeFrequent && (
         <>
           <Field>
-            <FieldLabel>契約状況</FieldLabel>
+            <FieldLabel>{__previewLocale === "en" ? "Contract status" : "契約状況"}</FieldLabel>
             <FilterSelect
-              label="契約状況"
+              label={__previewLocale === "en" ? "Contract status" : "契約状況"}
               value={value.status}
               options={statusSelectOptions}
               onChange={(v) => onChange({ status: v as CompanyFilters["status"] })}
             />
           </Field>
           <Field>
-            <FieldLabel>担当者</FieldLabel>
-            <FilterSelect label="担当者" value={value.owner} options={ownerOptions} onChange={(v) => onChange({ owner: v })} />
+            <FieldLabel>{__previewLocale === "en" ? "Contact person" : "担当者"}</FieldLabel>
+            <FilterSelect label={__previewLocale === "en" ? "Contact person" : "担当者"} value={value.owner} options={ownerOptions} onChange={(v) => onChange({ owner: v })} />
           </Field>
         </>
       )}
       <Field>
         <FieldSet>
-          <FieldLegend variant="label">地域</FieldLegend>
+          <FieldLegend variant="label">{__previewLocale === "en" ? "Region" : "地域"}</FieldLegend>
           <div className="grid grid-cols-2 gap-x-4">
             {regions.map((r) => (
               <FieldItem key={r}>
@@ -207,27 +206,27 @@ export function ExtraFilterFields({
         </FieldSet>
       </Field>
       <FieldSet>
-        <FieldLegend variant="label">月額（円）</FieldLegend>
+        <FieldLegend variant="label">{__previewLocale === "en" ? "Monthly amount (JPY)" : "月額（円）"}</FieldLegend>
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <Input
             inputMode="numeric"
-            aria-label="月額の下限（円）"
-            placeholder="下限"
+            aria-label={__previewLocale === "en" ? "Minimum monthly amount (JPY)" : "月額の下限（円）"}
+            placeholder={__previewLocale === "en" ? "Minimum" : "下限"}
             value={value.feeMin ?? ""}
             onChange={(e) => onChange({ feeMin: num(e.target.value) })}
           />
           <span aria-hidden="true">〜</span>
           <Input
             inputMode="numeric"
-            aria-label="月額の上限（円）"
-            placeholder="上限"
+            aria-label={__previewLocale === "en" ? "Monthly maximum (JPY)" : "月額の上限（円）"}
+            placeholder={__previewLocale === "en" ? "Upper limit" : "上限"}
             value={value.feeMax ?? ""}
             onChange={(e) => onChange({ feeMax: num(e.target.value) })}
           />
         </div>
       </FieldSet>
       <FieldSet>
-        <FieldLegend variant="label">更新日</FieldLegend>
+        <FieldLegend variant="label">{__previewLocale === "en" ? "Date updated" : "更新日"}</FieldLegend>
         <DateRangePicker
           value={{ from: fromDateString(value.renewalFrom), to: fromDateString(value.renewalTo) }}
           onValueChange={(r) =>

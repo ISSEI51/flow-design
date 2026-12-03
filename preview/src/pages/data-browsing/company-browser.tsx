@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type RefObject } from "react"
 import { useTable, type ColumnPinningState, type ColumnVisibilityState } from "@tanstack/react-table"
 import { CalendarDays, ChevronDown, Ellipsis, Kanban, SlidersHorizontal, Table2, Trash2, UserRound } from "lucide-react"
 
@@ -51,6 +51,8 @@ import {
 } from "./company-parts"
 import { CompanyDetailSheet } from "./company-detail"
 import { BoardView, CalendarView } from "./company-views"
+import { usePreviewLocale } from "../../preview-locale"
+import { englishAppliedFilterLabels, englishPaginationLabels, englishTableAnnouncements, englishSelectionLabels } from "../data-display/table-control-labels"
 
 // 顧客の一覧（製品側のコード）。Data Browsing の 5 種類を組み合わせる。
 // Registry の部品（@/patterns/*、@/components/ui/*）を使い、模擬のサーバー（data/data-browsing）からデータを受け取る。
@@ -87,12 +89,15 @@ type Features = {
   detailPage?: boolean
 }
 
-const withSelect = companyColumns({ selectable: true })
-const withoutSelect = companyColumns({ selectable: false })
 const pinning: ColumnPinningState = { start: ["select", "company"], end: [] }
 const narrowHidden: ColumnVisibilityState = { region: false, phone: false }
 const fmt = (n: number) => n.toLocaleString("ja-JP")
 const selectionKey = (q: CompanyQuery) => JSON.stringify({ search: q.search, filters: q.filters })
+const englishBulkError = (message: string) => ({
+  "この顧客を変更する権限がありません": "You do not have permission to change this customer.",
+  "ほかの利用者が編集中のため、変更できませんでした": "Another user is editing this customer.",
+  "サーバーに接続できませんでした（模擬）": "Could not connect to the server (demo).",
+} as Record<string, string>)[message] ?? message
 
 export function CompanyBrowser({
   testId,
@@ -127,6 +132,9 @@ export function CompanyBrowser({
   /** 変わったら、同じ条件で取得し直す（検証用の操作。現在のページを維持する） */
   refetchToken?: number
 }) {
+  const __previewLocale = usePreviewLocale()
+  const withSelect = useMemo(() => companyColumns({ selectable: true, locale: __previewLocale }), [__previewLocale])
+  const withoutSelect = useMemo(() => companyColumns({ selectable: false, locale: __previewLocale }), [__previewLocale])
   const { bulk: bulkEnabled = false, views = false, detailPage = false } = features
   const mobile = useIsMobile()
   const { toast } = useToast()
@@ -280,18 +288,18 @@ export function CompanyBrowser({
         const undo = summary.payload.kind === "patch" && summary.payload.patch.owner && Object.keys(owners).length > 0
         toast({
           variant: "success",
-          title: `${fmt(summary.succeeded.length)}件の${summary.action}が完了しました`,
+          title: __previewLocale === "en" ? `Completed ${summary.action} for ${summary.succeeded.length.toLocaleString("en-US")} customers` : `${fmt(summary.succeeded.length)}件の${summary.action}が完了しました`,
           action: undo
             ? {
-                label: "元に戻す",
+                label: __previewLocale === "en" ? "Undo" : "元に戻す",
                 onClick: () => {
                   // 変更したときのワークスペースで取り消す。別のワークスペースに切り替えた後は実行しない。
                   const scope = summary.target.scope
                   if (scope !== workspaceRef.current) {
-                    toast({ title: "別のワークスペースに切り替えたため、元に戻せません", description: "元のワークスペースで、担当者を変更し直してください。" })
+                    toast({ title: __previewLocale === "en" ? "Cannot undo after switching workspaces" : "別のワークスペースに切り替えたため、元に戻せません", description: __previewLocale === "en" ? "Return to the original workspace and change the owner again." : "元のワークスペースで、担当者を変更し直してください。" })
                     return
                   }
-                  void action.start("担当者の変更の取り消し", { kind: "ids", ids: Object.keys(owners), scope }, { kind: "restore-owner", owners })
+                  void action.start(__previewLocale === "en" ? "undoing the owner change" : "担当者の変更の取り消し", { kind: "ids", ids: Object.keys(owners), scope }, { kind: "restore-owner", owners })
                 },
               }
             : undefined,
@@ -409,16 +417,17 @@ export function CompanyBrowser({
   })
 
   // ---------------------------------------------------------------- 表示
-  const selectedLabel = selection.count === null ? "検索結果すべて" : `${fmt(selection.count)}件`
+  const selectedLabel = selection.count === null ? (__previewLocale === "en" ? "all search results" : "検索結果すべて") : __previewLocale === "en" ? `${selection.count.toLocaleString("en-US")} customers` : `${fmt(selection.count)}件`
   // 件数の行を、一括操作のバーが入りきらない幅では、あらかじめ 2 行にする（モバイルは一括操作のバーを画面の下に置くため対象外）。
   const stackStatus = bulkEnabled && !mobile
   const bar = bulkEnabled && view === "table" && selection.hasSelection && (
     <DataTableSelectionBar
+      labels={__previewLocale === "en" ? englishSelectionLabels : undefined}
       // 幅を内容に合わせ、一括操作を件数のすぐ右に置く（行の中央に離して置かない）。
       className="min-w-0"
       // 一括操作は、表示中の行が最新の条件の結果と確定している間だけ受け付ける（再取得中、取得失敗の間は無効）。
       disabled={locked}
-      disabledReason={data.refreshFailed ? "再取得するまで操作できません" : undefined}
+      disabledReason={data.refreshFailed ? (__previewLocale === "en" ? "Unavailable until you refresh" : "再取得するまで操作できません") : __previewLocale === "en" ? "Unavailable until the refresh finishes" : undefined}
       selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
       hiddenCount={selection.hiddenCount ?? 0}
       onClearSelection={selection.clear}
@@ -432,21 +441,21 @@ export function CompanyBrowser({
       }}
     >
       {running ? (
-        <BulkRunStatus action={action.running!.action} count={action.running!.target.kind === "ids" ? action.running!.target.ids.length : action.running!.target.expectedCount} progress={action.progress} />
+        <BulkRunStatus action={action.running!.action} count={action.running!.target.kind === "ids" ? action.running!.target.ids.length : action.running!.target.expectedCount} progress={action.progress} {...({ locale: __previewLocale } as Partial<ComponentProps<typeof BulkRunStatus>>)} />
       ) : (
         <>
           {/* よく使う操作を直接置き、その他はメニューにまとめる。Secondary と Ghost を基本にする */}
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="secondary" size="sm" data-testid={`${testId}-bulk-owner`} />}>
               <UserRound />
-              <span className="max-sm:sr-only">担当者を変更</span>
+              <span className="max-sm:sr-only">{__previewLocale === "en" ? "Change assignee" : "担当者を変更"}</span>
               <ChevronDown />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuGroup>
-                <DropdownMenuLabel>{selectedLabel}の担当者を変更</DropdownMenuLabel>
+                  <DropdownMenuLabel>{__previewLocale === "en" ? `Change owner for ${selectedLabel}` : `${selectedLabel}の担当者を変更`}</DropdownMenuLabel>
                 {owners.map((o) => (
-                  <DropdownMenuItem key={o} onClick={() => startAction("担当者の変更", { kind: "patch", patch: { owner: o } })}>
+                  <DropdownMenuItem key={o} onClick={() => startAction(__previewLocale === "en" ? "owner change" : "担当者の変更", { kind: "patch", patch: { owner: o } })}>
                     {o}
                   </DropdownMenuItem>
                 ))}
@@ -454,23 +463,20 @@ export function CompanyBrowser({
             </DropdownMenuContent>
           </DropdownMenu>
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="その他の一括操作" data-testid={`${testId}-bulk-more`} />}>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={__previewLocale === "en" ? "Other batch operations" : "その他の一括操作"} data-testid={`${testId}-bulk-more`} />}>
               <Ellipsis />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuGroup>
-                <DropdownMenuLabel>契約状況を変更</DropdownMenuLabel>
+                <DropdownMenuLabel>{__previewLocale === "en" ? "Change contract status" : "契約状況を変更"}</DropdownMenuLabel>
                 {statusOptions.map((s) => (
-                  <DropdownMenuItem key={s.value} onClick={() => startAction("契約状況の変更", { kind: "patch", patch: { status: s.value as ContractStatus } })}>
-                    {s.label}にする
-                  </DropdownMenuItem>
+                  <DropdownMenuItem key={s.value} onClick={() => startAction(__previewLocale === "en" ? "contract status change" : "契約状況の変更", { kind: "patch", patch: { status: s.value as ContractStatus } })}>
+                    {__previewLocale === "en" ? `Set to ${{ active: "Active", trial: "Trial", paused: "Paused", cancelled: "Canceled" }[s.value]}` : `${s.label}にする`}</DropdownMenuItem>
                 ))}
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
-                <Trash2 />
-                削除
-              </DropdownMenuItem>
+                <Trash2 />{__previewLocale === "en" ? "Delete" : "削除"}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </>
@@ -480,22 +486,22 @@ export function CompanyBrowser({
 
   const countText =
     data.status === "loading"
-      ? "読み込み中"
+      ? (__previewLocale === "en" ? "Loading" : "読み込み中")
       : data.status === "error"
-        ? "件数を取得できませんでした"
+        ? (__previewLocale === "en" ? "Could not load the count" : "件数を取得できませんでした")
         : page?.total === null || page?.total === undefined
           ? // 総件数がわからない場合は、架空の件数を示さない。表示中の範囲だけを示す。
             rows.length > 0
-            ? `${fmt((page?.offset ?? 0) + 1)}〜${fmt((page?.offset ?? 0) + rows.length)}件目を表示中`
-            : "0件"
-          : `${fmt(page.total)}件`
+            ? __previewLocale === "en" ? `Showing items ${fmt((page?.offset ?? 0) + 1)}–${fmt((page?.offset ?? 0) + rows.length)}` : `${fmt((page?.offset ?? 0) + 1)}〜${fmt((page?.offset ?? 0) + rows.length)}件目を表示中`
+            : (__previewLocale === "en" ? "0 items" : "0件")
+          : __previewLocale === "en" ? `${fmt(page.total)} items` : `${fmt(page.total)}件`
 
   const switcher = views && (
     <ViewSwitcher
       data-testid={`${testId}-views`}
       value={view}
       onValueChange={setView}
-      options={viewOptions}
+      options={__previewLocale === "en" ? viewOptions.map((option) => ({ ...option, label: ({ table: "Table", board: "Board", calendar: "Calendar" } as Record<BrowseView, string>)[option.value] })) : viewOptions}
       // 狭い画面ではアイコンだけにする（名前は aria-label と Tooltip）。
       iconOnly={mobile}
     />
@@ -503,19 +509,17 @@ export function CompanyBrowser({
 
   const tableEmpty = (
     <DataTableMessage
-      title="顧客はまだ登録されていません"
+      title={__previewLocale === "en" ? "The customer has not been registered yet" : "顧客はまだ登録されていません"}
       // Page Header に「顧客を登録」がある場合は、ここに同じ操作を重複して置かない。
-      description="登録した顧客が、ここに表示されます。"
+      description={__previewLocale === "en" ? "Registered customers will be displayed here." : "登録した顧客が、ここに表示されます。"}
     />
   )
   const noResults = (
     <DataTableMessage
-      title="条件に一致する顧客はいません"
-      description={q.search ? `「${q.search}」に一致する顧客はいません。検索語や条件を変えてください。` : "条件を変えてください。"}
+      title={__previewLocale === "en" ? "No customers match the criteria" : "条件に一致する顧客はいません"}
+      description={q.search ? (__previewLocale === "en" ? `No customers match “${q.search}”. Change the search term or filters.` : `「${q.search}」に一致する顧客はいません。検索語や条件を変えてください。`) : (__previewLocale === "en" ? "Change the filters." : "条件を変えてください。")}
       action={
-        <Button variant="outline" size="sm" onClick={clearAll}>
-          検索語と条件をすべて解除
-        </Button>
+        <Button variant="outline" size="sm" onClick={clearAll}>{__previewLocale === "en" ? "Clear all search terms and criteria" : "検索語と条件をすべて解除"}</Button>
       }
     />
   )
@@ -525,62 +529,65 @@ export function CompanyBrowser({
       value={(a: RowAction, c) => {
         if (a === "open-page") {
           if (onOpenPage) openPage(c.id)
-          else toast({ title: "この例では、詳細ページを開かない", description: "検証画面では別ページの詳細を開けます。" })
+          else toast({ title: __previewLocale === "en" ? "This example does not open a detail page" : "この例では、詳細ページを開かない", description: __previewLocale === "en" ? "Open a separate detail page in the combined application." : "検証画面では別ページの詳細を開けます。" })
         } else {
           void navigator.clipboard?.writeText(c.id).catch(() => undefined)
-          toast({ variant: "success", title: `顧客ID ${c.id} をコピーしました` })
+          toast({ variant: "success", title: __previewLocale === "en" ? `Copied customer ID ${c.id}` : `顧客ID ${c.id} をコピーしました` })
         }
       }}
     >
       <div ref={root} data-testid={testId} className="flex min-w-0 flex-col gap-4">
         {/* ---------------------------------------- 検索と条件 */}
-        <div role="search" aria-label="顧客の検索と絞り込み" className="flex flex-wrap items-center gap-3">
+        <div role="search" aria-label={__previewLocale === "en" ? "Searching for and filtering customers" : "顧客の検索と絞り込み"} className="flex flex-wrap items-center gap-3">
           <DataTableSearch
             ref={searchRef}
             data-testid={`${testId}-search`}
             className="sm:max-w-80"
-            placeholder="会社名・電話番号で検索"
+            placeholder={__previewLocale === "en" ? "Search by company name and phone number" : "会社名・電話番号で検索"}
             value={browse.searchInput}
             onValueChange={browse.setSearchInput}
           />
           {!mobile && (
             <>
               <FilterSelect
-                label="契約状況"
+                label={__previewLocale === "en" ? "Contract status" : "契約状況"}
                 testId={`${testId}-status`}
                 value={q.filters.status}
                 options={statusSelectOptions}
                 onChange={(v) => setFilter({ status: v as ContractStatus | null })}
               />
-              <FilterSelect label="担当者" testId={`${testId}-owner`} value={q.filters.owner} options={ownerOptions} onChange={(v) => setFilter({ owner: v })} />
+              <FilterSelect label={__previewLocale === "en" ? "Contact person" : "担当者"} testId={`${testId}-owner`} value={q.filters.owner} options={ownerOptions} onChange={(v) => setFilter({ owner: v })} />
             </>
           )}
           <Button variant="outline" className="text-ui" data-testid={`${testId}-more`} onClick={() => extraDraft.onOpenChange(true)}>
             <SlidersHorizontal />
-            {mobile ? "条件" : "その他の条件"}
+            {mobile ? (__previewLocale === "en" ? "Filters" : "条件") : (__previewLocale === "en" ? "More filters" : "その他の条件")}
             {extraCount > 0 && <span className="tabular-nums">（{extraCount}）</span>}
           </Button>
         </div>
 
         {(applied.length > 0 || browse.isFiltered) && (
           <div className="flex flex-wrap items-center gap-2" data-testid={`${testId}-applied`}>
-            <DataTableAppliedFilters filters={applied} />
+            <DataTableAppliedFilters filters={applied} labels={__previewLocale === "en" ? englishAppliedFilterLabels : undefined} />
             {/* 解除の範囲を名前で示す。検索語がある場合は、検索語も含めて解除する */}
             <Button variant="ghost" size="xs" onClick={clearAll} className="pointer-coarse:min-h-10" data-testid={`${testId}-clear`}>
-              {q.search ? "検索語と条件をすべて解除" : "条件をすべて解除"}
+              {q.search ? (__previewLocale === "en" ? "Clear search and filters" : "検索語と条件をすべて解除") : (__previewLocale === "en" ? "Clear all filters" : "条件をすべて解除")}
             </Button>
           </div>
         )}
 
         {selection.notice && (
           <p role="status" className="text-ui text-muted-foreground" data-testid={`${testId}-selection-notice`}>
-            {selection.notice}
+            {__previewLocale === "en" && selection.notice === "検索条件を変更したため、検索結果全件の選択を解除しました"
+              ? "The search filters changed, so selection of all matching results was cleared."
+              : selection.notice}
           </p>
         )}
 
         {action.summary && !allDone(action.summary) && (
           <div ref={resultRef} tabIndex={-1} className="outline-none">
             <BulkResultAlert
+              {...({ locale: __previewLocale, formatMessage: __previewLocale === "en" ? englishBulkError : undefined } as Partial<ComponentProps<typeof BulkResultAlert>>)}
               summary={action.summary}
               getItemLabel={nameOf}
               onRetryFailed={() => void action.retryFailed()}
@@ -597,9 +604,10 @@ export function CompanyBrowser({
         {data.refreshFailed && view === "table" && (
           <DataRegionError
             variant="warning"
-            title="最新の内容を取得できませんでした"
-            description={`${data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "前回"}の時点の内容を表示しています。`}
+            title={__previewLocale === "en" ? "Unable to retrieve the latest information" : "最新の内容を取得できませんでした"}
+            description={__previewLocale === "en" ? `Showing data from ${data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "the previous request"}.` : `${data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "前回"}の時点の内容を表示しています。`}
             onRetry={data.reload}
+            retryLabel={__previewLocale === "en" ? "Retry" : undefined}
             data-testid={`${testId}-refresh-error`}
           />
         )}
@@ -635,23 +643,18 @@ export function CompanyBrowser({
                 selection.hasSelection && (
                   // 一括操作に対応しない表示形式でも、選択を無言で隠さない。
                   <p className="text-ui" data-testid={`${testId}-selection-kept`}>
-                    {selectedLabel}を選択中。一括操作は表で行えます。
-                    <Button variant="link" size="sm" onClick={() => setView("table")}>
-                      表に切り替える
-                    </Button>
-                    <Button variant="link" size="sm" onClick={selection.clear}>
-                      選択を解除
-                    </Button>
+                    {selectedLabel}{__previewLocale === "en" ? "Currently selecting . Batch operations can be performed in the table." : "を選択中。一括操作は表で行えます。"}<Button variant="link" size="sm" onClick={() => setView("table")}>{__previewLocale === "en" ? "Switch to table" : "表に切り替える"}</Button>
+                    <Button variant="link" size="sm" onClick={selection.clear}>{__previewLocale === "en" ? "Deselect" : "選択を解除"}</Button>
                   </p>
                 )
               )}
               {/* 常に置いた読み上げの領域。検索のたびに重ならないよう、件数は結果が確定したときだけ入れる。一括操作の開始もここで伝える */}
               <p className="sr-only" aria-live="polite" data-testid={`${testId}-announce`}>
-                {running ? `${action.running!.action}を実行中` : view === "table" && data.isCurrent ? countText : ""}
+                {running ? (__previewLocale === "en" ? `Running ${action.running!.action}` : `${action.running!.action}を実行中`) : view === "table" && data.isCurrent ? countText : ""}
               </p>
             </div>
             <div className="flex items-center justify-self-end gap-3">
-              {view === "table" && <DataRefreshIndicator active={data.status === "refreshing"} />}
+              {view === "table" && <DataRefreshIndicator active={data.status === "refreshing"}>{__previewLocale === "en" ? "Refreshing" : "更新中"}</DataRefreshIndicator>}
               {switcher}
             </div>
           </div>
@@ -663,12 +666,13 @@ export function CompanyBrowser({
             <LoadingReveal loading={data.status === "loading"}>
               <TableScrollArea data-testid={`${testId}-scroll`}>
                 <DataTable
+            announcementLabels={__previewLocale === "en" ? englishTableAnnouncements : undefined}
                   table={table}
                   layout="fixed"
                   status={outOfRange ? "refreshing" : data.status === "idle" ? "loading" : data.status}
                   locked={locked}
                   filtered={browse.isFiltered}
-                  caption="顧客の一覧"
+                  caption={__previewLocale === "en" ? "Customer list" : "顧客の一覧"}
                   onRowOpen={(row) => setOpenId(row.id)}
                   activeRowId={openId}
                   // 表示予定の行数の Skeleton にする（高さを保つ）。総件数がわかっている場合は、最後のページの行数に合わせる。
@@ -678,12 +682,10 @@ export function CompanyBrowser({
                   error={
                     <DataTableMessage
                       status="error"
-                      title="顧客の一覧を取得できませんでした"
-                      description="サーバーに接続できませんでした。時間をおいて、もう一度お試しください。"
+                      title={__previewLocale === "en" ? "Unable to retrieve the list of customers" : "顧客の一覧を取得できませんでした"}
+                      description={__previewLocale === "en" ? "Unable to connect to the server. Please wait a while and try again." : "サーバーに接続できませんでした。時間をおいて、もう一度お試しください。"}
                       action={
-                        <Button variant="outline" size="sm" onClick={data.reload}>
-                          再試行
-                        </Button>
+                        <Button variant="outline" size="sm" onClick={data.reload}>{__previewLocale === "en" ? "Retry" : "再試行"}</Button>
                       }
                     />
                   }
@@ -693,6 +695,9 @@ export function CompanyBrowser({
             <div className={cn("transition-opacity duration-(--duration-fast)", showLoading && data.status === "refreshing" && "opacity-60")}>
               <DataTablePagination
                 table={table}
+                unit={__previewLocale === "en" ? " items" : undefined}
+                labels={__previewLocale === "en" ? englishPaginationLabels : undefined}
+                aria-label={__previewLocale === "en" ? "Customer table pagination" : undefined}
                 pageSizeOptions={[20, 50, 100]}
                 hasNextPage={page?.hasNextPage}
                 disabled={data.status === "loading" || data.status === "error"}
@@ -741,36 +746,30 @@ export function CompanyBrowser({
           <Drawer open={extraDraft.open} onOpenChange={extraDraft.onOpenChange}>
             <DrawerContent data-testid={`${testId}-filters`}>
               <DrawerHeader>
-                <DrawerTitle>条件</DrawerTitle>
+                <DrawerTitle>{__previewLocale === "en" ? "Conditions" : "条件"}</DrawerTitle>
               </DrawerHeader>
               <DrawerBody>
                 <ExtraFilterFields value={extraDraft.draft} onChange={extraDraft.set} includeFrequent />
               </DrawerBody>
               <DrawerFooter>
-                <Button variant="ghost" onClick={extraDraft.clear}>
-                  条件をクリア
-                </Button>
-                <Button onClick={extraDraft.apply}>適用する</Button>
+                <Button variant="ghost" onClick={extraDraft.clear}>{__previewLocale === "en" ? "Clear conditions" : "条件をクリア"}</Button>
+                <Button onClick={extraDraft.apply}>{__previewLocale === "en" ? "Apply" : "適用する"}</Button>
               </DrawerFooter>
             </DrawerContent>
           </Drawer>
         ) : (
           <Sheet mode="edit" open={extraDraft.open} onOpenChange={extraDraft.onOpenChange}>
-            <SheetContent size="sm" data-testid={`${testId}-filters`} closeLabel="条件を閉じる">
+            <SheetContent size="sm" data-testid={`${testId}-filters`} closeLabel={__previewLocale === "en" ? "Close conditions" : "条件を閉じる"}>
               <SheetHeader>
-                <SheetTitle>その他の条件</SheetTitle>
-                <SheetDescription>「適用する」を押すと、一覧に反映します。閉じると、変更した条件は破棄します。</SheetDescription>
+                <SheetTitle>{__previewLocale === "en" ? "Other criteria" : "その他の条件"}</SheetTitle>
+                <SheetDescription>{__previewLocale === "en" ? "When you press \"Apply,\" the changes will be reflected in the list. When you close, the changed conditions will be discarded." : "「適用する」を押すと、一覧に反映します。閉じると、変更した条件は破棄します。"}</SheetDescription>
               </SheetHeader>
               <SheetBody>
                 <ExtraFilterFields value={extraDraft.draft} onChange={extraDraft.set} />
               </SheetBody>
               <SheetFooter>
-                <Button variant="ghost" onClick={extraDraft.clear}>
-                  条件をクリア
-                </Button>
-                <Button onClick={extraDraft.apply} data-testid={`${testId}-apply`}>
-                  適用する
-                </Button>
+                <Button variant="ghost" onClick={extraDraft.clear}>{__previewLocale === "en" ? "Clear conditions" : "条件をクリア"}</Button>
+                <Button onClick={extraDraft.apply} data-testid={`${testId}-apply`}>{__previewLocale === "en" ? "Apply" : "適用する"}</Button>
               </SheetFooter>
             </SheetContent>
           </Sheet>
@@ -786,16 +785,14 @@ export function CompanyBrowser({
           onOpenChange={setConfirmDelete}
           variant="destructive"
           progress="external"
-          title={`${selectedLabel}の顧客を削除しますか？`}
+          title={__previewLocale === "en" ? `Delete ${selectedLabel}?` : `${selectedLabel}の顧客を削除しますか？`}
           description={
             <>
               {selection.mode === "ids"
-                ? `対象：${selection.selectedIds.slice(0, 3).map(nameOf).join("、")}${selection.selectedIds.length > 3 ? ` ほか ${fmt(selection.selectedIds.length - 3)}件` : ""}。`
-                : `対象：現在の検索条件に一致する顧客${selection.excludedIds.length ? `（選択を外した ${fmt(selection.excludedIds.length)}件を除く）` : ""}。`}
-              削除すると元に戻せません。契約と請求の履歴も表示できなくなります。
-            </>
+                ? (__previewLocale === "en" ? `Targets: ${selection.selectedIds.slice(0, 3).map(nameOf).join(", ")}${selection.selectedIds.length > 3 ? ` and ${fmt(selection.selectedIds.length - 3)} more` : ""}. ` : `対象：${selection.selectedIds.slice(0, 3).map(nameOf).join("、")}${selection.selectedIds.length > 3 ? ` ほか ${fmt(selection.selectedIds.length - 3)}件` : ""}。`)
+                : (__previewLocale === "en" ? `Targets: customers matching the current search${selection.excludedIds.length ? `, excluding ${fmt(selection.excludedIds.length)} deselected` : ""}. ` : `対象：現在の検索条件に一致する顧客${selection.excludedIds.length ? `（選択を外した ${fmt(selection.excludedIds.length)}件を除く）` : ""}。`)}{__previewLocale === "en" ? "Once deleted, this action cannot be undone. You will also no longer be able to view the contract and billing history." : "削除すると元に戻せません。契約と請求の履歴も表示できなくなります。"}</>
           }
-          confirmLabel={`${selectedLabel}を削除する`}
+          confirmLabel={__previewLocale === "en" ? `Delete ${selectedLabel}` : `${selectedLabel}を削除する`}
           targetKey={deleteKey}
           data-testid={`${testId}-confirm-delete`}
           finalFocus={() => resultRef.current ?? searchRef.current ?? true}
@@ -803,10 +800,10 @@ export function CompanyBrowser({
             // 確かめた対象（表示していた targetKey）と、実行の時点の対象が一致し、操作を受け付けられる場合だけ実行する。
             // 確認の間に再取得が始まった、選択がなくなった、別の実行が始まった場合は、実行しない。
             if (targetKey !== deleteKey || locked || running || !selection.hasSelection) {
-              toast({ title: "削除を実行していません", description: "一覧の状態が変わりました。選択と一覧を確かめてから、もう一度実行してください。" })
+              toast({ title: __previewLocale === "en" ? "Delete was not started" : "削除を実行していません", description: __previewLocale === "en" ? "The list changed. Review the selection and list, then try again." : "一覧の状態が変わりました。選択と一覧を確かめてから、もう一度実行してください。" })
               return
             }
-            startAction("削除", { kind: "delete" })
+            startAction(__previewLocale === "en" ? "deletion" : "削除", { kind: "delete" })
           }}
         />
 

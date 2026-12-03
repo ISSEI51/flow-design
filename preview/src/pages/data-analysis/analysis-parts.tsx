@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils"
 
 import type { TrendRow } from "../../data/data-analysis/analysis-model"
 import { ANALYSIS_TODAY } from "../../data/data-analysis/subscriptions"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Data Analysis の検証画面と資料のページで共有する、プレビュー専用の部品。Registry には含めない。
 
@@ -30,6 +31,13 @@ export const yenFormat: MetricFormat = { style: "currency", unit: "円" }
 export const ratioFormat: MetricFormat = { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 }
 export const marginFormat: MetricFormat = { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 }
 export const countFormat = (unit: string): MetricFormat => ({ unit })
+export const localizedMetricFormat = (format: MetricFormat, locale: "ja" | "en"): MetricFormat => {
+  if (locale === "ja") return format
+  if (format.style === "currency" && format.unit === "円") return { ...format, locale: "en-US", unit: undefined, currency: "JPY" }
+  if (format.unit === "件") return { ...format, locale: "en-US", unit: " items" }
+  if (format.unit === "社") return { ...format, locale: "en-US", unit: " companies" }
+  return { ...format, locale: "en-US" }
+}
 
 export const fmt = (v: number | null | undefined, format: MetricFormat) => formatMetricValue(v, format)?.text ?? "—"
 /** 万円の単位の軸の目盛り */
@@ -39,10 +47,11 @@ export const ready = (value: number | null | undefined) => ({ status: "ready" as
 
 /** 数値の表。グラフの近くに置き、Tooltip を使えない人も数値を確かめられるようにする */
 export function ChartDetails({ children, label = "数値を表で見る" }: { children: ReactNode; label?: string }) {
+  const locale = usePreviewLocale()
   return (
     <details className="group text-ui">
       <summary className="inline-flex min-h-10 cursor-pointer items-center rounded-xs text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:focus-ring">
-        {label}
+        {locale === "en" && label === "数値を表で見る" ? "View data table" : label}
       </summary>
       <div className="mt-3 max-w-full overflow-x-auto">{children}</div>
     </details>
@@ -56,31 +65,45 @@ const trendConfig = {
   forecast: { label: "予測", color: "var(--chart-3)", indicator: "dashed" },
   previousYear: { label: "前年", color: "var(--border-strong)", indicator: "dashed" },
 } satisfies ChartConfig
+const trendMonthLabel = (key: string, inProgress: boolean, locale: "ja" | "en") => {
+  const [year, month] = key.split("-").map(Number)
+  if (locale === "ja") return `${year}年${month}月${inProgress ? `（${ANALYSIS_TODAY.getDate()}日時点）` : ""}`
+  return `${new Date(year, month - 1, 1).toLocaleDateString("en-US", { year: "numeric", month: "long" })}${inProgress ? ` (as of day ${ANALYSIS_TODAY.getDate()})` : ""}`
+}
 
 export function MrrTrendChart({ rows, forecastBasis, testId, height = "h-80" }: { rows: TrendRow[]; forecastBasis: Date | null; testId?: string; height?: string }) {
+  const __previewLocale = usePreviewLocale()
   const titleId = useId()
   const descId = useId()
   const shown = forecastBasis ? rows : rows.filter((r) => !r.isFuture)
-  const config = forecastBasis ? trendConfig : (({ forecast: _f, ...rest }) => rest)(trendConfig)
+  const configBase = __previewLocale === "en" ? {
+    confirmed: { ...trendConfig.confirmed, label: "Confirmed actual" },
+    partial: { ...trendConfig.partial, label: "In progress" },
+    forecast: { ...trendConfig.forecast, label: "Forecast" },
+    previousYear: { ...trendConfig.previousYear, label: "Previous year" },
+  } : trendConfig
+  const config = forecastBasis ? configBase : (({ forecast: _f, ...rest }) => rest)(configBase)
+  const moneyFormat = localizedMetricFormat(yenFormat, __previewLocale)
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
-      <p id={titleId} className="sr-only">
-        月末の MRR の推移
-      </p>
-      <p id={descId} className="text-caption text-muted-foreground">
-        月末の時点の値。今月は {ANALYSIS_TODAY.getMonth() + 1}月{ANALYSIS_TODAY.getDate()}日時点の途中経過（点線）。前年は同じ月の値（灰色の破線）。
-        {forecastBasis ? `予測は ${formatDate(forecastBasis)} を基準にした製品の算出（橙の破線と範囲）。` : "予測のデータはありません。"}
+      <p id={titleId} className="sr-only">{__previewLocale === "en" ? "MRR trends at the end of the month" : "月末の MRR の推移"}</p>
+      <p id={descId} className="text-caption text-muted-foreground">{__previewLocale === "en"
+        ? `Values at month end. This month shows progress through ${ANALYSIS_TODAY.toLocaleDateString("en-US", { month: "long", day: "numeric" })} (dotted line). The gray dashed line shows the same month last year. ${forecastBasis ? `Forecasts use the product calculation as of ${forecastBasis.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })} (orange dashed line and range).` : "No forecast data is available."}`
+        : `月末の時点の値。今月は ${ANALYSIS_TODAY.getMonth() + 1}月${ANALYSIS_TODAY.getDate()}日時点の途中経過（点線）。前年は同じ月の値（灰色の破線）。${forecastBasis ? `予測は ${formatDate(forecastBasis)} を基準にした製品の算出（橙の破線と範囲）。` : "予測のデータはありません。"}`}
       </p>
       <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className={cn("aspect-auto w-full", height)}>
         <ComposedChart data={shown} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid {...chartStyles.grid} />
-          <XAxis dataKey="label" {...chartStyles.axis} interval="preserveStartEnd" minTickGap={16} />
-          <YAxis {...chartStyles.axis} width={64} tickFormatter={manYen} domain={["auto", "auto"]} />
+          <XAxis dataKey="label" {...chartStyles.axis} interval="preserveStartEnd" minTickGap={16} tickFormatter={__previewLocale === "en" ? (label: string) => label.replace(/(\d+)月$/, "$1") : undefined} />
+          <YAxis {...chartStyles.axis} width={64} tickFormatter={__previewLocale === "en" ? (value: number) => `¥${Math.round(value / 1_000_000)}M` : manYen} domain={["auto", "auto"]} />
           <ChartTooltip
             content={
               <ChartTooltipContent
-                labelFormatter={(_, p) => (p?.[0]?.payload as TrendRow | undefined)?.fullLabel ?? ""}
-                valueFormatter={(v) => fmt(v, yenFormat)}
+                labelFormatter={(_, p) => {
+                  const row = p?.[0]?.payload as TrendRow | undefined
+                  return row ? (__previewLocale === "en" ? trendMonthLabel(row.key, row.inProgress, "en") : row.fullLabel) : ""
+                }}
+                valueFormatter={(v) => fmt(v, moneyFormat)}
               />
             }
           />
@@ -96,20 +119,20 @@ export function MrrTrendChart({ rows, forecastBasis, testId, height = "h-80" }: 
       </ChartContainer>
       <ChartDetails>
         <ChartDataTable
-          caption="月末の MRR の推移"
+          caption={__previewLocale === "en" ? "MRR trends at the end of the month" : "月末の MRR の推移"}
           data={shown.map((r) => ({
-            month: r.fullLabel,
+            month: __previewLocale === "en" ? trendMonthLabel(r.key, r.inProgress, "en") : r.fullLabel,
             actual: r.confirmed ?? (r.inProgress ? r.partial : null),
-            state: r.isFuture ? "予測" : r.inProgress ? "途中経過" : "確定",
+            state: r.isFuture ? (__previewLocale === "en" ? "Forecast" : "予測") : r.inProgress ? (__previewLocale === "en" ? "In progress" : "途中経過") : (__previewLocale === "en" ? "Confirmed" : "確定"),
             previousYear: r.previousYear,
             forecast: r.isFuture ? r.forecast : null,
           }))}
           columns={[
-            { key: "month", label: "月" },
-            { key: "state", label: "状態" },
-            { key: "actual", label: "実績", numeric: true, format: (v) => fmt(v as number, yenFormat) },
-            { key: "previousYear", label: "前年の同じ月", numeric: true, format: (v) => fmt(v as number, yenFormat) },
-            ...(forecastBasis ? [{ key: "forecast" as const, label: "予測", numeric: true, format: (v: unknown) => fmt(v as number, yenFormat) }] : []),
+            { key: "month", label: __previewLocale === "en" ? "Month" : "月" },
+            { key: "state", label: __previewLocale === "en" ? "Status" : "状態" },
+            { key: "actual", label: __previewLocale === "en" ? "Actual" : "実績", numeric: true, format: (v) => fmt(v as number, moneyFormat) },
+            { key: "previousYear", label: __previewLocale === "en" ? "Same month last year" : "前年の同じ月", numeric: true, format: (v) => fmt(v as number, moneyFormat) },
+            ...(forecastBasis ? [{ key: "forecast" as const, label: __previewLocale === "en" ? "Forecast" : "予測", numeric: true, format: (v: unknown) => fmt(v as number, moneyFormat) }] : []),
           ]}
         />
       </ChartDetails>
@@ -125,6 +148,8 @@ export type DiffItem = { key: string; label: string; value: number | null }
  * 値の向きは位置と符号で示し、良否の色（Success、Destructive）は使わない。
  */
 export function DiffBarChart({ items, format, title, testId, height }: { items: DiffItem[]; format: MetricFormat; title: string; testId?: string; height?: number }) {
+  const locale = usePreviewLocale()
+  const localizedFormat = localizedMetricFormat(format, locale)
   const titleId = useId()
   const config = { value: { label: title, color: "var(--chart-1)" } } satisfies ChartConfig
   const data = items.map((i) => ({ ...i, display: i.value }))
@@ -136,10 +161,10 @@ export function DiffBarChart({ items, format, title, testId, height }: { items: 
       <ChartContainer config={config} aria-labelledby={titleId} className="aspect-auto w-full" style={{ height: height ?? 48 * items.length + 40 }}>
         <BarChart data={data} layout="vertical" margin={{ top: 4, right: 16, bottom: 0, left: 0 }}>
           <CartesianGrid horizontal={false} vertical />
-          <XAxis type="number" {...chartStyles.axis} tickFormatter={manYen} domain={["auto", "auto"]} />
+          <XAxis type="number" {...chartStyles.axis} tickFormatter={locale === "en" ? (value: number) => `¥${Math.round(value / 1_000_000)}M` : manYen} domain={["auto", "auto"]} />
           <YAxis type="category" dataKey="label" {...chartStyles.axis} width={104} />
           <ReferenceLine x={0} stroke="var(--border-strong)" />
-          <ChartTooltip cursor={false} content={<ChartTooltipContent hideIndicator valueFormatter={(v) => formatDifference(v, format) ?? "—"} />} />
+          <ChartTooltip cursor={false} content={<ChartTooltipContent hideIndicator valueFormatter={(v) => formatDifference(v, localizedFormat) ?? "—"} />} />
           <Bar dataKey="display" name="value" radius={chartStyles.barRadius} {...chartAnimation}>
             {data.map((d) => (
               <Cell key={d.key} fill={(d.value ?? 0) < 0 ? "var(--chart-3)" : "var(--chart-1)"} />
@@ -186,11 +211,12 @@ export function ComparisonTable({
   /** compact：すべての行を省略表記にする（同じ単位の列で、表記を混在させない）。省略すると行ごとに、現在値と基準値で同じ表記にする */
   notation?: "compact"
 }) {
+  const __previewLocale = usePreviewLocale()
   // 同じ行（同じ列）の値の表記をそろえる。「約102万円」と「173,000円」を並べない。
   const rowFormat = (r: ComparisonRowSpec): MetricFormat => {
-    if (r.format.style === "ratio") return r.format
+    if (r.format.style === "ratio") return localizedMetricFormat(r.format, __previewLocale)
     const big = Math.max(Math.abs(r.current ?? 0), Math.abs(r.baseline ?? 0)) >= (r.format.compactFrom ?? 1_000_000)
-    return { ...r.format, notation: notation === "compact" || big ? "compact" : "standard" }
+    return localizedMetricFormat({ ...r.format, notation: notation === "compact" || big ? "compact" : "standard" }, __previewLocale)
   }
   return (
     <TableScrollArea className="max-w-full" data-testid={testId}>
@@ -198,9 +224,9 @@ export function ComparisonTable({
         <TableCaption className="sr-only">{caption}</TableCaption>
         <TableHeader>
           <TableRow>
-            <TableHead>指標</TableHead>
+            <TableHead>{__previewLocale === "en" ? "Indicator" : "指標"}</TableHead>
             <TableHead align="right">{currentLabel}</TableHead>
-            <TableHead>増減</TableHead>
+            <TableHead>{__previewLocale === "en" ? "Increase/decrease" : "増減"}</TableHead>
             <TableHead align="right">{baselineLabel}</TableHead>
           </TableRow>
         </TableHeader>
@@ -213,7 +239,7 @@ export function ComparisonTable({
               </TableCell>
               <TableCell className="min-w-32">
                 <ComparisonValue
-                  label={<span className="sr-only">増減</span>}
+                  label={<span className="sr-only">{__previewLocale === "en" ? "Increase/decrease" : "増減"}</span>}
                   result={compareValues({
                     current: ready(r.current),
                     baseline: r.baselineUnavailable ? { status: "unavailable" } : ready(r.baseline),
@@ -227,7 +253,7 @@ export function ComparisonTable({
                 />
               </TableCell>
               <TableCell align="right" className="whitespace-nowrap tabular-nums text-muted-foreground">
-                {r.baselineUnavailable ? "取得できません" : fmt(r.baseline, rowFormat(r))}
+                {r.baselineUnavailable ? (__previewLocale === "en" ? "Unavailable" : "取得できません") : fmt(r.baseline, rowFormat(r))}
               </TableCell>
             </TableRow>
           ))}
@@ -269,6 +295,7 @@ export function BreakdownBars({
   max?: number
   testId?: string
 }) {
+  const __previewLocale = usePreviewLocale()
   const top = max ?? Math.max(...items.map((i) => i.value ?? 0), 0)
   return (
     <ul className="flex flex-col gap-1" data-testid={testId}>
@@ -280,7 +307,7 @@ export function BreakdownBars({
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 text-ui font-medium [word-break:auto-phrase]">{item.label}</span>
-              <span className="shrink-0 text-ui tabular-nums">{item.value === null ? <span className="text-muted-foreground">データなし</span> : fmt(item.value, format)}</span>
+              <span className="shrink-0 text-ui tabular-nums">{item.value === null ? <span className="text-muted-foreground">{__previewLocale === "en" ? "No data" : "データなし"}</span> : fmt(item.value, localizedMetricFormat(format, __previewLocale))}</span>
             </span>
             <span aria-hidden="true" className="block h-2 w-full rounded-full bg-muted">
               <span
