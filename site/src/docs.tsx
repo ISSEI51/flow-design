@@ -113,6 +113,7 @@ function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
 }
 
 function Preview({ page, locale, theme }: { page: SitePage; locale: Locale; theme: ThemePreference }) {
+  const isDirect = componentPreviewIds.has(page.docs?.previewId ?? "")
   const [Component, setComponent] = useState<ComponentType<PreviewProps> | null>(null)
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [brand, setBrand] = useState<"neutral" | "blue" | "violet">("neutral")
@@ -128,17 +129,20 @@ function Preview({ page, locale, theme }: { page: SitePage; locale: Locale; them
     let active = true
     setComponent(null)
     setStatus("loading")
-    const useComponent = componentPreviewIds.has(page.docs?.previewId ?? "")
-    const load = useComponent ? componentPreviewModules["./component-preview.tsx"] : previewModules["./managed-preview.tsx"]
+    const load = isDirect ? componentPreviewModules["./component-preview.tsx"] : previewModules["./managed-preview.tsx"]
     if (load) load().then((module) => {
-      if (active) setComponent(() => useComponent ? (module as { ComponentPreview: ComponentType<PreviewProps> }).ComponentPreview : (module as { ManagedPreview: ComponentType<PreviewProps> }).ManagedPreview)
+      if (!active) return
+      const adapter = isDirect ? (module as { ComponentPreview?: ComponentType<PreviewProps> }).ComponentPreview : (module as { ManagedPreview?: ComponentType<PreviewProps> }).ManagedPreview
+      if (!adapter) throw new Error("Preview adapter export unavailable")
+      setComponent(() => adapter)
+      if (isDirect) setStatus("ready")
     }).catch(() => { if (active) setStatus("error") })
     return () => { active = false }
-  }, [page.docs?.previewId])
+  }, [page.docs?.previewId, isDirect])
   if (!page.docs?.previewId) return null
   const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme
   return <section className="docs-section" aria-labelledby="docs-preview"><h2 id="docs-preview">Preview</h2>
-    {Component ? <><div className="docs-preview-controls"><label>{locale === "ja" ? "表示幅" : "Preview width"}<select value={width} onChange={(event) => setWidth(Number(event.target.value))}><option value={960}>Desktop · 960px</option><option value={768}>Tablet · 768px</option><option value={390}>Mobile · 390px</option><option value={320}>Mobile · 320px</option></select></label><label>{locale === "ja" ? "ブランド" : "Brand"}<select value={brand} onChange={(event) => setBrand(event.target.value as typeof brand)}><option value="neutral">Neutral</option><option value="blue">Blue</option><option value="violet">Violet</option></select></label></div><p className="docs-status" role="status">{status === "ready" ? (locale === "ja" ? "プレビューを操作できます。" : "Preview ready.") : status === "error" ? (locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not be loaded.") : (locale === "ja" ? "プレビューを読み込み中です。" : "Loading preview.")}</p><Component id={page.docs.previewId} locale={locale} theme={resolvedTheme} brand={brand} width={width} onStatus={setStatus}/></> : <p>{locale === "ja" ? "操作可能なプレビューは接続後に表示します。" : "The interactive preview will appear after adapter integration."}</p>}
+    {Component ? <><div className="docs-preview-controls">{!isDirect && <label>{locale === "ja" ? "表示幅" : "Preview width"}<select value={width} onChange={(event) => setWidth(Number(event.target.value))}><option value={960}>Desktop · 960px</option><option value={768}>Tablet · 768px</option><option value={390}>Mobile · 390px</option><option value={320}>Mobile · 320px</option></select></label>}<label>{locale === "ja" ? "ブランド" : "Brand"}<select value={brand} onChange={(event) => setBrand(event.target.value as typeof brand)}><option value="neutral">Neutral</option><option value="blue">Blue</option><option value="violet">Violet</option></select></label></div><p className="docs-status" role={status === "error" ? "alert" : "status"}>{status === "ready" ? (locale === "ja" ? "プレビューを操作できます。" : "Preview ready.") : status === "error" ? (locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not be loaded.") : (locale === "ja" ? "プレビューを読み込み中です。" : "Loading preview.")}</p><Component id={page.docs.previewId} locale={locale} theme={resolvedTheme} brand={brand} {...(isDirect ? {} : { width, onStatus: setStatus })}/></> : status === "error" ? <p role="alert">{locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not be loaded."}</p> : <p>{locale === "ja" ? "操作可能なプレビューは接続後に表示します。" : "The interactive preview will appear after adapter integration."}</p>}
   </section>
 }
 
