@@ -663,7 +663,7 @@ export function SettingsScreen({ title }: { title: string }) {
               <FieldGroup>
                 <Field>
                   <FieldLabel>{localizedCopy("会社名", "Company name")}</FieldLabel>
-                  <Input defaultValue={localizedCopy("株式会社フロー", "Flow Co., Ltd.")} />
+                  <Input defaultValue="株式会社フロー" />
                 </Field>
                 <Field>
                   <FieldLabel>{localizedCopy("請求書の差出人のメールアドレス", "Invoice sender email address")}</FieldLabel>

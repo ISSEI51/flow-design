@@ -35,7 +35,7 @@ try {
   assert.equal(english[1].items[4].href, original[1].items[4].href)
   assert.equal(english[1].items[4].childItemsLabel, "Items under Contracts")
 
-  const { shellSource } = await server.ssrLoadModule("/src/pages/app-structure/parts.tsx")
+  const { shellSource, ShellFrame } = await server.ssrLoadModule("/src/pages/app-structure/parts.tsx")
   globalThis.window = { location: { pathname: "/flow-design/preview-frame/" } }
   const cases = [
     ["#/structure-app?page=customers", { id: "structure-app", page: "customers" }],
@@ -52,6 +52,11 @@ try {
     assert.equal(url.searchParams.get("theme"), "dark")
     for (const [key, value] of Object.entries(expected)) assert.equal(url.searchParams.get(key), value)
   }
+  globalThis.document = { documentElement: { classList: { contains: () => false } } }
+  const nested = renderToStaticMarkup(React.createElement(PreviewLocaleProvider, { locale: "en" }, React.createElement(ShellFrame, { src: "#/structure-app?page=customers", title: "Sidebar Shell" })))
+  assert.ok(nested.includes('sandbox="allow-scripts"'))
+  assert.ok(nested.includes("/flow-design/preview-embed/"))
+  delete globalThis.document
   globalThis.window.location.pathname = "/preview/"
   assert.equal(shellSource("#/structure-app?page=customers", "en", "dark"), "#/structure-app?page=customers")
   delete globalThis.window

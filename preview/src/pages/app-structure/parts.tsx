@@ -84,7 +84,7 @@ export function ShellFrame({
         </a>
       </div>
       <div className={cn("min-w-0 overflow-hidden rounded-xl border border-border", device === "mobile" && "w-[390px] max-w-full")}>
-        <iframe title={title} src={frameSrc} className="block w-full" style={{ height: device === "mobile" ? 720 : height }} />
+        <iframe title={title} src={frameSrc} sandbox={frameSrc === src ? undefined : "allow-scripts"} className="block w-full" style={{ height: device === "mobile" ? 720 : height }} />
       </div>
     </div>
   )
