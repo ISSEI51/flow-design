@@ -4,31 +4,3445 @@
     "published": true,
     "path": "",
     "source": "README.md",
-    "ja": { "title": "Flow Design", "description": "画面ではなく、目的からゴールまでをデザインする。", "eyebrow": "FLOW DESIGN", "heading": "画面ではなく、目的からゴールまでをデザインする。", "body": "理解、判断、行動が自然につながるデザインシステム。", "links": [{ "label": "資料を読む", "target": "docs" }, { "label": "Galleryを見る", "target": "gallery" }] },
-    "en": { "title": "Flow Design", "description": "Design the journey, not just the interface.", "eyebrow": "FLOW DESIGN", "heading": "Design the journey, not just the interface.", "body": "A design system for clear understanding, confident decisions, and natural action.", "links": [{ "label": "Read the docs", "target": "docs" }, { "label": "Explore the gallery", "target": "gallery" }] }
+    "ja": {
+      "title": "Flow Design",
+      "description": "画面ではなく、目的からゴールまでをデザインする。",
+      "eyebrow": "FLOW DESIGN",
+      "heading": "画面ではなく、目的からゴールまでをデザインする。",
+      "body": "理解、判断、行動が自然につながるデザインシステム。",
+      "links": [
+        {
+          "label": "資料を読む",
+          "target": "docs"
+        },
+        {
+          "label": "Galleryを見る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Flow Design",
+      "description": "Design the journey, not just the interface.",
+      "eyebrow": "FLOW DESIGN",
+      "heading": "Design the journey, not just the interface.",
+      "body": "A design system for clear understanding, confident decisions, and natural action.",
+      "links": [
+        {
+          "label": "Read the docs",
+          "target": "docs"
+        },
+        {
+          "label": "Explore the gallery",
+          "target": "gallery"
+        }
+      ]
+    }
   },
   {
     "id": "philosophy",
     "published": false,
     "path": "philosophy",
     "source": "README.md",
-    "ja": { "title": "デザイン思想 | Flow Design", "description": "考えなくても理解できる体験のための設計思想。", "eyebrow": "PHILOSOPHY", "heading": "考えなくてもわかる。", "body": "複雑さを設計者が引き受け、理解、判断、行動を自然につなげる。8つの原則をREADMEで公開しています。", "links": [{ "label": "8つの設計原則を読む", "external": "https://github.com/ISSEI51/flow-design#8つの設計原則" }] },
-    "en": { "title": "Philosophy | Flow Design", "description": "The design philosophy behind effortless understanding.", "eyebrow": "PHILOSOPHY", "heading": "Make understanding effortless.", "body": "The designer takes responsibility for complexity so people can understand, decide, and act naturally. The eight principles are documented in the repository.", "links": [{ "label": "Read the design principles", "external": "https://github.com/ISSEI51/flow-design#8つの設計原則" }] }
+    "ja": {
+      "title": "デザイン思想 | Flow Design",
+      "description": "考えなくても理解できる体験のための設計思想。",
+      "eyebrow": "PHILOSOPHY",
+      "heading": "考えなくてもわかる。",
+      "body": "複雑さを設計者が引き受け、理解、判断、行動を自然につなげる。8つの原則をREADMEで公開しています。",
+      "links": [
+        {
+          "label": "8つの設計原則を読む",
+          "external": "https://github.com/ISSEI51/flow-design#8つの設計原則"
+        }
+      ]
+    },
+    "en": {
+      "title": "Philosophy | Flow Design",
+      "description": "The design philosophy behind effortless understanding.",
+      "eyebrow": "PHILOSOPHY",
+      "heading": "Make understanding effortless.",
+      "body": "The designer takes responsibility for complexity so people can understand, decide, and act naturally. The eight principles are documented in the repository.",
+      "links": [
+        {
+          "label": "Read the design principles",
+          "external": "https://github.com/ISSEI51/flow-design#8つの設計原則"
+        }
+      ]
+    }
   },
   {
     "id": "docs",
     "published": false,
     "path": "docs",
     "source": "docs/web/stack.md",
-    "ja": { "title": "Docs | Flow Design", "description": "Flow Designの技術構成と確定済みの設計資料。", "eyebrow": "DOCUMENTATION", "heading": "設計から実装まで。", "body": "Foundation、Components、Patterns、Pages の4層を、既存の資料とソースコードから確認できます。", "links": [{ "label": "技術構成を読む", "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md" }] },
-    "en": { "title": "Docs | Flow Design", "description": "Architecture and established design documents for Flow Design.", "eyebrow": "DOCUMENTATION", "heading": "From design to implementation.", "body": "Explore the four layers—Foundation, Components, Patterns, and Pages—through the existing documents and source code.", "links": [{ "label": "Read the architecture", "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md" }] }
+    "ja": {
+      "title": "Docs | Flow Design",
+      "description": "Flow Designの技術構成と確定済みの設計資料。",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "設計から実装まで。",
+      "body": "Foundation、Components、Patterns、Pages の4層を、既存の資料とソースコードから確認できます。",
+      "links": [
+        {
+          "label": "技術構成を読む",
+          "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        }
+      ]
+    },
+    "en": {
+      "title": "Docs | Flow Design",
+      "description": "Architecture and established design documents for Flow Design.",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "From design to implementation.",
+      "body": "Explore the four layers—Foundation, Components, Patterns, and Pages—through the existing documents and source code.",
+      "links": [
+        {
+          "label": "Read the architecture",
+          "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        }
+      ]
+    }
   },
   {
     "id": "gallery",
     "published": false,
     "path": "gallery",
     "source": "docs/web/pages/overview.md",
-    "ja": { "title": "Gallery | Flow Design", "description": "Flow Businessと確定済みのReference Pages。", "eyebrow": "GALLERY", "heading": "実際の画面から学ぶ。", "body": "20種類のReference Pagesと、それらを接続したFlow Businessを既存のプレビューで確認できます。", "links": [{ "label": "既存のプレビューを開く", "external": "https://github.com/ISSEI51/flow-design/tree/main/preview" }] },
-    "en": { "title": "Gallery | Flow Design", "description": "Flow Business and the established reference pages.", "eyebrow": "GALLERY", "heading": "Learn from working screens.", "body": "The existing preview contains 20 reference pages and Flow Business, which connects them in one application.", "links": [{ "label": "View the preview source", "external": "https://github.com/ISSEI51/flow-design/tree/main/preview" }] }
+    "ja": {
+      "title": "Gallery | Flow Design",
+      "description": "Flow Businessと確定済みのReference Pages。",
+      "eyebrow": "GALLERY",
+      "heading": "実際の画面から学ぶ。",
+      "body": "20種類のReference Pagesと、それらを接続したFlow Businessを既存のプレビューで確認できます。",
+      "links": [
+        {
+          "label": "既存のプレビューを開く",
+          "external": "https://github.com/ISSEI51/flow-design/tree/main/preview"
+        }
+      ]
+    },
+    "en": {
+      "title": "Gallery | Flow Design",
+      "description": "Flow Business and the established reference pages.",
+      "eyebrow": "GALLERY",
+      "heading": "Learn from working screens.",
+      "body": "The existing preview contains 20 reference pages and Flow Business, which connects them in one application.",
+      "links": [
+        {
+          "label": "View the preview source",
+          "external": "https://github.com/ISSEI51/flow-design/tree/main/preview"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-button",
+    "published": false,
+    "path": "docs/components/button",
+    "source": "docs/web/components/button.md",
+    "docs": {
+      "layer": "component",
+      "slug": "button",
+      "previewId": "button"
+    },
+    "ja": {
+      "title": "Button | Flow Design Docs",
+      "description": "処理を実行するための操作。ページの移動にはリンクを使う。",
+      "eyebrow": "COMPONENT",
+      "heading": "Button",
+      "body": "処理を実行するための操作。ページの移動にはリンクを使う。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Button | Flow Design Docs",
+      "description": "Run an action with a clear label and a visible priority; use a link for navigation.",
+      "eyebrow": "COMPONENT",
+      "heading": "Button",
+      "body": "Run an action with a clear label and a visible priority; use a link for navigation.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-field",
+    "published": false,
+    "path": "docs/components/field",
+    "source": "docs/web/components/field.md",
+    "docs": {
+      "layer": "component",
+      "slug": "field",
+      "previewId": "field"
+    },
+    "ja": {
+      "title": "Field | Flow Design Docs",
+      "description": "ラベル、説明、入力欄、エラーを、同じ構造と同じ関連付けで組み合わせる。",
+      "eyebrow": "COMPONENT",
+      "heading": "Field",
+      "body": "ラベル、説明、入力欄、エラーを、同じ構造と同じ関連付けで組み合わせる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Field | Flow Design Docs",
+      "description": "Associate an input with its label, help text, and error.",
+      "eyebrow": "COMPONENT",
+      "heading": "Field",
+      "body": "Associate an input with its label, help text, and error.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-label",
+    "published": false,
+    "path": "docs/components/label",
+    "source": "docs/web/components/label.md",
+    "docs": {
+      "layer": "component",
+      "slug": "label",
+      "previewId": "label"
+    },
+    "ja": {
+      "title": "Label | Flow Design Docs",
+      "description": "入力欄が何の情報かを示す。",
+      "eyebrow": "COMPONENT",
+      "heading": "Label",
+      "body": "入力欄が何の情報かを示す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Label | Flow Design Docs",
+      "description": "Name a control and extend its operable target.",
+      "eyebrow": "COMPONENT",
+      "heading": "Label",
+      "body": "Name a control and extend its operable target.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-input",
+    "published": false,
+    "path": "docs/components/input",
+    "source": "docs/web/components/input.md",
+    "docs": {
+      "layer": "component",
+      "slug": "input",
+      "previewId": "input"
+    },
+    "ja": {
+      "title": "Input | Flow Design Docs",
+      "description": "1 行の文字や数値を入力する。",
+      "eyebrow": "COMPONENT",
+      "heading": "Input",
+      "body": "1 行の文字や数値を入力する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Input | Flow Design Docs",
+      "description": "Enter a short value with a visible label and feedback.",
+      "eyebrow": "COMPONENT",
+      "heading": "Input",
+      "body": "Enter a short value with a visible label and feedback.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-textarea",
+    "published": false,
+    "path": "docs/components/textarea",
+    "source": "docs/web/components/textarea.md",
+    "docs": {
+      "layer": "component",
+      "slug": "textarea",
+      "previewId": "textarea"
+    },
+    "ja": {
+      "title": "Textarea | Flow Design Docs",
+      "description": "複数行の文章を入力する。",
+      "eyebrow": "COMPONENT",
+      "heading": "Textarea",
+      "body": "複数行の文章を入力する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Textarea | Flow Design Docs",
+      "description": "Enter longer text with a clear label and validation.",
+      "eyebrow": "COMPONENT",
+      "heading": "Textarea",
+      "body": "Enter longer text with a clear label and validation.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-select",
+    "published": false,
+    "path": "docs/components/select",
+    "source": "docs/web/components/select.md",
+    "docs": {
+      "layer": "component",
+      "slug": "select",
+      "previewId": "select"
+    },
+    "ja": {
+      "title": "Select | Flow Design Docs",
+      "description": "選択肢から 1 つを選ぶ。Flow Design の単一選択の標準。",
+      "eyebrow": "COMPONENT",
+      "heading": "Select",
+      "body": "選択肢から 1 つを選ぶ。Flow Design の単一選択の標準。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Select | Flow Design Docs",
+      "description": "Choose one value from a short, known set.",
+      "eyebrow": "COMPONENT",
+      "heading": "Select",
+      "body": "Choose one value from a short, known set.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-checkbox",
+    "published": false,
+    "path": "docs/components/checkbox",
+    "source": "docs/web/components/checkbox.md",
+    "docs": {
+      "layer": "component",
+      "slug": "checkbox",
+      "previewId": "checkbox"
+    },
+    "ja": {
+      "title": "Checkbox | Flow Design Docs",
+      "description": "複数の選択、同意、確認事項に使う。保存ボタンで反映するフォームの ON/OFF にも使う。",
+      "eyebrow": "COMPONENT",
+      "heading": "Checkbox",
+      "body": "複数の選択、同意、確認事項に使う。保存ボタンで反映するフォームの ON/OFF にも使う。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Checkbox | Flow Design Docs",
+      "description": "Choose zero or more independent options.",
+      "eyebrow": "COMPONENT",
+      "heading": "Checkbox",
+      "body": "Choose zero or more independent options.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-radio-group",
+    "published": false,
+    "path": "docs/components/radio-group",
+    "source": "docs/web/components/radio-group.md",
+    "docs": {
+      "layer": "component",
+      "slug": "radio-group",
+      "previewId": "radio-group"
+    },
+    "ja": {
+      "title": "Radio Group | Flow Design Docs",
+      "description": "排他的な選択。Flow Design では、単一選択に Select を優先する。",
+      "eyebrow": "COMPONENT",
+      "heading": "Radio Group",
+      "body": "排他的な選択。Flow Design では、単一選択に Select を優先する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Radio Group | Flow Design Docs",
+      "description": "Choose exactly one option from a related set.",
+      "eyebrow": "COMPONENT",
+      "heading": "Radio Group",
+      "body": "Choose exactly one option from a related set.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-switch",
+    "published": false,
+    "path": "docs/components/switch",
+    "source": "docs/web/components/switch.md",
+    "docs": {
+      "layer": "component",
+      "slug": "switch",
+      "previewId": "switch"
+    },
+    "ja": {
+      "title": "Switch | Flow Design Docs",
+      "description": "押した時点で反映する ON/OFF の設定に使う。",
+      "eyebrow": "COMPONENT",
+      "heading": "Switch",
+      "body": "押した時点で反映する ON/OFF の設定に使う。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Switch | Flow Design Docs",
+      "description": "Turn an immediately applied setting on or off.",
+      "eyebrow": "COMPONENT",
+      "heading": "Switch",
+      "body": "Turn an immediately applied setting on or off.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-badge",
+    "published": false,
+    "path": "docs/components/badge",
+    "source": "docs/web/components/badge.md",
+    "docs": {
+      "layer": "component",
+      "slug": "badge",
+      "previewId": "badge"
+    },
+    "ja": {
+      "title": "Badge | Flow Design Docs",
+      "description": "状態や分類を短い文字で示す。",
+      "eyebrow": "COMPONENT",
+      "heading": "Badge",
+      "body": "状態や分類を短い文字で示す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Badge | Flow Design Docs",
+      "description": "Show a compact status or category beside its subject.",
+      "eyebrow": "COMPONENT",
+      "heading": "Badge",
+      "body": "Show a compact status or category beside its subject.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-avatar",
+    "published": false,
+    "path": "docs/components/avatar",
+    "source": "docs/web/components/avatar.md",
+    "docs": {
+      "layer": "component",
+      "slug": "avatar",
+      "previewId": "avatar"
+    },
+    "ja": {
+      "title": "Avatar | Flow Design Docs",
+      "description": "人物や組織を識別する。",
+      "eyebrow": "COMPONENT",
+      "heading": "Avatar",
+      "body": "人物や組織を識別する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Avatar | Flow Design Docs",
+      "description": "Identify a person or organization with an image and a readable fallback.",
+      "eyebrow": "COMPONENT",
+      "heading": "Avatar",
+      "body": "Identify a person or organization with an image and a readable fallback.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-tooltip",
+    "published": false,
+    "path": "docs/components/tooltip",
+    "source": "docs/web/components/tooltip.md",
+    "docs": {
+      "layer": "component",
+      "slug": "tooltip",
+      "previewId": "tooltip"
+    },
+    "ja": {
+      "title": "Tooltip | Flow Design Docs",
+      "description": "アイコンや操作に補足を添える。",
+      "eyebrow": "COMPONENT",
+      "heading": "Tooltip",
+      "body": "アイコンや操作に補足を添える。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Tooltip | Flow Design Docs",
+      "description": "Add concise supporting information to an existing control.",
+      "eyebrow": "COMPONENT",
+      "heading": "Tooltip",
+      "body": "Add concise supporting information to an existing control.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-alert",
+    "published": false,
+    "path": "docs/components/alert",
+    "source": "docs/web/components/alert.md",
+    "docs": {
+      "layer": "component",
+      "slug": "alert",
+      "previewId": "alert"
+    },
+    "ja": {
+      "title": "Alert | Flow Design Docs",
+      "description": "画面の中で、継続して示す必要がある重要な情報、注意、エラーを伝える。",
+      "eyebrow": "COMPONENT",
+      "heading": "Alert",
+      "body": "画面の中で、継続して示す必要がある重要な情報、注意、エラーを伝える。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Alert | Flow Design Docs",
+      "description": "Keep a persistent status or warning visible beside the affected work.",
+      "eyebrow": "COMPONENT",
+      "heading": "Alert",
+      "body": "Keep a persistent status or warning visible beside the affected work.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-toast",
+    "published": false,
+    "path": "docs/components/toast",
+    "source": "docs/web/components/toast.md",
+    "docs": {
+      "layer": "component",
+      "slug": "toast",
+      "previewId": "toast"
+    },
+    "ja": {
+      "title": "Toast | Flow Design Docs",
+      "description": "操作の結果などを一時的に知らせる。",
+      "eyebrow": "COMPONENT",
+      "heading": "Toast",
+      "body": "操作の結果などを一時的に知らせる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Toast | Flow Design Docs",
+      "description": "Report the result of an action without blocking continued work.",
+      "eyebrow": "COMPONENT",
+      "heading": "Toast",
+      "body": "Report the result of an action without blocking continued work.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-skeleton",
+    "published": false,
+    "path": "docs/components/skeleton",
+    "source": "docs/web/components/skeleton.md",
+    "docs": {
+      "layer": "component",
+      "slug": "skeleton",
+      "previewId": "skeleton"
+    },
+    "ja": {
+      "title": "Skeleton | Flow Design Docs",
+      "description": "データの読み込み中に、読み込み後の画面の構造を示す。",
+      "eyebrow": "COMPONENT",
+      "heading": "Skeleton",
+      "body": "データの読み込み中に、読み込み後の画面の構造を示す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Skeleton | Flow Design Docs",
+      "description": "Reserve the shape of content while it loads.",
+      "eyebrow": "COMPONENT",
+      "heading": "Skeleton",
+      "body": "Reserve the shape of content while it loads.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-progress",
+    "published": false,
+    "path": "docs/components/progress",
+    "source": "docs/web/components/progress.md",
+    "docs": {
+      "layer": "component",
+      "slug": "progress",
+      "previewId": "progress"
+    },
+    "ja": {
+      "title": "Progress | Flow Design Docs",
+      "description": "処理の進み具合を伝える。",
+      "eyebrow": "COMPONENT",
+      "heading": "Progress",
+      "body": "処理の進み具合を伝える。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Progress | Flow Design Docs",
+      "description": "Show how much of a measurable task is complete.",
+      "eyebrow": "COMPONENT",
+      "heading": "Progress",
+      "body": "Show how much of a measurable task is complete.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-dialog",
+    "published": false,
+    "path": "docs/components/dialog",
+    "source": "docs/web/components/dialog.md",
+    "docs": {
+      "layer": "component",
+      "slug": "dialog",
+      "previewId": "dialog"
+    },
+    "ja": {
+      "title": "Dialog | Flow Design Docs",
+      "description": "今の画面から移動せずに、短い入力や編集を終えるために使う。",
+      "eyebrow": "COMPONENT",
+      "heading": "Dialog",
+      "body": "今の画面から移動せずに、短い入力や編集を終えるために使う。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Dialog | Flow Design Docs",
+      "description": "Complete a focused task without losing the current context.",
+      "eyebrow": "COMPONENT",
+      "heading": "Dialog",
+      "body": "Complete a focused task without losing the current context.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-alert-dialog",
+    "published": false,
+    "path": "docs/components/alert-dialog",
+    "source": "docs/web/components/alert-dialog.md",
+    "docs": {
+      "layer": "component",
+      "slug": "alert-dialog",
+      "previewId": "alert-dialog"
+    },
+    "ja": {
+      "title": "Alert Dialog | Flow Design Docs",
+      "description": "取り消せない操作や重要な判断を、実行する前に確かめる。",
+      "eyebrow": "COMPONENT",
+      "heading": "Alert Dialog",
+      "body": "取り消せない操作や重要な判断を、実行する前に確かめる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Alert Dialog | Flow Design Docs",
+      "description": "Require an explicit decision before a consequential action.",
+      "eyebrow": "COMPONENT",
+      "heading": "Alert Dialog",
+      "body": "Require an explicit decision before a consequential action.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-popover",
+    "published": false,
+    "path": "docs/components/popover",
+    "source": "docs/web/components/popover.md",
+    "docs": {
+      "layer": "component",
+      "slug": "popover",
+      "previewId": "popover"
+    },
+    "ja": {
+      "title": "Popover | Flow Design Docs",
+      "description": "今の操作に関係する補足の情報や、小さな複合操作を、画面を移らずに表示する。",
+      "eyebrow": "COMPONENT",
+      "heading": "Popover",
+      "body": "今の操作に関係する補足の情報や、小さな複合操作を、画面を移らずに表示する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Popover | Flow Design Docs",
+      "description": "Show a small contextual control or explanation near its trigger.",
+      "eyebrow": "COMPONENT",
+      "heading": "Popover",
+      "body": "Show a small contextual control or explanation near its trigger.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-dropdown-menu",
+    "published": false,
+    "path": "docs/components/dropdown-menu",
+    "source": "docs/web/components/dropdown-menu.md",
+    "docs": {
+      "layer": "component",
+      "slug": "dropdown-menu",
+      "previewId": "dropdown-menu"
+    },
+    "ja": {
+      "title": "Dropdown Menu | Flow Design Docs",
+      "description": "いくつかの操作から、実行する操作を 1 つ選ぶ。",
+      "eyebrow": "COMPONENT",
+      "heading": "Dropdown Menu",
+      "body": "いくつかの操作から、実行する操作を 1 つ選ぶ。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Dropdown Menu | Flow Design Docs",
+      "description": "Group secondary actions behind a labelled trigger.",
+      "eyebrow": "COMPONENT",
+      "heading": "Dropdown Menu",
+      "body": "Group secondary actions behind a labelled trigger.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-sheet",
+    "published": false,
+    "path": "docs/components/sheet",
+    "source": "docs/web/components/sheet.md",
+    "docs": {
+      "layer": "component",
+      "slug": "sheet",
+      "previewId": "sheet"
+    },
+    "ja": {
+      "title": "Sheet | Flow Design Docs",
+      "description": "一覧などの元の画面との関係を保ったまま、詳細の確認や編集を行う。",
+      "eyebrow": "COMPONENT",
+      "heading": "Sheet",
+      "body": "一覧などの元の画面との関係を保ったまま、詳細の確認や編集を行う。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Sheet | Flow Design Docs",
+      "description": "Show supporting detail or a focused task beside the current page.",
+      "eyebrow": "COMPONENT",
+      "heading": "Sheet",
+      "body": "Show supporting detail or a focused task beside the current page.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-drawer",
+    "published": false,
+    "path": "docs/components/drawer",
+    "source": "docs/web/components/drawer.md",
+    "docs": {
+      "layer": "component",
+      "slug": "drawer",
+      "previewId": "drawer"
+    },
+    "ja": {
+      "title": "Drawer | Flow Design Docs",
+      "description": "主にモバイルで、短い補助操作や選択を画面の下から表示する。",
+      "eyebrow": "COMPONENT",
+      "heading": "Drawer",
+      "body": "主にモバイルで、短い補助操作や選択を画面の下から表示する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Drawer | Flow Design Docs",
+      "description": "Provide a mobile task surface that can be opened and dismissed.",
+      "eyebrow": "COMPONENT",
+      "heading": "Drawer",
+      "body": "Provide a mobile task surface that can be opened and dismissed.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-sidebar",
+    "published": false,
+    "path": "docs/components/sidebar",
+    "source": "docs/web/components/sidebar.md",
+    "docs": {
+      "layer": "component",
+      "slug": "sidebar",
+      "previewId": "sidebar"
+    },
+    "ja": {
+      "title": "Sidebar | Flow Design Docs",
+      "description": "業務アプリケーションの主要なナビゲーション。現在位置を示し、目的の機能へ迷わず移動できるようにする。",
+      "eyebrow": "COMPONENT",
+      "heading": "Sidebar",
+      "body": "業務アプリケーションの主要なナビゲーション。現在位置を示し、目的の機能へ迷わず移動できるようにする。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Sidebar | Flow Design Docs",
+      "description": "Navigate a stable application hierarchy.",
+      "eyebrow": "COMPONENT",
+      "heading": "Sidebar",
+      "body": "Navigate a stable application hierarchy.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-tabs",
+    "published": false,
+    "path": "docs/components/tabs",
+    "source": "docs/web/components/tabs.md",
+    "docs": {
+      "layer": "component",
+      "slug": "tabs",
+      "previewId": "tabs"
+    },
+    "ja": {
+      "title": "Tabs | Flow Design Docs",
+      "description": "同じ対象について、種類の異なる情報や表示の領域を切り替える。",
+      "eyebrow": "COMPONENT",
+      "heading": "Tabs",
+      "body": "同じ対象について、種類の異なる情報や表示の領域を切り替える。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Tabs | Flow Design Docs",
+      "description": "Switch between peer views without changing the main task.",
+      "eyebrow": "COMPONENT",
+      "heading": "Tabs",
+      "body": "Switch between peer views without changing the main task.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-breadcrumb",
+    "published": false,
+    "path": "docs/components/breadcrumb",
+    "source": "docs/web/components/breadcrumb.md",
+    "docs": {
+      "layer": "component",
+      "slug": "breadcrumb",
+      "previewId": "breadcrumb"
+    },
+    "ja": {
+      "title": "Breadcrumb | Flow Design Docs",
+      "description": "現在位置と、上位の階層との関係を示す。",
+      "eyebrow": "COMPONENT",
+      "heading": "Breadcrumb",
+      "body": "現在位置と、上位の階層との関係を示す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Breadcrumb | Flow Design Docs",
+      "description": "Show location in a hierarchy and support movement to its parents.",
+      "eyebrow": "COMPONENT",
+      "heading": "Breadcrumb",
+      "body": "Show location in a hierarchy and support movement to its parents.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-card",
+    "published": false,
+    "path": "docs/components/card",
+    "source": "docs/web/components/card.md",
+    "docs": {
+      "layer": "component",
+      "slug": "card",
+      "previewId": "card"
+    },
+    "ja": {
+      "title": "Card | Flow Design Docs",
+      "description": "独立した意味を持つ情報をまとめる。",
+      "eyebrow": "COMPONENT",
+      "heading": "Card",
+      "body": "独立した意味を持つ情報をまとめる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Card | Flow Design Docs",
+      "description": "Group related content when the boundary helps people scan it.",
+      "eyebrow": "COMPONENT",
+      "heading": "Card",
+      "body": "Group related content when the boundary helps people scan it.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-accordion",
+    "published": false,
+    "path": "docs/components/accordion",
+    "source": "docs/web/components/accordion.md",
+    "docs": {
+      "layer": "component",
+      "slug": "accordion",
+      "previewId": "accordion"
+    },
+    "ja": {
+      "title": "Accordion | Flow Design Docs",
+      "description": "補足の情報や、使う頻度の低い情報を、必要なときに開く。",
+      "eyebrow": "COMPONENT",
+      "heading": "Accordion",
+      "body": "補足の情報や、使う頻度の低い情報を、必要なときに開く。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Accordion | Flow Design Docs",
+      "description": "Reveal related sections one at a time without hiding essential information.",
+      "eyebrow": "COMPONENT",
+      "heading": "Accordion",
+      "body": "Reveal related sections one at a time without hiding essential information.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-separator",
+    "published": false,
+    "path": "docs/components/separator",
+    "source": "docs/web/components/separator.md",
+    "docs": {
+      "layer": "component",
+      "slug": "separator",
+      "previewId": "separator"
+    },
+    "ja": {
+      "title": "Separator | Flow Design Docs",
+      "description": "論理的に異なる情報や、操作のグループを区切る。",
+      "eyebrow": "COMPONENT",
+      "heading": "Separator",
+      "body": "論理的に異なる情報や、操作のグループを区切る。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Separator | Flow Design Docs",
+      "description": "Separate groups only when spacing alone does not explain the structure.",
+      "eyebrow": "COMPONENT",
+      "heading": "Separator",
+      "body": "Separate groups only when spacing alone does not explain the structure.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-combobox",
+    "published": false,
+    "path": "docs/components/combobox",
+    "source": "docs/web/components/combobox.md",
+    "docs": {
+      "layer": "component",
+      "slug": "combobox",
+      "previewId": "combobox"
+    },
+    "ja": {
+      "title": "Combobox | Flow Design Docs",
+      "description": "検索して、多くの選択肢から 1 つを選ぶ。",
+      "eyebrow": "COMPONENT",
+      "heading": "Combobox",
+      "body": "検索して、多くの選択肢から 1 つを選ぶ。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Combobox | Flow Design Docs",
+      "description": "Choose one item from a larger searchable set.",
+      "eyebrow": "COMPONENT",
+      "heading": "Combobox",
+      "body": "Choose one item from a larger searchable set.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-multi-select",
+    "published": false,
+    "path": "docs/components/multi-select",
+    "source": "docs/web/components/multi-select.md",
+    "docs": {
+      "layer": "component",
+      "slug": "multi-select",
+      "previewId": "multi-select"
+    },
+    "ja": {
+      "title": "Multi Select | Flow Design Docs",
+      "description": "多くの選択肢から、検索して複数を選ぶ。",
+      "eyebrow": "COMPONENT",
+      "heading": "Multi Select",
+      "body": "多くの選択肢から、検索して複数を選ぶ。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Multi Select | Flow Design Docs",
+      "description": "Select several values from a searchable set.",
+      "eyebrow": "COMPONENT",
+      "heading": "Multi Select",
+      "body": "Select several values from a searchable set.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-command",
+    "published": false,
+    "path": "docs/components/command",
+    "source": "docs/web/components/command.md",
+    "docs": {
+      "layer": "component",
+      "slug": "command",
+      "previewId": "command"
+    },
+    "ja": {
+      "title": "Command | Flow Design Docs",
+      "description": "アプリケーションの機能、ページ、情報へ素早く移動する。",
+      "eyebrow": "COMPONENT",
+      "heading": "Command",
+      "body": "アプリケーションの機能、ページ、情報へ素早く移動する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Command | Flow Design Docs",
+      "description": "Find and execute actions with keyboard navigation.",
+      "eyebrow": "COMPONENT",
+      "heading": "Command",
+      "body": "Find and execute actions with keyboard navigation.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-calendar",
+    "published": false,
+    "path": "docs/components/calendar",
+    "source": "docs/web/components/calendar.md",
+    "docs": {
+      "layer": "component",
+      "slug": "calendar",
+      "previewId": "calendar"
+    },
+    "ja": {
+      "title": "Calendar | Flow Design Docs",
+      "description": "日付を見て選ぶ。単一の日付、複数の日付、期間を選べる。",
+      "eyebrow": "COMPONENT",
+      "heading": "Calendar",
+      "body": "日付を見て選ぶ。単一の日付、複数の日付、期間を選べる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Calendar | Flow Design Docs",
+      "description": "Choose a date from a calendar while preserving keyboard access.",
+      "eyebrow": "COMPONENT",
+      "heading": "Calendar",
+      "body": "Choose a date from a calendar while preserving keyboard access.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-date-picker",
+    "published": false,
+    "path": "docs/components/date-picker",
+    "source": "docs/web/components/date-picker.md",
+    "docs": {
+      "layer": "component",
+      "slug": "date-picker",
+      "previewId": "date-picker"
+    },
+    "ja": {
+      "title": "Date Picker | Flow Design Docs",
+      "description": "日付と期間を入力する。直接入力しても、Calendar から選んでもよい。",
+      "eyebrow": "COMPONENT",
+      "heading": "Date Picker",
+      "body": "日付と期間を入力する。直接入力しても、Calendar から選んでもよい。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Date Picker | Flow Design Docs",
+      "description": "Choose a date or range with a field and calendar that agree.",
+      "eyebrow": "COMPONENT",
+      "heading": "Date Picker",
+      "body": "Choose a date or range with a field and calendar that agree.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-file-upload",
+    "published": false,
+    "path": "docs/components/file-upload",
+    "source": "docs/web/components/file-upload.md",
+    "docs": {
+      "layer": "component",
+      "slug": "file-upload",
+      "previewId": "file-upload"
+    },
+    "ja": {
+      "title": "File Upload | Flow Design Docs",
+      "description": "ファイルを選び、送信と処理の状況を確かめる。",
+      "eyebrow": "COMPONENT",
+      "heading": "File Upload",
+      "body": "ファイルを選び、送信と処理の状況を確かめる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "File Upload | Flow Design Docs",
+      "description": "Select files and show validation and upload progress.",
+      "eyebrow": "COMPONENT",
+      "heading": "File Upload",
+      "body": "Select files and show validation and upload progress.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-empty",
+    "published": false,
+    "path": "docs/components/empty",
+    "source": "docs/web/components/empty.md",
+    "docs": {
+      "layer": "component",
+      "slug": "empty",
+      "previewId": "empty"
+    },
+    "ja": {
+      "title": "Empty | Flow Design Docs",
+      "description": "データがない理由と、次に行う操作を示す。",
+      "eyebrow": "COMPONENT",
+      "heading": "Empty",
+      "body": "データがない理由と、次に行う操作を示す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Empty | Flow Design Docs",
+      "description": "Explain why no content is shown and provide the next useful action.",
+      "eyebrow": "COMPONENT",
+      "heading": "Empty",
+      "body": "Explain why no content is shown and provide the next useful action.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-table",
+    "published": false,
+    "path": "docs/components/table",
+    "source": "docs/web/components/table.md",
+    "docs": {
+      "layer": "component",
+      "slug": "table",
+      "previewId": "table"
+    },
+    "ja": {
+      "title": "Table | Flow Design Docs",
+      "description": "構造化された情報を、行と列で読みやすく表示する。並べ替えや選択などの操作が必要な一覧は、Table を元にした Data Table を使う。",
+      "eyebrow": "COMPONENT",
+      "heading": "Table",
+      "body": "構造化された情報を、行と列で読みやすく表示する。並べ替えや選択などの操作が必要な一覧は、Table を元にした Data Table を使う。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Table | Flow Design Docs",
+      "description": "Present rows and columns for direct comparison.",
+      "eyebrow": "COMPONENT",
+      "heading": "Table",
+      "body": "Present rows and columns for direct comparison.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-data-table",
+    "published": false,
+    "path": "docs/components/data-table",
+    "source": "docs/web/components/data-table.md",
+    "docs": {
+      "layer": "component",
+      "slug": "data-table",
+      "previewId": "data-table"
+    },
+    "ja": {
+      "title": "Data Table | Flow Design Docs",
+      "description": "多くのデータから必要な行を見つけ、判断し、次の操作へ移るための一覧。TanStack Table と、Table、Checkbox、Input、Select、Pagination を組み合わせる。",
+      "eyebrow": "COMPONENT",
+      "heading": "Data Table",
+      "body": "多くのデータから必要な行を見つけ、判断し、次の操作へ移るための一覧。TanStack Table と、Table、Checkbox、Input、Select、Pagination を組み合わせる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Data Table | Flow Design Docs",
+      "description": "Browse, compare, filter, and operate on structured records.",
+      "eyebrow": "COMPONENT",
+      "heading": "Data Table",
+      "body": "Browse, compare, filter, and operate on structured records.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-pagination",
+    "published": false,
+    "path": "docs/components/pagination",
+    "source": "docs/web/components/pagination.md",
+    "docs": {
+      "layer": "component",
+      "slug": "pagination",
+      "previewId": "pagination"
+    },
+    "ja": {
+      "title": "Pagination | Flow Design Docs",
+      "description": "多くのデータを決まった件数ずつ表示し、現在の位置と全体の量を確かめながら移動する。",
+      "eyebrow": "COMPONENT",
+      "heading": "Pagination",
+      "body": "多くのデータを決まった件数ずつ表示し、現在の位置と全体の量を確かめながら移動する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Pagination | Flow Design Docs",
+      "description": "Move through a known sequence of result pages.",
+      "eyebrow": "COMPONENT",
+      "heading": "Pagination",
+      "body": "Move through a known sequence of result pages.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-component-chart",
+    "published": false,
+    "path": "docs/components/chart",
+    "source": "docs/web/components/chart.md",
+    "docs": {
+      "layer": "component",
+      "slug": "chart",
+      "previewId": "chart"
+    },
+    "ja": {
+      "title": "Chart | Flow Design Docs",
+      "description": "数値の推移、比較、構成比、関係を、誤解を生まない形で示す。Recharts と、shadcn/ui の Chart と同じ仕組みの共通部品を組み合わせる。",
+      "eyebrow": "COMPONENT",
+      "heading": "Chart",
+      "body": "数値の推移、比較、構成比、関係を、誤解を生まない形で示す。Recharts と、shadcn/ui の Chart と同じ仕組みの共通部品を組み合わせる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Chart | Flow Design Docs",
+      "description": "Compare values with a scale, units, and labels that preserve the data's meaning.",
+      "eyebrow": "COMPONENT",
+      "heading": "Chart",
+      "body": "Compare values with a scale, units, and labels that preserve the data's meaning.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-app-shell",
+    "published": false,
+    "path": "docs/patterns/app-shell",
+    "source": "docs/web/patterns/app-shell.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "app-shell",
+      "previewId": "app-shell"
+    },
+    "ja": {
+      "title": "App Shell | Flow Design Docs",
+      "description": "製品の画面全体の骨組み。ナビゲーション、メインの内容、スクロールの領域の関係を決める。",
+      "eyebrow": "PATTERN",
+      "heading": "App Shell",
+      "body": "製品の画面全体の骨組み。ナビゲーション、メインの内容、スクロールの領域の関係を決める。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "App Shell | Flow Design Docs",
+      "description": "Connect navigation, content, and responsive layout in an application frame.",
+      "eyebrow": "PATTERN",
+      "heading": "App Shell",
+      "body": "Connect navigation, content, and responsive layout in an application frame.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-navigation",
+    "published": false,
+    "path": "docs/patterns/navigation",
+    "source": "docs/web/patterns/navigation.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "navigation",
+      "previewId": "navigation"
+    },
+    "ja": {
+      "title": "Navigation | Flow Design Docs",
+      "description": "主要な機能への移動。項目を業務の流れの順に並べ、階層は 2 つまでにし、現在地を明確に示す。",
+      "eyebrow": "PATTERN",
+      "heading": "Navigation",
+      "body": "主要な機能への移動。項目を業務の流れの順に並べ、階層は 2 つまでにし、現在地を明確に示す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Navigation | Flow Design Docs",
+      "description": "Show current location and move between application destinations.",
+      "eyebrow": "PATTERN",
+      "heading": "Navigation",
+      "body": "Show current location and move between application destinations.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-page-header",
+    "published": false,
+    "path": "docs/patterns/page-header",
+    "source": "docs/web/patterns/page-header.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "page-header",
+      "previewId": "page-header"
+    },
+    "ja": {
+      "title": "Page Header | Flow Design Docs",
+      "description": "ページの目的（タイトル）と、ページ全体に対する操作をまとめる。",
+      "eyebrow": "PATTERN",
+      "heading": "Page Header",
+      "body": "ページの目的（タイトル）と、ページ全体に対する操作をまとめる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Page Header | Flow Design Docs",
+      "description": "State the page purpose and put the primary action where it can be found.",
+      "eyebrow": "PATTERN",
+      "heading": "Page Header",
+      "body": "State the page purpose and put the primary action where it can be found.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-page-layout",
+    "published": false,
+    "path": "docs/patterns/page-layout",
+    "source": "docs/web/patterns/page-layout.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "page-layout",
+      "previewId": "page-layout"
+    },
+    "ja": {
+      "title": "Page Layout | Flow Design Docs",
+      "description": "ページの内容の最大幅、配置、余白、列の構成、スクロールを決める。",
+      "eyebrow": "PATTERN",
+      "heading": "Page Layout",
+      "body": "ページの内容の最大幅、配置、余白、列の構成、スクロールを決める。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Page Layout | Flow Design Docs",
+      "description": "Set the content width and structure for a complete page.",
+      "eyebrow": "PATTERN",
+      "heading": "Page Layout",
+      "body": "Set the content width and structure for a complete page.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-section-layout",
+    "published": false,
+    "path": "docs/patterns/section-layout",
+    "source": "docs/web/patterns/section-layout.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "section-layout",
+      "previewId": "section-layout"
+    },
+    "ja": {
+      "title": "Section Layout | Flow Design Docs",
+      "description": "ページの中の情報のまとまり（セクション）を、見出し、間隔、区切り方で表す。",
+      "eyebrow": "PATTERN",
+      "heading": "Section Layout",
+      "body": "ページの中の情報のまとまり（セクション）を、見出し、間隔、区切り方で表す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Section Layout | Flow Design Docs",
+      "description": "Separate related sections with consistent hierarchy and spacing.",
+      "eyebrow": "PATTERN",
+      "heading": "Section Layout",
+      "body": "Separate related sections with consistent hierarchy and spacing.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-search-and-filter",
+    "published": false,
+    "path": "docs/patterns/search-and-filter",
+    "source": "docs/web/patterns/search-and-filter.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "search-and-filter",
+      "previewId": "search-filter"
+    },
+    "ja": {
+      "title": "Search & Filter | Flow Design Docs",
+      "description": "目的の情報を見つけるための検索、フィルター、ソート、ページ送り。",
+      "eyebrow": "PATTERN",
+      "heading": "Search & Filter",
+      "body": "目的の情報を見つけるための検索、フィルター、ソート、ページ送り。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Search & Filter | Flow Design Docs",
+      "description": "Help people find records while keeping active conditions clear.",
+      "eyebrow": "PATTERN",
+      "heading": "Search & Filter",
+      "body": "Help people find records while keeping active conditions clear.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-list-and-detail",
+    "published": false,
+    "path": "docs/patterns/list-and-detail",
+    "source": "docs/web/patterns/list-and-detail.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "list-and-detail",
+      "previewId": "list-detail"
+    },
+    "ja": {
+      "title": "List & Detail | Flow Design Docs",
+      "description": "一覧から詳細を確かめ、必要な操作へ進み、一覧に戻る。",
+      "eyebrow": "PATTERN",
+      "heading": "List & Detail",
+      "body": "一覧から詳細を確かめ、必要な操作へ進み、一覧に戻る。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "List & Detail | Flow Design Docs",
+      "description": "Move between a collection and one record without losing context.",
+      "eyebrow": "PATTERN",
+      "heading": "List & Detail",
+      "body": "Move between a collection and one record without losing context.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-bulk-actions",
+    "published": false,
+    "path": "docs/patterns/bulk-actions",
+    "source": "docs/web/patterns/bulk-actions.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "bulk-actions",
+      "previewId": "bulk-actions"
+    },
+    "ja": {
+      "title": "Bulk Actions | Flow Design Docs",
+      "description": "選んだ複数の行に、まとめて操作する。",
+      "eyebrow": "PATTERN",
+      "heading": "Bulk Actions",
+      "body": "選んだ複数の行に、まとめて操作する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Bulk Actions | Flow Design Docs",
+      "description": "Select an explicit scope and apply an action to the intended records.",
+      "eyebrow": "PATTERN",
+      "heading": "Bulk Actions",
+      "body": "Select an explicit scope and apply an action to the intended records.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-view-switching",
+    "published": false,
+    "path": "docs/patterns/view-switching",
+    "source": "docs/web/patterns/view-switching.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "view-switching",
+      "previewId": "view-switching"
+    },
+    "ja": {
+      "title": "View Switching | Flow Design Docs",
+      "description": "同じデータを、作業の目的に合う表示形式で見る。",
+      "eyebrow": "PATTERN",
+      "heading": "View Switching",
+      "body": "同じデータを、作業の目的に合う表示形式で見る。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "View Switching | Flow Design Docs",
+      "description": "Change the representation of the same data while retaining context.",
+      "eyebrow": "PATTERN",
+      "heading": "View Switching",
+      "body": "Change the representation of the same data while retaining context.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-data-states",
+    "published": false,
+    "path": "docs/patterns/data-states",
+    "source": "docs/web/patterns/data-states.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "data-states",
+      "previewId": "data-states"
+    },
+    "ja": {
+      "title": "Data States | Flow Design Docs",
+      "description": "データの読み込み、再取得、未登録、検索結果 0件、取得失敗、部分的な失敗を区別して伝える。",
+      "eyebrow": "PATTERN",
+      "heading": "Data States",
+      "body": "データの読み込み、再取得、未登録、検索結果 0件、取得失敗、部分的な失敗を区別して伝える。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Data States | Flow Design Docs",
+      "description": "Explain loading, empty, failed, and unavailable data states.",
+      "eyebrow": "PATTERN",
+      "heading": "Data States",
+      "body": "Explain loading, empty, failed, and unavailable data states.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-form-layout",
+    "published": false,
+    "path": "docs/patterns/form-layout",
+    "source": "docs/web/patterns/form-layout.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "form-layout",
+      "previewId": "form-layout"
+    },
+    "ja": {
+      "title": "Form Layout | Flow Design Docs",
+      "description": "フォームの項目の並び、まとまり、間隔、操作ボタンの位置を決める。",
+      "eyebrow": "PATTERN",
+      "heading": "Form Layout",
+      "body": "フォームの項目の並び、まとまり、間隔、操作ボタンの位置を決める。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Form Layout | Flow Design Docs",
+      "description": "Group inputs into a form that is easy to scan and complete.",
+      "eyebrow": "PATTERN",
+      "heading": "Form Layout",
+      "body": "Group inputs into a form that is easy to scan and complete.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-create-and-edit",
+    "published": false,
+    "path": "docs/patterns/create-and-edit",
+    "source": "docs/web/patterns/create-and-edit.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "create-and-edit",
+      "previewId": "create-edit"
+    },
+    "ja": {
+      "title": "Create & Edit | Flow Design Docs",
+      "description": "データを登録し、編集し、保存する。保存ボタンを押せる条件と、保存の結果を正確に伝える。",
+      "eyebrow": "PATTERN",
+      "heading": "Create & Edit",
+      "body": "データを登録し、編集し、保存する。保存ボタンを押せる条件と、保存の結果を正確に伝える。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Create & Edit | Flow Design Docs",
+      "description": "Handle new and existing records with explicit save and failure states.",
+      "eyebrow": "PATTERN",
+      "heading": "Create & Edit",
+      "body": "Handle new and existing records with explicit save and failure states.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-unsaved-changes",
+    "published": false,
+    "path": "docs/patterns/unsaved-changes",
+    "source": "docs/web/patterns/unsaved-changes.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "unsaved-changes",
+      "previewId": "unsaved-changes"
+    },
+    "ja": {
+      "title": "Unsaved Changes | Flow Design Docs",
+      "description": "未保存の変更がある間の、ページの移動、Overlay を閉じる操作、再読み込みを確かめる。",
+      "eyebrow": "PATTERN",
+      "heading": "Unsaved Changes",
+      "body": "未保存の変更がある間の、ページの移動、Overlay を閉じる操作、再読み込みを確かめる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Unsaved Changes | Flow Design Docs",
+      "description": "Protect unsaved work when navigation or scope changes.",
+      "eyebrow": "PATTERN",
+      "heading": "Unsaved Changes",
+      "body": "Protect unsaved work when navigation or scope changes.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-confirmation",
+    "published": false,
+    "path": "docs/patterns/confirmation",
+    "source": "docs/web/patterns/confirmation.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "confirmation",
+      "previewId": "confirmation"
+    },
+    "ja": {
+      "title": "Confirmation | Flow Design Docs",
+      "description": "操作の前に確かめるか、実行した後に取り消せるようにするかを決める。",
+      "eyebrow": "PATTERN",
+      "heading": "Confirmation",
+      "body": "操作の前に確かめるか、実行した後に取り消せるようにするかを決める。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Confirmation | Flow Design Docs",
+      "description": "Make the target and consequence of a significant action explicit.",
+      "eyebrow": "PATTERN",
+      "heading": "Confirmation",
+      "body": "Make the target and consequence of a significant action explicit.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-multi-step-workflow",
+    "published": false,
+    "path": "docs/patterns/multi-step-workflow",
+    "source": "docs/web/patterns/multi-step-workflow.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "multi-step-workflow",
+      "previewId": "multi-step"
+    },
+    "ja": {
+      "title": "Multi-step Workflow | Flow Design Docs",
+      "description": "異なる判断や処理を順に行う作業を、複数のステップに分ける。",
+      "eyebrow": "PATTERN",
+      "heading": "Multi-step Workflow",
+      "body": "異なる判断や処理を順に行う作業を、複数のステップに分ける。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Multi-step Workflow | Flow Design Docs",
+      "description": "Divide a longer task into steps with a clear current position.",
+      "eyebrow": "PATTERN",
+      "heading": "Multi-step Workflow",
+      "body": "Divide a longer task into steps with a clear current position.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-import-and-export",
+    "published": false,
+    "path": "docs/patterns/import-and-export",
+    "source": "docs/web/patterns/import-and-export.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "import-and-export",
+      "previewId": "import-export"
+    },
+    "ja": {
+      "title": "Import & Export | Flow Design Docs",
+      "description": "ファイルからデータを取り込み、データをファイルに書き出す。",
+      "eyebrow": "PATTERN",
+      "heading": "Import & Export",
+      "body": "ファイルからデータを取り込み、データをファイルに書き出す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Import & Export | Flow Design Docs",
+      "description": "Map, review, and transfer data with explicit results and errors.",
+      "eyebrow": "PATTERN",
+      "heading": "Import & Export",
+      "body": "Map, review, and transfer data with explicit results and errors.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-metric-overview",
+    "published": false,
+    "path": "docs/patterns/metric-overview",
+    "source": "docs/web/patterns/metric-overview.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "metric-overview",
+      "previewId": "metric-overview"
+    },
+    "ja": {
+      "title": "Metric Overview | Flow Design Docs",
+      "description": "現在の状況を、判断に必要な指標の名前と値から伝える。",
+      "eyebrow": "PATTERN",
+      "heading": "Metric Overview",
+      "body": "現在の状況を、判断に必要な指標の名前と値から伝える。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Metric Overview | Flow Design Docs",
+      "description": "Present a small set of meaningful measures with units and context.",
+      "eyebrow": "PATTERN",
+      "heading": "Metric Overview",
+      "body": "Present a small set of meaningful measures with units and context.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-dashboard-layout",
+    "published": false,
+    "path": "docs/patterns/dashboard-layout",
+    "source": "docs/web/patterns/dashboard-layout.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "dashboard-layout",
+      "previewId": "dashboard-layout"
+    },
+    "ja": {
+      "title": "Dashboard Layout | Flow Design Docs",
+      "description": "分析の画面を、利用者が考える順に並べる。",
+      "eyebrow": "PATTERN",
+      "heading": "Dashboard Layout",
+      "body": "分析の画面を、利用者が考える順に並べる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Dashboard Layout | Flow Design Docs",
+      "description": "Arrange measures and analysis around the decisions they support.",
+      "eyebrow": "PATTERN",
+      "heading": "Dashboard Layout",
+      "body": "Arrange measures and analysis around the decisions they support.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-analysis-filters",
+    "published": false,
+    "path": "docs/patterns/analysis-filters",
+    "source": "docs/web/patterns/analysis-filters.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "analysis-filters",
+      "previewId": "analysis-filters"
+    },
+    "ja": {
+      "title": "Analysis Filters | Flow Design Docs",
+      "description": "分析の対象と期間を決め、全体条件と個別条件の適用範囲を明確にする。",
+      "eyebrow": "PATTERN",
+      "heading": "Analysis Filters",
+      "body": "分析の対象と期間を決め、全体条件と個別条件の適用範囲を明確にする。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Analysis Filters | Flow Design Docs",
+      "description": "Control analysis dimensions and periods without hiding their scope.",
+      "eyebrow": "PATTERN",
+      "heading": "Analysis Filters",
+      "body": "Control analysis dimensions and periods without hiding their scope.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-period-comparison",
+    "published": false,
+    "path": "docs/patterns/period-comparison",
+    "source": "docs/web/patterns/period-comparison.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "period-comparison",
+      "previewId": "period-comparison"
+    },
+    "ja": {
+      "title": "Period Comparison | Flow Design Docs",
+      "description": "何が変化したかを、公平な期間どうしで比べて示す。",
+      "eyebrow": "PATTERN",
+      "heading": "Period Comparison",
+      "body": "何が変化したかを、公平な期間どうしで比べて示す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Period Comparison | Flow Design Docs",
+      "description": "Compare aligned time periods and explain unavailable comparisons.",
+      "eyebrow": "PATTERN",
+      "heading": "Period Comparison",
+      "body": "Compare aligned time periods and explain unavailable comparisons.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-drill-down",
+    "published": false,
+    "path": "docs/patterns/drill-down",
+    "source": "docs/web/patterns/drill-down.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "drill-down",
+      "previewId": "drill-down"
+    },
+    "ja": {
+      "title": "Drill-down | Flow Design Docs",
+      "description": "利用者の疑問に沿って、全体から内訳、明細、個別の詳細へ進み、元の分析に戻る。",
+      "eyebrow": "PATTERN",
+      "heading": "Drill-down",
+      "body": "利用者の疑問に沿って、全体から内訳、明細、個別の詳細へ進み、元の分析に戻る。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Drill-down | Flow Design Docs",
+      "description": "Move from a summary to supporting detail while retaining the question.",
+      "eyebrow": "PATTERN",
+      "heading": "Drill-down",
+      "body": "Move from a summary to supporting detail while retaining the question.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-authentication",
+    "published": false,
+    "path": "docs/patterns/authentication",
+    "source": "docs/web/patterns/authentication.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "authentication",
+      "previewId": "authentication"
+    },
+    "ja": {
+      "title": "Authentication | Flow Design Docs",
+      "description": "ログイン、多要素認証、新規登録、メールの確認、パスワードの再設定、セッション切れの再認証、ログアウトとアカウントの切り替えを、必要最低限の手順で安全に行う。",
+      "eyebrow": "PATTERN",
+      "heading": "Authentication",
+      "body": "ログイン、多要素認証、新規登録、メールの確認、パスワードの再設定、セッション切れの再認証、ログアウトとアカウントの切り替えを、必要最低限の手順で安全に行う。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Authentication | Flow Design Docs",
+      "description": "Guide sign in, recovery, and verification with clear feedback.",
+      "eyebrow": "PATTERN",
+      "heading": "Authentication",
+      "body": "Guide sign in, recovery, and verification with clear feedback.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-settings",
+    "published": false,
+    "path": "docs/patterns/settings",
+    "source": "docs/web/patterns/settings.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "settings",
+      "previewId": "settings"
+    },
+    "ja": {
+      "title": "Settings | Flow Design Docs",
+      "description": "利用者が、設定が適用される範囲（自分か、組織か、この端末か）と保存された結果を確かめながら、設定を変えられるようにする。",
+      "eyebrow": "PATTERN",
+      "heading": "Settings",
+      "body": "利用者が、設定が適用される範囲（自分か、組織か、この端末か）と保存された結果を確かめながら、設定を変えられるようにする。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Settings | Flow Design Docs",
+      "description": "Group configuration by scope and make save behavior explicit.",
+      "eyebrow": "PATTERN",
+      "heading": "Settings",
+      "body": "Group configuration by scope and make save behavior explicit.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-onboarding",
+    "published": false,
+    "path": "docs/patterns/onboarding",
+    "source": "docs/web/patterns/onboarding.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "onboarding",
+      "previewId": "onboarding"
+    },
+    "ja": {
+      "title": "Onboarding | Flow Design Docs",
+      "description": "利用者が最初の価値を体験するまでの時間を短くする。機能の説明より、実際の利用を優先し、必要な知識は使うときに示す。",
+      "eyebrow": "PATTERN",
+      "heading": "Onboarding",
+      "body": "利用者が最初の価値を体験するまでの時間を短くする。機能の説明より、実際の利用を優先し、必要な知識は使うときに示す。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Onboarding | Flow Design Docs",
+      "description": "Help a new user complete the first useful task.",
+      "eyebrow": "PATTERN",
+      "heading": "Onboarding",
+      "body": "Help a new user complete the first useful task.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-permission-states",
+    "published": false,
+    "path": "docs/patterns/permission-states",
+    "source": "docs/web/patterns/permission-states.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "permission-states",
+      "previewId": "permission-states"
+    },
+    "ja": {
+      "title": "Permission States | Flow Design Docs",
+      "description": "権限や契約プランによって利用できない機能を、業務との関係と情報公開の安全性に応じて扱う。表示しない、無効にして理由を示す、閲覧だけにする、のいずれかを選び、すべてを機械的に非表示や無効にしない。",
+      "eyebrow": "PATTERN",
+      "heading": "Permission States",
+      "body": "権限や契約プランによって利用できない機能を、業務との関係と情報公開の安全性に応じて扱う。表示しない、無効にして理由を示す、閲覧だけにする、のいずれかを選び、すべてを機械的に非表示や無効にしない。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Permission States | Flow Design Docs",
+      "description": "Show access limitations without exposing protected content.",
+      "eyebrow": "PATTERN",
+      "heading": "Permission States",
+      "body": "Show access limitations without exposing protected content.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-system-states",
+    "published": false,
+    "path": "docs/patterns/system-states",
+    "source": "docs/web/patterns/system-states.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "system-states",
+      "previewId": "system-states"
+    },
+    "ja": {
+      "title": "System States | Flow Design Docs",
+      "description": "サービスとの接続、サービスの稼働、データ、保存、長時間の処理の状態を区別して伝える。影響の範囲に合う場所に示し、影響を受けていない機能は使えるままにする。",
+      "eyebrow": "PATTERN",
+      "heading": "System States",
+      "body": "サービスとの接続、サービスの稼働、データ、保存、長時間の処理の状態を区別して伝える。影響の範囲に合う場所に示し、影響を受けていない機能は使えるままにする。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "System States | Flow Design Docs",
+      "description": "Explain service, connectivity, and long running job states.",
+      "eyebrow": "PATTERN",
+      "heading": "System States",
+      "body": "Explain service, connectivity, and long running job states.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-pattern-notifications",
+    "published": false,
+    "path": "docs/patterns/notifications",
+    "source": "docs/web/patterns/notifications.md",
+    "docs": {
+      "layer": "pattern",
+      "slug": "notifications",
+      "previewId": "notifications"
+    },
+    "ja": {
+      "title": "Notifications | Flow Design Docs",
+      "description": "利用者が知る価値のあるイベントを、作業を不必要に中断させずに、適切な方法で知らせる。既読と業務の対応を区別し、確認できない状態を推測しない。",
+      "eyebrow": "PATTERN",
+      "heading": "Notifications",
+      "body": "利用者が知る価値のあるイベントを、作業を不必要に中断させずに、適切な方法で知らせる。既読と業務の対応を区別し、確認できない状態を推測しない。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Notifications | Flow Design Docs",
+      "description": "Present relevant events and their read or action state.",
+      "eyebrow": "PATTERN",
+      "heading": "Notifications",
+      "body": "Present relevant events and their read or action state.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-strategic-dashboard",
+    "published": false,
+    "path": "docs/pages/strategic-dashboard",
+    "source": "docs/web/pages/strategic-dashboard.md",
+    "docs": {
+      "layer": "page",
+      "slug": "strategic-dashboard",
+      "previewId": "pages-strategic-dashboard"
+    },
+    "ja": {
+      "title": "Strategic Dashboard | Flow Design Docs",
+      "description": "経営の判断のために、事業の現在の状況、推移、増減の要因を、考える順に示す画面。",
+      "eyebrow": "PAGE",
+      "heading": "Strategic Dashboard",
+      "body": "経営の判断のために、事業の現在の状況、推移、増減の要因を、考える順に示す画面。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Strategic Dashboard | Flow Design Docs",
+      "description": "Review strategic measures and trends before choosing a direction.",
+      "eyebrow": "PAGE",
+      "heading": "Strategic Dashboard",
+      "body": "Review strategic measures and trends before choosing a direction.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-operational-dashboard",
+    "published": false,
+    "path": "docs/pages/operational-dashboard",
+    "source": "docs/web/pages/operational-dashboard.md",
+    "docs": {
+      "layer": "page",
+      "slug": "operational-dashboard",
+      "previewId": "pages-operational-dashboard"
+    },
+    "ja": {
+      "title": "Operational Dashboard | Flow Design Docs",
+      "description": "業務の処理の状況を確かめ、対応が必要な事項と処理の対象に、すぐ取りかかれるようにする画面。",
+      "eyebrow": "PAGE",
+      "heading": "Operational Dashboard",
+      "body": "業務の処理の状況を確かめ、対応が必要な事項と処理の対象に、すぐ取りかかれるようにする画面。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Operational Dashboard | Flow Design Docs",
+      "description": "See current work, exceptions, and actions that need attention.",
+      "eyebrow": "PAGE",
+      "heading": "Operational Dashboard",
+      "body": "See current work, exceptions, and actions that need attention.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-data-list",
+    "published": false,
+    "path": "docs/pages/data-list",
+    "source": "docs/web/pages/data-list.md",
+    "docs": {
+      "layer": "page",
+      "slug": "data-list",
+      "previewId": "pages-data-list"
+    },
+    "ja": {
+      "title": "Data List | Flow Design Docs",
+      "description": "顧客の一覧。対象を理解し、検索と絞り込みで特定し、簡易の詳細で確かめ、個別または一括で操作する。",
+      "eyebrow": "PAGE",
+      "heading": "Data List",
+      "body": "顧客の一覧。対象を理解し、検索と絞り込みで特定し、簡易の詳細で確かめ、個別または一括で操作する。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Data List | Flow Design Docs",
+      "description": "Find, compare, select, and act on customer records.",
+      "eyebrow": "PAGE",
+      "heading": "Data List",
+      "body": "Find, compare, select, and act on customer records.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-record-detail",
+    "published": false,
+    "path": "docs/pages/record-detail",
+    "source": "docs/web/pages/record-detail.md",
+    "docs": {
+      "layer": "page",
+      "slug": "record-detail",
+      "previewId": "pages-record-detail"
+    },
+    "ja": {
+      "title": "Record Detail | Flow Design Docs",
+      "description": "1 件の顧客の詳細。対象の名前 → 状態 → 基本の情報 → 関連の情報（契約）→ 業務の履歴の順に確かめ、編集やアーカイブへ進む。",
+      "eyebrow": "PAGE",
+      "heading": "Record Detail",
+      "body": "1 件の顧客の詳細。対象の名前 → 状態 → 基本の情報 → 関連の情報（契約）→ 業務の履歴の順に確かめ、編集やアーカイブへ進む。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Record Detail | Flow Design Docs",
+      "description": "Understand one record and move to its related work.",
+      "eyebrow": "PAGE",
+      "heading": "Record Detail",
+      "body": "Understand one record and move to its related work.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-record-create",
+    "published": false,
+    "path": "docs/pages/record-create",
+    "source": "docs/web/pages/record-create.md",
+    "docs": {
+      "layer": "page",
+      "slug": "record-create",
+      "previewId": "pages-record-create"
+    },
+    "ja": {
+      "title": "Record Create | Flow Design Docs",
+      "description": "顧客の登録。最小限の必須の情報から始め、登録したら作成した顧客の詳細へ移る。",
+      "eyebrow": "PAGE",
+      "heading": "Record Create",
+      "body": "顧客の登録。最小限の必須の情報から始め、登録したら作成した顧客の詳細へ移る。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Record Create | Flow Design Docs",
+      "description": "Register a new record with validation and a clear result.",
+      "eyebrow": "PAGE",
+      "heading": "Record Create",
+      "body": "Register a new record with validation and a clear result.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-record-edit",
+    "published": false,
+    "path": "docs/pages/record-edit",
+    "source": "docs/web/pages/record-edit.md",
+    "docs": {
+      "layer": "page",
+      "slug": "record-edit",
+      "previewId": "pages-record-edit"
+    },
+    "ja": {
+      "title": "Record Edit | Flow Design Docs",
+      "description": "顧客の編集。保存済みの値を基準に変更し、ほかの人の変更を上書きも破棄もせずに保存して、元の画面へ戻る。",
+      "eyebrow": "PAGE",
+      "heading": "Record Edit",
+      "body": "顧客の編集。保存済みの値を基準に変更し、ほかの人の変更を上書きも破棄もせずに保存して、元の画面へ戻る。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Record Edit | Flow Design Docs",
+      "description": "Change an existing record while protecting unsaved work.",
+      "eyebrow": "PAGE",
+      "heading": "Record Edit",
+      "body": "Change an existing record while protecting unsaved work.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-analysis-overview",
+    "published": false,
+    "path": "docs/pages/analysis-overview",
+    "source": "docs/web/pages/analysis-overview.md",
+    "docs": {
+      "layer": "page",
+      "slug": "analysis-overview",
+      "previewId": "pages-analysis-overview"
+    },
+    "ja": {
+      "title": "Analysis Overview | Flow Design Docs",
+      "description": "原因と根拠を確かめる分析の画面。主要な指標 → 推移 → 内訳 → 明細と次の操作の順に、考える順で並べる。",
+      "eyebrow": "PAGE",
+      "heading": "Analysis Overview",
+      "body": "原因と根拠を確かめる分析の画面。主要な指標 → 推移 → 内訳 → 明細と次の操作の順に、考える順で並べる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Analysis Overview | Flow Design Docs",
+      "description": "Explore measures, periods, and dimensions from one starting point.",
+      "eyebrow": "PAGE",
+      "heading": "Analysis Overview",
+      "body": "Explore measures, periods, and dimensions from one starting point.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-comparison-report",
+    "published": false,
+    "path": "docs/pages/comparison-report",
+    "source": "docs/web/pages/comparison-report.md",
+    "docs": {
+      "layer": "page",
+      "slug": "comparison-report",
+      "previewId": "pages-comparison-report"
+    },
+    "ja": {
+      "title": "Comparison Report | Flow Design Docs",
+      "description": "2 つの期間を比べる画面。実際の現在の期間と比較期間を最初に示し、主要な差 → 時系列 → 分類別の差 → 詳細表の順に並べる。",
+      "eyebrow": "PAGE",
+      "heading": "Comparison Report",
+      "body": "2 つの期間を比べる画面。実際の現在の期間と比較期間を最初に示し、主要な差 → 時系列 → 分類別の差 → 詳細表の順に並べる。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Comparison Report | Flow Design Docs",
+      "description": "Compare aligned periods and explain differences in context.",
+      "eyebrow": "PAGE",
+      "heading": "Comparison Report",
+      "body": "Compare aligned periods and explain differences in context.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-drill-down-detail",
+    "published": false,
+    "path": "docs/pages/drill-down-detail",
+    "source": "docs/web/pages/drill-down-detail.md",
+    "docs": {
+      "layer": "page",
+      "slug": "drill-down-detail",
+      "previewId": "pages-drill-down-detail"
+    },
+    "ja": {
+      "title": "Drill-down Detail | Flow Design Docs",
+      "description": "分析で選んだ指標、期間、条件、区分の明細を確かめ、顧客の詳細と編集へ進む画面。",
+      "eyebrow": "PAGE",
+      "heading": "Drill-down Detail",
+      "body": "分析で選んだ指標、期間、条件、区分の明細を確かめ、顧客の詳細と編集へ進む画面。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Drill-down Detail | Flow Design Docs",
+      "description": "Trace a measure back to the records behind it.",
+      "eyebrow": "PAGE",
+      "heading": "Drill-down Detail",
+      "body": "Trace a measure back to the records behind it.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-multi-step-registration",
+    "published": false,
+    "path": "docs/pages/multi-step-registration",
+    "source": "docs/web/pages/multi-step-registration.md",
+    "docs": {
+      "layer": "page",
+      "slug": "multi-step-registration",
+      "previewId": "pages-contract-registration"
+    },
+    "ja": {
+      "title": "Multi-step Registration | Flow Design Docs",
+      "description": "既存の顧客に、契約を登録する。顧客の選択 → 契約の内容 → 確認 → 登録。",
+      "eyebrow": "PAGE",
+      "heading": "Multi-step Registration",
+      "body": "既存の顧客に、契約を登録する。顧客の選択 → 契約の内容 → 確認 → 登録。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Multi-step Registration | Flow Design Docs",
+      "description": "Complete a registration through reviewable steps.",
+      "eyebrow": "PAGE",
+      "heading": "Multi-step Registration",
+      "body": "Complete a registration through reviewable steps.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-import",
+    "published": false,
+    "path": "docs/pages/import",
+    "source": "docs/web/pages/import.md",
+    "docs": {
+      "layer": "page",
+      "slug": "import",
+      "previewId": "pages-import"
+    },
+    "ja": {
+      "title": "Import | Flow Design Docs",
+      "description": "CSV のファイルから、顧客をまとめて登録する。ファイルの選択 → 項目の対応付け → データの検証 → 内容の確認（ここで取り込む）→ 処理の結果。",
+      "eyebrow": "PAGE",
+      "heading": "Import",
+      "body": "CSV のファイルから、顧客をまとめて登録する。ファイルの選択 → 項目の対応付け → データの検証 → 内容の確認（ここで取り込む）→ 処理の結果。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Import | Flow Design Docs",
+      "description": "Map and validate a file before applying its records.",
+      "eyebrow": "PAGE",
+      "heading": "Import",
+      "body": "Map and validate a file before applying its records.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-profile-settings",
+    "published": false,
+    "path": "docs/pages/profile-settings",
+    "source": "docs/web/pages/profile-settings.md",
+    "docs": {
+      "layer": "page",
+      "slug": "profile-settings",
+      "previewId": "pages-profile-settings"
+    },
+    "ja": {
+      "title": "Profile Settings | Flow Design Docs",
+      "description": "利用者本人の設定（氏名、表示、パスワード）を確かめて変える。グループの構成、保存の単位、接続は settings.md にある。",
+      "eyebrow": "PAGE",
+      "heading": "Profile Settings",
+      "body": "利用者本人の設定（氏名、表示、パスワード）を確かめて変える。グループの構成、保存の単位、接続は settings.md にある。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Profile Settings | Flow Design Docs",
+      "description": "Manage settings belonging to the current person.",
+      "eyebrow": "PAGE",
+      "heading": "Profile Settings",
+      "body": "Manage settings belonging to the current person.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-organization-settings",
+    "published": false,
+    "path": "docs/pages/organization-settings",
+    "source": "docs/web/pages/organization-settings.md",
+    "docs": {
+      "layer": "page",
+      "slug": "organization-settings",
+      "previewId": "pages-organization-settings"
+    },
+    "ja": {
+      "title": "Organization Settings | Flow Design Docs",
+      "description": "選んでいる組織の設定を、すべてのメンバーに適用されることを確かめながら変える。グループの構成、保存の単位、接続は settings.md にある。",
+      "eyebrow": "PAGE",
+      "heading": "Organization Settings",
+      "body": "選んでいる組織の設定を、すべてのメンバーに適用されることを確かめながら変える。グループの構成、保存の単位、接続は settings.md にある。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Organization Settings | Flow Design Docs",
+      "description": "Manage organization wide configuration and its save states.",
+      "eyebrow": "PAGE",
+      "heading": "Organization Settings",
+      "body": "Manage organization wide configuration and its save states.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-notification-settings",
+    "published": false,
+    "path": "docs/pages/notification-settings",
+    "source": "docs/web/pages/notification-settings.md",
+    "docs": {
+      "layer": "page",
+      "slug": "notification-settings",
+      "previewId": "pages-notification-settings"
+    },
+    "ja": {
+      "title": "Notification Settings | Flow Design Docs",
+      "description": "選んでいる組織で、どの通知をどのチャネルで受け取るかを、標準と固定を確かめながら決める。グループの構成、保存の単位、継承の図は settings.md にある。",
+      "eyebrow": "PAGE",
+      "heading": "Notification Settings",
+      "body": "選んでいる組織で、どの通知をどのチャネルで受け取るかを、標準と固定を確かめながら決める。グループの構成、保存の単位、継承の図は settings.md にある。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Notification Settings | Flow Design Docs",
+      "description": "Control notification delivery by channel and event.",
+      "eyebrow": "PAGE",
+      "heading": "Notification Settings",
+      "body": "Control notification delivery by channel and event.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-sign-in",
+    "published": false,
+    "path": "docs/pages/sign-in",
+    "source": "docs/web/pages/sign-in.md",
+    "docs": {
+      "layer": "page",
+      "slug": "sign-in",
+      "previewId": "pages-sign-in"
+    },
+    "ja": {
+      "title": "Sign In | Flow Design Docs",
+      "description": "メールアドレスとパスワードでログインし、必要な場合は多要素認証を行う。多要素認証は、この Page の中の状態である（独立した Page として数えない）。",
+      "eyebrow": "PAGE",
+      "heading": "Sign In",
+      "body": "メールアドレスとパスワードでログインし、必要な場合は多要素認証を行う。多要素認証は、この Page の中の状態である（独立した Page として数えない）。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Sign In | Flow Design Docs",
+      "description": "Authenticate with clear validation and recovery options.",
+      "eyebrow": "PAGE",
+      "heading": "Sign In",
+      "body": "Authenticate with clear validation and recovery options.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-sign-up",
+    "published": false,
+    "path": "docs/pages/sign-up",
+    "source": "docs/web/pages/sign-up.md",
+    "docs": {
+      "layer": "page",
+      "slug": "sign-up",
+      "previewId": "pages-sign-up"
+    },
+    "ja": {
+      "title": "Sign Up | Flow Design Docs",
+      "description": "アカウントを作成する。招待のリンクから開いた場合は、招待された組織に参加する（Initial Setup を通らない）。メールアドレスの確認は、この Page の中の状態である。",
+      "eyebrow": "PAGE",
+      "heading": "Sign Up",
+      "body": "アカウントを作成する。招待のリンクから開いた場合は、招待された組織に参加する（Initial Setup を通らない）。メールアドレスの確認は、この Page の中の状態である。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Sign Up | Flow Design Docs",
+      "description": "Create an account with explicit requirements and feedback.",
+      "eyebrow": "PAGE",
+      "heading": "Sign Up",
+      "body": "Create an account with explicit requirements and feedback.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-account-recovery",
+    "published": false,
+    "path": "docs/pages/account-recovery",
+    "source": "docs/web/pages/account-recovery.md",
+    "docs": {
+      "layer": "page",
+      "slug": "account-recovery",
+      "previewId": "pages-account-recovery"
+    },
+    "ja": {
+      "title": "Account Recovery | Flow Design Docs",
+      "description": "パスワードを再設定する。申請 → 一般化した受付の案内と確認コード → 新しいパスワード → ログインの画面（製品が移動する）。",
+      "eyebrow": "PAGE",
+      "heading": "Account Recovery",
+      "body": "パスワードを再設定する。申請 → 一般化した受付の案内と確認コード → 新しいパスワード → ログインの画面（製品が移動する）。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Account Recovery | Flow Design Docs",
+      "description": "Recover account access without revealing whether an account exists.",
+      "eyebrow": "PAGE",
+      "heading": "Account Recovery",
+      "body": "Recover account access without revealing whether an account exists.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-initial-setup",
+    "published": false,
+    "path": "docs/pages/initial-setup",
+    "source": "docs/web/pages/initial-setup.md",
+    "docs": {
+      "layer": "page",
+      "slug": "initial-setup",
+      "previewId": "pages-initial-setup"
+    },
+    "ja": {
+      "title": "Initial Setup | Flow Design Docs",
+      "description": "所属する組織がない利用者が、最初の組織を作成する。作成の後は、成功の画面を挟まずに、製品の利用画面へ移る。利用画面の上部には、Getting Started の Checklist を置く（グループの資料の 4 章）。",
+      "eyebrow": "PAGE",
+      "heading": "Initial Setup",
+      "body": "所属する組織がない利用者が、最初の組織を作成する。作成の後は、成功の画面を挟まずに、製品の利用画面へ移る。利用画面の上部には、Getting Started の Checklist を置く（グループの資料の 4 章）。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Initial Setup | Flow Design Docs",
+      "description": "Complete the first required steps for a new workspace.",
+      "eyebrow": "PAGE",
+      "heading": "Initial Setup",
+      "body": "Complete the first required steps for a new workspace.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-member-management",
+    "published": false,
+    "path": "docs/pages/member-management",
+    "source": "docs/web/pages/member-management.md",
+    "docs": {
+      "layer": "page",
+      "slug": "member-management",
+      "previewId": "pages-member-management"
+    },
+    "ja": {
+      "title": "Member Management | Flow Design Docs",
+      "description": "組織のメンバーと招待を一覧で確かめ、招待、ロールの変更、利用の停止と再開、組織からの除外、招待の送り直しと取り消しを行う画面。グループの全体と共通の判断は administration.md にある。",
+      "eyebrow": "PAGE",
+      "heading": "Member Management",
+      "body": "組織のメンバーと招待を一覧で確かめ、招待、ロールの変更、利用の停止と再開、組織からの除外、招待の送り直しと取り消しを行う画面。グループの全体と共通の判断は administration.md にある。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Member Management | Flow Design Docs",
+      "description": "Invite, find, and manage members within the current organization.",
+      "eyebrow": "PAGE",
+      "heading": "Member Management",
+      "body": "Invite, find, and manage members within the current organization.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-page-role-management",
+    "published": false,
+    "path": "docs/pages/role-management",
+    "source": "docs/web/pages/role-management.md",
+    "docs": {
+      "layer": "page",
+      "slug": "role-management",
+      "previewId": "pages-role-management"
+    },
+    "ja": {
+      "title": "Role Management | Flow Design Docs",
+      "description": "ロールの一覧から対象を選び、ロールで実際にできる操作を確かめ、組織が作ったロールを作成、編集、削除する画面。グループの全体と共通の判断は administration.md にある。",
+      "eyebrow": "PAGE",
+      "heading": "Role Management",
+      "body": "ロールの一覧から対象を選び、ロールで実際にできる操作を確かめ、組織が作ったロールを作成、編集、削除する画面。グループの全体と共通の判断は administration.md にある。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Role Management | Flow Design Docs",
+      "description": "Define and review permissions before assigning a role.",
+      "eyebrow": "PAGE",
+      "heading": "Role Management",
+      "body": "Define and review permissions before assigning a role.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-get-started",
+    "published": false,
+    "path": "docs/get-started",
+    "source": "docs/web/registry-gallery/get-started.md",
+    "ja": {
+      "title": "はじめる | Flow Design",
+      "description": "導入の前提、層の選び方、既存プレビューの実行と製品への接続を確認します。",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "はじめる",
+      "body": "導入の前提、層の選び方、既存プレビューの実行と製品への接続を確認します。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Get Started | Flow Design",
+      "description": "Check prerequisites, choose a layer, run the existing preview, and connect product data.",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Get Started",
+      "body": "Check prerequisites, choose a layer, run the existing preview, and connect product data.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-design-tokens",
+    "published": false,
+    "path": "docs/design-tokens",
+    "source": "docs/web/tokens.md",
+    "ja": {
+      "title": "Design Tokens | Flow Design",
+      "description": "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の利用判断と変更方法。",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Design Tokens",
+      "body": "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の利用判断と変更方法。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Design Tokens | Flow Design",
+      "description": "Use and customize spacing, typography, radius, color, borders, elevation, motion, and sizing.",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Design Tokens",
+      "body": "Use and customize spacing, typography, radius, color, borders, elevation, motion, and sizing.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "docs-registry",
+    "published": false,
+    "path": "docs/registry",
+    "source": "docs/web/registry-gallery/foundation.md",
+    "ja": {
+      "title": "Registry | Flow Design",
+      "description": "Registry のファイル、依存関係、導入先とプレビューの責務を確認します。検品済みのコマンドだけを表示します。",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Registry",
+      "body": "Registry のファイル、依存関係、導入先とプレビューの責務を確認します。検品済みのコマンドだけを表示します。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Registry | Flow Design",
+      "description": "Understand Registry files, dependencies, targets, and preview boundaries. Commands appear only after verification.",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Registry",
+      "body": "Understand Registry files, dependencies, targets, and preview boundaries. Commands appear only after verification.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
+  },
+  {
+    "id": "changelog",
+    "published": false,
+    "path": "changelog",
+    "source": "docs/web/registry-gallery/changelog.md",
+    "ja": {
+      "title": "Changelog | Flow Design",
+      "description": "Registry & Gallery の正式なリリース履歴。現在は公開前です。",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Changelog",
+      "body": "Registry & Gallery の正式なリリース履歴。現在は公開前です。",
+      "links": [
+        {
+          "label": "Docs 一覧",
+          "target": "docs"
+        }
+      ]
+    },
+    "en": {
+      "title": "Changelog | Flow Design",
+      "description": "Formal Registry & Gallery releases. There are no public releases yet.",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Changelog",
+      "body": "Formal Registry & Gallery releases. There are no public releases yet.",
+      "links": [
+        {
+          "label": "All docs",
+          "target": "docs"
+        }
+      ]
+    }
   }
 ]

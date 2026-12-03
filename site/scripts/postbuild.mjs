@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises"
 import { resolve, dirname } from "node:path"
 import { gzipSync } from "node:zlib"
 import { createPreviewArtifacts } from "./preview-artifacts.mjs"
+import { renderDocsStatic } from "./docs-static.mjs"
 
 const root = resolve("site")
 const dist = resolve(root, "dist")
@@ -21,14 +22,15 @@ for (const page of pages) {
     const other = locale === "ja" ? "en" : "ja"
     const head = `<title>${escape(copy.title)}</title><meta name="description" content="${escape(copy.description)}">${page.published ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${canonical}"><link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"><link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"><link rel="alternate" hreflang="x-default" href="${origin}${url("en", page)}"><meta property="og:type" content="website"><meta property="og:title" content="${escape(copy.title)}"><meta property="og:description" content="${escape(copy.description)}"><meta property="og:url" content="${canonical}"><meta property="og:locale" content="${locale === "ja" ? "ja_JP" : "en_US"}"><meta property="og:locale:alternate" content="${other === "ja" ? "ja_JP" : "en_US"}">`
     const links = copy.links.map((link) => `<a href="${escape(link.target ? url(locale, pages.find((p) => p.id === link.target)) : link.external)}">${escape(link.label)}</a>`).join(" ")
-    const content = `<a class="skip-link" href="#main">${locale === "ja" ? "本文へ移動" : "Skip to content"}</a><header class="site-header"><div class="header-inner"><a class="wordmark" href="${url(locale, pages[0])}">Flow Design</a></div></header><main id="main" class="main"><div class="hero"><p class="eyebrow">${escape(copy.eyebrow)}<span class="eyebrow-rule"></span></p><h1>${escape(copy.heading)}</h1><p class="intro">${escape(copy.body)}</p><nav class="hero-links" aria-label="${locale === "ja" ? "関連ページ" : "Related pages"}">${links}</nav></div></main>`
+    const docsExtra = renderDocsStatic(page, locale, pages, url, escape)
+    const content = `<a class="skip-link" href="#main">${locale === "ja" ? "本文へ移動" : "Skip to content"}</a><header class="site-header"><div class="header-inner"><a class="wordmark" href="${url(locale, pages[0])}">Flow Design</a></div></header><main id="main" class="main"><div class="hero"><p class="eyebrow">${escape(copy.eyebrow)}<span class="eyebrow-rule"></span></p><h1>${escape(copy.heading)}</h1><p class="intro">${escape(copy.body)}</p><nav class="hero-links" aria-label="${locale === "ja" ? "関連ページ" : "Related pages"}">${links}</nav></div>${docsExtra}</main>`
     const themeBoot = `<script>try{const saved=localStorage.getItem('flow-design-theme');const dark=saved==='dark'||(saved!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}catch{const dark=matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}</script>`
     const html = shell.replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", `<head>${themeBoot}`).replace(/<title>Flow Design<\/title>/, head).replace('<div id="root"></div>', `<div id="root">${content}</div>`)
     const file = resolve(dist, locale, page.path, "index.html")
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, html)
     if (page.published) sitemap.push(`<url><loc>${canonical}</loc><xhtml:link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"/><xhtml:link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"/></url>`)
-    entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body], href: url(locale, page), locale })
+    if (!(locale === "ja" && (page.docs || page.id === "changelog" || page.id === "docs-get-started" || page.id === "docs-design-tokens" || page.id === "docs-registry"))) entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body], href: url(locale, page), locale })
   }
 }
 // Repository documents remain the source of search labels and headings. Their results link to source until routed documentation exists.
@@ -43,7 +45,9 @@ async function scan(dir) {
       const headings = [...markdown.matchAll(/^#{1,3} (.+)$/gm)].map((match) => match[1].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1"))
       if (!headings.length) continue
       markdownHeadingCount += headings.length
-      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), href: `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
+      const document = `docs/${relative}`
+      const routed = pages.find((candidate) => candidate.source === document && (candidate.docs || candidate.id === "changelog" || candidate.id === "docs-get-started" || candidate.id === "docs-design-tokens" || candidate.id === "docs-registry"))
+      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
     }
   }
 }
