@@ -22,7 +22,7 @@ export function createAnalyticsRoutes(locale: "ja" | "en" = "ja"): Pick<Referenc
 export const analyticsRoutes = createAnalyticsRoutes()
 
 function AnalyticsPreview({ base, initial, locale = "ja" }: { base: string; initial: ReferenceDestination; locale?: "ja" | "en" }) {
-  return <ReferencePreview base={base} initial={initial} routes={createAnalyticsRoutes(locale)} />
+  return <ReferencePreview base={base} initial={initial} routes={createAnalyticsRoutes(locale)} locale={locale} />
 }
 
 export function AnalysisOverviewPreview({ locale = "ja" }: { locale?: "ja" | "en" }) {

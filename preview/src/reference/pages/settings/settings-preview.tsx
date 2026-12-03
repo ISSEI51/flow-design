@@ -46,7 +46,7 @@ export function createSettingsRoutes(locale: "ja" | "en" = "ja") {
 export const settingsRoutes = createSettingsRoutes()
 
 function SettingsPreview({ base, initial, locale = "ja" }: { base: string; initial: ReferenceDestination; locale?: "ja" | "en" }) {
-  return <ReferencePreview base={base} initial={initial} main={false} layout={(context) => <SettingsShellLayout {...context} locale={locale} />} routes={createSettingsRoutes(locale)} />
+  return <ReferencePreview base={base} initial={initial} main={false} layout={(context) => <SettingsShellLayout {...context} locale={locale} />} routes={createSettingsRoutes(locale)} locale={locale} />
 }
 
 export const ProfileSettingsPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <SettingsPreview base="pages-profile-settings" initial={destination("settings.profile")} locale={locale} />
