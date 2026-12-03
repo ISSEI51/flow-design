@@ -261,7 +261,7 @@ function StrategicMetricView({
       note={m.note}
       definition={
         m.definition ? (
-          <MetricDefinition label={m.label} exact={m.format.style === "ratio" ? null : exact}>
+          <MetricDefinition label={m.label} exact={m.format.style === "ratio" ? null : exact} locale={locale}>
             <p>{m.definition}</p>
           </MetricDefinition>
         ) : undefined
