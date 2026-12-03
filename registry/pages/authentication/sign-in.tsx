@@ -23,6 +23,7 @@ import {
   focusIfIdle,
   formatWait,
   linkButton,
+  localizeAuthError,
   nextErrorId,
   runToEnd,
   useLatest,
@@ -333,7 +334,7 @@ function CredentialsStep({
     >
       <div className="flex flex-col gap-6">
         <AuthStatus data-testid={`${testId}-status`}>{t(status)}</AuthStatus>
-        <AuthFormError error={shownError} data-testid={`${testId}-error`} />
+        <AuthFormError error={localizeAuthError(shownError, t)} data-testid={`${testId}-error`} />
         {t(announcer)}
         <form noValidate onSubmit={submit} className="flex flex-col gap-6" data-testid={`${testId}-form`}>
           <FieldGroup>
@@ -369,6 +370,7 @@ function CredentialsStep({
             <Field invalid={!!passwordError}>
               <FieldLabel>{t("パスワード")}</FieldLabel>
               <PasswordInput
+                toggleLabel={t("パスワードを表示")}
                 ref={passwordRef}
                 name="password"
                 autoComplete="current-password"
@@ -577,7 +579,7 @@ function MfaStep({
     >
       <div className="flex flex-col gap-6">
         <AuthStatus data-testid={`${testId}-status`}>{t(statusText)}</AuthStatus>
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <AuthFormError error={localizeAuthError(error, t)} data-testid={`${testId}-error`} />
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
           <Field invalid={!!fieldError || error?.kind === "invalid-credentials"}>
             <FieldLabel>{t("確認コード")}</FieldLabel>

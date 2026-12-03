@@ -684,7 +684,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           ? [
               helper.display({
                 id: "select",
-                header: ({ table }) => <DataTablePageCheckbox table={table} />,
+                header: ({ table }) => <DataTablePageCheckbox table={table} label={t("このページの行をすべて選択")} />,
                 cell: ({ row }) => <DataTableRowCheckbox row={row} label={t(`${nameOf(row.original)}を選択`)} />,
                 size: 48,
                 enableSorting: false,
@@ -893,6 +893,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           <div ref={resultRef} tabIndex={-1} className="outline-none" data-testid={`${idPrefix}-bulk-result`}>
             <BulkResultAlert
               locale={locale}
+              formatMessage={t}
               summary={action.summary}
               getItemLabel={labelOf}
               onRetryFailed={() => void action.retryFailed()}
@@ -929,7 +930,7 @@ function MemberList<P extends string, F extends string, R extends string>({
               {t(running ? `${action.running!.action}を実行中` : members.isCurrent ? countText : "")}
             </p>
           </div>
-          <DataRefreshIndicator active={members.status === "refreshing"} />
+          <DataRefreshIndicator active={members.status === "refreshing"}>{t("更新中")}</DataRefreshIndicator>
         </div>
 
         <LoadingReveal loading={members.status === "loading"}>
@@ -1064,6 +1065,11 @@ function MemberList<P extends string, F extends string, R extends string>({
       <ConfirmActionDialog
         open={confirm !== null}
         cancelLabel={t("キャンセル")}
+        changedAcknowledgeLabel={t("変更後の内容を確かめました")}
+        closeLabel={t("閉じる")}
+        unknownFallbackMessage={t("実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。")}
+        confirmationMismatchMessage={t("入力した文字が一致していません")}
+        formatResultMessage={t}
         changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
         onOpenChange={(open) => !open && setConfirm(null)}
         variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
@@ -1113,6 +1119,11 @@ function MemberList<P extends string, F extends string, R extends string>({
       <ConfirmActionDialog
         open={bulkPending !== null}
         cancelLabel={t("キャンセル")}
+        changedAcknowledgeLabel={t("変更後の内容を確かめました")}
+        closeLabel={t("閉じる")}
+        unknownFallbackMessage={t("実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。")}
+        confirmationMismatchMessage={t("入力した文字が一致していません")}
+        formatResultMessage={t}
         changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
         onOpenChange={(open) => !open && setBulkRole(null)}
         progress="external"
@@ -1921,6 +1932,8 @@ function InviteDialog<P extends string, R extends string>({
       <DiscardChangesAlert
         title={t("変更を破棄しますか？")}
         description={t(unknown ? "保存されたかを確認できていません。閉じる前に、保存されたかを確かめてください。" : "入力した内容は保存されません。")}
+        keepEditingLabel={t("編集を続ける")}
+        discardLabel={t("変更を破棄")}
         open={discardOpen}
         onOpenChange={setDiscardOpen}
         unknown={unknown}

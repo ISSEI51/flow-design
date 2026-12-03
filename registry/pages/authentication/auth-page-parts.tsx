@@ -8,6 +8,7 @@ import { Check, Circle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { authErrorCopy, type AuthFormErrorValue } from "@/patterns/auth-feedback"
 import { checkEmailFormat, checkVerificationCode, evaluatePasswordRequirements, type PasswordRequirement, type VerificationCodeFormat } from "@/patterns/auth-flow"
 import { PasswordInput } from "@/patterns/password-input"
 import { useScopeGuard, type ScopeTicket } from "@/patterns/scope-guard"
@@ -24,6 +25,17 @@ import { useScopeGuard, type ScopeTicket } from "@/patterns/scope-guard"
 //
 // この部品が持たないもの（製品の責務）
 // - 認証の処理、時刻の基準（now を渡さない場合は、端末の時刻を使う）、文言の翻訳。
+
+/** Supply the existing AuthFormError copy as explicit Page props for English rendering. */
+export function localizeAuthError(error: AuthFormErrorValue | null, t: <T>(value: T) => T): AuthFormErrorValue | null {
+  if (!error) return null
+  const defaults = error.kind === "invalid-input" ? null : authErrorCopy[error.kind]
+  return {
+    ...error,
+    title: t(error.title ?? defaults?.title),
+    description: t(error.description ?? defaults?.description),
+  }
+}
 
 /** 確認コードの仕様（製品が指定する）。既定は 6 桁の数字。全角の数字を半角と同じ意味にするかは製品が決める */
 export type CodePolicy = { length: number; format?: VerificationCodeFormat; fullWidth?: "convert" | "keep" }
@@ -201,10 +213,11 @@ export function emailErrorOf(value: string) {
  * 領域は常に置き、文だけを入れ替える（同じ文でも、いったん空にしてから入れる）
  */
 export function useBlurAnnouncer() {
+  const t = usePageText()
   const [message, setMessage] = React.useState("")
   const node = (
     <p className="sr-only" aria-live="polite" data-slot="auth-blur-announcer">
-      {message}
+      {t(message)}
     </p>
   )
   const announce = (text: string) => {
@@ -308,6 +321,7 @@ export function NewPasswordField({
     <Field invalid={!!error}>
       <FieldLabel>{t(label)}</FieldLabel>
       <PasswordInput
+        toggleLabel={t("パスワードを表示")}
         ref={inputRef}
         name="new-password"
         autoComplete="new-password"

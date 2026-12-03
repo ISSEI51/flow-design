@@ -23,6 +23,7 @@ import {
   focusIfIdle,
   formatWait,
   linkButton,
+  localizeAuthError,
   NewPasswordField,
   nextErrorId,
   useAuthRequest,
@@ -180,7 +181,7 @@ function RequestStep({
       data-step="request"
     >
       <div className="flex flex-col gap-6">
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <AuthFormError error={localizeAuthError(error, t)} data-testid={`${testId}-error`} />
         {t(announcer)}
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
           <EmailField
@@ -350,7 +351,7 @@ function CodeStep({
     >
       <div className="flex flex-col gap-6">
         <AuthStatus data-testid={`${testId}-status`}>{t(statusText)}</AuthStatus>
-        <AuthFormError error={error ? { ...error, action: stale ? resendButton() : undefined } : null} data-testid={`${testId}-error`} />
+        <AuthFormError error={localizeAuthError(error ? { ...error, action: stale ? resendButton() : undefined } : null, t)} data-testid={`${testId}-error`} />
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
           <Field invalid={!!fieldError || error?.kind === "invalid-credentials"}>
             <FieldLabel>{t("確認コード")}</FieldLabel>
@@ -472,7 +473,7 @@ function PasswordStep({
     <AuthLayout variant={layout} logo={logo} aside={aside} title={t("新しいパスワードを設定")} data-testid={testId} data-step="password">
       <div className="flex flex-col gap-6">
         <AuthFormError
-          error={error ? { ...error, action: expired ? <Button ref={restartRef} type="button" variant="outline" size="sm" onClick={onRestart} data-testid={`${testId}-restart`}>{t("最初からやり直す")}</Button> : undefined } : null}
+          error={localizeAuthError(error ? { ...error, action: expired ? <Button ref={restartRef} type="button" variant="outline" size="sm" onClick={onRestart} data-testid={`${testId}-restart`}>{t("最初からやり直す")}</Button> : undefined } : null, t)}
           data-testid={`${testId}-error`}
         />
         {t(unknown !== null && (

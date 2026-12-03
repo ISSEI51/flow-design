@@ -26,6 +26,7 @@ import {
   focusIfIdle,
   formatWait,
   linkButton,
+  localizeAuthError,
   NewPasswordField,
   nextErrorId,
   runToEnd,
@@ -406,7 +407,7 @@ function FormStep({
       data-invited={invited ? "yes" : "no"}
     >
       <div className="flex flex-col gap-6">
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <AuthFormError error={localizeAuthError(error, t)} data-testid={`${testId}-error`} />
         {t(announcer)}
         <form noValidate onSubmit={submit} className="flex flex-col gap-6" data-testid={`${testId}-form`}>
           <FieldGroup>
@@ -639,7 +640,7 @@ function VerifyStep({
     >
       <div className="flex flex-col gap-6">
         <AuthStatus data-testid={`${testId}-status`}>{t(statusText)}</AuthStatus>
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <AuthFormError error={localizeAuthError(error, t)} data-testid={`${testId}-error`} />
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
           <Field invalid={!!fieldError || error?.kind === "invalid-credentials"}>
             <FieldLabel>{t("確認コード")}</FieldLabel>

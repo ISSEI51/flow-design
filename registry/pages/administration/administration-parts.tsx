@@ -426,7 +426,7 @@ export function ReauthenticateDialog({
           <DialogBody>
             <Field invalid={!!error}>
               <FieldLabel htmlFor={inputId}>{t("パスワード")}</FieldLabel>
-              <PasswordInput id={inputId} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" data-testid={`${idPrefix}-reauth-input`} />
+              <PasswordInput toggleLabel={t("パスワードを表示")} id={inputId} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" data-testid={`${idPrefix}-reauth-input`} />
               {t(error ? <FieldError data-testid={`${idPrefix}-reauth-error`}>{t(error)}</FieldError> : hint ? <FieldDescription>{t(hint)}</FieldDescription> : null)}
             </Field>
           </DialogBody>

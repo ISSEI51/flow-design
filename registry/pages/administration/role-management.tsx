@@ -387,7 +387,7 @@ function RoleList<P extends string, R extends string>({
         <h2 tabIndex={-1} data-focus-target className="text-ui font-medium text-muted-foreground outline-none">
           {t(loading ? "ロール" : `ロール（${roles.length}）`)}
         </h2>
-        <DataRefreshIndicator active={refreshing} />
+        <DataRefreshIndicator active={refreshing}>{t("更新中")}</DataRefreshIndicator>
       </div>
       {t(loading ? (
         <div className="flex flex-col gap-2" aria-busy="true">
@@ -620,6 +620,11 @@ function DeleteRoleDialog<P extends string, R extends string>({
     <ConfirmActionDialog
       open
       cancelLabel={t("キャンセル")}
+      changedAcknowledgeLabel={t("変更後の内容を確かめました")}
+      closeLabel={t("閉じる")}
+      unknownFallbackMessage={t("実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。")}
+      confirmationMismatchMessage={t("入力した文字が一致していません")}
+      formatResultMessage={t}
       changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
       onOpenChange={(open) => !open && onClose()}
       variant="destructive"
@@ -829,7 +834,6 @@ function RoleEditor<P extends string, F extends string, R extends string>({
 
   // 照会の結果は、照会を始めたときのスコープにだけ反映する（組織の切り替えとアンマウントの後に、移動を始めない）
   const guard = useScopeGuard(scopeKey)
-  const done = role ? t("保存") : t("登録")
   const confirmSaved = async () => {
     const c = pendingCheck.current
     if (!c || checking) return
@@ -843,13 +847,15 @@ function RoleEditor<P extends string, F extends string, R extends string>({
       if (r.state === "applied") {
         form.resolveUnknown({ saved: true })
         const value = r.value as { id: R } | null
-        operations.notify(t(`${done}されていました`))
+        operations.notify(role ? t("保存されていました") : t("登録されていました"))
         const id = value?.id ?? role?.id
         if (id) onDone(id)
         return
       }
       form.resolveUnknown({ saved: false })
-      setCheckText(r.state === "rejected" ? t(`${done}されていませんでした。${r.message}`) : t(`${done}されていませんでした。もう一度${done}できます。`))
+      setCheckText(r.state === "rejected"
+        ? `${role ? t("保存されていませんでした。") : t("登録されていませんでした。")} ${t(r.message)}`
+        : role ? t("保存されていませんでした。もう一度保存できます。") : t("登録されていませんでした。もう一度登録できます。"))
     } catch {
       if (guard.isLatest(ticket)) setCheckText(t("確認できませんでした。時間をおいて、もう一度確認してください。"))
     } finally {
@@ -958,7 +964,9 @@ function RoleEditor<P extends string, F extends string, R extends string>({
       ))}
       {t(form.formError && (
         <Alert variant={unknown ? "warning" : "destructive"} role="alert" data-testid={`${idPrefix}-editor-error`}>
-          <AlertTitle>{t(unknown ? `${done}されたかを確認できていません` : `${done}できませんでした`)}</AlertTitle>
+          <AlertTitle>{unknown
+            ? role ? t("保存されたかを確認できていません") : t("登録されたかを確認できていません")
+            : role ? t("保存できませんでした") : t("登録できませんでした")}</AlertTitle>
           <AlertDescription>{t(form.formError)}</AlertDescription>
           {t(unknown && (
             <AlertAction>
@@ -1002,6 +1010,11 @@ function RoleEditor<P extends string, F extends string, R extends string>({
         <ConfirmActionDialog
           open={confirming && impactShown !== undefined}
           cancelLabel={t("キャンセル")}
+          changedAcknowledgeLabel={t("変更後の内容を確かめました")}
+          closeLabel={t("閉じる")}
+          unknownFallbackMessage={t("実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。")}
+          confirmationMismatchMessage={t("入力した文字が一致していません")}
+          formatResultMessage={t}
           changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
           onOpenChange={(open) => {
             if (!open) setConfirming(false)
