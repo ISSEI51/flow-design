@@ -29,6 +29,8 @@ function AnalysisRegion({
   error,
   staleLabel,
   stalePrefix = "表示中：",
+  refreshLabel = "更新中",
+  retryLabel = "再試行",
   children,
   className,
   ...props
@@ -54,6 +56,10 @@ function AnalysisRegion({
   staleLabel?: React.ReactNode
   /** 再取得中の前の条件の接頭辞。未指定時は従来の日本語を表示する */
   stalePrefix?: string
+  /** 再取得中の表示。未指定時は従来の日本語を表示する */
+  refreshLabel?: React.ReactNode
+  /** エラー領域の再試行ボタン。未指定時は従来の日本語を表示する */
+  retryLabel?: string
 }) {
   const loading = status === "loading" || status === "idle"
   // 更新中の表示は 200ms 遅らせ、短い再取得（リアルタイムの更新など）でちらつかせない。
@@ -86,7 +92,7 @@ function AnalysisRegion({
             data-visible={stale || undefined}
             className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-2 text-caption text-muted-foreground", !stale && "invisible")}
           >
-            <DataRefreshIndicator active={status === "refreshing"} className="shrink-0 text-caption" />
+            <DataRefreshIndicator active={status === "refreshing"} className="shrink-0 text-caption">{refreshLabel}</DataRefreshIndicator>
             {/*
               条件の文は省略せずに折り返す。狭い画面でも、タッチ、キーボード、支援技術で全文を確かめられる（title だけに頼らない）。
               領域の aria-describedby からも参照する
@@ -100,7 +106,7 @@ function AnalysisRegion({
           {actions}
         </SectionActions>
       </SectionHeader>
-      {error && <DataRegionError title={error.title} description={error.description} onRetry={error.onRetry} variant={error.variant} />}
+      {error && <DataRegionError title={error.title} description={error.description} onRetry={error.onRetry} retryLabel={retryLabel} variant={error.variant} />}
       {showContent && (
         <LoadingReveal loading={loading} data-region-content="" data-stale={status === "refreshing" || undefined}>
           {children}
