@@ -14,7 +14,35 @@ The Gallery does not copy Registry Page components or the mock backend. Every `g
 
 The fixed Preview frame URL and its sandbox permissions are Preview implementation details, defined in the shared contract. Gallery does not construct a second iframe protocol or change sandbox permissions. Gallery passes no account data, user content, credential, or untrusted URL into the Preview channel.
 
-The existing `ReferenceApplication` and `StrategicDashboardPreview` accept an optional `locale` prop, defaulting to Japanese. The Preview frame passes the Gallery locale to the same catalog Page. The English Flow Business Home uses the same mock backend and Strategic Dashboard route, with localized App Shell, Getting Started, dashboard controls, metric labels, date display, and yen currency. Other business routes continue to use their established Japanese content.
+The existing `ReferenceApplication` and Page previews accept an optional `locale` prop, defaulting to Japanese. The Preview frame passes the Gallery locale to the same catalog Page. The English Flow Business Home uses the same mock backend and Strategic Dashboard route, with localized App Shell, Getting Started, dashboard controls, metric labels, date display, and yen currency. Operational Dashboard and the notification center use the same routes and backend in both languages. The other Page groups provide locale-aware route factories while retaining their existing Japanese route exports.
+
+## English screen acceptance
+
+The following table tracks the 20 established Pages and Flow Business. “Implemented, pending browser check” means source localization and type checking are complete, but the English managed iframe has not yet passed the shared browser validation slot. The Page groups remain subject to their owners' independent checks before Gallery integration. Each item needs review of visible copy, controls, validation and error states, accessible names, and the matching listing image. Demo organization, person, and customer names are mock data and may remain Japanese proper names.
+
+| Existing preview ID | Area | English source and adapter | English managed iframe | English listing image |
+| --- | --- | --- | --- | --- |
+| `reference-app` | Flow Business | Common shell, both dashboards implemented; group routes pending integration | Pending | Verified English dashboard source from Website |
+| `pages-strategic-dashboard` | Dashboard | Implemented; chart and error copy added | Pending | Pending capture |
+| `pages-operational-dashboard` | Dashboard | Implemented; jobs, issues, errors, chart, and accessible names added | Pending | Pending capture |
+| `pages-data-list` | Data Management | Assigned to Data Management / Workflows | Pending | Pending capture |
+| `pages-record-detail` | Data Management | Assigned to Data Management / Workflows | Pending | Pending capture |
+| `pages-record-create` | Data Management | Assigned to Data Management / Workflows | Pending | Pending capture |
+| `pages-record-edit` | Data Management | Assigned to Data Management / Workflows | Pending | Pending capture |
+| `pages-analysis-overview` | Analytics | Assigned to Analytics / Settings | Pending | Pending capture |
+| `pages-comparison-report` | Analytics | Assigned to Analytics / Settings | Pending | Pending capture |
+| `pages-drill-down-detail` | Analytics | Assigned to Analytics / Settings | Pending | Pending capture |
+| `pages-contract-registration` | Workflows | Assigned to Data Management / Workflows | Pending | Pending capture |
+| `pages-import` | Workflows | Assigned to Data Management / Workflows | Pending | Pending capture |
+| `pages-profile-settings` | Settings | Assigned to Analytics / Settings | Pending | Pending capture |
+| `pages-organization-settings` | Settings | Assigned to Analytics / Settings | Pending | Pending capture |
+| `pages-notification-settings` | Settings | Assigned to Analytics / Settings | Pending | Pending capture |
+| `pages-sign-in` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
+| `pages-sign-up` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
+| `pages-account-recovery` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
+| `pages-initial-setup` | Authentication | Assigned to Authentication / Administration | Pending | Pending capture |
+| `pages-member-management` | Administration | Assigned to Authentication / Administration | Pending | Pending capture |
+| `pages-role-management` | Administration | Assigned to Authentication / Administration | Pending | Pending capture |
 
 ## Content and installation links
 
@@ -32,7 +60,7 @@ node site/scripts/capture-gallery.mjs
 npm run site:build
 ```
 
-The script starts a loopback server on port 5199, loads each localized Gallery detail in Chromium with reduced motion, and captures its managed iframe as JPEG. For Flow Business it signs in through the regular demo form and captures its dashboard. It fails if either unverified `preview/public/avatars/landscape.png` or `portrait.png` is requested during a capture. The 21 JPG files are publication assets. The English Gallery feature reuses Website's verified screenshot at `site/public/images/flow-business-dashboard-en.png`; its manifest path is shared by static HTML and the hydrated list. Other review screenshots belong in the ignored `site/screenshots/` directory. The remaining Page listing images use Japanese until their existing Pages have verified English rendering.
+The script starts a loopback server on port 5199, loads each localized Gallery detail in Chromium with reduced motion, and captures its managed iframe as JPEG. `node site/scripts/capture-gallery.mjs en` selects the English route and adds `-en` to each image name. For Flow Business it signs in through the regular demo form and captures its dashboard. It fails if either unverified `preview/public/avatars/landscape.png` or `portrait.png` is requested during a capture. The 21 Japanese JPG files are current listing assets. The English Gallery feature reuses Website's verified screenshot at `site/public/images/flow-business-dashboard-en.png`; its manifest path is shared by static HTML and the hydrated list. Other review screenshots belong in the ignored `site/screenshots/` directory. The remaining Page listing images use Japanese until their existing Pages have verified English rendering.
 
 ## Verification
 
