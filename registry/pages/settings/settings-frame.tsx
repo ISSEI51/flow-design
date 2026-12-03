@@ -133,6 +133,7 @@ function useFocusRequest(root: React.RefObject<HTMLElement | null>, currentId: s
 }
 
 export type SettingsPageProps = {
+  locale?: "ja" | "en"
   navigation: SettingsNavigation
   /** 現在のカテゴリ（SettingsNav の項目の id） */
   categoryId: string
@@ -149,7 +150,8 @@ export type SettingsPageProps = {
 }
 
 /** 設定の Page の枠。3 つの設定の Page が使う */
-export function SettingsPage({ navigation, categoryId, title, scopeText, context, notice, children, "data-testid": testId }: SettingsPageProps) {
+export function SettingsPage({ navigation, categoryId, title, scopeText, context, notice, children, locale = "ja", "data-testid": testId }: SettingsPageProps) {
+  const en = locale === "en"
   const [view, setView] = React.useState<"list" | "detail">(navigation.initialView ?? "detail")
   const [searchOpen, setSearchOpen] = React.useState(false)
   const root = React.useRef<HTMLDivElement>(null)
@@ -191,7 +193,7 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
     <PageLayout width="standard" data-testid={testId}>
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>設定</PageHeaderTitle>
+          <PageHeaderTitle>{en ? "Settings" : "設定"}</PageHeaderTitle>
           {context && <PageHeaderDescription>{context}</PageHeaderDescription>}
         </PageHeaderContent>
       </PageHeader>
@@ -200,6 +202,7 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
           view={view}
           nav={
             <SettingsNav
+              aria-label={en ? "Settings categories" : undefined}
               groups={navigation.groups}
               currentId={categoryId}
               onNavigate={(id) => {
@@ -215,7 +218,7 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
                     data-testid="settings-search-open"
                   >
                     <Search aria-hidden="true" />
-                    設定を検索
+                    {en ? "Search settings" : "設定を検索"}
                   </Button>
                 )
               }
@@ -228,7 +231,7 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
                 href={navigation.listHref}
                 onNavigate={() => changeView("list", { kind: "nav" })}
               >
-                設定
+                {en ? "Settings" : "設定"}
               </SettingsBackLink>
               <SectionHeader>
                 <SectionHeading>
@@ -261,11 +264,11 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
             className="h-[min(30rem,calc(100dvh-2rem))] gap-0 overflow-hidden p-0"
             data-testid="settings-search-dialog"
           >
-            <DialogTitle className="sr-only">設定を検索</DialogTitle>
-            <DialogDescription className="sr-only">設定の名前、カテゴリ、別名で検索します。↑↓ で選び、Enter で設定へ移動します。</DialogDescription>
+            <DialogTitle className="sr-only">{en ? "Search settings" : "設定を検索"}</DialogTitle>
+            <DialogDescription className="sr-only">{en ? "Search by name, category, or alias. Use the arrow keys to choose a setting and Enter to open it." : "設定の名前、カテゴリ、別名で検索します。↑↓ で選び、Enter で設定へ移動します。"}</DialogDescription>
             <Command items={searchGroups}>
-              <CommandInput placeholder="設定の名前やカテゴリで検索" aria-label="設定を検索" data-testid="settings-search-input" />
-              <CommandEmpty>一致する設定がありません</CommandEmpty>
+              <CommandInput placeholder={en ? "Search names and categories" : "設定の名前やカテゴリで検索"} aria-label={en ? "Search settings" : "設定を検索"} data-testid="settings-search-input" />
+              <CommandEmpty>{en ? "No matching settings" : "一致する設定がありません"}</CommandEmpty>
               <CommandList>
                 {(group: (typeof searchGroups)[number]) => (
                   <CommandGroup key={group.value} items={group.items} heading={group.label}>
@@ -291,14 +294,14 @@ export function SettingsPage({ navigation, categoryId, title, scopeText, context
 // ---------------------------------------------------------------- 取得と権限の状態
 
 /** 読み込み中の Skeleton（表示する予定の行の数に合わせる）と、取得の失敗 */
-export function SettingsLoadState({ load, title, rows = 3 }: { load: Exclude<SettingsLoad<unknown>, { status: "ready" }>; title: string; rows?: number }) {
+export function SettingsLoadState({ load, title, rows = 3, locale = "ja" }: { load: Exclude<SettingsLoad<unknown>, { status: "ready" }>; title: string; rows?: number; locale?: "ja" | "en" }) {
   if (load.status === "error") {
-    return <DataRegionError title={`${title}を取得できませんでした`} description="通信の状態を確かめて、もう一度お試しください。" onRetry={load.onRetry} />
+    return <DataRegionError title={locale === "en" ? `Could not load ${title.toLowerCase()}` : `${title}を取得できませんでした`} description={locale === "en" ? "Check your connection and try again." : "通信の状態を確かめて、もう一度お試しください。"} onRetry={load.onRetry} retryLabel={locale === "en" ? "Try again" : undefined} />
   }
   return (
     <LoadingReveal loading data-testid="settings-loading">
       <div aria-busy="true" className="flex flex-col gap-6">
-        <span className="sr-only">{title}を読み込んでいます</span>
+        <span className="sr-only">{locale === "en" ? `Loading ${title.toLowerCase()}` : `${title}を読み込んでいます`}</span>
         {Array.from({ length: rows }, (_, i) => (
           <div key={i} className="flex flex-col gap-2">
             <span data-slot="skeleton" aria-hidden="true" className="block h-4 w-40 rounded-sm bg-border motion-safe:animate-pulse" />
@@ -316,6 +319,12 @@ export const pendingAccessTexts: Record<"loading" | "error" | "refreshing" | "st
   error: "権限を確認できませんでした。確認できるまで、内容を表示しません。",
   refreshing: "最新の権限を確認しています。確認できるまで、内容を表示しません。",
   stale: "最新の権限を確認できませんでした。確認できるまで、内容を表示しません。",
+}
+export const englishPendingAccessTexts: typeof pendingAccessTexts = {
+  loading: "Verifying access.",
+  error: "Could not verify access. Content remains hidden until access is verified.",
+  refreshing: "Verifying current access. Content remains hidden until verification completes.",
+  stale: "Could not verify current access. Content remains hidden until access is verified.",
 }
 
 /** 最新の権限を確認していない状態（確認済みは null）。settingAccess の unresolved に渡す */
@@ -360,7 +369,9 @@ const blockedTexts = {
  * 保存できない間（変更がない、結果が不明か競合）も保存のボタンは無効にせず（フォーカスを失わせない）、押したときに理由を示す。
  * 結果が不明な間は、変更を取り消せない（サーバーに保存された可能性がある）。
  */
-export function SettingsFormFooter({ form, saveLabel, testId, blocked }: { form: FormLike; saveLabel: string; testId: string; blocked?: string | null }) {
+export const englishSaveStatusTexts = { saving: "Saving…", verifying: "Checking whether the change was saved…", saved: "Saved", dirty: "Unsaved changes" }
+
+export function SettingsFormFooter({ form, saveLabel, testId, blocked, locale = "ja" }: { form: FormLike; saveLabel: string; testId: string; blocked?: string | null; locale?: "ja" | "en" }) {
   const [note, setNote] = React.useState<string | null>(null)
   const reason = form.submitBlockedReason
   // 保存できるようになったら、理由の文を消す（効果の中で、理由が変わったときだけ）
@@ -381,7 +392,7 @@ export function SettingsFormFooter({ form, saveLabel, testId, blocked }: { form:
               setNote(blocked)
             } else if (reason === "unchanged" || reason === "unresolved") {
               e.preventDefault()
-              setNote(blockedTexts[reason])
+              setNote(locale === "en" ? reason === "unchanged" ? "There are no changes to save." : "Check the previous save result before saving again." : blockedTexts[reason])
             }
           }}
           data-testid={`${testId}-save`}
@@ -389,10 +400,10 @@ export function SettingsFormFooter({ form, saveLabel, testId, blocked }: { form:
           {saveLabel}
         </Button>
         <Button type="button" variant="ghost" disabled={!form.canDiscard} onClick={form.discard} data-testid={`${testId}-discard`}>
-          変更を取り消す
+          {locale === "en" ? "Discard changes" : "変更を取り消す"}
         </Button>
       </div>
-      <SettingSaveStatus status={form.status} dirty={form.dirty} onVerify={form.verify} data-testid={`${testId}-status`} />
+      <SettingSaveStatus status={form.status} dirty={form.dirty} onVerify={form.verify} verifyLabel={locale === "en" ? "Check save result" : undefined} texts={locale === "en" ? englishSaveStatusTexts : undefined} data-testid={`${testId}-status`} />
       <p role="status" className="text-ui text-muted-foreground empty:hidden" data-testid={`${testId}-blocked`}>
         {note ?? ""}
       </p>
@@ -435,7 +446,12 @@ export function useSettingsFormUnsaved({
 }
 
 /** 結果が不明か競合の状態を、項目の名前を付けた文にする（即時保存の項目の、常に置いた読み上げの領域で使う） */
-export function statusSentence(label: string, status: SettingSaveState) {
+export function statusSentence(label: string, status: SettingSaveState, locale: "ja" | "en" = "ja") {
+  if (locale === "en") {
+    if (status.state === "saved") return `${label} saved`
+    if (status.state === "verifying") return `Checking whether ${label} was saved`
+    return "message" in status ? `${label}: ${status.message}` : ""
+  }
   if (status.state === "saved") return `${label}を保存しました`
   if (status.state === "verifying") return `${label}は、保存されたかを確認しています`
   return "message" in status ? `${label}は、${status.message}` : ""

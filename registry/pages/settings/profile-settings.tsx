@@ -14,7 +14,7 @@ import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveCont
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
 import { DiscardChangesAlert, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
-import { SettingsFormFooter, SettingsLoadState, SettingsPage, statusSentence, useFetchedSettingsSync, useSettingsFormUnsaved, type PreferenceItem, type SettingsLoad, type SettingsNavigation } from "./settings-frame"
+import { englishSaveStatusTexts, SettingsFormFooter, SettingsLoadState, SettingsPage, statusSentence, useFetchedSettingsSync, useSettingsFormUnsaved, type PreferenceItem, type SettingsLoad, type SettingsNavigation } from "./settings-frame"
 
 // Flow Design Pages / Settings / Profile Settings
 // 利用者本人の設定（プロフィール、表示の設定、パスワード）。定義は docs/web/pages/profile-settings.md を参照。
@@ -64,6 +64,7 @@ export type PasswordChange = {
 }
 
 export type ProfileSettingsProps = {
+  locale?: "ja" | "en"
   navigation: SettingsNavigation
   /** Page Header の補足（利用者と組織の名前） */
   context?: React.ReactNode
@@ -93,18 +94,20 @@ export type ProfileSettingsProps = {
 
 export function ProfileSettings(props: ProfileSettingsProps) {
   const { navigation, userName, context, scopeNote } = props
+  const en = props.locale === "en"
   return (
     <SettingsPage
+      locale={props.locale}
       navigation={navigation}
       categoryId="profile"
-      title="プロフィール"
+      title={en ? "Profile" : "プロフィール"}
       context={context}
-      scopeText={`対象：${userName}さん（個人の設定。あなたのアカウントだけに適用されます${scopeNote ? `。${scopeNote}` : ""}）`}
+      scopeText={en ? `For ${userName} (personal settings, applied only to your account${scopeNote ? `. ${scopeNote}` : ""})` : `対象：${userName}さん（個人の設定。あなたのアカウントだけに適用されます${scopeNote ? `。${scopeNote}` : ""}）`}
       data-testid="profile-settings"
     >
       <ProfileSection {...props} />
       <PreferencesSection {...props} />
-      {props.password && <PasswordSection key={props.scopeKey} password={props.password} />}
+      {props.password && <PasswordSection key={props.scopeKey} password={props.password} locale={props.locale} />}
     </SettingsPage>
   )
 }
@@ -113,25 +116,27 @@ export function ProfileSettings(props: ProfileSettingsProps) {
 
 function ProfileSection(props: ProfileSettingsProps) {
   const { profile } = props
+  const en = props.locale === "en"
   return (
     <Section data-setting-section="profile">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>氏名とメールアドレス</SectionTitle>
-          <SectionDescription>氏名は、ほかのメンバーに表示されます。</SectionDescription>
+          <SectionTitle>{en ? "Name and email address" : "氏名とメールアドレス"}</SectionTitle>
+          <SectionDescription>{en ? "Your name is visible to other members." : "氏名は、ほかのメンバーに表示されます。"}</SectionDescription>
         </SectionHeading>
       </SectionHeader>
       {profile.status === "ready" ? (
         // スコープ（利用者）が変わったら、フォームを作り直す（前の利用者の入力を残さない）
         <ProfileForm key={props.scopeKey} {...props} record={profile.value} />
       ) : (
-        <SettingsLoadState load={profile} title="プロフィール" rows={2} />
+        <SettingsLoadState load={profile} title={en ? "Profile" : "プロフィール"} rows={2} locale={props.locale} />
       )}
     </Section>
   )
 }
 
-function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLength = 50, describeError, emailDescription }: ProfileSettingsProps & { record: ProfileRecord }) {
+function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLength = 50, describeError, emailDescription, locale = "ja" }: ProfileSettingsProps & { record: ProfileRecord }) {
+  const en = locale === "en"
   const id = React.useId()
   const form = useSettingsForm<ProfileValues>({
     values: { name: record.name },
@@ -148,7 +153,7 @@ function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLeng
   const length = form.values.name.trim().length
   const tooLong = length > nameMaxLength
   // 送らない入力（上限を超えた氏名）は、移動の確認の「保存して移動」でも送らない
-  useSettingsFormUnsaved({ label: "氏名", form, values: form.values, canSave: !tooLong })
+  useSettingsFormUnsaved({ label: en ? "Name" : "氏名", form, values: form.values, canSave: !tooLong })
   return (
     <form
       className="flex max-w-[40rem] flex-col gap-6"
@@ -161,7 +166,7 @@ function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLeng
     >
       <FieldGroup>
         <Field data-invalid={invalid || tooLong || undefined} data-setting-id="profile-name">
-          <FieldLabel htmlFor={`${id}-name`}>氏名</FieldLabel>
+          <FieldLabel htmlFor={`${id}-name`}>{en ? "Name" : "氏名"}</FieldLabel>
           <Input
             id={`${id}-name`}
             name="name"
@@ -174,20 +179,20 @@ function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLeng
             data-testid="profile-name"
           />
           {tooLong ? (
-            <FieldError id={`${id}-name-note`}>氏名は {nameMaxLength} 文字以内で入力してください（{length} 文字）</FieldError>
+            <FieldError id={`${id}-name-note`}>{en ? `Enter a name of ${nameMaxLength} characters or fewer (${length} entered).` : `氏名は ${nameMaxLength} 文字以内で入力してください（${length} 文字）`}</FieldError>
           ) : (
-            <FieldDescription id={`${id}-name-note`}>{nameMaxLength} 文字以内</FieldDescription>
+            <FieldDescription id={`${id}-name-note`}>{en ? `${nameMaxLength} characters maximum` : `${nameMaxLength} 文字以内`}</FieldDescription>
           )}
         </Field>
         <dl className="flex flex-col gap-1" data-setting-id="profile-email">
-          <dt className="text-ui font-medium">メールアドレス</dt>
+          <dt className="text-ui font-medium">{en ? "Email address" : "メールアドレス"}</dt>
           <dd className="text-body [overflow-wrap:anywhere]" data-testid="profile-email">
             {record.email}
           </dd>
           {emailDescription && <dd className="text-ui text-muted-foreground">{emailDescription}</dd>}
         </dl>
       </FieldGroup>
-      <SettingsFormFooter form={form} saveLabel="プロフィールを保存" testId="profile" blocked={tooLong ? `氏名は ${nameMaxLength} 文字以内で入力してください。` : null} />
+      <SettingsFormFooter form={form} saveLabel={en ? "Save profile" : "プロフィールを保存"} testId="profile" blocked={tooLong ? en ? `Enter a name of ${nameMaxLength} characters or fewer.` : `氏名は ${nameMaxLength} 文字以内で入力してください。` : null} locale={locale} />
     </form>
   )
 }
@@ -196,24 +201,25 @@ function ProfileForm({ record, scopeKey, saveProfile, verifyProfile, nameMaxLeng
 
 function PreferencesSection(props: ProfileSettingsProps) {
   const { preferences } = props
+  const en = props.locale === "en"
   return (
     <Section data-setting-section="preferences">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>表示</SectionTitle>
-          <SectionDescription>変更はすぐに保存されます。</SectionDescription>
+          <SectionTitle>{en ? "Display" : "表示"}</SectionTitle>
+          <SectionDescription>{en ? "Changes are saved immediately." : "変更はすぐに保存されます。"}</SectionDescription>
         </SectionHeading>
       </SectionHeader>
       {preferences.status === "ready" ? (
         <PreferenceRows key={props.scopeKey} {...props} record={preferences.value} />
       ) : (
-        <SettingsLoadState load={preferences} title="表示の設定" rows={props.preferenceItems.length} />
+        <SettingsLoadState load={preferences} title={en ? "Display preferences" : "表示の設定"} rows={props.preferenceItems.length} locale={props.locale} />
       )}
     </Section>
   )
 }
 
-function PreferenceRows({ record, preferenceItems, scopeKey, savePreference, verifyPreference, describeError }: ProfileSettingsProps & { record: PreferenceRecord }) {
+function PreferenceRows({ record, preferenceItems, scopeKey, savePreference, verifyPreference, describeError, locale = "ja" }: ProfileSettingsProps & { record: PreferenceRecord }) {
   const labels = React.useMemo(() => new Map(preferenceItems.map((i) => [i.key, i.label])), [preferenceItems])
   // 失敗と結果の不明を、常に置いた読み上げの領域で伝える（項目の下の状態は、次の変更まで残る）
   const [announcement, setAnnouncement] = React.useState("")
@@ -225,8 +231,8 @@ function PreferenceRows({ record, preferenceItems, scopeKey, savePreference, ver
     save: (key, value, context) => savePreference(key, value, context).then((r) => track(key, r)),
     verify: (key, context) => verifyPreference(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (kind === "invalid" ? describeError?.(error) : undefined),
-    onSettled: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status)),
-    onVerified: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status)),
+    onSettled: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status, locale)),
+    onVerified: (key, status) => setAnnouncement(statusSentence(labels.get(key) ?? "", status, locale)),
   })
   // ほかの場所の変更の後に取得し直した値を、保存中でない項目に反映する
   const track = useFetchedSettingsSync(s, record.values, record.versions)
@@ -243,7 +249,7 @@ function PreferenceRows({ record, preferenceItems, scopeKey, savePreference, ver
             data-setting-id={item.key}
             label={item.label}
             description={item.description}
-            status={<SettingSaveStatus status={s.statusOf(item.key)} onVerify={() => s.verify(item.key)} data-testid={`preference-${item.key}-status`} />}
+            status={<SettingSaveStatus status={s.statusOf(item.key)} onVerify={() => s.verify(item.key)} verifyLabel={locale === "en" ? "Check save result" : undefined} texts={locale === "en" ? englishSaveStatusTexts : undefined} data-testid={`preference-${item.key}-status`} />}
           >
             <Select
               items={item.options}
@@ -284,14 +290,16 @@ type PasswordState =
   | { kind: "unknown"; message: string }
 
 const unknownText = "パスワードを変更できたかを確認できませんでした。確認するまで、もう一度変更できません。"
+const englishUnknownText = "Could not confirm whether the password changed. Check the result before trying again."
 
-function PasswordSection({ password }: { password: PasswordChange }) {
+function PasswordSection({ password, locale = "ja" }: { password: PasswordChange; locale?: "ja" | "en" }) {
+  const en = locale === "en"
   const id = React.useId()
   const [open, setOpen] = React.useState(false)
   const [discardOpen, setDiscardOpen] = React.useState(false)
   const [current, setCurrent] = React.useState("")
   const [next, setNext] = React.useState("")
-  const [state, setState] = React.useState<PasswordState>(() => (password.pending ? { kind: "unknown", message: unknownText } : { kind: "idle" }))
+  const [state, setState] = React.useState<PasswordState>(() => (password.pending ? { kind: "unknown", message: en ? englishUnknownText : unknownText } : { kind: "idle" }))
   const [note, setNote] = React.useState("")
   const mounted = React.useRef(true)
   React.useEffect(() => {
@@ -317,7 +325,7 @@ function PasswordSection({ password }: { password: PasswordChange }) {
     dirty: unresolved || busy || (open && dirty),
     unknown: unresolved,
     saving: busy,
-    label: "パスワードの変更",
+    label: en ? "Password change" : "パスワードの変更",
     canSave: false,
     onDiscard: () => {
       if (!unresolved) close()
@@ -337,17 +345,17 @@ function PasswordSection({ password }: { password: PasswordChange }) {
   const submit = async () => {
     if (busy) return
     if (unresolved) {
-      setNote("前の変更の結果を確認するまで、もう一度変更できません。「変更されたかを確認」で確かめてください。")
+      setNote(en ? "Check the previous change result before trying again." : "前の変更の結果を確認するまで、もう一度変更できません。「変更されたかを確認」で確かめてください。")
       return
     }
     setNote("")
     if (!current) {
-      setState({ kind: "error", field: "current", message: "現在のパスワードを入力してください" })
+      setState({ kind: "error", field: "current", message: en ? "Enter your current password" : "現在のパスワードを入力してください" })
       return
     }
     const unmet = password.requirements.filter((r) => !r.test(next))
     if (unmet.length > 0) {
-      setState({ kind: "error", field: "new", message: `新しいパスワードの要件を満たしていません（${unmet.map((r) => r.label).join("、")}）` })
+      setState({ kind: "error", field: "new", message: en ? `New password does not meet these requirements: ${unmet.map((r) => r.label).join(", ")}` : `新しいパスワードの要件を満たしていません（${unmet.map((r) => r.label).join("、")}）` })
       return
     }
     setState({ kind: "busy" })
@@ -356,10 +364,10 @@ function PasswordSection({ password }: { password: PasswordChange }) {
     if (outcome.status === "changed") {
       close()
       setState({ kind: "changed" })
-    } else if (outcome.status === "invalid-current") setState({ kind: "error", field: "current", message: "現在のパスワードが正しくありません" })
+    } else if (outcome.status === "invalid-current") setState({ kind: "error", field: "current", message: en ? "Current password is incorrect" : "現在のパスワードが正しくありません" })
     else if (outcome.status === "invalid") setState({ kind: "error", field: "new", message: outcome.message })
     else if (outcome.status === "failed") setState({ kind: "error", field: null, message: outcome.message })
-    else setState({ kind: "unknown", message: unknownText })
+    else setState({ kind: "unknown", message: en ? englishUnknownText : unknownText })
   }
 
   const verify = async () => {
@@ -370,19 +378,19 @@ function PasswordSection({ password }: { password: PasswordChange }) {
     if (outcome.status === "changed") {
       close()
       setState({ kind: "changed" })
-    } else if (outcome.status === "not-applied") setState({ kind: "error", field: null, message: "パスワードは変更されていませんでした。もう一度変更できます。" })
-    else if (outcome.status === "rejected") setState({ kind: "error", field: null, message: `パスワードは変更されていませんでした。${outcome.message}` })
-    else setState({ kind: "unknown", message: "変更されたかを確認できませんでした。時間をおいて、もう一度確認してください。" })
+    } else if (outcome.status === "not-applied") setState({ kind: "error", field: null, message: en ? "The password was not changed. You can try again." : "パスワードは変更されていませんでした。もう一度変更できます。" })
+    else if (outcome.status === "rejected") setState({ kind: "error", field: null, message: en ? `The password was not changed. ${outcome.message}` : `パスワードは変更されていませんでした。${outcome.message}` })
+    else setState({ kind: "unknown", message: en ? "Could not confirm the result. Please try checking again later." : "変更されたかを確認できませんでした。時間をおいて、もう一度確認してください。" })
   }
 
   // Dialog を閉じている間は、照会の結果（変更されていなかった、確かめられなかった）も行に示す
   const rowStatus =
     state.kind === "changed"
-      ? "パスワードを変更しました"
+      ? en ? "Password changed" : "パスワードを変更しました"
       : open
         ? ""
         : state.kind === "verifying"
-          ? "変更されたかを確認しています"
+          ? en ? "Checking whether the password changed" : "変更されたかを確認しています"
           : state.kind === "unknown" || (state.kind === "error" && state.field === null)
             ? state.message
             : ""
@@ -394,7 +402,7 @@ function PasswordSection({ password }: { password: PasswordChange }) {
     <Section data-setting-section="password">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>パスワード</SectionTitle>
+          <SectionTitle>{en ? "Password" : "パスワード"}</SectionTitle>
           {password.description && <SectionDescription>{password.description}</SectionDescription>}
         </SectionHeading>
       </SectionHeader>
@@ -403,7 +411,7 @@ function PasswordSection({ password }: { password: PasswordChange }) {
           {/* 結果が不明な間は、同じ操作の入口を置かない（重ねて実行させない）。照会の操作を置く */}
           {!open && unresolved ? (
             <Button ref={openButton} variant="outline" loading={state.kind === "verifying"} onClick={() => void verify()} data-testid="password-verify-row">
-              変更されたかを確認
+              {en ? "Check change result" : "変更されたかを確認"}
             </Button>
           ) : (
             <Button
@@ -415,7 +423,7 @@ function PasswordSection({ password }: { password: PasswordChange }) {
               }}
               data-testid="password-open"
             >
-              パスワードを変更
+              {en ? "Change password" : "パスワードを変更"}
             </Button>
           )}
         </div>
@@ -434,8 +442,8 @@ function PasswordSection({ password }: { password: PasswordChange }) {
       >
         <DialogContent data-testid="password-dialog" finalFocus={openButton}>
           <DialogHeader>
-            <DialogTitle>パスワードを変更</DialogTitle>
-            <DialogDescription>本人であることを確かめるため、現在のパスワードも入力してください。</DialogDescription>
+            <DialogTitle>{en ? "Change password" : "パスワードを変更"}</DialogTitle>
+            <DialogDescription>{en ? "Enter your current password to verify your identity." : "本人であることを確かめるため、現在のパスワードも入力してください。"}</DialogDescription>
           </DialogHeader>
           <form
             id={`${id}-form`}
@@ -450,11 +458,11 @@ function PasswordSection({ password }: { password: PasswordChange }) {
               <FieldGroup>
                 {state.kind === "unknown" || state.kind === "verifying" ? (
                   <Alert variant="warning" role="alert" data-testid="password-unknown">
-                    <AlertTitle>変更できたかを確認できませんでした</AlertTitle>
+                    <AlertTitle>{en ? "Could not confirm the change" : "変更できたかを確認できませんでした"}</AlertTitle>
                     <AlertDescription>
-                      <p>確認するまで、もう一度変更できません。入力した内容は残っています。</p>
+                      <p>{en ? "Check the result before trying again. Your entries are still here." : "確認するまで、もう一度変更できません。入力した内容は残っています。"}</p>
                       <Button type="button" variant="outline" size="sm" className="mt-3" loading={state.kind === "verifying"} onClick={() => void verify()} data-testid="password-verify">
-                        変更されたかを確認
+                        {en ? "Check change result" : "変更されたかを確認"}
                       </Button>
                     </AlertDescription>
                   </Alert>
@@ -466,7 +474,7 @@ function PasswordSection({ password }: { password: PasswordChange }) {
                   )
                 )}
                 <Field data-invalid={errorFor("current") ? true : undefined}>
-                  <FieldLabel htmlFor={`${id}-current`}>現在のパスワード</FieldLabel>
+                  <FieldLabel htmlFor={`${id}-current`}>{en ? "Current password" : "現在のパスワード"}</FieldLabel>
                   <PasswordInput
                     id={`${id}-current`}
                     autoComplete="current-password"
@@ -479,11 +487,11 @@ function PasswordSection({ password }: { password: PasswordChange }) {
                   {errorFor("current") && <FieldError id={`${id}-current-error`}>{errorFor("current")}</FieldError>}
                 </Field>
                 <Field data-invalid={errorFor("new") ? true : undefined}>
-                  <FieldLabel htmlFor={`${id}-new`}>新しいパスワード</FieldLabel>
+                  <FieldLabel htmlFor={`${id}-new`}>{en ? "New password" : "新しいパスワード"}</FieldLabel>
                   <PasswordInput
                     id={`${id}-new`}
                     autoComplete="new-password"
-                    toggleLabel="新しいパスワードを表示"
+                    toggleLabel={en ? "Show new password" : "新しいパスワードを表示"}
                     value={next}
                     aria-invalid={errorFor("new") ? true : undefined}
                     aria-describedby={`${id}-requirements${errorFor("new") ? ` ${id}-new-error` : ""}`}
@@ -496,7 +504,7 @@ function PasswordSection({ password }: { password: PasswordChange }) {
                       return (
                         <li key={r.id} data-met={met || undefined}>
                           {r.label}
-                          <span className="sr-only">{met ? "（満たしています）" : "（満たしていません）"}</span>
+                          <span className="sr-only">{met ? en ? " (met)" : "（満たしています）" : en ? " (not met)" : "（満たしていません）"}</span>
                           {met && (
                             <span aria-hidden="true" className="ms-1 text-success">
                               ✓
@@ -522,15 +530,15 @@ function PasswordSection({ password }: { password: PasswordChange }) {
               onClick={() => (dirty && !unresolved ? setDiscardOpen(true) : close())}
               data-testid="password-cancel"
             >
-              キャンセル
+              {en ? "Cancel" : "キャンセル"}
             </Button>
             <Button type="submit" form={`${id}-form`} loading={state.kind === "busy"} data-testid="password-submit">
-              パスワードを変更
+              {en ? "Change password" : "パスワードを変更"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <DiscardChangesAlert open={discardOpen} onOpenChange={setDiscardOpen} onDiscard={close} description="入力したパスワードは消えます。" />
+      <DiscardChangesAlert open={discardOpen} onOpenChange={setDiscardOpen} onDiscard={close} title={en ? "Discard changes?" : undefined} description={en ? "The entered passwords will be cleared." : "入力したパスワードは消えます。"} keepEditingLabel={en ? "Keep editing" : undefined} discardLabel={en ? "Discard changes" : undefined} />
     </Section>
   )
 }

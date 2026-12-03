@@ -81,6 +81,7 @@ export function AnalyticsGate({
   title,
   permissions,
   forbiddenTitle,
+  locale = "ja",
   children,
 }: {
   backend: ReferenceBackend
@@ -89,6 +90,7 @@ export function AnalyticsGate({
   permissions: PermissionId[]
   /** 閲覧の権限がない場合の見出し（「明細を表示する権限がありません」など）。既定は分析の画面の文 */
   forbiddenTitle?: string
+  locale?: "ja" | "en"
   children: (props: { base: AnalyticsBase; access: AnalyticsAccess; scopeKey: string; dataScope: string; verifying: Verifying }) => ReactNode
 }) {
   const { access, scopeKey, dataScope } = useAnalyticsAccess(backend, scope)
@@ -99,7 +101,7 @@ export function AnalyticsGate({
   if (content.mode === "hidden") {
     return (
       <PageLayout width="wide">
-        <AccessState kind="forbidden" title={forbiddenTitle ?? "分析を表示する権限がありません"} data-testid="analytics-forbidden" />
+        <AccessState kind="forbidden" title={forbiddenTitle ?? (locale === "en" ? "You cannot view analytics" : "分析を表示する権限がありません")} data-testid="analytics-forbidden" />
       </PageLayout>
     )
   }
@@ -107,19 +109,19 @@ export function AnalyticsGate({
     return (
       <PageLayout width="wide">
         <h1 className="text-page-title">{title}</h1>
-        <DataRegionError title="権限を確認できませんでした" onRetry={access.reload} data-testid="analytics-access-error" />
+        <DataRegionError title={locale === "en" ? "Could not verify access" : "権限を確認できませんでした"} onRetry={access.reload} data-testid="analytics-access-error" />
       </PageLayout>
     )
   }
   if (base.status === "error" && !base.data) {
-    const f = failureOf(base.error, "集計の条件を取得できませんでした")
+    const f = failureOf(base.error, locale === "en" ? "Could not load analysis conditions" : "集計の条件を取得できませんでした", locale)
     return (
       <PageLayout width="wide">
         <h1 className="text-page-title">{title}</h1>
         <DataRegionError
           title={f.title}
           // 画面の入口の失敗では、ほかの領域も表示していない（領域の失敗の既定の文を使わない）
-          description={f.kind === "restricted" ? f.description : "時間をおいて、もう一度お試しください。"}
+          description={f.kind === "restricted" ? f.description : locale === "en" ? "Please try again later." : "時間をおいて、もう一度お試しください。"}
           onRetry={f.retry ? base.reload : undefined}
           variant={f.kind === "restricted" ? "warning" : "destructive"}
           data-testid="analytics-base-error"
@@ -137,7 +139,7 @@ export function AnalyticsGate({
           <Skeleton className="h-32 w-full" />
         </div>
         <span className="sr-only" role="status">
-          読み込み中
+          {locale === "en" ? "Loading" : "読み込み中"}
         </span>
       </PageLayout>
     )
@@ -149,10 +151,10 @@ export function AnalyticsGate({
         <div className="mx-auto w-full max-w-(--page-width-wide,90rem) px-4 pt-4 md:px-6" data-testid="analytics-access-stale">
           <DataRegionError
             variant="warning"
-            title="最新の権限を確認できませんでした"
-            description="確認できるまで、集計の値と明細を表示しません。"
+            title={locale === "en" ? "Could not verify current access" : "最新の権限を確認できませんでした"}
+            description={locale === "en" ? "Metrics and details remain hidden until access is verified." : "確認できるまで、集計の値と明細を表示しません。"}
             onRetry={access.reload}
-            retryLabel="権限を再確認"
+            retryLabel={locale === "en" ? "Verify access again" : "権限を再確認"}
           />
         </div>
       )}
@@ -169,15 +171,15 @@ type BrowseLike<T> = { status: RegionState<T>["status"]; data: T | undefined; er
  * - 失敗は、再試行できるかを分類する（権限の不足、不正な条件は、再試行を置かない）
  * - staleLabel は、表示中の結果の条件（再取得の間に示す）
  */
-export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data: T | undefined) => ReactNode, verifying: Verifying): RegionState<T> {
+export function toRegion<T>(r: BrowseLike<T>, failureTitle: string, label: (data: T | undefined) => ReactNode, verifying: Verifying, locale: "ja" | "en" = "ja"): RegionState<T> {
   // 再確認に失敗した間は、読み込み中ではなく、確認できていないことを示す（再確認の操作は、画面の上部に置く）
-  if (verifying === "stale") return { status: "error", data: undefined, reload: r.reload, failure: { title: "権限を確認できるまで、表示しません", retry: false, kind: "restricted" } }
+  if (verifying === "stale") return { status: "error", data: undefined, reload: r.reload, failure: { title: locale === "en" ? "Hidden until access is verified" : "権限を確認できるまで、表示しません", retry: false, kind: "restricted" } }
   if (verifying) return { status: "loading", data: undefined, reload: r.reload }
   return {
     status: r.status,
     data: r.status === "error" ? undefined : r.data,
     reload: r.reload,
-    failure: r.status === "error" ? failureOf(r.error, failureTitle) : null,
+    failure: r.status === "error" ? failureOf(r.error, failureTitle, locale) : null,
     staleLabel: r.status === "refreshing" ? label(r.data) : undefined,
   }
 }

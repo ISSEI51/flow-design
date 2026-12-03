@@ -35,19 +35,23 @@ import { describeReferenceError, MockNote, orgDataScope, settingsAccessOf, Setti
 // Registry の Page に、模擬のバックエンド（backend.api.settings、auth、access）と、ルーターを、データとコールバックとして渡す。
 
 /** 3 つの設定の route（Reference Application（08）も、そのまま接続する） */
-export const settingsRoutes = {
-  "settings.profile": (context: ReferencePageContext<"settings.profile">) => context.scope && <ProfileScreen {...context} scope={context.scope} />,
-  "settings.organization": (context: ReferencePageContext<"settings.organization">) => context.scope && <OrganizationScreen {...context} scope={context.scope} />,
-  "settings.notifications": (context: ReferencePageContext<"settings.notifications">) => context.scope && <NotificationScreen {...context} scope={context.scope} />,
+export function createSettingsRoutes(locale: "ja" | "en" = "ja") {
+  return {
+    "settings.profile": (context: ReferencePageContext<"settings.profile">) => context.scope && <ProfileScreen {...context} scope={context.scope} locale={locale} />,
+    "settings.organization": (context: ReferencePageContext<"settings.organization">) => context.scope && <OrganizationScreen {...context} scope={context.scope} locale={locale} />,
+    "settings.notifications": (context: ReferencePageContext<"settings.notifications">) => context.scope && <NotificationScreen {...context} scope={context.scope} locale={locale} />,
+  }
 }
 
-function SettingsPreview({ base, initial }: { base: string; initial: ReferenceDestination }) {
-  return <ReferencePreview base={base} initial={initial} main={false} layout={SettingsShellLayout} routes={settingsRoutes} />
+export const settingsRoutes = createSettingsRoutes()
+
+function SettingsPreview({ base, initial, locale = "ja" }: { base: string; initial: ReferenceDestination; locale?: "ja" | "en" }) {
+  return <ReferencePreview base={base} initial={initial} main={false} layout={(context) => <SettingsShellLayout {...context} locale={locale} />} routes={createSettingsRoutes(locale)} />
 }
 
-export const ProfileSettingsPreview = () => <SettingsPreview base="pages-profile-settings" initial={destination("settings.profile")} />
-export const OrganizationSettingsPreview = () => <SettingsPreview base="pages-organization-settings" initial={destination("settings.organization")} />
-export const NotificationSettingsPreview = () => <SettingsPreview base="pages-notification-settings" initial={destination("settings.notifications")} />
+export const ProfileSettingsPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <SettingsPreview base="pages-profile-settings" initial={destination("settings.profile")} locale={locale} />
+export const OrganizationSettingsPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <SettingsPreview base="pages-organization-settings" initial={destination("settings.organization")} locale={locale} />
+export const NotificationSettingsPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <SettingsPreview base="pages-notification-settings" initial={destination("settings.notifications")} locale={locale} />
 
 /**
  * パスワードの変更の最後の試み（利用者ごと）。画面より長く残し、作り直した画面の照会に使う。メモリの中だけに持つ（ストレージ、URL に残さない）。
@@ -91,14 +95,19 @@ const preferenceItems: PreferenceItem[] = [
     ],
   },
 ]
+const englishPreferenceItems: PreferenceItem[] = [
+  { key: "language", label: "Display language", description: "Used for the interface text.", options: [{ value: "ja", label: "Japanese" }, { value: "en", label: "English" }] },
+  { key: "density", label: "List density", description: "Sets the row height in customer and member lists.", options: [{ value: "standard", label: "Standard" }, { value: "compact", label: "Compact" }] },
+  { key: "startPage", label: "Page after sign in", options: [{ value: "dashboard.strategic", label: "Strategic dashboard" }, { value: "dashboard.operational", label: "Operational dashboard" }, { value: "data.list", label: "Customer list" }] },
+]
 
-function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { scope: RequestScope }) {
-  const { backend, scope, params, session } = context
+function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { scope: RequestScope; locale?: "ja" | "en" }) {
+  const { backend, scope, params, session, locale = "ja" } = context
   const settings = backend.api.settings
   const userId = scope.userId
   const access = useScreenAccess(context, scope)
   const workspaceName = workspaceNameOf(context, scope)
-  const navigation = useSettingsNavigation(context, scope, access, "profile", workspaceName, params.item)
+  const navigation = useSettingsNavigation(context, scope, access, "profile", workspaceName, params.item, locale)
   const profile = useSettingsData({
     scope,
     dataScope: `profile:${userId}`,
@@ -115,7 +124,7 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
   const pending = pendingPasswordChange(backend, userId)
   const password: PasswordChange = useMemo(
     () => ({
-      description: "変更すると、セキュリティの通知が届きます。",
+      description: locale === "en" ? "Changing your password sends a security notification." : "変更すると、セキュリティの通知が届きます。",
       // 結果を確かめていない変更がある（送っている、または応答が届かなかった）
       // 送っていない試みと、「届いていない」と確かめた試みは、結果を確かめる必要がない
       pending: pending.attempt !== null && !pending.attempt.answered && !pending.attempt.notSent && !pending.attempt.notFound,
@@ -142,10 +151,10 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         try {
           reauth = await backend.api.auth.reauthenticate({ userId, password: currentPassword })
         } catch {
-          return notSent({ status: "failed", message: "本人の確認ができませんでした。通信の状態を確かめて、もう一度お試しください。" } as const)
+          return notSent({ status: "failed", message: locale === "en" ? "Identity verification failed. Check your connection and try again." : "本人の確認ができませんでした。通信の状態を確かめて、もう一度お試しください。" } as const)
         }
         if (reauth.status === "invalid-credentials") return notSent({ status: "invalid-current" } as const)
-        if (reauth.status === "rate-limited") return notSent({ status: "failed", message: "確認の回数が上限に達しました。しばらくしてから、もう一度お試しください。" } as const)
+        if (reauth.status === "rate-limited") return notSent({ status: "failed", message: locale === "en" ? "Too many verification attempts. Wait and try again." : "確認の回数が上限に達しました。しばらくしてから、もう一度お試しください。" } as const)
         try {
           const result = await backend.api.auth.changePassword({ userId, newPassword }, { operationId })
           // 結果が確定した。作り直した画面が照会したときに答えられるよう、記録は残す（answered）
@@ -194,16 +203,17 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
       },
     }),
     // pending は、利用者とバックエンドごとに同じ記録（pendingPasswordChange）である
-    [backend, userId, pending]
+    [backend, userId, pending, locale]
   )
 
   return (
     <ProfileSettings
+      locale={locale}
       navigation={navigation}
       context={`${session?.name ?? ""}・${workspaceName}`}
       userName={session?.name ?? ""}
-      scopeNote="すべての組織で共通です"
-      emailDescription="ログインと、メールでの通知に使います。"
+      scopeNote={locale === "en" ? "Shared across all organizations" : "すべての組織で共通です"}
+      emailDescription={locale === "en" ? "Used to sign in and receive email notifications." : "ログインと、メールでの通知に使います。"}
       scopeKey={userId}
       profile={profile.load}
       saveProfile={async (values, { ifMatch }) => {
@@ -215,7 +225,7 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
         return withVersion({ name: p.name }, p.version)
       }}
       nameMaxLength={50}
-      preferenceItems={preferenceItems}
+      preferenceItems={locale === "en" ? englishPreferenceItems : preferenceItems}
       preferences={preferences.load}
       savePreference={async (key, value, { ifMatch }) => {
         const result = unwrap(
@@ -242,9 +252,14 @@ const timeZoneOptions = [
   { value: "Europe/London", label: "イギリス（ロンドン）" },
   { value: "America/Los_Angeles", label: "アメリカ（ロサンゼルス）" },
 ]
+const englishTimeZoneOptions = [
+  { value: "Asia/Tokyo", label: "Japan (Tokyo)" }, { value: "Asia/Singapore", label: "Singapore" },
+  { value: "Europe/London", label: "United Kingdom (London)" }, { value: "America/Los_Angeles", label: "United States (Los Angeles)" },
+]
 const standardItems: PreferenceItem[] = [
   { key: "defaultLanguage", label: "標準の表示言語", options: [{ value: "ja", label: "日本語" }, { value: "en", label: "English" }] },
 ]
+const englishStandardItems: PreferenceItem[] = [{ key: "defaultLanguage", label: "Default display language", options: [{ value: "ja", label: "Japanese" }, { value: "en", label: "English" }] }]
 const policyItems: PolicyItem[] = [
   {
     key: "requireMfa",
@@ -267,10 +282,19 @@ const policyItems: PolicyItem[] = [
     },
   },
 ]
+const englishPolicyItems: PolicyItem[] = [
+  { key: "requireMfa", label: "Require multifactor authentication", description: "All members enter a verification code at sign in.", enableConfirm: { title: "Require multifactor authentication?", description: "All members will need a verification code at their next sign in. Members who have not set it up cannot access work pages until they do.", confirmLabel: "Require it" } },
+  { key: "enforceSecurityEmail", label: "Require security emails", description: "Members cannot turn off security emails in their personal settings.", enableConfirm: { title: "Require security emails?", description: "All members will receive security notifications by email. A personal choice to turn off email will be retained but will not apply while this policy is enabled.", confirmLabel: "Require it" } },
+]
+const englishNotificationTypeLabels: Record<string, string> = { business: "Business", job: "Jobs", security: "Security", system: "System", product: "Product" }
+const englishNotificationChannelLabels: Record<string, string> = { "in-app": "In app", email: "Email", push: "Push" }
+const englishNotificationTypeItems = notificationTypes.map((id) => ({ id, label: englishNotificationTypeLabels[id] ?? id }))
+const englishNotificationChannelItems = notificationChannels.map((id) => ({ id, label: englishNotificationChannelLabels[id] ?? id }))
 const notificationTypeItems = notificationTypes.map((id) => ({ id, label: notificationTypeLabels[id] }))
 const notificationChannelItems = notificationChannels.map((id) => ({ id, label: notificationChannelLabels[id] }))
 const mandatoryMap = Object.fromEntries(mandatoryNotifications.map((m) => [m.key, m.reason]))
 const policyLocks = [{ key: "security.email", policy: "enforceSecurityEmail", reason: "組織のポリシーで、セキュリティの通知はメールで必ず届きます" }]
+const englishPolicyLocks = [{ key: "security.email", policy: "enforceSecurityEmail", reason: "Organization policy requires security notifications by email" }]
 
 function toOrganizationRecord(o: OrganizationSettingsData): OrganizationRecord {
   const { defaultLanguage, requireMfa, enforceSecurityEmail } = o.policies.values
@@ -288,7 +312,7 @@ function toOrganizationRecord(o: OrganizationSettingsData): OrganizationRecord {
   }
 }
 
-function OrganizationScreen(context: ReferencePageContext<"settings.organization"> & { scope: RequestScope }) {
+function OrganizationScreen(context: ReferencePageContext<"settings.organization"> & { scope: RequestScope; locale?: "ja" | "en" }) {
   const { backend, scope, params, session } = context
   const settings = backend.api.settings
   const access = useScreenAccess(context, scope)
@@ -302,11 +326,12 @@ function OrganizationScreen(context: ReferencePageContext<"settings.organization
   })
   // 組織の名前は、保存した組織の設定を正とする（保存の後、カテゴリの一覧と見出しの名前を更新する）
   const workspaceName = organization.load.status === "ready" ? organization.load.value.basics.name : workspaceNameOf(context, scope)
-  const navigation = useSettingsNavigation(context, scope, access, "organization", workspaceName, params.item)
+  const navigation = useSettingsNavigation(context, scope, access, "organization", workspaceName, params.item, context.locale)
   const ifMatch = (v: unknown) => (v === undefined ? undefined : Number(v))
   const verifyOrg = useCallback((signal: AbortSignal) => settings.getOrganization(scope, { signal }).then(toOrganizationRecord), [settings, scope])
   return (
     <OrganizationSettings
+      locale={context.locale}
       navigation={navigation}
       context={`${session?.name ?? ""}・${workspaceName}`}
       workspaceName={workspaceName}
@@ -315,13 +340,13 @@ function OrganizationScreen(context: ReferencePageContext<"settings.organization
       viewPermissions={["settings.org.view"]}
       editPermissions={["settings.org.edit"]}
       organization={organization.load}
-      timeZoneOptions={timeZoneOptions}
-      standardItems={standardItems}
-      policyItems={policyItems}
-      notificationTypes={notificationTypeItems}
-      notificationChannels={notificationChannelItems}
-      mandatoryNotifications={mandatoryMap}
-      policyNotificationLocks={policyLocks}
+      timeZoneOptions={context.locale === "en" ? englishTimeZoneOptions : timeZoneOptions}
+      standardItems={context.locale === "en" ? englishStandardItems : standardItems}
+      policyItems={context.locale === "en" ? englishPolicyItems : policyItems}
+      notificationTypes={context.locale === "en" ? englishNotificationTypeItems : notificationTypeItems}
+      notificationChannels={context.locale === "en" ? englishNotificationChannelItems : notificationChannelItems}
+      mandatoryNotifications={context.locale === "en" ? Object.fromEntries(mandatoryNotifications.map((m) => [m.key, "Required notification" ])) : mandatoryMap}
+      policyNotificationLocks={context.locale === "en" ? englishPolicyLocks : policyLocks}
       saveBasics={async (values, { ifMatch: version }) => {
         const result = unwrap(await settings.updateOrganization(scope, { expectedVersion: Number(version ?? 0), values: { ...values, weekStartsOn: values.weekStartsOn as WeekStartsOn } }, { operationId: createOperationId() }))
         return withVersion(result.basics, result.version)
@@ -357,9 +382,9 @@ function OrganizationScreen(context: ReferencePageContext<"settings.organization
       onPermissionDenied={access.reload}
       onRetryAccess={access.reload}
       descriptions={{
-        basics: "タイムゾーン、週の始まり、会計年度は、ダッシュボードと分析の期間の区切りに使います。変更すると、集計の期間が変わります。",
-        timeZone: "集計の日付の区切りと、通知を控える時間の判定に使います。",
-        businessHours: "その日の業務の進み具合（処理した件数と、経過した業務時間の割合）の計算に使います。",
+        basics: context.locale === "en" ? "Time zone, week start, and fiscal year determine dashboard and analytics periods. Changing them changes reporting periods." : "タイムゾーン、週の始まり、会計年度は、ダッシュボードと分析の期間の区切りに使います。変更すると、集計の期間が変わります。",
+        timeZone: context.locale === "en" ? "Used for reporting date boundaries and quiet hours." : "集計の日付の区切りと、通知を控える時間の判定に使います。",
+        businessHours: context.locale === "en" ? "Used to calculate daily work progress from completed work and elapsed business hours." : "その日の業務の進み具合（処理した件数と、経過した業務時間の割合）の計算に使います。",
       }}
       describeError={describeReferenceError}
     />
@@ -375,10 +400,19 @@ const typeDescriptions: Record<string, string> = {
   system: "メンテナンスと障害",
   product: "新しい機能のお知らせ",
 }
+const englishTypeDescriptions: Record<string, string> = {
+  business: "Changes in assigned customers, new contracts, and cancellations",
+  job: "Customer import completed",
+  security: "Role and password changes",
+  system: "Maintenance and incidents",
+  product: "New features",
+}
 const deliveryTypes = notificationTypes.map((id) => ({ id, label: notificationTypeLabels[id], description: typeDescriptions[id] }))
 const deliveryChannels = notificationChannels.map((id) => ({ id, label: notificationChannelLabels[id], requiresDevicePermission: id === "push" }))
+const englishDeliveryTypes = notificationTypes.map((id) => ({ id, label: englishNotificationTypeLabels[id] ?? id, description: englishTypeDescriptions[id] }))
+const englishDeliveryChannels = notificationChannels.map((id) => ({ id, label: englishNotificationChannelLabels[id] ?? id, requiresDevicePermission: id === "push" }))
 
-function toNotificationRecord(n: NotificationSettingsData): NotificationSettingsRecord {
+function toNotificationRecord(n: NotificationSettingsData, locale: "ja" | "en" = "ja"): NotificationSettingsRecord {
   return {
     cells: Object.fromEntries(
       n.channels.map((c) => [
@@ -387,7 +421,7 @@ function toNotificationRecord(n: NotificationSettingsData): NotificationSettings
           user: c.user,
           standard: c.organizationDefault ?? c.productDefault,
           standardSource: c.organizationDefault !== undefined ? "organization" : "product",
-          enforced: c.enforced !== undefined ? { value: c.enforced, reason: c.enforcedReason ?? "" } : null,
+          enforced: c.enforced !== undefined ? { value: c.enforced, reason: locale === "en" ? "Required by organization policy" : c.enforcedReason ?? "" } : null,
           version: c.version,
         },
       ])
@@ -395,20 +429,20 @@ function toNotificationRecord(n: NotificationSettingsData): NotificationSettings
     schedule: { digest: n.digest === "daily", quietHours: n.quietHours },
     scheduleVersion: n.scheduleVersion,
     timeZone: n.timeZone,
-    timeZoneLabel: timeZoneOptions.find((o) => o.value === n.timeZone)?.label,
+    timeZoneLabel: (locale === "en" ? englishTimeZoneOptions : timeZoneOptions).find((o) => o.value === n.timeZone)?.label,
   }
 }
 
-function NotificationScreen(context: ReferencePageContext<"settings.notifications"> & { scope: RequestScope }) {
+function NotificationScreen(context: ReferencePageContext<"settings.notifications"> & { scope: RequestScope; locale?: "ja" | "en" }) {
   const { backend, scope, params, session } = context
   const settings = backend.api.settings
   const access = useScreenAccess(context, scope)
   const workspaceName = workspaceNameOf(context, scope)
-  const navigation = useSettingsNavigation(context, scope, access, "notifications", workspaceName, params.item)
+  const navigation = useSettingsNavigation(context, scope, access, "notifications", workspaceName, params.item, context.locale)
   const data = useSettingsData({
     scope,
     dataScope: `notifications:${referenceScopeKey(scope)}`,
-    fetcher: (signal) => settings.getNotifications(scope, { signal }).then(toNotificationRecord),
+    fetcher: (signal) => settings.getNotifications(scope, { signal }).then((n) => toNotificationRecord(n, context.locale)),
   })
   const fetchCell = async (key: string, signal?: AbortSignal) => {
     const n = await settings.getNotifications(scope, { signal })
@@ -417,13 +451,14 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
   }
   return (
     <NotificationSettings
+      locale={context.locale}
       navigation={navigation}
       context={`${session?.name ?? ""}・${workspaceName}`}
       userName={session?.name ?? ""}
       workspaceName={workspaceName}
       scopeKey={referenceScopeKey(scope)}
-      types={deliveryTypes}
-      channels={deliveryChannels}
+      types={context.locale === "en" ? englishDeliveryTypes : deliveryTypes}
+      channels={context.locale === "en" ? englishDeliveryChannels : deliveryChannels}
       settings={data.load}
       saveChannel={async (key, value, { ifMatch }) => {
         const state = unwrap(await settings.setNotificationChannel(scope, { key: key as NotificationSettingKey, value, ifMatch: Number(ifMatch ?? 0) }, { operationId: createOperationId() }))
@@ -443,7 +478,7 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
             const c = current.channels.find((x) => x.key === item.id)
             if (c) saved[item.id] = withVersion(c.user ?? null, c.version)
           } else if (item.outcome === "failed") {
-            errors[item.id] = rejectionError({ outcome: "rejected", operationId: null, reason: (item.reason ?? "failed") as never, code: item.code ?? null, message: item.message ?? "保存できませんでした" })
+            errors[item.id] = rejectionError({ outcome: "rejected", operationId: null, reason: (item.reason ?? "failed") as never, code: item.code ?? null, message: context.locale === "en" ? "Could not save this setting" : item.message ?? "保存できませんでした" })
           }
         }
         return partialSaveResult<Record<string, boolean | null>>(saved, errors)
@@ -459,15 +494,15 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
         return withVersion({ digest: n.digest === "daily", quietHours: n.quietHours }, n.scheduleVersion)
       }}
       devicePermission="default"
-      readNote="メールやプッシュ通知で届いても、通知は既読になりません。既読になるのは、アプリ内で通知を開いたときです。"
+      readNote={context.locale === "en" ? "Email and push delivery do not mark notifications as read. Only opening a notification in the app does." : "メールやプッシュ通知で届いても、通知は既読になりません。既読になるのは、アプリ内で通知を開いたときです。"}
       scheduleText={{
-        digestLabel: "メールを 1 日 1 回にまとめて受け取る",
-        digestNote: "まとめるのはメールの通知だけです。セキュリティの通知は、まとめずにすぐ送ります。",
-        quietLabel: "メールとプッシュ通知を控える時間を決める",
-        quietEffect: "メールとプッシュ通知を送りません。",
-        quietNote: "アプリ内の通知と、セキュリティの通知は、この時間も届きます。",
+        digestLabel: context.locale === "en" ? "Receive email notifications once a day" : "メールを 1 日 1 回にまとめて受け取る",
+        digestNote: context.locale === "en" ? "Only email notifications are grouped. Security notifications are sent immediately." : "まとめるのはメールの通知だけです。セキュリティの通知は、まとめずにすぐ送ります。",
+        quietLabel: context.locale === "en" ? "Set quiet hours for email and push" : "メールとプッシュ通知を控える時間を決める",
+        quietEffect: context.locale === "en" ? "Email and push notifications are paused." : "メールとプッシュ通知を送りません。",
+        quietNote: context.locale === "en" ? "In-app and security notifications still arrive during this time." : "アプリ内の通知と、セキュリティの通知は、この時間も届きます。",
       }}
-      deliveryNote={<MockNote>検証用の表示：この画面の設定は模擬の処理です。メールとプッシュ通知は送信しません。端末の通知の許可も求めません。</MockNote>}
+      deliveryNote={<MockNote>{context.locale === "en" ? "Demo: settings here use simulated processing. Email and push notifications are not sent, and device permission is not requested." : "検証用の表示：この画面の設定は模擬の処理です。メールとプッシュ通知は送信しません。端末の通知の許可も求めません。"}</MockNote>}
       describeError={describeReferenceError}
     />
   )

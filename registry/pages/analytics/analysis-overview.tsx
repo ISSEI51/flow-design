@@ -71,6 +71,7 @@ type OverviewDetailsData<M extends string, F extends AnalyticsFilterValues, R> =
 }
 
 type AnalysisOverviewProps<M extends string, F extends AnalyticsFilterValues, D extends string, R extends RowData> = {
+  locale?: "ja" | "en"
   title: string
   /** 見出しの補足（模擬のデータであることなど）。製品の説明の文は置かない */
   description?: React.ReactNode
@@ -158,7 +159,9 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
   onRestored,
   onLeave,
   scrollElement,
+  locale = "ja",
 }: AnalysisOverviewProps<M, F, D, R>) {
+  const en = locale === "en"
   const root = React.useRef<HTMLDivElement>(null)
   const leave = useLeaveLink({ root, onLeave, scrollElement })
   const link = (request: DrillRequest<M, F, D>) => {
@@ -171,7 +174,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
   const spec = metrics.find((m) => m.id === metric) ?? metrics[0]
   const selection = crossFilter.selection
   const dimensionLabel = (d: string) => dimensions.find((x) => x.value === d)?.label ?? d
-  const selectionNote = selection ? `${dimensionLabel(selection.field)}：${selection.label}（内訳で選択）` : null
+  const selectionNote = selection ? en ? `${dimensionLabel(selection.field)}: ${selection.label} (selected in breakdown)` : `${dimensionLabel(selection.field)}：${selection.label}（内訳で選択）` : null
   const period = analysis.period
   const outOfRange = period.status === "ready" && dataStart !== undefined && period.range.from.getTime() < dataStart.getTime()
   // 内訳の選択を解除すると、解除の Chip はなくなる。フォーカスを、選んでいた区分の行へ戻す（body に残さない）
@@ -194,43 +197,46 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
-            <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} data-testid="overview-applied" />
+            <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} locale={locale} data-testid="overview-applied" />
           </PageHeaderContent>
         </PageHeader>
 
-        <AnalyticsConditions analysis={analysis} context={context} presets={periodPresets} comparisonOptions={comparisonOptions} fields={filterFields} min={dataStart} notice={notice} />
+        <AnalyticsConditions analysis={analysis} context={context} presets={periodPresets} comparisonOptions={comparisonOptions} fields={filterFields} min={dataStart} notice={notice} locale={locale} />
 
         {analysis.status === "invalid" ? (
-          <DataRegionError variant="warning" title="分析の条件が正しくありません" description={analysis.invalidReason ?? undefined} data-testid="overview-invalid" />
+          <DataRegionError variant="warning" title={en ? "Invalid analysis conditions" : "分析の条件が正しくありません"} description={analysis.invalidReason ?? undefined} data-testid="overview-invalid" />
         ) : (
           <>
             {outOfRange && (
               <DataRegionError
                 variant="warning"
-                title="期間に、集計できる範囲の外の日が含まれます"
-                description={`集計できるのは ${dateText(toDateString(dataStart!))}〜${dateText(toDateString(context.today))} です。範囲の外を含む期間の合計と率は「—」（データなし）と示し、0 として数えません。`}
+                title={en ? "The period includes dates outside the available data" : "期間に、集計できる範囲の外の日が含まれます"}
+                description={en ? `Data is available from ${dateText(toDateString(dataStart!), locale)} to ${dateText(toDateString(context.today), locale)}. Totals and rates outside this range show as no data, not zero.` : `集計できるのは ${dateText(toDateString(dataStart!))}〜${dateText(toDateString(context.today))} です。範囲の外を含む期間の合計と率は「—」（データなし）と示し、0 として数えません。`}
                 data-testid="overview-out-of-range"
               />
             )}
             <SectionStack spacing="section">
-              <SummaryRegion metrics={metrics} summary={summary} analysis={analysis} context={context} link={link} selectionNote={selectionNote} comparisonLink={comparison} />
+              <SummaryRegion metrics={metrics} summary={summary} analysis={analysis} context={context} link={link} selectionNote={selectionNote} comparisonLink={comparison} locale={locale} />
 
               <AnalysisRegion
-                title={`${spec.label}の推移`}
+                title={en ? `${spec.label} trend` : `${spec.label}の推移`}
+                stalePrefix={en ? "Showing: " : undefined}
+                refreshLabel={en ? "Refreshing" : undefined}
+                retryLabel={en ? "Try again" : undefined}
                 divider
                 status={trend.status}
                 staleLabel={trend.staleLabel}
-                error={regionError(trend, "推移を取得できませんでした")}
+                error={regionError(trend, en ? "Could not load trend" : "推移を取得できませんでした", locale)}
                 conditions={selectionNote ? <AnalysisScopeNote>{selectionNote}</AnalysisScopeNote> : null}
                 actions={
                   <>
-                    <RegionSelect label="指標" value={metric} options={metrics.map((m) => ({ value: m.id, label: m.label }))} onChange={onMetricChange} testId="overview-metric" />
-                    <GranularitySelect value={analysis.granularity} onValueChange={analysis.setGranularity} options={analysis.granularities} shown={granularityOptions} />
+                    <RegionSelect label={en ? "Metric" : "指標"} value={metric} options={metrics.map((m) => ({ value: m.id, label: m.label }))} onChange={onMetricChange} testId="overview-metric" />
+                    <GranularitySelect value={analysis.granularity} onValueChange={analysis.setGranularity} options={analysis.granularities} shown={granularityOptions} locale={en ? "en-US" : undefined} />
                     <div className="flex flex-col gap-1">
                       <span className="text-caption text-muted-foreground" aria-hidden="true">
-                        表示
+                        {en ? "View" : "表示"}
                       </span>
-                      <ViewSwitcher label="推移の表示" value={view} onValueChange={onViewChange} options={viewOptions} data-testid="overview-view" />
+                      <ViewSwitcher label={en ? "Trend view" : "推移の表示"} value={view} onValueChange={onViewChange} options={en ? [{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }] : viewOptions} data-testid="overview-view" />
                     </div>
                   </>
                 }
@@ -239,7 +245,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 {trend.data && (
                   <TrendChart
                     // 表示中のデータの指標の書式で描く（指標を変えた直後の再取得の間に、前の指標の値を新しい指標の書式で描かない）
-                    title={`${trendSpec.label}の推移`}
+                    title={en ? `${trendSpec.label} trend` : `${trendSpec.label}の推移`}
                     format={trendSpec.format}
                     view={view}
                     zeroBased={trendSpec.kind !== "point"}
@@ -253,20 +259,24 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                       partial: p.partial,
                       drill: link({ metric: trend.data!.metric, range: { from: p.from, to: p.to }, filters: trend.data!.applied.filters, member: null }),
                     }))}
+                    locale={locale}
                     testId="overview-trend-content"
                   />
                 )}
               </AnalysisRegion>
 
               <AnalysisRegion
-                title={`${spec.label}の内訳`}
+                title={en ? `${spec.label} breakdown` : `${spec.label}の内訳`}
+                stalePrefix={en ? "Showing: " : undefined}
+                refreshLabel={en ? "Refreshing" : undefined}
+                retryLabel={en ? "Try again" : undefined}
                 divider
-                description="区分を選ぶと、推移と明細をその区分で絞り込みます。主要な指標は変わりません。"
+                description={en ? "Select a segment to filter the trend and details. Key metrics remain unchanged." : "区分を選ぶと、推移と明細をその区分で絞り込みます。主要な指標は変わりません。"}
                 status={breakdown.status}
                 staleLabel={breakdown.staleLabel}
-                error={regionError(breakdown, "内訳を取得できませんでした")}
+                error={regionError(breakdown, en ? "Could not load breakdown" : "内訳を取得できませんでした", locale)}
                 conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} />}
-                actions={<RegionSelect label="区分" value={dimension} options={dimensions} onChange={onDimensionChange} testId="overview-dimension" />}
+                actions={<RegionSelect label={en ? "Group by" : "区分"} value={dimension} options={dimensions} onChange={onDimensionChange} testId="overview-dimension" />}
                 data-testid="overview-breakdown"
               >
                 {breakdown.data && (
@@ -277,20 +287,24 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                     // 再取得の間と、区分を切り替えた直後（前の区分の棒が残っている間）は、選択を受け付けない
                     selectDisabled={breakdown.status !== "ready" || breakdown.data.dimension !== dimension}
                     link={link}
+                    locale={locale}
                   />
                 )}
               </AnalysisRegion>
 
               <AnalysisRegion
-                title={`${spec.label}の明細`}
+                title={en ? `${spec.label} details` : `${spec.label}の明細`}
+                stalePrefix={en ? "Showing: " : undefined}
+                refreshLabel={en ? "Refreshing" : undefined}
+                retryLabel={en ? "Try again" : undefined}
                 divider
                 status={details.status}
                 staleLabel={details.staleLabel}
-                error={regionError(details, "明細を取得できませんでした")}
+                error={regionError(details, en ? "Could not load details" : "明細を取得できませんでした", locale)}
                 conditions={selectionNote ? <AnalysisScopeNote>{selectionNote}</AnalysisScopeNote> : null}
                 data-testid="overview-details"
               >
-                {details.data && <DetailsContent data={details.data} spec={metrics.find((m) => m.id === details.data!.metric) ?? spec} columns={detailColumns} rowKey={detailRowKey} order={detailOrder} link={link} status={details.status} />}
+                {details.data && <DetailsContent data={details.data} spec={metrics.find((m) => m.id === details.data!.metric) ?? spec} columns={detailColumns} rowKey={detailRowKey} order={detailOrder} link={link} status={details.status} locale={locale} />}
               </AnalysisRegion>
             </SectionStack>
           </>
@@ -308,6 +322,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   link,
   selectionNote,
   comparisonLink,
+  locale = "ja",
 }: {
   metrics: readonly AnalyticsMetricSpec<M>[]
   summary: RegionState<OverviewSummaryData<M, F>>
@@ -316,17 +331,22 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   link: (request: DrillRequest<M, F, D>) => LinkProps | null
   selectionNote: string | null
   comparisonLink: LinkProps | null
+  locale?: "ja" | "en"
 }) {
+  const en = locale === "en"
   const s = summary.data
   const st = summary.status
   // 公平でない比較の理由は、ここに 1 回だけ示す（指標ごとには短い文）
-  const note = s ? unfairNote({ cumulative: s.comparisons.default, point: s.comparisons.point }, includesToday(s.applied.range, context)) : null
+  const note = s ? unfairNote({ cumulative: s.comparisons.default, point: s.comparisons.point }, includesToday(s.applied.range, context), locale) : null
   return (
     <AnalysisRegion
-      title="主要な指標"
+      title={en ? "Key metrics" : "主要な指標"}
       status={st}
       staleLabel={summary.staleLabel}
-      error={regionError(summary, "主要な指標を取得できませんでした")}
+      stalePrefix={en ? "Showing: " : undefined}
+      refreshLabel={en ? "Refreshing" : undefined}
+      retryLabel={en ? "Try again" : undefined}
+      error={regionError(summary, en ? "Could not load key metrics" : "主要な指標を取得できませんでした", locale)}
       conditions={
         <>
           {note && (
@@ -334,7 +354,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
               {note}
             </AnalysisScopeNote>
           )}
-          {selectionNote && <AnalysisScopeNote>内訳の選択は、主要な指標には適用していません</AnalysisScopeNote>}
+          {selectionNote && <AnalysisScopeNote>{en ? "The breakdown selection does not affect key metrics." : "内訳の選択は、主要な指標には適用していません"}</AnalysisScopeNote>}
         </>
       }
       data-testid="overview-summary"
@@ -369,23 +389,23 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                   <MetricDefinition label={m.label}>
                     <p>
                       {m.definition}
-                      {m.kind === "point" ? "（期間の最終日の値）" : ""}。
+                      {m.kind === "point" ? en ? " (value at the end of the period)" : "（期間の最終日の値）" : ""}{en ? "." : "。"}
                     </p>
                     {m.baseLabel && base !== undefined && (
                       <p className="tabular-nums">
-                        {m.baseLabel}：{fmt(base, m.baseFormat ?? {})}
+                        {m.baseLabel}{en ? ": " : "："}{fmt(base, m.baseFormat ?? {})}
                       </p>
                     )}
                   </MetricDefinition>
                 }
                 comparison={
                   showCmp && cmp.status === "ready" && unfair ? (
-                    <Incomparable label={comparisonShort(cmp.mode)} baseline={`（${baselineName(cmp) ?? ""} ${fmt(baseline, format)}）`} data-testid={`overview-comparison-${m.id}`} />
+                    <Incomparable label={comparisonShort(cmp.mode, locale)} baseline={en ? `(${baselineName(cmp, locale) ?? ""} ${fmt(baseline, format)})` : `（${baselineName(cmp) ?? ""} ${fmt(baseline, format)}）`} data-testid={`overview-comparison-${m.id}`} locale={locale} />
                   ) : showCmp && cmp.status === "ready" ? (
                     <ComparisonValue
                       result={result}
-                      label={comparisonShort(cmp.mode)}
-                      baseline={`${baselineName(cmp) ?? ""} ${fmt(baseline, format)}`}
+                      label={comparisonShort(cmp.mode, locale)}
+                      baseline={`${baselineName(cmp, locale) ?? ""} ${fmt(baseline, format)}`}
                       direction={m.direction}
                       kind={ratio ? "ratio" : "amount"}
                       format={format}
@@ -394,11 +414,11 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                     />
                   ) : undefined
                 }
-                note={showCmp && m.kind === "point" && cmp.status === "ready" ? `比較：${dateText(toDateString(cmp.range.to))}時点` : undefined}
+                note={showCmp && m.kind === "point" && cmp.status === "ready" ? en ? `Compared as of ${dateText(toDateString(cmp.range.to), locale)}` : `比較：${dateText(toDateString(cmp.range.to))}時点` : undefined}
                 action={
                   drill && (
                     <DrillDownLink origin={`metric:${m.id}`} href={drill.href} onClick={drill.onClick} className="text-caption">
-                      <span className="sr-only">{m.label}の</span>明細を見る
+                      <span className="sr-only">{en ? `${m.label} ` : `${m.label}の`}</span>{en ? "View details" : "明細を見る"}
                     </DrillDownLink>
                   )
                 }
@@ -411,7 +431,7 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
       {comparisonLink && (
         <div className="mt-8">
           <DrillDownLink origin="summary:comparison" href={comparisonLink.href} onClick={comparisonLink.onClick} data-testid="overview-comparison-link">
-            同じ条件で期間を比較する
+            {en ? "Compare periods with the same conditions" : "同じ条件で期間を比較する"}
           </DrillDownLink>
         </div>
       )}
@@ -425,37 +445,41 @@ function BreakdownContent<M extends string, F extends AnalyticsFilterValues, D e
   crossFilter,
   selectDisabled,
   link,
+  locale = "ja",
 }: {
   data: OverviewBreakdownData<M, F, D>
   spec: AnalyticsMetricSpec<M>
   crossFilter: ReturnType<typeof useCrossFilter>
   selectDisabled: boolean
   link: (request: DrillRequest<M, F, D>) => LinkProps | null
+  locale?: "ja" | "en"
 }) {
+  const en = locale === "en"
   const range = data.applied.range
-  if (data.groups.length === 0) return <p className="text-ui text-muted-foreground">この条件で表示できる区分はありません。</p>
-  const cmpName = baselineName(data.comparison)
+  if (data.groups.length === 0) return <p className="text-ui text-muted-foreground">{en ? "No segments are available for these conditions." : "この条件で表示できる区分はありません。"}</p>
+  const cmpName = baselineName(data.comparison, locale)
   return (
     <BreakdownBars
       testId="overview-breakdown-bars"
+      locale={locale}
       format={spec.format}
       selected={crossFilter.selection?.source === BREAKDOWN_SOURCE && crossFilter.selection.field === data.dimension ? crossFilter.selection.value : null}
       selectDisabled={selectDisabled}
       onSelect={(item) => crossFilter.toggle({ source: BREAKDOWN_SOURCE, field: data.dimension, value: item.key, label: item.label, targets: ["trend", "details"] })}
-      selectLabel={(item) => `${item.label}で推移と明細を絞り込む（${spec.label} ${fmt(item.value, spec.format)}）`}
+      selectLabel={(item) => en ? `Filter trend and details to ${item.label} (${spec.label} ${fmt(item.value, spec.format)})` : `${item.label}で推移と明細を絞り込む（${spec.label} ${fmt(item.value, spec.format)}）`}
       items={data.groups.map((g) => ({
         key: g.key,
-        label: g.other ? `${g.label}（${g.members.length}区分）` : g.label,
+        label: g.other ? en ? `${g.label} (${g.members.length} segments)` : `${g.label}（${g.members.length}区分）` : g.label,
         value: g.value,
         selectable: !g.other,
         detail: [
           cmpName && g.baseline !== undefined ? `${cmpName} ${fmt(g.baseline, spec.format)}` : null,
-          spec.baseLabel && g.base !== undefined && g.base !== null ? `分母 ${fmt(g.base, spec.baseFormat ?? {})}` : null,
+          spec.baseLabel && g.base !== undefined && g.base !== null ? en ? `Base ${fmt(g.base, spec.baseFormat ?? {})}` : `分母 ${fmt(g.base, spec.baseFormat ?? {})}` : null,
         ]
           .filter(Boolean)
           .join(" ・ "),
         drill: range ? link({ metric: data.metric, range, filters: data.applied.filters, member: { dimension: data.dimension, keys: g.members } }) : null,
-        drillLabel: `${g.label}の明細`,
+        drillLabel: en ? `${g.label} details` : `${g.label}の明細`,
       }))}
     />
   )
@@ -469,6 +493,7 @@ function DetailsContent<M extends string, F extends AnalyticsFilterValues, D ext
   order,
   link,
   status,
+  locale = "ja",
 }: {
   data: OverviewDetailsData<M, F, R>
   spec: AnalyticsMetricSpec<M>
@@ -477,33 +502,35 @@ function DetailsContent<M extends string, F extends AnalyticsFilterValues, D ext
   order: string
   link: (request: DrillRequest<M, F, D>) => LinkProps | null
   status: RegionState<unknown>["status"]
+  locale?: "ja" | "en"
 }) {
+  const en = locale === "en"
   const range = data.applied.range
   const all = range ? link({ metric: data.metric, range, filters: data.applied.filters, member: null }) : null
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <p className="text-ui" data-testid="overview-details-count">
-        <span className="tabular-nums">{`${spec.detailUnit}の明細 ${data.total.toLocaleString("ja-JP")}件`}</span>
-        {data.rows.length < data.total && <span className="text-muted-foreground">{`（${order}に ${data.rows.length}件を表示）`}</span>}
+        <span className="tabular-nums">{en ? `${data.total.toLocaleString("en-US")} ${spec.detailUnit} details` : `${spec.detailUnit}の明細 ${data.total.toLocaleString("ja-JP")}件`}</span>
+        {data.rows.length < data.total && <span className="text-muted-foreground">{en ? ` (showing ${data.rows.length} in ${order})` : `（${order}に ${data.rows.length}件を表示）`}</span>}
         {data.hiddenCount !== null && data.hiddenCount > 0 && (
           <span className="block text-caption text-muted-foreground" data-testid="overview-details-hidden">
-            {`ほかに、閲覧の権限がない ${data.hiddenCount.toLocaleString("ja-JP")}件があります（集計の値には含まれます）。`}
+            {en ? `${data.hiddenCount.toLocaleString("en-US")} more items are hidden because you lack access (they are included in the aggregate).` : `ほかに、閲覧の権限がない ${data.hiddenCount.toLocaleString("ja-JP")}件があります（集計の値には含まれます）。`}
           </span>
         )}
         {data.hiddenCount === null && (
           <span className="block text-caption text-muted-foreground" data-testid="overview-details-concealed">
-            閲覧の権限がある明細だけを表示しています。集計の値と件数が一致しない場合があります。
+            {en ? "Only details you can view are shown. The count may differ from the aggregate." : "閲覧の権限がある明細だけを表示しています。集計の値と件数が一致しない場合があります。"}
           </span>
         )}
       </p>
       {data.rows.length > 0 ? (
-        <DetailTable rows={data.rows} columns={columns} rowKey={rowKey} caption={`${spec.label}の明細`} status={status === "refreshing" ? "refreshing" : "ready"} testId="overview-details-table" />
+        <DetailTable rows={data.rows} columns={columns} rowKey={rowKey} caption={en ? `${spec.label} details` : `${spec.label}の明細`} status={status === "refreshing" ? "refreshing" : "ready"} testId="overview-details-table" locale={locale} />
       ) : (
-        <p className="text-ui text-muted-foreground">この条件で表示できる明細はありません。</p>
+        <p className="text-ui text-muted-foreground">{en ? "No details are available for these conditions." : "この条件で表示できる明細はありません。"}</p>
       )}
       {all && (
         <DrillDownLink origin="details:all" href={all.href} onClick={all.onClick} className="self-start" data-testid="overview-details-all">
-          すべての明細を見る
+          {en ? "View all details" : "すべての明細を見る"}
         </DrillDownLink>
       )}
     </div>

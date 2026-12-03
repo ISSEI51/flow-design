@@ -75,6 +75,7 @@ export type NotificationSettingsRecord = {
 type ChannelValues = Record<string, boolean | null>
 
 export type NotificationSettingsProps = {
+  locale?: "ja" | "en"
   navigation: SettingsNavigation
   context?: React.ReactNode
   userName: string
@@ -131,20 +132,22 @@ const defaultScheduleText: ScheduleText = {
 
 export function NotificationSettings(props: NotificationSettingsProps) {
   const { settings } = props
+  const en = props.locale === "en"
   return (
     <SettingsPage
       navigation={props.navigation}
       categoryId="notifications"
-      title="通知"
+      title={en ? "Notifications" : "通知"}
+      locale={props.locale}
       context={props.context}
-      scopeText={`対象：${props.userName}さん（${props.workspaceName}での通知。あなただけに適用されます）`}
+      scopeText={en ? `Scope: ${props.userName} (notifications in ${props.workspaceName}; applies only to you)` : `対象：${props.userName}さん（${props.workspaceName}での通知。あなただけに適用されます）`}
       data-testid="notification-settings"
     >
       {settings.status === "ready" ? (
         // スコープ（利用者と組織）が変わったら、作り直す（前の組織の設定と保存の状態を残さない）
         <NotificationContent key={props.scopeKey} {...props} record={settings.value} />
       ) : (
-        <SettingsLoadState load={settings} title="通知の設定" rows={4} />
+        <SettingsLoadState load={settings} title={en ? "Notification settings" : "通知の設定"} rows={4} locale={props.locale} />
       )}
     </SettingsPage>
   )
@@ -161,11 +164,12 @@ function NotificationContent(props: NotificationSettingsProps & { record: Notifi
 
 // ---------------------------------------------------------------- 種類 × チャネル（項目ごとの即時保存）
 
-function ChannelSection({ record, types, channels, scopeKey, saveChannel, verifyChannel, saveChannels, devicePermission, deliveryNote, readNote, describeError }: NotificationSettingsProps & { record: NotificationSettingsRecord }) {
+function ChannelSection({ record, types, channels, scopeKey, saveChannel, verifyChannel, saveChannels, devicePermission, deliveryNote, readNote, describeError, locale = "ja" }: NotificationSettingsProps & { record: NotificationSettingsRecord }) {
+  const en = locale === "en"
   const keys = React.useMemo(() => types.flatMap((t) => channels.map((c) => notificationKey(t.id, c.id))), [types, channels])
   const initial = React.useMemo(() => Object.fromEntries(keys.map((k) => [k, record.cells[k]?.user ?? null])) as ChannelValues, [keys, record])
   const versions = React.useMemo(() => Object.fromEntries(keys.map((k) => [k, record.cells[k]?.version ?? 0])), [keys, record])
-  const labelOf = (key: string) => `${notificationItemLabel(types, channels, key)}の設定`
+  const labelOf = (key: string) => `${notificationItemLabel(types, channels, key)}${en ? " setting" : "の設定"}`
   const [announcement, setAnnouncement] = React.useState("")
   const [resetNote, setResetNote] = React.useState("")
   const [resetting, setResetting] = React.useState(false)
@@ -177,8 +181,8 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
     save: (key, value, context) => saveChannel(key, value, context).then((r) => track(key, r)),
     verify: (key, context) => verifyChannel(key, context).then((r) => track(key, r)),
     describe: (error, kind) => (kind === "invalid" ? describeError?.(error) : undefined),
-    onSettled: (key, status) => setAnnouncement(statusSentence(labelOf(key), status)),
-    onVerified: (key, status) => setAnnouncement(statusSentence(labelOf(key), status)),
+    onSettled: (key, status) => setAnnouncement(statusSentence(labelOf(key), status, locale)),
+    onVerified: (key, status) => setAnnouncement(statusSentence(labelOf(key), status, locale)),
   })
 
   // ほかの場所の変更の後に取得し直した値を、保存中でない項目に反映する
@@ -216,7 +220,14 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
       unknown: "標準に戻せたかを確認できませんでした。各項目の「保存されたかを確認」で確かめてください。",
       blocked: "保存の結果を確認していない項目があるため、標準に戻していません。",
     }
-    setResetNote(texts[outcome] ?? "")
+    const englishTexts: typeof texts = {
+      saved: "Restored defaults.", superseded: "Restored defaults. Changes made during the reset were saved separately.",
+      partial: "Some settings could not be reset. Check each setting's status.",
+      failed: "Could not restore defaults. The previous settings have been restored.", invalid: "Could not restore defaults. The previous settings have been restored.",
+      forbidden: "You do not have permission to restore defaults.", conflict: "Settings changed elsewhere. Verify whether each affected setting was saved.",
+      unknown: "Could not confirm whether defaults were restored. Verify each setting.", blocked: "Verify pending save results before restoring defaults.",
+    }
+    setResetNote((en ? englishTexts : texts)[outcome] ?? "")
   }
 
   // 端末の通知の許可がないため届かないプッシュ通知（個人の設定は変えない）
@@ -227,7 +238,7 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
       : types.flatMap((t) =>
           permissionChannels
             .filter((c) => resolveDeliveryChannel({ userEnabled: cellOf(t.id, c.id).checked, permission: devicePermission }).blockedBy === "permission")
-            .map((c) => `${t.label}の${c.label}`)
+            .map((c) => en ? `${t.label} via ${c.label}` : `${t.label}の${c.label}`)
         )
 
   const rowNote = (type: string) => {
@@ -237,9 +248,9 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
       const { record: c, user, lock } = cellOf(type, channel.id)
       if (!c) continue
       if (lock) {
-        if (user !== null && user !== lock.value) parts.push(`${channel.label}のあなたの設定（${user ? "受け取る" : "受け取らない"}）は保持しており、固定が外れると使われます。`)
+        if (user !== null && user !== lock.value) parts.push(en ? `Your ${channel.label} choice (${user ? "receive" : "do not receive"}) is retained and will apply when the policy is removed.` : `${channel.label}のあなたの設定（${user ? "受け取る" : "受け取らない"}）は保持しており、固定が外れると使われます。`)
       } else if (user !== null) {
-        parts.push(`${channel.label}は、あなたが選んだ設定です（標準：${c.standard ? "受け取る" : "受け取らない"}）。`)
+        parts.push(en ? `${channel.label} is your choice (default: ${c.standard ? "receive" : "do not receive"}).` : `${channel.label}は、あなたが選んだ設定です（標準：${c.standard ? "受け取る" : "受け取らない"}）。`)
       }
     }
     return parts.length ? parts.map((p) => <p key={p}>{p}</p>) : null
@@ -249,9 +260,9 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
     <Section data-setting-section="channels">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>通知の種類と受け取り方</SectionTitle>
+          <SectionTitle>{en ? "Notification types and channels" : "通知の種類と受け取り方"}</SectionTitle>
           <SectionDescription>
-            変更はすぐに保存されます。変えていない項目は、組織の標準（組織が決めていない項目は製品の標準）に従います。{readNote}
+            {en ? "Changes are saved immediately. Unchanged settings follow the organization default, or the product default if none is set. " : "変更はすぐに保存されます。変えていない項目は、組織の標準（組織が決めていない項目は製品の標準）に従います。"}{readNote}
           </SectionDescription>
         </SectionHeading>
       </SectionHeader>
@@ -262,7 +273,9 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
       <NotificationMatrix
         types={types}
         channels={channels}
-        label="通知の種類と受け取り方"
+        label={en ? "Notification types and channels" : "通知の種類と受け取り方"}
+        locale={locale}
+        valueText={(on) => en ? on ? "Receive" : "Do not receive" : on ? "受け取る" : "受け取らない"}
         testId="notification-matrix"
         cell={(type, channel) => {
           const { key, lock, checked } = cellOf(type, channel)
@@ -279,11 +292,11 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
       {devicePermission !== undefined && permissionChannels.length > 0 && (
         <p className="text-ui text-muted-foreground" data-testid="notification-device-permission" data-permission={devicePermission}>
           {devicePermission === "granted"
-            ? `この端末では、${permissionChannels.map((c) => c.label).join("、")}が許可されています。`
+            ? en ? `${permissionChannels.map((c) => c.label).join(", ")} is allowed on this device.` : `この端末では、${permissionChannels.map((c) => c.label).join("、")}が許可されています。`
             : devicePermission === "unsupported"
-              ? `この端末は、${permissionChannels.map((c) => c.label).join("、")}に対応していません。`
-              : `この端末では、${permissionChannels.map((c) => c.label).join("、")}が許可されていません。端末の許可は、ブラウザや OS の設定で変えます。`}
-          {undelivered.length > 0 && `${undelivered.join("、")}は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）。`}
+              ? en ? `${permissionChannels.map((c) => c.label).join(", ")} is not supported on this device.` : `この端末は、${permissionChannels.map((c) => c.label).join("、")}に対応していません。`
+              : en ? `${permissionChannels.map((c) => c.label).join(", ")} is not allowed on this device. Change permission in your browser or operating system settings.` : `この端末では、${permissionChannels.map((c) => c.label).join("、")}が許可されていません。端末の許可は、ブラウザや OS の設定で変えます。`}
+          {undelivered.length > 0 && (en ? ` ${undelivered.join(", ")} will not arrive on this device until allowed. Your choices remain saved.` : `${undelivered.join("、")}は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）。`)}
         </p>
       )}
       <div className="flex flex-col gap-2" data-testid="notification-reset">
@@ -298,15 +311,15 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
             aria-describedby={`${resetId}-plan`}
             data-testid="notification-reset-button"
           >
-            通知の受け取り方を標準に戻す
+            {en ? "Restore notification defaults" : "通知の受け取り方を標準に戻す"}
           </Button>
         </div>
         <p id={`${resetId}-plan`} className="text-ui text-muted-foreground" data-testid="notification-reset-plan">
           {blocked.length > 0
-            ? "保存の結果を確認していない項目があるため、標準に戻せません。"
+            ? en ? "Verify pending save results before restoring defaults." : "保存の結果を確認していない項目があるため、標準に戻せません。"
             : plan.changes.length === 0
-              ? "すべての項目が標準の設定です。"
-              : `あなたが選んだ ${plan.changes.length} 件を標準に戻します。受け取る量の設定は変わりません。`}
+              ? en ? "All settings already use the defaults." : "すべての項目が標準の設定です。"
+              : en ? `Restore ${plan.changes.length} ${plan.changes.length === 1 ? "choice" : "choices"} to the defaults. Delivery schedule settings will not change.` : `あなたが選んだ ${plan.changes.length} 件を標準に戻します。受け取る量の設定は変わりません。`}
         </p>
         <p role="status" className="text-ui text-muted-foreground empty:hidden" data-testid="notification-reset-status">
           {resetNote}
@@ -318,7 +331,8 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
 
 // ---------------------------------------------------------------- まとめて受け取る、通知を控える時間（明示的な保存）
 
-function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeOptions = halfHourTimes, scheduleText, describeError }: NotificationSettingsProps & { record: NotificationSettingsRecord }) {
+function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeOptions = halfHourTimes, scheduleText, describeError, locale = "ja" }: NotificationSettingsProps & { record: NotificationSettingsRecord }) {
+  const en = locale === "en"
   const id = React.useId()
   const form = useSettingsForm<NotificationSchedule>({
     values: record.schedule,
@@ -330,21 +344,21 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
     describe: (error, kind) => (kind === "invalid" ? describeError?.(error) : undefined),
   })
-  const text = { ...defaultScheduleText, ...scheduleText }
+  const text = { ...(en ? { digestLabel: "Receive one daily digest", digestNote: "", quietLabel: "Set quiet hours", quietEffect: "Notifications are paused.", quietNote: "" } : defaultScheduleText), ...scheduleText }
   const quiet = form.values.quietHours
   const zone = record.timeZoneLabel ?? record.timeZone
   const sameTime = quiet.enabled && quiet.start === quiet.end
   // 送らない入力（開始と終了が同じ時刻）は、移動の確認の「保存して移動」でも送らない
-  useSettingsFormUnsaved({ label: "受け取る量の設定", form, values: form.values, canSave: !sameTime })
+  useSettingsFormUnsaved({ label: en ? "Delivery schedule" : "受け取る量の設定", form, values: form.values, canSave: !sameTime })
   const crosses = quiet.start > quiet.end
-  const dependent = resolveDependent({ parentEnabled: quiet.enabled, value: quiet, inactiveReason: "通知を控える時間を使っていません。時刻は保存したまま残ります。" })
+  const dependent = resolveDependent({ parentEnabled: quiet.enabled, value: quiet, inactiveReason: en ? "Quiet hours are off. Saved times are retained." : "通知を控える時間を使っていません。時刻は保存したまま残ります。" })
   const times = (current: string) => withCurrentTime(timeOptions, current)
   return (
     <Section data-setting-section="schedule">
       <SectionHeader>
         <SectionHeading>
-          <SectionTitle>受け取る量を減らす</SectionTitle>
-          <SectionDescription>時刻の判定には、組織のタイムゾーンを使います：{zone}</SectionDescription>
+          <SectionTitle>{en ? "Reduce notifications" : "受け取る量を減らす"}</SectionTitle>
+          <SectionDescription>{en ? `Times use the organization's time zone: ${zone}` : `時刻の判定には、組織のタイムゾーンを使います：${zone}`}</SectionDescription>
         </SectionHeading>
       </SectionHeader>
       <form
@@ -369,11 +383,11 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
               <FieldLabel htmlFor={`${id}-digest`}>{text.digestLabel}</FieldLabel>
             </FieldItem>
             <FieldDescription id={`${id}-digest-note`} className="-mt-2 ps-8">
-              {`${zone} の 0:00 から 24:00 までを 1 日として、まとめて送ります。${text.digestNote}`}
+              {en ? `One digest is sent for each day from 00:00 to 24:00 in ${zone}. ${text.digestNote}` : `${zone} の 0:00 から 24:00 までを 1 日として、まとめて送ります。${text.digestNote}`}
             </FieldDescription>
           </Field>
           <FieldSet data-setting-id="quiet-hours">
-            <FieldLegend variant="label">通知を控える時間</FieldLegend>
+            <FieldLegend variant="label">{en ? "Quiet hours" : "通知を控える時間"}</FieldLegend>
             <Field>
               <FieldItem>
                 <Checkbox
@@ -387,14 +401,14 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
               </FieldItem>
               <FieldDescription id={`${id}-quiet-note`} className="-mt-2 ps-8" data-testid="schedule-quiet-summary">
                 {dependent.active
-                  ? `${zone} の ${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`
+                  ? en ? `From ${quiet.start} to ${crosses ? "the next day at " : ""}${quiet.end} in ${zone}, ${text.quietEffect} ${text.quietNote}` : `${zone} の ${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`
                   : dependent.inactiveReason}
               </FieldDescription>
             </Field>
             <div className="flex flex-wrap items-end gap-4 ps-8">
               {(["start", "end"] as const).map((edge) => (
                 <Field key={edge} className="w-32" data-invalid={sameTime || undefined}>
-                  <FieldLabel id={`${id}-quiet-${edge}`}>{edge === "start" ? "開始" : "終了"}</FieldLabel>
+                  <FieldLabel id={`${id}-quiet-${edge}`}>{edge === "start" ? en ? "Start" : "開始" : en ? "End" : "終了"}</FieldLabel>
                   <Select items={times(quiet[edge]).map((t) => ({ value: t, label: t }))} value={quiet[edge]} onValueChange={(v) => v && form.setValue("quietHours", { ...quiet, [edge]: String(v) })}>
                     <SelectTrigger
                       aria-labelledby={`${id}-quiet-${edge}`}
@@ -418,12 +432,12 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
             </div>
             {sameTime && (
               <p id={`${id}-same-time`} role="alert" className="ps-8 text-ui text-destructive" data-testid="schedule-same-time">
-                開始と終了を別の時刻にしてください。
+                {en ? "Choose different start and end times." : "開始と終了を別の時刻にしてください。"}
               </p>
             )}
           </FieldSet>
         </FieldGroup>
-        <SettingsFormFooter form={form} saveLabel="受け取る量の設定を保存" testId="schedule" blocked={sameTime ? "開始と終了を別の時刻にしてください。" : null} />
+        <SettingsFormFooter form={form} saveLabel={en ? "Save delivery schedule" : "受け取る量の設定を保存"} testId="schedule" blocked={sameTime ? en ? "Choose different start and end times." : "開始と終了を別の時刻にしてください。" : null} locale={locale} />
       </form>
     </Section>
   )
