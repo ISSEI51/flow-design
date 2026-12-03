@@ -6,6 +6,7 @@ import { useBrowseData } from "@/patterns/browse-data"
 import { FormSaveError } from "@/patterns/form-state"
 import { useConnectivity } from "@/patterns/system-status-hooks"
 import type { AccessInput, ActivityItem, ContractSummary, CustomerDetail as PageDetail, CustomerRecord, CustomerValues as PageValues, DataManagementPermissions, MutationOutcome, OwnerOption, UnknownResolution } from "@/pages/data-management/customer-data"
+import { formatYen } from "@/pages/data-management/customer-data"
 import type { DataListQuery, DataListSnapshot, ExportTarget } from "@/pages/data-management/data-list"
 import type { TrailLink } from "@/pages/data-management/record-parts"
 import { pageText } from "@/pages/data-management/locale"
@@ -250,7 +251,33 @@ export async function runBulk(backend: ReferenceBackend, scope: RequestScope, id
 export const archiveCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">, locale: "ja" | "en" = "ja") => definite((operationId) => backend.api.customers.archive(scope, { id: r.id, expectedVersion: r.version }, { operationId }), locale).then((c) => ({ id: c.id, version: c.version }))
 export const restoreCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">, locale: "ja" | "en" = "ja") => definite((operationId) => backend.api.customers.restore(scope, { id: r.id, expectedVersion: r.version }, { operationId }), locale).then((c) => ({ id: c.id, version: c.version }))
 
-export const toActivity = (e: { id: string; at: number; actorName: string; summary: string; changes: { label: string; before: string | null; after: string | null }[] }, locale: "ja" | "en" = "ja"): ActivityItem => ({ id: e.id, at: e.at, actorName: e.actorName || null, summary: pageText(locale, e.summary), changes: e.changes.map((c) => ({ label: pageText(locale, c.label), before: c.before, after: c.after })) })
+const activityValue = (value: string | null, locale: "ja" | "en") => {
+  if (value === null || locale === "ja") return value
+  const yen = /^([\d,]+)円$/.exec(value)
+  return yen ? formatYen(Number(yen[1].replaceAll(",", "")), locale) : pageText(locale, value)
+}
+
+const activitySummary = (summary: string, locale: "ja" | "en") => {
+  if (locale === "ja") return summary
+  const label = (value: string) => pageText(locale, value)
+  const price = (value: string) => activityValue(value, locale)
+  let match: RegExpExecArray | null
+  if ((match = /^(.+)（月額 ([\d,]+円)(?:、(.+))?）の契約を登録$/.exec(summary))) {
+    return `Registered a ${label(match[1])} contract with a monthly fee of ${price(match[2])}${match[3] ? ` and a ${label(match[3])} term` : ""}.`
+  }
+  if ((match = /^プランを(.+)から(.+)に変更$/.exec(summary))) return `Changed the plan from ${label(match[1])} to ${label(match[2])}.`
+  if ((match = /^月額を ([\d,]+円) から ([\d,]+円) に変更$/.exec(summary))) return `Changed the monthly fee from ${price(match[1])} to ${price(match[2])}.`
+  if ((match = /^担当者を(.+)から(.+)に変更$/.exec(summary))) return `Changed the owner from ${match[1]} to ${match[2]}.`
+  if ((match = /^契約を解約（理由：(.+)）$/.exec(summary))) return `Canceled the contract. Reason: ${label(match[1])}.`
+  if (summary === "顧客を登録") return "Created the customer."
+  if (summary === "顧客を削除") return "Deleted the customer."
+  if (summary === "顧客をアーカイブ") return "Archived the customer."
+  if (summary === "顧客のアーカイブを解除") return "Restored the customer."
+  if ((match = /^(.+)を変更$/.exec(summary))) return `Changed ${match[1].split("、").map(label).join(", ")}.`
+  return label(summary)
+}
+
+export const toActivity = (e: { id: string; at: number; actorName: string; summary: string; changes: { label: string; before: string | null; after: string | null }[] }, locale: "ja" | "en" = "ja"): ActivityItem => ({ id: e.id, at: e.at, actorName: e.actorName || null, summary: activitySummary(e.summary, locale), changes: e.changes.map((c) => ({ label: pageText(locale, c.label), before: activityValue(c.before, locale), after: activityValue(c.after, locale) })) })
 
 /**
  * 電話番号の市外局番から地域を推定する（製品の規則の例。架空のデータのための簡単な対応）。携帯電話と IP 電話の番号は推定しない。

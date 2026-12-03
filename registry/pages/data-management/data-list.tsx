@@ -401,7 +401,9 @@ function DataListBody(props: DataListProps) {
       if (resolved > 0) {
         const done = ids.filter(applied)
         const notDone = ids.filter((id) => !applied(id))
-        setLookupNotice(t(`状態を確かめました：${fmt(done.length)}件は変更されていました${notDone.length ? `。${fmt(notDone.length)}件は変更されていませんでした` : ""}`))
+        setLookupNotice(locale === "en"
+          ? `Status checked: ${fmt(done.length)} ${done.length === 1 ? "customer was" : "customers were"} changed${notDone.length ? `; ${fmt(notDone.length)} ${notDone.length === 1 ? "customer was" : "customers were"} unchanged` : ""}.`
+          : t(`状態を確かめました：${fmt(done.length)}件は変更されていました${notDone.length ? `。${fmt(notDone.length)}件は変更されていませんでした` : ""}`))
         reload()
       }
     } catch {
