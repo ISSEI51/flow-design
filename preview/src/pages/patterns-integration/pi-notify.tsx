@@ -25,6 +25,8 @@ import {
 } from "../../data/patterns-integration/server"
 import { usePi } from "./pi-context"
 import { piHref } from "./pi-router"
+import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale } from "../../preview-locale"
 
 // お知らせ（Notifications）と通知の設定（Settings）。製品側のコード。
 // - 購読：useNotificationFeed の subscribe / receive。購読の世代が古い通知（前のスコープの購読）は受け付けない。
@@ -71,6 +73,8 @@ export function usePiFeed({ userId, ws, scope, holdIncoming, enabled }: { userId
 
 /** ヘッダーのお知らせ（ボタンと、Sheet の通知センター） */
 export function NotificationsSheet({ feed, open, onOpenChange }: { feed: NotificationFeed<FeedItem>; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { ws, scope, nav, viewAccess, permitLatest } = usePi()
   const headingId = useId()
   const popupRef = useRef<HTMLDivElement>(null)
@@ -90,7 +94,7 @@ export function NotificationsSheet({ feed, open, onOpenChange }: { feed: Notific
     if (!guard.isCurrent(ticket)) return
     if (!permitLatest("view")) {
       guard.release(ticket)
-      setNotice("この顧客を表示する権限がないため、開けません。")
+      setNotice(i18nText("この顧客を表示する権限がないため、開けません。"))
       return
     }
     guard.release(ticket)
@@ -113,26 +117,28 @@ export function NotificationsSheet({ feed, open, onOpenChange }: { feed: Notific
         count={feed.unreadCount}
         hasUnread={feed.hasUnread}
         display="count"
+        label={i18nText("お知らせ")}
         onClick={() => onOpenChange(true)}
         data-testid="notifications-trigger"
       />
       <SheetContent ref={popupRef} side="right" aria-labelledby={headingId} initialFocus={() => popupRef.current?.querySelector<HTMLElement>(`[id="${CSS.escape(headingId)}"]`) ?? true} data-testid="notifications-center">
         <SheetBody className="pt-[max(1.5rem,env(safe-area-inset-top))] [&_[data-slot=notification-center-header]]:pr-12">
           <NotificationCenter
-            feed={feed}
+            {...{ locale }}
+            feed={{ ...feed, items: feed.items.map((item) => ({ ...item, title: i18nText(item.title) })) }}
             headingId={headingId}
-            scopeLabel={workspaceName(ws)}
+            scopeLabel={i18nText(workspaceName(ws))}
             now={NOW}
             timeZone="Asia/Tokyo"
             onOpen={onOpen}
             hasTarget={(n) => n.customerId !== null}
-            getTargetLabel={() => "顧客の詳細"}
+            getTargetLabel={() => i18nText("顧客の詳細")}
             // 権限の確認中と閲覧の権限がない間は、通知の内容（顧客の名前を含む）を表示しない
             canViewContent={() => viewAccess === "allowed"}
             notice={
               notice ? (
                 <p role="status" className="text-ui" data-testid="notifications-notice">
-                  {notice}
+                  {i18nText(notice)}
                 </p>
               ) : null
             }
@@ -151,16 +157,17 @@ const settingRows: { key: keyof PiSettings; label: string; description: string }
 ]
 
 export function SettingsScreen() {
+  const i18nText = useInteractionText()
   const { user, connectivity } = usePi()
   const loaded = useBrowseData({ query: user.id, scopeKey: user.id, fetcher: (id) => fetchSettings(id) })
   return (
     <PageLayout width="standard" data-testid="pi-settings">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>通知の設定</PageHeaderTitle>
+          <PageHeaderTitle>{i18nText("通知の設定")}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
-      {loaded.status === "error" && <DataRegionError title="設定を取得できませんでした" onRetry={loaded.reload} />}
+      {loaded.status === "error" && <DataRegionError title={i18nText("設定を取得できませんでした")} onRetry={loaded.reload} retryLabel={i18nText("再試行")} />}
       {/* 取得した値でフォームを作る（useInstantSettings は、スコープが変わったときの値だけを読む） */}
       {loaded.isCurrent && loaded.data && <InstantSettings key={user.id} initial={loaded.data} offline={connectivity !== "online"} />}
     </PageLayout>
@@ -168,6 +175,8 @@ export function SettingsScreen() {
 }
 
 function InstantSettings({ initial, offline }: { initial: PiSettings; offline: boolean }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { user } = usePi()
   const s = useInstantSettings<PiSettings>({
     values: initial,
@@ -176,23 +185,27 @@ function InstantSettings({ initial, offline }: { initial: PiSettings; offline: b
     save: (key, value) => saveSetting(user.id, key, value).then((r) => r[key]),
     verify: (key) => fetchSettings(user.id).then((r) => r[key]),
   })
+  const localizedStatus = (key: keyof PiSettings) => {
+    const status = s.statusOf(key)
+    return "message" in status ? { ...status, message: i18nText(status.message) } : status
+  }
   return (
     <div className="flex flex-col gap-6" data-testid="settings-list">
       {offline && (
         <p className="text-ui text-muted-foreground" role="status">
-          オフラインのため、接続が戻るまで設定は変更できません
+          {i18nText("オフラインのため、接続が戻るまで設定は変更できません")}
         </p>
       )}
       {settingRows.map((r) => (
         <SettingRow
           key={r.key}
           data-setting-id={r.key}
-          label={r.label}
-          description={r.description}
-          status={<SettingSaveStatus status={s.statusOf(r.key)} onVerify={() => s.verify(r.key)} verifyLabel="保存されたかを確認" />}
+          label={i18nText(r.label)}
+          description={i18nText(r.description)}
+          status={<SettingSaveStatus status={localizedStatus(r.key)} onVerify={() => s.verify(r.key)} verifyLabel={i18nText("保存されたかを確認")} texts={locale === "en" ? { saving: "Saving…", verifying: "Checking whether changes were saved…", saved: "Saved", dirty: "Unsaved changes" } : undefined} />}
         >
           <Switch
-            aria-label={r.label}
+            aria-label={i18nText(r.label)}
             checked={s.values[r.key]}
             readOnly={offline || !s.canChange(r.key)}
             onCheckedChange={(v) => {

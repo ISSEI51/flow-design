@@ -1,4 +1,5 @@
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
+import { useInteractionText } from "../interaction-i18n"
 
 import { usePi } from "./pi-context"
 
@@ -6,6 +7,7 @@ import { usePi } from "./pi-context"
 
 /** 階層の現在地。リンクは移動の確認（未保存の変更）を通す */
 export function PiBreadcrumb({ items, current }: { items: { label: string; href: string }[]; current: string }) {
+  const i18nText = useInteractionText()
   const { nav } = usePi()
   return (
     <Breadcrumb>
@@ -13,13 +15,13 @@ export function PiBreadcrumb({ items, current }: { items: { label: string; href:
         {items.map((it) => (
           <span key={it.href} className="contents">
             <BreadcrumbItem>
-              <BreadcrumbLink {...nav.linkProps(it.href)}>{it.label}</BreadcrumbLink>
+              <BreadcrumbLink {...nav.linkProps(it.href)}>{i18nText(it.label)}</BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
           </span>
         ))}
         <BreadcrumbItem>
-          <BreadcrumbPage>{current}</BreadcrumbPage>
+          <BreadcrumbPage>{i18nText(current)}</BreadcrumbPage>
         </BreadcrumbItem>
       </BreadcrumbList>
     </Breadcrumb>
@@ -28,13 +30,14 @@ export function PiBreadcrumb({ items, current }: { items: { label: string; href:
 
 /** 定義の一覧（詳細の項目） */
 export function Facts({ items, testId }: { items: { label: string; value: React.ReactNode; testId?: string }[]; testId?: string }) {
+  const i18nText = useInteractionText()
   return (
     <dl className="grid gap-x-6 gap-y-3 text-ui sm:grid-cols-[10rem_1fr]" data-testid={testId}>
       {items.map((it) => (
         <div key={it.label} className="contents">
-          <dt className="text-muted-foreground">{it.label}</dt>
+          <dt className="text-muted-foreground">{i18nText(it.label)}</dt>
           <dd className="min-w-0 [overflow-wrap:anywhere]" data-testid={it.testId}>
-            {it.value}
+            {i18nText(it.value)}
           </dd>
         </div>
       ))}
