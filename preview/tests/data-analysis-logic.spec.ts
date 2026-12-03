@@ -121,6 +121,16 @@ test.describe("Comparison", () => {
     }
   })
 
+  test("English comparison labels preserve the same computed result", () => {
+    const format = { style: "currency" as const, currency: "JPY", locale: "en-US" }
+    const same = compareValues({ current: ready(100), baseline: ready(100) })
+    expect(describeComparison(same, { format }).text).toBe("No change")
+    expect(describeComparison(same).text).toBe("変化なし")
+    const improved = compareValues({ current: ready(120), baseline: ready(100) })
+    expect(describeComparison(improved, { format, direction: "increase" })).toMatchObject({ text: "+20.0%", evaluationLabel: "improved" })
+    expect(describeComparison(compareValues({ current: ready(120), baseline: { status: "unavailable" } }), { format }).text).toBe("Comparison data unavailable")
+  })
+
   test("evaluation is defined by direction, not by the sign of the change", () => {
     expect(evaluateChange("increase", "increase")).toBe("improved")
     expect(evaluateChange("increase", "decrease")).toBe("worsened")

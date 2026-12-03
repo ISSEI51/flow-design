@@ -20,7 +20,7 @@ const tasks: OnboardingTaskDefinition<Id, string>[] = [
 const checklistOf = (visibility: ChecklistVisibility, done: Id[] = ["a"]) =>
   deriveChecklist<Id, string>({ tasks, permissions: [], audience: "creator", results: { account: [], workspace: done }, visibility })
 
-const render = (props: { visibility?: ChecklistVisibility; done?: Id[]; disabled?: boolean; disabledReason?: string }) =>
+const render = (props: { visibility?: ChecklistVisibility; done?: Id[]; disabled?: boolean; disabledReason?: string; locale?: "ja" | "en" }) =>
   renderToString(
     createElement(GettingStartedChecklist<Id>, {
       checklist: checklistOf(props.visibility ?? "expanded", props.done),
@@ -29,6 +29,7 @@ const render = (props: { visibility?: ChecklistVisibility; done?: Id[]; disabled
       actionLabel: (item) => `${item.title}の画面へ`,
       disabled: props.disabled,
       disabledReason: props.disabledReason,
+      locale: props.locale,
     })
   )
 
@@ -41,6 +42,14 @@ const buttonTag = (html: string, label: string) => {
 }
 
 test.describe("Getting Started Checklist: disabled while the visibility is being saved", () => {
+  test("English labels retain progress and the existing visibility controls", () => {
+    const html = render({ locale: "en" })
+    expect(html).toContain("Getting started")
+    expect(html).toContain("1 of 3 complete")
+    expect(html).toContain("Collapse")
+    expect(html).toContain("Hide")
+    expect(html).not.toContain("件中")
+  })
   test("by default (no disabled), nothing is disabled and the output equals disabled={false}", () => {
     const html = render({})
     expect(html).not.toContain("aria-disabled")
