@@ -1,3 +1,4 @@
+import { FormsAppLink } from "./forms-app-link"
 import { useFormsText } from "./forms-copy"
 import { useState } from "react"
 
@@ -13,7 +14,7 @@ import { PageHeader } from "../../layout/page-header"
 import { Compare, Section } from "../../layout/section"
 import { usePreviewLocale } from "../../preview-locale"
 import { Bullets } from "../app-structure/parts"
-import { AppLink, DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
+import { DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
 
 type BillingValues = {
   lastName: string
@@ -228,7 +229,7 @@ export function FormLayoutPage() {
           <DemoFrame testId="fl-demo">
             <BillingExample />
           </DemoFrame>
-          <AppLink href="#/forms-app?page=customer-new">{tr("検証画面で、顧客の登録（自動補完と非同期の検証）を試す")}</AppLink>
+          <FormsAppLink href="#/forms-app?page=customer-new">{tr("検証画面で、顧客の登録（自動補完と非同期の検証）を試す")}</FormsAppLink>
         </div>
       </Section>
 

@@ -1,3 +1,4 @@
+import { FormsAppLink } from "./forms-app-link"
 import { useFormsConfirmationLabels, useFormsText } from "./forms-copy"
 import { useState } from "react"
 
@@ -13,7 +14,7 @@ import { PageHeader } from "../../layout/page-header"
 import { Compare, Row, Section } from "../../layout/section"
 import { usePreviewLocale } from "../../preview-locale"
 import { Bullets } from "../app-structure/parts"
-import { AppLink, Mock, Rules } from "../data-browsing/doc-parts"
+import { Mock, Rules } from "../data-browsing/doc-parts"
 import { ServerModes } from "./doc-parts"
 
 // 模擬の実行。失敗（実行されていない）と結果が不明（実行されたかわからない）を区別して投げる
@@ -267,7 +268,7 @@ export function ConfirmationPage() {
           <DeleteWorkspace />
         </Row>
         <div className="pt-6">
-          <AppLink href="#/forms-app?page=customers">{tr("一括の削除と、確認の表示中の対象の変更を検証画面で試す")}</AppLink>
+          <FormsAppLink href="#/forms-app?page=customers">{tr("一括の削除と、確認の表示中の対象の変更を検証画面で試す")}</FormsAppLink>
         </div>
       </Section>
 

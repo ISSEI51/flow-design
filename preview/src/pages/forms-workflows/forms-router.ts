@@ -20,8 +20,18 @@ export const FORMS_APP = "#/forms-app"
 
 export type FormsRoute = { page: string; id: string | null; params: URLSearchParams }
 
+const embedPages = new Set(["customers", "customer-new", "customer", "settings", "contract-new", "import"])
+const isFormsEmbed = () => window.location.pathname.endsWith("/preview-embed/") && new URLSearchParams(window.location.search).get("id") === "forms-app"
+
 export function readFormsRoute(): FormsRoute {
-  const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "")
+  const hashRoute = window.location.hash.startsWith(FORMS_APP)
+  const params = new URLSearchParams(hashRoute ? window.location.hash.split("?")[1] ?? "" : "")
+  if (!hashRoute && isFormsEmbed()) {
+    const query = new URLSearchParams(window.location.search)
+    const page = query.get("page") ?? "customers"
+    if (embedPages.has(page)) params.set("page", page)
+    if (page === "customer" && query.get("record") === "cu-1") params.set("id", "cu-1")
+  }
   return { page: params.get("page") ?? "customers", id: params.get("id"), params }
 }
 
@@ -44,7 +54,7 @@ export function useFormsRouter() {
 
   useEffect(() => {
     const onPop = (event: PopStateEvent) => {
-      if (!window.location.hash.startsWith(FORMS_APP)) return
+      if (!window.location.hash.startsWith(FORMS_APP) && !isFormsEmbed()) return
       const next = indexOf(event.state) ?? 0
       if (ignore.current > 0) {
         ignore.current--

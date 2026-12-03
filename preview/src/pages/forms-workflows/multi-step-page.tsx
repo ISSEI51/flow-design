@@ -1,3 +1,4 @@
+import { FormsAppLink } from "./forms-app-link"
 import { useFormsStepperLabels, useFormsText } from "./forms-copy"
 import { useState } from "react"
 
@@ -8,7 +9,7 @@ import { Stepper } from "@/patterns/stepper"
 import { PageHeader } from "../../layout/page-header"
 import { Compare, Row, Section } from "../../layout/section"
 import { Bullets } from "../app-structure/parts"
-import { AppLink, DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
+import { DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
 import { ContractWizard, seedStaleDraft } from "./contract-wizard"
 import { ServerModes } from "./doc-parts"
 
@@ -54,7 +55,7 @@ export function MultiStepPage() {
           <DemoFrame testId="ms-demo">
             <ContractWizard key={key} draftKey={draftKey} idPrefix="ms" onCancel={() => setKey((k) => k + 1)} />
           </DemoFrame>
-          <AppLink href="#/forms-app?page=contract-new">{tr("検証画面で、途中の離脱と下書きからの再開を試す")}</AppLink>
+          <FormsAppLink href="#/forms-app?page=contract-new">{tr("検証画面で、途中の離脱と下書きからの再開を試す")}</FormsAppLink>
         </div>
       </Section>
 

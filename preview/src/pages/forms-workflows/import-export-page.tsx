@@ -1,3 +1,4 @@
+import { FormsAppLink } from "./forms-app-link"
 import { useFormsText } from "./forms-copy"
 import { useState } from "react"
 
@@ -9,7 +10,7 @@ import { PageHeader } from "../../layout/page-header"
 import { usePreviewLocale } from "../../preview-locale"
 import { Compare, Section } from "../../layout/section"
 import { Bullets } from "../app-structure/parts"
-import { AppLink, DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
 import { ServerModes } from "./doc-parts"
 import { ExportDialog, type ExportColumn } from "./export-dialog"
 import { ImportWizard } from "./import-wizard"
@@ -74,7 +75,7 @@ export function ImportExportPage() {
           <DemoFrame testId="ie-import">
             <ImportWizard key={key} idPrefix="ie" onFinished={() => setKey((k) => k + 1)} />
           </DemoFrame>
-          <AppLink href="#/forms-app?page=import">{tr("検証画面で、顧客の一覧から取り込む")}</AppLink>
+          <FormsAppLink href="#/forms-app?page=import">{tr("検証画面で、顧客の一覧から取り込む")}</FormsAppLink>
         </div>
       </Section>
 

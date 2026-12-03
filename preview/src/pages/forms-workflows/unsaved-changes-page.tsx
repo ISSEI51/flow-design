@@ -1,3 +1,4 @@
+import { FormsAppLink } from "./forms-app-link"
 import { useFormsDiscardLabels, useFormsText } from "./forms-copy"
 import { useState } from "react"
 
@@ -16,7 +17,7 @@ import { PageHeader } from "../../layout/page-header"
 import { Compare, Section } from "../../layout/section"
 import { usePreviewLocale } from "../../preview-locale"
 import { Bullets } from "../app-structure/parts"
-import { AppLink, DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
+import { DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
 import { ServerModes } from "./doc-parts"
 
 type One = { value: string }
@@ -189,7 +190,7 @@ export function UnsavedChangesPage() {
           </DemoFrame>
           <div className="flex flex-wrap items-center gap-4">
             <DrawerExample />
-            <AppLink href="#/forms-app?page=settings">{tr("Sidebar、ブラウザの戻る・進む、再読み込みを検証画面で試す")}</AppLink>
+            <FormsAppLink href="#/forms-app?page=settings">{tr("Sidebar、ブラウザの戻る・進む、再読み込みを検証画面で試す")}</FormsAppLink>
           </div>
         </div>
       </Section>

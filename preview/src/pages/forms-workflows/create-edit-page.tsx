@@ -1,3 +1,4 @@
+import { FormsAppLink } from "./forms-app-link"
 import { useFormsDiscardLabels, useFormsText } from "./forms-copy"
 import { useState } from "react"
 
@@ -15,7 +16,7 @@ import { PageHeader } from "../../layout/page-header"
 import { Compare, Section } from "../../layout/section"
 import { usePreviewLocale } from "../../preview-locale"
 import { Bullets } from "../app-structure/parts"
-import { AppLink, DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
+import { DemoFrame, Mock, Rules } from "../data-browsing/doc-parts"
 import { CustomerForm, emptyCustomer } from "./customer-form"
 import { ServerModes } from "./doc-parts"
 import { AutosaveMemo, InstantSwitch } from "./forms-screens"
@@ -201,7 +202,7 @@ export function CreateEditPage() {
           <DemoFrame testId="ce-demo">
             <CustomerExample />
           </DemoFrame>
-          <AppLink href="#/forms-app?page=customers">{tr("検証画面で、登録の後の移動と一覧からの編集を試す")}</AppLink>
+          <FormsAppLink href="#/forms-app?page=customers">{tr("検証画面で、登録の後の移動と一覧からの編集を試す")}</FormsAppLink>
         </div>
       </Section>
 
@@ -252,7 +253,7 @@ export function CreateEditPage() {
           />
           <div className="flex flex-wrap items-center gap-4">
             <MemberDialog />
-            <AppLink href="#/forms-app?page=customer&id=cu-1">{tr("Sheet と Inline の編集を検証画面で試す")}</AppLink>
+            <FormsAppLink href="#/forms-app?page=customer&id=cu-1">{tr("Sheet と Inline の編集を検証画面で試す")}</FormsAppLink>
           </div>
         </div>
       </Section>
