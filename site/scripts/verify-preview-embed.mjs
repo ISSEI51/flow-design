@@ -39,6 +39,12 @@ for (const [search, id, locale, theme] of [
   ["?id=shell-examples&type=minimal&locale=en&theme=light", "shell-examples", "en", "light"],
   ["?id=shell-examples&type=bottom&locale=en&theme=light", "shell-examples", "en", "light"],
   ["?id=shell-examples&type=layout&width=standard&align=start&locale=en&theme=light", "shell-examples", "en", "light"],
+  ["?id=forms-app&page=customers&locale=en&theme=light", "forms-app", "en", "light"],
+  ["?id=forms-app&page=customer-new&locale=en&theme=light", "forms-app", "en", "light"],
+  ["?id=forms-app&page=customer&record=cu-1&locale=ja&theme=dark", "forms-app", "ja", "dark"],
+  ["?id=forms-app&page=settings&locale=en&theme=light", "forms-app", "en", "light"],
+  ["?id=forms-app&page=contract-new&locale=en&theme=light", "forms-app", "en", "light"],
+  ["?id=forms-app&page=import&locale=en&theme=light", "forms-app", "en", "light"],
 ]) {
   const result = load(search)
   assert.equal(result.scripts.length, 1, search)
@@ -58,6 +64,12 @@ for (const search of [
   "?id=shell-examples&type=header&page=unknown&locale=en&theme=light",
   "?id=structure-app&page=customers&locale=en&locale=ja&theme=light",
   "?id=structure-app&page=customers&locale=en&theme=light&src=https://example.invalid/",
+  "?id=forms-app&page=unknown&locale=en&theme=light",
+  "?id=forms-app&page=customer&record=cu-2&locale=en&theme=light",
+  "?id=forms-app&page=customer&locale=en&theme=light",
+  "?id=forms-app&page=import&record=cu-1&locale=en&theme=light",
+  "?id=forms-app&locale=en&theme=light",
+  "?id=forms-app&page=customers&page=import&locale=en&theme=light",
 ]) {
   const result = load(search)
   assert.equal(result.scripts.length, 0, search)
@@ -72,4 +84,4 @@ const failedScript = load("?id=structure-app&page=login&locale=en&theme=light", 
 assert.equal(failedScript.output, "Preview unavailable")
 assert.equal(failedScript.attributes.get("role"), "alert")
 assert.equal(failedScript.requests.length, 0)
-console.log("preview-embed: 7 public cases and 9 rejected cases passed")
+console.log("preview-embed: 13 public cases and 15 rejected cases passed")
