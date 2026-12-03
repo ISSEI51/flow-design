@@ -30,5 +30,13 @@
     "source": "docs/web/pages/overview.md",
     "ja": { "title": "Gallery | Flow Design", "description": "Flow Businessと確定済みのReference Pages。", "eyebrow": "GALLERY", "heading": "実際の画面から学ぶ。", "body": "20種類のReference Pagesと、それらを接続したFlow Businessを既存のプレビューで確認できます。", "links": [{ "label": "既存のプレビューを開く", "external": "https://github.com/ISSEI51/flow-design/tree/main/preview" }] },
     "en": { "title": "Gallery | Flow Design", "description": "Flow Business and the established reference pages.", "eyebrow": "GALLERY", "heading": "Learn from working screens.", "body": "The existing preview contains 20 reference pages and Flow Business, which connects them in one application.", "links": [{ "label": "View the preview source", "external": "https://github.com/ISSEI51/flow-design/tree/main/preview" }] }
+  },
+  {
+    "id": "theme-builder",
+    "published": false,
+    "path": "theme-builder",
+    "source": "docs/web/registry-gallery/theme-builder.md",
+    "ja": { "title": "Theme Builder | Flow Design", "description": "Flow Design のトークンを調整し、プレビューとコントラストを確認して CSS を出力します。", "eyebrow": "THEME BUILDER", "heading": "製品らしさを、確かな基準から。", "body": "ライトとダークの色、書体、角丸を調整し、実際の Registry に適用して確認できます。", "links": [] },
+    "en": { "title": "Theme Builder | Flow Design", "description": "Adjust Flow Design tokens, inspect previews and contrast, and export CSS.", "eyebrow": "THEME BUILDER", "heading": "Make the system your own.", "body": "Tune light and dark colors, type, and radii, then inspect them in the real Registry previews.", "links": [] }
   }
 ]

@@ -1,7 +1,7 @@
 import rawPages from "../content/pages.json"
 
 export type Locale = "ja" | "en"
-export type PageId = "home" | "philosophy" | "docs" | "gallery"
+export type PageId = "home" | "philosophy" | "docs" | "gallery" | "theme-builder"
 export type Link = { label: string; target?: PageId; external?: string }
 export type Translation = {
   title: string; description: string; eyebrow: string; heading: string; body: string; links: Link[]
