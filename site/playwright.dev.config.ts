@@ -1,6 +1,9 @@
 import { defineConfig } from "@playwright/test"
 import { fileURLToPath } from "node:url"
 
+const port = Number(process.env.SITE_DEV_TEST_PORT ?? 5198)
+if (![5198, 5199, 5200].includes(port)) throw new Error("SITE_DEV_TEST_PORT must be 5198, 5199, or 5200")
+
 export default defineConfig({
   testDir: "tests",
   testMatch: /preview-(dev|protocol)\.spec\.ts/,
@@ -8,11 +11,11 @@ export default defineConfig({
   workers: 2,
   reporter: "list",
   outputDir: "test-results-dev",
-  use: { baseURL: "http://127.0.0.1:5198/flow-design/", browserName: "chromium" },
+  use: { baseURL: `http://127.0.0.1:${port}/flow-design/`, browserName: "chromium" },
   webServer: {
-    command: "SITE_PORT=5198 npm run site:dev",
+    command: `SITE_PORT=${port} npm run site:dev`,
     cwd: fileURLToPath(new URL("../", import.meta.url)),
-    url: "http://127.0.0.1:5198/flow-design/preview-contract.js",
+    url: `http://127.0.0.1:${port}/flow-design/preview-contract.js`,
     reuseExistingServer: false,
     timeout: 30_000,
   },
