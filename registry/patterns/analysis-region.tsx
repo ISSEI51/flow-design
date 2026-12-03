@@ -28,6 +28,7 @@ function AnalysisRegion({
   status = "ready",
   error,
   staleLabel,
+  stalePrefix = "表示中：",
   children,
   className,
   ...props
@@ -51,6 +52,8 @@ function AnalysisRegion({
    * アカウント、ワークスペース、権限の境界をまたいだ前の結果は表示しない（useBrowseData の scopeKey）
    */
   staleLabel?: React.ReactNode
+  /** 再取得中の前の条件の接頭辞。未指定時は従来の日本語を表示する */
+  stalePrefix?: string
 }) {
   const loading = status === "loading" || status === "idle"
   // 更新中の表示は 200ms 遅らせ、短い再取得（リアルタイムの更新など）でちらつかせない。
@@ -90,7 +93,7 @@ function AnalysisRegion({
             */}
             {staleShown && (
               <span id={staleId} className="min-w-0 [overflow-wrap:anywhere] [word-break:auto-phrase]">
-                表示中：{staleLabel}
+                {stalePrefix}{staleLabel}
               </span>
             )}
           </p>

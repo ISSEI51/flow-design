@@ -495,6 +495,8 @@ function DiscardChangesAlert({
   title = defaultLabels.title,
   description = unknown ? "保存されたかを確認できていません。閉じる前に、保存されたかを確かめてください。" : "入力した内容は保存されません。",
   saveLabel = "保存して閉じる",
+  keepEditingLabel = defaultLabels.keepEditing,
+  discardLabel = defaultLabels.discard,
   ...props
 }: {
   open: boolean
@@ -506,6 +508,8 @@ function DiscardChangesAlert({
   title?: React.ReactNode
   description?: React.ReactNode
   saveLabel?: string
+  keepEditingLabel?: string
+  discardLabel?: string
 } & Omit<React.ComponentProps<typeof AlertDialogContent>, "children">) {
   return (
     <AlertDialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
@@ -515,9 +519,9 @@ function DiscardChangesAlert({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={saving}>{defaultLabels.keepEditing}</AlertDialogCancel>
+          <AlertDialogCancel disabled={saving}>{keepEditingLabel}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" disabled={saving} onClick={onDiscard}>
-            {defaultLabels.discard}
+            {discardLabel}
           </AlertDialogAction>
           {onSave && !unknown && (
             <Button loading={saving} onClick={onSave}>
