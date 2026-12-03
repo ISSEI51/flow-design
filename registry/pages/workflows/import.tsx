@@ -757,8 +757,8 @@ function ImportWizard({
           </dl>
           {blockedByErrors && (
             <Alert variant="warning" role="alert" data-testid={`${idPrefix}-blocked`}>
-              <AlertTitle>{t("エラーの行があるため取り込めません")}</AlertTitle>
-              <AlertDescription>{t("「すべての行が正常な場合だけ取り込む」を選んでいます。ファイルを直して選び直すか、データの検証で方式を変えてください。")}</AlertDescription>
+              <AlertTitle>{locale === "en" ? `${fmt(counts.error)} ${counts.error === 1 ? "row has an error" : "rows have errors"}` : t("エラーの行があるため取り込めません")}</AlertTitle>
+              <AlertDescription>{locale === "en" ? `You selected ${t("すべての行が正常な場合だけ取り込む")}, so no rows from this file can be imported. Fix the file and validate it again, or return to Data validation and choose ${t("正常な行だけを取り込む")}.` : t("「すべての行が正常な場合だけ取り込む」を選んでいます。ファイルを直して選び直すか、データの検証で方式を変えてください。")}</AlertDescription>
             </Alert>
           )}
           <PendingNotice pending={pending} message={startMessage} onCheck={() => void checkStart()} idPrefix={idPrefix} />

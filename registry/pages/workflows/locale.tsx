@@ -65,11 +65,11 @@ const english: Record<string, string> = {
   "を更新する": "update",
   "更新する場合、ファイルの空欄の項目は、登録済みの値を残します": "When updating, blank items in the file will retain their registered values.",
   "エラーの行がある場合": "If there is an error line",
-  "正常な行だけを取り込む": "Get only good rows",
-  "すべての行が正常な場合だけ取り込む": "Import only if all rows are normal",
+  "正常な行だけを取り込む": "Import valid rows only",
+  "すべての行が正常な場合だけ取り込む": "Import only if all rows are valid",
   "エラーの行が": "The error line is",
   "件あるため、この方式では取り込めません。ファイルを直すか、「正常な行だけを取り込む」を選んでください": "This method cannot be used because there are some issues. Please fix the file or select \"Import only normal lines\"",
-  "「すべての行が正常な場合だけ取り込む」では、1 行でも登録できない場合に、どの行も登録しません": "\"Import only if all rows are normal\" does not register any rows if even one row cannot be registered.",
+  "「すべての行が正常な場合だけ取り込む」では、1 行でも登録できない場合に、どの行も登録しません": "Import only if all rows are valid does not import any rows from the file if even one row is invalid.",
   "ファイル": "file",
   "更新（": "Update (",
   "スキップ（": "Skip (",
@@ -305,6 +305,13 @@ Object.assign(english, {
 const fragments = Object.entries(english).filter(([key]) => key.length >= 4).sort(([a], [b]) => b.length - a.length)
 
 const dynamic: [string, string][] = [
+  ["顧客の取り込みが一部失敗しました（成功 {x} 件、失敗 {x} 件）", "Customer import partially failed ({1} succeeded, {2} failed)."],
+  ["顧客の取り込みが一部失敗（成功 {x} 件、失敗 {x} 件）", "Customer import partially failed ({1} succeeded, {2} failed)."],
+  ["顧客の取り込みが完了しました（{x} 件）", "Customer import completed ({1} succeeded)."],
+  ["顧客の取り込みが完了（{x} 件）", "Customer import completed ({1} succeeded)."],
+  ["顧客の取り込みが失敗しました（失敗 {x} 件）", "Customer import failed ({1} failed)."],
+  ["顧客の取り込みが失敗（失敗 {x} 件）", "Customer import failed ({1} failed)."],
+  ["顧客の取り込み（{x}）", "Customer import ({1})"],
   ["{x}を取り込む権限がありません", "You do not have permission to import {1}."],
   ["{x}の取り込み", "Import {1}"],
   ["{x}の取り込み_テンプレート.csv", "{1}_import_template.csv"],

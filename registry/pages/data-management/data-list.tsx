@@ -374,7 +374,7 @@ function DataListBody(props: DataListProps) {
       setLookupNotice(null)
       reload()
       if (isBulkFullySucceeded(summary)) {
-        toast({ variant: "success", title: t(`${fmt(summary.succeeded.length)}件の顧客の${actionName(summary.payload)}が完了しました`) })
+        toast({ variant: "success", title: locale === "en" ? `${summary.payload.type === "archive" ? "Archived" : summary.payload.type === "restore" ? "Restored" : "Changed the owner for"} ${fmt(summary.succeeded.length)} ${summary.succeeded.length === 1 ? "customer" : "customers"}.` : t(`${fmt(summary.succeeded.length)}件の顧客の${actionName(summary.payload)}が完了しました`) })
         keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
       } else keepFocus(() => resultRef.current)
     },

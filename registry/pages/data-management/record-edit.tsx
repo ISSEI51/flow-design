@@ -476,7 +476,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
           <AlertTitle>{t("ほかの人がこの顧客を変更しました")}</AlertTitle>
           <AlertDescription>
             {conflict.current
-              ? `${diff.length > 0 ? t("あなたとほかの人が、同じ項目を異なる値に変えました。どちらを残すかを決めてから保存してください。") : t("あなたが変えた項目は、ほかの人の変更と重なっていません。")}${theirsOnly.length > 0 ? t(`${theirsOnly.map((k) => fieldLabels[k]).join("、")}は、ほかの人の変更を残します。`) : ""}`
+              ? `${diff.length > 0 ? t("あなたとほかの人が、同じ項目を異なる値に変えました。どちらを残すかを決めてから保存してください。") : t("あなたが変えた項目は、ほかの人の変更と重なっていません。")}${theirsOnly.length > 0 ? locale === "en" ? ` The other person's changes to ${theirsOnly.map((k) => t(fieldLabels[k])).join(", ")} will be kept.` : t(`${theirsOnly.map((k) => fieldLabels[k]).join("、")}は、ほかの人の変更を残します。`) : ""}`
               : t("保存されている内容を受け取れませんでした。最新の内容を読み込んで、入力した内容と比べてください。入力した内容は残っています。")}
           </AlertDescription>
           {conflict.current && diff.length + theirsOnly.length > 0 && (
