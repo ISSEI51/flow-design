@@ -1,6 +1,22 @@
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
+import { createCustomerFromList, editCustomerFromDetail } from "./preview-form-routes"
+
+test("managed Data Management previews permit forms reached through their routes", async ({ page }) => {
+  await page.goto("tests/preview-harness.html")
+  await expect.poll(() => page.evaluate(() => !!window.__mountManagedPreview)).toBe(true)
+  for (const id of ["pages-data-list", "pages-record-detail"]) {
+    await page.evaluate((itemId) => window.__mountManagedPreview?.({ id: itemId, locale: "ja", theme: "light" }), id)
+    const preview = page.locator("#managed-preview-test")
+    await preview.scrollIntoViewIfNeeded()
+    await expect(preview.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts allow-forms")
+    await expect(preview.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+    const frame = page.frameLocator("#managed-preview-test iframe")
+    if (id === "pages-data-list") await createCustomerFromList(frame)
+    else await editCustomerFromDetail(frame)
+  }
+})
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url))
 
@@ -9,6 +25,7 @@ test("documented development server serves the same preview artifacts with corre
   expect(frame.status()).toBe(200)
   expect(frame.headers()["content-type"]).toMatch(/^text\/html/)
   expect(await frame.text()).toBe(await readFile(`${dist}/preview-frame/index.html`, "utf8"))
+  expect(await frame.text()).not.toContain('"pages-foundation-harness"')
   const contract = await request.get("preview-contract.js")
   expect(contract.status()).toBe(200)
   expect(contract.headers()["content-type"]).toMatch(/^text\/javascript/)
@@ -17,6 +34,12 @@ test("documented development server serves the same preview artifacts with corre
   expect(bundle.status()).toBe(200)
   expect(bundle.headers()["content-type"]).toMatch(/^text\/javascript/)
   expect(await bundle.text()).toBe(await readFile(`${dist}/preview-frame-app.js`, "utf8"))
+  const pageBundle = await request.get("preview-pages/pages-data-list.js")
+  expect(pageBundle.status()).toBe(200)
+  expect(pageBundle.headers()["content-type"]).toMatch(/^text\/javascript/)
+  expect(await pageBundle.text()).toBe(await readFile(`${dist}/preview-pages/pages-data-list.js`, "utf8"))
+  expect((await pageBundle.body()).byteLength).toBeLessThan((await bundle.body()).byteLength)
+  expect((await request.get("preview-pages/pages-foundation-harness.js")).status()).toBe(404)
   const css = await request.get("preview-frame-app.css")
   expect(css.status()).toBe(200)
   expect(css.headers()["content-type"]).toMatch(/^text\/css/)
@@ -58,6 +81,23 @@ test("development frame runs the Flow Business sign-in form", async ({ page }) =
   await frame.getByTestId("sign-in-password").fill("flow-demo-2026")
   await frame.getByTestId("sign-in-submit").click()
   await expect(frame.getByTestId("app-shell")).toBeVisible()
+  await preview.locator("iframe").evaluate((element) => { element.dataset.original = "yes" })
+  await page.evaluate(() => {
+    const spacer = document.createElement("div")
+    spacer.style.height = "2000px"
+    document.body.append(spacer)
+    window.scrollTo(0, document.body.scrollHeight)
+  })
+  await expect.poll(() => preview.evaluate((element) => element.getBoundingClientRect().bottom < 0)).toBe(true)
+  await page.waitForTimeout(200)
+  await expect.poll(() => page.evaluate(() => document.querySelector("#managed-preview-test iframe") !== null)).toBe(true)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(frame.getByTestId("app-shell")).toBeVisible()
+  await expect(preview.locator("iframe")).toHaveAttribute("data-original", "yes")
+  await page.evaluate(() => window.__mountManagedPreview?.({ id: "badge", locale: "ja", theme: "light" }))
+  await expect(preview.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts")
+  await expect(preview.locator("iframe")).not.toHaveAttribute("data-original", "yes")
+  await expect(page.frameLocator("#managed-preview-test iframe").locator('[data-slot="badge"]')).not.toHaveCount(0)
 })
 
 test("managed preview reset restores frame defaults and preserves site preferences", async ({ page }) => {

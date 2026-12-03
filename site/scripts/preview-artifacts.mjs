@@ -13,9 +13,9 @@ export async function createPreviewArtifacts() {
   const childJs = (await transpile("preview-child.ts")).replaceAll(/\bexport\s*\{\s*\};?/g, "")
   const inlineProtocol = protocolJs.replaceAll(/\bexport\s+/g, "")
   // Build in a child process: Vite's React transform reads NODE_ENV globally, while the dev server must retain its own environment.
-  const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL("./build-preview-bundle.mjs", import.meta.url))], { env: { ...process.env, NODE_ENV: "production" }, maxBuffer: 16 * 1024 * 1024 })
-  const { frameJs, frameCss } = JSON.parse(stdout)
-  if (!frameJs || !frameCss) throw new Error("Preview frame bundle is incomplete")
-  const frameHtml = `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="form-action 'none'"><title>Flow Design preview</title><link rel="stylesheet" href="/flow-design/preview-frame-app.css"><script id="preview-app" src="/flow-design/preview-frame-app.js" defer></script></head><body><output id="preview-status" aria-hidden="true">Ready</output><div id="preview-root"></div><script>\n${inlineProtocol}\n${childJs}\n</script></body></html>`
-  return { protocolJs, frameHtml, frameJs, frameCss: String(frameCss) }
+  const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL("./build-preview-bundle.mjs", import.meta.url))], { env: { ...process.env, NODE_ENV: "production" }, maxBuffer: 128 * 1024 * 1024 })
+  const { frameJs, frameCss, pageJs } = JSON.parse(stdout)
+  if (!frameJs || !frameCss || !pageJs || Object.keys(pageJs).length < 20) throw new Error("Preview frame bundle is incomplete")
+  const frameHtml = `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="form-action 'none'"><title>Flow Design preview</title><link rel="stylesheet" href="/flow-design/preview-frame-app.css"></head><body><output id="preview-status" aria-hidden="true">Ready</output><div id="preview-root"></div><script>\n${inlineProtocol}\nconst previewPageIds = new Set(${JSON.stringify(Object.keys(pageJs))});\n${childJs}\n</script></body></html>`
+  return { protocolJs, frameHtml, frameJs, frameCss: String(frameCss), pageJs }
 }

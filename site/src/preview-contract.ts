@@ -9,6 +9,18 @@ export type PreviewRequest = { channel: typeof previewChannel; version: 1; type:
 export type PreviewResponse = { channel: typeof previewChannel; version: 1; type: "applied" | "error"; id: string; generation: string; requestId: string; message?: string }
 export type PreviewOptions = Pick<PreviewRequest, "locale" | "theme" | "state" | "width" | "tokens">
 
+// Catalog IDs whose controlled demos contain native forms handled by React.
+export const previewFormIds = new Set([
+  "button", "customer-form", "combobox", "date-picker", "multi-select", "report-filter", "app", "sidebar", "tabs", "dialog", "drawer", "sheet",
+  "structure-app", "browsing-app", "form-layout", "create-edit", "unsaved-changes", "confirmation", "multi-step", "forms-app", "forms-checks",
+  "authentication", "settings", "onboarding", "permission-states", "system-states", "account-app", "patterns-integration",
+  // The Data Management previews share routes: list and detail can navigate to create/edit forms.
+  "reference-app", "pages-data-list", "pages-record-detail", "pages-record-create", "pages-record-edit", "pages-record-create-sheet", "pages-contract-registration",
+  "pages-profile-settings", "pages-organization-settings", "pages-notification-settings",
+  "pages-sign-in", "pages-sign-up", "pages-account-recovery", "pages-initial-setup",
+  "pages-member-management", "pages-role-management",
+])
+
 // These names come from registry/foundation/theme.css. Values are data, never arbitrary CSS.
 export const previewColorTokens = [
   "--fd-neutral-0", "--fd-neutral-100", "--fd-neutral-200", "--fd-neutral-400", "--fd-neutral-500", "--fd-neutral-800", "--fd-neutral-900",
@@ -33,7 +45,7 @@ export function isPreviewTokens(value: unknown): value is PreviewTokens {
 const token = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9-]{1,128}$/.test(value)
 const record = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
 const envelope = (item: Record<string, unknown>) => item.channel === previewChannel && item.version === 1 && token(item.id) && token(item.generation)
-const isPreviewSandbox = (frame: HTMLIFrameElement) => frame.getAttribute("sandbox") === "allow-scripts" || frame.getAttribute("sandbox") === "allow-scripts allow-forms"
+const isPreviewSandbox = (frame: HTMLIFrameElement, id: string) => frame.getAttribute("sandbox") === "allow-scripts" || (previewFormIds.has(id) && frame.getAttribute("sandbox") === "allow-scripts allow-forms")
 
 /** Production is the existing GitHub Pages project host. Loopback ports are limited to local development and tests. */
 export function isTrustedSiteOrigin(origin: string): boolean {
@@ -61,12 +73,12 @@ export function isPreviewResponse(value: unknown): value is PreviewResponse {
 
 /** Opaque-origin frames report event.origin as "null"; source, URL, generation, and request ID provide the remaining checks. */
 export function receivePreview(event: MessageEvent, frame: HTMLIFrameElement, expectedHref: string, id: string, generation: string, requestId: string): PreviewResponse | null {
-  return frame.isConnected && isPreviewSandbox(frame) && frame.src === expectedHref && isControlledPreviewUrl(expectedHref, window.location.origin) && event.origin === "null" && event.source === frame.contentWindow && isPreviewResponse(event.data) && event.data.id === id && event.data.generation === generation && event.data.requestId === requestId ? event.data : null
+  return frame.isConnected && isPreviewSandbox(frame, id) && frame.src === expectedHref && isControlledPreviewUrl(expectedHref, window.location.origin) && event.origin === "null" && event.source === frame.contentWindow && isPreviewResponse(event.data) && event.data.id === id && event.data.generation === generation && event.data.requestId === requestId ? event.data : null
 }
 
 export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: () => void, onResponse: (response: PreviewResponse) => void) {
   const parentOrigin = window.location.origin
-  if (!isTrustedSiteOrigin(parentOrigin) || !token(id) || !isPreviewSandbox(frame)) throw new Error("Invalid preview host or sandbox")
+  if (!isTrustedSiteOrigin(parentOrigin) || !token(id) || !isPreviewSandbox(frame, id)) throw new Error("Invalid preview host or sandbox")
   let generation = crypto.randomUUID()
   let requestId: string | null = null
   let ready = false
@@ -88,7 +100,7 @@ export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: ()
     frame.src = "about:blank"
   }
   const onMessage = (event: MessageEvent) => {
-    if (!connected || !frame.isConnected || !isPreviewSandbox(frame) || frame.src !== expectedHref || event.origin !== "null" || event.source !== frame.contentWindow) return
+    if (!connected || !frame.isConnected || !isPreviewSandbox(frame, id) || frame.src !== expectedHref || event.origin !== "null" || event.source !== frame.contentWindow) return
     if (isPreviewSignal(event.data) && event.data.id === id && event.data.generation === generation) { ready = true; onReady(); return }
     if (!ready || !requestId) return
     const response = receivePreview(event, frame, expectedHref, id, generation, requestId)
@@ -110,7 +122,7 @@ export function connectPreview(frame: HTMLIFrameElement, id: string, onReady: ()
     observer.disconnect()
   }
   function request(type: PreviewRequest["type"], options: PreviewOptions): string {
-    if (!connected || !ready || !frame.isConnected || !isPreviewSandbox(frame) || frame.src !== expectedHref || !frame.contentWindow) throw new Error("Preview is not connected")
+    if (!connected || !ready || !frame.isConnected || !isPreviewSandbox(frame, id) || frame.src !== expectedHref || !frame.contentWindow) throw new Error("Preview is not connected")
     const next: PreviewRequest = { channel: previewChannel, version: 1, type, id, generation, requestId: crypto.randomUUID(), ...options }
     if (!isPreviewRequest(next)) throw new Error("Invalid preview request")
     requestId = next.requestId

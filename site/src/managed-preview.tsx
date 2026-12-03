@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react"
-import { connectPreview, type PreviewOptions, type PreviewTheme, type PreviewTokens } from "./preview-contract"
+import { connectPreview, previewFormIds, type PreviewOptions, type PreviewTheme, type PreviewTokens } from "./preview-contract"
 import type { Locale } from "./content"
 import "./managed-preview.css"
 
@@ -21,17 +21,6 @@ export const previewBrandTokens: Record<NonNullable<ManagedPreviewProps["brand"]
   neutral: {}, blue: { "--primary": "#1e40af", "--primary-foreground": "#ffffff" }, violet: { "--primary": "#6d28d9", "--primary-foreground": "#ffffff" },
 }
 
-// These catalog demos contain native forms whose React submit handlers need sandbox permission.
-// The child still prevents native navigation and enforces form-action 'none'.
-const formPreviewIds = new Set([
-  "button", "customer-form", "combobox", "date-picker", "multi-select", "report-filter", "app", "sidebar", "tabs", "dialog", "drawer", "sheet",
-  "structure-app", "browsing-app", "form-layout", "create-edit", "unsaved-changes", "confirmation", "multi-step", "forms-app", "forms-checks",
-  "authentication", "settings", "onboarding", "permission-states", "system-states", "account-app", "patterns-integration",
-  "reference-app", "pages-record-create", "pages-record-edit", "pages-record-create-sheet", "pages-contract-registration",
-  "pages-profile-settings", "pages-organization-settings", "pages-notification-settings",
-  "pages-sign-in", "pages-sign-up", "pages-account-recovery", "pages-initial-setup",
-  "pages-member-management", "pages-role-management",
-])
 
 export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewProps>(function ManagedPreview(props, ref) {
   const wrapper = useRef<HTMLDivElement>(null)
@@ -65,7 +54,9 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   useEffect(() => {
     const target = wrapper.current
     if (!target) return
-    const observer = new IntersectionObserver(([entry]) => setActive(entry.isIntersecting), { rootMargin: "200px" })
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setActive(true); observer.disconnect() }
+    }, { rootMargin: "200px" })
     observer.observe(target)
     return () => observer.disconnect()
   }, [])
@@ -95,7 +86,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   return <div className="managed-preview" ref={wrapper} data-status={status}>
     <div className="managed-preview-actions"><button type="button" onClick={() => send("reset")} disabled={status !== "ready"}>{text.reset}</button><button type="button" onClick={toggleFullscreen}>{fullscreen ? text.exit : text.fullscreen}</button></div>
     <div className="managed-preview-viewport">
-      {active && <iframe key={`${props.id}-${attempt}`} ref={frame} sandbox={formPreviewIds.has(props.id) ? "allow-scripts allow-forms" : "allow-scripts"} loading="lazy" title={props.title ?? `${props.id} preview`} style={{ width: props.width ?? "100%" }} />}
+      {active && <iframe key={`${props.id}-${attempt}`} ref={frame} sandbox={previewFormIds.has(props.id) ? "allow-scripts allow-forms" : "allow-scripts"} loading="lazy" title={props.title ?? `${props.id} preview`} style={{ width: props.width ?? "100%" }} />}
       {active && status !== "ready" && <div className="managed-preview-status" role={status === "error" ? "alert" : "status"}>{text[status]}{status === "error" && <button type="button" onClick={() => setAttempt((value) => value + 1)}>{text.retry}</button>}</div>}
     </div>
   </div>

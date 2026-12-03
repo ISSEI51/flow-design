@@ -15,15 +15,17 @@ function previewArtifactsInDev(): Plugin {
         const contract = path === "/flow-design/preview-contract.js"
         const frameJs = path === "/flow-design/preview-frame-app.js"
         const frameCss = path === "/flow-design/preview-frame-app.css"
-        if (!frame && !contract && !frameJs && !frameCss) return next()
+        const pageJs = /^\/flow-design\/preview-pages\/([a-z0-9-]+)\.js$/.exec(path)?.[1]
+        if (!frame && !contract && !frameJs && !frameCss && !pageJs) return next()
         if (request.method !== "GET" && request.method !== "HEAD") { response.statusCode = 405; response.end(); return }
         try {
           artifacts ??= createPreviewArtifacts()
           const files = await artifacts
+          if (pageJs && !files.pageJs[pageJs]) { response.statusCode = 404; response.end(); return }
           response.statusCode = 200
           response.setHeader("Content-Type", frame ? "text/html; charset=utf-8" : frameCss ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8")
           response.setHeader("Cache-Control", "no-store")
-          response.end(request.method === "HEAD" ? undefined : frame ? files.frameHtml : contract ? files.protocolJs : frameCss ? files.frameCss : files.frameJs)
+          response.end(request.method === "HEAD" ? undefined : frame ? files.frameHtml : contract ? files.protocolJs : frameCss ? files.frameCss : pageJs ? files.pageJs[pageJs] : files.frameJs)
         } catch (error) { next(error) }
       })
     },
