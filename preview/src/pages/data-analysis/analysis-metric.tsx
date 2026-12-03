@@ -1,4 +1,4 @@
-import type { ComponentProps, ComponentType } from "react"
+import type { ComponentProps } from "react"
 import {
   ComparisonValue as RegistryComparisonValue,
   Metric as RegistryMetric,
@@ -32,11 +32,7 @@ export function MetricTarget(props: ComponentProps<typeof RegistryMetricTarget>)
   return <RegistryMetricTarget {...props} format={format} />
 }
 
-// The Gallery branch owns the optional Registry locale prop; this Preview branch
-// passes it without editing the shared Registry file.
-const LocalizedMetricDefinition = RegistryMetricDefinition as ComponentType<ComponentProps<typeof RegistryMetricDefinition> & { locale?: "ja" | "en" }>
-
 export function MetricDefinition(props: ComponentProps<typeof RegistryMetricDefinition>) {
   const locale = usePreviewLocale()
-  return <LocalizedMetricDefinition {...props} locale={locale} />
+  return <RegistryMetricDefinition {...props} locale={locale} />
 }

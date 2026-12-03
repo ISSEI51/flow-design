@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react"
 import { useTable, type ColumnPinningState, type ColumnVisibilityState } from "@tanstack/react-table"
 import { CalendarDays, ChevronDown, Ellipsis, Kanban, SlidersHorizontal, Table2, Trash2, UserRound } from "lucide-react"
 
@@ -441,7 +441,7 @@ export function CompanyBrowser({
       }}
     >
       {running ? (
-        <BulkRunStatus action={action.running!.action} count={action.running!.target.kind === "ids" ? action.running!.target.ids.length : action.running!.target.expectedCount} progress={action.progress} {...({ locale: __previewLocale } as Partial<ComponentProps<typeof BulkRunStatus>>)} />
+        <BulkRunStatus action={action.running!.action} count={action.running!.target.kind === "ids" ? action.running!.target.ids.length : action.running!.target.expectedCount} progress={action.progress} locale={__previewLocale} />
       ) : (
         <>
           {/* よく使う操作を直接置き、その他はメニューにまとめる。Secondary と Ghost を基本にする */}
@@ -587,7 +587,8 @@ export function CompanyBrowser({
         {action.summary && !allDone(action.summary) && (
           <div ref={resultRef} tabIndex={-1} className="outline-none">
             <BulkResultAlert
-              {...({ locale: __previewLocale, formatMessage: __previewLocale === "en" ? englishBulkError : undefined } as Partial<ComponentProps<typeof BulkResultAlert>>)}
+              locale={__previewLocale}
+              formatMessage={__previewLocale === "en" ? englishBulkError : undefined}
               summary={action.summary}
               getItemLabel={nameOf}
               onRetryFailed={() => void action.retryFailed()}

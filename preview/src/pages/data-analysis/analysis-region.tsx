@@ -1,17 +1,10 @@
-import type { ComponentProps, ComponentType, ReactNode } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { AnalysisRegion as RegistryAnalysisRegion } from "@/patterns/analysis-region"
 import { usePreviewLocale } from "../../preview-locale"
 
 export { AnalysisScopeNote } from "@/patterns/analysis-region"
 
 type RegionProps = ComponentProps<typeof RegistryAnalysisRegion>
-type LocalizedRegionProps = RegionProps & {
-  stalePrefix?: string
-  refreshLabel?: ReactNode
-  retryLabel?: string
-}
-
-const LocalizedRegistryRegion = RegistryAnalysisRegion as ComponentType<LocalizedRegionProps>
 const errorSubjects: Record<string, string> = {
   "契約企業数": "the contracted-company count", "主要な指標": "the primary metrics",
   "MRR の推移": "the MRR trend", "MRR の増減の内訳": "the MRR change breakdown",
@@ -35,5 +28,5 @@ export function AnalysisRegion(props: RegionProps) {
   const locale = usePreviewLocale()
   if (locale === "ja") return <RegistryAnalysisRegion {...props} />
   const error = props.error ? { ...props.error, title: englishError(props.error.title), description: englishError(props.error.description) } : props.error
-  return <LocalizedRegistryRegion {...props} error={error} stalePrefix="Showing: " refreshLabel="Refreshing" retryLabel="Retry" />
+  return <RegistryAnalysisRegion {...props} error={error} stalePrefix="Showing: " refreshLabel="Refreshing" retryLabel="Retry" />
 }
