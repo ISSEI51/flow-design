@@ -24,9 +24,11 @@ function command(label, executable, args, cwd) {
     const fd = openSync(log, "w")
     console.log(`${label}: ${executable} ${args.join(" ")} (cwd ${cwd})`)
     const child = spawn(executable, args, { cwd, env: { ...process.env, CI: "1", NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", fd, fd] })
-    child.on("error", (error) => { closeSync(fd); reject(error) })
+    let spawnError
+    child.on("error", (error) => { spawnError = error })
     child.on("close", async (code) => {
       closeSync(fd)
+      if (spawnError) { reject(spawnError); return }
       if (code === 0) { console.log(`${label}: pass`); done(log); return }
       const tail = (await readFile(log, "utf8")).split("\n").slice(-35).join("\n")
       reject(new Error(`${label}: exit ${code}; log ${log}\n${tail}`))
@@ -169,6 +171,10 @@ try {
     await expect(page.getByRole("heading", { name: "Dialog title" })).toBeVisible()
     await page.keyboard.press("Escape")
     await expect(page.locator("svg.recharts-surface")).toBeVisible()
+    await page.getByTestId("sign-in-email").fill("candidate@example.test")
+    await page.getByTestId("sign-in-password").fill("candidate-password")
+    await page.getByTestId("sign-in-submit").click()
+    await expect(page.getByTestId("sign-in-error")).toContainText("入力した内容を確かめて、もう一度お試しください。")
   })
   console.log(`Candidate installation passed on ${process.version}; evidence: ${record}`)
 } catch (error) {
