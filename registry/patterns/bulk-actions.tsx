@@ -96,6 +96,7 @@ function IntegrityNote({ integrity, advice, label, locale = "ja" }: { integrity:
 function BulkResultAlert({
   summary,
   getItemLabel,
+  formatMessage = (message) => message,
   onRetryFailed,
   onCheckLatest,
   onDismiss,
@@ -107,6 +108,8 @@ function BulkResultAlert({
   summary: BulkSummary<unknown, unknown>
   /** 行の名前（会社名など）。省略すると ID */
   getItemLabel?: (id: string) => string
+  /** Product error detail formatter; omitted to preserve the original server message. */
+  formatMessage?: (message: string) => string
   onRetryFailed?: () => void
   /** 最新の状態を取得し直す（結果が不明な場合） */
   onCheckLatest?: () => void
@@ -164,7 +167,7 @@ function BulkResultAlert({
       <AlertDescription className="flex flex-col gap-3">
         {requestError ? (
           <p>
-            {requestError.message}
+            {formatMessage(requestError.message)}
             {requestError.outcome === "unknown"
               ? (locale === "en" ? " The result is unknown. Check status before running the operation again." : "。処理されたかを確認できないため、もう一度実行する前に「状態を確認」で確かめてください。")
               : (locale === "en" ? " The operation did not run. The selection remains." : "。処理は行われていません。選択はそのまま残しています。")}
@@ -191,7 +194,7 @@ function BulkResultAlert({
               {failed.slice(0, maxItems).map((i) => (
                 <li key={i.id} className="[word-break:auto-phrase]">
                   {label(i.id)}
-                  {i.message && (locale === "en" ? `: ${i.message}` : `：${i.message}`)}
+                  {i.message && (locale === "en" ? `: ${formatMessage(i.message)}` : `：${formatMessage(i.message)}`)}
                 </li>
               ))}
             </ul>
