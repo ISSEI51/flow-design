@@ -12,8 +12,10 @@ type RegistryRecord = {
   npmDependencies: string[]
   install: null | { command: string; namespace: string; url: string; version: string }
 }
-type PreviewProps = { id: string; locale: Locale; theme: ThemePreference; width?: number; onStatus?: (status: "loading" | "ready" | "error") => void }
+type PreviewProps = { id: string; locale: Locale; theme: "light" | "dark"; brand?: "neutral" | "blue" | "violet"; width?: number; onStatus?: (status: "loading" | "ready" | "error") => void }
 const previewModules = import.meta.glob("./managed-preview.tsx")
+const componentPreviewModules = import.meta.glob("./component-preview.tsx")
+const componentPreviewIds = new Set(["button", "badge", "avatar", "separator"])
 const registryCatalogPresent = Object.keys(import.meta.glob("../../registry/metadata/catalog.json")).length > 0
 const releaseManifestPresent = Object.keys(import.meta.glob("../../registry/releases/manifest.json")).length > 0
 const sourceModules = import.meta.glob("../../docs/web/**/*.md", { query: "?raw", import: "default" })
@@ -113,17 +115,30 @@ function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
 function Preview({ page, locale, theme }: { page: SitePage; locale: Locale; theme: ThemePreference }) {
   const [Component, setComponent] = useState<ComponentType<PreviewProps> | null>(null)
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
+  const [brand, setBrand] = useState<"neutral" | "blue" | "violet">("neutral")
+  const [width, setWidth] = useState(960)
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches)
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)")
+    const update = () => setSystemDark(media.matches)
+    media.addEventListener("change", update)
+    return () => media.removeEventListener("change", update)
+  }, [])
   useEffect(() => {
     let active = true
-    const load = previewModules["./managed-preview.tsx"]
+    setComponent(null)
+    setStatus("loading")
+    const useComponent = componentPreviewIds.has(page.docs?.previewId ?? "")
+    const load = useComponent ? componentPreviewModules["./component-preview.tsx"] : previewModules["./managed-preview.tsx"]
     if (load) load().then((module) => {
-      if (active) setComponent(() => (module as { ManagedPreview: ComponentType<PreviewProps> }).ManagedPreview)
+      if (active) setComponent(() => useComponent ? (module as { ComponentPreview: ComponentType<PreviewProps> }).ComponentPreview : (module as { ManagedPreview: ComponentType<PreviewProps> }).ManagedPreview)
     }).catch(() => { if (active) setStatus("error") })
     return () => { active = false }
-  }, [])
+  }, [page.docs?.previewId])
   if (!page.docs?.previewId) return null
+  const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme
   return <section className="docs-section" aria-labelledby="docs-preview"><h2 id="docs-preview">Preview</h2>
-    {Component ? <><p className="docs-status" role="status">{status === "ready" ? (locale === "ja" ? "プレビューを操作できます。" : "Preview ready.") : status === "error" ? (locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not be loaded.") : (locale === "ja" ? "プレビューを読み込み中です。" : "Loading preview.")}</p><Component id={page.docs.previewId} locale={locale} theme={theme} width={960} onStatus={setStatus}/></> : <p>{locale === "ja" ? "操作可能なプレビューは接続後に表示します。" : "The interactive preview will appear after adapter integration."}</p>}
+    {Component ? <><div className="docs-preview-controls"><label>{locale === "ja" ? "表示幅" : "Preview width"}<select value={width} onChange={(event) => setWidth(Number(event.target.value))}><option value={960}>Desktop · 960px</option><option value={768}>Tablet · 768px</option><option value={390}>Mobile · 390px</option><option value={320}>Mobile · 320px</option></select></label><label>{locale === "ja" ? "ブランド" : "Brand"}<select value={brand} onChange={(event) => setBrand(event.target.value as typeof brand)}><option value="neutral">Neutral</option><option value="blue">Blue</option><option value="violet">Violet</option></select></label></div><p className="docs-status" role="status">{status === "ready" ? (locale === "ja" ? "プレビューを操作できます。" : "Preview ready.") : status === "error" ? (locale === "ja" ? "プレビューを読み込めませんでした。" : "Preview could not be loaded.") : (locale === "ja" ? "プレビューを読み込み中です。" : "Loading preview.")}</p><Component id={page.docs.previewId} locale={locale} theme={resolvedTheme} brand={brand} width={width} onStatus={setStatus}/></> : <p>{locale === "ja" ? "操作可能なプレビューは接続後に表示します。" : "The interactive preview will appear after adapter integration."}</p>}
   </section>
 }
 

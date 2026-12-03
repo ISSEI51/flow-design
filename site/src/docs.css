@@ -29,6 +29,7 @@
 .docs-source-lead{border-left:2px solid var(--border-strong);padding:.1rem 0 .1rem 1.2rem;margin:1.8rem 0}
 .docs-source-lead p{margin:.5rem 0}
 .docs-guide section{padding:.5rem 0 1rem;border-bottom:1px solid var(--border)}.docs-guide section:last-child{border-bottom:0}.docs-guide h3{margin:1.5rem 0 .6rem}
+.docs-preview-controls{display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0}.docs-preview-controls label{display:grid;gap:.35rem;font-size:.82rem;font-weight:600}.docs-preview-controls select{min-height:2.5rem;padding:.35rem .65rem;border:1px solid var(--border);border-radius:.35rem;background:var(--background);color:var(--foreground)}
 .docs-topics li{break-inside:avoid;padding:.25rem 0}
 .docs-related{list-style:none;padding:0;margin:0}
 .docs-api-sources ul{list-style:none;padding:0;margin:0 0 1.5rem}.docs-api-sources li{padding:.35rem 0;overflow-wrap:anywhere}.docs-api-sources code{font-size:.82rem}
