@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { systemAccountText, useSystemAccountText } from "./locale"
+import { T } from "./locale"
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from "react"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 import { Trash2 } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -14,6 +17,11 @@ import { useScopeGuard, type ScopeSnapshot, type ScopeTicket } from "@/patterns/
 
 import { referenceNow, workspaces, type UserId, type WorkspaceId } from "../../data/system-account/model"
 import { notificationsApi, type AppNotification, type NotificationsApi } from "../../data/system-account/notifications-server"
+
+// The shared Registry locale props are owned by Gallery. This typed adapter
+// keeps this independently based Preview change ready for that shared commit.
+const LocaleNotificationCenter = NotificationCenter as (props: NotificationCenterProps<AppNotification> & { locale?: PreviewLocale }) => ReactElement
+const LocaleNotificationButton = NotificationButton as (props: ComponentProps<typeof NotificationButton> & { locale?: PreviewLocale }) => ReactElement
 
 // Notifications の画面の部品（プレビュー）。統合の検証画面でも使えるよう、スコープ（利用者、ワークスペース）、
 // 模擬のサーバーの関数（api）、コールバック（onNavigate）を props で受け取る。Registry には含めない。
@@ -80,6 +88,7 @@ export function useMockNotificationFeed({
   /** 一括既読の範囲。ids：読み込んだ未読だけ。cursor：開始した時点の最も新しい通知までのすべて */
   readAllBy?: "ids" | "cursor"
 }) {
+  const locale = usePreviewLocale()
   const scope = useMemo(() => ({ userId, workspaceId }), [userId, workspaceId])
   const scopeKey = `${userId}:${workspaceId}:${scopeVersion}`
   const feed = useNotificationFeed<AppNotification>({
@@ -104,23 +113,26 @@ export function useMockNotificationFeed({
     }
     // scopeKey が変わったら（権限の変更を含む）、購読し直す
   }, [api, scope, scopeKey, subscribe, unsubscribe, receive, enabled, subscriberLabel])
-  return feed
+  const items = useMemo(() => locale === "en"
+    ? feed.items.map((item) => ({ ...item, title: systemAccountText(item.title, locale), target: item.target ? { ...item.target, label: systemAccountText(item.target.label, locale) } : null }))
+    : feed.items, [feed.items, locale])
+  return locale === "en" ? { ...feed, items } : feed
 }
 
 // 対象の名前と業務の対応の状態（文字で示す。Badge を足さない）
 const targetLabel = (n: AppNotification) => n.target?.label ?? null
-const taskMeta = (n: AppNotification) => (n.task === "open" ? <span>対応待ち</span> : n.task === "done" ? <span>対応済み</span> : null)
+const taskMeta = (n: AppNotification) => (n.task === "open" ? <span><T>対応待ち</T></span> : n.task === "done" ? <span><T>対応済み</T></span> : null)
 // セキュリティの通知と、個別の対応が必要な通知（task が open で、集約のキーがないもの）は集約しない。
 // 契約の更新のリマインダーは、集約しても対象ごとに開けるため集約する。
 const canGroup = (n: AppNotification) => n.type !== "security" && !n.restricted
-const groupTitle: NotificationCenterProps<AppNotification>["groupTitle"] = (g) =>
+const groupTitle: NonNullable<NotificationCenterProps<AppNotification>["groupTitle"]> = (g) =>
   g.groupKey === "renewal-week" ? `契約の更新日まで 7 日の顧客が ${g.items.length} 件あります` : `${g.latest.title} ほか ${g.items.length - 1} 件`
 
 function NavigateNotice({ message }: { message: string }) {
   return (
     <Alert variant="warning" data-slot="notification-navigate-notice">
-      <AlertTitle>対象を開けません</AlertTitle>
-      <AlertDescription>{message}</AlertDescription>
+      <AlertTitle><T>対象を開けません</T></AlertTitle>
+      <AlertDescription><T>{message}</T></AlertDescription>
     </Alert>
   )
 }
@@ -237,6 +249,8 @@ export function NotificationHeaderCenter({
   canViewContent,
   subscriberLabel,
 }: NotificationHeaderCenterProps) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const [ownOpen, setOwnOpen] = useState(false)
   const open = openProp ?? ownOpen
   const setOpen = (next: boolean) => {
@@ -280,10 +294,12 @@ export function NotificationHeaderCenter({
     })
 
   const center = (
-    <NotificationCenter
+    <LocaleNotificationCenter
       feed={feed}
+      locale={locale}
+      title={t("お知らせ")}
       headingId={headingId}
-      scopeLabel={workspaces[workspaceId].name}
+      scopeLabel={t(workspaces[workspaceId].name)}
       now={now}
       timeZone={timeZone}
       onOpen={onOpen}
@@ -291,7 +307,9 @@ export function NotificationHeaderCenter({
       getTargetLabel={targetLabel}
       renderMeta={taskMeta}
       canGroup={canGroup}
-      groupTitle={groupTitle}
+      groupTitle={(group) => locale === "en"
+        ? group.groupKey === "renewal-week" ? `${group.items.length} customers have contracts renewing in seven days` : `${t(group.latest.title)} and ${group.items.length - 1} more`
+        : groupTitle(group)}
       canViewContent={canViewContent}
       notice={notice ? <NavigateNotice message={notice} /> : null}
       scrollRef={scrollRef}
@@ -301,12 +319,12 @@ export function NotificationHeaderCenter({
           <div className="mt-3 flex flex-wrap gap-x-4 border-t border-border pt-3">
             {onOpenAll && (
               <Button variant="link" size="sm" onClick={() => (setOpen(false), onOpenAll())}>
-                すべてのお知らせ
+                <T>すべてのお知らせ</T>
               </Button>
             )}
             {onOpenSettings && (
               <Button variant="link" size="sm" onClick={() => (setOpen(false), onOpenSettings())}>
-                通知の設定
+                <T>通知の設定</T>
               </Button>
             )}
           </div>
@@ -315,7 +333,7 @@ export function NotificationHeaderCenter({
     />
   )
 
-  const trigger = <NotificationButton count={feed.unreadCount} hasUnread={feed.hasUnread} display={display} data-testid="ntf-trigger" />
+  const trigger = <LocaleNotificationButton count={feed.unreadCount} hasUnread={feed.hasUnread} display={display} label={t("お知らせ")} locale={locale} data-testid="ntf-trigger" />
   const onChange = (next: boolean) => {
     if (!next) clearNotice()
     setOpen(next)
@@ -394,6 +412,8 @@ export function NotificationInbox({
   canViewContent,
   subscriberLabel,
 }: NotificationInboxProps) {
+  const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const own = useMockNotificationFeed({ userId, workspaceId, scopeVersion, api, holdIncoming: true, enabled: !feedProp && !paused, readAllBy, subscriberLabel })
   const feed = feedProp ?? own
   const scopeKey = `${userId}:${workspaceId}:${scopeVersion}`
@@ -481,10 +501,12 @@ export function NotificationInbox({
 
   return (
     <div ref={rootRef} className="min-w-0">
-      <NotificationCenter
+      <LocaleNotificationCenter
         feed={feed}
+        locale={locale}
+        title={t("お知らせ")}
         headingLevel={headingLevel}
-        scopeLabel={workspaces[workspaceId].name}
+        scopeLabel={t(workspaces[workspaceId].name)}
         now={now}
         timeZone={timeZone}
         showAbsoluteTime
@@ -495,18 +517,20 @@ export function NotificationInbox({
         getTargetLabel={targetLabel}
         renderMeta={taskMeta}
         canGroup={canGroup}
-        groupTitle={groupTitle}
+        groupTitle={(group) => locale === "en"
+          ? group.groupKey === "renewal-week" ? `${group.items.length} customers have contracts renewing in seven days` : `${t(group.latest.title)} and ${group.items.length - 1} more`
+          : groupTitle(group)}
         canViewContent={canViewContent}
         notice={
           notice || removeMessage ? (
             <>
-              {notice && <NavigateNotice message={notice} />}
-              {removeMessage && (
+              <T>{notice && <NavigateNotice message={notice} />}</T>
+              <T>{removeMessage && (
                 <Alert variant="warning" data-slot="notification-remove-error">
                   <AlertTitle>{removeError!.unknown ? "削除の結果を確認しています" : "削除できませんでした"}</AlertTitle>
                   <AlertDescription>{removeMessage}</AlertDescription>
                 </Alert>
-              )}
+              )}</T>
             </>
           ) : null
         }
@@ -517,7 +541,7 @@ export function NotificationInbox({
             variant="ghost"
             size="icon-sm"
             aria-label={`「${item.title}」のお知らせを削除`}
-            title="お知らせを削除"
+            title={t("お知らせを削除")}
             className="pointer-coarse:size-12"
             loading={removingIds.has(item.id)}
             onClick={() => remove(item)}
@@ -556,7 +580,7 @@ export function TargetScreen({
         </Button>
       )}
       <h3 className="text-heading" tabIndex={-1} data-testid="ntf-target-title">
-        {title}
+        <T>{title}</T>
       </h3>
       {children}
     </div>

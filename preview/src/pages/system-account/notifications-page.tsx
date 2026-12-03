@@ -1,4 +1,8 @@
+import { LocalizedRules, LocalizedBullets } from "./locale"
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
 import { useRef, useState, type ReactNode } from "react"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 import { Bell } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -14,8 +18,7 @@ import { channelLabels, referenceNow, seedNotifications, users, workspaces, type
 import { notificationsApi, notificationsServer, type AppNotification } from "../../data/system-account/notifications-server"
 import { Compare, Row, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
-import { Bullets } from "../app-structure/parts"
-import { DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio } from "../data-browsing/doc-parts"
 import {
   NotificationHeaderCenter,
   NotificationInbox,
@@ -31,6 +34,10 @@ import {
 // 実際の通知の配信、メール、プッシュ通知、ブラウザの通知の許可は行わない。
 
 const USER = "u-sato" as const
+const absoluteTime = (at: number, zone: string, locale: PreviewLocale) =>
+  locale === "en"
+    ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: zone }).format(at)
+    : formatAbsoluteTime(at, zone)
 const workspaceOptions: [WorkspaceId, string][] = [
   ["hq", workspaces.hq.name],
   ["west", workspaces.west.name],
@@ -45,13 +52,14 @@ async function checkTarget(workspaceId: WorkspaceId, target: NotificationTarget,
 }
 
 function WorkspaceRadios({ name, value, onChange }: { name: string; value: WorkspaceId; onChange: (v: WorkspaceId) => void }) {
+  const t = useSystemAccountText()
   return (
-    <DemoControls legend="ワークスペース">
-      {workspaceOptions.map(([id, label]) => (
+    <DemoControls legend={t("ワークスペース")}>
+      <T>{workspaceOptions.map(([id, label]) => (
         <Radio key={id} name={name} checked={value === id} onChange={() => onChange(id)}>
-          {label}
+          <T>{label}</T>
         </Radio>
-      ))}
+      ))}</T>
     </DemoControls>
   )
 }
@@ -61,7 +69,7 @@ function AppFrame({ header, children, testId }: { header: ReactNode; children: R
   return (
     <div className="min-w-0 overflow-hidden rounded-lg border border-border" data-testid={testId}>
       <header className="flex min-h-16 items-center justify-between gap-2 border-b border-border px-4">
-        <span className="text-ui font-semibold">営業管理</span>
+        <span className="text-ui font-semibold"><T>営業管理</T></span>
         {header}
       </header>
       <div className="min-h-48 p-4 sm:p-6">{children}</div>
@@ -72,6 +80,7 @@ function AppFrame({ header, children, testId }: { header: ReactNode; children: R
 // ---------------------------------------------------------------- 通知センター（Header の右側）
 
 function CenterDemo() {
+  const t = useSystemAccountText()
   const [user, setUser] = useState<UserId>(USER)
   const [workspace, setWorkspace] = useState<WorkspaceId>("hq")
   const [display, setDisplay] = useState<"count" | "dot">("count")
@@ -96,8 +105,8 @@ function CenterDemo() {
     <DemoFrame testId="ntf-center-demo">
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-3">
-          <DemoControls legend="アカウント">
-            {(["u-sato", "u-suzuki"] as const).map((u) => (
+          <DemoControls legend={t("アカウント")}>
+            <T>{(["u-sato", "u-suzuki"] as const).map((u) => (
               <Radio
                 key={u}
                 name="ntf-center-user"
@@ -109,36 +118,36 @@ function CenterDemo() {
                   if (u === "u-suzuki") setWorkspace("hq")
                 }}
               >
-                {users[u].name}
+                <T>{users[u].name}</T>
               </Radio>
-            ))}
+            ))}</T>
           </DemoControls>
-          {user === USER && <WorkspaceRadios name="ntf-center-ws" value={workspace} onChange={(v) => (setWorkspace(v), setScreen(null))} />}
-          <DemoControls legend="未読の表示">
+          <T>{user === USER && <WorkspaceRadios name="ntf-center-ws" value={workspace} onChange={(v) => (setWorkspace(v), setScreen(null))} />}</T>
+          <DemoControls legend={t("未読の表示")}>
             <Radio name="ntf-center-display" checked={display === "count"} onChange={() => setDisplay("count")}>
-              件数（Count）
+              <T>件数（Count）</T>
             </Radio>
             <Radio name="ntf-center-display" checked={display === "dot"} onChange={() => setDisplay("dot")}>
-              未読があることだけ（Dot）
+              <T>未読があることだけ（Dot）</T>
             </Radio>
           </DemoControls>
-          <DemoControls legend="お知らせの取得（模擬の通知サーバー）">
+          <DemoControls legend={t("お知らせの取得（模擬の通知サーバー）")}>
             <Radio name="ntf-center-list" checked={listResult === "success"} onChange={() => applyList("success")}>
-              成功
+              <T>成功</T>
             </Radio>
             <Radio name="ntf-center-list" checked={listResult === "slow"} onChange={() => applyList("slow")}>
-              遅い（3 秒）
+              <T>遅い（3 秒）</T>
             </Radio>
             <Radio name="ntf-center-list" checked={listResult === "fail"} onChange={() => applyList("fail")}>
-              失敗
+              <T>失敗</T>
             </Radio>
           </DemoControls>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" data-testid="ntf-center-push" onClick={() => notificationsServer.push(workspace)}>
-              新着を 1 件届ける（模擬）
+              <T>新着を 1 件届ける（模擬）</T>
             </Button>
             <Button variant="ghost" size="sm" data-testid="ntf-center-mount" onClick={() => setMounted((m) => !m)}>
-              {mounted ? "通知センターを取り除く" : "通知センターを戻す"}
+              <T>{mounted ? "通知センターを取り除く" : "通知センターを戻す"}</T>
             </Button>
             <label className="flex min-h-10 cursor-pointer items-center gap-2 text-ui">
               <input
@@ -148,7 +157,7 @@ function CenterDemo() {
                 onChange={(e) => setPaused(e.target.checked)}
                 className="size-4 accent-[var(--primary)]"
               />
-              取得と購読を止める
+              <T>取得と購読を止める</T>
             </label>
           </div>
         </div>
@@ -181,13 +190,13 @@ function CenterDemo() {
             )
           }
         >
-          {screen ? (
+          <T>{screen ? (
             <TargetScreen title={screen} onBack={() => (setScreen(null), setOpen(true))}>
-              <p className="text-ui text-muted-foreground">通知の対象の画面（例）。「お知らせに戻る」で、開いた通知の位置に戻ります。</p>
+              <p className="text-ui text-muted-foreground"><T>通知の対象の画面（例）。「お知らせに戻る」で、開いた通知の位置に戻ります。</T></p>
             </TargetScreen>
           ) : (
-            <p className="text-ui text-muted-foreground">{workspaces[workspace].name}の顧客の一覧（例）</p>
-          )}
+            <p className="text-ui text-muted-foreground"><T>{workspaces[workspace].name}</T><T>の顧客の一覧（例）</T></p>
+          )}</T>
         </AppFrame>
       </div>
     </DemoFrame>
@@ -197,20 +206,25 @@ function CenterDemo() {
 // ---------------------------------------------------------------- 専用のページ（一覧、既読、重複、業務の対応）
 
 function TaskSummary({ workspace, tick }: { workspace: WorkspaceId; tick: number }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   void tick // 例の操作のたびに読み直す
   const tasks = notificationsServer.tasksOf(workspace)
   const open = tasks.filter((t) => t.status === "open")
   return (
     <div className="text-ui" data-testid="ntf-tasks">
-      <p className="font-medium">業務の対応待ち（顧客と処理の画面で管理する業務のデータ）：{open.length} 件</p>
+      <p className="font-medium"><T>業務の対応待ち（顧客と処理の画面で管理する業務のデータ）：</T>{open.length} <T>件</T></p>
       <p className="mt-1 text-muted-foreground">
-        {tasks.map((t) => `${t.label}（${t.status === "open" ? "対応待ち" : "対応済み"}）`).join("、") || "なし"}
+        {locale === "en"
+          ? tasks.map((task) => `${t(task.label)} (${t(task.status === "open" ? "対応待ち" : "対応済み")})`).join(", ") || "None"
+          : tasks.map((task) => `${task.label}（${task.status === "open" ? "対応待ち" : "対応済み"}）`).join("、") || "なし"}
       </p>
     </div>
   )
 }
 
 function InboxDemo() {
+  const t = useSystemAccountText()
   const [workspace, setWorkspace] = useState<WorkspaceId>("hq")
   const [readResult, setReadResult] = useState<"success" | "fail" | "unknown">("success")
   const [slow, setSlow] = useState(false)
@@ -249,35 +263,35 @@ function InboxDemo() {
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-3">
           <WorkspaceRadios name="ntf-inbox-ws" value={workspace} onChange={(v) => (setWorkspace(v), setTarget(null), setRestore(null))} />
-          <DemoControls legend="既読の更新（模擬の通知サーバー）">
+          <DemoControls legend={t("既読の更新（模擬の通知サーバー）")}>
             <Radio name="ntf-inbox-read" checked={readResult === "success"} onChange={() => setResult("success")}>
-              成功
+              <T>成功</T>
             </Radio>
             <Radio name="ntf-inbox-read" checked={readResult === "fail"} onChange={() => setResult("fail")}>
-              失敗
+              <T>失敗</T>
             </Radio>
             <Radio name="ntf-inbox-read" checked={readResult === "unknown"} onChange={() => setResult("unknown")}>
-              結果が不明
+              <T>結果が不明</T>
             </Radio>
             <label className="flex min-h-10 cursor-pointer items-center gap-2">
               <input type="checkbox" checked={slow} onChange={(e) => setLatency(e.target.checked)} className="size-4 accent-[var(--primary)]" />
-              応答を遅くする（2〜3 秒）
+              <T>応答を遅くする（2〜3 秒）</T>
             </label>
           </DemoControls>
-          <DemoControls legend="一括既読の範囲">
+          <DemoControls legend={t("一括既読の範囲")}>
             <Radio name="ntf-inbox-range" checked={readAllBy === "ids"} onChange={() => (setReadAllBy("ids"), setInboxKey((k) => k + 1))}>
-              読み込んだ未読だけ（ID）
+              <T>読み込んだ未読だけ（ID）</T>
             </Radio>
             <Radio name="ntf-inbox-range" checked={readAllBy === "cursor"} onChange={() => (setReadAllBy("cursor"), setInboxKey((k) => k + 1))}>
-              開始した時点までのすべて（カーソル）
+              <T>開始した時点までのすべて（カーソル）</T>
             </Radio>
             <Button variant="ghost" size="sm" disabled={paged} data-testid="ntf-inbox-paging" onClick={enablePaging}>
-              古い未読を 9 件加え、5 件だけ読み込む
+              <T>古い未読を 9 件加え、5 件だけ読み込む</T>
             </Button>
           </DemoControls>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" data-testid="ntf-inbox-push" onClick={() => notificationsServer.push(workspace)}>
-              新着を 1 件届ける
+              <T>新着を 1 件届ける</T>
             </Button>
             <Button
               variant="ghost"
@@ -288,7 +302,7 @@ function InboxDemo() {
                 if (id) notificationsServer.redeliver(workspace, id)
               }}
             >
-              同じ通知をもう一度配信する
+              <T>同じ通知をもう一度配信する</T>
             </Button>
             <Button
               variant="ghost"
@@ -299,13 +313,13 @@ function InboxDemo() {
                 if (id) notificationsServer.pushSameTitle(workspace, id)
               }}
             >
-              同じ文の別のイベントを届ける
+              <T>同じ文の別のイベントを届ける</T>
             </Button>
           </div>
         </div>
         <TaskSummary workspace={workspace} tick={tick} />
         <div className="min-w-0" data-testid="ntf-inbox">
-          {target ? (
+          <T>{target ? (
             <TargetScreen
               title={target.target.label}
               onBack={() => {
@@ -330,7 +344,7 @@ function InboxDemo() {
                     setTick((t) => t + 1)
                   }}
                 >
-                  対応を完了する
+                  <T>対応を完了する</T>
                 </Button>
               )}
             </TargetScreen>
@@ -353,7 +367,7 @@ function InboxDemo() {
                 return { status: "navigated" }
               }}
             />
-          )}
+          )}</T>
         </div>
       </div>
     </DemoFrame>
@@ -363,6 +377,7 @@ function InboxDemo() {
 // ---------------------------------------------------------------- 通知から対象への移動（削除、権限、未保存の変更）
 
 function NavigationDemo() {
+  const t = useSystemAccountText()
   const [open, setOpen] = useState(false)
   const [screen, setScreen] = useState<{ title: string; editable: boolean }>({ title: "株式会社サンプルの詳細（編集中）", editable: true })
   const [memo, setMemo] = useState("")
@@ -389,7 +404,7 @@ function NavigationDemo() {
   return (
     <DemoFrame testId="ntf-nav-demo">
       <div className="flex flex-col gap-6">
-        <DemoControls legend="例の操作（模擬。サーバーの状態だけを変え、画面には知らせない）">
+        <DemoControls legend={t("例の操作（模擬。サーバーの状態だけを変え、画面には知らせない）")}>
           <Button
             variant="ghost"
             size="sm"
@@ -401,7 +416,7 @@ function NavigationDemo() {
               setDeleted(true)
             }}
           >
-            1 件目の通知の対象を削除する
+            <T>1 件目の通知の対象を削除する</T>
           </Button>
           <Button
             variant="ghost"
@@ -414,10 +429,10 @@ function NavigationDemo() {
               setRevoked(true)
             }}
           >
-            2 件目の通知の対象の閲覧の権限を外す
+            <T>2 件目の通知の対象の閲覧の権限を外す</T>
           </Button>
           <Button variant="ghost" size="sm" data-testid="ntf-nav-scope" onClick={() => setScopeVersion((v) => v + 1)}>
-            権限の変更を画面に反映する
+            <T>権限の変更を画面に反映する</T>
           </Button>
           <label className="flex min-h-10 cursor-pointer items-center gap-2 text-ui">
             <input
@@ -427,7 +442,7 @@ function NavigationDemo() {
               onChange={(e) => setCanViewCustomers(e.target.checked)}
               className="size-4 accent-[var(--primary)]"
             />
-            顧客の内容を閲覧できる（画面の権限）
+            <T>顧客の内容を閲覧できる（画面の権限）</T>
           </label>
         </DemoControls>
         <AppFrame
@@ -462,15 +477,15 @@ function NavigationDemo() {
           }
         >
           <TargetScreen title={screen.title} onBack={screen.editable ? undefined : () => setOpen(true)}>
-            {screen.editable && (
+            <T>{screen.editable && (
               <div className="flex max-w-md flex-col gap-2">
                 <label htmlFor="ntf-nav-memo" className="text-ui font-medium">
-                  メモ
+                  <T>メモ</T>
                 </label>
                 <Textarea id="ntf-nav-memo" value={memo} onChange={(e) => setMemo(e.target.value)} data-testid="ntf-nav-memo" />
-                <p className="text-caption text-muted-foreground">入力すると、未保存の変更として扱います。</p>
+                <p className="text-caption text-muted-foreground"><T>入力すると、未保存の変更として扱います。</T></p>
               </div>
-            )}
+            )}</T>
           </TargetScreen>
         </AppFrame>
       </div>
@@ -500,6 +515,7 @@ const seedTarget = (notificationId: string) => seedNotifications.find((n) => n.i
 // ---------------------------------------------------------------- 通知の設定
 
 function SettingsDemo() {
+  const t = useSystemAccountText()
   const [workspace, setWorkspace] = useState<WorkspaceId>("hq")
   const [permission, setPermission] = useState<BrowserPermission>("default")
   const [saveResult, setSaveResult] = useState<"success" | "fail" | "unknown">("success")
@@ -508,8 +524,8 @@ function SettingsDemo() {
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-3">
           <WorkspaceRadios name="ntf-settings-ws" value={workspace} onChange={setWorkspace} />
-          <DemoControls legend="ブラウザの通知の許可（模擬。ブラウザには問い合わせない）">
-            {(
+          <DemoControls legend={t("ブラウザの通知の許可（模擬。ブラウザには問い合わせない）")}>
+            <T>{(
               [
                 ["default", "未確認"],
                 ["granted", "許可"],
@@ -517,12 +533,12 @@ function SettingsDemo() {
               ] as const
             ).map(([v, l]) => (
               <Radio key={v} name="ntf-settings-permission" checked={permission === v} onChange={() => setPermission(v)}>
-                {l}
+                {t(l)}
               </Radio>
-            ))}
+            ))}</T>
           </DemoControls>
-          <DemoControls legend="設定の保存（模擬の通知サーバー）">
-            {(
+          <DemoControls legend={t("設定の保存（模擬の通知サーバー）")}>
+            <T>{(
               [
                 ["success", "成功"],
                 ["fail", "失敗"],
@@ -538,9 +554,9 @@ function SettingsDemo() {
                   notificationsServer.outcome.saveSetting = v
                 }}
               >
-                {l}
+                {t(l)}
               </Radio>
-            ))}
+            ))}</T>
           </DemoControls>
         </div>
         <NotificationSettingsMatrix
@@ -558,6 +574,8 @@ function SettingsDemo() {
 // ---------------------------------------------------------------- 配信の状態と既読
 
 function LifecycleDemo() {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const [id, setId] = useState("n-101")
   const data = useBrowseData({
     query: "hq",
@@ -573,55 +591,55 @@ function LifecycleDemo() {
     <DemoFrame testId="ntf-lifecycle">
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <DemoControls legend="通知">
-            {choices.map(([v, l]) => (
+          <DemoControls legend={t("通知")}>
+            <T>{choices.map(([v, l]) => (
               <Radio key={v} name="ntf-lifecycle-id" checked={id === v} onChange={() => setId(v)}>
-                {l}
+                {t(l)}
               </Radio>
-            ))}
+            ))}</T>
           </DemoControls>
           <Button variant="outline" size="sm" onClick={data.reload} loading={data.status === "refreshing"}>
-            最新の情報に更新
+            <T>最新の情報に更新</T>
           </Button>
         </div>
-        {item ? (
+        <T>{item ? (
           <Table data-testid="ntf-lifecycle-table">
-            <TableCaption className="sr-only">「{item.title}」の状態</TableCaption>
+            <TableCaption className="sr-only">「<T>{item.title}</T>」の状態</TableCaption>
             <TableHeader>
               <TableRow>
-                <TableHead>段階</TableHead>
-                <TableHead>状態</TableHead>
+                <TableHead><T>段階</T></TableHead>
+                <TableHead><T>状態</T></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               <TableRow>
-                <TableCell>生成</TableCell>
-                <TableCell>生成済み（{formatAbsoluteTime(item.createdAt, "Asia/Tokyo")}）</TableCell>
+                <TableCell><T>生成</T></TableCell>
+                <TableCell>{locale === "en" ? `Created (${absoluteTime(item.createdAt, "Asia/Tokyo", locale)})` : `生成済み（${formatAbsoluteTime(item.createdAt, "Asia/Tokyo")}）`}</TableCell>
               </TableRow>
               {(["in-app", "email", "push"] as Channel[]).map((c) => {
                 const record = item.delivery.find((d) => d.channel === c)
                 return (
                   <TableRow key={c} data-testid={`ntf-delivery-${c}`}>
-                    <TableCell>配信：{channelLabels[c]}</TableCell>
-                    <TableCell>{record ? describeDelivery(record).label : "送らない（利用者の設定）"}</TableCell>
+                    <TableCell><T>配信：</T><T>{channelLabels[c]}</T></TableCell>
+                    <TableCell>{locale === "en" ? record ? ({ held: "Held (quiet hours or digest)", "not-sent": "Not sent", failed: "Send failed", "sent-unconfirmable": "Sent (delivery unconfirmed)", "sent-awaiting": "Sent (awaiting delivery confirmation)", delivered: "Delivered" } as const)[describeDelivery(record).state] : "Not sent (user preference)" : record ? describeDelivery(record).label : "送らない（利用者の設定）"}</TableCell>
                   </TableRow>
                 )
               })}
               <TableRow data-testid="ntf-lifecycle-read">
-                <TableCell>閲覧（アプリ内）</TableCell>
-                <TableCell>{item.read ? "既読" : "未読"}</TableCell>
+                <TableCell><T>閲覧（アプリ内）</T></TableCell>
+                <TableCell>{t(item.read ? "既読" : "未読")}</TableCell>
               </TableRow>
               <TableRow data-testid="ntf-lifecycle-task">
-                <TableCell>業務の対応</TableCell>
-                <TableCell>{item.task === "open" ? "対応待ち" : item.task === "done" ? "対応済み" : "対応は不要"}</TableCell>
+                <TableCell><T>業務の対応</T></TableCell>
+                <TableCell>{t(item.task === "open" ? "対応待ち" : item.task === "done" ? "対応済み" : "対応は不要")}</TableCell>
               </TableRow>
             </TableBody>
           </Table>
         ) : (
           <p className="text-ui text-muted-foreground" aria-busy="true">
-            {data.status === "error" ? "取得できませんでした" : "読み込んでいます"}
+            <T>{data.status === "error" ? "取得できませんでした" : "読み込んでいます"}</T>
           </p>
-        )}
+        )}</T>
       </div>
     </DemoFrame>
   )
@@ -638,7 +656,7 @@ function IndicatorSample({ count, hasUnread, display }: { count: number | null; 
         <Bell className="size-5" />
         <NotificationIndicator indicator={indicator} className={indicator.kind === "dot" ? "absolute top-3 right-3" : "absolute top-1.5 left-[calc(50%+2px)]"} />
       </span>
-      <span className="text-ui text-muted-foreground">アクセシブルな名前：「{label}」</span>
+      <span className="text-ui text-muted-foreground"><T>アクセシブルな名前：「</T><T>{label}</T>」</span>
     </div>
   )
 }
@@ -654,16 +672,18 @@ const methodRows: [string, ReactNode][] = [
 ]
 
 export function NotificationsPage() {
+  const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   return (
     <article>
       <PageHeader
         eyebrow="Patterns / System & Account"
         name="Notifications"
-        lead="知る価値のあるイベントだけを、適切な方法で知らせる。作業を不必要に中断させず、既読と業務の対応を区別し、確認できない状態を推測しない。"
+        lead={t("知る価値のあるイベントだけを、適切な方法で知らせる。作業を不必要に中断させず、既読と業務の対応を区別し、確認できない状態を推測しない。")}
       />
 
-      <Section title="通知の必要性と分類" lead="すべてのイベントを通知にしない。通常の自動更新など、知らせる必要がないイベントは履歴に記録するだけにする。">
-        <Rules
+      <Section title={t("通知の必要性と分類")} lead={t("すべてのイベントを通知にしない。通常の自動更新など、知らせる必要がないイベントは履歴に記録するだけにする。")}>
+        <LocalizedRules
           rows={[
             ["通知する", "利用者が知る価値があり、知らなければ困るイベント（担当の割り当て、メンション、処理の完了、契約の更新、新しい端末からのログイン）"],
             ["通知しない", "画面を見ればわかる変化、自動の同期、利用者自身の操作の結果のうち画面に表れるもの"],
@@ -673,152 +693,152 @@ export function NotificationsPage() {
         />
       </Section>
 
-      <Section title="通知方法の選び方" lead="情報の性質から 1 つの方法を選ぶ。同じ情報を、すべての方法で重複して知らせない。">
-        <Rules rows={methodRows} />
+      <Section title={t("通知方法の選び方")} lead={t("情報の性質から 1 つの方法を選ぶ。同じ情報を、すべての方法で重複して知らせない。")}>
+        <LocalizedRules rows={methodRows} />
         <div className="mt-8">
           <Compare
             bad={
-              <Mock label="取り込みの部分的な失敗を、自動で消える Toast だけで知らせた例">
-                <p className="text-caption text-muted-foreground">画面の右下（5 秒で消える）</p>
-                <p className="rounded-md border border-border p-3 text-ui">取り込みが完了しました</p>
+              <Mock label={t("取り込みの部分的な失敗を、自動で消える Toast だけで知らせた例")}>
+                <p className="text-caption text-muted-foreground"><T>画面の右下（5 秒で消える）</T></p>
+                <p className="rounded-md border border-border p-3 text-ui"><T>取り込みが完了しました</T></p>
               </Mock>
             }
-            badNote="2 件の失敗が伝わらず、消えた後に確かめられない。"
+            badNote={t("2 件の失敗が伝わらず、消えた後に確かめられない。")}
             good={
-              <Mock label="取り込みの結果の画面に部分的な失敗の Alert を残し、通知センターにも記録した例">
-                <p className="rounded-md border border-border p-3 text-ui">顧客の取り込みが一部失敗しました（成功 48 件、失敗 2 件）</p>
-                <p className="text-caption text-muted-foreground">失敗した 2 件を確かめる ・ 通知センターにも記録</p>
+              <Mock label={t("取り込みの結果の画面に部分的な失敗の Alert を残し、通知センターにも記録した例")}>
+                <p className="rounded-md border border-border p-3 text-ui"><T>顧客の取り込みが一部失敗しました（成功 48 件、失敗 2 件）</T></p>
+                <p className="text-caption text-muted-foreground"><T>失敗した 2 件を確かめる ・ 通知センターにも記録</T></p>
               </Mock>
             }
-            goodNote="部分的な失敗は、結果の画面の Alert に残す。後から確かめる場合は通知センターに記録する。"
+            goodNote={t("部分的な失敗は、結果の画面の Alert に残す。後から確かめる場合は通知センターに記録する。")}
           />
           <Compare
             bad={
-              <Mock label="契約の更新のリマインダーを Dialog で表示して作業を止めた例">
+              <Mock label={t("契約の更新のリマインダーを Dialog で表示して作業を止めた例")}>
                 <div className="rounded-md bg-muted p-4 text-ui">
-                  <p className="font-medium">契約の更新日まで 7 日です</p>
-                  <p className="mt-2 text-muted-foreground">［OK］を押すまで操作できません</p>
+                  <p className="font-medium"><T>契約の更新日まで 7 日です</T></p>
+                  <p className="mt-2 text-muted-foreground"><T>［OK］を押すまで操作できません</T></p>
                 </div>
               </Mock>
             }
-            badNote="重要でも、すぐに判断する必要がない。入力中の作業が中断される。"
+            badNote={t("重要でも、すぐに判断する必要がない。入力中の作業が中断される。")}
             good={
-              <Mock label="リマインダーを通知センターに置き、未読の Dot で知らせた例">
-                <p className="text-ui">お知らせ（未読あり）</p>
-                <p className="text-caption text-muted-foreground">契約の更新日まで 7 日の顧客が 2 件あります</p>
+              <Mock label={t("リマインダーを通知センターに置き、未読の Dot で知らせた例")}>
+                <p className="text-ui"><T>お知らせ（未読あり）</T></p>
+                <p className="text-caption text-muted-foreground"><T>契約の更新日まで 7 日の顧客が 2 件あります</T></p>
               </Mock>
             }
-            goodNote="後から確かめれば足りる情報は、通知センターに置く。"
+            goodNote={t("後から確かめれば足りる情報は、通知センターに置く。")}
           />
         </div>
       </Section>
 
       <Section
-        title="通知センター"
-        lead="Header の右側（Header がない場合は Sidebar の下部）に置く。少量は Popover、モバイルは全画面の Sheet、大量の履歴は専用のページ。開いただけでは既読にしない。"
+        title={t("通知センター")}
+        lead={t("Header の右側（Header がない場合は Sidebar の下部）に置く。少量は Popover、モバイルは全画面の Sheet、大量の履歴は専用のページ。開いただけでは既読にしない。")}
       >
         <CenterDemo />
       </Section>
 
-      <Section title="未読の表示" lead="未読があることを知らせれば足りる場合は Dot、件数に意味がある場合は Count。0 件では表示しない。件数が不明なときに架空の件数を作らない。">
+      <Section title={t("未読の表示")} lead={t("未読があることを知らせれば足りる場合は Dot、件数に意味がある場合は Count。0 件では表示しない。件数が不明なときに架空の件数を作らない。")}>
         <div data-testid="ntf-indicators">
-          <Row label="Count（3 件）">
+          <Row label={t("Count（3 件）")}>
             <IndicatorSample count={3} display="count" />
           </Row>
-          <Row label="Count（120 件）" note="99 を超えたら 99+。名前には正確な件数">
+          <Row label={t("Count（120 件）")} note={t("99 を超えたら 99+。名前には正確な件数")}>
             <IndicatorSample count={120} display="count" />
           </Row>
-          <Row label="Dot（3 件）" note="件数に意味がない場合">
+          <Row label={t("Dot（3 件）")} note={t("件数に意味がない場合")}>
             <IndicatorSample count={3} display="dot" />
           </Row>
-          <Row label="0 件" note="追加の表示をしない">
+          <Row label={t("0 件")} note={t("追加の表示をしない")}>
             <IndicatorSample count={0} display="count" />
           </Row>
-          <Row label="件数が不明（未読あり）" note="件数を作らず Dot">
+          <Row label={t("件数が不明（未読あり）")} note={t("件数を作らず Dot")}>
             <IndicatorSample count={null} hasUnread display="count" />
           </Row>
-          <Row label="件数が不明（取得できない）" note="表示しない">
+          <Row label={t("件数が不明（取得できない）")} note={t("表示しない")}>
             <IndicatorSample count={null} display="count" />
           </Row>
         </div>
         <Compare
           bad={
-            <Mock label="通常の未読の件数を赤い Badge で表示した例">
+            <Mock label={t("通常の未読の件数を赤い Badge で表示した例")}>
               <span className="inline-flex h-5 min-w-5 items-center justify-center self-start rounded-full bg-destructive px-1.5 text-caption font-semibold text-destructive-foreground">
                 3
               </span>
             </Mock>
           }
-          badNote="赤は破壊的な操作とエラーを表す。未読を異常のように見せる。"
+          badNote={t("赤は破壊的な操作とエラーを表す。未読を異常のように見せる。")}
           good={
-            <Mock label="未読の件数をブランドの色で表示した例">
+            <Mock label={t("未読の件数をブランドの色で表示した例")}>
               <span className="inline-flex h-5 min-w-5 items-center justify-center self-start rounded-full bg-primary px-1.5 text-caption font-semibold text-primary-foreground">
                 3
               </span>
             </Mock>
           }
-          goodNote="ブランドの色（primary）で示し、名前に「未読 3 件」を含める。"
+          goodNote={t("ブランドの色（primary）で示し、名前に「未読 3 件」を含める。")}
         />
       </Section>
 
-      <Section title="通知の情報構成" lead="タイトルだけで何が起きたかがわかるようにする。対象、発生した時刻、既読・未読、必要な操作を示し、アイコン、Badge、ボタンを足さない。">
+      <Section title={t("通知の情報構成")} lead={t("タイトルだけで何が起きたかがわかるようにする。対象、発生した時刻、既読・未読、必要な操作を示し、アイコン、Badge、ボタンを足さない。")}>
         <Compare
           bad={
-            <Mock label="タイトルが「更新があります」で、アイコン、Badge、3 つのボタンを付けた例">
-              <p className="text-ui font-medium">更新があります</p>
-              <p className="text-caption text-muted-foreground">［新着］［重要］ 開く ・ 既読 ・ 削除 ・ 共有</p>
+            <Mock label={t("タイトルが「更新があります」で、アイコン、Badge、3 つのボタンを付けた例")}>
+              <p className="text-ui font-medium"><T>更新があります</T></p>
+              <p className="text-caption text-muted-foreground"><T>［新着］［重要］ 開く ・ 既読 ・ 削除 ・ 共有</T></p>
             </Mock>
           }
-          badNote="開くまで何が起きたかわからない。操作と装飾が多く、一覧を読みにくい。"
+          badNote={t("開くまで何が起きたかわからない。操作と装飾が多く、一覧を読みにくい。")}
           good={
-            <Mock label="タイトル、対象、相対時刻、未読の印だけを示した例">
-              <p className="text-ui font-semibold">青葉商事の担当者に設定されました</p>
-              <p className="text-caption text-muted-foreground">青葉商事 ・ 4 分前 ・ 対応待ち</p>
+            <Mock label={t("タイトル、対象、相対時刻、未読の印だけを示した例")}>
+              <p className="text-ui font-semibold"><T>青葉商事の担当者に設定されました</T></p>
+              <p className="text-caption text-muted-foreground"><T>青葉商事 ・ 4 分前 ・ 対応待ち</T></p>
             </Mock>
           }
-          goodNote="相対時刻には、正確な日時を title と <time dateTime> で添える（専用のページでは画面にも示す）。"
+          goodNote={t("相対時刻には、正確な日時を title と <time dateTime> で添える（専用のページでは画面にも示す）。")}
         />
       </Section>
 
       <Section
-        title="専用のページ"
-        lead="大量の履歴は専用のページで扱う。新着は「新着 N 件を表示」で加え、閲覧の位置とフォーカスを動かさない。既読と業務の対応は別に管理する。"
+        title={t("専用のページ")}
+        lead={t("大量の履歴は専用のページで扱う。新着は「新着 N 件を表示」で加え、閲覧の位置とフォーカスを動かさない。既読と業務の対応は別に管理する。")}
       >
         <InboxDemo />
       </Section>
 
-      <Section title="通知から対象への移動" lead="通知の内容に直接関係する画面へ移動する。移動先で、対象の存在と閲覧の権限を確かめる。未保存の変更がある場合は、破棄するかを確かめる。">
+      <Section title={t("通知から対象への移動")} lead={t("通知の内容に直接関係する画面へ移動する。移動先で、対象の存在と閲覧の権限を確かめる。未保存の変更がある場合は、破棄するかを確かめる。")}>
         <NavigationDemo />
       </Section>
 
-      <Section title="通知の設定" lead="通知の種類と配信チャネルを分ける。少数なら Switch の一覧、複数の種類とチャネルなら設定の Matrix。無効にできない通知には理由を示す。">
+      <Section title={t("通知の設定")} lead={t("通知の種類と配信チャネルを分ける。少数なら Switch の一覧、複数の種類とチャネルなら設定の Matrix。無効にできない通知には理由を示す。")}>
         <SettingsDemo />
         <div className="mt-8">
           <Compare
             bad={
-              <Mock label="ブラウザの通知の許可を求めるボタンを、製品のプッシュ通知の Switch として表示した例">
-                <p className="text-ui">プッシュ通知［オン］</p>
-                <p className="text-caption text-muted-foreground">（押すとブラウザの許可を求める。拒否されるとオフに戻る）</p>
+              <Mock label={t("ブラウザの通知の許可を求めるボタンを、製品のプッシュ通知の Switch として表示した例")}>
+                <p className="text-ui"><T>プッシュ通知［オン］</T></p>
+                <p className="text-caption text-muted-foreground"><T>（押すとブラウザの許可を求める。拒否されるとオフに戻る）</T></p>
               </Mock>
             }
-            badNote="製品の設定とブラウザの許可が混ざり、拒否した後に何が保存されたかわからない。"
+            badNote={t("製品の設定とブラウザの許可が混ざり、拒否した後に何が保存されたかわからない。")}
             good={
-              <Mock label="ブラウザの許可の状態を文で示し、製品の設定の Switch とは別にした例">
-                <p className="text-caption text-muted-foreground">このブラウザの設定で、通知がブロックされています。</p>
-                <p className="text-ui">メンション：プッシュ通知［オン］</p>
+              <Mock label={t("ブラウザの許可の状態を文で示し、製品の設定の Switch とは別にした例")}>
+                <p className="text-caption text-muted-foreground"><T>このブラウザの設定で、通知がブロックされています。</T></p>
+                <p className="text-ui"><T>メンション：プッシュ通知［オン］</T></p>
               </Mock>
             }
-            goodNote="ブラウザ（OS）の許可と、製品の配信の設定を別に示す。"
+            goodNote={t("ブラウザ（OS）の許可と、製品の配信の設定を別に示す。")}
           />
         </div>
       </Section>
 
-      <Section title="配信の状態と既読" lead="生成、送信、配信、既読、業務の対応を区別する。確認できない状態を推測しない（メールは送信までしか確かめられないことが多い）。">
+      <Section title={t("配信の状態と既読")} lead={t("生成、送信、配信、既読、業務の対応を区別する。確認できない状態を推測しない（メールは送信までしか確かめられないことが多い）。")}>
         <LifecycleDemo />
       </Section>
 
-      <Section title="状態管理と信頼性">
-        <Rules
+      <Section title={t("状態管理と信頼性")}>
+        <LocalizedRules
           rows={[
             ["取得", "Data States を適用する。初回の取得、通知なし、未読なし、再取得中、取得失敗、再取得の失敗を区別する（useNotificationFeed は useBrowseData を使う）"],
             ["新着", "保留して「新着 N 件を表示」。未読の件数には、サーバーの件数にまだ含まれていない新着だけを加える（一覧と保留の両方にある通知を二重に数えない）。読み上げは件数だけにする"],
@@ -831,8 +851,8 @@ export function NotificationsPage() {
         />
       </Section>
 
-      <Section title="モバイルとアクセシビリティ">
-        <Bullets
+      <Section title={t("モバイルとアクセシビリティ")}>
+        <LocalizedBullets
           items={[
             "モバイルでは、通知センターを全画面の Sheet にする。大量の履歴は専用のページ。",
             "新着でフォーカスを奪わない。新着の読み上げは件数だけにし、すべての通知を強制的に読み上げない。",
@@ -844,7 +864,7 @@ export function NotificationsPage() {
           ]}
         />
         <p className="mt-6 text-ui text-muted-foreground">
-          例の利用者は {users[USER].name}。基準の時刻は {formatAbsoluteTime(referenceNow, "Asia/Tokyo")}（Asia/Tokyo）。
+          <T>例の利用者は</T> <T>{users[USER].name}</T><T>。基準の時刻は</T> {absoluteTime(referenceNow, "Asia/Tokyo", locale)}（Asia/Tokyo）。
         </p>
       </Section>
     </article>

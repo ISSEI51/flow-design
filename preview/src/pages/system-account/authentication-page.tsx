@@ -1,3 +1,5 @@
+import { LocalizedRules, LocalizedBullets, systemAccountText, useSystemAccountText, T } from "./locale"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -29,8 +31,7 @@ import { MockUnknownError, isAbortError } from "../../data/system-account/mock"
 import { demoPassword, demoVerificationCode, membershipOf, notificationsOf, roles, users, workspaces, type UserId, type WorkspaceId } from "../../data/system-account/model"
 import { Compare, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
-import { Bullets } from "../app-structure/parts"
-import { DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio } from "../data-browsing/doc-parts"
 import {
   EmailVerificationScreen,
   MfaScreen,
@@ -49,11 +50,19 @@ import {
 // Authentication の資料のページ。例はすべて模擬の処理（auth-server.ts）で、実際の認証、メール送信、セッションの管理は行わない。
 // 画面の部品は auth-screens.tsx にあり、統合の検証画面でも使う。資料のページでは h1 がほかにあるため、見出しを h3 にする。
 
-const userName = (id: string) => (id in users ? users[id as UserId].name : "新しい利用者")
-const destinationText = (d: ReturnToResult) =>
-  d.status === "accepted"
-    ? `${d.path}（元の目的の画面）`
-    : `${d.path}（既定の画面。${{ missing: "復帰先の指定がない", unsafe: "復帰先が同じオリジンの相対パスではない", "not-allowed": "この利用者は復帰先の画面を開けない", "check-failed": "復帰先を開けるかを確かめられなかった" }[d.reason]}）`
+const userName = (id: string, locale: PreviewLocale = "ja") => systemAccountText(id in users ? users[id as UserId].name : "新しい利用者", locale)
+const destinationText = (d: ReturnToResult, locale: PreviewLocale = "ja") => {
+  const reason = {
+    missing: "復帰先の指定がない",
+    unsafe: "復帰先が同じオリジンの相対パスではない",
+    "not-allowed": "この利用者は復帰先の画面を開けない",
+    "check-failed": "復帰先を開けるかを確かめられなかった",
+  }
+  if (locale === "en") return d.status === "accepted"
+    ? `${d.path} (requested page)`
+    : `${d.path} (default page: ${systemAccountText(reason[d.reason], locale)})`
+  return d.status === "accepted" ? `${d.path}（元の目的の画面）` : `${d.path}（既定の画面。${reason[d.reason]}）`
+}
 
 function ResultLine({ testId, children }: { testId: string; children: ReactNode }) {
   return (
@@ -65,13 +74,17 @@ function ResultLine({ testId, children }: { testId: string; children: ReactNode 
 
 // ---------------------------------------------------------------- 模擬のアカウント
 function DemoAccounts() {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   return (
-    <Rules
+    <LocalizedRules
       rows={[
-        ["メールアドレス", `${users["u-sato"].email}（佐藤 花子）、${users["u-suzuki"].email}（鈴木 一郎）、${users["u-tanaka"].email}（田中 美咲）`],
+        ["メールアドレス", locale === "en"
+          ? `${users["u-sato"].email} (${t("佐藤 花子")}), ${users["u-suzuki"].email} (${t("鈴木 一郎")}), ${users["u-tanaka"].email} (${t("田中 美咲")})`
+          : `${users["u-sato"].email}（佐藤 花子）、${users["u-suzuki"].email}（鈴木 一郎）、${users["u-tanaka"].email}（田中 美咲）`],
         ["パスワード", demoPassword],
-        ["確認コード", `${demoVerificationCode}（先頭の 0 を含む）`],
-        ["リカバリーコード", `${demoRecoveryCodes.join("、")}（佐藤 花子だけ）`],
+        ["確認コード", locale === "en" ? `${demoVerificationCode} ${t("（先頭の 0 を含む）")}` : `${demoVerificationCode}（先頭の 0 を含む）`],
+        ["リカバリーコード", locale === "en" ? `${demoRecoveryCodes.join(", ")} ${t("（佐藤 花子だけ）")}` : `${demoRecoveryCodes.join("、")}（佐藤 花子だけ）`],
         ["保存", "入力したパスワードとコードは、この画面のメモリだけに置く。ストレージ、URL、ログには書かない。再読み込みで消える"],
       ]}
     />
@@ -80,13 +93,15 @@ function DemoAccounts() {
 
 // ---------------------------------------------------------------- レイアウト
 function LayoutDemo() {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const [variant, setVariant] = useState<AuthLayoutVariant>("minimal")
   const [short, setShort] = useState(false)
   const [done, setDone] = useState<string | null>(null)
   return (
     <div className="flex flex-col gap-6">
-      <DemoControls legend="配置">
-        {(
+      <DemoControls legend={t("配置")}>
+        <T>{(
           [
             ["minimal", "Minimal（既定）"],
             ["card", "Card"],
@@ -94,12 +109,12 @@ function LayoutDemo() {
           ] as const
         ).map(([v, l]) => (
           <Radio key={v} name="auth-layout" checked={variant === v} onChange={() => setVariant(v)}>
-            {l}
+            {t(l)}
           </Radio>
-        ))}
+        ))}</T>
         <label className="flex min-h-10 cursor-pointer items-center gap-2">
           <input type="checkbox" checked={short} onChange={(e) => setShort(e.target.checked)} className="size-4 accent-[var(--primary)]" data-testid="auth-layout-short" />
-          高さを 360px にする（画面の高さが足りない場合）
+          <T>高さを 360px にする（画面の高さが足りない場合）</T>
         </label>
       </DemoControls>
       <DemoFrame testId="auth-layout-frame" className="p-0 sm:p-0">
@@ -109,7 +124,7 @@ function LayoutDemo() {
             <div className="flex flex-col items-start gap-4 p-6">
               <ResultLine testId="auth-layout-result">{done}</ResultLine>
               <Button variant="outline" size="sm" onClick={() => setDone(null)}>
-                ログインの画面に戻す
+                <T>ログインの画面に戻す</T>
               </Button>
             </div>
           ) : (
@@ -119,7 +134,7 @@ function LayoutDemo() {
               org="hq"
               layout={variant}
               headingLevel={3}
-              onAuthenticated={(userId, d) => setDone(`認証済み：${userName(userId)}。移動先：${destinationText(d)}`)}
+              onAuthenticated={(userId, d) => setDone(locale === "en" ? `Authenticated as ${userName(userId, locale)}. Destination: ${destinationText(d, locale)}` : `認証済み：${userName(userId)}。移動先：${destinationText(d)}`)}
               testId="auth-layout"
             />
           )}
@@ -155,6 +170,8 @@ export const returnToSamples: [string, string][] = [
 ]
 
 function SignInDemo() {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const [kind, setKind] = useState<PageKind>("hq")
   const [mode, setMode] = useState<AuthServerMode>("success")
   const [returnTo, setReturnTo] = useState(customerPath)
@@ -189,8 +206,8 @@ function SignInDemo() {
 
   return (
     <div className="flex flex-col gap-6">
-      <DemoControls legend="ログインのページ（組織のポリシー）">
-        {loginPages.map(([v, l]) => (
+      <DemoControls legend={t("ログインのページ（組織のポリシー）")}>
+        <T>{loginPages.map(([v, l]) => (
           <Radio
             key={v}
             name="auth-page"
@@ -200,19 +217,19 @@ function SignInDemo() {
               restart()
             }}
           >
-            {l}
+            {t(l)}
           </Radio>
-        ))}
+        ))}</T>
       </DemoControls>
-      <DemoControls legend="模擬のサーバーの応答">
-        {responseModes.map(([v, l]) => (
+      <DemoControls legend={t("模擬のサーバーの応答")}>
+        <T>{responseModes.map(([v, l]) => (
           <Radio key={v} name="auth-mode" checked={mode === v} onChange={() => setMode(v)}>
-            {l}
+            {t(l)}
           </Radio>
-        ))}
+        ))}</T>
       </DemoControls>
-      <DemoControls legend="ログインの後に戻る画面（復帰先の値）">
-        {returnToSamples.map(([v, l]) => (
+      <DemoControls legend={t("ログインの後に戻る画面（復帰先の値）")}>
+        <T>{returnToSamples.map(([v, l]) => (
           <Radio
             key={v}
             name="auth-return-to"
@@ -223,17 +240,17 @@ function SignInDemo() {
             }}
           >
             <span>
-              {l}
+              {t(l)}
               <code className="ms-2 text-caption text-muted-foreground [word-break:break-all]">{v}</code>
             </span>
           </Radio>
-        ))}
+        ))}</T>
       </DemoControls>
       <DemoFrame testId="auth-signin-frame">
-        {result ? (
+        <T>{result ? (
           <div className="flex flex-col items-start gap-4" data-testid="auth-signin-done">
             {/* 認証の後は成功の Dialog を出さず、目的の画面に移動する。ここでは移動先だけを示す */}
-            <p className="text-heading">移動した画面（模擬）</p>
+            <p className="text-heading"><T>移動した画面（模擬）</T></p>
             <p className="text-body [word-break:break-all]" data-testid="auth-signin-destination" data-status={result.destination.status}>
               {result.destination.path}
             </p>
@@ -279,19 +296,19 @@ function SignInDemo() {
               </div>
             )}
           </div>
-        )}
+        )}</T>
       </DemoFrame>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <ResultLine testId="auth-signin-state">
-          状態：
-          {result
-            ? `認証済み（${userName(result.userId)}）。移動先：${destinationText(result.destination)}`
+          <T>状態：</T>
+          <T>{result
+            ? locale === "en" ? `Authenticated as ${userName(result.userId, locale)}. Destination: ${destinationText(result.destination, locale)}` : `認証済み（${userName(result.userId)}）。移動先：${destinationText(result.destination)}`
             : step === "mfa"
               ? "追加の確認が必要（まだ認証済みではない）"
-              : "未認証"}
+              : "未認証"}</T>
         </ResultLine>
         <Button variant="outline" size="sm" onClick={restart} data-testid="auth-signin-restart">
-          最初からやり直す
+          <T>最初からやり直す</T>
         </Button>
       </div>
     </div>
@@ -309,6 +326,7 @@ const mfaUsers: [UserId, string][] = [
 ]
 
 function MfaDemo() {
+  const t = useSystemAccountText()
   const [userId, setUserId] = useState<UserId>("u-sato")
   const [expired, setExpired] = useState(false)
   // 製品の指定の例：入力が揃ったら自動で送信するか、リカバリーコードの大文字・小文字を区別するか
@@ -341,35 +359,35 @@ function MfaDemo() {
 
   return (
     <div className="flex flex-col gap-6">
-      <DemoControls legend="利用者（登録している方式）">
-        {mfaUsers.map(([v, l]) => (
+      <DemoControls legend={t("利用者（登録している方式）")}>
+        <T>{mfaUsers.map(([v, l]) => (
           <Radio key={v} name="auth-mfa-user" checked={userId === v} onChange={() => reset(() => setUserId(v))}>
-            {l}
+            {t(l)}
           </Radio>
-        ))}
+        ))}</T>
       </DemoControls>
-      <DemoControls legend="コードの有効期限（模擬）">
+      <DemoControls legend={t("コードの有効期限（模擬）")}>
         <Radio name="auth-mfa-ttl" checked={!expired} onChange={() => reset(() => setExpired(false))}>
-          5 分
+          <T>5 分</T>
         </Radio>
         <Radio name="auth-mfa-ttl" checked={expired} onChange={() => reset(() => setExpired(true))}>
-          切れている
+          <T>切れている</T>
         </Radio>
       </DemoControls>
-      <DemoControls legend="リカバリーコードの大文字・小文字（製品の指定）">
+      <DemoControls legend={t("リカバリーコードの大文字・小文字（製品の指定）")}>
         <Radio name="auth-mfa-case" checked={!caseSensitive} onChange={() => reset(() => setCaseSensitive(false))}>
-          区別しない（大文字にそろえる）
+          <T>区別しない（大文字にそろえる）</T>
         </Radio>
         <Radio name="auth-mfa-case" checked={caseSensitive} onChange={() => reset(() => setCaseSensitive(true))}>
-          区別する（入力のまま送る）
+          <T>区別する（入力のまま送る）</T>
         </Radio>
         <label className="flex min-h-10 cursor-pointer items-center gap-2">
           <input type="checkbox" checked={autoSubmit} onChange={(e) => setAutoSubmit(e.target.checked)} className="size-4 accent-[var(--primary)]" data-testid="auth-mfa-auto-submit" />
-          コードの桁数が揃ったら自動で送信する
+          <T>コードの桁数が揃ったら自動で送信する</T>
         </label>
       </DemoControls>
       <DemoFrame testId="auth-mfa-frame">
-        {result ? (
+        <T>{result ? (
           <ResultLine testId="auth-mfa-result">{result}</ResultLine>
         ) : challenge?.kind === "mfa-required" ? (
           <MfaScreen
@@ -385,13 +403,13 @@ function MfaDemo() {
           />
         ) : (
           <p className="text-ui text-muted-foreground" aria-busy="true">
-            準備しています
+            <T>準備しています</T>
           </p>
-        )}
+        )}</T>
       </DemoFrame>
       <div>
         <Button variant="outline" size="sm" onClick={() => reset(() => setRun((n) => n + 1))} data-testid="auth-mfa-restart">
-          最初からやり直す
+          <T>最初からやり直す</T>
         </Button>
       </div>
     </div>
@@ -402,6 +420,7 @@ function MfaDemo() {
 type SignUpState = { kind: "form" } | { kind: "verify"; email: string; sent: boolean } | { kind: "done"; userId: string }
 
 function SignUpDemo() {
+  const t = useSystemAccountText()
   const [invited, setInvited] = useState(false)
   const [mailFails, setMailFails] = useState(false)
   const [state, setState] = useState<SignUpState>({ kind: "form" })
@@ -416,7 +435,7 @@ function SignUpDemo() {
   }
   return (
     <div className="flex flex-col gap-6">
-      <DemoControls legend="開き方">
+      <DemoControls legend={t("開き方")}>
         <Radio
           name="auth-signup-entry"
           checked={!invited}
@@ -425,7 +444,7 @@ function SignUpDemo() {
             restart()
           }}
         >
-          通常
+          <T>通常</T>
         </Radio>
         <Radio
           name="auth-signup-entry"
@@ -435,19 +454,19 @@ function SignUpDemo() {
             restart()
           }}
         >
-          招待のリンク（{demoInvitation.email}）
+          <T>招待のリンク（</T>{demoInvitation.email}）
         </Radio>
       </DemoControls>
-      <DemoControls legend="確認のメールの送信（模擬）">
+      <DemoControls legend={t("確認のメールの送信（模擬）")}>
         <Radio name="auth-signup-mail" checked={!mailFails} onChange={() => setMailFails(false)}>
-          成功
+          <T>成功</T>
         </Radio>
         <Radio name="auth-signup-mail" checked={mailFails} onChange={() => setMailFails(true)}>
-          送信に失敗
+          <T>送信に失敗</T>
         </Radio>
       </DemoControls>
       <DemoFrame testId="auth-signup-frame">
-        {state.kind === "form" && (
+        <T>{state.kind === "form" && (
           <SignUpScreen
             key={run}
             api={authApi}
@@ -457,7 +476,7 @@ function SignUpDemo() {
             onAuthenticated={(userId) => setState({ kind: "done", userId })}
             testId="auth-signup"
           />
-        )}
+        )}</T>
         {state.kind === "verify" && (
           <div className="grid gap-8 @3xl/page:grid-cols-[minmax(0,1fr)_16rem]">
             <EmailVerificationScreen
@@ -483,16 +502,16 @@ function SignUpDemo() {
             </div>
           </div>
         )}
-        {state.kind === "done" && (
+        <T>{state.kind === "done" && (
           <div className="flex flex-col items-start gap-2" data-testid="auth-signup-done">
-            <p className="text-heading">利用を開始しました（模擬）</p>
-            <p className="text-ui text-muted-foreground">次は Onboarding の最初の画面に移動する。追加のプロフィールや利用目的は、ここでは尋ねない。</p>
+            <p className="text-heading"><T>利用を開始しました（模擬）</T></p>
+            <p className="text-ui text-muted-foreground"><T>次は Onboarding の最初の画面に移動する。追加のプロフィールや利用目的は、ここでは尋ねない。</T></p>
           </div>
-        )}
+        )}</T>
       </DemoFrame>
       <div>
         <Button variant="outline" size="sm" onClick={restart} data-testid="auth-signup-restart">
-          最初からやり直す
+          <T>最初からやり直す</T>
         </Button>
       </div>
     </div>
@@ -508,6 +527,7 @@ type ResetState =
   | { kind: "signin"; email: string; changed: boolean }
 
 function ResetDemo() {
+  const t = useSystemAccountText()
   const [mailFails, setMailFails] = useState(false)
   const [token, setToken] = useState<"valid" | "expired" | "used">("valid")
   const [state, setState] = useState<ResetState>({ kind: "request", email: "" })
@@ -526,16 +546,16 @@ function ResetDemo() {
     )
   return (
     <div className="flex flex-col gap-6">
-      <DemoControls legend="再設定のメールの送信（模擬）">
+      <DemoControls legend={t("再設定のメールの送信（模擬）")}>
         <Radio name="auth-reset-mail" checked={!mailFails} onChange={() => setMailFails(false)}>
-          成功
+          <T>成功</T>
         </Radio>
         <Radio name="auth-reset-mail" checked={mailFails} onChange={() => setMailFails(true)}>
-          送信に失敗
+          <T>送信に失敗</T>
         </Radio>
       </DemoControls>
-      <DemoControls legend="メールのリンクの状態（模擬）">
-        {(
+      <DemoControls legend={t("メールのリンクの状態（模擬）")}>
+        <T>{(
           [
             ["valid", "有効"],
             ["expired", "期限切れ"],
@@ -543,9 +563,9 @@ function ResetDemo() {
           ] as const
         ).map(([v, l]) => (
           <Radio key={v} name="auth-reset-token" checked={token === v} onChange={() => setToken(v)}>
-            {l}
+            {t(l)}
           </Radio>
-        ))}
+        ))}</T>
       </DemoControls>
       <DemoFrame testId="auth-reset-frame">
         <div className="grid gap-8 @3xl/page:grid-cols-[minmax(0,1fr)_16rem]">
@@ -570,10 +590,10 @@ function ResetDemo() {
                 testId="auth-reset-sent"
               />
             )}
-            {state.kind === "link" && (
+            <T>{state.kind === "link" && (
               <ResetLinkProblemScreen reason={state.reason} headingLevel={3} onRequestAgain={back} onBackToSignIn={() => setState({ kind: "signin", email: "", changed: false })} testId="auth-reset-link" />
-            )}
-            {state.kind === "new" && (
+            )}</T>
+            <T>{state.kind === "new" && (
               <NewPasswordScreen
                 api={authApi}
                 token={token === "valid" ? "valid" : token}
@@ -583,8 +603,8 @@ function ResetDemo() {
                 onLinkProblem={(reason) => setState({ kind: "link", reason })}
                 testId="auth-new-password"
               />
-            )}
-            {state.kind === "signin" &&
+            )}</T>
+            <T>{state.kind === "signin" &&
               (signedIn ? (
                 <ResultLine testId="auth-reset-result">{signedIn}</ResultLine>
               ) : (
@@ -599,7 +619,7 @@ function ResetDemo() {
                   onAuthenticated={(userId) => setSignedIn(`認証済み：${userName(userId)}`)}
                   testId="auth-reset-signin"
                 />
-              ))}
+              ))}</T>
           </div>
           {(state.kind === "sent" || state.kind === "request") && (
             <div className="min-w-0 @3xl/page:pt-10">
@@ -610,7 +630,7 @@ function ResetDemo() {
       </DemoFrame>
       <div>
         <Button variant="outline" size="sm" onClick={back} data-testid="auth-reset-restart">
-          最初からやり直す
+          <T>最初からやり直す</T>
         </Button>
       </div>
     </div>
@@ -619,6 +639,8 @@ function ResetDemo() {
 
 // ---------------------------------------------------------------- 復帰先の検証
 function ReturnToTable() {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const rows: [string, string][] = [
     ...returnToSamples,
     ["", "指定なし"],
@@ -630,28 +652,28 @@ function ReturnToTable() {
   return (
     <TableScrollArea>
     <Table data-testid="auth-return-to-table">
-      <TableCaption className="sr-only">復帰先の値と、ログインした利用者ごとの移動先</TableCaption>
+      <TableCaption className="sr-only"><T>復帰先の値と、ログインした利用者ごとの移動先</T></TableCaption>
       <TableHeader>
         <TableRow>
-          <TableHead>復帰先の値</TableHead>
-          <TableHead>佐藤 花子（本社営業部の管理者、西日本営業部のメンバー）</TableHead>
-          <TableHead>田中 美咲（本社営業部の閲覧者）</TableHead>
+          <TableHead><T>復帰先の値</T></TableHead>
+          <TableHead><T>佐藤 花子（本社営業部の管理者、西日本営業部のメンバー）</T></TableHead>
+          <TableHead><T>田中 美咲（本社営業部の閲覧者）</T></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map(([value, label]) => (
+        <T>{rows.map(([value, label]) => (
           <TableRow key={value || "empty"}>
             <TableCell>
-              <span className="block">{label}</span>
-              <code className="text-caption text-muted-foreground [word-break:break-all]">{value || "（なし）"}</code>
+              <span className="block"><T>{label}</T></span>
+              <code className="text-caption text-muted-foreground [word-break:break-all]">{value || t("（なし）")}</code>
             </TableCell>
             {(["u-sato", "u-tanaka"] as const).map((u) => (
               <TableCell key={u} className="[word-break:break-all]">
-                {destinationText(resolveDestination(u, value))}
+                {destinationText(resolveDestination(u, value), locale)}
               </TableCell>
             ))}
           </TableRow>
-        ))}
+        ))}</T>
       </TableBody>
     </Table>
     </TableScrollArea>
@@ -685,6 +707,8 @@ const discardLabels: Record<ReauthDiscardTarget, string> = {
 }
 
 function SessionDemo() {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const [userId, setUserId] = useState<string>("u-sato")
   // 作業を保持しているワークスペース（この例の顧客は本社営業部のもの）
   const [workspaceId, setWorkspaceId] = useState<WorkspaceId>("hq")
@@ -928,44 +952,44 @@ function SessionDemo() {
   const role = membershipOf(userId as UserId, workspaceId)?.role
   return (
     <div className="flex flex-col gap-6">
-      <DemoControls legend="セッションの更新（模擬）">
+      <DemoControls legend={t("セッションの更新（模擬）")}>
         <Radio name="auth-session-refresh" checked={!refreshable} onChange={() => setRefreshable(false)}>
-          再認証が必要
+          <T>再認証が必要</T>
         </Radio>
         <Radio name="auth-session-refresh" checked={refreshable} onChange={() => setRefreshable(true)}>
-          安全に自動で更新できる
+          <T>安全に自動で更新できる</T>
         </Radio>
       </DemoControls>
-      <DemoControls legend="再認証の後の権限（模擬）">
+      <DemoControls legend={t("再認証の後の権限（模擬）")}>
         <Radio name="auth-session-perm" checked={revoke === "none"} onChange={() => setRevoke("none")}>
-          変わらない
+          <T>変わらない</T>
         </Radio>
         <Radio name="auth-session-perm" checked={revoke === "edit"} onChange={() => setRevoke("edit")}>
-          編集の権限がなくなる
+          <T>編集の権限がなくなる</T>
         </Radio>
         <Radio name="auth-session-perm" checked={revoke === "view"} onChange={() => setRevoke("view")}>
-          閲覧の権限がなくなる
+          <T>閲覧の権限がなくなる</T>
         </Radio>
       </DemoControls>
-      <DemoControls legend="再認証の後のワークスペース（模擬）">
+      <DemoControls legend={t("再認証の後のワークスペース（模擬）")}>
         <Radio name="auth-session-ws" checked={nextWorkspace === "hq"} onChange={() => setNextWorkspace("hq")}>
-          同じ（本社営業部）
+          <T>同じ（本社営業部）</T>
         </Radio>
         <Radio name="auth-session-ws" checked={nextWorkspace === "west"} onChange={() => setNextWorkspace("west")}>
-          別のワークスペース（西日本営業部）
+          <T>別のワークスペース（西日本営業部）</T>
         </Radio>
       </DemoControls>
-      <DemoControls legend="セッションの操作（模擬）">
+      <DemoControls legend={t("セッションの操作（模擬）")}>
         <Button variant="outline" size="sm" onClick={expire} disabled={phase !== "active"} data-testid="auth-session-expire">
-          セッションを切る
+          <T>セッションを切る</T>
         </Button>
         <label className="flex min-h-10 cursor-pointer items-center gap-2">
           <input type="checkbox" checked={expireNextSave} onChange={(e) => setExpireNextSave(e.target.checked)} className="size-4 accent-[var(--primary)]" data-testid="auth-session-expire-on-save" />
-          次の保存の途中でセッションを切る（応答は届かない）
+          <T>次の保存の途中でセッションを切る（応答は届かない）</T>
         </label>
       </DemoControls>
       <DemoFrame testId="auth-session-frame">
-        {phase === "expired" ? (
+        <T>{phase === "expired" ? (
           // セッションが切れている間は、機密のデータを表示しない（画面の背後にも残さない）
           <ReauthScreen
             api={authApi}
@@ -984,30 +1008,32 @@ function SessionDemo() {
             </p>
             {verifyError && (
               <Button variant="outline" size="sm" onClick={() => verifyArgs.current && verify(verifyArgs.current)} data-testid="auth-session-verify-retry">
-                もう一度確かめる
+                <T>もう一度確かめる</T>
               </Button>
             )}
           </div>
         ) : view === "other-workspace" ? (
           <div className="flex flex-col items-start gap-2" data-testid="auth-session-other-workspace">
-            <p className="text-heading">{workspaces[workspaceId].name}のホーム（模擬）</p>
-            <p className="text-ui text-muted-foreground">別のワークスペースでログインしたため、前のワークスペースの作業を復元していません。</p>
+            <p className="text-heading"><T>{workspaces[workspaceId].name}</T><T>のホーム（模擬）</T></p>
+            <p className="text-ui text-muted-foreground"><T>別のワークスペースでログインしたため、前のワークスペースの作業を復元していません。</T></p>
           </div>
         ) : view === "no-access" ? (
           <div className="flex flex-col items-start gap-2" data-testid="auth-session-no-access">
-            <p className="text-heading">この顧客を表示する権限がありません</p>
-            <AuthStatus data-testid="auth-session-message">{message}</AuthStatus>
+            <p className="text-heading"><T>この顧客を表示する権限がありません</T></p>
+            <AuthStatus data-testid="auth-session-message"><T>{message}</T></AuthStatus>
           </div>
         ) : (
           <div className="flex flex-col gap-6" data-testid="auth-session-content">
             <div className="flex flex-col gap-1">
-              <h3 className="text-heading">{customer.company}</h3>
+              <h3 className="text-heading"><T>{customer.company}</T></h3>
               <p className="text-ui text-muted-foreground">
-                {userName(userId)}（{role ? roles[role].name : "所属なし"}）として表示しています。担当：{customer.owner}、電話：{customer.phone}
+                {locale === "en"
+                  ? `Viewing as ${userName(userId, locale)} (${t(role ? roles[role].name : "所属なし")}). Owner: ${t(customer.owner)}; phone: ${customer.phone}`
+                  : `${userName(userId)}（${role ? roles[role].name : "所属なし"}）として表示しています。担当：${customer.owner}、電話：${customer.phone}`}
               </p>
             </div>
             <Field>
-              <FieldLabel>社内メモ</FieldLabel>
+              <FieldLabel><T>社内メモ</T></FieldLabel>
               <Textarea
                 value={value}
                 readOnly={!canEdit}
@@ -1021,16 +1047,16 @@ function SessionDemo() {
             <div className="flex flex-wrap items-center gap-4">
               {canEdit && (
                 <Button onClick={save} loading={saveState === "saving"} disabled={!dirty && saveState !== "failed"} data-testid="auth-session-save">
-                  保存する
+                  <T>保存する</T>
                 </Button>
               )}
-              <AuthStatus data-testid="auth-session-message">{message}</AuthStatus>
+              <AuthStatus data-testid="auth-session-message"><T>{message}</T></AuthStatus>
             </div>
           </div>
-        )}
+        )}</T>
       </DemoFrame>
       <p className="text-ui text-muted-foreground" data-testid="auth-session-log">
-        模擬のサーバーの記録：{log || "なし"}
+        <T>模擬のサーバーの記録：</T>{t(log || "なし")}
       </p>
     </div>
   )
@@ -1051,14 +1077,14 @@ function AccountContent({ account, onDirtyChange, exportApi }: { account: Accoun
   return (
     <div className="flex flex-col gap-6" data-testid="auth-account-content" data-scope={`${account.userId}:${account.workspaceId}`}>
       <p className="text-ui text-muted-foreground" data-testid="auth-account-summary">
-        {users[account.userId].name}・{workspaces[account.workspaceId].name}・{role ? roles[role].name : "所属なし"}・未読の通知 {unread} 件
+        <T>{users[account.userId].name}</T>・<T>{workspaces[account.workspaceId].name}</T>・<T>{role ? roles[role].name : "所属なし"}</T><T>・未読の通知</T> {unread} <T>件</T>
       </p>
       <Field>
-        <FieldLabel>顧客を検索</FieldLabel>
+        <FieldLabel><T>顧客を検索</T></FieldLabel>
         <Input value={search} onChange={(e) => setSearch(e.target.value)} data-testid="auth-account-search" />
       </Field>
       <ul className="flex flex-col" data-testid="auth-account-list">
-        {visible.map((c) => (
+        <T>{visible.map((c) => (
           <li key={c.id} className="border-b border-border last:border-b-0">
             <Field orientation="horizontal">
               <Checkbox
@@ -1072,16 +1098,16 @@ function AccountContent({ account, onDirtyChange, exportApi }: { account: Accoun
                   })
                 }
               />
-              <FieldLabel>{c.company}</FieldLabel>
+              <FieldLabel><T>{c.company}</T></FieldLabel>
             </Field>
           </li>
-        ))}
+        ))}</T>
       </ul>
       <p className="text-ui" data-testid="auth-account-selected">
-        選択：{selected.size} 件
+        <T>選択：</T>{selected.size} <T>件</T>
       </p>
       <Field>
-        <FieldLabel>メモ（未保存）</FieldLabel>
+        <FieldLabel><T>メモ（未保存）</T></FieldLabel>
         <Input
           value={memo}
           onChange={(e) => {
@@ -1093,7 +1119,7 @@ function AccountContent({ account, onDirtyChange, exportApi }: { account: Accoun
       </Field>
       <div>
         <Button variant="outline" size="sm" onClick={exportApi} data-testid="auth-account-export">
-          顧客を書き出す（3 秒）
+          <T>顧客を書き出す（3 秒）</T>
         </Button>
       </div>
     </div>
@@ -1154,13 +1180,13 @@ function AccountDemo() {
   return (
     <DemoFrame testId="auth-account-frame">
       <AuthStatus data-testid="auth-account-status" className="mb-4">
-        {status}
+        <T>{status}</T>
       </AuthStatus>
-      {account ? (
+      <T>{account ? (
         <div className="flex flex-col gap-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 text-ui">
-              <span id="auth-account-ws-label">ワークスペース</span>
+              <span id="auth-account-ws-label"><T>ワークスペース</T></span>
               <Select
                 items={memberships.map((w) => ({ value: w.id, label: w.name }))}
                 value={account.workspaceId}
@@ -1172,29 +1198,29 @@ function AccountDemo() {
                 <SelectContent>
                   {memberships.map((w) => (
                     <SelectItem key={w.id} value={w.id}>
-                      {w.name}
+                      <T>{w.name}</T>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="outline" data-testid="auth-account-menu" />}>{users[account.userId].name}</DropdownMenuTrigger>
+              <DropdownMenuTrigger render={<Button variant="outline" data-testid="auth-account-menu" />}><T>{users[account.userId].name}</T></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuGroup>
-                  <DropdownMenuLabel>{users[account.userId].email}</DropdownMenuLabel>
+                  <DropdownMenuLabel><T>{users[account.userId].email}</T></DropdownMenuLabel>
                   {(["u-sato", "u-suzuki"] as const)
                     .filter((u) => u !== account.userId)
                     .map((u) => (
                       <DropdownMenuItem key={u} onClick={() => guarded(() => change({ userId: u, workspaceId: "hq" }))}>
-                        {users[u].name}に切り替える
+                        <T>{users[u].name}</T><T>に切り替える</T>
                       </DropdownMenuItem>
                     ))}
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 {/* ログアウトは破壊的な操作ではないため、Destructive の赤にしない */}
                 <DropdownMenuItem onClick={() => guarded(() => change(null))} data-testid="auth-account-logout">
-                  ログアウト
+                  <T>ログアウト</T>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1205,7 +1231,7 @@ function AccountDemo() {
         <div className="flex flex-col items-start gap-4" data-testid="auth-account-signed-out">
           <Button onClick={() => change({ userId: "u-sato", workspaceId: "hq" })}>佐藤 花子としてログインし直す（模擬）</Button>
         </div>
-      )}
+      )}</T>
       <DiscardChangesAlert
         open={confirm !== null}
         onOpenChange={(open) => !open && setConfirm(null)}
@@ -1222,6 +1248,7 @@ function AccountDemo() {
 
 // ---------------------------------------------------------------- ページ
 export function AuthenticationPage() {
+  const t = useSystemAccountText()
   // 模擬のサーバーの設定は、ページを開くたびに既定に戻す（検品と例の操作を独立させる）
   useState(() => authServer.reset())
   return (
@@ -1229,47 +1256,47 @@ export function AuthenticationPage() {
       <PageHeader
         eyebrow="Patterns / System & Account"
         name="Authentication"
-        lead="ログイン、多要素認証、新規登録、メールの確認、パスワードの再設定、セッション切れの再認証を、必要最低限の手順で安全に行う。この画面の認証、メールの送信、セッションは、すべて模擬の処理である。"
+        lead={t("ログイン、多要素認証、新規登録、メールの確認、パスワードの再設定、セッション切れの再認証を、必要最低限の手順で安全に行う。この画面の認証、メールの送信、セッションは、すべて模擬の処理である。")}
       />
 
-      <Section title="模擬のアカウント" lead="実際の認証情報は入力しない。次の値で例を操作できる。">
+      <Section title={t("模擬のアカウント")} lead={t("実際の認証情報は入力しない。次の値で例を操作できる。")}>
         <DemoAccounts />
       </Section>
 
-      <Section title="レイアウト" lead="Minimal Shell の中に、最大 400px のフォームを中央に置く。Primary Button は全幅。Card は境界に意味がある場合、Split はブランドを伝える場合だけ使い、狭い幅では Split を解除する。">
+      <Section title={t("レイアウト")} lead={t("Minimal Shell の中に、最大 400px のフォームを中央に置く。Primary Button は全幅。Card は境界に意味がある場合、Split はブランドを伝える場合だけ使い、狭い幅では Split を解除する。")}>
         <LayoutDemo />
       </Section>
 
-      <Section title="ログインと認証方式" lead="すべての方式を並べず、製品と組織のポリシーに合う方式を示す。本社営業部は多要素認証が必須、西日本営業部は組織の SSO だけを使う。">
+      <Section title={t("ログインと認証方式")} lead={t("すべての方式を並べず、製品と組織のポリシーに合う方式を示す。本社営業部は多要素認証が必須、西日本営業部は組織の SSO だけを使う。")}>
         <SignInDemo />
       </Section>
 
-      <Section title="多要素認証" lead="コードの入力欄は 1 つ。ペースト、自動入力、先頭の 0 を妨げない。再送信と代替の方式は、利用者が登録している場合だけ示す。ログインの情報をもう一度入力させない。">
+      <Section title={t("多要素認証")} lead={t("コードの入力欄は 1 つ。ペースト、自動入力、先頭の 0 を妨げない。再送信と代替の方式は、利用者が登録している場合だけ示す。ログインの情報をもう一度入力させない。")}>
         <MfaDemo />
       </Section>
 
-      <Section title="新規登録とメールの確認" lead="利用の開始に必要な情報だけを尋ねる。利用規約への同意と、任意のお知らせの受け取りを分ける。送信できなかったメールを「送信しました」と表示しない。">
+      <Section title={t("新規登録とメールの確認")} lead={t("利用の開始に必要な情報だけを尋ねる。利用規約への同意と、任意のお知らせの受け取りを分ける。送信できなかったメールを「送信しました」と表示しない。")}>
         <SignUpDemo />
       </Section>
 
-      <Section title="パスワードの再設定" lead="申請の結果から、アカウントの有無がわからないようにする。模擬の受信箱には、実際に送信したメールだけが届く。">
+      <Section title={t("パスワードの再設定")} lead={t("申請の結果から、アカウントの有無がわからないようにする。模擬の受信箱には、実際に送信したメールだけが届く。")}>
         <ResetDemo />
       </Section>
 
-      <Section title="復帰先の検証" lead="ログインの後は元の目的の画面に戻す。同じオリジンの相対パスで、利用者が開ける画面の場合だけ戻し、それ以外は既定の画面に移動する。">
+      <Section title={t("復帰先の検証")} lead={t("ログインの後は元の目的の画面に戻す。同じオリジンの相対パスで、利用者が開ける画面の場合だけ戻し、それ以外は既定の画面に移動する。")}>
         <ReturnToTable />
       </Section>
 
-      <Section title="セッション切れと再認証" lead="安全に自動で更新できる場合は、利用者に意識させない。再認証が必要な場合は、機密のデータを隠してから案内する。保存の途中で切れた場合は、再送信の前に結果を確かめる。">
+      <Section title={t("セッション切れと再認証")} lead={t("安全に自動で更新できる場合は、利用者に意識させない。再認証が必要な場合は、機密のデータを隠してから案内する。保存の途中で切れた場合は、再送信の前に結果を確かめる。")}>
         <SessionDemo />
       </Section>
 
-      <Section title="ログアウトとアカウントの切り替え" lead="通常のログアウトでは確認しない。未保存の変更がある場合だけ、破棄を確かめる。アカウントやワークスペースが変わったら、データ、選択、検索語、入力、通知、Toast、非同期処理の結果を前のスコープから引き継がない。">
+      <Section title={t("ログアウトとアカウントの切り替え")} lead={t("通常のログアウトでは確認しない。未保存の変更がある場合だけ、破棄を確かめる。アカウントやワークスペースが変わったら、データ、選択、検索語、入力、通知、Toast、非同期処理の結果を前のスコープから引き継がない。")}>
         <AccountDemo />
       </Section>
 
-      <Section title="判断基準">
-        <Rules
+      <Section title={t("判断基準")}>
+        <LocalizedRules
           rows={[
             ["メールアドレス＋パスワード", "多くの製品の標準。パスワードマネージャーと自動入力を妨げない。ログインの欄に新規の設定の規則を適用しない"],
             ["外部アカウント", "利用者が業務で Google や Microsoft のアカウントを使っている場合。組織のポリシーで禁止されている場合は表示しない"],
@@ -1283,82 +1310,82 @@ export function AuthenticationPage() {
         />
       </Section>
 
-      <Section title="使う・避ける">
+      <Section title={t("使う・避ける")}>
         <Compare
           bad={
-            <Mock label="確認コードを 6 つの入力欄に分けた例">
+            <Mock label={t("確認コードを 6 つの入力欄に分けた例")}>
               <div className="flex gap-2">
-                {Array.from({ length: 6 }, (_, i) => (
+                <T>{Array.from({ length: 6 }, (_, i) => (
                   <span key={i} className="flex size-10 items-center justify-center rounded-md border border-input text-heading">
                     {i < 2 ? "0" : ""}
                   </span>
-                ))}
+                ))}</T>
               </div>
             </Mock>
           }
-          badNote="入力欄を桁ごとに分けると、ペースト、自動入力、削除、読み上げが桁ごとに分かれ、途中で失敗しやすい。"
+          badNote={t("入力欄を桁ごとに分けると、ペースト、自動入力、削除、読み上げが桁ごとに分かれ、途中で失敗しやすい。")}
           good={
-            <Mock label="確認コードの入力欄が 1 つの例">
-              <span className="text-ui font-medium">確認コード</span>
+            <Mock label={t("確認コードの入力欄が 1 つの例")}>
+              <span className="text-ui font-medium"><T>確認コード</T></span>
               <span className="flex h-12 w-full items-center rounded-md border border-input px-4 text-heading tracking-[0.2em] tabular-nums">012345</span>
             </Mock>
           }
-          goodNote="入力欄は 1 つにし、桁の多さは文字の間隔で読みやすくする。空白やハイフンを含むペーストも受け付ける。"
+          goodNote={t("入力欄は 1 つにし、桁の多さは文字の間隔で読みやすくする。空白やハイフンを含むペーストも受け付ける。")}
         />
         <Compare
           bad={
-            <Mock label="アカウントの有無がわかるエラーの例">
-              <span className="text-ui text-destructive">このメールアドレスは登録されていません</span>
+            <Mock label={t("アカウントの有無がわかるエラーの例")}>
+              <span className="text-ui text-destructive"><T>このメールアドレスは登録されていません</T></span>
             </Mock>
           }
-          badNote="未認証の利用者に、アカウントの有無を知らせる。登録されているアドレスを探す手がかりになる。"
+          badNote={t("未認証の利用者に、アカウントの有無を知らせる。登録されているアドレスを探す手がかりになる。")}
           good={
-            <Mock label="アカウントの有無がわからないエラーの例">
-              <span className="text-ui font-medium">メールアドレスまたはパスワードが正しくありません</span>
-              <span className="text-ui text-muted-foreground">パスワードを忘れた場合は、再設定できます。</span>
+            <Mock label={t("アカウントの有無がわからないエラーの例")}>
+              <span className="text-ui font-medium"><T>メールアドレスまたはパスワードが正しくありません</T></span>
+              <span className="text-ui text-muted-foreground"><T>パスワードを忘れた場合は、再設定できます。</T></span>
             </Mock>
           }
-          goodNote="不一致と不存在を同じ文にし、次に取る行動（再設定）を示す。"
+          goodNote={t("不一致と不存在を同じ文にし、次に取る行動（再設定）を示す。")}
         />
         <Compare
           bad={
-            <Mock label="ログアウトを赤い文字にし、確認の Dialog を出す例">
-              <span className="text-ui text-destructive">ログアウト</span>
-              <span className="text-ui text-muted-foreground">「本当にログアウトしますか？」</span>
+            <Mock label={t("ログアウトを赤い文字にし、確認の Dialog を出す例")}>
+              <span className="text-ui text-destructive"><T>ログアウト</T></span>
+              <span className="text-ui text-muted-foreground"><T>「本当にログアウトしますか？」</T></span>
             </Mock>
           }
-          badNote="ログアウトは取り消せない破壊的な操作ではない。毎回の確認は手順を増やすだけになる。"
+          badNote={t("ログアウトは取り消せない破壊的な操作ではない。毎回の確認は手順を増やすだけになる。")}
           good={
-            <Mock label="ログアウトを通常の項目にする例">
-              <span className="text-ui">ログアウト</span>
-              <span className="text-ui text-muted-foreground">未保存の変更がある場合だけ「変更を破棄しますか？」</span>
+            <Mock label={t("ログアウトを通常の項目にする例")}>
+              <span className="text-ui"><T>ログアウト</T></span>
+              <span className="text-ui text-muted-foreground"><T>未保存の変更がある場合だけ「変更を破棄しますか？」</T></span>
             </Mock>
           }
-          goodNote="通常の項目として置き、未保存の変更がある場合だけ破棄を確かめる。"
+          goodNote={t("通常の項目として置き、未保存の変更がある場合だけ破棄を確かめる。")}
         />
         <Compare
           bad={
-            <Mock label="パスワードの再入力欄を置いた例">
-              <span className="text-ui font-medium">新しいパスワード</span>
+            <Mock label={t("パスワードの再入力欄を置いた例")}>
+              <span className="text-ui font-medium"><T>新しいパスワード</T></span>
               <span className="h-12 w-full rounded-md border border-input" />
-              <span className="text-ui font-medium">新しいパスワード（確認）</span>
+              <span className="text-ui font-medium"><T>新しいパスワード（確認）</T></span>
               <span className="h-12 w-full rounded-md border border-input" />
             </Mock>
           }
-          badNote="再入力の欄を機械的に置くと、入力の負荷が 2 倍になる。パスワードマネージャーの生成した値では意味がない。"
+          badNote={t("再入力の欄を機械的に置くと、入力の負荷が 2 倍になる。パスワードマネージャーの生成した値では意味がない。")}
           good={
-            <Mock label="表示の切り替えで確かめる例">
-              <span className="text-ui font-medium">新しいパスワード</span>
-              <span className="flex h-12 w-full items-center justify-end rounded-md border border-input px-3 text-caption text-muted-foreground">表示</span>
-              <span className="text-ui text-muted-foreground">12 文字以上</span>
+            <Mock label={t("表示の切り替えで確かめる例")}>
+              <span className="text-ui font-medium"><T>新しいパスワード</T></span>
+              <span className="flex h-12 w-full items-center justify-end rounded-md border border-input px-3 text-caption text-muted-foreground"><T>表示</T></span>
+              <span className="text-ui text-muted-foreground"><T>12 文字以上</T></span>
             </Mock>
           }
-          goodNote="表示の切り替えで入力を確かめられるため、再入力の欄を省く。要件は入力の前から示す。"
+          goodNote={t("表示の切り替えで入力を確かめられるため、再入力の欄を省く。要件は入力の前から示す。")}
         />
       </Section>
 
-      <Section title="アクセシビリティ">
-        <Bullets
+      <Section title={t("アクセシビリティ")}>
+        <LocalizedBullets
           items={[
             "パスワードの表示の切り替えは type=\"button\"。名前は「パスワードを表示」で固定し、状態を aria-pressed で伝える。ポインターで押しても、入力欄のフォーカスとカーソルの位置を保つ。",
             "確認コードは 1 つの入力欄（autocomplete=\"one-time-code\"、inputmode=\"numeric\"）。桁数は説明の文で伝え、maxlength で切り詰めない。",

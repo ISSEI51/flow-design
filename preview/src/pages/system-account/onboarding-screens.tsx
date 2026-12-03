@@ -1,3 +1,7 @@
+import { LocalizedDataRegionError } from "./locale"
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
+import { usePreviewLocale } from "../../preview-locale"
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { Search } from "lucide-react"
 
@@ -11,7 +15,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHea
 import { Textarea } from "@/components/ui/textarea"
 import { getBrowseViewState, useBrowseData, type BrowseViewState } from "@/patterns/browse-data"
 import { ContextualHelp } from "@/patterns/contextual-help"
-import { DataRefreshIndicator, DataRegionError } from "@/patterns/data-states"
+import { DataRefreshIndicator } from "@/patterns/data-states"
 import { GettingStartedChecklist } from "@/patterns/getting-started"
 import { deriveChecklist, pickGuidance, type Checklist, type ChecklistVisibility, type OnboardingTaskResults } from "@/patterns/onboarding"
 import { useScopeGuard, type ScopeSnapshot, type ScopeTicket } from "@/patterns/scope-guard"
@@ -197,18 +201,19 @@ export function GettingStartedConnected({
   headingLevel?: 2 | 3
   className?: string
 }) {
+  const t = useSystemAccountText()
   const { checklist } = state
   return (
     <div className={cn("flex min-w-0 flex-col gap-3 empty:hidden", className)} data-testid="onb-checklist-region">
-      {state.error && (
-        <DataRegionError title="利用開始の準備を取得できませんでした" description="ほかの機能はそのまま使えます。" onRetry={state.retry} />
-      )}
-      {state.pending && (
+      <T>{state.error && (
+        <LocalizedDataRegionError title={t("利用開始の準備を取得できませんでした")} description={t("ほかの機能はそのまま使えます。")} onRetry={state.retry} />
+      )}</T>
+      <T>{state.pending && (
         // 前の権限で対象の作業を導かない（権限の再確認中など）。作業のボタンも示さない
         <p className="text-ui text-muted-foreground" aria-busy="true" data-testid="onb-checklist-pending">
           {state.pending}
         </p>
-      )}
+      )}</T>
       {checklist && (
         <GettingStartedChecklist
           data-testid="onb-checklist"
@@ -222,27 +227,27 @@ export function GettingStartedConnected({
           actionLabel={(item) => taskActionLabels[item.id] ?? "作業の画面へ"}
         />
       )}
-      {checklist?.presentation === "hidden" && checklist.outstandingRequired.length > 0 && (
+      <T>{checklist?.presentation === "hidden" && checklist.outstandingRequired.length > 0 && (
         <Alert variant="warning" data-testid="onb-required-notice">
-          <AlertTitle>{checklist.outstandingRequired.map((i) => i.title).join("、")}が完了していません</AlertTitle>
-          <AlertDescription>試用期間の終了後も使い続けるために必要です。利用開始の準備を非表示にしても、この作業は残ります。</AlertDescription>
+          <AlertTitle>{checklist.outstandingRequired.map((i) => i.title).join("、")}<T>が完了していません</T></AlertTitle>
+          <AlertDescription><T>試用期間の終了後も使い続けるために必要です。利用開始の準備を非表示にしても、この作業は残ります。</T></AlertDescription>
           <AlertAction>
             <Button variant="outline" size="sm" onClick={() => onOpenTask(checklist.outstandingRequired[0].id)}>
               {taskActionLabels[checklist.outstandingRequired[0].id] ?? "作業の画面へ"}
             </Button>
           </AlertAction>
         </Alert>
-      )}
-      {checklist && checklist.outstandingRequiredWithoutPermission.length > 0 && (
+      )}</T>
+      <T>{checklist && checklist.outstandingRequiredWithoutPermission.length > 0 && (
         <Alert variant="info" data-testid="onb-required-others-notice">
-          <AlertTitle>{checklist.outstandingRequiredWithoutPermission.map((i) => i.title).join("、")}が完了していません</AlertTitle>
-          <AlertDescription>試用期間の終了後も使い続けるために必要です。この作業は、権限のある組織の管理者が行います。</AlertDescription>
+          <AlertTitle>{checklist.outstandingRequiredWithoutPermission.map((i) => i.title).join("、")}<T>が完了していません</T></AlertTitle>
+          <AlertDescription><T>試用期間の終了後も使い続けるために必要です。この作業は、権限のある組織の管理者が行います。</T></AlertDescription>
         </Alert>
-      )}
+      )}</T>
       <p role="status" className="sr-only" data-testid="onb-checklist-notice">
-        {state.notice}
+        <T>{state.notice}</T>
       </p>
-      {state.notice && <p className="text-ui text-muted-foreground">{state.notice}</p>}
+      <T>{state.notice && <p className="text-ui text-muted-foreground"><T>{state.notice}</T></p>}</T>
     </div>
   )
 }
@@ -302,7 +307,7 @@ export function CustomersSearchHelp({
       onDismiss={() => help.dismiss(helpIds.search)}
       focusAfterDismiss={focusAfterDismiss}
     >
-      会社名の一部で検索できます。「株式会社」などの法人の種類は省いても見つかります。
+      <T>会社名の一部で検索できます。「株式会社」などの法人の種類は省いても見つかります。</T>
     </ContextualHelp>
   )
 }
@@ -340,18 +345,19 @@ export function FirstUseEmptyState({
   onClearSearch: () => void
   onRetry: () => void
 }) {
+  const t = useSystemAccountText()
   if (view === "error")
-    return <DataRegionError data-testid="onb-list-error" title="顧客の一覧を取得できませんでした" description="サーバーに接続できませんでした。" onRetry={onRetry} />
+    return <LocalizedDataRegionError data-testid="onb-list-error" title={t("顧客の一覧を取得できませんでした")} description={t("サーバーに接続できませんでした。")} onRetry={onRetry} />
   if (view === "no-results")
     return (
       <Empty status="no-results" data-testid="onb-empty" data-view="no-results">
         <EmptyHeader>
-          <EmptyTitle>条件に一致する顧客はいません</EmptyTitle>
-          <EmptyDescription>検索語を変えるか、検索をクリアしてください。</EmptyDescription>
+          <EmptyTitle><T>条件に一致する顧客はいません</T></EmptyTitle>
+          <EmptyDescription><T>検索語を変えるか、検索をクリアしてください。</T></EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button variant="outline" size="sm" onClick={onClearSearch}>
-            検索をクリア
+            <T>検索をクリア</T>
           </Button>
         </EmptyContent>
       </Empty>
@@ -361,34 +367,34 @@ export function FirstUseEmptyState({
     return (
       <Empty data-testid="onb-empty" data-view="empty">
         <EmptyHeader>
-          <EmptyTitle>サンプルの顧客はありません</EmptyTitle>
+          <EmptyTitle><T>サンプルの顧客はありません</T></EmptyTitle>
         </EmptyHeader>
       </Empty>
     )
   return (
     <Empty data-testid="onb-empty" data-view="empty">
       <EmptyHeader>
-        <EmptyTitle>顧客はまだ登録されていません</EmptyTitle>
+        <EmptyTitle><T>顧客はまだ登録されていません</T></EmptyTitle>
         {canCreate ? (
           <EmptyDescription>
-            顧客を登録すると、商談と契約の記録を始められます。
-            {headerHasCreate ? "ページの上部の「顧客を登録」から 1 件ずつ登録するか、CSV ファイルから取り込みます。" : "1 件ずつ登録するか、CSV ファイルから取り込みます。"}
+            <T>顧客を登録すると、商談と契約の記録を始められます。</T>
+            {t(headerHasCreate ? "ページの上部の「顧客を登録」から 1 件ずつ登録するか、CSV ファイルから取り込みます。" : "1 件ずつ登録するか、CSV ファイルから取り込みます。")}
           </EmptyDescription>
         ) : (
-          <EmptyDescription>顧客が登録されると、ここに表示されます。登録は、顧客の登録の権限があるメンバーが行います。</EmptyDescription>
+          <EmptyDescription><T>顧客が登録されると、ここに表示されます。登録は、顧客の登録の権限があるメンバーが行います。</T></EmptyDescription>
         )}
       </EmptyHeader>
       {canCreate && (
         <EmptyContent>
-          {!headerHasCreate && onCreate && <Button onClick={onCreate}>顧客を登録</Button>}
+          {!headerHasCreate && onCreate && <Button onClick={onCreate}><T>顧客を登録</T></Button>}
           {onImport && (
             <Button variant="outline" size="sm" onClick={onImport}>
-              CSV から取り込む
+              <T>CSV から取り込む</T>
             </Button>
           )}
           {onStartSample && (
             <Button variant="ghost" size="sm" onClick={onStartSample}>
-              {startSampleLabel}
+              <T>{startSampleLabel}</T>
             </Button>
           )}
         </EmptyContent>
@@ -548,7 +554,7 @@ function ActionButton({
   if (actions.unresolved(actionKey))
     return (
       <Button type="button" variant="outline" size={size} loading={actions.pending(actionKey)} onClick={() => actions.confirm(actionKey)} data-testid={testId ? `${testId}-confirm` : undefined}>
-        状態を確認
+        <T>状態を確認</T>
       </Button>
     )
   return (
@@ -562,7 +568,7 @@ function ActionResult({ outcome, keys, testId }: { outcome: Outcome; keys: strin
   const value = outcome && keys.includes(outcome.key) ? outcome : null
   return (
     <p role="status" data-testid={testId} data-kind={value?.kind} className={cn("min-h-6 text-ui", value?.kind === "fail" ? "text-destructive" : "text-muted-foreground")}>
-      {value?.text}
+      <T>{value?.text}</T>
     </p>
   )
 }
@@ -590,6 +596,7 @@ export function OnboardingProduct({
   /** 最初に表示するデータの領域（組織の作成で「サンプルデータで試す」を選んだ場合は sample） */
   initialSpace?: DataSpace
 }) {
+  const t = useSystemAccountText()
   const scope = viewerScope(viewer)
   const [nav, setNav] = useState<{ scope: string; screen: ProductScreen; space: DataSpace }>({ scope, screen: "customers", space: initialSpace })
   const screen = nav.scope === scope ? nav.screen : "customers"
@@ -651,11 +658,11 @@ export function OnboardingProduct({
       data-help={help.dismissed ? "ready" : "loading"}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border pb-3">
-        <p className="text-ui font-medium">{api.workspaceName(viewer.workspaceId)}</p>
-        <nav aria-label="製品の画面（例）" className="flex min-w-0 flex-wrap gap-1">
+        <p className="text-ui font-medium">{t(api.workspaceName(viewer.workspaceId))}</p>
+        <nav aria-label={t("製品の画面（例）")} className="flex min-w-0 flex-wrap gap-1">
           {screens.map((s) => (
             <Button key={s} variant={s === screen ? "secondary" : "ghost"} size="sm" aria-current={s === screen ? "page" : undefined} onClick={() => go(s, "real")}>
-              {screenLabels[s]}
+              {t(screenLabels[s])}
             </Button>
           ))}
         </nav>
@@ -671,7 +678,7 @@ export function OnboardingProduct({
               gs.setVisibility("expanded")
             }}
           >
-            利用開始の準備を表示
+            <T>利用開始の準備を表示</T>
           </Button>
         )}
       </div>
@@ -715,7 +722,7 @@ function ScreenHeader({ Title, title, id, count, actions }: { Title: Heading; ti
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
         <Title id={id} className="text-section">
-          {title}
+          <T>{title}</T>
         </Title>
         {count}
       </div>
@@ -748,6 +755,7 @@ function CustomersScreen({
   help: DismissedHelpState
   Title: Heading
 }) {
+  const t = useSystemAccountText()
   const scope = `${viewerScope(viewer)}|${space}`
   const canCreate = can(viewer, "customers.edit")
   const [search, setSearch] = useState({ scope, value: "" })
@@ -825,15 +833,15 @@ function CustomersScreen({
         count={
           list.isCurrent && (
             <span className="text-ui text-muted-foreground tabular-nums" data-testid="onb-customers-count">
-              {sample ? "サンプル " : ""}
-              {list.data!.total} 件
+              {sample ? t("サンプル") + " " : ""}
+              {list.data!.total} <T>件</T>
             </span>
           )
         }
         actions={
           canCreate && (
             <Button onClick={openSheet} data-testid="onb-create">
-              {sample ? "サンプルに追加" : "顧客を登録"}
+              {t(sample ? "サンプルに追加" : "顧客を登録")}
             </Button>
           )
         }
@@ -841,11 +849,11 @@ function CustomersScreen({
 
       {sample && (
         <Alert variant="info" data-testid="onb-sample-banner">
-          <AlertTitle>サンプルデータを表示しています</AlertTitle>
-          <AlertDescription>実際の顧客とは別の領域に保存しています。サンプルの顧客は、件数の集計、請求、利用開始の準備、メールの送信などの実際の処理の対象になりません。</AlertDescription>
+          <AlertTitle><T>サンプルデータを表示しています</T></AlertTitle>
+          <AlertDescription><T>実際の顧客とは別の領域に保存しています。サンプルの顧客は、件数の集計、請求、利用開始の準備、メールの送信などの実際の処理の対象になりません。</T></AlertDescription>
           <AlertAction>
             <Button variant="outline" size="sm" onClick={() => onSpaceChange("real")}>
-              実際のデータに戻る
+              <T>実際のデータに戻る</T>
             </Button>
             <ActionButton
               actions={actions}
@@ -860,29 +868,29 @@ function CustomersScreen({
                 })
               }
             >
-              サンプルを削除
+              <T>サンプルを削除</T>
             </ActionButton>
           </AlertAction>
         </Alert>
       )}
-      {!sample && sampleAvailable && (
+      <T>{!sample && sampleAvailable && (
         <div className="flex flex-wrap items-center gap-x-3 text-ui text-muted-foreground">
-          サンプルデータがあります（実際の顧客には含まれません）。
+          <T>サンプルデータがあります（実際の顧客には含まれません）。</T>
           <Button variant="link" size="sm" onClick={() => onSpaceChange("sample")}>
-            サンプルを表示
+            <T>サンプルを表示</T>
           </Button>
         </div>
-      )}
+      )}</T>
 
-      {(hasAny || term !== "") && (
+      <T>{(hasAny || term !== "") && (
         <div className="flex min-w-0 flex-col gap-2">
           <div className="relative max-w-md">
             <Search aria-hidden="true" className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
             <Input
               ref={searchRef}
               type="search"
-              aria-label="顧客を検索"
-              placeholder="会社名で検索"
+              aria-label={t("顧客を検索")}
+              placeholder={t("会社名で検索")}
               className="ps-11"
               value={term}
               onChange={(e) => setSearch({ scope, value: e.target.value })}
@@ -891,23 +899,23 @@ function CustomersScreen({
           </div>
           {!sample && <CustomersSearchHelp help={help} eligible={view === "ready" && term === ""} focusAfterDismiss={searchRef} />}
         </div>
-      )}
+      )}</T>
 
       <div aria-busy={list.status === "loading" || list.status === "refreshing" || undefined} className="flex min-w-0 flex-col gap-2" data-testid="onb-list" data-view={view}>
-        <DataRefreshIndicator active={list.status === "refreshing"} />
-        {(view === "ready" || view === "refreshing") && list.data && (
+        <DataRefreshIndicator active={list.status === "refreshing"}>{t("更新中")}</DataRefreshIndicator>
+        <T>{(view === "ready" || view === "refreshing") && list.data && (
           <ul className="flex flex-col">
             {list.data.rows.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-x-3 border-b border-border py-3 text-ui last:border-b-0">
-                <span className="min-w-0 [overflow-wrap:anywhere]">{c.company}</span>
-                {c.sample && <span className="text-caption text-muted-foreground">サンプル</span>}
+                <span className="min-w-0 [overflow-wrap:anywhere]"><T>{c.company}</T></span>
+                {c.sample && <span className="text-caption text-muted-foreground"><T>サンプル</T></span>}
               </li>
             ))}
             {list.data.total > list.data.rows.length && (
-              <li className="pt-3 text-caption text-muted-foreground">ほか {list.data.total - list.data.rows.length} 件</li>
+              <li className="pt-3 text-caption text-muted-foreground">ほか {list.data.total - list.data.rows.length} <T>件</T></li>
             )}
           </ul>
-        )}
+        )}</T>
         <FirstUseEmptyState
           view={view}
           space={space}
@@ -947,14 +955,14 @@ function CustomersScreen({
             }}
           >
             <SheetHeader>
-              <SheetTitle>{sample ? "サンプルに顧客を追加" : "顧客を登録"}</SheetTitle>
+              <SheetTitle>{t(sample ? "サンプルに顧客を追加" : "顧客を登録")}</SheetTitle>
               <SheetDescription>
-                {sample ? "サンプルの領域に追加します。実際の顧客と利用開始の準備には含まれません。" : "会社名だけで登録できます。そのほかの項目は、あとで追加できます。"}
+                {t(sample ? "サンプルの領域に追加します。実際の顧客と利用開始の準備には含まれません。" : "会社名だけで登録できます。そのほかの項目は、あとで追加できます。")}
               </SheetDescription>
             </SheetHeader>
             <SheetBody>
               <Field invalid={!!nameError}>
-                <FieldLabel>会社名</FieldLabel>
+                <FieldLabel><T>会社名</T></FieldLabel>
                 <Input value={name} required autoComplete="organization" onChange={(e) => {
                   setName(e.target.value)
                   if (nameError) setNameError("")
@@ -965,7 +973,7 @@ function CustomersScreen({
             </SheetBody>
             <SheetFooter>
               <Button type="button" variant="ghost" onClick={() => (name.trim() ? setDiscard(true) : closeSheet())}>
-                キャンセル
+                <T>キャンセル</T>
               </Button>
               <ActionButton actions={actions} actionKey="add" type="submit" testId="onb-create-submit">
                 {sample ? "サンプルに追加" : "登録する"}
@@ -987,13 +995,14 @@ function CustomersScreen({
 }
 
 function ImportScreen({ viewer, api, onChanged, onDone, Title }: { viewer: OnboardingViewer; api: OnboardingApi; onChanged: () => void; onDone: () => void; Title: Heading }) {
+  const t = useSystemAccountText()
   const actions = useActions(viewerScope(viewer), api)
   const [imported, setImported] = useState<number | null>(null)
   return (
     <section className="flex min-w-0 flex-col gap-4" data-testid="onb-import">
-      <ScreenHeader Title={Title} title="顧客を取り込む" />
+      <ScreenHeader Title={Title} title={t("顧客を取り込む")} />
       <p className="max-w-[40rem] text-ui text-muted-foreground">
-        CSV ファイルの 1 行が 1 件の顧客になります。この例では、模擬の CSV ファイル（3 件）を取り込みます。実際のファイルは読み込みません。
+        <T>CSV ファイルの 1 行が 1 件の顧客になります。この例では、模擬の CSV ファイル（3 件）を取り込みます。実際のファイルは読み込みません。</T>
       </p>
       <div className="flex flex-wrap gap-2">
         <ActionButton
@@ -1008,11 +1017,11 @@ function ImportScreen({ viewer, api, onChanged, onDone, Title }: { viewer: Onboa
             })
           }
         >
-          模擬の CSV ファイルを取り込む
+          <T>模擬の CSV ファイルを取り込む</T>
         </ActionButton>
         {imported !== null && (
           <Button variant="outline" onClick={onDone}>
-            顧客の一覧へ
+            <T>顧客の一覧へ</T>
           </Button>
         )}
       </div>
@@ -1022,6 +1031,7 @@ function ImportScreen({ viewer, api, onChanged, onDone, Title }: { viewer: Onboa
 }
 
 function MembersScreen({ viewer, api, onChanged, help, Title }: { viewer: OnboardingViewer; api: OnboardingApi; onChanged: () => void; help: DismissedHelpState; Title: Heading }) {
+  const t = useSystemAccountText()
   const actions = useActions(viewerScope(viewer), api)
   const [email, setEmail] = useState("")
   const [error, setError] = useState("")
@@ -1030,8 +1040,8 @@ function MembersScreen({ viewer, api, onChanged, help, Title }: { viewer: Onboar
   const shown = manage && help.dismissed ? pickGuidance([{ id: helpIds.roleTasks, eligible: true }], help.dismissed) : null
   return (
     <section className="flex min-w-0 flex-col gap-4" data-testid="onb-members">
-      <ScreenHeader Title={Title} title="メンバー" />
-      {manage ? (
+      <ScreenHeader Title={Title} title={t("メンバー")} />
+      <T>{manage ? (
         <form
           className="flex max-w-md flex-col gap-4"
           onSubmit={(e) => {
@@ -1050,13 +1060,13 @@ function MembersScreen({ viewer, api, onChanged, help, Title }: { viewer: Onboar
           }}
         >
           <Field invalid={!!error}>
-            <FieldLabel>招待するメンバーのメールアドレス</FieldLabel>
+            <FieldLabel><T>招待するメンバーのメールアドレス</T></FieldLabel>
             <Input ref={inputRef} type="email" autoComplete="off" value={email} onChange={(e) => {
               setEmail(e.target.value)
               if (error) setError("")
             }} data-testid="onb-invite-email" />
-            <FieldDescription>招待のメールは模擬の処理で、実際には送信しません。</FieldDescription>
-            {error && <FieldError>{error}</FieldError>}
+            <FieldDescription><T>招待のメールは模擬の処理で、実際には送信しません。</T></FieldDescription>
+            {error && <FieldError><T>{error}</T></FieldError>}
           </Field>
           <ContextualHelp
             data-testid="onb-help-roles"
@@ -1064,23 +1074,24 @@ function MembersScreen({ viewer, api, onChanged, help, Title }: { viewer: Onboar
             onDismiss={() => help.dismiss(helpIds.roleTasks)}
             focusAfterDismiss={inputRef}
           >
-            招待したメンバーには、ロールの権限で行える作業だけが利用開始の準備に表示されます。組織で完了した作業は、もう一度求めません。
+            <T>招待したメンバーには、ロールの権限で行える作業だけが利用開始の準備に表示されます。組織で完了した作業は、もう一度求めません。</T>
           </ContextualHelp>
           <div>
             <ActionButton actions={actions} actionKey="invite" type="submit" testId="onb-invite-submit">
-              招待を送る
+              <T>招待を送る</T>
             </ActionButton>
           </div>
         </form>
       ) : (
-        <p className="text-ui text-muted-foreground">メンバーの招待は、組織の管理者が行います。</p>
-      )}
+        <p className="text-ui text-muted-foreground"><T>メンバーの招待は、組織の管理者が行います。</T></p>
+      )}</T>
       <ActionResult outcome={actions.outcome} keys={["invite"]} testId="onb-invite-result" />
     </section>
   )
 }
 
 function BillingScreen({ viewer, api, onChanged, Title }: { viewer: OnboardingViewer; api: OnboardingApi; onChanged: () => void; Title: Heading }) {
+  const t = useSystemAccountText()
   const actions = useActions(viewerScope(viewer), api)
   // 請求の対象の件数（模擬）。サーバーが実際の領域だけを数える（サンプルの顧客を含めない）。
   const usage = useBrowseData({
@@ -1090,8 +1101,8 @@ function BillingScreen({ viewer, api, onChanged, Title }: { viewer: OnboardingVi
   })
   return (
     <section className="flex min-w-0 flex-col gap-4" data-testid="onb-billing">
-      <ScreenHeader Title={Title} title="支払い" />
-      <p className="max-w-[40rem] text-ui text-muted-foreground">試用期間の終了後も使い続けるには、支払い方法の登録が必要です。この例では、カードの番号を入力せずに模擬の支払い方法を登録します。</p>
+      <ScreenHeader Title={Title} title={t("支払い")} />
+      <p className="max-w-[40rem] text-ui text-muted-foreground"><T>試用期間の終了後も使い続けるには、支払い方法の登録が必要です。この例では、カードの番号を入力せずに模擬の支払い方法を登録します。</T></p>
       <p className="text-ui text-muted-foreground tabular-nums" data-testid="onb-billing-usage">
         {usage.isCurrent && usage.data ? `請求の対象の顧客（模擬）：${usage.data.customers} 件。サンプルの顧客は含めません。` : "\u00a0"}
       </p>
@@ -1106,7 +1117,7 @@ function BillingScreen({ viewer, api, onChanged, Title }: { viewer: OnboardingVi
             })
           }
         >
-          模擬の支払い方法を登録する
+          <T>模擬の支払い方法を登録する</T>
         </ActionButton>
       </div>
       <ActionResult outcome={actions.outcome} keys={["billing"]} testId="onb-billing-result" />
@@ -1115,13 +1126,14 @@ function BillingScreen({ viewer, api, onChanged, Title }: { viewer: OnboardingVi
 }
 
 function ProfileScreen({ viewer, api, onChanged, Title }: { viewer: OnboardingViewer; api: OnboardingApi; onChanged: () => void; Title: Heading }) {
+  const t = useSystemAccountText()
   const actions = useActions(viewerScope(viewer), api)
   return (
     <section className="flex min-w-0 flex-col gap-4" data-testid="onb-profile">
-      <ScreenHeader Title={Title} title="プロフィール" />
+      <ScreenHeader Title={Title} title={t("プロフィール")} />
       <p className="text-ui text-muted-foreground">
         {/* 新規登録した直後の利用者は、共通のモックデータ（model.ts の users）にない */}
-        {viewer.userId in users ? `${users[viewer.userId].name}（${users[viewer.userId].email}）。` : ""}プロフィールの写真は、すべての組織で共通です。
+        <T>{viewer.userId in users ? `${users[viewer.userId].name}（${users[viewer.userId].email}）。` : ""}</T><T>プロフィールの写真は、すべての組織で共通です。</T>
       </p>
       <div>
         <ActionButton
@@ -1134,7 +1146,7 @@ function ProfileScreen({ viewer, api, onChanged, Title }: { viewer: OnboardingVi
             })
           }
         >
-          模擬の写真を設定する
+          <T>模擬の写真を設定する</T>
         </ActionButton>
       </div>
       <ActionResult outcome={actions.outcome} keys={["avatar"]} testId="onb-profile-result" />
@@ -1221,6 +1233,7 @@ export function CreateOrganizationSetup({
   onActiveChange?: (state: { hasDraft: boolean }) => void
   titleAs?: Heading
 }) {
+  const t = useSystemAccountText()
   const guard = useScopeGuard(userId)
   const [phase, setPhase] = useState<"loading" | "ready" | "load-error">("loading")
   const [draft, setDraft] = useState<SetupDraft>(() => newDraft())
@@ -1276,12 +1289,12 @@ export function CreateOrganizationSetup({
 
   if (phase === "load-error")
     return (
-      <DataRegionError title="途中の入力を読み込めませんでした" description="もう一度読み込むか、最初から入力してください。" onRetry={() => setLoadToken((t) => t + 1)} data-testid="onb-setup-load-error" />
+      <LocalizedDataRegionError title={t("途中の入力を読み込めませんでした")} description={t("もう一度読み込むか、最初から入力してください。")} onRetry={() => setLoadToken((t) => t + 1)} data-testid="onb-setup-load-error" />
     )
   if (phase === "loading")
     return (
       <div aria-busy="true" className="min-h-64" data-testid="onb-setup-loading">
-        <p className="sr-only">読み込み中</p>
+        <p className="sr-only"><T>読み込み中</T></p>
       </div>
     )
 
@@ -1329,6 +1342,7 @@ function SetupForm({
   onDraftSaved: (hasDraft: boolean) => void
   titleAs: Heading
 }) {
+  const t = useSystemAccountText()
   const idPrefix = useId()
   const fieldId = (name: keyof SetupValues) => `${idPrefix}-${name}`
   const guard = useScopeGuard(userId)
@@ -1489,7 +1503,7 @@ function SetupForm({
   return (
     <div className="flex w-full max-w-[32rem] min-w-0 flex-col gap-6" data-testid="onb-setup" data-step={step}>
       {/* 見出しが直後に続くため、簡易の Stepper には現在の手順の名前を重ねない（支援技術には sr-only で伝える） */}
-      <Stepper items={flow.items} total={flow.total} onSelect={(id) => flow.goTo(id)} layout="compact" currentLabel="hidden" aria-label="組織の作成の手順" data-testid="onb-setup-stepper" />
+      <Stepper items={flow.items} total={flow.total} onSelect={(id) => flow.goTo(id)} layout="compact" currentLabel="hidden" aria-label={t("組織の作成の手順")} data-testid="onb-setup-stepper" />
       <form
         noValidate
         className="flex min-w-0 flex-col gap-6"
@@ -1508,51 +1522,51 @@ function SetupForm({
             tabIndex={-1}
             className="text-section outline-none"
           >
-            {meta.title}
+            <T>{meta.title}</T>
           </Title>
           <p className="text-ui text-muted-foreground" data-testid="onb-setup-requirement" data-required={meta.required}>
             {meta.required ? "必須の手順です。" : "任意の手順です。スキップしても、あとで設定できます。"}
           </p>
-          {resumed && (
+          <T>{resumed && (
             <p className="text-ui text-muted-foreground" data-testid="onb-setup-resumed">
-              前回の入力の続きから再開しています。
+              <T>前回の入力の続きから再開しています。</T>
               <Button type="button" variant="link" size="sm" className="ms-2" disabled={form.submitting || unknown || check === "checking" || draftSaving} onClick={() => setConfirmRestart(true)}>
-                最初から入力し直す
+                <T>最初から入力し直す</T>
               </Button>
             </p>
-          )}
+          )}</T>
         </div>
 
-        {step === "org" && (
+        <T>{step === "org" && (
           <div className="flex flex-col gap-6">
             <Field invalid={!!form.error("name")}>
-              <FieldLabel>組織名</FieldLabel>
+              <FieldLabel><T>組織名</T></FieldLabel>
               <Input {...form.inputProps("name")} id={fieldId("name")} autoComplete="organization" data-testid="onb-setup-name" />
-              <FieldDescription>会社名や部署名など。あとで組織の設定で変更できます。</FieldDescription>
+              <FieldDescription><T>会社名や部署名など。あとで組織の設定で変更できます。</T></FieldDescription>
               {err("name")}
             </Field>
             <Field>
               <FieldSet render={<RadioGroup value={form.values.usage} onValueChange={(v) => form.setValue("usage", v as "team" | "solo", { commit: true })} />}>
-                <FieldLegend variant="label">使い方</FieldLegend>
+                <FieldLegend variant="label"><T>使い方</T></FieldLegend>
                 <div>
                   <FieldItem>
                     <RadioGroupItem value="team" />
-                    <FieldLabel>チームで使う</FieldLabel>
+                    <FieldLabel><T>チームで使う</T></FieldLabel>
                   </FieldItem>
                   <FieldItem>
                     <RadioGroupItem value="solo" />
-                    <FieldLabel>自分だけで使う</FieldLabel>
+                    <FieldLabel><T>自分だけで使う</T></FieldLabel>
                   </FieldItem>
                 </div>
               </FieldSet>
-              <FieldDescription>自分だけで使う場合は、メンバーの招待の手順を省きます。あとから招待することもできます。</FieldDescription>
+              <FieldDescription><T>自分だけで使う場合は、メンバーの招待の手順を省きます。あとから招待することもできます。</T></FieldDescription>
             </Field>
           </div>
-        )}
+        )}</T>
 
-        {step === "invite" && (
+        <T>{step === "invite" && (
           <Field invalid={!!form.error("invites")}>
-            <FieldLabel>招待するメンバーのメールアドレス</FieldLabel>
+            <FieldLabel><T>招待するメンバーのメールアドレス</T></FieldLabel>
             <Textarea
               {...form.inputProps("invites")}
               onChange={(e) => {
@@ -1564,53 +1578,53 @@ function SetupForm({
               rows={3}
               data-testid="onb-setup-invites"
             />
-            <FieldDescription>複数の場合は改行かカンマで区切ります。招待のメールは模擬の処理で、実際には送信しません。あとでメンバーの画面からも招待できます。</FieldDescription>
+            <FieldDescription><T>複数の場合は改行かカンマで区切ります。招待のメールは模擬の処理で、実際には送信しません。あとでメンバーの画面からも招待できます。</T></FieldDescription>
             {err("invites")}
           </Field>
-        )}
+        )}</T>
 
-        {step === "data" && (
+        <T>{step === "data" && (
           <Field>
             <FieldSet render={<RadioGroup value={form.values.start} onValueChange={(v) => form.setValue("start", v as "empty" | "sample", { commit: true })} />}>
-              <FieldLegend variant="label">最初に表示する顧客の一覧</FieldLegend>
+              <FieldLegend variant="label"><T>最初に表示する顧客の一覧</T></FieldLegend>
               <div>
                 <FieldItem>
                   <RadioGroupItem value="empty" />
-                  <FieldLabel>空の状態から始める</FieldLabel>
+                  <FieldLabel><T>空の状態から始める</T></FieldLabel>
                 </FieldItem>
                 <FieldItem>
                   <RadioGroupItem value="sample" />
-                  <FieldLabel>サンプルデータで試す</FieldLabel>
+                  <FieldLabel><T>サンプルデータで試す</T></FieldLabel>
                 </FieldItem>
               </div>
             </FieldSet>
-            <FieldDescription>サンプルデータは実際の顧客とは別に表示し、いつでも削除できます。顧客の登録と CSV ファイルの取り込みは、作成した後に顧客の一覧から行えます。</FieldDescription>
+            <FieldDescription><T>サンプルデータは実際の顧客とは別に表示し、いつでも削除できます。顧客の登録と CSV ファイルの取り込みは、作成した後に顧客の一覧から行えます。</T></FieldDescription>
           </Field>
-        )}
+        )}</T>
 
-        {form.status === "failed" && form.formError && (
+        <T>{form.status === "failed" && form.formError && (
           <Alert variant="destructive" role="alert" data-testid="onb-setup-error">
-            <AlertTitle>組織を作成できませんでした</AlertTitle>
+            <AlertTitle><T>組織を作成できませんでした</T></AlertTitle>
             <AlertDescription>{form.formError}</AlertDescription>
           </Alert>
-        )}
-        {unknown && (
+        )}</T>
+        <T>{unknown && (
           <Alert variant="warning" role="alert" data-testid="onb-setup-unknown">
-            <AlertTitle>組織が作成されたかを確認できませんでした</AlertTitle>
+            <AlertTitle><T>組織が作成されたかを確認できませんでした</T></AlertTitle>
             <AlertDescription>{form.formError}</AlertDescription>
             <AlertAction>
               <Button type="button" variant="outline" size="sm" loading={check === "checking"} onClick={confirm}>
-                登録されたかを確認
+                <T>登録されたかを確認</T>
               </Button>
             </AlertAction>
           </Alert>
-        )}
-        {check === "not-created" && form.status === "idle" && (
+        )}</T>
+        <T>{check === "not-created" && form.status === "idle" && (
           <Alert data-testid="onb-setup-not-created">
-            <AlertTitle>組織は作成されていませんでした</AlertTitle>
-            <AlertDescription>入力した内容で、もう一度作成できます。</AlertDescription>
+            <AlertTitle><T>組織は作成されていませんでした</T></AlertTitle>
+            <AlertDescription><T>入力した内容で、もう一度作成できます。</T></AlertDescription>
           </Alert>
-        )}
+        )}</T>
 
         <FormActions
           notice={
@@ -1625,12 +1639,12 @@ function SetupForm({
         >
           {!flow.isFirst && (
             <Button type="button" variant="secondary" onClick={() => flow.back()} disabled={form.submitting || check === "checking"}>
-              戻る
+              <T>戻る</T>
             </Button>
           )}
           {step === "invite" && (
             <Button type="button" variant="ghost" onClick={() => requestAdvance(true)}>
-              スキップ
+              <T>スキップ</T>
             </Button>
           )}
           {flow.isLast ? (
@@ -1642,11 +1656,11 @@ function SetupForm({
               aria-describedby={noticeId}
               data-testid="onb-setup-create"
             >
-              組織を作成して始める
+              <T>組織を作成して始める</T>
             </Button>
           ) : (
             <Button type="submit" disabled={!flow.canNext} focusableWhenDisabled aria-describedby={noticeId} data-testid="onb-setup-next">
-              次へ
+              <T>次へ</T>
             </Button>
           )}
         </FormActions>
@@ -1657,8 +1671,8 @@ function SetupForm({
       <DiscardChangesAlert
         open={confirmRestart}
         onOpenChange={setConfirmRestart}
-        title="入力した内容を破棄して、最初から入力し直しますか？"
-        description="保存した途中の入力も削除します。"
+        title={t("入力した内容を破棄して、最初から入力し直しますか？")}
+        description={t("保存した途中の入力も削除します。")}
         onDiscard={() => {
           setConfirmRestart(false)
           onRestart()
@@ -1689,18 +1703,22 @@ export function InvitedMemberStart({
   onJoined: (workspaceId: string) => void
   titleAs?: Heading
 }) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const actions = useActions(viewerScope(viewer), api)
   const Title = titleAs
   return (
     <div className="flex w-full max-w-[32rem] min-w-0 flex-col gap-6" data-testid="onb-invited">
       <div className="flex flex-col gap-2">
-        <Title className="text-section">{api.workspaceName(viewer.workspaceId)}に参加する</Title>
+        <Title className="text-section">{locale === "en" ? `Join ${t(api.workspaceName(viewer.workspaceId))}` : <>{api.workspaceName(viewer.workspaceId)}に参加する</>}</Title>
         <p className="text-body text-muted-foreground">
-          {users[invitedBy].name}さんから、{roleName}として招待されています（模擬の招待）。
+          {locale === "en"
+            ? `${t(users[invitedBy].name)} invited you as ${t(roleName).toLowerCase()} (simulated invitation).`
+            : <><T>{users[invitedBy].name}</T><T>さんから、</T>{roleName}<T>として招待されています（模擬の招待）。</T></>}
         </p>
       </div>
       <p className="text-ui text-muted-foreground">
-        組織の設定は管理者が済ませています。表示言語とタイムゾーンは組織の標準を使い、あとで個人の設定で変更できます。
+        <T>組織の設定は管理者が済ませています。表示言語とタイムゾーンは組織の標準を使い、あとで個人の設定で変更できます。</T>
       </p>
       <div>
         <ActionButton
@@ -1714,7 +1732,7 @@ export function InvitedMemberStart({
             })
           }
         >
-          参加して始める
+          <T>参加して始める</T>
         </ActionButton>
       </div>
       <ActionResult outcome={actions.outcome} keys={["join"]} testId="onb-join-result" />

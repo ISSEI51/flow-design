@@ -1,3 +1,6 @@
+import { LocalizedDataRegionError } from "./locale"
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { Activity, Bell, Building2, ChevronsUpDown, House, ListChecks, LogOut, Settings, UserRound, Users } from "lucide-react"
 
@@ -31,7 +34,6 @@ import { decideAccess, restrictionText, unverifiedStatus } from "@/patterns/acce
 import { AccessState } from "@/patterns/access-state"
 import { AppShell, AppShellBody, AppShellHeader, AppShellMain } from "@/patterns/app-shell"
 import { useBrowseData } from "@/patterns/browse-data"
-import { DataRegionError } from "@/patterns/data-states"
 import { PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
 import { useScopeGuard } from "@/patterns/scope-guard"
@@ -150,6 +152,7 @@ export function SignedInApp(props: SignedInAppProps) {
 }
 
 function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, onExpireSession, onBlockerChange }: SignedInAppProps) {
+  const t = useSystemAccountText()
   const ws = route.ws
   // 組織名は Settings の模擬のサーバーの正本から読む。組織の設定を保存したら、Header と Sidebar の組織名を描画し直す
   useOrgSettingsVersion()
@@ -306,16 +309,16 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
         headingLevel={1}
         actions={
           <Button variant="outline" onClick={() => go({ page: "home" })}>
-            ホームへ移動
+            <T>ホームへ移動</T>
           </Button>
         }
       />
     )
   } else if (decision && !decision.allowed && decision.reason.kind === "unresolved" && decision.reason.status === "loading") {
-    body = <PageFrame title={navLabels[page]} busy="権限を確認しています" />
+    body = <PageFrame title={navLabels[page]} busy={t("権限を確認しています")} />
   } else if (decision && !decision.allowed && decision.reason.kind === "unresolved" && decision.reason.status === "refreshing" && decision.reason.missing?.length) {
     // 前の権限では開けなかったページ。新しい権限で開ける可能性があるため「権限がない」とは示さず、確認が終わるまで内容を描画しない（PERM-6）
-    body = <PageFrame title={navLabels[page]} busy="最新の権限を確認しています" />
+    body = <PageFrame title={navLabels[page]} busy={t("最新の権限を確認しています")} />
   } else if (
     decision &&
     !decision.allowed &&
@@ -324,7 +327,7 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
   ) {
     body = (
       <PageFrame title={navLabels[page]}>
-        <DataRegionError title="権限を確認できませんでした" description="表示できる内容を確かめられないため、表示していません。" onRetry={access.reload} />
+        <LocalizedDataRegionError title={t("権限を確認できませんでした")} description={t("表示できる内容を確かめられないため、表示していません。")} onRetry={access.reload} />
       </PageFrame>
     )
   } else if (decision && !decision.allowed && (decision.reason.kind === "authorization" || decision.reason.kind === "entitlement")) {
@@ -335,7 +338,7 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
         description={contactText(scope, "必要な場合は、")}
         actions={
           <Button variant="outline" onClick={() => go({ page: "home" })}>
-            ホームへ移動
+            <T>ホームへ移動</T>
           </Button>
         }
       />
@@ -380,7 +383,7 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
           <SidebarTrigger className="-ml-2 md:hidden" />
           <span className="flex min-w-0 items-center gap-3 text-ui font-semibold md:hidden">
             <ProductMark />
-            <span className="truncate">Flow 営業管理</span>
+            <span className="truncate"><T>Flow 営業管理</T></span>
           </span>
           <span className="hidden min-w-0 truncate text-ui text-muted-foreground md:inline" data-testid="acct-workspace">
             {orgNameOf(ws)}
@@ -408,7 +411,7 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
         {/* 複数のページに関わる障害とオフラインは、main の外（上部）に示す。main のスクロールで隠れない */}
         <SystemBannerArea monitor={monitor} onShowDetails={() => go({ page: "status" })} className="shrink-0" />
         <p className="sr-only" role="status" aria-live="polite" data-testid="acct-permission-notice">
-          {notice}
+          <T>{notice}</T>
         </p>
         <AppShellMain pageKey={`${ws}:${route.page}:${route.id ?? ""}:${route.page === "settings" ? "" : route.cat ?? ""}`} data-testid="acct-main">
           {body}
@@ -430,18 +433,18 @@ function PageFrame({ title, description, actions, busy, children }: { title: str
     <PageLayout width="standard">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>{title}</PageHeaderTitle>
-          {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
+          <PageHeaderTitle><T>{title}</T></PageHeaderTitle>
+          <T>{description && <PageHeaderDescription><T>{description}</T></PageHeaderDescription>}</T>
         </PageHeaderContent>
         {actions && <PageHeaderActions>{actions}</PageHeaderActions>}
       </PageHeader>
-      {busy ? (
+      <T>{busy ? (
         <p className="text-ui text-muted-foreground" aria-busy="true">
           {busy}
         </p>
       ) : (
         children
-      )}
+      )}</T>
     </PageLayout>
   )
 }
@@ -463,6 +466,7 @@ type PageBodyProps = {
 }
 
 function PageBody(props: PageBodyProps) {
+  const t = useSystemAccountText()
   const { page, route, userId, scope, access, revision, monitor, feed, onNavigate, go } = props
   const ws = route.ws
   switch (page) {
@@ -472,11 +476,11 @@ function PageBody(props: PageBodyProps) {
       return <CustomersPage {...props} />
     case "customer":
       return (
-        <PageFrame title="顧客の詳細">
+        <PageFrame title={t("顧客の詳細")}>
           <div className="flex flex-col gap-6">
             <div>
               <Button variant="link" className="px-0" onClick={() => go({ page: "customers" })}>
-                顧客の一覧に戻る
+                <T>顧客の一覧に戻る</T>
               </Button>
             </div>
             {route.id ? (
@@ -507,7 +511,7 @@ function PageBody(props: PageBodyProps) {
       return <SettingsPage {...props} />
     case "members":
       return (
-        <PageFrame title="メンバーと権限" description="ロールの名前だけでなく、ロールごとに実際にできる操作を示します。">
+        <PageFrame title={t("メンバーと権限")} description={t("ロールの名前だけでなく、ロールごとに実際にできる操作を示します。")}>
           <RoleManagement scope={scope} api={permissionServer.api} access={access} revision={revision} headingAs="h2" />
         </PageFrame>
       )
@@ -518,7 +522,7 @@ function PageBody(props: PageBodyProps) {
       // 開始の直前に、最新の権限（access.latest()）で判断し直す。描画の時点の canExport だけに頼らない
       const canStart = () => (decideAccess(access.latest(), { permissions: ["customers.export"] }).allowed ? null : "最新の権限を確認できるまで、開始できません。")
       return (
-        <PageFrame title="処理の状況" description="書き出しと取り込みは、このページを離れても続きます。戻ったときに、結果を確かめられます。">
+        <PageFrame title={t("処理の状況")} description={t("書き出しと取り込みは、このページを離れても続きます。戻ったときに、結果を確かめられます。")}>
           <BackgroundJobsPanel
             monitor={monitor}
             workspace={ws}
@@ -531,7 +535,7 @@ function PageBody(props: PageBodyProps) {
     }
     case "status":
       return (
-        <PageFrame title="稼働状況" description="機能ごとの状態と、現在の障害、メンテナンスの予定を示します（模擬の監視）。">
+        <PageFrame title={t("稼働状況")} description={t("機能ごとの状態と、現在の障害、メンテナンスの予定を示します（模擬の監視）。")}>
           <StatusPageExample headingLevel={2} />
         </PageFrame>
       )
@@ -577,6 +581,7 @@ function exportBlockedText(access: PermissionAccess) {
 }
 
 function HomePage(props: PageBodyProps) {
+  const t = useSystemAccountText()
   const { userId, route, permissions, access, go } = props
   const ws = route.ws
   const membership = membershipOf(userId, ws)
@@ -592,19 +597,19 @@ function HomePage(props: PageBodyProps) {
   const hidden = state.checklist?.presentation === "hidden"
   return (
     <PageFrame
-      title="ホーム"
+      title={t("ホーム")}
       description={`${orgNameOf(ws)}・${membership ? roles[membership.role].name : ""}`}
       actions={
         hidden ? (
           <Button variant="outline" onClick={() => state.setVisibility("expanded")} data-testid="acct-checklist-show">
-            はじめにやることを表示
+            <T>はじめにやることを表示</T>
           </Button>
         ) : undefined
       }
     >
       <div className="flex flex-col gap-12">
         <GettingStartedConnected state={state} onOpenTask={(id) => go(taskRoute[id] ?? { page: "home" })} />
-        {permissions.includes("customers.view") && <CustomerLinks {...props} limit={5} title="最近の顧客" />}
+        <T>{permissions.includes("customers.view") && <CustomerLinks {...props} limit={5} title={t("最近の顧客")} />}</T>
       </div>
     </PageFrame>
   )
@@ -646,9 +651,10 @@ function useChecklistResults({ scope, revision, permissions, route }: PageBodyPr
 }
 
 function CustomersPage(props: PageBodyProps) {
+  const t = useSystemAccountText()
   const { scope, access, revision, monitor } = props
   return (
-    <PageFrame title="顧客">
+    <PageFrame title={t("顧客")}>
       <div className="flex flex-col gap-10">
         <RestrictedOperations
           scope={scope}
@@ -657,7 +663,7 @@ function CustomersPage(props: PageBodyProps) {
           revision={revision}
           conditions={operationConditionsOf(monitor)}
         />
-        <CustomerLinks {...props} title="顧客の一覧" />
+        <CustomerLinks {...props} title={t("顧客の一覧")} />
       </div>
     </PageFrame>
   )
@@ -665,6 +671,7 @@ function CustomersPage(props: PageBodyProps) {
 
 /** 閲覧できる顧客の一覧。担当者だけに制限された顧客は、サーバーが件数と一覧に含めない */
 function CustomerLinks({ scope, revision, go, limit, title }: PageBodyProps & { limit?: number; title: string }) {
+  const t = useSystemAccountText()
   const scopeKey = scopeKeyOf(scope)
   const data = useBrowseData({
     query: revision,
@@ -674,20 +681,20 @@ function CustomerLinks({ scope, revision, go, limit, title }: PageBodyProps & { 
   })
   const current = data.isCurrent ? data.data : undefined
   const headingId = `acct-customers-${limit ? "recent" : "all"}`
-  if (data.status === "error") return <DataRegionError title="顧客を取得できませんでした" onRetry={data.reload} />
+  if (data.status === "error") return <LocalizedDataRegionError title={t("顧客を取得できませんでした")} onRetry={data.reload} />
   const shown = current ? (limit ? current.customers.slice(0, limit) : current.customers) : []
   return (
     <section aria-labelledby={headingId} aria-busy={!current || undefined} className="flex flex-col gap-3">
       <h2 id={headingId} className="text-heading">
-        {title}
+        <T>{title}</T>
       </h2>
-      {!limit && (
+      <T>{!limit && (
         <p className="text-ui text-muted-foreground" data-testid="acct-customer-count">
           {current ? `${current.customerCount} 件` : "読み込んでいます"}
         </p>
-      )}
-      {!current && limit && <p className="text-ui text-muted-foreground">読み込んでいます</p>}
-      {current && (
+      )}</T>
+      <T>{!current && limit && <p className="text-ui text-muted-foreground"><T>読み込んでいます</T></p>}</T>
+      <T>{current && (
         <ul className="flex flex-col text-ui" data-testid={limit ? "acct-recent-customers" : "acct-customers"}>
           {shown.map((c) => (
             <li key={c.id} className="border-b border-border last:border-b-0">
@@ -700,16 +707,16 @@ function CustomerLinks({ scope, revision, go, limit, title }: PageBodyProps & { 
                 }}
                 className="flex min-h-11 items-center rounded-xs underline-offset-4 outline-none hover:underline focus-visible:focus-ring"
               >
-                {c.company}
+                <T>{c.company}</T>
               </a>
             </li>
           ))}
         </ul>
-      )}
+      )}</T>
       {limit && current && current.customerCount > limit && (
         <div>
           <Button variant="link" className="px-0" onClick={() => go({ page: "customers" })}>
-            すべての顧客を見る（{current.customerCount} 件）
+            <T>すべての顧客を見る（</T>{current.customerCount} 件）
           </Button>
         </div>
       )}
@@ -718,13 +725,14 @@ function CustomerLinks({ scope, revision, go, limit, title }: PageBodyProps & { 
 }
 
 function SettingsPage({ userId, route, permissions, access, monitor, notificationsApi: connectedNotificationsApi, go }: PageBodyProps) {
+  const t = useSystemAccountText()
   const ws = route.ws
   // 設定の保存を接続の監視とつなぐ。接続を確認できない間（オフラインなど）は、即時保存と明示的な保存を送らない（SYS-3）
   const connectedSettingsApi = useConnectedApi(settingsApi, monitor, settingsMutations)
   const settingsScope = useMemo(() => ({ userId, workspaceId: ws, permissions }), [userId, ws, permissions])
   const [browserPermission, setBrowserPermission] = useState<BrowserPermission>("default")
   return (
-    <PageFrame title="設定" description={`${users[userId].name}さんの個人の設定と、${orgNameOf(ws)}の設定`}>
+    <PageFrame title={t("設定")} description={`${users[userId].name}さんの個人の設定と、${orgNameOf(ws)}の設定`}>
       <SettingsArea
         scope={settingsScope}
         api={connectedSettingsApi}
@@ -794,7 +802,7 @@ function AccountSidebar({
           className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-sm px-2 outline-none focus-visible:focus-ring group-data-[collapsible=icon]/sidebar:w-10 group-data-[collapsible=icon]/sidebar:flex-none group-data-[collapsible=icon]/sidebar:justify-center group-data-[collapsible=icon]/sidebar:px-0"
         >
           <ProductMark />
-          <span className="truncate text-ui font-semibold group-data-[collapsible=icon]/sidebar:sr-only">Flow 営業管理</span>
+          <span className="truncate text-ui font-semibold group-data-[collapsible=icon]/sidebar:sr-only"><T>Flow 営業管理</T></span>
         </a>
         {!isMobile && <SidebarTrigger />}
       </SidebarHeader>
@@ -809,11 +817,11 @@ function AccountSidebar({
               <SidebarMenuButton size="lg" render={<DropdownMenuTrigger />} className="group-data-[collapsible=icon]/sidebar:size-10" data-testid="acct-account-menu">
                 <div className="flex shrink-0">
                   <Avatar size="sm">
-                    <AvatarFallback className="bg-sidebar-accent text-sidebar-accent-foreground">{getInitials(user.name)}</AvatarFallback>
+                    <AvatarFallback className="bg-sidebar-accent text-sidebar-accent-foreground"><T>{getInitials(user.name)}</T></AvatarFallback>
                   </Avatar>
                 </div>
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate font-medium text-sidebar-foreground">{user.name}</span>
+                  <span className="truncate font-medium text-sidebar-foreground"><T>{user.name}</T></span>
                   <span className="truncate text-caption">{orgNameOf(ws)}</span>
                 </span>
                 <ChevronsUpDown aria-hidden="true" className="ml-auto size-4! group-data-[collapsible=icon]/sidebar:hidden" />
@@ -826,7 +834,7 @@ function AccountSidebar({
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
-                      <DropdownMenuLabel>ワークスペース</DropdownMenuLabel>
+                      <DropdownMenuLabel><T>ワークスペース</T></DropdownMenuLabel>
                       <DropdownMenuRadioGroup value={ws} onValueChange={(v) => v !== ws && onWorkspaceChange(v as WorkspaceId)}>
                         {list.map((w) => (
                           // 選んだら閉じる（Base UI の RadioItem は既定では閉じない。切り替えの後もメニューが開いたまま残らないように）
@@ -841,12 +849,12 @@ function AccountSidebar({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={onProfile}>
                   <UserRound />
-                  プロフィール
+                  <T>プロフィール</T>
                 </DropdownMenuItem>
                 {/* 通常のログアウトは確認せず、Destructive の色にしない。未保存の変更がある場合だけ確認する */}
                 <DropdownMenuItem onClick={onSignOut}>
                   <LogOut />
-                  ログアウト
+                  <T>ログアウト</T>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
