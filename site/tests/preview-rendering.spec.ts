@@ -23,11 +23,12 @@ test("managed frames render Registry and keep tokens, focus, reset, and state se
   const parentColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())
   await page.evaluate(() => {
     const [first] = (window as any).__frames
-    first.connection.request("configure", { locale: "en", theme: "dark", width: 390, tokens: { "--primary": "#123456", "--fd-radius-lg": "1.25rem" } })
+    first.connection.request("configure", { locale: "en", theme: "dark", width: 390, tokens: { "--primary": "#123456", "--fd-radius-lg": "1.25rem", "--fd-font-sans": 'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"' } })
   })
   await expect.poll(() => page.evaluate(() => (window as any).__frames[0].responses.length)).toBe(1)
   await expect(frame.locator("html")).toHaveClass(/dark/)
   expect(await frame.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"))).toBe("#123456")
+  expect(await frame.locator("html").evaluate((element) => element.style.getPropertyValue("--fd-font-sans"))).toContain("Apple Color Emoji")
   expect(await other.locator("html").evaluate((element) => element.style.getPropertyValue("--primary"))).toBe("")
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())).toBe(parentColor)
   await frame.locator('[data-slot="button"]').first().focus()

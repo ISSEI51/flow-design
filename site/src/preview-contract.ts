@@ -15,7 +15,7 @@ export const previewColorTokens = [
   "--background", "--foreground", "--card", "--card-foreground", "--popover", "--popover-foreground", "--primary", "--primary-foreground", "--secondary", "--secondary-foreground", "--muted", "--muted-foreground", "--accent", "--accent-foreground", "--border", "--border-strong", "--input", "--ring", "--destructive", "--destructive-foreground", "--success", "--success-foreground", "--warning", "--warning-foreground", "--info", "--info-foreground", "--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--sidebar", "--sidebar-foreground", "--sidebar-primary", "--sidebar-primary-foreground", "--sidebar-accent", "--sidebar-accent-foreground", "--sidebar-border", "--sidebar-ring",
 ] as const
 export const previewRadiusTokens = ["--fd-radius-xs", "--fd-radius-sm", "--fd-radius-md", "--fd-radius-lg", "--fd-radius-xl", "--fd-radius-2xl", "--radius"] as const
-export const previewFontChoices = ["ui-sans-serif, system-ui, sans-serif", "Arial, sans-serif", "Georgia, serif", "ui-monospace, monospace"] as const
+export const previewFontChoices = ["ui-sans-serif, system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"", "ui-sans-serif, system-ui, sans-serif", "Arial, sans-serif", "Georgia, serif", "ui-monospace, monospace"] as const
 export type PreviewTokenName = typeof previewColorTokens[number] | typeof previewRadiusTokens[number] | "--fd-font-sans"
 const colorKeys = new Set<string>(previewColorTokens)
 const radiusKeys = new Set<string>(previewRadiusTokens)
