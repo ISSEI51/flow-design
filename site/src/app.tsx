@@ -5,6 +5,7 @@ import { pageUrl, pages, routeFromPath, type Locale, type PageId } from "./conte
 import { applyTheme, preferredLocale, savedTheme, saveLocale, saveTheme, type ThemePreference } from "./preferences"
 
 const LazySearch = lazy(() => import("./search").then((module) => ({ default: module.SearchDialog })))
+const LazyThemeBuilder = lazy(() => import("./theme-builder").then((module) => ({ default: module.ThemeBuilder })))
 const github = "https://github.com/ISSEI51/flow-design"
 const labels = { ja: { philosophy: "思想", docs: "Docs", gallery: "Gallery", search: "検索", theme: "テーマ", menu: "メニュー", github: "GitHub" }, en: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "Search", theme: "Theme", menu: "Menu", github: "GitHub" } }
 
@@ -45,7 +46,10 @@ export function App() {
       </div>
     </div><nav id="mobile-nav" className="mobile-nav" hidden={!menuOpen} aria-label={locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation"}>{nav.map((id) => <a key={id} href={pageUrl(locale, id)} aria-current={page.id === id ? "page" : undefined}>{labels[locale][id]}</a>)}<a href={github}>GitHub</a></nav></header>
     <main id="main" className="main"><div className="hero"><p className="eyebrow">{copy.eyebrow}<span className="eyebrow-rule"/></p><h1>{copy.heading}</h1><p className="intro">{copy.body}</p><div className="hero-links">{copy.links.map((link) => <a key={link.label} href={link.target ? pageUrl(locale, link.target) : link.external}>{link.label}<span aria-hidden="true">↗</span></a>)}</div></div>
+      {page.id === "theme-builder" && <Suspense fallback={null}><LazyThemeBuilder locale={locale}/></Suspense>}
+      {page.id !== "theme-builder" && <>
       <section className="foundation" aria-label={locale === "ja" ? "デザインシステムの構造" : "Design system structure"}><p className="section-index">01 / 04</p><div><h2>{locale === "ja" ? "思想から画面へ。" : "From principles to screens."}</h2><p>{locale === "ja" ? "Foundation、Components、Patterns、Pages。4つの層が、一貫した実装を支えます。" : "Foundation, Components, Patterns, Pages. Four layers support consistent implementation."}</p><ol><li>Foundation</li><li>Components</li><li>Patterns</li><li>Pages</li></ol></div></section>
+      </>}
     </main><footer className="footer"><span>Flow Design</span><span>{locale === "ja" ? "目的からゴールまでをデザインする。" : "Design the journey, not just the interface."}</span></footer>
     {searchLoaded && <Suspense fallback={null}><LazySearch open={searchOpen} onOpenChange={changeSearchOpen} locale={locale}/></Suspense>}
   </>
