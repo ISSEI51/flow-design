@@ -1,6 +1,6 @@
 "use client"
 
-import { PageLocaleBoundary, usePageLocale, usePageText } from "../authentication/page-locale"
+import { PageLocaleBoundary, translatePageText, usePageLocale, usePageText } from "../authentication/page-locale"
 
 import * as React from "react"
 import { createColumnHelper, useTable } from "@tanstack/react-table"
@@ -83,10 +83,10 @@ import {
 export type MemberStatus = "active" | "deactivated" | "invited" | "expired"
 export type MemberSortKey = "name" | "role" | "status" | "joinedAt"
 
-/** 一覧の 1 行。参加済みのメンバーと、招待（招待中、期限切れ）を区別する */
+/** 一覧の 1 行。roleKind はロール一覧を取得できない場合の表示用分類で、省略時は名前を原文で示す。 */
 export type MemberItem<R extends string = string> =
-  | { kind: "member"; id: string; name: string; email: string; roleId: R; roleName: string; status: "active" | "deactivated"; joinedAt: number; isSelf: boolean; version: number }
-  | { kind: "invitation"; id: string; email: string; roleId: R; roleName: string; status: "invited" | "expired"; invitedAt: number; expiresAt: number; invitedByName: string; version: number }
+  | { kind: "member"; id: string; name: string; email: string; roleId: R; roleName: string; roleKind?: "system" | "custom"; status: "active" | "deactivated"; joinedAt: number; isSelf: boolean; version: number }
+  | { kind: "invitation"; id: string; email: string; roleId: R; roleName: string; roleKind?: "system" | "custom"; status: "invited" | "expired"; invitedAt: number; expiresAt: number; invitedByName: string; version: number }
 
 /** 一覧の取得の条件。検索語は、氏名とメールアドレスに一致しうる（製品は URL に入れない） */
 export type MemberQuery<R extends string = string> = {
@@ -98,8 +98,8 @@ export type MemberQuery<R extends string = string> = {
 }
 export type MemberPage<R extends string = string> = { rows: MemberItem<R>[]; total: number; pageIndex: number }
 
-/** 選べるロール（製品のデータ）。permissions は、ロールの変更の影響（増える操作、減る操作）の表示に使う */
-export type MemberRoleOption<P extends string = string, R extends string = string> = { id: R; name: string; description: string; isOwner: boolean; permissions: readonly P[] }
+/** 選べるロール（製品のデータ）。kind は表示用分類、permissions は変更の影響の表示に使う。 */
+export type MemberRoleOption<P extends string = string, R extends string = string> = { id: R; name: string; description: string; kind?: "system" | "custom"; isOwner: boolean; permissions: readonly P[] }
 
 /**
  * メンバーの変更の影響。isLastOwner：組織の最後の所有者か（ロールの変更、利用の停止、除外を止める）。
@@ -422,6 +422,16 @@ function MemberList<P extends string, F extends string, R extends string>({
   }
   const assignable = (role: MemberRoleOption<P, R>): RoleAssignability => canAssign?.(role) ?? { allowed: true }
   const rolesReady = roles.status === "ready"
+  // The role list can require a separate permission. A member row's classification
+  // remains usable when that list is loading, failed, or unavailable.
+  const roleOptions = React.useMemo(() => roles.items.map((role) => role.kind === "system"
+    ? { ...role, name: translatePageText(locale, role.name), description: translatePageText(locale, role.description) }
+    : role), [roles.items, locale])
+  const roleNameOf = React.useCallback((item: MemberItem) => {
+    const option = rolesReady ? roleOptions.find((role) => role.id === item.roleId) : undefined
+    const name = option?.name ?? item.roleName
+    return (option?.kind ?? item.roleKind) === "system" ? translatePageText(locale, name) : name
+  }, [rolesReady, roleOptions, locale])
 
   // ---------------------------------------------------------------- 一括の選択と操作（ロールの変更だけ）
   const bulkEnabled = canEdit && !!actions.bulkChangeRole && rolesReady
@@ -760,7 +770,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         helper.accessor("roleName", {
           id: "role",
           header: ({ column }) => <DataTableColumnHeader column={column} />,
-          cell: ({ row }) => roleOptions.find((role) => role.id === row.original.roleId)?.name ?? row.original.roleName,
+          cell: ({ row }) => roleNameOf(row.original),
           meta: { label: t("ロール"), cellClassName: "whitespace-nowrap" },
           size: 160,
           sortDescFirst: false,
@@ -800,7 +810,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           : []),
       ]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bulkEnabled, canEdit, dates, mobile, t]
+    [bulkEnabled, canEdit, dates, mobile, t, roleNameOf]
   )
 
   const table = useTable({
@@ -826,7 +836,6 @@ function MemberList<P extends string, F extends string, R extends string>({
     enableRowSelection: (row) => bulkEnabled && bulkSelectable(row.original),
   })
 
-  const roleOptions = roles.items
   const roleFilterValue = q.filters.roleIds.length === 0 ? "all" : q.filters.roleIds.length === 1 ? q.filters.roleIds[0] : "multiple"
   const statusFilterValue = q.filters.statuses.length === 0 ? "all" : q.filters.statuses.length === 1 ? q.filters.statuses[0] : "multiple"
   const clearAll = () => {
@@ -1040,7 +1049,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         formatDay={formatDay}
         handlers={handlers}
         rolesReady={rolesReady}
-        roleName={openRow ? roleOptions.find((role) => role.id === openRow.roleId)?.name ?? openRow.roleName : ""}
+        roleName={openRow ? roleNameOf(openRow) : ""}
         onOpenRole={onOpenRole ? (roleId) => openRole(roleId as R, openId) : undefined}
         idPrefix={idPrefix}
       />
@@ -1125,7 +1134,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
         // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じない。実行は blockedReason で止める）
         title={t(!confirm ? "" : concealed ? "最新の権限を確認しています" : confirmTitle(confirm))}
-        description={confirm && !concealed ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined, roleOptions.find((role) => role.id === confirm.item.roleId)?.name ?? confirm.item.roleName, locale, t) : undefined}
+        description={confirm && !concealed ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined, roleNameOf(confirm.item), locale, t) : undefined}
         confirmLabel={t(confirm ? confirmLabel[confirm.kind] : "")}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
         targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
