@@ -6,7 +6,7 @@ import "./docs.css"
 type RegistryRecord = {
   name: string
   document: string
-  status: string
+  auxiliary: boolean
   files: { path: string }[]
   registryDependencies: string[]
   npmDependencies: string[]
@@ -15,6 +15,7 @@ type RegistryRecord = {
 type PreviewProps = { id: string; locale: Locale; theme: ThemePreference; width?: number; onStatus?: (status: "loading" | "ready" | "error") => void }
 const previewModules = import.meta.glob("./managed-preview.tsx")
 const registryCatalogPresent = Object.keys(import.meta.glob("../../registry/metadata/catalog.json")).length > 0
+const releaseManifestPresent = Object.keys(import.meta.glob("../../registry/releases/manifest.json")).length > 0
 const sourceModules = import.meta.glob("../../docs/web/**/*.md", { query: "?raw", import: "default" })
 const groups = ["component", "pattern", "page"] as const
 const groupName = { component: "Components", pattern: "Patterns", page: "Pages" }
@@ -47,6 +48,21 @@ function SourceSections({ source, locale }: { source: string; locale: Locale }) 
   </section>
 }
 
+function ApiSources({ source, locale }: { source: string; locale: Locale }) {
+  const [files, setFiles] = useState<string[]>([])
+  useEffect(() => {
+    const load = sourceModules[`../../${source}`]
+    let active = true
+    if (load) load().then((value) => {
+      const paths = [...new Set([...String(value).matchAll(/registry\/(?:components|patterns|pages)\/[a-z0-9./-]+\.tsx?/g)].map((match) => match[0]))].slice(0, 6)
+      if (active) setFiles(paths)
+    }).catch(() => { if (active) setFiles([]) })
+    return () => { active = false }
+  }, [source])
+  if (!files.length) return null
+  return <div className="docs-api-sources"><h3>{locale === "ja" ? "実装ファイル" : "Implementation and exported types"}</h3><ul>{files.map((file) => <li key={file}><a href={`${repo}${file}`} target="_blank" rel="noreferrer"><code>{file}</code> ↗</a></li>)}</ul></div>
+}
+
 function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
   const [item, setItem] = useState<RegistryRecord | null>(null)
   const [copied, setCopied] = useState(false)
@@ -57,12 +73,12 @@ function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
       if (!response.ok) throw new Error("Catalog unavailable")
       return response.json() as Promise<{ items: RegistryRecord[] }>
     }).then((catalog) => {
-      if (active) setItem(catalog.items.find((candidate) => candidate.document === page.source) ?? null)
+      if (active) setItem(catalog.items.find((candidate) => candidate.auxiliary === false && candidate.document === page.source) ?? null)
     }).catch(() => { if (active) setItem(null) })
     return () => { active = false }
   }, [page.source])
   return <section className="docs-section" aria-labelledby="docs-installation"><h2 id="docs-installation">Installation</h2>
-    {item?.status === "verified" && item.install ? <><p>{locale === "ja" ? "このコマンドは Registry の CLI 導入検品済みカタログから取得しています。" : "This command comes from the Registry catalog after CLI installation validation."}</p><div className="docs-code"><pre><code>{item.install.command}</code></pre><button type="button" onClick={() => { navigator.clipboard.writeText(item.install!.command).then(() => setCopied(true)).catch(() => setCopied(false)) }}>{copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")}</button></div><p>{locale === "ja" ? "バージョン" : "Version"}: <code>{item.install.version}</code></p></> : <p>{locale === "ja" ? "このアイテムの CLI 導入コマンドは、Registry の検品が完了してから表示します。" : "The CLI installation command appears after Registry validation for this item."}</p>}
+    {item?.install ? <><p>{locale === "ja" ? "このコマンドは Registry の CLI 導入検品済みカタログから取得しています。" : "This command comes from the Registry catalog after CLI installation validation."}</p><div className="docs-code"><pre><code>{item.install.command}</code></pre><button type="button" onClick={() => { navigator.clipboard.writeText(item.install!.command).then(() => setCopied(true)).catch(() => setCopied(false)) }}>{copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")}</button></div><p>{locale === "ja" ? "バージョン" : "Version"}: <code>{item.install.version}</code></p></> : <p>{locale === "ja" ? "このアイテムの CLI 導入コマンドは、Registry の検品が完了してから表示します。" : "The CLI installation command appears after Registry validation for this item."}</p>}
     {item && <><p>{locale === "ja" ? "導入ファイル" : "Installed files"}: {item.files.map((file) => file.path).join(", ")}</p>{item.registryDependencies.length > 0 && <p>Registry dependencies: {item.registryDependencies.join(", ")}</p>}{item.npmDependencies.length > 0 && <p>npm dependencies: {item.npmDependencies.join(", ")}</p>}</>}
   </section>
 }
@@ -91,13 +107,13 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
     <nav className="docs-breadcrumb" aria-label={locale === "ja" ? "パンくずリスト" : "Breadcrumb"}><a href={pageUrl(locale, "docs")}>Docs</a><span aria-hidden="true">/</span><a href={`${pageUrl(locale, "docs")}#${page.docs?.layer}s`}>{groupName[page.docs!.layer]}</a><span aria-hidden="true">/</span><span>{page.docs?.group}</span><span aria-hidden="true">/</span><span aria-current="page">{copy.heading}</span></nav>
     <header className="docs-heading"><p className="section-index">{page.docs?.group}</p><h1>{copy.heading}</h1><p>{copy.body}</p></header>
     <div className="docs-body"><div>
-      <section className="docs-section" aria-labelledby="docs-overview"><h2 id="docs-overview">Overview</h2><p>{copy.body}</p><p>{locale === "ja" ? "採用する前に、下の設計仕様で利用条件と状態を確認してください。" : "Review the design specification and its conditions before using this item in a product."}</p></section>
+      <section className="docs-section" aria-labelledby="docs-overview"><h2 id="docs-overview">{locale === "ja" ? "利用判断" : "When to use"}</h2><p>{copy.usage}</p></section>
       <Preview page={page} locale={locale} theme={theme}/>
       <Installation page={page} locale={locale}/>
       <SourceSections source={page.source} locale={locale}/>
-      <section className="docs-section" aria-labelledby="docs-api"><h2 id="docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</h2><p>{page.docs?.layer === "page" ? (locale === "ja" ? "Page は型付きのデータ、コールバック、状態を受け取ります。認証、API、ルーターは製品側の責務です。" : "Pages receive typed data, callbacks, and state. Authentication, APIs, and routing belong to the product.") : (locale === "ja" ? "公開 props と型は Registry のソースで確認してください。" : "Use the Registry source as the authority for public props and types.")}</p><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "API と利用条件の資料 ↗" : "API and usage specification ↗"}</a></section>
+      <section className="docs-section" aria-labelledby="docs-api"><h2 id="docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</h2><p>{page.docs?.layer === "page" ? (locale === "ja" ? "Page は型付きのデータ、コールバック、状態を受け取ります。認証、API、ルーターは製品側の責務です。" : "Pages receive typed data, callbacks, and state. Authentication, APIs, and routing belong to the product.") : (locale === "ja" ? "公開 props と型は Registry のソースで確認してください。" : "Use the Registry source as the authority for public props and types.")}</p><ApiSources source={page.source} locale={locale}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "API と利用条件の資料 ↗" : "API and usage specification (Japanese) ↗"}</a></section>
       <section className="docs-section" aria-labelledby="docs-related"><h2 id="docs-related">Related</h2><ul className="docs-related">{related.map((candidate) => <li key={candidate.id}><a href={pageUrl(locale, candidate.id)}>{candidate[locale].heading} <span aria-hidden="true">↗</span></a></li>)}</ul></section>
-    </div><aside className="docs-aside"><p>{locale === "ja" ? "このページ" : "On this page"}</p><a href="#docs-overview">Overview</a>{page.docs?.previewId && <a href="#docs-preview">Preview</a>}<a href="#docs-installation">Installation</a><a href="#docs-specification">{locale === "ja" ? "設計仕様" : "Specification"}</a><a href="#docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</a><a href="#docs-related">Related</a></aside></div>
+    </div><aside className="docs-aside"><p>{locale === "ja" ? "このページ" : "On this page"}</p><a href="#docs-overview">{locale === "ja" ? "利用判断" : "When to use"}</a>{page.docs?.previewId && <a href="#docs-preview">Preview</a>}<a href="#docs-installation">Installation</a><a href="#docs-specification">{locale === "ja" ? "設計仕様" : "Specification"}</a><a href="#docs-api">{page.docs?.layer === "page" ? "Integration" : "API Reference"}</a><a href="#docs-related">Related</a></aside></div>
   </article>
 }
 
@@ -112,13 +128,41 @@ function IndexPage({ locale }: { locale: Locale }) {
   </div>
 }
 
+type LocalizedChanges = { ja: string[]; en: string[] }
+type Release = {
+  version: string; date: string; added: LocalizedChanges; improved: LocalizedChanges; fixed: LocalizedChanges
+  breaking: LocalizedChanges; migration: LocalizedChanges; security: LocalizedChanges; affectedItems: string[]
+}
+const releaseSections: { key: keyof Pick<Release, "added" | "improved" | "fixed" | "breaking" | "migration" | "security">; ja: string; en: string }[] = [
+  { key: "added", ja: "追加", en: "Added" }, { key: "improved", ja: "改善", en: "Improved" },
+  { key: "fixed", ja: "修正", en: "Fixed" }, { key: "breaking", ja: "互換性のない変更", en: "Breaking changes" },
+  { key: "migration", ja: "移行方法", en: "Migration" }, { key: "security", ja: "安全性の修正", en: "Security" },
+]
+function ChangelogContent({ locale }: { locale: Locale }) {
+  const [releases, setReleases] = useState<Release[] | null>(releaseManifestPresent ? null : [])
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    if (!releaseManifestPresent) return
+    let active = true
+    fetch(`${import.meta.env.BASE_URL}r/changelog.json`).then((response) => {
+      if (!response.ok) throw new Error("Changelog unavailable")
+      return response.json() as Promise<{ source: string; releases: Release[] }>
+    }).then((result) => { if (active) setReleases(result.releases) }).catch(() => { if (active) setError(true) })
+    return () => { active = false }
+  }, [])
+  if (error) return <p role="alert">{locale === "ja" ? "リリース履歴を読み込めませんでした。" : "Release history could not be loaded."}</p>
+  if (!releases) return <p role="status">{locale === "ja" ? "リリース履歴を読み込み中です。" : "Loading release history."}</p>
+  if (!releases.length) return <p>{locale === "ja" ? "Registry & Gallery の正式なリリースはありません。" : "There are no formal Registry & Gallery releases."}</p>
+  return <div className="docs-releases">{releases.map((release) => <section key={release.version} className="docs-release"><header><h3>{release.version}</h3><time dateTime={release.date}>{release.date}</time></header>{releaseSections.map(({ key, ja, en }) => release[key][locale].length > 0 && <div key={key}><h4>{locale === "ja" ? ja : en}</h4><ul>{release[key][locale].map((entry, index) => <li key={index}>{entry}</li>)}</ul></div>)}{release.affectedItems.length > 0 && <div><h4>{locale === "ja" ? "影響する Registry アイテム" : "Affected Registry items"}</h4><p>{release.affectedItems.join(", ")}</p></div>}<a href={`https://github.com/ISSEI51/flow-design/releases/tag/${encodeURIComponent(release.version)}`} target="_blank" rel="noreferrer">{locale === "ja" ? "GitHub Release を開く ↗" : "Open GitHub Release ↗"}</a></section>)}</div>
+}
+
 function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
   const copy = page[locale]
   return <article className="docs-general"><p className="section-index">DOCUMENTATION</p><h1>{copy.heading}</h1><p className="docs-lead">{copy.body}</p>
     {page.id === "docs-get-started" && <><h2>{locale === "ja" ? "最初の手順" : "First steps"}</h2><ol><li>{locale === "ja" ? "技術構成と Design Tokens を確認する。" : "Review the technology stack and Design Tokens."}</li><li>{locale === "ja" ? "使う Component、Pattern、Page を選ぶ。" : "Choose the Components, Patterns, or Pages you need."}</li><li>{locale === "ja" ? "対象の利用条件と公開 API を確認する。" : "Review each item's usage conditions and public API."}</li><li>{locale === "ja" ? "検品済みアイテムに表示される Registry の導入コマンドを使う。" : "Use a Registry install command only when it appears for a validated item."}</li></ol><h2>{locale === "ja" ? "既存プレビューを実行する" : "Run the existing preview"}</h2><pre><code>{"git clone https://github.com/ISSEI51/flow-design.git\ncd flow-design\nnpm ci\nnpm run typecheck\nnpm run preview:build\nnpm run preview:dev"}</code></pre></>}
     {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す ↗" : "Try Theme Builder ↗"}</a></p>}</>}
     {page.id === "docs-registry" && <><h2>Registry</h2><p>{locale === "ja" ? "導入コマンドは CLI で検品済みのアイテムだけに表示します。配布は正式公開前です。" : "Install commands appear only for items validated with the CLI. Distribution has not been formally published."}</p><a href={`${repo}docs/web/registry-gallery/foundation.md`} target="_blank" rel="noreferrer">{locale === "ja" ? "Registry 契約 ↗" : "Registry contract ↗"}</a></>}
-    {page.id === "changelog" && <><h2>{locale === "ja" ? "正式リリース" : "Formal releases"}</h2><p>{locale === "ja" ? "Registry & Gallery の正式なリリースはありません。" : "There are no formal Registry & Gallery releases."}</p><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
+    {page.id === "changelog" && <><h2>{locale === "ja" ? "正式リリース" : "Formal releases"}</h2><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
     <p className="docs-back"><a href={pageUrl(locale, "docs")}>{locale === "ja" ? "← Docs 一覧へ" : "← All docs"}</a></p>
   </article>
 }

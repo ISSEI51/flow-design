@@ -5,7 +5,7 @@ export type PageId = "home" | "philosophy" | "docs" | "gallery" | "theme-builder
 export type DocLayer = "component" | "pattern" | "page"
 export type Link = { label: string; target?: PageId; external?: string }
 export type Translation = {
-  title: string; description: string; eyebrow: string; heading: string; body: string; links: Link[]
+  title: string; description: string; eyebrow: string; heading: string; body: string; usage?: string; links: Link[]
 }
 export type SitePage = {
   id: PageId; path: string; source: string; published: boolean; ja: Translation; en: Translation

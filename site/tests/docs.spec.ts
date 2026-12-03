@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { mkdir, readFile, readdir } from "node:fs/promises"
+import { access, mkdir, readFile, readdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
 
@@ -7,7 +7,7 @@ const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
 const root = fileURLToPath(new URL("../../", import.meta.url))
 
 test("Docs inventory and preview keys match established source catalogs", async () => {
-  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { source: string; docs?: { layer: string; previewId: string } }[]
+  const pages = JSON.parse(await readFile(resolve(root, "site/content/pages.json"), "utf8")) as { source: string; docs?: { layer: string; previewId: string }; ja: { usage?: string }; en: { usage?: string } }[]
   const read = (path: string) => readFile(resolve(root, path), "utf8")
   const components = [...(await read("docs/web/components/README.md")).matchAll(/^\| [^|]+ \| \[([\w-]+)\.md\]/gm)].map((match) => `docs/web/components/${match[1]}.md`)
   const patternTable = (await read("docs/web/patterns/integration-review.md")).split("### Patterns（27 種類）", 2)[1].split("## 3.", 1)[0]
@@ -24,7 +24,15 @@ test("Docs inventory and preview keys match established source catalogs", async 
     const catalog = await readFile(resolve(catalogDir, group.name, "catalog.ts"), "utf8").catch(() => "")
     for (const match of catalog.matchAll(/\bid: "([^"]+)"/g)) previewIds.add(match[1])
   }
-  for (const page of pages.filter((candidate) => candidate.docs)) expect(previewIds.has(page.docs!.previewId), page.source).toBe(true)
+  for (const page of pages.filter((candidate) => candidate.docs)) {
+    expect(previewIds.has(page.docs!.previewId), page.source).toBe(true)
+    expect(page.ja.usage?.length, `${page.source}: Japanese usage`).toBeGreaterThan(25)
+    expect(page.en.usage?.length, `${page.source}: English usage`).toBeGreaterThan(25)
+    const source = await read(page.source)
+    const files = [...new Set([...source.matchAll(/registry\/(?:components|patterns|pages)\/[a-z0-9./-]+\.tsx?/g)].map((match) => match[0]))]
+    expect(files.length, `${page.source}: API source`).toBeGreaterThan(0)
+    for (const file of files) await access(resolve(root, file))
+  }
 })
 
 test("Docs index exposes every established item and localized routes", async ({ page, request }) => {
@@ -42,6 +50,7 @@ test("Docs index exposes every established item and localized routes", async ({ 
   await page.getByRole("link", { name: /Button/ }).click()
   await expect(page).toHaveURL(/\/en\/docs\/components\/button\/$/)
   await expect(page.getByRole("heading", { name: "Installation" })).toBeVisible()
+  await expect(page.getByRole("link", { name: /registry\/components\/ui\/button\.tsx/ })).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design/blob/main/registry/components/ui/button.tsx")
   await expect(page.getByText("The CLI installation command appears after Registry validation for this item.")).toBeVisible()
   await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
   await expect(page).toHaveURL(/\/ja\/docs\/components\/button\/$/)

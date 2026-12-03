@@ -157,7 +157,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "保存や送信など処理を実行するときに使う。ページ移動にはリンクを使い、ラベルには実行後の結果を示す。"
     },
     "en": {
       "title": "Button | Flow Design Docs",
@@ -170,7 +171,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for actions such as save or submit. Use a link for navigation and label the button with the expected result."
     }
   },
   {
@@ -195,7 +197,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "入力、ラベル、説明、エラーを一つの意味のある単位として関連付ける。"
     },
     "en": {
       "title": "Field | Flow Design Docs",
@@ -208,7 +211,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Associate an input with its label, help text, and validation error as one field."
     }
   },
   {
@@ -233,7 +237,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "操作の対象と目的を簡潔に示し、対応する入力とプログラム上で関連付ける。"
     },
     "en": {
       "title": "Label | Flow Design Docs",
@@ -246,7 +251,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Name the purpose of a control and associate the label with the input programmatically."
     }
   },
   {
@@ -271,7 +277,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "短い文字列や数値を入力するときに使う。プレースホルダーをラベルの代わりにしない。"
     },
     "en": {
       "title": "Input | Flow Design Docs",
@@ -284,7 +291,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for short text or numeric entry. Keep a visible label instead of relying on placeholder text."
     }
   },
   {
@@ -309,7 +317,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "複数行の文章を入力するときに使い、長さとエラーの条件を示す。"
     },
     "en": {
       "title": "Textarea | Flow Design Docs",
@@ -322,7 +331,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for longer text. Explain length requirements and validation errors."
     }
   },
   {
@@ -347,7 +357,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "少数の既知の候補から一つ選ぶ。大量の候補を探す場合は Combobox を検討する。"
     },
     "en": {
       "title": "Select | Flow Design Docs",
@@ -360,7 +371,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for one option from a short, known set. Consider Combobox when people need to search many options."
     }
   },
   {
@@ -385,7 +397,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "独立した複数の選択肢からゼロ個以上を選ぶ。排他的な選択には Radio Group を使う。"
     },
     "en": {
       "title": "Checkbox | Flow Design Docs",
@@ -398,7 +411,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use when zero or more independent choices are allowed. Use Radio Group for mutually exclusive options."
     }
   },
   {
@@ -423,7 +437,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "関連する候補から一つだけ選ばせる。選択肢のラベルとグループの名前を明確にする。"
     },
     "en": {
       "title": "Radio Group | Flow Design Docs",
@@ -436,7 +451,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use when exactly one related option may be chosen. Give both the group and each option clear names."
     }
   },
   {
@@ -461,7 +477,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "変更がすぐ反映される二値の設定に使う。保存が必要な選択には Checkbox 等を検討する。"
     },
     "en": {
       "title": "Switch | Flow Design Docs",
@@ -474,7 +491,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for a binary setting applied immediately. Consider Checkbox when a separate save action is required."
     }
   },
   {
@@ -499,7 +517,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "状態や分類を対象の近くに短く示す。色だけに意味を持たせず、文字でも状態を伝える。"
     },
     "en": {
       "title": "Badge | Flow Design Docs",
@@ -512,7 +531,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Place a short status or category beside its subject. Communicate meaning with text as well as color."
     }
   },
   {
@@ -537,7 +557,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "人や組織を識別する補助として使い、画像がない場合にも名前の文字で区別できるようにする。"
     },
     "en": {
       "title": "Avatar | Flow Design Docs",
@@ -550,7 +571,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use as an aid to identifying a person or organization. Keep a readable name fallback when the image is unavailable."
     }
   },
   {
@@ -575,7 +597,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "すでに名前がある操作に短い補足を加える。重要な説明をホバーだけに依存させない。"
     },
     "en": {
       "title": "Tooltip | Flow Design Docs",
@@ -588,7 +611,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Add short help to an already named control. Do not make essential guidance available only on hover."
     }
   },
   {
@@ -613,7 +637,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "作業を続ける間も見える必要がある状態や警告に使う。操作の完了だけを短く知らせる場合は Toast を使う。"
     },
     "en": {
       "title": "Alert | Flow Design Docs",
@@ -626,7 +651,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use a persistent alert for a condition that must remain visible during work. Use Toast for brief action results."
     }
   },
   {
@@ -651,7 +677,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "操作の結果を短く知らせ、作業を妨げない。利用者が後から参照すべき失敗は画面にも残す。"
     },
     "en": {
       "title": "Toast | Flow Design Docs",
@@ -664,7 +691,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Report a short action result without blocking work. Keep failures that need later attention visible on the page."
     }
   },
   {
@@ -689,7 +717,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "読み込み中の内容の形を保ち、画面の移動を減らす。失敗や空の状態を Skeleton のままにしない。"
     },
     "en": {
       "title": "Skeleton | Flow Design Docs",
@@ -702,7 +731,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Reserve content shape while loading to reduce layout movement. Replace it with an error or empty state when appropriate."
     }
   },
   {
@@ -727,7 +757,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "進捗を測れる処理に使い、進んだ量の意味を示す。測れない待機には Skeleton 等を使う。"
     },
     "en": {
       "title": "Progress | Flow Design Docs",
@@ -740,7 +771,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use only when progress can be measured and explain what the value represents. Use another loading state when it cannot."
     }
   },
   {
@@ -765,7 +797,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "今の画面を保ったまま一つの作業に集中させる。複数画面にまたがる長い処理は専用ページを検討する。"
     },
     "en": {
       "title": "Dialog | Flow Design Docs",
@@ -778,7 +811,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for one focused task while retaining page context. Consider a dedicated page for a long, multi-stage task."
     }
   },
   {
@@ -803,7 +837,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "削除など影響の大きい処理の直前に、対象と結果を確認するときに使う。単なる説明には使わない。"
     },
     "en": {
       "title": "Alert Dialog | Flow Design Docs",
@@ -816,7 +851,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use before a consequential action to confirm its target and outcome. Do not use it for ordinary information."
     }
   },
   {
@@ -841,7 +877,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "トリガーの近くに小さな補足操作を置く。長いフォームや重要な確認は別の面を選ぶ。"
     },
     "en": {
       "title": "Popover | Flow Design Docs",
@@ -854,7 +891,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for small contextual controls near a trigger. Choose another surface for a long form or important confirmation."
     }
   },
   {
@@ -879,7 +917,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "頻度の低い補助操作をまとめる。主要な操作をメニューの中に隠さない。"
     },
     "en": {
       "title": "Dropdown Menu | Flow Design Docs",
@@ -892,7 +931,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Group secondary actions. Keep the primary action visible outside the menu."
     }
   },
   {
@@ -917,7 +957,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "現在の画面を見ながら詳細を確認または編集する。モーダルか非モーダルかを作業に合わせて選ぶ。"
     },
     "en": {
       "title": "Sheet | Flow Design Docs",
@@ -930,7 +971,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to review or edit detail alongside the current page. Choose modal behavior based on the task."
     }
   },
   {
@@ -955,7 +997,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "モバイルで補助的な操作や条件を一時的に開く。閉じ方とフォーカスの復帰を確かめる。"
     },
     "en": {
       "title": "Drawer | Flow Design Docs",
@@ -968,7 +1011,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for temporary supporting controls on mobile. Verify dismissal and focus return."
     }
   },
   {
@@ -993,7 +1037,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "継続して使うアプリの主要な移動先を示す。現在位置を文字と状態で明確にする。"
     },
     "en": {
       "title": "Sidebar | Flow Design Docs",
@@ -1006,7 +1051,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for persistent application destinations. Make the current location clear through text and state."
     }
   },
   {
@@ -1031,7 +1077,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "同じ作業の対等な表示を切り替える。独立したページの移動と混同しない。"
     },
     "en": {
       "title": "Tabs | Flow Design Docs",
@@ -1044,7 +1091,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Switch between peer views within one task. Do not substitute tabs for navigation between separate pages."
     }
   },
   {
@@ -1069,7 +1117,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "階層の深い画面で現在位置と親への経路を示す。現在位置はリンクとして重複させない。"
     },
     "en": {
       "title": "Breadcrumb | Flow Design Docs",
@@ -1082,7 +1131,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use in a deep hierarchy to show location and parent destinations. Do not repeat the current page as an active link."
     }
   },
   {
@@ -1107,7 +1157,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "内容のまとまりが判断を助ける場合だけ境界を付ける。装飾のためにすべてをカードで囲まない。"
     },
     "en": {
       "title": "Card | Flow Design Docs",
@@ -1120,7 +1171,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Group content in a card only when its boundary helps scanning or a decision. Avoid decorative card repetition."
     }
   },
   {
@@ -1145,7 +1197,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "補足情報を段階的に開くと理解しやすい場合に使う。判断に必須の情報を閉じた領域に隠さない。"
     },
     "en": {
       "title": "Accordion | Flow Design Docs",
@@ -1158,7 +1211,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use progressive disclosure for supporting information. Keep information required for a decision visible."
     }
   },
   {
@@ -1183,7 +1237,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "余白だけでは区切りがわかりにくいグループを分ける。線を増やしすぎない。"
     },
     "en": {
       "title": "Separator | Flow Design Docs",
@@ -1196,7 +1251,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Separate groups when spacing alone is insufficient. Avoid adding lines without structural meaning."
     }
   },
   {
@@ -1221,7 +1277,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "候補が多く、検索して一つを選ぶときに使う。候補が少なく固定なら Select を検討する。"
     },
     "en": {
       "title": "Combobox | Flow Design Docs",
@@ -1234,7 +1291,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for one choice from a large searchable set. Consider Select for a short, fixed set."
     }
   },
   {
@@ -1259,7 +1317,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "多くの候補から複数選ぶときに使う。選択済みの値と解除方法を明確にする。"
     },
     "en": {
       "title": "Multi Select | Flow Design Docs",
@@ -1272,7 +1331,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use when several values must be chosen from a large set. Make selected values and removal clear."
     }
   },
   {
@@ -1297,7 +1357,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "コマンドや移動先をすばやく探して実行する。検索語、候補、キー操作の関係を明確にする。"
     },
     "en": {
       "title": "Command | Flow Design Docs",
@@ -1310,7 +1371,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for fast discovery and execution of commands or destinations. Keep results and keyboard actions predictable."
     }
   },
   {
@@ -1335,7 +1397,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "日付を視覚的に選ぶ必要があるときに使う。キーボード操作と日付の読み上げを維持する。"
     },
     "en": {
       "title": "Calendar | Flow Design Docs",
@@ -1348,7 +1411,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use when selecting a date visually helps. Preserve keyboard navigation and spoken date labels."
     }
   },
   {
@@ -1373,7 +1437,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "入力欄とカレンダーの両方で日付を選ばせる。入力値、表示日、検証結果を一致させる。"
     },
     "en": {
       "title": "Date Picker | Flow Design Docs",
@@ -1386,7 +1451,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use when a field and calendar should both support date entry. Keep the typed value, displayed date, and validation aligned."
     }
   },
   {
@@ -1411,7 +1477,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "ファイルを受け取り、形式やサイズの検証、進捗、失敗を示す。選択しただけで完了扱いにしない。"
     },
     "en": {
       "title": "File Upload | Flow Design Docs",
@@ -1424,7 +1491,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for file selection and show type or size validation, progress, and failure. Selection alone is not completion."
     }
   },
   {
@@ -1449,7 +1517,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "データがない理由と次の操作を示す。検索結果がゼロの場合と初期の空状態を区別する。"
     },
     "en": {
       "title": "Empty | Flow Design Docs",
@@ -1462,7 +1531,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Explain why content is absent and what to do next. Distinguish no search results from an initially empty collection."
     }
   },
   {
@@ -1487,7 +1557,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "静的な行と列を直接比較する。絞り込みや一括操作が必要なら Data Table を使う。"
     },
     "en": {
       "title": "Table | Flow Design Docs",
@@ -1500,7 +1571,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for direct comparison of static rows and columns. Use Data Table when filtering or bulk actions are needed."
     }
   },
   {
@@ -1525,7 +1597,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "複数の列を見比べ、絞り込みや行の操作が必要な一覧に使う。小さな単純一覧には Table を検討する。"
     },
     "en": {
       "title": "Data Table | Flow Design Docs",
@@ -1538,7 +1611,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for records that need comparison, filtering, or row actions. Consider Table for a small static list."
     }
   },
   {
@@ -1563,7 +1637,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "結果の総数とページの境界がわかるときに使う。条件変更時のページ位置を明示的に扱う。"
     },
     "en": {
       "title": "Pagination | Flow Design Docs",
@@ -1576,7 +1651,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use when result count and page boundaries are known. Handle the current page explicitly when filters change."
     }
   },
   {
@@ -1601,7 +1677,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "推移や比較を図で見る必要があるときに使い、単位、軸、期間、値の意味を明示する。"
     },
     "en": {
       "title": "Chart | Flow Design Docs",
@@ -1614,7 +1691,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for trends or comparisons. State the unit, scale, period, and meaning of each value."
     }
   },
   {
@@ -1639,7 +1717,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "共通の移動、メイン内容、スクロールを接続する。画面固有の業務処理は Shell に入れない。"
     },
     "en": {
       "title": "App Shell | Flow Design Docs",
@@ -1652,7 +1731,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Connect shared navigation, main content, and scroll behavior. Keep page-specific business logic outside the shell."
     }
   },
   {
@@ -1677,7 +1757,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "移動先と現在地を一貫して示す。権限で使えない移動先と、単なる非表示を区別する。"
     },
     "en": {
       "title": "Navigation | Flow Design Docs",
@@ -1690,7 +1771,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Show destinations and current location consistently. Distinguish unavailable destinations from hidden ones."
     }
   },
   {
@@ -1715,7 +1797,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "画面の目的と主要操作を最初に示す。操作の優先順位を見た目だけに任せない。"
     },
     "en": {
       "title": "Page Header | Flow Design Docs",
@@ -1728,7 +1811,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "State the page purpose and primary action first. Make action priority clear in labels as well as appearance."
     }
   },
   {
@@ -1753,7 +1837,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "情報量と読み方に合わせて内容の幅、余白、段組みを決める。"
     },
     "en": {
       "title": "Page Layout | Flow Design Docs",
@@ -1766,7 +1851,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Choose content width, spacing, and columns to match the amount of information and how it is read."
     }
   },
   {
@@ -1791,7 +1877,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "一つの目的に属する情報をまとめ、見出しと余白で階層を示す。"
     },
     "en": {
       "title": "Section Layout | Flow Design Docs",
@@ -1804,7 +1891,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Group information by task and show hierarchy through headings and spacing."
     }
   },
   {
@@ -1829,7 +1917,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "検索対象と適用中の条件を常にわかるようにする。隠れた条件だけを Chip で重ねずに示す。"
     },
     "en": {
       "title": "Search & Filter | Flow Design Docs",
@@ -1842,7 +1931,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Keep search scope and active filters visible. Show chips only for conditions hidden in the controls."
     }
   },
   {
@@ -1867,7 +1957,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "一覧から一件を確かめて戻るまで、検索条件と位置を保つ。"
     },
     "en": {
       "title": "List & Detail | Flow Design Docs",
@@ -1880,7 +1971,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Preserve the query and position while moving from a list to one record and back."
     }
   },
   {
@@ -1905,7 +1997,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "選択した範囲と操作対象の件数を実行前に示す。結果不明の操作を再送信しない。"
     },
     "en": {
       "title": "Bulk Actions | Flow Design Docs",
@@ -1918,7 +2011,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Show the exact selected scope and count before acting. Do not resend an operation whose result is unknown."
     }
   },
   {
@@ -1943,7 +2037,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "同じデータを異なる見方で確認するときに使い、条件と対象を維持する。"
     },
     "en": {
       "title": "View Switching | Flow Design Docs",
@@ -1956,7 +2051,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for alternate views of the same data while retaining the current scope and conditions."
     }
   },
   {
@@ -1981,7 +2077,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "初回読み込み、再取得、空、失敗、権限不足を別の状態として扱う。"
     },
     "en": {
       "title": "Data States | Flow Design Docs",
@@ -1994,7 +2091,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Treat initial loading, refresh, empty results, failure, and denied access as distinct states."
     }
   },
   {
@@ -2019,7 +2117,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "入力を意味のある単位に分け、ラベルとエラーを入力の近くに置く。"
     },
     "en": {
       "title": "Form Layout | Flow Design Docs",
@@ -2032,7 +2131,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Group fields by meaning and place labels and errors beside the affected input."
     }
   },
   {
@@ -2057,7 +2157,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "新規作成と編集で保存の結果、競合、失敗を明確に扱う。"
     },
     "en": {
       "title": "Create & Edit | Flow Design Docs",
@@ -2070,7 +2171,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Handle creation and editing with explicit save results, conflicts, and failures."
     }
   },
   {
@@ -2095,7 +2197,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "移動やスコープ変更の前に未保存の作業を確認する。認可失効時の扱いは別に定義する。"
     },
     "en": {
       "title": "Unsaved Changes | Flow Design Docs",
@@ -2108,7 +2211,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Confirm unsaved work before navigation or scope changes. Define a separate path for authorization loss."
     }
   },
   {
@@ -2133,7 +2237,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "取り消しにくい操作の対象と結果を実行前に示す。確認の重複を避ける。"
     },
     "en": {
       "title": "Confirmation | Flow Design Docs",
@@ -2146,7 +2251,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "State the target and consequence before a hard-to-reverse action. Avoid repeated confirmation."
     }
   },
   {
@@ -2171,7 +2277,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "長い作業を確認可能な段階に分け、戻る操作と途中の状態を保つ。"
     },
     "en": {
       "title": "Multi-step Workflow | Flow Design Docs",
@@ -2184,7 +2291,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Split a long task into reviewable steps and preserve state when moving backward."
     }
   },
   {
@@ -2209,7 +2317,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "取り込みの列対応、検証、結果と、書き出しの対象を明確にする。"
     },
     "en": {
       "title": "Import & Export | Flow Design Docs",
@@ -2222,7 +2331,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Make import mapping, validation, and results explicit, and state the exact export scope."
     }
   },
   {
@@ -2247,7 +2357,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "指標の単位、期間、比較対象を示し、判断に不要な指標を増やさない。"
     },
     "en": {
       "title": "Metric Overview | Flow Design Docs",
@@ -2260,7 +2371,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Show each measure's unit, period, and comparison; avoid metrics that do not support a decision."
     }
   },
   {
@@ -2285,7 +2397,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "利用者が考える順に指標と分析を並べ、重要な差分を先に見せる。"
     },
     "en": {
       "title": "Dashboard Layout | Flow Design Docs",
@@ -2298,7 +2411,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Arrange measures in the order of the user's decision process and show important differences first."
     }
   },
   {
@@ -2323,7 +2437,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "期間、粒度、集計の軸が結果にどう反映されたか見えるようにする。"
     },
     "en": {
       "title": "Analysis Filters | Flow Design Docs",
@@ -2336,7 +2451,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Make the selected period, granularity, and dimension visible in the resulting analysis."
     }
   },
   {
@@ -2361,7 +2477,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "同じ条件の期間を比較し、比較できない値は理由を示す。"
     },
     "en": {
       "title": "Period Comparison | Flow Design Docs",
@@ -2374,7 +2491,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Compare periods under aligned conditions and explain unavailable values."
     }
   },
   {
@@ -2399,7 +2517,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "概要から根拠の明細へ移るとき、元の問いと条件を保つ。"
     },
     "en": {
       "title": "Drill-down | Flow Design Docs",
@@ -2412,7 +2531,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Preserve the original question and conditions while moving from a summary to supporting detail."
     }
   },
   {
@@ -2437,7 +2557,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "ログイン、確認、復旧をつなぎ、失敗を具体的かつ安全に伝える。"
     },
     "en": {
       "title": "Authentication | Flow Design Docs",
@@ -2450,7 +2571,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Connect sign in, verification, and recovery with specific but safe feedback."
     }
   },
   {
@@ -2475,7 +2597,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "設定の適用範囲と保存単位を明示し、未保存と保存結果不明を区別する。"
     },
     "en": {
       "title": "Settings | Flow Design Docs",
@@ -2488,7 +2611,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "State the scope and save unit of a setting, and distinguish unsaved work from an unknown save result."
     }
   },
   {
@@ -2513,7 +2637,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "最初の価値に至る作業だけを順に示し、進捗を継続できるようにする。"
     },
     "en": {
       "title": "Onboarding | Flow Design Docs",
@@ -2526,7 +2651,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Guide only the steps needed for a first useful outcome and let users resume progress."
     }
   },
   {
@@ -2551,7 +2677,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "権限の確認中と拒否を区別し、保護情報を再確認中に見せない。"
     },
     "en": {
       "title": "Permission States | Flow Design Docs",
@@ -2564,7 +2691,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Separate access checking from denial and do not show protected content while authorization is unresolved."
     }
   },
   {
@@ -2589,7 +2717,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "接続、サービス、長時間処理の状態を、できる操作と合わせて示す。"
     },
     "en": {
       "title": "System States | Flow Design Docs",
@@ -2602,7 +2731,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Show connectivity, service, and long-running job states together with available actions."
     }
   },
   {
@@ -2627,7 +2757,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "利用者に関係する出来事と未読・対応の状態を示し、重要な結果を一時表示だけにしない。"
     },
     "en": {
       "title": "Notifications | Flow Design Docs",
@@ -2640,7 +2771,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Show relevant events and read or action state; do not rely on a transient message for important results."
     }
   },
   {
@@ -2665,7 +2797,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "経営の判断で推移と要因を見比べる画面。指標の期間、単位、権限を製品のデータに接続する。"
     },
     "en": {
       "title": "Strategic Dashboard | Flow Design Docs",
@@ -2678,7 +2811,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for strategic decisions about trends and causes. Connect periods, units, and permissions to product data."
     }
   },
   {
@@ -2703,7 +2837,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "今日の処理と例外を確認する画面。数値から対象の一覧や処理へ移れるようにする。"
     },
     "en": {
       "title": "Operational Dashboard | Flow Design Docs",
@@ -2716,7 +2851,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for current work and exceptions. Connect measures to the records and actions behind them."
     }
   },
   {
@@ -2741,7 +2877,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "件数の多い顧客を検索、比較、一括操作する画面。条件、選択範囲、権限を製品の API と同期する。"
     },
     "en": {
       "title": "Data List | Flow Design Docs",
@@ -2754,7 +2891,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for searching, comparing, and acting on many records. Synchronize filters, selection scope, and permissions with product APIs."
     }
   },
   {
@@ -2779,7 +2917,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "一件の情報と関連する操作を確認する画面。閲覧できない項目をゼロなどの値で代用しない。"
     },
     "en": {
       "title": "Record Detail | Flow Design Docs",
@@ -2792,7 +2931,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to review one record and its related actions. Do not replace inaccessible values with zero or another fabricated value."
     }
   },
   {
@@ -2817,7 +2957,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "新規登録の入力と結果を扱う画面。二重送信と結果不明を製品の API で区別する。"
     },
     "en": {
       "title": "Record Create | Flow Design Docs",
@@ -2830,7 +2971,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for creating a record. Distinguish duplicate submission and an unknown result in the product API."
     }
   },
   {
@@ -2855,7 +2997,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "保存済みの値から変更する画面。競合、未保存、保存結果不明を製品の状態に接続する。"
     },
     "en": {
       "title": "Record Edit | Flow Design Docs",
@@ -2868,7 +3011,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to change a saved record. Connect conflicts, unsaved work, and unknown save results to product state."
     }
   },
   {
@@ -2893,7 +3037,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "指標を期間と切り口で探索する入口。取得したデータの範囲と条件を常に示す。"
     },
     "en": {
       "title": "Analysis Overview | Flow Design Docs",
@@ -2906,7 +3051,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use as a starting point for measures by period and dimension. Keep data scope and active conditions visible."
     }
   },
   {
@@ -2931,7 +3077,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "期間や対象の差を比較する画面。比較条件をそろえ、比較できない理由を示す。"
     },
     "en": {
       "title": "Comparison Report | Flow Design Docs",
@@ -2944,7 +3091,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for comparing periods or subjects. Align conditions and explain why a comparison is unavailable."
     }
   },
   {
@@ -2969,7 +3117,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "集計から根拠の明細を確認する画面。元の集計条件と戻り先を保つ。"
     },
     "en": {
       "title": "Drill-down Detail | Flow Design Docs",
@@ -2982,7 +3131,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to inspect records behind an aggregate. Preserve the original conditions and return destination."
     }
   },
   {
@@ -3007,7 +3157,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "長い登録を段階ごとに確認する画面。途中の入力、検証、結果不明を製品が管理する。"
     },
     "en": {
       "title": "Multi-step Registration | Flow Design Docs",
@@ -3020,7 +3171,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for a long registration process. The product manages draft values, validation, and unknown results across steps."
     }
   },
   {
@@ -3045,7 +3197,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "ファイルの列対応と行の検証を確認して取り込む画面。適用前後の件数と失敗を明示する。"
     },
     "en": {
       "title": "Import | Flow Design Docs",
@@ -3058,7 +3211,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to map and validate file rows before import. Show counts and failures before and after applying changes."
     }
   },
   {
@@ -3083,7 +3237,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "個人に属する設定を変更する画面。組織設定との範囲を混同しない。"
     },
     "en": {
       "title": "Profile Settings | Flow Design Docs",
@@ -3096,7 +3251,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for settings owned by the current person. Keep them distinct from organization settings."
     }
   },
   {
@@ -3121,7 +3277,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "組織全体の設定を変更する画面。権限と保存の影響範囲を明示する。"
     },
     "en": {
       "title": "Organization Settings | Flow Design Docs",
@@ -3134,7 +3291,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for organization-wide settings. State required permissions and the scope of each save."
     }
   },
   {
@@ -3159,7 +3317,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "通知の種類と配信方法を設定する画面。保存の単位と反映結果を示す。"
     },
     "en": {
       "title": "Notification Settings | Flow Design Docs",
@@ -3172,7 +3331,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to configure notification events and channels. Show save units and the resulting state."
     }
   },
   {
@@ -3197,7 +3357,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "本人確認の入口。失敗の理由を安全な範囲で伝え、復旧経路を示す。"
     },
     "en": {
       "title": "Sign In | Flow Design Docs",
@@ -3210,7 +3371,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use as the authentication entry point. Give safe failure feedback and a clear recovery path."
     }
   },
   {
@@ -3235,7 +3397,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "アカウントを作る画面。入力条件、確認、次の作業を明確にする。"
     },
     "en": {
       "title": "Sign Up | Flow Design Docs",
@@ -3248,7 +3411,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to create an account. Explain input requirements, verification, and the next step."
     }
   },
   {
@@ -3273,7 +3437,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "アクセスを回復する画面。アカウントの存在を推測できる返答を避ける。"
     },
     "en": {
       "title": "Account Recovery | Flow Design Docs",
@@ -3286,7 +3451,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to recover access without revealing whether a particular account exists."
     }
   },
   {
@@ -3311,7 +3477,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "新しい利用者が最初の作業を完了する画面。必須の設定と後で行える設定を分ける。"
     },
     "en": {
       "title": "Initial Setup | Flow Design Docs",
@@ -3324,7 +3491,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use for the first required workspace setup. Separate required steps from settings that can wait."
     }
   },
   {
@@ -3349,7 +3517,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "組織内の利用者を招待、確認、管理する画面。権限と対象組織を製品が検証する。"
     },
     "en": {
       "title": "Member Management | Flow Design Docs",
@@ -3362,7 +3531,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to invite and manage members. The product validates authorization and organization scope."
     }
   },
   {
@@ -3387,7 +3557,8 @@
           "label": "Docs 一覧",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "ロールの権限を確認して管理する画面。変更が誰に影響するかを示す。"
     },
     "en": {
       "title": "Role Management | Flow Design Docs",
@@ -3400,7 +3571,8 @@
           "label": "All docs",
           "target": "docs"
         }
-      ]
+      ],
+      "usage": "Use to review and manage role permissions. State whose access a change will affect."
     }
   },
   {
@@ -3506,10 +3678,10 @@
     "source": "docs/web/registry-gallery/changelog.md",
     "ja": {
       "title": "Changelog | Flow Design",
-      "description": "Registry & Gallery の正式なリリース履歴。現在は公開前です。",
+      "description": "Registry & Gallery の正式なリリース履歴。",
       "eyebrow": "DOCUMENTATION",
       "heading": "Changelog",
-      "body": "Registry & Gallery の正式なリリース履歴。現在は公開前です。",
+      "body": "Registry の検証済みリリースマニフェストから正式な履歴を表示します。",
       "links": [
         {
           "label": "Docs 一覧",
@@ -3519,10 +3691,10 @@
     },
     "en": {
       "title": "Changelog | Flow Design",
-      "description": "Formal Registry & Gallery releases. There are no public releases yet.",
+      "description": "Formal Registry & Gallery release history.",
       "eyebrow": "DOCUMENTATION",
       "heading": "Changelog",
-      "body": "Formal Registry & Gallery releases. There are no public releases yet.",
+      "body": "Formal releases are displayed from the verified Registry release manifest.",
       "links": [
         {
           "label": "All docs",
