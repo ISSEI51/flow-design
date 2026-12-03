@@ -15,7 +15,7 @@ export default defineConfig({
     {
       command: "npx vite --config site/vite.config.ts --host 127.0.0.1 --port 5200 --strictPort",
       cwd: repository,
-      url: "http://127.0.0.1:5200/flow-design/tests/preview-harness.html",
+      url: "http://127.0.0.1:5200/flow-design/preview-frame/",
       reuseExistingServer: false,
     },
     {
