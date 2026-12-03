@@ -19,8 +19,8 @@ async function bundle(entry, plugin) {
 }
 const legacyItems = await previewLegacyInventory()
 const legacyImports = legacyItems.map((item, index) => `import { ${item.imported} as Preview${index} } from ${JSON.stringify(item.path)};`).join("\n")
-const legacyMap = legacyItems.map((item, index) => `${JSON.stringify(item.id)}: Preview${index}`).join(",")
-const legacyCode = `${legacyImports}\nimport { mountPreview } from ${JSON.stringify(bootstrap)}; const id = new URLSearchParams(location.hash.slice(1)).get("id"); const Page = ({${legacyMap}})[id]; if (!Page) throw new Error("Unknown preview item"); mountPreview(Page);`
+const legacyMap = legacyItems.map((item, index) => `[${JSON.stringify(item.id)}, Preview${index}]`).join(",")
+const legacyCode = `${legacyImports}\nimport { mountPreview } from ${JSON.stringify(bootstrap)}; const id = new URLSearchParams(location.hash.slice(1)).get("id"); const Page = new Map([${legacyMap}]).get(id); if (!Page) throw new Error("Unknown preview item"); mountPreview(Page);`
 const virtualEntry = (code) => ({
   name: "flow-design-preview-item-entry",
   resolveId(id) { if (id.endsWith("virtual:preview-item")) return "\0preview-item" },

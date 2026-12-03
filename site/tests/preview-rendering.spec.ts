@@ -16,6 +16,28 @@ test("hidden Reference Pages do not have public frame bundles", async ({ request
   expect(fallback.headers()["content-type"]).not.toMatch(/javascript/)
 })
 
+test("the compatibility bundle rejects IDs outside the public catalog", async ({ page, request }) => {
+  await page.goto("en/")
+  await page.evaluate(async () => {
+    const protocol = await import("/flow-design/preview-contract.js")
+    ;(window as any).__unknownPreviews = ["constructor", "not-a-preview"].map((id) => {
+      const frame = document.createElement("iframe")
+      frame.title = `${id} unknown preview`
+      frame.setAttribute("sandbox", "allow-scripts")
+      document.body.append(frame)
+      const state = { frame, ready: false, connection: protocol.connectPreview(frame, id, () => { state.ready = true }, () => {}) }
+      return state
+    })
+  })
+  for (const id of ["constructor", "not-a-preview"]) {
+    await expect(page.frameLocator(`iframe[title="${id} unknown preview"]`).locator("#preview-status")).toHaveText("Preview unavailable")
+  }
+  expect(await page.evaluate(() => (window as any).__unknownPreviews.map((item: { ready: boolean }) => item.ready))).toEqual([false, false])
+  const unknownPage = await request.get("preview-pages/constructor.js")
+  expect(unknownPage.headers()["content-type"] ?? "").not.toMatch(/javascript/)
+  await page.evaluate(() => (window as any).__unknownPreviews.forEach((item: { frame: HTMLIFrameElement; connection: { disconnect: () => void } }) => { item.connection.disconnect(); item.frame.remove() }))
+})
+
 test("Data Management routes can submit forms reached from list and detail", async ({ page }) => {
   await page.goto("en/")
   for (const id of ["pages-data-list", "pages-record-detail"]) {

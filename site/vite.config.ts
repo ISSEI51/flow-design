@@ -21,7 +21,7 @@ function previewArtifactsInDev(): Plugin {
         try {
           artifacts ??= createPreviewArtifacts()
           const files = await artifacts
-          if (pageJs && !files.pageJs[pageJs]) { response.statusCode = 404; response.end(); return }
+          if (pageJs && !Object.hasOwn(files.pageJs, pageJs)) { response.statusCode = 404; response.end(); return }
           response.statusCode = 200
           response.setHeader("Content-Type", frame ? "text/html; charset=utf-8" : frameCss ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8")
           response.setHeader("Cache-Control", "no-store")
