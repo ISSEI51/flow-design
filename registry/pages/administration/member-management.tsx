@@ -180,6 +180,39 @@ export type MemberManagementProps<P extends string = string, F extends string = 
 const statusLabels: Record<MemberStatus, string> = { active: "有効", deactivated: "利用停止", invited: "招待中", expired: "期限切れ" }
 const statusVariant: Record<MemberStatus, "success" | "neutral" | "info" | "warning"> = { active: "success", deactivated: "neutral", invited: "info", expired: "warning" }
 const memberStatuses = Object.keys(statusLabels) as MemberStatus[]
+const englishCount = new Intl.NumberFormat("en-US")
+const englishTableAnnouncements = {
+  loading: "Loading members",
+  refreshing: "Refreshing members",
+  sortCleared: "Sorting cleared",
+  sorted: (column: string, direction: "asc" | "desc") => `Sorted ${column} ${direction === "asc" ? "ascending" : "descending"}`,
+  resize: (column: string) => `Resize ${column} column`,
+}
+const englishSelectionLabels = {
+  region: "Selected member actions",
+  selectedCount: (count: number) => `${englishCount.format(count)} selected`,
+  hiddenCount: (count: number) => ` (including ${englishCount.format(count)} not shown)`,
+  allSelected: (matchingCount: number | undefined, excludedCount: number) =>
+    matchingCount === undefined
+      ? `All matching members selected${excludedCount > 0 ? ` except ${englishCount.format(excludedCount)}` : ""}`
+      : `${englishCount.format(matchingCount - excludedCount)} of ${englishCount.format(matchingCount)} matching members selected`,
+  selectAll: (matchingCount?: number) => matchingCount === undefined ? "Select all matching members" : `Select all ${englishCount.format(matchingCount)} matching members`,
+  clearSelection: "Clear selection",
+}
+const englishPaginationLabels = {
+  pageSize: "Members per page",
+  previous: "Previous",
+  next: "Next",
+  first: "First page",
+  last: "Last page",
+  page: (page: number) => `Page ${englishCount.format(page)}`,
+  compactPage: (page: number, pageCount: number) => `Page ${englishCount.format(page)} of ${englishCount.format(pageCount)}`,
+  range: (from: number, to: number, totalCount?: number) => {
+    const text = totalCount === undefined ? `${englishCount.format(from)}–${englishCount.format(to)} members` : `${englishCount.format(from)}–${englishCount.format(to)} of ${englishCount.format(totalCount)} members`
+    return { text, label: totalCount === 0 ? "No members" : totalCount === undefined ? `Members ${englishCount.format(from)} to ${englishCount.format(to)}` : `Members ${englishCount.format(from)} to ${englishCount.format(to)} of ${englishCount.format(totalCount)}` }
+  },
+  shownCount: (count: number) => `${englishCount.format(count)} members shown`,
+}
 const nameOf = (m: MemberItem) => (m.kind === "member" ? m.name : m.email)
 
 type Filters<R extends string> = { roleIds: R[]; statuses: MemberStatus[] }
@@ -801,6 +834,7 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   const bar = bulkEnabled && selection.hasSelection && (
     <DataTableSelectionBar
+      labels={locale === "en" ? englishSelectionLabels : undefined}
       className="min-w-0"
       // 結果が不明の一括の変更を照会している間は、新しい一括の変更を始めない（照会の結果を、別の実行の結果に反映しないため）
       disabled={locked || !manage.allowed || checkingBulk}
@@ -936,6 +970,7 @@ function MemberList<P extends string, F extends string, R extends string>({
         <LoadingReveal loading={members.status === "loading"}>
           <TableScrollArea data-testid={`${idPrefix}-scroll`}>
             <DataTable
+              announcementLabels={locale === "en" ? englishTableAnnouncements : undefined}
               table={table}
               status={t(members.status === "idle" ? "loading" : members.status)}
               locked={locked}
@@ -970,7 +1005,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           </TableScrollArea>
         </LoadingReveal>
         <div className={cn("transition-opacity duration-(--duration-fast)", showLoading && members.status === "refreshing" && "opacity-60")}>
-          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={members.status === "loading" || members.status === "error"} />
+          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={members.status === "loading" || members.status === "error"} labels={locale === "en" ? englishPaginationLabels : undefined} unit={locale === "en" ? " members" : undefined} aria-label={locale === "en" ? "Member pages" : undefined} />
         </div>
       </div>
 
