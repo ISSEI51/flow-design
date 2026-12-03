@@ -3,7 +3,7 @@ import { useMemo, useState } from "react"
 import { destination } from "../.."
 import { ReferencePreview, type ReferenceRouteRenderers } from "../../adapter"
 import { administrationRoutes } from "../administration/admin-screens"
-import { analyticsRoutes } from "../analytics/analytics-preview"
+import { createAnalyticsRoutes } from "../analytics/analytics-preview"
 import { AccountRecoveryScreen } from "../authentication/account-recovery-preview"
 import { createHandoff, type AuthHandoff } from "../authentication/auth-shared"
 import { InitialSetupScreen } from "../authentication/initial-setup-preview"
@@ -12,7 +12,7 @@ import { SignUpScreen } from "../authentication/sign-up-preview"
 import { OperationalScreen } from "../dashboard/operational-preview"
 import { StrategicScreen } from "../dashboard/strategic-preview"
 import { createDataManagementRoutes } from "../data-management/screens"
-import { settingsRoutes } from "../settings/settings-preview"
+import { createSettingsRoutes } from "../settings/settings-preview"
 import { ContractRegistrationScreen } from "../workflows/contract-registration-preview"
 import { ImportScreen } from "../workflows/import-preview"
 import { ReferenceAppLayout } from "./app-shell"
@@ -38,8 +38,6 @@ function authenticationRoutes(handoff: AuthHandoff): ReferenceRouteRenderers {
 const workspaceRoutes: ReferenceRouteRenderers = {
   "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} />,
   "dashboard.operational": (context) => context.scope && <OperationalScreen {...context} scope={context.scope} />,
-  ...analyticsRoutes,
-  ...settingsRoutes,
   ...administrationRoutes,
 }
 
@@ -49,8 +47,10 @@ export function ReferenceApplication({ locale = "ja" }: { locale?: "ja" | "en" }
   const routes = useMemo<ReferenceRouteRenderers>(() => ({
     ...authenticationRoutes(handoff), ...workspaceRoutes,
     ...createDataManagementRoutes(locale),
+    ...createAnalyticsRoutes(locale),
     "workflow.contract-registration": (context) => context.scope && <ContractRegistrationScreen {...context} scope={context.scope} locale={locale} />,
     "workflow.import": (context) => context.scope && <ImportScreen {...context} scope={context.scope} locale={locale} />,
+    ...createSettingsRoutes(locale),
     "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} locale={locale} />,
     "dashboard.operational": (context) => context.scope && <OperationalScreen key={locale} {...context} scope={context.scope} locale={locale} />,
   }), [handoff, locale])
