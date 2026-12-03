@@ -238,6 +238,7 @@ function AppSidebar({
       <SidebarContent>
         <SidebarNav
           groups={groups}
+          aria-label={locale === "en" ? "Main menu" : undefined}
           currentId={currentId}
           onNavigate={(id, event) => {
             event.preventDefault()
@@ -346,6 +347,10 @@ const englishServiceImpact: Partial<Record<ServiceComponent, string>> = {
   members: "member and role management", settings: "settings display and changes",
   notifications: "notifications", auth: "sign in and reauthentication",
 }
+const englishServiceLabels: Record<ServiceComponent, string> = {
+  customers: "Customers", analytics: "Analytics", imports: "Imports", applications: "Applications",
+  members: "Members", settings: "Settings", notifications: "Notifications", auth: "Authentication",
+}
 
 /**
  * 製品の全体に関わる問題（オフライン、機能の障害、メンテナンス）を、System Banner の問題にする。
@@ -376,7 +381,7 @@ function useSystemIssues(backend: ReferenceLayoutContext["backend"], scopeKey: s
   const components = services.data?.components
   if (components && connectivity.status !== "offline") {
     for (const [component, health] of Object.entries(components) as [ServiceComponent, string][]) {
-      const label = en ? component.replaceAll("-", " ") : serviceComponentLabels[component]
+      const label = en ? englishServiceLabels[component] : serviceComponentLabels[component]
       const impact = en ? englishServiceImpact[component] : serviceImpact[component]
       if (health === "outage")
         issues.push({ id: `service:${component}`, condition: "partial-outage", scope: "pages", title: en ? `${label} is unavailable` : `${label}を利用できません`, impact: impact ? (en ? `${impact} are unavailable. Other features remain available.` : `${impact}を利用できません。ほかの機能は利用できます。`) : undefined })
