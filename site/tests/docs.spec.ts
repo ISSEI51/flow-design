@@ -57,10 +57,21 @@ test("Docs index exposes every established item and localized routes", async ({ 
   await expect(page.getByText("処理を実行するための操作。ページの移動にはリンクを使う。").first()).toBeVisible()
 })
 
-test("Changelog does not claim an unpublished release", async ({ page }) => {
+test("Changelog shows only released manifest versions in static and interactive content", async ({ page, request }) => {
+  const manifestText = await readFile(resolve(root, "registry/releases/manifest.json"), "utf8").catch(() => "")
+  const versions = manifestText ? Object.entries((JSON.parse(manifestText) as { versions: Record<string, { status: string }> }).versions) : []
+  const released = versions.filter(([, entry]) => entry.status === "released").map(([version]) => version)
+  const candidate = versions.filter(([, entry]) => entry.status !== "released").map(([version]) => version)
   await page.goto("en/changelog/")
   await expect(page.getByRole("heading", { name: "Changelog" })).toBeVisible()
-  await expect(page.getByText("There are no formal Registry & Gallery releases.")).toBeVisible()
+  const html = await (await request.get("en/changelog/")).text()
+  if (released.length) {
+    for (const version of released) { await expect(page.getByRole("heading", { name: version })).toBeVisible(); expect(html).toContain(`<h2 id="static-release-${version}">${version}</h2>`) }
+  } else {
+    await expect(page.getByText("There are no formal Registry & Gallery releases.")).toBeVisible()
+    expect(html).toContain("There are no formal Registry &amp; Gallery releases.")
+  }
+  for (const version of candidate) { await expect(page.getByRole("heading", { name: version })).toHaveCount(0); expect(html).not.toContain(`static-release-${version}`) }
   await expect(page.getByRole("link", { name: "GitHub Releases" })).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design/releases")
 })
 
