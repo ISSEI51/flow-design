@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ComponentType } from "react"
 
 import { Toaster, ToastProvider } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 import { catalog, categories } from "./catalog"
+import type { PreviewLocale } from "./preview-locale"
 
 const brands = [
   { id: "neutral", name: "標準", vars: {} },
@@ -17,7 +18,7 @@ function currentId() {
   return catalog.some((c) => c.id === id) ? id : catalog[0].id
 }
 
-export function App() {
+export function App({ locale = "ja" }: { locale?: PreviewLocale }) {
   const [id, setId] = useState(currentId)
   const [brand, setBrand] = useState<(typeof brands)[number]["id"]>("neutral")
 
@@ -28,7 +29,7 @@ export function App() {
   }, [])
 
   const entry = catalog.find((c) => c.id === id)!
-  const Page = entry.page
+  const Page = entry.page as ComponentType<{ locale?: PreviewLocale }>
   const vars = brands.find((b) => b.id === brand)!.vars
 
   // ブランドカラーは :root に設定し、ポータルで表示する Toast や Tooltip にも反映する。
@@ -44,9 +45,9 @@ export function App() {
       <ToastProvider>
         <TooltipProvider>
           <div className="min-h-dvh bg-background text-foreground">
-            <Page />
+            <Page locale={locale} />
           </div>
-          <Toaster />
+          <Toaster aria-label={locale === "en" ? "Notifications" : undefined} closeLabel={locale === "en" ? "Dismiss notification" : undefined} />
         </TooltipProvider>
       </ToastProvider>
     )
@@ -101,10 +102,10 @@ export function App() {
         </fieldset>
       </header>
       <main className="mx-auto max-w-[960px] px-6 pt-12 pb-24">
-        <Page />
+        <Page locale={locale} />
       </main>
     </div>
-    <Toaster />
+    <Toaster aria-label={locale === "en" ? "Notifications" : undefined} closeLabel={locale === "en" ? "Dismiss notification" : undefined} />
     </TooltipProvider>
     </ToastProvider>
   )
