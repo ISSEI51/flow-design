@@ -146,9 +146,17 @@ function columnLabel<TData extends RowData, TValue extends CellData>(column: Col
   return column.columnDef.meta?.label ?? column.id
 }
 
-function sortAnnouncement<TData extends RowData>(column: Column<DataTableFeatures, TData, unknown> | undefined, dir: false | "asc" | "desc") {
-  if (!column) return "並べ替えを解除しました"
-  return `${columnLabel(column)}で${dir === "desc" ? "降順" : "昇順"}に並べ替えました`
+type DataTableAnnouncementLabels = Partial<{
+  loading: string
+  refreshing: string
+  sortCleared: string
+  sorted: (column: string, direction: "asc" | "desc") => string
+  resize: (column: string) => string
+}>
+
+function sortAnnouncement<TData extends RowData>(column: Column<DataTableFeatures, TData, unknown> | undefined, dir: false | "asc" | "desc", labels?: DataTableAnnouncementLabels) {
+  if (!column) return labels?.sortCleared ?? "並べ替えを解除しました"
+  return labels?.sorted?.(columnLabel(column), dir === "desc" ? "desc" : "asc") ?? `${columnLabel(column)}で${dir === "desc" ? "降順" : "昇順"}に並べ替えました`
 }
 
 type DataTableStatus = "ready" | "loading" | "refreshing" | "error"
@@ -162,6 +170,8 @@ type DataTableProps<TData extends RowData> = {
    * error … 取得に失敗。0 件として表示しない
    */
   status?: DataTableStatus
+  /** 読み込み、並べ替え、列幅変更の読み上げ名。省略時は日本語。 */
+  announcementLabels?: DataTableAnnouncementLabels
   /** 行を押したときに詳細を表示する。指定しない場合、行は押せる見た目にならない */
   onRowOpen?: (row: DataTableRow<TData>) => void
   /** 詳細を表示できる行か。false の行は押せる見た目にしない */
@@ -200,6 +210,7 @@ type DataTableProps<TData extends RowData> = {
 function DataTable<TData extends RowData>({
   table,
   status = "ready",
+  announcementLabels,
   onRowOpen,
   canOpenRow,
   activeRowId,
@@ -236,7 +247,7 @@ function DataTable<TData extends RowData>({
     if (announcedSort.current === sortKey) return
     announcedSort.current = sortKey
     const s = sorting[0]
-    setAnnouncement(sortAnnouncement(s ? table.getColumn(s.id) : undefined, s ? (s.desc ? "desc" : "asc") : false))
+    setAnnouncement(sortAnnouncement(s ? table.getColumn(s.id) : undefined, s ? (s.desc ? "desc" : "asc") : false, announcementLabels))
   }, [sortKey])
 
   const openRow = React.useCallback((row: unknown) => onRowOpen?.(row as DataTableRow<TData>), [onRowOpen])
@@ -348,7 +359,7 @@ function DataTable<TData extends RowData>({
   return (
     <DataTableContext.Provider value={context}>
       <p role="status" className="sr-only" data-slot="data-table-announcement">
-        {status === "loading" ? "読み込み中" : status === "refreshing" ? "更新中" : announcement}
+        {status === "loading" ? announcementLabels?.loading ?? "読み込み中" : status === "refreshing" ? announcementLabels?.refreshing ?? "更新中" : announcement}
       </p>
       <Table
         data-slot="data-table"
@@ -383,7 +394,7 @@ function DataTable<TData extends RowData>({
                     className={cn("group/head", resizable && "relative", pinEdge(column), meta?.headerClassName)}
                   >
                     {header.isPlaceholder ? null : <FlexRender header={header} />}
-                    {resizable && !header.isPlaceholder && <DataTableResizeHandle header={header} />}
+                    {resizable && !header.isPlaceholder && <DataTableResizeHandle header={header} label={announcementLabels?.resize?.(columnLabel(column))} />}
                   </TableHead>
                 )
               })}
@@ -434,7 +445,7 @@ function DataTableColumnHeader<TData extends RowData, TValue extends CellData>({
 
 // 列の幅を変える区切り。ドラッグ、タッチに加え、フォーカスして ← → キーで 16px ずつ（Shift で 64px）変える。
 // ダブルクリックと Enter で元の幅に戻す。
-function DataTableResizeHandle<TData extends RowData>({ header }: { header: Header<DataTableFeatures, TData, any> }) {
+function DataTableResizeHandle<TData extends RowData>({ header, label }: { header: Header<DataTableFeatures, TData, any>; label?: string }) {
   const column = header.column
   const handler = header.getResizeHandler()
   const min = column.columnDef.minSize ?? 80
@@ -446,7 +457,7 @@ function DataTableResizeHandle<TData extends RowData>({ header }: { header: Head
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label={`${columnLabel(column)}の列幅`}
+      aria-label={label ?? `${columnLabel(column)}の列幅`}
       aria-valuenow={size}
       aria-valuemin={min}
       aria-valuemax={max}
@@ -1016,4 +1027,4 @@ export {
   getSelectionSummary,
   useDataTableStatus,
 }
-export type { AppliedFilter, DataTableColumnMeta, DataTableFeatures, DataTableInstance, DataTableRow, DataTableStatus }
+export type { AppliedFilter, DataTableAnnouncementLabels, DataTableColumnMeta, DataTableFeatures, DataTableInstance, DataTableRow, DataTableSelectionBarProps, DataTableStatus }
