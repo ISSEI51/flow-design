@@ -33,7 +33,7 @@ export function App() {
   }, [locale, route, theme])
   const changeLocale = (next: Locale) => { saveLocale(next); window.location.assign(pageUrl(next, page.id)) }
   const cycleTheme = () => { const next: ThemePreference = theme === "system" ? "light" : theme === "light" ? "dark" : "system"; saveTheme(next); setTheme(next) }
-  const nav: Array<Exclude<PageId, "home">> = ["philosophy", "docs", "gallery"]
+  const nav: Array<Exclude<PageId, "home" | "theme-builder">> = ["philosophy", "docs", "gallery"]
   return <>
     <a className="skip-link" href="#main">{locale === "ja" ? "本文へ移動" : "Skip to content"}</a>
     <header className="site-header"><div className="header-inner">
