@@ -12,6 +12,7 @@ import {
 import { decideAccess, restrictionText, useAccess } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
 import { stableKey } from "@/patterns/form-state"
+import { pageText } from "@/pages/workflows/locale"
 
 import {
   addDays,
@@ -28,7 +29,6 @@ import {
   referenceScopeKey,
   regionLabels,
   termLabels,
-  yen,
   type ContractTerm,
   type ContractView,
   type CustomerRow,
@@ -48,13 +48,13 @@ import { ReferencePreview, useAccessSignal, useMockNow, type ReferencePageContex
 //   結果が不明の場合は、照会（operations.status）が終わるまで保持する。照会が not-found で、内容が同じ場合だけ、同じ operationId で送り直す
 // - 登録の後：顧客の詳細の契約のタブへ移る（data.detail。この個別のプレビューでは接続していないため、検証用の表示になる）
 
-export function ContractRegistrationPreview() {
+export function ContractRegistrationPreview({ locale = "ja" }: { locale?: "ja" | "en" }) {
   return (
     <ReferencePreview
       base="pages-contract-registration"
       initial={destination("workflow.contract-registration")}
       routes={{
-        "workflow.contract-registration": (context) => context.scope && <ContractRegistrationScreen {...context} scope={context.scope} />,
+        "workflow.contract-registration": (context) => context.scope && <ContractRegistrationScreen {...context} scope={context.scope} locale={locale} />,
       }}
     />
   )
@@ -63,10 +63,10 @@ export function ContractRegistrationPreview() {
 const permissionLabel = (p: string) => permissionById.get(p as PermissionId)?.label ?? p
 const REQUIRED: PermissionId[] = ["contracts.manage"]
 
-const toCustomer = (row: Pick<CustomerRow, "id" | "name" | "region" | "ownerName" | "version">): RegistrationCustomer => ({
+const toCustomer = (row: Pick<CustomerRow, "id" | "name" | "region" | "ownerName" | "version">, locale: "ja" | "en" = "ja"): RegistrationCustomer => ({
   id: row.id,
   name: row.name,
-  detail: `${regionLabels[row.region]}・担当 ${row.ownerName ?? "未設定"}`,
+  detail: locale === "en" ? `${pageText(locale, regionLabels[row.region])} · Owner: ${row.ownerName ?? "Unassigned"}` : `${regionLabels[row.region]}・担当 ${row.ownerName ?? "未設定"}`,
   version: row.version,
 })
 
@@ -78,7 +78,7 @@ const quote = (planId: string, extraSeats: number) => (referencePlans.some((p) =
 type Pending = { operationId: string; key: string }
 
 /** Reference Application（08）からも、この画面をそのまま接続できる（route の描画に渡す） */
-export function ContractRegistrationScreen({ params, backend, router, scope }: ReferencePageContext<"workflow.contract-registration"> & { scope: RequestScope }) {
+export function ContractRegistrationScreen({ params, backend, router, scope, locale = "ja" }: ReferencePageContext<"workflow.contract-registration"> & { scope: RequestScope; locale?: "ja" | "en" }) {
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)
   const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
@@ -100,7 +100,7 @@ export function ContractRegistrationScreen({ params, backend, router, scope }: R
         ? { status: "error", onRetry: initial.reload }
         : initial.status === "ready" || initial.status === "refreshing"
           ? initial.data
-            ? { status: "ready", customer: toCustomer(initial.data) }
+            ? { status: "ready", customer: toCustomer(initial.data, locale) }
             : { status: "not-found" }
           : { status: "loading" }
 
@@ -113,7 +113,7 @@ export function ContractRegistrationScreen({ params, backend, router, scope }: R
           ? { status: "forbidden" }
           : {
               status: "granted",
-              restriction: access.status === "ready" ? null : access.status === "stale" ? "権限を確認できませんでした。確かめ直すと登録できます" : "権限を確認しています。確認が終わると登録できます",
+              restriction: access.status === "ready" ? null : pageText(locale, access.status === "stale" ? "権限を確認できませんでした。確かめ直すと登録できます" : "権限を確認しています。確認が終わると登録できます"),
               onRetry: access.status === "stale" ? access.reload : undefined,
             }
 
@@ -131,13 +131,13 @@ export function ContractRegistrationScreen({ params, backend, router, scope }: R
       { ...defaultCustomerListQuery, search: query, filters: { ...defaultCustomerListFilters, status: "active" }, page: { index: 0, size: 20 } },
       { signal }
     )
-    return page.rows.map(toCustomer)
+    return page.rows.map((row) => toCustomer(row, locale))
   }
 
   const onSubmit = async (input: ContractRegistrationInput): Promise<ContractRegistrationResult> => {
     // 送信の直前に、最新の認可で確かめる。許可されない場合は、要求を送らない
     const decision = decideAccess(access.latest(), { permissions: REQUIRED })
-    if (!decision.allowed) return { status: "failed", formError: `${restrictionText(decision.reason, { permission: permissionLabel })}。` }
+    if (!decision.allowed) return { status: "failed", formError: pageText(locale, `${restrictionText(decision.reason, { permission: permissionLabel })}。`) }
     // 照会で届いていなかった要求と同じ内容なら、同じ operationId で送り直す。それ以外は、新しい要求
     const key = stableKey(input)
     const operationId = pending.current?.key === key ? pending.current.operationId : createOperationId()
@@ -154,25 +154,25 @@ export function ContractRegistrationScreen({ params, backend, router, scope }: R
       case "conflict":
         return {
           status: "invalid",
-          formError: "顧客の情報が更新されました。内容を確かめて、もう一度登録してください。",
-          customer: result.current ? toCustomer(result.current as CustomerRow) : undefined,
+          formError: pageText(locale, "顧客の情報が更新されました。内容を確かめて、もう一度登録してください。"),
+          customer: result.current ? toCustomer(result.current as CustomerRow, locale) : undefined,
         }
       case "invalid": {
         const f = result.fieldErrors ?? {}
-        const fieldErrors = { planId: f.planId, extraSeats: f.extraSeats, termId: f.term, startDate: f.startDate }
+        const fieldErrors = { planId: f.planId && pageText(locale, f.planId), extraSeats: f.extraSeats && pageText(locale, f.extraSeats), termId: f.term && pageText(locale, f.term), startDate: f.startDate && pageText(locale, f.startDate) }
         const any = Object.values(fieldErrors).some(Boolean)
-        return { status: "invalid", fieldErrors, formError: any ? undefined : result.message }
+        return { status: "invalid", fieldErrors, formError: any ? undefined : pageText(locale, result.message) }
       }
       case "precondition":
-        return { status: "invalid", fieldErrors: { customer: result.message } }
+        return { status: "invalid", fieldErrors: { customer: pageText(locale, result.message) } }
       case "not-found":
-        return { status: "invalid", fieldErrors: { customer: "この顧客は見つかりません。別の顧客を選んでください" } }
+        return { status: "invalid", fieldErrors: { customer: pageText(locale, "この顧客は見つかりません。別の顧客を選んでください") } }
       case "forbidden":
         // 権限が変わった：取得し直す（表示は、取得した結果で変わる）
         access.reload()
-        return { status: "failed", formError: result.message }
+        return { status: "failed", formError: pageText(locale, result.message) }
       default:
-        return { status: "failed", formError: result.message }
+        return { status: "failed", formError: pageText(locale, result.message) }
     }
   }
 
@@ -184,7 +184,7 @@ export function ContractRegistrationScreen({ params, backend, router, scope }: R
     // 届いていない：同じ内容を、同じ operationId で送り直せる（pending を残す）
     if (status.state === "not-found") return { state: "not-registered" }
     pending.current = null
-    if (status.state === "rejected") return { state: "rejected", message: status.result && "outcome" in status.result && status.result.outcome === "rejected" ? status.result.message : "" }
+    if (status.state === "rejected") return { state: "rejected", message: status.result && "outcome" in status.result && status.result.outcome === "rejected" ? pageText(locale, status.result.message) : "" }
     // 登録されていた。現在の権限で、そのときの応答を返せない場合は、契約の ID は確かめられない
     const value = status.result && "outcome" in status.result && status.result.outcome === "succeeded" ? (status.result.value as ContractView) : null
     return { state: "registered", contractId: value?.id ?? null }
@@ -192,13 +192,14 @@ export function ContractRegistrationScreen({ params, backend, router, scope }: R
 
   return (
     <MultiStepRegistration
+      locale={locale}
       access={pageAccess}
       initialCustomer={initialCustomer}
       searchCustomers={searchCustomers}
-      plans={plans}
-      terms={terms}
+      plans={plans.map((plan) => ({ ...plan, name: pageText(locale, plan.name) }))}
+      terms={terms.map((term) => ({ ...term, label: pageText(locale, term.label) }))}
       quote={quote}
-      formatFee={yen}
+      formatFee={(fee) => locale === "en" ? new Intl.NumberFormat("en-US", { style: "currency", currency: "JPY", maximumFractionDigits: 0 }).format(fee) : `${new Intl.NumberFormat("ja-JP").format(fee)}円`}
       startDateRange={startDateRange}
       defaultStartDate={today ?? undefined}
       onSubmit={onSubmit}

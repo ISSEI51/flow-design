@@ -8,6 +8,7 @@ import { useConnectivity } from "@/patterns/system-status-hooks"
 import type { AccessInput, ActivityItem, ContractSummary, CustomerDetail as PageDetail, CustomerRecord, CustomerValues as PageValues, DataManagementPermissions, MutationOutcome, OwnerOption, UnknownResolution } from "@/pages/data-management/customer-data"
 import type { DataListQuery, DataListSnapshot, ExportTarget } from "@/pages/data-management/data-list"
 import type { TrailLink } from "@/pages/data-management/record-parts"
+import { pageText } from "@/pages/data-management/locale"
 
 import {
   createOperationId,
@@ -71,7 +72,7 @@ export type Connected = {
 }
 
 /** 認可、接続、データの変更の知らせを、Page の props にする */
-export function useConnected(backend: ReferenceBackend, scope: RequestScope): Connected {
+export function useConnected(backend: ReferenceBackend, scope: RequestScope, locale: "ja" | "en" = "ja"): Connected {
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)
   const refreshKey = useDataSignal(scope.workspaceId)
@@ -82,7 +83,7 @@ export function useConnected(backend: ReferenceBackend, scope: RequestScope): Co
   )
   const connectivity = useConnectivity({ probe: ({ signal }) => backend.api.system.probe({ signal }), browserOnline })
   const dataScopeKey = referenceDataScopeKey({ ...scope, authzRevision: access.grants?.revision ?? "unverified" })
-  const input: AccessInput = { access, permissions: dataManagementPermissions, permissionLabel, connectivity: connectivity.status }
+  const input: AccessInput = { access, permissions: dataManagementPermissions, permissionLabel: (permission) => pageText(locale, permissionLabel(permission)), connectivity: connectivity.status }
   return { scope, scopeKey, dataScopeKey, input, refreshKey, grants: access.grants ?? null }
 }
 
@@ -103,24 +104,24 @@ export function useOwnerOptions(backend: ReferenceBackend, c: Connected): { opti
 /** 前の内容を捨てる取得の失敗：サーバーが権限、認証、見つからないで拒否した。通信とサーバーの一時的な失敗では、前の内容を残す */
 export const discardOnDefiniteFailure = (error: unknown) => error instanceof ReferenceRequestError && (error.code === "forbidden" || error.code === "unauthenticated" || error.code === "not-found")
 /** 取得の失敗の理由（サーバーが処理せずに拒否した場合だけ、その文を示す） */
-export const describeError = (error: unknown) => (error instanceof ReferenceRequestError && error.outcome === "failed" ? error.message : null)
+export const describeError = (error: unknown, locale: "ja" | "en" = "ja") => (error instanceof ReferenceRequestError && error.outcome === "failed" ? pageText(locale, error.message) : null)
 
 // ---------------------------------------------------------------- 値の変換
-export const toContractSummary = (k: ContractView): ContractSummary => ({ id: k.id, planLabel: planName(k.planId), termLabel: termLabels[k.term], fee: k.fee, state: k.state, startDate: k.startDate, endDate: k.endDate })
-export const toDetail = (d: { customer: CustomerRow; contracts: ContractView[] | null; fetchedAt: number }): PageDetail => ({ record: d.customer, contracts: d.contracts?.map(toContractSummary) ?? null, fetchedAt: d.fetchedAt })
+export const toContractSummary = (k: ContractView, locale: "ja" | "en" = "ja"): ContractSummary => ({ id: k.id, planLabel: pageText(locale, planName(k.planId)), termLabel: pageText(locale, termLabels[k.term]), fee: k.fee, state: k.state, startDate: k.startDate, endDate: k.endDate })
+export const toDetail = (d: { customer: CustomerRow; contracts: ContractView[] | null; fetchedAt: number }, locale: "ja" | "en" = "ja"): PageDetail => ({ record: d.customer, contracts: d.contracts?.map((contract) => toContractSummary(contract, locale)) ?? null, fetchedAt: d.fetchedAt })
 
 /** 変更の結果を、Page の MutationOutcome にする。競合の current は、閲覧できる場合の、現在保存されている内容 */
-export function toOutcome<T, U>(result: MutationResult<T>, map: (value: T) => U): MutationOutcome<U> {
+export function toOutcome<T, U>(result: MutationResult<T>, map: (value: T) => U, locale: "ja" | "en" = "ja"): MutationOutcome<U> {
   if (result.outcome === "succeeded") return { status: "success", value: map(result.value) }
-  if (result.reason === "conflict") return { status: "conflict", message: result.message, current: (result.current as CustomerRow | undefined) ?? null }
-  if (result.reason === "invalid" || result.reason === "precondition") return { status: "invalid", message: result.message, fieldErrors: result.fieldErrors as Partial<Record<keyof PageValues, string>> | undefined }
-  return { status: "failed", message: result.message }
+  if (result.reason === "conflict") return { status: "conflict", message: pageText(locale, result.message), current: (result.current as CustomerRow | undefined) ?? null }
+  if (result.reason === "invalid" || result.reason === "precondition") return { status: "invalid", message: pageText(locale, result.message), fieldErrors: result.fieldErrors ? Object.fromEntries(Object.entries(result.fieldErrors).map(([key, message]) => [key, pageText(locale, String(message))])) as Partial<Record<keyof PageValues, string>> : undefined }
+  return { status: "failed", message: pageText(locale, result.message) }
 }
 
 /** 1 件の変更（取り消せる操作、削除）。確定した失敗は FormSaveError（failed）、例外は結果が不明のまま投げる */
-async function definite<T>(run: (operationId: string) => Promise<MutationResult<T>>): Promise<T> {
+async function definite<T>(run: (operationId: string) => Promise<MutationResult<T>>, locale: "ja" | "en" = "ja"): Promise<T> {
   const result = await run(createOperationId())
-  if (result.outcome === "rejected") throw new FormSaveError(result.message, "failed")
+  if (result.outcome === "rejected") throw new FormSaveError(pageText(locale, result.message), "failed")
   return result.value
 }
 
@@ -128,7 +129,7 @@ async function definite<T>(run: (operationId: string) => Promise<MutationResult<
  * 冪等キーを持つ変更（登録、編集）。同じ内容（key）の再送信は、結果が確定するまで同じ operationId を使う。
  * 結果が不明の後は、confirm で同じ operationId を照会する（applied と rejected で確定、not-found は同じ内容をもう一度送れる）
  */
-export function useOperation<T>(backend: ReferenceBackend, scope: RequestScope) {
+export function useOperation<T>(backend: ReferenceBackend, scope: RequestScope, locale: "ja" | "en" = "ja") {
   const pending = useRef<{ id: string; key: string } | null>(null)
   return {
     async send(key: string, run: (operationId: string) => Promise<MutationResult<T>>): Promise<MutationResult<T>> {
@@ -146,7 +147,7 @@ export function useOperation<T>(backend: ReferenceBackend, scope: RequestScope) 
       // not-found：届いていない。同じ内容を、同じ operationId でもう一度送れる（pending を保つ）
       if (status.state === "not-found") return { state: "not-received" }
       pending.current = null
-      if (status.state === "rejected") return { state: "rejected", message: status.result && status.result.outcome === "rejected" ? status.result.message : "" }
+      if (status.state === "rejected") return { state: "rejected", message: status.result && status.result.outcome === "rejected" ? pageText(locale, status.result.message) : "" }
       const r = status.result
       return { state: "applied", value: r && r.outcome === "succeeded" ? map(r.value as T) : null }
     },
@@ -218,11 +219,11 @@ export function useCameFromList(router: ReferenceRouter, scopeKey: string) {
 }
 
 /** 一覧へのリンク。一覧から開いた画面は履歴を戻り（条件と位置を復元する）、そうでなければ新しい一覧を開く */
-export function listLink(router: ReferenceRouter, fromList: boolean): TrailLink {
+export function listLink(router: ReferenceRouter, fromList: boolean, locale: "ja" | "en" = "ja"): TrailLink {
   const list = destination("data.list")
   const link = router.linkProps(list)
   return {
-    label: "顧客",
+    label: pageText(locale, "顧客"),
     href: link.href,
     onClick: (event) => {
       if (!fromList) return link.onClick(event)
@@ -237,19 +238,19 @@ export function listLink(router: ReferenceRouter, fromList: boolean): TrailLink 
 export const toExportTarget = (t: ExportTarget) => (t.kind === "ids" ? { ids: t.ids } : (() => { const q = toListQuery({ search: t.search, filters: t.filters, sorting: t.sorting, pagination: { pageIndex: 0, pageSize: 25 } }); return { search: q.search, filters: q.filters, sort: q.sort } })())
 
 /** 一括操作。要求の全体の拒否は BulkRequestError（failed）。応答が届かない場合は例外（結果が不明） */
-export async function runBulk(backend: ReferenceBackend, scope: RequestScope, ids: string[], action: Parameters<ReferenceBackend["api"]["customers"]["bulk"]>[1]["action"], signal: AbortSignal) {
+export async function runBulk(backend: ReferenceBackend, scope: RequestScope, ids: string[], action: Parameters<ReferenceBackend["api"]["customers"]["bulk"]>[1]["action"], signal: AbortSignal, locale: "ja" | "en" = "ja") {
   try {
     return toBulkItemResults(await backend.api.customers.bulk(scope, { ids, action }, { operationId: createOperationId(), signal }))
   } catch (e) {
     if (e instanceof BulkRequestError) throw e
-    throw new BulkRequestError("結果を受け取れませんでした。処理されている場合があります。", "unknown")
+    throw new BulkRequestError(pageText(locale, "結果を受け取れませんでした。処理されている場合があります。"), "unknown")
   }
 }
 
-export const archiveCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">) => definite((operationId) => backend.api.customers.archive(scope, { id: r.id, expectedVersion: r.version }, { operationId })).then((c) => ({ id: c.id, version: c.version }))
-export const restoreCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">) => definite((operationId) => backend.api.customers.restore(scope, { id: r.id, expectedVersion: r.version }, { operationId })).then((c) => ({ id: c.id, version: c.version }))
+export const archiveCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">, locale: "ja" | "en" = "ja") => definite((operationId) => backend.api.customers.archive(scope, { id: r.id, expectedVersion: r.version }, { operationId }), locale).then((c) => ({ id: c.id, version: c.version }))
+export const restoreCustomer = (backend: ReferenceBackend, scope: RequestScope, r: Pick<CustomerRecord, "id" | "version">, locale: "ja" | "en" = "ja") => definite((operationId) => backend.api.customers.restore(scope, { id: r.id, expectedVersion: r.version }, { operationId }), locale).then((c) => ({ id: c.id, version: c.version }))
 
-export const toActivity = (e: { id: string; at: number; actorName: string; summary: string; changes: { label: string; before: string | null; after: string | null }[] }): ActivityItem => ({ id: e.id, at: e.at, actorName: e.actorName || null, summary: e.summary, changes: e.changes.map((c) => ({ label: c.label, before: c.before, after: c.after })) })
+export const toActivity = (e: { id: string; at: number; actorName: string; summary: string; changes: { label: string; before: string | null; after: string | null }[] }, locale: "ja" | "en" = "ja"): ActivityItem => ({ id: e.id, at: e.at, actorName: e.actorName || null, summary: pageText(locale, e.summary), changes: e.changes.map((c) => ({ label: pageText(locale, c.label), before: c.before, after: c.after })) })
 
 /**
  * 電話番号の市外局番から地域を推定する（製品の規則の例。架空のデータのための簡単な対応）。携帯電話と IP 電話の番号は推定しない。
@@ -269,5 +270,5 @@ export function suggestRegionFromPhone(phone: string): string | null {
   return table.find(([re]) => re.test(digits))?.[1] ?? null
 }
 
-export type Screen<K extends "data.list" | "data.detail" | "data.create" | "data.edit"> = ReferencePageContext<K> & { scope: RequestScope }
+export type Screen<K extends "data.list" | "data.detail" | "data.create" | "data.edit"> = ReferencePageContext<K> & { scope: RequestScope; locale?: "ja" | "en" }
 export const go = (router: ReferenceRouter, d: ReferenceDestination, options?: { replace?: boolean }) => router.navigate(d, options)

@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { usePageLocale, usePageText } from "./locale"
 import { ChevronDown } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -45,6 +46,7 @@ import {
   type UnknownResolution,
 } from "./customer-data"
 import { Facts, RecordBreadcrumb, type TrailLink } from "./record-parts"
+import { PageLocaleProvider } from "./locale"
 
 // Flow Design Pages / Data Management：Record Detail（顧客の詳細）。資料は docs/web/pages/record-detail.md。
 // 対象の名前 → 状態 → 基本の情報 → 関連の情報（契約） → 業務の履歴の順に、セクションを縦に並べる（自然な縦のスクロール）。
@@ -97,10 +99,12 @@ const contractStateLabels: Record<ContractSummary["state"], string> = { schedule
 
 /** 組織、利用者、顧客ごとに作り直す（前の顧客の状態、開いている確認、取り消しの通知を持ち越さない） */
 export function RecordDetail(props: RecordDetailProps) {
-  return <RecordDetailBody key={`${props.scopeKey}:${props.customerId}`} {...props} />
+  return <PageLocaleProvider locale={props.locale}><RecordDetailBody key={`${props.scopeKey}:${props.customerId}`} {...props} /></PageLocaleProvider>
 }
 
 function RecordDetailBody(props: RecordDetailProps) {
+  const t = usePageText()
+  const locale = usePageLocale()
   const { scopeKey, dataScopeKey, customerId, section, fetchDetail, fetchActivity, fetchDeletionImpact, archive, restoreArchived, remove, confirmRemoveUnknown, regionOptions, listLink, onEdit, onRegisterContract, onDeleted, refreshKey = 0, timeZone } = props
   const { toast } = useToast()
   const viewAccess = viewAccessOf(props.access, props.permissions)
@@ -163,7 +167,7 @@ function RecordDetailBody(props: RecordDetailProps) {
     const next = r.status === "archived" ? "active" : "archived"
     const latest = permitLatest(props, "archive")
     if (!latest.allowed) {
-      toast({ variant: "destructive", title: next === "archived" ? "アーカイブしていません" : "アーカイブを解除していません", description: latest.reason ?? undefined })
+      toast({ variant: "destructive", title: next === "archived" ? t("アーカイブしていません") : t("アーカイブを解除していません"), description: latest.reason ?? undefined })
       return
     }
     const forward = next === "archived" ? archive : restoreArchived
@@ -175,10 +179,10 @@ function RecordDetailBody(props: RecordDetailProps) {
         reloadDetail()
         reloadActivity()
       },
-      title: next === "archived" ? `${r.name}をアーカイブしました` : `${r.name}のアーカイブを解除しました`,
-      undoneTitle: next === "archived" ? `${r.name}のアーカイブを解除しました` : `${r.name}をアーカイブしました`,
-      failedTitle: next === "archived" ? "アーカイブできませんでした" : "アーカイブを解除できませんでした",
-      unknownTitle: next === "archived" ? "アーカイブされたかを確かめられていません" : "アーカイブが解除されたかを確かめられていません",
+      title: next === "archived" ? t(`${r.name}をアーカイブしました`) : t(`${r.name}のアーカイブを解除しました`),
+      undoneTitle: next === "archived" ? t(`${r.name}のアーカイブを解除しました`) : t(`${r.name}をアーカイブしました`),
+      failedTitle: next === "archived" ? t("アーカイブできませんでした") : t("アーカイブを解除できませんでした"),
+      unknownTitle: next === "archived" ? t("アーカイブされたかを確かめられていません") : t("アーカイブが解除されたかを確かめられていません"),
     })
     reloadDetail()
     reloadActivity()
@@ -238,11 +242,11 @@ function RecordDetailBody(props: RecordDetailProps) {
       const r = await confirmRemoveUnknown()
       setDeleteUnknown(false)
       if (r.state === "applied") {
-        toast({ variant: "success", title: "顧客は削除されていました" })
+        toast({ variant: "success", title: t("顧客は削除されていました") })
         onDeleted()
-      } else setDeleteNotice(r.state === "rejected" ? `削除されていませんでした。${r.message}` : "削除されていませんでした。必要な場合は、もう一度削除できます。")
+      } else setDeleteNotice(r.state === "rejected" ? t(`削除されていませんでした。${r.message}`) : t("削除されていませんでした。必要な場合は、もう一度削除できます。"))
     } catch {
-      toast({ variant: "destructive", title: "削除されたかを確かめられませんでした", description: "時間をおいて、もう一度確かめてください。" })
+      toast({ variant: "destructive", title: t("削除されたかを確かめられませんでした"), description: t("時間をおいて、もう一度確かめてください。") })
     } finally {
       setCheckingDelete(false)
     }
@@ -250,18 +254,18 @@ function RecordDetailBody(props: RecordDetailProps) {
 
   const reasons = uniqueReasons(edit.reason, archiving.reason)
   const reasonId = (r: string | null) => (r ? `record-detail-reason-${reasons.indexOf(r)}` : undefined)
-  const title = record ? record.name : "顧客の詳細"
+  const title = record ? record.name : t("顧客の詳細")
 
   const header = (
     <PageHeader>
       <div className="basis-full">
-        <RecordBreadcrumb items={[listLink]} current={record ? record.name : "顧客の詳細"} testId="record-detail-breadcrumb" />
+        <RecordBreadcrumb items={[listLink]} current={record ? record.name : t("顧客の詳細")} testId="record-detail-breadcrumb" />
       </div>
       <PageHeaderContent>
         <PageHeaderTitle data-testid="record-detail-title">{title}</PageHeaderTitle>
         {record && (
           <PageHeaderDescription>
-            {[labelOf(regionOptions, record.region), record.ownerName ? `担当：${record.ownerName}` : "担当者は未設定"].join("・")}
+            {[labelOf(regionOptions, record.region), record.ownerName ? t(`担当：${record.ownerName}`) : t("担当者は未設定")].join(t("・"))}
           </PageHeaderDescription>
         )}
       </PageHeaderContent>
@@ -270,19 +274,19 @@ function RecordDetailBody(props: RecordDetailProps) {
           {archiving.presentation.mode !== "hidden" && (
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="secondary" data-testid="record-detail-more" />}>
-                その他の操作
+                {t("その他の操作")}
                 <ChevronDown />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuGroup>
                   <DropdownMenuItem disabled={!archiving.allowed || deleteUnknown} onClick={() => void toggleArchive(record)} data-testid="record-detail-archive">
-                    {record.status === "archived" ? "アーカイブを解除" : "アーカイブ"}
+                    {record.status === "archived" ? t("アーカイブを解除") : t("アーカイブ")}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                   <DropdownMenuItem variant="destructive" disabled={!archiving.allowed || deleteUnknown} onClick={() => { setDeleteNotice(null); setDeleteSeq((n) => n + 1); setDeleteOpen(true) }} data-testid="record-detail-delete">
-                    削除…
+                    {t("削除…")}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
               </DropdownMenuContent>
@@ -290,7 +294,7 @@ function RecordDetailBody(props: RecordDetailProps) {
           )}
           {edit.presentation.mode !== "hidden" && (
             <Button disabled={!edit.allowed} focusableWhenDisabled aria-describedby={reasonId(edit.reason)} onClick={onEdit} data-testid="record-detail-edit">
-              編集
+              {t("編集")}
             </Button>
           )}
         </PageHeaderActions>
@@ -311,39 +315,39 @@ function RecordDetailBody(props: RecordDetailProps) {
   if (viewAccess === "pending") {
     body = (
       <p role="status" className="text-ui text-muted-foreground" data-testid="record-detail-access-pending">
-        {props.access.status === "stale" || props.access.status === "error" ? "最新の権限を確かめられませんでした。確かめられるまで、顧客の情報は表示しません。" : "最新の権限を確かめています。確かめられるまで、顧客の情報は表示しません。"}
+        {props.access.status === "stale" || props.access.status === "error" ? t("最新の権限を確かめられませんでした。確かめられるまで、顧客の情報は表示しません。") : t("最新の権限を確かめています。確かめられるまで、顧客の情報は表示しません。")}
       </p>
     )
   } else if (viewAccess === "denied") {
-    body = <AccessState kind="forbidden" headingLevel={2} description="顧客を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid="record-detail-forbidden" />
+    body = <AccessState kind="forbidden" headingLevel={2} title={locale === "en" ? "Customer access denied" : undefined} description={t("顧客を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。")} data-testid="record-detail-forbidden" />
   } else if (missing) {
     body = (
       <AccessState
         kind="not-found"
         headingLevel={2}
-        title="顧客が見つかりません"
-        description="削除されたか、閲覧できない顧客です。"
+        title={t("顧客が見つかりません")}
+        description={t("削除されたか、閲覧できない顧客です。")}
         actions={
           <Button variant="secondary" nativeButton={false} render={<a href={listLink.href} onClick={listLink.onClick} />} data-testid="record-detail-missing-back">
-            顧客の一覧へ
+            {t("顧客の一覧へ")}
           </Button>
         }
         data-testid="record-detail-missing"
       />
     )
   } else if (failed) {
-    body = <DataRegionError title="顧客の情報を取得できませんでした" onRetry={reloadDetail} data-testid="record-detail-error" />
+    body = <DataRegionError retryLabel={t("再試行")} title={t("顧客の情報を取得できませんでした")} onRetry={reloadDetail} data-testid="record-detail-error" />
   } else {
     body = (
       <LoadingReveal loading={!record}>
         <SectionStack aria-busy={!record || detail.status === "refreshing" || undefined}>
           {deleteUnknown && (
             <Alert variant="warning" role="alert" data-testid="record-detail-delete-unknown">
-              <AlertTitle>削除されたかを確かめられていません</AlertTitle>
-              <AlertDescription>応答を受け取れませんでした。削除されている場合があります。確かめるまで、もう一度削除しないでください。</AlertDescription>
+              <AlertTitle>{t("削除されたかを確かめられていません")}</AlertTitle>
+              <AlertDescription>{t("応答を受け取れませんでした。削除されている場合があります。確かめるまで、もう一度削除しないでください。")}</AlertDescription>
               <AlertAction>
                 <Button size="sm" variant="secondary" loading={checkingDelete} onClick={() => void checkDelete()} data-testid="record-detail-delete-check">
-                  削除されたかを確認
+                  {t("削除されたかを確認")}
                 </Button>
               </AlertAction>
             </Alert>
@@ -352,42 +356,42 @@ function RecordDetailBody(props: RecordDetailProps) {
             {deleteNotice}
           </p>
           {detail.refreshFailed && (
-            <DataRegionError variant="warning" title="最新の情報を取得できませんでした" description={d ? `${formatDateTime(d.fetchedAt, timeZone)}の時点の情報を表示しています。` : undefined} onRetry={reloadDetail} />
+            <DataRegionError retryLabel={t("再試行")} variant="warning" title={t("最新の情報を取得できませんでした")} description={d ? t(`${formatDateTime(d.fetchedAt, timeZone, true, locale)}の時点の情報を表示しています。`) : undefined} onRetry={reloadDetail} />
           )}
           <Section data-testid="record-detail-status">
             <SectionHeader>
-              <SectionTitle>状態</SectionTitle>
+              <SectionTitle>{t("状態")}</SectionTitle>
             </SectionHeader>
             {record ? (
               <Facts
                 items={[
-                  { label: "契約の状態", value: record.standing ? standingLabels[record.standing] : UNAVAILABLE, muted: record.standing === null },
-                  { label: "月額", value: record.mrr === null ? UNAVAILABLE : formatYen(record.mrr), muted: record.mrr === null, numeric: true },
-                  ...(record.status === "archived" ? [{ label: "表示", value: statusLabels.archived }] : []),
+                  { label: t("契約の状態"), value: record.standing ? t(standingLabels[record.standing]) : t(UNAVAILABLE), muted: record.standing === null },
+                  { label: t("月額"), value: record.mrr === null ? t(UNAVAILABLE) : formatYen(record.mrr, locale), muted: record.mrr === null, numeric: true },
+                  ...(record.status === "archived" ? [{ label: t("表示"), value: statusLabels.archived }] : []),
                 ]}
                 className="@xl:grid-cols-3"
               />
             ) : (
               <FactsSkeleton count={3} />
             )}
-            {record?.standing === null && <p className="mt-4 text-ui text-muted-foreground">契約を閲覧する権限がないため、契約の状態と月額は表示しません。</p>}
-            {record?.status === "archived" && <p className="mt-4 text-ui text-muted-foreground">アーカイブ済みのため、一覧の既定の表示に含めません。契約と月額の集計は変わりません。</p>}
+            {record?.standing === null && <p className="mt-4 text-ui text-muted-foreground">{t("契約を閲覧する権限がないため、契約の状態と月額は表示しません。")}</p>}
+            {record?.status === "archived" && <p className="mt-4 text-ui text-muted-foreground">{t("アーカイブ済みのため、一覧の既定の表示に含めません。契約と月額の集計は変わりません。")}</p>}
           </Section>
 
           <Section data-testid="record-detail-basics">
             <SectionHeader>
-              <SectionTitle>基本の情報</SectionTitle>
+              <SectionTitle>{t("基本の情報")}</SectionTitle>
             </SectionHeader>
             {record ? (
               <Facts
                 items={[
-                  { label: "地域", value: labelOf(regionOptions, record.region) },
-                  { label: "担当者", value: record.ownerName ?? "未設定", muted: record.ownerName === null },
-                  { label: "連絡先の氏名", value: record.contactName || "未登録", muted: !record.contactName },
-                  { label: "メールアドレス", value: record.email || "未登録", muted: !record.email },
-                  { label: "電話番号", value: record.phone || "未登録", muted: !record.phone },
-                  { label: "登録日時", value: formatDateTime(record.createdAt, timeZone), numeric: true },
-                  { label: "メモ", value: record.note || "未登録", muted: !record.note, wide: true },
+                  { label: t("地域"), value: labelOf(regionOptions, record.region) },
+                  { label: t("担当者"), value: record.ownerName ?? t("未設定"), muted: record.ownerName === null },
+                  { label: t("連絡先の氏名"), value: record.contactName || t("未登録"), muted: !record.contactName },
+                  { label: t("メールアドレス"), value: record.email || t("未登録"), muted: !record.email },
+                  { label: t("電話番号"), value: record.phone || t("未登録"), muted: !record.phone },
+                  { label: t("登録日時"), value: formatDateTime(record.createdAt, timeZone, true, locale), numeric: true },
+                  { label: t("メモ"), value: record.note || t("未登録"), muted: !record.note, wide: true },
                 ]}
               />
             ) : (
@@ -398,12 +402,12 @@ function RecordDetailBody(props: RecordDetailProps) {
           <Section data-testid="record-detail-contracts">
             <SectionHeader>
               <SectionTitle ref={contractsRef} tabIndex={-1} className="outline-none">
-                契約
+                {t("契約")}
               </SectionTitle>
               {record && onRegisterContract && contracting.presentation.mode !== "hidden" && record.status === "active" && (
                 <SectionActions>
                   <Button variant="secondary" size="sm" disabled={!contracting.allowed} focusableWhenDisabled aria-describedby={contracting.reason ? "record-detail-contract-reason" : undefined} onClick={onRegisterContract} data-testid="record-detail-register-contract">
-                    契約を登録
+                    {t("契約を登録")}
                   </Button>
                 </SectionActions>
               )}
@@ -419,7 +423,7 @@ function RecordDetailBody(props: RecordDetailProps) {
           <Section data-testid="record-detail-activity">
             <SectionHeader>
               <SectionTitle ref={activityRef} tabIndex={-1} className="outline-none">
-                業務の履歴
+                {t("業務の履歴")}
               </SectionTitle>
             </SectionHeader>
             <Activity
@@ -442,11 +446,11 @@ function RecordDetailBody(props: RecordDetailProps) {
       <AlertDialog open={deleteOpen && record !== null && impact.isCurrent && impact.status === "ready" && impact.data?.canDelete === false} onOpenChange={setDeleteOpen}>
         <AlertDialogContent data-testid="record-detail-cannot-delete">
           <AlertDialogHeader>
-            <AlertDialogTitle>この顧客は削除できません</AlertDialogTitle>
-            <AlertDialogDescription>{impact.data ? deleteDescription(impact.data, impact.status) : ""}</AlertDialogDescription>
+            <AlertDialogTitle>{t("この顧客は削除できません")}</AlertDialogTitle>
+            <AlertDialogDescription>{impact.data ? deleteDescription(impact.data, impact.status, locale) : ""}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>閉じる</AlertDialogCancel>
+            <AlertDialogCancel>{t("閉じる")}</AlertDialogCancel>
             {impact.data?.canArchive && archiving.allowed && record && (
               <AlertDialogAction
                 onClick={() => {
@@ -455,7 +459,7 @@ function RecordDetailBody(props: RecordDetailProps) {
                 }}
                 data-testid="record-detail-delete-archive-instead"
               >
-                代わりにアーカイブ
+                {t("代わりにアーカイブ")}
               </AlertDialogAction>
             )}
           </AlertDialogFooter>
@@ -465,23 +469,29 @@ function RecordDetailBody(props: RecordDetailProps) {
         // 影響を確かめ終えてから開く（契約のある顧客に、破壊的な確認を一瞬でも示さない。取得の失敗は、理由を示して実行を止める）
         open={deleteOpen && record !== null && ((impact.isCurrent && impact.status === "ready" && impact.data?.canDelete === true) || impact.status === "error")}
         onOpenChange={setDeleteOpen}
+        cancelLabel={t("キャンセル")}
+        changedAcknowledgeLabel={locale === "en" ? "I reviewed the updated details" : undefined}
+        closeLabel={locale === "en" ? "Close" : undefined}
+        unknownFallbackMessage={locale === "en" ? "The result could not be confirmed. Check the latest status before trying again, and only repeat the operation if needed." : undefined}
+        formatResultMessage={t}
+        changedNotice={locale === "en" ? "The customer changed while this dialog was open. Review the updated details." : undefined}
         variant="destructive"
-        title="この顧客を削除しますか？"
-        description={deleteDescription(impact.data, impact.status)}
-        confirmLabel="顧客を削除"
+        title={t("この顧客を削除しますか？")}
+        description={deleteDescription(impact.data, impact.status, locale)}
+        confirmLabel={t("顧客を削除")}
         targetKey={record ? `${scopeKey}:${record.id}:${record.version}` : undefined}
         blockedReason={
           impact.status === "loading" || impact.status === "idle"
-            ? "削除の影響を確かめています"
+            ? t("削除の影響を確かめています")
             : impact.status === "error"
-              ? "削除の影響を確かめられませんでした。閉じて、もう一度開いてください"
+              ? t("削除の影響を確かめられませんでした。閉じて、もう一度開いてください")
               : (archiving.reason ?? undefined)
         }
         data-testid="record-detail-delete-confirm"
         onConfirm={async ({ targetKey }) => {
-          if (!record || targetKey !== `${scopeKey}:${record.id}:${record.version}`) return { error: "対象が変わりました。確かめてから、もう一度実行してください。" }
+          if (!record || targetKey !== `${scopeKey}:${record.id}:${record.version}`) return { error: t("対象が変わりました。確かめてから、もう一度実行してください。") }
           const latest = permitLatest(props, "archive")
-          if (!latest.allowed) return { error: latest.reason ?? "削除する権限がありません。" }
+          if (!latest.allowed) return { error: latest.reason ?? t("削除する権限がありません。") }
           try {
             await remove({ id: record.id, version: record.version })
           } catch (e) {
@@ -492,7 +502,7 @@ function RecordDetailBody(props: RecordDetailProps) {
             return
           }
           // 認可を確かめ直している間は、通知に顧客の名前を入れない
-          toast({ variant: "success", title: viewAccessOf(props.access.latest(), props.permissions) === "allowed" ? `${record.name}を削除しました` : "顧客を削除しました" })
+          toast({ variant: "success", title: viewAccessOf(props.access.latest(), props.permissions) === "allowed" ? t(`${record.name}を削除しました`) : t("顧客を削除しました") })
           onDeleted()
         }}
       />
@@ -500,7 +510,12 @@ function RecordDetailBody(props: RecordDetailProps) {
   )
 }
 
-function deleteDescription(impact: DeletionImpact | undefined, status: string) {
+function deleteDescription(impact: DeletionImpact | undefined, status: string, locale: "ja" | "en" = "ja") {
+  if (locale === "en") {
+    if (!impact) return status === "error" ? "Could not check the effect of deletion." : "Checking the effect of deletion."
+    if (!impact.canDelete) return `${impact.contracts === null ? "Contract records" : `${formatCount(impact.contracts, locale)} contract records`} exist, so deleting this customer would change historical metrics. Archive the customer to remove it from the list; you can restore it later.`
+    return `Deleted customers cannot be restored.${impact.applications > 0 ? ` ${formatCount(impact.applications, locale)} applications are linked to this customer.` : ""}`
+  }
   if (!impact) return status === "error" ? "削除の影響を確かめられませんでした。" : "削除の影響を確かめています。"
   if (!impact.canDelete) {
     const contracts = impact.contracts === null ? "契約の記録" : `契約の記録（${formatCount(impact.contracts)}件）`
@@ -524,33 +539,35 @@ function FactsSkeleton({ count }: { count: number }) {
 }
 
 function Contracts({ contracts }: { contracts: ContractSummary[] | null }) {
-  if (contracts === null) return <p className="text-ui text-muted-foreground">契約を閲覧する権限がないため、契約は表示しません。</p>
-  if (contracts.length === 0) return <p className="text-ui text-muted-foreground" data-testid="record-detail-no-contracts">契約はまだありません。顧客の登録だけでは、契約と月額の集計は変わりません。</p>
+  const t = usePageText()
+  const locale = usePageLocale()
+  if (contracts === null) return <p className="text-ui text-muted-foreground">{t("契約を閲覧する権限がないため、契約は表示しません。")}</p>
+  if (contracts.length === 0) return <p className="text-ui text-muted-foreground" data-testid="record-detail-no-contracts">{t("契約はまだありません。顧客の登録だけでは、契約と月額の集計は変わりません。")}</p>
   return (
     <TableScrollArea>
       <Table data-testid="record-detail-contract-table">
-        <TableCaption className="sr-only">契約の一覧</TableCaption>
+        <TableCaption className="sr-only">{t("契約の一覧")}</TableCaption>
         <TableHeader>
           <TableRow>
-            <TableHead>プラン</TableHead>
-            <TableHead>状態</TableHead>
-            <TableHead align="right">契約の月額</TableHead>
-            <TableHead>契約期間</TableHead>
-            <TableHead>開始日</TableHead>
-            <TableHead>解約の発効日</TableHead>
+            <TableHead>{t("プラン")}</TableHead>
+            <TableHead>{t("状態")}</TableHead>
+            <TableHead align="right">{t("契約の月額")}</TableHead>
+            <TableHead>{t("契約期間")}</TableHead>
+            <TableHead>{t("開始日")}</TableHead>
+            <TableHead>{t("解約の発効日")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {contracts.map((k) => (
             <TableRow key={k.id}>
               <TableCell className="whitespace-nowrap">{k.planLabel}</TableCell>
-              <TableCell className="whitespace-nowrap">{contractStateLabels[k.state]}</TableCell>
+              <TableCell className="whitespace-nowrap">{t(contractStateLabels[k.state])}</TableCell>
               <TableCell align="right" className="tabular-nums whitespace-nowrap">
-                {formatYen(k.fee)}
+                {formatYen(k.fee, locale)}
               </TableCell>
               <TableCell className="whitespace-nowrap">{k.termLabel}</TableCell>
-              <TableCell className="tabular-nums whitespace-nowrap">{formatDateString(k.startDate)}</TableCell>
-              <TableCell className="tabular-nums whitespace-nowrap">{k.endDate ? formatDateString(k.endDate) : <span className="text-muted-foreground">—</span>}</TableCell>
+              <TableCell className="tabular-nums whitespace-nowrap">{formatDateString(k.startDate, locale)}</TableCell>
+              <TableCell className="tabular-nums whitespace-nowrap">{k.endDate ? formatDateString(k.endDate, locale) : <span className="text-muted-foreground">—</span>}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -570,13 +587,14 @@ function Activity({
   onMore: () => void
   onRetry: () => void
 }) {
+  const t = usePageText()
   // 業務の履歴だけの失敗は、この領域だけで示す（詳細のほかの情報は表示したまま）
-  if (state.status === "error" && !state.data) return <DataRegionError title="業務の履歴を取得できませんでした" onRetry={onRetry} data-testid="record-detail-activity-error" />
+  if (state.status === "error" && !state.data) return <DataRegionError retryLabel={t("再試行")} title={t("業務の履歴を取得できませんでした")} onRetry={onRetry} data-testid="record-detail-activity-error" />
   // 「さらに表示」の取得の失敗：取得できた分を残し、この領域に理由と再試行を示す
   const moreFailed = state.status === "error" && state.data !== undefined
   if (!state.data) return <FactsSkeleton count={2} />
   const { items, hasMore } = state.data
-  if (items.length === 0) return <p className="text-ui text-muted-foreground">業務の履歴はありません。</p>
+  if (items.length === 0) return <p className="text-ui text-muted-foreground">{t("業務の履歴はありません。")}</p>
   return (
     <div className="flex flex-col gap-4">
       <ol className="flex flex-col gap-5" data-testid="record-detail-activity-list" aria-busy={state.status === "refreshing" || undefined}>
@@ -584,17 +602,17 @@ function Activity({
           <ActivityEntry key={item.id} item={item} timeZone={timeZone} />
         ))}
       </ol>
-      {state.refreshFailed && <p className="text-ui text-muted-foreground">最新の履歴を取得できませんでした。前回取得した履歴を表示しています。</p>}
+      {state.refreshFailed && <p className="text-ui text-muted-foreground">{t("最新の履歴を取得できませんでした。前回取得した履歴を表示しています。")}</p>}
       {/* 失敗しても「さらに表示」を残し、押すと取得し直す（押したボタンを消さず、フォーカスを <body> に落とさない） */}
       {moreFailed && (
         <p role="alert" className="text-ui text-destructive" data-testid="record-detail-activity-more-error">
-          続きの業務の履歴を取得できませんでした。もう一度「さらに表示」を押してください。
+          {t("続きの業務の履歴を取得できませんでした。もう一度「さらに表示」を押してください。")}
         </p>
       )}
       {(hasMore || moreFailed) && (
         <div>
           <Button variant="secondary" size="sm" onClick={moreFailed ? onRetry : onMore} loading={state.status === "refreshing" || state.status === "loading"} data-testid="record-detail-activity-more">
-            さらに表示
+            {t("さらに表示")}
           </Button>
         </div>
       )}
@@ -603,6 +621,8 @@ function Activity({
 }
 
 function ActivityEntry({ item, timeZone }: { item: ActivityItem; timeZone?: string }) {
+  const t = usePageText()
+  const locale = usePageLocale()
   return (
     <li className="flex flex-col gap-1 border-s-2 border-border ps-4" data-testid="record-detail-activity-item">
       <p className="text-body">{item.summary}</p>
@@ -610,14 +630,14 @@ function ActivityEntry({ item, timeZone }: { item: ActivityItem; timeZone?: stri
         <ul className="flex flex-col gap-0.5 text-ui">
           {item.changes.map((c) => (
             <li key={c.label} className="[overflow-wrap:anywhere]">
-              {c.before === null ? `${c.label}：${c.after ?? "未設定"}` : `${c.label}：${c.before} → ${c.after ?? "未設定"}`}
+              {c.before === null ? `${c.label}：${c.after ?? t("未設定")}` : `${c.label}：${c.before} → ${c.after ?? t("未設定")}`}
             </li>
           ))}
         </ul>
       )}
       <p className="text-caption text-muted-foreground tabular-nums">
-        {formatDateTime(item.at, timeZone)}
-        {item.actorName ? `・${item.actorName}` : ""}
+        {formatDateTime(item.at, timeZone, true, locale)}
+        {item.actorName ? (locale === "en" ? ` · ${item.actorName}` : `・${item.actorName}`) : ""}
       </p>
     </li>
   )

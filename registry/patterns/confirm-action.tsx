@@ -62,6 +62,11 @@ function ConfirmActionDialog({
   confirmLabel,
   retryLabel,
   cancelLabel = "キャンセル",
+  changedAcknowledgeLabel = "変更後の内容を確かめました",
+  closeLabel = "閉じる",
+  unknownFallbackMessage = "実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。",
+  confirmationMismatchMessage = "入力した文字が一致していません",
+  formatResultMessage = (message) => message,
   variant = "default",
   progress = "inline",
   confirmationText,
@@ -86,6 +91,16 @@ function ConfirmActionDialog({
   /** 失敗した後の実行のボタン。省略すると confirmLabel */
   retryLabel?: string
   cancelLabel?: string
+  /** 対象の変更を確認したボタン。省略時は日本語。 */
+  changedAcknowledgeLabel?: string
+  /** 結果不明時に実行ボタンの代わりに置く閉じるボタン。省略時は日本語。 */
+  closeLabel?: string
+  /** FormSaveError 以外の例外で結果を確認できない場合の表示。 */
+  unknownFallbackMessage?: string
+  /** 確認文字列の入力が一致しない場合の表示。 */
+  confirmationMismatchMessage?: string
+  /** 失敗・結果不明のメッセージを表示時に整形する。 */
+  formatResultMessage?: (message: string) => string
   /** destructive：削除などの破壊的な操作。default：通常の確認（Primary） */
   variant?: "default" | "destructive"
   /** inline：Dialog の中で処理中を示す。external：実行を始めた時点で閉じる（一括の操作） */
@@ -188,20 +203,20 @@ function ConfirmActionDialog({
       result =
         e instanceof FormSaveError && e.outcome === "failed"
           ? { error: e.message }
-          : { unknown: e instanceof FormSaveError ? e.message : "実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。" }
+          : { unknown: e instanceof FormSaveError ? e.message : unknownFallbackMessage }
     }
     // 閉じた後、開き直した後の古い結果は使わない
     if (gen !== generation.current) return
     running.current = false
     setPending(false)
     if (result && "error" in result) {
-      setError(result.error)
+      setError(formatResultMessage(result.error))
       return
     }
     if (result && "unknown" in result) {
-      unknownByKey.current.set(key, result.unknown)
+      unknownByKey.current.set(key, formatResultMessage(result.unknown))
       focusUnknown.current = true
-      setUnknown(result.unknown)
+      setUnknown(formatResultMessage(result.unknown))
       onUnknown?.(key)
       return
     }
@@ -226,7 +241,7 @@ function ConfirmActionDialog({
             <AlertDescription>{changedNotice}</AlertDescription>
             <AlertAction>
               <Button size="sm" variant="secondary" onClick={() => setAckedKey(targetKey)}>
-                変更後の内容を確かめました
+                {changedAcknowledgeLabel}
               </Button>
             </AlertAction>
           </Alert>
@@ -246,7 +261,7 @@ function ConfirmActionDialog({
                 if (e.key === "Enter") e.preventDefault()
               }}
             />
-            {!matches && typed.length > 0 && <FieldDescription>入力した文字が一致していません</FieldDescription>}
+            {!matches && typed.length > 0 && <FieldDescription>{confirmationMismatchMessage}</FieldDescription>}
           </Field>
         )}
         {error && (
@@ -265,7 +280,7 @@ function ConfirmActionDialog({
           </Alert>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>{unknown ? "閉じる" : cancelLabel}</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>{unknown ? closeLabel : cancelLabel}</AlertDialogCancel>
           {!unknown && (
             <AlertDialogAction
               variant={variant === "destructive" ? "destructive" : "default"}

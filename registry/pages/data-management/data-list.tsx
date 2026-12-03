@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { usePageLocale, usePageText } from "./locale"
 import { createColumnHelper, useTable, type ColumnPinningState, type ColumnVisibilityState } from "@tanstack/react-table"
 import { ChevronDown, Columns3, Ellipsis, SlidersHorizontal } from "lucide-react"
 
@@ -72,6 +73,7 @@ import {
   type OwnerOption,
 } from "./customer-data"
 import { Facts } from "./record-parts"
+import { PageLocaleProvider } from "./locale"
 
 // Flow Design Pages / Data Management：Data List（顧客の一覧）。資料は docs/web/pages/data-list.md。
 // 対象を理解する → 検索と絞り込み → 対象を特定する → 確かめる（簡易の詳細）・操作する、の順に並べる。
@@ -171,10 +173,12 @@ type ExportColumn = { id: string; label: string; value: (r: CustomerRecord) => s
 
 /** 利用者と組織ごとに作り直す（前の組織の選択、開いている確認、取り消しの通知、表示の設定を持ち越さない） */
 export function DataList(props: DataListProps) {
-  return <DataListBody key={props.scopeKey} {...props} />
+  return <PageLocaleProvider locale={props.locale}><DataListBody key={props.scopeKey} {...props} /></PageLocaleProvider>
 }
 
 function DataListBody(props: DataListProps) {
+  const t = usePageText()
+  const locale = usePageLocale()
   const {
     scopeKey,
     dataScopeKey,
@@ -286,7 +290,7 @@ function DataListBody(props: DataListProps) {
     if (names.current.scope !== dataScopeKey) names.current = { scope: dataScopeKey, map: new Map() }
     if (data.isCurrent) for (const r of rows) names.current.map.set(r.id, r.name)
   }, [rows, dataScopeKey, data.isCurrent])
-  const nameOf = (id: string) => (names.current.scope === dataScopeKey ? names.current.map.get(id) : undefined) ?? "表示していない顧客"
+  const nameOf = (id: string) => (names.current.scope === dataScopeKey ? names.current.map.get(id) : undefined) ?? t("表示していない顧客")
 
   // ---------------------------------------------------------------- 表示の設定（列、行の高さ）
   // 既定で隠す列：連絡先と更新日時。モバイルでは地域も隠し、判断に必要な列（契約の状態、月額）を最初の表示に入れる
@@ -341,7 +345,7 @@ function DataListBody(props: DataListProps) {
     }
     requestAnimationFrame(check)
   }
-  const actionName = (a: CustomerBulkAction) => (a.type === "archive" ? "アーカイブ" : a.type === "restore" ? "アーカイブの解除" : "担当者の変更")
+  const actionName = (a: CustomerBulkAction) => (a.type === "archive" ? t("アーカイブ") : a.type === "restore" ? t("アーカイブの解除") : t("担当者の変更"))
   const action = useBulkAction<DataListQuery, CustomerBulkAction>({
     scopeKey,
     run: async (target, { signal, payload }) => {
@@ -351,7 +355,7 @@ function DataListBody(props: DataListProps) {
           return await runBulk(ids, payload, { signal })
         } catch (e) {
           if (e instanceof BulkRequestError && e.outcome === "failed") throw e
-          return ids.map((id) => ({ id, outcome: "unknown" as const, message: "結果を受け取れませんでした" }))
+          return ids.map((id) => ({ id, outcome: "unknown" as const, message: t("結果を受け取れませんでした") }))
         }
       }
       if (target.kind === "ids") return runOrUnknown(target.ids)
@@ -361,7 +365,7 @@ function DataListBody(props: DataListProps) {
       try {
         ids = (await fetchMatchingIds({ search: target.query.search, filters: target.query.filters }, { signal })).filter((id) => !target.excludedIds.includes(id))
       } catch {
-        throw new BulkRequestError("対象を確定できなかったため、実行していません。", "failed")
+        throw new BulkRequestError(t("対象を確定できなかったため、実行していません。"), "failed")
       }
       return { items: await runOrUnknown(ids), confirmedCount: ids.length }
     },
@@ -370,7 +374,7 @@ function DataListBody(props: DataListProps) {
       setLookupNotice(null)
       reload()
       if (isBulkFullySucceeded(summary)) {
-        toast({ variant: "success", title: `${fmt(summary.succeeded.length)}件の顧客の${actionName(summary.payload)}が完了しました` })
+        toast({ variant: "success", title: locale === "en" ? `${summary.payload.type === "archive" ? "Archived" : summary.payload.type === "restore" ? "Restored" : "Changed the owner for"} ${fmt(summary.succeeded.length)} ${summary.succeeded.length === 1 ? "customer" : "customers"}.` : t(`${fmt(summary.succeeded.length)}件の顧客の${actionName(summary.payload)}が完了しました`) })
         keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
       } else keepFocus(() => resultRef.current)
     },
@@ -391,17 +395,17 @@ function DataListBody(props: DataListProps) {
         return payload.type === "archive" ? s.status === "archived" : payload.type === "restore" ? s.status === "active" : s.ownerId === payload.ownerId
       }
       const resolved = action.resolveUnknown(
-        ids.map((id) => (applied(id) ? { id, outcome: "succeeded" as const } : { id, outcome: "failed" as const, message: states[id] ? "変更されていませんでした" : "顧客が見つかりません" })),
+        ids.map((id) => (applied(id) ? { id, outcome: "succeeded" as const } : { id, outcome: "failed" as const, message: states[id] ? t("変更されていませんでした") : t("顧客が見つかりません") })),
         { from }
       )
       if (resolved > 0) {
         const done = ids.filter(applied)
         const notDone = ids.filter((id) => !applied(id))
-        setLookupNotice(`状態を確かめました：${fmt(done.length)}件は変更されていました${notDone.length ? `。${fmt(notDone.length)}件は変更されていませんでした` : ""}`)
+        setLookupNotice(t(`状態を確かめました：${fmt(done.length)}件は変更されていました${notDone.length ? `。${fmt(notDone.length)}件は変更されていませんでした` : ""}`))
         reload()
       }
     } catch {
-      toast({ variant: "destructive", title: "状態を確かめられませんでした", description: "時間をおいて、もう一度確かめてください。" })
+      toast({ variant: "destructive", title: t("状態を確かめられませんでした"), description: t("時間をおいて、もう一度確かめてください。") })
     } finally {
       setChecking(false)
     }
@@ -430,7 +434,7 @@ function DataListBody(props: DataListProps) {
     // 実行の直前に、最新の認可と接続で確かめる
     const latest = permitLatest(props, "archive")
     if (!latest.allowed) {
-      toast({ variant: "destructive", title: next === "archived" ? "アーカイブしていません" : "アーカイブを解除していません", description: latest.reason ?? undefined })
+      toast({ variant: "destructive", title: next === "archived" ? t("アーカイブしていません") : t("アーカイブを解除していません"), description: latest.reason ?? undefined })
       return
     }
     await undo.run({
@@ -439,10 +443,10 @@ function DataListBody(props: DataListProps) {
         await backward(result)
         reload()
       },
-      title: next === "archived" ? `${name}をアーカイブしました` : `${name}のアーカイブを解除しました`,
-      undoneTitle: next === "archived" ? `${name}のアーカイブを解除しました` : `${name}をアーカイブしました`,
-      failedTitle: next === "archived" ? "アーカイブできませんでした" : "アーカイブを解除できませんでした",
-      unknownTitle: next === "archived" ? "アーカイブされたかを確かめられていません" : "アーカイブが解除されたかを確かめられていません",
+      title: next === "archived" ? t(`${name}をアーカイブしました`) : t(`${name}のアーカイブを解除しました`),
+      undoneTitle: next === "archived" ? t(`${name}のアーカイブを解除しました`) : t(`${name}をアーカイブしました`),
+      failedTitle: next === "archived" ? t("アーカイブできませんでした") : t("アーカイブを解除できませんでした"),
+      unknownTitle: next === "archived" ? t("アーカイブされたかを確かめられていません") : t("アーカイブが解除されたかを確かめられていません"),
     })
     reload()
   }
@@ -486,30 +490,30 @@ function DataListBody(props: DataListProps) {
 
   // ---------------------------------------------------------------- 書き出し
   const exportColumnsAll: ExportColumn[] = [
-    { id: "name", label: "会社名", value: (r) => r.name },
+    { id: "name", label: t("会社名"), value: (r) => r.name },
     ...(contractsVisible
       ? [
-          { id: "standing", label: "契約の状態", value: (r: CustomerRecord) => (r.standing ? standingLabels[r.standing] : null) },
-          { id: "mrr", label: "月額（円）", value: (r: CustomerRecord) => r.mrr },
+          { id: "standing", label: t("契約の状態"), value: (r: CustomerRecord) => (r.standing ? t(standingLabels[r.standing]) : null) },
+          { id: "mrr", label: t("月額（円）"), value: (r: CustomerRecord) => r.mrr },
         ]
       : []),
-    { id: "owner", label: "担当者", value: (r) => r.ownerName ?? "未設定" },
-    { id: "region", label: "地域", value: (r) => labelOf(regionOptions, r.region) },
-    { id: "contactName", label: "連絡先の氏名", value: (r) => r.contactName, sensitive: true },
-    { id: "email", label: "メールアドレス", value: (r) => r.email, sensitive: true },
-    { id: "updatedAt", label: "更新日時", value: (r) => formatDateTime(r.updatedAt, timeZone) },
+    { id: "owner", label: t("担当者"), value: (r) => r.ownerName ?? t("未設定") },
+    { id: "region", label: t("地域"), value: (r) => labelOf(regionOptions, r.region) },
+    { id: "contactName", label: t("連絡先の氏名"), value: (r) => r.contactName, sensitive: true },
+    { id: "email", label: t("メールアドレス"), value: (r) => r.email, sensitive: true },
+    { id: "updatedAt", label: t("更新日時"), value: (r) => formatDateTime(r.updatedAt, timeZone, true, locale) },
   ]
   const visibleExportColumns = exportColumnsAll.filter((c) => effectiveVisibility[c.id] !== false)
   const sensitiveColumns = visibleExportColumns.filter((c) => c.sensitive)
   const [exportRequest, setExportRequest] = React.useState<{ target: ExportTarget; scope: ExportScope; count: number | null; columns: ExportColumn[] } | null>(null)
   const [exportBusy, setExportBusy] = React.useState(false)
   const [exportStatus, setExportStatus] = React.useState("")
-  const exportBlocked = locked ? "一覧を取得し終えるまで、エクスポートできません" : total === 0 ? "エクスポートする顧客がありません" : exporting.reason
+  const exportBlocked = locked ? t("一覧を取得し終えるまで、エクスポートできません") : total === 0 ? t("エクスポートする顧客がありません") : exporting.reason
   const exportGuard = useScopeGuard(scopeKey)
   const download = async (request: NonNullable<typeof exportRequest>) => {
     const latest = permitLatest(props, "export")
     if (!latest.allowed) {
-      toast({ variant: "destructive", title: "書き出していません", description: latest.reason ?? undefined })
+      toast({ variant: "destructive", title: t("書き出していません"), description: latest.reason ?? undefined })
       return
     }
     const ticket = exportGuard.begin("export")
@@ -520,7 +524,7 @@ function DataListBody(props: DataListProps) {
       // 始めた後にスコープが変わった、アンマウントされた：前のスコープの内容をダウンロードしない
       if (!exportGuard.isLatest(ticket)) return
       const lines = [request.columns.map((c) => escapeCsvCell(c.label)), ...records.map((r) => request.columns.map((c) => escapeCsvCell(c.value(r))))]
-      const name = exportFileName({ kind: "顧客", scope: fileScopeNames[request.scope], date: new Date(now()), extension: "csv" })
+      const name = exportFileName({ kind: t("顧客"), scope: t(fileScopeNames[request.scope]), date: new Date(now()), extension: "csv" })
       // Excel で開く形式（BOM 付きの UTF-8。式として解釈されうる値の先頭に ' を付ける）
       const blob = new Blob(["﻿", lines.map((l) => l.join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" })
       const url = URL.createObjectURL(blob)
@@ -532,9 +536,9 @@ function DataListBody(props: DataListProps) {
       a.click()
       a.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      setExportStatus(`${fmt(records.length)}件をエクスポートしました（${name}）`)
+      setExportStatus(t(`${fmt(records.length)}件をエクスポートしました（${name}）`))
     } catch {
-      if (exportGuard.isLatest(ticket)) toast({ variant: "destructive", title: "エクスポートできませんでした", description: "時間をおいて、もう一度お試しください。" })
+      if (exportGuard.isLatest(ticket)) toast({ variant: "destructive", title: t("エクスポートできませんでした"), description: t("時間をおいて、もう一度お試しください。") })
     } finally {
       if (exportGuard.isLatest(ticket)) setExportBusy(false)
     }
@@ -552,62 +556,62 @@ function DataListBody(props: DataListProps) {
       helper.columns([
         helper.display({
           id: "select",
-          header: ({ table }) => <DataTablePageCheckbox table={table} />,
-          cell: ({ row }) => <DataTableRowCheckbox row={row} label={`${row.original.name}を選択`} />,
+          header: ({ table }) => <DataTablePageCheckbox table={table} label={t("このページの行をすべて選択")} />,
+          cell: ({ row }) => <DataTableRowCheckbox row={row} label={t(`${row.original.name}を選択`)} />,
           size: 48,
           enableSorting: false,
           enableHiding: false,
         }),
         helper.accessor("name", {
-          header: ({ column }) => <DataTableColumnHeader column={column} title="会社名" />,
-          meta: { label: "会社名" },
+          header: ({ column }) => <DataTableColumnHeader column={column} title={t("会社名")} />,
+          meta: { label: t("会社名") },
           enableHiding: false,
           cell: ({ row }) => (
             <span className="flex min-w-36 flex-col items-start sm:min-w-48">
               <DataTableRowTrigger row={row}>{row.original.name}</DataTableRowTrigger>
-              {row.original.status === "archived" && <span className="text-caption text-muted-foreground">アーカイブ済み</span>}
+              {row.original.status === "archived" && <span className="text-caption text-muted-foreground">{t("アーカイブ済み")}</span>}
             </span>
           ),
         }),
         helper.accessor("standing", {
-          header: ({ column }) => <DataTableColumnHeader column={column} title="契約の状態" />,
-          meta: { label: "契約の状態", cellClassName: "whitespace-nowrap" },
+          header: ({ column }) => <DataTableColumnHeader column={column} title={t("契約の状態")} />,
+          meta: { label: t("契約の状態"), cellClassName: "whitespace-nowrap" },
           cell: ({ getValue }) => {
             const v = getValue()
-            return v ? standingLabels[v] : <span className="text-muted-foreground">{UNAVAILABLE}</span>
+            return v ? t(standingLabels[v]) : <span className="text-muted-foreground">{t(UNAVAILABLE)}</span>
           },
         }),
         helper.accessor("mrr", {
-          header: ({ column }) => <DataTableColumnHeader column={column} title="月額" />,
-          meta: { label: "月額", align: "right", cellClassName: "tabular-nums whitespace-nowrap", headerClassName: "whitespace-nowrap" },
+          header: ({ column }) => <DataTableColumnHeader column={column} title={t("月額")} />,
+          meta: { label: t("月額"), align: "right", cellClassName: "tabular-nums whitespace-nowrap", headerClassName: "whitespace-nowrap" },
           sortDescFirst: true,
           cell: ({ getValue }) => {
             const v = getValue()
-            return v === null ? <span className="text-muted-foreground">{UNAVAILABLE}</span> : formatYen(v)
+            return v === null ? <span className="text-muted-foreground">{t(UNAVAILABLE)}</span> : formatYen(v, locale)
           },
         }),
         helper.accessor("ownerName", {
           id: "owner",
-          header: ({ column }) => <DataTableColumnHeader column={column} title="担当者" />,
-          meta: { label: "担当者", cellClassName: "whitespace-nowrap" },
-          cell: ({ getValue }) => getValue() ?? <span className="text-muted-foreground">未設定</span>,
+          header: ({ column }) => <DataTableColumnHeader column={column} title={t("担当者")} />,
+          meta: { label: t("担当者"), cellClassName: "whitespace-nowrap" },
+          cell: ({ getValue }) => getValue() ?? <span className="text-muted-foreground">{t("未設定")}</span>,
         }),
         helper.accessor("region", {
-          header: ({ column }) => <DataTableColumnHeader column={column} title="地域" />,
-          meta: { label: "地域", cellClassName: "whitespace-nowrap" },
+          header: ({ column }) => <DataTableColumnHeader column={column} title={t("地域")} />,
+          meta: { label: t("地域"), cellClassName: "whitespace-nowrap" },
           cell: ({ getValue }) => labelOf(regionOptions, getValue()),
         }),
-        helper.accessor("contactName", { header: "連絡先の氏名", meta: { label: "連絡先の氏名", cellClassName: "whitespace-nowrap" }, enableSorting: false }),
-        helper.accessor("email", { header: "メールアドレス", meta: { label: "メールアドレス" }, enableSorting: false }),
+        helper.accessor("contactName", { header: t("連絡先の氏名"), meta: { label: t("連絡先の氏名"), cellClassName: "whitespace-nowrap" }, enableSorting: false }),
+        helper.accessor("email", { header: t("メールアドレス"), meta: { label: t("メールアドレス") }, enableSorting: false }),
         helper.accessor("updatedAt", {
-          header: ({ column }) => <DataTableColumnHeader column={column} title="更新日時" />,
-          meta: { label: "更新日時", cellClassName: "tabular-nums whitespace-nowrap" },
+          header: ({ column }) => <DataTableColumnHeader column={column} title={t("更新日時")} />,
+          meta: { label: t("更新日時"), cellClassName: "tabular-nums whitespace-nowrap" },
           sortDescFirst: true,
-          cell: ({ getValue }) => formatDateTime(getValue(), timeZone),
+          cell: ({ getValue }) => formatDateTime(getValue(), timeZone, true, locale),
         }),
         helper.display({
           id: "actions",
-          header: () => <span className="sr-only">操作</span>,
+          header: () => <span className="sr-only">{t("操作")}</span>,
           cell: ({ row }) => <RowMenu record={row.original} />,
           size: 56,
           enableSorting: false,
@@ -615,7 +619,7 @@ function DataListBody(props: DataListProps) {
         }),
       ]),
     // RowMenu は最新の描画の関数を Context で受け取る（列の定義を描画ごとに作り直さない）
-    [regionOptions, timeZone]
+    [regionOptions, timeZone, t, locale]
   )
   const table = useTable({
     ...dataTableDefaults,
@@ -646,8 +650,8 @@ function DataListBody(props: DataListProps) {
   })
 
   // ---------------------------------------------------------------- 絞り込み
-  const ownerFilterOptions: Option[] = [{ value: UNASSIGNED, label: "未設定" }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))]
-  const ownerChoiceItems: Option[] = [{ value: UNASSIGNED, label: "未設定にする" }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))]
+  const ownerFilterOptions: Option[] = [{ value: UNASSIGNED, label: t("未設定") }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))]
+  const ownerChoiceItems: Option[] = [{ value: UNASSIGNED, label: t("未設定にする") }, ...(ownerOptions ?? []).map((o) => ({ value: o.value, label: o.label }))]
   // 担当者の候補を取得している間は選ばせない（「未設定にする」だけが見えて、理由がわからない状態にしない）。
   // 取得できなかった場合は、担当者を外すこと（未設定にする）だけを選べる
   const ownerChoiceLoading = ownerOptions === null && !ownerOptionsFailed
@@ -655,17 +659,17 @@ function DataListBody(props: DataListProps) {
   // 取得中は「未設定にする」も選べない状態として、理由を示す）
   const chosenOwner = ownerChoiceLoading ? undefined : ownerChoice === null || (ownerChoice !== undefined && (ownerOptions ?? []).some((o) => o.value === ownerChoice)) ? ownerChoice : undefined
   // 取得中の理由は、確認の Alert（blockedReason）だけに示す（同じ文を 2 回並べない）
-  const ownerChoiceNote = !ownerChoiceLoading && ownerOptionsFailed ? "担当者の候補を取得できませんでした。選べるのは「未設定にする」だけです" : null
+  const ownerChoiceNote = !ownerChoiceLoading && ownerOptionsFailed ? t("担当者の候補を取得できませんでした。選べるのは「未設定にする」だけです") : null
   // 常に表示する条件（Select の中に値が見える）は Chip に重ねない。モバイルでは、すべての条件を Drawer にまとめるため、すべてを Chip で示す
   // 契約を閲覧できない利用者は、契約の状態の Select を表示しないため、URL などで受け取った条件を Chip で示す（原因の条件を隠さない）
   const hiddenKeys: (keyof CustomerFilters)[] = mobile || !contractsVisible ? ["standing", "ownerIds", "regions", "planIds", "status"].filter((k) => mobile || k !== "ownerIds") as (keyof CustomerFilters)[] : ["regions", "planIds", "status"]
   const moreKeys: (keyof CustomerFilters)[] = ["regions", "planIds", "status"]
   const applied: AppliedFilter[] = []
-  if (hiddenKeys.includes("standing")) for (const s of q.filters.standing) applied.push({ id: `standing:${s}`, label: "契約の状態", value: standingLabels[s], onRemove: () => browse.setFilters({ standing: q.filters.standing.filter((x) => x !== s) }) })
-  if (hiddenKeys.includes("ownerIds")) for (const o of q.filters.ownerIds) applied.push({ id: `owner:${o}`, label: "担当者", value: optionLabel(ownerFilterOptions, o) ?? (ownerOptionsFailed ? "取得できませんでした" : ownerOptions === null ? "取得中" : "選べないメンバー"), onRemove: () => browse.setFilters({ ownerIds: q.filters.ownerIds.filter((x) => x !== o) }) })
-  for (const r of q.filters.regions) applied.push({ id: `region:${r}`, label: "地域", value: labelOf(regionOptions, r), onRemove: () => browse.setFilters({ regions: q.filters.regions.filter((x) => x !== r) }) })
-  for (const p of q.filters.planIds) applied.push({ id: `plan:${p}`, label: "プラン", value: labelOf(planOptions, p), onRemove: () => browse.setFilters({ planIds: q.filters.planIds.filter((x) => x !== p) }) })
-  if (q.filters.status !== "active") applied.push({ id: "status", label: "表示する顧客", value: q.filters.status === "all" ? "アーカイブ済みを含む" : statusLabels.archived, onRemove: () => browse.setFilters({ status: "active" }) })
+  if (hiddenKeys.includes("standing")) for (const s of q.filters.standing) applied.push({ id: `standing:${s}`, label: t("契約の状態"), value: t(standingLabels[s]), onRemove: () => browse.setFilters({ standing: q.filters.standing.filter((x) => x !== s) }) })
+  if (hiddenKeys.includes("ownerIds")) for (const o of q.filters.ownerIds) applied.push({ id: `owner:${o}`, label: t("担当者"), value: optionLabel(ownerFilterOptions, o) ?? (ownerOptionsFailed ? t("取得できませんでした") : ownerOptions === null ? t("取得中") : t("選べないメンバー")), onRemove: () => browse.setFilters({ ownerIds: q.filters.ownerIds.filter((x) => x !== o) }) })
+  for (const r of q.filters.regions) applied.push({ id: `region:${r}`, label: t("地域"), value: labelOf(regionOptions, r), onRemove: () => browse.setFilters({ regions: q.filters.regions.filter((x) => x !== r) }) })
+  for (const p of q.filters.planIds) applied.push({ id: `plan:${p}`, label: t("プラン"), value: labelOf(planOptions, p), onRemove: () => browse.setFilters({ planIds: q.filters.planIds.filter((x) => x !== p) }) })
+  if (q.filters.status !== "active") applied.push({ id: "status", label: t("表示する顧客"), value: q.filters.status === "all" ? t("アーカイブ済みを含む") : statusLabels.archived, onRemove: () => browse.setFilters({ status: "active" }) })
   const moreCount = countActiveFilters(q.filters, defaultCustomerFilters, moreKeys)
   const draft = useFilterDraft<CustomerFilters>({ value: q.filters, onApply: (f) => browse.setFilters(f), defaultValue: defaultCustomerFilters })
   const allCount = countActiveFilters(q.filters, defaultCustomerFilters)
@@ -674,7 +678,7 @@ function DataListBody(props: DataListProps) {
   const reasons = uniqueReasons(exportBlocked, edit.reason, archiving.reason)
   // 権限による制限は、操作ごとの文（支援技術が各操作から読む）を重ねて見せずに、1 行にまとめて見せる
   const byAuthorization = (p: ReturnType<typeof permitOf>) => !p.allowed && p.presentation.mode !== "hidden" && p.presentation.reason?.kind === "authorization"
-  const deniedLabels = ([["登録", create], ["エクスポート", exporting], ["編集", edit], ["アーカイブと削除", archiving]] as const).filter(([, p]) => byAuthorization(p)).map(([label]) => label)
+  const deniedLabels = ([[t("登録"), create], [t("エクスポート"), exporting], [t("編集"), edit], [t("アーカイブと削除"), archiving]] as const).filter(([, p]) => byAuthorization(p)).map(([label]) => label)
   const authorizationReasons = new Set([create, exporting, edit, archiving].filter(byAuthorization).map((p) => p.reason))
   const reasonId = (r: string | null | undefined) => (r ? `data-list-reason-${reasons.indexOf(r)}` : undefined)
   const showArchive = q.filters.status !== "archived"
@@ -743,8 +747,16 @@ function DataListBody(props: DataListProps) {
   // 選択の件数と一括操作。モバイルでは、選択中だけ画面の下に固定する（選択で表の位置を動かさない。bulk-actions.md）
   const selectionBar = (
                 <DataTableSelectionBar
+                  {...(locale === "en" ? { labels: {
+                    region: "Selected row actions",
+                    selectedCount: (count: number) => `${fmt(count)} rows selected`,
+                    hiddenCount: (count: number) => ` (including ${fmt(count)} outside this page)`,
+                    allSelected: (matching: number | undefined, excluded: number) => matching === undefined ? `All matching rows selected${excluded ? `, excluding ${fmt(excluded)}` : ""}` : `${fmt(Math.max(0, matching - excluded))} of ${fmt(matching)} matching rows selected`,
+                    selectAll: (matching?: number) => matching === undefined ? "Select all matching rows" : `Select all ${fmt(matching)} matching rows`,
+                    clearSelection: "Clear selection",
+                  } } : {})}
                   disabled={locked}
-                  disabledReason={data.refreshFailed ? "再取得するまで操作できません" : undefined}
+                  disabledReason={data.refreshFailed ? t("再取得するまで操作できません") : undefined}
                   selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
                   hiddenCount={selection.hiddenCount ?? 0}
                   onClearSelection={selection.clear}
@@ -757,7 +769,7 @@ function DataListBody(props: DataListProps) {
                   }}
                 >
                   {running ? (
-                    <BulkRunStatus action={action.running!.action} count={action.running?.target.kind === "ids" ? action.running.target.ids.length : (action.running?.target.expectedCount ?? null)} progress={action.progress} />
+                    <BulkRunStatus action={action.running!.action} count={action.running?.target.kind === "ids" ? action.running.target.ids.length : (action.running?.target.expectedCount ?? null)} progress={action.progress} locale={locale} />
                   ) : (
                     <>
                       <Button
@@ -769,26 +781,26 @@ function DataListBody(props: DataListProps) {
                         onClick={() => startExport({ kind: "ids", ids: [...selection.selectedIds] }, "selected", selection.selectedIds.length)}
                         data-testid="data-list-export-selected"
                       >
-                        CSV をダウンロード
+                        {t("CSV をダウンロード")}
                       </Button>
                       {selection.mode !== "ids" && !exportBlocked && (
                         <span id="data-list-all-export" className="sr-only">
-                          検索結果の全件の選択では、選んだ行の書き出しはできません。表の上の「エクスポート」を使ってください
+                          {t("検索結果の全件の選択では、選んだ行の書き出しはできません。表の上の「エクスポート」を使ってください")}
                         </span>
                       )}
                       {edit.presentation.mode !== "hidden" && (
                         <Button size="sm" variant="secondary" disabled={locked || !edit.allowed} focusableWhenDisabled aria-describedby={reasonId(edit.reason)} onClick={() => { setOwnerChoice(undefined); setConfirm("assign-owner") }} data-testid="data-list-bulk-owner">
-                          担当者を変更
+                          {t("担当者を変更")}
                         </Button>
                       )}
                       {archiving.presentation.mode !== "hidden" && showArchive && (
                         <Button size="sm" variant="secondary" disabled={locked || !archiving.allowed} focusableWhenDisabled aria-describedby={reasonId(archiving.reason)} onClick={() => setConfirm("archive")} data-testid="data-list-bulk-archive">
-                          アーカイブ
+                          {t("アーカイブ")}
                         </Button>
                       )}
                       {archiving.presentation.mode !== "hidden" && showRestore && (
                         <Button size="sm" variant="secondary" disabled={locked || !archiving.allowed} focusableWhenDisabled aria-describedby={reasonId(archiving.reason)} onClick={() => setConfirm("restore")} data-testid="data-list-bulk-restore">
-                          アーカイブを解除
+                          {t("アーカイブを解除")}
                         </Button>
                       )}
                     </>
@@ -799,18 +811,18 @@ function DataListBody(props: DataListProps) {
   const header = (
     <PageHeader>
       <PageHeaderContent>
-        <PageHeaderTitle>顧客</PageHeaderTitle>
+        <PageHeaderTitle>{t("顧客")}</PageHeaderTitle>
       </PageHeaderContent>
       {viewing && (create.presentation.mode !== "hidden" || onImport) && (
         <PageHeaderActions className="w-fit flex-row flex-wrap">
           {onImport && (
             <Button variant="secondary" onClick={() => go(null, onImport)} data-testid="data-list-import">
-              CSV から取り込む
+              {t("CSV から取り込む")}
             </Button>
           )}
           {create.presentation.mode !== "hidden" && (
             <Button disabled={!create.allowed} focusableWhenDisabled aria-describedby={create.reason ? "data-list-create-reason" : undefined} onClick={() => go(null, onCreate)} data-testid="data-list-create">
-              顧客を登録
+              {t("顧客を登録")}
             </Button>
           )}
         </PageHeaderActions>
@@ -831,11 +843,11 @@ function DataListBody(props: DataListProps) {
         {header}
         {viewAccess === "pending" ? (
           <p role="status" className="text-ui text-muted-foreground" data-testid="data-list-access-pending">
-            {props.access.status === "stale" || props.access.status === "error" ? "最新の権限を確かめられませんでした。確かめられるまで、顧客の一覧は表示しません。" : "最新の権限を確かめています。確かめられるまで、顧客の一覧は表示しません。"}
+            {props.access.status === "stale" || props.access.status === "error" ? t("最新の権限を確かめられませんでした。確かめられるまで、顧客の一覧は表示しません。") : t("最新の権限を確かめています。確かめられるまで、顧客の一覧は表示しません。")}
           </p>
         ) : (
           <div ref={refusedRef} className="[&_[role=heading]]:outline-none">
-            <AccessState kind="forbidden" headingLevel={2} description="顧客の一覧を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid="data-list-forbidden" />
+            <AccessState kind="forbidden" headingLevel={2} title={locale === "en" ? "Customer access denied" : undefined} description={t("顧客の一覧を閲覧する権限がありません。必要な場合は、組織の管理者に依頼してください。")} data-testid="data-list-forbidden" />
           </div>
         )}
       </PageLayout>
@@ -848,12 +860,12 @@ function DataListBody(props: DataListProps) {
       <RowMenuContext.Provider value={rowMenuContext}>
         <div ref={root} className="@container/list flex min-w-0 flex-col gap-4" data-fetch-status={data.status} data-refresh-failed={data.refreshFailed || undefined}>
           {/* 検索と絞り込み。モバイルでは、検索欄と「条件」だけを置き、条件を Drawer にまとめる */}
-          <div role="search" aria-label="顧客の検索と絞り込み" className="flex flex-wrap items-center gap-3">
+          <div role="search" aria-label={t("顧客の検索と絞り込み")} className="flex flex-wrap items-center gap-3">
             <DataTableSearch
               ref={searchRef}
               className="w-full sm:max-w-80"
-              placeholder="会社名、連絡先で検索"
-              label="顧客を検索"
+              placeholder={t("会社名、連絡先で検索")}
+              label={t("顧客を検索")}
               value={browse.searchInput}
               onValueChange={browse.setSearchInput}
               data-testid="data-list-search"
@@ -861,37 +873,37 @@ function DataListBody(props: DataListProps) {
             {mobile ? (
               <Button variant="outline" onClick={() => draft.onOpenChange(true)} data-testid="data-list-filters-open">
                 <SlidersHorizontal />
-                条件{allCount > 0 && <span className="tabular-nums">（{allCount}）</span>}
+                {t("条件")}{allCount > 0 && <span className="tabular-nums">（{allCount}）</span>}
               </Button>
             ) : (
               <>
                 {contractsVisible && (
                   <FilterSelect
-                    label="契約の状態"
+                    label={t("契約の状態")}
                     value={q.filters.standing}
-                    options={standingOrder.map((s) => ({ value: s, label: standingLabels[s] }))}
+                    options={standingOrder.map((s) => ({ value: s, label: t(standingLabels[s]) }))}
                     onChange={(v) => browse.setFilters({ standing: v as CustomerStanding[] })}
                     testId="data-list-filter-standing"
                   />
                 )}
-                <FilterSelect label="担当者" value={q.filters.ownerIds} options={ownerFilterOptions} loading={ownerOptions === null && !ownerOptionsFailed} failed={ownerOptionsFailed} onChange={(v) => browse.setFilters({ ownerIds: v })} testId="data-list-filter-owner" />
+                <FilterSelect label={t("担当者")} value={q.filters.ownerIds} options={ownerFilterOptions} loading={ownerOptions === null && !ownerOptionsFailed} failed={ownerOptionsFailed} onChange={(v) => browse.setFilters({ ownerIds: v })} testId="data-list-filter-owner" />
                 <Popover open={draft.open} onOpenChange={draft.onOpenChange}>
                   <PopoverTrigger render={<Button variant="outline" data-testid="data-list-more" />}>
                     <SlidersHorizontal />
-                    その他の条件{moreCount > 0 && <span className="tabular-nums">（{moreCount}）</span>}
+                    {t("その他の条件")}{moreCount > 0 && <span className="tabular-nums">（{moreCount}）</span>}
                     <ChevronDown className="motion-safe:transition-transform motion-safe:duration-(--duration-normal) [[data-popup-open]_&]:rotate-180" />
                   </PopoverTrigger>
                   <PopoverContent align="start" className="w-[min(24rem,calc(100vw-2rem))]">
                     <PopoverHeader>
-                      <PopoverTitle>その他の条件</PopoverTitle>
+                      <PopoverTitle>{t("その他の条件")}</PopoverTitle>
                     </PopoverHeader>
                     <MoreFilterFields draft={draft.draft} set={draft.set} regionOptions={regionOptions} planOptions={contractsVisible ? planOptions : []} />
                     <div className="mt-4 flex justify-end gap-2">
                       <Button variant="ghost" size="sm" onClick={() => draft.set({ regions: [], planIds: [], status: "active" })}>
-                        条件をクリア
+                        {t("条件をクリア")}
                       </Button>
                       <Button size="sm" onClick={draft.apply} data-testid="data-list-more-apply">
-                        適用
+                        {t("適用")}
                       </Button>
                     </div>
                   </PopoverContent>
@@ -899,7 +911,7 @@ function DataListBody(props: DataListProps) {
               </>
             )}
           </div>
-          {applied.length > 0 && <DataTableAppliedFilters filters={applied} onClearAll={browse.isFiltered ? () => { browse.clearAll(); searchRef.current?.focus() } : undefined} />}
+          {applied.length > 0 && <DataTableAppliedFilters filters={applied} onClearAll={browse.isFiltered ? () => { browse.clearAll(); searchRef.current?.focus() } : undefined} {...(locale === "en" ? { labels: { group: "Applied filters", remove: (label: string, value: string) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } } : {})} />}
           {selection.notice && (
             <p role="status" className="text-ui text-muted-foreground" data-testid="data-list-selection-notice">
               {selection.notice}
@@ -909,13 +921,15 @@ function DataListBody(props: DataListProps) {
           {summary && !isBulkFullySucceeded(summary) && (
             <div ref={resultRef} tabIndex={-1} className="outline-none" data-testid="data-list-bulk-result">
               <BulkResultAlert
+                locale={locale}
+                formatMessage={t}
                 summary={summary}
                 getItemLabel={nameOf}
                 retrying={running || checking}
                 // 再試行は、操作の種類の権限があるときだけ置き、実行の直前に最新の認可で確かめる
                 onRetryFailed={(summary.payload.type === "assign-owner" ? edit : archiving).allowed ? () => {
                   const latest = permitLatest(props, summary.payload.type === "assign-owner" ? "edit" : "archive")
-                  if (!latest.allowed) return toast({ variant: "destructive", title: "再試行していません", description: latest.reason ?? undefined })
+                  if (!latest.allowed) return toast({ variant: "destructive", title: t("再試行していません"), description: latest.reason ?? undefined })
                   void action.retryFailed()
                 } : undefined}
                 onCheckLatest={summary.unknown.length > 0 ? () => void checkUnknown() : reload}
@@ -938,7 +952,7 @@ function DataListBody(props: DataListProps) {
                 selectionBar
               ) : (
                 <p className={data.status === "refreshing" ? "text-ui text-muted-foreground tabular-nums" : "text-ui tabular-nums"} aria-live="polite" data-testid="data-list-count">
-                  {total === null ? (page && data.status === "refreshing" ? `${fmt(page.total)}件` : "") : `${fmt(total)}件`}
+                  {total === null ? (page && data.status === "refreshing" ? t(`${fmt(page.total)}件`) : "") : t(`${fmt(total)}件`)}
                 </p>
               )}
             </div>
@@ -948,18 +962,18 @@ function DataListBody(props: DataListProps) {
                   <DropdownMenuTrigger
                     render={<Button variant="outline" disabled={exportBlocked !== null || exportBusy} focusableWhenDisabled aria-describedby={reasonId(exportBlocked)} loading={exportBusy} data-testid="data-list-export" />}
                   >
-                    エクスポート
+                    {t("エクスポート")}
                     <ChevronDown />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuGroup>
                       <DropdownMenuItem onClick={() => startExport({ kind: "query", search: q.search, filters: q.filters, sorting: q.sorting }, "results", total)} data-testid="data-list-export-results">
-                        {exportScopeLabel("results", total)}を CSV でダウンロード
+                        {locale === "en" ? `Download ${exportScopeText("results", total, locale)} as CSV` : <>{exportScopeLabel("results", total)}{t("を CSV でダウンロード")}</>}
                       </DropdownMenuItem>
                       {/* 検索結果がすべて 1 ページに収まる場合は、同じ範囲になるため置かない */}
                       {(total === null || total > rows.length) && (
                         <DropdownMenuItem onClick={() => startExport({ kind: "ids", ids: rows.map((r) => r.id) }, "page", rows.length)} data-testid="data-list-export-page">
-                          {exportScopeLabel("page", rows.length)}を CSV でダウンロード
+                          {locale === "en" ? `Download ${exportScopeText("page", rows.length, locale)} as CSV` : <>{exportScopeLabel("page", rows.length)}{t("を CSV でダウンロード")}</>}
                         </DropdownMenuItem>
                       )}
                     </DropdownMenuGroup>
@@ -969,25 +983,25 @@ function DataListBody(props: DataListProps) {
               <Popover>
                 <PopoverTrigger render={<Button variant="outline" data-testid="data-list-view-options" />}>
                   <Columns3 />
-                  表示
+                  {t("表示")}
                   <ChevronDown className="motion-safe:transition-transform motion-safe:duration-(--duration-normal) [[data-popup-open]_&]:rotate-180" />
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-[min(22.5rem,calc(100vw-2rem))]">
                   <PopoverHeader>
-                    <PopoverTitle>表示</PopoverTitle>
+                    <PopoverTitle>{t("表示")}</PopoverTitle>
                   </PopoverHeader>
                   <div className="flex flex-col gap-6">
-                    <DataTableColumnOptions table={table} reorder={false} />
+                    <DataTableColumnOptions table={table} reorder={false} {...(locale === "en" ? { labels: { group: "Column options", alwaysVisible: " (always visible)", pin: (column: string) => `Pin ${column} to the left`, moveLeft: (column: string) => `Move ${column} left`, moveRight: (column: string) => `Move ${column} right` } } : {})} />
                     <Field>
-                      <FieldLabel>行の高さ</FieldLabel>
-                      <Select items={densityItems} value={density} onValueChange={(v) => setDensity((v ?? "default") as TableDensity)}>
+                      <FieldLabel>{t("行の高さ")}</FieldLabel>
+                      <Select items={densityItems.map((item) => ({ ...item, label: t(item.label) }))} value={density} onValueChange={(v) => setDensity((v ?? "default") as TableDensity)}>
                         <SelectTrigger className="w-full" data-testid="data-list-density">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
                           {densityItems.map((d) => (
                             <SelectItem key={d.value} value={d.value}>
-                              {d.label}
+                              {t(d.label)}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -1000,7 +1014,7 @@ function DataListBody(props: DataListProps) {
           </div>
           {(reasons.length > 0 || deniedLabels.length > 0) && (
             <div className="flex flex-col gap-1 text-ui text-muted-foreground" data-testid="data-list-restrictions">
-              {deniedLabels.length > 0 && <p aria-hidden="true">この組織でのあなたの権限では、顧客の{deniedLabels.join("、")}はできません。</p>}
+              {deniedLabels.length > 0 && <p aria-hidden="true">{locale === "en" ? `Your permissions in this organization do not allow these customer actions: ${deniedLabels.join(", ")}.` : <>{t("この組織でのあなたの権限では、顧客の")}{deniedLabels.join("、")}{t("はできません。")}</>}</p>}
               {reasons.map((r) => (
                 <p key={r} id={reasonId(r)} className={authorizationReasons.has(r) ? "sr-only" : undefined}>
                   {r}
@@ -1013,33 +1027,34 @@ function DataListBody(props: DataListProps) {
           </p>
 
           {data.refreshFailed && (
-            <DataRegionError
+            <DataRegionError retryLabel={t("再試行")}
               variant="warning"
-              title="最新の一覧を取得できませんでした"
-              description={`${data.fetchedAt ? `${formatDateTime(data.fetchedAt, timeZone)}の時点の一覧を表示しています。` : "前回取得した一覧を表示しています。"}再試行するまで、変更の操作はできません。`}
+              title={t("最新の一覧を取得できませんでした")}
+              description={locale === "en" ? `${data.fetchedAt ? `Showing the list retrieved at ${formatDateTime(data.fetchedAt, timeZone, true, locale)}.` : "Showing the previously retrieved list."} Changes are unavailable until you retry.` : `${data.fetchedAt ? `${formatDateTime(data.fetchedAt, timeZone, true)}の時点の一覧を表示しています。` : "前回取得した一覧を表示しています。"}再試行するまで、変更の操作はできません。`}
               onRetry={reload}
               data-testid="data-list-refresh-failed"
             />
           )}
           <TableScrollArea>
             <DataTable
+              {...(locale === "en" ? { announcementLabels: { loading: "Loading", refreshing: "Refreshing", sortCleared: "Sorting cleared", sorted: (column: string, direction: "asc" | "desc") => `Sorted by ${column} ${direction === "asc" ? "ascending" : "descending"}`, resize: (column: string) => `Resize ${column}` } } : {})}
               table={table}
               status={data.status === "idle" ? "loading" : data.status}
               locked={locked}
               filtered={browse.isFiltered}
               density={density}
               layout={columnPinning.start?.length ? "fixed" : "auto"}
-              caption="顧客の一覧"
+              caption={t("顧客の一覧")}
               loadingRowCount={page && data.status !== "error" ? Math.max(1, Math.min(q.pagination.pageSize, page.total - q.pagination.pageIndex * q.pagination.pageSize)) : q.pagination.pageSize}
               onRowOpen={(row) => onOpenChange(row.id)}
               activeRowId={openRow?.id ?? null}
               empty={
                 <DataTableMessage
-                  title="顧客はまだ登録されていません"
+                  title={t("顧客はまだ登録されていません")}
                   action={
                     create.allowed ? (
                       <Button size="sm" onClick={() => go(null, onCreate)}>
-                        顧客を登録
+                        {t("顧客を登録")}
                       </Button>
                     ) : undefined
                   }
@@ -1047,10 +1062,10 @@ function DataListBody(props: DataListProps) {
               }
               noResults={
                 <DataTableMessage
-                  title="条件に一致する顧客はありません"
+                  title={t("条件に一致する顧客はありません")}
                   action={
                     <Button variant="outline" size="sm" onClick={() => { browse.clearAll(); searchRef.current?.focus() }}>
-                      条件をリセット
+                      {t("条件をリセット")}
                     </Button>
                   }
                 />
@@ -1058,17 +1073,17 @@ function DataListBody(props: DataListProps) {
               error={
                 <DataTableMessage
                   status="error"
-                  title="顧客の一覧を取得できませんでした"
-                  description={(data.error !== undefined && errorMessage?.(data.error)) || "時間をおいて、もう一度お試しください。"}
+                  title={t("顧客の一覧を取得できませんでした")}
+                  description={(data.error !== undefined && errorMessage?.(data.error)) || t("時間をおいて、もう一度お試しください。")}
                   action={
                     <div className="flex flex-wrap justify-center gap-2">
                       <Button variant="outline" size="sm" onClick={() => { reload(); keepFocus(() => searchRef.current) }}>
-                        再試行
+                        {t("再試行")}
                       </Button>
                       {(browse.isFiltered || q.sorting.length > 0) && (
                         // 条件（検索語、絞り込み、並べ替え）による拒否から戻れるよう、並べ替えも既定に戻す
                         <Button variant="ghost" size="sm" onClick={() => { browse.clearAll(); browse.onSortingChange([]); searchRef.current?.focus() }}>
-                          条件をリセット
+                          {t("条件をリセット")}
                         </Button>
                       )}
                     </div>
@@ -1086,7 +1101,7 @@ function DataListBody(props: DataListProps) {
             }}
             data-testid="data-list-pagination"
           >
-            <DataTablePagination table={table} pageSizeOptions={pageSizes} disabled={locked} />
+            <DataTablePagination table={table} pageSizeOptions={pageSizes} disabled={locked} {...(locale === "en" ? { "aria-label": "Customer pages", unit: " items", labels: { pageSize: "Rows per page", previous: "Previous page", next: "Next page", first: "First page", last: "Last page", page: (page: number) => `Page ${page}`, compactPage: (page: number, count: number) => `Page ${page} of ${count}`, range: (from: number, to: number, total?: number) => ({ text: total === undefined ? `${fmt(from)}–${fmt(to)}` : `${fmt(from)}–${fmt(to)} of ${fmt(total)}`, label: total === undefined ? `Rows ${fmt(from)} through ${fmt(to)}` : `Rows ${fmt(from)} through ${fmt(to)} of ${fmt(total)}` }), shownCount: (count: number) => `${fmt(count)} rows shown` } } : {})} />
           </div>
           {mobile && selection.hasSelection && (
             <div ref={mobileBarRef} className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-background px-4 py-3" data-testid="data-list-mobile-bar">
@@ -1102,7 +1117,7 @@ function DataListBody(props: DataListProps) {
           // 開いたときは内容の先頭（見出し）へ。変更の入口（編集）に最初のフォーカスを置かない
           initialFocus={() => sheetTitleRef.current}
           data-testid="data-list-sheet"
-          closeLabel="詳細を閉じる"
+          closeLabel={t("詳細を閉じる")}
           // 閉じたときは開いた行のボタンへ戻す。ただし、利用者が Sheet の外（検索欄など）へフォーカスを移していた場合は動かさない
           finalFocus={() => {
             const active = document.activeElement
@@ -1116,31 +1131,31 @@ function DataListBody(props: DataListProps) {
                 <SheetTitle ref={sheetTitleRef} tabIndex={-1} className="outline-none">
                   {openRow.name}
                 </SheetTitle>
-                <SheetDescription>{[labelOf(regionOptions, openRow.region), openRow.status === "archived" ? statusLabels.archived : null].filter(Boolean).join("・")}</SheetDescription>
+                <SheetDescription>{[labelOf(regionOptions, openRow.region), openRow.status === "archived" ? statusLabels.archived : null].filter(Boolean).join(t("・"))}</SheetDescription>
               </SheetHeader>
               <SheetBody>
                 <Facts
                   testId="data-list-sheet-facts"
                   items={[
-                    { label: "契約の状態", value: openRow.standing ? standingLabels[openRow.standing] : UNAVAILABLE, muted: openRow.standing === null },
-                    { label: "月額", value: openRow.mrr === null ? UNAVAILABLE : formatYen(openRow.mrr), muted: openRow.mrr === null, numeric: true },
-                    { label: "担当者", value: openRow.ownerName ?? "未設定", muted: openRow.ownerName === null },
-                    { label: "連絡先の氏名", value: openRow.contactName || "未登録", muted: !openRow.contactName },
-                    { label: "メールアドレス", value: openRow.email || "未登録", muted: !openRow.email },
-                    { label: "電話番号", value: openRow.phone || "未登録", muted: !openRow.phone },
-                    { label: "更新日時", value: formatDateTime(openRow.updatedAt, timeZone), numeric: true },
+                    { label: t("契約の状態"), value: openRow.standing ? t(standingLabels[openRow.standing]) : t(UNAVAILABLE), muted: openRow.standing === null },
+                    { label: t("月額"), value: openRow.mrr === null ? t(UNAVAILABLE) : formatYen(openRow.mrr, locale), muted: openRow.mrr === null, numeric: true },
+                    { label: t("担当者"), value: openRow.ownerName ?? t("未設定"), muted: openRow.ownerName === null },
+                    { label: t("連絡先の氏名"), value: openRow.contactName || t("未登録"), muted: !openRow.contactName },
+                    { label: t("メールアドレス"), value: openRow.email || t("未登録"), muted: !openRow.email },
+                    { label: t("電話番号"), value: openRow.phone || t("未登録"), muted: !openRow.phone },
+                    { label: t("更新日時"), value: formatDateTime(openRow.updatedAt, timeZone, true, locale), numeric: true },
                   ]}
                 />
-                {!contractsVisible && <p className="mt-4 text-ui text-muted-foreground">契約を閲覧する権限がないため、契約の状態と月額は表示しません。</p>}
+                {!contractsVisible && <p className="mt-4 text-ui text-muted-foreground">{t("契約を閲覧する権限がないため、契約の状態と月額は表示しません。")}</p>}
               </SheetBody>
               <SheetFooter>
                 {edit.presentation.mode !== "hidden" && (
                   <Button variant="secondary" disabled={!edit.allowed} focusableWhenDisabled aria-describedby={edit.reason ? "data-list-sheet-edit-reason" : undefined} onClick={() => go(openRow.id, () => onEditRecord(openRow.id))} data-testid="data-list-sheet-edit">
-                    編集
+                    {t("編集")}
                   </Button>
                 )}
                 <Button onClick={() => go(openRow.id, () => onOpenRecord(openRow.id))} data-testid="data-list-sheet-open">
-                  詳細を開く
+                  {t("詳細を開く")}
                 </Button>
                 {edit.reason && (
                   <p id="data-list-sheet-edit-reason" className="basis-full text-ui text-muted-foreground">
@@ -1158,23 +1173,23 @@ function DataListBody(props: DataListProps) {
         <Drawer open={draft.open} onOpenChange={draft.onOpenChange}>
           <DrawerContent data-testid="data-list-filters">
             <DrawerHeader>
-              <DrawerTitle>条件</DrawerTitle>
+              <DrawerTitle>{t("条件")}</DrawerTitle>
             </DrawerHeader>
             <DrawerBody>
               <div className="flex flex-col gap-6">
                 {contractsVisible && (
-                  <CheckboxGroup legend="契約の状態" options={standingOrder.map((s) => ({ value: s, label: standingLabels[s] }))} value={draft.draft.standing} onChange={(v) => draft.set({ standing: v as CustomerStanding[] })} />
+                  <CheckboxGroup legend={t("契約の状態")} options={standingOrder.map((s) => ({ value: s, label: t(standingLabels[s]) }))} value={draft.draft.standing} onChange={(v) => draft.set({ standing: v as CustomerStanding[] })} />
                 )}
-                <CheckboxGroup legend="担当者" options={ownerFilterOptions} value={draft.draft.ownerIds} onChange={(v) => draft.set({ ownerIds: v })} />
+                <CheckboxGroup legend={t("担当者")} options={ownerFilterOptions} value={draft.draft.ownerIds} onChange={(v) => draft.set({ ownerIds: v })} />
                 <MoreFilterFields draft={draft.draft} set={draft.set} regionOptions={regionOptions} planOptions={contractsVisible ? planOptions : []} />
               </div>
             </DrawerBody>
             <DrawerFooter>
               <Button variant="secondary" onClick={draft.clear}>
-                条件をクリア
+                {t("条件をクリア")}
               </Button>
               <Button onClick={draft.apply} data-testid="data-list-filters-apply">
-                適用
+                {t("適用")}
               </Button>
             </DrawerFooter>
           </DrawerContent>
@@ -1183,13 +1198,19 @@ function DataListBody(props: DataListProps) {
 
       <ConfirmActionDialog
         open={confirm !== null}
+        cancelLabel={t("キャンセル")}
+        changedAcknowledgeLabel={locale === "en" ? "I reviewed the updated details" : undefined}
+        closeLabel={locale === "en" ? "Close" : undefined}
+        unknownFallbackMessage={locale === "en" ? "The result could not be confirmed. Check the latest status before trying again, and only repeat the operation if needed." : undefined}
+        formatResultMessage={t}
+        changedNotice={locale === "en" ? "The target or details changed while this dialog was open. Review the updated details." : undefined}
         onOpenChange={(o) => !o && setConfirm(null)}
         progress="external"
-        title={confirmTitle(confirm, bulkCount)}
-        description={confirmDescription(confirm)}
-        confirmLabel={confirmLabel(confirm, bulkCount, chosenOwner === undefined ? undefined : chosenOwner === null ? null : labelOf(ownerFilterOptions, chosenOwner))}
+        title={confirmTitle(confirm, bulkCount, locale)}
+        description={confirmDescription(confirm, locale)}
+        confirmLabel={confirmLabel(confirm, bulkCount, chosenOwner === undefined ? undefined : chosenOwner === null ? null : labelOf(ownerFilterOptions, chosenOwner), locale)}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget, confirm) : undefined}
-        blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && chosenOwner === undefined ? (ownerChoiceLoading ? "担当者の候補を取得しています。取得が終わるまで選べません" : "新しい担当者を選んでください") : undefined)}
+        blockedReason={bulkPermit.reason ?? (confirm === "assign-owner" && chosenOwner === undefined ? (ownerChoiceLoading ? t("担当者の候補を取得しています。取得が終わるまで選べません") : t("新しい担当者を選んでください")) : undefined)}
         data-testid="data-list-bulk-confirm"
         finalFocus={() => root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status], [data-slot=bulk-result]") ?? searchRef.current ?? true}
         onConfirm={({ targetKey }) => {
@@ -1201,17 +1222,17 @@ function DataListBody(props: DataListProps) {
           const latest = permitLatest(props, kind === "assign-owner" ? "edit" : "archive")
           // 確かめた対象と、実行の時点の対象が一致し、操作を受け付けられる場合だけ実行する
           if (keyOfTarget(target, kind) !== targetKey || locked || running || !selection.hasSelection || !latest.allowed) {
-            toast({ title: "実行していません", description: latest.allowed ? "一覧の状態が変わりました。選択と一覧を確かめてから、もう一度実行してください。" : (latest.reason ?? undefined) })
+            toast({ title: t("実行していません"), description: latest.allowed ? t("一覧の状態が変わりました。選択と一覧を確かめてから、もう一度実行してください。") : (latest.reason ?? undefined) })
             return
           }
           setLookupNotice(null)
-          void action.start(actionName(payload), target, payload)
+          void action.start(t(actionName(payload)), target, payload)
         }}
       >
         {confirm === "assign-owner" && (
           // 単一選択は Select にそろえる（components/forms.md「単一選択は Select を優先する」）
           <Field>
-            <FieldLabel>新しい担当者</FieldLabel>
+            <FieldLabel>{t("新しい担当者")}</FieldLabel>
             <Select
               items={ownerChoiceItems}
               value={chosenOwner === undefined ? null : (chosenOwner ?? UNASSIGNED)}
@@ -1219,7 +1240,7 @@ function DataListBody(props: DataListProps) {
               onValueChange={(v) => setOwnerChoice(v == null ? undefined : v === UNASSIGNED ? null : String(v))}
             >
               <SelectTrigger className="w-full" data-testid="data-list-bulk-owner-choice">
-                <SelectValue placeholder="担当者を選ぶ" />
+                <SelectValue placeholder={t("担当者を選ぶ")} />
               </SelectTrigger>
               <SelectContent>
                 {ownerChoiceItems.map((o) => (
@@ -1233,21 +1254,25 @@ function DataListBody(props: DataListProps) {
           </Field>
         )}
         {bulkTarget?.kind === "ids" && (
-          <ul aria-label="対象の顧客" className="flex flex-col gap-1 text-ui" data-testid="data-list-bulk-targets">
+          <ul aria-label={t("対象の顧客")} className="flex flex-col gap-1 text-ui" data-testid="data-list-bulk-targets">
             {bulkTarget.ids.slice(0, 3).map((id) => (
               <li key={id}>{nameOf(id)}</li>
             ))}
-            {bulkTarget.ids.length > 3 && <li className="text-muted-foreground">ほか {fmt(bulkTarget.ids.length - 3)}件</li>}
+            {bulkTarget.ids.length > 3 && <li className="text-muted-foreground">{t("ほか")} {fmt(bulkTarget.ids.length - 3)}{t("件")}</li>}
           </ul>
         )}
       </ConfirmActionDialog>
 
       <ConfirmActionDialog
         open={exportRequest !== null}
+        cancelLabel={t("キャンセル")}
+        changedAcknowledgeLabel={locale === "en" ? "I reviewed the updated details" : undefined}
+        closeLabel={locale === "en" ? "Close" : undefined}
+        changedNotice={locale === "en" ? "The export target or columns changed. Review the updated details." : undefined}
         onOpenChange={(o) => !o && setExportRequest(null)}
-        title={exportRequest ? `個人情報を含む${exportScopeLabel(exportRequest.scope, exportRequest.count)}をダウンロードしますか？` : ""}
-        description={exportRequest ? `「${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join("」「")}」を含みます。ダウンロードしたファイルは、社内の規程に従って管理してください。` : undefined}
-        confirmLabel="ダウンロード"
+        title={exportRequest ? locale === "en" ? `Download ${exportScopeText(exportRequest.scope, exportRequest.count, locale)} containing personal information?` : `個人情報を含む${exportScopeLabel(exportRequest.scope, exportRequest.count)}をダウンロードしますか？` : ""}
+        description={exportRequest ? locale === "en" ? `Includes ${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join(", ")}. Handle the downloaded file according to your organization's policy.` : `「${exportRequest.columns.filter((c) => c.sensitive).map((c) => c.label).join("」「")}」を含みます。ダウンロードしたファイルは、社内の規程に従って管理してください。` : undefined}
+        confirmLabel={t("ダウンロード")}
         targetKey={exportRequest ? JSON.stringify([exportRequest.target, exportRequest.columns.map((c) => c.id)]) : undefined}
         blockedReason={exporting.reason ?? undefined}
         data-testid="data-list-export-confirm"
@@ -1263,15 +1288,31 @@ function DataListBody(props: DataListProps) {
 
 /** ファイル名に入れる範囲の名前（例：顧客_検索結果_20261125-1000.csv） */
 const fileScopeNames: Record<ExportScope, string> = { selected: "選んだ行", page: "表示中のページ", results: "検索結果", all: "すべて" }
+const exportScopeText = (scope: ExportScope, count: number | null | undefined, locale: "ja" | "en") => {
+  if (locale === "ja") return exportScopeLabel(scope, count)
+  const name = { selected: "selected rows", page: "current page", results: "search results", all: "all customers" }[scope]
+  return typeof count === "number" ? `${name} (${fmt(count)} customers)` : name
+}
 
-const confirmTitle = (kind: CustomerBulkAction["type"] | null, count: number | null) => {
+const confirmTitle = (kind: CustomerBulkAction["type"] | null, count: number | null, locale: "ja" | "en" = "ja") => {
+  if (locale === "en") {
+    const target = count === null ? "all matching customers" : `${fmt(count)} customers`
+    if (kind === "archive") return `Archive ${target}?`
+    if (kind === "restore") return `Restore ${target}?`
+    if (kind === "assign-owner") return `Change the owner of ${target}?`
+    return ""
+  }
   const target = count === null ? "検索条件に一致する顧客をすべて" : `${fmt(count)}件の顧客を`
   if (kind === "archive") return `${target}アーカイブしますか？`
   if (kind === "restore") return `${count === null ? "検索条件に一致する顧客すべて" : `${fmt(count)}件の顧客`}のアーカイブを解除しますか？`
   if (kind === "assign-owner") return `${count === null ? "検索条件に一致する顧客すべて" : `${fmt(count)}件の顧客`}の担当者を変更しますか？`
   return ""
 }
-const confirmDescription = (kind: CustomerBulkAction["type"] | null) =>
+const confirmDescription = (kind: CustomerBulkAction["type"] | null, locale: "ja" | "en" = "ja") => locale === "en"
+  ? kind === "archive" ? "Archived customers are excluded from the default list. Contracts and MRR are unchanged. You can restore them later."
+    : kind === "restore" ? "Restored customers return to the default list."
+      : kind === "assign-owner" ? "Restricted customers can only be assigned to members who can view them." : undefined
+  :
   kind === "archive"
     ? "アーカイブした顧客は、一覧の既定の表示に含めません。契約と月額の集計は変わりません。後から解除できます。"
     : kind === "restore"
@@ -1280,7 +1321,13 @@ const confirmDescription = (kind: CustomerBulkAction["type"] | null) =>
         ? "閲覧を限った顧客は、その顧客を閲覧できないメンバーを担当者にできません。"
         : undefined
 /** 確定のボタンの名前。担当者の変更は、変更先を名前に入れる（owner：undefined は未選択、null は未設定にする） */
-const confirmLabel = (kind: CustomerBulkAction["type"] | null, count: number | null, owner?: string | null) => {
+const confirmLabel = (kind: CustomerBulkAction["type"] | null, count: number | null, owner?: string | null, locale: "ja" | "en" = "ja") => {
+  if (locale === "en") {
+    const target = count === null ? "all" : fmt(count)
+    if (kind === "archive") return `Archive ${target}`
+    if (kind === "restore") return `Restore ${target}`
+    return owner === undefined ? `Change owner for ${target}` : owner === null ? `Unassign owner for ${target}` : `Assign ${target} to ${owner}`
+  }
   const n = count === null ? "すべて" : `${fmt(count)}件`
   if (kind === "archive") return `${n}をアーカイブ`
   if (kind === "restore") return `${n}のアーカイブを解除`
@@ -1300,6 +1347,7 @@ const RowMenuContext = React.createContext<RowMenuContextValue | null>(null)
 
 /** 行の操作（Dropdown Menu）。詳細の表示（行のクリック）とは独立させる。一覧を取得し直している間は、変更の操作を受け付けない */
 function RowMenu({ record }: { record: CustomerRecord }) {
+  const t = usePageText()
   const context = React.useContext(RowMenuContext)
   const { locked } = useDataTableStatus()
   if (!context) return null
@@ -1307,15 +1355,15 @@ function RowMenu({ record }: { record: CustomerRecord }) {
   const archived = record.status === "archived"
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${record.name}の操作`} className="pointer-coarse:size-12" data-testid="data-list-row-menu" />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t(`${record.name}の操作`)} className="pointer-coarse:size-12" data-testid="data-list-row-menu" />}>
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
-          <DropdownMenuItem onClick={() => context.open(record)}>詳細を開く</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => context.open(record)}>{t("詳細を開く")}</DropdownMenuItem>
           {edit.presentation.mode !== "hidden" && (
             <DropdownMenuItem disabled={!edit.allowed} onClick={() => context.editRecord(record)}>
-              編集
+              {t("編集")}
             </DropdownMenuItem>
           )}
         </DropdownMenuGroup>
@@ -1324,7 +1372,7 @@ function RowMenu({ record }: { record: CustomerRecord }) {
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuItem disabled={!archiving.allowed || locked} onClick={() => context.archive(record)} data-testid="data-list-row-archive">
-                {archived ? "アーカイブを解除" : "アーカイブ"}
+                {archived ? t("アーカイブを解除") : t("アーカイブ")}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </>
@@ -1340,21 +1388,25 @@ const optionLabel = (options: readonly Option[], value: string) => options.find(
 
 /** 常に表示する絞り込み（1 つを選ぶ。URL などで複数の値を受け取った場合は「複数」と示し、黙って 1 つにしない） */
 function FilterSelect({ label, value, options, onChange, testId, loading = false, failed = false }: { label: string; value: string[]; options: Option[]; onChange: (v: string[]) => void; testId: string; loading?: boolean; failed?: boolean }) {
+  const t = usePageText()
+  const locale = usePageLocale()
+  const separator = locale === "en" ? ", " : "、"
+  const labelSeparator = locale === "en" ? ": " : "："
   // 選択肢を取得している間と、取得できなかった場合は、値を「選べない値」と示さない
-  const unknownLabel = loading ? "取得中" : failed ? "取得できませんでした" : "選べない値"
+  const unknownLabel = loading ? t("取得中") : failed ? t("取得できませんでした") : t("選べない値")
   const ALL = "__all__"
   const MANY = "__many__"
   const current = value.length === 0 ? ALL : value.length === 1 ? value[0] : MANY
   const items = [
-    { value: ALL, label: `${label}：すべて` },
-    ...(current === MANY ? [{ value: MANY, label: `${label}：${value.map((v) => optionLabel(options, v) ?? unknownLabel).join("、")}` }] : []),
+    { value: ALL, label: `${label}${labelSeparator}${t("すべて")}` },
+    ...(current === MANY ? [{ value: MANY, label: `${label}${labelSeparator}${value.map((v) => optionLabel(options, v) ?? unknownLabel).join(separator)}` }] : []),
     // URL などで受け取った、選択肢にない値（取得中、削除されたメンバー）：ID をそのまま示さない
-    ...(current !== ALL && current !== MANY && !options.some((o) => o.value === current) ? [{ value: current, label: `${label}：${unknownLabel}` }] : []),
-    ...options.map((o) => ({ value: o.value, label: `${label}：${o.label}` })),
+    ...(current !== ALL && current !== MANY && !options.some((o) => o.value === current) ? [{ value: current, label: `${label}${labelSeparator}${unknownLabel}` }] : []),
+    ...options.map((o) => ({ value: o.value, label: `${label}${labelSeparator}${o.label}` })),
   ]
   // 閉じた状態の表示には項目の名前を付け（「担当者：すべて」）、一覧の中は値だけにする（同じ接頭辞を並べない）
   const name = (v: string) => optionLabel(options, v) ?? unknownLabel
-  const plain = (v: string) => (v === ALL ? "すべて" : v === MANY ? value.map(name).join("、") : name(v))
+  const plain = (v: string) => (v === ALL ? t("すべて") : v === MANY ? value.map(name).join(separator) : name(v))
   return (
     <Select items={items} value={current} onValueChange={(v) => (v === MANY ? undefined : onChange(v === ALL || v == null ? [] : [String(v)]))}>
       <SelectTrigger aria-label={label} className="w-auto min-w-40 max-w-72" data-testid={testId}>
@@ -1398,15 +1450,16 @@ const statusItems: { value: CustomerFilters["status"]; label: string }[] = [
 
 /** 使う頻度の低い条件（地域、プラン、アーカイブ済みの記録） */
 function MoreFilterFields({ draft, set, regionOptions, planOptions }: { draft: CustomerFilters; set: (patch: Partial<CustomerFilters>) => void; regionOptions: readonly Option[]; planOptions: readonly Option[] }) {
+  const t = usePageText()
   return (
     <div className="flex flex-col gap-6" data-testid="data-list-more-fields">
-      <CheckboxGroup legend="地域" options={regionOptions} value={draft.regions} onChange={(regions) => set({ regions })} />
-      <CheckboxGroup legend="プラン" options={planOptions} value={draft.planIds} onChange={(planIds) => set({ planIds })} />
+      <CheckboxGroup legend={t("地域")} options={regionOptions} value={draft.regions} onChange={(regions) => set({ regions })} />
+      <CheckboxGroup legend={t("プラン")} options={planOptions} value={draft.planIds} onChange={(planIds) => set({ planIds })} />
       {/* 単一選択は Select にそろえる（components/forms.md「単一選択は Select を優先する」） */}
       <Field>
-        <FieldLabel>表示する顧客</FieldLabel>
+        <FieldLabel>{t("表示する顧客")}</FieldLabel>
         <Select
-          items={statusItems}
+          items={statusItems.map((item) => ({ ...item, label: t(item.label) }))}
           value={draft.status}
           onValueChange={(v) => set({ status: (v ?? "active") as CustomerFilters["status"] })}
         >
@@ -1416,7 +1469,7 @@ function MoreFilterFields({ draft, set, regionOptions, planOptions }: { draft: C
           <SelectContent>
             {statusItems.map((i) => (
               <SelectItem key={i.value} value={i.value}>
-                {i.label}
+                {t(i.label)}
               </SelectItem>
             ))}
           </SelectContent>

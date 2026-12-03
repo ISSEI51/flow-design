@@ -134,18 +134,18 @@ export const statusLabels: Record<CustomerRecordStatus, string> = { active: "有
 export const UNAVAILABLE = "確認できません"
 
 const yenFormat = new Intl.NumberFormat("ja-JP")
-export const formatYen = (n: number) => `${yenFormat.format(n)}円`
-export const formatCount = (n: number) => yenFormat.format(n)
+export const formatYen = (n: number, locale: "ja" | "en" = "ja") => locale === "en" ? new Intl.NumberFormat("en-US", { style: "currency", currency: "JPY", maximumFractionDigits: 0 }).format(n) : `${yenFormat.format(n)}円`
+export const formatCount = (n: number, locale: "ja" | "en" = "ja") => (locale === "en" ? new Intl.NumberFormat("en-US") : yenFormat).format(n)
 export const labelOf = (options: readonly Option[], value: string | null | undefined) => (value ? (options.find((o) => o.value === value)?.label ?? value) : "")
 
 /** 日時の表示。タイムゾーンは製品が渡す（組織のタイムゾーン）。省略した場合は利用者の環境 */
-export function formatDateTime(epochMs: number, timeZone?: string, withTime = true) {
-  return new Intl.DateTimeFormat("ja-JP", { timeZone, year: "numeric", month: "numeric", day: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(epochMs)
+export function formatDateTime(epochMs: number, timeZone?: string, withTime = true, locale: "ja" | "en" = "ja") {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ja-JP", { timeZone, year: "numeric", month: "numeric", day: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(epochMs)
 }
 /** "YYYY-MM-DD" の表示（日時の表示と同じ形。例：2026/11/25） */
-export function formatDateString(date: string) {
+export function formatDateString(date: string, locale: "ja" | "en" = "ja") {
   const [y, m, d] = date.split("-").map(Number)
-  return `${y}/${m}/${d}`
+  return locale === "en" ? `${m}/${d}/${y}` : `${y}/${m}/${d}`
 }
 
 // ---------------------------------------------------------------- 権限
@@ -165,6 +165,8 @@ export type DataManagementPermissions = {
 
 /** 認可の入力。access は Registry の useAccess の戻り値（latest を持つ） */
 export type AccessInput = {
+  /** Display language; existing integrations continue to default to Japanese. */
+  locale?: "ja" | "en"
   access: AccessSnapshot<string, string> & { latest: () => AccessSnapshot<string, string> }
   permissions: DataManagementPermissions
   /** 権限の ID の表示名（理由の文に使う） */

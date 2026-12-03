@@ -5,6 +5,7 @@ import { FormSaveError } from "@/patterns/form-state"
 import { RecordCreate, RecordCreateSheet } from "@/pages/data-management/record-create"
 import { RecordDetail } from "@/pages/data-management/record-detail"
 import { RecordEdit } from "@/pages/data-management/record-edit"
+import { pageText } from "@/pages/data-management/locale"
 
 import { destination, type ReferenceDestination } from "../.."
 import { contentScrollElement, ReferencePreview, type ReferenceRouteRenderers } from "../../adapter"
@@ -41,8 +42,8 @@ import {
 // dataManagementRoutes を自分の ReferencePreview の routes に加えて使える。
 
 // ---------------------------------------------------------------- 一覧
-function DataListScreen({ params, backend, router, scope, createInSheet = false }: Screen<"data.list"> & { createInSheet?: boolean }) {
-  const c = useConnected(backend, scope)
+function DataListScreen({ params, backend, router, scope, locale = "ja", createInSheet = false }: Screen<"data.list"> & { createInSheet?: boolean }) {
+  const c = useConnected(backend, scope, locale)
   const owners = useOwnerOptions(backend, c)
   // 戻る・進むで来た場合だけ、記録（検索語、位置、選択、表示の設定、取得したデータ）を使う。新しく開いた一覧は、新しい状態から始める
   const [record] = useState(() => (router.entry.arrival === "pop" ? router.records.read<ListRecord>(LIST_RECORD, c.scopeKey) : null))
@@ -85,6 +86,7 @@ function DataListScreen({ params, backend, router, scope, createInSheet = false 
     <>
       <DataList
         {...c.input}
+        locale={locale}
         // App Shell の中では AppShellMain がスクロールする（位置の記録と復元に、実際にスクロールする要素を渡す）
         scrollElement={contentScrollElement}
         scopeKey={c.scopeKey}
@@ -96,13 +98,13 @@ function DataListScreen({ params, backend, router, scope, createInSheet = false 
           const lq = toListQuery({ ...q, sorting: [], pagination: { pageIndex: 0, pageSize: 25 } })
           return (await api.matchingIds(scope, { search: lq.search, filters: lq.filters }, { signal })).ids
         }}
-        runBulk={(ids, action, { signal }) => runBulk(backend, scope, ids, action, signal)}
+        runBulk={(ids, action, { signal }) => runBulk(backend, scope, ids, action, signal, locale)}
         fetchStates={(ids) => api.states(scope, ids)}
-        archive={(r) => archiveCustomer(backend, scope, r)}
-        restoreArchived={(r) => restoreCustomer(backend, scope, r)}
+        archive={(r) => archiveCustomer(backend, scope, r, locale)}
+        restoreArchived={(r) => restoreCustomer(backend, scope, r, locale)}
         fetchExportRows={async (t) => (await api.export(scope, toExportTarget(t))).rows}
-        regionOptions={regionOptions}
-        planOptions={planOptions}
+        regionOptions={regionOptions.map((o) => ({ ...o, label: pageText(locale, o.label) }))}
+        planOptions={planOptions.map((o) => ({ ...o, label: pageText(locale, o.label) }))}
         ownerOptions={owners.options}
         ownerOptionsFailed={owners.failed}
         openId={open}
@@ -114,34 +116,35 @@ function DataListScreen({ params, backend, router, scope, createInSheet = false 
         onRemember={(snapshot) => router.records.write<ListRecord>(LIST_RECORD, c.scopeKey, { search: query.search, snapshot })}
         restore={record?.snapshot ?? null}
         refreshKey={c.refreshKey}
-        errorMessage={describeError}
+        errorMessage={(error) => describeError(error, locale)}
         discardOnError={discardOnDefiniteFailure}
         now={backend.clock.now}
         timeZone={timeZone}
       />
-      {createInSheet && <CreateSheet backend={backend} router={router} scope={scope} open={sheetOpen} onOpenChange={setSheetOpen} />}
+      {createInSheet && <CreateSheet backend={backend} router={router} scope={scope} locale={locale} open={sheetOpen} onOpenChange={setSheetOpen} />}
     </>
   )
 }
 
 // 構成例：一覧から短く登録する（Sheet）。登録に成功したら、作成した顧客の詳細へ移る
-function CreateSheet({ backend, router, scope, open, onOpenChange }: Pick<Screen<"data.list">, "backend" | "router" | "scope"> & { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const c = useConnected(backend, scope)
+function CreateSheet({ backend, router, scope, locale = "ja", open, onOpenChange }: Pick<Screen<"data.list">, "backend" | "router" | "scope" | "locale"> & { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const c = useConnected(backend, scope, locale)
   const owners = useOwnerOptions(backend, c)
-  const operation = useOperation<{ id: string; name: string }>(backend, scope)
+  const operation = useOperation<{ id: string; name: string }>(backend, scope, locale)
   return (
     <RecordCreateSheet
       {...c.input}
+      locale={locale}
       open={open}
       onOpenChange={onOpenChange}
       scopeKey={c.scopeKey}
-      regionOptions={regionOptions}
+      regionOptions={regionOptions.map((o) => ({ ...o, label: pageText(locale, o.label) }))}
       ownerOptions={owners.options}
       ownerOptionsFailed={owners.failed}
       initialValues={{ ownerId: scope.userId }}
       checkName={async (name, { signal }) => (await backend.api.customers.checkName(scope, { name }, { signal })).available}
       suggestRegion={suggestRegionFromPhone}
-      create={async (values) => toOutcome(await operation.send(JSON.stringify(values), (operationId) => backend.api.customers.create(scope, values as never, { operationId })), (r) => ({ id: r.id, name: r.name }))}
+      create={async (values) => toOutcome(await operation.send(JSON.stringify(values), (operationId) => backend.api.customers.create(scope, values as never, { operationId })), (r) => ({ id: r.id, name: r.name }), locale)}
       confirmUnknown={() => operation.confirm((r: { id: string; name: string }) => ({ id: r.id, name: r.name }))}
       onCreated={(created) => {
         onOpenChange(false)
@@ -153,39 +156,40 @@ function CreateSheet({ backend, router, scope, open, onOpenChange }: Pick<Screen
 }
 
 // ---------------------------------------------------------------- 詳細
-function RecordDetailScreen({ params, backend, router, scope }: Screen<"data.detail">) {
-  const c = useConnected(backend, scope)
+function RecordDetailScreen({ params, backend, router, scope, locale = "ja" }: Screen<"data.detail">) {
+  const c = useConnected(backend, scope, locale)
   const fromList = useCameFromList(router, c.scopeKey)
   const id = params.customerId
   const api = backend.api.customers
   const list = destination("data.list")
-  const removal = useOperation<{ id: string }>(backend, scope)
+  const removal = useOperation<{ id: string }>(backend, scope, locale)
   return (
     <RecordDetail
       {...c.input}
+      locale={locale}
       scopeKey={c.scopeKey}
       dataScopeKey={c.dataScopeKey}
       customerId={id}
       section={params.tab ?? null}
       fetchDetail={async (customerId, { signal }) => {
         const d = await api.get(scope, customerId, { signal })
-        return d ? toDetail(d) : null
+        return d ? toDetail(d, locale) : null
       }}
       fetchActivity={async (customerId, page, { signal }) => {
         const r = await api.activity(scope, customerId, { limit: page.limit }, { signal })
-        return { items: r.items.map(toActivity), hasMore: r.hasMore }
+        return { items: r.items.map((item) => toActivity(item, locale)), hasMore: r.hasMore }
       }}
       fetchDeletionImpact={(customerId, { signal }) => api.deletionImpact(scope, customerId, { signal })}
-      archive={(r) => archiveCustomer(backend, scope, r)}
-      restoreArchived={(r) => restoreCustomer(backend, scope, r)}
+      archive={(r) => archiveCustomer(backend, scope, r, locale)}
+      restoreArchived={(r) => restoreCustomer(backend, scope, r, locale)}
       remove={async (r) => {
         // 同じ顧客と版の削除の再送信は、結果が確定するまで同じ operationId を使う
         const result = await removal.send(JSON.stringify([r.id, r.version]), (operationId) => api.delete(scope, { id: r.id, expectedVersion: r.version }, { operationId }))
-        if (result.outcome === "rejected") throw new FormSaveError(result.message, "failed")
+        if (result.outcome === "rejected") throw new FormSaveError(pageText(locale, result.message), "failed")
       }}
       confirmRemoveUnknown={() => removal.confirm(() => undefined)}
-      regionOptions={regionOptions}
-      listLink={listLink(router, fromList)}
+      regionOptions={regionOptions.map((o) => ({ ...o, label: pageText(locale, o.label) }))}
+      listLink={listLink(router, fromList, locale)}
       onEdit={() => router.navigate(destination("data.edit", { customerId: id }))}
       onRegisterContract={() => router.navigate(destination("workflow.contract-registration", { customerId: id }))}
       onDeleted={() => (fromList ? router.back(list) : router.navigate(list, { replace: true }))}
@@ -197,63 +201,65 @@ function RecordDetailScreen({ params, backend, router, scope }: Screen<"data.det
 }
 
 // ---------------------------------------------------------------- 登録
-function RecordCreateScreen({ backend, router, scope }: Screen<"data.create">) {
-  const c = useConnected(backend, scope)
+function RecordCreateScreen({ backend, router, scope, locale = "ja" }: Screen<"data.create">) {
+  const c = useConnected(backend, scope, locale)
   const owners = useOwnerOptions(backend, c)
   const fromList = useCameFromList(router, c.scopeKey)
-  const operation = useOperation<{ id: string; name: string }>(backend, scope)
+  const operation = useOperation<{ id: string; name: string }>(backend, scope, locale)
   return (
     <RecordCreate
       {...c.input}
+      locale={locale}
       scopeKey={c.scopeKey}
-      regionOptions={regionOptions}
+      regionOptions={regionOptions.map((o) => ({ ...o, label: pageText(locale, o.label) }))}
       ownerOptions={owners.options}
       ownerOptionsFailed={owners.failed}
       // 合理的な初期値：担当者は、登録する本人（選び直せる。サーバーが、担当者にできるかを確かめる）
       initialValues={{ ownerId: scope.userId }}
       checkName={async (name, { signal }) => (await backend.api.customers.checkName(scope, { name }, { signal })).available}
       suggestRegion={suggestRegionFromPhone}
-      create={async (values) => toOutcome(await operation.send(JSON.stringify(values), (operationId) => backend.api.customers.create(scope, values as never, { operationId })), (r) => ({ id: r.id, name: r.name }))}
+      create={async (values) => toOutcome(await operation.send(JSON.stringify(values), (operationId) => backend.api.customers.create(scope, values as never, { operationId })), (r) => ({ id: r.id, name: r.name }), locale)}
       confirmUnknown={() => operation.confirm((r: { id: string; name: string }) => ({ id: r.id, name: r.name }))}
       // 登録した顧客の詳細へ移る（登録の画面を履歴に残さない）。詳細の「顧客」は、一覧から開いた場合は一覧へ戻る
       onCreated={(created) => router.navigate(destination("data.detail", { customerId: created.id }), { replace: true })}
       onCancel={() => router.back(destination("data.list"))}
-      listLink={listLink(router, fromList)}
+      listLink={listLink(router, fromList, locale)}
     />
   )
 }
 
 // ---------------------------------------------------------------- 編集
-function RecordEditScreen({ params, backend, router, scope }: Screen<"data.edit">) {
-  const c = useConnected(backend, scope)
+function RecordEditScreen({ params, backend, router, scope, locale = "ja" }: Screen<"data.edit">) {
+  const c = useConnected(backend, scope, locale)
   const owners = useOwnerOptions(backend, c)
   const fromList = useCameFromList(router, c.scopeKey)
   const id = params.customerId
   const api = backend.api.customers
-  const operation = useOperation<import("../..").CustomerRow>(backend, scope)
+  const operation = useOperation<import("../..").CustomerRow>(backend, scope, locale)
   const detail = destination("data.detail", { customerId: id })
   return (
     <RecordEdit
       {...c.input}
+      locale={locale}
       scopeKey={c.scopeKey}
       dataScopeKey={c.dataScopeKey}
       customerId={id}
       fetchDetail={async (customerId, { signal }) => {
         const d = await api.get(scope, customerId, { signal })
-        return d ? toDetail(d) : null
+        return d ? toDetail(d, locale) : null
       }}
-      regionOptions={regionOptions}
+      regionOptions={regionOptions.map((o) => ({ ...o, label: pageText(locale, o.label) }))}
       ownerOptions={owners.options}
       ownerOptionsFailed={owners.failed}
       checkName={async (name, { signal }) => (await api.checkName(scope, { name, exceptId: id }, { signal })).available}
       suggestRegion={suggestRegionFromPhone}
       save={async ({ id: customerId, expectedVersion, values }) =>
-        toOutcome(await operation.send(JSON.stringify([customerId, expectedVersion, values]), (operationId) => api.update(scope, { id: customerId, expectedVersion, patch: values as never }, { operationId })), (r) => r)
+        toOutcome(await operation.send(JSON.stringify([customerId, expectedVersion, values]), (operationId) => api.update(scope, { id: customerId, expectedVersion, patch: values as never }, { operationId })), (r) => r, locale)
       }
       confirmUnknown={() => operation.confirm((r) => r)}
       // 模擬のサービスは、版を照合して保存する（新しい版で保存し直せる）
       conflictResolution="overwrite"
-      listLink={listLink(router, fromList)}
+      listLink={listLink(router, fromList, locale)}
       detailLink={router.linkProps(detail)}
       // 保存の後は、元の画面（詳細か一覧）へ戻る。直接開いた場合は詳細へ移る
       onSaved={() => router.back(detail)}
@@ -265,20 +271,24 @@ function RecordEditScreen({ params, backend, router, scope }: Screen<"data.edit"
 }
 
 /** Reference Application（08）が接続する、Data Management の 4 つの route */
-export const dataManagementRoutes: ReferenceRouteRenderers = {
-  "data.list": (context) => context.scope && <DataListScreen {...context} scope={context.scope} />,
-  "data.detail": (context) => context.scope && <RecordDetailScreen {...context} scope={context.scope} />,
-  "data.create": (context) => context.scope && <RecordCreateScreen {...context} scope={context.scope} />,
-  "data.edit": (context) => context.scope && <RecordEditScreen {...context} scope={context.scope} />,
+export function createDataManagementRoutes(locale: "ja" | "en" = "ja"): ReferenceRouteRenderers {
+  return {
+    "data.list": (context) => context.scope && <DataListScreen {...context} scope={context.scope} locale={locale} />,
+    "data.detail": (context) => context.scope && <RecordDetailScreen {...context} scope={context.scope} locale={locale} />,
+    "data.create": (context) => context.scope && <RecordCreateScreen {...context} scope={context.scope} locale={locale} />,
+    "data.edit": (context) => context.scope && <RecordEditScreen {...context} scope={context.scope} locale={locale} />,
+  }
 }
 
-const sheetRoutes: ReferenceRouteRenderers = { ...dataManagementRoutes, "data.list": (context) => context.scope && <DataListScreen {...context} scope={context.scope} createInSheet /> }
+export const dataManagementRoutes: ReferenceRouteRenderers = createDataManagementRoutes()
+
+const sheetRoutes = (locale: "ja" | "en"): ReferenceRouteRenderers => ({ ...createDataManagementRoutes(locale), "data.list": (context) => context.scope && <DataListScreen {...context} scope={context.scope} locale={locale} createInSheet /> })
 
 // ---------------------------------------------------------------- 個別のプレビュー
 // 4 つの個別のプレビューは、同じ 4 つの route を接続し、最初に開く移動先だけが異なる（一覧 → 簡易の詳細 → 詳細 → 編集 → 保存 → 一覧の流れを、
 // どのプレビューからでも確かめられる）。それぞれ独立した模擬のバックエンドのインスタンスを持つ
-export const DataListPreview = () => <ReferencePreview base="pages-data-list" initial={destination("data.list")} routes={dataManagementRoutes} />
-export const RecordDetailPreview = () => <ReferencePreview base="pages-record-detail" initial={destination("data.detail", { customerId: "cus_0002" })} routes={dataManagementRoutes} />
-export const RecordCreatePreview = () => <ReferencePreview base="pages-record-create" initial={destination("data.create")} routes={dataManagementRoutes} />
-export const RecordEditPreview = () => <ReferencePreview base="pages-record-edit" initial={destination("data.edit", { customerId: "cus_0002" })} routes={dataManagementRoutes} />
-export const RecordCreateSheetPreview = () => <ReferencePreview base="pages-record-create-sheet" initial={destination("data.list")} routes={sheetRoutes} />
+export const DataListPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-data-list" initial={destination("data.list")} routes={createDataManagementRoutes(locale)} />
+export const RecordDetailPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-detail" initial={destination("data.detail", { customerId: "cus_0002" })} routes={createDataManagementRoutes(locale)} />
+export const RecordCreatePreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-create" initial={destination("data.create")} routes={createDataManagementRoutes(locale)} />
+export const RecordEditPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-edit" initial={destination("data.edit", { customerId: "cus_0002" })} routes={createDataManagementRoutes(locale)} />
+export const RecordCreateSheetPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-create-sheet" initial={destination("data.list")} routes={sheetRoutes(locale)} />

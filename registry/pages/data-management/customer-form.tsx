@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { pageText, usePageLocale, usePageText } from "./locale"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldRequiredMark, FieldSet, FieldLegend } from "@/components/ui/field"
@@ -21,29 +22,30 @@ const NAME_MAX = 80
 const NOTE_MAX = 2000
 
 /** 項目の定義。checkName は会社名を使えるか（重複していないか）を返す。編集では、対象の顧客を除いて確かめる */
-export function customerFormFields(checkName: (name: string, context: { signal: AbortSignal }) => Promise<boolean>): FormFields<CustomerValues> {
+export function customerFormFields(checkName: (name: string, context: { signal: AbortSignal }) => Promise<boolean>, locale: "ja" | "en" = "ja"): FormFields<CustomerValues> {
+  const t = (source: string) => pageText(locale, source)
   return {
     name: {
-      label: "会社名",
+      label: t("会社名"),
       required: true,
       normalize: (v) => v.trim(),
-      validate: (v) => (v.trim().length > NAME_MAX ? `会社名は ${NAME_MAX} 文字以内で入力してください` : null),
-      validateAsync: async (v, _values, { signal }) => ((await checkName(v.trim(), { signal })) ? null : "同じ会社名の顧客が登録されています。別の会社名を入力してください"),
+      validate: (v) => (v.trim().length > NAME_MAX ? (locale === "en" ? `Company name must be ${NAME_MAX} characters or fewer.` : `会社名は ${NAME_MAX} 文字以内で入力してください`) : null),
+      validateAsync: async (v, _values, { signal }) => ((await checkName(v.trim(), { signal })) ? null : t("同じ会社名の顧客が登録されています。別の会社名を入力してください")),
     },
-    region: { label: "地域", required: true },
-    ownerId: { label: "担当者" },
-    contactName: { label: "連絡先の氏名", normalize: (v) => v.trim() },
+    region: { label: t("地域"), required: true },
+    ownerId: { label: t("担当者") },
+    contactName: { label: t("連絡先の氏名"), normalize: (v) => v.trim() },
     email: {
-      label: "メールアドレス",
+      label: t("メールアドレス"),
       normalize: (v) => v.trim(),
-      validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : "メールアドレスの形式が正しくありません（例：yamada@example.com）"),
+      validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : t("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
     },
     phone: {
-      label: "電話番号",
+      label: t("電話番号"),
       normalize: (v) => v.trim(),
-      validate: (v) => (/^[0-9-]{10,13}$/.test(v.trim()) ? null : "電話番号は、数字とハイフンで入力してください（例：03-1234-5678）"),
+      validate: (v) => (/^[0-9-]{10,13}$/.test(v.trim()) ? null : t("電話番号は、数字とハイフンで入力してください（例：03-1234-5678）")),
     },
-    note: { label: "メモ", validate: (v) => (v.length > NOTE_MAX ? `メモは ${NOTE_MAX.toLocaleString("ja-JP")} 文字以内で入力してください` : null) },
+    note: { label: t("メモ"), validate: (v) => (v.length > NOTE_MAX ? (locale === "en" ? `Notes must be ${NOTE_MAX.toLocaleString("en-US")} characters or fewer.` : `メモは ${NOTE_MAX.toLocaleString("ja-JP")} 文字以内で入力してください`) : null) },
   }
 }
 
@@ -72,6 +74,8 @@ export type CustomerFormFieldsProps = {
 
 /** 登録と編集の入力欄。見出しの階層は、ページの Section の中（h2 の下）に置く前提 */
 export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions, ownerOptionsFailed = false, restricted = false, suggestRegion, collapsibleDetails = false }: CustomerFormFieldsProps) {
+  const t = usePageText()
+  const locale = usePageLocale()
   const id = (name: keyof CustomerValues) => `${idPrefix}-${name}`
   const err = (name: keyof CustomerValues) => {
     const e = form.error(name)
@@ -97,9 +101,9 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
 
   // 担当者：閲覧を限った顧客は、閲覧できるメンバーだけを選べる。選択中の担当者が選択肢にない場合も、名前を示す
   const owners = (ownerOptions ?? []).filter((o) => !restricted || o.canViewRestricted)
-  const ownerItems = [{ value: NO_OWNER, label: "未設定" }, ...owners.map((o) => ({ value: o.value, label: o.label }))]
+  const ownerItems = [{ value: NO_OWNER, label: t("未設定") }, ...owners.map((o) => ({ value: o.value, label: o.label }))]
   const ownerValue = form.values.ownerId ?? NO_OWNER
-  if (ownerValue !== NO_OWNER && !ownerItems.some((i) => i.value === ownerValue)) ownerItems.push({ value: ownerValue, label: ownerOptions ? "（選べないメンバー）" : "読み込み中" })
+  if (ownerValue !== NO_OWNER && !ownerItems.some((i) => i.value === ownerValue)) ownerItems.push({ value: ownerValue, label: ownerOptions ? t("（選べないメンバー）") : t("読み込み中") })
 
   const regionItems = regionOptions.map((o) => ({ value: o.value, label: o.label }))
   const asyncName = form.asyncStatus("name")
@@ -111,38 +115,38 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
     <div className="flex flex-col gap-8">
       {/* 必須の項目は任意の項目より少ないため、必須に印を付け、凡例を置く（form-layout.md） */}
       <p className="-mb-4 text-ui text-muted-foreground" data-testid={`${idPrefix}-legend`}>
-        <span aria-hidden="true" className="text-destructive">*</span> は必須の項目です
+        <span aria-hidden="true" className="text-destructive">*</span> {t("は必須の項目です")}
       </p>
       <FieldGroup>
         <Field invalid={!!form.error("name") || asyncName === "error"}>
           <FieldLabel>
-            会社名
+            {t("会社名")}
             <FieldRequiredMark />
           </FieldLabel>
           <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" maxLength={NAME_MAX + 20} data-testid={`${idPrefix}-name`} />
           {err("name")}
           {asyncName === "validating" && (
             <FieldDescription role="status" data-testid={`${idPrefix}-name-checking`}>
-              同じ会社名の顧客がないかを確かめています
+              {t("同じ会社名の顧客がないかを確かめています")}
             </FieldDescription>
           )}
           {nameMessage && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <FieldError data-testid={`${idPrefix}-name-check-failed`}>{nameMessage}</FieldError>
               <Button type="button" size="sm" variant="secondary" onClick={() => form.revalidate("name")} data-testid={`${idPrefix}-name-recheck`}>
-                もう一度確かめる
+                {t("もう一度確かめる")}
               </Button>
             </div>
           )}
         </Field>
         <Field invalid={!!form.error("region")}>
           <FieldLabel>
-            地域
+            {t("地域")}
             <FieldRequiredMark />
           </FieldLabel>
           <Select items={regionItems} value={form.values.region || null} onValueChange={(v) => form.setValue("region", String(v ?? ""), { commit: true })}>
             <SelectTrigger id={id("region")} aria-required="true" className="w-full sm:w-72" data-testid={`${idPrefix}-region`}>
-              <SelectValue placeholder="地域を選ぶ" />
+              <SelectValue placeholder={t("地域を選ぶ")} />
             </SelectTrigger>
             <SelectContent>
               {regionItems.map((o) => (
@@ -156,16 +160,16 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
           {suggestion && (
             // 推定した地域は、利用者が選んだときだけ反映する（入力済みの地域を黙って上書きしない）
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid={`${idPrefix}-region-suggestion`}>
-              <FieldDescription>電話番号から推定した地域は「{labelOf(regionOptions, suggestion)}」です</FieldDescription>
+              <FieldDescription>{locale === "en" ? `Suggested region from the phone number: ${labelOf(regionOptions, suggestion)}.` : <>{t("電話番号から推定した地域は「")}{labelOf(regionOptions, suggestion)}{t("」です")}</>}</FieldDescription>
               <Button type="button" size="sm" variant="secondary" onClick={() => form.setValue("region", suggestion, { commit: true })} data-testid={`${idPrefix}-region-apply`}>
-                地域を{labelOf(regionOptions, suggestion)}にする
+                {locale === "en" ? `Use ${labelOf(regionOptions, suggestion)}` : <>{t("地域を")}{labelOf(regionOptions, suggestion)}{t("にする")}</>}
               </Button>
             </div>
           )}
         </Field>
         <Field>
           <FieldLabel>
-            担当者
+            {t("担当者")}
           </FieldLabel>
           <Select items={ownerItems} value={ownerValue} disabled={ownerOptions === null} onValueChange={(v) => form.setValue("ownerId", v === NO_OWNER || v == null ? null : String(v), { commit: true })}>
             <SelectTrigger id={id("ownerId")} className="w-full sm:w-72" data-testid={`${idPrefix}-owner`}>
@@ -180,9 +184,9 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             </SelectContent>
           </Select>
           {ownerOptionsFailed ? (
-            <FieldDescription>担当者の候補を取得できませんでした。担当者は、後から設定できます</FieldDescription>
+            <FieldDescription>{t("担当者の候補を取得できませんでした。担当者は、後から設定できます")}</FieldDescription>
           ) : restricted ? (
-            <FieldDescription>閲覧を限った顧客のため、この顧客を閲覧できるメンバーだけを選べます</FieldDescription>
+            <FieldDescription>{t("閲覧を限った顧客のため、この顧客を閲覧できるメンバーだけを選べます")}</FieldDescription>
           ) : null}
           {err("ownerId")}
         </Field>
@@ -190,32 +194,32 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
 
       {showDetails ? (
         <FieldSet data-testid={`${idPrefix}-details`}>
-          <FieldLegend>連絡先とメモ</FieldLegend>
+          <FieldLegend>{t("連絡先とメモ")}</FieldLegend>
           <FieldGroup>
             <Field invalid={!!form.error("contactName")}>
               <FieldLabel>
-                連絡先の氏名
+                {t("連絡先の氏名")}
               </FieldLabel>
               <Input ref={contactRef} {...form.inputProps("contactName")} id={id("contactName")} autoComplete="off" className="sm:max-w-80" />
               {err("contactName")}
             </Field>
             <Field invalid={!!form.error("email")}>
               <FieldLabel>
-                メールアドレス
+                {t("メールアドレス")}
               </FieldLabel>
               <Input {...form.inputProps("email")} id={id("email")} type="email" autoComplete="off" inputMode="email" className="sm:max-w-80" />
               {err("email")}
             </Field>
             <Field invalid={!!form.error("phone")}>
               <FieldLabel>
-                電話番号
+                {t("電話番号")}
               </FieldLabel>
               <Input {...form.inputProps("phone")} id={id("phone")} type="tel" autoComplete="off" inputMode="tel" className="sm:max-w-60" data-testid={`${idPrefix}-phone`} />
               {err("phone")}
             </Field>
             <Field invalid={!!form.error("note")}>
               <FieldLabel>
-                メモ
+                {t("メモ")}
               </FieldLabel>
               <Textarea {...form.inputProps("note")} id={id("note")} rows={4} />
               {err("note")}
@@ -225,7 +229,7 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
       ) : (
         <div>
           <Button type="button" variant="secondary" onClick={openDetails} data-testid={`${idPrefix}-show-details`}>
-            連絡先とメモを入力
+            {t("連絡先とメモを入力")}
           </Button>
         </div>
       )}
