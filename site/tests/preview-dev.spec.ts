@@ -3,6 +3,20 @@ import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
 import { createCustomerFromList, editCustomerFromDetail } from "./preview-form-routes"
 
+test("Docs direct Avatar preview uses initials and an accessible name without demo photos", async ({ page }) => {
+  const photoRequests: string[] = []
+  page.on("request", (request) => {
+    if (/\/avatars\/(?:landscape|portrait)\.png(?:\?|$)/.test(request.url())) photoRequests.push(request.url())
+  })
+  await page.goto("tests/preview-harness.html")
+  await expect.poll(() => page.evaluate(() => !!window.__mountComponentPreview)).toBe(true)
+  await page.evaluate(() => window.__mountComponentPreview?.({ id: "avatar", locale: "en", theme: "light" }))
+  const avatar = page.locator("#component-preview-test .component-preview-shadow").getByRole("img", { name: "Hanako Yamada" })
+  await expect(avatar).toBeVisible()
+  await expect(avatar.locator('[data-slot="avatar-fallback"]')).toHaveText("HY")
+  expect(photoRequests).toEqual([])
+})
+
 test("DataTable sort announcement follows locale changes in the same mounted table", async ({ page }) => {
   await page.goto("tests/preview-harness.html")
   await expect.poll(() => page.evaluate(() => !!window.__mountDataTableLocale)).toBe(true)
