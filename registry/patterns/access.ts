@@ -37,11 +37,15 @@ import type { AccessGrants, AccessSnapshot } from "./access-decision"
 
 /** 応答のスコープが、要求したスコープと一致しない */
 class AccessScopeMismatchError extends Error {
+  readonly requested: string
+  readonly received: string
   constructor(
-    readonly requested: string,
-    readonly received: string,
+    requested: string,
+    received: string,
   ) {
     super("権限の応答のスコープが、要求したスコープと一致しません")
+    this.requested = requested
+    this.received = received
   }
 }
 

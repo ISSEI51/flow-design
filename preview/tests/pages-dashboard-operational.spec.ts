@@ -218,6 +218,7 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const before = await counts(page, "ws_hq")
     await expect(list.locator("li")).toHaveCount(before.pending)
     const first = list.getByRole("button", { name: "承認" }).first()
+    await first.scrollIntoViewIfNeeded()
     await first.focus()
     const scrollBefore = await page.evaluate(() => window.scrollY)
     await page.evaluate(() => window.__fdReference!.control.receiveApplications("ws_hq", ["株式会社けんぴん"]))

@@ -2,11 +2,31 @@ import { readFile, access, readdir } from "node:fs/promises"
 import { resolve } from "node:path"
 import assert from "node:assert/strict"
 import { gzipSync } from "node:zlib"
+import { verifyRuntimeNotices } from "./verify-runtime-notices.mjs"
+import { verifyBundleArtifacts } from "./verify-bundle-artifacts.mjs"
 
 const pages = JSON.parse(await readFile("site/content/pages.json", "utf8"))
 const dist = resolve("site/dist")
 const sitemap = await readFile(resolve(dist, "sitemap.xml"), "utf8")
 const index = JSON.parse(await readFile(resolve(dist, "search-index.json"), "utf8"))
+const galleryPages = pages.filter((page) => page.gallery)
+const galleryImage = (item, locale) => `/flow-design/${locale === "en" && item.gallery.imageEn ? item.gallery.imageEn : `gallery-images/${item.gallery.previewId}.jpg`}`
+assert.equal(galleryPages.length, 21, "Flow Business and 20 Pages must have gallery routes")
+const catalogIds = new Set()
+for (const group of ["app", "dashboard", "data-management", "analytics", "workflows", "settings", "authentication", "administration"]) {
+  const catalog = await readFile(resolve("preview/src/reference/pages", group, "catalog.ts"), "utf8")
+  for (const match of catalog.matchAll(/id:\s*["']([^"']+)["']/g)) catalogIds.add(match[1])
+}
+for (const item of galleryPages) {
+  assert.ok(catalogIds.has(item.gallery.previewId), `Missing existing preview: ${item.gallery.previewId}`)
+  assert.ok(item.path.startsWith("gallery/"), `Gallery route outside gallery: ${item.path}`)
+  assert.ok(item.gallery.note?.ja && item.gallery.note?.en, `Missing localized design note: ${item.id}`)
+  assert.ok(item.gallery.patternSources.every((source) => source.startsWith("docs/web/patterns/") && source.endsWith(".md")))
+  for (const source of item.gallery.patternSources) await access(source)
+  await access(resolve(dist, "gallery-images", `${item.gallery.previewId}.jpg`))
+  if (item.gallery.imageEn) await access(resolve(dist, item.gallery.imageEn))
+}
+const escapeHtml = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 assert.equal(new Set(pages.map((page) => page.id)).size, pages.length)
 let checked = 0
 for (const page of pages) {
@@ -17,11 +37,13 @@ for (const page of pages) {
     const path = `/flow-design/${locale}/${page.path ? `${page.path}/` : ""}`
     const html = await readFile(resolve(dist, locale, page.path, "index.html"), "utf8")
     assert.match(html, new RegExp(`<html lang="${locale}">`))
-    assert.ok(html.includes(`<title>${copy.title}</title>`))
+    assert.ok(html.includes(`<title>${escapeHtml(copy.title)}</title>`))
     assert.ok(html.includes(`rel="canonical" href="https://issei51.github.io${path}"`))
     assert.ok(html.includes('hreflang="ja"') && html.includes('hreflang="en"'))
     assert.ok(html.includes('property="og:title"') && html.includes('property="og:description"'))
-    assert.ok(html.includes(`<h1>${copy.heading}</h1>`))
+    assert.ok(html.includes(`<h1>${escapeHtml(copy.heading)}</h1>`))
+    if (page.id === "gallery") for (const item of galleryPages) assert.ok(html.includes(galleryImage(item, locale)), `Missing static Gallery image: ${item.gallery.previewId}`)
+    if (page.gallery) assert.ok(html.includes(galleryImage(page, locale)), `Missing static detail image: ${page.gallery.previewId}`)
     assert.equal(sitemap.includes(`<loc>https://issei51.github.io${path}</loc>`), page.published)
     assert.equal(html.includes('<meta name="robots" content="noindex">'), !page.published)
     assert.ok(index.some((item) => item.href === path && item.locale === locale))
@@ -53,4 +75,10 @@ const frame = await readFile(resolve(dist, "preview-frame/index.html"), "utf8")
 assert.ok(frame.includes('id="preview-status"') && frame.includes('name="robots" content="noindex"'))
 assert.ok(!frame.includes("allow-same-origin") && !frame.includes('type="module"'))
 const searchBytes = await readFile(resolve(dist, "search-index.json"))
-console.log(`site:verify passed: ${checked} localized HTML pages, ${index.length} search entries, ${headingsChecked} Markdown headings; index ${searchBytes.length} bytes, ${gzipSync(searchBytes).length} gzip bytes`)
+const runtimePackages = await verifyRuntimeNotices(dist)
+const codeFiles = await verifyBundleArtifacts(dist)
+for (const source of ["LICENSE", "registry/THIRD_PARTY_NOTICES.md"]) {
+  await access(resolve(dist, source))
+  assert.deepEqual(await readFile(resolve(dist, source)), await readFile(resolve(source)), `Public license document differs from canonical source: ${source}`)
+}
+console.log(`site:verify passed: ${checked} localized HTML pages, ${index.length} search entries, ${headingsChecked} Markdown headings, ${runtimePackages} runtime notices, ${codeFiles} JS/CSS files; index ${searchBytes.length} bytes, ${gzipSync(searchBytes).length} gzip bytes`)

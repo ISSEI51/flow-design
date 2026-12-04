@@ -479,12 +479,12 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
 /** 相対時刻（「たった今」「4 分前」「3 時間前」「2 日前」）。7 日以上前は null（正確な日付を示す） */
-function formatRelativeTime(at: number, now: number): string | null {
+function formatRelativeTime(at: number, now: number, locale: "ja" | "en" = "ja"): string | null {
   const diff = now - at
-  if (diff < MINUTE) return "たった今"
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)} 分前`
-  if (diff < DAY) return `${Math.floor(diff / HOUR)} 時間前`
-  if (diff < 7 * DAY) return `${Math.floor(diff / DAY)} 日前`
+  if (diff < MINUTE) return locale === "en" ? "Just now" : "たった今"
+  if (diff < HOUR) return locale === "en" ? `${Math.floor(diff / MINUTE)} min ago` : `${Math.floor(diff / MINUTE)} 分前`
+  if (diff < DAY) return locale === "en" ? `${Math.floor(diff / HOUR)} hr ago` : `${Math.floor(diff / HOUR)} 時間前`
+  if (diff < 7 * DAY) return locale === "en" ? `${Math.floor(diff / DAY)} days ago` : `${Math.floor(diff / DAY)} 日前`
   return null
 }
 
@@ -503,20 +503,20 @@ function zonedParts(at: number, timeZone: string) {
 }
 
 /** 正確な日時（「2026年11月26日 9:56」）。タイムゾーンを必ず渡す（サーバーとブラウザで結果を変えない） */
-function formatAbsoluteTime(at: number, timeZone: string) {
+function formatAbsoluteTime(at: number, timeZone: string, locale: "ja" | "en" = "ja") {
   const p = zonedParts(at, timeZone)
-  return `${p.year}年${p.month}月${p.day}日 ${p.hour}:${String(p.minute).padStart(2, "0")}`
+  return locale === "en" ? `${p.month}/${p.day}/${p.year} ${p.hour}:${String(p.minute).padStart(2, "0")}` : `${p.year}年${p.month}月${p.day}日 ${p.hour}:${String(p.minute).padStart(2, "0")}`
 }
 
 /**
  * 通知の時刻の表示。text は画面の文字（相対時刻、7 日以上前は日付）、absolute は正確な日時（title と読み上げ）、
  * iso は <time dateTime> の値。
  */
-function formatNotificationTime(at: number, { now, timeZone }: { now: number; timeZone: string }) {
-  const absolute = formatAbsoluteTime(at, timeZone)
+function formatNotificationTime(at: number, { now, timeZone, locale = "ja" }: { now: number; timeZone: string; locale?: "ja" | "en" }) {
+  const absolute = formatAbsoluteTime(at, timeZone, locale)
   const p = zonedParts(at, timeZone)
-  const relative = formatRelativeTime(at, now)
-  return { text: relative ?? `${p.month}月${p.day}日`, relative, absolute, iso: new Date(at).toISOString() }
+  const relative = formatRelativeTime(at, now, locale)
+  return { text: relative ?? (locale === "en" ? `${p.month}/${p.day}` : `${p.month}月${p.day}日`), relative, absolute, iso: new Date(at).toISOString() }
 }
 
 // ---------------------------------------------------------------- Quiet Hours と配信の判断

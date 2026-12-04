@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-pages-authentication-page-locale",
+  "type": "registry:lib",
+  "title": "support-pages-authentication-page-locale",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-english-copy.json"
+  ],
+  "files": [
+    {
+      "path": "registry/pages/authentication/page-locale.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/pages/authentication/page-locale.tsx",
+      "content": "\"use client\"\n\nimport * as React from \"react\"\n\nimport { englishCopy } from \"./english-copy\"\n\nexport type PageLocale = \"ja\" | \"en\"\n\nconst LocaleContext = React.createContext<PageLocale>(\"ja\")\nconst japanese = /[\\u3040-\\u30ff\\u3400-\\u9fff]/\n\nconst templates = Object.entries(englishCopy)\n  .filter(([source]) => {\n    if (!/__\\d+__/.test(source)) return false\n    const literal = source.replace(/__\\d+__/g, \"\")\n    return (literal.match(/[\\u3040-\\u30ff\\u3400-\\u9fff]/g)?.length ?? 0) >= 2 || /^__0__\\s*[件人月分秒]$/.test(source)\n  })\n  .map(([source, translation]) => {\n    const escaped = source.split(/(__\\d+__)/).map((part) => /^__\\d+__$/.test(part) ? \"([\\\\s\\\\S]*?)\" : part.replace(/[.*+?^${}()|[\\]\\\\]/g, \"\\\\$&\"))\n    return { pattern: new RegExp(`^${escaped.join(\"\")}$`), translation }\n  })\n  .sort((a, b) => b.pattern.source.length - a.pattern.source.length)\n\n/** Pure text selection. The Registry Page and its Portal descendants share a React locale context. */\nexport function translatePageText(locale: PageLocale, value: string): string {\n  if (locale === \"ja\" || !japanese.test(value)) return value\n  const leading = value.match(/^\\s*/)?.[0] ?? \"\"\n  const trailing = value.match(/\\s*$/)?.[0] ?? \"\"\n  const source = value.trim().replace(/\\s+/g, \" \")\n  const exact = englishCopy[source]\n  if (exact !== undefined) return `${leading}${exact}${trailing}`\n  for (const { pattern, translation } of templates) {\n    const match = source.match(pattern)\n    if (!match) continue\n    return `${leading}${translation.replace(/__(\\d+)__/g, (_, index: string) => translatePageText(locale, match[Number(index) + 1] ?? \"\"))}${trailing}`\n  }\n  return value\n}\n\nexport function PageLocaleBoundary({ locale = \"ja\", children }: { locale?: PageLocale; children: React.ReactNode }) {\n  return <LocaleContext.Provider value={locale}>{children}</LocaleContext.Provider>\n}\n\nexport function usePageLocale(): PageLocale {\n  return React.useContext(LocaleContext)\n}\n\n/** Localize rendered string values while preserving element identity and non-text values. */\nexport function usePageText() {\n  const locale = React.useContext(LocaleContext)\n  return React.useCallback(<T,>(value: T): T => {\n    if (typeof value === \"string\") return translatePageText(locale, value) as T\n    if (Array.isArray(value)) return value.map((item) => typeof item === \"string\" ? translatePageText(locale, item) : item) as T\n    return value\n  }, [locale])\n}\n"
+    }
+  ]
+}

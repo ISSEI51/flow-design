@@ -166,7 +166,6 @@ const FAMILY = ["青木", "石井", "上田", "遠藤", "岡田", "加藤", "木
 const GIVEN = ["陽子", "誠", "真由美", "拓也", "恵", "修", "彩", "浩二", "直子", "剛", "優子", "学"]
 const PROSPECT_A = ["あかつき", "いぶき", "うしお", "えにし", "おおぞら", "かがやき", "きずな", "くるみ", "こだま", "さざなみ", "しらゆき", "すばる", "せせらぎ", "そよかぜ", "たいよう", "つばさ", "ときわ", "なごみ", "のぞみ", "はるか", "ひかり", "ふたば", "ほまれ", "まほろば", "みのり", "むさし", "やまと", "ゆうなぎ", "わかば"]
 const PROSPECT_B = ["企画", "デザイン", "ロジスティクス", "ファーム", "テクノ", "トレーディング", "ラボ", "ワークス"]
-const REGION_AREA: Record<string, string> = { "hokkaido-tohoku": "011", kanto: "03", chubu: "052", kinki: "06", "chugoku-shikoku": "082", "kyushu-okinawa": "092" }
 const HQ_REGIONS = ["kanto", "kinki", "chubu", "hokkaido-tohoku", "chugoku-shikoku"] as const
 
 // 生成器の担当者の名前（OWNERS の順）を、組織のメンバーに対応付ける。
@@ -303,10 +302,10 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
   const usedNames = new Set(accounts.map((a) => a.name))
   const toSegments = (list: Account["segments"]): FeeSegment[] =>
     list.map((s) => ({ from: s.from, planId: s.plan, fee: s.fee, extraSeats: Math.round((s.fee - BASE_FEE[s.plan]) / SEAT_FEE[s.plan][0]) }))
-  const contact = (n: number, region: string) => ({
+  const contact = (n: number) => ({
     contactName: `${FAMILY[n % FAMILY.length]} ${GIVEN[(n * 7) % GIVEN.length]}`,
     email: `info@c${String(n).padStart(4, "0")}.example.com`,
-    phone: `${REGION_AREA[region]}-5550-${String(1000 + ((n * 37) % 9000)).padStart(4, "0")}`,
+    phone: "", // 生成顧客の電話は未設定。入力された電話は別の経路で扱う。
   })
   accounts.forEach((a, i) => {
     const n = i + 1
@@ -321,7 +320,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
       region: a.region,
       ownerId,
       status: "active",
-      ...contact(n, a.region),
+      ...contact(n),
       note: "",
       restricted: a.restricted,
       source: "seed",
@@ -417,7 +416,7 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
       region,
       ownerId: rand() < 0.2 ? null : staff[n % staff.length],
       status: "active",
-      ...contact(n, region),
+      ...contact(n),
       note: "",
       restricted: false,
       source,

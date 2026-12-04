@@ -168,6 +168,14 @@ const statusText: Record<Exclude<ComparisonResult["status"], "ready">, string> =
   "baseline-unavailable": "比較データを取得できません",
   incomparable: "比較できません",
 }
+const englishStatusText: Record<Exclude<ComparisonResult["status"], "ready">, string> = {
+  loading: "Loading",
+  "current-unavailable": "Unavailable",
+  "current-missing": "Not comparable",
+  "no-baseline": "No comparison data",
+  "baseline-unavailable": "Comparison data unavailable",
+  incomparable: "Not comparable",
+}
 
 // 符号を付けた数値。丸めた結果が 0 でも実際の差が 0 でない場合は「0.1未満」のように示し、変化がないと誤認させない。
 function signed(value: number, digits: number, locale: string, unit: string) {
@@ -177,6 +185,7 @@ function signed(value: number, digits: number, locale: string, unit: string) {
   if (value !== 0 && Number(abs.toFixed(digits)) === 0) {
     // 丸めると 0 になる小さな差。増加は「+0.1pt未満」、減少は「−0.1〜0pt」（「−0.1pt未満」は −0.1pt より小さい意味になるため）
     const min = nf.format(1 / 10 ** digits)
+    if (locale.toLowerCase().startsWith("en")) return value > 0 ? `Between 0${unit} and +${min}${unit}` : `Between ${MINUS}${min}${unit} and 0${unit}`
     return value > 0 ? `+${min}${unit}未満` : `${MINUS}${min}〜0${unit}`
   }
   return `${sign}${nf.format(abs)}${unit}`
@@ -191,6 +200,10 @@ function formatDifference(difference: number, format: MetricFormat = {}) {
   }
   const f = formatMetricValue(Math.abs(difference), format)
   if (!f) return null
+  if (format.locale?.toLowerCase().startsWith("en") && f.parts.number.startsWith("Between ")) {
+    if (difference < 0) return formatMetricValue(difference, format)?.text ?? null
+    return f.text.replace(" and ", " and +")
+  }
   // 丸めると 0 になる小さな減少は「−0.1〜0%」のように範囲で示す（「−0.1%未満」は −0.1% より小さい意味になる）
   if (difference < 0 && Math.abs(difference) > 0 && f.parts.suffix.endsWith("未満")) return formatMetricValue(difference, format)?.text ?? null
   const sign = difference > 0 ? "+" : MINUS
@@ -200,31 +213,32 @@ function formatDifference(difference: number, format: MetricFormat = {}) {
 
 /** 比較の結果を、表示用の文字にする。Metric の比較値と、Period Comparison の数値の表で同じ表現を使う */
 function describeComparison(result: ComparisonResult, options: ComparisonDisplayOptions = {}): ComparisonDisplay {
+  const en = options.format?.locale?.startsWith("en") ?? false
   if (result.status !== "ready") {
-    const text = result.status === "incomparable" ? `比較できません（${result.reason}）` : statusText[result.status]
+    const text = result.status === "incomparable" ? (en ? "Not comparable" : `比較できません（${result.reason}）`) : en ? englishStatusText[result.status] : statusText[result.status]
     return { text, detail: null, change: null, evaluation: null, evaluationLabel: "", available: false }
   }
   const locale = options.format?.locale ?? "ja-JP"
   const kind = options.kind ?? (options.format?.style === "ratio" ? "ratio" : "amount")
   // 指標の種類と表示形式が一致しない（割合の指標を金額の形式で示す、など）場合は、誤った単位で示さない。
   if (options.format && (kind === "ratio") !== (options.format.style === "ratio")) {
-    return { text: "表示できません（指標の種類と表示形式が一致しません）", detail: null, change: null, evaluation: null, evaluationLabel: "", available: false }
+    return { text: en ? "Display format does not match the metric" : "表示できません（指標の種類と表示形式が一致しません）", detail: null, change: null, evaluation: null, evaluationLabel: "", available: false }
   }
   const evaluation = evaluateChange(result.change, options.direction ?? "neutral")
   const base = {
     change: result.change,
     evaluation,
-    evaluationLabel: evaluationLabels[evaluation],
+    evaluationLabel: en ? ({ improved: "improved", worsened: "worsened", neutral: "neutral", unchanged: "unchanged" } as const)[evaluation] : evaluationLabels[evaluation],
     available: true,
   }
   if (result.change === "unchanged") {
-    return { ...base, text: "変化なし", detail: null }
+    return { ...base, text: en ? "No change" : "変化なし", detail: null }
   }
   const show = options.show ?? "auto"
   const diffText = () => (kind === "ratio" ? signed(result.points!, options.pointFractionDigits ?? 1, locale, "pt") : formatDifference(result.difference, options.format) ?? "")
   const rateText = () => (result.rate === null ? null : signed(result.rate * 100, options.rateFractionDigits ?? 1, locale, "%"))
   const signNote =
-    result.signChange === "negative-to-positive" ? "マイナスからプラスに転換" : result.signChange === "positive-to-negative" ? "プラスからマイナスに転換" : null
+    result.signChange === "negative-to-positive" ? (en ? "Changed from negative to positive" : "マイナスからプラスに転換") : result.signChange === "positive-to-negative" ? (en ? "Changed from positive to negative" : "プラスからマイナスに転換") : null
 
   if (show === "points" || (show === "auto" && kind === "ratio")) {
     return { ...base, text: diffText(), detail: null }
@@ -238,10 +252,10 @@ function describeComparison(result: ComparisonResult, options: ComparisonDisplay
     // 基準値が 0 や負の場合は、増減率を示さず、実数差と理由を示す。
     const reason =
       result.rateUnavailable === "baseline-zero"
-        ? "基準が 0 のため増減率は算出できません"
+        ? (en ? "Percentage change is unavailable because the baseline is zero" : "基準が 0 のため増減率は算出できません")
         : result.rateUnavailable === "baseline-negative"
-          ? "基準がマイナスのため増減率は示しません"
-          : "値の大きさのため増減率は算出できません"
+          ? (en ? "Percentage change is not shown for a negative baseline" : "基準がマイナスのため増減率は示しません")
+          : (en ? "Percentage change is unavailable for this value" : "値の大きさのため増減率は算出できません")
     return { ...base, text: diffText(), detail: signNote ?? reason }
   }
   return { ...base, text: rate, detail: signNote }

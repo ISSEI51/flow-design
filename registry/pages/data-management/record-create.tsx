@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { usePageLocale, usePageText } from "./locale"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -16,6 +17,7 @@ import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-chang
 import { emptyCustomerValues, permitLatest, permitOf, viewAccessOf, type AccessInput, type CustomerValues, type MutationOutcome, type Option, type OwnerOption, type UnknownResolution } from "./customer-data"
 import { CustomerFormFields, customerFormFields } from "./customer-form"
 import { RecordBreadcrumb, type TrailLink } from "./record-parts"
+import { PageLocaleProvider } from "./locale"
 
 // Flow Design Pages / Data Management：Record Create（顧客の登録）。資料は docs/web/pages/record-create.md。
 // - 標準は専用のページ（幅 640px、業務の画面の中では左寄せ）。一覧から短く登録する構成例として、Sheet の形（RecordCreateSheet）も置く。
@@ -50,6 +52,11 @@ type CreateFormHandle = { discard: () => void }
 type CreateFormState = { dirty: boolean; unknown: boolean; submitting: boolean }
 
 export function RecordCreate(props: RecordCreateProps & { listLink: TrailLink }) {
+  return <PageLocaleProvider locale={props.locale}><RecordCreateBody {...props} /></PageLocaleProvider>
+}
+
+function RecordCreateBody(props: RecordCreateProps & { listLink: TrailLink }) {
+  const t = usePageText()
   const viewAccess = viewAccessOf(props.access, props.permissions)
   const create = permitOf(props, "create")
   // 入力を始めた後（結果が不明の場合を含む）に登録の権限を失った場合は、フォームを外さない（入力と照会の手段を残し、登録できない理由を示す）。
@@ -62,14 +69,14 @@ export function RecordCreate(props: RecordCreateProps & { listLink: TrailLink })
     <PageLayout width="focused" data-testid="record-create">
       <PageHeader>
         <div className="basis-full">
-          <RecordBreadcrumb items={[props.listLink]} current="顧客の登録" />
+          <RecordBreadcrumb items={[props.listLink]} current={t("顧客の登録")} />
         </div>
         <PageHeaderContent>
-          <PageHeaderTitle>顧客を登録</PageHeaderTitle>
+          <PageHeaderTitle>{t("顧客を登録")}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
       {forbidden ? (
-        <AccessState kind="forbidden" headingLevel={2} description="顧客を登録する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid="record-create-forbidden" />
+        <AccessState kind="forbidden" headingLevel={2} title={props.locale === "en" ? "Customer access denied" : undefined} description={t("顧客を登録する権限がありません。必要な場合は、組織の管理者に依頼してください。")} data-testid="record-create-forbidden" />
       ) : (
         <CreateForm key={props.scopeKey} {...props} idPrefix="record-create" variant="page" onStateChange={setState} />
       )}
@@ -78,7 +85,12 @@ export function RecordCreate(props: RecordCreateProps & { listLink: TrailLink })
 }
 
 /** 一覧から短く登録する構成例（モーダルの Sheet）。未保存の入力がある場合は、閉じる前に確かめる */
-export function RecordCreateSheet({ open, onOpenChange, ...props }: Omit<RecordCreateProps, "onCancel"> & { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function RecordCreateSheet(props: Omit<RecordCreateProps, "onCancel"> & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return <PageLocaleProvider locale={props.locale}><RecordCreateSheetBody {...props} /></PageLocaleProvider>
+}
+
+function RecordCreateSheetBody({ open, onOpenChange, ...props }: Omit<RecordCreateProps, "onCancel"> & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = usePageText()
   const [state, setState] = React.useState<CreateFormState>({ dirty: false, unknown: false, submitting: false })
   const [discardOpen, setDiscardOpen] = React.useState(false)
   const handle = React.useRef<CreateFormHandle | null>(null)
@@ -92,14 +104,17 @@ export function RecordCreateSheet({ open, onOpenChange, ...props }: Omit<RecordC
   return (
     <>
       <Sheet mode="edit" open={open} onOpenChange={(o) => (o ? onOpenChange(true) : requestClose())} unsavedChanges={guarded || state.submitting} onDiscardRequest={requestClose}>
-        <SheetContent data-testid="record-create-sheet" closeLabel="登録をやめる">
+        <SheetContent data-testid="record-create-sheet" closeLabel={t("登録をやめる")}>
           <SheetHeader>
-            <SheetTitle>顧客を登録</SheetTitle>
+            <SheetTitle>{t("顧客を登録")}</SheetTitle>
           </SheetHeader>
           {open && <CreateForm key={props.scopeKey} {...props} idPrefix="record-create-sheet" variant="sheet" onStateChange={setState} formRef={handle} onCancel={requestClose} />}
         </SheetContent>
       </Sheet>
       <DiscardChangesAlert
+        title={t("変更を破棄しますか？")}
+        description={state.unknown ? t("保存されたかを確認できていません。閉じる前に、保存されたかを確かめてください。") : t("入力した内容は保存されません。")}
+        {...(props.locale === "en" ? { keepEditingLabel: "Keep editing", discardLabel: "Discard changes" } : {})}
         open={discardOpen}
         onOpenChange={setDiscardOpen}
         // 結果が不明の間は「保存されません」と示さない（登録されている場合がある）
@@ -116,11 +131,13 @@ export function RecordCreateSheet({ open, onOpenChange, ...props }: Omit<RecordC
 }
 
 function CreateForm(props: CreateFormProps) {
+  const t = usePageText()
+  const locale = usePageLocale()
   const { scopeKey, idPrefix, variant, regionOptions, ownerOptions, ownerOptionsFailed, initialValues, checkName, suggestRegion, create: createRecord, confirmUnknown, onCreated, onCancel, onStateChange, formRef } = props
   const { toast } = useToast()
   const create = permitOf(props, "create")
   const [initial] = React.useState<CustomerValues>(() => ({ ...emptyCustomerValues, ...initialValues }))
-  const fields = React.useMemo(() => customerFormFields(checkName), [checkName])
+  const fields = React.useMemo(() => customerFormFields(checkName, locale), [checkName, locale])
   const form = useFormState<CustomerValues>({ initialValues: initial, fields, scopeKey })
   const [created, setCreated] = React.useState<CreatedCustomer | null>(null)
   const [notice, setNotice] = React.useState<string | null>(null)
@@ -136,10 +153,10 @@ function CreateForm(props: CreateFormProps) {
 
   const save = form.handleSubmit(
     async (_submitted, { values }): Promise<FormSaveResult<CustomerValues>> => {
-      if (registered) return { status: "failed", formError: "この内容は登録済みです。顧客の一覧で確かめてください。" }
+      if (registered) return { status: "failed", formError: t("この内容は登録済みです。顧客の一覧で確かめてください。") }
       // 送信の直前に、最新の権限と接続で確かめる（ボタンの無効化だけに頼らない）
       const latest = permitLatest(props, "create")
-      if (!latest.allowed) return { status: "failed", formError: `${latest.reason ?? "顧客を登録できません"}。` }
+      if (!latest.allowed) return { status: "failed", formError: `${latest.reason ?? t("顧客を登録できません")}。` }
       setNotice(null)
       const result = await createRecord(values)
       if (result.status === "success") {
@@ -156,7 +173,7 @@ function CreateForm(props: CreateFormProps) {
     dirty: form.isDirty || unknown,
     saving: form.submitting,
     unknown,
-    label: "顧客の登録",
+    label: t("顧客の登録"),
     revision: form.revision,
     canSave: form.canSubmit && create.allowed,
     onSave: () => save(),
@@ -166,7 +183,7 @@ function CreateForm(props: CreateFormProps) {
   // 登録した（または照会で登録を確かめた）：未保存の変更の登録が更新された後に、作成した顧客の詳細へ移る
   React.useEffect(() => {
     if (!created) return
-    toast({ variant: "success", title: `${created.name}を登録しました` })
+    toast({ variant: "success", title: t(`${created.name}を登録しました`) })
     onCreated(created)
   }, [created])
 
@@ -180,17 +197,17 @@ function CreateForm(props: CreateFormProps) {
         if (r.value) setCreated(r.value)
         else {
           setRegistered(true)
-          setNotice("登録されていました。現在の権限では、登録した内容を表示できません。顧客の一覧で確かめてください。")
+          setNotice(t("登録されていました。現在の権限では、登録した内容を表示できません。顧客の一覧で確かめてください。"))
         }
       } else if (r.state === "rejected") {
         form.resolveUnknown({ saved: false })
-        setNotice(`登録されていませんでした。${r.message}`)
+        setNotice(t(`登録されていませんでした。${r.message}`))
       } else {
         form.resolveUnknown({ saved: false })
-        setNotice("登録されていませんでした。もう一度登録できます。")
+        setNotice(t("登録されていませんでした。もう一度登録できます。"))
       }
     } catch {
-      toast({ variant: "destructive", title: "登録されたかを確かめられませんでした", description: "時間をおいて、もう一度確かめてください。" })
+      toast({ variant: "destructive", title: t("登録されたかを確かめられませんでした"), description: t("時間をおいて、もう一度確かめてください。") })
     } finally {
       setChecking(false)
     }
@@ -211,12 +228,12 @@ function CreateForm(props: CreateFormProps) {
     <>
       {form.formError && (
         <Alert ref={errorRef} variant={unknown ? "warning" : "destructive"} role="alert" className="scroll-mb-40" data-testid={`${idPrefix}-error`}>
-          <AlertTitle>{unknown ? "登録されたかを確かめられていません" : "登録できませんでした"}</AlertTitle>
-          <AlertDescription>{unknown ? "応答を受け取れませんでした。登録されている場合があります。「登録されたかを確認」で確かめてから、必要な場合だけもう一度登録してください。" : form.formError}</AlertDescription>
+          <AlertTitle>{unknown ? t("登録されたかを確かめられていません") : t("登録できませんでした")}</AlertTitle>
+          <AlertDescription>{unknown ? t("応答を受け取れませんでした。登録されている場合があります。「登録されたかを確認」で確かめてから、必要な場合だけもう一度登録してください。") : form.formError}</AlertDescription>
           {unknown && (
             <AlertAction>
               <Button type="button" size="sm" variant="secondary" loading={checking} onClick={() => void check()} data-testid={`${idPrefix}-check`}>
-                登録されたかを確認
+                {t("登録されたかを確認")}
               </Button>
             </AlertAction>
           )}
@@ -234,7 +251,7 @@ function CreateForm(props: CreateFormProps) {
         blockers={form.blockers}
         reason={unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}
         detail
-        goal="登録できます"
+        goal={t("登録できます")}
         onFocusField={(name) => focusFormControl(`${idPrefix}-${name}`)}
       />
       {!create.allowed && create.reason && (
@@ -247,10 +264,10 @@ function CreateForm(props: CreateFormProps) {
   const buttons = (
     <>
       <Button type="button" variant="secondary" onClick={onCancel} disabled={form.submitting} data-testid={`${idPrefix}-cancel`}>
-        キャンセル
+        {t("キャンセル")}
       </Button>
       <Button type="submit" form={`${idPrefix}-form`} loading={form.submitting} disabled={!canPress} focusableWhenDisabled aria-describedby={!create.allowed && create.reason ? `${noticeId} ${blockedId}` : noticeId} data-testid={`${idPrefix}-submit`}>
-        登録する
+        {t("登録する")}
       </Button>
     </>
   )

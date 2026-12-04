@@ -51,20 +51,20 @@ import {
   queryCustomers,
   owners,
   regions,
-  statusOptions,
   type ContractStatus,
   type Customer,
   type CustomerPage,
   type CustomerQuery,
 } from "../../data/data-display/customers"
-import { CustomerDetail, FilterSelect, RowActionContext, customerColumns } from "./customer-parts"
+import { CustomerDetail, FilterSelect, RowActionContext, customerColumns, localizedRegionLabel, localizedStatusOptions } from "./customer-parts"
+import { usePreviewLocale } from "../../preview-locale"
+import { englishAppliedFilterLabels, englishColumnOptionLabels, englishPaginationLabels, englishTableAnnouncements, englishSelectionLabels } from "./table-control-labels"
 
 // 顧客管理の画面。検索、絞り込み、並べ替え、行の選択と一括操作、列の設定、ページ送り、詳細の表示を組み合わせる。
 // mode="client" … 全件をブラウザに持ち、TanStack Table が絞り込み、並べ替え、ページ送りを行う
 // mode="server" … 1 ページ分だけを模擬のサーバーから受け取る。表は manual* で処理を行わない
 
 const ownerOptions = owners.map((o) => ({ value: o, label: o }))
-const statusSelectOptions = statusOptions.map((s) => ({ value: s.value, label: s.label }))
 const narrowHidden: ColumnVisibilityState = { seats: false, phone: false, renewalDate: false }
 const initialPinning: ColumnPinningState = { start: ["select", "company"], end: [] }
 
@@ -111,6 +111,7 @@ function SettingsPopover({
 }
 
 export function CustomerTable({ mode, testId }: { mode: "client" | "server"; testId: string }) {
+  const __previewLocale = usePreviewLocale()
   const narrow = useIsNarrow()
   const [filters, setFilters] = useState<Filters>(noFilters)
   const [sorting, setSorting] = useState<SortingState>([])
@@ -196,10 +197,12 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
     return list
   }, [mode, filters])
 
+  const columns = useMemo(() => customerColumns(__previewLocale), [__previewLocale])
+
   const table = useTable({
     ...dataTableDefaults,
     features: dataTableFeatures,
-    columns: customerColumns,
+    columns,
     data: mode === "server" ? page.rows : data,
     getRowId: (row) => row.id,
     state: { sorting, pagination, rowSelection, columnVisibility, columnOrder, columnSizing, columnPinning, columnFilters },
@@ -240,8 +243,8 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
   // Popover の中の条件だけを、解除できる形で一覧の上に示す。
   const applied: AppliedFilter[] = filters.regions.map((r) => ({
     id: `region-${r}`,
-    label: "地域",
-    value: r,
+    label: __previewLocale === "en" ? "Region" : "地域",
+    value: localizedRegionLabel(r, __previewLocale),
     onRemove: () => updateFilters({ regions: filters.regions.filter((x) => x !== r) }),
   }))
 
@@ -279,7 +282,7 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
     } catch {
       setDeleting(false)
       setConfirmDelete(false)
-      toast({ variant: "destructive", title: "顧客を削除できませんでした", description: "選択はそのまま残しています。時間をおいて、もう一度お試しください。" })
+      toast({ variant: "destructive", title: __previewLocale === "en" ? "Could not delete customers" : "顧客を削除できませんでした", description: __previewLocale === "en" ? "Your selection is preserved. Please try again later." : "選択はそのまま残しています。時間をおいて、もう一度お試しください。" })
       return
     }
     const removed = new Set(ids)
@@ -291,7 +294,7 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
     setRowSelection({})
     setAllMatching(false)
     setConfirmDelete(false)
-    toast({ variant: "success", title: `${count.toLocaleString("ja-JP")}件の顧客を削除しました` })
+    toast({ variant: "success", title: __previewLocale === "en" ? `Deleted ${count.toLocaleString("en-US")} customers` : `${count.toLocaleString("ja-JP")}件の顧客を削除しました` })
   }
 
   // 削除の後のフォーカス。Dialog が閉じ終わり、表が最新の状態になってから移す。
@@ -331,39 +334,39 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
       value={(action, c) =>
         toast(
           action === "compose"
-            ? { title: `${c.company}宛てのメールを作成します`, description: "プレビューでは送信しません。" }
-            : { variant: "success", title: `顧客ID ${c.id} をコピーしました` }
+            ? { title: __previewLocale === "en" ? `Compose email to ${c.company}` : `${c.company}宛てのメールを作成します`, description: __previewLocale === "en" ? "The preview does not send email." : "プレビューでは送信しません。" }
+            : { variant: "success", title: __previewLocale === "en" ? `Copied customer ID ${c.id}` : `顧客ID ${c.id} をコピーしました` }
         )
       }
     >
       <div data-testid={testId} className="flex flex-col gap-4">
-        <div role="search" aria-label="顧客の検索と絞り込み" className="flex flex-wrap items-center gap-3">
+        <div role="search" aria-label={__previewLocale === "en" ? "Searching for and filtering customers" : "顧客の検索と絞り込み"} className="flex flex-wrap items-center gap-3">
           <DataTableSearch
             ref={searchRef}
             data-testid={`${testId}-search`}
             className="sm:max-w-72"
-            placeholder="会社名で検索"
+            placeholder={__previewLocale === "en" ? "Search by company name" : "会社名で検索"}
             value={filters.search}
             onValueChange={(search) => updateFilters({ search })}
           />
           <FilterSelect
-            label="契約状況"
+            label={__previewLocale === "en" ? "Contract status" : "契約状況"}
             testId={`${testId}-status`}
             value={filters.status}
-            options={statusSelectOptions}
+            options={localizedStatusOptions(__previewLocale)}
             onChange={(v) => updateFilters({ status: v as ContractStatus | null })}
           />
-          <FilterSelect label="担当者" testId={`${testId}-owner`} value={filters.owner} options={ownerOptions} onChange={(v) => updateFilters({ owner: v })} />
+          <FilterSelect label={__previewLocale === "en" ? "Owner" : "担当者"} testId={`${testId}-owner`} value={filters.owner} options={ownerOptions} onChange={(v) => updateFilters({ owner: v })} />
           <SettingsPopover
-            label="その他の条件"
-            title="その他の条件"
+            label={__previewLocale === "en" ? "Other criteria" : "その他の条件"}
+            title={__previewLocale === "en" ? "Other criteria" : "その他の条件"}
             icon={<SlidersHorizontal />}
             count={filters.regions.length}
             testId={`${testId}-more`}
           >
             <Field>
             <FieldSet>
-              <FieldLegend variant="label">地域</FieldLegend>
+              <FieldLegend variant="label">{__previewLocale === "en" ? "Region" : "地域"}</FieldLegend>
               <div className="grid grid-cols-2 gap-x-4">
                 {regions.map((r) => (
                   <FieldItem key={r}>
@@ -373,20 +376,20 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
                         updateFilters({ regions: checked ? [...filters.regions, r] : filters.regions.filter((x) => x !== r) })
                       }
                     />
-                    <FieldLabel>{r}</FieldLabel>
+                    <FieldLabel>{localizedRegionLabel(r, __previewLocale)}</FieldLabel>
                   </FieldItem>
                 ))}
               </div>
             </FieldSet>
             </Field>
           </SettingsPopover>
-          <SettingsPopover label="列の表示" title="列の表示" icon={<Columns3 />} testId={`${testId}-columns`}>
-            <DataTableColumnOptions table={table} />
+          <SettingsPopover label={__previewLocale === "en" ? "Show columns" : "列の表示"} title={__previewLocale === "en" ? "Show columns" : "列の表示"} icon={<Columns3 />} testId={`${testId}-columns`}>
+            <DataTableColumnOptions table={table} labels={__previewLocale === "en" ? englishColumnOptionLabels : undefined} />
           </SettingsPopover>
         </div>
 
         {(applied.length > 0 || anyFilter) && (
-          <DataTableAppliedFilters filters={applied} onClearAll={anyFilter ? clearAllAndFocusSearch : undefined} />
+          <DataTableAppliedFilters filters={applied} onClearAll={anyFilter ? clearAllAndFocusSearch : undefined} labels={__previewLocale === "en" ? englishAppliedFilterLabels : undefined} />
         )}
 
         {/* 件数と一括操作は同じ行に置き、選択しても表の位置を動かさない。 */}
@@ -398,6 +401,8 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
                 disabled={status_ !== "ready"}
                 selectedCount={summary.selectedCount}
                 hiddenCount={summary.hiddenCount}
+                labels={__previewLocale === "en" ? englishSelectionLabels : undefined}
+                disabledReason={__previewLocale === "en" ? "Unavailable until the refresh finishes" : undefined}
                 onClearSelection={clearSelection}
                 selectAll={{
                   matchingCount,
@@ -411,20 +416,18 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => toast({ title: `${effectiveSelected.toLocaleString("ja-JP")}件にお知らせメールを送ります`, description: "プレビューでは送信しません。" })}
+                  onClick={() => toast({ title: __previewLocale === "en" ? `Send notification email to ${effectiveSelected.toLocaleString("en-US")} customers` : `${effectiveSelected.toLocaleString("ja-JP")}件にお知らせメールを送ります`, description: __previewLocale === "en" ? "The preview does not send email." : "プレビューでは送信しません。" })}
                 >
                   <Mail />
-                  <span className="max-sm:sr-only">メールを送信</span>
+                  <span className="max-sm:sr-only">{__previewLocale === "en" ? "Send email" : "メールを送信"}</span>
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => setConfirmDelete(true)} className="text-destructive">
                   <Trash2 />
-                  {/* 危険な操作は、狭い画面でも文字を残す。 */}
-                  削除
-                </Button>
+                  {/* 危険な操作は、狭い画面でも文字を残す。 */}{__previewLocale === "en" ? "Delete" : "削除"}</Button>
               </DataTableSelectionBar>
           ) : (
             <p className="text-ui tabular-nums" aria-live="polite" data-testid={`${testId}-count`}>
-              {status_ === "loading" ? "読み込み中" : status_ === "error" ? "件数を取得できませんでした" : `${totalShown.toLocaleString("ja-JP")}件`}
+              {status_ === "loading" ? (__previewLocale === "en" ? "Loading" : "読み込み中") : status_ === "error" ? (__previewLocale === "en" ? "Could not load the count" : "件数を取得できませんでした") : __previewLocale === "en" ? `${totalShown.toLocaleString("en-US")} items` : `${totalShown.toLocaleString("ja-JP")}件`}
             </p>
           )}
           {status_ === "refreshing" && <DataTableRefreshing className="ms-auto" />}
@@ -441,26 +444,26 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
             finalFocus={() => (focusAfterDelete === null ? true : false)}
           >
             <AlertDialogHeader>
-              <AlertDialogTitle>{effectiveSelected.toLocaleString("ja-JP")}件の顧客を削除しますか？</AlertDialogTitle>
-              <AlertDialogDescription>削除すると元に戻せません。契約と請求の履歴も表示できなくなります。</AlertDialogDescription>
+            <AlertDialogTitle>{__previewLocale === "en" ? `Delete ${effectiveSelected.toLocaleString("en-US")} customers?` : `${effectiveSelected.toLocaleString("ja-JP")}件の顧客を削除しますか？`}</AlertDialogTitle>
+              <AlertDialogDescription>{__previewLocale === "en" ? "Once deleted, this action cannot be undone. You will also no longer be able to view the contract and billing history." : "削除すると元に戻せません。契約と請求の履歴も表示できなくなります。"}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={deleting}>キャンセル</AlertDialogCancel>
+              <AlertDialogCancel disabled={deleting}>{__previewLocale === "en" ? "Cancel" : "キャンセル"}</AlertDialogCancel>
               <AlertDialogAction variant="destructive" loading={deleting} onClick={deleteSelected}>
-                {effectiveSelected.toLocaleString("ja-JP")}件を削除する
-              </AlertDialogAction>
+                {__previewLocale === "en" ? `Delete ${effectiveSelected.toLocaleString("en-US")} customers` : `${effectiveSelected.toLocaleString("ja-JP")}件を削除する`}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
 
         <div ref={container}>
           <DataTable
+            announcementLabels={__previewLocale === "en" ? englishTableAnnouncements : undefined}
             table={table}
             layout="fixed"
             variant="striped"
             status={status_}
             filtered={anyFilter}
-            caption={mode === "client" ? "顧客の一覧" : "顧客の一覧（サーバー側の処理）"}
+            caption={mode === "client" ? (__previewLocale === "en" ? "Customer list" : "顧客の一覧") : (__previewLocale === "en" ? "Customer list with server processing" : "顧客の一覧（サーバー側の処理）")}
             onRowOpen={(row) => setOpenId(row.id)}
             activeRowId={openId}
             // 読み込み中の行数を表示予定の行数に合わせ、読み込みの後に下の内容を動かさない。
@@ -473,32 +476,28 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
             empty={
               isEmptyData ? (
                 <DataTableMessage
-                  title="顧客はまだ登録されていません"
-                  description="最初の顧客を登録すると、ここに一覧が表示されます。"
-                  action={<Button size="sm" onClick={() => setData(allCustomers)}>顧客を登録する</Button>}
+                  title={__previewLocale === "en" ? "The customer has not been registered yet" : "顧客はまだ登録されていません"}
+                  description={__previewLocale === "en" ? "When you register your first customer, a list will appear here." : "最初の顧客を登録すると、ここに一覧が表示されます。"}
+                  action={<Button size="sm" onClick={() => setData(allCustomers)}>{__previewLocale === "en" ? "Register a customer" : "顧客を登録する"}</Button>}
                 />
               ) : undefined
             }
             noResults={
               <DataTableMessage
-                title="条件に一致する顧客はいません"
-                description="検索語や絞り込みの条件を変えてください。"
+                title={__previewLocale === "en" ? "No customers match the criteria" : "条件に一致する顧客はいません"}
+                description={__previewLocale === "en" ? "Please change the search term or filter criteria." : "検索語や絞り込みの条件を変えてください。"}
                 action={
-                  <Button variant="outline" size="sm" onClick={clearAllAndFocusSearch}>
-                    条件をすべて解除
-                  </Button>
+                  <Button variant="outline" size="sm" onClick={clearAllAndFocusSearch}>{__previewLocale === "en" ? "Clear all filters" : "条件をすべて解除"}</Button>
                 }
               />
             }
             error={
               <DataTableMessage
                 status="error"
-                title="顧客の一覧を取得できませんでした"
-                description="サーバーに接続できませんでした。時間をおいて、もう一度お試しください。"
+                title={__previewLocale === "en" ? "Unable to retrieve the list of customers" : "顧客の一覧を取得できませんでした"}
+                description={__previewLocale === "en" ? "Unable to connect to the server. Please wait a while and try again." : "サーバーに接続できませんでした。時間をおいて、もう一度お試しください。"}
                 action={
-                  <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)}>
-                    再試行
-                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)}>{__previewLocale === "en" ? "Retry" : "再試行"}</Button>
                 }
               />
             }
@@ -506,11 +505,11 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
           <CustomerDetail customer={openCustomer} onClose={() => setOpenId(null)} returnFocus={rowTrigger} />
         </div>
 
-        <DataTablePagination table={table} disabled={status_ === "loading"} className="mt-2" />
+        <DataTablePagination table={table} disabled={status_ === "loading"} className="mt-2" unit={__previewLocale === "en" ? " items" : undefined} labels={__previewLocale === "en" ? englishPaginationLabels : undefined} aria-label={__previewLocale === "en" ? "Customer table pagination" : undefined} />
 
         {mode === "server" && (
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-            <p className="text-caption text-muted-foreground">模擬のサーバーの操作</p>
+            <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? "Simulated server operation" : "模擬のサーバーの操作"}</p>
             <Button
               variant="outline"
               size="xs"
@@ -519,12 +518,8 @@ export function CustomerTable({ mode, testId }: { mode: "client" | "server"; tes
                 mockServer.failNext = true
                 setReloadKey((k) => k + 1)
               }}
-            >
-              取得に失敗させる
-            </Button>
-            <Button variant="outline" size="xs" data-testid={`${testId}-reload`} onClick={() => setReloadKey((k) => k + 1)}>
-              最新の情報に更新
-            </Button>
+            >{__previewLocale === "en" ? "Cause acquisition to fail" : "取得に失敗させる"}</Button>
+            <Button variant="outline" size="xs" data-testid={`${testId}-reload`} onClick={() => setReloadKey((k) => k + 1)}>{__previewLocale === "en" ? "Update to the latest information" : "最新の情報に更新"}</Button>
           </div>
         )}
       </div>

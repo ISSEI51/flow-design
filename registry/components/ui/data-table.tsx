@@ -39,7 +39,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, type EmptyStatus } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { PaginationControls } from "@/components/ui/pagination"
+import { PaginationControls, type PaginationLabels } from "@/components/ui/pagination"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
@@ -146,9 +146,17 @@ function columnLabel<TData extends RowData, TValue extends CellData>(column: Col
   return column.columnDef.meta?.label ?? column.id
 }
 
-function sortAnnouncement<TData extends RowData>(column: Column<DataTableFeatures, TData, unknown> | undefined, dir: false | "asc" | "desc") {
-  if (!column) return "並べ替えを解除しました"
-  return `${columnLabel(column)}で${dir === "desc" ? "降順" : "昇順"}に並べ替えました`
+type DataTableAnnouncementLabels = Partial<{
+  loading: string
+  refreshing: string
+  sortCleared: string
+  sorted: (column: string, direction: "asc" | "desc") => string
+  resize: (column: string) => string
+}>
+
+function sortAnnouncement<TData extends RowData>(column: Column<DataTableFeatures, TData, unknown> | undefined, dir: false | "asc" | "desc", labels?: DataTableAnnouncementLabels) {
+  if (!column) return labels?.sortCleared ?? "並べ替えを解除しました"
+  return labels?.sorted?.(columnLabel(column), dir === "desc" ? "desc" : "asc") ?? `${columnLabel(column)}で${dir === "desc" ? "降順" : "昇順"}に並べ替えました`
 }
 
 type DataTableStatus = "ready" | "loading" | "refreshing" | "error"
@@ -162,6 +170,8 @@ type DataTableProps<TData extends RowData> = {
    * error … 取得に失敗。0 件として表示しない
    */
   status?: DataTableStatus
+  /** 読み込み、並べ替え、列幅変更の読み上げ名。省略時は日本語。 */
+  announcementLabels?: DataTableAnnouncementLabels
   /** 行を押したときに詳細を表示する。指定しない場合、行は押せる見た目にならない */
   onRowOpen?: (row: DataTableRow<TData>) => void
   /** 詳細を表示できる行か。false の行は押せる見た目にしない */
@@ -200,6 +210,7 @@ type DataTableProps<TData extends RowData> = {
 function DataTable<TData extends RowData>({
   table,
   status = "ready",
+  announcementLabels,
   onRowOpen,
   canOpenRow,
   activeRowId,
@@ -227,7 +238,9 @@ function DataTable<TData extends RowData>({
     filtered ?? (Boolean(table.atoms.globalFilter.get()) || table.atoms.columnFilters.get().length > 0)
 
   // 並べ替えの結果を読み上げる。aria-sort の変化は、支援技術によっては読み上げられない。
-  const [announcement, setAnnouncement] = React.useState("")
+  // Store the sort event, not its translated text. A locale change can replace
+  // announcementLabels while this table remains mounted and sorting is unchanged.
+  const [announcedSorting, setAnnouncedSorting] = React.useState<{ columnId: string | null; direction: false | "asc" | "desc" } | null>(null)
   const sortKey = JSON.stringify(sorting)
   // 前回に読み上げの判断をした並べ替え。最初の表示と、同じ並べ替えのままの effect の再実行（StrictMode の開発の描画は
   // effect を 2 回実行する）では読み上げない。「最初の 1 回だけ飛ばす」印にすると、2 回目の実行で「並べ替えを解除しました」が入る
@@ -236,7 +249,7 @@ function DataTable<TData extends RowData>({
     if (announcedSort.current === sortKey) return
     announcedSort.current = sortKey
     const s = sorting[0]
-    setAnnouncement(sortAnnouncement(s ? table.getColumn(s.id) : undefined, s ? (s.desc ? "desc" : "asc") : false))
+    setAnnouncedSorting({ columnId: s?.id ?? null, direction: s ? (s.desc ? "desc" : "asc") : false })
   }, [sortKey])
 
   const openRow = React.useCallback((row: unknown) => onRowOpen?.(row as DataTableRow<TData>), [onRowOpen])
@@ -348,7 +361,7 @@ function DataTable<TData extends RowData>({
   return (
     <DataTableContext.Provider value={context}>
       <p role="status" className="sr-only" data-slot="data-table-announcement">
-        {status === "loading" ? "読み込み中" : status === "refreshing" ? "更新中" : announcement}
+        {status === "loading" ? announcementLabels?.loading ?? "読み込み中" : status === "refreshing" ? announcementLabels?.refreshing ?? "更新中" : announcedSorting ? sortAnnouncement(announcedSorting.columnId ? table.getColumn(announcedSorting.columnId) : undefined, announcedSorting.direction, announcementLabels) : ""}
       </p>
       <Table
         data-slot="data-table"
@@ -383,7 +396,7 @@ function DataTable<TData extends RowData>({
                     className={cn("group/head", resizable && "relative", pinEdge(column), meta?.headerClassName)}
                   >
                     {header.isPlaceholder ? null : <FlexRender header={header} />}
-                    {resizable && !header.isPlaceholder && <DataTableResizeHandle header={header} />}
+                    {resizable && !header.isPlaceholder && <DataTableResizeHandle header={header} label={announcementLabels?.resize?.(columnLabel(column))} />}
                   </TableHead>
                 )
               })}
@@ -434,7 +447,7 @@ function DataTableColumnHeader<TData extends RowData, TValue extends CellData>({
 
 // 列の幅を変える区切り。ドラッグ、タッチに加え、フォーカスして ← → キーで 16px ずつ（Shift で 64px）変える。
 // ダブルクリックと Enter で元の幅に戻す。
-function DataTableResizeHandle<TData extends RowData>({ header }: { header: Header<DataTableFeatures, TData, any> }) {
+function DataTableResizeHandle<TData extends RowData>({ header, label }: { header: Header<DataTableFeatures, TData, any>; label?: string }) {
   const column = header.column
   const handler = header.getResizeHandler()
   const min = column.columnDef.minSize ?? 80
@@ -446,7 +459,7 @@ function DataTableResizeHandle<TData extends RowData>({ header }: { header: Head
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label={`${columnLabel(column)}の列幅`}
+      aria-label={label ?? `${columnLabel(column)}の列幅`}
       aria-valuenow={size}
       aria-valuemin={min}
       aria-valuemax={max}
@@ -574,6 +587,15 @@ type DataTableSelectionBarProps = {
   disabled?: boolean
   /** disabled の理由の文。既定は「更新が終わるまで操作できません」 */
   disabledReason?: React.ReactNode
+  /** 選択数と一括操作の文言。省略時は日本語。 */
+  labels?: Partial<{
+    region: string
+    selectedCount: (count: number) => string
+    hiddenCount: (count: number) => string
+    allSelected: (matchingCount: number | undefined, excludedCount: number) => string
+    selectAll: (matchingCount?: number) => string
+    clearSelection: string
+  }>
   className?: string
 }
 
@@ -591,6 +613,7 @@ function DataTableSelectionBar({
   children,
   disabled = false,
   disabledReason = "更新が終わるまで操作できません",
+  labels,
   className,
 }: DataTableSelectionBarProps) {
   if (selectedCount === 0 && !selectAll?.allSelected) return null
@@ -608,6 +631,7 @@ function DataTableSelectionBar({
           ? `検索条件に一致する ${countFormat.format(matching)}件のうち ${countFormat.format(Math.max(0, matching - excluded))}件を選択中`
           : `検索条件に一致する ${countFormat.format(matching)}件をすべて選択中`
     }
+    allText = labels?.allSelected?.(matching, excluded) ?? allText
   }
   const offerAll =
     selectAll !== undefined &&
@@ -617,24 +641,24 @@ function DataTableSelectionBar({
   return (
     <div
       role="region"
-      aria-label="選択した行の操作"
+      aria-label={labels?.region ?? "選択した行の操作"}
       data-slot="data-table-selection-bar"
       className={cn("flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-4", className)}
     >
       <p aria-live="polite" className="text-ui font-medium tabular-nums">
-        {all ? allText : `${countFormat.format(selectedCount)}件を選択中`}
+        {all ? allText : labels?.selectedCount?.(selectedCount) ?? `${countFormat.format(selectedCount)}件を選択中`}
         {!all && hiddenCount > 0 && (
-          <span className="font-normal text-muted-foreground">（表示していない {countFormat.format(hiddenCount)}件を含む）</span>
+          <span className="font-normal text-muted-foreground">{labels?.hiddenCount?.(hiddenCount) ?? `（表示していない ${countFormat.format(hiddenCount)}件を含む）`}</span>
         )}
       </p>
       {offerAll && (
         <Button variant="link" size="sm" disabled={disabled} onClick={selectAll.onSelectAll}>
-          {matching === undefined ? "検索条件に一致するすべてのデータを選択" : `検索条件に一致する ${countFormat.format(matching)}件をすべて選択`}
+          {labels?.selectAll?.(matching) ?? (matching === undefined ? "検索条件に一致するすべてのデータを選択" : `検索条件に一致する ${countFormat.format(matching)}件をすべて選択`)}
         </Button>
       )}
       <Button variant="ghost" size="sm" onClick={onClearSelection} className="max-sm:px-2">
         <X aria-hidden="true" className="sm:hidden" />
-        <span className="max-sm:sr-only">選択を解除</span>
+        <span className="max-sm:sr-only">{labels?.clearSelection ?? "選択を解除"}</span>
       </Button>
       {disabled && (
         <span data-slot="data-table-selection-disabled" className="text-ui text-muted-foreground">
@@ -732,11 +756,14 @@ type AppliedFilter = {
 function DataTableAppliedFilters({
   filters,
   onClearAll,
+  labels,
   className,
 }: {
   filters: AppliedFilter[]
   /** 指定すると「すべて解除」を表示する。検索と個別のフィルターも含めて解除する */
   onClearAll?: () => void
+  /** 条件のグループ、解除ボタンの文言。省略時は日本語。 */
+  labels?: Partial<{ group: string; remove: (label: string, value: string) => string; clearAll: string }>
   className?: string
 }) {
   const ref = React.useRef<HTMLDivElement>(null)
@@ -756,7 +783,7 @@ function DataTableAppliedFilters({
     <div
       ref={ref}
       role="group"
-      aria-label="適用中の条件"
+      aria-label={labels?.group ?? "適用中の条件"}
       tabIndex={-1}
       data-slot="data-table-applied-filters"
       className={cn("flex flex-wrap items-center gap-2 outline-none", className)}
@@ -765,7 +792,7 @@ function DataTableAppliedFilters({
         <button
           key={filter.id}
           type="button"
-          aria-label={`${filter.label}：${filter.value}の条件を解除`}
+          aria-label={labels?.remove?.(filter.label, filter.value) ?? `${filter.label}：${filter.value}の条件を解除`}
           onClick={() => {
             pendingFocus.current = index
             filter.onRemove()
@@ -784,7 +811,7 @@ function DataTableAppliedFilters({
       ))}
       {onClearAll && (
         <Button variant="ghost" size="xs" onClick={onClearAll} className="pointer-coarse:min-h-10">
-          すべて解除
+          {labels?.clearAll ?? "すべて解除"}
         </Button>
       )}
     </div>
@@ -798,11 +825,20 @@ function DataTableColumnOptions<TData extends RowData>({
   table,
   reorder = true,
   pin = true,
+  labels,
   className,
 }: {
   table: DataTableInstance<TData>
   reorder?: boolean
   pin?: boolean
+  /** 列設定と移動ボタンの文言。省略時は日本語。 */
+  labels?: Partial<{
+    group: string
+    alwaysVisible: string
+    pin: (column: string) => string
+    moveLeft: (column: string) => string
+    moveRight: (column: string) => string
+  }>
   className?: string
 }) {
   const ref = React.useRef<HTMLUListElement>(null)
@@ -830,7 +866,7 @@ function DataTableColumnOptions<TData extends RowData>({
 
   const unpinned = columns.filter((c) => !c.getIsPinned())
   return (
-    <ul ref={ref} data-slot="data-table-column-options" aria-label="列の設定" className={cn("flex flex-col", className)}>
+    <ul ref={ref} data-slot="data-table-column-options" aria-label={labels?.group ?? "列の設定"} className={cn("flex flex-col", className)}>
       {columns.map((column) => {
         const label = columnLabel(column)
         const pinned = column.getIsPinned()
@@ -845,14 +881,14 @@ function DataTableColumnOptions<TData extends RowData>({
               />
               <FieldLabel className="text-ui font-normal [word-break:auto-phrase]">
                 {label}
-                {!column.getCanHide() && <span className="text-muted-foreground">（常に表示）</span>}
+                {!column.getCanHide() && <span className="text-muted-foreground">{labels?.alwaysVisible ?? "（常に表示）"}</span>}
               </FieldLabel>
             </Field>
             {pin && column.getCanPin() && (
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`${label}を左端に固定`}
+                aria-label={labels?.pin?.(label) ?? `${label}を左端に固定`}
                 aria-pressed={pinned === "start"}
                 data-focus-key={`${column.id}:pin`}
                 onClick={() => {
@@ -869,7 +905,7 @@ function DataTableColumnOptions<TData extends RowData>({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`${label}を左へ移動`}
+                  aria-label={labels?.moveLeft?.(label) ?? `${label}を左へ移動`}
                   data-focus-key={`${column.id}:-1`}
                   disabled={Boolean(pinned) || index <= 0}
                   onClick={() => move(column.id, -1)}
@@ -880,7 +916,7 @@ function DataTableColumnOptions<TData extends RowData>({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`${label}を右へ移動`}
+                  aria-label={labels?.moveRight?.(label) ?? `${label}を右へ移動`}
                   data-focus-key={`${column.id}:1`}
                   disabled={Boolean(pinned) || index < 0 || index >= unpinned.length - 1}
                   onClick={() => move(column.id, 1)}
@@ -904,6 +940,9 @@ function DataTablePagination<TData extends RowData>({
   pageSizeOptions,
   hasNextPage,
   disabled,
+  labels,
+  unit,
+  "aria-label": ariaLabel,
   className,
 }: {
   table: DataTableInstance<TData>
@@ -911,6 +950,10 @@ function DataTablePagination<TData extends RowData>({
   /** 総件数がわからないときに、次のページがあるか */
   hasNextPage?: boolean
   disabled?: boolean
+  labels?: PaginationLabels
+  /** 件数の単位。省略時は PaginationControls の「件」。 */
+  unit?: string
+  "aria-label"?: string
   className?: string
 }) {
   const { pageIndex, pageSize } = table.atoms.pagination.get()
@@ -924,6 +967,9 @@ function DataTablePagination<TData extends RowData>({
       totalCount={known ? table.getRowCount() : undefined}
       hasNextPage={hasNextPage}
       disabled={disabled}
+      labels={labels}
+      unit={unit}
+      aria-label={ariaLabel}
       pageSizeOptions={pageSizeOptions}
       onPageChange={onPageChange}
       onPageSizeChange={(size, page) => table.setPagination({ pageIndex: page - 1, pageSize: size })}
@@ -1016,4 +1062,4 @@ export {
   getSelectionSummary,
   useDataTableStatus,
 }
-export type { AppliedFilter, DataTableColumnMeta, DataTableFeatures, DataTableInstance, DataTableRow, DataTableStatus }
+export type { AppliedFilter, DataTableAnnouncementLabels, DataTableColumnMeta, DataTableFeatures, DataTableInstance, DataTableRow, DataTableSelectionBarProps, DataTableStatus }

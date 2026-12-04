@@ -1097,14 +1097,15 @@ test.describe("useAccess: state table", () => {
       "unmount: a response after unmount is not applied",
       async (page) => {
         await mount(page, { scopeKey: "A" })
-        const n = (await records(page)).length
-        const id = await probe(page, (p) => {
-          const r = p.requests.filter((x) => !x.aborted).at(-1)!.id
+        const { before, id, aborted } = await probe(page, (p) => {
+          const r = p.requests.filter((x) => !x.aborted).at(-1)!
+          const before = p.records.slice()
           p.unmount()
-          return r
+          return { before, id: r.id, aborted: r.aborted }
         })
+        expect(aborted).toBe(true)
         await respond(page, { id })
-        expect((await records(page)).length).toBe(n)
+        expect(await records(page)).toEqual(before)
         // afterEach の unmount のために、もう一度描画する
         await mount(page, { scopeKey: "A" })
       },

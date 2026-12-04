@@ -61,11 +61,11 @@ import {
 /**
  * 比較できない場合の表示（表のセルと指標）。理由は比較の条件の近くに 1 回だけ示し、ここでは繰り返さない（unfairNote）
  */
-function Incomparable({ label, baseline, className, ...props }: Omit<React.ComponentProps<"span">, "children"> & { label: React.ReactNode; /** 比較期間の値（参考。何と比べようとしたかを示す） */ baseline?: React.ReactNode }) {
+function Incomparable({ label, baseline, locale = "ja", className, ...props }: Omit<React.ComponentProps<"span">, "children"> & { label: React.ReactNode; /** 比較期間の値（参考。何と比べようとしたかを示す） */ baseline?: React.ReactNode; locale?: "ja" | "en" }) {
   return (
     <span data-slot="incomparable" className={cn("inline-flex flex-wrap items-baseline gap-x-2 text-ui text-muted-foreground", className)} {...props}>
       {label}
-      <span>比較できません</span>
+      <span>{locale === "en" ? "Cannot compare" : "比較できません"}</span>
       {baseline && <span className="tabular-nums">{baseline}</span>}
     </span>
   )
@@ -88,15 +88,16 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   fields,
   freshness,
   showRange = true,
+  locale = "ja",
   className,
   ...props
-}: React.ComponentProps<"p"> & { applied: AppliedConditions<F> | undefined; fields: readonly AnalyticsFilterField[]; freshness: Freshness | null; showRange?: boolean }) {
+}: React.ComponentProps<"p"> & { applied: AppliedConditions<F> | undefined; fields: readonly AnalyticsFilterField[]; freshness: Freshness | null; showRange?: boolean; locale?: "ja" | "en" }) {
   if (!applied?.range) return null
   return (
     <p className={cn("flex flex-wrap gap-x-4 gap-y-1 text-ui text-muted-foreground", className)} {...props}>
-      {showRange && <span className="tabular-nums">期間：{rangeText(applied.range)}</span>}
-      <span>{filterText(applied.filters, fields) ?? "絞り込みなし"}</span>
-      {freshness && <span className="tabular-nums">{`${instantText(freshness.asOf, freshness.timeZone)} 時点の集計`}</span>}
+      {showRange && <span className="tabular-nums">{locale === "en" ? "Period: " : "期間："}{rangeText(applied.range, locale)}</span>}
+      <span>{filterText(applied.filters, fields, locale) ?? (locale === "en" ? "No filters" : "絞り込みなし")}</span>
+      {freshness && <span className="tabular-nums">{locale === "en" ? `Data as of ${instantText(freshness.asOf, freshness.timeZone, locale)}` : `${instantText(freshness.asOf, freshness.timeZone)} 時点の集計`}</span>}
     </p>
   )
 }
@@ -108,13 +109,16 @@ function FilterPopover<F extends AnalyticsFilterValues>({
   value,
   onApply,
   testId,
+  locale = "ja",
 }: {
   label: string
   fields: AnalyticsFilterField<keyof F & string>[]
   value: F
   onApply: (patch: Partial<F>) => void
   testId?: string
+  locale?: "ja" | "en"
 }) {
+  const en = locale === "en"
   const picked = React.useMemo(() => Object.fromEntries(fields.map((f) => [f.key, value[f.key] ?? []])) as Partial<F>, [fields, value])
   const empty = React.useMemo(() => Object.fromEntries(fields.map((f) => [f.key, [] as string[]])) as unknown as Partial<F>, [fields])
   const draft = useFilterDraft<Partial<F>>({ value: picked, defaultValue: empty, onApply })
@@ -123,9 +127,9 @@ function FilterPopover<F extends AnalyticsFilterValues>({
   // 1 つの項目の Popover は、ボタンに選んだ値を示す（「すべて」「関東、近畿」）
   const summary = single
     ? (value[single.key] ?? []).length === 0
-      ? "すべて"
-      : (value[single.key] ?? []).map((v) => single.options.find((o) => o.value === v)?.label ?? v).join("、")
-    : `${label}${count ? `（${count}）` : ""}`
+      ? en ? "All" : "すべて"
+      : (value[single.key] ?? []).map((v) => single.options.find((o) => o.value === v)?.label ?? v).join(en ? ", " : "、")
+    : `${label}${count ? en ? ` (${count})` : `（${count}）` : ""}`
   const disabledReason = single?.disabledReason ?? null
   const labelId = React.useId()
   return (
@@ -182,13 +186,13 @@ function FilterPopover<F extends AnalyticsFilterValues>({
               </fieldset>
             ))}
           </div>
-          <p className="text-caption text-muted-foreground">選ばない項目は、すべてを対象にします。</p>
+          <p className="text-caption text-muted-foreground">{en ? "Items left unselected include all values." : "選ばない項目は、すべてを対象にします。"}</p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => draft.onOpenChange(false)}>
-              キャンセル
+              {en ? "Cancel" : "キャンセル"}
             </Button>
             <Button size="sm" onClick={draft.apply} disabled={!draft.dirty}>
-              適用する
+              {en ? "Apply" : "適用する"}
             </Button>
           </div>
         </PopoverContent>
@@ -218,6 +222,7 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
   min,
   extra,
   notice,
+  locale = "ja",
 }: {
   analysis: AnalysisController<F>
   context: PeriodContext
@@ -229,7 +234,9 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
   /** 比較の近くに置く、この画面の条件（目標との比較など） */
   extra?: React.ReactNode
   notice?: string | null
+  locale?: "ja" | "en"
 }) {
+  const en = locale === "en"
   const root = React.useRef<HTMLDivElement>(null)
   const filters = analysis.query.filters
   const primary = fields.filter((f) => f.placement === "primary")
@@ -256,8 +263,8 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
   const notices = [notice, analysis.notice].filter(Boolean)
   return (
     <div ref={root} className="flex min-w-0 flex-col gap-3">
-      <div role="group" aria-label="ページ全体の条件" className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4" data-testid="analytics-conditions">
-        <AnalysisPeriodFilter value={analysis.query.period} onValueChange={analysis.setPeriod} presets={presets} resolved={analysis.period} context={context} min={min} />
+      <div role="group" aria-label={en ? "Page conditions" : "ページ全体の条件"} className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4" data-testid="analytics-conditions">
+        <AnalysisPeriodFilter value={analysis.query.period} onValueChange={analysis.setPeriod} presets={presets} resolved={analysis.period} context={context} min={min} locale={en ? "en-US" : undefined} />
         <ComparisonSelect
           value={analysis.query.comparison}
           onValueChange={(m) => analysis.setComparison(m)}
@@ -269,16 +276,18 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
           customRange={analysis.query.comparisonCustom}
           onCustomRangeChange={(r) => analysis.setComparison("custom", r)}
           min={min}
+          locale={en ? "en-US" : undefined}
         />
         {extra}
         {primary.map((f) => (
-          <FilterPopover<F> key={f.key} label={f.label} fields={[f]} value={filters} onApply={apply} testId={`analytics-filter-${f.key}`} />
+          <FilterPopover<F> key={f.key} label={f.label} fields={[f]} value={filters} onApply={apply} testId={`analytics-filter-${f.key}`} locale={locale} />
         ))}
-        {more.length > 0 && <FilterPopover<F> label="その他の条件" fields={more} value={filters} onApply={apply} testId="analytics-filter-more" />}
+        {more.length > 0 && <FilterPopover<F> label={en ? "More filters" : "その他の条件"} fields={more} value={filters} onApply={apply} testId="analytics-filter-more" locale={locale} />}
       </div>
       {hidden.length > 0 && (
         <DataTableAppliedFilters
           filters={hidden}
+          labels={en ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter`, clearAll: "Clear all" } : undefined}
           onClearAll={() => {
             analysis.setFilters((cur) => ({ ...cur, ...Object.fromEntries(more.map((f) => [f.key, []])) }))
             refocusMore()
@@ -287,7 +296,7 @@ function AnalyticsConditions<F extends AnalyticsFilterValues>({
       )}
       {/* 知らせの領域は、あらかじめ置いておく（後から加えた role="status" は、読み上げられない場合がある） */}
       <p role="status" className={cn("text-caption text-foreground", notices.length === 0 && "sr-only")} data-testid="analytics-notice">
-        {notices.map((n) => (n!.endsWith("。") ? n : `${n}。`)).join("")}
+        {notices.map((n) => (n!.endsWith(en ? "." : "。") ? n : `${n}${en ? "." : "。"}`)).join(en ? " " : "")}
       </p>
     </div>
   )
@@ -393,6 +402,7 @@ function DetailTable<R extends RowData, S extends string>({
   noResultsAction,
   filtered = false,
   testId,
+  locale = "ja",
 }: {
   rows: readonly R[]
   columns: readonly DetailColumn<R, S>[]
@@ -412,6 +422,7 @@ function DetailTable<R extends RowData, S extends string>({
   noResultsAction?: React.ReactNode
   filtered?: boolean
   testId?: string
+  locale?: "ja" | "en"
 }) {
   const helper = React.useMemo(() => createColumnHelper<DataTableFeatures, R>(), [])
   const sortable = Boolean(sort)
@@ -477,15 +488,24 @@ function DetailTable<R extends RowData, S extends string>({
         <DataTable
           table={table}
           status={status}
+          announcementLabels={locale === "en" ? {
+            loading: "Loading details", refreshing: "Refreshing details", sortCleared: "Sorting cleared",
+            sorted: (column, direction) => `Sorted by ${column}, ${direction === "asc" ? "ascending" : "descending"}`,
+            resize: (column) => `${column} column width`,
+          } : undefined}
           caption={caption}
           onRowOpen={onOpen ? (row) => onOpen(row.original) : undefined}
           activeRowId={activeKey ?? null}
           filtered={filtered}
-          empty={<DataTableMessage title={empty ?? "この条件で表示できる明細はありません"} />}
-          noResults={<DataTableMessage title={noResults ?? "条件に一致する明細はありません"} action={noResultsAction} />}
+          empty={<DataTableMessage title={empty ?? (locale === "en" ? "No details available for these conditions" : "この条件で表示できる明細はありません")} />}
+          noResults={<DataTableMessage title={noResults ?? (locale === "en" ? "No matching details" : "条件に一致する明細はありません")} action={noResultsAction} />}
         />
       </TableScrollArea>
-      {page && <DataTablePagination table={table} pageSizeOptions={page.sizeOptions} disabled={status !== "ready"} />}
+      {page && <DataTablePagination table={table} pageSizeOptions={page.sizeOptions} disabled={status !== "ready"} unit={locale === "en" ? " items" : undefined} aria-label={locale === "en" ? "Details pagination" : undefined} labels={locale === "en" ? {
+        pageSize: "Items per page", previous: "Previous", next: "Next", first: "First page", last: "Last page",
+        page: (number) => `Page ${number}`, compactPage: (number, count) => `Page ${number} of ${count}`,
+        range: (from, to, total) => total === 0 ? { text: "0 items", label: "No items" } : ({ text: total === undefined ? `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} items` : `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} items`, label: total === undefined ? `Items ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")}` : `Items ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}` }),
+      } : undefined} />}
     </div>
   )
 }
@@ -522,6 +542,7 @@ function BreakdownBars({
   selectDisabled = false,
   max,
   testId,
+  locale = "ja",
 }: {
   items: BreakdownBarItem[]
   format: MetricFormat
@@ -531,6 +552,7 @@ function BreakdownBars({
   selectDisabled?: boolean
   max?: number
   testId?: string
+  locale?: "ja" | "en"
 }) {
   const baseId = React.useId()
   const top = max ?? Math.max(...items.map((i) => Math.abs(i.value ?? 0)), 0)
@@ -546,7 +568,7 @@ function BreakdownBars({
           <span className="flex w-full min-w-0 flex-col gap-1">
             <span className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 text-ui font-medium [word-break:auto-phrase]">{item.label}</span>
-              <span className="shrink-0 text-ui tabular-nums">{item.value === null ? <span className="text-muted-foreground">データなし</span> : fmt(item.value, format)}</span>
+              <span className="shrink-0 text-ui tabular-nums">{item.value === null ? <span className="text-muted-foreground">{locale === "en" ? "No data" : "データなし"}</span> : fmt(item.value, format)}</span>
             </span>
             <span aria-hidden="true" className="block h-2 w-full rounded-full bg-muted">
               <span className={cn("block h-full rounded-full transition-[background-color] duration-(--duration-fast)", dim ? "bg-border-strong" : "bg-chart-1")} style={{ width: `${pct}%` }} />
@@ -580,7 +602,7 @@ function BreakdownBars({
             )}
             {item.drill && (
               <DrillDownLink origin={`${testId ?? "breakdown"}:${item.key}`} href={item.drill.href} onClick={item.drill.onClick} className="self-start text-caption">
-                {item.drillLabel ?? "明細を見る"}
+                {item.drillLabel ?? (locale === "en" ? "View details" : "明細を見る")}
               </DrillDownLink>
             )}
           </li>
@@ -619,6 +641,15 @@ const trendConfig = {
   // 予測（Pattern では chart-3 の破線）と区別する色
   target: { label: "目標", color: "var(--chart-4)", indicator: "dashed" },
 } satisfies ChartConfig
+const englishBucketReasons: Record<string, string> = {
+  "現在の期間に対応する区間がありません": "No matching interval in the current period",
+  "比較期間に対応する区間がありません": "No matching interval in the comparison period",
+  "まだ始まっていない区間です": "This interval has not started",
+  "集計済みの時刻がわからない区間です": "The aggregation time is unknown for this interval",
+  "集計の途中の区間です": "This interval is still being aggregated",
+  "比較期間の区間が確定していません": "The comparison interval is not complete",
+  "区間の長さが異なります": "The intervals have different lengths",
+}
 
 /** 集計の途中の区間の点（白抜き。Period Comparison の「途中経過」の印）。途中の区間だけに描く */
 function InProgressDot(props: { cx?: number; cy?: number; payload?: { status?: string }; index?: number }) {
@@ -643,6 +674,7 @@ function TrendChart({
   baselineName,
   zeroBased,
   testId,
+  locale = "ja",
 }: {
   rows: TrendRow[]
   format: MetricFormat
@@ -657,7 +689,9 @@ function TrendChart({
   /** 縦軸を 0 から始める（率と件数）。false：値の範囲に合わせる（時点の金額など、0 からでは変化が見えない指標） */
   zeroBased: boolean
   testId?: string
+  locale?: "ja" | "en"
 }) {
+  const en = locale === "en"
   const descId = React.useId()
   const hasBaseline = rows.some((r) => r.baseline !== undefined)
   const progressIndex = rows.findIndex((r) => r.status === "in-progress")
@@ -670,15 +704,15 @@ function TrendChart({
   }))
   const hasPartial = rows.some((r) => r.partial)
   const lineNotes = [
-    progressIndex >= 0 ? "今日を含む区間は、集計の途中の値です（点線と白抜きの点）。" : "",
-    hasPartial ? "期間の境界で切られた区間は、期間の一部だけの値です（表で確かめられます）。" : "",
+    progressIndex >= 0 ? en ? "The period containing today is still being aggregated (dashed line and hollow point)." : "今日を含む区間は、集計の途中の値です（点線と白抜きの点）。" : "",
+    hasPartial ? en ? "Periods cut by the selected range contain partial values (see the table)." : "期間の境界で切られた区間は、期間の一部だけの値です（表で確かめられます）。" : "",
     // 色の名前は書かない（テーマで変わる）。線の種類とラベルで示す
-    target ? `横の破線とラベルは${target.label}（${fmt(target.value, format)}）です。` : "",
+    target ? en ? `The horizontal dashed line marks ${target.label} (${fmt(target.value, format)}).` : `横の破線とラベルは${target.label}（${fmt(target.value, format)}）です。` : "",
   ].join("")
   const config: ChartConfig = {
-    currentLine: trendConfig.currentLine,
-    ...(progressIndex >= 0 ? { partialLine: trendConfig.partialLine } : {}),
-    ...(hasBaseline ? { baselineLine: { ...trendConfig.baselineLine, label: baselineName ?? trendConfig.baselineLine.label } } : {}),
+    currentLine: { ...trendConfig.currentLine, label: en ? "Current period" : trendConfig.currentLine.label },
+    ...(progressIndex >= 0 ? { partialLine: { ...trendConfig.partialLine, label: en ? "In-progress period" : trendConfig.partialLine.label } } : {}),
+    ...(hasBaseline ? { baselineLine: { ...trendConfig.baselineLine, label: baselineName ?? (en ? "Comparison period" : trendConfig.baselineLine.label) } } : {}),
     ...(target ? { target: { ...trendConfig.target, label: target.label } } : {}),
   }
   // 系列が 1 つだけの場合は、凡例を置かない（見出しで分かる）
@@ -697,7 +731,7 @@ function TrendChart({
         {(description || target) && (
           <p id={descId} className="text-caption text-muted-foreground">
             {description}
-            {target ? `${target.label}：${fmt(target.value, format)}。` : ""}
+            {target ? en ? `${target.label}: ${fmt(target.value, format)}.` : `${target.label}：${fmt(target.value, format)}。` : ""}
           </p>
         )}
         <TableScrollArea className="max-w-full" data-scroll-key={testId ?? "trend-table"}>
@@ -705,10 +739,10 @@ function TrendChart({
             <TableCaption className="sr-only">{title}</TableCaption>
             <TableHeader>
               <TableRow>
-                <TableHead>区間</TableHead>
-                <TableHead align="right">値</TableHead>
-                {hasBaseline && <TableHead align="right">{baselineName ?? "比較期間"}</TableHead>}
-                <TableHead>明細</TableHead>
+                <TableHead>{en ? "Period" : "区間"}</TableHead>
+                <TableHead align="right">{en ? "Value" : "値"}</TableHead>
+                {hasBaseline && <TableHead align="right">{baselineName ?? (en ? "Comparison period" : "比較期間")}</TableHead>}
+                <TableHead>{en ? "Details" : "明細"}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -716,28 +750,28 @@ function TrendChart({
                 <TableRow key={r.key} data-row-key={r.key}>
                   <TableCell className="whitespace-nowrap">
                     {r.fullLabel}
-                    {r.status === "in-progress" ? <span className="text-caption text-muted-foreground">（集計の途中）</span> : r.partial ? <span className="text-caption text-muted-foreground">（期間の一部）</span> : null}
+                    {r.status === "in-progress" ? <span className="text-caption text-muted-foreground">{en ? " (in progress)" : "（集計の途中）"}</span> : r.partial ? <span className="text-caption text-muted-foreground">{en ? " (partial period)" : "（期間の一部）"}</span> : null}
                   </TableCell>
                   <TableCell align="right" className="whitespace-nowrap">
-                    <ValueText value={r.current} format={format} />
+                    <ValueText value={r.current} format={format} missingLabel={en ? "No data" : undefined} />
                   </TableCell>
                   {hasBaseline && (
                     <TableCell align="right" className="text-muted-foreground">
-                      {r.baseline === undefined ? null : <ValueText value={r.baseline} format={format} />}
+                      {r.baseline === undefined ? null : <ValueText value={r.baseline} format={format} missingLabel={en ? "No data" : undefined} />}
                       {r.baselineLabel && <span className="block text-caption whitespace-nowrap">{r.baselineLabel}</span>}
-                      {r.comparable === false && r.reason && <span className="block text-caption">比較できません：{r.reason}</span>}
+                      {r.comparable === false && r.reason && <span className="block text-caption">{en ? "Cannot compare: " : "比較できません："}{en ? englishBucketReasons[r.reason] ?? "These intervals cannot be compared" : r.reason}</span>}
                     </TableCell>
                   )}
                   <TableCell>
                     <span className="flex flex-wrap gap-x-4 gap-y-1">
                       {r.drill && (
                         <DrillDownLink origin={`trend:${r.key}`} href={r.drill.href} onClick={r.drill.onClick} showIcon={false} className="text-caption">
-                          <span className="sr-only">{r.fullLabel}の</span>明細
+                          <span className="sr-only">{en ? `${r.fullLabel} ` : `${r.fullLabel}の`}</span>{en ? "Details" : "明細"}
                         </DrillDownLink>
                       )}
                       {r.drillBaseline && (
                         <DrillDownLink origin={`trend-baseline:${r.key}`} href={r.drillBaseline.href} onClick={r.drillBaseline.onClick} showIcon={false} className="text-caption text-muted-foreground">
-                          {baselineName ?? "比較期間"}の明細<span className="sr-only">（{r.baselineLabel}）</span>
+                          {baselineName ?? (en ? "Comparison period" : "比較期間")}{en ? " details" : "の明細"}<span className="sr-only">{en ? ` (${r.baselineLabel})` : `（${r.baselineLabel}）`}</span>
                         </DrillDownLink>
                       )}
                     </span>
@@ -769,7 +803,7 @@ function TrendChart({
                 labelFormatter={(_, p) => {
                   const row = p?.[0]?.payload as TrendRow | undefined
                   if (!row) return ""
-                  return `${row.fullLabel}${row.status === "in-progress" ? "（集計の途中）" : row.partial ? "（期間の一部）" : ""}`
+                  return `${row.fullLabel}${row.status === "in-progress" ? en ? " (in progress)" : "（集計の途中）" : row.partial ? en ? " (partial period)" : "（期間の一部）" : ""}`
                 }}
                 valueFormatter={(v) => fmt(v, format)}
               />

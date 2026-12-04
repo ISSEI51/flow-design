@@ -131,6 +131,7 @@ function formatMetricValue(value: number | null | undefined, format: MetricForma
   assertFormat(format)
   if (Object.is(value, -0)) value = 0
   const locale = format.locale ?? "ja-JP"
+  const english = locale.toLowerCase().startsWith("en")
   const style = format.style ?? "number"
   const useCurrency = style === "currency" && !format.unit && Boolean(format.currency)
   const baseFraction = style === "ratio" ? 1 : 0
@@ -169,6 +170,12 @@ function formatMetricValue(value: number | null | undefined, format: MetricForma
     if (value !== 0 && rounded === 0) {
       const minUnit = 1 / scale
       const minParts = split(exactFormat, minUnit, true)
+      if (english) {
+        const zeroText = joinParts(split(exactFormat, 0, true), unit)
+        const minText = joinParts(minParts, unit)
+        const text = value > 0 ? `Between ${zeroText} and ${minText}` : `Between ${MINUS}${minText} and ${zeroText}`
+        return { text, exactText: fullText, approximate: true, parts: { approximate: "", sign: "", signBeforePrefix: false, prefix: "", number: text, suffix: "" } }
+      }
       if (value > 0) {
         const text = `${joinParts(minParts, unit)}未満`
         return { text, exactText: fullText, approximate: true, parts: { approximate: "", ...minParts, suffix: `${minParts.suffix}${unit}未満` } }

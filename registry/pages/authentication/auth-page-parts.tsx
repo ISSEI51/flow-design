@@ -1,11 +1,14 @@
 "use client"
 
+import { usePageText } from "./page-locale"
+
 import * as React from "react"
 import { Check, Circle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { authErrorCopy, type AuthFormErrorValue } from "@/patterns/auth-feedback"
 import { checkEmailFormat, checkVerificationCode, evaluatePasswordRequirements, type PasswordRequirement, type VerificationCodeFormat } from "@/patterns/auth-flow"
 import { PasswordInput } from "@/patterns/password-input"
 import { useScopeGuard, type ScopeTicket } from "@/patterns/scope-guard"
@@ -22,6 +25,17 @@ import { useScopeGuard, type ScopeTicket } from "@/patterns/scope-guard"
 //
 // この部品が持たないもの（製品の責務）
 // - 認証の処理、時刻の基準（now を渡さない場合は、端末の時刻を使う）、文言の翻訳。
+
+/** Supply the existing AuthFormError copy as explicit Page props for English rendering. */
+export function localizeAuthError(error: AuthFormErrorValue | null, t: <T>(value: T) => T): AuthFormErrorValue | null {
+  if (!error) return null
+  const defaults = error.kind === "invalid-input" ? null : authErrorCopy[error.kind]
+  return {
+    ...error,
+    title: t(error.title ?? defaults?.title),
+    description: t(error.description ?? defaults?.description),
+  }
+}
 
 /** 確認コードの仕様（製品が指定する）。既定は 6 桁の数字。全角の数字を半角と同じ意味にするかは製品が決める */
 export type CodePolicy = { length: number; format?: VerificationCodeFormat; fullWidth?: "convert" | "keep" }
@@ -42,7 +56,10 @@ export function codeErrorOf(value: string, policy: CodePolicy) {
 }
 
 /** 確認コードの形式の説明（「6 桁の数字です。」） */
-export const codeFormatText = (policy: CodePolicy) => `${policy.length} ${(policy.format ?? "numeric") === "numeric" ? "桁の数字" : "文字の英数字"}です。`
+export const codeFormatText = (policy: CodePolicy, locale: "ja" | "en" = "ja") =>
+  locale === "en"
+    ? (policy.format ?? "numeric") === "numeric" ? `Enter a ${policy.length}-digit code.` : `Enter a ${policy.length}-character alphanumeric code.`
+    : `${policy.length} ${(policy.format ?? "numeric") === "numeric" ? "桁の数字" : "文字の英数字"}です。`
 
 /** 1 つの要求の実行。key ごとに、同じスコープで 1 つだけ実行する */
 export function useAuthRequest(scope: string) {
@@ -199,10 +216,11 @@ export function emailErrorOf(value: string) {
  * 領域は常に置き、文だけを入れ替える（同じ文でも、いったん空にしてから入れる）
  */
 export function useBlurAnnouncer() {
+  const t = usePageText()
   const [message, setMessage] = React.useState("")
   const node = (
     <p className="sr-only" aria-live="polite" data-slot="auth-blur-announcer">
-      {message}
+      {t(message)}
     </p>
   )
   const announce = (text: string) => {
@@ -238,11 +256,12 @@ export function EmailField({
   inputRef?: React.Ref<HTMLInputElement>
   testId?: string
 }) {
+  const t = usePageText()
   // 一度でも入力したか。入力せずにフォーカスが通り過ぎただけでは、誤りを示さない
   const dirty = React.useRef(false)
   return (
     <Field invalid={!!error}>
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel>{t(label)}</FieldLabel>
       <Input
         ref={inputRef}
         // type="email" はモバイルのキーボードのため。ブラウザの形式の検証は使わない（form の noValidate）
@@ -271,8 +290,8 @@ export function EmailField({
           onErrorChange(message)
         }}
       />
-      {description && <FieldDescription>{description}</FieldDescription>}
-      {error && <FieldError>{error}</FieldError>}
+      {t(description && <FieldDescription>{t(description)}</FieldDescription>)}
+      {t(error && <FieldError>{t(error)}</FieldError>)}
     </Field>
   )
 }
@@ -299,11 +318,13 @@ export function NewPasswordField({
   inputRef?: React.Ref<HTMLInputElement>
   testId?: string
 }) {
+  const t = usePageText()
   const { items } = evaluatePasswordRequirements(value, requirements)
   return (
     <Field invalid={!!error}>
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel>{t(label)}</FieldLabel>
       <PasswordInput
+        toggleLabel={t("パスワードを表示")}
         ref={inputRef}
         name="new-password"
         autoComplete="new-password"
@@ -312,22 +333,22 @@ export function NewPasswordField({
         onChange={(e) => onValueChange(e.target.value)}
         data-testid={testId}
       />
-      {items.length > 0 && (
+      {t(items.length > 0 && (
         <FieldDescription render={<div />}>
           <ul className="flex flex-col gap-1" data-testid={testId ? `${testId}-requirements` : undefined}>
-            {items.map((item) => (
+            {t(items.map((item) => (
               <li key={item.id} data-met={item.met || undefined} className="flex items-center gap-2 data-met:text-foreground">
-                {item.met ? <Check aria-hidden="true" className="size-4 shrink-0 text-success" /> : <Circle aria-hidden="true" className="size-4 shrink-0" />}
+                {t(item.met ? <Check aria-hidden="true" className="size-4 shrink-0 text-success" /> : <Circle aria-hidden="true" className="size-4 shrink-0" />)}
                 <span>
-                  {item.label}
-                  <span className="sr-only">{item.met ? "（達成）" : "（未達成）"}</span>
+                  {t(item.label)}
+                  <span className="sr-only">{t(item.met ? "（達成）" : "（未達成）")}</span>
                 </span>
               </li>
-            ))}
+            )))}
           </ul>
         </FieldDescription>
-      )}
-      {error && <FieldError>{error}</FieldError>}
+      ))}
+      {t(error && <FieldError>{t(error)}</FieldError>)}
     </Field>
   )
 }
@@ -353,20 +374,17 @@ export function SignedInNotice({
   pending?: boolean
   testId?: string
 }) {
+  const t = usePageText()
   return (
     <div className="flex flex-col gap-6" data-testid={testId}>
       <p className="text-body [word-break:auto-phrase]">
-        <span className="font-medium">{account.name}</span>
-        <span className="text-muted-foreground">（<span className="[word-break:break-all]">{account.email}</span>）</span>
-        でログインしています。
-      </p>
+        <span className="font-medium">{t(account.name)}</span>
+        <span className="text-muted-foreground">（<span className="[word-break:break-all]">{t(account.email)}</span>）</span>{t("でログインしています。")}</p>
       <div className="flex flex-col gap-3">
         <Button type="button" className="w-full" onClick={onContinue} data-testid={testId ? `${testId}-continue` : undefined}>
-          {continueLabel}
+          {t(continueLabel)}
         </Button>
-        <Button type="button" variant="outline" className="w-full" loading={pending} onClick={onSignOut} data-testid={testId ? `${testId}-sign-out` : undefined}>
-          別のアカウントでログイン
-        </Button>
+        <Button type="button" variant="outline" className="w-full" loading={pending} onClick={onSignOut} data-testid={testId ? `${testId}-sign-out` : undefined}>{t("別のアカウントでログイン")}</Button>
       </div>
     </div>
   )

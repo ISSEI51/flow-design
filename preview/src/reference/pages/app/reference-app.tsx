@@ -1,18 +1,16 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 
 import { destination } from "../.."
 import { ReferencePreview, type ReferenceRouteRenderers } from "../../adapter"
-import { administrationRoutes } from "../administration/admin-screens"
-import { analyticsRoutes } from "../analytics/analytics-preview"
-import { AccountRecoveryScreen } from "../authentication/account-recovery-preview"
-import { createHandoff, type AuthHandoff } from "../authentication/auth-shared"
-import { InitialSetupScreen } from "../authentication/initial-setup-preview"
-import { ReauthenticationScreen, SignInScreen } from "../authentication/sign-in-preview"
-import { SignUpScreen } from "../authentication/sign-up-preview"
+import { createAdministrationRoutes } from "../administration/admin-screens"
+import { createAnalyticsRoutes } from "../analytics/analytics-preview"
+import { createHandoff } from "../authentication/auth-shared"
+import { createAuthenticationRoutes } from "../authentication/authentication-preview"
+import { ReauthenticationScreen } from "../authentication/sign-in-preview"
 import { OperationalScreen } from "../dashboard/operational-preview"
 import { StrategicScreen } from "../dashboard/strategic-preview"
-import { dataManagementRoutes } from "../data-management/screens"
-import { settingsRoutes } from "../settings/settings-preview"
+import { createDataManagementRoutes } from "../data-management/screens"
+import { createSettingsRoutes } from "../settings/settings-preview"
 import { ContractRegistrationScreen } from "../workflows/contract-registration-preview"
 import { ImportScreen } from "../workflows/import-preview"
 import { ReferenceAppLayout } from "./app-shell"
@@ -26,40 +24,31 @@ import { ReferenceAppLayout } from "./app-shell"
 // - 模擬の時計は、実時間に合わせて進める（取り込みのジョブの進行を画面で確かめるため）。
 // - 検証用の操作（利用者、組織、時計、接続、サービスの状態、初期化）は、枠が製品の UI の外に置く。
 
-function authenticationRoutes(handoff: AuthHandoff): ReferenceRouteRenderers {
-  return {
-    "auth.sign-in": (context) => <SignInScreen {...context} handoff={handoff} />,
-    "auth.sign-up": (context) => <SignUpScreen {...context} handoff={handoff} />,
-    "auth.recovery": (context) => <AccountRecoveryScreen {...context} handoff={handoff} />,
-    "auth.initial-setup": (context) => <InitialSetupScreen {...context} handoff={handoff} />,
-  }
-}
-
-const workspaceRoutes: ReferenceRouteRenderers = {
-  "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} />,
-  "dashboard.operational": (context) => context.scope && <OperationalScreen {...context} scope={context.scope} />,
-  ...dataManagementRoutes,
-  ...analyticsRoutes,
-  "workflow.contract-registration": (context) => context.scope && <ContractRegistrationScreen {...context} scope={context.scope} />,
-  "workflow.import": (context) => context.scope && <ImportScreen {...context} scope={context.scope} />,
-  ...settingsRoutes,
-  ...administrationRoutes,
-}
-
-export function ReferenceApplication() {
+export function ReferenceApplication({ locale = "ja" }: { locale?: "ja" | "en" }) {
   // 認証の画面の間で受け渡す値（入力していたメールアドレス、確認の途中の登録、初回のセットアップの入力）。メモリだけに持つ
   const [handoff] = useState(createHandoff)
-  const [routes] = useState<ReferenceRouteRenderers>(() => ({ ...authenticationRoutes(handoff), ...workspaceRoutes }))
+  const routes = useMemo<ReferenceRouteRenderers>(() => ({
+    ...createAuthenticationRoutes(handoff, locale),
+    ...createDataManagementRoutes(locale),
+    ...createAnalyticsRoutes(locale),
+    "workflow.contract-registration": (context) => context.scope && <ContractRegistrationScreen {...context} scope={context.scope} locale={locale} />,
+    "workflow.import": (context) => context.scope && <ImportScreen {...context} scope={context.scope} locale={locale} />,
+    ...createSettingsRoutes(locale),
+    ...createAdministrationRoutes(locale),
+    "dashboard.strategic": (context) => context.scope && <StrategicScreen {...context} scope={context.scope} locale={locale} />,
+    "dashboard.operational": (context) => context.scope && <OperationalScreen key={locale} {...context} scope={context.scope} locale={locale} />,
+  }), [handoff, locale])
   return (
     <ReferencePreview
       base="reference-app"
+      locale={locale}
       initial={destination("auth.sign-in")}
       signedInAs={null}
       followRealTime
       main={false}
       routes={routes}
-      layout={ReferenceAppLayout}
-      sessionLost={(context) => <ReauthenticationScreen {...context} handoff={handoff} />}
+      layout={(context) => ReferenceAppLayout(context, locale)}
+      sessionLost={(context) => <ReauthenticationScreen {...context} handoff={handoff} locale={locale} />}
     />
   )
 }

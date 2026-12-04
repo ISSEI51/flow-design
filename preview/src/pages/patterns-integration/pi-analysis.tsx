@@ -26,8 +26,10 @@ import {
 } from "../../data/patterns-integration/model"
 import { fetchMetricDetails, fetchSummary } from "../../data/patterns-integration/server"
 import { ProtectedContent, usePi } from "./pi-context"
-import { PiBreadcrumb } from "./pi-parts"
+import { displayCustomerName, PiBreadcrumb } from "./pi-parts"
 import { piHref } from "./pi-router"
+import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 
 // 分析（Dashboard）と、指標の明細（Drill-down）。製品側のコードの例。
 // - 条件は useAnalysisQuery（期間は固定、絞り込みは地域とプラン）。URL（region、plan）に持つ。
@@ -38,6 +40,10 @@ import { piHref } from "./pi-router"
 
 const PERIOD = { kind: "absolute" as const, from: "2026-11-01", to: "2026-11-28" }
 const context: PeriodContext = { today: new Date(2026, 10, 28), timeZone: "Asia/Tokyo" }
+const displayConditions = (cond: AnalysisConditions, locale: PreviewLocale, text: (value: string) => string) =>
+  locale === "en"
+    ? `Region: ${text(cond.region ?? "すべて")}, plan: ${text(cond.plan ? planLabel(cond.plan) : "すべて")}`
+    : conditionsText(cond)
 
 export const conditionParams = (c: AnalysisConditions) => ({ region: c.region, plan: c.plan })
 export const conditionsFrom = (params: URLSearchParams): AnalysisConditions => {
@@ -66,10 +72,11 @@ function ConditionSelect({
   onChange: (v: string | null) => void
   testId: string
 }) {
-  const items = [{ value: "all", label: "すべて" }, ...options]
+  const i18nText = useInteractionText()
+  const items = [{ value: "all", label: i18nText("すべて") }, ...options.map((item) => ({ ...item, label: i18nText(item.label) }))]
   return (
     <label className="flex min-w-0 flex-col gap-2 text-ui font-medium">
-      {label}
+      {i18nText(label)}
       <Select items={items} value={value ?? "all"} onValueChange={(v) => onChange(v === "all" ? null : String(v))}>
         <SelectTrigger className="w-full min-w-40 sm:w-48" data-testid={testId}>
           <SelectValue />
@@ -77,7 +84,7 @@ function ConditionSelect({
         <SelectContent>
           {items.map((i) => (
             <SelectItem key={i.value} value={i.value}>
-              {i.label}
+              {i18nText(i.label)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -87,6 +94,8 @@ function ConditionSelect({
 }
 
 export function AnalysisScreen({ params }: { params: URLSearchParams }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { ws, scope, dataScope, nav, outageSeq } = usePi()
   const { mainRef } = useAppShell()
   const root = useRef<HTMLDivElement>(null)
@@ -117,7 +126,7 @@ export function AnalysisScreen({ params }: { params: URLSearchParams }) {
   }, [outageSeq, reloadSummary])
   const shown = summary.data
   const st = summary.status === "idle" ? "loading" : summary.status
-  const stale = summary.status === "refreshing" && shown ? conditionsText(shown.conditions) : null
+  const stale = summary.status === "refreshing" && shown ? displayConditions(shown.conditions, locale, i18nText) : null
 
   // 描画の中では記録を読むだけにし、使い終えたことは commit の後に記録する
   const [snapshotUsed] = useState(() => {
@@ -154,40 +163,43 @@ export function AnalysisScreen({ params }: { params: URLSearchParams }) {
       <div ref={root} className="flex min-w-0 flex-col gap-8">
         <PageHeader>
           <PageHeaderContent>
-            <PageHeaderTitle>分析</PageHeaderTitle>
+            <PageHeaderTitle>{i18nText("分析")}</PageHeaderTitle>
             <PageHeaderDescription>
-              {a.period.status === "ready" ? describeRange(a.period.range) : ""}（基準時刻 2026/11/28 9:00）
+              {a.period.status === "ready" ? describeRange(a.period.range, locale === "en" ? "en-US" : "ja-JP").replace("〜", locale === "en" ? " – " : "〜") : ""}{i18nText("（基準時刻 2026/11/28 9:00）")}
             </PageHeaderDescription>
           </PageHeaderContent>
         </PageHeader>
-        <div role="group" aria-label="ページ全体の条件" className="flex min-w-0 flex-wrap items-end gap-x-6 gap-y-4">
-          <ConditionSelect label="地域" value={cond.region} options={regions.map((r) => ({ value: r, label: r }))} onChange={(region) => a.setFilters({ region })} testId="analysis-region" />
-          <ConditionSelect label="プラン" value={cond.plan} options={plans.map((p) => ({ value: p.value, label: p.label }))} onChange={(plan) => a.setFilters({ plan })} testId="analysis-plan" />
+        <div role="group" aria-label={i18nText("ページ全体の条件")} className="flex min-w-0 flex-wrap items-end gap-x-6 gap-y-4">
+          <ConditionSelect label={i18nText("地域")} value={cond.region} options={regions.map((r) => ({ value: r, label: r }))} onChange={(region) => a.setFilters({ region })} testId="analysis-region" />
+          <ConditionSelect label={i18nText("プラン")} value={cond.plan} options={plans.map((p) => ({ value: p.value, label: p.label }))} onChange={(plan) => a.setFilters({ plan })} testId="analysis-plan" />
         </div>
-        <ProtectedContent label="分析">
+        <ProtectedContent label={i18nText("分析")}>
           <AnalysisRegion
-            title="主要な指標"
+            {...{ stalePrefix: locale === "en" ? "Showing: " : undefined, refreshLabel: locale === "en" ? "Refreshing" : undefined, retryLabel: locale === "en" ? "Retry" : undefined }}
+            title={i18nText("主要な指標")}
             status={st}
             staleLabel={stale}
             data-testid="analysis-metrics"
             // 影響の範囲は、画面の上部の知らせ（SystemBanner）で示す。ここでは同じ説明を繰り返さない
-            error={st === "error" ? { title: "主要な指標を取得できませんでした", onRetry: summary.reload } : null}
+            error={st === "error" ? { title: i18nText("主要な指標を取得できませんでした"), onRetry: summary.reload } : null}
             // 集計の条件の注記は、表示中の結果が現在の条件の結果のときだけ示す（再取得中は staleLabel が条件を示す。失敗の後は結果を示さない）
-            conditions={st === "ready" && shown && (shown.conditions.region || shown.conditions.plan) ? <AnalysisScopeNote>{conditionsText(shown.conditions)}で集計しています。</AnalysisScopeNote> : null}
+            conditions={st === "ready" && shown && (shown.conditions.region || shown.conditions.plan) ? <AnalysisScopeNote>{displayConditions(shown.conditions, locale, i18nText)}{locale === "en" ? " are included in this summary." : "で集計しています。"}</AnalysisScopeNote> : null}
           >
             <MetricGroup>
               {metricIds.map((m) => (
                 <Metric
                   key={m}
-                  label={metricLabel[m]}
+                  label={i18nText(metricLabel[m])}
                   value={value(shown?.metrics[m])}
-                  format={m === "revenue" ? { style: "currency", unit: "円" } : { style: "number", unit: "件" }}
+                  format={m === "revenue"
+                    ? locale === "en" ? { style: "currency", locale: "en-US", currency: "JPY" } : { style: "currency", unit: "円" }
+                    : { style: "number", locale: locale === "en" ? "en-US" : "ja-JP", unit: locale === "en" ? shown?.metrics[m] === 1 ? " customer" : " customers" : "件" }}
                   data-testid={`metric-${m}`}
                   action={
                     shown && (
                       <DrillDownLink origin={`metric-${m}`} href={detailsHref(m)} onClick={drill(detailsHref(m))}>
                         {/* 3 つの指標のリンクを区別できる名前にする（見た目の文は短く保つ） */}
-                        <span className="sr-only">{metricLabel[m]}の</span>明細を見る
+                        <span className="sr-only">{locale === "en" ? `${i18nText(metricLabel[m])}: ` : `${metricLabel[m]}の`}</span>{i18nText("明細を見る")}
                       </DrillDownLink>
                     )
                   }
@@ -197,14 +209,14 @@ export function AnalysisScreen({ params }: { params: URLSearchParams }) {
             {/* 同じ取得の結果のため、別の領域にせず、同じ領域の中に置く（更新中と条件の表示を 1 回にする） */}
             <Section className="mt-12" data-testid="analysis-regions">
               <SectionHeader>
-                <SectionTitle>地域ごとの月額の売上</SectionTitle>
+                <SectionTitle>{i18nText("地域ごとの月額の売上")}</SectionTitle>
               </SectionHeader>
             <Table data-scroll-key="regions">
               <TableHeader>
                 <TableRow>
-                  <TableHead>地域</TableHead>
-                  <TableHead className="text-right">契約中の顧客</TableHead>
-                  <TableHead className="text-right">月額の売上</TableHead>
+                  <TableHead>{i18nText("地域")}</TableHead>
+                  <TableHead className="text-right">{i18nText("契約中の顧客")}</TableHead>
+                  <TableHead className="text-right">{i18nText("月額の売上")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -212,11 +224,11 @@ export function AnalysisScreen({ params }: { params: URLSearchParams }) {
                   <TableRow key={r.region}>
                     <TableCell>
                       <DrillDownLink origin={`region-${r.region}`} href={detailsHref("revenue", r.region)} onClick={drill(detailsHref("revenue", r.region))}>
-                        {r.region}
+                        {i18nText(r.region)}
                       </DrillDownLink>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{r.active.toLocaleString("ja-JP")}件</TableCell>
-                    <TableCell className="text-right tabular-nums">{yen(r.revenue)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.active.toLocaleString(locale === "en" ? "en-US" : "ja-JP")}{locale === "en" ? r.active === 1 ? " customer" : " customers" : "件"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{i18nText(yen(r.revenue))}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -231,6 +243,8 @@ export function AnalysisScreen({ params }: { params: URLSearchParams }) {
 
 // ---------------------------------------------------------------- 明細
 export function MetricDetailsScreen({ params }: { params: URLSearchParams }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { ws, dataScope, nav } = usePi()
   const metricParam = params.get("metric")
   const metric: MetricId = metricParam === "active" || metricParam === "paused" ? metricParam : "revenue"
@@ -251,24 +265,24 @@ export function MetricDetailsScreen({ params }: { params: URLSearchParams }) {
     <PageLayout width="standard" data-testid="pi-metric">
       <PageHeader>
         <div className="basis-full">
-          <PiBreadcrumb items={[{ label: "分析", href: analysisHref }]} current={`${metricLabel[metric]}の明細`} />
+          <PiBreadcrumb items={[{ label: i18nText("分析"), href: analysisHref }]} current={locale === "en" ? `${i18nText(metricLabel[metric])} details` : `${metricLabel[metric]}の明細`} />
         </div>
         <PageHeaderContent>
-          <PageHeaderTitle>{metricLabel[metric]}の明細</PageHeaderTitle>
+          <PageHeaderTitle>{locale === "en" ? `${i18nText(metricLabel[metric])} details` : `${metricLabel[metric]}の明細`}</PageHeaderTitle>
           <PageHeaderDescription data-testid="metric-conditions">
-            {conditionsText(cond)}、状態：{statusLabel[metric === "paused" ? "paused" : "active"]}
+            {displayConditions(cond, locale, i18nText)}{locale === "en" ? ", status: " : "、状態："}{i18nText(statusLabel[metric === "paused" ? "paused" : "active"])}
           </PageHeaderDescription>
         </PageHeaderContent>
       </PageHeader>
-      <ProtectedContent label="明細">
-        <AnalysisRegion title="対象の顧客" status={st} error={st === "error" ? { title: "明細を取得できませんでした", onRetry: details.reload } : null} data-testid="metric-details">
+      <ProtectedContent label={i18nText("明細")}>
+        <AnalysisRegion {...{ stalePrefix: locale === "en" ? "Showing: " : undefined, refreshLabel: locale === "en" ? "Refreshing" : undefined, retryLabel: locale === "en" ? "Retry" : undefined }} title={i18nText("対象の顧客")} status={st} error={st === "error" ? { title: i18nText("明細を取得できませんでした"), onRetry: details.reload } : null} data-testid="metric-details">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>顧客</TableHead>
-                <TableHead>地域</TableHead>
-                <TableHead>プラン</TableHead>
-                <TableHead className="text-right">月額</TableHead>
+                <TableHead>{i18nText("顧客")}</TableHead>
+                <TableHead>{i18nText("地域")}</TableHead>
+                <TableHead>{i18nText("プラン")}</TableHead>
+                <TableHead className="text-right">{i18nText("月額")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -276,20 +290,20 @@ export function MetricDetailsScreen({ params }: { params: URLSearchParams }) {
                 <TableRow key={c.id} data-row-id={c.id}>
                   <TableCell>
                     <a {...nav.linkProps(piHref("customer", { ws: wsParam, id: c.id, ...here }))} className="font-medium underline-offset-4 outline-none hover:underline focus-visible:focus-ring">
-                      {c.name}
+                      {displayCustomerName(c, i18nText)}
                     </a>
                   </TableCell>
-                  <TableCell>{c.region}</TableCell>
-                  <TableCell>{planLabel(c.plan)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{yen(c.mrr)}</TableCell>
+                  <TableCell>{i18nText(c.region)}</TableCell>
+                  <TableCell>{i18nText(planLabel(c.plan))}</TableCell>
+                  <TableCell className="text-right tabular-nums">{i18nText(yen(c.mrr))}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
             <TableFooter>
               <TableRow>
-                <TableCell colSpan={3}>合計（{list.length.toLocaleString("ja-JP")}件）</TableCell>
+                <TableCell colSpan={3}>{locale === "en" ? `Total (${list.length.toLocaleString("en-US")} ${list.length === 1 ? "customer" : "customers"})` : `合計（${list.length.toLocaleString("ja-JP")}件）`}</TableCell>
                 <TableCell className="text-right tabular-nums" data-testid="metric-total">
-                  {total}
+                  {i18nText(total)}
                 </TableCell>
               </TableRow>
             </TableFooter>

@@ -1,3 +1,4 @@
+import { useFormsConfirmationLabels, useFormsDiscardLabels, useFormsText } from "./forms-copy"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -32,6 +33,7 @@ import {
   workspaceName,
   type Customer,
 } from "../../data/forms-workflows/server"
+import { usePreviewLocale } from "../../preview-locale"
 import { ContractWizard } from "./contract-wizard"
 import { CustomerForm, customerToValues, emptyCustomer, type CustomerSaved } from "./customer-form"
 import { formsHref } from "./forms-router"
@@ -52,6 +54,8 @@ const useRefresh = () => {
 }
 
 export function ArchivedScreen({ nav, ws }: { nav: Nav; ws: string }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
   const refresh = useRefresh()
   const { toast } = useToast()
   const [restoring, setRestoring] = useState<ReadonlySet<string>>(new Set())
@@ -60,12 +64,12 @@ export function ArchivedScreen({ nav, ws }: { nav: Nav; ws: string }) {
     <PageLayout width="standard" data-testid="forms-archived">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>アーカイブ済みの顧客</PageHeaderTitle>
-          <PageHeaderDescription>アーカイブした顧客は、ここからいつでも戻せます。</PageHeaderDescription>
+          <PageHeaderTitle>{tr("アーカイブ済みの顧客")}</PageHeaderTitle>
+          <PageHeaderDescription>{tr("アーカイブした顧客は、ここからいつでも戻せます。")}</PageHeaderDescription>
         </PageHeaderContent>
       </PageHeader>
       {rows.length === 0 ? (
-        <p className="text-ui text-muted-foreground">アーカイブ済みの顧客はありません。</p>
+        <p className="text-ui text-muted-foreground">{tr("アーカイブ済みの顧客はありません。")}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {rows.map((c) => (
@@ -82,36 +86,34 @@ export function ArchivedScreen({ nav, ws }: { nav: Nav; ws: string }) {
                   setRestoring((s) => new Set([...s, c.id]))
                   try {
                     await restoreCustomer(c.id, ws)
-                    toast({ variant: "success", title: `${customerName(c)}を元に戻しました` })
+                    toast({ variant: "success", title: locale === "en" ? `Restored ${customerName(c)}` : `${customerName(c)}を元に戻しました` })
                   } catch (e) {
-                    toast({ variant: "destructive", title: "元に戻せませんでした", description: e instanceof Error ? e.message : undefined })
+                    toast({ variant: "destructive", title: tr("元に戻せませんでした"), description: e instanceof Error ? tr(e.message) : undefined })
                   }
                   setRestoring((s) => new Set([...s].filter((x) => x !== c.id)))
                   refresh()
                 }}
-              >
-                元に戻す
-              </Button>
+              >{tr("元に戻す")}</Button>
             </li>
           ))}
         </ul>
       )}
-      <a {...nav.linkProps(formsHref("customers", { ws }))} className="inline-flex min-h-10 w-fit items-center text-ui underline underline-offset-4 outline-none focus-visible:focus-ring">
-        顧客の一覧へ
-      </a>
+      <a {...nav.linkProps(formsHref("customers", { ws }))} className="inline-flex min-h-10 w-fit items-center text-ui underline underline-offset-4 outline-none focus-visible:focus-ring">{tr("顧客の一覧へ")}</a>
     </PageLayout>
   )
 }
 
 // ---------------------------------------------------------------- 登録と編集
 export function CustomerNewScreen({ nav, ws }: { nav: Nav; ws: string }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
   const { toast } = useToast()
   const onSaved = (s: CustomerSaved) => {
     if (s.continueNext) {
-      toast({ variant: "success", title: `${s.name}を登録しました`, description: "続けて次の顧客を入力できます" })
+      toast({ variant: "success", title: locale === "en" ? `Added ${s.name}` : `${s.name}を登録しました`, description: tr("続けて次の顧客を入力できます") })
       return
     }
-    toast({ variant: "success", title: `${s.name}を登録しました` })
+    toast({ variant: "success", title: locale === "en" ? `Added ${s.name}` : `${s.name}を登録しました` })
     // 利用者が別の画面への移動を求めている間（保存して移動など）は、その移動を優先する。保存中に変えた内容が残る場合は移動しない
     if (!nav.pending() && !s.changedWhileSaving) nav.navigate(formsHref("customer", { id: s.id, ws }), { replace: true })
   }
@@ -119,7 +121,7 @@ export function CustomerNewScreen({ nav, ws }: { nav: Nav; ws: string }) {
     <PageLayout width="focused" data-testid="forms-customer-new">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>顧客を登録</PageHeaderTitle>
+          <PageHeaderTitle>{tr("顧客を登録")}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
       <CustomerForm
@@ -127,7 +129,7 @@ export function CustomerNewScreen({ nav, ws }: { nav: Nav; ws: string }) {
         initial={emptyCustomer}
         ws={ws}
         idPrefix="new"
-        label="顧客の登録"
+        label={tr("顧客の登録")}
         allowContinue
         sticky
         testId="customer-new-form"
@@ -139,6 +141,8 @@ export function CustomerNewScreen({ nav, ws }: { nav: Nav; ws: string }) {
 }
 
 export function CustomerEditScreen({ nav, id, from, ws }: { nav: Nav; id: string; from: string | null; ws: string }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
   const { toast } = useToast()
   const [customer] = useState(() => getCustomer(id, ws))
   // 一覧から開いた編集は、一覧に戻って条件、位置、フォーカスを復元する（restore=1）
@@ -148,7 +152,7 @@ export function CustomerEditScreen({ nav, id, from, ws }: { nav: Nav; id: string
     <PageLayout width="focused" data-testid="forms-customer-edit">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>{customerName(customer)}を編集</PageHeaderTitle>
+          <PageHeaderTitle>{locale === "en" ? `Edit ${customerName(customer)}` : `${customerName(customer)}を編集`}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
       <CustomerForm
@@ -157,11 +161,11 @@ export function CustomerEditScreen({ nav, id, from, ws }: { nav: Nav; id: string
         customerId={customer.id}
         ws={ws}
         idPrefix="edit"
-        label="顧客の編集"
+        label={tr("顧客の編集")}
         sticky
         testId="customer-edit-form"
         onSaved={(s) => {
-          toast({ variant: "success", title: `${s.name}を保存しました` })
+          toast({ variant: "success", title: locale === "en" ? `Saved ${s.name}` : `${s.name}を保存しました` })
           // 一覧から開いた編集は一覧に、詳細から開いた編集は詳細に戻る。
           // 保存中に変えた内容が残っている場合は移動しない（移動の確認で破棄させない。フォームに未保存であることを示す）
           if (!nav.pending() && !s.changedWhileSaving) nav.navigate(back, { replace: true })
@@ -173,33 +177,34 @@ export function CustomerEditScreen({ nav, id, from, ws }: { nav: Nav; id: string
 }
 
 function MissingCustomer({ nav, ws }: { nav: Nav; ws: string }) {
+  const tr = useFormsText()
   return (
     <PageLayout width="standard">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>顧客が見つかりません</PageHeaderTitle>
+          <PageHeaderTitle>{tr("顧客が見つかりません")}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
-      <a {...nav.linkProps(formsHref("customers", { ws }))} className="text-ui underline underline-offset-4">
-        顧客の一覧へ
-      </a>
+      <a {...nav.linkProps(formsHref("customers", { ws }))} className="text-ui underline underline-offset-4">{tr("顧客の一覧へ")}</a>
     </PageLayout>
   )
 }
 
 // ---------------------------------------------------------------- 詳細（Sheet の編集と Inline の編集）
 type ContactValues = { email: string; phone: string }
-const contactFields: FormFields<ContactValues> = {
+const contactFields = (tr: (text: string) => string): FormFields<ContactValues> => ({
   email: {
-    label: "メールアドレス",
+    label: tr("メールアドレス"),
     required: true,
     normalize: (v) => v.trim().toLowerCase(),
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : "メールアドレスの形式が正しくありません（例：yamada@example.com）"),
+    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
   },
-  phone: { label: "電話番号", validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : "電話番号は数字とハイフンで入力してください（例：03-1234-5678）") },
-}
+  phone: { label: tr("電話番号"), validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : tr("電話番号は数字とハイフンで入力してください（例：03-1234-5678）")) },
+})
 
 export function CustomerDetailScreen({ nav, id, ws }: { nav: Nav; id: string; ws: string }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
   const refresh = useRefresh()
   const { toast } = useToast()
   const customer = getCustomer(id, ws)
@@ -213,46 +218,42 @@ export function CustomerDetailScreen({ nav, id, ws }: { nav: Nav; id: string; ws
           <PageHeaderDescription>{customer.code}</PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions>
-          <Button variant="secondary" onClick={() => nav.navigate(formsHref("customer-edit", { id, from: "detail", ws }))}>
-            編集
-          </Button>
+          <Button variant="secondary" onClick={() => nav.navigate(formsHref("customer-edit", { id, from: "detail", ws }))}>{tr("編集")}</Button>
         </PageHeaderActions>
       </PageHeader>
       <SectionStack>
         <Section>
           <SectionHeader>
             <SectionHeading>
-              <SectionTitle>連絡先</SectionTitle>
+              <SectionTitle>{tr("連絡先")}</SectionTitle>
             </SectionHeading>
-            <Button variant="secondary" size="sm" onClick={() => setContactOpen(true)} data-testid="contact-edit">
-              連絡先を変更
-            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setContactOpen(true)} data-testid="contact-edit">{tr("連絡先を変更")}</Button>
           </SectionHeader>
           <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[10rem_1fr]">
-            <dt className="text-muted-foreground">メールアドレス</dt>
+            <dt className="text-muted-foreground">{tr("メールアドレス")}</dt>
             <dd data-testid="detail-email">{customer.email}</dd>
-            <dt className="text-muted-foreground">電話番号</dt>
-            <dd>{customer.phone || "未登録"}</dd>
-            <dt className="text-muted-foreground">住所</dt>
-            <dd>{customer.address || "未登録"}</dd>
+            <dt className="text-muted-foreground">{tr("電話番号")}</dt>
+            <dd>{customer.phone || tr("未登録")}</dd>
+            <dt className="text-muted-foreground">{tr("住所")}</dt>
+            <dd>{customer.address || tr("未登録")}</dd>
           </dl>
         </Section>
         <Section>
           <SectionHeader>
-            <SectionTitle>契約</SectionTitle>
+            <SectionTitle>{tr("契約")}</SectionTitle>
           </SectionHeader>
           <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[10rem_1fr]">
-            <dt className="text-muted-foreground">プラン</dt>
-            <dd>{planLabel(customer.plan)}</dd>
-            <dt className="text-muted-foreground">期間</dt>
+            <dt className="text-muted-foreground">{tr("プラン")}</dt>
+            <dd>{tr(planLabel(customer.plan))}</dd>
+            <dt className="text-muted-foreground">{tr("期間")}</dt>
             <dd>
-              {customer.start.replaceAll("-", "/")}〜{customer.end.replaceAll("-", "/")}
+              {locale === "en" ? `${new Date(`${customer.start}T00:00:00`).toLocaleDateString("en-US")}–${new Date(`${customer.end}T00:00:00`).toLocaleDateString("en-US")}` : `${customer.start.replaceAll("-", "/")}〜${customer.end.replaceAll("-", "/")}`}
             </dd>
           </dl>
         </Section>
         <Section>
           <SectionHeader>
-            <SectionTitle>社内のメモ</SectionTitle>
+            <SectionTitle>{tr("社内のメモ")}</SectionTitle>
           </SectionHeader>
           <InlineNote
             value={customer.note}
@@ -270,7 +271,7 @@ export function CustomerDetailScreen({ nav, id, ws }: { nav: Nav; id: string; ws
         customer={customer}
         onSaved={() => {
           refresh()
-          toast({ variant: "success", title: "連絡先を保存しました" })
+          toast({ variant: "success", title: tr("連絡先を保存しました") })
         }}
       />
     </PageLayout>
@@ -279,6 +280,7 @@ export function CustomerDetailScreen({ nav, id, ws }: { nav: Nav; id: string; ws
 
 /** 頻繁に変える単一の項目の Inline の編集。保存とキャンセルを項目の近くに置く */
 function InlineNote({ value, onSave }: { value: string; onSave: (v: string) => Promise<void> }) {
+  const tr = useFormsText()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const [saving, setSaving] = useState(false)
@@ -292,12 +294,12 @@ function InlineNote({ value, onSave }: { value: string; onSave: (v: string) => P
     setRestoreFocus(false)
     editRef.current?.focus()
   }, [editing, restoreFocus])
-  useUnsavedChanges({ dirty: editing && draft !== value, saving, label: "社内のメモ", onDiscard: () => setEditing(false) })
+  useUnsavedChanges({ dirty: editing && draft !== value, saving, label: tr("社内のメモ"), onDiscard: () => setEditing(false) })
   if (!editing)
     return (
       <div className="flex items-start justify-between gap-4">
         <p className="text-ui whitespace-pre-wrap" data-testid="inline-note-value">
-          {value || <span className="text-muted-foreground">メモはありません</span>}
+          {value || <span className="text-muted-foreground">{tr("メモはありません")}</span>}
         </p>
         <Button
           ref={editRef}
@@ -309,9 +311,7 @@ function InlineNote({ value, onSave }: { value: string; onSave: (v: string) => P
             setEditing(true)
           }}
           data-testid="inline-note-edit"
-        >
-          メモを編集
-        </Button>
+        >{tr("メモを編集")}</Button>
       </div>
     )
   const finish = () => {
@@ -332,8 +332,8 @@ function InlineNote({ value, onSave }: { value: string; onSave: (v: string) => P
         } catch (e) {
           setError(
             e instanceof FormSaveError && e.outcome === "failed"
-              ? "保存できませんでした。入力した内容は残っています。もう一度保存してください。"
-              : "保存されたかを確かめられていません。ページを開き直して確認してください。"
+              ? tr("保存できませんでした。入力した内容は残っています。もう一度保存してください。")
+              : tr("保存されたかを確かめられていません。ページを開き直して確認してください。")
           )
         } finally {
           setSaving(false)
@@ -344,17 +344,13 @@ function InlineNote({ value, onSave }: { value: string; onSave: (v: string) => P
       }}
     >
       <Field invalid={!!error}>
-        <FieldLabel className="sr-only">社内のメモ</FieldLabel>
+        <FieldLabel className="sr-only">{tr("社内のメモ")}</FieldLabel>
         <Textarea autoFocus rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid="inline-note-input" />
         {error && <FieldError>{error}</FieldError>}
       </Field>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" loading={saving} disabled={draft === value}>
-          メモを保存
-        </Button>
-        <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={finish}>
-          キャンセル
-        </Button>
+        <Button type="submit" size="sm" loading={saving} disabled={draft === value}>{tr("メモを保存")}</Button>
+        <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={finish}>{tr("キャンセル")}</Button>
       </div>
     </form>
   )
@@ -374,10 +370,13 @@ function ContactSheet({
   onSaved: () => void
   ws: string
 }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
+  const discardLabels = useFormsDiscardLabels()
   // スコープはワークスペースとレコード。別のレコードで開き直した後に、前の保存の結果を使わない
   const form = useFormState<ContactValues>({
     initialValues: { email: customer.email, phone: customer.phone },
-    fields: contactFields,
+    fields: contactFields(tr),
     scopeKey: `${ws}:${customer.id}`,
     requireChanges: true,
   })
@@ -387,7 +386,7 @@ function ContactSheet({
     // 開いたときに、保存されている値から始める
   }, [open])
   // ページの移動（ブラウザの戻るなど）でも失われないよう登録する。Sheet を閉じる操作は Sheet の確認だけが扱う
-  useUnsavedChanges({ dirty: open && form.isDirty, saving: form.submitting, label: "連絡先", revision: form.revision, onDiscard: form.discard })
+  useUnsavedChanges({ dirty: open && form.isDirty, saving: form.submitting, label: tr("連絡先"), revision: form.revision, onDiscard: form.discard })
   const close = () => onOpenChange(false)
   const save = form.handleSubmit(
     async (v) => {
@@ -410,37 +409,35 @@ function ContactSheet({
       unsavedChanges={form.isDirty}
       onDiscardRequest={() => setConfirm(true)}
     >
-      <SheetContent data-testid="contact-sheet" closeLabel="連絡先の変更を閉じる">
+      <SheetContent data-testid="contact-sheet" closeLabel={tr("連絡先の変更を閉じる")}>
         <SheetHeader>
-          <SheetTitle>連絡先を変更</SheetTitle>
+          <SheetTitle>{tr("連絡先を変更")}</SheetTitle>
           <SheetDescription>{customerName(customer)}</SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form id="contact-form" noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)}>
             <FieldGroup>
               <Field invalid={!!form.error("email")}>
-                <FieldLabel>メールアドレス</FieldLabel>
+                <FieldLabel>{tr("メールアドレス")}</FieldLabel>
                 <Input {...form.inputProps("email")} id="contact-email" type="email" />
-                {form.error("email") && <FieldError>{form.error("email")}</FieldError>}
+                {form.error("email") && <FieldError>{tr(form.error("email")!)}</FieldError>}
               </Field>
               <Field invalid={!!form.error("phone")}>
-                <FieldLabel>電話番号</FieldLabel>
+                <FieldLabel>{tr("電話番号")}</FieldLabel>
                 <Input {...form.inputProps("phone")} id="contact-phone" type="tel" />
-                {form.error("phone") && <FieldError>{form.error("phone")}</FieldError>}
+                {form.error("phone") && <FieldError>{tr(form.error("phone")!)}</FieldError>}
               </Field>
             </FieldGroup>
           </form>
+          {form.formError && <p role="alert" className="text-ui text-destructive">{tr(form.formError)}</p>}
         </SheetBody>
         <SheetFooter>
-          <SaveBlockerNotice id="contact-notice" blockers={form.blockers} unchanged={!form.isDirty} className="w-full" />
-          <Button variant="secondary" disabled={form.submitting} onClick={() => (form.isDirty ? setConfirm(true) : close())}>
-            キャンセル
-          </Button>
-          <Button type="submit" form="contact-form" loading={form.submitting} disabled={!form.canSubmit || !form.isDirty} focusableWhenDisabled aria-describedby="contact-notice">
-            保存する
-          </Button>
+          <SaveBlockerNotice id="contact-notice" blockers={form.blockers} unchanged={!form.isDirty} locale={locale} className="w-full" />
+          <Button variant="secondary" disabled={form.submitting} onClick={() => (form.isDirty ? setConfirm(true) : close())}>{tr("キャンセル")}</Button>
+          <Button type="submit" form="contact-form" loading={form.submitting} disabled={!form.canSubmit || !form.isDirty} focusableWhenDisabled aria-describedby="contact-notice">{tr("保存する")}</Button>
         </SheetFooter>
         <DiscardChangesAlert
+          {...discardLabels}
           open={confirm}
           onOpenChange={setConfirm}
           data-testid="contact-discard"
@@ -474,6 +471,8 @@ function SettingsForm<V extends FormValues>({
   fields: FormFields<V>
   children: (form: FormState<V>, id: (n: keyof V) => string) => ReactNode
 }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
   const { toast } = useToast()
   // スコープはワークスペース。保存中に切り替わった場合、古い保存の結果で新しいワークスペースの値と通知を変えない
   // ワークスペースごとにサーバーが保存している値から始める（保存したことがなければ initial）
@@ -489,7 +488,7 @@ function SettingsForm<V extends FormValues>({
   }, [ws])
   const save = form.handleSubmit((v) => saveSettingsForm<V>(kind, v, ws), {
     onBlocked: (b) => b[0] && focusFormControl(id(b[0].name)),
-    onSuccess: () => toast({ variant: "success", title: `${title}を保存しました` }),
+    onSuccess: () => toast({ variant: "success", title: locale === "en" ? `Saved ${title}` : `${title}を保存しました` }),
   })
   // 保存の単位ごとに登録する。1 つを保存しても、ほかのフォームの未保存の状態は残る
   useUnsavedChanges({ dirty: form.isDirty, saving: form.submitting, label: title, revision: form.revision, canSave: form.canSubmit, onSave: () => save(), onDiscard: form.discard })
@@ -503,12 +502,12 @@ function SettingsForm<V extends FormValues>({
       </SectionHeader>
       <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex max-w-[40rem] flex-col gap-6">
         <FieldGroup>{children(form, id)}</FieldGroup>
-        {form.formError && <p role="alert" className="text-ui text-destructive">{form.formError}</p>}
+        {form.formError && <p role="alert" className="text-ui text-destructive">{tr(form.formError)}</p>}
         <FormActions
           notice={
             <>
-              <SaveBlockerNotice id={`${id("notice" as keyof V)}`} blockers={form.blockers} reason={form.status === "unknown" ? "unknown" : form.submitting ? "submitting" : undefined} unchanged={!form.isDirty} />
-              {form.isDirty && !form.submitting && form.blockers.length === 0 && <p className="text-ui text-muted-foreground">保存していない変更があります</p>}
+              <SaveBlockerNotice id={`${id("notice" as keyof V)}`} blockers={form.blockers} reason={form.status === "unknown" ? "unknown" : form.submitting ? "submitting" : undefined} unchanged={!form.isDirty} locale={locale} />
+              {form.isDirty && !form.submitting && form.blockers.length === 0 && <p className="text-ui text-muted-foreground">{tr("保存していない変更があります")}</p>}
             </>
           }
         >
@@ -520,7 +519,7 @@ function SettingsForm<V extends FormValues>({
             aria-describedby={id("notice" as keyof V)}
             data-testid={`settings-${kind}-save`}
           >
-            {title}を保存
+            {locale === "en" ? `Save ${title}` : `${title}を保存`}
           </Button>
         </FormActions>
       </form>
@@ -534,6 +533,7 @@ const text = <V extends FormValues>(form: FormState<V>, name: keyof V & string, 
 })
 
 export function InstantSwitch({ label, description, initial, kind, ws = "hq" }: { label: string; description: string; initial: boolean; kind: string; ws?: string }) {
+  const tr = useFormsText()
   // 取得したサーバーの値。ワークスペースと組で持ち、ワークスペースが変わった描画から、前のワークスペースの値を渡さない。
   // 保存した値はこの画面では持たない（保存の結果は useInstantSave が持つ。同じ保存を 2 か所で管理しない）
   const [fetched, setFetched] = useState(() => ({ ws, value: readSetting(ws, kind, initial) }))
@@ -548,11 +548,11 @@ export function InstantSwitch({ label, description, initial, kind, ws = "hq" }: 
   })
   const message = {
     idle: description,
-    saving: "保存しています",
-    saved: s.value ? "オンにしました" : "オフにしました",
-    failed: "保存できなかったため、元の設定に戻しました。もう一度切り替えてください",
-    unknown: "保存されたかを確かめられていません。表示はサーバーの値と異なる場合があります",
-    checking: "サーバーの設定を確かめています",
+    saving: tr("保存しています"),
+    saved: s.value ? tr("オンにしました") : tr("オフにしました"),
+    failed: tr("保存できなかったため、元の設定に戻しました。もう一度切り替えてください"),
+    unknown: tr("保存されたかを確かめられていません。表示はサーバーの値と異なる場合があります"),
+    checking: tr("サーバーの設定を確かめています"),
   }[s.status]
   return (
     <Field orientation="horizontal" invalid={s.status === "failed"} data-testid={`instant-${kind}`} data-status={s.status}>
@@ -563,9 +563,7 @@ export function InstantSwitch({ label, description, initial, kind, ws = "hq" }: 
         </FieldDescription>
         {s.unknown && (
           <div>
-            <Button size="xs" variant="secondary" onClick={() => void s.check()}>
-              設定を確かめる
-            </Button>
+            <Button size="xs" variant="secondary" onClick={() => void s.check()}>{tr("設定を確かめる")}</Button>
           </div>
         )}
       </FieldContent>
@@ -575,6 +573,8 @@ export function InstantSwitch({ label, description, initial, kind, ws = "hq" }: 
 }
 
 export function AutosaveMemo({ ws = "hq" }: { ws?: string }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
   const initialMemo = "毎月第 1 営業日に、契約の更新が近い顧客を確認する。"
   const [value, setValue] = useState(() => readSetting(ws, "memo", initialMemo))
   // ワークスペースが変わったら、そのワークスペースのメモを表示する（scopeKey で、前のワークスペースの保存の結果を使わない）
@@ -590,17 +590,17 @@ export function AutosaveMemo({ ws = "hq" }: { ws?: string }) {
       await saveSetting("memo", v, { mode: formsServer.autosaveMode, ws })
     },
   })
-  useUnsavedChanges({ dirty: auto.hasUnsavedChanges, saving: auto.status === "saving", unknown: auto.status === "unknown", label: "チームのメモ", canSave: auto.status !== "unknown", onSave: () => auto.flush() })
+  useUnsavedChanges({ dirty: auto.hasUnsavedChanges, saving: auto.status === "saving", unknown: auto.status === "unknown", label: tr("チームのメモ"), canSave: auto.status !== "unknown", onSave: () => auto.flush() })
   const status = {
-    saved: auto.savedAt ? `${auto.savedAt.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" })} に保存しました` : "保存済み",
-    unsaved: "入力が止まると保存します",
-    saving: "保存しています",
-    failed: "保存できませんでした。通信の状態を確認してください",
-    unknown: "保存されたかを確かめられていません。自動では保存し直しません",
+    saved: auto.savedAt ? locale === "en" ? `Saved at ${auto.savedAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })}` : `${auto.savedAt.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" })} に保存しました` : tr("保存済み"),
+    unsaved: tr("入力が止まると保存します"),
+    saving: tr("保存しています"),
+    failed: tr("保存できませんでした。通信の状態を確認してください"),
+    unknown: tr("保存されたかを確かめられていません。自動では保存し直しません"),
   }[auto.status]
   return (
     <Field invalid={auto.status === "failed"}>
-      <FieldLabel>チームのメモ</FieldLabel>
+      <FieldLabel>{tr("チームのメモ")}</FieldLabel>
       <Textarea rows={4} value={value} onChange={(e) => setValue(e.target.value)} data-testid="autosave-memo" />
       <div className="flex flex-wrap items-center gap-3">
         <FieldDescription
@@ -613,9 +613,7 @@ export function AutosaveMemo({ ws = "hq" }: { ws?: string }) {
         </FieldDescription>
         {(auto.status === "failed" || auto.status === "unknown") && (
           // メモの全体を保存する（同じ内容を保存し直しても結果が変わらない）ため、利用者の操作で保存し直せる
-          <Button size="xs" variant="secondary" onClick={() => void auto.retry()}>
-            もう一度保存
-          </Button>
+          <Button size="xs" variant="secondary" onClick={() => void auto.retry()}>{tr("もう一度保存")}</Button>
         )}
       </div>
     </Field>
@@ -626,37 +624,40 @@ type CompanyValues = { name: string; phone: string }
 type BillingValues = { recipient: string; email: string }
 
 export function SettingsScreen({ ws }: { ws: string }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
+  const confirmationLabels = useFormsConfirmationLabels()
   const { toast } = useToast()
   const [deleting, setDeleting] = useState(false)
   return (
     <PageLayout width="standard" data-testid="forms-settings">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>設定</PageHeaderTitle>
+          <PageHeaderTitle>{tr("設定")}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
       <SectionStack>
         <SettingsForm<CompanyValues>
           ws={ws}
           kind="company"
-          title="会社の情報"
+          title={tr("会社の情報")}
           initial={{ name: "株式会社フロー", phone: "03-0000-1111" }}
           fields={{
-            name: { label: "会社名", required: true },
-            phone: { label: "代表の電話番号", validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : "電話番号は数字とハイフンで入力してください（例：03-1234-5678）") },
+            name: { label: tr("会社名"), required: true },
+            phone: { label: tr("代表の電話番号"), validate: (v) => (/^[0-9-]{10,13}$/.test(v) ? null : tr("電話番号は数字とハイフンで入力してください（例：03-1234-5678）")) },
           }}
         >
           {(form, id) => (
             <>
               <Field invalid={!!form.error("name")}>
-                <FieldLabel>会社名</FieldLabel>
+                <FieldLabel>{tr("会社名")}</FieldLabel>
                 <Input {...text(form, "name", id("name"))} />
-                {form.error("name") && <FieldError>{form.error("name")}</FieldError>}
+                {form.error("name") && <FieldError>{tr(form.error("name")!)}</FieldError>}
               </Field>
               <Field invalid={!!form.error("phone")}>
-                <FieldLabel>代表の電話番号</FieldLabel>
+                <FieldLabel>{tr("代表の電話番号")}</FieldLabel>
                 <Input {...text(form, "phone", id("phone"))} type="tel" className="max-w-60" />
-                {form.error("phone") && <FieldError>{form.error("phone")}</FieldError>}
+                {form.error("phone") && <FieldError>{tr(form.error("phone")!)}</FieldError>}
               </Field>
             </>
           )}
@@ -664,25 +665,25 @@ export function SettingsScreen({ ws }: { ws: string }) {
         <SettingsForm<BillingValues>
           ws={ws}
           kind="billing"
-          title="請求先"
-          description="請求書の宛名と送付先"
+          title={tr("請求先")}
+          description={tr("請求書の宛名と送付先")}
           initial={{ recipient: "株式会社フロー 経理部", email: "keiri@example.com" }}
           fields={{
-            recipient: { label: "宛名", required: true },
-            email: { label: "送付先のメールアドレス", required: true, validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : "メールアドレスの形式が正しくありません（例：keiri@example.com）") },
+            recipient: { label: tr("宛名"), required: true },
+            email: { label: tr("送付先のメールアドレス"), required: true, validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")) },
           }}
         >
           {(form, id) => (
             <>
               <Field invalid={!!form.error("recipient")}>
-                <FieldLabel>宛名</FieldLabel>
+                <FieldLabel>{tr("宛名")}</FieldLabel>
                 <Input {...text(form, "recipient", id("recipient"))} />
-                {form.error("recipient") && <FieldError>{form.error("recipient")}</FieldError>}
+                {form.error("recipient") && <FieldError>{tr(form.error("recipient")!)}</FieldError>}
               </Field>
               <Field invalid={!!form.error("email")}>
-                <FieldLabel>送付先のメールアドレス</FieldLabel>
+                <FieldLabel>{tr("送付先のメールアドレス")}</FieldLabel>
                 <Input {...text(form, "email", id("email"))} type="email" />
-                {form.error("email") && <FieldError>{form.error("email")}</FieldError>}
+                {form.error("email") && <FieldError>{tr(form.error("email")!)}</FieldError>}
               </Field>
             </>
           )}
@@ -690,20 +691,20 @@ export function SettingsScreen({ ws }: { ws: string }) {
         <Section>
           <SectionHeader>
             <SectionHeading>
-              <SectionTitle>通知</SectionTitle>
-              <SectionDescription>切り替えた時点で保存します</SectionDescription>
+              <SectionTitle>{tr("通知")}</SectionTitle>
+              <SectionDescription>{tr("切り替えた時点で保存します")}</SectionDescription>
             </SectionHeading>
           </SectionHeader>
           <div className="flex max-w-[40rem] flex-col">
-            <InstantSwitch ws={ws} kind="notify-renewal" label="契約の更新が近づいたら通知する" description="更新日の 30 日前に通知します" initial />
-            <InstantSwitch ws={ws} kind="notify-import" label="取り込みが終わったら通知する" description="取り込みの結果をメールで送ります" initial={false} />
+            <InstantSwitch ws={ws} kind="notify-renewal" label={tr("契約の更新が近づいたら通知する")} description={tr("更新日の 30 日前に通知します")} initial />
+            <InstantSwitch ws={ws} kind="notify-import" label={tr("取り込みが終わったら通知する")} description={tr("取り込みの結果をメールで送ります")} initial={false} />
           </div>
         </Section>
         <Section>
           <SectionHeader>
             <SectionHeading>
-              <SectionTitle>メモ</SectionTitle>
-              <SectionDescription>入力すると自動で保存します</SectionDescription>
+              <SectionTitle>{tr("メモ")}</SectionTitle>
+              <SectionDescription>{tr("入力すると自動で保存します")}</SectionDescription>
             </SectionHeading>
           </SectionHeader>
           <div className="max-w-[40rem]">
@@ -713,31 +714,35 @@ export function SettingsScreen({ ws }: { ws: string }) {
         <Section divider>
           <SectionHeader>
             <SectionHeading>
-              <SectionTitle>ワークスペースの削除</SectionTitle>
-              <SectionDescription>顧客、契約、請求のすべてのデータを削除します。削除したデータは元に戻せません。</SectionDescription>
+              <SectionTitle>{tr("ワークスペースの削除")}</SectionTitle>
+              <SectionDescription>{tr("顧客、契約、請求のすべてのデータを削除します。削除したデータは元に戻せません。")}</SectionDescription>
             </SectionHeading>
           </SectionHeader>
           <div>
-            <Button variant="secondary" className="text-destructive" onClick={() => setDeleting(true)} data-testid="workspace-delete">
-              ワークスペースを削除
-            </Button>
+            <Button variant="secondary" className="text-destructive" onClick={() => setDeleting(true)} data-testid="workspace-delete">{tr("ワークスペースを削除")}</Button>
           </div>
         </Section>
       </SectionStack>
       <ConfirmActionDialog
+        {...confirmationLabels}
         open={deleting}
         onOpenChange={setDeleting}
         variant="destructive"
-        title={`ワークスペース「${workspaceName(ws)}」を削除しますか？`}
-        description={`顧客 ${listCustomers(false, ws).length}件、契約、請求、取り込みの履歴を含む、すべてのデータを削除します。削除したデータは元に戻せません。`}
+        title={locale === "en" ? `Delete workspace ${tr(workspaceName(ws))}?` : `ワークスペース「${workspaceName(ws)}」を削除しますか？`}
+        description={locale === "en" ? `This deletes all data, including ${listCustomers(false, ws).length.toLocaleString("en-US")} customers, contracts, invoices, and import history. Deleted data cannot be restored.` : `顧客 ${listCustomers(false, ws).length}件、契約、請求、取り込みの履歴を含む、すべてのデータを削除します。削除したデータは元に戻せません。`}
         confirmationText={workspaceName(ws)}
-        confirmationLabel={`確認のため、ワークスペースの名前「${workspaceName(ws)}」を入力してください`}
-        confirmLabel="ワークスペースを削除"
+        confirmationLabel={locale === "en" ? `Enter the workspace name ${workspaceName(ws)} to confirm` : `確認のため、ワークスペースの名前「${workspaceName(ws)}」を入力してください`}
+        confirmLabel={tr("ワークスペースを削除")}
         targetKey={ws}
         data-testid="workspace-delete-dialog"
         onConfirm={async () => {
-          await deleteWorkspace(workspaceName(ws))
-          toast({ variant: "success", title: "ワークスペースの削除を受け付けました", description: "検証画面のため、データは削除していません" })
+          try {
+            await deleteWorkspace(workspaceName(ws))
+            toast({ variant: "success", title: tr("ワークスペースの削除を受け付けました"), description: tr("検証画面のため、データは削除していません") })
+          } catch (error) {
+            if (error instanceof FormSaveError) return error.outcome === "failed" ? { error: tr(error.message) } : { unknown: tr(error.message) }
+            throw error
+          }
         }}
       />
     </PageLayout>
@@ -746,29 +751,29 @@ export function SettingsScreen({ ws }: { ws: string }) {
 
 // ---------------------------------------------------------------- 契約と取り込み
 export function ContractsScreen({ nav, ws }: { nav: Nav; ws: string }) {
+  const tr = useFormsText()
   return (
     <PageLayout width="standard" data-testid="forms-contracts">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>契約</PageHeaderTitle>
+          <PageHeaderTitle>{tr("契約")}</PageHeaderTitle>
         </PageHeaderContent>
         <PageHeaderActions>
-          <Button onClick={() => nav.navigate(formsHref("contract-new", { ws }))} data-testid="contracts-new">
-            契約を登録
-          </Button>
+          <Button onClick={() => nav.navigate(formsHref("contract-new", { ws }))} data-testid="contracts-new">{tr("契約を登録")}</Button>
         </PageHeaderActions>
       </PageHeader>
-      <p className="text-ui text-muted-foreground">契約の一覧は、この検証画面の範囲外です。</p>
+      <p className="text-ui text-muted-foreground">{tr("契約の一覧は、この検証画面の範囲外です。")}</p>
     </PageLayout>
   )
 }
 
 export function ContractNewScreen({ nav, ws }: { nav: Nav; ws: string }) {
+  const tr = useFormsText()
   return (
     <PageLayout width="focused" data-testid="forms-contract-new">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>契約を登録</PageHeaderTitle>
+          <PageHeaderTitle>{tr("契約を登録")}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
       {/* 下書きは、アカウント、ワークスペース、画面で分ける（境界を越えて共有しない） */}
@@ -784,11 +789,12 @@ export function ContractNewScreen({ nav, ws }: { nav: Nav; ws: string }) {
 }
 
 export function ImportScreen({ nav, ws }: { nav: Nav; ws: string }) {
+  const tr = useFormsText()
   return (
     <PageLayout width="standard" data-testid="forms-import">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>顧客を取り込む</PageHeaderTitle>
+          <PageHeaderTitle>{tr("顧客を取り込む")}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
       <ImportWizard key={ws} idPrefix="import" onFinished={() => nav.navigate(formsHref("customers", { ws }))} />

@@ -505,7 +505,14 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       }
       await page.setViewportSize(initial)
       // 幅を戻した後、表の端の影（横にスクロールできることの表示）が消えるのを待つ
-      await expect(page.locator('[data-slot="table-scroll-cue"][data-edge="end"]')).toHaveCSS("opacity", "0")
+      // 計算上の opacity だけが 0 でも、影の状態が残ったままなら撮影へ進まない。
+      await expect.poll(
+        () => page.locator('[data-slot="table-scroll-cue"][data-edge="end"]').evaluate((cue) => ({
+          opacity: getComputedStyle(cue).opacity,
+          scrollEnd: cue.closest('[data-slot="table-scroll-area"]')?.hasAttribute("data-scroll-end") ?? null,
+        })),
+        { timeout: 5000 },
+      ).toEqual({ opacity: "0", scrollEnd: false })
     }
     const panel = await openVerify(page)
     await shot("verify-open")

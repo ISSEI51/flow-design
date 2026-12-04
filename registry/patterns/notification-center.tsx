@@ -48,6 +48,7 @@ type NotificationCenterProps<T extends NotificationLike> = Pick<
   | "hiddenTitle"
 > & {
   feed: NotificationFeed<T>
+  locale?: "ja" | "en"
   title?: string
   /** 見出しの id。容器（Popover、Sheet）の aria-labelledby に使う */
   headingId?: string
@@ -74,7 +75,8 @@ type NotificationCenterProps<T extends NotificationLike> = Pick<
 
 function NotificationCenter<T extends NotificationLike>({
   feed,
-  title = "お知らせ",
+  locale = "ja",
+  title,
   headingId,
   headingLevel = 2,
   scopeLabel,
@@ -93,6 +95,8 @@ function NotificationCenter<T extends NotificationLike>({
   canViewContent,
   ...listProps
 }: NotificationCenterProps<T>) {
+  const en = locale === "en"
+  title ??= en ? "Notifications" : "お知らせ"
   const [ownFilter, setOwnFilter] = React.useState<NotificationFilter>(defaultFilter)
   const filter = filterProp ?? ownFilter
   const setFilter = (next: NotificationFilter) => {
@@ -123,12 +127,17 @@ function NotificationCenter<T extends NotificationLike>({
   const total = feed.unreadCount
   const coversAll = cursor || (!feed.hasMore && (total === null || total <= unreadLoaded + feed.pending.filter((n) => !n.read).length))
   const showReadAll = showList && feed.canOperate && (unreadLoaded > 0 || (cursor && total !== 0 && feed.hasUnread !== false) || running)
-  const readAllLabel = coversAll ? "すべて既読にする" : `読み込んだ ${unreadLoaded} 件を既読にする`
+  const readAllLabel = en ? (coversAll ? "Mark all as read" : `Mark ${unreadLoaded} loaded notifications as read`) : (coversAll ? "すべて既読にする" : `読み込んだ ${unreadLoaded} 件を既読にする`)
   const where = scopeLabel ? `${scopeLabel}の` : ""
   const rangeText = running
-    ? cursor
+    ? en ? (cursor ? "Marking as read" : `Marking ${feed.readAllRange!.ids.length} notifications as read`) : cursor
       ? "既読にしています"
       : `${feed.readAllRange!.ids.length} 件を既読にしています`
+    : en ? cursor
+      ? `Scope: ${scopeLabel ? `${scopeLabel}, ` : ""}${total !== null ? `${total} unread notifications` : "all unread notifications"}, including older unloaded notifications up to the latest displayed item. New arrivals are excluded.`
+      : coversAll
+        ? `Scope: ${scopeLabel ? `${scopeLabel}, ` : ""}${unreadLoaded} unread notifications`
+        : `Scope: ${unreadLoaded} loaded unread notifications${total !== null && total > unreadLoaded ? `; ${total - unreadLoaded} others excluded` : "; unloaded notifications excluded"}`
     : cursor
       ? `対象：${where}未読${total !== null ? ` ${total} 件` : "すべて"}（読み込んでいない古いお知らせを含む。いま表示している最新のお知らせまでで、この後に届くものは含めない）`
       : coversAll
@@ -165,17 +174,17 @@ function NotificationCenter<T extends NotificationLike>({
     }
   }, [showReadAll, feed.pending.length, isEmpty])
 
-  const live = feed.pending.length > 0 ? `新着のお知らせが ${feed.pending.length} 件あります` : feed.announcement
+  const live = feed.pending.length > 0 ? (en ? `${feed.pending.length} new notifications` : `新着のお知らせが ${feed.pending.length} 件あります`) : feed.announcement
 
   const error = feed.error
   const errorText = error
     ? error.outcome === "unknown"
-      ? "更新できたかを確認できませんでした。最新の状態を取得し直しています。"
+      ? (en ? "The update could not be confirmed. Reloading the latest status." : "更新できたかを確認できませんでした。最新の状態を取得し直しています。")
       : error.outcome === "not-applied"
-        ? `${error.ids.length} 件は${error.read ? "既読" : "未読"}にできませんでした（削除されたか、閲覧できなくなったお知らせです）。最新の状態を取得し直しています。`
+        ? (en ? `${error.ids.length} notifications could not be marked as ${error.read ? "read" : "unread"} because they were deleted or access changed. Reloading the latest status.` : `${error.ids.length} 件は${error.read ? "既読" : "未読"}にできませんでした（削除されたか、閲覧できなくなったお知らせです）。最新の状態を取得し直しています。`)
         : error.kind === "read-all"
-        ? "すべて既読にできませんでした。もう一度お試しください。"
-        : `${error.ids.length} 件を${error.read ? "既読" : "未読"}にできませんでした。もう一度お試しください。`
+        ? (en ? "Could not mark all as read. Try again." : "すべて既読にできませんでした。もう一度お試しください。")
+        : (en ? `Could not mark ${error.ids.length} notifications as ${error.read ? "read" : "unread"}. Try again.` : `${error.ids.length} 件を${error.read ? "既読" : "未読"}にできませんでした。もう一度お試しください。`)
     : null
 
   return (
@@ -202,21 +211,21 @@ function NotificationCenter<T extends NotificationLike>({
                 feed.showPending()
               }}
             >
-              新着 {feed.pending.length} 件を表示
+              {en ? `Show ${feed.pending.length} new` : `新着 ${feed.pending.length} 件を表示`}
             </Button>
           ) : (
             // 新着のボタンを表示している間は、更新中の表示を同じ場所に出さない（取得の状態は aria-busy で伝える）
-            <DataRefreshIndicator active={feed.status === "refreshing"} />
+            <DataRefreshIndicator active={feed.status === "refreshing"}>{en ? "Updating" : "更新中"}</DataRefreshIndicator>
           )}
         </div>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div role="group" aria-label="表示するお知らせ" className="flex gap-1">
+        <div role="group" aria-label={en ? "Notifications to show" : "表示するお知らせ"} className="flex gap-1">
           {(
             [
-              ["all", "すべて"],
-              ["unread", "未読"],
+              ["all", en ? "All" : "すべて"],
+              ["unread", en ? "Unread" : "未読"],
             ] as const
           ).map(([value, text]) => (
             <Button
@@ -263,11 +272,11 @@ function NotificationCenter<T extends NotificationLike>({
         {notice}
         {errorText && (
           <Alert variant="warning" data-slot="notification-update-error">
-            <AlertTitle>{error!.outcome === "unknown" ? "既読の状態を確認しています" : error!.outcome === "not-applied" ? "一部を更新できませんでした" : "更新できませんでした"}</AlertTitle>
+            <AlertTitle>{en ? (error!.outcome === "unknown" ? "Checking read status" : error!.outcome === "not-applied" ? "Some notifications were not updated" : "Update failed") : (error!.outcome === "unknown" ? "既読の状態を確認しています" : error!.outcome === "not-applied" ? "一部を更新できませんでした" : "更新できませんでした")}</AlertTitle>
             <AlertDescription>{errorText}</AlertDescription>
             <AlertAction>
               <Button variant="outline" size="sm" onClick={feed.dismissError}>
-                閉じる
+                {en ? "Close" : "閉じる"}
               </Button>
             </AlertAction>
           </Alert>
@@ -277,9 +286,10 @@ function NotificationCenter<T extends NotificationLike>({
         <DataRegionError
           variant="warning"
           className="mt-4"
-          title="最新のお知らせを取得できませんでした"
-          description="前に取得した時点の内容を表示しています。"
+          title={en ? "Could not load the latest notifications" : "最新のお知らせを取得できませんでした"}
+          description={en ? "Previously loaded content is shown." : "前に取得した時点の内容を表示しています。"}
           onRetry={feed.reload}
+          retryLabel={en ? "Retry" : undefined}
         />
       )}
 
@@ -300,7 +310,7 @@ function NotificationCenter<T extends NotificationLike>({
       >
         {feed.status === "loading" || feed.status === "idle" ? (
           <LoadingReveal loading>
-            <ul aria-label={`${title}を読み込み中`} className="flex flex-col">
+            <ul aria-label={en ? `Loading ${title}` : `${title}を読み込み中`} className="flex flex-col">
               {Array.from({ length: loadingRows }, (_, i) => (
                 <li key={i} className="flex gap-3 border-b border-border py-4 last:border-b-0">
                   <Skeleton className="mt-1 size-2 rounded-full" />
@@ -311,26 +321,28 @@ function NotificationCenter<T extends NotificationLike>({
                 </li>
               ))}
             </ul>
-            <span className="sr-only">読み込み中</span>
+            <span className="sr-only">{en ? "Loading" : "読み込み中"}</span>
           </LoadingReveal>
         ) : feed.status === "error" ? (
           <DataRegionError
             className="mt-2"
-            title="お知らせを取得できませんでした"
-            description="通信の状態を確かめて、もう一度お試しください。"
+            title={en ? "Could not load notifications" : "お知らせを取得できませんでした"}
+            description={en ? "Check the connection and try again." : "通信の状態を確かめて、もう一度お試しください。"}
             onRetry={feed.reload}
+            retryLabel={en ? "Retry" : undefined}
           />
         ) : entries.length === 0 ? (
           <p className="py-8 text-center text-ui text-muted-foreground" data-slot="notification-empty">
-            {filter === "unread" && feed.items.length > 0 ? "未読のお知らせはありません" : "お知らせはありません"}
+            {en ? (filter === "unread" && feed.items.length > 0 ? "No unread notifications" : "No notifications") : (filter === "unread" && feed.items.length > 0 ? "未読のお知らせはありません" : "お知らせはありません")}
           </p>
         ) : (
           <NotificationList
             {...listProps}
             entries={entries}
+            locale={locale}
             now={now}
             timeZone={timeZone}
-            label={filter === "unread" ? `未読の${title}` : title}
+            label={filter === "unread" ? (en ? `Unread ${title}` : `未読の${title}`) : title}
             disabled={!feed.canOperate}
             verifyingIds={feed.verifyingIds}
             canViewContent={canViewContent}

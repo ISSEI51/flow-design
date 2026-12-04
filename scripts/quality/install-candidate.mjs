@@ -1,0 +1,240 @@
+import assert from "node:assert/strict"
+import { execFileSync, spawn } from "node:child_process"
+import { createHash } from "node:crypto"
+import { createServer } from "node:http"
+import { closeSync, createWriteStream, mkdtempSync, openSync } from "node:fs"
+import { access, mkdir, readFile, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { chromium, expect } from "@playwright/test"
+import { verifyReleaseHttp } from "./check-release-http.mjs"
+
+const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)))
+const mode = process.env.QUALITY_INSTALL_MODE ?? "candidate"
+assert.ok(mode === "candidate" || mode === "published", "QUALITY_INSTALL_MODE must be candidate or published")
+const output = resolve(process.argv[2] ?? "registry/dist")
+const record = process.env.QUALITY_INSTALL_OUT ? resolve(process.env.QUALITY_INSTALL_OUT) : mkdtempSync(join(tmpdir(), "flow-quality-install-"))
+await mkdir(record, { recursive: true })
+const manifest = mode === "published" ? JSON.parse(await readFile(join(repo, "registry/releases/manifest.json"), "utf8")) : null
+const catalog = JSON.parse(await readFile(mode === "published" ? join(repo, "registry/releases/v0.1.0/catalog.json") : join(output, "r/catalog.json"), "utf8"))
+const names = catalog.items.filter((item) => !item.auxiliary && item.name !== "foundation").map((item) => item.name)
+assert.equal(names.length, 86, "Expected all 39 Components, 27 Patterns, and 20 Pages")
+const notice = await readFile(join(repo, "registry/THIRD_PARTY_NOTICES.md"))
+
+function command(label, executable, args, cwd) {
+  return new Promise((done, reject) => {
+    const log = join(record, `${label}.log`)
+    const fd = openSync(log, "w")
+    console.log(`${label}: ${executable} ${args.join(" ")} (cwd ${cwd})`)
+    const child = spawn(executable, args, { cwd, env: { ...process.env, CI: "1", NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", fd, fd] })
+    let spawnError
+    child.on("error", (error) => { spawnError = error })
+    child.on("close", async (code) => {
+      closeSync(fd)
+      if (spawnError) { reject(spawnError); return }
+      if (code === 0) { console.log(`${label}: pass`); done(log); return }
+      const tail = (await readFile(log, "utf8")).split("\n").slice(-35).join("\n")
+      reject(new Error(`${label}: exit ${code}; log ${log}\n${tail}`))
+    })
+  })
+}
+
+function server() {
+  const app = createServer(async (req, res) => {
+    const path = new URL(req.url ?? "/", "http://localhost").pathname
+    if (!/^\/r\/candidate\/[a-z0-9-]+\.json$/.test(path)) { res.writeHead(404); res.end(); return }
+    try {
+      const bytes = await readFile(join(output, path.slice(1)))
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
+      res.end(bytes)
+    } catch { res.writeHead(404); res.end() }
+  })
+  return new Promise((resolveServer) => app.listen(0, "127.0.0.1", () => resolveServer(app)))
+}
+
+function freePort() {
+  return new Promise((done) => {
+    const app = createServer()
+    app.listen(0, "127.0.0.1", () => { const port = app.address().port; app.close(() => done(port)) })
+  })
+}
+
+async function ready(url, process) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (process.exitCode !== null || process.signalCode !== null) throw new Error(`Server exited before ready: ${url}`)
+    try { const response = await fetch(url); if (response.ok) return } catch { /* server starting */ }
+    await new Promise((done) => setTimeout(done, 200))
+  }
+  throw new Error(`Server did not become ready: ${url}`)
+}
+
+async function browserRun(label, cwd, executable, args, url, check, checkServerDom) {
+  const log = join(record, `${label}-server.log`)
+  const stream = createWriteStream(log)
+  const child = spawn(executable, args, { cwd, env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", "pipe", "pipe"] })
+  child.stdout.pipe(stream); child.stderr.pipe(stream)
+  let browser
+  try {
+    await ready(url, child)
+    browser = await chromium.launch()
+    if (checkServerDom) {
+      const noJsContext = await browser.newContext({ javaScriptEnabled: false })
+      try {
+        const noJsPage = await noJsContext.newPage()
+        await noJsPage.goto(url)
+        await checkServerDom(noJsPage)
+        console.log(`${label}: server DOM without JavaScript pass`)
+      } finally {
+        await noJsContext.close()
+      }
+    }
+    const page = await browser.newPage()
+    const errors = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    await page.goto(url)
+    const theme = await page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement)
+      const value = (name) => style.getPropertyValue(name).trim()
+      return { primary: value("--primary"), neutral: value("--fd-neutral-800"), background: value("--background"), white: value("--fd-neutral-0") }
+    })
+    assert.notEqual(theme.neutral, "", `${label}: Flow neutral token is missing`)
+    assert.notEqual(theme.white, "", `${label}: Flow white token is missing`)
+    assert.equal(theme.primary, theme.neutral, `${label}: --primary does not resolve to the Flow token`)
+    assert.equal(theme.background, theme.white, `${label}: --background does not resolve to the Flow token`)
+    console.log(`${label}: computed Flow tokens ${JSON.stringify(theme)}`)
+    await check(page)
+    assert.deepEqual(errors, [], `Page errors in ${label}`)
+    await page.screenshot({ path: join(record, `${label}.png`), fullPage: true })
+    console.log(`${label}: browser pass`)
+  } finally {
+    await browser?.close()
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM")
+      await new Promise((done) => child.once("close", done))
+    }
+    stream.end()
+  }
+}
+
+async function configureRegistry(project, namespace) {
+  const path = join(project, "components.json")
+  const data = JSON.parse(await readFile(path, "utf8"))
+  data.registries = { ...data.registries, "@flow-design": namespace }
+  await writeFile(path, `${JSON.stringify(data, null, 2)}\n`)
+}
+
+async function checkInstall(project, label) {
+  for (const item of catalog.items) for (const file of item.files) await access(join(project, file.target))
+  const actual = await readFile(join(project, "src/flow-design/THIRD_PARTY_NOTICES.md"))
+  assert.deepEqual(actual, notice, `${label}: third-party notice differs from canonical bytes`)
+  console.log(`${label}: all ${catalog.items.length} item file targets and notice SHA-256 ${createHash("sha256").update(actual).digest("hex")}`)
+}
+
+const registryServer = mode === "candidate" ? await server() : null
+const origin = mode === "candidate" ? `http://127.0.0.1:${registryServer.address().port}` : "https://issei51.github.io/flow-design"
+const latestNamespace = `${origin}/r/${mode === "candidate" ? "candidate/" : ""}{name}.json`
+const fixedNamespace = `${origin}/r/v0.1.0/{name}.json`
+const shadcn = join(repo, "node_modules/shadcn/dist/index.js")
+try {
+  if (mode === "candidate") {
+    const itemResponse = await fetch(`${origin}/r/candidate/button.json`)
+    assert.equal(itemResponse.status, 200, "Candidate Button must be served")
+    assert.match(itemResponse.headers.get("content-type") ?? "", /^application\/json\b/, "Candidate JSON MIME")
+    assert.equal((await itemResponse.json()).name, "button")
+    const missingResponse = await fetch(`${origin}/r/candidate/missing-item.json`)
+    assert.equal(missingResponse.status, 404, "Missing candidate item must return HTTP 404")
+    console.log(`Candidate HTTP passed: JSON MIME and missing-item 404 at ${origin}; this is a local fixture, not GitHub Pages`)
+  } else {
+    assert.equal(manifest.cli, "4.23.1", "Published v0.1.0 requires the reviewed shadcn CLI 4.23.1")
+    assert.equal(JSON.parse(await readFile(join(repo, "node_modules/shadcn/package.json"), "utf8")).version, manifest.cli, "Installed shadcn CLI differs from released version")
+    const result = await verifyReleaseHttp({ baseUrl: origin, publicRoot: join(repo, "site/dist"), manifest })
+    console.log(`Published HTTP passed: ${JSON.stringify(result)} at ${origin}`)
+  }
+  const vite = join(record, "vite")
+  await command("vite-create", "npm", ["create", "vite@9.4.0", "vite", "--", "--template", "react-ts"], record)
+  await command("vite-install", "npm", ["install"], vite)
+  await command("vite-tailwind", "npm", ["install", "-D", "tailwindcss@4.3.5", "@tailwindcss/vite@4.3.5"], vite)
+  for (const name of ["tsconfig.json", "tsconfig.app.json"]) {
+    const path = join(vite, name)
+    const source = await readFile(path, "utf8")
+    const revised = name === "tsconfig.json"
+      ? source.replace('"files": []', '"compilerOptions": { "paths": { "@/*": ["./src/*"] } },\n  "files": []')
+      : source.replace('"compilerOptions": {', '"compilerOptions": {\n    "paths": { "@/*": ["./src/*"] },')
+    assert.notEqual(revised, source, `Could not configure ${name}`)
+    await writeFile(path, revised)
+  }
+  await writeFile(join(vite, "vite.config.ts"), 'import { fileURLToPath } from "node:url"\nimport react from "@vitejs/plugin-react"\nimport tailwindcss from "@tailwindcss/vite"\nimport { defineConfig } from "vite"\nexport default defineConfig({ plugins: [react(), tailwindcss()], resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } } })\n')
+  await writeFile(join(vite, "src/index.css"), '@import "tailwindcss";\n')
+  await command("vite-shadcn-init", process.execPath, [shadcn, "init", "-t", "vite", "-b", "base", "-p", "nova", "-y"], vite)
+  await configureRegistry(vite, latestNamespace)
+  await command("vite-add", process.execPath, [shadcn, "add", "-y", ...names.map((name) => `@flow-design/${name}`)], vite)
+  await checkInstall(vite, "vite")
+  await writeFile(join(vite, "src/index.css"), '@import "tailwindcss";\n@import "tw-animate-css";\n@import "shadcn/tailwind.css";\n@import "./flow-design/foundation/theme.css";\n')
+  await writeFile(join(vite, "src/App.tsx"), await readFile(join(repo, "scripts/quality/fixtures/vite-app.tsx")))
+  assert.match(await readFile(join(vite, "tsconfig.app.json"), "utf8"), /"erasableSyntaxOnly": true/, "Vite's standard erasableSyntaxOnly must remain enabled")
+  await command("vite-build", "npm", ["run", "build"], vite)
+  const vitePort = await freePort()
+  await browserRun("vite-browser", vite, "npm", ["run", "preview", "--", "--host", "127.0.0.1", "--port", String(vitePort), "--strictPort"], `http://127.0.0.1:${vitePort}/`, async (page) => {
+    await page.getByRole("button", { name: "Flow button" }).click()
+    await expect.poll(() => page.locator("body").getAttribute("data-clicked")).toBe("yes")
+  })
+
+  const next = join(record, "next")
+  await command("next-create", "npx", ["--yes", "create-next-app@16.5.0", "next", "--ts", "--tailwind", "--eslint", "--app", "--src-dir", "--import-alias", "@/*", "--use-npm", "--yes"], record)
+  await command("next-shadcn-init", process.execPath, [shadcn, "init", "-t", "next", "-b", "base", "-p", "nova", "-y"], next)
+  const existingButton = await readFile(join(next, "src/components/ui/button.tsx"))
+  await configureRegistry(next, mode === "published" ? fixedNamespace : latestNamespace)
+  await command("next-add", process.execPath, [shadcn, "add", "-y", ...names.map((name) => `@flow-design/${name}`)], next)
+  await checkInstall(next, "next")
+  assert.deepEqual(await readFile(join(next, "src/components/ui/button.tsx")), existingButton, "Existing shadcn Button changed during Flow Design installation")
+  await mkdir(join(next, "src/app/registry-demo"), { recursive: true })
+  await writeFile(join(next, "src/app/registry-demo/page.tsx"), await readFile(join(repo, "scripts/quality/fixtures/next-page.tsx")))
+  await writeFile(join(next, "src/app/registry-demo/demo-client.tsx"), await readFile(join(repo, "scripts/quality/fixtures/next-demo-client.tsx")))
+  await writeFile(join(next, "src/app/globals.css"), '@import "tailwindcss";\n@import "tw-animate-css";\n@import "shadcn/tailwind.css";\n@import "../flow-design/foundation/theme.css";\n')
+  assert.match(await readFile(join(next, "tsconfig.json"), "utf8"), /"strict": true/, "Next's standard strict TypeScript setting must remain enabled")
+  await command("next-build", "npm", ["run", "build"], next)
+  const nextPort = await freePort()
+  await browserRun("next-browser", next, "npm", ["run", "start", "--", "--hostname", "127.0.0.1", "--port", String(nextPort)], `http://127.0.0.1:${nextPort}/registry-demo`, async (page) => {
+    const serverHtml = await (await fetch(`http://127.0.0.1:${nextPort}/registry-demo`)).text()
+    assert.match(serverHtml, /<h1(?:\s[^>]*)?>Registry server page<\/h1>/, "Next server HTML must contain the page heading before hydration")
+    await expect(page.getByRole("heading", { name: "Registry server page" })).toBeVisible()
+    await page.getByRole("button", { name: "Count 0" }).click()
+    await expect(page.getByRole("button", { name: "Count 1" })).toBeVisible()
+    await page.getByRole("button", { name: "Open dialog" }).click()
+    await expect(page.getByRole("heading", { name: "Dialog title" })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.locator("svg.recharts-surface")).toBeVisible()
+    await page.getByTestId("sign-in-email").fill("candidate@example.test")
+    await page.getByTestId("sign-in-password").fill("candidate-password")
+    await page.getByTestId("sign-in-submit").click()
+    await expect(page.getByTestId("sign-in-error")).toContainText("入力した内容を確かめて、もう一度お試しください。")
+  }, async (page) => {
+    const button = page.getByRole("button", { name: "Count 0" })
+    await expect(button).toBeVisible()
+    await expect(button).toHaveAttribute("data-slot", "button")
+    await expect(page.locator('[data-slot="page-header-title"]')).toHaveText("Registry client components")
+    await expect(page.locator('[data-slot="chart"][aria-label="Monthly totals"]')).toHaveCount(1)
+  })
+  const versions = {
+    node: process.version,
+    npm: execFileSync("npm", ["--version"], { encoding: "utf8" }).trim(),
+    createVite: "9.4.0",
+    vite: JSON.parse(await readFile(join(vite, "node_modules/vite/package.json"), "utf8")).version,
+    createNextApp: "16.5.0",
+    next: JSON.parse(await readFile(join(next, "node_modules/next/package.json"), "utf8")).version,
+    shadcn: JSON.parse(await readFile(join(repo, "node_modules/shadcn/package.json"), "utf8")).version,
+    items: names.length,
+    mode,
+    viteNamespace: latestNamespace,
+    nextNamespace: mode === "published" ? fixedNamespace : latestNamespace,
+  }
+  await writeFile(join(record, "versions.json"), `${JSON.stringify(versions, null, 2)}\n`)
+  console.log(`Fixture versions: ${JSON.stringify(versions)}`)
+  console.log(`${mode} installation passed on ${process.version}; evidence: ${record}`)
+} catch (error) {
+  console.error(`${mode} installation failed; evidence: ${record}`)
+  throw error
+} finally {
+  if (registryServer) await new Promise((done) => registryServer.close(done))
+}

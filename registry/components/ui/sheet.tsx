@@ -45,6 +45,7 @@ type SheetCloseGuardProps =
 
 // 型を通らずに（JavaScript など）onDiscardRequest を指定し忘れた場合に、開発時に 1 回だけ知らせる。
 // 実行時の動作は変えない（外側のクリックだけを止め、明示的な閉じる操作では閉じる）。
+declare const process: { env: { NODE_ENV?: string } }
 function useMissingDiscardRequestWarning(name: string, unsavedChanges: boolean, onDiscardRequest: unknown) {
   const warned = React.useRef(false)
   React.useEffect(() => {

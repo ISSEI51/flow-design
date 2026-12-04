@@ -1,0 +1,66 @@
+.site-section, .idea-section { border-top: 1px solid var(--border); padding: clamp(4.5rem, 8vw, 8rem) 0; }
+.site-section h2, .idea-section h2 { max-width: 18ch; margin: 0; font-size: clamp(2rem, 3.8vw, 4rem); line-height: 1.12; letter-spacing: -.06em; font-weight: 600; text-wrap: balance; }
+.site-section p { max-width: 58ch; line-height: 1.75; color: var(--muted-foreground); }
+.journey-section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: clamp(3rem, 7vw, 7rem); }
+.journey-section p { margin: 1.75rem 0 0; }
+.journey-steps { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 0; margin: 0; padding: 0; list-style: none; }
+.journey-steps li { display: inline-flex; align-items: center; font-size: clamp(.85rem, 1.2vw, 1.1rem); font-weight: 600; white-space: nowrap; }
+.journey-steps li:not(:last-child)::after { content: "→"; margin: 0 .8em; color: var(--muted-foreground); font-weight: 400; }
+.section-heading { display: flex; align-items: end; justify-content: space-between; gap: 3rem; margin-bottom: clamp(2rem, 5vw, 5rem); }
+.section-heading p { margin: 0; max-width: 38ch; }
+.product-figure { margin: 0; }
+.product-figure img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: .75rem; }
+.product-figure figcaption { margin-top: .8rem; font-size: .75rem; line-height: 1.5; color: var(--muted-foreground); }
+.product-section > .text-link { margin-top: 2rem; }
+.text-link { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 1px solid currentColor; font-weight: 600; font-size: .9rem; }
+.text-link:hover, .browse-links a:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+.layer-list { margin: 4rem 0 0; padding: 0; list-style: none; }
+.layer-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem; align-items: baseline; border-top: 1px solid var(--border); padding: 1.5rem 0; }
+.layer-list li:last-child { border-bottom: 1px solid var(--border); }
+.layer-list li > span { font-size: clamp(1.6rem, 2.8vw, 2.8rem); letter-spacing: -.05em; }
+.layer-list p { margin: 0; }
+.browse-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 4vw, 5rem); margin-top: 4rem; }
+.browse-links a { display: flex; flex-direction: column; gap: .65rem; padding-top: 1.2rem; border-top: 1px solid var(--border); }
+.browse-links strong { font-size: clamp(1.4rem, 2.3vw, 2.4rem); font-weight: 600; letter-spacing: -.05em; }
+.browse-links span { font-size: .9rem; color: var(--muted-foreground); }
+.closing-section { padding-bottom: 10rem; }
+.closing-section p { margin: 1.75rem 0 0; }
+.closing-links { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem 2rem; margin-top: 2rem; }
+.primary-link { display: inline-flex; align-items: center; min-height: 48px; padding: 0 1.3rem; border-radius: .4rem; background: var(--foreground); color: var(--background); font-size: .9rem; font-weight: 600; }
+.primary-link:hover { opacity: .82; }
+.philosophy-journey .journey-steps { margin-top: 3rem; }
+.philosophy-diagram { margin: clamp(2.5rem, 5vw, 5rem) 0 0; }
+.philosophy-diagram img { display: block; width: 100%; height: auto; }
+.philosophy-diagram .diagram-dark, .dark .philosophy-diagram .diagram-light { display: none; }
+.dark .philosophy-diagram .diagram-dark { display: block; }
+.philosophy-diagram figcaption { max-width: 65ch; margin-top: .9rem; color: var(--muted-foreground); font-size: .78rem; line-height: 1.6; }
+.diagram-scroll-hint { display: none; }
+.idea-section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: clamp(3rem, 7vw, 7rem); }
+.idea-section h2 { position: sticky; top: 2rem; align-self: start; }
+.idea-list { margin: 0; padding: 0; list-style: none; }
+.idea-list li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1.25rem 0; border-bottom: 1px solid var(--border); font-size: clamp(1.05rem, 1.6vw, 1.6rem); letter-spacing: -.03em; }
+.idea-list li:first-child { border-top: 1px solid var(--border); }
+.idea-number { padding-top: .2rem; color: var(--muted-foreground); font-size: .72rem; letter-spacing: .05em; }
+.idea-list p { max-width: 52ch; margin: .55rem 0 0; font-size: .86rem; line-height: 1.65; letter-spacing: 0; color: var(--muted-foreground); }
+.philosophy-source { margin: 0 0 8rem; }
+@media (max-width: 760px) {
+  .journey-section, .idea-section { display: block; }
+  .journey-steps, .philosophy-journey .journey-steps { margin-top: 2.5rem; }
+  .section-heading { display: block; }
+  .section-heading p { margin-top: 1.25rem; }
+  .idea-section h2 { position: static; margin-bottom: 2rem; }
+}
+@media (max-width: 600px) {
+  .site-section, .idea-section { padding: 4.5rem 0; }
+  .site-section h2, .idea-section h2 { font-size: clamp(2rem, 9vw, 3rem); }
+  .layer-list { margin-top: 2.5rem; }
+  .layer-list li { display: block; }
+  .layer-list p { margin-top: .5rem; }
+  .browse-links { grid-template-columns: 1fr; gap: 1.5rem; margin-top: 2.5rem; }
+  .closing-section { padding-bottom: 6rem; }
+  .idea-list li { grid-template-columns: 2.5rem minmax(0, 1fr); }
+  .philosophy-source { margin-bottom: 5rem; }
+  .diagram-viewport { overflow-x: auto; overscroll-behavior-inline: contain; }
+  .diagram-viewport img { width: 760px; max-width: none; }
+  .diagram-scroll-hint { display: inline; }
+}

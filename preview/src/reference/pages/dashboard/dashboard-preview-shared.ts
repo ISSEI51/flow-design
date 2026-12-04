@@ -5,10 +5,17 @@ import { fromDateString, type DateString } from "@/lib/date"
 import type { ComparisonMode, ComparisonRange } from "@/patterns/analysis-period"
 import type { MetricFormat } from "@/patterns/metric-format"
 
-import { metricCatalog, regionLabels, type AnalysisParams, type MetricFilters, type MetricId, type PlanId, type Region } from "../.."
+import { metricCatalog, planName as metricPlanName, regionLabels, type AnalysisParams, type MetricFilters, type MetricId, type PlanId, type Region } from "../.."
 
 export const yenFormat: MetricFormat = { style: "currency", unit: "円" }
 export const ratioFormat: MetricFormat = { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 }
+const englishRegions: Record<Region, string> = {
+  "hokkaido-tohoku": "Hokkaido / Tohoku", kanto: "Kanto", chubu: "Chubu", kinki: "Kinki",
+  "chugoku-shikoku": "Chugoku / Shikoku", "kyushu-okinawa": "Kyushu / Okinawa",
+}
+const englishPlans: Record<PlanId, string> = { light: "Light", standard: "Standard", enterprise: "Enterprise" }
+export const regionName = (id: Region, locale: "ja" | "en" = "ja") => locale === "en" ? englishRegions[id] : regionLabels[id]
+export const planDisplayName = (id: PlanId, locale: "ja" | "en" = "ja") => locale === "en" ? englishPlans[id] : metricPlanName(id)
 
 /** 指標の単位から、表示の形式を決める */
 export function formatOf(metric: MetricId): MetricFormat {
@@ -33,10 +40,10 @@ export function fullDay(day: DateString): string {
 }
 
 /** 時刻（模擬の時計の ms）を、組織のタイムゾーンで「2026/11/25 10:00」にする */
-export function dateTime(epochMs: number, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("ja-JP", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(epochMs))
+export function dateTime(epochMs: number, timeZone: string, locale: "ja" | "en" = "ja"): string {
+  const parts = new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ja-JP", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(epochMs))
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ""
-  return `${get("year")}/${get("month")}/${get("day")} ${get("hour")}:${get("minute")}`
+  return locale === "en" ? `${get("month")}/${get("day")}/${get("year")} ${get("hour")}:${get("minute")}` : `${get("year")}/${get("month")}/${get("day")} ${get("hour")}:${get("minute")}`
 }
 
 /** 時刻を「10:00」にする */
@@ -92,6 +99,6 @@ export function filterParams(filters: MetricFilters): Pick<AnalysisParams, "regi
 }
 
 /** 条件の文（「関東・スタンダード」）。条件がなければ空 */
-export function describeFilters(filters: { regions: Region[]; plans: PlanId[] }, planName: (id: PlanId) => string): string {
-  return [...filters.regions.map((r) => regionLabels[r]), ...filters.plans.map(planName)].join("・")
+export function describeFilters(filters: { regions: Region[]; plans: PlanId[] }, planName: (id: PlanId) => string, locale: "ja" | "en" = "ja"): string {
+  return [...filters.regions.map((r) => regionName(r, locale)), ...filters.plans.map((id) => locale === "en" ? planDisplayName(id, locale) : planName(id))].join(locale === "en" ? ", " : "・")
 }
