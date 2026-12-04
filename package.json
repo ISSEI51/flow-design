@@ -11,6 +11,9 @@
     "site:verify": "node site/scripts/verify.mjs",
     "site:test": "npm run site:build && playwright test -c site/playwright.config.ts",
     "site:test:dev": "npm run site:build && playwright test -c site/playwright.dev.config.ts",
+    "registry:build": "node scripts/registry/build.mjs",
+    "registry:verify": "node scripts/registry/build.mjs && node scripts/registry/verify.mjs",
+    "registry:publish-artifacts": "node scripts/registry/publish-artifacts.mjs",
     "typecheck": "tsc -p preview/tsconfig.json",
     "test:components": "playwright test -c preview/playwright.config.ts",
     "test:tokens": "node scripts/tokens/check-contrast.mjs && node scripts/tokens/verify-theme.mjs",
@@ -33,6 +36,7 @@
     "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.15",
     "@playwright/test": "1.65.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.10",
