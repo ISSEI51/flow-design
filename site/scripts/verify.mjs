@@ -7,6 +7,7 @@ const pages = JSON.parse(await readFile("site/content/pages.json", "utf8"))
 const dist = resolve("site/dist")
 const sitemap = await readFile(resolve(dist, "sitemap.xml"), "utf8")
 const index = JSON.parse(await readFile(resolve(dist, "search-index.json"), "utf8"))
+const escapeHtml = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 assert.equal(new Set(pages.map((page) => page.id)).size, pages.length)
 let checked = 0
 for (const page of pages) {
@@ -17,11 +18,11 @@ for (const page of pages) {
     const path = `/flow-design/${locale}/${page.path ? `${page.path}/` : ""}`
     const html = await readFile(resolve(dist, locale, page.path, "index.html"), "utf8")
     assert.match(html, new RegExp(`<html lang="${locale}">`))
-    assert.ok(html.includes(`<title>${copy.title}</title>`))
+    assert.ok(html.includes(`<title>${escapeHtml(copy.title)}</title>`))
     assert.ok(html.includes(`rel="canonical" href="https://issei51.github.io${path}"`))
     assert.ok(html.includes('hreflang="ja"') && html.includes('hreflang="en"'))
     assert.ok(html.includes('property="og:title"') && html.includes('property="og:description"'))
-    assert.ok(html.includes(`<h1>${copy.heading}</h1>`))
+    assert.ok(html.includes(`<h1>${escapeHtml(copy.heading)}</h1>`))
     assert.equal(sitemap.includes(`<loc>https://issei51.github.io${path}</loc>`), page.published)
     assert.equal(html.includes('<meta name="robots" content="noindex">'), !page.published)
     assert.ok(index.some((item) => item.href === path && item.locale === locale))

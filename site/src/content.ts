@@ -1,13 +1,15 @@
 import rawPages from "../content/pages.json"
 
 export type Locale = "ja" | "en"
-export type PageId = "home" | "philosophy" | "docs" | "gallery"
+export type PageId = "home" | "philosophy" | "docs" | "gallery" | "theme-builder" | "changelog" | `docs-${string}`
+export type DocLayer = "component" | "pattern" | "page"
 export type Link = { label: string; target?: PageId; external?: string }
 export type Translation = {
-  title: string; description: string; eyebrow: string; heading: string; body: string; links: Link[]
+  title: string; description: string; eyebrow: string; heading: string; body: string; usage?: string; links: Link[]
 }
 export type SitePage = {
   id: PageId; path: string; source: string; published: boolean; ja: Translation; en: Translation
+  docs?: { layer: DocLayer; slug: string; previewId: string; group: string }
 }
 export const pages = rawPages as SitePage[]
 export const base = "/flow-design/"

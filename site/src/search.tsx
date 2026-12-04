@@ -19,8 +19,9 @@ export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; on
   return <CommandDialog open={open} onOpenChange={onOpenChange} title={locale === "ja" ? "サイト内検索" : "Site search"} description={locale === "ja" ? "資料を検索します。矢印キーで選び、Enterで開きます。" : "Search documentation. Use arrow keys to select and Enter to open."}>
     <Command items={sorted}>
       <CommandInput autoFocus placeholder={locale === "ja" ? "資料を検索" : "Search documentation"} aria-label={locale === "ja" ? "資料を検索" : "Search documentation"} />
-      <CommandList><CommandEmpty>{error ? (locale === "ja" ? "検索データを読み込めませんでした。" : "Search index could not be loaded.") : (locale === "ja" ? "結果がありません。" : "No results.")}</CommandEmpty>
-        <CommandGroup items={sorted} heading={locale === "ja" ? "ページと資料" : "Pages and documents"}><CommandCollection>{(entry: Entry) => <CommandItem key={entry.value} value={entry} onSelect={() => { onOpenChange(false); window.location.assign(entry.href) }}><span>{entry.label}</span><small className="ml-auto">{entry.locale === "ja" ? "日本語" : "English"}</small></CommandItem>}</CommandCollection></CommandGroup>
+      <CommandEmpty>{error ? (locale === "ja" ? "検索データを読み込めませんでした。" : "Search index could not be loaded.") : (locale === "ja" ? "結果がありません。" : "No results.")}</CommandEmpty>
+      <CommandList>
+        <CommandGroup heading={locale === "ja" ? "ページと資料" : "Pages and documents"}><CommandCollection>{(entry: Entry) => <CommandItem key={entry.value} value={entry} onSelect={() => { onOpenChange(false); window.location.assign(entry.href) }}><span>{entry.label}</span><small className="ml-auto">{entry.locale === "ja" ? "日本語" : "English"}</small></CommandItem>}</CommandCollection></CommandGroup>
       </CommandList>
     </Command>
   </CommandDialog>
