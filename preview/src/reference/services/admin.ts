@@ -26,8 +26,8 @@ const DAY = 86_400_000
 export const INVITATION_TTL_MS = 7 * DAY
 
 export type MemberRow =
-  | { kind: "member"; id: MemberId; userId: UserId; name: string; email: string; roleId: RoleId; roleName: string; isOwner: boolean; status: MemberStatus; joinedAt: number; isSelf: boolean; version: number }
-  | { kind: "invitation"; id: InvitationId; email: string; roleId: RoleId; roleName: string; status: "invited" | "expired"; invitedAt: number; expiresAt: number; invitedByName: string; version: number }
+  | { kind: "member"; id: MemberId; userId: UserId; name: string; email: string; roleId: RoleId; roleName: string; roleKind?: Role["kind"]; isOwner: boolean; status: MemberStatus; joinedAt: number; isSelf: boolean; version: number }
+  | { kind: "invitation"; id: InvitationId; email: string; roleId: RoleId; roleName: string; roleKind?: Role["kind"]; status: "invited" | "expired"; invitedAt: number; expiresAt: number; invitedByName: string; version: number }
 
 export type MemberListStatus = "active" | "deactivated" | "invited" | "expired"
 export type MemberListQuery = {
@@ -119,12 +119,13 @@ export function createAdminService(core: Core) {
   const memberRow = (auth: Authorized, m: Member): MemberRow => {
     const user = core.userOf(m.userId)
     const role = core.roleOf(m)
-    return { kind: "member", id: m.id, userId: m.userId, name: user?.name ?? "", email: user?.email ?? "", roleId: m.roleId, roleName: role?.name ?? "", isOwner: !!role?.isOwner, status: m.status, joinedAt: m.joinedAt, isSelf: m.userId === auth.user.id, version: m.version }
+    return { kind: "member", id: m.id, userId: m.userId, name: user?.name ?? "", email: user?.email ?? "", roleId: m.roleId, roleName: role?.name ?? "", roleKind: role?.kind, isOwner: !!role?.isOwner, status: m.status, joinedAt: m.joinedAt, isSelf: m.userId === auth.user.id, version: m.version }
   }
   const invitationRow = (i: Invitation): MemberRow | null => {
     const status = invitationStatus(i, core.now())
     if (status !== "pending" && status !== "expired") return null
-    return { kind: "invitation", id: i.id, email: i.email, roleId: i.roleId, roleName: data().roles.find((r) => r.id === i.roleId)?.name ?? "", status: status === "pending" ? "invited" : "expired", invitedAt: i.createdAt, expiresAt: i.expiresAt, invitedByName: core.userOf(i.invitedBy)?.name ?? "", version: i.version }
+    const role = data().roles.find((r) => r.id === i.roleId)
+    return { kind: "invitation", id: i.id, email: i.email, roleId: i.roleId, roleName: role?.name ?? "", roleKind: role?.kind, status: status === "pending" ? "invited" : "expired", invitedAt: i.createdAt, expiresAt: i.expiresAt, invitedByName: core.userOf(i.invitedBy)?.name ?? "", version: i.version }
   }
 
   const roleView = (auth: Authorized, role: Role): RoleView => ({

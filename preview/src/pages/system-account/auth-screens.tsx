@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode, type RefObject } from "react"
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type FormEvent, type ReactNode, type RefObject } from "react"
+import { usePreviewLocale } from "../../preview-locale"
+import { systemAccountText } from "./locale"
 import { Check, Circle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -49,20 +53,40 @@ import { ProductMark } from "../app-structure/structure-sidebar"
 
 // ---------------------------------------------------------------- 共通
 
+const englishAuthErrors = {
+  "invalid-credentials": { title: "Incorrect email address or password", description: "Check your details and try again. You can reset your password if needed." },
+  network: { title: "Could not connect to the server", description: "Check your connection and try again." },
+  "rate-limited": { title: "Too many sign-in attempts", description: "Wait a while and try again. You can also reset your password." },
+  "service-unavailable": { title: "Sign-in service is unavailable", description: "Your input is not the problem. Wait a moment and try again." },
+  expired: { title: "This has expired", description: "Start the process again." },
+} as const
+
+function LocalizedAuthFormError({ error, ...props }: ComponentProps<typeof AuthFormError>) {
+  const locale = usePreviewLocale()
+  if (locale === "ja" || !error) return <AuthFormError error={error} {...props} />
+  const fallback = error.kind === "invalid-input" ? null : englishAuthErrors[error.kind]
+  const localized = {
+    ...error,
+    title: typeof error.title === "string" ? systemAccountText(error.title, locale) : error.title ?? fallback?.title,
+    description: typeof error.description === "string" ? systemAccountText(error.description, locale) : error.description ?? fallback?.description,
+  }
+  return <AuthFormError error={localized} {...props} />
+}
+
 /** 製品のロゴ（製品名を含む） */
 export function ProductLogo() {
   return (
     <span className="flex items-center gap-3 text-ui font-semibold">
       <ProductMark />
-      Flow 営業管理
+      <T>Flow 営業管理</T>
     </span>
   )
 }
 
 const defaultAside = (
   <>
-    <p className="text-section [word-break:auto-phrase]">顧客との約束を、チームで守る。</p>
-    <p className="text-body text-muted-foreground [word-break:auto-phrase]">商談、契約、更新の予定を、チームの全員が同じ画面で確かめられます。</p>
+    <p className="text-section [word-break:auto-phrase]"><T>顧客との約束を、チームで守る。</T></p>
+    <p className="text-body text-muted-foreground [word-break:auto-phrase]"><T>商談、契約、更新の予定を、チームの全員が同じ画面で確かめられます。</T></p>
   </>
 )
 
@@ -184,7 +208,7 @@ function useAnnouncer() {
   const [message, setMessage] = useState("")
   const node = (
     <p className="sr-only" aria-live="polite">
-      {message}
+      <T>{message}</T>
     </p>
   )
   const announce = (text: string) => {
@@ -255,7 +279,7 @@ function EmailField({
   const dirty = useRef(false)
   return (
     <Field invalid={!!error}>
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel><T>{label}</T></FieldLabel>
       <Input
         ref={inputRef}
         // type="email" はモバイルのキーボードのため。ブラウザの形式の検証は使わない（form の noValidate）。
@@ -284,8 +308,8 @@ function EmailField({
           onErrorChange(message)
         }}
       />
-      {description && <FieldDescription>{description}</FieldDescription>}
-      {error && <FieldError>{error}</FieldError>}
+      <T>{description && <FieldDescription><T>{description}</T></FieldDescription>}</T>
+      <T>{error && <FieldError><T>{error}</T></FieldError>}</T>
     </Field>
   )
 }
@@ -324,23 +348,23 @@ function NewPasswordField({
   const { items } = evaluatePasswordRequirements(value, passwordRequirementsFor(email))
   return (
     <Field invalid={!!error}>
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel><T>{label}</T></FieldLabel>
       <PasswordInput ref={inputRef} name="new-password" autoComplete="new-password" value={value} onChange={(e) => onValueChange(e.target.value)} required data-testid={testId} />
       {/* 要件は入力の前から示す。達成の状態は文字（「達成」）でも伝え、色とアイコンだけにしない */}
       <FieldDescription render={<div />}>
         <ul className="flex flex-col gap-1" data-testid={testId ? `${testId}-requirements` : undefined}>
-          {items.map((item) => (
+          <T>{items.map((item) => (
             <li key={item.id} data-met={item.met || undefined} className="flex items-center gap-2 data-met:text-foreground">
               {item.met ? <Check aria-hidden="true" className="size-4 text-success" /> : <Circle aria-hidden="true" className="size-4" />}
               <span>
-                {item.label}
-                <span className="sr-only">{item.met ? "（達成）" : "（未達成）"}</span>
+                <T>{item.label}</T>
+                <span className="sr-only"><T>{item.met ? "（達成）" : "（未達成）"}</T></span>
               </span>
             </li>
-          ))}
+          ))}</T>
         </ul>
       </FieldDescription>
-      {error && <FieldError>{error}</FieldError>}
+      <T>{error && <FieldError><T>{error}</T></FieldError>}</T>
     </Field>
   )
 }
@@ -395,6 +419,8 @@ export function SignInScreen({
   aside = defaultAside,
   testId = "auth-sign-in",
 }: SignInScreenProps) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const methods = methodsProp ?? signInMethodsFor(org)
   const [step, setStep] = useState<{ kind: "credentials" } | { kind: "mfa"; challenge: MfaChallenge } | { kind: "magic-link-sent"; email: string }>({
     kind: "credentials",
@@ -427,7 +453,7 @@ export function SignInScreen({
 
   const forgotAction = onForgotPassword ? (
     <Button type="button" variant="link" size="sm" className={linkButton} onClick={() => onForgotPassword(email.trim())}>
-      パスワードを再設定する
+      <T>パスワードを再設定する</T>
     </Button>
   ) : undefined
 
@@ -505,17 +531,17 @@ export function SignInScreen({
         logo={<ProductLogo />}
         headingLevel={headingLevel}
         aside={aside}
-        title="メールを確認してください"
+        title={t("メールを確認してください")}
         description={
           <>
             <span className="font-medium text-foreground [word-break:break-all]">{step.email}</span>{" "}
-            がアカウントに登録されている場合は、ログイン用のリンクを送信しました。リンクを開くと、ログインできます。
+            <T>がアカウントに登録されている場合は、ログイン用のリンクを送信しました。リンクを開くと、ログインできます。</T>
           </>
         }
         data-testid={`${testId}-magic-sent`}
       >
         <Button type="button" variant="outline" className="w-full" onClick={() => go({ kind: "credentials" })}>
-          別のメールアドレスを使う
+          <T>別のメールアドレスを使う</T>
         </Button>
       </AuthLayout>
     )
@@ -529,14 +555,14 @@ export function SignInScreen({
       logo={<ProductLogo />}
       headingLevel={headingLevel}
       aside={aside}
-      title={title ?? "ログイン"}
-      description={description ?? (methods.sso ? `${orgName}では、組織のアカウントでログインします。` : undefined)}
+      title={typeof title === "string" ? t(title) : title ?? t("ログイン")}
+      description={typeof description === "string" ? t(description) : description ?? (methods.sso ? locale === "en" ? `Sign in to ${t(orgName)} with your organization account.` : `${orgName}では、組織のアカウントでログインします。` : undefined)}
       footer={
         onSignUp && !lockedEmail ? (
           <p className="flex flex-wrap items-center justify-center gap-x-2 text-muted-foreground">
-            アカウントをお持ちでない場合
+            <T>アカウントをお持ちでない場合</T>
             <Button type="button" variant="link" size="sm" onClick={onSignUp}>
-              アカウントを作成
+              <T>アカウントを作成</T>
             </Button>
           </p>
         ) : undefined
@@ -545,17 +571,17 @@ export function SignInScreen({
       data-step={step.kind}
     >
       <div className="flex flex-col gap-6">
-        <AuthStatus data-testid={`${testId}-status`}>{status}</AuthStatus>
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <AuthStatus data-testid={`${testId}-status`}><T>{status}</T></AuthStatus>
+        <LocalizedAuthFormError error={error} data-testid={`${testId}-error`} />
         {announcer}
 
         {methods.sso && (
           <Button className="w-full" loading={pending === "sso"} onClick={() => provider("sso")} data-testid={`${testId}-sso`}>
-            組織の SSO でログイン
+            <T>組織の SSO でログイン</T>
           </Button>
         )}
 
-        {methods.magicLink && (
+        <T>{methods.magicLink && (
           <form noValidate onSubmit={onMagicSubmit} className="flex flex-col gap-6">
             <EmailField
               value={email}
@@ -565,15 +591,15 @@ export function SignInScreen({
               announce={announce}
               inputRef={emailRef}
               testId={`${testId}-email`}
-              description="パスワードは使いません。メールで届くリンクからログインします。"
+              description={t("パスワードは使いません。メールで届くリンクからログインします。")}
             />
             <Button type="submit" className="w-full" loading={pending === "magic-link"} data-testid={`${testId}-submit`}>
-              ログイン用のリンクを送る
+              <T>ログイン用のリンクを送る</T>
             </Button>
           </form>
-        )}
+        )}</T>
 
-        {methods.password && (
+        <T>{methods.password && (
           <form noValidate onSubmit={onPasswordSubmit} className="flex flex-col gap-6" data-testid={`${testId}-form`}>
             <FieldGroup>
               <EmailField
@@ -605,11 +631,11 @@ export function SignInScreen({
                   }}
                   data-testid={`${testId}-switch-account`}
                 >
-                  別のアカウントでログイン
+                  <T>別のアカウントでログイン</T>
                 </Button>
               )}
               <Field invalid={!!passwordError}>
-                <FieldLabel>パスワード</FieldLabel>
+                <FieldLabel><T>パスワード</T></FieldLabel>
                 <PasswordInput
                   ref={passwordRef}
                   name="password"
@@ -633,27 +659,27 @@ export function SignInScreen({
                   onClick={() => onForgotPassword(email.trim())}
                   data-testid={`${testId}-forgot`}
                 >
-                  パスワードを忘れた場合
+                  <T>パスワードを忘れた場合</T>
                 </Button>
               )}
             </FieldGroup>
             <Button type="submit" className="w-full" loading={pending === "password"} data-testid={`${testId}-submit`}>
-              ログイン
+              <T>ログイン</T>
             </Button>
           </form>
-        )}
+        )}</T>
 
-        {methods.password && anyAlternative && <FieldSeparator>または</FieldSeparator>}
+        {methods.password && anyAlternative && <FieldSeparator><T>または</T></FieldSeparator>}
         {anyAlternative && (
           <div className="flex flex-col gap-3">
             {methods.passkey && (
               <Button variant="outline" className="w-full" loading={pending === "passkey"} onClick={() => provider("passkey")} data-testid={`${testId}-passkey`}>
-                Passkey でログイン
+                <T>Passkey でログイン</T>
               </Button>
             )}
             {methods.providers.map((p) => (
               <Button key={p} variant="outline" className="w-full" loading={pending === p} onClick={() => provider(p)} data-testid={`${testId}-${p}`}>
-                {providerLabels[p]}
+                {t(providerLabels[p])}
               </Button>
             ))}
           </div>
@@ -729,6 +755,8 @@ export function MfaScreen({
   aside = defaultAside,
   testId = "auth-mfa",
 }: MfaScreenProps) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const [method, setMethod] = useState<MfaMethod>(challenge.method)
   // 送信したコードの世代。再送信のたびに進め、前のコードの確認の結果を反映しない
   const [issue, setIssue] = useState(0)
@@ -772,7 +800,7 @@ export function MfaScreen({
 
   const backToSignIn = (
     <Button type="button" variant="link" size="sm" className={linkButton} onClick={onCancel}>
-      ログインに戻る
+      <T>ログインに戻る</T>
     </Button>
   )
 
@@ -780,6 +808,12 @@ export function MfaScreen({
   const codeErrorOf = (value: string) => {
     const check = checkVerificationCode(value, { format: policy.format, length: policy.length })
     if (check.ok) return null
+    if (locale === "en") {
+      const label = t(copy.label)
+      if (check.reason === "empty") return `Enter the ${label.toLowerCase()}.`
+      if (check.reason === "unexpected-character") return policy.format === "numeric" ? `Use digits only for the ${label.toLowerCase()}.` : `Use letters and digits only for the ${label.toLowerCase()}.`
+      return `Enter ${policy.length} ${method === "recovery-code" ? "characters (excluding hyphens)" : "digits"} for the ${label.toLowerCase()} (entered: ${check.length}).`
+    }
     if (check.reason === "empty") return `${copy.label}を入力してください`
     if (check.reason === "unexpected-character")
       return policy.format === "numeric" ? `${copy.label}は数字だけで入力してください` : `${copy.label}は英字と数字だけで入力してください`
@@ -889,18 +923,22 @@ export function MfaScreen({
       logo={<ProductLogo />}
       headingLevel={headingLevel}
       aside={aside}
-      title={method === "recovery-code" ? "リカバリーコードを入力" : "確認コードを入力"}
-      description={methodDescription(method, challenge)}
+      title={t(method === "recovery-code" ? "リカバリーコードを入力" : "確認コードを入力")}
+      description={locale === "en"
+        ? method === "totp" ? `Enter the ${challenge.codeLength}-digit code from your authenticator app.`
+          : method === "sms" ? `We sent a ${challenge.codeLength}-digit code by SMS to ${challenge.smsDestination ?? "your registered phone number"}.`
+            : "Enter a saved recovery code. Each code can be used only once."
+        : methodDescription(method, challenge)}
       footer={backToSignIn}
       data-testid={testId}
       data-method={method}
     >
       <div className="flex flex-col gap-6">
-        <AuthStatus data-testid={`${testId}-status`}>{status}</AuthStatus>
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <AuthStatus data-testid={`${testId}-status`}><T>{status}</T></AuthStatus>
+        <LocalizedAuthFormError error={error} data-testid={`${testId}-error`} />
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
           <Field invalid={!!fieldError || error?.kind === "invalid-credentials"}>
-            <FieldLabel>{copy.label}</FieldLabel>
+            <FieldLabel><T>{copy.label}</T></FieldLabel>
             <VerificationCodeInput
               // 方式ごとに入力欄を作り直す（変換中の文字や onComplete の記録を、別の方式に持ち越さない）
               key={method}
@@ -921,18 +959,18 @@ export function MfaScreen({
             />
             {method === "recovery-code" && (
               <FieldDescription>
-                「XXXX-XXXX」の形式です。ハイフンは省略できます。{recoveryCaseSensitive ? "大文字と小文字を区別します。" : "大文字と小文字は区別しません。"}
+                <T>「XXXX-XXXX」の形式です。ハイフンは省略できます。</T><T>{recoveryCaseSensitive ? "大文字と小文字を区別します。" : "大文字と小文字は区別しません。"}</T>
               </FieldDescription>
             )}
-            {fieldError && <FieldError>{fieldError}</FieldError>}
+            {fieldError && <FieldError><T>{fieldError}</T></FieldError>}
           </Field>
           <Button type="submit" className="w-full" loading={isPending("verify")} disabled={ended} data-testid={`${testId}-submit`}>
-            確認する
+            <T>確認する</T>
           </Button>
         </form>
 
         {/* 再送信は、送信する方式（SMS）を提供する場合だけ示す */}
-        {method === "sms" && !ended && (
+        <T>{method === "sms" && !ended && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Button
               type="button"
@@ -943,13 +981,13 @@ export function MfaScreen({
               onClick={() => sendSms(false)}
               data-testid={`${testId}-resend`}
             >
-              コードを再送信
+              <T>コードを再送信</T>
             </Button>
             <span className="text-ui text-muted-foreground" data-testid={`${testId}-resend-wait`}>
-              {resendLeft > 0 ? `${resendLeft} 秒後に再送信できます` : ""}
+              {resendLeft > 0 ? locale === "en" ? `You can resend in ${resendLeft} seconds` : `${resendLeft} 秒後に再送信できます` : ""}
             </span>
           </div>
-        )}
+        )}</T>
 
         {/* 代替の方式は、利用者が登録している方式だけを示す */}
         {others.length > 0 && !ended && (
@@ -963,14 +1001,14 @@ export function MfaScreen({
               onClick={() => setChoosing((v) => !v)}
               data-testid={`${testId}-other`}
             >
-              別の方法で確認する
+              <T>別の方法で確認する</T>
             </Button>
             {choosing && (
               <ul className="flex flex-col gap-2" data-testid={`${testId}-methods`}>
                 {others.map((m) => (
                   <li key={m}>
                     <Button type="button" variant="outline" className="w-full" loading={isPending("send") && m === "sms"} onClick={() => choose(m)}>
-                      {methodCopy[m].choose}
+                      {t(methodCopy[m].choose)}
                     </Button>
                   </li>
                 ))}
@@ -1009,6 +1047,8 @@ export function SignUpScreen({
   aside = defaultAside,
   testId = "auth-sign-up",
 }: SignUpScreenProps) {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const [email, setEmail] = useState(invitation?.email ?? "")
   const [password, setPassword] = useState("")
   const [terms, setTerms] = useState(false)
@@ -1055,16 +1095,18 @@ export function SignUpScreen({
       logo={<ProductLogo />}
       headingLevel={headingLevel}
       aside={aside}
-      title="アカウントを作成"
-      description={
-        invitation ? `${invitation.inviterName}さんから「${invitation.workspaceName}」に招待されています。` : "メールアドレスとパスワードだけで始められます。"
-      }
+      title={t("アカウントを作成")}
+      description={invitation
+        ? locale === "en"
+          ? `${t(invitation.inviterName)} invited you to ${t(invitation.workspaceName)}.`
+          : `${invitation.inviterName}さんから「${invitation.workspaceName}」に招待されています。`
+        : t("メールアドレスとパスワードだけで始められます。")}
       footer={
         onSignIn ? (
           <p className="flex flex-wrap items-center justify-center gap-x-2 text-muted-foreground">
-            アカウントをお持ちの場合
+            <T>アカウントをお持ちの場合</T>
             <Button type="button" variant="link" size="sm" onClick={onSignIn}>
-              ログイン
+              <T>ログイン</T>
             </Button>
           </p>
         ) : undefined
@@ -1072,7 +1114,7 @@ export function SignUpScreen({
       data-testid={testId}
     >
       <div className="flex flex-col gap-6">
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <LocalizedAuthFormError error={error} data-testid={`${testId}-error`} />
         {announcer}
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
           <FieldGroup>
@@ -1088,7 +1130,7 @@ export function SignUpScreen({
               testId={`${testId}-email`}
             />
             <NewPasswordField
-              label="パスワード"
+              label={t("パスワード")}
               value={password}
               onValueChange={(v) => {
                 setPassword(v)
@@ -1111,35 +1153,35 @@ export function SignUpScreen({
                   }}
                   data-testid={`${testId}-terms`}
                 />
-                <FieldLabel>利用規約とプライバシーポリシーに同意する</FieldLabel>
+                <FieldLabel><T>利用規約とプライバシーポリシーに同意する</T></FieldLabel>
                 {errors.terms && <FieldError className="w-full">{errors.terms}</FieldError>}
               </Field>
               <Button type="button" variant="link" size="sm" className={linkButton} onClick={() => setTermsOpen(true)}>
-                利用規約とプライバシーポリシーを読む
+                <T>利用規約とプライバシーポリシーを読む</T>
               </Button>
             </div>
             <Field orientation="horizontal">
               <Checkbox checked={marketing} onCheckedChange={setMarketing} data-testid={`${testId}-marketing`} />
               <FieldLabel>
-                新しい機能とイベントのお知らせをメールで受け取る
-                <FieldOptionalMark />
+                <T>新しい機能とイベントのお知らせをメールで受け取る</T>
+                <FieldOptionalMark>{t("任意")}</FieldOptionalMark>
               </FieldLabel>
             </Field>
           </FieldGroup>
           <Button type="submit" className="w-full" loading={pending === "sign-up"} data-testid={`${testId}-submit`}>
-            アカウントを作成
+            <T>アカウントを作成</T>
           </Button>
         </form>
       </div>
       <Dialog open={termsOpen} onOpenChange={setTermsOpen}>
         <DialogContent size="sm">
           <DialogHeader>
-            <DialogTitle>利用規約とプライバシーポリシー</DialogTitle>
-            <DialogDescription>プレビュー用の模擬の文書です。</DialogDescription>
+            <DialogTitle><T>利用規約とプライバシーポリシー</T></DialogTitle>
+            <DialogDescription><T>プレビュー用の模擬の文書です。</T></DialogDescription>
           </DialogHeader>
           <DialogBody>
             <p className="text-body">
-              この製品は、登録したメールアドレスを、ログイン、セキュリティの通知、契約に関する連絡に使います。お知らせのメールは、同意した場合だけ送ります。
+              <T>この製品は、登録したメールアドレスを、ログイン、セキュリティの通知、契約に関する連絡に使います。お知らせのメールは、同意した場合だけ送ります。</T>
             </p>
           </DialogBody>
         </DialogContent>
@@ -1171,6 +1213,7 @@ export function EmailVerificationScreen({
   aside = defaultAside,
   testId = "auth-verify-email",
 }: EmailVerificationScreenProps) {
+  const t = useSystemAccountText()
   const [email, setEmail] = useState(initialEmail)
   const [sent, setSent] = useState(emailSent)
   const [editing, setEditing] = useState(false)
@@ -1217,24 +1260,24 @@ export function EmailVerificationScreen({
       logo={<ProductLogo />}
       headingLevel={headingLevel}
       aside={aside}
-      title="メールアドレスを確認してください"
+      title={t("メールアドレスを確認してください")}
       description={
         sent ? (
           <>
             <span className="font-medium text-foreground [word-break:break-all]">{email}</span>{" "}
-            にメールを送信しました。メールの案内に従って、登録を完了してください。
+            <T>にメールを送信しました。メールの案内に従って、登録を完了してください。</T>
           </>
         ) : (
           <>
             <span className="font-medium text-foreground [word-break:break-all]">{email}</span>{" "}
-            に確認のメールを送る必要があります。
+            <T>に確認のメールを送る必要があります。</T>
           </>
         )
       }
       footer={
         onBackToSignIn ? (
           <Button type="button" variant="link" size="sm" onClick={onBackToSignIn}>
-            ログイン画面に戻る
+            <T>ログイン画面に戻る</T>
           </Button>
         ) : undefined
       }
@@ -1242,10 +1285,10 @@ export function EmailVerificationScreen({
       data-sent={sent || undefined}
     >
       <div className="flex flex-col gap-6">
-        <AuthStatus data-testid={`${testId}-status`}>{status}</AuthStatus>
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <AuthStatus data-testid={`${testId}-status`}><T>{status}</T></AuthStatus>
+        <LocalizedAuthFormError error={error} data-testid={`${testId}-error`} />
         {announcer}
-        {editing ? (
+        <T>{editing ? (
           <form
             noValidate
             className="flex flex-col gap-6"
@@ -1259,7 +1302,7 @@ export function EmailVerificationScreen({
             }}
           >
             <EmailField
-              label="新しいメールアドレス"
+              label={t("新しいメールアドレス")}
               value={draft}
               onValueChange={setDraft}
               error={draftError}
@@ -1271,10 +1314,10 @@ export function EmailVerificationScreen({
             />
             <div className="flex flex-col gap-3">
               <Button type="submit" className="w-full" loading={pending === "send"} data-testid={`${testId}-change-submit`}>
-                変更して確認のメールを送る
+                <T>変更して確認のメールを送る</T>
               </Button>
               <Button type="button" variant="ghost" className="w-full" onClick={() => setEditing(false)}>
-                キャンセル
+                <T>キャンセル</T>
               </Button>
             </div>
           </form>
@@ -1308,10 +1351,10 @@ export function EmailVerificationScreen({
               }}
               data-testid={`${testId}-change`}
             >
-              メールアドレスを変更
+              <T>メールアドレスを変更</T>
             </Button>
           </div>
-        )}
+        )}</T>
       </div>
     </AuthLayout>
   )
@@ -1337,6 +1380,7 @@ export function PasswordResetRequestScreen({
   aside = defaultAside,
   testId = "auth-reset-request",
 }: PasswordResetRequestScreenProps) {
+  const t = useSystemAccountText()
   const [email, setEmail] = useState(initialEmail)
   const [emailError, setEmailError] = useState<string | null>(null)
   const [error, setError] = useState<AuthFormErrorValue | null>(null)
@@ -1349,19 +1393,19 @@ export function PasswordResetRequestScreen({
       logo={<ProductLogo />}
       headingLevel={headingLevel}
       aside={aside}
-      title="パスワードの再設定"
-      description="登録したメールアドレスに、パスワードを再設定するためのリンクを送ります。"
+      title={t("パスワードの再設定")}
+      description={t("登録したメールアドレスに、パスワードを再設定するためのリンクを送ります。")}
       footer={
         onBackToSignIn ? (
           <Button type="button" variant="link" size="sm" onClick={onBackToSignIn}>
-            ログイン画面に戻る
+            <T>ログイン画面に戻る</T>
           </Button>
         ) : undefined
       }
       data-testid={testId}
     >
       <div className="flex flex-col gap-6">
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <LocalizedAuthFormError error={error} data-testid={`${testId}-error`} />
         {announcer}
         <form
           noValidate
@@ -1387,7 +1431,7 @@ export function PasswordResetRequestScreen({
             testId={`${testId}-email`}
           />
           <Button type="submit" className="w-full" loading={pending === "request"} data-testid={`${testId}-submit`}>
-            再設定のリンクを送る
+            <T>再設定のリンクを送る</T>
           </Button>
         </form>
       </div>
@@ -1413,6 +1457,7 @@ export function PasswordResetSentScreen({
   aside = defaultAside,
   testId = "auth-reset-sent",
 }: PasswordResetSentScreenProps) {
+  const t = useSystemAccountText()
   const [error, setError] = useState<AuthFormErrorValue | null>(null)
   const [status, setStatus] = useState("")
   const { run, pending } = useAuthAction()
@@ -1422,26 +1467,26 @@ export function PasswordResetSentScreen({
       logo={<ProductLogo />}
       headingLevel={headingLevel}
       aside={aside}
-      title="メールを確認してください"
+      title={t("メールを確認してください")}
       description={
         <>
           <span className="font-medium text-foreground [word-break:break-all]">{email}</span>{" "}
-          がアカウントに登録されている場合は、パスワードを再設定するためのリンクを送信しました。リンクは 30 分間有効です。
+          <T>がアカウントに登録されている場合は、パスワードを再設定するためのリンクを送信しました。リンクは 30 分間有効です。</T>
         </>
       }
       footer={
         onBackToSignIn ? (
           <Button type="button" variant="link" size="sm" onClick={onBackToSignIn}>
-            ログイン画面に戻る
+            <T>ログイン画面に戻る</T>
           </Button>
         ) : undefined
       }
       data-testid={testId}
     >
       <div className="flex flex-col gap-6">
-        <AuthStatus data-testid={`${testId}-status`}>{status}</AuthStatus>
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
-        <p className="text-ui text-muted-foreground">メールが届かない場合は、迷惑メールのフォルダーを確かめるか、もう一度送ってください。</p>
+        <AuthStatus data-testid={`${testId}-status`}><T>{status}</T></AuthStatus>
+        <LocalizedAuthFormError error={error} data-testid={`${testId}-error`} />
+        <p className="text-ui text-muted-foreground"><T>メールが届かない場合は、迷惑メールのフォルダーを確かめるか、もう一度送ってください。</T></p>
         <div className="flex flex-col gap-3">
           <Button
             type="button"
@@ -1464,10 +1509,10 @@ export function PasswordResetSentScreen({
             }
             data-testid={`${testId}-resend`}
           >
-            もう一度送る
+            <T>もう一度送る</T>
           </Button>
           <Button type="button" variant="ghost" className="w-full" onClick={onChangeEmail} data-testid={`${testId}-change`}>
-            別のメールアドレスを入力
+            <T>別のメールアドレスを入力</T>
           </Button>
         </div>
       </div>
@@ -1491,22 +1536,21 @@ export function ResetLinkProblemScreen({
   aside = defaultAside,
   testId = "auth-reset-link",
 }: ResetLinkProblemScreenProps) {
+  const t = useSystemAccountText()
   return (
     <AuthLayout
       variant={layout}
       logo={<ProductLogo />}
       headingLevel={headingLevel}
       aside={aside}
-      title={reason === "expired" ? "リンクの有効期限が切れています" : "このリンクは使えません"}
-      description={
-        reason === "expired"
-          ? "パスワードを再設定するためのリンクは、送信から 30 分で使えなくなります。もう一度、再設定のリンクを送ってください。"
-          : "リンクがすでに使われたか、正しくありません。もう一度、再設定のリンクを送ってください。"
-      }
+      title={t(reason === "expired" ? "リンクの有効期限が切れています" : "このリンクは使えません")}
+      description={t(reason === "expired"
+        ? "パスワードを再設定するためのリンクは、送信から 30 分で使えなくなります。もう一度、再設定のリンクを送ってください。"
+        : "リンクがすでに使われたか、正しくありません。もう一度、再設定のリンクを送ってください。")}
       footer={
         onBackToSignIn ? (
           <Button type="button" variant="link" size="sm" onClick={onBackToSignIn}>
-            ログイン画面に戻る
+            <T>ログイン画面に戻る</T>
           </Button>
         ) : undefined
       }
@@ -1514,7 +1558,7 @@ export function ResetLinkProblemScreen({
       data-reason={reason}
     >
       <Button type="button" className="w-full" onClick={onRequestAgain} data-testid={`${testId}-again`}>
-        再設定のリンクを送り直す
+        <T>再設定のリンクを送り直す</T>
       </Button>
     </AuthLayout>
   )
@@ -1544,6 +1588,7 @@ export function NewPasswordScreen({
   aside = defaultAside,
   testId = "auth-new-password",
 }: NewPasswordScreenProps) {
+  const t = useSystemAccountText()
   const [password, setPassword] = useState("")
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [error, setError] = useState<AuthFormErrorValue | null>(null)
@@ -1555,12 +1600,12 @@ export function NewPasswordScreen({
       logo={<ProductLogo />}
       headingLevel={headingLevel}
       aside={aside}
-      title="新しいパスワードを設定"
-      description="確認のための再入力は不要です。表示に切り替えて、入力した内容を確かめられます。"
+      title={t("新しいパスワードを設定")}
+      description={t("確認のための再入力は不要です。表示に切り替えて、入力した内容を確かめられます。")}
       data-testid={testId}
     >
       <div className="flex flex-col gap-6">
-        <AuthFormError error={error} data-testid={`${testId}-error`} />
+        <LocalizedAuthFormError error={error} data-testid={`${testId}-error`} />
         <form
           noValidate
           className="flex flex-col gap-6"
@@ -1590,11 +1635,11 @@ export function NewPasswordScreen({
           <FieldGroup>
             {/* パスワードマネージャーが対象のアカウントを判断できるよう、ユーザー名（メールアドレス）を同じフォームに置く */}
             <Field>
-              <FieldLabel>アカウント</FieldLabel>
+              <FieldLabel><T>アカウント</T></FieldLabel>
               <Input type="email" name="username" autoComplete="username" value={email} readOnly data-testid={`${testId}-username`} />
             </Field>
             <NewPasswordField
-              label="新しいパスワード"
+              label={t("新しいパスワード")}
               value={password}
               onValueChange={(v) => {
                 setPassword(v)
@@ -1607,7 +1652,7 @@ export function NewPasswordScreen({
             />
           </FieldGroup>
           <Button type="submit" className="w-full" loading={pending === "reset"} data-testid={`${testId}-submit`}>
-            パスワードを変更
+            <T>パスワードを変更</T>
           </Button>
         </form>
       </div>
@@ -1642,12 +1687,13 @@ export function ReauthScreen({
   aside,
   testId = "auth-reauth",
 }: ReauthScreenProps) {
+  const t = useSystemAccountText()
   return (
     <SignInScreen
       api={api}
       org={org}
       lockedEmail={user.email}
-      title="もう一度ログインしてください"
+      title={t("もう一度ログインしてください")}
       description={
         keepsWork
           ? "セッションの有効期限が切れました。同じアカウントでログインすると、権限を確かめてから、保存していない入力内容を復元します。"
@@ -1687,16 +1733,18 @@ export function MockMailbox({
   testId?: string
 }) {
   useSyncExternalStore(subscribeMail, getMailVersion, getMailVersion)
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const key = email.trim().toLowerCase()
   const mails = authServer.sentEmails.filter((m) => m.to.toLowerCase() === key)
   return (
     <div className="flex min-w-0 flex-col gap-2 text-ui" data-testid={testId}>
       <p className="font-medium">
-        模擬の受信箱<span className="font-normal text-muted-foreground [word-break:break-all]">（{email || "メールアドレスの入力前"}）</span>
+        <T>模擬の受信箱</T><span className="font-normal text-muted-foreground [word-break:break-all]">{email ? locale === "en" ? ` (${email})` : `（${email}）` : t("（メールアドレスの入力前）")}</span>
       </p>
-      {mails.length === 0 ? (
+      <T>{mails.length === 0 ? (
         <p className="text-muted-foreground" data-testid={`${testId}-empty`}>
-          届いたメールはありません。
+          <T>届いたメールはありません。</T>
         </p>
       ) : (
         <ul className="flex flex-col">
@@ -1705,13 +1753,13 @@ export function MockMailbox({
               <span>{mailLabels[m.type]}</span>
               {m.type !== "account-exists" && (
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpen(m)}>
-                  リンクを開く
+                  <T>リンクを開く</T>
                 </Button>
               )}
             </li>
           ))}
         </ul>
-      )}
+      )}</T>
     </div>
   )
 }

@@ -1,0 +1,307 @@
+page	source line	argument AST type	argument source	static check
+button-page.tsx	56	MemberExpression	v.name	mock/product data; external data values audited
+button-page.tsx	56	MemberExpression	v.note	local literal-backed value or runtime value; source checked
+button-page.tsx	58	MemberExpression	v.label	local literal-backed value or runtime value; source checked
+button-page.tsx	61	MemberExpression	v.label	local literal-backed value or runtime value; source checked
+button-page.tsx	69	MemberExpression	s.note	local literal-backed value or runtime value; source checked
+button-page.tsx	90	Identifier	clicks	numeric value; locale branch or formatter checked
+button-page.tsx	108	MemberExpression	demo.count	numeric value; locale branch or formatter checked
+feedback/alert-page.tsx	31	Identifier	v	local literal-backed value or runtime value; source checked
+feedback/alert-page.tsx	33	Identifier	title	local literal-backed value or runtime value; source checked
+feedback/alert-page.tsx	34	Identifier	desc	local literal-backed value or runtime value; source checked
+feedback/avatar-page.tsx	27	Identifier	px	numeric value; locale branch or formatter checked
+feedback/avatar-page.tsx	73	Identifier	n	numeric value; locale branch or formatter checked
+feedback/avatar-page.tsx	162	Identifier	t	local literal-backed value or runtime value; source checked
+feedback/billing-page.tsx	64	Identifier	label	local literal-backed value or runtime value; source checked
+feedback/billing-page.tsx	65	Identifier	children	ReactNode; string input depends on caller
+feedback/billing-page.tsx	69	Identifier	label	local literal-backed value or runtime value; source checked
+feedback/billing-page.tsx	163	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+feedback/billing-page.tsx	170	MemberExpression	f.label	local literal-backed value or runtime value; source checked
+feedback/billing-page.tsx	226	MemberExpression	inv.company	local literal-backed value or runtime value; source checked
+feedback/billing-page.tsx	228	MemberExpression	inv.id	local literal-backed value or runtime value; source checked
+feedback/billing-page.tsx	232	MemberExpression	badge[inv.status].label	mock/product data; external data values audited
+feedback/skeleton-page.tsx	26	MemberExpression	c.contact[0]	mock/product data; external data values audited
+feedback/skeleton-page.tsx	29	MemberExpression	c.name	mock/product data; external data values audited
+feedback/skeleton-page.tsx	30	MemberExpression	c.contact	mock/product data; external data values audited
+feedback/skeleton-page.tsx	32	MemberExpression	c.status	mock/product data; external data values audited
+feedback/tooltip-page.tsx	15	Identifier	label	local literal-backed value or runtime value; source checked
+forms/checkbox-page.tsx	69	MemberExpression	ch.label	local literal-backed value or runtime value; source checked
+forms/checkbox-page.tsx	83	Identifier	t	local literal-backed value or runtime value; source checked
+forms/checkbox-page.tsx	98	TemplateLiteral	`${d}曜日`	template value; formatter/map checked
+forms/checkbox-page.tsx	108	Identifier	t	local literal-backed value or runtime value; source checked
+forms/customer-form-page.tsx	219	Identifier	announcement	local literal-backed value or runtime value; source checked
+forms/customer-form-page.tsx	245	MemberExpression	errors[n]	state/error variable; call site and source checked
+forms/customer-form-page.tsx	260	MemberExpression	errors.companyName	state/error variable; call site and source checked
+forms/customer-form-page.tsx	266	MemberExpression	errors.companyKana	state/error variable; call site and source checked
+forms/customer-form-page.tsx	271	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+forms/customer-form-page.tsx	282	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+forms/customer-form-page.tsx	287	MemberExpression	errors.industry	state/error variable; call site and source checked
+forms/customer-form-page.tsx	295	MemberExpression	errors.employees	state/error variable; call site and source checked
+forms/customer-form-page.tsx	306	MemberExpression	errors.contactName	mock/product data; external data values audited
+forms/customer-form-page.tsx	311	MemberExpression	errors.email	state/error variable; call site and source checked
+forms/customer-form-page.tsx	319	MemberExpression	errors.phone	state/error variable; call site and source checked
+forms/customer-form-page.tsx	329	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+forms/customer-form-page.tsx	336	MemberExpression	p.label	local literal-backed value or runtime value; source checked
+forms/customer-form-page.tsx	341	MemberExpression	errors.plan	mock/product data; external data values audited
+forms/customer-form-page.tsx	365	MemberExpression	o.label	local literal-backed value or runtime value; source checked
+forms/customer-form-page.tsx	370	MemberExpression	errors.delivery	state/error variable; call site and source checked
+forms/customer-form-page.tsx	379	MemberExpression	errors.note	state/error variable; call site and source checked
+forms/customer-form-page.tsx	382	MemberExpression	values.note.length	numeric value; locale branch or formatter checked
+forms/customer-form-page.tsx	382	Identifier	NOTE_MAX	numeric value; locale branch or formatter checked
+forms/customer-form-page.tsx	392	MemberExpression	errors.agree	state/error variable; call site and source checked
+forms/customer-form-page.tsx	421	Identifier	k	local literal-backed value or runtime value; source checked
+forms/customer-form-page.tsx	438	MemberExpression	billing.message	state/error variable; call site and source checked
+forms/customer-form-page.tsx	446	MemberExpression	overdue.message	state/error variable; call site and source checked
+forms/radio-group-page.tsx	36	Identifier	legend	local literal-backed value or runtime value; source checked
+forms/radio-group-page.tsx	41	MemberExpression	o.label	local literal-backed value or runtime value; source checked
+forms/radio-group-page.tsx	98	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+forms/radio-group-page.tsx	105	MemberExpression	s.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	43	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	50	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	56	OptionalMemberExpression	industries.find((i) => i.value === industry)?.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	63	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	70	MemberExpression	p.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	113	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	120	MemberExpression	p.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	130	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	137	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	176	MemberExpression	p.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	186	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+forms/select-page.tsx	193	MemberExpression	p.label	local literal-backed value or runtime value; source checked
+forms/switch-page.tsx	61	MemberExpression	ok.message	state/error variable; call site and source checked
+forms/switch-page.tsx	78	MemberExpression	ng.message	state/error variable; call site and source checked
+forms/textarea-page.tsx	33	TemplateLiteral	`${MAX} 文字以内で入力してください（現在 ${note.length} 文字）`	template value; formatter/map checked
+forms/textarea-page.tsx	37	MemberExpression	note.length	numeric value; locale branch or formatter checked
+forms/textarea-page.tsx	37	Identifier	MAX	numeric value; locale branch or formatter checked
+navigation/accordion-page.tsx	49	MemberExpression	f.q	local literal-backed value or runtime value; source checked
+navigation/accordion-page.tsx	50	MemberExpression	f.a	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	119	Identifier	navCurrent	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	153	Identifier	body	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	165	Identifier	label	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	165	Identifier	label	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	175	Identifier	title	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	176	Identifier	children	ReactNode; string input depends on caller
+navigation/app-page.tsx	196	MemberExpression	k.label	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	199	MemberExpression	k.value	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	200	MemberExpression	k.note	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	222	MemberExpression	c.name	mock/product data; external data values audited
+navigation/app-page.tsx	225	MemberExpression	c.renewal	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	225	MemberExpression	c.plan	mock/product data; external data values audited
+navigation/app-page.tsx	238	MemberExpression	a.date	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	239	MemberExpression	a.text	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	271	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	278	MemberExpression	o.label	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	290	Identifier	h	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	307	MemberExpression	c.name	mock/product data; external data values audited
+navigation/app-page.tsx	310	MemberExpression	c.industry	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	311	MemberExpression	c.plan	mock/product data; external data values audited
+navigation/app-page.tsx	312	MemberExpression	c.owner	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	313	MemberExpression	c.renewal	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	314	MemberExpression	c.unpaid	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	329	MemberExpression	customer.name	mock/product data; external data values audited
+navigation/app-page.tsx	337	MemberExpression	customer.industry	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	337	MemberExpression	customer.owner	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	340	MemberExpression	customer.name	mock/product data; external data values audited
+navigation/app-page.tsx	355	Identifier	k	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	356	Identifier	v	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	370	Identifier	k	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	371	Identifier	v	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	393	MemberExpression	c.name	mock/product data; external data values audited
+navigation/app-page.tsx	394	MemberExpression	c.amount	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	397	MemberExpression	c.status	mock/product data; external data values audited
+navigation/app-page.tsx	398	MemberExpression	c.id	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	398	MemberExpression	c.period	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	411	MemberExpression	a.date	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	412	MemberExpression	a.text	local literal-backed value or runtime value; source checked
+navigation/app-page.tsx	455	Identifier	title	local literal-backed value or runtime value; source checked
+navigation/app-sidebar.tsx	164	Identifier	productName	local literal-backed value or runtime value; source checked
+navigation/app-sidebar.tsx	184	MemberExpression	settingsItem.label	local literal-backed value or runtime value; source checked
+navigation/app-sidebar.tsx	187	MemberExpression	settingsItem.label	local literal-backed value or runtime value; source checked
+navigation/app-sidebar.tsx	198	MemberExpression	user.name	mock/product data; external data values audited
+navigation/app-sidebar.tsx	199	MemberExpression	user.email	local literal-backed value or runtime value; source checked
+navigation/breadcrumb-page.tsx	39	Identifier	children	ReactNode; string input depends on caller
+navigation/breadcrumb-page.tsx	80	Identifier	name	mock/product data; external data values audited
+navigation/card-page.tsx	110	MemberExpression	k.label	local literal-backed value or runtime value; source checked
+navigation/card-page.tsx	113	MemberExpression	k.value	local literal-backed value or runtime value; source checked
+navigation/card-page.tsx	114	MemberExpression	k.note	local literal-backed value or runtime value; source checked
+navigation/card-page.tsx	173	Identifier	name	mock/product data; external data values audited
+navigation/card-page.tsx	176	Identifier	note	local literal-backed value or runtime value; source checked
+navigation/card-page.tsx	228	Identifier	c	local literal-backed value or runtime value; source checked
+navigation/card-page.tsx	260	Identifier	c	local literal-backed value or runtime value; source checked
+navigation/separator-page.tsx	135	Identifier	k	local literal-backed value or runtime value; source checked
+navigation/separator-page.tsx	136	Identifier	v	local literal-backed value or runtime value; source checked
+navigation/separator-page.tsx	147	Identifier	k	local literal-backed value or runtime value; source checked
+navigation/separator-page.tsx	148	Identifier	v	local literal-backed value or runtime value; source checked
+navigation/separator-page.tsx	165	Identifier	title	local literal-backed value or runtime value; source checked
+navigation/separator-page.tsx	169	Identifier	k	local literal-backed value or runtime value; source checked
+navigation/separator-page.tsx	170	Identifier	v	local literal-backed value or runtime value; source checked
+navigation/sidebar-page.tsx	46	Identifier	children	ReactNode; string input depends on caller
+navigation/sidebar-page.tsx	61	Identifier	title	local literal-backed value or runtime value; source checked
+navigation/sidebar-page.tsx	177	Identifier	children	ReactNode; string input depends on caller
+navigation/sidebar-page.tsx	188	Identifier	icon	local literal-backed value or runtime value; source checked
+navigation/sidebar-page.tsx	189	Identifier	label	local literal-backed value or runtime value; source checked
+navigation/tabs-page.tsx	107	Identifier	result	state/error variable; call site and source checked
+navigation/tabs-page.tsx	145	MemberExpression	c.name	mock/product data; external data values audited
+navigation/tabs-page.tsx	145	MemberExpression	c.status	mock/product data; external data values audited
+navigation/tabs-page.tsx	154	MemberExpression	a.date	local literal-backed value or runtime value; source checked
+navigation/tabs-page.tsx	154	MemberExpression	a.text	local literal-backed value or runtime value; source checked
+navigation/tabs-page.tsx	197	Identifier	t	local literal-backed value or runtime value; source checked
+navigation/tabs-page.tsx	203	Identifier	t	local literal-backed value or runtime value; source checked
+overlays/alert-dialog-page.tsx	77	Identifier	status	mock/product data; external data values audited
+overlays/alert-dialog-page.tsx	80	Identifier	refTag	local literal-backed value or runtime value; source checked
+overlays/alert-dialog-page.tsx	322	Identifier	trigger	local literal-backed value or runtime value; source checked
+overlays/alert-dialog-page.tsx	326	Identifier	title	local literal-backed value or runtime value; source checked
+overlays/alert-dialog-page.tsx	327	Identifier	description	local literal-backed value or runtime value; source checked
+overlays/alert-dialog-page.tsx	330	Identifier	cancel	local literal-backed value or runtime value; source checked
+overlays/alert-dialog-page.tsx	332	Identifier	action	local literal-backed value or runtime value; source checked
+overlays/dialog-page.tsx	112	Identifier	c	local literal-backed value or runtime value; source checked
+overlays/dialog-page.tsx	227	MemberExpression	current.name	mock/product data; external data values audited
+overlays/dialog-page.tsx	377	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+overlays/dialog-page.tsx	384	MemberExpression	d.label	local literal-backed value or runtime value; source checked
+overlays/dialog-page.tsx	417	MemberExpression	s.name	mock/product data; external data values audited
+overlays/dialog-page.tsx	420	MemberExpression	s.title	local literal-backed value or runtime value; source checked
+overlays/dialog-page.tsx	424	MemberExpression	s.title	local literal-backed value or runtime value; source checked
+overlays/dialog-page.tsx	481	Identifier	n	numeric value; locale branch or formatter checked
+overlays/drawer-page.tsx	67	MemberExpression	a.label	local literal-backed value or runtime value; source checked
+overlays/drawer-page.tsx	76	Identifier	status	mock/product data; external data values audited
+overlays/drawer-page.tsx	99	MemberExpression	c.name	mock/product data; external data values audited
+overlays/drawer-page.tsx	100	MemberExpression	c.contact	mock/product data; external data values audited
+overlays/drawer-page.tsx	195	Identifier	status	mock/product data; external data values audited
+overlays/drawer-page.tsx	216	Identifier	result	state/error variable; call site and source checked
+overlays/dropdown-menu-page.tsx	84	MemberExpression	customers[0].name	mock/product data; external data values audited
+overlays/dropdown-menu-page.tsx	85	MemberExpression	customers[0].name	mock/product data; external data values audited
+overlays/dropdown-menu-page.tsx	88	Identifier	last	local literal-backed value or runtime value; source checked
+overlays/dropdown-menu-page.tsx	124	Identifier	c	local literal-backed value or runtime value; source checked
+overlays/dropdown-menu-page.tsx	211	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+overlays/dropdown-menu-page.tsx	220	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+overlays/dropdown-menu-page.tsx	227	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+overlays/popover-page.tsx	68	Identifier	label	local literal-backed value or runtime value; source checked
+overlays/popover-page.tsx	76	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+overlays/popover-page.tsx	83	MemberExpression	o.label	local literal-backed value or runtime value; source checked
+overlays/popover-page.tsx	110	MemberExpression	c.name	mock/product data; external data values audited
+overlays/popover-page.tsx	111	MemberExpression	statusLabel[c.status]	mock/product data; external data values audited
+overlays/popover-page.tsx	125	MemberExpression	customer.contact	mock/product data; external data values audited
+overlays/popover-page.tsx	129	MemberExpression	customer.contact	mock/product data; external data values audited
+overlays/popover-page.tsx	130	MemberExpression	customer.name	mock/product data; external data values audited
+overlays/popover-page.tsx	137	MemberExpression	customer.email	local literal-backed value or runtime value; source checked
+overlays/popover-page.tsx	142	MemberExpression	customer.phone	local literal-backed value or runtime value; source checked
+overlays/popover-page.tsx	228	Identifier	l	local literal-backed value or runtime value; source checked
+overlays/popover-page.tsx	261	Identifier	label	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	52	Identifier	label	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	53	Identifier	children	ReactNode; string input depends on caller
+overlays/sheet-page.tsx	128	MemberExpression	c.name	mock/product data; external data values audited
+overlays/sheet-page.tsx	131	MemberExpression	c.contact	mock/product data; external data values audited
+overlays/sheet-page.tsx	132	MemberExpression	statusLabel[c.status]	mock/product data; external data values audited
+overlays/sheet-page.tsx	134	MemberExpression	c.name	mock/product data; external data values audited
+overlays/sheet-page.tsx	141	Identifier	status	mock/product data; external data values audited
+overlays/sheet-page.tsx	160	MemberExpression	selected.name	mock/product data; external data values audited
+overlays/sheet-page.tsx	167	MemberExpression	selected.name	mock/product data; external data values audited
+overlays/sheet-page.tsx	168	Identifier	a	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	169	MemberExpression	selected.name	mock/product data; external data values audited
+overlays/sheet-page.tsx	176	MemberExpression	selected.contact	mock/product data; external data values audited
+overlays/sheet-page.tsx	178	MemberExpression	statusLabel[selected.status]	mock/product data; external data values audited
+overlays/sheet-page.tsx	179	MemberExpression	selected.email	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	180	MemberExpression	selected.phone	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	181	MemberExpression	selected.address	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	182	MemberExpression	selected.plan	mock/product data; external data values audited
+overlays/sheet-page.tsx	183	MemberExpression	selected.updated	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	184	MemberExpression	selected.note	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	195	MemberExpression	draft.name	mock/product data; external data values audited
+overlays/sheet-page.tsx	201	MemberExpression	selected.name	mock/product data; external data values audited
+overlays/sheet-page.tsx	218	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	225	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	263	LogicalExpression	"selected?.name ?? """""	mock/product data; external data values audited
+overlays/sheet-page.tsx	312	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	319	MemberExpression	o.label	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	327	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	334	MemberExpression	o.label	local literal-backed value or runtime value; source checked
+overlays/sheet-page.tsx	400	MemberExpression	s.name	mock/product data; external data values audited
+overlays/sheet-page.tsx	411	MemberExpression	initialCustomers[2].note	local literal-backed value or runtime value; source checked
+patterns-integration/pi-account.tsx	101	Identifier	title	local literal-backed value or runtime value; source checked
+patterns-integration/pi-account.tsx	101	Identifier	description	local literal-backed value or runtime value; source checked
+patterns-integration/pi-account.tsx	107	Identifier	emailError	state/error variable; call site and source checked
+patterns-integration/pi-account.tsx	112	Identifier	passwordError	state/error variable; call site and source checked
+patterns-integration/pi-account.tsx	185	MemberExpression	user.email	local literal-backed value or runtime value; source checked
+patterns-integration/pi-account.tsx	188	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-account.tsx	203	OptionalMemberExpression	current?.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-account.tsx	227	Identifier	displayName	local literal-backed value or runtime value; source checked
+patterns-integration/pi-account.tsx	234	Identifier	error	state/error variable; call site and source checked
+patterns-integration/pi-analysis.tsx	76	MemberExpression	item.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-analysis.tsx	79	Identifier	label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-analysis.tsx	87	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-analysis.tsx	192	MemberExpression	metricLabel[m]	local literal-backed value or runtime value; source checked
+patterns-integration/pi-analysis.tsx	202	MemberExpression	metricLabel[m]	local literal-backed value or runtime value; source checked
+patterns-integration/pi-analysis.tsx	227	MemberExpression	r.region	mock/product data; external data values audited
+patterns-integration/pi-analysis.tsx	231	CallExpression	yen(r.revenue)	mock/product data; external data values audited
+patterns-integration/pi-analysis.tsx	268	MemberExpression	metricLabel[metric]	local literal-backed value or runtime value; source checked
+patterns-integration/pi-analysis.tsx	271	MemberExpression	metricLabel[metric]	local literal-backed value or runtime value; source checked
+patterns-integration/pi-analysis.tsx	273	MemberExpression	"statusLabel[metric === ""paused"" ? ""paused"" : ""active""]"	mock/product data; external data values audited
+patterns-integration/pi-analysis.tsx	293	MemberExpression	c.name	mock/product data; external data values audited
+patterns-integration/pi-analysis.tsx	296	MemberExpression	c.region	mock/product data; external data values audited
+patterns-integration/pi-analysis.tsx	297	CallExpression	planLabel(c.plan)	mock/product data; external data values audited
+patterns-integration/pi-analysis.tsx	298	CallExpression	yen(c.mrr)	mock/product data; external data values audited
+patterns-integration/pi-analysis.tsx	306	Identifier	total	local literal-backed value or runtime value; source checked
+patterns-integration/pi-app.tsx	311	MemberExpression	user.name	mock/product data; external data values audited
+patterns-integration/pi-app.tsx	490	MemberExpression	w.name	mock/product data; external data values audited
+patterns-integration/pi-app.tsx	520	MemberExpression	w.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-app.tsx	536	Identifier	notice	state/error variable; call site and source checked
+patterns-integration/pi-app.tsx	539	Identifier	body	local literal-backed value or runtime value; source checked
+patterns-integration/pi-context.tsx	113	Identifier	label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-context.tsx	117	Identifier	children	ReactNode; string input depends on caller
+patterns-integration/pi-customer.tsx	135	MemberExpression	customer.name	mock/product data; external data values audited
+patterns-integration/pi-customer.tsx	135	MemberExpression	statusLabel[next]	mock/product data; external data values audited
+patterns-integration/pi-customer.tsx	136	MemberExpression	customer.name	mock/product data; external data values audited
+patterns-integration/pi-customer.tsx	136	MemberExpression	statusLabel[customer.status]	mock/product data; external data values audited
+patterns-integration/pi-customer.tsx	151	MemberExpression	c.region	mock/product data; external data values audited
+patterns-integration/pi-customer.tsx	151	CallExpression	planLabel(c.plan)	mock/product data; external data values audited
+patterns-integration/pi-customer.tsx	188	Identifier	r	state/error variable; call site and source checked
+patterns-integration/pi-customer.tsx	262	Identifier	t	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customer.tsx	411	Identifier	error	state/error variable; call site and source checked
+patterns-integration/pi-customer.tsx	507	MemberExpression	c.name	mock/product data; external data values audited
+patterns-integration/pi-customer.tsx	510	MemberExpression	c.name	mock/product data; external data values audited
+patterns-integration/pi-customer.tsx	629	MemberExpression	saved.name	mock/product data; external data values audited
+patterns-integration/pi-customer.tsx	713	Identifier	e	state/error variable; call site and source checked
+patterns-integration/pi-customer.tsx	780	MemberExpression	p.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customer.tsx	795	MemberExpression	p.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customer.tsx	815	CallExpression	"form.formError.replace(/^保存されたかを確かめられていません。/, """")"	state/error variable; call site and source checked
+patterns-integration/pi-customer.tsx	833	MemberExpression	blocker.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customer.tsx	841	MemberExpression	edit.reason	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customers.tsx	99	MemberExpression	o.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customers.tsx	102	Identifier	label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customers.tsx	108	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customers.tsx	310	MemberExpression	row.original.name	mock/product data; external data values audited
+patterns-integration/pi-customers.tsx	318	MemberExpression	row.original.name	mock/product data; external data values audited
+patterns-integration/pi-customers.tsx	320	MemberExpression	r.region	mock/product data; external data values audited
+patterns-integration/pi-customers.tsx	321	CallExpression	planLabel(r.plan)	mock/product data; external data values audited
+patterns-integration/pi-customers.tsx	322	MemberExpression	statusLabel[r.status]	mock/product data; external data values audited
+patterns-integration/pi-customers.tsx	326	CallExpression	yen(getValue())	mock/product data; external data values audited
+patterns-integration/pi-customers.tsx	381	Identifier	r	state/error variable; call site and source checked
+patterns-integration/pi-customers.tsx	384	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customers.tsx	394	MemberExpression	i.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customers.tsx	416	Identifier	r	state/error variable; call site and source checked
+patterns-integration/pi-customers.tsx	441	Identifier	lookupNotice	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customers.tsx	487	Identifier	allSelectedExport	local literal-backed value or runtime value; source checked
+patterns-integration/pi-customers.tsx	573	MemberExpression	openRow.region	mock/product data; external data values audited
+patterns-integration/pi-customers.tsx	573	CallExpression	planLabel(openRow.plan)	mock/product data; external data values audited
+patterns-integration/pi-customers.tsx	580	MemberExpression	statusLabel[openRow.status]	mock/product data; external data values audited
+patterns-integration/pi-customers.tsx	650	MemberExpression	column.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-import.tsx	131	Identifier	error	state/error variable; call site and source checked
+patterns-integration/pi-notify.tsx	128	MemberExpression	item.title	local literal-backed value or runtime value; source checked
+patterns-integration/pi-notify.tsx	130	CallExpression	workspaceName(ws)	local literal-backed value or runtime value; source checked
+patterns-integration/pi-notify.tsx	141	Identifier	notice	state/error variable; call site and source checked
+patterns-integration/pi-notify.tsx	190	MemberExpression	status.message	mock/product data; external data values audited
+patterns-integration/pi-notify.tsx	203	MemberExpression	r.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-notify.tsx	204	MemberExpression	r.description	local literal-backed value or runtime value; source checked
+patterns-integration/pi-notify.tsx	208	MemberExpression	r.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-parts.tsx	18	MemberExpression	it.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-parts.tsx	24	Identifier	current	local literal-backed value or runtime value; source checked
+patterns-integration/pi-parts.tsx	38	MemberExpression	it.label	local literal-backed value or runtime value; source checked
+patterns-integration/pi-parts.tsx	40	MemberExpression	it.value	local literal-backed value or runtime value; source checked
+patterns-integration/pi-verify.tsx	15	Identifier	legend	local literal-backed value or runtime value; source checked
+patterns-integration/pi-verify.tsx	16	Identifier	children	ReactNode; string input depends on caller
+patterns-integration/pi-verify.tsx	25	Identifier	name	mock/product data; external data values audited
+patterns-integration/pi-verify.tsx	26	Identifier	children	ReactNode; string input depends on caller
+patterns-integration/pi-verify.tsx	35	Identifier	children	ReactNode; string input depends on caller
+patterns-integration/pi-verify.tsx	52	Identifier	legend	local literal-backed value or runtime value; source checked
+patterns-integration/pi-verify.tsx	55	Identifier	l	local literal-backed value or runtime value; source checked
+patterns-integration/pi-verify.tsx	89	MemberExpression	user.name	mock/product data; external data values audited

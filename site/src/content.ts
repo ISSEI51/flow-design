@@ -1,15 +1,19 @@
 import rawPages from "../content/pages.json"
 
 export type Locale = "ja" | "en"
-export type PageId = "home" | "philosophy" | "docs" | "gallery"
+export type PageId = "home" | "philosophy" | "docs" | "gallery" | `gallery-${string}` | `docs-${string}`
 export type Link = { label: string; target?: PageId; external?: string }
 export type Translation = {
   title: string; description: string; eyebrow: string; heading: string; body: string; links: Link[]
 }
 export type SitePage = {
   id: PageId; path: string; source: string; published: boolean; ja: Translation; en: Translation
+  gallery?: { previewId: string; imageEn?: string; category: GalleryCategory; patternSources: string[]; note: Record<Locale, string> }
+  docs?: { layer: "component" | "pattern" | "page"; slug: string; previewId: string }
 }
+export type GalleryCategory = "flow-business" | "dashboard" | "data-management" | "analytics" | "workflows" | "settings" | "authentication" | "administration"
 export const pages = rawPages as SitePage[]
+export const galleryPages = pages.filter((page) => page.gallery)
 export const base = "/flow-design/"
 export const siteOrigin = "https://issei51.github.io"
 export function pageUrl(locale: Locale, id: PageId): string {

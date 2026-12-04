@@ -16,6 +16,7 @@ import {
 import { decideAccess, restrictionText, useAccess } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
 import { stableKey } from "@/patterns/form-state"
+import { pageText } from "@/pages/workflows/locale"
 
 import {
   createOperationId,
@@ -45,14 +46,14 @@ import { ReferencePreview, useAccessSignal, useReferenceSignal, type ReferencePa
 // - 開始した後は、表示するジョブを route の条件 jobId にする（replaceParams。同じ画面のまま、通知からも同じ結果を開ける）
 // - ジョブは模擬の時計で進むため、このプレビューは followRealTime で、実時間に合わせて時計を進める
 
-export function ImportPreview() {
+export function ImportPreview({ locale = "ja" }: { locale?: "ja" | "en" }) {
   return (
     <ReferencePreview
       base="pages-import"
       initial={destination("workflow.import")}
       followRealTime
       routes={{
-        "workflow.import": (context) => context.scope && <ImportScreen {...context} scope={context.scope} />,
+        "workflow.import": (context) => context.scope && <ImportScreen {...context} scope={context.scope} locale={locale} />,
       }}
     />
   )
@@ -62,6 +63,17 @@ const permissionLabel = (p: string) => permissionById.get(p as PermissionId)?.la
 const REQUIRED: PermissionId[] = ["imports.run", "customers.create"]
 const MAX_BYTES = 1024 * 1024
 const MAX_ROWS = 1000
+
+// Keep row values that trigger duplicate and validation scenarios; localize only sample prose and recognized headers.
+const englishSampleImportCsv = sampleImportCsv
+  .replace(/^.+/, "name,region,contact,email,phone,owner,note,note")
+  .replaceAll("展示会で名刺を交換", "Met at a trade show")
+  .replaceAll("紹介", "Referral")
+  .replaceAll("資料を送付済み", "Materials sent")
+  .replaceAll("既存の顧客と同じ会社名", "Matches an existing customer")
+  .replaceAll("メールアドレスの形式が正しくない", "Invalid email address")
+  .replaceAll("会社名がない", "Missing company name")
+  .replaceAll("2 行目と同じ会社名", "Matches the company name in row 2")
 
 /** 行の検証の問題の直し方（製品の規則。サーバーの code から決める） */
 const fixes: Record<string, string> = {
@@ -75,7 +87,7 @@ const fixes: Record<string, string> = {
 }
 
 /** parseCsv の結果に、元のファイルの行番号を付ける（parseCsv と同じく、空の行を飛ばす） */
-function readCsv(text: string): ImportSource {
+function readCsv(text: string, locale: "ja" | "en" = "ja"): ImportSource {
   const clean = text.replace(/^﻿/, "")
   const lines = clean
     .split(/\r?\n/)
@@ -84,27 +96,27 @@ function readCsv(text: string): ImportSource {
   // parseCsv は、引用符の中の改行を扱わない。引用符が閉じていない行があるファイルは、行が分かれて別の値になるため受け付けない
   // （" の数が奇数の行。引用符の中の "" は 2 つで数える）
   const open = lines.find((x) => (x.line.match(/"/g)?.length ?? 0) % 2 === 1)
-  if (open) throw new ImportFileError(`${open.number} 行目の引用符（"）が閉じていません。引用符の中に改行を含むファイルは取り込めません`)
+  if (open) throw new ImportFileError(pageText(locale, `${open.number} 行目の引用符（"）が閉じていません。引用符の中に改行を含むファイルは取り込めません`))
   const { headers, rows } = parseCsv(clean)
-  if (rows.length > MAX_ROWS) throw new ImportFileError(`1 回に取り込める行は ${MAX_ROWS.toLocaleString("ja-JP")} 行までです。ファイルを分けてください`)
+  if (rows.length > MAX_ROWS) throw new ImportFileError(pageText(locale, `1 回に取り込める行は ${MAX_ROWS.toLocaleString(locale === "en" ? "en-US" : "ja-JP")} 行までです。ファイルを分けてください`))
   return { headers, rows: rows.map((cells, i) => ({ row: lines[i + 1].number, cells })) }
 }
 
-function toJob(detail: ImportJobDetail): ImportJob {
+function toJob(detail: ImportJobDetail, locale: "ja" | "en" = "ja"): ImportJob {
   const { job, result, rows, retryableRows, mode } = detail
   const counts = result ? Object.fromEntries(Object.entries(result).filter(([k]) => k !== "total")) : null
   return {
     id: job.id,
-    name: job.title,
+    name: pageText(locale, job.title),
     state: job.state,
     progress: job.total > 0 ? { done: job.done, total: job.total } : null,
     total: job.total,
     done: job.done,
     counts,
-    rows: rows ? rows.map((r) => ({ row: r.row, outcome: r.outcome, reason: r.reason, retryable: r.retryable })) : null,
+    rows: rows ? rows.map((r) => ({ row: r.row, outcome: r.outcome, reason: r.reason ? pageText(locale, r.reason) : r.reason, retryable: r.retryable })) : null,
     retryableRows,
     mode: mode ?? undefined,
-    description: job.startedByName ? `${job.startedByName}が開始` : undefined,
+    description: job.startedByName ? (locale === "en" ? `Started by ${job.startedByName}` : `${job.startedByName}が開始`) : undefined,
   }
 }
 
@@ -112,7 +124,7 @@ function toJob(detail: ImportJobDetail): ImportJob {
 type Pending = { kind: "imports.start" | "imports.retry"; key: string; operationId: string }
 
 /** Reference Application（08）からも、この画面をそのまま接続できる（route の描画に渡す） */
-export function ImportScreen({ params, backend, router, scope }: ReferencePageContext<"workflow.import"> & { scope: RequestScope }) {
+export function ImportScreen({ params, backend, router, scope, locale = "ja" }: ReferencePageContext<"workflow.import"> & { scope: RequestScope; locale?: "ja" | "en" }) {
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)
   const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
@@ -126,12 +138,12 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
       : access.status === "error"
         ? { status: "error", onRetry: access.reload }
         : !decision?.allowed
-          ? { status: "forbidden", description: decision ? `${restrictionText(decision.reason, { permission: permissionLabel })}。必要な場合は、組織の管理者に依頼してください。` : undefined }
+          ? { status: "forbidden", description: decision ? locale === "en" ? `${pageText(locale, restrictionText(decision.reason, { permission: permissionLabel }))} Contact your organization administrator if you need access.` : `${restrictionText(decision.reason, { permission: permissionLabel })}。必要な場合は、組織の管理者に依頼してください。` : undefined }
           : {
               status: "granted",
-              restriction: access.status === "ready" ? null : access.status === "stale" ? "権限を確認できませんでした。確かめ直すと取り込めます" : "権限を確認しています。確認が終わると取り込めます",
+              restriction: access.status === "ready" ? null : pageText(locale, access.status === "stale" ? "権限を確認できませんでした。確かめ直すと取り込めます" : "権限を確認しています。確認が終わると取り込めます"),
               onRetry: access.status === "stale" ? access.reload : undefined,
-              overwriteRestriction: canEdit ? null : "顧客を編集する権限がないため、登録済みの顧客は更新できません",
+              overwriteRestriction: canEdit ? null : pageText(locale, "顧客を編集する権限がないため、登録済みの顧客は更新できません"),
               verified: access.status === "ready",
             }
 
@@ -154,7 +166,7 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
       : jobData.status === "error" && !shown
         ? { status: "error", onRetry: jobData.reload }
         : shown
-          ? { status: "ready", job: toJob(shown) }
+          ? { status: "ready", job: toJob(shown, locale) }
           : jobData.status === "ready" && jobData.data === null
             ? { status: "not-found" }
             : { status: "loading" }
@@ -168,12 +180,12 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
   /** 送信の直前に、最新の認可で確かめる。許可されない場合は、要求を送らない */
   const denied = (permissions: PermissionId[]) => {
     const d = decideAccess(access.latest(), { permissions, feature: "import" })
-    return d.allowed ? null : `${restrictionText(d.reason, { permission: permissionLabel })}。`
+    return d.allowed ? null : pageText(locale, `${restrictionText(d.reason, { permission: permissionLabel })}。`)
   }
 
   const validate = async (rows: ImportRowValues[], signal: AbortSignal): Promise<ImportRowCheck[]> => {
     const result = await backend.api.imports.validate(scope, { rows: rows.map((r) => ({ row: r.row, values: r.values as Partial<Record<ImportFieldId, string>> })) }, { signal })
-    return result.rows.map((r) => ({ row: r.row, state: r.state, issues: r.issues.map((i) => ({ field: i.field, level: i.level, message: i.message, fix: fixes[i.code] })) }))
+    return result.rows.map((r) => ({ row: r.row, state: r.state, issues: r.issues.map((i) => ({ field: i.field, level: i.level, message: pageText(locale, i.message), fix: fixes[i.code] ? pageText(locale, fixes[i.code]) : undefined })) }))
   }
 
   const onStart = async (input: ImportStartInput): Promise<ImportStartResult> => {
@@ -184,7 +196,7 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
     const result = await backend.api.imports.start(scope, request, { operationId })
     // ここに来るのは、結果が確定した場合だけ（例外は、結果が不明として Page が扱う。operationId は保持したまま）
     pending.current = null
-    return result.outcome === "succeeded" ? { status: "started", jobId: result.value.id } : { status: "rejected", message: result.message }
+    return result.outcome === "succeeded" ? { status: "started", jobId: result.value.id } : { status: "rejected", message: pageText(locale, result.message) }
   }
 
   const onRetryFailed = async (sourceJobId: string): Promise<ImportStartResult> => {
@@ -193,7 +205,7 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
     const operationId = operationFor("imports.retry", sourceJobId)
     const result = await backend.api.imports.retryFailed(scope, { jobId: sourceJobId }, { operationId })
     pending.current = null
-    return result.outcome === "succeeded" ? { status: "started", jobId: result.value.id } : { status: "rejected", message: result.message }
+    return result.outcome === "succeeded" ? { status: "started", jobId: result.value.id } : { status: "rejected", message: pageText(locale, result.message) }
   }
 
   const onCheckStart = async (): Promise<ImportStartCheck> => {
@@ -205,7 +217,7 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
     if (status.state === "not-found") return { state: "not-started" }
     pending.current = null
     const result = status.result && "outcome" in status.result ? status.result : null
-    if (status.state === "rejected") return { state: "rejected", message: result?.outcome === "rejected" ? result.message : "" }
+    if (status.state === "rejected") return { state: "rejected", message: result?.outcome === "rejected" ? pageText(locale, result.message) : "" }
     // 処理されていた。現在の権限で、そのときの応答を返せない場合は、ジョブの ID を確かめられない
     return { state: "started", jobId: result?.outcome === "succeeded" ? (result.value as { id: string }).id : null }
   }
@@ -215,7 +227,7 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
     const reason = denied(["imports.run"])
     if (reason) return { status: "rejected", message: reason } as const
     const result = await backend.api.jobs.cancel(scope, { jobId: id }, { operationId: createOperationId() })
-    return result.outcome === "succeeded" ? ({ status: "requested" } as const) : ({ status: "rejected", message: result.message } as const)
+    return result.outcome === "succeeded" ? ({ status: "requested" } as const) : ({ status: "rejected", message: pageText(locale, result.message) } as const)
   }
 
   const onCheckStatus = async (id: string) => {
@@ -241,22 +253,23 @@ export function ImportScreen({ params, backend, router, scope }: ReferencePageCo
 
   return (
     <ImportPage
+      locale={locale}
       copy={{
-        title: "顧客の取り込み",
-        recordName: "顧客",
-        dropTitle: "CSV ファイルをドロップ",
-        duplicateLegend: "登録済みの顧客と会社名が同じ行",
-        fileNote: "Excel で直接開くと、電話番号の先頭の 0 が消えることがあります。",
+        title: pageText(locale, "顧客の取り込み"),
+        recordName: pageText(locale, "顧客"),
+        dropTitle: pageText(locale, "CSV ファイルをドロップ"),
+        duplicateLegend: pageText(locale, "登録済みの顧客と会社名が同じ行"),
+        fileNote: pageText(locale, "Excel で直接開くと、電話番号の先頭の 0 が消えることがあります。"),
       }}
       access={pageAccess}
       jobId={jobId}
       job={job}
-      fields={importFields}
+      fields={importFields.map((field) => ({ ...field, label: pageText(locale, field.label) }))}
       accept=".csv,text/csv"
       maxBytes={MAX_BYTES}
-      fileDescription={`CSV（UTF-8、BOM 付きも可）、1 MB まで、${MAX_ROWS.toLocaleString("ja-JP")} 行まで。1 行目に見出しを置きます`}
-      sample={{ label: "見本のファイル（模擬のデータ）を使う", create: () => new File([sampleImportCsv], sampleImportFileName, { type: "text/csv", lastModified: backend.clock.now() }) }}
-      readFile={async (file) => readCsv(await file.text())}
+      fileDescription={pageText(locale, `CSV（UTF-8、BOM 付きも可）、1 MB まで、${MAX_ROWS.toLocaleString(locale === "en" ? "en-US" : "ja-JP")} 行まで。1 行目に見出しを置きます`)}
+      sample={{ label: pageText(locale, "見本のファイル（模擬のデータ）を使う"), create: () => new File([locale === "en" ? englishSampleImportCsv : sampleImportCsv], sampleImportFileName, { type: "text/csv", lastModified: backend.clock.now() }) }}
+      readFile={async (file) => readCsv(await file.text(), locale)}
       validate={validate}
       onStart={onStart}
       onRetryFailed={onRetryFailed}

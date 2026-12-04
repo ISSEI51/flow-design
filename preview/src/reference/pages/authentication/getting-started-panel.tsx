@@ -43,6 +43,12 @@ const taskTargets: Record<OnboardingTaskId, { to: ReferenceDestination; label: s
   "first-contract": { to: destination("data.list"), label: "顧客の一覧へ", description: "顧客の詳細から契約を登録すると、MRR などの指標に反映されます。" },
   "invite-members": { to: destination("admin.members"), label: "メンバーの画面へ", description: "一緒に使うメンバーを招待します。" },
 }
+const englishTasks: Record<OnboardingTaskId, { title: string; label: string; description: string }> = {
+  "first-customer": { title: "Add your first customer", label: "Add a customer", description: "Add a company to view it in the customer list and details." },
+  "import-customers": { title: "Import customers", label: "Open import", description: "Import existing customers from a CSV file." },
+  "first-contract": { title: "Add your first contract", label: "View customers", description: "Add a contract from a customer detail page to update your metrics." },
+  "invite-members": { title: "Invite team members", label: "View members", description: "Invite colleagues to work with you." },
+}
 
 type Loaded = { state: ChecklistState }
 
@@ -147,19 +153,25 @@ export function GettingStartedPanel({
   gettingStarted,
   router,
   checklistRef,
+  locale = "ja",
   className = "mx-auto flex w-full max-w-[640px] flex-col gap-3 px-4 pt-6 md:px-6",
 }: {
   gettingStarted: GettingStarted
   router: ReferenceRouter
   checklistRef?: Ref<HTMLElement>
+  locale?: "ja" | "en"
   /** 外側の配置（幅と余白）。置く画面の Page Layout に合わせる（Reference Application は、ホームの Page Layout の左端にそろえる） */
   className?: string
 }) {
   const { checklist, failed, retry, setVisibility, message, unknown, checkVisibility, scopeKey, visibilityLocked, lockReason } = gettingStarted
+  const displayedChecklist = checklist && locale === "en" ? {
+    ...checklist,
+    items: checklist.items.map((item) => ({ ...item, title: englishTasks[item.id].title, description: englishTasks[item.id].description })),
+  } : checklist
   if (failed) {
     return (
       <div className={className}>
-        <DataRegionError title="利用開始の準備を読み込めませんでした" description="通信の状態を確かめて、もう一度読み込んでください。" onRetry={retry} data-testid="getting-started-error" />
+        <DataRegionError title={locale === "en" ? "Could not load getting started" : "利用開始の準備を読み込めませんでした"} description={locale === "en" ? "Check your connection and try again." : "通信の状態を確かめて、もう一度読み込んでください。"} onRetry={retry} data-testid="getting-started-error" />
       </div>
     )
   }
@@ -169,13 +181,14 @@ export function GettingStartedPanel({
     <div className={className} data-testid="getting-started">
       {visible && (
         <GettingStartedChecklist
-          checklist={checklist}
+          checklist={displayedChecklist!}
+          locale={locale}
           scopeKey={scopeKey}
           onVisibilityChange={setVisibility}
           disabled={visibilityLocked}
           disabledReason={lockReason}
           onOpenTask={(id) => router.navigate(taskTargets[id].to)}
-          actionLabel={(item) => taskTargets[item.id].label}
+          actionLabel={(item) => locale === "en" ? englishTasks[item.id].label : taskTargets[item.id].label}
           ref={checklistRef}
           tabIndex={-1}
           className="outline-none"
@@ -188,7 +201,7 @@ export function GettingStartedPanel({
           {unknown && (
             <AlertAction>
               <Button variant="outline" size="sm" onClick={checkVisibility} data-testid="getting-started-check">
-                確認する
+                {locale === "en" ? "Check" : "確認する"}
               </Button>
             </AlertAction>
           )}
@@ -199,7 +212,7 @@ export function GettingStartedPanel({
 }
 
 /** 非表示にした Checklist の再表示の入口（画面の上部。非表示にしても場所が変わらない） */
-export function GettingStartedReopen({ gettingStarted, buttonRef }: { gettingStarted: GettingStarted; buttonRef?: Ref<HTMLButtonElement> }) {
+export function GettingStartedReopen({ gettingStarted, buttonRef, locale = "ja" }: { gettingStarted: GettingStarted; buttonRef?: Ref<HTMLButtonElement>; locale?: "ja" | "en" }) {
   const { checklist, setVisibility, visibilityLocked, message } = gettingStarted
   if (!checklist || checklist.presentation !== "hidden") return null
   return (
@@ -214,7 +227,7 @@ export function GettingStartedReopen({ gettingStarted, buttonRef }: { gettingSta
       onClick={() => setVisibility("expanded")}
       data-testid="getting-started-reopen"
     >
-      利用開始の準備
+      {locale === "en" ? "Getting started" : "利用開始の準備"}
       <span className="text-muted-foreground tabular-nums">
         {checklist.doneCount}/{checklist.total}
       </span>

@@ -17,6 +17,7 @@ import { BusinessDashboard } from "./business-dashboard"
 import { OperationsDashboard } from "./operations-dashboard"
 import { RetentionAccountsPage, RetentionDashboard, isRestoring } from "./retention-dashboard"
 import { WorkScreen } from "./work-screen"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Data Analysis の 5 種類を組み合わせた検証用の画面。正式な Pages の実装ではない。
 // App Structure の検証画面と同じ Sidebar と App Shell を使い、レポートの下に 3 つのダッシュボードを置く。
@@ -52,6 +53,7 @@ function navFor(groups: NavGroup[]): NavGroup[] {
 const currentNavId = (page: string) => (page === "retention-accounts" || page === "account" ? "retention" : page)
 
 export function AnalysisApp() {
+  const __previewLocale = usePreviewLocale()
   const [route, setRoute] = useState(readRoute)
   const [open, setOpen] = useState(true)
   const [reloadToken, setReloadToken] = useState(0)
@@ -119,7 +121,7 @@ export function AnalysisApp() {
           <SidebarTrigger className="-ml-2" />
           <span className="flex min-w-0 items-center gap-3 text-ui font-semibold">
             <ProductMark />
-            <span className="truncate">Flow 営業管理</span>
+            <span className="truncate">{__previewLocale === "en" ? "Flow Sales Management" : "Flow 営業管理"}</span>
           </span>
         </AppShellHeader>
         <AppShellMain

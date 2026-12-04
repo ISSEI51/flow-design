@@ -143,7 +143,8 @@ export function describeReferenceError(error: unknown): string | undefined {
 const can = (access: ScreenAccess, permission: PermissionId) => (access.grants?.permissions as readonly string[] | undefined)?.includes(permission) ?? false
 
 /** カテゴリの一覧と、設定の検索の候補（閲覧の権限で絞る） */
-export function useSettingsNavigation(context: ReferencePageContext, scope: RequestScope, access: ScreenAccess, current: SettingsCategory, workspaceName: string, item?: string): SettingsNavigation {
+export function useSettingsNavigation(context: ReferencePageContext, scope: RequestScope, access: ScreenAccess, current: SettingsCategory, workspaceName: string, item?: string, locale: "ja" | "en" = "ja"): SettingsNavigation {
+  const en = locale === "en"
   const { router, session } = context
   const recordScope = referenceScopeKey(scope)
   const href = (category: SettingsCategory) => router.href(destination(categoryRoutes[category]))
@@ -153,24 +154,27 @@ export function useSettingsNavigation(context: ReferencePageContext, scope: Requ
   const groups = [
     {
       id: "personal",
-      label: `個人の設定（${session?.name ?? ""}）`,
+      label: en ? `Personal settings (${session?.name ?? ""})` : `個人の設定（${session?.name ?? ""}）`,
       items: [
-        { id: "profile", label: "プロフィール", href: href("profile"), description: "氏名、表示、パスワード" },
-        { id: "notifications", label: "通知", href: href("notifications"), description: "通知の種類と受け取り方、控える時間" },
+        { id: "profile", label: en ? "Profile" : "プロフィール", href: href("profile"), description: en ? "Name, display, password" : "氏名、表示、パスワード" },
+        { id: "notifications", label: en ? "Notifications" : "通知", href: href("notifications"), description: en ? "Types, channels, and quiet hours" : "通知の種類と受け取り方、控える時間" },
       ],
     },
     {
       id: "organization",
-      label: `組織の設定（${workspaceName}）`,
+      label: en ? `Organization settings (${workspaceName})` : `組織の設定（${workspaceName}）`,
       items: [
-        ...(orgView ? [{ id: "organization", label: "組織", href: href("organization"), description: "組織の情報、組織の標準、ポリシー" }] : []),
-        ...(can(access, "members.view") ? [{ id: "members", label: "メンバー", href: href("members"), description: "メンバーの一覧と招待" }] : []),
-        ...(can(access, "roles.view") ? [{ id: "roles", label: "ロール", href: href("roles"), description: "ロールと権限" }] : []),
+        ...(orgView ? [{ id: "organization", label: en ? "Organization" : "組織", href: href("organization"), description: en ? "Details, defaults, and policies" : "組織の情報、組織の標準、ポリシー" }] : []),
+        ...(can(access, "members.view") ? [{ id: "members", label: en ? "Members" : "メンバー", href: href("members"), description: en ? "Member list and invitations" : "メンバーの一覧と招待" }] : []),
+        ...(can(access, "roles.view") ? [{ id: "roles", label: en ? "Roles" : "ロール", href: href("roles"), description: en ? "Roles and permissions" : "ロールと権限" }] : []),
       ],
     },
   ].filter((g) => g.items.length > 0)
 
-  const e = (id: string, label: string, categoryId: SettingsCategory, category: string, aliases: string[] = [], visible = true): SettingsSearchEntry => ({ id, label, categoryId, category, aliases, visible })
+  const translatedSearch: Record<string, string> = {
+    "氏名": "Name", "プロフィール": "Profile", "メールアドレス": "Email address", "表示言語": "Display language", "一覧の表示の密度": "List density", "ログインの後に開く画面": "Start page", "パスワード": "Password", "業務の通知（メール）": "Business notifications (email)", "処理の完了の通知（アプリ内）": "Job notifications (in app)", "セキュリティの通知（メール）": "Security notifications (email)", "業務の通知（プッシュ通知）": "Business notifications (push)", "メールを 1 日 1 回にまとめて受け取る": "Daily email digest", "通知を控える時間": "Quiet hours", "通知": "Notifications", "組織の名前": "Organization name", "タイムゾーン": "Time zone", "会計年度の開始月": "Fiscal year start month", "業務時間": "Business hours", "組織の標準の表示言語": "Default display language", "通知の受け取り方の標準": "Default notification channels", "多要素認証を必須にする": "Require multifactor authentication", "セキュリティの通知をメールで必ず送る": "Always email security notifications", "組織": "Organization",
+  }
+  const e = (id: string, label: string, categoryId: SettingsCategory, category: string, aliases: string[] = [], visible = true): SettingsSearchEntry => ({ id, label: en ? translatedSearch[label] ?? label : label, categoryId, category: en ? translatedSearch[category] ?? category : category, aliases, visible })
   const search = [
     e("profile-name", "氏名", "profile", "プロフィール", ["名前", "表示名"]),
     e("profile-email", "メールアドレス", "profile", "プロフィール", ["メール"]),
@@ -232,12 +236,12 @@ const mainItems: { id: string; label: string; icon: typeof House; route: Referen
 ]
 
 /** 個別のプレビューの layout：組織への所属が必要な画面を、Registry の App Shell で囲む */
-export function SettingsShellLayout(context: ReferenceLayoutContext) {
+export function SettingsShellLayout(context: ReferenceLayoutContext & { locale?: "ja" | "en" }) {
   const { children, destination: shown, pageKey } = context
   if (shown && referenceRoutes[shown.route].shell === "minimal") return <>{children}</>
   return (
-    <AppShell>
-      {context.session && context.scope ? <SettingsSidebar {...context} /> : null}
+    <AppShell skipLinkLabel={context.locale === "en" ? "Skip to main content" : undefined}>
+      {context.session && context.scope ? <SettingsSidebar {...context} locale={context.locale} /> : null}
       <AppShellBody>
         <AppShellHeader>
           <SidebarTrigger className="-ml-2 md:hidden" />
@@ -251,7 +255,8 @@ export function SettingsShellLayout(context: ReferenceLayoutContext) {
   )
 }
 
-function SettingsSidebar({ router, session, scope, setWorkspace, backend, destination: shown }: ReferenceLayoutContext) {
+function SettingsSidebar({ router, session, scope, setWorkspace, backend, destination: shown, locale = "ja" }: ReferenceLayoutContext & { locale?: "ja" | "en" }) {
+  const en = locale === "en"
   const { isMobile, setOpenMobile } = useSidebar()
   const [menuWorkspace, setMenuWorkspace] = useState(scope?.workspaceId ?? "")
   useEffect(() => setMenuWorkspace(scope?.workspaceId ?? ""), [scope?.workspaceId])
@@ -265,7 +270,7 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
     if (isMobile) setOpenMobile(false)
     router.navigate(target, options)
   }
-  const groups: NavGroup[] = [{ items: mainItems.map((i) => ({ id: i.id, label: i.label, icon: i.icon, href: router.href(destination(i.route as "data.list")) })) }]
+  const groups: NavGroup[] = [{ items: mainItems.map((i) => ({ id: i.id, label: en ? i.id === "home" ? "Dashboard" : "Customers" : i.label, icon: i.icon, href: router.href(destination(i.route as "data.list")) })) }]
   const workspaceName = session.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
   const memberships = session.memberships.filter((m) => m.status === "active")
   return (
@@ -288,7 +293,7 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
         <SidebarMenu>
           {/* 「設定」は、設定の最初のカテゴリ（個人の設定のプロフィール）を開く。アカウントメニューの「プロフィール」と同じ移動先 */}
           <SidebarNavItem
-            item={{ id: "settings", label: "設定", icon: Settings, href: router.href(destination("settings.profile")) }}
+            item={{ id: "settings", label: en ? "Settings" : "設定", icon: Settings, href: router.href(destination("settings.profile")) }}
             currentId={currentId}
             onNavigate={(_id, event) => {
               event.preventDefault()
@@ -317,7 +322,7 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
-                      <DropdownMenuLabel>組織</DropdownMenuLabel>
+                      <DropdownMenuLabel>{en ? "Organization" : "組織"}</DropdownMenuLabel>
                       <DropdownMenuRadioGroup
                         value={menuWorkspace}
                         onValueChange={(v) => {
@@ -340,11 +345,11 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => go(destination("settings.profile"))} data-testid="settings-menu-profile">
                   <UserRound />
-                  プロフィール
+                  {en ? "Profile" : "プロフィール"}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => go(destination("settings.notifications"))} data-testid="settings-menu-notifications">
                   <Bell />
-                  通知の設定
+                  {en ? "Notification settings" : "通知の設定"}
                 </DropdownMenuItem>
                 {/* 利用者の操作によるログアウト：未保存の変更を確かめてから、ログインの画面へ移り、ログアウトする */}
                 <DropdownMenuItem
@@ -352,7 +357,7 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
                   data-testid="settings-menu-sign-out"
                 >
                   <LogOut />
-                  ログアウト
+                  {en ? "Sign out" : "ログアウト"}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

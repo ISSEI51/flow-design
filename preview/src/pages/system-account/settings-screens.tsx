@@ -1,3 +1,6 @@
+import { systemAccountText, useSystemAccountText } from "./locale"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
+import { T } from "./locale"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Search } from "lucide-react"
 
@@ -27,12 +30,13 @@ export type { SettingsScope, SettingsSectionProps }
 export type SettingsCategoryId = "profile" | "display" | "notifications" | "security" | "organization" | "members"
 
 /** 権限に応じたカテゴリの一覧。閲覧の権限がないカテゴリは含めない */
-export function settingsCategories(scope: SettingsScope, hrefFor: (id: SettingsCategoryId | null) => string): (SettingsNavGroup & { items: (SettingsNavGroup["items"][number] & { id: SettingsCategoryId })[] })[] {
-  const item = (id: SettingsCategoryId, label: string, description: string) => ({ id, label, description, href: hrefFor(id) })
+export function settingsCategories(scope: SettingsScope, hrefFor: (id: SettingsCategoryId | null) => string, locale: PreviewLocale = "ja"): (SettingsNavGroup & { items: (SettingsNavGroup["items"][number] & { id: SettingsCategoryId })[] })[] {
+  const t = (value: string) => systemAccountText(value, locale)
+  const item = (id: SettingsCategoryId, label: string, description: string) => ({ id, label: t(label), description: t(description), href: hrefFor(id) })
   const groups = [
     {
       id: "personal",
-      label: `個人の設定（${userName(scope)}）`,
+      label: locale === "en" ? `Personal settings (${t(userName(scope))})` : `個人の設定（${userName(scope)}）`,
       items: [
         item("profile", "プロフィール", "表示名、役職、アカウントの削除"),
         item("display", "表示と言語", "テーマ、表示言語、タイムゾーン"),
@@ -42,7 +46,7 @@ export function settingsCategories(scope: SettingsScope, hrefFor: (id: SettingsC
     },
     {
       id: "organization",
-      label: `組織の設定（${workspaceName(scope)}）`,
+      label: locale === "en" ? `Organization settings (${t(workspaceName(scope))})` : `組織の設定（${workspaceName(scope)}）`,
       items: [
         ...(can(scope, "settings.org.view") ? [item("organization", "組織", "組織の情報、セキュリティのポリシー")] : []),
         ...(can(scope, "members.view") ? [item("members", "メンバー", "メンバーの一覧と招待")] : []),
@@ -102,6 +106,7 @@ export function SettingsSearchDialog({
   /** 候補を選んだ。製品がカテゴリへ移動し、設定の項目にフォーカスを移す */
   onSelect: (item: SettingSearchItem) => void
 }) {
+  const t = useSystemAccountText()
   const groups = useMemo(() => toSettingSearchGroups(entries), [entries])
   // 候補を選んで閉じたときは、移動先の項目にフォーカスを移すため、検索のボタンへ戻さない。Escape で閉じたときは戻す
   const selected = useRef(false)
@@ -121,14 +126,14 @@ export function SettingsSearchDialog({
         className="h-[min(30rem,calc(100dvh-2rem))] gap-0 overflow-hidden p-0"
         data-testid="set-search-dialog"
       >
-        <DialogTitle className="sr-only">設定を検索</DialogTitle>
-        <DialogDescription className="sr-only">設定の名前、カテゴリ、別名で検索します。↑↓ で選び、Enter で設定へ移動します。</DialogDescription>
+        <DialogTitle className="sr-only"><T>設定を検索</T></DialogTitle>
+        <DialogDescription className="sr-only"><T>設定の名前、カテゴリ、別名で検索します。↑↓ で選び、Enter で設定へ移動します。</T></DialogDescription>
         <Command items={groups}>
-          <CommandInput placeholder="設定の名前やカテゴリで検索" aria-label="設定を検索" data-testid="set-search-input" />
-          <CommandEmpty>一致する設定がありません</CommandEmpty>
+          <CommandInput placeholder={t("設定の名前やカテゴリで検索")} aria-label={t("設定を検索")} data-testid="set-search-input" />
+          <CommandEmpty><T>一致する設定がありません</T></CommandEmpty>
           <CommandList>
             {(group: (typeof groups)[number]) => (
-              <CommandGroup key={group.value} items={group.items} heading={group.label}>
+              <CommandGroup key={group.value} items={group.items} heading={t(group.label)}>
                 <CommandCollection>
                   {(item: SettingSearchItem) => (
                     <CommandItem
@@ -139,7 +144,7 @@ export function SettingsSearchDialog({
                         onSelect(item)
                       }}
                     >
-                      <span className="min-w-0 flex-1 [word-break:auto-phrase]">{item.label}</span>
+                      <span className="min-w-0 flex-1 [word-break:auto-phrase]"><T>{item.label}</T></span>
                       <span className="text-caption text-muted-foreground">{item.category}</span>
                     </CommandItem>
                   )}
@@ -200,7 +205,9 @@ export function SettingsArea({
   saveContract,
   testId = "set-area",
 }: SettingsAreaProps) {
-  const groups = settingsCategories(scope, hrefFor)
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
+  const groups = settingsCategories(scope, hrefFor, locale)
   const items = groups.flatMap((g) => g.items)
   // 権限がなくなったカテゴリ（ロールの変更の後など）は表示せず、一覧に戻す
   const known = items.find((i) => i.id === category)
@@ -278,8 +285,11 @@ export function SettingsArea({
 
   const entries = useMemo(() => settingsSearchEntries(scope), [scope])
   const sectionProps: SettingsSectionProps = { scope, api, access, onPermissionDenied, onDirtyChange, saveContract }
-  const scopeText =
-    current.id === "organization" || current.id === "members"
+  const scopeText = locale === "en"
+    ? current.id === "organization" || current.id === "members"
+      ? `Scope: ${t(workspaceName(scope))} (organization settings; applies to all members)`
+      : `Scope: ${t(userName(scope))} (personal settings; applies only to your account)`
+    : current.id === "organization" || current.id === "members"
       ? `対象：${workspaceName(scope)}（組織の設定。すべてのメンバーに適用されます）`
       : `対象：${userName(scope)}さん（個人の設定。あなたのアカウントだけに適用されます）`
 
@@ -306,11 +316,11 @@ export function SettingsArea({
             <Section data-setting-id="notification-types">
               <SectionHeader>
                 <SectionHeading>
-                  <SectionTitle>通知の種類と受け取り方</SectionTitle>
-                  <SectionDescription>通知の種類ごとの受け取り方（アプリ内、メール、プッシュ通知）は、Notifications の部品を組み合わせて置きます。</SectionDescription>
+                  <SectionTitle><T>通知の種類と受け取り方</T></SectionTitle>
+                  <SectionDescription><T>通知の種類ごとの受け取り方（アプリ内、メール、プッシュ通知）は、Notifications の部品を組み合わせて置きます。</T></SectionDescription>
                 </SectionHeading>
               </SectionHeader>
-              <AppLink href="#/notifications">Notifications の資料で、通知の設定を見る</AppLink>
+              <AppLink href="#/notifications"><T>Notifications の資料で、通知の設定を見る</T></AppLink>
             </Section>
           )}
         </>
@@ -339,7 +349,7 @@ export function SettingsArea({
             header={
               <Button variant="outline" className="w-full justify-start text-muted-foreground" onClick={() => setSearchOpen(true)} data-testid="set-search-open">
                 <Search aria-hidden="true" />
-                設定を検索
+                <T>設定を検索</T>
               </Button>
             }
           />
@@ -349,12 +359,12 @@ export function SettingsArea({
         <Section level={headingLevel} key={`${current.id}:${scope.userId}:${scope.workspaceId}:${visit}`} className="gap-12" data-testid="set-category">
           <div className="flex flex-col gap-2">
             <SettingsBackLink href={hrefFor(null)} onNavigate={() => go(null, { kind: "nav", id: current.id })}>
-              設定
+              <T>設定</T>
             </SettingsBackLink>
             <SectionHeader>
               <SectionHeading>
                 <SectionTitle tabIndex={-1} data-settings-heading="" className="text-section outline-none focus-visible:focus-ring">
-                  {current.label}
+                  <T>{current.label}</T>
                 </SectionTitle>
                 <SectionDescription data-testid="set-category-scope">{scopeText}</SectionDescription>
               </SectionHeading>
@@ -382,7 +392,7 @@ export function SettingsPageScreen(props: Omit<SettingsAreaProps, "headingLevel"
     <PageLayout width="standard" data-testid="set-page">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>設定</PageHeaderTitle>
+          <PageHeaderTitle><T>設定</T></PageHeaderTitle>
           <PageHeaderDescription>
             {userName(props.scope)}・{workspaceName(props.scope)}
           </PageHeaderDescription>

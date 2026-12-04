@@ -4,31 +4,1055 @@
     "published": true,
     "path": "",
     "source": "README.md",
-    "ja": { "title": "Flow Design", "description": "画面ではなく、目的からゴールまでをデザインする。", "eyebrow": "FLOW DESIGN", "heading": "画面ではなく、目的からゴールまでをデザインする。", "body": "理解、判断、行動が自然につながるデザインシステム。", "links": [{ "label": "資料を読む", "target": "docs" }, { "label": "Galleryを見る", "target": "gallery" }] },
-    "en": { "title": "Flow Design", "description": "Design the journey, not just the interface.", "eyebrow": "FLOW DESIGN", "heading": "Design the journey, not just the interface.", "body": "A design system for clear understanding, confident decisions, and natural action.", "links": [{ "label": "Read the docs", "target": "docs" }, { "label": "Explore the gallery", "target": "gallery" }] }
+    "ja": {
+      "title": "Flow Design",
+      "description": "画面ではなく、目的からゴールまでをデザインする。",
+      "eyebrow": "FLOW DESIGN",
+      "heading": "画面ではなく、目的からゴールまでをデザインする。",
+      "body": "理解、判断、行動が自然につながるデザインシステム。",
+      "links": [
+        {
+          "label": "資料を読む",
+          "target": "docs"
+        },
+        {
+          "label": "Galleryを見る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Flow Design",
+      "description": "Design the journey, not just the interface.",
+      "eyebrow": "FLOW DESIGN",
+      "heading": "Design the journey, not just the interface.",
+      "body": "A design system for clear understanding, confident decisions, and natural action.",
+      "links": [
+        {
+          "label": "Read the docs",
+          "target": "docs"
+        },
+        {
+          "label": "Explore the gallery",
+          "target": "gallery"
+        }
+      ]
+    }
   },
   {
     "id": "philosophy",
     "published": false,
     "path": "philosophy",
     "source": "README.md",
-    "ja": { "title": "デザイン思想 | Flow Design", "description": "考えなくても理解できる体験のための設計思想。", "eyebrow": "PHILOSOPHY", "heading": "考えなくてもわかる。", "body": "複雑さを設計者が引き受け、理解、判断、行動を自然につなげる。8つの原則をREADMEで公開しています。", "links": [{ "label": "8つの設計原則を読む", "external": "https://github.com/ISSEI51/flow-design#8つの設計原則" }] },
-    "en": { "title": "Philosophy | Flow Design", "description": "The design philosophy behind effortless understanding.", "eyebrow": "PHILOSOPHY", "heading": "Make understanding effortless.", "body": "The designer takes responsibility for complexity so people can understand, decide, and act naturally. The eight principles are documented in the repository.", "links": [{ "label": "Read the design principles", "external": "https://github.com/ISSEI51/flow-design#8つの設計原則" }] }
+    "ja": {
+      "title": "デザイン思想 | Flow Design",
+      "description": "考えなくても理解できる体験のための設計思想。",
+      "eyebrow": "PHILOSOPHY",
+      "heading": "考えなくてもわかる。",
+      "body": "複雑さを設計者が引き受け、理解、判断、行動を自然につなげる。8つの原則をREADMEで公開しています。",
+      "links": [
+        {
+          "label": "8つの設計原則を読む",
+          "external": "https://github.com/ISSEI51/flow-design#8つの設計原則"
+        }
+      ]
+    },
+    "en": {
+      "title": "Philosophy | Flow Design",
+      "description": "The design philosophy behind effortless understanding.",
+      "eyebrow": "PHILOSOPHY",
+      "heading": "Make understanding effortless.",
+      "body": "The designer takes responsibility for complexity so people can understand, decide, and act naturally. The eight principles are documented in the repository.",
+      "links": [
+        {
+          "label": "Read the design principles",
+          "external": "https://github.com/ISSEI51/flow-design#8つの設計原則"
+        }
+      ]
+    }
   },
   {
     "id": "docs",
     "published": false,
     "path": "docs",
     "source": "docs/web/stack.md",
-    "ja": { "title": "Docs | Flow Design", "description": "Flow Designの技術構成と確定済みの設計資料。", "eyebrow": "DOCUMENTATION", "heading": "設計から実装まで。", "body": "Foundation、Components、Patterns、Pages の4層を、既存の資料とソースコードから確認できます。", "links": [{ "label": "技術構成を読む", "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md" }] },
-    "en": { "title": "Docs | Flow Design", "description": "Architecture and established design documents for Flow Design.", "eyebrow": "DOCUMENTATION", "heading": "From design to implementation.", "body": "Explore the four layers—Foundation, Components, Patterns, and Pages—through the existing documents and source code.", "links": [{ "label": "Read the architecture", "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md" }] }
+    "ja": {
+      "title": "Docs | Flow Design",
+      "description": "Flow Designの技術構成と確定済みの設計資料。",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "設計から実装まで。",
+      "body": "Foundation、Components、Patterns、Pages の4層を、既存の資料とソースコードから確認できます。",
+      "links": [
+        {
+          "label": "技術構成を読む",
+          "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        }
+      ]
+    },
+    "en": {
+      "title": "Docs | Flow Design",
+      "description": "Architecture and established design documents for Flow Design.",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "From design to implementation.",
+      "body": "Explore the four layers—Foundation, Components, Patterns, and Pages—through the existing documents and source code.",
+      "links": [
+        {
+          "label": "Read the architecture",
+          "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        }
+      ]
+    }
   },
   {
     "id": "gallery",
-    "published": false,
+    "published": true,
     "path": "gallery",
     "source": "docs/web/pages/overview.md",
-    "ja": { "title": "Gallery | Flow Design", "description": "Flow Businessと確定済みのReference Pages。", "eyebrow": "GALLERY", "heading": "実際の画面から学ぶ。", "body": "20種類のReference Pagesと、それらを接続したFlow Businessを既存のプレビューで確認できます。", "links": [{ "label": "既存のプレビューを開く", "external": "https://github.com/ISSEI51/flow-design/tree/main/preview" }] },
-    "en": { "title": "Gallery | Flow Design", "description": "Flow Business and the established reference pages.", "eyebrow": "GALLERY", "heading": "Learn from working screens.", "body": "The existing preview contains 20 reference pages and Flow Business, which connects them in one application.", "links": [{ "label": "View the preview source", "external": "https://github.com/ISSEI51/flow-design/tree/main/preview" }] }
+    "ja": {
+      "title": "Gallery | Flow Design",
+      "description": "Flow Businessと確定済みのReference Pages。",
+      "eyebrow": "GALLERY",
+      "heading": "完成した画面を体験する。",
+      "body": "Flow Businessと20種類の画面を操作できます。",
+      "links": [
+        {
+          "label": "Flow Businessを開く",
+          "target": "gallery-flow-business"
+        }
+      ]
+    },
+    "en": {
+      "title": "Gallery | Flow Design",
+      "description": "Flow Business and the established reference pages.",
+      "eyebrow": "GALLERY",
+      "heading": "Explore working screens.",
+      "body": "Experience Flow Business and 20 working pages.",
+      "links": [
+        {
+          "label": "Open Flow Business",
+          "target": "gallery-flow-business"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-flow-business",
+    "published": true,
+    "path": "gallery/flow-business",
+    "source": "docs/web/pages/overview.md",
+    "gallery": {
+      "previewId": "reference-app",
+      "imageEn": "images/flow-business-dashboard-en.png",
+      "category": "flow-business",
+      "patternSources": [],
+      "note": {
+        "ja": "20種類の画面を1つの模擬バックエンドでつなぎます。顧客の登録と編集がダッシュボード、分析、通知に反映される流れを確かめられます。",
+        "en": "One simulated backend connects all 20 pages. Create or edit a customer and see the change flow through dashboards, analysis, and notifications."
+      }
+    },
+    "ja": {
+      "title": "Flow Business | Gallery | Flow Design",
+      "description": "Flow Businessを操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "FLOW BUSINESS",
+      "heading": "Flow Business",
+      "body": "20種類の画面が、1つの模擬バックエンドでつながる業務アプリケーションです。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Flow Business | Gallery | Flow Design",
+      "description": "Explore the working Flow Business screen and its responsive states.",
+      "eyebrow": "FLOW BUSINESS",
+      "heading": "Flow Business",
+      "body": "A working business application connecting all 20 pages through one simulated backend.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-strategic-dashboard",
+    "published": true,
+    "path": "gallery/strategic-dashboard",
+    "source": "docs/web/pages/strategic-dashboard.md",
+    "gallery": {
+      "previewId": "pages-strategic-dashboard",
+      "category": "dashboard",
+      "patternSources": [
+        "docs/web/patterns/dashboard-layout.md",
+        "docs/web/patterns/data-analysis.md"
+      ],
+      "note": {
+        "ja": "事業の状況、推移、増減の要因を経営判断の順に示します。",
+        "en": "Business status, trends, and the reasons behind changes follow the order of a strategic decision."
+      }
+    },
+    "ja": {
+      "title": "戦略ダッシュボード | Gallery | Flow Design",
+      "description": "戦略ダッシュボードを操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "戦略ダッシュボード",
+      "body": "戦略ダッシュボードの完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Strategic Dashboard | Gallery | Flow Design",
+      "description": "Explore the working Strategic Dashboard screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Strategic Dashboard",
+      "body": "Explore the working Strategic Dashboard screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-operational-dashboard",
+    "published": true,
+    "path": "gallery/operational-dashboard",
+    "source": "docs/web/pages/operational-dashboard.md",
+    "gallery": {
+      "previewId": "pages-operational-dashboard",
+      "category": "dashboard",
+      "patternSources": [
+        "docs/web/patterns/dashboard-layout.md",
+        "docs/web/patterns/data-analysis.md"
+      ],
+      "note": {
+        "ja": "処理状況から対応が必要な項目を見つけ、対象の仕事へ進めます。",
+        "en": "Review work in progress, identify what needs attention, and open the relevant task."
+      }
+    },
+    "ja": {
+      "title": "業務ダッシュボード | Gallery | Flow Design",
+      "description": "業務ダッシュボードを操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "業務ダッシュボード",
+      "body": "業務ダッシュボードの完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Operational Dashboard | Gallery | Flow Design",
+      "description": "Explore the working Operational Dashboard screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Operational Dashboard",
+      "body": "Explore the working Operational Dashboard screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-data-list",
+    "published": true,
+    "path": "gallery/data-list",
+    "source": "docs/web/pages/data-list.md",
+    "gallery": {
+      "previewId": "pages-data-list",
+      "category": "data-management",
+      "patternSources": [
+        "docs/web/patterns/data-browsing.md",
+        "docs/web/patterns/list-and-detail.md",
+        "docs/web/patterns/create-and-edit.md"
+      ],
+      "note": {
+        "ja": "検索と絞り込みで顧客を特定し、簡易詳細で確かめてから操作します。",
+        "en": "Find a customer with search and filters, inspect a concise summary, then act on one or many records."
+      }
+    },
+    "ja": {
+      "title": "データ一覧 | Gallery | Flow Design",
+      "description": "データ一覧を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "データ一覧",
+      "body": "データ一覧の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Data List | Gallery | Flow Design",
+      "description": "Explore the working Data List screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Data List",
+      "body": "Explore the working Data List screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-record-detail",
+    "published": true,
+    "path": "gallery/record-detail",
+    "source": "docs/web/pages/record-detail.md",
+    "gallery": {
+      "previewId": "pages-record-detail",
+      "category": "data-management",
+      "patternSources": [
+        "docs/web/patterns/data-browsing.md",
+        "docs/web/patterns/list-and-detail.md",
+        "docs/web/patterns/create-and-edit.md"
+      ],
+      "note": {
+        "ja": "名前、状態、基本情報、契約、履歴の順に1件の顧客を確認します。",
+        "en": "Inspect one customer in order: identity, status, core details, contracts, and history."
+      }
+    },
+    "ja": {
+      "title": "レコード詳細 | Gallery | Flow Design",
+      "description": "レコード詳細を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "レコード詳細",
+      "body": "レコード詳細の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Record Detail | Gallery | Flow Design",
+      "description": "Explore the working Record Detail screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Record Detail",
+      "body": "Explore the working Record Detail screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-record-create",
+    "published": true,
+    "path": "gallery/record-create",
+    "source": "docs/web/pages/record-create.md",
+    "gallery": {
+      "previewId": "pages-record-create",
+      "category": "data-management",
+      "patternSources": [
+        "docs/web/patterns/data-browsing.md",
+        "docs/web/patterns/list-and-detail.md",
+        "docs/web/patterns/create-and-edit.md"
+      ],
+      "note": {
+        "ja": "最小限の必須情報から登録を始め、完了後は作成した顧客の詳細へ移ります。",
+        "en": "Begin with only the required information, then move directly to the created customer's detail."
+      }
+    },
+    "ja": {
+      "title": "レコード登録 | Gallery | Flow Design",
+      "description": "レコード登録を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "レコード登録",
+      "body": "レコード登録の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Record Create | Gallery | Flow Design",
+      "description": "Explore the working Record Create screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Record Create",
+      "body": "Explore the working Record Create screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-record-edit",
+    "published": true,
+    "path": "gallery/record-edit",
+    "source": "docs/web/pages/record-edit.md",
+    "gallery": {
+      "previewId": "pages-record-edit",
+      "category": "data-management",
+      "patternSources": [
+        "docs/web/patterns/data-browsing.md",
+        "docs/web/patterns/list-and-detail.md",
+        "docs/web/patterns/create-and-edit.md"
+      ],
+      "note": {
+        "ja": "保存済みの値を基準に編集し、ほかの人の変更を上書きせずに保存します。",
+        "en": "Edit against saved values and resolve concurrent changes without silently overwriting another person's work."
+      }
+    },
+    "ja": {
+      "title": "レコード編集 | Gallery | Flow Design",
+      "description": "レコード編集を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "レコード編集",
+      "body": "レコード編集の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Record Edit | Gallery | Flow Design",
+      "description": "Explore the working Record Edit screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Record Edit",
+      "body": "Explore the working Record Edit screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-analysis-overview",
+    "published": true,
+    "path": "gallery/analysis-overview",
+    "source": "docs/web/pages/analysis-overview.md",
+    "gallery": {
+      "previewId": "pages-analysis-overview",
+      "category": "analytics",
+      "patternSources": [
+        "docs/web/patterns/data-analysis.md"
+      ],
+      "note": {
+        "ja": "主要な指標から推移、内訳、明細へ進み、分析の根拠を確かめます。",
+        "en": "Move from key metrics to trends, breakdowns, and records to verify the reason behind a result."
+      }
+    },
+    "ja": {
+      "title": "分析の概要 | Gallery | Flow Design",
+      "description": "分析の概要を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "分析の概要",
+      "body": "分析の概要の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Analysis Overview | Gallery | Flow Design",
+      "description": "Explore the working Analysis Overview screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Analysis Overview",
+      "body": "Explore the working Analysis Overview screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-comparison-report",
+    "published": true,
+    "path": "gallery/comparison-report",
+    "source": "docs/web/pages/comparison-report.md",
+    "gallery": {
+      "previewId": "pages-comparison-report",
+      "category": "analytics",
+      "patternSources": [
+        "docs/web/patterns/data-analysis.md"
+      ],
+      "note": {
+        "ja": "比較する2期間を明示し、主要な差から時系列と分類別の差へ進みます。",
+        "en": "Show the exact two periods first, then move from the headline difference to trends and category breakdowns."
+      }
+    },
+    "ja": {
+      "title": "比較レポート | Gallery | Flow Design",
+      "description": "比較レポートを操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "比較レポート",
+      "body": "比較レポートの完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Comparison Report | Gallery | Flow Design",
+      "description": "Explore the working Comparison Report screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Comparison Report",
+      "body": "Explore the working Comparison Report screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-drill-down-detail",
+    "published": true,
+    "path": "gallery/drill-down-detail",
+    "source": "docs/web/pages/drill-down-detail.md",
+    "gallery": {
+      "previewId": "pages-drill-down-detail",
+      "category": "analytics",
+      "patternSources": [
+        "docs/web/patterns/data-analysis.md"
+      ],
+      "note": {
+        "ja": "選んだ指標と条件の明細を確認し、対象の顧客へ進みます。",
+        "en": "Inspect the records behind a selected metric and condition, then open the relevant customer."
+      }
+    },
+    "ja": {
+      "title": "内訳の詳細 | Gallery | Flow Design",
+      "description": "内訳の詳細を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "内訳の詳細",
+      "body": "内訳の詳細の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Drill-down Detail | Gallery | Flow Design",
+      "description": "Explore the working Drill-down Detail screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Drill-down Detail",
+      "body": "Explore the working Drill-down Detail screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-multi-step-registration",
+    "published": true,
+    "path": "gallery/multi-step-registration",
+    "source": "docs/web/pages/multi-step-registration.md",
+    "gallery": {
+      "previewId": "pages-contract-registration",
+      "category": "workflows",
+      "patternSources": [
+        "docs/web/patterns/multi-step-workflow.md",
+        "docs/web/patterns/import-and-export.md",
+        "docs/web/patterns/unsaved-changes.md"
+      ],
+      "note": {
+        "ja": "顧客の選択、契約内容、確認、登録の順に進めます。",
+        "en": "Select a customer, enter contract terms, review them, and register the contract in a clear sequence."
+      }
+    },
+    "ja": {
+      "title": "段階的な登録 | Gallery | Flow Design",
+      "description": "段階的な登録を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "段階的な登録",
+      "body": "段階的な登録の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Multi-step Registration | Gallery | Flow Design",
+      "description": "Explore the working Multi-step Registration screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Multi-step Registration",
+      "body": "Explore the working Multi-step Registration screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-import",
+    "published": true,
+    "path": "gallery/import",
+    "source": "docs/web/pages/import.md",
+    "gallery": {
+      "previewId": "pages-import",
+      "category": "workflows",
+      "patternSources": [
+        "docs/web/patterns/multi-step-workflow.md",
+        "docs/web/patterns/import-and-export.md",
+        "docs/web/patterns/unsaved-changes.md"
+      ],
+      "note": {
+        "ja": "ファイル、項目の対応、検証、確認、結果を段階ごとに示します。",
+        "en": "Move through file selection, field mapping, validation, confirmation, and results one step at a time."
+      }
+    },
+    "ja": {
+      "title": "データの取り込み | Gallery | Flow Design",
+      "description": "データの取り込みを操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "データの取り込み",
+      "body": "データの取り込みの完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Import | Gallery | Flow Design",
+      "description": "Explore the working Import screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Import",
+      "body": "Explore the working Import screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-profile-settings",
+    "published": true,
+    "path": "gallery/profile-settings",
+    "source": "docs/web/pages/profile-settings.md",
+    "gallery": {
+      "previewId": "pages-profile-settings",
+      "category": "settings",
+      "patternSources": [
+        "docs/web/patterns/settings.md"
+      ],
+      "note": {
+        "ja": "本人の氏名、表示、パスワードを変更する操作を保存単位ごとに分けます。",
+        "en": "Keep personal name, display, and password changes in clear save units."
+      }
+    },
+    "ja": {
+      "title": "プロフィール設定 | Gallery | Flow Design",
+      "description": "プロフィール設定を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "プロフィール設定",
+      "body": "プロフィール設定の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Profile Settings | Gallery | Flow Design",
+      "description": "Explore the working Profile Settings screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Profile Settings",
+      "body": "Explore the working Profile Settings screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-organization-settings",
+    "published": true,
+    "path": "gallery/organization-settings",
+    "source": "docs/web/pages/organization-settings.md",
+    "gallery": {
+      "previewId": "pages-organization-settings",
+      "category": "settings",
+      "patternSources": [
+        "docs/web/patterns/settings.md"
+      ],
+      "note": {
+        "ja": "設定が組織の全メンバーに適用されることを確認しながら変更します。",
+        "en": "Make changes while showing that the settings apply to every member of the selected organization."
+      }
+    },
+    "ja": {
+      "title": "組織の設定 | Gallery | Flow Design",
+      "description": "組織の設定を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "組織の設定",
+      "body": "組織の設定の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Organization Settings | Gallery | Flow Design",
+      "description": "Explore the working Organization Settings screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Organization Settings",
+      "body": "Explore the working Organization Settings screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-notification-settings",
+    "published": true,
+    "path": "gallery/notification-settings",
+    "source": "docs/web/pages/notification-settings.md",
+    "gallery": {
+      "previewId": "pages-notification-settings",
+      "category": "settings",
+      "patternSources": [
+        "docs/web/patterns/settings.md"
+      ],
+      "note": {
+        "ja": "通知のチャネルと組織の標準・固定設定を確かめて選びます。",
+        "en": "Choose notification channels with the organization's defaults and enforced settings visible."
+      }
+    },
+    "ja": {
+      "title": "通知の設定 | Gallery | Flow Design",
+      "description": "通知の設定を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "通知の設定",
+      "body": "通知の設定の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Notification Settings | Gallery | Flow Design",
+      "description": "Explore the working Notification Settings screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Notification Settings",
+      "body": "Explore the working Notification Settings screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-sign-in",
+    "published": true,
+    "path": "gallery/sign-in",
+    "source": "docs/web/pages/sign-in.md",
+    "gallery": {
+      "previewId": "pages-sign-in",
+      "category": "authentication",
+      "patternSources": [
+        "docs/web/patterns/authentication.md",
+        "docs/web/patterns/onboarding.md"
+      ],
+      "note": {
+        "ja": "メールアドレスとパスワードから始め、必要な場合だけ多要素認証を示します。",
+        "en": "Start with email and password, then show multi-factor verification only when it is required."
+      }
+    },
+    "ja": {
+      "title": "ログイン | Gallery | Flow Design",
+      "description": "ログインを操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "ログイン",
+      "body": "ログインの完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Sign In | Gallery | Flow Design",
+      "description": "Explore the working Sign In screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Sign In",
+      "body": "Explore the working Sign In screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-sign-up",
+    "published": true,
+    "path": "gallery/sign-up",
+    "source": "docs/web/pages/sign-up.md",
+    "gallery": {
+      "previewId": "pages-sign-up",
+      "category": "authentication",
+      "patternSources": [
+        "docs/web/patterns/authentication.md",
+        "docs/web/patterns/onboarding.md"
+      ],
+      "note": {
+        "ja": "通常の登録と招待からの参加を同じ画面で扱い、メール確認の状態を示します。",
+        "en": "Support both new accounts and invitations, with email verification as a visible state of the same flow."
+      }
+    },
+    "ja": {
+      "title": "アカウント登録 | Gallery | Flow Design",
+      "description": "アカウント登録を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "アカウント登録",
+      "body": "アカウント登録の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Sign Up | Gallery | Flow Design",
+      "description": "Explore the working Sign Up screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Sign Up",
+      "body": "Explore the working Sign Up screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-account-recovery",
+    "published": true,
+    "path": "gallery/account-recovery",
+    "source": "docs/web/pages/account-recovery.md",
+    "gallery": {
+      "previewId": "pages-account-recovery",
+      "category": "authentication",
+      "patternSources": [
+        "docs/web/patterns/authentication.md",
+        "docs/web/patterns/onboarding.md"
+      ],
+      "note": {
+        "ja": "申請、確認コード、新しいパスワードの順に復旧を進めます。",
+        "en": "Move through a recovery request, verification code, and new password in order."
+      }
+    },
+    "ja": {
+      "title": "アカウントの復旧 | Gallery | Flow Design",
+      "description": "アカウントの復旧を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "アカウントの復旧",
+      "body": "アカウントの復旧の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Account Recovery | Gallery | Flow Design",
+      "description": "Explore the working Account Recovery screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Account Recovery",
+      "body": "Explore the working Account Recovery screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-initial-setup",
+    "published": true,
+    "path": "gallery/initial-setup",
+    "source": "docs/web/pages/initial-setup.md",
+    "gallery": {
+      "previewId": "pages-initial-setup",
+      "category": "authentication",
+      "patternSources": [
+        "docs/web/patterns/authentication.md",
+        "docs/web/patterns/onboarding.md"
+      ],
+      "note": {
+        "ja": "最初の組織を作成したら利用画面へ進み、Getting Started の項目につなぎます。",
+        "en": "Create the first organization, enter the application, and continue with the Getting Started checklist."
+      }
+    },
+    "ja": {
+      "title": "初期設定 | Gallery | Flow Design",
+      "description": "初期設定を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "初期設定",
+      "body": "初期設定の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Initial Setup | Gallery | Flow Design",
+      "description": "Explore the working Initial Setup screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Initial Setup",
+      "body": "Explore the working Initial Setup screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-member-management",
+    "published": true,
+    "path": "gallery/member-management",
+    "source": "docs/web/pages/member-management.md",
+    "gallery": {
+      "previewId": "pages-member-management",
+      "category": "administration",
+      "patternSources": [
+        "docs/web/patterns/permission-states.md"
+      ],
+      "note": {
+        "ja": "メンバーと招待を一覧にまとめ、招待やロール変更を対象の近くで行います。",
+        "en": "Review members and invitations together, with invitations and role changes beside the relevant person."
+      }
+    },
+    "ja": {
+      "title": "メンバー管理 | Gallery | Flow Design",
+      "description": "メンバー管理を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "メンバー管理",
+      "body": "メンバー管理の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Member Management | Gallery | Flow Design",
+      "description": "Explore the working Member Management screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Member Management",
+      "body": "Explore the working Member Management screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gallery-role-management",
+    "published": true,
+    "path": "gallery/role-management",
+    "source": "docs/web/pages/role-management.md",
+    "gallery": {
+      "previewId": "pages-role-management",
+      "category": "administration",
+      "patternSources": [
+        "docs/web/patterns/permission-states.md"
+      ],
+      "note": {
+        "ja": "ロールでできる操作を確かめてから、組織のロールを作成・変更します。",
+        "en": "Review the permissions a role grants before creating or changing an organization role."
+      }
+    },
+    "ja": {
+      "title": "ロール管理 | Gallery | Flow Design",
+      "description": "ロール管理を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "ロール管理",
+      "body": "ロール管理の完成画面を操作できます。",
+      "links": [
+        {
+          "label": "Galleryに戻る",
+          "target": "gallery"
+        }
+      ]
+    },
+    "en": {
+      "title": "Role Management | Gallery | Flow Design",
+      "description": "Explore the working Role Management screen and its responsive states.",
+      "eyebrow": "GALLERY / PAGES",
+      "heading": "Role Management",
+      "body": "Explore the working Role Management screen.",
+      "links": [
+        {
+          "label": "Back to Gallery",
+          "target": "gallery"
+        }
+      ]
+    }
   }
 ]

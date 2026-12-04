@@ -8,6 +8,8 @@ import { getMutationAvailability, type ConnectivityStatus, type ServiceHealth } 
 import type { PiUser } from "../../data/patterns-integration/model"
 import type { CustomerValues, Permission } from "../../data/patterns-integration/server"
 import type { PiNav } from "./pi-router"
+import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale } from "../../preview-locale"
 
 // 横断の検証画面の共有の状態（製品側のコード）。SignedInApp が値を作り、各画面が読む。
 // - scope：画面と操作の境界（利用者とワークスペース）。権限の再確認や、関係のない権限の変更では変えない
@@ -54,8 +56,9 @@ export type PiContextValue = {
 const Ctx = createContext<PiContextValue | null>(null)
 export const PiProvider = Ctx.Provider
 export function usePi() {
+  const i18nText = useInteractionText()
   const v = useContext(Ctx)
-  if (!v) throw new Error("usePi は SignedInApp の中で使う")
+  if (!v) throw new Error(i18nText("usePi は SignedInApp の中で使う"))
   return v
 }
 
@@ -100,14 +103,16 @@ export function contentAccessOf(access: Parameters<typeof resolveContentAccess<P
  * 閲覧の権限がなければ、内容の代わりに権限がないことを示す。
  */
 export function ProtectedContent({ label, children }: { label: string; children: ReactNode }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { viewAccess, access } = usePi()
   if (viewAccess === "pending")
     return (
       <p role="status" className="text-ui text-muted-foreground" data-testid="access-pending">
-        {access.status === "stale" || access.status === "error" ? "最新の権限を確認できませんでした。確認できるまで、" : "最新の権限を確認しています。確認できるまで、"}
-        {label}は表示しません。
+        {access.status === "stale" || access.status === "error" ? i18nText("最新の権限を確認できませんでした。確認できるまで、") : i18nText("最新の権限を確認しています。確認できるまで、")}
+        {i18nText(label)}{i18nText("は表示しません。")}
       </p>
     )
-  if (viewAccess === "denied") return <AccessState kind="forbidden" headingLevel={2} data-testid="access-denied" />
-  return <>{children}</>
+  if (viewAccess === "denied") return <AccessState kind="forbidden" headingLevel={2} data-testid="access-denied" title={locale === "en" ? "You do not have access to this page" : undefined} description={locale === "en" ? "Ask your workspace administrator for viewing access if you need it." : undefined} />
+  return <>{i18nText(children)}</>
 }

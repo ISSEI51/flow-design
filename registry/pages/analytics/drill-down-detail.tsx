@@ -49,6 +49,7 @@ type DrillDownResult<R> = {
 }
 
 type DrillDownDetailProps<R extends RowData, S extends string, F extends AnalyticsFilterValues> = {
+  locale?: "ja" | "en"
   metric: AnalyticsMetricSpec
   /** 実際に集計した期間と条件（引き継いだ値）。member は選んだ内訳の区分（「その他」は、含まれる区分をすべて示す） */
   conditions: { range: { from: string; to: string }; filters: F; member: { dimensionLabel: string; labels: string[] } | null }
@@ -99,7 +100,9 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   onRestored,
   onLeave,
   scrollElement,
+  locale = "ja",
 }: DrillDownDetailProps<R, S, F>) {
+  const en = locale === "en"
   const root = React.useRef<HTMLDivElement>(null)
   const tableTitle = React.useRef<HTMLHeadingElement>(null)
   const leaveLink = useLeaveLink({ root, onLeave, scrollElement })
@@ -112,8 +115,8 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   const rows = data?.rows ?? []
   const openRow = open.key ? (rows.find((r) => rowKey(r) === open.key) ?? null) : null
   const neighbors = getRecordNeighbors({ ids: rows.map(rowKey), activeId: open.key, offset: (data?.pageIndex ?? 0) * (data?.size ?? page.size), total: data?.total ?? null })
-  const filters = filterText(conditions.filters, filterFields)
-  const member = conditions.member ? `${conditions.member.dimensionLabel} ${conditions.member.labels.join("、")}` : null
+  const filters = filterText(conditions.filters, filterFields, locale)
+  const member = conditions.member ? `${conditions.member.dimensionLabel} ${conditions.member.labels.join(en ? ", " : "、")}` : null
 
 
   // 閉じた後のフォーカス：開いた行のボタン。行がない場合（条件や検索に一致しなくなった、URL から開いた）は、表の見出し
@@ -156,7 +159,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
                   </BreadcrumbItem>
                   <BreadcrumbSeparator />
                   <BreadcrumbItem>
-                    <BreadcrumbPage>{metric.label}の明細</BreadcrumbPage>
+                    <BreadcrumbPage>{en ? `${metric.label} details` : `${metric.label}の明細`}</BreadcrumbPage>
                   </BreadcrumbItem>
                 </BreadcrumbList>
               </Breadcrumb>
@@ -164,21 +167,21 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
           )}
           <PageHeaderContent>
             <div className="flex items-center gap-1">
-              <PageHeaderTitle>{metric.label}の明細</PageHeaderTitle>
-              <MetricDefinition label={metric.label}>
-                <p>{metric.definition}。</p>
+              <PageHeaderTitle>{en ? `${metric.label} details` : `${metric.label}の明細`}</PageHeaderTitle>
+              <MetricDefinition label={metric.label} locale={locale}>
+                <p>{metric.definition}{en ? "." : "。"}</p>
               </MetricDefinition>
             </div>
             <PageHeaderDescription className="flex flex-col gap-1" data-testid="drill-conditions">
               <span className="flex flex-wrap gap-x-4 gap-y-1">
-                <span className="tabular-nums">期間：{rangeText(conditions.range)}</span>
+                <span className="tabular-nums">{en ? "Period: " : "期間："}{rangeText(conditions.range, locale)}</span>
                 {/* 分析の画面の絞り込みと、内訳で選んだ区分を分けて示す */}
-                {(filters || !member) && <span>{filters ? `絞り込み（${filters}）` : "絞り込みなし"}</span>}
-                {member && <span className="font-medium text-foreground">選んだ区分：{member}</span>}
+                {(filters || !member) && <span>{filters ? en ? `Filters (${filters})` : `絞り込み（${filters}）` : en ? "No filters" : "絞り込みなし"}</span>}
+                {member && <span className="font-medium text-foreground">{en ? "Selected segment: " : "選んだ区分："}{member}</span>}
               </span>
               <span className="flex flex-wrap gap-x-4 gap-y-1 text-caption">
-                <span>1 行は 1 つの{metric.detailUnit}</span>
-                {freshness && <span className="tabular-nums">{`${instantText(freshness.asOf, freshness.timeZone)} 時点の集計`}</span>}
+                <span>{en ? `Each row represents one ${metric.detailUnit}` : `1 行は 1 つの${metric.detailUnit}`}</span>
+                {freshness && <span className="tabular-nums">{en ? `Data as of ${instantText(freshness.asOf, freshness.timeZone, locale)}` : `${instantText(freshness.asOf, freshness.timeZone)} 時点の集計`}</span>}
               </span>
             </PageHeaderDescription>
           </PageHeaderContent>
@@ -187,42 +190,46 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
         {notice}
         {/* 検索欄は、明細の領域の外に置く（取得の失敗、認可の再確認の間も、入力とフォーカスを失わない）。対象がない場合は置かない */}
         {!data?.conflict && (
-          <div role="search" aria-label="明細の検索" className="max-w-xl" data-slot="drill-search">
+          <div role="search" aria-label={en ? "Search details" : "明細の検索"} className="max-w-xl" data-slot="drill-search">
             <DataTableSearch value={search.value} onValueChange={search.onChange} label={search.label} placeholder={search.placeholder} data-testid="drill-search" />
           </div>
         )}
         <AnalysisRegion
-          title={<span ref={tableTitle} tabIndex={-1} className="outline-none">{metric.detailUnit}の一覧</span>}
+          title={<span ref={tableTitle} tabIndex={-1} className="outline-none">{en ? `${metric.detailUnit} list` : `${metric.detailUnit}の一覧`}</span>}
           status={result.status}
           staleLabel={result.staleLabel}
-          error={regionError(result, "明細を取得できませんでした")}
+          stalePrefix={en ? "Showing: " : undefined}
+          refreshLabel={en ? "Refreshing" : undefined}
+          retryLabel={en ? "Try again" : undefined}
+          error={regionError(result, en ? "Could not load details" : "明細を取得できませんでした", locale)}
           data-testid="drill-results"
         >
           <div className="flex min-w-0 flex-col gap-4">
             {data?.conflict ? (
-              <DataRegionError variant="warning" title="選んだ区分は、分析の絞り込みと重なりません" description="対象がないため、明細はありません。分析の画面で、絞り込みか区分を選び直してください。" data-testid="drill-conflict" />
+              <DataRegionError variant="warning" title={en ? "The selected segment does not overlap the analysis filters" : "選んだ区分は、分析の絞り込みと重なりません"} description={en ? "No details match. Change the filters or segment on the analysis page." : "対象がないため、明細はありません。分析の画面で、絞り込みか区分を選び直してください。"} data-testid="drill-conflict" />
             ) : (
               data && (
                 <>
-                  <Population metric={metric} data={data} range={conditions.range} />
+                  <Population metric={metric} data={data} range={conditions.range} locale={locale} />
                   <DetailTable
                     rows={rows}
                     columns={columns}
                     rowKey={rowKey}
-                    caption={`${metric.label}の明細`}
+                    caption={en ? `${metric.label} details` : `${metric.label}の明細`}
                     status={result.status === "refreshing" ? "refreshing" : "ready"}
                     onOpen={(r) => open.onOpen(rowKey(r))}
-                    openLabel={(r) => `${rowName(r)}の詳細を開く`}
+                    openLabel={(r) => en ? `Open ${rowName(r)} details` : `${rowName(r)}の詳細を開く`}
                     activeKey={open.key}
                     sort={sort}
                     // 表示中の結果の件数とページ（要求した件数と混ぜない）
                     page={{ index: data.pageIndex, size: data.size, total: data.total, sizeOptions: page.sizeOptions, onChange: page.onChange }}
                     filtered={data.search !== ""}
-                    empty="この条件で表示できる明細はありません"
-                    noResults={`「${data.search}」に一致する明細はありません`}
+                    empty={en ? "No details available for these conditions" : "この条件で表示できる明細はありません"}
+                    noResults={en ? `No details match “${data.search}”` : `「${data.search}」に一致する明細はありません`}
+                    locale={locale}
                     noResultsAction={
                       <Button variant="outline" size="sm" onClick={clearSearch}>
-                        検索をクリア
+                        {en ? "Clear search" : "検索をクリア"}
                       </Button>
                     }
                     testId="drill-table"
@@ -239,9 +246,9 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
         <SheetContent size="default" finalFocus={finalFocus} data-testid="drill-sheet">
           <SheetHeader>
             <SheetTitle ref={sheetTitle} tabIndex={-1} className="outline-none">
-              {openRow ? rowName(openRow) : data ? "明細が見つかりません" : result.status === "error" ? "明細を表示できません" : "読み込み中"}
+              {openRow ? rowName(openRow) : data ? en ? "Detail not found" : "明細が見つかりません" : result.status === "error" ? en ? "Could not display detail" : "明細を表示できません" : en ? "Loading" : "読み込み中"}
             </SheetTitle>
-            <SheetDescription>{openRow && neighbors.position !== null ? `${metric.label}の明細の ${neighbors.position} / ${neighbors.total ?? rows.length} 件目` : `${metric.label}の明細`}</SheetDescription>
+            <SheetDescription>{openRow && neighbors.position !== null ? en ? `${metric.label} detail ${neighbors.position} of ${neighbors.total ?? rows.length}` : `${metric.label}の明細の ${neighbors.position} / ${neighbors.total ?? rows.length} 件目` : en ? `${metric.label} details` : `${metric.label}の明細`}</SheetDescription>
           </SheetHeader>
           <SheetBody>
             {openRow ? (
@@ -249,7 +256,7 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
             ) : !data && result.status === "error" ? (
               // 取得の失敗と、権限を確認できない場合：理由を示す（読み込み中と示し続けない。再試行は、明細の領域にある）
               <p className="text-ui text-muted-foreground" data-testid="drill-sheet-unavailable">
-                {result.failure?.title ?? "明細を取得できませんでした"}
+                {result.failure?.title ?? (en ? "Could not load details" : "明細を取得できませんでした")}
               </p>
             ) : !data ? (
               <LoadingReveal loading data-testid="drill-sheet-loading">
@@ -261,17 +268,17 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
               </LoadingReveal>
             ) : (
               <p className="text-ui text-muted-foreground" data-testid="drill-sheet-missing">
-                この明細は、表示中の結果にありません。条件や検索に一致しなくなったか、削除された可能性があります。
+                {en ? "This detail is not in the current results. It may no longer match the filters or search, or may have been deleted." : "この明細は、表示中の結果にありません。条件や検索に一致しなくなったか、削除された可能性があります。"}
               </p>
             )}
           </SheetBody>
           {openRow && (
             <SheetFooter className="justify-start gap-2">
               <Button variant="outline" size="sm" disabled={!neighbors.previousId} onClick={() => neighbors.previousId && open.onOpen(neighbors.previousId)}>
-                前の明細
+                {en ? "Previous detail" : "前の明細"}
               </Button>
               <Button variant="outline" size="sm" disabled={!neighbors.nextId} onClick={() => neighbors.nextId && open.onOpen(neighbors.nextId)}>
-                次の明細
+                {en ? "Next detail" : "次の明細"}
               </Button>
             </SheetFooter>
           )}
@@ -282,9 +289,11 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
 }
 
 /** 明細の件数と、指標の母集団の違い */
-function Population<R>({ metric, data, range }: { metric: AnalyticsMetricSpec; data: DrillDownResult<R>; range: { from: string; to: string } }) {
+function Population<R>({ metric, data, range, locale = "ja" }: { metric: AnalyticsMetricSpec; data: DrillDownResult<R>; range: { from: string; to: string }; locale?: "ja" | "en" }) {
+  const en = locale === "en"
   const value = fmt(data.value, metric.format)
   const explanation =
+    en ? metric.kind === "ratio" ? `${metric.label} is ${value}${metric.baseLabel ? ` (base: ${metric.baseLabel} ${fmt(data.base, metric.baseFormat ?? {})})` : ""}. Details represent the ${metric.detailUnit}s in the numerator.` : metric.kind === "point" ? `${metric.label} is ${value} on the final day of the period (${dateText(range.to, locale)}). Details represent matching ${metric.detailUnit}s on that day.` : `${metric.label} is ${value}. Details represent ${metric.detailUnit}s in the period.` :
     metric.kind === "ratio"
       ? `${metric.label}は ${value}${metric.baseLabel ? `（分母：${metric.baseLabel} ${fmt(data.base, metric.baseFormat ?? {})}）` : ""}。明細は、率の分子にあたる${metric.detailUnit}です。`
       : metric.kind === "point"
@@ -295,19 +304,19 @@ function Population<R>({ metric, data, range }: { metric: AnalyticsMetricSpec; d
       <p className="text-body">
         {/* 検索とページ送りの後に、件数を読み上げる */}
         <span className="font-semibold tabular-nums" aria-live="polite" data-testid="drill-count">
-          {`${data.total.toLocaleString("ja-JP")}件`}
+          {en ? `${data.total.toLocaleString("en-US")} results` : `${data.total.toLocaleString("ja-JP")}件`}
         </span>
-        {data.search && <span className="text-muted-foreground">{`（「${data.search}」に一致した明細）`}</span>}
+        {data.search && <span className="text-muted-foreground">{en ? ` (matching “${data.search}”)` : `（「${data.search}」に一致した明細）`}</span>}
       </p>
       <p className="text-ui text-muted-foreground">{explanation}</p>
       {data.hiddenCount !== null && data.hiddenCount > 0 && (
         <p className="text-ui text-muted-foreground" data-testid="drill-hidden">
-          {`ほかに、閲覧の権限がない ${data.hiddenCount.toLocaleString("ja-JP")}件があります。集計の値には含まれますが、明細には表示しません。`}
+          {en ? `${data.hiddenCount.toLocaleString("en-US")} more items are hidden because you lack access. They are included in the aggregate but not shown in details.` : `ほかに、閲覧の権限がない ${data.hiddenCount.toLocaleString("ja-JP")}件があります。集計の値には含まれますが、明細には表示しません。`}
         </p>
       )}
       {data.hiddenCount === null && (
         <p className="text-ui text-muted-foreground" data-testid="drill-concealed">
-          閲覧の権限がある明細だけを表示しています。集計の値と件数が一致しない場合があります。
+          {en ? "Only details you can view are shown. The count may differ from the aggregate." : "閲覧の権限がある明細だけを表示しています。集計の値と件数が一致しない場合があります。"}
         </p>
       )}
     </div>

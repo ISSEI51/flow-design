@@ -31,8 +31,10 @@ import {
 } from "../../data/patterns-integration/server"
 import { conditionParams, conditionsFrom } from "./pi-analysis"
 import { onlyOfflineReason, ProtectedContent, usePi } from "./pi-context"
-import { Facts, PiBreadcrumb } from "./pi-parts"
+import { ContactRecords, customerSavedTitle, displayCustomerName, Facts, PiBreadcrumb } from "./pi-parts"
 import { piHref } from "./pi-router"
+import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 
 // 顧客の詳細と編集（製品側のコードの例）。
 // - 詳細：useBrowseData（keepPreviousData: false。別のレコードの内容を現在のレコードとして表示しない）。
@@ -49,14 +51,14 @@ function fromOf(params: URLSearchParams): From {
   return { from, extra: {} }
 }
 
-function trail(ws: string, f: From) {
+function trail(ws: string, f: From, locale: PreviewLocale, text: (value: string) => string) {
   const w = ws === "hq" ? null : ws
   if (f.from === "metric") {
     const metric = (f.extra.metric ?? "revenue") as MetricId
     const cond = { region: f.extra.region ?? null, plan: f.extra.plan ?? null }
     return [
       { label: "分析", href: piHref("analysis", { ws: w, ...cond, back: "1" }) },
-      { label: `${metricLabel[metric] ?? "指標"}の明細`, href: piHref("metric", { ws: w, metric, ...cond }) },
+      { label: locale === "en" ? `${text(metricLabel[metric] ?? "指標")} details` : `${metricLabel[metric] ?? "指標"}の明細`, href: piHref("metric", { ws: w, metric, ...cond }) },
     ]
   }
   return [{ label: "顧客", href: piHref("customers", { ws: w, restore: f.from === "list" ? "1" : null }) }]
@@ -75,20 +77,23 @@ function useCustomer(id: string) {
 }
 
 function Missing() {
+  const i18nText = useInteractionText()
   return (
     <PageLayout width="standard">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>顧客が見つかりません</PageHeaderTitle>
+          <PageHeaderTitle>{i18nText("顧客が見つかりません")}</PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
-      <p className="text-ui text-muted-foreground">削除されたか、このワークスペースにはない顧客です。</p>
+      <p className="text-ui text-muted-foreground">{i18nText("削除されたか、このワークスペースにはない顧客です。")}</p>
     </PageLayout>
   )
 }
 
 // ---------------------------------------------------------------- 詳細
 export function CustomerDetailScreen({ id, params }: { id: string; params: URLSearchParams }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { ws, scope, nav, permit, permitLatest, viewAccess, connectivity, access } = usePi()
   const { toast } = useToast()
   const detail = useCustomer(id)
@@ -97,6 +102,7 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
   // 権限の確認中と閲覧の権限がない間は、名前を含めて顧客の内容を使わない（見出し、階層、Drawer、確認の文）
   const viewing = viewAccess === "allowed"
   const c = viewing ? (detail.data ?? undefined) : undefined
+  const displayName = c ? displayCustomerName(c, i18nText) : i18nText("顧客")
   const f = fromOf(params)
   const w = ws === "hq" ? null : ws
   // 「元に戻す」の通知は、顧客の名前を含む。権限の確認中（閲覧を確かめていない間）と、編集の権限が変わったときは、
@@ -123,12 +129,12 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
       // 取り消しの対象は、実行の結果（ワークスペースと ID）で固定する
       undo: async (res) => {
         // 取り消しの直前に、最新の権限で確かめる（通知のボタンの表示だけに頼らない）。確定した失敗として示す
-        if (!permitLatest("edit")) throw new FormSaveError("この顧客を変更する権限がないため、元に戻していません。", "failed")
+        if (!permitLatest("edit")) throw new FormSaveError(i18nText("この顧客を変更する権限がないため、元に戻していません。"), "failed")
         await setCustomerStatus(res.ws, res.id, customer.status)
         detail.reload()
       },
-      title: `${customer.name}を${statusLabel[next]}にしました`,
-      undoneTitle: `${customer.name}を${statusLabel[customer.status]}に戻しました`,
+      title: locale === "en" ? `${displayCustomerName(customer, i18nText)} changed to ${i18nText(statusLabel[next])}` : `${customer.name}を${statusLabel[next]}にしました`,
+      undoneTitle: locale === "en" ? `${displayCustomerName(customer, i18nText)} restored to ${i18nText(statusLabel[customer.status])}` : `${customer.name}を${statusLabel[customer.status]}に戻しました`,
     })
     // 検品用：最後の「元に戻す」（古いスコープから呼んでも取り消さないことの検品）
     if (r.ok && window.__fdPi) (window.__fdPi as Record<string, unknown>).lastUndo = r.handle as UndoHandle
@@ -139,11 +145,11 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
     <PageLayout width="standard" data-testid="pi-customer">
       <PageHeader>
         <div className="basis-full">
-          <PiBreadcrumb items={trail(ws, f)} current={c?.name ?? "顧客"} />
+          <PiBreadcrumb items={trail(ws, f, locale, i18nText)} current={displayName} currentIsCustomerName={Boolean(c)} />
         </div>
         <PageHeaderContent>
-          <PageHeaderTitle>{c?.name ?? "顧客"}</PageHeaderTitle>
-          {c && <PageHeaderDescription>{`${c.region}・${planLabel(c.plan)}`}</PageHeaderDescription>}
+          <PageHeaderTitle>{displayName}</PageHeaderTitle>
+          {c && <PageHeaderDescription>{locale === "en" ? `${i18nText(c.region)} · ${i18nText(planLabel(c.plan))}` : `${c.region}・${planLabel(c.plan)}`}</PageHeaderDescription>}
         </PageHeaderContent>
         {c && (
           // 危険な操作（削除）を先に、主要な操作（編集）を最後に置く。狭い画面でも横に並べ、幅を内容に合わせる
@@ -158,7 +164,7 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
                 onClick={() => setConfirmDelete(true)}
                 data-testid="detail-delete"
               >
-                削除
+                {i18nText("削除")}
               </Button>
             )}
             {edit.presentation.mode !== "hidden" && (
@@ -169,7 +175,7 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
                 onClick={() => nav.navigate(piHref("customer-edit", { ws: w, id, from: f.from === "metric" ? "metric" : "detail", ...(f.from === "metric" ? f.extra : {}) }))}
                 data-testid="detail-edit"
               >
-                編集
+                {i18nText("編集")}
               </Button>
             )}
           </PageHeaderActions>
@@ -180,19 +186,19 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
         <div className={onlyOfflineReason(reasons, connectivity) ? "sr-only" : "flex flex-col gap-1 text-ui text-muted-foreground"} data-testid="detail-restrictions">
           {reasons.map((r) => (
             <p key={r} id={reasonId(r)}>
-              {r}
+              {i18nText(r)}
             </p>
           ))}
         </div>
       )}
-      <ProtectedContent label="顧客の情報">
+      <ProtectedContent label={i18nText("顧客の情報")}>
         {detail.status === "error" && !c ? (
-          <DataRegionError title="顧客を取得できませんでした" onRetry={detail.reload} />
+          <DataRegionError title={i18nText("顧客を取得できませんでした")} onRetry={detail.reload} retryLabel={i18nText("再試行")} />
         ) : (
           <SectionStack>
             <Section>
               <SectionHeader>
-                <SectionTitle>契約</SectionTitle>
+                <SectionTitle>{i18nText("契約")}</SectionTitle>
                 {c && edit.presentation.mode !== "hidden" && (
                   <Button
                     variant="secondary"
@@ -203,7 +209,7 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
                     onClick={() => void pause(c)}
                     data-testid="detail-pause"
                   >
-                    {c.status === "active" ? "停止にする" : "契約中に戻す"}
+                    {c.status === "active" ? i18nText("停止にする") : i18nText("契約中に戻す")}
                   </Button>
                 )}
               </SectionHeader>
@@ -211,31 +217,31 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
                 <Facts
                   testId="detail-contract"
                   items={[
-                    { label: "状態", value: statusLabel[c.status], testId: "detail-status" },
-                    { label: "地域", value: c.region },
-                    { label: "プラン", value: planLabel(c.plan) },
-                    { label: "月額", value: yen(c.mrr), testId: "detail-mrr" },
+                    { label: i18nText("状態"), value: i18nText(statusLabel[c.status]), testId: "detail-status" },
+                    { label: i18nText("地域"), value: i18nText(c.region) },
+                    { label: i18nText("プラン"), value: i18nText(planLabel(c.plan)) },
+                    { label: i18nText("月額"), value: i18nText(yen(c.mrr)), testId: "detail-mrr" },
                   ]}
                 />
               )}
             </Section>
             <Section>
               <SectionHeader>
-                <SectionTitle>連絡先</SectionTitle>
+                <SectionTitle>{i18nText("連絡先")}</SectionTitle>
               </SectionHeader>
               {c && (
                 <Facts
                   items={[
-                    { label: "メールアドレス", value: c.email, testId: "detail-email" },
-                    { label: "電話番号", value: c.phone || "未登録" },
-                    { label: "社内のメモ", value: c.note || "未登録", testId: "detail-note" },
+                    { label: i18nText("メールアドレス"), value: c.email, testId: "detail-email" },
+                    { label: i18nText("電話番号"), value: c.phone || i18nText("未登録") },
+                    { label: i18nText("社内のメモ"), value: c.note || i18nText("未登録"), testId: "detail-note" },
                   ]}
                 />
               )}
             </Section>
             <Section>
               <SectionHeader>
-                <SectionTitle>連絡の記録</SectionTitle>
+                <SectionTitle>{i18nText("連絡の記録")}</SectionTitle>
                 {c && edit.presentation.mode !== "hidden" && (
                   <Button
                     variant="secondary"
@@ -246,19 +252,11 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
                     onClick={() => setContactOpen(true)}
                     data-testid="contact-add"
                   >
-                    記録を追加
+                    {i18nText("記録を追加")}
                   </Button>
                 )}
               </SectionHeader>
-              {c && (c.contacts.length === 0 ? <p className="text-ui text-muted-foreground">記録はありません</p> : (
-                <ul className="flex flex-col gap-2 text-ui" data-testid="contact-list">
-                  {c.contacts.map((t, i) => (
-                    <li key={i} className="[overflow-wrap:anywhere]">
-                      {t}
-                    </li>
-                  ))}
-                </ul>
-              ))}
+              {c && <ContactRecords contacts={c.contacts} />}
             </Section>
           </SectionStack>
         )}
@@ -280,23 +278,26 @@ export function CustomerDetailScreen({ id, params }: { id: string; params: URLSe
         onOpenChange={setConfirmDelete}
         variant="destructive"
         // 確認の文に顧客の名前を入れない（権限の確認中に閉じる途中の Dialog に、保護された内容を残さない）。対象は詳細ページの見出しで示す
-        title="この顧客を削除しますか？"
-        description="削除した顧客は元に戻せません。"
-        confirmLabel="顧客を削除"
+        title={i18nText("この顧客を削除しますか？")}
+        description={i18nText("削除した顧客は元に戻せません。")}
+        confirmLabel={i18nText("顧客を削除")}
+        cancelLabel={i18nText("キャンセル")}
+        changedNotice={i18nText("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
+        {...{ unknownFallbackMessage: locale === "en" ? "The result could not be confirmed. Check the latest status before trying again." : undefined, changedAcknowledgeLabel: locale === "en" ? "I reviewed the updated details" : undefined, closeLabel: locale === "en" ? "Close" : undefined }}
         targetKey={`${scope}:${id}`}
         data-testid="delete-confirm"
         onConfirm={async ({ targetKey }) => {
           // 確かめた対象（スコープと ID）と、実行の直前の権限で実行する
-          if (targetKey !== `${scope}:${id}`) return { error: "対象が変わりました。確かめてから、もう一度実行してください。" }
-          if (!permitLatest("delete")) return { error: "顧客を削除する権限がなくなりました。管理者に権限を確認してください。" }
+          if (targetKey !== `${scope}:${id}`) return { error: i18nText("対象が変わりました。確かめてから、もう一度実行してください。") }
+          if (!permitLatest("delete")) return { error: i18nText("顧客を削除する権限がなくなりました。管理者に権限を確認してください。") }
           try {
             await deleteCustomer(ws, id)
           } catch (e) {
             // サーバーが権限で拒否した（403）：削除していないことが確かな失敗。結果が不明として扱わない
-            if (e instanceof PiAuthError && e.status === 403) return { error: "顧客を削除する権限がありません。管理者に権限を確認してください。" }
+            if (e instanceof PiAuthError && e.status === 403) return { error: i18nText("顧客を削除する権限がありません。管理者に権限を確認してください。") }
             throw e
           }
-          toast({ variant: "success", title: "顧客を削除しました" })
+          toast({ variant: "success", title: i18nText("顧客を削除しました") })
           nav.force(piHref("customers", { ws: w }))
         }}
       />
@@ -319,6 +320,7 @@ function ContactDrawer({
   showName: boolean
   onSaved: () => void
 }) {
+  const i18nText = useInteractionText()
   const { ws, permitLatest } = usePi()
   const { toast } = useToast()
   const [text, setText] = useState("")
@@ -376,13 +378,13 @@ function ContactDrawer({
           // 閉じ終えてから結果を知らせる（Drawer の下部の操作に Toast を重ねない）
           if (o || !savedRef.current) return
           savedRef.current = false
-          toast({ variant: "success", title: "連絡の記録を保存しました" })
+          toast({ variant: "success", title: i18nText("連絡の記録を保存しました") })
         }}
       >
         <DrawerContent data-testid="contact-drawer">
           <DrawerHeader>
-            <DrawerTitle>連絡の記録を追加</DrawerTitle>
-            <DrawerDescription>{showName ? customer.name : "権限を確認しています"}</DrawerDescription>
+            <DrawerTitle>{i18nText("連絡の記録を追加")}</DrawerTitle>
+            <DrawerDescription>{showName ? displayCustomerName(customer, i18nText) : i18nText("権限を確認しています")}</DrawerDescription>
           </DrawerHeader>
           <DrawerBody>
             <form
@@ -394,22 +396,22 @@ function ContactDrawer({
               className="flex flex-col gap-4"
             >
               <Field>
-                <FieldLabel>内容</FieldLabel>
+                <FieldLabel>{i18nText("内容")}</FieldLabel>
                 <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} data-testid="contact-text" />
               </Field>
               {error && (
                 <Alert variant="destructive" role="alert" data-testid="contact-error">
-                  <AlertDescription>{error}</AlertDescription>
+                  <AlertDescription>{i18nText(error)}</AlertDescription>
                 </Alert>
               )}
             </form>
           </DrawerBody>
           <DrawerFooter>
             <span id="pi-contact-save-reason" className="sr-only">
-              内容を入力すると保存できます
+              {i18nText("内容を入力すると保存できます")}
             </span>
             <Button variant="secondary" disabled={saving} onClick={() => (dirty ? setDiscard(true) : onOpenChange(false))}>
-              キャンセル
+              {i18nText("キャンセル")}
             </Button>
             <Button
               type="submit"
@@ -420,7 +422,7 @@ function ContactDrawer({
               aria-describedby={!dirty ? "pi-contact-save-reason" : undefined}
               data-testid="contact-save"
             >
-              記録を保存
+              {i18nText("記録を保存")}
             </Button>
           </DrawerFooter>
         </DrawerContent>
@@ -467,6 +469,8 @@ export function clearInflightSaves(keepUserId?: string) {
 }
 
 export function CustomerEditScreen({ id, params }: { id: string; params: URLSearchParams }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { ws, scope, access, viewAccess } = usePi()
   const f = fromOf(params)
   const w = ws === "hq" ? null : ws
@@ -483,35 +487,39 @@ export function CustomerEditScreen({ id, params }: { id: string; params: URLSear
         <div className="basis-full">
           <PiBreadcrumb
             items={[
-              ...trail(ws, f),
-              { label: viewing && c ? c.name : "顧客", href: piHref("customer", { ws: w, id, ...(f.from === "metric" ? { from: "metric", ...f.extra } : f.from === "list" ? { from: "list" } : {}) }) },
+              ...trail(ws, f, locale, i18nText),
+              { label: viewing && c ? displayCustomerName(c, i18nText) : i18nText("顧客"), isCustomerName: viewing && Boolean(c), href: piHref("customer", { ws: w, id, ...(f.from === "metric" ? { from: "metric", ...f.extra } : f.from === "list" ? { from: "list" } : {}) }) },
             ]}
-            current="編集"
+            current={i18nText("編集")}
           />
         </div>
         <PageHeaderContent>
           {/* 権限の確認中は、見出しに顧客の名前を入れない。「を編集」は途中で改行しない（WebKit は語句の単位の改行に対応していない） */}
           <PageHeaderTitle>
-            {viewing && c ? (
+            {viewing && c ? locale === "en" ? (
+              <>Edit {displayCustomerName(c, i18nText)}</>
+            ) : (
               <>
-                {c.name}
+                {displayCustomerName(c, i18nText)}
                 <span className="whitespace-nowrap">を編集</span>
               </>
             ) : (
-              "顧客を編集"
+              i18nText("顧客を編集")
             )}
           </PageHeaderTitle>
         </PageHeaderContent>
       </PageHeader>
-      {viewing && detail.status === "error" && !c && <DataRegionError title="顧客を取得できませんでした" onRetry={detail.reload} />}
+      {viewing && detail.status === "error" && !c && <DataRegionError title={i18nText("顧客を取得できませんでした")} onRetry={detail.reload} retryLabel={i18nText("再試行")} />}
       {/* フォームの状態（入力、保存中の処理）は、権限の確認中も保持する。入力欄は EditForm の中の ProtectedContent で隠す */}
       {c && <EditForm key={`${scope}:${id}:${canEdit ? "edit" : "read"}`} customer={c} params={params} />}
-      {!c && <ProtectedContent label="顧客の情報">{null}</ProtectedContent>}
+      {!c && <ProtectedContent label={i18nText("顧客の情報")}>{null}</ProtectedContent>}
     </PageLayout>
   )
 }
 
 function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearchParams }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { ws, scope, nav, user, permit, permitLatest, viewAllowedLatest, viewAccess, draftSource, peekRestoredDraft, consumeRestoredDraft, connectivity } = usePi()
   const { toast } = useToast()
   const f = fromOf(params)
@@ -526,6 +534,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
   const edit = permit("edit")
   // 保存の競合の確認に送る版。保存に成功したら、サーバーが返した版に進める（続けて保存しても、自分の保存を競合としない）
   const versionRef = useRef(customer.version)
+  const savedNameOrigin = useRef(customer.nameOrigin)
   // 権限の確認中に保存が終わった場合の、確認の後の移動
   const [backAfterCheck, setBackAfterCheck] = useState(false)
   useEffect(() => {
@@ -593,12 +602,15 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
   const save = form.handleSubmit(
     async (values): Promise<FormSaveResult<CustomerValues>> => {
       // 送信の直前に、最新の権限と接続で確かめる（ボタンの無効化だけに頼らない）
-      if (!permitLatest("edit")) return { status: "failed", formError: "この顧客を編集する権限がないか、オフラインのため保存できません。" }
+      if (!permitLatest("edit")) return { status: "failed", formError: i18nText("この顧客を編集する権限がないか、オフラインのため保存できません。") }
       const submitted = { ...valuesOf(customer), ...values } as CustomerValues
       // 結果を受け取る前にフォームが外れた場合に備えて記録する。通信の例外（結果が不明）では記録を残し、照会で解く
       inflightSaves.set(saveKey, { submitted })
-      const result = await saveCustomer(ws, customer.id, submitted, versionRef.current)
-      if (result.status === "success" && result.version !== undefined) versionRef.current = result.version
+      const result = await saveCustomer(ws, customer.id, submitted, versionRef.current, { nameEntered: form.isInteracted("name") })
+      if (result.status === "success") {
+        if (result.version !== undefined) versionRef.current = result.version
+        savedNameOrigin.current = result.nameOrigin ?? savedNameOrigin.current
+      }
       // 結果を受け取った（フォームが外れていても、ここは実行される）。次に開くフォームで照会を求めない
       inflightSaves.delete(saveKey)
       return result
@@ -611,7 +623,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
       onSuccess: (saved, { changedWhileSaving }) => {
         // 権限の確認中に応答が届いた場合は、通知に顧客の名前を入れず、移動は確認が終わってから行う
         const viewingNow = viewAllowedLatest()
-        toast({ variant: "success", title: viewingNow ? `${saved.name}を保存しました` : "顧客を保存しました" })
+        toast({ variant: "success", title: viewingNow ? customerSavedTitle({ name: saved.name, nameOrigin: savedNameOrigin.current }, locale, i18nText) : i18nText("顧客を保存しました") })
         // 保存中に変えた内容が残っている場合と、保存して移動の途中は、ここでは移動しない
         if (nav.pending() || changedWhileSaving) return
         if (viewingNow) nav.navigate(back, { replace: true })
@@ -624,7 +636,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
     dirty: form.isDirty || form.status === "unknown",
     saving: form.submitting,
     unknown: form.status === "unknown",
-    label: "顧客の編集",
+    label: i18nText("顧客の編集"),
     revision: form.revision,
     canSave: form.canSubmit && edit.allowed && orphan === null,
     onSave: () => save(),
@@ -651,9 +663,9 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
         for (const [k, v] of edited) if (v !== server[k]) form.setValue(k, v as never)
       }
       // 保存されていなかった：入力も版も変えない（ほかの利用者の変更があれば、次の保存で競合として示す）
-      toast({ variant: applied ? "success" : "neutral", title: applied ? "保存されていたことを確かめました" : "前の保存は反映されていませんでした" })
+      toast({ variant: applied ? "success" : "neutral", title: applied ? i18nText("保存されていたことを確かめました") : i18nText("前の保存は反映されていませんでした") })
     } catch {
-      toast({ variant: "destructive", title: "状態を確認できませんでした", description: "時間をおいて、もう一度確認してください。" })
+      toast({ variant: "destructive", title: i18nText("状態を確認できませんでした"), description: i18nText("時間をおいて、もう一度確認してください。") })
     } finally {
       setCheckingOrphan(false)
     }
@@ -674,14 +686,14 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
         // 保存されていた：次の保存は、照会した版を基準にする
         versionRef.current = server.version
         form.resolveUnknown({ saved: true, values: sent as CustomerValues })
-        toast({ variant: "success", title: "保存されていたことを確かめました" })
+        toast({ variant: "success", title: i18nText("保存されていたことを確かめました") })
       } else {
         inflightSaves.delete(saveKey)
         // 保存されていなかった：版は変えない（サーバーの現在の版にすると、ほかの利用者の変更を上書きしてしまう）
         form.resolveUnknown({ saved: false })
       }
     } catch {
-      toast({ variant: "destructive", title: "状態を確認できませんでした", description: "時間をおいて、もう一度確認してください。" })
+      toast({ variant: "destructive", title: i18nText("状態を確認できませんでした"), description: i18nText("時間をおいて、もう一度確認してください。") })
     } finally {
       setChecking(false)
     }
@@ -695,7 +707,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
   const id = (name: string) => `pi-edit-${name}`
   const err = (name: keyof CustomerValues) => {
     const e = form.error(name)
-    return e ? <FieldError data-testid={`edit-${name}-error`}>{e}</FieldError> : null
+    return e ? <FieldError data-testid={`edit-${name}-error`}>{i18nText(e)}</FieldError> : null
   }
   const canPress = form.canSubmit && edit.allowed && orphan === null
   const statusItems = [
@@ -705,7 +717,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
   const planItems = plans.map((p) => ({ value: p.value, label: p.label }))
   // 権限の確認中は、入力欄（顧客の内容を含む）を描画しない。フォームの状態（入力と保存中の処理）はこの部品が持ち続ける
   return (
-    <ProtectedContent label="顧客の情報">
+    <ProtectedContent label={i18nText("顧客の情報")}>
     <form
       noValidate
       onSubmit={(e) => void save(e)}
@@ -720,41 +732,41 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
     >
       {restoredShown && (
         <p role="status" className="text-ui" data-testid="draft-restored">
-          ログインし直す前の入力を戻しました。まだ保存していません。
+          {i18nText("ログインし直す前の入力を戻しました。まだ保存していません。")}
         </p>
       )}
       {orphan && (
         <Alert variant="warning" role="alert" data-testid="edit-orphan">
-          <AlertTitle>前に始めた保存の結果を確かめていません</AlertTitle>
-          <AlertDescription>画面を開き直す前に始めた保存が、サーバーで反映されたかを確かめてから保存してください。</AlertDescription>
+          <AlertTitle>{i18nText("前に始めた保存の結果を確かめていません")}</AlertTitle>
+          <AlertDescription>{i18nText("画面を開き直す前に始めた保存が、サーバーで反映されたかを確かめてから保存してください。")}</AlertDescription>
           <AlertAction>
             <Button type="button" size="sm" variant="secondary" loading={checkingOrphan} onClick={() => void checkOrphan()}>
-              保存されたかを確認
+              {i18nText("保存されたかを確認")}
             </Button>
           </AlertAction>
         </Alert>
       )}
       <FieldGroup>
         <Field invalid={!!form.error("name")}>
-          <FieldLabel>顧客の名前</FieldLabel>
+          <FieldLabel>{i18nText("顧客の名前")}</FieldLabel>
           <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" />
           {err("name")}
         </Field>
         <Field invalid={!!form.error("email")}>
-          <FieldLabel>メールアドレス</FieldLabel>
+          <FieldLabel>{i18nText("メールアドレス")}</FieldLabel>
           <Input {...form.inputProps("email")} id={id("email")} type="email" autoComplete="email" />
           {err("email")}
         </Field>
         <Field invalid={!!form.error("phone")}>
           <FieldLabel>
-            電話番号
-            <FieldOptionalMark />
+            {i18nText("電話番号")}
+            <FieldOptionalMark>{i18nText("任意")}</FieldOptionalMark>
           </FieldLabel>
           <Input {...form.inputProps("phone")} id={id("phone")} type="tel" className="max-w-60" />
           {err("phone")}
         </Field>
         <Field>
-          <FieldLabel>プラン</FieldLabel>
+          <FieldLabel>{i18nText("プラン")}</FieldLabel>
           <Select items={planItems} value={form.values.plan} onValueChange={(v) => form.setValue("plan", String(v), { commit: true })}>
             <SelectTrigger id={id("plan")} className="w-full sm:w-60">
               <SelectValue />
@@ -762,14 +774,14 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
             <SelectContent>
               {planItems.map((p) => (
                 <SelectItem key={p.value} value={p.value}>
-                  {p.label}
+                  {i18nText(p.label)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </Field>
         <Field>
-          <FieldLabel>状態</FieldLabel>
+          <FieldLabel>{i18nText("状態")}</FieldLabel>
           <Select items={statusItems} value={form.values.status} onValueChange={(v) => form.setValue("status", v as CustomerValues["status"], { commit: true })}>
             <SelectTrigger id={id("status")} className="w-full sm:w-60" data-testid="edit-status">
               <SelectValue />
@@ -777,7 +789,7 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
             <SelectContent>
               {statusItems.map((p) => (
                 <SelectItem key={p.value} value={p.value}>
-                  {p.label}
+                  {i18nText(p.label)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -785,8 +797,8 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
         </Field>
         <Field>
           <FieldLabel>
-            社内のメモ
-            <FieldOptionalMark />
+            {i18nText("社内のメモ")}
+            <FieldOptionalMark>{i18nText("任意")}</FieldOptionalMark>
           </FieldLabel>
           <Textarea {...form.inputProps("note")} id={id("note")} rows={3} />
         </Field>
@@ -795,13 +807,13 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
       {form.formError && (
         // 固定した操作の領域（FormActions）に隠れないよう、下の余白を空けて表示の範囲に入れる
         <Alert ref={errorRef} variant={unknown ? "warning" : "destructive"} role="alert" className="scroll-mb-40" data-testid="edit-form-error">
-          <AlertTitle>{unknown ? "保存されたかを確かめられていません" : "保存できませんでした"}</AlertTitle>
+          <AlertTitle>{unknown ? i18nText("保存されたかを確かめられていません") : i18nText("保存できませんでした")}</AlertTitle>
           {/* 見出しと同じ文を説明の先頭で繰り返さない（Registry の既定の文は、見出しと同じ文で始まる） */}
-          <AlertDescription>{form.formError.replace(/^保存されたかを確かめられていません。/, "")}</AlertDescription>
+          <AlertDescription>{i18nText(form.formError.replace(/^保存されたかを確かめられていません。/, ""))}</AlertDescription>
           {unknown && (
             <AlertAction>
               <Button type="button" size="sm" variant="secondary" loading={checking} onClick={() => void checkSaved()} data-testid="edit-check">
-                保存されたかを確認
+                {i18nText("保存されたかを確認")}
               </Button>
             </AlertAction>
           )}
@@ -813,8 +825,9 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
         notice={
           <>
             <SaveBlockerNotice
+              {...{ locale }}
               id="pi-edit-notice"
-              blockers={form.blockers}
+              blockers={form.blockers.map((blocker) => ({ ...blocker, label: i18nText(blocker.label) }))}
               reason={unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}
               unchanged={form.unchanged}
               detail
@@ -822,17 +835,17 @@ function EditForm({ customer, params }: { customer: PiCustomer; params: URLSearc
             />
             {!edit.allowed && edit.reason && (
               <p id="pi-edit-blocked" className={onlyOfflineReason([edit.reason], connectivity) ? "sr-only" : "text-ui text-muted-foreground"} data-testid="edit-blocked">
-                {edit.reason}
+                {i18nText(edit.reason)}
               </p>
             )}
           </>
         }
       >
         <Button type="button" variant="secondary" onClick={() => nav.navigate(back)} disabled={form.submitting}>
-          キャンセル
+          {i18nText("キャンセル")}
         </Button>
         <Button type="submit" loading={form.submitting} disabled={!canPress} focusableWhenDisabled aria-describedby={!edit.allowed && edit.reason ? "pi-edit-notice pi-edit-blocked" : "pi-edit-notice"} data-testid="edit-submit">
-          保存する
+          {i18nText("保存する")}
         </Button>
       </FormActions>
     </form>

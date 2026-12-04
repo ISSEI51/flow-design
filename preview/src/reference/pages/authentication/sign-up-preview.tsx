@@ -28,7 +28,7 @@ const problemOf = (code: string | null | undefined): InvitationProblem | "alread
   }
 }
 
-export function SignUpScreen({ params, backend, router, session, handoff }: ReferencePageContext<"auth.sign-up"> & { handoff: AuthHandoff }) {
+export function SignUpScreen({ params, backend, router, session, handoff, locale = "ja" }: ReferencePageContext<"auth.sign-up"> & { handoff: AuthHandoff; locale?: "ja" | "en" }) {
   const now = useMockNow()
   const token = params.invitation
   // ログインの画面から、確認の途中の登録に戻った場合（メモリで受け取り、1 回だけ使う）。
@@ -158,6 +158,7 @@ export function SignUpScreen({ params, backend, router, session, handoff }: Refe
 
   return (
     <SignUpPage
+      locale={locale}
       logo={<ProductLogo />}
       passwordRequirements={passwordPolicy}
       termsLabel={termsLabel}
@@ -187,7 +188,7 @@ export function SignUpScreen({ params, backend, router, session, handoff }: Refe
       }}
       onSignIn={() => router.navigate(destination("auth.sign-in"))}
       now={now}
-      notice={<DemoNotice backend={backend} email={mailTo} revision={revision} invitations={{ onOpen: (t) => router.navigate(destination("auth.sign-up", { invitation: t })) }} />}
+      notice={<DemoNotice backend={backend} email={mailTo} revision={revision} locale={locale} invitations={{ onOpen: (t) => router.navigate(destination("auth.sign-up", { invitation: t })) }} />}
     />
   )
 }

@@ -17,7 +17,7 @@ const reasonText = {
   reset: "パスワードを再設定しました。新しいパスワードでログインしてください。",
 } as const
 
-export function SignInScreen({ params, backend, router, session, replacedFrom, handoff }: ReferencePageContext<"auth.sign-in"> & { handoff: AuthHandoff }) {
+export function SignInScreen({ params, backend, router, session, replacedFrom, handoff, locale = "ja" }: ReferencePageContext<"auth.sign-in"> & { handoff: AuthHandoff; locale?: "ja" | "en" }) {
   const now = useMockNow()
   // 入力したメールアドレス（模擬の送信の記録を示すため）。最初は、前の画面から引き継いだ値
   const [initialEmail] = useState(() => handoff.email ?? "")
@@ -65,6 +65,7 @@ export function SignInScreen({ params, backend, router, session, replacedFrom, h
 
   return (
     <SignInPage
+      locale={locale}
       logo={<ProductLogo />}
       status={params.reason ? reasonText[params.reason] : undefined}
       initialEmail={initialEmail}
@@ -98,7 +99,7 @@ export function SignInScreen({ params, backend, router, session, replacedFrom, h
         router.navigate(destination("auth.sign-up"))
       }}
       now={now}
-      notice={<DemoNotice backend={backend} email={mailTo} showAccounts revision={revision} />}
+      notice={<DemoNotice backend={backend} email={mailTo} showAccounts revision={revision} locale={locale} />}
     />
   )
 }
@@ -108,7 +109,7 @@ export function SignInScreen({ params, backend, router, session, replacedFrom, h
  * 同じ利用者がログインし直すと、枠が元の画面を作り直す。別の利用者がログインした場合は、枠が最初の画面に置き換える。
  * 保持していた入力の復元は、元の画面が、現在の認可で確かめてから行う（initial-setup-preview.tsx）
  */
-export function ReauthenticationScreen({ previous, backend, router, handoff }: SessionLostContext & { handoff: AuthHandoff }) {
+export function ReauthenticationScreen({ previous, backend, router, handoff, locale = "ja" }: SessionLostContext & { handoff: AuthHandoff; locale?: "ja" | "en" }) {
   const now = useMockNow()
   // セッションを失ったことを、元の画面（Initial Setup）に伝える。元の画面は、作り直されたときに、この印があれば入力の復元を検討する
   useEffect(() => {
@@ -127,6 +128,7 @@ export function ReauthenticationScreen({ previous, backend, router, handoff }: S
   }
   return (
     <SignInPage
+      locale={locale}
       logo={<ProductLogo />}
       title="もう一度ログイン"
       description="ログインの有効期限が切れました。続けるには、もう一度ログインしてください。"
@@ -150,7 +152,7 @@ export function ReauthenticationScreen({ previous, backend, router, handoff }: S
         router.navigate(destination("auth.recovery"))
       }}
       now={now}
-      notice={<DemoNotice backend={backend} email={previous.email} revision={revision} />}
+      notice={<DemoNotice backend={backend} email={previous.email} revision={revision} locale={locale} />}
       testId="reauth"
     />
   )

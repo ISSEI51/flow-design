@@ -10,7 +10,7 @@ import { DemoNotice, isServiceUnavailable, ProductLogo, type AuthHandoff } from 
 // - 再設定の手続きの値（ticket）と確認コードは、Page の state（メモリ）だけにある。URL と handoff には入れない。
 // - 再設定が終わったら、ログインの画面へ移り（履歴を置き換える）、「パスワードを再設定しました」と知らせる。自動でログインしない。
 
-export function AccountRecoveryScreen({ backend, router, handoff }: ReferencePageContext<"auth.recovery"> & { handoff: AuthHandoff }) {
+export function AccountRecoveryScreen({ backend, router, handoff, locale = "ja" }: ReferencePageContext<"auth.recovery"> & { handoff: AuthHandoff; locale?: "ja" | "en" }) {
   const now = useMockNow()
   const [initialEmail] = useState(() => handoff.email ?? "")
   const [mailTo, setMailTo] = useState<string | null>(null)
@@ -27,6 +27,7 @@ export function AccountRecoveryScreen({ backend, router, handoff }: ReferencePag
   }
   return (
     <AccountRecoveryPage
+      locale={locale}
       logo={<ProductLogo />}
       initialEmail={initialEmail}
       passwordRequirements={passwordPolicy}
@@ -58,7 +59,7 @@ export function AccountRecoveryScreen({ backend, router, handoff }: ReferencePag
         router.navigate(destination("auth.sign-in"))
       }}
       now={now}
-      notice={<DemoNotice backend={backend} email={mailTo} revision={revision} />}
+      notice={<DemoNotice backend={backend} email={mailTo} revision={revision} locale={locale} />}
     />
   )
 }

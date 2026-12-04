@@ -34,7 +34,8 @@ function GettingStartedChecklist<Id extends string>({
   onVisibilityChange,
   onOpenTask,
   actionLabel,
-  title = "利用開始の準備",
+  title,
+  locale = "ja",
   scopeKey,
   headingLevel = 2,
   disabled = false,
@@ -51,6 +52,7 @@ function GettingStartedChecklist<Id extends string>({
   /** 作業のボタンの名前。押した結果がわかる名前にする（「顧客の一覧へ」など） */
   actionLabel: (item: Checklist<Id>["items"][number]) => string
   title?: string
+  locale?: "ja" | "en"
   /** 利用者と組織の組み合わせ。変わったら、完了の読み上げの比較をやり直す */
   scopeKey?: string
   headingLevel?: 2 | 3
@@ -62,6 +64,8 @@ function GettingStartedChecklist<Id extends string>({
   /** disabled の理由（「表示の状態を保存しています」など）。ボタンの説明として関連付け、画面にも示す */
   disabledReason?: React.ReactNode
 }) {
+  const en = locale === "en"
+  title ??= en ? "Getting started" : "利用開始の準備"
   const id = React.useId()
   const headingId = `${id}-title`
   const listId = `${id}-list`
@@ -97,8 +101,8 @@ function GettingStartedChecklist<Id extends string>({
     if (added.length === 0) return
     setMessage(
       doneCount === total
-        ? `すべての作業が完了しました（${total} 件）`
-        : `「${added.map((a) => a.title).join("」「")}」が完了しました。${total} 件中 ${doneCount} 件が完了しています`
+        ? (en ? `All ${total} tasks are complete` : `すべての作業が完了しました（${total} 件）`)
+        : (en ? `${added.map((a) => a.title).join(", ")} completed. ${doneCount} of ${total} tasks complete` : `「${added.map((a) => a.title).join("」「")}」が完了しました。${total} 件中 ${doneCount} 件が完了しています`)
     )
     // items は doneKey と scopeKey で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,12 +126,12 @@ function GettingStartedChecklist<Id extends string>({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <Heading id={headingId} className="text-heading">
-                {title}が完了しました
+                {en ? `${title} complete` : `${title}が完了しました`}
               </Heading>
-              <p className="text-ui text-muted-foreground">{total} 件の作業がすべて完了しています。</p>
+              <p className="text-ui text-muted-foreground">{en ? `All ${total} tasks are complete.` : `${total} 件の作業がすべて完了しています。`}</p>
             </div>
             <Button variant="ghost" size="sm" {...visibilityControl} onClick={() => onVisibilityChange("hidden")}>
-              閉じる
+              {en ? "Close" : "閉じる"}
             </Button>
           </div>
           {reason}
@@ -139,7 +143,7 @@ function GettingStartedChecklist<Id extends string>({
               {title}
             </Heading>
             <p className="text-ui text-muted-foreground tabular-nums" data-slot="getting-started-count">
-              {total} 件中 {doneCount} 件完了
+              {en ? `${doneCount} of ${total} complete` : `${total} 件中 ${doneCount} 件完了`}
             </p>
             <div className="ms-auto flex flex-wrap gap-2">
               <Button
@@ -150,16 +154,16 @@ function GettingStartedChecklist<Id extends string>({
                 aria-controls={expanded ? listId : undefined}
                 onClick={() => onVisibilityChange(expanded ? "collapsed" : "expanded")}
               >
-                {expanded ? "折りたたむ" : "作業を表示"}
+                {expanded ? (en ? "Collapse" : "折りたたむ") : (en ? "Show tasks" : "作業を表示")}
               </Button>
               <Button variant="ghost" size="sm" {...visibilityControl} onClick={() => onVisibilityChange("hidden")}>
-                非表示にする
+                {en ? "Hide" : "非表示にする"}
               </Button>
             </div>
           </div>
           {reason}
-          <Progress value={total === 0 ? 0 : (doneCount / total) * 100} getAriaValueText={() => `${total} 件中 ${doneCount} 件完了`}>
-            <ProgressLabel className="sr-only">{title}の進捗</ProgressLabel>
+          <Progress value={total === 0 ? 0 : (doneCount / total) * 100} getAriaValueText={() => en ? `${doneCount} of ${total} complete` : `${total} 件中 ${doneCount} 件完了`}>
+            <ProgressLabel className="sr-only">{en ? `${title} progress` : `${title}の進捗`}</ProgressLabel>
           </Progress>
           {expanded && (
             <ol id={listId} className="flex flex-col">
@@ -177,9 +181,9 @@ function GettingStartedChecklist<Id extends string>({
                   )}
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <p className={cn("text-ui font-medium [word-break:auto-phrase]", item.done && "text-muted-foreground")}>
-                      <span className="sr-only">{item.done ? "完了：" : "未完了："}</span>
+                      <span className="sr-only">{item.done ? (en ? "Complete: " : "完了：") : (en ? "Incomplete: " : "未完了：")}</span>
                       {item.title}
-                      {item.required && <span className="ms-2 text-caption font-normal text-muted-foreground">必須</span>}
+                      {item.required && <span className="ms-2 text-caption font-normal text-muted-foreground">{en ? "Required" : "必須"}</span>}
                     </p>
                     {item.description && !item.done && (
                       // 狭い領域では補足の説明を省き、通常の操作の領域を圧迫しない。
@@ -188,7 +192,7 @@ function GettingStartedChecklist<Id extends string>({
                   </div>
                   {item.done ? (
                     <span aria-hidden="true" className="col-start-2 text-ui text-success @md/checklist:col-start-3">
-                      完了
+                      {en ? "Complete" : "完了"}
                     </span>
                   ) : (
                     <Button

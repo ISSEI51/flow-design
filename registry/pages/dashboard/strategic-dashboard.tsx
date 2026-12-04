@@ -194,6 +194,8 @@ type StrategicTrendControls = {
 }
 
 type StrategicDashboardProps = {
+  /** Display language. Omitted for existing Japanese product integrations. */
+  locale?: "ja" | "en"
   title?: string
   description?: React.ReactNode
   /** 集計の時点（「2026/11/25 10:00 時点の集計」）。集計の応答から作る */
@@ -232,6 +234,7 @@ function StrategicMetricView({
   size,
   status,
   sharedReason,
+  locale = "ja",
   className,
 }: {
   metric: StrategicMetric
@@ -239,6 +242,7 @@ function StrategicMetricView({
   status: BrowseDataStatus
   /** すべての指標に共通する、比較できない理由（領域に 1 回だけ示す）。この理由の指標は、比較の値だけを示す */
   sharedReason?: string | null
+  locale?: "ja" | "en"
   className?: string
 }) {
   const m = metric
@@ -252,12 +256,12 @@ function StrategicMetricView({
       label={m.label}
       value={loadable(status, m.value)}
       format={m.format}
-      emptyLabel={m.emptyLabel}
+      emptyLabel={m.emptyLabel ?? (locale === "en" ? "No data" : undefined)}
       status={m.status}
       note={m.note}
       definition={
         m.definition ? (
-          <MetricDefinition label={m.label} exact={m.format.style === "ratio" ? null : exact}>
+          <MetricDefinition label={m.label} exact={m.format.style === "ratio" ? null : exact} locale={locale}>
             <p>{m.definition}</p>
           </MetricDefinition>
         ) : undefined
@@ -310,18 +314,19 @@ function bridgeGap(v: MrrBridgeValues) {
   return v.end - (v.start + v.added + v.expansion - v.contraction - v.churn + v.transferIn - v.transferOut)
 }
 
-function BridgeContent({ data, title }: { data: StrategicBridge; title: string }) {
+function BridgeContent({ data, title, locale = "ja" }: { data: StrategicBridge; title: string; locale?: "ja" | "en" }) {
+  const en = locale === "en"
   const t = data.total
   const f = data.format
   const items = [
-    { key: "added", label: "新規", value: t.added },
-    { key: "expansion", label: "増額", value: t.expansion },
-    { key: "contraction", label: "減額", value: -t.contraction },
-    { key: "churn", label: "解約", value: -t.churn },
+    { key: "added", label: en ? "New" : "新規", value: t.added },
+    { key: "expansion", label: en ? "Expansion" : "増額", value: t.expansion },
+    { key: "contraction", label: en ? "Contraction" : "減額", value: -t.contraction },
+    { key: "churn", label: en ? "Churn" : "解約", value: -t.churn },
     ...(data.showTransfers
       ? [
-          { key: "transferIn", label: `${data.rowLabel}の変更による移入`, value: t.transferIn },
-          { key: "transferOut", label: `${data.rowLabel}の変更による移出`, value: -t.transferOut },
+          { key: "transferIn", label: en ? `Transfer into ${data.rowLabel}` : `${data.rowLabel}の変更による移入`, value: t.transferIn },
+          { key: "transferOut", label: en ? `Transfer out of ${data.rowLabel}` : `${data.rowLabel}の変更による移出`, value: -t.transferOut },
         ]
       : []),
   ]
@@ -336,10 +341,10 @@ function BridgeContent({ data, title }: { data: StrategicBridge; title: string }
     <div className="flex min-w-0 flex-col gap-8">
       <TableScrollArea className="max-w-xl" data-testid="strategic-bridge-total">
         <Table>
-          <TableCaption className="sr-only">{title}（期首から期末まで）</TableCaption>
+          <TableCaption className="sr-only">{en ? `${title}, start to end of period` : `${title}（期首から期末まで）`}</TableCaption>
           <TableBody>
             <TableRow data-row-key="start">
-              <TableCell className="font-medium">期首（{data.startLabel}）</TableCell>
+              <TableCell className="font-medium">{en ? `Start (${data.startLabel})` : `期首（${data.startLabel}）`}</TableCell>
               <TableCell align="right" className="tabular-nums">
                 {formatText(t.start, { ...f, notation: "standard" })}
               </TableCell>
@@ -355,7 +360,7 @@ function BridgeContent({ data, title }: { data: StrategicBridge; title: string }
           </TableBody>
           <TableFooter>
             <TableRow data-row-key="end">
-              <TableCell className="font-semibold">期末（{data.endLabel}）</TableCell>
+              <TableCell className="font-semibold">{en ? `End (${data.endLabel})` : `期末（${data.endLabel}）`}</TableCell>
               <TableCell align="right" className="font-semibold tabular-nums">
                 {formatText(t.end, { ...f, notation: "standard" })}
               </TableCell>
@@ -366,24 +371,24 @@ function BridgeContent({ data, title }: { data: StrategicBridge; title: string }
       {gap !== null && gap !== 0 && (
         <Alert variant="warning" data-testid="strategic-bridge-gap">
           <TriangleAlert aria-hidden="true" />
-          <AlertTitle>期首と増減の合計が、期末と一致しません</AlertTitle>
-          <AlertDescription>差：{signed(gap, f)}。増減の内訳が欠けている可能性があります。</AlertDescription>
+          <AlertTitle>{en ? "Changes do not reconcile with the ending value" : "期首と増減の合計が、期末と一致しません"}</AlertTitle>
+          <AlertDescription>{en ? `Difference: ${signed(gap, f)}. Some changes may be missing.` : `差：${signed(gap, f)}。増減の内訳が欠けている可能性があります。`}</AlertDescription>
         </Alert>
       )}
       {data.rows.length > 0 && (
         <div className="flex min-w-0 flex-col gap-3">
-          <h3 className="text-heading">{data.rowLabel}ごとの増減</h3>
+          <h3 className="text-heading">{en ? `Changes by ${data.rowLabel.toLowerCase()}` : `${data.rowLabel}ごとの増減`}</h3>
           <TableScrollArea className="max-w-full" data-testid="strategic-bridge-rows" data-scroll-key="bridge-rows">
             <Table>
-              <TableCaption className="sr-only">{data.rowLabel}ごとの{title}。行の合計は全体と一致します</TableCaption>
+              <TableCaption className="sr-only">{en ? `${title} by ${data.rowLabel.toLowerCase()}. Rows reconcile with the total.` : `${data.rowLabel}ごとの${title}。行の合計は全体と一致します`}</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>{data.rowLabel}</TableHead>
-                  <TableHead align="right">期首</TableHead>
-                  <TableHead align="right">新規</TableHead>
-                  <TableHead align="right">増額・減額・{data.rowLabel}の変更（純額）</TableHead>
-                  <TableHead align="right">解約</TableHead>
-                  <TableHead align="right">期末</TableHead>
+                  <TableHead align="right">{en ? "Start" : "期首"}</TableHead>
+                  <TableHead align="right">{en ? "New" : "新規"}</TableHead>
+                  <TableHead align="right">{en ? "Net changes" : `増額・減額・${data.rowLabel}の変更（純額）`}</TableHead>
+                  <TableHead align="right">{en ? "Churn" : "解約"}</TableHead>
+                  <TableHead align="right">{en ? "End" : "期末"}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -410,7 +415,7 @@ function BridgeContent({ data, title }: { data: StrategicBridge; title: string }
               </TableBody>
               <TableFooter>
                 <TableRow data-row-key="total">
-                  <TableCell className="font-semibold">合計</TableCell>
+                  <TableCell className="font-semibold">{en ? "Total" : "合計"}</TableCell>
                   <TableCell align="right" className="whitespace-nowrap font-semibold tabular-nums">
                     {formatText(t.start, { ...f, notation: "standard" })}
                   </TableCell>
@@ -432,7 +437,7 @@ function BridgeContent({ data, title }: { data: StrategicBridge; title: string }
           </TableScrollArea>
           {!rowsMatch && (
             <p className="text-caption text-foreground" data-testid="strategic-bridge-rows-mismatch">
-              {data.rowLabel}ごとの合計が、全体の値と一致しません。
+              {en ? `The sum by ${data.rowLabel.toLowerCase()} does not match the total.` : `${data.rowLabel}ごとの合計が、全体の値と一致しません。`}
             </p>
           )}
         </div>
@@ -446,13 +451,13 @@ function BridgeContent({ data, title }: { data: StrategicBridge; title: string }
  * Cross-filtering の適用の注記。解除の Chip は、選択元の隣の内訳にだけ置く（同じ名前の解除の操作を、画面に 2 つ置かない）。
  * 推移には注記だけを置く
  */
-function CrossFilterNote({ crossFilter, onCleared, chip = true }: { crossFilter: StrategicCrossFilter; onCleared: (selection: { source: string; key: string }) => void; chip?: boolean }) {
+function CrossFilterNote({ crossFilter, onCleared, chip = true, locale = "ja" }: { crossFilter: StrategicCrossFilter; onCleared: (selection: { source: string; key: string }) => void; chip?: boolean; locale?: "ja" | "en" }) {
   const s = crossFilter.selected
   if (!s) return null
   return (
     <div className="flex min-w-0 flex-col items-start gap-2">
       <AnalysisScopeNote data-testid="strategic-cross-filter-note">
-        {s.dimensionLabel}「{s.label}」で絞り込んでいます（主要な指標は全体の値です）
+        {locale === "en" ? `Filtered by ${s.dimensionLabel}: ${s.label}. Key metrics remain totals.` : `${s.dimensionLabel}「${s.label}」で絞り込んでいます（主要な指標は全体の値です）`}
       </AnalysisScopeNote>
       {/* 解除は、ほかの分析の画面と同じ Chip（「選択中のプラン：スタンダードの条件を解除」）。解除した後は、選択元の行へフォーカスを戻す */}
       {chip && (
@@ -460,7 +465,7 @@ function CrossFilterNote({ crossFilter, onCleared, chip = true }: { crossFilter:
         filters={[
           {
             id: `${s.source}:${s.key}`,
-            label: `選択中の${s.dimensionLabel}`,
+            label: locale === "en" ? `Selected ${s.dimensionLabel}` : `選択中の${s.dimensionLabel}`,
             value: s.label,
             onRemove: () => {
               crossFilter.onClear()
@@ -478,7 +483,8 @@ function CrossFilterNote({ crossFilter, onCleared, chip = true }: { crossFilter:
 const withNo = (noun: string) => (/[A-Za-z0-9]$/.test(noun) ? `${noun} の` : `${noun}の`)
 
 function StrategicDashboard({
-  title = "事業の状況",
+  locale = "ja",
+  title,
   description,
   asOfLabel,
   conditions: c,
@@ -486,8 +492,8 @@ function StrategicDashboard({
   trend,
   trendControls,
   bridge,
-  bridgeTitle = "MRR の増減",
-  bridgeDescription = "顧客ごとに、期首と期末の月額を比べています。",
+  bridgeTitle = locale === "en" ? "MRR changes" : "MRR の増減",
+  bridgeDescription = locale === "en" ? "Compares monthly values per customer from the start to the end of the period." : "顧客ごとに、期首と期末の月額を比べています。",
   breakdowns,
   crossFilter,
   attention = [],
@@ -495,6 +501,7 @@ function StrategicDashboard({
   scopeNote,
   className,
 }: StrategicDashboardProps) {
+  const en = locale === "en"
   const o = overview.data
   const st = overview.status
   // Cross-filtering を解除した後に、選択元の行へフォーカスを戻す（押した Chip がなくなるため）。
@@ -530,11 +537,11 @@ function StrategicDashboard({
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>{title}</PageHeaderTitle>
+          <PageHeaderTitle>{title ?? (en ? "Business overview" : "事業の状況")}</PageHeaderTitle>
           {(description || asOfLabel) && (
             <PageHeaderDescription>
               {asOfLabel && <span data-testid="strategic-as-of">{asOfLabel}</span>}
-              {asOfLabel && description ? "。" : null}
+              {asOfLabel && description ? (en ? ". " : "。") : null}
               {description}
             </PageHeaderDescription>
           )}
@@ -543,8 +550,8 @@ function StrategicDashboard({
 
       {/* ページ全体の条件。Page Header の直下に置き、すべての領域に適用する */}
       <div className="flex min-w-0 flex-col gap-3">
-        <div role="group" aria-label="ページ全体の条件" className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4" data-testid="strategic-conditions">
-          <AnalysisPeriodFilter value={c.period} onValueChange={c.onPeriodChange} presets={c.presets} resolved={c.resolved} context={c.context} min={c.min} />
+        <div role="group" aria-label={en ? "Dashboard filters" : "ページ全体の条件"} className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4" data-testid="strategic-conditions">
+          <AnalysisPeriodFilter value={c.period} onValueChange={c.onPeriodChange} presets={c.presets} resolved={c.resolved} context={c.context} min={c.min} locale={en ? "en-US" : "ja-JP"} />
           <ComparisonSelect
             value={c.comparison}
             onValueChange={c.onComparisonChange}
@@ -555,6 +562,7 @@ function StrategicDashboard({
             customRange={c.customRange}
             onCustomRangeChange={c.onCustomRangeChange}
             min={c.min}
+            locale={en ? "en-US" : "ja-JP"}
             className="max-w-sm"
           />
           {c.filters}
@@ -568,17 +576,17 @@ function StrategicDashboard({
       <SectionStack spacing="section">
         {/* 1 現在の状況 */}
         <AnalysisRegion
-          title="主要な指標"
+          title={en ? "Key metrics" : "主要な指標"}
           status={st}
           staleLabel={overview.staleLabel}
-          error={regionErrorOf(overview, "主要な指標")}
+          error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標", locale)}
           conditions={
             scopeNote || sharedReason ? (
               <>
                 {scopeNote && <AnalysisScopeNote>{scopeNote}</AnalysisScopeNote>}
                 {sharedReason && (
                   <AnalysisScopeNote data-testid="strategic-comparison-note">
-                    {comparisons[0].label}の増減は示していません（{sharedReason}）。比較の値だけを示しています。
+                    {en ? `${comparisons[0].label}: change is not shown (${sharedReason}). The comparison value remains visible.` : `${comparisons[0].label}の増減は示していません（${sharedReason}）。比較の値だけを示しています。`}
                   </AnalysisScopeNote>
                 )}
               </>
@@ -590,12 +598,12 @@ function StrategicDashboard({
             {o ? (
               <>
                 <MetricGroup minItemWidth="100%">
-                  <StrategicMetricView metric={o.primary} size="hero" status={st} sharedReason={sharedReason} />
+                  <StrategicMetricView metric={o.primary} size="hero" status={st} sharedReason={sharedReason} locale={locale} />
                 </MetricGroup>
                 {/* 同じ重要度の指標だけを、同じ大きさで並べる */}
                 <MetricGroup minItemWidth="14rem" className="gap-y-10">
                   {o.metrics.map((m) => (
-                    <StrategicMetricView key={m.id} metric={m} size="secondary" status={st} sharedReason={sharedReason} />
+                    <StrategicMetricView key={m.id} metric={m} size="secondary" status={st} sharedReason={sharedReason} locale={locale} />
                   ))}
                 </MetricGroup>
               </>
@@ -615,28 +623,29 @@ function StrategicDashboard({
 
         {/* 2 推移 */}
         <AnalysisRegion
-          title={trendData ? `${withNo(trendData.metricLabel)}推移` : "推移"}
+          title={en ? `${trendData?.metricLabel ?? "Metric"} trend` : trendData ? `${withNo(trendData.metricLabel)}推移` : "推移"}
           divider
           status={trend.status}
           staleLabel={trend.staleLabel}
-          error={regionErrorOf(trend, "推移")}
+          error={regionErrorOf(trend, en ? "Trend" : "推移", locale)}
           actions={
             <div className="flex min-w-0 flex-wrap items-end gap-3">
-              <TrendMetricSelect controls={trendControls} />
-              <GranularitySelect value={trendControls.granularity} onValueChange={trendControls.onGranularityChange} options={trendControls.granularities} shown={trendControls.shownGranularities} />
+              <TrendMetricSelect controls={trendControls} label={en ? "Metric" : "指標"} />
+              <GranularitySelect value={trendControls.granularity} onValueChange={trendControls.onGranularityChange} options={trendControls.granularities} shown={trendControls.shownGranularities} locale={en ? "en-US" : "ja-JP"} />
             </div>
           }
-          conditions={crossFilter && appliesTo("trend") ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} chip={false} /> : null}
+          conditions={crossFilter && appliesTo("trend") ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} chip={false} locale={locale} /> : null}
           data-testid="strategic-trend"
         >
           {trendData ? (
             <DashboardTrendChart
-              title={`${withNo(trendData.metricLabel)}推移`}
+              title={en ? `${trendData.metricLabel} trend` : `${withNo(trendData.metricLabel)}推移`}
               description={trendData.description}
               points={trendData.points}
               format={trendData.format}
               currentLabel={trendData.currentLabel}
               baselineLabel={trendData.baselineLabel}
+              locale={locale}
               testId="strategic-trend-chart"
             />
           ) : (
@@ -648,30 +657,30 @@ function StrategicDashboard({
         {bridge && (
           <AnalysisRegion
             title={bridgeTitle}
-            description={bridge.data ? `${bridge.data.startLabel}（期首）から${bridge.data.endLabel}（期末）までの増減。${bridgeDescription}` : undefined}
+            description={bridge.data ? (en ? `Changes from ${bridge.data.startLabel} to ${bridge.data.endLabel}. ${bridgeDescription}` : `${bridge.data.startLabel}（期首）から${bridge.data.endLabel}（期末）までの増減。${bridgeDescription}`) : undefined}
             divider
             status={bridge.status}
             staleLabel={bridge.staleLabel}
-            error={regionErrorOf(bridge, bridgeTitle)}
+            error={regionErrorOf(bridge, bridgeTitle, locale)}
             data-testid="strategic-bridge"
           >
-            {bridge.data ? <BridgeContent data={bridge.data} title={bridgeTitle} /> : <div className="h-64" />}
+            {bridge.data ? <BridgeContent data={bridge.data} title={bridgeTitle} locale={locale} /> : <div className="h-64" />}
           </AnalysisRegion>
         )}
 
         {/* 3 内訳：関連する 2 つの内訳を並べる（狭い画面では 1 列） */}
         {breakdowns.length > 0 && (
           <AnalysisRegion
-            title="内訳"
+            title={en ? "Breakdown" : "内訳"}
             // 行を選ぶと何が起きるかを、両方の内訳に共通の説明として 1 回だけ示す（選択のボタンから aria-describedby で参照する）
-            description={crossFilter ? <span id={hintId}>行を選ぶと、{crossFilter.targetsLabel}を絞り込みます（主要な指標は全体の値のまま）。もう一度選ぶと解除します。</span> : undefined}
+            description={crossFilter ? <span id={hintId}>{en ? `Select a row to filter ${crossFilter.targetsLabel}. Key metrics remain totals. Select it again to clear.` : `行を選ぶと、${crossFilter.targetsLabel}を絞り込みます（主要な指標は全体の値のまま）。もう一度選ぶと解除します。`}</span> : undefined}
             divider
             status="ready"
             data-testid="strategic-breakdowns"
           >
             <PageColumns layout="equal">
               {breakdowns.map((b) => (
-                <BreakdownRegion key={b.id} breakdown={b} crossFilter={crossFilter} applied={appliesTo(b.id)} onCleared={onCleared} hintId={hintId} />
+                <BreakdownRegion key={b.id} breakdown={b} crossFilter={crossFilter} applied={appliesTo(b.id)} onCleared={onCleared} hintId={hintId} locale={locale} />
               ))}
             </PageColumns>
           </AnalysisRegion>
@@ -679,7 +688,7 @@ function StrategicDashboard({
 
         {/* 4 確認が必要な事項：実際の判断の対象がある場合だけ */}
         {attention.length > 0 && (
-          <AnalysisRegion title="確認が必要な事項" divider status="ready" data-testid="strategic-attention">
+          <AnalysisRegion title={en ? "Needs attention" : "確認が必要な事項"} divider status="ready" data-testid="strategic-attention">
             <ul className="flex max-w-3xl flex-col divide-y divide-border">
               {attention.map((a) => (
                 <li key={a.id} data-attention-id={a.id} className="flex flex-col gap-1 py-4 first:pt-0">
@@ -690,7 +699,7 @@ function StrategicDashboard({
                   {a.description && <p className="ps-6 text-ui text-muted-foreground [word-break:auto-phrase]">{a.description}</p>}
                   <span className="ps-6 pt-1">
                     <DrillDownLink origin={`attention-${a.id}`} href={a.link.href} onClick={a.link.onClick}>
-                      {a.linkLabel ?? "詳しく確かめる"}
+                      {a.linkLabel ?? (en ? "View details" : "詳しく確かめる")}
                     </DrillDownLink>
                   </span>
                 </li>
@@ -701,7 +710,7 @@ function StrategicDashboard({
 
         {/* 5 次の操作 */}
         {actions.length > 0 && (
-          <AnalysisRegion title="次の操作" divider status="ready" data-testid="strategic-actions">
+          <AnalysisRegion title={en ? "Next actions" : "次の操作"} divider status="ready" data-testid="strategic-actions">
             <ul className="flex flex-col gap-4">
               {actions.map((a) => (
                 <li key={a.id} className="flex flex-col gap-1">
@@ -720,12 +729,12 @@ function StrategicDashboard({
   )
 }
 
-function TrendMetricSelect({ controls }: { controls: StrategicTrendControls }) {
+function TrendMetricSelect({ controls, label = "指標" }: { controls: StrategicTrendControls; label?: string }) {
   const id = React.useId()
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <span id={id} className="text-caption text-muted-foreground">
-        指標
+        {label}
       </span>
       <Select items={controls.metricOptions} value={controls.metric} onValueChange={(v) => v && controls.onMetricChange(String(v))}>
         <SelectTrigger aria-labelledby={id} size="sm" className="w-44 max-w-full text-ui" data-testid="strategic-trend-metric">
@@ -744,6 +753,7 @@ function TrendMetricSelect({ controls }: { controls: StrategicTrendControls }) {
 }
 
 function BreakdownRegion({
+  locale = "ja",
   breakdown: b,
   crossFilter,
   applied,
@@ -755,6 +765,7 @@ function BreakdownRegion({
   applied: boolean
   onCleared: (selection: { source: string; key: string }) => void
   hintId: string
+  locale?: "ja" | "en"
 }) {
   const d = b.region.data
   const selected = crossFilter?.selected && crossFilter.selected.source === b.id ? crossFilter.selected.key : null
@@ -766,8 +777,8 @@ function BreakdownRegion({
       title={b.title}
       status={b.region.status}
       staleLabel={b.region.staleLabel}
-      error={regionErrorOf(b.region, b.title)}
-      conditions={crossFilter && applied ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} /> : null}
+      error={regionErrorOf(b.region, b.title, locale)}
+      conditions={crossFilter && applied ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} locale={locale} /> : null}
       data-testid={`strategic-breakdown-${b.id}`}
     >
       {d ? (
@@ -779,15 +790,16 @@ function BreakdownRegion({
             onSelect={crossFilter ? (item) => crossFilter.onToggle(b.id, item) : undefined}
             hintId={crossFilter ? hintId : undefined}
             testId={`strategic-breakdown-${b.id}-list`}
+            locale={locale}
           />
           <p className="text-caption text-muted-foreground tabular-nums" data-testid={`strategic-breakdown-${b.id}-total`}>
             {d.additive && (sum === null || d.total === null)
-              ? `全体 ${formatText(d.total, d.format)}（${sum === null ? `データのない${b.dimensionLabel}がある` : "全体の値がない"}ため、合計と照合していません）`
+              ? locale === "en" ? `Total ${formatText(d.total, d.format)} (cannot reconcile due to missing data)` : `全体 ${formatText(d.total, d.format)}（${sum === null ? `データのない${b.dimensionLabel}がある` : "全体の値がない"}ため、合計と照合していません）`
               : d.additive
               ? matches
-                ? `合計 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計と一致します）`
-                : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計 ${formatText(sum, d.format)} と一致しません）`
-              : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値は足し合わせられません）`}
+                ? locale === "en" ? `Total ${formatText(d.total, d.format)} (matches the sum by ${b.dimensionLabel})` : `合計 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計と一致します）`
+                : locale === "en" ? `Total ${formatText(d.total, d.format)} (does not match the sum by ${b.dimensionLabel}: ${formatText(sum, d.format)})` : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計 ${formatText(sum, d.format)} と一致しません）`
+              : locale === "en" ? `Total ${formatText(d.total, d.format)} (values by ${b.dimensionLabel} are not additive)` : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値は足し合わせられません）`}
           </p>
         </div>
       ) : (

@@ -7,6 +7,23 @@ const pages = JSON.parse(await readFile("site/content/pages.json", "utf8"))
 const dist = resolve("site/dist")
 const sitemap = await readFile(resolve(dist, "sitemap.xml"), "utf8")
 const index = JSON.parse(await readFile(resolve(dist, "search-index.json"), "utf8"))
+const galleryPages = pages.filter((page) => page.gallery)
+const galleryImage = (item, locale) => `/flow-design/${locale === "en" && item.gallery.imageEn ? item.gallery.imageEn : `gallery-images/${item.gallery.previewId}.jpg`}`
+assert.equal(galleryPages.length, 21, "Flow Business and 20 Pages must have gallery routes")
+const catalogIds = new Set()
+for (const group of ["app", "dashboard", "data-management", "analytics", "workflows", "settings", "authentication", "administration"]) {
+  const catalog = await readFile(resolve("preview/src/reference/pages", group, "catalog.ts"), "utf8")
+  for (const match of catalog.matchAll(/id:\s*["']([^"']+)["']/g)) catalogIds.add(match[1])
+}
+for (const item of galleryPages) {
+  assert.ok(catalogIds.has(item.gallery.previewId), `Missing existing preview: ${item.gallery.previewId}`)
+  assert.ok(item.path.startsWith("gallery/"), `Gallery route outside gallery: ${item.path}`)
+  assert.ok(item.gallery.note?.ja && item.gallery.note?.en, `Missing localized design note: ${item.id}`)
+  assert.ok(item.gallery.patternSources.every((source) => source.startsWith("docs/web/patterns/") && source.endsWith(".md")))
+  for (const source of item.gallery.patternSources) await access(source)
+  await access(resolve(dist, "gallery-images", `${item.gallery.previewId}.jpg`))
+  if (item.gallery.imageEn) await access(resolve(dist, item.gallery.imageEn))
+}
 assert.equal(new Set(pages.map((page) => page.id)).size, pages.length)
 let checked = 0
 for (const page of pages) {
@@ -22,6 +39,8 @@ for (const page of pages) {
     assert.ok(html.includes('hreflang="ja"') && html.includes('hreflang="en"'))
     assert.ok(html.includes('property="og:title"') && html.includes('property="og:description"'))
     assert.ok(html.includes(`<h1>${copy.heading}</h1>`))
+    if (page.id === "gallery") for (const item of galleryPages) assert.ok(html.includes(galleryImage(item, locale)), `Missing static Gallery image: ${item.gallery.previewId}`)
+    if (page.gallery) assert.ok(html.includes(galleryImage(page, locale)), `Missing static detail image: ${page.gallery.previewId}`)
     assert.equal(sitemap.includes(`<loc>https://issei51.github.io${path}</loc>`), page.published)
     assert.equal(html.includes('<meta name="robots" content="noindex">'), !page.published)
     assert.ok(index.some((item) => item.href === path && item.locale === locale))

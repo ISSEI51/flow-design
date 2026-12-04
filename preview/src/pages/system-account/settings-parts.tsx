@@ -1,9 +1,12 @@
+import { LocalizedDataRegionError } from "./locale"
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { decideAccess, unverifiedStatus, type AccessSnapshot } from "@/patterns/access"
 import { useBrowseData } from "@/patterns/browse-data"
-import { DataRegionError, LoadingReveal } from "@/patterns/data-states"
+import { LoadingReveal } from "@/patterns/data-states"
 import { classifySaveError } from "@/patterns/setting-save"
 import { SettingSaveStatus } from "@/patterns/setting-status"
 import { useUnsavedChanges } from "@/patterns/unsaved-changes"
@@ -125,7 +128,7 @@ export function SectionLoading({ rows = 3, testId }: { rows?: number; testId?: s
   return (
     <LoadingReveal loading data-testid={testId}>
       <div aria-busy="true" className="flex flex-col gap-6">
-        <span className="sr-only">読み込み中</span>
+        <span className="sr-only"><T>読み込み中</T></span>
         {Array.from({ length: rows }, (_, i) => (
           <div key={i} className="flex flex-col gap-2">
             <span data-slot="skeleton" aria-hidden="true" className="block h-4 w-40 rounded-sm bg-border motion-safe:animate-pulse" />
@@ -138,7 +141,8 @@ export function SectionLoading({ rows = 3, testId }: { rows?: number; testId?: s
 }
 
 export function SectionLoadError({ title, onRetry }: { title: string; onRetry: () => void }) {
-  return <DataRegionError title={title} description="サーバーに接続できませんでした（模擬）。" onRetry={onRetry} />
+  const t = useSystemAccountText()
+  return <LocalizedDataRegionError title={title} description={t("サーバーに接続できませんでした（模擬）。")} onRetry={onRetry} />
 }
 
 /** 明示的な保存のフォームの未保存の変更を、親に知らせる。アンマウントで解除する */
@@ -267,7 +271,7 @@ export function FormFooter({
         </Button>
         {/* 結果が不明な間は破棄できない（サーバーに保存された可能性がある）。確認の後に取り消せる */}
         <Button type="button" variant="ghost" disabled={!form.canDiscard} onClick={form.discard} data-testid={`${testId}-discard`}>
-          変更を取り消す
+          <T>変更を取り消す</T>
         </Button>
         {extra}
       </div>
@@ -310,11 +314,11 @@ export function ActionStatus({ state, onVerify, testId }: { state: ActionState; 
           state.kind === "failed" ? "text-ui text-destructive" : state.kind === "unknown" ? "text-ui text-warning" : "text-ui text-muted-foreground"
         }
       >
-        {text}
+        <T>{text}</T>
       </p>
       {state.kind === "unknown" && onVerify && (
         <Button variant="outline" size="sm" onClick={onVerify}>
-          状態を確認
+          <T>状態を確認</T>
         </Button>
       )}
     </div>
