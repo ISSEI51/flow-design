@@ -6,6 +6,7 @@ import { closeSync, createWriteStream, mkdtempSync, openSync } from "node:fs"
 import { access, mkdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { finished } from "node:stream/promises"
 import { fileURLToPath } from "node:url"
 import { chromium, expect } from "@playwright/test"
 import { verifyReleaseHttp } from "./check-release-http.mjs"
@@ -73,8 +74,18 @@ async function browserRun(label, cwd, executable, args, url, check, checkServerD
   const log = join(record, `${label}-server.log`)
   const stream = createWriteStream(log)
   const child = spawn(executable, args, { cwd, env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", "pipe", "pipe"] })
-  child.stdout.pipe(stream); child.stderr.pipe(stream)
+  child.stdout.pipe(stream, { end: false }); child.stderr.pipe(stream, { end: false })
+  const closed = new Promise((done) => child.once("close", done))
+  child.once("exit", (code, signal) => console.log(`${label}: server exit code=${code} signal=${signal}`))
+  child.once("close", (code, signal) => console.log(`${label}: server close code=${code} signal=${signal}`))
+  async function waitForClose(ms) {
+    let timer
+    try {
+      return await Promise.race([closed.then(() => true), new Promise((done) => { timer = setTimeout(() => done(false), ms) })])
+    } finally { clearTimeout(timer) }
+  }
   let browser
+  let checkError
   try {
     await ready(url, child)
     browser = await chromium.launch()
@@ -107,14 +118,54 @@ async function browserRun(label, cwd, executable, args, url, check, checkServerD
     assert.deepEqual(errors, [], `Page errors in ${label}`)
     await page.screenshot({ path: join(record, `${label}.png`), fullPage: true })
     console.log(`${label}: browser pass`)
+  } catch (error) {
+    checkError = error
   } finally {
-    await browser?.close()
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill("SIGTERM")
-      await new Promise((done) => child.once("close", done))
+    const cleanupErrors = []
+    console.log(`${label}: browser close start`)
+    try {
+      await browser?.close()
+      console.log(`${label}: browser close pass`)
+    } catch (error) {
+      cleanupErrors.push(error)
+      console.error(`${label}: browser close failed`, error)
     }
-    stream.end()
+    console.log(`${label}: server stop start pid=${child.pid}`)
+    const priorErrors = cleanupErrors.length
+    try {
+      if (child.exitCode === null && child.signalCode === null) {
+        console.log(`${label}: server SIGTERM pid=${child.pid}`)
+        child.kill("SIGTERM")
+      }
+      if (!await waitForClose(5000)) {
+        const error = new Error(`${label}: server close did not finish within 5s of stop`)
+        cleanupErrors.push(error)
+        console.error(error)
+        if (child.exitCode === null && child.signalCode === null) {
+          console.error(`${label}: server SIGKILL pid=${child.pid}`)
+          child.kill("SIGKILL")
+        }
+        child.stdout.destroy(); child.stderr.destroy()
+        if (!await waitForClose(2000)) cleanupErrors.push(new Error(`${label}: server still did not close after SIGKILL and pipe shutdown`))
+      }
+      if (cleanupErrors.length === priorErrors) console.log(`${label}: server stop pass`)
+    } catch (error) {
+      cleanupErrors.push(error)
+      console.error(`${label}: server stop failed`, error)
+    }
+    console.log(`${label}: server log close start`)
+    try {
+      stream.end()
+      await finished(stream)
+      console.log(`${label}: server log close pass`)
+    } catch (error) {
+      cleanupErrors.push(error)
+      console.error(`${label}: server log close failed`, error)
+    }
+    if (checkError && cleanupErrors.length) throw new AggregateError([checkError, ...cleanupErrors], `${label}: browser check and cleanup failed`)
+    if (cleanupErrors.length) throw new AggregateError(cleanupErrors, `${label}: cleanup failed`)
   }
+  if (checkError) throw checkError
 }
 
 async function configureRegistry(project, namespace) {
@@ -175,7 +226,7 @@ try {
   assert.match(await readFile(join(vite, "tsconfig.app.json"), "utf8"), /"erasableSyntaxOnly": true/, "Vite's standard erasableSyntaxOnly must remain enabled")
   await command("vite-build", "npm", ["run", "build"], vite)
   const vitePort = await freePort()
-  await browserRun("vite-browser", vite, "npm", ["run", "preview", "--", "--host", "127.0.0.1", "--port", String(vitePort), "--strictPort"], `http://127.0.0.1:${vitePort}/`, async (page) => {
+  await browserRun("vite-browser", vite, process.execPath, [join(vite, "node_modules/vite/bin/vite.js"), "preview", "--host", "127.0.0.1", "--port", String(vitePort), "--strictPort"], `http://127.0.0.1:${vitePort}/`, async (page) => {
     await page.getByRole("button", { name: "Flow button" }).click()
     await expect.poll(() => page.locator("body").getAttribute("data-clicked")).toBe("yes")
   })
@@ -195,7 +246,7 @@ try {
   assert.match(await readFile(join(next, "tsconfig.json"), "utf8"), /"strict": true/, "Next's standard strict TypeScript setting must remain enabled")
   await command("next-build", "npm", ["run", "build"], next)
   const nextPort = await freePort()
-  await browserRun("next-browser", next, "npm", ["run", "start", "--", "--hostname", "127.0.0.1", "--port", String(nextPort)], `http://127.0.0.1:${nextPort}/registry-demo`, async (page) => {
+  await browserRun("next-browser", next, process.execPath, [join(next, "node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(nextPort)], `http://127.0.0.1:${nextPort}/registry-demo`, async (page) => {
     const serverHtml = await (await fetch(`http://127.0.0.1:${nextPort}/registry-demo`)).text()
     assert.match(serverHtml, /<h1(?:\s[^>]*)?>Registry server page<\/h1>/, "Next server HTML must contain the page heading before hydration")
     await expect(page.getByRole("heading", { name: "Registry server page" })).toBeVisible()
