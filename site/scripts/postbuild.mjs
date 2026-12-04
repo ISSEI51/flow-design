@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises"
 import { resolve, dirname } from "node:path"
 import { gzipSync } from "node:zlib"
 import { createPreviewArtifacts } from "./preview-artifacts.mjs"
+import { createWebsiteStaticRenderer } from "./website-static.mjs"
 
 const root = resolve("site")
 const dist = resolve(root, "dist")
@@ -14,6 +15,8 @@ const url = (locale, page) => `${base}${locale}/${page.path ? `${page.path}/` : 
 const entries = []
 const sitemap = []
 let markdownHeadingCount = 0
+const websiteStatic = await createWebsiteStaticRenderer()
+try {
 for (const page of pages) {
   for (const locale of ["ja", "en"]) {
     const copy = page[locale]
@@ -23,13 +26,18 @@ for (const page of pages) {
     const links = copy.links.map((link) => `<a href="${escape(link.target ? url(locale, pages.find((p) => p.id === link.target)) : link.external)}">${escape(link.label)}</a>`).join(" ")
     const content = `<a class="skip-link" href="#main">${locale === "ja" ? "本文へ移動" : "Skip to content"}</a><header class="site-header"><div class="header-inner"><a class="wordmark" href="${url(locale, pages[0])}">Flow Design</a></div></header><main id="main" class="main"><div class="hero"><p class="eyebrow">${escape(copy.eyebrow)}<span class="eyebrow-rule"></span></p><h1>${escape(copy.heading)}</h1><p class="intro">${escape(copy.body)}</p><nav class="hero-links" aria-label="${locale === "ja" ? "関連ページ" : "Related pages"}">${links}</nav></div></main>`
     const themeBoot = `<script>try{const saved=localStorage.getItem('flow-design-theme');const dark=saved==='dark'||(saved!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}catch{const dark=matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}</script>`
-    const html = shell.replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", `<head>${themeBoot}`).replace(/<title>Flow Design<\/title>/, head).replace('<div id="root"></div>', `<div id="root">${content}</div>`)
+    const localizedContent = content.replace("</main>", `${websiteStatic.render(page.id, locale)}</main>`)
+    const html = shell.replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", `<head>${themeBoot}`).replace(/<title>Flow Design<\/title>/, head).replace('<div id="root"></div>', `<div id="root">${localizedContent}</div>`)
     const file = resolve(dist, locale, page.path, "index.html")
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, html)
     if (page.published) sitemap.push(`<url><loc>${canonical}</loc><xhtml:link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"/><xhtml:link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"/></url>`)
     entries.push({ value: `${locale}:${page.id}`, label: copy.title, keywords: [copy.description, copy.heading, copy.body], href: url(locale, page), locale })
+    entries.push(...websiteStatic.searchEntries(page.id, locale).map((entry) => ({ value: entry.value, label: entry.label, keywords: entry.keywords, href: `${url(locale, page)}#${entry.anchor}`, locale })))
   }
+}
+} finally {
+  await websiteStatic.close()
 }
 // Repository documents remain the source of search labels and headings. Their results link to source until routed documentation exists.
 const glob = await import("node:fs/promises")
