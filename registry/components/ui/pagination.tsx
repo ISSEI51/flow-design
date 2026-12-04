@@ -224,12 +224,14 @@ function PageSizeSelect({
   pageSizeOptions,
   onPageSizeChange,
   unit,
+  label = "表示件数",
   disabled = false,
 }: {
   pageSize: number
   pageSizeOptions: readonly number[]
   onPageSizeChange: (size: number) => void
   unit: string
+  label?: string
   disabled?: boolean
 }) {
   const id = React.useId()
@@ -237,7 +239,7 @@ function PageSizeSelect({
   return (
     <div data-slot="pagination-page-size" className="flex items-center gap-2">
       <span id={id} className="text-ui whitespace-nowrap text-muted-foreground">
-        表示件数
+        {label}
       </span>
       <Select items={items} value={pageSize} disabled={disabled} onValueChange={(v) => v != null && onPageSizeChange(Number(v))}>
         <SelectTrigger size="sm" aria-labelledby={id} className="w-auto min-w-28 text-ui pointer-coarse:min-h-12">
@@ -254,6 +256,18 @@ function PageSizeSelect({
     </div>
   )
 }
+
+type PaginationLabels = Partial<{
+  pageSize: string
+  previous: string
+  next: string
+  first: string
+  last: string
+  page: (page: number) => string
+  compactPage: (page: number, pageCount: number) => string
+  range: (from: number, to: number, totalCount?: number) => { text: string; label: string }
+  shownCount: (count: number) => string
+}>
 
 type PaginationControlsProps = {
   /** 現在のページ。1 から数える */
@@ -273,6 +287,8 @@ type PaginationControlsProps = {
   showFirstLast?: boolean
   /** 件数の単位 */
   unit?: string
+  /** 表示範囲、件数選択、移動ボタンの文言。省略時は日本語。 */
+  labels?: PaginationLabels
   /** 処理中。移動の操作を受け付けない */
   disabled?: boolean
   className?: string
@@ -291,6 +307,7 @@ function PaginationControls({
   siblingCount = 1,
   showFirstLast,
   unit = "件",
+  labels,
   disabled = false,
   className,
   "aria-label": ariaLabel,
@@ -331,6 +348,7 @@ function PaginationControls({
     rangeText = `${formatCount(from)}–${formatCount(to)}${unit}目`
     rangeLabel = rangeText
   }
+  if (labels?.range) ({ text: rangeText, label: rangeLabel } = labels.range(empty ? 0 : from, empty ? 0 : to, totalCount))
 
   // ページ番号の並び（前後と最初・最後の移動を含む）が、置かれた領域に収まらない場合は、番号の代わりに「3 / 29」を示し、
   // 最初と最後のページへの移動を置く。操作は減らさず、ボタンの大きさ（指で操作する端末の 48px）も変えない。
@@ -353,6 +371,7 @@ function PaginationControls({
             pageSize={pageSize}
             pageSizeOptions={pageSizeOptions}
             unit={unit}
+            label={labels?.pageSize}
             disabled={disabled}
             onPageSizeChange={(size) => onPageSizeChange(size, pageForPageSize(current, pageSize, size))}
           />
@@ -361,11 +380,11 @@ function PaginationControls({
           <PaginationContent>
             {(firstLast || (pageCount !== undefined && !empty)) && (
               <PaginationItem className={firstLast ? undefined : compactOnly}>
-                <PaginationFirst disabled={!canPrev} onClick={() => go(1)} />
+                <PaginationFirst aria-label={labels?.first ?? "最初のページ"} disabled={!canPrev} onClick={() => go(1)} />
               </PaginationItem>
             )}
             <PaginationItem>
-              <PaginationPrevious disabled={!canPrev} onClick={() => go(current - 1)} />
+              <PaginationPrevious text={labels?.previous} disabled={!canPrev} onClick={() => go(current - 1)} />
             </PaginationItem>
             {items.map((item) =>
               typeof item === "number" ? (
@@ -373,7 +392,7 @@ function PaginationControls({
                   <PaginationLink
                     isActive={item === current}
                     disabled={disabled && item !== current}
-                    aria-label={`${item}ページ目`}
+                    aria-label={labels?.page?.(item) ?? `${item}ページ目`}
                     onClick={() => item !== current && go(item)}
                   >
                     {item}
@@ -396,17 +415,17 @@ function PaginationControls({
                     {formatCount(current)} / {formatCount(pageCount)}
                   </span>
                   <span className="sr-only">
-                    {formatCount(pageCount)}ページ中 {formatCount(current)}ページ目
+                    {labels?.compactPage?.(current, pageCount) ?? `${formatCount(pageCount)}ページ中 ${formatCount(current)}ページ目`}
                   </span>
                 </span>
               </PaginationItem>
             )}
             <PaginationItem>
-              <PaginationNext disabled={!canNext} onClick={() => go(current + 1)} />
+              <PaginationNext text={labels?.next} disabled={!canNext} onClick={() => go(current + 1)} />
             </PaginationItem>
             {pageCount !== undefined && (firstLast || !empty) && (
               <PaginationItem className={firstLast ? undefined : compactOnly}>
-                <PaginationLast disabled={!canNext} onClick={() => go(pageCount)} />
+                <PaginationLast aria-label={labels?.last ?? "最後のページ"} disabled={!canNext} onClick={() => go(pageCount)} />
               </PaginationItem>
             )}
           </PaginationContent>
@@ -427,6 +446,8 @@ type CursorPaginationProps = {
   onPageSizeChange?: (pageSize: number) => void
   pageSizeOptions?: readonly number[]
   unit?: string
+  /** 表示件数と移動ボタンの文言。省略時は日本語。 */
+  labels?: PaginationLabels
   disabled?: boolean
   className?: string
   "aria-label"?: string
@@ -444,6 +465,7 @@ function CursorPagination({
   onPageSizeChange,
   pageSizeOptions = [25, 50, 100],
   unit = "件",
+  labels,
   disabled = false,
   className,
   "aria-label": ariaLabel,
@@ -455,7 +477,7 @@ function CursorPagination({
       className={cn("flex flex-wrap items-center justify-between gap-x-6 gap-y-3", className)}
     >
       <p data-slot="pagination-range" aria-live="polite" className="text-ui tabular-nums whitespace-nowrap">
-        {shownCount !== undefined ? `${formatCount(shownCount)}${unit}を表示中` : null}
+        {shownCount !== undefined ? labels?.shownCount?.(shownCount) ?? `${formatCount(shownCount)}${unit}を表示中` : null}
       </p>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         {onPageSizeChange && pageSize !== undefined && (
@@ -463,6 +485,7 @@ function CursorPagination({
             pageSize={pageSize}
             pageSizeOptions={pageSizeOptions}
             unit={unit}
+            label={labels?.pageSize}
             disabled={disabled}
             onPageSizeChange={onPageSizeChange}
           />
@@ -471,6 +494,7 @@ function CursorPagination({
           <PaginationContent>
             <PaginationItem>
               <PaginationPrevious
+                text={labels?.previous}
                 disabled={disabled || !hasPrevious}
                 onClick={() => {
                   keep.mark()
@@ -480,6 +504,7 @@ function CursorPagination({
             </PaginationItem>
             <PaginationItem>
               <PaginationNext
+                text={labels?.next}
                 disabled={disabled || !hasNext}
                 onClick={() => {
                   keep.mark()
@@ -509,4 +534,4 @@ export {
   getPaginationItems,
   pageForPageSize,
 }
-export type { CursorPaginationProps, PaginationControlsProps, PaginationItemValue }
+export type { CursorPaginationProps, PaginationControlsProps, PaginationItemValue, PaginationLabels }

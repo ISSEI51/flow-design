@@ -49,19 +49,27 @@ type DateConstraints = {
 
 /** エラーの文言。製品は FieldError にこの文言か、独自の文言を表示する。 */
 function dateErrorMessage(error: DateRangeError, { min, max, locale = "ja-JP" }: DateConstraints & { locale?: string } = {}) {
+  const english = locale.toLowerCase().startsWith("en")
   switch (error) {
     case "format":
-      return `日付を ${dateFormatHint(locale)} の形式で入力してください（例：${formatDate(new Date(2026, 3, 1), locale)}）`
+      return english
+        ? `Enter a date in ${dateFormatHint(locale)} format (for example, ${formatDate(new Date(2026, 3, 1), locale)})`
+        : `日付を ${dateFormatHint(locale)} の形式で入力してください（例：${formatDate(new Date(2026, 3, 1), locale)}）`
     case "nonexistent":
-      return "存在しない日付です。月と日を確かめてください"
+      return english ? "This date does not exist. Check the month and day." : "存在しない日付です。月と日を確かめてください"
     case "out-of-range":
+      if (english) {
+        if (min && max) return `Enter a date from ${formatDate(min, locale)} through ${formatDate(max, locale)}.`
+        if (min) return `Enter a date on or after ${formatDate(min, locale)}.`
+        return `Enter a date on or before ${formatDate(max, locale)}.`
+      }
       if (min && max) return `${formatDate(min, locale)}〜${formatDate(max, locale)} の日付を入力してください`
       if (min) return `${formatDate(min, locale)} 以降の日付を入力してください`
       return `${formatDate(max, locale)} 以前の日付を入力してください`
     case "unavailable":
-      return "この日付は選べません。別の日付を選んでください"
+      return english ? "This date is unavailable. Choose another date." : "この日付は選べません。別の日付を選んでください"
     case "end-before-start":
-      return "終了日は開始日と同じか、それより後の日付にしてください"
+      return english ? "The end date must be on or after the start date." : "終了日は開始日と同じか、それより後の日付にしてください"
   }
 }
 
@@ -536,7 +544,7 @@ function DateRangePicker({
   const toMessage = draftTo.error
     ? dateErrorMessage(draftTo.error, { min, max, locale })
     : draftReversed
-      ? dateErrorMessage("end-before-start")
+      ? dateErrorMessage("end-before-start", { locale })
       : ""
 
   const commit = (side: "from" | "to", raw: string) => {
