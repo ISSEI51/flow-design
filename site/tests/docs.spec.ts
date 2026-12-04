@@ -163,7 +163,24 @@ test("Docs index exposes every established item and localized routes", async ({ 
   await expect(page.getByRole("link", { name: /registry\/components\/ui\/button\.tsx/ })).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design/blob/main/registry/components/ui/button.tsx")
   await expect(page.getByRole("heading", { name: "Exported symbols" })).toBeVisible()
   await expect(page.getByRole("row", { name: /loading loading\?: boolean/ })).toBeVisible()
-  await expect(page.getByText("The CLI installation command appears after Registry validation for this item.")).toBeVisible()
+  const release = JSON.parse(await readFile(resolve(root, "registry/releases/manifest.json"), "utf8")) as {
+    latest: string | null
+    cli: string | null
+    versions: Record<string, { status: string }>
+  }
+  const installation = page.getByRole("region", { name: "Installation" })
+  const pendingMessage = "The CLI installation command appears after Registry validation for this item."
+  if (release.latest === null) {
+    await expect(installation.getByText(pendingMessage, { exact: true })).toBeVisible()
+    await expect(installation.locator("pre code")).toHaveCount(0)
+  } else {
+    expect(release.versions[release.latest]?.status).toBe("released")
+    expect(release.cli).toMatch(/^\d+\.\d+\.\d+$/)
+    const command = installation.locator("pre code")
+    await expect(command).toHaveText(`npx shadcn@${release.cli} add @flow-design/button`)
+    await expect(command).toBeVisible()
+    await expect(installation.getByText(pendingMessage, { exact: true })).toHaveCount(0)
+  }
   await page.getByRole("combobox", { name: "Language" }).selectOption("ja")
   await expect(page).toHaveURL(/\/ja\/docs\/components\/button\/$/)
   await expect(page.getByText("処理を実行するための操作。ページの移動にはリンクを使う。").first()).toBeVisible()
