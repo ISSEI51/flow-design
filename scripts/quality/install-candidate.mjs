@@ -2,11 +2,10 @@ import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { createServer } from "node:http"
-import { closeSync, createWriteStream, mkdtempSync, openSync } from "node:fs"
+import { closeSync, mkdtempSync, openSync } from "node:fs"
 import { access, mkdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { finished } from "node:stream/promises"
 import { fileURLToPath } from "node:url"
 import { chromium, expect } from "@playwright/test"
 import { verifyReleaseHttp } from "./check-release-http.mjs"
@@ -72,12 +71,29 @@ async function ready(url, process) {
 
 async function browserRun(label, cwd, executable, args, url, check, checkServerDom) {
   const log = join(record, `${label}-server.log`)
-  const stream = createWriteStream(log)
-  const child = spawn(executable, args, { cwd, env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", "pipe", "pipe"] })
-  child.stdout.pipe(stream, { end: false }); child.stderr.pipe(stream, { end: false })
+  const fd = openSync(log, "w")
+  let child
+  try {
+    child = spawn(executable, args, { cwd, env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", fd, fd] })
+  } catch (error) {
+    try { closeSync(fd) } catch (closeError) { throw new AggregateError([error, closeError], `${label}: spawn and log close failed`) }
+    throw error
+  }
+  const childErrors = []
+  let startSettled = false
+  const started = new Promise((done) => {
+    child.once("spawn", () => { startSettled = true; done(null) })
+    child.on("error", (error) => {
+      childErrors.push(error)
+      console.error(`${label}: server process error`, error)
+      if (!startSettled) { startSettled = true; done(error) }
+    })
+  })
   const closed = new Promise((done) => child.once("close", done))
   child.once("exit", (code, signal) => console.log(`${label}: server exit code=${code} signal=${signal}`))
   child.once("close", (code, signal) => console.log(`${label}: server close code=${code} signal=${signal}`))
+  let logCloseError
+  try { closeSync(fd) } catch (error) { logCloseError = error }
   async function waitForClose(ms) {
     let timer
     try {
@@ -87,7 +103,11 @@ async function browserRun(label, cwd, executable, args, url, check, checkServerD
   let browser
   let checkError
   try {
+    const startError = await started
+    if (startError) throw startError
+    if (logCloseError) throw logCloseError
     await ready(url, child)
+    if (childErrors.length) throw childErrors[0]
     browser = await chromium.launch()
     if (checkServerDom) {
       const noJsContext = await browser.newContext({ javaScriptEnabled: false })
@@ -122,6 +142,7 @@ async function browserRun(label, cwd, executable, args, url, check, checkServerD
     checkError = error
   } finally {
     const cleanupErrors = []
+    if (logCloseError && logCloseError !== checkError) cleanupErrors.push(logCloseError)
     console.log(`${label}: browser close start`)
     try {
       await browser?.close()
@@ -133,7 +154,7 @@ async function browserRun(label, cwd, executable, args, url, check, checkServerD
     console.log(`${label}: server stop start pid=${child.pid}`)
     const priorErrors = cleanupErrors.length
     try {
-      if (child.exitCode === null && child.signalCode === null) {
+      if (child.pid && child.exitCode === null && child.signalCode === null) {
         console.log(`${label}: server SIGTERM pid=${child.pid}`)
         child.kill("SIGTERM")
       }
@@ -141,27 +162,19 @@ async function browserRun(label, cwd, executable, args, url, check, checkServerD
         const error = new Error(`${label}: server close did not finish within 5s of stop`)
         cleanupErrors.push(error)
         console.error(error)
-        if (child.exitCode === null && child.signalCode === null) {
+        if (child.pid && child.exitCode === null && child.signalCode === null) {
           console.error(`${label}: server SIGKILL pid=${child.pid}`)
           child.kill("SIGKILL")
         }
-        child.stdout.destroy(); child.stderr.destroy()
-        if (!await waitForClose(2000)) cleanupErrors.push(new Error(`${label}: server still did not close after SIGKILL and pipe shutdown`))
+        if (!await waitForClose(2000)) cleanupErrors.push(new Error(`${label}: server still did not close after SIGKILL`))
       }
       if (cleanupErrors.length === priorErrors) console.log(`${label}: server stop pass`)
     } catch (error) {
       cleanupErrors.push(error)
       console.error(`${label}: server stop failed`, error)
     }
-    console.log(`${label}: server log close start`)
-    try {
-      stream.end()
-      await finished(stream)
-      console.log(`${label}: server log close pass`)
-    } catch (error) {
-      cleanupErrors.push(error)
-      console.error(`${label}: server log close failed`, error)
-    }
+    for (const error of childErrors) if (error !== checkError) cleanupErrors.push(error)
+    if (logCloseError) console.error(`${label}: server log fd close failed`, logCloseError)
     if (checkError && cleanupErrors.length) throw new AggregateError([checkError, ...cleanupErrors], `${label}: browser check and cleanup failed`)
     if (cleanupErrors.length) throw new AggregateError(cleanupErrors, `${label}: cleanup failed`)
   }
