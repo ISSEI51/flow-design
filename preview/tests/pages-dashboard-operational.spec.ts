@@ -106,6 +106,27 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
       await step("open Operational Dashboard", () => page.goto(`/${BASE}`))
       await step("wait for reference backend", () => page.waitForFunction(() => window.__fdReference !== undefined))
       await step("observe connection and probe state", () => diagnostics.observe())
+      // 本社営業部の最初の描画と、最初の疎通の確認が終わってから、九州支店の確認を保留し、検証用の操作を押す。
+      // 描画の途中に押すと、押してから離すまでの間に配置が変わり、離す位置が summary の外になって開かない（WebKit で発生）。
+      // 接続の表示（ops-connection）がないことは、描画の前にも成り立つため、確認が終わった根拠にしない。
+      // - 描画：4 つの領域（AnalysisRegion）の data-status が ready（取得を終えて内容を描画した）
+      // - 疎通の確認：「10:00 に更新」（ops-updated）は、接続を確認できた（online）間だけ示す。この画面の online は、
+      //   疎通の確認（system.probe）の成功でだけ決まる（製品の要求の成功では online にしない）
+      // - 要求の記録：疎通の確認の要求がすべて完了している（保留の前に送られ、後から完了して配置を変える確認が残っていない）
+      await step("wait for initial dashboard", async () => {
+        for (const region of ["ops-issues", "ops-workload", "ops-queue", "ops-jobs"]) await expect(page.getByTestId(region)).toHaveAttribute("data-status", "ready")
+        await expect(page.getByTestId("ops-updated")).toBeVisible()
+      })
+      await step("wait for initial probe settled", () =>
+        expect
+          .poll(() =>
+            page.evaluate(() => {
+              const probes = window.__fdReference!.control.requests("system.probe")
+              return probes.length > 0 && probes.every((p) => p.settled)
+            })
+          )
+          .toBe(true)
+      )
       // 九州支店（対応が必要な事項がない組織）で、疎通の確認を保留する
       await step("hold system.probe", () => page.evaluate(() => window.__fdReference!.control.hold("system.probe")))
       const panel = await step("open verification panel", () => openVerify(page))
