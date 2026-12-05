@@ -708,6 +708,11 @@ test.describe("stale authorization results", () => {
   test("A → B → A with a server that ignores AbortSignal: only the last A response is applied; B never appears", async ({ page }) => {
     await open(page)
     await expect(ops(page)).toHaveAttribute("data-status", "ready")
+    // 基準の件数は、表示中の初回の A の応答がログの唯一の行として反映されてから読む
+    // （ready の属性を確認した時点では、初回の通知によるログの行がまだ DOM に追加されていないことがある）
+    const initialId = await ops(page).getAttribute("data-request-id")
+    expect(initialId).toMatch(/^\d+$/)
+    await expect(appliedLog(page)).toHaveText([`佐藤 花子（要求 ${initialId}）`])
     const before = await appliedLog(page).count()
     await server(page, (s) => Object.assign(s, { ignoreAbort: true }))
     await hold(page, "access")
@@ -749,6 +754,11 @@ test.describe("stale authorization results", () => {
   test("a response that arrives after unmount is not applied", async ({ page }) => {
     await open(page)
     await expect(ops(page)).toHaveAttribute("data-status", "ready")
+    // 基準の件数は、表示中の初回の A の応答がログの唯一の行として反映されてから読む
+    // （ready の属性を確認した時点では、初回の通知によるログの行がまだ DOM に追加されていないことがある）
+    const initialId = await ops(page).getAttribute("data-request-id")
+    expect(initialId).toMatch(/^\d+$/)
+    await expect(appliedLog(page)).toHaveText([`佐藤 花子（要求 ${initialId}）`])
     const before = await appliedLog(page).count()
     await server(page, (s) => Object.assign(s, { ignoreAbort: true }))
     await hold(page, "access")
