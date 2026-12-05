@@ -1600,14 +1600,23 @@ test.describe("Dashboard", { tag: "@webkit" }, () => {
 })
 
 // ---------------------------------------------------------------- screenshots
+// 撮影のまとまりごとに test を分ける（1 つの test に全部を入れると、遅い環境で 30 秒の期限に近づくため）。
+// 各 test は、最初の open で新しい文書を読み込む。分ける前も、各まとまりの最初の open で別のページへ移るため、ページの部品の状態は引き継いでいなかった。
+// 引き継いでいたのはスクロールの位置である（hash だけの移動では、スクロールの位置を戻さない）。全体の撮影（fullPage）と要素の撮影は、
+// 写る範囲がスクロールの位置に依存しない。ただし Data Table の 2 枚（sheet、columns）は表示領域だけを撮るため、写る範囲が、
+// 直前の Table の部分の撮影で決まったスクロールの位置に依存する。そのため、この 2 つのまとまりは同じ test に残す。
 test.describe("screenshots", () => {
-  test("pages", async ({ page }, info) => {
+  test("pages: full page captures", async ({ page }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     for (const id of pages) {
       await open(page, id)
       await page.waitForTimeout(id === "data-table" ? 1500 : 800)
       await page.screenshot({ path: `${dir}/${id}.png`, fullPage: true })
     }
+  })
+
+  test("pages: table sections, then the data table while operating", async ({ page }, info) => {
+    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await open(page, "table")
     await page.locator("section", { hasText: "横線と交互の背景色" }).first().screenshot({ path: `${dir}/table-lines-vs-striped.png` })
     await page.locator("section", { hasText: "列と行の数" }).first().screenshot({ path: `${dir}/table-compare.png` })
@@ -1634,10 +1643,18 @@ test.describe("screenshots", () => {
     await page.screenshot({ path: `${dir}/data-table-columns.png` })
     await page.keyboard.press("Escape")
     await page.getByTestId("state-loading").locator("xpath=..").screenshot({ path: `${dir}/data-table-states.png` })
+  })
+
+  test("pages: chart sections", async ({ page }, info) => {
+    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await open(page, "chart")
     await page.waitForTimeout(800)
     await page.getByTestId("chart-gallery").screenshot({ path: `${dir}/chart-gallery.png` })
     await page.locator("section", { hasText: "誤解を生まない表現" }).first().screenshot({ path: `${dir}/chart-good-bad.png` })
+  })
+
+  test("pages: pagination", async ({ page }, info) => {
+    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await open(page, "pagination")
     await page.locator("article").screenshot({ path: `${dir}/pagination.png` })
   })

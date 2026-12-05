@@ -73,11 +73,14 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await page.emulateMedia({ reducedMotion: "reduce" })
   })
 
-  test("capture the 20 pages in the reference application", async ({ page, isMobile }, info) => {
-    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
-    const widths = isMobile ? [null] : [null, 1440, 320]
-    const initial = page.viewportSize()!
-    for (const width of widths) {
+  // 幅（project の既定、1440、320）ごとに test を分ける（1 つの test で 60 回撮ると、遅い環境で 180 秒の期限に近づくため）。
+  // 各撮影は openApp で文書を読み込み直し、新しい模擬のバックエンドから始めるため、前の撮影の認可・設定・移動先に依存しない。
+  // モバイルの project は、分ける前と同じく端末の幅だけで撮る。
+  for (const width of [null, 1440, 320] as const) {
+    test(`capture the 20 pages in the reference application (${width ? `${width}px` : "project viewport"})`, async ({ page, isMobile }, info) => {
+      test.skip(isMobile && width !== null, "モバイルの project は、端末の幅だけで撮る")
+      const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+      const initial = page.viewportSize()!
       if (width) await page.setViewportSize({ width, height: 900 })
       const suffix = width ? `-${width}` : ""
       // 認証の画面（Minimal Shell）
@@ -97,9 +100,9 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
         await settled(page)
         await shotFull(page, `${dir}/pages-app-${name}${suffix}.png`)
       }
-    }
-    await page.setViewportSize(initial)
-  })
+      await page.setViewportSize(initial)
+    })
+  }
 
   test("capture owner loading separately from the ready create form at 320px", async ({ page }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
