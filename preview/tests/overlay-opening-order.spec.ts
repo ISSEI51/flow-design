@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { writeFileSync } from "node:fs"
 
 import { openedOverlay } from "./helpers"
 import type { ReferenceBackend } from "../src/reference"
@@ -48,7 +49,21 @@ async function expectMenuFitsTrigger(page: Page, trigger: Locator, menuSelector:
   const m = (await menu.boundingBox())!
   // 幅：トリガーの幅に従う（メニューの最小幅より狭いトリガーは、最小幅）
   const min = await menu.evaluate((el) => parseFloat(getComputedStyle(el).minWidth) || 0)
-  expect(Math.abs(m.width - Math.max(t.width, min))).toBeLessThanOrEqual(1)
+  const widthDelta = Math.abs(m.width - Math.max(t.width, min))
+  try {
+    expect(widthDelta).toBeLessThanOrEqual(1)
+  } catch (widthError) {
+    const info = test.info()
+    if (info.title === "Combobox inside a Dialog" && info.project.name === "webkit") {
+      const original = { triggerBox: t, menuBox: m, minWidth: min, widthDelta }
+      try {
+        writeFileSync(info.outputPath("overlay-width-failure.json"), JSON.stringify(original, null, 2))
+      } catch {
+        try { console.error(`OVERLAY-WIDTH-OUTPUT-FAILED ${JSON.stringify(original)}`) } catch { /* Keep the width failure. */ }
+      }
+    }
+    throw widthError
+  }
   // 位置：トリガーの上か下に接している（間隔は sideOffset の範囲）
   const gap = m.y >= t.y + t.height ? m.y - (t.y + t.height) : t.y - (m.y + m.height)
   expect(gap).toBeGreaterThanOrEqual(0)
