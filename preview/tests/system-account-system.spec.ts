@@ -2,6 +2,7 @@ import { appendFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
+import { saveSystemRetryFailure, systemRetryRecordApplies, systemRetryRecorderInitScript } from "./system-retry-failure-record"
 
 // Patterns / System & Account / System States の検品。期待値は指示書 7 章と 13 章（System States）の規則から決める。
 // 模擬のサーバーは window.__fdSaSystemServer で設定する。ページを読み込む前の設定は window.__fdSaSystemServerInit。
@@ -188,6 +189,13 @@ test.describe("System States page", { tag: "@webkit" }, () => {
 
 // ------------------------------------------------------------------ 状態と表示位置
 test.describe("System States: conditions and placement", () => {
+  // Linux の desktop の safe retry だけ：probe の受付を記録し、予期しない結果のときだけ結果のディレクトリへ保存する（本体は変えない）
+  test.beforeEach(async ({ page }, info) => {
+    if (systemRetryRecordApplies(info)) await page.addInitScript(systemRetryRecorderInitScript)
+  })
+  test.afterEach(async ({ page }, info) => {
+    if (systemRetryRecordApplies(info) && info.status !== info.expectedStatus) await saveSystemRetryFailure(page, info)
+  })
   test("operational: nothing about the normal state is shown; the banner and its live region are present and empty", async ({ page }) => {
     await page.clock.install()
     await open(page, { maintenance: [] })
