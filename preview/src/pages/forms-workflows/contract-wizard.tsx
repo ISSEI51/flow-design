@@ -1,3 +1,4 @@
+import { useFormsDiscardLabels, useFormsStepperLabels, useFormsText } from "./forms-copy"
 import { useEffect, useRef, useState } from "react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -12,6 +13,7 @@ import { Stepper } from "@/patterns/stepper"
 import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 import { checkSeats, deleteDraft, listCustomers, plans, readDraft, saveDraft, submitContract, customerName } from "../../data/forms-workflows/server"
+import { usePreviewLocale } from "../../preview-locale"
 
 // 契約の登録（複数のステップの例。製品側のコード）。
 // - 契約の種類で、後のステップが変わる（新規：顧客、契約の内容、支払い、確認。更新：更新する契約、契約の内容、確認）。
@@ -62,47 +64,47 @@ const stepFields: Record<StepId, (keyof ContractValues)[]> = {
 }
 
 const isNew = (v: ContractValues) => v.contractType === "new"
-const fields: FormFields<ContractValues> = {
-  contractType: { label: "契約の種類", required: true, requiredMessage: "契約の種類を選んでください" },
-  customerId: { label: "顧客", required: true, requiredMessage: "顧客を選んでください", active: isNew },
-  renewalOf: { label: "更新する契約", required: true, requiredMessage: "更新する契約を選んでください", active: (v) => v.contractType === "renewal" },
+const contractFields = (tr: (text: string) => string, locale: "ja" | "en"): FormFields<ContractValues> => ({
+  contractType: { label: tr("契約の種類"), required: true, requiredMessage: tr("契約の種類を選んでください") },
+  customerId: { label: tr("顧客"), required: true, requiredMessage: tr("顧客を選んでください"), active: isNew },
+  renewalOf: { label: tr("更新する契約"), required: true, requiredMessage: tr("更新する契約を選んでください"), active: (v) => v.contractType === "renewal" },
   plan: {
-    label: "プラン",
+    label: tr("プラン"),
     required: true,
-    requiredMessage: "プランを選んでください",
-    validate: (v) => (plans.some((p) => p.value === v) ? null : "選んでいたプランは提供を終了しました。別のプランを選んでください"),
+    requiredMessage: tr("プランを選んでください"),
+    validate: (v) => (plans.some((p) => p.value === v) ? null : tr("選んでいたプランは提供を終了しました。別のプランを選んでください")),
   },
   seats: {
-    label: "利用人数",
+    label: tr("利用人数"),
     required: true,
-    validate: (v) => (/^[1-9]\d{0,2}$/.test(v) ? null : "利用人数は 1〜999 の整数で入力してください"),
+    validate: (v) => (/^[1-9]\d{0,2}$/.test(v) ? null : tr("利用人数は 1〜999 の整数で入力してください")),
     // 利用人数の上限はプランで決まる。プランを変えると、人数が同じでも確かめ直す（asyncDeps）
-    validateAsync: (v, all, { signal }) => checkSeats(all.plan, v, { signal }),
+    validateAsync: (v, all, { signal }) => checkSeats(all.plan, v, { signal, locale }),
     asyncDeps: (all) => all.plan,
   },
-  start: { label: "開始日", required: true, requiredMessage: "開始日を入力してください" },
+  start: { label: tr("開始日"), required: true, requiredMessage: tr("開始日を入力してください") },
   payment: {
-    label: "支払い方法",
+    label: tr("支払い方法"),
     required: true,
-    requiredMessage: "支払い方法を選んでください",
+    requiredMessage: tr("支払い方法を選んでください"),
     active: isNew,
-    validate: (v, all) => (all.plan === "enterprise" && v === "card" ? "エンタープライズは請求書での支払いだけです。支払い方法を選び直してください" : null),
+    validate: (v, all) => (all.plan === "enterprise" && v === "card" ? tr("エンタープライズは請求書での支払いだけです。支払い方法を選び直してください") : null),
   },
   billingEmail: {
-    label: "請求書の送付先",
+    label: tr("請求書の送付先"),
     required: true,
     active: (v) => isNew(v) && v.payment === "invoice",
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : "メールアドレスの形式が正しくありません（例：keiri@example.com）"),
+    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : tr("メールアドレスの形式が正しくありません（例：keiri@example.com）")),
   },
-  cardHolder: { label: "カードの名義", required: true, active: (v) => isNew(v) && v.payment === "card" },
-}
+  cardHolder: { label: tr("カードの名義"), required: true, active: (v) => isNew(v) && v.payment === "card" },
+})
 
-function stepsFor(v: ContractValues): StepDefinition<StepId>[] {
-  const first: StepDefinition<StepId> = { id: "type", label: "契約の種類" }
+function stepsFor(v: ContractValues, tr: (text: string) => string): StepDefinition<StepId>[] {
+  const first: StepDefinition<StepId> = { id: "type", label: tr("契約の種類") }
   if (v.contractType === "new")
-    return [first, { id: "customer", label: "顧客" }, { id: "terms", label: "契約の内容" }, { id: "payment", label: "支払い" }, { id: "review", label: "確認" }]
+    return [first, { id: "customer", label: tr("顧客") }, { id: "terms", label: tr("契約の内容") }, { id: "payment", label: tr("支払い") }, { id: "review", label: tr("確認") }]
   if (v.contractType === "renewal")
-    return [first, { id: "renewal", label: "更新する契約" }, { id: "terms", label: "契約の内容" }, { id: "review", label: "確認" }]
+    return [first, { id: "renewal", label: tr("更新する契約") }, { id: "terms", label: tr("契約の内容") }, { id: "review", label: tr("確認") }]
   return [first]
 }
 
@@ -127,8 +129,13 @@ export function ContractWizard({
   onCancel: () => void
   stepperLayout?: "auto" | "horizontal" | "vertical" | "compact"
 }) {
+  const tr = useFormsText()
+  const locale = usePreviewLocale()
+  const stepperLabels = useFormsStepperLabels()
+  const discardLabels = useFormsDiscardLabels()
+  const fields = contractFields(tr, locale)
   const form = useFormState<ContractValues>({ initialValues: emptyContract, fields })
-  const steps = stepsFor(form.values)
+  const steps = stepsFor(form.values, tr)
   const blockedFields = new Set(form.blockers.map((b) => b.name))
   const isComplete = (id: StepId) => !stepFields[id].some((f) => blockedFields.has(f))
   const flow = useStepFlow<StepId>({ steps, isComplete, stepsKnown: form.values.contractType !== null })
@@ -155,7 +162,7 @@ export function ContractWizard({
     setResumeOffered(Boolean(d))
   }, [draftKey])
 
-  useUnsavedChanges({ dirty: (form.isDirty || form.status === "unknown") && !doneId, saving: form.submitting || draftSaving, unknown: form.status === "unknown", label: "契約の登録", revision: form.revision, onDiscard: form.discard })
+  useUnsavedChanges({ dirty: (form.isDirty || form.status === "unknown") && !doneId, saving: form.submitting || draftSaving, unknown: form.status === "unknown", label: tr("契約の登録"), revision: form.revision, onDiscard: form.discard })
 
   const stepBlockers = form.blockers.filter((b) => stepFields[current].includes(b.name))
   const noticeId = `${idPrefix}-step-notice`
@@ -192,7 +199,7 @@ export function ContractWizard({
       } catch (e) {
         // 確定した失敗だけをもう一度登録できる状態にする。それ以外（通信の例外など）は結果が不明として扱う
         const failed = e instanceof FormSaveError && e.outcome === "failed"
-        const message = e instanceof Error && e instanceof FormSaveError ? e.message : "契約が登録されたかを確かめられていません。契約の一覧で確認してください。"
+        const message = e instanceof Error && e instanceof FormSaveError ? e.message : tr("契約が登録されたかを確かめられていません。契約の一覧で確認してください。")
         setSubmitError(message)
         return failed ? { status: "failed", formError: message } : { status: "unknown", formError: message }
       }
@@ -219,10 +226,8 @@ export function ContractWizard({
     return (
       <div data-testid={`${idPrefix}-done`} className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
-          <h2 ref={doneHeading} tabIndex={-1} className="text-section outline-none">
-            契約を登録しました
-          </h2>
-          <p className="text-body text-muted-foreground">契約番号 {doneId}。開始日の前日に、確認のメールを送ります。</p>
+          <h2 ref={doneHeading} tabIndex={-1} className="text-section outline-none">{tr("契約を登録しました")}</h2>
+          <p className="text-body text-muted-foreground">{locale === "en" ? `Contract number ${doneId}. A confirmation email will be sent the day before the start date.` : <>契約番号 {doneId}。開始日の前日に、確認のメールを送ります。</>}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -232,10 +237,8 @@ export function ContractWizard({
               form.reset(emptyContract)
               flow.restore({})
             }}
-          >
-            続けて契約を登録
-          </Button>
-          {onDone && <Button onClick={() => onDone(doneId)}>契約の一覧へ</Button>}
+          >{tr("続けて契約を登録")}</Button>
+          {onDone && <Button onClick={() => onDone(doneId)}>{tr("契約の一覧へ")}</Button>}
         </div>
       </div>
     )
@@ -244,7 +247,7 @@ export function ContractWizard({
   const select = <K extends "contractType" | "customerId" | "renewalOf" | "plan" | "payment">(
     name: K,
     items: { value: string; label: string }[],
-    placeholder = "選択してください"
+    placeholder = tr("選択してください")
   ) => (
     <Select items={items} value={form.values[name] as string | null} onValueChange={(v) => form.setValue(name, v as ContractValues[K], { commit: true })}>
       <SelectTrigger id={id(name)} data-testid={id(name)}>
@@ -261,7 +264,7 @@ export function ContractWizard({
   )
   const err = (name: keyof ContractValues) => {
     const e = form.error(name)
-    return e ? <FieldError data-testid={`${id(name)}-error`}>{e}</FieldError> : null
+    return e ? <FieldError data-testid={`${id(name)}-error`}>{tr(e)}</FieldError> : null
   }
 
   const seatsStatus = form.asyncStatus("seats")
@@ -272,15 +275,11 @@ export function ContractWizard({
     <div className="flex min-w-0 flex-col gap-8" data-testid={idPrefix} data-step={current}>
       {resumeOffered && draftInfo && (
         <Alert variant="info" data-testid={`${idPrefix}-draft`}>
-          <AlertTitle>保存した下書きがあります</AlertTitle>
+          <AlertTitle>{tr("保存した下書きがあります")}</AlertTitle>
           <AlertDescription>
-            {draftInfo.savedAt.toLocaleString("ja-JP", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-            に保存した下書きから再開できます。
-          </AlertDescription>
+            {locale === "en" ? `Resume the draft saved ${draftInfo.savedAt.toLocaleString("en-US", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}.` : `${draftInfo.savedAt.toLocaleString("ja-JP", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}に保存した下書きから再開できます。`}</AlertDescription>
           <AlertAction>
-            <Button size="sm" variant="secondary" onClick={() => (form.isDirty ? setConfirmResume(true) : resume())}>
-              下書きから再開
-            </Button>
+            <Button size="sm" variant="secondary" onClick={() => (form.isDirty ? setConfirmResume(true) : resume())}>{tr("下書きから再開")}</Button>
             <Button
               size="sm"
               variant="ghost"
@@ -289,24 +288,23 @@ export function ContractWizard({
                 setDraftInfo(undefined)
                 setResumeOffered(false)
               }}
-            >
-              下書きを破棄
-            </Button>
+            >{tr("下書きを破棄")}</Button>
           </AlertAction>
         </Alert>
       )}
 
       <DiscardChangesAlert
+        {...discardLabels}
         open={confirmResume}
         onOpenChange={setConfirmResume}
-        title="入力した内容を、下書きの内容に置き換えますか？"
-        description="この画面で入力した内容は保存されません。"
+        title={tr("入力した内容を、下書きの内容に置き換えますか？")}
+        description={tr("この画面で入力した内容は保存されません。")}
         onDiscard={() => {
           setConfirmResume(false)
           resume()
         }}
       />
-      <Stepper items={flow.items} total={flow.total} onSelect={(sid) => flow.goTo(sid)} layout={stepperLayout} currentLabel="hidden" aria-label="契約の登録の手順" data-testid={`${idPrefix}-stepper`} />
+      <Stepper items={flow.items} total={flow.total} onSelect={(sid) => flow.goTo(sid)} layout={stepperLayout} currentLabel="hidden" aria-label={tr("契約の登録の手順")} labels={stepperLabels} data-testid={`${idPrefix}-stepper`} />
 
       <form
         noValidate
@@ -324,12 +322,12 @@ export function ContractWizard({
         {current === "type" && (
           <FieldGroup>
             <Field invalid={!!form.error("contractType")}>
-              <FieldLabel>種類</FieldLabel>
+              <FieldLabel>{tr("種類")}</FieldLabel>
               {select("contractType", [
-                { value: "new", label: "新規の契約" },
-                { value: "renewal", label: "契約の更新" },
+                { value: "new", label: tr("新規の契約") },
+                { value: "renewal", label: tr("契約の更新") },
               ])}
-              <FieldDescription>選んだ種類によって、この後の手順が変わります</FieldDescription>
+              <FieldDescription>{tr("選んだ種類によって、この後の手順が変わります")}</FieldDescription>
               {err("contractType")}
             </Field>
           </FieldGroup>
@@ -338,7 +336,7 @@ export function ContractWizard({
         {current === "customer" && (
           <FieldGroup>
             <Field invalid={!!form.error("customerId")}>
-              <FieldLabel>顧客</FieldLabel>
+              <FieldLabel>{tr("顧客")}</FieldLabel>
               {select(
                 "customerId",
                 listCustomers().map((c) => ({ value: c.id, label: `${c.code} ${customerName(c)}` }))
@@ -351,8 +349,8 @@ export function ContractWizard({
         {current === "renewal" && (
           <FieldGroup>
             <Field invalid={!!form.error("renewalOf")}>
-              <FieldLabel>更新する契約</FieldLabel>
-              {select("renewalOf", renewableContracts)}
+              <FieldLabel>{tr("更新する契約")}</FieldLabel>
+              {select("renewalOf", renewableContracts.map((option) => ({ ...option, label: tr(option.label) })))}
               {err("renewalOf")}
             </Field>
           </FieldGroup>
@@ -361,32 +359,30 @@ export function ContractWizard({
         {current === "terms" && (
           <FieldGroup>
             <Field invalid={!!form.error("plan")}>
-              <FieldLabel>プラン</FieldLabel>
-              {select("plan", plans)}
+              <FieldLabel>{tr("プラン")}</FieldLabel>
+              {select("plan", plans.map((option) => ({ ...option, label: tr(option.label) })))}
               {err("plan")}
             </Field>
             <Field invalid={!!form.error("seats") || seatsStatus === "error"}>
-              <FieldLabel>利用人数</FieldLabel>
+              <FieldLabel>{tr("利用人数")}</FieldLabel>
               <div className="flex flex-wrap items-center gap-2">
                 <Input {...form.inputProps("seats")} id={id("seats")} inputMode="numeric" className="max-w-32" />
-                <span className="text-body text-muted-foreground">人</span>
+                <span className="text-body text-muted-foreground">{tr("人")}</span>
                 {seatsStatus === "error" && (
                   // 確かめられなかった（通信の失敗、応答しない）：利用者の操作で確かめ直す
-                  <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("seats")} data-testid={`${idPrefix}-seats-recheck`}>
-                    もう一度確かめる
-                  </Button>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("seats")} data-testid={`${idPrefix}-seats-recheck`}>{tr("もう一度確かめる")}</Button>
                 )}
               </div>
               {form.error("seats")
                 ? err("seats")
                 : seatsStatus === "error" && (
                     <FieldDescription role="status" data-testid={`${idPrefix}-seats-status`}>
-                      {form.asyncMessage("seats") ?? "利用人数を確かめられませんでした"}
+                      {tr(form.asyncMessage("seats") ?? "利用人数を確かめられませんでした")}
                     </FieldDescription>
                   )}
             </Field>
             <Field invalid={!!form.error("start")}>
-              <FieldLabel>開始日</FieldLabel>
+              <FieldLabel>{tr("開始日")}</FieldLabel>
               <Input id={id("start")} type="date" required value={form.values.start} onChange={(e) => form.setValue("start", e.target.value, { commit: true })} className="max-w-60" />
               {err("start")}
             </Field>
@@ -396,23 +392,23 @@ export function ContractWizard({
         {current === "payment" && (
           <FieldGroup>
             <Field invalid={!!form.error("payment")}>
-              <FieldLabel>支払い方法</FieldLabel>
-              {select("payment", form.values.plan === "enterprise" ? paymentOptions.filter((o) => o.value === "invoice").concat(form.values.payment === "card" ? [paymentOptions[1]] : []) : paymentOptions)}
-              {form.values.plan === "enterprise" && !form.error("payment") && <FieldDescription>エンタープライズは請求書での支払いだけです</FieldDescription>}
+              <FieldLabel>{tr("支払い方法")}</FieldLabel>
+              {select("payment", (form.values.plan === "enterprise" ? paymentOptions.filter((o) => o.value === "invoice").concat(form.values.payment === "card" ? [paymentOptions[1]] : []) : paymentOptions).map((option) => ({ ...option, label: tr(option.label) })))}
+              {form.values.plan === "enterprise" && !form.error("payment") && <FieldDescription>{tr("エンタープライズは請求書での支払いだけです")}</FieldDescription>}
               {err("payment")}
             </Field>
             {form.isActive("billingEmail") && (
               <Field invalid={!!form.error("billingEmail")}>
-                <FieldLabel>請求書の送付先</FieldLabel>
+                <FieldLabel>{tr("請求書の送付先")}</FieldLabel>
                 <Input {...form.inputProps("billingEmail")} id={id("billingEmail")} type="email" autoComplete="email" />
                 {err("billingEmail")}
               </Field>
             )}
             {form.isActive("cardHolder") && (
               <Field invalid={!!form.error("cardHolder")}>
-                <FieldLabel>カードの名義</FieldLabel>
+                <FieldLabel>{tr("カードの名義")}</FieldLabel>
                 <Input {...form.inputProps("cardHolder")} id={id("cardHolder")} autoComplete="cc-name" />
-                <FieldDescription>カードの番号は、登録の後に決済の画面で入力します</FieldDescription>
+                <FieldDescription>{tr("カードの番号は、登録の後に決済の画面で入力します")}</FieldDescription>
                 {err("cardHolder")}
               </Field>
             )}
@@ -429,9 +425,7 @@ export function ContractWizard({
                     <h3 id={`${idPrefix}-review-${s.id}`} className="text-heading">
                       {s.label}
                     </h3>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => flow.goTo(s.id)} aria-label={`${s.label}を変更`}>
-                      変更
-                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => flow.goTo(s.id)} aria-label={locale === "en" ? `Edit ${s.label}` : `${s.label}を変更`}>{tr("変更")}</Button>
                   </div>
                   <dl className="grid gap-x-6 gap-y-2 text-ui sm:grid-cols-[10rem_1fr]">
                     {stepFields[s.id]
@@ -439,7 +433,7 @@ export function ContractWizard({
                       .map((f) => (
                         <div key={f} className="contents">
                           <dt className="text-muted-foreground">{fields[f].label}</dt>
-                          <dd>{displayValue(f, form.values, customer ? customerName(customer) : null)}</dd>
+                          <dd>{displayValue(f, form.values, customer ? customerName(customer) : null, tr, locale)}</dd>
                         </div>
                       ))}
                   </dl>
@@ -450,8 +444,8 @@ export function ContractWizard({
 
         {submitError && (
           <Alert variant={form.status === "unknown" ? "warning" : "destructive"} role="alert" data-testid={`${idPrefix}-submit-error`}>
-            <AlertTitle>{form.status === "unknown" ? "登録されたかを確かめられていません" : "登録できませんでした"}</AlertTitle>
-            <AlertDescription>{submitError}</AlertDescription>
+            <AlertTitle>{form.status === "unknown" ? tr("登録されたかを確かめられていません") : tr("登録できませんでした")}</AlertTitle>
+            <AlertDescription>{tr(submitError)}</AlertDescription>
           </Alert>
         )}
 
@@ -462,37 +456,27 @@ export function ContractWizard({
                 id={noticeId}
                 blockers={stepBlockers}
                 reason={form.status === "unknown" ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}
-                goal={current === "review" ? "登録できます" : "次へ進めます"}
+                goal={current === "review" ? tr("登録できます") : tr("次へ進めます")}
+                locale={locale}
                 onFocusField={(name) => focusFormControl(id(name))}
                 data-testid={`${idPrefix}-notice`}
               />
               {draftSavedAt && !form.isDirty && (
                 <p className="text-ui text-muted-foreground" role="status">
-                  {draftSavedAt.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })} に下書きを保存しました
-                </p>
+                  {locale === "en" ? `Draft saved at ${draftSavedAt.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}` : `${draftSavedAt.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })}に下書きを保存しました`}</p>
               )}
             </>
           }
         >
-          <Button type="button" variant="ghost" onClick={onCancel} disabled={form.submitting}>
-            キャンセル
-          </Button>
-          <Button type="button" variant="secondary" loading={draftSaving} disabled={form.submitting} onClick={() => void saveAsDraft()}>
-            下書きを保存
-          </Button>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={form.submitting}>{tr("キャンセル")}</Button>
+          <Button type="button" variant="secondary" loading={draftSaving} disabled={form.submitting} onClick={() => void saveAsDraft()}>{tr("下書きを保存")}</Button>
           {!flow.isFirst && (
-            <Button type="button" variant="secondary" disabled={form.submitting} onClick={() => flow.back()} data-testid={`${idPrefix}-back`}>
-              戻る
-            </Button>
+            <Button type="button" variant="secondary" disabled={form.submitting} onClick={() => flow.back()} data-testid={`${idPrefix}-back`}>{tr("戻る")}</Button>
           )}
           {current === "review" ? (
-            <Button type="submit" loading={form.submitting} disabled={!form.canSubmit} focusableWhenDisabled aria-describedby={noticeId} data-testid={`${idPrefix}-submit`}>
-              契約を登録する
-            </Button>
+            <Button type="submit" loading={form.submitting} disabled={!form.canSubmit} focusableWhenDisabled aria-describedby={noticeId} data-testid={`${idPrefix}-submit`}>{tr("契約を登録する")}</Button>
           ) : (
-            <Button type="submit" disabled={!flow.canNext} focusableWhenDisabled aria-describedby={noticeId} data-testid={`${idPrefix}-next`}>
-              次へ
-            </Button>
+            <Button type="submit" disabled={!flow.canNext} focusableWhenDisabled aria-describedby={noticeId} data-testid={`${idPrefix}-next`}>{tr("次へ")}</Button>
           )}
         </FormActions>
       </form>
@@ -500,20 +484,20 @@ export function ContractWizard({
   )
 }
 
-function displayValue(name: keyof ContractValues, v: ContractValues, customer: string | null) {
+function displayValue(name: keyof ContractValues, v: ContractValues, customer: string | null, tr: (text: string) => string, locale: "ja" | "en") {
   switch (name) {
     case "customerId":
       return customer ?? "—"
     case "renewalOf":
-      return renewableContracts.find((c) => c.value === v.renewalOf)?.label ?? "—"
+      return tr(renewableContracts.find((c) => c.value === v.renewalOf)?.label ?? "—")
     case "plan":
-      return plans.find((p) => p.value === v.plan)?.label ?? "—"
+      return tr(plans.find((p) => p.value === v.plan)?.label ?? "—")
     case "seats":
-      return `${v.seats} 人`
+      return locale === "en" ? `${v.seats} people` : `${v.seats} 人`
     case "start":
-      return v.start.replaceAll("-", "/")
+      return locale === "en" ? v.start : v.start.replaceAll("-", "/")
     case "payment":
-      return paymentOptions.find((p) => p.value === v.payment)?.label ?? "—"
+      return tr(paymentOptions.find((p) => p.value === v.payment)?.label ?? "—")
     default:
       return String(v[name] ?? "")
   }

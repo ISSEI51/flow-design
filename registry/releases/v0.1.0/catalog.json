@@ -1,0 +1,4358 @@
+{
+  "version": "v0.1.0",
+  "namespace": "@flow-design",
+  "items": [
+    {
+      "name": "accordion",
+      "layer": "component",
+      "title": {
+        "ja": "Accordion",
+        "en": "Accordion"
+      },
+      "summary": {
+        "ja": "補足の情報や、使う頻度の低い情報を、必要なときに開く。",
+        "en": "Flow Design Accordion component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/accordion.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/accordion.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/accordion.tsx"
+        }
+      ]
+    },
+    {
+      "name": "account-recovery",
+      "layer": "page",
+      "title": {
+        "ja": "Account Recovery",
+        "en": "Account Recovery"
+      },
+      "summary": {
+        "ja": "パスワードを再設定する。",
+        "en": "Flow Design Account Recovery reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/account-recovery.md",
+      "registryDependencies": [
+        "alert",
+        "app-shell",
+        "authentication",
+        "button",
+        "field",
+        "foundation",
+        "input",
+        "support-pages-authentication-auth-page-parts",
+        "support-pages-authentication-page-locale"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/authentication/account-recovery.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/account-recovery.tsx"
+        }
+      ]
+    },
+    {
+      "name": "alert",
+      "layer": "component",
+      "title": {
+        "ja": "Alert",
+        "en": "Alert"
+      },
+      "summary": {
+        "ja": "画面の中で、継続して示す必要がある重要な情報、注意、エラーを伝える。",
+        "en": "Flow Design Alert component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/alert.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "class-variance-authority@0.7.1",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/alert.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/alert.tsx"
+        }
+      ]
+    },
+    {
+      "name": "alert-dialog",
+      "layer": "component",
+      "title": {
+        "ja": "Alert Dialog",
+        "en": "Alert Dialog"
+      },
+      "summary": {
+        "ja": "取り消せない操作や重要な判断を、実行する前に確かめる。",
+        "en": "Flow Design Alert Dialog component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/alert-dialog.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/alert-dialog.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/alert-dialog.tsx"
+        }
+      ]
+    },
+    {
+      "name": "analysis-filters",
+      "layer": "pattern",
+      "title": {
+        "ja": "Analysis Filters",
+        "en": "Analysis Filters"
+      },
+      "summary": {
+        "ja": "分析の対象と期間を決め、全体条件と個別条件の適用範囲を明確にする。",
+        "en": "Flow Design Analysis Filters pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/analysis-filters.md",
+      "registryDependencies": [
+        "button",
+        "date-picker",
+        "foundation",
+        "period-comparison",
+        "select",
+        "support-lib-date",
+        "support-lib-utils",
+        "support-patterns-analysis-time"
+      ],
+      "npmDependencies": [
+        "date-fns@4.4.0",
+        "react-day-picker@10.0.2"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/analysis-query.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-query.ts"
+        },
+        {
+          "path": "registry/patterns/analysis-controls.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-controls.tsx"
+        }
+      ]
+    },
+    {
+      "name": "analysis-overview",
+      "layer": "page",
+      "title": {
+        "ja": "Analysis Overview",
+        "en": "Analysis Overview"
+      },
+      "summary": {
+        "ja": "原因と根拠を確かめる分析の画面。",
+        "en": "Flow Design Analysis Overview reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/analysis-overview.md",
+      "registryDependencies": [
+        "analysis-filters",
+        "dashboard-layout",
+        "data-states",
+        "data-table",
+        "drill-down",
+        "foundation",
+        "metric-overview",
+        "page-header",
+        "page-layout",
+        "period-comparison",
+        "section-layout",
+        "support-lib-date",
+        "support-pages-analytics-analytics-format",
+        "support-pages-analytics-analytics-parts",
+        "view-switching"
+      ],
+      "npmDependencies": [
+        "@tanstack/react-table@9.3.1"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/analytics/analysis-overview.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/analysis-overview.tsx"
+        }
+      ]
+    },
+    {
+      "name": "app-shell",
+      "layer": "pattern",
+      "title": {
+        "ja": "App Shell",
+        "en": "App Shell"
+      },
+      "summary": {
+        "ja": "製品の画面全体の骨組み。",
+        "en": "Flow Design App Shell pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/app-shell.md",
+      "registryDependencies": [
+        "foundation",
+        "sidebar",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/app-shell.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/app-shell.tsx"
+        }
+      ]
+    },
+    {
+      "name": "authentication",
+      "layer": "pattern",
+      "title": {
+        "ja": "Authentication",
+        "en": "Authentication"
+      },
+      "summary": {
+        "ja": "ログイン、多要素認証、新規登録、メールの確認、パスワードの再設定、セッション切れの再認証、ログアウトとアカウントの切り替えを、必要最低限の手順で安全に行う。",
+        "en": "Flow Design Authentication pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/authentication.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "foundation",
+        "input",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/auth-flow.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/auth-flow.ts"
+        },
+        {
+          "path": "registry/patterns/auth-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/auth-layout.tsx"
+        },
+        {
+          "path": "registry/patterns/auth-feedback.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/auth-feedback.tsx"
+        },
+        {
+          "path": "registry/patterns/password-input.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/password-input.tsx"
+        },
+        {
+          "path": "registry/patterns/verification-code-input.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/verification-code-input.tsx"
+        }
+      ]
+    },
+    {
+      "name": "avatar",
+      "layer": "component",
+      "title": {
+        "ja": "Avatar",
+        "en": "Avatar"
+      },
+      "summary": {
+        "ja": "人物や組織を識別する。",
+        "en": "Flow Design Avatar component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/avatar.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/avatar.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/avatar.tsx"
+        }
+      ]
+    },
+    {
+      "name": "badge",
+      "layer": "component",
+      "title": {
+        "ja": "Badge",
+        "en": "Badge"
+      },
+      "summary": {
+        "ja": "一覧や詳細で、ユーザーが対象の状態を読まずに見分けられるようにする。",
+        "en": "Flow Design Badge component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/badge.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "class-variance-authority@0.7.1"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/badge.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/badge.tsx"
+        }
+      ]
+    },
+    {
+      "name": "breadcrumb",
+      "layer": "component",
+      "title": {
+        "ja": "Breadcrumb",
+        "en": "Breadcrumb"
+      },
+      "summary": {
+        "ja": "現在位置と、上位の階層との関係を示す。",
+        "en": "Flow Design Breadcrumb component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/breadcrumb.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/breadcrumb.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/breadcrumb.tsx"
+        }
+      ]
+    },
+    {
+      "name": "bulk-actions",
+      "layer": "pattern",
+      "title": {
+        "ja": "Bulk Actions",
+        "en": "Bulk Actions"
+      },
+      "summary": {
+        "ja": "選んだ複数の行に、まとめて操作する。",
+        "en": "Flow Design Bulk Actions pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/bulk-actions.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "foundation",
+        "progress",
+        "support-lib-utils",
+        "support-patterns-scope-guard"
+      ],
+      "npmDependencies": [
+        "@tanstack/react-table@9.3.1",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/bulk-selection.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/bulk-selection.ts"
+        },
+        {
+          "path": "registry/patterns/bulk-actions.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/bulk-actions.tsx"
+        }
+      ]
+    },
+    {
+      "name": "button",
+      "layer": "component",
+      "title": {
+        "ja": "Button",
+        "en": "Button"
+      },
+      "summary": {
+        "ja": "処理を実行するための操作。",
+        "en": "Flow Design Button component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/button.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "class-variance-authority@0.7.1",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/button.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/button.tsx"
+        }
+      ]
+    },
+    {
+      "name": "calendar",
+      "layer": "component",
+      "title": {
+        "ja": "Calendar",
+        "en": "Calendar"
+      },
+      "summary": {
+        "ja": "日付を見て選ぶ。",
+        "en": "Flow Design Calendar component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/calendar.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "support-lib-date",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0",
+        "react-day-picker@10.0.2"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/calendar.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/calendar.tsx"
+        }
+      ]
+    },
+    {
+      "name": "card",
+      "layer": "component",
+      "title": {
+        "ja": "Card",
+        "en": "Card"
+      },
+      "summary": {
+        "ja": "独立した意味を持つ情報をまとめる。",
+        "en": "Flow Design Card component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/card.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/card.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/card.tsx"
+        }
+      ]
+    },
+    {
+      "name": "chart",
+      "layer": "component",
+      "title": {
+        "ja": "Chart",
+        "en": "Chart"
+      },
+      "summary": {
+        "ja": "数値の推移、比較、構成比、関係を、誤解を生まない形で示す。",
+        "en": "Flow Design Chart component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/chart.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "table",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "recharts@3.10.1"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/chart.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/chart.tsx"
+        }
+      ]
+    },
+    {
+      "name": "checkbox",
+      "layer": "component",
+      "title": {
+        "ja": "Checkbox",
+        "en": "Checkbox"
+      },
+      "summary": {
+        "ja": "複数の選択、同意、確認事項に使う。",
+        "en": "Flow Design Checkbox component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/checkbox.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/checkbox.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/checkbox.tsx"
+        }
+      ]
+    },
+    {
+      "name": "combobox",
+      "layer": "component",
+      "title": {
+        "ja": "Combobox",
+        "en": "Combobox"
+      },
+      "summary": {
+        "ja": "検索して、多くの選択肢から 1 つを選ぶ。",
+        "en": "Flow Design Combobox component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/combobox.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "support-lib-search",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/combobox.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/combobox.tsx"
+        }
+      ]
+    },
+    {
+      "name": "command",
+      "layer": "component",
+      "title": {
+        "ja": "Command",
+        "en": "Command"
+      },
+      "summary": {
+        "ja": "アプリケーションの機能、ページ、情報へ素早く移動する。",
+        "en": "Flow Design Command component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/command.md",
+      "registryDependencies": [
+        "combobox",
+        "dialog",
+        "foundation",
+        "support-components-ui-command-shortcut",
+        "support-lib-search",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/command.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/command.tsx"
+        }
+      ]
+    },
+    {
+      "name": "comparison-report",
+      "layer": "page",
+      "title": {
+        "ja": "Comparison Report",
+        "en": "Comparison Report"
+      },
+      "summary": {
+        "ja": "2 つの期間を比べる画面。",
+        "en": "Flow Design Comparison Report reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/comparison-report.md",
+      "registryDependencies": [
+        "analysis-filters",
+        "dashboard-layout",
+        "data-states",
+        "drill-down",
+        "foundation",
+        "list-and-detail",
+        "metric-overview",
+        "page-header",
+        "page-layout",
+        "period-comparison",
+        "section-layout",
+        "support-lib-date",
+        "support-pages-analytics-analytics-format",
+        "support-pages-analytics-analytics-parts",
+        "switch",
+        "table",
+        "view-switching"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/analytics/comparison-report.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/comparison-report.tsx"
+        }
+      ]
+    },
+    {
+      "name": "confirmation",
+      "layer": "pattern",
+      "title": {
+        "ja": "Confirmation",
+        "en": "Confirmation"
+      },
+      "summary": {
+        "ja": "操作の前に確かめるか、実行した後に取り消せるようにするかを決める。",
+        "en": "Flow Design Confirmation pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/confirmation.md",
+      "registryDependencies": [
+        "alert",
+        "alert-dialog",
+        "button",
+        "create-and-edit",
+        "field",
+        "foundation",
+        "input",
+        "support-patterns-scope-guard",
+        "toast"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/confirm-action.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/confirm-action.tsx"
+        }
+      ]
+    },
+    {
+      "name": "create-and-edit",
+      "layer": "pattern",
+      "title": {
+        "ja": "Create & Edit",
+        "en": "Create & Edit"
+      },
+      "summary": {
+        "ja": "データを登録し、編集し、保存する。",
+        "en": "Flow Design Create & Edit pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/create-and-edit.md",
+      "registryDependencies": [
+        "foundation",
+        "support-patterns-scope-guard"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/form-state.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/form-state.ts"
+        },
+        {
+          "path": "registry/patterns/save-modes.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/save-modes.ts"
+        }
+      ]
+    },
+    {
+      "name": "dashboard-layout",
+      "layer": "pattern",
+      "title": {
+        "ja": "Dashboard Layout",
+        "en": "Dashboard Layout"
+      },
+      "summary": {
+        "ja": "分析の画面を、利用者が考える順に並べる。",
+        "en": "Flow Design Dashboard Layout pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/dashboard-layout.md",
+      "registryDependencies": [
+        "data-states",
+        "foundation",
+        "section-layout",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/analysis-region.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-region.tsx"
+        }
+      ]
+    },
+    {
+      "name": "data-list",
+      "layer": "page",
+      "title": {
+        "ja": "Data List",
+        "en": "Data List"
+      },
+      "summary": {
+        "ja": "顧客の一覧。",
+        "en": "Flow Design Data List reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/data-list.md",
+      "registryDependencies": [
+        "bulk-actions",
+        "button",
+        "checkbox",
+        "confirmation",
+        "data-states",
+        "data-table",
+        "drawer",
+        "dropdown-menu",
+        "field",
+        "foundation",
+        "import-and-export",
+        "list-and-detail",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "popover",
+        "search-and-filter",
+        "select",
+        "sheet",
+        "support-hooks-use-mobile",
+        "support-pages-data-management-customer-data",
+        "support-pages-data-management-locale",
+        "support-pages-data-management-record-parts",
+        "support-patterns-scope-guard",
+        "table",
+        "toast"
+      ],
+      "npmDependencies": [
+        "@tanstack/react-table@9.3.1",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/data-management/data-list.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/data-list.tsx"
+        }
+      ]
+    },
+    {
+      "name": "data-states",
+      "layer": "pattern",
+      "title": {
+        "ja": "Data States",
+        "en": "Data States"
+      },
+      "summary": {
+        "ja": "データの読み込み、再取得、未登録、検索結果 0件、取得失敗、部分的な失敗を区別して伝える。",
+        "en": "Flow Design Data States pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/data-states.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "foundation",
+        "support-lib-utils",
+        "table"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/browse-data.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/browse-data.ts"
+        },
+        {
+          "path": "registry/patterns/data-states.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/data-states.tsx"
+        }
+      ]
+    },
+    {
+      "name": "data-table",
+      "layer": "component",
+      "title": {
+        "ja": "Data Table",
+        "en": "Data Table"
+      },
+      "summary": {
+        "ja": "多くのデータから必要な行を見つけ、判断し、次の操作へ移るための一覧。",
+        "en": "Flow Design Data Table component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/data-table.md",
+      "registryDependencies": [
+        "button",
+        "checkbox",
+        "empty",
+        "field",
+        "foundation",
+        "input",
+        "pagination",
+        "skeleton",
+        "support-lib-utils",
+        "table",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@tanstack/react-table@9.3.1",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/data-table.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/data-table.tsx"
+        }
+      ]
+    },
+    {
+      "name": "date-picker",
+      "layer": "component",
+      "title": {
+        "ja": "Date Picker",
+        "en": "Date Picker"
+      },
+      "summary": {
+        "ja": "日付と期間を入力する。",
+        "en": "Flow Design Date Picker component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/date-picker.md",
+      "registryDependencies": [
+        "button",
+        "calendar",
+        "drawer",
+        "foundation",
+        "input",
+        "popover",
+        "support-hooks-use-mobile",
+        "support-lib-date",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0",
+        "react-day-picker@10.0.2"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/date-picker.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/date-picker.tsx"
+        }
+      ]
+    },
+    {
+      "name": "dialog",
+      "layer": "component",
+      "title": {
+        "ja": "Dialog",
+        "en": "Dialog"
+      },
+      "summary": {
+        "ja": "今の画面から移動せずに、短い入力や編集を終えるために使う。",
+        "en": "Flow Design Dialog component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/dialog.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/dialog.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/dialog.tsx"
+        }
+      ]
+    },
+    {
+      "name": "drawer",
+      "layer": "component",
+      "title": {
+        "ja": "Drawer",
+        "en": "Drawer"
+      },
+      "summary": {
+        "ja": "主にモバイルで、短い補助操作や選択を画面の下から表示する。",
+        "en": "Flow Design Drawer component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/drawer.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/drawer.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/drawer.tsx"
+        }
+      ]
+    },
+    {
+      "name": "drill-down",
+      "layer": "pattern",
+      "title": {
+        "ja": "Drill-down",
+        "en": "Drill-down"
+      },
+      "summary": {
+        "ja": "利用者の疑問に沿って、全体から内訳、明細、個別の詳細へ進み、元の分析に戻る。",
+        "en": "Flow Design Drill-down pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/drill-down.md",
+      "registryDependencies": [
+        "foundation",
+        "list-and-detail",
+        "period-comparison",
+        "support-lib-date",
+        "support-lib-utils",
+        "support-patterns-analysis-time"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/drill-down.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/drill-down.tsx"
+        }
+      ]
+    },
+    {
+      "name": "drill-down-detail",
+      "layer": "page",
+      "title": {
+        "ja": "Drill-down Detail",
+        "en": "Drill-down Detail"
+      },
+      "summary": {
+        "ja": "分析で選んだ指標、期間、条件、区分の明細を確かめ、顧客の詳細と編集へ進む画面。",
+        "en": "Flow Design Drill-down Detail reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/drill-down-detail.md",
+      "registryDependencies": [
+        "breadcrumb",
+        "button",
+        "dashboard-layout",
+        "data-states",
+        "data-table",
+        "drill-down",
+        "foundation",
+        "list-and-detail",
+        "metric-overview",
+        "page-header",
+        "page-layout",
+        "sheet",
+        "skeleton",
+        "support-pages-analytics-analytics-format",
+        "support-pages-analytics-analytics-parts"
+      ],
+      "npmDependencies": [
+        "@tanstack/react-table@9.3.1"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/analytics/drill-down-detail.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/drill-down-detail.tsx"
+        }
+      ]
+    },
+    {
+      "name": "dropdown-menu",
+      "layer": "component",
+      "title": {
+        "ja": "Dropdown Menu",
+        "en": "Dropdown Menu"
+      },
+      "summary": {
+        "ja": "いくつかの操作から、実行する操作を 1 つ選ぶ。",
+        "en": "Flow Design Dropdown Menu component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/dropdown-menu.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/dropdown-menu.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/dropdown-menu.tsx"
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "layer": "component",
+      "title": {
+        "ja": "Empty",
+        "en": "Empty"
+      },
+      "summary": {
+        "ja": "データがない理由と、次に行う操作を示す。",
+        "en": "Flow Design Empty component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/empty.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "class-variance-authority@0.7.1"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/empty.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/empty.tsx"
+        }
+      ]
+    },
+    {
+      "name": "field",
+      "layer": "component",
+      "title": {
+        "ja": "Field",
+        "en": "Field"
+      },
+      "summary": {
+        "ja": "ラベル、説明、入力欄、エラーを、同じ構造と同じ関連付けで組み合わせる。",
+        "en": "Flow Design Field component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/field.md",
+      "registryDependencies": [
+        "foundation",
+        "label",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "class-variance-authority@0.7.1",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/field.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/field.tsx"
+        }
+      ]
+    },
+    {
+      "name": "file-upload",
+      "layer": "component",
+      "title": {
+        "ja": "File Upload",
+        "en": "File Upload"
+      },
+      "summary": {
+        "ja": "ファイルを選び、送信と処理の状況を確かめる。",
+        "en": "Flow Design File Upload component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/file-upload.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "progress",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/file-upload.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/file-upload.tsx"
+        }
+      ]
+    },
+    {
+      "name": "form-layout",
+      "layer": "pattern",
+      "title": {
+        "ja": "Form Layout",
+        "en": "Form Layout"
+      },
+      "summary": {
+        "ja": "フォームの項目の並び、まとまり、間隔、操作ボタンの位置を決める。",
+        "en": "Flow Design Form Layout pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/form-layout.md",
+      "registryDependencies": [
+        "create-and-edit",
+        "foundation",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/form-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/form-layout.tsx"
+        }
+      ]
+    },
+    {
+      "name": "foundation",
+      "layer": "foundation",
+      "title": {
+        "ja": "デザイントークン v0.1",
+        "en": "Foundation"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、余白、文字、角丸、色、境界線、影、動き、高さの値と、その使い分け。",
+        "en": "Design tokens and shared styles for React products."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/tokens.md",
+      "registryDependencies": [],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/foundation/theme.css",
+          "type": "registry:file",
+          "target": "src/flow-design/foundation/theme.css"
+        }
+      ]
+    },
+    {
+      "name": "import",
+      "layer": "page",
+      "title": {
+        "ja": "Import",
+        "en": "Import"
+      },
+      "summary": {
+        "ja": "CSV のファイルから、顧客をまとめて登録する。",
+        "en": "Flow Design Import reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/import.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "data-states",
+        "field",
+        "file-upload",
+        "form-layout",
+        "foundation",
+        "import-and-export",
+        "list-and-detail",
+        "multi-step-workflow",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "radio-group",
+        "skeleton",
+        "support-pages-workflows-locale",
+        "system-states",
+        "table",
+        "unsaved-changes"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/workflows/import.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/workflows/import.tsx"
+        }
+      ]
+    },
+    {
+      "name": "import-and-export",
+      "layer": "pattern",
+      "title": {
+        "ja": "Import & Export",
+        "en": "Import & Export"
+      },
+      "summary": {
+        "ja": "ファイルからデータを取り込み、データをファイルに書き出す。",
+        "en": "Flow Design Import & Export pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/import-and-export.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "field",
+        "foundation",
+        "select",
+        "support-lib-utils",
+        "table"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/import-mapping.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/import-mapping.ts"
+        },
+        {
+          "path": "registry/patterns/import-review.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/import-review.tsx"
+        },
+        {
+          "path": "registry/patterns/export.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/export.ts"
+        }
+      ]
+    },
+    {
+      "name": "initial-setup",
+      "layer": "page",
+      "title": {
+        "ja": "Initial Setup",
+        "en": "Initial Setup"
+      },
+      "summary": {
+        "ja": "所属する組織がない利用者が、最初の組織を作成する。",
+        "en": "Flow Design Initial Setup reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/initial-setup.md",
+      "registryDependencies": [
+        "alert",
+        "app-shell",
+        "button",
+        "create-and-edit",
+        "field",
+        "form-layout",
+        "foundation",
+        "input",
+        "multi-step-workflow",
+        "select",
+        "support-pages-authentication-auth-page-parts",
+        "support-pages-authentication-page-locale",
+        "unsaved-changes"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/authentication/initial-setup.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/initial-setup.tsx"
+        }
+      ]
+    },
+    {
+      "name": "input",
+      "layer": "component",
+      "title": {
+        "ja": "Input",
+        "en": "Input"
+      },
+      "summary": {
+        "ja": "1 行の文字や数値を入力する。",
+        "en": "Flow Design Input component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/input.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/input.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/input.tsx"
+        }
+      ]
+    },
+    {
+      "name": "label",
+      "layer": "component",
+      "title": {
+        "ja": "Label",
+        "en": "Label"
+      },
+      "summary": {
+        "ja": "入力欄が何の情報かを示す。",
+        "en": "Flow Design Label component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/label.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/label.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/label.tsx"
+        }
+      ]
+    },
+    {
+      "name": "list-and-detail",
+      "layer": "pattern",
+      "title": {
+        "ja": "List & Detail",
+        "en": "List & Detail"
+      },
+      "summary": {
+        "ja": "一覧から詳細を確かめ、必要な操作へ進み、一覧に戻る。",
+        "en": "Flow Design List & Detail pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/list-and-detail.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/list-detail.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/list-detail.ts"
+        },
+        {
+          "path": "registry/patterns/table-scroll-area.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/table-scroll-area.tsx"
+        }
+      ]
+    },
+    {
+      "name": "member-management",
+      "layer": "page",
+      "title": {
+        "ja": "Member Management",
+        "en": "Member Management"
+      },
+      "summary": {
+        "ja": "組織のメンバーと招待を一覧で確かめ、招待、ロールの変更、利用の停止と再開、組織からの除外、招待の送り直しと取り消しを行う画面。",
+        "en": "Flow Design Member Management reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/member-management.md",
+      "registryDependencies": [
+        "alert",
+        "authentication",
+        "badge",
+        "bulk-actions",
+        "button",
+        "confirmation",
+        "create-and-edit",
+        "data-states",
+        "data-table",
+        "dialog",
+        "dropdown-menu",
+        "field",
+        "form-layout",
+        "foundation",
+        "input",
+        "list-and-detail",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "radio-group",
+        "search-and-filter",
+        "select",
+        "sheet",
+        "skeleton",
+        "support-hooks-use-mobile",
+        "support-lib-utils",
+        "support-pages-administration-administration-parts",
+        "support-pages-authentication-page-locale",
+        "support-patterns-scope-guard",
+        "unsaved-changes"
+      ],
+      "npmDependencies": [
+        "@tanstack/react-table@9.3.1",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/administration/member-management.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/administration/member-management.tsx"
+        }
+      ]
+    },
+    {
+      "name": "metric-overview",
+      "layer": "pattern",
+      "title": {
+        "ja": "Metric Overview",
+        "en": "Metric Overview"
+      },
+      "summary": {
+        "ja": "現在の状況を、判断に必要な指標の名前と値から伝える。",
+        "en": "Flow Design Metric Overview pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/metric-overview.md",
+      "registryDependencies": [
+        "data-states",
+        "foundation",
+        "period-comparison",
+        "popover",
+        "progress",
+        "support-lib-utils",
+        "support-patterns-metric-format"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0",
+        "recharts@3.10.1"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/metric.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/metric.tsx"
+        }
+      ]
+    },
+    {
+      "name": "multi-select",
+      "layer": "component",
+      "title": {
+        "ja": "Multi Select",
+        "en": "Multi Select"
+      },
+      "summary": {
+        "ja": "多くの選択肢から、検索して複数を選ぶ。",
+        "en": "Flow Design Multi Select component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/multi-select.md",
+      "registryDependencies": [
+        "button",
+        "combobox",
+        "foundation",
+        "support-lib-search",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/multi-select.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/multi-select.tsx"
+        }
+      ]
+    },
+    {
+      "name": "multi-step-registration",
+      "layer": "page",
+      "title": {
+        "ja": "Multi-step Registration",
+        "en": "Multi-step Registration"
+      },
+      "summary": {
+        "ja": "既存の顧客に、契約を登録する。",
+        "en": "Flow Design Multi-step Registration reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/multi-step-registration.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "combobox",
+        "create-and-edit",
+        "data-states",
+        "field",
+        "form-layout",
+        "foundation",
+        "input",
+        "multi-step-workflow",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "radio-group",
+        "skeleton",
+        "support-pages-workflows-locale",
+        "unsaved-changes"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/workflows/multi-step-registration.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/workflows/multi-step-registration.tsx"
+        }
+      ]
+    },
+    {
+      "name": "multi-step-workflow",
+      "layer": "pattern",
+      "title": {
+        "ja": "Multi-step Workflow",
+        "en": "Multi-step Workflow"
+      },
+      "summary": {
+        "ja": "異なる判断や処理を順に行う作業を、複数のステップに分ける。",
+        "en": "Flow Design Multi-step Workflow pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/multi-step-workflow.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/step-flow.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/step-flow.ts"
+        },
+        {
+          "path": "registry/patterns/stepper.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/stepper.tsx"
+        }
+      ]
+    },
+    {
+      "name": "navigation",
+      "layer": "pattern",
+      "title": {
+        "ja": "Navigation",
+        "en": "Navigation"
+      },
+      "summary": {
+        "ja": "主要な機能への移動。",
+        "en": "Flow Design Navigation pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/navigation.md",
+      "registryDependencies": [
+        "dropdown-menu",
+        "foundation",
+        "sidebar",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/sidebar-nav.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/sidebar-nav.tsx"
+        },
+        {
+          "path": "registry/patterns/bottom-nav.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/bottom-nav.tsx"
+        }
+      ]
+    },
+    {
+      "name": "notification-settings",
+      "layer": "page",
+      "title": {
+        "ja": "Notification Settings",
+        "en": "Notification Settings"
+      },
+      "summary": {
+        "ja": "選んでいる組織で、どの通知をどのチャネルで受け取るかを、標準と固定を確かめながら決める。",
+        "en": "Flow Design Notification Settings reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/notification-settings.md",
+      "registryDependencies": [
+        "button",
+        "checkbox",
+        "field",
+        "foundation",
+        "section-layout",
+        "select",
+        "settings",
+        "support-pages-settings-notification-matrix",
+        "support-pages-settings-settings-frame"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/settings/notification-settings.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/notification-settings.tsx"
+        }
+      ]
+    },
+    {
+      "name": "notifications",
+      "layer": "pattern",
+      "title": {
+        "ja": "Notifications",
+        "en": "Notifications"
+      },
+      "summary": {
+        "ja": "利用者が知る価値のあるイベントを、作業を不必要に中断させずに、適切な方法で知らせる。",
+        "en": "Flow Design Notifications pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/notifications.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "data-states",
+        "foundation",
+        "skeleton",
+        "support-lib-utils",
+        "support-patterns-scope-guard"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/notification-feed.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-feed.ts"
+        },
+        {
+          "path": "registry/patterns/notification-state.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-state.ts"
+        },
+        {
+          "path": "registry/patterns/notification-center.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-center.tsx"
+        },
+        {
+          "path": "registry/patterns/notification-list.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-list.tsx"
+        },
+        {
+          "path": "registry/patterns/notification-indicator.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-indicator.tsx"
+        }
+      ]
+    },
+    {
+      "name": "onboarding",
+      "layer": "pattern",
+      "title": {
+        "ja": "Onboarding",
+        "en": "Onboarding"
+      },
+      "summary": {
+        "ja": "利用者が最初の価値を体験するまでの時間を短くする。",
+        "en": "Flow Design Onboarding pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/onboarding.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "progress",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/onboarding.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/onboarding.ts"
+        },
+        {
+          "path": "registry/patterns/getting-started.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/getting-started.tsx"
+        },
+        {
+          "path": "registry/patterns/contextual-help.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/contextual-help.tsx"
+        }
+      ]
+    },
+    {
+      "name": "operational-dashboard",
+      "layer": "page",
+      "title": {
+        "ja": "Operational Dashboard",
+        "en": "Operational Dashboard"
+      },
+      "summary": {
+        "ja": "業務の処理の状況を確かめ、対応が必要な事項と処理の対象に、すぐ取りかかれるようにする画面。",
+        "en": "Flow Design Operational Dashboard reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/operational-dashboard.md",
+      "registryDependencies": [
+        "button",
+        "confirmation",
+        "dashboard-layout",
+        "drill-down",
+        "foundation",
+        "metric-overview",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "section-layout",
+        "support-lib-utils",
+        "support-pages-dashboard-dashboard-parts",
+        "switch",
+        "system-states"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/dashboard/operational-dashboard.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/dashboard/operational-dashboard.tsx"
+        }
+      ]
+    },
+    {
+      "name": "organization-settings",
+      "layer": "page",
+      "title": {
+        "ja": "Organization Settings",
+        "en": "Organization Settings"
+      },
+      "summary": {
+        "ja": "選んでいる組織の設定を、すべてのメンバーに適用されることを確かめながら変える。",
+        "en": "Flow Design Organization Settings reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/organization-settings.md",
+      "registryDependencies": [
+        "alert",
+        "alert-dialog",
+        "button",
+        "field",
+        "foundation",
+        "input",
+        "permission-states",
+        "section-layout",
+        "select",
+        "settings",
+        "support-pages-settings-notification-matrix",
+        "support-pages-settings-settings-frame",
+        "switch"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/settings/organization-settings.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/organization-settings.tsx"
+        }
+      ]
+    },
+    {
+      "name": "page-header",
+      "layer": "pattern",
+      "title": {
+        "ja": "Page Header",
+        "en": "Page Header"
+      },
+      "summary": {
+        "ja": "ページの目的（タイトル）と、ページ全体に対する操作をまとめる。",
+        "en": "Flow Design Page Header pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/page-header.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/page-header.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/page-header.tsx"
+        }
+      ]
+    },
+    {
+      "name": "page-layout",
+      "layer": "pattern",
+      "title": {
+        "ja": "Page Layout",
+        "en": "Page Layout"
+      },
+      "summary": {
+        "ja": "ページの内容の最大幅、配置、余白、列の構成、スクロールを決める。",
+        "en": "Flow Design Page Layout pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/page-layout.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/page-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/page-layout.tsx"
+        }
+      ]
+    },
+    {
+      "name": "pagination",
+      "layer": "component",
+      "title": {
+        "ja": "Pagination",
+        "en": "Pagination"
+      },
+      "summary": {
+        "ja": "多くのデータを決まった件数ずつ表示し、現在の位置と全体の量を確かめながら移動する。",
+        "en": "Flow Design Pagination component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/pagination.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "select",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/pagination.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/pagination.tsx"
+        }
+      ]
+    },
+    {
+      "name": "period-comparison",
+      "layer": "pattern",
+      "title": {
+        "ja": "Period Comparison",
+        "en": "Period Comparison"
+      },
+      "summary": {
+        "ja": "何が変化したかを、公平な期間どうしで比べて示す。",
+        "en": "Flow Design Period Comparison pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/period-comparison.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-date",
+        "support-patterns-analysis-time",
+        "support-patterns-metric-format"
+      ],
+      "npmDependencies": [
+        "date-fns@4.4.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/analysis-period.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-period.ts"
+        },
+        {
+          "path": "registry/patterns/comparison.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/comparison.ts"
+        }
+      ]
+    },
+    {
+      "name": "permission-states",
+      "layer": "pattern",
+      "title": {
+        "ja": "Permission States",
+        "en": "Permission States"
+      },
+      "summary": {
+        "ja": "権限や契約プランによって利用できない機能を、業務との関係と情報公開の安全性に応じて扱う。",
+        "en": "Flow Design Permission States pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/permission-states.md",
+      "registryDependencies": [
+        "alert",
+        "data-states",
+        "empty",
+        "foundation",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/access.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/access.ts"
+        },
+        {
+          "path": "registry/patterns/access-decision.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/access-decision.ts"
+        },
+        {
+          "path": "registry/patterns/access-state.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/access-state.tsx"
+        },
+        {
+          "path": "registry/patterns/restricted-action.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/restricted-action.tsx"
+        }
+      ]
+    },
+    {
+      "name": "popover",
+      "layer": "component",
+      "title": {
+        "ja": "Popover",
+        "en": "Popover"
+      },
+      "summary": {
+        "ja": "今の操作に関係する補足の情報や、小さな複合操作を、画面を移らずに表示する。",
+        "en": "Flow Design Popover component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/popover.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/popover.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/popover.tsx"
+        }
+      ]
+    },
+    {
+      "name": "profile-settings",
+      "layer": "page",
+      "title": {
+        "ja": "Profile Settings",
+        "en": "Profile Settings"
+      },
+      "summary": {
+        "ja": "利用者本人の設定（氏名、表示、パスワード）を確かめて変える。",
+        "en": "Flow Design Profile Settings reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/profile-settings.md",
+      "registryDependencies": [
+        "alert",
+        "authentication",
+        "button",
+        "dialog",
+        "field",
+        "foundation",
+        "input",
+        "section-layout",
+        "select",
+        "settings",
+        "support-pages-settings-settings-frame",
+        "unsaved-changes"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/settings/profile-settings.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/profile-settings.tsx"
+        }
+      ]
+    },
+    {
+      "name": "progress",
+      "layer": "component",
+      "title": {
+        "ja": "Progress",
+        "en": "Progress"
+      },
+      "summary": {
+        "ja": "処理の進み具合を伝える。",
+        "en": "Flow Design Progress component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/progress.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/progress.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/progress.tsx"
+        }
+      ]
+    },
+    {
+      "name": "radio-group",
+      "layer": "component",
+      "title": {
+        "ja": "Radio Group",
+        "en": "Radio Group"
+      },
+      "summary": {
+        "ja": "排他的な選択。",
+        "en": "Flow Design Radio Group component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/radio-group.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/radio-group.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/radio-group.tsx"
+        }
+      ]
+    },
+    {
+      "name": "record-create",
+      "layer": "page",
+      "title": {
+        "ja": "Record Create",
+        "en": "Record Create"
+      },
+      "summary": {
+        "ja": "顧客の登録。",
+        "en": "Flow Design Record Create reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/record-create.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "create-and-edit",
+        "form-layout",
+        "foundation",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "sheet",
+        "support-pages-data-management-customer-data",
+        "support-pages-data-management-customer-form",
+        "support-pages-data-management-locale",
+        "support-pages-data-management-record-parts",
+        "toast",
+        "unsaved-changes"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/data-management/record-create.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/record-create.tsx"
+        }
+      ]
+    },
+    {
+      "name": "record-detail",
+      "layer": "page",
+      "title": {
+        "ja": "Record Detail",
+        "en": "Record Detail"
+      },
+      "summary": {
+        "ja": "1 件の顧客の詳細。",
+        "en": "Flow Design Record Detail reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/record-detail.md",
+      "registryDependencies": [
+        "alert",
+        "alert-dialog",
+        "button",
+        "confirmation",
+        "create-and-edit",
+        "data-states",
+        "dropdown-menu",
+        "foundation",
+        "list-and-detail",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "section-layout",
+        "skeleton",
+        "support-pages-data-management-customer-data",
+        "support-pages-data-management-locale",
+        "support-pages-data-management-record-parts",
+        "table",
+        "toast"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/data-management/record-detail.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/record-detail.tsx"
+        }
+      ]
+    },
+    {
+      "name": "record-edit",
+      "layer": "page",
+      "title": {
+        "ja": "Record Edit",
+        "en": "Record Edit"
+      },
+      "summary": {
+        "ja": "顧客の編集。",
+        "en": "Flow Design Record Edit reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/record-edit.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "create-and-edit",
+        "data-states",
+        "form-layout",
+        "foundation",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "skeleton",
+        "support-pages-data-management-customer-data",
+        "support-pages-data-management-customer-form",
+        "support-pages-data-management-locale",
+        "support-pages-data-management-record-parts",
+        "toast",
+        "unsaved-changes"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/data-management/record-edit.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/record-edit.tsx"
+        }
+      ]
+    },
+    {
+      "name": "role-management",
+      "layer": "page",
+      "title": {
+        "ja": "Role Management",
+        "en": "Role Management"
+      },
+      "summary": {
+        "ja": "ロールの一覧から対象を選び、ロールで実際にできる操作を確かめ、組織が作ったロールを作成、編集、削除する画面。",
+        "en": "Flow Design Role Management reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/role-management.md",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "confirmation",
+        "create-and-edit",
+        "data-states",
+        "field",
+        "form-layout",
+        "foundation",
+        "input",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "select",
+        "skeleton",
+        "support-hooks-use-mobile",
+        "support-lib-utils",
+        "support-pages-administration-administration-parts",
+        "support-pages-authentication-page-locale",
+        "support-patterns-scope-guard",
+        "textarea",
+        "unsaved-changes"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/administration/role-management.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/administration/role-management.tsx"
+        }
+      ]
+    },
+    {
+      "name": "search-and-filter",
+      "layer": "pattern",
+      "title": {
+        "ja": "Search & Filter",
+        "en": "Search & Filter"
+      },
+      "summary": {
+        "ja": "目的の情報を見つけるための検索、フィルター、ソート、ページ送り。",
+        "en": "Flow Design Search & Filter pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/search-and-filter.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [
+        "@tanstack/react-table@9.3.1"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/browse-query.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/browse-query.ts"
+        }
+      ]
+    },
+    {
+      "name": "section-layout",
+      "layer": "pattern",
+      "title": {
+        "ja": "Section Layout",
+        "en": "Section Layout"
+      },
+      "summary": {
+        "ja": "ページの中の情報のまとまり（セクション）を、見出し、間隔、区切り方で表す。",
+        "en": "Flow Design Section Layout pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/section-layout.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/section-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/section-layout.tsx"
+        }
+      ]
+    },
+    {
+      "name": "select",
+      "layer": "component",
+      "title": {
+        "ja": "Select",
+        "en": "Select"
+      },
+      "summary": {
+        "ja": "選択肢から 1 つを選ぶ。",
+        "en": "Flow Design Select component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/select.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/select.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/select.tsx"
+        }
+      ]
+    },
+    {
+      "name": "separator",
+      "layer": "component",
+      "title": {
+        "ja": "Separator",
+        "en": "Separator"
+      },
+      "summary": {
+        "ja": "論理的に異なる情報や、操作のグループを区切る。",
+        "en": "Flow Design Separator component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/separator.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/separator.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/separator.tsx"
+        }
+      ]
+    },
+    {
+      "name": "settings",
+      "layer": "pattern",
+      "title": {
+        "ja": "Settings",
+        "en": "Settings"
+      },
+      "summary": {
+        "ja": "利用者が、設定が適用される範囲（自分か、組織か、この端末か）と保存された結果を確かめながら、設定を変えられるようにする。",
+        "en": "Flow Design Settings pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/settings.md",
+      "registryDependencies": [
+        "button",
+        "field",
+        "foundation",
+        "support-lib-utils",
+        "support-patterns-scope-guard"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/setting-save.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/setting-save.ts"
+        },
+        {
+          "path": "registry/patterns/setting-resolve.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/setting-resolve.ts"
+        },
+        {
+          "path": "registry/patterns/setting-status.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/setting-status.tsx"
+        },
+        {
+          "path": "registry/patterns/settings-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/settings-layout.tsx"
+        }
+      ]
+    },
+    {
+      "name": "sheet",
+      "layer": "component",
+      "title": {
+        "ja": "Sheet",
+        "en": "Sheet"
+      },
+      "summary": {
+        "ja": "一覧などの元の画面との関係を保ったまま、詳細の確認や編集を行う。",
+        "en": "Flow Design Sheet component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/sheet.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/sheet.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/sheet.tsx"
+        }
+      ]
+    },
+    {
+      "name": "sidebar",
+      "layer": "component",
+      "title": {
+        "ja": "Sidebar",
+        "en": "Sidebar"
+      },
+      "summary": {
+        "ja": "業務アプリケーションの主要なナビゲーション。",
+        "en": "Flow Design Sidebar component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/sidebar.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "input",
+        "separator",
+        "sheet",
+        "skeleton",
+        "support-hooks-use-mobile",
+        "support-lib-utils",
+        "third-party-notices",
+        "tooltip"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "class-variance-authority@0.7.1",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/sidebar.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/sidebar.tsx"
+        }
+      ]
+    },
+    {
+      "name": "sign-in",
+      "layer": "page",
+      "title": {
+        "ja": "Sign In",
+        "en": "Sign In"
+      },
+      "summary": {
+        "ja": "メールアドレスとパスワードでログインし、必要な場合は多要素認証を行う。",
+        "en": "Flow Design Sign In reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/sign-in.md",
+      "registryDependencies": [
+        "app-shell",
+        "authentication",
+        "button",
+        "field",
+        "foundation",
+        "support-pages-authentication-auth-page-parts",
+        "support-pages-authentication-page-locale"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/authentication/sign-in.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/sign-in.tsx"
+        }
+      ]
+    },
+    {
+      "name": "sign-up",
+      "layer": "page",
+      "title": {
+        "ja": "Sign Up",
+        "en": "Sign Up"
+      },
+      "summary": {
+        "ja": "アカウントを作成する。",
+        "en": "Flow Design Sign Up reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/sign-up.md",
+      "registryDependencies": [
+        "alert",
+        "app-shell",
+        "authentication",
+        "button",
+        "checkbox",
+        "field",
+        "foundation",
+        "input",
+        "support-pages-authentication-auth-page-parts",
+        "support-pages-authentication-page-locale"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/authentication/sign-up.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/sign-up.tsx"
+        }
+      ]
+    },
+    {
+      "name": "skeleton",
+      "layer": "component",
+      "title": {
+        "ja": "Skeleton",
+        "en": "Skeleton"
+      },
+      "summary": {
+        "ja": "データの読み込み中に、読み込み後の画面の構造を示す。",
+        "en": "Flow Design Skeleton component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/skeleton.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/skeleton.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/skeleton.tsx"
+        }
+      ]
+    },
+    {
+      "name": "strategic-dashboard",
+      "layer": "page",
+      "title": {
+        "ja": "Strategic Dashboard",
+        "en": "Strategic Dashboard"
+      },
+      "summary": {
+        "ja": "経営の判断のために、事業の現在の状況、推移、増減の要因を、考える順に示す画面。",
+        "en": "Flow Design Strategic Dashboard reference page for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/pages/strategic-dashboard.md",
+      "registryDependencies": [
+        "alert",
+        "analysis-filters",
+        "dashboard-layout",
+        "data-states",
+        "data-table",
+        "drill-down",
+        "foundation",
+        "list-and-detail",
+        "metric-overview",
+        "page-header",
+        "page-layout",
+        "period-comparison",
+        "section-layout",
+        "select",
+        "skeleton",
+        "support-pages-dashboard-dashboard-parts",
+        "support-patterns-metric-format",
+        "table"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/dashboard/strategic-dashboard.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/dashboard/strategic-dashboard.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-components-ui-command-shortcut",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-components-ui-command-shortcut"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation",
+        "third-party-notices"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/command-shortcut.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/command-shortcut.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-hooks-use-mobile",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-hooks-use-mobile"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation",
+        "third-party-notices"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/hooks/use-mobile.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/hooks/use-mobile.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-date",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-lib-date"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [
+        "date-fns@4.4.0"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/lib/date.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/date.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-search",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-lib-search"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/lib/search.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/search.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-tailwind-merge",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-lib-tailwind-merge"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [
+        "tailwind-merge@3.7.1"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/lib/tailwind-merge.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/tailwind-merge.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-utils",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-lib-utils"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-tailwind-merge",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "clsx@2.1.1",
+        "tailwind-merge@3.7.1"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/lib/utils.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/utils.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-administration-administration-parts",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-administration-administration-parts"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "alert",
+        "authentication",
+        "button",
+        "checkbox",
+        "dialog",
+        "field",
+        "foundation",
+        "list-and-detail",
+        "permission-states",
+        "support-hooks-use-mobile",
+        "support-lib-utils",
+        "support-pages-authentication-page-locale",
+        "support-patterns-scope-guard",
+        "table",
+        "toast"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/administration/administration-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/administration/administration-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-analytics-analytics-format",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-analytics-analytics-format"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "analysis-filters",
+        "data-states",
+        "foundation",
+        "period-comparison",
+        "support-lib-date",
+        "support-patterns-metric-format"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/analytics/analytics-format.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/analytics-format.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-analytics-analytics-parts",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-analytics-analytics-parts"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "analysis-filters",
+        "button",
+        "chart",
+        "checkbox",
+        "data-table",
+        "drill-down",
+        "foundation",
+        "list-and-detail",
+        "period-comparison",
+        "popover",
+        "search-and-filter",
+        "select",
+        "support-lib-utils",
+        "support-pages-analytics-analytics-format",
+        "support-patterns-metric-format",
+        "table"
+      ],
+      "npmDependencies": [
+        "@tanstack/react-table@9.3.1",
+        "recharts@3.10.1"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/analytics/analytics-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/analytics-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-authentication-auth-page-parts",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-authentication-auth-page-parts"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "authentication",
+        "button",
+        "field",
+        "foundation",
+        "input",
+        "support-pages-authentication-page-locale",
+        "support-patterns-scope-guard"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/authentication/auth-page-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/auth-page-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-authentication-english-copy",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-authentication-english-copy"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/authentication/english-copy.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/english-copy.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-authentication-page-locale",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-authentication-page-locale"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation",
+        "support-pages-authentication-english-copy"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/authentication/page-locale.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/page-locale.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-dashboard-dashboard-parts",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-dashboard-dashboard-parts"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "chart",
+        "data-states",
+        "drill-down",
+        "foundation",
+        "support-lib-utils",
+        "support-patterns-metric-format"
+      ],
+      "npmDependencies": [
+        "recharts@3.10.1"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/dashboard/dashboard-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/dashboard/dashboard-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-data-management-customer-data",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-data-management-customer-data"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation",
+        "permission-states",
+        "system-states"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/data-management/customer-data.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/customer-data.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-data-management-customer-form",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-data-management-customer-form"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "button",
+        "create-and-edit",
+        "field",
+        "foundation",
+        "input",
+        "select",
+        "support-pages-data-management-customer-data",
+        "support-pages-data-management-locale",
+        "textarea"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/data-management/customer-form.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/customer-form.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-data-management-locale",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-data-management-locale"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/data-management/locale.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/locale.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-data-management-record-parts",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-data-management-record-parts"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "breadcrumb",
+        "foundation",
+        "support-lib-utils"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/data-management/record-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/record-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-settings-notification-matrix",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-settings-notification-matrix"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "settings",
+        "support-lib-utils",
+        "switch"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/settings/notification-matrix.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/notification-matrix.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-settings-settings-frame",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-settings-settings-frame"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "button",
+        "command",
+        "data-states",
+        "dialog",
+        "foundation",
+        "page-header",
+        "page-layout",
+        "permission-states",
+        "section-layout",
+        "settings",
+        "unsaved-changes"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/settings/settings-frame.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/settings-frame.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-workflows-locale",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-pages-workflows-locale"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/pages/workflows/locale.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/workflows/locale.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-patterns-analysis-time",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-patterns-analysis-time"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-date"
+      ],
+      "npmDependencies": [
+        "date-fns@4.4.0"
+      ],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/analysis-time.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-time.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-patterns-metric-format",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-patterns-metric-format"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/metric-format.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/metric-format.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-patterns-scope-guard",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "support-patterns-scope-guard"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/scope-guard.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/scope-guard.ts"
+        }
+      ]
+    },
+    {
+      "name": "switch",
+      "layer": "component",
+      "title": {
+        "ja": "Switch",
+        "en": "Switch"
+      },
+      "summary": {
+        "ja": "押した時点で反映する ON/OFF の設定に使う。",
+        "en": "Flow Design Switch component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/switch.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/switch.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/switch.tsx"
+        }
+      ]
+    },
+    {
+      "name": "system-states",
+      "layer": "pattern",
+      "title": {
+        "ja": "System States",
+        "en": "System States"
+      },
+      "summary": {
+        "ja": "サービスとの接続、サービスの稼働、データ、保存、長時間の処理の状態を区別して伝える。",
+        "en": "Flow Design System States pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/system-states.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "progress",
+        "support-lib-utils",
+        "support-patterns-scope-guard"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/system-status.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/system-status.ts"
+        },
+        {
+          "path": "registry/patterns/system-status-hooks.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/system-status-hooks.ts"
+        },
+        {
+          "path": "registry/patterns/system-banner.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/system-banner.tsx"
+        },
+        {
+          "path": "registry/patterns/service-state.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/service-state.tsx"
+        },
+        {
+          "path": "registry/patterns/job-status.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/job-status.tsx"
+        }
+      ]
+    },
+    {
+      "name": "table",
+      "layer": "component",
+      "title": {
+        "ja": "Table",
+        "en": "Table"
+      },
+      "summary": {
+        "ja": "構造化された情報を、行と列で読みやすく表示する。",
+        "en": "Flow Design Table component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/table.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/table.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/table.tsx"
+        }
+      ]
+    },
+    {
+      "name": "tabs",
+      "layer": "component",
+      "title": {
+        "ja": "Tabs",
+        "en": "Tabs"
+      },
+      "summary": {
+        "ja": "同じ対象について、種類の異なる情報や表示の領域を切り替える。",
+        "en": "Flow Design Tabs component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/tabs.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "class-variance-authority@0.7.1"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/tabs.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/tabs.tsx"
+        }
+      ]
+    },
+    {
+      "name": "textarea",
+      "layer": "component",
+      "title": {
+        "ja": "Textarea",
+        "en": "Textarea"
+      },
+      "summary": {
+        "ja": "複数行の文章を入力する。",
+        "en": "Flow Design Textarea component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/textarea.md",
+      "registryDependencies": [
+        "foundation",
+        "input",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/textarea.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/textarea.tsx"
+        }
+      ]
+    },
+    {
+      "name": "third-party-notices",
+      "layer": "foundation",
+      "title": {
+        "ja": "Web 技術スタック",
+        "en": "Third-party notices"
+      },
+      "summary": {
+        "ja": "Flow Design を Web で実装するときの、標準の技術構成。",
+        "en": "Internal source required by other Registry items."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/stack.md",
+      "registryDependencies": [
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": true,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/THIRD_PARTY_NOTICES.md",
+          "type": "registry:file",
+          "target": "src/flow-design/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "name": "toast",
+      "layer": "component",
+      "title": {
+        "ja": "Toast",
+        "en": "Toast"
+      },
+      "summary": {
+        "ja": "操作の結果などを一時的に知らせる。",
+        "en": "Flow Design Toast component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/toast.md",
+      "registryDependencies": [
+        "button",
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0",
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/toast.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/toast.tsx"
+        }
+      ]
+    },
+    {
+      "name": "tooltip",
+      "layer": "component",
+      "title": {
+        "ja": "Tooltip",
+        "en": "Tooltip"
+      },
+      "summary": {
+        "ja": "アイコンや操作に補足を添える。",
+        "en": "Flow Design Tooltip component for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/components/tooltip.md",
+      "registryDependencies": [
+        "foundation",
+        "support-lib-utils",
+        "third-party-notices"
+      ],
+      "npmDependencies": [
+        "@base-ui/react@1.9.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/components/ui/tooltip.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/tooltip.tsx"
+        }
+      ]
+    },
+    {
+      "name": "unsaved-changes",
+      "layer": "pattern",
+      "title": {
+        "ja": "Unsaved Changes",
+        "en": "Unsaved Changes"
+      },
+      "summary": {
+        "ja": "未保存の変更がある間の、ページの移動、Overlay を閉じる操作、再読み込みを確かめる。",
+        "en": "Flow Design Unsaved Changes pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/unsaved-changes.md",
+      "registryDependencies": [
+        "alert-dialog",
+        "button",
+        "foundation"
+      ],
+      "npmDependencies": [],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/unsaved-changes.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/unsaved-changes.tsx"
+        }
+      ]
+    },
+    {
+      "name": "view-switching",
+      "layer": "pattern",
+      "title": {
+        "ja": "View Switching",
+        "en": "View Switching"
+      },
+      "summary": {
+        "ja": "同じデータを、作業の目的に合う表示形式で見る。",
+        "en": "Flow Design View Switching pattern for React."
+      },
+      "aliases": {
+        "ja": [],
+        "en": []
+      },
+      "document": "docs/web/patterns/view-switching.md",
+      "registryDependencies": [
+        "button",
+        "dropdown-menu",
+        "foundation",
+        "support-lib-utils",
+        "tooltip"
+      ],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "status": "verified",
+      "auxiliary": false,
+      "install": null,
+      "files": [
+        {
+          "path": "registry/patterns/view-switcher.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/view-switcher.tsx"
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@ import { groupOther } from "@/patterns/drill-down"
 import type { BreakdownGroup } from "@/pages/analytics/analytics-format"
 
 import { addDays, type AnalysisMeta, type DayRangeInput, type MetricDimension, type MetricId, type ReferenceBackend, type RequestScope } from "../.."
-import type { Filters } from "./analytics-data"
+import { planLabel, regionLabel, type AnalyticsLocale, type Filters } from "./analytics-data"
 
 // 内訳を、上位の区分と「その他」にまとめる（プレビュー専用）。
 // - Registry の groupOther で、値の大きい順に limit 件（既定 3 件）を残し、残りを「その他」にする。値が欠損した区分は、
@@ -19,10 +19,12 @@ export const filterKeyOf: Record<MetricDimension, keyof Filters> = { plan: "plan
 export async function fetchGroupedBreakdown(
   backend: ReferenceBackend,
   scope: RequestScope,
-  input: { metric: MetricId; dimension: MetricDimension; range: DayRangeInput; baselineRange: DayRangeInput | null; filters: Filters; limit?: number },
+  input: { metric: MetricId; dimension: MetricDimension; range: DayRangeInput; baselineRange: DayRangeInput | null; filters: Filters; limit?: number; locale?: AnalyticsLocale },
   signal: AbortSignal
 ): Promise<{ groups: BreakdownGroup[]; meta: AnalysisMeta }> {
   const { metric, dimension, range, baselineRange, filters } = input
+  const en = input.locale === "en"
+  const displayLabel = (key: string, label: string) => !en ? label : dimension === "plan" ? planLabel(key as Parameters<typeof planLabel>[0], "en") : dimension === "region" ? regionLabel(key as Parameters<typeof regionLabel>[0], "en") : dimension === "term" ? ({ monthly: "Monthly", annual: "1 year", "multi-year": "3 years" } as Record<string, string>)[key] ?? label : key === "unassigned" ? "Unassigned" : label
   const [current, baseline] = await Promise.all([
     backend.api.analytics.breakdown(scope, { metric, dimension, range, filters }, { signal }),
     baselineRange ? backend.api.analytics.breakdown(scope, { metric, dimension, range: baselineRange, filters }, { signal }) : null,
@@ -37,7 +39,7 @@ export async function fetchGroupedBreakdown(
   const out: BreakdownGroup[] = []
   for (const g of groups) {
     if (g.kind === "item") {
-      out.push({ key: g.key, label: g.label, value: g.value, members: [g.key], other: false, base: rowOf.get(g.key)?.base ?? null, ...(baseline ? { baseline: baselineOf.get(g.key) ?? null } : {}) })
+      out.push({ key: g.key, label: displayLabel(g.key, g.label), value: g.value, members: [g.key], other: false, base: rowOf.get(g.key)?.base ?? null, ...(baseline ? { baseline: baselineOf.get(g.key) ?? null } : {}) })
       continue
     }
     const members = [...g.members, ...skippedKeys]
@@ -58,8 +60,8 @@ export async function fetchGroupedBreakdown(
       baselineValue = b ? (b.values[metric] ?? null) : null
       base = d && baseMetric ? (d.values[baseMetric] ?? null) : null
     }
-    out.push({ key: g.key, label: g.label, value, members, other: true, base, ...(baseline ? { baseline: baselineValue } : {}) })
+    out.push({ key: g.key, label: en ? "Other" : g.label, value, members, other: true, base, ...(baseline ? { baseline: baselineValue } : {}) })
   }
-  if (!hasOther) for (const x of skipped) out.push({ key: x.key, label: x.label, value: null, members: [x.key], other: false, base: x.base, ...(baseline ? { baseline: baselineOf.get(x.key) ?? null } : {}) })
+  if (!hasOther) for (const x of skipped) out.push({ key: x.key, label: displayLabel(x.key, x.label), value: null, members: [x.key], other: false, base: x.base, ...(baseline ? { baseline: baselineOf.get(x.key) ?? null } : {}) })
   return { groups: out, meta: current.meta }
 }

@@ -295,7 +295,7 @@ export const peekCustomer = (ws: string, id: string) => rows(ws).find((c) => c.i
 export type CustomerValues = { name: string; email: string; phone: string; plan: string; status: PiCustomer["status"]; note: string }
 
 /** 保存。成功の結果には、保存した後の版（version）を含める（続けて保存するときの競合の確認に使う） */
-export async function saveCustomer(ws: string, id: string, values: CustomerValues, version: number): Promise<FormSaveResult<CustomerValues> & { version?: number }> {
+export async function saveCustomer(ws: string, id: string, values: CustomerValues, version: number, { nameEntered = false }: { nameEntered?: boolean } = {}): Promise<FormSaveResult<CustomerValues> & { version?: number; nameOrigin?: PiCustomer["nameOrigin"] }> {
   const token = currentToken()
   const mode = config.saveMode
   try {
@@ -307,7 +307,7 @@ export async function saveCustomer(ws: string, id: string, values: CustomerValue
   const target = rows(ws).find((c) => c.id === id)
   const apply = () => {
     if (!target) return
-    Object.assign(target, values, { version: target.version + 1 })
+    Object.assign(target, values, { nameOrigin: nameEntered || values.name !== target.name ? "input" : target.nameOrigin, version: target.version + 1 })
   }
   const requestUser = sessionUser()
   await receive("save", ws, id, values)
@@ -327,7 +327,7 @@ export async function saveCustomer(ws: string, id: string, values: CustomerValue
     throw new Error("network: connection closed")
   }
   apply()
-  return { status: "success", values, version: target.version }
+  return { status: "success", values, version: target.version, nameOrigin: target.nameOrigin }
 }
 
 /** 保存の結果が不明な場合の照会。現在のセッションと閲覧の権限で応答する（権限がなければ、保存されたかも返さない） */
@@ -554,6 +554,7 @@ export async function importCustomers(ws: string, importId: string, list: Import
     rows(ws).push({
       id: `c${String(n).padStart(2, "0")}`,
       name: r.name,
+      nameOrigin: "input",
       region: "東京",
       plan: r.plan || "light",
       status: "active",
@@ -655,7 +656,7 @@ export const piControl = {
   /** サーバーのデータを直接変える（ほかの利用者の変更） */
   updateCustomer(ws: string, id: string, patch: Partial<PiCustomer>) {
     const c = rows(ws).find((r) => r.id === id)
-    if (c) Object.assign(c, patch, { version: c.version + 1 })
+    if (c) Object.assign(c, patch, { nameOrigin: Object.hasOwn(patch, "name") ? "input" : (patch.nameOrigin ?? c.nameOrigin), version: c.version + 1 })
   },
   customer: (ws: string, id: string) => clone(rows(ws).find((r) => r.id === id) ?? null),
   summary: (ws: string, cond: AnalysisConditions) => summarize(rows(ws), cond),

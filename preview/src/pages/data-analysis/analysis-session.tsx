@@ -69,23 +69,23 @@ export type ShownConditions = {
  * 表示中の結果の条件の文（「2026/11/01〜2026/11/25・関東・月別の結果（前の条件）」）。
  * タイムゾーンは、現在のタイムゾーンと異なる場合だけ示す。
  */
-export function describeConditions(shown: ShownConditions | null | undefined, current: { timeZone: string }): string | null {
+export function describeConditions(shown: ShownConditions | null | undefined, current: { timeZone: string }, locale: "ja" | "en" = "ja"): string | null {
   if (!shown) return null
   const parts: string[] = []
-  if (shown.range) parts.push(describeRange(shown.range))
+  if (shown.range) parts.push(describeRange(shown.range, locale === "en" ? "en-US" : "ja-JP"))
   else if (shown.rangeLabel) parts.push(shown.rangeLabel)
   const f = shown.filters
-  if (f.regions.length) parts.push(f.regions.map((r) => regionLabels[r]).join("、"))
-  if (f.plans.length) parts.push(f.plans.map((p) => planLabels[p]).join("、"))
-  if (f.terms.length) parts.push(f.terms.map((t) => termLabels[t]).join("、"))
-  if (!f.regions.length && !f.plans.length && !f.terms.length) parts.push("絞り込みなし")
+  if (f.regions.length) parts.push(f.regions.map((r) => locale === "en" ? ({ "hokkaido-tohoku": "Hokkaido/Tohoku", kanto: "Kanto", chubu: "Chubu", kinki: "Kinki", "chugoku-shikoku": "Chugoku/Shikoku", "kyushu-okinawa": "Kyushu/Okinawa" } as const)[r] : regionLabels[r]).join(locale === "en" ? ", " : "、"))
+  if (f.plans.length) parts.push(f.plans.map((p) => locale === "en" ? ({ light: "Light", standard: "Standard", enterprise: "Enterprise" } as const)[p] : planLabels[p]).join(locale === "en" ? ", " : "、"))
+  if (f.terms.length) parts.push(f.terms.map((t) => locale === "en" ? ({ monthly: "Monthly", annual: "One year", "multi-year": "Three years" } as const)[t] : termLabels[t]).join(locale === "en" ? ", " : "、"))
+  if (!f.regions.length && !f.plans.length && !f.terms.length) parts.push(locale === "en" ? "No filters" : "絞り込みなし")
   for (const e of shown.extra ?? []) parts.push(e)
-  if (shown.granularity) parts.push(granularityLabels[shown.granularity])
+  if (shown.granularity) parts.push(locale === "en" ? ({ hour: "Hourly", day: "Daily", week: "Weekly", month: "Monthly", quarter: "Quarterly", year: "Yearly" } satisfies Record<Granularity, string>)[shown.granularity] : granularityLabels[shown.granularity])
   if (shown.timeZone !== current.timeZone) parts.push(shown.timeZone)
-  return `${parts.join("・")}の結果（前の条件）`
+  return locale === "en" ? `${parts.join(" · ")} (previous conditions)` : `${parts.join("・")}の結果（前の条件）`
 }
 
 /** 再取得中の領域の staleLabel。表示中の結果に含めた条件から作る */
-export function staleLabelOf(d: { status: string; data?: { cond?: ShownConditions } | null }, current: { timeZone: string }) {
-  return d.status === "refreshing" ? describeConditions(d.data?.cond, current) : null
+export function staleLabelOf(d: { status: string; data?: { cond?: ShownConditions } | null }, current: { timeZone: string }, locale: "ja" | "en" = "ja") {
+  return d.status === "refreshing" ? describeConditions(d.data?.cond, current, locale) : null
 }

@@ -26,6 +26,45 @@ async function open(page: Page, hash = BASE) {
 const row = (page: Page, name: string) => page.getByTestId("members-list").getByRole("row").filter({ hasText: name })
 const data = (page: Page) => page.evaluate(() => window.__fdReference!.control.data())
 
+// 照会の応答を保留したまま実際のフレームを 1 回進める。その後、応答解放直後にも DOM commit より前の
+// フレームを明示的に実行する。共有 requestAnimationFrame の「最初の呼び出し元」は判定に使わない。
+async function releaseSheetCheckAfterEarlyFrames(page: Page) {
+  await page.evaluate(async () => {
+    const control = window.__fdReference!.control
+    const notice = () => document.querySelector('[data-testid="members-sheet-notice"]')
+    if (control.held().filter((h) => h.kind === "operations.status").length !== 1 || notice()) throw new Error("Status response must be held without a Sheet notice")
+    await new Promise<void>((resolve, reject) => requestAnimationFrame(() => {
+      if (notice()) reject(new Error("Sheet notice committed while the status response was held"))
+      else resolve()
+    }))
+    if (control.held().filter((h) => h.kind === "operations.status").length !== 1) throw new Error("Status response was released before the held frame")
+
+    const original = window.requestAnimationFrame
+    let earlyFrames = 0
+    window.requestAnimationFrame = (callback) => {
+      // 応答後に予約されたフレームも、結果の DOM がまだない間は同期的に実行する。
+      // 旧実装の一度だけの RAF フォーカスが commit より先に走る条件を作る。
+      if (!notice() && earlyFrames < 16) {
+        earlyFrames++
+        callback(performance.now())
+        return 0
+      }
+      return original.call(window, callback)
+    }
+    try {
+      control.unhold("operations.status")
+      const released = control.release({ kind: "operations.status" })
+      await new Promise<void>((resolve, reject) => requestAnimationFrame(() => {
+        if (notice()) reject(new Error("The explicit post-response frame ran after the Sheet notice commit"))
+        else resolve()
+      }))
+      if (await released !== 1) throw new Error("Expected exactly one released status response")
+    } finally {
+      window.requestAnimationFrame = original
+    }
+  })
+}
+
 async function switchUser(page: Page, userId: string) {
   await page.evaluate((id) => window.__fdReference!.control.signInAs(id), userId)
 }
@@ -590,7 +629,7 @@ test.describe("member management", () => {
     await expect(page.getByTestId("members-sheet-deactivate")).not.toHaveAttribute("aria-disabled", "true")
   })
 
-  test("a sheet status result focuses its committed notice even if an animation frame runs before the commit", async ({ page }) => {
+  test("a sheet status result focuses its committed notice after controlled precommit frames", async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.__fdReference!.control.failNext("members.deactivate", "network-after"))
     await row(page, "田中 美咲").getByRole("button", { name: "田中 美咲の操作" }).click()
@@ -601,22 +640,9 @@ test.describe("member management", () => {
     await page.evaluate(() => window.__fdReference!.control.hold("operations.status", "before-respond"))
     await page.getByTestId("members-sheet-status").getByRole("button", { name: "状態を確認" }).click()
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "operations.status").length)).toBe(1)
-    await page.evaluate(() => {
-      const original = window.requestAnimationFrame
-      window.requestAnimationFrame = (callback) => {
-        window.requestAnimationFrame = original
-        document.documentElement.dataset.sheetFrameBeforeNotice = String(document.querySelector('[data-testid="members-sheet-notice"]') === null)
-        callback(performance.now())
-        return 0
-      }
-    })
-    await page.evaluate(async () => {
-      const control = window.__fdReference!.control
-      control.unhold("operations.status")
-      await control.release({ kind: "operations.status" })
-    })
+    await releaseSheetCheckAfterEarlyFrames(page)
     const notice = page.getByTestId("members-sheet-notice")
-    await expect(page.locator("html")).toHaveAttribute("data-sheet-frame-before-notice", "true")
+    await expect(page.getByTestId("members-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
     await expect(notice).toHaveText("田中 美咲の利用の停止は完了していました。")
     await expect(notice).toBeFocused()
   })
@@ -635,11 +661,8 @@ test.describe("member management", () => {
     const close = page.getByTestId("members-sheet").getByRole("button", { name: "閉じる" })
     await close.focus()
     await expect(close).toBeFocused()
-    await page.evaluate(async () => {
-      const control = window.__fdReference!.control
-      control.unhold("operations.status")
-      await control.release({ kind: "operations.status" })
-    })
+    await releaseSheetCheckAfterEarlyFrames(page)
+    await expect(page.getByTestId("members-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
     await expect(page.getByTestId("members-sheet-notice")).toHaveText("田中 美咲の利用の停止は完了していました。")
     await expect(close).toBeFocused()
   })

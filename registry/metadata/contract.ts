@@ -1,4 +1,4 @@
-/** Phase 1 metadata boundary. Phase 2 Registry distribution owns the complete inventory. */
+/** Registry distribution metadata. catalog.json is generated from the approved source inventories. */
 export type ItemLayer = "foundation" | "component" | "pattern" | "page"
 export type LocalizedItemText = { ja: string; en: string }
 export type ShadcnItemType = "registry:base" | "registry:block" | "registry:component" | "registry:font" | "registry:lib" | "registry:hook" | "registry:ui" | "registry:page" | "registry:file" | "registry:style" | "registry:theme" | "registry:item"
@@ -29,18 +29,19 @@ export type RegistryItemMetadata = {
   status: "draft" | "verified"
 }
 
-/** Extension example only. The distribution worker verifies dependencies and targets before marking verified. */
-export const buttonExample: RegistryItemMetadata = {
-  name: "button",
-  layer: "component",
-  files: [{ path: "registry/components/ui/button.tsx", type: "registry:ui", target: "@ui/button.tsx" }],
-  itemType: "registry:ui",
-  document: "docs/web/components/button.md",
-  title: { ja: "Button", en: "Button" },
-  summary: { ja: "操作を実行するためのボタン。", en: "A button for carrying out an action." },
-  aliases: { ja: ["ボタン"], en: ["action"] },
-  previewId: "button",
-  registryDependencies: [],
-  npmDependencies: [],
-  status: "draft",
+/** The released catalog adds install only after an approved version is archived and verified. */
+export type RegistryInstallation = {
+  command: string
+  namespace: string
+  url: string
+  version: `v${number}.${number}.${number}`
+}
+export type RegistryCatalogItem = Omit<RegistryItemMetadata, "itemType"> & {
+  auxiliary: boolean
+  install: RegistryInstallation | null
+}
+export type RegistryCatalog = {
+  version: `v${number}.${number}.${number}`
+  namespace: "@flow-design"
+  items: readonly RegistryCatalogItem[]
 }

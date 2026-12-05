@@ -1,5 +1,7 @@
 "use client"
 
+import { PageLocaleBoundary, translatePageText, usePageLocale, usePageText } from "../authentication/page-locale"
+
 import * as React from "react"
 import { createColumnHelper, useTable } from "@tanstack/react-table"
 import { ChevronDown, Ellipsis, UserRoundCog } from "lucide-react"
@@ -32,7 +34,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHea
 import { Skeleton } from "@/components/ui/skeleton"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
-import { decideAccess, diffPermissions, presentAction, resolveContentAccess, restrictionText, type AccessResult } from "@/patterns/access"
+import { decideAccess, diffPermissions, presentAction, resolveContentAccess, type AccessResult } from "@/patterns/access"
 import { AccessState } from "@/patterns/access-state"
 import { checkEmailFormat, type EmailCheck } from "@/patterns/auth-flow"
 import { useBrowseData, useDelayedFlag } from "@/patterns/browse-data"
@@ -52,9 +54,11 @@ import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 import {
+  administrationRestrictionText,
   OperationStatus,
   PermissionChanges,
   ReauthenticateDialog,
+  permissionLabelOf,
   useAdminOperations,
   type AdminCheckResult,
   type AdminOperations,
@@ -79,10 +83,10 @@ import {
 export type MemberStatus = "active" | "deactivated" | "invited" | "expired"
 export type MemberSortKey = "name" | "role" | "status" | "joinedAt"
 
-/** 一覧の 1 行。参加済みのメンバーと、招待（招待中、期限切れ）を区別する */
+/** 一覧の 1 行。roleKind はロール一覧を取得できない場合の表示用分類で、省略時は名前を原文で示す。 */
 export type MemberItem<R extends string = string> =
-  | { kind: "member"; id: string; name: string; email: string; roleId: R; roleName: string; status: "active" | "deactivated"; joinedAt: number; isSelf: boolean; version: number }
-  | { kind: "invitation"; id: string; email: string; roleId: R; roleName: string; status: "invited" | "expired"; invitedAt: number; expiresAt: number; invitedByName: string; version: number }
+  | { kind: "member"; id: string; name: string; email: string; roleId: R; roleName: string; roleKind?: "system" | "custom"; status: "active" | "deactivated"; joinedAt: number; isSelf: boolean; version: number }
+  | { kind: "invitation"; id: string; email: string; roleId: R; roleName: string; roleKind?: "system" | "custom"; status: "invited" | "expired"; invitedAt: number; expiresAt: number; invitedByName: string; version: number }
 
 /** 一覧の取得の条件。検索語は、氏名とメールアドレスに一致しうる（製品は URL に入れない） */
 export type MemberQuery<R extends string = string> = {
@@ -94,8 +98,8 @@ export type MemberQuery<R extends string = string> = {
 }
 export type MemberPage<R extends string = string> = { rows: MemberItem<R>[]; total: number; pageIndex: number }
 
-/** 選べるロール（製品のデータ）。permissions は、ロールの変更の影響（増える操作、減る操作）の表示に使う */
-export type MemberRoleOption<P extends string = string, R extends string = string> = { id: R; name: string; description: string; isOwner: boolean; permissions: readonly P[] }
+/** 選べるロール（製品のデータ）。kind は表示用分類、permissions は変更の影響の表示に使う。 */
+export type MemberRoleOption<P extends string = string, R extends string = string> = { id: R; name: string; description: string; kind?: "system" | "custom"; isOwner: boolean; permissions: readonly P[] }
 
 /**
  * メンバーの変更の影響。isLastOwner：組織の最後の所有者か（ロールの変更、利用の停止、除外を止める）。
@@ -126,6 +130,7 @@ export type MemberActions<R extends string = string> = {
 }
 
 export type MemberManagementProps<P extends string = string, F extends string = string, R extends string = string> = {
+  locale?: "ja" | "en"
   /** 管理対象の組織の名前（見出しの下に示す） */
   organizationName: string
   /** useAccess の結果（利用者と組織のスコープの権限） */
@@ -177,6 +182,39 @@ export type MemberManagementProps<P extends string = string, F extends string = 
 const statusLabels: Record<MemberStatus, string> = { active: "有効", deactivated: "利用停止", invited: "招待中", expired: "期限切れ" }
 const statusVariant: Record<MemberStatus, "success" | "neutral" | "info" | "warning"> = { active: "success", deactivated: "neutral", invited: "info", expired: "warning" }
 const memberStatuses = Object.keys(statusLabels) as MemberStatus[]
+const englishCount = new Intl.NumberFormat("en-US")
+const englishTableAnnouncements = {
+  loading: "Loading members",
+  refreshing: "Refreshing members",
+  sortCleared: "Sorting cleared",
+  sorted: (column: string, direction: "asc" | "desc") => `Sorted ${column} ${direction === "asc" ? "ascending" : "descending"}`,
+  resize: (column: string) => `Resize ${column} column`,
+}
+const englishSelectionLabels = {
+  region: "Selected member actions",
+  selectedCount: (count: number) => `${englishCount.format(count)} selected`,
+  hiddenCount: (count: number) => ` (including ${englishCount.format(count)} not shown)`,
+  allSelected: (matchingCount: number | undefined, excludedCount: number) =>
+    matchingCount === undefined
+      ? `All matching members selected${excludedCount > 0 ? ` except ${englishCount.format(excludedCount)}` : ""}`
+      : `${englishCount.format(matchingCount - excludedCount)} of ${englishCount.format(matchingCount)} matching members selected`,
+  selectAll: (matchingCount?: number) => matchingCount === undefined ? "Select all matching members" : `Select all ${englishCount.format(matchingCount)} matching members`,
+  clearSelection: "Clear selection",
+}
+const englishPaginationLabels = {
+  pageSize: "Members per page",
+  previous: "Previous",
+  next: "Next",
+  first: "First page",
+  last: "Last page",
+  page: (page: number) => `Page ${englishCount.format(page)}`,
+  compactPage: (page: number, pageCount: number) => `Page ${englishCount.format(page)} of ${englishCount.format(pageCount)}`,
+  range: (from: number, to: number, totalCount?: number) => {
+    const text = totalCount === undefined ? `${englishCount.format(from)}–${englishCount.format(to)} members` : `${englishCount.format(from)}–${englishCount.format(to)} of ${englishCount.format(totalCount)} members`
+    return { text, label: totalCount === 0 ? "No members" : totalCount === undefined ? `Members ${englishCount.format(from)} to ${englishCount.format(to)}` : `Members ${englishCount.format(from)} to ${englishCount.format(to)} of ${englishCount.format(totalCount)}` }
+  },
+  shownCount: (count: number) => `${englishCount.format(count)} members shown`,
+}
 const nameOf = (m: MemberItem) => (m.kind === "member" ? m.name : m.email)
 
 type Filters<R extends string> = { roleIds: R[]; statuses: MemberStatus[] }
@@ -193,6 +231,12 @@ const RowContext = React.createContext<{ handlers: RowHandlers; canEdit: boolean
 const helper = createColumnHelper<DataTableFeatures, MemberItem>()
 
 export function MemberManagement<P extends string, F extends string, R extends string>(props: MemberManagementProps<P, F, R>) {
+  return <PageLocaleBoundary locale={props.locale}><MemberManagementContent {...props} /></PageLocaleBoundary>
+}
+
+function MemberManagementContent<P extends string, F extends string, R extends string>(props: MemberManagementProps<P, F, R>) {
+  const t = usePageText()
+  const locale = usePageLocale()
   const { organizationName, access, permissions, idPrefix = "members" } = props
   const view = resolveContentAccess(access, { view: [props.permissions.view], edit: [props.permissions.manage] })
   // 画面の構造（操作の列、選択の列）は、確認中も前の権限で決める（表示を揺らさない。操作は decideAccess が止める）
@@ -205,7 +249,9 @@ export function MemberManagement<P extends string, F extends string, R extends s
     pending: operations.blockedReason !== null,
   })
   const invitePresentation = presentAction(inviteDecision, { relevance: "admin" })
-  const inviteReason = inviteDecision.allowed ? undefined : inviteDecision.reason.kind === "pending" && operations.blockedReason ? operations.blockedReason : restrictionText(inviteDecision.reason)
+  const inviteReason = inviteDecision.allowed ? undefined : inviteDecision.reason.kind === "pending" && operations.blockedReason
+    ? t(operations.blockedReason)
+    : administrationRestrictionText(inviteDecision.reason, locale, locale === "en" ? { permission: permissionLabelOf(props.catalog) } : undefined)
   // Dialog と確認の状態は、開いたときのスコープと世代（capture）と組で持つ。A → B → A で、最初の A の状態を戻さない
   const [inviteState, setInviteState] = React.useState<ScopeSnapshot | null>(null)
   const inviteOpen = inviteState !== null && operations.isCurrent(inviteState)
@@ -215,49 +261,43 @@ export function MemberManagement<P extends string, F extends string, R extends s
     <PageLayout width="wide" data-testid={idPrefix} data-scope={props.scopeKey}>
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>メンバー</PageHeaderTitle>
-          <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{`${organizationName}のメンバーと招待`}</PageHeaderDescription>
+          <PageHeaderTitle>{t(props.locale === "en" ? "Members" : "メンバー")}</PageHeaderTitle>
+          <PageHeaderDescription data-testid={`${idPrefix}-organization`}>{t(`${organizationName}のメンバーと招待`)}</PageHeaderDescription>
         </PageHeaderContent>
-        {invitePresentation.mode !== "hidden" && view.mode !== "hidden" && (
+        {t(invitePresentation.mode !== "hidden" && view.mode !== "hidden" && (
           <PageHeaderActions>
             <RestrictedAction
               className="items-end"
               presentation={invitePresentation}
-              reason={invitePresentation.mode === "disabled" ? inviteReason : undefined}
+              reason={t(invitePresentation.mode === "disabled" ? inviteReason : undefined)}
             >
-              {(control) => (
-                <Button {...control} onClick={() => setInviteOpen(true)} data-testid={`${idPrefix}-invite`}>
-                  メンバーを招待
-                </Button>
-              )}
+              {t((control) => (
+                <Button {...control} onClick={() => setInviteOpen(true)} data-testid={`${idPrefix}-invite`}>{t("メンバーを招待")}</Button>
+              ))}
             </RestrictedAction>
           </PageHeaderActions>
-        )}
+        ))}
       </PageHeader>
-      {view.mode === "hidden" ? (
-        <AccessState kind="forbidden" headingLevel={2} description="メンバーの一覧を表示する権限がありません。必要な場合は、組織の管理者に依頼してください。" data-testid={`${idPrefix}-forbidden`} />
+      {t(view.mode === "hidden" ? (
+        <AccessState kind="forbidden" headingLevel={2} title={t("このページを表示する権限がありません")} description={t("メンバーの一覧を表示する権限がありません。必要な場合は、組織の管理者に依頼してください。")} data-testid={`${idPrefix}-forbidden`} />
       ) : view.mode === "pending" && (view.status === "loading" || view.status === "error") ? (
         view.status === "error" ? (
-          <DataRegionError title="権限を確認できませんでした" description="確認できるまで、メンバーの一覧を表示しません。" onRetry={access.reload} retryLabel="権限を再確認" data-testid={`${idPrefix}-access-error`} />
+          <DataRegionError title={t("権限を確認できませんでした")} description={t("確認できるまで、メンバーの一覧を表示しません。")} onRetry={access.reload} retryLabel={t("権限を再確認")} data-testid={`${idPrefix}-access-error`} />
         ) : (
-          <p className="text-ui text-muted-foreground" aria-busy="true" data-testid={`${idPrefix}-access-pending`}>
-            権限を確認しています
-          </p>
+          <p className="text-ui text-muted-foreground" aria-busy="true" data-testid={`${idPrefix}-access-pending`}>{t("権限を確認しています")}</p>
         )
       ) : (
         <>
           {/* 最新の権限を確認している間は、保護された情報（一覧、詳細）を表示しない。画面の状態（入力中の招待、選択、確認）は保つ */}
-          {view.mode === "pending" &&
+          {t(view.mode === "pending" &&
             (view.status === "stale" ? (
-              <DataRegionError title="最新の権限を確認できませんでした" description="確認できるまで、メンバーの一覧を表示しません。" onRetry={access.reload} retryLabel="権限を再確認" data-testid={`${idPrefix}-access-error`} />
+              <DataRegionError title={t("最新の権限を確認できませんでした")} description={t("確認できるまで、メンバーの一覧を表示しません。")} onRetry={access.reload} retryLabel={t("権限を再確認")} data-testid={`${idPrefix}-access-error`} />
             ) : (
-              <p className="text-ui text-muted-foreground" aria-busy="true" data-testid={`${idPrefix}-access-pending`}>
-                最新の権限を確認しています
-              </p>
-            ))}
+              <p className="text-ui text-muted-foreground" aria-busy="true" data-testid={`${idPrefix}-access-pending`}>{t("最新の権限を確認しています")}</p>
+            )))}
           <MemberList {...props} operations={operations} canEdit={structure.mode === "edit"} concealed={view.mode === "pending"} inviteOpen={inviteOpen} onInviteOpenChange={setInviteOpen} idPrefix={idPrefix} />
         </>
-      )}
+      ))}
     </PageLayout>
   )
 }
@@ -268,6 +308,7 @@ function MemberList<P extends string, F extends string, R extends string>({
   scopeKey,
   dataScopeKey,
   timeZone,
+  locale = "ja",
   catalog,
   roles,
   fetchMembers,
@@ -301,13 +342,14 @@ function MemberList<P extends string, F extends string, R extends string>({
   onInviteOpenChange: (open: boolean) => void
   idPrefix: string
 }) {
+  const t = usePageText()
   const mobile = useIsMobile()
   const root = React.useRef<HTMLDivElement>(null)
   const searchRef = React.useRef<HTMLInputElement>(null)
   const resultRef = React.useRef<HTMLDivElement>(null)
   const docScroll = React.useRef<HTMLElement | null>(typeof document === "undefined" ? null : (document.scrollingElement as HTMLElement | null))
   const scroller = scrollElement ?? docScroll
-  const dates = React.useMemo(() => new Intl.DateTimeFormat("ja-JP", { timeZone, year: "numeric", month: "numeric", day: "numeric" }), [timeZone])
+  const dates = React.useMemo(() => new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ja-JP", { timeZone, year: "numeric", month: "numeric", day: "numeric" }), [timeZone, locale])
   const formatDay = (ms: number) => dates.format(new Date(ms))
 
   // ---------------------------------------------------------------- 条件
@@ -369,15 +411,27 @@ function MemberList<P extends string, F extends string, R extends string>({
   // ---------------------------------------------------------------- 権限と、変更の操作の可否
   const requirement = { permissions: [permissions.manage], connectivity: availability?.connectivity, service: availability?.service }
   const manage = decideAccess(access, { ...requirement, pending: operations.blockedReason !== null })
-  const manageReason = !manage.allowed ? (operations.blockedReason && manage.reason.kind === "pending" ? operations.blockedReason : restrictionText(manage.reason)) : null
+  const manageReason = !manage.allowed ? (operations.blockedReason && manage.reason.kind === "pending"
+    ? t(operations.blockedReason)
+    : administrationRestrictionText(manage.reason, locale, locale === "en" ? { permission: permissionLabelOf(catalog) } : undefined)) : null
   /** 実行の直前に、最新の認可で判断し直す。許可されない場合は、理由を示して送らない */
   const allowedNow = (target: string | null = null) => {
     const d = decideAccess(access.latest(), requirement)
-    if (!d.allowed) operations.announce("alert", `${restrictionText(d.reason)}。`, target)
+    if (!d.allowed) operations.announce("alert", `${administrationRestrictionText(d.reason, locale, locale === "en" ? { permission: permissionLabelOf(catalog) } : undefined)}${locale === "en" ? "." : "。"}`, target)
     return d.allowed && operations.blockedReason === null
   }
   const assignable = (role: MemberRoleOption<P, R>): RoleAssignability => canAssign?.(role) ?? { allowed: true }
   const rolesReady = roles.status === "ready"
+  // The role list can require a separate permission. A member row's classification
+  // remains usable when that list is loading, failed, or unavailable.
+  const roleOptions = React.useMemo(() => roles.items.map((role) => role.kind === "system"
+    ? { ...role, name: translatePageText(locale, role.name), description: translatePageText(locale, role.description) }
+    : role), [roles.items, locale])
+  const roleNameOf = React.useCallback((item: MemberItem) => {
+    const option = rolesReady ? roleOptions.find((role) => role.id === item.roleId) : undefined
+    const name = option?.name ?? item.roleName
+    return (option?.kind ?? item.roleKind) === "system" ? translatePageText(locale, name) : name
+  }, [rolesReady, roleOptions, locale])
 
   // ---------------------------------------------------------------- 一括の選択と操作（ロールの変更だけ）
   const bulkEnabled = canEdit && !!actions.bulkChangeRole && rolesReady
@@ -417,7 +471,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       // 実行の直前（最初の実行と、失敗した人の再試行の両方）に、所有者と分かっている人を送らない。所有者が関わる変更は 1 人ずつ行う
       const owners = target.ids.filter((id) => knownOwners.current.has(id))
       const send = target.ids.filter((id) => !knownOwners.current.has(id))
-      const skipped: BulkItemResult[] = owners.map((id) => ({ id, outcome: "failed", message: "所有者は、一括では変更しません。1 人ずつ変更してください", retryable: false }))
+      const skipped: BulkItemResult[] = owners.map((id) => ({ id, outcome: "failed", message: t("所有者は、一括では変更しません。1 人ずつ変更してください"), retryable: false }))
       if (send.length === 0) return skipped
       sentIds.current.set(JSON.stringify(target.ids), send)
       try {
@@ -425,14 +479,14 @@ function MemberList<P extends string, F extends string, R extends string>({
       } catch (error) {
         // 要求の全体の失敗と結果不明は、送った人にだけ当てはめる（送らなかった所有者の結果は変えない）
         const outcome = error instanceof BulkRequestError && error.outcome === "failed" ? "failed" : "unknown"
-        const message = error instanceof Error ? error.message : "応答を受け取れませんでした"
+        const message = error instanceof Error ? error.message : t("応答を受け取れませんでした")
         return [...skipped, ...send.map((id): BulkItemResult => ({ id, outcome, message }))]
       }
     },
     onSettled: (summary) => {
       selection.settle(summary)
       members.reload()
-      if (isBulkFullySucceeded(summary)) operations.notify(`${summary.succeeded.length}人のロールを${summary.payload.roleName}に変更しました`)
+      if (isBulkFullySucceeded(summary)) operations.notify(locale === "en" ? `Changed the roles of ${summary.succeeded.length} people to ${summary.payload.roleName}.` : `${summary.succeeded.length}人のロールを${summary.payload.roleName}に変更しました`)
       else requestAnimationFrame(() => resultRef.current?.focus())
     },
   })
@@ -470,7 +524,8 @@ function MemberList<P extends string, F extends string, R extends string>({
       // 「状態を確認」は、不明がなくても、結果の照合が不完全な場合と、要求の全体の結果が不明な場合に残る（BulkResultAlert と同じ条件）
       const checkRemains = (summary.integrity.reconciled && !summary.integrity.complete) || summary.requestError?.outcome === "unknown"
       if (allDone) {
-        operations.notify(`${summary.target.kind === "ids" ? summary.target.ids.length : resolved.length}人のロールを${summary.payload.roleName}に変更しました`)
+        const count = summary.target.kind === "ids" ? summary.target.ids.length : resolved.length
+        operations.notify(locale === "en" ? `Changed the roles of ${count} people to ${summary.payload.roleName}.` : `${count}人のロールを${summary.payload.roleName}に変更しました`)
         focusAfter(() => searchRef.current, undefined, startFocus)
       } else if (allResolved && !checkRemains) {
         // 不明がすべて解けて「状態を確認」がなくなった（失敗が残る）：結果の表示へフォーカスを移す
@@ -478,7 +533,7 @@ function MemberList<P extends string, F extends string, R extends string>({
       }
     } catch {
       // 照会できなかった：不明のまま残し、知らせる
-      operations.announce("alert", "一括の変更の状態を確認できませんでした。時間をおいて、もう一度確認してください。")
+      operations.announce("alert", t("一括の変更の状態を確認できませんでした。時間をおいて、もう一度確認してください。"))
     } finally {
       setCheckingBulk(false)
     }
@@ -550,12 +605,12 @@ function MemberList<P extends string, F extends string, R extends string>({
     if (c.kind === "revoke") {
       return operations.run(
         `revoke:${c.item.id}`,
-        "招待の取り消し",
+        t("招待の取り消し"),
         () => actions.revokeInvitation({ invitationId: c.item.id, expectedVersion: c.item.version }),
         {
-          success: () => `${nameOf(c.item)}への招待を取り消しました`,
+          success: () => t(`${nameOf(c.item)}への招待を取り消しました`),
           target: c.item.id,
-          targetLabel: `${nameOf(c.item)}への招待の取り消し`,
+          targetLabel: locale === "en" ? `cancellation of the invitation for ${nameOf(c.item)}` : `${nameOf(c.item)}への招待の取り消し`,
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -571,12 +626,12 @@ function MemberList<P extends string, F extends string, R extends string>({
     if (c.kind === "remove") {
       return operations.run(
         `remove:${c.item.id}`,
-        "組織からの除外",
+        t("組織からの除外"),
         () => actions.remove(input),
         {
-          success: () => `${name}を組織から除外しました`,
+          success: () => t(`${name}を組織から除外しました`),
           target: c.item.id,
-          targetLabel: `${name}を組織から除外する操作`,
+          targetLabel: locale === "en" ? `removal of ${name} from the organization` : `${name}を組織から除外する操作`,
           onSucceeded: () => {
             onOpenChange(null)
             afterChange()
@@ -588,15 +643,17 @@ function MemberList<P extends string, F extends string, R extends string>({
         from
       )
     }
-    const label = c.kind === "deactivate" ? "利用の停止" : "利用の再開"
+    const label = c.kind === "deactivate" ? t("利用の停止") : t("利用の再開")
     return operations.run(
       `${c.kind}:${c.item.id}`,
       label,
       () => (c.kind === "deactivate" ? actions.deactivate(input) : actions.reactivate(input)),
       {
-        success: () => (c.kind === "deactivate" ? `${name}の利用を停止しました` : `${name}の利用を再開しました`),
+        success: () => (c.kind === "deactivate" ? t(`${name}の利用を停止しました`) : t(`${name}の利用を再開しました`)),
         target: c.item.id,
-        targetLabel: `${name}の${label}`,
+        targetLabel: locale === "en"
+          ? `${c.kind === "deactivate" ? "deactivation" : "reactivation"} of ${name}`
+          : `${name}の${label}`,
         onSucceeded: () => {
           afterChange()
           // 押したボタンは、反対の操作のボタンに入れ替わる。入れ替わった後のボタンへフォーカスを移す
@@ -638,15 +695,15 @@ function MemberList<P extends string, F extends string, R extends string>({
     // 実行中は、同じ操作を重ねて送らない
     if (operations.busy !== null || !allowedNow(item.id)) return
     void operations
-      .run(`resend:${item.id}`, "招待の送り直し", () => actions.resendInvitation({ invitationId: item.id, expectedVersion: item.version }), {
-        success: () => `${item.email}に招待を送り直しました`,
+      .run(`resend:${item.id}`, t("招待の送り直し"), () => actions.resendInvitation({ invitationId: item.id, expectedVersion: item.version }), {
+        success: () => t(`${item.email}に招待を送り直しました`),
         target: item.id,
-        targetLabel: `${item.email}への招待の送り直し`,
+        targetLabel: locale === "en" ? `invitation resend to ${item.email}` : `${item.email}への招待の送り直し`,
         onSucceeded: afterChange,
         onApplied: afterChange,
       })
       .then((r) => {
-        const message = handleRejection("招待の送り直し", r, () => resend(item), item.id)
+        const message = handleRejection(t("招待の送り直し"), r, () => resend(item), item.id)
         if (message) operations.announce("alert", message, item.id)
       })
   }
@@ -680,8 +737,8 @@ function MemberList<P extends string, F extends string, R extends string>({
           ? [
               helper.display({
                 id: "select",
-                header: ({ table }) => <DataTablePageCheckbox table={table} />,
-                cell: ({ row }) => <DataTableRowCheckbox row={row} label={`${nameOf(row.original)}を選択`} />,
+                header: ({ table }) => <DataTablePageCheckbox table={table} label={t("このページの行をすべて選択")} />,
+                cell: ({ row }) => <DataTableRowCheckbox row={row} label={t(`${nameOf(row.original)}を選択`)} />,
                 size: 48,
                 enableSorting: false,
                 enableHiding: false,
@@ -696,15 +753,15 @@ function MemberList<P extends string, F extends string, R extends string>({
             // 狭い画面でも、名前とメールアドレスを読める幅を保つ（表は、表の領域の中で横にスクロールする）
             <div className="flex min-w-44 flex-col gap-0.5">
               <DataTableRowTrigger row={row} className="[overflow-wrap:anywhere]">
-                {nameOf(row.original)}
-                {row.original.kind === "member" && row.original.isSelf && <span className="font-normal text-muted-foreground">（自分）</span>}
+                {t(nameOf(row.original))}
+                {t(row.original.kind === "member" && row.original.isSelf && <span className="font-normal text-muted-foreground">{t("（自分）")}</span>)}
               </DataTableRowTrigger>
-              {row.original.kind === "member" && <span className="text-caption text-muted-foreground [overflow-wrap:anywhere]">{row.original.email}</span>}
+              {t(row.original.kind === "member" && <span className="text-caption text-muted-foreground [overflow-wrap:anywhere]">{t(row.original.email)}</span>)}
               {/* 狭い画面では、状態の列を隠し、名前の下に示す（横にスクロールしなくても、判断に必要な状態がわかる） */}
-              {mobile && <StatusCell item={row.original} formatDay={formatDay} />}
+              {t(mobile && <StatusCell item={row.original} formatDay={formatDay} />)}
             </div>
           ),
-          meta: { label: "名前" },
+          meta: { label: t("名前") },
           size: 280,
           minSize: 180,
           enableHiding: false,
@@ -713,7 +770,8 @@ function MemberList<P extends string, F extends string, R extends string>({
         helper.accessor("roleName", {
           id: "role",
           header: ({ column }) => <DataTableColumnHeader column={column} />,
-          meta: { label: "ロール", cellClassName: "whitespace-nowrap" },
+          cell: ({ row }) => roleNameOf(row.original),
+          meta: { label: t("ロール"), cellClassName: "whitespace-nowrap" },
           size: 160,
           sortDescFirst: false,
         }),
@@ -721,7 +779,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           id: "status",
           header: ({ column }) => <DataTableColumnHeader column={column} />,
           cell: ({ row }) => <StatusCell item={row.original} formatDay={formatDay} />,
-          meta: { label: "状態" },
+          meta: { label: t("状態") },
           size: 180,
           sortDescFirst: false,
         }),
@@ -730,10 +788,10 @@ function MemberList<P extends string, F extends string, R extends string>({
           header: ({ column }) => <DataTableColumnHeader column={column} />,
           cell: ({ row }) => (
             <span className="whitespace-nowrap tabular-nums">
-              {row.original.kind === "member" ? formatDay(row.original.joinedAt) : `${formatDay(row.original.invitedAt)}（招待）`}
+              {t(row.original.kind === "member" ? formatDay(row.original.joinedAt) : `${formatDay(row.original.invitedAt)}（招待）`)}
             </span>
           ),
-          meta: { label: "参加日・招待日" },
+          meta: { label: t("参加日・招待日") },
           size: 150,
           sortDescFirst: true,
         }),
@@ -741,7 +799,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           ? [
               helper.display({
                 id: "actions",
-                header: () => <span className="sr-only">操作</span>,
+                header: () => <span className="sr-only">{t("操作")}</span>,
                 cell: ({ row }) => <RowMenu item={row.original} />,
                 size: 64,
                 enableSorting: false,
@@ -752,7 +810,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           : []),
       ]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bulkEnabled, canEdit, dates, mobile]
+    [bulkEnabled, canEdit, dates, mobile, t, roleNameOf]
   )
 
   const table = useTable({
@@ -778,7 +836,6 @@ function MemberList<P extends string, F extends string, R extends string>({
     enableRowSelection: (row) => bulkEnabled && bulkSelectable(row.original),
   })
 
-  const roleOptions = roles.items
   const roleFilterValue = q.filters.roleIds.length === 0 ? "all" : q.filters.roleIds.length === 1 ? q.filters.roleIds[0] : "multiple"
   const statusFilterValue = q.filters.statuses.length === 0 ? "all" : q.filters.statuses.length === 1 ? q.filters.statuses[0] : "multiple"
   const clearAll = () => {
@@ -788,36 +845,37 @@ function MemberList<P extends string, F extends string, R extends string>({
 
   const countText =
     members.status === "loading"
-      ? "読み込み中"
+      ? t("読み込み中")
       : members.status === "error"
-        ? "件数を取得できませんでした"
+        ? t("件数を取得できませんでした")
         : page
-          ? `${page.total.toLocaleString("ja-JP")}件`
+          ? locale === "en"
+            ? `${page.total.toLocaleString("en-US")} ${page.total === 1 ? "member" : "members"}`
+            : `${page.total.toLocaleString("ja-JP")}件`
           : ""
 
   const bar = bulkEnabled && selection.hasSelection && (
     <DataTableSelectionBar
+      labels={locale === "en" ? englishSelectionLabels : undefined}
       className="min-w-0"
       // 結果が不明の一括の変更を照会している間は、新しい一括の変更を始めない（照会の結果を、別の実行の結果に反映しないため）
       disabled={locked || !manage.allowed || checkingBulk}
-      disabledReason={manageReason ?? (checkingBulk ? "状態を確認しています" : members.refreshFailed ? "再取得するまで操作できません" : undefined)}
+      disabledReason={t(manageReason ?? (checkingBulk ? "状態を確認しています" : members.refreshFailed ? "再取得するまで操作できません" : undefined))}
       selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
       hiddenCount={selection.hiddenCount ?? 0}
       onClearSelection={selection.clear}
     >
-      {running ? (
-        <BulkRunStatus action={action.running!.action} count={action.running!.target.kind === "ids" ? action.running!.target.ids.length : (action.running!.target.expectedCount ?? 0)} progress={action.progress} />
+      {t(running ? (
+        <BulkRunStatus locale={locale} action={action.running!.action} count={action.running!.target.kind === "ids" ? action.running!.target.ids.length : (action.running!.target.expectedCount ?? 0)} progress={action.progress} />
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="secondary" size="sm" data-testid={`${idPrefix}-bulk-role`} />}>
-            <UserRoundCog />
-            ロールを変更
-            <ChevronDown />
+            <UserRoundCog />{t("ロールを変更")}<ChevronDown />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuGroup>
-              <DropdownMenuLabel>{selection.count ?? 0}人のロールを変更</DropdownMenuLabel>
-              {roleOptions.map((r) => {
+              <DropdownMenuLabel>{locale === "en" ? `Change roles for ${(selection.count ?? 0).toLocaleString("en-US")} members` : `${selection.count ?? 0}人のロールを変更`}</DropdownMenuLabel>
+              {t(roleOptions.map((r) => {
                 const a = assignable(r)
                 // 所有者のロールは、一括では付与しない（1 人ずつ変更する。必要な場合は再認証を求める）
                 const owner = r.isOwner
@@ -830,68 +888,71 @@ function MemberList<P extends string, F extends string, R extends string>({
                     data-testid={`${idPrefix}-bulk-role-${r.id}`}
                   >
                     {r.name}
-                    {reason && <span className="text-caption text-muted-foreground">（{reason}）</span>}
+                    {t(reason && <span className="text-caption text-muted-foreground">（{t(reason)}）</span>)}
                   </DropdownMenuItem>
                 )
-              })}
+              }))}
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-      )}
+      ))}
     </DataTableSelectionBar>
   )
 
   return (
     <RowContext.Provider value={{ handlers, canEdit, blocked: !manage.allowed || locked || operations.busy !== null, idPrefix }}>
       <div ref={root} hidden={concealed} className="flex min-w-0 flex-col gap-4" data-testid={concealed ? undefined : `${idPrefix}-list`}>
-        <div role="search" aria-label="メンバーの検索と絞り込み" className="flex flex-wrap items-center gap-3">
+        <div role="search" aria-label={t("メンバーの検索と絞り込み")} className="flex flex-wrap items-center gap-3">
           <DataTableSearch
             ref={searchRef}
             className="sm:max-w-80"
-            placeholder="名前・メールアドレスで検索"
+            placeholder={t("名前・メールアドレスで検索")}
             value={browse.searchInput}
             onValueChange={browse.setSearchInput}
             data-testid={`${idPrefix}-search`}
           />
-          {rolesReady && (
+          {t(rolesReady && (
             <FilterSelect
-              label="ロール"
+              label={t("ロール")}
               value={roleFilterValue}
-              allLabel="すべてのロール"
-              multipleLabel={q.filters.roleIds.map((id) => roleOptions.find((r) => r.id === id)?.name ?? id).join("、")}
+              allLabel={t("すべてのロール")}
+              multipleLabel={q.filters.roleIds.map((id) => roleOptions.find((r) => r.id === id)?.name ?? id).join(locale === "en" ? ", " : "、")}
               options={roleOptions.map((r) => ({ value: r.id, label: r.name }))}
+              translateOptions={false}
               onChange={(v) => browse.setFilters({ roleIds: v === "all" ? [] : [v as R] })}
               testId={`${idPrefix}-filter-role`}
             />
-          )}
+          ))}
           <FilterSelect
-            label="状態"
+            label={t("状態")}
             value={statusFilterValue}
-            allLabel="すべての状態"
-            multipleLabel={q.filters.statuses.map((s) => statusLabels[s]).join("、")}
+            allLabel={t("すべての状態")}
+            multipleLabel={q.filters.statuses.map((s) => t(statusLabels[s])).join(locale === "en" ? ", " : "、")}
             options={memberStatuses.map((s) => ({ value: s, label: statusLabels[s] }))}
             onChange={(v) => browse.setFilters({ statuses: v === "all" ? [] : [v as MemberStatus] })}
             testId={`${idPrefix}-filter-status`}
           />
-          {browse.isFiltered && (
+          {t(browse.isFiltered && (
             <Button variant="ghost" size="sm" onClick={clearAll} data-testid={`${idPrefix}-clear`}>
-              {q.search ? "検索語と条件をすべて解除" : "条件をすべて解除"}
+              {t(q.search ? "検索語と条件をすべて解除" : "条件をすべて解除")}
             </Button>
-          )}
+          ))}
         </div>
 
         <OperationStatus operations={operations} idPrefix={idPrefix} />
 
-        {selection.notice && (
+        {t(selection.notice && (
           <p role="status" className="text-ui text-muted-foreground">
-            {selection.notice}
+            {t(selection.notice)}
           </p>
-        )}
-        {action.summary && !isBulkFullySucceeded(action.summary) && (
+        ))}
+        {t(action.summary && !isBulkFullySucceeded(action.summary) && (
           <div ref={resultRef} tabIndex={-1} className="outline-none" data-testid={`${idPrefix}-bulk-result`}>
             <BulkResultAlert
+              locale={locale}
+              formatMessage={t}
               summary={action.summary}
-              getItemLabel={labelOf}
+              getItemLabel={(id) => t(labelOf(id))}
               onRetryFailed={() => void action.retryFailed()}
               onCheckLatest={() => void checkBulk()}
               // 失敗した行の再試行を止める間：実行中、照会の間（再試行の結果が、照会した結果の表示を置き換えるため）、一覧とロールの一覧が
@@ -903,50 +964,52 @@ function MemberList<P extends string, F extends string, R extends string>({
               }}
             />
           </div>
-        )}
-        {members.refreshFailed && (
+        ))}
+        {t(members.refreshFailed && (
           <DataRegionError
             variant="warning"
-            title="最新の一覧を取得できませんでした"
-            description="前に取得した一覧を表示しています。"
+            title={t("最新の一覧を取得できませんでした")}
+            description={t("前に取得した一覧を表示しています。")}
             onRetry={members.reload}
+            retryLabel={t("再試行")}
             data-testid={`${idPrefix}-refresh-error`}
           />
-        )}
+        ))}
 
         <div className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4">
           <div className="flex min-h-12 min-w-0 items-center">
-            {bar || (
+            {t(bar || (
               <p className={cn("text-ui tabular-nums", !members.isCurrent && members.status !== "loading" && "text-muted-foreground")} data-testid={`${idPrefix}-count`}>
-                {countText}
+                {t(countText)}
               </p>
-            )}
+            ))}
             <p className="sr-only" aria-live="polite">
-              {running ? `${action.running!.action}を実行中` : members.isCurrent ? countText : ""}
+              {t(running ? `${action.running!.action}を実行中` : members.isCurrent ? countText : "")}
             </p>
           </div>
-          <DataRefreshIndicator active={members.status === "refreshing"} />
+          <DataRefreshIndicator active={members.status === "refreshing"}>{t("更新中")}</DataRefreshIndicator>
         </div>
 
         <LoadingReveal loading={members.status === "loading"}>
           <TableScrollArea data-testid={`${idPrefix}-scroll`}>
             <DataTable
+              announcementLabels={locale === "en" ? englishTableAnnouncements : undefined}
               table={table}
-              status={members.status === "idle" ? "loading" : members.status}
+              status={t(members.status === "idle" ? "loading" : members.status)}
               locked={locked}
               filtered={browse.isFiltered}
-              caption="メンバーと招待の一覧"
+              caption={t("メンバーと招待の一覧")}
               onRowOpen={(row) => onOpenChange(row.id)}
               activeRowId={openId}
               loadingRowCount={Math.min(q.pagination.pageSize, 8)}
-              empty={<DataTableMessage title="メンバーはまだいません" description={canEdit ? "招待したメンバーと招待中のメールアドレスが、ここに表示されます。" : undefined} />}
+              empty={<DataTableMessage title={t("メンバーはまだいません")} description={t(canEdit ? "招待したメンバーと招待中のメールアドレスが、ここに表示されます。" : undefined)} />}
               noResults={
                 <DataTableMessage
-                  title="条件に一致するメンバーはいません"
-                  description="検索語や条件を変えてください。"
+                  title={t("条件に一致するメンバーはいません")}
+                  description={t("検索語や条件を変えてください。")}
                   action={
                     <Button variant="outline" size="sm" onClick={clearAll}>
-                      {q.search ? "検索語と条件をすべて解除" : "条件をすべて解除"}
+                      {t(q.search ? "検索語と条件をすべて解除" : "条件をすべて解除")}
                     </Button>
                   }
                 />
@@ -954,12 +1017,10 @@ function MemberList<P extends string, F extends string, R extends string>({
               error={
                 <DataTableMessage
                   status="error"
-                  title="メンバーの一覧を取得できませんでした"
-                  description="時間をおいて、もう一度お試しください。"
+                  title={t("メンバーの一覧を取得できませんでした")}
+                  description={t("時間をおいて、もう一度お試しください。")}
                   action={
-                    <Button variant="outline" size="sm" onClick={members.reload}>
-                      再試行
-                    </Button>
+                    <Button variant="outline" size="sm" onClick={members.reload}>{t("再試行")}</Button>
                   }
                 />
               }
@@ -967,7 +1028,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           </TableScrollArea>
         </LoadingReveal>
         <div className={cn("transition-opacity duration-(--duration-fast)", showLoading && members.status === "refreshing" && "opacity-60")}>
-          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={members.status === "loading" || members.status === "error"} />
+          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} disabled={members.status === "loading" || members.status === "error"} labels={locale === "en" ? englishPaginationLabels : undefined} unit={locale === "en" ? " members" : undefined} aria-label={locale === "en" ? "Member pages" : undefined} />
         </div>
       </div>
 
@@ -988,11 +1049,12 @@ function MemberList<P extends string, F extends string, R extends string>({
         formatDay={formatDay}
         handlers={handlers}
         rolesReady={rolesReady}
+        roleName={openRow ? roleNameOf(openRow) : ""}
         onOpenRole={onOpenRole ? (roleId) => openRole(roleId as R, openId) : undefined}
         idPrefix={idPrefix}
       />
 
-      {roleTarget && (
+      {t(roleTarget && (
         <ChangeRoleDialog
           key={`${scopeKey}:${roleTarget.id}`}
           item={roleTarget}
@@ -1016,9 +1078,9 @@ function MemberList<P extends string, F extends string, R extends string>({
                 "ロールの変更",
                 () => actions.changeRole({ memberId: roleTarget.id, roleId: role.id, expectedVersion: roleTarget.version }),
                 {
-                  success: () => `${roleTarget.name}のロールを${role.name}に変更しました`,
+                  success: () => locale === "en" ? `Changed role of ${roleTarget.name} to ${role.name}` : `${roleTarget.name}のロールを${role.name}に変更しました`,
                   target: roleTarget.id,
-                  targetLabel: `${roleTarget.name}のロールの変更`,
+                  targetLabel: locale === "en" ? `role change for ${roleTarget.name}` : `${roleTarget.name}のロールの変更`,
                   onSucceeded: () => {
                     setRoleChange(null)
                     afterChange()
@@ -1057,22 +1119,29 @@ function MemberList<P extends string, F extends string, R extends string>({
           }}
           idPrefix={idPrefix}
         />
-      )}
+      ))}
 
       <ConfirmActionDialog
         open={confirm !== null}
+        cancelLabel={t("キャンセル")}
+        changedAcknowledgeLabel={t("変更後の内容を確かめました")}
+        closeLabel={t("閉じる")}
+        unknownFallbackMessage={t("実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。")}
+        confirmationMismatchMessage={t("入力した文字が一致していません")}
+        formatResultMessage={t}
+        changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
         onOpenChange={(open) => !open && setConfirm(null)}
         variant={confirm?.kind === "remove" || confirm?.kind === "revoke" ? "destructive" : "default"}
         // 最新の権限を確認している間は、対象の名前と影響を示さない（確認の表示は閉じない。実行は blockedReason で止める）
-        title={!confirm ? "" : concealed ? "最新の権限を確認しています" : confirmTitle(confirm)}
-        description={confirm && !concealed ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined) : undefined}
-        confirmLabel={confirm ? confirmLabel[confirm.kind] : ""}
+        title={t(!confirm ? "" : concealed ? "最新の権限を確認しています" : confirmTitle(confirm))}
+        description={confirm && !concealed ? confirmDescription(confirm, confirm.item.id === openImpact ? currentImpact : undefined, roleNameOf(confirm.item), locale, t) : undefined}
+        confirmLabel={t(confirm ? confirmLabel[confirm.kind] : "")}
         // 結果が不明の後に照会で解いた場合は、同じ対象でも実行のボタンを示し直す（resolved を含める）
         targetKey={confirm ? `${scopeKey}:${confirm.kind}:${confirm.item.id}:${confirm.item.version}:${operations.resolved}` : undefined}
         blockedReason={manageReason ?? undefined}
         onConfirm={async () => {
           if (!confirm) return
-          if (!allowedNow()) return { error: "最新の権限では、この操作はできません。" }
+          if (!allowedNow()) return { error: t("最新の権限では、この操作はできません。") }
           const c = confirm
           const from = confirmState!.snapshot
           const result = await runConfirm(c, from)
@@ -1081,7 +1150,7 @@ function MemberList<P extends string, F extends string, R extends string>({
             setConfirm(null)
             return
           }
-          if (result.outcome === "unknown") return { unknown: "応答を受け取れませんでした。処理されている場合があります。閉じた後に、一覧の上の「状態を確認」で確かめてください。" }
+          if (result.outcome === "unknown") return { unknown: t("応答を受け取れませんでした。処理されている場合があります。閉じた後に、一覧の上の「状態を確認」で確かめてください。") }
           // 再認証の後の続き（もう一度再認証が必要になった場合も、同じ続きを使う）。結果は一覧の上に示す
           const retry = () => {
             void runConfirm(c, from).then((r) => {
@@ -1098,7 +1167,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           // 版の競合と対象の消失：確認は古い版を持つため閉じ、一覧の上に理由を示す（一覧は取得し直している）
           if (result.reason === "conflict" || result.reason === "not-found") {
             setConfirm(null)
-            operations.announce("alert", `${message} 最新の一覧で確かめてから、もう一度操作してください。`, c.item.id)
+            operations.announce("alert", t(`${message} 最新の一覧で確かめてから、もう一度操作してください。`), c.item.id)
             return
           }
           return { error: message }
@@ -1108,33 +1177,40 @@ function MemberList<P extends string, F extends string, R extends string>({
 
       <ConfirmActionDialog
         open={bulkPending !== null}
+        cancelLabel={t("キャンセル")}
+        changedAcknowledgeLabel={t("変更後の内容を確かめました")}
+        closeLabel={t("閉じる")}
+        unknownFallbackMessage={t("実行されたかを確かめられていません。最新の状態を確かめてから、必要な場合だけもう一度実行してください。")}
+        confirmationMismatchMessage={t("入力した文字が一致していません")}
+        formatResultMessage={t}
+        changedNotice={t("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
         onOpenChange={(open) => !open && setBulkRole(null)}
         progress="external"
-        title={bulkPending ? `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
-        confirmLabel={bulkPending ? `${selection.count ?? 0}人のロールを変更` : ""}
+        title={bulkPending ? locale === "en" ? `Change the roles of ${selection.count ?? 0} people to ${bulkPending.name}?` : `${selection.count ?? 0}人のロールを${bulkPending.name}に変更しますか？` : ""}
+        confirmLabel={bulkPending ? t(`${selection.count ?? 0}人のロールを変更`) : ""}
         targetKey={bulkTargetKey}
         blockedReason={
           manageReason ??
-          (locked ? "一覧を取得し直すまで実行できません" : undefined) ??
-          (selectedOwners.length > 0 ? `所有者（${selectedOwners.map(labelOf).join("、")}）は、一括では変更しません。1 人ずつ変更してください` : undefined)
+          (locked ? t("一覧を取得し直すまで実行できません") : undefined) ??
+          (selectedOwners.length > 0 ? t(`所有者（${selectedOwners.map(labelOf).join("、")}）は、一括では変更しません。1 人ずつ変更してください`) : undefined)
         }
         onConfirm={() => {
-          if (!bulkPending || !allowedNow()) return { error: "最新の権限では、この操作はできません。" }
-          void action.start("ロールの変更", selection.snapshot(), { roleId: bulkPending.id, roleName: bulkPending.name })
+          if (!bulkPending || !allowedNow()) return { error: t("最新の権限では、この操作はできません。") }
+          void action.start(t("ロールの変更"), selection.snapshot(), { roleId: bulkPending.id, roleName: bulkPending.name })
         }}
         data-testid={`${idPrefix}-bulk-confirm`}
       >
-        {bulkPending && !concealed && <BulkRoleImpact ids={[...selection.selectedIds]} rows={rows} labelOf={labelOf} roles={roleOptions} next={bulkPending} catalog={catalog} idPrefix={idPrefix} />}
+        {t(bulkPending && !concealed && <BulkRoleImpact ids={[...selection.selectedIds]} rows={rows} labelOf={labelOf} roles={roleOptions} next={bulkPending} catalog={catalog} idPrefix={idPrefix} />)}
       </ConfirmActionDialog>
 
-      {inviteOpen && (
+      {t(inviteOpen && (
         <InviteDialog
           key={scopeKey}
           scopeKey={scopeKey}
           roles={roleOptions}
           rolesReady={rolesReady}
           assignable={assignable}
-          notice={invitationNotice}
+          notice={t(invitationNotice)}
           blockedReason={manageReason}
           onClose={() => onInviteOpenChange(false)}
           allowedNow={allowedNow}
@@ -1146,7 +1222,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           onReauthenticateNeeded={(retry) => setReauth({ snapshot: operations.capture(), action: "この招待", retry: () => allowedNow() && retry() })}
           idPrefix={idPrefix}
         />
-      )}
+      ))}
 
       <ReauthenticateDialog
         open={reauthNow !== null}
@@ -1158,7 +1234,7 @@ function MemberList<P extends string, F extends string, R extends string>({
           reauthNow.retry()
         }}
         action={reauthNow?.action ?? ""}
-        hint={reauthenticateHint}
+        hint={t(reauthenticateHint)}
         idPrefix={idPrefix}
         finalFocus={() => {
           const sheet = document.querySelector<HTMLElement>(`[data-member-sheet="${idPrefix}"]`)
@@ -1186,19 +1262,19 @@ function confirmTitle(c: Confirm) {
   }
 }
 
-function confirmDescription(c: Confirm, impact: MemberImpact | undefined) {
+function confirmDescription(c: Confirm, impact: MemberImpact | undefined, roleName: string, locale: "ja" | "en", t: (value: string) => string) {
   switch (c.kind) {
     case "deactivate":
-      return "この組織にログインできなくなり、操作もできなくなります。所属とロールは残り、あとで再開できます。"
+      return t("この組織にログインできなくなり、操作もできなくなります。所属とロールは残り、あとで再開できます。")
     case "reactivate":
-      return `${c.item.roleName}のロールで、この組織を再び利用できるようになります。`
+      return locale === "en" ? `The ${roleName} role will allow you to use this organization again.` : `${roleName}のロールで、この組織を再び利用できるようになります。`
     case "remove": {
       const o = impact?.ownership
       const owned = !o ? "" : o.count === null ? `${o.label}：${o.onRemove}` : o.count > 0 ? `${o.label} ${o.count}件：${o.onRemove}` : ""
-      return `アカウントは削除されません。ほかの組織への所属も残ります。この組織のデータを利用できなくなります。${owned}`
+      return t(`アカウントは削除されません。ほかの組織への所属も残ります。この組織のデータを利用できなくなります。${owned}`)
     }
     case "revoke":
-      return "送った招待のリンクは使えなくなります。もう一度招待するには、新しく招待してください。"
+      return t("送った招待のリンクは使えなくなります。もう一度招待するには、新しく招待してください。")
   }
 }
 
@@ -1220,6 +1296,8 @@ function BulkRoleImpact<P extends string, R extends string>({
   catalog: PermissionCatalog<P>
   idPrefix: string
 }) {
+  const t = usePageText()
+  const locale = usePageLocale()
   const groups = new Map<string, string[]>()
   for (const id of ids) {
     const r = rows.find((x) => x.id === id)
@@ -1228,19 +1306,21 @@ function BulkRoleImpact<P extends string, R extends string>({
   }
   return (
     <div className="flex max-h-72 flex-col gap-4 overflow-y-auto text-ui" data-testid={`${idPrefix}-bulk-targets`}>
-      {[...groups].map(([roleId, members]) => {
+      {t([...groups].map(([roleId, members]) => {
         const from = roles.find((r) => r.id === roleId)
         const { added, removed } = from ? diffPermissions(from.permissions, next.permissions) : { added: [], removed: [] }
         return (
           <div key={roleId || "unknown"} className="flex flex-col gap-2">
             <p className="font-medium [word-break:auto-phrase]">
-              {from?.name ?? "現在のロールを確認できない人"}から{next.name}（{members.map(labelOf).join("、")}）
+              {locale === "en"
+                ? `${from?.name ?? t("現在のロールを確認できない人")} to ${next.name} (${members.map(labelOf).join(", ")})`
+                : `${from?.name ?? "現在のロールを確認できない人"}から${next.name}（${members.map(labelOf).join("、")}）`}
             </p>
-            {from && from.id !== next.id && <PermissionChanges catalog={catalog} added={added} removed={removed} />}
-            {from && from.id === next.id && <p className="text-muted-foreground">すでに{next.name}です</p>}
+            {t(from && from.id !== next.id && <PermissionChanges catalog={catalog} added={added} removed={removed} />)}
+            {t(from && from.id === next.id && <p className="text-muted-foreground">{locale === "en" ? `Already ${next.name}` : `すでに${next.name}です`}</p>)}
           </div>
         )
-      })}
+      }))}
     </div>
   )
 }
@@ -1248,20 +1328,22 @@ function BulkRoleImpact<P extends string, R extends string>({
 // ---------------------------------------------------------------- 表の部品
 
 function StatusCell({ item, formatDay }: { item: MemberItem; formatDay: (ms: number) => string }) {
+  const t = usePageText()
   // 通常の状態（有効）は文字だけで示し、Badge は注意が必要な状態（利用停止、招待中、期限切れ）に限る
   return (
     <div className="flex min-w-28 flex-col items-start gap-0.5" data-status={item.status}>
-      {item.status === "active" ? (
-        <span className="text-ui">{statusLabels.active}</span>
+      {t(item.status === "active" ? (
+        <span className="text-ui">{t(statusLabels.active)}</span>
       ) : (
-        <Badge variant={statusVariant[item.status]}>{statusLabels[item.status]}</Badge>
-      )}
-      {item.kind === "invitation" && <span className="text-caption whitespace-nowrap text-muted-foreground tabular-nums">期限 {formatDay(item.expiresAt)}</span>}
+        <Badge variant={statusVariant[item.status]}>{t(statusLabels[item.status])}</Badge>
+      ))}
+      {t(item.kind === "invitation" && <span className="text-caption whitespace-nowrap text-muted-foreground tabular-nums">{t("期限 ")}{t(formatDay(item.expiresAt))}</span>)}
     </div>
   )
 }
 
 function RowMenu({ item }: { item: MemberItem }) {
+  const t = usePageText()
   const context = React.useContext(RowContext)
   const { locked } = useDataTableStatus()
   if (!context || !context.canEdit) return null
@@ -1273,43 +1355,31 @@ function RowMenu({ item }: { item: MemberItem }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={locked}
-        render={<Button variant="ghost" size="icon-sm" aria-label={`${nameOf(item)}の操作`} className="pointer-coarse:size-12" data-testid={`${idPrefix}-row-menu-${item.id}`} />}
+        render={<Button variant="ghost" size="icon-sm" aria-label={t(`${nameOf(item)}の操作`)} className="pointer-coarse:size-12" data-testid={`${idPrefix}-row-menu-${item.id}`} />}
       >
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => handlers.open(item.id)}>詳細を表示</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => handlers.open(item.id)}>{t("詳細を表示")}</DropdownMenuItem>
         <DropdownMenuSeparator />
-        {item.kind === "member" ? (
+        {t(item.kind === "member" ? (
           <>
-            <DropdownMenuItem disabled={blocked || item.status !== "active"} onClick={() => handlers.changeRole(item)} data-testid={`${idPrefix}-menu-role`}>
-              ロールを変更
-            </DropdownMenuItem>
-            {item.status === "active" ? (
-              <DropdownMenuItem disabled={blocked} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-testid={`${idPrefix}-menu-deactivate`}>
-                利用を停止
-              </DropdownMenuItem>
+            <DropdownMenuItem disabled={blocked || item.status !== "active"} onClick={() => handlers.changeRole(item)} data-testid={`${idPrefix}-menu-role`}>{t("ロールを変更")}</DropdownMenuItem>
+            {t(item.status === "active" ? (
+              <DropdownMenuItem disabled={blocked} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-testid={`${idPrefix}-menu-deactivate`}>{t("利用を停止")}</DropdownMenuItem>
             ) : (
-              <DropdownMenuItem disabled={blocked} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-testid={`${idPrefix}-menu-reactivate`}>
-                利用を再開
-              </DropdownMenuItem>
-            )}
+              <DropdownMenuItem disabled={blocked} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-testid={`${idPrefix}-menu-reactivate`}>{t("利用を再開")}</DropdownMenuItem>
+            ))}
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" disabled={blocked} onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-menu-remove`}>
-              組織から除外
-            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" disabled={blocked} onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-menu-remove`}>{t("組織から除外")}</DropdownMenuItem>
           </>
         ) : (
           <>
-            <DropdownMenuItem disabled={blocked} onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-menu-resend`}>
-              招待を送り直す
-            </DropdownMenuItem>
+            <DropdownMenuItem disabled={blocked} onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-menu-resend`}>{t("招待を送り直す")}</DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" disabled={blocked} onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-menu-revoke`}>
-              招待を取り消す
-            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" disabled={blocked} onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-menu-revoke`}>{t("招待を取り消す")}</DropdownMenuItem>
           </>
-        )}
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -1321,6 +1391,7 @@ function FilterSelect({
   allLabel,
   multipleLabel,
   options,
+  translateOptions = true,
   onChange,
   testId,
 }: {
@@ -1329,21 +1400,23 @@ function FilterSelect({
   allLabel: string
   multipleLabel: string
   options: { value: string; label: string }[]
+  translateOptions?: boolean
   onChange: (value: string) => void
   testId: string
 }) {
-  const items = [{ value: "all", label: allLabel }, ...options, ...(value === "multiple" ? [{ value: "multiple", label: multipleLabel }] : [])]
+  const t = usePageText()
+  const items = [{ value: "all", label: t(allLabel) }, ...options.map((option) => ({ ...option, label: translateOptions ? t(option.label) : option.label })), ...(value === "multiple" ? [{ value: "multiple", label: translateOptions ? t(multipleLabel) : multipleLabel }] : [])]
   return (
     <Select items={items} value={value} onValueChange={(v) => v !== null && v !== "multiple" && onChange(v as string)}>
-      <SelectTrigger aria-label={label} className="w-full sm:w-44" data-testid={testId}>
+      <SelectTrigger aria-label={t(label)} className="w-full sm:w-44" data-testid={testId}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {items.map((o) => (
+        {t(items.map((o) => (
           <SelectItem key={o.value} value={o.value} disabled={o.value === "multiple"}>
             {o.label}
           </SelectItem>
-        ))}
+        )))}
       </SelectContent>
     </Select>
   )
@@ -1368,6 +1441,7 @@ function MemberDetailSheet({
   formatDay,
   handlers,
   rolesReady,
+  roleName,
   onOpenRole,
   idPrefix,
 }: {
@@ -1394,9 +1468,12 @@ function MemberDetailSheet({
   formatDay: (ms: number) => string
   handlers: RowHandlers
   rolesReady: boolean
+  roleName: string
   onOpenRole?: (roleId: string) => void
   idPrefix: string
 }) {
+  const t = usePageText()
+  const locale = usePageLocale()
   // Sheet の中に示す結果の文：
   // - 照会の結果：この Sheet で対象を開いた後に出たものだけ（対象の名前を含むため、どのメンバーの Sheet にも示す）。開く前に出た照会の
   //   結果は、Sheet を開く操作と関係のない古い結果のため示さない
@@ -1430,101 +1507,95 @@ function MemberDetailSheet({
   const reasonId = `${idPrefix}-sheet-reason`
   const reason =
     manageReason ??
-    (locked ? "一覧を取得し直すまで操作できません" : null) ??
-    (busy ? "処理が終わるまで操作できません" : null) ??
-    (lastOwner ? "この組織の最後の所有者です。組織には所有者が 1 人以上必要なため、ロールの変更、利用の停止、組織からの除外はできません。先に、ほかのメンバーを所有者にしてください。" : null) ??
-    (item?.kind === "member" && item.status !== "active" ? "利用を再開すると、ロールを変更できます。" : null)
+    (locked ? t("一覧を取得し直すまで操作できません") : null) ??
+    (busy ? t("処理が終わるまで操作できません") : null) ??
+    (lastOwner ? t("この組織の最後の所有者です。組織には所有者が 1 人以上必要なため、ロールの変更、利用の停止、組織からの除外はできません。先に、ほかのメンバーを所有者にしてください。") : null) ??
+    (item?.kind === "member" && item.status !== "active" ? t("利用を再開すると、ロールを変更できます。") : null)
   return (
     <Sheet mode="view" open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent size="default" data-member-sheet={idPrefix} data-testid={`${idPrefix}-sheet`}>
-        {concealed ? (
+        {t(concealed ? (
           <SheetHeader>
-            <SheetTitle>メンバーの詳細</SheetTitle>
-            <SheetDescription aria-busy="true">最新の権限を確認しています</SheetDescription>
+            <SheetTitle>{t("メンバーの詳細")}</SheetTitle>
+            <SheetDescription aria-busy="true">{t("最新の権限を確認しています")}</SheetDescription>
           </SheetHeader>
         ) : item ? (
           <>
             <SheetHeader>
-              <SheetTitle className="[overflow-wrap:anywhere]">{nameOf(item)}</SheetTitle>
-              <SheetDescription className="[overflow-wrap:anywhere]">{item.kind === "member" ? item.email : item.status === "invited" ? "招待中のメールアドレス" : "期限が切れた招待"}</SheetDescription>
+              <SheetTitle className="[overflow-wrap:anywhere]">{t(nameOf(item))}</SheetTitle>
+              <SheetDescription className="[overflow-wrap:anywhere]">{t(item.kind === "member" ? item.email : item.status === "invited" ? "招待中のメールアドレス" : "期限が切れた招待")}</SheetDescription>
             </SheetHeader>
             <SheetBody className="flex flex-col gap-8">
-              {(operations.unknown || (sheetNotice !== null)) && (
+              {t((operations.unknown || (sheetNotice !== null)) && (
                 <div className="flex flex-col gap-3" data-testid={`${idPrefix}-sheet-status`}>
-                  {operations.unknown && (
+                  {t(operations.unknown && (
                     <Alert variant="warning">
-                      <AlertTitle className="[word-break:auto-phrase]">{operations.unknown.label}が完了したかを確認できていません</AlertTitle>
+                      <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Cannot confirm whether the ${t(operations.unknown.label)} was completed` : `${operations.unknown.label}が完了したかを確認できていません`}</AlertTitle>
                       <AlertAction>
-                        <Button size="sm" variant="secondary" onClick={checkFromSheet} loading={operations.checking}>
-                          状態を確認
-                        </Button>
+                        <Button size="sm" variant="secondary" onClick={checkFromSheet} loading={operations.checking}>{t("状態を確認")}</Button>
                       </AlertAction>
                     </Alert>
-                  )}
-                  {sheetNotice && (
+                  ))}
+                  {t(sheetNotice && (
                     // 読み上げは一覧の上の Live Region が行う。ここは見た目の表示と、照会の後のフォーカスの移動先
                     <p ref={sheetNoticeRef} tabIndex={-1} className={cn("text-ui outline-none [word-break:auto-phrase]", sheetNotice.tone === "alert" && "text-destructive")} data-testid={`${idPrefix}-sheet-notice`}>
-                      {sheetNotice.text}
+                      {t(sheetNotice.text)}
                     </p>
-                  )}
+                  ))}
                 </div>
-              )}
+              ))}
               <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 text-ui" data-testid={`${idPrefix}-sheet-details`}>
-                <dt className="text-muted-foreground">ロール</dt>
+                <dt className="text-muted-foreground">{t("ロール")}</dt>
                 <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  {item.roleName}
-                  {onOpenRole && rolesReady && (
+                  {roleName}
+                  {t(onOpenRole && rolesReady && (
                     <button
                       type="button"
                       className="rounded-xs text-ui underline underline-offset-4 outline-none focus-visible:focus-ring"
                       onClick={() => onOpenRole(item.roleId)}
                       data-testid={`${idPrefix}-sheet-open-role`}
-                    >
-                      できる操作を見る
-                    </button>
-                  )}
+                    >{t("できる操作を見る")}</button>
+                  ))}
                 </dd>
-                <dt className="text-muted-foreground">状態</dt>
+                <dt className="text-muted-foreground">{t("状態")}</dt>
                 <dd>
                   <StatusCell item={item} formatDay={formatDay} />
                 </dd>
-                {item.kind === "member" ? (
+                {t(item.kind === "member" ? (
                   <>
-                    <dt className="text-muted-foreground">参加日</dt>
-                    <dd className="tabular-nums">{formatDay(item.joinedAt)}</dd>
-                    {canEdit && impact?.ownership !== null && (
+                    <dt className="text-muted-foreground">{t("参加日")}</dt>
+                    <dd className="tabular-nums">{t(formatDay(item.joinedAt))}</dd>
+                    {t(canEdit && impact?.ownership !== null && (
                       <>
-                        <dt className="text-muted-foreground">{impact?.ownership?.label ?? "担当"}</dt>
+                        <dt className="text-muted-foreground">{t(impact?.ownership?.label ?? "担当")}</dt>
                         <dd className="tabular-nums" data-testid={`${idPrefix}-sheet-owned`}>
-                          {impact?.ownership
+                          {t(impact?.ownership
                             ? impact.ownership.count === null
                               ? "確認できません"
                               : `${impact.ownership.count}件`
                             : impactStatus === "error"
                               ? "取得できませんでした"
-                              : <Skeleton className="h-4 w-12" />}
+                              : <Skeleton className="h-4 w-12" />)}
                         </dd>
                       </>
-                    )}
+                    ))}
                   </>
                 ) : (
                   <>
-                    <dt className="text-muted-foreground">招待した人</dt>
-                    <dd>{item.invitedByName}</dd>
-                    <dt className="text-muted-foreground">招待日</dt>
-                    <dd className="tabular-nums">{formatDay(item.invitedAt)}</dd>
+                    <dt className="text-muted-foreground">{t("招待した人")}</dt>
+                    <dd>{t(item.invitedByName)}</dd>
+                    <dt className="text-muted-foreground">{t("招待日")}</dt>
+                    <dd className="tabular-nums">{t(formatDay(item.invitedAt))}</dd>
                   </>
-                )}
+                ))}
               </dl>
-              {canEdit && self && (
-                <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-sheet-self`}>
-                  自分のロールと所属は、ほかの管理者が変更します。
-                </p>
-              )}
+              {t(canEdit && self && (
+                <p className="text-ui text-muted-foreground" data-testid={`${idPrefix}-sheet-self`}>{t("自分のロールと所属は、ほかの管理者が変更します。")}</p>
+              ))}
             </SheetBody>
-            {canEdit && !self && (
+            {t(canEdit && !self && (
               <SheetFooter className="flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-start">
-                {item.kind === "member" ? (
+                {t(item.kind === "member" ? (
                   <>
                     <Button
                       variant="secondary"
@@ -1534,48 +1605,36 @@ function MemberDetailSheet({
                       onClick={() => handlers.changeRole(item)}
                       data-sheet-action="role"
                       data-testid={`${idPrefix}-sheet-role`}
-                    >
-                      ロールを変更
-                    </Button>
-                    {item.status === "active" ? (
-                      <Button variant="secondary" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-sheet-action="deactivate" data-testid={`${idPrefix}-sheet-deactivate`}>
-                        利用を停止
-                      </Button>
+                    >{t("ロールを変更")}</Button>
+                    {t(item.status === "active" ? (
+                      <Button variant="secondary" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "deactivate", item })} data-sheet-action="deactivate" data-testid={`${idPrefix}-sheet-deactivate`}>{t("利用を停止")}</Button>
                     ) : (
-                      <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-sheet-action="reactivate" data-testid={`${idPrefix}-sheet-reactivate`}>
-                        利用を再開
-                      </Button>
-                    )}
-                    <Button variant="ghost" className="text-destructive" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-sheet-remove`}>
-                      組織から除外
-                    </Button>
+                      <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "reactivate", item })} data-sheet-action="reactivate" data-testid={`${idPrefix}-sheet-reactivate`}>{t("利用を再開")}</Button>
+                    ))}
+                    <Button variant="ghost" className="text-destructive" disabled={blocked || lastOwner} focusableWhenDisabled aria-describedby={blocked || lastOwner ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "remove", item })} data-testid={`${idPrefix}-sheet-remove`}>{t("組織から除外")}</Button>
                   </>
                 ) : (
                   <>
-                    <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-sheet-resend`}>
-                      招待を送り直す
-                    </Button>
-                    <Button variant="ghost" className="text-destructive" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-sheet-revoke`}>
-                      招待を取り消す
-                    </Button>
+                    <Button variant="secondary" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.resend(item)} data-testid={`${idPrefix}-sheet-resend`}>{t("招待を送り直す")}</Button>
+                    <Button variant="ghost" className="text-destructive" disabled={blocked} focusableWhenDisabled aria-describedby={blocked ? reasonId : undefined} onClick={() => handlers.confirm({ kind: "revoke", item })} data-testid={`${idPrefix}-sheet-revoke`}>{t("招待を取り消す")}</Button>
                   </>
-                )}
-                {reason && (
+                ))}
+                {t(reason && (
                   <p id={reasonId} className="w-full text-ui text-muted-foreground [word-break:auto-phrase]" data-testid={`${idPrefix}-sheet-reason`}>
-                    {reason}
+                    {t(reason)}
                   </p>
-                )}
+                ))}
               </SheetFooter>
-            )}
+            ))}
           </>
         ) : (
           <>
             <SheetHeader>
-              <SheetTitle>{listReady ? "メンバーが見つかりません" : "読み込んでいます"}</SheetTitle>
-              <SheetDescription>{listReady ? "表示中の一覧に含まれていません。組織から除外された場合や、条件に一致しない場合も、このように表示されます。" : "メンバーの一覧を取得しています。"}</SheetDescription>
+              <SheetTitle>{t(listReady ? "メンバーが見つかりません" : "読み込んでいます")}</SheetTitle>
+              <SheetDescription>{t(listReady ? "表示中の一覧に含まれていません。組織から除外された場合や、条件に一致しない場合も、このように表示されます。" : "メンバーの一覧を取得しています。")}</SheetDescription>
             </SheetHeader>
           </>
-        )}
+        ))}
       </SheetContent>
     </Sheet>
   )
@@ -1617,6 +1676,8 @@ function ChangeRoleDialog<P extends string, R extends string>({
   onSubmit: (role: MemberRoleOption<P, R>) => Promise<string | null>
   idPrefix: string
 }) {
+  const t = usePageText()
+  const locale = usePageLocale()
   const [selected, setSelected] = React.useState<R>(item.roleId)
   const [error, setError] = React.useState<string | null>(null)
   const [unknown, setUnknown] = React.useState(false)
@@ -1643,15 +1704,15 @@ function ChangeRoleDialog<P extends string, R extends string>({
       <DialogContent size="default" data-testid={`${idPrefix}-role-dialog`}>
         <form noValidate onSubmit={(e) => void submit(e)} className="contents">
           <DialogHeader>
-            <DialogTitle>{concealed ? "ロールを変更" : `${item.name}のロールを変更`}</DialogTitle>
-            <DialogDescription>{concealed ? "最新の権限を確認しています" : `変更すると、${item.name}のできる操作がすぐに変わります。`}</DialogDescription>
+            <DialogTitle>{t(concealed ? "ロールを変更" : `${item.name}のロールを変更`)}</DialogTitle>
+            <DialogDescription>{t(concealed ? "最新の権限を確認しています" : `変更すると、${item.name}のできる操作がすぐに変わります。`)}</DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-6" hidden={concealed}>
             <Field>
               <FieldSet render={<RadioGroup value={selected} onValueChange={(v) => setSelected(v as R)} />}>
-                <FieldLegend variant="label">ロール</FieldLegend>
+                <FieldLegend variant="label">{t("ロール")}</FieldLegend>
                 <div className="flex flex-col gap-1">
-                  {roles.map((r) => {
+                  {t(roles.map((r) => {
                     const a = assignable(r)
                     const disabled = !a.allowed && r.id !== item.roleId
                     return (
@@ -1660,66 +1721,59 @@ function ChangeRoleDialog<P extends string, R extends string>({
                         <FieldLabel className="flex-col items-start gap-0.5 py-2">
                           <span>
                             {r.name}
-                            {r.id === item.roleId && <span className="font-normal text-muted-foreground">（現在のロール）</span>}
+                            {t(r.id === item.roleId && <span className="font-normal text-muted-foreground">{t("（現在のロール）")}</span>)}
                           </span>
-                          <span className="text-caption font-normal text-muted-foreground">{disabled && !a.allowed ? a.reason : r.description}</span>
+                          <span className="text-caption font-normal text-muted-foreground">{disabled && !a.allowed ? t(a.reason) : r.description}</span>
                         </FieldLabel>
                       </FieldItem>
                     )
-                  })}
+                  }))}
                 </div>
               </FieldSet>
             </Field>
-            {changed && next && (
-              <section aria-label="変更の影響" className="flex flex-col gap-2" data-testid={`${idPrefix}-role-impact`}>
+            {t(changed && next && (
+              <section aria-label={t("変更の影響")} className="flex flex-col gap-2" data-testid={`${idPrefix}-role-impact`}>
                 <h3 className="text-ui font-medium">
-                  {current?.name ?? item.roleName}から{next.name}に変わると
-                </h3>
+                  {locale === "en" ? `Changing from ${current?.name ?? item.roleName} to ${next.name}` : `${current?.name ?? item.roleName}から${next.name}に変わると`}</h3>
                 <PermissionChanges catalog={catalog} added={added} removed={removed} data-testid={`${idPrefix}-role-changes`} />
               </section>
-            )}
-            {lastOwner && (
-              <p id={`${idPrefix}-role-last-owner`} className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-last-owner`}>
-                最後の所有者のため、ロールを変更できません。
-              </p>
-            )}
-            {error && (
+            ))}
+            {t(lastOwner && (
+              <p id={`${idPrefix}-role-last-owner`} className="text-ui text-muted-foreground" data-testid={`${idPrefix}-role-last-owner`}>{t("最後の所有者のため、ロールを変更できません。")}</p>
+            ))}
+            {t(error && (
               <Alert variant="destructive" role="alert" data-testid={`${idPrefix}-role-error`}>
-                <AlertTitle>ロールを変更できませんでした</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
+                <AlertTitle>{t("ロールを変更できませんでした")}</AlertTitle>
+                <AlertDescription>{t(error)}</AlertDescription>
               </Alert>
-            )}
-            {unknown && (
+            ))}
+            {t(unknown && (
               <Alert variant="warning" role="alert" data-testid={`${idPrefix}-role-unknown`}>
-                <AlertTitle>ロールが変更されたかを確認できていません</AlertTitle>
-                <AlertDescription>応答を受け取れませんでした。変更されている場合があります。</AlertDescription>
+                <AlertTitle>{t("ロールが変更されたかを確認できていません")}</AlertTitle>
+                <AlertDescription>{t("応答を受け取れませんでした。変更されている場合があります。")}</AlertDescription>
                 <AlertAction>
-                  <Button type="button" size="sm" variant="secondary" onClick={onCheck} loading={checking} data-testid={`${idPrefix}-role-check`}>
-                    状態を確認
-                  </Button>
+                  <Button type="button" size="sm" variant="secondary" onClick={onCheck} loading={checking} data-testid={`${idPrefix}-role-check`}>{t("状態を確認")}</Button>
                 </AlertAction>
               </Alert>
-            )}
+            ))}
           </DialogBody>
           <DialogFooter>
-            {blockedReason && !unknown && (
+            {t(blockedReason && !unknown && (
               <p id={reasonId} className="text-ui text-muted-foreground sm:me-auto">
-                {blockedReason}
+                {t(blockedReason)}
               </p>
-            )}
+            ))}
             <Button type="button" variant="secondary" onClick={onClose} disabled={busy || checking}>
-              {unknown ? "閉じる" : "キャンセル"}
+              {t(unknown ? "閉じる" : "キャンセル")}
             </Button>
-            {!unknown && <Button
+            {t(!unknown && <Button
               type="submit"
               loading={busy}
               disabled={!changed || !!blockedReason || lastOwner}
               focusableWhenDisabled
               aria-describedby={[blockedReason ? reasonId : null, lastOwner ? `${idPrefix}-role-last-owner` : null].filter(Boolean).join(" ") || undefined}
               data-testid={`${idPrefix}-role-submit`}
-            >
-              ロールを変更
-            </Button>}
+            >{t("ロールを変更")}</Button>)}
           </DialogFooter>
         </form>
       </DialogContent>
@@ -1767,20 +1821,22 @@ function InviteDialog<P extends string, R extends string>({
   onReauthenticateNeeded: (retry: () => void) => void
   idPrefix: string
 }) {
+  const t = usePageText()
+  const locale = usePageLocale()
   const fields = React.useMemo<FormFields<InviteValues>>(
     () => ({
       email: {
-        label: "メールアドレス",
+        label: t("メールアドレス"),
         required: true,
         normalize: (v) => v.trim().toLowerCase(),
         validate: (v) => {
           const r = checkEmailFormat(v)
-          return r.ok ? null : emailMessages[r.reason]
+          return r.ok ? null : t(emailMessages[r.reason])
         },
       },
-      roleId: { label: "ロール", required: true, requiredMessage: "ロールを選んでください" },
+      roleId: { label: t("ロール"), required: true, requiredMessage: t("ロールを選んでください") },
     }),
-    []
+    [t]
   )
   const form = useFormState<InviteValues>({ initialValues: { email: "", roleId: "" }, fields, scopeKey })
   // 照会の結果は、照会を始めたときのスコープにだけ反映する（アンマウントと組織の切り替えの後に、続きの処理を始めない）
@@ -1791,20 +1847,20 @@ function InviteDialog<P extends string, R extends string>({
   const [discardOpen, setDiscardOpen] = React.useState(false)
   const unknown = form.status === "unknown"
   const dirty = form.isDirty || unknown
-  useUnsavedChanges({ dirty, unknown, saving: form.submitting, label: "招待", revision: form.revision, onDiscard: () => form.discard() })
+  useUnsavedChanges({ dirty, unknown, saving: form.submitting, label: t("招待"), revision: form.revision, onDiscard: () => form.discard() })
 
   const save = form.handleSubmit(
     async (values) => {
-      if (!allowedNow()) throw new FormSaveError("最新の権限では、招待できません。", "failed")
+      if (!allowedNow()) throw new FormSaveError(t("最新の権限では、招待できません。"), "failed")
       const r = await invite({ email: (values.email ?? "").trim().toLowerCase(), roleId: values.roleId as R })
       if (r.outcome === "succeeded") return { status: "success" }
       if (r.outcome === "unknown") {
         check.current = r.check
-        throw new FormSaveError("応答を受け取れませんでした。招待されている場合があります。「状態を確認」で確かめてください。", "unknown")
+        throw new FormSaveError(t("応答を受け取れませんでした。招待されている場合があります。「状態を確認」で確かめてください。"), "unknown")
       }
       if (r.reason === "reauthentication") {
         onReauthenticateNeeded(() => void save())
-        return { status: "failed", formError: "この招待には、パスワードの確認が必要です。確認の後に、もう一度送ります。" }
+        return { status: "failed", formError: t("この招待には、パスワードの確認が必要です。確認の後に、もう一度送ります。") }
       }
       if (r.fieldErrors) return { status: "invalid", fieldErrors: r.fieldErrors as Partial<Record<keyof InviteValues, string>> }
       return r.reason === "invalid" || r.reason === "precondition" ? { status: "invalid", formError: r.message } : { status: "failed", formError: r.message }
@@ -1837,9 +1893,9 @@ function InviteDialog<P extends string, R extends string>({
       }
       check.current = null
       form.resolveUnknown({ saved: false })
-      setCheckText(r.state === "rejected" ? `招待されていませんでした。${r.message}` : "招待されていませんでした。もう一度送れます。")
+      setCheckText(r.state === "rejected" ? t(`招待されていませんでした。${r.message}`) : t("招待されていませんでした。もう一度送れます。"))
     } catch {
-      if (guard.isLatest(ticket)) setCheckText("確認できませんでした。時間をおいて、もう一度確認してください。")
+      if (guard.isLatest(ticket)) setCheckText(t("確認できませんでした。時間をおいて、もう一度確認してください。"))
     } finally {
       if (guard.isLatest(ticket)) setChecking(false)
       guard.release(ticket)
@@ -1859,64 +1915,63 @@ function InviteDialog<P extends string, R extends string>({
         <DialogContent size="default" data-testid={`${idPrefix}-invite-dialog`}>
           <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="contents">
             <DialogHeader>
-              <DialogTitle>メンバーを招待</DialogTitle>
-              <DialogDescription>招待を受け入れると、選んだロールでこの組織に参加します。</DialogDescription>
+              <DialogTitle>{t("メンバーを招待")}</DialogTitle>
+              <DialogDescription>{t("招待を受け入れると、選んだロールでこの組織に参加します。")}</DialogDescription>
             </DialogHeader>
             <DialogBody className="flex flex-col gap-6">
-              {notice && <div className="text-ui text-muted-foreground">{notice}</div>}
+              {t(notice && <div className="text-ui text-muted-foreground">{t(notice)}</div>)}
               <Field invalid={!!form.error("email")}>
-                <FieldLabel htmlFor={emailId}>メールアドレス</FieldLabel>
+                <FieldLabel htmlFor={emailId}>{t("メールアドレス")}</FieldLabel>
                 <Input {...form.inputProps("email")} id={emailId} type="email" autoComplete="off" inputMode="email" data-testid={`${idPrefix}-invite-email`} />
-                {form.error("email") && <FieldError data-testid={`${idPrefix}-invite-email-error`}>{form.error("email")}</FieldError>}
+                {t(form.error("email") && <FieldError data-testid={`${idPrefix}-invite-email-error`}>{t(form.error("email"))}</FieldError>)}
               </Field>
               <Field invalid={!!roleError}>
                 <FieldSet
                   id={`${idPrefix}-invite-roleId`}
                   render={<RadioGroup value={form.values.roleId} onValueChange={(v) => form.setValue("roleId", v as string, { commit: true })} />}
                 >
-                  <FieldLegend variant="label">ロール</FieldLegend>
-                  {rolesReady ? (
+                  <FieldLegend variant="label">{t("ロール")}</FieldLegend>
+                  {t(rolesReady ? (
                     <div className="flex flex-col gap-1">
-                      {roles.map((r) => {
+                      {t(roles.map((r) => {
                         const a = assignable(r)
                         return (
                           <FieldItem key={r.id} className="items-start" data-testid={`${idPrefix}-invite-role-${r.id}`}>
                             <RadioGroupItem value={r.id} disabled={!a.allowed} className="mt-3" />
                             <FieldLabel className="flex-col items-start gap-0.5 py-2">
                               <span>{r.name}</span>
-                              <span className="text-caption font-normal text-muted-foreground">{a.allowed ? r.description : a.reason}</span>
+                              <span className="text-caption font-normal text-muted-foreground">{a.allowed ? r.description : t(a.reason)}</span>
                             </FieldLabel>
                           </FieldItem>
                         )
-                      })}
+                      }))}
                     </div>
                   ) : (
-                    <p className="text-ui text-muted-foreground">ロールを読み込んでいます</p>
-                  )}
+                    <p className="text-ui text-muted-foreground">{t("ロールを読み込んでいます")}</p>
+                  ))}
                 </FieldSet>
-                {roleError && <FieldError>{roleError}</FieldError>}
+                {t(roleError && <FieldError>{t(roleError)}</FieldError>)}
               </Field>
-              {form.formError && (
+              {t(form.formError && (
                 <Alert variant={unknown ? "warning" : "destructive"} role="alert" data-testid={`${idPrefix}-invite-form-error`}>
-                  <AlertDescription>{form.formError}</AlertDescription>
-                  {unknown && (
+                  <AlertDescription>{t(form.formError)}</AlertDescription>
+                  {t(unknown && (
                     <AlertAction>
-                      <Button type="button" size="sm" variant="secondary" onClick={() => void confirmInvited()} loading={checking} data-testid={`${idPrefix}-invite-check`}>
-                        状態を確認
-                      </Button>
+                      <Button type="button" size="sm" variant="secondary" onClick={() => void confirmInvited()} loading={checking} data-testid={`${idPrefix}-invite-check`}>{t("状態を確認")}</Button>
                     </AlertAction>
-                  )}
+                  ))}
                 </Alert>
-              )}
+              ))}
               <div className="flex flex-col gap-2">
               <p role="status" className="text-ui" data-testid={`${idPrefix}-invite-check-result`}>
-                {checkText}
+                {t(checkText)}
               </p>
               <SaveBlockerNotice
+                locale={locale}
                 id={`${idPrefix}-invite-notice`}
                 blockers={form.blockers}
                 hidden={form.submitting || form.composing}
-                goal="招待できます"
+                goal={t("招待できます")}
                 detail
                 onFocusField={(name) => focusFormControl(`${idPrefix}-invite-${String(name)}`)}
                 data-testid={`${idPrefix}-invite-notice`}
@@ -1924,14 +1979,12 @@ function InviteDialog<P extends string, R extends string>({
               </div>
             </DialogBody>
             <DialogFooter>
-              {blockedReason && (
+              {t(blockedReason && (
                 <p id={`${idPrefix}-invite-blocked`} className="text-ui text-muted-foreground sm:me-auto">
-                  {blockedReason}
+                  {t(blockedReason)}
                 </p>
-              )}
-              <Button type="button" variant="secondary" onClick={close} disabled={form.submitting}>
-                キャンセル
-              </Button>
+              ))}
+              <Button type="button" variant="secondary" onClick={close} disabled={form.submitting}>{t("キャンセル")}</Button>
               <Button
                 type="submit"
                 loading={form.submitting}
@@ -1939,14 +1992,16 @@ function InviteDialog<P extends string, R extends string>({
                 focusableWhenDisabled
                 aria-describedby={[`${idPrefix}-invite-notice`, blockedReason ? `${idPrefix}-invite-blocked` : null].filter(Boolean).join(" ")}
                 data-testid={`${idPrefix}-invite-submit`}
-              >
-                招待する
-              </Button>
+              >{t("招待する")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
       <DiscardChangesAlert
+        title={t("変更を破棄しますか？")}
+        description={t(unknown ? "保存されたかを確認できていません。閉じる前に、保存されたかを確かめてください。" : "入力した内容は保存されません。")}
+        keepEditingLabel={t("編集を続ける")}
+        discardLabel={t("変更を破棄")}
         open={discardOpen}
         onOpenChange={setDiscardOpen}
         unknown={unknown}

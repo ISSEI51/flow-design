@@ -290,6 +290,12 @@ test.describe("Notification state: time", () => {
     // 7 日以上前は日付
     expect(formatNotificationTime(NOW - 10 * 24 * 60 * MIN, { now: NOW, timeZone: "Asia/Tokyo" }).text).toBe("11月16日")
   })
+
+  test("English time uses the same timestamp and time zone", () => {
+    const t = formatNotificationTime(NOW - 4 * MIN, { now: NOW, timeZone: "Asia/Tokyo", locale: "en" })
+    expect(t).toEqual({ text: "4 min ago", relative: "4 min ago", absolute: "11/26/2026 9:56", iso: "2026-11-26T00:56:00.000Z" })
+    expect(formatNotificationTime(NOW - 10 * 24 * 60 * MIN, { now: NOW, timeZone: "Asia/Tokyo", locale: "en" }).text).toBe("11/16")
+  })
 })
 
 test.describe("Notification state: quiet hours and delivery", () => {

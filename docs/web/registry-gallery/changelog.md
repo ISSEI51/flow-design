@@ -1,0 +1,11 @@
+# Changelog
+
+Flow Design の公式サイトおよび Registry 配信の公開履歴を示すページ。現在、Registry & Gallery v0.1 は公開前の作業中であり、このページに正式リリースはない。
+
+## 情報源
+
+Registry 担当の `registry/releases/manifest.json` をリリース情報の正本とする。配信成果物 `/flow-design/r/changelog.json` は `status=released` のリリースだけを取り出し、サイトはこの成果物からバージョン、公開日、追加機能、改善、不具合修正、影響する Registry アイテム、互換性のない変更、移行方法、安全性の修正を日英で表示する。[GitHub Releases](https://github.com/ISSEI51/flow-design/releases) の本文は同じマニフェストから生成する。未公開の候補を正式なリリースとして表示しない。
+
+## 現在の状態
+
+Components v0.1、Patterns v0.1、Pages v0.1 の既存の確定記録は、それぞれの [Components Integration Review](../components/integration-review.md)、[Patterns Integration Review](../patterns/integration-review.md)、[Pages Integration Review](../pages/integration-review.md) にある。これは Registry & Gallery の正式リリース履歴とは区別する。

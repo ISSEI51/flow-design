@@ -67,4 +67,11 @@ test("opaque iframe accepts current request and ignores stale or unrelated messa
   await expect(page.frameLocator('iframe[title="Managed preview"]').locator("#preview-status")).toHaveText("ja / dark / reconnected")
   await page.evaluate(() => { const harness = (window as any).__preview; harness.controller.disconnect(); harness.frame.remove() })
   expect(await page.evaluate(() => { try { (window as any).__preview.controller.request("reset", { locale: "en", theme: "light" }); return false } catch { return true } })).toBe(true)
+  expect(await page.evaluate(async () => {
+    const protocol = await import("/flow-design/preview-contract.js")
+    const frame = document.createElement("iframe")
+    frame.setAttribute("sandbox", "allow-scripts allow-forms")
+    document.body.append(frame)
+    try { protocol.connectPreview(frame, "badge", () => {}, () => {}); return false } catch { frame.remove(); return true }
+  })).toBe(true)
 })

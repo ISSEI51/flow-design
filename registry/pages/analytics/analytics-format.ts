@@ -138,30 +138,30 @@ function pairFormat(format: MetricFormat, ...values: (number | null | undefined)
   return { ...format, notation: big ? "compact" : "standard" }
 }
 
-const dateText = (d: DateString) => formatDate(fromDateString(d))
+const dateText = (d: DateString, locale: "ja" | "en" = "ja") => locale === "en" ? new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit" }).format(fromDateString(d)!) : formatDate(fromDateString(d))
 
 /** 期間の文（2026/10/01〜2026/10/31）。1 日だけの期間は 1 つの日付 */
-function rangeText(range: { from: DateString; to: DateString }) {
-  return range.from === range.to ? dateText(range.from) : `${dateText(range.from)}〜${dateText(range.to)}`
+function rangeText(range: { from: DateString; to: DateString }, locale: "ja" | "en" = "ja") {
+  return range.from === range.to ? dateText(range.from, locale) : `${dateText(range.from, locale)}${locale === "en" ? " – " : "〜"}${dateText(range.to, locale)}`
 }
 
 /** 時刻の文（組織のタイムゾーン）。サーバーとブラウザで同じ結果になるよう、タイムゾーンを必ず指定する */
-function instantText(ms: number, timeZone: string) {
-  return new Intl.DateTimeFormat("ja-JP", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms)
+function instantText(ms: number, timeZone: string, locale: "ja" | "en" = "ja") {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ja-JP", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms)
 }
 
 /** 絞り込みの条件の文。制限のない項目は書かない。すべて制限なしなら null */
-function filterText<F extends AnalyticsFilterValues>(filters: F, fields: readonly AnalyticsFilterField[]) {
+function filterText<F extends AnalyticsFilterValues>(filters: F, fields: readonly AnalyticsFilterField[], locale: "ja" | "en" = "ja") {
   const parts = fields
     .filter((f) => (filters[f.key] ?? []).length > 0)
-    .map((f) => `${f.label}：${(filters[f.key] ?? []).map((v) => f.options.find((o) => o.value === v)?.label ?? v).join("、")}`)
-  return parts.length ? parts.join(" ・ ") : null
+    .map((f) => `${f.label}${locale === "en" ? ": " : "："}${(filters[f.key] ?? []).map((v) => f.options.find((o) => o.value === v)?.label ?? v).join(locale === "en" ? ", " : "、")}`)
+  return parts.length ? parts.join(locale === "en" ? " · " : " ・ ") : null
 }
 
 /** 表示中の結果の条件（再取得の間に示す staleLabel） */
-function conditionsLabel<F extends AnalyticsFilterValues>(applied: AppliedConditions<F> | undefined, fields: readonly AnalyticsFilterField[], extra: (string | null | undefined)[] = []) {
+function conditionsLabel<F extends AnalyticsFilterValues>(applied: AppliedConditions<F> | undefined, fields: readonly AnalyticsFilterField[], extra: (string | null | undefined)[] = [], locale: "ja" | "en" = "ja") {
   if (!applied?.range) return undefined
-  return [rangeText(applied.range), filterText(applied.filters, fields) ?? "絞り込みなし", ...extra].filter(Boolean).join(" ・ ")
+  return [rangeText(applied.range, locale), filterText(applied.filters, fields, locale) ?? (locale === "en" ? "No filters" : "絞り込みなし"), ...extra].filter(Boolean).join(locale === "en" ? " · " : " ・ ")
 }
 
 // ---------------------------------------------------------------- 比較
@@ -190,9 +190,11 @@ const comparisonShortLabels: Record<ComparisonMode, string> = {
   "previous-year": "前年同期との差",
   custom: "比較期間との差",
 }
+const englishComparisonShortLabels: Record<ComparisonMode, string> = { none: "", "previous-period": "vs. previous period", "previous-month": "vs. previous month", "previous-quarter": "vs. previous quarter", "previous-year": "vs. last year", custom: "vs. comparison period" }
+const englishBaselineNames: Record<ComparisonMode, string> = { none: "", "previous-period": "Previous period", "previous-month": "Previous month", "previous-quarter": "Previous quarter", "previous-year": "Same period last year", custom: "Comparison period" }
 
 /** 比較の見出し（「前年同期との差」）。比較しない場合は空。3 つの画面で同じ言葉を使う */
-const comparisonShort = (mode: ComparisonMode) => comparisonShortLabels[mode]
+const comparisonShort = (mode: ComparisonMode, locale: "ja" | "en" = "ja") => locale === "en" ? englishComparisonShortLabels[mode] : comparisonShortLabels[mode]
 
 /** 比較期間の文（「前年同期 2025/10/01〜2025/10/31」） */
 function baselineText(range: ComparisonRange) {
@@ -201,7 +203,7 @@ function baselineText(range: ComparisonRange) {
 }
 
 /** 比較期間の名前（「前年同期」）。比較しない、または比較期間を決められない場合は null */
-const baselineName = (range: ComparisonRange) => (range.status === "ready" ? comparisonLabels[range.mode] : null)
+const baselineName = (range: ComparisonRange, locale: "ja" | "en" = "ja") => (range.status === "ready" ? locale === "en" ? englishBaselineNames[range.mode] : comparisonLabels[range.mode] : null)
 
 /** 公平でない比較かどうか（増減の代わりに理由を示す） */
 const unfairReason = (range: ComparisonRange | undefined) => (range && range.status === "ready" && !range.fair ? range.reason : null)
@@ -214,10 +216,30 @@ const includesToday = (range: { from: DateString; to: DateString } | null | unde
  * cumulative：期間の合計と率の比較期間、point：時点の指標の比較期間。どちらが公平でないかで文を変える。
  * 今日を含む期間（inProgress）は、集計の途中の値と、比較期間の確定した値を比べることになる
  */
-function unfairNote(ranges: { cumulative: ComparisonRange; point: ComparisonRange }, inProgress: boolean) {
+function unfairNote(ranges: { cumulative: ComparisonRange; point: ComparisonRange }, inProgress: boolean, locale: "ja" | "en" = "ja") {
   const c = unfairReason(ranges.cumulative)
   const p = unfairReason(ranges.point)
   if (!c && !p) return null
+  if (locale === "en") {
+    const reason = (value: string) => {
+      if (inProgress) return "today's data is still being aggregated while the comparison period is complete"
+      if (value === "比較期間と分析の対象の日数が異なります") return "the analysis and comparison periods have different numbers of days"
+      if (value === "比較先の期間が、同じ経過時間より短くなります") return "the comparison period is shorter than the same elapsed time in the analysis period"
+      if (value === "集計済みの時刻が分析の対象の始まり以前のため、比べる経過時間がありません") return "no elapsed time remains to compare after the recorded aggregation time"
+      if (value === "途中の期間を、比較期間の全体と比べています") return "the analysis period is still in progress while the entire comparison period is complete"
+      if (value === "今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません") return "today's data is still being aggregated while the comparison period is complete"
+      if (value === "分析の対象の終わりまで集計が済んでいないため、比較期間の確定した値と公平に比べられません") return "aggregation has not finished through the end of the analysis period"
+      const businessDays = value.match(/^比較先の営業日が (\d+) 日しかありません（分析の対象は (\d+) 日）$/)
+      if (businessDays) return `the comparison period has only ${businessDays[1]} business days while the analysis period has ${businessDays[2]}`
+      const shortPeriod = value.match(/^比較先は (\d+) 日間しかありません（分析の対象は (\d+) 日間）$/)
+      if (shortPeriod) return `the comparison period has only ${shortPeriod[1]} days while the analysis period has ${shortPeriod[2]}`
+      const differentDays = value.match(/^比較期間と分析の対象の日数が異なります（分析の対象は (\d+) 日間、比較期間は (\d+) 日間）$/)
+      if (differentDays) return `the analysis period has ${differentDays[1]} days while the comparison period has ${differentDays[2]}`
+      return "the comparison period cannot be aligned with the analysis period"
+    }
+    if (c && p && c === p) return `Changes in period totals, rates, and point-in-time metrics are not shown because ${reason(c)}.`
+    return [c && `Changes in period totals and rates are not shown because ${reason(c)}.`, p && `Changes in point-in-time metrics are not shown because ${reason(p)}.`].filter(Boolean).join(" ")
+  }
   if (inProgress) {
     if (c && p) return "今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。"
     return c ? "今日のデータは集計の途中のため、期間の合計と率は、比較期間との増減を示しません。" : "今日のデータは集計の途中のため、時点の指標は、比較期間との増減を示しません。"
@@ -229,13 +251,13 @@ function unfairNote(ranges: { cumulative: ComparisonRange; point: ComparisonRang
  * 領域の失敗の表示（AnalysisRegion の error）。再試行できない失敗には、再試行を置かない。
  * 権限の不足、不正な条件、対象がない（restricted）は、赤の表示にしない（warning。permission-states.md）
  */
-function regionError(state: Pick<RegionState<unknown>, "status" | "failure" | "reload">, fallback: string) {
+function regionError(state: Pick<RegionState<unknown>, "status" | "failure" | "reload">, fallback: string, locale: "ja" | "en" = "ja") {
   if (state.status !== "error") return null
   const f = state.failure
   return {
     title: f?.title ?? fallback,
     // 製品が失敗の内容を渡した場合は、その説明だけを示す（決まった文で補わない）
-    description: f ? f.description : "ほかの領域は表示しています。",
+    description: f ? f.description : locale === "en" ? "Other sections remain available." : "ほかの領域は表示しています。",
     onRetry: f && !f.retry ? undefined : state.reload,
     variant: f?.kind === "restricted" ? ("warning" as const) : ("destructive" as const),
   }

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-components-ui-command-shortcut",
+  "type": "registry:lib",
+  "title": "support-components-ui-command-shortcut",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/components/ui/command-shortcut.ts",
+      "type": "registry:file",
+      "target": "src/flow-design/components/ui/command-shortcut.ts",
+      "content": "\"use client\"\n\nimport * as React from \"react\"\n\nfunction isMac() {\n  if (typeof navigator === \"undefined\") return false\n  const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? navigator.platform\n  return /mac|iphone|ipad/i.test(platform)\n}\n\nexport function commandShortcutLabel(key = \"k\") {\n  return isMac() ? `⌘${key.toUpperCase()}` : `Ctrl+${key.toUpperCase()}`\n}\n\nconst noopSubscribe = () => () => {}\nexport function useCommandShortcutLabel(key = \"k\") {\n  return React.useSyncExternalStore(noopSubscribe, () => commandShortcutLabel(key), () => null)\n}\n\ntype Registration = { key: string; handler: React.RefObject<() => void>; allowInEditable: boolean }\nconst registrations: Registration[] = []\nlet listening = false\n\nfunction otherOverlayOpen() {\n  return !!document.querySelector('[role=\"dialog\"][data-open]:not([data-slot=\"command-dialog\"]), [role=\"alertdialog\"][data-open]')\n}\n\nfunction onShortcutKeyDown(e: KeyboardEvent) {\n  if (e.isComposing || e.keyCode === 229 || e.repeat || e.defaultPrevented || e.shiftKey || e.altKey) return\n  const mac = isMac()\n  if (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return\n  const target = [...registrations].reverse().find((r) => r.key === e.key.toLowerCase())\n  if (!target) return\n  const el = e.target instanceof HTMLElement ? e.target : null\n  if (el?.isContentEditable && !target.allowInEditable) return\n  const commandOpen = !!document.querySelector('[data-slot=\"command-dialog\"][data-open]')\n  if (!commandOpen && otherOverlayOpen()) return\n  e.preventDefault()\n  target.handler.current()\n}\n\n/** Cmd+K on macOS, Ctrl+K elsewhere. The last registration for a key wins. */\nexport function useCommandShortcut(onTrigger: () => void, { key = \"k\", enabled = true, allowInEditable = false }: { key?: string; enabled?: boolean; allowInEditable?: boolean } = {}) {\n  const handler = React.useRef(onTrigger)\n  handler.current = onTrigger\n  React.useEffect(() => {\n    if (!enabled) return\n    const registration: Registration = { key: key.toLowerCase(), handler, allowInEditable }\n    registrations.push(registration)\n    if (!listening) { document.addEventListener(\"keydown\", onShortcutKeyDown); listening = true }\n    return () => {\n      registrations.splice(registrations.indexOf(registration), 1)\n      if (registrations.length === 0) { document.removeEventListener(\"keydown\", onShortcutKeyDown); listening = false }\n    }\n  }, [key, enabled, allowInEditable])\n}\n"
+    }
+  ]
+}

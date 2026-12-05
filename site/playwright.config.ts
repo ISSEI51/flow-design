@@ -1,6 +1,9 @@
 import { defineConfig } from "@playwright/test"
 import { fileURLToPath } from "node:url"
 
+const port = process.env.SITE_TEST_PORT ?? "5200"
+if (!["5198", "5199", "5200"].includes(port)) throw new Error(`SITE_TEST_PORT ${port} is not permitted by the preview contract`)
+
 export default defineConfig({
   testDir: "tests",
   testIgnore: /preview-dev\.spec\.ts/,
@@ -8,11 +11,11 @@ export default defineConfig({
   workers: 2,
   reporter: "list",
   outputDir: "test-results",
-  use: { baseURL: "http://127.0.0.1:5200/flow-design/", browserName: "chromium" },
+  use: { baseURL: `http://127.0.0.1:${port}/flow-design/`, browserName: "chromium" },
   webServer: {
-    command: "npx vite preview --config vite.config.ts --host 127.0.0.1 --port 5200 --strictPort",
+    command: `npx vite preview --config vite.config.ts --host 127.0.0.1 --port ${port} --strictPort`,
     cwd: fileURLToPath(new URL(".", import.meta.url)),
-    url: "http://127.0.0.1:5200/flow-design/en/",
+    url: `http://127.0.0.1:${port}/flow-design/en/`,
     reuseExistingServer: false,
     timeout: 30_000,
   },

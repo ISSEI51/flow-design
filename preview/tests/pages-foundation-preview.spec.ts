@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { markFoundationCueFailure, saveFoundationCueFailure } from "./foundation-cue-failure-record"
 import { collectPageErrors } from "./page-errors"
 
 // Pages の共通の基盤の、ブラウザでの検品。検証画面（#/pages-foundation）で、個別のプレビューの枠（ReferencePreview）、
@@ -489,6 +490,8 @@ test.describe("layout", () => {
 // 状態：初期の表示、検証用の操作、権限のない利用者、読み込み中、結果が不明、接続していない移動先、ログインしていない状態、
 // 枠の状態（組織を利用できなくなった、再認証）。保存した画像は、目視で確かめる（preview/screenshots/。Git の管理外）
 test.describe("screenshots", { tag: "@webkit" }, () => {
+  // capture の幅を戻した後の断言が失敗したときだけ、失敗の後の寸法と影の状態を結果のディレクトリへ保存する（本体とは別の時間枠）
+  test.afterEach(async ({ page }, info) => saveFoundationCueFailure(page, info))
   test("capture", async ({ page, isMobile }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await page.emulateMedia({ reducedMotion: "reduce" })
@@ -505,7 +508,16 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       }
       await page.setViewportSize(initial)
       // 幅を戻した後、表の端の影（横にスクロールできることの表示）が消えるのを待つ
-      await expect(page.locator('[data-slot="table-scroll-cue"][data-edge="end"]')).toHaveCSS("opacity", "0")
+      // 計算上の opacity だけが 0 でも、影の状態が残ったままなら撮影へ進まない。
+      await expect.poll(
+        () => page.locator('[data-slot="table-scroll-cue"][data-edge="end"]').evaluate((cue) => ({
+          opacity: getComputedStyle(cue).opacity,
+          scrollEnd: cue.closest('[data-slot="table-scroll-area"]')?.hasAttribute("data-scroll-end") ?? null,
+        })),
+        { timeout: 5000 },
+      ).toEqual({ opacity: "0", scrollEnd: false })
+        // 失敗したときだけ印を残し、元の失敗をすぐに投げる（記録は下の afterEach で行う）
+        .catch((error: unknown) => markFoundationCueFailure(info, error))
     }
     const panel = await openVerify(page)
     await shot("verify-open")

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-lib-tailwind-merge",
+  "type": "registry:lib",
+  "title": "support-lib-tailwind-merge",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [
+    "tailwind-merge@3.7.1"
+  ],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+  ],
+  "files": [
+    {
+      "path": "registry/lib/tailwind-merge.ts",
+      "type": "registry:file",
+      "target": "src/flow-design/lib/tailwind-merge.ts",
+      "content": "import {\n  mergeConfigs,\n  type Config,\n  type ConfigExtension,\n  type DefaultClassGroupIds,\n  type DefaultThemeGroupIds,\n} from \"tailwind-merge\"\n\n// Flow Design のテーマ（registry/foundation/theme.css の @theme inline）が追加した\n// クラス名。tailwind-merge に登録しないと、たとえば \"text-ui text-primary-foreground\"\n// の text-ui が文字色のクラスとみなされて削除される。\nexport const flowDesignMergeExtension: ConfigExtension<DefaultClassGroupIds, DefaultThemeGroupIds> = {\n  extend: {\n    theme: {\n      text: [\"display\", \"metric\", \"page-title\", \"section\", \"heading\", \"body\", \"ui\", \"caption\"],\n      shadow: [\"menu\", \"popover\", \"dialog\"],\n      spacing: [\"control\", \"table-row\"],\n      ease: [\"standard\", \"enter\", \"exit\"],\n    },\n  },\n}\n\n// 既存の tailwind-merge の設定に、Flow Design の設定を追加する。\n//   extendTailwindMerge({ ...製品の設定 }, withFlowDesign)\n// 型は extendTailwindMerge の追加の設定関数（(config) => config）に合わせている。\nexport function withFlowDesign(config: Config<string, string>): Config<string, string> {\n  return mergeConfigs(config, flowDesignMergeExtension as ConfigExtension<string, string>)\n}\n"
+    }
+  ]
+}

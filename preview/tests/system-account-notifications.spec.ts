@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { mandatoryNotifications, seedNotifications } from "../src/data/system-account/model"
+import { openedOverlay, settledBox, settledScrollTop } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / System & Account / Notifications の検品（資料のページ #/notifications の例）。
@@ -951,6 +952,13 @@ test.describe("Read-all range, in-flight fetches, removal, live regions", () => 
   test("holding a new notification while the center is open does not move the shown notifications", async ({ page }) => {
     await openPage(page)
     const center = await openCenter(page)
+    const shown = item(center, "n-101")
+    // 新着が表示中の行を動かさない仕様を、開く途中の配置変更が終わった位置から検査する。
+    await openedOverlay(center)
+    await expect(shown).toBeVisible()
+    await settledBox(center)
+    await settledScrollTop(center.locator("[data-slot=notification-scroll]"))
+    await settledBox(shown)
     const before = (await item(center, "n-101").boundingBox())!
     await server(page, (s) => s.push("hq", { title: "x", type: "mention" }))
     await expect(center.getByRole("button", { name: "新着 1 件を表示" })).toBeVisible()

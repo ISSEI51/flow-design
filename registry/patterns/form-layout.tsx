@@ -162,6 +162,13 @@ function focusFormControl(id: string) {
 }
 
 const kindLabel = { missing: "未入力", incomplete: "入力の途中", invalid: "修正が必要", checking: "確認中", "check-failed": "確認できなかった" } as const
+const englishKindLabel: Record<keyof typeof kindLabel, string> = {
+  missing: "missing",
+  incomplete: "incomplete",
+  invalid: "needs correction",
+  checking: "checking",
+  "check-failed": "could not check",
+}
 
 /**
  * 保存ボタンが押せない理由。保存ボタンの aria-describedby に id を渡す。
@@ -179,7 +186,8 @@ function SaveBlockerNotice<V extends FormValues>({
   hidden = false,
   detail = false,
   detailLimit = 3,
-  goal = "保存できます",
+  goal: goalOverride,
+  locale = "ja",
   unchanged = false,
   reason,
   onFocusField,
@@ -195,6 +203,8 @@ function SaveBlockerNotice<V extends FormValues>({
   detailLimit?: number
   /** 理由がなくなったときにできること（「保存できます」「次へ進めます」） */
   goal?: string
+  /** Notice copy and accessible text. The default preserves the Japanese wording. */
+  locale?: "ja" | "en"
   /**
    * 変更がないため保存ボタンを押せない（編集のフォーム）。見た目では示さず、支援技術にだけ伝える
    * （変更していないフォームの保存ボタンが押せないことは見ればわかるため。原則 04）
@@ -208,6 +218,7 @@ function SaveBlockerNotice<V extends FormValues>({
   reason?: "unknown" | "submitting" | "composing"
   onFocusField?: (name: FormBlocker<V>["name"]) => void
 }) {
+  const goal = goalOverride ?? (locale === "en" ? "you can save" : "保存できます")
   const list = hidden || reason ? [] : blockers
   const toFill = list.filter((b) => b.kind === "missing" || b.kind === "incomplete")
   const invalid = list.filter((b) => b.kind === "invalid")
@@ -216,21 +227,30 @@ function SaveBlockerNotice<V extends FormValues>({
   // 修正が必要な項目と確認できなかった項目を先に、その後は画面の順序
   const ordered = [...invalid, ...checkFailed, ...toFill]
   // 理由が 1 種類だけなら、何をすれば goal になるかを示す。複数の種類があれば、種類ごとの件数を並べる
-  const failedLabels = checkFailed.map((b) => b.label).join("、")
+  const failedLabels = checkFailed.map((b) => b.label).join(locale === "en" ? ", " : "、")
   const parts: string[] = []
-  if (toFill.length && invalid.length) parts.push(`未入力の項目が ${toFill.length} つ、修正が必要な項目が ${invalid.length} つあります`)
-  else if (toFill.length) parts.push(checkFailed.length ? `未入力の項目が ${toFill.length} つあります` : `あと ${toFill.length} 項目を入力すると${goal}`)
-  else if (invalid.length) parts.push(`${invalid.length} 項目に修正が必要です`)
-  if (checkFailed.length) parts.push(parts.length ? `${failedLabels}を確かめられませんでした` : `${failedLabels}を確かめられませんでした。確かめ直すと${goal}`)
-  if (!parts.length && checking.length) parts.push(`${checking.map((b) => b.label).join("、")}を確認しています`)
-  const summary = parts.join("。")
+  const fields = (n: number) => `${n} field${n === 1 ? "" : "s"}`
+  if (locale === "en") {
+    if (toFill.length && invalid.length) parts.push(`${fields(toFill.length)} incomplete; ${fields(invalid.length)} ${invalid.length === 1 ? "needs" : "need"} correction`)
+    else if (toFill.length) parts.push(checkFailed.length ? `${fields(toFill.length)} incomplete` : `Complete ${fields(toFill.length)} and ${goal}`)
+    else if (invalid.length) parts.push(`${fields(invalid.length)} ${invalid.length === 1 ? "needs" : "need"} correction`)
+    if (checkFailed.length) parts.push(parts.length ? `Could not check ${failedLabels}` : `Could not check ${failedLabels}. Check again and ${goal}`)
+    if (!parts.length && checking.length) parts.push(`Checking ${checking.map((b) => b.label).join(", ")}`)
+  } else {
+    if (toFill.length && invalid.length) parts.push(`未入力の項目が ${toFill.length} つ、修正が必要な項目が ${invalid.length} つあります`)
+    else if (toFill.length) parts.push(checkFailed.length ? `未入力の項目が ${toFill.length} つあります` : `あと ${toFill.length} 項目を入力すると${goal}`)
+    else if (invalid.length) parts.push(`${invalid.length} 項目に修正が必要です`)
+    if (checkFailed.length) parts.push(parts.length ? `${failedLabels}を確かめられませんでした` : `${failedLabels}を確かめられませんでした。確かめ直すと${goal}`)
+    if (!parts.length && checking.length) parts.push(`${checking.map((b) => b.label).join("、")}を確認しています`)
+  }
+  const summary = parts.join(locale === "en" ? ". " : "。")
   return (
     <div data-slot="save-blocker-notice" className={cn("flex min-w-0 flex-col gap-2 text-ui", className)} {...props}>
       {summary && <p className="text-muted-foreground [word-break:auto-phrase]">{summary}</p>}
-      {reason === "unknown" && <p className="text-muted-foreground [word-break:auto-phrase]">保存されたかを確かめると{goal}</p>}
-      {reason === "submitting" && <p className="sr-only">保存しています</p>}
-      {reason === "composing" && <p className="sr-only">文字を変換しています。確定すると、入力した値を確かめます</p>}
-      {!summary && !reason && unchanged && !hidden && <p className="sr-only">変更がありません。変更すると{goal}</p>}
+      {reason === "unknown" && <p className="text-muted-foreground [word-break:auto-phrase]">{locale === "en" ? `Check whether your changes were saved; then ${goal}` : `保存されたかを確かめると${goal}`}</p>}
+      {reason === "submitting" && <p className="sr-only">{locale === "en" ? "Saving" : "保存しています"}</p>}
+      {reason === "composing" && <p className="sr-only">{locale === "en" ? "Composing text. The entered value will be checked when composition ends." : "文字を変換しています。確定すると、入力した値を確かめます"}</p>}
+      {!summary && !reason && unchanged && !hidden && <p className="sr-only">{locale === "en" ? `No changes. Make a change and ${goal}` : `変更がありません。変更すると${goal}`}</p>}
       {detail && onFocusField && ordered.length > detailLimit && (
         <button
           type="button"
@@ -238,7 +258,7 @@ function SaveBlockerNotice<V extends FormValues>({
           onClick={() => onFocusField(ordered[0].name)}
           className="inline-flex min-h-10 w-fit items-center rounded-xs text-left text-foreground underline underline-offset-4 outline-none focus-visible:focus-ring"
         >
-          最初の項目（{ordered[0].label}）へ移動
+          {locale === "en" ? `Go to first field (${ordered[0].label})` : <>最初の項目（{ordered[0].label}）へ移動</>}
         </button>
       )}
       {detail && onFocusField && ordered.length > 0 && ordered.length <= detailLimit && (
@@ -252,7 +272,7 @@ function SaveBlockerNotice<V extends FormValues>({
                 className="inline-flex min-h-10 items-center rounded-xs text-left text-foreground outline-none focus-visible:focus-ring"
               >
                 <span className="underline underline-offset-4">{b.label}</span>
-                <span className="ml-1 text-muted-foreground">（{kindLabel[b.kind]}）</span>
+                <span className="ml-1 text-muted-foreground">{locale === "en" ? `(${englishKindLabel[b.kind]})` : <>（{kindLabel[b.kind]}）</>}</span>
               </button>
             </li>
           ))}

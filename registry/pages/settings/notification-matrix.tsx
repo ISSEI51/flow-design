@@ -50,6 +50,7 @@ export function NotificationMatrix({
   rowNote,
   readOnly = false,
   valueText = (on) => (on ? "受け取る" : "受け取らない"),
+  locale = "ja",
   testId,
 }: {
   types: readonly NotificationTypeItem[]
@@ -65,6 +66,7 @@ export function NotificationMatrix({
   /** 閲覧だけの表示（値を文字で示す。操作を置かない） */
   readOnly?: boolean
   valueText?: (on: boolean) => string
+  locale?: "ja" | "en"
   testId: string
 }) {
   const baseId = React.useId()
@@ -76,7 +78,7 @@ export function NotificationMatrix({
         className="hidden grid-cols-[minmax(0,1fr)_repeat(var(--matrix-columns),6.5rem)] gap-x-2 pb-2 text-caption text-muted-foreground @xl/matrix:grid"
         style={{ "--matrix-columns": channels.length } as React.CSSProperties}
       >
-        <span>種類</span>
+        <span>{locale === "en" ? "Type" : "種類"}</span>
         {channels.map((c) => (
           <span key={c.id} className="text-center">
             {c.label}
@@ -114,7 +116,7 @@ export function NotificationMatrix({
               ))}
               {note && <div className="text-caption text-muted-foreground [word-break:auto-phrase]">{note}</div>}
               {statuses.map((s) => (
-                <CellStatus key={s.key} label={`${type.label}：${s.channel.label}の設定`} status={s.status} onVerify={onVerify ? () => onVerify(s.key) : undefined} testId={`${testId}-status-${s.key}`} />
+                <CellStatus key={s.key} label={locale === "en" ? `${type.label}: ${s.channel.label} setting` : `${type.label}：${s.channel.label}の設定`} status={s.status} onVerify={onVerify ? () => onVerify(s.key) : undefined} testId={`${testId}-status-${s.key}`} locale={locale} />
               ))}
             </div>
             {cells.map(({ channel, key, state }) => {
@@ -140,7 +142,7 @@ export function NotificationMatrix({
                       className="data-readonly:cursor-not-allowed"
                       onCheckedChange={(value) => {
                         if (state.lockReason || state.readOnly) return
-                        onToggle(key, value, `${itemLabel}の設定`)
+                        onToggle(key, value, locale === "en" ? `${itemLabel} setting` : `${itemLabel}の設定`)
                       }}
                     />
                   )}
@@ -157,9 +159,9 @@ export function NotificationMatrix({
 /**
  * 項目の保存の状態の文（項目の名前を前に付ける）。処理されなかったことが確かな失敗だけ destructive、権限不足・競合・結果の不明は warning
  */
-function CellStatus({ label, status, onVerify, testId }: { label: string; status: SettingSaveState; onVerify?: () => void; testId: string }) {
+function CellStatus({ label, status, onVerify, testId, locale = "ja" }: { label: string; status: SettingSaveState; onVerify?: () => void; testId: string; locale?: "ja" | "en" }) {
   const definite = status.state === "failed" || status.state === "invalid"
-  const text = status.state === "verifying" ? `${label}は、保存されたかを確認しています…` : "message" in status ? `${label}は、${status.message}` : ""
+  const text = status.state === "verifying" ? locale === "en" ? `Checking whether ${label} was saved…` : `${label}は、保存されたかを確認しています…` : "message" in status ? locale === "en" ? `${label}: ${status.message}` : `${label}は、${status.message}` : ""
   // 状態を文字とアイコンで示す（SettingSaveStatus と同じ）
   const Icon = status.state === "verifying" ? LoaderCircle : definite ? CircleAlert : TriangleAlert
   return (
@@ -169,8 +171,8 @@ function CellStatus({ label, status, onVerify, testId }: { label: string; status
         <span>{text}</span>
       </p>
       {(status.state === "unknown" || status.state === "conflict") && onVerify && (
-        <Button variant="outline" size="sm" onClick={onVerify} aria-label={`${label}が保存されたかを確認`} data-testid={`${testId}-verify`}>
-          保存されたかを確認
+        <Button variant="outline" size="sm" onClick={onVerify} aria-label={locale === "en" ? `Verify whether ${label} was saved` : `${label}が保存されたかを確認`} data-testid={`${testId}-verify`}>
+          {locale === "en" ? "Verify save" : "保存されたかを確認"}
         </Button>
       )}
     </div>

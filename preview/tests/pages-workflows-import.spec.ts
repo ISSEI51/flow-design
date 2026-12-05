@@ -175,7 +175,7 @@ test.describe("import", { tag: "@webkit" }, () => {
     expect(imported.map((x) => x.name)).toEqual(["株式会社はるかぜ工房", "有限会社みずうみ印刷", "株式会社やまびこ物流", "ひだまり食品株式会社", "株式会社つきあかり企画"])
     expect(imported.every((x) => x.source === "import" && x.workspaceId === "ws_hq")).toBe(true)
     // 先頭が 0 の電話番号は、文字列のまま登録される
-    expect(imported[0].phone).toBe("03-5550-0101")
+    expect(imported[0].phone).toBe("01632-960101")
     // 契約は登録しない（MRR は変わらない）
     expect(after.contracts.length).toBe(before.contracts.length)
     // 始めた利用者への、処理の完了の通知

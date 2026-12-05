@@ -1,3 +1,5 @@
+import { T } from "./locale"
+import { usePreviewLocale } from "../../preview-locale"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -92,6 +94,7 @@ function destinationInApp(userId: UserId, returnTo: string | null) {
 }
 
 export function AccountApp() {
+  const locale = usePreviewLocale()
   const [route, setRoute] = useState<AccountRoute>(() => readAccountRoute())
   const [phase, setPhase] = useState<Phase>(() => ({ kind: "auth", step: initialStep(readAccountRoute().start) }))
   const monitor = useSystemMonitor()
@@ -173,7 +176,7 @@ export function AccountApp() {
     setPhase({ kind: "auth", step: initialStep(start) })
   }
 
-  const { screen } = summarizeIssues(buildSystemIssues(monitor))
+  const { screen } = summarizeIssues(buildSystemIssues(monitor, { locale }))
   const signedIn = phase.kind === "app" && canEnterWorkspace(phase.userId, route.ws) ? { userId: phase.userId, workspaceId: route.ws as WorkspaceId } : null
 
   // 製品全体が使えない：どの段階でも、製品の画面を状態の画面に置き換える
@@ -296,7 +299,7 @@ export function AccountApp() {
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <ProductLogo />
             <Button variant="ghost" size="sm" onClick={signOut}>
-              ログアウト
+              <T>ログアウト</T>
             </Button>
           </div>
         }
@@ -455,13 +458,14 @@ function RedirectToHome({ userId, navigate }: { userId: UserId; navigate: (r: Pa
 
 /** 製品全体の停止とメンテナンス。判明していない復旧の予定時刻を示さない。実際に利用できる操作は「状態を再確認」だけ */
 function UnavailableScreen({ monitor }: { monitor: SystemMonitor }) {
+  const locale = usePreviewLocale()
   const { status, refreshStatus, connectivity } = monitor
   const maintenance = status.last !== null && Object.values(status.last.components).every((h) => h === "maintenance")
   const [checked, setChecked] = useState(false)
   const statusText = status.checking
     ? "状態を確認しています。"
     : checked && status.lastAt !== null
-      ? `${formatTime(status.lastAt)}に確認しました。まだ利用できません。`
+      ? locale === "en" ? `Checked at ${formatTime(status.lastAt, locale)}. Still unavailable.` : `${formatTime(status.lastAt)}に確認しました。まだ利用できません。`
       : ""
   return (
     <ServiceUnavailable
@@ -484,7 +488,7 @@ function UnavailableScreen({ monitor }: { monitor: SystemMonitor }) {
             connectivity.check()
           }}
         >
-          状態を再確認
+          <T>状態を再確認</T>
         </Button>
       }
       status={statusText}

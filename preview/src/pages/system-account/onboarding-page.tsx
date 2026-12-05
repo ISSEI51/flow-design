@@ -1,3 +1,7 @@
+import { LocalizedRules, LocalizedBullets } from "./locale"
+import { useSystemAccountText } from "./locale"
+import { T } from "./locale"
+import { usePreviewLocale } from "../../preview-locale"
 import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -10,8 +14,7 @@ import { NEW_WORKSPACE_ID, viewerOf, type OnboardingViewer } from "../../data/sy
 import { onboardingApi, onboardingServer } from "../../data/system-account/onboarding-server"
 import { PageHeader } from "../../layout/page-header"
 import { Compare, Section } from "../../layout/section"
-import { Bullets } from "../app-structure/parts"
-import { DemoControls, DemoFrame, Mock, Radio, Rules } from "../data-browsing/doc-parts"
+import { DemoControls, DemoFrame, Mock, Radio } from "../data-browsing/doc-parts"
 import { CreateOrganizationSetup, FirstUseEmptyState, InvitedMemberStart, OnboardingProduct } from "./onboarding-screens"
 
 // ---------------------------------------------------------------- 最初の画面
@@ -30,6 +33,7 @@ const firstScreenLabels: Record<FirstScreen["screen"], string> = {
 }
 
 function FirstScreenDemo() {
+  const t = useSystemAccountText()
   const [arrival, setArrival] = useState<Arrival>("member")
   const result = resolveFirstScreen({
     hasWorkspace: arrival !== "signup",
@@ -39,15 +43,15 @@ function FirstScreenDemo() {
   return (
     <DemoFrame testId="onb-first">
       <div className="flex flex-col gap-4">
-        <DemoControls legend="認証の後の状況（模擬。実際の認証は行わない）">
-          {arrivals.map(([v, l]) => (
+        <DemoControls legend={t("認証の後の状況（模擬。実際の認証は行わない）")}>
+          <T>{arrivals.map(([v, l]) => (
             <Radio key={v} name="onb-arrival" checked={arrival === v} onChange={() => setArrival(v)}>
-              {l}
+              {t(l)}
             </Radio>
-          ))}
+          ))}</T>
         </DemoControls>
         <p className="text-body" data-testid="onb-first-screen" data-screen={result.screen}>
-          移る先：<span className="font-medium">{firstScreenLabels[result.screen]}</span>
+          <T>移る先：</T><span className="font-medium">{t(firstScreenLabels[result.screen])}</span>
         </p>
       </div>
     </DemoFrame>
@@ -73,6 +77,7 @@ function SetupDemo() {
 }
 
 function SetupDemoBody() {
+  const t = useSystemAccountText()
   const guard = useNavigationGuard()
   const [open, setOpen] = useState(true)
   const [hasDraft, setHasDraft] = useState(false)
@@ -86,8 +91,8 @@ function SetupDemoBody() {
     <DemoFrame testId="onb-setup-demo">
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-4">
-          <DemoControls legend="組織の作成の結果（模擬のサーバー）">
-            {(
+          <DemoControls legend={t("組織の作成の結果（模擬のサーバー）")}>
+            <T>{(
               [
                 ["success", "成功"],
                 ["fail", "失敗"],
@@ -103,22 +108,22 @@ function SetupDemoBody() {
                   onboardingServer.outcome["create-workspace"] = v
                 }}
               >
-                {l}
+                {t(l)}
               </Radio>
-            ))}
+            ))}</T>
           </DemoControls>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <p className="text-ui" data-testid="onb-setup-status" data-status={status}>
-              状態：{progressLabels[status]}
+              <T>状態：</T><T>{progressLabels[status]}</T>
             </p>
             {!created &&
               (open ? (
                 <Button variant="outline" size="sm" onClick={() => guard.confirmNavigation(() => setOpen(false))} data-testid="onb-setup-close">
-                  画面を閉じる（中断）
+                  <T>画面を閉じる（中断）</T>
                 </Button>
               ) : (
                 <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="onb-setup-open">
-                  画面を開き直す
+                  <T>画面を開き直す</T>
                 </Button>
               ))}
             {created && (
@@ -130,19 +135,19 @@ function SetupDemoBody() {
                   setOpen(true)
                 }}
               >
-                別の組織を作成する
+                <T>別の組織を作成する</T>
               </Button>
             )}
           </div>
         </div>
-        {viewer && created ? (
+        <T>{viewer && created ? (
           // 作成の後は、成功の画面を挟まずに製品の利用画面を表示する。
           <OnboardingProduct key={created.workspaceId} viewer={viewer} api={onboardingApi} initialSpace={created.start === "sample" ? "sample" : "real"} />
         ) : open ? (
           <CreateOrganizationSetup userId="u-sato" api={onboardingApi} onActiveChange={(s) => setHasDraft(s.hasDraft)} onComplete={setCreated} />
         ) : (
-          <p className="text-ui text-muted-foreground">組織の作成の画面を閉じています。途中の入力は模擬のサーバーに保存されています。</p>
-        )}
+          <p className="text-ui text-muted-foreground"><T>組織の作成の画面を閉じています。途中の入力は模擬のサーバーに保存されています。</T></p>
+        )}</T>
       </div>
     </DemoFrame>
   )
@@ -160,6 +165,8 @@ const visibilityLabels = { expanded: "展開", collapsed: "折りたたみ", hid
 const checklistProgressLabels: Record<Checklist["progress"], string> = { none: "対象の作業なし", "not-started": "未開始", "in-progress": "進行中", completed: "完了" }
 
 function ChecklistDemo() {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const [key, setKey] = useState("sato-new")
   const [mount, setMount] = useState(0)
   const [slow, setSlow] = useState(false)
@@ -173,28 +180,30 @@ function ChecklistDemo() {
     <DemoFrame testId="onb-checklist-demo">
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-4">
-          <DemoControls legend="利用者（模擬のアカウント）">
-            {viewerOptions.map((o) => (
+          <DemoControls legend={t("利用者（模擬のアカウント）")}>
+            <T>{viewerOptions.map((o) => (
               <Radio key={o.key} name="onb-viewer" checked={key === o.key} onChange={() => setKey(o.key)}>
-                {o.label}
+                <T>{o.label}</T>
               </Radio>
-            ))}
+            ))}</T>
           </DemoControls>
-          <DemoControls legend="模擬のサーバーの応答">
+          <DemoControls legend={t("模擬のサーバーの応答")}>
             <Radio name="onb-latency" checked={!slow} onChange={() => setSlow(false)}>
-              標準（300ms）
+              <T>標準（300ms）</T>
             </Radio>
             <Radio name="onb-latency" checked={slow} onChange={() => setSlow(true)}>
-              遅い（2 秒）
+              <T>遅い（2 秒）</T>
             </Radio>
             <Button variant="outline" size="sm" onClick={() => setMount((m) => m + 1)} data-testid="onb-remount">
-              再読み込みを模擬する
+              <T>再読み込みを模擬する</T>
             </Button>
           </DemoControls>
           <p className="text-ui text-muted-foreground" data-testid="onb-checklist-state">
             {checklist
-              ? `進捗：${checklistProgressLabels[checklist.progress]}（${checklist.total} 件中 ${checklist.doneCount} 件）・表示：${checklist.presentation === "none" ? "Checklist を使わない（作業が 1 件以下）" : visibilityLabels[checklist.visibility]}・必須の作業：${checklist.requirementsMet ? "完了" : checklist.outstandingRequired.length > 0 ? "未完了" : "未完了（権限のある管理者が行う）"}`
-              : "読み込み中"}
+              ? locale === "en"
+                ? `Progress: ${t(checklistProgressLabels[checklist.progress])} (${checklist.doneCount} of ${checklist.total} tasks) · Display: ${checklist.presentation === "none" ? "No checklist (one or fewer tasks)" : t(visibilityLabels[checklist.visibility])} · Required tasks: ${checklist.requirementsMet ? "Complete" : checklist.outstandingRequired.length > 0 ? "Incomplete" : "Incomplete (administrator action needed)"}`
+                : `進捗：${checklistProgressLabels[checklist.progress]}（${checklist.total} 件中 ${checklist.doneCount} 件）・表示：${checklist.presentation === "none" ? "Checklist を使わない（作業が 1 件以下）" : visibilityLabels[checklist.visibility]}・必須の作業：${checklist.requirementsMet ? "完了" : checklist.outstandingRequired.length > 0 ? "未完了" : "未完了（権限のある管理者が行う）"}`
+              : t("読み込み中")}
           </p>
         </div>
         <OnboardingProduct key={mount} viewer={viewer} api={onboardingApi} onChecklistChange={setChecklist} />
@@ -212,17 +221,19 @@ const emptyCases: [string, string, { status: "ready" | "error"; count: number; f
 
 // 状態ごとの見本（操作の対象にしない）。実際に操作できる例は、上の Checklist の例の顧客の画面。
 function EmptySamples() {
+  const locale = usePreviewLocale()
+  const t = useSystemAccountText()
   const noop = () => {}
   return (
     <div className="grid gap-8 @container sm:grid-cols-3" data-testid="onb-empty-samples">
-      {emptyCases.map(([k, label, input]) => (
+      <T>{emptyCases.map(([k, label, input]) => (
         <div key={k} className="flex min-w-0 flex-col gap-3">
-          <p className="text-ui font-medium">{label}</p>
-          <Mock label={`${label}の表示`}>
+          <p className="text-ui font-medium"><T>{label}</T></p>
+          <Mock label={locale === "en" ? `${t(label)} view` : `${label}の表示`}>
             <FirstUseEmptyState view={getBrowseViewState(input)} canCreate headerHasCreate onImport={noop} onStartSample={noop} onClearSearch={noop} onRetry={noop} />
           </Mock>
         </div>
-      ))}
+      ))}</T>
     </div>
   )
 }
@@ -234,6 +245,7 @@ const invitedOptions: { userId: UserId; label: string }[] = [
 ]
 
 function InvitedDemo() {
+  const t = useSystemAccountText()
   const [userId, setUserId] = useState<UserId>("u-suzuki")
   const [joined, setJoined] = useState<UserId | null>(null)
   const viewer = viewerOf(userId, "hq")
@@ -241,8 +253,8 @@ function InvitedDemo() {
   return (
     <DemoFrame testId="onb-invited-demo">
       <div className="flex flex-col gap-6">
-        <DemoControls legend="本社営業部に招待された利用者（模擬の招待）">
-          {invitedOptions.map((o) => (
+        <DemoControls legend={t("本社営業部に招待された利用者（模擬の招待）")}>
+          <T>{invitedOptions.map((o) => (
             <Radio
               key={o.userId}
               name="onb-invited"
@@ -252,15 +264,15 @@ function InvitedDemo() {
                 setJoined(null)
               }}
             >
-              {o.label}
+              <T>{o.label}</T>
             </Radio>
-          ))}
+          ))}</T>
         </DemoControls>
-        {joined === userId ? (
+        <T>{joined === userId ? (
           <OnboardingProduct viewer={viewer} api={onboardingApi} />
         ) : (
           <InvitedMemberStart viewer={viewer} invitedBy="u-sato" roleName={role.name} api={onboardingApi} onJoined={() => setJoined(userId)} />
-        )}
+        )}</T>
       </div>
     </DemoFrame>
   )
@@ -268,40 +280,41 @@ function InvitedDemo() {
 
 // ---------------------------------------------------------------- ページ
 export function OnboardingPage() {
+  const t = useSystemAccountText()
   return (
     <article>
       <PageHeader
         eyebrow="Patterns / System & Account"
         name="Onboarding"
-        lead="機能の説明より、最初の価値を体験することを優先する。必要な知識は、実際に使うときに示す。認証の後は製品の利用画面へ直接移り、初期作業の完了は実際の作業結果から判定する。"
+        lead={t("機能の説明より、最初の価値を体験することを優先する。必要な知識は、実際に使うときに示す。認証の後は製品の利用画面へ直接移り、初期作業の完了は実際の作業結果から判定する。")}
       />
 
-      <Section title="最初の画面" lead="歓迎するだけの画面は置かない。組織の作成、招待の承諾、利用開始の前に必要な設定など、独立した画面に意味がある場合だけ挟む。">
+      <Section title={t("最初の画面")} lead={t("歓迎するだけの画面は置かない。組織の作成、招待の承諾、利用開始の前に必要な設定など、独立した画面に意味がある場合だけ挟む。")}>
         <FirstScreenDemo />
         <div className="mt-8">
           <Compare
             bad={
-              <Mock label="認証の後に、歓迎の文と「始める」だけの画面を挟む例">
-                <p className="text-heading">ようこそ</p>
-                <p className="text-ui text-muted-foreground">これから、さっそく始めましょう。</p>
+              <Mock label={t("認証の後に、歓迎の文と「始める」だけの画面を挟む例")}>
+                <p className="text-heading"><T>ようこそ</T></p>
+                <p className="text-ui text-muted-foreground"><T>これから、さっそく始めましょう。</T></p>
                 <div className="h-10 w-28 rounded-lg bg-primary" />
               </Mock>
             }
-            badNote="押す以外にすることがなく、利用までの手順が 1 つ増える。"
+            badNote={t("押す以外にすることがなく、利用までの手順が 1 つ増える。")}
             good={
-              <Mock label="認証の後に、顧客の一覧と利用開始の準備を直接表示する例">
-                <p className="text-heading">顧客</p>
+              <Mock label={t("認証の後に、顧客の一覧と利用開始の準備を直接表示する例")}>
+                <p className="text-heading"><T>顧客</T></p>
                 <div className="h-2 w-2/3 rounded-full bg-border" />
                 <div className="h-2 w-1/2 rounded-full bg-border" />
               </Mock>
             }
-            goodNote="利用画面を直接表示し、必要な案内は画面の中で示す。"
+            goodNote={t("利用画面を直接表示し、必要な案内は画面の中で示す。")}
           />
         </div>
       </Section>
 
-      <Section title="初期設定の 3 種類" lead="後から設定できるものは、合理的な初期値を用意して、利用開始の前に求めない。">
-        <Rules
+      <Section title={t("初期設定の 3 種類")} lead={t("後から設定できるものは、合理的な初期値を用意して、利用開始の前に求めない。")}>
+        <LocalizedRules
           rows={[
             ["利用開始の前に必要", "組織名（組織を作成する場合）、組織のポリシーで必須の多要素認証。これがないと利用を始められないものだけ"],
             ["利用開始の後でも可能", "表示言語、タイムゾーン、通知、プロフィールの写真。初期値（組織の標準、端末の設定）で始め、設定の画面で変える"],
@@ -312,35 +325,35 @@ export function OnboardingPage() {
         <div className="mt-8">
           <Compare
             bad={
-              <Mock label="組織の作成の必須の項目に、知った経緯と会社の規模の質問を混ぜた例">
-                <p className="text-ui font-medium">組織名（必須）</p>
+              <Mock label={t("組織の作成の必須の項目に、知った経緯と会社の規模の質問を混ぜた例")}>
+                <p className="text-ui font-medium"><T>組織名（必須）</T></p>
                 <div className="h-10 rounded-md border border-border" />
-                <p className="text-ui font-medium">この製品を知ったきっかけ（必須）</p>
+                <p className="text-ui font-medium"><T>この製品を知ったきっかけ（必須）</T></p>
                 <div className="h-10 rounded-md border border-border" />
-                <p className="text-ui font-medium">会社の規模（必須）</p>
+                <p className="text-ui font-medium"><T>会社の規模（必須）</T></p>
                 <div className="h-10 rounded-md border border-border" />
               </Mock>
             }
-            badNote="利用に関係しない質問が、利用開始を妨げる。マーケティングの質問を必須にしない。"
+            badNote={t("利用に関係しない質問が、利用開始を妨げる。マーケティングの質問を必須にしない。")}
             good={
-              <Mock label="組織の作成で、組織名だけを必須にした例">
-                <p className="text-ui font-medium">組織名</p>
+              <Mock label={t("組織の作成で、組織名だけを必須にした例")}>
+                <p className="text-ui font-medium"><T>組織名</T></p>
                 <div className="h-10 rounded-md border border-border" />
-                <p className="text-caption text-muted-foreground">あとで組織の設定で変更できます。</p>
+                <p className="text-caption text-muted-foreground"><T>あとで組織の設定で変更できます。</T></p>
               </Mock>
             }
-            goodNote="利用に必要なものだけを求め、変更できることを示す。"
+            goodNote={t("利用に必要なものだけを求め、変更できることを示す。")}
           />
         </div>
       </Section>
 
       <Section
-        title="組織の作成"
-        lead="必須の手順と任意の手順を区別し、任意の手順はスキップできる。手順を移るたびに途中の入力を保存し、閉じても続きから再開できる。作成の後は、成功の画面を挟まずに利用画面へ移る。"
+        title={t("組織の作成")}
+        lead={t("必須の手順と任意の手順を区別し、任意の手順はスキップできる。手順を移るたびに途中の入力を保存し、閉じても続きから再開できる。作成の後は、成功の画面を挟まずに利用画面へ移る。")}
       >
         <SetupDemo />
         <div className="mt-8">
-          <Rules
+          <LocalizedRules
             rows={[
               ["必須と任意", "手順ごとに「必須」「任意」を示す。組織名だけが必須。使い方とデータの始め方には初期値がある"],
               ["スキップ", "任意の手順（メンバーの招待）はスキップできる。スキップした作業は、利用開始の準備に残る"],
@@ -354,11 +367,11 @@ export function OnboardingPage() {
 
       <Section
         title="Getting Started Checklist"
-        lead="複数の初期作業が必要な場合だけ使う（3〜5 件）。完了は実際の作業結果から判定し、作業のボタンは作業の画面へ移るだけにする。非表示にしても、必須の作業は完了にならない。"
+        lead={t("複数の初期作業が必要な場合だけ使う（3〜5 件）。完了は実際の作業結果から判定し、作業のボタンは作業の画面へ移るだけにする。非表示にしても、必須の作業は完了にならない。")}
       >
         <ChecklistDemo />
         <div className="mt-8">
-          <Rules
+          <LocalizedRules
             rows={[
               ["完了の判定", "顧客を実際に登録した、招待を実際に送った、などの結果から判定する。ボタンを押した、Checklist を閉じた、では完了にしない"],
               ["提供するもの", "完了した件数、進捗の表示、作業の画面への移動、折りたたみ、非表示、再表示の入口（画面の上部）"],
@@ -372,60 +385,60 @@ export function OnboardingPage() {
         <div className="mt-8">
           <Compare
             bad={
-              <Mock label="作業の横のチェックを押すだけで完了になる Checklist の例">
-                <p className="text-ui">□ 最初の顧客を登録する</p>
-                <p className="text-ui">□ メンバーを招待する</p>
-                <p className="text-caption text-muted-foreground">チェックを付けると完了になります</p>
+              <Mock label={t("作業の横のチェックを押すだけで完了になる Checklist の例")}>
+                <p className="text-ui"><T>□ 最初の顧客を登録する</T></p>
+                <p className="text-ui"><T>□ メンバーを招待する</T></p>
+                <p className="text-caption text-muted-foreground"><T>チェックを付けると完了になります</T></p>
               </Mock>
             }
-            badNote="作業をしていなくても完了になり、進捗が実際の状態と一致しない。"
+            badNote={t("作業をしていなくても完了になり、進捗が実際の状態と一致しない。")}
             good={
-              <Mock label="作業の画面へ移るボタンがあり、作業の結果で完了になる Checklist の例">
-                <p className="text-ui">最初の顧客を登録する</p>
+              <Mock label={t("作業の画面へ移るボタンがあり、作業の結果で完了になる Checklist の例")}>
+                <p className="text-ui"><T>最初の顧客を登録する</T></p>
                 <div className="h-10 w-28 rounded-md bg-secondary" />
-                <p className="text-caption text-muted-foreground">顧客を登録すると完了になります</p>
+                <p className="text-caption text-muted-foreground"><T>顧客を登録すると完了になります</T></p>
               </Mock>
             }
-            goodNote="作業の画面へ移り、実際に作業した結果で完了になる。"
+            goodNote={t("作業の画面へ移り、実際に作業した結果で完了になる。")}
           />
         </div>
       </Section>
 
-      <Section title="初回利用の Empty State" lead="何ができるか、最初に何をするか、どこから操作するかを短く伝える。未登録、検索結果 0件、取得失敗を区別する。">
+      <Section title={t("初回利用の Empty State")} lead={t("何ができるか、最初に何をするか、どこから操作するかを短く伝える。未登録、検索結果 0件、取得失敗を区別する。")}>
         <EmptySamples />
         <p className="mt-6 text-ui text-muted-foreground">
-          上の Getting Started Checklist の例の「新しい組織」で、未登録の表示を確かめられる。顧客を登録した後に一致しない語で検索すると、検索結果 0件の表示になる。
+          <T>上の Getting Started Checklist の例の「新しい組織」で、未登録の表示を確かめられる。顧客を登録した後に一致しない語で検索すると、検索結果 0件の表示になる。</T>
         </p>
         <div className="mt-8">
           <Compare
             bad={
-              <Mock label="Page Header と Empty State の両方に「顧客を登録」を置いた例">
+              <Mock label={t("Page Header と Empty State の両方に「顧客を登録」を置いた例")}>
                 <div className="flex items-center justify-between">
-                  <p className="text-heading">顧客</p>
+                  <p className="text-heading"><T>顧客</T></p>
                   <div className="h-10 w-28 rounded-lg bg-primary" />
                 </div>
-                <p className="text-center text-ui">顧客はまだ登録されていません</p>
+                <p className="text-center text-ui"><T>顧客はまだ登録されていません</T></p>
                 <div className="mx-auto h-10 w-28 rounded-lg bg-primary" />
               </Mock>
             }
-            badNote="同じ操作が 2 か所にあり、どちらを押すか迷う。主要な操作が 2 つに見える。"
+            badNote={t("同じ操作が 2 か所にあり、どちらを押すか迷う。主要な操作が 2 つに見える。")}
             good={
-              <Mock label="Page Header にだけ「顧客を登録」を置き、Empty State で場所を示した例">
+              <Mock label={t("Page Header にだけ「顧客を登録」を置き、Empty State で場所を示した例")}>
                 <div className="flex items-center justify-between">
-                  <p className="text-heading">顧客</p>
+                  <p className="text-heading"><T>顧客</T></p>
                   <div className="h-10 w-28 rounded-lg bg-primary" />
                 </div>
-                <p className="text-center text-ui">顧客はまだ登録されていません</p>
-                <p className="text-center text-caption text-muted-foreground">ページの上部の「顧客を登録」から登録します</p>
+                <p className="text-center text-ui"><T>顧客はまだ登録されていません</T></p>
+                <p className="text-center text-caption text-muted-foreground"><T>ページの上部の「顧客を登録」から登録します</T></p>
               </Mock>
             }
-            goodNote="操作は 1 か所に置き、Empty State では場所と、ほかの始め方（取り込み、サンプル）を示す。"
+            goodNote={t("操作は 1 か所に置き、Empty State では場所と、ほかの始め方（取り込み、サンプル）を示す。")}
           />
         </div>
       </Section>
 
-      <Section title="Product Tour" lead="強制的な Tour は標準にしない。汎用の Tour の仕組みは、このリリースでは提供しない。">
-        <Rules
+      <Section title="Product Tour" lead={t("強制的な Tour は標準にしない。汎用の Tour の仕組みは、このリリースでは提供しない。")}>
+        <LocalizedRules
           rows={[
             ["検討する場合", "複雑な専門機能など、説明によって学習の負荷が下がる場合だけ"],
             ["開始・終了・再開", "利用者が自分で開始し、途中で終了し、必要なら続きから再開できる"],
@@ -436,27 +449,27 @@ export function OnboardingPage() {
         <div className="mt-8">
           <Compare
             bad={
-              <Mock label="画面を暗くして、検索欄から順に 8 個の要素を説明する Tour の例">
+              <Mock label={t("画面を暗くして、検索欄から順に 8 個の要素を説明する Tour の例")}>
                 <div className="rounded-md bg-muted p-3">
-                  <p className="text-ui font-medium">1 / 8　これは検索欄です</p>
-                  <p className="text-caption text-muted-foreground">次へ</p>
+                  <p className="text-ui font-medium"><T>1 / 8　これは検索欄です</T></p>
+                  <p className="text-caption text-muted-foreground"><T>次へ</T></p>
                 </div>
               </Mock>
             }
-            badNote="見ればわかることを説明し、終わるまで操作できない。"
+            badNote={t("見ればわかることを説明し、終わるまで操作できない。")}
             good={
-              <Mock label="専門的な機能の近くに、短い案内と閉じるボタンを置いた例">
+              <Mock label={t("専門的な機能の近くに、短い案内と閉じるボタンを置いた例")}>
                 <div className="h-10 rounded-md border border-border" />
-                <div className="rounded-lg bg-muted px-4 py-2 text-caption text-muted-foreground">会社名の一部で検索できます</div>
+                <div className="rounded-lg bg-muted px-4 py-2 text-caption text-muted-foreground"><T>会社名の一部で検索できます</T></div>
               </Mock>
             }
-            goodNote="必要な場所で短く示し、閉じられる。"
+            goodNote={t("必要な場所で短く示し、閉じられる。")}
           />
         </div>
       </Section>
 
-      <Section title="Contextual Help" lead="必要なときに短い案内を示し、操作を妨げない。閉じた案内は、再読み込みや別の端末でも表示しない。">
-        <Rules
+      <Section title="Contextual Help" lead={t("必要なときに短い案内を示し、操作を妨げない。閉じた案内は、再読み込みや別の端末でも表示しない。")}>
+        <LocalizedRules
           rows={[
             ["置き方", "関係する操作の近くに、画面の流れの中に置く。入力欄やボタンを覆わない（Popover にしない）。フォーカスを奪わない"],
             ["表示の条件", "その操作を使える状態のときだけ（例：顧客の検索の案内は、顧客が 1 件以上あるときだけ）。同時に表示する案内は 1 つ"],
@@ -464,11 +477,11 @@ export function OnboardingPage() {
             ["重要な情報", "一度だけの案内に置かない。項目の説明やヘルプのページにも置く"],
           ]}
         />
-        <p className="mt-6 text-ui text-muted-foreground">上の Getting Started Checklist の例で「佐藤 花子・本社営業部」を選ぶと、顧客の検索欄の近くに案内が表示される。</p>
+        <p className="mt-6 text-ui text-muted-foreground"><T>上の Getting Started Checklist の例で「佐藤 花子・本社営業部」を選ぶと、顧客の検索欄の近くに案内が表示される。</T></p>
       </Section>
 
-      <Section title="サンプルデータ" lead="製品の価値を体験するのに実際のデータの構造が必要な場合だけ、利用者が明示的に選んだときに使う。">
-        <Rules
+      <Section title={t("サンプルデータ")} lead={t("製品の価値を体験するのに実際のデータの構造が必要な場合だけ、利用者が明示的に選んだときに使う。")}>
+        <LocalizedRules
           rows={[
             ["選ぶ", "組織の作成の最後、または初回利用の Empty State の「サンプルデータで試す」。自動では入れない"],
             ["識別", "サンプルを表示している間は、画面の上部に常に示す。行にも「サンプル」と示す"],
@@ -477,13 +490,13 @@ export function OnboardingPage() {
             ["製品の責務", "見た目のラベルだけでなく、保存の領域、検索、集計、通知、外部への送信、請求の処理で、サンプルを実際のデータと分ける"],
           ]}
         />
-        <p className="mt-6 text-ui text-muted-foreground">上の例の「新しい組織」の顧客の画面で、「サンプルデータで試す」から確かめられる。</p>
+        <p className="mt-6 text-ui text-muted-foreground"><T>上の例の「新しい組織」の顧客の画面で、「サンプルデータで試す」から確かめられる。</T></p>
       </Section>
 
-      <Section title="利用者の違い" lead="組織を作成した管理者と、既存の組織に招待されたメンバーを区別する。設定済みの項目を、すべてのメンバーに再設定させない。">
+      <Section title={t("利用者の違い")} lead={t("組織を作成した管理者と、既存の組織に招待されたメンバーを区別する。設定済みの項目を、すべてのメンバーに再設定させない。")}>
         <InvitedDemo />
         <div className="mt-8">
-          <Rules
+          <LocalizedRules
             rows={[
               ["組織を作成した管理者", "組織の作成、組織単位の作業（顧客、取り込み、招待、支払い）とアカウント単位の作業を Checklist で示す"],
               ["招待されたメンバー", "招待の承諾だけを確かめ、利用画面へ移る。組織で完了済みの作業は示さない。権限のない作業も示さない"],
@@ -493,8 +506,8 @@ export function OnboardingPage() {
         </div>
       </Section>
 
-      <Section title="状態" lead="進捗と表示を別の値で持つ。非表示と完了を混同しない。状態の保存は製品が行い、再読み込みや別の端末で初期状態に戻らないようにする。">
-        <Rules
+      <Section title={t("状態")} lead={t("進捗と表示を別の値で持つ。非表示と完了を混同しない。状態の保存は製品が行い、再読み込みや別の端末で初期状態に戻らないようにする。")}>
+        <LocalizedRules
           rows={[
             ["未開始", "作業や手順を、まだ 1 つも始めていない"],
             ["進行中", "一部が完了している、または手順の画面を操作している"],
@@ -506,8 +519,8 @@ export function OnboardingPage() {
         />
       </Section>
 
-      <Section title="評価指標" lead="チュートリアルの完了率だけで品質を判断しない。最初の価値体験（例：最初の顧客を登録し、一覧で確かめた）を製品が定義し、計測する。">
-        <Rules
+      <Section title={t("評価指標")} lead={t("チュートリアルの完了率だけで品質を判断しない。最初の価値体験（例：最初の顧客を登録し、一覧で確かめた）を製品が定義し、計測する。")}>
+        <LocalizedRules
           rows={[
             ["Time to First Value", "登録から、最初の価値体験までの時間。短いほどよい。待ち時間と、利用に関係しない質問の数を見直す"],
             ["Activation Rate", "登録した利用者のうち、最初の価値体験に達した割合"],
@@ -516,11 +529,11 @@ export function OnboardingPage() {
             ["Onboarding 後の継続率", "最初の価値体験の後も、使い続けているか（例：1 週間後、4 週間後）"],
           ]}
         />
-        <p className="mt-6 text-ui text-muted-foreground">イベントの収集と分析の基盤は、このリリースでは提供しない（製品の責務）。</p>
+        <p className="mt-6 text-ui text-muted-foreground"><T>イベントの収集と分析の基盤は、このリリースでは提供しない（製品の責務）。</T></p>
       </Section>
 
-      <Section title="モバイルとアクセシビリティ">
-        <Bullets
+      <Section title={t("モバイルとアクセシビリティ")}>
+        <LocalizedBullets
           items={[
             "Checklist は折りたたみ、非表示にでき、通常の操作の領域を圧迫しない。狭い画面では作業のボタンを作業名の下に置く。",
             "同時に表示する案内は 1 つ（Empty State を表示している領域には Contextual Help を出さない）。",
