@@ -74,6 +74,47 @@ async function openVerify(page: Page) {
 
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
 
+// 移動先の表の右の影（横にスクロールできることの表示）を、実際の横スクロールの余地と照合する（screenshots › capture）。
+// - 余地は、製品の計算（scrollWidth − clientWidth と scrollLeft）を使わずに測る：表の実幅の右端（getBoundingClientRect の小数）と、
+//   コンテナの内側の右端（枠線と縦のスクロールバーを除く）の差。スクロールした量も、この差に含まれる（この画面は左から右）。
+// - 余地と、影の状態（data-scroll-end）と、影の計算上の opacity を、同じ evaluate で読む。
+type EndCueSample = { room: number; scrollEnd: boolean | null; opacity: string }
+
+function measureEndCue(cue: Element): EndCueSample {
+  const area = cue.closest('[data-slot="table-scroll-area"]')
+  const container = area?.querySelector<HTMLElement>('[data-slot="table-container"]') ?? null
+  const table = container?.querySelector<HTMLElement>('[data-slot="table"]') ?? null
+  let room = Number.NaN
+  if (container && table) {
+    const style = getComputedStyle(container)
+    const borderLeft = parseFloat(style.borderLeftWidth) || 0
+    const borderRight = parseFloat(style.borderRightWidth) || 0
+    const scrollbar = Math.max(0, container.offsetWidth - container.clientWidth - borderLeft - borderRight)
+    room = table.getBoundingClientRect().right - (container.getBoundingClientRect().right - borderRight - scrollbar)
+  }
+  return { room, scrollEnd: area ? area.hasAttribute("data-scroll-end") : null, opacity: getComputedStyle(cue).opacity }
+}
+
+const readEndCue = (page: Page) => page.locator('[data-slot="table-scroll-cue"][data-edge="end"]').evaluate(measureEndCue)
+
+// 仕様（docs/web/patterns/list-and-detail.md「Table の横スクロール」）：右へスクロールできる余地が 1px を超えるときだけ、右の影を示す。
+// 製品は整数に丸めた scrollWidth で測るため、余地が 1px より大きく 2px より小さい間は、どちらの状態も許す（opacity は状態と一致すること）。
+// 不一致を文で返す（一致していれば空の配列）。
+function endCueMismatches({ room, scrollEnd, opacity }: EndCueSample): string[] {
+  if (!Number.isFinite(room) || scrollEnd === null) return [`表の幅か影の状態を読めない（余地 ${room}、data-scroll-end ${scrollEnd}）`]
+  const shown = room >= 2 ? true : room <= 1 ? false : scrollEnd
+  const mismatches: string[] = []
+  if (scrollEnd !== shown) mismatches.push(`余地 ${room.toFixed(3)}px で data-scroll-end は${shown ? "ある" : "ない"}はず（実際は${scrollEnd ? "ある" : "ない"}）`)
+  if (opacity !== (shown ? "1" : "0")) mismatches.push(`余地 ${room.toFixed(3)}px で右の影の opacity は ${shown ? "1" : "0"} のはず（実際は ${opacity}）`)
+  return mismatches
+}
+
+// 狭い状態（幅 320px）：表は、フォントによらずコンテナを超える（1 列目と 4 列目の最小幅だけで 400px、コンテナは 288px）。
+// 右の影と状態があること。復帰の後の「影が消える」の検品の前提になる。
+function narrowEndCueMismatches(sample: EndCueSample): string[] {
+  return [...(sample.room >= 2 ? [] : [`幅 320px で表がコンテナを超えていない（余地 ${sample.room}px）`]), ...endCueMismatches(sample)]
+}
+
 test.describe("foundation verification screen", { tag: "@webkit" }, () => {
   test("shows the shared data of the signed-in organization, computed from the mock backend", async ({ page }) => {
     await openHome(page)
@@ -505,17 +546,15 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
         await page.setViewportSize({ width, height: 900 })
         await expect(page.getByTestId("foundation-mrr")).toBeVisible()
         await shot(`home-${width}`)
+        // 狭い状態では、表がコンテナを超え、右の影と状態があること（撮影の後に確かめる。撮影の時点は変えない）
+        if (width === 320) await expect.poll(async () => narrowEndCueMismatches(await readEndCue(page)), { timeout: 5000 }).toEqual([])
       }
       await page.setViewportSize(initial)
-      // 幅を戻した後、表の端の影（横にスクロールできることの表示）が消えるのを待つ
-      // 計算上の opacity だけが 0 でも、影の状態が残ったままなら撮影へ進まない。
-      await expect.poll(
-        () => page.locator('[data-slot="table-scroll-cue"][data-edge="end"]').evaluate((cue) => ({
-          opacity: getComputedStyle(cue).opacity,
-          scrollEnd: cue.closest('[data-slot="table-scroll-area"]')?.hasAttribute("data-scroll-end") ?? null,
-        })),
-        { timeout: 5000 },
-      ).toEqual({ opacity: "0", scrollEnd: false })
+      // 幅を戻した後、右の影と状態が、同じ evaluate で測った実際の横スクロールの余地と一致するのを待つ。
+      // - 表がコンテナに収まる（余地 1px 以下）：320px の影と状態が消えること（元の回帰の保証）。
+      // - 表がフォントの幅でコンテナを超える（余地 2px 以上。例：Linux の CI で 8.609px）：影と状態があること。
+      // 計算上の opacity だけが期待と同じでも、影の状態が違えば撮影へ進まない。
+      await expect.poll(async () => endCueMismatches(await readEndCue(page)), { timeout: 5000 }).toEqual([])
         // 失敗したときだけ印を残し、元の失敗をすぐに投げる（記録は下の afterEach で行う）
         .catch((error: unknown) => markFoundationCueFailure(info, error))
     }
