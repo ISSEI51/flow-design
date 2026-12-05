@@ -120,7 +120,7 @@
         "catalog.json": "96713fee729f4c7980a90f6a03991763cb2d9661617dd11a978be388a62f197d"
       },
       "release": {
-        "date": "2026-12-05",
+        "date": "2026-12-06",
         "affectedItems": [
           "accordion",
           "account-recovery",
