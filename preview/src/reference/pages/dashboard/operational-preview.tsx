@@ -5,7 +5,7 @@ import { AccessState } from "@/patterns/access-state"
 import { useBrowseData, type BrowseDataStatus } from "@/patterns/browse-data"
 import { DataRegionError } from "@/patterns/data-states"
 import { PageLayout } from "@/patterns/page-layout"
-import { useScopeGuard } from "@/patterns/scope-guard"
+import { useScopeGuard, type ScopeSnapshot } from "@/patterns/scope-guard"
 import { displayJobState, jobStateLabels, type ServiceHealth } from "@/patterns/system-status"
 import { useConnectivity } from "@/patterns/system-status-hooks"
 import { OperationalDashboard, type OperationalJob, type OperationalRegion, type QueueRow } from "@/pages/dashboard/operational-dashboard"
@@ -71,6 +71,28 @@ const impact: Partial<Record<ServiceComponent, string>> = {
 type RowOp = { state: "saving" | "unknown" | "checking" | "failed" | "notice"; message?: string; decision?: Decision }
 /** ジョブへの要求の文。示したときのジョブの状態と組で持ち、状態が変わったら示さない */
 type JobNote = { state: JobView["state"]; text: string }
+/** 一覧の外で確かめた処理の状態と、それを取得したスコープ（利用者、組織、認可の版）と世代 */
+type PinnedJob = { job: JobView; at: ScopeSnapshot }
+
+/**
+ * 一覧の外で確かめた処理の状態を更新する。
+ * - 同じスコープと世代（at）の間は、版が新しいものだけを反映する（遅れて届いた確認の応答や、取得し直しの古い版で、新しい状態を上書きしない）。
+ * - 別のスコープか世代で取得した状態は、新しい値で置き換える（前のスコープの版と比べない）。
+ * - 版が有限の数でない値は反映しない。add が false の場合は、確かめた処理（すでにある ID）だけを更新する。
+ * 変更がない場合は、同じオブジェクトを返す。
+ */
+function updatePinned(current: Record<string, PinnedJob>, updates: readonly JobView[], at: ScopeSnapshot, add: boolean): Record<string, PinnedJob> {
+  let next: Record<string, PinnedJob> | null = null
+  for (const job of updates) {
+    if (!Number.isFinite(job.revision)) continue
+    const prev = (next ?? current)[job.id]
+    if (!prev && !add) continue
+    if (prev && prev.at.scope === at.scope && prev.at.generation === at.generation && job.revision <= prev.job.revision) continue
+    next ??= { ...current }
+    next[job.id] = { job, at }
+  }
+  return next ?? current
+}
 
 const decisionLabel = (d: Decision, locale: "ja" | "en") => locale === "en" ? (d === "approved" ? "Approved" : "Rejected") : (d === "approved" ? "承認しました" : "却下しました")
 
@@ -141,7 +163,8 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
         api.jobs.list(scope, { limit: 50 }, { signal }),
         api.jobs.list(scope, { states: ["unknown", "failed", "partial"], limit: 50 }, { signal }),
       ])
-      // 一覧に含まれない処理だけを取得する。1 件の取得の失敗で、一覧の全体の更新を失敗にしない（失敗した処理は、前に確かめた状態を使う）
+      // 一覧に含まれない処理だけを取得する。1 件の取得の失敗で、一覧の全体の更新を失敗にしない
+      // （失敗した処理と見つからない処理は、同じスコープと世代で取得した最新の状態を使う。下の pinnedJobs）
       const listed = new Set(list.jobs.map((j) => j.id))
       const ids = [...pinnedIdsRef.current].filter((id) => !listed.has(id))
       const pinned = await Promise.allSettled(ids.map((id) => api.jobs.get(scope, id, { signal })))
@@ -346,13 +369,30 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   const [cancelling, setCancelling] = useState<string[]>([])
   const [cancelRequested, setCancelRequested] = useState<string[]>([])
   // 一覧（新しい順の 50 件）の外の処理のうち、この画面で確かめた処理の最新の状態（通知から指定された処理、対応が必要な古い処理）。
-  // 一覧に加えて示し、確かめるたびに更新する（取得した時点の写しを使い続けない）
-  const [pinnedJobs, setPinnedJobs] = useState<Record<string, JobView>>({})
-  const pin = (job: JobView) => setPinnedJobs((s) => ({ ...s, [job.id]: job }))
+  // 一覧に加えて示し、確かめるたびに更新する（取得した時点の写しを使い続けない）。
+  // 状態は、取得したデータのスコープ（利用者、組織、認可の版）と、その世代（pinGuard）とともに持つ。同じスコープと世代の間だけ、
+  // 取得した最新の版を、一覧の外の処理の取得が失敗した場合（見つからない場合を含む）の表示に使う
+  const pinGuard = useScopeGuard(dataScope)
+  const [pinnedJobs, setPinnedJobs] = useState<Record<string, PinnedJob>>({})
+  // 確かめた処理を一覧に加えるか、状態を更新する。確かめ始めたときのスコープと世代（at）が現在のものである場合だけ反映する
+  // （スコープや認可の変更の後、A → B → A と戻った後、アンマウントの後に届いた応答を反映しない）
+  const pin = (job: JobView, at: ScopeSnapshot) => {
+    if (!pinGuard.isCurrent(at)) return
+    setPinnedJobs((s) => updatePinned(s, [job], at, true))
+  }
   // 取得の処理（fetcher）が読む、確かめた処理の ID（取得の条件のキーは変えない。取得し直すたびに含める）
   useEffect(() => {
     pinnedIdsRef.current = new Set(Object.keys(pinnedJobs))
   })
+  // 取得し直した結果から、確かめた処理の状態を、版が新しい場合だけ更新する。useBrowseData が、現在のスコープの最新の要求の結果として
+  // 受け入れた値（jobs.data）だけを使う。fetcher の中では書かない（受け入れられない古い要求や、別のスコープの要求の結果を反映しないため）
+  useEffect(() => {
+    const data = jobs.data
+    if (!data) return
+    const at = pinGuard.capture()
+    if (!pinGuard.isCurrent(at)) return
+    setPinnedJobs((s) => updatePinned(s, [...data.jobs, ...data.attention, ...data.pinned], at, false))
+  }, [jobs.data]) // eslint-disable-line react-hooks/exhaustive-deps
   const cancelOps = useRef(new Map<string, string>())
   const note = (job: Pick<JobView, "id" | "state">, text: string) => setJobNotes((s) => ({ ...s, [job.id]: { state: job.state, text } }))
   const cancelJob = async (job: JobView) => {
@@ -394,25 +434,31 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   const checkJob = async (job: JobView) => {
     if (!onlineRef.current) return
     const ticket = guard.begin(`check:${job.id}`)
+    // 確かめ始めたときの、取得したデータのスコープと世代（認可の版の変更も含めて照合する）
+    const pinAt = pinGuard.capture()
     setCheckingJobs((s) => [...s, job.id])
     try {
       const current = await api.jobs.get(scope, job.id)
-      if (!guard.isLatest(ticket)) return
+      // 操作が最新で、確かめ始めたときの取得したデータのスコープと世代（認可の版を含む）が現在のものである場合だけ反映する
+      // （認可を確かめ直した後に届いた前の認可の結果は、文としても示さない。一覧は、新しい認可で取得し直される）
+      if (!guard.isLatest(ticket) || !pinGuard.isCurrent(pinAt)) return
       const at = clockTime(backend.clock.now(), timeZone)
       // 取得した一覧に含まれない処理は、確かめるたびに最新の状態で一覧に加える（更新する）。
       // 結果の知らせ：一覧に示していた処理が終わった状態に変わった場合は、JobStatusList が読み上げる（二重に伝えない）。
       // それ以外（初めて一覧に加える処理、終わっていない状態への変化）は、文で知らせる
       const inFetchedList = (jobs.data?.jobs ?? []).some((j) => j.id === job.id)
-      const shownBefore = (inFetchedList && (!shownJobs || shownJobs.includes(job.id))) || job.id in pinnedJobs
+      // 一覧の外で確かめた処理は、現在のスコープと世代の状態を持つもの（表示に使うもの）だけを「示していた」とする
+      const pinnedEntry = pinnedJobs[job.id]
+      const shownBefore = (inFetchedList && (!shownJobs || shownJobs.includes(job.id))) || (pinnedEntry !== undefined && pinGuard.isCurrent(pinnedEntry.at))
       if (!current) note(job, tr("処理が見つかりません。", "Job not found."))
       else {
-        if (!inFetchedList) pin(current)
+        if (!inFetchedList) pin(current, pinAt)
         if (current.state === job.state) note(current, en ? `Checked at ${at}. The result is still unknown.` : `${at} に確認しました。まだ結果を確認できません。`)
         else if (!shownBefore || current.state === "queued" || current.state === "running" || current.state === "cancel-requested") note(current, en ? `Checked at ${at}. Status: ${current.state.replaceAll("-", " ")}` : `${at} に確認しました。結果：${jobStateLabels[current.state]}`)
       }
       latest.current.jobs.reload()
     } catch {
-      if (!guard.isLatest(ticket)) return
+      if (!guard.isLatest(ticket) || !pinGuard.isCurrent(pinAt)) return
       note(job, tr("状態を確認できませんでした。もう一度確認してください。", "The status could not be checked. Try again."))
     } finally {
       guard.release(ticket)
@@ -426,12 +472,15 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   useEffect(() => {
     if (!params.jobId || listedFocus !== false || extraJob?.id === params.jobId) return
     const ticket = guard.begin("focus-job")
+    const pinAt = pinGuard.capture()
     api.jobs
       .get(scope, params.jobId)
       .then((job) => {
-        if (!guard.isLatest(ticket)) return
+        // 操作が最新で、確かめ始めたときの取得したデータのスコープと世代が現在のものである場合だけ反映する
+        // （反映しない場合は extraJob を設定しないため、新しいスコープの一覧を取得した後に、この効果がもう一度確かめる）
+        if (!guard.isLatest(ticket) || !pinGuard.isCurrent(pinAt)) return
         setExtraJob({ id: params.jobId!, job })
-        if (job) pin(job)
+        if (job) pin(job, pinAt)
       })
       // 確かめられなかった場合は、次に一覧を取得したときに、もう一度確かめる（「見つかりません」と断定しない）
       .catch(() => {})
@@ -527,13 +576,16 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
     }
   }
   const listedIds = new Set((jobs.data?.jobs ?? []).map((j) => j.id))
-  // 一覧の外で確かめた処理：取得し直した「対応が必要な処理」に同じ処理があれば、その状態を使う（新しい方）
+  // 一覧の外で確かめた処理：取得し直した「対応が必要な処理」か一覧の外の処理の取得に同じ処理があれば、その状態を使う（新しい方）。
+  // 確かめた処理の状態は、現在のスコープと世代で取得したものだけを使う（別のスコープ、前の認可、A → B → A の前の世代の状態を示さない）
   const freshById = new Map([...(jobs.data?.attention ?? []), ...(jobs.data?.pinned ?? [])].map((j) => [j.id, j]))
   const pinned = Object.values(pinnedJobs)
-    .filter((j) => !listedIds.has(j.id))
-    .map((j) => {
-      const fresh = freshById.get(j.id)
-      return fresh && fresh.revision >= j.revision ? fresh : j
+    .filter((p) => !listedIds.has(p.job.id))
+    .flatMap((p) => {
+      const fresh = freshById.get(p.job.id)
+      const known = pinGuard.isCurrent(p.at) ? p.job : null
+      if (fresh && (!known || fresh.revision >= known.revision)) return [fresh]
+      return known ? [known] : []
     })
   const allJobs = [...(jobs.data?.jobs ?? []), ...pinned]
   const pinnedIds = new Set(pinned.map((j) => j.id))
