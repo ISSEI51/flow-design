@@ -394,6 +394,8 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const item = page.locator('[data-job-id="job_0005"]')
     await expect(item).toContainText("10:00 に確認しました。まだ結果を確認できません。")
     await expect(issue).toContainText("確認の結果は、システムの処理の状況に示しています")
+    // 1 回目の確認に伴う一覧の取得し直しが終わってから、サーバーの状態を変える（取得し直しが変更の後の状態を取得すると、2 回目の確認の前に表示が変わり、確認のボタンがなくなる）
+    await expect(page.getByTestId("ops-jobs")).not.toHaveAttribute("aria-busy", "true")
     // 2 回目の確認：その場で最新の状態に更新する（自動の更新を止めていても）
     await page.evaluate(() => window.__fdReference!.control.setJobState("job_0005", "cancelled"))
     await activate(page, item.getByRole("button", { name: /状態を確認/ }))
