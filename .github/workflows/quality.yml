@@ -54,7 +54,7 @@ jobs:
       - run: npm run site:typecheck
       - run: npm run registry:verify
       - run: node --test scripts/registry/tests/artifact-integrity.test.mjs
-      - run: node --test scripts/quality/publication-gate.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs
+      - run: node --test scripts/quality/publication-gate.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/verify/full-scripts.test.mjs
       - run: npm run quality:site
       - run: npm run quality:artifact
 
@@ -141,13 +141,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  preview-full:
+  # 全件の検品（2 回）。GitHub-hosted の job の上限（6 時間）を超えないよう、1 回ずつ別の job で実行し、
+  # 最後の job（preview-full）が 2 回の記録を合わせて判定する（docs/web/pages/reference-contract.md の「全件の検品」）。
+  # 段階、コマンド、集計、行ごとの判定は、ローカルの full-pair.sh と同じコード（scripts/verify/full-common.sh、verdict.mjs）
+  preview-full-run1:
     needs: [plan, static]
     if: needs.plan.outputs.full == 'true' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -155,16 +159,123 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium webkit
-      - name: Two consecutive full verification runs
-        run: scripts/verify/full-pair.sh "${{ runner.temp }}/flow-design-full" 5489
+      - name: Record the checkout before run 1
+        shell: bash
+        run: node scripts/quality/preview-full-ci.mjs start "$RUNNER_TEMP/preview-full-run1" 1
+      - name: Full verification run 1
+        id: run
+        shell: bash
+        run: |
+          set +e
+          scripts/verify/full-run-ci.sh "$RUNNER_TEMP/preview-full-run1/out" 5489 1
+          code=$?
+          printf '%s\n' "$code" > "$RUNNER_TEMP/preview-full-run1/run-exit-code"
+          exit "$code"
+      - name: Record the checkout after run 1
+        if: always()
+        shell: bash
+        env:
+          RUN_OUTCOME: ${{ steps.run.outcome }}
+        run: node scripts/quality/preview-full-ci.mjs end "$RUNNER_TEMP/preview-full-run1" 1
       - name: Show verdict
         if: always()
-        run: if test -f "${{ runner.temp }}/flow-design-full/verdict.json"; then cat "${{ runner.temp }}/flow-design-full/verdict.json"; else echo 'No verdict produced'; fi
-      - name: Preserve full verification evidence
+        shell: bash
+        run: if test -f "$RUNNER_TEMP/preview-full-run1/out/verdict.json"; then cat "$RUNNER_TEMP/preview-full-run1/out/verdict.json"; else echo 'No verdict produced'; fi
+      - name: Preserve run 1 evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: preview-full-${{ github.run_id }}
-          path: ${{ runner.temp }}/flow-design-full/
-          if-no-files-found: ignore
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-run1
+          path: ${{ runner.temp }}/preview-full-run1/
+          if-no-files-found: error
+          retention-days: 7
+
+  preview-full-run2:
+    needs: [plan, static, preview-full-run1]
+    # 1 回目の後にだけ開始する。1 回目が失敗しても（job の上限による取消を含む）、証拠を採るために実行する。
+    # workflow 全体が取り消された後は開始しない（!cancelled()）。1 回目が skipped の場合は実行しない
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.static.result == 'success' && (needs.plan.outputs.full == 'true' || github.event_name == 'push') && needs.preview-full-run1.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Record the checkout before run 2
+        shell: bash
+        run: node scripts/quality/preview-full-ci.mjs start "$RUNNER_TEMP/preview-full-run2" 2
+      - name: Full verification run 2
+        id: run
+        shell: bash
+        run: |
+          set +e
+          scripts/verify/full-run-ci.sh "$RUNNER_TEMP/preview-full-run2/out" 5489 2
+          code=$?
+          printf '%s\n' "$code" > "$RUNNER_TEMP/preview-full-run2/run-exit-code"
+          exit "$code"
+      - name: Record the checkout after run 2
+        if: always()
+        shell: bash
+        env:
+          RUN_OUTCOME: ${{ steps.run.outcome }}
+        run: node scripts/quality/preview-full-ci.mjs end "$RUNNER_TEMP/preview-full-run2" 2
+      - name: Show verdict
+        if: always()
+        shell: bash
+        run: if test -f "$RUNNER_TEMP/preview-full-run2/out/verdict.json"; then cat "$RUNNER_TEMP/preview-full-run2/out/verdict.json"; else echo 'No verdict produced'; fi
+      - name: Preserve run 2 evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-run2
+          path: ${{ runner.temp }}/preview-full-run2/
+          if-no-files-found: error
+          retention-days: 7
+
+  # 正式な check の名前は preview-full（公開の gate が job の名前で確かめる）。この名前は、この job だけに付ける。
+  # 対象の範囲では、前の job が失敗、取消、skipped でも実行して判定する（成功にしない）。範囲の外の PR では skipped のまま。
+  # plan が成功しなかった場合は範囲が分からないため、実行して不合格にする（skipped を成功の代わりにしない）
+  preview-full:
+    needs: [plan, static, preview-full-run1, preview-full-run2]
+    if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true' || github.event_name == 'push') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      # この workflow の実行と attempt の名前で取得する（別の実行や前の attempt の artifact は取得しない）
+      - name: Download run 1 evidence
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-run1
+          path: ${{ runner.temp }}/preview-full-judge/run1
+      - name: Download run 2 evidence
+        if: always()
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-run2
+          path: ${{ runner.temp }}/preview-full-judge/run2
+      - name: Judge the two runs
+        if: always()
+        shell: bash
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node scripts/quality/preview-full-ci.mjs judge "$RUNNER_TEMP/preview-full-judge"
+      - name: Preserve the verdict
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-verdict
+          path: ${{ runner.temp }}/preview-full-judge/verdict.json
+          if-no-files-found: error
           retention-days: 7

@@ -676,6 +676,23 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 
 環境由来の報告を失敗から除外する場合も、原因と影響を実測し、除外条件を限定し、ほかの例外を引き続き検出できることを確認する（[検品の安定化](./verification-stability.md)）。
 
+#### GitHub Actions の Quality での全件の検品（CI 限定の補足）
+
+この項は、GitHub Actions の Quality（`.github/workflows/quality.yml`）の実行だけに適用する。ローカルの正式な全件の検品は、上のとおり `full-pair.sh` の 1 回の起動で 7 段階を 2 回実行する（使い方、出力、判定は変わらない）。「検品失敗への対応」の 5 の正式な全件検品も、引き続き `full-pair.sh` の 1 回の起動である。
+
+- GitHub-hosted の job の実行時間の上限（6 時間）を超えないよう、Quality では 1 回目と 2 回目を別の job（`preview-full-run1`、`preview-full-run2`）で実行する。各 job は `scripts/verify/full-run-ci.sh <出力先> 5489 <回の番号>` で 1 回分の 7 段階を実行する。段階の一覧（`STEPS`）、各段階のコマンド、3 ワーカー、ログの集計、行ごとの判定の条件は、`full-pair.sh` と同じファイル（`scripts/verify/full-common.sh`、`summarize-log.mjs`、`verdict.mjs`）を使う。`full-run-ci.sh` は、`GITHUB_ACTIONS=true` でない環境では開始しない。担当は、`full-pair.sh` と同じく、これらのファイルを編集しない。
+- 2 つの job は、同じ runner（`ubuntu-24.04`）、固定した版の actions、`.node-version` の Node.js、lockfile からの `npm ci`、Chromium と WebKit、ポート 5489、既存のタイムアウトとリトライの設定を使い、明示した同じ `github.sha` を checkout する。2 回目は 1 回目の job の終了後に開始し、1 回目が失敗した場合も実行する。workflow が取り消された後は開始しない。
+- 各回の job は、検品の前後の HEAD と作業ツリーの変更の有無、workflow の実行の ID と試行（attempt）、job の名前、runner の image、Node.js と npm の版、lockfile と設定のファイルの SHA-256 を記録する。検品の出力と合わせて、実行の ID と attempt と回の番号を名前に含む artifact として、失敗した場合も保存する。
+- 最後の job（check の表示名 `preview-full`。この名前は最後の job だけに付ける）は、次のすべてを確かめた場合だけ成功にする。
+  - `plan`、`static`、`preview-full-run1`、`preview-full-run2` の結果がすべて success である。
+  - 現在の実行の ID と attempt の名前の artifact が 2 つあり、必要な記録（`summary.jsonl`、`runs.jsonl`、`env.json`、`verdict.json`、検品の前後の記録）がそろって読める。
+  - 各回の `summary.jsonl` が `STEPS` と同じ順の 7 行で、`run` がその回の番号である（2 回で 14 行）。各回の `runs.jsonl` がその回の 1 行である。
+  - 14 行と各回の終了の記録が、上の判定の条件（`full-pair.sh` と同じ条件）を満たし、各回の `verdict.json` が pass で、`full-run-ci.sh` の終了コードが 0 である。
+  - 2 回の HEAD がともに `github.sha` で、検品の前後で作業ツリーに変更がない。版と設定（Node.js、npm、Vite、Playwright、Chromium、WebKit、ワーカーの数、ポート、lockfile と設定のファイル）が 2 回の間で同じで、判定の job の checkout とも同じである。
+- 記録の欠落、形式の誤り、行の重複・不足・順序の誤り、回の番号の誤り、別の実行の ID・attempt・SHA の記録、失敗した job だけの再実行（前の attempt の記録は使わない）、前の job の skip と取消、終了コードの異常は、すべて不合格にする。すべての job の再実行（別の attempt）は、その attempt の 2 回の記録だけを照合して判定するが、これは記録の照合の規則であり、原因が不明な失敗を合格のために再実行してよいことを意味しない（再実行の前に「検品失敗への対応」のとおり原因を調査する）。判定の結果（`verdict.json`）は、毎回 artifact として保存する。
+- 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、3 つの job を skip する（分割の前と同じ）。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
+- 2 回は別の runner で実行する。runner の image の版、kernel、CPU の数、各回の時刻は記録し、レビューで確認する（不合格の条件にしない）。同じホスト、同じ負荷で実行したことは示さない。
+
 ## 14. 担当ごとのファイル
 
 並行する担当が同じファイルを編集しないよう、次のように分ける。
@@ -685,7 +702,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 | Registry の Page | `registry/pages/<グループ>/<page>.tsx` | `registry/patterns/`、`registry/components/`（不具合は報告する） |
 | 個別のプレビュー | `preview/src/reference/pages/<グループ>/*` | `preview/src/reference/` の直下と `services/`、`adapter/`（共通の基盤） |
 | プレビューの一覧 | `preview/src/reference/pages/<グループ>/catalog.ts` | `preview/src/catalog.ts`、`pages/catalog.ts` |
-| 検品 | `preview/tests/pages-<グループ>-*.spec.ts` | `package.json`、`preview/playwright.config.ts`、`scripts/verify/full-pair.sh` |
+| 検品 | `preview/tests/pages-<グループ>-*.spec.ts` | `package.json`、`preview/playwright.config.ts`、`scripts/verify/full-pair.sh`、`scripts/verify/full-run-ci.sh`（CI の入口） |
 | SSR の検品 | `preview/src/ssr/pages-<グループ>-*.tsx`、`preview/tests/pages-<グループ>-ssr.spec.ts` | 既存の `ssr-*.spec.ts` |
 | 図 | `scripts/diagrams/gen_pages_<グループ>.py`、`docs/diagrams/pages-<グループ>-*` | `build.sh`、ほかの担当の生成スクリプト |
 | 資料 | `docs/web/pages/<グループの資料>.md`、`<page>.md` | `overview.md`、`reference-contract.md`、README（実装の状態は、グループの資料と `catalog.ts` への登録で示す。統合の後に、08 が `overview.md` と README を更新する） |
