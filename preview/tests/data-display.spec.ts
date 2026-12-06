@@ -1112,8 +1112,9 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     // ここからは、偽の時計を実時間で進める（絞り込みの Select を開く動きは、実時間のまま）
     await page.clock.resume()
     // 絞り込みと検索：条件が変わっても、選択済みの ID は残る
-    // 絞り込みの応答（400ms）、検索の debounce（300ms）と応答（400ms）も、再取得中の断言を終えてから偽の時計で進める
+    // 絞り込みの応答（400ms）と検索の応答（400ms）も、再取得中の断言を終えてから偽の時計で進める
     // （遅い環境では、絞り込みの応答が 2 つ目や 3 つ目の断言より先に表示され、操作が有効に戻っていた）。
+    // 検索の debounce（300ms）は、再取得中の断言の前に偽の時計で進める。
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 400))
     const lastQuery = () =>
       page.evaluate(() => {
@@ -1135,13 +1136,16 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await page.clock.runFor(400)
     await ready(s)
     await s.getByRole("searchbox", { name: "会社名で検索" }).fill("株式会社")
-    await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible({ timeout: 2000 })
-    // 検索の応答を返す前：表示は絞り込みの結果のまま、再取得中の操作を受け付けない
-    await expect(s.locator("[data-slot=pagination-range]")).toContainText(`/ ${fmt(total({ status: "active" }))}件`)
-    await expectLocked(s, true)
-    // 300ms の debounce の後に検索語の要求を送り、その応答（400ms）を返す
+    // debounce（300ms）を進め、新しい検索語の要求が送られたことを確かめてから、再取得中の断言を行う。
+    // debounce の前の再取得（入力でページの指定を作り直すため、旧の検索語で送る）が起きることは、合格の条件にしない
+    await flush(page)
     await page.clock.runFor(300)
     await expect.poll(lastQuery).toEqual({ status: "active", search: "株式会社" })
+    // 検索の応答を返す前：表示は絞り込みの結果のまま、再取得中の操作を受け付けない
+    await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible({ timeout: 2000 })
+    await expect(s.locator("[data-slot=pagination-range]")).toContainText(`/ ${fmt(total({ status: "active" }))}件`)
+    await expectLocked(s, true)
+    // 検索の応答（400ms）を返す
     await page.clock.runFor(400)
     await ready(s)
     await expectLocked(s, false)
