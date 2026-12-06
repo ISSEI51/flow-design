@@ -80,8 +80,11 @@ test.describe("organization: viewing and editing", { tag: "@webkit" }, () => {
   test("losing the edit permission while editing switches to read-only and says the input was not saved", async ({ page }) => {
     await openOrganization(page)
     await control(page).signInAs("usr_suzuki")
-    await expect(page.getByTestId("org-name-input")).toBeVisible()
-    await page.getByTestId("org-name-input").fill("本社営業部（入力中）")
+    const targetScope = page.locator('[data-testid="reference-page"][data-route="settings.organization"][data-scope="usr_suzuki@ws_hq"]')
+    const nameInput = targetScope.getByTestId("org-name-input")
+    await expect(nameInput).toBeVisible()
+    await nameInput.fill("本社営業部（入力中）")
+    await expect(targetScope.getByTestId("basics-discard")).toBeEnabled()
     await control(page).setMemberRole(HQ, "usr_suzuki", "rol_hq_member")
     await expect(page.getByTestId("organization-lost")).toContainText("保存していない変更は反映されていません")
     await expect(page.getByTestId("organization-lost")).toHaveAttribute("role", "alert")
