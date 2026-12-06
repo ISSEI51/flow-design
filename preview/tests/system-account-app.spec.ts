@@ -826,6 +826,11 @@ test.describe("Account app: settings, permissions and navigation (integration re
   })
 
   test("SET-3: saved org settings are the single source: the sidebar shows the new name and sign-in follows the saved MFA policy", async ({ page }) => {
+    // この test はメンテナンスの事前のお知らせを検品しない（お知らせの検品は system-account-system.spec.ts）。お知らせはログインの後、
+    // 表示の遅延（1 秒）の後に main の上に入り、main の中の checkbox の位置を変える。そのため、読み込みの前に模擬のサーバーの予定を空にする
+    await page.addInitScript(() => {
+      window.__fdSaSystemServerInit = { maintenance: [] }
+    })
     await signInAs(page, sato)
     await go(page, "page=settings&ws=hq&cat=organization")
     await page.getByTestId("set-org-name").fill("本社営業本部")
