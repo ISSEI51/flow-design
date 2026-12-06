@@ -40,28 +40,48 @@ async function pauseOpening(outer: Locator) {
 
 // Popover の対象だけ。opacity の transition が残っていても、scale がすでに 1 なら停止しない。
 // 確認と停止を同じ page.evaluate に入れ、Playwright の往復の間に拡大が終わる余地をなくす。
-function pauseRunningScale(el: Element) {
+async function pauseRunningScale(el: Element, readyTimeoutMs: number) {
   const running = el.getAnimations().filter((a) => a.playState === "running")
-  const scaleTransition = running.some((a) => "transitionProperty" in a && a.transitionProperty === "scale")
+  const scaleTransition = running.find((a) => "transitionProperty" in a && a.transitionProperty === "scale")
   const readScale = () => {
     const value = getComputedStyle(el).scale
     return value === "none" ? 1 : parseFloat(value)
   }
   const scale = readScale()
-  if (!scaleTransition || !(scale < 1)) return { paused: 0, scaleAfter: scale }
+  if (!scaleTransition || !(scale < 1)) {
+    return { requested: false, readiness: "not-requested", pending: false, playState: "", scaleAfter: scale }
+  }
   for (const a of running) a.pause()
-  return { paused: running.length, scaleAfter: readScale() }
+  // ready resolves only after the pending pause has completed. A rejected or
+  // unresolved ready, a finished/cancelled animation, or an endpoint scale fails.
+  const readiness = await new Promise<"resolved" | "rejected" | "timed-out">((resolve) => {
+    const timer = setTimeout(() => resolve("timed-out"), readyTimeoutMs)
+    scaleTransition.ready.then(
+      () => { clearTimeout(timer); resolve("resolved") },
+      () => { clearTimeout(timer); resolve("rejected") },
+    )
+  })
+  return {
+    requested: true,
+    readiness,
+    pending: scaleTransition.pending,
+    playState: scaleTransition.playState,
+    scaleAfter: readScale(),
+  }
 }
 
 async function pauseScaleOpening(outer: Locator) {
   await expect(outer).toBeVisible()
-  let scaleAfter = 1
+  let stopped: Awaited<ReturnType<typeof pauseRunningScale>> | undefined
   await expect.poll(async () => {
-    const result = await outer.evaluate(pauseRunningScale)
-    scaleAfter = result.scaleAfter
-    return result.paused > 0
+    const result = await outer.evaluate(pauseRunningScale, 4000)
+    if (result.requested) stopped = result
+    return result.requested
   }).toBe(true)
-  expect(scaleAfter).toBeLessThan(1)
+  expect(stopped?.readiness, "scale transition pause must complete within the existing 5-second expect budget").toBe("resolved")
+  expect(stopped?.pending, "scale transition must not be pending").toBe(false)
+  expect(stopped?.playState, "scale transition must remain paused").toBe("paused")
+  expect(stopped?.scaleAfter).toBeLessThan(1)
 }
 
 /** 止めた動きを再開する */
