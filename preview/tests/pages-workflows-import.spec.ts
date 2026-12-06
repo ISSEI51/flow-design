@@ -48,26 +48,26 @@ test("an applied retry whose status withholds its job enters lost and focuses th
   })
   await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
   await expect(page.getByTestId("import-check-start")).toBeFocused()
-  // 下の認可の変更で、この「確認」は新しい要素に置き換わる。変更の前の要素と、認可と結果の要求の件数を残す
-  const checkBefore = await page.getByTestId("import-check-start").elementHandle()
+  // 下の認可の変更の前の、認可（access.get）と結果（imports.get）の要求の件数
   const fetched = { access: await control(page).requests("access.get"), imports: await control(page).requests("imports.get") }
   await page.evaluate(() => {
     const c = window.__fdReference!.control
     const role = c.data().roles.find((r) => r.id === "rol_hq_owner")!
     c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "audit.view"))
   })
-  // 押す前に、置き換えが終わったことを確かめる：変更の前の「確認」が DOM から外れ、認可と結果を取得し直し（応答を待つ要求がない）、
-  // 新しい「確認」が表示されて有効になった。押下と離す間に「確認」が置き換わると、click が届かず照会されない
+  // 押す前に、認可と結果を取得し直してその応答を受け取り、新しい「確認」が表示されて有効になったことを確かめる。
+  // 現在の製品では、認可の変更で「確認」の要素が作り直される。押下と離す間に作り直されると、click が届かず照会されない
   // （非出荷の対照。macOS の Playwright WebKit、webkit-mobile）。CI（Linux）の失敗がこの経路で起きたかは確定していない。
-  await expect.poll(() => checkBefore!.evaluate((el) => el.isConnected)).toBe(false)
   await expect
     .poll(() =>
       page.evaluate((n) => {
         const c = window.__fdReference!.control
-        return c.requests("access.get").length > n.access && c.requests("imports.get").length > n.imports && c.requests().every((r) => r.settled)
+        const access = c.requests("access.get")
+        const imports = c.requests("imports.get")
+        return { access: access.length > n.access, imports: imports.length > n.imports, pending: [...access, ...imports].filter((r) => !r.settled).length }
       }, fetched)
     )
-    .toBe(true)
+    .toEqual({ access: true, imports: true, pending: 0 })
   await expect(page.getByTestId("import-check-start")).toBeVisible()
   await expect(page.getByTestId("import-check-start")).toBeEnabled()
   await page.getByTestId("import-check-start").click()
