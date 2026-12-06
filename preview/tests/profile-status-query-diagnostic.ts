@@ -3,7 +3,7 @@ import type { Page, TestInfo } from "@playwright/test"
 
 import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failure-diagnostic"
 
-// 非出荷の診断（cc34c0d の隔離 worktree だけで使う。commit しない）。
+// テストだけの診断（製品のコードには含まれない）。正式の Linux の WebKit の検品で、対象の test が失敗した場合の記録を保存する。
 // 対象：Linux の WebKit project の pages-settings-profile.spec.ts「a status query sent before the change is executed …」1 件だけ。
 // 目的：照会のボタンを押した後に、照会（operations.status）の保留の件数が 0 のまま失敗する場合に、次を区別する。
 //   - 押下の各段階（pointerdown、mouseup、click）が照会のボタンに届いたか、その順序
