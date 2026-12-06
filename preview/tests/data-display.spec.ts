@@ -1478,7 +1478,7 @@ test.describe("Chart", { tag: "@webkit" }, () => {
     const actual = await curves.nth(0).getAttribute("d")
     // 2026 年 6 月で途切れる：パスが 2 つの線分（M が 2 回）
     expect(actual!.match(/M/g)).toHaveLength(2)
-    expect(await curves.nth(1).getAttribute("stroke-dasharray")).toBe("6 4")
+    await expect(curves.nth(1)).toHaveAttribute("stroke-dasharray", "6 4")
     // 数値の表では欠損を 0 にしない
     await chart.getByText("数値を表で見る").click()
     const row = chart.locator("[data-slot=chart-data-table] tbody tr", { hasText: "2026/06" })
