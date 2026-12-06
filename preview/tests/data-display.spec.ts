@@ -810,12 +810,27 @@ test.describe("Data Table: server", { tag: "@webkit" }, () => {
       window.__fdMockServer!.latency = (q) => (q.search === slow ? 1500 : 60)
       window.__fdMockServer!.requests.length = 0
     }, older)
+    // 入力の間隔（製品の debounce は 300ms）と、旧検索の応答の期限は、偽の時計で決める。旧検索の要求を送ったことを、次の入力の前に確かめる
+    // （遅い環境では、実時間の 450ms の間に debounce が発火せず、旧検索を送らないまま次の入力を処理していた）。
+    const searchAt = await page.evaluate(() => Date.now())
+    await page.clock.pauseAt(searchAt + 1000)
+    const sentSearches = () => page.evaluate(() => window.__fdMockServer!.requests.map((q) => q.search))
+    const lastSearch = async () => (await sentSearches()).slice(-1)[0]
     const search = s.getByRole("searchbox", { name: "会社名で検索" })
     await search.fill(older)
-    await page.waitForTimeout(450)
+    await flush(page)
+    await page.clock.runFor(450)
+    await expect.poll(sentSearches).toContain(older)
     await search.fill(newer)
+    await flush(page)
+    // 新検索の debounce（300ms）の後に要求を送り、その応答（60ms）を返す
+    await page.clock.runFor(300)
+    await expect.poll(lastSearch).toBe(newer)
+    await page.clock.runFor(60)
     await expect(count(s, "server")).toHaveText(`${fmt(total({ search: newer }))}件`)
-    await page.waitForTimeout(1600)
+    // 旧検索の要求の応答の期限（要求から 1500ms）を過ぎるまで進める
+    await page.clock.runFor(1600)
+    await flush(page)
     // 遅れて届いた旧検索の応答で上書きされない
     await expect(count(s, "server")).toHaveText(`${fmt(total({ search: newer }))}件`)
     const searches = await page.evaluate(() => window.__fdMockServer!.requests.map((q) => q.search))
