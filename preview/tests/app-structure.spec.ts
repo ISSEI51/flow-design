@@ -104,12 +104,25 @@ test.describe("App Shell", { tag: "@webkit" }, () => {
 
   test("from 320px to 2560px: no page scroll, padding 16px / 24px", async ({ page, isMobile }) => {
     test.skip(isMobile, "画面の幅を変えて確かめる")
+    // 各画面の PageLayout の data-testid（structure-screens.tsx）。並びの隣り合う画面は、すべて異なる値である。
+    // ハッシュだけの移動では、openApp の h1 の待機が移動の前の画面の h1 で成り立つ。目的の画面の PageLayout が
+    // 表示されてから測り、その要素の余白を読む（移動の前の画面の要素は、この locator に一致しない）
+    const layouts: Record<string, string> = {
+      home: "screen-dashboard",
+      customers: "screen-customers",
+      "customer&id=C-00002": "screen-customer",
+      "customer-new": "screen-customer-new",
+      settings: "screen-settings",
+      deals: "screen-placeholder",
+      login: "screen-login",
+    }
     for (const width of [320, 390, 768, 1024, 1280, 1920, 2560]) {
       await page.setViewportSize({ width, height: 900 })
       for (const s of screens) {
         await openApp(page, s)
+        const layout = page.locator(`[data-slot=page-layout][data-testid=${layouts[s]}]`)
+        await expect(layout, `${s} at ${width}`).toBeVisible()
         expect(await noPageScroll(page), `${s} at ${width}`).toEqual({ horizontal: true, vertical: true })
-        const layout = page.locator("[data-slot=page-layout]").first()
         expect(await css(layout, "padding-left"), `${s} at ${width}`).toBe(width >= 768 ? "24px" : "16px")
       }
     }
