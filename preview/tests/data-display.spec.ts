@@ -1022,8 +1022,20 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     // 閲覧は残す：会社名のボタンで詳細を開ける
     await expect(bodyRows(s).first().locator("[data-slot=data-table-row-trigger]")).toBeEnabled()
   }
+  // 偽の時計を進めた後、React の描画（MessageChannel で予定する。偽の時計の対象ではない）を 2 回分待つ
+  const flush = async (page: Page) => {
+    for (let i = 0; i < 2; i++)
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        const channel = new MessageChannel()
+        channel.port1.onmessage = () => resolve()
+        channel.port2.postMessage(null)
+      }))
+  }
 
   test("page, sort, filter and search changes; reversed responses; selection kept by id", async ({ page }) => {
+    // 並べ替えの区間だけ、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みとほかの区間は実時間のまま）
+    await page.clock.install()
     await open(page, "data-table")
     const s = server(page)
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
@@ -1047,24 +1059,43 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     // 選択済みの ID は残る（表示していないページの 2 件）
     await expect(bar).toContainText("2件を選択中（表示していない 2件を含む）")
     // 並べ替え：応答の順序が逆転しても、最新の条件の応答で操作を戻す
-    // 1 回目の要求（降順）を 1.5 秒、2 回目（昇順）を 0.2 秒で返す
+    // 1 回目の要求（降順）を 1.5 秒、2 回目（昇順）を 0.2 秒で返す。
+    // 時計を止め、応答を返す時刻をここで決める。実時間の 200ms の間に 3 つの断言を終える前提にしない
+    // （遅い環境では、2 回目の応答が 3 つ目の断言より先に表示され、操作が有効に戻っていた）。
+    const now = await page.evaluate(() => Date.now())
+    await page.clock.pauseAt(now + 1000)
+    const sent = await page.evaluate(() => window.__fdMockServer!.requests.length)
+    const sorts = () => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.sort), sent)
+    const desc = { id: "monthlyFee", desc: true }
+    const asc = { id: "monthlyFee", desc: false }
     await page.evaluate(() => {
       let i = 0
       window.__fdMockServer!.latency = () => (i++ === 0 ? 1500 : 200)
     })
     await s.locator("th", { hasText: "月額" }).getByRole("button").click()
-    await page.waitForTimeout(50)
+    await expect.poll(sorts).toEqual([desc])
+    await page.clock.runFor(50)
     await s.locator("th", { hasText: "月額" }).getByRole("button").click()
+    await expect.poll(sorts).toEqual([desc, asc])
+    // 2 回目の応答を返す前：表示は「次へ」の後の行のまま、再取得中の操作を受け付けない
+    const pageTwoFirst = queryCustomers({ ...baseQuery, pageIndex: 1 }).rows[0].company
+    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(pageTwoFirst)
     await expectLocked(s, true)
+    // 2 回目の応答（200ms）を返す
+    await page.clock.runFor(200)
     await ready(s)
     await expect(s.locator("th", { hasText: "月額" })).toHaveAttribute("aria-sort", "ascending")
     await expectLocked(s, false)
     const ascFirst = queryCustomers({ ...baseQuery, sort: { id: "monthlyFee", desc: false } }).rows[0].company
     await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
-    await page.waitForTimeout(1500)
+    // 1 回目の要求の応答の期限（1 回目の押下から 1500ms）を過ぎるまで進める
+    await page.clock.runFor(1500)
+    await flush(page)
     // 遅れて届いた降順の応答で上書きしない
     await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
     await expectLocked(s, false)
+    // ここからは、偽の時計を実時間で進める
+    await page.clock.resume()
     // 絞り込みと検索：条件が変わっても、選択済みの ID は残る
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 400))
     await chooseFilter(page, s, "server-status", "契約中")
