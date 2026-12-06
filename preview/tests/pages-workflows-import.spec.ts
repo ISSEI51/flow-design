@@ -236,6 +236,8 @@ test.describe("import", { tag: "@webkit" }, () => {
     })
     // 送った値は、表示中の対応付け（7 列目の「メモ」）のもの
     expect(sent.note).toBe("展示会で名刺を交換")
+    // 結果の手順の見出しを待つ。見出しは、受け付けを反映して移動の確認（未保存の変更）の対象から外した後の描画で変わる
+    await expect(page.getByTestId("import-heading")).toHaveText("処理の結果")
     // 新しい取り込み（別の履歴の項目）で、ファイルの差し替えを確かめる
     await page.goto("/#/pages-import?route=workflow.import")
     await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
