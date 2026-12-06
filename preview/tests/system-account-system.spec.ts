@@ -282,8 +282,17 @@ test.describe("System States: conditions and placement", () => {
     test.setTimeout(40_000)
     await page.clock.install()
     await open(page, { maintenance: [] })
+    // 手動の確認（click）の前に、到達できない状態へ切り替える前に受け付けた要求の応答を処理し終え、切り替えの後の失敗は処理しない。
+    // mock は受け付けた時点で到達できるかを決める。一覧の応答は open で行の表示まで待った。偽の時計を止めてから切り替え、状態の取得の
+    // 応答時間だけ進めると、切り替えの前に受け付けた状態の取得は応答し、切り替えの後に受け付けた状態の取得の失敗は期限がその後になる。
+    // 時計を止めたまま click し（基準は click の capture で数える）、時計は click の直後に再開する。
+    const statusLatency = await read<number>(page, "(s) => s.latency.status")
+    expect(statusLatency).toBeGreaterThan(0)
+    await pauseClock(page)
     await call(page, "setReachable", false)
+    await advance(page, statusLatency)
     const probesBefore = await clickRetryWithMonitorBaseline(page)
+    await page.clock.resume()
     await expect(banner(page)).toContainText("再接続しています")
     await expect(live(banner(page))).toContainText("再接続しています")
     const announced = await live(banner(page)).textContent()
