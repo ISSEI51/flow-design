@@ -11,12 +11,14 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   - 押下の各段階（pointerdown、mouseup、click）が照会のボタンに届いたか、その順序
 //   - click の処理の中で照会が送られたか（handler の実行。React の root の listener は document の bubble より前に動く）
 //   - 記録そのものが欠けたか（初期化スクリプトがない、文書が変わった、読み取りの失敗）
-// 目的（:455）：:464 で、照会のボタンを押した後も最初の不明の文のままで失敗する場合に、H1a・H1b・H2 を区別する（判断は classifyLateChangeFailure）。
-//   記録は :478 と同じもの（押下の各段階、照会の件数、ボタンと password-status の要素の連番）を使い、新しい値は記録しない
+// 目的（:455）：:464 で、照会のボタンを押した後も最初の不明の文のままで失敗する場合の観測を、固定の名前で記録する（判断は classifyLateChangeFailure）。
+//   記録は :478 と同じもの（押下の各段階、照会の件数、ボタンと password-status の要素の連番、要求と保留の通し番号）を使い、新しい値は記録しない
 //
-// - H1a：click が照会のボタンに届かなかった。H1b：click は届いたが、click の処理の中で照会が送られなかった。
-//   H2：照会が送られた後に、password-status が別の要素になった（作り直された）。画面全体の作り直し（H2a）か、
-//   PasswordSection だけの作り直し（H2b）かは、要素の連番では区別できないため、subtype を undetermined（未確定）にする
+// - 名前は観測だけを表し、原因（handler が動かなかった、画面が作り直された、など）を示さない。
+//   no-click-on-button：照会のボタンに click の記録がない、またはボタンの外。click-reached-no-query：click の capture と bubble が
+//   ボタンに届き、照会は 0 件。query-sent-status-element-differs：照会が 1 件あり、最後の password-status が click の時点と別の要素。
+//   要素が click の capture と bubble の間で変わった場合は、照会との前後を決められないため、理由を changed-within-click-order-unknown にする
+// - 記録が欠けた場合、手順の前提（押下・要求・保留・エラーの件数と対応）と合わない場合、記録どうしが矛盾する場合は unclassifiable（分類不能）
 //
 // - :410 の診断（reauth-failure-diagnostic.ts）は変えない。その初期化スクリプト（click の capture・bubble と UI の分類）と
 //   sanitizeReauthFailure（保存の schema）を、そのまま再利用する。保存のファイルは :410 と別にする
@@ -33,6 +35,12 @@ export const PROFILE_STATUS_QUERY_TITLE = "a status query sent before the change
 export const PROFILE_LATE_CHANGE_TITLE = "a late response of an earlier change does not overwrite the record of a newer change"
 /** :455 の判断の対象の断言：照会のボタンの押下の後の「パスワードを変更しました」（宣言の行 + 9。:464） */
 export const LATE_CHANGE_FAILED_OFFSET = 9
+/** :464 までの押下：照会のボタンの前の 2 回（Dialog を開く、変更を送る）と、照会のボタンの 1 回 */
+const LATE_CHANGE_PRESSES = 3
+/** 照会のボタンの前の 2 回の押下の記録（各 4 件：pointerdown、mouseup、click の capture と bubble） */
+const LATE_CHANGE_RECORDS_BEFORE_BUTTON = 8
+/** 要求と保留の一覧の上限（ページの読み取りと sanitizeReauthFailure の slice(-20)）。上限に達した場合は、一覧が欠けている可能性がある */
+const LATE_CHANGE_LIST_LIMIT = 20
 export const PROFILE_STATUS_QUERY_FILE = "profile-status-query-diagnostic.json"
 export const PROFILE_STATUS_QUERY_LIMIT_MS = 1500
 export const PROFILE_STATUS_QUERY_ENTRIES = 12
@@ -230,52 +238,89 @@ export function sanitizeProfileStatusQuery(raw: unknown, context: ProfileStatusQ
 
 type LateChangeInput = {
   read: { ok: boolean | null }
-  test: { offset: number | null }
+  test: { errors: number | null; offset: number | null }
   base: ReturnType<typeof sanitizeReauthFailure>
   added: { present: boolean | null; armed: boolean | null; ignoredBeforeArmed: number | null; droppedEntries: number | null; entries: ReturnType<typeof entry>[]; final: ReturnType<typeof state>; document: { navigationType: string | null } }
 }
 
 /**
- * :455 の失敗を、保存する値だけで分類する。結果は H1a・H1b・H2・unclassifiable（分類不能）と、固定の理由の符号だけ。
- * 分類不能：:464 以外の失敗、記録の欠落（読み取りの失敗、初期化スクリプトがない、文書が変わった、押下の記録がない・あふれた、値がない）、
- * 前提の違い（1 つ目の変更が実行済みで応答だけを保留、click の前の照会 0 件、最後が最初の不明の文、押下は 1 回）、記録どうしの矛盾
+ * :455 の失敗の観測を、保存する値だけで分類する。結果は観測の名前（no-click-on-button・click-reached-no-query・
+ * query-sent-status-element-differs）か unclassifiable（分類不能）と、固定の理由の符号だけ。原因は示さない。
+ * 要求と保留の対応は、保存する通し番号（seq）で確かめる。操作 ID などの値は使わず、保存もしない
  */
 export function classifyLateChangeFailure(safe: LateChangeInput) {
-  const done = (result: "H1a" | "H1b" | "H2" | "unclassifiable", reason: string) => ({ table: "late-change-response", version: 1, result, subtype: result === "H2" ? "undetermined" : null, reason })
+  type Result = "no-click-on-button" | "click-reached-no-query" | "query-sent-status-element-differs" | "unclassifiable"
+  const done = (result: Result, reason: string) => ({ table: "late-change-observation", version: 1, result, reason })
+  const no = (reason: string) => done("unclassifiable", reason)
   const { base, added } = safe
   const final = added.final
-  if (safe.test.offset !== LATE_CHANGE_FAILED_OFFSET) return done("unclassifiable", "failed-elsewhere")
-  if (safe.read.ok !== true) return done("unclassifiable", "read-failed")
-  if (base.recorderPresent !== true || added.present !== true || added.ignoredBeforeArmed === null || added.droppedEntries === null) return done("unclassifiable", "recorder-missing")
-  // 照会のボタンが現れる前に、Dialog を開く押下と変更を送る押下がある（同じ文書なら 1 件以上を数えている）
-  if (added.document.navigationType !== "navigate" || added.ignoredBeforeArmed === 0) return done("unclassifiable", "document-replaced")
-  if (added.armed !== true) return done("unclassifiable", "no-entry-after-button")
-  if (added.droppedEntries > 0) return done("unclassifiable", "entries-dropped")
-  if (base.held.filter((h) => h.kind === "auth.change-password" && h.stage === "before-respond").length !== 1) return done("unclassifiable", "precondition-change-not-held")
-  if (base.journal.state !== "applied") return done("unclassifiable", "precondition-journal-not-applied")
-  if (final.category !== "initial-unknown") return done("unclassifiable", "final-not-initial-unknown")
-  const pressAt = added.entries.findIndex((e) => e.type === "pointerdown")
-  if (pressAt < 0) return done("unclassifiable", "no-pointerdown")
-  if (added.entries.filter((e) => e.type === "pointerdown").length > 1) return done("unclassifiable", "extra-press")
-  const press = added.entries[pressAt]
-  const after = added.entries.slice(pressAt + 1)
-  const captureAt = after.findIndex((e) => e.type === "click" && e.phase === "capture")
-  const capture = captureAt < 0 ? undefined : after[captureAt]
-  const bubble = captureAt < 0 ? undefined : after.slice(captureAt + 1).find((e) => e.type === "click" && e.phase === "bubble")
-  if (press.inButton === null || press.statusQueries === null || final.statusQueries === null || base.statusQueryCount === null) return done("unclassifiable", "values-missing")
-  if (press.statusQueries !== 0) return done("unclassifiable", "precondition-query-before-click")
+  // 記録の欠落と、:464 以外の失敗
+  if (safe.test.offset !== LATE_CHANGE_FAILED_OFFSET) return no("failed-elsewhere")
+  if (safe.test.errors !== 1) return no("precondition-error-count")
+  if (safe.read.ok !== true) return no("read-failed")
+  if (base.recorderPresent !== true || added.present !== true || added.ignoredBeforeArmed === null || added.droppedEntries === null) return no("recorder-missing")
+  if (added.document.navigationType !== "navigate" || added.ignoredBeforeArmed === 0) return no("document-replaced")
+  if (added.armed !== true) return no("no-entry-after-button")
+  if (added.droppedEntries > 0) return no("entries-dropped")
+  if (base.requests.length >= LATE_CHANGE_LIST_LIMIT || base.held.length >= LATE_CHANGE_LIST_LIMIT) return no("requests-truncated")
+  // 手順の前提：変更の要求は 1 件で、実行済み・応答だけを保留（保留は、その要求と同じ通し番号の 1 件だけ）。journal は同じ利用者・個人・種類
+  if (base.changeCount !== 1) return no("precondition-change-count")
+  const changes = base.requests.filter((r) => r.kind === "auth.change-password")
+  const change = changes[0]
+  const held = base.held[0]
+  if (changes.length !== 1 || base.held.length !== 1 || held.kind !== "auth.change-password" || held.stage !== "before-respond" || held.seq === null || held.seq !== change.seq || change.executed !== true || change.settled !== false || change.aborted !== false || change.failure !== null) return no("precondition-held-change-mismatch")
+  if (base.journal.state !== "applied" || base.journal.kindMatches !== true || base.journal.userMatches !== true || base.journal.scopeMatches !== true) return no("precondition-journal-mismatch")
+  if (final.category !== "initial-unknown") return no("final-not-initial-unknown")
+  // 押下の件数：pointer-guard の pointerdown の件数（同じ文書で数える）と、照会のボタンの前の記録の件数
+  if (base.pointerDownCount === null) return no("values-missing")
+  if (base.pointerDownCount !== LATE_CHANGE_PRESSES || added.ignoredBeforeArmed !== LATE_CHANGE_RECORDS_BEFORE_BUTTON) return no("press-count-mismatch")
+  // 照会のボタンの押下の記録：pointerdown 1 件の後に、mouseup・click の capture・click の bubble が各 1 件以下で、この順序
+  const entries = added.entries
+  const pressAt = entries.findIndex((e) => e.type === "pointerdown")
+  if (pressAt < 0) return no("no-pointerdown")
+  if (pressAt > 0) return no("entries-before-press")
+  if (entries.filter((e) => e.type === "pointerdown").length > 1) return no("extra-press")
+  if (entries.some((e) => e.trusted === null || e.type === null || e.phase === null)) return no("values-missing")
+  if (entries.some((e) => e.trusted !== true)) return no("untrusted-event")
+  const at = (type: string, phase: string) => entries.flatMap((e, i) => (e.type === type && e.phase === phase ? [i] : []))
+  const ups = at("mouseup", "capture")
+  const captures = at("click", "capture")
+  const bubbles = at("click", "bubble")
+  if (ups.length > 1) return no("multiple-mouseups")
+  if (captures.length > 1 || bubbles.length > 1) return no("multiple-clicks")
+  if (bubbles.length === 1 && captures.length === 0) return no("click-capture-missing")
+  if (captures.length === 1 && bubbles.length === 0) return no("bubble-missing")
+  if (captures.length === 1 && ups.length === 0) return no("mouseup-missing")
+  if (captures.length === 1 && !(ups[0] < captures[0] && captures[0] < bubbles[0])) return no("event-order-mismatch")
+  const press = entries[pressAt]
+  const capture = captures.length === 1 ? entries[captures[0]] : undefined
+  const bubble = bubbles.length === 1 ? entries[bubbles[0]] : undefined
+  if (press.inButton === null || press.statusQueries === null || final.statusQueries === null || final.statusId === null || base.statusQueryCount === null) return no("values-missing")
+  if (capture && (capture.inButton === null || capture.statusQueries === null || capture.statusId === null)) return no("values-missing")
+  if (bubble && (bubble.inButton === null || bubble.statusQueries === null || bubble.statusId === null)) return no("values-missing")
+  if (press.statusQueries !== 0 || (capture && capture.statusQueries !== 0)) return no("precondition-query-before-click")
   const queried = final.statusQueries > 0 || base.statusQueryCount > 0
-  // H1a：click が照会のボタンに届かなかった（届かないのに照会がある場合は矛盾）
-  const missed = press.inButton === false ? "press-elsewhere" : !capture ? "click-missing" : capture.inButton === false ? "click-elsewhere" : null
-  if (missed) return queried ? done("unclassifiable", "contradiction-query-without-click") : done("H1a", missed)
-  if (!capture || capture.inButton !== true || capture.statusQueries === null) return done("unclassifiable", "values-missing")
-  if (capture.statusQueries !== 0) return done("unclassifiable", "precondition-query-before-click")
-  if (!bubble) return done("unclassifiable", "bubble-missing")
-  if (bubble.inButton !== true || bubble.statusQueries === null || capture.statusId === null || final.statusId === null) return done("unclassifiable", "values-missing")
-  // H1b：click の処理（React の root の listener。document の bubble より前）の後も、照会が 0 件
-  if (bubble.statusQueries === 0) return queried ? done("unclassifiable", "contradiction-query-after-click") : done("H1b", "click-without-query")
-  // H2：click の処理の中で照会が送られ、その後に password-status が別の要素になった（同じ要素のままなら、最初の不明の文に戻る経路がなく矛盾）
-  return final.statusId !== capture.statusId ? done("H2", "query-then-status-replaced") : done("unclassifiable", "contradiction-query-status-kept")
+  // 同じ click の capture と bubble は、同じ対象である。pointerdown が外なら、click は内にならない
+  if (capture && bubble && capture.inButton !== bubble.inButton) return no("contradiction-click-target")
+  if (press.inButton === false && capture?.inButton === true) return no("contradiction-press-outside-click-inside")
+  // 照会のボタンに click の記録がない、またはボタンの外（照会がある場合は矛盾）
+  if (!capture || capture.inButton === false) {
+    if (queried) return no("contradiction-query-without-click")
+    const reason = press.inButton ? (capture ? "press-inside-click-outside" : "press-inside-no-click") : capture ? "press-and-click-outside" : "press-outside-no-click"
+    return done("no-click-on-button", reason)
+  }
+  // click の capture と bubble がボタンに届いた。bubble の時点（React の root の listener の後）の照会の件数と、要素の連番の関係を記録する
+  const element = capture.statusId !== bubble!.statusId ? "changed-within-click" : bubble!.statusId !== final.statusId ? "replaced-after-click" : "same"
+  if (bubble!.statusQueries === 0) {
+    if (queried) return no("contradiction-query-after-click")
+    return done("click-reached-no-query", element === "same" ? "status-element-same" : `status-element-${element}`)
+  }
+  // 照会あり：bubble・最後・base の件数がどれも 1 で、照会の要求が 1 件の変更と同じ操作を指す
+  if (bubble!.statusQueries !== 1 || final.statusQueries !== 1 || base.statusQueryCount !== 1) return no("query-count-mismatch")
+  const queries = base.requests.filter((r) => r.kind === "operations.status")
+  if (queries.length !== 1 || queries[0].sameOperation !== true) return no("query-operation-mismatch")
+  if (element === "same") return no("contradiction-query-status-kept")
+  return done("query-sent-status-element-differs", element === "changed-within-click" ? "changed-within-click-order-unknown" : "replaced-after-click")
 }
 
 type SaveInfo = Pick<TestInfo, "outputPath" | "status" | "expectedStatus" | "line" | "title"> & { errors: readonly { stack?: string }[] }
