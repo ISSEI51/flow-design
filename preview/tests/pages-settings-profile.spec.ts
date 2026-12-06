@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { collectPageErrors } from "./page-errors"
 import { control, openProfile } from "./pages-settings-helpers"
 import { installReauthFailureProbe, saveReauthFailure } from "./reauth-failure-diagnostic"
+import { installProfileStatusQueryProbe, isProfileStatusQueryTarget, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery } from "./profile-status-query-diagnostic"
 
 // Profile Settings（#/pages-profile-settings）の検品。保存の単位（氏名：明示的な保存、表示：項目ごとの即時保存、
 // パスワード：1 回だけの操作）ごとに、成功、確定した失敗、結果の不明、競合、古い応答、複数の未保存の単位を確かめる。
@@ -214,6 +215,13 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     if (info.project.name === "webkit" && info.title === "rebuilding the screen during re-authentication still starts from the status query" && info.status !== info.expectedStatus) {
       await saveReauthFailure(page, info)
     }
+  })
+  // 非出荷の診断（:470 の Linux の webkit だけ。照会のボタンの押下・click・照会の発行と保留を記録し、想定外の結果の場合だけ保存する）
+  test.beforeEach(async ({ page }, info) => {
+    if (isProfileStatusQueryTarget(info)) await installProfileStatusQueryProbe(page)
+  })
+  test.afterEach(async ({ page }, info) => {
+    if (shouldSaveProfileStatusQuery(info)) await saveProfileStatusQueryFailure(page, info)
   })
 
   async function fill(page: Page, current: string, next: string) {
