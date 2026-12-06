@@ -4,11 +4,19 @@ import type { Page, TestInfo } from "@playwright/test"
 import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failure-diagnostic"
 
 // テストだけの診断（製品のコードには含まれない）。正式の Linux の WebKit の検品で、対象の test が失敗した場合の記録を保存する。
-// 対象：Linux の WebKit project の pages-settings-profile.spec.ts「a status query sent before the change is executed …」1 件だけ。
-// 目的：照会のボタンを押した後に、照会（operations.status）の保留の件数が 0 のまま失敗する場合に、次を区別する。
+// 対象：Linux の WebKit project の pages-settings-profile.spec.ts の次の 2 件だけ（題名の完全一致）。ページの中の記録と、保存の条件は 2 件で同じ。
+//   - :478「a status query sent before the change is executed …」
+//   - :455「a late response of an earlier change does not overwrite …」。保存の値の最後に classification を 1 つ加える（下の classifyLateChangeFailure）
+// 目的（:478）：照会のボタンを押した後に、照会（operations.status）の保留の件数が 0 のまま失敗する場合に、次を区別する。
 //   - 押下の各段階（pointerdown、mouseup、click）が照会のボタンに届いたか、その順序
 //   - click の処理の中で照会が送られたか（handler の実行。React の root の listener は document の bubble より前に動く）
 //   - 記録そのものが欠けたか（初期化スクリプトがない、文書が変わった、読み取りの失敗）
+// 目的（:455）：:464 で、照会のボタンを押した後も最初の不明の文のままで失敗する場合に、H1a・H1b・H2 を区別する（判断は classifyLateChangeFailure）。
+//   記録は :478 と同じもの（押下の各段階、照会の件数、ボタンと password-status の要素の連番）を使い、新しい値は記録しない
+//
+// - H1a：click が照会のボタンに届かなかった。H1b：click は届いたが、click の処理の中で照会が送られなかった。
+//   H2：照会が送られた後に、password-status が別の要素になった（作り直された）。画面全体の作り直し（H2a）か、
+//   PasswordSection だけの作り直し（H2b）かは、要素の連番では区別できないため、subtype を undetermined（未確定）にする
 //
 // - :410 の診断（reauth-failure-diagnostic.ts）は変えない。その初期化スクリプト（click の capture・bubble と UI の分類）と
 //   sanitizeReauthFailure（保存の schema）を、そのまま再利用する。保存のファイルは :410 と別にする
@@ -22,6 +30,9 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   例外は外へ出さない。成功の経路では、Node のファイルの入出力も、ページの読み取りもしない
 
 export const PROFILE_STATUS_QUERY_TITLE = "a status query sent before the change is executed is not reported as 'not changed' even if the change finishes first"
+export const PROFILE_LATE_CHANGE_TITLE = "a late response of an earlier change does not overwrite the record of a newer change"
+/** :455 の判断の対象の断言：照会のボタンの押下の後の「パスワードを変更しました」（宣言の行 + 9。:464） */
+export const LATE_CHANGE_FAILED_OFFSET = 9
 export const PROFILE_STATUS_QUERY_FILE = "profile-status-query-diagnostic.json"
 export const PROFILE_STATUS_QUERY_LIMIT_MS = 1500
 export const PROFILE_STATUS_QUERY_ENTRIES = 12
@@ -31,9 +42,9 @@ type Row = Record<string, unknown>
 type TargetInfo = { project: { name: string }; title: string }
 type ResultInfo = TargetInfo & { status?: string; expectedStatus: string }
 
-/** 対象：Linux、webkit project、題名の完全一致。:410 と、ほかの project・OS・題名は対象にしない */
+/** 対象：Linux、webkit project、題名の完全一致（:478 と :455 の 2 件）。:410 と、ほかの project・OS・題名は対象にしない */
 export function isProfileStatusQueryTarget(info: TargetInfo, platform: string = process.platform) {
-  return platform === "linux" && info.project.name === "webkit" && info.title === PROFILE_STATUS_QUERY_TITLE
+  return platform === "linux" && info.project.name === "webkit" && (info.title === PROFILE_STATUS_QUERY_TITLE || info.title === PROFILE_LATE_CHANGE_TITLE)
 }
 
 /** 保存するか：対象（Linux の条件を含む）で、元の結果が想定と違った場合だけ。結果の条件は :410 と同じだが、:410 の hooks には OS の条件がない */
@@ -187,6 +198,8 @@ export type ProfileStatusQueryContext = {
   platform?: string
   read?: { ok?: boolean; reason?: string | null; ms?: number }
   sinceInstallMs?: number | null
+  /** テストの題名。:455 の場合だけ classification を加える（題名そのものは保存しない） */
+  title?: string
 }
 
 /** ページから読んだ値と、テストの結果から、保存する値だけを作る（読み取りに失敗した場合は raw が null） */
@@ -194,7 +207,7 @@ export function sanitizeProfileStatusQuery(raw: unknown, context: ProfileStatusQ
   const value = object(raw)
   const added = object(value.added)
   const doc = object(added.document)
-  return {
+  const safe = {
     kind: "profile-status-query-diagnostic",
     version: 1,
     platform: typeof context.platform === "string" ? (platforms.has(context.platform) ? context.platform : "other") : null,
@@ -212,9 +225,60 @@ export function sanitizeProfileStatusQuery(raw: unknown, context: ProfileStatusQ
       document: { ms: duration(doc.ms), navigationType: member(doc.navigationType, navigationTypes) },
     },
   }
+  return context.title === PROFILE_LATE_CHANGE_TITLE ? { ...safe, classification: classifyLateChangeFailure(safe) } : safe
 }
 
-type SaveInfo = Pick<TestInfo, "outputPath" | "status" | "expectedStatus" | "line"> & { errors: readonly { stack?: string }[] }
+type LateChangeInput = {
+  read: { ok: boolean | null }
+  test: { offset: number | null }
+  base: ReturnType<typeof sanitizeReauthFailure>
+  added: { present: boolean | null; armed: boolean | null; ignoredBeforeArmed: number | null; droppedEntries: number | null; entries: ReturnType<typeof entry>[]; final: ReturnType<typeof state>; document: { navigationType: string | null } }
+}
+
+/**
+ * :455 の失敗を、保存する値だけで分類する。結果は H1a・H1b・H2・unclassifiable（分類不能）と、固定の理由の符号だけ。
+ * 分類不能：:464 以外の失敗、記録の欠落（読み取りの失敗、初期化スクリプトがない、文書が変わった、押下の記録がない・あふれた、値がない）、
+ * 前提の違い（1 つ目の変更が実行済みで応答だけを保留、click の前の照会 0 件、最後が最初の不明の文、押下は 1 回）、記録どうしの矛盾
+ */
+export function classifyLateChangeFailure(safe: LateChangeInput) {
+  const done = (result: "H1a" | "H1b" | "H2" | "unclassifiable", reason: string) => ({ table: "late-change-response", version: 1, result, subtype: result === "H2" ? "undetermined" : null, reason })
+  const { base, added } = safe
+  const final = added.final
+  if (safe.test.offset !== LATE_CHANGE_FAILED_OFFSET) return done("unclassifiable", "failed-elsewhere")
+  if (safe.read.ok !== true) return done("unclassifiable", "read-failed")
+  if (base.recorderPresent !== true || added.present !== true || added.ignoredBeforeArmed === null || added.droppedEntries === null) return done("unclassifiable", "recorder-missing")
+  // 照会のボタンが現れる前に、Dialog を開く押下と変更を送る押下がある（同じ文書なら 1 件以上を数えている）
+  if (added.document.navigationType !== "navigate" || added.ignoredBeforeArmed === 0) return done("unclassifiable", "document-replaced")
+  if (added.armed !== true) return done("unclassifiable", "no-entry-after-button")
+  if (added.droppedEntries > 0) return done("unclassifiable", "entries-dropped")
+  if (base.held.filter((h) => h.kind === "auth.change-password" && h.stage === "before-respond").length !== 1) return done("unclassifiable", "precondition-change-not-held")
+  if (base.journal.state !== "applied") return done("unclassifiable", "precondition-journal-not-applied")
+  if (final.category !== "initial-unknown") return done("unclassifiable", "final-not-initial-unknown")
+  const pressAt = added.entries.findIndex((e) => e.type === "pointerdown")
+  if (pressAt < 0) return done("unclassifiable", "no-pointerdown")
+  if (added.entries.filter((e) => e.type === "pointerdown").length > 1) return done("unclassifiable", "extra-press")
+  const press = added.entries[pressAt]
+  const after = added.entries.slice(pressAt + 1)
+  const captureAt = after.findIndex((e) => e.type === "click" && e.phase === "capture")
+  const capture = captureAt < 0 ? undefined : after[captureAt]
+  const bubble = captureAt < 0 ? undefined : after.slice(captureAt + 1).find((e) => e.type === "click" && e.phase === "bubble")
+  if (press.inButton === null || press.statusQueries === null || final.statusQueries === null || base.statusQueryCount === null) return done("unclassifiable", "values-missing")
+  if (press.statusQueries !== 0) return done("unclassifiable", "precondition-query-before-click")
+  const queried = final.statusQueries > 0 || base.statusQueryCount > 0
+  // H1a：click が照会のボタンに届かなかった（届かないのに照会がある場合は矛盾）
+  const missed = press.inButton === false ? "press-elsewhere" : !capture ? "click-missing" : capture.inButton === false ? "click-elsewhere" : null
+  if (missed) return queried ? done("unclassifiable", "contradiction-query-without-click") : done("H1a", missed)
+  if (!capture || capture.inButton !== true || capture.statusQueries === null) return done("unclassifiable", "values-missing")
+  if (capture.statusQueries !== 0) return done("unclassifiable", "precondition-query-before-click")
+  if (!bubble) return done("unclassifiable", "bubble-missing")
+  if (bubble.inButton !== true || bubble.statusQueries === null || capture.statusId === null || final.statusId === null) return done("unclassifiable", "values-missing")
+  // H1b：click の処理（React の root の listener。document の bubble より前）の後も、照会が 0 件
+  if (bubble.statusQueries === 0) return queried ? done("unclassifiable", "contradiction-query-after-click") : done("H1b", "click-without-query")
+  // H2：click の処理の中で照会が送られ、その後に password-status が別の要素になった（同じ要素のままなら、最初の不明の文に戻る経路がなく矛盾）
+  return final.statusId !== capture.statusId ? done("H2", "query-then-status-replaced") : done("unclassifiable", "contradiction-query-status-kept")
+}
+
+type SaveInfo = Pick<TestInfo, "outputPath" | "status" | "expectedStatus" | "line" | "title"> & { errors: readonly { stack?: string }[] }
 const TIMEOUT = Symbol("diagnostic evaluation timeout")
 
 /**
@@ -277,6 +341,7 @@ export async function saveProfileStatusQueryFailure(page: Pick<Page, "evaluate">
       platform: process.platform,
       read: { ok: reason === null, reason, ms: Date.now() - started },
       sinceInstallMs: since === undefined ? null : started - since,
+      title: info.title,
     })
     await writeFile(info.outputPath(PROFILE_STATUS_QUERY_FILE), JSON.stringify(safe), { flag: "wx", mode: 0o600, signal: AbortSignal.timeout(limitMs) })
   } catch {
