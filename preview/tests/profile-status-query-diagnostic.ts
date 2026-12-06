@@ -18,7 +18,9 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   no-click-on-button：照会のボタンに click の記録がない、またはボタンの外。click-reached-no-query：click の capture と bubble が
 //   ボタンに届き、照会は 0 件。query-sent-status-element-differs：照会が 1 件あり、最後の password-status が click の時点と別の要素。
 //   要素が click の capture と bubble の間で変わった場合は、照会との前後を決められないため、理由を changed-within-click-order-unknown にする
-// - 記録が欠けた場合、手順の前提（押下・要求・保留・エラーの件数と対応）と合わない場合、記録どうしが矛盾する場合は unclassifiable（分類不能）
+// - 記録が欠けた場合、手順の前提（押下・要求・保留・エラーの件数と対応）と合わない場合、記録どうしが矛盾する場合は unclassifiable（分類不能）。
+//   保存する値で確かめられない事柄（文書の変更や作り直しの有無と範囲、記録の間の順序）は推定せず、名前にも加えない。
+//   例：mouseup の記録がない、押下・mouseup と click のボタンの内外が合わない、照会の累計が減る、照会の通し番号が変更の要求以下
 //
 // - :410 の診断（reauth-failure-diagnostic.ts）は変えない。その初期化スクリプト（click の capture・bubble と UI の分類）と
 //   sanitizeReauthFailure（保存の schema）を、そのまま再利用する。保存のファイルは :410 と別にする
@@ -274,7 +276,7 @@ export function classifyLateChangeFailure(safe: LateChangeInput) {
   // 押下の件数：pointer-guard の pointerdown の件数（同じ文書で数える）と、照会のボタンの前の記録の件数
   if (base.pointerDownCount === null) return no("values-missing")
   if (base.pointerDownCount !== LATE_CHANGE_PRESSES || added.ignoredBeforeArmed !== LATE_CHANGE_RECORDS_BEFORE_BUTTON) return no("press-count-mismatch")
-  // 照会のボタンの押下の記録：pointerdown 1 件の後に、mouseup・click の capture・click の bubble が各 1 件以下で、この順序
+  // 照会のボタンの押下の記録：pointerdown 1 件の後に、mouseup 1 件と、click の capture・click の bubble が各 1 件以下で、この順序
   const entries = added.entries
   const pressAt = entries.findIndex((e) => e.type === "pointerdown")
   if (pressAt < 0) return no("no-pointerdown")
@@ -290,19 +292,29 @@ export function classifyLateChangeFailure(safe: LateChangeInput) {
   if (captures.length > 1 || bubbles.length > 1) return no("multiple-clicks")
   if (bubbles.length === 1 && captures.length === 0) return no("click-capture-missing")
   if (captures.length === 1 && bubbles.length === 0) return no("bubble-missing")
-  if (captures.length === 1 && ups.length === 0) return no("mouseup-missing")
+  // mouseup がない記録は、click の有無にかかわらず、押下の記録が途中で欠けたか、離す操作が届かなかったかを区別できない
+  if (ups.length === 0) return no("mouseup-missing")
   if (captures.length === 1 && !(ups[0] < captures[0] && captures[0] < bubbles[0])) return no("event-order-mismatch")
   const press = entries[pressAt]
+  const release = entries[ups[0]]
   const capture = captures.length === 1 ? entries[captures[0]] : undefined
   const bubble = bubbles.length === 1 ? entries[bubbles[0]] : undefined
-  if (press.inButton === null || press.statusQueries === null || final.statusQueries === null || final.statusId === null || base.statusQueryCount === null) return no("values-missing")
+  if (press.inButton === null || press.statusQueries === null || release.inButton === null || release.statusQueries === null || final.statusQueries === null || final.statusId === null || base.statusQueryCount === null) return no("values-missing")
   if (capture && (capture.inButton === null || capture.statusQueries === null || capture.statusId === null)) return no("values-missing")
   if (bubble && (bubble.inButton === null || bubble.statusQueries === null || bubble.statusId === null)) return no("values-missing")
-  if (press.statusQueries !== 0 || (capture && capture.statusQueries !== 0)) return no("precondition-query-before-click")
+  // 照会の件数は、同じ control の要求の累計である。押下 → mouseup → click の capture → bubble → 最後 → base の順に記録・読み取る
+  // （最後と base は同じ 1 回の読み取り）。減った場合は、記録の連続性が分からない
+  const counts = [press.statusQueries, release.statusQueries, capture?.statusQueries, bubble?.statusQueries, final.statusQueries, base.statusQueryCount].filter((n): n is number => typeof n === "number")
+  if (counts.some((n, i) => i > 0 && n < counts[i - 1])) return no("query-count-decreased")
+  if (press.statusQueries !== 0 || release.statusQueries !== 0 || (capture && capture.statusQueries !== 0)) return no("precondition-query-before-click")
   const queried = final.statusQueries > 0 || base.statusQueryCount > 0
-  // 同じ click の capture と bubble は、同じ対象である。pointerdown が外なら、click は内にならない
+  // 同じ click の capture と bubble は、同じ対象である。click の対象は押した要素と離した要素に共通の祖先なので、
+  // pointerdown か mouseup がボタンの外なら click はボタンの内にならず、両方が内なら click は外にならない。
+  // 合わない記録は、文書の変更などで対象の対応が分からない（保存する値では判断できない）ため分類しない
   if (capture && bubble && capture.inButton !== bubble.inButton) return no("contradiction-click-target")
   if (press.inButton === false && capture?.inButton === true) return no("contradiction-press-outside-click-inside")
+  if (release.inButton === false && capture?.inButton === true) return no("contradiction-release-outside-click-inside")
+  if (press.inButton === true && release.inButton === true && capture?.inButton === false) return no("contradiction-press-release-inside-click-outside")
   // 照会のボタンに click の記録がない、またはボタンの外（照会がある場合は矛盾）
   if (!capture || capture.inButton === false) {
     if (queried) return no("contradiction-query-without-click")
@@ -319,6 +331,8 @@ export function classifyLateChangeFailure(safe: LateChangeInput) {
   if (bubble!.statusQueries !== 1 || final.statusQueries !== 1 || base.statusQueryCount !== 1) return no("query-count-mismatch")
   const queries = base.requests.filter((r) => r.kind === "operations.status")
   if (queries.length !== 1 || queries[0].sameOperation !== true) return no("query-operation-mismatch")
+  // 照会の要求の通し番号は、変更の要求より大きい（click の前の照会 0 件と合う）。そうでない記録は、時系列が分からないため分類しない
+  if (queries[0].seq === null || change.seq === null || queries[0].seq <= change.seq) return no("query-seq-not-after-change")
   if (element === "same") return no("contradiction-query-status-kept")
   return done("query-sent-status-element-differs", element === "changed-within-click" ? "changed-within-click-order-unknown" : "replaced-after-click")
 }
