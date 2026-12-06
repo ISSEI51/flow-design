@@ -48,11 +48,28 @@ test("an applied retry whose status withholds its job enters lost and focuses th
   })
   await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
   await expect(page.getByTestId("import-check-start")).toBeFocused()
+  // 下の認可の変更で、この「確認」は新しい要素に置き換わる。変更の前の要素と、認可と結果の要求の件数を残す
+  const checkBefore = await page.getByTestId("import-check-start").elementHandle()
+  const fetched = { access: await control(page).requests("access.get"), imports: await control(page).requests("imports.get") }
   await page.evaluate(() => {
     const c = window.__fdReference!.control
     const role = c.data().roles.find((r) => r.id === "rol_hq_owner")!
     c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "audit.view"))
   })
+  // 押す前に、置き換えが終わったことを確かめる：変更の前の「確認」が DOM から外れ、認可と結果を取得し直し（応答を待つ要求がない）、
+  // 新しい「確認」が表示されて有効になった。押下と離す間に「確認」が置き換わると、click が届かず照会されない
+  // （非出荷の対照。macOS の Playwright WebKit、webkit-mobile）。CI（Linux）の失敗がこの経路で起きたかは確定していない。
+  await expect.poll(() => checkBefore!.evaluate((el) => el.isConnected)).toBe(false)
+  await expect
+    .poll(() =>
+      page.evaluate((n) => {
+        const c = window.__fdReference!.control
+        return c.requests("access.get").length > n.access && c.requests("imports.get").length > n.imports && c.requests().every((r) => r.settled)
+      }, fetched)
+    )
+    .toBe(true)
+  await expect(page.getByTestId("import-check-start")).toBeVisible()
+  await expect(page.getByTestId("import-check-start")).toBeEnabled()
   await page.getByTestId("import-check-start").click()
   await expect(page.getByText("再処理は始まっていました。現在の権限では、処理の状態を表示できません。")).toBeVisible()
   await expect(page.getByTestId("import-heading")).toBeFocused()
