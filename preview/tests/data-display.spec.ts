@@ -778,6 +778,15 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
 
 // ---------------------------------------------------------------- Data Table: server
 const server = (page: Page) => page.getByTestId("server")
+// 偽の時計を進めた後、React の描画（MessageChannel で予定する。偽の時計の対象ではない）を 2 回分待つ
+const flush = async (page: Page) => {
+  for (let i = 0; i < 2; i++)
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => resolve()
+      channel.port2.postMessage(null)
+    }))
+}
 
 test.describe("Data Table: server", { tag: "@webkit" }, () => {
   test("loading, then rows; stale responses do not overwrite", async ({ page }) => {
@@ -1021,15 +1030,6 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await check(bodyRows(s).first().getByRole("button", { name: /の操作$/ }))
     // 閲覧は残す：会社名のボタンで詳細を開ける
     await expect(bodyRows(s).first().locator("[data-slot=data-table-row-trigger]")).toBeEnabled()
-  }
-  // 偽の時計を進めた後、React の描画（MessageChannel で予定する。偽の時計の対象ではない）を 2 回分待つ
-  const flush = async (page: Page) => {
-    for (let i = 0; i < 2; i++)
-      await page.evaluate(() => new Promise<void>((resolve) => {
-        const channel = new MessageChannel()
-        channel.port1.onmessage = () => resolve()
-        channel.port2.postMessage(null)
-      }))
   }
 
   test("page, sort, filter and search changes; reversed responses; selection kept by id", async ({ page }) => {
