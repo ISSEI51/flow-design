@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
+import { withOpenDiagnostic } from "./analytics-open-diagnostic"
 import { collectPageErrors } from "./page-errors"
 
 // Analysis Overview（#/pages-analysis-overview）のブラウザでの検品。
@@ -19,10 +20,12 @@ declare global {
 const range = { from: "2026-07-01", to: "2026-09-30" }
 const all = { regions: [], plans: [], terms: [], ownerIds: [] }
 
-async function open(page: Page, query = "") {
+// recordReadyFailure を明示した呼び出しだけ、Linux の webkit で ready の待機が失敗した後に状態を記録し、元の例外を投げ直す（成功と対象外では何もしない）
+async function open(page: Page, query = "", { recordReadyFailure = false } = {}) {
   await page.goto(`/#/pages-analysis-overview${query}`)
   await page.waitForFunction(() => window.__fdReference !== undefined)
-  await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+  const ready = expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+  await (recordReadyFailure && process.platform === "linux" && test.info().project.name === "webkit" ? withOpenDiagnostic(page, () => ready) : ready)
 }
 
 const metricValue = (page: Page, id: string) => page.getByTestId(`overview-metric-${id}`).locator("[data-slot=metric-value]")
@@ -158,7 +161,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
   })
 
   test("A → B → A: delayed responses from earlier visits never replace the latest values", async ({ page }) => {
-    await open(page)
+    await open(page, "", { recordReadyFailure: true })
     const mrr = metricValue(page, "mrr")
     const before = await mrr.textContent()
     // 九州支店の期待値（保留を始める前に求める）
