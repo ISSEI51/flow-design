@@ -511,7 +511,10 @@ test.describe("screenshots", () => {
     await page.getByTestId("billing-send").click()
     await page.waitForTimeout(900)
     await page.screenshot({ path: `${dir}/billing-sending.png`, fullPage: true })
-    await page.locator("[data-slot=toast][data-variant=destructive]").waitFor({ timeout: 6000 })
+    // Toast のページで出した失敗の通知（自動では消えない）は、同じ文書の中の移動の後も残り、同じ種類の locator に一致する。
+    // 請求書の例の失敗の通知を題名で選んで待ち、送信の完了（進み具合の表示が消える。billing-page.tsx の setJob(null)）も待つ。
+    await page.locator("[data-slot=toast][data-variant=destructive]", { hasText: "2 件の請求書を送信できませんでした" }).waitFor({ timeout: 6000 })
+    await page.getByTestId("billing-progress").waitFor({ state: "hidden", timeout: 6000 })
     await page.waitForTimeout(300)
     await page.screenshot({ path: `${dir}/billing-done.png` })
   })
