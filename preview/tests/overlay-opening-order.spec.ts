@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs"
 import { openedOverlay } from "./helpers"
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
+import { noteWidthFailure, saveWidthFailure } from "./overlay-width-failure"
 
 // 外側の Overlay（Dialog、Alert Dialog、Popover）が開く動きの途中で、中の Select、Combobox、Multi Select を開く順序の検品。
 // 利用者が、外側が開き終わる前（拡大の動きの --duration-normal、現行 180ms の間）に中のメニューを開いた場合と同じ順序である。
@@ -100,6 +101,10 @@ async function expectMenuFitsTrigger(page: Page, trigger: Locator, menuSelector:
     expect(widthDelta).toBeLessThanOrEqual(1)
   } catch (widthError) {
     const info = test.info()
+    if (info.title === "Combobox inside a Dialog" && info.project.name === "desktop") {
+      try { noteWidthFailure(info, page, { triggerBox: t, menuBox: m, minWidth: min, widthDelta }) }
+      catch { /* Keep the original width Error. */ }
+    }
     if (info.title === "Combobox inside a Dialog" && info.project.name === "webkit") {
       const original = { triggerBox: t, menuBox: m, minWidth: min, widthDelta }
       try {
@@ -124,6 +129,10 @@ async function expectSelectAnchorUsesLayoutWidth(trigger: Locator, menu: Locator
 }
 
 test.describe("opening a menu while the outer overlay is still opening", { tag: "@webkit" }, () => {
+  test.afterEach(async ({}, info) => {
+    try { await saveWidthFailure(info) } catch { /* Keep the original test result. */ }
+  })
+
   test("Combobox inside a Dialog", async ({ page }) => {
     await page.goto("/#/combobox")
     await page.getByRole("heading", { level: 1 }).waitFor()
