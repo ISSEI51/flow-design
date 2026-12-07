@@ -696,6 +696,8 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 - 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、検品と判定の 2 つの job を skip する。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
 - runner の image の版、kernel、CPU の数、時刻は記録し、レビューで確認する（不合格の条件にしない）。ホストの負荷が一定だったことは示さない。
 
+公開日だけを変更した最終SHAの初回 `main` Quality 実行では、基点と最終SHAの直接の親子関係（または基点を第1親とする同一treeの通常merge）と manifest の `release.date` 一値の差を確認した場合に限り、`preview-full-run1` を skip できる。同じ実行の `preview-full` は、基点の最新attemptの正式Linux 7段階の原票と受理済み判定をGitHubのartifact ID・digest・実ZIPで照合し、基点と最終SHAを同一環境のclean checkoutから生成して固定版と日付差だけを確認する。成功は `date-only-inherited` として最終run/attempt/SHA/treeおよび基点run/attempt/SHA/treeを記録し、最終SHAで7段階を実行した `raw-pass` と区別する。基点の証拠が欠落・失効した場合や別の差があった場合は不合格とし、原因を調べてから通常の正式全件経路へ進む。最終SHAの `static`、`site-browser`、`registry-install` は引き続き必須である。macOSの基点2連続原票は公開前に調整担当が独立照合し、そのSHA/treeとinventory digestを記録する。CIはcommit trailerをMac合格の機械証明として扱わず、公開ゲートは従来の同SHA Quality、Release、tag、`approved_sha` を要求する。
+
 #### Linux の全件検品に失敗した場合の評価経路
 
 Linux の 7 段階は省略せず 1 回実行する。`preview-full-run1` の終了コード、生の `verdict.json`、ログ、テストの選択・期限・retry・skip は変更しない。生の失敗がある場合、`preview-full` は失敗したテストの一覧と件数をログから照合し、保護された GitHub Environment `linux-full-failure-review` の承認履歴を確認する。この Environment は required reviewers と prevent self-review を設定し、管理者bypassを禁止する必要があり、未設定または承認がなければ判定は失敗する。承認者はEnvironmentに明示登録されたUser本人で、リポジトリのread以上の権限が必要である。Teamだけの登録と権限APIの欠落はこの候補では拒否する。承認者は失敗の原因、製品への影響、根拠を各テストIDに対して記録する。テスト固有の分類には正常な製品動作の独立証拠、軽微な製品問題には同じリポジトリの既知Issueを要求する。重大な製品・安全・アクセシビリティ問題、原因や影響が不明な失敗は許容分類に含めない。

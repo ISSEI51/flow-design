@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
+import { compareSource } from "./verify-release-date-only.mjs"
+import { readMacInventoryAudit } from "./release-date-integration-fixture.mjs"
 
 export function classify(files) {
   const matches = (pattern) => files.some((file) => pattern.test(file))
@@ -24,12 +26,27 @@ export function classify(files) {
   return { full, preview, site, registry }
 }
 
+export function dateOnlyPlan({ repo, base, head, event, attempt }) {
+  if (event !== "push" || attempt !== 1) return false
+  try {
+    const source = compareSource(repo, base, head)
+    readMacInventoryAudit({ repo, source, baseSha: base })
+    return true
+  } catch { return false }
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const base = process.argv[2]
   const head = process.argv[3] ?? "HEAD"
   if (!base || !/^[a-f0-9]{7,40}$/.test(base)) throw new Error("usage: node scripts/quality/plan.mjs <base-sha> [head]")
   const files = execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", `${base}...${head}`], { encoding: "utf8" }).split("\0").filter(Boolean)
-  const plan = { base, head, files, ...classify(files) }
+  const scope = classify(files)
+  const dateOnly = scope.full && dateOnlyPlan({ repo: process.cwd(), base, head,
+    event: process.env.GITHUB_EVENT_NAME, attempt: Number(process.env.GITHUB_RUN_ATTEMPT) })
+  const plan = { base, head, files, ...scope, dateOnly }
   console.log(JSON.stringify(plan))
-  if (process.env.GITHUB_OUTPUT) for (const key of ["full", "preview", "site", "registry"]) appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${plan[key]}\n`)
+  if (process.env.GITHUB_OUTPUT) {
+    for (const key of ["full", "preview", "site", "registry"]) appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${plan[key]}\n`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `date_only=${dateOnly}\nbase_sha=${base}\n`)
+  }
 }

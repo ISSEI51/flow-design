@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { readRunVerdict, verifyPublication } from "./publication-gate.mjs"
+import { readRunVerdict, validDateOnlyDecision, verifyPublication } from "./publication-gate.mjs"
 
 const sha = "a".repeat(40)
 const tree = "b".repeat(40)
@@ -86,4 +86,31 @@ test("publication reads only the same-run, same-attempt verdict artifact", async
     globalThis.fetch = async () => new Response(Buffer.alloc(zip.length, 0), { status: 200 })
     await assert.rejects(readRunVerdict(input))
   } finally { globalThis.fetch = previousFetch; rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("date-only publication requires the distinct same-attempt final proof and skipped raw job", async () => {
+  const date = "2026-12-07"
+  const base = "c".repeat(40)
+  const baseTree = "d".repeat(40)
+  const artifact = (id, digit) => ({ id, digest: `sha256:${digit.repeat(64)}` })
+  const verdict = { ...rawVerdict, decision: "date-only-inherited", rawVerdict: null, reasons: [],
+    base: { sha: base, tree: baseTree, runId: 8, attempt: 1, decision: "raw-pass",
+      rawArtifact: artifact(80, "1"), verdictArtifact: artifact(81, "2") },
+    projection: { dateOnlyProjectionVerified: true, baseSha: base, baseTree, finalSha: sha, finalTree: tree,
+      date: { before: "2026-12-06", after: date }, artifacts: { immutableJson: 113, immutableTarballs: 1,
+        changed: ["r/changelog.json", "ja/changelog/index.html", "en/changelog/index.html"] },
+      http: { base: { version: "v0.1.0" }, final: { version: "v0.1.0" } } } }
+  const dateJobs = { ...rawJobs, jobs: rawJobs.jobs.map((job) => job.name === "preview-full-run1" ? { ...job, conclusion: "skipped" } : job) }
+  const dateManifest = { ...manifest, versions: { "v0.1.0": { ...manifest.versions["v0.1.0"], release: { date } } } }
+  const input = { verdict, manifest: dateManifest }
+  assert.equal((await verify(input, { [jobsPath]: dateJobs })).qualityDecision, "date-only-inherited")
+  assert.equal(validDateOnlyDecision(verdict, { approved: sha, tree, date }), true)
+  for (const wrong of [
+    { ...verdict, projection: { ...verdict.projection, finalTree: "e".repeat(40) } },
+    { ...verdict, projection: { ...verdict.projection, artifacts: { ...verdict.projection.artifacts, immutableJson: 112 } } },
+    { ...verdict, projection: { ...verdict.projection, date: { ...verdict.projection.date, after: "2026-12-08" } } },
+    { ...verdict, base: { ...verdict.base, verdictArtifact: artifact(81, "z") } },
+    { ...verdict, decision: "raw-pass" },
+  ]) await assert.rejects(verify({ ...input, verdict: wrong }, { [jobsPath]: dateJobs }))
+  await assert.rejects(verify(input))
 })

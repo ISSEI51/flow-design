@@ -73,6 +73,8 @@ test("authenticated baseline raw pass binds main run, jobs, tree and both GitHub
     assert.equal(result.decision, "raw-pass")
     assert.deepEqual([result.runId, result.attempt, result.sha, result.tree], [107, 2, sha, tree])
     assert.equal(result.rawArtifact.digest, f.artifacts[0].digest)
+    assert.equal((await verifyBaselineGithub({ ...f.input, linuxVerdict: undefined, linuxArtifact: undefined })).decision, "raw-pass")
+    await assert.rejects(verifyBaselineGithub({ ...f.input, linuxArtifact: undefined }), /local Linux evidence differs/)
   } finally { await rm(f.dir, { recursive: true, force: true }) }
 })
 
@@ -267,7 +269,7 @@ test("the integration fixture accepts a direct date-only child but never authori
       assert.throws(() => readMacInventoryAudit({ repo, source, baseSha, runId: 107, attempt: 3 }), /another base or run/)
     })
     f = await fixture("raw-pass", baseSha, baseTree)
-    await t.test("even an authenticated Linux baseline and SHA-bound Mac audit do not enable the exception", async () => {
+    await t.test("an authenticated baseline cannot bypass a missing clean paired build", async () => {
       const originalFetch = globalThis.fetch
       globalThis.fetch = async (url, options) => {
         assert.equal(options.headers.Authorization, "Bearer fixture-token")
@@ -279,15 +281,13 @@ test("the integration fixture accepts a direct date-only child but never authori
           headers: { "content-type": "application/json" } })
       }
       try {
+        await mkdir(join(dir, "unused"))
         const merge = git("commit-tree", git("rev-parse", `${finalSha}^{tree}`), "-p", baseSha, "-p", finalSha, "-m", "normal merge")
         for (const candidate of [finalSha, merge]) {
-          const result = await verifyDateOnlyCiCandidate({ repo, baseSha, finalSha: candidate, stage: join(dir, "unused"),
+          await assert.rejects(verifyDateOnlyCiCandidate({ repo, baseSha, finalSha: candidate, stage: join(dir, "unused"),
             token: "fixture-token", runId: f.runId, attempt: f.attempt,
             linuxVerdict: f.input.linuxVerdict, linuxArtifact: f.input.linuxArtifact,
-            authenticateMac: async () => ({ decision: "reviewed-pass" }) })
-          assert.equal(result.baseline.decision, "raw-pass")
-          assert.equal(result.audit.inventorySha256, "f".repeat(64))
-          assert.deepEqual([result.scopedEvidenceReady, result.publicationDecisionEligible, result.projection], [false, false, null])
+            authenticateMac: async () => ({ decision: "reviewed-pass" }) }), /paired build target must be a new temporary path/)
         }
       } finally { globalThis.fetch = originalFetch }
     })

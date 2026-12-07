@@ -4,7 +4,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import { classify } from "./plan.mjs"
+import { classify, dateOnlyPlan } from "./plan.mjs"
+
+test("date-only plan is unavailable outside the first main push attempt", () => {
+  for (const [event, attempt] of [["pull_request", 1], ["push", 2], ["push", 0]]) {
+    assert.equal(dateOnlyPlan({ repo: process.cwd(), base: "a".repeat(40), head: "b".repeat(40), event, attempt }), false)
+  }
+})
 
 const tracked = new Set(execFileSync("git", ["ls-files"], { encoding: "utf8" }).trim().split("\n"))
 function actual(path) {

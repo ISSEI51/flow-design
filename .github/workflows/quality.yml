@@ -20,6 +20,8 @@ jobs:
       preview: ${{ steps.scope.outputs.preview }}
       site: ${{ steps.scope.outputs.site }}
       registry: ${{ steps.scope.outputs.registry }}
+      date_only: ${{ steps.scope.outputs.date_only }}
+      base_sha: ${{ steps.scope.outputs.base_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,7 +57,7 @@ jobs:
       - run: npm run site:typecheck
       - run: npm run registry:verify
       - run: node --test scripts/registry/tests/artifact-integrity.test.mjs
-      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/verify/full-scripts.test.mjs
+      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/verdict-entry.test.mjs
       - run: npm run quality:site
       - run: npm run quality:artifact
 
@@ -146,7 +148,7 @@ jobs:
   # 段階、コマンド、集計、行ごとの判定は、ローカルの full-pair.sh と同じコード（scripts/verify/full-common.sh、verdict.mjs）
   preview-full-run1:
     needs: [plan, static]
-    if: needs.plan.outputs.full == 'true' || github.event_name == 'push'
+    if: ${{ (needs.plan.outputs.full == 'true' || github.event_name == 'push') && needs.plan.outputs.date_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -215,6 +217,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -223,12 +226,20 @@ jobs:
       - run: npm ci --ignore-scripts
       # judge が GitHub 発行の artifact ID/digest を照合し、ZIP の実バイトを検証してから展開する。
       - name: Judge the run
-        if: always()
+        if: ${{ always() && needs.plan.outputs.date_only != 'true' }}
         shell: bash
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/quality/preview-full-ci.mjs judge "$RUNNER_TEMP/preview-full-judge"
+      - name: Judge the date-only inheritance
+        if: ${{ always() && needs.plan.outputs.date_only == 'true' }}
+        shell: bash
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+        run: node scripts/quality/date-only-ci.mjs "$RUNNER_TEMP/preview-full-judge"
       - name: Preserve the verdict
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

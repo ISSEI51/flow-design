@@ -11,9 +11,33 @@ const version = "v0.1.0"
 const requiredJobs = ["plan", "static", "registry-install", "site-browser", "preview-full"]
 const allJobs = [...requiredJobs, "preview-full-run1", "preview-full-review", "preview-scoped"]
 const shaPattern = /^[0-9a-f]{40}$/
+const digestPattern = /^sha256:[0-9a-f]{64}$/
 
 function requireCondition(value, reason) {
   if (!value) throw new Error(reason)
+}
+
+export function validDateOnlyDecision(verdict, { approved, tree, date }) {
+  const base = verdict?.base
+  const projection = verdict?.projection
+  return verdict?.decision === "date-only-inherited" && verdict.verdict === "pass" &&
+    Array.isArray(verdict.reasons) && verdict.reasons.length === 0 && verdict.rawVerdict === null &&
+    shaPattern.test(base?.sha ?? "") && shaPattern.test(base?.tree ?? "") && base.sha !== approved &&
+    Number.isSafeInteger(base?.runId) && base.runId > 0 &&
+    Number.isSafeInteger(base?.attempt) && base.attempt > 0 &&
+    ["raw-pass", "evaluated-failures"].includes(base?.decision) &&
+    Number.isSafeInteger(base?.rawArtifact?.id) && base.rawArtifact.id > 0 &&
+    digestPattern.test(base?.rawArtifact?.digest ?? "") &&
+    Number.isSafeInteger(base?.verdictArtifact?.id) && base.verdictArtifact.id > 0 &&
+    digestPattern.test(base?.verdictArtifact?.digest ?? "") &&
+    projection?.dateOnlyProjectionVerified === true &&
+    projection.baseSha === base.sha && projection.baseTree === base.tree &&
+    projection.finalSha === approved && projection.finalTree === tree &&
+    projection.date?.after === date && projection.date?.before !== date &&
+    projection.artifacts?.immutableJson === 113 && projection.artifacts?.immutableTarballs === 1 &&
+    Array.isArray(projection.artifacts?.changed) &&
+    JSON.stringify([...projection.artifacts.changed].sort()) === JSON.stringify(["r/changelog.json", "ja/changelog/index.html", "en/changelog/index.html"].sort()) &&
+    projection.http?.base?.version === version && projection.http?.final?.version === version
 }
 
 export async function verifyPublication({ env, head, manifest, get, readVerdict }) {
@@ -57,7 +81,7 @@ export async function verifyPublication({ env, head, manifest, get, readVerdict 
     const reviewJob = jobs.jobs.find((job) => job.name === "preview-full-review")
     const scopedJob = jobs.jobs.find((job) => job.name === "preview-scoped")
     if (!rawJob || !reviewJob || scopedJob?.conclusion !== "skipped" ||
-        !["success", "failure"].includes(rawJob.conclusion) || !["success", "skipped"].includes(reviewJob.conclusion)) continue
+        !["success", "failure", "skipped"].includes(rawJob.conclusion) || !["success", "skipped"].includes(reviewJob.conclusion)) continue
     const verdict = await readVerdict(run)
     if (verdict?.verdict !== "pass" || verdict.sha !== approved || verdict.tree !== approvedCommit.tree.sha ||
         verdict.runId !== String(run.id) || verdict.runAttempt !== String(run.run_attempt)) continue
@@ -66,9 +90,11 @@ export async function verifyPublication({ env, head, manifest, get, readVerdict 
     const evaluated = run.conclusion === "failure" && rawJob.conclusion === "failure" && reviewJob?.conclusion === "success" &&
       verdict.decision === "evaluated-failures" && verdict.rawVerdict === "fail" && Array.isArray(verdict.failedTests) &&
       verdict.failedTests.length > 0 && typeof verdict.reviewer === "string" && Boolean(verdict.reviewer)
-    if (raw || evaluated) { qualityRun = run; qualityDecision = verdict.decision; break }
+    const dateOnly = run.conclusion === "success" && rawJob.conclusion === "skipped" && reviewJob.conclusion === "skipped" &&
+      validDateOnlyDecision(verdict, { approved, tree: approvedCommit.tree.sha, date: manifest.versions[version].release?.date })
+    if (raw || evaluated || dateOnly) { qualityRun = run; qualityDecision = verdict.decision; break }
   }
-  requireCondition(qualityRun, "No complete main Quality run has a valid raw or reviewed full-verification decision")
+  requireCondition(qualityRun, "No complete main Quality run has a valid raw, reviewed, or date-only inherited decision")
   return { approved, version, qualityRunId: qualityRun.id, qualityDecision, cli: manifest.cli }
 }
 

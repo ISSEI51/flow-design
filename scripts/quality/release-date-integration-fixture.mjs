@@ -1,4 +1,4 @@
-/** Date-only evidence bridge. It is not connected to publication-gate or a workflow. */
+/** Date-only evidence bridge for the Quality judge. Mac evidence remains a release preflight. */
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -110,8 +110,10 @@ export async function verifyBaselineGithub({ get, fetchImpl = fetch, token, base
     Array.isArray(verdict.failedTests) && verdict.failedTests.length > 0 &&
     typeof verdict.reviewer === "string" && verdict.reviewer.length > 0,
   "baseline decision differs from the GitHub job outcomes")
-  requireValue((await readFile(linuxVerdict, "utf8")) === verdictArtifact.content &&
-    sha256(await readFile(linuxArtifact)) === rawArtifact.zipSha256,
+  requireValue((linuxVerdict === undefined && linuxArtifact === undefined) ||
+    (linuxVerdict !== undefined && linuxArtifact !== undefined &&
+      (await readFile(linuxVerdict, "utf8")) === verdictArtifact.content &&
+      sha256(await readFile(linuxArtifact)) === rawArtifact.zipSha256),
   "local Linux evidence differs from authenticated GitHub artifact bytes")
   const current = await get(`/actions/runs/${runId}`)
   requireValue(current?.id === runId && current?.run_attempt === attempt && current?.head_sha === baseSha &&
@@ -131,8 +133,7 @@ export async function verifyBaselineGithubCi({ token, baseSha, baseTree, runId, 
 
 /** A SHA-bound inventory pointer for later audit, never proof that Mac verification ran. */
 export function readMacInventoryAudit({ repo, source, baseSha, runId, attempt }) {
-  requireValue(source?.dateCommitSha && source?.baseTree && positive(runId) && positive(attempt),
-    "date commit or Linux run identity is missing")
+  requireValue(source?.dateCommitSha && source?.baseTree, "date commit is missing")
   const raw = git(repo, "cat-file", "commit", source.dateCommitSha)
   const message = raw.slice(raw.indexOf("\n\n") + 2)
   const field = (key) => {
@@ -140,13 +141,19 @@ export function readMacInventoryAudit({ repo, source, baseSha, runId, attempt })
     requireValue(values.length === 1, `expected exactly one ${key} audit trailer`)
     return values[0].slice(key.length + 2)
   }
-  requireValue(field("Mac-Pair-Review") === "flow-design-mac-pair-review/v1" &&
-    field("Mac-Base") === `${baseSha} ${source.baseTree}` &&
-    field("Linux-Base-Run") === `${runId}/${attempt}`,
+  const runMatch = /^([1-9]\d*)\/([1-9]\d*)$/.exec(field("Linux-Base-Run"))
+  requireValue(runMatch && positive(Number(runMatch[1])) && positive(Number(runMatch[2])), "Linux run audit trailer is invalid")
+  const auditedRunId = Number(runMatch[1])
+  const auditedAttempt = Number(runMatch[2])
+  requireValue((runId === undefined || runId === auditedRunId) &&
+    (attempt === undefined || attempt === auditedAttempt) &&
+    field("Mac-Pair-Review") === "flow-design-mac-pair-review/v1" &&
+    field("Mac-Base") === `${baseSha} ${source.baseTree}`,
   "date commit audit trailer identifies another base or run")
   const inventory = /^sha256=([a-f0-9]{64}) files=([1-9]\d*) runs=2 stages=14 shared-lock=verified$/.exec(field("Mac-Inventory"))
   requireValue(inventory && positive(Number(inventory[2])), "Mac inventory audit trailer is invalid")
-  return { dateCommitSha: source.dateCommitSha, inventorySha256: inventory[1], files: Number(inventory[2]),
+  return { dateCommitSha: source.dateCommitSha, runId: auditedRunId, attempt: auditedAttempt,
+    inventorySha256: inventory[1], files: Number(inventory[2]),
     authentication: "unverified-commit-message", publicationDecisionEligible: false }
 }
 
@@ -259,19 +266,19 @@ export async function compareFreshDatePair({ repo, baseSha, finalSha, stage }) {
 }
 
 /**
- * Fixed CI entry; test collaborators are deliberately absent from its input.
- * No currently available GitHub record authenticates the private Mac raw logs.
- * The audit trailer only freezes a claimed digest, so the scoped exception
- * remains disabled and the ordinary full-run and publication gates remain.
+ * Quality's date-only judge: authenticate the prior Linux attempt with GitHub,
+ * then build both trees in clean checkouts. The Mac trailer is only an audit
+ * pointer; a release coordinator checks the private Mac originals separately.
  */
 export async function verifyDateOnlyCiCandidate({ repo, baseSha, finalSha, stage, token,
   runId, attempt, linuxVerdict, linuxArtifact }) {
   const source = compareSource(repo, baseSha, finalSha)
   const audit = readMacInventoryAudit({ repo, source, baseSha, runId, attempt })
   const baseline = await verifyBaselineGithubCi({ token, baseSha, baseTree: source.baseTree,
-    runId, attempt, linuxVerdict, linuxArtifact })
-  return { baseline, audit, projection: null, scopedEvidenceReady: false, publicationDecisionEligible: false,
-    remaining: ["independently authenticated Mac raw evidence is unavailable; use the ordinary full verification path",
+    runId: audit.runId, attempt: audit.attempt, linuxVerdict, linuxArtifact })
+  const projection = await compareFreshDatePair({ repo, baseSha, finalSha, stage })
+  return { baseline, audit, projection, scopedEvidenceReady: true, publicationDecisionEligible: false,
+    remaining: ["release coordinator must inspect the private baseline Mac full-pair originals and record SHA/tree/inventory digest",
       "final SHA static, Quality required jobs, live Pages, Registry installation and rights decision"] }
 }
 
