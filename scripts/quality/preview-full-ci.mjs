@@ -548,4 +548,4 @@ async function main(argv, env) {
 }
 
 // 直接実行の判定は実体のパスで比べる（symlink を含むパスから呼ばれても、判定を書かずに終了コード 0 で終わらない）
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exit(await main(process.argv.slice(2), process.env))
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exit(await main(process.argv.slice(2), process.env))

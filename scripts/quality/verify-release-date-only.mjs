@@ -193,7 +193,7 @@ export async function checkIsolatedHttp(publicRoot, manifest) {
 }
 
 function lines(value) { return value.trim().split("\n").map(JSON.parse) }
-export async function verifyPriorEvidence(evidence, baseSha, baseTree) {
+export async function verifyPriorEvidence(evidence, baseSha, baseTree, { expectedSharedLock } = {}) {
   assert.equal(evidence?.baseSha, baseSha, "evidence base SHA differs")
   assert.equal(evidence?.baseTree, baseTree, "evidence base tree differs")
   assert.ok(evidence.mac?.dir && evidence.linux?.verdict, "Mac and Linux evidence paths are required")
@@ -227,6 +227,7 @@ export async function verifyPriorEvidence(evidence, baseSha, baseTree) {
   for (let i = 1; i < marks.length; i++) assert.ok(marks[i - 1].time <= marks[i].time, "Mac control events are out of time order")
   const lock = SHARED_LOCK.exec(marks[0].event)
   assert.ok(lock, "Mac shared-lock acquisition missing")
+  if (expectedSharedLock !== undefined) assert.equal(lock[1], expectedSharedLock, "Mac shared-lock path differs from trusted common Git lock")
   const bounds = []
   for (const [at, run] of [[1, 1], [3, 2]]) {
     assert.match(marks[at].event, new RegExp(`^run ${run} start head=${baseSha} dirty=0 load=.* power='AC Power'$`), "Mac run start evidence missing")
@@ -279,7 +280,7 @@ export async function verifyDateOnly(options) {
   const input = await readJson(options.evidence)
   assert.ok(input.baseSiteSnapshot, "baseline site snapshot path is required")
   const snapshot = await verifyBaselineSnapshot(await readJson(input.baseSiteSnapshot), options.baseSite, source)
-  const evidence = await verifyPriorEvidence(input, options.baseSha, source.baseTree)
+  const evidence = await verifyPriorEvidence(input, options.baseSha, source.baseTree, { expectedSharedLock: options.expectedSharedLock })
   return {
     dateOnlyProjectionVerified: true,
     publicationDecisionEligible: false,
@@ -301,7 +302,7 @@ export async function verifyDateOnly(options) {
 }
 
 // Compare real paths (macOS /tmp is a symlink to /private/tmp), so a direct run never ends with exit 0 and no output.
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const keys = ["repo", "baseSha", "finalSha", "baseSite", "finalSite", "baseNotes", "finalNotes", "evidence"]
   const options = Object.fromEntries(process.argv.slice(2).map((arg) => { const at = arg.indexOf("="); return [arg.slice(2, at), arg.slice(at + 1)] }))
   try {

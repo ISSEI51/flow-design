@@ -1,6 +1,6 @@
 /** The raw full-run artifact is immutable. This module inventories its individual failed tests. */
 import { createHash } from "node:crypto"
-import { readFileSync, realpathSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -105,7 +105,7 @@ export function reviewProblems({ env, checkout, failures, environment, approvals
   return problems
 }
 
-if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const artifact = process.argv[2]
   if (!artifact) throw new Error("usage: node scripts/quality/preview-failure-review.mjs <downloaded-run1-artifact>")
   const summary = readFileSync(join(artifact, "out/summary.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line))

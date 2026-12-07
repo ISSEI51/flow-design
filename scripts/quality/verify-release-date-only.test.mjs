@@ -47,6 +47,15 @@ test("CLI reached through a filesystem symlink rejects missing arguments", async
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+test("import with a nonexistent argv path does not execute the CLI or throw", async () => {
+  const absent = join(tmpdir(), `flow-date-absent-${process.pid}.mjs`)
+  const module = new URL("./verify-release-date-only.mjs", import.meta.url).href
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(module)})`, absent], { encoding: "utf8" })
+  assert.equal(result.status, 0)
+  assert.equal(result.stdout, "")
+  assert.equal(result.stderr, "")
+})
+
 test("Git requires the checked base as direct parent and manifest as sole changed file", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "flow-date-git-"))
   try {
@@ -179,6 +188,14 @@ test("complete two-run Mac and one-run Linux evidence bind to the same base SHA"
     await writeFile(artifact, "archive")
     const input = { baseSha, baseTree, mac: { dir }, linux: { verdict: verdictFile, artifact, artifactSha256: sha256(Buffer.from("archive")) } }
     assert.equal((await verifyPriorEvidence(input, baseSha, baseTree)).linux.runId, "123")
+    assert.equal((await verifyPriorEvidence(input, baseSha, baseTree, { expectedSharedLock: lock })).linux.runId, "123")
+    const otherLock = "/other/common/.git/flow-design-verify.lock"
+    await writeFile(join(dir, "events.log"), eventLines.map((line) => line.replaceAll(lock, otherLock)).join("\n") + "\n")
+    await t.test("another lock path is rejected when the reviewed common Git path is known", async () =>
+      assert.rejects(verifyPriorEvidence(input, baseSha, baseTree, { expectedSharedLock: lock }), /path differs from trusted common Git lock/))
+    await t.test("the same full alternate lock path is accepted when independently bound", async () =>
+      assert.equal((await verifyPriorEvidence(input, baseSha, baseTree, { expectedSharedLock: otherLock })).linux.runId, "123"))
+    await writeFile(join(dir, "events.log"), eventLines.join("\n") + "\n")
     for (const [name, lines, pattern] of [
       ["reordered run markers are rejected", [...eventLines].reverse(), /out of time order|acquisition missing/],
       ["different release PID is rejected", eventLines.map((line) => line.replace(`${lock} pid=1 exit=0`, `${lock} pid=2 exit=0`)), /release with exit 0 missing/],

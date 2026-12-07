@@ -42,7 +42,7 @@ export function readJsonl(file) {
 }
 
 // 直接実行の判定は実体のパスで比べる（/tmp が /private/tmp への symlink である macOS で、pwd の論理パスから呼ばれても判定する）
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const out = process.argv[2]
   const expected = Number(process.argv[3])
   const lines = readJsonl(out + "/summary.jsonl")
