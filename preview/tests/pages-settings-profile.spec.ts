@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { collectPageErrors } from "./page-errors"
 import { control, openProfile } from "./pages-settings-helpers"
 import { installReauthFailureProbe, saveReauthFailure } from "./reauth-failure-diagnostic"
-import { installProfileStatusQueryProbe, isProfileStatusQueryTarget, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery } from "./profile-status-query-diagnostic"
+import { installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
 
 // Profile Settings（#/pages-profile-settings）の検品。保存の単位（氏名：明示的な保存、表示：項目ごとの即時保存、
 // パスワード：1 回だけの操作）ごとに、成功、確定した失敗、結果の不明、競合、古い応答、複数の未保存の単位を確かめる。
@@ -216,12 +216,12 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
       await saveReauthFailure(page, info)
     }
   })
-  // テストだけの診断（製品のコードには含まれない。:455 と :478 の Linux の webkit だけ。照会のボタンの押下・click・照会の発行と保留を記録し、想定外の結果の場合だけ保存する）
+  // テストだけの診断（製品のコードには含まれない。:455 と :478 の Linux の webkit と、:534 の Linux の webkit-mobile だけ。照会のボタンの押下・click・照会の発行と保留を記録し、想定外の結果の場合だけ保存する）
   test.beforeEach(async ({ page }, info) => {
-    if (isProfileStatusQueryTarget(info)) await installProfileStatusQueryProbe(page)
+    if (isProfileStatusQueryTarget(info) || isResentNotFoundTarget(info)) await installProfileStatusQueryProbe(page, isResentNotFoundTarget(info))
   })
   test.afterEach(async ({ page }, info) => {
-    if (shouldSaveProfileStatusQuery(info)) await saveProfileStatusQueryFailure(page, info)
+    if (shouldSaveProfileStatusQuery(info) || shouldSaveResentNotFound(info)) await saveProfileStatusQueryFailure(page, info)
   })
 
   async function fill(page: Page, current: string, next: string) {

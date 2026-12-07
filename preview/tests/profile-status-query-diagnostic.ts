@@ -32,6 +32,7 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   入力値、パスワード、payload、操作 ID、利用者・組織の ID、画面の文、例外の文、selector、URL は保存しない
 // - 保存は、対象で、元の結果が想定と違った場合だけ。読み取りに失敗した場合も、その分類だけを保存する（記録の欠落を区別するため）。
 //   例外は外へ出さない。成功の経路では、Node のファイルの入出力も、ページの読み取りもしない
+// - :534 の Linux の webkit-mobile の対象と、その observation は、下の「:534」の節にある。上の 2 件の対象と分類は変えない
 
 export const PROFILE_STATUS_QUERY_TITLE = "a status query sent before the change is executed is not reported as 'not changed' even if the change finishes first"
 export const PROFILE_LATE_CHANGE_TITLE = "a late response of an earlier change does not overwrite the record of a newer change"
@@ -46,6 +47,10 @@ const LATE_CHANGE_LIST_LIMIT = 20
 export const PROFILE_STATUS_QUERY_FILE = "profile-status-query-diagnostic.json"
 export const PROFILE_STATUS_QUERY_LIMIT_MS = 1500
 export const PROFILE_STATUS_QUERY_ENTRIES = 12
+/** :534 の最後の照会に到達するため、先頭12件とは別に保持する末尾の上限。 */
+export const PROFILE_STATUS_QUERY_TAIL = 8
+/** :534 の最後の断言（宣言行 + 31、元の :565）。 */
+export const RESENT_FINAL_FAILED_OFFSET = 31
 const SPEC_FILE = "pages-settings-profile.spec.ts"
 
 type Row = Record<string, unknown>
@@ -62,6 +67,60 @@ export function shouldSaveProfileStatusQuery(info: ResultInfo, platform: string 
   return isProfileStatusQueryTarget(info, platform) && info.status !== info.expectedStatus
 }
 
+// ---------------------------------------------------------------- :534（Linux の webkit-mobile だけ）
+// 対象：:534「an old 'not found' answer …」の題名の完全一致で、Linux の webkit-mobile project だけ。
+// 記録器（下の pressProbe と :410 の初期化スクリプト）、保存の関数、上限（PROFILE_STATUS_QUERY_LIMIT_MS）、ファイル名、選別は、上の 2 件と同じものを使う。
+// :534 では、作り直しの前に Dialog の中から送った照会 Q1 の応答が 1 件保留されたまま、:547 で作り直した画面の照会のボタンを押す。
+// :455 の分類（classifyLateChangeFailure）は使わない（押下の数、照会の件数の基準、変更の要求の前提が :534 と違う）。
+// 代わりに、保存する値だけから observation（observeResentQueryPress）を作る。recorded にするのは、Q1 と保留が同じ通し番号・種類・
+// 段階・範囲で 1 対 1 に対応し、押下の記録が 1 回分（pointerdown、mouseup、click の capture、click の bubble の各 1 件）だけで、
+// この順で同じ照会のボタンに届き、2 つの記録器の値が合う場合だけである。欠落、矛盾、複数の押下、別の対象は、理由の符号を並べて pending にする。
+// recorded の場合も、照会の件数の変化と click の処理の因果（click の処理が照会を送ったか）は判断しない。件数は、模擬の通信が
+// 受け付けた照会の要求の累計を、各記録の時点で読んだ値だけである
+
+export const PROFILE_RESENT_NOT_FOUND_TITLE = "an old 'not found' answer does not mark a resent change as not found"
+/** :534 の判断の対象の断言：照会のボタンの押下の後の「変更されていませんでした」（宣言の行 + 14。:548） */
+export const RESENT_NOT_FOUND_FAILED_OFFSET = 14
+/** :548 までの押下：照会のボタンが現れる前の 3 回（Dialog を開く、変更を送る、Dialog の中の照会 Q1）と、作り直した画面の照会のボタンの 1 回 */
+const RESENT_PRESSES = 4
+/** 照会のボタンが現れる前の 3 回の押下の記録（各 4 件：pointerdown、mouseup、click の capture と bubble） */
+const RESENT_RECORDS_BEFORE_BUTTON = 12
+/** 要求と保留の一覧の上限（ページの読み取りと sanitizeReauthFailure の slice(-20)）。上限に達した場合は、一覧が欠けている可能性がある */
+const RESENT_LIST_LIMIT = 20
+
+/** :534 の判定保留の理由の符号（固定）。observation の reasons には、この中の符号だけを、この順で入れる */
+export const RESENT_PENDING_REASONS = [
+  // テストの結果、読み取り、記録器
+  "failed-elsewhere", "error-count", "test-status", "read-failed", "recorder-missing", "document-continuity-unknown", "count-values-missing",
+  // 要求と保留の一覧
+  "list-truncated", "request-values-missing", "request-order",
+  // 変更の要求の前提（再認証 1 件の後に、届かなかった変更 1 件）
+  "precondition-change", "precondition-journal",
+  // 照会 Q1 と保留の対応
+  "query-list-count", "query-operation-mismatch", "held-count", "held-mismatch", "q1-not-found", "held-request-mismatch", "q1-not-first-query", "q1-state", "q1-not-after-change",
+  // 同じ文書の押下の件数
+  "pointerdown-count", "records-before-button",
+  // 照会のボタンの押下の記録
+  "no-entry-after-button", "entries-dropped", "entry-values-missing", "first-entry-not-pointerdown", "multiple-presses", "mouseup-missing",
+  "click-not-recorded", "click-capture-missing", "click-bubble-missing", "extra-events", "event-order", "untrusted-event", "coordinates-not-finite",
+  "target-contradiction", "different-target", "button-absent", "button-element-changed", "status-element-changed", "precondition-screen",
+  // 各記録の時点の照会と保留の件数
+  "precondition-q1-at-press", "query-before-click", "query-count-decreased", "held-count-changed",
+  // 最後の読み取りと、2 つ目の記録器（:410 の初期化スクリプト）
+  "final-values-missing", "final-read-inconsistent", "second-recorder-count", "second-recorder-mismatch",
+] as const
+export type ResentPendingReason = (typeof RESENT_PENDING_REASONS)[number]
+
+/** :534 の対象：Linux、webkit-mobile project、題名の完全一致だけ。:455・:478 の対象（isProfileStatusQueryTarget）は変えない */
+export function isResentNotFoundTarget(info: TargetInfo, platform: string = process.platform) {
+  return platform === "linux" && info.project.name === "webkit-mobile" && info.title === PROFILE_RESENT_NOT_FOUND_TITLE
+}
+
+/** :534 を保存するか：対象で、元の結果が想定と違った場合だけ（shouldSaveProfileStatusQuery と同じ結果の条件） */
+export function shouldSaveResentNotFound(info: ResultInfo, platform: string = process.platform) {
+  return isResentNotFoundTarget(info, platform) && info.status !== info.expectedStatus
+}
+
 declare global {
   interface Window {
     __fdProfileStatusQueryProbe?: { read: () => Row }
@@ -70,10 +129,13 @@ declare global {
 
 // 追加の初期化スクリプト。:410 の初期化スクリプトの後に登録する（同じ文書で、その ui() の分類と要素の番号を使う）。
 // 外の変数と import を参照しない（Playwright が関数の文字列にして送る）
-function pressProbe(limit: number) {
+function pressProbe(limits: number | { entries: number; tail: number }) {
   if (window !== window.top) return
   const BUTTON = "[data-testid=password-verify-row]"
   const entries: Record<string, unknown>[] = []
+  const tail: Record<string, unknown>[] = []
+  const entryLimit = typeof limits === "number" ? limits : limits.entries
+  const tailLimit = typeof limits === "number" ? 0 : limits.tail
   let t0: number | null = null
   let seq = 0
   let dropped = 0
@@ -103,12 +165,12 @@ function pressProbe(limit: number) {
     const now = performance.now()
     if (t0 === null) t0 = now
     seq += 1
-    if (entries.length >= limit) {
+    if (entries.length >= entryLimit && tailLimit === 0) {
       dropped += 1
       return
     }
     const target = event.target instanceof Element ? event.target : null
-    entries.push({
+    const record = {
       seq,
       type,
       phase,
@@ -117,7 +179,16 @@ function pressProbe(limit: number) {
       trusted: event.isTrusted,
       finite: Number.isFinite(event.clientX) && Number.isFinite(event.clientY),
       ...state(),
-    })
+    }
+    if (tailLimit > 0) {
+      tail.push(record)
+      if (tail.length > tailLimit) tail.shift()
+    }
+    if (entries.length >= entryLimit) {
+      dropped += 1
+      return
+    }
+    entries.push(record)
   }
   document.addEventListener("pointerdown", (event) => note("pointerdown", "capture", event), true)
   document.addEventListener("mouseup", (event) => note("mouseup", "capture", event), true)
@@ -131,6 +202,7 @@ function pressProbe(limit: number) {
         ignored,
         dropped,
         entries: entries.slice(),
+        ...(tailLimit > 0 ? { tail: tail.slice() } : {}),
         final: { dt: t0 === null ? null : performance.now() - t0, ...state() },
         document: { ms: performance.now(), navigationType: navigation?.type ?? null },
       }
@@ -142,11 +214,11 @@ function pressProbe(limit: number) {
 const installedAt = new WeakMap<object, number>()
 
 /** beforeEach から呼ぶ。準備の失敗は外へ出さない（記録の present が false になる） */
-export async function installProfileStatusQueryProbe(page: Pick<Page, "addInitScript">) {
+export async function installProfileStatusQueryProbe(page: Pick<Page, "addInitScript">, captureTail = false) {
   installedAt.set(page, Date.now())
   try {
     await installReauthFailureProbe(page as Page)
-    await page.addInitScript(pressProbe, PROFILE_STATUS_QUERY_ENTRIES)
+    await page.addInitScript(pressProbe, captureTail ? { entries: PROFILE_STATUS_QUERY_ENTRIES, tail: PROFILE_STATUS_QUERY_TAIL } : PROFILE_STATUS_QUERY_ENTRIES)
   } catch {
     // 診断の準備の失敗で、元の結果を変えない
   }
@@ -208,7 +280,7 @@ export type ProfileStatusQueryContext = {
   platform?: string
   read?: { ok?: boolean; reason?: string | null; ms?: number }
   sinceInstallMs?: number | null
-  /** テストの題名。:455 の場合だけ classification を加える（題名そのものは保存しない） */
+  /** テストの題名。:455 の場合は classification、:534 の場合は observation を加える（題名そのものは保存しない） */
   title?: string
 }
 
@@ -235,7 +307,13 @@ export function sanitizeProfileStatusQuery(raw: unknown, context: ProfileStatusQ
       document: { ms: duration(doc.ms), navigationType: member(doc.navigationType, navigationTypes) },
     },
   }
-  return context.title === PROFILE_LATE_CHANGE_TITLE ? { ...safe, classification: classifyLateChangeFailure(safe) } : safe
+  if (context.title === PROFILE_LATE_CHANGE_TITLE) return { ...safe, classification: classifyLateChangeFailure(safe) }
+  if (context.title !== PROFILE_RESENT_NOT_FOUND_TITLE) return safe
+  if (safe.test.offset !== RESENT_FINAL_FAILED_OFFSET) return { ...safe, observation: observeResentQueryPress(safe) }
+  return {
+    ...safe,
+    added: { ...safe.added, tail: Array.isArray(added.tail) ? added.tail.slice(-PROFILE_STATUS_QUERY_TAIL).map(entry) : [] },
+  }
 }
 
 type LateChangeInput = {
@@ -335,6 +413,163 @@ export function classifyLateChangeFailure(safe: LateChangeInput) {
   if (queries[0].seq === null || change.seq === null || queries[0].seq <= change.seq) return no("query-seq-not-after-change")
   if (element === "same") return no("contradiction-query-status-kept")
   return done("query-sent-status-element-differs", element === "changed-within-click" ? "changed-within-click-order-unknown" : "replaced-after-click")
+}
+
+type ResentInput = LateChangeInput & { test: { status: string | null; expected: string | null } }
+
+/**
+ * :534 の観測を、保存する値だけでまとめる。結果は recorded か pending（判定保留）と、判定保留の理由の符号（RESENT_PENDING_REASONS）の一覧。
+ * 当てはまる理由は、確かめられる範囲ですべて並べる（前の確認が成り立たない場合、それに依存する確認は行わない）。
+ * recorded は、次がすべて成り立つ場合だけである。
+ *   - テスト：失敗は :548 の 1 件だけで、結果は failed（30 秒の上限ではなく、断言の失敗）。ページの読み取りが成功し、2 つの記録器がある
+ *   - 要求：一覧は上限より少なく、通し番号は増える順。再認証 1 件の後に変更の要求 1 件（実行前に通信で失敗）。journal はない
+ *   - Q1：保留は 1 件だけで、照会（operations.status）の before-respond。その通し番号の要求は 1 件で、種類と範囲が保留と同じ。
+ *     その要求は照会の中で最も小さい通し番号で、変更の要求より後。実行済み、未応答、中断なし、失敗なし。照会はどれも同じ変更を指す
+ *   - 押下の件数：同じ文書の pointerdown が 4 件、照会のボタンが現れる前の記録が 12 件
+ *   - 押下の記録：pointerdown、mouseup、click の capture、click の bubble が各 1 件で、この順（通し番号 1〜4、相対時刻が減らない）。
+ *     どれも信頼された event で、座標が有限で、同じ照会のボタン（同じ要素の連番）の中。password-status も同じ要素。
+ *     click の capture までの画面は最初の不明の文（initial-unknown）
+ *   - 件数：pointerdown の時点で照会 1 件（Q1）、保留 1 件。click の capture までに照会の件数が変わらない。件数は減らない。保留は最後まで 1 件
+ *   - 最後の読み取り（同じ 1 回）：照会の件数、保留の件数、ボタンと password-status の要素、画面の分類が 2 つの記録器で一致する
+ *   - 2 つ目の記録器（:410 の初期化スクリプト）：照会のボタンを対象にした click の capture と bubble が 1 件ずつで、捨てた記録がない。
+ *     その要素の連番が押下の記録と同じで、ボタンは文書にあり、capture の時点で無効でない
+ * recorded の値は、各記録の時点の照会と保留の件数、画面の分類、要素の連番の比較だけである。click の bubble や最後の時点で照会の件数が
+ * 増えていても、その照会を click の処理が送ったとは判断しない（handler の実行、照会の応答とその内容、原因も判断しない）
+ */
+export function observeResentQueryPress(safe: ResentInput) {
+  const found = new Set<ResentPendingReason>()
+  const add = (reason: ResentPendingReason) => found.add(reason)
+  const pending = () => ({ table: "resent-query-press", version: 2, result: "pending" as const, reasons: RESENT_PENDING_REASONS.filter((r) => found.has(r)) })
+  const { base, added } = safe
+  const final = added.final
+  // テストの結果、読み取り、記録器
+  if (safe.test.offset !== RESENT_NOT_FOUND_FAILED_OFFSET) add("failed-elsewhere")
+  if (safe.test.errors !== 1) add("error-count")
+  if (safe.test.status !== "failed" || safe.test.expected !== "passed") add("test-status")
+  if (safe.read.ok !== true) add("read-failed")
+  if (base.recorderPresent !== true || added.present !== true) add("recorder-missing")
+  if (added.document.navigationType !== "navigate") add("document-continuity-unknown")
+  if (base.pointerDownCount === null || base.statusQueryCount === null || base.changeCount === null || added.ignoredBeforeArmed === null || added.droppedEntries === null) add("count-values-missing")
+  // 要求と保留の一覧
+  const requests = base.requests
+  const held = base.held
+  if (requests.length >= RESENT_LIST_LIMIT || held.length >= RESENT_LIST_LIMIT) add("list-truncated")
+  if (requests.some((r) => r.seq === null || r.kind === null || r.scope === null || r.executed === null || r.settled === null || r.aborted === null) || held.some((h) => h.seq === null || h.kind === null || h.stage === null || h.scope === null)) add("request-values-missing")
+  if (requests.some((r, i) => i > 0 && r.seq !== null && requests[i - 1].seq !== null && r.seq <= (requests[i - 1].seq as number))) add("request-order")
+  // 変更の要求の前提：再認証 1 件の後に、変更の要求 1 件（通信で失敗し、実行されていない）。journal はない
+  const changes = requests.filter((r) => r.kind === "auth.change-password")
+  const reauths = requests.filter((r) => r.kind === "auth.reauthenticate")
+  const change = changes.length === 1 ? changes[0] : undefined
+  if (base.changeCount !== 1 || !change || change.seq === null || change.failure !== "network-before" || change.executed !== false || change.settled !== true || change.aborted !== false) add("precondition-change")
+  if (reauths.length !== 1 || reauths[0].seq === null || change === undefined || change.seq === null || reauths[0].seq >= change.seq || reauths[0].settled !== true || reauths[0].aborted !== false || reauths[0].failure !== null) add("precondition-change")
+  if (base.journal.state !== "none") add("precondition-journal")
+  // 照会 Q1 と保留の対応：保留 1 件と同じ通し番号の要求を Q1 とする。通し番号・種類・段階・範囲が合わない場合は、Q1 を決めない
+  const queries = requests.filter((r) => r.kind === "operations.status")
+  if (base.statusQueryCount !== null && queries.length !== base.statusQueryCount) add("query-list-count")
+  if (queries.some((q) => q.sameOperation !== true)) add("query-operation-mismatch")
+  let q1: (typeof requests)[number] | undefined
+  if (held.length !== 1) add("held-count")
+  else if (held[0].kind !== "operations.status" || held[0].stage !== "before-respond" || held[0].seq === null) add("held-mismatch")
+  else {
+    const hold = held[0]
+    const matched = requests.filter((r) => r.seq === hold.seq)
+    if (matched.length === 0) add("q1-not-found")
+    else if (matched.length > 1) add("request-order")
+    else if (matched[0].kind !== hold.kind || matched[0].scope !== hold.scope) add("held-request-mismatch")
+    else q1 = matched[0]
+  }
+  if (q1 && q1.seq !== null) {
+    const seq = q1.seq
+    if (queries.some((q) => q.seq !== null && q.seq < seq)) add("q1-not-first-query")
+    if (q1.executed !== true || q1.settled !== false || q1.aborted !== false || q1.failure !== null) add("q1-state")
+    if (change === undefined || change.seq === null || seq <= change.seq) add("q1-not-after-change")
+  }
+  // 同じ文書の押下の件数
+  if (base.pointerDownCount !== null && base.pointerDownCount !== RESENT_PRESSES) add("pointerdown-count")
+  if (added.ignoredBeforeArmed !== null && added.ignoredBeforeArmed !== RESENT_RECORDS_BEFORE_BUTTON) add("records-before-button")
+  // 照会のボタンの押下の記録
+  const entries = added.entries
+  if (added.armed !== true || entries.length === 0) add("no-entry-after-button")
+  if (added.droppedEntries !== null && added.droppedEntries > 0) add("entries-dropped")
+  const complete = (e: (typeof entries)[number]) =>
+    e.seq !== null && e.type !== null && e.phase !== null && e.dt !== null && e.inButton !== null && e.trusted !== null && e.finite !== null && e.buttonPresent !== null && e.category !== null && e.statusId !== null && e.statusQueries !== null && e.heldStatus !== null && (e.buttonPresent === false || e.buttonId !== null)
+  if (entries.some((e) => !complete(e))) add("entry-values-missing")
+  const of = (type: string, phase: string) => entries.filter((e) => e.type === type && e.phase === phase)
+  const presses = of("pointerdown", "capture")
+  const ups = of("mouseup", "capture")
+  const captures = of("click", "capture")
+  const bubbles = of("click", "bubble")
+  if (entries.length > 0) {
+    if (entries[0].type !== "pointerdown") add("first-entry-not-pointerdown")
+    if (presses.length > 1) add("multiple-presses")
+    if (ups.length === 0) add("mouseup-missing")
+    if (captures.length === 0 && bubbles.length === 0) add("click-not-recorded")
+    else if (captures.length === 0) add("click-capture-missing")
+    else if (bubbles.length === 0) add("click-bubble-missing")
+    const known = presses.length + ups.length + captures.length + bubbles.length
+    if (ups.length > 1 || captures.length > 1 || bubbles.length > 1 || entries.filter((e) => e.type !== null && e.phase !== null).length !== known) add("extra-events")
+  }
+  // 順序：記録の通し番号は 1 から 1 ずつ増え、相対時刻は減らない。4 種類が各 1 件の場合は、pointerdown → mouseup → click の capture → bubble
+  if (entries.some((e, i) => e.seq !== null && e.seq !== i + 1) || entries.some((e, i) => i > 0 && e.dt !== null && entries[i - 1].dt !== null && e.dt < (entries[i - 1].dt as number))) add("event-order")
+  const press = presses.length === 1 ? presses[0] : undefined
+  const release = ups.length === 1 ? ups[0] : undefined
+  const capture = captures.length === 1 ? captures[0] : undefined
+  const bubble = bubbles.length === 1 ? bubbles[0] : undefined
+  if (press && release && capture && bubble) {
+    const order = [press, release, capture, bubble].map((e) => entries.indexOf(e))
+    if (order.some((n, i) => i > 0 && n <= order[i - 1])) add("event-order")
+  }
+  if (entries.some((e) => e.trusted === false)) add("untrusted-event")
+  if (entries.some((e) => e.finite === false)) add("coordinates-not-finite")
+  // 到達：click の対象は、押した要素と離した要素に共通の祖先である。同じ click の capture と bubble は同じ対象である。
+  // これと合わない記録は矛盾（target-contradiction）、合うがボタンの外の記録は別の対象（different-target）
+  const inside = [press, release, capture, bubble].map((e) => (e ? e.inButton : undefined))
+  const [pressIn, releaseIn, captureIn, bubbleIn] = inside
+  const clickIn = [captureIn, bubbleIn].filter((v): v is boolean => typeof v === "boolean")
+  const contradiction =
+    (typeof captureIn === "boolean" && typeof bubbleIn === "boolean" && captureIn !== bubbleIn) ||
+    (clickIn.includes(true) && (pressIn === false || releaseIn === false)) ||
+    (pressIn === true && releaseIn === true && clickIn.includes(false))
+  if (contradiction) add("target-contradiction")
+  else if (inside.includes(false)) add("different-target")
+  if (entries.some((e) => e.buttonPresent === false)) add("button-absent")
+  const distinct = (values: (number | null)[]) => new Set(values.filter((v) => v !== null)).size
+  if (distinct(entries.map((e) => e.buttonId)) > 1) add("button-element-changed")
+  if (distinct(entries.map((e) => e.statusId)) > 1) add("status-element-changed")
+  if ([press, release, capture].some((e) => e !== undefined && e.category !== null && e.category !== "initial-unknown")) add("precondition-screen")
+  // 件数：pointerdown の時点で Q1 の 1 件だけ。click の capture まで変わらない。累計は記録の順に減らない。保留（Q1）は最後まで 1 件
+  if (press && press.statusQueries !== null && press.heldStatus !== null && (press.statusQueries !== 1 || press.heldStatus !== 1)) add("precondition-q1-at-press")
+  if (press && press.statusQueries !== null && [release, capture].some((e) => e !== undefined && e.statusQueries !== null && e.statusQueries !== press.statusQueries)) add("query-before-click")
+  const counts = [...entries.map((e) => e.statusQueries), final.statusQueries, base.statusQueryCount].filter((n): n is number => n !== null)
+  if (counts.some((n, i) => i > 0 && n < counts[i - 1])) add("query-count-decreased")
+  if ([...entries.map((e) => e.heldStatus), final.heldStatus].some((n) => n !== null && n !== 1)) add("held-count-changed")
+  // 最後の読み取り：追加の記録（final）と、:410 の値（base）は、同じ 1 回の読み取りである
+  const heldStatus = held.filter((h) => h.kind === "operations.status").length
+  if (final.statusQueries === null || final.heldStatus === null || final.buttonPresent === null || final.category === null || final.statusId === null || (final.buttonPresent && final.buttonId === null)) add("final-values-missing")
+  else if (final.statusQueries !== base.statusQueryCount || final.heldStatus !== heldStatus || final.buttonId !== base.ui.buttonId || final.statusId !== base.ui.statusId || final.category !== base.ui.category) add("final-read-inconsistent")
+  // 2 つ目の記録器：照会のボタンを対象にした click の capture と bubble だけを記録する（ボタンが現れる前の押下は記録しない）
+  if (base.droppedEvents !== 0 || base.events.length !== 2) add("second-recorder-count")
+  else {
+    const [first, second] = base.events
+    const sameAs = (r: (typeof base.events)[number], e: (typeof entries)[number] | undefined) => e !== undefined && r.buttonId !== null && r.buttonId === e.buttonId && r.statusId !== null && r.statusId === e.statusId
+    if (first.phase !== "verify-capture" || second.phase !== "verify-bubble" || first.ms === null || second.ms === null || second.ms < first.ms) add("second-recorder-mismatch")
+    if (!sameAs(first, capture) || !sameAs(second, bubble)) add("second-recorder-mismatch")
+    if (first.connected !== true || second.connected !== true || first.disabled !== false || first.trusted !== true || second.trusted !== true) add("second-recorder-mismatch")
+  }
+  if (found.size > 0 || !press || !release || !capture || !bubble) return pending()
+  return {
+    table: "resent-query-press",
+    version: 2,
+    result: "recorded" as const,
+    reasons: [] as ResentPendingReason[],
+    queries: { atPress: press.statusQueries, atRelease: release.statusQueries, atClickCapture: capture.statusQueries, atClickBubble: bubble.statusQueries, atEnd: final.statusQueries },
+    held: { atPress: press.heldStatus, atEnd: final.heldStatus },
+    screen: { atPress: press.category, atClickBubble: bubble.category, atEnd: final.category },
+    elements: {
+      button: final.buttonPresent ? (final.buttonId === press.buttonId ? "same" : "different") : "absent-at-end",
+      status: final.statusId === press.statusId ? "same" : "different",
+    },
+  }
 }
 
 type SaveInfo = Pick<TestInfo, "outputPath" | "status" | "expectedStatus" | "line" | "title"> & { errors: readonly { stack?: string }[] }
