@@ -4,7 +4,7 @@
 
 ## GitHub の設定と通常の手順
 
-リポジトリ管理者は `linux-full-failure-review` Environment に required reviewers と prevent self-review を設定し、管理者による保護規則のbypassを無効にする。`preview-full` は GitHub API から設定と承認履歴を読み、設定または承認が欠ければ失敗する。ブランチ保護、ruleset、PR の通常の独立レビュー、required check の名前と他の必須jobは維持する。Environment の承認は `preview-full` の追加条件であり、通常のPRレビューの代わりにはならない。
+リポジトリ管理者は `linux-full-failure-review` Environment にUserのrequired reviewerとprevent self-reviewを設定し、管理者による保護規則のbypassを無効にする。登録Userにはリポジトリのread以上の権限が必要で、write/admin権限は要求しない。`preview-full` はGitHub APIから設定、承認履歴、承認Userの権限とIDを読み、登録User本人との一致を確かめる。Teamだけをrequired reviewerに登録した場合は、Team所属をこの候補が独立に検証しないため拒否する。設定、権限API、承認のいずれかが欠ければ失敗する。ブランチ保護、ruleset、PRの通常の独立レビュー、required checkの名前と他の必須jobは維持する。Environmentの承認は`preview-full`の追加条件であり、通常のPRレビューの代わりにはならない。
 
 1. 対象 PR または main の Quality run/attempt と checkout SHA/tree を固定する。attempt別jobs APIから `preview-full-run1` と `preview-full-review` のGitHub job ID、同run/HEAD、終了状態を確認する。runのartifact一覧から `preview-full-<run_id>-<attempt>-run1` の一意なGitHub artifact IDと `sha256:` digestを確認し、取得したZIPのSHA-256がdigestと一致することを確かめて展開する。
 2. `node scripts/quality/preview-failure-review.mjs <展開したartifact>` で失敗テストのID・段階・名前を列挙する。`summary.jsonl` の失敗件数と個別のログが一致しない場合、評価しない。

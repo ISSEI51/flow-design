@@ -146,7 +146,8 @@ async function reviewedScenario(change = () => {}) {
   state.run1["out/verdict.json"] = { verdict: "fail", reasons: ["run 1 test:patterns: exit 1", "run 1 test:patterns: failed 1"] }
   state.run1["out/run1-test_patterns.log"] = "  1) [desktop] › preview/tests/example.spec.ts:4:3 › example failure\n\n  1 failed\n  99 passed\n"
   state.env.NEEDS_JSON = JSON.stringify({ ...NEEDS, "preview-full-run1": { result: "failure" }, "preview-full-review": { result: "success" } })
-  const environment = { id: 5, name: "linux-full-failure-review", can_admins_bypass: false, protection_rules: [{ type: "required_reviewers", prevent_self_review: true, reviewers: [{ type: "User", reviewer: { id: 2 } }] }] }
+  const environment = { id: 5, name: "linux-full-failure-review", can_admins_bypass: false, protection_rules: [{ type: "required_reviewers", prevent_self_review: true, reviewers: [{ type: "User", reviewer: { id: 2, login: "reviewer" } }] }] }
+  const reviewerAccess = { permission: "read", user: { id: 2, login: "reviewer" } }
   const run = { id: 4747, run_attempt: 1, head_sha: SHA, repository: { full_name: "ISSEI51/flow-design" }, event: "pull_request", actor: { id: 1 }, triggering_actor: { id: 1 } }
   const artifact = { id: 707, digest: `sha256:${"c".repeat(64)}`, zipSha256: "c".repeat(64), runId: 4747, attempt: 1, sha: SHA }
   const jobs = { total_count: 2, jobs: [
@@ -163,7 +164,7 @@ async function reviewedScenario(change = () => {}) {
     rawArtifactId: artifact.id, rawArtifactDigest: artifact.digest, rawJobId: 900, reviewJobId: 901,
     failures: [{ id: failures[0].id, classification: "ci-environment", cause: "Measured runner process failure with an independent trace", impact: "The product behaved correctly in a focused rerun on the same commit", evidence: "https://github.com/ISSEI51/flow-design/actions/runs/4747", productProof: null, knownIssue: null }] }
   const approvals = [{ state: "approved", environments: [{ id: 5, name: environment.name }], user: { id: 2, login: "reviewer" }, comment: JSON.stringify(evidence) }]
-  change({ state, environment, run, pull, jobs, artifact, evidence, approvals, failures, dir })
+  change({ state, environment, run, pull, jobs, artifact, evidence, approvals, reviewerAccess, failures, dir })
   // Rewrite the fixture after mutations, including changes to raw records.
   rmSync(join(dir, "run1"), { recursive: true, force: true })
   writeData(join(dir, "run1"), state.run1)
@@ -173,7 +174,7 @@ async function reviewedScenario(change = () => {}) {
     if (path === "/actions/runs/4747/attempts/1") return run
     if (path === "/actions/runs/4747/attempts/1/jobs?per_page=100") return jobs
     if (path === "/pulls/37") return pull
-    if (path === "/collaborators/reviewer/permission") return { permission: "write" }
+    if (path === "/collaborators/reviewer/permission") return reviewerAccess
     throw new Error(`unexpected API path ${path}`)
   }
   try { return await judgeWithReview({ dir, env: state.env, checkout: CHECKOUT, get, artifact }) }
@@ -186,6 +187,49 @@ test("a complete raw failure requires a protected GitHub review of its exact tes
   assert.equal(result.decision, "evaluated-failures")
   assert.equal(result.rawVerdict, "fail")
   assert.equal(result.failedTests.length, 1)
+})
+
+test("raw-pass does not request Environment or reviewer permission", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "preview-full-raw-pass-"))
+  try {
+    writeData(join(dir, "run1"), runData(1))
+    const artifact = { id: 707, digest: `sha256:${"c".repeat(64)}`, zipSha256: "c".repeat(64), runId: 4747, attempt: 1, sha: SHA }
+    const result = await judgeWithReview({ dir, env: { ...ENV }, checkout: CHECKOUT, artifact,
+      get: async () => { throw new Error("raw-pass must not query the review API") } })
+    assert.equal(result.verdict, "pass", result.reasons.join("; "))
+    assert.equal(result.decision, "raw-pass")
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("an explicitly required User with read permission can approve the same attempt", async () => {
+  for (const permission of ["read", "write", "admin"]) {
+    const result = await reviewedScenario((s) => { s.reviewerAccess.permission = permission })
+    assert.equal(result.decision, "evaluated-failures", `${permission}: ${result.reasons.join("; ")}`)
+  }
+})
+
+test("unregistered, Team-only, missing-permission, and unrelated reviewer identities fail closed", async () => {
+  const cases = [
+    [(s) => { s.environment.protection_rules[0].reviewers = [] }, "not configured"],
+    [(s) => { s.environment.protection_rules[0].reviewers[0].reviewer.id = 3 }, "not an explicitly required User"],
+    [(s) => { s.environment.protection_rules[0].reviewers[0].reviewer.login = "other" }, "not an explicitly required User"],
+    [(s) => { s.environment.protection_rules[0].reviewers[0].type = "Team" }, "not an explicitly required User"],
+    [(s) => { s.reviewerAccess.permission = "none" }, "repository permission is invalid"],
+    [(s) => { delete s.reviewerAccess.permission }, "repository permission is invalid"],
+    [(s) => { delete s.reviewerAccess.user }, "repository permission is invalid"],
+    [(s) => { s.reviewerAccess.user.id = 3 }, "repository permission is invalid"],
+    [(s) => { s.reviewerAccess.user.login = "other" }, "repository permission is invalid"],
+    [(s) => { s.environment.can_admins_bypass = true }, "not configured"],
+    [(s) => { s.run.actor.id = 2 }, "reviewer identity"],
+    [(s) => { s.run.triggering_actor.id = 2 }, "reviewer identity"],
+    [(s) => { s.pull.user.id = 2 }, "reviewer identity"],
+    [(s) => { s.evidence.rawArtifactId = 708 }, "exactly one approved review"],
+  ]
+  for (const [mutate, expected] of cases) {
+    const result = await reviewedScenario((s) => { mutate(s); if (s.approvals[0]) s.approvals[0].comment = JSON.stringify(s.evidence) })
+    assert.equal(result.verdict, "fail", expected)
+    assert.ok(result.reasons.some((reason) => reason.includes(expected)), `${expected}: ${result.reasons.join("; ")}`)
+  }
 })
 
 test("test-specific proof and a tracked minor product issue are separate supported classifications", async () => {
