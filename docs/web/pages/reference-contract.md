@@ -696,7 +696,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 - 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、検品と判定の 2 つの job を skip する。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
 - runner の image の版、kernel、CPU の数、時刻は記録し、レビューで確認する（不合格の条件にしない）。ホストの負荷が一定だったことは示さない。
 
-公開日だけを変更した最終SHAの初回 `main` Quality 実行では、基点と最終SHAの直接の親子関係（または基点を第1親とする同一treeの通常merge）と manifest の `release.date` 一値の差を確認した場合に限り、`preview-full-run1` を skip できる。同じ実行の `preview-full` は、基点の最新attemptの正式Linux 7段階の原票と受理済み判定をGitHubのartifact ID・digest・実ZIPで照合し、基点と最終SHAを同一環境のclean checkoutから生成して固定版と日付差だけを確認する。成功は `date-only-inherited` として最終run/attempt/SHA/treeおよび基点run/attempt/SHA/treeを記録し、最終SHAで7段階を実行した `raw-pass` と区別する。基点の証拠が欠落・失効した場合や別の差があった場合は不合格とし、原因を調べてから通常の正式全件経路へ進む。最終SHAの `static`、`site-browser`、`registry-install` は引き続き必須である。macOSの基点2連続原票は公開前に調整担当が独立照合し、そのSHA/treeとinventory digestを記録する。CIはcommit trailerをMac合格の機械証明として扱わず、公開ゲートは従来の同SHA Quality、Release、tag、`approved_sha` を要求する。
+公開日だけを変更した最終SHAの初回 `main` Quality 実行では、`plan` が基点と最終SHAの厳密な日付差、基点の最新attemptの正式Linux原票と受理済み判定のGitHub artifact ID・digest・実ZIP、両SHAを同一環境のclean checkoutから生成した固定版・日付差・隔離HTTPをすべて確認した場合だけ `preview-full-run1` をskipする。同じrun/attempt/SHAのproof artifactを `preview-full` がGitHubのdigestと実ZIPで再照合し、`date-only-inherited` を最終run/attempt/SHA/treeおよび基点run/attempt/SHA/treeとともに記録する。基点の証拠欠落・失効や別の差で事前証明が不成立なら、同じattemptで通常の7段階を実行する。後のattemptが必要な場合は全jobを再実行して `plan` から再評価し、失敗jobだけの再実行で前attemptの証拠を流用しない。最終SHAの `static`、`site-browser`、`registry-install` は引き続き必須である。macOSの基点2連続原票は公開前に調整担当が独立照合し、そのSHA/treeとinventory digestを記録する。CIはcommit trailerをMac合格の機械証明として扱わず、公開ゲートは従来の同SHA Quality、Release、tag、`approved_sha` を要求する。
 
 #### Linux の全件検品に失敗した場合の評価経路
 

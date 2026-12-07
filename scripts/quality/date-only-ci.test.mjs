@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
-import { checkDateOnlyJobContext, dateOnlyVerdict } from "./date-only-ci.mjs"
+import { checkDateOnlyJobContext, checkDateOnlyPreflightContext, checkDateOnlyProof, dateOnlyProof, dateOnlyVerdict } from "./date-only-ci.mjs"
 
 const sha = "a".repeat(40)
 const base = "b".repeat(40)
@@ -31,6 +32,14 @@ test("date-only judge accepts only the current main attempt with skipped raw/rev
   ]) assert.throws(() => checkDateOnlyJobContext({ env: { ...env, ...changed.env }, needs: changed.needs ?? needs, head: sha }))
 })
 
+test("preflight can select the first attempt only; a failed preflight cannot emit the skip output", () => {
+  const preflight = { ...env, DATE_CANDIDATE: "true", RUNNER_TEMP: "/tmp" }
+  checkDateOnlyPreflightContext({ env: preflight, head: sha })
+  for (const changed of [{ DATE_CANDIDATE: "false" }, { GITHUB_RUN_ATTEMPT: "2" }, { RUNNER_TEMP: "" }]) {
+    assert.throws(() => checkDateOnlyPreflightContext({ env: { ...preflight, ...changed }, head: sha }))
+  }
+})
+
 test("date-only verdict binds final SHA/tree and authenticated baseline without a Mac pass claim", () => {
   const verdict = dateOnlyVerdict({ result, env })
   assert.equal(verdict.decision, "date-only-inherited")
@@ -42,4 +51,25 @@ test("date-only verdict binds final SHA/tree and authenticated baseline without 
     { ...result, projection: { ...result.projection, finalSha: "f".repeat(40) } },
     { ...result, audit: { ...result.audit, attempt: 2 } },
   ]) assert.throws(() => dateOnlyVerdict({ result: wrong, env }))
+})
+
+test("same-run proof artifact is bound to checkout, source date and immutable build result", () => {
+  const proof = dateOnlyProof({ result, env })
+  const source = { baseTree, finalTree: tree, before: "2026-12-06", after: "2026-12-07" }
+  assert.equal(checkDateOnlyProof({ proof, env, source, releaseDate: "2026-12-07" }).decision, "date-only-inherited")
+  for (const wrong of [
+    { ...proof, attempt: "2" },
+    { ...proof, sha: "e".repeat(40) },
+    { ...proof, result: { ...proof.result, projection: { ...proof.result.projection, finalTree: "e".repeat(40) } } },
+  ]) assert.throws(() => checkDateOnlyProof({ proof: wrong, env, source, releaseDate: "2026-12-07" }))
+  assert.throws(() => checkDateOnlyProof({ proof, env, source, releaseDate: "2026-12-08" }))
+})
+
+test("Quality skips raw only after preflight and proof upload both succeed", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")
+  assert.match(workflow, /date_only: \$\{\{ steps\.date_ready\.outputs\.date_only \}\}/)
+  assert.match(workflow, /id: date_proof[\s\S]*?continue-on-error: true/)
+  assert.match(workflow, /id: date_upload[\s\S]*?continue-on-error: true/)
+  assert.match(workflow, /id: date_ready\s+if: steps\.date_proof\.outcome == 'success' && steps\.date_upload\.outcome == 'success'/)
+  assert.match(workflow, /preview-full-run1:[\s\S]*?needs\.plan\.outputs\.date_only != 'true'/)
 })

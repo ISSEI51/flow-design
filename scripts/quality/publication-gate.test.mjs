@@ -26,7 +26,8 @@ const responses = {
 }
 const rawVerdict = { verdict: "pass", decision: "raw-pass", sha, tree, runId: "17", runAttempt: "1" }
 const verify = (changes = {}, apiChanges = {}) => verifyPublication({ env: { ...env, ...changes.env }, head: changes.head ?? sha, manifest: changes.manifest ?? manifest,
-  get: async (path) => ({ ...responses, ...apiChanges })[path], readVerdict: async () => changes.verdict ?? rawVerdict })
+  get: async (path) => ({ ...responses, ...apiChanges })[path], readVerdict: async () => changes.verdict ?? rawVerdict,
+  readDateProof: async () => changes.dateProof })
 
 test("requires exact repo, main, checkout, published Release, tag commit, and all Quality jobs", async () => {
   assert.deepEqual(await verify(), { approved: sha, version: "v0.1.0", qualityRunId: 17, qualityDecision: "raw-pass", cli: "4.23.1" })
@@ -94,6 +95,7 @@ test("date-only publication requires the distinct same-attempt final proof and s
   const baseTree = "d".repeat(40)
   const artifact = (id, digit) => ({ id, digest: `sha256:${digit.repeat(64)}` })
   const verdict = { ...rawVerdict, decision: "date-only-inherited", rawVerdict: null, reasons: [],
+    proofArtifact: artifact(82, "3"),
     base: { sha: base, tree: baseTree, runId: 8, attempt: 1, decision: "raw-pass",
       rawArtifact: artifact(80, "1"), verdictArtifact: artifact(81, "2") },
     projection: { dateOnlyProjectionVerified: true, baseSha: base, baseTree, finalSha: sha, finalTree: tree,
@@ -102,7 +104,10 @@ test("date-only publication requires the distinct same-attempt final proof and s
       http: { base: { version: "v0.1.0" }, final: { version: "v0.1.0" } } } }
   const dateJobs = { ...rawJobs, jobs: rawJobs.jobs.map((job) => job.name === "preview-full-run1" ? { ...job, conclusion: "skipped" } : job) }
   const dateManifest = { ...manifest, versions: { "v0.1.0": { ...manifest.versions["v0.1.0"], release: { date } } } }
-  const input = { verdict, manifest: dateManifest }
+  const dateProof = { artifact: verdict.proofArtifact,
+    proof: { runId: "17", attempt: "1", sha, baseSha: base,
+      result: { baseline: verdict.base, projection: verdict.projection } } }
+  const input = { verdict, manifest: dateManifest, dateProof }
   assert.equal((await verify(input, { [jobsPath]: dateJobs })).qualityDecision, "date-only-inherited")
   assert.equal(validDateOnlyDecision(verdict, { approved: sha, tree, date }), true)
   for (const wrong of [
@@ -112,5 +117,7 @@ test("date-only publication requires the distinct same-attempt final proof and s
     { ...verdict, base: { ...verdict.base, verdictArtifact: artifact(81, "z") } },
     { ...verdict, decision: "raw-pass" },
   ]) await assert.rejects(verify({ ...input, verdict: wrong }, { [jobsPath]: dateJobs }))
+  await assert.rejects(verify({ ...input, dateProof: { ...dateProof, artifact: artifact(82, "4") } }, { [jobsPath]: dateJobs }))
+  await assert.rejects(verify({ ...input, dateProof: { ...dateProof, proof: { ...dateProof.proof, attempt: "2" } } }, { [jobsPath]: dateJobs }))
   await assert.rejects(verify(input))
 })

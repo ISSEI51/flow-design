@@ -40,7 +40,7 @@ export function validDateOnlyDecision(verdict, { approved, tree, date }) {
     projection.http?.base?.version === version && projection.http?.final?.version === version
 }
 
-export async function verifyPublication({ env, head, manifest, get, readVerdict }) {
+export async function verifyPublication({ env, head, manifest, get, readVerdict, readDateProof }) {
   const approved = env.APPROVED_SHA
   requireCondition(env.GITHUB_EVENT_NAME === "workflow_dispatch", "Pages requires a manual dispatch")
   requireCondition(env.GITHUB_REPOSITORY === repository, `Pages requires ${repository}`)
@@ -90,8 +90,19 @@ export async function verifyPublication({ env, head, manifest, get, readVerdict 
     const evaluated = run.conclusion === "failure" && rawJob.conclusion === "failure" && reviewJob?.conclusion === "success" &&
       verdict.decision === "evaluated-failures" && verdict.rawVerdict === "fail" && Array.isArray(verdict.failedTests) &&
       verdict.failedTests.length > 0 && typeof verdict.reviewer === "string" && Boolean(verdict.reviewer)
-    const dateOnly = run.conclusion === "success" && rawJob.conclusion === "skipped" && reviewJob.conclusion === "skipped" &&
+    let dateOnly = run.conclusion === "success" && rawJob.conclusion === "skipped" && reviewJob.conclusion === "skipped" &&
       validDateOnlyDecision(verdict, { approved, tree: approvedCommit.tree.sha, date: manifest.versions[version].release?.date })
+    if (dateOnly) {
+      requireCondition(typeof readDateProof === "function", "Date-only proof reader is required")
+      const { proof, artifact } = await readDateProof(run)
+      dateOnly = Number.isSafeInteger(verdict.proofArtifact?.id) && verdict.proofArtifact.id === artifact.id &&
+        verdict.proofArtifact.digest === artifact.digest &&
+        proof?.runId === String(run.id) && proof.attempt === String(run.run_attempt) && proof.sha === approved &&
+        proof.baseSha === verdict.base.sha &&
+        JSON.stringify(proof.result?.baseline) === JSON.stringify(verdict.base) &&
+        proof.result?.projection?.dateOnlyProjectionVerified === true &&
+        JSON.stringify(proof.result.projection) === JSON.stringify(verdict.projection)
+    }
     if (raw || evaluated || dateOnly) { qualityRun = run; qualityDecision = verdict.decision; break }
   }
   requireCondition(qualityRun, "No complete main Quality run has a valid raw, reviewed, or date-only inherited decision")
@@ -102,6 +113,12 @@ export async function readRunVerdict({ run, approved, get, token }) {
   const artifact = await verifiedArtifact({ repository, token, get, runId: run.id,
     attempt: run.run_attempt, sha: approved, suffix: "verdict", file: "verdict.json" })
   return JSON.parse(artifact.content)
+}
+
+export async function readRunDateProof({ run, approved, get, token }) {
+  const artifact = await verifiedArtifact({ repository, token, get, runId: run.id,
+    attempt: run.run_attempt, sha: approved, suffix: "date-proof", file: "proof.json" })
+  return { proof: JSON.parse(artifact.content), artifact: { id: artifact.id, digest: artifact.digest } }
 }
 
 async function run() {
@@ -117,7 +134,8 @@ async function run() {
     return response.json()
   }
   const result = await verifyPublication({ env: process.env, head, manifest, get,
-    readVerdict: (run) => readRunVerdict({ run, approved: head, get, token }) })
+    readVerdict: (run) => readRunVerdict({ run, approved: head, get, token }),
+    readDateProof: (run) => readRunDateProof({ run, approved: head, get, token }) })
   console.log(`Publication gate passed: ${result.approved}, ${result.version}, Quality run ${result.qualityRunId}, decision ${result.qualityDecision}, shadcn ${result.cli}`)
 }
 
