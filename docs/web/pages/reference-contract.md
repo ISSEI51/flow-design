@@ -683,15 +683,21 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 - Quality の `preview-full-run1` は `scripts/verify/full-run-ci.sh <出力先> 5489 1` で 7 段階を 1 回実行する。段階の一覧（`STEPS`）、各段階のコマンド、3 ワーカー、ログの集計、行ごとの判定の条件は、`full-pair.sh` と同じファイル（`scripts/verify/full-common.sh`、`summarize-log.mjs`、`verdict.mjs`）を使う。`full-run-ci.sh` は、`GITHUB_ACTIONS=true` でない環境では開始しない。
 - job は `ubuntu-24.04`、固定した版の actions、`.node-version` の Node.js、lockfile からの `npm ci`、Chromium と WebKit、ポート 5489、既存のタイムアウトとリトライの設定を使い、明示した `github.sha` を checkout する。
 - 検品 job は、前後の HEAD と作業ツリーの変更の有無、workflow の実行 ID と attempt、job の名前、runner の image、Node.js と npm の版、lockfile と設定のファイルの SHA-256 を記録する。検品の出力と合わせて、その実行 ID と attempt を名前に含む artifact として、失敗した場合も保存する。
-- 最後の job（check の表示名 `preview-full`。この名前は最後の job だけに付ける）は、次のすべてを確かめた場合だけ成功にする。
+- 最後の job（check の表示名 `preview-full`。この名前は最後の job だけに付ける）の生の合格経路は、次のすべてを確かめた場合だけ成功にする。生の失敗を評価する別経路は下記に定める。
   - `plan`、`static`、`preview-full-run1` の結果がすべて success である。
   - 現在の実行 ID と attempt の名前の artifact に、必要な記録（`summary.jsonl`、`runs.jsonl`、`env.json`、`verdict.json`、検品の前後の記録、`events.log`、7 段階のログ）がそろって読める。
   - `summary.jsonl` が `STEPS` と同じ順の 7 行で、`run` が 1 である。`runs.jsonl` が 1 行である。
   - 7 行と終了の記録が、上の行ごとの判定条件を満たし、`verdict.json` が pass で、`full-run-ci.sh` の終了コードが 0 である。
   - 検品の前後の HEAD と判定 job の checkout が `github.sha` に一致し、作業ツリーが clean である。Node.js、npm、Vite、Playwright、Chromium、WebKit、ワーカー数、ポート、lockfile と設定のファイルを記録し、Node.js と lockfile にある Vite・Playwright の版、設定ファイルの SHA-256 を照合する。判定 job は `npm ci --ignore-scripts` で同じ lockfile の `playwright-core` を導入し、その `browsers.json` にある headless Chromium と Ubuntu 24.04 の WebKit の `browserVersion` が検品の実測値と完全一致することを求める。メタデータの欠落・形式不正・Playwright の版の不一致も不合格とし、判定 job ではブラウザを導入・起動しない。
-- 記録の欠落、形式の誤り、行の重複・不足・順序の誤り、別の workflow・実行 ID・attempt・SHA の記録、job の失敗・skip・取消、終了コードの異常は、すべて不合格にする。job の再実行時は、その attempt の記録だけを照合する。原因が不明な失敗を合格のために再実行してはならず、再実行の前に「検品失敗への対応」に従って原因を調査する。判定の結果（`verdict.json`）は artifact として保存する。
+- 記録の欠落、形式の誤り、行の重複・不足・順序の誤り、別の workflow・実行 ID・attempt・SHA の記録、job のskip・取消、未実施は不合格にする。生の合格経路ではjobの失敗と終了コードの異常も不合格にする。生の失敗は下記の評価経路だけで個別に扱い、元の失敗記録と終了コードを保存する。job の再実行時は、その attempt の記録だけを照合する。原因が不明な失敗を合格のために再実行してはならず、再実行の前に「検品失敗への対応」に従って原因を調査する。判定の結果（`verdict.json`）は artifact として保存する。
 - 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、検品と判定の 2 つの job を skip する。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
 - runner の image の版、kernel、CPU の数、時刻は記録し、レビューで確認する（不合格の条件にしない）。ホストの負荷が一定だったことは示さない。
+
+#### Linux の全件検品に失敗した場合の公開判定候補
+
+Linux の 7 段階は省略せず 1 回実行する。`preview-full-run1` の終了コード、生の `verdict.json`、ログ、テストの選択・期限・retry・skip は変更しない。生の失敗がある場合、`preview-full` は失敗したテストの一覧と件数をログから照合し、保護された GitHub Environment `linux-full-failure-review` の承認履歴を確認する。この Environment は required reviewers と prevent self-review を設定し、管理者bypassを禁止する必要があり、未設定または承認がなければ判定は失敗する。承認者はリポジトリの write または admin 権限を持ち、失敗の原因、製品への影響、根拠を各テストIDに対して記録する。テスト固有の分類には正常な製品動作の独立証拠、軽微な製品問題には同じリポジトリの既知Issueを要求する。重大な製品・安全・アクセシビリティ問題、原因や影響が不明な失敗は許容分類に含めない。
+
+承認は同じリポジトリ、workflow、run ID、attempt、checkout SHA/tree、当該attemptのraw/review jobのGitHub ID、raw artifactの一意なGitHub IDとdigest、および全失敗IDに結び付ける。取得したZIPの実バイトもartifactのdigestと比較する。`preview-full` は生の合格を `raw-pass`、承認された失敗を `evaluated-failures` として保存する。`publication-gate` は成功した必須jobに加えて、その main Quality run/attempt の判定artifactのGitHub ID/digestとZIP実バイトを照合し、どちらの決定か確認する。Qualityの予定job `preview-scoped` はmainではcompleted/skippedだけを許可し、未知job、必須jobのskip・取消は拒否する。この評価は macOS の正式2連続成功、Linux の static/site-browser/registry-install、権利条件を緩めない。実際の承認コメントと操作手順は [Linux失敗評価](../../quality/linux-failure-review.md) を参照する。
 
 ## 14. 担当ごとのファイル
 

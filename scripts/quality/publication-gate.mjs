@@ -3,18 +3,20 @@ import { readFile } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { verifiedArtifact } from "./github-artifact.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const repository = "ISSEI51/flow-design"
 const version = "v0.1.0"
 const requiredJobs = ["plan", "static", "registry-install", "site-browser", "preview-full"]
+const allJobs = [...requiredJobs, "preview-full-run1", "preview-full-review", "preview-scoped"]
 const shaPattern = /^[0-9a-f]{40}$/
 
 function requireCondition(value, reason) {
   if (!value) throw new Error(reason)
 }
 
-export async function verifyPublication({ env, head, manifest, get }) {
+export async function verifyPublication({ env, head, manifest, get, readVerdict }) {
   const approved = env.APPROVED_SHA
   requireCondition(env.GITHUB_EVENT_NAME === "workflow_dispatch", "Pages requires a manual dispatch")
   requireCondition(env.GITHUB_REPOSITORY === repository, `Pages requires ${repository}`)
@@ -27,6 +29,8 @@ export async function verifyPublication({ env, head, manifest, get }) {
 
   const main = await get(`/git/ref/heads/main`)
   requireCondition(main.ref === "refs/heads/main" && main.object?.sha === approved, "Remote main differs from approved commit")
+  const approvedCommit = await get(`/git/commits/${approved}`)
+  requireCondition(shaPattern.test(approvedCommit.tree?.sha ?? ""), "Approved commit tree is missing")
   const release = await get(`/releases/tags/${version}`)
   requireCondition(release.tag_name === version && release.draft === false && release.prerelease === false && Boolean(release.published_at), `${version} GitHub Release must be published`)
 
@@ -37,17 +41,41 @@ export async function verifyPublication({ env, head, manifest, get }) {
   requireCondition(object?.type === "commit" && object.sha === approved, `${version} tag does not resolve to approved commit`)
 
   const runs = await get(`/actions/workflows/quality.yml/runs?head_sha=${approved}&event=push&status=completed&per_page=100`)
-  const successful = (runs.workflow_runs ?? []).filter((run) => run.head_sha === approved && run.head_branch === "main" && run.event === "push" && run.status === "completed" && run.conclusion === "success")
+  const completed = (runs.workflow_runs ?? []).filter((run) => run.head_sha === approved && run.head_branch === "main" && run.event === "push" && run.status === "completed" && ["success", "failure"].includes(run.conclusion))
   let qualityRun = null
-  for (const run of successful) {
-    const jobs = await get(`/actions/runs/${run.id}/jobs?per_page=100`)
-    if (requiredJobs.every((name) => jobs.jobs?.some((job) => job.name === name && job.status === "completed" && job.conclusion === "success"))) {
-      qualityRun = run
-      break
-    }
+  let qualityDecision = null
+  for (const run of completed) {
+    if (!Number.isInteger(run.run_attempt) || run.run_attempt < 1) continue
+    const jobs = await get(`/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`)
+    if (!Array.isArray(jobs.jobs) || jobs.total_count !== allJobs.length || jobs.jobs.length !== allJobs.length ||
+        new Set(jobs.jobs.map((job) => job.name)).size !== allJobs.length ||
+        new Set(jobs.jobs.map((job) => job.id)).size !== allJobs.length ||
+        !jobs.jobs.every((job) => allJobs.includes(job.name) && Number.isSafeInteger(job.id) && job.id > 0 &&
+          job.run_id === run.id && job.head_sha === approved && job.status === "completed")) continue
+    if (!requiredJobs.every((name) => jobs.jobs.some((job) => job.name === name && job.status === "completed" && job.conclusion === "success"))) continue
+    const rawJob = jobs.jobs.find((job) => job.name === "preview-full-run1")
+    const reviewJob = jobs.jobs.find((job) => job.name === "preview-full-review")
+    const scopedJob = jobs.jobs.find((job) => job.name === "preview-scoped")
+    if (!rawJob || !reviewJob || scopedJob?.conclusion !== "skipped" ||
+        !["success", "failure"].includes(rawJob.conclusion) || !["success", "skipped"].includes(reviewJob.conclusion)) continue
+    const verdict = await readVerdict(run)
+    if (verdict?.verdict !== "pass" || verdict.sha !== approved || verdict.tree !== approvedCommit.tree.sha ||
+        verdict.runId !== String(run.id) || verdict.runAttempt !== String(run.run_attempt)) continue
+    const raw = run.conclusion === "success" && rawJob.conclusion === "success" && reviewJob.conclusion === "skipped" &&
+      verdict.decision === "raw-pass" && (!verdict.rawVerdict || verdict.rawVerdict === "pass")
+    const evaluated = run.conclusion === "failure" && rawJob.conclusion === "failure" && reviewJob?.conclusion === "success" &&
+      verdict.decision === "evaluated-failures" && verdict.rawVerdict === "fail" && Array.isArray(verdict.failedTests) &&
+      verdict.failedTests.length > 0 && typeof verdict.reviewer === "string" && Boolean(verdict.reviewer)
+    if (raw || evaluated) { qualityRun = run; qualityDecision = verdict.decision; break }
   }
-  requireCondition(qualityRun, "No successful main Quality run with every required job at approved commit")
-  return { approved, version, qualityRunId: qualityRun.id, cli: manifest.cli }
+  requireCondition(qualityRun, "No complete main Quality run has a valid raw or reviewed full-verification decision")
+  return { approved, version, qualityRunId: qualityRun.id, qualityDecision, cli: manifest.cli }
+}
+
+export async function readRunVerdict({ run, approved, get, token }) {
+  const artifact = await verifiedArtifact({ repository, token, get, runId: run.id,
+    attempt: run.run_attempt, sha: approved, suffix: "verdict", file: "verdict.json" })
+  return JSON.parse(artifact.content)
 }
 
 async function run() {
@@ -62,8 +90,9 @@ async function run() {
     if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
     return response.json()
   }
-  const result = await verifyPublication({ env: process.env, head, manifest, get })
-  console.log(`Publication gate passed: ${result.approved}, ${result.version}, Quality run ${result.qualityRunId}, shadcn ${result.cli}`)
+  const result = await verifyPublication({ env: process.env, head, manifest, get,
+    readVerdict: (run) => readRunVerdict({ run, approved: head, get, token }) })
+  console.log(`Publication gate passed: ${result.approved}, ${result.version}, Quality run ${result.qualityRunId}, decision ${result.qualityDecision}, shadcn ${result.cli}`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await run()
