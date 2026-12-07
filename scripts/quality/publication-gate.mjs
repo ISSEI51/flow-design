@@ -1,15 +1,15 @@
 /** Fail closed before packaging a manual Pages publication. */
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { verifiedArtifact } from "./github-artifact.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const repository = "ISSEI51/flow-design"
 const version = "v0.1.0"
 const requiredJobs = ["plan", "static", "registry-install", "site-browser", "preview-full"]
+const allJobs = [...requiredJobs, "preview-full-run1", "preview-full-review", "preview-scoped"]
 const shaPattern = /^[0-9a-f]{40}$/
 
 function requireCondition(value, reason) {
@@ -45,20 +45,23 @@ export async function verifyPublication({ env, head, manifest, get, readVerdict 
   let qualityRun = null
   let qualityDecision = null
   for (const run of completed) {
-    const jobs = await get(`/actions/runs/${run.id}/jobs?per_page=100`)
-    if (!Array.isArray(jobs.jobs) || jobs.total_count !== jobs.jobs.length || new Set(jobs.jobs.map((job) => job.name)).size !== jobs.jobs.length) continue
+    if (!Number.isInteger(run.run_attempt) || run.run_attempt < 1) continue
+    const jobs = await get(`/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`)
+    if (!Array.isArray(jobs.jobs) || jobs.total_count !== allJobs.length || jobs.jobs.length !== allJobs.length ||
+        new Set(jobs.jobs.map((job) => job.name)).size !== allJobs.length ||
+        new Set(jobs.jobs.map((job) => job.id)).size !== allJobs.length ||
+        !jobs.jobs.every((job) => allJobs.includes(job.name) && Number.isSafeInteger(job.id) && job.id > 0 &&
+          job.run_id === run.id && job.head_sha === approved && job.status === "completed")) continue
     if (!requiredJobs.every((name) => jobs.jobs.some((job) => job.name === name && job.status === "completed" && job.conclusion === "success"))) continue
     const rawJob = jobs.jobs.find((job) => job.name === "preview-full-run1")
     const reviewJob = jobs.jobs.find((job) => job.name === "preview-full-review")
-    if (!rawJob || !jobs.jobs.every((job) => job.status === "completed" &&
-        (requiredJobs.includes(job.name) || job.name === rawJob.name || job.name === reviewJob.name) &&
-        (job.conclusion === "success" || (job.name === rawJob.name && job.conclusion === "failure") ||
-          (job.name === reviewJob.name && job.conclusion === "skipped")))) continue
-    if (!Number.isInteger(run.run_attempt) || run.run_attempt < 1) continue
+    const scopedJob = jobs.jobs.find((job) => job.name === "preview-scoped")
+    if (!rawJob || !reviewJob || scopedJob?.conclusion !== "skipped" ||
+        !["success", "failure"].includes(rawJob.conclusion) || !["success", "skipped"].includes(reviewJob.conclusion)) continue
     const verdict = await readVerdict(run)
     if (verdict?.verdict !== "pass" || verdict.sha !== approved || verdict.tree !== approvedCommit.tree.sha ||
         verdict.runId !== String(run.id) || verdict.runAttempt !== String(run.run_attempt)) continue
-    const raw = run.conclusion === "success" && rawJob.conclusion === "success" && (!reviewJob || reviewJob.conclusion === "skipped") &&
+    const raw = run.conclusion === "success" && rawJob.conclusion === "success" && reviewJob.conclusion === "skipped" &&
       verdict.decision === "raw-pass" && (!verdict.rawVerdict || verdict.rawVerdict === "pass")
     const evaluated = run.conclusion === "failure" && rawJob.conclusion === "failure" && reviewJob?.conclusion === "success" &&
       verdict.decision === "evaluated-failures" && verdict.rawVerdict === "fail" && Array.isArray(verdict.failedTests) &&
@@ -70,23 +73,9 @@ export async function verifyPublication({ env, head, manifest, get, readVerdict 
 }
 
 export async function readRunVerdict({ run, approved, get, token }) {
-  const listing = await get(`/actions/runs/${run.id}/artifacts?per_page=100`)
-  const name = `preview-full-${run.id}-${run.run_attempt}-verdict`
-  const matches = (listing.artifacts ?? []).filter((artifact) => artifact.name === name && !artifact.expired &&
-    artifact.workflow_run?.id === run.id && artifact.workflow_run?.head_sha === approved)
-  requireCondition(matches.length === 1, "Exactly one current-attempt Quality verdict artifact is required")
-  const response = await fetch(`https://api.github.com/repos/${repository}/actions/artifacts/${matches[0].id}/zip`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
-  })
-  requireCondition(response.ok, `Quality verdict artifact download failed: HTTP ${response.status}`)
-  const bytes = Buffer.from(await response.arrayBuffer())
-  requireCondition(bytes.length > 0 && bytes.length < 1_000_000, "Quality verdict artifact size is invalid")
-  const dir = await mkdtemp(join(tmpdir(), "flow-quality-verdict-"))
-  try {
-    const archive = join(dir, "verdict.zip")
-    await writeFile(archive, bytes)
-    return JSON.parse(execFileSync("unzip", ["-p", archive, "verdict.json"], { encoding: "utf8", maxBuffer: 1_000_000 }))
-  } finally { await rm(dir, { recursive: true, force: true }) }
+  const artifact = await verifiedArtifact({ repository, token, get, runId: run.id,
+    attempt: run.run_attempt, sha: approved, suffix: "verdict", file: "verdict.json" })
+  return JSON.parse(artifact.content)
 }
 
 async function run() {

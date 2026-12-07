@@ -55,7 +55,7 @@ jobs:
       - run: npm run site:typecheck
       - run: npm run registry:verify
       - run: node --test scripts/registry/tests/artifact-integrity.test.mjs
-      - run: node --test scripts/quality/publication-gate.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/verify/full-scripts.test.mjs
+      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/verify/full-scripts.test.mjs
       - run: npm run quality:site
       - run: npm run quality:artifact
 
@@ -221,12 +221,7 @@ jobs:
           node-version-file: .node-version
       # lockfile の playwright-core/browsers.json を判定に使う。ブラウザの導入・起動はしない。
       - run: npm ci --ignore-scripts
-      # この workflow の実行と attempt の名前で取得する（別の実行や前の attempt の artifact は取得しない）
-      - name: Download run 1 evidence
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-run1
-          path: ${{ runner.temp }}/preview-full-judge/run1
+      # judge が GitHub 発行の artifact ID/digest を照合し、ZIP の実バイトを検証してから展開する。
       - name: Judge the run
         if: always()
         shell: bash

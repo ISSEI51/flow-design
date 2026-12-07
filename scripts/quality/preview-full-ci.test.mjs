@@ -148,6 +148,11 @@ async function reviewedScenario(change = () => {}) {
   state.env.NEEDS_JSON = JSON.stringify({ ...NEEDS, "preview-full-run1": { result: "failure" }, "preview-full-review": { result: "success" } })
   const environment = { id: 5, name: "linux-full-failure-review", can_admins_bypass: false, protection_rules: [{ type: "required_reviewers", prevent_self_review: true, reviewers: [{ type: "User", reviewer: { id: 2 } }] }] }
   const run = { id: 4747, run_attempt: 1, head_sha: SHA, repository: { full_name: "ISSEI51/flow-design" }, event: "pull_request", actor: { id: 1 }, triggering_actor: { id: 1 } }
+  const artifact = { id: 707, digest: `sha256:${"c".repeat(64)}`, zipSha256: "c".repeat(64), runId: 4747, attempt: 1, sha: SHA }
+  const jobs = { total_count: 2, jobs: [
+    { id: 900, run_id: 4747, head_sha: SHA, name: "preview-full-run1", status: "completed", conclusion: "failure" },
+    { id: 901, run_id: 4747, head_sha: SHA, name: "preview-full-review", status: "completed", conclusion: "success" },
+  ] }
   const pull = { state: "open", base: { repo: { full_name: "ISSEI51/flow-design" } }, head: { repo: { full_name: "ISSEI51/flow-design" } }, merge_commit_sha: SHA, user: { id: 1 } }
   state.env.GITHUB_REPOSITORY = "ISSEI51/flow-design"
   for (const phase of ["ci-start.json", "ci-end.json"]) state.run1[phase].github.repository = state.env.GITHUB_REPOSITORY
@@ -155,9 +160,10 @@ async function reviewedScenario(change = () => {}) {
   const failures = failureInventory(state.run1["out/summary.jsonl"], join(dir, "run1"))
   const evidence = { schema: 1, repository: state.env.GITHUB_REPOSITORY, workflow: state.env.GITHUB_WORKFLOW_REF,
     runId: 4747, attempt: 1, sha: SHA, tree: CHECKOUT.tree,
+    rawArtifactId: artifact.id, rawArtifactDigest: artifact.digest, rawJobId: 900, reviewJobId: 901,
     failures: [{ id: failures[0].id, classification: "ci-environment", cause: "Measured runner process failure with an independent trace", impact: "The product behaved correctly in a focused rerun on the same commit", evidence: "https://github.com/ISSEI51/flow-design/actions/runs/4747", productProof: null, knownIssue: null }] }
   const approvals = [{ state: "approved", environments: [{ id: 5, name: environment.name }], user: { id: 2, login: "reviewer" }, comment: JSON.stringify(evidence) }]
-  change({ state, environment, run, pull, evidence, approvals, failures, dir })
+  change({ state, environment, run, pull, jobs, artifact, evidence, approvals, failures, dir })
   // Rewrite the fixture after mutations, including changes to raw records.
   rmSync(join(dir, "run1"), { recursive: true, force: true })
   writeData(join(dir, "run1"), state.run1)
@@ -165,11 +171,12 @@ async function reviewedScenario(change = () => {}) {
     if (path === "/environments/linux-full-failure-review") return environment
     if (path === "/actions/runs/4747/approvals") return approvals
     if (path === "/actions/runs/4747/attempts/1") return run
+    if (path === "/actions/runs/4747/attempts/1/jobs?per_page=100") return jobs
     if (path === "/pulls/37") return pull
     if (path === "/collaborators/reviewer/permission") return { permission: "write" }
     throw new Error(`unexpected API path ${path}`)
   }
-  try { return await judgeWithReview({ dir, env: state.env, checkout: CHECKOUT, get }) }
+  try { return await judgeWithReview({ dir, env: state.env, checkout: CHECKOUT, get, artifact }) }
   finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
@@ -194,9 +201,25 @@ test("test-specific proof and a tracked minor product issue are separate support
   }
 })
 
+test("an earlier attempt's approved artifact cannot replace the current attempt's review", async () => {
+  const result = await reviewedScenario((s) => {
+    const earlier = { ...s.evidence, attempt: 0, rawArtifactId: 706, rawArtifactDigest: `sha256:${"b".repeat(64)}` }
+    s.approvals.unshift({ ...s.approvals[0], comment: JSON.stringify(earlier) })
+  })
+  assert.equal(result.verdict, "pass", result.reasons.join("; "))
+  assert.equal(result.decision, "evaluated-failures")
+})
+
 test("reviewed failures reject wrong attempt, checkout, missing or duplicate IDs, and unknown causes", async () => {
   const cases = [
     [(s) => { s.evidence.attempt = 2 }, "different checkout or attempt"],
+    [(s) => { s.evidence.rawArtifactId = 708 }, "exactly one approved review"],
+    [(s) => { s.evidence.rawArtifactDigest = `sha256:${"d".repeat(64)}` }, "exactly one approved review"],
+    [(s) => { s.evidence.rawJobId = 902 }, "different artifact or job"],
+    [(s) => { s.evidence.reviewJobId = 902 }, "different artifact or job"],
+    [(s) => { s.jobs.jobs[1].head_sha = "d".repeat(40) }, "current-attempt raw or review job identity"],
+    [(s) => { s.jobs.jobs[1].id = s.jobs.jobs[0].id }, "current-attempt raw or review job identity"],
+    [(s) => { s.artifact.zipSha256 = "d".repeat(64) }, "raw artifact identity or ZIP digest"],
     [(s) => { s.evidence.tree = "c".repeat(40) }, "different checkout or attempt"],
     [(s) => { s.evidence.failures = [] }, "failure count differs"],
     [(s) => { s.evidence.failures.push({ ...s.evidence.failures[0] }) }, "failure count differs"],
@@ -363,7 +386,7 @@ test("job records reject a wrong job, commit, or changed tree", () => {
   assert.equal(dirtyCount("?? node_modules\n M package.json\n?? x\n"), 2)
 })
 
-test("the judge command writes a failing verdict when the artifact is missing, also through a symlink", () => {
+test("the judge command rejects an unverified artifact without a GitHub token, also through a symlink", () => {
   const dir = mkdtempSync(join(tmpdir(), "preview-full-judge-cli-"))
   try {
     symlinkSync(here, join(dir, "quality-link"))
@@ -373,7 +396,7 @@ test("the judge command writes a failing verdict when the artifact is missing, a
       assert.equal(result.status, 1, script)
       const verdict = JSON.parse(readFileSync(join(target, "verdict.json"), "utf8"))
       assert.equal(verdict.verdict, "fail")
-      assert.ok(verdict.reasons.some((r) => r.includes("artifact preview-full-4747-1-run1 is missing")))
+      assert.ok(verdict.reasons.some((r) => r.includes("GITHUB_TOKEN is required")))
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })

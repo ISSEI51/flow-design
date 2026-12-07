@@ -697,7 +697,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 
 Linux の 7 段階は省略せず 1 回実行する。`preview-full-run1` の終了コード、生の `verdict.json`、ログ、テストの選択・期限・retry・skip は変更しない。生の失敗がある場合、`preview-full` は失敗したテストの一覧と件数をログから照合し、保護された GitHub Environment `linux-full-failure-review` の承認履歴を確認する。この Environment は required reviewers と prevent self-review を設定し、管理者bypassを禁止する必要があり、未設定または承認がなければ判定は失敗する。承認者はリポジトリの write または admin 権限を持ち、失敗の原因、製品への影響、根拠を各テストIDに対して記録する。テスト固有の分類には正常な製品動作の独立証拠、軽微な製品問題には同じリポジトリの既知Issueを要求する。重大な製品・安全・アクセシビリティ問題、原因や影響が不明な失敗は許容分類に含めない。
 
-承認は同じリポジトリ、workflow、run ID、attempt、checkout SHA/tree、および全失敗IDに結び付ける。`preview-full` は生の合格を `raw-pass`、承認された失敗を `evaluated-failures` として保存する。`publication-gate` は成功した必須jobに加えて、その main Quality run/attempt の判定artifactからどちらの決定か確認する。この評価は macOS の正式2連続成功、Linux の static/site-browser/registry-install、権利条件を緩めない。実際の承認コメントと操作手順は [Linux失敗評価](../../quality/linux-failure-review.md) を参照する。
+承認は同じリポジトリ、workflow、run ID、attempt、checkout SHA/tree、当該attemptのraw/review jobのGitHub ID、raw artifactの一意なGitHub IDとdigest、および全失敗IDに結び付ける。取得したZIPの実バイトもartifactのdigestと比較する。`preview-full` は生の合格を `raw-pass`、承認された失敗を `evaluated-failures` として保存する。`publication-gate` は成功した必須jobに加えて、その main Quality run/attempt の判定artifactのGitHub ID/digestとZIP実バイトを照合し、どちらの決定か確認する。Qualityの予定job `preview-scoped` はmainではcompleted/skippedだけを許可し、未知job、必須jobのskip・取消は拒否する。この評価は macOS の正式2連続成功、Linux の static/site-browser/registry-install、権利条件を緩めない。実際の承認コメントと操作手順は [Linux失敗評価](../../quality/linux-failure-review.md) を参照する。
 
 ## 14. 担当ごとのファイル
 

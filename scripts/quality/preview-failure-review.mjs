@@ -35,8 +35,20 @@ export function failureInventory(summary, artifact) {
   return failures
 }
 
+export function currentApprovals(approvals, environment, artifact) {
+  if (!Array.isArray(approvals)) return []
+  return approvals.filter((approval) => {
+    if (approval?.state !== "approved" || !approval.environments?.some((item) =>
+      item.id === environment?.id && item.name === environment?.name)) return false
+    try {
+      const comment = JSON.parse(approval.comment)
+      return comment.rawArtifactId === artifact?.id && comment.rawArtifactDigest === artifact?.digest
+    } catch { return false }
+  })
+}
+
 /** GitHub's protected Environment approval, never a workflow input, is the authority. */
-export function reviewProblems({ env, checkout, failures, environment, approvals, run, pull, reviewerPermission, reviewJob }) {
+export function reviewProblems({ env, checkout, failures, environment, approvals, run, pull, jobs, artifact, reviewerPermission, reviewJob }) {
   const problems = []
   const required = environment?.protection_rules?.filter((rule) => rule.type === "required_reviewers") ?? []
   if (environment?.name !== "linux-full-failure-review" || environment?.can_admins_bypass !== false || required.length !== 1 ||
@@ -45,13 +57,22 @@ export function reviewProblems({ env, checkout, failures, environment, approvals
       run?.head_sha !== env.GITHUB_SHA || run?.repository?.full_name !== env.GITHUB_REPOSITORY ||
       run?.event !== env.GITHUB_EVENT_NAME || !["pull_request", "push"].includes(run?.event)) problems.push("GitHub run attempt differs from the raw run")
   if (reviewJob !== "success") problems.push("review job did not complete successfully")
+  const jobRows = jobs?.jobs
+  const selectedJobs = (name) => Array.isArray(jobRows) ? jobRows.filter((job) => job.name === name) : []
+  const rawJobs = selectedJobs("preview-full-run1")
+  const reviewJobs = selectedJobs("preview-full-review")
+  if (!Array.isArray(jobRows) || jobs.total_count !== jobRows.length || rawJobs.length !== 1 || reviewJobs.length !== 1 ||
+      !Number.isSafeInteger(rawJobs[0]?.id) || rawJobs[0].id < 1 ||
+      !Number.isSafeInteger(reviewJobs[0]?.id) || reviewJobs[0].id < 1 || rawJobs[0].id === reviewJobs[0].id ||
+      ![[rawJobs[0], "failure"], [reviewJobs[0], "success"]].every(([job, conclusion]) =>
+        job?.run_id === Number(env.GITHUB_RUN_ID) && job?.head_sha === env.GITHUB_SHA &&
+        job?.status === "completed" && job?.conclusion === conclusion)) problems.push("current-attempt raw or review job identity is invalid")
   if (env.GITHUB_EVENT_NAME === "pull_request" && (pull?.state !== "open" || pull?.base?.repo?.full_name !== env.GITHUB_REPOSITORY ||
       pull?.head?.repo?.full_name !== env.GITHUB_REPOSITORY || pull?.merge_commit_sha !== env.GITHUB_SHA ||
       !Number.isInteger(pull?.user?.id))) problems.push("pull request does not identify the judged merge commit")
   if (env.GITHUB_EVENT_NAME === "push" && env.GITHUB_REF !== "refs/heads/main") problems.push("evaluated push is not on main")
   if (!Array.isArray(approvals)) return [...problems, "approval history is missing"]
-  const matching = approvals.filter((approval) => approval?.state === "approved" &&
-    approval.environments?.some((item) => item.id === environment?.id && item.name === environment?.name))
+  const matching = currentApprovals(approvals, environment, artifact)
   if (matching.length !== 1) return [...problems, `expected exactly one approved review, got ${matching.length}`]
   const approval = matching[0]
   if (!Number.isInteger(approval.user?.id) || !Number.isInteger(run?.actor?.id) || !Number.isInteger(run?.triggering_actor?.id) ||
@@ -59,11 +80,14 @@ export function reviewProblems({ env, checkout, failures, environment, approvals
       !["admin", "write"].includes(reviewerPermission)) problems.push("reviewer identity or repository permission is invalid")
   let evidence
   try { evidence = JSON.parse(approval.comment) } catch { problems.push("approval comment is not JSON") }
-  if (!object(evidence) || Object.keys(evidence).sort().join() !== "attempt,failures,repository,runId,schema,sha,tree,workflow") return [...problems, "approval comment schema is invalid"]
+  if (!object(evidence) || Object.keys(evidence).sort().join() !== "attempt,failures,rawArtifactDigest,rawArtifactId,rawJobId,repository,reviewJobId,runId,schema,sha,tree,workflow") return [...problems, "approval comment schema is invalid"]
   if (evidence.schema !== 1 || evidence.repository !== env.GITHUB_REPOSITORY ||
       evidence.runId !== Number(env.GITHUB_RUN_ID) || evidence.attempt !== Number(env.GITHUB_RUN_ATTEMPT) ||
       evidence.sha !== env.GITHUB_SHA || evidence.tree !== checkout.tree ||
       evidence.workflow !== env.GITHUB_WORKFLOW_REF || !sha.test(evidence.sha) || !sha.test(evidence.tree)) problems.push("approval comment identifies a different checkout or attempt")
+  if (evidence.rawArtifactId !== artifact?.id || evidence.rawArtifactDigest !== artifact?.digest ||
+      artifact?.digest !== `sha256:${artifact?.zipSha256}` || evidence.rawJobId !== rawJobs[0]?.id ||
+      evidence.reviewJobId !== reviewJobs[0]?.id) problems.push("approval comment identifies a different artifact or job")
   if (!Array.isArray(evidence.failures) || evidence.failures.length !== failures.length) return [...problems, "approval failure count differs from the raw inventory"]
   const expected = new Set(failures.map((failure) => failure.id))
   const seen = new Set()

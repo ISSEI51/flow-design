@@ -39,7 +39,8 @@ import os from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { verdictReasons } from "../verify/verdict.mjs"
-import { failureInventory, reviewProblems } from "./preview-failure-review.mjs"
+import { currentApprovals, failureInventory, reviewProblems } from "./preview-failure-review.mjs"
+import { verifiedArtifact } from "./github-artifact.mjs"
 
 export const RUN_JOBS = { 1: "preview-full-run1" }
 export const NEEDED_JOBS = ["plan", "static", RUN_JOBS[1]]
@@ -58,6 +59,7 @@ export const FINGERPRINT_FILES = [
   "scripts/verify/lock.pl",
   "scripts/quality/preview-full-ci.mjs",
   "scripts/quality/preview-failure-review.mjs",
+  "scripts/quality/github-artifact.mjs",
   ".github/workflows/quality.yml",
 ]
 /** 記録だけにする実行環境の値 */
@@ -439,9 +441,13 @@ export function judge({ dir, env, checkout }) {
 }
 
 /** Evaluate a complete raw failure only after GitHub's protected Environment review. */
-export async function judgeWithReview({ dir, env, checkout, get }) {
+export async function judgeWithReview({ dir, env, checkout, get, artifact }) {
   const strict = judge({ dir, env, checkout })
-  if (strict.verdict === "pass") return { ...strict, decision: "raw-pass" }
+  if (!artifact || artifact.runId !== Number(env.GITHUB_RUN_ID) || artifact.attempt !== Number(env.GITHUB_RUN_ATTEMPT) ||
+      artifact.sha !== env.GITHUB_SHA || !Number.isSafeInteger(artifact.id) || !/^sha256:[a-f0-9]{64}$/.test(artifact.digest ?? "") ||
+      artifact.digest !== `sha256:${artifact.zipSha256}`) return { ...strict, verdict: "fail", decision: "unverified-artifact", reasons: ["raw artifact identity or ZIP digest is unverified"] }
+  const rawArtifact = { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }
+  if (strict.verdict === "pass") return { ...strict, decision: "raw-pass", rawArtifact }
   const reasons = []
   const needs = JSON.parse(env.NEEDS_JSON ?? "null")
   if (env.GITHUB_REPOSITORY !== "ISSEI51/flow-design" || !["pull_request", "push"].includes(env.GITHUB_EVENT_NAME)) reasons.push("unsupported repository or event")
@@ -461,19 +467,21 @@ export async function judgeWithReview({ dir, env, checkout, get }) {
   if (reasons.length) return { ...strict, decision: "rejected-raw-failure", reasons }
   const runId = env.GITHUB_RUN_ID
   const attempt = env.GITHUB_RUN_ATTEMPT
-  const [environment, approvals, run] = await Promise.all([
+  const [environment, approvals, run, jobs] = await Promise.all([
     get("/environments/linux-full-failure-review"),
     get(`/actions/runs/${runId}/approvals`),
     get(`/actions/runs/${runId}/attempts/${attempt}`),
+    get(`/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`),
   ])
   const pullNumber = /^refs\/pull\/([1-9][0-9]*)\/merge$/.exec(env.GITHUB_REF ?? "")?.[1]
   const pull = env.GITHUB_EVENT_NAME === "pull_request" && pullNumber ? await get(`/pulls/${pullNumber}`) : null
-  const selected = approvals?.filter((approval) => approval?.state === "approved" && approval.environments?.some((item) => item.id === environment?.id && item.name === environment?.name)) ?? []
+  const selected = currentApprovals(approvals, environment, artifact)
   const reviewer = selected.length === 1 ? selected[0].user?.login : null
   const permission = reviewer ? (await get(`/collaborators/${encodeURIComponent(reviewer)}/permission`)).permission : null
-  reasons.push(...reviewProblems({ env, checkout, failures: inventory, environment, approvals, run, pull, reviewerPermission: permission, reviewJob: needs?.["preview-full-review"]?.result }))
+  reasons.push(...reviewProblems({ env, checkout, failures: inventory, environment, approvals, run, pull, jobs, artifact,
+    reviewerPermission: permission, reviewJob: needs?.["preview-full-review"]?.result }))
   return { ...strict, verdict: reasons.length ? "fail" : "pass", decision: reasons.length ? "review-rejected" : "evaluated-failures", reasons,
-    rawVerdict: "fail", rawReasons: raw.verdict.reasons, failedTests: inventory, reviewer: selected.length === 1 ? selected[0].user?.login : null }
+    rawVerdict: "fail", rawReasons: raw.verdict.reasons, rawArtifact, failedTests: inventory, reviewer: selected.length === 1 ? selected[0].user?.login : null }
 }
 
 export function checkoutOf(repo = root) {
@@ -517,6 +525,7 @@ async function main(argv, env) {
     if (!target) throw new Error("usage: preview-full-ci.mjs judge <judge-dir>")
     let result
     try {
+      if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is required to verify the raw artifact")
       const get = async (path) => {
         const response = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}${path}`, { headers: {
           Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
@@ -524,7 +533,9 @@ async function main(argv, env) {
         if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
         return response.json()
       }
-      result = await judgeWithReview({ dir: target, env, checkout: checkoutOf(), get })
+      const artifact = await verifiedArtifact({ repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN, get,
+        runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, suffix: "run1", extractTo: join(target, "run1") })
+      result = await judgeWithReview({ dir: target, env, checkout: checkoutOf(), get, artifact })
     } catch (error) {
       result = { verdict: "fail", reasons: [`judge error: ${error?.message ?? error}`] }
     }

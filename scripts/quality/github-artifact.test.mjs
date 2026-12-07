@@ -1,0 +1,39 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { selectArtifact, verifiedArtifact } from "./github-artifact.mjs"
+
+const sha = "a".repeat(40)
+const identity = { repository: "ISSEI51/flow-design", token: "fixture-token", runId: "4747", attempt: "1", sha, suffix: "run1" }
+
+test("GitHub artifact ID, HEAD and ZIP byte digest bind a raw attempt", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "flow-github-artifact-test-"))
+  try {
+    writeFileSync(join(dir, "ci-start.json"), "fixture\n")
+    execFileSync("zip", ["-q", "artifact.zip", "ci-start.json"], { cwd: dir })
+    const bytes = readFileSync(join(dir, "artifact.zip"))
+    const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`
+    const item = { id: 707, name: "preview-full-4747-1-run1", digest, size_in_bytes: bytes.length,
+      expired: false, workflow_run: { id: 4747, head_sha: sha } }
+    const listing = { total_count: 1, artifacts: [item] }
+    const fetchImpl = async () => new Response(bytes, { status: 200 })
+    const result = await verifiedArtifact({ ...identity, get: async () => listing, fetchImpl, extractTo: join(dir, "raw") })
+    assert.equal(result.id, 707)
+    assert.equal(result.digest, digest)
+    assert.equal(readFileSync(join(dir, "raw/ci-start.json"), "utf8"), "fixture\n")
+    for (const wrong of [
+      { ...item, id: null }, { ...item, digest: `sha256:${"b".repeat(64)}` },
+      { ...item, workflow_run: { id: 4748, head_sha: sha } },
+      { ...item, workflow_run: { id: 4747, head_sha: "b".repeat(40) } },
+      { ...item, name: "preview-full-4747-2-run1" }, { ...item, expired: true },
+    ]) await assert.rejects(verifiedArtifact({ ...identity, get: async () => ({ total_count: 1, artifacts: [wrong] }), fetchImpl }))
+    await assert.rejects(verifiedArtifact({ ...identity, get: async () => listing,
+      fetchImpl: async () => new Response(Buffer.from(bytes).fill(0), { status: 200 }) }))
+    assert.throws(() => selectArtifact({ total_count: 2, artifacts: [item, { ...item, id: 708 }] }, { name: item.name, runId: 4747, sha }))
+    assert.equal(existsSync(join(dir, "raw/ci-start.json")), true)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
