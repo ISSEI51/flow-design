@@ -9,7 +9,6 @@
 //       Playwright の段階は passed が 1 件以上、pageErrors の unexplained と consoleProduct が 0、vite（HMR の更新、再読み込み、
 //       依存の再最適化）と anomalies がすべて 0、各回の終了で same-head=yes かつ dirty=0 であること。
 import fs from "node:fs"
-import { fileURLToPath } from "node:url"
 
 /** summary.jsonl の行と runs.jsonl の行から、不合格の理由を返す（空なら合格） */
 export function verdictReasons(lines, runs, expected) {
@@ -41,10 +40,11 @@ export function readJsonl(file) {
   return fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l))
 }
 
-// 直接実行の判定は実体のパスで比べる（/tmp が /private/tmp への symlink である macOS で、pwd の論理パスから呼ばれても判定する）
-if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+// import.meta.main は直接実行だけで true になり、symlink 経由の直接実行も含む。
+if (import.meta.main) {
   const out = process.argv[2]
   const expected = Number(process.argv[3])
+  if (!out || !Number.isSafeInteger(expected) || expected < 1) throw new Error("usage: node verdict.mjs <output> <expected rows>")
   const lines = readJsonl(out + "/summary.jsonl")
   const runs = readJsonl(out + "/runs.jsonl")
   const reasons = verdictReasons(lines, runs, expected)
