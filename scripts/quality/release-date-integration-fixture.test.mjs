@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, copyFile, readdir, readFile, writeFile, rm } from "node
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { bindReviewedMac, bindReviewedSnapshot, buildFinalFromCleanCheckout, githubGet, verifyBaselineGithub, verifyDateOnlyIntegration } from "./release-date-integration-fixture.mjs"
+import { artifactFetchWithoutCredentialForward, bindReviewedMac, bindReviewedSnapshot, buildFinalFromCleanCheckout, compareFreshDatePair, githubGet, verifyBaselineGithub, verifyDateOnlyCiCandidate, verifyDateOnlyIntegration } from "./release-date-integration-fixture.mjs"
 
 const sha = "a".repeat(40)
 const tree = "b".repeat(40)
@@ -49,6 +49,7 @@ async function fixture(decision = "raw-pass", fixtureSha = sha, fixtureTree = tr
     head_sha: sha, head_branch: "main", event: "push", status: "completed", conclusion: decision === "raw-pass" ? "success" : "failure" }
   const responses = {
     "/actions/workflows/quality.yml": { id: 91, path: ".github/workflows/quality.yml" },
+    [`/actions/runs/${runId}`]: clone(run),
     [`/actions/runs/${runId}/attempts/${attempt}`]: run,
     [`/git/commits/${sha}`]: { tree: { sha: tree } },
     [`/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]: { jobs, total_count: jobs.length },
@@ -84,7 +85,7 @@ test("wrong attempt, tree, missing static job and skipped full job fail closed",
   const f = await fixture()
   try {
     for (const [name, change] of [
-      ["attempt", () => { f.run.run_attempt = 1 }],
+      ["attempt", () => { f.responses[`/actions/runs/${f.runId}`].run_attempt = 3 }],
       ["tree", () => { f.responses[`/git/commits/${sha}`].tree.sha = "c".repeat(40) }],
       ["static", () => { f.jobs.find((job) => job.name === "static").conclusion = "skipped" }],
       ["preview-full", () => { f.jobs.find((job) => job.name === "preview-full").conclusion = "skipped" }],
@@ -95,6 +96,43 @@ test("wrong attempt, tree, missing static job and skipped full job fail closed",
       for (const key of Object.keys(state)) f.responses[key] = state[key]
       f.run = f.responses[`/actions/runs/${f.runId}/attempts/${f.attempt}`]
       f.jobs = f.responses[`/actions/runs/${f.runId}/attempts/${f.attempt}/jobs?per_page=100`].jobs
+    }
+  } finally { await rm(f.dir, { recursive: true, force: true }) }
+})
+
+test("latest run rejects an older successful attempt even if its ZIPs and verdict still exist", async () => {
+  const f = await fixture()
+  try {
+    f.responses[`/actions/runs/${f.runId}`].run_attempt = f.attempt + 1
+    f.responses[`/actions/runs/${f.runId}`].conclusion = "failure"
+    await assert.rejects(verifyBaselineGithub(f.input), /latest main Quality attempt/)
+  } finally { await rm(f.dir, { recursive: true, force: true }) }
+})
+
+test("a new attempt appearing during artifact download invalidates the earlier check", async () => {
+  const f = await fixture()
+  try {
+    const fetchImpl = async (url) => {
+      f.responses[`/actions/runs/${f.runId}`].run_attempt = f.attempt + 1
+      return f.fetchImpl(url)
+    }
+    await assert.rejects(verifyBaselineGithub({ ...f.input, fetchImpl }), /changed during artifact verification/)
+  } finally { await rm(f.dir, { recursive: true, force: true }) }
+})
+
+test("missing, expired and wrong-SHA artifacts are rejected", async (t) => {
+  const f = await fixture()
+  try {
+    const listing = f.responses[`/actions/runs/${f.runId}/artifacts?per_page=100`]
+    for (const [name, change] of [
+      ["missing", () => { listing.artifacts.pop(); listing.total_count-- }],
+      ["expired", () => { listing.artifacts[0].expired = true }],
+      ["different SHA", () => { listing.artifacts[0].workflow_run.head_sha = "c".repeat(40) }],
+    ]) {
+      const prior = clone(listing)
+      change()
+      await t.test(name, async () => assert.rejects(verifyBaselineGithub(f.input)))
+      Object.assign(listing, prior)
     }
   } finally { await rm(f.dir, { recursive: true, force: true }) }
 })
@@ -145,6 +183,41 @@ test("GitHub transport is pinned to the repository and rejects an API error", as
   await assert.rejects(get("/actions/workflows/quality.yml"), /HTTP 404/)
   assert.deepEqual(seen, [["https://api.github.com/repos/ISSEI51/flow-design/actions/workflows/quality.yml", "Bearer fixture-token"]])
   await assert.rejects(get("/../another-repository"), /invalid GitHub API path/)
+})
+
+test("GitHub metadata transport accepts only fixed jobs and artifact paths without redirecting credentials", async () => {
+  const seen = []
+  const get = githubGet("fixture-token", async (url, options) => {
+    seen.push({ url, options })
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+  })
+  for (const path of ["/actions/runs/107/attempts/2/jobs?per_page=100", "/actions/runs/107/artifacts?per_page=100"]) await get(path)
+  assert.equal(seen.length, 2)
+  assert.ok(seen.every(({ url, options }) => url.startsWith("https://api.github.com/repos/ISSEI51/flow-design/") &&
+    options.redirect === "error" && options.headers.Authorization === "Bearer fixture-token"))
+  for (const path of ["https://example.invalid/steal", "//example.invalid/steal", "/repos/other/actions/runs/107", "/actions/runs/107/artifacts?per_page=99", "/actions/runs/107/../../../other"]) {
+    await assert.rejects(get(path), /invalid GitHub API path/)
+  }
+  assert.equal(seen.length, 2)
+})
+
+test("artifact redirect never forwards the GitHub token to storage", async () => {
+  const seen = []
+  const fetchImpl = async (url, options) => {
+    seen.push({ url, options })
+    return seen.length === 1 ? new Response(null, { status: 302, headers: { location: "https://storage.example.invalid/zip" } }) :
+      new Response("zip", { status: 200 })
+  }
+  const response = await artifactFetchWithoutCredentialForward(fetchImpl,
+    "https://api.github.com/repos/ISSEI51/flow-design/actions/artifacts/501/zip",
+    { headers: { Authorization: "Bearer fixture-token" } })
+  assert.equal(await response.text(), "zip")
+  assert.equal(seen[0].options.redirect, "manual")
+  assert.equal(seen[1].url, "https://storage.example.invalid/zip")
+  assert.deepEqual(seen[1].options, { redirect: "error", headers: { Accept: "application/octet-stream" } })
+  await assert.rejects(artifactFetchWithoutCredentialForward(async () =>
+    new Response(null, { status: 302, headers: { location: "http://storage.example.invalid/zip" } }),
+  "https://api.github.com/repos/ISSEI51/flow-design/actions/artifacts/501/zip", {}), /invalid GitHub artifact redirect/)
 })
 
 test("the integration fixture accepts a direct date-only child but never authorizes publication", async (t) => {
@@ -216,6 +289,16 @@ test("the integration fixture accepts a direct date-only child but never authori
           return input.project(options)
         } }), /reviewed baseline evidence changed during projection/)
       } finally { await writeFile(f.input.linuxArtifact, original) }
+    })
+    await t.test("same-environment pair build rejects occupied output before building", async () => {
+      await assert.rejects(compareFreshDatePair({ repo, baseSha, finalSha, stage: dir }), /paired build target must be a new temporary path/)
+    })
+    await t.test("fixed CI entry rejects absent token without accepting injected adapters", async () => {
+      await assert.rejects(verifyDateOnlyCiCandidate({ repo, baseSha, finalSha, stage: join(dir, "unused"),
+        runId: f.runId, attempt: f.attempt, linuxVerdict: f.input.linuxVerdict,
+        linuxArtifact: f.input.linuxArtifact, get: f.get, fetchImpl: f.fetchImpl,
+        buildFinal: input.buildFinal, project: input.project }), /GitHub token is required/)
+      assert.deepEqual([built, projected], [2, 2])
     })
   } finally {
     if (f) await rm(f.dir, { recursive: true, force: true })

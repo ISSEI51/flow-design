@@ -7,9 +7,10 @@ import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { verifiedArtifact } from "./github-artifact.mjs"
-import { compareSource, verifyDateOnly } from "./verify-release-date-only.mjs"
+import { checkIsolatedHttp, compareArtifacts, compareSource, verifyDateOnly } from "./verify-release-date-only.mjs"
 
 const REPOSITORY = "ISSEI51/flow-design"
+const API_ORIGIN = `https://api.github.com/repos/${REPOSITORY}`
 const REQUIRED = ["plan", "static", "registry-install", "site-browser", "preview-full"]
 const ALL_JOBS = [...REQUIRED, "preview-full-run1", "preview-full-review", "preview-scoped"]
 const STEPS = ["typecheck", "preview:build", "test:tokens", "test:ssr", "test:patterns", "test:pages", "test:components"]
@@ -22,8 +23,14 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8",
 export function githubGet(token, fetchImpl = fetch) {
   requireValue(typeof token === "string" && token.length > 0, "GitHub token is required")
   return async (path) => {
-    requireValue(/^\/[a-z0-9/?=&.%-]+$/i.test(path) && !path.includes(".."), "invalid GitHub API path")
-    const response = await fetchImpl(`https://api.github.com/repos/${REPOSITORY}${path}`, {
+    requireValue(path === "/actions/workflows/quality.yml" ||
+      /^\/actions\/runs\/[1-9]\d*$/.test(path) ||
+      /^\/actions\/runs\/[1-9]\d*\/attempts\/[1-9]\d*$/.test(path) ||
+      /^\/actions\/runs\/[1-9]\d*\/attempts\/[1-9]\d*\/jobs\?per_page=100$/.test(path) ||
+      /^\/actions\/runs\/[1-9]\d*\/artifacts\?per_page=100$/.test(path) ||
+      /^\/git\/commits\/[a-f0-9]{40}$/.test(path), "invalid GitHub API path")
+    const response = await fetchImpl(`${API_ORIGIN}${path}`, {
+      redirect: "error",
       headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
     })
     requireValue(response.ok, `GitHub API ${path} returned HTTP ${response.status}`)
@@ -31,27 +38,45 @@ export function githubGet(token, fetchImpl = fetch) {
   }
 }
 
+/** GitHub artifact ZIPs redirect to storage; follow once over HTTPS without any API credential. */
+export async function artifactFetchWithoutCredentialForward(fetchImpl, url, options) {
+  requireValue(/^https:\/\/api\.github\.com\/repos\/ISSEI51\/flow-design\/actions\/artifacts\/[1-9]\d*\/zip$/.test(url),
+    "invalid GitHub artifact URL")
+  const response = await fetchImpl(url, { ...options, redirect: "manual" })
+  if (![301, 302, 303, 307, 308].includes(response.status)) return response
+  const location = response.headers.get("location")
+  const target = location && new URL(location, url)
+  requireValue(target?.protocol === "https:" && !target.username && !target.password, "invalid GitHub artifact redirect")
+  return fetchImpl(target.href, { redirect: "error", headers: { Accept: "application/octet-stream" } })
+}
+
 /**
  * The baseline must be a complete main push Quality attempt. A reviewed raw
  * failure is accepted only when GitHub's current-attempt review and judge jobs
  * completed and the authenticated verdict carries the bound review decision.
+ * Quality uploads retain artifacts for seven days; expired evidence is rejected.
  * The injected get/fetch functions are for tests; a trusted caller must use
  * githubGet with the GitHub token, not caller-provided JSON metadata.
  */
 export async function verifyBaselineGithub({ get, fetchImpl = fetch, token, baseSha, baseTree, runId, attempt, linuxVerdict, linuxArtifact }) {
   requireValue(typeof get === "function" && token && positive(runId) && positive(attempt) &&
     /^[a-f0-9]{40}$/.test(baseSha) && /^[a-f0-9]{40}$/.test(baseTree), "baseline GitHub identity is incomplete")
-  const [workflow, run, commit, jobs] = await Promise.all([
+  const [workflow, latest, run, commit, jobs] = await Promise.all([
     get("/actions/workflows/quality.yml"),
+    get(`/actions/runs/${runId}`),
     get(`/actions/runs/${runId}/attempts/${attempt}`),
     get(`/git/commits/${baseSha}`),
     get(`/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`),
   ])
   requireValue(positive(workflow?.id) && workflow.path === ".github/workflows/quality.yml" &&
+    latest?.id === runId && latest?.run_attempt === attempt && latest?.head_sha === baseSha &&
+    latest?.repository?.full_name === REPOSITORY && latest?.head_branch === "main" &&
+    latest?.event === "push" && latest?.status === "completed" &&
     run?.id === runId && run?.run_attempt === attempt && run?.workflow_id === workflow.id &&
     run?.repository?.full_name === REPOSITORY && run?.head_sha === baseSha &&
     run?.head_branch === "main" && run?.event === "push" && run?.status === "completed" &&
-    commit?.tree?.sha === baseTree, "baseline is not the requested main Quality checkout/tree")
+    run?.conclusion === latest.conclusion && commit?.tree?.sha === baseTree,
+  "baseline is not the latest main Quality attempt at the requested checkout/tree")
   const rows = jobs?.jobs
   requireValue(Array.isArray(rows) && jobs.total_count === ALL_JOBS.length && rows.length === ALL_JOBS.length &&
     new Set(rows.map((job) => job.name)).size === ALL_JOBS.length &&
@@ -66,7 +91,8 @@ export async function verifyBaselineGithub({ get, fetchImpl = fetch, token, base
   const evaluated = run.conclusion === "failure" && job("preview-full-run1")?.conclusion === "failure" &&
     job("preview-full-review")?.conclusion === "success"
   requireValue(raw || evaluated, "baseline run is neither raw pass nor reviewed raw failure")
-  const request = { repository: REPOSITORY, token, get, fetchImpl, runId, attempt, sha: baseSha }
+  const request = { repository: REPOSITORY, token, get,
+    fetchImpl: (url, options) => artifactFetchWithoutCredentialForward(fetchImpl, url, options), runId, attempt, sha: baseSha }
   const [rawArtifact, verdictArtifact] = await Promise.all([
     verifiedArtifact({ ...request, suffix: "run1" }),
     verifiedArtifact({ ...request, suffix: "verdict", file: "verdict.json" }),
@@ -87,10 +113,20 @@ export async function verifyBaselineGithub({ get, fetchImpl = fetch, token, base
   requireValue((await readFile(linuxVerdict, "utf8")) === verdictArtifact.content &&
     sha256(await readFile(linuxArtifact)) === rawArtifact.zipSha256,
   "local Linux evidence differs from authenticated GitHub artifact bytes")
+  const current = await get(`/actions/runs/${runId}`)
+  requireValue(current?.id === runId && current?.run_attempt === attempt && current?.head_sha === baseSha &&
+    current?.status === "completed" && current?.conclusion === run.conclusion,
+  "baseline Quality run changed during artifact verification")
   return { runId, attempt, sha: baseSha, tree: baseTree, decision: verdict.decision,
     localVerdictSha256: sha256(Buffer.from(verdictArtifact.content)), localRawZipSha256: rawArtifact.zipSha256,
     rawArtifact: { id: rawArtifact.id, digest: rawArtifact.digest },
     verdictArtifact: { id: verdictArtifact.id, digest: verdictArtifact.digest } }
+}
+
+/** CI transport has no caller-supplied metadata or fetch implementation. */
+export async function verifyBaselineGithubCi({ token, baseSha, baseTree, runId, attempt, linuxVerdict, linuxArtifact }) {
+  return verifyBaselineGithub({ get: githubGet(token), token, baseSha, baseTree, runId, attempt,
+    linuxVerdict, linuxArtifact })
 }
 
 /** Hash every Mac evidence file; a trusted reviewer adapter must authenticate this complete inventory. */
@@ -175,6 +211,46 @@ export async function buildFinalFromCleanCheckout({ repo, finalSha, stage }) {
   requireValue(git(checkout, "rev-parse", "HEAD") === finalSha && git(checkout, "status", "--porcelain") === "",
     "final build changed the checkout")
   return { site: join(checkout, "site/dist"), notes, checkout, sha: finalSha }
+}
+
+/**
+ * Build both commits under the same fixed Node process and dependency lock.
+ * This removes the need to attest an externally supplied baseline site snapshot.
+ * It does not authenticate the Mac full-pair or authorize publication.
+ */
+export async function compareFreshDatePair({ repo, baseSha, finalSha, stage }) {
+  const source = compareSource(repo, baseSha, finalSha)
+  const root = resolve(stage)
+  requireValue([resolve(tmpdir()), "/tmp", "/private/tmp"].some((prefix) => root.startsWith(`${prefix}${sep}`)) &&
+    !existsSync(root), "paired build target must be a new temporary path")
+  await mkdir(root)
+  const base = await buildFinalFromCleanCheckout({ repo, finalSha: baseSha, stage: join(root, "base") })
+  const final = await buildFinalFromCleanCheckout({ repo, finalSha, stage: join(root, "final") })
+  requireValue(base.sha === baseSha && final.sha === finalSha, "paired build SHA differs")
+  const artifacts = await compareArtifacts(base.site, final.site, source, base.notes, final.notes)
+  const http = { base: await checkIsolatedHttp(base.site, source.base),
+    final: await checkIsolatedHttp(final.site, source.final) }
+  return { dateOnlyProjectionVerified: true, publicationDecisionEligible: false,
+    baseSha, baseTree: source.baseTree, finalSha, finalTree: source.finalTree,
+    date: { before: source.before, after: source.after }, artifacts, http,
+    builds: { base: base.checkout, final: final.checkout },
+    snapshotAuthentication: "not-required-both-sites-built-in-one-process" }
+}
+
+/**
+ * Fixed CI entry; test collaborators are deliberately absent from its input.
+ * Its result is insufficient for publication until authenticated Mac review,
+ * final-SHA required jobs, live Pages, Registry install and rights checks pass.
+ */
+export async function verifyDateOnlyCiCandidate({ repo, baseSha, finalSha, stage, token,
+  runId, attempt, linuxVerdict, linuxArtifact }) {
+  const source = compareSource(repo, baseSha, finalSha)
+  const baseline = await verifyBaselineGithubCi({ token, baseSha, baseTree: source.baseTree,
+    runId, attempt, linuxVerdict, linuxArtifact })
+  const projection = await compareFreshDatePair({ repo, baseSha, finalSha, stage })
+  return { baseline, projection, scopedEvidenceReady: false, publicationDecisionEligible: false,
+    remaining: ["authenticated independent Mac review bound to base SHA/tree and evidence inventory digest",
+      "final SHA static, Quality required jobs, live Pages, Registry installation and rights decision"] }
 }
 
 /**
