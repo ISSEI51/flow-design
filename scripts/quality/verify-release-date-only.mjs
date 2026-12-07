@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { createServer } from "node:http"
+import { existsSync, realpathSync } from "node:fs"
 import { readFile, readdir, stat } from "node:fs/promises"
 import { join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -16,8 +17,34 @@ const MANIFEST = "registry/releases/manifest.json"
 const DATE_ARTIFACTS = ["r/changelog.json", "ja/changelog/index.html", "en/changelog/index.html"]
 const STEPS = ["typecheck", "preview:build", "test:tokens", "test:ssr", "test:patterns", "test:pages", "test:components"]
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex")
-const git = (repo, ...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
-const gitBlob = (repo, object) => execFileSync("git", ["-C", repo, "show", object], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 })
+// Read the stored objects only: replacement objects (refs/replace) must not substitute the commits, trees or blobs under review.
+const gitEnv = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" }
+const git = (repo, ...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", env: gitEnv, stdio: ["ignore", "pipe", "pipe"] }).trim()
+const gitBlob = (repo, object) => execFileSync("git", ["-C", repo, "show", object], { env: gitEnv, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 })
+/** Tree and parents from the raw commit object (grafts and replacement objects do not apply to cat-file with gitEnv). */
+function commitHeader(repo, sha) {
+  assert.equal(git(repo, "rev-parse", "--verify", `${sha}^{commit}`), sha, "commit identity differs")
+  const header = git(repo, "cat-file", "commit", sha).split("\n\n")[0].split("\n")
+  const tree = header.find((line) => line.startsWith("tree "))?.slice(5)
+  assert.match(tree ?? "", /^[0-9a-f]{40}$/, "commit tree is invalid")
+  assert.equal(git(repo, "cat-file", "-t", tree), "tree", "commit tree is invalid")
+  return { tree, parents: header.filter((line) => line.startsWith("parent ")).map((line) => line.slice(7)) }
+}
+const SHARED_LOCK = /^lock acquired (.+\/flow-design-verify\.lock) pid=([1-9]\d*) waited=\d+s$/
+/** Offsets where prior and next differ; each difference must be a whole occurrence of before (prior) and after (next) at the same offset. */
+export function dateOffsets(prior, next, before, after) {
+  assert.equal(next.length, prior.length, "change is not date text only")
+  const offsets = []
+  for (let i = 0; i < prior.length; i++) {
+    if (prior[i] === next[i]) continue
+    let start = -1
+    for (let j = Math.max(0, i - before.length + 1); j <= i && start < 0; j++) if (prior.startsWith(before, j) && next.startsWith(after, j)) start = j
+    assert.ok(start >= 0, "change is not date text only")
+    offsets.push(start)
+    i = start + before.length - 1
+  }
+  return offsets
+}
 const json = (bytes) => JSON.parse(bytes.toString())
 const readJson = async (path) => json(await readFile(path))
 
@@ -46,11 +73,15 @@ export function compareManifest(base, final) {
 export function compareSource(repo, baseSha, finalSha) {
   assert.match(baseSha, /^[0-9a-f]{40}$/)
   assert.match(finalSha, /^[0-9a-f]{40}$/)
-  let parent
-  try { parent = git(repo, "rev-parse", `${finalSha}^`) } catch { throw new Error("final must be a direct date-only child of the verified base") }
-  assert.equal(parent, baseSha, "final must be a direct date-only child of the verified base")
-  const changed = git(repo, "diff", "--name-only", baseSha, finalSha).split("\n")
-  assert.deepEqual(changed, [MANIFEST], "source includes code, test, config, lock, Registry or vendor changes")
+  assert.equal(git(repo, "for-each-ref", "--format=%(refname)", "refs/replace"), "", "Git replacement refs are not allowed")
+  assert.ok(!existsSync(resolve(repo, git(repo, "rev-parse", "--git-path", "info/grafts"))), "Git grafts are not allowed")
+  let finalCommit
+  try { finalCommit = commitHeader(repo, finalSha) } catch { throw new Error("final must be a direct date-only child of the verified base") }
+  assert.deepEqual(finalCommit.parents, [baseSha], "final must be a direct date-only child of the verified base")
+  const baseCommit = commitHeader(repo, baseSha)
+  const changed = git(repo, "diff-tree", "-r", "--no-renames", "--raw", "--no-abbrev", baseCommit.tree, finalCommit.tree).split("\n")
+  const change = /^:100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\t(.+)$/.exec(changed[0] ?? "")
+  assert.ok(changed.length === 1 && change?.[1] === MANIFEST, "source includes code, test, config, lock, Registry, vendor or mode changes")
   const baseText = gitBlob(repo, `${baseSha}:${MANIFEST}`).toString("utf8")
   const finalText = gitBlob(repo, `${finalSha}:${MANIFEST}`).toString("utf8")
   const base = JSON.parse(baseText)
@@ -67,7 +98,7 @@ export function compareSource(repo, baseSha, finalSha) {
     assert.equal(sha256(bytes), expected.sha256, `source archive tarball ${name} differs from manifest`)
     assert.equal(`sha512-${createHash("sha512").update(bytes).digest("base64")}`, expected.integrity, `source archive tarball ${name} SRI differs`)
   }
-  return { ...dates, base, final, baseManifestSha256: sha256(gitBlob(repo, `${baseSha}:${MANIFEST}`)), baseTree: git(repo, "rev-parse", `${baseSha}^{tree}`), finalTree: git(repo, "rev-parse", `${finalSha}^{tree}`) }
+  return { ...dates, base, final, baseManifestSha256: sha256(gitBlob(repo, `${baseSha}:${MANIFEST}`)), baseTree: baseCommit.tree, finalTree: finalCommit.tree }
 }
 
 async function allFiles(root, path = "") {
@@ -96,7 +127,16 @@ export async function compareArtifacts(baseSite, finalSite, source, baseNotes, f
       const prior = before.toString("utf8")
       const next = after.toString("utf8")
       assert.ok(next.includes(source.after), `${path}: new date absent`)
-      assert.equal(next.replaceAll(source.after, source.before), prior, `${path}: change is not date text only`)
+      let offsets
+      try { offsets = dateOffsets(prior, next, source.before, source.after) } catch { throw new Error(`${path}: change is not date text only`) }
+      if (path.endsWith(".html")) {
+        const oldTag = `<time datetime="${source.before}">${source.before}</time>`
+        const newTag = `<time datetime="${source.after}">${source.after}</time>`
+        assert.equal(prior.split(oldTag).length, 2, `${path}: one release <time> is required`)
+        assert.equal(next, prior.replace(oldTag, newTag), `${path}: change outside release <time>`)
+      } else {
+        assert.equal(offsets.length, 1, `${path}: exactly one JSON date occurrence must change`)
+      }
     }
   }
   assert.deepEqual(changed.sort(), [...DATE_ARTIFACTS].sort(), "exactly three date artifacts must change")
@@ -117,7 +157,7 @@ export async function compareArtifacts(baseSite, finalSite, source, baseNotes, f
   }
   assert.equal(await readFile(baseNotes, "utf8"), renderReleaseNotes(VERSION, source.base.versions[VERSION].release), "base notes differ from manifest")
   assert.equal(await readFile(finalNotes, "utf8"), renderReleaseNotes(VERSION, source.final.versions[VERSION].release), "final notes differ from manifest")
-  assert.equal((await readFile(finalNotes, "utf8")).replaceAll(source.after, source.before), await readFile(baseNotes, "utf8"), "notes changed beyond date")
+  assert.deepEqual(dateOffsets(await readFile(baseNotes, "utf8"), await readFile(finalNotes, "utf8"), source.before, source.after).length, 1, "notes must change in one date occurrence only")
   return { files: oldFiles.length, changed, immutableJson: 113, immutableTarballs: 1 }
 }
 
@@ -173,25 +213,65 @@ export async function verifyPriorEvidence(evidence, baseSha, baseTree) {
   }
   assert.deepEqual(verdictReasons(summary, runs, 14), [], "Mac full-pair raw results do not pass")
   assert.ok(env.os?.startsWith("macOS") && env.node === "v26.14.0" && env.nodeLts && env.workers === 3, "Mac environment differs")
-  const events = await readFile(join(mac, "events.log"), "utf8")
-  assert.match(events, /lock acquired .* pid=\d+ waited=\d+s/, "Mac shared-lock acquisition missing")
-  assert.match(events, /lock released .* pid=\d+ exit=0(?:\n|$)/, "Mac shared-lock release with exit 0 missing")
-  for (const run of [1, 2]) {
-    assert.match(events, new RegExp(`run ${run} start head=${baseSha} dirty=0 .*power=AC Power`), "Mac run start evidence missing")
-    assert.match(events, new RegExp(`run ${run} end head=${baseSha} dirty=0 same-head=yes power=AC Power`), "Mac run end evidence missing")
+  // events.log of one full-pair invocation (full-common.sh log() and lock.pl event()): one shared-lock acquisition, run 1, run 2, and the release by the same pid with exit 0
+  const marks = (await readFile(join(mac, "events.log"), "utf8")).split("\n")
+    .filter((line) => /^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d )?(?:lock (?:acquired|released) |run \d+ (?:start|end) |verdict exit=)/.test(line))
+    .map((line) => {
+      const match = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.*)$/.exec(line)
+      assert.ok(match, "Mac control event lacks timestamp")
+      const iso = match[1].replace(" ", "T") + "Z"
+      assert.equal(new Date(iso).toISOString(), iso.replace("Z", ".000Z"), "Mac control event timestamp is invalid")
+      return { time: match[1], event: match[2] }
+    })
+  assert.equal(marks.length, 7, "Mac events are not one lock acquisition, two consecutive runs, verdict and one release")
+  for (let i = 1; i < marks.length; i++) assert.ok(marks[i - 1].time <= marks[i].time, "Mac control events are out of time order")
+  const lock = SHARED_LOCK.exec(marks[0].event)
+  assert.ok(lock, "Mac shared-lock acquisition missing")
+  const bounds = []
+  for (const [at, run] of [[1, 1], [3, 2]]) {
+    assert.match(marks[at].event, new RegExp(`^run ${run} start head=${baseSha} dirty=0 load=.* power='AC Power'$`), "Mac run start evidence missing")
+    assert.equal(marks[at + 1].event, `run ${run} end head=${baseSha} dirty=0 same-head=yes power='AC Power'`, "Mac run end evidence missing")
+    assert.ok(marks[at].time < marks[at + 1].time, "Mac run has no positive interval")
+    bounds.push([marks[at].time, marks[at + 1].time])
+  }
+  assert.ok(marks[2].time < marks[3].time, "Mac runs overlap or are out of order")
+  assert.match(marks[5].event, /^verdict exit=0 (\{.*\})$/, "Mac verdict event with exit 0 missing")
+  assert.deepEqual(JSON.parse(marks[5].event.slice("verdict exit=0 ".length)), verdict, "Mac verdict event differs from verdict.json")
+  assert.equal(marks[6].event, `lock released ${lock[1]} pid=${lock[2]} exit=0`, "Mac shared-lock release with exit 0 missing")
+  const summaryOffset = String(summary[0].started ?? "").slice(-5)
+  for (const [index, line] of summary.entries()) {
+    assert.equal(line.exit, 0, `Mac summary exit ${index + 1} is nonzero`)
+    const start = String(line.started ?? "").slice(0, 19).replace("T", " ")
+    const end = String(line.ended ?? "").slice(0, 19).replace("T", " ")
+    assert.match(String(line.started ?? ""), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4}$/)
+    assert.match(String(line.ended ?? ""), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4}$/)
+    assert.equal(line.started.slice(-5), summaryOffset, "Mac summary timezone differs")
+    assert.equal(line.ended.slice(-5), summaryOffset, "Mac summary timezone differs")
+    const [runStart, runEnd] = bounds[Math.floor(index / 7)]
+    assert.ok(runStart <= start && start <= end && end <= runEnd, `Mac summary ${index + 1} is outside run interval`)
+    if (index % 7) assert.ok(summary[index - 1].ended <= line.started, `Mac summary ${index + 1} overlaps prior step`)
   }
   const linux = await readJson(evidence.linux.verdict)
   assert.equal(linux.verdict, "pass", "Linux full verdict is not pass")
   assert.deepEqual(linux.reasons, [], "Linux full verdict has reasons")
   assert.equal(linux.sha, baseSha, "Linux checked-out SHA differs")
   assert.deepEqual(linux.steps, STEPS, "Linux step set differs")
-  assert.match(String(linux.runId), /^\d+$/, "Linux run ID missing")
-  assert.match(String(linux.runAttempt), /^\d+$/, "Linux attempt missing")
+  for (const [value, label] of [[linux.runId, "run ID"], [linux.runAttempt, "attempt"]]) {
+    assert.ok((typeof value === "string" && /^[1-9]\d*$/.test(value) || typeof value === "number" && Number.isSafeInteger(value) && value > 0) && Number.isSafeInteger(Number(value)), `Linux ${label} must be a positive safe integer`)
+  }
   assert.ok(evidence.linux.artifact && evidence.linux.artifactSha256, "Linux full artifact and digest are required")
   assert.equal(sha256(await readFile(evidence.linux.artifact)), evidence.linux.artifactSha256, "Linux artifact digest differs")
   return { mac: { dir: mac, summarySha256: sha256(await readFile(join(mac, "summary.jsonl"))), verdictSha256: sha256(await readFile(join(mac, "verdict.json"))) }, linux: { runId: linux.runId, runAttempt: linux.runAttempt, verdictSha256: sha256(await readFile(evidence.linux.verdict)), artifactSha256: evidence.linux.artifactSha256 } }
 }
 
+/**
+ * This is a local differential check, not a publication gate. The evidence JSON
+ * contains caller-controlled paths and a caller-controlled digest. A trusted
+ * caller must separately bind the baseline raw/evaluated records and artifact
+ * to the GitHub run, attempt, checkout and API digest, bind the Mac output to
+ * its reviewed run, and use a fresh final-SHA site build. This function never
+ * returns publicationDecisionEligible=true from local inputs.
+ */
 export async function verifyDateOnly(options) {
   const source = compareSource(options.repo, options.baseSha, options.finalSha)
   const artifacts = await compareArtifacts(options.baseSite, options.finalSite, source, options.baseNotes, options.finalNotes)
@@ -200,10 +280,28 @@ export async function verifyDateOnly(options) {
   assert.ok(input.baseSiteSnapshot, "baseline site snapshot path is required")
   const snapshot = await verifyBaselineSnapshot(await readJson(input.baseSiteSnapshot), options.baseSite, source)
   const evidence = await verifyPriorEvidence(input, options.baseSha, source.baseTree)
-  return { dateOnlyProjectionVerified: true, baseSha: options.baseSha, baseTree: source.baseTree, finalSha: options.finalSha, finalTree: source.finalTree, date: { before: source.before, after: source.after }, artifacts, http, snapshot, evidence, remaining: ["final SHA independent review", "current static checks", "live Pages HTTP", "Registry Vite/Next install", "rights decision", "release owner approval"] }
+  return {
+    dateOnlyProjectionVerified: true,
+    publicationDecisionEligible: false,
+    evidenceAuthentication: "unverified-local-input",
+    baseSha: options.baseSha,
+    baseTree: source.baseTree,
+    finalSha: options.finalSha,
+    finalTree: source.finalTree,
+    date: { before: source.before, after: source.after },
+    artifacts, http, snapshot, evidence,
+    remaining: [
+      "independent GitHub API authentication of baseline raw/evaluated evidence and artifact for the same base SHA, run, attempt and API digest",
+      "authenticated origin of the Mac full-pair directory",
+      "fresh site build from the final SHA",
+      "final SHA main push Quality run with every required job (publication-gate)",
+      "final SHA independent review", "current static checks", "live Pages HTTP", "Registry Vite/Next install", "rights decision",
+    ],
+  }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Compare real paths (macOS /tmp is a symlink to /private/tmp), so a direct run never ends with exit 0 and no output.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const keys = ["repo", "baseSha", "finalSha", "baseSite", "finalSite", "baseNotes", "finalNotes", "evidence"]
   const options = Object.fromEntries(process.argv.slice(2).map((arg) => { const at = arg.indexOf("="); return [arg.slice(2, at), arg.slice(at + 1)] }))
   try {
