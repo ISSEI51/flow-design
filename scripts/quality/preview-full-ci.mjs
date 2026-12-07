@@ -469,7 +469,7 @@ export async function artifactHeadForCheckout({ env, checkout, get }) {
   const [pull, merge] = await Promise.all([get(`/pulls/${number}`), get(`/commits/${env.GITHUB_SHA}`)])
   if (pull?.number !== Number(number) || pull?.state !== "open" || pull?.head?.sha !== run.head_sha || pull?.base?.sha !== linked[0].base.sha ||
       pull.head.repo?.full_name !== env.GITHUB_REPOSITORY || pull.base.repo?.full_name !== env.GITHUB_REPOSITORY ||
-      pull.merge_commit_sha !== env.GITHUB_SHA || merge?.sha !== env.GITHUB_SHA || merge.tree?.sha !== checkout.tree ||
+      pull.merge_commit_sha !== env.GITHUB_SHA || merge?.sha !== env.GITHUB_SHA || merge.commit?.tree?.sha !== checkout.tree ||
       !Array.isArray(merge.parents) || merge.parents.length !== 2 || merge.parents[0]?.sha !== pull.base.sha ||
       merge.parents[1]?.sha !== pull.head.sha) throw new Error("PR merge checkout differs from the GitHub head, base or tree")
   return run.head_sha

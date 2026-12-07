@@ -151,7 +151,8 @@ test("saved PR #37 API shape binds run head to the tested merge checkout and tre
       base: { sha: base, repo: { url } } }] }
   const pull = { number: 37, state: "open", head: { sha: head, repo: { full_name: repo } },
     base: { sha: base, repo: { full_name: repo } }, merge_commit_sha: mergeSha }
-  const merge = { sha: mergeSha, tree: { sha: tree }, parents: [{ sha: base }, { sha: head }] }
+  // GET /commits/{sha} nests the tree under commit; GET /git/commits/{sha} does not.
+  const merge = { sha: mergeSha, commit: { tree: { sha: tree } }, parents: [{ sha: base }, { sha: head }] }
   const get = async (path) => {
     if (path === "/actions/runs/47803640311/attempts/1") return run
     if (path === "/pulls/37") return pull
@@ -168,6 +169,8 @@ test("saved PR #37 API shape binds run head to the tested merge checkout and tre
     [env, checkout, { ...run, head_sha: "f".repeat(40) }, pull, merge],
     [env, checkout, run, { ...pull, head: { ...pull.head, sha: "f".repeat(40) } }, merge],
     [env, checkout, run, pull, { ...merge, parents: [{ sha: head }, { sha: base }] }],
+    [env, checkout, run, pull, { sha: mergeSha, tree: { sha: tree }, parents: merge.parents }],
+    [env, checkout, run, pull, { ...merge, commit: { tree: { sha: "f".repeat(40) } } }],
   ]
   for (const [badEnv, badCheckout, badRun, badPull, badMerge] of cases) {
     const badGet = async (path) => path.startsWith("/actions/runs/") ? badRun : path.startsWith("/pulls/") ? badPull : badMerge
@@ -262,6 +265,20 @@ test("raw-pass does not request Environment or reviewer permission", async () =>
       get: async () => { throw new Error("raw-pass must not query the review API") } })
     assert.equal(result.verdict, "pass", result.reasons.join("; "))
     assert.equal(result.decision, "raw-pass")
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("a complete PR raw pass keeps the merge checkout SHA distinct from artifact metadata HEAD", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "preview-full-pr-raw-pass-"))
+  try {
+    writeData(join(dir, "run1"), runData(1))
+    const artifact = { id: 707, digest: `sha256:${"c".repeat(64)}`, zipSha256: "c".repeat(64),
+      runId: 4747, attempt: 1, sha: SHA, metadataSha: "88da616d396c6cae3772c5a864ef902b301ace4a" }
+    const result = await judgeWithReview({ dir, env: { ...ENV }, checkout: CHECKOUT, artifact,
+      get: async () => { throw new Error("raw-pass must not query the review API") } })
+    assert.equal(result.verdict, "pass", result.reasons.join("; "))
+    assert.equal(result.decision, "raw-pass")
+    assert.equal(result.sha, SHA)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
