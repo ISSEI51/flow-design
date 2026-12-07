@@ -477,9 +477,9 @@ export async function judgeWithReview({ dir, env, checkout, get, artifact }) {
   const pull = env.GITHUB_EVENT_NAME === "pull_request" && pullNumber ? await get(`/pulls/${pullNumber}`) : null
   const selected = currentApprovals(approvals, environment, artifact)
   const reviewer = selected.length === 1 ? selected[0].user?.login : null
-  const permission = reviewer ? (await get(`/collaborators/${encodeURIComponent(reviewer)}/permission`)).permission : null
+  const reviewerAccess = reviewer ? await get(`/collaborators/${encodeURIComponent(reviewer)}/permission`) : null
   reasons.push(...reviewProblems({ env, checkout, failures: inventory, environment, approvals, run, pull, jobs, artifact,
-    reviewerPermission: permission, reviewJob: needs?.["preview-full-review"]?.result }))
+    reviewerAccess, reviewJob: needs?.["preview-full-review"]?.result }))
   return { ...strict, verdict: reasons.length ? "fail" : "pass", decision: reasons.length ? "review-rejected" : "evaluated-failures", reasons,
     rawVerdict: "fail", rawReasons: raw.verdict.reasons, rawArtifact, failedTests: inventory, reviewer: selected.length === 1 ? selected[0].user?.login : null }
 }

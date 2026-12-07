@@ -48,7 +48,7 @@ export function currentApprovals(approvals, environment, artifact) {
 }
 
 /** GitHub's protected Environment approval, never a workflow input, is the authority. */
-export function reviewProblems({ env, checkout, failures, environment, approvals, run, pull, jobs, artifact, reviewerPermission, reviewJob }) {
+export function reviewProblems({ env, checkout, failures, environment, approvals, run, pull, jobs, artifact, reviewerAccess, reviewJob }) {
   const problems = []
   const required = environment?.protection_rules?.filter((rule) => rule.type === "required_reviewers") ?? []
   if (environment?.name !== "linux-full-failure-review" || environment?.can_admins_bypass !== false || required.length !== 1 ||
@@ -75,9 +75,16 @@ export function reviewProblems({ env, checkout, failures, environment, approvals
   const matching = currentApprovals(approvals, environment, artifact)
   if (matching.length !== 1) return [...problems, `expected exactly one approved review, got ${matching.length}`]
   const approval = matching[0]
+  // Only a User explicitly named by this Environment is supported. Team membership is not inferred.
+  const registered = required[0]?.reviewers?.filter((item) => item.type === "User" &&
+    item.reviewer?.id === approval.user?.id && item.reviewer?.login === approval.user?.login) ?? []
+  if (registered.length !== 1) problems.push("reviewer is not an explicitly required User")
   if (!Number.isInteger(approval.user?.id) || !Number.isInteger(run?.actor?.id) || !Number.isInteger(run?.triggering_actor?.id) ||
       approval.user?.id === run.actor.id || approval.user?.id === run.triggering_actor.id || approval.user?.id === pull?.user?.id ||
-      !["admin", "write"].includes(reviewerPermission)) problems.push("reviewer identity or repository permission is invalid")
+      !["read", "write", "admin"].includes(reviewerAccess?.permission) ||
+      reviewerAccess?.user?.id !== approval.user?.id || reviewerAccess?.user?.login !== approval.user?.login) {
+    problems.push("reviewer identity or repository permission is invalid")
+  }
   let evidence
   try { evidence = JSON.parse(approval.comment) } catch { problems.push("approval comment is not JSON") }
   if (!object(evidence) || Object.keys(evidence).sort().join() !== "attempt,failures,rawArtifactDigest,rawArtifactId,rawJobId,repository,reviewJobId,runId,schema,sha,tree,workflow") return [...problems, "approval comment schema is invalid"]

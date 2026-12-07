@@ -653,15 +653,18 @@ scripts/diagrams/build.sh pages-dashboard-flow    # 図を指定して、.drawio
 
 この節は Pages 固有の契約書内にあるが、**リポジトリ全体の実装・検品・レビューに適用する共通の検品規約**である。全担当 Bot は作業前にこの節を読む。以下の 7 段階は現行の検品基盤の構成であり、後続の機能で必要な検品が追加された場合は、その機能も正式な全件検品の対象に含める。
 
+macOS のローカル正式検品は次のコマンドで行う。Linux の GitHub Actions の正式検品は、下の CI 限定の補足に従って 7 段階を 1 回実行する。
+
 ```sh
 caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW_TEST_PORT>
 ```
 
-- 1 回の起動で、次の 7 段階を 2 回続けて実行する：`typecheck` → `preview:build` → `test:tokens` → `test:ssr` → `test:patterns` → `test:pages` → `test:components`。
+- macOS の `full-pair.sh` は、1 回の起動で次の 7 段階を 2 回続けて実行する：`typecheck` → `preview:build` → `test:tokens` → `test:ssr` → `test:patterns` → `test:pages` → `test:components`。
 - `test:components` は、すべての spec を実行する（`test:ssr`、`test:patterns`、`test:pages` の検品を含む）。
-- 判定は、`verdict.json` と終了コードで行う。`summary.jsonl` の 14 行（7 段階 × 2 回）がすべて成功し、失敗、flaky、中断、未実行、製品の例外、Vite の再読み込み、環境の異常が 0 件で、各回の前後で HEAD が同じで、作業ツリーに変更がないこと。
+- `full-pair.sh` の生の判定は、`verdict.json` と終了コードで行う。`summary.jsonl` の 14 行（7 段階 × 2 回）がすべて成功し、失敗、flaky、中断、未実行、製品の例外、Vite の再読み込み、環境の異常が 0 件で、各回の前後で HEAD が同じで、作業ツリーに変更がないこと。公開前の macOS での正式2連続成功には、この条件を維持する。
 - 守ること（Patterns Integration Review の 12 章と同じ）：Playwright は 3 ワーカー。排他ロック（`flow-design-verify.lock`）は、同じリポジトリのすべての worktree が共有する。同じマシンで全件の検品を同時に実行しない。出力先は空のディレクトリにし、再利用しない。検品中に対象のコードを変更しない。AC 電源に接続する。正式な Node.js の LTS を使う。
 - 環境の異常で中断した実行は、成功に数えない。
+- Linux の正式全件検品は公開前に必ず実行し、生の失敗をそのまま保全する。Linux の失敗が公開を妨げるかは件数だけで決めず、[公開判断の分類と一件ごとの記録](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)で評価する。この公開判断は生の `verdict.json` を成功に書き換えない。下記の評価経路は隔離候補の実装であり、独立レビューと実GitHubでの設定・artifact・承認の検証が完了するまで公開を許可しない。
 - 全件の検品の間は、macOS の Mission Control を数秒より長く開いたままにしない。Mission Control の表示中と、Space を切り替える動きの間、Playwright の WebKit はポインターの入力を正しく受け取らない。検品は、入力が届くまで待つが、検品の制限時間（30 秒）より長く続くと失敗する。待った操作の件数は、`summary.jsonl` の `pointerGuard` に残る（[検品の安定化](./verification-stability.md)）。
 
 #### 検品失敗への対応
@@ -672,7 +675,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 2. 製品コードに問題があれば製品コードを修正する。テストの仕様、待機条件、タイムアウトなどが不適切なら、根拠を記録してテストを修正する。環境異常が原因なら環境を改善し、不要なコード変更は行わない。
 3. 検品を通過させるためだけの期待値変更、タイムアウト延長、`skip`、`retry`、例外の除外を禁止する。可能な限り、修正前に失敗し、修正後に成功する回帰テストを用意する。
 4. 独立レビューでは、修正内容に加え、テストが本来保証すべき品質を維持していることを確認する。
-5. 原因と対策を確認した後に、正式な全件検品を実施する。GitHub Actions の Quality は下記の 7 段階を 1 回実行し、その実行の証拠で判定する。ローカルの `full-pair.sh` は 1 回の起動で 2 回実行する。原因を特定できない場合は、偶然成功しても解消済みと判断せず、調査結果と残存リスクを報告する。
+5. 固定した製品候補で Linux の正式全件検品をまず実施し、生の失敗を保全してから調査・分類する。GitHub Actions の Quality は下記の 7 段階を 1 回実行し、その実行の証拠で判定する。候補のコード・試験・生成物を変えた場合は、証明された日付のみの例外を除き、新しい SHA で必要な正式検品を行い、公開前のローカル macOS `full-pair.sh` は 1 回の起動で 2 回成功させる。例外に分類しただけでは、同じ候補の Linux 全件を合格するまで再実行しない。原因も製品への影響も判断できず、確かな分類ができない場合は、偶然成功しても解消済みと判断せず、公開を保留して調査結果と残存リスクを報告する。一方だけが不明でも、その分類に必要な証拠を欠く例外判定は認めない。公開判断と日付のみの例外に必要な記録は [Quality and release operations](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)に一元化する。
 
 環境由来の報告を失敗から除外する場合も、原因と影響を実測し、除外条件を限定し、ほかの例外を引き続き検出できることを確認する（[検品の安定化](./verification-stability.md)）。
 
@@ -693,11 +696,11 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 - 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、検品と判定の 2 つの job を skip する。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
 - runner の image の版、kernel、CPU の数、時刻は記録し、レビューで確認する（不合格の条件にしない）。ホストの負荷が一定だったことは示さない。
 
-#### Linux の全件検品に失敗した場合の公開判定候補
+#### Linux の全件検品に失敗した場合の評価経路
 
-Linux の 7 段階は省略せず 1 回実行する。`preview-full-run1` の終了コード、生の `verdict.json`、ログ、テストの選択・期限・retry・skip は変更しない。生の失敗がある場合、`preview-full` は失敗したテストの一覧と件数をログから照合し、保護された GitHub Environment `linux-full-failure-review` の承認履歴を確認する。この Environment は required reviewers と prevent self-review を設定し、管理者bypassを禁止する必要があり、未設定または承認がなければ判定は失敗する。承認者はリポジトリの write または admin 権限を持ち、失敗の原因、製品への影響、根拠を各テストIDに対して記録する。テスト固有の分類には正常な製品動作の独立証拠、軽微な製品問題には同じリポジトリの既知Issueを要求する。重大な製品・安全・アクセシビリティ問題、原因や影響が不明な失敗は許容分類に含めない。
+Linux の 7 段階は省略せず 1 回実行する。`preview-full-run1` の終了コード、生の `verdict.json`、ログ、テストの選択・期限・retry・skip は変更しない。生の失敗がある場合、`preview-full` は失敗したテストの一覧と件数をログから照合し、保護された GitHub Environment `linux-full-failure-review` の承認履歴を確認する。この Environment は required reviewers と prevent self-review を設定し、管理者bypassを禁止する必要があり、未設定または承認がなければ判定は失敗する。承認者はEnvironmentに明示登録されたUser本人で、リポジトリのread以上の権限が必要である。Teamだけの登録と権限APIの欠落はこの候補では拒否する。承認者は失敗の原因、製品への影響、根拠を各テストIDに対して記録する。テスト固有の分類には正常な製品動作の独立証拠、軽微な製品問題には同じリポジトリの既知Issueを要求する。重大な製品・安全・アクセシビリティ問題、原因や影響が不明な失敗は許容分類に含めない。
 
-承認は同じリポジトリ、workflow、run ID、attempt、checkout SHA/tree、当該attemptのraw/review jobのGitHub ID、raw artifactの一意なGitHub IDとdigest、および全失敗IDに結び付ける。取得したZIPの実バイトもartifactのdigestと比較する。`preview-full` は生の合格を `raw-pass`、承認された失敗を `evaluated-failures` として保存する。`publication-gate` は成功した必須jobに加えて、その main Quality run/attempt の判定artifactのGitHub ID/digestとZIP実バイトを照合し、どちらの決定か確認する。Qualityの予定job `preview-scoped` はmainではcompleted/skippedだけを許可し、未知job、必須jobのskip・取消は拒否する。この評価は macOS の正式2連続成功、Linux の static/site-browser/registry-install、権利条件を緩めない。実際の承認コメントと操作手順は [Linux失敗評価](../../quality/linux-failure-review.md) を参照する。
+承認は同じリポジトリ、workflow、run ID、attempt、checkout SHA/tree、当該attemptの `preview-full-run1` と `preview-full-review` のGitHub job ID、raw artifactの一意なGitHub IDとdigest、および全失敗IDに結び付ける。取得したZIPの実バイトもartifactのdigestと比較する。`preview-full` は生の合格を `raw-pass`、承認された失敗を `evaluated-failures` として保存する。`publication-gate` は同じmain Quality run/attemptの必須jobの成功と判定artifactのGitHub ID/digest・ZIP実バイトを照合する。`preview-scoped` はmainで予定された `completed/skipped` だけを許し、未知job、必須jobのskip・取消を拒否する。`preview-full-run1` の生の失敗とQuality run全体のfailureは評価経路でも残り、`preview-full-review` と `preview-full` の成功を要求する。この評価は macOS の正式2連続成功、Linux の static/site-browser/registry-install、権利条件を緩めない。承認コメントと操作手順は [Linux失敗評価](../../quality/linux-failure-review.md) を参照する。
 
 ## 14. 担当ごとのファイル
 
