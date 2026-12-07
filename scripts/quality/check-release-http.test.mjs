@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { verifyDependencies, verifyReleaseHttp } from "./check-release-http.mjs"
+import { tarballMediaTypes, verifyDependencies, verifyReleaseHttp } from "./check-release-http.mjs"
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex")
 
@@ -66,7 +66,7 @@ test("dependencies must resolve to the same fixed version and a known item", () 
   assert.throws(() => verifyDependencies(files, new Set(["foundation", "button"])), /absent from catalog/)
 })
 
-test("an archived npm tarball must be served once, without redirect, as binary, with the manifest bytes", async (t) => {
+test("an archived npm tarball must be served once, without redirect, with an allowed tarball MIME, with the manifest bytes", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "flow-release-http-package-"))
   t.after(() => rm(root, { recursive: true, force: true }))
   const versionRoot = join(root, "r/v0.1.0")
@@ -79,7 +79,9 @@ test("an archived npm tarball must be served once, without redirect, as binary, 
     if (redirects.has(url)) { response.writeHead(302, { Location: `${url}?moved` }); response.end(); return }
     const bytes = responses.get(url)
     if (!bytes) { response.writeHead(404); response.end(); return }
-    response.writeHead(200, { "Content-Type": types.get(url) ?? "application/json; charset=utf-8" })
+    // A null type sends no Content-Type header; an array sends the header once per value.
+    const type = types.has(url) ? types.get(url) : "application/json; charset=utf-8"
+    response.writeHead(200, type === null ? {} : { "Content-Type": type })
     response.end(bytes)
   })
   await new Promise((done) => server.listen(0, "127.0.0.1", done))
@@ -125,6 +127,20 @@ test("an archived npm tarball must be served once, without redirect, as binary, 
   responses.set(tarballUrl, tarballBytes)
   types.set(tarballUrl, "text/html; charset=utf-8")
   await assert.rejects(verifyReleaseHttp({ baseUrl, publicRoot: root, manifest }), /npm tarball MIME/)
+  // Accepted: gzip, its legacy alias, gzip-compressed tar, and generic binary, in any letter case.
+  for (const type of [...tarballMediaTypes, "Application/GZIP", "APPLICATION/OCTET-STREAM"]) {
+    types.set(tarballUrl, type)
+    assert.equal((await verifyReleaseHttp({ baseUrl, publicRoot: root, manifest })).packages, 1, type)
+  }
+  // Rejected: XML, JSON, HTML, text, plain tar, near-miss names, parameters, a repeated header, and an empty or missing header.
+  for (const type of [
+    "application/xml", "text/xml", "application/rss+xml", "application/json", "application/vnd.npm.install-v1+json", "text/html",
+    "text/plain", "application/x-tar", "application/gzipx", "application/x-gzip-compressed", "application/", "gzip",
+    "application/gzip; charset=utf-8", "application/octet-stream;", ["application/octet-stream", "text/html"], ["application/gzip", "application/gzip"], "", null,
+  ]) {
+    types.set(tarballUrl, type)
+    await assert.rejects(verifyReleaseHttp({ baseUrl, publicRoot: root, manifest }), /npm tarball MIME/, JSON.stringify(type))
+  }
   types.set(tarballUrl, "application/octet-stream")
   redirects.add(tarballUrl)
   await assert.rejects(verifyReleaseHttp({ baseUrl, publicRoot: root, manifest }), /fetch failed|redirect/)

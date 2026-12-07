@@ -11,6 +11,14 @@ const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const official = "https://issei51.github.io/flow-design"
 const version = "v0.1.0"
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
+// An npm tarball response must declare exactly one of these media types, without parameters:
+// gzip (RFC 6713 and its legacy alias), gzip-compressed tar, or generic binary. Media types are case-insensitive.
+// A missing, empty, parameterized, combined (repeated header), XML, JSON, HTML, text, or plain-tar value fails.
+export const tarballMediaTypes = Object.freeze(["application/gzip", "application/x-gzip", "application/x-gtar", "application/x-compressed-tar", "application/octet-stream"])
+const token = "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
+export function isTarballMediaType(value) {
+  return typeof value === "string" && new RegExp(`^${token}/${token}$`).test(value) && tarballMediaTypes.includes(value.toLowerCase())
+}
 
 export function verifyDependencies(files, names) {
   const prefix = `${official}/r/${version}/`
@@ -57,16 +65,15 @@ export async function verifyReleaseHttp({ baseUrl, publicRoot, manifest, request
   assert.deepEqual(packages, builtPackages, "Published fixed-version npm tarballs differ from manifest")
   validateArtifactSet(catalog, files, version, packages)
   verifyDependencies(files, new Set(catalog.items.map((item) => item.name)))
-  // npm tarballs referenced by the items: HTTP 200 without redirect, a binary MIME, and the archived bytes, SHA-256 and SRI.
+  // npm tarballs referenced by the items: HTTP 200 without redirect, an allowed tarball MIME, and the archived bytes, SHA-256 and SRI.
   for (const name of packages) {
     const path = `/r/${version}/${name}`
     const url = `${baseUrl}${path}`
     const response = await request(url, { redirect: "error" })
     assert.equal(response.status, 200, `${path}: HTTP status`)
     assert.equal(response.url, url, `${path}: redirect or origin changed`)
-    const type = response.headers.get("content-type") ?? ""
-    assert.match(type, /^application\//, `${path}: npm tarball MIME`)
-    assert.doesNotMatch(type, /json|html/, `${path}: npm tarball MIME`)
+    const type = response.headers.get("content-type")
+    assert.ok(isTarballMediaType(type), `${path}: npm tarball MIME ${JSON.stringify(type)} is not one of ${tarballMediaTypes.join(", ")}`)
     const bytes = Buffer.from(await response.arrayBuffer())
     assert.equal(hash(bytes), record.packages[name].sha256, `${path}: manifest SHA-256`)
     assert.equal(sri(bytes), record.packages[name].integrity, `${path}: manifest SRI`)
