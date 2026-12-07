@@ -234,19 +234,21 @@ test("the integration fixture accepts a direct date-only child but never authori
   try {
     await mkdir(join(repo, "registry/releases/v0.1.0"), { recursive: true })
     git("init", "-q")
+    git("config", "user.name", "Fixture")
+    git("config", "user.email", "fixture@example.invalid")
     for (const name of await readdir(join(root, "registry/releases/v0.1.0"))) {
       await copyFile(join(root, "registry/releases/v0.1.0", name), join(repo, "registry/releases/v0.1.0", name))
     }
     const manifest = await readFile(join(root, "registry/releases/manifest.json"), "utf8")
     await writeFile(join(repo, "registry/releases/manifest.json"), manifest)
     git("add", ".")
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "base")
+    git("commit", "-qm", "base")
     const baseSha = git("rev-parse", "HEAD")
     const baseTree = git("rev-parse", "HEAD^{tree}")
     const oldDate = JSON.parse(manifest).versions["v0.1.0"].release.date
     await writeFile(join(repo, "registry/releases/manifest.json"), manifest.replace(`"date": "${oldDate}"`, '"date": "2099-01-01"'))
     const auditMessage = `date\n\nMac-Pair-Review: flow-design-mac-pair-review/v1\nMac-Base: ${baseSha} ${baseTree}\nMac-Inventory: sha256=${"f".repeat(64)} files=20 runs=2 stages=14 shared-lock=verified\nLinux-Base-Run: 107/2`
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qam", auditMessage)
+    git("commit", "-qam", auditMessage)
     const finalSha = git("rev-parse", "HEAD")
     const source = compareSource(repo, baseSha, finalSha)
     const audit = readMacInventoryAudit({ repo, source, baseSha, runId: 107, attempt: 2 })
