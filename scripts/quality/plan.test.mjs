@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
@@ -8,8 +8,54 @@ import { classify, dateOnlyPlan } from "./plan.mjs"
 
 test("date-only plan is unavailable outside the first main push attempt", () => {
   for (const [event, attempt] of [["pull_request", 1], ["push", 2], ["push", 0]]) {
-    assert.equal(dateOnlyPlan({ repo: process.cwd(), base: "a".repeat(40), head: "b".repeat(40), event, attempt }), false)
+    assert.equal(dateOnlyPlan({ files: ["registry/releases/manifest.json"], event, attempt }), false)
   }
+  assert.equal(dateOnlyPlan({ files: ["registry/releases/manifest.json"], event: "push", attempt: 1 }), true)
+  assert.equal(dateOnlyPlan({ files: ["registry/releases/manifest.json", "README.md"], event: "push", attempt: 1 }), false)
+})
+
+test("checkout without node_modules plans ordinary PR/main and a date candidate", () => {
+  const dir = mkdtempSync(join(tmpdir(), "flow-quality-plan-no-modules-"))
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim()
+  const script = join(dir, "scripts/quality/plan.mjs")
+  try {
+    mkdirSync(dirname(script), { recursive: true })
+    mkdirSync(join(dir, "registry/releases"), { recursive: true })
+    copyFileSync(new URL("./plan.mjs", import.meta.url), script)
+    writeFileSync(join(dir, "package.json"), '{"type":"module"}\n')
+    writeFileSync(join(dir, "registry/releases/manifest.json"), '{"release":{"date":"2026-12-06"}}\n')
+    git("init", "-q")
+    git("add", ".")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "base")
+    const base = git("rev-parse", "HEAD")
+    const run = (event, attempt, label) => {
+      const output = join(dir, `${label}.outputs`)
+      const result = spawnSync(process.execPath, [script, base, "HEAD"], { cwd: dir, encoding: "utf8",
+        env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_RUN_ATTEMPT: String(attempt), GITHUB_OUTPUT: output } })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(existsSync(join(dir, "node_modules")), false)
+      const lines = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("=")))
+      rmSync(output)
+      assert.equal(lines.base_sha, base)
+      return { plan: JSON.parse(result.stdout), lines }
+    }
+    writeFileSync(join(dir, "README.md"), "ordinary change\n")
+    git("add", ".")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "ordinary")
+    for (const event of ["pull_request", "push"]) {
+      const { plan, lines } = run(event, 1, event)
+      assert.deepEqual(plan.files, ["README.md"])
+      assert.equal(lines.date_candidate, "false")
+    }
+    git("reset", "--hard", base)
+    writeFileSync(join(dir, "registry/releases/manifest.json"), '{"release":{"date":"2026-12-07"}}\n')
+    git("add", ".")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "date")
+    const { plan, lines } = run("push", 1, "date")
+    assert.deepEqual(plan.files, ["registry/releases/manifest.json"])
+    assert.equal(lines.date_candidate, "true")
+    assert.equal(lines.full, "true")
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 const tracked = new Set(execFileSync("git", ["ls-files"], { encoding: "utf8" }).trim().split("\n"))

@@ -38,11 +38,17 @@ jobs:
       # A source-shaped candidate alone does not skip the seven stages. The
       # baseline GitHub artifacts and both clean builds must pass first.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: date_node
         if: steps.scope.outputs.date_candidate == 'true'
+        continue-on-error: true
         with:
           node-version-file: .node-version
+      - id: date_install
+        if: steps.date_node.outcome == 'success'
+        continue-on-error: true
+        run: npm ci --ignore-scripts
       - id: date_proof
-        if: steps.scope.outputs.date_candidate == 'true'
+        if: steps.date_install.outcome == 'success'
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}

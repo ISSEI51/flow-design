@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 import { verifiedArtifact } from "./github-artifact.mjs"
 import { artifactFetchWithoutCredentialForward, githubGet, readMacInventoryAudit, verifyDateOnlyCiCandidate } from "./release-date-integration-fixture.mjs"
 import { compareSource } from "./verify-release-date-only.mjs"
@@ -130,4 +129,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main()
+if (import.meta.main) await main()

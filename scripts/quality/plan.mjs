@@ -1,8 +1,6 @@
 import { execFileSync } from "node:child_process"
-import { appendFileSync } from "node:fs"
-import { pathToFileURL } from "node:url"
-import { compareSource } from "./verify-release-date-only.mjs"
-import { readMacInventoryAudit } from "./release-date-integration-fixture.mjs"
+import { appendFileSync, existsSync, realpathSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 
 export function classify(files) {
   const matches = (pattern) => files.some((file) => pattern.test(file))
@@ -26,22 +24,24 @@ export function classify(files) {
   return { full, preview, site, registry }
 }
 
-export function dateOnlyPlan({ repo, base, head, event, attempt }) {
+export function dateOnlyPlan({ files, event, attempt }) {
   if (event !== "push" || attempt !== 1) return false
-  try {
-    const source = compareSource(repo, base, head)
-    readMacInventoryAudit({ repo, source, baseSha: base })
-    return true
-  } catch { return false }
+  // This is only a candidate. The candidate-only preflight verifies the
+  // source, audit trailer, GitHub baseline and paired builds before raw skip.
+  return files.length === 1 && files[0] === "registry/releases/manifest.json"
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+const directRun = import.meta.main === true || (import.meta.main === undefined &&
+  !process.execArgv.some((arg) => ["-e", "--eval", "-p", "--print"].includes(arg)) &&
+  process.argv[1] && existsSync(process.argv[1]) &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)))
+if (directRun) {
   const base = process.argv[2]
   const head = process.argv[3] ?? "HEAD"
   if (!base || !/^[a-f0-9]{7,40}$/.test(base)) throw new Error("usage: node scripts/quality/plan.mjs <base-sha> [head]")
   const files = execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", `${base}...${head}`], { encoding: "utf8" }).split("\0").filter(Boolean)
   const scope = classify(files)
-  const dateCandidate = scope.full && dateOnlyPlan({ repo: process.cwd(), base, head,
+  const dateCandidate = scope.full && dateOnlyPlan({ files,
     event: process.env.GITHUB_EVENT_NAME, attempt: Number(process.env.GITHUB_RUN_ATTEMPT) })
   const plan = { base, head, files, ...scope, dateCandidate }
   console.log(JSON.stringify(plan))

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import test from "node:test"
 import { checkDateOnlyJobContext, checkDateOnlyPreflightContext, checkDateOnlyProof, dateOnlyProof, dateOnlyVerdict } from "./date-only-ci.mjs"
 
@@ -69,7 +72,26 @@ test("Quality skips raw only after preflight and proof upload both succeed", () 
   const workflow = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")
   assert.match(workflow, /date_only: \$\{\{ steps\.date_ready\.outputs\.date_only \}\}/)
   assert.match(workflow, /id: date_proof[\s\S]*?continue-on-error: true/)
+  assert.match(workflow, /id: date_node[\s\S]*?continue-on-error: true/)
+  assert.match(workflow, /id: date_install[\s\S]*?continue-on-error: true/)
+  assert.match(workflow, /id: date_proof\s+if: steps\.date_install\.outcome == 'success'/)
   assert.match(workflow, /id: date_upload[\s\S]*?continue-on-error: true/)
   assert.match(workflow, /id: date_ready\s+if: steps\.date_proof\.outcome == 'success' && steps\.date_upload\.outcome == 'success'/)
   assert.match(workflow, /preview-full-run1:[\s\S]*?needs\.plan\.outputs\.date_only != 'true'/)
+})
+
+test("import with a matching argv cannot write a date-only verdict, direct CLI still runs", () => {
+  const dir = mkdtempSync(join(tmpdir(), "flow-date-only-entry-"))
+  const script = new URL("./date-only-ci.mjs", import.meta.url).pathname
+  try {
+    writeFileSync(join(dir, "verdict.json"), "sentinel")
+    const imported = spawnSync(process.execPath, ["--input-type=module", "-e",
+      `process.argv[1] = ${JSON.stringify(script)}; await import(${JSON.stringify(script)})`, script, "judge", dir], { encoding: "utf8" })
+    assert.equal(imported.status, 0, imported.stderr)
+    assert.equal(readFileSync(join(dir, "verdict.json"), "utf8"), "sentinel")
+    const direct = spawnSync(process.execPath, [script, "judge", dir], { encoding: "utf8", env: { ...process.env,
+      GITHUB_REPOSITORY: "", GITHUB_EVENT_NAME: "" } })
+    assert.equal(direct.status, 1)
+    assert.equal(JSON.parse(readFileSync(join(dir, "verdict.json"), "utf8")).verdict, "fail")
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
