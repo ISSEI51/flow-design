@@ -653,11 +653,13 @@ scripts/diagrams/build.sh pages-dashboard-flow    # 図を指定して、.drawio
 
 この節は Pages 固有の契約書内にあるが、**リポジトリ全体の実装・検品・レビューに適用する共通の検品規約**である。全担当 Bot は作業前にこの節を読む。以下の 7 段階は現行の検品基盤の構成であり、後続の機能で必要な検品が追加された場合は、その機能も正式な全件検品の対象に含める。
 
+macOS のローカル正式検品は次のコマンドで行う。Linux の GitHub Actions の正式検品は、下の CI 限定の補足に従って 7 段階を 1 回実行する。
+
 ```sh
 caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW_TEST_PORT>
 ```
 
-- 1 回の起動で、次の 7 段階を 2 回続けて実行する：`typecheck` → `preview:build` → `test:tokens` → `test:ssr` → `test:patterns` → `test:pages` → `test:components`。
+- macOS の `full-pair.sh` は、1 回の起動で次の 7 段階を 2 回続けて実行する：`typecheck` → `preview:build` → `test:tokens` → `test:ssr` → `test:patterns` → `test:pages` → `test:components`。
 - `test:components` は、すべての spec を実行する（`test:ssr`、`test:patterns`、`test:pages` の検品を含む）。
 - `full-pair.sh` の生の判定は、`verdict.json` と終了コードで行う。`summary.jsonl` の 14 行（7 段階 × 2 回）がすべて成功し、失敗、flaky、中断、未実行、製品の例外、Vite の再読み込み、環境の異常が 0 件で、各回の前後で HEAD が同じで、作業ツリーに変更がないこと。公開前の macOS での正式2連続成功には、この条件を維持する。
 - 守ること（Patterns Integration Review の 12 章と同じ）：Playwright は 3 ワーカー。排他ロック（`flow-design-verify.lock`）は、同じリポジトリのすべての worktree が共有する。同じマシンで全件の検品を同時に実行しない。出力先は空のディレクトリにし、再利用しない。検品中に対象のコードを変更しない。AC 電源に接続する。正式な Node.js の LTS を使う。
@@ -673,7 +675,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 2. 製品コードに問題があれば製品コードを修正する。テストの仕様、待機条件、タイムアウトなどが不適切なら、根拠を記録してテストを修正する。環境異常が原因なら環境を改善し、不要なコード変更は行わない。
 3. 検品を通過させるためだけの期待値変更、タイムアウト延長、`skip`、`retry`、例外の除外を禁止する。可能な限り、修正前に失敗し、修正後に成功する回帰テストを用意する。
 4. 独立レビューでは、修正内容に加え、テストが本来保証すべき品質を維持していることを確認する。
-5. 原因と対策を確認した後に、正式な全件検品を実施する。GitHub Actions の Quality は下記の 7 段階を 1 回実行し、その実行の証拠で判定する。ローカルの `full-pair.sh` は 1 回の起動で 2 回実行する。原因または製品への影響を判断できない場合は、偶然成功しても解消済みと判断せず、公開を保留して調査結果と残存リスクを報告する。公開判断に必要な分類と記録は [Quality and release operations](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)に一元化する。
+5. 各失敗の調査・分類と必要な対策を記録した後に、正式な全件検品を実施する。GitHub Actions の Quality は下記の 7 段階を 1 回実行し、その実行の証拠で判定する。ローカル macOS の `full-pair.sh` は 1 回の起動で 2 回実行する。原因も製品への影響も判断できず、確かな分類ができない場合は、偶然成功しても解消済みと判断せず、公開を保留して調査結果と残存リスクを報告する。一方だけが不明でも、その分類に必要な証拠を欠く例外判定は認めない。公開判断に必要な分類と記録は [Quality and release operations](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)に一元化する。
 
 環境由来の報告を失敗から除外する場合も、原因と影響を実測し、除外条件を限定し、ほかの例外を引き続き検出できることを確認する（[検品の安定化](./verification-stability.md)）。
 
