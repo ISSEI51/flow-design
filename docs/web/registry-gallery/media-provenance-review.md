@@ -1,18 +1,20 @@
-# 図版・掲載画像の来歴確認（2026-12-04）
+# 図版・掲載画像の来歴確認（2026-12-07 更新）
 
-対象は `bd22f2f24dc36697e650668e8517335c1fb0d822` を比較基点とする固定候補 `6dcd2de1015b91ecec9aa8a1012a07d755032566` の図版・掲載画像。制作元の追加資料は受け取っていない。Git の著者欄と生成器から確認できる制作経路、画面に表示する第三者素材を区別して記録する。Git の著者欄だけで著作権の帰属や第三者素材の不使用を法的に確定したとは扱わない。
+対象は `bd22f2f24dc36697e650668e8517335c1fb0d822` を比較基点とする固定候補 `6dcd2de1015b91ecec9aa8a1012a07d755032566` から継続する図版・掲載画像。2026-12-07 の公開表示名更新は固定親 `cf2ebdde68d128ab299c7816ee5583d1435f6e38` からの隔離作業に限る。制作元の追加資料は受け取っていない。Git の著者欄と生成器から確認できる制作経路、画面に表示する第三者素材を区別して記録する。Git の著者欄だけで著作権の帰属や第三者素材の不使用を法的に確定したとは扱わない。
 
 | 対象パス | 制作経路と照合結果 | 判断・対応 |
 | --- | --- | --- |
-| `docs/diagrams/*.drawio` 134 件と対応する `*-light.svg` / `*-dark.svg` 268 件 | `scripts/diagrams/build.sh` が列挙する `gen*.py` 18 本を隔離ディレクトリで実行し、134 件すべての `.drawio` が現行ファイルとバイト一致した。初期の `journey.drawio` は `edd2f03` で収録され、後続の図も各実装・資料のコミットと同時に収録されている。SVG 268 件を XML として解析した結果、外部画像、埋込画像、スクリプト、Web フォントの参照は 0 件。表示要素はテキストと SVG の基本図形。 | 図の直接の制作元はリポジトリ内の生成器と確認できた。第三者の画像・フォント素材による差し替え対象は検出されなかった。図の内容や生成器の権利について追加の制作資料はなく、Git とコード検査を超える権利保証はしない。 |
+| `docs/diagrams/*.drawio` 134 件と対応する `*-light.svg` / `*-dark.svg` 268 件 | `scripts/diagrams/build.sh` が列挙する `gen*.py` 18 本を隔離ディレクトリで実行し、当時の134 件の `.drawio` が当時のファイルとバイト一致した。初期の `journey.drawio` は `edd2f03` で収録され、後続の図も各実装・資料のコミットと同時に収録されている。当時の SVG 268 件を XML として解析した結果、外部画像、埋込画像、スクリプト、Web フォントの参照は 0 件。表示要素はテキストと SVG の基本図形。 | 当時の図の直接の制作元はリポジトリ内の生成器と確認できた。公開名を含む現行 `pages-integration-app` の正本と SVG は名称更新時に同じ生成経路で更新した。第三者の画像・フォント素材による差し替え対象は検出されなかった。図の内容や生成器の権利について追加の制作資料はなく、Git とコード検査を超える権利保証はしない。 |
 | `site/public/diagrams/journey-{light,dark}.svg` | 2 件とも `docs/diagrams/` の同名 SVG とバイト一致。公開コピーの導入は `45cd64f`。 | 上段の図と同一。Home の `<img>` の代替テキストと日英表示は維持。 |
-| `docs/web/registry-gallery/information-architecture.drawio` と `information-architecture-{light,dark}.svg` | `.drawio` は `da3e20c` で描画スクリプトと同時収録され、現行正本は当該コミットと SHA-256 が一致する。隔離ディレクトリで `scripts/diagrams/render-registry-gallery.mjs` を実行し、両 SVG が現行ファイルとバイト一致した。正本は外部画像・埋込画像を含まない。各 SVG の 6 個の埋込 PNG は draw.io が正本のテキストを表示するために生成したフォールバック画像で、外部から取り込んだ画像ではない。SVG の draw.io ヘルプへのリンクは素材の取得先ではない。 | 正本と出力の制作経路を確認。これらは Pages の配布画像ではない。別作者の素材を示す参照は検出されなかった。 |
-| `site/public/gallery-images/*.jpg` 41 件 | 日本語 21 件・英語 20 件。39 件は固定 `71dee1f` のローカル managed Preview / fixture の撮影を `180787f` で採用したバイトのまま。`pages-record-detail{,-en}.jpg` の 2 件だけは固定 `039f34e` の各 locale 1 件の限定再撮影に置換し、下記に原証拠と SHA-256 を記録する。旧撮影は 2 回計 492 要求、外部通信・旧 Avatar 要求 0 件。英語 Reference App カードは JPEG ではなく Home 英語デスクトップ PNG を参照する。初収録の旧日本語 21 件 (`02f0d73`) の stdout・通信記録・撮影時 HEAD は残っていない。 | 現行 41 件のうち 39 件は旧採用版とバイト一致し、2 件は新しい限定撮影とバイト一致。新撮影は対象 2 画面の表示と通信だけを裏づけ、旧 39 件や旧取得・権利の未確認を解消しない。第三者の表示要素は下段の Lucide アイコンとブラウザのフォント表示の範囲で確認した。 |
-| `site/public/images/flow-business-dashboard{,-mobile}.png` 日本語 2 件 | 固定 `ae363e5` の standalone Preview からの隔離再撮影と現行 2 件がバイト一致。デスクトップ 1440×900、モバイル 390×1200。 | 現行画像を維持。 |
-| `site/public/images/flow-business-dashboard-en{,-mobile}.png` 英語 2 件 | 固定 `ae363e5dfbc6e2f5a1dc1f5da037a2d54a3a5b6e` からの隔離再撮影を採用。デスクトップ 1440×901、SHA-256 `760954b5c82859905f7aa30092070bcfb5e137c88edd026680cf14438b31e165`。モバイル 390×1201、SHA-256 `e4cd5d7b1c774267917a103ac8367c0e9543522623d9b0cfcfa096fbe998ac35`。撮影の manifest と network log のハッシュ・件数および4画像のハッシュを再照合した結果は次節に記録。旧英語 2 件は `8c5833d` で初収録され、[Website 制作記録](website-verification.md#source-images-and-visual-review)は統合 HEAD `63016ba` の英語 Gallery managed preview でのログイン、画面、幅、キャプチャ方法を具体的に記す。ただし旧版の通信ログと撮影 manifest は残っていない。 | 旧英語 PNG は再撮影バイトに差し替えた。Home と Gallery の参照パスは維持し、Home の英語デスクトップの画像高さ属性を実寸の 901 に合わせた。旧版の直接取得については制作記録と Git 収録を根拠とし、全通信の証跡があるとは主張しない。 |
+| `docs/web/registry-gallery/information-architecture.drawio` と `information-architecture-{light,dark}.svg` | `.drawio` は `da3e20c` で描画スクリプトと同時収録され、当時の正本は当該コミットと SHA-256 が一致した。隔離ディレクトリで `scripts/diagrams/render-registry-gallery.mjs` を実行し、当時の両 SVG が正本のレンダリングとバイト一致した。正本は外部画像・埋込画像を含まない。各 SVG の 6 個の埋込 PNG は draw.io が正本のテキストを表示するために生成したフォールバック画像で、外部から取り込んだ画像ではない。SVG の draw.io ヘルプへのリンクは素材の取得先ではない。 | 正本と出力の制作経路を確認。現行正本と両 SVG は公開名更新時に同じレンダリング経路で更新した。これらは Pages の配布画像ではない。別作者の素材を示す参照は検出されなかった。 |
+| `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。現行は固定 `5bd955f` の全件再撮影から表示名が写る15 JPEGだけを採用。残り26件は同固定 HEAD とバイト一致（Record Detail 2件は固定 `039f34e` に由来し、ほか24件は固定 `71dee1f` に由来）。新旧の取得範囲と SHA は後節。 | 15件の名称表示を更新し、26件の既存画素を保持。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
+| `site/public/images/reference-application-dashboard{,-mobile}.png` 日本語2件 | 固定 `232ed2f` の standalone Preview から4件を撮影。デスクトップ 1440×900 は新バイト、モバイル 390×1200 は固定親の旧画素とバイト一致。 | デスクトップの表示名を更新。モバイルはパスのみ更新。 |
+| `site/public/images/reference-application-dashboard-en{,-mobile}.png` 英語2件 | 同じ固定 `232ed2f` の撮影。デスクトップ 1440×901 は新バイト、モバイル 390×1201 は固定親の旧画素とバイト一致。旧英語2件は `8c5833d` で初収録され、当時の制作記録は [Website 制作記録](website-verification.md#source-images-and-visual-review)にあるが、初回の通信ログと manifest はない。 | デスクトップの表示名を更新し、英語 Home / Gallery の参照パスも更新。旧版の取得・権利の未確認を維持。 |
 | `preview/public/avatars/{landscape,portrait}.png` | 現行2件は、外部画像・フォントを読まない `preview/scripts/generate-demo-avatars.mjs` で作った幾何学的 fixture。詳細は `preview/AVATAR_ASSETS.md`。旧 `c58b4af` の2件は背景色と楕円2個の描画でバイト単位まで再現した。 | 再現は旧 PNG の画素構成を説明するが、当時の実際の制作・取得操作や権利者の許諾を証明しない。旧素材は候補から置換済みで、公開 Git 祖先の旧バイトは残る。Home と Gallery の再撮影では旧 Avatar を要求していない。 |
 
 ## 再撮影の原証拠と現行ファイル
+
+この節の「現行」は2026-12-04時点の候補を指す。2026-12-07の公開名更新後の現行画像は後節に区別して記録する。
 
 2026-12-04 に保存済みの先行3実行の `manifest.json`、`network.jsonl`、各 manifest が SHA-256 を指定する `stdout.log`・`network.jsonl`・`vite.log`・`build.log`・`build-files.json` の5件、撮影画像45件を読み直した。5件のログは各実行で manifest の SHA-256 と全件一致した。撮影画像45件は当時の採用パスと一致したが、現在の2件の顧客詳細 JPEG は後述する別 run のバイトに置換済みである。生ログ、資格情報、旧画像はこのリポジトリに収録しない。次のハッシュと件数は、保存済み原証拠が利用できなくなった場合にも、この文書から固定・検査範囲・判定を区別するための要約であり、原証拠の代替ではない。
 
@@ -22,9 +24,9 @@
 | Gallery 日本語 `2026-12-03T12-27-31-198Z-ja-74b48341` | `71dee1f9584ddd6162b05063823040bef2a69bf4` | `0b986f58b92b82c8e0b923b3eb857910e8a656598586647fae1aac1db7b3b3ad` | `2e3247c7098873b601aebc82c2e06e5962455d84cbb91b561e438834063f2406` | 日本語21 JPEG。要求252・応答252、HTTP 200 が252。失敗・遮断・WebSocket・ページエラー各0。 |
 | Gallery 英語 `2026-12-03T12-28-09-150Z-en-a49856f7` | 同上 | `d648bb8457230744167976b13bd21b3be3f6f5844d2dd7aee8e2c5c9297275ed` | `dbb255bf9aca0b5b347bdec5837bacd95e6134eb319b56a0266e88c9e995c09c` | 英語20 JPEG。要求240・応答240、HTTP 200 が240。失敗・遮断・WebSocket・ページエラー各0。 |
 
-Gallery 2実行は同じ build digest `08cffb9efeaffdbceb3f72bed7b9abaaf1ae3e163c031f364d1a4db7425e881e`（573ファイル）で、要求計492件・応答計492件。`validation.json` の SHA-256 は `deec467073d6e772dce660af56a142d0dc4200e5b0b68458b32c4564fc09a7d6` で、固定 HEAD、採用41 JPEG、英語の掲載枠21件、画像ハッシュの重複0件を記録する。先行41 JPEG は採用コミット `180787fa5975eb2a7a93724fc29a7f31eada508b` の blob と当時全件一致した。パス昇順の `パス<TAB>SHA-256<LF>` を連結した当時の41件 SHA-256 は `12194ac38191431efdc2ed8b50580ece0e8fcda1276e61817da265e313f5971c`。現行 tree は後述の2件置換により別 digest となり、残り39件が当該コミットとバイト一致する。Gallery の英語 Flow Business 枠は、撮影時の旧 Home 英語デスクトップ PNG を参照したため、この41 JPEGには含まれない。現行掲載枠は置換後の Home 英語 PNG を参照する。
+Gallery 2実行は同じ build digest `08cffb9efeaffdbceb3f72bed7b9abaaf1ae3e163c031f364d1a4db7425e881e`（573ファイル）で、要求計492件・応答計492件。`validation.json` の SHA-256 は `deec467073d6e772dce660af56a142d0dc4200e5b0b68458b32c4564fc09a7d6` で、固定 HEAD、採用41 JPEG、英語の掲載枠21件、画像ハッシュの重複0件を記録する。先行41 JPEG は採用コミット `180787fa5975eb2a7a93724fc29a7f31eada508b` の blob と当時全件一致した。パス昇順の `パス<TAB>SHA-256<LF>` を連結した当時の41件 SHA-256 は `12194ac38191431efdc2ed8b50580ece0e8fcda1276e61817da265e313f5971c`。2026-12-04 の tree は後述の2件置換により別 digest となり、当時の残り39件が当該コミットとバイト一致した。Gallery の英語 Flow Business 枠は、撮影時の旧 Home 英語デスクトップ PNG を参照したため、この41 JPEGには含まれない。現行掲載枠はさらに名称更新後の Home 英語 PNG を参照する。
 
-Home の4 PNGは、上表の run の撮影画像と現行パスでそれぞれバイト一致した。日本語デスクトップは 1440×900、SHA-256 `8e4c3d80a606e4c02725d3314bf44a38fe44a02903ffb73e4c932b93355fc96c`、日本語モバイルは 390×1200、SHA-256 `426eba5b7334718b43df4be177e8485d4736fdfaf7793258984a04322be1e654`。英語2件の寸法と SHA-256 は上表の対象行に記載した。manifest の画面記録は日英とも Strategic Dashboard、固定 fixture の MRR `97430000`、サインイン済みの閲覧権限、先頭スクロール位置を示す。manifest の権利レビューは `separate human review required` のままであり、技術的な撮影成功は公開許諾を意味しない。
+Home の4 PNGは、上表の run の撮影画像と当時のパスでそれぞれバイト一致した。日本語デスクトップは 1440×900、SHA-256 `8e4c3d80a606e4c02725d3314bf44a38fe44a02903ffb73e4c932b93355fc96c`、日本語モバイルは 390×1200、SHA-256 `426eba5b7334718b43df4be177e8485d4736fdfaf7793258984a04322be1e654`。英語2件の寸法と SHA-256 は上表の対象行に記載した。manifest の画面記録は日英とも Strategic Dashboard、固定 fixture の MRR `97430000`、サインイン済みの閲覧権限、先頭スクロール位置を示す。manifest の権利レビューは `separate human review required` のままであり、技術的な撮影成功は公開許諾を意味しない。
 
 ## 顧客詳細 2 JPEG の限定再撮影と現行 tree
 
@@ -37,7 +39,44 @@ Home の4 PNGは、上表の run の撮影画像と現行パスでそれぞれ�
 
 両 manifest は success、選択 target `pages-record-detail` 各 1 件、build exit 0。各 run の stdout・network・vite・buildLog・buildFiles の 5 証拠ファイルと manifest 記載 SHA-256 は一致した。各 network は 12 GET と対応する HTTP 200 応答 12 件で、外部 origin、HTTP 失敗、遮断、旧 Avatar 要求は各 0 件。**外側の Gallery 詳細ページは撮影時に置換前のローカル掲載 JPEG を 1 件読み込んでいる**。保存した新 JPEG の撮影対象は managed preview の iframe であり、目視した画面に旧 JPEG は含まれない。「旧 JPEG の要求が 0 件」とは記録しない。限定 DOM 検品は両 locale の fixture 顧客 `cus_0002`（富士見印刷株式会社）の電話が空文字で、日本語画面の「未登録」、英語画面の「Not registered」、旧番号 `03-5550-1074` が本文にないことを確認した。これは全 Gallery や正式全件の検品結果ではない。
 
-現行 tree の 41 JPEG は、パス昇順の `パス<TAB>SHA-256<LF>` を連結した SHA-256 が `c3bdc7ce781b5b4c47e38f5c20022f518af6c56e9bf336b97393b54a1618aaff`。他 39 JPEG は `05ec50a` の各 blob とバイト一致し、同形式の 39 件 digest は `6ef0b9958b92ee7d395c371c43f489cd4d7f1118fd6d4ce15cd2d9e26372bf87`。先行 run は許可外のローカル port 5397 で Preview 接続が拒否され、画像を生成していない。許可 port 5200 の上記 2 run のみを採用した。初回 DOM 検査器は読み込み途中の見出しを比較して失敗し、完成を待つ外部検査器に修正して再実行した。失敗ログ、旧 2 JPEG、原 manifest・network は私用証拠に保持し、リポジトリには収録しない。旧撮影の制作記録と Git 祖先に残る旧バイトは本置換後も別の来歴である。
+2026-12-04 の電話置換後の tree の 41 JPEG は、パス昇順の `パス<TAB>SHA-256<LF>` を連結した SHA-256 が `c3bdc7ce781b5b4c47e38f5c20022f518af6c56e9bf336b97393b54a1618aaff`。当時の他39 JPEG は `05ec50a` の各 blob とバイト一致し、同形式の 39 件 digest は `6ef0b9958b92ee7d395c371c43f489cd4d7f1118fd6d4ce15cd2d9e26372bf87`。先行 run は許可外のローカル port 5397 で Preview 接続が拒否され、画像を生成していない。許可 port 5200 の上記 2 run のみを採用した。初回 DOM 検査器は読み込み途中の見出しを比較して失敗し、完成を待つ外部検査器に修正して再実行した。失敗ログ、旧 2 JPEG、原 manifest・network は私用証拠に保持し、リポジトリには収録しない。旧撮影の制作記録と Git 祖先に残る旧バイトは本置換後も別の来歴である。
+
+## 現行公開名への変更と限定採用（2026-12-07）
+
+固定親 `cf2ebdde68d128ab299c7816ee5583d1435f6e38`（最新 main `29af1d6` を含む）の別 clean worktree で、サイト・Preview の公開表示名を **Reference Application** に変更した。先行コミット `232ed2f476bf29bb8c1a743a1f2b4a504a5f7e83` は公開 Gallery slug を `/flow-design/{ja|en}/gallery/reference-application/`、Home 4 PNG のファイル名、本文・alt・検索元・図版正本と SVG に反映する。Preview catalog ID `reference-app` と `#/reference-app` は内部識別子として保持し、Registry の API、公開済み release manifest、Git 祖先は変更しない。release manifest から生成される旧 Changelog の過去リリース文には旧名が残る。
+
+Home は `232ed2f` を固定して standalone Preview を撮影し、4 PNG のうち表示名が写る日英デスクトップ2件だけの画素を置換した（採用コミット `5bd955f35a34905b5e61870b54fcb200bc8ba3d8`）。モバイル2件は撮影画像と改名前の画像がバイト一致し、パスだけを変更した。run ID `2026-12-07T02-36-34-718Z-ba8efca1`、manifest SHA-256 `c6b47238c5cbf26bc1dfd62721c779354e1f9703b44a2df66b906312bc256fbd`、network SHA-256 `9ee3be947d5482059b846c3215d6a2aacd79fe8573bedcdf3f3e718a5f6004d2`。5証拠ファイルは manifest 記載値と一致し、build / 配信 digest はともに `53cae07929789af3c172ed6f73ce155e7b3881c9711b42eeead0ba32c8ddba60`（5ファイル）。4画面計12 GET / 12 HTTP 200、外部・遮断・旧 Avatar・ページ・console エラー各0。`usr_sato` の固定 fixture、Strategic Dashboard、MRR `97430000` を確認した。
+
+| 現行 Home PNG | SHA-256 | 寸法 | 画素の扱い |
+| --- | --- | --- | --- |
+| `site/public/images/reference-application-dashboard.png` | `c14a29d0d27e215b4f06c55bc06fdd2287de0b2282f65d82cb075a5f0b22531b` | 1440×900 | 再撮影画像へ置換 |
+| `site/public/images/reference-application-dashboard-mobile.png` | `426eba5b7334718b43df4be177e8485d4736fdfaf7793258984a04322be1e654` | 390×1200 | 撮影画像と旧画素が一致 |
+| `site/public/images/reference-application-dashboard-en.png` | `febaf5dfa68ea10ae1250da41cb4def305c4ebeb3059d63ccef84b0fddb7cfb5` | 1440×901 | 再撮影画像へ置換 |
+| `site/public/images/reference-application-dashboard-en-mobile.png` | `e4cd5d7b1c774267917a103ac8367c0e9543522623d9b0cfcfa096fbe998ac35` | 390×1201 | 撮影画像と旧画素が一致 |
+
+Gallery は固定 `5bd955f` の clean tree から既存 `capture-gallery.mjs` を locale ごとに全件実行し、表示名が実際に写っていた15 JPEG のみを採用した。日本語 run `2026-12-07T02-37-58-119Z-ja-8988ef2b` は21 JPEG、manifest SHA-256 `ce8f83a315ca5edcf51e906d5d47051e1698b2920a109cf9c643a9a139ab6c9e`、network SHA-256 `4a87573bc3f6e0436b82aa6718a8abf8a193b6dcbf25084c0b87f5bc78b52fef`、252 GET / 252 HTTP 200。英語 run `2026-12-07T02-38-38-980Z-en-d89a8987` は20 JPEG、manifest SHA-256 `af97a2cd83ddddc0ec8d0f09c11cc12fab35face82e64190e97013f04599ba31`、network SHA-256 `8217f5f16a6225096ce7a621ab359c7d8f632a20d3f04ed6db1b6f1eae64a091`、240 GET / 240 HTTP 200。両 run の固定 HEAD、build / 配信 digest `79908301de70287d05be0a56e5e4c25eb884f25d795681f45f54e8d60f08dc62`（818ファイル）、manifest と5証拠の各 SHA、画像 SHA・寸法が一致。外部通信・遮断・旧 Avatar・HTTP / page エラー各0。英語 feature 枠は Home 英語デスクトップ PNG を参照し、41 JPEG には含まれない。外側 Gallery と iframe の範囲は前節と同じで、通信記録には外側の当時のローカル掲載 JPEG 要求も含む。
+
+| 採用した Gallery JPEG（各1440×761） | 現行 SHA-256 | 置換前 SHA-256 |
+| --- | --- | --- |
+| `site/public/gallery-images/pages-account-recovery-en.jpg` | `fee1c309da8555fd2009b00f046848264c97d03b5eb3679c8e0c91320ba3e6ed` | `30a7ea4e1e595d526afc101b3950700ae86335563a86b8b77529a8bd917843ac` |
+| `site/public/gallery-images/pages-account-recovery.jpg` | `dc2196d1b383b416f000ad58e37f348fad8f060f9fbe30a430cad746e226cc3e` | `0c52f414b9c6b7d596562e2194b0a404b88c52855aec65ef48ca613ec2553fb1` |
+| `site/public/gallery-images/pages-initial-setup-en.jpg` | `348f3f11901bc288e092695e61d3b7d6d478fa525b137d529251c438ae49e1af` | `ac12cf56e1c434bb9f46186782f07b110b95bf7e40ca854c2b7a12715bd7c408` |
+| `site/public/gallery-images/pages-initial-setup.jpg` | `fdd0398e9fcc1ab4b729e1f6afe2142191ee4f5b6da5a6d84a2ecbb6f118d767` | `5f405dcea6b0408b181390aee4e5c1c7d0f7ca213d406503d5ff57fc19b2467b` |
+| `site/public/gallery-images/pages-notification-settings-en.jpg` | `4eb95ce6dac10f63a4cde2ecba77a364eada91bd7e2dbfa09892f982ef52fca8` | `634c4953d48222c726d560e27cabb24c6b4a86fa1fda973ba9980ad9abd83b02` |
+| `site/public/gallery-images/pages-notification-settings.jpg` | `3dea86e7f7fbf6874c9a7bc6f8cbe4f15c92d0f4b9da2446a79ec97bf6f45609` | `a7b8b2541d3fc5a18df9e7598f36467d5515106a3fad18969343ab1c1302786b` |
+| `site/public/gallery-images/pages-organization-settings-en.jpg` | `228f4b628e34fd32b5c75e7e42b6d173c18cff77ac1c642e001bb7d6adfcc715` | `edd1d01b19fc0c1ce53f282cb202454699b97c3c94bef9d97cdb74c31ce0c01f` |
+| `site/public/gallery-images/pages-organization-settings.jpg` | `f69d595700a8720d8fb8988c0761298d991f384582dcc16ec97323f9533b6f82` | `db70c3fb533a64a1fb936d3ab3cf20ef824abf972debb32e7435869610250856` |
+| `site/public/gallery-images/pages-profile-settings-en.jpg` | `20b905e7af3c7bf4322f61fcaa7308f467c8e0f7228c9fc26451cf31650a667c` | `28952f7c436df7b7a24e67bf349365eecc2b54e9c1c52ee24d884328b676d671` |
+| `site/public/gallery-images/pages-profile-settings.jpg` | `720464e987dc0f129da8f889bad552379e64068897da6b20c56301a2e426c6fb` | `96486da93fa05cecc3c4db22059ee9bcc9b1b53997b26201ce8877c5a6b495d8` |
+| `site/public/gallery-images/pages-sign-in-en.jpg` | `4c1d0ac0574d5da56fdd460e78184027f1eb97fee110a606515700dea546c4bc` | `851ec4cea356164b2260795240aaed8cc1097736fc673b9da59ea655ad2f3af9` |
+| `site/public/gallery-images/pages-sign-in.jpg` | `0c5bb58f3bf4390c57a7d4c4dfc349008d1a0d91ed16f120fd0b295ae7c178bf` | `bdad152eb11c50d1f39d8f3a5532a6d8231b63554a9bb9908040228e97a264aa` |
+| `site/public/gallery-images/pages-sign-up-en.jpg` | `b3d0bfed61461c890e389956543eaf7e8c17507d5ac18f6b8ec63ff2b2b3f4ce` | `8cd7bb9816b3d9133a72067928286f0d57a78108d0830338195fe938324d5a73` |
+| `site/public/gallery-images/pages-sign-up.jpg` | `78f6972ee9bbe85d2d095021b5e34c21487102c634ff9bbadad6529d3ad6add4` | `75b89aa2a15fb83cbd4fdc9fba61fca6ef7911ccbf4785baf21a6da5ba3aa884` |
+| `site/public/gallery-images/reference-app.jpg` | `7b48f1747111e6c801ae04f333004cdc4f344b4a08e0aed76868f12e5ae45c39` | `f8bd9a22ddb896ed68fc84967d2c6086c5a261081eb9c7e1378e7e007bd15815` |
+
+採用しなかった26 JPEG は固定 `5bd955f` の各 blob とバイト一致し、同形式の26件 digest は `6bb70d3d3a0cabe99c9b9d03ecd954662c00c3b2976951662808e9a1e01dec5e`。現行41件のパス昇順 `パス<TAB>SHA-256<LF>` の集計 SHA-256 は `7463d6184c4a75898c40a82b487eb130ea0d53441477967cad3907dd70ea42c0`。15件の旧画素と旧 Home デスクトップ2件は現行掲載パスから除き、原バイトと生ログはリポジトリ外の管理証拠に保管した。新画像を目視し、45枚を OCR で確認した範囲では旧名の表示は0件。図版と画面の技術的制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
+
+撮影前後に Battery 96→95%（Home）、95→95%（Gallery）、蓋 open、専用 port 5199 の空きと終了後の listener 0 を確認した。共有 lock は待機0で取得し、`caffeinate -i` 下で実行後 exit 0 で解放した。正式全件の AC 要件をこの限定撮影の条件に置き換えない。
 
 ## 画面に表示する第三者素材
 
@@ -85,8 +124,8 @@ Home の4 PNGは、上表の run の撮影画像と現行パスでそれぞれ�
 
 | 対象 | Git blob |
 | --- | --- |
-| `site/public/images/flow-business-dashboard-en.png` | `995fc334d06ae9cbfba92728445a2ab76a53f5cf` |
-| `site/public/images/flow-business-dashboard-en-mobile.png` | `037cd39c4416a07be4489a47b3d639507cc17e5f` |
+| 旧 `site/public/images/flow-business-dashboard-en.png` | `995fc334d06ae9cbfba92728445a2ab76a53f5cf` |
+| 旧 `site/public/images/flow-business-dashboard-en-mobile.png` | `037cd39c4416a07be4489a47b3d639507cc17e5f` |
 | `site/src/website-content.tsx` | `24e168f0be214a43ac85e7ec5ba9df2e53186d38` |
 
 18 件の実行後に変更したのは監査文書の記述のみ。したがって 18 件の結果は Home / Gallery のコードと画像の同一 blob に対応するが、固定 `6dcd2de` の tree 全体をそのまま実行した結果とは表現しない。先行する媒体コミット `54c0ac0` の tree では Node 26.14.0 で `site:typecheck` と `quality:site` が成功し、`site:verify` は 232 件の言語別 HTML、45 件の runtime notice、127 件の JS/CSS を検査した。この文書修正の静的検証は別途記録する。

@@ -21,7 +21,7 @@ One short sentence explaining the purpose
 
 Understanding → Decision → Action → Goal    (journey from README)
 
-Real Flow Business screen                    context and Gallery link
+Real Reference Application screen                    context and Gallery link
 
 Foundation / Components / Patterns / Pages   four ordered layers
 
@@ -62,9 +62,9 @@ At tablet width, the contents moves below the article or into a disclosure. At m
 ## Gallery landing — connection contract for Gallery owner
 
 ```text
-Gallery heading + Flow Business introduction
+Gallery heading + Reference Application introduction
 One large, real application screenshot
-Flow Business / Dashboard / Data Management / Analytics /
+Reference Application / Dashboard / Data Management / Analytics /
 Workflows / Settings / Authentication & Onboarding / Administration
 Image-led detail links, with only verified captures
 ```

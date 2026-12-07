@@ -1,6 +1,6 @@
 # Pages Integration Review（Pages v0.1）
 
-20 種類の Reference Pages を、1 つの模擬のバックエンドで接続した Reference Application（仮の名前 Flow Business）と、20 種類の横断の検品の記録である。Pages の分類と進め方は [overview.md](overview.md)、共通の契約は [reference-contract.md](reference-contract.md) にある。
+20 種類の Reference Pages を、1 つの模擬のバックエンドで接続した Reference Application と、20 種類の横断の検品の記録である。Pages の分類と進め方は [overview.md](overview.md)、共通の契約は [reference-contract.md](reference-contract.md) にある。
 
 - 初期の 20 種類の Reference Pages と Reference Application は、2026-12-02（JST）のオーナー最終承認を経て **Pages v0.1 確定**。[最終承認の記録](#11-オーナー最終承認)
 - 統合 PR は [#15](https://github.com/ISSEI51/flow-design/pull/15)（`fix/pages-integration → main`）。基点は `origin/main` の `57cf779ec63dcfb493e605d61c379002e2bf0ddd`（Phase 2 の 7 グループ（PR #7〜#13）と、検品の安定化（PR #14）を統合した後）

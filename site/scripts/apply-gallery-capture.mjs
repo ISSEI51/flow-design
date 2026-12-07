@@ -31,8 +31,8 @@ assertSameCaptureDigest(runs[0].digest, runs[1].digest)
 
 for (const { locale, root, manifest, expected } of runs) {
   if (locale === "en") {
-    const feature = await readFile("site/public/images/flow-business-dashboard-en.png")
-    if (manifest.targets.englishException?.sha256 !== sha256(feature) || JSON.stringify(manifest.targets.englishException.dimensions) !== JSON.stringify(pngDimensions(feature))) throw new Error("English Flow Business feature image changed after capture")
+    const feature = await readFile("site/public/images/reference-application-dashboard-en.png")
+    if (manifest.targets.englishException?.sha256 !== sha256(feature) || JSON.stringify(manifest.targets.englishException.dimensions) !== JSON.stringify(pngDimensions(feature))) throw new Error("English Reference Application feature image changed after capture")
   }
   for (const item of expected) {
     const id = item.gallery.previewId

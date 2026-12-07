@@ -245,7 +245,7 @@ export function SettingsShellLayout(context: ReferenceLayoutContext & { locale?:
       <AppShellBody>
         <AppShellHeader>
           <SidebarTrigger className="-ml-2 md:hidden" />
-          <span className="truncate text-ui font-semibold">Flow Business</span>
+          <span className="truncate text-ui font-semibold">Reference Application</span>
         </AppShellHeader>
         <AppShellMain pageKey={pageKey} data-testid="settings-shell-main">
           {children}
@@ -276,7 +276,7 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
   return (
     <Sidebar collapsible="offcanvas">
       <SidebarHeader>
-        <span className="flex min-h-11 items-center px-2 text-ui font-semibold">Flow Business</span>
+        <span className="flex min-h-11 items-center px-2 text-ui font-semibold">Reference Application</span>
       </SidebarHeader>
       <SidebarContent>
         <SidebarNav

@@ -4,7 +4,7 @@ These screenshots contain icons and charts rendered by the npm packages listed b
 
 ## Screenshots
 
-- [Home desktop (Japanese)](site/public/images/flow-business-dashboard.png), [Home mobile (Japanese)](site/public/images/flow-business-dashboard-mobile.png), [Home desktop (English)](site/public/images/flow-business-dashboard-en.png), and [Home mobile (English)](site/public/images/flow-business-dashboard-en-mobile.png)
+- [Home desktop (Japanese)](site/public/images/reference-application-dashboard.png), [Home mobile (Japanese)](site/public/images/reference-application-dashboard-mobile.png), [Home desktop (English)](site/public/images/reference-application-dashboard-en.png), and [Home mobile (English)](site/public/images/reference-application-dashboard-en-mobile.png)
 - [Gallery screenshots](site/public/gallery-images/) (41 JPEG files)
 - [Vite and Next installation screenshots](docs/web/registry-gallery/evidence/) (4 PNG files)
 

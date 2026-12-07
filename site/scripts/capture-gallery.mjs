@@ -38,7 +38,7 @@ const sources = {}
 for (const path of ["site/content/pages.json", "site/scripts/capture-gallery.mjs", "site/scripts/gallery-capture-evidence.mjs", "preview/src/reference/fixture.ts", "preview/src/reference/pages/catalog.ts"]) {
   sources[path] = sha256(await readFile(path))
 }
-const englishFeaturePath = "site/public/images/flow-business-dashboard-en.png"
+const englishFeaturePath = "site/public/images/reference-application-dashboard-en.png"
 const englishFeatureBytes = locale === "en" ? await readFile(englishFeaturePath) : null
 const manifest = {
   schema: 1, runId, status: "running", startedAt: new Date().toISOString(), completedAt: null,

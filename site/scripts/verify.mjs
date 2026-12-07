@@ -11,7 +11,7 @@ const sitemap = await readFile(resolve(dist, "sitemap.xml"), "utf8")
 const index = JSON.parse(await readFile(resolve(dist, "search-index.json"), "utf8"))
 const galleryPages = pages.filter((page) => page.gallery)
 const galleryImage = (item, locale) => `/flow-design/${locale === "en" && item.gallery.imageEn ? item.gallery.imageEn : `gallery-images/${item.gallery.previewId}.jpg`}`
-assert.equal(galleryPages.length, 21, "Flow Business and 20 Pages must have gallery routes")
+assert.equal(galleryPages.length, 21, "Reference Application and 20 Pages must have gallery routes")
 const catalogIds = new Set()
 for (const group of ["app", "dashboard", "data-management", "analytics", "workflows", "settings", "authentication", "administration"]) {
   const catalog = await readFile(resolve("preview/src/reference/pages", group, "catalog.ts"), "utf8")

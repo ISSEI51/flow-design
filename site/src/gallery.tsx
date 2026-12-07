@@ -27,8 +27,8 @@ export function GalleryIndex({ locale }: { locale: Locale }) {
   return <div className="gallery-index">
     <header className="gallery-heading"><p>Gallery</p><h1>{locale === "ja" ? "完成した画面を体験する。" : "Explore working screens."}</h1><p>{locale === "ja" ? "画面を見て、操作して、設計の理由を確かめる。" : "See the screens, use them, and understand their design."}</p></header>
     <a className="gallery-feature" href={pageUrl(locale, app.id)}>
-      <div className="gallery-feature-copy"><span>Flow Business</span><h2>{locale === "ja" ? "20の画面が、ひとつの仕事につながる。" : "Twenty screens. One connected journey."}</h2><p>{locale === "ja" ? "架空の業務アプリで、登録から分析までを体験できます。" : "Explore a fictional business application, from records to analysis."}</p><strong>{locale === "ja" ? "アプリを体験する" : "Explore the application"}<ArrowUpRight size={18} aria-hidden="true" /></strong></div>
-      <img src={imageUrl(app, locale)} alt={locale === "ja" ? "Flow Business の画面" : "Flow Business screen"} loading="eager" />
+      <div className="gallery-feature-copy"><span>Reference Application</span><h2>{locale === "ja" ? "20の画面が、ひとつの仕事につながる。" : "Twenty screens. One connected journey."}</h2><p>{locale === "ja" ? "架空の業務アプリで、登録から分析までを体験できます。" : "Explore a fictional business application, from records to analysis."}</p><strong>{locale === "ja" ? "アプリを体験する" : "Explore the application"}<ArrowUpRight size={18} aria-hidden="true" /></strong></div>
+      <img src={imageUrl(app, locale)} alt={locale === "ja" ? "Reference Application の画面" : "Reference Application screen"} loading="eager" />
     </a>
     <section className="gallery-collection" aria-label={locale === "ja" ? "20種類の画面" : "20 pages"}>
       <div className="gallery-collection-heading"><h2>{locale === "ja" ? "画面を探す" : "Browse pages"}</h2><span>{shown.length} / 20</span></div>
@@ -59,7 +59,7 @@ export function GalleryDetail({ locale, page }: { locale: Locale; page: SitePage
   const docsPage = pages.find((candidate) => candidate.docs?.layer === "page" && candidate.source === page.source)
   const installationPage = item.previewId === "reference-app" ? pages.find((candidate) => candidate.id === "docs-get-started") : docsPage
   return <div className={`gallery-detail${full ? " gallery-fullscreen" : ""}`}>
-    <div className="gallery-detail-top"><a href={pageUrl(locale, "gallery")}><ArrowLeft size={17} aria-hidden="true" />{locale === "ja" ? "Galleryに戻る" : "Back to Gallery"}</a><span>{item.previewId === "reference-app" ? "Flow Business" : categoryNames[item.category][locale]}</span></div>
+    <div className="gallery-detail-top"><a href={pageUrl(locale, "gallery")}><ArrowLeft size={17} aria-hidden="true" />{locale === "ja" ? "Galleryに戻る" : "Back to Gallery"}</a><span>{item.previewId === "reference-app" ? "Reference Application" : categoryNames[item.category][locale]}</span></div>
     {!full && <header className="gallery-detail-heading"><h1>{page[locale].heading}</h1><p>{page[locale].body}</p></header>}
     <div className="gallery-toolbar">
       <div className="gallery-segment" role="group" aria-label={locale === "ja" ? "画面幅" : "Viewport"}>{(["desktop", "tablet", "mobile"] as const).map((key) => <button type="button" key={key} aria-pressed={device === key} onClick={() => setDevice(key)}>{key === "desktop" ? "Desktop" : key === "tablet" ? "Tablet" : "Mobile"}</button>)}</div>

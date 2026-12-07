@@ -110,40 +110,40 @@
     "source": "docs/web/pages/overview.md",
     "ja": {
       "title": "Gallery | Flow Design",
-      "description": "Flow Businessと確定済みのReference Pages。",
+      "description": "Reference Application と確定済みのReference Pages。",
       "eyebrow": "GALLERY",
       "heading": "完成した画面を体験する。",
-      "body": "Flow Businessと20種類の画面を操作できます。",
+      "body": "Reference Application と20種類の画面を操作できます。",
       "links": [
         {
-          "label": "Flow Businessを開く",
-          "target": "gallery-flow-business"
+          "label": "Reference Application を開く",
+          "target": "gallery-reference-application"
         }
       ]
     },
     "en": {
       "title": "Gallery | Flow Design",
-      "description": "Flow Business and the established reference pages.",
+      "description": "Reference Application and the established reference pages.",
       "eyebrow": "GALLERY",
       "heading": "Explore working screens.",
-      "body": "Experience Flow Business and 20 working pages.",
+      "body": "Experience Reference Application and 20 working pages.",
       "links": [
         {
-          "label": "Open Flow Business",
-          "target": "gallery-flow-business"
+          "label": "Open Reference Application",
+          "target": "gallery-reference-application"
         }
       ]
     }
   },
   {
-    "id": "gallery-flow-business",
+    "id": "gallery-reference-application",
     "published": true,
-    "path": "gallery/flow-business",
+    "path": "gallery/reference-application",
     "source": "docs/web/pages/overview.md",
     "gallery": {
       "previewId": "reference-app",
-      "imageEn": "images/flow-business-dashboard-en.png",
-      "category": "flow-business",
+      "imageEn": "images/reference-application-dashboard-en.png",
+      "category": "reference-application",
       "patternSources": [],
       "note": {
         "ja": "20種類の画面を1つの模擬バックエンドでつなぎます。顧客の登録と編集がダッシュボード、分析、通知に反映される流れを確かめられます。",
@@ -151,10 +151,10 @@
       }
     },
     "ja": {
-      "title": "Flow Business | Gallery | Flow Design",
-      "description": "Flow Businessを操作して、画面の構成と動きを確認できます。",
-      "eyebrow": "FLOW BUSINESS",
-      "heading": "Flow Business",
+      "title": "Reference Application | Gallery | Flow Design",
+      "description": "Reference Application を操作して、画面の構成と動きを確認できます。",
+      "eyebrow": "REFERENCE APPLICATION",
+      "heading": "Reference Application",
       "body": "20種類の画面が、1つの模擬バックエンドでつながる業務アプリケーションです。",
       "links": [
         {
@@ -164,10 +164,10 @@
       ]
     },
     "en": {
-      "title": "Flow Business | Gallery | Flow Design",
-      "description": "Explore the working Flow Business screen and its responsive states.",
-      "eyebrow": "FLOW BUSINESS",
-      "heading": "Flow Business",
+      "title": "Reference Application | Gallery | Flow Design",
+      "description": "Explore the working Reference Application screen and its responsive states.",
+      "eyebrow": "REFERENCE APPLICATION",
+      "heading": "Reference Application",
       "body": "A working business application connecting all 20 pages through one simulated backend.",
       "links": [
         {

@@ -6,12 +6,12 @@ test("localized Home and Philosophy content is present in direct HTML responses"
   const philosophyJa = await (await request.get("ja/philosophy/")).text()
   const philosophyEn = await (await request.get("en/philosophy/")).text()
   expect(home).toContain("Design the journey, not just the interface.")
-  expect(home).toContain("Flow Business")
-  expect(home).toContain("flow-business-dashboard-en.png")
-  expect(home).toContain("flow-business-dashboard-en-mobile.png")
-  expect(homeJa).toContain("flow-business-dashboard.png")
-  expect(homeJa).toContain("flow-business-dashboard-mobile.png")
-  expect(homeJa).not.toContain("flow-business-dashboard-en.png")
+  expect(home).toContain("Reference Application")
+  expect(home).toContain("reference-application-dashboard-en.png")
+  expect(home).toContain("reference-application-dashboard-en-mobile.png")
+  expect(homeJa).toContain("reference-application-dashboard.png")
+  expect(homeJa).toContain("reference-application-dashboard-mobile.png")
+  expect(homeJa).not.toContain("reference-application-dashboard-en.png")
   expect(philosophyJa).toContain("8つの美的基準")
   expect(philosophyJa).toContain("11の避けるべきパターン")
   expect(philosophyJa).not.toContain("Eight aesthetic standards")
@@ -29,7 +29,7 @@ test("English Home loads the English application capture at desktop and mobile w
     await expect(image).toHaveJSProperty("complete", true)
     expect(await image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
     expect(await image.evaluate((element: HTMLImageElement) => element.currentSrc)).toMatch(
-      width === 390 ? /flow-business-dashboard-en-mobile\.png$/ : /flow-business-dashboard-en\.png$/,
+      width === 390 ? /reference-application-dashboard-en-mobile\.png$/ : /reference-application-dashboard-en\.png$/,
     )
   }
 })

@@ -52,7 +52,7 @@ import { ProductLogo } from "../authentication/auth-shared"
 import { GettingStartedPanel, GettingStartedReopen, useGettingStarted } from "../authentication/getting-started-panel"
 import { AppNotifications, appNotificationContent, useAppNotificationFeed } from "./app-notifications"
 
-// Reference Application（Flow Business）の App Shell（プレビュー専用。Registry には含めない）。
+// Reference Applicationの App Shell（プレビュー専用。Registry には含めない）。
 // ReferencePreview の layout に接続する。画面の内容だけが履歴の項目ごとに作り直され、この Shell は移動しても保たれる。
 // - 認証の画面（shell が minimal の route）と、表示する移動先がない間（再認証の画面、切り替えの直後）は、外側を囲まない。
 // - Sidebar：業務の順序で、主な入口だけを並べる（20 種類すべてを並べない）。深い画面（詳細、編集、比較、明細、契約の登録、
