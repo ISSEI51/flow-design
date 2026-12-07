@@ -1,0 +1,214 @@
+/** Date-only evidence bridge. It is not connected to publication-gate or a workflow. */
+import assert from "node:assert/strict"
+import { execFileSync, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { existsSync, realpathSync } from "node:fs"
+import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path"
+import { verifiedArtifact } from "./github-artifact.mjs"
+import { compareSource, verifyDateOnly } from "./verify-release-date-only.mjs"
+
+const REPOSITORY = "ISSEI51/flow-design"
+const REQUIRED = ["plan", "static", "registry-install", "site-browser", "preview-full"]
+const ALL_JOBS = [...REQUIRED, "preview-full-run1", "preview-full-review", "preview-scoped"]
+const STEPS = ["typecheck", "preview:build", "test:tokens", "test:ssr", "test:patterns", "test:pages", "test:components"]
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex")
+const positive = (value) => Number.isSafeInteger(value) && value > 0
+const requireValue = (condition, message) => { if (!condition) throw new Error(message) }
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" } }).trim()
+
+/** Production transport: every metadata response is read from this repository's authenticated GitHub API. */
+export function githubGet(token, fetchImpl = fetch) {
+  requireValue(typeof token === "string" && token.length > 0, "GitHub token is required")
+  return async (path) => {
+    requireValue(/^\/[a-z0-9/?=&.%-]+$/i.test(path) && !path.includes(".."), "invalid GitHub API path")
+    const response = await fetchImpl(`https://api.github.com/repos/${REPOSITORY}${path}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+    })
+    requireValue(response.ok, `GitHub API ${path} returned HTTP ${response.status}`)
+    return response.json()
+  }
+}
+
+/**
+ * The baseline must be a complete main push Quality attempt. A reviewed raw
+ * failure is accepted only when GitHub's current-attempt review and judge jobs
+ * completed and the authenticated verdict carries the bound review decision.
+ * The injected get/fetch functions are for tests; a trusted caller must use
+ * githubGet with the GitHub token, not caller-provided JSON metadata.
+ */
+export async function verifyBaselineGithub({ get, fetchImpl = fetch, token, baseSha, baseTree, runId, attempt, linuxVerdict, linuxArtifact }) {
+  requireValue(typeof get === "function" && token && positive(runId) && positive(attempt) &&
+    /^[a-f0-9]{40}$/.test(baseSha) && /^[a-f0-9]{40}$/.test(baseTree), "baseline GitHub identity is incomplete")
+  const [workflow, run, commit, jobs] = await Promise.all([
+    get("/actions/workflows/quality.yml"),
+    get(`/actions/runs/${runId}/attempts/${attempt}`),
+    get(`/git/commits/${baseSha}`),
+    get(`/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`),
+  ])
+  requireValue(positive(workflow?.id) && workflow.path === ".github/workflows/quality.yml" &&
+    run?.id === runId && run?.run_attempt === attempt && run?.workflow_id === workflow.id &&
+    run?.repository?.full_name === REPOSITORY && run?.head_sha === baseSha &&
+    run?.head_branch === "main" && run?.event === "push" && run?.status === "completed" &&
+    commit?.tree?.sha === baseTree, "baseline is not the requested main Quality checkout/tree")
+  const rows = jobs?.jobs
+  requireValue(Array.isArray(rows) && jobs.total_count === ALL_JOBS.length && rows.length === ALL_JOBS.length &&
+    new Set(rows.map((job) => job.name)).size === ALL_JOBS.length &&
+    new Set(rows.map((job) => job.id)).size === ALL_JOBS.length &&
+    rows.every((job) => ALL_JOBS.includes(job.name) && positive(job.id) && job.run_id === runId &&
+      job.head_sha === baseSha && job.status === "completed"), "baseline Quality job set or identity differs")
+  const job = (name) => rows.find((row) => row.name === name)
+  requireValue(REQUIRED.every((name) => job(name)?.conclusion === "success") &&
+    job("preview-scoped")?.conclusion === "skipped", "baseline required Quality jobs did not succeed")
+  const raw = run.conclusion === "success" && job("preview-full-run1")?.conclusion === "success" &&
+    job("preview-full-review")?.conclusion === "skipped"
+  const evaluated = run.conclusion === "failure" && job("preview-full-run1")?.conclusion === "failure" &&
+    job("preview-full-review")?.conclusion === "success"
+  requireValue(raw || evaluated, "baseline run is neither raw pass nor reviewed raw failure")
+  const request = { repository: REPOSITORY, token, get, fetchImpl, runId, attempt, sha: baseSha }
+  const [rawArtifact, verdictArtifact] = await Promise.all([
+    verifiedArtifact({ ...request, suffix: "run1" }),
+    verifiedArtifact({ ...request, suffix: "verdict", file: "verdict.json" }),
+  ])
+  const verdict = JSON.parse(verdictArtifact.content)
+  requireValue(verdict?.verdict === "pass" && Array.isArray(verdict.reasons) && verdict.reasons.length === 0 &&
+    verdict.sha === baseSha && verdict.tree === baseTree && verdict.runId === String(runId) &&
+    verdict.runAttempt === String(attempt) && JSON.stringify(verdict.steps) === JSON.stringify(STEPS) &&
+    verdict.records?.run1?.eventsLog === true && verdict.records.run1.stepLogs === 7 &&
+    positive(verdict.records.run1.artifactFiles), "authenticated baseline verdict is incomplete")
+  requireValue(verdict.rawArtifact?.id === rawArtifact.id && verdict.rawArtifact?.digest === rawArtifact.digest &&
+    verdict.rawArtifact?.zipSha256 === rawArtifact.zipSha256, "verdict identifies a different raw artifact")
+  requireValue(raw ? verdict.decision === "raw-pass" && (!verdict.rawVerdict || verdict.rawVerdict === "pass") :
+    verdict.decision === "evaluated-failures" && verdict.rawVerdict === "fail" &&
+    Array.isArray(verdict.failedTests) && verdict.failedTests.length > 0 &&
+    typeof verdict.reviewer === "string" && verdict.reviewer.length > 0,
+  "baseline decision differs from the GitHub job outcomes")
+  requireValue((await readFile(linuxVerdict, "utf8")) === verdictArtifact.content &&
+    sha256(await readFile(linuxArtifact)) === rawArtifact.zipSha256,
+  "local Linux evidence differs from authenticated GitHub artifact bytes")
+  return { runId, attempt, sha: baseSha, tree: baseTree, decision: verdict.decision,
+    localVerdictSha256: sha256(Buffer.from(verdictArtifact.content)), localRawZipSha256: rawArtifact.zipSha256,
+    rawArtifact: { id: rawArtifact.id, digest: rawArtifact.digest },
+    verdictArtifact: { id: verdictArtifact.id, digest: verdictArtifact.digest } }
+}
+
+/** Hash every Mac evidence file; a trusted reviewer adapter must authenticate this complete inventory. */
+export async function macInventory(dir) {
+  const root = await lstat(dir)
+  requireValue(root.isDirectory() && !root.isSymbolicLink(), "Mac evidence root is not a real directory")
+  const entries = []
+  async function visit(relative = "") {
+    for (const item of await readdir(join(dir, relative), { withFileTypes: true })) {
+      const path = join(relative, item.name)
+      const full = join(dir, path)
+      const info = await lstat(full)
+      requireValue(!info.isSymbolicLink(), `Mac evidence contains a symlink: ${path}`)
+      if (info.isDirectory()) await visit(path)
+      else {
+        requireValue(info.isFile(), `Mac evidence contains a non-file: ${path}`)
+        entries.push([path.split(sep).join("/"), sha256(await readFile(full))])
+      }
+    }
+  }
+  await visit()
+  entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+  for (const name of ["verdict.json", "summary.jsonl", "runs.jsonl", "env.json", "events.log"]) {
+    requireValue(entries.some(([path]) => path === name), `Mac evidence is missing ${name}`)
+  }
+  return { files: entries.length, sha256: sha256(Buffer.from(JSON.stringify(entries))) }
+}
+
+/** The callback must read a trusted review record, not a locally supplied approval flag or digest. */
+export async function bindReviewedMac({ dir, baseSha, baseTree, authenticateMac }) {
+  requireValue(typeof authenticateMac === "function", "trusted Mac review adapter is required")
+  const inventory = await macInventory(dir)
+  const review = await authenticateMac({ sha: baseSha, tree: baseTree, inventorySha256: inventory.sha256 })
+  requireValue(review?.decision === "reviewed-pass" && review.sha === baseSha && review.tree === baseTree &&
+    review.inventorySha256 === inventory.sha256 && typeof review.reviewId === "string" && review.reviewId.length > 0,
+  "Mac evidence is not bound to a trusted reviewed run")
+  requireValue(typeof review.sharedLockPath === "string" && isAbsolute(review.sharedLockPath) &&
+    basename(review.sharedLockPath) === "flow-design-verify.lock" &&
+    resolve(review.sharedLockPath) === review.sharedLockPath,
+  "trusted Mac review has no common Git lock path")
+  return { ...inventory, reviewId: review.reviewId, sharedLockPath: review.sharedLockPath }
+}
+
+/** The snapshot is local until its exact bytes are bound to an independently reviewed baseline record. */
+export async function bindReviewedSnapshot({ path, baseSha, baseTree, authenticateSnapshot }) {
+  requireValue(typeof authenticateSnapshot === "function", "trusted baseline snapshot adapter is required")
+  const snapshotSha256 = sha256(await readFile(path))
+  const review = await authenticateSnapshot({ sha: baseSha, tree: baseTree, snapshotSha256 })
+  requireValue(review?.decision === "reviewed-baseline" && review.sha === baseSha && review.tree === baseTree &&
+    review.snapshotSha256 === snapshotSha256 && typeof review.reviewId === "string" && review.reviewId.length > 0,
+  "baseline site snapshot is not bound to a trusted reviewed record")
+  return { snapshotSha256, reviewId: review.reviewId }
+}
+
+/** Build the final SHA in an absent temporary directory, preserving logs and output for review. */
+export async function buildFinalFromCleanCheckout({ repo, finalSha, stage }) {
+  requireValue(process.version === "v26.14.0", "Node 26.14.0 is required for the final build")
+  assert.match(finalSha, /^[a-f0-9]{40}$/)
+  const target = resolve(stage)
+  requireValue([resolve(tmpdir()), "/tmp", "/private/tmp"].some((prefix) => target.startsWith(`${prefix}${sep}`)) &&
+    !existsSync(target), "final build target must be a new temporary path")
+  await mkdir(target)
+  const checkout = join(target, "checkout")
+  const run = async (label, executable, args, cwd) => {
+    const result = spawnSync(executable, args, { cwd, encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
+      env: { ...process.env, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}` } })
+    await writeFile(join(target, `${label}.log`), `${result.stdout ?? ""}${result.stderr ?? ""}`)
+    if (result.error || result.status !== 0) throw new Error(`${label} failed with ${result.status ?? result.error?.message}`)
+    return result.stdout
+  }
+  await run("clone", "git", ["clone", "--shared", "--no-checkout", realpathSync(repo), checkout], target)
+  await run("checkout", "git", ["checkout", "--detach", finalSha], checkout)
+  requireValue(git(checkout, "rev-parse", "HEAD") === finalSha && git(checkout, "status", "--porcelain") === "",
+    "final checkout is not clean at the requested SHA")
+  requireValue((await readFile(join(checkout, ".node-version"), "utf8")).trim() === "26.14.0", "final checkout Node version differs")
+  await run("npm-ci", "npm", ["ci"], checkout)
+  await run("quality-site", "npm", ["run", "quality:site"], checkout)
+  await run("quality-artifact", "npm", ["run", "quality:artifact"], checkout)
+  const notes = join(target, "release-notes.md")
+  const rendered = await run("release-notes", process.execPath, ["scripts/registry/render-release-notes.mjs", "v0.1.0"], checkout)
+  await writeFile(notes, rendered)
+  requireValue(git(checkout, "rev-parse", "HEAD") === finalSha && git(checkout, "status", "--porcelain") === "",
+    "final build changed the checkout")
+  return { site: join(checkout, "site/dist"), notes, checkout, sha: finalSha }
+}
+
+/**
+ * Pre-publication fixture, never a publication decision. The production caller
+ * uses githubGet and a trusted Mac review adapter, then keeps the final-SHA
+ * static, live Pages, Registry install, rights and required Quality jobs.
+ */
+export async function verifyDateOnlyIntegration({ repo, baseSha, finalSha, baseSite, baseNotes, evidencePath,
+  stage, github, authenticateMac, authenticateSnapshot, buildFinal = buildFinalFromCleanCheckout, project = verifyDateOnly }) {
+  const source = compareSource(repo, baseSha, finalSha)
+  const evidenceBytes = await readFile(evidencePath)
+  const evidence = JSON.parse(evidenceBytes.toString("utf8"))
+  requireValue(evidence.baseSha === baseSha && evidence.baseTree === source.baseTree, "baseline evidence identifies another commit/tree")
+  const [baseline, mac, snapshot] = await Promise.all([
+    verifyBaselineGithub({ ...github, baseSha, baseTree: source.baseTree,
+      linuxVerdict: evidence.linux?.verdict, linuxArtifact: evidence.linux?.artifact }),
+    bindReviewedMac({ dir: evidence.mac?.dir, baseSha, baseTree: source.baseTree, authenticateMac }),
+    bindReviewedSnapshot({ path: evidence.baseSiteSnapshot, baseSha, baseTree: source.baseTree, authenticateSnapshot }),
+  ])
+  const built = await buildFinal({ repo, finalSha, stage })
+  requireValue(built.sha === finalSha && built.site && built.notes, "final build is not bound to the requested SHA")
+  const projection = await project({ repo, baseSha, finalSha, baseSite, finalSite: built.site,
+    baseNotes, finalNotes: built.notes, evidence: evidencePath, expectedSharedLock: mac.sharedLockPath })
+  requireValue(projection.dateOnlyProjectionVerified === true && projection.publicationDecisionEligible === false &&
+    projection.evidenceAuthentication === "unverified-local-input" && projection.baseTree === source.baseTree &&
+    projection.finalTree === source.finalTree && projection.finalSha === finalSha,
+  "date-only local projection or authentication boundary differs")
+  requireValue((await readFile(evidencePath)).equals(evidenceBytes) &&
+    sha256(await readFile(evidence.linux.verdict)) === baseline.localVerdictSha256 &&
+    sha256(await readFile(evidence.linux.artifact)) === baseline.localRawZipSha256 &&
+    (await macInventory(evidence.mac.dir)).sha256 === mac.sha256 &&
+    sha256(await readFile(evidence.baseSiteSnapshot)) === snapshot.snapshotSha256,
+  "reviewed baseline evidence changed during projection")
+  return { scopedEvidenceReady: true, publicationDecisionEligible: false, baseSha, baseTree: source.baseTree,
+    finalSha, finalTree: source.finalTree, baseline, mac, snapshot, finalBuild: { checkout: built.checkout, site: built.site },
+    requiredAfterThisFixture: ["final SHA Quality static and required jobs", "live Pages HTTP and SRI", "final SHA Registry Vite/Next install", "rights decision", "existing publication gate"] }
+}
