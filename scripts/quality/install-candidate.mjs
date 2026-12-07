@@ -53,7 +53,9 @@ function server() {
     const local = `http://127.0.0.1:${app.address().port}/r/${catalog.version}/`
     const tarball = path.startsWith(`/r/${catalog.version}/`) ? vendored.get(path.slice(`/r/${catalog.version}/`.length)) : undefined
     if (tarball) {
-      res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" })
+      // No `Cache-Control: no-store` on the tarball: with it, npm 11.6.0 and 11.21.3 omit `integrity` from
+      // package-lock.json, and checkPackages requires the vendored SRI there. The JSON responses keep no-store.
+      res.writeHead(200, { "Content-Type": "application/octet-stream" })
       res.end(tarball.bytes)
       return
     }
