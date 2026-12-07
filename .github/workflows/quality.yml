@@ -41,20 +41,23 @@ jobs:
         id: date_node
         if: steps.scope.outputs.date_candidate == 'true'
         continue-on-error: true
+        timeout-minutes: 5
         with:
           node-version-file: .node-version
       - id: date_install
         if: steps.date_node.outcome == 'success'
         continue-on-error: true
-        run: npm ci --ignore-scripts
+        timeout-minutes: 12
+        run: timeout -s TERM -k 15s 10m npm ci --ignore-scripts
       - id: date_proof
         if: steps.date_install.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 32
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ steps.scope.outputs.base_sha }}
           DATE_CANDIDATE: ${{ steps.scope.outputs.date_candidate }}
-        run: node scripts/quality/date-only-ci.mjs preflight "$RUNNER_TEMP/date-only-preflight"
+        run: timeout -s TERM -k 30s 30m node scripts/quality/date-only-ci.mjs preflight "$RUNNER_TEMP/date-only-preflight"
       - name: Preserve authenticated date-only preflight
         id: date_upload
         if: steps.date_proof.outcome == 'success'
