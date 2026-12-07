@@ -146,12 +146,14 @@ test.describe("Search & Filter", () => {
   })
 
   test("input value vs applied search, and a stale response does not overwrite the newer result", async ({ page }) => {
-    await page.clock.install()
+    const clockStart = new Date("2026-11-02T09:00:00+09:00").getTime()
+    await page.clock.install({ time: clockStart })
     await page.goto("/#/search-filter")
     const demo = page.getByTestId("sf-search-state")
     const input = page.getByTestId("sf-search-input")
-    const now = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(now + 10)
+    await expect(input).toBeVisible()
+    await expect(demo.getByTestId("sf-result")).toContainText("「」の結果")
+    await page.clock.pauseAt(clockStart + 60_000)
     // 「朝」（1 文字：応答 1500ms）を適用させてから、「朝日」（2 文字：応答 150ms）に変える。
     // 模擬の要求は中止に従わないため、古い「朝」の応答も後から届く。届いても表示しないこと（要求ごとの番号の判定）を確かめる。
     await page.evaluate(() => ((window as unknown as { __fdStaleResponses: string[] }).__fdStaleResponses = []))
