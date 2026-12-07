@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
+import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
 import { collectPageErrors } from "./page-errors"
 
 // Comparison Report（#/pages-comparison-report）のブラウザでの検品。値は、模擬のバックエンドの応答と照合する。
@@ -20,10 +21,23 @@ const october = { from: "2026-10-01", to: "2026-10-31" }
 const september = { from: "2026-09-01", to: "2026-09-30" }
 const yen = { style: "currency" as const, unit: "円" }
 
-async function open(page: Page, query = "") {
+let failedReady: ReadyFailure | null = null
+test.afterEach(async () => {
+  await saveReadyFailure(failedReady)
+  failedReady = null
+})
+
+async function open(page: Page, query = "", recordReadyFailure = false) {
   await page.goto(`/#/pages-comparison-report${query}`)
   await page.waitForFunction(() => window.__fdReference !== undefined)
-  await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+  const ready = expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
+  if (!recordReadyFailure || process.platform !== "linux" || test.info().project.name !== "webkit") return ready
+  try {
+    await ready
+  } catch (error) {
+    failedReady = { page, caseKey: "comparison-73", failedAt: performance.now() }
+    throw error
+  }
 }
 
 async function values(page: Page, metrics: string[], r: { from: string; to: string }, workspaceId = "ws_hq") {
@@ -71,7 +85,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
   })
 
   test("targets: only for a whole month; missing is not zero; a zero target is compared", async ({ page }) => {
-    await open(page, "?route=analytics.comparison&period=last-quarter&comparison=previous-quarter")
+    await open(page, "?route=analytics.comparison&period=last-quarter&comparison=previous-quarter", true)
     const target = page.getByTestId("comparison-target")
     await expect(target.getByRole("switch")).toBeDisabled()
     await expect(target).toContainText("期間に 1 か月の全体を選ぶと、目標と比べられます")
