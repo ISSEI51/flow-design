@@ -9,6 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, expect } from "@playwright/test"
 import { verifyReleaseHttp } from "./check-release-http.mjs"
+import { registryUrl, vendoredPackages } from "../registry/validate-artifact-set.mjs"
 
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const mode = process.env.QUALITY_INSTALL_MODE ?? "candidate"
@@ -21,6 +22,8 @@ const catalog = JSON.parse(await readFile(mode === "published" ? join(repo, "reg
 const names = catalog.items.filter((item) => !item.auxiliary && item.name !== "foundation").map((item) => item.name)
 assert.equal(names.length, 86, "Expected all 39 Components, 27 Patterns, and 20 Pages")
 const notice = await readFile(join(repo, "registry/THIRD_PARTY_NOTICES.md"))
+// npm tarballs that the items reference by their fixed Registry URL (the same bytes the Preview installs from vendor/).
+const vendored = await vendoredPackages(repo)
 
 function command(label, executable, args, cwd) {
   return new Promise((done, reject) => {
@@ -40,17 +43,48 @@ function command(label, executable, args, cwd) {
   })
 }
 
+// The candidate is not published, so its fixed npm tarball URLs (`${registryUrl}/<version>/<file>.tgz`) cannot be
+// fetched yet. This local fixture serves the vendored bytes at the same path below its own origin and changes only
+// that URL prefix in the served JSON; the lockfile check below proves the installed tarball has the vendored SRI.
 function server() {
+  const packagePrefix = `${registryUrl}/${catalog.version}/`
   const app = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname
+    const local = `http://127.0.0.1:${app.address().port}/r/${catalog.version}/`
+    const tarball = path.startsWith(`/r/${catalog.version}/`) ? vendored.get(path.slice(`/r/${catalog.version}/`.length)) : undefined
+    if (tarball) {
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" })
+      res.end(tarball.bytes)
+      return
+    }
     if (!/^\/r\/candidate\/[a-z0-9-]+\.json$/.test(path)) { res.writeHead(404); res.end(); return }
     try {
-      const bytes = await readFile(join(output, path.slice(1)))
+      const item = JSON.parse(await readFile(join(output, path.slice(1)), "utf8"))
+      const localize = (dependencies) => dependencies?.map((dependency) => {
+        const at = dependency.indexOf("@", 1)
+        const spec = dependency.slice(at + 1)
+        return at > 0 && spec.startsWith(packagePrefix) && vendored.has(spec.slice(packagePrefix.length)) ? `${dependency.slice(0, at)}@${local}${spec.slice(packagePrefix.length)}` : dependency
+      })
+      for (const entry of path.endsWith("/registry.json") ? item.items : [item]) if (entry.dependencies) entry.dependencies = localize(entry.dependencies)
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
-      res.end(bytes)
+      res.end(`${JSON.stringify(item, null, 2)}\n`)
     } catch { res.writeHead(404); res.end() }
   })
   return new Promise((resolveServer) => app.listen(0, "127.0.0.1", () => resolveServer(app)))
+}
+
+/** Every vendored npm package resolves once, from the expected URL, with the vendored SRI. */
+async function checkPackages(project, label, prefix) {
+  const pkg = JSON.parse(await readFile(join(project, "package.json"), "utf8"))
+  const lock = JSON.parse(await readFile(join(project, "package-lock.json"), "utf8"))
+  for (const [file, { name, integrity }] of vendored) {
+    const url = `${prefix}${file}`
+    assert.equal(pkg.dependencies?.[name], url, `${label}: package.json ${name} is not the Registry tarball`)
+    assert.deepEqual(Object.keys(lock.packages).filter((path) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`)), [`node_modules/${name}`], `${label}: ${name} must resolve exactly once`)
+    const locked = lock.packages[`node_modules/${name}`]
+    assert.deepEqual([locked.resolved, locked.integrity], [url, integrity], `${label}: ${name} lockfile source or SRI differs`)
+    console.log(`${label}: ${name} resolved once from ${url} with ${integrity}`)
+  }
 }
 
 function freePort() {
@@ -199,6 +233,7 @@ const registryServer = mode === "candidate" ? await server() : null
 const origin = mode === "candidate" ? `http://127.0.0.1:${registryServer.address().port}` : "https://issei51.github.io/flow-design"
 const latestNamespace = `${origin}/r/${mode === "candidate" ? "candidate/" : ""}{name}.json`
 const fixedNamespace = `${origin}/r/v0.1.0/{name}.json`
+const packagePrefix = mode === "candidate" ? `${origin}/r/${catalog.version}/` : `${registryUrl}/${catalog.version}/`
 const shadcn = join(repo, "node_modules/shadcn/dist/index.js")
 try {
   if (mode === "candidate") {
@@ -234,6 +269,7 @@ try {
   await configureRegistry(vite, latestNamespace)
   await command("vite-add", process.execPath, [shadcn, "add", "-y", ...names.map((name) => `@flow-design/${name}`)], vite)
   await checkInstall(vite, "vite")
+  await checkPackages(vite, "vite", packagePrefix)
   await writeFile(join(vite, "src/index.css"), '@import "tailwindcss";\n@import "tw-animate-css";\n@import "shadcn/tailwind.css";\n@import "./flow-design/foundation/theme.css";\n')
   await writeFile(join(vite, "src/App.tsx"), await readFile(join(repo, "scripts/quality/fixtures/vite-app.tsx")))
   assert.match(await readFile(join(vite, "tsconfig.app.json"), "utf8"), /"erasableSyntaxOnly": true/, "Vite's standard erasableSyntaxOnly must remain enabled")
@@ -251,6 +287,7 @@ try {
   await configureRegistry(next, mode === "published" ? fixedNamespace : latestNamespace)
   await command("next-add", process.execPath, [shadcn, "add", "-y", ...names.map((name) => `@flow-design/${name}`)], next)
   await checkInstall(next, "next")
+  await checkPackages(next, "next", packagePrefix)
   assert.deepEqual(await readFile(join(next, "src/components/ui/button.tsx")), existingButton, "Existing shadcn Button changed during Flow Design installation")
   await mkdir(join(next, "src/app/registry-demo"), { recursive: true })
   await writeFile(join(next, "src/app/registry-demo/page.tsx"), await readFile(join(repo, "scripts/quality/fixtures/next-page.tsx")))

@@ -41,7 +41,7 @@ for (const file of files.filter((path) => path.endsWith(".html"))) {
   }
 }
 if (requireRegistry) {
-  const { validateArtifactSet } = await import("../registry/validate-artifact-set.mjs")
+  const { sha256, sri, validateArtifactSet } = await import("../registry/validate-artifact-set.mjs")
   for (const path of present) assert.ok(!path.startsWith("r/candidate/"), `Candidate leaked into public artifact: ${path}`)
   for (const path of ["r/catalog.json", "r/changelog.json"]) assert.ok(present.has(path), `Missing Registry metadata: ${path}`)
   const catalog = JSON.parse(await readFile(resolve(dist, "r/catalog.json"), "utf8"))
@@ -80,10 +80,21 @@ if (requireRegistry) {
         latestItems.set(file, JSON.parse(latestBytes))
       }
     }
-    validateArtifactSet(snapshot, archivedItems, version)
+    // npm tarballs archived with this version: only under r/<version>/, bytes equal to the archive, manifest SHA-256 and SRI.
+    const packages = Object.keys(record.packages ?? {})
+    for (const [file, archived] of Object.entries(record.packages ?? {})) {
+      const path = `r/${version}/${file}`
+      expected.add(path)
+      assert.ok(present.has(path), `Missing archived npm tarball: ${path}`)
+      const bytes = await readFile(resolve(dist, path))
+      assert.equal(sha256(bytes), archived.sha256, `Changed archived npm tarball: ${path}`)
+      assert.equal(sri(bytes), archived.integrity, `Changed archived npm tarball SRI: ${path}`)
+      assert.deepEqual(bytes, await readFile(resolve("registry/releases", version, file)), `Archived npm tarball differs from the repository archive: ${path}`)
+    }
+    validateArtifactSet(snapshot, archivedItems, version, packages)
     if (version === release.latest) {
       assert.deepEqual({ ...catalog, items: catalog.items.map((item, index) => ({ ...item, install: snapshot.items[index]?.install })) }, snapshot, "Latest catalog differs from selected release snapshot")
-      validateArtifactSet(catalog, latestItems, version)
+      validateArtifactSet(catalog, latestItems, version, packages)
       for (let index = 0; index < snapshot.items.length; index++) {
         const item = catalog.items[index]
         if (!item.auxiliary) {

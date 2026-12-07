@@ -5,7 +5,7 @@
   "title": "Avatar",
   "description": "Flow Design Avatar component for React.",
   "dependencies": [
-    "@base-ui/react@1.9.0",
+    "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
     "lucide-react@1.80.0"
   ],
   "registryDependencies": [

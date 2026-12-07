@@ -4,7 +4,7 @@ import { resolve, join } from "node:path"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { registryItemSchema, registrySchema } from "shadcn/schema"
-import { validateArtifactSet } from "./validate-artifact-set.mjs"
+import { packageReferences, sha256, validateArtifactSet, vendoredPackages } from "./validate-artifact-set.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const version = process.argv[2]
@@ -19,7 +19,11 @@ if (catalog.version !== version) throw new Error(`Candidate version ${catalog.ve
 const files = (await readdir(candidate)).filter((name) => name.endsWith(".json"))
 const candidateItems = new Map()
 for (const file of files) candidateItems.set(file, JSON.parse(await readFile(join(candidate, file), "utf8")))
-validateArtifactSet(catalog, candidateItems, version)
+// npm tarballs referenced by fixed URL are archived with this version from vendor/ (SRI checked against package-lock.json).
+const referenced = [...packageReferences(candidateItems, version)].sort()
+const vendored = referenced.length ? await vendoredPackages(root) : new Map()
+for (const file of referenced) if (!vendored.has(file)) throw new Error(`${file}: referenced npm tarball is not a vendored package in package-lock.json`)
+validateArtifactSet(catalog, candidateItems, version, referenced)
 const names = new Set(catalog.items.map((item) => item.name))
 const archive = join(root, "registry/releases", version)
 const hashes = {}
@@ -44,6 +48,12 @@ prepared.set("catalog.json", catalogText)
 hashes["catalog.json"] = createHash("sha256").update(catalogText).digest("hex")
 await mkdir(archive, { recursive: false })
 for (const [file, text] of prepared) await writeFile(join(archive, file), text, { flag: "wx" })
-manifest.versions[version] = { status: "candidate", files: hashes, release: null }
+const packages = {}
+for (const file of referenced) {
+  const { bytes, integrity } = vendored.get(file)
+  await writeFile(join(archive, file), bytes, { flag: "wx" })
+  packages[file] = { sha256: sha256(bytes), integrity }
+}
+manifest.versions[version] = { status: "candidate", files: hashes, ...(referenced.length ? { packages } : {}), release: null }
 await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 console.log(`Archived ${version}; latest remains ${manifest.latest ?? "unset"}. No public artifact was written.`)

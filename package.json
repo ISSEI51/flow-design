@@ -25,10 +25,11 @@
     "test:ssr": "playwright test -c preview/playwright.config.ts ssr",
     "test:patterns": "playwright test -c preview/playwright.config.ts app-structure data-browsing forms-workflows data-analysis system-account patterns-integration",
     "test:pages": "playwright test -c preview/playwright.config.ts tests/pages-",
-    "quality:install-candidate": "node scripts/quality/install-candidate.mjs registry/dist"
+    "quality:install-candidate": "node scripts/quality/install-candidate.mjs registry/dist",
+    "deps:verify": "node scripts/deps/base-ui-react-6036.mjs verify"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "file:vendor/base-ui-react/base-ui-react-1.9.0-flow.6036.1.tgz",
     "@tanstack/react-table": "^9.3.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

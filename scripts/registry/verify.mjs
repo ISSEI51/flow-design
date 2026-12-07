@@ -3,6 +3,7 @@ import { resolve, join } from "node:path"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { registryItemSchema, registrySchema } from "shadcn/schema"
+import { packageReferences, packageUrl, vendoredPackages } from "./validate-artifact-set.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const output = resolve(process.argv[2] ?? join(root, "registry/dist"))
@@ -31,8 +32,10 @@ function closure(name, found = new Set()) {
   }
   return found
 }
+const builtItems = new Map()
 for (const item of items) {
   const json = JSON.parse(await readFile(join(directory, `${item.name}.json`), "utf8"))
+  builtItems.set(`${item.name}.json`, json)
   const result = registryItemSchema.safeParse(json)
   if (!result.success) throw new Error(`${item.name}: shadcn schema: ${result.error.message}`)
   if (json.name !== item.name || json.files.length !== item.files.length) throw new Error(`${item.name}: catalog and item disagree`)
@@ -63,4 +66,21 @@ const registry = JSON.parse(await readFile(join(directory, "registry.json"), "ut
 const parsedRegistry = registrySchema.safeParse(registry)
 if (!parsedRegistry.success) throw new Error(`shadcn registry schema: ${parsedRegistry.error.message}`)
 if (registry.items.length !== items.length) throw new Error("Registry index item count differs")
-console.log(`Verified ${items.length} shadcn items, ${paths.size} unique files and targets; 39 Components, 27 Patterns, 20 Pages; notice SHA-256 ${noticeHash}`)
+// A vendored npm package (package-lock.json `file:vendor/...`) must be referenced only by its fixed tarball URL,
+// so that items never mix it with the npm registry version of the same name.
+builtItems.set("registry.json", registry)
+const vendored = await vendoredPackages(root)
+for (const file of packageReferences(builtItems, catalog.version)) if (!vendored.has(file)) throw new Error(`Referenced npm tarball is not vendored: ${file}`)
+const vendoredUses = new Map()
+for (const [file, { name }] of vendored) {
+  const expected = `${name}@${packageUrl(catalog.version, file)}`
+  for (const [filename, json] of builtItems) for (const entry of filename === "registry.json" ? json.items : [json]) {
+    for (const dependency of entry.dependencies ?? []) {
+      if (dependency !== name && !dependency.startsWith(`${name}@`)) continue
+      if (dependency !== expected) throw new Error(`${filename}: ${dependency} must be ${expected}`)
+      if (filename !== "registry.json") vendoredUses.set(name, (vendoredUses.get(name) ?? 0) + 1)
+    }
+  }
+}
+const vendoredSummary = [...vendoredUses].map(([name, count]) => `${name} by ${count} items`).join(", ") || "none"
+console.log(`Verified ${items.length} shadcn items, ${paths.size} unique files and targets; 39 Components, 27 Patterns, 20 Pages; notice SHA-256 ${noticeHash}; vendored npm tarballs: ${vendoredSummary}`)

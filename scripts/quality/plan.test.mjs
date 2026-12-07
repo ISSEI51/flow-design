@@ -65,6 +65,9 @@ test("verification rules and token safety changes require full verification", ()
     "scripts/tokens/verify-theme.mjs",
   ]) assert.equal(actual(path).full, true, path)
   assert.equal(classify(["scripts/new-shared-check.mjs"]).full, true)
+  // A vendored npm package is product runtime code for the Preview, the site, and every Registry recipient.
+  assert.equal(classify(["vendor/base-ui-react/base-ui-react-1.9.0-flow.6036.1.tgz"]).full, true)
+  assert.equal(classify(["vendor/new-package/provenance.json"]).full, true)
 })
 
 test("Git rename and deletion classification keeps the original path", () => {

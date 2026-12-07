@@ -4,7 +4,7 @@ import { resolve, join } from "node:path"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { validateReleaseNotes } from "./release-notes.mjs"
-import { validateArtifactSet } from "./validate-artifact-set.mjs"
+import { packageUrl, sha256, sri, validateArtifactSet } from "./validate-artifact-set.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const output = process.argv[2]
@@ -15,6 +15,7 @@ if (manifest.latest !== null && manifest.versions[manifest.latest]?.status !== "
 if (manifest.latest && !/^\d+\.\d+\.\d+$/.test(manifest.cli ?? "")) throw new Error("latest requires a CLI version verified during release review")
 const candidateCatalog = JSON.parse(await readFile(join(root, "registry/metadata/catalog.json"), "utf8"))
 const releaseBytes = new Map()
+const releasePackages = new Map()
 const releaseCatalogs = new Map()
 const changelog = []
 for (const [version, record] of Object.entries(manifest.versions)) {
@@ -33,15 +34,26 @@ for (const [version, record] of Object.entries(manifest.versions)) {
     if (hash !== expectedHash) throw new Error(`Archived release changed: ${version}/${name}`)
     files.set(name, bytes)
   }
+  // npm tarballs archived with this version: exact file set, SHA-256 and SRI from the manifest.
+  const packages = new Map()
+  const actualPackages = (await readdir(archive)).filter((name) => name.endsWith(".tgz")).sort()
+  if (JSON.stringify(actualPackages) !== JSON.stringify(Object.keys(record.packages ?? {}).sort())) throw new Error(`${version}: archive npm tarballs differ from manifest`)
+  for (const [name, expected] of Object.entries(record.packages ?? {})) {
+    packageUrl(version, name)
+    const bytes = await readFile(join(archive, name))
+    if (sha256(bytes) !== expected.sha256 || sri(bytes) !== expected.integrity) throw new Error(`Archived npm tarball changed: ${version}/${name}`)
+    packages.set(name, bytes)
+  }
   const catalogBytes = files.get("catalog.json")
   if (!catalogBytes) throw new Error(`${version}: catalog snapshot is missing`)
   const catalog = JSON.parse(catalogBytes.toString("utf8"))
   const itemFiles = new Map([...files].filter(([name]) => name !== "catalog.json").map(([name, bytes]) => [name, JSON.parse(bytes.toString("utf8"))]))
-  validateArtifactSet(catalog, itemFiles, version)
+  validateArtifactSet(catalog, itemFiles, version, [...packages.keys()])
   validateReleaseNotes(record.release, new Set(catalog.items.map((item) => item.name)))
   changelog.push({ version, ...record.release })
   releaseCatalogs.set(version, catalog)
   releaseBytes.set(version, files)
+  releasePackages.set(version, packages)
 }
 await rm(target, { recursive: true, force: true })
 await mkdir(target, { recursive: true })
@@ -49,6 +61,7 @@ for (const [version, files] of releaseBytes) {
   const directory = join(target, version)
   await mkdir(directory, { recursive: true })
   for (const [name, bytes] of files) await writeFile(join(directory, name), bytes)
+  for (const [name, bytes] of releasePackages.get(version)) await writeFile(join(directory, name), bytes)
 }
 if (manifest.latest) {
   for (const [name, bytes] of releaseBytes.get(manifest.latest)) if (name !== "catalog.json") await writeFile(join(target, name), bytes)

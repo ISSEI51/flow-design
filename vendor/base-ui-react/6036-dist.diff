@@ -1,0 +1,44 @@
+--- a/package/floating-ui-react/components/FloatingFocusManager.js
++++ b/package/floating-ui-react/components/FloatingFocusManager.js
+@@ -602,8 +602,7 @@
+       onFocus: event => {
+         if (modal) {
+           const els = getTabbableContent();
+-          // enqueueFocus returns a rAF-cancel function we don't need here.
+-          void (0, _enqueueFocus.enqueueFocus)(els[els.length - 1]);
++          els[els.length - 1]?.focus();
+         } else if (portalContext?.portalNode) {
+           preventReturnFocusRef.current = false;
+           if ((0, _tabbable.isOutsideEvent)(event, portalContext.portalNode)) {
+@@ -619,8 +618,7 @@
+       ref: mergedAfterGuardRef,
+       onFocus: event => {
+         if (modal) {
+-          // enqueueFocus returns a rAF-cancel function we don't need here.
+-          void (0, _enqueueFocus.enqueueFocus)(getTabbableContent()[0]);
++          getTabbableContent()[0]?.focus();
+         } else if (portalContext?.portalNode) {
+           if (closeOnFocusOut) {
+             preventReturnFocusRef.current = true;
+--- a/package/floating-ui-react/components/FloatingFocusManager.mjs
++++ b/package/floating-ui-react/components/FloatingFocusManager.mjs
+@@ -596,8 +596,7 @@
+       onFocus: event => {
+         if (modal) {
+           const els = getTabbableContent();
+-          // enqueueFocus returns a rAF-cancel function we don't need here.
+-          void enqueueFocus(els[els.length - 1]);
++          els[els.length - 1]?.focus();
+         } else if (portalContext?.portalNode) {
+           preventReturnFocusRef.current = false;
+           if (isOutsideEvent(event, portalContext.portalNode)) {
+@@ -613,8 +612,7 @@
+       ref: mergedAfterGuardRef,
+       onFocus: event => {
+         if (modal) {
+-          // enqueueFocus returns a rAF-cancel function we don't need here.
+-          void enqueueFocus(getTabbableContent()[0]);
++          getTabbableContent()[0]?.focus();
+         } else if (portalContext?.portalNode) {
+           if (closeOnFocusOut) {
+             preventReturnFocusRef.current = true;

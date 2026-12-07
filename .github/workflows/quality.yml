@@ -47,6 +47,7 @@ jobs:
       - run: npm run quality:plan:test
       - run: npm ls --all
       - run: npm run quality:licenses
+      - run: npm run deps:verify
       - run: npm audit --audit-level=high
       - run: npm run typecheck
       - run: npm run preview:build

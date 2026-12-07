@@ -3,6 +3,7 @@ import { resolve, relative, dirname, extname, join, posix } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parse } from "@babel/parser"
 import { registryItemSchema, registrySchema } from "shadcn/schema"
+import { packageUrl, vendoredPackages } from "./validate-artifact-set.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const registryRoot = join(root, "registry")
@@ -172,6 +173,9 @@ async function build() {
   const names = new Set()
   const targets = new Set()
   const packageLock = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"))
+  // An npm package installed from a vendored tarball is published with this Registry version (archive.mjs)
+  // and referenced by that fixed URL, so the Preview and every Registry recipient install the same bytes.
+  const vendored = new Map([...(await vendoredPackages(root))].map(([file, value]) => [value.name, file]))
   const contents = new Map(await Promise.all(allPaths.map(async (path) => [path, await readFile(join(root, path), "utf8")])))
   const items = []
   for (const item of baseItems) {
@@ -205,7 +209,7 @@ async function build() {
           if (name !== "react" && name !== "react-dom") {
             const pinned = packageLock.packages[`node_modules/${name}`]?.version
             if (!pinned) throw new Error(`Npm dependency missing in lockfile: ${name} (${path})`)
-            npm.add(`${name}@${pinned}`)
+            npm.add(vendored.has(name) ? `${name}@${packageUrl(version, vendored.get(name))}` : `${name}@${pinned}`)
           }
         }
       }

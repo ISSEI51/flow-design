@@ -5,7 +5,7 @@ import { createServer } from "node:http"
 import { readFile, readdir } from "node:fs/promises"
 import { extname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { validateArtifactSet } from "../registry/validate-artifact-set.mjs"
+import { sri, validateArtifactSet } from "../registry/validate-artifact-set.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const official = "https://issei51.github.io/flow-design"
@@ -52,30 +52,49 @@ export async function verifyReleaseHttp({ baseUrl, publicRoot, manifest, request
     }
   }
   const catalog = JSON.parse((await readFile(join(publicRoot, "r", version, "catalog.json"))).toString("utf8"))
-  validateArtifactSet(catalog, files, version)
+  const packages = Object.keys(record.packages ?? {}).sort()
+  const builtPackages = (await readdir(join(publicRoot, "r", version))).filter((name) => name.endsWith(".tgz")).sort()
+  assert.deepEqual(packages, builtPackages, "Published fixed-version npm tarballs differ from manifest")
+  validateArtifactSet(catalog, files, version, packages)
   verifyDependencies(files, new Set(catalog.items.map((item) => item.name)))
+  // npm tarballs referenced by the items: HTTP 200 without redirect, a binary MIME, and the archived bytes, SHA-256 and SRI.
+  for (const name of packages) {
+    const path = `/r/${version}/${name}`
+    const url = `${baseUrl}${path}`
+    const response = await request(url, { redirect: "error" })
+    assert.equal(response.status, 200, `${path}: HTTP status`)
+    assert.equal(response.url, url, `${path}: redirect or origin changed`)
+    const type = response.headers.get("content-type") ?? ""
+    assert.match(type, /^application\//, `${path}: npm tarball MIME`)
+    assert.doesNotMatch(type, /json|html/, `${path}: npm tarball MIME`)
+    const bytes = Buffer.from(await response.arrayBuffer())
+    assert.equal(hash(bytes), record.packages[name].sha256, `${path}: manifest SHA-256`)
+    assert.equal(sri(bytes), record.packages[name].integrity, `${path}: manifest SRI`)
+    assert.deepEqual(bytes, await readFile(join(publicRoot, "r", version, name)), `${path}: built artifact bytes`)
+  }
   for (const name of ["catalog.json", "changelog.json"]) {
     const bytes = await get(`/r/${name}`)
     assert.deepEqual(bytes, await readFile(join(publicRoot, "r", name)), `Latest ${name}: built artifact bytes`)
   }
-  for (const path of ["/r/candidate/button.json", `/r/${version}/missing-item.json`]) {
+  for (const path of ["/r/candidate/button.json", `/r/${version}/missing-item.json`, `/r/${version}/missing-package.tgz`]) {
     const response = await request(`${baseUrl}${path}`, { redirect: "error" })
     assert.equal(response.status, 404, `${path}: missing item must return HTTP 404`)
   }
-  return { version, cli: manifest.cli, items: catalog.items.length, files: names.length, checkedLatest: names.length - 1 }
+  return { version, cli: manifest.cli, items: catalog.items.length, files: names.length, checkedLatest: names.length - 1, packages: packages.length }
 }
 
 async function isolatedServer(publicRoot) {
   const server = createServer(async (request, response) => {
     const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname
-    if (!pathname.startsWith("/flow-design/") || !/^\/flow-design\/r\/[a-z0-9/.-]+\.json$/.test(pathname) || pathname.includes("..")) {
+    const tarball = /^\/flow-design\/r\/v\d+\.\d+\.\d+\/[a-z0-9][a-z0-9.-]*\.tgz$/.test(pathname)
+    if (!pathname.startsWith("/flow-design/") || !(tarball || /^\/flow-design\/r\/[a-z0-9/.-]+\.json$/.test(pathname)) || pathname.includes("..")) {
       response.writeHead(404); response.end(); return
     }
     const file = resolve(publicRoot, pathname.slice("/flow-design/".length))
-    if (!file.startsWith(`${resolve(publicRoot)}${sep}`) || extname(file) !== ".json") { response.writeHead(404); response.end(); return }
+    if (!file.startsWith(`${resolve(publicRoot)}${sep}`) || extname(file) !== (tarball ? ".tgz" : ".json")) { response.writeHead(404); response.end(); return }
     try {
       const bytes = await readFile(file)
-      response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
+      response.writeHead(200, { "Content-Type": tarball ? "application/octet-stream" : "application/json; charset=utf-8", "Cache-Control": "no-store" })
       response.end(bytes)
     } catch { response.writeHead(404); response.end() }
   })
