@@ -23,8 +23,9 @@ const yen = { style: "currency" as const, unit: "円" }
 
 let failedReady: ReadyFailure | null = null
 test.afterEach(async () => {
-  await saveReadyFailure(failedReady)
+  const failure = failedReady
   failedReady = null
+  await saveReadyFailure(failure)
 })
 
 async function open(page: Page, query = "", recordReadyFailure = false) {

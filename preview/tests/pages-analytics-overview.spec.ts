@@ -22,8 +22,9 @@ const all = { regions: [], plans: [], terms: [], ownerIds: [] }
 
 let failedReady: ReadyFailure | null = null
 test.afterEach(async () => {
-  await saveReadyFailure(failedReady)
+  const failure = failedReady
   failedReady = null
+  await saveReadyFailure(failure)
 })
 
 // The marked calls record only a failed initial ready assertion in the non-shipping copy.
