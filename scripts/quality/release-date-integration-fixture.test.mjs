@@ -6,7 +6,8 @@ import { mkdtemp, mkdir, copyFile, readdir, readFile, writeFile, rm } from "node
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { artifactFetchWithoutCredentialForward, bindReviewedMac, bindReviewedSnapshot, buildFinalFromCleanCheckout, compareFreshDatePair, githubGet, verifyBaselineGithub, verifyDateOnlyCiCandidate, verifyDateOnlyIntegration, verifyMacReviewedGithub } from "./release-date-integration-fixture.mjs"
+import { artifactFetchWithoutCredentialForward, bindReviewedMac, bindReviewedSnapshot, buildFinalFromCleanCheckout, compareFreshDatePair, githubGet, readMacInventoryAudit, verifyBaselineGithub, verifyDateOnlyCiCandidate, verifyDateOnlyIntegration } from "./release-date-integration-fixture.mjs"
+import { compareSource } from "./verify-release-date-only.mjs"
 
 const sha = "a".repeat(40)
 const tree = "b".repeat(40)
@@ -191,16 +192,16 @@ test("GitHub metadata transport accepts only fixed jobs and artifact paths witho
     seen.push({ url, options })
     return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
   })
-  for (const path of ["/actions/runs/107/attempts/2/jobs?per_page=100", "/actions/runs/107/artifacts?per_page=100",
-    `/commits/${sha}/pulls?per_page=100`, "/pulls/19", "/pulls/19/reviews?per_page=100",
-    "/collaborators/independent-reviewer/permission"]) await get(path)
-  assert.equal(seen.length, 6)
+  for (const path of ["/actions/runs/107/attempts/2/jobs?per_page=100", "/actions/runs/107/artifacts?per_page=100"]) await get(path)
+  assert.equal(seen.length, 2)
   assert.ok(seen.every(({ url, options }) => url.startsWith("https://api.github.com/repos/ISSEI51/flow-design/") &&
     options.redirect === "error" && options.headers.Authorization === "Bearer fixture-token"))
   for (const path of ["https://example.invalid/steal", "//example.invalid/steal", "/repos/other/actions/runs/107", "/actions/runs/107/artifacts?per_page=99", "/actions/runs/107/../../../other"]) {
     await assert.rejects(get(path), /invalid GitHub API path/)
   }
-  assert.equal(seen.length, 6)
+  for (const path of [`/commits/${sha}/pulls?per_page=100`, "/pulls/19/reviews?per_page=100",
+    "/collaborators/independent-reviewer/permission"]) await assert.rejects(get(path), /invalid GitHub API path/)
+  assert.equal(seen.length, 2)
 })
 
 test("artifact redirect never forwards the GitHub token to storage", async () => {
@@ -220,52 +221,6 @@ test("artifact redirect never forwards the GitHub token to storage", async () =>
   await assert.rejects(artifactFetchWithoutCredentialForward(async () =>
     new Response(null, { status: 302, headers: { location: "http://storage.example.invalid/zip" } }),
   "https://api.github.com/repos/ISSEI51/flow-design/actions/artifacts/501/zip", {}), /invalid GitHub artifact redirect/)
-})
-
-test("authenticated ordinary PR review binds local Mac inventory digest to base and final tree", async (t) => {
-  const finalSha = "c".repeat(40)
-  const finalTree = "d".repeat(40)
-  const headSha = "e".repeat(40)
-  const body = { schema: "flow-design-mac-pair-review/v1", baseSha: sha, baseTree: tree,
-    inventorySha256: "f".repeat(64), files: 20, result: "pass", runs: 2, stages: 14,
-    sharedLockVerified: true }
-  const review = { id: 71, state: "APPROVED", commit_id: headSha, submitted_at: "2026-12-07T10:00:00Z",
-    user: { id: 10, login: "independent-reviewer", type: "User" }, body: JSON.stringify(body) }
-  const pull = { number: 19, merged_at: "2026-12-07T11:00:00Z", merge_commit_sha: finalSha,
-    base: { ref: "main", sha, repo: { full_name: "ISSEI51/flow-design" } },
-    head: { sha: headSha, repo: { full_name: "ISSEI51/flow-design" } }, user: { id: 9 } }
-  const paths = {
-    [`/commits/${finalSha}/pulls?per_page=100`]: [{ number: 19 }],
-    "/pulls/19": pull,
-    "/pulls/19/reviews?per_page=100": [review],
-    [`/git/commits/${headSha}`]: { tree: { sha: finalTree } },
-    "/collaborators/independent-reviewer/permission": { permission: "read", user: { id: 10, login: "independent-reviewer" } },
-  }
-  const get = async (path) => clone(paths[path])
-  const input = { get, baseSha: sha, baseTree: tree, finalSha, finalTree }
-  assert.deepEqual((await verifyMacReviewedGithub(input)).inventorySha256, body.inventorySha256)
-  for (const [name, mutate] of [
-    ["missing PR", () => { paths[`/commits/${finalSha}/pulls?per_page=100`] = [] }],
-    ["different base branch", () => { paths["/pulls/19"].base.ref = "develop" }],
-    ["unmerged PR", () => { paths["/pulls/19"].merged_at = null }],
-    ["wrong reviewed head tree", () => { paths[`/git/commits/${headSha}`].tree.sha = "2".repeat(40) }],
-    ["review of another head", () => { paths["/pulls/19/reviews?per_page=100"][0].commit_id = "2".repeat(40) }],
-    ["author self review", () => { paths["/pulls/19/reviews?per_page=100"][0].user.id = paths["/pulls/19"].user.id }],
-    ["wrong Mac base", () => {
-      const changed = JSON.parse(paths["/pulls/19/reviews?per_page=100"][0].body)
-      changed.baseSha = "3".repeat(40)
-      paths["/pulls/19/reviews?per_page=100"][0].body = JSON.stringify(changed)
-    }],
-    ["superseded approval", () => { paths["/pulls/19/reviews?per_page=100"].push({ ...paths["/pulls/19/reviews?per_page=100"][0], id: 72, state: "CHANGES_REQUESTED", submitted_at: "2026-12-07T10:01:00Z" }) }],
-    ["reviewer identity mismatch", () => { paths["/collaborators/independent-reviewer/permission"].user.id = 99 }],
-  ]) {
-    await t.test(name, async () => {
-      const saved = clone(paths)
-      mutate()
-      await assert.rejects(verifyMacReviewedGithub(input))
-      for (const key of Object.keys(saved)) paths[key] = saved[key]
-    })
-  }
 })
 
 test("the integration fixture accepts a direct date-only child but never authorizes publication", async (t) => {
@@ -288,9 +243,54 @@ test("the integration fixture accepts a direct date-only child but never authori
     const baseTree = git("rev-parse", "HEAD^{tree}")
     const oldDate = JSON.parse(manifest).versions["v0.1.0"].release.date
     await writeFile(join(repo, "registry/releases/manifest.json"), manifest.replace(`"date": "${oldDate}"`, '"date": "2099-01-01"'))
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qam", "date")
+    const auditMessage = `date\n\nMac-Pair-Review: flow-design-mac-pair-review/v1\nMac-Base: ${baseSha} ${baseTree}\nMac-Inventory: sha256=${"f".repeat(64)} files=20 runs=2 stages=14 shared-lock=verified\nLinux-Base-Run: 107/2`
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qam", auditMessage)
     const finalSha = git("rev-parse", "HEAD")
+    const source = compareSource(repo, baseSha, finalSha)
+    const audit = readMacInventoryAudit({ repo, source, baseSha, runId: 107, attempt: 2 })
+    assert.deepEqual([audit.inventorySha256, audit.files, audit.publicationDecisionEligible], ["f".repeat(64), 20, false])
+    await t.test("the same audit is read from a normal two-parent merge's date-only second parent", async () => {
+      const merge = git("commit-tree", git("rev-parse", `${finalSha}^{tree}`), "-p", baseSha, "-p", finalSha, "-m", "merge")
+      const mergedSource = compareSource(repo, baseSha, merge)
+      assert.equal(readMacInventoryAudit({ repo, source: mergedSource, baseSha, runId: 107, attempt: 2 }).dateCommitSha, finalSha)
+    })
+    await t.test("an audit claim cannot substitute for authenticated Mac evidence", async () => {
+      assert.equal(audit.authentication, "unverified-commit-message")
+      await assert.rejects(verifyDateOnlyCiCandidate({ repo, baseSha, finalSha, stage: join(dir, "unused"),
+        runId: 107, attempt: 2, linuxVerdict: join(dir, "none"), linuxArtifact: join(dir, "none"),
+        macReview: { decision: "reviewed-pass" } }), /GitHub token is required/)
+    })
+    await t.test("duplicated or altered audit trailers are rejected", async () => {
+      const duplicate = git("commit-tree", git("rev-parse", `${finalSha}^{tree}`), "-p", baseSha,
+        "-m", `${auditMessage}\nMac-Inventory: sha256=${"f".repeat(64)} files=20 runs=2 stages=14 shared-lock=verified`)
+      assert.throws(() => readMacInventoryAudit({ repo, source: { ...source, dateCommitSha: duplicate }, baseSha, runId: 107, attempt: 2 }), /exactly one Mac-Inventory/)
+      assert.throws(() => readMacInventoryAudit({ repo, source, baseSha, runId: 107, attempt: 3 }), /another base or run/)
+    })
     f = await fixture("raw-pass", baseSha, baseTree)
+    await t.test("even an authenticated Linux baseline and SHA-bound Mac audit do not enable the exception", async () => {
+      const originalFetch = globalThis.fetch
+      globalThis.fetch = async (url, options) => {
+        assert.equal(options.headers.Authorization, "Bearer fixture-token")
+        const prefix = "https://api.github.com/repos/ISSEI51/flow-design"
+        assert.ok(url.startsWith(prefix))
+        if (url.includes("/actions/artifacts/")) return f.fetchImpl(url)
+        const value = f.responses[url.slice(prefix.length)]
+        return new Response(JSON.stringify(value ?? {}), { status: value ? 200 : 404,
+          headers: { "content-type": "application/json" } })
+      }
+      try {
+        const merge = git("commit-tree", git("rev-parse", `${finalSha}^{tree}`), "-p", baseSha, "-p", finalSha, "-m", "normal merge")
+        for (const candidate of [finalSha, merge]) {
+          const result = await verifyDateOnlyCiCandidate({ repo, baseSha, finalSha: candidate, stage: join(dir, "unused"),
+            token: "fixture-token", runId: f.runId, attempt: f.attempt,
+            linuxVerdict: f.input.linuxVerdict, linuxArtifact: f.input.linuxArtifact,
+            authenticateMac: async () => ({ decision: "reviewed-pass" }) })
+          assert.equal(result.baseline.decision, "raw-pass")
+          assert.equal(result.audit.inventorySha256, "f".repeat(64))
+          assert.deepEqual([result.scopedEvidenceReady, result.publicationDecisionEligible, result.projection], [false, false, null])
+        }
+      } finally { globalThis.fetch = originalFetch }
+    })
     const mac = join(dir, "mac")
     await mkdir(mac)
     for (const name of ["verdict.json", "summary.jsonl", "runs.jsonl", "env.json", "events.log"]) await writeFile(join(mac, name), name)
@@ -311,7 +311,8 @@ test("the integration fixture accepts a direct date-only child but never authori
         evidenceAuthentication: "unverified-local-input", baseTree, finalTree: git("rev-parse", "HEAD^{tree}"), finalSha } },
     }
     const result = await verifyDateOnlyIntegration(input)
-    assert.equal(result.scopedEvidenceReady, true)
+    assert.equal(result.localProjectionReady, true)
+    assert.equal(result.scopedEvidenceReady, false)
     assert.equal(result.publicationDecisionEligible, false)
     assert.deepEqual([built, projected], [1, 1])
     await t.test("missing base Quality job prevents build and projection", async () => {
@@ -320,10 +321,9 @@ test("the integration fixture accepts a direct date-only child but never authori
       assert.deepEqual([built, projected], [1, 1])
       f.jobs.find((job) => job.name === "static").conclusion = "success"
     })
-    await t.test("merge commit with the same date tree is not a direct child", async () => {
+    await t.test("normal merge with the same date tree remains a source-valid candidate", async () => {
       const merged = git("commit-tree", git("rev-parse", "HEAD^{tree}"), "-p", baseSha, "-p", finalSha, "-m", "merge")
-      await assert.rejects(verifyDateOnlyIntegration({ ...input, finalSha: merged }), /direct date-only child/)
-      assert.deepEqual([built, projected], [1, 1])
+      assert.equal(compareSource(repo, baseSha, merged).dateCommitSha, finalSha)
     })
     await t.test("a later squash-like child with the wrong verified parent is rejected", async () => {
       const later = git("commit-tree", git("rev-parse", "HEAD^{tree}"), "-p", finalSha, "-m", "later")

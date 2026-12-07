@@ -77,7 +77,16 @@ export function compareSource(repo, baseSha, finalSha) {
   assert.ok(!existsSync(resolve(repo, git(repo, "rev-parse", "--git-path", "info/grafts"))), "Git grafts are not allowed")
   let finalCommit
   try { finalCommit = commitHeader(repo, finalSha) } catch { throw new Error("final must be a direct date-only child of the verified base") }
-  assert.deepEqual(finalCommit.parents, [baseSha], "final must be a direct date-only child of the verified base")
+  let dateCommitSha = finalSha
+  if (finalCommit.parents.length === 2) {
+    assert.equal(finalCommit.parents[0], baseSha, "merge first parent must be the verified base")
+    dateCommitSha = finalCommit.parents[1]
+    const dateCommit = commitHeader(repo, dateCommitSha)
+    assert.deepEqual(dateCommit.parents, [baseSha], "merge second parent must be a direct date-only child of the verified base")
+    assert.equal(finalCommit.tree, dateCommit.tree, "merge tree must equal the date-only second parent tree")
+  } else {
+    assert.deepEqual(finalCommit.parents, [baseSha], "final must be a direct date-only child of the verified base")
+  }
   const baseCommit = commitHeader(repo, baseSha)
   const changed = git(repo, "diff-tree", "-r", "--no-renames", "--raw", "--no-abbrev", baseCommit.tree, finalCommit.tree).split("\n")
   const change = /^:100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\t(.+)$/.exec(changed[0] ?? "")
@@ -98,7 +107,7 @@ export function compareSource(repo, baseSha, finalSha) {
     assert.equal(sha256(bytes), expected.sha256, `source archive tarball ${name} differs from manifest`)
     assert.equal(`sha512-${createHash("sha512").update(bytes).digest("base64")}`, expected.integrity, `source archive tarball ${name} SRI differs`)
   }
-  return { ...dates, base, final, baseManifestSha256: sha256(gitBlob(repo, `${baseSha}:${MANIFEST}`)), baseTree: baseCommit.tree, finalTree: finalCommit.tree }
+  return { ...dates, base, final, dateCommitSha, baseManifestSha256: sha256(gitBlob(repo, `${baseSha}:${MANIFEST}`)), baseTree: baseCommit.tree, finalTree: finalCommit.tree }
 }
 
 async function allFiles(root, path = "") {
