@@ -688,7 +688,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
   - 現在の実行 ID と attempt の名前の artifact に、必要な記録（`summary.jsonl`、`runs.jsonl`、`env.json`、`verdict.json`、検品の前後の記録、`events.log`、7 段階のログ）がそろって読める。
   - `summary.jsonl` が `STEPS` と同じ順の 7 行で、`run` が 1 である。`runs.jsonl` が 1 行である。
   - 7 行と終了の記録が、上の行ごとの判定条件を満たし、`verdict.json` が pass で、`full-run-ci.sh` の終了コードが 0 である。
-  - 検品の前後の HEAD と判定 job の checkout が `github.sha` に一致し、作業ツリーが clean である。Node.js、npm、Vite、Playwright、Chromium、WebKit、ワーカー数、ポート、lockfile と設定のファイルを記録し、Node.js と lockfile にある Vite・Playwright の版、設定ファイルの SHA-256 を照合する。
+  - 検品の前後の HEAD と判定 job の checkout が `github.sha` に一致し、作業ツリーが clean である。Node.js、npm、Vite、Playwright、Chromium、WebKit、ワーカー数、ポート、lockfile と設定のファイルを記録し、Node.js と lockfile にある Vite・Playwright の版、設定ファイルの SHA-256 を照合する。判定 job は `npm ci --ignore-scripts` で同じ lockfile の `playwright-core` を導入し、その `browsers.json` にある headless Chromium と Ubuntu 24.04 の WebKit の `browserVersion` が検品の実測値と完全一致することを求める。メタデータの欠落・形式不正・Playwright の版の不一致も不合格とし、判定 job ではブラウザを導入・起動しない。
 - 記録の欠落、形式の誤り、行の重複・不足・順序の誤り、別の workflow・実行 ID・attempt・SHA の記録、job の失敗・skip・取消、終了コードの異常は、すべて不合格にする。job の再実行時は、その attempt の記録だけを照合する。原因が不明な失敗を合格のために再実行してはならず、再実行の前に「検品失敗への対応」に従って原因を調査する。判定の結果（`verdict.json`）は artifact として保存する。
 - 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、検品と判定の 2 つの job を skip する。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
 - runner の image の版、kernel、CPU の数、時刻は記録し、レビューで確認する（不合格の条件にしない）。ホストの負荷が一定だったことは示さない。

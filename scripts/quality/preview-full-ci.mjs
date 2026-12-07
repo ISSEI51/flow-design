@@ -144,6 +144,40 @@ function npmVersion() {
   }
 }
 
+/** npm ci で導入した Playwright の配布メタデータから、Linux の headless 実行で使う browserVersion を読む。 */
+export function browserVersionsFromMetadata(lock, packages, metadata) {
+  const names = ["@playwright/test", "playwright", "playwright-core"]
+  const locked = names.map((name) => lock?.packages?.[`node_modules/${name}`]?.version)
+  if (locked.some((version) => typeof version !== "string" || !version) || new Set(locked).size !== 1) {
+    throw new Error("lockfile Playwright package versions are missing or inconsistent")
+  }
+  for (const [index, name] of names.entries()) {
+    if (packages?.[name]?.version !== locked[index]) throw new Error(`${name} installed version differs from the lockfile`)
+  }
+  if (!isObject(metadata) || !Array.isArray(metadata.browsers)) throw new Error("playwright-core/browsers.json is invalid")
+  const browser = (name) => {
+    const matches = metadata.browsers.filter((entry) => isObject(entry) && entry.name === name)
+    if (matches.length !== 1 || matches[0].installByDefault !== true ||
+        typeof matches[0].revision !== "string" || !/^[0-9]+$/.test(matches[0].revision) ||
+        typeof matches[0].browserVersion !== "string" || !/^[0-9]+(?:\.[0-9]+)+$/.test(matches[0].browserVersion)) {
+      throw new Error(`playwright-core/browsers.json has no valid ${name} browserVersion`)
+    }
+    return matches[0]
+  }
+  const chromium = browser("chromium-headless-shell")
+  const chromeForTesting = browser("chromium")
+  if (chromium.browserVersion !== chromeForTesting.browserVersion) throw new Error("Playwright Chromium browserVersions disagree")
+  const webkit = browser("webkit")
+  if (webkit.revisionOverrides !== undefined && (!isObject(webkit.revisionOverrides) ||
+      Object.values(webkit.revisionOverrides).some((revision) => typeof revision !== "string" || !/^[0-9]+$/.test(revision)))) {
+    throw new Error("Playwright WebKit revisionOverrides is invalid")
+  }
+  if (Object.keys(webkit.revisionOverrides ?? {}).some((key) => key.startsWith("ubuntu24.04"))) {
+    throw new Error("Playwright WebKit has an unverified Ubuntu 24.04 revision override")
+  }
+  return { chromium: chromium.browserVersion, webkit: webkit.browserVersion }
+}
+
 /** 各回の job の記録（開始か終了） */
 export function jobRecord({ repo = root, env, phase, runIndex }) {
   return {
@@ -328,6 +362,11 @@ function readRun({ base, runIndex: i, steps, env, checkout }) {
       const expected = checkout.packages?.[packageName]
       if (!expected || envJson[key] !== expected) problems.push(where(`env.json ${key} ${envJson[key]} (expected ${expected ?? "a locked version"})`))
     }
+    for (const key of ["chromium", "webkit"]) {
+      const expected = checkout.browserVersions?.[key]
+      const actual = envJson.browsers?.[key]
+      if (!expected || actual !== expected) problems.push(where(`env.json browsers.${key} ${actual} (expected ${expected ?? "a verified Playwright browserVersion"})`))
+    }
   }
 
   for (const rel of ["out/events.log", ...steps.map((step) => `out/run${i}-${step.replace(/:/g, "_")}.log`)]) {
@@ -397,12 +436,15 @@ export function judge({ dir, env, checkout }) {
 
 export function checkoutOf(repo = root) {
   const lock = JSON.parse(readFileSync(join(repo, "package-lock.json"), "utf8"))
+  const installed = Object.fromEntries(["@playwright/test", "playwright", "playwright-core"].map((name) => [name, JSON.parse(readFileSync(join(repo, "node_modules", name, "package.json"), "utf8"))]))
+  const browserMetadata = JSON.parse(readFileSync(join(repo, "node_modules/playwright-core/browsers.json"), "utf8"))
   return {
     head: git(repo, ["rev-parse", "HEAD"]).trim(),
     dirty: dirtyCount(git(repo, ["status", "--porcelain"])),
     files: fileHashes(repo),
     nodeVersion: readFileSync(join(repo, ".node-version"), "utf8").trim(),
     packages: Object.fromEntries(["vite", "@playwright/test"].map((name) => [name, lock.packages[`node_modules/${name}`]?.version ?? null])),
+    browserVersions: browserVersionsFromMetadata(lock, installed, browserMetadata),
     steps: readSteps(repo),
   }
 }

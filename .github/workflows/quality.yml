@@ -204,6 +204,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+      # lockfile の playwright-core/browsers.json を判定に使う。ブラウザの導入・起動はしない。
+      - run: npm ci --ignore-scripts
       # この workflow の実行と attempt の名前で取得する（別の実行や前の attempt の artifact は取得しない）
       - name: Download run 1 evidence
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0

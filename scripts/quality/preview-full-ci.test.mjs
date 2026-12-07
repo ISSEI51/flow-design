@@ -7,13 +7,13 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { dirtyCount, FINGERPRINT_FILES, judge, readSteps, recordProblems } from "./preview-full-ci.mjs"
+import { browserVersionsFromMetadata, checkoutOf, dirtyCount, FINGERPRINT_FILES, judge, readSteps, recordProblems } from "./preview-full-ci.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const STEPS = ["typecheck", "preview:build", "test:tokens", "test:ssr", "test:patterns", "test:pages", "test:components"]
 const SHA = "a".repeat(40)
 const FILES = Object.fromEntries(FINGERPRINT_FILES.map((file, k) => [file, String(k % 10).repeat(64)]))
-const CHECKOUT = { head: SHA, dirty: 0, files: FILES, nodeVersion: "26.14.0", packages: { vite: "8.3.8", "@playwright/test": "1.65.1" }, steps: STEPS }
+const CHECKOUT = { head: SHA, dirty: 0, files: FILES, nodeVersion: "26.14.0", packages: { vite: "8.3.8", "@playwright/test": "1.65.1" }, browserVersions: { chromium: "159.0.8154.6", webkit: "27.2" }, steps: STEPS }
 const NEEDS = { plan: { result: "success", outputs: { full: "true" } }, static: { result: "success", outputs: {} }, "preview-full-run1": { result: "success", outputs: {} } }
 const ENV = { GITHUB_RUN_ID: "4747", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: SHA, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/quality.yml@refs/pull/37/merge", GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/37/merge", GITHUB_REPOSITORY: "o/r", NEEDS_JSON: JSON.stringify(NEEDS) }
 
@@ -120,6 +120,46 @@ test("one complete seven-stage run from this workflow and attempt passes", () =>
   assert.equal(result.records.run2, undefined)
 })
 
+test("a complete main push from the same workflow also passes", () => {
+  const result = scenario((s) => {
+    s.env.GITHUB_WORKFLOW_REF = "o/r/.github/workflows/quality.yml@refs/heads/main"
+    s.env.GITHUB_EVENT_NAME = "push"
+    s.env.GITHUB_REF = "refs/heads/main"
+    for (const phase of ["ci-start.json", "ci-end.json"]) {
+      s.run1[phase].github.workflowRef = s.env.GITHUB_WORKFLOW_REF
+      s.run1[phase].github.eventName = s.env.GITHUB_EVENT_NAME
+      s.run1[phase].github.ref = s.env.GITHUB_REF
+    }
+  })
+  assert.equal(result.verdict, "pass", result.reasons.join("\n"))
+})
+
+test("installed Playwright metadata yields the locked headless Chromium and Ubuntu WebKit versions", () => {
+  assert.deepEqual(checkoutOf(join(here, "../..")).browserVersions, CHECKOUT.browserVersions)
+  const version = "1.65.1"
+  const lock = { packages: Object.fromEntries(["@playwright/test", "playwright", "playwright-core"].map((name) => [`node_modules/${name}`, { version }])) }
+  const packages = Object.fromEntries(["@playwright/test", "playwright", "playwright-core"].map((name) => [name, { version }]))
+  const metadata = { browsers: [
+    { name: "chromium", revision: "1255", installByDefault: true, browserVersion: "159.0.8154.6" },
+    { name: "chromium-headless-shell", revision: "1255", installByDefault: true, browserVersion: "159.0.8154.6" },
+    { name: "webkit", revision: "2388", installByDefault: true, browserVersion: "27.2", revisionOverrides: { "mac14-arm64": "2251" } },
+  ] }
+  assert.deepEqual(browserVersionsFromMetadata(lock, packages, metadata), CHECKOUT.browserVersions)
+  const fails = (change, message) => {
+    const state = { lock: structuredClone(lock), packages: structuredClone(packages), metadata: structuredClone(metadata) }
+    change(state)
+    assert.throws(() => browserVersionsFromMetadata(state.lock, state.packages, state.metadata), new RegExp(message))
+  }
+  fails((s) => { s.metadata = undefined }, "browsers.json is invalid")
+  fails((s) => { s.metadata.browsers = [] }, "no valid chromium-headless-shell")
+  fails((s) => { s.metadata.browsers[1].browserVersion = "invalid" }, "no valid chromium-headless-shell")
+  fails((s) => { s.metadata.browsers[1].browserVersion = 159.0 }, "no valid chromium-headless-shell")
+  fails((s) => { s.metadata.browsers[2].browserVersion = null }, "no valid webkit")
+  fails((s) => { s.metadata.browsers[2].revisionOverrides = { "ubuntu24.04-x64": "2390" } }, "unverified Ubuntu 24.04")
+  fails((s) => { s.lock.packages["node_modules/playwright-core"].version = "1.64.0" }, "lockfile Playwright package versions")
+  fails((s) => { s.packages["playwright-core"].version = "1.64.0" }, "installed version differs")
+})
+
 test("a complete later attempt passes, but an artifact from the earlier attempt fails", () => {
   const change = (s) => {
     s.env.GITHUB_RUN_ATTEMPT = "2"
@@ -215,6 +255,9 @@ test("fixed environment and fingerprint must match the judged checkout", () => {
   assertFails("vite", (s) => { s.run1["out/env.json"].vite = "8.9.9" }, "env.json vite 8.9.9")
   assertFails("playwright", (s) => { s.run1["out/env.json"].playwright = "1.0.0" }, "env.json playwright 1.0.0")
   assertFails("browser missing", (s) => { s.run1["out/env.json"].browsers.webkit = "error: missing" }, "browsers.webkit is not recorded")
+  assertFails("different valid Chromium version", (s) => { s.run1["out/env.json"].browsers.chromium = "160.0.0.0" }, "browsers.chromium 160.0.0.0 (expected 159.0.8154.6)")
+  assertFails("different valid WebKit version", (s) => { s.run1["out/env.json"].browsers.webkit = "99.0" }, "browsers.webkit 99.0 (expected 27.2)")
+  assertFails("expected metadata missing", () => {}, "expected a verified Playwright browserVersion", { checkout: { ...CHECKOUT, browserVersions: null } })
   assertFails("workers", (s) => { s.run1["out/env.json"].workers = 2 }, "env.json workers 2")
   assertFails("port", (s) => { s.run1["out/env.json"].port = 5490 }, "env.json port 5490")
   assertFails("runner", (s) => { s.run1["ci-start.json"].system.platform = "darwin" }, "did not run on ubuntu-24.04 x64")
