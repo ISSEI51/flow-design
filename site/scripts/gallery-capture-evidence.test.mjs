@@ -46,7 +46,7 @@ test("capture request policy keeps only the built local site and rejects legacy 
 
 test("capture evidence reads the existing image formats and Gallery target counts", async () => {
   const jpeg = await readFile("site/public/gallery-images/reference-app.jpg")
-  const png = await readFile("site/public/images/flow-business-dashboard-en.png")
+  const png = await readFile("site/public/images/reference-application-dashboard-en.png")
   assert.ok(jpegDimensions(jpeg).width > 0)
   assert.ok(jpegDimensions(jpeg).height > 0)
   assert.ok(pngDimensions(png).width > 0)
@@ -57,7 +57,7 @@ test("capture evidence reads the existing image formats and Gallery target count
   assert.equal(items.length, 21)
   assert.equal(items.filter((page) => page.gallery.previewId !== "reference-app").length, 20)
   assert.equal(items.filter((page) => page.gallery.imageEn).length, 21)
-  assert.equal(items.find((page) => page.gallery.previewId === "reference-app").gallery.imageEn, "images/flow-business-dashboard-en.png")
+  assert.equal(items.find((page) => page.gallery.previewId === "reference-app").gallery.imageEn, "images/reference-application-dashboard-en.png")
   for (const page of items.filter((entry) => entry.gallery.previewId !== "reference-app")) {
     assert.equal(page.gallery.imageEn, `gallery-images/${page.gallery.previewId}-en.jpg`)
   }

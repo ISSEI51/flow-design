@@ -15,7 +15,7 @@ import { ContractRegistrationScreen } from "../workflows/contract-registration-p
 import { ImportScreen } from "../workflows/import-preview"
 import { ReferenceAppLayout } from "./app-shell"
 
-// Reference Application（仮の名前 Flow Business。#/reference-app）。プレビュー専用で、製品の画面ではない。
+// Reference Application（#/reference-app）。プレビュー専用で、製品の画面ではない。
 // 20 種類の Registry の Page を、個別のプレビューと同じ接続（各グループの route の描画）のまま、1 つの枠（ReferencePreview）と
 // 1 つの模擬のバックエンドに接続する。Page の実装と、Page をバックエンドに接続するコードを、ここで複製しない。
 // - ログインしていない状態から始める。ログインの後は、個人の設定の「ログインの後に開く画面」（既定はホーム）へ移る。

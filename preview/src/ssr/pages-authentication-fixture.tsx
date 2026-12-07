@@ -16,7 +16,7 @@ export type AuthSsrPage = "sign-in" | "sign-up" | "sign-up-invited" | "account-r
 export const authSsrPages: AuthSsrPage[] = ["sign-in", "sign-up", "sign-up-invited", "account-recovery", "initial-setup"]
 
 const never = <T,>(): Promise<T> => new Promise<T>(() => undefined)
-const logo = <span className="text-ui font-semibold">Flow Business</span>
+const logo = <span className="text-ui font-semibold">Reference Application</span>
 const now = REFERENCE_INITIAL_TIME
 
 export function PagesAuthenticationSsrFixture({ page }: { page: AuthSsrPage }) {

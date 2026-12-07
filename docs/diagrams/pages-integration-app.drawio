@@ -4,7 +4,7 @@
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
-        <mxCell id="c1" value="Reference Application（Flow Business。#/reference-app）の構成" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="1100" height="20" as="geometry"/></mxCell>
+        <mxCell id="c1" value="Reference Application（#/reference-app）の構成" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="1100" height="20" as="geometry"/></mxCell>
         <mxCell id="c2" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#DDF4FF,#121D2F);strokeColor=light-dark(#0969DA,#4493F8);strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1"><mxGeometry x="0" y="40" width="1100" height="98" as="geometry"/></mxCell>
         <mxCell id="c3" value="1 つの模擬のバックエンド（createReferenceBackend。ページのメモリだけ）" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1"><mxGeometry x="8" y="55.0" width="1084" height="20" as="geometry"/></mxCell>
         <mxCell id="c4" value="顧客、契約、ジョブ、通知、メンバー、ロール、設定を、20 種類の画面が共有する" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1"><mxGeometry x="8" y="81.0" width="1084" height="20" as="geometry"/></mxCell>

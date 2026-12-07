@@ -164,14 +164,14 @@ test("a delayed older request cannot overwrite the latest frame configuration", 
   await expect(frame.locator("#preview-status")).toHaveText("en / light / fast")
 })
 
-test("Flow Business login navigates without reconnecting the managed frame", async ({ page }) => {
+test("Reference Application login navigates without reconnecting the managed frame", async ({ page }) => {
   const scripts: string[] = []
   page.on("request", (request) => { if (request.url().endsWith(".js")) scripts.push(request.url()) })
   await page.goto("en/")
   await page.evaluate(async () => {
     const protocol = await import("/flow-design/preview-contract.js")
     const frame = document.createElement("iframe")
-    frame.title = "Flow Business test preview"
+    frame.title = "Reference Application test preview"
     frame.setAttribute("sandbox", "allow-scripts allow-forms")
     frame.style.width = "1280px"
     frame.style.height = "900px"
@@ -180,8 +180,8 @@ test("Flow Business login navigates without reconnecting the managed frame", asy
     harness.connection = protocol.connectPreview(frame, "reference-app", () => { harness.readyCount++ }, () => {})
     ;(window as typeof window & { __flowBusiness: typeof harness }).__flowBusiness = harness
   })
-  const frame = page.frameLocator('iframe[title="Flow Business test preview"]')
-  await expect(page.locator('iframe[title="Flow Business test preview"]')).toHaveAttribute("sandbox", "allow-scripts allow-forms")
+  const frame = page.frameLocator('iframe[title="Reference Application test preview"]')
+  await expect(page.locator('iframe[title="Reference Application test preview"]')).toHaveAttribute("sandbox", "allow-scripts allow-forms")
   await expect.poll(() => page.evaluate(() => (window as any).__flowBusiness.readyCount)).toBe(1)
   expect(scripts.some((url) => url.endsWith("/preview-pages/reference-app.js"))).toBe(true)
   expect(scripts.some((url) => url.endsWith("/preview-frame-app.js"))).toBe(false)
@@ -193,7 +193,7 @@ test("Flow Business login navigates without reconnecting the managed frame", asy
   await expect(frame.locator('[data-slot="app-shell-main"]')).toBeFocused()
   const screenshots = fileURLToPath(new URL("../screenshots/", import.meta.url))
   await mkdir(screenshots, { recursive: true })
-  await frame.locator("body").screenshot({ path: `${screenshots}/preview-flow-business-desktop.png` })
+  await frame.locator("body").screenshot({ path: `${screenshots}/preview-reference-application-desktop.png` })
   await page.evaluate(() => {
     const harness = (window as any).__flowBusiness
     harness.frame.style.width = "390px"
@@ -201,7 +201,7 @@ test("Flow Business login navigates without reconnecting the managed frame", asy
   })
   await expect(frame.locator("html")).toHaveClass(/dark/)
   await expect(frame.locator('[data-slot="app-shell-main"]')).toBeFocused()
-  await frame.locator("body").screenshot({ path: `${screenshots}/preview-flow-business-mobile-dark.png` })
+  await frame.locator("body").screenshot({ path: `${screenshots}/preview-reference-application-mobile-dark.png` })
   const parentUrl = page.url()
   const frameUrl = page.frames().find((item) => item !== page.mainFrame())!.url()
   const externalRequests: string[] = []

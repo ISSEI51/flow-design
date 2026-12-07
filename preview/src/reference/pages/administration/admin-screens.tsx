@@ -108,7 +108,7 @@ function MembersScreen({ params, backend, router, scope, session, locale }: Refe
       fetchMembers={(q, { signal }) => backend.api.members.list(scope, q, { signal })}
       fetchImpact={async (id, { signal }) => {
         const r = await backend.api.members.impact(scope, id, { signal })
-        // 担当の顧客は、この製品（Flow Business）の業務の記録。除外したときの扱いは、模擬のサービスの業務ルール
+        // 担当の顧客は、この参照アプリケーションの業務の記録。除外したときの扱いは、模擬のサービスの業務ルール
         return { isLastOwner: r.isLastOwner, ownership: { label: "担当の顧客", count: r.ownedCustomers, onRemove: "担当者は未設定になります。" } }
       }}
       actions={{

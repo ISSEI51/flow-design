@@ -14,8 +14,8 @@ const words = {
     journeyDiagramLabel: "目的からゴールまでの図",
     journeyScrollHint: "図は左右にスクロールできます。",
     realTitle: "実際の画面で確かめる。",
-    realBody: "Flow Business は、20 種類の Reference Pages を接続した検証用アプリケーションです。画面には模擬データを使用しています。",
-    realCaption: "Flow Business / 事業の状況。既存プレビューから撮影した検証用画面。",
+    realBody: "Reference Application は、20 種類の Reference Pages を接続した検証用アプリケーションです。画面には模擬データを使用しています。",
+    realCaption: "Reference Application / 事業の状況。既存プレビューから撮影した検証用画面。",
     realLink: "Gallery を見る",
     layersTitle: "思想を実装までつなぐ、4つの層。",
     layerText: ["設計原則とトークン", "操作を支える部品", "共通する画面の使い方", "目的を持つ完成画面"],
@@ -41,8 +41,8 @@ const words = {
     journeyDiagramLabel: "Journey diagram",
     journeyScrollHint: "Scroll horizontally to see the full diagram.",
     realTitle: "See the system in a working screen.",
-    realBody: "Flow Business connects 20 reference pages in a test application. The screen uses simulated data.",
-    realCaption: "Flow Business / Business overview. Captured from the existing test preview.",
+    realBody: "Reference Application connects 20 reference pages in a test application. The screen uses simulated data.",
+    realCaption: "Reference Application / Business overview. Captured from the existing test preview.",
     realLink: "Explore the gallery",
     layersTitle: "Four layers connect ideas to implementation.",
     layerText: ["Principles and tokens", "Components for interaction", "Reusable interaction patterns", "Complete pages for real tasks"],
@@ -132,7 +132,7 @@ export function HomeContent({ locale }: { locale: Locale }) {
   const copy = words[locale]
   return <>
     <section className="site-section journey-section" aria-labelledby="journey-title"><div className="section-side"><h2 id="journey-title">{copy.journeyTitle}</h2><p>{copy.journeyBody}</p></div><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol></section>
-    <section className="site-section product-section" aria-labelledby="product-title"><div className="section-heading"><h2 id="product-title">{copy.realTitle}</h2><p>{copy.realBody}</p></div><figure className="product-figure"><picture><source media="(max-width: 600px)" srcSet={locale === "ja" ? "/flow-design/images/flow-business-dashboard-mobile.png" : "/flow-design/images/flow-business-dashboard-en-mobile.png"}/><img src={locale === "ja" ? "/flow-design/images/flow-business-dashboard.png" : "/flow-design/images/flow-business-dashboard-en.png"} width="1440" height={locale === "ja" ? 900 : 901} loading="lazy" decoding="async" alt={locale === "ja" ? "Flow Business の事業の状況。期間と地域の条件、MRR などの主要指標を表示" : "Flow Business business overview with date and region filters and key metrics including MRR"}/></picture><figcaption>{copy.realCaption}</figcaption></figure><a className="text-link" href={pageUrl(locale, "gallery")}>{copy.realLink}</a></section>
+    <section className="site-section product-section" aria-labelledby="product-title"><div className="section-heading"><h2 id="product-title">{copy.realTitle}</h2><p>{copy.realBody}</p></div><figure className="product-figure"><picture><source media="(max-width: 600px)" srcSet={locale === "ja" ? "/flow-design/images/reference-application-dashboard-mobile.png" : "/flow-design/images/reference-application-dashboard-en-mobile.png"}/><img src={locale === "ja" ? "/flow-design/images/reference-application-dashboard.png" : "/flow-design/images/reference-application-dashboard-en.png"} width="1440" height={locale === "ja" ? 900 : 901} loading="lazy" decoding="async" alt={locale === "ja" ? "Reference Application の事業の状況。期間と地域の条件、MRR などの主要指標を表示" : "Reference Application business overview with date and region filters and key metrics including MRR"}/></picture><figcaption>{copy.realCaption}</figcaption></figure><a className="text-link" href={pageUrl(locale, "gallery")}>{copy.realLink}</a></section>
     <section className="site-section layer-section" aria-labelledby="layers-title"><h2 id="layers-title">{copy.layersTitle}</h2><ol className="layer-list">{layers.map((layer, index) => <li key={layer}><span>{layer}</span><p>{copy.layerText[index]}</p></li>)}</ol></section>
     <section className="site-section browse-section" aria-labelledby="browse-title"><h2 id="browse-title">{copy.browseTitle}</h2><div className="browse-links">{copy.browse.map((label, index) => <a key={label} href={index === 2 ? pageUrl(locale, "gallery") : pageUrl(locale, "docs")}><strong>{label}</strong><span>{copy.browseText[index]}</span></a>)}</div></section>
     <section className="site-section closing-section" aria-labelledby="start-title"><h2 id="start-title">{copy.startTitle}</h2><p>{copy.startBody}</p><div className="closing-links"><a className="primary-link" href={pageUrl(locale, "docs")}>{copy.startLink}</a><a className="text-link" href="https://github.com/ISSEI51/flow-design" target="_blank" rel="noreferrer">{copy.repoLink}<span className="sr-only"> ({locale === "ja" ? "新しいタブ" : "new tab"})</span></a></div></section>

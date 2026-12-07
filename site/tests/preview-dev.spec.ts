@@ -107,7 +107,7 @@ test("direct Registry preview keeps its theme scoped and updates the code exampl
   await expect.poll(() => host.evaluate((element) => getComputedStyle(element).getPropertyValue("--primary").trim())).toBe("#1e40af")
 })
 
-test("development frame runs the Flow Business sign-in form", async ({ page }) => {
+test("development frame runs the Reference Application sign-in form", async ({ page }) => {
   await page.goto("tests/preview-harness.html")
   await expect.poll(() => page.evaluate(() => !!window.__mountManagedPreview)).toBe(true)
   await page.evaluate(() => window.__mountManagedPreview?.({ id: "reference-app", locale: "ja", theme: "light" }))

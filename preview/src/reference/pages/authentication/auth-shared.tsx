@@ -17,19 +17,19 @@ import {
 } from "../.."
 
 // Authentication & Onboarding のプレビューの共通の部品（プレビュー専用。Registry には含めない）。
-// - 製品のロゴ（Flow Business は Reference Application の仮の名前）
+// - 参照アプリケーションのロゴ
 // - 検証用の案内（模擬の環境であること、検証用のアカウント、模擬の送信の記録）。製品の UI ではないことを明記する
 // - 認証の後の移動先の決定（復帰先の解釈と、現在の権限での確認）
 // - 画面の間で受け渡す値（メモリだけに持つ。URL とストレージに書かない）
 
-/** 製品のロゴ（製品名を含む）。Reference Application の仮の名前 */
+/** 参照アプリケーションのロゴ（表示名を含む） */
 export function ProductLogo() {
   return (
     <span className="flex items-center gap-3 text-ui font-semibold" data-testid="auth-product-logo">
       <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-primary text-ui font-semibold text-primary-foreground">
-        F
+        R
       </span>
-      Flow Business
+      Reference Application
     </span>
   )
 }

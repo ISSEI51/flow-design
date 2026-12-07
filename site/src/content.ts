@@ -12,7 +12,7 @@ export type SitePage = {
   gallery?: { previewId: string; imageEn?: string; category: GalleryCategory; patternSources: string[]; note: Record<Locale, string> }
   docs?: { layer: DocLayer; slug: string; previewId: string; group: string }
 }
-export type GalleryCategory = "flow-business" | "dashboard" | "data-management" | "analytics" | "workflows" | "settings" | "authentication" | "administration"
+export type GalleryCategory = "reference-application" | "dashboard" | "data-management" | "analytics" | "workflows" | "settings" | "authentication" | "administration"
 export const pages = rawPages as SitePage[]
 export const galleryPages = pages.filter((page) => page.gallery)
 export const base = "/flow-design/"
