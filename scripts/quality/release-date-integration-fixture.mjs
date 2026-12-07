@@ -28,6 +28,10 @@ export function githubGet(token, fetchImpl = fetch) {
       /^\/actions\/runs\/[1-9]\d*\/attempts\/[1-9]\d*$/.test(path) ||
       /^\/actions\/runs\/[1-9]\d*\/attempts\/[1-9]\d*\/jobs\?per_page=100$/.test(path) ||
       /^\/actions\/runs\/[1-9]\d*\/artifacts\?per_page=100$/.test(path) ||
+      /^\/commits\/[a-f0-9]{40}\/pulls\?per_page=100$/.test(path) ||
+      /^\/pulls\/[1-9]\d*$/.test(path) ||
+      /^\/pulls\/[1-9]\d*\/reviews\?per_page=100$/.test(path) ||
+      /^\/collaborators\/[a-zA-Z0-9-]+\/permission$/.test(path) ||
       /^\/git\/commits\/[a-f0-9]{40}$/.test(path), "invalid GitHub API path")
     const response = await fetchImpl(`${API_ORIGIN}${path}`, {
       redirect: "error",
@@ -127,6 +131,65 @@ export async function verifyBaselineGithub({ get, fetchImpl = fetch, token, base
 export async function verifyBaselineGithubCi({ token, baseSha, baseTree, runId, attempt, linuxVerdict, linuxArtifact }) {
   return verifyBaselineGithub({ get: githubGet(token), token, baseSha, baseTree, runId, attempt,
     linuxVerdict, linuxArtifact })
+}
+
+/**
+ * A GitHub-authenticated ordinary PR review is an independent attestation of
+ * locally retained Mac evidence. The raw logs and absolute paths stay local.
+ * This helper is injectable only for tests; the CI entry supplies githubGet.
+ */
+export async function verifyMacReviewedGithub({ get, baseSha, baseTree, finalSha, finalTree }) {
+  requireValue(typeof get === "function" && [baseSha, baseTree, finalSha, finalTree].every((value) =>
+    /^[a-f0-9]{40}$/.test(value)), "Mac review identity is incomplete")
+  const linked = await get(`/commits/${finalSha}/pulls?per_page=100`)
+  requireValue(Array.isArray(linked) && linked.length === 1 && positive(linked[0]?.number),
+    "final commit is not associated with exactly one GitHub PR")
+  const number = linked[0].number
+  const [pull, reviews] = await Promise.all([
+    get(`/pulls/${number}`), get(`/pulls/${number}/reviews?per_page=100`),
+  ])
+  requireValue(pull?.number === number && pull?.merged_at && pull?.merge_commit_sha === finalSha &&
+    pull?.base?.ref === "main" &&
+    pull?.base?.repo?.full_name === REPOSITORY && pull?.head?.repo?.full_name === REPOSITORY &&
+    /^[a-f0-9]{40}$/.test(pull?.head?.sha ?? "") && positive(pull?.user?.id),
+  "final commit is not the reviewed date-only PR merged onto the verified base")
+  requireValue(Array.isArray(reviews) && reviews.length > 0 && reviews.length < 100 &&
+    new Set(reviews.map((review) => review.id)).size === reviews.length,
+  "GitHub PR review list is absent, ambiguous or truncated")
+  const head = await get(`/git/commits/${pull.head.sha}`)
+  requireValue(head?.tree?.sha === finalTree, "reviewed PR head tree differs from the final date-only tree")
+  const candidates = reviews.filter((review) => {
+    if (review?.state !== "APPROVED" || review?.commit_id !== pull.head.sha || !positive(review?.id) ||
+      !positive(review?.user?.id) || review.user.type !== "User" ||
+      review.user.id === pull.user.id || !/^[a-zA-Z0-9-]+$/.test(review.user.login ?? "") ||
+      !review.submitted_at || Number.isNaN(Date.parse(review.submitted_at))) return false
+    let body
+    try { body = JSON.parse(review.body) } catch { return false }
+    return body && Object.keys(body).sort().join() ===
+      "baseSha,baseTree,files,inventorySha256,result,runs,schema,sharedLockVerified,stages" &&
+      body.schema === "flow-design-mac-pair-review/v1" && body.baseSha === baseSha &&
+      body.baseTree === baseTree && /^[a-f0-9]{64}$/.test(body.inventorySha256 ?? "") &&
+      positive(body.files) && body.result === "pass" && body.runs === 2 && body.stages === 14 &&
+      body.sharedLockVerified === true
+  })
+  requireValue(candidates.length === 1, "exactly one independent Mac evidence PR approval is required")
+  const review = candidates[0]
+  requireValue(!reviews.some((item) => item.user?.id === review.user.id &&
+    (Date.parse(item.submitted_at ?? "") > Date.parse(review.submitted_at) ||
+      item.id > review.id && item.submitted_at === review.submitted_at)),
+  "Mac evidence approval was superseded by another review")
+  const access = await get(`/collaborators/${review.user.login}/permission`)
+  requireValue(["read", "write", "admin"].includes(access?.permission) &&
+    access?.user?.id === review.user.id && access?.user?.login === review.user.login,
+  "Mac evidence reviewer repository identity or access differs")
+  const body = JSON.parse(review.body)
+  return { reviewId: review.id, pullNumber: number, reviewerId: review.user.id,
+    baseSha, baseTree, finalTree, inventorySha256: body.inventorySha256,
+    files: body.files, runs: body.runs, stages: body.stages }
+}
+
+export async function verifyMacReviewedGithubCi({ token, baseSha, baseTree, finalSha, finalTree }) {
+  return verifyMacReviewedGithub({ get: githubGet(token), baseSha, baseTree, finalSha, finalTree })
 }
 
 /** Hash every Mac evidence file; a trusted reviewer adapter must authenticate this complete inventory. */
@@ -247,10 +310,11 @@ export async function verifyDateOnlyCiCandidate({ repo, baseSha, finalSha, stage
   const source = compareSource(repo, baseSha, finalSha)
   const baseline = await verifyBaselineGithubCi({ token, baseSha, baseTree: source.baseTree,
     runId, attempt, linuxVerdict, linuxArtifact })
+  const macReview = await verifyMacReviewedGithubCi({ token, baseSha, baseTree: source.baseTree,
+    finalSha, finalTree: source.finalTree })
   const projection = await compareFreshDatePair({ repo, baseSha, finalSha, stage })
-  return { baseline, projection, scopedEvidenceReady: false, publicationDecisionEligible: false,
-    remaining: ["authenticated independent Mac review bound to base SHA/tree and evidence inventory digest",
-      "final SHA static, Quality required jobs, live Pages, Registry installation and rights decision"] }
+  return { baseline, macReview, projection, scopedEvidenceReady: true, publicationDecisionEligible: false,
+    remaining: ["final SHA static, Quality required jobs, live Pages, Registry installation and rights decision"] }
 }
 
 /**

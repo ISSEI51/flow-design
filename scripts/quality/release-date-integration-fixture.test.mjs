@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, copyFile, readdir, readFile, writeFile, rm } from "node
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { artifactFetchWithoutCredentialForward, bindReviewedMac, bindReviewedSnapshot, buildFinalFromCleanCheckout, compareFreshDatePair, githubGet, verifyBaselineGithub, verifyDateOnlyCiCandidate, verifyDateOnlyIntegration } from "./release-date-integration-fixture.mjs"
+import { artifactFetchWithoutCredentialForward, bindReviewedMac, bindReviewedSnapshot, buildFinalFromCleanCheckout, compareFreshDatePair, githubGet, verifyBaselineGithub, verifyDateOnlyCiCandidate, verifyDateOnlyIntegration, verifyMacReviewedGithub } from "./release-date-integration-fixture.mjs"
 
 const sha = "a".repeat(40)
 const tree = "b".repeat(40)
@@ -191,14 +191,16 @@ test("GitHub metadata transport accepts only fixed jobs and artifact paths witho
     seen.push({ url, options })
     return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
   })
-  for (const path of ["/actions/runs/107/attempts/2/jobs?per_page=100", "/actions/runs/107/artifacts?per_page=100"]) await get(path)
-  assert.equal(seen.length, 2)
+  for (const path of ["/actions/runs/107/attempts/2/jobs?per_page=100", "/actions/runs/107/artifacts?per_page=100",
+    `/commits/${sha}/pulls?per_page=100`, "/pulls/19", "/pulls/19/reviews?per_page=100",
+    "/collaborators/independent-reviewer/permission"]) await get(path)
+  assert.equal(seen.length, 6)
   assert.ok(seen.every(({ url, options }) => url.startsWith("https://api.github.com/repos/ISSEI51/flow-design/") &&
     options.redirect === "error" && options.headers.Authorization === "Bearer fixture-token"))
   for (const path of ["https://example.invalid/steal", "//example.invalid/steal", "/repos/other/actions/runs/107", "/actions/runs/107/artifacts?per_page=99", "/actions/runs/107/../../../other"]) {
     await assert.rejects(get(path), /invalid GitHub API path/)
   }
-  assert.equal(seen.length, 2)
+  assert.equal(seen.length, 6)
 })
 
 test("artifact redirect never forwards the GitHub token to storage", async () => {
@@ -218,6 +220,52 @@ test("artifact redirect never forwards the GitHub token to storage", async () =>
   await assert.rejects(artifactFetchWithoutCredentialForward(async () =>
     new Response(null, { status: 302, headers: { location: "http://storage.example.invalid/zip" } }),
   "https://api.github.com/repos/ISSEI51/flow-design/actions/artifacts/501/zip", {}), /invalid GitHub artifact redirect/)
+})
+
+test("authenticated ordinary PR review binds local Mac inventory digest to base and final tree", async (t) => {
+  const finalSha = "c".repeat(40)
+  const finalTree = "d".repeat(40)
+  const headSha = "e".repeat(40)
+  const body = { schema: "flow-design-mac-pair-review/v1", baseSha: sha, baseTree: tree,
+    inventorySha256: "f".repeat(64), files: 20, result: "pass", runs: 2, stages: 14,
+    sharedLockVerified: true }
+  const review = { id: 71, state: "APPROVED", commit_id: headSha, submitted_at: "2026-12-07T10:00:00Z",
+    user: { id: 10, login: "independent-reviewer", type: "User" }, body: JSON.stringify(body) }
+  const pull = { number: 19, merged_at: "2026-12-07T11:00:00Z", merge_commit_sha: finalSha,
+    base: { ref: "main", sha, repo: { full_name: "ISSEI51/flow-design" } },
+    head: { sha: headSha, repo: { full_name: "ISSEI51/flow-design" } }, user: { id: 9 } }
+  const paths = {
+    [`/commits/${finalSha}/pulls?per_page=100`]: [{ number: 19 }],
+    "/pulls/19": pull,
+    "/pulls/19/reviews?per_page=100": [review],
+    [`/git/commits/${headSha}`]: { tree: { sha: finalTree } },
+    "/collaborators/independent-reviewer/permission": { permission: "read", user: { id: 10, login: "independent-reviewer" } },
+  }
+  const get = async (path) => clone(paths[path])
+  const input = { get, baseSha: sha, baseTree: tree, finalSha, finalTree }
+  assert.deepEqual((await verifyMacReviewedGithub(input)).inventorySha256, body.inventorySha256)
+  for (const [name, mutate] of [
+    ["missing PR", () => { paths[`/commits/${finalSha}/pulls?per_page=100`] = [] }],
+    ["different base branch", () => { paths["/pulls/19"].base.ref = "develop" }],
+    ["unmerged PR", () => { paths["/pulls/19"].merged_at = null }],
+    ["wrong reviewed head tree", () => { paths[`/git/commits/${headSha}`].tree.sha = "2".repeat(40) }],
+    ["review of another head", () => { paths["/pulls/19/reviews?per_page=100"][0].commit_id = "2".repeat(40) }],
+    ["author self review", () => { paths["/pulls/19/reviews?per_page=100"][0].user.id = paths["/pulls/19"].user.id }],
+    ["wrong Mac base", () => {
+      const changed = JSON.parse(paths["/pulls/19/reviews?per_page=100"][0].body)
+      changed.baseSha = "3".repeat(40)
+      paths["/pulls/19/reviews?per_page=100"][0].body = JSON.stringify(changed)
+    }],
+    ["superseded approval", () => { paths["/pulls/19/reviews?per_page=100"].push({ ...paths["/pulls/19/reviews?per_page=100"][0], id: 72, state: "CHANGES_REQUESTED", submitted_at: "2026-12-07T10:01:00Z" }) }],
+    ["reviewer identity mismatch", () => { paths["/collaborators/independent-reviewer/permission"].user.id = 99 }],
+  ]) {
+    await t.test(name, async () => {
+      const saved = clone(paths)
+      mutate()
+      await assert.rejects(verifyMacReviewedGithub(input))
+      for (const key of Object.keys(saved)) paths[key] = saved[key]
+    })
+  }
 })
 
 test("the integration fixture accepts a direct date-only child but never authorizes publication", async (t) => {
