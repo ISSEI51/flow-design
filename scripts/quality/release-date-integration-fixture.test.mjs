@@ -229,13 +229,12 @@ test("the integration fixture accepts a direct date-only child but never authori
   const dir = await mkdtemp(join(tmpdir(), "flow-date-bridge-"))
   const repo = join(dir, "repo")
   const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
-  const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim()
+  const git = (...args) => execFileSync("git", ["-C", repo,
+    "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { encoding: "utf8" }).trim()
   let f
   try {
     await mkdir(join(repo, "registry/releases/v0.1.0"), { recursive: true })
     git("init", "-q")
-    git("config", "user.name", "Fixture")
-    git("config", "user.email", "fixture@example.invalid")
     for (const name of await readdir(join(root, "registry/releases/v0.1.0"))) {
       await copyFile(join(root, "registry/releases/v0.1.0", name), join(repo, "registry/releases/v0.1.0", name))
     }
