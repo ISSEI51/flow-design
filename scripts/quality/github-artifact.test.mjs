@@ -37,3 +37,29 @@ test("GitHub artifact ID, HEAD and ZIP byte digest bind a raw attempt", async ()
     assert.equal(existsSync(join(dir, "raw/ci-start.json")), true)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test("PR artifact metadata uses the authenticated PR head while ZIP belongs to the merge checkout", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "flow-pr-artifact-test-"))
+  try {
+    writeFileSync(join(dir, "ci-start.json"), "merge checkout fixture\n")
+    execFileSync("zip", ["-q", "artifact.zip", "ci-start.json"], { cwd: dir })
+    const bytes = readFileSync(join(dir, "artifact.zip"))
+    const head = "88da616d396c6cae3772c5a864ef902b301ace4a"
+    const merge = "10828e95e9bc079811cbea0aa4718334e146460c"
+    const item = { id: 16069525898, name: "preview-full-47803640311-1-run1", expired: false,
+      digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`, size_in_bytes: bytes.length,
+      workflow_run: { id: 47803640311, head_sha: head } }
+    const args = { ...identity, runId: "47803640311", attempt: "1", sha: merge, metadataSha: head,
+      get: async () => ({ total_count: 1, artifacts: [item] }), fetchImpl: async () => new Response(bytes, { status: 200 }) }
+    const result = await verifiedArtifact(args)
+    assert.equal(result.sha, merge)
+    assert.equal(result.metadataSha, head)
+    for (const wrong of [
+      { ...item, id: item.id + 1, name: "another-artifact" },
+      { ...item, workflow_run: { id: item.workflow_run.id + 1, head_sha: head } },
+      { ...item, workflow_run: { id: item.workflow_run.id, head_sha: merge } },
+      { ...item, digest: `sha256:${"0".repeat(64)}` },
+    ]) await assert.rejects(verifiedArtifact({ ...args, get: async () => ({ total_count: 1, artifacts: [wrong] }) }))
+    await assert.rejects(verifiedArtifact({ ...args, attempt: "2" }))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

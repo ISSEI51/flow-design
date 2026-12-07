@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { browserVersionsFromMetadata, checkoutOf, dirtyCount, FINGERPRINT_FILES, judge, judgeWithReview, readSteps, recordProblems } from "./preview-full-ci.mjs"
+import { artifactHeadForCheckout, browserVersionsFromMetadata, checkoutOf, dirtyCount, FINGERPRINT_FILES, judge, judgeWithReview, readSteps, recordProblems } from "./preview-full-ci.mjs"
 import { failureInventory } from "./preview-failure-review.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -136,6 +136,51 @@ test("a complete main push from the same workflow also passes", () => {
   assert.equal(result.verdict, "pass", result.reasons.join("\n"))
 })
 
+test("saved PR #37 API shape binds run head to the tested merge checkout and tree", async () => {
+  const head = "88da616d396c6cae3772c5a864ef902b301ace4a"
+  const base = "29af1d6485114871545341ac68174ec37609ca3c"
+  const mergeSha = "10828e95e9bc079811cbea0aa4718334e146460c"
+  const tree = "c32120078cd55c2d55a5b2fa5fea94131c5de02d"
+  const repo = "ISSEI51/flow-design"
+  const url = `https://api.github.com/repos/${repo}`
+  const env = { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: "47803640311", GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/37/merge", GITHUB_SHA: mergeSha }
+  const checkout = { head: mergeSha, tree, dirty: 0 }
+  const run = { id: 47803640311, run_attempt: 1, head_sha: head, event: "pull_request",
+    repository: { full_name: repo }, pull_requests: [{ number: 37, head: { sha: head, repo: { url } },
+      base: { sha: base, repo: { url } } }] }
+  const pull = { number: 37, state: "open", head: { sha: head, repo: { full_name: repo } },
+    base: { sha: base, repo: { full_name: repo } }, merge_commit_sha: mergeSha }
+  const merge = { sha: mergeSha, tree: { sha: tree }, parents: [{ sha: base }, { sha: head }] }
+  const get = async (path) => {
+    if (path === "/actions/runs/47803640311/attempts/1") return run
+    if (path === "/pulls/37") return pull
+    if (path === `/commits/${mergeSha}`) return merge
+    throw new Error(`unexpected API path ${path}`)
+  }
+  assert.equal(await artifactHeadForCheckout({ env, checkout, get }), head)
+  const cases = [
+    [{ ...env, GITHUB_REF: "refs/pull/38/merge" }, checkout, run, pull, merge],
+    [env, checkout, { ...run, id: 47803640312 }, pull, merge],
+    [{ ...env, GITHUB_RUN_ATTEMPT: "2" }, checkout, run, pull, merge],
+    [env, { ...checkout, head: head }, run, pull, merge],
+    [env, { ...checkout, tree: "f".repeat(40) }, run, pull, merge],
+    [env, checkout, { ...run, head_sha: "f".repeat(40) }, pull, merge],
+    [env, checkout, run, { ...pull, head: { ...pull.head, sha: "f".repeat(40) } }, merge],
+    [env, checkout, run, pull, { ...merge, parents: [{ sha: head }, { sha: base }] }],
+  ]
+  for (const [badEnv, badCheckout, badRun, badPull, badMerge] of cases) {
+    const badGet = async (path) => path.startsWith("/actions/runs/") ? badRun : path.startsWith("/pulls/") ? badPull : badMerge
+    await assert.rejects(artifactHeadForCheckout({ env: badEnv, checkout: badCheckout, get: badGet }))
+  }
+  const push = { ...env, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", GITHUB_SHA: head }
+  const pushCheckout = { ...checkout, head }
+  const pushRun = { ...run, event: "push", pull_requests: [] }
+  assert.equal(await artifactHeadForCheckout({ env: push, checkout: pushCheckout, get: async () => pushRun }), head)
+  await assert.rejects(artifactHeadForCheckout({ env: push, checkout: pushCheckout,
+    get: async () => ({ ...pushRun, head_sha: mergeSha }) }))
+})
+
 async function reviewedScenario(change = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), "preview-full-reviewed-"))
   const state = { run1: runData(1), env: { ...ENV } }
@@ -149,12 +194,12 @@ async function reviewedScenario(change = () => {}) {
   const environment = { id: 5, name: "linux-full-failure-review", can_admins_bypass: false, protection_rules: [{ type: "required_reviewers", prevent_self_review: true, reviewers: [{ type: "User", reviewer: { id: 2, login: "reviewer" } }] }] }
   const reviewerAccess = { permission: "read", user: { id: 2, login: "reviewer" } }
   const run = { id: 4747, run_attempt: 1, head_sha: SHA, repository: { full_name: "ISSEI51/flow-design" }, event: "pull_request", actor: { id: 1 }, triggering_actor: { id: 1 } }
-  const artifact = { id: 707, digest: `sha256:${"c".repeat(64)}`, zipSha256: "c".repeat(64), runId: 4747, attempt: 1, sha: SHA }
+  const artifact = { id: 707, digest: `sha256:${"c".repeat(64)}`, zipSha256: "c".repeat(64), runId: 4747, attempt: 1, sha: SHA, metadataSha: SHA }
   const jobs = { total_count: 2, jobs: [
     { id: 900, run_id: 4747, head_sha: SHA, name: "preview-full-run1", status: "completed", conclusion: "failure" },
     { id: 901, run_id: 4747, head_sha: SHA, name: "preview-full-review", status: "completed", conclusion: "success" },
   ] }
-  const pull = { state: "open", base: { repo: { full_name: "ISSEI51/flow-design" } }, head: { repo: { full_name: "ISSEI51/flow-design" } }, merge_commit_sha: SHA, user: { id: 1 } }
+  const pull = { state: "open", base: { repo: { full_name: "ISSEI51/flow-design" } }, head: { sha: SHA, repo: { full_name: "ISSEI51/flow-design" } }, merge_commit_sha: SHA, user: { id: 1 } }
   state.env.GITHUB_REPOSITORY = "ISSEI51/flow-design"
   for (const phase of ["ci-start.json", "ci-end.json"]) state.run1[phase].github.repository = state.env.GITHUB_REPOSITORY
   writeData(join(dir, "run1"), state.run1)
@@ -189,11 +234,30 @@ test("a complete raw failure requires a protected GitHub review of its exact tes
   assert.equal(result.failedTests.length, 1)
 })
 
+test("a PR merge checkout retains the raw failure when its Environment has no protection", async () => {
+  const head = "88da616d396c6cae3772c5a864ef902b301ace4a"
+  const result = await reviewedScenario((s) => {
+    s.run.head_sha = head
+    s.jobs.jobs.forEach((job) => { job.head_sha = head })
+    s.artifact.metadataSha = head
+    s.pull.head.sha = head
+    s.environment.protection_rules = []
+    s.environment.can_admins_bypass = true
+    s.approvals.length = 0
+  })
+  assert.equal(result.verdict, "fail")
+  assert.equal(result.decision, "review-rejected")
+  assert.equal(result.rawVerdict, "fail")
+  assert.equal(result.failedTests.length, 1)
+  assert.ok(result.reasons.some((reason) => reason.includes("protected review Environment is not configured")))
+  assert.ok(result.rawReasons.includes("run 1 test:patterns: failed 1"))
+})
+
 test("raw-pass does not request Environment or reviewer permission", async () => {
   const dir = mkdtempSync(join(tmpdir(), "preview-full-raw-pass-"))
   try {
     writeData(join(dir, "run1"), runData(1))
-    const artifact = { id: 707, digest: `sha256:${"c".repeat(64)}`, zipSha256: "c".repeat(64), runId: 4747, attempt: 1, sha: SHA }
+    const artifact = { id: 707, digest: `sha256:${"c".repeat(64)}`, zipSha256: "c".repeat(64), runId: 4747, attempt: 1, sha: SHA, metadataSha: SHA }
     const result = await judgeWithReview({ dir, env: { ...ENV }, checkout: CHECKOUT, artifact,
       get: async () => { throw new Error("raw-pass must not query the review API") } })
     assert.equal(result.verdict, "pass", result.reasons.join("; "))

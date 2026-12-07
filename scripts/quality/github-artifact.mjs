@@ -9,23 +9,24 @@ const digestPattern = /^sha256:([a-f0-9]{64})$/
 const integer = (value) => Number.isSafeInteger(value) && value > 0
 const requireValue = (value, message) => { if (!value) throw new Error(message) }
 
-export function selectArtifact(listing, { name, runId, sha }) {
+export function selectArtifact(listing, { name, runId, sha, metadataSha = sha }) {
   requireValue(Array.isArray(listing?.artifacts) && listing.total_count === listing.artifacts.length,
     "GitHub artifact list is incomplete")
   const matches = listing.artifacts.filter((item) => item.name === name)
   requireValue(matches.length === 1, `expected one GitHub artifact named ${name}`)
   const item = matches[0]
   requireValue(integer(item.id) && item.expired === false && digestPattern.test(item.digest ?? "") &&
-    integer(item.size_in_bytes) && item.workflow_run?.id === Number(runId) && item.workflow_run?.head_sha === sha,
+    integer(item.size_in_bytes) && item.workflow_run?.id === Number(runId) && item.workflow_run?.head_sha === metadataSha,
   "GitHub artifact ID, digest, size, run or HEAD is invalid")
   return item
 }
 
-export async function verifiedArtifact({ repository, token, get, fetchImpl = fetch, runId, attempt, sha, suffix, extractTo, file }) {
+export async function verifiedArtifact({ repository, token, get, fetchImpl = fetch, runId, attempt, sha, metadataSha = sha, suffix, extractTo, file }) {
   requireValue(repository === "ISSEI51/flow-design" && integer(Number(runId)) && integer(Number(attempt)) &&
-    /^[a-f0-9]{40}$/.test(sha ?? "") && token, "artifact request identity or token is missing")
+    /^[a-f0-9]{40}$/.test(sha ?? "") && /^[a-f0-9]{40}$/.test(metadataSha ?? "") && token,
+  "artifact request identity or token is missing")
   const name = `preview-full-${runId}-${attempt}-${suffix}`
-  const item = selectArtifact(await get(`/actions/runs/${runId}/artifacts?per_page=100`), { name, runId, sha })
+  const item = selectArtifact(await get(`/actions/runs/${runId}/artifacts?per_page=100`), { name, runId, sha, metadataSha })
   const response = await fetchImpl(`https://api.github.com/repos/${repository}/actions/artifacts/${item.id}/zip`, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
   })
@@ -53,6 +54,6 @@ export async function verifiedArtifact({ repository, token, get, fetchImpl = fet
       requireValue(names.includes(file), `GitHub artifact has no ${file}`)
       content = execFileSync("unzip", ["-p", archive, file], { encoding: "utf8", maxBuffer: 2_000_000 })
     }
-    return { id: item.id, name: item.name, digest: item.digest, zipSha256, runId: Number(runId), attempt: Number(attempt), sha, content }
+    return { id: item.id, name: item.name, digest: item.digest, zipSha256, runId: Number(runId), attempt: Number(attempt), sha, metadataSha, content }
   } finally { rmSync(temporary, { recursive: true, force: true }) }
 }

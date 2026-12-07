@@ -45,6 +45,7 @@ import { verifiedArtifact } from "./github-artifact.mjs"
 export const RUN_JOBS = { 1: "preview-full-run1" }
 export const NEEDED_JOBS = ["plan", "static", RUN_JOBS[1]]
 export const FIXED = { workers: 3, port: 5489 }
+const fullSha = /^[a-f0-9]{40}$/
 /** 記録の開始と終了、判定の job の checkout で同じでなければならないファイル */
 export const FINGERPRINT_FILES = [
   "package-lock.json",
@@ -440,11 +441,45 @@ export function judge({ dir, env, checkout }) {
   }
 }
 
+/** GitHub records a PR's head on runs, jobs and artifacts, while checkout uses the tested merge commit. */
+export async function artifactHeadForCheckout({ env, checkout, get }) {
+  const runId = Number(env.GITHUB_RUN_ID)
+  const attempt = Number(env.GITHUB_RUN_ATTEMPT)
+  if (env.GITHUB_REPOSITORY !== "ISSEI51/flow-design" || !Number.isSafeInteger(runId) || runId < 1 ||
+      !Number.isSafeInteger(attempt) || attempt < 1 || !fullSha.test(env.GITHUB_SHA ?? "") ||
+      checkout.head !== env.GITHUB_SHA || !fullSha.test(checkout.tree ?? "") || checkout.dirty !== 0) {
+    throw new Error("judge checkout identity is invalid")
+  }
+  const run = await get(`/actions/runs/${runId}/attempts/${attempt}`)
+  if (run?.id !== runId || run.run_attempt !== attempt || run.repository?.full_name !== env.GITHUB_REPOSITORY ||
+      run.event !== env.GITHUB_EVENT_NAME || !fullSha.test(run.head_sha ?? "")) {
+    throw new Error("GitHub run identity differs from this attempt")
+  }
+  if (env.GITHUB_EVENT_NAME === "push") {
+    if (env.GITHUB_REF !== "refs/heads/main" || run.head_sha !== env.GITHUB_SHA) throw new Error("main run HEAD differs from checkout")
+    return run.head_sha
+  }
+  const number = /^refs\/pull\/([1-9][0-9]*)\/merge$/.exec(env.GITHUB_REF ?? "")?.[1]
+  if (env.GITHUB_EVENT_NAME !== "pull_request" || !number) throw new Error("unsupported PR run ref")
+  const linked = run.pull_requests
+  if (!Array.isArray(linked) || linked.length !== 1 || linked[0]?.number !== Number(number) ||
+      linked[0]?.head?.sha !== run.head_sha || linked[0]?.head?.repo?.url !== `https://api.github.com/repos/${env.GITHUB_REPOSITORY}` ||
+      linked[0]?.base?.repo?.url !== `https://api.github.com/repos/${env.GITHUB_REPOSITORY}` ||
+      !fullSha.test(linked[0]?.base?.sha ?? "")) throw new Error("GitHub run does not identify this PR head and base")
+  const [pull, merge] = await Promise.all([get(`/pulls/${number}`), get(`/commits/${env.GITHUB_SHA}`)])
+  if (pull?.number !== Number(number) || pull?.state !== "open" || pull?.head?.sha !== run.head_sha || pull?.base?.sha !== linked[0].base.sha ||
+      pull.head.repo?.full_name !== env.GITHUB_REPOSITORY || pull.base.repo?.full_name !== env.GITHUB_REPOSITORY ||
+      pull.merge_commit_sha !== env.GITHUB_SHA || merge?.sha !== env.GITHUB_SHA || merge.tree?.sha !== checkout.tree ||
+      !Array.isArray(merge.parents) || merge.parents.length !== 2 || merge.parents[0]?.sha !== pull.base.sha ||
+      merge.parents[1]?.sha !== pull.head.sha) throw new Error("PR merge checkout differs from the GitHub head, base or tree")
+  return run.head_sha
+}
+
 /** Evaluate a complete raw failure only after GitHub's protected Environment review. */
 export async function judgeWithReview({ dir, env, checkout, get, artifact }) {
   const strict = judge({ dir, env, checkout })
   if (!artifact || artifact.runId !== Number(env.GITHUB_RUN_ID) || artifact.attempt !== Number(env.GITHUB_RUN_ATTEMPT) ||
-      artifact.sha !== env.GITHUB_SHA || !Number.isSafeInteger(artifact.id) || !/^sha256:[a-f0-9]{64}$/.test(artifact.digest ?? "") ||
+      artifact.sha !== env.GITHUB_SHA || !fullSha.test(artifact.metadataSha ?? "") || !Number.isSafeInteger(artifact.id) || !/^sha256:[a-f0-9]{64}$/.test(artifact.digest ?? "") ||
       artifact.digest !== `sha256:${artifact.zipSha256}`) return { ...strict, verdict: "fail", decision: "unverified-artifact", reasons: ["raw artifact identity or ZIP digest is unverified"] }
   const rawArtifact = { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }
   if (strict.verdict === "pass") return { ...strict, decision: "raw-pass", rawArtifact }
@@ -533,9 +568,12 @@ async function main(argv, env) {
         if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
         return response.json()
       }
+      const checkout = checkoutOf()
+      const metadataSha = await artifactHeadForCheckout({ env, checkout, get })
       const artifact = await verifiedArtifact({ repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN, get,
-        runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, suffix: "run1", extractTo: join(target, "run1") })
-      result = await judgeWithReview({ dir: target, env, checkout: checkoutOf(), get, artifact })
+        runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, metadataSha,
+        suffix: "run1", extractTo: join(target, "run1") })
+      result = await judgeWithReview({ dir: target, env, checkout, get, artifact })
     } catch (error) {
       result = { verdict: "fail", reasons: [`judge error: ${error?.message ?? error}`] }
     }

@@ -54,7 +54,7 @@ export function reviewProblems({ env, checkout, failures, environment, approvals
   if (environment?.name !== "linux-full-failure-review" || environment?.can_admins_bypass !== false || required.length !== 1 ||
       required[0].prevent_self_review !== true || !required[0].reviewers?.length) problems.push("protected review Environment is not configured")
   if (run?.id !== Number(env.GITHUB_RUN_ID) || run?.run_attempt !== Number(env.GITHUB_RUN_ATTEMPT) ||
-      run?.head_sha !== env.GITHUB_SHA || run?.repository?.full_name !== env.GITHUB_REPOSITORY ||
+      run?.head_sha !== artifact?.metadataSha || run?.repository?.full_name !== env.GITHUB_REPOSITORY ||
       run?.event !== env.GITHUB_EVENT_NAME || !["pull_request", "push"].includes(run?.event)) problems.push("GitHub run attempt differs from the raw run")
   if (reviewJob !== "success") problems.push("review job did not complete successfully")
   const jobRows = jobs?.jobs
@@ -65,10 +65,11 @@ export function reviewProblems({ env, checkout, failures, environment, approvals
       !Number.isSafeInteger(rawJobs[0]?.id) || rawJobs[0].id < 1 ||
       !Number.isSafeInteger(reviewJobs[0]?.id) || reviewJobs[0].id < 1 || rawJobs[0].id === reviewJobs[0].id ||
       ![[rawJobs[0], "failure"], [reviewJobs[0], "success"]].every(([job, conclusion]) =>
-        job?.run_id === Number(env.GITHUB_RUN_ID) && job?.head_sha === env.GITHUB_SHA &&
+        job?.run_id === Number(env.GITHUB_RUN_ID) && job?.head_sha === artifact?.metadataSha &&
         job?.status === "completed" && job?.conclusion === conclusion)) problems.push("current-attempt raw or review job identity is invalid")
   if (env.GITHUB_EVENT_NAME === "pull_request" && (pull?.state !== "open" || pull?.base?.repo?.full_name !== env.GITHUB_REPOSITORY ||
-      pull?.head?.repo?.full_name !== env.GITHUB_REPOSITORY || pull?.merge_commit_sha !== env.GITHUB_SHA ||
+      pull?.head?.repo?.full_name !== env.GITHUB_REPOSITORY || pull?.head?.sha !== artifact?.metadataSha ||
+      pull?.merge_commit_sha !== env.GITHUB_SHA ||
       !Number.isInteger(pull?.user?.id))) problems.push("pull request does not identify the judged merge commit")
   if (env.GITHUB_EVENT_NAME === "push" && env.GITHUB_REF !== "refs/heads/main") problems.push("evaluated push is not on main")
   if (!Array.isArray(approvals)) return [...problems, "approval history is missing"]
