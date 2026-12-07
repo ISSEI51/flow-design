@@ -7,13 +7,15 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { browserVersionsFromMetadata, checkoutOf, dirtyCount, FINGERPRINT_FILES, judge, readSteps, recordProblems } from "./preview-full-ci.mjs"
+import { browserVersionsFromMetadata, checkoutOf, dirtyCount, FINGERPRINT_FILES, judge, judgeWithReview, readSteps, recordProblems } from "./preview-full-ci.mjs"
+import { failureInventory } from "./preview-failure-review.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const STEPS = ["typecheck", "preview:build", "test:tokens", "test:ssr", "test:patterns", "test:pages", "test:components"]
 const SHA = "a".repeat(40)
 const FILES = Object.fromEntries(FINGERPRINT_FILES.map((file, k) => [file, String(k % 10).repeat(64)]))
 const CHECKOUT = { head: SHA, dirty: 0, files: FILES, nodeVersion: "26.14.0", packages: { vite: "8.3.8", "@playwright/test": "1.65.1" }, browserVersions: { chromium: "159.0.8154.6", webkit: "27.2" }, steps: STEPS }
+CHECKOUT.tree = "b".repeat(40)
 const NEEDS = { plan: { result: "success", outputs: { full: "true" } }, static: { result: "success", outputs: {} }, "preview-full-run1": { result: "success", outputs: {} } }
 const ENV = { GITHUB_RUN_ID: "4747", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: SHA, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/quality.yml@refs/pull/37/merge", GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/37/merge", GITHUB_REPOSITORY: "o/r", NEEDS_JSON: JSON.stringify(NEEDS) }
 
@@ -132,6 +134,92 @@ test("a complete main push from the same workflow also passes", () => {
     }
   })
   assert.equal(result.verdict, "pass", result.reasons.join("\n"))
+})
+
+async function reviewedScenario(change = () => {}) {
+  const dir = mkdtempSync(join(tmpdir(), "preview-full-reviewed-"))
+  const state = { run1: runData(1), env: { ...ENV } }
+  state.run1["out/summary.jsonl"][4].exit = 1
+  state.run1["out/summary.jsonl"][4].detail.counts.failed = 1
+  state.run1["ci-end.json"].runExit = 1
+  state.run1["ci-end.json"].runOutcome = "failure"
+  state.run1["out/verdict.json"] = { verdict: "fail", reasons: ["run 1 test:patterns: exit 1", "run 1 test:patterns: failed 1"] }
+  state.run1["out/run1-test_patterns.log"] = "  1) [desktop] › preview/tests/example.spec.ts:4:3 › example failure\n\n  1 failed\n  99 passed\n"
+  state.env.NEEDS_JSON = JSON.stringify({ ...NEEDS, "preview-full-run1": { result: "failure" }, "preview-full-review": { result: "success" } })
+  const environment = { id: 5, name: "linux-full-failure-review", can_admins_bypass: false, protection_rules: [{ type: "required_reviewers", prevent_self_review: true, reviewers: [{ type: "User", reviewer: { id: 2 } }] }] }
+  const run = { id: 4747, run_attempt: 1, head_sha: SHA, repository: { full_name: "ISSEI51/flow-design" }, event: "pull_request", actor: { id: 1 }, triggering_actor: { id: 1 } }
+  const pull = { state: "open", base: { repo: { full_name: "ISSEI51/flow-design" } }, head: { repo: { full_name: "ISSEI51/flow-design" } }, merge_commit_sha: SHA, user: { id: 1 } }
+  state.env.GITHUB_REPOSITORY = "ISSEI51/flow-design"
+  for (const phase of ["ci-start.json", "ci-end.json"]) state.run1[phase].github.repository = state.env.GITHUB_REPOSITORY
+  writeData(join(dir, "run1"), state.run1)
+  const failures = failureInventory(state.run1["out/summary.jsonl"], join(dir, "run1"))
+  const evidence = { schema: 1, repository: state.env.GITHUB_REPOSITORY, workflow: state.env.GITHUB_WORKFLOW_REF,
+    runId: 4747, attempt: 1, sha: SHA, tree: CHECKOUT.tree,
+    failures: [{ id: failures[0].id, classification: "ci-environment", cause: "Measured runner process failure with an independent trace", impact: "The product behaved correctly in a focused rerun on the same commit", evidence: "https://github.com/ISSEI51/flow-design/actions/runs/4747", productProof: null, knownIssue: null }] }
+  const approvals = [{ state: "approved", environments: [{ id: 5, name: environment.name }], user: { id: 2, login: "reviewer" }, comment: JSON.stringify(evidence) }]
+  change({ state, environment, run, pull, evidence, approvals, failures, dir })
+  // Rewrite the fixture after mutations, including changes to raw records.
+  rmSync(join(dir, "run1"), { recursive: true, force: true })
+  writeData(join(dir, "run1"), state.run1)
+  const get = async (path) => {
+    if (path === "/environments/linux-full-failure-review") return environment
+    if (path === "/actions/runs/4747/approvals") return approvals
+    if (path === "/actions/runs/4747/attempts/1") return run
+    if (path === "/pulls/37") return pull
+    if (path === "/collaborators/reviewer/permission") return { permission: "write" }
+    throw new Error(`unexpected API path ${path}`)
+  }
+  try { return await judgeWithReview({ dir, env: state.env, checkout: CHECKOUT, get }) }
+  finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+test("a complete raw failure requires a protected GitHub review of its exact test ID", async () => {
+  const result = await reviewedScenario()
+  assert.equal(result.verdict, "pass", result.reasons.join("\n"))
+  assert.equal(result.decision, "evaluated-failures")
+  assert.equal(result.rawVerdict, "fail")
+  assert.equal(result.failedTests.length, 1)
+})
+
+test("test-specific proof and a tracked minor product issue are separate supported classifications", async () => {
+  for (const classification of ["test-definition", "minor-product"]) {
+    const result = await reviewedScenario((s) => {
+      const item = s.evidence.failures[0]
+      item.classification = classification
+      if (classification === "test-definition") item.productProof = "https://github.com/ISSEI51/flow-design/pull/39"
+      else item.knownIssue = "https://github.com/ISSEI51/flow-design/issues/12"
+      s.approvals[0].comment = JSON.stringify(s.evidence)
+    })
+    assert.equal(result.verdict, "pass", `${classification}: ${result.reasons.join("; ")}`)
+  }
+})
+
+test("reviewed failures reject wrong attempt, checkout, missing or duplicate IDs, and unknown causes", async () => {
+  const cases = [
+    [(s) => { s.evidence.attempt = 2 }, "different checkout or attempt"],
+    [(s) => { s.evidence.tree = "c".repeat(40) }, "different checkout or attempt"],
+    [(s) => { s.evidence.failures = [] }, "failure count differs"],
+    [(s) => { s.evidence.failures.push({ ...s.evidence.failures[0] }) }, "failure count differs"],
+    [(s) => { s.evidence.failures[0].classification = "unknown" }, "unreviewable classification"],
+    [(s) => { s.evidence.failures[0].classification = "test-definition" }, "independent product proof is missing"],
+    [(s) => { s.evidence.failures[0].id = "f".repeat(64) }, "unknown or repeated failure ID"],
+    [(s) => { s.approvals.push({ ...s.approvals[0] }) }, "exactly one approved review"],
+    [(s) => { s.approvals.length = 0 }, "exactly one approved review"],
+    [(s) => { s.run.run_attempt = 2 }, "run attempt differs"],
+    [(s) => { s.pull.merge_commit_sha = "c".repeat(40) }, "pull request does not identify"],
+    [(s) => { s.pull.user.id = 2 }, "reviewer identity"],
+    [(s) => { s.environment.protection_rules = [] }, "not configured"],
+    [(s) => { s.environment.can_admins_bypass = true }, "not configured"],
+    [(s) => { s.run.triggering_actor.id = 2 }, "reviewer identity"],
+    [(s) => { s.state.env.NEEDS_JSON = JSON.stringify({ ...NEEDS, "preview-full-run1": { result: "failure" }, "preview-full-review": { result: "skipped" } }) }, "review job did not complete"],
+    [(s) => { s.state.run1["out/summary.jsonl"][4].detail.counts.flaky = 1 }, "does not match the raw failed run"],
+    [(s) => { s.state.run1["out/summary.jsonl"].pop() }, "summary.jsonl has 6 rows"],
+  ]
+  for (const [mutate, expected] of cases) {
+    const result = await reviewedScenario((s) => { mutate(s); if (s.approvals[0]) s.approvals[0].comment = JSON.stringify(s.evidence) })
+    assert.equal(result.verdict, "fail", expected)
+    assert.ok(result.reasons.some((reason) => reason.includes(expected)), `${expected}: ${result.reasons.join("; ")}`)
+  }
 })
 
 test("installed Playwright metadata yields the locked headless Chromium and Ubuntu WebKit versions", () => {

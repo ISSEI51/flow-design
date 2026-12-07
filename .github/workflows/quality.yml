@@ -190,13 +190,27 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # 生の失敗がある場合だけ、保護された Environment の担当者による評価を待つ。
+  # Environment に required reviewers と prevent self-review がなければ最終判定は失敗する。
+  preview-full-review:
+    needs: [plan, static, preview-full-run1]
+    if: ${{ always() && needs.plan.result == 'success' && needs.static.result == 'success' && needs.preview-full-run1.result == 'failure' }}
+    runs-on: ubuntu-24.04
+    environment: linux-full-failure-review
+    steps:
+      - run: echo 'The protected Environment review is recorded by GitHub.'
+
   # 正式な check の名前は preview-full（公開の gate が job の名前で確かめる）。この名前は、この job だけに付ける。
   # 対象の範囲では、前の job が失敗、取消、skipped でも実行して判定する（成功にしない）。範囲の外の PR では skipped のまま。
   # plan が成功しなかった場合は範囲が分からないため、実行して不合格にする（skipped を成功の代わりにしない）
   preview-full:
-    needs: [plan, static, preview-full-run1]
+    needs: [plan, static, preview-full-run1, preview-full-review]
     if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true' || github.event_name == 'push') }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -218,6 +232,7 @@ jobs:
         shell: bash
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/quality/preview-full-ci.mjs judge "$RUNNER_TEMP/preview-full-judge"
       - name: Preserve the verdict
         if: always()
