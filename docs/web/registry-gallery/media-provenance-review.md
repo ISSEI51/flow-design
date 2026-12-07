@@ -10,7 +10,9 @@
 | `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。現行は固定 `5bd955f` の全件再撮影から表示名が写る15 JPEGだけを採用。残り26件は同固定 HEAD とバイト一致（Record Detail 2件は固定 `039f34e` に由来し、ほか24件は固定 `71dee1f` に由来）。新旧の取得範囲と SHA は後節。 | 15件の名称表示を更新し、26件の既存画素を保持。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
 | `site/public/images/reference-application-dashboard{,-mobile}.png` 日本語2件 | 固定 `232ed2f` の standalone Preview から4件を撮影。デスクトップ 1440×900 は新バイト、モバイル 390×1200 は固定親の旧画素とバイト一致。 | デスクトップの表示名を更新。モバイルはパスのみ更新。 |
 | `site/public/images/reference-application-dashboard-en{,-mobile}.png` 英語2件 | 同じ固定 `232ed2f` の撮影。デスクトップ 1440×901 は新バイト、モバイル 390×1201 は固定親の旧画素とバイト一致。旧英語2件は `8c5833d` で初収録され、当時の制作記録は [Website 制作記録](website-verification.md#source-images-and-visual-review)にあるが、初回の通信ログと manifest はない。 | デスクトップの表示名を更新し、英語 Home / Gallery の参照パスも更新。旧版の取得・権利の未確認を維持。 |
-| `preview/public/avatars/{landscape,portrait}.png` | 現行2件は、外部画像・フォントを読まない `preview/scripts/generate-demo-avatars.mjs` で作った幾何学的 fixture。詳細は `preview/AVATAR_ASSETS.md`。旧 `c58b4af` の2件は背景色と楕円2個の描画でバイト単位まで再現した。 | 再現は旧 PNG の画素構成を説明するが、当時の実際の制作・取得操作や権利者の許諾を証明しない。旧素材は候補から置換済みで、公開 Git 祖先の旧バイトは残る。Home と Gallery の再撮影では旧 Avatar を要求していない。 |
+| `preview/public/avatars/{landscape,portrait}.png` | 現行2件は、外部画像・フォントを読まない `preview/scripts/generate-demo-avatars.mjs` で作った幾何学的 fixture。詳細は `preview/AVATAR_ASSETS.md`。旧 `c58b4af` の2件は背景色と楕円2個の描画でバイト単位まで再現した。 | 再現は旧 PNG の画素構成を説明するが、当時の実際の制作・取得操作や権利者の許諾を証明しない。公開 `main` と現行候補は独自生成の2 PNGを保持し、公開 Git 祖先の旧バイトは残る。Home と Gallery の再撮影では旧 Avatar を要求していない。確認済み資料には第三者著作物の無断転載または具体的な権利者申立てを示す証拠はない。 |
+
+旧2 PNGの当時の制作・取得操作と公開許諾は未確認。制作記録の欠落だけを理由に v0.1.0 の公開を保留しないというオーナー判断の下で、正式 GitHub Release の自動生成 source zip/tar と添付ファイル（存在する場合）、Pages 配布物から旧2 PNG の内容指紋を除外する。現行ファイルの置換は過去のコミット・PR参照からの取得や clone/cache に残るバイトを消さない。具体的な侵害の懸念が判明した場合に公開履歴の扱いを再評価し、履歴書換えは別承認とする。隔離予行では公開688コミット中677件と103参照のSHAが変わり、34コミットの署名が除去された。これは予行の影響であり、公開履歴には適用していない。
 
 ## 再撮影の原証拠と現行ファイル
 
