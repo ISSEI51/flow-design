@@ -1,5 +1,5 @@
 // 全件の検品の判定。full-pair.sh（ローカル）と full-run-ci.sh（CI の 1 回分）が full-common.sh の finish_verdict から呼び、
-// CI の最後の job（scripts/quality/preview-full-ci.mjs）も同じ条件（verdictReasons）で 2 回分の記録を判定する。
+// CI の最後の job（scripts/quality/preview-full-ci.mjs）も同じ条件（verdictReasons）で 1 回分の記録を判定する。
 //
 // 使い方: node scripts/verify/verdict.mjs <出力先> <期待する行数>
 //   <出力先>/summary.jsonl と <出力先>/runs.jsonl を読み、<出力先>/verdict.json を書いて、標準出力にも同じ 1 行を出す。

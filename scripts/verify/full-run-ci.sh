@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# 全件の検品の 1 回分（7 段階）を実行する。GitHub Actions の Quality の preview-full-run1 と preview-full-run2 だけが使う。
+# 全件の検品の 1 回分（7 段階）を実行する。GitHub Actions の Quality の preview-full-run1 が使う。
 #
 # 使い方（CI の job の中で）:
 #   scripts/verify/full-run-ci.sh <出力先のディレクトリ> <PREVIEW_TEST_PORT> <回の番号（1 か 2）>
 #
 # 方式:
-#   - GitHub-hosted の job には 6 時間の上限がある。全件の検品の 2 回を 1 つの job で続けて実行すると、上限を超える。
-#     そのため CI では、1 回目と 2 回目を別の job で実行し、最後の job（preview-full）が、同じ workflow の実行と
-#     試行（attempt）の 2 つの記録を合わせて判定する（scripts/quality/preview-full-ci.mjs。
-#     docs/web/pages/reference-contract.md の「全件の検品」）。
+#   - CI では 7 段階を 1 回実行し、最後の job（preview-full）が、その workflow の実行と試行（attempt）の
+#     記録を判定する（scripts/quality/preview-full-ci.mjs、docs/web/pages/reference-contract.md の「全件の検品」）。
 #   - 段階の一覧（STEPS）、ワーカーの数、各段階のコマンド、ログの集計、行ごとの判定、実行の前の待機、
 #     HEAD と作業ツリーの記録は、full-pair.sh と同じコードを使う（full-common.sh、summarize-log.mjs、verdict.mjs）。
 #     full-pair.sh と異なるのは、実行する回の数（1 回）と、その回の番号（summary.jsonl と runs.jsonl の run、

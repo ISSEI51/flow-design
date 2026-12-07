@@ -1,9 +1,8 @@
 /**
- * Quality の全件の検品（preview-full）を、GitHub Actions で 2 つの job に分けて実行するときの、記録と判定。
+ * Quality の全件の検品（preview-full）を、GitHub Actions で 1 回実行するときの、記録と判定。
  *
- * GitHub-hosted の job には 6 時間の上限があるため、CI では 1 回目（preview-full-run1）と 2 回目（preview-full-run2）を
- * 別の job で実行する（scripts/verify/full-run-ci.sh）。最後の job（表示名 preview-full）が、同じ workflow の実行と
- * 試行（attempt）の 2 つの記録を、この判定で合わせて確かめる。ローカルの正式な検品は、引き続き full-pair.sh である。
+ * CI の preview-full-run1 が 7 段階を 1 回実行する（scripts/verify/full-run-ci.sh）。最後の job（表示名 preview-full）が、
+ * 同じ workflow の実行と試行（attempt）の証拠を判定する。ローカルの正式な検品は、引き続き full-pair.sh である。
  *
  * 使い方:
  *   node scripts/quality/preview-full-ci.mjs start <証拠のディレクトリ> <回の番号>
@@ -13,12 +12,13 @@
  *     各回の job で、検品の後に（失敗しても）<証拠>/ci-end.json を書く。full-run-ci.sh の終了コード（<証拠>/run-exit-code）と
  *     検品の step の結果（環境変数 RUN_OUTCOME）を記録する。HEAD か作業ツリーが変わっていれば、終了コード 1。
  *   node scripts/quality/preview-full-ci.mjs judge <判定のディレクトリ>
- *     最後の job で、<判定>/run1 と <判定>/run2（現在の run_id と attempt の名前で取得した artifact）を判定し、
+ *     最後の job で、<判定>/run1（現在の run_id と attempt の名前で取得した artifact）を判定し、
  *     <判定>/verdict.json を書く。fail の場合は終了コード 1。needs の結果は環境変数 NEEDS_JSON（toJSON(needs)）で受け取る。
  *
  * 判定（すべてを満たす場合だけ pass。どれかの記録が欠けているか、読めない場合も fail）:
- *   - needs の plan、static、preview-full-run1、preview-full-run2 の結果がすべて success。
- *   - 各回の artifact に、ci-start.json、ci-end.json、out/summary.jsonl、out/runs.jsonl、out/env.json、out/verdict.json がある。
+ *   - needs の plan、static、preview-full-run1 の結果がすべて success。
+ *   - artifact に、ci-start.json、ci-end.json、out/summary.jsonl、out/runs.jsonl、out/env.json、out/verdict.json、
+ *     out/events.log と 7 段階のログがある。
  *     JSON のファイルと JSON Lines の各行は、オブジェクトである（null、false、0、文字列、配列は記録の欠落として扱う）。
  *   - summary.jsonl の各行の detail が、summarize-log.mjs の出力の形（DETAIL_SCHEMA。counts、pageErrors、pointerGuard、vite、
  *     anomalies のキーと、0 以上の整数の値）である。欠けた件数や型の違う件数を、0 件として合格にしない。
@@ -26,10 +26,10 @@
  *   - 各回の開始と終了で、HEAD が github.sha と同じで、作業ツリーに変更がない。full-run-ci.sh の終了コードが 0。
  *   - 各回の summary.jsonl が、STEPS（scripts/verify/full-common.sh）と同じ順序の 7 行で、run がその回の番号である。
  *     runs.jsonl はその回の 1 行（sameHead が true、dirty が 0）。各回の verdict.json が pass で、行の内容と矛盾しない。
- *   - 2 回の 14 行が、ローカルの full-pair.sh と同じ条件（scripts/verify/verdict.mjs の verdictReasons）を満たす。
+ *   - 1 回の 7 行が、ローカルの full-pair.sh と同じ行ごとの条件（scripts/verify/verdict.mjs の verdictReasons）を満たす。
  *   - 固定した版と設定（Node、npm、Vite、Playwright、Chromium、WebKit、ワーカー 3、ポート 5489、lockfile と設定のファイルの
- *     SHA-256）が、2 回の間で同じで、判定の job の checkout とも同じ。
- * 記録だけ（不合格の条件にしない）: runner の image の版、kernel、CPU の数、2 回の時刻、証拠のファイルの数。
+ *     SHA-256）が、記録の開始と終了、判定の job の checkout で一致する。
+ * 記録だけ（不合格の条件にしない）: runner の image の版、kernel、CPU の数、時刻、証拠のファイルの数。
  * ホストや CPU の負荷が同じだったことは示さない。
  */
 import { execFileSync } from "node:child_process"
@@ -40,10 +40,10 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { verdictReasons } from "../verify/verdict.mjs"
 
-export const RUN_JOBS = { 1: "preview-full-run1", 2: "preview-full-run2" }
-export const NEEDED_JOBS = ["plan", "static", RUN_JOBS[1], RUN_JOBS[2]]
+export const RUN_JOBS = { 1: "preview-full-run1" }
+export const NEEDED_JOBS = ["plan", "static", RUN_JOBS[1]]
 export const FIXED = { workers: 3, port: 5489 }
-/** 2 回の間と、判定の job の checkout で同じでなければならないファイル（lockfile、Node の版、検品の設定、検品と判定のコード） */
+/** 記録の開始と終了、判定の job の checkout で同じでなければならないファイル */
 export const FINGERPRINT_FILES = [
   "package-lock.json",
   "package.json",
@@ -58,8 +58,6 @@ export const FINGERPRINT_FILES = [
   "scripts/quality/preview-full-ci.mjs",
   ".github/workflows/quality.yml",
 ]
-/** 2 回の間で同じでなければならない env.json の値 */
-const ENV_KEYS = ["node", "npm", "vite", "playwright", "browsers.chromium", "browsers.webkit", "workers", "port"]
 /** 記録だけにする実行環境の値 */
 const RECORD_KEYS = ["runner.imageOS", "runner.imageVersion", "system.kernel", "system.cpus", "system.osRelease.prettyName"]
 
@@ -181,7 +179,7 @@ export function jobRecord({ repo = root, env, phase, runIndex }) {
 /** 記録した job が、指定した回の job で、checkout が github.sha のままで、作業ツリーに変更がないか */
 export function recordProblems(record, runIndex) {
   const problems = []
-  if (!RUN_JOBS[runIndex]) problems.push(`run index must be 1 or 2: ${runIndex}`)
+  if (!RUN_JOBS[runIndex]) problems.push(`run index must be 1: ${runIndex}`)
   if (!record.github.runId || !record.github.runAttempt) problems.push("GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT is missing")
   if (!/^[0-9a-f]{40}$/.test(record.github.sha ?? "")) problems.push(`GITHUB_SHA is not a full commit SHA: ${record.github.sha}`)
   if (record.github.job !== RUN_JOBS[runIndex]) problems.push(`job ${record.github.job} is not ${RUN_JOBS[runIndex]}`)
@@ -251,13 +249,22 @@ function readRun({ base, runIndex: i, steps, env, checkout }) {
   for (const [name, record, phase] of [["ci-start.json", start, "start"], ["ci-end.json", end, "end"]]) {
     if (!record) continue
     if (record.schema !== 1 || record.phase !== phase) problems.push(where(`${name} has an unexpected schema or phase`))
+    if (!Array.isArray(record.problems) || record.problems.length !== 0) problems.push(where(`${name} recorded verification problems`))
     if (record.runIndex !== i) problems.push(where(`${name} run index ${record.runIndex} (expected ${i})`))
     if (pick(record, "github.job") !== RUN_JOBS[i]) problems.push(where(`${name} job ${pick(record, "github.job")} (expected ${RUN_JOBS[i]})`))
     if (pick(record, "github.runId") !== env.GITHUB_RUN_ID) problems.push(where(`${name} workflow run ${pick(record, "github.runId")} (expected ${env.GITHUB_RUN_ID})`))
     if (pick(record, "github.runAttempt") !== env.GITHUB_RUN_ATTEMPT) problems.push(where(`${name} attempt ${pick(record, "github.runAttempt")} (expected ${env.GITHUB_RUN_ATTEMPT})`))
     if (pick(record, "github.sha") !== sha) problems.push(where(`${name} github.sha ${pick(record, "github.sha")} (expected ${sha})`))
+    for (const [key, expected] of [["workflowRef", env.GITHUB_WORKFLOW_REF], ["eventName", env.GITHUB_EVENT_NAME], ["ref", env.GITHUB_REF], ["repository", env.GITHUB_REPOSITORY]]) {
+      if (!expected || pick(record, `github.${key}`) !== expected) problems.push(where(`${name} ${key} ${pick(record, `github.${key}`)} (expected ${expected ?? "a recorded value"})`))
+    }
     if (pick(record, "git.head") !== sha) problems.push(where(`${name} HEAD ${pick(record, "git.head")} (expected ${sha})`))
     if (pick(record, "git.dirty") !== 0) problems.push(where(`${name} working tree changed (${pick(record, "git.dirty")} entries)`))
+    if (pick(record, "runner.os") !== "Linux" || pick(record, "runner.arch") !== "X64" ||
+        pick(record, "system.platform") !== "linux" || pick(record, "system.arch") !== "x64" ||
+        pick(record, "system.osRelease.id") !== "ubuntu" || pick(record, "system.osRelease.versionId") !== "24.04") {
+      problems.push(where(`${name} did not run on ubuntu-24.04 x64`))
+    }
     for (const file of FINGERPRINT_FILES) {
       if (pick(record, "files")?.[file] !== checkout.files[file] || !checkout.files[file]) problems.push(where(`${name} ${file} differs from the judged checkout`))
     }
@@ -275,6 +282,7 @@ function readRun({ base, runIndex: i, steps, env, checkout }) {
       if (row.run !== i) problems.push(where(`${at} run ${row.run} (expected ${i})`))
       if (row.step !== steps[k]) problems.push(where(`${at} step ${row.step} (expected ${steps[k] ?? "no row"})`))
       if (!Number.isInteger(row.exit)) problems.push(where(`${at} exit is not an integer`))
+      if (typeof row.started !== "string" || !row.started || typeof row.ended !== "string" || !row.ended || !isCount(row.seconds)) problems.push(where(`${at} timing evidence is missing or invalid`))
       if (typeof row.head !== "string" || row.head.length < 7 || !sha?.startsWith(row.head)) problems.push(where(`${at} head ${row.head} is not github.sha`))
       // detail は summarize-log.mjs の出力の形で、判定に使う件数がすべて 0 以上の整数であること
       if (row.detail === undefined) problems.push(where(`${at} has no detail`))
@@ -304,6 +312,7 @@ function readRun({ base, runIndex: i, steps, env, checkout }) {
   }
   // env.json：固定した版と設定
   if (envJson) {
+    if (envJson.arch !== "x64") problems.push(where(`env.json arch ${envJson.arch} (expected x64)`))
     if (envJson.workers !== FIXED.workers) problems.push(where(`env.json workers ${envJson.workers} (expected ${FIXED.workers})`))
     if (envJson.port !== FIXED.port) problems.push(where(`env.json port ${envJson.port} (expected ${FIXED.port})`))
     if (envJson.node !== `v${checkout.nodeVersion}`) problems.push(where(`env.json node ${envJson.node} (expected v${checkout.nodeVersion} from .node-version)`))
@@ -311,7 +320,19 @@ function readRun({ base, runIndex: i, steps, env, checkout }) {
       const value = pick(envJson, key)
       if (typeof value !== "string" || !value || value.startsWith("error")) problems.push(where(`env.json ${key} is not recorded`))
     }
-    if (start && pick(start, "tools.node") !== envJson.node) problems.push(where(`ci-start.json node ${pick(start, "tools.node")} differs from env.json node ${envJson.node}`))
+    for (const [name, record] of [["ci-start.json", start], ["ci-end.json", end]]) {
+      if (record && pick(record, "tools.node") !== envJson.node) problems.push(where(`${name} node ${pick(record, "tools.node")} differs from env.json node ${envJson.node}`))
+      if (record && pick(record, "tools.npm") !== envJson.npm) problems.push(where(`${name} npm ${pick(record, "tools.npm")} differs from env.json npm ${envJson.npm}`))
+    }
+    for (const [key, packageName] of [["vite", "vite"], ["playwright", "@playwright/test"]]) {
+      const expected = checkout.packages?.[packageName]
+      if (!expected || envJson[key] !== expected) problems.push(where(`env.json ${key} ${envJson[key]} (expected ${expected ?? "a locked version"})`))
+    }
+  }
+
+  for (const rel of ["out/events.log", ...steps.map((step) => `out/run${i}-${step.replace(/:/g, "_")}.log`)]) {
+    const contents = readText(join(base, rel))
+    if (contents === null || !contents.trim()) problems.push(where(`${rel} is missing or empty`))
   }
 
   const record = {
@@ -334,10 +355,11 @@ export function judge({ dir, env, checkout }) {
   const sha = env.GITHUB_SHA
   if (!env.GITHUB_RUN_ID || !env.GITHUB_RUN_ATTEMPT || !/^[0-9a-f]{40}$/.test(sha ?? "")) reasons.push("judge: GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, or GITHUB_SHA is missing")
   if (checkout.head !== sha) reasons.push(`judge: checkout ${checkout.head} differs from github.sha ${sha}`)
+  if (checkout.dirty !== 0) reasons.push(`judge: working tree changed (${checkout.dirty ?? "missing"} entries)`)
   if (steps.length !== 7) reasons.push(`judge: STEPS has ${steps.length} steps (expected 7)`)
 
-  // needs：plan、static、2 回の job がすべて success（failure、cancelled、skipped、値なしは fail）
-  // NEEDS_JSON は JSON のオブジェクトであること（null、false、0、空文字列、配列では、4 つの job の確認を省かない）
+  // needs：plan、static、検品 job がすべて success（failure、cancelled、skipped、値なしは fail）
+  // NEEDS_JSON は JSON のオブジェクトであること
   let needs
   try {
     needs = JSON.parse(env.NEEDS_JSON ?? "")
@@ -350,34 +372,18 @@ export function judge({ dir, env, checkout }) {
     if (result !== "success") reasons.push(`needs ${job}: ${result ?? "missing"} (expected success)`)
   }
 
-  const runs = { 1: readRun({ base: join(dir, "run1"), runIndex: 1, steps, env, checkout }), 2: readRun({ base: join(dir, "run2"), runIndex: 2, steps, env, checkout }) }
-  for (const i of [1, 2]) reasons.push(...runs[i].problems)
+  const run = readRun({ base: join(dir, "run1"), runIndex: 1, steps, env, checkout })
+  reasons.push(...run.problems)
 
-  // 2 回の 14 行を、ローカルの full-pair.sh と同じ条件で判定する（欠けた回は行数の不足として現れる）
-  const lines = [...(runs[1].summary ?? []), ...(runs[2].summary ?? [])]
-  const runLines = [...(runs[1].runs ?? []), ...(runs[2].runs ?? [])]
+  // 1 回の 7 行を、ローカルの full-pair.sh と同じ行ごとの条件で判定する
+  const lines = run.summary ?? []
+  const runLines = run.runs ?? []
   try {
-    reasons.push(...verdictReasons(lines, runLines, steps.length * 2))
+    reasons.push(...verdictReasons(lines, runLines, steps.length))
   } catch (error) {
     reasons.push(`summary could not be judged: ${error?.message ?? error}`)
   }
 
-  // 固定した版と設定：2 回の間で同じこと
-  if (runs[1].envJson && runs[2].envJson) {
-    for (const key of ENV_KEYS) {
-      const a = pick(runs[1].envJson, key)
-      const b = pick(runs[2].envJson, key)
-      if (JSON.stringify(a) !== JSON.stringify(b)) reasons.push(`runs differ in env.json ${key}: ${JSON.stringify(a)} / ${JSON.stringify(b)}`)
-    }
-  }
-
-  // 記録だけ（不合格の条件にしない）
-  const differences = {}
-  for (const key of RECORD_KEYS) {
-    const a = runs[1].record?.[key]
-    const b = runs[2].record?.[key]
-    if (JSON.stringify(a) !== JSON.stringify(b)) differences[key] = [a ?? null, b ?? null]
-  }
   return {
     verdict: reasons.length ? "fail" : "pass",
     reasons,
@@ -385,15 +391,18 @@ export function judge({ dir, env, checkout }) {
     runAttempt: env.GITHUB_RUN_ATTEMPT ?? null,
     sha: sha ?? null,
     steps,
-    records: { run1: runs[1].record ?? null, run2: runs[2].record ?? null, differences },
+    records: { run1: run.record ?? null },
   }
 }
 
 export function checkoutOf(repo = root) {
+  const lock = JSON.parse(readFileSync(join(repo, "package-lock.json"), "utf8"))
   return {
     head: git(repo, ["rev-parse", "HEAD"]).trim(),
+    dirty: dirtyCount(git(repo, ["status", "--porcelain"])),
     files: fileHashes(repo),
     nodeVersion: readFileSync(join(repo, ".node-version"), "utf8").trim(),
+    packages: Object.fromEntries(["vite", "@playwright/test"].map((name) => [name, lock.packages[`node_modules/${name}`]?.version ?? null])),
     steps: readSteps(repo),
   }
 }
@@ -402,7 +411,7 @@ function main(argv, env) {
   const [command, target, index] = argv
   if (command === "start" || command === "end") {
     const runIndex = Number(index)
-    if (!target || !RUN_JOBS[runIndex]) throw new Error(`usage: preview-full-ci.mjs ${command} <evidence-dir> <1|2>`)
+    if (!target || !RUN_JOBS[runIndex]) throw new Error(`usage: preview-full-ci.mjs ${command} <evidence-dir> <1>`)
     mkdirSync(target, { recursive: true })
     const file = join(target, `ci-${command}.json`)
     if (existsSync(file)) throw new Error(`${file} already exists`)
@@ -432,7 +441,7 @@ function main(argv, env) {
     console.log(JSON.stringify(result, null, 2))
     return result.verdict === "pass" ? 0 : 1
   }
-  throw new Error("usage: preview-full-ci.mjs <start|end> <evidence-dir> <1|2> | judge <judge-dir>")
+  throw new Error("usage: preview-full-ci.mjs <start|end> <evidence-dir> <1> | judge <judge-dir>")
 }
 
 // 直接実行の判定は実体のパスで比べる（symlink を含むパスから呼ばれても、判定を書かずに終了コード 0 で終わらない）

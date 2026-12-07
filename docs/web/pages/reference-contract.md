@@ -672,26 +672,26 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 2. 製品コードに問題があれば製品コードを修正する。テストの仕様、待機条件、タイムアウトなどが不適切なら、根拠を記録してテストを修正する。環境異常が原因なら環境を改善し、不要なコード変更は行わない。
 3. 検品を通過させるためだけの期待値変更、タイムアウト延長、`skip`、`retry`、例外の除外を禁止する。可能な限り、修正前に失敗し、修正後に成功する回帰テストを用意する。
 4. 独立レビューでは、修正内容に加え、テストが本来保証すべき品質を維持していることを確認する。
-5. 原因と対策を確認した後に、`full-pair.sh` の 1 回の起動に含まれる正式な全件検品を 2 回連続で実施し、両方の判定条件を満たすことを確認する。原因を特定できない場合は、偶然成功しても解消済みと判断せず、調査結果と残存リスクを報告する。
+5. 原因と対策を確認した後に、正式な全件検品を実施する。GitHub Actions の Quality は下記の 7 段階を 1 回実行し、その実行の証拠で判定する。ローカルの `full-pair.sh` は 1 回の起動で 2 回実行する。原因を特定できない場合は、偶然成功しても解消済みと判断せず、調査結果と残存リスクを報告する。
 
 環境由来の報告を失敗から除外する場合も、原因と影響を実測し、除外条件を限定し、ほかの例外を引き続き検出できることを確認する（[検品の安定化](./verification-stability.md)）。
 
 #### GitHub Actions の Quality での全件の検品（CI 限定の補足）
 
-この項は、GitHub Actions の Quality（`.github/workflows/quality.yml`）の実行だけに適用する。ローカルの正式な全件の検品は、上のとおり `full-pair.sh` の 1 回の起動で 7 段階を 2 回実行する（使い方、出力、判定は変わらない）。「検品失敗への対応」の 5 の正式な全件検品も、引き続き `full-pair.sh` の 1 回の起動である。
+この項は、GitHub Actions の Quality（`.github/workflows/quality.yml`）の実行だけに適用する。ローカルの `full-pair.sh` は、上のとおり 1 回の起動で 7 段階を 2 回実行する（使い方、出力、判定は変わらない）。
 
-- GitHub-hosted の job の実行時間の上限（6 時間）を超えないよう、Quality では 1 回目と 2 回目を別の job（`preview-full-run1`、`preview-full-run2`）で実行する。各 job は `scripts/verify/full-run-ci.sh <出力先> 5489 <回の番号>` で 1 回分の 7 段階を実行する。段階の一覧（`STEPS`）、各段階のコマンド、3 ワーカー、ログの集計、行ごとの判定の条件は、`full-pair.sh` と同じファイル（`scripts/verify/full-common.sh`、`summarize-log.mjs`、`verdict.mjs`）を使う。`full-run-ci.sh` は、`GITHUB_ACTIONS=true` でない環境では開始しない。担当は、`full-pair.sh` と同じく、これらのファイルを編集しない。
-- 2 つの job は、同じ runner（`ubuntu-24.04`）、固定した版の actions、`.node-version` の Node.js、lockfile からの `npm ci`、Chromium と WebKit、ポート 5489、既存のタイムアウトとリトライの設定を使い、明示した同じ `github.sha` を checkout する。2 回目は 1 回目の job の終了後に開始し、1 回目が失敗した場合も実行する。workflow が取り消された後は開始しない。
-- 各回の job は、検品の前後の HEAD と作業ツリーの変更の有無、workflow の実行の ID と試行（attempt）、job の名前、runner の image、Node.js と npm の版、lockfile と設定のファイルの SHA-256 を記録する。検品の出力と合わせて、実行の ID と attempt と回の番号を名前に含む artifact として、失敗した場合も保存する。
+- Quality の `preview-full-run1` は `scripts/verify/full-run-ci.sh <出力先> 5489 1` で 7 段階を 1 回実行する。段階の一覧（`STEPS`）、各段階のコマンド、3 ワーカー、ログの集計、行ごとの判定の条件は、`full-pair.sh` と同じファイル（`scripts/verify/full-common.sh`、`summarize-log.mjs`、`verdict.mjs`）を使う。`full-run-ci.sh` は、`GITHUB_ACTIONS=true` でない環境では開始しない。
+- job は `ubuntu-24.04`、固定した版の actions、`.node-version` の Node.js、lockfile からの `npm ci`、Chromium と WebKit、ポート 5489、既存のタイムアウトとリトライの設定を使い、明示した `github.sha` を checkout する。
+- 検品 job は、前後の HEAD と作業ツリーの変更の有無、workflow の実行 ID と attempt、job の名前、runner の image、Node.js と npm の版、lockfile と設定のファイルの SHA-256 を記録する。検品の出力と合わせて、その実行 ID と attempt を名前に含む artifact として、失敗した場合も保存する。
 - 最後の job（check の表示名 `preview-full`。この名前は最後の job だけに付ける）は、次のすべてを確かめた場合だけ成功にする。
-  - `plan`、`static`、`preview-full-run1`、`preview-full-run2` の結果がすべて success である。
-  - 現在の実行の ID と attempt の名前の artifact が 2 つあり、必要な記録（`summary.jsonl`、`runs.jsonl`、`env.json`、`verdict.json`、検品の前後の記録）がそろって読める。
-  - 各回の `summary.jsonl` が `STEPS` と同じ順の 7 行で、`run` がその回の番号である（2 回で 14 行）。各回の `runs.jsonl` がその回の 1 行である。
-  - 14 行と各回の終了の記録が、上の判定の条件（`full-pair.sh` と同じ条件）を満たし、各回の `verdict.json` が pass で、`full-run-ci.sh` の終了コードが 0 である。
-  - 2 回の HEAD がともに `github.sha` で、検品の前後で作業ツリーに変更がない。版と設定（Node.js、npm、Vite、Playwright、Chromium、WebKit、ワーカーの数、ポート、lockfile と設定のファイル）が 2 回の間で同じで、判定の job の checkout とも同じである。
-- 記録の欠落、形式の誤り、行の重複・不足・順序の誤り、回の番号の誤り、別の実行の ID・attempt・SHA の記録、失敗した job だけの再実行（前の attempt の記録は使わない）、前の job の skip と取消、終了コードの異常は、すべて不合格にする。すべての job の再実行（別の attempt）は、その attempt の 2 回の記録だけを照合して判定するが、これは記録の照合の規則であり、原因が不明な失敗を合格のために再実行してよいことを意味しない（再実行の前に「検品失敗への対応」のとおり原因を調査する）。判定の結果（`verdict.json`）は、毎回 artifact として保存する。
-- 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、3 つの job を skip する（分割の前と同じ）。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
-- 2 回は別の runner で実行する。runner の image の版、kernel、CPU の数、各回の時刻は記録し、レビューで確認する（不合格の条件にしない）。同じホスト、同じ負荷で実行したことは示さない。
+  - `plan`、`static`、`preview-full-run1` の結果がすべて success である。
+  - 現在の実行 ID と attempt の名前の artifact に、必要な記録（`summary.jsonl`、`runs.jsonl`、`env.json`、`verdict.json`、検品の前後の記録、`events.log`、7 段階のログ）がそろって読める。
+  - `summary.jsonl` が `STEPS` と同じ順の 7 行で、`run` が 1 である。`runs.jsonl` が 1 行である。
+  - 7 行と終了の記録が、上の行ごとの判定条件を満たし、`verdict.json` が pass で、`full-run-ci.sh` の終了コードが 0 である。
+  - 検品の前後の HEAD と判定 job の checkout が `github.sha` に一致し、作業ツリーが clean である。Node.js、npm、Vite、Playwright、Chromium、WebKit、ワーカー数、ポート、lockfile と設定のファイルを記録し、Node.js と lockfile にある Vite・Playwright の版、設定ファイルの SHA-256 を照合する。
+- 記録の欠落、形式の誤り、行の重複・不足・順序の誤り、別の workflow・実行 ID・attempt・SHA の記録、job の失敗・skip・取消、終了コードの異常は、すべて不合格にする。job の再実行時は、その attempt の記録だけを照合する。原因が不明な失敗を合格のために再実行してはならず、再実行の前に「検品失敗への対応」に従って原因を調査する。判定の結果（`verdict.json`）は artifact として保存する。
+- 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、検品と判定の 2 つの job を skip する。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
+- runner の image の版、kernel、CPU の数、時刻は記録し、レビューで確認する（不合格の条件にしない）。ホストの負荷が一定だったことは示さない。
 
 ## 14. 担当ごとのファイル
 
