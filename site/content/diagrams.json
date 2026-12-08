@@ -110,7 +110,7 @@
         {
           "path": "docs/web/patterns/app-structure.md",
           "altJa": "App Structure の 5 種類の関係。1 App Shell は画面全体の骨組みで、スクロールの領域とスキップリンクを持つ。その左に 2 Navigation（Sidebar のメニュー）があり、主要な機能へ移動する。右のメインの領域に 4 Page Layout があり、内容の最大幅、配置、余白を決める。Page Layout の中の上部に 3 Page Header（ページのタイトルと、ページ全体の操作）、その下に 5 Section Layout（情報のまとまりの見出しと区切り）が並ぶ。",
-          "captionJa": "図"
+          "captionJa": "アプリの構造を作る5つのパターンの関係"
         }
       ],
       "sitePages": [],
@@ -548,7 +548,7 @@
         {
           "path": "docs/web/patterns/data-analysis.md",
           "altJa": "Data Analysis の 5 種類の関係を示す図。上部の点線の枠 Dashboard Layout（考える順に並べる）が画面全体に適用され、その下で Metric Overview（現在の状況を知る）、Period Comparison（何が変化したか）、Drill-down（なぜ・どこで変化したか）が左から右へ並ぶ。下部の帯 Analysis Filters（対象と期間を決める）が 3 つすべての前提になる条件として接続している。",
-          "captionJa": "図"
+          "captionJa": "データ分析を構成する5つのパターンの関係"
         }
       ],
       "sitePages": [],
@@ -566,7 +566,7 @@
         {
           "path": "docs/web/patterns/data-browsing.md",
           "altJa": "Data Browsing の 5 種類の関係の図。左から右に、Search & Filter（見つける。検索、フィルター、ソート）、List & Detail（確かめる。一覧、詳細、一覧への復帰）、Bulk Actions（まとめて操作する。選択、確認、結果）が矢印でつながっている。List & Detail の上に View Switching（目的に合う形で見る。Table、List、Card、Kanban、Calendar）があり、データ表示の領域に適用することを示している。3 つの段階の下に、全体にわたる帯として Data States（状態を正しく伝える。読み込み、再取得、Empty、Error、部分的な失敗）があり、3 つの段階のすべてに共通することを示している。",
-          "captionJa": "図"
+          "captionJa": "データ閲覧を構成する5つのパターンの関係"
         }
       ],
       "sitePages": [],
@@ -965,7 +965,7 @@
         {
           "path": "docs/web/patterns/forms-and-workflows.md",
           "altJa": "Forms & Workflows の 6 つのパターンの関係の図。下の帯に 1 Form Layout（列、ラベル、間隔、操作ボタン）があり、すべてのパターンに共通する土台と書かれている。その上に 2 Create & Edit（登録・編集・保存、保存ボタンの有効化）と 5 Multi-step Workflow（ステップの移動、条件分岐、最終確認）が並び、どちらも Form Layout と同じ配置の規則を使う。Multi-step Workflow から Create & Edit へ「基にする」の矢印がある。2 つを 3 Unsaved Changes（未保存の変更、移動の確認）の破線の枠が囲む。上段の 4 Confirmation（確認と取り消し）は危険な操作を実行する前に Create & Edit へ適用し、6 Import & Export（取り込み、書き出し）は取り込みの流れに Multi-step Workflow を使う。",
-          "captionJa": "図"
+          "captionJa": "フォームと作業の流れを構成する6つのパターンの関係"
         }
       ],
       "sitePages": [],
@@ -2364,7 +2364,7 @@
         {
           "path": "docs/web/patterns/system-and-account.md",
           "altJa": "System & Account の 6 種類の関係の図。上の段に、利用の流れとして 1 Authentication（製品に入る。ログイン、多要素認証、再認証、ログアウト）、2 Onboarding（最初の価値を体験する。初期設定、Checklist、初回の Empty State）、3 Settings（自分と組織に合わせる。個人・組織の設定、保存の単位と結果）が矢印でつながっている。Onboarding と Settings の下に、破線の枠で Notifications（知る価値のあることを、作業を妨げずに知らせる。通知センター、既読と業務の対応、通知の設定）がある。その下に、3 つの段階と Notifications のすべてに適用する横断の帯として、Permission States（できることを正しく示す。非表示・無効化・閲覧専用、理由、権限申請。UI の制御は認可の代わりではない）と System States（状態を正しく伝える。接続、障害、メンテナンス、結果不明、長時間の処理。影響のない機能を止めない）がある。最下段に、共通の状態として Authentication、Authorization、Entitlement、Scope、Connectivity、Service Health、Data State、Mutation State、Job State、Notification State を 1 つの Boolean や 1 つの error にまとめないことを示している。",
-          "captionJa": "図"
+          "captionJa": "システムとアカウントを構成する6つのパターンの関係"
         }
       ],
       "sitePages": [],
@@ -2483,7 +2483,7 @@
         {
           "path": "docs/web/tokens.md",
           "altJa": "トークンの 3 層。1 Primitive は元の値で、--fd-neutral-0〜900、--fd-radius-xs〜2xl、--fd-font-sans、--spacing（4px）がある。製品はここでニュートラルの色味、角丸、フォントを上書きする。2 Semantic は用途を表す名前で、--background、--primary、--muted-foreground、--text-body、--radius-lg、--shadow-menu などがある。製品はここでブランドカラーと、任意でダークモードを上書きする。3 Component は部品に固有の値で、--control-height、--table-row-height、--focus-ring-width、--icon-stroke-width がある。製品は高密度の画面でここの高さを上書きする。トークンは @theme inline で Tailwind CSS v4 のユーティリティ（bg-primary、text-body、rounded-lg、shadow-menu、h-control、focus-ring など）として公開される。shadcn/ui のコンポーネントは既存のクラスのまま動き、高さとフォーカス表示は各部品の指定に従う。Flow Design のコンポーネントは Registry で配布する予定で、48px の高さと 2px のフォーカス表示を使う。",
-          "captionJa": "図"
+          "captionJa": "デザイントークンの3層"
         }
       ],
       "sitePages": [
@@ -2584,7 +2584,7 @@
         {
           "path": "docs/web/stack.md",
           "altJa": "Web の技術構成。Flow Design の思想・設計原則・美的基準は特定の技術に依存せず、Web の標準実装（React）と、React 以外のフレームワークの両方に適用できる。Web の標準実装では、AI スキルが目的・情報構造・配置・操作・言葉の設計判断を担い、独自 shadcn Registry が Foundation、Components、Patterns、Pages の 4 層で品質を担保した実装を提供する。Registry のコードは shadcn add で製品のアプリケーションにコピーする。フレームワーク、ブランドカラー、フォントは製品ごとに選ぶ。Registry と製品で使う技術は、言語と UI が TypeScript と React、部品が shadcn/ui と Base UI、スタイルが Tailwind CSS v4 と CSS Variables、アイコンが Lucide、動きが CSS Animation / Transition と、必要に応じて Motion、グラフと表の標準候補が Recharts と TanStack Table、検品が Playwright。",
-          "captionJa": "図"
+          "captionJa": "Web の技術構成と実装の4層"
         }
       ],
       "sitePages": [

@@ -14,6 +14,15 @@ JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
 IMAGE = re.compile(r'<img\b[^>]*\bsrc="(?:[^"/]+/)*([\w-]+)-(?:light|dark)\.svg"[^>]*>', re.S)
 ALT = re.compile(r'\balt="([^"]*)"')
 SVG = re.compile(r'([\w-]+)-(?:light|dark)\.svg')
+CAPTION_JA_OVERRIDES = {
+    ("docs/web/stack.md", "web-architecture"): "Web の技術構成と実装の4層",
+    ("docs/web/patterns/app-structure.md", "app-structure"): "アプリの構造を作る5つのパターンの関係",
+    ("docs/web/patterns/data-analysis.md", "data-analysis"): "データ分析を構成する5つのパターンの関係",
+    ("docs/web/patterns/data-browsing.md", "data-browsing"): "データ閲覧を構成する5つのパターンの関係",
+    ("docs/web/patterns/forms-and-workflows.md", "forms-workflows"): "フォームと作業の流れを構成する6つのパターンの関係",
+    ("docs/web/patterns/system-and-account.md", "system-and-account"): "システムとアカウントを構成する6つのパターンの関係",
+    ("docs/web/tokens.md", "tokens"): "デザイントークンの3層",
+}
 
 
 def main():
@@ -50,7 +59,9 @@ def main():
             headings = list(re.finditer(r"^#{2,4} (.+)$", preceding, re.M))
             images[match.group(1)] = {
                 "altJa": alt.group(1) if alt else "",
-                "captionJa": headings[-1].group(1).strip() if headings else "図",
+                "captionJa": CAPTION_JA_OVERRIDES.get(
+                    (source, match.group(1)), headings[-1].group(1).strip() if headings else "図"
+                ),
             }
         for name in sorted(names):
             if name not in records:
