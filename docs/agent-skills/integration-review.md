@@ -25,6 +25,10 @@ The standalone package checker does a local hash spot check for the catalog and 
 
 The integrated site passed the local 54-test Chromium suite. A separate merge simulation with Website Improvement at `66ba2414a6983df1c3555657535847f11218f877` built both site changes, verified 234 localized pages and 134 bilingual diagrams, and passed the 11 focused browser tests.
 
+## Registry behavior in client runs
+
+In the initial fixed package `42a9340`, the Codex customer and dashboard runs read `registry.md` but did not request the fixed catalog, attempt the CLI install, or import an item. The browser tool refusal in those runs was separate from Registry access. The initial artifacts remain in the validation record. The revision `442f06d` makes asset selection and actual use a distinct implementation step and preserves a fallback for incompatible or inaccessible items. The same prompts, fixtures, and assessment criteria are used in the follow-up.
+
 ## Release boundary
 
 Follow [installation.md](installation.md) for an announced Skill commit or tag and [compatibility.md](compatibility.md) for verified clients and scopes. Publish the Skill under its own release identifier after approval. Keep the existing Registry distribution and release independent.
