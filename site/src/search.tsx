@@ -6,6 +6,13 @@ type Entry = { value: string; label: string; keywords: string[]; href: string; l
 function resultTitle(label: string): string {
   return label.replace(/ \| (?:Gallery \| Flow Design|Flow Design Docs|Flow Design)$/, "")
 }
+function resultContext(entry: Entry): string | null {
+  if (entry.label.endsWith(" | Gallery | Flow Design")) return "Gallery"
+  if (entry.label.endsWith(" | Flow Design Docs")) return "Docs"
+  if (entry.value.startsWith("source:")) return entry.locale === "ja" ? "資料" : "Docs"
+  if (entry.href === `/flow-design/${entry.locale}/theme-builder/`) return entry.locale === "ja" ? "ツール" : "Tool"
+  return null
+}
 export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; onOpenChange: (open: boolean) => void; locale: Locale }) {
   const [entries, setEntries] = useState<Entry[]>([])
   const [error, setError] = useState(false)
@@ -21,6 +28,12 @@ export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; on
     return () => { active = false }
   }, [open])
   const sorted = [...entries].sort((a, b) => Number(b.locale === locale) - Number(a.locale === locale))
+  const destinations = new Map<string, Set<string>>()
+  for (const entry of sorted) {
+    const key = `${entry.locale}\0${resultTitle(entry.label)}`
+    if (!destinations.has(key)) destinations.set(key, new Set())
+    destinations.get(key)?.add(entry.href)
+  }
   return <CommandDialog open={open} onOpenChange={onOpenChange} className="site-search" title={locale === "ja" ? "サイト内検索" : "Site search"} description={locale === "ja" ? "資料を検索します。矢印キーで選び、Enterで開きます。" : "Search documentation. Use arrow keys to select and Enter to open."}>
     <Command items={sorted}>
       <CommandInput autoFocus placeholder={locale === "ja" ? "資料を検索" : "Search documentation"} aria-label={locale === "ja" ? "資料を検索" : "Search documentation"}
@@ -32,7 +45,10 @@ export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; on
         }} />
       <CommandEmpty>{error ? (locale === "ja" ? "検索データを読み込めませんでした。" : "Search index could not be loaded.") : (locale === "ja" ? "結果がありません。" : "No results.")}</CommandEmpty>
       <CommandList>
-        <CommandGroup heading={locale === "ja" ? "ページと資料" : "Pages and documents"}><CommandCollection>{(entry: Entry) => <CommandItem key={entry.value} value={entry} onSelect={() => { onOpenChange(false); window.location.assign(entry.href) }}><span lang={entry.locale}>{resultTitle(entry.label)}</span>{entry.locale !== locale && <small className="site-search-language" lang={entry.locale}>{entry.locale === "ja" ? "日本語" : "English"}</small>}</CommandItem>}</CommandCollection></CommandGroup>
+        <CommandGroup heading={locale === "ja" ? "ページと資料" : "Pages and documents"}><CommandCollection>{(entry: Entry) => {
+          const context = (destinations.get(`${entry.locale}\0${resultTitle(entry.label)}`)?.size ?? 0) > 1 ? resultContext(entry) : null
+          return <CommandItem key={entry.value} value={entry} onSelect={() => { onOpenChange(false); window.location.assign(entry.href) }}><span lang={entry.locale}>{resultTitle(entry.label)}</span>{context && <small className="site-search-context" lang={entry.locale}>{context}</small>}{entry.locale !== locale && <small className="site-search-language" lang={entry.locale}>{entry.locale === "ja" ? "日本語" : "English"}</small>}</CommandItem>
+        }}</CommandCollection></CommandGroup>
       </CommandList>
     </Command>
   </CommandDialog>

@@ -48,7 +48,8 @@ a { color: inherit; text-decoration: none; }
 .site-search [data-slot="command-input"]:focus-visible { outline: none; }
 .site-search [data-slot="command-input-wrapper"]:focus-within { box-shadow: inset 0 -2px var(--ring); }
 .site-search [data-slot="command-item"][data-highlighted] { background: var(--accent); outline: none; box-shadow: inset 3px 0 var(--ring); }
-.site-search-language { margin-left: auto; padding-left: 1rem; color: var(--muted-foreground); font-size: .75rem; white-space: nowrap; }
+.site-search-context, .site-search-language { margin-left: auto; padding-left: 1rem; color: var(--muted-foreground); font-size: .75rem; white-space: nowrap; }
+.site-search-context + .site-search-language { margin-left: 0; padding-left: .5rem; }
 .locale-control { display: flex; align-items: center; gap: .3rem; }
 .locale-control select { max-width: 6rem; border: 0; background: transparent; color: var(--foreground); font-size: .8rem; cursor: pointer; }
 .icon-button { min-width: 40px; min-height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: var(--foreground); }

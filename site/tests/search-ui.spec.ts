@@ -75,6 +75,32 @@ test("Search has one integrated input focus state and concise language-aware res
   await expect(page).toHaveURL(/\/en\/philosophy\/#aesthetics-1$/)
 })
 
+test("Search distinguishes identical titles by destination and keeps each URL", async ({ page }) => {
+  await page.goto("en/")
+  await page.getByRole("button", { name: "Search" }).click()
+  const input = page.getByRole("combobox", { name: "Search documentation" })
+  await input.fill("Strategic Dashboard")
+  const gallery = page.getByRole("option", { name: "Strategic Dashboard Gallery", exact: true })
+  const docs = page.getByRole("option", { name: "Strategic Dashboard Docs", exact: true })
+  await expect(gallery.locator("small")).toHaveText("Gallery")
+  await expect(docs.locator("small")).toHaveText("Docs")
+  await gallery.click()
+  await expect(page).toHaveURL(/\/en\/gallery\/strategic-dashboard\/$/)
+
+  await page.goto("en/")
+  await page.getByRole("button", { name: "Search" }).click()
+  await page.getByRole("combobox", { name: "Search documentation" }).fill("Strategic Dashboard")
+  await page.getByRole("option", { name: "Strategic Dashboard Docs", exact: true }).click()
+  await expect(page).toHaveURL(/\/en\/docs\/pages\/strategic-dashboard\/$/)
+
+  await page.goto("ja/")
+  await page.getByRole("button", { name: "検索" }).click()
+  await page.getByRole("combobox", { name: "資料を検索" }).fill("Theme Builder")
+  await expect(page.getByRole("option", { name: "Theme Builder ツール", exact: true })).toBeVisible()
+  await expect(page.getByRole("option", { name: "Theme Builder 資料", exact: true })).toBeVisible()
+  await expect(page.getByRole("option", { name: "Theme Builder English", exact: true })).toBeVisible()
+})
+
 test("Search restores pointer and keyboard focus and remains within a mobile viewport", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto("en/")
