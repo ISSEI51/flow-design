@@ -1,0 +1,22 @@
+# Agent Skills v0.1 integration review
+
+## Scope
+
+The candidate adds one MIT-licensed Agent Skill, a Japanese and English Docs entry, and isolated validation fixtures. It uses the released Flow Design source at commit `48d9cdaaa0dd567de38aa4855a76e673c882f67d` and Registry `v0.1.0`. The Skill's proposed release identifier is `agent-skills-v0.1.0`. Skill installation copies guidance into a client discovery directory. Installing or updating the Skill does not run shadcn or edit product source.
+
+The site guide has its own localized content shared by the client and the static generator. Existing Docs and Get Started provide the entry point. Website Improvement is developed separately in [PR #43](https://github.com/ISSEI51/flow-design/pull/43). A three-way merge simulation checks that the Skill route and the separate website changes can coexist.
+
+## Review criteria and evidence
+
+- **Design:** Trace the design sequence and examples to the fixed principles, aesthetic criteria, and patterns. Check that decisions allow brand adaptation and preserve business rules, accessibility, and safety.
+- **Skill:** Check frontmatter, when the Skill should be selected, the five load-on-demand references, fixed documentation links, and the standalone package. Report discovery, actual content access, and task correctness separately.
+- **Registry:** Look up the fixed catalog and confirm relevant item bytes against the release manifest. Inspect the shadcn plan before installation and check the rendered UI afterward. Compare the candidate's Registry tree and dependencies with the fixed baseline.
+- **Validation:** Use independent sessions on fresh copies of the fixtures. Record actual instructions, references opened, artifact changes, browser observations, and limits. Apply the evidence requirements in [validation.md](validation.md).
+
+On December 8, 2026, the 113 fixed Registry JSON files and one tarball served by GitHub Pages all returned HTTP 200 and matched their manifest SHA-256 values. The Registry tag still resolved to the fixed source commit. The public Button item installed in isolated projects using the published CLI baseline, shadcn 4.23.1. A separate run with 4.24.1 confirmed a fixed-URL Button install with that version. These results cover Button installation and artifact integrity.
+
+The package checker validates local links and source pinning. Isolated negative checks for a raw source using `main`, a Registry URL using `latest`, a missing authoritative manifest link, and a link outside the package all returned exit code 1. The site test checks the fixed catalog link in both locales.
+
+## Release boundary
+
+Follow [installation.md](installation.md) for an announced Skill commit or tag and [compatibility.md](compatibility.md) for verified clients and scopes. Publish the Skill under its own release identifier after approval. Keep the existing Registry distribution and release independent.
