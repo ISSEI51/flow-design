@@ -69,6 +69,8 @@ html[lang="en"] .hero-home h1 { max-width: 1120px; font-size: clamp(3rem, 7.2vw,
 @media (max-width: 600px) { .header-inner { min-height: 65px; gap: .3rem; } .wordmark-sub, .search-trigger span, .search-trigger kbd { display: none; } .search-trigger { padding: 0; min-width: 40px; justify-content: center; } .header-actions { gap: .1rem; } .locale-control select { max-width: 4.5rem; font-size: .72rem; } .hero { padding: 5rem 0 6rem; } .hero h1 { font-size: clamp(3.1rem, 12vw, 4.8rem); } html[lang="ja"] .hero h1 { font-size: clamp(2.7rem, 10vw, 4.4rem); } .foundation { display: block; padding-bottom: 5rem; } .section-index { margin-bottom: 2.5rem; } .footer { flex-direction: column; } }
 @media (max-width: 350px) { .wordmark { font-size: 1rem; } .locale-control svg { display: none; } .locale-control select { max-width: 3.4rem; } }
 @media (max-width: 600px) { html[lang="en"] .hero-home h1 { font-size: clamp(1.9rem, 9.4vw, 2.5rem); } }
+@media (max-width: 600px) { html[lang="en"] .hero-philosophy h1 { font-size: clamp(2.1rem, 10.7vw, 3.5rem); } }
+@media (max-width: 560px) { html[lang="en"] .hero-docs h1 { font-size: clamp(2rem, 9vw, 3rem); letter-spacing: -.04em; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 .hero-builder { padding: clamp(4rem, 7vw, 7rem) 0 clamp(3rem, 5vw, 5rem); }
 .hero-builder h1 { font-size: clamp(3.4rem, 6vw, 6rem); max-width: 860px; }

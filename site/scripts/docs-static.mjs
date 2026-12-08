@@ -15,7 +15,7 @@ export function renderDiagramsStatic(source, locale, escape, names = null) {
 
 function renderDiagramLibrary(locale, escape) {
   const groups = [["foundation", "基礎", "Foundation"], ["components", "コンポーネント", "Components"], ["patterns", "パターン", "Patterns"], ["pages", "ページ", "Pages"]]
-  return `<section class="docs-diagram-library" aria-labelledby="static-diagrams"><h2 id="static-diagrams">${locale === "ja" ? "その他の図" : "Additional diagrams"}</h2><p>${locale === "ja" ? "確定資料から参照する図を、言語とテーマに合わせて表示します。" : "Figures from the source specifications are shown in the selected language and theme."}</p>${groups.map(([group, ja, en]) => {
+  return `<section class="docs-diagram-library" aria-labelledby="static-diagrams"><h2 id="static-diagrams">${locale === "ja" ? "その他の図" : "Additional diagrams"}</h2>${groups.map(([group, ja, en]) => {
     const names = diagramManifest.diagrams.filter((diagram) => diagram.sitePlacement === "library" && diagram.group === group).map((diagram) => diagram.name)
     return names.length ? `<details><summary>${locale === "ja" ? ja : en} (${names.length})</summary>${renderDiagramsStatic("", locale, escape, names)}</details>` : ""
   }).join("")}</section>`
@@ -53,10 +53,15 @@ export function renderDocsStatic(page, locale, pages, url, escape) {
   const themeBuilder = pages.find((candidate) => candidate.id === "theme-builder")
   const themeBuilderHref = themeBuilder ? escape(url(locale, themeBuilder)) : null
   if (page.id === "docs") {
-    const themeBuilderEntry = themeBuilderHref ? `<nav aria-label="${locale === "ja" ? "導入と基礎" : "Start and foundation"}"><a href="${themeBuilderHref}">Theme Builder</a></nav>` : ""
-    return themeBuilderEntry + ["component", "pattern", "page"].map((group) => `<section aria-labelledby="static-${group}"><h2 id="static-${group}">${group === "component" ? "Components" : group === "pattern" ? "Patterns" : "Pages"}</h2><ul>${pages.filter((candidate) => candidate.docs?.layer === group).map((candidate) => `<li><a href="${url(locale, candidate)}">${escape(candidate[locale].heading)}</a></li>`).join("")}</ul></section>`).join("") + renderDiagramsStatic("docs/web/stack.md", locale, escape) + renderDiagramLibrary(locale, escape)
+    const entryIds = ["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"]
+    const foundationLinks = entryIds.map((id) => {
+      const entry = pages.find((candidate) => candidate.id === id)
+      return entry ? `<a href="${escape(url(locale, entry))}">${escape(entry[locale].heading)}</a>` : ""
+    }).join("")
+    const foundation = `<nav id="foundation" aria-label="${locale === "ja" ? "導入と基礎" : "Start and foundation"}">${foundationLinks}${themeBuilderHref ? `<a href="${themeBuilderHref}">Theme Builder</a>` : ""}</nav>`
+    return foundation + ["component", "pattern", "page"].map((group) => `<section id="${group}s" aria-labelledby="static-${group}"><h2 id="static-${group}">${group === "component" ? "Components" : group === "pattern" ? "Patterns" : "Pages"}</h2><ul>${pages.filter((candidate) => candidate.docs?.layer === group).map((candidate) => `<li><a href="${url(locale, candidate)}">${escape(candidate[locale].heading)}</a></li>`).join("")}</ul></section>`).join("") + renderDiagramsStatic("docs/web/stack.md", locale, escape) + renderDiagramLibrary(locale, escape)
   }
-  if (page.id === "docs-design-tokens" && themeBuilderHref) return `<p><a href="${themeBuilderHref}">${locale === "ja" ? "Theme Builder で試す ↗" : "Try Theme Builder ↗"}</a></p>${renderDiagramsStatic(page.source, locale, escape)}`
+  if (page.id === "docs-design-tokens" && themeBuilderHref) return `<p><a href="${themeBuilderHref}">${locale === "ja" ? "Theme Builder で試す →" : "Try Theme Builder →"}</a></p>${renderDiagramsStatic(page.source, locale, escape)}`
   if (page.docs) {
     const guidance = locale === "en" ? (englishGuidance[page.source] ?? []).map((section, index) => `<section aria-labelledby="static-guide-${index}"><h2 id="static-guide-${index}">${escape(section.title)}</h2><p>${escape(section.text)}</p>${section.rows ? renderGuidelineRows(section.rows, escape) : ""}${section.example ? `<pre><code>${escape(section.example)}</code></pre>` : ""}</section>`).join("") : ""
     return `<section aria-labelledby="static-overview"><h2 id="static-overview">${locale === "ja" ? "利用判断" : "When to use"}</h2><p>${escape(page[locale].usage)}</p></section>${guidance}${renderDiagramsStatic(page.source, locale, escape)}`

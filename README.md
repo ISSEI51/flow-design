@@ -248,7 +248,7 @@ Natural Motion
 | 4 | Components v0.1（39 種） | 完了 |
 | 5 | Patterns v0.1（27 種。複数のコンポーネントを組み合わせた画面の型） | 完了（v0.1 確定。2026-11-28） |
 | 6 | Pages（Reference Pages。Registry の第 4 層） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
-| 7 | Registry & Gallery | v0.1 公開準備中（検品失敗の原因調査、正式全件検品、権利確認） |
+| 7 | Registry & Gallery | 公式サイトは公開済み。Registry 固定版は公開準備中（検品失敗の原因調査、正式全件検品、権利確認） |
 | 8 | Agent Skills | 未着手 |
 | 9 | Benchmarks | 未着手 |
 

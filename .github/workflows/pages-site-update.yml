@@ -1,4 +1,4 @@
-name: Update Pages website (manual, v0.1.0 unchanged)
+name: Update Pages website (manual, released Registry unchanged)
 
 on:
   workflow_dispatch:
@@ -29,7 +29,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Verify main, unchanged release, and short site Quality jobs
+      - name: Verify main, unchanged published release, and short site Quality jobs
         env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -42,17 +42,19 @@ jobs:
       - run: npm run deps:verify
       - run: npm run registry:verify
       - run: node --test scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs
-      - name: Verify fixed archive, tarball, and latest URLs before site build
+      - name: Verify fixed archive, tarball, latest URLs, and published distribution before site build
         run: |
           node scripts/registry/publish-artifacts.mjs "$RUNNER_TEMP/site-update-registry"
           node scripts/quality/check-release-http.mjs isolated "$RUNNER_TEMP/site-update-registry"
           node scripts/quality/site-update-artifact.mjs "$RUNNER_TEMP/site-update-registry"
+          node scripts/quality/check-release-http.mjs published "$RUNNER_TEMP/site-update-registry"
       - run: npm run quality:site
       - run: npm run quality:artifact
-      - name: Recheck fixed archive, tarball, and latest URLs in upload directory
+      - name: Recheck fixed archive, tarball, latest URLs, and published distribution in upload directory
         run: |
           node scripts/quality/check-release-http.mjs isolated
           node scripts/quality/site-update-artifact.mjs
+          node scripts/quality/check-release-http.mjs published
       - name: Upload only the verified static site
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

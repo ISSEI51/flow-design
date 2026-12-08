@@ -1,4 +1,4 @@
-/** Guard a website-only Pages update without changing the published v0.1.0 distribution. */
+/** Guard a website-only Pages update against the selected published distribution. */
 import { execFileSync } from "node:child_process"
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const repository = "ISSEI51/flow-design"
-const version = "v0.1.0"
+const initialVersion = "v0.1.0"
+const nextVersion = "v0.1.1"
 export const releaseCommit = "48d9cdaaa0dd567de38aa4855a76e673c882f67d"
 export const releaseId = 473146679
 const requiredJobs = ["plan", "static", "site-browser"]
@@ -16,32 +17,44 @@ function requireCondition(value, reason) {
   if (!value) throw new Error(reason)
 }
 
-export async function verifySiteUpdate({ env, head, tagCommit, registryUnchanged, lockUnchanged, manifest, taggedManifest, get }) {
+export async function verifySiteUpdate({ env, head, tagCommit, initialTagCommit,
+  historicalUnchanged, registryUnchanged, lockUnchanged, manifest, taggedManifest, get }) {
   const approved = env.APPROVED_SHA
   requireCondition(env.GITHUB_EVENT_NAME === "workflow_dispatch", "Site update requires a manual dispatch")
   requireCondition(env.GITHUB_REPOSITORY === repository, `Site update requires ${repository}`)
   requireCondition(env.GITHUB_REF === "refs/heads/main", "Site update requires the main branch ref")
   requireCondition(shaPattern.test(approved ?? ""), "A full approved commit SHA is required")
   requireCondition(env.GITHUB_SHA === approved && head === approved, "Dispatch, checkout, and approved commit differ")
-  requireCondition(tagCommit === releaseCommit, "Local v0.1.0 tag does not resolve to the published commit")
-  requireCondition(registryUnchanged, "Registry differs from published v0.1.0; a site-only update cannot change Registry")
-  requireCondition(lockUnchanged, "package-lock.json differs from published v0.1.0")
-  requireCondition(manifest === taggedManifest, "Release manifest differs from published v0.1.0")
   const release = JSON.parse(manifest)
-  requireCondition(release.latest === version && release.cli === "4.23.1" &&
-    Object.keys(release.versions ?? {}).length === 1 && release.versions[version]?.status === "released",
-  "Site update requires the published v0.1.0 selection without a new version")
+  const version = release.latest
+  requireCondition((version === initialVersion || version === nextVersion) && release.cli === "4.23.1" &&
+    Object.keys(release.versions ?? {}).length === (version === initialVersion ? 1 : 2) &&
+    release.versions[initialVersion]?.status === "released" && release.versions[version]?.status === "released",
+  "Site update requires the published v0.1.0 or v0.1.1 selection")
+  requireCondition(initialTagCommit === releaseCommit, "Local v0.1.0 tag does not resolve to the published commit")
+  requireCondition(version === initialVersion ? tagCommit === releaseCommit : shaPattern.test(tagCommit ?? ""),
+    `Local ${version} tag does not resolve to a commit`)
+  requireCondition(historicalUnchanged, "Published v0.1.0 archive or release record changed")
+  requireCondition(registryUnchanged, `Registry differs from published ${version}; a site-only update cannot change Registry`)
+  requireCondition(lockUnchanged, `package-lock.json differs from published ${version}`)
+  requireCondition(manifest === taggedManifest, `Release manifest differs from published ${version}`)
 
   const main = await get("/git/ref/heads/main")
   requireCondition(main.ref === "refs/heads/main" && main.object?.sha === approved, "Remote main differs from approved commit")
-  const published = await get(`/releases/tags/${version}`)
-  requireCondition(published.id === releaseId && published.tag_name === version && published.draft === false &&
-    published.prerelease === false && Boolean(published.published_at), "Published v0.1.0 GitHub Release changed or is unavailable")
-  const ref = await get(`/git/ref/tags/${version}`)
-  requireCondition(ref.ref === `refs/tags/${version}`, "v0.1.0 tag ref is missing")
-  let object = ref.object
-  for (let depth = 0; object?.type === "tag" && depth < 5; depth++) object = (await get(`/git/tags/${object.sha}`)).object
-  requireCondition(object?.type === "commit" && object.sha === releaseCommit, "Remote v0.1.0 tag moved")
+  const initialPublished = await get(`/releases/tags/${initialVersion}`)
+  requireCondition(initialPublished?.id === releaseId && initialPublished.tag_name === initialVersion && initialPublished.draft === false &&
+    initialPublished.prerelease === false && Boolean(initialPublished.published_at), "Published v0.1.0 GitHub Release changed or is unavailable")
+  const published = version === initialVersion ? initialPublished : await get(`/releases/tags/${version}`)
+  requireCondition((version === initialVersion ? published?.id === releaseId : Number.isSafeInteger(published?.id) && published.id > 0) &&
+    published.tag_name === version && published.draft === false &&
+    published.prerelease === false && Boolean(published.published_at), `Published ${version} GitHub Release changed or is unavailable`)
+  for (const [name, commit] of [[initialVersion, releaseCommit], ...(version === nextVersion ? [[nextVersion, tagCommit]] : [])]) {
+    const ref = await get(`/git/ref/tags/${name}`)
+    requireCondition(ref.ref === `refs/tags/${name}`, `${name} tag ref is missing`)
+    let object = ref.object
+    for (let depth = 0; object?.type === "tag" && depth < 5; depth++) object = (await get(`/git/tags/${object.sha}`)).object
+    requireCondition(object?.type === "commit" && object.sha === commit, `Remote ${name} tag moved`)
+  }
 
   const runs = await get(`/actions/workflows/quality.yml/runs?head_sha=${approved}&event=push&branch=main&per_page=100`)
   requireCondition(Array.isArray(runs.workflow_runs) && Number.isSafeInteger(runs.total_count) &&
@@ -72,15 +85,15 @@ export async function verifySiteUpdate({ env, head, tagCommit, registryUnchanged
       matches[0].status === "completed" && matches[0].conclusion === "success",
     `The latest Quality attempt requires successful ${name}`)
   }
-  return { approved, releaseCommit, releaseId, qualityRunId: qualityRun.id, qualityAttempt: qualityRun.run_attempt }
+  return { approved, releaseCommit: tagCommit, releaseId: published.id, qualityRunId: qualityRun.id, qualityAttempt: qualityRun.run_attempt }
 }
 
 async function run() {
   const token = process.env.GITHUB_TOKEN
   requireCondition(token, "GITHUB_TOKEN is required")
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim()
-  const unchanged = (path) => {
-    try { execFileSync("git", ["diff", "--quiet", releaseCommit, "HEAD", "--", path], { cwd: root }); return true }
+  const unchanged = (base, path) => {
+    try { execFileSync("git", ["diff", "--quiet", base, "HEAD", "--", path], { cwd: root }); return true }
     catch (error) { if (error.status === 1) return false; throw error }
   }
   const get = async (path) => {
@@ -90,11 +103,19 @@ async function run() {
     if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
     return response.json()
   }
+  const manifest = await readFile(resolve(root, "registry/releases/manifest.json"), "utf8")
+  const version = JSON.parse(manifest).latest
+  requireCondition(version === initialVersion || version === nextVersion, "Unsupported site update release")
+  const tagCommit = git("rev-parse", `${version}^{commit}`)
   const result = await verifySiteUpdate({
-    env: process.env, head: git("rev-parse", "HEAD"), tagCommit: git("rev-parse", `${version}^{commit}`),
-    registryUnchanged: unchanged("registry"), lockUnchanged: unchanged("package-lock.json"),
-    manifest: await readFile(resolve(root, "registry/releases/manifest.json"), "utf8"),
-    taggedManifest: execFileSync("git", ["show", `${releaseCommit}:registry/releases/manifest.json`], { cwd: root, encoding: "utf8" }),
+    env: process.env, head: git("rev-parse", "HEAD"), tagCommit,
+    initialTagCommit: git("rev-parse", `${initialVersion}^{commit}`),
+    historicalUnchanged: unchanged(releaseCommit, "registry/releases/v0.1.0") &&
+      JSON.stringify(JSON.parse(manifest).versions[initialVersion]) ===
+        JSON.stringify(JSON.parse(git("show", `${releaseCommit}:registry/releases/manifest.json`)).versions[initialVersion]),
+    registryUnchanged: unchanged(tagCommit, "registry"), lockUnchanged: unchanged(tagCommit, "package-lock.json"),
+    manifest,
+    taggedManifest: execFileSync("git", ["show", `${tagCommit}:registry/releases/manifest.json`], { cwd: root, encoding: "utf8" }),
     get,
   })
   console.log(`Site update gate passed: ${JSON.stringify(result)}`)

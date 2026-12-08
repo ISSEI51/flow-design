@@ -1,3 +1,15 @@
+.site-header .desktop-nav { align-items: center; gap: clamp(1rem, 1.8vw, 1.75rem); }
+.site-header .desktop-nav a { display: inline-flex; align-items: center; min-height: 44px; }
+.site-header .mobile-nav a { min-height: 44px; box-sizing: border-box; }
+.site-header .github-nav-link { display: inline-flex; align-items: center; gap: .4rem; }
+.github-mark { display: inline-flex; width: 18px; height: 18px; flex: none; }
+.github-mark img { display: block; width: 18px; height: 18px; object-fit: contain; }
+.github-mark-dark, .dark .github-mark-light { display: none !important; }
+.dark .github-mark-dark { display: block !important; }
+.hero-home .hero-links a:first-child { min-height: 48px; padding: 0 1.3rem; border: 0; border-radius: .4rem; background: var(--foreground); color: var(--background); }
+.hero-home .hero-links a:first-child:hover { opacity: .82; }
+.site-header :is(.desktop-nav, .mobile-nav) a:focus-visible, .hero-links a:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+
 .site-section, .idea-section { border-top: 1px solid var(--border); padding: clamp(4.5rem, 8vw, 8rem) 0; }
 .site-section h2, .idea-section h2 { max-width: 18ch; margin: 0; font-size: clamp(2rem, 3.8vw, 4rem); line-height: 1.12; letter-spacing: -.06em; font-weight: 600; text-wrap: balance; }
 .heading-phrase { display: inline-block; white-space: nowrap; }
@@ -10,30 +22,33 @@
 .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 3rem; margin-bottom: clamp(2rem, 5vw, 5rem); }
 .section-heading p { margin: 0; max-width: 38ch; }
 .product-figure { margin: 0; }
+.product-image-dark, .dark .product-image-light { display: none; }
+.dark .product-image-dark { display: block; }
 .product-figure img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: .75rem; }
 .product-figure figcaption { margin-top: .8rem; font-size: .75rem; line-height: 1.5; color: var(--muted-foreground); }
 .product-section > .text-link { margin-top: 2rem; }
 .text-link { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 1px solid currentColor; font-weight: 600; font-size: .9rem; }
-.text-link:hover, .browse-links a:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+.text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.product-section > .text-link span[aria-hidden], .primary-link span[aria-hidden] { margin-left: .4rem; }
 .layer-list { margin: 4rem 0 0; padding: 0; list-style: none; }
-.layer-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem; align-items: baseline; border-top: 1px solid var(--border); padding: 1.5rem 0; }
-.layer-list li > span { font-size: clamp(1.6rem, 2.8vw, 2.8rem); letter-spacing: -.05em; }
+.layer-list li { border-top: 1px solid var(--border); }
+.layer-list a { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 2rem; align-items: baseline; min-height: 44px; padding: 1.5rem 0; }
+.layer-list a:hover > span:first-child { text-decoration: underline; text-underline-offset: 5px; }
+.layer-list a > span:first-child { font-size: clamp(1.6rem, 2.8vw, 2.8rem); letter-spacing: -.05em; }
+.layer-arrow { font-size: 1.25rem; }
 .layer-list p { margin: 0; }
-.browse-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 4vw, 5rem); margin-top: 4rem; }
-.browse-links a { display: flex; flex-direction: column; gap: .65rem; padding-top: 1.2rem; border-top: 1px solid var(--border); }
-.browse-links strong { font-size: clamp(1.4rem, 2.3vw, 2.4rem); font-weight: 600; letter-spacing: -.05em; }
-.browse-links span { font-size: .9rem; color: var(--muted-foreground); }
 .closing-section { padding-bottom: 10rem; }
 .closing-section p { margin: 1.75rem 0 0; }
-.closing-links { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem 2rem; margin-top: 2rem; }
-.primary-link { display: inline-flex; align-items: center; min-height: 48px; padding: 0 1.3rem; border-radius: .4rem; background: var(--foreground); color: var(--background); font-size: .9rem; font-weight: 600; }
+.primary-link { display: inline-flex; align-items: center; min-height: 48px; margin-top: 2rem; padding: 0 1.3rem; border-radius: .4rem; background: var(--foreground); color: var(--background); font-size: .9rem; font-weight: 600; }
 .primary-link:hover { opacity: .82; }
-.philosophy-journey .journey-steps { margin-top: 3rem; }
 .philosophy-diagram { margin: clamp(2.5rem, 5vw, 5rem) 0 0; }
 .philosophy-diagram img { display: block; width: 100%; height: auto; }
 .philosophy-diagram .diagram-dark, .dark .philosophy-diagram .diagram-light { display: none; }
 .dark .philosophy-diagram .diagram-dark { display: block; }
 .philosophy-diagram figcaption { max-width: 65ch; margin-top: .9rem; color: var(--muted-foreground); font-size: .78rem; line-height: 1.6; }
+.idea-section .docs-diagram:has(img[src*="/principles-"]) figcaption,
+.idea-section .docs-diagram:has(img[src*="/visual-language-"]) figcaption,
+.idea-section .docs-diagram:has(img[src*="/process-"]) figcaption { display: none; }
 .diagram-scroll-hint { display: none; }
 .idea-section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: clamp(3rem, 7vw, 7rem); }
 .idea-section .docs-figures { grid-column: 1 / -1; margin: 0; }
@@ -43,10 +58,9 @@
 .idea-list li:first-child { border-top: 1px solid var(--border); }
 .idea-number { padding-top: .2rem; color: var(--muted-foreground); font-size: .72rem; letter-spacing: .05em; }
 .idea-list p { max-width: 52ch; margin: .55rem 0 0; font-size: .86rem; line-height: 1.65; letter-spacing: 0; color: var(--muted-foreground); }
-.philosophy-source { margin: 0 0 8rem; }
 @media (max-width: 760px) {
   .journey-section, .idea-section { display: block; }
-  .journey-steps, .philosophy-journey .journey-steps { margin-top: 2.5rem; }
+  .journey-steps { margin-top: 2.5rem; }
   .section-heading { display: block; }
   .section-heading p { margin-top: 1.25rem; }
   .idea-section h2 { position: static; margin-bottom: 2rem; }
@@ -55,12 +69,12 @@
   .site-section, .idea-section { padding: 4.5rem 0; }
   .site-section h2, .idea-section h2 { font-size: clamp(2rem, 9vw, 3rem); }
   .layer-list { margin-top: 2.5rem; }
-  .layer-list li { display: block; }
+  .layer-list a { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem 1rem; }
+  .layer-list p { grid-column: 1; }
+  .layer-arrow { grid-column: 2; grid-row: 1; }
   .layer-list p { margin-top: .5rem; }
-  .browse-links { grid-template-columns: 1fr; gap: 1.5rem; margin-top: 2.5rem; }
   .closing-section { padding-bottom: 6rem; }
   .idea-list li { grid-template-columns: 2.5rem minmax(0, 1fr); }
-  .philosophy-source { margin-bottom: 5rem; }
   .diagram-viewport { overflow-x: auto; overscroll-behavior-inline: contain; }
   .diagram-viewport img { width: 760px; max-width: none; }
   .diagram-scroll-hint { display: inline; }
