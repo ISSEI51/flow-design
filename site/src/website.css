@@ -17,7 +17,6 @@
 .text-link:hover, .browse-links a:hover strong { text-decoration: underline; text-underline-offset: 4px; }
 .layer-list { margin: 4rem 0 0; padding: 0; list-style: none; }
 .layer-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem; align-items: baseline; border-top: 1px solid var(--border); padding: 1.5rem 0; }
-.layer-list li:last-child { border-bottom: 1px solid var(--border); }
 .layer-list li > span { font-size: clamp(1.6rem, 2.8vw, 2.8rem); letter-spacing: -.05em; }
 .layer-list p { margin: 0; }
 .browse-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 4vw, 5rem); margin-top: 4rem; }
