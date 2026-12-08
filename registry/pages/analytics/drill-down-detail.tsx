@@ -290,17 +290,21 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   )
 }
 
-/** 明細の件数と、指標の母集団の違い */
+/**
+ * 明細の件数と、指標の母集団の違い。
+ * 期間の合計の指標では、明細が期間に該当するものであることを、ヘッダーの期間と「1 行は 1 つの…」で示すため、繰り返さない。
+ * 率（分子にあたるもの）と時点（期間の最終日に該当するもの）は、明細の範囲が期間と異なるため示す。
+ */
 function Population<R>({ metric, data, range, locale = "ja" }: { metric: AnalyticsMetricSpec; data: DrillDownResult<R>; range: { from: string; to: string }; locale?: "ja" | "en" }) {
   const en = locale === "en"
   const value = fmt(data.value, metric.format)
   const explanation =
-    en ? metric.kind === "ratio" ? `${metric.label} is ${value}${metric.baseLabel ? ` (base: ${metric.baseLabel} ${fmt(data.base, metric.baseFormat ?? {})})` : ""}. Details represent the ${metric.detailUnit}s in the numerator.` : metric.kind === "point" ? `${metric.label} is ${value} on the final day of the period (${dateText(range.to, locale)}). Details represent matching ${metric.detailUnit}s on that day.` : `${metric.label} is ${value}. Details represent ${metric.detailUnit}s in the period.` :
+    en ? metric.kind === "ratio" ? `${metric.label} is ${value}${metric.baseLabel ? ` (base: ${metric.baseLabel} ${fmt(data.base, metric.baseFormat ?? {})})` : ""}. Details represent the ${metric.detailUnit}s in the numerator.` : metric.kind === "point" ? `${metric.label} is ${value} on the final day of the period (${dateText(range.to, locale)}). Details represent matching ${metric.detailUnit}s on that day.` : `${metric.label}: ${value}.` :
     metric.kind === "ratio"
       ? `${metric.label}は ${value}${metric.baseLabel ? `（分母：${metric.baseLabel} ${fmt(data.base, metric.baseFormat ?? {})}）` : ""}。明細は、率の分子にあたる${metric.detailUnit}です。`
       : metric.kind === "point"
         ? `${metric.label}は、期間の最終日（${dateText(range.to)}）の値 ${value}です。明細は、その日に該当する${metric.detailUnit}です。`
-        : `${metric.label}は ${value}です。明細は、期間に該当する${metric.detailUnit}です。`
+        : `${metric.label}は ${value}です。`
   return (
     <div className="flex flex-col gap-1" data-testid="drill-population">
       <p className="text-body">

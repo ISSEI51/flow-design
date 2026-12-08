@@ -167,11 +167,26 @@ test.describe("Record Create", () => {
     await expect(page.locator("#record-create-name")).toHaveValue("株式会社権限の喪失")
     await expect(page.getByTestId("record-create-forbidden")).toHaveCount(0)
   })
+
+  test("in English, the reason it cannot be registered and the field states are English", async ({ page }) => {
+    await open(page, "?locale=en#/pages-record-create")
+    await disabled(page, "record-create")
+    await expect(page.getByText("Complete 2 fields and you can register the customer")).toBeVisible()
+    await expect(page.locator("[data-slot=save-blocker-notice]")).not.toContainText(/[぀-ヿ一-鿿]/)
+    await expect(submit(page, "record-create")).not.toHaveAccessibleDescription(/[぀-ヿ一-鿿]/)
+  })
 })
 
 test.describe("Record Edit", () => {
   const EDIT = "#/pages-record-edit?route=data.edit&customerId=cus_0002"
   const ready = (page: Page) => expect(page.locator("#record-edit-name")).not.toHaveValue("")
+
+  test("in English, the reason an unchanged form cannot be saved is English", async ({ page }) => {
+    await open(page, `?locale=en${EDIT}`)
+    await ready(page)
+    await disabled(page, "record-edit")
+    await expect(submit(page, "record-edit")).toHaveAccessibleDescription("No changes. Make a change and you can save")
+  })
 
   test("no change cannot be saved; reverting a change disables saving again", { tag: "@webkit" }, async ({ page }) => {
     await open(page, EDIT)
