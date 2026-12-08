@@ -1,6 +1,6 @@
 # Flow Design
 
-Registry & Gallery の共通基盤（Phase 1）の契約は [foundation.md](docs/web/registry-gallery/foundation.md) に記録しています。公式サイトと Registry 配信は、Phase 2 と最終承認が完了するまで未公開です。
+Registry & Gallery の共通基盤（Phase 1）の契約は [foundation.md](docs/web/registry-gallery/foundation.md) に記録しています。公式サイトと Registry 配信は、公開条件を満たすまで未公開です。
 
 **Design the journey, not just the interface.**
 
@@ -207,11 +207,13 @@ Natural Motion
 | 4 | Components v0.1（39 種） | 完了 |
 | 5 | Patterns v0.1（27 種。複数のコンポーネントを組み合わせた画面の型） | 完了（v0.1 確定。2026-11-28） |
 | 6 | Pages（Reference Pages。Registry の第 4 層） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
-| 7 | Registry & Gallery | 予定 |
-| 8 | Agent Skills | 予定 |
-| 9 | Benchmarks | 予定 |
+| 7 | Registry & Gallery | v0.1 公開準備中（検品失敗の原因調査、正式全件検品、権利確認） |
+| 8 | Agent Skills | 未着手 |
+| 9 | Benchmarks | 未着手 |
 
-Registry は、Design Tokens、Components、Patterns、Pages の 4 つの層で構成する。Pages は第 4 層で、Components と Patterns を組み合わせた業務の画面の参照の実装である。全体は 30 種類で、初期の 20 種類（Dashboard 2、Data Management 4、Analytics 3、Workflows 2、Settings 3、Authentication & Onboarding 4、Administration 2）を先に作る。初期の 20 種類は、共有する業務モデル、模擬のバックエンド、画面の移動の契約、検品の方式（共通の基盤）の上に実装し、Reference Application（仮の名前 Flow Business）で接続した（[Pages](docs/web/pages/overview.md)、[Pages の共通の契約](docs/web/pages/reference-contract.md)、[Pages Integration Review](docs/web/pages/integration-review.md)）。残りの 10 種類は将来の対象である。
+公式サイトと Registry の固定版は未公開で、公開 URL からの導入はまだできない。公開前後の検品と配信手順は [v0.1.0 公開準備](docs/web/registry-gallery/release-preparation.md) に記録している。
+
+Registry は、Design Tokens、Components、Patterns、Pages の 4 つの層で構成する。Pages は第 4 層で、Components と Patterns を組み合わせた業務の画面の参照の実装である。全体は 30 種類で、初期の 20 種類（Dashboard 2、Data Management 4、Analytics 3、Workflows 2、Settings 3、Authentication & Onboarding 4、Administration 2）を先に作る。初期の 20 種類は、共有する業務モデル、模擬のバックエンド、画面の移動の契約、検品の方式（共通の基盤）の上に実装し、Reference Applicationで接続した（[Pages](docs/web/pages/overview.md)、[Pages の共通の契約](docs/web/pages/reference-contract.md)、[Pages Integration Review](docs/web/pages/integration-review.md)）。残りの 10 種類は将来の対象である。
 
 今後、AI エージェントが再現できるデザインシステムへ発展させることを目標にしている。
 
@@ -231,4 +233,4 @@ Web で実装するときの技術構成は [Web 技術スタック](docs/web/st
 
 図は [draw.io](https://www.drawio.com/) で作成している。正本は `docs/diagrams/*.drawio` で、そこから書き出したライト用とダーク用の SVG を掲載している。`.drawio` は `scripts/diagrams/gen.py`（Advanced Components の図は `gen_advanced.py`、Data Display の図は `gen_data_display.py`、App Structure の図は `gen_app_structure.py`、Data Browsing の図は `gen_data_browsing.py`、Forms & Workflows の図は `gen_forms_workflows.py`、Data Analysis の図は `gen_data_analysis.py`、System & Account の図は `gen_system_account.py` と `sa_*.py`、Patterns Integration Review の図は `gen_patterns_integration.py`、Pages の図は `gen_pages_<グループ>.py`（共通の基盤は `gen_pages_foundation.py`、Integration Review は `gen_pages_integration.py`））で生成し、`scripts/diagrams/build.sh` で SVG まで書き出せる。
 
-ライセンスは未定。
+Flow Design が権利を有する部分には [MIT ライセンス](LICENSE)を適用する。第三者由来の部分は [第三者通知](registry/THIRD_PARTY_NOTICES.md)を参照。Home・Gallery の掲載画像に表示される第三者要素の通知は [掲載画像の第三者通知](SOURCE_IMAGE_NOTICES.md)を参照。来歴を確認できていない素材について、MIT による利用許諾を表明するものではない。権利確認の状況は [ライセンス監査](docs/web/registry-gallery/license-audit.md)に記録している。

@@ -653,15 +653,18 @@ scripts/diagrams/build.sh pages-dashboard-flow    # 図を指定して、.drawio
 
 この節は Pages 固有の契約書内にあるが、**リポジトリ全体の実装・検品・レビューに適用する共通の検品規約**である。全担当 Bot は作業前にこの節を読む。以下の 7 段階は現行の検品基盤の構成であり、後続の機能で必要な検品が追加された場合は、その機能も正式な全件検品の対象に含める。
 
+macOS のローカル正式検品は次のコマンドで行う。Linux の GitHub Actions の正式検品は、下の CI 限定の補足に従って 7 段階を 1 回実行する。
+
 ```sh
 caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW_TEST_PORT>
 ```
 
-- 1 回の起動で、次の 7 段階を 2 回続けて実行する：`typecheck` → `preview:build` → `test:tokens` → `test:ssr` → `test:patterns` → `test:pages` → `test:components`。
+- macOS の `full-pair.sh` は、1 回の起動で次の 7 段階を 2 回続けて実行する：`typecheck` → `preview:build` → `test:tokens` → `test:ssr` → `test:patterns` → `test:pages` → `test:components`。
 - `test:components` は、すべての spec を実行する（`test:ssr`、`test:patterns`、`test:pages` の検品を含む）。
-- 判定は、`verdict.json` と終了コードで行う。`summary.jsonl` の 14 行（7 段階 × 2 回）がすべて成功し、失敗、flaky、中断、未実行、製品の例外、Vite の再読み込み、環境の異常が 0 件で、各回の前後で HEAD が同じで、作業ツリーに変更がないこと。
+- `full-pair.sh` の生の判定は、`verdict.json` と終了コードで行う。`summary.jsonl` の 14 行（7 段階 × 2 回）がすべて成功し、失敗、flaky、中断、未実行、製品の例外、Vite の再読み込み、環境の異常が 0 件で、各回の前後で HEAD が同じで、作業ツリーに変更がないこと。この判定条件は変えない。**v0.1.0 の初回公開に限り、macOS の2連続合格そのものは公開の必須条件としない**（[公開判断](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)）。
 - 守ること（Patterns Integration Review の 12 章と同じ）：Playwright は 3 ワーカー。排他ロック（`flow-design-verify.lock`）は、同じリポジトリのすべての worktree が共有する。同じマシンで全件の検品を同時に実行しない。出力先は空のディレクトリにし、再利用しない。検品中に対象のコードを変更しない。AC 電源に接続する。正式な Node.js の LTS を使う。
 - 環境の異常で中断した実行は、成功に数えない。
+- Linux の正式全件検品は固定候補で必ず起動し、生の失敗をそのまま保全する。v0.1.0 初回公開は終了を待たずに並行でき、全件合格も失敗ごとの例外承認も必須ではない。重大な製品・安全性・アクセシビリティ等の問題は修正または対象機能を公開範囲から除外し、判明した失敗の未検証範囲を[公開判断の記録](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)に残す。公開判断は生の `verdict.json` を成功に書き換えない。CI候補 `12454a7` は下記の全件評価経路を任意の追加情報として維持し、v0.1.0 Pages gateだけを同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` 成功に変更する。
 - 全件の検品の間は、macOS の Mission Control を数秒より長く開いたままにしない。Mission Control の表示中と、Space を切り替える動きの間、Playwright の WebKit はポインターの入力を正しく受け取らない。検品は、入力が届くまで待つが、検品の制限時間（30 秒）より長く続くと失敗する。待った操作の件数は、`summary.jsonl` の `pointerGuard` に残る（[検品の安定化](./verification-stability.md)）。
 
 #### 検品失敗への対応
@@ -672,9 +675,36 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 2. 製品コードに問題があれば製品コードを修正する。テストの仕様、待機条件、タイムアウトなどが不適切なら、根拠を記録してテストを修正する。環境異常が原因なら環境を改善し、不要なコード変更は行わない。
 3. 検品を通過させるためだけの期待値変更、タイムアウト延長、`skip`、`retry`、例外の除外を禁止する。可能な限り、修正前に失敗し、修正後に成功する回帰テストを用意する。
 4. 独立レビューでは、修正内容に加え、テストが本来保証すべき品質を維持していることを確認する。
-5. 原因と対策を確認した後に、`full-pair.sh` の 1 回の起動に含まれる正式な全件検品を 2 回連続で実施し、両方の判定条件を満たすことを確認する。原因を特定できない場合は、偶然成功しても解消済みと判断せず、調査結果と残存リスクを報告する。
+5. 固定した製品候補で Linux の正式全件検品を起動し、得られた生の失敗を保全してから調査・分類する。GitHub Actions の Quality は下記の 7 段階を 1 回実行し、その実行の証拠を残す。v0.1.0の公開は全件の終了を待たず、公開後に得た失敗も同じ手順で調べる。候補のコード・試験・生成物を変えた場合は、証明された日付のみの例外を除き、新しい SHA で必要な正式検品を起動する。失敗を合格まで繰り返さず、原因と製品影響が不明な場合はその未検証の保証を明示して重大な問題の兆候を調べる。重大な問題を修正も安全に除外もできなければ公開を保留する。macOS 2連続合格や個別の例外承認は必須条件としない。詳細な判断と日付だけの例外は [Quality and release operations](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)に一元化する。
 
 環境由来の報告を失敗から除外する場合も、原因と影響を実測し、除外条件を限定し、ほかの例外を引き続き検出できることを確認する（[検品の安定化](./verification-stability.md)）。
+
+#### GitHub Actions の Quality での全件の検品（CI 限定の補足）
+
+この項は、GitHub Actions の Quality（`.github/workflows/quality.yml`）の実行だけに適用する。ローカルの `full-pair.sh` は、上のとおり 1 回の起動で 7 段階を 2 回実行する（使い方、出力、判定は変わらない）。
+
+- Quality の `preview-full-run1` は `scripts/verify/full-run-ci.sh <出力先> 5489 1` で 7 段階を 1 回実行する。段階の一覧（`STEPS`）、各段階のコマンド、3 ワーカー、ログの集計、行ごとの判定の条件は、`full-pair.sh` と同じファイル（`scripts/verify/full-common.sh`、`summarize-log.mjs`、`verdict.mjs`）を使う。`full-run-ci.sh` は、`GITHUB_ACTIONS=true` でない環境では開始しない。
+- job は `ubuntu-24.04`、固定した版の actions、`.node-version` の Node.js、lockfile からの `npm ci`、Chromium と WebKit、ポート 5489、既存のタイムアウトとリトライの設定を使い、明示した `github.sha` を checkout する。
+- 検品 job は、前後の HEAD と作業ツリーの変更の有無、workflow の実行 ID と attempt、job の名前、runner の image、Node.js と npm の版、lockfile と設定のファイルの SHA-256 を記録する。検品の出力と合わせて、その実行 ID と attempt を名前に含む artifact として、失敗した場合も保存する。
+- 最後の job（check の表示名 `preview-full`。この名前は最後の job だけに付ける）の生の合格経路は、次のすべてを確かめた場合だけ成功にする。生の失敗を評価する別経路は下記に定める。
+  - `plan`、`static`、`preview-full-run1` の結果がすべて success である。
+  - 現在の実行 ID と attempt の名前の artifact に、必要な記録（`summary.jsonl`、`runs.jsonl`、`env.json`、`verdict.json`、検品の前後の記録、`events.log`、7 段階のログ）がそろって読める。
+  - `summary.jsonl` が `STEPS` と同じ順の 7 行で、`run` が 1 である。`runs.jsonl` が 1 行である。
+  - 7 行と終了の記録が、上の行ごとの判定条件を満たし、`verdict.json` が pass で、`full-run-ci.sh` の終了コードが 0 である。
+  - 検品の前後の HEAD と判定 job の checkout が `github.sha` に一致し、作業ツリーが clean である。Node.js、npm、Vite、Playwright、Chromium、WebKit、ワーカー数、ポート、lockfile と設定のファイルを記録し、Node.js と lockfile にある Vite・Playwright の版、設定ファイルの SHA-256 を照合する。判定 job は `npm ci --ignore-scripts` で同じ lockfile の `playwright-core` を導入し、その `browsers.json` にある headless Chromium と Ubuntu 24.04 の WebKit の `browserVersion` が検品の実測値と完全一致することを求める。メタデータの欠落・形式不正・Playwright の版の不一致も不合格とし、判定 job ではブラウザを導入・起動しない。
+- 記録の欠落、形式の誤り、行の重複・不足・順序の誤り、別の workflow・実行 ID・attempt・SHA の記録、job のskip・取消、未実施は不合格にする。生の合格経路ではjobの失敗と終了コードの異常も不合格にする。生の失敗は下記の評価経路だけで個別に扱い、元の失敗記録と終了コードを保存する。job の再実行時は、その attempt の記録だけを照合する。原因が不明な失敗を合格のために再実行してはならず、再実行の前に「検品失敗への対応」に従って原因を調査する。判定の結果（`verdict.json`）は artifact として保存する。
+- 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、検品と判定の 2 つの job を skip する。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
+- runner の image の版、kernel、CPU の数、時刻は記録し、レビューで確認する（不合格の条件にしない）。ホストの負荷が一定だったことは示さない。
+
+公開日だけの変更は、既存の正式Linux証拠を持つ固定基点の直接子で、`registry/releases/manifest.json` の `v0.1.0.release.date` 以外のソース差分がなく、生成差分がその日付と直接の表示だけであると証明した場合に限り、変更箇所の限定検品にできる。固定版の113 JSONと1 tarball、製品・試験・依存・routeは不変とし、最終SHAの `static`、`site-browser`、`registry-install`、権利・配布物の確認を維持する。現行 `date-only-ci.mjs` は任意の継承判定に基点の受理済み全件判定を要求するが、CI候補 `12454a7` の v0.1.0 Pages gate はこの判定を使用しない。文書やCIの変更を日付変更と同じcommitに含めた場合は日付だけの例外を使用しない。
+
+#### Linux の全件検品に失敗した場合の評価経路（固定 `d73255c` の現行CI）
+
+以下の保護Environment承認は全件失敗の任意の追加評価に用いる現行CI契約であり、v0.1.0 Pages gateでは必須ではない。生の全件判定を成功に書き換えず、この評価の不成立だけでv0.1.0公開を否定しない。[v0.1.0 の判断基準](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)を優先する。
+
+Linux の 7 段階は省略せず 1 回実行する。`preview-full-run1` の終了コード、生の `verdict.json`、ログ、テストの選択・期限・retry・skip は変更しない。生の失敗がある場合、`preview-full` は失敗したテストの一覧と件数をログから照合し、保護された GitHub Environment `linux-full-failure-review` の承認履歴を確認する。この Environment は required reviewers と prevent self-review を設定し、管理者bypassを禁止する必要があり、未設定または承認がなければ判定は失敗する。承認者はEnvironmentに明示登録されたUser本人で、リポジトリのread以上の権限が必要である。Teamだけの登録と権限APIの欠落はこの候補では拒否する。承認者は失敗の原因、製品への影響、根拠を各テストIDに対して記録する。テスト固有の分類には正常な製品動作の独立証拠、軽微な製品問題には同じリポジトリの既知Issueを要求する。重大な製品・安全・アクセシビリティ問題、原因や影響が不明な失敗は許容分類に含めない。
+
+承認は同じリポジトリ、workflow、run ID、attempt、checkout SHA/tree、当該attemptの `preview-full-run1` と `preview-full-review` のGitHub job ID、raw artifactの一意なGitHub IDとdigest、および全失敗IDに結び付ける。取得したZIPの実バイトもartifactのdigestと比較する。`preview-full` は生の合格を `raw-pass`、承認された失敗を `evaluated-failures` として保存する。全件評価経路での `preview-full-run1` の生の失敗とQuality run全体のfailureは残り、`preview-full-review` と `preview-full` の成功を要求する。この任意評価は生の原票、v0.1.0の短いQuality job、権利条件を緩めない。CI候補 `12454a7` の `publication-gate` は同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を別に確認し、全件の完了や判定artifactは要求しない。承認コメントと操作手順は [Linux失敗評価](../../quality/linux-failure-review.md) を参照する。
 
 ## 14. 担当ごとのファイル
 
@@ -685,7 +715,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 | Registry の Page | `registry/pages/<グループ>/<page>.tsx` | `registry/patterns/`、`registry/components/`（不具合は報告する） |
 | 個別のプレビュー | `preview/src/reference/pages/<グループ>/*` | `preview/src/reference/` の直下と `services/`、`adapter/`（共通の基盤） |
 | プレビューの一覧 | `preview/src/reference/pages/<グループ>/catalog.ts` | `preview/src/catalog.ts`、`pages/catalog.ts` |
-| 検品 | `preview/tests/pages-<グループ>-*.spec.ts` | `package.json`、`preview/playwright.config.ts`、`scripts/verify/full-pair.sh` |
+| 検品 | `preview/tests/pages-<グループ>-*.spec.ts` | `package.json`、`preview/playwright.config.ts`、`scripts/verify/full-pair.sh`、`scripts/verify/full-run-ci.sh`（CI の入口） |
 | SSR の検品 | `preview/src/ssr/pages-<グループ>-*.tsx`、`preview/tests/pages-<グループ>-ssr.spec.ts` | 既存の `ssr-*.spec.ts` |
 | 図 | `scripts/diagrams/gen_pages_<グループ>.py`、`docs/diagrams/pages-<グループ>-*` | `build.sh`、ほかの担当の生成スクリプト |
 | 資料 | `docs/web/pages/<グループの資料>.md`、`<page>.md` | `overview.md`、`reference-contract.md`、README（実装の状態は、グループの資料と `catalog.ts` への登録で示す。統合の後に、08 が `overview.md` と README を更新する） |

@@ -39,6 +39,68 @@ export const actionLabels = [
 
 export const referenceCatalog: PermissionCatalog<PermissionId> = { areas: permissionAreas, actions: actionLabels }
 
+// Display labels for the reference catalog. IDs, actions and prerequisites remain the
+// same values used by the mock permission service and by Registry Page callbacks.
+const englishAreaLabels: Record<string, string> = {
+  customers: "Customers",
+  contracts: "Contracts",
+  analytics: "Analytics",
+  imports: "Imports",
+  applications: "Applications",
+  members: "Members",
+  roles: "Roles",
+  "settings.org": "Organization settings",
+  audit: "Audit log",
+}
+
+const englishPermissionLabels: Record<PermissionId, string> = {
+  "customers.view": "View customers",
+  "customers.view-restricted": "View restricted customers",
+  "customers.create": "Create customers",
+  "customers.edit": "Edit customers",
+  "customers.delete": "Archive and delete customers",
+  "customers.export": "Export customers",
+  "contracts.view": "View contracts",
+  "contracts.manage": "Create, edit, and cancel contracts",
+  "analytics.view": "View dashboard and analytics",
+  "imports.run": "Import customers",
+  "applications.view": "View applications",
+  "applications.process": "Process applications",
+  "members.view": "View members",
+  "members.manage": "Invite and manage members",
+  "roles.view": "View roles",
+  "roles.manage": "Create, edit, and delete roles",
+  "settings.org.view": "View organization settings",
+  "settings.org.edit": "Change organization settings",
+  "audit.view": "View audit log",
+}
+
+const englishActionLabels: Record<(typeof actionLabels)[number]["id"], string> = {
+  view: "View",
+  create: "Create",
+  edit: "Edit",
+  delete: "Delete",
+  export: "Export",
+  manage: "Manage",
+}
+
+const englishCatalog: PermissionCatalog<PermissionId> = {
+  areas: permissionAreas.map((area) => {
+    const label = englishAreaLabels[area.id]
+    if (!label) throw new Error(`Missing English permission area label: ${area.id}`)
+    return {
+      ...area,
+      label,
+      permissions: area.permissions.map((permission) => ({ ...permission, label: englishPermissionLabels[permission.id] })),
+    }
+  }),
+  actions: actionLabels.map((action) => ({ ...action, label: englishActionLabels[action.id] })),
+}
+
+export function referenceCatalogForLocale(locale: "ja" | "en" = "ja"): PermissionCatalog<PermissionId> {
+  return locale === "en" ? englishCatalog : referenceCatalog
+}
+
 /** 模擬であることの表示（検証用の環境の補足） */
 export const reauthenticateHint = `模擬の環境です。検証用の利用者のパスワードは「${DEMO_PASSWORD}」です。`
 

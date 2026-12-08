@@ -1,11 +1,13 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { writeFileSync } from "node:fs"
 
 import { openedOverlay } from "./helpers"
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
+import { noteWidthFailure, saveWidthFailure } from "./overlay-width-failure"
 
 // 外側の Overlay（Dialog、Alert Dialog、Popover）が開く動きの途中で、中の Select、Combobox、Multi Select を開く順序の検品。
-// 利用者が、外側が開き終わる前（拡大の動きの 240ms の間）に中のメニューを開いた場合と同じ順序である。
+// 利用者が、外側が開き終わる前（拡大の動きの --duration-normal、現行 180ms の間）に中のメニューを開いた場合と同じ順序である。
 // PR #14 で、既存の検品は「開き終わってから操作する」順序にした（検品の範囲が減った）。この spec が、その順序を確かめる。
 // - 外側の開く動き（CSS の transition）を、Web Animations の pause で途中に止めてから中のメニューを開き、動きを再開する
 //   （CPU の負荷に頼らず、毎回、動きの途中で開く）。
@@ -37,6 +39,52 @@ async function pauseOpening(outer: Locator) {
   expect(scale).toBeLessThan(1)
 }
 
+// Popover の対象だけ。opacity の transition が残っていても、scale がすでに 1 なら停止しない。
+// 確認と停止を同じ page.evaluate に入れ、Playwright の往復の間に拡大が終わる余地をなくす。
+async function pauseRunningScale(el: Element, readyTimeoutMs: number) {
+  const running = el.getAnimations().filter((a) => a.playState === "running")
+  const scaleTransition = running.find((a) => "transitionProperty" in a && a.transitionProperty === "scale")
+  const readScale = () => {
+    const value = getComputedStyle(el).scale
+    return value === "none" ? 1 : parseFloat(value)
+  }
+  const scale = readScale()
+  if (!scaleTransition || !(scale < 1)) {
+    return { requested: false, readiness: "not-requested", pending: false, playState: "", scaleAfter: scale }
+  }
+  for (const a of running) a.pause()
+  // ready resolves only after the pending pause has completed. A rejected or
+  // unresolved ready, a finished/cancelled animation, or an endpoint scale fails.
+  const readiness = await new Promise<"resolved" | "rejected" | "timed-out">((resolve) => {
+    const timer = setTimeout(() => resolve("timed-out"), readyTimeoutMs)
+    scaleTransition.ready.then(
+      () => { clearTimeout(timer); resolve("resolved") },
+      () => { clearTimeout(timer); resolve("rejected") },
+    )
+  })
+  return {
+    requested: true,
+    readiness,
+    pending: scaleTransition.pending,
+    playState: scaleTransition.playState,
+    scaleAfter: readScale(),
+  }
+}
+
+async function pauseScaleOpening(outer: Locator) {
+  await expect(outer).toBeVisible()
+  let stopped: Awaited<ReturnType<typeof pauseRunningScale>> | undefined
+  await expect.poll(async () => {
+    const result = await outer.evaluate(pauseRunningScale, 4000)
+    if (result.requested) stopped = result
+    return result.requested
+  }).toBe(true)
+  expect(stopped?.readiness, "scale transition pause must complete within the existing 5-second expect budget").toBe("resolved")
+  expect(stopped?.pending, "scale transition must not be pending").toBe(false)
+  expect(stopped?.playState, "scale transition must remain paused").toBe("paused")
+  expect(stopped?.scaleAfter).toBeLessThan(1)
+}
+
 /** 止めた動きを再開する */
 const resumeOpening = (outer: Locator) => outer.evaluate((el) => el.getAnimations().forEach((a) => a.playState === "paused" && a.play()))
 
@@ -48,7 +96,25 @@ async function expectMenuFitsTrigger(page: Page, trigger: Locator, menuSelector:
   const m = (await menu.boundingBox())!
   // 幅：トリガーの幅に従う（メニューの最小幅より狭いトリガーは、最小幅）
   const min = await menu.evaluate((el) => parseFloat(getComputedStyle(el).minWidth) || 0)
-  expect(Math.abs(m.width - Math.max(t.width, min))).toBeLessThanOrEqual(1)
+  const widthDelta = Math.abs(m.width - Math.max(t.width, min))
+  try {
+    expect(widthDelta).toBeLessThanOrEqual(1)
+  } catch (widthError) {
+    const info = test.info()
+    if (info.title === "Combobox inside a Dialog" && info.project.name === "desktop") {
+      try { noteWidthFailure(info, page, { triggerBox: t, menuBox: m, minWidth: min, widthDelta }) }
+      catch { /* Keep the original width Error. */ }
+    }
+    if (info.title === "Combobox inside a Dialog" && info.project.name === "webkit") {
+      const original = { triggerBox: t, menuBox: m, minWidth: min, widthDelta }
+      try {
+        writeFileSync(info.outputPath("overlay-width-failure.json"), JSON.stringify(original, null, 2))
+      } catch {
+        try { console.error(`OVERLAY-WIDTH-OUTPUT-FAILED ${JSON.stringify(original)}`) } catch { /* Keep the width failure. */ }
+      }
+    }
+    throw widthError
+  }
   // 位置：トリガーの上か下に接している（間隔は sideOffset の範囲）
   const gap = m.y >= t.y + t.height ? m.y - (t.y + t.height) : t.y - (m.y + m.height)
   expect(gap).toBeGreaterThanOrEqual(0)
@@ -63,6 +129,10 @@ async function expectSelectAnchorUsesLayoutWidth(trigger: Locator, menu: Locator
 }
 
 test.describe("opening a menu while the outer overlay is still opening", { tag: "@webkit" }, () => {
+  test.afterEach(async ({}, info) => {
+    try { await saveWidthFailure(info) } catch { /* Keep the original test result. */ }
+  })
+
   test("Combobox inside a Dialog", async ({ page }) => {
     await page.goto("/#/combobox")
     await page.getByRole("heading", { level: 1 }).waitFor()
@@ -119,11 +189,13 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
   })
 
   test("Select inside a Popover", async ({ page }) => {
+    // この検品は、motion-safe の拡大が存在する条件でだけ成立する。
+    await page.emulateMedia({ reducedMotion: "no-preference" })
     await page.goto("/#/popover")
     await page.getByRole("heading", { level: 1 }).waitFor()
     await page.getByTestId("popover-filter-trigger").click()
     const popover = page.getByTestId("popover-filter")
-    await pauseOpening(popover)
+    await pauseScaleOpening(popover)
     const select = page.getByTestId("popover-filter-owner")
     await select.click()
     await expect(page.locator("[data-slot=select-content][data-open]")).toBeVisible()

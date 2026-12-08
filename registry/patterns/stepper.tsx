@@ -20,6 +20,15 @@ import type { StepItem } from "@/patterns/step-flow"
 //   支援技術には、閉じた一覧の aria-current の代わりに、番号の後に現在のステップの名前を伝える（sr-only）。
 
 const statusText = { complete: "完了", current: "現在のステップ", "needs-review": "要確認", upcoming: "未完了" } as const
+type StepperLabels = Partial<{
+  status: Partial<Record<StepItem["status"], string>>
+  future: string
+  position: (position: number, total: number | null) => string
+  current: string
+  currentNamed: (label: string) => string
+  allSteps: string
+}>
+const StepperLabelsContext = React.createContext<StepperLabels>({})
 
 function Marker({ item }: { item: StepItem }) {
   return (
@@ -47,6 +56,7 @@ function Marker({ item }: { item: StepItem }) {
 }
 
 function StepLabel({ item }: { item: StepItem }) {
+  const labels = React.useContext(StepperLabelsContext)
   return (
     <span className="flex min-w-0 flex-col gap-0.5 text-left">
       <span
@@ -58,9 +68,9 @@ function StepLabel({ item }: { item: StepItem }) {
         {item.label}
       </span>
       {item.status === "needs-review" ? (
-        <span className="text-caption font-medium text-warning">要確認</span>
+        <span className="text-caption font-medium text-warning">{labels.status?.["needs-review"] ?? "要確認"}</span>
       ) : (
-        <span className="sr-only">（{statusText[item.status]}）</span>
+        <span className="sr-only">{labels.status?.[item.status] ?? `（${statusText[item.status]}）`}</span>
       )}
     </span>
   )
@@ -97,6 +107,7 @@ function StepEntry<Id extends string>({
 }
 
 function HorizontalSteps<Id extends string>({ items, onSelect, total }: { items: StepItem<Id>[]; onSelect?: (id: Id) => void; total: number | null }) {
+  const labels = React.useContext(StepperLabelsContext)
   return (
     <ol className="flex min-w-0 items-start">
       {items.map((item, i) => (
@@ -124,7 +135,7 @@ function HorizontalSteps<Id extends string>({ items, onSelect, total }: { items:
       ))}
       {total === null && (
         <li className="flex min-w-0 flex-1 flex-col gap-2 pt-1.5 text-caption text-muted-foreground [word-break:auto-phrase]">
-          この後の手順は、選んだ内容で決まります
+          {labels.future ?? "この後の手順は、選んだ内容で決まります"}
         </li>
       )}
     </ol>
@@ -149,6 +160,7 @@ function EntryMarker<Id extends string>({ item, onSelect }: { item: StepItem<Id>
 }
 
 function VerticalSteps<Id extends string>({ items, onSelect, total }: { items: StepItem<Id>[]; onSelect?: (id: Id) => void; total: number | null }) {
+  const labels = React.useContext(StepperLabelsContext)
   return (
     <ol className="flex min-w-0 flex-col">
       {items.map((item, i) => (
@@ -164,7 +176,7 @@ function VerticalSteps<Id extends string>({ items, onSelect, total }: { items: S
           </StepEntry>
         </li>
       ))}
-      {total === null && <li className="pl-11 text-caption text-muted-foreground">この後の手順は、選んだ内容で決まります</li>}
+      {total === null && <li className="pl-11 text-caption text-muted-foreground">{labels.future ?? "この後の手順は、選んだ内容で決まります"}</li>}
     </ol>
   )
 }
@@ -180,6 +192,7 @@ function CompactSteps<Id extends string>({
   total: number | null
   currentLabel: "visible" | "hidden"
 }) {
+  const labels = React.useContext(StepperLabelsContext)
   const [open, setOpen] = React.useState(false)
   const listId = React.useId()
   const current = items.find((i) => i.status === "current")
@@ -189,16 +202,16 @@ function CompactSteps<Id extends string>({
       <div className={cn("flex min-w-0 justify-between gap-4", currentLabel === "visible" ? "items-start" : "items-center")}>
         <p className="flex min-w-0 flex-col gap-0.5" data-slot="stepper-current">
           <span className="text-caption text-muted-foreground tabular-nums">
-            {total === null ? `ステップ ${position}` : `ステップ ${position} / ${total}`}
+            {labels.position?.(position, total) ?? (total === null ? `ステップ ${position}` : `ステップ ${position} / ${total}`)}
           </span>
           {currentLabel === "visible" ? (
             <>
               <span className="text-ui font-semibold [overflow-wrap:anywhere] [word-break:auto-phrase]">{current?.label}</span>
-              <span className="sr-only">（現在のステップ）</span>
+              <span className="sr-only">{labels.current ?? "（現在のステップ）"}</span>
             </>
           ) : (
             // 一覧を閉じている間は aria-current="step" の要素が隠れるため、現在のステップの名前を文字で伝える
-            current && <span className="sr-only">（現在のステップ：{current.label}）</span>
+            current && <span className="sr-only">{labels.currentNamed?.(current.label) ?? `（現在のステップ：${current.label}）`}</span>
           )}
         </p>
         <button
@@ -208,7 +221,7 @@ function CompactSteps<Id extends string>({
           onClick={() => setOpen((o) => !o)}
           className="-mr-2 inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 text-ui text-foreground outline-none hover:bg-accent focus-visible:focus-ring"
         >
-          すべての手順
+          {labels.allSteps ?? "すべての手順"}
           <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform duration-(--duration-fast)", open && "rotate-180")} />
         </button>
       </div>
@@ -235,6 +248,7 @@ function Stepper<Id extends string>({
   onSelect,
   layout = "auto",
   currentLabel = "visible",
+  labels,
   "aria-label": label = "手順",
   className,
   ...props
@@ -252,24 +266,29 @@ function Stepper<Id extends string>({
    * Stepper を見出しと離して置く場合は visible（既定）
    */
   currentLabel?: "visible" | "hidden"
+  /** 状態、件数、一覧操作の文言。省略時は日本語。 */
+  labels?: StepperLabels
 }) {
   return (
-    <nav data-slot="stepper" data-layout={layout} aria-label={label} className={cn("@container/stepper w-full min-w-0", className)} {...props}>
-      {layout === "horizontal" && <HorizontalSteps items={items} onSelect={onSelect} total={total} />}
-      {layout === "vertical" && <VerticalSteps items={items} onSelect={onSelect} total={total} />}
-      {layout === "compact" && <CompactSteps items={items} onSelect={onSelect} total={total} currentLabel={currentLabel} />}
-      {layout === "auto" && (
-        <>
-          <div data-slot="stepper-wide" className="hidden @xl/stepper:block">
-            <HorizontalSteps items={items} onSelect={onSelect} total={total} />
-          </div>
-          <div data-slot="stepper-narrow" className="@xl/stepper:hidden">
-            <CompactSteps items={items} onSelect={onSelect} total={total} currentLabel={currentLabel} />
-          </div>
-        </>
-      )}
-    </nav>
+    <StepperLabelsContext.Provider value={labels ?? {}}>
+      <nav data-slot="stepper" data-layout={layout} aria-label={label} className={cn("@container/stepper w-full min-w-0", className)} {...props}>
+        {layout === "horizontal" && <HorizontalSteps items={items} onSelect={onSelect} total={total} />}
+        {layout === "vertical" && <VerticalSteps items={items} onSelect={onSelect} total={total} />}
+        {layout === "compact" && <CompactSteps items={items} onSelect={onSelect} total={total} currentLabel={currentLabel} />}
+        {layout === "auto" && (
+          <>
+            <div data-slot="stepper-wide" className="hidden @xl/stepper:block">
+              <HorizontalSteps items={items} onSelect={onSelect} total={total} />
+            </div>
+            <div data-slot="stepper-narrow" className="@xl/stepper:hidden">
+              <CompactSteps items={items} onSelect={onSelect} total={total} currentLabel={currentLabel} />
+            </div>
+          </>
+        )}
+      </nav>
+    </StepperLabelsContext.Provider>
   )
 }
 
 export { Stepper }
+export type { StepperLabels }

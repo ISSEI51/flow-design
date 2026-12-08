@@ -75,6 +75,19 @@ test.describe("Metric Format", () => {
     expect(formatMetricValue(0.0004, { style: "ratio" })).toMatchObject({ text: "0.1%未満", approximate: true })
     expect(formatMetricValue(0.1 + 0.2, { style: "ratio" })).toMatchObject({ text: "30%", exactText: "30%", approximate: false })
     expect(formatMetricValue(12_345, { style: "currency", currency: "USD", locale: "en-US", notation: "standard" })).toMatchObject({ text: "$12,345", approximate: false })
+    const englishRatio = { style: "ratio" as const, locale: "en-US" }
+    expect(formatMetricValue(0.00004, englishRatio)).toMatchObject({ text: "Between 0% and 0.1%", approximate: true })
+    expect(formatMetricValue(-0.00004, englishRatio)).toMatchObject({ text: "Between −0.1% and 0%", approximate: true })
+    expect(formatMetricValue(0, englishRatio)!.text).toBe("0%")
+    expect(formatMetricValue(0.001, englishRatio)!.text).toBe("0.1%")
+    expect(formatMetricValue(0.4, { style: "currency", currency: "JPY", locale: "en-US" })!.text).toBe("Between ¥0 and ¥1")
+    expect(formatDifference(0.00004, englishRatio)).toBe("Between 0% and +0.1%")
+    expect(formatDifference(-0.00004, englishRatio)).toBe("Between −0.1% and 0%")
+    const up = describeComparison(compareValues({ current: ready(0.10004), baseline: ready(0.1), kind: "ratio" }), { kind: "ratio", format: englishRatio })
+    const down = describeComparison(compareValues({ current: ready(0.1), baseline: ready(0.10004), kind: "ratio" }), { kind: "ratio", format: englishRatio })
+    expect(up.text).toBe("Between 0pt and +0.1pt")
+    expect(down.text).toBe("Between −0.1pt and 0pt")
+    expect(describeComparison(compareValues({ current: ready(100.00004), baseline: ready(100) }), { format: { locale: "en-US" }, show: "rate" }).text).toBe("Between 0% and +0.1%")
   })
 
   test("NaN, Infinity, null and undefined are not formatted", () => {
@@ -119,6 +132,16 @@ test.describe("Comparison", () => {
     for (const [c, b] of [[1, 0], [0, 0], [-1, -2], [5, Number.NaN], [Infinity, 1]] as const) {
       expect(describeComparison(compareValues({ current: ready(c), baseline: ready(b) })).text).not.toMatch(/NaN|Infinity|∞/)
     }
+  })
+
+  test("English comparison labels preserve the same computed result", () => {
+    const format = { style: "currency" as const, currency: "JPY", locale: "en-US" }
+    const same = compareValues({ current: ready(100), baseline: ready(100) })
+    expect(describeComparison(same, { format }).text).toBe("No change")
+    expect(describeComparison(same).text).toBe("変化なし")
+    const improved = compareValues({ current: ready(120), baseline: ready(100) })
+    expect(describeComparison(improved, { format, direction: "increase" })).toMatchObject({ text: "+20.0%", evaluationLabel: "improved" })
+    expect(describeComparison(compareValues({ current: ready(120), baseline: { status: "unavailable" } }), { format }).text).toBe("Comparison data unavailable")
   })
 
   test("evaluation is defined by direction, not by the sign of the change", () => {

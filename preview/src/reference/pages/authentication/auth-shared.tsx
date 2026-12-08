@@ -1,3 +1,4 @@
+import { usePageText } from "@/pages/authentication/page-locale"
 import { useState, type ReactNode } from "react"
 
 import {
@@ -16,19 +17,19 @@ import {
 } from "../.."
 
 // Authentication & Onboarding のプレビューの共通の部品（プレビュー専用。Registry には含めない）。
-// - 製品のロゴ（Flow Business は Reference Application の仮の名前）
+// - 参照アプリケーションのロゴ
 // - 検証用の案内（模擬の環境であること、検証用のアカウント、模擬の送信の記録）。製品の UI ではないことを明記する
 // - 認証の後の移動先の決定（復帰先の解釈と、現在の権限での確認）
 // - 画面の間で受け渡す値（メモリだけに持つ。URL とストレージに書かない）
 
-/** 製品のロゴ（製品名を含む）。Reference Application の仮の名前 */
+/** 参照アプリケーションのロゴ（表示名を含む） */
 export function ProductLogo() {
   return (
     <span className="flex items-center gap-3 text-ui font-semibold" data-testid="auth-product-logo">
       <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-primary text-ui font-semibold text-primary-foreground">
-        F
+        R
       </span>
-      Flow Business
+      Reference Application
     </span>
   )
 }
@@ -107,7 +108,7 @@ const mailLabels: Record<MockMessage["kind"], string> = {
   "already-registered": "登録済みのお知らせ（確認コードなし）",
 }
 
-const formatTime = (at: number) => new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at))
+const formatTime = (at: number, locale: "ja" | "en") => new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at))
 
 /**
  * 検証用の案内（製品の UI ではない）。模擬の環境であること、検証用のアカウント、模擬の送信の記録を示す。
@@ -120,6 +121,7 @@ export function DemoNotice({
   invitations,
   revision,
   testId = "auth-demo",
+  locale = "ja",
 }: {
   backend: ReferenceBackend
   /** 送信の記録を示すメールアドレス（入力中の値） */
@@ -130,7 +132,9 @@ export function DemoNotice({
   /** 送信の記録を読み直すきっかけ（画面の要求の後に変える） */
   revision?: number
   testId?: string
+  locale?: "ja" | "en"
 }) {
+  const t = usePageText()
   const [open, setOpen] = useState(false)
   const to = email?.trim() ?? ""
   const messages = to ? backend.control.outbox(to).slice(-3).reverse() : []
@@ -138,68 +142,62 @@ export function DemoNotice({
   const now = backend.clock.now()
   return (
     <section aria-labelledby={`${testId}-title`} className="flex flex-col gap-3 rounded-lg bg-muted p-4 text-ui" data-testid={testId} data-revision={revision}>
-      <h2 id={`${testId}-title`} className="text-ui font-semibold">
-        検証用の環境です
-      </h2>
-      <p className="text-muted-foreground [word-break:auto-phrase]">実際のパスワードや認証情報を入力しないでください。メールは送信せず、模擬の送信の記録だけを残します。</p>
-      {showAccounts && (
+      <h2 id={`${testId}-title`} className="text-ui font-semibold">{t("検証用の環境です")}</h2>
+      <p className="text-muted-foreground [word-break:auto-phrase]">{t("実際のパスワードや認証情報を入力しないでください。メールは送信せず、模擬の送信の記録だけを残します。")}</p>
+      {t(showAccounts && (
         <details className="group" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-          <summary className="min-h-10 cursor-pointer content-center rounded-sm font-medium outline-none focus-visible:focus-ring">検証用のアカウント</summary>
-          {open && (
+          <summary className="min-h-10 cursor-pointer content-center rounded-sm font-medium outline-none focus-visible:focus-ring">{t("検証用のアカウント")}</summary>
+          {t(open && (
             <div className="flex flex-col gap-2 pt-2">
-              <p className="text-muted-foreground">
-                パスワードはすべて <code className="font-mono text-foreground">{DEMO_PASSWORD}</code>
+              <p className="text-muted-foreground">{t("パスワードはすべて ")}<code className="font-mono text-foreground">{t(DEMO_PASSWORD)}</code>
               </p>
               <ul className="flex flex-col gap-1" data-testid={`${testId}-accounts`}>
-                {demoAccounts.map((a) => (
+                {t(demoAccounts.map((a) => (
                   <li key={a.userId} className="flex min-w-0 flex-col">
-                    <span className="[word-break:break-all]">{a.email}</span>
-                    <span className="text-caption text-muted-foreground">{a.note}</span>
+                    <span className="[word-break:break-all]">{t(a.email)}</span>
+                    <span className="text-caption text-muted-foreground">{t(a.note)}</span>
                   </li>
-                ))}
+                )))}
               </ul>
             </div>
-          )}
+          ))}
         </details>
-      )}
-      {to && (
+      ))}
+      {t(to && (
         <div className="flex flex-col gap-1" data-testid={`${testId}-outbox`}>
-          <p className="font-medium">模擬の送信の記録（{to}）</p>
-          {messages.length === 0 ? (
-            <p className="text-muted-foreground" data-testid={`${testId}-outbox-empty`}>
-              送信の記録はありません。
-            </p>
+          <p className="font-medium">{t("模擬の送信の記録（")}{t(to)}）</p>
+          {t(messages.length === 0 ? (
+            <p className="text-muted-foreground" data-testid={`${testId}-outbox-empty`}>{t("送信の記録はありません。")}</p>
           ) : (
             <ul className="flex flex-col gap-1">
-              {messages.map((m, i) => (
+              {t(messages.map((m, i) => (
                 <li key={`${m.at}-${i}`} data-testid={`${testId}-message`} data-kind={m.kind}>
-                  {formatTime(m.at)} {mailLabels[m.kind]}
-                  {m.code && (
+                  {t(formatTime(m.at, locale))} {t(mailLabels[m.kind])}
+                  {t(m.code && (
                     <>
-                      ：<code className="font-mono text-foreground" data-testid={`${testId}-code`}>{m.code}</code>
+                      ：<code className="font-mono text-foreground" data-testid={`${testId}-code`}>{t(m.code)}</code>
                     </>
-                  )}
-                  {m.expiresAt !== null && <span className="text-muted-foreground">（{m.expiresAt > now ? `${formatTime(m.expiresAt)} まで有効` : "期限切れ"}）</span>}
+                  ))}
+                  {t(m.expiresAt !== null && <span className="text-muted-foreground">（{t(m.expiresAt > now ? `${formatTime(m.expiresAt, locale)} まで有効` : "期限切れ")}）</span>)}
                 </li>
-              ))}
+              )))}
             </ul>
-          )}
+          ))}
         </div>
-      )}
-      {invitations && pending.length > 0 && (
+      ))}
+      {t(invitations && pending.length > 0 && (
         <div className="flex flex-col gap-1">
-          <p className="font-medium">招待のリンク（模擬）</p>
+          <p className="font-medium">{t("招待のリンク（模擬）")}</p>
           <ul className="flex flex-col">
-            {pending.map((i) => (
+            {t(pending.map((i) => (
               <li key={i.id}>
                 <button type="button" className="min-h-10 rounded-sm text-left underline underline-offset-4 outline-none focus-visible:focus-ring [overflow-wrap:anywhere]" onClick={() => invitations.onOpen(i.token)} data-testid={`${testId}-invitation`} data-email={i.email}>
-                  {i.email} あての招待を開く
-                </button>
+                  {t(i.email)}{t(" あての招待を開く")}</button>
               </li>
-            ))}
+            )))}
           </ul>
         </div>
-      )}
+      ))}
     </section>
   )
 }

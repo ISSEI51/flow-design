@@ -52,7 +52,7 @@ import { ProductLogo } from "../authentication/auth-shared"
 import { GettingStartedPanel, GettingStartedReopen, useGettingStarted } from "../authentication/getting-started-panel"
 import { AppNotifications, appNotificationContent, useAppNotificationFeed } from "./app-notifications"
 
-// Reference Application（Flow Business）の App Shell（プレビュー専用。Registry には含めない）。
+// Reference Applicationの App Shell（プレビュー専用。Registry には含めない）。
 // ReferencePreview の layout に接続する。画面の内容だけが履歴の項目ごとに作り直され、この Shell は移動しても保たれる。
 // - 認証の画面（shell が minimal の route）と、表示する移動先がない間（再認証の画面、切り替えの直後）は、外側を囲まない。
 // - Sidebar：業務の順序で、主な入口だけを並べる（20 種類すべてを並べない）。深い画面（詳細、編集、比較、明細、契約の登録、
@@ -105,17 +105,17 @@ export function homeDestination(grants: ReferenceGrants | null): ReferenceDestin
 }
 
 /** layout：組織への所属が必要な画面だけを App Shell で囲む */
-export function ReferenceAppLayout(context: ReferenceLayoutContext) {
+export function ReferenceAppLayout(context: ReferenceLayoutContext, locale: "ja" | "en" = "ja") {
   const { children, destination: shown, scope, session } = context
   if (!shown || referenceRoutes[shown.route].access !== "workspace" || !scope || !session) return <>{children}</>
   return (
-    <AppFrame {...context} shown={shown} scope={scope}>
+    <AppFrame {...context} shown={shown} scope={scope} locale={locale}>
       {children}
     </AppFrame>
   )
 }
 
-function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspace, backend }: ReferenceLayoutContext & { shown: ReferenceDestination; scope: RequestScope; children: ReactNode }) {
+function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspace, backend, locale }: ReferenceLayoutContext & { shown: ReferenceDestination; scope: RequestScope; children: ReactNode; locale: "ja" | "en" }) {
   const scopeKey = referenceScopeKey(scope)
   const accessSignal = useAccessSignal(scope.workspaceId)
   const access = useAccess<string, string, ReferenceGrants>({ scopeKey, revision: accessSignal, fetcher: ({ signal }) => backend.api.access.get(scope, { signal }) })
@@ -140,9 +140,9 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
     for (const t of toastsRef.current) dismiss(t.id)
   }, [scopeKey, dismiss])
 
-  const { feed, targetSignal } = useAppNotificationFeed({ backend, scope, revision: grants?.revision ?? null, verified: grants !== null, holdIncoming: centerOpen })
+  const { feed, targetSignal } = useAppNotificationFeed({ backend, scope, revision: grants?.revision ?? null, verified: grants !== null, holdIncoming: centerOpen, locale })
   const gettingStarted = useGettingStarted(backend, scope)
-  const status = useSystemIssues(backend, scopeKey)
+  const status = useSystemIssues(backend, scopeKey, locale)
   const workspaceName = session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
 
   // Checklist の非表示と再表示で、押したボタンが消えた場合に、フォーカスを再表示の入口と Checklist へ移す
@@ -161,22 +161,23 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
   }, [presentation])
 
   return (
-    <AppShell sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId} data-access={verified ? "verified" : grants ? "checking" : "pending"}>
-      <AppSidebar router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} />
+    <AppShell sidebarOpen={sidebarOpen} onSidebarOpenChange={setSidebarOpen} keyboardShortcut={false} skipLinkLabel={locale === "en" ? "Skip to main content" : undefined} data-testid="app-shell" data-user={scope.userId} data-workspace={scope.workspaceId} data-access={verified ? "verified" : grants ? "checking" : "pending"}>
+      <AppSidebar router={router} session={session} scope={scope} setWorkspace={setWorkspace} backend={backend} shown={shown} grants={grants} home={home} workspaceName={workspaceName} locale={locale} />
       <AppShellBody>
         <AppShellHeader className="gap-2">
-          <SidebarTrigger className="-ml-2" data-testid="app-sidebar-trigger" />
+          <SidebarTrigger className="-ml-2" aria-label={locale === "en" ? "Menu" : undefined} data-testid="app-sidebar-trigger" />
           <span className="min-w-0 truncate text-ui text-muted-foreground md:hidden">{workspaceName}</span>
           <div className="ms-auto flex items-center gap-1">
-            {onHome && <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} />}
-            <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} canViewContent={(item) => appNotificationContent(item, { verified, grants, targetSignal })} />
+            {onHome && <GettingStartedReopen gettingStarted={gettingStarted} buttonRef={reopenRef} locale={locale} />}
+            <AppNotifications feed={feed} open={centerOpen} onOpenChange={setCenterOpen} router={router} scope={scope} workspaceName={workspaceName} locale={locale} canViewContent={(item) => appNotificationContent(item, { verified, grants, targetSignal })} />
           </div>
         </AppShellHeader>
-        {status.issues.length > 0 && <SystemBanner issues={status.issues} settlingIds={status.settlingIds} data-testid="app-banner" />}
+        {status.issues.length > 0 && <SystemBanner issues={status.issues} settlingIds={status.settlingIds} locale={locale} data-testid="app-banner" />}
         <AppShellMain pageKey={pageKey} scrollOnNavigate={router.entry.arrival === "pop" ? false : "top"} focusOnNavigate={router.entry.arrival === "pop" ? false : "heading"} data-testid="app-main">
           {onHome && (
             <GettingStartedPanel
               gettingStarted={gettingStarted}
+              locale={locale}
               router={router}
               checklistRef={checklistRef}
               className="flex w-full max-w-[calc(40rem+3rem)] flex-col gap-3 px-4 pt-4 md:px-6 md:pt-6"
@@ -190,6 +191,7 @@ function AppFrame({ children, shown, scope, pageKey, router, session, setWorkspa
 }
 
 function AppSidebar({
+  locale,
   router,
   session,
   scope,
@@ -205,15 +207,17 @@ function AppSidebar({
   grants: ReferenceGrants | null
   home: ReferenceDestination
   workspaceName: string
+  locale: "ja" | "en"
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const [menuWorkspace, setMenuWorkspace] = useState(scope.workspaceId)
   useEffect(() => setMenuWorkspace(scope.workspaceId), [scope.workspaceId])
   const currentId = shown.route === home.route ? "home" : (currentOf[shown.route] ?? "")
   const entries = useMemo(() => {
-    const homeEntry: NavEntry = { id: "home", label: "ホーム", icon: House, route: home.route, needs: [] }
-    return [homeEntry, ...workItems, ...adminItems].filter((e) => has(grants, e.needs) || e.needs.length === 0)
-  }, [grants, home.route])
+    const homeEntry: NavEntry = { id: "home", label: locale === "en" ? "Home" : "ホーム", icon: House, route: home.route, needs: [] }
+    const labels: Record<string, string> = { operations: "Operations", customers: "Customers", analytics: "Analytics", import: "Import", members: "Members", roles: "Roles" }
+    return [homeEntry, ...workItems, ...adminItems].filter((e) => has(grants, e.needs) || e.needs.length === 0).map((e) => locale === "en" ? { ...e, label: labels[e.id] ?? e.label } : e)
+  }, [grants, home.route, locale])
   if (!session) return null
   const go = (target: ReferenceDestination, options?: Parameters<typeof router.navigate>[1]) => {
     if (isMobile) setOpenMobile(false)
@@ -222,7 +226,7 @@ function AppSidebar({
   const toItem = (e: NavEntry): NavLinkItem => ({ id: e.id, label: e.label, icon: e.icon, href: router.href(destination(e.route as "data.list")) })
   const work = entries.filter((e) => e.id === "home" || workItems.some((w) => w.id === e.id))
   const admin = entries.filter((e) => adminItems.some((a) => a.id === e.id))
-  const groups: NavGroup[] = [{ items: work.map(toItem) }, ...(admin.length > 0 ? [{ label: "管理", items: admin.map(toItem) }] : [])]
+  const groups: NavGroup[] = [{ items: work.map(toItem) }, ...(admin.length > 0 ? [{ label: locale === "en" ? "Administration" : "管理", items: admin.map(toItem) }] : [])]
   const memberships = session.memberships.filter((m) => m.status === "active")
   return (
     <Sidebar collapsible="icon" data-testid="app-sidebar">
@@ -234,6 +238,7 @@ function AppSidebar({
       <SidebarContent>
         <SidebarNav
           groups={groups}
+          aria-label={locale === "en" ? "Main menu" : undefined}
           currentId={currentId}
           onNavigate={(id, event) => {
             event.preventDefault()
@@ -245,7 +250,7 @@ function AppSidebar({
       <SidebarFooter>
         <SidebarMenu>
           <SidebarNavItem
-            item={{ id: "settings", label: "設定", icon: Settings, href: router.href(destination("settings.profile")) }}
+            item={{ id: "settings", label: locale === "en" ? "Settings" : "設定", icon: Settings, href: router.href(destination("settings.profile")) }}
             currentId={currentId}
             onNavigate={(_id, event) => {
               event.preventDefault()
@@ -276,7 +281,7 @@ function AppSidebar({
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
-                      <DropdownMenuLabel>組織</DropdownMenuLabel>
+                      <DropdownMenuLabel>{locale === "en" ? "Workspaces" : "組織"}</DropdownMenuLabel>
                       <DropdownMenuRadioGroup
                         value={menuWorkspace}
                         onValueChange={(v) => {
@@ -300,11 +305,11 @@ function AppSidebar({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => go(destination("settings.profile"))} data-testid="app-menu-profile">
                   <UserRound />
-                  プロフィール
+                  {locale === "en" ? "Profile" : "プロフィール"}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => go(destination("settings.notifications"))} data-testid="app-menu-notifications">
                   <Bell />
-                  通知の設定
+                  {locale === "en" ? "Notification settings" : "通知の設定"}
                 </DropdownMenuItem>
                 {/* 利用者の操作によるログアウト：未保存の変更を確かめてから、ログインの画面へ移り、ログアウトする */}
                 <DropdownMenuItem
@@ -312,7 +317,7 @@ function AppSidebar({
                   data-testid="app-menu-sign-out"
                 >
                   <LogOut />
-                  ログアウト
+                  {locale === "en" ? "Sign out" : "ログアウト"}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -336,12 +341,23 @@ const serviceImpact: Partial<Record<ServiceComponent, string>> = {
   notifications: "お知らせ",
   auth: "ログインと再認証",
 }
+const englishServiceImpact: Partial<Record<ServiceComponent, string>> = {
+  customers: "customer lists, details, creation, and editing", analytics: "dashboards and analytics",
+  imports: "imports and job status", applications: "application lists and processing",
+  members: "member and role management", settings: "settings display and changes",
+  notifications: "notifications", auth: "sign in and reauthentication",
+}
+const englishServiceLabels: Record<ServiceComponent, string> = {
+  customers: "Customers", analytics: "Analytics", imports: "Imports", applications: "Applications",
+  members: "Members", settings: "Settings", notifications: "Notifications", auth: "Authentication",
+}
 
 /**
  * 製品の全体に関わる問題（オフライン、機能の障害、メンテナンス）を、System Banner の問題にする。
  * 領域ごとの影響は、各画面が、その領域に示す（Banner は、全体の状況を 1 か所に示す）
  */
-function useSystemIssues(backend: ReferenceLayoutContext["backend"], scopeKey: string) {
+function useSystemIssues(backend: ReferenceLayoutContext["backend"], scopeKey: string, locale: "ja" | "en" = "ja") {
+  const en = locale === "en"
   const browserOnline = useMemo(
     () => ({ get: () => !backend.control.isOffline(), subscribe: (onChange: () => void) => backend.subscribe((e) => (e.type === "system" || e.type === "reset" ? onChange() : undefined)) }),
     [backend]
@@ -358,19 +374,21 @@ function useSystemIssues(backend: ReferenceLayoutContext["backend"], scopeKey: s
       id: "offline",
       condition: "offline",
       scope: "product",
-      title: "オフラインです",
-      impact: "保存や取り込みなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。",
+      title: en ? "Offline" : "オフラインです",
+      impact: en ? "Changes such as saving and importing are unavailable. The displayed content was loaded before the connection was lost." : "保存や取り込みなどの変更はできません。表示中の内容は、接続が切れる前に取得したものです。",
       immediate: true,
     })
   const components = services.data?.components
   if (components && connectivity.status !== "offline") {
     for (const [component, health] of Object.entries(components) as [ServiceComponent, string][]) {
+      const label = en ? englishServiceLabels[component] : serviceComponentLabels[component]
+      const impact = en ? englishServiceImpact[component] : serviceImpact[component]
       if (health === "outage")
-        issues.push({ id: `service:${component}`, condition: "partial-outage", scope: "pages", title: `${serviceComponentLabels[component]}を利用できません`, impact: serviceImpact[component] ? `${serviceImpact[component]}を利用できません。ほかの機能は利用できます。` : undefined })
+        issues.push({ id: `service:${component}`, condition: "partial-outage", scope: "pages", title: en ? `${label} is unavailable` : `${label}を利用できません`, impact: impact ? (en ? `${impact} are unavailable. Other features remain available.` : `${impact}を利用できません。ほかの機能は利用できます。`) : undefined })
       else if (health === "degraded")
-        issues.push({ id: `service:${component}`, condition: "degraded", scope: "pages", title: `${serviceComponentLabels[component]}の応答が遅くなっています` })
+        issues.push({ id: `service:${component}`, condition: "degraded", scope: "pages", title: en ? `${label} is responding slowly` : `${label}の応答が遅くなっています` })
       else if (health === "maintenance")
-        issues.push({ id: `service:${component}`, condition: "maintenance", scope: "pages", title: `${serviceComponentLabels[component]}はメンテナンス中です`, impact: serviceImpact[component] ? `${serviceImpact[component]}は、メンテナンスが終わるまで利用できません。` : undefined })
+        issues.push({ id: `service:${component}`, condition: "maintenance", scope: "pages", title: en ? `${label} is under maintenance` : `${label}はメンテナンス中です`, impact: impact ? (en ? `${impact} are unavailable until maintenance ends.` : `${impact}は、メンテナンスが終わるまで利用できません。`) : undefined })
     }
   }
   const { banner } = summarizeIssues(issues)

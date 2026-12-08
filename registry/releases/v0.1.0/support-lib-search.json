@@ -1,0 +1,19 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-lib-search",
+  "type": "registry:lib",
+  "title": "support-lib-search",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+  ],
+  "files": [
+    {
+      "path": "registry/lib/search.ts",
+      "type": "registry:file",
+      "target": "src/flow-design/lib/search.ts",
+      "content": "// Flow Design の検索の共通処理。Combobox、Multi Select、Command が使う。\n// 検索アルゴリズムを製品に固定しないため、ここでは部分一致の判定だけを持つ。\n// 製品は filter を差し替えるか、filter={null} にしてサーバー側で検索する。\n\n/** 検索の対象として扱う項目。label のほかに、別名や関連キーワードを keywords に持てる。 */\nexport type SearchableItem = {\n  label: string\n  keywords?: readonly string[]\n}\n\nconst KATAKANA = /[ァ-ヶ]/g\n\n/**\n * 比べる前に文字列をそろえる。\n * - NFKC：全角の英数字と半角のカタカナを、半角の英数字と全角のカタカナにそろえる\n * - 大文字と小文字を区別しない\n * - カタカナをひらがなにそろえる（「トウキョウ」と「とうきょう」を同じとみなす）\n * - 空白を 1 つにまとめる\n */\nexport function normalizeSearchText(text: string) {\n  return text\n    .normalize(\"NFKC\")\n    .toLowerCase()\n    .replace(KATAKANA, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))\n    .replace(/\\s+/g, \" \")\n    .trim()\n}\n\n/**\n * 部分一致。検索文字列を空白で区切った語が、すべて texts のどれかに含まれるときに一致とする。\n * 空の検索文字列は、すべてに一致する。\n */\nexport function matchesSearch(texts: readonly string[], query: string) {\n  const q = normalizeSearchText(query)\n  if (q === \"\") return true\n  const haystack = texts.map(normalizeSearchText)\n  return q.split(\" \").every((term) => haystack.some((t) => t.includes(term)))\n}\n\n/** 項目の label と keywords を検索の対象にする filter。Base UI の Combobox と Autocomplete の filter に渡せる。 */\nexport function searchItemFilter<T>(item: T, query: string, itemToString?: (item: T) => string) {\n  if (item && typeof item === \"object\" && \"label\" in item) {\n    const { label, keywords = [] } = item as SearchableItem\n    return matchesSearch([String(label), ...keywords], query)\n  }\n  return matchesSearch([itemToString ? itemToString(item) : String(item)], query)\n}\n"
+    }
+  ]
+}

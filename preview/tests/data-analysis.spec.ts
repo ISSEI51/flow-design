@@ -59,23 +59,40 @@ test.describe("Data Analysis pages", { tag: "@webkit" }, () => {
     })
   }
 
-  test("320px and 2560px: pages and the dashboards do not scroll horizontally", async ({ page, isMobile }) => {
-    test.skip(isMobile, "画面の幅を変えて確かめる")
-    for (const width of [320, 2560]) {
-      await page.setViewportSize({ width, height: 900 })
-      for (const id of [...docPages, "analysis-app?page=business", "analysis-app?page=retention", "analysis-app?page=operations"]) {
-        await page.goto(`/#/${id}`)
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
-        await page.waitForTimeout(400)
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${id} at ${width}`).toBe(true)
-        // 表以外の領域が横にはみ出さない（表は表の領域の中だけで横にスクロールする）
-        const overflow = await page.evaluate(() => {
-          const m = document.querySelector<HTMLElement>("[data-testid=analysis-main]") ?? document.querySelector("main")
-          return m ? m.scrollWidth - m.clientWidth : 0
-        })
-        expect(overflow, `${id} at ${width}`).toBeLessThanOrEqual(1)
-      }
+  // 幅ごとに test を分ける（1 つの test に 16 ページ分の確認を入れると、遅い環境で 30 秒の期限に近づくため）。
+  // 確認の手順、固定の待機、断言、期限は、分ける前と同じである。
+  const horizontalOverflowIds = [...docPages, "analysis-app?page=business", "analysis-app?page=retention", "analysis-app?page=operations"]
+  async function expectNoHorizontalOverflow(page: Page, width: number) {
+    for (const id of horizontalOverflowIds) {
+      await page.goto(`/#/${id}`)
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+      await page.waitForTimeout(400)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${id} at ${width}`).toBe(true)
+      // 表以外の領域が横にはみ出さない（表は表の領域の中だけで横にスクロールする）
+      const overflow = await page.evaluate(() => {
+        const m = document.querySelector<HTMLElement>("[data-testid=analysis-main]") ?? document.querySelector("main")
+        return m ? m.scrollWidth - m.clientWidth : 0
+      })
+      expect(overflow, `${id} at ${width}`).toBeLessThanOrEqual(1)
     }
+  }
+
+  test("320px: pages and the dashboards do not scroll horizontally", async ({ page, isMobile }) => {
+    test.skip(isMobile, "画面の幅を変えて確かめる")
+    await page.setViewportSize({ width: 320, height: 900 })
+    await expectNoHorizontalOverflow(page, 320)
+  })
+
+  test("2560px after 320px in the same document: pages and the dashboards do not scroll horizontally", async ({ page, isMobile }) => {
+    test.skip(isMobile, "画面の幅を変えて確かめる")
+    // 分ける前は、320px で読み込んだ文書の幅を 2560px に変えてから確かめていた（hash だけの goto は文書を読み込み直さない）。
+    // その前提を保つため、320px の最後のページ（運用の監視）を 320px で読み込み、同じ文書のまま幅を変える。
+    await page.setViewportSize({ width: 320, height: 900 })
+    await page.goto("/#/analysis-app?page=operations")
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+    await page.waitForTimeout(400)
+    await page.setViewportSize({ width: 2560, height: 900 })
+    await expectNoHorizontalOverflow(page, 2560)
   })
 })
 

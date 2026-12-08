@@ -49,12 +49,12 @@ type DashboardLink = { href: string; onClick?: (event: React.MouseEvent<HTMLAnch
 type DashboardAction = { id: string; label: string; description?: string; link: DashboardLink; linkLabel?: string }
 
 /** 領域の取得の失敗の表示（AnalysisRegion の error）。前の結果がある再取得の失敗は warning にして、前の結果を残す */
-function regionErrorOf<T>(region: DashboardRegionData<T>, name: string) {
+function regionErrorOf<T>(region: DashboardRegionData<T>, name: string, locale: "ja" | "en" = "ja") {
   if (region.status === "error") {
-    return { title: `${name}を取得できませんでした`, description: "ほかの領域は表示しています。この領域だけを取得し直せます。", onRetry: region.onRetry }
+    return { title: locale === "en" ? `Could not load ${name}` : `${name}を取得できませんでした`, description: locale === "en" ? "Other sections remain available. You can retry this section." : "ほかの領域は表示しています。この領域だけを取得し直せます。", onRetry: region.onRetry }
   }
   if (region.refreshFailed) {
-    return { title: `${name}を更新できませんでした`, description: "前に取得した結果を表示しています。", onRetry: region.onRetry, variant: "warning" as const }
+    return { title: locale === "en" ? `Could not refresh ${name}` : `${name}を更新できませんでした`, description: locale === "en" ? "Previously loaded results are shown." : "前に取得した結果を表示しています。", onRetry: region.onRetry, variant: "warning" as const }
   }
   return null
 }
@@ -148,6 +148,7 @@ function DashboardTrendChart({
   format,
   currentLabel,
   baselineLabel,
+  locale = "ja",
   height = 320,
   testId,
 }: {
@@ -160,6 +161,7 @@ function DashboardTrendChart({
   currentLabel: string
   /** 比較の系列の名前。null の場合は比較の系列を描かない */
   baselineLabel: string | null
+  locale?: "ja" | "en"
   /** 主要なグラフは 320〜480px（Dashboard Layout） */
   height?: number
   testId?: string
@@ -170,7 +172,7 @@ function DashboardTrendChart({
   const firstPartial = points.findIndex((p) => p.inProgress)
   const config = {
     confirmed: { label: currentLabel, color: "var(--chart-1)", indicator: "line" },
-    ...(firstPartial >= 0 ? { partial: { label: "集計の途中", color: "var(--chart-1)", indicator: "dashed" } } : {}),
+    ...(firstPartial >= 0 ? { partial: { label: locale === "en" ? "In progress" : "集計の途中", color: "var(--chart-1)", indicator: "dashed" } } : {}),
     ...(baselineLabel ? { baseline: { label: baselineLabel, color: "var(--border-strong)", indicator: "dashed" } } : {}),
   } satisfies ChartConfig
   // 描画のたびに配列を作り直さない（同じ値で、グラフの線の描き直しの動きを繰り返さない）
@@ -213,13 +215,13 @@ function DashboardTrendChart({
           {firstPartial >= 0 && <Line dataKey="partial" stroke="var(--color-partial)" {...chartStyles.line} strokeDasharray="2 3" dot={{ r: 3, fill: "var(--background)", strokeWidth: 2 }} connectNulls={false} {...chartAnimation} />}
         </ComposedChart>
       </ChartContainer>
-      <ChartDetails>
+      <ChartDetails label={locale === "en" ? "View values as a table" : undefined}>
         <ChartDataTable
           caption={title}
-          data={points.map((p) => ({ period: p.fullLabel, state: p.inProgress ? "集計の途中" : "確定", value: p.value, baseline: p.baseline }))}
+          data={points.map((p) => ({ period: p.fullLabel, state: p.inProgress ? (locale === "en" ? "In progress" : "集計の途中") : (locale === "en" ? "Final" : "確定"), value: p.value, baseline: p.baseline }))}
           columns={[
-            { key: "period", label: "区間" },
-            { key: "state", label: "状態" },
+            { key: "period", label: locale === "en" ? "Period" : "区間" },
+            { key: "state", label: locale === "en" ? "Status" : "状態" },
             { key: "value", label: currentLabel, numeric: true, format: (v) => formatText(v as number, format) },
             ...(baselineLabel ? [{ key: "baseline" as const, label: baselineLabel, numeric: true, format: (v: unknown) => formatText(v as number, format) }] : []),
           ]}
@@ -244,6 +246,7 @@ function DashboardDailyBars({
   days,
   series,
   unit,
+  locale = "ja",
   height = 200,
   testId,
 }: {
@@ -252,6 +255,7 @@ function DashboardDailyBars({
   days: readonly DashboardDailyCount[]
   series: readonly { key: string; label: string }[]
   unit: string
+  locale?: "ja" | "en"
   height?: number
   testId?: string
 }) {
@@ -260,7 +264,7 @@ function DashboardDailyBars({
   const colors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"]
   const config = Object.fromEntries(series.map((s, i) => [s.key, { label: s.label, color: colors[i % colors.length] }])) satisfies ChartConfig
   const rows = days.map((d) => ({ label: d.label, fullLabel: d.fullLabel, ...d.values }))
-  const fmt = (v: unknown) => (typeof v === "number" ? `${v.toLocaleString("ja-JP")}${unit}` : "—")
+  const fmt = (v: unknown) => (typeof v === "number" ? `${v.toLocaleString(locale === "en" ? "en-US" : "ja-JP")}${locale === "en" ? ` ${unit}` : unit}` : "—")
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
       <p id={titleId} className="sr-only">
@@ -281,13 +285,13 @@ function DashboardDailyBars({
           ))}
         </BarChart>
       </ChartContainer>
-      <ChartDetails>
+      <ChartDetails label={locale === "en" ? "View values as a table" : undefined}>
         <ChartDataTable<Record<string, unknown>>
           caption={title}
-          data={days.map((d) => ({ day: d.fullLabel, state: d.inProgress ? "集計の途中" : "確定", ...d.values }))}
+          data={days.map((d) => ({ day: d.fullLabel, state: d.inProgress ? (locale === "en" ? "In progress" : "集計の途中") : (locale === "en" ? "Final" : "確定"), ...d.values }))}
           columns={[
-            { key: "day", label: "日" },
-            { key: "state", label: "状態" },
+            { key: "day", label: locale === "en" ? "Day" : "日" },
+            { key: "state", label: locale === "en" ? "Status" : "状態" },
             ...series.map((s) => ({ key: s.key, label: s.label, numeric: true, format: (v: unknown) => fmt(v) })),
           ]}
         />
@@ -321,6 +325,7 @@ function DashboardBreakdownList({
   onSelect,
   hintId,
   testId,
+  locale = "ja",
 }: {
   items: readonly DashboardBreakdownItem[]
   format: MetricFormat
@@ -333,6 +338,7 @@ function DashboardBreakdownList({
    */
   hintId?: string
   testId?: string
+  locale?: "ja" | "en"
 }) {
   const top = Math.max(0, ...items.map((i) => i.value ?? 0))
   return (
@@ -346,7 +352,7 @@ function DashboardBreakdownList({
             <span className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 text-ui font-medium [word-break:auto-phrase]">{item.label}</span>
               <span className="shrink-0 text-ui tabular-nums" data-slot="breakdown-value">
-                {item.value === null ? <span className="text-muted-foreground">データなし</span> : formatText(item.value, format)}
+                {item.value === null ? <span className="text-muted-foreground">{locale === "en" ? "No data" : "データなし"}</span> : formatText(item.value, format)}
               </span>
             </span>
             <span aria-hidden="true" className="block h-2 w-full rounded-full bg-muted">

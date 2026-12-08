@@ -48,11 +48,28 @@ test("an applied retry whose status withholds its job enters lost and focuses th
   })
   await result.getByRole("button", { name: "失敗した 1件だけを再処理" }).click()
   await expect(page.getByTestId("import-check-start")).toBeFocused()
+  // 下の認可の変更の前の、認可（access.get）と結果（imports.get）の要求の件数
+  const fetched = { access: await control(page).requests("access.get"), imports: await control(page).requests("imports.get") }
   await page.evaluate(() => {
     const c = window.__fdReference!.control
     const role = c.data().roles.find((r) => r.id === "rol_hq_owner")!
     c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "audit.view"))
   })
+  // 押す前に、認可と結果を取得し直してその応答を受け取り、新しい「確認」が表示されて有効になったことを確かめる。
+  // 現在の製品では、認可の変更で「確認」の要素が作り直される。押下と離す間に作り直されると、click が届かず照会されない
+  // （非出荷の対照。macOS の Playwright WebKit、webkit-mobile）。CI（Linux）の失敗がこの経路で起きたかは確定していない。
+  await expect
+    .poll(() =>
+      page.evaluate((n) => {
+        const c = window.__fdReference!.control
+        const access = c.requests("access.get")
+        const imports = c.requests("imports.get")
+        return { access: access.length > n.access, imports: imports.length > n.imports, pending: [...access, ...imports].filter((r) => !r.settled).length }
+      }, fetched)
+    )
+    .toEqual({ access: true, imports: true, pending: 0 })
+  await expect(page.getByTestId("import-check-start")).toBeVisible()
+  await expect(page.getByTestId("import-check-start")).toBeEnabled()
   await page.getByTestId("import-check-start").click()
   await expect(page.getByText("再処理は始まっていました。現在の権限では、処理の状態を表示できません。")).toBeVisible()
   await expect(page.getByTestId("import-heading")).toBeFocused()
@@ -175,7 +192,7 @@ test.describe("import", { tag: "@webkit" }, () => {
     expect(imported.map((x) => x.name)).toEqual(["株式会社はるかぜ工房", "有限会社みずうみ印刷", "株式会社やまびこ物流", "ひだまり食品株式会社", "株式会社つきあかり企画"])
     expect(imported.every((x) => x.source === "import" && x.workspaceId === "ws_hq")).toBe(true)
     // 先頭が 0 の電話番号は、文字列のまま登録される
-    expect(imported[0].phone).toBe("03-5550-0101")
+    expect(imported[0].phone).toBe("01632-960101")
     // 契約は登録しない（MRR は変わらない）
     expect(after.contracts.length).toBe(before.contracts.length)
     // 始めた利用者への、処理の完了の通知
@@ -219,6 +236,8 @@ test.describe("import", { tag: "@webkit" }, () => {
     })
     // 送った値は、表示中の対応付け（7 列目の「メモ」）のもの
     expect(sent.note).toBe("展示会で名刺を交換")
+    // 結果の手順の見出しを待つ。見出しは、受け付けを反映して移動の確認（未保存の変更）の対象から外した後の描画で変わる
+    await expect(page.getByTestId("import-heading")).toHaveText("処理の結果")
     // 新しい取り込み（別の履歴の項目）で、ファイルの差し替えを確かめる
     await page.goto("/#/pages-import?route=workflow.import")
     await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")

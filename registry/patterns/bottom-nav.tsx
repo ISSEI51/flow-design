@@ -103,7 +103,7 @@ function BottomNavItem({
       {
         className: cn(
           "group/bottom-nav-item flex min-h-16 w-full flex-col items-center justify-center gap-1 px-1 pt-2 pb-1.5",
-          "text-caption text-muted-foreground select-none [word-break:auto-phrase]",
+          "text-caption text-muted-foreground select-none",
           "transition-colors duration-(--duration-fast) ease-standard",
           "outline-none focus-visible:focus-ring focus-visible:-outline-offset-2 rounded-sm",
           "aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground",
@@ -123,7 +123,7 @@ function BottomNavItem({
             >
               <Icon className="size-6" />
             </span>
-            <span className="line-clamp-2 max-w-full text-center">{label}</span>
+            <span className="line-clamp-2 max-w-full text-center [overflow-wrap:anywhere]">{label}</span>
           </>
         ),
       },

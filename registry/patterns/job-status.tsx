@@ -41,13 +41,18 @@ const stateIcons: Record<JobState, { icon: typeof CircleCheck; className: string
   unknown: { icon: CircleHelp, className: "text-warning" },
 }
 
-function JobStateLabel({ state: stateProp, className }: { state: JobState; className?: string }) {
+const englishStateLabels: Record<JobState, string> = {
+  queued: "Queued", running: "Running", "cancel-requested": "Cancellation requested", cancelled: "Cancelled",
+  succeeded: "Completed", partial: "Partially failed", failed: "Failed", unknown: "Result unknown",
+}
+
+function JobStateLabel({ state: stateProp, stateLabel, className, locale = "ja" }: { state: JobState; stateLabel?: string; className?: string; locale?: "ja" | "en" }) {
   const state = normalizeJobState(stateProp)
   const { icon: Icon, className: tone, spin } = stateIcons[state]
   return (
     <span data-slot="job-state" data-state={state} className={cn("inline-flex items-center gap-2 text-ui", className)}>
       <Icon aria-hidden="true" className={cn("size-4 shrink-0", tone, spin && "motion-safe:animate-spin")} />
-      {jobStateLabels[state]}
+      {stateLabel ?? (locale === "en" ? englishStateLabels[state] : jobStateLabels[state])}
     </span>
   )
 }
@@ -55,12 +60,15 @@ function JobStateLabel({ state: stateProp, className }: { state: JobState; class
 function JobStatusItem({
   name,
   state: stateProp,
+  stateLabel,
   progress,
+  locale = "ja",
   unit = "件",
-  progressUnknownLabel = "進み具合を確認できません",
+  progressUnknownLabel,
+  progressLabel,
   description,
   onCancel,
-  cancelLabel = "キャンセル",
+  cancelLabel,
   actions,
   className,
   ...props
@@ -69,12 +77,17 @@ function JobStatusItem({
   name: string
   /** 示す状態。キャンセルを要求した後は displayJobState の結果を渡す */
   state: JobState
+  /** 状態の表示名。省略時は既存の日本語 */
+  stateLabel?: string
   /** 実際の進捗。わからない場合は null */
   progress: JobProgress | null
+  locale?: "ja" | "en"
   /** 進捗の単位 */
   unit?: string
   /** 進捗が正しくない値の場合に示す文 */
   progressUnknownLabel?: string
+  /** 進捗の読み上げ名。省略時は「{name}の進捗」 */
+  progressLabel?: string
   /** 補足（開始した時刻、成功と失敗の件数、失敗の理由など） */
   description?: React.ReactNode
   /** キャンセルを要求する。待機中と処理中の間だけ示す */
@@ -94,14 +107,14 @@ function JobStatusItem({
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-ui font-medium [word-break:auto-phrase]">{name}</p>
-          <JobStateLabel state={state} className="text-muted-foreground" />
+          <JobStateLabel state={state} stateLabel={stateLabel} locale={locale} className="text-muted-foreground" />
         </div>
         {(cancellable || actions) && (
           <div className="flex flex-wrap items-center gap-2">
             {actions}
             {cancellable && (
               <Button variant="ghost" size="sm" onClick={onCancel}>
-                {cancelLabel}
+                {cancelLabel ?? (locale === "en" ? "Cancel" : "キャンセル")}
               </Button>
             )}
           </div>
@@ -110,13 +123,13 @@ function JobStatusItem({
       {/* 実際の進捗がある間だけ進捗率を示す。終わった後は、件数を説明に書く（製品） */}
       {active && real && ratio !== null && (
         <Progress value={ratio * 100} status={state === "cancel-requested" ? "paused" : "default"} className="max-w-md gap-1">
-          <ProgressLabel className="sr-only">{name}の進捗</ProgressLabel>
+          <ProgressLabel className="sr-only">{progressLabel ?? (locale === "en" ? `${name} progress` : `${name}の進捗`)}</ProgressLabel>
           <ProgressValue>{() => (real.percent !== undefined ? `${pct.format(real.percent)} %` : `${fmt.format(real.done)} / ${fmt.format(real.total)}${unit}`)}</ProgressValue>
         </Progress>
       )}
       {active && invalid && (
         <p data-slot="job-progress-unknown" className="text-ui text-muted-foreground">
-          {progressUnknownLabel}
+          {progressUnknownLabel ?? (locale === "en" ? "Progress is unavailable" : "進み具合を確認できません")}
         </p>
       )}
       {description && <div className="text-ui text-muted-foreground [word-break:auto-phrase]">{description}</div>}
@@ -138,9 +151,16 @@ const terminalAnnouncement: Partial<Record<JobState, string>> = {
  */
 function useJobAnnouncement(
   jobs: readonly { id: string; name: string; state: JobState }[],
-  include: (state: JobState) => boolean = () => true
+  include: (state: JobState) => boolean = () => true,
+  localeOrLabel: "ja" | "en" | ((job: { id: string; name: string; state: JobState }) => string) = "ja",
+  announcementSeparator?: string
 ) {
+  const locale = typeof localeOrLabel === "string" ? localeOrLabel : "ja"
+  const announcementLabel = typeof localeOrLabel === "function" ? localeOrLabel : undefined
+  const separator = announcementSeparator ?? (locale === "en" ? ". " : "。")
   const includeRef = React.useRef(include)
+  const labelRef = React.useRef(announcementLabel)
+  const separatorRef = React.useRef(separator)
   const seen = React.useRef<Map<string, JobState> | null>(null)
   const [text, setText] = React.useState("")
   const key = jobs.map((j) => `${j.id}:${j.state}`).join("|")
@@ -148,6 +168,8 @@ function useJobAnnouncement(
   // 描画の中では ref を書き換えない（破棄された描画の値を使わないため）。下の effect より前に、commit の後に更新する
   React.useEffect(() => {
     includeRef.current = include
+    labelRef.current = announcementLabel
+    separatorRef.current = separator
     latest.current = jobs
   })
   React.useEffect(() => {
@@ -158,8 +180,8 @@ function useJobAnnouncement(
     const changed = latest.current.filter(
       (j) => prev.has(j.id) && prev.get(j.id) !== j.state && terminalAnnouncement[j.state] && includeRef.current(j.state)
     )
-    if (changed.length > 0) setText(changed.map((j) => `${j.name}${terminalAnnouncement[j.state]}`).join("。"))
-  }, [key])
+    if (changed.length > 0) setText(changed.map((j) => labelRef.current?.(j) ?? (locale === "en" ? `${j.name}: ${englishStateLabels[j.state]}` : `${j.name}${terminalAnnouncement[j.state]}`)).join(separatorRef.current))
+  }, [key, locale])
   return text
 }
 
@@ -167,6 +189,9 @@ function JobStatusList({
   jobs,
   label = "処理の状況",
   announce = true,
+  locale = "ja",
+  announcementLabel,
+  announcementSeparator,
   empty,
   className,
   children,
@@ -174,6 +199,7 @@ function JobStatusList({
 }: Omit<React.ComponentProps<"div">, "children"> & {
   /** 読み上げに使う処理の一覧（ID、名前、示す状態） */
   jobs: readonly { id: string; name: string; state: JobState }[]
+  locale?: "ja" | "en"
   label?: string
   /**
    * 状態の変化を、この一覧の読み上げの領域で伝えるか。関数を渡すと、true を返した状態だけを伝える。
@@ -181,12 +207,16 @@ function JobStatusList({
    * 失敗、部分的な失敗、結果不明は、Toast を使う設定でも伝えない状態にしない（伝わらなくなる）。
    */
   announce?: boolean | ((state: JobState) => boolean)
+  /** 状態の変化を読み上げる文。省略時は既存の日本語 */
+  announcementLabel?: (job: { id: string; name: string; state: JobState }) => string
+  /** 複数の通知の区切り。省略時は「。」 */
+  announcementSeparator?: string
   /** 処理がないときの表示 */
   empty?: React.ReactNode
   /** JobStatusItem を並べる */
   children?: React.ReactNode
 }) {
-  const announcement = useJobAnnouncement(jobs, typeof announce === "function" ? announce : () => announce)
+  const announcement = useJobAnnouncement(jobs, typeof announce === "function" ? announce : () => announce, announcementLabel ?? locale, announcementSeparator ?? (locale === "en" ? ". " : "。"))
   return (
     <div data-slot="job-status-list" className={cn("min-w-0", className)} {...props}>
       <p role="status" aria-live="polite" aria-atomic="true" data-slot="job-status-live" className="sr-only">

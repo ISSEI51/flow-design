@@ -1,0 +1,292 @@
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      preview: ${{ steps.scope.outputs.preview }}
+      site: ${{ steps.scope.outputs.site }}
+      registry: ${{ steps.scope.outputs.registry }}
+      date_only: ${{ steps.date_ready.outputs.date_only }}
+      base_sha: ${{ steps.scope.outputs.base_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node scripts/quality/plan.mjs "$BASE_SHA" "$HEAD_SHA"
+      # A source-shaped candidate alone does not skip the seven stages. The
+      # baseline GitHub artifacts and both clean builds must pass first.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: date_node
+        if: steps.scope.outputs.date_candidate == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - id: date_install
+        if: steps.date_node.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: timeout -s TERM -k 15s 10m npm ci --ignore-scripts
+      - id: date_proof
+        if: steps.date_install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 32
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.scope.outputs.base_sha }}
+          DATE_CANDIDATE: ${{ steps.scope.outputs.date_candidate }}
+        run: timeout -s TERM -k 30s 30m node scripts/quality/date-only-ci.mjs preflight "$RUNNER_TEMP/date-only-preflight"
+      - name: Preserve authenticated date-only preflight
+        id: date_upload
+        if: steps.date_proof.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-date-proof
+          path: ${{ runner.temp }}/date-only-preflight/proof.json
+          if-no-files-found: error
+          retention-days: 7
+      - id: date_ready
+        if: steps.date_proof.outcome == 'success' && steps.date_upload.outcome == 'success'
+        run: echo 'date_only=true' >> "$GITHUB_OUTPUT"
+
+  static:
+    needs: plan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run quality:source
+      - run: npm run quality:plan:test
+      - run: npm ls --all
+      - run: npm run quality:licenses
+      - run: npm run deps:verify
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - run: npm run preview:build
+      - run: npm run test:tokens
+      - run: npm run site:typecheck
+      - run: npm run registry:verify
+      - run: node --test scripts/registry/tests/artifact-integrity.test.mjs
+      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/verdict-entry.test.mjs
+      - run: npm run quality:site
+      - run: npm run quality:artifact
+
+  registry-install:
+    needs: [plan, static]
+    if: needs.plan.outputs.registry == 'true' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run registry:verify
+      - run: npm run quality:install-candidate
+        env:
+          QUALITY_INSTALL_OUT: ${{ runner.temp }}/registry-install
+      - name: Preserve installation logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: registry-install-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/registry-install/*.log
+            ${{ runner.temp }}/registry-install/*.png
+            ${{ runner.temp }}/registry-install/versions.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  site-browser:
+    needs: [plan, static]
+    if: needs.plan.outputs.site == 'true' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run site:test
+      - run: npm run site:test:dev
+      - name: Preserve review screenshots and browser traces
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-browser-${{ github.run_id }}
+          path: |
+            site/screenshots/
+            site/test-results/
+            site/test-results-dev/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  preview-scoped:
+    needs: [plan, static]
+    if: needs.plan.outputs.preview == 'true' && needs.plan.outputs.full != 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:components -- --workers=3
+      - name: Preserve browser traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-scoped-${{ github.run_id }}
+          path: preview/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # 全件の検品（CI では 7 段階を 1 回）。最後の job（preview-full）が同じ実行の記録を判定する。
+  # 段階、コマンド、集計、行ごとの判定は、ローカルの full-pair.sh と同じコード（scripts/verify/full-common.sh、verdict.mjs）
+  preview-full-run1:
+    needs: [plan, static]
+    if: ${{ (needs.plan.outputs.full == 'true' || github.event_name == 'push') && needs.plan.outputs.date_only != 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Record the checkout before run 1
+        shell: bash
+        run: node scripts/quality/preview-full-ci.mjs start "$RUNNER_TEMP/preview-full-run1" 1
+      - name: Full verification run 1
+        id: run
+        shell: bash
+        run: |
+          set +e
+          scripts/verify/full-run-ci.sh "$RUNNER_TEMP/preview-full-run1/out" 5489 1
+          code=$?
+          printf '%s\n' "$code" > "$RUNNER_TEMP/preview-full-run1/run-exit-code"
+          exit "$code"
+      - name: Record the checkout after run 1
+        if: always()
+        shell: bash
+        env:
+          RUN_OUTCOME: ${{ steps.run.outcome }}
+        run: node scripts/quality/preview-full-ci.mjs end "$RUNNER_TEMP/preview-full-run1" 1
+      - name: Show verdict
+        if: always()
+        shell: bash
+        run: if test -f "$RUNNER_TEMP/preview-full-run1/out/verdict.json"; then cat "$RUNNER_TEMP/preview-full-run1/out/verdict.json"; else echo 'No verdict produced'; fi
+      - name: Preserve run 1 evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-run1
+          path: ${{ runner.temp }}/preview-full-run1/
+          if-no-files-found: error
+          retention-days: 7
+
+  # 生の失敗がある場合だけ、保護された Environment の担当者による評価を待つ。
+  # Environment に required reviewers と prevent self-review がなければ最終判定は失敗する。
+  preview-full-review:
+    needs: [plan, static, preview-full-run1]
+    if: ${{ always() && needs.plan.result == 'success' && needs.static.result == 'success' && needs.preview-full-run1.result == 'failure' }}
+    runs-on: ubuntu-24.04
+    environment: linux-full-failure-review
+    steps:
+      - run: echo 'The protected Environment review is recorded by GitHub.'
+
+  # 正式な全件判定の check 名は preview-full のまま維持する。
+  # v0.1.0 の Pages gate は同一 SHA・最新 attempt の plan/static/site-browser/registry-install を判定し、
+  # この全件判定の完了や原票を待たない。全件の実行と原票の保存は継続する。
+  # 対象の範囲では、前の job が失敗、取消、skipped でも実行して判定する（成功にしない）。範囲の外の PR では skipped のまま。
+  # plan が成功しなかった場合は範囲が分からないため、実行して不合格にする（skipped を成功の代わりにしない）
+  preview-full:
+    needs: [plan, static, preview-full-run1, preview-full-review]
+    if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true' || github.event_name == 'push') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      # lockfile の playwright-core/browsers.json を判定に使う。ブラウザの導入・起動はしない。
+      - run: npm ci --ignore-scripts
+      # judge が GitHub 発行の artifact ID/digest を照合し、ZIP の実バイトを検証してから展開する。
+      - name: Judge the run
+        if: ${{ always() && needs.plan.outputs.date_only != 'true' }}
+        shell: bash
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/preview-full-ci.mjs judge "$RUNNER_TEMP/preview-full-judge"
+      - name: Judge the date-only inheritance
+        if: ${{ always() && needs.plan.outputs.date_only == 'true' }}
+        shell: bash
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+        run: node scripts/quality/date-only-ci.mjs judge "$RUNNER_TEMP/preview-full-judge"
+      - name: Preserve the verdict
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-verdict
+          path: ${{ runner.temp }}/preview-full-judge/verdict.json
+          if-no-files-found: error
+          retention-days: 7

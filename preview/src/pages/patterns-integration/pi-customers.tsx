@@ -35,8 +35,10 @@ import { defaultListFilters, planLabel, regions, statusLabel, yen, type ListFilt
 import { exportCustomers, fetchCustomers, lookupPaused, matchingIds, pauseCustomers, peekCustomer, type ListPage } from "../../data/patterns-integration/server"
 import { ExportDialog, type ExportColumn } from "../forms-workflows/export-dialog"
 import { onlyOfflineReason, ProtectedContent, usePi } from "./pi-context"
-import { Facts } from "./pi-parts"
+import { customerSelectionLabel, displayCustomerName, Facts } from "./pi-parts"
 import { historyMarks, piHref } from "./pi-router"
+import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale } from "../../preview-locale"
 
 // 顧客の一覧（Data Browsing と Forms & Workflows の Registry の組み合わせ。製品側のコードの例）。
 // - 検索・絞り込み・並び替え・ページ：useBrowseQuery。取得：useBrowseData（scopeKey は利用者・ワークスペース・認可の世代）。
@@ -92,16 +94,18 @@ const sortValue = (q: Query) => {
 }
 
 function FilterSelect({ label, value, options, onChange, testId }: { label: string; value: string | null; options: { value: string; label: string }[]; onChange: (v: string | null) => void; testId: string }) {
-  const items = [{ value: "all", label: `${label}：すべて` }, ...options.map((o) => ({ value: o.value, label: `${label}：${o.label}` }))]
+  const i18nText = useInteractionText()
+  const separator = i18nText("すべて") === "すべて" ? "：" : ": "
+  const items = [{ value: "all", label: `${label}${separator}${i18nText("すべて")}` }, ...options.map((o) => ({ value: o.value, label: `${label}${separator}${i18nText(o.label)}` }))]
   return (
     <Select items={items} value={value ?? "all"} onValueChange={(v) => onChange(v === "all" ? null : String(v))}>
-      <SelectTrigger aria-label={label} className="w-full sm:w-auto sm:min-w-40" data-testid={testId}>
+      <SelectTrigger aria-label={i18nText(label)} className="w-full sm:w-auto sm:min-w-40" data-testid={testId}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {items.map((i) => (
           <SelectItem key={i.value} value={i.value}>
-            {i.label}
+            {i18nText(i.label)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -110,12 +114,15 @@ function FilterSelect({ label, value, options, onChange, testId }: { label: stri
 }
 
 export function CustomersScreen({ restore }: { restore: boolean }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { ws, scope, dataScope, nav, permit, outageSeq, viewAccess, access, connectivity } = usePi()
   const canImport = access.grants?.permissions.includes("edit") ?? false
   const { toast } = useToast()
   const { mainRef } = useAppShell()
   const root = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const pageTitleRef = useRef<HTMLHeadingElement>(null)
   // 描画の中では記録を読むだけにする（commit されなかった描画で記録を消さない）。使い終えたことは commit の後に記録する
   const [initial] = useState(() => (restore && snapshot && snapshot.scope === scope ? snapshot : null))
   useEffect(() => {
@@ -150,9 +157,12 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
   const edit = permit("edit")
   const exporting = permit("export")
   const locked = !data.canOperate
-  const names = useRef(new Map<string, string>())
-  for (const r of rows) names.current.set(r.id, r.name)
-  const nameOf = (id: string) => names.current.get(id) ?? peekCustomer(ws, id)?.name ?? id
+  const names = useRef(new Map<string, PiCustomer>())
+  for (const r of rows) names.current.set(r.id, r)
+  const nameOf = (id: string) => {
+    const customer = names.current.get(id) ?? peekCustomer(ws, id)
+    return customer ? displayCustomerName(customer, i18nText) : id
+  }
 
   const selection = useBulkSelection({ queryKey: JSON.stringify([q.search, q.filters]), query: q, scopeKey: scope, visibleIds: rows.map((r) => r.id), total })
   useEffect(() => {
@@ -173,15 +183,98 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
   const [lookupNotice, setLookupNotice] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const resultRef = useRef<HTMLDivElement>(null)
+  const submissionRef = useRef<"idle" | "pressed" | "accepted" | "restoring">("idle")
+  const acceptedBulkRef = useRef<{ scope: string; succeeded: boolean } | null>(null)
+  const focusStopRef = useRef<(() => void) | null>(null)
+  const restoreAfterAccessRef = useRef<string | null>(null)
+  useEffect(() => () => focusStopRef.current?.(), [])
+  useEffect(() => {
+    // 前のスコープや閲覧権限に属するフォーカス先を監視し続けない。
+    focusStopRef.current?.()
+    if (acceptedBulkRef.current?.scope !== scope) acceptedBulkRef.current = null
+    // 実行中の状態や結果が権限の再確認で消えた場合は、同じスコープで閲覧が戻った後に復帰する。
+    if (viewAccess === "pending" && submissionRef.current === "accepted" && acceptedBulkRef.current?.scope === scope) {
+      restoreAfterAccessRef.current = scope
+    }
+    if (restoreAfterAccessRef.current === null) return
+    if (restoreAfterAccessRef.current !== scope) {
+      restoreAfterAccessRef.current = null
+      return
+    }
+    if (viewAccess === "pending") return
+    restoreAfterAccessRef.current = null
+    keepFocus(() => {
+      if (viewAccess === "denied") return pageTitleRef.current
+      if (submissionRef.current === "accepted") {
+        const status = root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status]")
+        if (status) return status
+        if (acceptedBulkRef.current?.succeeded) {
+          return root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current
+        }
+        return resultRef.current ?? searchRef.current
+      }
+      return searchRef.current
+    })
+  }, [scope, viewAccess])
   // 押したボタンや進行状況の表示が消えたときに、フォーカスを <body> に落とさない（Data Browsing の検証画面と同じ方法）
   const keepFocus = (target: () => HTMLElement | null) => {
+    focusStopRef.current?.()
     let frames = 0
-    const check = () => {
-      const active = document.activeElement
-      if (!active || active === document.body || !document.contains(active)) target()?.focus()
-      else if (frames++ < 20) requestAnimationFrame(check)
+    let frame: number | null = null
+    let stopped = false
+    const stop = () => {
+      if (stopped) return
+      stopped = true
+      if (frame !== null) cancelAnimationFrame(frame)
+      observer.disconnect()
+      document.removeEventListener("focusin", check, true)
+      if (focusStopRef.current === stop) focusStopRef.current = null
     }
-    requestAnimationFrame(check)
+    const schedule = () => {
+      if (frame !== null || frames >= 20) return
+      frame = requestAnimationFrame(() => {
+        frame = null
+        frames++
+        check()
+      })
+    }
+    const check = () => {
+      if (stopped) return
+      if (!root.current?.isConnected && !target()?.isConnected) {
+        stop()
+        return
+      }
+      const active = document.activeElement
+      if (!active || active === document.body || !document.contains(active)) {
+        const next = target()
+        if (next?.isConnected) {
+          stop()
+          next.focus()
+          if (submissionRef.current === "restoring") submissionRef.current = "idle"
+          return
+        }
+      } else if (submissionRef.current === "restoring" && active === pageTitleRef.current && target() !== active) {
+        // 権限確認中に見出しへ一時復帰しても、閲覧が戻ったら検索欄へ移す。
+        const next = target()
+        if (next?.isConnected) {
+          stop()
+          next.focus()
+          submissionRef.current = "idle"
+          return
+        }
+      } else if (!(active instanceof Element && active.closest('[data-slot="confirm-action-dialog"], [data-slot="bulk-run-status"]'))) {
+        // 利用者が別の有効な要素を選んだ場合は、後からフォーカスを奪わない。
+        stop()
+        return
+      }
+      schedule()
+    }
+    // Dialog の終了アニメーションが20 frameを超えても、要素の除去を観測して移す。
+    const observer = new MutationObserver(check)
+    focusStopRef.current = stop
+    observer.observe(document.body, { childList: true, subtree: true })
+    document.addEventListener("focusin", check, true)
+    schedule()
   }
   const action = useBulkAction<Query, { kind: "pause" }>({
     scopeKey: scope,
@@ -191,11 +284,13 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
       return target.kind === "ids" ? items : { items, confirmedCount: ids.length }
     },
     onSettled: (summary) => {
+      const succeeded = isBulkFullySucceeded(summary)
+      if (acceptedBulkRef.current?.scope === scope) acceptedBulkRef.current.succeeded = succeeded
       selection.settle(summary)
       setLookupNotice(null)
       data.reload()
-      if (isBulkFullySucceeded(summary)) {
-        toast({ variant: "success", title: `${fmt(summary.succeeded.length)}件の顧客を停止にしました` })
+      if (succeeded) {
+        toast({ variant: "success", title: locale === "en" ? `Paused ${fmt(summary.succeeded.length)} ${summary.succeeded.length === 1 ? "customer" : "customers"}` : `${fmt(summary.succeeded.length)}件の顧客を停止にしました` })
         keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
       } else keepFocus(() => resultRef.current)
     },
@@ -217,19 +312,21 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
     try {
       const state = await lookupPaused(ws, ids)
       const resolved = action.resolveUnknown(
-        ids.map((id) => (state[id] ? { id, outcome: "succeeded" as const } : { id, outcome: "failed" as const, message: "変更されていませんでした" })),
+        ids.map((id) => (state[id] ? { id, outcome: "succeeded" as const } : { id, outcome: "failed" as const, message: i18nText("変更されていませんでした") })),
         { from }
       )
       if (resolved > 0) {
         const applied = ids.filter((id) => state[id])
         const notApplied = ids.filter((id) => !state[id])
         setLookupNotice(
-          `状態を確認しました：${fmt(applied.length)}件は停止になっていました${notApplied.length ? `。${notApplied.map(nameOf).join("、")}は変更されていませんでした` : ""}`
+          locale === "en"
+            ? `Status checked: ${fmt(applied.length)} customers were paused${notApplied.length ? `; ${notApplied.map(nameOf).join(", ")} were unchanged` : ""}.`
+            : `状態を確認しました：${fmt(applied.length)}件は停止になっていました${notApplied.length ? `。${notApplied.map(nameOf).join("、")}は変更されていませんでした` : ""}`
         )
         data.reload()
       }
     } catch {
-      toast({ variant: "destructive", title: "状態を確認できませんでした", description: "時間をおいて、もう一度確認してください。" })
+      toast({ variant: "destructive", title: i18nText("状態を確認できませんでした"), description: i18nText("時間をおいて、もう一度確認してください。") })
     } finally {
       setChecking(false)
     }
@@ -282,43 +379,49 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
   // ---------------------------------------------------------------- エクスポート
   const [exportOrigin, setExportOrigin] = useState<"table" | "selection-bar" | null>(null)
   const selectedIds = selection.mode === "ids" ? selection.selectedIds : []
-  const exportBlocked = locked ? "一覧を取得し終えるまで操作できません" : exporting.reason
+  const exportBlocked = locked ? i18nText("一覧を取得し終えるまで操作できません") : exporting.reason
   // 操作できない理由は、一覧の上に 1 回だけ見える文で示し、操作の部品から aria-describedby で参照する（同じ文を重ねない）
   const reasons = [...new Set([exportBlocked, edit.reason].filter((r): r is string => r !== null))]
   const reasonId = (r: string | null) => (r === null ? undefined : `pi-list-reason-${reasons.indexOf(r)}`)
-  const allSelectedExport = "検索結果全件の選択では、選んだ行のエクスポートはできません。表の上のエクスポートを使ってください"
+  const allSelectedExport = i18nText("検索結果全件の選択では、選んだ行のエクスポートはできません。表の上のエクスポートを使ってください")
   // 権限を失ったら、開いているエクスポートと確認を閉じる（古い権限で実行させない）
   useEffect(() => {
     if (!exporting.allowed) setExportOrigin(null)
-    if (!edit.allowed) setConfirmOpen(false)
-  }, [exporting.allowed, edit.allowed])
+    if (!edit.allowed && confirmOpen) {
+      focusStopRef.current?.()
+      submissionRef.current = "restoring"
+      setConfirmOpen(false)
+      restoreAfterAccessRef.current = viewAccess === "pending" ? scope : null
+      keepFocus(() => viewAccess === "denied" ? pageTitleRef.current : searchRef.current)
+    }
+  }, [exporting.allowed, edit.allowed, confirmOpen])
 
   const columns = useMemo(
     () =>
       helper.columns([
         helper.display({
           id: "select",
-          header: ({ table }) => <DataTablePageCheckbox table={table} />,
-          cell: ({ row }) => <DataTableRowCheckbox row={row} label={`${row.original.name}を選択`} />,
+          header: ({ table }) => <DataTablePageCheckbox table={table} label={locale === "en" ? "Select all rows on this page" : undefined} />,
+          cell: ({ row }) => <DataTableRowCheckbox row={row} label={customerSelectionLabel(row.original, locale, i18nText)} />,
           size: 48,
           enableSorting: false,
           enableHiding: false,
         }),
         helper.accessor("name", {
-          header: ({ column }) => <DataTableColumnHeader column={column} title="顧客" />,
-          meta: { label: "顧客" },
-          cell: ({ row }) => <DataTableRowTrigger row={row}>{row.original.name}</DataTableRowTrigger>,
+          header: ({ column }) => <DataTableColumnHeader column={column} title={i18nText("顧客")} />,
+          meta: { label: i18nText("顧客") },
+          cell: ({ row }) => <DataTableRowTrigger row={row}>{displayCustomerName(row.original, i18nText)}</DataTableRowTrigger>,
         }),
-        helper.accessor("region", { header: "地域", meta: { label: "地域" }, enableSorting: false }),
-        helper.accessor((r) => planLabel(r.plan), { id: "plan", header: "プラン", meta: { label: "プラン" }, enableSorting: false }),
-        helper.accessor((r) => statusLabel[r.status], { id: "status", header: "状態", meta: { label: "状態" }, enableSorting: false }),
+        helper.accessor((r) => i18nText(r.region), { id: "region", header: i18nText("地域"), meta: { label: i18nText("地域") }, enableSorting: false }),
+        helper.accessor((r) => i18nText(planLabel(r.plan)), { id: "plan", header: i18nText("プラン"), meta: { label: i18nText("プラン") }, enableSorting: false }),
+        helper.accessor((r) => i18nText(statusLabel[r.status]), { id: "status", header: i18nText("状態"), meta: { label: i18nText("状態") }, enableSorting: false }),
         helper.accessor("mrr", {
-          header: ({ column }) => <DataTableColumnHeader column={column} title="月額" />,
-          meta: { label: "月額", align: "right", cellClassName: "tabular-nums whitespace-nowrap" },
-          cell: ({ getValue }) => yen(getValue()),
+          header: ({ column }) => <DataTableColumnHeader column={column} title={i18nText("月額")} />,
+          meta: { label: i18nText("月額"), align: "right", cellClassName: "tabular-nums whitespace-nowrap" },
+          cell: ({ getValue }) => i18nText(yen(getValue())),
         }),
       ]),
-    []
+    [i18nText, locale]
   )
   const table = useTable({
     ...dataTableDefaults,
@@ -342,7 +445,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
     <PageLayout width="full" data-testid="pi-customers">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>顧客</PageHeaderTitle>
+          <PageHeaderTitle ref={pageTitleRef} tabIndex={-1}>{i18nText("顧客")}</PageHeaderTitle>
         </PageHeaderContent>
         {/* 取り込みは編集の権限が必要。権限がなければ入口を置かない（取り込みの画面も開けない） */}
         {canImport && (
@@ -351,39 +454,39 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
               {...nav.linkProps(piHref("import", { ws: ws === "hq" ? null : ws }))}
               className="inline-flex min-h-control items-center rounded-xs text-ui font-medium underline underline-offset-4 outline-none focus-visible:focus-ring"
             >
-              CSV から取り込む
+              {i18nText("CSV から取り込む")}
             </a>
           </PageHeaderActions>
         )}
       </PageHeader>
-      <ProtectedContent label="顧客の一覧">
+      <ProtectedContent label={i18nText("顧客の一覧")}>
         <div ref={root} className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <DataTableSearch
               ref={searchRef}
               className="sm:max-w-72"
-              placeholder="顧客の名前、メールアドレスで検索"
+              placeholder={i18nText("顧客の名前、メールアドレスで検索")}
               value={browse.searchInput}
               onValueChange={browse.setSearchInput}
               data-testid="customers-search"
             />
             {/* 狭い画面では、絞り込みと並び順を 2 列に並べる（縦に長くしない） */}
             <div className="grid w-full grid-cols-1 gap-3 min-[22.5rem]:grid-cols-2 sm:contents">
-              <FilterSelect label="状態" value={q.filters.status} options={[{ value: "active", label: "契約中" }, { value: "paused", label: "停止中" }]} onChange={(v) => browse.setFilters({ status: v as ListFilters["status"] })} testId="filter-status" />
-              <FilterSelect label="地域" value={q.filters.region} options={regions.map((r) => ({ value: r, label: r }))} onChange={(v) => browse.setFilters({ region: v })} testId="filter-region" />
+              <FilterSelect label={i18nText("状態")} value={q.filters.status} options={[{ value: "active", label: i18nText("契約中") }, { value: "paused", label: i18nText("停止中") }]} onChange={(v) => browse.setFilters({ status: v as ListFilters["status"] })} testId="filter-status" />
+              <FilterSelect label={i18nText("地域")} value={q.filters.region} options={regions.map((r) => ({ value: r, label: i18nText(r) }))} onChange={(v) => browse.setFilters({ region: v })} testId="filter-region" />
               <Select
                 // 閉じた状態の表示は、ほかの絞り込み（「状態：すべて」）と同じく、項目の名前を前に付ける（「並び順：登録順」）
-                items={sortItems.map((i) => ({ value: i.value, label: `並び順：${i.label}` }))}
+                items={sortItems.map((i) => ({ value: i.value, label: locale === "en" ? `Sort: ${i18nText(i.label)}` : `並び順：${i.label}` }))}
                 value={sortValue(q)}
                 onValueChange={(v) => browse.onSortingChange(v === "none" ? [] : v === "name" ? [{ id: "name", desc: false }] : [{ id: "mrr", desc: v === "mrr-desc" }])}
               >
-                <SelectTrigger aria-label="並び順" className="w-full sm:w-auto sm:min-w-40" data-testid="sort-select">
+                <SelectTrigger aria-label={i18nText("並び順")} className="w-full sm:w-auto sm:min-w-40" data-testid="sort-select">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {sortItems.map((i) => (
                     <SelectItem key={i.value} value={i.value}>
-                      {i.label}
+                      {i18nText(i.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -397,7 +500,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
               onClick={() => setExportOrigin("table")}
               data-testid="customers-export"
             >
-              エクスポート
+              {i18nText("エクスポート")}
             </Button>
             </div>
           </div>
@@ -405,7 +508,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
             <div className={onlyOfflineReason(reasons, connectivity) ? "sr-only" : "flex flex-col gap-1 text-ui text-muted-foreground"} data-testid="list-restrictions">
               {reasons.map((r) => (
                 <p key={r} id={reasonId(r)}>
-                  {r}
+                  {i18nText(r)}
                 </p>
               ))}
             </div>
@@ -414,6 +517,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
           {summary && !isBulkFullySucceeded(summary) && (
             <div ref={resultRef} tabIndex={-1} className="outline-none" data-testid="bulk-result">
               <BulkResultAlert
+                {...{ locale, formatMessage: i18nText }}
                 summary={summary}
                 getItemLabel={nameOf}
                 retrying={running || checking}
@@ -429,13 +533,24 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
             </div>
           )}
           <p role="status" className="text-ui empty:hidden" data-testid="bulk-checked">
-            {lookupNotice}
+            {i18nText(lookupNotice)}
           </p>
 
           <div className="flex min-h-12 items-center" data-testid="customers-bar">
             {selection.hasSelection ? (
               <DataTableSelectionBar
+                {...{ labels: locale === "en" ? {
+                  region: "Selected rows actions",
+                  selectedCount: (count: number) => `${fmt(count)} customers selected`,
+                  hiddenCount: (count: number) => ` (including ${fmt(count)} not shown)`,
+                  allSelected: (matching: number | undefined, excluded: number) => matching === undefined
+                    ? `All matching customers selected${excluded ? ` (${fmt(excluded)} excluded)` : ""}`
+                    : `${fmt(Math.max(0, matching - excluded))} of ${fmt(matching)} matching customers selected`,
+                  selectAll: (matching?: number) => matching === undefined ? "Select all matching customers" : `Select all ${fmt(matching)} matching customers`,
+                  clearSelection: "Clear selection",
+                } : undefined }}
                 disabled={locked}
+                disabledReason={i18nText("更新が終わるまで操作できません")}
                 selectedCount={selection.mode === "ids" ? (selection.count ?? 0) : 0}
                 hiddenCount={selection.hiddenCount ?? 0}
                 onClearSelection={selection.clear}
@@ -448,7 +563,7 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
                 }}
               >
                 {running ? (
-                  <BulkRunStatus action="停止" count={bulkCount ?? (action.running?.target.kind === "ids" ? action.running.target.ids.length : null)} progress={action.progress} />
+                  <BulkRunStatus {...{ locale }} action={i18nText("停止")} count={bulkCount ?? (action.running?.target.kind === "ids" ? action.running.target.ids.length : null)} progress={action.progress} />
                 ) : (
                   <>
                     <Button
@@ -460,11 +575,11 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
                       onClick={() => setExportOrigin("selection-bar")}
                       data-testid="customers-export-selected"
                     >
-                      エクスポート
+                      {i18nText("エクスポート")}
                     </Button>
                     {selection.mode !== "ids" && !exportBlocked && (
                       <span id="pi-all-selected-export" className="sr-only">
-                        {allSelectedExport}
+                        {i18nText(allSelectedExport)}
                       </span>
                     )}
                     <Button
@@ -473,72 +588,100 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
                       disabled={locked || !edit.allowed}
                       focusableWhenDisabled
                       aria-describedby={reasonId(edit.reason)}
-                      onClick={() => setConfirmOpen(true)}
+                      onClick={() => {
+                        focusStopRef.current?.()
+                        restoreAfterAccessRef.current = null
+                        acceptedBulkRef.current = null
+                        submissionRef.current = "idle"
+                        setConfirmOpen(true)
+                      }}
                       data-testid="customers-pause-selected"
                     >
-                      停止にする
+                      {i18nText("停止にする")}
                     </Button>
                   </>
                 )}
               </DataTableSelectionBar>
             ) : (
               <p className="text-ui text-muted-foreground" aria-live="polite" data-testid="customers-count">
-                {total === null ? "" : `${fmt(total)}件`}
+                {total === null ? "" : locale === "en" ? `${fmt(total)} ${total === 1 ? "customer" : "customers"}` : `${fmt(total)}件`}
               </p>
             )}
           </div>
 
           {data.refreshFailed && (
-            <DataRegionError variant="warning" title="最新の一覧を取得できませんでした" description="前回取得した時点の一覧を表示しています。再試行するまで、変更の操作はできません。" onRetry={data.reload} />
+            <DataRegionError variant="warning" title={i18nText("最新の一覧を取得できませんでした")} description={i18nText("前回取得した時点の一覧を表示しています。再試行するまで、変更の操作はできません。")} onRetry={data.reload} retryLabel={i18nText("再試行")} />
           )}
           <TableScrollArea>
             <DataTable
+              {...{ announcementLabels: locale === "en" ? {
+                loading: "Loading customers",
+                refreshing: "Refreshing customers",
+                sortCleared: "Sorting cleared",
+                sorted: (column: string, direction: "asc" | "desc") => `Sorted by ${column}, ${direction === "asc" ? "ascending" : "descending"}`,
+                resize: (column: string) => `${column} column width`,
+              } : undefined }}
               table={table}
               status={data.status === "idle" ? "loading" : data.status}
               locked={locked}
               filtered={browse.isFiltered}
-              caption="顧客の一覧"
+              caption={i18nText("顧客の一覧")}
               loadingRowCount={q.pagination.pageSize}
               onRowOpen={(row) => setOpen({ scope, id: row.id })}
               activeRowId={openId}
-              noResults={<DataTableMessage title="条件に一致する顧客はありません" action={<Button variant="outline" size="sm" onClick={browse.clearAll}>条件をリセット</Button>} />}
+              noResults={<DataTableMessage title={i18nText("条件に一致する顧客はありません")} action={<Button variant="outline" size="sm" onClick={browse.clearAll}>{i18nText("条件をリセット")}</Button>} />}
               error={
                 <DataTableMessage
                   status="error"
-                  title="顧客の一覧を取得できませんでした"
-                  description="時間をおいて、もう一度お試しください。"
+                  title={i18nText("顧客の一覧を取得できませんでした")}
+                  description={i18nText("時間をおいて、もう一度お試しください。")}
                   action={
                     <Button variant="outline" size="sm" onClick={data.reload}>
-                      再試行
+                      {i18nText("再試行")}
                     </Button>
                   }
                 />
               }
             />
           </TableScrollArea>
-          <DataTablePagination table={table} pageSizeOptions={[10, 20]} disabled={locked} />
+          <DataTablePagination
+            table={table}
+            pageSizeOptions={[10, 20]}
+            disabled={locked}
+            {...{ unit: locale === "en" ? " customers" : undefined, labels: locale === "en" ? {
+              pageSize: "Rows per page",
+              previous: "Previous page",
+              next: "Next page",
+              first: "First page",
+              last: "Last page",
+              page: (page: number) => `Page ${page}`,
+              compactPage: (page: number, count: number) => `Page ${page} of ${count}`,
+              range: (from: number, to: number, total?: number) => ({ text: `${from}–${to}${total === undefined ? "" : ` of ${fmt(total)}`} customers`, label: `${from} to ${to}${total === undefined ? "" : ` of ${fmt(total)}`} customers` }),
+              shownCount: (count: number) => `${fmt(count)} customers shown`,
+            } : undefined }}
+          />
         </div>
       </ProtectedContent>
 
       <Sheet mode="view" open={openRow !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <SheetContent
           data-testid="customer-sheet"
-          closeLabel="詳細を閉じる"
+          closeLabel={i18nText("詳細を閉じる")}
           finalFocus={() => root.current?.querySelector<HTMLElement>(`[data-row-id="${lastOpen.current}"] [data-slot=data-table-row-trigger]`) ?? true}
         >
           <SheetHeader>
-            <SheetTitle>{openRow?.name ?? ""}</SheetTitle>
-            <SheetDescription>{openRow ? `${openRow.region}・${planLabel(openRow.plan)}` : ""}</SheetDescription>
+            <SheetTitle>{openRow ? displayCustomerName(openRow, i18nText) : ""}</SheetTitle>
+            <SheetDescription>{openRow ? `${i18nText(openRow.region)} · ${i18nText(planLabel(openRow.plan))}` : ""}</SheetDescription>
           </SheetHeader>
           <SheetBody>
             {openRow && (
               <Facts
                 testId="sheet-facts"
                 items={[
-                  { label: "状態", value: statusLabel[openRow.status] },
-                  { label: "月額", value: yen(openRow.mrr), testId: "sheet-mrr" },
-                  { label: "メールアドレス", value: openRow.email },
-                  { label: "電話番号", value: openRow.phone || "未登録" },
+                  { label: i18nText("状態"), value: i18nText(statusLabel[openRow.status]) },
+                  { label: i18nText("月額"), value: i18nText(yen(openRow.mrr)), testId: "sheet-mrr" },
+                  { label: i18nText("メールアドレス"), value: openRow.email },
+                  { label: i18nText("電話番号"), value: openRow.phone || i18nText("未登録") },
                 ]}
               />
             )}
@@ -547,11 +690,11 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
             {openRow && (
               <>
                 <Button variant="secondary" onClick={() => openPage(openRow.id)} data-testid="sheet-open-page">
-                  詳細ページを開く
+                  {i18nText("詳細ページを開く")}
                 </Button>
                 {edit.allowed && (
                   <Button onClick={() => openEdit(openRow.id)} data-testid="sheet-edit">
-                    編集
+                    {i18nText("編集")}
                   </Button>
                 )}
               </>
@@ -563,22 +706,54 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
       <ConfirmActionDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
+        onClickCapture={(event) => {
+          if (!(event.target instanceof Element)) return
+          if (event.target.closest('[data-slot="alert-dialog-cancel"]')) submissionRef.current = "idle"
+          else if (event.target.closest('[data-slot="alert-dialog-action"]')) submissionRef.current = "pressed"
+        }}
+        onKeyDownCapture={(event) => {
+          if (event.key === "Escape") submissionRef.current = "idle"
+        }}
+        cancelLabel={i18nText("キャンセル")}
+        changedNotice={i18nText("表示している間に、対象か内容が変わりました。変更後の内容を確かめてください。")}
+        {...{ unknownFallbackMessage: locale === "en" ? "The result could not be confirmed. Check the latest status before trying again." : undefined, changedAcknowledgeLabel: locale === "en" ? "I reviewed the updated details" : undefined, closeLabel: locale === "en" ? "Close" : undefined }}
         progress="external"
-        title={bulkCount === null ? "検索条件に一致する顧客をすべて停止にしますか？" : `${fmt(bulkCount)}件の顧客を停止にしますか？`}
-        description="停止にした顧客は、月額の売上に含めません。実行の時点で、サーバーが対象と権限を確かめます。"
-        confirmLabel={bulkCount === null ? "すべて停止にする" : `${fmt(bulkCount)}件を停止にする`}
+        title={bulkCount === null ? i18nText("検索条件に一致する顧客をすべて停止にしますか？") : locale === "en" ? `Pause ${fmt(bulkCount)} ${bulkCount === 1 ? "customer" : "customers"}?` : `${fmt(bulkCount)}件の顧客を停止にしますか？`}
+        description={i18nText("停止にした顧客は、月額の売上に含めません。実行の時点で、サーバーが対象と権限を確かめます。")}
+        confirmLabel={bulkCount === null ? i18nText("すべて停止にする") : locale === "en" ? `Pause ${fmt(bulkCount)} ${bulkCount === 1 ? "customer" : "customers"}` : `${fmt(bulkCount)}件を停止にする`}
         targetKey={bulkTarget ? keyOfTarget(bulkTarget) : undefined}
         data-testid="pause-confirm"
-        finalFocus={() => root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status], [data-slot=bulk-result]") ?? searchRef.current ?? true}
+        finalFocus={() => {
+          if (submissionRef.current === "idle") return searchRef.current ?? pageTitleRef.current ?? true
+          // 押下時点では共通ダイアログと製品の guard の両方がまだ実行を拒否し得る。
+          if (submissionRef.current === "pressed" || submissionRef.current === "restoring") return false
+          const status = root.current?.querySelector<HTMLElement>("[data-slot=bulk-run-status]")
+          if (status) return status
+          if (resultRef.current) {
+            keepFocus(() => resultRef.current)
+            return false
+          }
+          if (summary && isBulkFullySucceeded(summary)) {
+            keepFocus(() => root.current?.querySelector<HTMLElement>("[data-slot=data-table-row-trigger]") ?? searchRef.current)
+          }
+          return false
+        }}
         onConfirm={({ targetKey }) => {
           // 確かめた対象と、実行の時点の対象が一致し、操作を受け付けられる場合だけ実行する
           const target = selection.snapshot()
           if (keyOfTarget(target) !== targetKey || locked || running || !selection.hasSelection || !edit.allowed) {
-            toast({ title: "停止にしていません", description: "一覧の状態が変わりました。選択と一覧を確かめてから、もう一度実行してください。" })
+            submissionRef.current = "restoring"
+            restoreAfterAccessRef.current = viewAccess === "pending" ? scope : null
+            keepFocus(() => viewAccess === "denied" ? pageTitleRef.current : searchRef.current)
+            toast({ title: i18nText("停止にしていません"), description: i18nText("一覧の状態が変わりました。選択と一覧を確かめてから、もう一度実行してください。") })
             return
           }
+          submissionRef.current = "accepted"
+          acceptedBulkRef.current = { scope, succeeded: false }
+          focusStopRef.current?.()
+          restoreAfterAccessRef.current = null
           setLookupNotice(null)
-          void action.start("停止", target, { kind: "pause" })
+          void action.start(i18nText("停止"), target, { kind: "pause" })
         }}
       >
         {/* 対象の名前は、閲覧の権限を確かめている間だけ示す（確認中は確認の Dialog 自体も閉じる） */}
@@ -587,21 +762,22 @@ export function CustomersScreen({ restore }: { restore: boolean }) {
             {bulkTarget.ids.slice(0, 3).map((id) => (
               <li key={id}>{nameOf(id)}</li>
             ))}
-            {bulkTarget.ids.length > 3 && <li className="text-muted-foreground">ほか {fmt(bulkTarget.ids.length - 3)}件</li>}
+            {bulkTarget.ids.length > 3 && <li className="text-muted-foreground">{i18nText("ほか")} {fmt(bulkTarget.ids.length - 3)}{i18nText("件")}</li>}
           </ul>
         )}
       </ConfirmActionDialog>
 
       {exportOrigin && (
         <ExportDialog
+          {...{ locale }}
           open
           onOpenChange={(o) => {
             if (o) return
             setExportOrigin(null)
           }}
           origin={exportOrigin}
-          kind="顧客"
-          columns={exportColumns}
+          kind={i18nText("顧客")}
+          columns={exportColumns.map((column) => ({ ...column, label: i18nText(column.label) }))}
           counts={{ selected: selectedIds.length, page: rows.length, results: total, all: matchingIds(ws, "", defaultListFilters).length }}
           targetOf={(s) => (s === "selected" ? JSON.stringify([...selectedIds].sort()) : s === "page" ? JSON.stringify(rows.map((r) => r.id)) : s === "results" ? JSON.stringify([q.search, q.filters]) : `all:${ws}`)}
           getRows={async (s) => {

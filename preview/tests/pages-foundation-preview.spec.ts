@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { markFoundationCueFailure, saveFoundationCueFailure } from "./foundation-cue-failure-record"
 import { collectPageErrors } from "./page-errors"
 
 // Pages の共通の基盤の、ブラウザでの検品。検証画面（#/pages-foundation）で、個別のプレビューの枠（ReferencePreview）、
@@ -72,6 +73,71 @@ async function openVerify(page: Page) {
 }
 
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+
+// 移動先の表の右の影（横にスクロールできることの表示）を、実際の横スクロールの余地と照合する（screenshots › capture）。
+// - 余地は、製品の計算（scrollWidth − clientWidth と scrollLeft）を使わずに測る：表の実幅の右端（getBoundingClientRect の小数）と、
+//   コンテナの内側の右端（枠線と縦のスクロールバーを除く）の差。スクロールした量も、この差に含まれる（この画面は左から右）。
+// - 余地と、影の状態（data-scroll-end）と、影の計算上の opacity を、同じ evaluate で読む。
+// - 横の位置（コンテナの scrollLeft）も同じ evaluate で読む。位置が変わっていないことの確認だけに使い、影の判定には使わない。
+type EndCueSample = { room: number; left: number; scrollEnd: boolean | null; opacity: string }
+
+function measureEndCue(cue: Element): EndCueSample {
+  const area = cue.closest('[data-slot="table-scroll-area"]')
+  const container = area?.querySelector<HTMLElement>('[data-slot="table-container"]') ?? null
+  const table = container?.querySelector<HTMLElement>('[data-slot="table"]') ?? null
+  let room = Number.NaN
+  if (container && table) {
+    const style = getComputedStyle(container)
+    const borderLeft = parseFloat(style.borderLeftWidth) || 0
+    const borderRight = parseFloat(style.borderRightWidth) || 0
+    const scrollbar = Math.max(0, container.offsetWidth - container.clientWidth - borderLeft - borderRight)
+    room = table.getBoundingClientRect().right - (container.getBoundingClientRect().right - borderRight - scrollbar)
+  }
+  return { room, left: container ? container.scrollLeft : Number.NaN, scrollEnd: area ? area.hasAttribute("data-scroll-end") : null, opacity: getComputedStyle(cue).opacity }
+}
+
+const readEndCue = (page: Page) => page.locator('[data-slot="table-scroll-cue"][data-edge="end"]').evaluate(measureEndCue)
+
+// 閾値の出典は製品の実装（registry/patterns/table-scroll-area.tsx の useScrollEdges）：max = scrollWidth − clientWidth が 1 を超え、
+// かつ scrollLeft が max − 1 より小さいときだけ、右の影を示す（右へスクロールできる余地が 1px を超えるとき）。docs/web/patterns/list-and-detail.md
+// 「Table の横スクロール」は「スクロールできる方向にだけ示し、端に着いたら消す」と定め、1px の値は定めていない。
+// 製品は整数に丸めた scrollWidth で測るため、余地が 1px より大きく 2px より小さい間は、どちらの状態も許す（opacity は状態と一致すること）。
+// 不一致を文で返す（一致していれば空の配列）。
+function endCueMismatches({ room, scrollEnd, opacity }: EndCueSample): string[] {
+  if (!Number.isFinite(room) || scrollEnd === null) return [`表の幅か影の状態を読めない（余地 ${room}、data-scroll-end ${scrollEnd}）`]
+  const shown = room >= 2 ? true : room <= 1 ? false : scrollEnd
+  const mismatches: string[] = []
+  if (scrollEnd !== shown) mismatches.push(`余地 ${room.toFixed(3)}px で data-scroll-end は${shown ? "ある" : "ない"}はず（実際は${scrollEnd ? "ある" : "ない"}）`)
+  if (opacity !== (shown ? "1" : "0")) mismatches.push(`余地 ${room.toFixed(3)}px で右の影の opacity は ${shown ? "1" : "0"} のはず（実際は ${opacity}）`)
+  return mismatches
+}
+
+// 狭い状態（幅 320px）：表は、フォントによらずコンテナを超える（1 列目と 4 列目の最小幅だけで 400px、コンテナは 288px）。
+// 右の影と状態があること。復帰の後の「影が消える」の検品の前提になる。
+function narrowEndCueMismatches(sample: EndCueSample): string[] {
+  return [...(sample.room >= 2 ? [] : [`幅 320px で表がコンテナを超えていない（余地 ${sample.room}px）`]), ...endCueMismatches(sample)]
+}
+
+// 幅だけの変化への追従：横の位置を一度も動かさずに、幅だけを変えて、320px の右の影と状態が消えることを確かめる。
+// - 1280px のコンテナ（912px）は、フォントによって表より狭い（例：Linux の CI で表 920.609px）。そこでは影が残るのが正しい。
+// - そのため、320px の撮影と超過の確認の後、移動先の表を囲む本文の幅の上限（max-width）だけを一時的に外してから 1280px に戻す。
+//   320px では上限に届かないので、外しても配置は変わらない。1280px ではコンテナが表より広くなり、フォントによらず表が収まる。
+// - 横の位置は変わらないので、位置の変化による scroll の通知は起きない。影が消えるには、製品が幅の変化で測り直す必要がある。
+// - 上限は、次の撮影の前に元の値へ戻す。
+const contentCap = (page: Page) => page.locator('section[aria-labelledby="foundation-routes"]').locator("xpath=..")
+
+// 横の位置が、上限を外す前に記録した値のままであること。
+const leftMismatches = (sample: EndCueSample, left: number) => (sample.left === left ? [] : [`横の位置が変わった（${left} から ${sample.left}）`])
+
+// 上限を外した 1280px：表がコンテナに収まり（余地 1px 以下）、横の位置が変わらず、右の影と状態が消えていること。
+function widthOnlyClearedMismatches(sample: EndCueSample, left: number): string[] {
+  return [...(sample.room <= 1 ? [] : [`幅の上限を外した 1280px で表がコンテナに収まっていない（余地 ${sample.room}px）`]), ...leftMismatches(sample, left), ...endCueMismatches(sample)]
+}
+
+// 上限を戻した 1280px（自然な配置）：横の位置が変わらず、右の影と状態が実際の余地と一致すること。
+function naturalEndCueMismatches(sample: EndCueSample, left: number): string[] {
+  return [...leftMismatches(sample, left), ...endCueMismatches(sample)]
+}
 
 test.describe("foundation verification screen", { tag: "@webkit" }, () => {
   test("shows the shared data of the signed-in organization, computed from the mock backend", async ({ page }) => {
@@ -489,6 +555,8 @@ test.describe("layout", () => {
 // 状態：初期の表示、検証用の操作、権限のない利用者、読み込み中、結果が不明、接続していない移動先、ログインしていない状態、
 // 枠の状態（組織を利用できなくなった、再認証）。保存した画像は、目視で確かめる（preview/screenshots/。Git の管理外）
 test.describe("screenshots", { tag: "@webkit" }, () => {
+  // capture の幅を戻した後の断言が失敗したときだけ、失敗の後の寸法と影の状態を結果のディレクトリへ保存する（本体とは別の時間枠）
+  test.afterEach(async ({ page }, info) => saveFoundationCueFailure(page, info))
   test("capture", async ({ page, isMobile }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await page.emulateMedia({ reducedMotion: "reduce" })
@@ -502,10 +570,34 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
         await page.setViewportSize({ width, height: 900 })
         await expect(page.getByTestId("foundation-mrr")).toBeVisible()
         await shot(`home-${width}`)
+        // 狭い状態では、表がコンテナを超え、右の影と状態があること（撮影の後に確かめる。撮影の時点は変えない）
+        if (width === 320) await expect.poll(async () => narrowEndCueMismatches(await readEndCue(page)), { timeout: 5000 }).toEqual([])
       }
+      // 幅だけの変化への追従（contentCap の説明を参照）：320px のまま横の位置を記録し、本文の幅の上限だけを外す。
+      const left = (await readEndCue(page)).left
+      const cap = await contentCap(page).evaluate((el) => {
+        const original = { style: el.getAttribute("style"), maxWidth: getComputedStyle(el).maxWidth }
+        el.style.maxWidth = "none"
+        return original
+      })
+      expect(cap.maxWidth).not.toBe("none")
       await page.setViewportSize(initial)
-      // 幅を戻した後、表の端の影（横にスクロールできることの表示）が消えるのを待つ
-      await expect(page.locator('[data-slot="table-scroll-cue"][data-edge="end"]')).toHaveCSS("opacity", "0")
+      // 幅を戻した後（上限なし）：表が収まり、横の位置が変わらず、320px の右の影と状態が消えること（元の回帰の保証）。
+      // 計算上の opacity だけが期待と同じでも、影の状態が違えば撮影へ進まない。
+      await expect.poll(async () => widthOnlyClearedMismatches(await readEndCue(page), left), { timeout: 5000 }).toEqual([])
+        // 失敗したときだけ印を残し、元の失敗をすぐに投げる（記録は下の afterEach で行う）
+        .catch((error: unknown) => markFoundationCueFailure(info, error))
+      // 本文の幅の上限を元の値へ戻す（次の撮影の配置を変えない）。戻した後の自然な 1280px で、右の影と状態が、同じ evaluate で測った
+      // 実際の余地と一致すること。
+      // - 表がコンテナに収まる（余地 1px 以下）：影と状態はない。
+      // - 表がフォントの幅でコンテナを超える（余地 2px 以上。例：Linux の CI で 8.609px）：影と状態がある（これも、横の位置を変えない幅だけの変化）。
+      expect(await contentCap(page).evaluate((el, style) => {
+        if (style === null) el.removeAttribute("style")
+        else el.setAttribute("style", style)
+        return { style: el.getAttribute("style"), maxWidth: getComputedStyle(el).maxWidth }
+      }, cap.style)).toEqual(cap)
+      await expect.poll(async () => naturalEndCueMismatches(await readEndCue(page), left), { timeout: 5000 }).toEqual([])
+        .catch((error: unknown) => markFoundationCueFailure(info, error))
     }
     const panel = await openVerify(page)
     await shot("verify-open")

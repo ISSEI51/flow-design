@@ -26,6 +26,9 @@ import {
 import { useToast } from "@/components/ui/toast"
 import { SidebarNav, SidebarNavItem, type NavGroup, type NavLinkItem } from "@/patterns/sidebar-nav"
 import { cn } from "@/lib/utils"
+import { usePreviewLocale } from "../../preview-locale"
+import { usePatternCopy } from "./locale"
+import { localizedSettingsItem, localizedStructureNav } from "./structure-copy"
 
 // 業務アプリの例の Sidebar（製品側のコード）。Registry の Sidebar と SidebarNav を組み合わせる。
 // - 上部：製品名（ホームへのリンク）と、デスクトップで Sidebar を折りたたむボタン
@@ -54,6 +57,9 @@ export function StructureSidebar({
   homeHref,
   user,
   productName = "Flow 営業管理",
+  profileLabel,
+  signOutLabel,
+  profileUnavailableLabel,
   onSignOut,
   showProduct = true,
   className,
@@ -65,15 +71,20 @@ export function StructureSidebar({
   homeHref: string
   user: { name: string; email: string }
   productName?: string
+  profileLabel?: string
+  signOutLabel?: string
+  profileUnavailableLabel?: string
   onSignOut: () => void
   /** 製品名をヘッダーに置く画面（Hybrid Shell）では false にし、同じ表示を重ねない */
   showProduct?: boolean
   className?: string
 }) {
+  const locale = usePreviewLocale()
+  const localizedCopy = usePatternCopy()
   const { isMobile, setOpenMobile } = useSidebar()
   const { toast } = useToast()
   return (
-    <Sidebar collapsible="icon" className={className}>
+    <Sidebar collapsible="icon" mobileTitle={localizedCopy("メニュー", "Menu")} className={className}>
       <SidebarHeader className="flex-row items-center group-data-[collapsible=icon]/sidebar:flex-col">
         {showProduct && (
         <a
@@ -91,14 +102,14 @@ export function StructureSidebar({
         </a>
         )}
         {/* モバイルの Sheet には閉じるボタンがあるため、折りたたみのボタンはデスクトップだけに置く */}
-        {!isMobile && <SidebarTrigger data-testid="sidebar-collapse" className={cn(!showProduct && "ml-auto group-data-[collapsible=icon]/sidebar:ml-0")} />}
+        {!isMobile && <SidebarTrigger aria-label={localizedCopy("メニュー", "Menu")} data-testid="sidebar-collapse" className={cn(!showProduct && "ml-auto group-data-[collapsible=icon]/sidebar:ml-0")} />}
       </SidebarHeader>
       <SidebarContent>
-        <SidebarNav groups={groups} currentId={currentId} onNavigate={onNavigate} />
+        <SidebarNav aria-label={localizedCopy("メインメニュー", "Main menu")} groups={localizedStructureNav(groups, locale)} currentId={currentId} onNavigate={onNavigate} />
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
-          <SidebarNavItem item={settingsItem} currentId={currentId} onNavigate={onNavigate} />
+          <SidebarNavItem item={localizedSettingsItem(settingsItem, locale)} currentId={currentId} onNavigate={onNavigate} />
           <SidebarMenuItem>
             <DropdownMenu>
               <SidebarMenuButton
@@ -121,15 +132,15 @@ export function StructureSidebar({
               <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={12} className="min-w-56">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
-                  <DropdownMenuItem onClick={() => toast({ title: "プロフィールは、この検証用の画面では表示しない" })}>
+                  <DropdownMenuItem onClick={() => toast({ title: profileUnavailableLabel ?? localizedCopy("プロフィールは、この検証用の画面では表示しない", "The profile is not available in this demo.") })}>
                     <UserRound />
-                    プロフィール
+                    {profileLabel ?? localizedCopy("プロフィール", "Profile")}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={onSignOut}>
                   <LogOut />
-                  ログアウト
+                  {signOutLabel ?? localizedCopy("ログアウト", "Sign out")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

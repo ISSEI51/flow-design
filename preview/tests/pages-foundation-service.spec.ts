@@ -742,7 +742,7 @@ test.describe("imports and jobs", () => {
       values: Object.fromEntries(columns.flatMap((c) => (mapping[c.key] ? [[mapping[c.key] as ImportFieldId, cells[c.index] ?? ""]] : []))),
     }))
     // 先頭の 0 を保つ（電話番号を数値として読まない）
-    expect(rows[0].values.phone).toBe("03-5550-0101")
+    expect(rows[0].values.phone).toBe("01632-960101")
     const v = await b.api.imports.validate(sato, { rows })
     expect(v.rows.map((r) => [r.row, r.state, r.issues.map((i) => `${i.field}:${i.code}`)])).toEqual([
       [2, "valid", []],

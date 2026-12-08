@@ -32,7 +32,7 @@ def heading(d, x, y, w, text):
 # ---------------------------------------------------------------- 1 Reference Application の構成
 def app():
     d = D()
-    heading(d, 0, 0, 1100, "Reference Application（Flow Business。#/reference-app）の構成")
+    heading(d, 0, 0, 1100, "Reference Application（#/reference-app）の構成")
     # 1 つの模擬のバックエンド
     y0 = 40
     state(d, 0, y0, 1100, hh(2), "1 つの模擬のバックエンド（createReferenceBackend。ページのメモリだけ）",

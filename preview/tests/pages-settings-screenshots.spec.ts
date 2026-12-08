@@ -13,32 +13,28 @@ import { control, openNotifications, openOrganization, openProfile, openSettings
 collectPageErrors(test)
 
 test.describe("screenshots", { tag: "@webkit" }, () => {
-  test("capture the three settings pages", async ({ page, isMobile }, info) => {
-    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
-    const shot = (name: string) => shotFull(page, `${dir}/pages-settings-${name}.png`)
-    await page.emulateMedia({ reducedMotion: "reduce" })
+  // 幅（project の既定、1440、320）ごとに test を分ける（1 つの test で 9 回撮ると、遅い環境で 30 秒の期限に近づくため）。
+  // 各画面は openSettings で文書を読み込み直してから撮るため、前の幅の撮影に依存しない。
+  // モバイルの project は、分ける前と同じく端末の幅だけで撮る。
+  for (const width of [null, 1440, 320] as const) {
+    test(`capture the three settings pages (${width ? `${width}px` : "project viewport"})`, async ({ page, isMobile }, info) => {
+      test.skip(isMobile && width !== null, "モバイルの project は、端末の幅だけで撮る")
+      const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+      const suffix = width ? `-${width}` : ""
+      const shot = (name: string) => shotFull(page, `${dir}/pages-settings-${name}${suffix}.png`)
+      await page.emulateMedia({ reducedMotion: "reduce" })
 
-    await openProfile(page)
-    await shot("profile")
-    await openOrganization(page)
-    await shot("organization")
-    await openNotifications(page)
-    await shot("notifications")
-
-    if (!isMobile) {
       const initial = page.viewportSize()!
-      for (const width of [1440, 320]) {
-        await page.setViewportSize({ width, height: 900 })
-        await openProfile(page)
-        await shot(`profile-${width}`)
-        await openOrganization(page)
-        await shot(`organization-${width}`)
-        await openNotifications(page)
-        await shot(`notifications-${width}`)
-      }
-      await page.setViewportSize(initial)
-    }
-  })
+      if (width) await page.setViewportSize({ width, height: 900 })
+      await openProfile(page)
+      await shot("profile")
+      await openOrganization(page)
+      await shot("organization")
+      await openNotifications(page)
+      await shot("notifications")
+      if (width) await page.setViewportSize(initial)
+    })
+  }
 
   test("capture states", async ({ page, isMobile }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)

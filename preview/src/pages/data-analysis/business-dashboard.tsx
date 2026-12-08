@@ -6,12 +6,12 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { comparisonRange, describeRange, zonedStartOfDay, fullPeriodOf, getPeriodElapsed, type ComparisonMode, type ComparisonRange, type PeriodUnit } from "@/patterns/analysis-period"
 import { AnalysisPeriodFilter, ComparisonSelect } from "@/patterns/analysis-controls"
-import { useAnalysisQuery } from "@/patterns/analysis-query"
-import { AnalysisRegion, AnalysisScopeNote } from "@/patterns/analysis-region"
+import { useAnalysisQuery } from "./analysis-query-locale"
+import { AnalysisRegion, AnalysisScopeNote } from "./analysis-region"
 import type { BrowseDataStatus } from "@/patterns/browse-data"
 import { compareValues, formatDifference } from "@/patterns/comparison"
 import { DrillDownLink } from "@/patterns/drill-down"
-import { ComparisonValue, Metric, MetricDefinition, MetricGroup, MetricTarget, Sparkline } from "@/patterns/metric"
+import { ComparisonValue, Metric, MetricDefinition, MetricGroup, MetricTarget, Sparkline } from "./analysis-metric"
 import { formatMetricValue } from "@/patterns/metric-format"
 import { PageColumns, PageLayout } from "@/patterns/page-layout"
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/patterns/page-header"
@@ -30,8 +30,9 @@ import {
   type AnalysisFilters,
   type Region,
 } from "../../data/data-analysis/subscriptions"
-import { ComparisonTable, DiffBarChart, MrrTrendChart, countFormat, fmt, marginFormat, ratioFormat, ready, yenFormat, type ComparisonRowSpec } from "./analysis-parts"
+import { ComparisonTable, DiffBarChart, MrrTrendChart, analysisRegionLabel, countFormat, fmt, marginFormat, ratioFormat, ready, yenFormat, type ComparisonRowSpec , localizedMetricFormat} from "./analysis-parts"
 import { paramsFromQuery, queryFromParams, replaceHash, singleRegionQuery, type Route } from "./analysis-route"
+import { usePreviewLocale } from "../../preview-locale"
 
 // Strategic Dashboard（経営・意思決定）の例：事業の状況。
 // 考える順：現在の状況（主要指標と目標）→ 推移（MRR）→ 増減の要因 → 収益性 → 期間の比較 → 次にすること。
@@ -75,13 +76,19 @@ export const baselineShort: Record<ComparisonMode, string> = {
   "previous-year": "前年同期",
   custom: "比較期間",
 }
-
-const regionItems = [{ value: "all", label: "すべての地域" }, ...regions.map((r) => ({ value: r, label: regionLabels[r] }))]
+const englishComparisonShort: Record<ComparisonMode, string> = { none: "", "previous-period": "vs. previous period", "previous-month": "vs. previous month", "previous-quarter": "vs. previous quarter", "previous-year": "vs. same period last year", custom: "vs. comparison period" }
+const englishBaselineShort: Record<ComparisonMode, string> = { none: "", "previous-period": "Previous period", "previous-month": "Previous month", "previous-quarter": "Previous quarter", "previous-year": "Same period last year", custom: "Comparison period" }
+export const localizedComparisonShort = (mode: ComparisonMode, locale: "ja" | "en") => locale === "en" ? englishComparisonShort[mode] : comparisonShort[mode]
+export const localizedBaselineShort = (mode: ComparisonMode, locale: "ja" | "en") => locale === "en" ? englishBaselineShort[mode] : baselineShort[mode]
+const regionItemsByLocale = {
+  ja: [{ value: "all", label: "すべての地域" }, ...regions.map((r) => ({ value: r, label: analysisRegionLabel(r, "ja") }))],
+  en: [{ value: "all", label: "All regions" }, ...regions.map((r) => ({ value: r, label: analysisRegionLabel(r, "en") }))],
+}
 
 export function RegionSelect({
   value,
   onChange,
-  label = "地域",
+  label,
   disabledReason = null,
 }: {
   value: Region[]
@@ -90,6 +97,9 @@ export function RegionSelect({
   /** ワークスペースで地域が決まっている場合など、選べない理由 */
   disabledReason?: string | null
 }) {
+  const locale = usePreviewLocale()
+  const regionItems = regionItemsByLocale[locale]
+  label ??= locale === "en" ? "Region" : "地域"
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <span id="analysis-region-label" className="text-caption text-muted-foreground">
@@ -122,22 +132,21 @@ export function loadable(status: BrowseDataStatus, value: number | null | undefi
 const regionError = (name: string, reload: () => void) => ({ title: `${name}を取得できませんでした`, description: "ほかの領域は表示しています。この領域だけを再取得できます。", onRetry: reload })
 
 /** ワークスペースで地域が決まっている場合の、地域の選択を無効にする理由 */
-export const workspaceRegionReason = (workspace: string) => (workspace === "kyushu" ? "このワークスペースは九州・沖縄だけ" : null)
+export const workspaceRegionReason = (workspace: string, locale: "ja" | "en" = "ja") => (workspace === "kyushu" ? (locale === "en" ? "This workspace includes only Kyushu and Okinawa" : "このワークスペースは九州・沖縄だけ") : null)
 
 /**
  * ワークスペース（データのスコープ）と画面の条件が重ならない場合の表示。取得はしない（条件を外して全件を取得しない）。
  * 復元した URL の地域が、ワークスペースの外にある場合など
  */
 export function OutOfScopeNotice({ filters, onClear }: { filters: AnalysisFilters; onClear: () => void }) {
+  const __previewLocale = usePreviewLocale()
   return (
     <div role="status" className="flex min-w-0 flex-col items-start gap-3" data-testid="analysis-out-of-scope">
-      <p className="text-ui font-medium">このワークスペースでは対象がありません</p>
+      <p className="text-ui font-medium">{__previewLocale === "en" ? "There are no targets in this workspace" : "このワークスペースでは対象がありません"}</p>
       <p className="max-w-[40rem] text-ui text-muted-foreground">
-        指定された地域（{filters.regions.map((r) => regionLabels[r]).join("、")}）は、このワークスペースのデータに含まれません。地域の条件を外すと、このワークスペースのデータで集計します。
+        {__previewLocale === "en" ? `The selected regions (${filters.regions.map((r) => analysisRegionLabel(r, __previewLocale)).join(", ")}) are outside this workspace. Remove the region filter to analyze the data in this workspace.` : `指定された地域（${filters.regions.map((r) => regionLabels[r]).join("、")}）は、このワークスペースのデータに含まれません。地域の条件を外すと、このワークスペースのデータで集計します。`}
       </p>
-      <Button variant="outline" size="sm" onClick={onClear}>
-        地域の条件を外す
-      </Button>
+      <Button variant="outline" size="sm" onClick={onClear}>{__previewLocale === "en" ? "Remove regional criteria" : "地域の条件を外す"}</Button>
     </div>
   )
 }
@@ -152,13 +161,15 @@ export function RegionNotice({ notice }: { notice: string | null }) {
 }
 
 export function BusinessDashboard({ route }: { route: Route }) {
+  const __previewLocale = usePreviewLocale()
   const { session } = useSession()
   const scope = scopeOf(session)
   // 集計のタイムゾーンは製品が明示的に渡す。結果の意味が変わるため、取得の条件のキーに含まれる（useAnalysisQuery の key）。
   const context = useMemo(() => analysisContextFor(session.timeZone), [session.timeZone])
   // URL の地域が複数の場合は、この画面で選べる 1 つにし、知らせる（画面に示す条件と、集計の条件を同じにする）
-  const restored = useMemo(() => singleRegionQuery(queryFromParams(route.params)), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const restored = useMemo(() => singleRegionQuery(queryFromParams(route.params), __previewLocale), [__previewLocale]) // eslint-disable-line react-hooks/exhaustive-deps
   const a = useAnalysisQuery<AnalysisFilters>({
+    locale: __previewLocale,
     defaultQuery: { period: { kind: "relative", id: "this-month" }, comparison: "previous-month", filters: defaultAnalysisFilters },
     initialQuery: restored.query,
     context,
@@ -193,7 +204,7 @@ export function BusinessDashboard({ route }: { route: Route }) {
   )
   const bridge = useAnalysisData("bridge", key, () => ({ ...bridgeData({ period: period as never, comparison: a.comparison, filters: filters! }), cmp: a.comparison, cond: condOf() }), scope)
   const profit = useAnalysisData("profit", key, () => ({ rows: profitByRegion({ period: period as never, comparison: a.comparison, filters: filters! }), cmp: a.comparison, cond: condOf() }), scope)
-  const stale = (d: Parameters<typeof staleLabelOf>[0]) => staleLabelOf(d, session)
+  const stale = (d: Parameters<typeof staleLabelOf>[0]) => staleLabelOf(d, session, __previewLocale)
 
   const range = period.status === "ready" ? period.range : null
   const o = overview.data as (OverviewData & { cmp: ComparisonRange; pointCmp: ComparisonRange; cond: ShownConditions }) | undefined
@@ -202,10 +213,10 @@ export function BusinessDashboard({ route }: { route: Route }) {
   // 表示中のデータの比較の条件（再取得の間は前の結果の条件）。データがまだない場合は現在の条件
   const cmp = o?.cmp ?? a.comparison
   const pcmp = o?.pointCmp ?? pointCmp
-  const cmpLabel = cmp.status === "ready" ? comparisonShort[cmp.mode] : ""
-  const base = cmp.status === "ready" ? baselineShort[cmp.mode] : ""
+  const cmpLabel = cmp.status === "ready" ? localizedComparisonShort(cmp.mode, __previewLocale) : ""
+  const base = cmp.status === "ready" ? localizedBaselineShort(cmp.mode, __previewLocale) : ""
   const st = overview.status
-  const asOfText = range ? `${describeRange({ from: range.to, to: range.to })}時点` : ""
+  const asOfText = range ? (__previewLocale === "en" ? `as of ${describeRange({ from: range.to, to: range.to }, "en-US")}` : `${describeRange({ from: range.to, to: range.to }, "ja-JP")}時点`) : ""
   const elapsed = full && period.status === "ready" && period.inProgress ? getPeriodElapsed(full, ANALYSIS_TODAY, { todayComplete: true }) /* asOf が今日の終わりのため、今日も集計済み */ : undefined
 
   // 期間の合計の指標は期間の比較の公平さ、時点の指標（MRR、契約企業数）は時点の比較の公平さで判断する
@@ -223,14 +234,16 @@ export function BusinessDashboard({ route }: { route: Route }) {
     <PageLayout width="wide" data-testid="analysis-business">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>事業の状況</PageHeaderTitle>
-          <PageHeaderDescription>架空のデータ。{describeRange({ from: ANALYSIS_TODAY, to: ANALYSIS_TODAY })}時点。金額は税抜き。会計年度は 4 月始まり。</PageHeaderDescription>
+          <PageHeaderTitle>{__previewLocale === "en" ? "Business status" : "事業の状況"}</PageHeaderTitle>
+          <PageHeaderDescription>{__previewLocale === "en" ? "Fictitious data." : "架空のデータ。"}{describeRange({ from: ANALYSIS_TODAY, to: ANALYSIS_TODAY }, __previewLocale === "en" ? "en-US" : "ja-JP")}{__previewLocale === "en" ? "As of. Amounts are exclusive of tax. The fiscal year begins in April." : "時点。金額は税抜き。会計年度は 4 月始まり。"}</PageHeaderDescription>
         </PageHeaderContent>
       </PageHeader>
 
       {/* ページ全体の条件。Page Header の直下に置き、すべての領域に適用する */}
-      <div role="group" aria-label="ページ全体の条件" className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4" data-testid="analysis-global-filters">
+      <div role="group" aria-label={__previewLocale === "en" ? "Conditions for the entire page" : "ページ全体の条件"} className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4" data-testid="analysis-global-filters">
         <AnalysisPeriodFilter
+              locale={__previewLocale === "en" ? "en-US" : "ja-JP"}
+              label={__previewLocale === "en" ? "Period" : undefined}
           value={a.query.period}
           onValueChange={a.setPeriod}
           presets={["this-month", "last-month", "this-quarter", "last-quarter", "this-fiscal-year"]}
@@ -239,6 +252,8 @@ export function BusinessDashboard({ route }: { route: Route }) {
           min={DATA_START}
         />
         <ComparisonSelect
+              locale={__previewLocale === "en" ? "en-US" : "ja-JP"}
+              label={__previewLocale === "en" ? "Compare with" : undefined}
           value={a.query.comparison}
           onValueChange={(m) => a.setComparison(m)}
           options={allComparisonOptions}
@@ -249,7 +264,7 @@ export function BusinessDashboard({ route }: { route: Route }) {
           context={context}
           min={DATA_START}
         />
-        <RegionSelect value={filters?.regions ?? a.query.filters.regions} onChange={(regions) => a.setFilters({ regions })} disabledReason={workspaceRegionReason(session.workspace)} />
+        <RegionSelect value={filters?.regions ?? a.query.filters.regions} onChange={(regions) => a.setFilters({ regions })} disabledReason={workspaceRegionReason(session.workspace, __previewLocale)} />
       </div>
       <RegionNotice notice={restored.notice} />
 
@@ -259,23 +274,23 @@ export function BusinessDashboard({ route }: { route: Route }) {
       <SectionStack spacing="section">
         {/* 1 Overview：現在の状況 */}
         <AnalysisRegion
-          title="主要な指標"
+          title={__previewLocale === "en" ? "Key indicators" : "主要な指標"}
           status={st}
           staleLabel={stale(overview)}
           error={st === "error" ? regionError("主要な指標", overview.reload) : null}
           data-testid="business-overview"
-          conditions={shownRegions.length ? <AnalysisScopeNote>{shownRegions.map((r) => regionLabels[r]).join("、")}の契約だけを集計しています。売上の目標は全社の目標のため表示しません。</AnalysisScopeNote> : null}
+          conditions={shownRegions.length ? <AnalysisScopeNote>{__previewLocale === "en" ? `Only contracts in ${shownRegions.map((r) => analysisRegionLabel(r, __previewLocale)).join(", ")} are included in the calculations. Sales targets are not displayed because they are company-wide targets.` : `${shownRegions.map((r) => regionLabels[r]).join("、")}の契約だけを集計しています。売上の目標は全社の目標のため表示しません。`}</AnalysisScopeNote> : null}
         >
           <MetricGroup minItemWidth="15rem" className="gap-y-12">
             <Metric
               className="col-span-full"
               size="hero"
-              label="MRR（月額の契約金額）"
+              label={__previewLocale === "en" ? "MRR (Monthly Recurring Revenue)" : "MRR（月額の契約金額）"}
               value={loadable(st, o?.mrr.current)}
               format={yenFormat}
               definition={
-                <MetricDefinition label="MRR" exact={formatMetricValue(o?.mrr.current, { ...yenFormat, notation: "standard" })?.text}>
-                  <p>その日に有効な契約の月額の合計（税抜き）。初期費用と従量の料金を含めない。解約は、解約の発効日から除く。</p>
+                <MetricDefinition label="MRR" exact={formatMetricValue(o?.mrr.current, localizedMetricFormat({ ...yenFormat, notation: "standard" }, __previewLocale))?.text}>
+                  <p>{__previewLocale === "en" ? "The total monthly amount (excluding tax) of contracts valid on that day. Initial costs and usage-based charges are not included. Cancellations are excluded from the effective date of cancellation." : "その日に有効な契約の月額の合計（税抜き）。初期費用と従量の料金を含めない。解約は、解約の発効日から除く。"}</p>
                 </MetricDefinition>
               }
               status={{ kind: "partial", text: asOfText }}
@@ -284,36 +299,36 @@ export function BusinessDashboard({ route }: { route: Route }) {
                   <ComparisonValue
                     result={cmpValue(o?.mrr.current, o?.mrr.baseline, "amount", "point")}
                     label={cmpLabel}
-                    baseline={o?.baselineAsOf ? `${describeRange({ from: o.baselineAsOf, to: o.baselineAsOf })}時点 ${fmt(o.mrr.baseline, yenFormat)}` : undefined}
+                    baseline={o?.baselineAsOf ? `${describeRange({ from: o.baselineAsOf, to: o.baselineAsOf }, __previewLocale === "en" ? "en-US" : "ja-JP")}時点 ${fmt(o.mrr.baseline, localizedMetricFormat(yenFormat, __previewLocale))}` : undefined}
                     direction="increase"
                     format={yenFormat}
                     data-testid="business-mrr-comparison"
                   />
                 )
               }
-              sparkline={o && <Sparkline data={o.mrrSpark} label={`過去 12 か月の月末の MRR は ${fmt(o.mrrSpark[0], yenFormat)}から ${fmt(o.mrrSpark[11], yenFormat)}に変化`} />}
+              sparkline={o && <Sparkline data={o.mrrSpark} label={__previewLocale === "en" ? `Month-end MRR over the last 12 months changed from ${fmt(o.mrrSpark[0], localizedMetricFormat(yenFormat, __previewLocale))} to ${fmt(o.mrrSpark[11], localizedMetricFormat(yenFormat, __previewLocale))}` : `過去 12 か月の月末の MRR は ${fmt(o.mrrSpark[0], localizedMetricFormat(yenFormat, __previewLocale))}から ${fmt(o.mrrSpark[11], localizedMetricFormat(yenFormat, __previewLocale))}に変化`} />}
               data-testid="metric-mrr"
             />
             <Metric
-              label="売上"
+              label={__previewLocale === "en" ? "Revenue" : "売上"}
               value={loadable(st, o?.revenue.current)}
               format={yenFormat}
               definition={
-                <MetricDefinition label="売上" exact={formatMetricValue(o?.revenue.current, { ...yenFormat, notation: "standard" })?.text}>
-                  <p>期間の各日に有効な契約の月額を、日割り（月額 × 12 ÷ 365）にして合計した値（税抜き）。月の日数によって 1 日の売上を変えない。</p>
+                <MetricDefinition label={__previewLocale === "en" ? "Revenue" : "売上"} exact={formatMetricValue(o?.revenue.current, localizedMetricFormat({ ...yenFormat, notation: "standard" }, __previewLocale))?.text}>
+                  <p>{__previewLocale === "en" ? "The sum of the monthly amounts of contracts valid on each day of the period, calculated on a pro-rata basis (monthly amount × 12 ÷ 365) (excluding tax). The daily revenue does not change based on the number of days in the month." : "期間の各日に有効な契約の月額を、日割り（月額 × 12 ÷ 365）にして合計した値（税抜き）。月の日数によって 1 日の売上を変えない。"}</p>
                 </MetricDefinition>
               }
-              status={period.status === "ready" && period.inProgress ? { kind: "provisional", text: `途中経過（${asOfText}）` } : undefined}
+              status={period.status === "ready" && period.inProgress ? { kind: "provisional", text: __previewLocale === "en" ? `In progress (${asOfText})` : `途中経過（${asOfText}）` } : undefined}
               comparison={
                 showComparison && (
-                  <ComparisonValue result={cmpValue(o?.revenue.current, o?.revenue.baseline)} label={cmpLabel} baseline={`${base} ${fmt(o?.revenue.baseline, yenFormat)}`} direction="increase" format={yenFormat} />
+                  <ComparisonValue result={cmpValue(o?.revenue.current, o?.revenue.baseline)} label={cmpLabel} baseline={`${base} ${fmt(o?.revenue.baseline, localizedMetricFormat(yenFormat, __previewLocale))}`} direction="increase" format={yenFormat} />
                 )
               }
-              target={o && o.revenueTarget !== null && <MetricTarget value={o.revenue.current} target={o.revenueTarget} format={yenFormat} label={`${period.status === "ready" && period.label ? period.label : "期間"}の目標`} elapsed={elapsed} />}
+              target={o && o.revenueTarget !== null && <MetricTarget value={o.revenue.current} target={o.revenueTarget} format={yenFormat} label={__previewLocale === "en" ? "Target for selected period" : `${period.status === "ready" && period.label ? period.label : "期間"}の目標`} elapsed={elapsed} />}
               data-testid="metric-revenue"
             />
             <Metric
-              label="契約企業数"
+              label={__previewLocale === "en" ? "Number of contracted companies" : "契約企業数"}
               value={loadable(st, o?.accounts.current)}
               format={countFormat("社")}
               status={{ kind: "partial", text: asOfText }}
@@ -322,7 +337,7 @@ export function BusinessDashboard({ route }: { route: Route }) {
                   <ComparisonValue
                     result={cmpValue(o?.accounts.current, o?.accounts.baseline, "amount", "point")}
                     label={cmpLabel}
-                    baseline={o?.baselineAsOf ? `${describeRange({ from: o.baselineAsOf, to: o.baselineAsOf })}時点 ${fmt(o.accounts.baseline, countFormat("社"))}` : undefined}
+                    baseline={o?.baselineAsOf ? `${describeRange({ from: o.baselineAsOf, to: o.baselineAsOf }, __previewLocale === "en" ? "en-US" : "ja-JP")}時点 ${fmt(o.accounts.baseline, localizedMetricFormat(countFormat("社"), __previewLocale))}` : undefined}
                     direction="increase"
                     format={countFormat("社")}
                     show="difference"
@@ -333,25 +348,23 @@ export function BusinessDashboard({ route }: { route: Route }) {
               data-testid="metric-accounts"
             />
             <Metric
-              label="解約率"
+              label={__previewLocale === "en" ? "Cancellation rate" : "解約率"}
               value={loadable(st, o?.churnRate.current)}
               format={ratioFormat}
               definition={
-                <MetricDefinition label="解約率">
-                  <p>期間に解約した契約の件数 ÷ 期間の初日の前日に契約中だった件数。月額の金額ではなく、件数で計算する。</p>
+                <MetricDefinition label={__previewLocale === "en" ? "Cancellation rate" : "解約率"}>
+                  <p>{__previewLocale === "en" ? "Number of contracts canceled during the period ÷ Number of contracts in effect on the day before the first day of the period. Calculated based on the number of contracts, not the monthly amount." : "期間に解約した契約の件数 ÷ 期間の初日の前日に契約中だった件数。月額の金額ではなく、件数で計算する。"}</p>
                 </MetricDefinition>
               }
               comparison={
                 showComparison && (
-                  <ComparisonValue result={cmpValue(o?.churnRate.current, o?.churnRate.baseline, "ratio")} label={cmpLabel} baseline={`${base} ${fmt(o?.churnRate.baseline, ratioFormat)}`} direction="decrease" kind="ratio" format={ratioFormat} data-testid="business-churn-comparison" />
+                  <ComparisonValue result={cmpValue(o?.churnRate.current, o?.churnRate.baseline, "ratio")} label={cmpLabel} baseline={`${base} ${fmt(o?.churnRate.baseline, localizedMetricFormat(ratioFormat, __previewLocale))}`} direction="decrease" kind="ratio" format={ratioFormat} data-testid="business-churn-comparison" />
                 )
               }
-              target={o && o.churnLimit !== null && <MetricTarget value={o.churnRate.current} target={o.churnLimit} direction="decrease" format={ratioFormat} label="月の上限" elapsed={elapsed} />}
+              target={o && o.churnLimit !== null && <MetricTarget value={o.churnRate.current} target={o.churnLimit} direction="decrease" format={ratioFormat} label={__previewLocale === "en" ? "Monthly limit" : "月の上限"} elapsed={elapsed} />}
               action={
                 range && (
-                  <DrillDownLink origin="metric-churn" href={retentionHref()}>
-                    解約の内訳を見る
-                  </DrillDownLink>
+                  <DrillDownLink origin="metric-churn" href={retentionHref()}>{__previewLocale === "en" ? "View breakdown of cancellations" : "解約の内訳を見る"}</DrillDownLink>
                 )
               }
               data-testid="metric-churn"
@@ -361,12 +374,12 @@ export function BusinessDashboard({ route }: { route: Route }) {
 
         {/* 2 Trend：どのように変化したか */}
         <AnalysisRegion
-          title="MRR の推移"
+          title={__previewLocale === "en" ? "MRR Trends" : "MRR の推移"}
           divider
           status={trend.status}
           staleLabel={stale(trend)}
           error={trend.status === "error" ? regionError("MRR の推移", trend.reload) : null}
-          conditions={<AnalysisScopeNote kind="override">期間：過去 24 か月と今後 3 か月（ページの期間とは別）</AnalysisScopeNote>}
+          conditions={<AnalysisScopeNote kind="override">{__previewLocale === "en" ? "Period: The past 24 months and the next 3 months (different from the period on the page)" : "期間：過去 24 か月と今後 3 か月（ページの期間とは別）"}</AnalysisScopeNote>}
           data-testid="business-trend"
         >
           {trend.data ? <MrrTrendChart rows={trend.data.rows} forecastBasis={trend.data.forecastBasis} testId="business-trend-chart" /> : <div className="h-80" />}
@@ -374,8 +387,8 @@ export function BusinessDashboard({ route }: { route: Route }) {
 
         {/* 3 Breakdown：変化の要因 */}
         <AnalysisRegion
-          title="MRR の増減の内訳"
-          description={range ? `${describeRange({ from: range.from, to: range.from })}の前日から${describeRange({ from: range.to, to: range.to })}までの増減。期間の中で契約して解約した契約は含めない。` : undefined}
+          title={__previewLocale === "en" ? "Breakdown of MRR fluctuations" : "MRR の増減の内訳"}
+          description={range ? `${describeRange({ from: range.from, to: range.from }, __previewLocale === "en" ? "en-US" : "ja-JP")}の前日から${describeRange({ from: range.to, to: range.to }, __previewLocale === "en" ? "en-US" : "ja-JP")}までの増減。期間の中で契約して解約した契約は含めない。` : undefined}
           divider
           status={bridge.status}
           staleLabel={stale(bridge)}
@@ -387,8 +400,8 @@ export function BusinessDashboard({ route }: { route: Route }) {
 
         {/* 収益性 */}
         <AnalysisRegion
-          title="地域別の営業利益"
-          description="営業利益 = 粗利（売上 − 原価）− 地域の固定費。九州・沖縄は 2024 年 4 月に拠点を開いた。"
+          title={__previewLocale === "en" ? "Operating profit by region" : "地域別の営業利益"}
+          description={__previewLocale === "en" ? "Operating profit = Gross profit (sales − cost of goods sold) − regional fixed costs. Kyushu and Okinawa opened offices in April 2024." : "営業利益 = 粗利（売上 − 原価）− 地域の固定費。九州・沖縄は 2024 年 4 月に拠点を開いた。"}
           divider
           status={profit.status}
           staleLabel={stale(profit)}
@@ -399,11 +412,11 @@ export function BusinessDashboard({ route }: { route: Route }) {
             <MetricGroup>
               <Metric
                 size="secondary"
-                label="粗利率"
+                label={__previewLocale === "en" ? "Gross profit margin" : "粗利率"}
                 value={loadable(st, o?.grossMargin.current)}
                 format={marginFormat}
                 comparison={
-                  showComparison && <ComparisonValue result={cmpValue(o?.grossMargin.current, o?.grossMargin.baseline, "ratio")} label={cmpLabel} baseline={`${base} ${fmt(o?.grossMargin.baseline, marginFormat)}`} direction="increase" kind="ratio" format={marginFormat} />
+                  showComparison && <ComparisonValue result={cmpValue(o?.grossMargin.current, o?.grossMargin.baseline, "ratio")} label={cmpLabel} baseline={`${base} ${fmt(o?.grossMargin.baseline, localizedMetricFormat(marginFormat, __previewLocale))}`} direction="increase" kind="ratio" format={marginFormat} />
                 }
               />
             </MetricGroup>
@@ -411,12 +424,12 @@ export function BusinessDashboard({ route }: { route: Route }) {
               <ComparisonTable
                 testId="business-profit-table"
                 notation="compact"
-                caption="地域別の営業利益"
-                currentLabel={range ? describeRange(range) : "現在"}
-                baselineLabel={profit.data.cmp.status === "ready" ? `${baselineShort[profit.data.cmp.mode]}（${describeRange(profit.data.cmp.range)}）` : "比較なし"}
+                caption={__previewLocale === "en" ? "Operating profit by region" : "地域別の営業利益"}
+                currentLabel={range ? describeRange(range, __previewLocale === "en" ? "en-US" : "ja-JP") : "現在"}
+                baselineLabel={profit.data.cmp.status === "ready" ? `${localizedBaselineShort(profit.data.cmp.mode, __previewLocale)}${__previewLocale === "en" ? " (" : "（"}${describeRange(profit.data.cmp.range, __previewLocale === "en" ? "en-US" : "ja-JP")}${__previewLocale === "en" ? ")" : "）"}` : (__previewLocale === "en" ? "No comparison" : "比較なし")}
                 rows={profit.data.rows.map((r) => ({
                   key: r.region,
-                  label: regionLabels[r.region],
+                  label: analysisRegionLabel(r.region, __previewLocale),
                   current: r.current,
                   baseline: profit.data!.cmp.status === "ready" ? r.baseline : null,
                   format: yenFormat,
@@ -431,18 +444,16 @@ export function BusinessDashboard({ route }: { route: Route }) {
         <PeriodComparisonSection global={a} filters={filters} scope={scope} context={context} />
 
         {/* 5 Action：次にすること */}
-        <AnalysisRegion title="次にすること" divider status="ready" data-testid="business-actions">
+        <AnalysisRegion title={__previewLocale === "en" ? "Next steps" : "次にすること"} divider status="ready" data-testid="business-actions">
           <ul className="flex flex-col gap-3 text-ui">
             {o && o.revenueTarget !== null && o.revenue.current !== null && o.revenue.current < o.revenueTarget && (
               <li>
-                {period.status === "ready" && period.label}の売上の目標まで、あと {fmt(o.revenueTarget - o.revenue.current, yenFormat)}。
+                {__previewLocale === "en" ? `Remaining to reach the revenue target for the selected period: ${fmt(o.revenueTarget - o.revenue.current, localizedMetricFormat(yenFormat, __previewLocale))}.` : <>{period.status === "ready" && period.label}の売上の目標まで、あと {fmt(o.revenueTarget - o.revenue.current, localizedMetricFormat(yenFormat, __previewLocale))}。</>}
               </li>
             )}
             {range && (
               <li>
-                <DrillDownLink origin="action-retention" href={retentionHref()}>
-                  同じ期間の解約の内訳を確かめる（顧客維持の分析）
-                </DrillDownLink>
+                <DrillDownLink origin="action-retention" href={retentionHref()}>{__previewLocale === "en" ? "Check the breakdown of cancellations during the same period (customer retention analysis)" : "同じ期間の解約の内訳を確かめる（顧客維持の分析）"}</DrillDownLink>
               </li>
             )}
           </ul>
@@ -466,6 +477,7 @@ function BridgeContent({
   newAccounts?: { current: number | null; baseline: number | null }
   status: BrowseDataStatus
 }) {
+  const __previewLocale = usePreviewLocale()
   const c = data.current
   const items = [
     { key: "added", label: "新規の契約", value: c.added },
@@ -477,21 +489,21 @@ function BridgeContent({
     <PageColumns layout="main-aside">
       <div className="flex min-w-0 flex-col gap-4">
         <p className="text-ui">
-          <span className="text-muted-foreground">期首 </span>
-          <span className="tabular-nums">{fmt(c.start, yenFormat)}</span>
-          <span className="text-muted-foreground"> → 期末 </span>
-          <span className="font-medium tabular-nums">{fmt(c.end, yenFormat)}</span>
-          <span className="text-muted-foreground">（増減 </span>
-          <span className="tabular-nums">{c.start !== null && c.end !== null ? (formatDifference(c.end - c.start, { ...yenFormat, notation: "compact" }) ?? "—") : "—"}</span>
+          <span className="text-muted-foreground">{__previewLocale === "en" ? "Beginning of the period " : "期首 "}</span>
+          <span className="tabular-nums">{fmt(c.start, localizedMetricFormat(yenFormat, __previewLocale))}</span>
+          <span className="text-muted-foreground">{__previewLocale === "en" ? " → End of period " : " → 期末 "}</span>
+          <span className="font-medium tabular-nums">{fmt(c.end, localizedMetricFormat(yenFormat, __previewLocale))}</span>
+          <span className="text-muted-foreground">{__previewLocale === "en" ? "(Increase/decrease " : "（増減 "}</span>
+          <span className="tabular-nums">{c.start !== null && c.end !== null ? (formatDifference(c.end - c.start, localizedMetricFormat({ ...yenFormat, notation: "compact" }, __previewLocale)) ?? "—") : "—"}</span>
           <span className="text-muted-foreground">）</span>
         </p>
-        <DiffBarChart items={items} format={yenFormat} title="MRR の増減の内訳" testId="business-bridge-chart" />
+        <DiffBarChart items={items} format={yenFormat} title={__previewLocale === "en" ? "Breakdown of MRR fluctuations" : "MRR の増減の内訳"} testId="business-bridge-chart" />
         <ComparisonTable
           testId="business-bridge-table"
           notation="compact"
-          caption="MRR の増減の内訳"
-          currentLabel="今回の期間"
-          baselineLabel={cmp.status === "ready" ? `比較期間（${describeRange(cmp.range)}）` : "比較なし"}
+          caption={__previewLocale === "en" ? "Breakdown of MRR fluctuations" : "MRR の増減の内訳"}
+          currentLabel={__previewLocale === "en" ? "Current period" : "今回の期間"}
+          baselineLabel={cmp.status === "ready" ? `比較期間（${describeRange(cmp.range, __previewLocale === "en" ? "en-US" : "ja-JP")}）` : "比較なし"}
           rows={[
             { key: "added", label: "新規の契約", current: c.added, baseline: data.baseline?.added ?? null, format: yenFormat, direction: "increase", incomparable: unfairReason(cmp) },
             { key: "expansion", label: "増額", current: c.expansion, baseline: data.baseline?.expansion ?? null, format: yenFormat, direction: "increase", incomparable: unfairReason(cmp) },
@@ -504,10 +516,10 @@ function BridgeContent({
       <MetricGroup minItemWidth="10rem" className="gap-y-8">
         <Metric
           size="compact"
-          label="新規の契約"
+          label={__previewLocale === "en" ? "New contracts" : "新規の契約"}
           value={loadable(status, newAccounts?.current)}
           format={countFormat("件")}
-          comparison={cmp.status === "ready" && newAccounts && <ComparisonValue result={compareValues({ current: ready(newAccounts.current), baseline: ready(newAccounts.baseline), incomparableReason: unfairReason(cmp) })} label={comparisonShort[cmp.mode]} baseline={`${baselineShort[cmp.mode]} ${fmt(newAccounts.baseline, countFormat("件"))}`} direction="increase" format={countFormat("件")} show="difference" />}
+          comparison={cmp.status === "ready" && newAccounts && <ComparisonValue result={compareValues({ current: ready(newAccounts.current), baseline: ready(newAccounts.baseline), incomparableReason: unfairReason(cmp) })} label={localizedComparisonShort(cmp.mode, __previewLocale)} baseline={`${localizedBaselineShort(cmp.mode, __previewLocale)} ${fmt(newAccounts.baseline, localizedMetricFormat(countFormat("件"), __previewLocale))}`} direction="increase" format={countFormat("件")} show="difference" />}
         />
       </MetricGroup>
     </PageColumns>
@@ -526,6 +538,7 @@ function PeriodComparisonSection({
   scope: string
   context: typeof analysisContext & { timeZone: string }
 }) {
+  const __previewLocale = usePreviewLocale()
   const [mode, setMode] = useState<ComparisonMode>("previous-year")
   const period = global.period
   const local = period.status === "ready" ? comparisonRange({ period, mode, context }) : ({ status: "none" } as ComparisonRange)
@@ -543,32 +556,32 @@ function PeriodComparisonSection({
   const shownPoint = o?.point ?? point
   const rows: ComparisonRowSpec[] = o
     ? [
-        { key: "revenue", label: "売上", current: o.revenue.current, baseline: o.revenue.baseline, format: yenFormat, direction: "increase", incomparable: unfairReason(shownLocal) },
-        { key: "mrr", label: "MRR（期間の最終日）", current: o.mrr.current, baseline: o.mrr.baseline, format: yenFormat, direction: "increase", incomparable: unfairReason(shownPoint) },
-        { key: "accounts", label: "契約企業数（期間の最終日）", current: o.accounts.current, baseline: o.accounts.baseline, format: countFormat("社"), direction: "increase", incomparable: unfairReason(shownPoint) },
-        { key: "new", label: "新規の契約", current: o.newAccounts.current, baseline: o.newAccounts.baseline, format: countFormat("件"), direction: "increase", incomparable: unfairReason(shownLocal) },
-        { key: "churn", label: "解約率", current: o.churnRate.current, baseline: o.churnRate.baseline, format: ratioFormat, direction: "decrease", kind: "ratio", incomparable: unfairReason(shownLocal) },
-        { key: "margin", label: "粗利率", current: o.grossMargin.current, baseline: o.grossMargin.baseline, format: marginFormat, direction: "increase", kind: "ratio", incomparable: unfairReason(shownLocal) },
+        { key: "revenue", label: __previewLocale === "en" ? "Revenue" : "売上", current: o.revenue.current, baseline: o.revenue.baseline, format: yenFormat, direction: "increase", incomparable: unfairReason(shownLocal) },
+        { key: "mrr", label: __previewLocale === "en" ? "MRR (period end)" : "MRR（期間の最終日）", current: o.mrr.current, baseline: o.mrr.baseline, format: yenFormat, direction: "increase", incomparable: unfairReason(shownPoint) },
+        { key: "accounts", label: __previewLocale === "en" ? "Contracted companies (period end)" : "契約企業数（期間の最終日）", current: o.accounts.current, baseline: o.accounts.baseline, format: countFormat("社"), direction: "increase", incomparable: unfairReason(shownPoint) },
+        { key: "new", label: __previewLocale === "en" ? "New contracts" : "新規の契約", current: o.newAccounts.current, baseline: o.newAccounts.baseline, format: countFormat("件"), direction: "increase", incomparable: unfairReason(shownLocal) },
+        { key: "churn", label: __previewLocale === "en" ? "Churn rate" : "解約率", current: o.churnRate.current, baseline: o.churnRate.baseline, format: ratioFormat, direction: "decrease", kind: "ratio", incomparable: unfairReason(shownLocal) },
+        { key: "margin", label: __previewLocale === "en" ? "Gross margin" : "粗利率", current: o.grossMargin.current, baseline: o.grossMargin.baseline, format: marginFormat, direction: "increase", kind: "ratio", incomparable: unfairReason(shownLocal) },
       ]
     : []
   return (
     <AnalysisRegion
-      title="期間の比較"
+      title={__previewLocale === "en" ? "Comparison of periods" : "期間の比較"}
       divider
       status={data.status}
-      staleLabel={data.status === "refreshing" && o && o.local.status === "ready" ? `比較期間 ${describeRange(o.local.range)}の結果（前の条件）` : null}
+      staleLabel={data.status === "refreshing" && o && o.local.status === "ready" ? (__previewLocale === "en" ? `Comparison period ${describeRange(o.local.range, "en-US").replace("〜", " – ")} (previous conditions)` : `比較期間 ${describeRange(o.local.range, "ja-JP")}の結果（前の条件）`) : null}
       error={data.status === "error" ? regionError("期間の比較", data.reload) : null}
-      actions={<ComparisonSelect label="この表の比較" value={mode} onValueChange={setMode} options={["previous-year", "previous-period", "previous-month"]}
+      actions={<ComparisonSelect locale={__previewLocale === "en" ? "en-US" : "ja-JP"} label={__previewLocale === "en" ? "Comparison of this table" : "この表の比較"} value={mode} onValueChange={setMode} options={["previous-year", "previous-period", "previous-month"]}
           disabledOptions={period.status === "ready" && period.unit === "month" ? [] : ["previous-month"]} comparison={local} context={context} />}
-      conditions={<AnalysisScopeNote kind="override">比較：この表だけの条件（ページの比較とは別）</AnalysisScopeNote>}
+      conditions={<AnalysisScopeNote kind="override">{__previewLocale === "en" ? "Comparison: Conditions for this table only (separate from page comparison)" : "比較：この表だけの条件（ページの比較とは別）"}</AnalysisScopeNote>}
       data-testid="business-comparison"
     >
       {o && shownLocal.status === "ready" && period.status === "ready" && (
         <ComparisonTable
           testId="business-comparison-table"
-          caption="期間の比較"
-          currentLabel={describeRange(period.range)}
-          baselineLabel={describeRange(shownLocal.range)}
+          caption={__previewLocale === "en" ? "Comparison of periods" : "期間の比較"}
+          currentLabel={describeRange(period.range, __previewLocale === "en" ? "en-US" : "ja-JP")}
+          baselineLabel={describeRange(shownLocal.range, __previewLocale === "en" ? "en-US" : "ja-JP")}
           rows={rows}
         />
       )}

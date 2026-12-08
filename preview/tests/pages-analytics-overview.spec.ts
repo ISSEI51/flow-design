@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
+import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
 import { collectPageErrors } from "./page-errors"
 
 // Analysis Overview（#/pages-analysis-overview）のブラウザでの検品。
@@ -19,10 +20,25 @@ declare global {
 const range = { from: "2026-07-01", to: "2026-09-30" }
 const all = { regions: [], plans: [], terms: [], ownerIds: [] }
 
-async function open(page: Page, query = "") {
+let failedReady: ReadyFailure | null = null
+test.afterEach(async () => {
+  const failure = failedReady
+  failedReady = null
+  await saveReadyFailure(failure)
+})
+
+// The marked calls record only a failed initial ready assertion in the non-shipping copy.
+async function open(page: Page, query = "", { recordReadyFailure }: { recordReadyFailure?: ReadyFailure["caseKey"] } = {}) {
   await page.goto(`/#/pages-analysis-overview${query}`)
   await page.waitForFunction(() => window.__fdReference !== undefined)
-  await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+  const ready = expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+  if (!recordReadyFailure || process.platform !== "linux" || test.info().project.name !== "webkit") return ready
+  try {
+    await ready
+  } catch (error) {
+    failedReady = { page, caseKey: recordReadyFailure, failedAt: performance.now() }
+    throw error
+  }
 }
 
 const metricValue = (page: Page, id: string) => page.getByTestId(`overview-metric-${id}`).locator("[data-slot=metric-value]")
@@ -158,7 +174,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
   })
 
   test("A → B → A: delayed responses from earlier visits never replace the latest values", async ({ page }) => {
-    await open(page)
+    await open(page, "", { recordReadyFailure: "overview-163" })
     const mrr = metricValue(page, "mrr")
     const before = await mrr.textContent()
     // 九州支店の期待値（保留を始める前に求める）
@@ -219,7 +235,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
   })
 
   test("permissions: hidden rows are counted for a viewer, and without customer access there are no details or drill links", async ({ page }) => {
-    await open(page)
+    await open(page, "", { recordReadyFailure: "overview-224" })
     const panel = await openVerify(page)
     await panel.getByTestId("reference-verify-user").selectOption("usr_tanaka")
     await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_tanaka@ws_hq")
@@ -272,7 +288,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
   })
 
   test("keyboard: the breakdown selection works with Space; removing it returns focus to the row; scroll is restored after drilling down", async ({ page }) => {
-    await open(page)
+    await open(page, "", { recordReadyFailure: "overview-277" })
     const bar = page.getByTestId("overview-breakdown-bars").getByRole("button", { name: /^スタンダードで推移と明細を絞り込む/ })
     await bar.focus()
     await page.keyboard.press("Space")

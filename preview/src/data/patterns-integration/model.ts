@@ -11,6 +11,8 @@ export type CustomerStatus = "active" | "paused"
 export type PiCustomer = {
   id: string
   name: string
+  /** 初期模擬名だけを翻訳するための出所。入力名は文字列が辞書キーに一致しても原文表示する。 */
+  nameOrigin: "fixture" | "input"
   region: string
   plan: string
   status: CustomerStatus
@@ -92,6 +94,7 @@ function seed(ws: string): PiCustomer[] {
     return {
       id,
       name,
+      nameOrigin: "fixture",
       region: ws === "hq" ? regions[i % 3] : regions[(i % 2) + 2],
       plan,
       status,

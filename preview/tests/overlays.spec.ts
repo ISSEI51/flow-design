@@ -1468,7 +1468,7 @@ test.describe("focus guards", { tag: "@webkit" }, () => {
     await openWithKeyboard(page, page.getByTestId("drawer-share-trigger"))
     const popup = page.getByTestId("drawer-share")
     await settle(popup)
-    await recordFocus(page)
+    await recordFocusWithOrder(page)
     for (let i = 0; i < 16; i++) {
       await page.keyboard.press("Tab")
       await page.waitForTimeout(30)
@@ -1476,6 +1476,7 @@ test.describe("focus guards", { tag: "@webkit" }, () => {
     await expect.poll(() => containsFocus(popup)).toBe(true)
     expect(await focusLeaks(popup)).toEqual([])
   })
+  test.afterEach(async ({ page }, info) => saveFocusOrderOnFailure(page, info)) // 非出荷の診断：:1466 の失敗の後だけ保存する（overlays-focus-order-diagnostic.ts）
 })
 
 // Toast を押した後のフォーカス（Components 全体の統合検品）。
@@ -2391,3 +2392,11 @@ test.describe("toast above overlay footers", { tag: "@webkit" }, () => {
     expect(await overlayOffset(page)).toBe("")
   })
 })
+
+// 非出荷の診断（overlays-focus-order-diagnostic.ts）：元の recordFocus を呼んだ直後に、Linux の webkit の :1466 の場合だけ、
+// Tab と focus の順序の記録を始める。ほかの test、OS、project では、元の recordFocus だけを呼ぶ。
+import { saveFocusOrderOnFailure, startFocusOrderIfTarget } from "./overlays-focus-order-diagnostic"
+async function recordFocusWithOrder(page: Page) {
+  await recordFocus(page)
+  await startFocusOrderIfTarget(page, test.info())
+}

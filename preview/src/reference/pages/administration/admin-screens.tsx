@@ -9,7 +9,7 @@ import type { AdminCheckResult } from "@/pages/administration/administration-par
 
 import { destination, toBulkItemResults, type BatchResult, type MemberListStatus, type PermissionId, type ReferenceGrants, type ReferenceRouteParams, type RequestScope, type RoleId, type RoleView } from "../.."
 import { contentScrollElement, type ReferencePageContext, type ReferenceRouteRenderers } from "../../adapter"
-import { reauthenticateHint, referenceCatalog, useAdminAvailability, useAdminScope, useReauthenticate } from "./admin-connect"
+import { reauthenticateHint, referenceCatalogForLocale, useAdminAvailability, useAdminScope, useReauthenticate } from "./admin-connect"
 
 // Administration の 2 つの route の接続（個別のプレビューの両方が使う。同じグループの画面どうしは接続する）。
 // ほかのグループの route は接続しない（枠が、検証用の表示を示す）。
@@ -19,12 +19,23 @@ const DEFAULT_SIZE = 25
 const PAGE_SIZES = [25, 50, 100] as const
 
 /** 個別のプレビューが接続する route */
-export const administrationRoutes: ReferenceRouteRenderers = {
-  "admin.members": (context) => context.scope && <MembersScreen {...context} scope={context.scope} />,
-  "admin.roles": (context) => context.scope && <RolesScreen {...context} scope={context.scope} />,
+export function createAdministrationRoutes(locale: "ja" | "en" = "ja"): ReferenceRouteRenderers {
+  return {
+    "admin.members": (context) => context.scope && <MembersScreen {...context} scope={context.scope} locale={locale} />,
+    "admin.roles": (context) => context.scope && <RolesScreen {...context} scope={context.scope} locale={locale} />,
+  }
 }
 
-const toRoleOption = (r: RoleView): MemberRoleOption<PermissionId, RoleId> => ({ id: r.id, name: r.name, description: r.description, isOwner: r.isOwner, permissions: r.permissions })
+export const administrationRoutes = createAdministrationRoutes()
+
+const toRoleOption = (r: RoleView): MemberRoleOption<PermissionId, RoleId> => ({
+  id: r.id,
+  kind: r.kind,
+  name: r.name,
+  description: r.description,
+  isOwner: r.isOwner,
+  permissions: r.permissions,
+})
 
 /** ロールを付与できるか（共通の基盤の規則と同じ。最終の判断は模擬のサービスが行う）。メンバーの変更と、ロールの削除の移行先に使う */
 const assignability =
@@ -40,7 +51,7 @@ const assignability =
 /** 検索語の記録（URL に入れない。戻る・進むのときだけ復元する） */
 type MembersRecord = { search: string; position: ListPosition | null }
 
-function MembersScreen({ params, backend, router, scope, session }: ReferencePageContext<"admin.members"> & { scope: RequestScope }) {
+function MembersScreen({ params, backend, router, scope, session, locale }: ReferencePageContext<"admin.members"> & { scope: RequestScope; locale: "ja" | "en" }) {
   const { scopeKey, dataScopeKey, access, dataSignal, run } = useAdminScope(backend, scope)
   const availability = useAdminAvailability(backend)
   const onReauthenticate = useReauthenticate(backend, scope)
@@ -83,6 +94,7 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
 
   return (
     <MemberManagement<PermissionId, string, RoleId>
+      locale={locale}
       // App Shell の中では AppShellMain がスクロールする（位置の記録と復元に、実際にスクロールする要素を渡す）
       scrollElement={contentScrollElement}
       organizationName={organizationName}
@@ -91,12 +103,12 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
       scopeKey={scopeKey}
       dataScopeKey={dataScopeKey}
       timeZone={grants?.workspace.timeZone ?? "Asia/Tokyo"}
-      catalog={referenceCatalog}
+      catalog={referenceCatalogForLocale(locale)}
       roles={{ status: !canViewRoles ? "unavailable" : roles.isCurrent ? "ready" : roles.status === "error" ? "error" : "loading", items: roleOptions }}
       fetchMembers={(q, { signal }) => backend.api.members.list(scope, q, { signal })}
       fetchImpact={async (id, { signal }) => {
         const r = await backend.api.members.impact(scope, id, { signal })
-        // 担当の顧客は、この製品（Flow Business）の業務の記録。除外したときの扱いは、模擬のサービスの業務ルール
+        // 担当の顧客は、この参照アプリケーションの業務の記録。除外したときの扱いは、模擬のサービスの業務ルール
         return { isLastOwner: r.isLastOwner, ownership: { label: "担当の顧客", count: r.ownedCustomers, onRemove: "担当者は未設定になります。" } }
       }}
       actions={{
@@ -166,7 +178,7 @@ function MembersScreen({ params, backend, router, scope, session }: ReferencePag
   )
 }
 
-function RolesScreen({ params, backend, router, scope, session }: ReferencePageContext<"admin.roles"> & { scope: RequestScope }) {
+function RolesScreen({ params, backend, router, scope, session, locale }: ReferencePageContext<"admin.roles"> & { scope: RequestScope; locale: "ja" | "en" }) {
   const { scopeKey, dataScopeKey, access, dataSignal, run } = useAdminScope(backend, scope)
   const availability = useAdminAvailability(backend)
   const onReauthenticate = useReauthenticate(backend, scope)
@@ -174,12 +186,13 @@ function RolesScreen({ params, backend, router, scope, session }: ReferencePageC
   const organizationName = grants?.workspace.name ?? session?.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
   return (
     <RoleManagement<PermissionId, string, RoleId>
+      locale={locale}
       organizationName={organizationName}
       access={access}
       permissions={{ view: "roles.view", manage: "roles.manage", feature: "custom-roles" }}
       scopeKey={scopeKey}
       dataScopeKey={dataScopeKey}
-      catalog={referenceCatalog}
+      catalog={referenceCatalogForLocale(locale)}
       fetchRoles={async ({ signal }) => (await backend.api.roles.list(scope, { signal })).roles.map((r): RoleItem<PermissionId, RoleId> => ({ ...r }))}
       canAssign={assignability(grants)}
       // 名前の上限は、模擬のサービスの検証と同じ。説明の上限は、模擬のサービスにはなく、この製品の値として 200 にした

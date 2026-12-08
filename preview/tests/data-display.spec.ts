@@ -141,15 +141,31 @@ test.describe("Table", { tag: "@webkit" }, () => {
 
   test("density: 36 / 48 / 64px minimum row heights", async ({ page }) => {
     await open(page, "table")
-    for (const [d, h] of [
+    const densities = [
       ["compact", 36],
       ["default", 48],
       ["comfortable", 64],
-    ] as const) {
+    ] as const
+    // 元の viewport では文字が折り返してもよい。高さは各密度の下限を守る。
+    for (const [d, h] of densities) {
       const row = page.getByTestId(`table-density-${d}`).locator("tbody tr").first()
-      expect(Math.round((await box(row)).height)).toBe(h)
-      // 文字の大きさは変えない
+      expect((await box(row)).height).toBeGreaterThanOrEqual(h)
       expect(await css(row.locator("td").first(), "font-size")).toBe("14px")
+    }
+
+    // 同じ表を、先頭の顧客名が 1 行に収まる幅で測る。最小高さ自体の退行を検出する。
+    await page.setViewportSize({ width: 1280, height: 900 })
+    for (const [d, h] of densities) {
+      const row = page.getByTestId(`table-density-${d}`).locator("tbody tr").first()
+      const firstCell = row.locator("td").first()
+      const lines = await firstCell.evaluate((cell) => {
+        const range = document.createRange()
+        range.selectNodeContents(cell)
+        return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size
+      })
+      expect(lines).toBe(1)
+      expect(Math.round((await box(row)).height)).toBe(h)
+      expect(await css(firstCell, "font-size")).toBe("14px")
     }
   })
 
@@ -762,43 +778,111 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
 
 // ---------------------------------------------------------------- Data Table: server
 const server = (page: Page) => page.getByTestId("server")
+// 偽の時計を進めた後、React の描画（MessageChannel で予定する。偽の時計の対象ではない）を 2 回分待つ
+const flush = async (page: Page) => {
+  for (let i = 0; i < 2; i++)
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => resolve()
+      channel.port2.postMessage(null)
+    }))
+}
 
 test.describe("Data Table: server", { tag: "@webkit" }, () => {
   test("loading, then rows; stale responses do not overwrite", async ({ page }) => {
+    // 旧検索（応答を遅くする）と、入力を続けた新検索（応答を早くする）。2つの件数が同じだと、旧検索の応答で上書きされても
+    // 件数の表示が変わらず、下の後着の断言で検出できない。そのため、fixture から計算した件数が異なることを先に確かめる
+    const older = "青"
+    const newer = "青葉システムズ"
+    expect(total({ search: newer })).not.toBe(total({ search: older }))
+    // 初回の応答（模擬のサーバーの setTimeout、400〜799ms）を、読み込み中の行の表示を確かめるまで止める。
+    // ページを開く前に止める（page.clock は context の初期化スクリプトで、新しい文書でも止めた状態にする）。
+    await page.clock.install()
+    await page.clock.pauseAt(Date.now() + 1000)
     await open(page, "data-table")
     const s = server(page)
     await expect(s.locator("[data-slot=data-table-loading-row]").first()).toBeVisible()
+    // ここから偽の時計は実時間で進む。止めていた初回の応答は、ここから遅延の時間の後に届く
+    await page.clock.resume()
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
-    // 「青」の応答を遅く、「青葉」の応答を早くする
-    await page.evaluate(() => {
-      window.__fdMockServer!.latency = (q) => (q.search === "青" ? 1500 : 60)
+    // 旧検索の応答を遅く、新検索の応答を早くする
+    await page.evaluate((slow) => {
+      window.__fdMockServer!.latency = (q) => (q.search === slow ? 1500 : 60)
       window.__fdMockServer!.requests.length = 0
-    })
+    }, older)
+    // 入力の間隔（製品の debounce は 300ms）と、旧検索の応答の期限は、偽の時計で決める。旧検索の要求を送ったことを、次の入力の前に確かめる
+    // （遅い環境では、実時間の 450ms の間に debounce が発火せず、旧検索を送らないまま次の入力を処理していた）。
+    const searchAt = await page.evaluate(() => Date.now())
+    await page.clock.pauseAt(searchAt + 1000)
+    const sentSearches = () => page.evaluate(() => window.__fdMockServer!.requests.map((q) => q.search))
+    const lastSearch = async () => (await sentSearches()).slice(-1)[0]
     const search = s.getByRole("searchbox", { name: "会社名で検索" })
-    await search.fill("青")
-    await page.waitForTimeout(450)
-    await search.fill("青葉")
-    await expect(count(s, "server")).toHaveText(`${fmt(total({ search: "青葉" }))}件`)
-    await page.waitForTimeout(1600)
-    // 遅れて届いた「青」の応答で上書きされない
-    await expect(count(s, "server")).toHaveText(`${fmt(total({ search: "青葉" }))}件`)
+    await search.fill(older)
+    await flush(page)
+    await page.clock.runFor(450)
+    await expect.poll(sentSearches).toContain(older)
+    await search.fill(newer)
+    await flush(page)
+    // 新検索の debounce（300ms）の後に要求を送り、その応答（60ms）を返す
+    await page.clock.runFor(300)
+    await expect.poll(lastSearch).toBe(newer)
+    await page.clock.runFor(60)
+    await expect(count(s, "server")).toHaveText(`${fmt(total({ search: newer }))}件`)
+    // 旧検索の要求の応答の期限（要求から 1500ms）を過ぎるまで進める
+    await page.clock.runFor(1600)
+    await flush(page)
+    // 遅れて届いた旧検索の応答で上書きされない
+    await expect(count(s, "server")).toHaveText(`${fmt(total({ search: newer }))}件`)
     const searches = await page.evaluate(() => window.__fdMockServer!.requests.map((q) => q.search))
-    expect(searches).toContain("青")
-    expect(searches[searches.length - 1]).toBe("青葉")
+    expect(searches).toContain(older)
+    expect(searches[searches.length - 1]).toBe(newer)
   })
 
   test("search is debounced", async ({ page }) => {
+    await page.clock.install()
     await open(page, "data-table")
     const s = server(page)
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
+    // 入力の間隔は実時間ではなく、製品の 300ms より短い偽時計の時間で決める。
+    const now = await page.evaluate(() => Date.now())
+    await page.clock.pauseAt(now + 1000)
     await page.evaluate(() => {
       window.__fdMockServer!.latency = () => 30
       window.__fdMockServer!.requests.length = 0
     })
-    await s.getByRole("searchbox", { name: "会社名で検索" }).pressSequentially("Lumen", { delay: 40 })
+    const search = s.getByRole("searchbox", { name: "会社名で検索" })
+    const searches = () => page.evaluate(() => window.__fdMockServer!.requests.map((q) => q.search).filter((q) => q.length > 0))
+    const flush = async () => {
+      for (let i = 0; i < 2; i++)
+        await page.evaluate(() => new Promise<void>((resolve) => {
+          const channel = new MessageChannel()
+          channel.port1.onmessage = () => resolve()
+          channel.port2.postMessage(null)
+        }))
+    }
+    for (const [index, letter] of [..."Lumen"].entries()) {
+      const prefix = "Lumen".slice(0, index + 1)
+      await search.pressSequentially(letter)
+      await expect(search).toHaveValue(prefix)
+      await flush()
+      expect(await searches()).toHaveLength(0)
+      if (prefix !== "Lumen") {
+        await page.clock.runFor(100)
+        await flush()
+        expect(await searches()).toHaveLength(0)
+      }
+    }
+    // 最終入力から 299ms までは送らず、300ms で最終検索だけを送る。
+    await page.clock.runFor(299)
+    await flush()
+    expect(await searches()).toHaveLength(0)
+    await page.clock.runFor(1)
+    await flush()
+    await expect.poll(searches).toEqual(["Lumen"])
+    await page.clock.runFor(30)
+    await flush()
     await expect(count(s, "server")).toHaveText(`${fmt(total({ search: "Lumen" }))}件`)
-    const searches = await page.evaluate(() => window.__fdMockServer!.requests.map((q) => q.search))
-    expect(searches.filter((q) => q.length > 0 && q !== "Lumen")).toHaveLength(0)
+    expect(await searches()).toEqual(["Lumen"])
   })
 
   test("error is not shown as zero; retry; refreshing keeps rows", async ({ page }) => {
@@ -964,6 +1048,9 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
   }
 
   test("page, sort, filter and search changes; reversed responses; selection kept by id", async ({ page }) => {
+    // 並べ替え、絞り込み、検索の区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みとページの移動の区間は実時間のまま）
+    await page.clock.install()
     await open(page, "data-table")
     const s = server(page)
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
@@ -987,32 +1074,79 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     // 選択済みの ID は残る（表示していないページの 2 件）
     await expect(bar).toContainText("2件を選択中（表示していない 2件を含む）")
     // 並べ替え：応答の順序が逆転しても、最新の条件の応答で操作を戻す
-    // 1 回目の要求（降順）を 1.5 秒、2 回目（昇順）を 0.2 秒で返す
+    // 1 回目の要求（降順）を 1.5 秒、2 回目（昇順）を 0.2 秒で返す。
+    // 時計を止め、応答を返す時刻をここで決める。実時間の 200ms の間に 3 つの断言を終える前提にしない
+    // （遅い環境では、2 回目の応答が 3 つ目の断言より先に表示され、操作が有効に戻っていた）。
+    const now = await page.evaluate(() => Date.now())
+    await page.clock.pauseAt(now + 1000)
+    const sent = await page.evaluate(() => window.__fdMockServer!.requests.length)
+    const sorts = () => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.sort), sent)
+    const desc = { id: "monthlyFee", desc: true }
+    const asc = { id: "monthlyFee", desc: false }
     await page.evaluate(() => {
       let i = 0
       window.__fdMockServer!.latency = () => (i++ === 0 ? 1500 : 200)
     })
     await s.locator("th", { hasText: "月額" }).getByRole("button").click()
-    await page.waitForTimeout(50)
+    await expect.poll(sorts).toEqual([desc])
+    await page.clock.runFor(50)
     await s.locator("th", { hasText: "月額" }).getByRole("button").click()
+    await expect.poll(sorts).toEqual([desc, asc])
+    // 2 回目の応答を返す前：表示は「次へ」の後の行のまま、再取得中の操作を受け付けない
+    const pageTwoFirst = queryCustomers({ ...baseQuery, pageIndex: 1 }).rows[0].company
+    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(pageTwoFirst)
     await expectLocked(s, true)
+    // 2 回目の応答（200ms）を返す
+    await page.clock.runFor(200)
     await ready(s)
     await expect(s.locator("th", { hasText: "月額" })).toHaveAttribute("aria-sort", "ascending")
     await expectLocked(s, false)
     const ascFirst = queryCustomers({ ...baseQuery, sort: { id: "monthlyFee", desc: false } }).rows[0].company
     await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
-    await page.waitForTimeout(1500)
+    // 1 回目の要求の応答の期限（1 回目の押下から 1500ms）を過ぎるまで進める
+    await page.clock.runFor(1500)
+    await flush(page)
     // 遅れて届いた降順の応答で上書きしない
     await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
     await expectLocked(s, false)
+    // ここからは、偽の時計を実時間で進める（絞り込みの Select を開く動きは、実時間のまま）
+    await page.clock.resume()
     // 絞り込みと検索：条件が変わっても、選択済みの ID は残る
+    // 絞り込みの応答（400ms）と検索の応答（400ms）も、再取得中の断言を終えてから偽の時計で進める
+    // （遅い環境では、絞り込みの応答が 2 つ目や 3 つ目の断言より先に表示され、操作が有効に戻っていた）。
+    // 検索の debounce（300ms）は、再取得中の断言の前に偽の時計で進める。
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 400))
-    await chooseFilter(page, s, "server-status", "契約中")
+    const lastQuery = () =>
+      page.evaluate(() => {
+        const q = window.__fdMockServer!.requests[window.__fdMockServer!.requests.length - 1]
+        return { status: q.status, search: q.search }
+      })
+    // chooseFilter と同じ操作を、Select を開いた後、選ぶ前に時計を止めて行う（止める前の 1 秒の間に予定された timer は実行される）
+    await s.getByTestId("server-status").click()
+    const active = page.getByRole("option", { name: "契約中", exact: true })
+    await expect(active).toBeVisible()
+    const filterAt = await page.evaluate(() => Date.now())
+    await page.clock.pauseAt(filterAt + 1000)
+    await active.click()
+    await expect.poll(lastQuery).toEqual({ status: "active", search: "" })
+    // 絞り込みの応答を返す前：表示は並べ替えの後の行のまま、再取得中の操作を受け付けない
+    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
     await expectLocked(s, true)
+    // 絞り込みの応答（400ms）を返す
+    await page.clock.runFor(400)
     await ready(s)
     await s.getByRole("searchbox", { name: "会社名で検索" }).fill("株式会社")
+    // debounce（300ms）を進め、新しい検索語の要求が送られたことを確かめてから、再取得中の断言を行う。
+    // debounce の前の再取得（入力でページの指定を作り直すため、旧の検索語で送る）が起きることは、合格の条件にしない
+    await flush(page)
+    await page.clock.runFor(300)
+    await expect.poll(lastQuery).toEqual({ status: "active", search: "株式会社" })
+    // 検索の応答を返す前：表示は絞り込みの結果のまま、再取得中の操作を受け付けない
     await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible({ timeout: 2000 })
+    await expect(s.locator("[data-slot=pagination-range]")).toContainText(`/ ${fmt(total({ status: "active" }))}件`)
     await expectLocked(s, true)
+    // 検索の応答（400ms）を返す
+    await page.clock.runFor(400)
     await ready(s)
     await expectLocked(s, false)
     await expect(bar).toContainText("2件を選択中")
@@ -1344,7 +1478,7 @@ test.describe("Chart", { tag: "@webkit" }, () => {
     const actual = await curves.nth(0).getAttribute("d")
     // 2026 年 6 月で途切れる：パスが 2 つの線分（M が 2 回）
     expect(actual!.match(/M/g)).toHaveLength(2)
-    expect(await curves.nth(1).getAttribute("stroke-dasharray")).toBe("6 4")
+    await expect(curves.nth(1)).toHaveAttribute("stroke-dasharray", "6 4")
     // 数値の表では欠損を 0 にしない
     await chart.getByText("数値を表で見る").click()
     const row = chart.locator("[data-slot=chart-data-table] tbody tr", { hasText: "2026/06" })
@@ -1540,14 +1674,23 @@ test.describe("Dashboard", { tag: "@webkit" }, () => {
 })
 
 // ---------------------------------------------------------------- screenshots
+// 撮影のまとまりごとに test を分ける（1 つの test に全部を入れると、遅い環境で 30 秒の期限に近づくため）。
+// 各 test は、最初の open で新しい文書を読み込む。分ける前も、各まとまりの最初の open で別のページへ移るため、ページの部品の状態は引き継いでいなかった。
+// 引き継いでいたのはスクロールの位置である（hash だけの移動では、スクロールの位置を戻さない）。全体の撮影（fullPage）と要素の撮影は、
+// 写る範囲がスクロールの位置に依存しない。ただし Data Table の 2 枚（sheet、columns）は表示領域だけを撮るため、写る範囲が、
+// 直前の Table の部分の撮影で決まったスクロールの位置に依存する。そのため、この 2 つのまとまりは同じ test に残す。
 test.describe("screenshots", () => {
-  test("pages", async ({ page }, info) => {
+  test("pages: full page captures", async ({ page }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     for (const id of pages) {
       await open(page, id)
       await page.waitForTimeout(id === "data-table" ? 1500 : 800)
       await page.screenshot({ path: `${dir}/${id}.png`, fullPage: true })
     }
+  })
+
+  test("pages: table sections, then the data table while operating", async ({ page }, info) => {
+    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await open(page, "table")
     await page.locator("section", { hasText: "横線と交互の背景色" }).first().screenshot({ path: `${dir}/table-lines-vs-striped.png` })
     await page.locator("section", { hasText: "列と行の数" }).first().screenshot({ path: `${dir}/table-compare.png` })
@@ -1574,10 +1717,18 @@ test.describe("screenshots", () => {
     await page.screenshot({ path: `${dir}/data-table-columns.png` })
     await page.keyboard.press("Escape")
     await page.getByTestId("state-loading").locator("xpath=..").screenshot({ path: `${dir}/data-table-states.png` })
+  })
+
+  test("pages: chart sections", async ({ page }, info) => {
+    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await open(page, "chart")
     await page.waitForTimeout(800)
     await page.getByTestId("chart-gallery").screenshot({ path: `${dir}/chart-gallery.png` })
     await page.locator("section", { hasText: "誤解を生まない表現" }).first().screenshot({ path: `${dir}/chart-good-bad.png` })
+  })
+
+  test("pages: pagination", async ({ page }, info) => {
+    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await open(page, "pagination")
     await page.locator("article").screenshot({ path: `${dir}/pagination.png` })
   })

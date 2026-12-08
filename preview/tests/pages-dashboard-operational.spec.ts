@@ -106,6 +106,27 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
       await step("open Operational Dashboard", () => page.goto(`/${BASE}`))
       await step("wait for reference backend", () => page.waitForFunction(() => window.__fdReference !== undefined))
       await step("observe connection and probe state", () => diagnostics.observe())
+      // 本社営業部の最初の描画と、最初の疎通の確認が終わってから、九州支店の確認を保留し、検証用の操作を押す。
+      // 描画の途中に押すと、押してから離すまでの間に配置が変わり、離す位置が summary の外になって開かない（WebKit で発生）。
+      // 接続の表示（ops-connection）がないことは、描画の前にも成り立つため、確認が終わった根拠にしない。
+      // - 描画：4 つの領域（AnalysisRegion）の data-status が ready（取得を終えて内容を描画した）
+      // - 疎通の確認：「10:00 に更新」（ops-updated）は、接続を確認できた（online）間だけ示す。この画面の online は、
+      //   疎通の確認（system.probe）の成功でだけ決まる（製品の要求の成功では online にしない）
+      // - 要求の記録：疎通の確認の要求がすべて完了している（保留の前に送られ、後から完了して配置を変える確認が残っていない）
+      await step("wait for initial dashboard", async () => {
+        for (const region of ["ops-issues", "ops-workload", "ops-queue", "ops-jobs"]) await expect(page.getByTestId(region)).toHaveAttribute("data-status", "ready")
+        await expect(page.getByTestId("ops-updated")).toBeVisible()
+      })
+      await step("wait for initial probe settled", () =>
+        expect
+          .poll(() =>
+            page.evaluate(() => {
+              const probes = window.__fdReference!.control.requests("system.probe")
+              return probes.length > 0 && probes.every((p) => p.settled)
+            })
+          )
+          .toBe(true)
+      )
       // 九州支店（対応が必要な事項がない組織）で、疎通の確認を保留する
       await step("hold system.probe", () => page.evaluate(() => window.__fdReference!.control.hold("system.probe")))
       const panel = await step("open verification panel", () => openVerify(page))
@@ -218,6 +239,7 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const before = await counts(page, "ws_hq")
     await expect(list.locator("li")).toHaveCount(before.pending)
     const first = list.getByRole("button", { name: "承認" }).first()
+    await first.scrollIntoViewIfNeeded()
     await first.focus()
     const scrollBefore = await page.evaluate(() => window.scrollY)
     await page.evaluate(() => window.__fdReference!.control.receiveApplications("ws_hq", ["株式会社けんぴん"]))
@@ -393,6 +415,8 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const item = page.locator('[data-job-id="job_0005"]')
     await expect(item).toContainText("10:00 に確認しました。まだ結果を確認できません。")
     await expect(issue).toContainText("確認の結果は、システムの処理の状況に示しています")
+    // 1 回目の確認に伴う一覧の取得し直しが終わってから、サーバーの状態を変える（取得し直しが変更の後の状態を取得すると、2 回目の確認の前に表示が変わり、確認のボタンがなくなる）
+    await expect(page.getByTestId("ops-jobs")).not.toHaveAttribute("aria-busy", "true")
     // 2 回目の確認：その場で最新の状態に更新する（自動の更新を止めていても）
     await page.evaluate(() => window.__fdReference!.control.setJobState("job_0005", "cancelled"))
     await activate(page, item.getByRole("button", { name: /状態を確認/ }))
@@ -408,6 +432,77 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ops-jobs")).not.toHaveAttribute("aria-busy", "true")
     await expect(page.getByTestId("ops-jobs").getByRole("alert")).toHaveCount(0)
     await expect(item).toHaveAttribute("data-state", "cancelled")
+  })
+
+  test("a job outside the newest 50 keeps the newer state from a refresh when a later refresh cannot get it", async ({ page }) => {
+    await open(page)
+    // 前提は 374 行の検品と同じ：新しい処理を 50 件作り、結果が不明の job_0005 を、一覧（新しい順の 50 件）の外に出す
+    await page.evaluate(async () => {
+      const r = window.__fdReference!
+      for (let i = 0; i < 50; i++) {
+        await r.api.imports.start({ userId: "usr_sato", workspaceId: "ws_hq" }, { rows: [{ row: 2, values: { name: `検品の会社 ${i}` } }], options: { duplicates: "skip", mode: "partial", fileName: `bulk-${i}.csv` } }, { operationId: `op_test_bulk_${i}` })
+      }
+    })
+    await activate(page, page.getByTestId("ops-refresh"))
+    await expect(page.getByTestId("ops-show-new-jobs")).toHaveText("新着 50件を表示")
+    const issue = page.getByTestId("ops-issue-list").locator('li[data-issue-id="job:job_0005"]')
+    await expect(issue).toHaveAttribute("data-severity", "critical")
+    // 自動の更新を止める（状態の変更の知らせでは取得し直さない。取得し直すのは「最新の情報に更新」だけ）
+    await activate(page, page.getByTestId("ops-auto"), " ")
+    await expect(page.getByTestId("ops-auto")).not.toBeChecked()
+    // 事項の「状態を確認」で一覧に加える（確かめた時点の状態は、結果が不明）
+    await activate(page, issue.getByRole("button", { name: /状態を確認/ }))
+    const item = page.locator('[data-job-id="job_0005"]')
+    await expect(item).toContainText("10:00 に確認しました。まだ結果を確認できません。")
+    await expect(page.getByTestId("ops-jobs")).not.toHaveAttribute("aria-busy", "true")
+    const check = item.getByRole("button", { name: /状態を確認/ })
+    await expect(check).toHaveCount(1)
+    // 処理の一覧と状態の取得の要求の記録のうち、境界の番号より後に受け付けたもの
+    const lastSeq = () => page.evaluate(() => window.__fdReference!.control.requests().at(-1)?.seq ?? 0)
+    const jobRequestsAfter = (boundary: number) =>
+      page.evaluate(
+        (b) =>
+          window.__fdReference!.control
+            .requests()
+            .filter((r) => r.seq > b && (r.kind === "jobs.list" || r.kind === "jobs.get"))
+            .map(({ seq, kind, key, executed, settled, aborted, failure }) => ({ seq, kind, key, executed, settled, aborted, failure })),
+        boundary
+      )
+
+    // 1. 利用者の確認ではなく、取得し直しだけで、新しい状態（cancelled）を示す
+    await page.evaluate(() => window.__fdReference!.control.setJobState("job_0005", "cancelled"))
+    const beforeRefresh = await lastSeq()
+    await activate(page, page.getByTestId("ops-refresh"))
+    await expect(item).toHaveAttribute("data-state", "cancelled")
+    await expect(check).toHaveCount(0)
+    await expect(issue).toHaveCount(0)
+    await expect(page.getByTestId("ops-jobs")).not.toHaveAttribute("aria-busy", "true")
+    // 状態の変更の後の要求は、取得し直しの一覧の 2 件と、一覧の外の job_0005 の 1 件だけ（状態の確認の要求はない）。いずれも成功した
+    const refreshed = await jobRequestsAfter(beforeRefresh)
+    expect(refreshed.filter((r) => r.kind === "jobs.list")).toHaveLength(2)
+    expect(refreshed.filter((r) => r.kind === "jobs.get").map((r) => r.key)).toEqual(["job_0005"])
+    for (const r of refreshed) expect(r).toMatchObject({ executed: true, settled: true, aborted: false, failure: null })
+
+    // 2. 次の更新では、一覧の取得は成功し、一覧の外の job_0005 の取得だけが失敗する
+    const beforeFailure = await lastSeq()
+    await page.evaluate(() => window.__fdReference!.control.failNext("jobs.get", "unavailable", 1))
+    await activate(page, page.getByTestId("ops-refresh"))
+    await expect.poll(async () => (await jobRequestsAfter(beforeFailure)).filter((r) => r.settled).length).toBe(3)
+    await expect(page.getByTestId("ops-jobs")).not.toHaveAttribute("aria-busy", "true")
+    const failed = await jobRequestsAfter(beforeFailure)
+    const lists = failed.filter((r) => r.kind === "jobs.list")
+    expect(lists).toHaveLength(2)
+    for (const r of lists) expect(r).toMatchObject({ executed: true, settled: true, aborted: false, failure: null })
+    expect(failed.filter((r) => r.kind === "jobs.get")).toEqual([expect.objectContaining({ key: "job_0005", executed: false, settled: true, aborted: false, failure: "unavailable" })])
+    // 一覧の全体の更新は失敗にしない（alert を示さない）
+    await expect(page.getByTestId("ops-jobs").getByRole("alert")).toHaveCount(0)
+
+    // 3. 取得できなかった処理は、この画面で取得した最新の状態（cancelled）のまま示す。
+    //    確かめた時点の状態（結果が不明）、確認の文、「状態を確認」、対応が必要な事項に戻さない
+    await expect(item).toHaveAttribute("data-state", "cancelled")
+    await expect(check).toHaveCount(0)
+    await expect(item).not.toContainText("まだ結果を確認できません")
+    await expect(issue).toHaveCount(0)
   })
 
   test("a daily target of 0 and a missing target are different; a failed refresh keeps the previous values", async ({ page }) => {

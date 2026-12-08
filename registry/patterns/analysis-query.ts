@@ -58,6 +58,8 @@ type AnalysisQuery<F> = {
 }
 
 type UseAnalysisQueryOptions<F> = {
+  /** 表示文の言語。省略時は既存の日本語を使う（条件の key には含めない） */
+  locale?: "ja" | "en"
   defaultQuery: Omit<AnalysisQuery<F>, "granularity" | "granularityMode" | "comparisonCustom"> &
     Partial<Pick<AnalysisQuery<F>, "granularity" | "granularityMode" | "comparisonCustom">>
   /**
@@ -96,17 +98,26 @@ function validCustom(c: AnalysisQuery<unknown>["comparisonCustom"]) {
 
 type Validity = { ok: true } | { ok: false; reason: string }
 
-function validate<F>(q: AnalysisQuery<F>, context: PeriodContext): Validity {
-  if (context.timeZone !== undefined && !isValidTimeZone(context.timeZone)) return { ok: false, reason: `集計のタイムゾーンが不正です（${context.timeZone}）` }
+const englishGranularityLabels: Record<Granularity, string> = {
+  hour: "hour", day: "day", week: "week", month: "month", quarter: "quarter", year: "year",
+}
+const englishPeriodReasons: Record<Exclude<ResolvedPeriod, { status: "ready" }>["reason"], string> = {
+  missing: "missing dates", "invalid-date": "invalid date", "end-before-start": "end date before start date",
+  future: "future date", "unknown-period": "unknown period",
+}
+
+function validate<F>(q: AnalysisQuery<F>, context: PeriodContext, locale: "ja" | "en" = "ja"): Validity {
+  if (context.timeZone !== undefined && !isValidTimeZone(context.timeZone)) return { ok: false, reason: locale === "en" ? `Invalid analytics time zone (${context.timeZone})` : `集計のタイムゾーンが不正です（${context.timeZone}）` }
   const r = resolvePeriod(q.period, context)
-  if (r.status !== "ready") return { ok: false, reason: `期間が不正です（${r.reason}）` }
-  if (!isGranularity(q.granularity)) return { ok: false, reason: `集計単位が不正です（${String(q.granularity)}）` }
-  if (!isComparisonMode(q.comparison)) return { ok: false, reason: `比較の対象が不正です（${String(q.comparison)}）` }
-  if (q.comparison === "custom" && q.comparisonCustom !== null && !validCustom(q.comparisonCustom)) return { ok: false, reason: "比較期間が不正です" }
+  if (r.status !== "ready") return { ok: false, reason: locale === "en" ? `Invalid period (${englishPeriodReasons[r.reason]})` : `期間が不正です（${r.reason}）` }
+  if (!isGranularity(q.granularity)) return { ok: false, reason: locale === "en" ? `Invalid granularity (${String(q.granularity)})` : `集計単位が不正です（${String(q.granularity)}）` }
+  if (!isComparisonMode(q.comparison)) return { ok: false, reason: locale === "en" ? `Invalid comparison (${String(q.comparison)})` : `比較の対象が不正です（${String(q.comparison)}）` }
+  if (q.comparison === "custom" && q.comparisonCustom !== null && !validCustom(q.comparisonCustom)) return { ok: false, reason: locale === "en" ? "Invalid comparison range" : "比較期間が不正です" }
   return { ok: true }
 }
 
 function useAnalysisQuery<F extends object>({
+  locale = "ja",
   defaultQuery,
   initialQuery,
   query: controlled,
@@ -116,6 +127,8 @@ function useAnalysisQuery<F extends object>({
   aggregationKey,
   allowedGranularities,
 }: UseAnalysisQueryOptions<F>) {
+  const en = locale === "en"
+  const granularityName = (g: Granularity) => en ? englishGranularityLabels[g] : granularityLabels[g]
   // 製品が扱える単位だけを使う。使える単位の初期値が扱えない単位なら、扱える単位の最初のものにする
   const allowed = allowedGranularities ?? granularityOrder
   const availableFor = (range: Parameters<typeof availableGranularities>[0]) => {
@@ -128,17 +141,17 @@ function useAnalysisQuery<F extends object>({
   }
   const init = (): { query: AnalysisQuery<F>; notice: string | null } => {
     const periodNotice =
-      initialQuery?.period && resolvePeriod(initialQuery.period, context).status !== "ready" ? "指定された期間が不正なため、既定の期間で表示しています" : null
+      initialQuery?.period && resolvePeriod(initialQuery.period, context).status !== "ready" ? (en ? "The requested period is invalid. Showing the default period." : "指定された期間が不正なため、既定の期間で表示しています") : null
     const comparisonNotice =
-      initialQuery?.comparison !== undefined && !isComparisonMode(initialQuery.comparison) ? "指定された比較の対象が不正なため、既定の比較で表示しています" : null
+      initialQuery?.comparison !== undefined && !isComparisonMode(initialQuery.comparison) ? (en ? "The requested comparison is invalid. Showing the default comparison." : "指定された比較の対象が不正なため、既定の比較で表示しています") : null
     const q = initQuery()
     // 復元した集計単位（URL の g=hour など）を使えない場合は、変えたことを示す（黙って変えない）
     const requested = initialQuery?.granularityMode === "manual" ? initialQuery.granularity : undefined
     const granularityNotice =
       requested !== undefined && isGranularity(requested) && requested !== q.granularity
-        ? `指定された集計単位「${granularityLabels[requested]}」は使えないため、「${granularityLabels[q.granularity]}」で表示しています`
+        ? en ? `The requested ${granularityName(requested)} granularity is unavailable. Showing ${granularityName(q.granularity)}.` : `指定された集計単位「${granularityLabels[requested]}」は使えないため、「${granularityLabels[q.granularity]}」で表示しています`
         : null
-    return { query: q, notice: [periodNotice, comparisonNotice, granularityNotice].filter(Boolean).join("。") || null }
+    return { query: q, notice: [periodNotice, comparisonNotice, granularityNotice].filter(Boolean).join(en ? " " : "。") || null }
   }
   const initQuery = (): AnalysisQuery<F> => {
     const merged = { comparisonCustom: null, granularityMode: "auto" as const, ...defaultQuery, ...initialQuery }
@@ -182,7 +195,7 @@ function useAnalysisQuery<F extends object>({
     [controlled]
   )
 
-  const validity = validate(query, context)
+  const validity = validate(query, context, locale)
   // 描画のたびに、相対期間を「今日」で解決する（日付が変わったら、同じ「今月」が新しい月を指す）。
   const period: ResolvedPeriod = validity.ok ? resolvePeriod(query.period, context) : { status: "invalid", reason: "missing" }
   const ready = period.status === "ready" ? period : null
@@ -190,7 +203,7 @@ function useAnalysisQuery<F extends object>({
   // 日付の変化やタイムゾーンの変更で、選んだ集計単位が使えなくなった場合は、描画の時点で初期値を使う（保存した値は変えない）。
   const effectiveGranularity: Granularity = ready && !granularities.includes(query.granularity) ? defaultFor(ready.range) : query.granularity
   const granularityNotice =
-    effectiveGranularity !== query.granularity ? `期間に合わせて、集計単位を「${granularityLabels[query.granularity] ?? query.granularity}」から「${granularityLabels[effectiveGranularity]}」に変えています` : null
+    effectiveGranularity !== query.granularity ? en ? `The granularity is now ${granularityName(effectiveGranularity)} for the selected period (was ${isGranularity(query.granularity) ? granularityName(query.granularity) : String(query.granularity)}).` : `期間に合わせて、集計単位を「${granularityLabels[query.granularity] ?? query.granularity}」から「${granularityLabels[effectiveGranularity]}」に変えています` : null
   const custom =
     query.comparisonCustom && validCustom(query.comparisonCustom)
       ? { from: fromDateString(query.comparisonCustom.from)!, to: fromDateString(query.comparisonCustom.to)! }
@@ -213,13 +226,13 @@ function useAnalysisQuery<F extends object>({
       }
       setNotice(
         g.adjustment
-          ? `期間に合わせて、集計単位を「${granularityLabels[g.adjustment.from]}」から「${granularityLabels[g.adjustment.to]}」に変えました`
+          ? en ? `The granularity changed from ${granularityName(g.adjustment.from)} to ${granularityName(g.adjustment.to)} for the selected period.` : `期間に合わせて、集計単位を「${granularityLabels[g.adjustment.from]}」から「${granularityLabels[g.adjustment.to]}」に変えました`
           : null
       )
       commit({ ...q, period: next, granularity: g.granularity, granularityMode: g.adjustment ? "auto" : q.granularityMode })
       return true
     },
-    [commit]
+    [commit, locale]
   )
 
   const setGranularity = React.useCallback(

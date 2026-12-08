@@ -1,5 +1,5 @@
 // Pages の共通の基盤：業務モデルの型（プレビュー専用。Registry には含めない）。
-// 20 種類の Reference Pages の個別のプレビューと、Reference Application（仮称 Flow Business）が、同じ型を使う。
+// 20 種類の Reference Pages の個別のプレビューと、Reference Applicationが、同じ型を使う。
 // 会社名、人名、金額、件数はすべて架空である。実在の人物・組織とは関係がない。
 //
 // 用語

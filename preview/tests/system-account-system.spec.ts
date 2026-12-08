@@ -2,6 +2,7 @@ import { appendFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
+import { saveSystemRetryFailure, systemRetryRecordApplies, systemRetryRecorderInitScript } from "./system-retry-failure-record"
 
 // Patterns / System & Account / System States の検品。期待値は指示書 7 章と 13 章（System States）の規則から決める。
 // 模擬のサーバーは window.__fdSaSystemServer で設定する。ページを読み込む前の設定は window.__fdSaSystemServerInit。
@@ -36,6 +37,29 @@ const monitorProbes = (page: Page) =>
   read<{ kind: string; detail?: string }[]>(page, "(s) => s.requests").then((r) => r.filter((x) => x.kind === "probe" && x.detail === undefined).length)
 const callTargetProbes = (page: Page, target: string) =>
   read<{ kind: string; detail?: string }[]>(page, "(s) => s.requests").then((r) => r.filter((x) => x.kind === "probe" && x.detail === target).length)
+// Capture the count in the click's capture phase, before React runs the manual retry handler.
+// A status failure can start an independent monitor cycle after setReachable(false) and before Playwright dispatches the click.
+async function clickRetryWithMonitorBaseline(page: Page) {
+  await page.evaluate(() => {
+    const state = window as Window & { __fdSaManualProbeBaseline?: number }
+    delete state.__fdSaManualProbeBaseline
+    const capture = (event: MouseEvent) => {
+      const target = event.target
+      if (!(target instanceof Element) || !target.closest('[data-testid="sys-retry"] button')) return
+      document.removeEventListener("click", capture, true)
+      state.__fdSaManualProbeBaseline = window.__fdSaSystemServer!.requests.filter((request) => request.kind === "probe" && request.detail === undefined).length
+    }
+    document.addEventListener("click", capture, true)
+  })
+  await page.getByTestId("sys-retry").getByRole("button", { name: "再接続を試す" }).click()
+  return page.evaluate(() => {
+    const state = window as Window & { __fdSaManualProbeBaseline?: number }
+    const baseline = state.__fdSaManualProbeBaseline
+    delete state.__fdSaManualProbeBaseline
+    if (baseline === undefined) throw new Error("manual retry click was not observed")
+    return baseline
+  })
+}
 /**
  * 保留している要求（応答の順序を検品で決める）。既定では、中止された要求（StrictMode の仮のアンマウント、新しい確認、
  * タイムアウト）を除く。ignoreAbort の場合、中止された要求も解放するまで応答しない。
@@ -44,6 +68,42 @@ const heldRequests = (page: Page, kind: "probe" | "list" | "save" | "job-list" |
   read<{ id: number; kind: string; detail?: string; settled: boolean; aborted: boolean }[]>(page, "(s) => s.held()").then((list) =>
     list.filter((h) => h.kind === kind && !h.settled && (includeAborted || !h.aborted) && (detail === undefined || h.detail === detail))
   )
+type ListOrigin = "customers-region" | "call-history"
+type ListCall = { order: number; requestIndex: number; source: ListOrigin; heldIds: number[]; workspace: string; query: string; target: string | null; reached: boolean | undefined }
+type ObservedWindow = Window & { __fdSaListCalls?: ListCall[] }
+// CustomersRegion passes an AbortSignal; the call-history button does not.
+// Keep both origins visible so a concurrent recovery list cannot masquerade
+// as the history request, and duplicate history calls remain detectable.
+const observeListCalls = (page: Page) => page.evaluate(() => {
+  const server = window.__fdSaSystemServer!
+  const original = server.listCustomers.bind(server)
+  const state = window as ObservedWindow
+  state.__fdSaListCalls = []
+  server.listCustomers = ((workspace, query, signal) => {
+    const before = new Set(server.held().map((request) => request.id))
+    const requestIndex = server.requests.length
+    const result = original(workspace, query, signal)
+    state.__fdSaListCalls!.push({
+      order: state.__fdSaListCalls!.length + 1,
+      requestIndex,
+      source: signal ? "customers-region" : "call-history",
+      heldIds: server.held().filter((request) => !before.has(request.id)).map((request) => request.id),
+      workspace,
+      query,
+      target: document.querySelector('[data-testid="sys-indicator-frame"]')?.getAttribute("data-target") ?? null,
+      reached: server.requests[requestIndex]?.reached,
+    })
+    return result
+  }) as typeof server.listCustomers
+})
+const listObservation = (page: Page) => page.evaluate(() => {
+  const server = window.__fdSaSystemServer!
+  return {
+    calls: (window as ObservedWindow).__fdSaListCalls ?? [],
+    held: server.held().filter((request) => request.kind === "list"),
+    requests: server.requests.map((request, index) => ({ index, ...request })).filter((request) => request.kind === "list"),
+  }
+})
 /**
  * 先に予約された React の描画の処理が終わるまで待つ（MessageChannel のタスクを 2 回往復する。React の Scheduler も
  * MessageChannel を使う）。page.clock で止めた時計に影響されない。時間の長さには頼らない。
@@ -129,6 +189,13 @@ test.describe("System States page", { tag: "@webkit" }, () => {
 
 // ------------------------------------------------------------------ 状態と表示位置
 test.describe("System States: conditions and placement", () => {
+  // Linux の desktop の safe retry だけ：probe の受付を記録し、予期しない結果のときだけ結果のディレクトリへ保存する（本体は変えない）
+  test.beforeEach(async ({ page }, info) => {
+    if (systemRetryRecordApplies(info)) await page.addInitScript(systemRetryRecorderInitScript)
+  })
+  test.afterEach(async ({ page }, info) => {
+    if (systemRetryRecordApplies(info) && info.status !== info.expectedStatus) await saveSystemRetryFailure(page, info)
+  })
   test("operational: nothing about the normal state is shown; the banner and its live region are present and empty", async ({ page }) => {
     await page.clock.install()
     await open(page, { maintenance: [] })
@@ -215,9 +282,17 @@ test.describe("System States: conditions and placement", () => {
     test.setTimeout(40_000)
     await page.clock.install()
     await open(page, { maintenance: [] })
+    // 手動の確認（click）の前に、到達できない状態へ切り替える前に受け付けた要求の応答を処理し終え、切り替えの後の失敗は処理しない。
+    // mock は受け付けた時点で到達できるかを決める。一覧の応答は open で行の表示まで待った。偽の時計を止めてから切り替え、状態の取得の
+    // 応答時間だけ進めると、切り替えの前に受け付けた状態の取得は応答し、切り替えの後に受け付けた状態の取得の失敗は期限がその後になる。
+    // 時計を止めたまま click し（基準は click の capture で数える）、時計は click の直後に再開する。
+    const statusLatency = await read<number>(page, "(s) => s.latency.status")
+    expect(statusLatency).toBeGreaterThan(0)
+    await pauseClock(page)
     await call(page, "setReachable", false)
-    const probesBefore = await monitorProbes(page)
-    await page.getByTestId("sys-retry").getByRole("button", { name: "再接続を試す" }).click()
+    await advance(page, statusLatency)
+    const probesBefore = await clickRetryWithMonitorBaseline(page)
+    await page.clock.resume()
     await expect(banner(page)).toContainText("再接続しています")
     await expect(live(banner(page))).toContainText("再接続しています")
     const announced = await live(banner(page)).textContent()
@@ -1198,17 +1273,36 @@ test.describe("System States: connectivity confirmation", () => {
     await expect(page.getByTestId("sys-call-start")).toBeDisabled()
     await call(page, "setReachable", true)
     // 東京で始めた要求の応答を、大阪に切り替えた後に届ける
+    await observeListCalls(page)
     await call(page, "set", { hold: { list: true } })
-    await fetchHistory.click()
-    await expect.poll(async () => (await heldRequests(page, "list")).length).toBe(1)
-    await call_.getByLabel("大阪の通話サーバー").check()
-    await expect(callFrame(page)).toHaveAttribute("data-target", "osaka")
-    await call(page, "releaseAll", "list", "success")
-    await flush(page)
-    await expect(indicator(page)).toHaveAttribute("data-status", "unknown")
-    await expect(page.getByTestId("sys-call-start")).toBeDisabled()
-    // 疎通の確認の API を呼ばない
-    expect(await read<{ kind: string; detail?: string }[]>(page, "(s) => s.requests").then((r) => r.filter((x) => x.kind === "probe" && x.detail).length)).toBe(probes)
+    try {
+      await fetchHistory.click()
+      await expect.poll(async () => (await listObservation(page)).calls.filter((entry) => entry.source === "call-history").length).toBe(1)
+      const observed = await listObservation(page)
+      const history = observed.calls.filter((entry) => entry.source === "call-history")
+      expect(history).toHaveLength(1) // A second manual request is a failure, even if another origin is active.
+      expect(history[0]).toEqual(expect.objectContaining({ workspace: "hq", query: "", target: "tokyo", reached: true }))
+      expect(history[0].heldIds).toHaveLength(1)
+      const [historyId] = history[0].heldIds
+      expect(observed.held.filter((entry) => entry.id === historyId && !entry.settled && !entry.aborted)).toHaveLength(1)
+
+      await call_.getByLabel("大阪の通話サーバー").check()
+      await expect(callFrame(page)).toHaveAttribute("data-target", "osaka")
+      expect(await call(page, "release", historyId, "success")).toBe(1)
+      await flush(page)
+      await expect(indicator(page)).toHaveAttribute("data-status", "unknown")
+      await expect(page.getByTestId("sys-call-start")).toBeDisabled()
+      expect((await listObservation(page)).calls.filter((entry) => entry.source === "call-history")).toHaveLength(1)
+      // 疎通の確認の API を呼ばない。監視の probe とは target で区別する。
+      expect(await read<{ kind: string; detail?: string }[]>(page, "(s) => s.requests").then((r) => r.filter((x) => x.kind === "probe" && x.detail).length)).toBe(probes)
+    } finally {
+      // On a failed assertion, retain IDs, origins, request indices and order.
+      try {
+        console.log(`system-history-list ${JSON.stringify(await listObservation(page))}`)
+      } catch (error) {
+        console.log(`system-history-list snapshot unavailable: ${String(error)}`)
+      }
+    }
   })
 
   test("after unmount, pending probes, timers and late responses do nothing", async ({ page }) => {

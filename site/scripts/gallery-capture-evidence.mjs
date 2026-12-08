@@ -1,0 +1,180 @@
+import { createHash } from "node:crypto"
+import { lstat, readdir, readFile, realpath, rename, rm } from "node:fs/promises"
+import { basename, dirname, join, relative, resolve, sep } from "node:path"
+
+export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex")
+
+export function assertInitialSetupCapture(locale, { heading, nameFieldVisible, signInVisible, userId, needsSetup }) {
+  const expected = locale === "en" ? "Create organization" : "組織を作成"
+  if (heading !== expected || !nameFieldVisible || signInVisible || userId !== "usr_nakamura" || needsSetup !== true) {
+    throw new Error(`Initial Setup did not reach the authenticated organization step (${locale})`)
+  }
+}
+
+export function assertDistinctCaptureImage(previous, locale, previewId, imageHash) {
+  const key = `${locale}:${imageHash}`
+  const prior = previous.get(key)
+  if (prior && prior !== previewId) throw new Error(`Gallery images for ${prior} and ${previewId} are identical in ${locale}`)
+  previous.set(key, previewId)
+}
+
+const within = (parent, child) => child === parent || child.startsWith(`${parent}${sep}`)
+
+async function physicalPath(path) {
+  const suffix = []
+  let current = resolve(path)
+  while (true) {
+    try { return resolve(await realpath(current), ...suffix.reverse()) }
+    catch (error) {
+      if (error?.code !== "ENOENT") throw error
+      suffix.push(basename(current))
+      current = dirname(current)
+    }
+  }
+}
+
+export async function assertPrivateEvidenceDirectory(path, projectRoot = process.cwd()) {
+  const root = await physicalPath(projectRoot)
+  const candidate = await physicalPath(path)
+  for (const dir of ["site/public", "site/dist", "preview/public", "preview/dist"]) {
+    if (within(await physicalPath(join(root, dir)), candidate)) throw new Error(`Capture evidence must remain outside published artifacts: ${candidate}`)
+  }
+  return candidate
+}
+
+export async function digestDirectory(path) {
+  const root = resolve(path)
+  const files = []
+  async function walk(dir) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const child = join(dir, entry.name)
+      if (entry.isDirectory()) await walk(child)
+      else {
+        const stat = await lstat(child)
+        if (!stat.isFile()) throw new Error(`Build output contains a non-file: ${child}`)
+        const bytes = await readFile(child)
+        files.push({ path: relative(root, child).split(sep).join("/"), bytes: bytes.length, sha256: sha256(bytes) })
+      }
+    }
+  }
+  await walk(root)
+  files.sort((a, b) => a.path.localeCompare(b.path, "en"))
+  if (!files.length) throw new Error(`Build output is empty: ${root}`)
+  return { digest: sha256(Buffer.from(JSON.stringify(files))), fileCount: files.length, files }
+}
+
+export function assertBuildIdentity(captureHead, buildHead, currentHead, buildDigest, servedDigest) {
+  if (captureHead !== buildHead || captureHead !== currentHead) throw new Error("Capture and built site must use the same Git HEAD")
+  if (buildDigest !== servedDigest) throw new Error("Built site changed after its digest was recorded")
+}
+
+export function assertNoUntrackedBuildInputs(status, sourceFiles = []) {
+  const untracked = status.split("\n").filter((line) => line.startsWith("?? ")).map((line) => line.slice(3))
+  const unexpected = [...new Set([...untracked.filter((path) => path !== "node_modules" && path !== "node_modules/"), ...sourceFiles])]
+  if (unexpected.length) throw new Error(`Untracked files may enter the Site build: ${unexpected.join(", ")}`)
+  return untracked
+}
+
+export function assertSameCaptureDigest(japaneseDigest, englishDigest) {
+  if (japaneseDigest !== englishDigest) throw new Error("Japanese and English captures must use the same built site digest")
+}
+
+const requiredEvidence = {
+  stdout: "stdout.log",
+  network: "network.jsonl",
+  vite: "vite.log",
+  buildLog: "build.log",
+  buildFiles: "build-files.json",
+}
+
+export async function validateCaptureEvidence(manifest, runDirectory) {
+  const runRoot = await realpath(runDirectory)
+  const evidence = manifest.evidenceFiles
+  if (!evidence || JSON.stringify(Object.keys(evidence).sort()) !== JSON.stringify(Object.keys(requiredEvidence).sort())) throw new Error(`Missing or unexpected capture evidence in ${runRoot}`)
+  const bytesByKey = {}
+  for (const [key, filename] of Object.entries(requiredEvidence)) {
+    const expected = join(runRoot, filename)
+    const entry = evidence[key]
+    if (resolve(entry?.path ?? "") !== expected) throw new Error(`Evidence path escapes its run: ${key}`)
+    const stat = await lstat(expected)
+    if (!stat.isFile() || stat.isSymbolicLink() || await realpath(expected) !== expected) throw new Error(`Evidence file is not local to its run: ${key}`)
+    const bytes = await readFile(expected)
+    if (!bytes.length || sha256(bytes) !== entry.sha256) throw new Error(`Missing, empty or corrupt capture evidence: ${key}`)
+    bytesByKey[key] = bytes
+  }
+  const buildFiles = JSON.parse(bytesByKey.buildFiles)
+  if (!Array.isArray(buildFiles) || !buildFiles.length) throw new Error("Build output file list is empty or invalid")
+  const paths = new Set()
+  for (const file of buildFiles) {
+    if (typeof file.path !== "string" || !file.path || file.path.startsWith("/") || file.path.split("/").some((part) => part === ".." || part === "." || !part) || paths.has(file.path) || !Number.isInteger(file.bytes) || file.bytes < 0 || !/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error("Build output file list contains an invalid entry")
+    paths.add(file.path)
+  }
+  const build = manifest.build
+  const digest = sha256(Buffer.from(JSON.stringify(buildFiles)))
+  if (build?.exitCode !== 0 || build.fileCount !== buildFiles.length || build.filesPath !== join(runRoot, requiredEvidence.buildFiles) || build.outputDigest !== digest || build.servedDigest !== digest || !/^[a-f0-9]{64}$/.test(digest)) throw new Error("Build output list does not match the captured build")
+  for (const line of bytesByKey.network.toString("utf8").trim().split("\n")) {
+    const event = JSON.parse(line)
+    if (!event || typeof event.kind !== "string" || typeof event.itemId !== "string") throw new Error("Network evidence contains an invalid event")
+  }
+  if (manifest.blockedRequests?.length || manifest.networkFailures?.length || manifest.pageErrors?.length) throw new Error("Capture evidence reports blocked or failed requests")
+  return digest
+}
+
+export async function writeAppliedRecord(write, record) {
+  try { await write(record); return { persisted: true } }
+  catch (error) { return { persisted: false, error: error instanceof Error ? error.message : String(error) } }
+}
+
+export async function replaceDirectoryWithRollback(destination, staged, backup, { afterBackup } = {}) {
+  let movedOld = false
+  try {
+    await rename(destination, backup)
+    movedOld = true
+    await afterBackup?.()
+    await rename(staged, destination)
+  } catch (error) {
+    if (movedOld) await rename(backup, destination)
+    throw error
+  }
+  // The replacement is complete. A failed backup cleanup must not report that the old images remain active.
+  try { await rm(backup, { recursive: true, force: true }) } catch { /* Backup can be removed manually. */ }
+}
+
+export function requestPolicy(rawUrl, localOrigin) {
+  const url = new URL(rawUrl)
+  const legacyAvatar = /(?:^|\/)avatars\/(landscape|portrait)\.png$/i.test(url.pathname)
+  const transportOrigin = url.protocol === "ws:" ? url.origin.replace(/^ws:/, "http:") : url.protocol === "wss:" ? url.origin.replace(/^wss:/, "https:") : url.origin
+  const local = ["http:", "https:", "ws:", "wss:"].includes(url.protocol) && transportOrigin === localOrigin
+  const inline = ["data:", "blob:", "about:"].includes(url.protocol)
+  return {
+    blocked: legacyAvatar || (!local && !inline),
+    reason: legacyAvatar ? "unverified-avatar" : !local && !inline ? "external-request" : null,
+    // Preserve local routes and query parameters; do not retain external query strings.
+    url: local ? `${url.pathname}${url.search}` : inline ? url.protocol : `${url.origin}${url.pathname}`,
+  }
+}
+
+export function jpegDimensions(bytes) {
+  if (bytes.readUInt16BE(0) !== 0xffd8) throw new Error("Not a JPEG image")
+  let offset = 2
+  while (offset + 9 < bytes.length) {
+    if (bytes[offset] !== 0xff) throw new Error("Invalid JPEG marker")
+    let marker = bytes[++offset]
+    while (marker === 0xff) marker = bytes[++offset]
+    offset += 1
+    if (marker === 0xd9 || marker === 0xda) break
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue
+    const length = bytes.readUInt16BE(offset)
+    if (length < 2 || offset + length > bytes.length) throw new Error("Invalid JPEG segment")
+    if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {
+      return { width: bytes.readUInt16BE(offset + 5), height: bytes.readUInt16BE(offset + 3) }
+    }
+    offset += length
+  }
+  throw new Error("JPEG dimensions were not found")
+}
+
+export function pngDimensions(bytes) {
+  if (bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" || bytes.subarray(12, 16).toString() !== "IHDR") throw new Error("Not a PNG image")
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+}

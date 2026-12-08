@@ -76,9 +76,9 @@ function MetricValue({
   value,
   format,
   size = "primary",
-  emptyLabel = "データなし",
-  unavailableLabel = "取得できません",
-  invalidLabel = "算出できません",
+  emptyLabel,
+  unavailableLabel,
+  invalidLabel,
   className,
 }: {
   value: Loadable<number>
@@ -91,12 +91,13 @@ function MetricValue({
   invalidLabel?: string
   className?: string
 }) {
+  const en = format?.locale?.startsWith("en") ?? false
   if (value.status === "loading") {
     return (
       <span data-slot="metric-value" data-state="loading" className={cn("block", valueSize[size], className)}>
         {/* 数値と同じ行の高さの Skeleton。読み込みの前後でレイアウトを保つ */}
         <span data-slot="skeleton" aria-hidden="true" className="inline-block h-[0.9em] w-[4.5em] max-w-full rounded-sm bg-border align-middle motion-safe:animate-pulse motion-safe:[animation-duration:1.8s]" />
-        <span className="sr-only">読み込み中</span>
+        <span className="sr-only">{en ? "Loading" : "読み込み中"}</span>
       </span>
     )
   }
@@ -106,10 +107,10 @@ function MetricValue({
       <span className="text-heading text-muted-foreground">{text}</span>
     </span>
   )
-  if (value.status === "unavailable") return statusText(unavailableLabel, "unavailable")
-  if (value.value === null) return statusText(emptyLabel, "empty")
+  if (value.status === "unavailable") return statusText(unavailableLabel ?? (en ? "Unavailable" : "取得できません"), "unavailable")
+  if (value.value === null) return statusText(emptyLabel ?? (en ? "No data" : "データなし"), "empty")
   const f = formatMetricValue(value.value, format)
-  if (!f) return statusText(invalidLabel, "invalid")
+  if (!f) return statusText(invalidLabel ?? (en ? "Cannot calculate" : "算出できません"), "invalid")
   return (
     <span data-slot="metric-value" data-state="ready" className={cn("flex min-w-0 flex-wrap items-baseline tabular-nums", valueSize[size], className)}>
       {/* 画面の文字と読み上げを一致させる。省略した場合も、表示した値（約4.42億円）を読む */}
@@ -232,7 +233,8 @@ function ComparisonValue({
   const Icon = d.change === "increase" ? ArrowUpRight : d.change === "decrease" ? ArrowDownRight : ArrowRight
   const showEvaluation =
     d.evaluationLabel !== "" && d.evaluation !== "unchanged" && (evaluationLabel === "always" || (evaluationLabel === "auto" && direction === "decrease"))
-  const changeWord = d.change === "increase" ? "増加" : d.change === "decrease" ? "減少" : ""
+  const en = format?.locale?.startsWith("en") ?? false
+  const changeWord = d.change === "increase" ? (en ? "increase" : "増加") : d.change === "decrease" ? (en ? "decrease" : "減少") : ""
   return (
     <span
       data-slot="comparison-value"
@@ -246,7 +248,7 @@ function ComparisonValue({
         <span className={cn("inline-flex items-center gap-0.5 font-medium tabular-nums", evaluationClass[d.evaluation ?? "neutral"])}>
           {d.change !== "unchanged" && <Icon aria-hidden="true" className="size-4 shrink-0 self-center" />}
           <span>{d.text}</span>
-          {changeWord && <span className="sr-only">（{changeWord}{d.evaluationLabel ? `、${d.evaluationLabel}` : ""}）</span>}
+          {changeWord && <span className="sr-only">{en ? ` (${changeWord}${d.evaluationLabel ? `, ${d.evaluationLabel}` : ""})` : `（${changeWord}${d.evaluationLabel ? `、${d.evaluationLabel}` : ""}）`}</span>}
           {showEvaluation && <span aria-hidden="true" className="ms-1">{d.evaluationLabel}</span>}
         </span>
       ) : (
@@ -258,8 +260,8 @@ function ComparisonValue({
   )
 }
 
-const percent = (ratio: number) =>
-  new Intl.NumberFormat("ja-JP", { style: "percent", maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(ratio)
+const percent = (ratio: number, locale = "ja-JP") =>
+  new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(ratio)
 
 function MetricTarget({
   value,
@@ -284,18 +286,20 @@ function MetricTarget({
   elapsed?: { elapsedDays: number; totalDays: number; ratio: number; todayInProgress?: boolean }
   className?: string
 }) {
+  const en = format?.locale?.startsWith("en") ?? false
+  const locale = format?.locale ?? "ja-JP"
   const p = getTargetProgress({ value, target, direction })
-  const name = label ?? (direction === "decrease" ? "上限" : "目標")
+  const name = label ?? (direction === "decrease" ? (en ? "Limit" : "上限") : (en ? "Target" : "目標"))
   const targetText = formatMetricValue(target, format)?.text ?? "—"
   if (p.status === "invalid") {
     const reason = {
-      "target-missing": "目標が設定されていません",
-      "value-missing": "現在値がないため、目標と比べられません",
-      "not-finite": "値が大きすぎるため、目標と比べられません",
+      "target-missing": en ? "No target is set" : "目標が設定されていません",
+      "value-missing": en ? "Current value is unavailable" : "現在値がないため、目標と比べられません",
+      "not-finite": en ? "Value is outside the supported range" : "値が大きすぎるため、目標と比べられません",
     }[p.reason]
     return (
       <p data-slot="metric-target" data-state="invalid" className={cn("text-caption text-muted-foreground", className)}>
-        {p.reason === "target-missing" ? reason : `${name} ${targetText}：${reason}`}
+        {p.reason === "target-missing" ? reason : `${name} ${targetText}${en ? ": " : "："}${reason}`}
       </p>
     )
   }
@@ -307,30 +311,35 @@ function MetricTarget({
     const digits = format.maximumFractionDigits ?? 1
     const pt = Math.abs(gap) * 100
     // 丸めると 0 になる小さな差を「0.0pt」と示さない
-    return gap !== 0 && Number(pt.toFixed(digits)) === 0 ? `${(1 / 10 ** digits).toFixed(digits)}pt未満` : `${pt.toFixed(digits)}pt`
+    return gap !== 0 && Number(pt.toFixed(digits)) === 0 ? (en ? `<${(1 / 10 ** digits).toFixed(digits)}pt` : `${(1 / 10 ** digits).toFixed(digits)}pt未満`) : `${pt.toFixed(digits)}pt`
   }
-  const ratioText = p.ratio === null ? null : percent(p.ratio)
-  const gapPhrase = p.kind === "achievement" ? (p.met ? (p.remaining === 0 ? "達成" : `${gapText(p.remaining)} 超過`) : `あと ${gapText(p.remaining)}`) : p.met ? `あと ${gapText(p.remaining)}` : `${gapText(p.remaining)} 超過`
+  const ratioText = p.ratio === null ? null : percent(p.ratio, locale)
+  const gapPhrase = en
+    ? p.kind === "achievement" ? (p.met ? (p.remaining === 0 ? "Met" : `${gapText(p.remaining)} above`) : `${gapText(p.remaining)} remaining`) : p.met ? `${gapText(p.remaining)} remaining` : `${gapText(p.remaining)} above`
+    : p.kind === "achievement" ? (p.met ? (p.remaining === 0 ? "達成" : `${gapText(p.remaining)} 超過`) : `あと ${gapText(p.remaining)}`) : p.met ? `あと ${gapText(p.remaining)}` : `${gapText(p.remaining)} 超過`
   const mainText = p.kind === "achievement" && ratioText !== null ? ratioText : gapPhrase
   const statusText =
     p.kind === "achievement"
       ? p.met
         ? p.ratio !== null && p.ratio > 1
-          ? "目標を超えています"
-          : "目標に達しました"
+          ? (en ? "Target exceeded" : "目標を超えています")
+          : (en ? "Target met" : "目標に達しました")
         : null
       : p.met
         ? null
-        : `${name}を超えています`
+        : (en ? `${name} exceeded` : `${name}を超えています`)
+  const englishAria = p.kind === "achievement" && ratioText !== null
+    ? `${name} ${targetText}: ${ratioText}${statusText ? `, ${statusText}` : ""}`
+    : `${name} ${targetText}: ${gapPhrase}`
   const aria =
-    p.kind === "achievement" && ratioText !== null
+    en ? englishAria : p.kind === "achievement" && ratioText !== null
       ? `${name} ${targetText} に対して ${ratioText}${statusText ? `、${statusText}` : ""}`
       : p.kind === "achievement"
         ? `${name} ${targetText}、${p.met ? `達成${p.remaining !== 0 ? `（${gapText(p.remaining)} 超過）` : ""}` : `あと ${gapText(p.remaining)}`}`
         : p.met
           ? `${name} ${targetText} まで、あと ${gapText(p.remaining)}`
           : `${name} ${targetText} を ${gapText(p.remaining)} 超えています`
-  const labelSuffix = p.kind === "achievement" ? (ratioText !== null ? "に対して" : "") : p.met ? "まで" : "を"
+  const labelSuffix = en ? (ratioText !== null ? " compared with" : "") : p.kind === "achievement" ? (ratioText !== null ? "に対して" : "") : p.met ? "まで" : "を"
   return (
     <div data-slot="metric-target" data-kind={p.kind} data-met={p.met || undefined} className={cn("flex min-w-0 flex-col gap-1.5", className)}>
       {p.barValue !== null ? (
@@ -361,7 +370,7 @@ function MetricTarget({
           {statusText && <span>{statusText}</span>}
           {elapsed && (
             <span data-slot="metric-target-elapsed">
-              期間の経過 {elapsed.elapsedDays} / {elapsed.totalDays}日（{percent(elapsed.ratio)}）{elapsed.todayInProgress ? "・今日は途中" : ""}
+              {en ? `Period elapsed ${elapsed.elapsedDays} / ${elapsed.totalDays} days (${percent(elapsed.ratio, locale)})${elapsed.todayInProgress ? " · Today in progress" : ""}` : `期間の経過 ${elapsed.elapsedDays} / ${elapsed.totalDays}日（${percent(elapsed.ratio)}）${elapsed.todayInProgress ? "・今日は途中" : ""}`}
             </span>
           )}
         </p>
@@ -409,28 +418,31 @@ function Sparkline({
 function MetricDefinition({
   label,
   exact,
+  locale = "ja",
   children,
 }: {
   label: string
   /** 省略前の正確な値（formatMetricValue の exactText）。省略表記の指標は、ここで正確な値を確かめられるようにする */
   exact?: string | null
+  locale?: "ja" | "en"
   children: React.ReactNode
 }) {
+  const en = locale === "en"
   return (
     <Popover>
       <PopoverTrigger
-        aria-label={`${label}の定義`}
+        aria-label={en ? `Definition of ${label}` : `${label}の定義`}
         data-slot="metric-definition-trigger"
         className="relative inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:focus-ring pointer-coarse:after:absolute pointer-coarse:after:-inset-2 pointer-coarse:after:content-['']"
       >
         <Info aria-hidden="true" className="size-4" />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80" data-slot="metric-definition">
-        <p className="text-ui font-semibold">{label}の定義</p>
+        <p className="text-ui font-semibold">{en ? `Definition of ${label}` : `${label}の定義`}</p>
         <div className="flex flex-col gap-2 text-ui text-muted-foreground [word-break:auto-phrase]">{children}</div>
         {exact && (
           <p className="text-ui tabular-nums" data-slot="metric-definition-exact">
-            正確な値：{exact}
+            {en ? "Exact value: " : "正確な値："}{exact}
           </p>
         )}
       </PopoverContent>

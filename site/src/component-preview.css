@@ -1,0 +1,14 @@
+.component-preview { border: 1px solid var(--border); border-radius: .75rem; overflow: hidden; }
+.component-preview-toolbar { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem .75rem; border-bottom: 1px solid var(--border); }
+.component-preview-toolbar button, .component-preview-controls select, .component-preview-code button { border: 1px solid var(--border); border-radius: .35rem; padding: .4rem .7rem; background: var(--background); color: var(--foreground); cursor: pointer; }
+.component-preview-toolbar [aria-selected="true"] { border-color: var(--foreground); }
+.component-preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; padding: .75rem; border-bottom: 1px solid var(--border); font-size: .85rem; }
+.component-preview-controls label { display: inline-flex; align-items: center; gap: .5rem; }
+.component-preview-shadow { display: block; min-height: 10rem; }
+.component-preview-code { padding: .75rem; }
+.component-preview-code button { display: block; margin-left: auto; }
+.component-preview-code pre { margin: .75rem 0 0; padding: 1rem; overflow: auto; background: var(--muted); line-height: 1.6; }
+.component-preview-code .code-string { color: #0b6846; }
+.component-preview-code .code-keyword { color: #683ab7; }
+.dark .component-preview-code .code-string { color: #93dfb7; }
+.dark .component-preview-code .code-keyword { color: #c4a2ff; }

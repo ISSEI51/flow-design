@@ -1,0 +1,39 @@
+{
+  "package": "@base-ui/react",
+  "version": "1.9.0",
+  "file": "base-ui-react-1.9.0-flow.6036.1.tgz",
+  "upstream": {
+    "name": "@base-ui/react",
+    "version": "1.9.0",
+    "tarball": "https://registry.npmjs.org/@base-ui/react/-/react-1.9.0.tgz",
+    "integrity": "sha512-S8CSYosASBKtpL8SWUfS78rFElfLijiCgA7oHOK22jCJ95FULsYyKwBNFOgudt0RA+/7yNc7F81bOvQnRgbBiQ==",
+    "sha256": "bcb2f90923d9be3200cde3b27cb1a8d1c832a4f5bc7d3709a4f4c99d3de771ab",
+    "tarSha256": "7867a228f41d9a7983c83bb8ea8fc5e55851e4a878205dcce2d13dda2bdfc20f",
+    "entries": 3451,
+    "license": "MIT",
+    "licenseSha256": "07fc1b39d69d14bc7d40482a628f47226258eb01265db68ae684944b916beb2a"
+  },
+  "change": {
+    "source": "https://github.com/mui/base-ui/pull/6036",
+    "commit": "bd3f1494d0e5f66a4775c166eb3c2cf016a77556",
+    "upstreamFile": "packages/react/src/floating-ui-react/components/FloatingFocusManager.tsx",
+    "files": {
+      "package/floating-ui-react/components/FloatingFocusManager.js": {
+        "before": "88a30136f2234883c54ab99ff36336998d5259ec0f29fef5ec62d41735164b24",
+        "after": "696cbf63b70c19ffa224d6dae3cd80933a335af6135a903c247b4e70501c590f"
+      },
+      "package/floating-ui-react/components/FloatingFocusManager.mjs": {
+        "before": "a5544a382d5f341d1f5e28a4383c7e1850710628c5d857e3ba3b025a7edceb9b",
+        "after": "e5ae7365370319e4fb6351b2279149060c988d7340e9ab6b731d0fa746d13bd8"
+      }
+    },
+    "diff": "6036-dist.diff"
+  },
+  "output": {
+    "tarSha256": "a8a6c32ab3f4a7e37acf301dccb5454f925cf6693bf17f4de0e787c8a586e7b7",
+    "entries": 3451,
+    "sha256": "34084f780c1b7970eb682546c4cbb16123b29e51c2ed953bffc5f4d760f720c3",
+    "integrity": "sha512-9xYfIb7f+ppoOSQoMNKOxwg22Ly80P6TzkB58JDLbY4H1ob2ZtogeTAyEYVCSJaOHFI7fhT1HZHRGm7mrxXm2Q=="
+  },
+  "builder": "scripts/deps/base-ui-react-6036.mjs"
+}

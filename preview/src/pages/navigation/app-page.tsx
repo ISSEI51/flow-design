@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils"
 
 import { activities, contracts, customers, kpis } from "../../data/business"
 import { AppSidebar, pageLabels } from "./app-sidebar"
+import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale } from "../../preview-locale"
 
 // 業務アプリケーション（顧客管理・契約管理）の画面の例。6 つのコンポーネントを組み合わせる。
 // ページの切り替えは URL のハッシュ（#/app?page=...）で行う。ルーティングとメニューの開閉状態の保存は、
@@ -56,6 +58,7 @@ const widths = {
 } as const
 
 export function AppPage() {
+  const i18nText = useInteractionText()
   const [route, setRoute] = useState(readRoute)
   const [open, setOpenState] = useState(readOpen)
 
@@ -92,28 +95,28 @@ export function AppPage() {
       break
     case "customers":
       width = "list"
-      crumbs = [{ label: "顧客" }]
+      crumbs = [{ label: i18nText("顧客") }]
       body = <CustomerList onOpen={(id) => navigate("customer", id)} />
       break
     case "customer":
       width = "detail"
-      crumbs = [{ label: "顧客", page: "customers" }, { label: customer.name }]
+      crumbs = [{ label: i18nText("顧客"), page: "customers" }, { label: customer.name }]
       body = <CustomerDetail customer={customer} />
       break
     case "settings":
       width = "form"
-      crumbs = [{ label: "設定" }]
+      crumbs = [{ label: i18nText("設定") }]
       body = <SettingsForm />
       break
     default:
       width = "list"
-      crumbs = [{ label: pageLabels[route.page] ?? "ページ" }]
-      body = <Placeholder title={pageLabels[route.page] ?? "ページ"} />
+      crumbs = [{ label: pageLabels[route.page] ?? i18nText("ページ") }]
+      body = <Placeholder title={pageLabels[route.page] ?? i18nText("ページ")} />
   }
 
   return (
     <SidebarProvider open={open} onOpenChange={setOpen}>
-      <AppSidebar current={navCurrent} onNavigate={(id) => navigate(id)} hrefFor={(id) => hrefFor(id)} user={user} />
+      <AppSidebar current={i18nText(navCurrent)} onNavigate={(id) => navigate(id)} hrefFor={(id) => hrefFor(id)} user={user} />
       <SidebarInset data-testid="app-main">
         <header
           data-testid="app-header"
@@ -127,10 +130,10 @@ export function AppPage() {
                 {crumbs.length === 0 ? (
                   <BreadcrumbPage>
                     <House className="size-4" aria-hidden="true" />
-                    <span className="sr-only">ホーム</span>
+                    <span className="sr-only">{i18nText("ホーム")}</span>
                   </BreadcrumbPage>
                 ) : (
-                  <BreadcrumbLink href={hrefFor("home")} aria-label="ホーム">
+                  <BreadcrumbLink href={hrefFor("home")} aria-label={i18nText("ホーム")}>
                     <House />
                   </BreadcrumbLink>
                 )}
@@ -140,57 +143,61 @@ export function AppPage() {
               ))}
             </BreadcrumbList>
           </Breadcrumb>
-          <Button variant="ghost" size="icon-sm" aria-label="検索">
+          <Button variant="ghost" size="icon-sm" aria-label={i18nText("検索")}>
             <Search />
           </Button>
-          <Button variant="ghost" size="icon-sm" aria-label="お知らせ">
+          <Button variant="ghost" size="icon-sm" aria-label={i18nText("お知らせ")}>
             <Bell />
           </Button>
         </header>
-        <div className={cn("w-full px-4 pt-6 pb-16 md:px-6", widths[width])}>{body}</div>
+        <div className={cn("w-full px-4 pt-6 pb-16 md:px-6", widths[width])}>{i18nText(body)}</div>
       </SidebarInset>
     </SidebarProvider>
   )
 }
 
 function Crumb({ label, page, last }: { label: string; page?: string; last: boolean }) {
+  const i18nText = useInteractionText()
   return (
     <>
       <BreadcrumbSeparator className={cn(!last && "max-sm:hidden")} />
       <BreadcrumbItem className={cn(!last && "max-sm:hidden")}>
-        {last || !page ? <BreadcrumbPage>{label}</BreadcrumbPage> : <BreadcrumbLink href={hrefFor(page)}>{label}</BreadcrumbLink>}
+        {last || !page ? <BreadcrumbPage>{i18nText(label)}</BreadcrumbPage> : <BreadcrumbLink href={hrefFor(page)}>{i18nText(label)}</BreadcrumbLink>}
       </BreadcrumbItem>
     </>
   )
 }
 
 function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
+  const i18nText = useInteractionText()
   return (
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <h1 className="text-page-title [word-break:auto-phrase]">{title}</h1>
-      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+      <h1 className="text-page-title [word-break:auto-phrase]">{i18nText(title)}</h1>
+      {children && <div className="flex flex-wrap gap-2">{i18nText(children)}</div>}
     </div>
   )
 }
 
 function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const renewals = customers.filter((c) => c.renewal.startsWith("2026年12月"))
   return (
     <div data-testid="app-dashboard">
-      <PageTitle title="ホーム" />
+      <PageTitle title={i18nText("ホーム")} />
       <section aria-labelledby="kpi-heading" className="mt-8">
         <h2 id="kpi-heading" className="sr-only">
-          今月の状況
+          {i18nText("今月の状況")}
         </h2>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {kpis.map((k) => (
             <Card key={k.label} size="sm">
               <CardHeader>
-                <CardDescription>{k.label}</CardDescription>
+                <CardDescription>{i18nText(k.label)}</CardDescription>
               </CardHeader>
               <CardContent>
-                <p className="text-metric tabular-nums">{k.value}</p>
-                <p className="mt-1 text-caption text-muted-foreground">{k.note}</p>
+                <p className="text-metric tabular-nums">{i18nText(k.value)}</p>
+                <p className="mt-1 text-caption text-muted-foreground">{i18nText(k.note)}</p>
               </CardContent>
             </Card>
           ))}
@@ -199,7 +206,7 @@ function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
       <div className="mt-12 grid gap-12 lg:grid-cols-2">
         <section aria-labelledby="renewal-heading">
           <h2 id="renewal-heading" className="text-heading">
-            更新が近い契約
+            {i18nText("更新が近い契約")}
           </h2>
           <ul className="mt-4">
             {renewals.map((c) => (
@@ -212,10 +219,10 @@ function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
                   }}
                   className="rounded-xs text-ui font-medium underline-offset-4 outline-none hover:underline focus-visible:focus-ring"
                 >
-                  {c.name}
+                  {i18nText(c.name)}
                 </a>
                 <p className="mt-1 text-caption text-muted-foreground">
-                  {c.renewal}に更新・{c.plan}
+                  {locale === "en" ? `Renews ${i18nText(c.renewal)} · ${i18nText(c.plan)}` : `${c.renewal}に更新・${c.plan}`}
                 </p>
               </li>
             ))}
@@ -223,13 +230,13 @@ function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
         </section>
         <section aria-labelledby="activity-heading">
           <h2 id="activity-heading" className="text-heading">
-            最近の活動
+            {i18nText("最近の活動")}
           </h2>
           <ul className="mt-4 space-y-4">
             {activities.map((a) => (
               <li key={a.date}>
-                <p className="text-caption text-muted-foreground">{a.date}</p>
-                <p className="mt-1 text-ui">{a.text}</p>
+                <p className="text-caption text-muted-foreground">{i18nText(a.date)}</p>
+                <p className="mt-1 text-ui">{i18nText(a.text)}</p>
               </li>
             ))}
           </ul>
@@ -246,28 +253,29 @@ const owners = [
 ]
 
 function CustomerList({ onOpen }: { onOpen: (id: string) => void }) {
+  const i18nText = useInteractionText()
   return (
     <div data-testid="app-customers">
-      <PageTitle title="顧客">
+      <PageTitle title={i18nText("顧客")}>
         <Button variant="secondary">
           <Download />
-          書き出す
+          {i18nText("書き出す")}
         </Button>
         <Button>
           <Plus />
-          顧客を追加
+          {i18nText("顧客を追加")}
         </Button>
       </PageTitle>
       <div role="search" className="mt-8 flex flex-wrap gap-4">
-        <Input aria-label="顧客を検索" placeholder="会社名で検索" className="w-full sm:w-72" />
-        <Select items={owners} defaultValue="all">
-          <SelectTrigger aria-label="担当者" className="w-full sm:w-48">
+        <Input aria-label={i18nText("顧客を検索")} placeholder={i18nText("会社名で検索")} className="w-full sm:w-72" />
+        <Select items={owners.map((item) => ({ ...item, label: i18nText(item.label) }))} defaultValue="all">
+          <SelectTrigger aria-label={i18nText("担当者")} className="w-full sm:w-48">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {owners.map((o) => (
               <SelectItem key={o.value} value={o.value}>
-                {o.label}
+                {i18nText(o.label)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -277,9 +285,9 @@ function CustomerList({ onOpen }: { onOpen: (id: string) => void }) {
         <table className="w-full text-left text-ui whitespace-nowrap">
           <thead className="text-muted-foreground">
             <tr className="border-b border-border">
-              {["会社名", "業種", "プラン", "担当", "更新日", "未入金"].map((h) => (
+              {[i18nText("会社名"), i18nText("業種"), i18nText("プラン"), i18nText("担当"), i18nText("更新日"), i18nText("未入金")].map((h) => (
                 <th key={h} scope="col" className="h-table-row px-3 font-medium first:pl-0">
-                  {h}
+                  {i18nText(h)}
                 </th>
               ))}
             </tr>
@@ -296,14 +304,14 @@ function CustomerList({ onOpen }: { onOpen: (id: string) => void }) {
                     }}
                     className="rounded-xs font-medium underline-offset-4 outline-none hover:underline focus-visible:focus-ring"
                   >
-                    {c.name}
+                    {i18nText(c.name)}
                   </a>
                 </td>
-                <td className="px-3">{c.industry}</td>
-                <td className="px-3">{c.plan}</td>
-                <td className="px-3">{c.owner}</td>
-                <td className="px-3 tabular-nums">{c.renewal}</td>
-                <td className="px-3 tabular-nums">{c.unpaid}</td>
+                <td className="px-3">{i18nText(c.industry)}</td>
+                <td className="px-3">{i18nText(c.plan)}</td>
+                <td className="px-3">{i18nText(c.owner)}</td>
+                <td className="px-3 tabular-nums">{i18nText(c.renewal)}</td>
+                <td className="px-3 tabular-nums">{i18nText(c.unpaid)}</td>
               </tr>
             ))}
           </tbody>
@@ -314,64 +322,66 @@ function CustomerList({ onOpen }: { onOpen: (id: string) => void }) {
 }
 
 function CustomerDetail({ customer }: { customer: (typeof customers)[number] }) {
+  const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   return (
     <div data-testid="app-customer">
-      <PageTitle title={customer.name}>
-        <Button variant="secondary">編集</Button>
+      <PageTitle title={i18nText(customer.name)}>
+        <Button variant="secondary">{i18nText("編集")}</Button>
         <Button>
           <Plus />
-          商談を追加
+          {i18nText("商談を追加")}
         </Button>
       </PageTitle>
       <p className="mt-2 text-ui text-muted-foreground">
-        {customer.industry}・担当 {customer.owner}
+        {i18nText(customer.industry)}{locale === "en" ? " · Owner: " : "・担当"} {i18nText(customer.owner)}
       </p>
       <Tabs defaultValue="overview" className="mt-8">
-        <TabsList aria-label={`${customer.name}の情報`}>
-          <TabsTrigger value="overview">概要</TabsTrigger>
-          <TabsTrigger value="contracts">契約</TabsTrigger>
-          <TabsTrigger value="invoices">請求</TabsTrigger>
-          <TabsTrigger value="activities">活動履歴</TabsTrigger>
+        <TabsList aria-label={locale === "en" ? `Information for ${i18nText(customer.name)}` : `${customer.name}の情報`}>
+          <TabsTrigger value="overview">{i18nText("概要")}</TabsTrigger>
+          <TabsTrigger value="contracts">{i18nText("契約")}</TabsTrigger>
+          <TabsTrigger value="invoices">{i18nText("請求")}</TabsTrigger>
+          <TabsTrigger value="activities">{i18nText("活動履歴")}</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
           <div className="grid gap-4 sm:grid-cols-3">
             {[
-              ["プラン", customer.plan],
-              ["次回の更新日", customer.renewal],
-              ["未入金", customer.unpaid],
+              [i18nText("プラン"), customer.plan],
+              [i18nText("次回の更新日"), customer.renewal],
+              [i18nText("未入金"), customer.unpaid],
             ].map(([k, v]) => (
               <Card key={k} size="sm">
                 <CardHeader>
-                  <CardDescription>{k}</CardDescription>
-                  <CardTitle className="tabular-nums">{v}</CardTitle>
+                  <CardDescription>{i18nText(k)}</CardDescription>
+                  <CardTitle className="tabular-nums">{i18nText(v)}</CardTitle>
                 </CardHeader>
               </Card>
             ))}
           </div>
-          <h2 className="mt-12 text-heading">基本情報</h2>
+          <h2 className="mt-12 text-heading">{i18nText("基本情報")}</h2>
           <dl className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
             {[
-              ["住所", "東京都千代田区丸の内 1-1-1"],
-              ["電話番号", "03-1234-5678"],
-              ["請求書の送付先", "keiri@yamada.example.com"],
-              ["契約開始日", "2024年4月1日"],
+              [i18nText("住所"), i18nText("東京都千代田区丸の内 1-1-1")],
+              [i18nText("電話番号"), "03-1234-5678"],
+              [i18nText("請求書の送付先"), "keiri@yamada.example.com"],
+              [i18nText("契約開始日"), i18nText("2024年4月1日")],
             ].map(([k, v]) => (
               <div key={k}>
-                <dt className="text-caption text-muted-foreground">{k}</dt>
-                <dd className="mt-1 text-ui">{v}</dd>
+                <dt className="text-caption text-muted-foreground">{i18nText(k)}</dt>
+                <dd className="mt-1 text-ui">{i18nText(v)}</dd>
               </div>
             ))}
           </dl>
           <Separator className="my-8" />
-          <h2 className="text-heading">補足</h2>
+          <h2 className="text-heading">{i18nText("補足")}</h2>
           <Accordion className="mt-2">
             <AccordionItem value="memo">
-              <AccordionTrigger>社内メモ</AccordionTrigger>
-              <AccordionContent>来期は全社への導入を検討している。決裁は4月。</AccordionContent>
+              <AccordionTrigger>{i18nText("社内メモ")}</AccordionTrigger>
+              <AccordionContent>{i18nText("来期は全社への導入を検討している。決裁は4月。")}</AccordionContent>
             </AccordionItem>
             <AccordionItem value="history">
-              <AccordionTrigger>変更履歴</AccordionTrigger>
-              <AccordionContent>2026年10月28日に、追加ユーザー 20 名の契約を締結した。</AccordionContent>
+              <AccordionTrigger>{i18nText("変更履歴")}</AccordionTrigger>
+              <AccordionContent>{i18nText("2026年10月28日に、追加ユーザー 20 名の契約を締結した。")}</AccordionContent>
             </AccordionItem>
           </Accordion>
         </TabsContent>
@@ -380,26 +390,26 @@ function CustomerDetail({ customer }: { customer: (typeof customers)[number] }) 
             {contracts.map((c) => (
               <li key={c.id} className="border-b border-border py-4 last:border-b-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="text-ui font-medium">{c.name}</p>
-                  <p className="text-ui tabular-nums">{c.amount}</p>
+                  <p className="text-ui font-medium">{i18nText(c.name)}</p>
+                  <p className="text-ui tabular-nums">{i18nText(c.amount)}</p>
                 </div>
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                  <Badge variant={c.status === "契約中" ? "success" : "neutral"}>{c.status}</Badge>
-                  {c.id}・{c.period}
+                  <Badge variant={c.status === "契約中" ? "success" : "neutral"}>{i18nText(c.status)}</Badge>
+                  {i18nText(c.id)}{i18nText("・")}{i18nText(c.period)}
                 </p>
               </li>
             ))}
           </ul>
         </TabsContent>
         <TabsContent value="invoices">
-          <p className="text-ui text-muted-foreground">11月分の請求書（¥152,000）を2026年11月12日に送付した。</p>
+          <p className="text-ui text-muted-foreground">{i18nText("11月分の請求書（¥152,000）を2026年11月12日に送付した。")}</p>
         </TabsContent>
         <TabsContent value="activities">
           <ul className="space-y-4">
             {activities.map((a) => (
               <li key={a.date}>
-                <p className="text-caption text-muted-foreground">{a.date}</p>
-                <p className="mt-1 text-ui">{a.text}</p>
+                <p className="text-caption text-muted-foreground">{i18nText(a.date)}</p>
+                <p className="mt-1 text-ui">{i18nText(a.text)}</p>
               </li>
             ))}
           </ul>
@@ -410,27 +420,28 @@ function CustomerDetail({ customer }: { customer: (typeof customers)[number] }) 
 }
 
 function SettingsForm() {
+  const i18nText = useInteractionText()
   return (
     <div data-testid="app-settings">
-      <PageTitle title="設定" />
+      <PageTitle title={i18nText("設定")} />
       <form className="mt-8" onSubmit={(e) => e.preventDefault()}>
         <FieldGroup>
           <Field>
-            <FieldLabel>会社名</FieldLabel>
+            <FieldLabel>{i18nText("会社名")}</FieldLabel>
             <Input defaultValue="株式会社フロー" />
           </Field>
           <Field>
-            <FieldLabel>請求書の差出人のメールアドレス</FieldLabel>
+            <FieldLabel>{i18nText("請求書の差出人のメールアドレス")}</FieldLabel>
             <Input type="email" defaultValue="billing@flow.example.com" />
-            <FieldDescription>顧客に送る請求書の差出人になる</FieldDescription>
+            <FieldDescription>{i18nText("顧客に送る請求書の差出人になる")}</FieldDescription>
           </Field>
           <Field orientation="horizontal">
             <Checkbox defaultChecked />
-            <FieldLabel>契約の更新日の 30 日前に担当者へ通知する</FieldLabel>
+            <FieldLabel>{i18nText("契約の更新日の 30 日前に担当者へ通知する")}</FieldLabel>
           </Field>
         </FieldGroup>
         <div className="mt-8 flex justify-end">
-          <Button type="submit">保存する</Button>
+          <Button type="submit">{i18nText("保存する")}</Button>
         </div>
       </form>
     </div>
@@ -438,10 +449,11 @@ function SettingsForm() {
 }
 
 function Placeholder({ title }: { title: string }) {
+  const i18nText = useInteractionText()
   return (
     <div data-testid="app-placeholder">
-      <PageTitle title={title} />
-      <p className="mt-4 text-ui text-muted-foreground">この画面の内容は、Patterns の段階で作る。</p>
+      <PageTitle title={i18nText(title)} />
+      <p className="mt-4 text-ui text-muted-foreground">{i18nText("この画面の内容は、Patterns の段階で作る。")}</p>
     </div>
   )
 }

@@ -1,0 +1,2805 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "flow-design",
+  "homepage": "https://issei51.github.io/flow-design/",
+  "items": [
+    {
+      "name": "accordion",
+      "type": "registry:ui",
+      "title": "Accordion",
+      "description": "Flow Design Accordion component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/accordion.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/accordion.tsx"
+        }
+      ]
+    },
+    {
+      "name": "account-recovery",
+      "type": "registry:page",
+      "title": "Account Recovery",
+      "description": "Flow Design Account Recovery reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/app-shell.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/authentication.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-auth-page-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-page-locale.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/authentication/account-recovery.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/account-recovery.tsx"
+        }
+      ]
+    },
+    {
+      "name": "alert",
+      "type": "registry:ui",
+      "title": "Alert",
+      "description": "Flow Design Alert component for React.",
+      "dependencies": [
+        "class-variance-authority@0.7.1",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/alert.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/alert.tsx"
+        }
+      ]
+    },
+    {
+      "name": "alert-dialog",
+      "type": "registry:ui",
+      "title": "Alert Dialog",
+      "description": "Flow Design Alert Dialog component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/alert-dialog.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/alert-dialog.tsx"
+        }
+      ]
+    },
+    {
+      "name": "analysis-filters",
+      "type": "registry:block",
+      "title": "Analysis Filters",
+      "description": "Flow Design Analysis Filters pattern for React.",
+      "dependencies": [
+        "date-fns@4.4.0",
+        "react-day-picker@10.0.2"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/date-picker.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/period-comparison.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-date.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-analysis-time.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/analysis-query.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-query.ts"
+        },
+        {
+          "path": "registry/patterns/analysis-controls.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-controls.tsx"
+        }
+      ]
+    },
+    {
+      "name": "analysis-overview",
+      "type": "registry:page",
+      "title": "Analysis Overview",
+      "description": "Flow Design Analysis Overview reference page for React.",
+      "dependencies": [
+        "@tanstack/react-table@9.3.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/analysis-filters.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dashboard-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/drill-down.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/metric-overview.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/period-comparison.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-date.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-analytics-analytics-format.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-analytics-analytics-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/view-switching.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/analytics/analysis-overview.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/analysis-overview.tsx"
+        }
+      ]
+    },
+    {
+      "name": "app-shell",
+      "type": "registry:block",
+      "title": "App Shell",
+      "description": "Flow Design App Shell pattern for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/sidebar.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/app-shell.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/app-shell.tsx"
+        }
+      ]
+    },
+    {
+      "name": "authentication",
+      "type": "registry:block",
+      "title": "Authentication",
+      "description": "Flow Design Authentication pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/auth-flow.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/auth-flow.ts"
+        },
+        {
+          "path": "registry/patterns/auth-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/auth-layout.tsx"
+        },
+        {
+          "path": "registry/patterns/auth-feedback.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/auth-feedback.tsx"
+        },
+        {
+          "path": "registry/patterns/password-input.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/password-input.tsx"
+        },
+        {
+          "path": "registry/patterns/verification-code-input.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/verification-code-input.tsx"
+        }
+      ]
+    },
+    {
+      "name": "avatar",
+      "type": "registry:ui",
+      "title": "Avatar",
+      "description": "Flow Design Avatar component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/avatar.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/avatar.tsx"
+        }
+      ]
+    },
+    {
+      "name": "badge",
+      "type": "registry:ui",
+      "title": "Badge",
+      "description": "Flow Design Badge component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "class-variance-authority@0.7.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/badge.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/badge.tsx"
+        }
+      ]
+    },
+    {
+      "name": "breadcrumb",
+      "type": "registry:ui",
+      "title": "Breadcrumb",
+      "description": "Flow Design Breadcrumb component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/breadcrumb.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/breadcrumb.tsx"
+        }
+      ]
+    },
+    {
+      "name": "bulk-actions",
+      "type": "registry:block",
+      "title": "Bulk Actions",
+      "description": "Flow Design Bulk Actions pattern for React.",
+      "dependencies": [
+        "@tanstack/react-table@9.3.1",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/progress.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/bulk-selection.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/bulk-selection.ts"
+        },
+        {
+          "path": "registry/patterns/bulk-actions.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/bulk-actions.tsx"
+        }
+      ]
+    },
+    {
+      "name": "button",
+      "type": "registry:ui",
+      "title": "Button",
+      "description": "Flow Design Button component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "class-variance-authority@0.7.1",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/button.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/button.tsx"
+        }
+      ]
+    },
+    {
+      "name": "calendar",
+      "type": "registry:ui",
+      "title": "Calendar",
+      "description": "Flow Design Calendar component for React.",
+      "dependencies": [
+        "lucide-react@1.80.0",
+        "react-day-picker@10.0.2"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-date.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/calendar.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/calendar.tsx"
+        }
+      ]
+    },
+    {
+      "name": "card",
+      "type": "registry:ui",
+      "title": "Card",
+      "description": "Flow Design Card component for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/card.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/card.tsx"
+        }
+      ]
+    },
+    {
+      "name": "chart",
+      "type": "registry:ui",
+      "title": "Chart",
+      "description": "Flow Design Chart component for React.",
+      "dependencies": [
+        "recharts@3.10.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/chart.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/chart.tsx"
+        }
+      ]
+    },
+    {
+      "name": "checkbox",
+      "type": "registry:ui",
+      "title": "Checkbox",
+      "description": "Flow Design Checkbox component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/checkbox.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/checkbox.tsx"
+        }
+      ]
+    },
+    {
+      "name": "combobox",
+      "type": "registry:ui",
+      "title": "Combobox",
+      "description": "Flow Design Combobox component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-search.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/combobox.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/combobox.tsx"
+        }
+      ]
+    },
+    {
+      "name": "command",
+      "type": "registry:ui",
+      "title": "Command",
+      "description": "Flow Design Command component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/combobox.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dialog.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-components-ui-command-shortcut.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-search.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/command.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/command.tsx"
+        }
+      ]
+    },
+    {
+      "name": "comparison-report",
+      "type": "registry:page",
+      "title": "Comparison Report",
+      "description": "Flow Design Comparison Report reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/analysis-filters.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dashboard-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/drill-down.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/metric-overview.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/period-comparison.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-date.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-analytics-analytics-format.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-analytics-analytics-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/switch.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/view-switching.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/analytics/comparison-report.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/comparison-report.tsx"
+        }
+      ]
+    },
+    {
+      "name": "confirmation",
+      "type": "registry:block",
+      "title": "Confirmation",
+      "description": "Flow Design Confirmation pattern for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert-dialog.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/toast.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/confirm-action.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/confirm-action.tsx"
+        }
+      ]
+    },
+    {
+      "name": "create-and-edit",
+      "type": "registry:block",
+      "title": "Create & Edit",
+      "description": "Flow Design Create & Edit pattern for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/form-state.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/form-state.ts"
+        },
+        {
+          "path": "registry/patterns/save-modes.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/save-modes.ts"
+        }
+      ]
+    },
+    {
+      "name": "dashboard-layout",
+      "type": "registry:block",
+      "title": "Dashboard Layout",
+      "description": "Flow Design Dashboard Layout pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/analysis-region.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-region.tsx"
+        }
+      ]
+    },
+    {
+      "name": "data-list",
+      "type": "registry:page",
+      "title": "Data List",
+      "description": "Flow Design Data List reference page for React.",
+      "dependencies": [
+        "@tanstack/react-table@9.3.1",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/bulk-actions.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/checkbox.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/confirmation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/drawer.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dropdown-menu.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/import-and-export.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/popover.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/search-and-filter.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/sheet.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-hooks-use-mobile.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-customer-data.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-record-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/toast.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/data-management/data-list.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/data-list.tsx"
+        }
+      ]
+    },
+    {
+      "name": "data-states",
+      "type": "registry:block",
+      "title": "Data States",
+      "description": "Flow Design Data States pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/browse-data.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/browse-data.ts"
+        },
+        {
+          "path": "registry/patterns/data-states.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/data-states.tsx"
+        }
+      ]
+    },
+    {
+      "name": "data-table",
+      "type": "registry:ui",
+      "title": "Data Table",
+      "description": "Flow Design Data Table component for React.",
+      "dependencies": [
+        "@tanstack/react-table@9.3.1",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/checkbox.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/empty.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/pagination.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/data-table.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/data-table.tsx"
+        }
+      ]
+    },
+    {
+      "name": "date-picker",
+      "type": "registry:ui",
+      "title": "Date Picker",
+      "description": "Flow Design Date Picker component for React.",
+      "dependencies": [
+        "lucide-react@1.80.0",
+        "react-day-picker@10.0.2"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/calendar.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/drawer.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/popover.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-hooks-use-mobile.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-date.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/date-picker.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/date-picker.tsx"
+        }
+      ]
+    },
+    {
+      "name": "dialog",
+      "type": "registry:ui",
+      "title": "Dialog",
+      "description": "Flow Design Dialog component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/dialog.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/dialog.tsx"
+        }
+      ]
+    },
+    {
+      "name": "drawer",
+      "type": "registry:ui",
+      "title": "Drawer",
+      "description": "Flow Design Drawer component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/drawer.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/drawer.tsx"
+        }
+      ]
+    },
+    {
+      "name": "drill-down",
+      "type": "registry:block",
+      "title": "Drill-down",
+      "description": "Flow Design Drill-down pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/period-comparison.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-date.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-analysis-time.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/drill-down.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/drill-down.tsx"
+        }
+      ]
+    },
+    {
+      "name": "drill-down-detail",
+      "type": "registry:page",
+      "title": "Drill-down Detail",
+      "description": "Flow Design Drill-down Detail reference page for React.",
+      "dependencies": [
+        "@tanstack/react-table@9.3.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/breadcrumb.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dashboard-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/drill-down.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/metric-overview.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/sheet.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-analytics-analytics-format.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-analytics-analytics-parts.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/analytics/drill-down-detail.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/drill-down-detail.tsx"
+        }
+      ]
+    },
+    {
+      "name": "dropdown-menu",
+      "type": "registry:ui",
+      "title": "Dropdown Menu",
+      "description": "Flow Design Dropdown Menu component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/dropdown-menu.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/dropdown-menu.tsx"
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "type": "registry:ui",
+      "title": "Empty",
+      "description": "Flow Design Empty component for React.",
+      "dependencies": [
+        "class-variance-authority@0.7.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/empty.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/empty.tsx"
+        }
+      ]
+    },
+    {
+      "name": "field",
+      "type": "registry:ui",
+      "title": "Field",
+      "description": "Flow Design Field component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "class-variance-authority@0.7.1",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/label.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/field.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/field.tsx"
+        }
+      ]
+    },
+    {
+      "name": "file-upload",
+      "type": "registry:ui",
+      "title": "File Upload",
+      "description": "Flow Design File Upload component for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/progress.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/file-upload.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/file-upload.tsx"
+        }
+      ]
+    },
+    {
+      "name": "form-layout",
+      "type": "registry:block",
+      "title": "Form Layout",
+      "description": "Flow Design Form Layout pattern for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/form-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/form-layout.tsx"
+        }
+      ]
+    },
+    {
+      "name": "foundation",
+      "type": "registry:lib",
+      "title": "Foundation",
+      "description": "Design tokens and shared styles for React products.",
+      "dependencies": [],
+      "registryDependencies": [],
+      "files": [
+        {
+          "path": "registry/foundation/theme.css",
+          "type": "registry:file",
+          "target": "src/flow-design/foundation/theme.css"
+        }
+      ]
+    },
+    {
+      "name": "import",
+      "type": "registry:page",
+      "title": "Import",
+      "description": "Flow Design Import reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/file-upload.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/form-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/import-and-export.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/multi-step-workflow.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/radio-group.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-workflows-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/system-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/unsaved-changes.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/workflows/import.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/workflows/import.tsx"
+        }
+      ]
+    },
+    {
+      "name": "import-and-export",
+      "type": "registry:block",
+      "title": "Import & Export",
+      "description": "Flow Design Import & Export pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/import-mapping.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/import-mapping.ts"
+        },
+        {
+          "path": "registry/patterns/import-review.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/import-review.tsx"
+        },
+        {
+          "path": "registry/patterns/export.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/export.ts"
+        }
+      ]
+    },
+    {
+      "name": "initial-setup",
+      "type": "registry:page",
+      "title": "Initial Setup",
+      "description": "Flow Design Initial Setup reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/app-shell.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/form-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/multi-step-workflow.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-auth-page-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-page-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/unsaved-changes.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/authentication/initial-setup.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/initial-setup.tsx"
+        }
+      ]
+    },
+    {
+      "name": "input",
+      "type": "registry:ui",
+      "title": "Input",
+      "description": "Flow Design Input component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/input.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/input.tsx"
+        }
+      ]
+    },
+    {
+      "name": "label",
+      "type": "registry:ui",
+      "title": "Label",
+      "description": "Flow Design Label component for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/label.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/label.tsx"
+        }
+      ]
+    },
+    {
+      "name": "list-and-detail",
+      "type": "registry:block",
+      "title": "List & Detail",
+      "description": "Flow Design List & Detail pattern for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/list-detail.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/list-detail.ts"
+        },
+        {
+          "path": "registry/patterns/table-scroll-area.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/table-scroll-area.tsx"
+        }
+      ]
+    },
+    {
+      "name": "member-management",
+      "type": "registry:page",
+      "title": "Member Management",
+      "description": "Flow Design Member Management reference page for React.",
+      "dependencies": [
+        "@tanstack/react-table@9.3.1",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/authentication.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/badge.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/bulk-actions.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/confirmation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dialog.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dropdown-menu.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/form-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/radio-group.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/search-and-filter.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/sheet.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-hooks-use-mobile.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-administration-administration-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-page-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/unsaved-changes.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/administration/member-management.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/administration/member-management.tsx"
+        }
+      ]
+    },
+    {
+      "name": "metric-overview",
+      "type": "registry:block",
+      "title": "Metric Overview",
+      "description": "Flow Design Metric Overview pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0",
+        "recharts@3.10.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/period-comparison.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/popover.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/progress.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-metric-format.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/metric.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/metric.tsx"
+        }
+      ]
+    },
+    {
+      "name": "multi-select",
+      "type": "registry:ui",
+      "title": "Multi Select",
+      "description": "Flow Design Multi Select component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/combobox.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-search.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/multi-select.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/multi-select.tsx"
+        }
+      ]
+    },
+    {
+      "name": "multi-step-registration",
+      "type": "registry:page",
+      "title": "Multi-step Registration",
+      "description": "Flow Design Multi-step Registration reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/combobox.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/form-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/multi-step-workflow.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/radio-group.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-workflows-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/unsaved-changes.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/workflows/multi-step-registration.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/workflows/multi-step-registration.tsx"
+        }
+      ]
+    },
+    {
+      "name": "multi-step-workflow",
+      "type": "registry:block",
+      "title": "Multi-step Workflow",
+      "description": "Flow Design Multi-step Workflow pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/step-flow.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/step-flow.ts"
+        },
+        {
+          "path": "registry/patterns/stepper.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/stepper.tsx"
+        }
+      ]
+    },
+    {
+      "name": "navigation",
+      "type": "registry:block",
+      "title": "Navigation",
+      "description": "Flow Design Navigation pattern for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/dropdown-menu.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/sidebar.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/sidebar-nav.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/sidebar-nav.tsx"
+        },
+        {
+          "path": "registry/patterns/bottom-nav.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/bottom-nav.tsx"
+        }
+      ]
+    },
+    {
+      "name": "notification-settings",
+      "type": "registry:page",
+      "title": "Notification Settings",
+      "description": "Flow Design Notification Settings reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/checkbox.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/settings.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-settings-notification-matrix.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-settings-settings-frame.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/settings/notification-settings.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/notification-settings.tsx"
+        }
+      ]
+    },
+    {
+      "name": "notifications",
+      "type": "registry:block",
+      "title": "Notifications",
+      "description": "Flow Design Notifications pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/notification-feed.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-feed.ts"
+        },
+        {
+          "path": "registry/patterns/notification-state.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-state.ts"
+        },
+        {
+          "path": "registry/patterns/notification-center.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-center.tsx"
+        },
+        {
+          "path": "registry/patterns/notification-list.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-list.tsx"
+        },
+        {
+          "path": "registry/patterns/notification-indicator.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/notification-indicator.tsx"
+        }
+      ]
+    },
+    {
+      "name": "onboarding",
+      "type": "registry:block",
+      "title": "Onboarding",
+      "description": "Flow Design Onboarding pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/progress.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/onboarding.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/onboarding.ts"
+        },
+        {
+          "path": "registry/patterns/getting-started.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/getting-started.tsx"
+        },
+        {
+          "path": "registry/patterns/contextual-help.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/contextual-help.tsx"
+        }
+      ]
+    },
+    {
+      "name": "operational-dashboard",
+      "type": "registry:page",
+      "title": "Operational Dashboard",
+      "description": "Flow Design Operational Dashboard reference page for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/confirmation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dashboard-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/drill-down.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/metric-overview.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-dashboard-dashboard-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/switch.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/system-states.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/dashboard/operational-dashboard.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/dashboard/operational-dashboard.tsx"
+        }
+      ]
+    },
+    {
+      "name": "organization-settings",
+      "type": "registry:page",
+      "title": "Organization Settings",
+      "description": "Flow Design Organization Settings reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert-dialog.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/settings.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-settings-notification-matrix.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-settings-settings-frame.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/switch.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/settings/organization-settings.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/organization-settings.tsx"
+        }
+      ]
+    },
+    {
+      "name": "page-header",
+      "type": "registry:block",
+      "title": "Page Header",
+      "description": "Flow Design Page Header pattern for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/page-header.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/page-header.tsx"
+        }
+      ]
+    },
+    {
+      "name": "page-layout",
+      "type": "registry:block",
+      "title": "Page Layout",
+      "description": "Flow Design Page Layout pattern for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/page-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/page-layout.tsx"
+        }
+      ]
+    },
+    {
+      "name": "pagination",
+      "type": "registry:ui",
+      "title": "Pagination",
+      "description": "Flow Design Pagination component for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/pagination.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/pagination.tsx"
+        }
+      ]
+    },
+    {
+      "name": "period-comparison",
+      "type": "registry:block",
+      "title": "Period Comparison",
+      "description": "Flow Design Period Comparison pattern for React.",
+      "dependencies": [
+        "date-fns@4.4.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-date.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-analysis-time.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-metric-format.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/analysis-period.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-period.ts"
+        },
+        {
+          "path": "registry/patterns/comparison.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/comparison.ts"
+        }
+      ]
+    },
+    {
+      "name": "permission-states",
+      "type": "registry:block",
+      "title": "Permission States",
+      "description": "Flow Design Permission States pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/empty.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/access.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/access.ts"
+        },
+        {
+          "path": "registry/patterns/access-decision.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/access-decision.ts"
+        },
+        {
+          "path": "registry/patterns/access-state.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/access-state.tsx"
+        },
+        {
+          "path": "registry/patterns/restricted-action.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/restricted-action.tsx"
+        }
+      ]
+    },
+    {
+      "name": "popover",
+      "type": "registry:ui",
+      "title": "Popover",
+      "description": "Flow Design Popover component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/popover.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/popover.tsx"
+        }
+      ]
+    },
+    {
+      "name": "profile-settings",
+      "type": "registry:page",
+      "title": "Profile Settings",
+      "description": "Flow Design Profile Settings reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/authentication.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dialog.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/settings.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-settings-settings-frame.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/unsaved-changes.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/settings/profile-settings.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/profile-settings.tsx"
+        }
+      ]
+    },
+    {
+      "name": "progress",
+      "type": "registry:ui",
+      "title": "Progress",
+      "description": "Flow Design Progress component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/progress.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/progress.tsx"
+        }
+      ]
+    },
+    {
+      "name": "radio-group",
+      "type": "registry:ui",
+      "title": "Radio Group",
+      "description": "Flow Design Radio Group component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/radio-group.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/radio-group.tsx"
+        }
+      ]
+    },
+    {
+      "name": "record-create",
+      "type": "registry:page",
+      "title": "Record Create",
+      "description": "Flow Design Record Create reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/form-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/sheet.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-customer-data.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-customer-form.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-record-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/toast.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/unsaved-changes.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/data-management/record-create.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/record-create.tsx"
+        }
+      ]
+    },
+    {
+      "name": "record-detail",
+      "type": "registry:page",
+      "title": "Record Detail",
+      "description": "Flow Design Record Detail reference page for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert-dialog.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/confirmation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dropdown-menu.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-customer-data.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-record-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/toast.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/data-management/record-detail.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/record-detail.tsx"
+        }
+      ]
+    },
+    {
+      "name": "record-edit",
+      "type": "registry:page",
+      "title": "Record Edit",
+      "description": "Flow Design Record Edit reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/form-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-customer-data.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-customer-form.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-record-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/toast.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/unsaved-changes.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/data-management/record-edit.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/record-edit.tsx"
+        }
+      ]
+    },
+    {
+      "name": "role-management",
+      "type": "registry:page",
+      "title": "Role Management",
+      "description": "Flow Design Role Management reference page for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/confirmation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/form-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-hooks-use-mobile.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-administration-administration-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-page-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/textarea.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/unsaved-changes.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/administration/role-management.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/administration/role-management.tsx"
+        }
+      ]
+    },
+    {
+      "name": "search-and-filter",
+      "type": "registry:block",
+      "title": "Search & Filter",
+      "description": "Flow Design Search & Filter pattern for React.",
+      "dependencies": [
+        "@tanstack/react-table@9.3.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/browse-query.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/browse-query.ts"
+        }
+      ]
+    },
+    {
+      "name": "section-layout",
+      "type": "registry:block",
+      "title": "Section Layout",
+      "description": "Flow Design Section Layout pattern for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/section-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/section-layout.tsx"
+        }
+      ]
+    },
+    {
+      "name": "select",
+      "type": "registry:ui",
+      "title": "Select",
+      "description": "Flow Design Select component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/select.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/select.tsx"
+        }
+      ]
+    },
+    {
+      "name": "separator",
+      "type": "registry:ui",
+      "title": "Separator",
+      "description": "Flow Design Separator component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/separator.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/separator.tsx"
+        }
+      ]
+    },
+    {
+      "name": "settings",
+      "type": "registry:block",
+      "title": "Settings",
+      "description": "Flow Design Settings pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/setting-save.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/setting-save.ts"
+        },
+        {
+          "path": "registry/patterns/setting-resolve.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/setting-resolve.ts"
+        },
+        {
+          "path": "registry/patterns/setting-status.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/setting-status.tsx"
+        },
+        {
+          "path": "registry/patterns/settings-layout.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/settings-layout.tsx"
+        }
+      ]
+    },
+    {
+      "name": "sheet",
+      "type": "registry:ui",
+      "title": "Sheet",
+      "description": "Flow Design Sheet component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/sheet.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/sheet.tsx"
+        }
+      ]
+    },
+    {
+      "name": "sidebar",
+      "type": "registry:ui",
+      "title": "Sidebar",
+      "description": "Flow Design Sidebar component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "class-variance-authority@0.7.1",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/separator.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/sheet.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-hooks-use-mobile.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/tooltip.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/sidebar.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/sidebar.tsx"
+        }
+      ]
+    },
+    {
+      "name": "sign-in",
+      "type": "registry:page",
+      "title": "Sign In",
+      "description": "Flow Design Sign In reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/app-shell.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/authentication.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-auth-page-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-page-locale.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/authentication/sign-in.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/sign-in.tsx"
+        }
+      ]
+    },
+    {
+      "name": "sign-up",
+      "type": "registry:page",
+      "title": "Sign Up",
+      "description": "Flow Design Sign Up reference page for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/app-shell.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/authentication.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/checkbox.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-auth-page-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-page-locale.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/authentication/sign-up.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/sign-up.tsx"
+        }
+      ]
+    },
+    {
+      "name": "skeleton",
+      "type": "registry:ui",
+      "title": "Skeleton",
+      "description": "Flow Design Skeleton component for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/skeleton.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/skeleton.tsx"
+        }
+      ]
+    },
+    {
+      "name": "strategic-dashboard",
+      "type": "registry:page",
+      "title": "Strategic Dashboard",
+      "description": "Flow Design Strategic Dashboard reference page for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/analysis-filters.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dashboard-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/drill-down.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/metric-overview.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/period-comparison.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/skeleton.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-dashboard-dashboard-parts.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-metric-format.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/dashboard/strategic-dashboard.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/dashboard/strategic-dashboard.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-components-ui-command-shortcut",
+      "type": "registry:lib",
+      "title": "support-components-ui-command-shortcut",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/command-shortcut.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/command-shortcut.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-hooks-use-mobile",
+      "type": "registry:lib",
+      "title": "support-hooks-use-mobile",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/hooks/use-mobile.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/hooks/use-mobile.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-date",
+      "type": "registry:lib",
+      "title": "support-lib-date",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "date-fns@4.4.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/lib/date.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/date.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-search",
+      "type": "registry:lib",
+      "title": "support-lib-search",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/lib/search.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/search.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-tailwind-merge",
+      "type": "registry:lib",
+      "title": "support-lib-tailwind-merge",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "tailwind-merge@3.7.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/lib/tailwind-merge.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/tailwind-merge.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-lib-utils",
+      "type": "registry:lib",
+      "title": "support-lib-utils",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "clsx@2.1.1",
+        "tailwind-merge@3.7.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-tailwind-merge.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/lib/utils.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/lib/utils.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-administration-administration-parts",
+      "type": "registry:lib",
+      "title": "support-pages-administration-administration-parts",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/authentication.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/checkbox.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dialog.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-hooks-use-mobile.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-page-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/toast.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/administration/administration-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/administration/administration-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-analytics-analytics-format",
+      "type": "registry:lib",
+      "title": "support-pages-analytics-analytics-format",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/analysis-filters.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/period-comparison.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-date.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-metric-format.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/analytics/analytics-format.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/analytics-format.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-analytics-analytics-parts",
+      "type": "registry:lib",
+      "title": "support-pages-analytics-analytics-parts",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "@tanstack/react-table@9.3.1",
+        "recharts@3.10.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/analysis-filters.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/chart.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/checkbox.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-table.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/drill-down.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/list-and-detail.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/period-comparison.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/popover.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/search-and-filter.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-analytics-analytics-format.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-metric-format.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/table.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/analytics/analytics-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/analytics/analytics-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-authentication-auth-page-parts",
+      "type": "registry:lib",
+      "title": "support-pages-authentication-auth-page-parts",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/authentication.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-page-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/authentication/auth-page-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/auth-page-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-authentication-english-copy",
+      "type": "registry:lib",
+      "title": "support-pages-authentication-english-copy",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/authentication/english-copy.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/english-copy.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-authentication-page-locale",
+      "type": "registry:lib",
+      "title": "support-pages-authentication-page-locale",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-authentication-english-copy.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/authentication/page-locale.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/authentication/page-locale.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-dashboard-dashboard-parts",
+      "type": "registry:lib",
+      "title": "support-pages-dashboard-dashboard-parts",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "recharts@3.10.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/chart.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/drill-down.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-metric-format.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/dashboard/dashboard-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/dashboard/dashboard-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-data-management-customer-data",
+      "type": "registry:lib",
+      "title": "support-pages-data-management-customer-data",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/system-states.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/data-management/customer-data.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/customer-data.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-data-management-customer-form",
+      "type": "registry:lib",
+      "title": "support-pages-data-management-customer-form",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/create-and-edit.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/field.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/select.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-customer-data.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-pages-data-management-locale.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/textarea.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/data-management/customer-form.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/customer-form.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-data-management-locale",
+      "type": "registry:lib",
+      "title": "support-pages-data-management-locale",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/data-management/locale.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/locale.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-data-management-record-parts",
+      "type": "registry:lib",
+      "title": "support-pages-data-management-record-parts",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/breadcrumb.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/data-management/record-parts.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/data-management/record-parts.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-settings-notification-matrix",
+      "type": "registry:lib",
+      "title": "support-pages-settings-notification-matrix",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/settings.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/switch.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/settings/notification-matrix.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/notification-matrix.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-settings-settings-frame",
+      "type": "registry:lib",
+      "title": "support-pages-settings-settings-frame",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/command.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/data-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dialog.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-header.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/page-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/permission-states.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/section-layout.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/settings.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/unsaved-changes.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/settings/settings-frame.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/settings/settings-frame.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-pages-workflows-locale",
+      "type": "registry:lib",
+      "title": "support-pages-workflows-locale",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/pages/workflows/locale.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/pages/workflows/locale.tsx"
+        }
+      ]
+    },
+    {
+      "name": "support-patterns-analysis-time",
+      "type": "registry:lib",
+      "title": "support-patterns-analysis-time",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [
+        "date-fns@4.4.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-date.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/analysis-time.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/analysis-time.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-patterns-metric-format",
+      "type": "registry:lib",
+      "title": "support-patterns-metric-format",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/metric-format.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/metric-format.ts"
+        }
+      ]
+    },
+    {
+      "name": "support-patterns-scope-guard",
+      "type": "registry:lib",
+      "title": "support-patterns-scope-guard",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/scope-guard.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/scope-guard.ts"
+        }
+      ]
+    },
+    {
+      "name": "switch",
+      "type": "registry:ui",
+      "title": "Switch",
+      "description": "Flow Design Switch component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/switch.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/switch.tsx"
+        }
+      ]
+    },
+    {
+      "name": "system-states",
+      "type": "registry:block",
+      "title": "System States",
+      "description": "Flow Design System States pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/progress.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-patterns-scope-guard.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/system-status.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/system-status.ts"
+        },
+        {
+          "path": "registry/patterns/system-status-hooks.ts",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/system-status-hooks.ts"
+        },
+        {
+          "path": "registry/patterns/system-banner.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/system-banner.tsx"
+        },
+        {
+          "path": "registry/patterns/service-state.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/service-state.tsx"
+        },
+        {
+          "path": "registry/patterns/job-status.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/job-status.tsx"
+        }
+      ]
+    },
+    {
+      "name": "table",
+      "type": "registry:ui",
+      "title": "Table",
+      "description": "Flow Design Table component for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/table.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/table.tsx"
+        }
+      ]
+    },
+    {
+      "name": "tabs",
+      "type": "registry:ui",
+      "title": "Tabs",
+      "description": "Flow Design Tabs component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "class-variance-authority@0.7.1"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/tabs.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/tabs.tsx"
+        }
+      ]
+    },
+    {
+      "name": "textarea",
+      "type": "registry:ui",
+      "title": "Textarea",
+      "description": "Flow Design Textarea component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/input.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/textarea.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/textarea.tsx"
+        }
+      ]
+    },
+    {
+      "name": "third-party-notices",
+      "type": "registry:lib",
+      "title": "Third-party notices",
+      "description": "Internal source required by other Registry items.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/THIRD_PARTY_NOTICES.md",
+          "type": "registry:file",
+          "target": "src/flow-design/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "name": "toast",
+      "type": "registry:ui",
+      "title": "Toast",
+      "description": "Flow Design Toast component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/toast.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/toast.tsx"
+        }
+      ]
+    },
+    {
+      "name": "tooltip",
+      "type": "registry:ui",
+      "title": "Tooltip",
+      "description": "Flow Design Tooltip component for React.",
+      "dependencies": [
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/third-party-notices.json"
+      ],
+      "files": [
+        {
+          "path": "registry/components/ui/tooltip.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/components/ui/tooltip.tsx"
+        }
+      ]
+    },
+    {
+      "name": "unsaved-changes",
+      "type": "registry:block",
+      "title": "Unsaved Changes",
+      "description": "Flow Design Unsaved Changes pattern for React.",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/alert-dialog.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/unsaved-changes.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/unsaved-changes.tsx"
+        }
+      ]
+    },
+    {
+      "name": "view-switching",
+      "type": "registry:block",
+      "title": "View Switching",
+      "description": "Flow Design View Switching pattern for React.",
+      "dependencies": [
+        "lucide-react@1.80.0"
+      ],
+      "registryDependencies": [
+        "https://issei51.github.io/flow-design/r/v0.1.0/button.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/dropdown-menu.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/foundation.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/support-lib-utils.json",
+        "https://issei51.github.io/flow-design/r/v0.1.0/tooltip.json"
+      ],
+      "files": [
+        {
+          "path": "registry/patterns/view-switcher.tsx",
+          "type": "registry:file",
+          "target": "src/flow-design/patterns/view-switcher.tsx"
+        }
+      ]
+    }
+  ]
+}

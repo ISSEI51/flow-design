@@ -4,6 +4,7 @@
 
 import type { ColumnMapping, ImportField } from "@/patterns/import-mapping"
 import type { ImportIssue } from "@/patterns/import-review"
+import type { PreviewLocale } from "../../preview-locale"
 
 import { formsServer, listCustomers, wait } from "./server"
 
@@ -42,7 +43,7 @@ export type DuplicatePolicy = "skip" | "update" | "create"
 export type ImportPlanRow = { row: number; values: Record<string, string>; state: "valid" | "review" | "error"; duplicateOf?: string }
 
 /** 対応付けた値で、すべての行を検証する（模擬のサーバー） */
-export async function validateRows(rows: string[][], mapping: ColumnMapping, signal?: AbortSignal) {
+export async function validateRows(rows: string[][], mapping: ColumnMapping, signal?: AbortSignal, locale: PreviewLocale = "ja") {
   await wait(formsServer.latency.import, signal)
   const existing = new Map(listCustomers().map((c) => [c.code, c]))
   const seen = new Set<string>()
@@ -58,17 +59,18 @@ export async function validateRows(rows: string[][], mapping: ColumnMapping, sig
       issues.push({ row, state: s, field, message, fix })
       if (s === "error" || state === "valid") state = s
     }
-    if (!values.code) add("error", "顧客コード", "顧客コードが空です", "C-0000 の形で入力してください")
-    else if (!/^C-\d{4}$/.test(values.code)) add("error", "顧客コード", `「${values.code}」は顧客コードの形ではありません`, "C-0000 の形で入力してください")
-    if (!values.company) add("error", "会社名", "会社名が空です", "会社名を入力してください")
+    const codeField = locale === "en" ? "Customer code" : "顧客コード"
+    if (!values.code) add("error", codeField, locale === "en" ? "Customer code is empty" : "顧客コードが空です", locale === "en" ? "Enter a code in the form C-0000" : "C-0000 の形で入力してください")
+    else if (!/^C-\d{4}$/.test(values.code)) add("error", codeField, locale === "en" ? `“${values.code}” is not a valid customer code` : `「${values.code}」は顧客コードの形ではありません`, locale === "en" ? "Enter a code in the form C-0000" : "C-0000 の形で入力してください")
+    if (!values.company) add("error", locale === "en" ? "Company name" : "会社名", locale === "en" ? "Company name is empty" : "会社名が空です", locale === "en" ? "Enter a company name" : "会社名を入力してください")
     if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email))
-      add("error", "メールアドレス", `「${values.email}」はメールアドレスの形ではありません`, "「@」の後にドメイン名を入力してください")
+      add("error", locale === "en" ? "Email address" : "メールアドレス", locale === "en" ? `“${values.email}” is not a valid email address` : `「${values.email}」はメールアドレスの形ではありません`, locale === "en" ? "Enter a domain name after @" : "「@」の後にドメイン名を入力してください")
     if (values.code && existing.has(values.code) && (state as string) !== "error") {
       const c = existing.get(values.code)!
       duplicateOf = c.id
-      add("review", "顧客コード", `登録済みの顧客（${c.code} ${c.company || `${c.lastName} ${c.firstName}`}）と同じ顧客コードです`, "重複の扱いで、登録しないか、更新するかを選んでください")
+      add("review", codeField, locale === "en" ? `This code matches an existing customer (${c.code} ${c.company || `${c.lastName} ${c.firstName}`})` : `登録済みの顧客（${c.code} ${c.company || `${c.lastName} ${c.firstName}`}）と同じ顧客コードです`, locale === "en" ? "Choose whether to skip or update this duplicate" : "重複の扱いで、登録しないか、更新するかを選んでください")
     } else if (values.code && seen.has(values.code) && (state as string) !== "error") {
-      add("error", "顧客コード", `ファイルの中で、顧客コード「${values.code}」が重複しています`, "どちらかの行を直してください")
+      add("error", codeField, locale === "en" ? `Customer code “${values.code}” appears more than once in the file` : `ファイルの中で、顧客コード「${values.code}」が重複しています`, locale === "en" ? "Correct one of the rows" : "どちらかの行を直してください")
     }
     if (values.code) seen.add(values.code)
     plan.push({ row, values, state, duplicateOf })
@@ -100,7 +102,7 @@ export function planCounts(plan: ImportPlanRow[], policy: DuplicatePolicy) {
  */
 export async function runImport(
   targets: ImportPlanRow[],
-  { policy, clearBlanks = false, onProgress }: { policy: DuplicatePolicy; clearBlanks?: boolean; onProgress?: (done: number) => void }
+  { policy, clearBlanks = false, onProgress, locale = "ja" }: { policy: DuplicatePolicy; clearBlanks?: boolean; onProgress?: (done: number) => void; locale?: PreviewLocale }
 ) {
   const mode = formsServer.importMode
   // 更新の空欄の扱い（clearBlanks）は、サーバーへの要求に含める（模擬のため、記録だけを残す）
@@ -117,7 +119,7 @@ export async function runImport(
     if ((mode === "unknown" || mode === "throw") && done >= Math.floor(total / 2)) {
       // 通信が切れる直前の 1 行は、サーバーでは登録している（応答だけが届かない）
       processedRows.add(t.row)
-      if (mode === "throw") throw new Error("通信が切れました")
+      if (mode === "throw") throw new Error(locale === "en" ? "The connection was interrupted" : "通信が切れました")
       break
     }
     done++
@@ -127,13 +129,15 @@ export async function runImport(
     }
     // 矛盾のある応答でも、確定した失敗は再処理できる（最後の行を失敗にする。3 行以上の場合だけ）
     if (mode === "inconsistent" && total > 2 && t === targets[total - 1]) {
-      rows.push({ row: t.row, outcome: "failed", reason: "サーバーで処理できませんでした" })
+      rows.push({ row: t.row, outcome: "failed", reason: locale === "en" ? "The server could not process this row" : "サーバーで処理できませんでした" })
       continue
     }
     // 一部失敗は、最初の試行だけ失敗させる（失敗した行の再処理は成功する）
     if (mode === "fail" || (mode === "partial" && rows.filter((r) => r.outcome === "failed").length < 3 && t.row % 6 === 0 && !failedOnce.has(t.row))) {
       if (mode === "partial") failedOnce.add(t.row)
-      rows.push({ row: t.row, outcome: "failed", reason: mode === "fail" ? "サーバーで処理できませんでした" : "同じ時刻に、ほかの利用者が同じ顧客コードを登録しました" })
+      rows.push({ row: t.row, outcome: "failed", reason: mode === "fail"
+        ? locale === "en" ? "The server could not process this row" : "サーバーで処理できませんでした"
+        : locale === "en" ? "Another user registered the same customer code at the same time" : "同じ時刻に、ほかの利用者が同じ顧客コードを登録しました" })
       continue
     }
     const outcome = t.state === "review" ? (policy === "skip" ? "skipped" : policy === "update" ? "updated" : "created") : "created"
