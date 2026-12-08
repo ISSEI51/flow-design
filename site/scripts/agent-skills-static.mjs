@@ -8,7 +8,7 @@ export function renderAgentSkills(locale, pages, url, escape) {
     const target = link.target ? pages.find((page) => page.id === link.target) : null
     if (link.target && !target) throw new Error(`Unknown Agent Skill link: ${link.target}`)
     const href = target ? url(locale, target) : link.href
-    return `<li><a href="${escape(href)}"${link.href ? ' target="_blank" rel="noreferrer"' : ""}>${escape(link.label)}${link.href ? " ↗" : ""}</a></li>`
+    return `<li><a href="${escape(href)}"${link.href ? ' target="_blank" rel="noreferrer"' : ""}>${escape(link.label)}${link.href ? '<span aria-hidden="true"> ↗</span>' : ""}</a></li>`
   }).join("")}</ul>` : ""}</section>`).join("")
   return `<article class="docs-general"><nav aria-label="${locale === "ja" ? "このページ" : "On this page"}"><ul>${anchors}</ul></nav>${body}</article>`
 }
