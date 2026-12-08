@@ -17,6 +17,14 @@ On December 8, 2026, the 113 fixed Registry JSON files and one tarball served by
 
 The package checker validates local links and source pinning. Isolated negative checks for a raw source using `main`, a Registry URL using `latest`, a missing authoritative manifest link, and a link outside the package all returned exit code 1. The site test checks the fixed catalog link in both locales.
 
+## Independent review
+
+The independent implementation reviewer reproduced two High findings in the initial candidate. The package checker accepted mutable source URLs and an invalid manifest link, and both site locales linked to a Registry directory that returned HTTP 404. The reviewer confirmed the fixes against `21482628556cf3aef46cef6742f9d27198c5fbb2`; no new Critical or High findings were identified in the implementation. The reviewer also confirmed that the guarded installation commands leave an existing Skill intact.
+
+The standalone package checker does a local hash spot check for the catalog and Button. Candidate and public Registry integrity are checked separately against the full manifest. The reviewer compared all 114 files in the candidate archive and all 114 entries in the public HTTP record.
+
+The integrated site passed the local 54-test Chromium suite. A separate merge simulation with Website Improvement at `66ba2414a6983df1c3555657535847f11218f877` built both site changes, verified 234 localized pages and 134 bilingual diagrams, and passed the 11 focused browser tests.
+
 ## Release boundary
 
 Follow [installation.md](installation.md) for an announced Skill commit or tag and [compatibility.md](compatibility.md) for verified clients and scopes. Publish the Skill under its own release identifier after approval. Keep the existing Registry distribution and release independent.
