@@ -23,6 +23,7 @@ const navState = (page, id) => page.id === id ? ' aria-current="page"' : ((id ==
 const githubLink = (locale) => `<a class="github-nav-link" href="https://github.com/ISSEI51/flow-design" target="_blank" rel="noreferrer"><span class="github-mark" aria-hidden="true"><img class="github-mark-light" src="${base}brand/GitHub_Invertocat_Black.svg" width="18" height="18" alt=""><img class="github-mark-dark" src="${base}brand/GitHub_Invertocat_White.svg" width="18" height="18" alt=""></span>GitHub<span class="sr-only"> (${locale === "ja" ? "新しいタブ" : "new tab"})</span></a>`
 const heroLines = {
   home: { ja: ["画面ではなく、", "目的からゴールまでを", "デザインする。"], en: ["Design the journey, ", "not just the interface."] },
+  philosophy: { ja: ["考えなくても", "わかる。"] },
   gallery: { ja: ["完成した画面を", "体験する。"] },
   "theme-builder": { ja: ["製品らしさを、", "確かな基準から。"] },
 }
