@@ -95,8 +95,7 @@ test("desktop and mobile layouts, theme, and screenshots", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto("en/")
   await page.screenshot({ path: `${screenshotDir}/home-en-light-desktop.png`, fullPage: true })
-  await page.getByRole("button", { name: "Theme: system" }).click()
-  await page.getByRole("button", { name: "Theme: light" }).click()
+  await page.getByRole("button", { name: "Dark mode", pressed: false }).click()
   await expect(page.locator("html")).toHaveClass(/dark/)
   expect(await page.locator("body").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(0, 0, 0)")
   await page.screenshot({ path: `${screenshotDir}/home-en-dark-desktop.png`, fullPage: true })
@@ -106,8 +105,62 @@ test("desktop and mobile layouts, theme, and screenshots", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole("button", { name: "メニュー" }).click()
   await expect(page.getByRole("navigation", { name: "モバイルナビゲーション" })).toBeVisible()
-  await page.getByRole("button", { name: "テーマ: dark" }).click()
+  await page.getByRole("button", { name: "ダークモード", pressed: true }).click()
   await page.screenshot({ path: `${screenshotDir}/home-ja-light-mobile.png`, fullPage: true })
   await page.setViewportSize({ width: 320, height: 740 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+for (const locale of ["ja", "en"] as const) {
+  for (const [width, systemTheme] of [[1440, "dark"], [390, "light"]] as const) {
+    test(`the theme changes in one click and survives reload (${locale}, ${width}px, system ${systemTheme})`, async ({ page }) => {
+      const opposite = systemTheme === "dark" ? "light" : "dark"
+      await page.setViewportSize({ width, height: 900 })
+      await page.emulateMedia({ colorScheme: systemTheme })
+      await page.goto(`${locale}/`)
+      const toggle = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
+      const expectTheme = async (theme: "light" | "dark", stored: "light" | "dark" | null) => {
+        await expect(toggle).toHaveAttribute("aria-pressed", String(theme === "dark"))
+        await expect.poll(() => page.evaluate(() => ({
+          dark: document.documentElement.classList.contains("dark"),
+          colorScheme: getComputedStyle(document.documentElement).colorScheme,
+          stored: localStorage.getItem("flow-design-theme"),
+        }))).toEqual({ dark: theme === "dark", colorScheme: theme, stored })
+      }
+      await expectTheme(systemTheme, null)
+      await page.emulateMedia({ colorScheme: opposite })
+      await expectTheme(opposite, null)
+      await page.emulateMedia({ colorScheme: systemTheme })
+      await expectTheme(systemTheme, null)
+
+      await toggle.click()
+      await expectTheme(opposite, opposite)
+      await page.reload()
+      await expectTheme(opposite, opposite)
+      await page.emulateMedia({ colorScheme: opposite })
+      await page.emulateMedia({ colorScheme: systemTheme })
+      await expectTheme(opposite, opposite)
+
+      await toggle.click()
+      await expectTheme(systemTheme, systemTheme)
+      await page.reload()
+      await expectTheme(systemTheme, systemTheme)
+    })
+  }
+}
+
+test("the home layers retain their row separators and the following section border", async ({ page }) => {
+  for (const locale of ["ja", "en"] as const) {
+    await page.goto(`${locale}/`)
+    const rows = page.locator(".layer-list > li")
+    await expect(rows).toHaveCount(4)
+    for (const width of [1440, 834, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const row of await rows.all()) {
+        await expect(row).toHaveCSS("border-top-width", "1px")
+        await expect(row).toHaveCSS("border-bottom-width", "0px")
+      }
+      await expect(page.locator(".layer-section + section")).toHaveCSS("border-top-width", "1px")
+    }
+  }
 })

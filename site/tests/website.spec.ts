@@ -100,8 +100,7 @@ test("established journey diagram is available in both themes with localized tex
   await expect(page.locator(".philosophy-journey .journey-steps")).toHaveCount(0)
   await expect(page.locator(".philosophy-diagram .diagram-light")).toBeVisible()
   expect(await page.locator(".philosophy-diagram .diagram-light").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
-  await page.getByRole("button", { name: "Theme: system" }).click()
-  await page.getByRole("button", { name: "Theme: light" }).click()
+  await page.getByRole("button", { name: "Dark mode", pressed: false }).click()
   const darkDiagram = page.locator(".philosophy-diagram .diagram-dark")
   await darkDiagram.scrollIntoViewIfNeeded()
   await expect(darkDiagram).toBeVisible()
@@ -140,8 +139,7 @@ test("Docs figures use the route language and selected theme in static HTML and 
   await expect(light).toHaveAttribute("alt", /48px-high container/)
   await expect(light).toBeVisible()
   expect(await light.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
-  await page.getByRole("button", { name: "Theme: system" }).click()
-  await page.getByRole("button", { name: "Theme: light" }).click()
+  await page.getByRole("button", { name: "Dark mode", pressed: false }).click()
   const dark = page.locator(".docs-diagram .diagram-dark").first()
   await dark.scrollIntoViewIfNeeded()
   await expect(dark).toBeVisible()
@@ -153,18 +151,21 @@ test("focused Docs and Journey diagrams scroll horizontally with arrow keys", as
   for (const locale of ["ja", "en"] as const) {
     for (const route of ["philosophy", "docs"] as const) {
       await page.goto(`${locale}/${route}/`)
-      if (route === "docs") await page.locator(".docs-diagram-library details summary").first().click()
+      const themeButton = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
+      // Open the disclosure once the interactive app has replaced the prerendered HTML.
+      await expect(themeButton).toHaveAttribute("aria-pressed", /^(true|false)$/)
+      if (route === "docs") {
+        const disclosure = page.locator(".docs-diagram-library details").first()
+        await disclosure.locator("summary").click()
+        await expect(disclosure).toHaveJSProperty("open", true)
+      }
       const viewport = route === "docs"
         ? page.locator(".docs-diagram-library .docs-diagram-viewport").first()
         : page.locator(".philosophy-diagram .diagram-viewport")
       for (const theme of ["light", "dark"] as const) {
-        const themeButton = page.locator('button[aria-label^="Theme:"], button[aria-label^="テーマ:"]')
-        for (let attempt = 0; attempt < 3 && !(await themeButton.getAttribute("aria-label"))?.endsWith(theme); attempt++) {
-          const previous = (await themeButton.getAttribute("aria-label"))!
-          await themeButton.click()
-          await expect(themeButton).not.toHaveAttribute("aria-label", previous)
-        }
-        await expect(themeButton).toHaveAttribute("aria-label", new RegExp(`: ${theme}$`))
+        const pressed = String(theme === "dark")
+        if (await themeButton.getAttribute("aria-pressed") !== pressed) await themeButton.click()
+        await expect(themeButton).toHaveAttribute("aria-pressed", pressed)
         // Lazy image and font loading can change scrollY independently of the arrow key.
         await page.evaluate(() => document.fonts.ready)
         await viewport.scrollIntoViewIfNeeded()

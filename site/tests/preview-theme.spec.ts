@@ -89,8 +89,8 @@ test("preview documents keep the Registry button typography and link-button colo
 for (const locale of ["en", "ja"] as const) {
   test(`the Sidebar docs show the nested business app in the selected theme with a working menu (${locale})`, async ({ page }) => {
     const text = locale === "en"
-      ? { mobile: "Examples of mobile business applications", app: "Examples of Business Applications", open: "Open an example of a business app", close: "Close the example of a business app", invoices: "Invoices", home: "Home", theme: "Theme" }
-      : { mobile: "モバイルの業務アプリケーションの例", app: "業務アプリケーションの例", open: "業務アプリの例を開く", close: "業務アプリの例を閉じる", invoices: "請求書", home: "ホーム", theme: "テーマ" }
+      ? { mobile: "Examples of mobile business applications", app: "Examples of Business Applications", open: "Open an example of a business app", close: "Close the example of a business app", invoices: "Invoices", home: "Home", theme: "Dark mode" }
+      : { mobile: "モバイルの業務アプリケーションの例", app: "業務アプリケーションの例", open: "業務アプリの例を開く", close: "業務アプリの例を閉じる", invoices: "請求書", home: "ホーム", theme: "ダークモード" }
     await page.goto(`${locale}/docs/components/sidebar/`)
     const preview = page.locator(".managed-preview")
     await expect(preview).toHaveAttribute("data-status", "ready")
@@ -111,11 +111,11 @@ for (const locale of ["en", "ja"] as const) {
     await page.mouse.wheel(0, 300)
     await expect.poll(() => mobile.locator("html").evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
 
-    // The site theme button cycles system (light in this browser), light and dark.
-    const themeButton = page.getByRole("button", { name: new RegExp(`^${text.theme}: `) })
+    // The button flips the displayed light mode to dark in one click.
+    const themeButton = page.getByRole("button", { name: text.theme, exact: true })
+    await expect(themeButton).toHaveAttribute("aria-pressed", "false")
     await themeButton.click()
-    await themeButton.click()
-    await expect(themeButton).toHaveAccessibleName(`${text.theme}: dark`)
+    await expect(themeButton).toHaveAttribute("aria-pressed", "true")
     await expect(frame.locator("html")).toHaveClass(/\bdark\b/)
     await expect(mobileFrame).toHaveAttribute("src", `/flow-design/preview-embed/?locale=${locale}&theme=dark&id=app&page=customers`)
     await expect(mobile.locator("html")).toHaveClass(/\bdark\b/)
@@ -163,5 +163,11 @@ for (const locale of ["en", "ja"] as const) {
     await expect(appFrame).toHaveCount(0)
     // The row label for the standalone link does not describe the in-place action.
     await expect(frame.getByText(locale === "en" ? "Open entire screen" : "画面全体で開く", { exact: true })).toHaveCount(0)
+
+    await themeButton.click()
+    await expect(themeButton).toHaveAttribute("aria-pressed", "false")
+    await expect(frame.locator("html")).not.toHaveClass(/\bdark\b/)
+    await expect(mobileFrame).toHaveAttribute("src", `/flow-design/preview-embed/?locale=${locale}&theme=light&id=app&page=customers`)
+    await expect(mobile.locator("html")).not.toHaveClass(/\bdark\b/)
   })
 }
