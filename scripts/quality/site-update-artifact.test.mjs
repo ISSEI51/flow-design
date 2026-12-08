@@ -23,3 +23,22 @@ test("latest catalog retains fixed v0.1.0 installation URLs and changelog", () =
   assert.throws(() => verify({ changelog: { ...changelog, releases: [] } }), /changelog/)
   assert.throws(() => verify({ manifest: { ...manifest, versions: { ...manifest.versions, "v0.2.0": {} } } }))
 })
+
+test("v0.1.1 latest catalog and changelog select the released archive", () => {
+  const next = { ...manifest, latest: "v0.1.1", versions: { ...manifest.versions,
+    "v0.1.1": { status: "released", release: { date: "2026-12-09" } } } }
+  const catalog = { ...fixedCatalog, version: "v0.1.1" }
+  const latest = { ...latestCatalog, version: "v0.1.1", items: [
+    { ...latestCatalog.items[0], install: { ...latestCatalog.items[0].install, version: "v0.1.1" } },
+    latestCatalog.items[1],
+  ] }
+  const history = { ...changelog, releases: [
+    { version: "v0.1.1", date: "2026-12-09" }, changelog.releases[0],
+  ] }
+  verify({ manifest: next, fixedCatalog: catalog, latestCatalog: latest, changelog: history })
+  assert.throws(() => verify({ manifest: next, fixedCatalog: catalog, latestCatalog: latest,
+    changelog: { ...history, releases: history.releases.slice(0, 1) } }), /changelog/)
+  assert.throws(() => verify({ manifest: next, fixedCatalog: catalog,
+    latestCatalog: { ...latest, items: [{ ...latest.items[0], install: {
+      ...latest.items[0].install, version: "v0.1.0" } }, latest.items[1]] }, changelog: history }), /install URLs/)
+})
