@@ -1,5 +1,6 @@
 import { base, pageUrl, type Locale } from "./content"
 import { DiagramFigures } from "./diagram-figure"
+import { scrollDiagramWithArrow } from "./diagram-keyboard"
 import foundationDiagrams from "../content/diagrams-foundation.json"
 
 // The public paths are symlinks to the established repository diagrams.
@@ -149,7 +150,7 @@ export function HomeContent({ locale }: { locale: Locale }) {
 export function PhilosophyContent({ locale }: { locale: Locale }) {
   const copy = words[locale]
   return <>
-    <section className="site-section philosophy-journey" aria-labelledby="philosophy-journey-title"><h2 id="philosophy-journey-title" aria-label={copy.journeyTitle}><JourneyHeading locale={locale}/></h2>{locale === "ja" && <ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol>}<figure className="philosophy-diagram"><div className="diagram-viewport" tabIndex={0} role="region" aria-label={copy.journeyDiagramLabel}><img className="diagram-light" src={journeyImage(locale, "light")} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/><img className="diagram-dark" src={journeyImage(locale, "dark")} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/></div><figcaption>{copy.journeyCaption}<span className="diagram-scroll-hint"> {copy.journeyScrollHint}</span></figcaption></figure></section>
+    <section className="site-section philosophy-journey" aria-labelledby="philosophy-journey-title"><h2 id="philosophy-journey-title" aria-label={copy.journeyTitle}><JourneyHeading locale={locale}/></h2>{locale === "ja" && <ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol>}<figure className="philosophy-diagram"><div className="diagram-viewport" tabIndex={0} role="region" aria-label={copy.journeyDiagramLabel} onKeyDown={scrollDiagramWithArrow}><img className="diagram-light" src={journeyImage(locale, "light")} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/><img className="diagram-dark" src={journeyImage(locale, "dark")} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/></div><figcaption>{copy.journeyCaption}<span className="diagram-scroll-hint"> {copy.journeyScrollHint}</span></figcaption></figure></section>
     {philosophySections(locale).map(({ id, title, items }) => <OrderedIdeas key={id} title={title} items={items} locale={locale} id={id}/>)}
     <p className="philosophy-source"><a className="text-link" href="https://github.com/ISSEI51/flow-design#8つの設計原則" target="_blank" rel="noreferrer">{copy.source}<span className="sr-only"> ({locale === "ja" ? "新しいタブ" : "new tab"})</span></a></p>
   </>

@@ -147,3 +147,73 @@ test("Docs figures use the route language and selected theme in static HTML and 
   await expect(dark).toBeVisible()
   await expect.poll(() => dark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
 })
+
+test("focused Docs and Journey diagrams scroll horizontally with arrow keys", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const locale of ["ja", "en"] as const) {
+    for (const route of ["philosophy", "docs"] as const) {
+      await page.goto(`${locale}/${route}/`)
+      if (route === "docs") await page.locator(".docs-diagram-library details summary").first().click()
+      const viewport = route === "docs"
+        ? page.locator(".docs-diagram-library .docs-diagram-viewport").first()
+        : page.locator(".philosophy-diagram .diagram-viewport")
+      for (const theme of ["light", "dark"] as const) {
+        const themeButton = page.locator('button[aria-label^="Theme:"], button[aria-label^="テーマ:"]')
+        for (let attempt = 0; attempt < 3 && !(await themeButton.getAttribute("aria-label"))?.endsWith(theme); attempt++) {
+          const previous = (await themeButton.getAttribute("aria-label"))!
+          await themeButton.click()
+          await expect(themeButton).not.toHaveAttribute("aria-label", previous)
+        }
+        await expect(themeButton).toHaveAttribute("aria-label", new RegExp(`: ${theme}$`))
+        await viewport.scrollIntoViewIfNeeded()
+        await viewport.focus()
+        await expect(viewport).toBeFocused()
+        const before = await viewport.evaluate((element) => {
+          element.scrollLeft = 0
+          return { width: element.scrollWidth - element.clientWidth, y: window.scrollY }
+        })
+        expect(before.width).toBeGreaterThan(0)
+        await page.keyboard.press("ArrowRight")
+        expect(await viewport.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
+        expect(await page.evaluate(() => window.scrollY)).toBe(before.y)
+        await page.keyboard.press("ArrowLeft")
+        expect(await viewport.evaluate((element) => element.scrollLeft)).toBe(0)
+        await expect(viewport).toBeFocused()
+      }
+    }
+  }
+})
+
+test("diagram arrows retain default behavior when scrolling is unavailable", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("en/philosophy/")
+  const viewport = page.locator(".philosophy-diagram .diagram-viewport")
+  await viewport.focus()
+  const results = await viewport.evaluate((element) => {
+    const dispatch = (target: Element, key: string, options = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options })
+      target.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    element.scrollLeft = 0
+    const leftEdge = dispatch(element, "ArrowLeft")
+    const modified = ["altKey", "ctrlKey", "metaKey", "shiftKey"].map((key) => dispatch(element, "ArrowRight", { [key]: true }))
+    const child = dispatch(element.querySelector("img")!, "ArrowRight")
+    const button = document.querySelector("button") as HTMLButtonElement
+    button.focus()
+    const unfocused = dispatch(element, "ArrowRight")
+    element.focus()
+    element.scrollLeft = element.scrollWidth
+    const rightEdge = dispatch(element, "ArrowRight")
+    return { leftEdge, modified, child, unfocused, rightEdge, atRightEdge: element.scrollLeft === element.scrollWidth - element.clientWidth }
+  })
+  expect(results).toEqual({ leftEdge: false, modified: [false, false, false, false], child: false, unfocused: false, rightEdge: false, atRightEdge: true })
+  await page.setViewportSize({ width: 1280, height: 844 })
+  const noOverflow = await viewport.evaluate((element) => {
+    const event = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })
+    element.dispatchEvent(event)
+    return { prevented: event.defaultPrevented, overflow: element.scrollWidth - element.clientWidth }
+  })
+  expect(noOverflow.overflow).toBeLessThanOrEqual(0)
+  expect(noOverflow.prevented).toBe(false)
+})
