@@ -81,3 +81,18 @@ test("English headings and layer links retain their text and destinations", asyn
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
 })
+
+test("English Philosophy hero fits narrow screens with a wide system font fallback", async ({ page }) => {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto("en/philosophy/")
+    await page.addStyleTag({ content: '.hero h1 { font-family: Verdana, "DejaVu Sans", sans-serif; }' })
+    const geometry = await page.locator(".hero h1").evaluate((heading) => ({
+      headingWidth: heading.clientWidth,
+      textWidth: heading.scrollWidth,
+      pageWidth: document.documentElement.scrollWidth,
+    }))
+    expect(geometry.textWidth, `${width}px heading overflow`).toBeLessThanOrEqual(geometry.headingWidth)
+    expect(geometry.pageWidth, `${width}px document overflow`).toBeLessThanOrEqual(width)
+  }
+})
