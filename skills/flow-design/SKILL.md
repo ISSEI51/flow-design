@@ -2,6 +2,9 @@
 name: flow-design
 description: Apply Flow Design to plan, build, or review a user interface, including component and pattern selection. Use for Japanese requests such as「Flow Designで画面を設計・実装・レビューして」and English requests such as “design, implement, or review this UI with Flow Design.” Also use when the user asks which Flow Design Registry item fits a task. Do not activate for unrelated backend work.
 license: MIT
+metadata:
+  version: "0.1.0"
+  registry-version: "0.1.0"
 ---
 
 # Flow Design
