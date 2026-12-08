@@ -635,7 +635,7 @@ function NotificationDefaults(props: ContentProps) {
   const guarded = useGuardedSave(props)
   const id = React.useId()
   const [announcement, setAnnouncement] = React.useState("")
-  const labelOf = (key: string) => `${notificationItemLabel(notificationTypes, notificationChannels, key)}${en ? " default" : "の標準"}`
+  const labelOf = (key: string) => `${notificationItemLabel(notificationTypes, notificationChannels, key, props.locale)}${en ? " default" : "の標準"}`
   const keys = React.useMemo(() => notificationTypes.flatMap((t) => notificationChannels.map((c) => notificationKey(t.id, c.id))), [notificationTypes, notificationChannels])
   const initial = React.useMemo(() => Object.fromEntries(keys.map((k) => [k, record.notificationDefaults.values[k] ?? null])), [keys, record])
   const versions = React.useMemo(() => Object.fromEntries(keys.map((k) => [k, record.notificationDefaults.versions[k] ?? 0])), [keys, record])
@@ -665,7 +665,8 @@ function NotificationDefaults(props: ContentProps) {
         <h4 id={`${id}-title`} className="text-ui font-medium">
           {en ? "Notification defaults" : "通知の受け取り方の標準"}
         </h4>
-        <p className="text-ui text-muted-foreground">{en ? "Used for notifications that members have not customized. Unset values follow the product defaults." : "メンバーが個人で変えていない通知に使います。組織が決めていない項目は、製品の標準に従います。"}</p>
+        {/* いつ使うか（メンバーが個人の設定で選んでいない場合）は、節の説明「組織の標準」で示す。ここでは、組織の標準と製品の標準の関係だけを示す */}
+        <p className="text-ui text-muted-foreground">{en ? "Items the organization has not set follow the product defaults." : "組織が決めていない項目は、製品の標準に従います。"}</p>
       </div>
       <p role="status" className="sr-only" data-testid="notification-defaults-live">
         {announcement}

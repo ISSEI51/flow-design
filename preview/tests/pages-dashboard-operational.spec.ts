@@ -81,10 +81,21 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     await expect(jobs.locator("data").nth(0)).toHaveAttribute("value", String(c.running))
     await expect(jobs.locator("data").nth(1)).toHaveAttribute("value", String(c.queued))
     await expect(jobs.locator("data").nth(2)).toHaveAttribute("value", String(c.needsReview))
-    // 目標、実際の進捗、業務時間の経過を、別の文で示す。比例の目安は、仮定であることを明記する
+    // 目標、実際の進捗、業務時間の経過を、別の文で示す。比例の目安は、経過に比例して処理した場合の仮定の値として、目標とは別の文で示す
     await expect(page.getByTestId("ops-processed").locator('[data-slot="metric-target"]')).toContainText("1 日の目標 12件")
     await expect(page.getByTestId("ops-business-hours")).toContainText("業務時間の経過")
-    await expect(page.getByTestId("ops-pace")).toContainText("仮定であり、目標ではありません")
+    await expect(page.getByTestId("ops-pace")).toHaveText(/^業務時間の経過に比例して処理した場合の目安：\d+件$/)
+    // 集計の時刻は、領域の説明で 1 回だけ示す（業務時間の経過と目安の文で繰り返さない）
+    await expect(page.getByTestId("ops-workload")).toContainText("11/25（今日）、10:00時点")
+    await expect(page.getByTestId("ops-business-hours")).not.toContainText("時点")
+    // 直近の日ごとの件数：何の件数かをグラフの名前で示し、系列は凡例で示す。説明は、集計の途中の日がある場合だけ
+    const daily = page.getByTestId("ops-daily")
+    await expect(daily.locator('[data-slot="daily-bars-title"]')).toHaveText("直近 7 日の申込の件数")
+    await expect(daily.locator('[data-slot="daily-bars-description"]')).toHaveText("今日は集計の途中です。")
+    await expect(daily).not.toContainText("日ごとに、受け付けた件数と処理した件数を示します")
+    // 模擬のデータであることは、ほかの Pages と同じく検証用の操作で示す。ヘッダーで見出しを言い換えない
+    await expect(page.getByTestId("operational-dashboard").locator('[data-slot="page-header-description"]')).toHaveCount(0)
+    await expect(page.getByTestId("reference-verify").locator("summary")).toContainText("模擬のデータ")
     // DOM の順：対応が必要な事項 → 今日の処理 → 処理を待っている申込 → 処理の状況
     const order = await page.locator('[data-testid="ops-issues"], [data-testid="ops-workload"], [data-testid="ops-queue"], [data-testid="ops-jobs"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))
     expect(order).toEqual(["ops-issues", "ops-workload", "ops-queue", "ops-jobs"])
@@ -573,6 +584,28 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
 })
 
 // 保存した画像は、目視で確かめる（preview/screenshots/。Git の管理外）
+// 英語の表示（サイトの Docs は ?locale=en で開く）。日本語と同じ判断の情報を、同じ条件で示す
+test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
+  test("shows the same workload facts without repeating the aggregation time; the estimate is separate from the target", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto(`/?locale=en${BASE}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("operational-dashboard")).toBeVisible()
+    await expect(page.getByTestId("ops-job-list")).toBeVisible()
+    await expect(page.getByTestId("ops-workload")).toContainText("11/25 (today), as of 10:00")
+    await expect(page.getByTestId("ops-processed")).toContainText("Applications processed today")
+    await expect(page.getByTestId("ops-processed").locator('[data-slot="metric-target"]')).toContainText("Daily target 12")
+    await expect(page.getByTestId("ops-business-hours")).not.toContainText("as of")
+    await expect(page.getByTestId("ops-pace")).toHaveText(/^Estimate if processing keeps pace with elapsed business hours: \d+$/)
+    const daily = page.getByTestId("ops-daily")
+    await expect(daily.locator('[data-slot="daily-bars-title"]')).toHaveText("Applications in the last 7 days")
+    await expect(daily.locator('[data-slot="daily-bars-description"]')).toHaveText("Today is still in progress.")
+    await expect(page.getByTestId("operational-dashboard").locator('[data-slot="page-header-description"]')).toHaveCount(0)
+    // 結果が不明の処理は、再実行の代わりに状態の確認を示す（英語でも維持）
+    await expect(page.getByTestId("ops-issue-list").locator("li").first()).toContainText("It is unknown whether the job finished. Check its status before trying again.")
+  })
+})
+
 test.describe("screenshots", { tag: "@webkit" }, () => {
   test("operational dashboard", async ({ page }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)

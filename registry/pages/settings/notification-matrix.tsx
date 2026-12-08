@@ -33,10 +33,13 @@ const shownStates = new Set<SettingSaveState["state"]>(["failed", "invalid", "fo
 
 export const notificationKey = (type: string, channel: string) => `${type}.${channel}`
 
-/** 項目の名前（「業務：メール」）。保存の結果の文に使う */
-export function notificationItemLabel(types: readonly NotificationTypeItem[], channels: readonly NotificationChannelItem[], key: string) {
+/** 名前と値を区切る記号（日本語は全角のコロン、英語は半角のコロンと空白） */
+const separatorOf = (locale: "ja" | "en") => (locale === "en" ? ": " : "：")
+
+/** 項目の名前（「業務：メール」「Business: Email」）。保存の結果の文に使う */
+export function notificationItemLabel(types: readonly NotificationTypeItem[], channels: readonly NotificationChannelItem[], key: string, locale: "ja" | "en" = "ja") {
   const [type, channel] = key.split(".")
-  return `${types.find((t) => t.id === type)?.label ?? type}：${channels.find((c) => c.id === channel)?.label ?? channel}`
+  return `${types.find((t) => t.id === type)?.label ?? type}${separatorOf(locale)}${channels.find((c) => c.id === channel)?.label ?? channel}`
 }
 
 export function NotificationMatrix({
@@ -111,7 +114,9 @@ export function NotificationMatrix({
               {type.description && <p className="text-caption text-muted-foreground [word-break:auto-phrase]">{type.description}</p>}
               {locks.map((c) => (
                 <p key={c.key} id={`${baseId}-${c.key}-lock`} className="text-caption text-muted-foreground [word-break:auto-phrase]" data-testid={`${testId}-lock-${c.key}`}>
-                  {c.channel.label}：{c.state.lockReason}
+                  {c.channel.label}
+                  {separatorOf(locale)}
+                  {c.state.lockReason}
                 </p>
               ))}
               {note && <div className="text-caption text-muted-foreground [word-break:auto-phrase]">{note}</div>}
@@ -120,7 +125,7 @@ export function NotificationMatrix({
               ))}
             </div>
             {cells.map(({ channel, key, state }) => {
-              const itemLabel = `${type.label}：${channel.label}`
+              const itemLabel = `${type.label}${separatorOf(locale)}${channel.label}`
               return (
                 <div key={channel.id} className="flex min-h-12 items-center justify-between gap-3 @xl/matrix:justify-center" data-setting-id={key}>
                   <span aria-hidden={readOnly ? undefined : "true"} className="text-ui text-muted-foreground @xl/matrix:hidden">
@@ -128,7 +133,10 @@ export function NotificationMatrix({
                   </span>
                   {readOnly ? (
                     <span className="text-ui" data-testid={`${testId}-value-${key}`} data-checked={state.checked || undefined}>
-                      <span className="sr-only">{itemLabel}：</span>
+                      <span className="sr-only">
+                        {itemLabel}
+                        {separatorOf(locale)}
+                      </span>
                       {valueText(state.checked)}
                     </span>
                   ) : (

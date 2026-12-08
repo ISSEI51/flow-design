@@ -119,6 +119,16 @@ test.describe("profile: explicit save of the name", { tag: "@webkit" }, () => {
 })
 
 test.describe("profile: instant save of the display preferences", { tag: "@webkit" }, () => {
+  test("descriptions only add what the label does not say; the save method and the scope are kept", async ({ page }) => {
+    await openProfile(page)
+    const display = page.locator("[data-setting-id=language]").locator("..")
+    await expect(page.getByTestId("settings-scope")).toHaveText("対象：佐藤 花子さん（個人の設定。あなたのアカウントだけに適用されます。すべての組織で共通です）")
+    await expect(page.getByText("変更はすぐに保存されます。")).toBeVisible()
+    // 表示言語はラベルで用途が分かる。一覧の表示の密度は、影響する一覧を示す
+    await expect(display).not.toContainText("画面の言葉に使います")
+    await expect(page.getByText("顧客やメンバーの一覧の行の高さです。")).toBeVisible()
+  })
+
   test("saves one item at a time; the result is announced and shown near the item", async ({ page }) => {
     await openProfile(page)
     await choose(page, "density", "コンパクト")

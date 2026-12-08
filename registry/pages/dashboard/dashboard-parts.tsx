@@ -267,13 +267,18 @@ function DashboardDailyBars({
   const fmt = (v: unknown) => (typeof v === "number" ? `${v.toLocaleString(locale === "en" ? "en-US" : "ja-JP")}${locale === "en" ? ` ${unit}` : unit}` : "—")
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
-      <p id={titleId} className="sr-only">
-        {title}
+      {/* グラフの名前を見える文で示す（系列の名前は凡例にあるが、何の件数かは名前だけが示す）。説明は、状態を示す場合だけ置く */}
+      <p className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span id={titleId} className="text-ui font-medium [word-break:auto-phrase]" data-slot="daily-bars-title">
+          {title}
+        </span>
+        {description && (
+          <span id={descId} className="text-caption text-muted-foreground [word-break:auto-phrase]" data-slot="daily-bars-description">
+            {description}
+          </span>
+        )}
       </p>
-      <p id={descId} className="text-caption text-muted-foreground [word-break:auto-phrase]">
-        {description}
-      </p>
-      <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto w-full" style={{ height }}>
+      <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={description ? descId : undefined} className="aspect-auto w-full" style={{ height }}>
         <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid {...chartStyles.grid} />
           <XAxis dataKey="label" {...chartStyles.axis} />

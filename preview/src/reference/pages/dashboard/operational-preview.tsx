@@ -620,7 +620,8 @@ export function OperationalScreen({ params, backend, router, scope, session, loc
   return (
     <OperationalDashboard
       locale={locale}
-      description={tr("模擬のデータです。申込の処理と、システムの処理の状況を確かめます。", "Demo data. Review applications and system jobs.")}
+      // 説明を置かない：模擬のデータであることは、ほかの Pages と同じく画面の下の「検証用の操作（模擬のデータ。製品の画面ではありません）」で示し、
+      // 画面の目的（申込とシステムの処理の状況）は、各領域の見出しで示す
       connection={{
         status: connectivity.status,
         checking: connectivity.checking,

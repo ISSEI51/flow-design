@@ -379,6 +379,8 @@ function OperationalDashboard({
 }: OperationalDashboardProps) {
   const en = locale === "en"
   const tr = (ja: string, english: string) => en ? english : ja
+  // 英語の名前の先頭（指標とグラフの名前）は大文字にする。labels.item は文の途中に入れるため小文字で受け取る
+  const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
   const labels = { ...defaultLabels, ...(en ? { issues: "Needs attention", workload: "Today's activity", queue: "Applications awaiting action", jobs: "System jobs", item: "application", systemNote: "System jobs such as imports and billing data generation. These are separate from application processing." } : {}), ...labelsProp }
   title ??= tr("業務の状況", "Operations")
   focusJobLabel ??= tr("指定された処理", "Selected job")
@@ -585,23 +587,25 @@ function OperationalDashboard({
               <div className="flex min-w-0 flex-col gap-10">
                 <MetricGroup minItemWidth="13rem">
                   <Metric
-                    label={en ? `${labels.item}s processed today` : `今日処理した${labels.item}`}
+                    label={en ? capitalized(`${labels.item}s processed today`) : `今日処理した${labels.item}`}
                     value={{ status: "ready", value: w.processed }}
                     format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }}
                     target={w.dailyTarget !== null ? <MetricTarget value={w.processed} target={w.dailyTarget} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} label={tr("1 日の目標", "Daily target")} className="max-w-72" /> : undefined}
                     note={w.dailyTarget === null ? tr("1 日の目標は設定されていません", "No daily target is set") : undefined}
                     data-testid="ops-processed"
                   />
-                  <Metric label={en ? `${labels.item}s awaiting action` : `処理を待っている${labels.item}`} value={{ status: "ready", value: w.pending }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} note={en ? `${w.inReview.toLocaleString("en-US")} under review` : `うち確認中 ${w.inReview.toLocaleString("ja-JP")}件`} data-testid="ops-pending" />
-                  <Metric label={en ? `${labels.item}s received today` : `今日受け付けた${labels.item}`} value={{ status: "ready", value: w.received }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} data-testid="ops-received" />
+                  <Metric label={en ? capitalized(`${labels.item}s awaiting action`) : `処理を待っている${labels.item}`} value={{ status: "ready", value: w.pending }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} note={en ? `${w.inReview.toLocaleString("en-US")} under review` : `うち確認中 ${w.inReview.toLocaleString("ja-JP")}件`} data-testid="ops-pending" />
+                  <Metric label={en ? capitalized(`${labels.item}s received today`) : `今日受け付けた${labels.item}`} value={{ status: "ready", value: w.received }} format={{ unit: en ? "" : "件", locale: en ? "en-US" : undefined }} data-testid="ops-received" />
                 </MetricGroup>
+                {/* 集計の時刻は、領域の説明（「11/25（今日）、10:00時点」）で 1 回だけ示す。
+                    目安は、業務時間の経過に比例して処理した場合の仮定の値として示し、目標（1 日の目標）とは別の文にする */}
                 <div className="flex min-w-0 flex-col gap-1 text-ui" data-testid="ops-business-hours">
                   <p>
-                    {en ? `Business hours${w.businessHours.label ? ` (${w.businessHours.label})` : ""} elapsed: ` : `業務時間${w.businessHours.label ? `（${w.businessHours.label}）` : ""}の経過：`}<span className="font-medium tabular-nums">{Math.round(w.businessHours.elapsed * 100)}%</span>{en ? ` (as of ${w.asOfLabel})` : `（${w.asOfLabel}時点）`}
+                    {en ? `Business hours${w.businessHours.label ? ` (${w.businessHours.label})` : ""} elapsed: ` : `業務時間${w.businessHours.label ? `（${w.businessHours.label}）` : ""}の経過：`}<span className="font-medium tabular-nums">{Math.round(w.businessHours.elapsed * 100)}%</span>
                   </p>
                   {w.dailyTarget !== null && w.dailyTarget > 0 && (
                     <p className="text-caption text-muted-foreground" data-testid="ops-pace">
-                      {en ? `Estimated pace as of ${w.asOfLabel}, assuming work progresses in proportion to elapsed business hours: ${Math.floor(w.dailyTarget * w.businessHours.elapsed).toLocaleString("en-US")} (an estimate, not a target)` : `業務時間の経過に比例して処理すると仮定した場合の、${w.asOfLabel}時点の目安：${Math.floor(w.dailyTarget * w.businessHours.elapsed).toLocaleString("ja-JP")}件（仮定であり、目標ではありません）`}
+                      {en ? `Estimate if processing keeps pace with elapsed business hours: ${Math.floor(w.dailyTarget * w.businessHours.elapsed).toLocaleString("en-US")}` : `業務時間の経過に比例して処理した場合の目安：${Math.floor(w.dailyTarget * w.businessHours.elapsed).toLocaleString("ja-JP")}件`}
                     </p>
                   )}
                 </div>
@@ -615,8 +619,9 @@ function OperationalDashboard({
                   </MetricGroup>
                 </div>
                 <DashboardDailyBars
-                  title={labels.daily ?? (en ? `${labels.item}s in the last ${w.days.length} days` : `直近 ${w.days.length} 日の${labels.item}の件数`)}
-                  description={en ? `Daily counts of received and processed applications.${w.days.some((d) => d.inProgress) ? " Today is still in progress." : ""}` : `日ごとに、受け付けた件数と処理した件数を示します。${w.days.some((d) => d.inProgress) ? "今日は集計の途中です。" : ""}`}
+                  title={labels.daily ?? (en ? capitalized(`${labels.item}s in the last ${w.days.length} days`) : `直近 ${w.days.length} 日の${labels.item}の件数`)}
+                  // 系列（受け付けた件数、処理した件数）は凡例で示す。説明は、集計の途中の日がある場合だけ示す
+                  description={w.days.some((d) => d.inProgress) ? tr("今日は集計の途中です。", "Today is still in progress.") : ""}
                   days={w.days}
                   series={[
                     { key: "processed", label: tr("処理した件数", "Processed") },
