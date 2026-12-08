@@ -12,11 +12,11 @@
       "body": "理解、判断、行動が自然につながるデザインシステム。",
       "links": [
         {
-          "label": "Get Started",
-          "target": "docs"
+          "label": "思想を読む",
+          "target": "philosophy"
         },
         {
-          "label": "Galleryを見る",
+          "label": "Gallery を見る",
           "target": "gallery"
         }
       ]
@@ -29,8 +29,8 @@
       "body": "A design system for clear understanding, confident decisions, and natural action.",
       "links": [
         {
-          "label": "Get Started",
-          "target": "docs"
+          "label": "Read the philosophy",
+          "target": "philosophy"
         },
         {
           "label": "Explore the gallery",
