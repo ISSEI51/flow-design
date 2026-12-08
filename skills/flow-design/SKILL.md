@@ -35,6 +35,10 @@ The five local references contain task-specific guidance. Open the relevant file
 
 For an ordinary Button decision, read **Registry** and the Button specification if it is locally available. Do not read Pages just because Button appears on a page. Read a Page specification when the task concerns a complete business screen or its integration.
 
+## Select implementation assets before coding
+
+For a new screen or substantial workflow change, inspect the host's components and `components.json`, then read [Registry](references/registry.md) and query the [fixed catalog](https://issei51.github.io/flow-design/r/v0.1.0/catalog.json) before writing UI. Consider a Page first, then Patterns and Components. A Page can guide the composition while a smaller published item supplies the implementation. Reuse an existing suitable asset. If the host is compatible and no suitable asset is installed, plan the smallest fitting Registry addition, check its diff, and use the actual installed component or pattern in the screen. Confirm the consuming import and rendered behavior. If no item fits or a required install is blocked, name the candidate and reason before taking a permitted fallback. Reading a Page specification alone does not establish that the Registry was used.
+
 ## Minimum guidance when the source repository is absent
 
 Flow Design has four layers: Foundation tokens, Components, Patterns, and reference Pages. Choose the smallest layer that satisfies the goal. A Button runs an action; use a link for navigation. Choose its `default` variant for the main action in a group, `secondary` for a usual supporting action, `outline` when a visible boundary matters, `ghost` for quiet repeated actions, `link` in text, and `destructive` for a dangerous action. Label an action by its result. For a form or workflow, account for loading, empty, error, confirmation, and permission states as applicable. Reference Pages demonstrate composition; they do not provide a product's backend, authentication, router, or business rules.
