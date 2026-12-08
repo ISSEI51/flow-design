@@ -149,7 +149,12 @@ export function AppSidebar({
   const link = (item: { id: string }) => <a href={hrefFor(item.id)} onClick={go(item.id)} />
 
   return (
-    <Sidebar collapsible="icon" className={className}>
+    <Sidebar
+      collapsible="icon" className={className}
+      mobileTitle={locale === "en" ? "Menu" : undefined}
+      mobileDescription={locale === "en" ? "Navigate to key features" : undefined}
+      mobileCloseLabel={locale === "en" ? "Close menu" : undefined}
+    >
       <SidebarHeader>
         <a
           href={hrefFor("home")}

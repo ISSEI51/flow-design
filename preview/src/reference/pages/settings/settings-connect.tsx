@@ -274,7 +274,12 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
   const workspaceName = session.memberships.find((m) => m.workspaceId === scope.workspaceId)?.workspaceName ?? ""
   const memberships = session.memberships.filter((m) => m.status === "active")
   return (
-    <Sidebar collapsible="offcanvas">
+    <Sidebar
+      collapsible="offcanvas"
+      mobileTitle={en ? "Menu" : undefined}
+      mobileDescription={en ? "Navigate to key features" : undefined}
+      mobileCloseLabel={en ? "Close menu" : undefined}
+    >
       <SidebarHeader>
         <span className="flex min-h-11 items-center px-2 text-ui font-semibold">Reference Application</span>
       </SidebarHeader>
