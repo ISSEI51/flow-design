@@ -383,12 +383,17 @@ test("Gallery full screen shows Desktop at 100% on a 1440 px window and returns 
   await expect(page).toHaveURL(/fullscreen=1/)
   const exit = page.getByRole("button", { name: "Exit" })
   await expect(exit).toBeFocused()
-  const box = await stageGeometry(page)
-  expect(box.frameWidth).toBe(1440)
-  expect(box.stageScrollX).toBe(0)
-  expect(box.stageHeight).toBeGreaterThan(700)
-  const viewport = await frameViewport(page)
-  expect(viewport).toEqual({ width: 1440, height: Math.floor(box.frameHeight) })
+  // ResizeObserver updates the frame after full screen changes the stage and its status row.
+  await expect.poll(async () => {
+    const [box, viewport] = await Promise.all([stageGeometry(page), frameViewport(page)])
+    return {
+      frameWidth: box.frameWidth,
+      viewportWidth: viewport.width,
+      viewportHeightDifference: viewport.height - Math.floor(box.frameHeight),
+      fillsStageHeight: box.stageHeight > 700 && Math.abs(box.frameHeight - box.stageHeight) <= 1,
+      stageScrollX: box.stageScrollX,
+    }
+  }).toEqual({ frameWidth: 1440, viewportWidth: 1440, viewportHeightDifference: 0, fillsStageHeight: true, stageScrollX: 0 })
   await page.keyboard.press("Escape")
   await expect(page.locator(".gallery-fullscreen")).toHaveCount(0)
   await expect(page).not.toHaveURL(/fullscreen=1/)
