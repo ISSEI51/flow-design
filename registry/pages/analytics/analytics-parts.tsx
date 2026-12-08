@@ -38,6 +38,7 @@ import {
   instantText,
   niceTicks,
   rangeText,
+  shownFreshness,
   type AnalysisController,
   type AnalyticsFilterField,
   type AnalyticsFilterValues,
@@ -81,7 +82,9 @@ function ValueText({ value, format, missingLabel = "データなし" }: { value:
 
 /**
  * 集計の条件と時点。Page Header の説明に置く。期間は実際に集計した期間、時刻は集計済みの時刻。
- * 期間をほかの場所で示す画面（Comparison Report）は、showRange を false にする（同じ情報を繰り返さない）
+ * 期間をほかの場所で示す画面（Comparison Report）は、showRange を false にする（同じ情報を繰り返さない）。
+ * 絞り込みは、制限がある場合だけ示す（条件の操作に「すべて」と見えているため、「絞り込みなし」と重ねない）。
+ * 時刻は、期間が集計の時刻の日付まで続く場合だけ示す（shownFreshness）
  */
 function AppliedConditionsText<F extends AnalyticsFilterValues>({
   applied,
@@ -93,11 +96,14 @@ function AppliedConditionsText<F extends AnalyticsFilterValues>({
   ...props
 }: React.ComponentProps<"p"> & { applied: AppliedConditions<F> | undefined; fields: readonly AnalyticsFilterField[]; freshness: Freshness | null; showRange?: boolean; locale?: "ja" | "en" }) {
   if (!applied?.range) return null
+  const filters = filterText(applied.filters, fields, locale)
+  const time = shownFreshness(applied.range, freshness)
+  if (!showRange && !filters && !time) return null
   return (
     <p className={cn("flex flex-wrap gap-x-4 gap-y-1 text-ui text-muted-foreground", className)} {...props}>
       {showRange && <span className="tabular-nums">{locale === "en" ? "Period: " : "期間："}{rangeText(applied.range, locale)}</span>}
-      <span>{filterText(applied.filters, fields, locale) ?? (locale === "en" ? "No filters" : "絞り込みなし")}</span>
-      {freshness && <span className="tabular-nums">{locale === "en" ? `Data as of ${instantText(freshness.asOf, freshness.timeZone, locale)}` : `${instantText(freshness.asOf, freshness.timeZone)} 時点の集計`}</span>}
+      {filters && <span>{filters}</span>}
+      {time && <span className="tabular-nums">{locale === "en" ? `Data as of ${instantText(time.asOf, time.timeZone, locale)}` : `${instantText(time.asOf, time.timeZone)} 時点の集計`}</span>}
     </p>
   )
 }

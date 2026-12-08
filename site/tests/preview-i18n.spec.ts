@@ -94,6 +94,12 @@ test("English Pattern previews explain required setup and blocked push delivery"
   await expect(browserPermission).toContainText("This browser blocks notifications.")
   await expect(browserPermission).toContainText("Your preferences below are saved separately.")
   await expect(browserPermission).toContainText("Push notifications are still enabled for")
+  await expect(settings.getByRole("switch", { name: "Assignment: In app", exact: true })).toHaveCount(1)
+  const channelSwitches = settings.locator('[data-testid^="ntf-switch-"]')
+  await expect(channelSwitches).toHaveCount(18)
+  for (const channelSwitch of await channelSwitches.all()) {
+    await expect(channelSwitch).toHaveAccessibleName(/^[^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+: [^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+$/u)
+  }
   const quiet = settings.getByTestId("ntf-quiet")
   await expect(settings.getByTestId("ntf-quiet-summary")).toHaveText("Quiet hours do not apply to security or urgent notifications.")
   await quiet.click()

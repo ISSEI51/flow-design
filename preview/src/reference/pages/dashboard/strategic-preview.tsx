@@ -490,7 +490,15 @@ function StrategicContent({
         points: t.points,
         currentLabel: en ? "Current period" : "今回の期間",
         baselineLabel: t.cmp.status === "ready" ? en ? `${englishBaselineShort[t.cmp.mode]} (${describeRange(t.cmp.range, "en-US")})` : `${baselineShort[t.cmp.mode]}（${describeRange(t.cmp.range)}）` : null,
-        description: en ? `Values by ${t.granularity} for ${describeRange(ready?.range ?? { from: pctx.today, to: pctx.today }, "en-US")}.` : `${describeRange(ready?.range ?? { from: pctx.today, to: pctx.today })}の${t.granularity === "day" ? "日" : t.granularity === "week" ? "週" : t.granularity === "month" ? "月" : t.granularity === "quarter" ? "四半期" : "年"}ごとの値。${metricCatalog[t.metric].kind === "point" ? "各区間の最終日の値。" : ""}${t.points.some((p) => p.inProgress) ? "今日を含む区間は集計の途中（点線）。" : ""}${t.cmp.status === "ready" ? "比較の期間は、同じ順番の区間の値（灰色の破線）。" : ""}`,
+        // 集計の途中の区間と比較の系列は、凡例（線の種類と名前）と数値の表の「状態」の列で示すため、説明で繰り返さない。
+        // 時点の指標を 1 日より長い区間で示す場合だけ、値が区間の最終日の値であることを示す（日別では自明。日英で同じ条件）
+        description: (() => {
+          const range = describeRange(ready?.range ?? { from: pctx.today, to: pctx.today }, en ? "en-US" : undefined)
+          const lastDay = metricCatalog[t.metric].kind === "point" && t.granularity !== "day"
+          return en
+            ? `Values by ${t.granularity} for ${range}.${lastDay ? " Each value is from the last day of its interval." : ""}`
+            : `${range}の${t.granularity === "day" ? "日" : t.granularity === "week" ? "週" : t.granularity === "month" ? "月" : t.granularity === "quarter" ? "四半期" : "年"}ごとの値。${lastDay ? "各区間の最終日の値。" : ""}`
+        })(),
       }
     : undefined
 
@@ -559,24 +567,22 @@ function StrategicContent({
   // 移動先には、表示している結果の条件を渡す（再取得の間に、要求中の条件と混ぜない）
   const shownComparison: ComparisonMode = o ? (o.cmp.status === "ready" ? o.cmp.mode : "none") : a.query.comparison
   const shownMetric: MetricId = t?.metric ?? metric
+  // 次の操作は、リンクの名前で行き先が分かるため、行き先を言い換える説明を添えない
   const actions: DashboardAction[] = metaForLinks?.range
     ? [
         {
           id: "analysis",
           label: en ? "Analyze with these filters" : "同じ条件で分析する",
-          description: en ? "Review metric trends and breakdowns in Analytics." : "指標の推移と内訳を、分析の画面で詳しく確かめます。",
           link: linkTo(destination("analytics.overview", { from: metaForLinks.range.from, to: metaForLinks.range.to, comparison: shownComparison, ...filterParams(metaForLinks.filters), metric: shownMetric })),
         },
         {
           id: "comparison",
           label: en ? "Compare periods" : "期間を比べる",
-          description: en ? "Compare metrics for two periods in a table." : "2 つの期間の指標を、表で比べます。",
           link: linkTo(destination("analytics.comparison", { from: metaForLinks.range.from, to: metaForLinks.range.to, comparison: shownComparison === "none" ? "previous-period" : shownComparison, ...filterParams(metaForLinks.filters), metric: shownMetric })),
         },
         {
           id: "customers",
           label: en ? "View active customers" : "契約中の顧客の一覧",
-          description: en ? "Open the list of customers with active contracts." : "契約中の顧客の一覧を開きます。",
           link: linkTo(destination("data.list", { standing: ["active"], ...(metaForLinks.filters.regions.length ? { regions: metaForLinks.filters.regions } : {}), ...(metaForLinks.filters.plans.length ? { plans: metaForLinks.filters.plans } : {}) })),
         },
       ]
@@ -610,7 +616,8 @@ function StrategicContent({
     <div ref={root} className="min-w-0">
       <StrategicDashboard
         locale={locale}
-        description={en ? "Demo data. Amounts exclude tax." : "模擬のデータです。金額は税抜き。"}
+        // 模擬のデータであることは、ほかの Pages と同じく、画面の下の「検証用の操作（模擬のデータ。製品の画面ではありません）」で示す
+        description={en ? "Amounts exclude tax." : "金額は税抜き。"}
         asOfLabel={o ? en ? `Data as of ${dateTime(o.meta.asOf, tz, locale)}` : `${dateTime(o.meta.asOf, tz)} 時点の集計` : null}
         conditions={{
           period: a.query.period,

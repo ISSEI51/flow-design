@@ -60,8 +60,8 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
   test("shows the key metrics, the actual period and the time of aggregation from the same data", async ({ page }) => {
     await open(page)
     await expect(page.getByRole("heading", { level: 1, name: "解約の分析" })).toBeVisible()
-    await expect(page.getByTestId("overview-applied")).toContainText("期間：2026/07/01〜2026/09/30")
-    await expect(page.getByTestId("overview-applied")).toContainText("2026/11/25 10:00 時点の集計")
+    // 実際に集計した期間を示す。絞り込みがない場合と、集計の時刻より前に終わった期間の時刻は示さない
+    await expect(page.getByTestId("overview-applied")).toHaveText("期間：2026/07/01〜2026/09/30")
     const v = await values(page, ["customer-churn-rate", "churned-customers", "churned-mrr", "mrr"])
     await expect(metricValue(page, "churned-customers")).toContainText(formatMetricValue(v["churned-customers"], { unit: "社" })!.text)
     await expect(metricValue(page, "customer-churn-rate")).toContainText(formatMetricValue(v["customer-churn-rate"], { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 })!.text)
@@ -96,6 +96,16 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await page.getByRole("option", { name: "先月", exact: true }).click()
     await expect(page).toHaveURL(/period=last-month/)
     await expect(page.getByTestId("overview-applied")).toContainText("期間：2026/10/01〜2026/10/31")
+    // 今日を含む期間は、値が集計の途中のため、集計の時刻を示す（組織のタイムゾーンで示す）
+    await page.locator("[data-slot=analysis-period-select]").click()
+    await page.getByRole("option", { name: "今月", exact: true }).click()
+    await expect(page).toHaveURL(/period=this-month/)
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("overview-applied")).toContainText("2026/11/25 10:00 時点の集計")
+    await page.locator("[data-slot=analysis-period-select]").click()
+    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await expect(page).toHaveURL(/period=last-month/)
+    await expect(page.getByTestId("overview-applied")).not.toContainText("時点の集計")
     // 再読み込みで同じ条件を復元する
     await page.reload()
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")

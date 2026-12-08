@@ -200,6 +200,8 @@ function Sidebar({
   className,
   children,
   mobileTitle = "メニュー",
+  mobileDescription = "主要な機能へ移動する",
+  mobileCloseLabel = `${mobileTitle}を閉じる`,
   ...props
 }: React.ComponentProps<"div"> & {
   side?: "left" | "right"
@@ -209,6 +211,10 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none"
   /** モバイルで Sheet として開いたときの名前（支援技術に伝える） */
   mobileTitle?: string
+  /** モバイルの Sheet で支援技術に伝える説明 */
+  mobileDescription?: string
+  /** モバイルの Sheet を閉じるボタンの名前 */
+  mobileCloseLabel?: string
 }) {
   const { isMobile, state, openMobile, setOpenMobile, sidebarId } = useSidebar()
 
@@ -236,7 +242,7 @@ function Sidebar({
           data-mobile="true"
           data-sidebar-id={sidebarId}
           id={sidebarId}
-          closeLabel={`${mobileTitle}を閉じる`}
+          closeLabel={mobileCloseLabel}
           {...(props as Omit<React.ComponentProps<typeof SheetContent>, "side" | "size">)}
           className={cn(
             "bg-sidebar p-0 text-sidebar-foreground",
@@ -248,7 +254,7 @@ function Sidebar({
         >
           <SheetHeader className="sr-only">
             <SheetTitle>{mobileTitle}</SheetTitle>
-            <SheetDescription>主要な機能へ移動する</SheetDescription>
+            <SheetDescription>{mobileDescription}</SheetDescription>
           </SheetHeader>
           <div
             className={cn(

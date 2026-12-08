@@ -1,0 +1,24 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "badge",
+  "type": "registry:ui",
+  "title": "Badge",
+  "description": "Flow Design Badge component for React.",
+  "dependencies": [
+    "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
+    "class-variance-authority@0.7.1"
+  ],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/support-lib-utils.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/components/ui/badge.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/components/ui/badge.tsx",
+      "content": "\"use client\"\n\nimport { mergeProps } from \"@base-ui/react/merge-props\"\nimport { useRender } from \"@base-ui/react/use-render\"\nimport { cva, type VariantProps } from \"class-variance-authority\"\n\nimport { cn } from \"../../lib/utils\"\n\n// Flow Design Badge\n// shadcn/ui（Base UI 版）の Badge と同じ API（render、variant）。\n// 境界線タイプを標準にし、背景は透明。文字と境界線に、意味に対応する色を使う。\n// 定義は docs/web/components/badge.md を参照。\n\nconst badgeVariants = cva(\n  [\n    \"inline-flex min-h-6 w-fit max-w-full shrink-0 items-center justify-center gap-1 rounded-full border border-current bg-transparent px-2 py-0.5\",\n    \"text-center text-caption font-medium [word-break:auto-phrase]\",\n    \"[&>svg]:pointer-events-none [&>svg]:size-4 [&>svg]:shrink-0\",\n  ],\n  {\n    variants: {\n      variant: {\n        neutral: \"text-muted-foreground\",\n        success: \"text-success\",\n        warning: \"text-warning\",\n        destructive: \"text-destructive\",\n        info: \"text-info\",\n        // shadcn/ui との互換のための名前。いずれも neutral と同じ見た目になる。\n        default: \"text-muted-foreground\",\n        secondary: \"text-muted-foreground\",\n        outline: \"text-muted-foreground\",\n      },\n    },\n    defaultVariants: { variant: \"neutral\" },\n  }\n)\n\nfunction Badge({\n  className,\n  variant = \"neutral\",\n  render,\n  ...props\n}: useRender.ComponentProps<\"span\"> & VariantProps<typeof badgeVariants>) {\n  return useRender({\n    defaultTagName: \"span\",\n    props: mergeProps<\"span\">({ className: cn(badgeVariants({ variant }), className) }, props),\n    render,\n    state: { slot: \"badge\", variant },\n  })\n}\n\nexport { Badge, badgeVariants }\n"
+    }
+  ]
+}

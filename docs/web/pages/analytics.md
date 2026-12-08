@@ -41,7 +41,7 @@ Page は、hook の結果を props で受け取る。`analysis`（`useAnalysisQu
 | --- | --- |
 | `AnalyticsConditions` | ページ全体の条件：期間（`AnalysisPeriodFilter`）、比較（`ComparisonSelect`）、よく使う絞り込み（Popover）、その他の条件（Popover と解除できる Chip）、条件を外した知らせ（`notice`。`role="status"`） |
 | `FilterPopover` | 絞り込みの Popover。開くたびに適用中の条件から始め、「適用する」でまとめて反映する（`useFilterDraft`）。選べない項目は、フォーカスできる無効のボタンと理由（`aria-describedby`） |
-| `AppliedConditionsText` | 実際に集計した期間、条件、集計済みの時刻（期間を別に示す画面は `showRange={false}`） |
+| `AppliedConditionsText` | 実際に集計した期間、条件、集計済みの時刻（期間を別に示す画面は `showRange={false}`）。絞り込みは制限がある場合だけ示し、「絞り込みなし」と書かない（条件の操作に「すべて」と見えている）。集計済みの時刻は `shownFreshness` で、表示中の結果の期間が集計の時刻の日付（組織のタイムゾーン）まで続く場合だけ示す。再取得の間や失敗で前の結果を示す表示（`staleLabel`）は変えない |
 | `TrendChart` | 推移の折れ線（現在、集計の途中の区間、期間の一部だけを含む区間、比較期間、目標を、線の種類、点、凡例、ラベルで区別）と、同じ値の表（比べられない区間の理由、区間ごとの明細へのリンク）。縦軸は、率と件数は 0 から、時点の値（`zeroBased={false}`）は値の範囲。目盛りは切りのよい値で、文字の幅に合わせて軸の幅を決める |
 | `BreakdownBars` | 内訳の横棒。すべての行の棒の全長をそろえる（明細へのリンクは棒の下）。行の選択（Cross-filtering。`aria-pressed`、補足は `aria-describedby`）と、明細へのリンク（Drill-down）を別の要素にする |
 | `DetailTable` | 明細の表。Registry の Data Table（`DataTable`、`DataTableColumnHeader`、`DataTableRowTrigger`、`DataTablePagination`）を、並べ替えとページ送りを製品が行う方式（manual）で使う |

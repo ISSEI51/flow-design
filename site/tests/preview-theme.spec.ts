@@ -124,9 +124,15 @@ for (const locale of ["en", "ja"] as const) {
     // Below 768px the menu button opens the Sidebar as a Sheet, and choosing a page closes it.
     const trigger = mobile.locator('[data-slot="sidebar-trigger"]')
     await reveal(mobileFrame)
+    const menu = locale === "en" ? "Menu" : "メニュー"
+    await expect(trigger).toHaveAccessibleName(menu)
+    await expect(mobile.getByRole("navigation", { name: locale === "en" ? "Breadcrumb" : "パンくずリスト" })).toHaveCount(1)
     await trigger.click()
     const sheet = mobile.getByRole("dialog")
     await expect(sheet).toBeVisible()
+    await expect(sheet).toHaveAccessibleName(menu)
+    await expect(sheet).toHaveAccessibleDescription(locale === "en" ? "Navigate to key features" : "主要な機能へ移動する")
+    await expect(sheet.getByRole("button", { name: locale === "en" ? "Close menu" : "メニューを閉じる" })).toBeVisible()
     await expect.poll(() => colors(sheet)).toEqual({ background: "rgb(39, 39, 39)", color: "rgb(245, 245, 245)" })
     // A pointer click without force: Playwright checks that the link itself receives the click at its on-screen point.
     await sheet.locator('a[href="#/app?page=invoices"]').click()

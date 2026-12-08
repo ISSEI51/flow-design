@@ -247,6 +247,7 @@ function CreateForm(props: CreateFormProps) {
   const notices = (
     <>
       <SaveBlockerNotice
+        locale={locale}
         id={noticeId}
         blockers={form.blockers}
         reason={unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}

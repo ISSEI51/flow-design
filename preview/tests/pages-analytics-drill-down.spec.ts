@@ -38,7 +38,8 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await expect(conditions).toContainText("絞り込み（契約期間：1年契約）")
     await expect(conditions).toContainText("選んだ区分：プラン スタンダード")
     await expect(conditions).toContainText("1 行は 1 つの顧客")
-    await expect(conditions).toContainText("2026/11/25 10:00 時点の集計")
+    // 集計の時刻より前に終わった期間（7〜9 月）の明細には、集計の時刻を示さない
+    await expect(conditions).not.toContainText("時点の集計")
     const v = await page.evaluate(() =>
       window.__fdReference!.api.analytics.values({ userId: "usr_sato", workspaceId: "ws_hq" }, { metrics: ["churned-customers"], range: { from: "2026-07-01", to: "2026-09-30" }, filters: { regions: [], plans: ["standard"], terms: ["annual"], ownerIds: [] } })
     )

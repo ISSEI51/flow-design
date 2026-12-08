@@ -17,7 +17,7 @@ import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle }
 import { PageLayout } from "@/patterns/page-layout"
 
 import { DetailTable, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { dateText, filterText, fmt, instantText, rangeText, regionError, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type DetailColumn, type Freshness, type LinkProps, type RegionState } from "./analytics-format"
+import { dateText, filterText, fmt, instantText, rangeText, regionError, shownFreshness, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type DetailColumn, type Freshness, type LinkProps, type RegionState } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Drill-down Detail（指標の明細）
 // 分析で選んだ指標、期間、条件、区分の明細を確かめ、業務の画面（顧客の詳細と編集）へ進む。定義は docs/web/pages/drill-down-detail.md。
@@ -116,6 +116,8 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   const openRow = open.key ? (rows.find((r) => rowKey(r) === open.key) ?? null) : null
   const neighbors = getRecordNeighbors({ ids: rows.map(rowKey), activeId: open.key, offset: (data?.pageIndex ?? 0) * (data?.size ?? page.size), total: data?.total ?? null })
   const filters = filterText(conditions.filters, filterFields, locale)
+  // 集計の時刻は、期間が集計の時刻の日付まで続く場合だけ示す
+  const time = shownFreshness(conditions.range, freshness)
   const member = conditions.member ? `${conditions.member.dimensionLabel} ${conditions.member.labels.join(en ? ", " : "、")}` : null
 
 
@@ -176,12 +178,12 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
               <span className="flex flex-wrap gap-x-4 gap-y-1">
                 <span className="tabular-nums">{en ? "Period: " : "期間："}{rangeText(conditions.range, locale)}</span>
                 {/* 分析の画面の絞り込みと、内訳で選んだ区分を分けて示す */}
-                {(filters || !member) && <span>{filters ? en ? `Filters (${filters})` : `絞り込み（${filters}）` : en ? "No filters" : "絞り込みなし"}</span>}
+                {filters && <span>{en ? `Filters (${filters})` : `絞り込み（${filters}）`}</span>}
                 {member && <span className="font-medium text-foreground">{en ? "Selected segment: " : "選んだ区分："}{member}</span>}
               </span>
               <span className="flex flex-wrap gap-x-4 gap-y-1 text-caption">
                 <span>{en ? `Each row represents one ${metric.detailUnit}` : `1 行は 1 つの${metric.detailUnit}`}</span>
-                {freshness && <span className="tabular-nums">{en ? `Data as of ${instantText(freshness.asOf, freshness.timeZone, locale)}` : `${instantText(freshness.asOf, freshness.timeZone)} 時点の集計`}</span>}
+                {time && <span className="tabular-nums">{en ? `Data as of ${instantText(time.asOf, time.timeZone, locale)}` : `${instantText(time.asOf, time.timeZone)} 時点の集計`}</span>}
               </span>
             </PageHeaderDescription>
           </PageHeaderContent>
@@ -288,17 +290,21 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
   )
 }
 
-/** 明細の件数と、指標の母集団の違い */
+/**
+ * 明細の件数と、指標の母集団の違い。
+ * 期間の合計の指標では、明細が期間に該当するものであることを、ヘッダーの期間と「1 行は 1 つの…」で示すため、繰り返さない。
+ * 率（分子にあたるもの）と時点（期間の最終日に該当するもの）は、明細の範囲が期間と異なるため示す。
+ */
 function Population<R>({ metric, data, range, locale = "ja" }: { metric: AnalyticsMetricSpec; data: DrillDownResult<R>; range: { from: string; to: string }; locale?: "ja" | "en" }) {
   const en = locale === "en"
   const value = fmt(data.value, metric.format)
   const explanation =
-    en ? metric.kind === "ratio" ? `${metric.label} is ${value}${metric.baseLabel ? ` (base: ${metric.baseLabel} ${fmt(data.base, metric.baseFormat ?? {})})` : ""}. Details represent the ${metric.detailUnit}s in the numerator.` : metric.kind === "point" ? `${metric.label} is ${value} on the final day of the period (${dateText(range.to, locale)}). Details represent matching ${metric.detailUnit}s on that day.` : `${metric.label} is ${value}. Details represent ${metric.detailUnit}s in the period.` :
+    en ? metric.kind === "ratio" ? `${metric.label} is ${value}${metric.baseLabel ? ` (base: ${metric.baseLabel} ${fmt(data.base, metric.baseFormat ?? {})})` : ""}. Details represent the ${metric.detailUnit}s in the numerator.` : metric.kind === "point" ? `${metric.label} is ${value} on the final day of the period (${dateText(range.to, locale)}). Details represent matching ${metric.detailUnit}s on that day.` : `${metric.label}: ${value}.` :
     metric.kind === "ratio"
       ? `${metric.label}は ${value}${metric.baseLabel ? `（分母：${metric.baseLabel} ${fmt(data.base, metric.baseFormat ?? {})}）` : ""}。明細は、率の分子にあたる${metric.detailUnit}です。`
       : metric.kind === "point"
         ? `${metric.label}は、期間の最終日（${dateText(range.to)}）の値 ${value}です。明細は、その日に該当する${metric.detailUnit}です。`
-        : `${metric.label}は ${value}です。明細は、期間に該当する${metric.detailUnit}です。`
+        : `${metric.label}は ${value}です。`
   return (
     <div className="flex flex-col gap-1" data-testid="drill-population">
       <p className="text-body">

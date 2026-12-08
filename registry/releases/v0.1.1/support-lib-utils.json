@@ -1,0 +1,24 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-lib-utils",
+  "type": "registry:lib",
+  "title": "support-lib-utils",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [
+    "clsx@2.1.1",
+    "tailwind-merge@3.7.1"
+  ],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/support-lib-tailwind-merge.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/lib/utils.ts",
+      "type": "registry:file",
+      "target": "src/flow-design/lib/utils.ts",
+      "content": "import { clsx, type ClassValue } from \"clsx\"\nimport { extendTailwindMerge } from \"tailwind-merge\"\n\nimport { withFlowDesign } from \"./tailwind-merge\"\n\n// shadcn/ui の cn() と同じ役割。Flow Design のクラス名を登録した tailwind-merge を使う。\n// 既存の lib/utils.ts がある製品は、このファイルで置き換えず、\n// その tailwind-merge に withFlowDesign を追加する（docs/web/tokens.md の「cn() の設定」）。\nconst twMerge = extendTailwindMerge(withFlowDesign)\n\nexport function cn(...inputs: ClassValue[]) {\n  return twMerge(clsx(inputs))\n}\n"
+    }
+  ]
+}

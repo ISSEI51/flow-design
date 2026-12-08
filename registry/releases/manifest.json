@@ -1,5 +1,5 @@
 {
-  "latest": "v0.1.0",
+  "latest": "v0.1.1",
   "cli": "4.23.1",
   "versions": {
     "v0.1.0": {
@@ -261,6 +261,194 @@
           "en": [
             "Development CLI dependencies were updated. Release checks exclude the former avatar assets and unpublished Registry candidates from the public artifact."
           ]
+        }
+      }
+    },
+    "v0.1.1": {
+      "status": "released",
+      "files": {
+        "accordion.json": "aff114757b16df8418113418d21428f9d93ac57719002c40388edd1c4ad82f84",
+        "account-recovery.json": "661aa5303e5f676627c4c0b1abc9680417f6dbab85181379cce229694eb02953",
+        "alert-dialog.json": "bdf78de8cf5be35951e9a29223a2783f7a24e96b1c9bd3220bfdc1d9347e1700",
+        "alert.json": "3a84556e19014f626628096a53c3bda2d575e633d2ab12e98aa8ce7ddbb3f3a5",
+        "analysis-filters.json": "47653cba6894ce55925e843be5104ba353be0e0f37db67fcfae7397fca0858b0",
+        "analysis-overview.json": "6da05264eaa5bd73c424b833200e690715439dc804d22ccbba65323a4538560b",
+        "app-shell.json": "ff9bf712c7a6c2c9fb4489ee7a2ec04647b827ecacd4ffe2589c4dd1018baea1",
+        "authentication.json": "77759b6f4a2d692d1f2fb11e771deb20f1d0e6181be32aa204eb7334c8b782b3",
+        "avatar.json": "67b0005578f954c22caf31d5b2cbd7ee04b54a2a1a043c0ad2cba4331635bd91",
+        "badge.json": "ed27668d7f129d9543c9f2f7e49712df4f860ea0951342f992fe230ce180a549",
+        "breadcrumb.json": "9a441873c54f416ca71027bb6fd7fcdda41816df87a8d0c5bb7431b6d7ca777d",
+        "bulk-actions.json": "c05909d4ca60a6ed4e3b9cf1d55b9dd65db90e836e01292348fc854ee592b098",
+        "button.json": "921174221dd57968ce5816846107a4c68b9ab5faf2d4b4fe03d2e2f0fda8cfc8",
+        "calendar.json": "2e673c7d34fea3e3497e0d9273124a90140d8398f0970825b6f67116beb365a2",
+        "card.json": "99a9f8b83215bb936e57632b2a4bd3283d48dd7a2cc2f93dd9db0b132be4a23d",
+        "chart.json": "377f0e213a5dcb7e824f05e9f3087a87d62f32d37bd01c60a9784fffe1f901d7",
+        "checkbox.json": "a4621e099eadd72e2b0f5c1e4259be63cc7590ad48506833b366390ef2ec7582",
+        "combobox.json": "0adf7bd360f688e338fc0650540ff826c3ee4c10ab1bdf3fbf6fe0c0dfeb0add",
+        "command.json": "f077fd631a4aa1df5743bfdcd70a74e9229bc361e7ee4572b5ac8bc79ce401f2",
+        "comparison-report.json": "2414ca7d9d941fe1f0de919acc26ecfe7f450fcdbcff0a8a724c50e5784d7a4d",
+        "confirmation.json": "19eec199df3b4288c96e4958015c879f7201235b7498588e730a5ae837a423d9",
+        "create-and-edit.json": "a23a7dab86d27820d4547f6568139620fe38b04a08b0229676f3226c912f53cf",
+        "dashboard-layout.json": "cc067d211d42afd4caa05158da41d390705d8a9bb84de34b7877479b47e443a8",
+        "data-list.json": "1d10be0a294785bcef295aef5886d5506a0de162b947d91a95c486e182c4825f",
+        "data-states.json": "63bf5730765c88c8347999039b48e346e6504d309e87004cfb2ba6c6502c3e1b",
+        "data-table.json": "838ea93941654ccc06b520b0ca7492da899ed4c7069d85e7947bbd274fd73e01",
+        "date-picker.json": "98cd750973da72136a8c12affaa1b5ce65fe53c41778db4378568c11f3c957aa",
+        "dialog.json": "ee9c524e884657e8fba56604c14145d8bba51793fbfb2dfdbd3e53af6308538e",
+        "drawer.json": "6e5f9daa5f1971a2ca4c07e4e45f7bdbfc4baa5acb57f2d2f0e628488f04b9ed",
+        "drill-down-detail.json": "16c5343833966f3e4e05be86555cf23294a7362d5229af74d1a0bef5a5ac05ad",
+        "drill-down.json": "bbdc6a583cbc339295e0b1fcab7603ca334d8a0af30c56e2f06090686e13b80f",
+        "dropdown-menu.json": "418e699562de31b00bff028adc6a9e39d19207e84b2a51b9a83cc627861a5a14",
+        "empty.json": "4e50540202939df0dafa1615d03591a0b9fda451c733e1d0c98691dbc9b79a3c",
+        "field.json": "7b56772ef16f7f5cbaee20eec496dc9f16c1a5889bc62a1f105dad30959ef2f1",
+        "file-upload.json": "0c5f93d23fe2c82668d6d3c68a949ef57023cbcb1022867a5faa0d386ed7155d",
+        "form-layout.json": "bc64b896e786f739f1bbd8583b4977e21b3c7f03f8419839172b13f5ac2434f8",
+        "foundation.json": "eec353a69094c820a412cdffdc251e51d7c90240ffd2bfa7da5a8e142ad03d43",
+        "import-and-export.json": "edbec7506383f7731ebaf5c0a57e100384738ba3f1223e8db7867bdd048f5ead",
+        "import.json": "1e9d9b7a05d626eb563c6ca50659e3431c1dd6d87e80ca2a96178b085baf3693",
+        "initial-setup.json": "29de10e20730da990f057c2a77df0d0bdbb9e23fd62e5f778bae13bb208c2da6",
+        "input.json": "9eabab8963a4180b7c40918e81f17438204c7b085807ac255ffedf5dc13a02a3",
+        "label.json": "bb181f63504cb82ae4febe04605793cec6b63b3f48319fb3797a2c33f25955e6",
+        "list-and-detail.json": "d9ff7ac5fd911c277482b4404d89ac3634e52f4c60733ae4265d2c21bc78d14d",
+        "member-management.json": "378cc15b20f8839a562fc3de2e41c69839ac212c6143013ba9207eb0329794a9",
+        "metric-overview.json": "720c0c106fde26986029e18531126e20d898ddc9bca4b2333a6edbd370206f07",
+        "multi-select.json": "f984fcd018182128d023beb3313b9c8cdd1a1d0d7d67accee8147024133f1885",
+        "multi-step-registration.json": "e813be8a7a7b88a14a2c8984a2789339c27105252b9d44cd53cac45f6a0a3bd0",
+        "multi-step-workflow.json": "9aea887df04a5031db5828d0d381305cd0c2075797d89634875eaebb39eb2520",
+        "navigation.json": "3fc84e3b2385deee952a16c7aa2134c6a73e85e61f240d0e3b8fdd4625750658",
+        "notification-settings.json": "51452696d8ded3207f8684d845fee2a78c6020f1ccf2fac2af1a4164694e1091",
+        "notifications.json": "e0403fc5cf10ca19844b26ab0e8c996ec0b7d0bd334581f71c8e95f34cf82a5b",
+        "onboarding.json": "91b2ace2e0ec542bc6fd948f474ab3a1e98a1db3f2654f5cd32c841fc2e11ca7",
+        "operational-dashboard.json": "3aa30f6ac66063829b432946e96329e11a2b0c29d22bf62df2fbbfbba1c26933",
+        "organization-settings.json": "d4a8f3866605018b86ef33fc67839a49f593a7663bfd78142a8d07261c4a077b",
+        "page-header.json": "dcce47912ff69e498e4b6052d34c273b30e79c247d420ef5e8264da520968d59",
+        "page-layout.json": "ee4115108b511c1e67f9239b7d0c409856cc2acd4ee8cf4f4eea1889731c0638",
+        "pagination.json": "39d05c4c8171b5af445035a0ea330386d623dd56b46970b3fb1db33f379f61e9",
+        "period-comparison.json": "8bd7dd12c5f3075b311c80f007ccb199e72d9afe015ca9cd1592a097950b4642",
+        "permission-states.json": "58dc814d0208d736533a5dfd1c0089f85ed715736f18acaf731b6b605d60a891",
+        "popover.json": "fb60884db7bf313fdfa6af01d26356fcf09e2b198cb35b6eda3e58d2ac8a0782",
+        "profile-settings.json": "edfff6a279085fc5e88a3ce23887a989e4edfb72907516da07a065172f8e2fe5",
+        "progress.json": "3d0f243cada42ac450bd717d9a9239a2b45e4a240323e66e24d128d2586c4d05",
+        "radio-group.json": "452bfc6bdda89bc85a16503f575a9b2e7c10f0e4ac2563825ec151693b1a9ae7",
+        "record-create.json": "7bb9a7fd5dfa5bd86fc9757e2d1ad715f0e92a4f2fcfac2614ea57ce9bdc1213",
+        "record-detail.json": "d525413ee75b7180ade7c2c3aa2ad9ecad549459d515ad5eb88f9210c7aa4b31",
+        "record-edit.json": "a3b42320f1ebc3823efcab225d2a72fbdb082aeda0bd5c3292cfd39c085d4b64",
+        "registry.json": "3db74644fb13299e2abdacc997cb96cdaa3c14a8a35482b90edf8fb05381b893",
+        "role-management.json": "e0eb64df49a3b8c8f3809fc967748eee09263eacca919e5ebecce7385cf0b30e",
+        "search-and-filter.json": "73a3b03ef771f9994f6c08d9367888553cb9aee16794aaf9232c6a3e5bcd6507",
+        "section-layout.json": "36745a78828f0fa44cbb9d95783a442386a3df6b2ec4a8ed24dee1ff460272dc",
+        "select.json": "dc83de63a37360ff243725283869be4764393284d31eeac39ec602d01da12f81",
+        "separator.json": "39127e0e1d1c806f3e437b27089ea3e028c42cc0dc185aeb4150a6c628cc8685",
+        "settings.json": "1ba2c8d49781ebba9a8f21bd7dbda671eebb4a020ba6760e188c9a3f1ec881a5",
+        "sheet.json": "bedf9f4b33415e160d115c62f637919bcb823d21f8856ad3c8bc6c32b724b1c8",
+        "sidebar.json": "e58f015435ab29aedd0fb45cef71937db2b9c10425927ae7617136d990163b72",
+        "sign-in.json": "05e695d65d615dcfa10424fe0ddefe1ffbebf7844614b461418a767dbd62d802",
+        "sign-up.json": "c9b73a32e071eb41fd7b6cccf9e1d7715952dd912e45dc9257f6f040a3d948cc",
+        "skeleton.json": "99b6ca7fc2006c52b9d0d95ed3e9610f64cf4807271c4212d475da498b89ad08",
+        "strategic-dashboard.json": "10c24201baf1eac8594f7ed47b18b03e72e8456cf53b079b3ae377d4ca7b0214",
+        "support-components-ui-command-shortcut.json": "bc51e6065970c3c6512eed111c7c1517357359b340fe4304a8a30cc222ea7d00",
+        "support-hooks-use-mobile.json": "9f8e01399560ed4f3deb4523f7c2308e56b3e1d3be657d1cbe85e4a9c103fa55",
+        "support-lib-date.json": "fbc7cd4e324c65e59b81b224afa67cf2e555c53ab589cc9fe7431a6c5703b1a2",
+        "support-lib-search.json": "1fe494219fcb8bd9ade70fe6e7020f5d2acfa624ca7124a9b23f5891ad55bdf1",
+        "support-lib-tailwind-merge.json": "6b60a920b9c261af12889b12f87982344cbecd7066143e0ece53fa1f8d30ebe9",
+        "support-lib-utils.json": "0f65cb7c1a35e78e3c009a3c3ee74b7aba217b20cb6082529fe350697406e2d0",
+        "support-pages-administration-administration-parts.json": "79cd7a6ad0c81c797d23250a12e653ac8c8f73e0177283e8993889a09fe71432",
+        "support-pages-analytics-analytics-format.json": "05968481cb0606c3d7b6fa26b2945348c5142c4aa79e57452aa507b87ef0a080",
+        "support-pages-analytics-analytics-parts.json": "ee4f4e4447f84b2f9ef08aa00dab35fae624384333bc8bcf95e02cc4b5f0f14f",
+        "support-pages-authentication-auth-page-parts.json": "febb665836ec5a4a97a0d2665925d768187b1daf8ad0302912e984d6925385d9",
+        "support-pages-authentication-english-copy.json": "dc513d1b346ea0b0c98b95e4871f349ab48e13a5fc0021e16db4cf2cabbab262",
+        "support-pages-authentication-page-locale.json": "edcd3b3338c079323037790cecd54b921d2f75bd74f04a793cadf88e5ac53afa",
+        "support-pages-dashboard-dashboard-parts.json": "f9d5a6ca450338363fa869199d2a06cbf73577cc875a72a78f27ff093552af61",
+        "support-pages-data-management-customer-data.json": "1e06598635024e68c52950cbbdc0a5166679cb9f1658cf30d71dd4d8df5c6aa3",
+        "support-pages-data-management-customer-form.json": "0873e01e531a8a3be13bcf47b4ebbb37862a5ec8588548bd5d5d91b67d53a191",
+        "support-pages-data-management-locale.json": "b38869d931a0f75a4b9e24296c34d5b388444366845356dc46627fd1fcb6fa40",
+        "support-pages-data-management-record-parts.json": "b9f6e665a52117370c85bdcc29b8967e0b9787b8429a054e2528b44fd29d7bfc",
+        "support-pages-settings-notification-matrix.json": "7fbeec3f05d2ea97f704df90290729991088411d93afe491cc18878a5aeb82a6",
+        "support-pages-settings-settings-frame.json": "8fe894891344b080409f2577a1ec835f6aae4b00ac6bf8aa7667a93718a6c116",
+        "support-pages-workflows-locale.json": "2f22426ad0d473e1319a8fb4dfc62cf5c93548e5fd382d049ddfbb5a85c51b86",
+        "support-patterns-analysis-time.json": "13fa829d64a58ff05e1cac7dd894012ec798a9d5bf33f2e2344cf4c9619339cb",
+        "support-patterns-metric-format.json": "ba7b378cb140b19c96839d51579a8960a28d9010e1b0d19c5405775add1f1836",
+        "support-patterns-scope-guard.json": "43e57f6c1ea23d8a23a5f35557fde310c3a6b8618f041872d1e73f9170b43f02",
+        "switch.json": "e76faa067a13e2fbd21a3ff4caabecf02d4bb733850c20caf57192f853948dff",
+        "system-states.json": "aaf06a2d5823258f7a2047a0e4764edc37ecc4384d2b084d0565382d8f68e0ab",
+        "table.json": "b783c2cd273d52e8797151ae18d597eefc0ebfc0747ac8d7f971239af1bdc54c",
+        "tabs.json": "212e444c563e8267c1ff02e8229ebad90f3340b3757aa40c2652e966270a6d46",
+        "textarea.json": "a17364b3ba3f4ecdc111497a5cb19be1aab091d9d82b3f8f555bd33f7050c403",
+        "third-party-notices.json": "3d9933b5ad30fe06caca593fc8b9365f58e4ccdba5e23bd1508b786cbb6b8b37",
+        "toast.json": "a2ca032b09c08faf1a0cd6e981ea5880fd1b625a73020d3b65d7db90ee94079e",
+        "tooltip.json": "46b2d3fb48f026e38588fcddfb6f621f15dc0b92b9d949e0cb66f7dda29695c0",
+        "unsaved-changes.json": "52ff3f341241e5a16f2161c54351293e18fbd7d473de2c34c146070a6f13964f",
+        "view-switching.json": "2a7287d0af73c4ee5b5df5549c47fff9eee127c243a05b71dcd151e14c4d5e74",
+        "catalog.json": "1192f86cd2c16a7cf52a51cb971e5739d4c19efd157554be5796ee7f99104e40"
+      },
+      "packages": {
+        "base-ui-react-1.9.0-flow.6036.1.tgz": {
+          "sha256": "34084f780c1b7970eb682546c4cbb16123b29e51c2ed953bffc5f4d760f720c3",
+          "integrity": "sha512-9xYfIb7f+ppoOSQoMNKOxwg22Ly80P6TzkB58JDLbY4H1ob2ZtogeTAyEYVCSJaOHFI7fhT1HZHRGm7mrxXm2Q=="
+        }
+      },
+      "release": {
+        "date": "2026-12-08",
+        "affectedItems": [
+          "analysis-filters",
+          "analysis-overview",
+          "comparison-report",
+          "drill-down-detail",
+          "initial-setup",
+          "notification-settings",
+          "operational-dashboard",
+          "organization-settings",
+          "record-create",
+          "record-edit",
+          "sidebar",
+          "strategic-dashboard",
+          "support-pages-analytics-analytics-format",
+          "support-pages-analytics-analytics-parts",
+          "support-pages-authentication-english-copy",
+          "support-pages-dashboard-dashboard-parts",
+          "support-pages-data-management-locale",
+          "support-pages-settings-notification-matrix",
+          "support-pages-workflows-locale"
+        ],
+        "added": {
+          "ja": [],
+          "en": []
+        },
+        "improved": {
+          "ja": [
+            "Dashboard と分析画面で、比較の根拠、適用した条件、基準時点を判断に必要な場合に表示するようにしました。",
+            "サイドバー、初期設定、通知設定などの操作名と状態の文言を日本語・英語で整理しました。",
+            "公式サイトの検索結果、図の説明、Gallery と埋め込みプレビューの表示を改善しました。",
+            "Registry の内部依存と vendored Base UI の参照を v0.1.1 の固定 URL に更新しました。"
+          ],
+          "en": [
+            "Dashboard and analytics pages now show comparison reasons, applied conditions, and as-of times when they affect a decision.",
+            "Control names and state descriptions in the sidebar, initial setup, and notification settings have been clarified in Japanese and English.",
+            "The official site has improved search results, diagram descriptions, Gallery layout, and embedded previews.",
+            "Registry internal dependencies and the vendored Base UI reference now use immutable v0.1.1 URLs."
+          ]
+        },
+        "fixed": {
+          "ja": [
+            "顧客の登録・編集画面で、登録や保存ができない理由を表示中の言語で案内するようにしました。",
+            "Gallery の全画面プレビューが表示領域から欠ける場合と、Dark 配色が埋め込みプレビューに反映されない場合を修正しました。"
+          ],
+          "en": [
+            "Customer create and edit pages now explain why submission is unavailable in the selected language.",
+            "Fixed clipping in full-screen Gallery previews and Dark palette values in embedded previews."
+          ]
+        },
+        "breaking": {
+          "ja": [],
+          "en": []
+        },
+        "migration": {
+          "ja": [],
+          "en": []
+        },
+        "security": {
+          "ja": [],
+          "en": []
         }
       }
     }

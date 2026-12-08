@@ -249,7 +249,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                     format={trendSpec.format}
                     view={view}
                     zeroBased={trendSpec.kind !== "point"}
-                    description={`${trendSpec.definition}${en ? "." : "。"}`}
+                    description={/[.。]$/.test(trendSpec.definition) ? trendSpec.definition : `${trendSpec.definition}${en ? "." : "。"}`}
                     rows={trend.data.points.map((p) => ({
                       key: p.key,
                       label: p.label,
@@ -271,7 +271,8 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 refreshLabel={en ? "Refreshing" : undefined}
                 retryLabel={en ? "Try again" : undefined}
                 divider
-                description={en ? "Select a segment to filter the trend and details. Key metrics remain unchanged." : "区分を選ぶと、推移と明細をその区分で絞り込みます。主要な指標は変わりません。"}
+                // 主要な指標が全体の値のままであることは、区分を選んでいる間だけ示す（selection の表示）。常には示さない（README 原則 04）
+                description={en ? "Select a segment to filter the trend and details." : "区分を選ぶと、推移と明細をその区分で絞り込みます。"}
                 status={breakdown.status}
                 staleLabel={breakdown.staleLabel}
                 error={regionError(breakdown, en ? "Could not load breakdown" : "内訳を取得できませんでした", locale)}

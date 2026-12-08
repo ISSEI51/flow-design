@@ -292,7 +292,7 @@ function MatrixForm({
                       <Switch
                         checked={resolved.setting.value}
                         readOnly={locked || !s.canChange(key)}
-                        aria-label={label}
+                        aria-label={en ? `${t(notificationTypeLabels[type])}: ${t(channelLabels[channel])}` : label}
                         aria-describedby={required ? `${baseId}-${type}-${channel}-reason` : blocked ? `${baseId}-policy-push` : undefined}
                         data-testid={`ntf-switch-${type}-${channel}`}
                         data-user-value={String(resolved.setting.userValue)}

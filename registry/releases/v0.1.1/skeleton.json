@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "skeleton",
+  "type": "registry:ui",
+  "title": "Skeleton",
+  "description": "Flow Design Skeleton component for React.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/support-lib-utils.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/components/ui/skeleton.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/components/ui/skeleton.tsx",
+      "content": "import type * as React from \"react\"\n\nimport { cn } from \"../../lib/utils\"\n\n// Flow Design Skeleton\n// shadcn/ui の Skeleton と同じ API。控えめな明滅（1.8 秒周期）。光が流れる動きは使わない。\n// 動きを減らす設定では止まる。支援技術には読み上げさせない（aria-hidden）。\n// 読み込み中であることは、親要素の aria-busy と、文字の状態表示で伝える。\n// 定義は docs/web/components/skeleton.md を参照。\n\nfunction Skeleton({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"skeleton\"\n      aria-hidden=\"true\"\n      className={cn(\"rounded-md bg-border motion-safe:animate-pulse motion-safe:[animation-duration:1.8s]\", className)}\n      {...props}\n    />\n  )\n}\n\nexport { Skeleton }\n"
+    }
+  ]
+}
