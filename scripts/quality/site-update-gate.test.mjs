@@ -11,7 +11,7 @@ const manifest = JSON.stringify({ latest: "v0.1.0", cli: "4.23.1",
 const run = { id: 19, run_number: 43, run_attempt: 2, head_sha: sha, head_branch: "main", event: "push",
   repository: { full_name: repository }, head_repository: { full_name: repository } }
 const jobs = ["plan", "static", "site-browser"].map((name, index) => ({ id: 200 + index,
-  run_id: 19, head_sha: sha, name, status: "completed", conclusion: "success" }))
+  run_id: 19, run_attempt: 2, head_sha: sha, name, status: "completed", conclusion: "success" }))
 const runsPath = `/actions/workflows/quality.yml/runs?head_sha=${sha}&event=push&branch=main&per_page=100`
 const jobsPath = "/actions/runs/19/attempts/2/jobs?per_page=100"
 const responses = {
@@ -40,6 +40,20 @@ test("site update accepts a newer main commit while the release tag stays fixed"
     [jobsPath]: { total_count: 4, jobs: [...jobs, { id: 203, run_id: 19, head_sha: sha,
       name: "registry-install", status: "in_progress", conclusion: null }] },
   }), { approved: sha, releaseCommit, releaseId, qualityRunId: 19, qualityAttempt: 2 })
+})
+
+test("each required Quality job belongs to the selected run attempt", async () => {
+  for (const name of ["plan", "static", "site-browser"]) {
+    const withAttempt = (change) => jobs.map((job) => job.name === name ? change(job) : job)
+    const matching = withAttempt((job) => ({ ...job, run_attempt: run.run_attempt }))
+    assert.equal((await verify({}, { [jobsPath]: { total_count: matching.length, jobs: matching } })).qualityAttempt,
+      run.run_attempt)
+    for (const changed of [
+      withAttempt((job) => ({ ...job, run_attempt: run.run_attempt - 1 })),
+      withAttempt((job) => { const { run_attempt, ...missing } = job; return missing }),
+    ]) await assert.rejects(verify({}, { [jobsPath]: { total_count: changed.length, jobs: changed } }),
+      new RegExp(`The latest Quality attempt requires successful ${name}`))
+  }
 })
 
 test("dispatch and fixed distribution guards reject changed inputs", async () => {

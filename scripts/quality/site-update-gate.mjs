@@ -67,7 +67,8 @@ export async function verifySiteUpdate({ env, head, tagCommit, registryUnchanged
   for (const name of requiredJobs) {
     const matches = jobs.jobs.filter((job) => job.name === name)
     requireCondition(matches.length === 1 && Number.isSafeInteger(matches[0].id) && matches[0].id > 0 &&
-      matches[0].run_id === qualityRun.id && matches[0].head_sha === approved &&
+      matches[0].run_id === qualityRun.id && matches[0].run_attempt === qualityRun.run_attempt &&
+      matches[0].head_sha === approved &&
       matches[0].status === "completed" && matches[0].conclusion === "success",
     `The latest Quality attempt requires successful ${name}`)
   }
