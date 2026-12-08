@@ -165,7 +165,12 @@ test("focused Docs and Journey diagrams scroll horizontally with arrow keys", as
           await expect(themeButton).not.toHaveAttribute("aria-label", previous)
         }
         await expect(themeButton).toHaveAttribute("aria-label", new RegExp(`: ${theme}$`))
+        // Lazy image and font loading can change scrollY independently of the arrow key.
+        await page.evaluate(() => document.fonts.ready)
         await viewport.scrollIntoViewIfNeeded()
+        const image = viewport.locator("img:visible")
+        await image.scrollIntoViewIfNeeded()
+        await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
         await viewport.focus()
         await expect(viewport).toBeFocused()
         const before = await viewport.evaluate((element) => {
@@ -174,10 +179,13 @@ test("focused Docs and Journey diagrams scroll horizontally with arrow keys", as
         })
         expect(before.width).toBeGreaterThan(0)
         await page.keyboard.press("ArrowRight")
-        expect(await viewport.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
-        expect(await page.evaluate(() => window.scrollY)).toBe(before.y)
+        const afterRight = await viewport.evaluate((element) => ({ x: element.scrollLeft, y: window.scrollY }))
+        expect(afterRight.x).toBeGreaterThan(0)
+        expect(afterRight.y).toBe(before.y)
         await page.keyboard.press("ArrowLeft")
-        expect(await viewport.evaluate((element) => element.scrollLeft)).toBe(0)
+        const afterLeft = await viewport.evaluate((element) => ({ x: element.scrollLeft, y: window.scrollY }))
+        expect(afterLeft.x).toBe(0)
+        expect(afterLeft.y).toBe(before.y)
         await expect(viewport).toBeFocused()
       }
     }
