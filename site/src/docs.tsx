@@ -203,16 +203,22 @@ function IndexPage({ page, locale }: { page: SitePage; locale: Locale }) {
   // The index is rendered after the browser first resolves a direct fragment URL.
   // Repeat the native fragment scroll once the target sections exist in the DOM.
   useLayoutEffect(() => {
-    let fragment: string
-    try { fragment = decodeURIComponent(window.location.hash.slice(1)) }
-    catch { return }
-    if (!["foundation", "components", "patterns", "pages"].includes(fragment)) return
-    const frame = window.requestAnimationFrame(() => {
-      const target = document.getElementById(fragment)
-      target?.scrollIntoView({ block: "start", behavior: "instant" })
-      target?.querySelector<HTMLElement>(fragment === "foundation" ? "a" : "h2")?.focus({ preventScroll: true })
-    })
-    return () => window.cancelAnimationFrame(frame)
+    let frame = 0
+    const focusFragment = () => {
+      window.cancelAnimationFrame(frame)
+      let fragment: string
+      try { fragment = decodeURIComponent(window.location.hash.slice(1)) }
+      catch { return }
+      if (!["foundation", "components", "patterns", "pages"].includes(fragment)) return
+      frame = window.requestAnimationFrame(() => {
+        const target = document.getElementById(fragment)
+        target?.scrollIntoView({ block: "start", behavior: "instant" })
+        target?.querySelector<HTMLElement>(fragment === "foundation" ? "a" : "h2")?.focus({ preventScroll: true })
+      })
+    }
+    focusFragment()
+    window.addEventListener("hashchange", focusFragment)
+    return () => { window.removeEventListener("hashchange", focusFragment); window.cancelAnimationFrame(frame) }
   }, [])
   return <div className="docs-index"><header><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{page[locale].body}</p></header>
     <nav id="foundation" className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">→</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">→</span></a>}</nav>

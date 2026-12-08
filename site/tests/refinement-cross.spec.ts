@@ -40,6 +40,40 @@ test("Docs ignores malformed URL fragments and keeps encoded deep links", async 
   expect(errors).toEqual([])
 })
 
+test("Docs focuses valid same-document fragments and ignores malformed fragments", async ({ browser }) => {
+  for (const locale of ["ja", "en"] as const) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } })
+    const errors: string[] = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    await page.goto(`${locale}/docs/#%%`)
+    await expect(page.locator(".docs-index")).toBeVisible()
+    await page.goto(`${locale}/docs/#%70ages`)
+    await expect(page.locator("#pages h2")).toBeFocused()
+    await expect.poll(async () => Math.round((await page.locator("#pages").boundingBox())?.y ?? -1)).toBeLessThan(90)
+    await page.goto(`${locale}/docs/#%E0%A4%A`)
+    await expect(page.locator(".docs-index")).toBeVisible()
+    await page.goto(`${locale}/docs/#components`)
+    await expect(page.locator("#components h2")).toBeFocused()
+    expect(errors).toEqual([])
+    await page.close()
+  }
+})
+
+test("English static Docs heading fits a 320 px browser without JavaScript", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 800 }, javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto("en/docs/")
+  const heading = page.locator("main > .hero h1")
+  await expect(heading).toHaveText("From design to implementation.")
+  const dimensions = await page.evaluate(() => {
+    const element = document.querySelector<HTMLElement>("main > .hero h1")!
+    return { viewport: innerWidth, documentWidth: document.documentElement.scrollWidth, headingWidth: element.clientWidth, textWidth: element.scrollWidth }
+  })
+  expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewport)
+  expect(dimensions.textWidth).toBeLessThanOrEqual(dimensions.headingWidth)
+  await context.close()
+})
+
 test("Docs index keeps one heading per layer and diagram alternatives without redundant explanation", async ({ page, request }) => {
   for (const locale of ["ja", "en"] as const) {
     const response = await request.get(`${locale}/docs/`)
