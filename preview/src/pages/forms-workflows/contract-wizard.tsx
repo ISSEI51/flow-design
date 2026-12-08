@@ -327,7 +327,6 @@ export function ContractWizard({
                 { value: "new", label: tr("新規の契約") },
                 { value: "renewal", label: tr("契約の更新") },
               ])}
-              <FieldDescription>{tr("選んだ種類によって、この後の手順が変わります")}</FieldDescription>
               {err("contractType")}
             </Field>
           </FieldGroup>

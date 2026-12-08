@@ -296,7 +296,7 @@ function LongTaskDemo() {
     <DemoFrame testId="ds-long">
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={start} disabled={state === "running"}>{__previewLocale === "en" ? "Create 580 CSV files" : "580件の CSV を作成する"}</Button>
+          <Button variant="secondary" size="sm" onClick={start} disabled={state === "running"}>{__previewLocale === "en" ? "Create a CSV of 580 rows" : "580件の CSV を作成する"}</Button>
           {state === "running" && (
             <Button variant="ghost" size="sm" onClick={cancel}>{__previewLocale === "en" ? "Cancel creation" : "作成を中止"}</Button>
           )}
@@ -408,7 +408,7 @@ export function DataStatesPage() {
             [(__previewLocale === "en" ? "Unregistered" : "未登録"), (__previewLocale === "en" ? "Empty. Put the registration operation only if necessary. Page Header does not overlap if there is the same operation" : "Empty。必要な場合だけ登録の操作を置く。Page Header に同じ操作がある場合は重複させない")],
             [(__previewLocale === "en" ? "Search results 0" : "検索結果 0件"), (__previewLocale === "en" ? "Empty and condition change/unsubscribe" : "Empty と、条件の変更・解除")],
             [(__previewLocale === "en" ? "Failure to get" : "取得失敗"), (__previewLocale === "en" ? "Failed error and re-acquiring. If you do not solve it by re-acquisition, such as a lack of authority, do not put a retry" : "失敗した範囲の Error と、再取得。権限不足など、再取得で解決しない場合は再試行を置かない")],
-            [(__previewLocale === "en" ? "Freshness" : "鮮度"), (__previewLocale === "en" ? "Shows the last update time only if the data is fresh. No hollow time or progress rate" : "データの鮮度が重要な場合だけ、最終更新の時刻を示す。架空の時刻や進捗率を示さない")],
+            [(__previewLocale === "en" ? "Freshness" : "鮮度"), (__previewLocale === "en" ? "Show the last updated time only when freshness matters. Do not show made-up times or progress percentages" : "データの鮮度が重要な場合だけ、最終更新の時刻を示す。架空の時刻や進捗率を示さない")],
           ]}
         />
       </Section>

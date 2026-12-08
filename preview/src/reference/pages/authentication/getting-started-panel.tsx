@@ -36,18 +36,21 @@ import { useAccessSignal, useDataSignal, type ReferenceRouter } from "../../adap
 // - 表示の状態の保存は Registry の useInstantSave（設定以外の単一値の即時保存）。失敗したら、保存されている状態に戻して知らせる。
 // - 認可の取得に失敗した場合も、取得の失敗として示す（Checklist を黙って消さない）。
 
-/** 作業の移動先と、ボタンの名前（押した結果がわかる名前） */
-const taskTargets: Record<OnboardingTaskId, { to: ReferenceDestination; label: string; description: string }> = {
-  "first-customer": { to: destination("data.create"), label: "顧客を登録", description: "取引先の企業を 1 件登録すると、一覧と詳細で確かめられます。" },
-  "import-customers": { to: destination("workflow.import"), label: "取り込みの画面へ", description: "CSV ファイルから、既存の顧客をまとめて登録します。" },
+/**
+ * 作業の移動先と、ボタンの名前（押した結果がわかる名前）。
+ * 説明は、作業の名前とボタンの名前からわからないこと（操作の場所と、その結果）がある作業だけに置く（README 原則 04）
+ */
+const taskTargets: Record<OnboardingTaskId, { to: ReferenceDestination; label: string; description?: string }> = {
+  "first-customer": { to: destination("data.create"), label: "顧客を登録" },
+  "import-customers": { to: destination("workflow.import"), label: "取り込みの画面へ" },
   "first-contract": { to: destination("data.list"), label: "顧客の一覧へ", description: "顧客の詳細から契約を登録すると、MRR などの指標に反映されます。" },
-  "invite-members": { to: destination("admin.members"), label: "メンバーの画面へ", description: "一緒に使うメンバーを招待します。" },
+  "invite-members": { to: destination("admin.members"), label: "メンバーの画面へ" },
 }
-const englishTasks: Record<OnboardingTaskId, { title: string; label: string; description: string }> = {
-  "first-customer": { title: "Add your first customer", label: "Add a customer", description: "Add a company to view it in the customer list and details." },
-  "import-customers": { title: "Import customers", label: "Open import", description: "Import existing customers from a CSV file." },
+const englishTasks: Record<OnboardingTaskId, { title: string; label: string; description?: string }> = {
+  "first-customer": { title: "Add your first customer", label: "Add a customer" },
+  "import-customers": { title: "Import customers", label: "Open import" },
   "first-contract": { title: "Add your first contract", label: "View customers", description: "Add a contract from a customer detail page to update your metrics." },
-  "invite-members": { title: "Invite team members", label: "View members", description: "Invite colleagues to work with you." },
+  "invite-members": { title: "Invite team members", label: "View members" },
 }
 
 type Loaded = { state: ChecklistState }
