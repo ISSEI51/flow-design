@@ -72,7 +72,7 @@ test("mobile Home and Philosophy keep their actions and content within the viewp
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole("button", { name: "メニュー" }).click()
   await expect(page.getByRole("navigation", { name: "モバイルナビゲーション" })).toBeVisible()
-  await page.getByRole("navigation", { name: "モバイルナビゲーション" }).getByRole("link", { name: "思想" }).click()
+  await page.getByRole("navigation", { name: "モバイルナビゲーション" }).getByRole("link", { name: "Philosophy" }).click()
   await expect(page.getByRole("heading", { name: "11の避けるべきパターン" })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
