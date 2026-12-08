@@ -21,8 +21,23 @@
   --accent-foreground: #f5f5f5;
   --border: #3a3a3a;
   --border-strong: #888888;
-  --input: #555555;
   --ring: #f5f5f5;
+  /* --input is not set here. It references --border-strong as in the Registry light theme.
+     The Registry status and chart values are chosen for a white page. On #151515 they fall below the
+     shared contrast pairs in scripts/tokens/contrast-core.mjs, so Dark uses these values. */
+  --destructive: #ff8585;
+  --destructive-foreground: #151515;
+  --success: #65d992;
+  --success-foreground: #151515;
+  --warning: #ffca75;
+  --warning-foreground: #151515;
+  --info: #86b6ff;
+  --info-foreground: #151515;
+  --chart-1: #6aafff;
+  --chart-2: #168a42;
+  --chart-3: #ffc266;
+  --chart-4: #945ac3;
+  --chart-5: #e879a0;
   /* The Registry defines --sidebar and --sidebar-accent as light neutral primitives, not as references to the
      semantic roles above. Without these values the Sidebar keeps #f5f5f5 while its text follows --foreground.
      The other sidebar roles reference --foreground, --primary, --accent-foreground and --ring. */
