@@ -24,6 +24,35 @@ for (const locale of ["ja", "en"] as const) {
   })
 }
 
+test("Docs ignores malformed URL fragments and keeps encoded deep links", async ({ page }) => {
+  const errors: string[] = []
+  page.on("pageerror", (error) => errors.push(error.message))
+  for (const fragment of ["%%", "%E0%A4%A"]) {
+    await page.goto(`en/docs/#${fragment}`)
+    await expect(page.locator(".docs-index")).toBeVisible()
+    await expect(page.getByRole("heading", { name: "From design to implementation.", level: 1 })).toBeVisible()
+    expect(errors).toEqual([])
+  }
+  await page.goto("en/gallery/")
+  await page.goto("en/docs/#%70ages")
+  await expect(page.locator("#pages h2")).toBeFocused()
+  await expect.poll(async () => Math.round((await page.locator("#pages").boundingBox())?.y ?? -1)).toBeLessThan(90)
+  expect(errors).toEqual([])
+})
+
+test("Docs index keeps one heading per layer and diagram alternatives without redundant explanation", async ({ page, request }) => {
+  for (const locale of ["ja", "en"] as const) {
+    const response = await request.get(`${locale}/docs/`)
+    const html = await response.text()
+    expect(html).not.toContain(locale === "ja" ? "言語とテーマに合わせて表示します" : "shown in the selected language and theme")
+    await page.goto(`${locale}/docs/`)
+    await expect(page.locator(".docs-index-intro h2")).toHaveCount(3)
+    await expect(page.locator(".docs-index-intro .section-index")).toHaveCount(0)
+    await expect(page.locator(".docs-diagram-library > p")).toHaveCount(0)
+    expect(await page.locator(".docs-diagram-library img").first().getAttribute("alt")).toBeTruthy()
+  }
+})
+
 test("Docs breadcrumb fragment and browser history return to the item", async ({ page }) => {
   await page.goto("en/docs/components/button/")
   await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Components" }).click()

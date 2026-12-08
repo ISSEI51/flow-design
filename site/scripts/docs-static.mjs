@@ -15,7 +15,7 @@ export function renderDiagramsStatic(source, locale, escape, names = null) {
 
 function renderDiagramLibrary(locale, escape) {
   const groups = [["foundation", "基礎", "Foundation"], ["components", "コンポーネント", "Components"], ["patterns", "パターン", "Patterns"], ["pages", "ページ", "Pages"]]
-  return `<section class="docs-diagram-library" aria-labelledby="static-diagrams"><h2 id="static-diagrams">${locale === "ja" ? "その他の図" : "Additional diagrams"}</h2><p>${locale === "ja" ? "確定資料から参照する図を、言語とテーマに合わせて表示します。" : "Figures from the source specifications are shown in the selected language and theme."}</p>${groups.map(([group, ja, en]) => {
+  return `<section class="docs-diagram-library" aria-labelledby="static-diagrams"><h2 id="static-diagrams">${locale === "ja" ? "その他の図" : "Additional diagrams"}</h2>${groups.map(([group, ja, en]) => {
     const names = diagramManifest.diagrams.filter((diagram) => diagram.sitePlacement === "library" && diagram.group === group).map((diagram) => diagram.name)
     return names.length ? `<details><summary>${locale === "ja" ? ja : en} (${names.length})</summary>${renderDiagramsStatic("", locale, escape, names)}</details>` : ""
   }).join("")}</section>`

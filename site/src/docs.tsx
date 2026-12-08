@@ -203,7 +203,9 @@ function IndexPage({ locale }: { locale: Locale }) {
   // The index is rendered after the browser first resolves a direct fragment URL.
   // Repeat the native fragment scroll once the target sections exist in the DOM.
   useLayoutEffect(() => {
-    const fragment = decodeURIComponent(window.location.hash.slice(1))
+    let fragment: string
+    try { fragment = decodeURIComponent(window.location.hash.slice(1)) }
+    catch { return }
     if (!["foundation", "components", "patterns", "pages"].includes(fragment)) return
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(fragment)
@@ -217,10 +219,10 @@ function IndexPage({ locale }: { locale: Locale }) {
     {groups.map((group) => {
       const items = pages.filter((page) => page.docs?.layer === group)
       const sections = [...new Set(items.map((page) => page.docs!.group))]
-      return <section id={`${group}s`} className="docs-index-group" key={group} aria-labelledby={`docs-index-${group}`}><div className="docs-index-intro"><p className="section-index">{locale === "ja" ? japaneseGroupName[group] : groupName[group].toUpperCase()}</p><h2 id={`docs-index-${group}`} tabIndex={-1}>{locale === "ja" ? japaneseGroupName[group] : groupName[group]}</h2><p>{group === "component" ? (locale === "ja" ? "39 種類の操作と表示の部品。" : "39 controls and display elements.") : group === "pattern" ? (locale === "ja" ? "27 種類の画面を組み立てる方法。" : "27 ways to connect components into a workflow.") : (locale === "ja" ? "20 種類の業務画面の参照実装。" : "20 reference implementations for product screens.")}</p></div><div>{sections.map((section) => <div className="docs-subgroup" key={section}><h3>{categoryName(section, locale)}</h3><ul>{items.filter((page) => page.docs?.group === section).map((page) => <li key={page.id}><a href={pageUrl(locale, page.id)}>{page[locale].heading}<span aria-hidden="true">→</span></a></li>)}</ul></div>)}</div></section>
+      return <section id={`${group}s`} className="docs-index-group" key={group} aria-labelledby={`docs-index-${group}`}><div className="docs-index-intro"><h2 id={`docs-index-${group}`} tabIndex={-1}>{locale === "ja" ? japaneseGroupName[group] : groupName[group]}</h2><p>{group === "component" ? (locale === "ja" ? "39 種類の操作と表示の部品。" : "39 controls and display elements.") : group === "pattern" ? (locale === "ja" ? "27 種類の画面を組み立てる方法。" : "27 ways to connect components into a workflow.") : (locale === "ja" ? "20 種類の業務画面の参照実装。" : "20 reference implementations for product screens.")}</p></div><div>{sections.map((section) => <div className="docs-subgroup" key={section}><h3>{categoryName(section, locale)}</h3><ul>{items.filter((page) => page.docs?.group === section).map((page) => <li key={page.id}><a href={pageUrl(locale, page.id)}>{page[locale].heading}<span aria-hidden="true">→</span></a></li>)}</ul></div>)}</div></section>
     })}
     <section className="docs-index-diagrams" aria-label={locale === "ja" ? "Web の構成図" : "Web architecture diagrams"}><DiagramFigures source="docs/web/stack.md" locale={locale} diagrams={diagramManifest.diagrams}/></section>
-    <section className="docs-diagram-library" aria-labelledby="docs-diagram-library-title"><h2 id="docs-diagram-library-title">{locale === "ja" ? "その他の図" : "Additional diagrams"}</h2><p>{locale === "ja" ? "確定資料から参照する図を、言語とテーマに合わせて表示します。" : "Figures from the source specifications are shown in the selected language and theme."}</p>
+    <section className="docs-diagram-library" aria-labelledby="docs-diagram-library-title"><h2 id="docs-diagram-library-title">{locale === "ja" ? "その他の図" : "Additional diagrams"}</h2>
       {([['foundation', '基礎', 'Foundation'], ['components', 'コンポーネント', 'Components'], ['patterns', 'パターン', 'Patterns'], ['pages', 'ページ', 'Pages']] as const).map(([group, ja, en]) => {
         const names = diagramManifest.diagrams.filter((diagram) => diagram.sitePlacement === "library" && diagram.group === group).map((diagram) => diagram.name)
         return names.length > 0 && <details key={group}><summary>{locale === "ja" ? ja : en} ({names.length})</summary><DiagramFigures source="" locale={locale} names={names} diagrams={diagramManifest.diagrams}/></details>
