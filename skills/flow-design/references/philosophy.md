@@ -15,11 +15,22 @@ Use this reference when deciding *why* a layout, label, control, or visual treat
 | 01 Cognitive Ease / 考えなくてもわかる | **SHOULD** show the information needed for the current decision at the point of use; reduce the effort to understand, find, decide, and remember. | Better: a customer row shows status before the action. Worse: status is only discoverable after opening each record. An expert workflow may show more fields at once when that reduces repeated navigation. |
 | 02 Logic / すべてに理由がある | **SHOULD** start from the user's goal and the relationship between information, then choose components. | Better: group customer identity, contract, and activity by the decisions users make. Worse: use three equal cards because a template has three columns. A card is valid when it marks a genuinely separate object or interaction. |
 | 03 Flow / 考える順に並べる | **SHOULD** order information as users understand, decide, and act. | Better: CSV file → column mapping → validation → review → run → result. Worse: show the run button before the effect and errors are visible. A repeated expert task may offer a shorter path after the same necessary checks. |
-| 04 Semantic Economy / 意味のない要素を置かない | **SHOULD** remove elements that contribute neither understanding, decision, action, nor appropriate visual quality. | Better: “Customers” as a heading. Worse: the same heading followed by “You can manage customers here.” Keep instructions that explain a nonobvious consequence and repeated text needed for accessibility. |
+| 04 Semantic Economy / 意味のない要素を置かない | **SHOULD** remove elements that contribute neither understanding, decision, action, nor appropriate visual quality. | Better: “Customers” as a heading. Worse: the same heading followed by “You can manage customers here.” Keep text that changes a decision, an action, or recovery, and repeated text needed for accessibility; see [Persistent text](#persistent-text--常時表示の文言). |
 | 05 Linguistic Clarity / 普段の言葉で伝える | **SHOULD** use the user's words and name actions by their result. | Better: “Import customers” / 「顧客を取り込む」. Worse: “Execute” / 「実行」 without identifying the effect. Keep domain terms understood by the intended users, including established Japanese or English terminology. |
 | 06 Familiarity / 慣れた形と言葉を使う | **SHOULD** use established controls and consistent names for the same operation. | Better: a labeled search field and a standard table sort control. Worse: an unlabeled custom icon for sorting. A specialized control is acceptable when standard controls cannot express the task and its behavior is taught and tested. |
 | 07 Interaction Efficiency / 少ない負荷で目的に届く | **SHOULD** minimize the total effort of clicks, navigation, input, waiting, and memory. | Better: preserve list filters when returning from a customer detail. Worse: reset the list after every edit. **MUST** retain necessary confirmation for consequential actions even if it adds a step. |
-| 08 Functional Integrity / 必要なものは削らない | **MUST** keep the functionality, information, safety, and accessibility needed to complete the task. | Better: show error rows and a retry path for a partial import. Worse: hide failures for a cleaner screen. Progressive disclosure is valid when essential information remains discoverable at the decision point. |
+| 08 Functional Integrity / 必要なものは削らない | **MUST** keep the functionality, information, safety, and accessibility needed to complete the task. | Better: show error rows and a retry path for a partial import. Worse: hide failures for a cleaner screen. Progressive disclosure is valid when essential information remains discoverable at the decision point. Reducing text never removes the items listed under [Persistent text](#persistent-text--常時表示の文言). |
+
+## Persistent text / 常時表示の文言
+
+This supplements principles 04 and 08; the fixed README remains the authority for the principles. The most accurate wording is not always the easiest to understand. When an explanation only prevents a minor misreading and slows a decision or action, omit it.
+
+1. State the screen's purpose and the user's next decision in one sentence. For each text, identify the decision, action, or recovery from failure that it changes.
+2. Show text that has that value every time persistently. Show text that has value only in a particular state in that state only. When a supplement changes the decision only for some users, offer it as an optional detail next to its context.
+3. **SHOULD** delete text whose decision is already given by a heading, the selected state, a unit, a chart, or an action result. Do not move text without value into an Info icon, a tooltip, or a collapsed section.
+4. **MUST** keep, where they apply: safety, authentication and authorization, financial impact, data integrity, legal or contractual notices, accessible names, prevention of a serious misreading, and conditions that change a decision. After reducing text, confirm in the browser that each remaining explanation is still associated with its control.
+
+Better: a month comparison shows the selected month, the compared month, the metric, its unit, and the difference, and explains the effect only when the months cannot be compared or data is missing. Worse: a note about the comparison method when a calendar month is already selected, or a warning about different month lengths where the difference does not change the decision.
 
 ## Eight aesthetic criteria / 8つの美的基準
 
@@ -45,7 +56,7 @@ These are warning signs, not universal bans. **SHOULD** revise a use when its re
 | 01 | Every item is enclosed in a card | Does space and type already show the relationship? A distinct record with its own actions may need a card. |
 | 02 | Decorative badges or icons multiply | Does each convey a state or action? Status badges with a clear meaning may remain. |
 | 03 | Gradients or shadows lack a reason | Does depth distinguish an overlay or brand treatment? A floating menu may need a shadow. |
-| 04 | Heading and description repeat | Does the description add a consequence or instruction? If so, keep it. |
+| 04 | Heading and description repeat | Does the description change a decision, action, or recovery in this state? If not, delete it rather than moving it into a tooltip. |
 | 05 | Simple tasks use unfamiliar language | Do intended users use that term? Established expert vocabulary may be clearer. |
 | 06 | All content has equal emphasis | Can users identify priority? A comparison table may intentionally use consistent row weight. |
 | 07 | Uniform grid ignores thinking order | Does the layout preserve the decision sequence at desktop and mobile widths? Equal peer metrics can use a grid. |

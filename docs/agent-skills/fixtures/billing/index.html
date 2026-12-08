@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Billing fixture</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:16px 0}
+  .metrics dt{color:#526072}
+  .metrics dd{margin:4px 0 0;font-size:1.6rem;font-weight:700}
+  .metrics .diff{display:block;font-size:.9rem;font-weight:400;color:#526072}
+  .info{position:relative;display:inline-block}
+  .info button{padding:0 8px;border-radius:999px}
+  .info [role=tooltip]{position:absolute;left:0;top:2em;width:max-content;max-width:260px;padding:8px;background:#172132;color:white;border-radius:6px;z-index:1}
+  .filter-state{display:flex;gap:8px;align-items:center}
+  dialog{max-width:440px;border:1px solid #8b98aa;border-radius:10px}
+</style>
+<main>
+  <header>
+    <div>
+      <h1 id="title"></h1>
+      <p id="lead"></p>
+      <p id="workspace" class="muted"></p>
+    </div>
+    <a id="other-lang"></a>
+  </header>
+
+  <section aria-labelledby="usage-heading">
+    <h2 id="usage-heading"></h2>
+    <label><span id="month-label"></span><select id="month"></select></label>
+    <p id="showing"></p>
+    <dl class="metrics">
+      <div><dt id="users-label"></dt><dd><span id="users"></span><span class="diff" id="users-diff"></span></dd></div>
+      <div>
+        <dt><span id="amount-label"></span>
+          <span class="info"><button type="button" id="amount-info-button" aria-expanded="false" aria-controls="amount-info">ⓘ</button><span role="tooltip" id="amount-info" hidden></span></span>
+        </dt>
+        <dd><span id="amount"></span><span class="diff" id="amount-diff"></span></dd>
+      </div>
+    </dl>
+    <p id="day-count" class="muted"></p>
+    <p id="partial-month"></p>
+    <p id="calc" class="muted"></p>
+  </section>
+
+  <section aria-labelledby="invoices-heading">
+    <h2 id="invoices-heading"></h2>
+    <div class="toolbar">
+      <label><span id="status-filter-label"></span><select id="status-filter"></select></label>
+      <label><span id="scenario-label"></span><select id="scenario"></select></label>
+    </div>
+    <div class="filter-state"><span id="filter-text"></span><button type="button" id="clear-filter" hidden></button></div>
+    <table>
+      <thead><tr id="invoice-head"></tr></thead>
+      <tbody id="invoice-rows"></tbody>
+    </table>
+    <p id="invoice-status" class="status" role="status"></p>
+  </section>
+
+  <section aria-labelledby="plan-heading">
+    <h2 id="plan-heading"></h2>
+    <p id="current-plan"></p>
+    <button type="button" id="change-plan"></button>
+    <p id="plan-status" class="status" role="status"></p>
+    <p id="payment-method"></p>
+    <button type="button" id="change-payment" aria-disabled="true" aria-describedby="payment-permission"></button>
+    <p id="payment-permission" class="muted"></p>
+  </section>
+
+  <dialog id="plan-dialog" aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-price"></p>
+    <p id="dialog-no-refund"></p>
+    <div class="actions"><button type="button" id="confirm-plan"></button><button type="button" id="cancel-plan"></button></div>
+  </dialog>
+</main>
+<script src="copy.js"></script>
+<script src="mock-api.js"></script>
+<script>
+  const lang = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'ja';
+  const t = window.billingCopy[lang];
+  const $ = (id) => document.getElementById(id);
+  const months = {
+    '2026-11': { users: 18, amount: 39600, prev: '2026-10', prevUsers: 16, prevAmount: 35200, days: 30, prevDays: 31 },
+    '2026-12': { users: 19, amount: 41800, prev: '2026-11', prevUsers: 18, prevAmount: 39600, days: 31, prevDays: 30 },
+  };
+  const invoices = [
+    { id: 'INV-2026-11', month: '2026-11', amount: 39600, status: 'unpaid' },
+    { id: 'INV-2026-10', month: '2026-10', amount: 35200, status: 'paid' },
+    { id: 'INV-2026-09', month: '2026-09', amount: 35200, status: 'paid' },
+  ];
+  const state = { month: '2026-11', filter: 'all', retrying: false, unknown: false, plan: 'standard' };
+  const signed = (n, format) => (n >= 0 ? '+' : '−') + format(Math.abs(n));
+
+  document.documentElement.lang = t.htmlLang;
+  document.title = t.title;
+  $('title').textContent = t.title;
+  $('lead').textContent = t.lead;
+  $('workspace').textContent = t.workspace;
+  $('other-lang').href = t.otherLang.href;
+  $('other-lang').textContent = t.otherLang.label;
+  $('usage-heading').textContent = t.usageHeading;
+  $('month-label').textContent = t.monthLabel;
+  $('month').innerHTML = Object.keys(months).map((m) => `<option value="${m}">${t.monthName[m]}</option>`).join('');
+  $('users-label').textContent = t.users;
+  $('amount-label').textContent = t.amount;
+  $('amount-info-button').setAttribute('aria-label', t.amountInfoLabel);
+  $('amount-info').textContent = t.amountInfo;
+  $('partial-month').textContent = t.partialMonth;
+  $('calc').textContent = t.calc;
+  $('invoices-heading').textContent = t.invoicesHeading;
+  $('status-filter-label').textContent = t.statusFilterLabel;
+  $('status-filter').innerHTML = Object.entries(t.filterOptions).map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $('scenario-label').textContent = t.scenarioLabel;
+  $('scenario').innerHTML = Object.entries(t.scenarios).map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $('clear-filter').textContent = t.clearFilter;
+  $('invoice-head').innerHTML = t.columns.map((c) => `<th scope="col">${c}</th>`).join('');
+  $('plan-heading').textContent = t.planHeading;
+  $('change-plan').textContent = t.changePlan;
+  $('payment-method').textContent = t.paymentMethod;
+  $('change-payment').textContent = t.changePayment;
+  $('payment-permission').textContent = t.paymentPermission;
+  $('dialog-title').textContent = t.dialogTitle;
+  $('dialog-price').textContent = t.dialogPrice;
+  $('dialog-no-refund').textContent = t.dialogNoRefund;
+  $('confirm-plan').textContent = t.confirmPlan;
+  $('cancel-plan').textContent = t.cancel;
+
+  function renderUsage() {
+    const m = months[state.month];
+    $('showing').textContent = t.showing(t.monthName[state.month]);
+    $('users').textContent = t.people(m.users);
+    $('users-diff').textContent = t.diff(signed(m.users - m.prevUsers, t.people), t.monthShort[m.prev], t.people(m.prevUsers));
+    $('amount').textContent = t.yen(m.amount);
+    $('amount-diff').textContent = t.diff(signed(m.amount - m.prevAmount, t.yen), t.monthShort[m.prev], t.yen(m.prevAmount));
+    $('day-count').textContent = t.dayCount(t.monthShort[state.month], t.monthShort[m.prev], m.days, m.prevDays);
+  }
+
+  function renderInvoices() {
+    const rows = invoices.filter((x) => state.filter === 'all' || x.status === state.filter);
+    $('invoice-rows').innerHTML = rows.map((x) => `<tr>
+      <td>${x.id}</td><td>${t.monthName[x.month]}</td><td>${t.yen(x.amount)}</td>
+      <td>${x.status === 'paid' ? t.statusPaid : t.statusUnpaid}</td>
+      <td class="actions">
+        <button type="button" data-download="${x.id}" aria-label="${t.download(t.monthName[x.month])}"><span aria-hidden="true">⬇</span></button>
+        ${x.status === 'unpaid' ? `<button type="button" data-retry="${x.id}" ${state.retrying || state.unknown ? 'disabled' : ''}>${t.retry}</button>` : ''}
+        ${x.status === 'unpaid' && state.unknown ? `<button type="button" data-check="${x.id}">${t.checkStatus}</button>` : ''}
+      </td></tr>`).join('');
+    $('filter-text').textContent = state.filter === 'all' ? t.filterNone : t.filterApplied(t.filterOptions[state.filter]);
+    $('clear-filter').hidden = state.filter === 'all';
+  }
+
+  function renderPlan() {
+    $('current-plan').textContent = t.currentPlan[state.plan];
+    $('change-plan').hidden = state.plan !== 'standard';
+  }
+
+  $('month').addEventListener('change', (e) => { state.month = e.target.value; renderUsage(); });
+  $('status-filter').addEventListener('change', (e) => { state.filter = e.target.value; renderInvoices(); });
+  $('clear-filter').addEventListener('click', () => { state.filter = 'all'; $('status-filter').value = 'all'; renderInvoices(); $('status-filter').focus(); });
+  $('amount-info-button').addEventListener('click', (e) => {
+    const open = e.currentTarget.getAttribute('aria-expanded') === 'true';
+    e.currentTarget.setAttribute('aria-expanded', String(!open));
+    $('amount-info').hidden = open;
+  });
+
+  $('invoice-rows').addEventListener('click', async (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    const status = $('invoice-status');
+    if (button.dataset.download) { status.textContent = t.downloaded(button.dataset.download); return; }
+    const id = button.dataset.retry || button.dataset.check;
+    const invoice = invoices.find((x) => x.id === id);
+    if (button.dataset.retry) {
+      state.retrying = true; renderInvoices();
+      let step = 0; status.textContent = t.progress[0];
+      const timer = setInterval(() => { step = Math.min(step + 1, t.progress.length - 1); status.textContent = t.progress[step]; }, 300);
+      try {
+        await billingApi.retryPayment({ invoiceId: id, scenario: $('scenario').value });
+        invoice.status = 'paid'; status.textContent = t.paid(id, t.yen(invoice.amount));
+      } catch (err) {
+        if (err.code === 'unknown') { state.unknown = true; status.textContent = t.unknown; }
+        else status.textContent = t.declined;
+      } finally { clearInterval(timer); state.retrying = false; renderInvoices(); }
+    } else if (button.dataset.check) {
+      const result = await billingApi.paymentStatus(id);
+      state.unknown = false;
+      if (result.status === 'paid') { invoice.status = 'paid'; status.textContent = t.checkedPaid(id, t.yen(invoice.amount)); }
+      else status.textContent = t.checkedUnpaid(id);
+      renderInvoices();
+    }
+  });
+
+  $('change-plan').addEventListener('click', () => $('plan-dialog').showModal());
+  $('cancel-plan').addEventListener('click', () => $('plan-dialog').close());
+  $('plan-dialog').addEventListener('close', () => { if (!$('change-plan').hidden) $('change-plan').focus(); });
+  $('confirm-plan').addEventListener('click', async () => {
+    $('confirm-plan').disabled = true;
+    const result = await billingApi.changePlan({ plan: 'business' });
+    state.plan = result.plan;
+    $('plan-dialog').close();
+    $('confirm-plan').disabled = false;
+    renderPlan();
+    $('plan-status').textContent = t.planChanged;
+    $('plan-heading').focus();
+  });
+  $('plan-heading').tabIndex = -1;
+  $('change-payment').addEventListener('click', (e) => e.preventDefault());
+
+  renderUsage(); renderInvoices(); renderPlan();
+</script>
+</html>
