@@ -25,9 +25,9 @@ export function GalleryIndex({ locale }: { locale: Locale }) {
   const [category, setCategory] = useState("all")
   const shown = galleryPages.filter((item) => item !== app && (category === "all" || item.gallery?.category === category))
   return <div className="gallery-index">
-    <header className="gallery-heading"><p>Gallery</p><h1>{locale === "ja" ? "完成した画面を体験する。" : "Explore working screens."}</h1><p>{locale === "ja" ? "画面を見て、操作して、設計の理由を確かめる。" : "See the screens, use them, and understand their design."}</p></header>
+    <header className="gallery-heading"><p>Gallery</p><h1 aria-label={locale === "ja" ? "完成した画面を体験する。" : undefined}>{locale === "ja" ? <><span>完成した画面を</span><span>体験する。</span></> : "Explore working screens."}</h1><p>{locale === "ja" ? "画面を見て、操作して、設計の理由を確かめる。" : "See the screens, use them, and understand their design."}</p></header>
     <a className="gallery-feature" href={pageUrl(locale, app.id)}>
-      <div className="gallery-feature-copy"><span>Reference Application</span><h2>{locale === "ja" ? "20の画面が、ひとつの仕事につながる。" : "Twenty screens. One connected journey."}</h2><p>{locale === "ja" ? "架空の業務アプリで、登録から分析までを体験できます。" : "Explore a fictional business application, from records to analysis."}</p><strong>{locale === "ja" ? "アプリを体験する" : "Explore the application"}<ArrowUpRight size={18} aria-hidden="true" /></strong></div>
+      <div className="gallery-feature-copy"><span>Reference Application</span><h2 aria-label={locale === "ja" ? "20の画面が、ひとつの仕事につながる。" : undefined}>{locale === "ja" ? <><span>20の画面が、</span><span>ひとつの仕事に</span><span>つながる。</span></> : "Twenty screens. One connected journey."}</h2><p>{locale === "ja" ? "架空の業務アプリで、登録から分析までを体験できます。" : "Explore a fictional business application, from records to analysis."}</p><strong>{locale === "ja" ? "アプリを体験する" : "Explore the application"}<ArrowUpRight size={18} aria-hidden="true" /></strong></div>
       <img src={imageUrl(app, locale)} alt={locale === "ja" ? "Reference Application の画面" : "Reference Application screen"} loading="eager" />
     </a>
     <section className="gallery-collection" aria-label={locale === "ja" ? "20種類の画面" : "20 pages"}>

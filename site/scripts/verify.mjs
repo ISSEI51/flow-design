@@ -41,7 +41,12 @@ for (const page of pages) {
     assert.ok(html.includes(`rel="canonical" href="https://issei51.github.io${path}"`))
     assert.ok(html.includes('hreflang="ja"') && html.includes('hreflang="en"'))
     assert.ok(html.includes('property="og:title"') && html.includes('property="og:description"'))
-    assert.ok(html.includes(`<h1>${escapeHtml(copy.heading)}</h1>`))
+    const heroHeading = html.match(/<h1([^>]*)>([\s\S]*?)<\/h1>/)
+    assert.ok(heroHeading, `Missing static heading: ${page.id}/${locale}`)
+    assert.equal(heroHeading[2].replace(/<[^>]*>/g, ""), escapeHtml(copy.heading), `Static heading text differs: ${page.id}/${locale}`)
+    if (heroHeading[2].includes("<span")) {
+      assert.ok(heroHeading[1].includes(`aria-label="${escapeHtml(copy.heading)}"`), `Segmented heading needs an accessible name: ${page.id}/${locale}`)
+    }
     if (page.id === "gallery") for (const item of galleryPages) assert.ok(html.includes(galleryImage(item, locale)), `Missing static Gallery image: ${item.gallery.previewId}`)
     if (page.gallery) assert.ok(html.includes(galleryImage(page, locale)), `Missing static detail image: ${page.gallery.previewId}`)
     assert.equal(sitemap.includes(`<loc>https://issei51.github.io${path}</loc>`), page.published)

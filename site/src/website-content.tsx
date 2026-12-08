@@ -62,6 +62,11 @@ const words = {
 } as const
 
 const layers = ["Foundation", "Components", "Patterns", "Pages"]
+function JourneyHeading({ locale }: { locale: Locale }) {
+  return locale === "ja"
+    ? <>{["目的から", "ゴールまで、", "ひとつの流れとして", "考える。"].map((part) => <span className="heading-phrase" key={part}>{part}</span>)}</>
+    : <>{words.en.journeyTitle}</>
+}
 const principles = [
   ["考えなくてもわかる", "Make understanding effortless", "理解や判断に必要な負荷を減らし、必要な情報を必要なときに示す。", "Reduce the work needed to understand and decide. Show information when it is needed."],
   ["すべてに理由がある", "Give every decision a reason", "ユーザーの目的から構造を決め、設計判断の理由を明確にする。", "Start from the person's goal and make the reason for each design decision clear."],
@@ -131,7 +136,7 @@ export function philosophySearchEntries(locale: Locale) {
 export function HomeContent({ locale }: { locale: Locale }) {
   const copy = words[locale]
   return <>
-    <section className="site-section journey-section" aria-labelledby="journey-title"><div className="section-side"><h2 id="journey-title">{copy.journeyTitle}</h2><p>{copy.journeyBody}</p></div><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol></section>
+    <section className="site-section journey-section" aria-labelledby="journey-title"><div className="section-side"><h2 id="journey-title"><JourneyHeading locale={locale}/></h2><p>{copy.journeyBody}</p></div><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol></section>
     <section className="site-section product-section" aria-labelledby="product-title"><div className="section-heading"><h2 id="product-title">{copy.realTitle}</h2><p>{copy.realBody}</p></div><figure className="product-figure"><picture><source media="(max-width: 600px)" srcSet={locale === "ja" ? "/flow-design/images/reference-application-dashboard-mobile.png" : "/flow-design/images/reference-application-dashboard-en-mobile.png"}/><img src={locale === "ja" ? "/flow-design/images/reference-application-dashboard.png" : "/flow-design/images/reference-application-dashboard-en.png"} width="1440" height={locale === "ja" ? 900 : 901} loading="lazy" decoding="async" alt={locale === "ja" ? "Reference Application の事業の状況。期間と地域の条件、MRR などの主要指標を表示" : "Reference Application business overview with date and region filters and key metrics including MRR"}/></picture><figcaption>{copy.realCaption}</figcaption></figure><a className="text-link" href={pageUrl(locale, "gallery")}>{copy.realLink}</a></section>
     <section className="site-section layer-section" aria-labelledby="layers-title"><h2 id="layers-title">{copy.layersTitle}</h2><ol className="layer-list">{layers.map((layer, index) => <li key={layer}><span>{layer}</span><p>{copy.layerText[index]}</p></li>)}</ol></section>
     <section className="site-section browse-section" aria-labelledby="browse-title"><h2 id="browse-title">{copy.browseTitle}</h2><div className="browse-links">{copy.browse.map((label, index) => <a key={label} href={index === 2 ? pageUrl(locale, "gallery") : pageUrl(locale, "docs")}><strong>{label}</strong><span>{copy.browseText[index]}</span></a>)}</div></section>
@@ -142,7 +147,7 @@ export function HomeContent({ locale }: { locale: Locale }) {
 export function PhilosophyContent({ locale }: { locale: Locale }) {
   const copy = words[locale]
   return <>
-    <section className="site-section philosophy-journey" aria-labelledby="philosophy-journey-title"><h2 id="philosophy-journey-title">{copy.journeyTitle}</h2><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol><figure className="philosophy-diagram"><div className="diagram-viewport" tabIndex={0} role="region" aria-label={copy.journeyDiagramLabel}><img className="diagram-light" src={journeyLight} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/><img className="diagram-dark" src={journeyDark} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/></div><figcaption>{copy.journeyCaption}<span className="diagram-scroll-hint"> {copy.journeyScrollHint}</span></figcaption></figure></section>
+    <section className="site-section philosophy-journey" aria-labelledby="philosophy-journey-title"><h2 id="philosophy-journey-title" aria-label={copy.journeyTitle}><JourneyHeading locale={locale}/></h2><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol><figure className="philosophy-diagram"><div className="diagram-viewport" tabIndex={0} role="region" aria-label={copy.journeyDiagramLabel}><img className="diagram-light" src={journeyLight} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/><img className="diagram-dark" src={journeyDark} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/></div><figcaption>{copy.journeyCaption}<span className="diagram-scroll-hint"> {copy.journeyScrollHint}</span></figcaption></figure></section>
     {philosophySections(locale).map(({ id, title, items }) => <OrderedIdeas key={id} title={title} items={items} locale={locale} id={id}/>)}
     <p className="philosophy-source"><a className="text-link" href="https://github.com/ISSEI51/flow-design#8つの設計原則" target="_blank" rel="noreferrer">{copy.source}<span className="sr-only"> ({locale === "ja" ? "新しいタブ" : "new tab"})</span></a></p>
   </>

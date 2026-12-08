@@ -19,6 +19,11 @@ const origin = "https://issei51.github.io"
 const base = "/flow-design/"
 const escape = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 const url = (locale, page) => `${base}${locale}/${page.path ? `${page.path}/` : ""}`
+const heroLines = {
+  home: { ja: ["画面ではなく、", "目的からゴールまでを", "デザインする。"], en: ["Design the journey, ", "not just the interface."] },
+  gallery: { ja: ["完成した画面を", "体験する。"] },
+  "theme-builder": { ja: ["製品らしさを、", "確かな基準から。"] },
+}
 const entries = []
 const sitemap = []
 let markdownHeadingCount = 0
@@ -32,8 +37,11 @@ for (const page of pages) {
     const head = `<title>${escape(copy.title)}</title><meta name="description" content="${escape(copy.description)}">${page.published ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${canonical}"><link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"><link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"><link rel="alternate" hreflang="x-default" href="${origin}${url("en", page)}"><meta property="og:type" content="website"><meta property="og:title" content="${escape(copy.title)}"><meta property="og:description" content="${escape(copy.description)}"><meta property="og:url" content="${canonical}"><meta property="og:locale" content="${locale === "ja" ? "ja_JP" : "en_US"}"><meta property="og:locale:alternate" content="${other === "ja" ? "ja_JP" : "en_US"}">`
     const links = copy.links.map((link) => `<a href="${escape(link.target ? url(locale, pages.find((p) => p.id === link.target)) : link.external)}">${escape(link.label)}</a>`).join(" ")
     const staticBody = galleryStatic(page, locale, pages, base, url, escape) + renderDocsStatic(page, locale, pages, url, escape) + websiteStatic.render(page.id, locale)
-    const heroClass = page.id === "theme-builder" ? "hero hero-builder" : "hero"
-    const content = `<a class="skip-link" href="#main">${locale === "ja" ? "本文へ移動" : "Skip to content"}</a><header class="site-header"><div class="header-inner"><a class="wordmark" href="${url(locale, pages[0])}">Flow Design</a></div></header><main id="main" class="main"><div class="${heroClass}"><p class="eyebrow">${escape(copy.eyebrow)}<span class="eyebrow-rule"></span></p><h1>${escape(copy.heading)}</h1><p class="intro">${escape(copy.body)}</p><nav class="hero-links" aria-label="${locale === "ja" ? "関連ページ" : "Related pages"}">${links}</nav></div>${staticBody}</main>`
+    const heroClass = page.id === "theme-builder" ? "hero hero-builder" : page.id === "home" ? "hero hero-home" : "hero"
+    const eyebrow = page.id === "home" ? "" : `<p class="eyebrow">${escape(copy.eyebrow)}<span class="eyebrow-rule"></span></p>`
+    const heading = heroLines[page.id]?.[locale]?.map((line) => `<span class="hero-line">${escape(line)}</span>`).join("") ?? escape(copy.heading)
+    const headingLabel = heroLines[page.id]?.[locale] ? ` aria-label="${escape(copy.heading)}"` : ""
+    const content = `<a class="skip-link" href="#main">${locale === "ja" ? "本文へ移動" : "Skip to content"}</a><header class="site-header"><div class="header-inner"><a class="wordmark" href="${url(locale, pages[0])}">Flow Design</a></div></header><main id="main" class="main"><div class="${heroClass}">${eyebrow}<h1${headingLabel}>${heading}</h1><p class="intro">${escape(copy.body)}</p><nav class="hero-links" aria-label="${locale === "ja" ? "関連ページ" : "Related pages"}">${links}</nav></div>${staticBody}</main>`
     const themeBoot = `<script>try{const saved=localStorage.getItem('flow-design-theme');const dark=saved==='dark'||(saved!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}catch{const dark=matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}</script>`
     const html = shell.replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", `<head>${themeBoot}`).replace(/<title>Flow Design<\/title>/, head).replace('<div id="root"></div>', `<div id="root">${content}</div>`)
     const file = resolve(dist, locale, page.path, "index.html")
