@@ -27,7 +27,9 @@ The integrated site passed the local 54-test Chromium suite. A separate merge si
 
 ## Registry behavior in client runs
 
-In the initial fixed package `42a9340`, the Codex customer and dashboard runs read `registry.md` but did not request the fixed catalog, attempt the CLI install, or import an item. The browser tool refusal in those runs was separate from Registry access. The initial artifacts remain in the validation record. The revision `442f06d` makes asset selection and actual use a distinct implementation step and preserves a fallback for incompatible or inaccessible items. The same prompts, fixtures, and assessment criteria are used in the follow-up.
+In the initial fixed package `42a9340`, Claude Code B, C, and D and Codex B, C, and D did not install or import a fixed Registry item; Codex C did not open `registry.md`. The browser tool refusal in the Codex runs was separate from Registry access. The revision `442f06d` makes asset selection and actual use a distinct implementation step and preserves a fallback for incompatible or inaccessible items. The same prompts, fixtures, and assessment criteria were used in the follow-up.
+
+With `442f06d`, Claude Code B-r2b and C-r2b installed fixed items with the CLI and imported them in the rendered screen. Claude Code D-r2b selected `metric-overview` and `table`, but its project-local `node_modules/.bin/shadcn` command was denied by the session allowlist, and it built the screen by hand. The revision `bde6876` states the command with its version, `npx shadcn@4.23.1 add --dry-run @flow-design/<item>`. With `bde6876`, Claude Code D-r3 used that form on its first attempt and installed and imported both items. With `442f06d`, Codex revised B, C, and D fetched the catalog, added fixed items with shadcn `4.23.1` (B with the project-local binary, C and D with `npx shadcn@4.23.1`), and imported and rendered them. Codex has no run with `bde6876`. Each result is one run; the initial artifacts remain in the [validation record](validation.md#recorded-client-results-2026-12-08).
 
 ## Release boundary
 
