@@ -1,19 +1,6 @@
 /** Docs-only static body fragment. The Website owner composes it with the shared shell. */
 import { readFileSync } from "node:fs"
 const englishGuidance = JSON.parse(readFileSync("site/content/docs-guidance.en.json", "utf8"))
-const agentSkillsCopy = JSON.parse(readFileSync("site/content/agent-skills.json", "utf8"))
-
-function renderAgentSkills(locale, pages, url, escape) {
-  const sections = agentSkillsCopy[locale]
-  const anchors = sections.map((section) => `<li><a href="#${escape(section.id)}">${escape(section.title)}</a></li>`).join("")
-  const body = sections.map((section) => `<section class="docs-section" id="${escape(section.id)}"><h2>${escape(section.title)}</h2>${section.paragraphs.map((paragraph) => `<p>${escape(paragraph)}</p>`).join("")}${section.bullets ? `<ul>${section.bullets.map((bullet) => `<li>${escape(bullet)}</li>`).join("")}</ul>` : ""}${section.code ? `<pre><code>${escape(section.code)}</code></pre>` : ""}${section.links ? `<ul>${section.links.map((link) => {
-    const target = link.target ? pages.find((page) => page.id === link.target) : null
-    if (link.target && !target) throw new Error(`Unknown Agent Skill link: ${link.target}`)
-    const href = target ? url(locale, target) : link.href
-    return `<li><a href="${escape(href)}"${link.href ? ' target="_blank" rel="noreferrer"' : ""}>${escape(link.label)}${link.href ? " ↗" : ""}</a></li>`
-  }).join("")}</ul>` : ""}</section>`).join("")
-  return `<article class="docs-general"><nav aria-label="${locale === "ja" ? "このページ" : "On this page"}"><ul>${anchors}</ul></nav>${body}</article>`
-}
 
 function renderGuidelineRows(rows, escape) {
   const table = `<div class="docs-props docs-guidelines"><table><thead><tr><th scope="col">Avoid</th><th scope="col">Why</th><th scope="col">Use instead</th></tr></thead><tbody>${rows.map((row) => `<tr><th scope="row">${escape(row.avoid)}</th><td>${escape(row.reason)}</td><td>${escape(row.instead)}</td></tr>`).join("")}</tbody></table></div>`
@@ -42,20 +29,20 @@ function renderChangelog(locale, escape) {
   return releases.map((release) => `<section aria-labelledby="static-release-${escape(release.version)}"><h2 id="static-release-${escape(release.version)}">${escape(release.version)}</h2><time datetime="${escape(release.date)}">${escape(release.date)}</time>${fields.map(([key, ja, en]) => (release[key]?.[locale] ?? []).length ? `<h3>${locale === "ja" ? ja : en}</h3><ul>${release[key][locale].map((value) => `<li>${escape(value)}</li>`).join("")}</ul>` : "").join("")}${release.affectedItems?.length ? `<h3>${locale === "ja" ? "影響する Registry アイテム" : "Affected Registry items"}</h3><p>${escape(release.affectedItems.join(", "))}</p>` : ""}</section>`).join("")
 }
 
+import { renderAgentSkills } from "./agent-skills-static.mjs"
+
 export function renderDocsStatic(page, locale, pages, url, escape) {
   if (page.id === "changelog") return renderChangelog(locale, escape)
   if (page.id === "docs-agent-skills") return renderAgentSkills(locale, pages, url, escape)
+  if (page.id === "docs-get-started") {
+    const agentSkills = pages.find((candidate) => candidate.id === "docs-agent-skills")
+    return agentSkills ? `<p><a href="${url(locale, agentSkills)}">Agent Skills →</a></p>` : ""
+  }
   const themeBuilder = pages.find((candidate) => candidate.id === "theme-builder")
   const themeBuilderHref = themeBuilder ? escape(url(locale, themeBuilder)) : null
   if (page.id === "docs") {
     const themeBuilderEntry = themeBuilderHref ? `<nav aria-label="${locale === "ja" ? "導入と基礎" : "Start and foundation"}"><a href="${themeBuilderHref}">Theme Builder</a></nav>` : ""
-    const agentSkills = pages.find((candidate) => candidate.id === "docs-agent-skills")
-    const agentSkillsEntry = agentSkills ? `<nav aria-label="${locale === "ja" ? "Agent Skills" : "Agent Skills"}"><a href="${url(locale, agentSkills)}">Agent Skills</a></nav>` : ""
-    return agentSkillsEntry + themeBuilderEntry + ["component", "pattern", "page"].map((group) => `<section aria-labelledby="static-${group}"><h2 id="static-${group}">${group === "component" ? "Components" : group === "pattern" ? "Patterns" : "Pages"}</h2><ul>${pages.filter((candidate) => candidate.docs?.layer === group).map((candidate) => `<li><a href="${url(locale, candidate)}">${escape(candidate[locale].heading)}</a></li>`).join("")}</ul></section>`).join("")
-  }
-  if (page.id === "docs-get-started") {
-    const agentSkills = pages.find((candidate) => candidate.id === "docs-agent-skills")
-    return agentSkills ? `<p><a href="${url(locale, agentSkills)}">Agent Skills →</a></p>` : ""
+    return themeBuilderEntry + ["component", "pattern", "page"].map((group) => `<section aria-labelledby="static-${group}"><h2 id="static-${group}">${group === "component" ? "Components" : group === "pattern" ? "Patterns" : "Pages"}</h2><ul>${pages.filter((candidate) => candidate.docs?.layer === group).map((candidate) => `<li><a href="${url(locale, candidate)}">${escape(candidate[locale].heading)}</a></li>`).join("")}</ul></section>`).join("")
   }
   if (page.id === "docs-design-tokens" && themeBuilderHref) return `<p><a href="${themeBuilderHref}">${locale === "ja" ? "Theme Builder で試す ↗" : "Try Theme Builder ↗"}</a></p>`
   if (page.docs) {

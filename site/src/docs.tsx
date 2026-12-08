@@ -1,6 +1,5 @@
 import { useEffect, useState, type ComponentType } from "react"
 import { pages, pageUrl, type Locale, type SitePage } from "./content"
-import agentSkillsCopy from "../content/agent-skills.json"
 import type { ThemePreference } from "./preferences"
 import "./docs.css"
 
@@ -207,7 +206,8 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
 
 function IndexPage({ locale }: { locale: Locale }) {
   return <div className="docs-index"><header><p className="section-index">DOCUMENTATION / 01</p><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{locale === "ja" ? "用途を選び、設計判断を確認し、実装へ進む。既存の確定資料と Registry のソースに接続します。" : "Choose what you need, review the design decision, and connect the Registry source to your product."}</p></header>
-    <nav className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-agent-skills", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">↗</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">↗</span></a>}</nav>
+    <nav className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">↗</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">↗</span></a>}</nav>
+    <nav className="docs-entry-links" aria-label="Agent Skills"><a href={pageUrl(locale, "docs-agent-skills")}><span>Agent Skills</span><span aria-hidden="true">↗</span></a></nav>
     {groups.map((group) => {
       const items = pages.filter((page) => page.docs?.layer === group)
       const sections = [...new Set(items.map((page) => page.docs!.group))]
@@ -217,15 +217,6 @@ function IndexPage({ locale }: { locale: Locale }) {
 }
 
 type LocalizedChanges = { ja: string[]; en: string[] }
-type AgentSkillSection = { id: string; title: string; paragraphs: string[]; bullets?: string[]; code?: string; links?: { label: string; href?: string; target?: string }[] }
-function AgentSkillsPage({ page, locale }: { page: SitePage; locale: Locale }) {
-  const sections = agentSkillsCopy[locale] as AgentSkillSection[]
-  return <article className="docs-general"><p className="section-index">DOCUMENTATION</p><h1>{page[locale].heading}</h1><p className="docs-lead">{page[locale].body}</p>
-    <nav aria-label={locale === "ja" ? "このページ" : "On this page"}><ul>{sections.map((section) => <li key={section.id}><a href={`#${section.id}`}>{section.title}</a></li>)}</ul></nav>
-    {sections.map((section) => <section key={section.id} id={section.id} className="docs-section"><h2>{section.title}</h2>{section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}{section.bullets && <ul>{section.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul>}{section.code && <pre><code>{section.code}</code></pre>}{section.links && <ul>{section.links.map((link) => <li key={link.label}><a href={link.target ? pageUrl(locale, link.target as SitePage["id"]) : link.href} target={link.href ? "_blank" : undefined} rel={link.href ? "noreferrer" : undefined}>{link.label}{link.href ? " ↗" : ""}</a></li>)}</ul>}</section>)}
-    <p className="docs-back"><a href={pageUrl(locale, "docs")}>{locale === "ja" ? "← Docs 一覧へ" : "← All docs"}</a></p>
-  </article>
-}
 type Release = {
   version: string; date: string; added: LocalizedChanges; improved: LocalizedChanges; fixed: LocalizedChanges
   breaking: LocalizedChanges; migration: LocalizedChanges; security: LocalizedChanges; affectedItems: string[]
@@ -256,13 +247,16 @@ function ChangelogContent({ locale }: { locale: Locale }) {
 function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
   const copy = page[locale]
   return <article className="docs-general"><p className="section-index">DOCUMENTATION</p><h1>{copy.heading}</h1><p className="docs-lead">{copy.body}</p>
-    {page.id === "docs-get-started" && <><h2>{locale === "ja" ? "最初の手順" : "First steps"}</h2><ol><li>{locale === "ja" ? "技術構成と Design Tokens を確認する。" : "Review the technology stack and Design Tokens."}</li><li>{locale === "ja" ? "使う Component、Pattern、Page を選ぶ。" : "Choose the Components, Patterns, or Pages you need."}</li><li>{locale === "ja" ? "対象の利用条件と公開 API を確認する。" : "Review each item's usage conditions and public API."}</li><li>{locale === "ja" ? "検品済みアイテムに表示される Registry の導入コマンドを使う。" : "Use a Registry install command only when it appears for a validated item."}</li></ol><h2>{locale === "ja" ? "Agent Skill を使う" : "Use the Agent Skill"}</h2><p>{locale === "ja" ? "エージェントに設計や実装を依頼する場合は、配置方法と確認状況を確認してください。" : "When asking an agent to design or implement, review its placement instructions and verification status."}</p><p><a href={pageUrl(locale, "docs-agent-skills")}>Agent Skills →</a></p><h2>{locale === "ja" ? "既存プレビューを実行する" : "Run the existing preview"}</h2><pre><code>{"git clone https://github.com/ISSEI51/flow-design.git\ncd flow-design\nnpm ci\nnpm run typecheck\nnpm run preview:build\nnpm run preview:dev"}</code></pre></>}
+    {page.id === "docs-get-started" && <><h2>{locale === "ja" ? "最初の手順" : "First steps"}</h2><ol><li>{locale === "ja" ? "技術構成と Design Tokens を確認する。" : "Review the technology stack and Design Tokens."}</li><li>{locale === "ja" ? "使う Component、Pattern、Page を選ぶ。" : "Choose the Components, Patterns, or Pages you need."}</li><li>{locale === "ja" ? "対象の利用条件と公開 API を確認する。" : "Review each item's usage conditions and public API."}</li><li>{locale === "ja" ? "検品済みアイテムに表示される Registry の導入コマンドを使う。" : "Use a Registry install command only when it appears for a validated item."}</li></ol><h2>{locale === "ja" ? "既存プレビューを実行する" : "Run the existing preview"}</h2><pre><code>{"git clone https://github.com/ISSEI51/flow-design.git\ncd flow-design\nnpm ci\nnpm run typecheck\nnpm run preview:build\nnpm run preview:dev"}</code></pre></>}
     {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す ↗" : "Try Theme Builder ↗"}</a></p>}</>}
     {page.id === "docs-registry" && <><h2>Registry</h2><p>{locale === "ja" ? "導入コマンドは CLI で検品済みのアイテムだけに表示します。配布は正式公開前です。" : "Install commands appear only for items validated with the CLI. Distribution has not been formally published."}</p><a href={`${repo}docs/web/registry-gallery/foundation.md`} target="_blank" rel="noreferrer">{locale === "ja" ? "Registry 契約 ↗" : "Registry contract ↗"}</a></>}
     {page.id === "changelog" && <><h2>{locale === "ja" ? "正式リリース" : "Formal releases"}</h2><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
+    {page.id === "docs-get-started" && <section className="docs-agent-skills-link"><h2>{locale === "ja" ? "Agent Skill を使う" : "Use the Agent Skill"}</h2><p>{locale === "ja" ? "エージェントに設計や実装を依頼する場合は、配置方法と確認状況を確認してください。" : "When asking an agent to design or implement, review its placement instructions and verification status."}</p><p><a href={pageUrl(locale, "docs-agent-skills")}>Agent Skills →</a></p></section>}
     <p className="docs-back"><a href={pageUrl(locale, "docs")}>{locale === "ja" ? "← Docs 一覧へ" : "← All docs"}</a></p>
   </article>
 }
+
+import AgentSkillsPage from "./agent-skills"
 
 export default function Docs({ page, locale, theme }: { page: SitePage; locale: Locale; theme: ThemePreference }) {
   if (page.id === "docs") return <IndexPage locale={locale}/>

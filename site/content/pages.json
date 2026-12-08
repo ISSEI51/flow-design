@@ -86,6 +86,10 @@
         {
           "label": "技術構成を読む",
           "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        },
+        {
+          "label": "Agent Skills",
+          "target": "docs-agent-skills"
         }
       ]
     },
@@ -99,6 +103,10 @@
         {
           "label": "Read the architecture",
           "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        },
+        {
+          "label": "Agent Skills",
+          "target": "docs-agent-skills"
         }
       ]
     }
