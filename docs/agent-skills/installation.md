@@ -1,6 +1,6 @@
 # Install, update, pin, and remove the Flow Design skill
 
-The skill is a normal directory. Obtain it from the fixed Flow Design commit and place that entire directory under a client's skill root. There is no custom installer. The proposed skill release name is `agent-skills-v0.1.0`; it is separate from the published Registry tag `v0.1.0`. Until a skill release tag is published, pin to `48d9cdaaa0dd567de38aa4855a76e673c882f67d` **only if that commit contains the skill**. At this foundation baseline it does not; the skill's final integration commit or future tag must be supplied by the release coordinator before the GitHub installation steps can succeed. The fixed baseline SHA remains the source-document reference, even when the skill package is released from a later commit.
+The skill is a normal directory. After the skill is published, obtain its directory from the announced **Skill commit or tag** and place it under a client's skill root. There is no custom installer. The proposed skill release name is `agent-skills-v0.1.0`; it is separate from the published Registry tag `v0.1.0`. Commit `48d9cdaaa0dd567de38aa4855a76e673c882f67d` fixes the existing Flow Design documents and Registry; it predates the skill and cannot be used to install it. Keep that SHA for source-document links. The release coordinator must announce a later Skill commit or tag before GitHub installation can be verified.
 
 ## Obtain the ordinary directory
 
@@ -31,4 +31,20 @@ Record the selected skill commit or tag in the consuming project's change histor
 
 To remain pinned, keep the installed directory and its recorded commit; do not point it at a branch or a moving `latest` URL. To remove, delete only the `flow-design` directory at the scope where this installation was made after confirming its location and any local edits. Do not remove the entire `.claude/skills` or `.agents/skills` root. Other skills may coexist in adjacent directories. If multiple `flow-design` copies exist at different scopes, the client's own precedence rules apply; confirm which one the client loads before making a version claim.
 
-The [published Registry distribution](../web/registry-gallery/distribution.md) uses shadcn CLI `4.23.1` as its tested version and a pinned namespace `https://issei51.github.io/flow-design/r/v0.1.0/{name}.json`. Do not change the Registry manifest or infer an install command from an item name. The client project must meet the React, Tailwind CSS v4, and shadcn `components.json` prerequisites. Read the fixed catalog's verified install object and use `--dry-run --diff` before any component update. A newer shadcn CLI is a separate compatibility check.
+## Install a published Registry item
+
+This is separate from installing the Skill. The [published Registry distribution](../web/registry-gallery/distribution.md) records shadcn CLI `4.23.1` as the version tested with Registry `v0.1.0`. The fixed `catalog.json` can describe an item as `status: verified` while its `install` field is `null`; this is the case for `button`. Therefore, do not claim the catalog supplies a verified install command. Confirm that the requested item exists in the fixed catalog and that `/r/v0.1.0/<item>.json` returns a JSON item. Compare the downloaded catalog and item SHA-256 values with `versions.v0.1.0.files["catalog.json"]` and `versions.v0.1.0.files["<item>.json"]` in the [repository manifest](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json). A missing item, failed request, or hash mismatch stops the installation.
+
+For Button, request the two files from `https://issei51.github.io/flow-design/r/v0.1.0/`, require HTTP 200 and JSON, inspect the catalog entry's `name` and `status`, and calculate both files' SHA-256 values with `shasum -a 256`. Compare the results with the manifest at the fixed source SHA above. In the 2026-12-08 public check, `button.install` was `null`; the catalog and item both matched the manifest. Record the HTTP results and hashes with the consuming project's installation evidence.
+
+The consumer project needs React, Tailwind CSS v4, and a valid shadcn `components.json`. Configure the fixed namespace without changing unrelated registry settings:
+
+```json
+{
+  "registries": {
+    "@flow-design": "https://issei51.github.io/flow-design/r/v0.1.0/{name}.json"
+  }
+}
+```
+
+With the exact item verified, the installation shape for Button is `npx shadcn@4.23.1 add @flow-design/button`. A direct fixed URL is also an address accepted by the CLI: `npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.0/button.json`. Inspect proposed changes with `--dry-run --diff` and the item's dependencies before applying either command; do not silently overwrite existing files. These examples describe a configuration using the fixed item address and tested CLI version, not a command read from `catalog.json.install`. A newer shadcn CLI is a separate compatibility check.
