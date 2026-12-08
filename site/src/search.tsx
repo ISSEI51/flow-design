@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type MouseEvent } from "react"
 import { Command, CommandCollection, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import type { Locale } from "./content"
 
@@ -12,6 +12,11 @@ function resultContext(entry: Entry): string | null {
   if (entry.value.startsWith("source:")) return entry.locale === "ja" ? "資料" : "Docs"
   if (entry.href === `/flow-design/${entry.locale}/theme-builder/`) return entry.locale === "ja" ? "ツール" : "Tool"
   return null
+}
+// Pressing the icon, padding, group heading or empty list area would move DOM focus to the dialog or the listbox, and typed text would be lost.
+// Options already keep focus in the input; this does the same for the rest of the dialog, so the input stays the only focused element.
+function keepInputFocus(event: MouseEvent<HTMLDivElement>) {
+  if (!(event.target instanceof HTMLInputElement)) event.preventDefault()
 }
 export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; onOpenChange: (open: boolean) => void; locale: Locale }) {
   const [entries, setEntries] = useState<Entry[]>([])
@@ -35,7 +40,8 @@ export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; on
     destinations.get(key)?.add(entry.href)
   }
   return <CommandDialog open={open} onOpenChange={onOpenChange} className="site-search" title={locale === "ja" ? "サイト内検索" : "Site search"} description={locale === "ja" ? "資料を検索します。矢印キーで選び、Enterで開きます。" : "Search documentation. Use arrow keys to select and Enter to open."}>
-    <Command items={sorted}>
+    {/* Hover does not move the current option: aria-activedescendant follows the arrow keys only, and hover has its own quieter surface. */}
+    <Command items={sorted} highlightItemOnHover={false}><div className="contents" onMouseDown={keepInputFocus}>
       <CommandInput autoFocus placeholder={locale === "ja" ? "資料を検索" : "Search documentation"} aria-label={locale === "ja" ? "資料を検索" : "Search documentation"}
         onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
         onKeyDownCapture={(event) => {
@@ -47,9 +53,9 @@ export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; on
       <CommandList>
         <CommandGroup heading={locale === "ja" ? "ページと資料" : "Pages and documents"}><CommandCollection>{(entry: Entry) => {
           const context = (destinations.get(`${entry.locale}\0${resultTitle(entry.label)}`)?.size ?? 0) > 1 ? resultContext(entry) : null
-          return <CommandItem key={entry.value} value={entry} onSelect={() => { onOpenChange(false); window.location.assign(entry.href) }}><span lang={entry.locale}>{resultTitle(entry.label)}</span>{context && <small className="site-search-context" lang={entry.locale}>{context}</small>}{entry.locale !== locale && <small className="site-search-language" lang={entry.locale}>{entry.locale === "ja" ? "日本語" : "English"}</small>}</CommandItem>
+          return <CommandItem key={entry.value} value={entry} render={(props, state) => <div {...props} aria-selected={state.highlighted || undefined} />} onSelect={() => { onOpenChange(false); window.location.assign(entry.href) }}><span lang={entry.locale}>{resultTitle(entry.label)}</span>{context && <small className="site-search-context" lang={entry.locale}>{context}</small>}{entry.locale !== locale && <small className="site-search-language" lang={entry.locale}>{entry.locale === "ja" ? "日本語" : "English"}</small>}</CommandItem>
         }}</CommandCollection></CommandGroup>
       </CommandList>
-    </Command>
+    </div></Command>
   </CommandDialog>
 }

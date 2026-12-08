@@ -336,6 +336,10 @@ test.describe("Period Comparison", () => {
     const d = page.getByTestId("pc-ranges")
     await expect(d.getByTestId("pc-range-previous-month").first()).toContainText("2026/10/01〜2026/10/25")
     await expect(d.getByTestId("pc-range-previous-month").first()).toContainText("同じ経過日数")
+    // 暦の月の全体どうし（10 月と 9 月）は「月の全体」だけを示し、月ごとの日数の違いは書き添えない
+    await expect(d.getByTestId("pc-range-previous-month").nth(1)).toContainText("2026/09/01〜2026/09/30")
+    await expect(d.getByTestId("pc-range-previous-month").nth(1)).toContainText("月の全体")
+    await expect(d.getByTestId("pc-range-previous-month").nth(1)).not.toContainText("日数が異なります")
     await d.getByLabel("2026/03/30（前月に同じ日がない）").check()
     await expect(d.getByTestId("pc-range-previous-month").first()).toContainText("2026/02/01〜2026/02/28")
     await expect(d.getByTestId("pc-range-previous-month").first()).toContainText("比較先は 2026/02/28 までの 28 日間です（分析の対象は 30 日間）")

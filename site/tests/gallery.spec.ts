@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import { mkdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 
@@ -278,4 +278,124 @@ test("Gallery detail applies a real tablet viewport at 1280 and narrow desktop w
   await page.setViewportSize({ width: 900, height: 900 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await expect(frame.getByRole("heading", { name: "Operations", exact: true })).toBeVisible()
+})
+
+// The stage, the iframe box, and the iframe viewport are measured separately: the viewport keeps the selected width,
+// and the iframe box is that viewport scaled to the stage unless the user chooses actual size.
+const stageGeometry = (page: Page) => page.evaluate(() => {
+  const stage = document.querySelector<HTMLElement>(".gallery-stage")!
+  const iframe = document.querySelector<HTMLIFrameElement>(".managed-preview iframe")!
+  const stageBox = stage.getBoundingClientRect()
+  const frameBox = iframe.getBoundingClientRect()
+  return {
+    stageLeft: stageBox.left + stage.clientLeft, stageRight: stageBox.left + stage.clientLeft + stage.clientWidth, stageHeight: stage.clientHeight,
+    frameLeft: frameBox.left, frameRight: frameBox.right, frameWidth: frameBox.width, frameHeight: frameBox.height,
+    stageScrollX: stage.scrollWidth - stage.clientWidth, pageScrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  }
+})
+const frameViewport = (page: Page) => page.frameLocator(".managed-preview iframe").locator("html").evaluate(() => ({ width: innerWidth, height: innerHeight }))
+
+test("Gallery Desktop keeps a 1440 px viewport, fits it in the stage, and scrolls by keyboard at actual size", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto("/flow-design/en/gallery/strategic-dashboard/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  const viewport = await frameViewport(page)
+  expect(viewport.width).toBe(1440)
+  let box = await stageGeometry(page)
+  expect(box.frameLeft).toBeGreaterThanOrEqual(box.stageLeft - 0.5)
+  expect(box.frameRight).toBeLessThanOrEqual(box.stageRight + 0.5)
+  expect(box.frameHeight).toBeLessThanOrEqual(box.stageHeight + 0.5)
+  expect(box.stageScrollX).toBe(0)
+  expect(box.pageScrollX).toBe(0)
+  const percent = Math.floor(box.frameWidth / 1440 * 100)
+  expect(percent).toBeLessThan(100)
+  await expect(page.locator(".gallery-viewport-size")).toHaveText(`1440 × ${viewport.height} px · ${percent}%`)
+  await expect(page.locator(".gallery-status")).toHaveText("Scaled down so that the whole viewport fits. Choose Actual size to use it at 100%.")
+
+  const zoom = page.getByRole("button", { name: "Actual size" })
+  await expect(zoom).toHaveAttribute("aria-pressed", "false")
+  await zoom.click()
+  await expect(zoom).toHaveAttribute("aria-pressed", "true")
+  await expect(page.locator(".gallery-viewport-size")).toHaveText(/^1440 × \d+ px · 100%$/)
+  box = await stageGeometry(page)
+  expect(box.frameWidth).toBe(1440)
+  expect(box.stageScrollX).toBeGreaterThan(0)
+  expect(box.pageScrollX).toBe(0)
+  expect((await frameViewport(page)).width).toBe(1440)
+  const stage = page.getByRole("region", { name: "Interactive screen" })
+  await page.getByRole("button", { name: "Fullscreen" }).focus()
+  await page.keyboard.press("Tab")
+  await expect(stage).toBeFocused()
+  const scrollLeft = () => stage.evaluate((element) => element.scrollLeft)
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(scrollLeft).toBe(40)
+  await page.keyboard.press("End")
+  await expect.poll(scrollLeft).toBe(box.stageScrollX)
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(scrollLeft).toBe(box.stageScrollX - 40)
+  await page.keyboard.press("Home")
+  await expect.poll(scrollLeft).toBe(0)
+
+  await page.getByRole("button", { name: "Tablet" }).click()
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  expect((await frameViewport(page)).width).toBe(768)
+  box = await stageGeometry(page)
+  expect(box.frameWidth).toBe(768)
+  expect(box.stageScrollX).toBe(0)
+  await expect(zoom).toHaveAttribute("aria-disabled", "true")
+  await expect(stage).not.toHaveAttribute("tabindex")
+  await expect(page.locator(".gallery-status")).toHaveText("")
+})
+
+test("Gallery Mobile is interactive at 100% on 320 and 390 px windows and Desktop fits there", async ({ page }) => {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto("/flow-design/ja/gallery/data-list/")
+    await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByRole("button", { name: "Mobile" })).toHaveAttribute("aria-pressed", "true")
+    expect((await frameViewport(page)).width).toBe(width)
+    let box = await stageGeometry(page)
+    expect(box.frameWidth).toBe(width)
+    expect(box.frameLeft).toBeGreaterThanOrEqual(0)
+    expect(box.frameRight).toBeLessThanOrEqual(width)
+    expect(box.stageScrollX).toBe(0)
+    expect(box.pageScrollX).toBe(0)
+    await expect(page.frameLocator(".managed-preview iframe").getByRole("button", { name: "顧客を登録" })).toBeVisible()
+    await page.getByRole("button", { name: "Desktop" }).click()
+    await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+    expect((await frameViewport(page)).width).toBe(1440)
+    box = await stageGeometry(page)
+    expect(box.frameWidth).toBeCloseTo(width, 0)
+    expect(box.frameRight).toBeLessThanOrEqual(width + 0.5)
+    expect(box.stageScrollX).toBe(0)
+    expect(box.pageScrollX).toBe(0)
+    await expect(page.locator(".gallery-status")).toHaveText("画面全体が収まるように縮小しています。「実寸」を選ぶと 100% で操作できます。")
+  }
+})
+
+test("Gallery full screen shows Desktop at 100% on a 1440 px window and returns focus on Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/flow-design/en/gallery/reference-application/")
+  await expect(page.locator(".managed-preview")).toHaveAttribute("data-status", "ready")
+  await page.getByRole("button", { name: "Fullscreen" }).focus()
+  await page.keyboard.press("Enter")
+  await expect(page.locator(".gallery-fullscreen")).toBeVisible()
+  await expect(page).toHaveURL(/fullscreen=1/)
+  const exit = page.getByRole("button", { name: "Exit" })
+  await expect(exit).toBeFocused()
+  // ResizeObserver updates the frame after full screen changes the stage and its status row.
+  await expect.poll(async () => {
+    const [box, viewport] = await Promise.all([stageGeometry(page), frameViewport(page)])
+    return {
+      frameWidth: box.frameWidth,
+      viewportWidth: viewport.width,
+      viewportHeightDifference: viewport.height - Math.floor(box.frameHeight),
+      fillsStageHeight: box.stageHeight > 700 && Math.abs(box.frameHeight - box.stageHeight) <= 1,
+      stageScrollX: box.stageScrollX,
+    }
+  }).toEqual({ frameWidth: 1440, viewportWidth: 1440, viewportHeightDifference: 0, fillsStageHeight: true, stageScrollX: 0 })
+  await page.keyboard.press("Escape")
+  await expect(page.locator(".gallery-fullscreen")).toHaveCount(0)
+  await expect(page).not.toHaveURL(/fullscreen=1/)
+  await expect(page.getByRole("button", { name: "Fullscreen" })).toBeFocused()
 })

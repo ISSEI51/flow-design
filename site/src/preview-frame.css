@@ -1,4 +1,4 @@
-@import "./style.css";
+@import "./preview-theme.css";
 @source "../../preview/src";
 
 html, body, #preview-root { min-height: 100%; margin: 0; }

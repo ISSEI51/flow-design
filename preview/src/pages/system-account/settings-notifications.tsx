@@ -2,6 +2,7 @@ import { LocalizedDataRegionError } from "./locale"
 import { useSystemAccountText } from "./locale"
 import { T } from "./locale"
 import { useId, useState } from "react"
+import { usePreviewLocale } from "../../preview-locale"
 
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -133,6 +134,7 @@ function MatrixForm({
   onPermissionDenied,
   settings,
 }: NotificationSettingsMatrixProps & { api: NotificationsApi; settings: PersonalSettings }) {
+  const en = usePreviewLocale() === "en"
   const t = useSystemAccountText()
   const baseId = useId()
   const H = headingLevel === 2 ? "h2" : "h3"
@@ -183,7 +185,7 @@ function MatrixForm({
   const pushPolicy = policy.disabledChannels.find((d) => d.channel === "push")
   const devicePermission: DevicePermission = browserPermission
   // プッシュ通知をオンにしているが、このブラウザの許可がないため届かない種類（個人の設定は変えない）
-  const pushWithoutPermission = types.filter(
+  const blockedPushCount = types.filter(
     (type) =>
       resolveDeliveryChannel({
         userEnabled: s.values[`${type}:push`] as boolean,
@@ -191,7 +193,7 @@ function MatrixForm({
         disabledByPolicy: pushPolicy ?? null,
         permission: devicePermission,
       }).blockedBy === "permission"
-  )
+  ).length
 
   return (
     <div className="flex min-w-0 flex-col gap-10" data-testid="ntf-settings">
@@ -210,13 +212,18 @@ function MatrixForm({
         {/* ブラウザ（OS）の通知の許可。製品の設定（下の Switch）とは別のもの */}
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-ui" data-testid="ntf-browser-permission">
           <p className="text-muted-foreground">
-            {browserPermission === "granted"
+            {t(browserPermission === "granted"
               ? "このブラウザで、プッシュ通知が許可されています（ブラウザの設定）。"
               : browserPermission === "denied"
                 ? "このブラウザの設定で、通知がブロックされています。プッシュ通知を受け取るには、ブラウザの設定で許可してください。下の設定は、ブラウザの許可とは別に保存されます。"
-                : "このブラウザでは、プッシュ通知がまだ許可されていません（ブラウザの設定）。"}
-            {pushWithoutPermission.length > 0 &&
-              `プッシュ通知をオンにしている ${pushWithoutPermission.length} 種類の通知は、許可されるまでこのブラウザには届きません（設定はオンのまま保存されています）。`}
+                : "このブラウザでは、プッシュ通知がまだ許可されていません（ブラウザの設定）。")}
+            {blockedPushCount > 0 && (
+              <span className="block">
+                {en
+                  ? `Push notifications are still enabled for ${blockedPushCount} ${blockedPushCount === 1 ? "type" : "types"}. They will arrive only after you allow them in this browser.`
+                  : `プッシュ通知をオンにしている ${blockedPushCount} 種類の通知は、許可されるまでこのブラウザには届きません（設定はオンのまま保存されています）。`}
+              </span>
+            )}
           </p>
           {browserPermission === "default" && onRequestBrowserPermission && (
             <Button variant="outline" size="sm" onClick={onRequestBrowserPermission}>
@@ -335,10 +342,14 @@ function MatrixForm({
                   <T>通知を控える時間</T>
                 </p>
                 <p id={`${baseId}-quiet-note`} className="mt-1 text-caption text-muted-foreground [word-break:auto-phrase]" data-testid="ntf-quiet-summary">
-                  {quiet.enabled
-                    ? `${quiet.start}〜${crosses ? "翌 " : ""}${quiet.end}（${settings.timezone}）は、メールとプッシュ通知を控えます。基準の時刻（${formatAbsoluteTime(now, settings.timezone)}）は${inQuiet ? "控える時間の中" : "控える時間の外"}です。`
-                    : "設定していません。"}
-                  <T>セキュリティの通知と、すぐに対応が必要な通知は、この時間も届きます。</T>
+                  {quiet.enabled && (
+                    <span className="block">
+                      {en
+                        ? `Email and push notifications pause from ${quiet.start} to ${quiet.end}${crosses ? " the next day" : ""} (${settings.timezone}). Quiet hours are ${inQuiet ? "active" : "inactive"} now.`
+                        : `${quiet.start}〜${crosses ? "翌 " : ""}${quiet.end}（${settings.timezone}）は、メールとプッシュ通知を控えます。基準の時刻（${formatAbsoluteTime(now, settings.timezone)}）は${inQuiet ? "控える時間の中" : "控える時間の外"}です。`}
+                    </span>
+                  )}
+                  <T>{quiet.enabled ? "セキュリティの通知と、すぐに対応が必要な通知は、この時間も届きます。" : "セキュリティの通知と、すぐに対応が必要な通知には適用されません。"}</T>
                 </p>
                 <T>{shown(register("quiet", "通知を控える時間")) && <StatusText label={t("通知を控える時間")} status={shown("quiet")!} onVerify={() => s.verify("quiet")} />}</T>
               </div>

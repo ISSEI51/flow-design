@@ -887,6 +887,7 @@ export const interactionTranslations: Record<string, string> = {
   "検索結果全件の選択では、選んだ行のエクスポートはできません。表の上のエクスポートを使ってください": "When all search results are selected, you cannot export selected rows. Use Export above the table.",
   "検証用の操作（模擬のサーバー）": "Verification operation (simulated server)",
   "検証画面のパスワードは flow-design です": "The validation screen password is flow-design",
+  "業務アプリの例を閉じる": "Close the example of a business app",
   "業務アプリの例を開く": "Open an example of a business app",
   "業務アプリケーションの主要なナビゲーション。現在位置を示し、目的の機能へ迷わず移動できるようにする。": "The main navigation for a business application shows the current location and provides clear paths to each feature.",
   "業務アプリケーションの例": "Examples of Business Applications",

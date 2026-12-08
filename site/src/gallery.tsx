@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
-import { ArrowLeft, ArrowUpRight, Maximize2, RotateCcw } from "lucide-react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { ArrowLeft, ArrowUpRight, Maximize2, Minimize2, RotateCcw, ZoomIn } from "lucide-react"
 import { galleryPages, pages, pageUrl, type Locale, type SitePage } from "./content"
 import "./gallery.css"
 
@@ -7,7 +7,21 @@ const ManagedPreview = lazy(() => import("./managed-preview").then((module) => (
 type PreviewHandle = { reset: () => void }
 type Device = "desktop" | "tablet" | "mobile"
 type Brand = "neutral" | "blue" | "violet"
+type Area = { width: number; height: number }
 const widths: Record<Device, number> = { desktop: 1440, tablet: 768, mobile: 390 }
+const deviceNames: Record<Device, string> = { desktop: "Desktop", tablet: "Tablet", mobile: "Mobile" }
+// Desktop and Tablet keep their nominal viewport width. Mobile uses the available width between 320 and 390 px, so a phone shows it at 100%.
+const viewportWidth = (device: Device, available: number) => device === "mobile" ? Math.max(320, Math.min(widths.mobile, available)) : widths[device]
+// The stage content box, without its border and scrollbars, is the area available to the preview.
+function stageArea(element: HTMLElement): Area {
+  const style = getComputedStyle(element)
+  const borderX = parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)
+  const borderY = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
+  const rect = element.getBoundingClientRect()
+  const verticalScrollbar = Math.max(0, element.offsetWidth - borderX - element.clientWidth)
+  const horizontalScrollbar = Math.max(0, element.offsetHeight - borderY - element.clientHeight)
+  return { width: Math.max(0, Math.floor(rect.width - borderX - verticalScrollbar)), height: Math.max(0, Math.floor(rect.height - borderY - horizontalScrollbar)) }
+}
 const categories = ["dashboard", "data-management", "analytics", "workflows", "settings", "authentication", "administration"] as const
 const categoryNames: Record<string, { ja: string; en: string }> = {
   dashboard: { ja: "ダッシュボード", en: "Dashboard" },
@@ -43,31 +57,86 @@ export function GalleryIndex({ locale }: { locale: Locale }) {
 
 export function GalleryDetail({ locale, page }: { locale: Locale; page: SitePage }) {
   const [device, setDevice] = useState<Device>(() => window.matchMedia("(max-width: 600px)").matches ? "mobile" : "desktop")
-  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 350px)").matches)
   const [theme, setTheme] = useState<"light" | "dark">(() => document.documentElement.classList.contains("dark") ? "dark" : "light")
   const [brand, setBrand] = useState<Brand>("neutral")
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [full, setFull] = useState(() => new URLSearchParams(window.location.search).get("fullscreen") === "1")
+  const [actualSize, setActualSize] = useState(false)
+  const [area, setArea] = useState<Area | null>(null)
   const preview = useRef<PreviewHandle>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const fullButton = useRef<HTMLButtonElement>(null)
+  const detail = useRef<HTMLDivElement>(null)
   const item = page.gallery!
-  const activeWidth = device === "mobile" && narrow ? 320 : widths[device]
+  useLayoutEffect(() => {
+    const element = stage.current
+    if (!element) return
+    const update = () => { const next = stageArea(element); setArea((current) => current?.width === next.width && current.height === next.height ? current : next) }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  // The iframe keeps the selected viewport (activeWidth × frameHeight). When that viewport is wider than the stage,
+  // it is scaled down to fit unless the user chooses actual size; the outer box is the scaled size.
+  const activeWidth = viewportWidth(device, area?.width ?? widths[device])
+  const fitScale = area && area.width > 0 && area.width < activeWidth ? area.width / activeWidth : 1
+  const scaled = fitScale < 1 && !actualSize
+  const scale = scaled ? fitScale : 1
+  const frameHeight = area && area.height > 0 ? Math.floor(area.height / scale) : 640
+  const outerWidth = scaled ? area!.width : activeWidth
+  const outerHeight = scaled ? Math.floor(frameHeight * scale) : frameHeight
+  const percent = scaled ? Math.floor(scale * 100) : 100
+  const frameStyle = { width: outerWidth, height: outerHeight, "--gallery-frame-height": `${frameHeight}px`, "--gallery-frame-scale": String(scale) } as CSSProperties
   useEffect(() => { document.body.classList.toggle("gallery-fullscreen-open", full); return () => document.body.classList.remove("gallery-fullscreen-open") }, [full])
-  useEffect(() => { const media = window.matchMedia("(max-width: 350px)"); const update = () => setNarrow(media.matches); media.addEventListener("change", update); return () => media.removeEventListener("change", update) }, [])
   const setFullscreen = (value: boolean) => { setFull(value); const url = new URL(window.location.href); value ? url.searchParams.set("fullscreen", "1") : url.searchParams.delete("fullscreen"); window.history.replaceState(null, "", url) }
+  // Escape closes full screen when focus is on the Gallery controls or the page body (key presses inside the preview frame stay in the frame).
+  // The toggle button stays in the toolbar in both modes, so focus returns to it.
+  useEffect(() => {
+    if (!full) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as Node | null
+      if (event.key !== "Escape" || event.defaultPrevented || !(target === document.body || detail.current?.contains(target))) return
+      setFullscreen(false)
+      fullButton.current?.focus()
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [full])
   const reset = () => { preview.current?.reset(); setBrand("neutral") }
+  // At actual size a wider viewport scrolls sideways inside the stage. The stage then takes focus, and the Left and
+  // Right Arrow keys (40 px, the usual line step), Home, and End move it. The stage handles these keys itself because
+  // WebKit's native keyboard scrolling of the focused stage did not move on some presses.
+  const scrolls = !scaled && fitScale < 1
+  const onStageKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const element = event.currentTarget
+    if (event.target !== element || event.altKey || event.ctrlKey || event.metaKey) return
+    const left = event.key === "Home" ? 0 : event.key === "End" ? element.scrollWidth : event.key === "ArrowLeft" ? element.scrollLeft - 40 : event.key === "ArrowRight" ? element.scrollLeft + 40 : null
+    if (left === null) return
+    event.preventDefault()
+    element.scrollTo({ left, behavior: "instant" })
+  }
+  // The toolbar shows the viewport size and scale once. The status explains only a state that needs an action.
+  const readyText = scaled
+    ? locale === "ja" ? "画面全体が収まるように縮小しています。「実寸」を選ぶと 100% で操作できます。" : "Scaled down so that the whole viewport fits. Choose Actual size to use it at 100%."
+    : scrolls ? locale === "ja" ? "実寸で表示しています。右側は横にスクロールして確認します。キーボードでは画面の表示領域にフォーカスし、左右の矢印キー、Home、End で移動します。" : "Shown at actual size. Scroll sideways to see the right side. With a keyboard, focus the screen area and use the Left and Right Arrow keys, Home, or End."
+    : ""
   const allPatterns = item.patternSources
   const docsPage = pages.find((candidate) => candidate.docs?.layer === "page" && candidate.source === page.source)
   const installationPage = item.previewId === "reference-app" ? pages.find((candidate) => candidate.id === "docs-get-started") : docsPage
-  return <div className={`gallery-detail${full ? " gallery-fullscreen" : ""}`}>
+  return <div ref={detail} className={`gallery-detail${full ? " gallery-fullscreen" : ""}`}>
     <div className="gallery-detail-top"><a href={pageUrl(locale, "gallery")}><ArrowLeft size={17} aria-hidden="true" />{locale === "ja" ? "Galleryに戻る" : "Back to Gallery"}</a><span>{item.previewId === "reference-app" ? "Reference Application" : categoryNames[item.category][locale]}</span></div>
     {!full && <header className="gallery-detail-heading"><h1>{page[locale].heading}</h1><p>{page[locale].body}</p></header>}
     <div className="gallery-toolbar">
-      <div className="gallery-segment" role="group" aria-label={locale === "ja" ? "画面幅" : "Viewport"}>{(["desktop", "tablet", "mobile"] as const).map((key) => <button type="button" key={key} aria-pressed={device === key} onClick={() => setDevice(key)}>{key === "desktop" ? "Desktop" : key === "tablet" ? "Tablet" : "Mobile"}</button>)}</div>
+      <div className="gallery-viewport">
+        <div className="gallery-segment" role="group" aria-label={locale === "ja" ? "画面幅" : "Viewport"}>{(["desktop", "tablet", "mobile"] as const).map((key) => <button type="button" key={key} aria-pressed={device === key} onClick={() => setDevice(key)}>{deviceNames[key]}</button>)}</div>
+        <span className="gallery-viewport-size">{activeWidth} × {frameHeight} px · {percent}%</span>
+      </div>
       <div className="gallery-toolbar-selects"><label>{locale === "ja" ? "テーマ" : "Theme"}<select value={theme} onChange={(event) => setTheme(event.target.value as "light" | "dark")}><option value="light">Light</option><option value="dark">Dark</option></select></label><label>{locale === "ja" ? "色" : "Color"}<select value={brand} onChange={(event) => setBrand(event.target.value as Brand)}><option value="neutral">Neutral</option><option value="blue">Blue</option><option value="violet">Violet</option></select></label></div>
-      <div className="gallery-toolbar-actions"><button type="button" onClick={reset}><RotateCcw size={16} aria-hidden="true" />{locale === "ja" ? "初期化" : "Reset"}</button><button type="button" onClick={() => setFullscreen(!full)}><Maximize2 size={16} aria-hidden="true" />{full ? locale === "ja" ? "閉じる" : "Exit" : locale === "ja" ? "全画面" : "Fullscreen"}</button></div>
+      <div className="gallery-toolbar-actions"><button type="button" className="gallery-zoom" aria-pressed={!scaled} aria-disabled={fitScale >= 1 || undefined} title={fitScale >= 1 ? locale === "ja" ? "画面全体がすでに実寸で収まっています" : "The whole viewport already fits at actual size" : undefined} onClick={() => { if (fitScale < 1) setActualSize(!actualSize) }}><ZoomIn size={16} aria-hidden="true" />{locale === "ja" ? "実寸" : "Actual size"}</button><button type="button" onClick={reset}><RotateCcw size={16} aria-hidden="true" />{locale === "ja" ? "初期化" : "Reset"}</button><button type="button" ref={fullButton} onClick={() => setFullscreen(!full)}>{full ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}{full ? locale === "ja" ? "閉じる" : "Exit" : locale === "ja" ? "全画面" : "Fullscreen"}</button></div>
     </div>
-    <div className="gallery-stage" aria-label={locale === "ja" ? "操作可能な画面" : "Interactive screen"}><div className="gallery-stage-inner" style={{ width: activeWidth }}><Suspense fallback={<p className="gallery-loading">{locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…"}</p>}><ManagedPreview ref={preview} id={item.previewId} locale={locale} theme={theme} brand={brand} width={activeWidth} onStatus={setStatus} /></Suspense></div></div>
-    <p className="gallery-status" role="status">{status === "loading" ? locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…" : status === "error" ? locale === "ja" ? "画面を読み込めませんでした。初期化をお試しください。" : "The screen could not load. Try Reset." : locale === "ja" ? `${activeWidth}px の画面で操作できます。` : `Interactive at ${activeWidth}px.`}</p>
+    <div ref={stage} className="gallery-stage" role="region" aria-label={locale === "ja" ? "操作可能な画面" : "Interactive screen"} tabIndex={scrolls ? 0 : undefined} onKeyDown={scrolls ? onStageKeyDown : undefined}><div className="gallery-stage-inner" style={frameStyle}><Suspense fallback={<p className="gallery-loading">{locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…"}</p>}><ManagedPreview ref={preview} id={item.previewId} locale={locale} theme={theme} brand={brand} width={activeWidth} onStatus={setStatus} /></Suspense></div></div>
+    <p className="gallery-status" role="status">{status === "loading" ? locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…" : status === "error" ? locale === "ja" ? "画面を読み込めませんでした。初期化をお試しください。" : "The screen could not load. Try Reset." : readyText}</p>
     {!full && <div className="gallery-detail-notes"><section><h2>{locale === "ja" ? "設計の要点" : "Design notes"}</h2><p>{item.note[locale]}</p><a href={pageUrl(locale, installationPage?.id ?? "docs")}>{locale === "ja" ? "Docsで導入方法を見る" : "Read installation in Docs"}<ArrowUpRight size={16} aria-hidden="true" /></a><a href={`https://github.com/ISSEI51/flow-design/blob/main/${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Pageの設計資料" : "Page design reference"}<ArrowUpRight size={16} aria-hidden="true" /></a></section><section><h2>{locale === "ja" ? "使用するPatterns" : "Patterns used"}</h2>{allPatterns.length ? <ul>{allPatterns.map((source) => { const pattern = pages.find((candidate) => candidate.docs?.layer === "pattern" && candidate.source === source); return <li key={source}><a href={pattern ? pageUrl(locale, pattern.id) : `https://github.com/ISSEI51/flow-design/blob/main/${source}`} target={pattern ? undefined : "_blank"} rel={pattern ? undefined : "noreferrer"}>{pattern?.[locale].heading ?? source.split("/").at(-1)?.replace(".md", "").replaceAll("-", " ")}<ArrowUpRight size={15} aria-hidden="true" /></a></li> })}</ul> : <a href={pageUrl(locale, "docs")}>{locale === "ja" ? "DocsでPatternsを見る" : "Explore Patterns in Docs"}<ArrowUpRight size={16} aria-hidden="true" /></a>}</section></div>}
   </div>
 }

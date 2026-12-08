@@ -266,9 +266,10 @@ const activitySummary = (summary: string, locale: "ja" | "en", fixture: boolean)
   const label = (value: string) => pageText(locale, value)
   const price = (value: string) => activityValue(value, "月額", locale)
   let match: RegExpExecArray | null
-  if ((match = /^(.+)（月額 ([\d,]+円)(?:、(.+))?）の契約を登録$/.exec(summary))) {
+  // 月額は変更の行で示すため、要約は「プラン（契約期間）の契約を登録」（契約期間は、模擬の初期データにはない）
+  if ((match = /^(.+?)(?:（(.+)）)?の契約を登録$/.exec(summary))) {
     const plan = label(match[1])
-    return `Registered ${/^[AEIOU]/i.test(plan) ? "an" : "a"} ${plan} contract with a monthly fee of ${price(match[2])}${match[3] ? ` and a ${label(match[3])} term` : ""}.`
+    return `Registered ${/^[AEIOU]/i.test(plan) ? "an" : "a"} ${plan} contract${match[2] ? ` (term: ${label(match[2])})` : ""}.`
   }
   if ((match = /^プランを(.+)から(.+)に変更$/.exec(summary))) return `Changed the plan from ${label(match[1])} to ${label(match[2])}.`
   if ((match = /^月額を ([\d,]+円) から ([\d,]+円) に変更$/.exec(summary))) return `Changed the monthly fee from ${price(match[1])} to ${price(match[2])}.`

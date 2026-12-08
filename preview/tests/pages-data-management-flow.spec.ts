@@ -177,6 +177,11 @@ test.describe("Record Detail", () => {
     await page.keyboard.press("Enter")
     await expect(page.getByTestId("record-detail-activity-item")).toHaveCount(9)
     await expect(page.getByTestId("record-detail-activity-more-error")).toHaveCount(0)
+    // 契約の登録の履歴は、月額を変更の行（記録の changes）で 1 回だけ示し、要約では繰り返さない
+    const created = page.getByTestId("record-detail-activity-item").filter({ hasText: "の契約を登録" }).first()
+    await expect(created.locator("p").first()).not.toContainText("月額")
+    await expect(created.locator("li")).toHaveCount(1)
+    await expect(created.locator("li")).toHaveText(/^月額：[\d,]+円$/)
   })
 
   test("a refusal by the server removes the detail and its name, even before the authorization is reloaded", async ({ page }) => {
