@@ -15,7 +15,11 @@ const bytes = {}
 const sourcePaths = new Set()
 const sourceCommit = "48d9cdaaa0dd567de38aa4855a76e673c882f67d"
 const sourcePrefix = "https://github.com/ISSEI51/flow-design/"
+const rawPrefix = "https://raw.githubusercontent.com/ISSEI51/flow-design/"
+const registryPrefix = "https://issei51.github.io/flow-design/r/"
 const release = "v0.1.0"
+const manifestLink = sourcePrefix + "blob/" + sourceCommit + "/registry/releases/manifest.json"
+const registryFiles = new Set()
 
 async function check(path, required = true) {
   try {
@@ -54,10 +58,29 @@ if (entry) {
   for (const name of references) {
     if (!entry.includes("](references/" + name + ".md)")) errors.push("SKILL.md: " + name + " link is missing")
   }
+  if (!entry.includes("](" + manifestLink + ")")) errors.push("SKILL.md: fixed Registry manifest link is missing")
 }
 for (const name of references) await check("references/" + name + ".md", !foundationOnly)
 
 for (const [file, contents] of markdown) {
+  for (const [url] of contents.matchAll(/https:\/\/[^\s)`"]+/g)) {
+    if (url.startsWith(rawPrefix)) {
+      const [revision, ...parts] = url.slice(rawPrefix.length).split("/")
+      if (revision !== sourceCommit || parts.length === 0) {
+        errors.push(file + ": raw source URL must use the fixed commit: " + url)
+      } else if (parts[0] !== "<path>") {
+        sourcePaths.add(parts.join("/").split("#")[0])
+      }
+    }
+    if (url.startsWith(registryPrefix)) {
+      const [version, item, ...extra] = url.slice(registryPrefix.length).split("/")
+      if (version !== release || extra.length) {
+        errors.push(file + ": Registry URL must use " + release + ": " + url)
+      } else if (item && !/[<{}]/.test(item)) {
+        registryFiles.add(item)
+      }
+    }
+  }
   for (const [, link] of contents.matchAll(/\]\(([^\s)]+)\)/g)) {
     const path = link.split("#")[0]
     if (path.startsWith(sourcePrefix)) {
@@ -86,7 +109,11 @@ let fixedPathsChecked = 0
 if ((await stat(join(repo, "registry/releases")).catch(() => null))?.isDirectory()) {
   try {
     const manifest = JSON.parse(await readFile(join(repo, "registry/releases/manifest.json"), "utf8"))
-    const files = manifest.versions?.[release]?.files
+    const version = manifest.versions?.[release]
+    const files = version?.files
+    for (const item of registryFiles) {
+      if (!files?.[item] && !version?.packages?.[item]) errors.push("Registry URL is absent from the release manifest: " + item)
+    }
     for (const item of ["catalog.json", "button.json"]) {
       const actual = createHash("sha256").update(await readFile(join(repo, "registry/releases", release, item))).digest("hex")
       if (files?.[item] !== actual) errors.push("Registry " + item + " SHA-256 differs from manifest")
