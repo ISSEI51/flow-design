@@ -8,7 +8,7 @@ import "./website.css"
 
 const LazySearch = lazy(() => import("./search").then((module) => ({ default: module.SearchDialog })))
 const github = "https://github.com/ISSEI51/flow-design"
-const labels = { ja: { philosophy: "思想", docs: "Docs", gallery: "Gallery", search: "検索", theme: "ダークモード", menu: "メニュー", github: "GitHub" }, en: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "Search", theme: "Dark mode", menu: "Menu", github: "GitHub" } }
+const labels = { ja: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "検索", theme: "ダークモード", menu: "メニュー", github: "GitHub" }, en: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "Search", theme: "Dark mode", menu: "Menu", github: "GitHub" } }
 const heroLines: Partial<Record<SitePage["id"], Partial<Record<Locale, string[]>>>> = {
   home: { ja: ["画面ではなく、", "目的からゴールまでを", "デザインする。"], en: ["Design the journey, ", "not just the interface."] },
   gallery: { ja: ["完成した画面を", "体験する。"] },

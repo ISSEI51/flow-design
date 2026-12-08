@@ -24,8 +24,13 @@ for (const locale of ["ja", "en"] as const) {
         if (mobile) await page.getByRole("button", { name: locale === "ja" ? "メニュー" : "Menu" }).click()
         const nav = page.getByRole("navigation", { name: navName })
         await expect(nav).toBeVisible()
-        const name = item.current === "Philosophy" && locale === "ja" ? "思想" : item.current
-        const current = name === "Flow Design" ? page.getByRole("link", { name, exact: true }) : nav.getByRole("link", { name })
+        const links = nav.locator(":scope > a")
+        await expect(links).toHaveCount(4)
+        await expect(links.nth(0)).toHaveText("Philosophy")
+        await expect(links.nth(1)).toHaveText("Docs")
+        await expect(links.nth(2)).toHaveText("Gallery")
+        await expect(links.nth(3)).toContainText("GitHub")
+        const current = item.current === "Flow Design" ? page.getByRole("link", { name: "Flow Design", exact: true }) : nav.getByRole("link", { name: item.current })
         await expect(current).toHaveAttribute("aria-current", item.state)
         const github = nav.getByRole("link", { name: /GitHub/ })
         await expect(github).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design")
@@ -49,30 +54,47 @@ test("every Docs and Gallery child route has the parent location in direct HTML"
   }
 })
 
-test("mobile static navigation remains available without JavaScript", async ({ browser }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } })
-  try {
-    const page = await context.newPage()
-    await page.goto("en/docs/components/button/")
-    const nav = page.getByRole("navigation", { name: "Mobile navigation" })
-    await expect(nav).toBeVisible()
-    await expect(nav.getByRole("link", { name: "Docs" })).toHaveAttribute("aria-current", "location")
-    await expect(nav.getByRole("link", { name: /GitHub/ })).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design")
-  } finally {
-    await context.close()
+test("static navigation has all four destinations in both locales and viewport sizes without JavaScript", async ({ browser }) => {
+  for (const locale of ["ja", "en"] as const) {
+    for (const width of [1440, 390]) {
+      const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width, height: 844 } })
+      try {
+        const page = await context.newPage()
+        await page.goto(`${locale}/docs/components/button/`)
+        const nav = page.getByRole("navigation", { name: width === 390 ? locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation" : locale === "ja" ? "メインナビゲーション" : "Main navigation" })
+        await expect(nav).toBeVisible()
+        const links = nav.locator(":scope > a")
+        await expect(links).toHaveCount(4)
+        await expect(links.nth(0)).toHaveText("Philosophy")
+        await expect(links.nth(1)).toHaveText("Docs")
+        await expect(links.nth(2)).toHaveText("Gallery")
+        await expect(links.nth(3)).toContainText("GitHub")
+        await expect(links.nth(1)).toHaveAttribute("aria-current", "location")
+        await expect(links.nth(3)).toHaveAttribute("href", "https://github.com/ISSEI51/flow-design")
+      } finally {
+        await context.close()
+      }
+    }
   }
 })
 
-test("Home links distinguish internal destinations and primary action", async ({ page, request }) => {
-  const html = await (await request.get("en/")).text()
-  expect(html).toContain('href="/flow-design/en/docs/">Get Started<span aria-hidden="true">→</span>')
-  await page.goto("en/")
-  const first = page.locator(".hero-home .hero-links a").first()
-  await expect(first).toHaveAttribute("href", "/flow-design/en/docs/")
-  await expect(first.locator("[aria-hidden=true]")).toHaveText("→")
-  await expect(first).toHaveCSS("background-color", "rgb(32, 32, 32)")
-  await page.goto("en/philosophy/")
-  await expect(page.locator(".hero-links a [aria-hidden=true]")).toHaveText("↗")
+test("integrated Home links keep their destination, arrow and primary action appearance", async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem("flow-design-theme", "light"))
+  for (const locale of ["ja", "en"] as const) {
+    const label = locale === "ja" ? "思想を読む" : "Read the philosophy"
+    const target = `/flow-design/${locale}/philosophy/`
+    const html = await (await request.get(`${locale}/`)).text()
+    expect(html).toContain(`href="${target}">${label}<span aria-hidden="true">→</span>`)
+    await page.goto(`${locale}/`)
+    const first = page.locator(".hero-home .hero-links a").first()
+    await expect(first).toHaveAttribute("href", target)
+    await expect(first).toContainText(label)
+    await expect(first.locator("[aria-hidden=true]")).toHaveText("→")
+    await expect(first).toHaveCSS("background-color", "rgb(32, 32, 32)")
+    await expect(first).toHaveCSS("border-top-width", "0px")
+    await page.goto(`${locale}/philosophy/`)
+    await expect(page.locator(".hero-links a [aria-hidden=true]")).toHaveText("↗")
+  }
 })
 
 test("theme, search, locale and keyboard focus remain usable", async ({ page }) => {
