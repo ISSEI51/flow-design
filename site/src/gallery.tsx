@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { ArrowLeft, ArrowUpRight, Maximize2, Minimize2, RotateCcw, ZoomIn } from "lucide-react"
 import { galleryPages, pages, pageUrl, type Locale, type SitePage } from "./content"
+import type { SiteTheme } from "./preferences"
 import "./gallery.css"
 
 const ManagedPreview = lazy(() => import("./managed-preview").then((module) => ({ default: module.ManagedPreview })))
@@ -55,9 +56,9 @@ export function GalleryIndex({ locale }: { locale: Locale }) {
   </div>
 }
 
-export function GalleryDetail({ locale, page }: { locale: Locale; page: SitePage }) {
+export function GalleryDetail({ locale, page, theme: siteTheme }: { locale: Locale; page: SitePage; theme: SiteTheme }) {
   const [device, setDevice] = useState<Device>(() => window.matchMedia("(max-width: 600px)").matches ? "mobile" : "desktop")
-  const [theme, setTheme] = useState<"light" | "dark">(() => document.documentElement.classList.contains("dark") ? "dark" : "light")
+  const [theme, setTheme] = useState(siteTheme)
   const [brand, setBrand] = useState<Brand>("neutral")
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [full, setFull] = useState(() => new URLSearchParams(window.location.search).get("fullscreen") === "1")
@@ -132,7 +133,7 @@ export function GalleryDetail({ locale, page }: { locale: Locale; page: SitePage
         <div className="gallery-segment" role="group" aria-label={locale === "ja" ? "画面幅" : "Viewport"}>{(["desktop", "tablet", "mobile"] as const).map((key) => <button type="button" key={key} aria-pressed={device === key} onClick={() => setDevice(key)}>{deviceNames[key]}</button>)}</div>
         <span className="gallery-viewport-size">{activeWidth} × {frameHeight} px · {percent}%</span>
       </div>
-      <div className="gallery-toolbar-selects"><label>{locale === "ja" ? "テーマ" : "Theme"}<select value={theme} onChange={(event) => setTheme(event.target.value as "light" | "dark")}><option value="light">Light</option><option value="dark">Dark</option></select></label><label>{locale === "ja" ? "色" : "Color"}<select value={brand} onChange={(event) => setBrand(event.target.value as Brand)}><option value="neutral">Neutral</option><option value="blue">Blue</option><option value="violet">Violet</option></select></label></div>
+      <div className="gallery-toolbar-selects"><label>{locale === "ja" ? "テーマ" : "Theme"}<select value={theme} onChange={(event) => setTheme(event.target.value as SiteTheme)}><option value="light">Light</option><option value="dark">Dark</option></select></label><label>{locale === "ja" ? "色" : "Color"}<select value={brand} onChange={(event) => setBrand(event.target.value as Brand)}><option value="neutral">Neutral</option><option value="blue">Blue</option><option value="violet">Violet</option></select></label></div>
       <div className="gallery-toolbar-actions"><button type="button" className="gallery-zoom" aria-pressed={!scaled} aria-disabled={fitScale >= 1 || undefined} title={fitScale >= 1 ? locale === "ja" ? "画面全体がすでに実寸で収まっています" : "The whole viewport already fits at actual size" : undefined} onClick={() => { if (fitScale < 1) setActualSize(!actualSize) }}><ZoomIn size={16} aria-hidden="true" />{locale === "ja" ? "実寸" : "Actual size"}</button><button type="button" onClick={reset}><RotateCcw size={16} aria-hidden="true" />{locale === "ja" ? "初期化" : "Reset"}</button><button type="button" ref={fullButton} onClick={() => setFullscreen(!full)}>{full ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}{full ? locale === "ja" ? "閉じる" : "Exit" : locale === "ja" ? "全画面" : "Fullscreen"}</button></div>
     </div>
     <div ref={stage} className="gallery-stage" role="region" aria-label={locale === "ja" ? "操作可能な画面" : "Interactive screen"} tabIndex={scrolls ? 0 : undefined} onKeyDown={scrolls ? onStageKeyDown : undefined}><div className="gallery-stage-inner" style={frameStyle}><Suspense fallback={<p className="gallery-loading">{locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…"}</p>}><ManagedPreview ref={preview} id={item.previewId} locale={locale} theme={theme} brand={brand} width={activeWidth} onStatus={setStatus} /></Suspense></div></div>

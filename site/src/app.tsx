@@ -1,27 +1,33 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react"
 import { Globe2, Menu, Moon, Search, Sun } from "lucide-react"
 import { useCommandShortcut, useCommandShortcutLabel } from "@/components/ui/command-shortcut"
 import { pageUrl, pages, type routeFromPath, type Locale, type SitePage } from "./content"
-import { applyTheme, preferredLocale, savedTheme, saveLocale, saveTheme, type ThemePreference } from "./preferences"
+import { applyTheme, preferredLocale, savedTheme, saveLocale, saveTheme, subscribeSystemTheme, systemTheme, type SiteTheme } from "./preferences"
 import { HomeContent, PhilosophyContent } from "./website-content"
 import "./website.css"
 
 const LazySearch = lazy(() => import("./search").then((module) => ({ default: module.SearchDialog })))
 const github = "https://github.com/ISSEI51/flow-design"
-const labels = { ja: { philosophy: "思想", docs: "Docs", gallery: "Gallery", search: "検索", theme: "テーマ", menu: "メニュー", github: "GitHub" }, en: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "Search", theme: "Theme", menu: "Menu", github: "GitHub" } }
+const labels = { ja: { philosophy: "思想", docs: "Docs", gallery: "Gallery", search: "検索", theme: "ダークモード", menu: "メニュー", github: "GitHub" }, en: { philosophy: "Philosophy", docs: "Docs", gallery: "Gallery", search: "Search", theme: "Dark mode", menu: "Menu", github: "GitHub" } }
 const heroLines: Partial<Record<SitePage["id"], Partial<Record<Locale, string[]>>>> = {
   home: { ja: ["画面ではなく、", "目的からゴールまでを", "デザインする。"], en: ["Design the journey, ", "not just the interface."] },
   gallery: { ja: ["完成した画面を", "体験する。"] },
   "theme-builder": { ja: ["製品らしさを、", "確かな基準から。"] },
 }
 
-export type PageContent = ComponentType<{ page: SitePage; locale: Locale; theme: ThemePreference }>
+export type PageContent = ComponentType<{ page: SitePage; locale: Locale; theme: SiteTheme }>
 
 export function App({ route, PageContent }: { route: ReturnType<typeof routeFromPath>; PageContent?: PageContent }) {
   const locale: Locale = route?.locale ?? preferredLocale(window.location.pathname)
   const page = route?.page ?? pages[0]
   const copy = page[locale]
-  const [theme, setTheme] = useState<ThemePreference>(savedTheme)
+  const [themePreference, setThemePreference] = useState(savedTheme)
+  const browserTheme = useSyncExternalStore(subscribeSystemTheme, systemTheme)
+  const theme = themePreference === "system" ? browserTheme : themePreference
+  const dark = theme === "dark"
+  const themeAction = dark
+    ? locale === "ja" ? "ライトモードに切り替える" : "Switch to light mode"
+    : locale === "ja" ? "ダークモードに切り替える" : "Switch to dark mode"
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchLoaded, setSearchLoaded] = useState(false)
   const searchReturnFocus = useRef<HTMLElement | null>(null)
@@ -37,15 +43,15 @@ export function App({ route, PageContent }: { route: ReturnType<typeof routeFrom
   const shortcutLabel = useCommandShortcutLabel()
   useCommandShortcut(() => openSearch())
   useEffect(() => {
-    if (!route) { window.location.replace(pageUrl(locale, "home")); return }
-    const media = window.matchMedia("(prefers-color-scheme: dark)")
-    const update = () => applyTheme(theme, media.matches)
-    update()
-    media.addEventListener("change", update)
-    return () => media.removeEventListener("change", update)
-  }, [locale, route, theme])
+    if (!route) window.location.replace(pageUrl(locale, "home"))
+  }, [locale, route])
+  useLayoutEffect(() => applyTheme(theme), [theme])
   const changeLocale = (next: Locale) => { saveLocale(next); window.location.assign(pageUrl(next, page.id)) }
-  const cycleTheme = () => { const next: ThemePreference = theme === "system" ? "light" : theme === "light" ? "dark" : "system"; saveTheme(next); setTheme(next) }
+  const toggleTheme = () => {
+    const next = dark ? "light" : "dark"
+    setThemePreference(next)
+    saveTheme(next)
+  }
   const nav: Array<"philosophy" | "docs" | "gallery"> = ["philosophy", "docs", "gallery"]
   const isThemeBuilder = page.id === "theme-builder"
   return <>
@@ -55,7 +61,7 @@ export function App({ route, PageContent }: { route: ReturnType<typeof routeFrom
       <nav className="desktop-nav" aria-label={locale === "ja" ? "メインナビゲーション" : "Main navigation"}>{nav.map((id) => <a key={id} href={pageUrl(locale, id)} aria-current={page.id === id ? "page" : undefined}>{labels[locale][id]}</a>)}<a href={github} target="_blank" rel="noreferrer">GitHub<span className="sr-only"> ({locale === "ja" ? "新しいタブ" : "new tab"})</span></a></nav>
       <div className="header-actions"><button type="button" className="search-trigger" aria-label={labels[locale].search} onClick={(event) => openSearch(event.currentTarget)}><Search size={18} aria-hidden="true"/><span>{labels[locale].search}</span><kbd>{shortcutLabel}</kbd></button>
         <label className="locale-control"><Globe2 size={18} aria-hidden="true"/><span className="sr-only">{locale === "ja" ? "言語" : "Language"}</span><select aria-label={locale === "ja" ? "言語" : "Language"} value={locale} onChange={(event) => changeLocale(event.target.value as Locale)}><option value="ja">日本語</option><option value="en">English</option></select></label>
-        <button className="icon-button" type="button" onClick={cycleTheme} aria-label={locale === "ja" ? `テーマ: ${theme}` : `Theme: ${theme}`} title={locale === "ja" ? `テーマ: ${theme}` : `Theme: ${theme}`}>{theme === "dark" ? <Moon size={18}/> : <Sun size={18}/>}</button>
+        <button className="icon-button" type="button" onClick={toggleTheme} aria-label={labels[locale].theme} aria-pressed={dark} title={themeAction}>{dark ? <Moon size={18} aria-hidden="true"/> : <Sun size={18} aria-hidden="true"/>}</button>
         <button className="icon-button mobile-menu-button" type="button" aria-label={labels[locale].menu} aria-expanded={menuOpen} aria-controls="mobile-nav" onClick={() => setMenuOpen((value) => !value)}><Menu size={20} aria-hidden="true"/></button>
       </div>
     </div><nav id="mobile-nav" className="mobile-nav" hidden={!menuOpen} aria-label={locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation"}>{nav.map((id) => <a key={id} href={pageUrl(locale, id)} aria-current={page.id === id ? "page" : undefined}>{labels[locale][id]}</a>)}<a href={github}>GitHub</a></nav></header>
