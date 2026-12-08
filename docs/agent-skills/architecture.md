@@ -24,4 +24,19 @@ The host project owns product rules and tests. Registry Pages supply typed UI ex
 
 Measure discovery metadata and initial body separately from conditional references. `node skills/flow-design/scripts/check-package.mjs` reports UTF-8 bytes for the discovery metadata, initial instruction body, and each reference. It resolves package links offline. In the Flow Design checkout, it also checks the Registry catalog and Button hashes and verifies pinned source paths against the fixed Git tree. The command is offline and has no write operations. With `--foundation-only`, it verifies the owned entry point before the five reference files are integrated; the default mode requires all five. Record the command, exit code, output, exact package commit, and the reference files actually opened in each behavioral test. Byte counts are reproducible; client-specific token counts are estimates unless a client exposes measured values.
 
+## Package size
+
+The checked candidate contains 519 UTF-8 bytes of frontmatter and 5,211 bytes of instruction body. Clients may expose only part of the frontmatter during discovery.
+
+| On-demand reference | UTF-8 bytes |
+| --- | ---: |
+| Philosophy | 8,251 |
+| Design | 8,545 |
+| Registry | 6,603 |
+| Implementation | 5,381 |
+| Review | 4,994 |
+| All references | 33,774 |
+
+The sum gives the upper bound for reading every full reference once. Use the observed access per task in the validation record to distinguish a targeted load from that upper bound.
+
 The seven behavioral tasks are Button, customer management, CSV Import, Dashboard, an existing UI improvement, integration in an existing SaaS, and review-only. Run each independently in Claude Code and Codex. Each run records the natural Japanese or English request, the artifact, the references read, validation, and any network access. A test that did not run or did not produce evidence is unverified, even if the package checker passes.
