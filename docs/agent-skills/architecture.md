@@ -26,7 +26,7 @@ Measure discovery metadata and initial body separately from conditional referenc
 
 ## Package size
 
-The checked candidate contains 519 UTF-8 bytes of frontmatter and 6,134 bytes of instruction body. Clients may expose only part of the frontmatter during discovery.
+The checked candidate contains 519 UTF-8 bytes of frontmatter and 6,296 bytes of instruction body. Clients may expose only part of the frontmatter during discovery.
 
 | On-demand reference | UTF-8 bytes |
 | --- | ---: |
