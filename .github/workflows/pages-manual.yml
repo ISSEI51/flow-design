@@ -28,7 +28,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Verify canonical main, Release, tag commit, and Quality run
+      - name: Verify canonical main, Release, tag commit, and short Quality jobs
         env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           GITHUB_TOKEN: ${{ github.token }}

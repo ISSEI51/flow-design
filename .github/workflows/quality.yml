@@ -241,7 +241,9 @@ jobs:
     steps:
       - run: echo 'The protected Environment review is recorded by GitHub.'
 
-  # 正式な check の名前は preview-full（公開の gate が job の名前で確かめる）。この名前は、この job だけに付ける。
+  # 正式な全件判定の check 名は preview-full のまま維持する。
+  # v0.1.0 の Pages gate は同一 SHA・最新 attempt の plan/static/site-browser/registry-install を判定し、
+  # この全件判定の完了や原票を待たない。全件の実行と原票の保存は継続する。
   # 対象の範囲では、前の job が失敗、取消、skipped でも実行して判定する（成功にしない）。範囲の外の PR では skipped のまま。
   # plan が成功しなかった場合は範囲が分からないため、実行して不合格にする（skipped を成功の代わりにしない）
   preview-full:
