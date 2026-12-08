@@ -155,14 +155,12 @@ test("focused Docs and Journey diagrams scroll horizontally with arrow keys", as
       const viewport = route === "docs"
         ? page.locator(".docs-diagram-library .docs-diagram-viewport").first()
         : page.locator(".philosophy-diagram .diagram-viewport")
+      const themeButton = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
+      await expect(themeButton).toHaveAttribute("aria-pressed", /^(true|false)$/)
       for (const theme of ["light", "dark"] as const) {
-        const themeButton = page.locator('button[aria-label^="Theme:"], button[aria-label^="テーマ:"]')
-        for (let attempt = 0; attempt < 3 && !(await themeButton.getAttribute("aria-label"))?.endsWith(theme); attempt++) {
-          const previous = (await themeButton.getAttribute("aria-label"))!
-          await themeButton.click()
-          await expect(themeButton).not.toHaveAttribute("aria-label", previous)
-        }
-        await expect(themeButton).toHaveAttribute("aria-label", new RegExp(`: ${theme}$`))
+        const pressed = String(theme === "dark")
+        if (await themeButton.getAttribute("aria-pressed") !== pressed) await themeButton.click()
+        await expect(themeButton).toHaveAttribute("aria-pressed", pressed)
         // Lazy image and font loading can change scrollY independently of the arrow key.
         await page.evaluate(() => document.fonts.ready)
         await viewport.scrollIntoViewIfNeeded()
