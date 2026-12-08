@@ -479,13 +479,13 @@ export function SystemBannerArea({
     if (shownAtSeq.current === null) return
     const recovered = outageSeq > shownAtSeq.current
     shownAtSeq.current = null
-    if (recovered) setNotice({ id: `recovered-${outageSeq}`, title: "接続が回復しました" })
+    if (recovered) setNotice({ id: `recovered-${outageSeq}`, title: systemAccountText("接続が回復しました", locale) })
   }, [hasConnectivity, outageSeq])
   // 再取得に成功した場合だけ「最新の内容を表示しています」と示す。失敗した領域がある場合は、その領域の表示に任せる
   const failedCount = monitor.recoveryFailures.length
   const shownNotice = notice && {
     ...notice,
-    description: failedCount > 0 ? "最新の内容を取得できなかった領域があります。その領域で取得し直してください。" : "最新の内容を表示しています。",
+    description: systemAccountText(failedCount > 0 ? "最新の内容を取得できなかった領域があります。その領域で取得し直してください。" : "最新の内容を表示しています。", locale),
   }
   useEffect(() => {
     if (!notice) return
@@ -496,6 +496,7 @@ export function SystemBannerArea({
   return (
     <SystemBanner
       data-testid="sys-banner"
+      locale={locale}
       className={className}
       issues={shown}
       settlingIds={stable.settlingIds}

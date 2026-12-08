@@ -1,0 +1,133 @@
+[
+  {
+    "name": "journey",
+    "altEn": "A user starts with a purpose, then moves through understanding the situation, deciding what to do, and taking action before reaching the goal. The sequence shows that the experience extends beyond a single interface.",
+    "titleEn": "The Journey from Purpose to Goal",
+    "width": 949,
+    "height": 202,
+    "textCellsJa": 10,
+    "sources": [
+      {
+        "path": "README.md",
+        "altJa": "目的（達成したいことがある）から、理解（状況が抵抗なく頭に入る）、判断（次に何をするか迷わない）、行動（自然に操作できる）を経て、ゴール（目的を達成する）へ進む流れ",
+        "captionJa": "図"
+      },
+      {
+        "path": "docs/web/registry-gallery/website-verification.md",
+        "altJa": "",
+        "captionJa": "図"
+      }
+    ],
+    "sitePages": [
+      "home",
+      "philosophy"
+    ],
+    "group": "foundation",
+    "sitePlacement": "direct"
+  },
+  {
+    "name": "layout",
+    "altEn": "The avoid example arranges identical icon-and-badge cards in a uniform three-column, two-row grid. The use example separates two content groups beneath a large heading through spacing and type hierarchy, with one thin divider between them.",
+    "titleEn": "Layout: Avoid and Use",
+    "width": 950,
+    "height": 448,
+    "textCellsJa": 4,
+    "sources": [
+      {
+        "path": "README.md",
+        "altJa": "避ける例：アイコンとバッジの付いた同じ形のカードを、3列2行の均一なグリッドで並べた画面。使う例：大きな見出しの下に、余白と文字の大きさの差で2つのまとまりを分け、まとまりの間には細い線を1本だけ引いた画面。",
+        "captionJa": "03 区切りは余白から"
+      }
+    ],
+    "sitePages": [
+      "home",
+      "philosophy"
+    ],
+    "group": "foundation",
+    "sitePlacement": "direct"
+  },
+  {
+    "name": "principles",
+    "altEn": "Make understanding effortless is the goal. Principles 02–07 support it by giving decisions a reason and following the order people think to create structure, removing purposeless elements and using familiar words to refine communication, and using familiar forms and reducing effort to make interactions easier. Keep what people need prevents those supporting principles from removing too much.",
+    "titleEn": "Eight Design Principles",
+    "width": 951,
+    "height": 652,
+    "textCellsJa": 13,
+    "sources": [
+      {
+        "path": "README.md",
+        "altJa": "8つの設計原則の関係。01「考えなくてもわかる」が目指すことであり、02から07がそれを支える。構造をつくる原則として02「すべてに理由がある」と03「考える順に並べる」、伝え方を整える原則として04「意味のない要素を置かない」と05「普段の言葉で伝える」、操作を軽くする原則として06「慣れた形と言葉を使う」と07「少ない負荷で目的に届く」がある。08「必要なものは削らない」は、02から07の減らしすぎを防ぐ。",
+        "captionJa": "8つの設計原則"
+      }
+    ],
+    "sitePages": [
+      "home",
+      "philosophy"
+    ],
+    "group": "foundation",
+    "sitePlacement": "direct"
+  },
+  {
+    "name": "process",
+    "altEn": "The process moves from understanding Purpose and People to designing Structure, Sequence, Interaction, and Visual design, then to Implementation and Verification. Verification results send the team back to whichever earlier step needs improvement.",
+    "titleEn": "Eight Design Steps",
+    "width": 981,
+    "height": 288,
+    "textCellsJa": 13,
+    "sources": [
+      {
+        "path": "README.md",
+        "altJa": "8つの設計ステップ。知る：01 目的、02 ユーザー。設計する：03 構造、04 順序、05 操作、06 見た目。つくる：07 実装。確かめる：08 確認。確認の結果に応じて、必要なステップへ戻って直す。",
+        "captionJa": "8つの設計ステップ"
+      }
+    ],
+    "sitePages": [
+      "home",
+      "philosophy"
+    ],
+    "group": "foundation",
+    "sitePlacement": "direct"
+  },
+  {
+    "name": "visual-language",
+    "altEn": "Eight principles guide the visual language: quiet elegance, generous space, using space before borders, clear typographic contrast, soft geometry, intentional color, rhythm and balance, and natural motion.",
+    "titleEn": "Eight Visual Design Principles",
+    "width": 949,
+    "height": 525,
+    "textCellsJa": 8,
+    "sources": [
+      {
+        "path": "README.md",
+        "altJa": "8つの美的基準の一覧。01 静けさと上品さ、02 豊かな余白、03 区切りは余白から、04 大胆な文字の強弱、05 柔らかな形、06 意図のある色、07 リズムとバランス、08 自然な動き。",
+        "captionJa": "8つの美的基準"
+      }
+    ],
+    "sitePages": [
+      "home",
+      "philosophy"
+    ],
+    "group": "foundation",
+    "sitePlacement": "direct"
+  },
+  {
+    "name": "wording",
+    "altEn": "Avoid a sentence that repeats a heading's meaning: use Customer management alone instead of adding that customers can be managed. Replace complex phrases with familiar wording, such as Business status, Reset filters, and No data available.",
+    "titleEn": "Clear Wording Without Repetition",
+    "width": 949,
+    "height": 493,
+    "textCellsJa": 13,
+    "sources": [
+      {
+        "path": "README.md",
+        "altJa": "原則04と05の例。避ける：見出し「顧客管理」の下に「顧客情報を管理できます。」と書く。使う：見出し「顧客管理」だけにする。言葉の言い換え：事業概況は事業の状況に、検索条件の初期化は条件をリセットに、対象レコードが存在しませんはデータがありませんにする。",
+        "captionJa": "05 普段の言葉で伝える"
+      }
+    ],
+    "sitePages": [
+      "home",
+      "philosophy"
+    ],
+    "group": "foundation",
+    "sitePlacement": "direct"
+  }
+]

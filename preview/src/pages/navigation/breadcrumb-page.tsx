@@ -59,7 +59,7 @@ function DeepBreadcrumb() {
     if (expanded) ref.current?.querySelector<HTMLElement>("[data-first]")?.focus()
   }, [expanded])
   return (
-    <Breadcrumb ref={ref} data-testid="breadcrumb-deep">
+    <Breadcrumb ref={ref} data-testid="breadcrumb-deep" aria-label={locale === "en" ? "Breadcrumb" : "パンくずリスト"}>
       <BreadcrumbList>
         <Home />
         <BreadcrumbSeparator />
@@ -90,6 +90,7 @@ function DeepBreadcrumb() {
 
 export function BreadcrumbPageDemo() {
   const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   return (
     <article>
       <PageHeader
@@ -99,7 +100,7 @@ export function BreadcrumbPageDemo() {
 
       <Section title={i18nText("基本")} lead={i18nText("ホームのアイコンと階層を並べる。上位の階層はリンク、現在位置は文字だけにする。")}>
         <Row label={i18nText("標準")} note={i18nText("文字 14px、要素の間 8px、区切りは ChevronRight（16px）")}>
-          <Breadcrumb data-testid="breadcrumb-basic">
+          <Breadcrumb data-testid="breadcrumb-basic" aria-label={locale === "en" ? "Breadcrumb" : "パンくずリスト"}>
             <BreadcrumbList>
               <Home />
               <BreadcrumbSeparator />
@@ -139,7 +140,7 @@ export function BreadcrumbPageDemo() {
 
       <Section title={i18nText("モバイル")} lead={i18nText("横幅を超えないよう、狭い画面では間の階層を省略する。長いラベルは折り返す。")}>
         <Row label={i18nText("狭い画面で省略")} note={i18nText("640px 未満で、間の階層を省略する")}>
-          <Breadcrumb data-testid="breadcrumb-responsive">
+          <Breadcrumb data-testid="breadcrumb-responsive" aria-label={locale === "en" ? "Breadcrumb" : "パンくずリスト"}>
             <BreadcrumbList>
               <Home />
               <BreadcrumbSeparator />

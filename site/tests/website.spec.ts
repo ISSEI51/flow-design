@@ -84,14 +84,20 @@ test("search opens representative Philosophy results in the correct language", a
 })
 
 test("established journey diagram is available in both themes with localized text alternatives", async ({ page, request }) => {
-  for (const mode of ["light", "dark"] as const) {
-    const response = await request.get(`diagrams/journey-${mode}.svg`)
-    expect(response.status()).toBe(200)
-    expect(response.headers()["content-type"]).toContain("image/svg+xml")
+  for (const locale of ["ja", "en"] as const) {
+    for (const mode of ["light", "dark"] as const) {
+      const response = await request.get(`diagrams/journey${locale === "en" ? "-en" : ""}-${mode}.svg`)
+      expect(response.status()).toBe(200)
+      expect(response.headers()["content-type"]).toContain("image/svg+xml")
+      if (locale === "en") expect(await response.text()).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff]/)
+    }
   }
   await page.emulateMedia({ colorScheme: "light" })
   await page.goto("en/philosophy/")
-  await expect(page.locator(".philosophy-diagram figcaption")).toContainText("purpose, understanding, decision, action, and goal")
+  await expect(page.locator(".philosophy-diagram figcaption")).toContainText("purpose to the outcome")
+  await expect(page.locator(".philosophy-diagram .diagram-light")).toHaveAttribute("src", /journey-en-light\.svg$/)
+  await expect(page.locator(".philosophy-diagram .diagram-light")).toHaveAttribute("alt", /understanding the situation/)
+  await expect(page.locator(".philosophy-journey .journey-steps")).toHaveCount(0)
   await expect(page.locator(".philosophy-diagram .diagram-light")).toBeVisible()
   expect(await page.locator(".philosophy-diagram .diagram-light").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await page.getByRole("button", { name: "Theme: system" }).click()
@@ -102,9 +108,120 @@ test("established journey diagram is available in both themes with localized tex
   await expect.poll(() => darkDiagram.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await page.goto("ja/philosophy/")
   await expect(page.locator(".philosophy-diagram figcaption")).toContainText("目的、理解、判断、行動、ゴール")
+  await expect(page.locator(".philosophy-diagram .diagram-light")).toHaveAttribute("src", /journey-light\.svg$/)
   await expect(page.locator(".philosophy-diagram .diagram-dark")).toHaveAttribute("alt", /目的から、状況を理解し/)
   await page.setViewportSize({ width: 390, height: 844 })
   const widths = await page.locator(".diagram-viewport").evaluate((region) => ({ visible: region.clientWidth, full: region.scrollWidth }))
   expect(widths.full).toBeGreaterThan(widths.visible)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test("Docs figures use the route language and selected theme in static HTML and the client", async ({ page, request }) => {
+  const cases = [
+    ["docs/design-tokens", "tokens"],
+    ["docs/components/button", "button-anatomy"],
+    ["docs/patterns/analysis-filters", "analysis-operations"],
+    ["docs/pages/member-management", "pages-administration-invitation"],
+  ] as const
+  for (const [route, name] of cases) {
+    for (const locale of ["ja", "en"] as const) {
+      const html = await (await request.get(`${locale}/${route}/`)).text()
+      const stem = `diagrams/${name}${locale === "en" ? "-en" : ""}`
+      expect(html).toContain(`${stem}-light.svg`)
+      expect(html).toContain(`${stem}-dark.svg`)
+      if (locale === "en") expect(html).not.toContain(`diagrams/${name}-light.svg`)
+    }
+    const svg = await (await request.get(`diagrams/${name}-en-light.svg`)).text()
+    expect(svg).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff、／〜（）]/)
+  }
+  await page.goto("en/docs/components/button/")
+  const light = page.locator(".docs-diagram .diagram-light").first()
+  await expect(light).toHaveAttribute("src", /button-anatomy-en-light\.svg$/)
+  await expect(light).toHaveAttribute("alt", /48px-high container/)
+  await expect(light).toBeVisible()
+  expect(await light.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await page.getByRole("button", { name: "Theme: system" }).click()
+  await page.getByRole("button", { name: "Theme: light" }).click()
+  const dark = page.locator(".docs-diagram .diagram-dark").first()
+  await dark.scrollIntoViewIfNeeded()
+  await expect(dark).toBeVisible()
+  await expect.poll(() => dark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+})
+
+test("focused Docs and Journey diagrams scroll horizontally with arrow keys", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const locale of ["ja", "en"] as const) {
+    for (const route of ["philosophy", "docs"] as const) {
+      await page.goto(`${locale}/${route}/`)
+      if (route === "docs") await page.locator(".docs-diagram-library details summary").first().click()
+      const viewport = route === "docs"
+        ? page.locator(".docs-diagram-library .docs-diagram-viewport").first()
+        : page.locator(".philosophy-diagram .diagram-viewport")
+      for (const theme of ["light", "dark"] as const) {
+        const themeButton = page.locator('button[aria-label^="Theme:"], button[aria-label^="テーマ:"]')
+        for (let attempt = 0; attempt < 3 && !(await themeButton.getAttribute("aria-label"))?.endsWith(theme); attempt++) {
+          const previous = (await themeButton.getAttribute("aria-label"))!
+          await themeButton.click()
+          await expect(themeButton).not.toHaveAttribute("aria-label", previous)
+        }
+        await expect(themeButton).toHaveAttribute("aria-label", new RegExp(`: ${theme}$`))
+        // Lazy image and font loading can change scrollY independently of the arrow key.
+        await page.evaluate(() => document.fonts.ready)
+        await viewport.scrollIntoViewIfNeeded()
+        const image = viewport.locator("img:visible")
+        await image.scrollIntoViewIfNeeded()
+        await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
+        await viewport.focus()
+        await expect(viewport).toBeFocused()
+        const before = await viewport.evaluate((element) => {
+          element.scrollLeft = 0
+          return { width: element.scrollWidth - element.clientWidth, y: window.scrollY }
+        })
+        expect(before.width).toBeGreaterThan(0)
+        await page.keyboard.press("ArrowRight")
+        const afterRight = await viewport.evaluate((element) => ({ x: element.scrollLeft, y: window.scrollY }))
+        expect(afterRight.x).toBeGreaterThan(0)
+        expect(afterRight.y).toBe(before.y)
+        await page.keyboard.press("ArrowLeft")
+        const afterLeft = await viewport.evaluate((element) => ({ x: element.scrollLeft, y: window.scrollY }))
+        expect(afterLeft.x).toBe(0)
+        expect(afterLeft.y).toBe(before.y)
+        await expect(viewport).toBeFocused()
+      }
+    }
+  }
+})
+
+test("diagram arrows retain default behavior when scrolling is unavailable", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("en/philosophy/")
+  const viewport = page.locator(".philosophy-diagram .diagram-viewport")
+  await viewport.focus()
+  const results = await viewport.evaluate((element) => {
+    const dispatch = (target: Element, key: string, options = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options })
+      target.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    element.scrollLeft = 0
+    const leftEdge = dispatch(element, "ArrowLeft")
+    const modified = ["altKey", "ctrlKey", "metaKey", "shiftKey"].map((key) => dispatch(element, "ArrowRight", { [key]: true }))
+    const child = dispatch(element.querySelector("img")!, "ArrowRight")
+    const button = document.querySelector("button") as HTMLButtonElement
+    button.focus()
+    const unfocused = dispatch(element, "ArrowRight")
+    element.focus()
+    element.scrollLeft = element.scrollWidth
+    const rightEdge = dispatch(element, "ArrowRight")
+    return { leftEdge, modified, child, unfocused, rightEdge, atRightEdge: element.scrollLeft === element.scrollWidth - element.clientWidth }
+  })
+  expect(results).toEqual({ leftEdge: false, modified: [false, false, false, false], child: false, unfocused: false, rightEdge: false, atRightEdge: true })
+  await page.setViewportSize({ width: 1280, height: 844 })
+  const noOverflow = await viewport.evaluate((element) => {
+    const event = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })
+    element.dispatchEvent(event)
+    return { prevented: event.defaultPrevented, overflow: element.scrollWidth - element.clientWidth }
+  })
+  expect(noOverflow.overflow).toBeLessThanOrEqual(0)
+  expect(noOverflow.prevented).toBe(false)
 })

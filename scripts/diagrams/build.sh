@@ -14,7 +14,7 @@ for g in "$ROOT"/scripts/diagrams/gen_pages_*.py; do
   python3 -I "$g" "$OUT"
 done
 if [ "$#" -eq 0 ]; then
-  set -- $(cd "$OUT" && ls *.drawio | sed 's/\.drawio$//')
+  set -- $(cd "$OUT" && ls *.drawio | sed 's/\.drawio$//' | grep -v -- '-en$')
 fi
 for f in "$@"; do
   for t in light dark; do
@@ -22,3 +22,5 @@ for f in "$@"; do
   done
   printf '%s %s\n' "$f" "$(grep -o 'width="[0-9]*px" height="[0-9]*px"' "$OUT/$f-light.svg" | head -1)"
 done
+python3 -I "$ROOT/scripts/diagrams/render-bilingual.py" "$@"
+python3 -I "$ROOT/scripts/diagrams/inventory.py"

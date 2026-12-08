@@ -18,6 +18,10 @@ const modes: [BulkMode, string][] = [
   ["request-fail", "要求を受け付けない"],
   ["incomplete", "結果が足りない・重複する"],
 ]
+const englishModes: Record<BulkMode, string> = {
+  success: "All succeeded", partial: "Partially failed", fail: "All failed", unknown: "Some results unknown",
+  "request-unknown": "Connection lost", "request-fail": "Request rejected", incomplete: "Missing or duplicate results",
+}
 
 function BulkOptions() {
   const __previewLocale = usePreviewLocale()
@@ -36,7 +40,7 @@ function BulkOptions() {
       <DemoControls legend={__previewLocale === "en" ? "Results from the simulated server" : "模擬のサーバーの結果"}>
         {modes.map(([v, l]) => (
           <Radio key={v} name="ba-mode" checked={mode === v} onChange={() => setMode(v)}>
-            {l}
+            {__previewLocale === "en" ? englishModes[v] : l}
           </Radio>
         ))}
       </DemoControls>

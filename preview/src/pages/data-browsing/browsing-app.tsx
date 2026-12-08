@@ -339,7 +339,7 @@ function ServerControls({
               ["request-fail", "要求を受け付けない"],
               ["incomplete", "結果が足りない・重複する"],
             ] as [BulkMode, string][]
-          ).map(([v, l]) => radio("bulk", v, companyServer.bulkMode, l, () => set(() => (companyServer.bulkMode = v))))}
+          ).map(([v, l]) => radio("bulk", v, companyServer.bulkMode, __previewLocale === "en" ? ({ success: "All succeeded", partial: "Partially failed", fail: "All failed", unknown: "Some results unknown", "request-unknown": "Connection lost", "request-fail": "Request rejected", incomplete: "Missing or duplicate results" } as Record<BulkMode, string>)[v] : l, () => set(() => (companyServer.bulkMode = v))))}
         </fieldset>
         <div className="flex flex-col gap-2">
           <p className="font-medium">{__previewLocale === "en" ? "Workspace" : "ワークスペース"}</p>

@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/sidebar"
 import { SidebarNav, type NavGroup as RegistryNavGroup, type NavItem as RegistryNavItem } from "@/patterns/sidebar-nav"
 import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale } from "../../preview-locale"
 
 // 顧客管理・契約管理の BtoB SaaS のナビゲーション。プレビュー（製品）側のコード。
 // 項目、現在位置、ユーザー情報は、コンポーネントではなくこの画面が持つ。
@@ -101,12 +102,12 @@ export type User = { name: string; email: string }
 
 // 画面が持つ項目（id）に、製品のルーティングで決まるリンク先（href）を付ける。
 // 子の項目を持つ親は、pageLabel がある場合だけ自身のページ（href）を持つ。
-function toRegistryGroups(groups: NavGroup[], hrefFor: (id: string) => string, text: (value: string) => string): RegistryNavGroup[] {
+function toRegistryGroups(groups: NavGroup[], hrefFor: (id: string) => string, text: (value: string) => string, locale: "ja" | "en"): RegistryNavGroup[] {
   return groups.map((g) => ({
     label: g.label && text(g.label),
     items: g.items.map((i): RegistryNavItem => {
       const { children, pageLabel, badge, badgeLabel, ...base } = i
-      const localBase = { ...base, label: text(base.label) }
+      const localBase = { ...base, label: text(base.label), childItemsLabel: locale === "en" ? `Items under ${text(base.label)}` : `${text(base.label)}の下の項目` }
       if (!children) return badge && badgeLabel ? { ...localBase, href: hrefFor(i.id), badge, badgeLabel: text(badgeLabel) } : { ...localBase, href: hrefFor(i.id) }
       const kids = children.map((c) => ({ ...c, label: text(c.label), href: hrefFor(c.id) }))
       if (pageLabel) return { ...localBase, href: hrefFor(i.id), pageLabel: text(pageLabel), children: kids }
@@ -135,7 +136,8 @@ export function AppSidebar({
   className?: string
 }) {
   const i18nText = useInteractionText()
-  const { isMobile, setOpenMobile } = useSidebar()
+  const locale = usePreviewLocale()
+  const { isMobile, setOpenMobile, open } = useSidebar()
 
   // ルーティングはこの画面の責務。移動したら、モバイルでは Sheet を閉じる。
   const go = (id: string) => (e: MouseEvent) => {
@@ -167,7 +169,8 @@ export function AppSidebar({
       </SidebarHeader>
       <SidebarContent>
         <SidebarNav
-          groups={toRegistryGroups(groups, hrefFor, i18nText)}
+          aria-label={locale === "en" ? "Main menu" : "メインメニュー"}
+          groups={toRegistryGroups(groups, hrefFor, i18nText, locale)}
           currentId={current}
           onNavigate={(id, e) => {
             e.preventDefault()
@@ -200,7 +203,7 @@ export function AppSidebar({
           </span>
         </div>
       </SidebarFooter>
-      <SidebarRail />
+      <SidebarRail aria-label={locale === "en" ? (open ? "Collapse menu" : "Expand menu") : (open ? "メニューを折りたたむ" : "メニューを展開する")} />
     </Sidebar>
   )
 }

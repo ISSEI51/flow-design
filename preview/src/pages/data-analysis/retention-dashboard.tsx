@@ -895,9 +895,10 @@ function drillContext(route: Route, workspace = "hq"): DrillContext {
 
 /** 分析の階層の Breadcrumb。1 つ上の階層で、履歴に戻り先がある場合は、履歴を戻る（条件と位置を復元する） */
 export function AnalysisBreadcrumb({ items }: { items: { label: string; href?: string }[] }) {
+  const locale = usePreviewLocale()
   const parentKey = historyState().fdParentKey
   return (
-    <Breadcrumb>
+    <Breadcrumb aria-label={locale === "en" ? "Breadcrumb" : "パンくずリスト"}>
       <BreadcrumbList>
         {items.map((it, i) => (
           <span key={i} className="contents">

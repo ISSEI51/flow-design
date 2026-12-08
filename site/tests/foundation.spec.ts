@@ -98,7 +98,7 @@ test("desktop and mobile layouts, theme, and screenshots", async ({ page }) => {
   await page.getByRole("button", { name: "Theme: system" }).click()
   await page.getByRole("button", { name: "Theme: light" }).click()
   await expect(page.locator("html")).toHaveClass(/dark/)
-  expect(await page.locator("body").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(21, 21, 21)")
+  expect(await page.locator("body").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(0, 0, 0)")
   await page.screenshot({ path: `${screenshotDir}/home-en-dark-desktop.png`, fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("ja/")

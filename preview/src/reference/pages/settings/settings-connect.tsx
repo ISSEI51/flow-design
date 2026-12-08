@@ -244,7 +244,7 @@ export function SettingsShellLayout(context: ReferenceLayoutContext & { locale?:
       {context.session && context.scope ? <SettingsSidebar {...context} locale={context.locale} /> : null}
       <AppShellBody>
         <AppShellHeader>
-          <SidebarTrigger className="-ml-2 md:hidden" />
+          <SidebarTrigger className="-ml-2 md:hidden" aria-label={context.locale === "en" ? "Menu" : "メニュー"} />
           <span className="truncate text-ui font-semibold">Reference Application</span>
         </AppShellHeader>
         <AppShellMain pageKey={pageKey} data-testid="settings-shell-main">
@@ -280,6 +280,7 @@ function SettingsSidebar({ router, session, scope, setWorkspace, backend, destin
       </SidebarHeader>
       <SidebarContent>
         <SidebarNav
+          aria-label={en ? "Main menu" : "メインメニュー"}
           groups={groups}
           currentId={currentId}
           onNavigate={(id, event) => {

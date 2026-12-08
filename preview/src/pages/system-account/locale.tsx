@@ -10,6 +10,11 @@ import type { PreviewLocale } from "../../preview-locale"
 // Exact source strings keep the Japanese demo unchanged. These translations are
 // limited to the System & Account preview; identifiers and mock server data stay stable.
 const english: Record<string, string> = {
+  "端末に合わせる": "Match device", "ライト": "Light", "ダーク": "Dark",
+  "日本（東京）": "Japan (Tokyo)", "シンガポール": "Singapore", "イギリス（ロンドン）": "United Kingdom (London)", "アメリカ（ロサンゼルス）": "United States (Los Angeles)",
+  "行を 40px にして、多くの行を表示します。": "Use 40px rows to show more records.",
+  "行を 48px にします。": "Use 48px rows.",
+  "テーマ、表示言語、タイムゾーンは標準の設定です。": "Theme, language, and time zone are at their defaults.",
   "成功": "Success", "失敗": "Failed", "キャンセル": "Cancel", "保存": "Save", "保存する": "Save",
   "削除": "Delete", "閉じる": "Close", "再試行": "Retry", "次へ": "Continue", "完了": "Complete",
   "スキップ": "Skip", "表示": "Display", "非表示": "Hidden", "状態": "Status", "結果": "Result",
@@ -1318,6 +1323,9 @@ Object.assign(english, {
   "応答なし（サーバーでは保存される）": "No response (saved on server)",
   "接続やサービスは回復したが、再取得や保存の結果の確認が終わっていない": "Connection or service recovered, but refresh or save confirmation is still in progress",
   "接続を確認していない": "Connection not checked",
+  "接続を確認している（まだ確認していない）": "Checking connection (not yet confirmed)",
+  "最新の内容を取得できなかった領域があります。その領域で取得し直してください。": "Some areas could not be refreshed. Retry in those areas.",
+  "最新の内容を表示しています。": "Showing the latest content.",
   "接続を確認しています。確認できるまで、書き出しを開始できません。": "Checking the connection. Export cannot start until confirmed.",
   "接続を確認できるまで、保存を受け付けません": "Saving is unavailable until the connection is confirmed",
   "保存を受け付けます": "Saving is available",

@@ -288,8 +288,8 @@ const sheetRoutes = (locale: "ja" | "en"): ReferenceRouteRenderers => ({ ...crea
 // ---------------------------------------------------------------- 個別のプレビュー
 // 4 つの個別のプレビューは、同じ 4 つの route を接続し、最初に開く移動先だけが異なる（一覧 → 簡易の詳細 → 詳細 → 編集 → 保存 → 一覧の流れを、
 // どのプレビューからでも確かめられる）。それぞれ独立した模擬のバックエンドのインスタンスを持つ
-export const DataListPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-data-list" initial={destination("data.list")} routes={createDataManagementRoutes(locale)} />
-export const RecordDetailPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-detail" initial={destination("data.detail", { customerId: "cus_0002" })} routes={createDataManagementRoutes(locale)} />
-export const RecordCreatePreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-create" initial={destination("data.create")} routes={createDataManagementRoutes(locale)} />
-export const RecordEditPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-edit" initial={destination("data.edit", { customerId: "cus_0002" })} routes={createDataManagementRoutes(locale)} />
-export const RecordCreateSheetPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-create-sheet" initial={destination("data.list")} routes={sheetRoutes(locale)} />
+export const DataListPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-data-list" initial={destination("data.list")} routes={createDataManagementRoutes(locale)} locale={locale} />
+export const RecordDetailPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-detail" initial={destination("data.detail", { customerId: "cus_0002" })} routes={createDataManagementRoutes(locale)} locale={locale} />
+export const RecordCreatePreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-create" initial={destination("data.create")} routes={createDataManagementRoutes(locale)} locale={locale} />
+export const RecordEditPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-edit" initial={destination("data.edit", { customerId: "cus_0002" })} routes={createDataManagementRoutes(locale)} locale={locale} />
+export const RecordCreateSheetPreview = ({ locale = "ja" }: { locale?: "ja" | "en" }) => <ReferencePreview base="pages-record-create-sheet" initial={destination("data.list")} routes={sheetRoutes(locale)} locale={locale} />

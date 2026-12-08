@@ -24,6 +24,7 @@ import { Compare, Row, Section } from "../../layout/section"
 import { PageHeader } from "../../layout/page-header"
 import { AppSidebar, pageLabels, type NavGroup } from "./app-sidebar"
 import { useInteractionText } from "../interaction-i18n"
+import { usePreviewLocale } from "../../preview-locale"
 
 const user = { name: "佐藤 花子", email: "hanako.sato@example.com" }
 
@@ -50,11 +51,12 @@ function Frame({ testId, children, className }: { testId: string; children: Reac
 
 function Inset({ title }: { title: string }) {
   const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { state, isMobile } = useSidebar()
   return (
     <SidebarInset render={<div />} className="min-h-0 overflow-auto">
       <div className="flex min-h-14 items-center gap-2 px-4">
-        <SidebarTrigger className="-ml-2" />
+        <SidebarTrigger className="-ml-2" aria-label={locale === "en" ? "Menu" : "メニュー"} />
       </div>
       <div className="px-6 pb-6">
         <p className="text-heading" data-testid="frame-title">

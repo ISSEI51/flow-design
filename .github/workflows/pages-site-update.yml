@@ -1,0 +1,85 @@
+name: Update Pages website (manual, v0.1.0 unchanged)
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Exact reviewed main commit containing the website update (40 lowercase hex characters)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: pages-publication
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Verify main, unchanged release, and short site Quality jobs
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/site-update-gate.mjs
+      - name: Reject uncleared images in the website source
+        run: node scripts/quality/check-source-archive.mjs
+      - run: npm ci
+      - run: npm run quality:source
+      - run: npm run quality:licenses
+      - run: npm run deps:verify
+      - run: npm run registry:verify
+      - run: node --test scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs
+      - name: Verify fixed archive, tarball, and latest URLs before site build
+        run: |
+          node scripts/registry/publish-artifacts.mjs "$RUNNER_TEMP/site-update-registry"
+          node scripts/quality/check-release-http.mjs isolated "$RUNNER_TEMP/site-update-registry"
+          node scripts/quality/site-update-artifact.mjs "$RUNNER_TEMP/site-update-registry"
+      - run: npm run quality:site
+      - run: npm run quality:artifact
+      - name: Recheck fixed archive, tarball, and latest URLs in upload directory
+        run: |
+          node scripts/quality/check-release-http.mjs isolated
+          node scripts/quality/site-update-artifact.mjs
+      - name: Upload only the verified static site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/dist
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Recheck main immediately before deployment
+        shell: bash
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$APPROVED_SHA"
+          expected="$(printf '%s\trefs/heads/main' "$APPROVED_SHA")"
+          actual="$(git ls-remote --exit-code https://github.com/ISSEI51/flow-design.git refs/heads/main)"
+          test "$actual" = "$expected"
+      - name: Deploy the verified artifact from this workflow run
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

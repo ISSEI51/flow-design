@@ -1,5 +1,7 @@
 import { useEffect, useState, type ComponentType } from "react"
 import { pages, pageUrl, type Locale, type SitePage } from "./content"
+import { DiagramFigures } from "./diagram-figure"
+import diagramManifest from "../content/diagrams.json"
 import type { ThemePreference } from "./preferences"
 import "./docs.css"
 
@@ -89,6 +91,7 @@ function SourceSections({ page, locale }: { page: SitePage; locale: Locale }) {
     {locale === "ja" && lead.length > 0 && <div className="docs-source-lead">{lead.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>}
     {locale === "ja" && headings.length > 0 && <div className="docs-topics"><h3>主な見出し</h3><ul>{headings.map((heading, index) => <li key={`${heading}-${index}`}>{heading}</li>)}</ul></div>}
     {locale === "en" && <div className="docs-guide">{guide?.map((section) => <section key={section.title}><h3>{section.title}</h3><p>{section.text}</p>{section.rows && <GuidelineRows rows={section.rows}/>}{section.example && <CodeExample code={section.example}/>}</section>)}</div>}
+    <DiagramFigures source={source} locale={locale} diagrams={diagramManifest.diagrams}/>
     <a href={`${repo}${source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "確定済みの資料を読む ↗" : "Read the source specification (Japanese) ↗"}</a>
   </section>
 }
@@ -205,13 +208,20 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
 }
 
 function IndexPage({ locale }: { locale: Locale }) {
-  return <div className="docs-index"><header><p className="section-index">DOCUMENTATION / 01</p><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{locale === "ja" ? "用途を選び、設計判断を確認し、実装へ進む。既存の確定資料と Registry のソースに接続します。" : "Choose what you need, review the design decision, and connect the Registry source to your product."}</p></header>
+  return <div className="docs-index"><header><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{locale === "ja" ? "用途を選び、設計判断を確認し、実装へ進む。既存の確定資料と Registry のソースに接続します。" : "Choose what you need, review the design decision, and connect the Registry source to your product."}</p></header>
     <nav className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">↗</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">↗</span></a>}</nav>
     {groups.map((group) => {
       const items = pages.filter((page) => page.docs?.layer === group)
       const sections = [...new Set(items.map((page) => page.docs!.group))]
       return <section id={`${group}s`} className="docs-index-group" key={group}><div className="docs-index-intro"><p className="section-index">{locale === "ja" ? japaneseGroupName[group] : groupName[group].toUpperCase()}</p><h2>{locale === "ja" ? japaneseGroupName[group] : groupName[group]}</h2><p>{group === "component" ? (locale === "ja" ? "39 種類の操作と表示の部品。" : "39 controls and display elements.") : group === "pattern" ? (locale === "ja" ? "27 種類の画面を組み立てる方法。" : "27 ways to connect components into a workflow.") : (locale === "ja" ? "20 種類の業務画面の参照実装。" : "20 reference implementations for product screens.")}</p></div><div>{sections.map((section) => <div className="docs-subgroup" key={section}><h3>{categoryName(section, locale)}</h3><ul>{items.filter((page) => page.docs?.group === section).map((page) => <li key={page.id}><a href={pageUrl(locale, page.id)}>{page[locale].heading}<span aria-hidden="true">↗</span></a></li>)}</ul></div>)}</div></section>
     })}
+    <section className="docs-index-diagrams" aria-label={locale === "ja" ? "Web の構成図" : "Web architecture diagrams"}><DiagramFigures source="docs/web/stack.md" locale={locale} diagrams={diagramManifest.diagrams}/></section>
+    <section className="docs-diagram-library" aria-labelledby="docs-diagram-library-title"><h2 id="docs-diagram-library-title">{locale === "ja" ? "その他の図" : "Additional diagrams"}</h2><p>{locale === "ja" ? "確定資料から参照する図を、言語とテーマに合わせて表示します。" : "Figures from the source specifications are shown in the selected language and theme."}</p>
+      {([['foundation', '基礎', 'Foundation'], ['components', 'コンポーネント', 'Components'], ['patterns', 'パターン', 'Patterns'], ['pages', 'ページ', 'Pages']] as const).map(([group, ja, en]) => {
+        const names = diagramManifest.diagrams.filter((diagram) => diagram.sitePlacement === "library" && diagram.group === group).map((diagram) => diagram.name)
+        return names.length > 0 && <details key={group}><summary>{locale === "ja" ? ja : en} ({names.length})</summary><DiagramFigures source="" locale={locale} names={names} diagrams={diagramManifest.diagrams}/></details>
+      })}
+    </section>
   </div>
 }
 
@@ -247,7 +257,7 @@ function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
   const copy = page[locale]
   return <article className="docs-general"><p className="section-index">DOCUMENTATION</p><h1>{copy.heading}</h1><p className="docs-lead">{copy.body}</p>
     {page.id === "docs-get-started" && <><h2>{locale === "ja" ? "最初の手順" : "First steps"}</h2><ol><li>{locale === "ja" ? "技術構成と Design Tokens を確認する。" : "Review the technology stack and Design Tokens."}</li><li>{locale === "ja" ? "使う Component、Pattern、Page を選ぶ。" : "Choose the Components, Patterns, or Pages you need."}</li><li>{locale === "ja" ? "対象の利用条件と公開 API を確認する。" : "Review each item's usage conditions and public API."}</li><li>{locale === "ja" ? "検品済みアイテムに表示される Registry の導入コマンドを使う。" : "Use a Registry install command only when it appears for a validated item."}</li></ol><h2>{locale === "ja" ? "既存プレビューを実行する" : "Run the existing preview"}</h2><pre><code>{"git clone https://github.com/ISSEI51/flow-design.git\ncd flow-design\nnpm ci\nnpm run typecheck\nnpm run preview:build\nnpm run preview:dev"}</code></pre></>}
-    {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す ↗" : "Try Theme Builder ↗"}</a></p>}</>}
+    {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><DiagramFigures source={page.source} locale={locale} diagrams={diagramManifest.diagrams}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す ↗" : "Try Theme Builder ↗"}</a></p>}</>}
     {page.id === "docs-registry" && <><h2>Registry</h2><p>{locale === "ja" ? "導入コマンドは CLI で検品済みのアイテムだけに表示します。配布は正式公開前です。" : "Install commands appear only for items validated with the CLI. Distribution has not been formally published."}</p><a href={`${repo}docs/web/registry-gallery/foundation.md`} target="_blank" rel="noreferrer">{locale === "ja" ? "Registry 契約 ↗" : "Registry contract ↗"}</a></>}
     {page.id === "changelog" && <><h2>{locale === "ja" ? "正式リリース" : "Formal releases"}</h2><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
     <p className="docs-back"><a href={pageUrl(locale, "docs")}>{locale === "ja" ? "← Docs 一覧へ" : "← All docs"}</a></p>

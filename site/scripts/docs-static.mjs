@@ -1,6 +1,25 @@
 /** Docs-only static body fragment. The Website owner composes it with the shared shell. */
 import { readFileSync } from "node:fs"
 const englishGuidance = JSON.parse(readFileSync("site/content/docs-guidance.en.json", "utf8"))
+const diagramManifest = JSON.parse(readFileSync("site/content/diagrams.json", "utf8"))
+
+export function renderDiagramsStatic(source, locale, escape, names = null) {
+  return `<div class="docs-figures">${diagramManifest.diagrams.filter((diagram) => (source ? diagram.sources.some((entry) => entry.path === source) : true) && (!names || names.includes(diagram.name))).map((diagram) => {
+    const reference = diagram.sources.find((entry) => entry.path === source) ?? diagram.sources[0]
+    const stem = `/flow-design/diagrams/${diagram.name}${locale === "en" ? "-en" : ""}`
+    const caption = locale === "ja" ? reference.captionJa : diagram.titleEn
+    const alt = locale === "ja" ? reference.altJa || reference.captionJa : diagram.altEn
+    return `<figure class="docs-diagram"><div class="docs-diagram-viewport" tabindex="0" role="region" aria-label="${escape(caption)}"><img class="diagram-light" src="${stem}-light.svg" alt="${escape(alt)}" width="${diagram.width}" height="${diagram.height}" loading="lazy" decoding="async"><img class="diagram-dark" src="${stem}-dark.svg" alt="${escape(alt)}" width="${diagram.width}" height="${diagram.height}" loading="lazy" decoding="async"></div><figcaption>${escape(caption)}</figcaption></figure>`
+  }).join("")}</div>`
+}
+
+function renderDiagramLibrary(locale, escape) {
+  const groups = [["foundation", "基礎", "Foundation"], ["components", "コンポーネント", "Components"], ["patterns", "パターン", "Patterns"], ["pages", "ページ", "Pages"]]
+  return `<section class="docs-diagram-library" aria-labelledby="static-diagrams"><h2 id="static-diagrams">${locale === "ja" ? "その他の図" : "Additional diagrams"}</h2><p>${locale === "ja" ? "確定資料から参照する図を、言語とテーマに合わせて表示します。" : "Figures from the source specifications are shown in the selected language and theme."}</p>${groups.map(([group, ja, en]) => {
+    const names = diagramManifest.diagrams.filter((diagram) => diagram.sitePlacement === "library" && diagram.group === group).map((diagram) => diagram.name)
+    return names.length ? `<details><summary>${locale === "ja" ? ja : en} (${names.length})</summary>${renderDiagramsStatic("", locale, escape, names)}</details>` : ""
+  }).join("")}</section>`
+}
 
 function renderGuidelineRows(rows, escape) {
   const table = `<div class="docs-props docs-guidelines"><table><thead><tr><th scope="col">Avoid</th><th scope="col">Why</th><th scope="col">Use instead</th></tr></thead><tbody>${rows.map((row) => `<tr><th scope="row">${escape(row.avoid)}</th><td>${escape(row.reason)}</td><td>${escape(row.instead)}</td></tr>`).join("")}</tbody></table></div>`
@@ -35,12 +54,12 @@ export function renderDocsStatic(page, locale, pages, url, escape) {
   const themeBuilderHref = themeBuilder ? escape(url(locale, themeBuilder)) : null
   if (page.id === "docs") {
     const themeBuilderEntry = themeBuilderHref ? `<nav aria-label="${locale === "ja" ? "導入と基礎" : "Start and foundation"}"><a href="${themeBuilderHref}">Theme Builder</a></nav>` : ""
-    return themeBuilderEntry + ["component", "pattern", "page"].map((group) => `<section aria-labelledby="static-${group}"><h2 id="static-${group}">${group === "component" ? "Components" : group === "pattern" ? "Patterns" : "Pages"}</h2><ul>${pages.filter((candidate) => candidate.docs?.layer === group).map((candidate) => `<li><a href="${url(locale, candidate)}">${escape(candidate[locale].heading)}</a></li>`).join("")}</ul></section>`).join("")
+    return themeBuilderEntry + ["component", "pattern", "page"].map((group) => `<section aria-labelledby="static-${group}"><h2 id="static-${group}">${group === "component" ? "Components" : group === "pattern" ? "Patterns" : "Pages"}</h2><ul>${pages.filter((candidate) => candidate.docs?.layer === group).map((candidate) => `<li><a href="${url(locale, candidate)}">${escape(candidate[locale].heading)}</a></li>`).join("")}</ul></section>`).join("") + renderDiagramsStatic("docs/web/stack.md", locale, escape) + renderDiagramLibrary(locale, escape)
   }
-  if (page.id === "docs-design-tokens" && themeBuilderHref) return `<p><a href="${themeBuilderHref}">${locale === "ja" ? "Theme Builder で試す ↗" : "Try Theme Builder ↗"}</a></p>`
+  if (page.id === "docs-design-tokens" && themeBuilderHref) return `<p><a href="${themeBuilderHref}">${locale === "ja" ? "Theme Builder で試す ↗" : "Try Theme Builder ↗"}</a></p>${renderDiagramsStatic(page.source, locale, escape)}`
   if (page.docs) {
     const guidance = locale === "en" ? (englishGuidance[page.source] ?? []).map((section, index) => `<section aria-labelledby="static-guide-${index}"><h2 id="static-guide-${index}">${escape(section.title)}</h2><p>${escape(section.text)}</p>${section.rows ? renderGuidelineRows(section.rows, escape) : ""}${section.example ? `<pre><code>${escape(section.example)}</code></pre>` : ""}</section>`).join("") : ""
-    return `<section aria-labelledby="static-overview"><h2 id="static-overview">${locale === "ja" ? "利用判断" : "When to use"}</h2><p>${escape(page[locale].usage)}</p></section>${guidance}`
+    return `<section aria-labelledby="static-overview"><h2 id="static-overview">${locale === "ja" ? "利用判断" : "When to use"}</h2><p>${escape(page[locale].usage)}</p></section>${guidance}${renderDiagramsStatic(page.source, locale, escape)}`
   }
   return ""
 }
