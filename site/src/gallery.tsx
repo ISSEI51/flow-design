@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react"
-import { ArrowLeft, ArrowUpRight, Maximize2, Minimize2, RotateCcw, ZoomIn } from "lucide-react"
+import { ArrowLeft, ArrowRight, ArrowUpRight, Maximize2, Minimize2, RotateCcw, ZoomIn } from "lucide-react"
 import { galleryPages, pages, pageUrl, type Locale, type SitePage } from "./content"
 import type { SiteTheme } from "./preferences"
 import "./gallery.css"
@@ -35,15 +35,16 @@ const categoryNames: Record<string, { ja: string; en: string }> = {
 }
 const imageUrl = (item: SitePage, locale: Locale) => `/flow-design/${locale === "en" && item.gallery?.imageEn ? item.gallery.imageEn : `gallery-images/${item.gallery?.previewId}.jpg`}`
 const app = galleryPages.find((item) => item.gallery?.previewId === "reference-app")!
+const referenceImageUrl = (locale: Locale, theme: SiteTheme) => `/flow-design/images/reference-application-dashboard${locale === "en" ? "-en" : ""}${theme === "dark" ? "-dark" : ""}.png`
 
-export function GalleryIndex({ locale }: { locale: Locale }) {
+export function GalleryIndex({ locale, theme }: { locale: Locale; theme: SiteTheme }) {
   const [category, setCategory] = useState("all")
   const shown = galleryPages.filter((item) => item !== app && (category === "all" || item.gallery?.category === category))
   return <div className="gallery-index">
     <header className="gallery-heading"><p>Gallery</p><h1 aria-label={locale === "ja" ? "完成した画面を体験する。" : undefined}>{locale === "ja" ? <><span>完成した画面を</span><span>体験する。</span></> : "Explore working screens."}</h1><p>{locale === "ja" ? "画面を見て、操作して、設計の理由を確かめる。" : "See the screens, use them, and understand their design."}</p></header>
     <a className="gallery-feature" href={pageUrl(locale, app.id)}>
-      <div className="gallery-feature-copy"><span>Reference Application</span><h2 aria-label={locale === "ja" ? "20の画面が、ひとつの仕事につながる。" : undefined}>{locale === "ja" ? <><span>20の画面が、</span><span>ひとつの仕事に</span><span>つながる。</span></> : "Twenty screens. One connected journey."}</h2><p>{locale === "ja" ? "架空の業務アプリで、登録から分析までを体験できます。" : "Explore a fictional business application, from records to analysis."}</p><strong>{locale === "ja" ? "アプリを体験する" : "Explore the application"}<ArrowUpRight size={18} aria-hidden="true" /></strong></div>
-      <img src={imageUrl(app, locale)} alt={locale === "ja" ? "Reference Application の画面" : "Reference Application screen"} loading="eager" />
+      <div className="gallery-feature-copy"><span>Reference Application</span><h2 aria-label={locale === "ja" ? "20の画面が、ひとつの仕事につながる。" : undefined}>{locale === "ja" ? <><span>20の画面が、</span><span>ひとつの仕事に</span><span>つながる。</span></> : "Twenty screens. One connected journey."}</h2><p>{locale === "ja" ? "架空の業務アプリで、登録から分析までを体験できます。" : "Explore a fictional business application, from records to analysis."}</p><strong>{locale === "ja" ? "アプリを体験する" : "Explore the application"}<ArrowRight size={18} aria-hidden="true" /></strong></div>
+      <img src={referenceImageUrl(locale, theme)} alt={locale === "ja" ? "Reference Application の画面" : "Reference Application screen"} loading="eager" />
     </a>
     <section className="gallery-collection" aria-label={locale === "ja" ? "20種類の画面" : "20 pages"}>
       <div className="gallery-collection-heading"><h2>{locale === "ja" ? "画面を探す" : "Browse pages"}</h2><span>{shown.length} / 20</span></div>
@@ -51,7 +52,7 @@ export function GalleryIndex({ locale }: { locale: Locale }) {
         <button type="button" aria-pressed={category === "all"} onClick={() => setCategory("all")}>{locale === "ja" ? "すべて" : "All"}</button>
         {categories.map((id) => <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}>{categoryNames[id][locale]}</button>)}
       </div>
-      <div className="gallery-grid">{shown.map((item) => <a className="gallery-card" key={item.id} href={pageUrl(locale, item.id)}><div className="gallery-card-image"><img src={imageUrl(item, locale)} alt="" loading="lazy" /></div><div className="gallery-card-caption"><div><span>{categoryNames[item.gallery!.category][locale]}</span><h3>{item[locale].heading}</h3></div><ArrowUpRight size={19} aria-hidden="true" /></div></a>)}</div>
+      <div className="gallery-grid">{shown.map((item) => <a className="gallery-card" key={item.id} href={pageUrl(locale, item.id)}><div className="gallery-card-image"><img src={imageUrl(item, locale)} alt="" loading="lazy" /></div><div className="gallery-card-caption"><div><span>{categoryNames[item.gallery!.category][locale]}</span><h3>{item[locale].heading}</h3></div><ArrowRight size={19} aria-hidden="true" /></div></a>)}</div>
     </section>
   </div>
 }
@@ -138,6 +139,6 @@ export function GalleryDetail({ locale, page, theme: siteTheme }: { locale: Loca
     </div>
     <div ref={stage} className="gallery-stage" role="region" aria-label={locale === "ja" ? "操作可能な画面" : "Interactive screen"} tabIndex={scrolls ? 0 : undefined} onKeyDown={scrolls ? onStageKeyDown : undefined}><div className="gallery-stage-inner" style={frameStyle}><Suspense fallback={<p className="gallery-loading">{locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…"}</p>}><ManagedPreview ref={preview} id={item.previewId} locale={locale} theme={theme} brand={brand} width={activeWidth} onStatus={setStatus} /></Suspense></div></div>
     <p className="gallery-status" role="status">{status === "loading" ? locale === "ja" ? "画面を読み込んでいます…" : "Loading screen…" : status === "error" ? locale === "ja" ? "画面を読み込めませんでした。初期化をお試しください。" : "The screen could not load. Try Reset." : readyText}</p>
-    {!full && <div className="gallery-detail-notes"><section><h2>{locale === "ja" ? "設計の要点" : "Design notes"}</h2><p>{item.note[locale]}</p><a href={pageUrl(locale, installationPage?.id ?? "docs")}>{locale === "ja" ? "Docsで導入方法を見る" : "Read installation in Docs"}<ArrowUpRight size={16} aria-hidden="true" /></a><a href={`https://github.com/ISSEI51/flow-design/blob/main/${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Pageの設計資料" : "Page design reference"}<ArrowUpRight size={16} aria-hidden="true" /></a></section><section><h2>{locale === "ja" ? "使用するPatterns" : "Patterns used"}</h2>{allPatterns.length ? <ul>{allPatterns.map((source) => { const pattern = pages.find((candidate) => candidate.docs?.layer === "pattern" && candidate.source === source); return <li key={source}><a href={pattern ? pageUrl(locale, pattern.id) : `https://github.com/ISSEI51/flow-design/blob/main/${source}`} target={pattern ? undefined : "_blank"} rel={pattern ? undefined : "noreferrer"}>{pattern?.[locale].heading ?? source.split("/").at(-1)?.replace(".md", "").replaceAll("-", " ")}<ArrowUpRight size={15} aria-hidden="true" /></a></li> })}</ul> : <a href={pageUrl(locale, "docs")}>{locale === "ja" ? "DocsでPatternsを見る" : "Explore Patterns in Docs"}<ArrowUpRight size={16} aria-hidden="true" /></a>}</section></div>}
+    {!full && <div className="gallery-detail-notes"><section><h2>{locale === "ja" ? "設計の要点" : "Design notes"}</h2><p>{item.note[locale]}</p><a href={pageUrl(locale, installationPage?.id ?? "docs")}>{locale === "ja" ? "Docsで導入方法を見る" : "Read installation in Docs"}<ArrowRight size={16} aria-hidden="true" /></a><a href={`https://github.com/ISSEI51/flow-design/blob/main/${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Pageの設計資料" : "Page design reference"}<ArrowUpRight size={16} aria-hidden="true" /></a></section><section><h2>{locale === "ja" ? "使用するPatterns" : "Patterns used"}</h2>{allPatterns.length ? <ul>{allPatterns.map((source) => { const pattern = pages.find((candidate) => candidate.docs?.layer === "pattern" && candidate.source === source); return <li key={source}><a href={pattern ? pageUrl(locale, pattern.id) : `https://github.com/ISSEI51/flow-design/blob/main/${source}`} target={pattern ? undefined : "_blank"} rel={pattern ? undefined : "noreferrer"}>{pattern?.[locale].heading ?? source.split("/").at(-1)?.replace(".md", "").replaceAll("-", " ")}{pattern ? <ArrowRight size={15} aria-hidden="true" /> : <ArrowUpRight size={15} aria-hidden="true" />}</a></li> })}</ul> : <a href={pageUrl(locale, "docs")}>{locale === "ja" ? "DocsでPatternsを見る" : "Explore Patterns in Docs"}<ArrowRight size={16} aria-hidden="true" /></a>}</section></div>}
   </div>
 }

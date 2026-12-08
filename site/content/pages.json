@@ -3397,6 +3397,7 @@
   },
   {
     "id": "docs-pattern-period-comparison",
+    "searchTerms": { "ja": ["期間比較"] },
     "published": false,
     "path": "docs/patterns/period-comparison",
     "source": "docs/web/patterns/period-comparison.md",

@@ -80,7 +80,7 @@ async function scan(dir) {
       markdownHeadingCount += headings.length
       const document = `docs/${relative}`
       const routed = pages.find((candidate) => candidate.source === document && (candidate.docs || candidate.id === "changelog" || candidate.id === "docs-get-started" || candidate.id === "docs-design-tokens" || candidate.id === "docs-registry"))
-      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
+      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), ...(routed?.searchTerms?.ja?.length ? { searchTerms: routed.searchTerms.ja } : {}), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
     }
   }
 }
