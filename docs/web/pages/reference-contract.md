@@ -661,10 +661,10 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 
 - macOS の `full-pair.sh` は、1 回の起動で次の 7 段階を 2 回続けて実行する：`typecheck` → `preview:build` → `test:tokens` → `test:ssr` → `test:patterns` → `test:pages` → `test:components`。
 - `test:components` は、すべての spec を実行する（`test:ssr`、`test:patterns`、`test:pages` の検品を含む）。
-- `full-pair.sh` の生の判定は、`verdict.json` と終了コードで行う。`summary.jsonl` の 14 行（7 段階 × 2 回）がすべて成功し、失敗、flaky、中断、未実行、製品の例外、Vite の再読み込み、環境の異常が 0 件で、各回の前後で HEAD が同じで、作業ツリーに変更がないこと。公開前の macOS での正式2連続成功には、この条件を維持する。
+- `full-pair.sh` の生の判定は、`verdict.json` と終了コードで行う。`summary.jsonl` の 14 行（7 段階 × 2 回）がすべて成功し、失敗、flaky、中断、未実行、製品の例外、Vite の再読み込み、環境の異常が 0 件で、各回の前後で HEAD が同じで、作業ツリーに変更がないこと。この判定条件は変えない。**v0.1.0 の初回公開に限り、macOS の2連続合格そのものは公開の必須条件としない**（[公開判断](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)）。
 - 守ること（Patterns Integration Review の 12 章と同じ）：Playwright は 3 ワーカー。排他ロック（`flow-design-verify.lock`）は、同じリポジトリのすべての worktree が共有する。同じマシンで全件の検品を同時に実行しない。出力先は空のディレクトリにし、再利用しない。検品中に対象のコードを変更しない。AC 電源に接続する。正式な Node.js の LTS を使う。
 - 環境の異常で中断した実行は、成功に数えない。
-- Linux の正式全件検品は公開前に必ず実行し、生の失敗をそのまま保全する。Linux の失敗が公開を妨げるかは件数だけで決めず、[公開判断の分類と一件ごとの記録](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)で評価する。この公開判断は生の `verdict.json` を成功に書き換えない。下記の評価経路は隔離候補の実装であり、独立レビューと実GitHubでの設定・artifact・承認の検証が完了するまで公開を許可しない。
+- Linux の正式全件検品は固定候補で必ず起動し、生の失敗をそのまま保全する。v0.1.0 初回公開は終了を待たずに並行でき、全件合格も失敗ごとの例外承認も必須ではない。重大な製品・安全性・アクセシビリティ等の問題は修正または対象機能を公開範囲から除外し、判明した失敗の未検証範囲を[公開判断の記録](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)に残す。公開判断は生の `verdict.json` を成功に書き換えない。CI候補 `12454a7` は下記の全件評価経路を任意の追加情報として維持し、v0.1.0 Pages gateだけを同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` 成功に変更する。
 - 全件の検品の間は、macOS の Mission Control を数秒より長く開いたままにしない。Mission Control の表示中と、Space を切り替える動きの間、Playwright の WebKit はポインターの入力を正しく受け取らない。検品は、入力が届くまで待つが、検品の制限時間（30 秒）より長く続くと失敗する。待った操作の件数は、`summary.jsonl` の `pointerGuard` に残る（[検品の安定化](./verification-stability.md)）。
 
 #### 検品失敗への対応
@@ -675,7 +675,7 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 2. 製品コードに問題があれば製品コードを修正する。テストの仕様、待機条件、タイムアウトなどが不適切なら、根拠を記録してテストを修正する。環境異常が原因なら環境を改善し、不要なコード変更は行わない。
 3. 検品を通過させるためだけの期待値変更、タイムアウト延長、`skip`、`retry`、例外の除外を禁止する。可能な限り、修正前に失敗し、修正後に成功する回帰テストを用意する。
 4. 独立レビューでは、修正内容に加え、テストが本来保証すべき品質を維持していることを確認する。
-5. 固定した製品候補で Linux の正式全件検品をまず実施し、生の失敗を保全してから調査・分類する。GitHub Actions の Quality は下記の 7 段階を 1 回実行し、その実行の証拠で判定する。候補のコード・試験・生成物を変えた場合は、証明された日付のみの例外を除き、新しい SHA で必要な正式検品を行い、公開前のローカル macOS `full-pair.sh` は 1 回の起動で 2 回成功させる。例外に分類しただけでは、同じ候補の Linux 全件を合格するまで再実行しない。原因も製品への影響も判断できず、確かな分類ができない場合は、偶然成功しても解消済みと判断せず、公開を保留して調査結果と残存リスクを報告する。一方だけが不明でも、その分類に必要な証拠を欠く例外判定は認めない。公開判断と日付のみの例外に必要な記録は [Quality and release operations](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)に一元化する。
+5. 固定した製品候補で Linux の正式全件検品を起動し、得られた生の失敗を保全してから調査・分類する。GitHub Actions の Quality は下記の 7 段階を 1 回実行し、その実行の証拠を残す。v0.1.0の公開は全件の終了を待たず、公開後に得た失敗も同じ手順で調べる。候補のコード・試験・生成物を変えた場合は、証明された日付のみの例外を除き、新しい SHA で必要な正式検品を起動する。失敗を合格まで繰り返さず、原因と製品影響が不明な場合はその未検証の保証を明示して重大な問題の兆候を調べる。重大な問題を修正も安全に除外もできなければ公開を保留する。macOS 2連続合格や個別の例外承認は必須条件としない。詳細な判断と日付だけの例外は [Quality and release operations](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)に一元化する。
 
 環境由来の報告を失敗から除外する場合も、原因と影響を実測し、除外条件を限定し、ほかの例外を引き続き検出できることを確認する（[検品の安定化](./verification-stability.md)）。
 
@@ -696,13 +696,15 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 - 全件の検品の対象外の pull request（`plan` が全件の検品を必要としないと判定したもの）では、検品と判定の 2 つの job を skip する。`plan` が成功しなかった場合は、範囲が分からないため最後の job を実行して不合格にする。
 - runner の image の版、kernel、CPU の数、時刻は記録し、レビューで確認する（不合格の条件にしない）。ホストの負荷が一定だったことは示さない。
 
-公開日だけを変更した最終SHAの初回 `main` Quality 実行では、`plan` が基点と最終SHAの厳密な日付差、基点の最新attemptの正式Linux原票と受理済み判定のGitHub artifact ID・digest・実ZIP、両SHAを同一環境のclean checkoutから生成した固定版・日付差・隔離HTTPをすべて確認した場合だけ `preview-full-run1` をskipする。同じrun/attempt/SHAのproof artifactを `preview-full` がGitHubのdigestと実ZIPで再照合し、`date-only-inherited` を最終run/attempt/SHA/treeおよび基点run/attempt/SHA/treeとともに記録する。基点の証拠欠落・失効や別の差で事前証明が不成立なら、同じattemptで通常の7段階を実行する。後のattemptが必要な場合は全jobを再実行して `plan` から再評価し、失敗jobだけの再実行で前attemptの証拠を流用しない。最終SHAの `static`、`site-browser`、`registry-install` は引き続き必須である。macOSの基点2連続原票は公開前に調整担当が独立照合し、そのSHA/treeとinventory digestを記録する。CIはcommit trailerをMac合格の機械証明として扱わず、公開ゲートは従来の同SHA Quality、Release、tag、`approved_sha` を要求する。
+公開日だけの変更は、既存の正式Linux証拠を持つ固定基点の直接子で、`registry/releases/manifest.json` の `v0.1.0.release.date` 以外のソース差分がなく、生成差分がその日付と直接の表示だけであると証明した場合に限り、変更箇所の限定検品にできる。固定版の113 JSONと1 tarball、製品・試験・依存・routeは不変とし、最終SHAの `static`、`site-browser`、`registry-install`、権利・配布物の確認を維持する。現行 `date-only-ci.mjs` は任意の継承判定に基点の受理済み全件判定を要求するが、CI候補 `12454a7` の v0.1.0 Pages gate はこの判定を使用しない。文書やCIの変更を日付変更と同じcommitに含めた場合は日付だけの例外を使用しない。
 
-#### Linux の全件検品に失敗した場合の評価経路
+#### Linux の全件検品に失敗した場合の評価経路（固定 `d73255c` の現行CI）
+
+以下の保護Environment承認は全件失敗の任意の追加評価に用いる現行CI契約であり、v0.1.0 Pages gateでは必須ではない。生の全件判定を成功に書き換えず、この評価の不成立だけでv0.1.0公開を否定しない。[v0.1.0 の判断基準](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)を優先する。
 
 Linux の 7 段階は省略せず 1 回実行する。`preview-full-run1` の終了コード、生の `verdict.json`、ログ、テストの選択・期限・retry・skip は変更しない。生の失敗がある場合、`preview-full` は失敗したテストの一覧と件数をログから照合し、保護された GitHub Environment `linux-full-failure-review` の承認履歴を確認する。この Environment は required reviewers と prevent self-review を設定し、管理者bypassを禁止する必要があり、未設定または承認がなければ判定は失敗する。承認者はEnvironmentに明示登録されたUser本人で、リポジトリのread以上の権限が必要である。Teamだけの登録と権限APIの欠落はこの候補では拒否する。承認者は失敗の原因、製品への影響、根拠を各テストIDに対して記録する。テスト固有の分類には正常な製品動作の独立証拠、軽微な製品問題には同じリポジトリの既知Issueを要求する。重大な製品・安全・アクセシビリティ問題、原因や影響が不明な失敗は許容分類に含めない。
 
-承認は同じリポジトリ、workflow、run ID、attempt、checkout SHA/tree、当該attemptの `preview-full-run1` と `preview-full-review` のGitHub job ID、raw artifactの一意なGitHub IDとdigest、および全失敗IDに結び付ける。取得したZIPの実バイトもartifactのdigestと比較する。`preview-full` は生の合格を `raw-pass`、承認された失敗を `evaluated-failures` として保存する。`publication-gate` は同じmain Quality run/attemptの必須jobの成功と判定artifactのGitHub ID/digest・ZIP実バイトを照合する。`preview-scoped` はmainで予定された `completed/skipped` だけを許し、未知job、必須jobのskip・取消を拒否する。`preview-full-run1` の生の失敗とQuality run全体のfailureは評価経路でも残り、`preview-full-review` と `preview-full` の成功を要求する。この評価は macOS の正式2連続成功、Linux の static/site-browser/registry-install、権利条件を緩めない。承認コメントと操作手順は [Linux失敗評価](../../quality/linux-failure-review.md) を参照する。
+承認は同じリポジトリ、workflow、run ID、attempt、checkout SHA/tree、当該attemptの `preview-full-run1` と `preview-full-review` のGitHub job ID、raw artifactの一意なGitHub IDとdigest、および全失敗IDに結び付ける。取得したZIPの実バイトもartifactのdigestと比較する。`preview-full` は生の合格を `raw-pass`、承認された失敗を `evaluated-failures` として保存する。全件評価経路での `preview-full-run1` の生の失敗とQuality run全体のfailureは残り、`preview-full-review` と `preview-full` の成功を要求する。この任意評価は生の原票、v0.1.0の短いQuality job、権利条件を緩めない。CI候補 `12454a7` の `publication-gate` は同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を別に確認し、全件の完了や判定artifactは要求しない。承認コメントと操作手順は [Linux失敗評価](../../quality/linux-failure-review.md) を参照する。
 
 ## 14. 担当ごとのファイル
 
