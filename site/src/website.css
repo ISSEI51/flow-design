@@ -1,3 +1,15 @@
+.site-header .desktop-nav { align-items: center; gap: clamp(1rem, 1.8vw, 1.75rem); }
+.site-header .desktop-nav a { display: inline-flex; align-items: center; min-height: 44px; }
+.site-header .mobile-nav a { min-height: 44px; box-sizing: border-box; }
+.site-header .github-nav-link { display: inline-flex; align-items: center; gap: .4rem; }
+.github-mark { display: inline-flex; width: 18px; height: 18px; flex: none; }
+.github-mark img { display: block; width: 18px; height: 18px; object-fit: contain; }
+.github-mark-dark, .dark .github-mark-light { display: none !important; }
+.dark .github-mark-dark { display: block !important; }
+.hero-home .hero-links a:first-child { min-height: 48px; padding: 0 1.3rem; border: 0; border-radius: .4rem; background: var(--foreground); color: var(--background); }
+.hero-home .hero-links a:first-child:hover { opacity: .82; }
+.site-header :is(.desktop-nav, .mobile-nav) a:focus-visible, .hero-links a:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+
 .site-section, .idea-section { border-top: 1px solid var(--border); padding: clamp(4.5rem, 8vw, 8rem) 0; }
 .site-section h2, .idea-section h2 { max-width: 18ch; margin: 0; font-size: clamp(2rem, 3.8vw, 4rem); line-height: 1.12; letter-spacing: -.06em; font-weight: 600; text-wrap: balance; }
 .heading-phrase { display: inline-block; white-space: nowrap; }
