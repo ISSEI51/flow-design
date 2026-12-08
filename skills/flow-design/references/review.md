@@ -2,6 +2,8 @@
 
 Read this reference when the request asks for a review, a quality check, or verification of a Flow Design change. For a review-only request, inspect and report without changing the product, tests, configuration, or published Registry. A request to implement a fix is a separate authorization.
 
+Keep a review-only checkout unchanged, including untracked files and ignored caches. Use read-only tools or run previews from an isolated copy. Direct screenshots, traces, build output, and tool logs outside the reviewed checkout. Check where a tool writes before using it. If its output location cannot be controlled, use an inspection method that leaves the checkout intact and report what you could not verify.
+
 ## Review order
 
 Follow the Flow Design sequence: **purpose → users → structure → order → interaction → appearance → implementation → verification**. Start by identifying the user's goal, the current product constraints, and the authorized change. A visual judgment alone cannot establish whether a workflow works.
