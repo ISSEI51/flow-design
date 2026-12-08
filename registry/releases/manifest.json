@@ -430,11 +430,11 @@
         },
         "fixed": {
           "ja": [
-            "データ管理画面の保存通知が、表示中の言語に従うように修正しました。",
+            "顧客の登録・編集画面で、登録や保存ができない理由を表示中の言語で案内するようにしました。",
             "Gallery の全画面プレビューが表示領域から欠ける場合と、Dark 配色が埋め込みプレビューに反映されない場合を修正しました。"
           ],
           "en": [
-            "Save notices in data management now follow the selected language.",
+            "Customer create and edit pages now explain why submission is unavailable in the selected language.",
             "Fixed clipping in full-screen Gallery previews and Dark palette values in embedded previews."
           ]
         },
