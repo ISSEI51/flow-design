@@ -48,8 +48,15 @@ function renderChangelog(locale, escape) {
   return releases.map((release) => `<section aria-labelledby="static-release-${escape(release.version)}"><h2 id="static-release-${escape(release.version)}">${escape(release.version)}</h2><time datetime="${escape(release.date)}">${escape(release.date)}</time>${fields.map(([key, ja, en]) => (release[key]?.[locale] ?? []).length ? `<h3>${locale === "ja" ? ja : en}</h3><ul>${release[key][locale].map((value) => `<li>${escape(value)}</li>`).join("")}</ul>` : "").join("")}${release.affectedItems?.length ? `<h3>${locale === "ja" ? "影響する Registry アイテム" : "Affected Registry items"}</h3><p>${escape(release.affectedItems.join(", "))}</p>` : ""}</section>`).join("")
 }
 
+import { renderAgentSkills } from "./agent-skills-static.mjs"
+
 export function renderDocsStatic(page, locale, pages, url, escape) {
   if (page.id === "changelog") return renderChangelog(locale, escape)
+  if (page.id === "docs-agent-skills") return renderAgentSkills(locale, pages, url, escape)
+  if (page.id === "docs-get-started") {
+    const agentSkills = pages.find((candidate) => candidate.id === "docs-agent-skills")
+    return agentSkills ? `<p><a href="${url(locale, agentSkills)}">Agent Skills →</a></p>` : ""
+  }
   const themeBuilder = pages.find((candidate) => candidate.id === "theme-builder")
   const themeBuilderHref = themeBuilder ? escape(url(locale, themeBuilder)) : null
   if (page.id === "docs") {

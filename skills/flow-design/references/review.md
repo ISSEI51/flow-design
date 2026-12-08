@@ -1,0 +1,38 @@
+# Review and validation
+
+Read this reference when the request asks for a review, a quality check, or verification of a Flow Design change. For a review-only request, inspect and report without changing the product, tests, configuration, or published Registry. A request to implement a fix is a separate authorization.
+
+Keep a review-only checkout unchanged, including untracked files and ignored caches. Use read-only tools or run previews from an isolated copy. Direct screenshots, traces, build output, and tool logs outside the reviewed checkout. Check where a tool writes before using it. If its output location cannot be controlled, use an inspection method that leaves the checkout intact and report what you could not verify.
+
+## Review order
+
+Follow the Flow Design sequence: **purpose → users → structure → order → interaction → appearance → implementation → verification**. Start by identifying the user's goal, the current product constraints, and the authorized change. A visual judgment alone cannot establish whether a workflow works.
+
+1. **Purpose and users:** State the task the user must complete, their context, and any known permissions. Mark assumptions as assumptions.
+2. **Structure and order:** Check that necessary information and actions exist, related items are grouped, and the sequence supports the task. Do not remove necessary functions merely to simplify the screen.
+3. **Interaction:** Exercise initial, loading, empty, valid, invalid, partial, failed, and unknown states that apply. Check duplicate action prevention, recovery, focus order, keyboard activation, names and descriptions for controls, and confirmation for consequential actions.
+4. **Appearance:** Inspect visual hierarchy, spacing, typography, color roles and contrast, alignment, and motion. Check a narrow and a wide viewport. Preserve an existing product's brand tokens and established patterns unless the requested scope includes changing them.
+5. **Implementation:** Compare the implementation to the relevant fixed-version Flow Design component, Pattern, or Page documentation. For an ordinary Button decision, use the Button component documentation and relevant Registry entry; do not load Pages solely for that decision. Inspect dependencies, accessibility semantics, and state handling. Do not assume a copied component or external API is current.
+6. **Verification:** Record the exact revision, commands, exit codes, browser and viewport, observed state, and evidence path. Inspect the rendered result with pointer and keyboard input. Distinguish source inspection from executed behavior and from visual inspection.
+
+## Authority and sources
+
+- `MUST`: Respect the request's authorization. A review-only task makes no changes. Never modify a backend, authentication, database, business policy, or published Registry on the basis of a UI review alone. Do not call a production API from a fixture or test.
+- `MUST`: Use the repository's existing documents as the source of truth. When referring to the public v0.1.0 source, use a fixed `48d9cdaaa0dd567de38aa4855a76e673c882f67d` blob/raw URL; when referring to the published Registry use `/r/v0.1.0/`. Check the applicable manifest hash if a generated artifact is used. A failed fetch or hash mismatch is a failure or an unverified area, not a pass.
+- `MUST`: Before full repository verification, follow [`docs/web/pages/reference-contract.md#全件の検品`](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs/web/pages/reference-contract.md#全件の検品), including its failure response and shared lock. Do not relax expectations, add a skip/retry, or repeat an unexplained failure until it passes.
+- `SHOULD`: Read only the references needed for the task: philosophy for principles, design for flow and presentation, registry for selection and dependencies, implementation for code, and this reference for review. Record which were opened.
+- `MAY`: Propose alternatives when evidence supports them, but label them as proposals and state their effect on the task.
+
+## Finding format
+
+For each actionable finding, give a stable identifier and:
+
+| Field | Required content |
+| --- | --- |
+| Severity | **Critical**: unsafe or irreversible action, exposed sensitive data, or task blocked for all affected users. **High**: core task blocked or materially incorrect, including keyboard users. **Medium**: task remains possible but requires avoidable work or gives misleading feedback. **Low**: limited polish or isolated inconsistency. |
+| Evidence | Exact file and line, route and state, reproduction steps, expected and observed behavior, and screenshot/log path when available. |
+| Cause | State confirmed by inspection or execution; otherwise write “not established.” |
+| Impact | Which task, users, and states are affected. Do not infer broad impact from one observed viewport. |
+| Recommendation | A concrete correction within the authorized scope; identify any decision that needs product ownership. |
+
+Report commands that failed with their exit codes and raw evidence. List untested devices, browsers, assistive technologies, network conditions, and integration paths explicitly. A source-level check does not prove runtime behavior. A browser check does not prove production API behavior. Do not report the review as fully verified while a Critical or High finding remains unresolved.

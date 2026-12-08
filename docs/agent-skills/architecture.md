@@ -1,0 +1,44 @@
+# Agent Skills v0.1 architecture
+
+## Package and loading
+
+`skills/flow-design/` is an ordinary Agent Skill directory, with one `SKILL.md`, its MIT `LICENSE`, five reference Markdown files, and a small offline package checker. No generated installer, plugin descriptor, or alternative entry point is needed. The `SKILL.md` frontmatter is the discovery surface. Its body is the initial instruction load. The five references are read on demand:
+
+| Reference | Read when |
+| --- | --- |
+| `philosophy.md` | The task asks for principles or evaluation of the design approach. |
+| `design.md` | Structure, order, interaction, or visual design requires detailed guidance. |
+| `registry.md` | The task needs item selection, dependencies, versions, or installation. |
+| `implementation.md` | The task asks for product code or integration. |
+| `review.md` | The task asks for review or verification. |
+
+For an ordinary Button task, `registry.md` and a locally available Button specification are sufficient; the agent must not load Pages merely because Button appears in a screen. For a complete business screen, Pages may be relevant. The concise Button variant guidance in `SKILL.md` supports a basic choice in a different repository without fetching the full Flow Design repository.
+
+## Fixed references and trust
+
+Use GitHub blob links at commit `48d9cdaaa0dd567de38aa4855a76e673c882f67d` for human reading and `raw.githubusercontent.com` with the same commit for machine retrieval. Use `https://issei51.github.io/flow-design/r/v0.1.0/` for published Registry assets. The release manifest at that commit owns the published SHA-256 values; the package does not carry a second handwritten inventory or copy all source documents. Check a downloaded item against the manifest before treating it as the fixed publication. Reuse a local source checkout when its SHA is known. If a source cannot be reached, record the failed request and limit the claim to available information.
+
+The host project owns product rules and tests. Registry Pages supply typed UI examples, not production authentication, authorization, data access, mutation APIs, or routes. A user request for UI work does not authorize changing those systems or changing the released Registry. A review-only request is read-only.
+
+## Evidence and size
+
+Measure discovery metadata and initial body separately from conditional references. `node skills/flow-design/scripts/check-package.mjs` reports UTF-8 bytes for the discovery metadata, initial instruction body, and each reference. It resolves package links offline. In the Flow Design checkout, it also checks the Registry catalog and Button hashes and verifies pinned source paths against the fixed Git tree. The command is offline and has no write operations. With `--foundation-only`, it verifies the owned entry point before the five reference files are integrated; the default mode requires all five. Record the command, exit code, output, exact package commit, and the reference files actually opened in each behavioral test. Byte counts are reproducible; client-specific token counts are estimates unless a client exposes measured values.
+
+## Package size
+
+The checked candidate contains 519 UTF-8 bytes of frontmatter and 6,296 bytes of instruction body. Clients may expose only part of the frontmatter during discovery.
+
+| On-demand reference | UTF-8 bytes |
+| --- | ---: |
+| Philosophy | 8,251 |
+| Design | 8,545 |
+| Registry | 6,603 |
+| Implementation | 5,381 |
+| Review | 5,409 |
+| All references | 34,189 |
+
+The sum gives the upper bound for reading every full reference once. Use the observed access per task in the validation record to distinguish a targeted load from that upper bound.
+
+## Behavioral checks
+
+The seven behavioral tasks are Button, customer management, CSV Import, Dashboard, an existing UI improvement, integration in an existing SaaS, and review-only. Run each independently in Claude Code and Codex. Each run records the natural Japanese or English request, the artifact, the references read, validation, and any network access. A test that did not run or did not produce evidence is unverified, even if the package checker passes.

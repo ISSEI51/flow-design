@@ -210,6 +210,7 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
 function IndexPage({ locale }: { locale: Locale }) {
   return <div className="docs-index"><header><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{locale === "ja" ? "用途を選び、設計判断を確認し、実装へ進む。既存の確定資料と Registry のソースに接続します。" : "Choose what you need, review the design decision, and connect the Registry source to your product."}</p></header>
     <nav className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">↗</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">↗</span></a>}</nav>
+    <nav className="docs-entry-links" aria-label="Agent Skills"><a href={pageUrl(locale, "docs-agent-skills")}><span>Agent Skills</span><span aria-hidden="true">↗</span></a></nav>
     {groups.map((group) => {
       const items = pages.filter((page) => page.docs?.layer === group)
       const sections = [...new Set(items.map((page) => page.docs!.group))]
@@ -260,12 +261,16 @@ function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
     {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><DiagramFigures source={page.source} locale={locale} diagrams={diagramManifest.diagrams}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す ↗" : "Try Theme Builder ↗"}</a></p>}</>}
     {page.id === "docs-registry" && <><h2>Registry</h2><p>{locale === "ja" ? "導入コマンドは CLI で検品済みのアイテムだけに表示します。配布は正式公開前です。" : "Install commands appear only for items validated with the CLI. Distribution has not been formally published."}</p><a href={`${repo}docs/web/registry-gallery/foundation.md`} target="_blank" rel="noreferrer">{locale === "ja" ? "Registry 契約 ↗" : "Registry contract ↗"}</a></>}
     {page.id === "changelog" && <><h2>{locale === "ja" ? "正式リリース" : "Formal releases"}</h2><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
+    {page.id === "docs-get-started" && <section className="docs-agent-skills-link"><h2>{locale === "ja" ? "Agent Skill を使う" : "Use the Agent Skill"}</h2><p>{locale === "ja" ? "エージェントに設計や実装を依頼する場合は、配置方法と確認状況を確認してください。" : "When asking an agent to design or implement, review its placement instructions and verification status."}</p><p><a href={pageUrl(locale, "docs-agent-skills")}>Agent Skills →</a></p></section>}
     <p className="docs-back"><a href={pageUrl(locale, "docs")}>{locale === "ja" ? "← Docs 一覧へ" : "← All docs"}</a></p>
   </article>
 }
 
+import AgentSkillsPage from "./agent-skills"
+
 export default function Docs({ page, locale, theme }: { page: SitePage; locale: Locale; theme: ThemePreference }) {
   if (page.id === "docs") return <IndexPage locale={locale}/>
+  if (page.id === "docs-agent-skills") return <AgentSkillsPage page={page} locale={locale}/>
   if (page.docs) return <ItemPage page={page} locale={locale} theme={theme}/>
   return <GeneralPage page={page} locale={locale}/>
 }

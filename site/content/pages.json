@@ -86,6 +86,10 @@
         {
           "label": "技術構成を読む",
           "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        },
+        {
+          "label": "Agent Skills",
+          "target": "docs-agent-skills"
         }
       ]
     },
@@ -99,6 +103,10 @@
         {
           "label": "Read the architecture",
           "external": "https://github.com/ISSEI51/flow-design/blob/main/docs/web/stack.md"
+        },
+        {
+          "label": "Agent Skills",
+          "target": "docs-agent-skills"
         }
       ]
     }
@@ -4513,6 +4521,38 @@
         }
       ],
       "usage": "Use to review and manage role permissions. State whose access a change will affect."
+    }
+  },
+  {
+    "id": "docs-agent-skills",
+    "published": false,
+    "path": "docs/agent-skills",
+    "source": "docs/agent-skills/overview.md",
+    "ja": {
+      "title": "Agent Skills | Flow Design",
+      "description": "Flow Design Agent Skill の用途、Claude Code と Codex CLI への配置、固定 Registry と確認状況。",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Agent Skills",
+      "body": "設計資料と Registry を必要に応じて参照する、エージェント向けの作業手順。",
+      "links": [
+        {
+          "label": "Get Started",
+          "target": "docs-get-started"
+        }
+      ]
+    },
+    "en": {
+      "title": "Agent Skills | Flow Design",
+      "description": "Uses, placement in Claude Code and Codex CLI, pinned Registry, and verification status for the Flow Design Agent Skill.",
+      "eyebrow": "DOCUMENTATION",
+      "heading": "Agent Skills",
+      "body": "An agent workflow for selecting design documentation and Registry items as needed.",
+      "links": [
+        {
+          "label": "Get Started",
+          "target": "docs-get-started"
+        }
+      ]
     }
   },
   {
