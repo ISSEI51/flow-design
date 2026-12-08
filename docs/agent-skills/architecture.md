@@ -30,12 +30,12 @@ The checked candidate contains 519 UTF-8 bytes of frontmatter and 6,296 bytes of
 
 | On-demand reference | UTF-8 bytes |
 | --- | ---: |
-| Philosophy | 8,251 |
-| Design | 8,545 |
+| Philosophy | 10,143 |
+| Design | 9,075 |
 | Registry | 6,603 |
 | Implementation | 5,381 |
-| Review | 5,409 |
-| All references | 34,189 |
+| Review | 5,832 |
+| All references | 37,034 |
 
 The sum gives the upper bound for reading every full reference once. Use the observed access per task in the validation record to distinguish a targeted load from that upper bound.
 
