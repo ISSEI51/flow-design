@@ -484,6 +484,9 @@ test.describe("import", { tag: "@webkit" }, () => {
   test("failed rows: the CSV keeps the original columns and escapes values that a spreadsheet would run as formulas", async ({ page }) => {
     await open(page)
     await page.locator('input[type="file"]').setInputFiles({ name: "formula.csv", mimeType: "text/csv", buffer: Buffer.from("会社名,メモ\n株式会社さざなみ,=1+1\n") })
+    // 「次へ」を押す前に、ファイルの読み込みの完了を確かめる。期限は設けず（timeout: 0）、テストの期限（30 秒）の中で待つ。
+    // 読み込みが終わらない場合は、「次へ」の押下の待機ではなく、この行で、表示されていた状態（「読み込んでいます」）とともに失敗する。
+    await expect(page.getByTestId("import-file")).toContainText("1行を読み込みました", { timeout: 0 })
     await page.getByTestId("import-next").click()
     await page.getByTestId("import-next").click()
     await expect(page.locator('[data-slot="import-validation-summary"]')).toBeVisible()
