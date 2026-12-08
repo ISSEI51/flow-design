@@ -1,0 +1,23 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "separator",
+  "type": "registry:ui",
+  "title": "Separator",
+  "description": "Flow Design Separator component for React.",
+  "dependencies": [
+    "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
+  ],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/support-lib-utils.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/components/ui/separator.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/components/ui/separator.tsx",
+      "content": "import { Separator as SeparatorPrimitive } from \"@base-ui/react/separator\"\n\nimport { cn } from \"../../lib/utils\"\n\n// Flow Design Separator\n// shadcn/ui（Base UI 版）の Separator と同じ名前と API（orientation）。Flow Design では decorative を追加している。\n// - 既定は意味のある区切り。Base UI が role=\"separator\" と aria-orientation を付け、支援技術に区切りを伝える。\n// - decorative：見た目だけの線。role=\"none\" にして、支援技術には伝えない。\n// 線は 1px、色は border。影とグラデーションは使わない。\n// 区切りはまず余白と文字の強弱で表し、それで足りない場合だけ使う（美的基準 03）。\n// 定義は docs/web/components/separator.md を参照。\n\nfunction Separator({\n  className,\n  orientation = \"horizontal\",\n  decorative = false,\n  ...props\n}: SeparatorPrimitive.Props & {\n  /** 見た目だけの線。支援技術には区切りとして伝えない */\n  decorative?: boolean\n}) {\n  return (\n    <SeparatorPrimitive\n      data-slot=\"separator\"\n      data-decorative={decorative || undefined}\n      orientation={orientation}\n      className={cn(\n        // 向きのクラスは属性のセレクターにせず、className で高さや配置を上書きできるようにする。\n        \"shrink-0 bg-border\",\n        orientation === \"vertical\" ? \"w-px self-stretch\" : \"h-px w-full\",\n        className\n      )}\n      {...(decorative ? { role: \"none\", \"aria-orientation\": undefined } : {})}\n      {...props}\n    />\n  )\n}\n\nexport { Separator }\n"
+    }
+  ]
+}

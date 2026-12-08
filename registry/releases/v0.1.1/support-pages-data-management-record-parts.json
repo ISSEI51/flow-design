@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-pages-data-management-record-parts",
+  "type": "registry:lib",
+  "title": "support-pages-data-management-record-parts",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/breadcrumb.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/support-lib-utils.json"
+  ],
+  "files": [
+    {
+      "path": "registry/pages/data-management/record-parts.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/pages/data-management/record-parts.tsx",
+      "content": "\"use client\"\n\nimport * as React from \"react\"\n\nimport { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from \"../../components/ui/breadcrumb\"\nimport { cn } from \"../../lib/utils\"\n\n// Flow Design Pages / Data Management：4 つの Page が共有する、表示だけの小さな部品。\n\n/**\n * 項目の一覧。名前を上、値を下に置く（閲覧の画面を、無効の入力欄の並びにしない）。\n * 置かれた領域が広い場合は 2 列にし、項目どうしを比べやすくする\n */\nexport function Facts({ items, testId, className }: { items: { label: string; value: React.ReactNode; muted?: boolean; numeric?: boolean; wide?: boolean }[]; testId?: string; className?: string }) {\n  return (\n    <dl className={cn(\"grid grid-cols-1 gap-x-8 gap-y-5 @md:grid-cols-2\", className)} data-testid={testId}>\n      {items.map((item) => (\n        <div key={item.label} className={cn(\"flex min-w-0 flex-col gap-1\", item.wide && \"@md:col-span-2\")}>\n          <dt className=\"text-ui text-muted-foreground\">{item.label}</dt>\n          <dd className={cn(\"text-body [overflow-wrap:anywhere] whitespace-pre-line\", item.muted && \"text-muted-foreground\", item.numeric && \"tabular-nums\")}>{item.value}</dd>\n        </div>\n      ))}\n    </dl>\n  )\n}\n\n/** 移動の階層。link は、製品のルーターのリンクの属性（href と onClick） */\nexport type TrailLink = { label: string; href: string; onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void }\n\nexport function RecordBreadcrumb({ items, current, testId }: { items: TrailLink[]; current: string; testId?: string }) {\n  return (\n    <Breadcrumb data-testid={testId}>\n      <BreadcrumbList>\n        {items.map((it) => (\n          <React.Fragment key={it.label}>\n            <BreadcrumbItem>\n              <BreadcrumbLink href={it.href} onClick={it.onClick}>\n                {it.label}\n              </BreadcrumbLink>\n            </BreadcrumbItem>\n            <BreadcrumbSeparator />\n          </React.Fragment>\n        ))}\n        <BreadcrumbItem>\n          <BreadcrumbPage>{current}</BreadcrumbPage>\n        </BreadcrumbItem>\n      </BreadcrumbList>\n    </Breadcrumb>\n  )\n}\n"
+    }
+  ]
+}
