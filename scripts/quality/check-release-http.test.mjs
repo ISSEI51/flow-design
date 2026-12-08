@@ -24,13 +24,14 @@ test("isolated release HTTP requires fixed hashes, identical latest, JSON MIME a
   await new Promise((done) => server.listen(0, "127.0.0.1", done))
   t.after(() => new Promise((done) => server.close(done)))
   const baseUrl = `http://127.0.0.1:${server.address().port}/flow-design`
-  const source = join(process.cwd(), "registry/dist/r")
+  // Keep this historical release fixture independent of the current candidate's version.
+  const source = join(process.cwd(), "registry/releases/v0.1.0")
   const catalog = JSON.parse(await readFile(join(source, "catalog.json"), "utf8"))
   catalog.items = catalog.items.filter((item) => item.name === "foundation")
-  const registry = JSON.parse(await readFile(join(source, "candidate/registry.json"), "utf8"))
+  const registry = JSON.parse(await readFile(join(source, "registry.json"), "utf8"))
   registry.items = registry.items.filter((item) => item.name === "foundation")
   const serialized = {
-    "foundation.json": await readFile(join(source, "candidate/foundation.json")),
+    "foundation.json": await readFile(join(source, "foundation.json")),
     "registry.json": Buffer.from(`${JSON.stringify(registry, null, 2)}\n`),
     "catalog.json": Buffer.from(`${JSON.stringify(catalog, null, 2)}\n`),
   }
@@ -112,12 +113,12 @@ test("an archived npm tarball must be served once, without redirect, with an all
   const tarball = "fake-pkg-1.0.0-flow.1.tgz"
   const tarballBytes = Buffer.from("fake tarball bytes\n")
   const dependency = `fake-pkg@https://issei51.github.io/flow-design/r/v0.1.0/${tarball}`
-  const source = join(process.cwd(), "registry/dist/r")
+  const source = join(process.cwd(), "registry/releases/v0.1.0")
   const catalog = JSON.parse(await readFile(join(source, "catalog.json"), "utf8"))
   catalog.items = catalog.items.filter((item) => item.name === "foundation")
-  const registry = JSON.parse(await readFile(join(source, "candidate/registry.json"), "utf8"))
+  const registry = JSON.parse(await readFile(join(source, "registry.json"), "utf8"))
   registry.items = registry.items.filter((item) => item.name === "foundation").map((item) => ({ ...item, dependencies: [dependency] }))
-  const foundation = { ...JSON.parse(await readFile(join(source, "candidate/foundation.json"), "utf8")), dependencies: [dependency] }
+  const foundation = { ...JSON.parse(await readFile(join(source, "foundation.json"), "utf8")), dependencies: [dependency] }
   const serialized = {
     "foundation.json": Buffer.from(`${JSON.stringify(foundation, null, 2)}\n`),
     "registry.json": Buffer.from(`${JSON.stringify(registry, null, 2)}\n`),
