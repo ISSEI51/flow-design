@@ -115,7 +115,8 @@ function RangeDemo() {
                               <span className="tabular-nums">{describeRange(c.range, __previewLocale === "en" ? "en-US" : "ja-JP")}</span>
                               <span className="block text-caption text-muted-foreground">
                                 {__previewLocale === "en" ? (c.alignment === "same-elapsed" ? "Same elapsed days" : c.alignment === "full" ? "Full month" : `${c.days} days`) : (c.alignment === "same-elapsed" ? "同じ経過日数" : c.alignment === "full" ? "月の全体" : `${c.days} 日間`)}
-                                {c.note && (__previewLocale === "en" ? `. ${englishComparisonExplanation(c.note, "note")}` : `。${c.note}`)}
+                                {/* 暦の月の全体どうしの公平な比較では、月ごとの日数の違いを示さない（「月の全体」で足りる。Analysis Filters の比較の選択と同じ） */}
+                                {c.note && !(c.basis === "calendar" && c.alignment === "full" && c.fair) && (__previewLocale === "en" ? `. ${englishComparisonExplanation(c.note, "note")}` : `。${c.note}`)}
                               </span>
                             </>
                           )}
