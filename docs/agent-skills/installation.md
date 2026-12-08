@@ -9,7 +9,8 @@ After the skill is merged and its commit or tag is announced:
 ```sh
 git clone https://github.com/ISSEI51/flow-design.git flow-design-skill-source
 cd flow-design-skill-source
-git checkout --detach <published-skill-commit-or-tag>
+skill_ref='REPLACE_WITH_THE_ANNOUNCED_SKILL_COMMIT_OR_TAG'
+git checkout --detach "$skill_ref"
 test -f skills/flow-design/SKILL.md
 node skills/flow-design/scripts/check-package.mjs
 ```
@@ -21,7 +22,7 @@ The checkout must match the announced identifier; record `git rev-parse HEAD` an
 | Claude Code | `<project>/.claude/skills/flow-design/` | `~/.claude/skills/flow-design/` |
 | Codex CLI | `<project>/.agents/skills/flow-design/` | `~/.agents/skills/flow-design/` |
 
-Choose one intended scope and copy the checked `skills/flow-design` directory there. For example, from the checked source directory, `mkdir -p <project>/.claude/skills` followed by `cp -R skills/flow-design <project>/.claude/skills/` installs the Claude project copy. Use the Codex project root for Codex. Do not copy just `SKILL.md`; the five references and license are part of the package. Restart or refresh the client according to its documented discovery behavior, then confirm that the skill is listed and can be explicitly invoked. Test automatic selection separately with a natural UI request. A file copy alone does not prove client recognition.
+For a new installation, verify that the destination does not already contain a `flow-design` directory. Choose one intended scope and copy the checked `skills/flow-design` directory there. For example, enter the project root, create `.claude/skills`, then run `test ! -e .claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design` with the actual source path. Use the Codex project root for Codex. Do not copy just `SKILL.md`; the five references and license are part of the package. Restart or refresh the client according to its documented discovery behavior, then confirm that the skill is listed and can be explicitly invoked. Test automatic selection separately with a natural UI request. A file copy alone does not prove client recognition.
 
 For a user-scope test on a shared machine, first check that no same-named skill already occupies the target. Serialize the placement with other tests, avoid changing authentication or global client settings, and remove only files created by that test. Do not alter `HOME` or `CODEX_HOME` to simulate user scope. Keep the original source and installation evidence outside the product repository if they are test artifacts.
 

@@ -27,7 +27,7 @@
       "paragraphs": [
         "Skill を含む作業ツリーで、対象プロジェクトのルートから project 配置を実行します。全プロジェクトで使う場合は user 配置を選びます。コピー元には SKILL.md、LICENSE、references/ を含めます。"
       ],
-      "code": "# project: 対象プロジェクトのルートで実行\nmkdir -p .claude/skills\ncp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.claude/skills\ncp -R /path/to/flow-design/skills/flow-design ~/.claude/skills/flow-design"
+      "code": "# project: 対象プロジェクトのルートで実行\nmkdir -p .claude/skills\ntest ! -e .claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.claude/skills\ntest ! -e ~/.claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design ~/.claude/skills/flow-design"
     },
     {
       "id": "install-codex",
@@ -35,15 +35,15 @@
       "paragraphs": [
         "対象プロジェクトのルートから project 配置を実行します。全プロジェクトで使う場合は user 配置を選びます。導入後は利用するクライアントで Skill の認識を確認してください。"
       ],
-      "code": "# project: 対象プロジェクトのルートで実行\nmkdir -p .agents/skills\ncp -R /path/to/flow-design/skills/flow-design .agents/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.agents/skills\ncp -R /path/to/flow-design/skills/flow-design ~/.agents/skills/flow-design"
+      "code": "# project: 対象プロジェクトのルートで実行\nmkdir -p .agents/skills\ntest ! -e .agents/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .agents/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.agents/skills\ntest ! -e ~/.agents/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design ~/.agents/skills/flow-design"
     },
     {
       "id": "examples",
       "title": "依頼の例",
       "paragraphs": [
         "明示して使う例: 「flow-design を使い、顧客一覧の検索と絞り込みを設計して実装してください。既存の認証と API は変更しないでください。」",
-        "通常の依頼の例: 「この Button の利用条件と状態を確認し、既存画面の操作を改善してください。」",
-        "レビューの例: 「画面の理解と操作の流れをレビューしてください。ファイルは変更しないでください。」"
+        "通常の依頼の例: 「Flow Designに従って、この Button の利用条件と状態を確認し、既存画面の操作を改善してください。」",
+        "レビューの例: 「Flow Designの観点で、画面の理解と操作の流れをレビューしてください。ファイルは変更しないでください。」"
       ]
     },
     {
@@ -54,7 +54,7 @@
         "ソースを確認するときは固定 commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d の資料を使います。Registry の配布物とハッシュは manifest を正本とします。"
       ],
       "links": [
-        { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/" },
+        { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/catalog.json" },
         { "label": "固定 commit の設計資料", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md" },
         { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json" },
         { "label": "Registry Docs", "target": "docs-registry" }
@@ -117,7 +117,7 @@
       "paragraphs": [
         "From the target project root, use the project location. Choose the user location for availability across projects. The copied package must include SKILL.md, LICENSE, and references/."
       ],
-      "code": "# project: run from the target project root\nmkdir -p .claude/skills\ncp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design\n\n# user: place in the home Skill directory\nmkdir -p ~/.claude/skills\ncp -R /path/to/flow-design/skills/flow-design ~/.claude/skills/flow-design"
+      "code": "# project: run from the target project root\nmkdir -p .claude/skills\ntest ! -e .claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design\n\n# user: place in the home Skill directory\nmkdir -p ~/.claude/skills\ntest ! -e ~/.claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design ~/.claude/skills/flow-design"
     },
     {
       "id": "install-codex",
@@ -125,15 +125,15 @@
       "paragraphs": [
         "From the target project root, use the project location. Choose the user location for availability across projects. After placement, confirm discovery in the client you use."
       ],
-      "code": "# project: run from the target project root\nmkdir -p .agents/skills\ncp -R /path/to/flow-design/skills/flow-design .agents/skills/flow-design\n\n# user: place in the home Skill directory\nmkdir -p ~/.agents/skills\ncp -R /path/to/flow-design/skills/flow-design ~/.agents/skills/flow-design"
+      "code": "# project: run from the target project root\nmkdir -p .agents/skills\ntest ! -e .agents/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .agents/skills/flow-design\n\n# user: place in the home Skill directory\nmkdir -p ~/.agents/skills\ntest ! -e ~/.agents/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design ~/.agents/skills/flow-design"
     },
     {
       "id": "examples",
       "title": "Example requests",
       "paragraphs": [
         "Explicit use: “Use flow-design to design and implement search and filters for the customer list. Preserve the existing authentication and API.”",
-        "Ordinary request: “Check this Button's usage conditions and states, then improve the interaction in the existing screen.”",
-        "Review: “Review how users understand and navigate this screen. Do not modify files.”"
+        "Ordinary request: “Use Flow Design to check this Button's usage conditions and states, then improve the interaction in the existing screen.”",
+        "Review: “Review how users understand and navigate this screen using Flow Design. Do not modify files.”"
       ]
     },
     {
@@ -144,7 +144,7 @@
         "For source references, use the documentation at commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d. The release manifest is authoritative for Registry artifacts and hashes."
       ],
       "links": [
-        { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/" },
+        { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/catalog.json" },
         { "label": "Design source at pinned commit", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md" },
         { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json" },
         { "label": "Registry Docs", "target": "docs-registry" }
