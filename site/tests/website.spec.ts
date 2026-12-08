@@ -84,14 +84,20 @@ test("search opens representative Philosophy results in the correct language", a
 })
 
 test("established journey diagram is available in both themes with localized text alternatives", async ({ page, request }) => {
-  for (const mode of ["light", "dark"] as const) {
-    const response = await request.get(`diagrams/journey-${mode}.svg`)
-    expect(response.status()).toBe(200)
-    expect(response.headers()["content-type"]).toContain("image/svg+xml")
+  for (const locale of ["ja", "en"] as const) {
+    for (const mode of ["light", "dark"] as const) {
+      const response = await request.get(`diagrams/journey${locale === "en" ? "-en" : ""}-${mode}.svg`)
+      expect(response.status()).toBe(200)
+      expect(response.headers()["content-type"]).toContain("image/svg+xml")
+      if (locale === "en") expect(await response.text()).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff]/)
+    }
   }
   await page.emulateMedia({ colorScheme: "light" })
   await page.goto("en/philosophy/")
-  await expect(page.locator(".philosophy-diagram figcaption")).toContainText("purpose, understanding, decision, action, and goal")
+  await expect(page.locator(".philosophy-diagram figcaption")).toContainText("purpose to the outcome")
+  await expect(page.locator(".philosophy-diagram .diagram-light")).toHaveAttribute("src", /journey-en-light\.svg$/)
+  await expect(page.locator(".philosophy-diagram .diagram-light")).toHaveAttribute("alt", /understanding the situation/)
+  await expect(page.locator(".philosophy-journey .journey-steps")).toHaveCount(0)
   await expect(page.locator(".philosophy-diagram .diagram-light")).toBeVisible()
   expect(await page.locator(".philosophy-diagram .diagram-light").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await page.getByRole("button", { name: "Theme: system" }).click()
@@ -102,9 +108,42 @@ test("established journey diagram is available in both themes with localized tex
   await expect.poll(() => darkDiagram.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await page.goto("ja/philosophy/")
   await expect(page.locator(".philosophy-diagram figcaption")).toContainText("目的、理解、判断、行動、ゴール")
+  await expect(page.locator(".philosophy-diagram .diagram-light")).toHaveAttribute("src", /journey-light\.svg$/)
   await expect(page.locator(".philosophy-diagram .diagram-dark")).toHaveAttribute("alt", /目的から、状況を理解し/)
   await page.setViewportSize({ width: 390, height: 844 })
   const widths = await page.locator(".diagram-viewport").evaluate((region) => ({ visible: region.clientWidth, full: region.scrollWidth }))
   expect(widths.full).toBeGreaterThan(widths.visible)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test("Docs figures use the route language and selected theme in static HTML and the client", async ({ page, request }) => {
+  const cases = [
+    ["docs/design-tokens", "tokens"],
+    ["docs/components/button", "button-anatomy"],
+    ["docs/patterns/analysis-filters", "analysis-operations"],
+    ["docs/pages/member-management", "pages-administration-invitation"],
+  ] as const
+  for (const [route, name] of cases) {
+    for (const locale of ["ja", "en"] as const) {
+      const html = await (await request.get(`${locale}/${route}/`)).text()
+      const stem = `diagrams/${name}${locale === "en" ? "-en" : ""}`
+      expect(html).toContain(`${stem}-light.svg`)
+      expect(html).toContain(`${stem}-dark.svg`)
+      if (locale === "en") expect(html).not.toContain(`diagrams/${name}-light.svg`)
+    }
+    const svg = await (await request.get(`diagrams/${name}-en-light.svg`)).text()
+    expect(svg).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff、／〜（）]/)
+  }
+  await page.goto("en/docs/components/button/")
+  const light = page.locator(".docs-diagram .diagram-light").first()
+  await expect(light).toHaveAttribute("src", /button-anatomy-en-light\.svg$/)
+  await expect(light).toHaveAttribute("alt", /48px-high container/)
+  await expect(light).toBeVisible()
+  expect(await light.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await page.getByRole("button", { name: "Theme: system" }).click()
+  await page.getByRole("button", { name: "Theme: light" }).click()
+  const dark = page.locator(".docs-diagram .diagram-dark").first()
+  await dark.scrollIntoViewIfNeeded()
+  await expect(dark).toBeVisible()
+  await expect.poll(() => dark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
 })

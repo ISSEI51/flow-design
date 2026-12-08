@@ -1,0 +1,14 @@
+.docs-figures{display:grid;gap:2.5rem;margin:2.5rem 0}
+.docs-diagram{margin:0;min-width:0}
+.docs-diagram-viewport{overflow-x:auto;overscroll-behavior-inline:contain}
+.docs-diagram img{display:block;max-width:100%;height:auto}
+.docs-diagram .diagram-dark,.dark .docs-diagram .diagram-light{display:none}
+.dark .docs-diagram .diagram-dark{display:block}
+.docs-diagram figcaption{margin-top:.65rem;color:var(--muted-foreground);font-size:.8rem;line-height:1.6}
+.docs-index-diagrams{border-top:1px solid var(--border);padding-top:2rem;max-width:900px}
+.docs-diagram-library{border-top:1px solid var(--border);padding:3rem 0;max-width:900px}
+.docs-diagram-library>p{color:var(--muted-foreground);line-height:1.7}
+.docs-diagram-library details{border-bottom:1px solid var(--border)}
+.docs-diagram-library summary{cursor:pointer;padding:1rem 0;font-weight:600}
+.docs-diagram-library details .docs-figures{padding:1rem 0 2rem}
+@media(max-width:560px){.docs-diagram img{max-width:none;min-width:680px}}

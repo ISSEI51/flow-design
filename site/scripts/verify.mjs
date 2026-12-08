@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { gzipSync } from "node:zlib"
 import { verifyRuntimeNotices } from "./verify-runtime-notices.mjs"
 import { verifyBundleArtifacts } from "./verify-bundle-artifacts.mjs"
+import { verifyDiagrams } from "./verify-diagrams.mjs"
 
 const pages = JSON.parse(await readFile("site/content/pages.json", "utf8"))
 const dist = resolve("site/dist")
@@ -82,8 +83,9 @@ assert.ok(!frame.includes("allow-same-origin") && !frame.includes('type="module"
 const searchBytes = await readFile(resolve(dist, "search-index.json"))
 const runtimePackages = await verifyRuntimeNotices(dist)
 const codeFiles = await verifyBundleArtifacts(dist)
+const diagramCount = await verifyDiagrams(dist, pages)
 for (const source of ["LICENSE", "registry/THIRD_PARTY_NOTICES.md"]) {
   await access(resolve(dist, source))
   assert.deepEqual(await readFile(resolve(dist, source)), await readFile(resolve(source)), `Public license document differs from canonical source: ${source}`)
 }
-console.log(`site:verify passed: ${checked} localized HTML pages, ${index.length} search entries, ${headingsChecked} Markdown headings, ${runtimePackages} runtime notices, ${codeFiles} JS/CSS files; index ${searchBytes.length} bytes, ${gzipSync(searchBytes).length} gzip bytes`)
+console.log(`site:verify passed: ${checked} localized HTML pages, ${diagramCount} bilingual diagrams, ${index.length} search entries, ${headingsChecked} Markdown headings, ${runtimePackages} runtime notices, ${codeFiles} JS/CSS files; index ${searchBytes.length} bytes, ${gzipSync(searchBytes).length} gzip bytes`)

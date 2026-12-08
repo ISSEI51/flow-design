@@ -1,8 +1,9 @@
 import { base, pageUrl, type Locale } from "./content"
+import { DiagramFigures } from "./diagram-figure"
+import foundationDiagrams from "../content/diagrams-foundation.json"
 
 // The public paths are symlinks to the established repository diagrams.
-const journeyLight = `${base}diagrams/journey-light.svg`
-const journeyDark = `${base}diagrams/journey-dark.svg`
+const journeyImage = (locale: Locale, theme: "light" | "dark") => `${base}diagrams/journey${locale === "en" ? "-en" : ""}-${theme}.svg`
 
 const words = {
   ja: {
@@ -36,8 +37,8 @@ const words = {
     journey: ["Purpose", "Understand", "Decide", "Act", "Goal"],
     journeyTitle: "Design the entire path to a goal.",
     journeyBody: "Arrange information in the order people understand it, make a decision, and act.",
-    journeyCaption: "The Flow Design journey diagram connects purpose, understanding, decision, action, and goal. Its detailed notes are in Japanese; the steps above provide the English sequence.",
-    journeyAlt: "A five-step path from purpose to understanding, decision, action, and goal. Each stage has an English name and Japanese detailed notes.",
+    journeyCaption: "From a person's purpose to the outcome they want to achieve.",
+    journeyAlt: "Five stages: purpose, understanding the situation, deciding what to do next, acting without friction, and achieving the goal.",
     journeyDiagramLabel: "Journey diagram",
     journeyScrollHint: "Scroll horizontally to see the full diagram.",
     realTitle: "See the system in a working screen.",
@@ -102,7 +103,8 @@ const avoided = [
 ] as const
 
 function OrderedIdeas({ title, items, locale, id }: { title: string; items: readonly (readonly [string, string, string?, string?])[]; locale: Locale; id: string }) {
-  return <section className="idea-section" aria-labelledby={id}><h2 id={id}>{title}</h2><ol className="idea-list">{items.map((item, index) => <li id={`${id}-${index + 1}`} key={index}><span className="idea-number">{String(index + 1).padStart(2, "0")}</span><div><span>{item[locale === "ja" ? 0 : 1]}</span>{item[locale === "ja" ? 2 : 3] && <p>{item[locale === "ja" ? 2 : 3]}</p>}</div></li>)}</ol></section>
+  const figures = id === "principles" ? ["principles", "wording"] : id === "aesthetics" ? ["visual-language", "layout"] : id === "steps" ? ["process"] : []
+  return <section className="idea-section" aria-labelledby={id}><h2 id={id}>{title}</h2><ol className="idea-list">{items.map((item, index) => <li id={`${id}-${index + 1}`} key={index}><span className="idea-number">{String(index + 1).padStart(2, "0")}</span><div><span>{item[locale === "ja" ? 0 : 1]}</span>{item[locale === "ja" ? 2 : 3] && <p>{item[locale === "ja" ? 2 : 3]}</p>}</div></li>)}</ol>{figures.length > 0 && <DiagramFigures source="README.md" locale={locale} names={figures} diagrams={foundationDiagrams}/>}</section>
 }
 
 function philosophySections(locale: Locale) {
@@ -147,7 +149,7 @@ export function HomeContent({ locale }: { locale: Locale }) {
 export function PhilosophyContent({ locale }: { locale: Locale }) {
   const copy = words[locale]
   return <>
-    <section className="site-section philosophy-journey" aria-labelledby="philosophy-journey-title"><h2 id="philosophy-journey-title" aria-label={copy.journeyTitle}><JourneyHeading locale={locale}/></h2><ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol><figure className="philosophy-diagram"><div className="diagram-viewport" tabIndex={0} role="region" aria-label={copy.journeyDiagramLabel}><img className="diagram-light" src={journeyLight} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/><img className="diagram-dark" src={journeyDark} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/></div><figcaption>{copy.journeyCaption}<span className="diagram-scroll-hint"> {copy.journeyScrollHint}</span></figcaption></figure></section>
+    <section className="site-section philosophy-journey" aria-labelledby="philosophy-journey-title"><h2 id="philosophy-journey-title" aria-label={copy.journeyTitle}><JourneyHeading locale={locale}/></h2>{locale === "ja" && <ol className="journey-steps">{copy.journey.map((step) => <li key={step}>{step}</li>)}</ol>}<figure className="philosophy-diagram"><div className="diagram-viewport" tabIndex={0} role="region" aria-label={copy.journeyDiagramLabel}><img className="diagram-light" src={journeyImage(locale, "light")} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/><img className="diagram-dark" src={journeyImage(locale, "dark")} width="949" height="202" loading="lazy" alt={copy.journeyAlt}/></div><figcaption>{copy.journeyCaption}<span className="diagram-scroll-hint"> {copy.journeyScrollHint}</span></figcaption></figure></section>
     {philosophySections(locale).map(({ id, title, items }) => <OrderedIdeas key={id} title={title} items={items} locale={locale} id={id}/>)}
     <p className="philosophy-source"><a className="text-link" href="https://github.com/ISSEI51/flow-design#8つの設計原則" target="_blank" rel="noreferrer">{copy.source}<span className="sr-only"> ({locale === "ja" ? "新しいタブ" : "new tab"})</span></a></p>
   </>
