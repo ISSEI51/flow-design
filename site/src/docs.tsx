@@ -199,7 +199,7 @@ function ItemPage({ page, locale, theme }: { page: SitePage; locale: Locale; the
   </article>
 }
 
-function IndexPage({ locale }: { locale: Locale }) {
+function IndexPage({ page, locale }: { page: SitePage; locale: Locale }) {
   // The index is rendered after the browser first resolves a direct fragment URL.
   // Repeat the native fragment scroll once the target sections exist in the DOM.
   useLayoutEffect(() => {
@@ -214,7 +214,7 @@ function IndexPage({ locale }: { locale: Locale }) {
     })
     return () => window.cancelAnimationFrame(frame)
   }, [])
-  return <div className="docs-index"><header><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{locale === "ja" ? "用途を選び、設計判断を確認し、実装へ進む。既存の確定資料と Registry のソースに接続します。" : "Choose what you need, review the design decision, and connect the Registry source to your product."}</p></header>
+  return <div className="docs-index"><header><h1>{locale === "ja" ? "設計から実装まで。" : "From design to implementation."}</h1><p>{page[locale].body}</p></header>
     <nav id="foundation" className="docs-entry-links" aria-label={locale === "ja" ? "導入と基礎" : "Start and foundation"}>{(["docs-get-started", "docs-design-tokens", "docs-registry", "changelog"] as const).map((id) => <a key={id} href={pageUrl(locale, id)}><span>{pages.find((page) => page.id === id)?.[locale].heading}</span><span aria-hidden="true">→</span></a>)}{hasThemeBuilderRoute && <a href={pageUrl(locale, "theme-builder")}><span>Theme Builder</span><span aria-hidden="true">→</span></a>}</nav>
     {groups.map((group) => {
       const items = pages.filter((page) => page.docs?.layer === group)
@@ -271,7 +271,7 @@ function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
 }
 
 export default function Docs({ page, locale, theme }: { page: SitePage; locale: Locale; theme: SiteTheme }) {
-  if (page.id === "docs") return <IndexPage locale={locale}/>
+  if (page.id === "docs") return <IndexPage page={page} locale={locale}/>
   if (page.docs) return <ItemPage page={page} locale={locale} theme={theme}/>
   return <GeneralPage page={page} locale={locale}/>
 }
