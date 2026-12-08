@@ -1,0 +1,182 @@
+{
+  "ja": [
+    {
+      "id": "overview",
+      "title": "概要と用途",
+      "paragraphs": [
+        "Flow Design Agent Skill は、画面設計と実装の依頼で既存の設計資料と Registry を選んで参照するための作業手順です。目的、ユーザー、構造、順序、操作、見た目、実装、確認の順に進めます。",
+        "新しい画面、既存 UI の改善、コンポーネント選定、設計レビューに使います。レビューだけの依頼ではファイルを変更しません。"
+      ],
+      "bullets": [
+        "必要な資料だけを読み、最初に読み込む量を抑えます。",
+        "Components、Patterns、Pages の選定理由と利用条件を確認できます。",
+        "実装前に目的とユーザーの状況を確認し、実装後に結果を検品します。"
+      ]
+    },
+    {
+      "id": "agents",
+      "title": "対象エージェントと確認状況",
+      "paragraphs": [
+        "配布先として Claude Code と Codex CLI の project／user 配置を用意します。クライアントによる Skill 認識、実課題での動作、更新と共存は最終の実測ログで判定します。実測がない配置やクライアントの動作は保証しません。",
+        "このページの導入手順は配布候補の配置方法です。Agent Skill 本体の公開と対応判定は、実測と公開判断が完了してから記載を更新します。"
+      ]
+    },
+    {
+      "id": "install-claude",
+      "title": "Claude Code に配置する",
+      "paragraphs": [
+        "Skill を含む作業ツリーで、対象プロジェクトのルートから project 配置を実行します。全プロジェクトで使う場合は user 配置を選びます。コピー元には SKILL.md、LICENSE、references/ を含めます。"
+      ],
+      "code": "# project: 対象プロジェクトのルートで実行\nmkdir -p .claude/skills\ncp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.claude/skills\ncp -R /path/to/flow-design/skills/flow-design ~/.claude/skills/flow-design"
+    },
+    {
+      "id": "install-codex",
+      "title": "Codex CLI に配置する",
+      "paragraphs": [
+        "対象プロジェクトのルートから project 配置を実行します。全プロジェクトで使う場合は user 配置を選びます。導入後は利用するクライアントで Skill の認識を確認してください。"
+      ],
+      "code": "# project: 対象プロジェクトのルートで実行\nmkdir -p .agents/skills\ncp -R /path/to/flow-design/skills/flow-design .agents/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.agents/skills\ncp -R /path/to/flow-design/skills/flow-design ~/.agents/skills/flow-design"
+    },
+    {
+      "id": "examples",
+      "title": "依頼の例",
+      "paragraphs": [
+        "明示して使う例: 「flow-design を使い、顧客一覧の検索と絞り込みを設計して実装してください。既存の認証と API は変更しないでください。」",
+        "通常の依頼の例: 「この Button の利用条件と状態を確認し、既存画面の操作を改善してください。」",
+        "レビューの例: 「画面の理解と操作の流れをレビューしてください。ファイルは変更しないでください。」"
+      ]
+    },
+    {
+      "id": "registry",
+      "title": "固定 Registry v0.1.0",
+      "paragraphs": [
+        "コンポーネントなどの実体は公開 Registry v0.1.0 を参照します。Agent Skill の配布版名と Registry の版名は別です。Skill の未公開 tag を導入先として扱いません。",
+        "ソースを確認するときは固定 commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d の資料を使います。Registry の配布物とハッシュは manifest を正本とします。"
+      ],
+      "links": [
+        { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/" },
+        { "label": "固定 commit の設計資料", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md" },
+        { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json" },
+        { "label": "Registry Docs", "target": "docs-registry" }
+      ]
+    },
+    {
+      "id": "existing-products",
+      "title": "既存製品に適用する",
+      "paragraphs": [
+        "既存の情報構造、コード、権限、API、デザイン上の制約を先に確認します。選んだ Component や Pattern を既存の状態管理と画面遷移に接続し、差分を検品します。",
+        "Skill の導入だけで既存製品のバックエンド、認証、データベース、業務方針を変更する権限は生じません。"
+      ],
+      "links": [
+        { "label": "Get Started", "target": "docs-get-started" },
+        { "label": "Pages を見る", "target": "docs" }
+      ]
+    },
+    {
+      "id": "update",
+      "title": "更新と解除",
+      "paragraphs": [
+        "更新するときは配布候補の版と内容を確認し、配置先の flow-design ディレクトリを置き換えます。更新前にプロジェクト固有の変更を退避し、再配置後に Skill 認識と必要な実課題を確認します。",
+        "固定して使う場合は取得元の commit と Skill の内容を記録します。解除するときは、導入した配置先の flow-design ディレクトリだけを削除します。ほかの Skill は残します。"
+      ]
+    },
+    {
+      "id": "limitations",
+      "title": "既知の制約と正本",
+      "paragraphs": [
+        "導入認識、7 課題の独立実行、更新・固定・解除、既存 Skill との共存は統合後の検証対象です。結果が未記録の項目は未確認です。ネットワークを使えない環境では固定リンクの取得可否を確認し、取得できなければ未検証として扱います。",
+        "設計の正本は README と docs/、実装と公開 inventory は Registry、ハッシュは release manifest です。このページは導入と参照先を案内し、仕様を複製しません。"
+      ]
+    }
+  ],
+  "en": [
+    {
+      "id": "overview",
+      "title": "Overview and uses",
+      "paragraphs": [
+        "The Flow Design Agent Skill is a workflow for selecting existing design documentation and Registry items when designing or implementing interfaces. It follows purpose, users, structure, order, interaction, visual design, implementation, and verification.",
+        "Use it for new screens, improvements to existing UI, component selection, and design reviews. A review-only request does not modify files."
+      ],
+      "bullets": [
+        "Read only the references needed for the task to limit initial context.",
+        "Check the reasons for selecting Components, Patterns, or Pages and their usage conditions.",
+        "Establish the purpose and user context before implementation, then verify the result."
+      ]
+    },
+    {
+      "id": "agents",
+      "title": "Target agents and verification status",
+      "paragraphs": [
+        "The planned distribution targets are Claude Code and Codex CLI in project and user locations. Skill discovery, behavior in real tasks, updates, and coexistence will be assessed from final execution logs. Behavior for untested locations or clients is not guaranteed.",
+        "These instructions describe how to place the distribution candidate. This page will be updated after the Skill is published and client behavior is measured."
+      ]
+    },
+    {
+      "id": "install-claude",
+      "title": "Place in Claude Code",
+      "paragraphs": [
+        "From the target project root, use the project location. Choose the user location for availability across projects. The copied package must include SKILL.md, LICENSE, and references/."
+      ],
+      "code": "# project: run from the target project root\nmkdir -p .claude/skills\ncp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design\n\n# user: place in the home Skill directory\nmkdir -p ~/.claude/skills\ncp -R /path/to/flow-design/skills/flow-design ~/.claude/skills/flow-design"
+    },
+    {
+      "id": "install-codex",
+      "title": "Place in Codex CLI",
+      "paragraphs": [
+        "From the target project root, use the project location. Choose the user location for availability across projects. After placement, confirm discovery in the client you use."
+      ],
+      "code": "# project: run from the target project root\nmkdir -p .agents/skills\ncp -R /path/to/flow-design/skills/flow-design .agents/skills/flow-design\n\n# user: place in the home Skill directory\nmkdir -p ~/.agents/skills\ncp -R /path/to/flow-design/skills/flow-design ~/.agents/skills/flow-design"
+    },
+    {
+      "id": "examples",
+      "title": "Example requests",
+      "paragraphs": [
+        "Explicit use: “Use flow-design to design and implement search and filters for the customer list. Preserve the existing authentication and API.”",
+        "Ordinary request: “Check this Button's usage conditions and states, then improve the interaction in the existing screen.”",
+        "Review: “Review how users understand and navigate this screen. Do not modify files.”"
+      ]
+    },
+    {
+      "id": "registry",
+      "title": "Pinned Registry v0.1.0",
+      "paragraphs": [
+        "The implementation of components and other items comes from the public Registry v0.1.0. The Agent Skill distribution version is a separate identifier. An unpublished Skill tag is not an installation source.",
+        "For source references, use the documentation at commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d. The release manifest is authoritative for Registry artifacts and hashes."
+      ],
+      "links": [
+        { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/" },
+        { "label": "Design source at pinned commit", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md" },
+        { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json" },
+        { "label": "Registry Docs", "target": "docs-registry" }
+      ]
+    },
+    {
+      "id": "existing-products",
+      "title": "Apply to an existing product",
+      "paragraphs": [
+        "First inspect the existing information structure, code, permissions, API, and design constraints. Connect selected Components or Patterns to existing state management and navigation, then verify the changes.",
+        "Installing the Skill does not authorize changes to a product's backend, authentication, database, or business rules."
+      ],
+      "links": [
+        { "label": "Get Started", "target": "docs-get-started" },
+        { "label": "Explore Pages", "target": "docs" }
+      ]
+    },
+    {
+      "id": "update",
+      "title": "Update and remove",
+      "paragraphs": [
+        "Before updating, inspect the candidate version and content and preserve any project-specific changes. Replace the installed flow-design directory, then verify client discovery and the relevant real tasks.",
+        "For a pinned installation, record the source commit and Skill content. To remove it, delete only the flow-design directory at the location where you installed it. Leave other Skills in place."
+      ]
+    },
+    {
+      "id": "limitations",
+      "title": "Known limits and authoritative sources",
+      "paragraphs": [
+        "Discovery, independent execution of seven tasks, update and removal, version pinning, and coexistence with existing Skills remain verification targets until results are recorded. A missing result means unverified. In an offline environment, check whether pinned sources are available and treat failed retrieval as unverified.",
+        "README and docs/ are the design authority. Registry contains implementation and the published inventory; its release manifest defines hashes. This page explains installation and references without duplicating the specification."
+      ]
+    }
+  ]
+}
