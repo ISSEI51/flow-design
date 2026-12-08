@@ -151,12 +151,17 @@ test("focused Docs and Journey diagrams scroll horizontally with arrow keys", as
   for (const locale of ["ja", "en"] as const) {
     for (const route of ["philosophy", "docs"] as const) {
       await page.goto(`${locale}/${route}/`)
-      if (route === "docs") await page.locator(".docs-diagram-library details summary").first().click()
+      const themeButton = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
+      // Open the disclosure once the interactive app has replaced the prerendered HTML.
+      await expect(themeButton).toHaveAttribute("aria-pressed", /^(true|false)$/)
+      if (route === "docs") {
+        const disclosure = page.locator(".docs-diagram-library details").first()
+        await disclosure.locator("summary").click()
+        await expect(disclosure).toHaveJSProperty("open", true)
+      }
       const viewport = route === "docs"
         ? page.locator(".docs-diagram-library .docs-diagram-viewport").first()
         : page.locator(".philosophy-diagram .diagram-viewport")
-      const themeButton = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
-      await expect(themeButton).toHaveAttribute("aria-pressed", /^(true|false)$/)
       for (const theme of ["light", "dark"] as const) {
         const pressed = String(theme === "dark")
         if (await themeButton.getAttribute("aria-pressed") !== pressed) await themeButton.click()
