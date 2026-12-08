@@ -344,6 +344,7 @@ export function SettingsArea({
         nav={
           <SettingsNav
             groups={groups}
+            aria-label={locale === "en" ? "Settings categories" : "設定のカテゴリ"}
             currentId={current.id}
             onNavigate={(id) => go(id as SettingsCategoryId, { kind: "heading" })}
             header={

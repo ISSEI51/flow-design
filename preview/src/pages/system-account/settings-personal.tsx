@@ -137,6 +137,7 @@ export function DisplaySettingsSection(props: SettingsSectionProps) {
 
 function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; orgLanguage: Language | undefined }) {
   const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const { scope, api, orgLanguage, saveContract } = props
   const s = useDisplaySettings(props)
   const [density, setDensity] = useState<"standard" | "compact">("standard")
@@ -146,7 +147,9 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
   // サーバーの設定の取得し直し（最後に始めた取得だけを反映する）。DisplayForm は利用者と保存の方式ごとに作り直す
   const reloadGuard = useScopeGuard(props.scope.userId)
   const language = resolveSetting<Language>({ productDefault: "ja", orgDefault: orgLanguage, userValue: s.values.language ?? undefined })
-  const orgDefaultLabel = `${orgLanguage ? "組織" : "製品"}の標準（${languageLabels[language.inherited.value]}）`
+  const orgDefaultLabel = locale === "en"
+    ? `${orgLanguage ? "Organization" : "Product"} default (${language.inherited.value === "ja" ? "Japanese" : "English"})`
+    : `${orgLanguage ? "組織" : "製品"}の標準（${languageLabels[language.inherited.value]}）`
   const resetKeys = ["theme", "language", "timezone"] as const
   const plan = planReset(s.values, displayDefaults, resetKeys)
   const saving = resetKeys.some((k) => s.statusOf(k).state === "saving")
@@ -257,10 +260,10 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
             label={t("表示言語")}
             description={
               language.source === "user"
-                ? `あなたが選んだ言語を使っています。${orgLanguage ? "組織" : "製品"}の標準は${languageLabels[language.inherited.value]}です。`
+                ? locale === "en" ? `Using your selected language. The ${orgLanguage ? "organization" : "product"} default is ${language.inherited.value === "ja" ? "Japanese" : "English"}.` : `あなたが選んだ言語を使っています。${orgLanguage ? "組織" : "製品"}の標準は${languageLabels[language.inherited.value]}です。`
                 : orgLanguage
-                  ? `組織（${workspaceName(scope)}）の標準の言語を使っています。`
-                  : "製品の標準の言語を使っています。"
+                  ? locale === "en" ? `Using the default language of ${workspaceName(scope)}.` : `組織（${workspaceName(scope)}）の標準の言語を使っています。`
+                  : locale === "en" ? "Using the product default language." : "製品の標準の言語を使っています。"
             }
             status={status(s, "language", "set-language-status")}
           >
@@ -282,7 +285,7 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
           </SettingRow>
 
           <SettingRow data-setting-id="timezone" label={t("タイムゾーン")} description={t("予定と通知の時刻の表示に使います。")} status={status(s, "timezone", "set-timezone-status")}>
-            <Select items={timezones} value={s.values.timezone} readOnly={!s.canChange("timezone")} onValueChange={(v) => v && s.change("timezone", String(v))}>
+            <Select items={timezones.map((zone) => ({ ...zone, label: t(zone.label) }))} value={s.values.timezone} readOnly={!s.canChange("timezone")} onValueChange={(v) => v && s.change("timezone", String(v))}>
               <SelectTrigger className="w-64 max-w-full" data-testid="set-timezone">
                 <SelectValue />
               </SelectTrigger>
@@ -306,7 +309,7 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
               {unresolved.length > 0
                 ? `${unresolved.map((k) => resetLabels[k]).join("、")}の保存の結果を確認するまで、標準に戻せません。`
                 : plan.changes.length === 0
-                ? "テーマ、表示言語、タイムゾーンは標準の設定です。"
+                ? t("テーマ、表示言語、タイムゾーンは標準の設定です。")
                 : `${plan.changes.map((c) => resetLabels[c.key as (typeof resetKeys)[number]]).join("、")}を標準に戻します。プロフィール、通知、セキュリティの設定は変わりません。`}
             </p>
             <p role="status" className="text-ui text-muted-foreground" data-testid="set-display-reset-status">
@@ -335,11 +338,11 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
             <SectionDescription><T>この端末のブラウザに保存し、ほかの端末とアカウントの設定には影響しません（この例では保存せず、再読み込みで元に戻ります）。</T></SectionDescription>
           </SectionHeading>
         </SectionHeader>
-        <SettingRow data-setting-id="density" label={t("表の行の高さ")} description={density === "compact" ? "行を 40px にして、多くの行を表示します。" : "行を 48px にします。"}>
+        <SettingRow data-setting-id="density" label={t("表の行の高さ")} description={t(density === "compact" ? "行を 40px にして、多くの行を表示します。" : "行を 48px にします。")}>
           <Select
             items={[
-              { value: "standard", label: "標準" },
-              { value: "compact", label: "コンパクト" },
+              { value: "standard", label: t("標準") },
+              { value: "compact", label: t("コンパクト") },
             ]}
             value={density}
             onValueChange={(v) => setDensity(v === "compact" ? "compact" : "standard")}

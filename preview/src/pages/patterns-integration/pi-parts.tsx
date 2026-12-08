@@ -1,7 +1,7 @@
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
 import { useInteractionText } from "../interaction-i18n"
 import type { PiCustomer } from "../../data/patterns-integration/model"
-import type { PreviewLocale } from "../../preview-locale"
+import { usePreviewLocale, type PreviewLocale } from "../../preview-locale"
 
 import { usePi } from "./pi-context"
 
@@ -29,9 +29,10 @@ export function PiBreadcrumb({ items, current, currentIsCustomerName = false }: 
   currentIsCustomerName?: boolean
 }) {
   const i18nText = useInteractionText()
+  const locale = usePreviewLocale()
   const { nav } = usePi()
   return (
-    <Breadcrumb>
+    <Breadcrumb aria-label={locale === "en" ? "Breadcrumb" : "パンくずリスト"}>
       <BreadcrumbList>
         {items.map((it) => (
           <span key={it.href} className="contents">

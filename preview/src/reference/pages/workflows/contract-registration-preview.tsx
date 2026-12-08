@@ -52,6 +52,7 @@ export function ContractRegistrationPreview({ locale = "ja" }: { locale?: "ja" |
   return (
     <ReferencePreview
       base="pages-contract-registration"
+      locale={locale}
       initial={destination("workflow.contract-registration")}
       routes={{
         "workflow.contract-registration": (context) => context.scope && <ContractRegistrationScreen {...context} scope={context.scope} locale={locale} />,

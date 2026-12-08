@@ -253,7 +253,7 @@ function MissingDemo() {
           <TableRow key={k}>
             <TableCell>{__previewLocale === "en" ? englishMissing[index][0] : k}</TableCell>
             <TableCell align="right">
-              <DataValue value={v} format={__previewLocale === "en" ? (amount) => `¥${amount.toLocaleString("en-US")}` : formatYen} emptyLabel={__previewLocale === "en" ? "Not registered" : undefined} unavailableLabel={__previewLocale === "en" ? "Unavailable" : undefined} loadingLabel={__previewLocale === "en" ? "Loading" : undefined} />
+              <DataValue value={__previewLocale === "en" && v.status === "unavailable" ? { ...v, reason: "Permission denied" } : v} format={__previewLocale === "en" ? (amount) => `¥${amount.toLocaleString("en-US")}` : formatYen} emptyLabel={__previewLocale === "en" ? "Not registered" : undefined} unavailableLabel={__previewLocale === "en" ? "Unavailable" : undefined} loadingLabel={__previewLocale === "en" ? "Loading" : undefined} />
             </TableCell>
             <TableCell className="text-muted-foreground">{__previewLocale === "en" ? englishMissing[index][1] : note}</TableCell>
           </TableRow>

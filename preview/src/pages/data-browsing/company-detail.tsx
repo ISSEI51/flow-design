@@ -408,7 +408,7 @@ export function CompanyDetailPage({
     <PageLayout width="standard" data-testid="company-page">
       <PageHeader
         breadcrumb={
-          <Breadcrumb>
+          <Breadcrumb aria-label={__previewLocale === "en" ? "Breadcrumb" : "パンくずリスト"}>
             <BreadcrumbList>
               <BreadcrumbItem>
                 <BreadcrumbLink href={backHref} onClick={onBack} data-testid="company-page-back">{__previewLocale === "en" ? "Customer" : "顧客"}</BreadcrumbLink>

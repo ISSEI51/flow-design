@@ -2,6 +2,8 @@ import { usePreviewLocale } from "../../preview-locale"
 
 /** Reviewed copy for the public Forms & Workflows pattern previews. */
 const english: Record<string, string> = {
+  "内容の確認": "Review details",
+  "処理の結果": "Processing result",
   "操作できる例": "Interactive example",
   "比較": "Comparison",
   "キャンセル": "Cancel",

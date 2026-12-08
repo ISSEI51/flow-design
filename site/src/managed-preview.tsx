@@ -86,7 +86,7 @@ export const ManagedPreview = forwardRef<ManagedPreviewHandle, ManagedPreviewPro
   return <div className="managed-preview" ref={wrapper} data-status={status}>
     <div className="managed-preview-actions"><button type="button" onClick={() => send("reset")} disabled={status !== "ready"}>{text.reset}</button><button type="button" onClick={toggleFullscreen}>{fullscreen ? text.exit : text.fullscreen}</button></div>
     <div className="managed-preview-viewport">
-      {active && <iframe key={`${props.id}-${attempt}`} ref={frame} sandbox={previewFormIds.has(props.id) ? "allow-scripts allow-forms" : "allow-scripts"} loading="lazy" title={props.title ?? `${props.id} preview`} style={{ width: props.width ?? "100%" }} />}
+      {active && <iframe key={`${props.id}-${attempt}`} ref={frame} sandbox={previewFormIds.has(props.id) ? "allow-scripts allow-forms" : "allow-scripts"} loading="lazy" title={props.title ?? (props.locale === "ja" ? `${props.id} のプレビュー` : `${props.id} preview`)} style={{ width: props.width ?? "100%" }} />}
       {active && status !== "ready" && <div className="managed-preview-status" role={status === "error" ? "alert" : "status"}>{text[status]}{status === "error" && <button type="button" onClick={() => setAttempt((value) => value + 1)}>{text.retry}</button>}</div>}
     </div>
   </div>

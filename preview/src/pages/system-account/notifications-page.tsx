@@ -648,15 +648,18 @@ function LifecycleDemo() {
 // ---------------------------------------------------------------- 未読の表示の例
 
 function IndicatorSample({ count, hasUnread, display }: { count: number | null; hasUnread?: boolean | null; display: "dot" | "count" }) {
+  const locale = usePreviewLocale()
   const indicator = getUnreadIndicator({ count, hasUnread, display })
-  const label = notificationTriggerLabel("お知らせ", indicator)
+  const label = locale === "en"
+    ? count !== null ? `Notifications, ${count === 0 ? "no unread" : `${count.toLocaleString("en-US")} unread`}` : hasUnread ? "Notifications, unread items" : "Notifications"
+    : notificationTriggerLabel("お知らせ", indicator)
   return (
     <div className="flex items-center gap-4" data-testid="ntf-indicator-sample" data-label={label}>
       <span className="relative inline-flex size-12 items-center justify-center rounded-lg border border-border" aria-hidden="true">
         <Bell className="size-5" />
         <NotificationIndicator indicator={indicator} className={indicator.kind === "dot" ? "absolute top-3 right-3" : "absolute top-1.5 left-[calc(50%+2px)]"} />
       </span>
-      <span className="text-ui text-muted-foreground"><T>アクセシブルな名前：「</T><T>{label}</T>」</span>
+      <span className="text-ui text-muted-foreground">{locale === "en" ? `Accessible name: “${label}”` : `アクセシブルな名前：「${label}」`}</span>
     </div>
   )
 }

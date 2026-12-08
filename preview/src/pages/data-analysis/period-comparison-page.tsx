@@ -278,7 +278,9 @@ function CasesDemo() {
         <TableBody>
           {cases.map((c) => {
             const r = compareValues({ current: c.current, baseline: c.baseline, kind: c.kind, incomparableReason: c.reason && __previewLocale === "en" ? "Churn was defined differently last year" : c.reason })
-            const format = localizedMetricFormat(c.kind === "ratio" ? { style: "ratio" as const, maximumFractionDigits: 1, minimumFractionDigits: 1 } : { unit: c.unit }, __previewLocale)
+            const format = __previewLocale === "en" && c.unit === "円"
+              ? { style: "currency" as const, currency: "JPY", locale: "en-US" }
+              : localizedMetricFormat(c.kind === "ratio" ? { style: "ratio" as const, maximumFractionDigits: 1, minimumFractionDigits: 1 } : { unit: c.unit }, __previewLocale)
             const rate = describeComparison(r, { format, show: "rate" })
             return (
               <TableRow key={c.label} data-case={c.label}>
@@ -398,6 +400,10 @@ const barConfig = {
 
 function PlanComparison() {
   const __previewLocale = usePreviewLocale()
+  const config = __previewLocale === "en" ? {
+    current: { ...barConfig.current, label: "This month (25 days)" },
+    baseline: { ...barConfig.baseline, label: "Same 25 days last month" },
+  } : barConfig
   const cur = { from: makeDate(2026, 11, 1)!, to: ANALYSIS_TODAY }
   const base = { from: makeDate(2026, 10, 1)!, to: makeDate(2026, 10, 25)! }
   const rows = plans.map((p) => {
@@ -407,11 +413,11 @@ function PlanComparison() {
   return (
     <div className="flex min-w-0 flex-col gap-8">
       <div data-testid="pc-bars">
-        <ChartContainer config={barConfig} aria-label={__previewLocale === "en" ? "Comparison of sales by plan (lined bars)" : "プラン別の売上の比較（並べた棒）"} className="aspect-auto h-64 w-full">
+        <ChartContainer config={config} aria-label={__previewLocale === "en" ? "Comparison of sales by plan (lined bars)" : "プラン別の売上の比較（並べた棒）"} className="aspect-auto h-64 w-full">
           <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid {...chartStyles.grid} />
             <XAxis dataKey="label" {...chartStyles.axis} />
-            <YAxis {...chartStyles.axis} width={64} tickFormatter={manYen} domain={[0, "auto"]} />
+            <YAxis {...chartStyles.axis} width={64} tickFormatter={__previewLocale === "en" ? (value: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "JPY", notation: "compact", maximumFractionDigits: 1 }).format(value) : manYen} domain={[0, "auto"]} />
             <ChartTooltip content={<ChartTooltipContent valueFormatter={(v) => fmt(v, localizedMetricFormat(yenFormat, __previewLocale))} />} />
             <ChartLegend content={<ChartLegendContent />} />
             <Bar dataKey="baseline" fill="var(--color-baseline)" radius={chartStyles.barRadius} {...chartAnimation} />
