@@ -40,8 +40,9 @@ test.describe("SSR (Pages analytics)", { tag: "@webkit" }, () => {
     expect(html).toContain("解約の分析")
     expect(html).toContain("期間の比較")
     expect(html).toContain("解約した企業の明細")
-    // 集計の時刻は、組織のタイムゾーンで示す（実行した環境のタイムゾーンに依存しない）
+    // 集計の時刻は、組織のタイムゾーンで示す（実行した環境のタイムゾーンに依存しない）。今日を含む期間の明細（Drill-down Detail）だけに示す
     expect(html).toContain("2026/11/25 10:00 時点の集計")
+    expect(html.match(/時点の集計/g)).toHaveLength(1)
     // 閲覧できない明細の件数を示す
     expect(html).toContain("ほかに、閲覧の権限がない 2件があります")
     // 個別のプレビューの枠は、セッションを確かめるまで、保護された情報を描画しない

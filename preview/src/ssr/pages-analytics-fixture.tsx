@@ -57,7 +57,8 @@ function Pages() {
       />
       <DrillDownDetail<Row, "name", F>
         metric={count}
-        conditions={{ range: applied.range, filters: applied.filters, member: { dimensionLabel: "プラン", labels: ["プラン A"] } }}
+        // 集計の時刻は、期間が集計の時刻の日付まで続く場合だけ示す。組織のタイムゾーンで示すことを確かめるため、今日を含む期間にする
+        conditions={{ range: { from: "2026-11-01", to: "2026-11-25" }, filters: applied.filters, member: { dimensionLabel: "プラン", labels: ["プラン A"] } }}
         filterFields={fields}
         freshness={{ asOf: context.asOf!, timeZone: "Asia/Tokyo" }}
         back={{ label: "解約の分析", ...link() }}
