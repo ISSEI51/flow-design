@@ -6,7 +6,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Separator } from "@/components/ui/separator"
 import { ManagedPreview, previewBrandTokens, type ManagedPreviewProps } from "./managed-preview"
 import { isPreviewTokens } from "./preview-contract"
-import siteCss from "./style.css?inline"
+import previewCss from "./preview-theme.css?inline"
 import "./component-preview.css"
 
 export type ComponentPreviewProps = ManagedPreviewProps
@@ -23,7 +23,7 @@ function ShadowPreview({ theme, tokens, children }: { theme: "light" | "dark"; t
     const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" })
     const style = document.createElement("style")
     // The Registry styles are scoped to the shadow host. The official site's root is untouched.
-    style.textContent = siteCss.replaceAll(":root", ":host").replaceAll(/\.dark(?=[\s:{])/g, ":host(.dark)")
+    style.textContent = previewCss.replaceAll(":root", ":host").replaceAll(/\.dark(?=[\s:{])/g, ":host(.dark)")
     const target = document.createElement("div")
     target.className = "min-h-40 bg-background p-8 text-foreground"
     shadow.append(style, target)

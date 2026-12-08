@@ -4,7 +4,7 @@ Theme Builder is the product-specific editor for the existing Flow Design CSS va
 
 ## Source and state
 
-`registry/foundation/theme.css` is the source of token names and light values. The site's dark semantic colors provide the initial dark palette; the builder supplies explicit dark status and chart defaults because the Registry foundation defines no dark palette. The builder does not change `registry/foundation/theme.css` or the official site's root styles. The selected preview receives only the current mode's allowlisted variables through the managed iframe adapter.
+`registry/foundation/theme.css` is the source of token names and light values. The Registry foundation defines no dark palette. The initial dark palette is the shared Dark palette in `site/src/preview-theme.css`, including the status, chart, and sidebar roles, which the managed previews also use in Dark. The builder does not change `registry/foundation/theme.css` or the official site's root styles. The selected preview receives only the current mode's allowlisted variables through the managed iframe adapter.
 
 The browser stores the editable light and dark colors, an explicit edit list for each mode, a base radius, and a font choice under `flow-design-theme-builder-v1`. Earlier saved settings without the edit list are read by comparing their colors with the original defaults. Storage access may fail without stopping editing. Stored data is validated before use. Colors are six-digit hexadecimal values, font values come from a fixed list, and radius values are bounded. Reset removes this stored item, restores defaults, and creates a fresh isolated preview with those defaults; it does not clear the site's language or theme preference.
 
