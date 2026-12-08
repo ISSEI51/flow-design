@@ -12,7 +12,7 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   - click の処理の中で照会が送られたか（handler の実行。React の root の listener は document の bubble より前に動く）
 //   - 記録そのものが欠けたか（初期化スクリプトがない、文書が変わった、読み取りの失敗）
 // 目的（:455）：:464 で、照会のボタンを押した後も最初の不明の文のままで失敗する場合の観測を、固定の名前で記録する（判断は classifyLateChangeFailure）。
-//   記録は :478 と同じもの（押下の各段階、照会の件数、ボタンと password-status の要素の連番、要求と保留の通し番号）を使い、新しい値は記録しない
+//   :478 と同じ記録に、押下中の座標・配置・入力対象の分類を加える。:534 の記録内容は変えない
 //
 // - 名前は観測だけを表し、原因（handler が動かなかった、画面が作り直された、など）を示さない。
 //   no-click-on-button：照会のボタンに click の記録がない、またはボタンの外。click-reached-no-query：click の capture と bubble が
@@ -28,7 +28,8 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   再利用する :410 の初期化スクリプトの 2 つ（click の capture と bubble）。照会のボタンの click では、React の handler の前に
 //   診断の callback が 2 つ（:410 と追加の capture）動く。対象の test が成功する場合も、これらの記録用の callback は押下のたびに動く。
 //   画面全体の監視（MutationObserver、タイマー、ポーリング）はしない。照会のボタンが文書に現れる前の押下は、件数だけを数える
-// - 各時点で記録するのは、既知の分類、ページの中だけの要素の連番、最初の記録からの相対時刻、件数、真偽値だけである。
+// - 各時点では既知の分類、ページの中だけの要素の連番、相対時刻、件数、真偽値を記録する。
+//   :455・:478 の押下イベントだけ、座標・ボタン矩形・既知の scroll 領域・visualViewport の数値と対象の固定分類を加える。
 //   入力値、パスワード、payload、操作 ID、利用者・組織の ID、画面の文、例外の文、selector、URL は保存しない
 // - 保存は、対象で、元の結果が想定と違った場合だけ。読み取りに失敗した場合も、その分類だけを保存する（記録の欠落を区別するため）。
 //   例外は外へ出さない。成功の経路では、Node のファイルの入出力も、ページの読み取りもしない
@@ -136,6 +137,8 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
   const tail: Record<string, unknown>[] = []
   const entryLimit = typeof limits === "number" ? limits : limits.entries
   const tailLimit = typeof limits === "number" ? 0 : limits.tail
+  // :455・:478 は数値の上限を渡す。tail を持つ :534 の記録内容は従来どおりにする
+  const captureGeometry = typeof limits === "number"
   let t0: number | null = null
   let seq = 0
   let dropped = 0
@@ -155,6 +158,36 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
   const state = () => {
     const ui: Row = window.__fdReauthFailureProbe?.ui() ?? {}
     return { buttonPresent: document.querySelector(BUTTON) !== null, focus: focus(), category: ui.category ?? null, buttonId: ui.buttonId ?? null, statusId: ui.statusId ?? null, ...counts() }
+  }
+  const geometry = (event: MouseEvent) => {
+    try {
+      const button = document.querySelector(BUTTON)
+      const rect = button?.getBoundingClientRect()
+      const main = document.querySelector<HTMLElement>("[data-testid=settings-shell-main]")
+      const viewport = window.visualViewport
+      const point = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+        ? document.elementFromPoint(event.clientX, event.clientY)
+        : null
+      const kind = (element: EventTarget | null) => {
+        if (!(element instanceof Element)) return "non-element"
+        if (element === button) return "button"
+        return button?.contains(element) ? "button-descendant" : "outside-button"
+      }
+      return {
+        clientX: event.clientX, clientY: event.clientY,
+        buttonRect: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
+        targetKind: kind(event.target), pointKind: kind(point),
+        scroll: { windowX: window.scrollX, windowY: window.scrollY, mainTop: main?.scrollTop ?? null },
+        visualViewport: viewport ? {
+          offsetLeft: viewport.offsetLeft, offsetTop: viewport.offsetTop,
+          pageLeft: viewport.pageLeft, pageTop: viewport.pageTop,
+          width: viewport.width, height: viewport.height, scale: viewport.scale,
+        } : null,
+      }
+    } catch {
+      // 診断用の位置取得が失敗しても、元のテストと既存の記録を妨げない
+      return null
+    }
   }
   const note = (type: "pointerdown" | "mouseup" | "click", phase: "capture" | "bubble", event: MouseEvent) => {
     // 照会のボタンが一度も現れていない間（作り直しの前の Dialog の操作など）は、件数だけを数える
@@ -179,6 +212,7 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
       trusted: event.isTrusted,
       finite: Number.isFinite(event.clientX) && Number.isFinite(event.clientY),
       ...state(),
+      ...(captureGeometry ? { geometry: geometry(event) } : {}),
     }
     if (tailLimit > 0) {
       tail.push(record)
@@ -234,6 +268,7 @@ const types = new Set(["pointerdown", "mouseup", "click"])
 const phases = new Set(["capture", "bubble"])
 const focuses = new Set(["verify-button", "body", "other", "none"])
 const navigationTypes = new Set(["navigate", "reload", "back_forward", "prerender"])
+const targetKinds = new Set(["button", "button-descendant", "outside-button", "non-element"])
 const integer = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null)
 const boolean = (v: unknown) => (typeof v === "boolean" ? v : null)
 const member = (v: unknown, set: Set<string>) => (typeof v === "string" && set.has(v) ? v : null)
@@ -242,6 +277,28 @@ const relative = (v: unknown) => (typeof v === "number" && Number.isFinite(v) &&
 /** 経過時間（ms）。有限、0 以上、1 時間以下だけ。1ms に丸める */
 const duration = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 3_600_000 ? Math.round(v) : null)
 const object = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : {})
+/** 位置だけを保存する。異常値・任意の文字列は null にし、0.01 CSS px に丸める */
+const coordinate = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1_000_000 ? Math.round(v * 100) / 100 : null)
+const extent = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1_000_000 ? Math.round(v * 100) / 100 : null)
+const scale = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 100 ? Math.round(v * 1000) / 1000 : null)
+const geometry = (v: unknown) => {
+  if (v === null) return null
+  const g = object(v)
+  const rect = object(g.buttonRect)
+  const scroll = object(g.scroll)
+  const viewport = object(g.visualViewport)
+  return {
+    clientX: coordinate(g.clientX), clientY: coordinate(g.clientY),
+    buttonRect: g.buttonRect === null ? null : { x: coordinate(rect.x), y: coordinate(rect.y), width: extent(rect.width), height: extent(rect.height) },
+    targetKind: member(g.targetKind, targetKinds), pointKind: member(g.pointKind, targetKinds),
+    scroll: { windowX: coordinate(scroll.windowX), windowY: coordinate(scroll.windowY), mainTop: coordinate(scroll.mainTop) },
+    visualViewport: g.visualViewport === null ? null : {
+      offsetLeft: coordinate(viewport.offsetLeft), offsetTop: coordinate(viewport.offsetTop),
+      pageLeft: coordinate(viewport.pageLeft), pageTop: coordinate(viewport.pageTop),
+      width: extent(viewport.width), height: extent(viewport.height), scale: scale(viewport.scale),
+    },
+  }
+}
 const state = (v: unknown) => {
   const s = object(v)
   return {
@@ -256,7 +313,7 @@ const state = (v: unknown) => {
 }
 const entry = (v: unknown) => {
   const e = object(v)
-  return { seq: integer(e.seq), type: member(e.type, types), phase: member(e.phase, phases), dt: relative(e.dt), inButton: boolean(e.inButton), trusted: boolean(e.trusted), finite: boolean(e.finite), ...state(e) }
+  return { seq: integer(e.seq), type: member(e.type, types), phase: member(e.phase, phases), dt: relative(e.dt), inButton: boolean(e.inButton), trusted: boolean(e.trusted), finite: boolean(e.finite), ...state(e), ...(Object.hasOwn(e, "geometry") ? { geometry: geometry(e.geometry) } : {}) }
 }
 
 /** 失敗した断言の行（spec の stack の行番号だけ。文は読まない）。テストの宣言の行からの差も返す */
