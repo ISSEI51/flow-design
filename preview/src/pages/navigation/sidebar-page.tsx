@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useId, useState, type ReactNode } from "react"
 import { Building2, FileText, House, Receipt } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -25,8 +25,60 @@ import { PageHeader } from "../../layout/page-header"
 import { AppSidebar, pageLabels, type NavGroup } from "./app-sidebar"
 import { useInteractionText } from "../interaction-i18n"
 import { usePreviewLocale } from "../../preview-locale"
+import { shellSource } from "../app-structure/parts"
 
 const user = { name: "佐藤 花子", email: "hanako.sato@example.com" }
+
+// In the official site's managed frame, "#/app" would load the frame document itself and stay blank.
+// There the example uses the fixed embed document. The standalone preview keeps the hash route.
+function useAppExampleSource(src: "#/app" | "#/app?page=customers") {
+  const locale = usePreviewLocale()
+  // The managed frame renders the page again after it switches the theme, so the embedded document follows it.
+  return shellSource(src, locale, typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light")
+}
+
+function MobileAppExample() {
+  const i18nText = useInteractionText()
+  const src = useAppExampleSource("#/app?page=customers")
+  const managed = !src.startsWith("#")
+  return (
+    <iframe
+      title={i18nText("モバイルの業務アプリケーションの例")}
+      src={src}
+      sandbox={managed ? "allow-scripts" : undefined}
+      // The site preview viewport can be shorter than 44rem. There the frame fits it, so the open Sheet and its links
+      // stay visible; the example scrolls inside the frame. The standalone preview keeps the fixed 44rem.
+      className={`${managed ? "h-[min(44rem,calc(100dvh-2rem))]" : "h-[44rem]"} w-full max-w-[390px] rounded-xl border border-border`}
+    />
+  )
+}
+
+function AppExample() {
+  const i18nText = useInteractionText()
+  const regionId = useId()
+  const [open, setOpen] = useState(false)
+  const src = useAppExampleSource("#/app")
+  const className = "rounded-xs text-ui font-medium underline underline-offset-4 outline-none focus-visible:focus-ring"
+  if (src.startsWith("#")) {
+    return (
+      <Row label={i18nText("画面全体で開く")}>
+        <a href={src} className={className}>{i18nText("業務アプリの例を開く")}</a>
+      </Row>
+    )
+  }
+  // The managed frame cannot navigate the page, so the example opens in place. The button text states the action,
+  // so no row label repeats it.
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <button type="button" aria-expanded={open} aria-controls={regionId} onClick={() => setOpen((value) => !value)} className={`min-h-10 w-fit text-left ${className}`}>
+        {i18nText(open ? "業務アプリの例を閉じる" : "業務アプリの例を開く")}
+      </button>
+      <div id={regionId} hidden={!open} className="min-w-0 overflow-hidden rounded-lg border border-border">
+        {open && <iframe src={src} sandbox="allow-scripts" title={i18nText("業務アプリケーションの例")} className="h-[min(80dvh,52rem)] min-h-[32rem] w-full bg-background" />}
+      </div>
+    </div>
+  )
+}
 
 const longGroups: NavGroup[] = [
   {
@@ -278,23 +330,12 @@ export function SidebarPage() {
         lead={i18nText("768px 未満では常に表示せず、メニューのボタンで Sheet として開く。背景の操作を止め、フォーカスを中に閉じ込め、Escape で閉じる。移動したら閉じる。")}
       >
         <Row label={i18nText("幅 390px")} note={i18nText("業務アプリケーションの例を、幅 390px の枠で表示している")}>
-          <iframe
-            title={i18nText("モバイルの業務アプリケーションの例")}
-            src="#/app?page=customers"
-            className="h-[44rem] w-full max-w-[390px] rounded-xl border border-border"
-          />
+          <MobileAppExample />
         </Row>
       </Section>
 
       <Section title={i18nText("業務アプリケーションの例")} lead={i18nText("Sidebar、Tabs、Breadcrumb、Card、Accordion、Separator を組み合わせた画面。")}>
-        <Row label={i18nText("画面全体で開く")}>
-          <a
-            href="#/app"
-            className="rounded-xs text-ui font-medium underline underline-offset-4 outline-none focus-visible:focus-ring"
-          >
-            {i18nText("業務アプリの例を開く")}
-          </a>
-        </Row>
+        <AppExample />
       </Section>
 
       <Section title={i18nText("良い例と悪い例")}>

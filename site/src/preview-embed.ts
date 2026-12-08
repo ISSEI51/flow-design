@@ -31,7 +31,9 @@ const formsPages = ["customers", "customer-new", "customer", "settings", "contra
 const formsRoute = id === "forms-app" && formsPages.includes(page ?? "") && !type && !width && !align && !view && (page === "customer" ? record === "cu-1" : !record)
 const browsingRoute = id === "browsing-app" && page === "customers" && !record && !type && !width && !align && (view === null || view === "board")
 const analysisRoute = id === "analysis-app" && (page === "business" || page === "retention" || page === "operations") && !record && !type && !width && !align && !view
-const valid = uniqueKeys && (locale === "ja" || locale === "en") && (theme === "light" || theme === "dark") && (structureRoute || shellRoute || formsRoute || browsingRoute || analysisRoute)
+// The Sidebar docs show the business app example at 390px and open it in place from the managed frame.
+const appRoute = id === "app" && (page === "home" || page === "customers") && !record && !type && !width && !align && !view
+const valid = uniqueKeys && (locale === "ja" || locale === "en") && (theme === "light" || theme === "dark") && (structureRoute || shellRoute || formsRoute || browsingRoute || analysisRoute || appRoute)
 const output = document.getElementById("preview-status")
 // The controlled demos handle submit with React. Prevent native navigation if a handler fails.
 document.addEventListener("submit", (event) => event.preventDefault(), { capture: true })
@@ -50,6 +52,7 @@ if (!valid) {
   // fixed page/view values become a route; later in-app hash navigation remains theirs.
   if (browsingRoute) window.location.hash = `#/browsing-app?page=customers${view === "board" ? "&view=board" : ""}`
   if (analysisRoute) window.location.hash = `#/analysis-app?page=${page}`
+  if (appRoute) window.location.hash = `#/app?page=${page}`
   // The script is a fixed artifact generated from the existing public catalog; no query value becomes a URL.
   const app = document.createElement("script")
   app.src = "/flow-design/preview-frame-app.js"

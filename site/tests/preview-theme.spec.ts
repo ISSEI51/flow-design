@@ -13,6 +13,9 @@ const colors = (locator: Locator) => locator.evaluate((element) => {
   const style = getComputedStyle(element)
   return { background: style.backgroundColor, color: style.color }
 })
+// Playwright's scrollIntoViewIfNeeded waits for a stable box and can time out on nodes inside the managed frame's scroll
+// container; scroll the node directly instead.
+const reveal = (locator: Locator) => locator.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }))
 const typography = (locator: Locator) => locator.evaluate((element) => {
   const style = getComputedStyle(element)
   return { fontSize: style.fontSize, fontWeight: style.fontWeight }
@@ -82,3 +85,83 @@ test("preview documents keep the Registry button typography and link-button colo
   await expect(shadowButton).toBeVisible()
   expect(await typography(shadowButton)).toEqual({ fontSize: "14px", fontWeight: "500" })
 })
+
+for (const locale of ["en", "ja"] as const) {
+  test(`the Sidebar docs show the nested business app in the selected theme with a working menu (${locale})`, async ({ page }) => {
+    const text = locale === "en"
+      ? { mobile: "Examples of mobile business applications", app: "Examples of Business Applications", open: "Open an example of a business app", close: "Close the example of a business app", invoices: "Invoices", home: "Home", theme: "Theme" }
+      : { mobile: "モバイルの業務アプリケーションの例", app: "業務アプリケーションの例", open: "業務アプリの例を開く", close: "業務アプリの例を閉じる", invoices: "請求書", home: "ホーム", theme: "テーマ" }
+    await page.goto(`${locale}/docs/components/sidebar/`)
+    const preview = page.locator(".managed-preview")
+    await expect(preview).toHaveAttribute("data-status", "ready")
+    const frame = page.frameLocator(".managed-preview iframe")
+    // A hash src would resolve to the managed frame document, which rejects a request without a connection.
+    const mobileFrame = frame.getByTitle(text.mobile, { exact: true })
+    await reveal(mobileFrame)
+    await expect(mobileFrame).toHaveAttribute("src", `/flow-design/preview-embed/?locale=${locale}&theme=light&id=app&page=customers`)
+    await expect(mobileFrame).toHaveAttribute("sandbox", "allow-scripts")
+    const mobile = frame.frameLocator(`iframe[title="${text.mobile}"]`)
+    await expect(mobile.locator("html")).not.toHaveClass(/\bdark\b/)
+    await expect(mobile.locator('[data-slot="sidebar-trigger"]')).toBeVisible()
+    // The frame fits the 576px preview viewport (min(44rem, 100dvh - 2rem)); the example scrolls inside it.
+    await reveal(mobileFrame)
+    const frameBox = (await mobileFrame.boundingBox())!
+    expect(frameBox.height).toBe(544)
+    await page.mouse.move(frameBox.x + frameBox.width / 2, frameBox.y + frameBox.height / 2)
+    await page.mouse.wheel(0, 300)
+    await expect.poll(() => mobile.locator("html").evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+
+    // The site theme button cycles system (light in this browser), light and dark.
+    const themeButton = page.getByRole("button", { name: new RegExp(`^${text.theme}: `) })
+    await themeButton.click()
+    await themeButton.click()
+    await expect(themeButton).toHaveAccessibleName(`${text.theme}: dark`)
+    await expect(frame.locator("html")).toHaveClass(/\bdark\b/)
+    await expect(mobileFrame).toHaveAttribute("src", `/flow-design/preview-embed/?locale=${locale}&theme=dark&id=app&page=customers`)
+    await expect(mobile.locator("html")).toHaveClass(/\bdark\b/)
+    await expect.poll(() => colors(mobile.locator("body"))).toEqual({ background: "rgb(21, 21, 21)", color: "rgb(245, 245, 245)" })
+
+    // Below 768px the menu button opens the Sidebar as a Sheet, and choosing a page closes it.
+    const trigger = mobile.locator('[data-slot="sidebar-trigger"]')
+    await reveal(mobileFrame)
+    await trigger.click()
+    const sheet = mobile.getByRole("dialog")
+    await expect(sheet).toBeVisible()
+    await expect.poll(() => colors(sheet)).toEqual({ background: "rgb(39, 39, 39)", color: "rgb(245, 245, 245)" })
+    // A pointer click without force: Playwright checks that the link itself receives the click at its on-screen point.
+    await sheet.locator('a[href="#/app?page=invoices"]').click()
+    await expect(sheet).toBeHidden()
+    await expect(mobile.getByRole("heading", { level: 1 })).toHaveText(text.invoices)
+    // Keyboard: open the menu with Enter, move with Tab, and follow the Home link with Enter.
+    await trigger.focus()
+    await page.keyboard.press("Enter")
+    await expect(sheet).toBeVisible()
+    const focusedHref = () => mobile.locator(":focus").evaluate((element) => element.getAttribute("href")).catch(() => null)
+    for (let i = 0; i < 20 && await focusedHref() !== "#/app?page=home"; i++) await page.keyboard.press("Tab")
+    expect(await focusedHref()).toBe("#/app?page=home")
+    await page.keyboard.press("Enter")
+    await expect(sheet).toBeHidden()
+    await expect(mobile.getByRole("heading", { level: 1 })).toHaveText(text.home)
+
+    // The managed frame cannot navigate, so the example opens in place and the button states the action.
+    const toggle = frame.getByRole("button", { name: text.open, exact: true })
+    await expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await reveal(toggle)
+    await toggle.click()
+    const closeToggle = frame.getByRole("button", { name: text.close, exact: true })
+    await expect(closeToggle).toHaveAttribute("aria-expanded", "true")
+    const appFrame = frame.getByTitle(text.app, { exact: true })
+    await expect(appFrame).toHaveAttribute("src", `/flow-design/preview-embed/?locale=${locale}&theme=dark&id=app&page=home`)
+    await expect(appFrame).toHaveAttribute("sandbox", "allow-scripts")
+    const app = frame.frameLocator(`iframe[title="${text.app}"]`)
+    await expect(app.locator("html")).toHaveClass(/\bdark\b/)
+    await reveal(appFrame)
+    await app.locator('[data-slot="sidebar-container"] a[href="#/app?page=invoices"]').click()
+    await expect(app.getByRole("heading", { level: 1 })).toHaveText(text.invoices)
+    await closeToggle.click()
+    await expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await expect(appFrame).toHaveCount(0)
+    // The row label for the standalone link does not describe the in-place action.
+    await expect(frame.getByText(locale === "en" ? "Open entire screen" : "画面全体で開く", { exact: true })).toHaveCount(0)
+  })
+}
