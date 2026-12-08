@@ -1,0 +1,34 @@
+# Install, update, pin, and remove the Flow Design skill
+
+The skill is a normal directory. Obtain it from the fixed Flow Design commit and place that entire directory under a client's skill root. There is no custom installer. The proposed skill release name is `agent-skills-v0.1.0`; it is separate from the published Registry tag `v0.1.0`. Until a skill release tag is published, pin to `48d9cdaaa0dd567de38aa4855a76e673c882f67d` **only if that commit contains the skill**. At this foundation baseline it does not; the skill's final integration commit or future tag must be supplied by the release coordinator before the GitHub installation steps can succeed. The fixed baseline SHA remains the source-document reference, even when the skill package is released from a later commit.
+
+## Obtain the ordinary directory
+
+After the skill is merged and its commit or tag is announced:
+
+```sh
+git clone https://github.com/ISSEI51/flow-design.git flow-design-skill-source
+cd flow-design-skill-source
+git checkout --detach <published-skill-commit-or-tag>
+test -f skills/flow-design/SKILL.md
+node skills/flow-design/scripts/check-package.mjs
+```
+
+The checkout must match the announced identifier; record `git rev-parse HEAD` and the command's output. A failed checkout, missing file, or failed package check stops installation. The GitHub checkout obtains the regular directory, including its references and license. GitHub's `gh skill install` is not used here because the tested local `gh` does not expose that command.
+
+| Client | Project root | User root |
+| --- | --- | --- |
+| Claude Code | `<project>/.claude/skills/flow-design/` | `~/.claude/skills/flow-design/` |
+| Codex CLI | `<project>/.agents/skills/flow-design/` | `~/.agents/skills/flow-design/` |
+
+Choose one intended scope and copy the checked `skills/flow-design` directory there. For example, from the checked source directory, `mkdir -p <project>/.claude/skills` followed by `cp -R skills/flow-design <project>/.claude/skills/` installs the Claude project copy. Use the Codex project root for Codex. Do not copy just `SKILL.md`; the five references and license are part of the package. Restart or refresh the client according to its documented discovery behavior, then confirm that the skill is listed and can be explicitly invoked. Test automatic selection separately with a natural UI request. A file copy alone does not prove client recognition.
+
+For a user-scope test on a shared machine, first check that no same-named skill already occupies the target. Serialize the placement with other tests, avoid changing authentication or global client settings, and remove only files created by that test. Do not alter `HOME` or `CODEX_HOME` to simulate user scope. Keep the original source and installation evidence outside the product repository if they are test artifacts.
+
+## Update, pin, remove, and coexist
+
+Record the selected skill commit or tag in the consuming project's change history. To update, obtain the new fixed identifier in a separate checkout, run the package check, compare the `skills/flow-design` directory against the installed one, back up any local customization, and replace only this skill directory after approval under the host project's normal change process. Re-run explicit recognition, one relevant natural-language selection, and product checks. A Registry update is separate and may require a different item version and CLI validation.
+
+To remain pinned, keep the installed directory and its recorded commit; do not point it at a branch or a moving `latest` URL. To remove, delete only the `flow-design` directory at the scope where this installation was made after confirming its location and any local edits. Do not remove the entire `.claude/skills` or `.agents/skills` root. Other skills may coexist in adjacent directories. If multiple `flow-design` copies exist at different scopes, the client's own precedence rules apply; confirm which one the client loads before making a version claim.
+
+The [published Registry distribution](../web/registry-gallery/distribution.md) uses shadcn CLI `4.23.1` as its tested version and a pinned namespace `https://issei51.github.io/flow-design/r/v0.1.0/{name}.json`. Do not change the Registry manifest or infer an install command from an item name. The client project must meet the React, Tailwind CSS v4, and shadcn `components.json` prerequisites. Read the fixed catalog's verified install object and use `--dry-run --diff` before any component update. A newer shadcn CLI is a separate compatibility check.

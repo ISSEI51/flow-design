@@ -1,0 +1,41 @@
+---
+name: flow-design
+description: Apply Flow Design to plan, build, or review a user interface, including component and pattern selection. Use for Japanese requests such as「Flow Designで画面を設計・実装・レビューして」and English requests such as “design, implement, or review this UI with Flow Design.” Also use when the user asks which Flow Design Registry item fits a task. Do not activate for unrelated backend work.
+license: MIT
+---
+
+# Flow Design
+
+Design the journey from the user's purpose to a completed action. Apply this skill to a requested UI design, implementation, component choice, or review. Follow the user's requested scope and the host project's instructions.
+
+## Working order
+
+Use **purpose → users → structure → sequence → interactions → visual design → implementation → verification** (目的 → ユーザー → 構造 → 順序 → 操作 → 見た目 → 実装 → 確認). For a small request, make each decision briefly; do not invent product requirements. Identify the goal and the user's context before choosing components. Arrange information in the order users need it, define actions and states, then decide visual emphasis. Check the result against the goal and the project's tests.
+
+**MUST:** Preserve the user's authorization and existing product behavior. A review-only request produces findings and evidence without edits. Do not independently change backend behavior, authentication, authorization, database schema, business policy, or the published Flow Design Registry. Ask for a decision if the UI depends on an unknown product rule. Distinguish verified behavior from a proposed design or an untested install.
+
+**SHOULD:** Prefer familiar controls and plain labels that describe the result of an action. Use space and type hierarchy before adding boundaries or decoration. Keep necessary functions, error recovery, accessibility, and reduced-motion behavior. Verify the result with the host application's relevant checks.
+
+**MAY:** Adapt tokens, composition, and examples to the host product where its constraints and the user's request warrant it. Explain consequential departures from the published guidance.
+
+## Read only what the task needs
+
+The five local references contain task-specific guidance. Open the relevant file when the decision requires it; do not load all five by default.
+
+| Need | Read |
+| --- | --- |
+| Philosophy, principles, or evaluating a design decision | [Philosophy](references/philosophy.md) |
+| Information structure, sequence, interactions, or visual language | [Design](references/design.md) |
+| Choosing a component or pattern, dependency, version, or installation | [Registry](references/registry.md) |
+| Coding a UI with Flow Design and integrating it into a product | [Implementation](references/implementation.md) |
+| Review or verification criteria and evidence | [Review](references/review.md) |
+
+For an ordinary Button decision, read **Registry** and the Button specification if it is locally available. Do not read Pages just because Button appears on a page. Read a Page specification when the task concerns a complete business screen or its integration.
+
+## Minimum guidance when the source repository is absent
+
+Flow Design has four layers: Foundation tokens, Components, Patterns, and reference Pages. Choose the smallest layer that satisfies the goal. A Button runs an action; use a link for navigation. Choose its `default` variant for the main action in a group, `secondary` for a usual supporting action, `outline` when a visible boundary matters, `ghost` for quiet repeated actions, `link` in text, and `destructive` for a dangerous action. Label an action by its result. For a form or workflow, account for loading, empty, error, confirmation, and permission states as applicable. Reference Pages demonstrate composition; they do not provide a product's backend, authentication, router, or business rules.
+
+The published Registry version is `v0.1.0`. Its tested shadcn CLI version is `4.23.1`; a newer CLI version requires a separate check. When choosing an item or install command, prefer available local copies of the source documents and Registry. For complete specifications, use the [fixed source tree](https://github.com/ISSEI51/flow-design/tree/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs) and [fixed Button specification](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs/web/components/button.md). Machine retrieval uses the same SHA at `https://raw.githubusercontent.com/ISSEI51/flow-design/48d9cdaaa0dd567de38aa4855a76e673c882f67d/<path>`. Published item files use `https://issei51.github.io/flow-design/r/v0.1.0/<item>.json`; the authoritative SHA-256 list is [the release manifest](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json). A failed network request or absent local source means that source remains unverified; proceed only with decisions supported by available material and report the limit.
+
+For full installation, follow the item's verified command in the fixed Registry catalog and the host project's package and alias setup. Inspect the files and dependency changes before applying them. Do not infer an install command from an item name or silently overwrite existing components. Read [Registry](references/registry.md) for the complete decision path.
