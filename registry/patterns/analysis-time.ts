@@ -25,7 +25,7 @@ const formatters = new Map<string, Intl.DateTimeFormat>()
 
 // タイムゾーンの名前の検査の結果。検査は Intl.DateTimeFormat を作るため時間がかかり（1 回あたり数十 µs）、区間ごとに呼ばれる。
 // 同じ名前の結果は実行中に変わらないため、名前ごとに覚える。不正な名前（URL から来た値など）で際限なく増えないよう、
-// 覚える数に上限を設ける（上限を超えた後の新しい名前は、毎回検査する）。
+// 覚える数に上限を設け、上限に達したら最も古く覚えた名前から捨てる（不正な名前が続いても、新しく検査した名前は覚える）。
 const timeZoneValidity = new Map<string, boolean>()
 const TIME_ZONE_VALIDITY_LIMIT = 256
 
@@ -41,7 +41,8 @@ function isValidTimeZone(timeZone: unknown): timeZone is string {
   } catch {
     valid = false
   }
-  if (timeZoneValidity.size < TIME_ZONE_VALIDITY_LIMIT) timeZoneValidity.set(timeZone, valid)
+  if (timeZoneValidity.size >= TIME_ZONE_VALIDITY_LIMIT) timeZoneValidity.delete(timeZoneValidity.keys().next().value!)
+  timeZoneValidity.set(timeZone, valid)
   return valid
 }
 
