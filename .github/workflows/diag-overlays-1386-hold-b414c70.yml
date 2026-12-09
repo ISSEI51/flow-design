@@ -1,0 +1,92 @@
+name: diag-overlays-1386-hold-b414c70
+
+# 一時的な診断（task_123f2174b16c）。正式な Quality ではなく、main に入れない。正式な判定、公開の経路、正式な設定は変えない。
+# overlays.spec.ts:1386（while saving, close requests are ignored; the product closes it after saving）の修正候補
+# b414c70（09aac784 の直接の子。spec だけを変更し、page.clock で保存の 800ms のタイマーを保留する。閉じる要求の後に時計を 400ms 進める）を、Ubuntu で実行する。
+# run 48279724570 の C2（Ubuntu、WebKit desktop、1 worker で 3 回中 2 回の失敗）に対応する確認である。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/overlays-1386-hold-ubuntu-b414c70]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-overlays-1386-hold-b414c70
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PREVIEW_TEST_PORT: "5489"
+      # 修正候補。この branch はその直接の子で、この workflow のファイルだけを加える
+      CANDIDATE_SHA: b414c7010c6ae325d758e91f83b6be90788d52e8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm the candidate source is unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA"
+          changed=$(git diff --name-only "$CANDIDATE_SHA" HEAD | sort)
+          printf 'head %s\ntree %s\nparent %s\nchanged:\n%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" "$(git rev-parse HEAD^)" "$changed"
+          test "$changed" = ".github/workflows/diag-overlays-1386-hold-b414c70.yml"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Record the machine and versions
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/diag-overlays-1386"
+          mkdir -p "$out"
+          {
+            lscpu
+            nproc
+            grep -E 'MemTotal|MemAvailable' /proc/meminfo
+            node --version
+            npx playwright --version
+          } > "$out/system.txt" 2>&1
+          cat "$out/system.txt"
+      # 4 つの実行を、同じ runner で逐次に行う。1 つの実行の失敗で、残りの実行を止めない（step の最後に、全体の結果を返す）
+      - name: Run the candidate
+        shell: bash
+        run: |
+          set +e
+          out="$RUNNER_TEMP/diag-overlays-1386"
+          spec=preview/tests/overlays.spec.ts:1386
+          all4=(--project=desktop --project=mobile --project=webkit --project=webkit-mobile)
+          status=0
+          run() {
+            local name=$1
+            shift
+            mkdir -p "$out/$name"
+            printf '%s\n' "$*" > "$out/$name/argv.txt"
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$out/$name/report.json" npx playwright test -c preview/playwright.config.ts "$spec" "$@" \
+              --retries=0 --reporter=list,json --output="$out/$name/test-results" --trace=retain-on-failure 2>&1 | tee "$out/$name/list.log"
+            local code=${PIPESTATUS[0]}
+            printf '%s\n' "$code" > "$out/$name/exit-code"
+            [ "$code" = 0 ] || status=1
+          }
+          run 01-all4-w1 "${all4[@]}" --workers=1 --repeat-each=3
+          run 02-all4-w3 "${all4[@]}" --workers=3 --repeat-each=3
+          run 03-webkit-w1 --project=webkit --workers=1 --repeat-each=10
+          run 04-webkit-w3 --project=webkit --workers=3 --repeat-each=9
+          exit "$status"
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-overlays-1386-hold-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/diag-overlays-1386/
+          if-no-files-found: error
+          retention-days: 7
