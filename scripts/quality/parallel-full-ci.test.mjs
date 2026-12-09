@@ -406,6 +406,50 @@ test("checked-in runtime diagnostic annotations preserve raw page and pointer er
   }).reasons, [], annotation.type)
 })
 
+// preview/tests/advanced.spec.ts (expectVisibleControlsNamed) records the two Locator.count() values it compares:
+// test.info().annotations.push({ type: "named-controls", description: `visible=${total} roleMatched=${roleMatched}` }).
+test("a named-controls annotation is accepted only as the two counts that advanced.spec.ts records", () => {
+  const reasons = (annotation, planned = false) => judged((s) => {
+    const listed = { type: "note", description: "checked-in expectation" }
+    if (planned) {
+      s.selection.selected[0].annotations = [listed]
+      s.laneListing[0].annotations = [listed]
+      s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n")
+    }
+    s.report.suites[0].specs[0].tests[0].annotations = [...(planned ? [listed] : []), annotation]
+    s.report.suites[0].specs[0].tests[0].results[0].annotations = [...(planned ? [listed] : []), annotation]
+  }).reasons
+  // Decimal counts without a leading zero; 0 is a count; the two values are read by separate calls, so either may be larger.
+  for (const description of ["visible=12 roleMatched=12", "visible=0 roleMatched=0", "visible=7 roleMatched=3",
+    "visible=3 roleMatched=7", "visible=1024 roleMatched=10"]) {
+    assert.deepEqual(reasons({ type: "named-controls", description }), [], description)
+    assert.deepEqual(reasons({ type: "named-controls", description }, true), [], `${description} after a listed annotation`)
+  }
+  for (const annotation of [
+    { type: "named-controls", description: "" },
+    { type: "named-controls", description: "visible=12" },
+    { type: "named-controls", description: "visible=12 roleMatched=" },
+    { type: "named-controls", description: "visible=012 roleMatched=12" },
+    { type: "named-controls", description: "visible=12 roleMatched=00" },
+    { type: "named-controls", description: "visible=-1 roleMatched=0" },
+    { type: "named-controls", description: "visible=1.5 roleMatched=1" },
+    { type: "named-controls", description: "visible=12, roleMatched=12" },
+    { type: "named-controls", description: "visible=12  roleMatched=12" },
+    { type: "named-controls", description: "roleMatched=12 visible=12" },
+    { type: "named-controls", description: " visible=12 roleMatched=12" },
+    { type: "named-controls", description: "visible=12 roleMatched=12 " },
+    { type: "named-controls", description: "visible=12 roleMatched=12\n" },
+    { type: "named-controls", description: "visible=１２ roleMatched=12" },
+    { type: "named-controls", description: 12 },
+    { type: "named-controls" },
+    { type: "named-controls", description: "visible=12 roleMatched=12", note: "extra key" },
+    { type: "Named-controls", description: "visible=12 roleMatched=12" },
+    { type: "named-control", description: "visible=12 roleMatched=12" },
+    { type: "skip", description: "visible=12 roleMatched=12" },
+    { type: "fixme", description: "visible=12 roleMatched=12" },
+  ]) assert.match(reasons(annotation).join("\n"), /test annotations changed/, JSON.stringify(annotation))
+})
+
 test("a consistent but source-free runtime skip is rejected while a selected static skip is preserved", () => {
   const addSkipped = (s, plannedSkip) => {
     const second = rawTest("mobile", "example.spec.ts", "second")

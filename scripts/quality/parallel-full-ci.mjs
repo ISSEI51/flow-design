@@ -149,6 +149,10 @@ const runtimeDiagnostic = (annotation) => {
     }
     case "pointer-guard": return /^[^：\r\n]+：(?:[1-9][0-9]* 回目で入力が届いた（[0-9]+ms）|入力が届いていない。届くまでやり直す|[1-9][0-9]* 回目の後、届いたことを確かめられない（[0-9]+ms）)$/.test(description)
     case "field-sizing": return description === "supported" || description === "not supported"
+    // preview/tests/advanced.spec.ts expectVisibleControlsNamed: `visible=${total} roleMatched=${roleMatched}`, two
+    // Locator.count() values (decimal, no leading zero, 0 possible). They are read by separate calls, so the judge does
+    // not require roleMatched <= visible; the test itself checks the accessible names.
+    case "named-controls": return /^visible=(?:0|[1-9][0-9]*) roleMatched=(?:0|[1-9][0-9]*)$/.test(description)
     default: return false
   }
 }
