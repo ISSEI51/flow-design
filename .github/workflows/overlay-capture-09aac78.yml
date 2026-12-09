@@ -1,0 +1,59 @@
+name: Overlay opening-order capture candidate 069f783 on 09aac78 (branch only)
+
+# Ubuntu check of the overlay-opening-order candidate 069f783 (branch fix/overlay-opening-capture-09aac78), which captures
+# the outer overlay opening transition in the page when it is created. Same mechanism as diag/overlay-repro-09aac78.
+# 15 tests (5 titles x mobile, webkit, webkit-mobile) x spec revision (09aac78, 069f783 candidate)
+# x --workers=1/3, all on one runner. See scripts/diagnostics/overlay-repro.mjs.
+on:
+  push:
+    branches: [diag/overlay-capture-09aac78]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: overlay-capture-09aac78-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  overlay-repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Verify direct parent, added files only, unchanged spec and config, selection, and candidate patch
+        run: bash scripts/diagnostics/overlay-repro-source.sh verify
+      - name: Install locked dependencies
+        timeout-minutes: 3
+        run: npm ci
+      - name: Install Chromium and WebKit
+        timeout-minutes: 4
+        run: npx playwright install --with-deps chromium webkit
+      # Runs every condition even when an earlier one fails. Failed tests do not fail this step;
+      # each raw exit code is stored in runs/<condition>/exit-code.
+      - name: Run w1-fixed, w1-candidate, w3-fixed, w3-candidate
+        timeout-minutes: 21
+        run: node scripts/diagnostics/overlay-repro.mjs run "$RUNNER_TEMP/overlay-repro"
+      - name: Summarize raw exit codes, reports, traces, and attachments
+        if: always()
+        run: node scripts/diagnostics/overlay-repro.mjs summarize "$RUNNER_TEMP/overlay-repro"
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: overlay-capture-09aac78-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/overlay-repro/
+          if-no-files-found: error
+          retention-days: 7
+      # Fails only for missing or invalid evidence, a different runtime or selection, or an incomplete run.
+      # Test outcomes are recorded in summary.json and do not decide this step.
+      - name: Check evidence completeness
+        if: always()
+        run: node scripts/diagnostics/overlay-repro.mjs check "$RUNNER_TEMP/overlay-repro"

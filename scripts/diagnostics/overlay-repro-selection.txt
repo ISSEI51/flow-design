@@ -1,0 +1,15 @@
+[mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Combobox inside a Dialog
+[mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Multi Select inside a Dialog
+[mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Select inside a Dialog
+[mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Select inside a Popover
+[mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Select inside an Alert Dialog (bulk owner change)
+[webkit] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Combobox inside a Dialog
+[webkit] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Multi Select inside a Dialog
+[webkit] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Select inside a Dialog
+[webkit] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Select inside a Popover
+[webkit] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Select inside an Alert Dialog (bulk owner change)
+[webkit-mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Combobox inside a Dialog
+[webkit-mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Multi Select inside a Dialog
+[webkit-mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Select inside a Dialog
+[webkit-mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Select inside a Popover
+[webkit-mobile] › overlay-opening-order.spec.ts › opening a menu while the outer overlay is still opening › Select inside an Alert Dialog (bulk owner change)
