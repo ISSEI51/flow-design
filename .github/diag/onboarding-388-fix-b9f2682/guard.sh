@@ -3,10 +3,10 @@
 #
 # 確かめること:
 #   - ref が refs/heads/diag/onboarding-388-fix-b9f2682、GITHUB_SHA が HEAD（GitHub Actions のとき）。
-#   - HEAD の親は 5b309ff（修正の commit）だけで、その tree は 8c74eea。5b309ff の親は b9f2682（PR #55 の head）だけで、その tree は 865e22a。
-#     checkout の fetch-depth は 3 以上にする。
+#   - HEAD の親は 24115c6（1 回目の診断の commit）だけ。24115c6 の親は 5b309ff（修正の commit）だけで、その tree は 8c74eea。
+#     5b309ff の親は b9f2682（PR #55 の head）だけで、その tree は 865e22a。checkout の fetch-depth は 4 以上にする。
 #   - b9f2682 と 5b309ff の差は system-account-onboarding.spec.ts だけ（修正）。
-#   - 5b309ff と HEAD の差は、この診断のファイル（新規）だけ（EXPECTED_CHANGED）。製品のコード、spec、playwright の設定、既存の workflow は変えない。
+#   - 5b309ff と HEAD の差は、この診断のファイルと診断専用の spec 2 つ（新規）だけ（EXPECTED_CHANGED）。製品のコード、spec、playwright の設定、既存の workflow は変えない。
 #   - 対象の spec の blob が、HEAD と 5b309ff で修正後の値、b9f2682 で修正前の値（ae69ab0）。:388 の test の名前が一致する。
 #   - 追跡しているファイルに変更がない。
 #
@@ -17,6 +17,7 @@ OUT=$1
 SHARD=$2
 mkdir -p "$OUT" || exit 2
 BRANCH=diag/onboarding-388-fix-b9f2682
+PREV=24115c65d059c9f342c1dbb394a6107a312e8d5f
 FIX=5b309ff99191ca79360d93940c43b53127337756
 FIX_TREE=8c74eea03086ba99083bb4ec8cb43738b9237fdc
 BASE=b9f26826cf06125f41db68395d8ebffb51f6c10a
@@ -28,7 +29,8 @@ SPEC_BLOB_BASE=ae69ab00e4d7db810a83566f5e5082e08e523b37
 TEST_NAME='test("after all tasks are done: a short completion, closable, not shown again"'
 EXPECTED_CHANGED=$(printf '%s\n' \
   .github/workflows/diag-onboarding-388-fix-b9f2682.yml \
-  "$DIR/guard.sh" "$DIR/run.sh" "$DIR/summarize.py" | LC_ALL=C sort)
+  "$DIR/guard.sh" "$DIR/run.sh" "$DIR/summarize.py" \
+  preview/tests/zz-regress-onb388.spec.ts preview/tests/zz-diag-onb388-sweep.spec.ts | LC_ALL=C sort)
 
 REC="$OUT/guard.txt"
 : > "$REC"
@@ -49,7 +51,10 @@ if [ -n "${GITHUB_ACTIONS:-}" ] && [ -z "${GITHUB_SHA:-}" ]; then problem "GITHU
 
 parents=$(git rev-list --parents -n 1 HEAD 2>/dev/null | cut -d' ' -f2-)
 note "parents $parents"
-[ "$parents" = "$FIX" ] || problem "HEAD parents are '$parents', expected only $FIX"
+[ "$parents" = "$PREV" ] || problem "HEAD parents are '$parents', expected only $PREV"
+prev_parents=$(git rev-list --parents -n 1 "$PREV" 2>/dev/null | cut -d' ' -f2-)
+note "prev_parents $prev_parents"
+[ "$prev_parents" = "$FIX" ] || problem "24115c6 parents are '$prev_parents', expected only $FIX"
 fix_tree=$(git rev-parse --verify -q "$FIX^{tree}" 2>/dev/null)
 note "fix_tree ${fix_tree:-unavailable}"
 [ "$fix_tree" = "$FIX_TREE" ] || problem "fix tree is '${fix_tree:-unavailable}', expected $FIX_TREE"
@@ -58,7 +63,7 @@ note "fix_parents $fix_parents"
 [ "$fix_parents" = "$BASE" ] || problem "fix parents are '$fix_parents', expected only $BASE"
 base_tree=$(git rev-parse --verify -q "$BASE^{tree}" 2>/dev/null)
 note "base_tree ${base_tree:-unavailable}"
-[ "$base_tree" = "$BASE_TREE" ] || problem "base tree is '${base_tree:-unavailable}', expected $BASE_TREE (fetch-depth must be 3 or more)"
+[ "$base_tree" = "$BASE_TREE" ] || problem "base tree is '${base_tree:-unavailable}', expected $BASE_TREE (fetch-depth must be 4 or more)"
 
 fix_changed=$(git diff --name-only "$BASE" "$FIX" 2>/dev/null)
 note "base_vs_fix_changed $fix_changed"

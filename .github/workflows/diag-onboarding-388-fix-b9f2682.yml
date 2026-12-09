@@ -3,8 +3,9 @@ name: diag-onboarding-388-fix-b9f2682
 # 一時的な診断。正式な Quality ではなく、main に入れない。正式な判定、公開の経路、正式な設定、既存の workflow は変えない。
 # system-account-onboarding.spec.ts:388 [desktop] の修正（5b309ff）の後に、Quality run 48390005816 の timeout（「メンバーの画面へ」の
 # クリックが届かず、招待の入力欄の fill が 30 s を超えた）が起きないことを、Linux 版の Chromium で確かめる。
-# 対象は HEAD^ = 5b309ff（b9f2682 = PR #55 の head の 1 つ後の、修正の commit）の tree。この commit は診断のファイルを加えるだけで、
-# 製品のコード、spec、playwright の設定は変えない。修正前の spec は、b9f2682 の blob から実行時に生成して同じ job で比べる。
+# 対象は 5b309ff（b9f2682 = PR #55 の head の 1 つ後の、修正の commit）の tree。5b309ff の後の 2 つの commit は、診断のファイルと
+# 診断専用の spec（zz-regress-onb388、zz-diag-onb388-sweep）を加えるだけで、製品のコード、既存の spec、playwright の設定は変えない。
+# 実行する phase は run.sh の PHASES（1 回目の push は修正前後の :388 の比較、2 回目は保留の方式の回帰テストと応答の時間の sweep）。
 # 3 つの job（shard 1〜3）は同じ commit、同じ条件。条件は run.sh の先頭の説明。
 # 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
 on:
@@ -28,12 +29,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
-      # guard は HEAD の親（5b309ff）と祖父（b9f2682）を読むため、3 commit を取得する
+      # guard は HEAD の 3 代前（b9f2682）までを読むため、4 commit を取得する
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Verify the starting commit, its parents and the diagnostic files (verify-source)
         id: guard
         shell: bash
@@ -43,7 +44,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - name: Install Chromium and run the comparison (test failures are recorded, not judged here)
+      - name: Install Chromium and run the phases (test failures are recorded, not judged here)
         id: run
         shell: bash
         run: |
