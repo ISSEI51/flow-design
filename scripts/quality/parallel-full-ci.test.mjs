@@ -295,6 +295,61 @@ test("runtime skip conditions require unmodified Playwright callback bindings", 
   assert.equal(sourceCase('test("one", ({ isMobile }) => {\n  eval("isMobile = true")\n  test.skip(isMobile, "r")\n})\n'), false)
 })
 
+test("literal for-of registrations bind values, titles and skip conditions without executing source", () => {
+  const check = (source, title, project = "mobile", scope = "scope", alter = () => {}) => {
+    const repo = mkdtempSync(join(tmpdir(), "parallel-literal-loop-"))
+    const file = "case.spec.ts"
+    try {
+      mkdirSync(join(repo, "preview/tests"), { recursive: true })
+      writeFileSync(join(repo, "preview/tests", file), source)
+      const line = (needle) => source.slice(0, source.indexOf(needle)).split("\n").length
+      const beforeSkip = source.slice(0, source.indexOf("test.skip("))
+      const annotation = { type: "skip", description: "r", location: {
+        file: join(repo, "preview/tests", file), line: line("test.skip("),
+        column: beforeSkip.split("\n").at(-1).length + 6 } }
+      const selected = { project, file, playwrightId: "source-id", titles: [scope, title] }
+      const report = { suites: [{ title: file, suites: [{ title: scope, line: 1,
+        specs: [{ file, id: "source-id", line: line("test(`"), title,
+          tests: [{ projectName: project }] }] }] }] }
+      alter(report, selected, annotation)
+      return runtimeSkipFromSource(selected, annotation, join(repo, "node_modules/playwright/cli.js"), report, repo)
+    } finally { rmSync(repo, { recursive: true, force: true }) }
+  }
+  const width = (prefix = "", values = "[null, 1440, 320]", condition = "isMobile && width !== null") =>
+    `test.describe("scope", () => {\n  const widths = ${values}\n  ${prefix}for (const width of widths) {\n    test(\`capture \${width ? \`\${width}px\` : "project viewport"}\`, ({ isMobile }) => {\n      test.skip(${condition}, "r")\n    })\n  }\n})\n`
+  assert.equal(check(width(), "capture 1440px"), true)
+  assert.equal(check(width(), "capture 1440px", "mobile", "scope", (report) => { report.suites[0].suites[0].specs[0].line++ }), false)
+  assert.equal(check(width(), "capture 1440px", "mobile", "scope", (report) => { report.suites[0].suites[0].specs[0].tests[0].projectName = "desktop" }), false)
+  assert.equal(check(width(), "capture 1440px", "mobile", "scope", (report) => {
+    report.suites[0].suites[0].specs.push(structuredClone(report.suites[0].suites[0].specs[0]))
+  }), false)
+  assert.equal(check(width(), "capture project viewport"), false)
+  assert.equal(check(width("consume(widths); "), "capture 1440px"), false)
+  assert.equal(check(width("widths = [320]; "), "capture 1440px"), false)
+  assert.equal(check(width("", "process.env.WIDTHS"), "capture 1440px"), false)
+  assert.equal(check(width("", "[1440, 1440]"), "capture 1440px"), false)
+  assert.equal(check(width("", "[null, 1440, 320]", "!isMobile && width !== null"), "capture 1440px"), false)
+  assert.equal(check(width().replace("test.skip(isMobile", "const width = 1440; test.skip(isMobile"), "capture 1440px"), false)
+  assert.equal(check(width().replace('"scope"', '"another"'), "capture 1440px"), false)
+  assert.equal(check(width(), "capture 320px", "desktop"), false)
+
+  const scenarios = (extra = "", names = '[{ name: "dialog", modal: true, setup: async () => {} }]') =>
+    `test.describe("scope", () => {\n  const scenarios = ${names}\n  ${extra}for (const sc of scenarios) {\n    test(\`\${sc.name}: keyboard\`, ({ isMobile }) => {\n      test.skip(isMobile, "r")\n    })\n  }\n})\n`
+  assert.equal(check(scenarios(), "dialog: keyboard"), true)
+  assert.equal(check(scenarios('scenarios[0].name = "other"; '), "dialog: keyboard"), false)
+  assert.equal(check(scenarios("consume(scenarios); "), "dialog: keyboard"), false)
+  assert.equal(check(scenarios("", '[{ name: "dialog", modal: true, setup: async () => {} }, { name: "dialog", modal: true, setup: async () => {} }]'), "dialog: keyboard"), false)
+  assert.equal(check(scenarios().replace("test.skip(isMobile", 'sc.name = "other"; test.skip(isMobile'), "dialog: keyboard"), false)
+  assert.equal(check(scenarios().replace("test.skip(isMobile", 'mutate(sc); test.skip(isMobile'), "dialog: keyboard"), false)
+
+  const tuple = 'test.describe("scope", () => {\n  test.beforeEach(({}, info) => test.skip(info.project.name !== "desktop", "r"))\n  for (const [browser, version] of [["chromium", "159.0"], ["webkit", "27.2"]] as const) {\n    test(`case (${browser})`, () => {})\n  }\n})\n'
+  assert.equal(check(tuple, "case (chromium)"), true)
+  assert.equal(check(tuple, "case (other)"), false)
+  const ids = 'test.describe("scope", () => {\n  for (const id of ["f-memo", "f-kind", "f-account"]) {\n    test(`Enter in ${id}`, ({ isMobile }) => {\n      test.skip(isMobile && (id === "f-kind" || id === "f-account"), "r")\n    })\n  }\n})\n'
+  assert.equal(check(ids, "Enter in f-kind"), true)
+  assert.equal(check(ids, "Enter in f-memo"), false)
+})
+
 test("a file-level beforeEach skip is bound to a selected test and a true project condition", () => {
   const file = "pages-foundation-service.spec.ts"
   const title = "signs in with the demo password; the session lists memberships"
