@@ -531,6 +531,9 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     // 応答の前：まだ削除しておらず、確認のダイアログと選択を残している（判定が応答の前に行われたことを確かめる）
     expect(await page.evaluate(() => window.__fdMockServer!.deleted.size)).toBe(0)
     await expect(page.getByRole("alertdialog")).toBeVisible()
+    // 閉じ始めた dialog は、退出のアニメーションの終了を確かめるまで（requestAnimationFrame を使う。時計を止めている間は実行されない）
+    // data-closed のまま DOM に残り、opacity が 0 でも toBeVisible は通る。開いたままであることを data-open で確かめる
+    await expect(page.getByRole("alertdialog")).toHaveAttribute("data-open")
     await expect(c.getByText("2件を選択中")).toBeVisible()
     // 時計を進め、削除の応答を返す
     await page.clock.resume()
