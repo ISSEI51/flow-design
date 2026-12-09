@@ -59,6 +59,7 @@ function laneFixture(change = () => {}) {
       browserVersions: checkout.browserVersions }, port: 5489 }
   const state = { dir, lane, t, selection, report, log, exit: "0", start: { ...base, phase: "start", time: "2026-12-09T00:00:00.000Z" },
     end: { ...base, phase: "end", time: "2026-12-09T00:03:00.000Z", exitCode: 0, rawOutcome: "success" },
+    laneListing: structuredClone(testsOf(report)),
     runtimeVersions: { schemaVersion: 1, lane, measuredAt: "2026-12-09T00:00:25.000Z",
       packages: { ...checkout.packages }, browserVersions: { chromium: checkout.browserVersions.chromium } },
     job: { id: 700, name: `preview-full-run1 (${lane})`, run_id: 47, head_sha: SHA, status: "completed", conclusion: "success" },
@@ -95,7 +96,8 @@ function laneFixture(change = () => {}) {
 
 function judged(change = () => {}) {
   const s = laneFixture(change)
-  try { return inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job, artifact: s.artifact }) }
+  try { return inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection,
+    laneListing: s.laneListing, job: s.job, artifact: s.artifact }) }
   finally { rmSync(s.dir, { recursive: true, force: true }) }
 }
 
@@ -104,6 +106,19 @@ test("one lane with one selected result and authenticated raw evidence passes", 
   assert.deepEqual(result.reasons, [])
   assert.deepEqual(result.failures, [])
   assert.equal(result.summary.tests, 1)
+})
+
+test("same-project listing authenticates merged spec IDs without using a different project representative", () => {
+  const changedRepresentative = judged((s) => { s.selection.selected[0].playwrightId = "all-project-id"
+    s.selection.selected[0].id = `desktop\0example.spec.ts\0all-project-id\0works`
+    s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n") })
+  assert.deepEqual(changedRepresentative.reasons, [])
+  for (const change of [
+    (s) => { s.report.suites[0].specs[0].id = "unlisted-id" },
+    (s) => { s.laneListing[0].playwrightId = "unlisted-id" },
+    (s) => { s.laneListing.push(structuredClone(s.laneListing[0])) },
+    (s) => { s.laneListing = [] },
+  ]) assert.notEqual(judged(change).reasons.length, 0)
 })
 
 test("checked-in runtime diagnostic annotations preserve raw page and pointer error checks", () => {
@@ -118,6 +133,7 @@ test("checked-in runtime diagnostic annotations preserve raw page and pointer er
   const withStatic = (s) => {
     withConsole(s)
     s.selection.selected[0].annotations = [staticAnnotation]
+    s.laneListing[0].annotations = [staticAnnotation]
     s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n")
     s.report.suites[0].specs[0].tests[0].annotations.unshift(staticAnnotation)
     s.report.suites[0].specs[0].tests[0].results[0].annotations.unshift(staticAnnotation)
@@ -162,6 +178,7 @@ test("a consistent but source-free runtime skip is rejected while a selected sta
     const annotation = { type: "skip", description: "a plausible reason" }
     if (plannedSkip) { second.expectedStatus = "skipped"; second.annotations = [annotation] }
     s.selection.selected.push(second)
+    s.laneListing.push(structuredClone(second))
     s.selection.list += testListLine(second) + "\n"
     s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n")
     s.start.selection.listSha256 = hash(s.selection.list)
@@ -184,6 +201,7 @@ test("a consistent but source-free runtime skip is rejected while a selected sta
     const annotation = { type: "skip", description: "展開した Sidebar（デスクトップ）",
       location: { file: `/repo/preview/tests/${file}`, line: 26, column: 8 } }
     s.selection.selected.push(second)
+    s.laneListing.push(structuredClone(second))
     s.selection.list += testListLine(second) + "\n"
     s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n")
     s.start.selection.listSha256 = hash(s.selection.list)
@@ -247,10 +265,10 @@ test("measured browser and installed package versions are required for the selec
   try {
     s.end.runtimeVersionsSha256 = "f".repeat(64)
     writeFileSync(join(s.dir, "lane-end.json"), JSON.stringify(s.end))
-    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job,
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, laneListing: s.laneListing, job: s.job,
       artifact: s.artifact }).reasons.join(), /end record differs/)
     unlinkSync(join(s.dir, "runtime-versions.json"))
-    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job,
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, laneListing: s.laneListing, job: s.job,
       artifact: s.artifact }).reasons.join(), /missing/)
   } finally { rmSync(s.dir, { recursive: true, force: true }) }
 })
@@ -309,10 +327,10 @@ test("missing, duplicated and changed selection results are rejected", () => {
   const s = laneFixture()
   try {
     unlinkSync(join(s.dir, "report.json"))
-    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job, artifact: s.artifact }).reasons.join(), /missing/)
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, laneListing: s.laneListing, job: s.job, artifact: s.artifact }).reasons.join(), /missing/)
     writeFileSync(join(s.dir, "report.json"), JSON.stringify(s.report))
     unlinkSync(join(s.dir, "heartbeat.jsonl"))
-    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job, artifact: s.artifact }).reasons.join(), /missing/)
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, laneListing: s.laneListing, job: s.job, artifact: s.artifact }).reasons.join(), /missing/)
   } finally { rmSync(s.dir, { recursive: true, force: true }) }
 })
 
@@ -356,8 +374,15 @@ test("group selection rejects overlap and missing full-list tests without fixing
   const listings = { full: report(files), ssr: report(files.slice(0, 1)), patterns: report(files.slice(1, 3)),
     pages: report(files.slice(3, 5)), components: report(files.slice(5)) }
   assert.equal(Object.values(selectionFromListings(listings)).flat().length, 7)
+  const differingRepresentative = structuredClone(listings)
+  differingRepresentative.patterns.suites[0].specs[0].id = "another-project-representative"
+  assert.equal(Object.values(selectionFromListings(differingRepresentative)).flat().length, 7)
   assert.throws(() => selectionFromListings({ ...listings, patterns: report(files.slice(0, 3)) }), /overlapping/)
   assert.throws(() => selectionFromListings({ ...listings, components: report(files.slice(5, 6)) }), /incomplete/)
+  const duplicate = structuredClone(listings)
+  duplicate.full.suites.push(structuredClone(duplicate.full.suites[0]))
+  duplicate.full.suites.at(-1).specs[0].id = "another-spec-id"
+  assert.throws(() => selectionFromListings(duplicate), /duplicate project\/file\/title/)
 })
 
 test("protected approval binds all seven artifacts, jobs, failures and the exact attempt", () => {

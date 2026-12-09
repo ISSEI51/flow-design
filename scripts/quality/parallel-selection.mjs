@@ -1,7 +1,8 @@
 /** Deterministic, disjoint selection of the seven Linux browser lanes. */
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 export const LANES = Object.freeze({
@@ -17,6 +18,17 @@ export const GROUPS = ["ssr", "patterns", "pages", "components"]
 export const ALL_PROJECTS = ["desktop", "mobile", "webkit", "webkit-mobile"]
 export const hash = (value) => createHash("sha256").update(value).digest("hex")
 const valid = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
+/** The ledger's complete identity; a merged JSON spec.id belongs to one representative project. */
+export const testIdentity = (test) => JSON.stringify([test.project, test.file, ...test.titles])
+const uniqueTests = (tests, label) => {
+  const map = new Map()
+  for (const test of tests) {
+    const key = testIdentity(test)
+    if (map.has(key)) throw new Error(`${label} has duplicate project/file/title identity ${key}`)
+    map.set(key, test)
+  }
+  return map
+}
 
 /** A report's suite path is needed because a title alone need not be unique. */
 export function testsOf(report) {
@@ -43,7 +55,7 @@ export function testsOf(report) {
     for (const child of suite.suites ?? []) walk(child, path)
   }
   for (const suite of report.suites) walk(suite, [], true)
-  if (new Set(tests.map((test) => test.id)).size !== tests.length) throw new Error("duplicate Playwright test identity")
+  uniqueTests(tests, "Playwright report")
   return tests
 }
 
@@ -58,16 +70,19 @@ export function selectionFromListings(listings) {
     const tests = testsOf(report)
     if (!tests.length || report.stats?.unexpected !== 0 || !Array.isArray(report.config?.projects) ||
         report.config.projects.map((p) => p.name).join() !== ALL_PROJECTS.join()) throw new Error(`${group} listing is incomplete`)
-    sets[group] = new Map(tests.map((test) => [test.id, test]))
+    sets[group] = uniqueTests(tests, `${group} listing`)
   }
-  const universe = new Map(testsOf(listings.full).map((test) => [test.id, test]))
+  const universe = uniqueTests(testsOf(listings.full), "full listing")
   if (!universe.size || listings.full?.stats?.unexpected !== 0) throw new Error("full listing is incomplete")
   const assigned = new Set()
   const byLane = Object.fromEntries(Object.keys(LANES).map((lane) => [lane, []]))
-  for (const group of GROUPS) for (const test of sets[group].values()) {
-    if (assigned.has(test.id)) throw new Error(`overlapping group test ${test.id}`)
-    if (!universe.has(test.id)) throw new Error(`${group} selects a test outside the full listing`)
-    assigned.add(test.id)
+  for (const group of GROUPS) for (const [key, test] of sets[group]) {
+    if (assigned.has(key)) throw new Error(`overlapping group test ${key}`)
+    const full = universe.get(key)
+    if (!full) throw new Error(`${group} selects a test outside the full listing`)
+    if (test.expectedStatus !== full.expectedStatus || test.timeout !== full.timeout ||
+        JSON.stringify(test.annotations) !== JSON.stringify(full.annotations)) throw new Error(`${group} changes test configuration ${key}`)
+    assigned.add(key)
     const lane = group === "ssr" ? "ssr" : `${group}-${["desktop", "mobile"].includes(test.project) ? "chromium" : "webkit"}`
     byLane[lane].push(test)
   }
@@ -97,6 +112,31 @@ export function listCurrentCheckout(repo) {
     try { listings[group] = JSON.parse(result.stdout) } catch { throw new Error(`${group} --list is not JSON`) }
   }
   return selectionFromListings(listings)
+}
+
+/** Re-enumerate exactly the selected lane and projects without running tests. */
+export function listLaneCheckout(repo, lane, selection, playwrightVersion) {
+  if (!LANES[lane] || typeof selection?.list !== "string") throw new Error("lane listing needs a valid selection")
+  const directory = mkdtempSync(join(tmpdir(), "flow-lane-list-"))
+  try {
+    const file = join(directory, "selection.txt")
+    writeFileSync(file, selection.list, { flag: "wx" })
+    const args = ["node_modules/playwright/cli.js", "test", "-c", "preview/playwright.config.ts", `--test-list=${file}`,
+      ...LANES[lane].projects.map((project) => `--project=${project}`), "--workers=3", "--list", "--reporter=json"]
+    const env = { ...process.env, CI: "true", PREVIEW_TEST_PORT: "5489", FORCE_COLOR: "0" }
+    delete env.PREVIEW_TEST_FRAME_DELAY_MS
+    delete env.PREVIEW_TEST_TASK_DELAY_MS
+    const result = spawnSync(process.execPath, args, { cwd: repo, env, encoding: "utf8", maxBuffer: 32_000_000 })
+    if (result.status !== 0 || result.error) throw new Error(`${lane} same-project --list failed: ${result.stderr?.slice(0, 500) ?? result.error}`)
+    let report
+    try { report = JSON.parse(result.stdout) } catch { throw new Error(`${lane} same-project --list is not JSON`) }
+    if (report.stats?.unexpected !== 0 || report.config?.version !== playwrightVersion || report.config?.workers !== 3 ||
+        report.config?.projects?.map((project) => project.name).join() !== ALL_PROJECTS.join() ||
+        report.config?.filteredProjects?.map((project) => project.name).join() !== LANES[lane].projects.join() ||
+        JSON.stringify(report.config?.argv?.slice(2)) !== JSON.stringify(args.slice(1)))
+      throw new Error(`${lane} same-project listing configuration differs`)
+    return testsOf(report)
+  } finally { rmSync(directory, { recursive: true, force: true }) }
 }
 
 export function selectionEvidence(byLane, lane) {

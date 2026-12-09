@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util"
 import { artifactHeadForCheckout, checkoutOf, dirtyCount, fileHashes } from "./preview-full-ci.mjs"
 import { verifiedArtifact } from "./github-artifact.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
-import { LANES, hash, listCurrentCheckout, selectedFromFiles, selectionEvidence, testsOf } from "./parallel-selection.mjs"
+import { LANES, hash, listCurrentCheckout, listLaneCheckout, selectedFromFiles, selectionEvidence, testIdentity, testsOf } from "./parallel-selection.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
@@ -182,7 +182,7 @@ export function runtimeSkipFromSource(test, annotation, runnerCli, report, repo 
 }
 
 /** Validate one extracted artifact against a fresh selection from the judged checkout. */
-export function inspectLane({ dir, lane, env, checkout, selection, job, artifact }) {
+export function inspectLane({ dir, lane, env, checkout, selection, laneListing, job, artifact }) {
   const reasons = []
   const failures = []
   const where = (message) => `${lane}: ${message}`
@@ -252,13 +252,34 @@ export function inspectLane({ dir, lane, env, checkout, selection, job, artifact
       JSON.stringify(argv.slice(2)) !== JSON.stringify(expectedArgs)) reasons.push(where("Playwright invocation differs"))
   let actual = []
   try { actual = testsOf(report) } catch (error) { reasons.push(where(error.message)) }
-  const expected = new Map(selection.selected.map((test) => [test.id, test]))
+  const expected = new Map()
+  for (const test of selection.selected) {
+    const key = testIdentity(test)
+    if (expected.has(key)) reasons.push(where(`duplicate selected project/file/title ${key}`))
+    expected.set(key, test)
+  }
+  const listed = new Map()
+  if (!Array.isArray(laneListing)) reasons.push(where("same-project listing is missing"))
+  else for (const test of laneListing) {
+    const key = testIdentity(test)
+    if (listed.has(key)) reasons.push(where(`duplicate same-project listing test ${key}`))
+    listed.set(key, test)
+    const planned = expected.get(key)
+    if (!planned || test.expectedStatus !== planned.expectedStatus || test.timeout !== planned.timeout ||
+        !isDeepStrictEqual(test.annotations, planned.annotations)) reasons.push(where(`same-project listing differs from selection ${key}`))
+  }
+  for (const key of expected.keys()) if (!listed.has(key)) reasons.push(where(`same-project listing misses selected test ${key}`))
   const seen = new Set()
   const timeoutDifferences = []
   for (const test of actual) {
-    const planned = expected.get(test.id)
-    if (!planned || seen.has(test.id)) { reasons.push(where(`unexpected or duplicate test ${test.id}`)); continue }
-    seen.add(test.id)
+    const key = testIdentity(test)
+    const planned = expected.get(key)
+    if (!planned || seen.has(key)) { reasons.push(where(`unexpected or duplicate test ${key}`)); continue }
+    seen.add(key)
+    if (test.playwrightId !== listed.get(key)?.playwrightId) {
+      reasons.push(where(`same-project Playwright ID differs: ${key}`))
+      continue
+    }
     // test.setTimeout() inside a checked-in spec runs after --list. The report
     // retains the effective timeout; the fixed project config and exact CLI
     // remain separate, mandatory checks above.
@@ -288,7 +309,7 @@ export function inspectLane({ dir, lane, env, checkout, selection, job, artifact
         titles: test.titles, result: test.results[0].status })
     } else reasons.push(where(`invalid test status ${test.status}: ${test.id}`))
   }
-  for (const id of expected.keys()) if (!seen.has(id)) reasons.push(where(`missing test ${id}`))
+  for (const key of expected.keys()) if (!seen.has(key)) reasons.push(where(`missing test ${key}`))
   const stats = report.stats
   if (!object(stats) || !iso(stats.startTime) || !Number.isFinite(stats.duration) || stats.duration < 0 ||
       stats.expected !== actual.filter((test) => test.status === "expected").length ||
@@ -382,8 +403,9 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
     artifact.lane = lane
     artifacts.push(artifact)
     const selected = selectionEvidence(selectionByLane, lane)
+    const laneListing = listLaneCheckout(root, lane, selected, checkout.packages["@playwright/test"])
     const result = inspectLane({ dir: join(dir, lane), lane, env, checkout, selection: selected,
-      job: jobs.lanes.find((job) => job.lane === lane), artifact })
+      laneListing, job: jobs.lanes.find((job) => job.lane === lane), artifact })
     reasons.push(...result.reasons)
     failures.push(...result.failures)
     if (result.summary) summaries.push(result.summary)
