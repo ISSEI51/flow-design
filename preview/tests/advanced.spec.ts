@@ -381,7 +381,8 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
     // （trace の記録を含む）を、入力の間隔や応答の時刻に含めない
     // （遅い環境では、「田」と「中」の入力の間が 300ms 以上になり、検索が 2 回に分かれていた）。
     // メニューを開く操作は、時計を実時間で進めている間に行う（開く動きは requestAnimationFrame を使う）。
-    await page.clock.install()
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "combobox", { clock: false })
     const errors: string[] = []
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
@@ -389,10 +390,14 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
     const status = page.getByTestId("combobox-async-status")
     const calls = () => page.evaluate(() => window.__searchCalls)
     const pageNow = () => page.evaluate(() => Date.now())
-    const pause = async () => page.clock.pauseAt((await pageNow()) + 1000)
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
+    // n 回目は t0 + n × 60 秒。1 回目の後に runFor で進める時間は合計 2.6 秒以下、resume の後に実時間で進む時間は test の期限以下のため、
+    // 2 回目の時刻も過去にならない。止めるときに、その時刻までに予定されたタイマーは実行される
+    const pause = (n: number) => page.clock.pauseAt(t0 + n * 60_000)
     await openMenu(page, t)
     await page.evaluate(() => (window.__searchCalls = []))
-    await pause()
+    await pause(1)
     // 300ms 以内の入力はまとめて 1 回だけ検索する。入力の間を 100ms とする
     await page.keyboard.type("田")
     await flush(page)
@@ -434,7 +439,7 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("combobox-async-content")).toContainText("名前を入力すると候補を表示します")
     await expect(listbox(page).getByRole("option")).toHaveCount(0)
     // 検索中に画面を離れる（アンマウント）。遅れて返った結果で、例外やエラーを出さない
-    await pause()
+    await pause(2)
     await page.getByRole("combobox", { name: "担当者を検索" }).fill("佐")
     const leaveFrom = await pageNow()
     await flush(page)
