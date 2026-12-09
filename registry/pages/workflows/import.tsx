@@ -434,6 +434,7 @@ function ImportWizard({
     if (overwriteRestriction) setDuplicates("skip")
   }, [overwriteRestriction])
 
+  React.useEffect(() => { console.log(`[fd-diag] commit status=${file?.status ?? "none"} key=${file?.key ?? ""} parsed=${parsed?.key ?? ""} t=${Math.round(performance.now())}`) }, [file, parsed])
   // ---------------------------------------------------------------- ファイル
   const readController = React.useRef<AbortController | null>(null)
   const choose = (f: File) => {
@@ -445,9 +446,12 @@ function ImportWizard({
     readController.current = controller
     const key = `${f.name}:${f.size}:${f.lastModified}:${++fileSeq}`
     setFile({ file: f, key, status: "processing" })
+    console.log(`[fd-diag] choose key=${key} t=${Math.round(performance.now())}`)
+    { const text = f.text.bind(f); f.text = () => { console.log(`[fd-diag] text:start key=${key} t=${Math.round(performance.now())}`); return text().then((v) => { console.log(`[fd-diag] text:settled fulfilled len=${v.length} key=${key} t=${Math.round(performance.now())}`); return v }, (e: unknown) => { console.log(`[fd-diag] text:settled rejected error=${String(e)} key=${key} t=${Math.round(performance.now())}`); throw e }) } }
     // 新しいファイル：前のファイルの解析、対応付け、検証は、キーが変わるため使われない。遅れて届いた前の解析は捨てる
     readFile(f, controller.signal).then(
       (result) => {
+        console.log(`[fd-diag] then key=${key} aborted=${controller.signal.aborted} headers=${result.headers.length} rows=${result.rows.length} t=${Math.round(performance.now())}`)
         if (controller.signal.aborted) return
         if (result.headers.length === 0 || result.rows.length === 0) {
           setFile((cur) => (cur?.key === key ? { ...cur, status: "error", error: t("データの行が見つかりませんでした。1 行目に見出し、2 行目からデータがあるファイルを選んでください") } : cur))
@@ -455,8 +459,10 @@ function ImportWizard({
         }
         setParsed({ key, source: result })
         setFile((cur) => (cur?.key === key ? { ...cur, status: "done" } : cur))
+        console.log(`[fd-diag] state:done-requested key=${key} t=${Math.round(performance.now())}`)
       },
       (error: unknown) => {
+        console.log(`[fd-diag] catch key=${key} aborted=${controller.signal.aborted} error=${String(error)} t=${Math.round(performance.now())}`)
         if (controller.signal.aborted) return
         const message = error instanceof ImportFileError ? error.message : t("ファイルを読み込めませんでした。CSV の形式を確かめてください")
         setFile((cur) => (cur?.key === key ? { ...cur, status: "error", error: message } : cur))
@@ -464,6 +470,7 @@ function ImportWizard({
     )
   }
   const removeFile = () => {
+    console.log(`[fd-diag] removeFile t=${Math.round(performance.now())}`)
     readController.current?.abort()
     setFile(null)
     setParsed(null)
@@ -518,6 +525,7 @@ function ImportWizard({
   }, [current, current_, validating, mapping.key, validationError, runValidation])
   React.useEffect(
     () => () => {
+      console.log(`[fd-diag] unmount-cleanup read=${readController.current ? "set" : "null"} t=${Math.round(performance.now())}`)
       validateController.current?.abort()
       readController.current?.abort()
     },
