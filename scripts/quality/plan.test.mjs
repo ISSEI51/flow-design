@@ -244,3 +244,188 @@ test("the three PR #55 specs plan the Components and Patterns lanes only", () =>
   assert.deepEqual(scopedLanes({ ...scope, previewGroups }),
     ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"])
 })
+
+// The plan step of .github/workflows/quality.yml, run the way GitHub Actions runs it: its env values are
+// evaluated from a GitHub context and its run command is executed with bash in a checkout.
+const workflowText = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")
+function planStep() {
+  const lines = workflowText.split("\n")
+  const start = lines.indexOf("      - id: scope")
+  assert.notEqual(start, -1, "plan step id: scope is missing")
+  const env = {}
+  let run = null
+  let inEnv = false
+  for (const line of lines.slice(start + 1)) {
+    if (!line.startsWith("        ")) break
+    if (line === "        env:") { inEnv = true; continue }
+    const variable = /^ {10}([A-Z_]+): (.+)$/.exec(line)
+    if (inEnv && variable) { env[variable[1]] = variable[2]; continue }
+    inEnv = false
+    const command = /^ {8}run: (.+)$/.exec(line)
+    if (command) run = command[1]
+  }
+  assert.ok(run && !run.startsWith("|") && !run.startsWith(">"), "plan step run must be one line")
+  return { env, run }
+}
+// `${{ a || b }}` of github.* paths: the first non-empty value, or an empty string.
+const evaluate = (text, context) => text.replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_, expression) => {
+  for (const part of expression.split("||").map((value) => value.trim())) {
+    assert.match(part, /^github(?:\.[a-z_]+)+$/, `unsupported expression ${part}`)
+    const value = part.split(".").slice(1).reduce((node, key) => node?.[key], context)
+    if (value !== undefined && value !== null && value !== "") return String(value)
+  }
+  return ""
+})
+function runPlanStep(dir, context) {
+  const { env, run } = planStep()
+  const output = join(dir, ".git", "plan-step.outputs")
+  writeFileSync(output, "")
+  const stepEnv = { PATH: `${dirname(process.execPath)}:${process.env.PATH}`, HOME: process.env.HOME, GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: context.event_name, GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: context.sha, GITHUB_OUTPUT: output }
+  for (const [name, value] of Object.entries(env)) stepEnv[name] = evaluate(value, context)
+  const result = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", run], { cwd: dir, encoding: "utf8", env: stepEnv })
+  const outputs = Object.fromEntries(readFileSync(output, "utf8").split("\n").filter(Boolean)
+    .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]))
+  let plan = null
+  try { plan = JSON.parse(result.stdout.split("\n")[0]) } catch {}
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, outputs, plan }
+}
+
+// A temporary repository with plan.mjs, the spec ledger, two Components/Patterns specs and two full-scope paths.
+function rangeFixture() {
+  const dir = mkdtempSync(join(tmpdir(), "flow-quality-plan-range-"))
+  const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" }).trim()
+  const write = (path, text) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text) }
+  const commit = (message) => { git("add", "-A"); git("commit", "-qm", message); return git("rev-parse", "HEAD") }
+  git("init", "-q", "-b", "main")
+  write("package.json", '{"type":"module"}\n')
+  mkdirSync(join(dir, "scripts/quality"), { recursive: true })
+  copyFileSync(new URL("./plan.mjs", import.meta.url), join(dir, "scripts/quality/plan.mjs"))
+  mkdirSync(join(dir, "preview"), { recursive: true })
+  copyFileSync(new URL("../../preview/test-ledger.json", import.meta.url), join(dir, "preview/test-ledger.json"))
+  for (const path of ["preview/tests/advanced.spec.ts", "preview/tests/system-account-system.spec.ts",
+    "scripts/quality/parallel-full-ci.mjs", ".github/workflows/quality.yml"]) write(path, "base\n")
+  const root = commit("base")
+  return { dir, git, write, commit, root }
+}
+const SPEC_A = "preview/tests/advanced.spec.ts" // Components in preview/test-ledger.json
+const SPEC_B = "preview/tests/system-account-system.spec.ts" // Patterns
+const COMPONENTS_AND_PATTERNS = ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"]
+const prContext = (sha, baseSha, headSha) => ({ event_name: "pull_request", sha,
+  event: { pull_request: { base: { sha: baseSha }, head: { sha: headSha } } } })
+const pushContext = (sha, before) => ({ event_name: "push", sha, event: { before } })
+// A pull request branch from the root and, optionally, base commits after it; the GitHub merge commit
+// has the base tip as its first parent and the pull request head as its second parent.
+function pullRequest(f, { advanceBase }) {
+  let baseTip = f.git("rev-parse", "main")
+  f.git("checkout", "-q", "-b", "pr", "main")
+  f.write(SPEC_A, "pull request A\n"); f.write(SPEC_B, "pull request B\n")
+  const head = f.commit("pull request")
+  f.git("checkout", "-q", "main")
+  if (advanceBase) {
+    f.write("scripts/quality/parallel-full-ci.mjs", "base branch moved\n"); f.write(".github/workflows/quality.yml", "base branch moved\n")
+    baseTip = f.commit("base branch moved")
+  }
+  f.git("merge", "-q", "--no-ff", "--no-edit", "pr")
+  const merge = f.git("rev-parse", "HEAD")
+  assert.equal(f.git("rev-parse", `${merge}^1`), baseTip)
+  assert.equal(f.git("rev-parse", `${merge}^2`), head)
+  return { head, baseTip, merge }
+}
+const scopedSpecs = (result, base) => {
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.plan.files, [SPEC_A, SPEC_B])
+  assert.equal(result.plan.full, false)
+  assert.deepEqual(result.plan.previewGroups, ["Components", "Patterns"])
+  assert.deepEqual(result.plan.scopedLanes, COMPONENTS_AND_PATTERNS)
+  assert.equal(result.outputs.full, "false")
+  assert.equal(result.outputs.scoped_lanes, JSON.stringify(COMPONENTS_AND_PATTERNS))
+  assert.equal(result.outputs.base_sha, base)
+}
+const everyCheck = (result, reason) => {
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.plan.full, true)
+  assert.deepEqual(result.plan.files, [])
+  assert.deepEqual(result.plan.previewGroups, ["Components", "Patterns", "Pages", "SSR"])
+  assert.deepEqual(result.plan.scopedLanes, [])
+  assert.equal(result.plan.range.source, "unresolved")
+  assert.match(result.plan.range.reason, reason)
+  for (const [key, value] of Object.entries({ full: "true", preview: "true", site: "true", registry: "true", skills: "true",
+    skills_fixtures: "true", scoped_lanes: "[]", preview_groups: "Components,Patterns,Pages,SSR", date_candidate: "false", base_sha: "" }))
+    assert.equal(result.outputs[key], value, key)
+  assert.match(result.stdout, /^::warning title=Quality plan selects every check::/m)
+}
+
+test("plan step: a pull request whose base branch moved is planned from the merge commit's first parent", () => {
+  const f = rangeFixture()
+  try {
+    const { head, baseTip, merge } = pullRequest(f, { advanceBase: true })
+    // The event still reports the base tip from before the base branch moved (run 48326783209).
+    scopedSpecs(runPlanStep(f.dir, prContext(merge, f.root, head)), baseTip)
+  } finally { rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test("plan step: a pull request on an unchanged base keeps its scoped plan", () => {
+  const f = rangeFixture()
+  try {
+    const { head, merge } = pullRequest(f, { advanceBase: false })
+    scopedSpecs(runPlanStep(f.dir, prContext(merge, f.root, head)), f.root)
+  } finally { rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test("plan step: a push to main is planned from the push's before to the pushed head", () => {
+  const f = rangeFixture()
+  try {
+    f.write(SPEC_A, "push A\n"); f.commit("push A")
+    f.write(SPEC_B, "push B\n")
+    const pushed = f.commit("push B")
+    scopedSpecs(runPlanStep(f.dir, pushContext(pushed, f.root)), f.root)
+    // A pushed merge commit keeps the same range (before is the first parent).
+    const { merge } = pullRequest(f, { advanceBase: false })
+    const result = runPlanStep(f.dir, pushContext(merge, pushed))
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.plan.files, [SPEC_A, SPEC_B])
+    assert.equal(result.outputs.base_sha, pushed)
+  } finally { rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test("plan step: a merge commit whose first parent is not in a shallow clone selects every check", () => {
+  const f = rangeFixture()
+  const shallow = mkdtempSync(join(tmpdir(), "flow-quality-plan-shallow-"))
+  try {
+    const { head, merge } = pullRequest(f, { advanceBase: true })
+    execFileSync("git", ["clone", "-q", "--depth", "1", "--no-local", `file://${f.dir}`, shallow])
+    assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: shallow, encoding: "utf8" }).trim(), merge)
+    assert.equal(execFileSync("git", ["rev-parse", "--is-shallow-repository"], { cwd: shallow, encoding: "utf8" }).trim(), "true")
+    everyCheck(runPlanStep(shallow, prContext(merge, f.root, head)), /^first parent [a-f0-9]{40} of [a-f0-9]{40} is not in the clone/)
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true })
+    rmSync(shallow, { recursive: true, force: true })
+  }
+})
+
+test("plan step: other unresolved ranges select every check and record the reason", () => {
+  const f = rangeFixture()
+  try {
+    const { head, merge } = pullRequest(f, { advanceBase: true })
+    // pull_request with a checked-out commit that is not a two-parent merge commit
+    everyCheck(runPlanStep(f.dir, prContext(head, f.root, head)), /has 1 parent\(s\), not the two of a GitHub merge commit/)
+    // pull_request whose second parent is not the event's pull request head
+    everyCheck(runPlanStep(f.dir, prContext(merge, f.root, f.root)), /is not the pull request head/)
+    // push without a previous commit
+    everyCheck(runPlanStep(f.dir, pushContext(merge, "0".repeat(40))), /push before is not a previous commit/)
+    // push after rewritten history: before is not an ancestor of the pushed head
+    f.git("checkout", "-q", "-b", "discarded", f.root)
+    f.write("README.md", "discarded\n")
+    const discarded = f.commit("discarded")
+    everyCheck(runPlanStep(f.dir, pushContext(merge, discarded)), /is not an ancestor of/)
+  } finally { rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test("plan step derives the range from the checked-out commit, not from the event's base SHA", () => {
+  const { env, run } = planStep()
+  assert.doesNotMatch(JSON.stringify({ env, run }), /pull_request\.base/)
+  assert.equal(env.HEAD_SHA, "${{ github.sha }}")
+  assert.match(workflowText, /- uses: actions\/checkout@[a-f0-9]{40} # v[0-9.]+\n {8}with:\n {10}fetch-depth: 0\n {10}persist-credentials: false\n(?: {6}#.*\n)* {6}- id: scope\n/)
+})
