@@ -106,6 +106,56 @@ test("one lane with one selected result and authenticated raw evidence passes", 
   assert.equal(result.summary.tests, 1)
 })
 
+test("checked-in runtime diagnostic annotations preserve raw page and pointer error checks", () => {
+  const consoleAnnotation = { type: "console-environment", description: "検品の環境から出たコンソールのエラー 3 件（記録だけ）" }
+  const withConsole = (s) => {
+    s.report.suites[0].specs[0].tests[0].annotations = [consoleAnnotation]
+    s.report.suites[0].specs[0].tests[0].results[0].annotations = [consoleAnnotation]
+    s.log = 'PAGE-ERRORS {"unexplained":0,"consoleProduct":0,"consoleEnvironment":3}\nRunning 1 test using 3 workers\n  1 passed (1s)\n'
+  }
+  assert.deepEqual(judged(withConsole).reasons, [])
+  const staticAnnotation = { type: "note", description: "checked-in expectation" }
+  const withStatic = (s) => {
+    withConsole(s)
+    s.selection.selected[0].annotations = [staticAnnotation]
+    s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n")
+    s.report.suites[0].specs[0].tests[0].annotations.unshift(staticAnnotation)
+    s.report.suites[0].specs[0].tests[0].results[0].annotations.unshift(staticAnnotation)
+  }
+  assert.deepEqual(judged(withStatic).reasons, [])
+  assert.match(judged((s) => {
+    withStatic(s)
+    s.report.suites[0].specs[0].tests[0].annotations[0] = { type: "note", description: "changed" }
+  }).reasons.join("\n"), /test annotations changed/)
+  for (const annotation of [
+    { type: "skip", description: "runtime skip" },
+    { type: "fixme", description: "runtime fixme" },
+    { type: "retry", description: "runtime retry" },
+    { type: "unexpected-diagnostic", description: "recorded" },
+    { type: "console-environment", description: "unverified console error" },
+    { type: "webkit-non-finite-pointer-event", description: "座標が有限でないイベント 0 件、そのうえで Playwright の expectHitTarget で起きた例外 0 件（webkit 27.2）" },
+  ]) {
+    const result = judged((s) => { withConsole(s); s.report.suites[0].specs[0].tests[0].annotations.push(annotation) })
+    assert.match(result.reasons.join("\n"), /test annotations changed/)
+  }
+  for (const badLog of [
+    'PAGE-ERRORS {"unexplained":1,"consoleProduct":0,"consoleEnvironment":3}\n',
+    'PAGE-ERRORS {"unexplained":0,"consoleProduct":1,"consoleEnvironment":3}\n',
+    'POINTER-GUARD {"test":"example.spec.ts","delivered":null}\n',
+  ]) {
+    const result = judged((s) => { withConsole(s); s.log = badLog + s.log })
+    assert.match(result.reasons.join("\n"), /product, Vite or environment anomaly in raw log/)
+  }
+  for (const annotation of [
+    { type: "pointer-guard", description: "locator.click：1 回目で入力が届いた（12ms）" },
+    { type: "resize-observer-notification", description: "ResizeObserver の通知の持ち越し 1 件（外側の Overlay の動きと、幅がトリガーに従うメニューが重なった。記録だけ。Dialog）" },
+    { type: "webkit-non-finite-pointer-event", description: "座標が有限でないイベント 1 件、そのうえで Playwright の expectHitTarget で起きた例外 0 件（webkit 27.2）" },
+    { type: "field-sizing", description: "supported" },
+  ]) assert.deepEqual(judged((s) => {
+    s.report.suites[0].specs[0].tests[0].annotations = [annotation]
+  }).reasons, [], annotation.type)
+})
+
 test("measured browser and installed package versions are required for the selected engine", () => {
   for (const change of [
     (s) => { s.runtimeVersions.browserVersions.chromium = "0.0.0.0" },

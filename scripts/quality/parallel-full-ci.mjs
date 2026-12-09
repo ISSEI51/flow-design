@@ -98,6 +98,26 @@ const abnormal = (detail) => detail.pageErrors?.unexplained || detail.pageErrors
   detail.pointerGuard?.unverified || detail.pointerGuard?.unparsed || Object.values(detail.vite ?? {}).some(Boolean) ||
   Object.values(detail.anomalies ?? {}).some(Boolean)
 const failureId = (test) => createHash("sha256").update(test.id).digest("hex")
+// These annotations are appended by checked-in tests during execution, after
+// --list has captured the static selection. Keep skip/fixme and unknown runtime
+// annotations outside this allowance; PAGE-ERRORS and POINTER-GUARD remain
+// independently checked from the raw log below.
+const runtimeDiagnostic = (annotation) => {
+  if (!object(annotation) || Object.keys(annotation).sort().join() !== "description,type") return false
+  const description = annotation.description
+  if (typeof description !== "string") return false
+  switch (annotation.type) {
+    case "console-environment": return /^検品の環境から出たコンソールのエラー [1-9][0-9]* 件（記録だけ）$/.test(description)
+    case "resize-observer-notification": return /^ResizeObserver の通知の持ち越し [1-9][0-9]* 件（外側の Overlay の動きと、幅がトリガーに従うメニューが重なった。記録だけ。.*）$/.test(description)
+    case "webkit-non-finite-pointer-event": {
+      const counts = /^座標が有限でないイベント ([0-9]+) 件、そのうえで Playwright の expectHitTarget で起きた例外 ([0-9]+) 件（(?:chromium|webkit) [0-9]+(?:\.[0-9]+)+）$/.exec(description)
+      return !!counts && (Number(counts[1]) > 0 || Number(counts[2]) > 0)
+    }
+    case "pointer-guard": return /^[^：\r\n]+：(?:[1-9][0-9]* 回目で入力が届いた（[0-9]+ms）|入力が届いていない。届くまでやり直す|[1-9][0-9]* 回目の後、届いたことを確かめられない（[0-9]+ms）)$/.test(description)
+    case "field-sizing": return description === "supported" || description === "not supported"
+    default: return false
+  }
+}
 
 /** Validate one extracted artifact against a fresh selection from the judged checkout. */
 export function inspectLane({ dir, lane, env, checkout, selection, job, artifact }) {
@@ -183,7 +203,9 @@ export function inspectLane({ dir, lane, env, checkout, selection, job, artifact
     if (test.timeout !== planned.timeout) timeoutDifferences.push({ id: test.id, project: test.project,
       file: test.file, titles: test.titles, listed: planned.timeout, reported: test.timeout })
     if (test.expectedStatus !== planned.expectedStatus && test.status !== "skipped") reasons.push(where(`test expected status changed: ${test.id}`))
-    if (test.status !== "skipped" && !isDeepStrictEqual(test.annotations, planned.annotations)) reasons.push(where(`test annotations changed: ${test.id}`))
+    if (test.status !== "skipped" && (!isDeepStrictEqual(test.annotations.slice(0, planned.annotations.length), planned.annotations) ||
+        test.annotations.slice(planned.annotations.length).some((annotation) => !runtimeDiagnostic(annotation))))
+      reasons.push(where(`test annotations changed: ${test.id}`))
     if (test.results.length > 1 || test.status === "flaky" || test.status === "interrupted") reasons.push(where(`retry, flaky or interruption: ${test.id}`))
     if (test.status === "skipped") {
       const extra = test.annotations.slice(planned.annotations.length)
