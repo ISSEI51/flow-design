@@ -235,6 +235,11 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
     userId,
     workspaceId: ws,
     scopeVersion: permissionKey,
+    // 新しいスコープ（ログインとワークスペースの切り替えの直後）の権限を確認するまで、一覧を取得せず、購読もしない。
+    // 確認の前は permissionKey が空のため、取得した一覧は、確認の後に scopeVersion が変わって必ず捨てられる。その間、
+    // 権限を確認していない通知の内容（顧客の名前を含む）と未読の件数を表示していた。同じスコープの再確認中と再確認の失敗
+    // （grants は前の確定した権限）は、取得と表示を続ける（下の holdIncoming の PERM-5 の扱いは変えない）
+    enabled: grants !== null,
     // 権限の再確認中は、新着を一覧に加えない（前の権限のスコープの購読から届いた通知を、確認が終わる前に表示しない。PERM-5）。
     // 確認の結果、権限が変われば scopeVersion が変わり、保留した新着ごと取得し直す。変わらなければ「新着を表示」で表示できる
     holdIncoming: centerOpen || route.page === "notifications" || permissionUnverified,

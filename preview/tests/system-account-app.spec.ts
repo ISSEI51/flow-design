@@ -342,6 +342,51 @@ test.describe("Account app: scope boundaries", () => {
     expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual([])
   })
 
+  test("switching workspaces: the notification list of the new workspace is neither requested nor shown until its permissions are confirmed", async ({ page }) => {
+    await signInAs(page, sato)
+    await trigger(page).click()
+    await expect(page.getByTestId("ntf-center")).toContainText("顧客の書き出しが完了しました（1,240 件）")
+    await page.keyboard.press("Escape")
+    // B（西日本営業部）の権限の取得と、お知らせの一覧の応答を保留する
+    await page.evaluate(() => {
+      ;(window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer.hold.access = true
+    })
+    await ntf(page, (s) => {
+      s.hold.list = true
+    })
+    await go(page, "page=home&ws=west")
+    await expect.poll(() => permHeld(page, "access")).toBe(1)
+    await settle(page)
+    // B の権限を確認している間に B の一覧の要求があれば、その応答を届ける（届いた内容を表示するかを確かめるため）
+    const sentBeforeConfirmed = await ntfRelease(page, "list", { which: "all", workspaceId: "west" })
+    await settle(page)
+    await expect(main(page)).toContainText("権限を確認しています")
+    // 権限を確認していない B の通知の内容（顧客の名前を含む）と未読の件数を示さない
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ")
+    await trigger(page).click()
+    await expect(page.getByTestId("ntf-center")).not.toContainText("取り込みが一部失敗")
+    await expect(page.getByTestId("ntf-center")).not.toContainText("担当者に設定されました")
+    await page.keyboard.press("Escape")
+    // 権限を確認する前の B の一覧の要求は 0 件
+    expect(sentBeforeConfirmed).toBe(0)
+    // 権限を確認したら、B の一覧を 1 回だけ要求し、その応答を示す
+    await page.evaluate(() => {
+      const s = (window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer
+      s.hold.access = false
+      s.release("access")
+    })
+    await expect.poll(() => ntfHeld(page, "list")).toBe(1)
+    expect(await ntf(page, (s) => s.heldRequests().map((h) => h.workspaceId))).toEqual(["west"])
+    await ntf(page, (s) => {
+      s.hold.list = false
+    })
+    expect(await ntfRelease(page, "list", { which: "all" })).toBe(1)
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 2 件")
+    await trigger(page).click()
+    await expect(page.getByTestId("ntf-center")).toContainText("取り込みが一部失敗")
+    await expect(page.getByTestId("ntf-center")).not.toContainText("1,240 件")
+  })
+
   test("switching workspaces while a notification target is being checked does not move back to the old workspace", async ({ page }) => {
     await signInAs(page, sato)
     await ntf(page, (s) => {
