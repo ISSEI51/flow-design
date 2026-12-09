@@ -4,8 +4,9 @@ import type { Page } from "@playwright/test"
 // Intl.DateTimeFormat を作った回数と、formatToParts を呼んだ回数を、ページの初期化スクリプトで数える。
 // 回数は CI の host の速さに依存しない。描画のたびに同じ計算をし直す変更（集計単位の候補の再計算など）は回数で分かる。
 //
-// 値は、readySelector に合う要素の data-status が最初に "ready" になった時点で残す（MutationObserver の通知の時点。
-// その後の描画の回数を含めない）。
+// 値は、readySelector に合う要素の data-status が最初に "ready" になった後、MutationObserver の callback で残す。
+// callback は、その DOM の変更を行ったタスクの終わりのマイクロタスクで実行されるため、同じタスクで実行された処理
+// （同じ commit の useLayoutEffect、同期に実行された useEffect とその再描画）の回数を含み、その後のタスクの回数を含まない。
 
 export type IntlCalls = { dateTimeFormats: number; formatToParts: number }
 

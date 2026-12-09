@@ -177,22 +177,33 @@ test.describe("Granularity availability matches counting built buckets", () => {
     expect(countBuckets(rangeOf("2011-12-29", 1), "hour", contextOf("Pacific/Apia"))).toBe(24)
   })
 
-  test("results do not depend on the time zone of the runtime", () => {
+  test("each time zone of the runtime gives the same result as before, including dates the runtime skips; a result is not reused after the runtime changes", () => {
     const original = process.env.TZ
     try {
-      for (const [i, runtime] of ["America/New_York", "Pacific/Kiritimati", "Asia/Kolkata"].entries()) {
+      // 同じ日付の期間を、実行環境のタイムゾーンを変えて順に比べる（開始日をずらさないため、前の実行環境で覚えた結果を
+      // 使うと一致しない場合がある）。夏時間の切り替えの日（2026/03/08、03/29、11/01）を含む期間と、実行環境が飛ばす日付
+      // （Pacific/Apia の 2011/12/30、Pacific/Kiritimati の 1994/12/31。その日の Date は作れず、addDays は次の日に進む）を
+      // 含む期間にする
+      for (const runtime of ["America/New_York", "Pacific/Apia", "Asia/Kolkata", "Pacific/Kiritimati", "UTC"]) {
         process.env.TZ = runtime
         const cases = []
-        // 実行環境ごとに開始日を 1 日ずらす（前の実行環境で覚えた結果を使わない）。夏時間の切り替えの日（2026/03/08、
-        // 03/29、11/01）を含む期間にする
-        for (const tz of [null, "America/New_York", "Europe/Berlin"])
-          for (const start of ["2026-03-04", "2026-03-25", "2026-10-28"])
-            for (const days of [6, 8, 92, 93]) {
-              const range = rangeOf(toDateString(addDays(rangeOf(start, 1).from, i)), days)
-              cases.push({ label: `runtime=${runtime} ${tz} ${toDateString(range.from)} +${days}d`, range, context: contextOf(tz), counts: true })
-            }
+        for (const tz of [null, "America/New_York", "Europe/Berlin", "Pacific/Apia"])
+          for (const [start, lengths] of [["2026-03-04", [6, 8, 92, 93]], ["2026-03-25", [6, 8]], ["2026-10-28", [6, 8, 92]], ["2011-12-23", [2, 4, 8, 15, 40]], ["2011-12-28", [2, 4, 5]], ["1994-12-27", [4, 6, 8, 15]]] as const)
+            for (const days of lengths) cases.push({ label: `runtime=${runtime} ${tz} ${start} +${days}d`, range: rangeOf(start, days), context: contextOf(tz), counts: true })
         expect(compare(cases), runtime).toEqual([])
       }
+      // 実行環境が飛ばす日付を含む期間では、区間の数と使える単位が実行環境によって違う。Asia/Tokyo で覚えた結果を
+      // Pacific/Apia で使わない（上の比較が、実行環境による違いを含むことの確認を兼ねる）
+      const results: Record<string, { day: number; available: Granularity[] }> = {}
+      for (const runtime of ["Asia/Tokyo", "Pacific/Apia"]) {
+        process.env.TZ = runtime
+        const range = rangeOf("2011-12-23", 15)
+        results[runtime] = { day: countBuckets(range, "day", contextOf(null)), available: availableGranularities(range, contextOf(null), { maxBuckets: 14 }) }
+        expect(results[runtime], runtime).toEqual({ day: referenceCount(range, "day", contextOf(null)), available: referenceAvailable(range, contextOf(null), { maxBuckets: 14 }) })
+      }
+      expect(results["Asia/Tokyo"].day).toBe(15)
+      expect(results["Pacific/Apia"].day).toBe(14)
+      expect(results["Asia/Tokyo"].available).not.toEqual(results["Pacific/Apia"].available)
     } finally {
       // undefined を代入すると "undefined" という文字列になるため、元がない場合は消す
       if (original === undefined) delete process.env.TZ
