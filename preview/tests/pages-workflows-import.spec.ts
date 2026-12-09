@@ -929,8 +929,15 @@ test.describe("import: reading the chosen file", { tag: "@webkit" }, () => {
     await expect.poll(read.count).toBe(1)
     await read.release()
     await expect(page.getByTestId("import-file")).toContainText("2行を読み込みました")
-    // 読み込みが終わっただけでは、signal を中断しない（製品は、中断を「ファイルが不要になった」合図として扱える）
+    // 読み込みが終わっただけでは、signal を中断しない（製品は、中断を「ファイルが不要になった」合図として扱える）。
+    // 完了を描画した commit の passive effect は、別の task で実行されることがある。クリック（同期の更新）の描画の前に、
+    // React は保留中の passive effect を実行するため、次の手順へ進んだ後に確かめる
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-heading")).toHaveText("項目の対応付け")
     expect(await read.aborted()).toBe(false)
+    await goToStep(page, "ファイルの選択")
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await expect(page.getByTestId("import-file")).toContainText("2行を読み込みました")
     await page.getByTestId("import-sample").click()
     await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
     expect(await read.aborted()).toBe(true)
