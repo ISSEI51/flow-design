@@ -172,6 +172,29 @@ test("this machine's runner environment is captured without an exception and in 
   assert.deepEqual(runnerInfoProblems(info, "ssr"), [])
 })
 
+test("lscpu and nproc are run with a 5 s timeout, the C locale and no standard input", () => {
+  const sources = linuxDeps()
+  delete sources.run
+  const calls = []
+  const execFile = (command, args, options) => {
+    calls.push([command, args, options.encoding, options.timeout, options.stdio, options.env?.LC_ALL])
+    if (command === "lscpu") return LSCPU
+    if (command === "nproc") return "4\n"
+    throw new Error(`spawnSync ${command} ENOENT`)
+  }
+  const info = captureRunnerInfo({ lane: "pages-webkit", env: ENV, deps: { ...sources, execFile } })
+  assert.deepEqual(info.errors, [])
+  assert.deepEqual([info.cpu.nproc, info.cpu.threadsPerCore], [4, 2])
+  assert.deepEqual(calls, [["lscpu", [], "utf8", 5000, ["ignore", "pipe", "pipe"], "C"], ["nproc", [], "utf8", 5000, ["ignore", "pipe", "pipe"], "C"]])
+  // A command stopped at the limit (execFileSync throws ETIMEDOUT) leaves its values null and is listed; the rest is captured.
+  const timedOut = captureRunnerInfo({ lane: "pages-webkit", env: ENV, deps: { ...sources, execFile: (command) => {
+    throw Object.assign(new Error(`spawnSync ${command} ETIMEDOUT`), { code: "ETIMEDOUT" })
+  } } })
+  assert.deepEqual(timedOut.errors, [{ item: "lscpu", message: "spawnSync lscpu ETIMEDOUT" }, { item: "nproc", message: "spawnSync nproc ETIMEDOUT" }])
+  assert.deepEqual([timedOut.cpu.model, timedOut.cpu.logicalCpus, timedOut.cpu.nproc, timedOut.host.region],
+    ["AMD EPYC 7763 64-Core Processor", 4, null, "eastus2"])
+})
+
 test("format problems are listed next to the values and a non-object is not recorded", () => {
   const info = captureRunnerInfo({ lane: "pages-webkit", env: ENV, deps: linuxDeps() })
   const changed = structuredClone(info)
@@ -203,8 +226,14 @@ test("the lane list shows which fields differ between lanes of one run and which
   assert.deepEqual(environments.distinct.logicalCpus, [4])
   assert.deepEqual(environments.unknown.cpuModel, ["ssr"])
   const markdown = runnerEnvironmentsMarkdown(environments)
-  assert.match(markdown, /\| pages-webkit \| Azure \| eastus2 \| AMD EPYC 7763 64-Core Processor \| 4 \| 4 \| 15\.6 GiB \| GitHub Actions 1000001017 \| 20261129\.29\.1 \| none \|/)
-  assert.match(markdown, /\| ssr \| — \| — \| — \| — \| — \| — \| — \| — \| runner-info\.json is missing \|/)
+  assert.match(markdown, /\| not captured \| record problems \|\n/)
+  assert.match(markdown, /\| pages-webkit \| Azure \| eastus2 \| AMD EPYC 7763 64-Core Processor \| 4 \| 4 \| 15\.6 GiB \| GitHub Actions 1000001017 \| 20261129\.29\.1 \| none \| none \|/)
+  assert.match(markdown, /\| ssr \| — \| — \| — \| — \| — \| — \| — \| — \| — \| runner-info\.json is missing \|/)
+  // A recorded file with errors and format problems shows both: the items not captured and the problems.
+  const misfiled = runnerEnvironment("pages-chromium", { ...azure, errors: [{ item: "lscpu", message: "spawnSync lscpu ETIMEDOUT" },
+    { item: ".setup_info", message: "not found" }] })
+  assert.match(runnerEnvironmentsMarkdown(runnerEnvironments([misfiled])),
+    /\| pages-chromium \| Azure \| eastus2 \| [^\n]* \| 20261129\.29\.1 \| lscpu, \.setup_info \| lane is "pages-webkit", not pages-chromium \|/)
   assert.match(markdown, /Fields with more than one value across lanes: cpuModel, provider, region\./)
   // Lanes with the same values differ in nothing.
   assert.deepEqual(runnerEnvironments([runnerEnvironment("pages-webkit", azure), runnerEnvironment("pages-chromium", { ...azure, lane: "pages-chromium" })]).differs, [])

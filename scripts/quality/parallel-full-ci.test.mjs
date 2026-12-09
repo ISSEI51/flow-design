@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -1058,6 +1058,131 @@ test("lane records and the scoped judge use the scope of their own job", async (
     assert.deepEqual(JSON.parse(readFileSync(join(judge, "verdict.json"), "utf8")),
       { schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "error", reasons: ["GITHUB_TOKEN is missing"] })
   } finally { rmSync(temp, { recursive: true, force: true }) }
+})
+
+// One run as the judges receive it: each lane's evidence behind the artifact download and the lane listing, the run, its
+// jobs and its artifacts behind the GitHub API, and the checkout and listings of the judged commit. runnerInfos gives a
+// lane's runner-info.json content (undefined: no file); every other lane has runnerInfo(lane). listCurrentListings
+// assumes that the run's lanes use different projects (the scoped Components lanes), since their tests share one file.
+function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runnerInfos = {} } = {}) {
+  const inputs = inputHashes()
+  const states = {}
+  for (const [i, lane] of lanes.entries()) states[lane] = laneFixture((s) => {
+    engine(s)
+    if (PROFILED[lane]) withProfile(s, PROFILED[lane][0]())
+    if (scope === LANE_SCOPES.scoped) scopedEvidence(s)
+    s.start.inputs = inputs
+    s.end.inputs = inputs
+    s.job.id = 700 + i
+    s.runnerInfo = Object.hasOwn(runnerInfos, lane) ? runnerInfos[lane] : runnerInfo(lane)
+  }, lane, PROFILED[lane]?.[1] ?? UNPROFILED[lane])
+  const job = (id, name) => ({ id, name, run_id: 47, run_attempt: 2, head_sha: SHA, status: "completed", conclusion: "success" })
+  const jobs = [...lanes.map((lane) => states[lane].job), job(20, "plan"), { ...job(21, "static"), steps: ["Static typecheck",
+    "Static preview build", "Static design tokens"].map((name, i) => ({ name, number: i + 1, status: "completed", conclusion: "success" })) },
+    ...(scope === LANE_SCOPES.full ? [job(22, "preview-full-run1")] : [])]
+  const artifacts = lanes.map((lane) => ({ name: `${scope.prefix}-47-2-${lane}` }))
+  // A lane outside the run has one test of its own file, so that the group listings cover all eight lanes.
+  const laneTest = (lane) => states[lane]?.t ?? rawTest(PROFILED[lane]?.[1] ?? UNPROFILED[lane], `${lane}.spec.ts`, "works")
+  const listing = (tests) => ({ config: { projects: ALL_PROJECTS.map((name) => ({ name })) }, errors: [], stats: { unexpected: 0 },
+    suites: tests.map((t) => ({ title: t.file, file: t.file, specs: [{ id: t.playwrightId, file: t.file, title: t.titles[0],
+      tests: [{ projectId: t.project, projectName: t.project, expectedStatus: t.expectedStatus, annotations: t.annotations,
+        timeout: t.timeout, results: [], status: "skipped" }] }] })) })
+  const groupLanes = (group) => Object.keys(LANES).filter((lane) => LANES[lane].group === group)
+  const deps = {
+    checkoutOf: () => ({ head: SHA, tree: TREE, dirty: 0, nodeVersion: checkout.nodeVersion, packages: checkout.packages,
+      browserVersions: checkout.browserVersions }),
+    listCurrentCheckout: () => Object.fromEntries(lanes.map((lane) => [lane, [states[lane].t]])),
+    listCurrentListings: () => ({ full: listing(Object.keys(LANES).map(laneTest)),
+      ...Object.fromEntries(["ssr", "patterns", "pages", "components"].map((group) => [group, listing(groupLanes(group).map(laneTest))])) }),
+    get: async (path) => {
+      if (path === "/actions/runs/47/attempts/2") return { id: 47, run_attempt: 2, repository: { full_name: REPO }, event: "push", head_sha: SHA }
+      if (path === "/actions/runs/47/attempts/2/jobs?per_page=100") return { jobs, total_count: jobs.length }
+      if (path === "/actions/runs/47/artifacts?per_page=100") return { artifacts, total_count: artifacts.length }
+      throw new Error(`unexpected request ${path}`)
+    },
+    verifiedArtifact: async ({ prefix = "preview-full", suffix, extractTo }) => {
+      assert.equal(prefix, scope.prefix)
+      assert.equal(existsSync(extractTo), false)
+      cpSync(states[suffix].dir, extractTo, { recursive: true })
+      return { ...states[suffix].artifact }
+    },
+    listLaneCheckout: (repo, lane) => structuredClone(states[lane].laneListing),
+  }
+  return { deps, cleanup: () => { for (const s of Object.values(states)) rmSync(s.dir, { recursive: true, force: true }) } }
+}
+
+const summaryNotWritten = (errors) => errors.mock.calls.some((call) => /^job summary was not written: EISDIR/.test(String(call.arguments[0])))
+
+test("aggregate and judge pass on the raw evidence alone with lanes whose runner-info.json is missing, unreadable or another lane's", async (t) => {
+  const aws = runnerInfo("components-webkit", (i) => {
+    i.cpu.model = "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz"; i.host.provider = "AWS"; i.host.region = "us-west-2"
+  })
+  const run = judgeRun({ runnerInfos: { ssr: undefined, "pages-webkit": "{", "patterns-webkit": runnerInfo("ssr"), "components-webkit": aws } })
+  const errors = t.mock.method(console, "error", () => {})
+  t.mock.method(console, "log", () => {})
+  const temp = mkdtempSync(join(tmpdir(), "parallel-judge-runner-"))
+  const needs = { plan: { result: "success" }, static: { result: "success" },
+    "preview-full-run1": { result: "success", outputs: { review_eligible: "false" } } }
+  const judgeEnv = { ...env, GITHUB_TOKEN: "token", NEEDS_JSON: JSON.stringify(needs) }
+  try {
+    const summary = join(temp, "summary.md")
+    writeFileSync(summary, "")
+    for (const [command, file, decision] of [["aggregate", "raw-verdict.json", "raw"], ["judge", "verdict.json", "raw-pass"]]) {
+      const dir = join(temp, command)
+      assert.equal(await commandMain([command, dir], { ...judgeEnv, GITHUB_STEP_SUMMARY: summary }, run.deps), 0, command)
+      const verdict = JSON.parse(readFileSync(join(dir, file), "utf8"))
+      assert.deepEqual([verdict.verdict, verdict.decision, verdict.reasons, verdict.lanes.length], ["pass", decision, [], 8], command)
+      assert.deepEqual(verdict.runnerEnvironments.lanes.map((entry) => [entry.lane, entry.recorded, entry.problems.length]), [
+        ["ssr", false, 1], ["patterns-chromium-desktop", true, 0], ["patterns-chromium-mobile", true, 0], ["patterns-webkit", true, 1],
+        ["pages-chromium", true, 0], ["pages-webkit", false, 1], ["components-chromium", true, 0], ["components-webkit", true, 0]], command)
+      assert.equal(verdict.runnerEnvironments.usedForVerdict, false, command)
+      assert.deepEqual(verdict.runnerEnvironments.differs, ["cpuModel", "provider", "region"], command)
+    }
+    // The job summary table: the problems of a recorded file next to its errors, and the reason a lane has no record.
+    const table = readFileSync(summary, "utf8")
+    assert.match(table, /\| record problems \|\n/)
+    assert.match(table, /\| patterns-webkit \| Azure \| eastus2 \| AMD EPYC 7763 64-Core Processor \| 4 \| 4 \| 15\.6 GiB \| GitHub Actions 1000001017 \| 20261129\.29\.1 \| none \| lane is "ssr", not patterns-webkit \|/)
+    assert.match(table, /\| ssr \| (— \| ){9}runner-info\.json is missing \|/)
+    assert.match(table, /\| pages-webkit \| (— \| ){9}runner-info\.json is not readable JSON: /)
+    assert.match(table, /\| components-chromium \| Azure \| eastus2 \| [^\n]* \| none \| none \|/)
+    assert.equal(summaryNotWritten(errors), false)
+    // A job summary that cannot be appended (here a directory) is printed and changes neither the exit code nor the verdict.
+    const dir = join(temp, "aggregate-summary-not-written")
+    assert.equal(await commandMain(["aggregate", dir], { ...judgeEnv, GITHUB_STEP_SUMMARY: temp }, run.deps), 0)
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "raw-verdict.json"), "utf8")).reasons, [])
+    assert.equal(summaryNotWritten(errors), true)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+    run.cleanup()
+  }
+})
+
+test("the scoped judge passes on the raw evidence alone with a planned lane without runner-info.json", async (t) => {
+  const lanes = lanesForPlanGroups(["Components"])
+  const run = judgeRun({ scope: LANE_SCOPES.scoped, lanes, runnerInfos: { "components-webkit": undefined } })
+  const errors = t.mock.method(console, "error", () => {})
+  t.mock.method(console, "log", () => {})
+  const temp = mkdtempSync(join(tmpdir(), "parallel-scoped-runner-"))
+  try {
+    const output = join(temp, "github-output")
+    writeFileSync(output, "")
+    const needs = scopedNeeds({ preview_groups: "Components", scoped_lanes: JSON.stringify(lanes) })
+    const dir = join(temp, "preview-scoped-judge")
+    // The job summary is a directory: the failed append is printed and changes neither the exit code nor the verdict.
+    assert.equal(await commandMain(["scoped-judge", dir], { ...env, GITHUB_TOKEN: "token", NEEDS_JSON: JSON.stringify(needs),
+      GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: temp }, run.deps), 0)
+    const verdict = JSON.parse(readFileSync(join(dir, "verdict.json"), "utf8"))
+    assert.deepEqual([verdict.verdict, verdict.decision, verdict.reasons], ["pass", "scoped-pass", []])
+    assert.deepEqual(verdict.coverage, { plannedGroupTests: 2, executedLaneSelections: 2 })
+    assert.deepEqual(verdict.runnerEnvironments.lanes.map((entry) => [entry.lane, entry.recorded, entry.problems]),
+      [["components-chromium", true, []], ["components-webkit", false, ["runner-info.json is missing"]]])
+    assert.deepEqual(verdict.runnerEnvironments.unknown.region, ["components-webkit"])
+    assert.equal(readFileSync(output, "utf8"), `lanes=${JSON.stringify(lanes)}\n`)
+    assert.equal(summaryNotWritten(errors), true)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+    run.cleanup()
+  }
 })
 
 const workflow = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")

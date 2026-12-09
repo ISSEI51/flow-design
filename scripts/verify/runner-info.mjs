@@ -111,12 +111,13 @@ export function parentPid(stat) {
   return integerOrNull(fields[1])
 }
 
-const defaultDeps = () => ({
+// lscpu and nproc are run by execFile (execFileSync unless a test replaces it) with a 5 s limit each.
+const defaultDeps = (execFile = execFileSync) => ({
   readText: (file) => readFileSync(file, "utf8"),
   readLink: (file) => readlinkSync(file),
   exists: (file) => existsSync(file),
   listDir: (dir) => readdirSync(dir),
-  run: (command, args) => execFileSync(command, args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"],
+  run: (command, args) => execFile(command, args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, LC_ALL: "C" } }),
   node: () => {
     const list = cpus()
@@ -158,12 +159,15 @@ export function unavailableRunnerInfo(lane, capturedAt, error, previous = []) {
     sources: null, errors: [...previous, { item: "capture", message: message(error) }] }
 }
 
-/** Capture every item independently; an item that fails leaves its values null and adds { item, message } to errors. */
+/**
+ * Capture every item independently; an item that fails leaves its values null and adds { item, message } to errors.
+ * deps replaces the sources in tests; deps.execFile replaces only execFileSync under the default run.
+ */
 export function captureRunnerInfo({ lane, env = process.env, deps: overrides = {} } = {}) {
   const errors = []
   let capturedAt = null
   try {
-    const deps = { ...defaultDeps(), ...overrides }
+    const deps = { ...defaultDeps(overrides.execFile), ...overrides }
     capturedAt = deps.now().toISOString()
     const attempt = (item, fn) => {
       try { return fn() } catch (error) { errors.push({ item, message: message(error) }); return null }
@@ -267,15 +271,19 @@ export function runnerEnvironments(entries) {
   return { usedForVerdict: false, lanes, distinct, differs: COMPARED_FIELDS.filter((field) => distinct[field].length > 1), unknown }
 }
 
-/** A Markdown table of runnerEnvironments() for the job summary. */
+/**
+ * A Markdown table of runnerEnvironments() for the job summary. "not captured" lists the items of a recorded file's
+ * errors (— when no file was recorded); "record problems" lists the entry's problems, for a recorded file as well.
+ */
 export function runnerEnvironmentsMarkdown(environments) {
   const cell = (value) => value === null || value === undefined ? "—" : String(value).replace(/\|/g, "\\|")
   const gib = (bytes) => Number.isSafeInteger(bytes) ? `${(bytes / 2 ** 30).toFixed(1)} GiB` : null
   const rows = environments.lanes.map((entry) => `| ${cell(entry.lane)} | ${cell(entry.provider)} | ${cell(entry.region)} | ` +
     `${cell(entry.cpuModel)} | ${cell(entry.logicalCpus)} | ${cell(entry.nproc)} | ${cell(gib(entry.memoryTotalBytes))} | ` +
-    `${cell(entry.runnerName)} | ${cell(entry.imageVersion)} | ${cell(entry.recorded ? entry.errors.join(", ") || "none" : entry.problems.join("; "))} |`)
+    `${cell(entry.runnerName)} | ${cell(entry.imageVersion)} | ${cell(entry.recorded ? entry.errors.join(", ") || "none" : null)} | ` +
+    `${cell(entry.problems.join("; ") || "none")} |`)
   return ["### Lane runner environments (not used for the verdict)", "",
-    "| lane | provider | region | CPU model | logical CPUs | nproc | memory | runner | image | not captured |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |", ...rows, "",
+    "| lane | provider | region | CPU model | logical CPUs | nproc | memory | runner | image | not captured | record problems |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |", ...rows, "",
     `Fields with more than one value across lanes: ${environments.differs.length ? environments.differs.join(", ") : "none"}.`, ""].join("\n")
 }

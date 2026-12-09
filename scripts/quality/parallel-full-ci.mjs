@@ -464,8 +464,11 @@ export function staticJobProblems(jobs, env, metadataSha) {
   return reasons
 }
 
-/** GitHub artifact ZIPs and the current checkout are checked again by the formal judge. */
-export async function collectRaw({ dir, env, checkout, get, token, selectionByLane }) {
+/**
+ * GitHub artifact ZIPs and the current checkout are checked again by the formal judge. deps.verifiedArtifact and
+ * deps.listLaneCheckout replace the artifact download and the lane's Playwright listing in tests.
+ */
+export async function collectRaw({ dir, env, checkout, get, token, selectionByLane, deps = {} }) {
   const reasons = []
   if (checkout.head !== env.GITHUB_SHA || checkout.dirty !== 0 || !sha.test(checkout.tree ?? "") ||
       env.GITHUB_REPOSITORY !== "ISSEI51/flow-design") throw new Error("raw aggregation checkout is invalid")
@@ -479,13 +482,13 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   const failures = []
   const runners = []
   for (const lane of Object.keys(LANES)) {
-    const artifact = await verifiedArtifact({ repository: env.GITHUB_REPOSITORY, token, get,
+    const artifact = await (deps.verifiedArtifact ?? verifiedArtifact)({ repository: env.GITHUB_REPOSITORY, token, get,
       runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, metadataSha,
       suffix: lane, extractTo: join(dir, lane) })
     artifact.lane = lane
     artifacts.push(artifact)
     const selected = selectionEvidence(selectionByLane, lane)
-    const laneListing = listLaneCheckout(root, lane, selected, checkout.packages["@playwright/test"])
+    const laneListing = (deps.listLaneCheckout ?? listLaneCheckout)(root, lane, selected, checkout.packages["@playwright/test"])
     const result = inspectLane({ dir: join(dir, lane), lane, env, checkout, selection: selected,
       laneListing, job: jobs.lanes.find((job) => job.lane === lane), artifact })
     reasons.push(...result.reasons)
@@ -497,8 +500,11 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   return { reasons, failures, summaries, artifacts, jobs, runners }
 }
 
-/** Authenticate and inspect exactly the planned scoped lanes; no protected review applies to a scoped run. */
-export async function collectScoped({ dir, env, checkout, get, token, listings, needs }) {
+/**
+ * Authenticate and inspect exactly the planned scoped lanes; no protected review applies to a scoped run. deps is the
+ * same as for collectRaw.
+ */
+export async function collectScoped({ dir, env, checkout, get, token, listings, needs, deps = {} }) {
   if (checkout.head !== env.GITHUB_SHA || checkout.dirty !== 0 || !sha.test(checkout.tree ?? "") ||
       env.GITHUB_REPOSITORY !== "ISSEI51/flow-design") throw new Error("scoped judge checkout is invalid")
   const { labels, lanes } = scopedPlan(needs)
@@ -517,13 +523,13 @@ export async function collectScoped({ dir, env, checkout, get, token, listings, 
   const inspected = []
   const runners = []
   for (const lane of lanes) {
-    const artifact = await verifiedArtifact({ repository: env.GITHUB_REPOSITORY, token, get,
+    const artifact = await (deps.verifiedArtifact ?? verifiedArtifact)({ repository: env.GITHUB_REPOSITORY, token, get,
       runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, metadataSha,
       prefix: LANE_SCOPES.scoped.prefix, suffix: lane, extractTo: join(dir, lane) })
     artifact.lane = lane
     artifacts.push(artifact)
     const selected = selectionEvidence(selectionByLane, lane)
-    const laneListing = listLaneCheckout(root, lane, selected, checkout.packages["@playwright/test"])
+    const laneListing = (deps.listLaneCheckout ?? listLaneCheckout)(root, lane, selected, checkout.packages["@playwright/test"])
     const result = inspectLane({ dir: join(dir, lane), lane, env, checkout, selection: selected, laneListing,
       job: jobs.lanes.find((job) => job.lane === lane), artifact, scope: LANE_SCOPES.scoped })
     inspected.push(lane)
@@ -622,7 +628,11 @@ function appendRunnerSummary(env, environments) {
   catch (error) { console.error(`job summary was not written: ${error?.message ?? error}`) }
 }
 
-/** deps replaces the checkout, the listing and the runner capture of lane-start in tests. */
+/**
+ * deps replaces, in tests, the checkout (checkoutOf), the test listings (listCurrentCheckout, listCurrentListings), the
+ * runner capture of lane-start (captureRunnerInfo), and for the judges the GitHub API (get), the artifact download
+ * (verifiedArtifact) and the lane listing (listLaneCheckout).
+ */
 export async function commandMain(argv, env = process.env, deps = {}) {
   const [command, target, lane] = argv
   if (!target) throw new Error("usage: parallel-full-ci.mjs <lane-start|lane-end> <evidence-dir> <lane> | <aggregate|judge|scoped-judge> <judge-dir>")
@@ -666,9 +676,9 @@ export async function commandMain(argv, env = process.env, deps = {}) {
     try {
       if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
       const needs = needsOf(env)
-      const checkout = { ...checkoutOf(root), inputs: inputHashes(root) }
-      const raw = await collectScoped({ dir: target, env, checkout, get: getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY),
-        token: env.GITHUB_TOKEN, listings: listCurrentListings(root), needs })
+      const checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
+      const raw = await collectScoped({ dir: target, env, checkout, get: deps.get ?? getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY),
+        token: env.GITHUB_TOKEN, listings: (deps.listCurrentListings ?? listCurrentListings)(root), needs, deps })
       inspected = raw.inspected
       result = { schemaVersion: 2, scope: "scoped", ...scopedDecision(raw), previewGroups: raw.labels, plannedLanes: raw.lanes,
         reasons: raw.reasons, failedTests: raw.failures, lanes: raw.summaries, coverage: raw.coverage,
@@ -687,10 +697,10 @@ export async function commandMain(argv, env = process.env, deps = {}) {
   let result
   try {
     if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
-    const checkout = { ...checkoutOf(root), inputs: inputHashes(root) }
-    const get = getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY)
+    const checkout = { ...(deps.checkoutOf ?? checkoutOf)(root), inputs: inputHashes(root) }
+    const get = deps.get ?? getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY)
     const raw = await collectRaw({ dir: target, env, checkout, get, token: env.GITHUB_TOKEN,
-      selectionByLane: listCurrentCheckout(root) })
+      selectionByLane: (deps.listCurrentCheckout ?? listCurrentCheckout)(root), deps })
     if (command === "aggregate") {
       const needs = needsOf(env)
       const reasons = [...raw.reasons]
