@@ -499,6 +499,9 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
   })
 
   test("bulk delete asks for confirmation; async; focus moves to the row now in that place", async ({ page }) => {
+    // 削除の応答を、処理中の表示を確かめ終えるまで返さないため、ページの時計を入れ替える（止めるまでは実時間で進む）。
+    // 模擬の削除（deleteCustomers）は deleteLatency の setTimeout で応答し、保留と解放の操作を持たない
+    await page.clock.install()
     await open(page, "data-table")
     const c = client(page)
     await page.evaluate(() => (window.__fdMockServer!.deleteLatency = 600))
@@ -519,9 +522,18 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     // 実行：処理中はボタンを処理中にし、キャンセルを無効にする
     await del.click()
     const action = page.getByRole("alertdialog").getByRole("button", { name: "2件を削除する" })
+    // 時計を止めてから押す。止めている間は削除の応答（600 ms の setTimeout）が返らないため、押してから判定までの時間に依らない。
+    // pauseAt は、ページの時計の現在より前の時刻を受け付けない（例外になる）。操作の遅れより十分に先の時刻を指定する
+    await page.clock.pauseAt(Date.now() + 10_000)
     await action.click()
     await expect(action).toHaveAttribute("aria-busy", "true")
     await expect(page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" })).toBeDisabled()
+    // 応答の前：まだ削除しておらず、確認のダイアログと選択を残している（判定が応答の前に行われたことを確かめる）
+    expect(await page.evaluate(() => window.__fdMockServer!.deleted.size)).toBe(0)
+    await expect(page.getByRole("alertdialog")).toBeVisible()
+    await expect(c.getByText("2件を選択中")).toBeVisible()
+    // 時計を進め、削除の応答を返す
+    await page.clock.resume()
     await expect(page.getByRole("alertdialog")).toHaveCount(0, { timeout: 3000 })
     await expect(count(c, "client")).toHaveText(`${fmt(customers.length - 2)}件`)
     await expect(page.locator("[data-slot=toast-title]", { hasText: "2件の顧客を削除しました" })).toBeVisible()
