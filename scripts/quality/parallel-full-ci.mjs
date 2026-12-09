@@ -310,9 +310,15 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
     } else if (test.status === "expected") {
       if (test.results.length !== 1 || test.results[0]?.status !== "passed") reasons.push(where(`inconsistent pass: ${test.id}`))
     } else if (test.status === "unexpected") {
-      if (test.results.length !== 1 || test.results[0]?.status !== "failed") reasons.push(where(`unreviewable failure or timeout: ${test.id}`))
-      else failures.push({ id: failureId(test), lane, testId: test.playwrightId, project: test.project, file: test.file,
-        titles: test.titles, result: test.results[0].status })
+      const status = test.results[0]?.status
+      if (test.results.length !== 1 || !["failed", "timedOut"].includes(status))
+        reasons.push(where(`unreviewable failure result: ${test.id}`))
+      else {
+        failures.push({ id: failureId(test), lane, testId: test.playwrightId, project: test.project, file: test.file,
+          titles: test.titles, result: status, raw: { artifactId: artifact?.id ?? null,
+            artifactDigest: artifact?.digest ?? null, report: "report.json", resultIndex: 0 } })
+        if (status === "timedOut") reasons.push(where(`unreviewable timeout: ${test.id}`))
+      }
     } else reasons.push(where(`invalid test status ${test.status}: ${test.id}`))
   }
   for (const key of expected.keys()) if (!seen.has(key)) reasons.push(where(`missing test ${key}`))

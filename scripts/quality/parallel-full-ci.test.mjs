@@ -399,6 +399,26 @@ test("one failed test is inventoried by a unique ID and preserves the failed raw
   assert.deepEqual(result.reasons, [])
   assert.equal(result.failures.length, 1)
   assert.match(result.failures[0].id, /^[a-f0-9]{64}$/)
+  assert.deepEqual(result.failures[0].raw, { artifactId: 701, artifactDigest: `sha256:${ZIP}`,
+    report: "report.json", resultIndex: 0 })
+})
+
+test("a timeout has its own raw failure ID but remains ineligible for review", () => {
+  const result = judged((s) => {
+    s.report.suites[0].specs[0].tests[0].status = "unexpected"
+    s.report.suites[0].specs[0].tests[0].results[0].status = "timedOut"
+    s.report.stats = { ...s.report.stats, expected: 0, unexpected: 1 }
+    s.log = "Running 1 test using 3 workers\n  1 failed\n"
+    s.exit = "1"; s.end.exitCode = 1; s.end.rawOutcome = "failure"; s.job.conclusion = "failure"
+  })
+  assert.equal(result.failures.length, 1)
+  assert.match(result.failures[0].id, /^[a-f0-9]{64}$/)
+  assert.equal(result.failures[0].result, "timedOut")
+  assert.deepEqual(result.failures[0].raw, { artifactId: 701, artifactDigest: `sha256:${ZIP}`,
+    report: "report.json", resultIndex: 0 })
+  assert.equal(result.reasons.length, 1)
+  assert.match(result.reasons[0], /unreviewable timeout/)
+  assert.doesNotMatch(result.reasons.join("\n"), /stats differ|raw log failed count differs/)
 })
 
 test("group selection rejects overlap and missing full-list tests without fixing a count", () => {
