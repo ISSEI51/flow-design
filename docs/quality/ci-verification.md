@@ -53,9 +53,9 @@ siteの表示実装を変えただけならPreviewのブラウザ試験を選ば
 
 ## 正式の実行と判定
 
-Qualityは静的検品を1回実行し、対象に応じてPreviewの排他的な区分とbrowser projectを実行する。Previewの正式な対象はSSRの4 projectと、Components・Patterns・PagesそれぞれのChromium系2 project（`desktop`、`mobile`）およびWebKit系2 project（`webkit`、`webkit-mobile`）である。各laneのPlaywright workersは3のままとする。site-browserとregistry-installはそれぞれ独立した検品である。
+Qualityは静的検品を1回実行し、対象に応じてPreviewの排他的な区分とbrowser projectを実行する。Previewの正式な対象はSSRの4 projectと、Components・Patterns・PagesそれぞれのChromium系2 project（`desktop`、`mobile`）およびWebKit系2 project（`webkit`、`webkit-mobile`）である。Patterns Chromiumは`desktop`と`mobile`を別runnerに分け、合計8 laneとする。各laneのPlaywright workersは3のままとする。site-browserとregistry-installはそれぞれ独立した検品である。
 
-正式判定は `scripts/quality/parallel-full-ci.mjs` の `lane-start`、`lane-end`、`aggregate`、`judge` が担当する。`lane-start` は現在のcheckoutで台帳とPlaywright JSON列挙を再計算し、7 laneの `selection.json` とPlaywright `--test-list` 用の `selection.txt` を生成する。各IDがちょうど1回だけ対応し、欠落・重複・余分なID・別projectのIDを許容しない。jobの成功表示だけで判定せず、laneの元の終了コード、実行結果、skip、retry、flaky、中断、ログと証跡の完全性を確認する。生の失敗結果は保存したまま、失敗の評価は別の経路で行う。
+正式判定は `scripts/quality/parallel-full-ci.mjs` の `lane-start`、`lane-end`、`aggregate`、`judge` が担当する。`lane-start` は現在のcheckoutで台帳とPlaywright JSON列挙を再計算し、8 laneの `selection.json` とPlaywright `--test-list` 用の `selection.txt` を生成する。各IDがちょうど1回だけ対応し、欠落・重複・余分なID・別projectのIDを許容しない。jobの成功表示だけで判定せず、laneの元の終了コード、実行結果、skip、retry、flaky、中断、ログと証跡の完全性を確認する。生の失敗結果は保存したまま、失敗の評価は別の経路で行う。
 
 正式判定の入力と結果は、同一のQuality workflow、run ID、attempt、`github.sha`、checkout SHA/tree、lane識別子に結び付ける。PRの `head_sha` と検品したmerge refの `github.sha` は別のSHAになり得るため、後者を実際のcheckoutと照合する。判定に必要なartifact、job、結果がskip・cancel・欠落・重複・破損している場合や、別run/attempt/SHAから持ち込まれた場合は成功にしない。判定スクリプトが出すraw outcomeと最終verdictを区別して保管する。
 
@@ -68,7 +68,7 @@ Qualityは静的検品を1回実行し、対象に応じてPreviewの排他的�
 - Node.js、npm、Playwright、Vite、Chromium/WebKit、runner imageの版、lockfile、台帳、config等の入力digest。artifactのファイルdigest、GitHub artifact ID/digest、取得したZIPのdigest。
 - 失敗時に生成されたtrace、screenshot、個別診断。存在しなかったものは欠落として記録し、生成されたことにしない。無進捗とjobのtimeoutを区別するため、最後のテスト進捗時刻とrunnerの診断を保存する。
 
-`aggregate` は7 laneの原票を検査し、`raw-verdict.json` に `schemaVersion: 2`、`decision: "raw"`、`verdict`、`reviewEligible`、`failedTests`、`lanes`、run ID・attempt・SHA・treeを記録する。`judge` は再取得した原票とGitHubのjob・承認記録を評価し、`verdict.json` に `decision: "raw-pass"`、`"evaluated-failures"`、`"raw-invalid"`、`"review-rejected"` または `"error"` を記録する。`rawOutcome` と最終 `verdict` は別の値であり得る。再実行のartifactは新しいattemptの証跡である。古いattemptのファイルを新しいattemptへ混ぜない。token、認証header、cookie、全環境変数、機密を含むtraceを無確認でartifactに載せない。
+`aggregate` は8 laneの原票を検査し、`raw-verdict.json` に `schemaVersion: 2`、`decision: "raw"`、`verdict`、`reviewEligible`、`failedTests`、`lanes`、run ID・attempt・SHA・treeを記録する。`judge` は再取得した原票とGitHubのjob・承認記録を評価し、`verdict.json` に `decision: "raw-pass"`、`"evaluated-failures"`、`"raw-invalid"`、`"review-rejected"` または `"error"` を記録する。`rawOutcome` と最終 `verdict` は別の値であり得る。再実行のartifactは新しいattemptの証跡である。古いattemptのファイルを新しいattemptへ混ぜない。token、認証header、cookie、全環境変数、機密を含むtraceを無確認でartifactに載せない。
 
 ### 失敗と限定再現
 
@@ -87,7 +87,7 @@ PREVIEW_TEST_PORT=<空きポート> PLAYWRIGHT_JSON_OUTPUT_FILE=<出力先>/repo
 
 保護Environment `linux-full-failure-review` を使った個別評価は、[失敗記録の規約](linux-failure-review.md)に従う。必須レビュアーとして作成・実行に関与しないUserを登録し、self-reviewと管理者bypassを禁止する。承認は当該run/attempt、失敗ID、原因・製品影響、原票digestに対して行い、過去の承認を移植しない。Environment未設定、証拠不足、重大な製品問題、原因未確定の失敗は承認で成功に変えない。
 
-承認コメントは `scripts/quality/parallel-review.mjs` が検証するJSONで、`schema: 2`、`repository`、`workflow`、`runId`、`attempt`、`sha`、`tree`、7件の `rawArtifacts`（lane、GitHub artifact ID、digest）、7件の `laneJobIds`、`aggregateJobId`、`reviewJobId`、全失敗を列挙した `failures` のみを含める。各失敗には判定が記録したhashの `id` と、`classification`、20文字以上の `cause` と `impact`、同じリポジトリの `evidence` リンク、条件に応じた `productProof` または `knownIssue` を含める。許容分類は `ci-environment`、`test-definition`、`minor-product` に限る。後二者にはそれぞれ独立した製品正常性の根拠、または同じリポジトリの既知Issueが必要である。コメントの形式と原票の照合に失敗した承認は正式成功にしない。
+承認コメントは `scripts/quality/parallel-review.mjs` が検証するJSONで、`schema: 2`、`repository`、`workflow`、`runId`、`attempt`、`sha`、`tree`、8件の `rawArtifacts`（lane、GitHub artifact ID、digest）、8件の `laneJobIds`、`aggregateJobId`、`reviewJobId`、全失敗を列挙した `failures` のみを含める。各失敗には判定が記録したhashの `id` と、`classification`、20文字以上の `cause` と `impact`、同じリポジトリの `evidence` リンク、条件に応じた `productProof` または `knownIssue` を含める。許容分類は `ci-environment`、`test-definition`、`minor-product` に限る。後二者にはそれぞれ独立した製品正常性の根拠、または同じリポジトリの既知Issueが必要である。コメントの形式と原票の照合に失敗した承認は正式成功にしない。
 
 2026-12-09の所有者向け読取記録では、このEnvironmentには必須レビュアーが登録されておらず、管理者bypassが許可されていた。この状態で個別承認の経路は成立しない。リポジトリ所有者が独立したUserのアクセスと必須レビュアー登録、self-review禁止、bypass無効を設定し、判定前に保護ルールを再読取する。判定コードは承認者の権限APIが `read`、`write`、`admin` のいずれかを返すことを要求するが、この個人所有リポジトリへのcollaborator招待は実際には書き込み権限を付与するため、招待先と権限を所有者が確認する。GitHubのjob成功表示を独立した人の承認とみなさない。
 

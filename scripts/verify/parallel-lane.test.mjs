@@ -81,6 +81,32 @@ test("WebKit lane preserves test failure exit and excludes Chromium projects", (
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
+test("Patterns Chromium lanes each select one project with three workers", () => {
+  for (const project of ["desktop", "mobile"]) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, `patterns-chromium-${project}`], {
+        cwd: repo, encoding: "utf8",
+        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH,
+          GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0" },
+      })
+      assert.equal(run.status, 0, run.stderr)
+      const commands = readFileSync(f.log, "utf8")
+      assert.match(commands, /npx playwright install --with-deps chromium/)
+      assert.match(commands, new RegExp(`--project=${project} --workers=3 --reporter=list,json`))
+      assert.doesNotMatch(commands, new RegExp(`--project=${project === "desktop" ? "mobile" : "desktop"}`))
+      assert.match(commands, /--trace=retain-on-failure/)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+  const f = fixture()
+  try {
+    const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "patterns-chromium"], {
+      cwd: repo, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "true" },
+    })
+    assert.equal(run.status, 2)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
 test("browser version measurement failure stops the lane before Playwright tests", () => {
   const f = fixture()
   try {

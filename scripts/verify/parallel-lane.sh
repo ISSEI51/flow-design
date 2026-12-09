@@ -21,7 +21,15 @@ case "$LANE" in
     BROWSERS=(chromium webkit)
     PROJECTS=(desktop mobile webkit webkit-mobile)
     ;;
-  patterns-chromium | pages-chromium | components-chromium)
+  patterns-chromium-desktop)
+    BROWSERS=(chromium)
+    PROJECTS=(desktop)
+    ;;
+  patterns-chromium-mobile)
+    BROWSERS=(chromium)
+    PROJECTS=(mobile)
+    ;;
+  pages-chromium | components-chromium)
     BROWSERS=(chromium)
     PROJECTS=(desktop mobile)
     ;;

@@ -251,7 +251,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Seven disjoint browser lanes. Each runner uses the existing project definitions
+  # Eight disjoint browser lanes. Each runner uses the existing project definitions
   # and three Playwright workers. A failure in one lane does not cancel the others.
   preview-full-lane:
     name: preview-full-run1 (${{ matrix.lane }})
@@ -264,7 +264,8 @@ jobs:
       matrix:
         lane:
           - ssr
-          - patterns-chromium
+          - patterns-chromium-desktop
+          - patterns-chromium-mobile
           - patterns-webkit
           - pages-chromium
           - pages-webkit
@@ -320,7 +321,7 @@ jobs:
           retention-days: 7
 
   # Keep the established check name while preserving a separate raw result for
-  # the seven real lanes. The aggregate runs after every matrix result.
+  # the eight real lanes. The aggregate runs after every matrix result.
   preview-full-run1:
     needs: [plan, static, preview-full-lane]
     if: ${{ always() && needs.plan.outputs.date_only != 'true' && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}

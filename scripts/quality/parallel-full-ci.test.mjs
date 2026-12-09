@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { inputHashes, inspectLane, runtimeSkipFromSource, staticJobProblems } from "./parallel-full-ci.mjs"
+import { inputHashes, inspectLane, requireCurrentLaneArtifacts, runtimeSkipFromSource, selectJobs, staticJobProblems } from "./parallel-full-ci.mjs"
 import { LANES, hash, selectionEvidence, selectionFromListings, testListLine, testsOf } from "./parallel-selection.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 
@@ -42,20 +42,20 @@ function testReport(t, status = "expected") {
       skipped: status === "skipped" ? 1 : 0, flaky: 0 } }
 }
 
-function laneFixture(change = () => {}) {
+function laneFixture(change = () => {}, lane = "components-chromium", project = "desktop") {
   const dir = mkdtempSync(join(tmpdir(), "parallel-judge-test-"))
-  const lane = "components-chromium"
   const original = `/home/runner/work/_temp/preview-full-${lane}`
-  const t = rawTest("desktop", "example.spec.ts", "works")
+  const t = rawTest(project, "example.spec.ts", "works")
   const selection = selectionEvidence({ [lane]: [t] }, lane)
   const report = testReport(t)
+  report.config.filteredProjects = LANES[lane].projects.map((name) => ({ name }))
   report.config.argv = [process.execPath, "/repo/node_modules/playwright/cli.js", "test", "-c", "preview/playwright.config.ts",
-    `--test-list=${join(original, "selection.txt")}`, "--project=desktop", "--project=mobile", "--workers=3",
+    `--test-list=${join(original, "selection.txt")}`, ...LANES[lane].projects.map((name) => `--project=${name}`), "--workers=3",
     "--reporter=list,json", `--output=${join(original, "test-results")}`, "--trace=retain-on-failure"]
   const log = "Running 1 test using 3 workers\n  1 passed (1s)\n"
   const base = { schemaVersion: 2, lane, github, job: "preview-full-lane", runnerTemp: "/home/runner/work/_temp", evidenceDir: original,
     command: { executable: "node_modules/playwright/cli.js", config: "preview/playwright.config.ts",
-      projects: ["desktop", "mobile"], workers: 3, testList: "selection.txt", reporter: "list,json",
+      projects: LANES[lane].projects, workers: 3, testList: "selection.txt", reporter: "list,json",
       output: "test-results", trace: "retain-on-failure" },
     checkout: { sha: SHA, tree: TREE, dirty: 0 }, inputs: checkout.inputs,
     selection: { jsonSha256: hash(JSON.stringify(selection.selected) + "\n"), listSha256: hash(selection.list), count: 1 },
@@ -99,8 +99,8 @@ function laneFixture(change = () => {}) {
   return state
 }
 
-function judged(change = () => {}) {
-  const s = laneFixture(change)
+function judged(change = () => {}, lane = "components-chromium", project = "desktop") {
+  const s = laneFixture(change, lane, project)
   try { return inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection,
     laneListing: s.laneListing, job: s.job, artifact: s.artifact }) }
   finally { rmSync(s.dir, { recursive: true, force: true }) }
@@ -111,6 +111,15 @@ test("one lane with one selected result and authenticated raw evidence passes", 
   assert.deepEqual(result.reasons, [])
   assert.deepEqual(result.failures, [])
   assert.equal(result.summary.tests, 1)
+})
+
+test("both Patterns Chromium projects have independent authenticated job and command identities", () => {
+  for (const project of ["desktop", "mobile"]) {
+    const lane = `patterns-chromium-${project}`
+    assert.deepEqual(judged(() => {}, lane, project).reasons, [])
+    assert.match(judged((s) => { s.job.name = "preview-full-run1 (patterns-chromium)" }, lane, project).reasons.join("\n"), /GitHub matrix job/)
+    assert.match(judged((s) => { s.report.config.argv.push(`--project=${project === "desktop" ? "mobile" : "desktop"}`) }, lane, project).reasons.join("\n"), /Playwright invocation differs/)
+  }
 })
 
 test("same-project listing authenticates merged spec IDs without using a different project representative", () => {
@@ -460,14 +469,20 @@ test("group selection rejects overlap and missing full-list tests without fixing
   const make = (project, file) => ({ title: file, file, specs: [{ id: `${file}-id`, file, title: "works",
     tests: [{ projectId: project, projectName: project, expectedStatus: "passed", annotations: [], timeout: 30000, results: [], status: "skipped" }] }] })
   const files = [make("desktop", "a.spec.ts"), make("desktop", "b.spec.ts"), make("webkit", "c.spec.ts"),
-    make("desktop", "d.spec.ts"), make("webkit", "e.spec.ts"), make("desktop", "f.spec.ts"), make("webkit", "g.spec.ts")]
+    make("desktop", "d.spec.ts"), make("webkit", "e.spec.ts"), make("desktop", "f.spec.ts"),
+    make("webkit", "g.spec.ts"), make("mobile", "h.spec.ts")]
   const report = (suites) => ({ suites, errors: [], stats: { unexpected: 0 }, config: { projects: ["desktop", "mobile", "webkit", "webkit-mobile"].map((name) => ({ name })) } })
-  const listings = { full: report(files), ssr: report(files.slice(0, 1)), patterns: report(files.slice(1, 3)),
-    pages: report(files.slice(3, 5)), components: report(files.slice(5)) }
-  assert.equal(Object.values(selectionFromListings(listings)).flat().length, 7)
+  const listings = { full: report(files), ssr: report(files.slice(0, 1)), patterns: report([files[1], files[2], files[7]]),
+    pages: report(files.slice(3, 5)), components: report(files.slice(5, 7)) }
+  const byLane = selectionFromListings(listings)
+  assert.equal(Object.values(byLane).flat().length, 8)
+  assert.deepEqual(byLane["patterns-chromium-desktop"].map((item) => item.project), ["desktop"])
+  assert.deepEqual(byLane["patterns-chromium-mobile"].map((item) => item.project), ["mobile"])
+  assert.equal(Object.keys(LANES).length, 8)
+  assert.equal(new Set(Object.values(byLane).flat().map((item) => JSON.stringify([item.project, item.file, item.titles]))).size, 8)
   const differingRepresentative = structuredClone(listings)
   differingRepresentative.patterns.suites[0].specs[0].id = "another-project-representative"
-  assert.equal(Object.values(selectionFromListings(differingRepresentative)).flat().length, 7)
+  assert.equal(Object.values(selectionFromListings(differingRepresentative)).flat().length, 8)
   assert.throws(() => selectionFromListings({ ...listings, patterns: report(files.slice(0, 3)) }), /overlapping/)
   assert.throws(() => selectionFromListings({ ...listings, components: report(files.slice(5, 6)) }), /incomplete/)
   const duplicate = structuredClone(listings)
@@ -476,7 +491,7 @@ test("group selection rejects overlap and missing full-list tests without fixing
   assert.throws(() => selectionFromListings(duplicate), /duplicate project\/file\/title/)
 })
 
-test("protected approval binds all seven artifacts, jobs, failures and the exact attempt", () => {
+test("protected approval binds all eight artifacts, jobs, failures and the exact attempt", () => {
   const artifacts = Object.keys(LANES).map((lane, i) => ({ lane, id: i + 100, digest: `sha256:${String(i).repeat(64)}`,
     zipSha256: String(i).repeat(64), metadataSha: SHA }))
   const laneJobs = Object.keys(LANES).map((lane, i) => ({ lane, id: i + 200 }))
@@ -498,6 +513,13 @@ test("protected approval binds all seven artifacts, jobs, failures and the exact
     run: { id: 47, run_attempt: 2, head_sha: SHA, event: "push", repository: { full_name: REPO }, actor: { id: 1 }, triggering_actor: { id: 1 } },
     pull: null, reviewerAccess: { permission: "read", user: { id: 2, login: "reviewer" } } }
   assert.deepEqual(parallelReviewProblems(state), [])
+  const legacyArtifacts = artifacts.filter((a) => a.lane !== "patterns-chromium-mobile")
+  const legacyJobs = laneJobs.filter((j) => j.lane !== "patterns-chromium-mobile")
+  const legacyEvidence = { ...evidence, rawArtifacts: legacyArtifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest }))
+    .sort((a, b) => a.lane.localeCompare(b.lane, "en")),
+    laneJobIds: Object.fromEntries(legacyJobs.map((j) => [j.lane, j.id]).sort(([a], [b]) => a.localeCompare(b, "en"))) }
+  assert.match(parallelReviewProblems({ ...state, artifacts: legacyArtifacts, laneJobs: legacyJobs,
+    approvals: [{ ...state.approvals[0], comment: JSON.stringify(legacyEvidence) }] }).join("\n"), /eight expected lanes/)
   for (const bad of [
     { approvals: [] },
     { approvals: [{ ...state.approvals[0], comment: JSON.stringify({ ...evidence, attempt: 1 }) }] },
@@ -505,10 +527,38 @@ test("protected approval binds all seven artifacts, jobs, failures and the exact
       failures: [{ ...evidence.failures[0], id: "f".repeat(64) }] }) }] },
     { environment: { ...state.environment, can_admins_bypass: true } },
     { artifacts: artifacts.map((a, i) => i ? a : { ...a, digest: `sha256:${"f".repeat(64)}` }) },
+    { artifacts: artifacts.filter((a) => a.lane !== "patterns-chromium-mobile") },
+    { laneJobs: laneJobs.filter((j) => j.lane !== "patterns-chromium-mobile") },
     { run: { ...state.run, run_attempt: 1 } },
     { reviewerAccess: null },
     { reviewNeed: "skipped" },
   ]) assert.notEqual(parallelReviewProblems({ ...state, ...bad }).length, 0)
+})
+
+test("current attempt requires exactly eight named lane jobs and artifacts", () => {
+  const laneNames = Object.keys(LANES)
+  const jobs = laneNames.map((lane, i) => ({ id: i + 1, name: `preview-full-run1 (${lane})`, run_id: 47 }))
+  const listing = { total_count: jobs.length + 3, jobs: [...jobs,
+    { id: 20, name: "plan", run_id: 47 }, { id: 21, name: "static", run_id: 47 },
+    { id: 22, name: "preview-full-run1", run_id: 47 }] }
+  assert.equal(selectJobs(listing, env).lanes.length, 8)
+  for (const changed of [jobs.slice(1), [...jobs, jobs[0]], [...jobs, { id: 23, name: "preview-full-run1 (patterns-chromium)", run_id: 47 }]]) {
+    const other = listing.jobs.filter((job) => !jobs.includes(job))
+    assert.throws(() => selectJobs({ jobs: [...changed, ...other], total_count: changed.length + other.length }, env), /lane|current-attempt/)
+  }
+  const wrongAttempt = listing.jobs.map((job) => job.name === "preview-full-run1 (patterns-chromium-mobile)" ?
+    { ...job, run_attempt: 1 } : job)
+  assert.throws(() => selectJobs({ jobs: wrongAttempt, total_count: wrongAttempt.length }, env), /current-attempt/)
+  const prefix = `preview-full-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}-`
+  const artifacts = laneNames.map((lane) => ({ name: prefix + lane }))
+  const artifactList = (items) => ({ artifacts: items, total_count: items.length })
+  assert.doesNotThrow(() => requireCurrentLaneArtifacts(artifactList([...artifacts,
+    { name: prefix + "raw-verdict" }, { name: "preview-full-47-1-patterns-chromium" }]), env))
+  for (const changed of [artifacts.slice(1), [...artifacts, artifacts[0]],
+    [...artifacts, { name: prefix + "patterns-chromium" }],
+    [...artifacts.slice(1), { name: "preview-full-47-1-ssr" }]]) {
+    assert.throws(() => requireCurrentLaneArtifacts(artifactList(changed), env), /eight expected lanes/)
+  }
 })
 
 test("static's three verification steps must succeed once in the same attempt", () => {

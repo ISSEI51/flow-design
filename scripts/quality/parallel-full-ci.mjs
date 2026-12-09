@@ -301,17 +301,34 @@ const getJson = (token, repository) => async (path) => {
   return response.json()
 }
 
-function selectJobs(listing, env) {
+export function selectJobs(listing, env) {
   if (!Array.isArray(listing?.jobs) || listing.total_count !== listing.jobs.length) throw new Error("GitHub attempt job list is incomplete")
+  const laneNames = Object.keys(LANES).map((lane) => `preview-full-run1 (${lane})`)
+  const listedLanes = listing.jobs.filter((job) => /^preview-full-run1 \(.+\)$/.test(job.name ?? ""))
+  if (listedLanes.length !== laneNames.length || listedLanes.some((job) => !laneNames.includes(job.name)))
+    throw new Error("GitHub attempt matrix jobs differ from the eight expected lanes")
   const named = (name) => {
     const matches = listing.jobs.filter((job) => job.name === name)
-    if (matches.length !== 1 || !integer(matches[0].id) || matches[0].run_id !== Number(env.GITHUB_RUN_ID))
+    if (matches.length !== 1 || !integer(matches[0].id) || matches[0].run_id !== Number(env.GITHUB_RUN_ID) ||
+        (matches[0].run_attempt !== undefined && matches[0].run_attempt !== Number(env.GITHUB_RUN_ATTEMPT)))
       throw new Error(`expected one current-attempt job ${name}`)
     return matches[0]
   }
   return { lanes: Object.keys(LANES).map((lane) => ({ ...named(`preview-full-run1 (${lane})`), lane })),
     plan: named("plan"), static: named("static"), aggregate: named("preview-full-run1"),
     review: listing.jobs.filter((job) => job.name === "preview-full-review") }
+}
+
+/** Reject a stale lane from this attempt before downloading the expected ZIPs. */
+export function requireCurrentLaneArtifacts(listing, env) {
+  if (!Array.isArray(listing?.artifacts) || listing.total_count !== listing.artifacts.length)
+    throw new Error("GitHub artifact list is incomplete")
+  const prefix = `preview-full-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}-`
+  const expected = Object.keys(LANES).map((lane) => `${prefix}${lane}`)
+  const current = listing.artifacts.map((artifact) => artifact.name).filter((name) => name?.startsWith(prefix) &&
+    name !== `${prefix}raw-verdict` && name !== `${prefix}verdict`)
+  if (current.length !== expected.length || current.some((name) => !expected.includes(name)) ||
+      new Set(current).size !== current.length) throw new Error("GitHub attempt artifacts differ from the eight expected lanes")
 }
 
 export function staticJobProblems(jobs, env, metadataSha) {
@@ -343,6 +360,7 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   const metadataSha = await artifactHeadForCheckout({ env, checkout, get })
   const listing = await get(`/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}/jobs?per_page=100`)
   const jobs = selectJobs(listing, env)
+  requireCurrentLaneArtifacts(await get(`/actions/runs/${env.GITHUB_RUN_ID}/artifacts?per_page=100`), env)
   reasons.push(...staticJobProblems(jobs, env, metadataSha))
   const artifacts = []
   const summaries = []

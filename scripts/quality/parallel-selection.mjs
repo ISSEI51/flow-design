@@ -1,4 +1,4 @@
-/** Deterministic, disjoint selection of the seven Linux browser lanes. */
+/** Deterministic, disjoint selection of the eight Linux browser lanes. */
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -7,7 +7,8 @@ import { join } from "node:path"
 
 export const LANES = Object.freeze({
   ssr: { group: "ssr", projects: ["desktop", "mobile", "webkit", "webkit-mobile"] },
-  "patterns-chromium": { group: "patterns", projects: ["desktop", "mobile"] },
+  "patterns-chromium-desktop": { group: "patterns", projects: ["desktop"] },
+  "patterns-chromium-mobile": { group: "patterns", projects: ["mobile"] },
   "patterns-webkit": { group: "patterns", projects: ["webkit", "webkit-mobile"] },
   "pages-chromium": { group: "pages", projects: ["desktop", "mobile"] },
   "pages-webkit": { group: "pages", projects: ["webkit", "webkit-mobile"] },
@@ -83,7 +84,8 @@ export function selectionFromListings(listings) {
     if (test.expectedStatus !== full.expectedStatus || test.timeout !== full.timeout ||
         JSON.stringify(test.annotations) !== JSON.stringify(full.annotations)) throw new Error(`${group} changes test configuration ${key}`)
     assigned.add(key)
-    const lane = group === "ssr" ? "ssr" : `${group}-${["desktop", "mobile"].includes(test.project) ? "chromium" : "webkit"}`
+    const lane = group === "ssr" ? "ssr" : group === "patterns" && ["desktop", "mobile"].includes(test.project)
+      ? `patterns-chromium-${test.project}` : `${group}-${["desktop", "mobile"].includes(test.project) ? "chromium" : "webkit"}`
     byLane[lane].push(test)
   }
   if (assigned.size !== universe.size || Object.values(byLane).some((tests) => !tests.length)) throw new Error("lane partition is incomplete")
