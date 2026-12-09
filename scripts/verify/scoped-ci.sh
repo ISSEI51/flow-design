@@ -11,6 +11,12 @@ if [ "${GITHUB_ACTIONS:-}" != true ]; then
   echo "scoped-ci.sh runs only in GitHub Actions" >&2
   exit 2
 fi
+# The trace profile belongs to the patterns-webkit full lane only (parallel-lane.sh). Scoped groups keep
+# the full CLI trace; with the profile set, webkit would also get the profile's only-on-failure PNG.
+if [ -n "${PREVIEW_TRACE_PROFILE+x}" ]; then
+  echo "PREVIEW_TRACE_PROFILE is not used by scoped groups; inherited value rejected" >&2
+  exit 2
+fi
 
 CSV=$1
 OUT=$2

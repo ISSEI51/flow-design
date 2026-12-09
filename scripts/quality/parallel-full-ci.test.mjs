@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { inputHashes, inspectLane, requireCurrentLaneArtifacts, runtimeSkipFromSource, selectJobs, staticJobProblems } from "./parallel-full-ci.mjs"
+import { TRACE_PROFILE, inputHashes, inspectLane, laneTrace, requireCurrentLaneArtifacts, runtimeSkipFromSource, selectJobs, staticJobProblems } from "./parallel-full-ci.mjs"
 import { LANES, hash, selectionEvidence, selectionFromListings, testListLine, testsOf } from "./parallel-selection.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 
@@ -119,6 +119,67 @@ test("both Patterns Chromium projects have independent authenticated job and com
     assert.deepEqual(judged(() => {}, lane, project).reasons, [])
     assert.match(judged((s) => { s.job.name = "preview-full-run1 (patterns-chromium)" }, lane, project).reasons.join("\n"), /GitHub matrix job/)
     assert.match(judged((s) => { s.report.config.argv.push(`--project=${project === "desktop" ? "mobile" : "desktop"}`) }, lane, project).reasons.join("\n"), /Playwright invocation differs/)
+  }
+})
+
+// The patterns-webkit lane as parallel-lane.sh runs it: PREVIEW_TRACE_PROFILE instead of the CLI --trace.
+const profileMetadata = () => ({ name: "webkit-desktop-noscreencast", trace: "retain-on-failure",
+  webkit: { trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
+    screenshot: "only-on-failure" } })
+const webkitEngine = (s) => { s.runtimeVersions.browserVersions = { webkit: checkout.browserVersions.webkit } }
+const profiledLane = (s) => {
+  webkitEngine(s)
+  s.report.config.argv = s.report.config.argv.filter((arg) => arg !== "--trace=retain-on-failure")
+  s.report.config.metadata = { ci: { commitHash: SHA }, previewTraceProfile: profileMetadata() }
+  s.start.command = { ...s.start.command, trace: { profile: "webkit-desktop-noscreencast" } }
+  s.end.command = { ...s.end.command, trace: { profile: "webkit-desktop-noscreencast" } }
+}
+const profiled = (change = () => {}, lane = "patterns-webkit", project = "webkit") => judged((s) => { profiledLane(s); change(s) }, lane, project)
+
+test("patterns-webkit is judged with the desktop WebKit trace profile and without the CLI trace", () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(TRACE_PROFILE)), profileMetadata())
+  assert.deepEqual(laneTrace("patterns-webkit"), { profile: "webkit-desktop-noscreencast" })
+  for (const lane of Object.keys(LANES).filter((lane) => lane !== "patterns-webkit")) assert.equal(laneTrace(lane), "retain-on-failure")
+  assert.deepEqual(profiled().reasons, [])
+  // the conventional full-trace evidence of this lane is no longer the fixed lane
+  const conventional = judged(webkitEngine, "patterns-webkit", "webkit").reasons.join("\n")
+  for (const reason of [/patterns-webkit start: command or projects differ/, /patterns-webkit end: command or projects differ/,
+    /Playwright invocation differs/, /Playwright trace profile differs from the lane/]) assert.match(conventional, reason)
+})
+
+test("patterns-webkit rejects an unintended CLI trace, a changed profile and other projects", () => {
+  for (const [name, change, reason] of [
+    ["CLI full trace", (s) => { s.report.config.argv.push("--trace=retain-on-failure") }, /Playwright invocation differs/],
+    ["CLI trace on", (s) => { s.report.config.argv.push("--trace=on") }, /Playwright invocation differs/],
+    ["CLI trace before projects", (s) => { s.report.config.argv.splice(5, 0, "--trace=retain-on-failure") }, /Playwright invocation differs/],
+    ["profile missing", (s) => { delete s.report.config.metadata.previewTraceProfile }, /trace profile differs/],
+    ["metadata missing", (s) => { delete s.report.config.metadata }, /trace profile differs/],
+    ["screencast kept", (s) => { s.report.config.metadata.previewTraceProfile.webkit.trace.screenshots = true }, /trace profile differs/],
+    ["DOM snapshots dropped", (s) => { s.report.config.metadata.previewTraceProfile.webkit.trace.snapshots = false }, /trace profile differs/],
+    ["sources dropped", (s) => { s.report.config.metadata.previewTraceProfile.webkit.trace.sources = false }, /trace profile differs/],
+    ["PNG dropped", (s) => { delete s.report.config.metadata.previewTraceProfile.webkit.screenshot }, /trace profile differs/],
+    ["mode on", (s) => { s.report.config.metadata.previewTraceProfile.webkit.trace.mode = "on" }, /trace profile differs/],
+    ["other projects without full trace", (s) => { s.report.config.metadata.previewTraceProfile.trace = "off" }, /trace profile differs/],
+    ["webkit-mobile also changed", (s) => { s.report.config.metadata.previewTraceProfile["webkit-mobile"] = s.report.config.metadata.previewTraceProfile.webkit }, /trace profile differs/],
+    ["other profile name", (s) => { s.report.config.metadata.previewTraceProfile.name = "webkit-noscreencast" }, /trace profile differs/],
+    ["record keeps CLI trace", (s) => { s.start.command = { ...s.start.command, trace: "retain-on-failure" } }, /patterns-webkit start: command or projects differ/],
+    ["record other profile", (s) => { s.end.command = { ...s.end.command, trace: { profile: "webkit-noscreencast" } } }, /patterns-webkit end: command or projects differ/],
+    ["desktop webkit only", (s) => { s.report.config.filteredProjects = [{ name: "webkit" }]
+      s.report.config.argv = s.report.config.argv.filter((arg) => arg !== "--project=webkit-mobile") }, /Playwright configuration differs[\s\S]*Playwright invocation differs/],
+    ["Chromium project added", (s) => { s.report.config.argv.splice(6, 0, "--project=desktop") }, /Playwright invocation differs/],
+  ]) assert.match(profiled(change).reasons.join("\n"), reason, name)
+})
+
+test("lanes other than patterns-webkit keep the CLI full trace and reject the trace profile", () => {
+  for (const [lane, project, engine] of [["pages-webkit", "webkit", webkitEngine], ["components-webkit", "webkit-mobile", webkitEngine],
+    ["components-chromium", "desktop", () => {}]]) {
+    assert.deepEqual(judged(engine, lane, project).reasons, [], lane)
+    assert.match(judged((s) => { engine(s); s.report.config.metadata = { previewTraceProfile: profileMetadata() } }, lane, project).reasons.join("\n"),
+      /trace profile differs/, lane)
+    assert.match(judged((s) => { engine(s); s.report.config.argv.pop() }, lane, project).reasons.join("\n"), /Playwright invocation differs/, lane)
+    assert.match(judged((s) => { engine(s); s.start.command = { ...s.start.command, trace: { profile: "webkit-desktop-noscreencast" } } }, lane, project)
+      .reasons.join("\n"), /start: command or projects differ/, lane)
+    assert.match(profiled(() => {}, lane, project).reasons.join("\n"), /trace profile differs/, lane)
   }
 })
 

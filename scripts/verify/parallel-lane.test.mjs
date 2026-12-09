@@ -5,6 +5,9 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { pathToFileURL } from "node:url"
+import { TRACE_PROFILE, TRACE_PROFILE_LANE, laneTrace } from "../quality/parallel-full-ci.mjs"
+import { LANES } from "../quality/parallel-selection.mjs"
 
 const repo = process.cwd()
 function fixture() {
@@ -26,6 +29,7 @@ if [ "$(basename "$0")" = node ]; then
       if [ -n "\${PREVIEW_TEST_FRAME_DELAY_MS+x}" ] || [ -n "\${PREVIEW_TEST_TASK_DELAY_MS+x}" ]; then exit 8; fi
       exit 0 ;;
     node_modules/playwright/cli.js)
+      printf 'trace-profile=%s\\n' "\${PREVIEW_TRACE_PROFILE-unset}" >> "$MOCK_LOG"
       printf '{}\\n' > "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       exit "$MOCK_EXIT" ;;
   esac
@@ -144,6 +148,98 @@ exit 0
     })
     assert.equal(invalid.status, 2)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test("each lane passes the judged Playwright argv; only patterns-webkit sets the trace profile instead of the CLI trace", () => {
+  assert.equal(TRACE_PROFILE_LANE, "patterns-webkit")
+  for (const [lane, { projects }] of Object.entries(LANES)) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+        cwd: repo, encoding: "utf8",
+        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0" },
+      })
+      assert.equal(run.status, 0, run.stderr)
+      const lines = readFileSync(f.log, "utf8").trim().split("\n")
+      const cli = lines.filter((line) => line.startsWith("node node_modules/playwright/cli.js "))
+      assert.equal(cli.length, 1, lane)
+      const profiled = lane === "patterns-webkit"
+      assert.deepEqual(laneTrace(lane), profiled ? { profile: "webkit-desktop-noscreencast" } : "retain-on-failure")
+      assert.equal(cli[0], ["node node_modules/playwright/cli.js test -c preview/playwright.config.ts", `--test-list=${f.out}/selection.txt`,
+        ...projects.map((project) => `--project=${project}`), "--workers=3 --reporter=list,json", `--output=${f.out}/test-results`,
+        ...(profiled ? [] : ["--trace=retain-on-failure"])].join(" "), lane)
+      assert.deepEqual(lines.filter((line) => line.startsWith("trace-profile=")),
+        [`trace-profile=${profiled ? "webkit-desktop-noscreencast" : "unset"}`], lane)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+})
+
+test("an inherited trace profile is rejected before browsers or tests run", () => {
+  for (const [script, target] of [["parallel-lane.sh", "patterns-webkit"], ["parallel-lane.sh", "pages-webkit"],
+    ["parallel-lane.sh", "ssr"], ["scoped-ci.sh", "Patterns"]]) {
+    for (const value of ["webkit-desktop-noscreencast", "", "on"]) {
+      const f = fixture()
+      try {
+        const args = script === "scoped-ci.sh" ? [target, join(f.root, "scoped")] : [f.out, target]
+        const run = spawnSync("bash", [`scripts/verify/${script}`, ...args], {
+          cwd: repo, encoding: "utf8",
+          env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log,
+            MOCK_EXIT: "0", PREVIEW_TRACE_PROFILE: value },
+        })
+        assert.equal(run.status, 2, `${script} ${target} ${JSON.stringify(value)}`)
+        assert.match(run.stderr, /PREVIEW_TRACE_PROFILE/)
+        assert.throws(() => readFileSync(f.log, "utf8"), { code: "ENOENT" })
+      } finally { rmSync(f.root, { recursive: true, force: true }) }
+    }
+  }
+})
+
+const configUrl = pathToFileURL(join(repo, "preview/playwright.config.ts")).href
+function loadConfig(profile) {
+  const env = { ...process.env, CONFIG_URL: configUrl }
+  delete env.PREVIEW_TRACE_PROFILE
+  if (profile !== undefined) env.PREVIEW_TRACE_PROFILE = profile
+  return spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const { default: config } = await import(process.env.CONFIG_URL)
+    process.stdout.write(JSON.stringify({ keys: Object.keys(config), use: config.use, metadata: config.metadata ?? null,
+      projects: config.projects.map((p) => ({ name: p.name, grep: String(p.grep ?? ""), use: p.use })) }))`], { cwd: repo, encoding: "utf8", env })
+}
+
+test("the trace profile changes only the desktop webkit project; unset keeps the previous configuration", () => {
+  const plain = loadConfig(undefined)
+  assert.equal(plain.status, 0, plain.stderr)
+  const before = JSON.parse(plain.stdout)
+  assert.equal(before.metadata, null)
+  assert.equal(before.keys.includes("metadata"), false)
+  assert.deepEqual(Object.keys(before.use), ["baseURL"])
+  for (const project of before.projects) for (const key of ["trace", "screenshot"]) assert.equal(project.use[key], undefined, project.name)
+
+  const run = loadConfig("webkit-desktop-noscreencast")
+  assert.equal(run.status, 0, run.stderr)
+  const after = JSON.parse(run.stdout)
+  const expected = { name: "webkit-desktop-noscreencast", trace: "retain-on-failure",
+    webkit: { trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
+      screenshot: "only-on-failure" } }
+  assert.deepEqual(after.metadata, { previewTraceProfile: expected })
+  assert.deepEqual(JSON.parse(JSON.stringify(TRACE_PROFILE)), expected)
+  assert.deepEqual(after.use, { baseURL: before.use.baseURL, trace: "retain-on-failure" })
+  assert.deepEqual(after.projects.map((p) => [p.name, p.grep]), before.projects.map((p) => [p.name, p.grep]))
+  for (const [i, project] of after.projects.entries()) {
+    if (project.name === "webkit") {
+      assert.deepEqual(project.use, { ...before.projects[i].use, ...expected.webkit })
+    } else {
+      // webkit-mobile, desktop and mobile inherit the full retain-on-failure trace and get no PNG setting
+      assert.deepEqual(project.use, before.projects[i].use, project.name)
+    }
+  }
+})
+
+test("an unknown trace profile fails the configuration load", () => {
+  for (const value of ["", "on", "off", "webkit-mobile-noscreencast", "WEBKIT-DESKTOP-NOSCREENCAST", " webkit-desktop-noscreencast"]) {
+    const run = loadConfig(value)
+    assert.notEqual(run.status, 0, JSON.stringify(value))
+    assert.match(run.stderr, /PREVIEW_TRACE_PROFILE は webkit-desktop-noscreencast だけを受け付ける/)
+  }
 })
 
 test("heartbeat writes bounded resource and progress records without environment values", async () => {

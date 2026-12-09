@@ -16,6 +16,15 @@ fi
 
 OUT=$1
 LANE=$2
+# Only patterns-webkit sets PREVIEW_TRACE_PROFILE (preview/playwright.config.ts): the desktop webkit project
+# drops trace screencast frames and saves an only-on-failure PNG; webkit-mobile keeps the full trace.
+# Every other lane passes the CLI --trace=retain-on-failure. An inherited value is rejected so that no
+# other lane or caller can change the trace.
+if [ -n "${PREVIEW_TRACE_PROFILE+x}" ]; then
+  echo "PREVIEW_TRACE_PROFILE is set only by this script for patterns-webkit; inherited value rejected" >&2
+  exit 2
+fi
+TRACE_PROFILE=
 case "$LANE" in
   ssr)
     BROWSERS=(chromium webkit)
@@ -33,7 +42,12 @@ case "$LANE" in
     BROWSERS=(chromium)
     PROJECTS=(desktop mobile)
     ;;
-  patterns-webkit | pages-webkit | components-webkit)
+  patterns-webkit)
+    BROWSERS=(webkit)
+    PROJECTS=(webkit webkit-mobile)
+    TRACE_PROFILE=webkit-desktop-noscreencast
+    ;;
+  pages-webkit | components-webkit)
     BROWSERS=(webkit)
     PROJECTS=(webkit webkit-mobile)
     ;;
@@ -84,14 +98,17 @@ args=()
 for project in "${PROJECTS[@]}"; do
   args+=("--project=$project")
 done
+args+=(--workers=3 "--reporter=list,json" "--output=$OUT/test-results")
+if [ -n "$TRACE_PROFILE" ]; then
+  # The CLI --trace would replace the per-project trace of the config, so it is not passed here.
+  export PREVIEW_TRACE_PROFILE=$TRACE_PROFILE
+else
+  args+=(--trace=retain-on-failure)
+fi
 event test-start
 node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
   "--test-list=$OUT/selection.txt" \
-  "${args[@]}" \
-  --workers=3 \
-  --reporter=list,json \
-  "--output=$OUT/test-results" \
-  --trace=retain-on-failure
+  "${args[@]}"
 code=$?
 event test-end
 exit "$code"

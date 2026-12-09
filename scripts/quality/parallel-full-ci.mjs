@@ -21,6 +21,17 @@ const iso = (v) => typeof v === "string" && Number.isFinite(Date.parse(v))
 const read = (file) => readFileSync(file, "utf8")
 const json = (file) => JSON.parse(read(file))
 const bytesHash = (file) => hash(readFileSync(file))
+// Only patterns-webkit uses the trace profile of preview/playwright.config.ts (set by parallel-lane.sh): the desktop
+// webkit project drops trace screencast frames and saves an only-on-failure PNG, webkit-mobile keeps the full trace,
+// and the CLI --trace is omitted because it would replace the per-project trace. Every other lane keeps the CLI
+// --trace=retain-on-failure and must not carry the profile. Basis: Ubuntu runs of data-browsing.spec.ts:1412 only
+// (one run per condition with 3 workers, under 2 s of margin); no full-suite measurement after adoption.
+export const TRACE_PROFILE_LANE = "patterns-webkit"
+export const TRACE_PROFILE = Object.freeze({ name: "webkit-desktop-noscreencast", trace: "retain-on-failure",
+  webkit: { trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
+    screenshot: "only-on-failure" } })
+export const laneTrace = (lane) => lane === TRACE_PROFILE_LANE ? { profile: TRACE_PROFILE.name } : "retain-on-failure"
+const traceArgs = (lane) => lane === TRACE_PROFILE_LANE ? [] : ["--trace=retain-on-failure"]
 const github = (env) => ({ repository: env.GITHUB_REPOSITORY, ref: env.GITHUB_REF, workflow: env.GITHUB_WORKFLOW_REF,
   event: env.GITHUB_EVENT_NAME, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA })
 
@@ -42,7 +53,7 @@ export function laneRecord({ repo = root, env, lane, phase, selection }) {
     evidenceDir: env.EVIDENCE_DIR ? resolve(env.EVIDENCE_DIR) : null,
     command: { executable: "node_modules/playwright/cli.js", config: "preview/playwright.config.ts",
       projects: LANES[lane].projects, workers: 3, testList: "selection.txt", reporter: "list,json",
-      output: "test-results", trace: "retain-on-failure" },
+      output: "test-results", trace: laneTrace(lane) },
     time: new Date().toISOString(), checkout: { sha: git(["rev-parse", "HEAD"]), tree: git(["rev-parse", "HEAD^{tree}"]),
       dirty: dirtyCount(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" })) },
     inputs: inputHashes(repo), selection: { jsonSha256: hash(JSON.stringify(selection.selected) + "\n"), listSha256: hash(selection.list),
@@ -88,7 +99,7 @@ export function recordProblems(record, { env, checkout, lane, phase, selection }
   if (record.environment?.ci !== "true" || record.environment?.githubActions !== "true") reasons.push(`${where}: CI environment differs`)
   const expectedCommand = { executable: "node_modules/playwright/cli.js", config: "preview/playwright.config.ts",
     projects: LANES[lane].projects, workers: 3, testList: "selection.txt", reporter: "list,json",
-    output: "test-results", trace: "retain-on-failure" }
+    output: "test-results", trace: laneTrace(lane) }
   if (JSON.stringify(record.command) !== JSON.stringify(expectedCommand)) reasons.push(`${where}: command or projects differ`)
   if (record.selection?.jsonSha256 !== hash(JSON.stringify(selection.selected) + "\n") ||
       record.selection?.listSha256 !== hash(selection.list) || record.selection?.count !== selection.selected.length) reasons.push(`${where}: selection digest or count differs`)
@@ -192,9 +203,11 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
   const argv = report.config?.argv ?? []
   const expectedArgs = ["test", "-c", "preview/playwright.config.ts", `--test-list=${join(start?.evidenceDir ?? "", "selection.txt")}`,
     ...LANES[lane].projects.map((project) => `--project=${project}`), "--workers=3", "--reporter=list,json",
-    `--output=${join(start?.evidenceDir ?? "", "test-results")}`, "--trace=retain-on-failure"]
+    `--output=${join(start?.evidenceDir ?? "", "test-results")}`, ...traceArgs(lane)]
   if (!Array.isArray(argv) || !argv[1]?.endsWith("/node_modules/playwright/cli.js") ||
       JSON.stringify(argv.slice(2)) !== JSON.stringify(expectedArgs)) reasons.push(where("Playwright invocation differs"))
+  if (!isDeepStrictEqual(report.config?.metadata?.previewTraceProfile, lane === TRACE_PROFILE_LANE ? TRACE_PROFILE : undefined))
+    reasons.push(where("Playwright trace profile differs from the lane"))
   let actual = []
   try { actual = testsOf(report) } catch (error) { reasons.push(where(error.message)) }
   const expected = new Map()
