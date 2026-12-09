@@ -1,0 +1,107 @@
+# CI 検品の対象、証跡、失敗時の調査
+
+この文書は Quality workflow の検品対象と証跡の読み方を定める。リポジトリ共通の[検品規約と検品失敗への対応](../web/pages/reference-contract.md#全件の検品)を適用する。正式判定の実行条件と成果物の形式は、統合された workflow と判定スクリプトが正本である。原因が不明な失敗を解消する目的で正式全件を繰り返さない。
+
+## 台帳と実行 ID
+
+`preview/test-ledger.json` は Preview の105個の spec ファイルにそれぞれ1つの所有区分を割り当てる正本である。実行 ID は Playwright が現在の checkout で列挙した **project・specファイル・完全なタイトル階層**の組で定義する。行番号は診断情報であり、IDには含めない。同じタイトルでも project またはファイルが違えば別のIDとなる。
+
+| 区分 | spec数 | 基準SHA `a98e5dabe458a3e9b1834e27940b1623ac60222a` でのID数 | 主な対象 |
+| --- | ---: | ---: | --- |
+| Components | 15 | 1770 | Componentとその統合、共通の操作補助 |
+| Patterns | 32 | 3120 | 5領域のPatternと横断統合 |
+| Pages | 41 | 1924 | Reference PagesとReference Application |
+| SSR | 17 | 200 | Component、Pattern、Pageのサーバー描画とhydration |
+| **和集合** | **105** | **7014** | 各IDは1区分だけに属する |
+
+旧4コマンドの `--list` は延べ12402 IDだった。`test:components` が他の全specを再選択し、SSRもPatterns/Pagesと交差していたため、固有7014 IDに対する重複実行は5388 IDだった。新しい4区分の選択は旧全件の和集合とID単位で一致する。基準原票、project別・spec別の件数、比較プログラムは Item 27 の検品記録に保存する。
+
+`webkit` と `webkit-mobile` は `@webkit` 付きだけを config の `grep` で選択する。一方、projectや画面幅に応じた `test.skip(...)` は `--list` に含まれた後、実行時にskipとなり得る。**列挙数はテスト本体の実行数でも成功数でもない。** 期待値、skip、retry、timeout、project構成は範囲分割によって変更しない。既存specの `test.setTimeout(...)` による実行中のtimeout変更は、config・CLIのtimeout変更とは分けて判定する。
+
+### 台帳の監査
+
+```sh
+node scripts/quality/preview-test-ledger.mjs check --output <新しい出力先>/preview-ledger-check.json
+node scripts/quality/preview-test-ledger.mjs snapshot --output <新しい出力先>/preview-ledger-snapshot.json
+```
+
+`check` は全件の `--list` と4区分それぞれの `--test-list --list` を比較し、漏れ、重複、未分類spec、台帳にあるspecの消失、解析できないIDを失敗にする。テストが0件の新しいspecもファイル一覧から検出する。既知spec内の新規テストは所有区分に含まれる。追加・削除・所有区分の変化は、基点と候補のsnapshotを別々に保存して次で比較する。
+
+```sh
+node scripts/quality/preview-test-ledger.mjs diff <基点のsnapshot.json> <候補のsnapshot.json>
+```
+
+`diff` は差があれば終了コード1でIDを列挙する。差が意図した変更でも、比較結果と理由をレビューに残す。件数だけの一致をID一致の代わりにしない。
+
+## 変更範囲の判定
+
+`node scripts/quality/plan.mjs <base-sha> <head-sha>` は `git diff --no-renames` の旧pathと新pathを対象にする。JSONと `GITHUB_OUTPUT` の `full`、`preview`、`site`、`registry`、`preview_groups`、`skills`、`skills_fixtures` を出力する。`preview_groups` は `Components,Patterns,Pages,SSR` の順に並ぶカンマ区切りである。複数の変更は必要な区分の和集合として扱う。
+
+| 変更範囲 | Preview の区分 | Preview以外の検品 |
+| --- | --- | --- |
+| 登録済みの個別spec | そのspecの所有区分 | static |
+| 個別のComponent表示 | Components、SSR | static |
+| Patternの表示・データ、`registry/patterns/` | Patterns、Pages、SSR | static、Registry変更は配布・site |
+| `preview/src/reference/pages/`、`registry/pages/` | Pages、SSR | static、Registry変更は配布・site |
+| `preview/src/ssr/` | SSR | static |
+| `docs/web/components/`、`patterns/`、`pages/` の通常文書 | 対応する区分 | site |
+| 既知のsite表示、content、画像、siteテスト | なし | site、static |
+| 既知の `skills/flow-design/` 本文と `docs/agent-skills/` | なし | Skillsパッケージ検査、fixtureを含む場合は専用検証。`site/content/agent-skills.json` はsiteも対象 |
+| Preview・Registryの共通基盤、siteのPreview/Registry配布契約、主lockfile、CI/検品コード、未知path | 全区分、`full=true` | 既存の関連検品を省略しない |
+
+siteの表示実装を変えただけならPreviewのブラウザ試験を選ばない。ただし `site/src/preview-contract.ts`、`site/scripts/postbuild.mjs` などPreviewやRegistry配布の契約に触れる変更は全区分を選ぶ。CI/workflowや検品判定を変えたPRは、そのPRにsite専用変更も含まれていても `full=true` である。未登録specは台帳監査で失敗し、所属を明示するまで通さない。計画の失敗や分類不能を対象外として扱わない。
+
+## 正式の実行と判定
+
+Qualityは静的検品を1回実行し、対象に応じてPreviewの排他的な区分とbrowser projectを実行する。Previewの正式な対象はSSRの4 projectと、Components・Patterns・PagesそれぞれのChromium系2 project（`desktop`、`mobile`）およびWebKit系2 project（`webkit`、`webkit-mobile`）である。各laneのPlaywright workersは3のままとする。site-browserとregistry-installはそれぞれ独立した検品である。
+
+正式判定は `scripts/quality/parallel-full-ci.mjs` の `lane-start`、`lane-end`、`aggregate`、`judge` が担当する。`lane-start` は現在のcheckoutで台帳とPlaywright JSON列挙を再計算し、7 laneの `selection.json` とPlaywright `--test-list` 用の `selection.txt` を生成する。各IDがちょうど1回だけ対応し、欠落・重複・余分なID・別projectのIDを許容しない。jobの成功表示だけで判定せず、laneの元の終了コード、実行結果、skip、retry、flaky、中断、ログと証跡の完全性を確認する。生の失敗結果は保存したまま、失敗の評価は別の経路で行う。
+
+正式判定の入力と結果は、同一のQuality workflow、run ID、attempt、`github.sha`、checkout SHA/tree、lane識別子に結び付ける。PRの `head_sha` と検品したmerge refの `github.sha` は別のSHAになり得るため、後者を実際のcheckoutと照合する。判定に必要なartifact、job、結果がskip・cancel・欠落・重複・破損している場合や、別run/attempt/SHAから持ち込まれた場合は成功にしない。判定スクリプトが出すraw outcomeと最終verdictを区別して保管する。
+
+### 通常の証跡保存
+
+各laneは成功時も失敗時も、run ID・attempt・lane識別子付きのartifactとして `selection.json`、`selection.txt`、`lane-start.json`、`lane-end.json`、`events.jsonl`、`heartbeat.jsonl`、`raw.log`、`log-summary.json`、`run-exit-code`、`report.json` とPlaywrightの `test-results/` を保存する。後段の `aggregate` と `judge` は同一attemptのGitHub artifact ID、digest、取得したZIPの実バイトを照合してから展開する。uploadの失敗、必要ファイルの欠落、digest不一致は判定の失敗とする。
+
+- 対象のcheckout SHA/tree、前後のclean状態、workflow/run/attempt、job/lane、project、workers、コマンド、開始・終了時刻と元の終了コード。
+- Playwrightの列挙と選択、機械可読の実行結果、標準出力と標準エラーの生ログ、判定に使ったID集合。consoleへの表示とファイルへの保存を両立し、ログ保存のために元の終了コードを変えない。
+- Node.js、npm、Playwright、Vite、Chromium/WebKit、runner imageの版、lockfile、台帳、config等の入力digest。artifactのファイルdigest、GitHub artifact ID/digest、取得したZIPのdigest。
+- 失敗時に生成されたtrace、screenshot、個別診断。存在しなかったものは欠落として記録し、生成されたことにしない。無進捗とjobのtimeoutを区別するため、最後のテスト進捗時刻とrunnerの診断を保存する。
+
+`aggregate` は7 laneの原票を検査し、`raw-verdict.json` に `schemaVersion: 2`、`decision: "raw"`、`verdict`、`reviewEligible`、`failedTests`、`lanes`、run ID・attempt・SHA・treeを記録する。`judge` は再取得した原票とGitHubのjob・承認記録を評価し、`verdict.json` に `decision: "raw-pass"`、`"evaluated-failures"`、`"raw-invalid"`、`"review-rejected"` または `"error"` を記録する。`rawOutcome` と最終 `verdict` は別の値であり得る。再実行のartifactは新しいattemptの証跡である。古いattemptのファイルを新しいattemptへ混ぜない。token、認証header、cookie、全環境変数、機密を含むtraceを無確認でartifactに載せない。
+
+### 失敗と限定再現
+
+失敗したIDと原ログを先に固定する。失敗位置、期待値、実際値、到達済みと未到達の操作を記録し、製品コード・試験コード・環境のどこに原因があるかを調べる。環境由来と判断するときも条件と影響範囲を実測する。原因不明のまま全件を再実行して成功を待たない。製品または試験を修正した場合は新しいSHAの候補として検品する。
+
+限定再現では、失敗した project と完全なIDを指定した一時的なPlaywright `--test-list` を使う。形式は `[project] › <spec>.spec.ts › <describe> › <title>` で、必要なタイトル階層をすべて書く。共有ロックと空きポートを確認し、出力先を新しく作ってから、次の形で実行する。
+
+```sh
+PREVIEW_TEST_PORT=<空きポート> PLAYWRIGHT_JSON_OUTPUT_FILE=<出力先>/report.json \
+  node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
+  --test-list=<一時選択ファイル> --project=<失敗したproject> --workers=3 \
+  --reporter=list,json --output=<出力先>/test-results --trace=retain-on-failure
+```
+
+候補のSHA、`.node-version` と実Node/Playwright/browser、config、worker数、環境変数、出力先を記録し、元のtimeout、retry、skip、期待値を保持する。限定実行の結果は原因調査の証拠であり、元の正式lane結果やverdictを置き換えない。
+
+保護Environment `linux-full-failure-review` を使った個別評価は、[失敗記録の規約](linux-failure-review.md)に従う。必須レビュアーとして作成・実行に関与しないUserを登録し、self-reviewと管理者bypassを禁止する。承認は当該run/attempt、失敗ID、原因・製品影響、原票digestに対して行い、過去の承認を移植しない。Environment未設定、証拠不足、重大な製品問題、原因未確定の失敗は承認で成功に変えない。
+
+承認コメントは `scripts/quality/parallel-review.mjs` が検証するJSONで、`schema: 2`、`repository`、`workflow`、`runId`、`attempt`、`sha`、`tree`、7件の `rawArtifacts`（lane、GitHub artifact ID、digest）、7件の `laneJobIds`、`aggregateJobId`、`reviewJobId`、全失敗を列挙した `failures` のみを含める。各失敗には判定が記録したhashの `id` と、`classification`、20文字以上の `cause` と `impact`、同じリポジトリの `evidence` リンク、条件に応じた `productProof` または `knownIssue` を含める。許容分類は `ci-environment`、`test-definition`、`minor-product` に限る。後二者にはそれぞれ独立した製品正常性の根拠、または同じリポジトリの既知Issueが必要である。コメントの形式と原票の照合に失敗した承認は正式成功にしない。
+
+2026-12-09の所有者向け読取記録では、このEnvironmentには必須レビュアーが登録されておらず、管理者bypassが許可されていた。この状態で個別承認の経路は成立しない。リポジトリ所有者が独立したUserのアクセスと必須レビュアー登録、self-review禁止、bypass無効を設定し、判定前に保護ルールを再読取する。判定コードは承認者の権限APIが `read`、`write`、`admin` のいずれかを返すことを要求するが、この個人所有リポジトリへのcollaborator招待は実際には書き込み権限を付与するため、招待先と権限を所有者が確認する。GitHubのjob成功表示を独立した人の承認とみなさない。
+
+## 証跡の再利用と旧全件反復の終了
+
+同一SHAだけでは証跡の再利用を認めない。再利用を検討するときは、対象となるソースと生成物のdigest、lockfile、Playwright/config、台帳と選択ID集合、browser binaryとproject、skip/retry/timeout、対象のsite/Registry/Skills依存、run/attemptに結び付いた原票を照合する。変更が検品対象へ到達しないことをファイル・依存関係と生成物で示せる場合だけ範囲を限定する。正式判定のlane原票、失敗の個別評価、Environment承認は同一run/attemptのものを用い、別runからの継承はしない。証明できない場合は必要な検品を新しい候補で実行する。
+
+既存のv0.1.0公開日だけの例外は[公開判断の条件](../web/registry-gallery/quality-release.md#publication-decision-for-verification-findings)に従う別の経路であり、この文書の範囲選択だけで成立しない。既存の正式証拠を参照する場合も、固定基点、直接子、変更が日付だけであること、生成物差分、対象run/attemptを例外の判定コードで証明する。
+
+旧方式の逐次7段階全件を、失敗するたびに繰り返す運用は終了する。移行時は次の順で行う。
+
+1. 基準の旧 `--list` 原票と新台帳のID完全一致、scopeの実path fixture、選択の逆検査を固定し、独立PR候補のSHAを記録する。
+2. 同じ候補で限定した1本のbrowser laneを実行し、選択ID、元の終了コード、生ログ、JSON、trace/画像、artifact digestと判定入力を確認する。パイロットを正式全件の合格として扱わない。
+3. 判定スクリプトとworkflowの統合後、新しい正式候補を1回起動し、全laneのID完全性、raw outcome、run/attempt/SHAの同一性、静的・site・Registryの必要jobを確認する。移行前の判定経路と公開条件を確認し、保護Environmentの設定が成立していなければ失敗評価を成功にしない。
+4. 切替を記録した後は新しい排他的laneとscope判定を通常入口にする。旧 `full-pair.sh` や旧CI全件の反復をCI成功のために追加しない。新経路の失敗は該当IDの限定再現と原因調査に進み、解決後の新SHAで必要な範囲を判定する。
+
+ローカルの正式コマンドや公開判定を変更するときは、検品規約、workflow、判定スクリプト、文書の整合を同じ候補で確認する。移行の根拠が不足している間は、旧証跡を新判定の成功に見せず、未検証範囲を明示する。
