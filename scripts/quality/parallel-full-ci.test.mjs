@@ -114,6 +114,39 @@ test("a captured Playwright 1.65.1 JSON report retains its project, file, title 
   assert.equal(real.config.argv[2], "test")
 })
 
+test("a checked-in runtime test.setTimeout is diagnostic while project and CLI timeout changes fail", () => {
+  const captured = JSON.parse(readFileSync(new URL("./fixtures/parallel-runtime-timeout.json", import.meta.url)))
+  const timeoutCase = captured.cases.find((item) => item.title === "override timeout")
+  assert.equal(timeoutCase.listed.timeout, 30000)
+  assert.equal(timeoutCase.executed.timeout, 60000)
+  assert.equal(timeoutCase.executed.results[0].status, "passed")
+  const useCapturedResult = (s) => {
+    s.report.suites[0].specs[0].tests[0] = { ...timeoutCase.executed, projectId: "desktop", projectName: "desktop" }
+  }
+  const result = judged(useCapturedResult)
+  assert.deepEqual(result.reasons, [])
+  assert.deepEqual(result.summary.timeoutDifferences, [{ id: rawTest("desktop", "example.spec.ts", "works").id,
+    project: "desktop", file: "example.spec.ts", titles: ["works"], listed: 30000, reported: 60000 }])
+  const failed = judged((s) => {
+    useCapturedResult(s)
+    s.report.suites[0].specs[0].tests[0].status = "unexpected"
+    s.report.suites[0].specs[0].tests[0].results[0].status = "failed"
+    s.report.stats = { ...s.report.stats, expected: 0, unexpected: 1 }
+    s.log = "Running 1 test using 3 workers\n  1 failed\n"
+    s.exit = "1"; s.end.exitCode = 1; s.end.rawOutcome = "failure"; s.job.conclusion = "failure"
+  })
+  assert.deepEqual(failed.reasons, [])
+  assert.equal(failed.failures.length, 1)
+  assert.deepEqual(failed.summary.timeoutDifferences, result.summary.timeoutDifferences)
+  for (const change of [
+    (s) => { useCapturedResult(s); s.report.config.projects[0].timeout = 60000 },
+    (s) => { useCapturedResult(s); s.report.config.projects[0].retries = 1 },
+    (s) => { useCapturedResult(s); s.report.config.argv.push("--timeout=60000") },
+    (s) => { useCapturedResult(s); s.report.config.argv.push("--retries=1") },
+    (s) => { useCapturedResult(s); s.report.suites[0].specs[0].tests[0].timeout = -1 },
+  ]) assert.notEqual(judged(change).reasons.length, 0)
+})
+
 test("missing, duplicated and changed selection results are rejected", () => {
   for (const change of [
     (s) => { s.report.suites = [] ; s.report.stats.expected = 0 },

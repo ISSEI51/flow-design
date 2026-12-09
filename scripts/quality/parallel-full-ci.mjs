@@ -154,11 +154,17 @@ export function inspectLane({ dir, lane, env, checkout, selection, job, artifact
   try { actual = testsOf(report) } catch (error) { reasons.push(where(error.message)) }
   const expected = new Map(selection.selected.map((test) => [test.id, test]))
   const seen = new Set()
+  const timeoutDifferences = []
   for (const test of actual) {
     const planned = expected.get(test.id)
     if (!planned || seen.has(test.id)) { reasons.push(where(`unexpected or duplicate test ${test.id}`)); continue }
     seen.add(test.id)
-    if (test.timeout !== planned.timeout || (test.expectedStatus !== planned.expectedStatus && test.status !== "skipped")) reasons.push(where(`test timeout or expected status changed: ${test.id}`))
+    // test.setTimeout() inside a checked-in spec runs after --list. The report
+    // retains the effective timeout; the fixed project config and exact CLI
+    // remain separate, mandatory checks above.
+    if (test.timeout !== planned.timeout) timeoutDifferences.push({ id: test.id, project: test.project,
+      file: test.file, titles: test.titles, listed: planned.timeout, reported: test.timeout })
+    if (test.expectedStatus !== planned.expectedStatus && test.status !== "skipped") reasons.push(where(`test expected status changed: ${test.id}`))
     if (test.status !== "skipped" && !isDeepStrictEqual(test.annotations, planned.annotations)) reasons.push(where(`test annotations changed: ${test.id}`))
     if (test.results.length > 1 || test.status === "flaky" || test.status === "interrupted") reasons.push(where(`retry, flaky or interruption: ${test.id}`))
     if (test.status === "skipped") {
@@ -206,7 +212,7 @@ export function inspectLane({ dir, lane, env, checkout, selection, job, artifact
       job.conclusion !== (failures.length ? "failure" : "success")) reasons.push(where("GitHub matrix job conclusion or identity differs"))
   return { reasons, failures, summary: { lane, tests: actual.length, expected: stats?.expected ?? null, skipped: stats?.skipped ?? null,
     failures: failures.length, exitCode: Number(exit), startedAt: start?.time ?? null, endedAt: end?.time ?? null,
-    artifact: artifact && { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }, jobId: job?.id ?? null } }
+    timeoutDifferences, artifact: artifact && { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }, jobId: job?.id ?? null } }
 }
 
 const getJson = (token, repository) => async (path) => {
