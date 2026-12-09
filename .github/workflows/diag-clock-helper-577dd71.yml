@@ -1,0 +1,70 @@
+name: diag-clock-helper-577dd71
+
+# 一時的な診断。正式な Quality ではなく、main に入れない。正式な判定、公開の経路、正式な設定、既存の workflow は変えない。
+# 時計 helper の修正候補（HEAD^ = 577dd71、fec6fe8 の 4 代後の子孫）と修正前（fec6fe8 の 4 spec の複製、遅延 0）を、
+# 同じ runner の中で逐次に実行する（.github/diag/clock-helper-577dd71/run.sh）。条件は run.sh の先頭の説明。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/clock-helper-ubuntu-577dd71]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-clock-helper-577dd71
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      PREVIEW_TEST_PORT: "5491"
+    steps:
+      # guard は HEAD~5（fec6fe8）の spec を読むため、HEAD から fec6fe8 までの 6 commit を取得する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 6
+      - name: Verify the starting commit, its parents and the diagnostic files (verify-source)
+        id: guard
+        shell: bash
+        run: bash .github/diag/clock-helper-577dd71/guard.sh "$RUNNER_TEMP/diag-clock-helper/evidence"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Run every condition (a failing condition does not stop the next)
+        id: run
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          root="$RUNNER_TEMP/diag-clock-helper"
+          bash .github/diag/clock-helper-577dd71/run.sh "$root/evidence" "$root/traces" 2>&1 | tee "$root/evidence/raw.log"
+          code=${PIPESTATUS[0]}
+          printf '%s\n' "$code" > "$root/evidence/run-exit-code"
+          if [ -f "$root/evidence/summary.md" ]; then cat "$root/evidence/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$code"
+      - name: Preserve evidence (reports, logs, exit codes, guard record; no traces)
+        if: always() && steps.guard.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-clock-helper-577dd71-${{ github.run_id }}-${{ github.run_attempt }}-evidence
+          path: ${{ runner.temp }}/diag-clock-helper/evidence/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve traces
+        if: always() && steps.run.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-clock-helper-577dd71-${{ github.run_id }}-${{ github.run_attempt }}-traces
+          path: ${{ runner.temp }}/diag-clock-helper/traces/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Fail only on missing or inconsistent evidence (test results are reported, not judged)
+        if: always() && steps.run.outcome != 'skipped'
+        run: node .github/diag/clock-helper-577dd71/summarize.mjs "$RUNNER_TEMP/diag-clock-helper/evidence" --check
