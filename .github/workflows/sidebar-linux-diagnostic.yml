@@ -1,0 +1,53 @@
+name: Sidebar Tooltip Linux diagnostic (branch only)
+
+on:
+  push:
+    branches: [diag/sidebar-linux-8778ab9]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sidebar-linux-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  selected-cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify fixed parent and diagnostic-only diff
+        run: bash scripts/diagnostics/sidebar-linux.sh verify-source "$RUNNER_TEMP/sidebar-linux"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          cache: npm
+      - name: Install fixed lockfile dependencies
+        timeout-minutes: 3
+        run: npm ci
+      - name: Install Chromium and WebKit
+        timeout-minutes: 4
+        run: npx playwright install --with-deps chromium webkit
+      - name: Record versions and enumerate exactly two Sidebar cases
+        run: bash scripts/diagnostics/sidebar-linux.sh list "$RUNNER_TEMP/sidebar-linux"
+      - name: Run the original Sidebar title once in each desktop browser
+        timeout-minutes: 3
+        run: bash scripts/diagnostics/sidebar-linux.sh run "$RUNNER_TEMP/sidebar-linux"
+      - name: Summarize raw evidence
+        if: always()
+        run: node scripts/diagnostics/sidebar-linux-review.mjs write "$RUNNER_TEMP/sidebar-linux"
+      - name: Preserve raw exit, JSON, traces, source and versions
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sidebar-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sidebar-linux/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Fail on missing evidence or failed selected cases
+        if: always()
+        run: node scripts/diagnostics/sidebar-linux-review.mjs check "$RUNNER_TEMP/sidebar-linux"
