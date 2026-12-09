@@ -1182,12 +1182,40 @@ test.describe("Integration review", () => {
   })
 
   test("stale labels come from the conditions used for the shown result: granularity, workspace region, fixed period", async ({ page }) => {
+    // 3 つの区間では、選んだ後の更新中の表示（200ms 遅らせて表示する）と模擬のサーバーの応答（setTimeout、1500ms）の時刻を偽の時計で決める。
+    // 実時間のままでは、選択肢を選んでから「表示中：…」の断言の評価までを 1500ms 以内に終える前提になる
+    // （遅い環境では、選択肢の click に 2.8 秒、一覧が閉じるのを待つのに 2.7 秒かかり、応答が先に表示されて「表示中：…」が消えていた）。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
+    // n 回目は t0 + n × 60 秒。各区間で runFor で進める時間（1.2 秒）と、resume の後に実時間で進む時間（test の期限以下）を足しても、
+    // 次の時刻に届かない。止めるときに、その時刻までに予定されたタイマーは実行される
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
+    // chooseOption と同じ操作を、一覧を開く前に時計を止めて行う。開く動き（requestAnimationFrame）は runFor で 200ms 進める。
+    // Select の trigger は、一覧を開いてから 400ms 後に、mouseup での選択を受け付けるタイマーを実行する。選択肢はその前に選ぶ
+    // （止めずに続けて選ぶ場合と同じく、このタイマーは実行されずに、一覧が閉じるときに取り消される）。
+    // 選んだ後、更新中の表示の遅延（200ms）より後で、応答（1500ms）より前の時刻まで進める
+    const choosePaused = async (trigger: Locator, name: string, n: number) => {
+      await page.clock.pauseAt(t0 + n * 60_000)
+      await trigger.click()
+      await page.clock.runFor(200)
+      await page.getByRole("option", { name, exact: true }).click()
+      await page.clock.runFor(1000)
+    }
+    // 「表示中：…」を確かめた後、時計を実時間に戻す（応答は 500ms 後に届く）。chooseOption と同じく、一覧が閉じ終わるのを待つ
+    // （閉じる動きは requestAnimationFrame を使うため、時計を戻した後に待つ）
+    const resume = async () => {
+      await page.clock.resume()
+      await expect(page.getByRole("listbox")).toHaveCount(0)
+    }
     await openApp(page, "page=retention")
     const trend = page.getByTestId("retention-trend")
     await expect(trend).toHaveAttribute("data-status", "ready")
     await server(page, (s) => (s.latency.default = 1500))
-    await chooseOption(page, trend.locator("[data-slot=granularity-select]").getByRole("combobox"), "四半期別")
+    await choosePaused(trend.locator("[data-slot=granularity-select]").getByRole("combobox"), "四半期別", 1)
     await expect(trend.locator("[data-slot=analysis-region-stale]")).toContainText("表示中：2025/11/01〜2026/10/31・絞り込みなし・月別の結果（前の条件）")
+    await resume()
     await expect(trend).toHaveAttribute("data-status", "ready", { timeout: 5000 })
 
     await openApp(page, "page=business")
@@ -1195,16 +1223,18 @@ test.describe("Integration review", () => {
     const overview = page.getByTestId("business-overview")
     await expect(overview).toHaveAttribute("data-status", "ready")
     await server(page, (s) => (s.latency.default = 1500))
-    await chooseOption(page, page.getByTestId("analysis-global-filters").locator("[data-slot=analysis-period-select]"), "先月")
+    await choosePaused(page.getByTestId("analysis-global-filters").locator("[data-slot=analysis-period-select]"), "先月", 2)
     // 九州支店のデータは九州・沖縄だけ。「絞り込みなし」と示さない
     await expect(overview.locator("[data-slot=analysis-region-stale]")).toContainText("表示中：2026/11/01〜2026/11/25・九州・沖縄の結果（前の条件）")
+    await resume()
     await expect(overview).toHaveAttribute("data-status", "ready", { timeout: 5000 })
 
     await page.getByLabel("本社（すべての地域）").check()
     await expect(page.getByTestId("business-trend")).toHaveAttribute("data-status", "ready", { timeout: 5000 })
-    await chooseOption(page, page.getByTestId("analysis-region-filter"), "近畿")
+    await choosePaused(page.getByTestId("analysis-region-filter"), "近畿", 3)
     // ページの期間と別の期間を使う推移の領域も、表示中の結果の条件を示す
     await expect(page.getByTestId("business-trend").locator("[data-slot=analysis-region-stale]")).toContainText("表示中：過去 24 か月と今後 3 か月・絞り込みなしの結果（前の条件）")
+    await resume()
     await expect(page.getByTestId("business-trend")).toHaveAttribute("data-status", "ready", { timeout: 5000 })
   })
 
