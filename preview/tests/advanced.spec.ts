@@ -1592,22 +1592,41 @@ test.describe("File Upload", { tag: "@webkit" }, () => {
   })
 
   test("start once on repeated clicks; a late completion after cancel is ignored", async ({ page }) => {
+    // 模擬の送信（150ms ごとに 20%、750ms で 100%）と処理、中止の後に遅れて届く完了の通知（中止から 600ms）は、
+    // ページの setTimeout で進む。中止を押す時点の状態と、遅れて届く通知までの時間は、偽の時計で決める。
+    // 実時間のままでは、中止のボタンを押している間に送信が 100%（uploaded。中止のボタンを出さない状態）になると、
+    // ボタンが外れて click が届かず、中止しないまま進む（「failure, retry and cancel」と同じ）。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻（t0 + 60 秒）で止める。
+    // 止めるときに、その時刻までに予定されたタイマーは実行される
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "file-upload", { clock: false })
     const scope = page.getByTestId("upload-multiple")
     await scope.locator("input[type=file]").setInputFiles([file("一.pdf", 10, "application/pdf"), file("遅延.pdf", 10, "application/pdf")])
+    await page.clock.pauseAt(t0 + 60_000)
     // 連続して押しても、送信は 1 回だけ始まる
     await scope.getByRole("button", { name: "2 件をアップロード" }).dblclick()
     await expect(scope.getByRole("button", { name: "アップロード", exact: true })).toBeDisabled()
     expect(await page.evaluate(() => window.__uploadStarts)).toEqual({ "一.pdf": 1, "遅延.pdf": 1 })
     // 中止の後に、サーバーの完了の通知が遅れて届いても、完了にしない
     const late = scope.locator("[data-slot=file-upload-item]", { hasText: "遅延.pdf" })
+    // 送信の途中（40%）で時計を止めたまま、中止を受け付ける状態であることを確かめてから押す。押している間に状態は変わらない
+    await page.clock.runFor(300)
+    await expect(late.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40")
+    await expect(late.locator("[data-slot=file-upload-status]")).toHaveText("アップロードしています")
     await late.getByRole("button", { name: "遅延.pdfの中止" }).click()
     await expect(late.locator("[data-slot=file-upload-status]")).toHaveText("中止しました")
-    await page.waitForTimeout(900)
+    // 遅れて届く完了の通知（中止から 600ms）の時刻を過ぎるまで進める（従来の実時間の 900ms の待ちと同じ長さ）
+    await page.clock.runFor(900)
+    await flush(page)
     await expect(late.locator("[data-slot=file-upload-status]")).toHaveText("中止しました")
     // 中止の後は再試行できる。もう一度始める
     await late.getByRole("button", { name: "遅延.pdfを再試行" }).click()
     await expect(late.locator("[data-slot=file-upload-status]")).toHaveText("アップロードしています")
+    // 一.pdf の送信と処理が終わる時刻（開始から 750 + 300 + 900ms。ここまでに 1200ms 進めた）を過ぎるまで進める
+    await page.clock.runFor(800)
     await expect(scope.locator("[data-slot=file-upload-item]", { hasText: "一.pdf" }).locator("[data-slot=file-upload-status]")).toHaveText("完了", { timeout: 4000 })
   })
 
