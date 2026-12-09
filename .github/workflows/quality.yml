@@ -21,8 +21,11 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       preview: ${{ steps.scope.outputs.preview }}
+      preview_groups: ${{ steps.scope.outputs.preview_groups }}
       site: ${{ steps.scope.outputs.site }}
       registry: ${{ steps.scope.outputs.registry }}
+      skills: ${{ steps.scope.outputs.skills }}
+      skills_fixtures: ${{ steps.scope.outputs.skills_fixtures }}
       date_only: ${{ steps.date_ready.outputs.date_only }}
       base_sha: ${{ steps.scope.outputs.base_sha }}
     steps:
@@ -69,8 +72,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - id: date_ready
-        if: steps.date_proof.outcome == 'success' && steps.date_upload.outcome == 'success'
-        run: echo 'date_only=true' >> "$GITHUB_OUTPUT"
+        if: ${{ always() && steps.scope.outcome == 'success' }}
+        env:
+          PROOF_OUTCOME: ${{ steps.date_proof.outcome }}
+          UPLOAD_OUTCOME: ${{ steps.date_upload.outcome }}
+        run: |
+          if [ "$PROOF_OUTCOME" = success ] && [ "$UPLOAD_OUTCOME" = success ]; then
+            echo 'date_only=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'date_only=false' >> "$GITHUB_OUTPUT"
+          fi
 
   static:
     needs: plan
@@ -90,19 +101,22 @@ jobs:
       - run: npm run quality:licenses
       - run: npm run deps:verify
       - run: npm audit --audit-level=high
-      - run: npm run typecheck
-      - run: npm run preview:build
-      - run: npm run test:tokens
+      - name: Static typecheck
+        run: npm run typecheck
+      - name: Static preview build
+        run: npm run preview:build
+      - name: Static design tokens
+        run: npm run test:tokens
       - run: npm run site:typecheck
       - run: npm run registry:verify
       - run: node --test scripts/registry/tests/artifact-integrity.test.mjs
-      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/verdict-entry.test.mjs
+      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/quality-summary.test.mjs
       - run: npm run quality:site
       - run: npm run quality:artifact
 
   registry-install:
     needs: [plan, static]
-    if: needs.plan.outputs.registry == 'true' || github.event_name == 'push'
+    if: needs.plan.outputs.registry == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -133,7 +147,7 @@ jobs:
 
   site-browser:
     needs: [plan, static]
-    if: needs.plan.outputs.site == 'true' || github.event_name == 'push'
+    if: needs.plan.outputs.site == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -159,9 +173,57 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  skills-package:
+    needs: plan
+    if: needs.plan.outputs.skills == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Verify the Agent Skill package and fixed source
+        run: |
+          test -f skills/flow-design/scripts/check-package.mjs
+          node skills/flow-design/scripts/check-package.mjs
+
+  skills-fixtures:
+    needs: plan
+    if: needs.plan.outputs.skills_fixtures == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: docs/agent-skills/fixtures/react-host/package-lock.json
+      - name: Build an isolated React fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=docs/agent-skills/fixtures/react-host
+          dest="$RUNNER_TEMP/skills-react-host"
+          test -f "$source/package-lock.json"
+          test -f "$source/scripts/prepare-button.mjs"
+          test ! -e "$dest"
+          cp -R "$source" "$dest"
+          node --check "$dest/scripts/prepare-button.mjs"
+          cd "$dest"
+          npm ci --ignore-scripts
+          npm run build
+
   preview-scoped:
     needs: [plan, static]
-    if: needs.plan.outputs.preview == 'true' && needs.plan.outputs.full != 'true' && github.event_name == 'pull_request'
+    if: needs.plan.outputs.preview == 'true' && needs.plan.outputs.full != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -173,22 +235,49 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium webkit
-      - run: npm run test:components -- --workers=3
-      - name: Preserve browser traces on failure
-        if: failure()
+      - name: Run planned preview groups
+        shell: bash
+        env:
+          PREVIEW_GROUPS: ${{ needs.plan.outputs.preview_groups }}
+        run: |
+          set +e
+          set -o pipefail
+          out="$RUNNER_TEMP/preview-scoped"
+          mkdir -p "$out"
+          scripts/verify/scoped-ci.sh "$PREVIEW_GROUPS" "$out/results" 2>&1 | tee "$out/raw.log"
+          statuses=("${PIPESTATUS[@]}")
+          if [ "${statuses[0]}" -ne 0 ]; then exit "${statuses[0]}"; fi
+          exit "${statuses[1]}"
+      - name: Preserve scoped browser evidence
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: preview-scoped-${{ github.run_id }}
-          path: preview/test-results/
-          if-no-files-found: ignore
+          name: preview-scoped-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/preview-scoped/
+          if-no-files-found: error
           retention-days: 7
 
-  # 全件の検品（CI では 7 段階を 1 回）。最後の job（preview-full）が同じ実行の記録を判定する。
-  # 段階、コマンド、集計、行ごとの判定は、ローカルの full-pair.sh と同じコード（scripts/verify/full-common.sh、verdict.mjs）
-  preview-full-run1:
+  # Seven disjoint browser lanes. Each runner uses the existing project definitions
+  # and three Playwright workers. A failure in one lane does not cancel the others.
+  preview-full-lane:
+    name: preview-full-run1 (${{ matrix.lane }})
     needs: [plan, static]
-    if: ${{ (needs.plan.outputs.full == 'true' || github.event_name == 'push') && needs.plan.outputs.date_only != 'true' }}
+    if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}
+    env:
+      PREVIEW_TEST_PORT: "5489"
+    strategy:
+      fail-fast: false
+      matrix:
+        lane:
+          - ssr
+          - patterns-chromium
+          - patterns-webkit
+          - pages-chromium
+          - pages-webkit
+          - components-chromium
+          - components-webkit
     runs-on: ubuntu-24.04
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -199,35 +288,76 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
-      - name: Record the checkout before run 1
+      - name: Record lane identity and select tests
         shell: bash
-        run: node scripts/quality/preview-full-ci.mjs start "$RUNNER_TEMP/preview-full-run1" 1
-      - name: Full verification run 1
+        run: node scripts/quality/parallel-full-ci.mjs lane-start "$RUNNER_TEMP/preview-full-${{ matrix.lane }}" "${{ matrix.lane }}"
+      - name: Install browsers and run lane
         id: run
         shell: bash
         run: |
           set +e
-          scripts/verify/full-run-ci.sh "$RUNNER_TEMP/preview-full-run1/out" 5489 1
-          code=$?
-          printf '%s\n' "$code" > "$RUNNER_TEMP/preview-full-run1/run-exit-code"
-          exit "$code"
-      - name: Record the checkout after run 1
+          set -o pipefail
+          out="$RUNNER_TEMP/preview-full-${{ matrix.lane }}"
+          scripts/verify/parallel-lane.sh "$out" "${{ matrix.lane }}" 2>&1 | tee "$out/raw.log"
+          statuses=("${PIPESTATUS[@]}")
+          printf '%s\n' "${statuses[0]}" > "$out/run-exit-code"
+          if [ "${statuses[0]}" -ne 0 ]; then exit "${statuses[0]}"; fi
+          exit "${statuses[1]}"
+      - name: Summarize Vite and process anomalies
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/preview-full-${{ matrix.lane }}"
+          test -f "$out/raw.log"
+          node scripts/verify/summarize-log.mjs "$out/raw.log" > "$out/log-summary.json"
+      - name: Record lane completion
         if: always()
         shell: bash
         env:
           RUN_OUTCOME: ${{ steps.run.outcome }}
-        run: node scripts/quality/preview-full-ci.mjs end "$RUNNER_TEMP/preview-full-run1" 1
-      - name: Show verdict
-        if: always()
-        shell: bash
-        run: if test -f "$RUNNER_TEMP/preview-full-run1/out/verdict.json"; then cat "$RUNNER_TEMP/preview-full-run1/out/verdict.json"; else echo 'No verdict produced'; fi
-      - name: Preserve run 1 evidence
+        run: node scripts/quality/parallel-full-ci.mjs lane-end "$RUNNER_TEMP/preview-full-${{ matrix.lane }}" "${{ matrix.lane }}"
+      - name: Preserve lane evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-run1
-          path: ${{ runner.temp }}/preview-full-run1/
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}
+          path: ${{ runner.temp }}/preview-full-${{ matrix.lane }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Keep the established check name while preserving a separate raw result for
+  # the seven real lanes. The aggregate runs after every matrix result.
+  preview-full-run1:
+    needs: [plan, static, preview-full-lane]
+    if: ${{ always() && needs.plan.outputs.date_only != 'true' && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      review_eligible: ${{ steps.aggregate.outputs.review_eligible }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci --ignore-scripts
+      - name: Aggregate raw lane evidence
+        id: aggregate
+        shell: bash
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/parallel-full-ci.mjs aggregate "$RUNNER_TEMP/preview-full-raw"
+      - name: Preserve raw verdict
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-raw-verdict
+          path: ${{ runner.temp }}/preview-full-raw/raw-verdict.json
           if-no-files-found: error
           retention-days: 7
 
@@ -235,7 +365,7 @@ jobs:
   # Environment に required reviewers と prevent self-review がなければ最終判定は失敗する。
   preview-full-review:
     needs: [plan, static, preview-full-run1]
-    if: ${{ always() && needs.plan.result == 'success' && needs.static.result == 'success' && needs.preview-full-run1.result == 'failure' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.static.result == 'success' && needs.preview-full-run1.result == 'failure' && needs.preview-full-run1.outputs.review_eligible == 'true' }}
     runs-on: ubuntu-24.04
     environment: linux-full-failure-review
     steps:
@@ -248,7 +378,7 @@ jobs:
   # plan が成功しなかった場合は範囲が分からないため、実行して不合格にする（skipped を成功の代わりにしない）
   preview-full:
     needs: [plan, static, preview-full-run1, preview-full-review]
-    if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true' || github.event_name == 'push') }}
+    if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -264,7 +394,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      # lockfile の playwright-core/browsers.json を判定に使う。ブラウザの導入・起動はしない。
+      # Judge the raw lane artifacts and protected review without launching browsers.
       - run: npm ci --ignore-scripts
       # judge が GitHub 発行の artifact ID/digest を照合し、ZIP の実バイトを検証してから展開する。
       - name: Judge the run
@@ -273,7 +403,7 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/quality/preview-full-ci.mjs judge "$RUNNER_TEMP/preview-full-judge"
+        run: node scripts/quality/parallel-full-ci.mjs judge "$RUNNER_TEMP/preview-full-judge"
       - name: Judge the date-only inheritance
         if: ${{ always() && needs.plan.outputs.date_only == 'true' }}
         shell: bash
@@ -288,5 +418,44 @@ jobs:
         with:
           name: preview-full-${{ github.run_id }}-${{ github.run_attempt }}-verdict
           path: ${{ runner.temp }}/preview-full-judge/verdict.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # Stable all-scope check for future branch protection. It does not replace
+  # preview-full's raw evidence and protected-review decision.
+  quality-summary:
+    needs:
+      - plan
+      - static
+      - site-browser
+      - registry-install
+      - skills-package
+      - skills-fixtures
+      - preview-scoped
+      - preview-full-lane
+      - preview-full-run1
+      - preview-full-review
+      - preview-full
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Check every applicable Quality job
+        shell: bash
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node scripts/verify/quality-summary.mjs "$RUNNER_TEMP/quality-summary/verdict.json"
+      - name: Preserve scope verdict
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-summary/verdict.json
           if-no-files-found: error
           retention-days: 7
