@@ -1,0 +1,81 @@
+name: diag-window-fix-234efc4
+
+# 一時的な診断。正式な Quality ではなく、main に入れない。正式な判定、公開の経路、正式な設定は変えない。
+# 実時間の窓の修正候補（HEAD^ = 234efc4。cb3df2a で advanced.spec.ts、234efc4 で data-display.spec.ts を変更。
+# 09aac784 の子孫）と、修正前（09aac784 の 2 つの spec の複製）を、同じ runner の中で逐次に実行する
+# （.github/diag/window-fix-234efc4/run.sh）。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/window-fix-ubuntu-234efc4]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-window-fix-234efc4
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PREVIEW_TEST_PORT: "5489"
+    steps:
+      # guard は HEAD、234efc4、cb3df2a、09aac784 の 4 commit の object を読む。fetch-depth: 4 で 09aac784 まで届く
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Verify the candidate commits, the copies of the previous specs and the diagnostic-only diff
+        run: bash .github/diag/window-fix-234efc4/verify-source.sh "$RUNNER_TEMP/diag-window-fix"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install fixed lockfile dependencies
+        timeout-minutes: 5
+        run: npm ci
+      - name: Install browsers
+        timeout-minutes: 6
+        run: npx playwright install --with-deps chromium webkit
+      - name: Run every condition (a failing test does not stop the next condition)
+        id: run
+        timeout-minutes: 30
+        run: |
+          bash .github/diag/window-fix-234efc4/run.sh "$RUNNER_TEMP/diag-window-fix" "$RUNNER_TEMP/diag-window-fix-traces" 2>&1 | tee "$RUNNER_TEMP/run.log"
+          cp "$RUNNER_TEMP/run.log" "$RUNNER_TEMP/diag-window-fix/run.log"
+          if [ -f "$RUNNER_TEMP/diag-window-fix/summary.md" ]; then cat "$RUNNER_TEMP/diag-window-fix/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Preserve evidence without traces (source, versions, report.json, list logs, exit codes, summary)
+        id: evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-window-fix-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/diag-window-fix/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve traces and failure context
+        id: traces
+        if: always() && steps.run.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-window-fix-traces-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/diag-window-fix-traces/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Record artifact IDs and digests
+        if: always()
+        env:
+          EVIDENCE_ID: ${{ steps.evidence.outputs.artifact-id }}
+          EVIDENCE_DIGEST: ${{ steps.evidence.outputs.artifact-digest }}
+          TRACES_ID: ${{ steps.traces.outputs.artifact-id }}
+          TRACES_DIGEST: ${{ steps.traces.outputs.artifact-digest }}
+        run: |
+          printf '\n| artifact | id | digest |\n| --- | --- | --- |\n| evidence | %s | %s |\n| traces | %s | %s |\n' \
+            "$EVIDENCE_ID" "$EVIDENCE_DIGEST" "$TRACES_ID" "$TRACES_DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Fail only on missing or inconsistent evidence (test results are reported, not judged)
+        if: always()
+        run: node .github/diag/window-fix-234efc4/summarize.mjs check "$RUNNER_TEMP/diag-window-fix"
