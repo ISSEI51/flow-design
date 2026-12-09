@@ -504,6 +504,8 @@ test.describe("Account app: scope boundaries", () => {
 
   test("a delivery from the subscription of the first workspace A is rejected after A → B → A", async ({ page }) => {
     await signInAs(page, sato)
+    // 最初の A の購読ができるのを待つ（購読と一覧の取得は、A の権限を確認した後に始まる。一覧の件数が出たら購読もある）
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 3 件")
     // 配信を保留する。保留した配信は、配信した時点の購読者（最初の A の購読）に届く
     await ntf(page, (s) => {
       s.holdDeliveries = true
@@ -913,6 +915,8 @@ test.describe("Account app: settings, permissions and navigation (integration re
 
   test("NTF-1: opening a notification while permissions are re-checked says so and does not mark it read", async ({ page }) => {
     await signInAs(page, sato)
+    // 最初の権限の確認を待ってから再確認を始める（お知らせは、権限を確認した後に取得する。一覧の件数が出たら確認済み）
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 3 件")
     await page.evaluate(() => {
       const s = (window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer
       s.hold.access = true
@@ -922,8 +926,8 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await trigger(page).click()
     const center = page.getByTestId("ntf-center")
     await center.getByRole("button", { name: /担当者に設定されました/ }).first().click()
-    // 再確認中（refreshing）か、前の権限を使えない間（loading）の文。どちらも「権限がない」とは示さない
-    await expect(center).toContainText(/(最新の)?権限を確認しています。確認できてから、もう一度開いてください。/)
+    // 再確認中（refreshing）の文。「権限がない」とは示さない（最初の権限の確認の前は、お知らせを取得しないため開けない）
+    await expect(center).toContainText("最新の権限を確認しています。確認できてから、もう一度開いてください。")
     await expect(center).not.toContainText("権限がありません")
     await expect(page).not.toHaveURL(/page=customer&/)
     await expect(center.locator("[data-notification-id=n-101]")).not.toHaveAttribute("data-read")
