@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import { classify, dateOnlyPlan } from "./plan.mjs"
+import { classify, classifyPreviewGroups, classifySkills, dateOnlyPlan } from "./plan.mjs"
 
 test("date-only plan is unavailable outside the first main push attempt", () => {
   for (const [event, attempt] of [["pull_request", 1], ["push", 2], ["push", 0]]) {
@@ -37,7 +37,11 @@ test("checkout without node_modules plans ordinary PR/main and a date candidate"
       const lines = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("=")))
       rmSync(output)
       assert.equal(lines.base_sha, base)
-      return { plan: JSON.parse(result.stdout), lines }
+      const plan = JSON.parse(result.stdout)
+      assert.equal(lines.preview_groups, plan.previewGroups.join(","))
+      assert.equal(lines.skills, String(plan.skills))
+      assert.equal(lines.skills_fixtures, String(plan.skillsFixtures))
+      return { plan, lines }
     }
     writeFileSync(join(dir, "README.md"), "ordinary change\n")
     git("add", ".")
@@ -74,10 +78,11 @@ test("shared reference root and directories require full verification", () => {
     "preview/src/reference/index.ts",
     "preview/src/reference/services/auth.ts",
     "preview/src/reference/adapter/reference-preview.tsx",
-    "preview/src/ssr/pages-foundation-fixture.tsx",
     "preview/tests/page-errors.ts",
     "preview/playwright.config.ts",
   ]) assert.equal(actual(path).full, true, path)
+  assert.equal(actual("preview/src/ssr/pages-foundation-fixture.tsx").full, false)
+  assert.deepEqual(classifyPreviewGroups(["preview/src/ssr/pages-foundation-fixture.tsx"]), ["SSR"])
 })
 
 test("bounded page and site edits keep their narrower browser scope", () => {
@@ -102,7 +107,8 @@ test("shared and unknown preview paths require full verification", () => {
 })
 
 test("site shell, preview contract, and unknown site paths require full verification", () => {
-  for (const path of ["site/src/app.tsx", "site/src/main.tsx", "site/src/preview-contract.ts", "site/vite.config.ts"]) assert.equal(actual(path).full, true, path)
+  for (const path of ["site/src/main.tsx", "site/src/preview-contract.ts", "site/vite.config.ts"]) assert.equal(actual(path).full, true, path)
+  assert.equal(actual("site/src/app.tsx").full, false)
   for (const path of ["site/src/new-shared.ts", "site/scripts/new-build.mjs", "site/new-config.ts"]) assert.equal(classify([path]).full, true, path)
   assert.deepEqual(actual("site/src/search.tsx"), { full: false, preview: false, site: true, registry: false })
 })
@@ -150,4 +156,62 @@ test("Git rename and deletion classification keeps the original path", () => {
   const narrowToNarrow = change("preview/src/pages/advanced/first.tsx", "preview/src/pages/advanced/second.tsx")
   assert.equal(narrowToNarrow.full, false)
   assert.equal(narrowToNarrow.preview, true)
+})
+
+test("preview group plan includes narrow owners and their dependent verification", () => {
+  const owners = new Map([["button.spec.ts", "Components"], ["pages-dashboard.spec.ts", "Pages"]])
+  const groups = files => classifyPreviewGroups(files, owners)
+  assert.deepEqual(groups(["preview/tests/button.spec.ts"]), ["Components"])
+  assert.deepEqual(groups(["preview/tests/pages-dashboard.spec.ts"]), ["Pages"])
+  assert.deepEqual(groups(["preview/src/reference/pages/dashboard/strategic-preview.tsx"]), ["Pages", "SSR"])
+  assert.deepEqual(groups(["preview/src/pages/data-analysis/operations-dashboard.tsx"]), ["Patterns", "Pages", "SSR"])
+  assert.deepEqual(groups(["preview/src/pages/advanced/demo.tsx"]), ["Components", "SSR"])
+  assert.deepEqual(groups(["registry/pages/dashboard/strategic-dashboard.tsx"]), ["Pages", "SSR"])
+  assert.deepEqual(groups(["registry/patterns/page-layout.tsx"]), ["Patterns", "Pages", "SSR"])
+  assert.deepEqual(groups(["docs/web/components/button.md"]), ["Components"])
+  assert.deepEqual(groups(["docs/web/patterns/app-structure.md"]), ["Patterns"])
+  assert.deepEqual(groups(["docs/web/pages/dashboard.md"]), ["Pages"])
+  assert.deepEqual(groups(["site/src/style.css"]), [])
+  assert.deepEqual(groups(["docs/diagrams/journey-light.svg"]), [])
+  assert.deepEqual(groups(["docs/web/components/button.md", "registry/pages/dashboard/strategic-dashboard.tsx"]),
+    ["Components", "Pages", "SSR"])
+})
+
+test("unknown tests, shared dependencies, locks, workflows, and skills select every preview group", () => {
+  const owners = new Map([["button.spec.ts", "Components"]])
+  for (const path of [
+    "preview/tests/new.spec.ts", "preview/tests/helpers.ts", "preview/src/app.tsx",
+    "registry/components/ui/button.tsx", "registry/lib/date.ts", "registry/metadata/catalog.json",
+    "package-lock.json", ".github/workflows/quality.yml", "scripts/verify/full-common.sh",
+    ".agents/skills/example/SKILL.md", "docs/web/pages/reference-contract.md",
+    "new-root/config.json",
+  ]) assert.deepEqual(classifyPreviewGroups([path], owners), ["Components", "Patterns", "Pages", "SSR"], path)
+  assert.equal(classify(["registry/pages/dashboard/strategic-dashboard.tsx"]).full, false)
+  assert.equal(classify(["registry/patterns/page-layout.tsx"]).full, false)
+  assert.equal(classify([".agents/skills/example/SKILL.md"]).full, true)
+  assert.equal(classify(["new-root/config.json"]).full, true)
+  assert.deepEqual(classify(["docs/diagrams/journey-light.svg"]), { full: false, preview: false, site: true, registry: false })
+})
+
+test("actual pull request path fixtures select site and Skill checks without losing CI safety", () => {
+  const fixture = JSON.parse(readFileSync(new URL("./plan-pr-paths.fixture.json", import.meta.url)))
+  assert.equal(fixture["51"].length, 31)
+  assert.equal(fixture["44"].length, 53)
+  assert.equal(fixture["46"].length, 11)
+  assert.deepEqual(classify(["site/src/app.tsx"]), { full: false, preview: false, site: true, registry: false })
+  assert.deepEqual(classify(["site/content/pages.json"]), { full: false, preview: false, site: true, registry: false })
+  assert.deepEqual(classify(["site/public/brand/GitHub_Invertocat_Black.svg"]), { full: false, preview: false, site: true, registry: false })
+  assert.equal(classify(["site/src/preview-contract.ts"]).full, true)
+  assert.equal(classify(["site/scripts/postbuild.mjs"]).full, true)
+  assert.equal(classify(fixture["51"]).full, true) // This PR also changes a workflow and quality gate scripts.
+  assert.equal(classify(fixture["51"]).site, true)
+  assert.deepEqual(classifySkills(fixture["51"]), { skills: false, skillsFixtures: false })
+  assert.deepEqual(classify(fixture["44"]), { full: false, preview: false, site: true, registry: false })
+  assert.deepEqual(classifySkills(fixture["44"]), { skills: true, skillsFixtures: true })
+  assert.deepEqual(classifyPreviewGroups(fixture["44"]), [])
+  assert.deepEqual(classify(fixture["46"]), { full: false, preview: false, site: false, registry: false })
+  assert.deepEqual(classifySkills(fixture["46"]), { skills: true, skillsFixtures: true })
+  assert.deepEqual(classifyPreviewGroups(fixture["46"]), [])
+  assert.equal(classify(["skills/flow-design/scripts/new-check.mjs"]).full, true)
+  assert.equal(classify(["docs/agent-skills/fixtures/new.bin"]).full, true)
 })

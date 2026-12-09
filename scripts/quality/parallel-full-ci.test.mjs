@@ -1,0 +1,281 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { inspectLane, staticJobProblems } from "./parallel-full-ci.mjs"
+import { LANES, hash, selectionEvidence, selectionFromListings, testsOf } from "./parallel-selection.mjs"
+import { parallelReviewProblems } from "./parallel-review.mjs"
+
+const SHA = "a".repeat(40)
+const TREE = "b".repeat(40)
+const ZIP = "c".repeat(64)
+const REPO = "ISSEI51/flow-design"
+const env = { GITHUB_REPOSITORY: REPO, GITHUB_REF: "refs/heads/main", GITHUB_WORKFLOW_REF: `${REPO}/.github/workflows/quality.yml@refs/heads/main`,
+  GITHUB_EVENT_NAME: "push", GITHUB_RUN_ID: "47", GITHUB_RUN_ATTEMPT: "2", GITHUB_SHA: SHA }
+const github = { repository: REPO, ref: env.GITHUB_REF, workflow: env.GITHUB_WORKFLOW_REF,
+  event: "push", runId: "47", attempt: "2", sha: SHA }
+const checkout = { head: SHA, tree: TREE, inputs: { "package-lock.json": "d".repeat(64) }, nodeVersion: "24.10.0",
+  packages: { vite: "8.3.8", "@playwright/test": "1.65.1" }, browserVersions: { chromium: "159.0.8154.6", webkit: "27.2" } }
+
+function rawTest(project, file, title) {
+  return { id: `${project}\0${file}\0playwright-id\0${title}`, playwrightId: "playwright-id", project, file,
+    titles: [title], expectedStatus: "passed", timeout: 30000, annotations: [] }
+}
+
+function testReport(t, status = "expected") {
+  const outcome = status === "expected" ? "passed" : status === "unexpected" ? "failed" : "skipped"
+  return { config: { version: "1.65.1", workers: 3, maxFailures: 0, shard: null, grep: {}, grepInvert: null,
+    projects: ["desktop", "mobile", "webkit", "webkit-mobile"].map((name) => ({ name, retries: 0, repeatEach: 1, timeout: 30000 })),
+    filteredProjects: ["desktop", "mobile"].map((name) => ({ name })) },
+    suites: [{ title: t.file, file: t.file, specs: [{ id: t.playwrightId, file: t.file, title: t.titles[0],
+      tests: [{ projectId: t.project, projectName: t.project, annotations: [], expectedStatus: "passed", timeout: 30000,
+        status, results: status === "skipped" ? [] : [{ status: outcome }] }] }] }], errors: [],
+    stats: { startTime: "2026-12-09T00:01:00.000Z", duration: 1000,
+      expected: status === "expected" ? 1 : 0, unexpected: status === "unexpected" ? 1 : 0,
+      skipped: status === "skipped" ? 1 : 0, flaky: 0 } }
+}
+
+function laneFixture(change = () => {}) {
+  const dir = mkdtempSync(join(tmpdir(), "parallel-judge-test-"))
+  const lane = "components-chromium"
+  const original = `/home/runner/work/_temp/preview-full-${lane}`
+  const t = rawTest("desktop", "example.spec.ts", "works")
+  const selection = selectionEvidence({ [lane]: [t] }, lane)
+  const report = testReport(t)
+  report.config.argv = [process.execPath, "/repo/node_modules/playwright/cli.js", "test", "-c", "preview/playwright.config.ts",
+    `--test-list=${join(original, "selection.txt")}`, "--project=desktop", "--project=mobile", "--workers=3",
+    "--reporter=list,json", `--output=${join(original, "test-results")}`, "--trace=retain-on-failure"]
+  const log = "Running 1 test using 3 workers\n  1 passed (1s)\n"
+  const base = { schemaVersion: 2, lane, github, job: "preview-full-lane", runnerTemp: "/home/runner/work/_temp", evidenceDir: original,
+    command: { executable: "node_modules/playwright/cli.js", config: "preview/playwright.config.ts",
+      projects: ["desktop", "mobile"], workers: 3, testList: "selection.txt", reporter: "list,json",
+      output: "test-results", trace: "retain-on-failure" },
+    checkout: { sha: SHA, tree: TREE, dirty: 0 }, inputs: checkout.inputs,
+    selection: { jsonSha256: hash(JSON.stringify(selection.selected) + "\n"), listSha256: hash(selection.list), count: 1 },
+    runner: { os: "Linux", arch: "X64" }, environment: { ci: "true", githubActions: "true" },
+    tools: { node: "v24.10.0", npm: "11.0.0", packages: checkout.packages,
+      browserVersions: checkout.browserVersions }, port: 5489 }
+  const state = { dir, lane, t, selection, report, log, exit: "0", start: { ...base, phase: "start", time: "2026-12-09T00:00:00.000Z" },
+    end: { ...base, phase: "end", time: "2026-12-09T00:03:00.000Z", exitCode: 0, rawOutcome: "success" },
+    runtimeVersions: { schemaVersion: 1, lane, measuredAt: "2026-12-09T00:00:25.000Z",
+      packages: { ...checkout.packages }, browserVersions: { chromium: checkout.browserVersions.chromium } },
+    job: { id: 700, name: `preview-full-run1 (${lane})`, run_id: 47, head_sha: SHA, status: "completed", conclusion: "success" },
+    artifact: { id: 701, digest: `sha256:${ZIP}`, zipSha256: ZIP, runId: 47, attempt: 2, sha: SHA, metadataSha: SHA } }
+  change(state)
+  writeFileSync(join(dir, "selection.json"), JSON.stringify(selection.selected) + "\n")
+  writeFileSync(join(dir, "selection.txt"), selection.list)
+  writeFileSync(join(dir, "lane-start.json"), JSON.stringify(state.start))
+  writeFileSync(join(dir, "lane-end.json"), JSON.stringify(state.end))
+  writeFileSync(join(dir, "report.json"), JSON.stringify(state.report))
+  writeFileSync(join(dir, "runtime-versions.json"), JSON.stringify(state.runtimeVersions) + "\n")
+  writeFileSync(join(dir, "raw.log"), state.log)
+  writeFileSync(join(dir, "run-exit-code"), state.exit + "\n")
+  const logSummary = JSON.parse(execFileSync(process.execPath, [new URL("../verify/summarize-log.mjs", import.meta.url).pathname,
+    join(dir, "raw.log")], { encoding: "utf8" }))
+  writeFileSync(join(dir, "log-summary.json"), JSON.stringify(logSummary))
+  writeFileSync(join(dir, "events.jsonl"), [
+    { time: "2026-12-09T00:00:10Z", phase: "browser-install-start", laneId: lane },
+    { time: "2026-12-09T00:00:20Z", phase: "browser-install-end", laneId: lane },
+    { time: "2026-12-09T00:00:30Z", phase: "test-start", laneId: lane },
+    { time: "2026-12-09T00:02:00Z", phase: "test-end", laneId: lane },
+  ].map((v) => JSON.stringify(v)).join("\n") + "\n")
+  writeFileSync(join(dir, "heartbeat.jsonl"), JSON.stringify({ at: "2026-12-09T00:00:15Z",
+    memory: { totalBytes: 100000, freeBytes: 40000 }, progress: { bytes: 0, lastNonHeartbeatOutputAt: null } }) + "\n")
+  state.end.reportSha256 = hash(readFileSync(join(dir, "report.json")))
+  state.end.logSha256 = hash(readFileSync(join(dir, "raw.log")))
+  state.end.logSummarySha256 = hash(readFileSync(join(dir, "log-summary.json")))
+  state.end.eventsSha256 = hash(readFileSync(join(dir, "events.jsonl")))
+  state.end.heartbeatSha256 = hash(readFileSync(join(dir, "heartbeat.jsonl")))
+  state.end.runtimeVersionsSha256 = hash(readFileSync(join(dir, "runtime-versions.json")))
+  writeFileSync(join(dir, "lane-end.json"), JSON.stringify(state.end))
+  return state
+}
+
+function judged(change = () => {}) {
+  const s = laneFixture(change)
+  try { return inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job, artifact: s.artifact }) }
+  finally { rmSync(s.dir, { recursive: true, force: true }) }
+}
+
+test("one lane with one selected result and authenticated raw evidence passes", () => {
+  const result = judged()
+  assert.deepEqual(result.reasons, [])
+  assert.deepEqual(result.failures, [])
+  assert.equal(result.summary.tests, 1)
+})
+
+test("measured browser and installed package versions are required for the selected engine", () => {
+  for (const change of [
+    (s) => { s.runtimeVersions.browserVersions.chromium = "0.0.0.0" },
+    (s) => { s.runtimeVersions.browserVersions = {} },
+    (s) => { s.runtimeVersions.browserVersions.webkit = checkout.browserVersions.webkit },
+    (s) => { s.runtimeVersions.packages.vite = "0.0.0" },
+    (s) => { s.runtimeVersions.packages["@playwright/test"] = "0.0.0" },
+    (s) => { s.runtimeVersions.lane = "pages-chromium" },
+    (s) => { s.runtimeVersions.measuredAt = "2026-12-09T00:01:00.000Z" },
+  ].entries()) assert.notEqual(judged(change[1]).reasons.length, 0, `invalid runtime case ${change[0]}`)
+  const s = laneFixture()
+  try {
+    s.end.runtimeVersionsSha256 = "f".repeat(64)
+    writeFileSync(join(s.dir, "lane-end.json"), JSON.stringify(s.end))
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job,
+      artifact: s.artifact }).reasons.join(), /end record differs/)
+    unlinkSync(join(s.dir, "runtime-versions.json"))
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job,
+      artifact: s.artifact }).reasons.join(), /missing/)
+  } finally { rmSync(s.dir, { recursive: true, force: true }) }
+})
+
+test("a captured Playwright 1.65.1 JSON report retains its project, file, title and result", () => {
+  const real = JSON.parse(readFileSync(new URL("./fixtures/parallel-playwright-report.json", import.meta.url)))
+  const tests = testsOf(real)
+  assert.equal(tests.length, 1)
+  assert.equal(tests[0].project, "desktop")
+  assert.equal(tests[0].file, "cn.spec.ts")
+  assert.deepEqual(tests[0].titles, ["cn() keeps Flow Design classes next to colors"])
+  assert.equal(tests[0].status, "expected")
+  assert.equal(tests[0].results[0].status, "passed")
+  assert.equal(real.config.argv[2], "test")
+})
+
+test("a checked-in runtime test.setTimeout is diagnostic while project and CLI timeout changes fail", () => {
+  const captured = JSON.parse(readFileSync(new URL("./fixtures/parallel-runtime-timeout.json", import.meta.url)))
+  const timeoutCase = captured.cases.find((item) => item.title === "override timeout")
+  assert.equal(timeoutCase.listed.timeout, 30000)
+  assert.equal(timeoutCase.executed.timeout, 60000)
+  assert.equal(timeoutCase.executed.results[0].status, "passed")
+  const useCapturedResult = (s) => {
+    s.report.suites[0].specs[0].tests[0] = { ...timeoutCase.executed, projectId: "desktop", projectName: "desktop" }
+  }
+  const result = judged(useCapturedResult)
+  assert.deepEqual(result.reasons, [])
+  assert.deepEqual(result.summary.timeoutDifferences, [{ id: rawTest("desktop", "example.spec.ts", "works").id,
+    project: "desktop", file: "example.spec.ts", titles: ["works"], listed: 30000, reported: 60000 }])
+  const failed = judged((s) => {
+    useCapturedResult(s)
+    s.report.suites[0].specs[0].tests[0].status = "unexpected"
+    s.report.suites[0].specs[0].tests[0].results[0].status = "failed"
+    s.report.stats = { ...s.report.stats, expected: 0, unexpected: 1 }
+    s.log = "Running 1 test using 3 workers\n  1 failed\n"
+    s.exit = "1"; s.end.exitCode = 1; s.end.rawOutcome = "failure"; s.job.conclusion = "failure"
+  })
+  assert.deepEqual(failed.reasons, [])
+  assert.equal(failed.failures.length, 1)
+  assert.deepEqual(failed.summary.timeoutDifferences, result.summary.timeoutDifferences)
+  for (const change of [
+    (s) => { useCapturedResult(s); s.report.config.projects[0].timeout = 60000 },
+    (s) => { useCapturedResult(s); s.report.config.projects[0].retries = 1 },
+    (s) => { useCapturedResult(s); s.report.config.argv.push("--timeout=60000") },
+    (s) => { useCapturedResult(s); s.report.config.argv.push("--retries=1") },
+    (s) => { useCapturedResult(s); s.report.suites[0].specs[0].tests[0].timeout = -1 },
+  ]) assert.notEqual(judged(change).reasons.length, 0)
+})
+
+test("missing, duplicated and changed selection results are rejected", () => {
+  for (const change of [
+    (s) => { s.report.suites = [] ; s.report.stats.expected = 0 },
+    (s) => { s.report.suites.push(structuredClone(s.report.suites[0])); s.report.stats.expected = 2 },
+    (s) => { s.report.suites[0].specs[0].title = "changed" },
+  ]) assert.notEqual(judged(change).reasons.length, 0)
+  const s = laneFixture()
+  try {
+    unlinkSync(join(s.dir, "report.json"))
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job, artifact: s.artifact }).reasons.join(), /missing/)
+    writeFileSync(join(s.dir, "report.json"), JSON.stringify(s.report))
+    unlinkSync(join(s.dir, "heartbeat.jsonl"))
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job, artifact: s.artifact }).reasons.join(), /missing/)
+  } finally { rmSync(s.dir, { recursive: true, force: true }) }
+})
+
+test("wrong SHA, attempt, job conclusion, skip and exit are rejected", () => {
+  for (const change of [
+    (s) => { s.start.github = { ...github, attempt: "1" } },
+    (s) => { s.end.checkout = { sha: "f".repeat(40), tree: TREE, dirty: 0 } },
+    (s) => { s.artifact.attempt = 1 },
+    (s) => { s.job.conclusion = "skipped" },
+    (s) => { s.report.suites[0].specs[0].tests[0].status = "skipped"; s.report.stats = { ...s.report.stats, expected: 0, skipped: 1 } },
+    (s) => { s.exit = "1" },
+    (s) => { s.start.evidenceDir = "/home/runner/work/_temp/preview-full-other" },
+    (s) => { s.report.config.argv[5] = "--test-list=/home/runner/work/_temp/preview-full-other/selection.txt" },
+    (s) => { s.report.config.argv[10] = "--output=/home/runner/work/_temp/preview-full-other/test-results" },
+    (s) => { s.report.config.argv[8] = "--retries=1" },
+    (s) => { s.report.suites[0].specs[0].tests[0].status = "unexpected";
+      s.report.suites[0].specs[0].tests[0].results[0].status = "timedOut";
+      s.report.stats = { ...s.report.stats, expected: 0, unexpected: 1 } },
+  ]) assert.notEqual(judged(change).reasons.length, 0)
+})
+
+test("one failed test is inventoried by a unique ID and preserves the failed raw outcome", () => {
+  const result = judged((s) => {
+    s.report.suites[0].specs[0].tests[0].status = "unexpected"
+    s.report.suites[0].specs[0].tests[0].results[0].status = "failed"
+    s.report.stats = { ...s.report.stats, expected: 0, unexpected: 1 }
+    s.log = "Running 1 test using 3 workers\n  1 failed\n"
+    s.exit = "1"; s.end.exitCode = 1; s.end.rawOutcome = "failure"; s.job.conclusion = "failure"
+  })
+  assert.deepEqual(result.reasons, [])
+  assert.equal(result.failures.length, 1)
+  assert.match(result.failures[0].id, /^[a-f0-9]{64}$/)
+})
+
+test("group selection rejects overlap and missing full-list tests without fixing a count", () => {
+  const make = (project, file) => ({ title: file, file, specs: [{ id: `${file}-id`, file, title: "works",
+    tests: [{ projectId: project, projectName: project, expectedStatus: "passed", annotations: [], timeout: 30000, results: [], status: "skipped" }] }] })
+  const files = [make("desktop", "a.spec.ts"), make("desktop", "b.spec.ts"), make("webkit", "c.spec.ts"),
+    make("desktop", "d.spec.ts"), make("webkit", "e.spec.ts"), make("desktop", "f.spec.ts"), make("webkit", "g.spec.ts")]
+  const report = (suites) => ({ suites, errors: [], stats: { unexpected: 0 }, config: { projects: ["desktop", "mobile", "webkit", "webkit-mobile"].map((name) => ({ name })) } })
+  const listings = { full: report(files), ssr: report(files.slice(0, 1)), patterns: report(files.slice(1, 3)),
+    pages: report(files.slice(3, 5)), components: report(files.slice(5)) }
+  assert.equal(Object.values(selectionFromListings(listings)).flat().length, 7)
+  assert.throws(() => selectionFromListings({ ...listings, patterns: report(files.slice(0, 3)) }), /overlapping/)
+  assert.throws(() => selectionFromListings({ ...listings, components: report(files.slice(5, 6)) }), /incomplete/)
+})
+
+test("protected approval binds all seven artifacts, jobs, failures and the exact attempt", () => {
+  const artifacts = Object.keys(LANES).map((lane, i) => ({ lane, id: i + 100, digest: `sha256:${String(i).repeat(64)}`,
+    zipSha256: String(i).repeat(64), metadataSha: SHA }))
+  const laneJobs = Object.keys(LANES).map((lane, i) => ({ lane, id: i + 200 }))
+  const aggregateJob = { id: 300 }
+  const reviewJob = { id: 301, status: "completed", conclusion: "success" }
+  const failures = [{ id: "e".repeat(64) }]
+  const rawArtifacts = artifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest })).sort((a, b) => a.lane.localeCompare(b.lane, "en"))
+  const laneJobIds = Object.fromEntries(laneJobs.map((j) => [j.lane, j.id]).sort(([a], [b]) => a.localeCompare(b, "en")))
+  const evidence = { schema: 2, repository: REPO, workflow: env.GITHUB_WORKFLOW_REF, runId: 47, attempt: 2,
+    sha: SHA, tree: TREE, rawArtifacts, laneJobIds, aggregateJobId: 300, reviewJobId: 301,
+    failures: [{ id: failures[0].id, classification: "ci-environment", cause: "Verified runner dependency error", impact: "Affected only this browser verification", evidence: `https://github.com/${REPO}/issues/22`,
+      productProof: null, knownIssue: null }] }
+  const state = { env, checkout, artifacts, laneJobs, aggregateJob, reviewJob, failures, reviewNeed: "success",
+    environment: { id: 5, name: "linux-full-failure-review", can_admins_bypass: false,
+      protection_rules: [{ type: "required_reviewers", prevent_self_review: true,
+        reviewers: [{ type: "User", reviewer: { id: 2, login: "reviewer" } }] }] },
+    approvals: [{ state: "approved", environments: [{ id: 5, name: "linux-full-failure-review" }],
+      user: { id: 2, login: "reviewer" }, comment: JSON.stringify(evidence) }],
+    run: { id: 47, run_attempt: 2, head_sha: SHA, event: "push", repository: { full_name: REPO }, actor: { id: 1 }, triggering_actor: { id: 1 } },
+    pull: null, reviewerAccess: { permission: "read", user: { id: 2, login: "reviewer" } } }
+  assert.deepEqual(parallelReviewProblems(state), [])
+  for (const bad of [
+    { approvals: [] },
+    { approvals: [{ ...state.approvals[0], comment: JSON.stringify({ ...evidence, attempt: 1 }) }] },
+    { approvals: [{ ...state.approvals[0], comment: JSON.stringify({ ...evidence,
+      failures: [{ ...evidence.failures[0], id: "f".repeat(64) }] }) }] },
+    { environment: { ...state.environment, can_admins_bypass: true } },
+    { artifacts: artifacts.map((a, i) => i ? a : { ...a, digest: `sha256:${"f".repeat(64)}` }) },
+    { run: { ...state.run, run_attempt: 1 } },
+    { reviewerAccess: null },
+    { reviewNeed: "skipped" },
+  ]) assert.notEqual(parallelReviewProblems({ ...state, ...bad }).length, 0)
+})
+
+test("static's three verification steps must succeed once in the same attempt", () => {
+  const job = (name) => ({ name, run_id: 47, run_attempt: 2, head_sha: SHA, status: "completed", conclusion: "success" })
+  const staticJob = { ...job("static"), steps: ["Static typecheck", "Static preview build", "Static design tokens"]
+    .map((name, i) => ({ name, number: i + 1, status: "completed", conclusion: "success" })) }
+  const jobs = { plan: job("plan"), static: staticJob }
+  assert.deepEqual(staticJobProblems(jobs, env, SHA), [])
+  assert.notEqual(staticJobProblems({ ...jobs, static: { ...staticJob, steps: staticJob.steps.slice(1) } }, env, SHA).length, 0)
+  assert.notEqual(staticJobProblems({ ...jobs, static: { ...staticJob, steps: [...staticJob.steps, staticJob.steps[0]] } }, env, SHA).length, 0)
+  assert.notEqual(staticJobProblems({ ...jobs, static: { ...staticJob, run_attempt: 1 } }, env, SHA).length, 0)
+  assert.notEqual(staticJobProblems({ ...jobs, static: { ...staticJob, steps: staticJob.steps.map((s, i) => i === 1 ? { ...s, conclusion: "skipped" } : s) } }, env, SHA).length, 0)
+})
