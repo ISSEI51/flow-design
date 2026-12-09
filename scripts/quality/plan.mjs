@@ -127,9 +127,12 @@ const fullSha = /^[a-f0-9]{40}$/
 //   was made on 1a28c90), and an older base adds the base branch's own changes to the range.
 // - push: github.event.before is the branch tip before this push, so before..head is the pushed commits.
 // When the range cannot be established, every check runs (full) and the reason is recorded: a head that
-// is not a commit, a pull_request head that is not a two-parent merge commit, a second parent that is
-// not the event's pull request head, a parent or before commit that is not in the clone (shallow fetch),
-// a zero or missing before, a before that is not an ancestor of head (rewritten history), or another event.
+// is not a full commit SHA or not in the clone, a pull_request head that is not a two-parent merge commit,
+// a missing pull request head SHA, a second parent that is not the event's pull request head, a first
+// parent that is not in the clone (shallow fetch), a zero or missing before, a before that is not in the
+// clone (in a clone that is not shallow: no fetched ref reaches it, as after a force push; in a shallow
+// clone the fetch depth is a second possible cause), a before that is not an ancestor of head (rewritten
+// history), or an event other than pull_request and push.
 export function resolveRange({ event, head, prHead, before, git }) {
   const unresolved = (reason) => ({ event: event ?? null, base: null, head: head ?? null, source: "unresolved", reason })
   const commit = (sha) => { try { git(["cat-file", "-e", `${sha}^{commit}`]); return true } catch { return false } }
@@ -147,7 +150,17 @@ export function resolveRange({ event, head, prHead, before, git }) {
   }
   if (event === "push") {
     if (!fullSha.test(before ?? "") || /^0+$/.test(before)) return unresolved(`push before is not a previous commit: ${JSON.stringify(before ?? null)}`)
-    if (!commit(before)) return unresolved(`push before ${before} is not in the clone (shallow fetch)`)
+    if (!commit(before)) {
+      // A clone that is not shallow has every commit reachable from its fetched refs, so before is missing only
+      // when none of them reaches it (a force push moved the branch away from it). A shallow clone can also
+      // miss it because of the fetch depth, and the two causes cannot be told apart from the clone.
+      let shallow = null
+      try { shallow = git(["rev-parse", "--is-shallow-repository"]).trim() } catch {}
+      return unresolved(shallow === "false"
+        ? `push before ${before} is not in the clone, which is not shallow: no fetched ref reaches it (for example after a force push)`
+        : `push before ${before} is not in the clone, which is ${shallow === "true" ? "shallow" : "of unknown depth"}: ` +
+          "the fetch depth or a force push can have left it out, and the two causes cannot be told apart")
+    }
     try { git(["merge-base", "--is-ancestor", before, head]) } catch {
       return unresolved(`push before ${before} is not an ancestor of ${head} (rewritten history)`)
     }

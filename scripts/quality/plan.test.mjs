@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import { LANES_BY_PREVIEW_GROUP, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, scopedLanes } from "./plan.mjs"
+import { LANES_BY_PREVIEW_GROUP, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, resolveRange, scopedLanes } from "./plan.mjs"
 import { LANES, PLAN_GROUPS, lanesForPlanGroups } from "./parallel-selection.mjs"
 
 test("date-only plan is unavailable outside the first main push attempt", () => {
@@ -421,6 +421,65 @@ test("plan step: other unresolved ranges select every check and record the reaso
     const discarded = f.commit("discarded")
     everyCheck(runPlanStep(f.dir, pushContext(merge, discarded)), /is not an ancestor of/)
   } finally { rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test("plan step: an event other than pull_request and push has no range and selects every check", () => {
+  const f = rangeFixture()
+  try {
+    // The head carries scoped spec changes only, so an empty or guessed range would not select every check.
+    const { merge } = pullRequest(f, { advanceBase: false })
+    for (const event_name of ["workflow_dispatch", "merge_group"])
+      everyCheck(runPlanStep(f.dir, { event_name, sha: merge, event: {} }), new RegExp(`^event "${event_name}" has no defined range$`))
+  } finally { rmSync(f.dir, { recursive: true, force: true }) }
+})
+
+test("plan step: a push whose before is not in the clone states whether the clone is shallow", () => {
+  const f = rangeFixture()
+  const full = mkdtempSync(join(tmpdir(), "flow-quality-plan-force-"))
+  const shallow = mkdtempSync(join(tmpdir(), "flow-quality-plan-shallow-push-"))
+  const inClone = (dir, sha) => spawnSync("git", ["cat-file", "-e", `${sha}^{commit}`], { cwd: dir }).status === 0
+  const isShallow = (dir) => execFileSync("git", ["rev-parse", "--is-shallow-repository"], { cwd: dir, encoding: "utf8" }).trim()
+  try {
+    // Force push: main pointed at `before`, then moved to a commit that does not contain it. No ref reaches
+    // `before` any more, so a clone that is not shallow does not contain it.
+    f.write(SPEC_A, "before the force push\n")
+    const before = f.commit("before the force push")
+    f.git("reset", "-q", "--hard", f.root)
+    f.write(SPEC_B, "after the force push\n")
+    const forced = f.commit("after the force push")
+    execFileSync("git", ["clone", "-q", "--no-local", `file://${f.dir}`, full])
+    assert.equal(isShallow(full), "false")
+    assert.equal(inClone(full, forced), true)
+    assert.equal(inClone(full, before), false)
+    everyCheck(runPlanStep(full, pushContext(forced, before)),
+      /^push before [a-f0-9]{40} is not in the clone, which is not shallow: no fetched ref reaches it \(for example after a force push\)$/)
+    // Shallow clone of an ordinary push: before is the parent of the pushed head, left out by the fetch depth.
+    f.write(SPEC_A, "pushed\n")
+    const pushed = f.commit("pushed")
+    execFileSync("git", ["clone", "-q", "--depth", "1", "--no-local", `file://${f.dir}`, shallow])
+    assert.equal(isShallow(shallow), "true")
+    assert.equal(inClone(shallow, pushed), true)
+    assert.equal(inClone(shallow, forced), false)
+    everyCheck(runPlanStep(shallow, pushContext(pushed, forced)),
+      /^push before [a-f0-9]{40} is not in the clone, which is shallow: the fetch depth or a force push can have left it out, and the two causes cannot be told apart$/)
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true })
+    rmSync(full, { recursive: true, force: true })
+    rmSync(shallow, { recursive: true, force: true })
+  }
+})
+
+test("a push before that is not in a clone of unknown depth names both possible causes", () => {
+  const head = "a".repeat(40)
+  const before = "b".repeat(40)
+  // Only the head is in the clone, and `git rev-parse --is-shallow-repository` fails (Git before 2.15).
+  const git = (args) => {
+    if (args.join(" ") === `cat-file -e ${head}^{commit}`) return ""
+    throw new Error(`git ${args.join(" ")} failed`)
+  }
+  assert.deepEqual(resolveRange({ event: "push", head, before, git }), { event: "push", base: null, head, source: "unresolved",
+    reason: `push before ${before} is not in the clone, which is of unknown depth: ` +
+      "the fetch depth or a force push can have left it out, and the two causes cannot be told apart" })
 })
 
 test("plan step derives the range from the checked-out commit, not from the event's base SHA", () => {
