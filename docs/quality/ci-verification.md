@@ -82,7 +82,9 @@ traceは、`patterns-webkit` laneの `webkit` project（desktop WebKit）だけ�
 - 実行したlaneの `selection.json` の和集合が、計画した区分のnpm scriptによる列挙と一致し、各IDが1回だけ現れる。
 - テストの失敗が1件でもあれば失敗する（変更範囲限定の検品に保護reviewの経路はない）。
 
-`quality-summary` は、変更範囲限定の検品では `preview-scoped-lane` と `preview-scoped` のsuccessに加えて、`plan` の `scoped_lanes`、`preview-scoped` の出力 `lanes`（判定器が検査したlane）、`preview_groups` から求めたlaneの一覧の3つが一致することを要求する。それ以外の範囲では両jobのskippedと `scoped_lanes=[]` を要求する。全件の `preview-full-lane`、`preview-full-run1`、`preview-full-review`、`preview-full` の条件と判定は変更しない。
+`quality-summary` は、変更範囲限定の検品では `preview-scoped-lane` と `preview-scoped` のsuccessに加えて、`plan` の `scoped_lanes`、`preview-scoped` の出力 `lanes`（判定器が原票の検査を行ったlane。合否を問わない。判定器が例外で中断したときは `[]`）、`preview_groups` から求めたlaneの一覧の3つが一致することを要求する。それ以外の範囲では両jobのskippedと `scoped_lanes=[]` を要求する。全件の `preview-full-lane`、`preview-full-run1`、`preview-full-review`、`preview-full` の条件と判定は変更しない。
+
+変更範囲限定の検品を再実行するときは、GitHub Actionsの「Re-run all jobs」を使う。判定器が照合するlaneのjobとartifact（`preview-scoped-<run>-<attempt>-<lane>`）は、判定器と同じattemptのものに限られる。「Re-run failed jobs」では前のattemptで成功したlaneのjobが再実行されず、そのlaneの新しいattemptのartifactが作られないため、判定器はそのlaneを欠けたlaneとして失敗にする。
 
 `aggregate` は8 laneの原票を検査し、`raw-verdict.json` に `schemaVersion: 2`、`decision: "raw"`、`verdict`、`reviewEligible`、`failedTests`、`lanes`、run ID・attempt・SHA・treeを記録する。`judge` は再取得した原票とGitHubのjob・承認記録を評価し、`verdict.json` に `decision: "raw-pass"`、`"evaluated-failures"`、`"raw-invalid"`、`"review-rejected"` または `"error"` を記録する。`rawOutcome` と最終 `verdict` は別の値であり得る。再実行のartifactは新しいattemptの証跡である。古いattemptのファイルを新しいattemptへ混ぜない。token、認証header、cookie、全環境変数、機密を含むtraceを無確認でartifactに載せない。
 
