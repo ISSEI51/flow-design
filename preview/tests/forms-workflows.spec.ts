@@ -304,8 +304,17 @@ test.describe("Create & Edit: validation and the save button", { tag: "@webkit" 
     const submit = submitOf(page, "ce")
     await enabled(submit)
     await server(page, (s) => (s.saveMode = "fail"))
+    // 保存の応答を保留する。保存中の表示は応答を返すまで続くため、応答の時間（150 ms）や、操作から判定までの時間に依らずに確かめられる
+    await hold(page, "save")
     await submit.dblclick()
+    // 2 回目のクリックでは送らない：保留している要求は 1 件だけ
+    await expect.poll(() => heldCount(page, { kind: "save", key: "create-customer" })).toBe(1)
     await expect(submit).toHaveAttribute("data-loading")
+    expect(await requests(page, "create-customer")).toHaveLength(1)
+    // 失敗の応答を返す
+    await hold(page, "save", false)
+    expect(await release(page, { kind: "save", key: "create-customer" })).toBe(1)
+    await expect(submit).not.toHaveAttribute("data-loading")
     await expect(page.getByTestId("ce-form-error")).toContainText("入力した内容は残っています")
     expect(await requests(page, "create-customer")).toHaveLength(1)
     await expect(page.locator("#ce-company")).toHaveValue("株式会社テスト")
