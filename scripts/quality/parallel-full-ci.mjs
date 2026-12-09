@@ -13,6 +13,8 @@ import { LANES, hash, lanesForPlanGroups, listCurrentCheckout, listCurrentListin
   selectedFromFiles, selectionEvidence, selectionFromListings, testIdentity, testsOf } from "./parallel-selection.mjs"
 import { checkedInRuntimeSkip } from "./parallel-skip-source.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
+import { RUNNER_INFO_FILE, captureRunnerInfo, runnerEnvironment, runnerEnvironments, runnerEnvironmentsMarkdown,
+  unavailableRunnerInfo } from "../verify/runner-info.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const sha = /^[a-f0-9]{40}$/
@@ -57,7 +59,8 @@ export function inputHashes(repo = root) {
   const files = fileHashes(repo)
   for (const file of ["scripts/quality/parallel-full-ci.mjs", "scripts/quality/parallel-selection.mjs",
     "scripts/quality/parallel-skip-source.mjs", "scripts/quality/parallel-review.mjs",
-    "scripts/verify/parallel-lane.sh", "scripts/verify/measure-runtime-versions.mjs"]) files[file] = bytesHash(join(repo, file))
+    "scripts/verify/parallel-lane.sh", "scripts/verify/measure-runtime-versions.mjs", "scripts/verify/runner-info.mjs"])
+    files[file] = bytesHash(join(repo, file))
   return files
 }
 
@@ -155,11 +158,26 @@ export function runtimeSkipFromSource(test, annotation, runnerCli, report, repo 
   return checkedInRuntimeSkip(test, annotation, runnerCli, report, repo)
 }
 
+/**
+ * The lane's runner-info.json as one entry of the verdicts' runner environment list. A missing, unreadable or malformed
+ * file is stated in the entry; it is never a verdict reason (the runner environment is not used for pass or fail).
+ */
+export function laneRunnerEnvironment(dir, lane) {
+  const file = join(dir, RUNNER_INFO_FILE)
+  try {
+    if (!existsSync(file)) return runnerEnvironment(lane, null, `${RUNNER_INFO_FILE} is missing`)
+    let info
+    try { info = json(file) } catch (error) { return runnerEnvironment(lane, null, `${RUNNER_INFO_FILE} is not readable JSON: ${error.message}`) }
+    return runnerEnvironment(lane, info)
+  } catch (error) { return runnerEnvironment(lane, null, `${RUNNER_INFO_FILE} could not be read: ${error?.message ?? error}`) }
+}
+
 /** Validate one extracted artifact against a fresh selection from the judged checkout. */
 export function inspectLane({ dir, lane, env, checkout, selection, laneListing, job, artifact, scope = LANE_SCOPES.full }) {
   const reasons = []
   const failures = []
   const where = (message) => `${lane}: ${message}`
+  const runner = laneRunnerEnvironment(dir, lane)
   let start, end, saved, report, rawLog, exit, logSummary, events, heartbeat, runtimeVersions
   try {
     start = json(join(dir, "lane-start.json")); end = json(join(dir, "lane-end.json"))
@@ -169,7 +187,7 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
     heartbeat = read(join(dir, "heartbeat.jsonl")).trim().split("\n").map((line) => JSON.parse(line))
     runtimeVersions = json(join(dir, "runtime-versions.json"))
     rawLog = read(join(dir, "raw.log")); exit = read(join(dir, "run-exit-code")).trim()
-  } catch (error) { return { reasons: [where(`required raw evidence is missing or invalid: ${error.message}`)], failures } }
+  } catch (error) { return { reasons: [where(`required raw evidence is missing or invalid: ${error.message}`)], failures, runner } }
   if (!rawLog.trim() || !/^(0|[1-9][0-9]*)$/.test(exit)) reasons.push(where("raw log or exit code is invalid"))
   if (JSON.stringify(saved.selected) !== JSON.stringify(selection.selected) || saved.list !== selection.list) reasons.push(where("selected tests differ from the judged checkout"))
   reasons.push(...recordProblems(start, { env, checkout, lane, phase: "start", selection, scope }))
@@ -319,7 +337,7 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
       job.status !== "completed" || job.name !== scope.jobName(lane) ||
       (job.run_attempt !== undefined && job.run_attempt !== Number(env.GITHUB_RUN_ATTEMPT)) ||
       job.conclusion !== (failures.length ? "failure" : "success")) reasons.push(where("GitHub matrix job conclusion or identity differs"))
-  return { reasons, failures, summary: { lane, tests: actual.length, expected: stats?.expected ?? null, skipped: stats?.skipped ?? null,
+  return { reasons, failures, runner, summary: { lane, tests: actual.length, expected: stats?.expected ?? null, skipped: stats?.skipped ?? null,
     failures: failures.length, exitCode: Number(exit), startedAt: start?.time ?? null, endedAt: end?.time ?? null,
     timeoutDifferences, runtimeVersions, artifact: artifact && { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }, jobId: job?.id ?? null } }
 }
@@ -459,6 +477,7 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   const artifacts = []
   const summaries = []
   const failures = []
+  const runners = []
   for (const lane of Object.keys(LANES)) {
     const artifact = await verifiedArtifact({ repository: env.GITHUB_REPOSITORY, token, get,
       runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, metadataSha,
@@ -471,10 +490,11 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
       laneListing, job: jobs.lanes.find((job) => job.lane === lane), artifact })
     reasons.push(...result.reasons)
     failures.push(...result.failures)
+    runners.push(result.runner)
     if (result.summary) summaries.push(result.summary)
   }
   if (new Set(failures.map((failure) => failure.id)).size !== failures.length) reasons.push("duplicate failure ID across lanes")
-  return { reasons, failures, summaries, artifacts, jobs }
+  return { reasons, failures, summaries, artifacts, jobs, runners }
 }
 
 /** Authenticate and inspect exactly the planned scoped lanes; no protected review applies to a scoped run. */
@@ -495,6 +515,7 @@ export async function collectScoped({ dir, env, checkout, get, token, listings, 
   const failures = []
   const laneSelections = {}
   const inspected = []
+  const runners = []
   for (const lane of lanes) {
     const artifact = await verifiedArtifact({ repository: env.GITHUB_REPOSITORY, token, get,
       runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, metadataSha,
@@ -506,6 +527,7 @@ export async function collectScoped({ dir, env, checkout, get, token, listings, 
     const result = inspectLane({ dir: join(dir, lane), lane, env, checkout, selection: selected, laneListing,
       job: jobs.lanes.find((job) => job.lane === lane), artifact, scope: LANE_SCOPES.scoped })
     inspected.push(lane)
+    runners.push(result.runner)
     reasons.push(...result.reasons)
     failures.push(...result.failures)
     if (result.summary) summaries.push(result.summary)
@@ -517,7 +539,7 @@ export async function collectScoped({ dir, env, checkout, get, token, listings, 
   const laneResult = needs?.["preview-scoped-lane"]?.result
   if (laneResult !== (failures.length ? "failure" : "success")) reasons.push(`NEEDS_JSON scoped lane result differs: ${laneResult ?? "missing"}`)
   const executed = Object.values(laneSelections).reduce((sum, selected) => sum + selected.length, 0)
-  return { labels, lanes, inspected, reasons, failures, summaries, artifacts,
+  return { labels, lanes, inspected, reasons, failures, summaries, artifacts, runners,
     coverage: { plannedGroupTests: groupTests.size, executedLaneSelections: executed } }
 }
 
@@ -548,7 +570,7 @@ export async function decide({ raw, env, checkout, needs, get }) {
   const base = { schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: env.GITHUB_RUN_ID,
     attempt: env.GITHUB_RUN_ATTEMPT, repository: env.GITHUB_REPOSITORY, workflow: env.GITHUB_WORKFLOW_REF,
     sha: checkout.head, tree: checkout.tree, rawOutcome: failed ? "failure" : "success", rawReasons: raw.reasons,
-    lanes: raw.summaries, failedTests: raw.failures, reasons }
+    lanes: raw.summaries, failedTests: raw.failures, reasons, runnerEnvironments: runnerEnvironments(raw.runners ?? []) }
   if (reasons.length) return base
   if (!failed) return { ...base, verdict: "pass", decision: "raw-pass", reasons: [] }
   const reviewJobs = raw.jobs.review
@@ -574,7 +596,34 @@ export async function decide({ raw, env, checkout, needs, get }) {
     reasons: reviewReasons, reviewer }
 }
 
-export async function commandMain(argv, env = process.env) {
+/**
+ * Capture the runner environment and write runner-info.json into the lane evidence directory. A capture or write that
+ * fails is printed and recorded in the file where possible; it never stops lane-start.
+ */
+export function recordRunnerInfo(target, lane, env, capture = captureRunnerInfo) {
+  let info
+  try { info = capture({ lane, env }) } catch (error) { info = unavailableRunnerInfo(lane, new Date().toISOString(), error) }
+  try {
+    writeFileSync(join(target, RUNNER_INFO_FILE), JSON.stringify(info) + "\n")
+  } catch (error) {
+    console.error(`${RUNNER_INFO_FILE} was not written: ${error?.message ?? error}`)
+    return info
+  }
+  const entry = runnerEnvironment(lane, info)
+  console.log(`RUNNER-INFO ${JSON.stringify({ lane, provider: entry.provider, region: entry.region, cpuModel: entry.cpuModel,
+    logicalCpus: entry.logicalCpus, nproc: entry.nproc, memoryTotalBytes: entry.memoryTotalBytes, notCaptured: entry.errors })}`)
+  return info
+}
+
+// The job summary table is a display of the verdict file; a failure to append it does not change the verdict.
+function appendRunnerSummary(env, environments) {
+  if (!env.GITHUB_STEP_SUMMARY || !environments) return
+  try { appendFileSync(env.GITHUB_STEP_SUMMARY, runnerEnvironmentsMarkdown(environments)) }
+  catch (error) { console.error(`job summary was not written: ${error?.message ?? error}`) }
+}
+
+/** deps replaces the checkout, the listing and the runner capture of lane-start in tests. */
+export async function commandMain(argv, env = process.env, deps = {}) {
   const [command, target, lane] = argv
   if (!target) throw new Error("usage: parallel-full-ci.mjs <lane-start|lane-end> <evidence-dir> <lane> | <aggregate|judge|scoped-judge> <judge-dir>")
   const scope = scopeOfJob(env.GITHUB_JOB)
@@ -582,10 +631,18 @@ export async function commandMain(argv, env = process.env) {
     if (!LANES[lane] || existsSync(target)) throw new Error("lane-start needs a new evidence directory and a valid lane")
     if (!env.RUNNER_TEMP || resolve(target) !== join(resolve(env.RUNNER_TEMP), `${scope.prefix}-${lane}`))
       throw new Error("lane-start evidence directory is outside its fixed runner path")
-    const checkout = checkoutOf(root)
+    // The runner environment is captured first, before the checkout and selection checks, and written once the
+    // evidence directory exists. Its capture cannot fail lane-start.
+    let captured
+    try {
+      const info = (deps.captureRunnerInfo ?? captureRunnerInfo)({ lane, env })
+      captured = () => info
+    } catch (error) { captured = () => { throw error } }
+    const checkout = (deps.checkoutOf ?? checkoutOf)(root)
     if (checkout.head !== env.GITHUB_SHA || checkout.dirty !== 0) throw new Error("lane checkout is not clean or does not match github.sha")
-    const selected = selectionEvidence(listCurrentCheckout(root), lane)
+    const selected = selectionEvidence((deps.listCurrentCheckout ?? listCurrentCheckout)(root), lane)
     mkdirSync(target, { recursive: true })
+    recordRunnerInfo(target, lane, env, captured)
     writeFileSync(join(target, "selection.json"), JSON.stringify(selected.selected) + "\n")
     writeFileSync(join(target, "selection.txt"), selected.list)
     const record = laneRecord({ env: { ...env, EVIDENCE_DIR: target }, lane, phase: "start", selection: selected })
@@ -615,11 +672,13 @@ export async function commandMain(argv, env = process.env) {
       inspected = raw.inspected
       result = { schemaVersion: 2, scope: "scoped", ...scopedDecision(raw), previewGroups: raw.labels, plannedLanes: raw.lanes,
         reasons: raw.reasons, failedTests: raw.failures, lanes: raw.summaries, coverage: raw.coverage,
+        runnerEnvironments: runnerEnvironments(raw.runners),
         artifacts: raw.artifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest })),
         runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree }
     } catch (error) { result = { schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)] } }
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `lanes=${JSON.stringify(inspected)}\n`)
     writeFileSync(join(target, "verdict.json"), JSON.stringify(result) + "\n")
+    appendRunnerSummary(env, result.runnerEnvironments)
     console.log(JSON.stringify(result, null, 2))
     return result.verdict === "pass" ? 0 : 1
   }
@@ -639,8 +698,8 @@ export async function commandMain(argv, env = process.env) {
       const reviewEligible = reasons.length === 0 && raw.failures.length > 0
       result = { schemaVersion: 2, verdict: reasons.length || raw.failures.length ? "fail" : "pass", decision: "raw",
         reviewEligible,
-        reasons, failedTests: raw.failures, lanes: raw.summaries, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT,
-        sha: checkout.head, tree: checkout.tree }
+        reasons, failedTests: raw.failures, lanes: raw.summaries, runnerEnvironments: runnerEnvironments(raw.runners),
+        runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree }
     } else result = await decide({ raw, env, checkout, needs: needsOf(env), get })
   } catch (error) { result = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)] } }
   if (command === "aggregate") {
@@ -648,6 +707,7 @@ export async function commandMain(argv, env = process.env) {
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `review_eligible=${result.reviewEligible ? "true" : "false"}\n`)
   }
   writeFileSync(join(target, command === "aggregate" ? "raw-verdict.json" : "verdict.json"), JSON.stringify(result) + "\n")
+  appendRunnerSummary(env, result.runnerEnvironments)
   console.log(JSON.stringify(result, null, 2))
   return result.verdict === "pass" ? 0 : 1
 }

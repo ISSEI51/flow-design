@@ -1,13 +1,14 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, inputHashes, inspectLane, laneTrace,
-  laneTraceProfile, requireCurrentLaneArtifacts, requireScopedLaneArtifacts, runtimeSkipFromSource, scopedCoverageProblems,
+import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, decide, inputHashes, inspectLane, laneTrace,
+  laneTraceProfile, recordRunnerInfo, requireCurrentLaneArtifacts, requireScopedLaneArtifacts, runtimeSkipFromSource, scopedCoverageProblems,
   scopedDecision, scopedPlan, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
+import { captureRunnerInfo } from "../verify/runner-info.mjs"
 import { LANES, hash, lanesForPlanGroups, plannedGroupTests, selectionEvidence, selectionFromListings, testIdentity, testListLine,
   testsOf } from "./parallel-selection.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
@@ -23,9 +24,10 @@ const github = { repository: REPO, ref: env.GITHUB_REF, workflow: env.GITHUB_WOR
 const checkout = { head: SHA, tree: TREE, inputs: { "package-lock.json": "d".repeat(64) }, nodeVersion: "24.10.0",
   packages: { vite: "8.3.8", "@playwright/test": "1.65.1" }, browserVersions: { chromium: "159.0.8154.6", webkit: "27.2" } }
 
-test("lane input digests include the checked-in skip verifier", () => {
+test("lane input digests include the checked-in skip verifier and the runner environment capture", () => {
   assert.equal(inputHashes()["scripts/quality/parallel-skip-source.mjs"],
     hash(readFileSync(new URL("./parallel-skip-source.mjs", import.meta.url))))
+  assert.equal(inputHashes()["scripts/verify/runner-info.mjs"], hash(readFileSync(new URL("../verify/runner-info.mjs", import.meta.url))))
 })
 
 function rawTest(project, file, title) {
@@ -82,6 +84,9 @@ function laneFixture(change = () => {}, lane = "components-chromium", project = 
   writeFileSync(join(dir, "runtime-versions.json"), JSON.stringify(state.runtimeVersions) + "\n")
   writeFileSync(join(dir, "raw.log"), state.log)
   writeFileSync(join(dir, "run-exit-code"), state.exit + "\n")
+  // runner-info.json is written only when a test sets it (a string is written as is).
+  if (state.runnerInfo !== undefined) writeFileSync(join(dir, "runner-info.json"),
+    typeof state.runnerInfo === "string" ? state.runnerInfo : JSON.stringify(state.runnerInfo) + "\n")
   const logSummary = JSON.parse(execFileSync(process.execPath, [new URL("../verify/summarize-log.mjs", import.meta.url).pathname,
     join(dir, "raw.log")], { encoding: "utf8" }))
   writeFileSync(join(dir, "log-summary.json"), JSON.stringify(logSummary))
@@ -115,6 +120,113 @@ test("one lane with one selected result and authenticated raw evidence passes", 
   assert.deepEqual(result.reasons, [])
   assert.deepEqual(result.failures, [])
   assert.equal(result.summary.tests, 1)
+})
+
+// A runner-info.json as lane-start writes it on an Azure runner (values of run 48352859081 pages-webkit where known).
+function runnerInfo(lane, change = () => {}) {
+  const info = { schemaVersion: 1, lane, capturedAt: "2026-12-09T00:00:01.000Z",
+    cpu: { model: "AMD EPYC 7763 64-Core Processor", vendor: "AuthenticAMD", logicalCpus: 4, nproc: 4, threadsPerCore: 2,
+      coresPerSocket: 2, sockets: 1, hypervisorVendor: "Microsoft", cgroupCpuMax: "max 100000" },
+    memory: { totalBytes: 16759283712, availableBytes: 15000000000 },
+    os: { id: "ubuntu", versionId: "24.04", prettyName: "Ubuntu 24.04.3 LTS", kernel: "6.11.0-1018-azure" },
+    runner: { name: "GitHub Actions 1000001017", os: "Linux", arch: "X64", environment: "github-hosted", imageOS: "ubuntu24",
+      imageVersion: "20261129.29.1" },
+    host: { provider: "Azure", region: "eastus2", setupInfo: "/home/runner/actions-runner/cached/.setup_info",
+      provisioner: "Hosted Compute Agent", provisionerVersion: "20261111.635", image: "ubuntu-24.04", imageVersion: "20261129.29.1",
+      operatingSystem: "Ubuntu 24.04.5 LTS", dmi: { sysVendor: "Microsoft Corporation", productName: "Virtual Machine" } },
+    sources: null, errors: [] }
+  change(info)
+  return info
+}
+
+test("a lane's runner environment is listed with the lane and is never a verdict reason", () => {
+  const recorded = judged((s) => { s.runnerInfo = runnerInfo(s.lane) })
+  assert.deepEqual(recorded.reasons, [])
+  assert.deepEqual(recorded.runner, { lane: "components-chromium", recorded: true, cpuModel: "AMD EPYC 7763 64-Core Processor",
+    logicalCpus: 4, nproc: 4, memoryTotalBytes: 16759283712, provider: "Azure", region: "eastus2", runnerName: "GitHub Actions 1000001017",
+    imageVersion: "20261129.29.1", errors: [], problems: [] })
+  // Missing, not JSON, another lane's, wrong value types or nothing captured: stated in the entry, no reason.
+  for (const [name, value, check] of [
+    ["missing", undefined, (r) => assert.deepEqual([r.recorded, r.problems], [false, ["runner-info.json is missing"]])],
+    ["not JSON", "{", (r) => { assert.equal(r.recorded, false); assert.match(r.problems[0], /^runner-info\.json is not readable JSON: /) }],
+    ["null", "null\n", (r) => assert.deepEqual([r.recorded, r.problems], [false, ["record is not an object"]])],
+    ["another lane", runnerInfo("ssr"), (r) => assert.deepEqual(r.problems, ['lane is "ssr", not components-chromium'])],
+    ["wrong types", runnerInfo("components-chromium", (i) => { i.cpu.logicalCpus = "4"; i.memory.totalBytes = -1 }),
+      (r) => { assert.deepEqual([r.logicalCpus, r.memoryTotalBytes], [null, null]); assert.equal(r.problems.length, 2) }],
+    ["nothing captured", runnerInfo("components-chromium", (i) => {
+      i.cpu = null; i.memory = null; i.host = null; i.runner = null
+      i.errors = [{ item: "capture", message: "spawnSync lscpu ETIMEDOUT" }]
+    }), (r) => assert.deepEqual([r.recorded, r.cpuModel, r.region, r.errors, r.problems], [true, null, null, ["capture"], []])],
+  ]) {
+    const result = judged((s) => { s.runnerInfo = value })
+    assert.deepEqual(result.reasons, [], name)
+    assert.equal(result.summary.tests, 1, name)
+    check(result.runner)
+  }
+  // The entry is also returned when required raw evidence is missing.
+  const s = laneFixture((state) => { state.runnerInfo = runnerInfo(state.lane) })
+  try {
+    unlinkSync(join(s.dir, "report.json"))
+    const result = inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, laneListing: s.laneListing,
+      job: s.job, artifact: s.artifact })
+    assert.match(result.reasons[0], /required raw evidence is missing/)
+    assert.equal(result.runner.region, "eastus2")
+  } finally { rmSync(s.dir, { recursive: true, force: true }) }
+})
+
+test("the judge lists lanes whose CPU and region differ and passes on the raw evidence alone", async () => {
+  const aws = (i) => { i.cpu.model = "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz"; i.host.provider = "AWS"; i.host.region = "us-west-2" }
+  const runners = [judged((s) => { s.runnerInfo = runnerInfo(s.lane) }).runner,
+    judged((s) => { s.runnerInfo = runnerInfo(s.lane, aws) }, "components-webkit", "webkit").runner,
+    judged(() => {}, "ssr", "webkit").runner]
+  const raw = { reasons: [], failures: [], summaries: [], runners, artifacts: [{ metadataSha: SHA }],
+    jobs: { aggregate: { status: "completed", conclusion: "success", head_sha: SHA } } }
+  const needs = { plan: { result: "success" }, static: { result: "success" }, "preview-full-run1": { result: "success" } }
+  const verdict = await decide({ raw, env, checkout, needs, get: async () => { throw new Error("no API call is expected") } })
+  assert.equal(verdict.verdict, "pass")
+  assert.equal(verdict.decision, "raw-pass")
+  assert.equal(verdict.runnerEnvironments.usedForVerdict, false)
+  assert.deepEqual(verdict.runnerEnvironments.lanes.map((entry) => [entry.lane, entry.provider, entry.region]),
+    [["components-chromium", "Azure", "eastus2"], ["components-webkit", "AWS", "us-west-2"], ["ssr", null, null]])
+  assert.deepEqual(verdict.runnerEnvironments.differs, ["cpuModel", "provider", "region"])
+  assert.deepEqual(verdict.runnerEnvironments.unknown.region, ["ssr"])
+  // An invalid raw verdict keeps the same list.
+  const invalid = await decide({ raw: { ...raw, reasons: ["components-webkit: missing test x"] }, env, checkout, needs, get: async () => ({}) })
+  assert.equal(invalid.decision, "raw-invalid")
+  assert.deepEqual(invalid.runnerEnvironments.differs, ["cpuModel", "provider", "region"])
+})
+
+test("lane-start writes the selection and the lane record when the runner environment cannot be captured", async () => {
+  const temp = mkdtempSync(join(tmpdir(), "parallel-lane-start-runner-"))
+  const lane = "components-chromium"
+  const t = rawTest("desktop", "example.spec.ts", "works")
+  const laneEnv = { ...env, GITHUB_JOB: "preview-full-lane", RUNNER_TEMP: temp, PREVIEW_TEST_PORT: "5489", RUNNER_OS: "Linux", RUNNER_ARCH: "X64" }
+  const unreadable = { readText: () => { throw new Error("EACCES") }, readLink: () => { throw new Error("ENOENT") }, exists: () => false,
+    listDir: () => { throw new Error("ENOENT") }, run: (command) => { throw new Error(`spawnSync ${command} ETIMEDOUT`) },
+    node: () => { throw new Error("os.cpus failed") } }
+  try {
+    for (const [name, capture, check] of [
+      ["the capture throws", () => { throw new Error("lscpu did not return") },
+        (info) => assert.deepEqual(info.errors, [{ item: "capture", message: "lscpu did not return" }])],
+      ["the capture throws a value that is not an Error", () => { throw "stopped" },
+        (info) => assert.deepEqual(info.errors, [{ item: "capture", message: "stopped" }])],
+      ["no source can be read", (args) => captureRunnerInfo({ ...args, deps: unreadable }),
+        (info) => { assert.equal(info.cpu.model, null); assert.equal(info.host.region, null); assert.ok(info.errors.length > 10) }],
+    ]) {
+      const target = join(temp, `preview-full-${lane}`)
+      rmSync(target, { recursive: true, force: true })
+      const code = await commandMain(["lane-start", target, lane], laneEnv,
+        { checkoutOf: () => ({ head: SHA, dirty: 0 }), listCurrentCheckout: () => ({ [lane]: [t] }), captureRunnerInfo: capture })
+      assert.equal(code, 0, name)
+      for (const file of ["selection.json", "selection.txt", "lane-start.json", "runner-info.json"]) assert.ok(existsSync(join(target, file)), `${name}: ${file}`)
+      assert.equal(JSON.parse(readFileSync(join(target, "lane-start.json"), "utf8")).selection.count, 1, name)
+      const info = JSON.parse(readFileSync(join(target, "runner-info.json"), "utf8"))
+      assert.equal(info.lane, lane, name)
+      check(info)
+    }
+    // A runner-info.json that cannot be written does not stop lane-start either.
+    assert.doesNotThrow(() => recordRunnerInfo(join(temp, "absent", "dir"), lane, laneEnv, () => runnerInfo(lane)))
+  } finally { rmSync(temp, { recursive: true, force: true }) }
 })
 
 // The profiled lanes as parallel-lane.sh runs them: PREVIEW_TRACE_PROFILE instead of the CLI --trace.

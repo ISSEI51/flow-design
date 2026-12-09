@@ -382,6 +382,17 @@ test("PR merge identity: a merge commit that is not the PR's current merge_commi
     /PR merge checkout differs from the GitHub head, base or tree/)
 })
 
+// GitHub returns merge_commit_sha null while it has not computed the PR's merge commit (or cannot merge it). A check
+// that treated a missing value as a match (for example `(pull.merge_commit_sha ?? env.GITHUB_SHA) !== env.GITHUB_SHA`)
+// would pass this PR; every other response is the passing PR #55 response.
+test("PR merge identity: a PR whose merge_commit_sha is null or absent is rejected", async () => {
+  const { paths, responses } = PR55
+  const { merge_commit_sha: _, ...withoutMerge } = responses[paths.pull]
+  for (const pull of [{ ...responses[paths.pull], merge_commit_sha: null }, withoutMerge])
+    await assert.rejects(pr55Check({ [paths.pull]: pull }), /PR merge checkout differs from the GitHub head, base or tree/,
+      `merge_commit_sha ${JSON.stringify(pull.merge_commit_sha ?? "absent")}`)
+})
+
 test("PR merge identity: after GitHub recreates the merge commit on a moved base, the run's merge commit fails until a new run", async () => {
   const r = prRepository()
   try {
