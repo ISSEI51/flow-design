@@ -23,22 +23,21 @@ import { fileURLToPath } from "node:url"
 const root = fileURLToPath(new URL("../../", import.meta.url))
 
 export const BRANCH = "diag/lane-failures-repro-09aac78"
-export const PARENT = "09aac784ab4cb730ae498ad5e07e4f557ec480bb"
-export const PARENT_TREE = "85aec130ba6087e79373c0789da78249e19d804e"
+// 親は 5de04fc（7a4e44c の子。tree は 7a4e44c に members 372cfa5・一括削除 f051393 の候補の spec の変更を加えたもの）。
+// 09aac78・7a4e44c の内容は親の tree（PARENT_TREE）で固定する。checkout の fetch-depth: 2 で HEAD と親だけを取得し、
+// この guard は 09aac78・7a4e44c の object を参照しない。この commit の変更は、この guard の定数だけ。
+export const PARENT = "5de04fc82a8a33149948b7da60877e7b038e2f83"
+export const PARENT_TREE = "d9e26f7fc03bc6d5188d95c61b47695cad0e3725"
 export const CHANGED_FILES = [
-  ".github/workflows/lane-failures-repro-diagnostic.yml",
-  "preview/tests/data-display.spec.ts",
-  "preview/tests/lane-failures-diagnostics.ts",
-  "preview/tests/system-account-app.spec.ts",
   "scripts/diagnostics/lane-failures-repro.mjs",
 ]
-// 末尾に行を足すだけの spec（親の blob の内容が、そのまま先頭に残ること）
+// 末尾に行を足すだけの spec（親 5de04fc の blob の内容が、そのまま先頭に残ること）
 export const APPEND_ONLY = {
-  "preview/tests/system-account-app.spec.ts": "1b40094f242860564233e8189bed2111e3e64e35",
-  "preview/tests/data-display.spec.ts": "76dc09a53e73b6ac9d2eb0be9bd667061234dec2",
+  "preview/tests/system-account-app.spec.ts": "ced1e59e7c5a0f5db0be96ede4c62855c945a061",
+  "preview/tests/data-display.spec.ts": "f40bda623a01bd4d90451a9687e5955d499f6aa4",
 }
 export const UNCHANGED = {
-  "preview/tests/pages-administration-members.spec.ts": "1b2b7ead96ac2579a7eee8a7bef8480e9a6c4ad0",
+  "preview/tests/pages-administration-members.spec.ts": "3d8398d4f117a6819fc8cdabeb92611575bc14bf",
   "preview/playwright.config.ts": "87b905b83412b6923124284d5006d30b73431dcf",
   "package-lock.json": "4700ec5acfcf68605a17c2953253e6497bd2e0ac",
   "package.json": "5c9d4e81617cc463f94510eaf70936621a4ecfc9",
