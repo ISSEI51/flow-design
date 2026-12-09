@@ -1,0 +1,87 @@
+name: "Provisional Ubuntu check for the fixed #51 site candidate"
+
+on:
+  push:
+    branches:
+      - ISSEI51/site-ahead-ubuntu-probe
+
+permissions: {}
+
+concurrency:
+  group: site-ahead-ubuntu-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Record provisional branch and current public baseline
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/site-ahead-ubuntu-probe.mjs prepare "$RUNNER_TEMP/probe-proof.json"
+      - name: Assemble the fixed candidate without unpublished Registry or Preview files
+        run: node scripts/quality/site-ahead-isolate.mjs "$RUNNER_TEMP/site-ahead" "$RUNNER_TEMP/probe-proof.json"
+      - name: Check tracked source and image rights
+        run: |
+          node scripts/quality/check-source-archive.mjs
+          npm run quality:source
+      - name: Install and check the isolated source
+        working-directory: ${{ runner.temp }}/site-ahead
+        run: |
+          npm ci
+          npm run site:typecheck
+          npm run quality:licenses
+          npm run deps:verify
+          npm run registry:verify
+          node --test scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/site-ahead-gate.test.mjs scripts/quality/site-ahead-artifact.test.mjs scripts/quality/site-ahead-isolate.test.mjs
+      - name: Build and compare every protected public asset
+        working-directory: ${{ runner.temp }}/site-ahead
+        run: |
+          npm run quality:site
+          node scripts/quality/site-ahead-artifact.mjs verify "$RUNNER_TEMP/probe-proof.json"
+          npm run quality:artifact
+      - name: Install Chromium
+        working-directory: ${{ runner.temp }}/site-ahead
+        run: npx playwright install --with-deps chromium
+      - name: Run the unchanged 33 browser checks and preserve their raw exit code
+        shell: bash
+        working-directory: ${{ runner.temp }}/site-ahead
+        env:
+          SITE_TEST_PORT: "5200"
+        run: |
+          set -uo pipefail
+          npx playwright test -c site/playwright.config.ts site/tests/website.spec.ts site/tests/refinement-cross.spec.ts site/tests/preview-rendering.spec.ts site/tests/preview-i18n.spec.ts --reporter=list 2>&1 | tee "$RUNNER_TEMP/probe-browser.log"
+          code="${PIPESTATUS[0]}"
+          printf '%s\n' "$code" > "$RUNNER_TEMP/probe-browser-exit"
+          exit "$code"
+      - name: Recheck source identity, public HTTPS, and candidate digest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/site-ahead-ubuntu-probe.mjs audit "$RUNNER_TEMP/probe-proof.json" "$RUNNER_TEMP/site-ahead/site/dist" "$RUNNER_TEMP/probe-summary.json"
+      - name: Preserve provisional evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provisional-site-ahead-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/probe-proof.json
+            ${{ runner.temp }}/probe-summary.json
+            ${{ runner.temp }}/probe-browser.log
+            ${{ runner.temp }}/probe-browser-exit
+            ${{ runner.temp }}/site-ahead.provenance.json
+            ${{ runner.temp }}/site-ahead/site/dist/
+            ${{ runner.temp }}/site-ahead/site/test-results/
+          if-no-files-found: warn
+          retention-days: 7
