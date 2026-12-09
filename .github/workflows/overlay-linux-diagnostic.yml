@@ -1,0 +1,51 @@
+name: Overlay Linux diagnostic (branch only)
+
+on:
+  push:
+    branches: [diag/overlay-linux-48242269197]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: overlay-linux-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  selected-overlay-controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Verify direct parent, branch scope, fixed spec, and patch
+        run: bash scripts/diagnostics/overlay-linux-control.sh verify-source
+      - name: Install fixed dependencies
+        timeout-minutes: 4
+        run: npm ci
+      - name: Install Chromium and WebKit
+        timeout-minutes: 4
+        run: timeout -s TERM -k 15s 4m npx playwright install --with-deps chromium webkit
+      - name: Run fixed and candidate selections once each
+        timeout-minutes: 9
+        run: bash scripts/diagnostics/overlay-linux-control.sh run
+      - name: Summarize raw exits, reports, traces, and transition evidence
+        if: always()
+        run: node scripts/diagnostics/overlay-linux-review.mjs write "$RUNNER_TEMP/overlay-linux-control"
+      - name: Preserve original diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: overlay-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/overlay-linux-control/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Fail on missing evidence or failed selected cases
+        if: always()
+        run: node scripts/diagnostics/overlay-linux-review.mjs check "$RUNNER_TEMP/overlay-linux-control"
