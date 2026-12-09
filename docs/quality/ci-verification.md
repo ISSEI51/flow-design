@@ -59,7 +59,7 @@ traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium
 
 正式判定は `scripts/quality/parallel-full-ci.mjs` の `lane-start`、`lane-end`、`aggregate`、`judge` が担当する。`lane-start` は現在のcheckoutで台帳とPlaywright JSON列挙を再計算し、8 laneの `selection.json` とPlaywright `--test-list` 用の `selection.txt` を生成する。各IDがちょうど1回だけ対応し、欠落・重複・余分なID・別projectのIDを許容しない。jobの成功表示だけで判定せず、laneの元の終了コード、実行結果、skip、retry、flaky、中断、ログと証跡の完全性を確認する。生の失敗結果は保存したまま、失敗の評価は別の経路で行う。
 
-正式判定の入力と結果は、同一のQuality workflow、run ID、attempt、`github.sha`、checkout SHA/tree、lane識別子に結び付ける。PRの `head_sha` と検品したmerge refの `github.sha` は別のSHAになり得るため、後者を実際のcheckoutと照合する。判定に必要なartifact、job、結果がskip・cancel・欠落・重複・破損している場合や、別run/attempt/SHAから持ち込まれた場合は成功にしない。判定スクリプトが出すraw outcomeと最終verdictを区別して保管する。
+正式判定の入力と結果は、同一のQuality workflow、run ID、attempt、`github.sha`、checkout SHA/tree、lane識別子に結び付ける。PRの `head_sha` と検品したmerge refの `github.sha` は別のSHAになり得るため、後者を実際のcheckoutと照合する。PRのrunでは、merge commit（`github.sha`）がPRの `merge_commit_sha` と一致し、第2親がPRのhead SHA、treeがcheckoutのtreeと一致することを確かめる。第1親はPRの `base.sha` と比べない（base branchが進んだ後も古いtipのまま残ることがあり、run 48326783209 では `base.sha` が09aac78、第1親が1a28c90だった）。代わりに、GitHubの `GET /git/ref/heads/<base.ref>` と `GET /compare/<older>...<newer>` で、`base.sha` が第1親の祖先または同一であり、第1親が照合時点のbase branchのtipの祖先または同一であることを確かめる。`base.ref` が英数字、`.`、`_`、`-`、`/` 以外の文字、`..`、`.` で始まる部分のいずれかを含む場合は、API のパスに入れず、判定をエラーにする。判定に必要なartifact、job、結果がskip・cancel・欠落・重複・破損している場合や、別run/attempt/SHAから持ち込まれた場合は成功にしない。判定スクリプトが出すraw outcomeと最終verdictを区別して保管する。
 
 ### 通常の証跡保存
 

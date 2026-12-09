@@ -470,9 +470,36 @@ export async function artifactHeadForCheckout({ env, checkout, get }) {
   if (pull?.number !== Number(number) || pull?.state !== "open" || pull?.head?.sha !== run.head_sha || pull?.base?.sha !== linked[0].base.sha ||
       pull.head.repo?.full_name !== env.GITHUB_REPOSITORY || pull.base.repo?.full_name !== env.GITHUB_REPOSITORY ||
       pull.merge_commit_sha !== env.GITHUB_SHA || merge?.sha !== env.GITHUB_SHA || merge.commit?.tree?.sha !== checkout.tree ||
-      !Array.isArray(merge.parents) || merge.parents.length !== 2 || merge.parents[0]?.sha !== pull.base.sha ||
+      !Array.isArray(merge.parents) || merge.parents.length !== 2 || !fullSha.test(merge.parents[0]?.sha ?? "") ||
       merge.parents[1]?.sha !== pull.head.sha) throw new Error("PR merge checkout differs from the GitHub head, base or tree")
+  await requireBaseBranchParent({ get, ref: pull.base.ref, prBase: pull.base.sha, parent: merge.parents[0].sha })
   return run.head_sha
+}
+
+// A branch name whose /-separated parts are safe to place in an API path; other names are rejected.
+const branchName = /^(?!.*\.\.)[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/
+
+/**
+ * The first parent of the PR merge commit is the base branch commit GitHub merged the PR head into. It is not
+ * compared with pull.base.sha, which can remain an older tip after the base branch moved (run 48326783209
+ * reported 09aac78 while its merge commit 7d290b8 was made on 1a28c90). The parent must be on the base branch
+ * instead: pull.base.sha is its ancestor or itself, and it is an ancestor of the branch's current tip or the tip.
+ */
+async function requireBaseBranchParent({ get, ref, prBase, parent }) {
+  if (typeof ref !== "string" || !branchName.test(ref)) throw new Error(`PR base ref ${JSON.stringify(ref ?? null)} is not a supported branch name`)
+  const branch = await get(`/git/ref/heads/${ref.split("/").map(encodeURIComponent).join("/")}`)
+  const tip = branch?.object?.sha
+  if (branch?.ref !== `refs/heads/${ref}` || branch.object?.type !== "commit" || !fullSha.test(tip ?? ""))
+    throw new Error(`base branch ${ref} has no commit tip`)
+  // GET /compare/{older}...{newer}: behind_by 0 and merge base {older} mean that {older} is an ancestor of {newer} or equal to it.
+  const reaches = async (older, newer) => {
+    const comparison = await get(`/compare/${older}...${newer}?per_page=1`)
+    return comparison?.base_commit?.sha === older && comparison.merge_base_commit?.sha === older &&
+      comparison.behind_by === 0 && ["ahead", "identical"].includes(comparison.status)
+  }
+  const [fromPrBase, toTip] = await Promise.all([reaches(prBase, parent), reaches(parent, tip)])
+  if (!fromPrBase) throw new Error(`PR merge first parent ${parent} is not the PR base ${prBase} or a descendant of it`)
+  if (!toTip) throw new Error(`PR merge first parent ${parent} is not in base branch ${ref} (tip ${tip})`)
 }
 
 /** Evaluate a complete raw failure only after GitHub's protected Environment review. */
