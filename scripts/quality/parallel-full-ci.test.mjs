@@ -440,6 +440,16 @@ test("a named-controls annotation is accepted only as the two counts that advanc
     { type: "named-controls", description: "visible=12 roleMatched=12 " },
     { type: "named-controls", description: "visible=12 roleMatched=12\n" },
     { type: "named-controls", description: "visible=１２ roleMatched=12" },
+    // the names are lower-case visible and camel-case roleMatched, as advanced.spec.ts writes them
+    { type: "named-controls", description: "VISIBLE=12 ROLEMATCHED=12" },
+    { type: "named-controls", description: "Visible=12 roleMatched=12" },
+    { type: "named-controls", description: "visible=12 rolematched=12" },
+    // exactly the two counts: no item before, between or after them
+    { type: "named-controls", description: "visible=12 roleMatched=12 extra=1" },
+    { type: "named-controls", description: "visible=12 roleMatched=12 hidden=0" },
+    { type: "named-controls", description: "visible=12 roleMatched=12 visible=12" },
+    { type: "named-controls", description: "visible=12 hidden=0 roleMatched=12" },
+    { type: "named-controls", description: "extra=1 visible=12 roleMatched=12" },
     { type: "named-controls", description: 12 },
     { type: "named-controls" },
     { type: "named-controls", description: "visible=12 roleMatched=12", note: "extra key" },
