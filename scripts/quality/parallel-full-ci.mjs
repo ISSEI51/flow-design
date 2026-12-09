@@ -32,9 +32,10 @@ const bytesHash = (file) => hash(readFileSync(file))
 // omitted because it would replace the per-project trace. Every other lane keeps the CLI --trace=retain-on-failure and
 // must not carry a profile. The profile belongs to the lane name, not to the scope: a scoped lane (preview-scoped-lane)
 // runs the same parallel-lane.sh and is judged against the same laneTraceProfile(lane) as the full lane of that name.
-// Basis: limited Ubuntu runs only (data-browsing.spec.ts:1412 [webkit]; run 48279724570 with 3 concurrent repeats of
-// data-browsing:1412 [desktop], pages-administration-screenshots:37 [webkit] and pages-authentication-layout:53
-// [webkit], one run per condition); no full-suite measurement after adoption.
+// Basis: limited Ubuntu runs only (data-browsing.spec.ts:1412 [webkit] as of fce0cc5, the single test before the
+// per-width split; run 48279724570 with 3 concurrent repeats of data-browsing.spec.ts:1412 [desktop] as of fce0cc5
+// (the single test before the per-width split), pages-administration-screenshots:37 [webkit] and
+// pages-authentication-layout:53 [webkit], one run per condition); no full-suite measurement after adoption.
 const profiledUse = Object.freeze({ trace: Object.freeze({ mode: "retain-on-failure", screenshots: false, snapshots: true,
   sources: true, attachments: true }), screenshot: "only-on-failure" })
 export const TRACE_PROFILES = Object.freeze({

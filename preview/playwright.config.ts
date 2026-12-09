@@ -19,8 +19,9 @@ const port = Number(process.env.PREVIEW_TEST_PORT ?? 5174)
 // - それ以外の値（空文字を含む）: 設定の読み込みを失敗させる。
 // CLI の --trace は project ごとの trace を文字列の mode で置き換えるため、この値と併用しない。
 // scripts/quality/parallel-full-ci.mjs が lane の argv と report.json の metadata.previewTraceProfile を照合する。
-// 根拠は限定実験だけである。data-browsing.spec.ts:1412 [webkit]（run 48255405963、48257265630）、Ubuntu の 3 worker で
-// 同じ test を同時 3 反復した run 48279724570 の data-browsing.spec.ts:1412 [desktop]、
+// 根拠は限定実験だけである。fce0cc5 の時点の data-browsing.spec.ts:1412 [webkit]（幅ごとに分割する前の 1 test。
+// run 48255405963、48257265630）、Ubuntu の 3 worker で同じ test を同時 3 反復した run 48279724570 の
+// fce0cc5 の時点の data-browsing.spec.ts:1412 [desktop]（幅ごとに分割する前の 1 test）、
 // pages-administration-screenshots.spec.ts:37 [webkit]、pages-authentication-layout.spec.ts:53 [webkit]（各条件 1 回）。
 // 30 秒の期限までの残りは、完全な trace で 2.7–4.4 秒、画面フレームなしで 6.2–12.2 秒だった。採用後の全件の実測はしていない。
 const traceProfileProjects = new Map([
