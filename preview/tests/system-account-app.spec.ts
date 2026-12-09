@@ -364,6 +364,8 @@ test.describe("Account app: scope boundaries", () => {
     // 権限を確認していない B の通知の内容（顧客の名前を含む）と未読の件数を示さない
     await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ")
     await trigger(page).click()
+    // 取得中として示す（Skeleton と aria-busy）
+    await expect(page.getByTestId("ntf-center").locator("[data-slot=notification-scroll]")).toHaveAttribute("aria-busy", "true")
     await expect(page.getByTestId("ntf-center")).not.toContainText("取り込みが一部失敗")
     await expect(page.getByTestId("ntf-center")).not.toContainText("担当者に設定されました")
     await page.keyboard.press("Escape")
@@ -385,6 +387,39 @@ test.describe("Account app: scope boundaries", () => {
     await trigger(page).click()
     await expect(page.getByTestId("ntf-center")).toContainText("取り込みが一部失敗")
     await expect(page.getByTestId("ntf-center")).not.toContainText("1,240 件")
+  })
+
+  test("switching workspaces: when the permissions of the new workspace cannot be confirmed, notifications are not requested and the retry checks the permissions again", async ({ page }) => {
+    await signInAs(page, sato)
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 3 件")
+    // B（西日本営業部）の権限の取得を失敗させ、お知らせの一覧の応答を保留する
+    await page.evaluate(() => {
+      ;(window as unknown as { __fdSaPermissionServer: { outcome: Record<string, string> } }).__fdSaPermissionServer.outcome.access = "fail"
+    })
+    await ntf(page, (s) => {
+      s.hold.list = true
+    })
+    await go(page, "page=notifications&ws=west")
+    // 権限を確認できない間は、お知らせを取得せず、取得の失敗と再試行を示す（読み込み中の表示のままにしない）
+    const failure = main(page).locator("[data-slot=data-region-error]").filter({ hasText: "お知らせを取得できませんでした" })
+    await expect(failure).toBeVisible()
+    await settle(page)
+    expect(await ntfHeld(page, "list")).toBe(0)
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ")
+    await expect(main(page)).not.toContainText("取り込みが一部失敗")
+    // 再試行で権限を取得し直し、確認できたら B の一覧を 1 回だけ要求する
+    await page.evaluate(() => {
+      delete (window as unknown as { __fdSaPermissionServer: { outcome: Record<string, string> } }).__fdSaPermissionServer.outcome.access
+    })
+    await failure.getByRole("button", { name: "再試行" }).click()
+    await expect.poll(() => ntfHeld(page, "list")).toBe(1)
+    expect(await ntf(page, (s) => s.heldRequests().map((h) => h.workspaceId))).toEqual(["west"])
+    await ntf(page, (s) => {
+      s.hold.list = false
+    })
+    expect(await ntfRelease(page, "list", { which: "all" })).toBe(1)
+    await expect(main(page)).toContainText("取り込みが一部失敗")
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 2 件")
   })
 
   test("switching workspaces while a notification target is being checked does not move back to the old workspace", async ({ page }) => {
