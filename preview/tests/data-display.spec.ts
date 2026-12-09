@@ -456,7 +456,11 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await expect(bodyRows(c).last().locator("td:nth-child(8)")).toContainText("未定")
   })
 
-  test("selection by row id survives sorting; indeterminate; page select all", async ({ page }) => {
+  // 行の選択の 2 つのテスト（並べ替え、ページ内の全選択）は、以前は 1 つのテストだった。
+  // WebKit では click 1 回（pointer-guard の確認を含む）が CI で 1.6〜3.0 秒かかり、click 10 回とページの読み込み（7.6 秒）で
+  // 30 秒の期限を超えた（run 48390005816）。並べ替えの区間と全選択の区間に分ける。断言と、その前の操作の順序は以前のまま。
+  // 以前の 2 つの区間の間にあった「選択を解除」（1 件の選択を外す）は、2 つ目のテストでページを開くことで置き換えた
+  test("selection by row id survives sorting; indeterminate", async ({ page }) => {
     await open(page, "data-table")
     const c = client(page)
     const first = bodyRows(c).first()
@@ -472,8 +476,15 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await c.locator("th", { hasText: "会社名" }).getByRole("button").click()
     await expect(c.locator(`tr[data-row-id="${id}"]`)).toHaveAttribute("data-state", "selected")
     await expect(c.locator("tr[data-state=selected]")).toHaveCount(1)
+  })
+
+  test("page select all; all matching rows; selected rows on other pages are counted", async ({ page }) => {
+    // 開いた直後の表は、選択がなく、並べ替えがなく、1 ページ目である（以前の 1 つのテストで、3 回目の並べ替えと
+    // 「選択を解除」の後の状態と同じ）
+    await open(page, "data-table")
+    const c = client(page)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
     // ページ内の全選択は 50 件。全データの選択は別の操作
-    await c.getByRole("button", { name: "選択を解除" }).click()
     await header.click()
     await expect(header).toHaveAttribute("aria-checked", "true")
     await expect(c.getByText("50件を選択中")).toBeVisible()
