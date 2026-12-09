@@ -1,0 +1,51 @@
+name: Pages WebKit initial ready diagnostic (branch only)
+
+on:
+  push:
+    branches: [diag/pages-ready-linux-48242269197]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-ready-linux-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  two-initial-ready-cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Verify fixed checkout and diagnostic-only commit
+        run: bash scripts/diagnostics/pages-ready-linux.sh verify-source
+      - name: Install fixed dependencies
+        timeout-minutes: 3
+        run: npm ci
+      - name: Install WebKit
+        timeout-minutes: 3
+        run: timeout -s TERM -k 10s 3m npx playwright install --with-deps webkit
+      - name: Run the two selected cases once each
+        timeout-minutes: 3
+        run: bash scripts/diagnostics/pages-ready-linux.sh run
+      - name: Summarize raw exits, reports, and traces
+        if: always()
+        run: node scripts/diagnostics/pages-ready-linux-review.mjs write "$RUNNER_TEMP/pages-ready-linux"
+      - name: Preserve original evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pages-ready-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pages-ready-linux/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Fail on missing evidence or failed selected cases
+        if: always()
+        run: node scripts/diagnostics/pages-ready-linux-review.mjs check "$RUNNER_TEMP/pages-ready-linux"
