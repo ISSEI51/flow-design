@@ -20,6 +20,11 @@ printf '%s %s\\n' "$(basename "$0")" "$*" >> "$MOCK_LOG"
 if [ "$(basename "$0")" = node ]; then
   case "$1" in
     scripts/verify/lane-heartbeat.mjs) exit 0 ;;
+    scripts/verify/measure-runtime-versions.mjs)
+      if [ "$MOCK_VERSION_EXIT" = 8 ]; then exit 8; fi
+      printf '{"schemaVersion":1,"lane":"%s","packages":{"vite":"8.3.8","@playwright/test":"1.65.1"},"browserVersions":{"chromium":"159.0.8154.6"}}\n' "$3" > "$2"
+      if [ -n "\${PREVIEW_TEST_FRAME_DELAY_MS+x}" ] || [ -n "\${PREVIEW_TEST_TASK_DELAY_MS+x}" ]; then exit 8; fi
+      exit 0 ;;
     node_modules/playwright/cli.js)
       printf '{}\\n' > "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       exit "$MOCK_EXIT" ;;
@@ -40,11 +45,15 @@ test("SSR lane keeps four projects, three workers, raw JSON, and trace option", 
     const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "ssr"], {
       cwd: repo, encoding: "utf8",
       env: { ...process.env, PATH: f.bin + ":" + process.env.PATH,
-        GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0" },
+        GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0",
+        PREVIEW_TEST_FRAME_DELAY_MS: "99", PREVIEW_TEST_TASK_DELAY_MS: "99" },
     })
     assert.equal(run.status, 0, run.stderr)
     const commands = readFileSync(f.log, "utf8")
     assert.match(commands, /npx playwright install --with-deps chromium webkit/)
+    assert.match(commands, /node scripts\/verify\/measure-runtime-versions\.mjs .*runtime-versions\.json ssr/)
+    assert.ok(commands.indexOf("playwright install") < commands.indexOf("measure-runtime-versions.mjs"))
+    assert.ok(commands.indexOf("measure-runtime-versions.mjs") < commands.indexOf("node_modules/playwright/cli.js"))
     assert.match(commands, /node node_modules\/playwright\/cli\.js test -c preview\/playwright\.config\.ts/)
     for (const project of ["desktop", "mobile", "webkit", "webkit-mobile"]) {
       assert.match(commands, new RegExp("--project=" + project + "(?: |$)"))
@@ -69,6 +78,20 @@ test("WebKit lane preserves test failure exit and excludes Chromium projects", (
     assert.match(commands, /npx playwright install --with-deps webkit/)
     assert.match(commands, /--project=webkit --project=webkit-mobile/)
     assert.doesNotMatch(commands, /--project=desktop|--project=mobile(?: |$)/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test("browser version measurement failure stops the lane before Playwright tests", () => {
+  const f = fixture()
+  try {
+    const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "components-chromium"], {
+      cwd: repo, encoding: "utf8", env: { ...process.env, PATH: f.bin + ":" + process.env.PATH,
+        GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_VERSION_EXIT: "8" },
+    })
+    assert.equal(run.status, 8)
+    const commands = readFileSync(f.log, "utf8")
+    assert.match(commands, /measure-runtime-versions\.mjs/)
+    assert.doesNotMatch(commands, /node_modules\/playwright\/cli\.js/)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 

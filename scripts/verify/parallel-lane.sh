@@ -46,6 +46,7 @@ fi
 mkdir -p "$OUT"
 export PREVIEW_TEST_PORT=5489
 export PLAYWRIGHT_JSON_OUTPUT_FILE="$OUT/report.json"
+unset PREVIEW_TEST_FRAME_DELAY_MS PREVIEW_TEST_TASK_DELAY_MS
 
 event() {
   printf '{"time":"%s","phase":"%s","laneId":"%s"}\n' \
@@ -69,6 +70,7 @@ if [ "$code" -ne 0 ]; then
   printf 'browser installation failed: exit %s\n' "$code" >&2
   exit "$code"
 fi
+node scripts/verify/measure-runtime-versions.mjs "$OUT/runtime-versions.json" "$LANE" || exit $?
 
 args=()
 for project in "${PROJECTS[@]}"; do

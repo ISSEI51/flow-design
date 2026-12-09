@@ -59,6 +59,8 @@ function laneFixture(change = () => {}) {
       browserVersions: checkout.browserVersions }, port: 5489 }
   const state = { dir, lane, t, selection, report, log, exit: "0", start: { ...base, phase: "start", time: "2026-12-09T00:00:00.000Z" },
     end: { ...base, phase: "end", time: "2026-12-09T00:03:00.000Z", exitCode: 0, rawOutcome: "success" },
+    runtimeVersions: { schemaVersion: 1, lane, measuredAt: "2026-12-09T00:00:25.000Z",
+      packages: { ...checkout.packages }, browserVersions: { chromium: checkout.browserVersions.chromium } },
     job: { id: 700, name: `preview-full-run1 (${lane})`, run_id: 47, head_sha: SHA, status: "completed", conclusion: "success" },
     artifact: { id: 701, digest: `sha256:${ZIP}`, zipSha256: ZIP, runId: 47, attempt: 2, sha: SHA, metadataSha: SHA } }
   change(state)
@@ -67,6 +69,7 @@ function laneFixture(change = () => {}) {
   writeFileSync(join(dir, "lane-start.json"), JSON.stringify(state.start))
   writeFileSync(join(dir, "lane-end.json"), JSON.stringify(state.end))
   writeFileSync(join(dir, "report.json"), JSON.stringify(state.report))
+  writeFileSync(join(dir, "runtime-versions.json"), JSON.stringify(state.runtimeVersions) + "\n")
   writeFileSync(join(dir, "raw.log"), state.log)
   writeFileSync(join(dir, "run-exit-code"), state.exit + "\n")
   const logSummary = JSON.parse(execFileSync(process.execPath, [new URL("../verify/summarize-log.mjs", import.meta.url).pathname,
@@ -85,6 +88,7 @@ function laneFixture(change = () => {}) {
   state.end.logSummarySha256 = hash(readFileSync(join(dir, "log-summary.json")))
   state.end.eventsSha256 = hash(readFileSync(join(dir, "events.jsonl")))
   state.end.heartbeatSha256 = hash(readFileSync(join(dir, "heartbeat.jsonl")))
+  state.end.runtimeVersionsSha256 = hash(readFileSync(join(dir, "runtime-versions.json")))
   writeFileSync(join(dir, "lane-end.json"), JSON.stringify(state.end))
   return state
 }
@@ -100,6 +104,28 @@ test("one lane with one selected result and authenticated raw evidence passes", 
   assert.deepEqual(result.reasons, [])
   assert.deepEqual(result.failures, [])
   assert.equal(result.summary.tests, 1)
+})
+
+test("measured browser and installed package versions are required for the selected engine", () => {
+  for (const change of [
+    (s) => { s.runtimeVersions.browserVersions.chromium = "0.0.0.0" },
+    (s) => { s.runtimeVersions.browserVersions = {} },
+    (s) => { s.runtimeVersions.browserVersions.webkit = checkout.browserVersions.webkit },
+    (s) => { s.runtimeVersions.packages.vite = "0.0.0" },
+    (s) => { s.runtimeVersions.packages["@playwright/test"] = "0.0.0" },
+    (s) => { s.runtimeVersions.lane = "pages-chromium" },
+    (s) => { s.runtimeVersions.measuredAt = "2026-12-09T00:01:00.000Z" },
+  ].entries()) assert.notEqual(judged(change[1]).reasons.length, 0, `invalid runtime case ${change[0]}`)
+  const s = laneFixture()
+  try {
+    s.end.runtimeVersionsSha256 = "f".repeat(64)
+    writeFileSync(join(s.dir, "lane-end.json"), JSON.stringify(s.end))
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job,
+      artifact: s.artifact }).reasons.join(), /end record differs/)
+    unlinkSync(join(s.dir, "runtime-versions.json"))
+    assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, job: s.job,
+      artifact: s.artifact }).reasons.join(), /missing/)
+  } finally { rmSync(s.dir, { recursive: true, force: true }) }
 })
 
 test("a captured Playwright 1.65.1 JSON report retains its project, file, title and result", () => {

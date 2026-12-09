@@ -9,6 +9,7 @@ import { artifactHeadForCheckout, checkoutOf, dirtyCount, fileHashes } from "./p
 import { verifiedArtifact } from "./github-artifact.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 import { LANES, hash, listCurrentCheckout, selectedFromFiles, selectionEvidence, testsOf } from "./parallel-selection.mjs"
+import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const sha = /^[a-f0-9]{40}$/
@@ -24,7 +25,8 @@ const github = (env) => ({ repository: env.GITHUB_REPOSITORY, ref: env.GITHUB_RE
 
 export function inputHashes(repo = root) {
   const files = fileHashes(repo)
-  for (const file of ["scripts/quality/parallel-full-ci.mjs", "scripts/quality/parallel-selection.mjs", "scripts/quality/parallel-review.mjs"]) files[file] = bytesHash(join(repo, file))
+  for (const file of ["scripts/quality/parallel-full-ci.mjs", "scripts/quality/parallel-selection.mjs", "scripts/quality/parallel-review.mjs",
+    "scripts/verify/parallel-lane.sh", "scripts/verify/measure-runtime-versions.mjs"]) files[file] = bytesHash(join(repo, file))
   return files
 }
 
@@ -59,6 +61,7 @@ export function laneRecord({ repo = root, env, lane, phase, selection }) {
     record.logSummarySha256 = existsSync(join(env.EVIDENCE_DIR, "log-summary.json")) ? bytesHash(join(env.EVIDENCE_DIR, "log-summary.json")) : null
     record.eventsSha256 = existsSync(join(env.EVIDENCE_DIR, "events.jsonl")) ? bytesHash(join(env.EVIDENCE_DIR, "events.jsonl")) : null
     record.heartbeatSha256 = existsSync(join(env.EVIDENCE_DIR, "heartbeat.jsonl")) ? bytesHash(join(env.EVIDENCE_DIR, "heartbeat.jsonl")) : null
+    record.runtimeVersionsSha256 = existsSync(join(env.EVIDENCE_DIR, "runtime-versions.json")) ? bytesHash(join(env.EVIDENCE_DIR, "runtime-versions.json")) : null
   }
   return record
 }
@@ -101,13 +104,14 @@ export function inspectLane({ dir, lane, env, checkout, selection, job, artifact
   const reasons = []
   const failures = []
   const where = (message) => `${lane}: ${message}`
-  let start, end, saved, report, rawLog, exit, logSummary, events, heartbeat
+  let start, end, saved, report, rawLog, exit, logSummary, events, heartbeat, runtimeVersions
   try {
     start = json(join(dir, "lane-start.json")); end = json(join(dir, "lane-end.json"))
     saved = selectedFromFiles(dir); report = json(join(dir, "report.json"))
     logSummary = json(join(dir, "log-summary.json"))
     events = read(join(dir, "events.jsonl")).trim().split("\n").map((line) => JSON.parse(line))
     heartbeat = read(join(dir, "heartbeat.jsonl")).trim().split("\n").map((line) => JSON.parse(line))
+    runtimeVersions = json(join(dir, "runtime-versions.json"))
     rawLog = read(join(dir, "raw.log")); exit = read(join(dir, "run-exit-code")).trim()
   } catch (error) { return { reasons: [where(`required raw evidence is missing or invalid: ${error.message}`)], failures } }
   if (!rawLog.trim() || !/^(0|[1-9][0-9]*)$/.test(exit)) reasons.push(where("raw log or exit code is invalid"))
@@ -124,11 +128,25 @@ export function inspectLane({ dir, lane, env, checkout, selection, job, artifact
       end?.logSha256 !== bytesHash(join(dir, "raw.log")) ||
       end?.logSummarySha256 !== bytesHash(join(dir, "log-summary.json")) ||
       end?.eventsSha256 !== bytesHash(join(dir, "events.jsonl")) ||
-      end?.heartbeatSha256 !== bytesHash(join(dir, "heartbeat.jsonl"))) reasons.push(where("end record differs from raw files"))
+      end?.heartbeatSha256 !== bytesHash(join(dir, "heartbeat.jsonl")) ||
+      end?.runtimeVersionsSha256 !== bytesHash(join(dir, "runtime-versions.json"))) reasons.push(where("end record differs from raw files"))
   const phases = ["browser-install-start", "browser-install-end", "test-start", "test-end"]
   if (!Array.isArray(events) || events.length !== 4 || events.some((event, i) =>
     !object(event) || event.phase !== phases[i] || event.laneId !== lane || !iso(event.time) ||
     (i > 0 && Date.parse(event.time) < Date.parse(events[i - 1]?.time)))) reasons.push(where("lane event sequence is invalid"))
+  const expectedEngines = enginesForLane(lane)
+  if (!object(runtimeVersions) || runtimeVersions.schemaVersion !== 1 || runtimeVersions.lane !== lane ||
+      !iso(runtimeVersions.measuredAt) || !object(runtimeVersions.packages) ||
+      Object.keys(runtimeVersions.packages).sort().join() !== ["@playwright/test", "vite"].join() ||
+      !isDeepStrictEqual(runtimeVersions.packages, checkout.packages) ||
+      !object(runtimeVersions.browserVersions) ||
+      Object.keys(runtimeVersions.browserVersions).sort().join() !== [...expectedEngines].sort().join() ||
+      expectedEngines.some((engine) => runtimeVersions.browserVersions[engine] !== checkout.browserVersions[engine]))
+    reasons.push(where("measured runtime versions differ from the lockfile or browser metadata"))
+  if (Array.isArray(events) && events.length === 4 && iso(runtimeVersions?.measuredAt) &&
+      (Date.parse(runtimeVersions.measuredAt) < Date.parse(events[1]?.time) - 1000 ||
+        Date.parse(runtimeVersions.measuredAt) > Date.parse(events[2]?.time) + 1000))
+    reasons.push(where("runtime versions were not measured between browser installation and tests"))
   if (!Array.isArray(heartbeat) || !heartbeat.length || heartbeat.some((sample) =>
     !object(sample) || !iso(sample.at) || !Number.isSafeInteger(sample.progress?.bytes) || sample.progress.bytes < 0 ||
     !Number.isSafeInteger(sample.memory?.totalBytes) || !Number.isSafeInteger(sample.memory?.freeBytes)))
@@ -212,7 +230,7 @@ export function inspectLane({ dir, lane, env, checkout, selection, job, artifact
       job.conclusion !== (failures.length ? "failure" : "success")) reasons.push(where("GitHub matrix job conclusion or identity differs"))
   return { reasons, failures, summary: { lane, tests: actual.length, expected: stats?.expected ?? null, skipped: stats?.skipped ?? null,
     failures: failures.length, exitCode: Number(exit), startedAt: start?.time ?? null, endedAt: end?.time ?? null,
-    timeoutDifferences, artifact: artifact && { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }, jobId: job?.id ?? null } }
+    timeoutDifferences, runtimeVersions, artifact: artifact && { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }, jobId: job?.id ?? null } }
 }
 
 const getJson = (token, repository) => async (path) => {
