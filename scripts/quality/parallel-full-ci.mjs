@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
-import { isAbsolute, join, resolve } from "node:path"
+import { basename, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { artifactHeadForCheckout, checkoutOf, dirtyCount, fileHashes } from "./preview-full-ci.mjs"
@@ -119,6 +119,68 @@ const runtimeDiagnostic = (annotation) => {
   }
 }
 
+/** Only conditions whose checked-in meaning can be derived from the fixed project and test title. */
+export function runtimeSkipFromSource(test, annotation, runnerCli, report, repo = root) {
+  if (!object(annotation) || Object.keys(annotation).sort().join() !== "description,location,type" ||
+      annotation.type !== "skip" || typeof annotation.description !== "string" || !annotation.description ||
+      !object(annotation.location) || Object.keys(annotation.location).sort().join() !== "column,file,line" ||
+      !Number.isSafeInteger(annotation.location.line) || annotation.location.line < 1 ||
+      !Number.isSafeInteger(annotation.location.column) || annotation.location.column < 1 ||
+      typeof test.file !== "string" || basename(test.file) !== test.file || !test.file.endsWith(".spec.ts") ||
+      !isAbsolute(runnerCli ?? "") || !runnerCli.endsWith("/node_modules/playwright/cli.js") ||
+      annotation.location.file !== join(resolve(runnerCli, "../../.."), "preview/tests", test.file)) return false
+  let sourceLines
+  try { sourceLines = read(join(repo, "preview/tests", test.file)).split(/\r?\n/) }
+  catch { return false }
+  const line = sourceLines[annotation.location.line - 1]
+  if (typeof line !== "string" || line.indexOf("test.skip(") + 6 !== annotation.location.column) return false
+  const text = line.trim().replace(/;$/, "")
+  const ending = `, ${JSON.stringify(annotation.description)})`
+  if (!text.startsWith("test.skip(") || !text.endsWith(ending)) return false
+  // A recorded source line must be the first statement of this test or of a
+  // describe block containing it. This binds the annotation to the selected
+  // test rather than another test.skip in the same file.
+  const anchors = []
+  const walk = (suites, ancestors = [], rootSuite = true) => {
+    for (const suite of suites ?? []) {
+      const lines = rootSuite ? ancestors : [...ancestors, { line: suite.line, title: suite.title, kind: "describe" }]
+      for (const spec of suite.specs ?? []) if (spec.file === test.file && spec.id === test.playwrightId &&
+          spec.tests?.some((item) => item.projectName === test.project)) anchors.push([{ line: spec.line, title: spec.title, kind: "test" }, ...lines])
+      walk(suite.suites, lines, false)
+    }
+  }
+  walk(report?.suites)
+  const validAnchor = (anchor) => {
+    if (!Number.isSafeInteger(anchor.line) || anchor.line + 1 !== annotation.location.line) return false
+    const declaration = sourceLines[anchor.line - 1]?.trim() ?? ""
+    if (anchor.kind === "describe") return declaration.startsWith(`test.describe(${JSON.stringify(anchor.title)},`)
+    return declaration.startsWith(`test(${JSON.stringify(anchor.title)},`) ||
+      (test.file === "forms-workflows-checks.spec.ts" &&
+        /^Enter in (?:f-kind|f-account) neither submits nor shows errors$/.test(anchor.title) &&
+        declaration.startsWith("test(`Enter in ${id} neither submits nor shows errors`,"))
+  }
+  if (anchors.length !== 1 || !anchors[0].some(validAnchor)) return false
+  const condition = text.slice("test.skip(".length, -ending.length)
+  const mobile = test.project === "mobile" || test.project === "webkit-mobile"
+  const browser = test.project === "webkit" || test.project === "webkit-mobile" ? "webkit" : "chromium"
+  switch (condition) {
+    case "isMobile": case "({ isMobile }) => isMobile": return mobile
+    case "!isMobile": case "({ isMobile }) => !isMobile": return !mobile
+    case 'info.project.name !== "desktop"': return test.project !== "desktop"
+    case 'info.project.name !== "mobile"': return test.project !== "mobile"
+    case 'info.project.name.includes("mobile")': return mobile
+    case '!info.project.name.includes("mobile")': return !mobile
+    case 'browserName === "webkit"': return browser === "webkit"
+    case 'browserName !== "chromium"': return browser !== "chromium"
+    case '({ browserName }) => browserName !== "webkit"': return browser !== "webkit"
+    case 'browserName !== "chromium" || isMobile': return browser !== "chromium" || mobile
+    case 'isMobile && (id === "f-kind" || id === "f-account")':
+      return mobile && test.file === "forms-workflows-checks.spec.ts" &&
+        /^Enter in (?:f-kind|f-account) neither submits nor shows errors$/.test(test.titles?.at(-1) ?? "")
+    default: return false
+  }
+}
+
 /** Validate one extracted artifact against a fresh selection from the judged checkout. */
 export function inspectLane({ dir, lane, env, checkout, selection, job, artifact }) {
   const reasons = []
@@ -209,11 +271,15 @@ export function inspectLane({ dir, lane, env, checkout, selection, job, artifact
     if (test.results.length > 1 || test.status === "flaky" || test.status === "interrupted") reasons.push(where(`retry, flaky or interruption: ${test.id}`))
     if (test.status === "skipped") {
       const extra = test.annotations.slice(planned.annotations.length)
-      if (!isDeepStrictEqual(test.annotations.slice(0, planned.annotations.length), planned.annotations) ||
-          (test.expectedStatus !== "skipped" && test.expectedStatus !== planned.expectedStatus) ||
-          !test.annotations.some((annotation) => (annotation.type === "skip" || annotation.type === "fixme") &&
-            typeof annotation.description === "string" && annotation.description.length > 0) ||
-          extra.some((annotation) => annotation.type !== "skip" && annotation.type !== "fixme")) reasons.push(where(`unexplained skip or changed skip annotation: ${test.id}`))
+      const staticSkip = planned.expectedStatus === "skipped" && test.expectedStatus === "skipped" &&
+        isDeepStrictEqual(test.annotations, planned.annotations) &&
+        planned.annotations.some((annotation) => (annotation.type === "skip" || annotation.type === "fixme") &&
+          typeof annotation.description === "string" && annotation.description.length > 0)
+      const checkedInRuntimeSkip = planned.expectedStatus !== "skipped" && test.expectedStatus === "skipped" &&
+        isDeepStrictEqual(test.annotations.slice(0, planned.annotations.length), planned.annotations) &&
+        extra.length === 1 && runtimeSkipFromSource(test, extra[0], argv[1], report) &&
+        test.results.length === 1 && isDeepStrictEqual(test.results[0]?.annotations, test.annotations)
+      if (!staticSkip && !checkedInRuntimeSkip) reasons.push(where(`unexplained skip or changed skip annotation: ${test.id}`))
     } else if (test.status === "expected") {
       if (test.results.length !== 1 || test.results[0]?.status !== "passed") reasons.push(where(`inconsistent pass: ${test.id}`))
     } else if (test.status === "unexpected") {

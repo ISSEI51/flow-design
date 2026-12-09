@@ -4,8 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "no
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { inspectLane, staticJobProblems } from "./parallel-full-ci.mjs"
-import { LANES, hash, selectionEvidence, selectionFromListings, testsOf } from "./parallel-selection.mjs"
+import { inspectLane, runtimeSkipFromSource, staticJobProblems } from "./parallel-full-ci.mjs"
+import { LANES, hash, selectionEvidence, selectionFromListings, testListLine, testsOf } from "./parallel-selection.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 
 const SHA = "a".repeat(40)
@@ -154,6 +154,83 @@ test("checked-in runtime diagnostic annotations preserve raw page and pointer er
   ]) assert.deepEqual(judged((s) => {
     s.report.suites[0].specs[0].tests[0].annotations = [annotation]
   }).reasons, [], annotation.type)
+})
+
+test("a consistent but source-free runtime skip is rejected while a selected static skip is preserved", () => {
+  const addSkipped = (s, plannedSkip) => {
+    const second = rawTest("mobile", "example.spec.ts", "second")
+    const annotation = { type: "skip", description: "a plausible reason" }
+    if (plannedSkip) { second.expectedStatus = "skipped"; second.annotations = [annotation] }
+    s.selection.selected.push(second)
+    s.selection.list += testListLine(second) + "\n"
+    s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n")
+    s.start.selection.listSha256 = hash(s.selection.list)
+    s.start.selection.count = 2
+    s.report.suites[0].specs.push({ id: second.playwrightId, file: second.file, title: "second",
+      tests: [{ projectId: "mobile", projectName: "mobile", annotations: [annotation], expectedStatus: "skipped",
+        timeout: 30000, status: "skipped", results: [{ status: "skipped", annotations: [annotation] }] }] })
+    s.report.stats = { ...s.report.stats, expected: 1, skipped: 1 }
+    s.log = "Running 2 tests using 3 workers\n  1 passed (1s)\n  1 skipped\n"
+  }
+  const rejected = judged((s) => addSkipped(s, false))
+  assert.match(rejected.reasons.join("\n"), /unexplained skip or changed skip annotation/)
+  assert.deepEqual(judged((s) => addSkipped(s, true)).reasons, [])
+  const accepted = judged((s) => {
+    const file = "app-structure-checks.spec.ts"
+    const title = "parent page / child open / child closed / not containing; aria-current=page only on the page itself"
+    const second = { ...rawTest("mobile", file, title), playwrightId: "source-id",
+      titles: ["Navigation: how a parent shows the current location", title] }
+    second.id = `${second.project}\0${file}\0${second.playwrightId}\0${second.titles.join("\0")}`
+    const annotation = { type: "skip", description: "展開した Sidebar（デスクトップ）",
+      location: { file: `/repo/preview/tests/${file}`, line: 26, column: 8 } }
+    s.selection.selected.push(second)
+    s.selection.list += testListLine(second) + "\n"
+    s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n")
+    s.start.selection.listSha256 = hash(s.selection.list)
+    s.start.selection.count = 2
+    s.report.suites.push({ title: file, file, suites: [{ title: second.titles[0], line: 25,
+      specs: [{ id: second.playwrightId, file, line: 28, title,
+        tests: [{ projectId: "mobile", projectName: "mobile", annotations: [annotation], expectedStatus: "skipped",
+          timeout: 30000, status: "skipped", results: [{ status: "skipped", annotations: [annotation] }] }] }] }] })
+    s.report.stats = { ...s.report.stats, expected: 1, skipped: 1 }
+    s.log = "Running 2 tests using 3 workers\n  1 passed (1s)\n  1 skipped\n"
+  })
+  assert.deepEqual(accepted.reasons, [])
+})
+
+test("runtime skip requires an exact checked-in source location, reason and applicable condition", () => {
+  const runnerCli = "/repo/node_modules/playwright/cli.js"
+  const test = { file: "app-structure-checks.spec.ts", project: "webkit-mobile", playwrightId: "source-id",
+    titles: ["Navigation: how a parent shows the current location",
+      "parent page / child open / child closed / not containing; aria-current=page only on the page itself"] }
+  const report = { suites: [{ title: "app-structure-checks.spec.ts", suites: [{
+    title: "Navigation: how a parent shows the current location", line: 25,
+    specs: [{ id: "source-id", file: test.file, line: 28, tests: [{ projectName: "webkit-mobile" }] }],
+  }] }] }
+  const annotation = { type: "skip", description: "展開した Sidebar（デスクトップ）",
+    location: { file: "/repo/preview/tests/app-structure-checks.spec.ts", line: 26, column: 8 } }
+  assert.equal(runtimeSkipFromSource(test, annotation, runnerCli, report), true)
+  for (const [changedTest, changedAnnotation] of [
+    [test, { ...annotation, description: "unrelated reason" }],
+    [test, { ...annotation, location: { ...annotation.location, line: 27 } }],
+    [test, { ...annotation, location: { ...annotation.location, column: 7 } }],
+    [test, { ...annotation, location: { ...annotation.location, file: "/repo/other.spec.ts" } }],
+    [{ ...test, project: "webkit" }, annotation],
+    [{ ...test, file: "../app-structure-checks.spec.ts" }, annotation],
+    [{ ...test, playwrightId: "other-test-id" }, annotation],
+  ]) assert.equal(runtimeSkipFromSource(changedTest, changedAnnotation, runnerCli, report), false)
+  const insideTest = { ...test, project: "webkit",
+    titles: ["Navigation: links, routers, IDs", "modifier click opens a new tab and does not navigate in place"] }
+  const inTestReport = { suites: [{ title: "app-structure-checks.spec.ts", suites: [{
+    title: "Navigation: links, routers, IDs", line: 115,
+    specs: [{ id: "source-id", file: test.file, line: 184, title: insideTest.titles[1],
+      tests: [{ projectName: "webkit" }] }],
+  }] }] }
+  const inTestAnnotation = { type: "skip", description: "Playwright の WebKit は修飾キー付きのクリックで新しいページを開かない環境がある",
+    location: { file: annotation.location.file, line: 185, column: 10 } }
+  assert.equal(runtimeSkipFromSource(insideTest, inTestAnnotation, runnerCli, inTestReport), true)
+  inTestReport.suites[0].suites[0].specs[0].title = "another selected test"
+  assert.equal(runtimeSkipFromSource(insideTest, inTestAnnotation, runnerCli, inTestReport), false)
 })
 
 test("measured browser and installed package versions are required for the selected engine", () => {
