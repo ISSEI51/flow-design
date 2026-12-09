@@ -809,7 +809,7 @@ test("a scoped lane is judged against the trace profile of the full lane of the 
   }
 })
 
-const scopedNeeds =(outputs = {}, extra = {}) => ({ plan: { result: "success", outputs: { full: "false", preview: "true",
+const scopedNeeds = (outputs = {}, extra = {}) => ({ plan: { result: "success", outputs: { full: "false", preview: "true",
   preview_groups: "Components,Patterns", scoped_lanes: JSON.stringify(["patterns-chromium-desktop", "patterns-chromium-mobile",
     "patterns-webkit", "components-chromium", "components-webkit"]), ...outputs } }, static: { result: "success" },
   "preview-scoped-lane": { result: "success" }, ...extra })

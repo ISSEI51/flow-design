@@ -84,7 +84,7 @@ traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium
 
 `quality-summary` は、変更範囲限定の検品では `preview-scoped-lane` と `preview-scoped` のsuccessに加えて、`plan` の `scoped_lanes`、`preview-scoped` の出力 `lanes`（判定器が原票の検査を行ったlane。合否を問わない。判定器が例外で中断したときは `[]`）、`preview_groups` から求めたlaneの一覧の3つが一致することを要求する。それ以外の範囲では両jobのskippedと `scoped_lanes=[]` を要求する。全件の `preview-full-lane`、`preview-full-run1`、`preview-full-review`、`preview-full` の条件と判定は変更しない。
 
-変更範囲限定の検品を再実行するときは、GitHub Actionsの「Re-run all jobs」を使う。判定器が照合するlaneのjobとartifact（`preview-scoped-<run>-<attempt>-<lane>`）は、判定器と同じattemptのものに限られる。「Re-run failed jobs」では前のattemptで成功したlaneのjobが再実行されず、そのlaneの新しいattemptのartifactが作られないため、判定器はそのlaneを欠けたlaneとして失敗にする。
+変更範囲限定の検品を再実行するときは、GitHub Actionsの「Re-run all jobs」を使う。判定器は、自分と同じattemptのjob一覧（`/actions/runs/<run>/attempts/<attempt>/jobs`）にある `preview-scoped (<lane>)` jobと、同じattempt番号の名前のartifact（`preview-scoped-<run>-<attempt>-<lane>`）だけを照合する。「Re-run failed jobs」では、前のattemptで成功したlaneのjobは再実行されない。そのため、そのlaneについては、新しいattemptの名前のartifactがない、またはlane jobの照合でattemptが一致しない（job一覧にそのlaneのjobがない場合を含む）。どちらの場合も判定器は例外で中断し、`verdict.json` に `decision: "error"` を記録して失敗する。GitHubが「Re-run failed jobs」のattemptのjob一覧に再実行しなかったjobをどう載せるかによって、どちらの照合で中断するかは変わるが、失敗になることは変わらない。この挙動はコードから判断したもので、GitHub上では確認していない。
 
 `aggregate` は8 laneの原票を検査し、`raw-verdict.json` に `schemaVersion: 2`、`decision: "raw"`、`verdict`、`reviewEligible`、`failedTests`、`lanes`、run ID・attempt・SHA・treeを記録する。`judge` は再取得した原票とGitHubのjob・承認記録を評価し、`verdict.json` に `decision: "raw-pass"`、`"evaluated-failures"`、`"raw-invalid"`、`"review-rejected"` または `"error"` を記録する。`rawOutcome` と最終 `verdict` は別の値であり得る。再実行のartifactは新しいattemptの証跡である。古いattemptのファイルを新しいattemptへ混ぜない。token、認証header、cookie、全環境変数、機密を含むtraceを無確認でartifactに載せない。
 

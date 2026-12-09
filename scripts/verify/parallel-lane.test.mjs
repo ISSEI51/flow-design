@@ -6,14 +6,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
-import { TRACE_PROFILES, TRACE_PROFILE_LANES, laneTrace } from "../quality/parallel-full-ci.mjs"
+import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, laneTrace } from "../quality/parallel-full-ci.mjs"
 import { LANES } from "../quality/parallel-selection.mjs"
 
 const repo = process.cwd()
-function fixture() {
+// evidence: the evidence directory name under the fixture root (the workflow uses $RUNNER_TEMP/<scope prefix>-<lane>)
+function fixture(evidence = "evidence") {
   const root = mkdtempSync(join(tmpdir(), "flow-parallel-lane-test-"))
   const bin = join(root, "bin")
-  const out = join(root, "evidence")
+  const out = join(root, evidence)
   mkdirSync(bin)
   mkdirSync(out)
   writeFileSync(join(out, "selection.txt"), "one test\n")
@@ -151,6 +152,35 @@ test("each lane passes the judged Playwright argv; only patterns-chromium-deskto
         ...(profile ? [] : ["--trace=retain-on-failure"])].join(" "), lane)
       assert.deepEqual(lines.filter((line) => line.startsWith("trace-profile=")), [`trace-profile=${profile ?? "unset"}`], lane)
     } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+})
+
+// The full matrix (preview-full-lane) and the scoped matrix (preview-scoped-lane) call this script with their own evidence
+// directory ($RUNNER_TEMP/preview-full-<lane> or $RUNNER_TEMP/preview-scoped-<lane>) and job. The trace follows the lane
+// name only: each lane gets the same Playwright options and PREVIEW_TRACE_PROFILE in both scopes.
+test("full and scoped evidence paths and jobs run each lane with the same trace profile and Playwright options", () => {
+  assert.deepEqual(Object.keys(LANE_SCOPES), ["full", "scoped"])
+  for (const [lane, { projects }] of Object.entries(LANES)) {
+    const profile = LANE_PROFILES[lane]
+    const expected = { cli: ["node node_modules/playwright/cli.js test -c preview/playwright.config.ts", "--test-list=<out>/selection.txt",
+      ...projects.map((project) => `--project=${project}`), "--workers=3 --reporter=list,json", "--output=<out>/test-results",
+      ...(profile ? [] : ["--trace=retain-on-failure"])].join(" "), profile: [`trace-profile=${profile ?? "unset"}`] }
+    for (const [name, scope] of Object.entries(LANE_SCOPES)) {
+      const f = fixture(`${scope.prefix}-${lane}`)
+      try {
+        const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+          cwd: repo, encoding: "utf8",
+          env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", GITHUB_JOB: scope.job,
+            RUNNER_TEMP: f.root, MOCK_LOG: f.log, MOCK_EXIT: "0" },
+        })
+        assert.equal(run.status, 0, `${name} ${lane}: ${run.stderr}`)
+        const lines = readFileSync(f.log, "utf8").trim().split("\n")
+        const cli = lines.filter((line) => line.startsWith("node node_modules/playwright/cli.js "))
+        assert.equal(cli.length, 1, `${name} ${lane}`)
+        assert.deepEqual({ cli: cli[0].replaceAll(f.out, "<out>"), profile: lines.filter((line) => line.startsWith("trace-profile=")) },
+          expected, `${name} ${lane}`)
+      } finally { rmSync(f.root, { recursive: true, force: true }) }
+    }
   }
 })
 
