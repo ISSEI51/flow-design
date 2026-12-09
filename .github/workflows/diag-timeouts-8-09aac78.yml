@@ -1,0 +1,99 @@
+name: diag-timeouts-8-09aac78
+
+# 一時的な診断（task_8e6d618e85b2）。正式な Quality ではなく、main に入れない。正式な判定、公開の経路、正式な設定は変えない。
+# run 48263142177（PR #53、head 09aac784、8 区分）の期限超過 8 件の分類報告（timeouts-8/REPORT.md）7 章の限定対照 C1〜C4 を、
+# 別の job（別の runner）で実行する。比べる条件は、すべて同じ job（同じ runner）の中で逐次に実行する。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/timeouts-8-ubuntu-09aac78]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-timeouts-8-09aac78
+  cancel-in-progress: false
+
+jobs:
+  control:
+    name: ${{ matrix.control }}
+    strategy:
+      # 1 つの対照の失敗で、他の対照を止めない
+      fail-fast: false
+      matrix:
+        control:
+          - c1-calendar
+          - c2-overlays
+          - c3-data-management
+          - c4-cumulative
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PREVIEW_TEST_PORT: "5489"
+      # 候補のソース（run 48263142177 の PR #53 の head）。この branch はその直接の子で、診断のファイルだけを加える
+      CANDIDATE_SHA: 09aac784ab4cb730ae498ad5e07e4f557ec480bb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm the candidate source is unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA"
+          changed=$(git diff --name-only "$CANDIDATE_SHA" HEAD | sort)
+          expected=$(printf '%s\n' \
+            .github/diag/timeouts-8-09aac78/playwright.diag.config.ts \
+            .github/diag/timeouts-8-09aac78/run.sh \
+            .github/diag/timeouts-8-09aac78/sampler.mjs \
+            .github/diag/timeouts-8-09aac78/step-reporter.mjs \
+            .github/diag/timeouts-8-09aac78/summarize.mjs \
+            .github/diag/timeouts-8-09aac78/versions.mjs \
+            .github/workflows/diag-timeouts-8-09aac78.yml | sort)
+          printf 'head %s\ntree %s\nparent %s\nchanged:\n%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" "$(git rev-parse HEAD^)" "$changed"
+          test "$changed" = "$expected"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Run the control
+        id: run
+        shell: bash
+        env:
+          CONTROL: ${{ matrix.control }}
+        run: |
+          set +e
+          set -o pipefail
+          out="$RUNNER_TEMP/diag-timeouts-8/$CONTROL"
+          mkdir -p "$out"
+          bash .github/diag/timeouts-8-09aac78/run.sh "$CONTROL" "$out" 2>&1 | tee "$out/raw.log"
+          statuses=("${PIPESTATUS[@]}")
+          printf '%s\n' "${statuses[0]}" > "$out/run-exit-code"
+          exit "${statuses[0]}"
+      # guard や準備で止まった場合（run の step が実行されていない）は、集計と保存をしない
+      - name: Summarize
+        if: always() && steps.run.outcome != 'skipped'
+        shell: bash
+        env:
+          CONTROL: ${{ matrix.control }}
+        run: |
+          set +e
+          out="$RUNNER_TEMP/diag-timeouts-8/$CONTROL"
+          node .github/diag/timeouts-8-09aac78/summarize.mjs "$out" > "$out/summarize.log" 2>&1
+          code=$?
+          printf '%s\n' "$code" > "$out/summarize-exit-code"
+          if [ -f "$out/summary.md" ]; then cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          tail -n 20 "$out/summarize.log"
+          exit "$code"
+      - name: Preserve evidence
+        if: always() && steps.run.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-timeouts-8-${{ matrix.control }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/diag-timeouts-8/${{ matrix.control }}/
+          if-no-files-found: error
+          retention-days: 7
