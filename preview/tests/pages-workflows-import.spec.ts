@@ -920,4 +920,20 @@ test.describe("import: reading the chosen file", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("import-file")).toHaveCount(0)
     expect(await read.count()).toBe(1)
   })
+
+  test("a finished read is not aborted when it finishes; it is aborted when another file replaces it", async ({ page }) => {
+    await holdReads(page, "hold.csv")
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "hold.csv", mimeType: "text/csv", buffer: Buffer.from(PAIR_CSV) })
+    const read = heldRead(page)
+    await expect.poll(read.count).toBe(1)
+    await read.release()
+    await expect(page.getByTestId("import-file")).toContainText("2行を読み込みました")
+    // 読み込みが終わっただけでは、signal を中断しない（製品は、中断を「ファイルが不要になった」合図として扱える）
+    expect(await read.aborted()).toBe(false)
+    await page.getByTestId("import-sample").click()
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    expect(await read.aborted()).toBe(true)
+    expect(await read.count()).toBe(1)
+  })
 })

@@ -448,22 +448,24 @@ function ImportWizard({
     setParsed(null)
     setValidation(null)
   }
-  // 読み込みは、読み込み中のファイル（key）と同期する effect が持つ。setup で readFile を呼び、cleanup で signal を中断する。
+  // 読み込みは、選んだファイル（key）と同期する effect が持つ。setup で、読み込み中なら readFile を呼ぶ。cleanup で signal を中断する。
   // - ファイルを替えた、外した、画面がアンマウントされた：cleanup で中断する。中断した読み込みの結果は使わない（state を変えない）。
-  // - effect の cleanup と setup の再実行（開発の build の StrictMode の再実行など）：cleanup で中断しても、setup が同じファイルを読み込み直す。
+  //   読み込みが終わっただけでは中断しない（effect は key が変わったときだけ再実行する）。
+  // - effect の cleanup と setup の再実行（開発の build の StrictMode の再実行など）：読み込み中なら、setup が同じファイルを読み込み直す。
   // イベントハンドラ（choose）で始めた読み込みを、setup のない effect の cleanup で中断してはならない。最初の passive effect より前に
   // ファイルを選ぶと、StrictMode の再実行の cleanup が読み込みを中断し、読み込みが終わっても読み込み中のまま残る。
-  const reading = file?.status === "processing" ? file : null
-  const readKey = reading?.key ?? null
-  const readTarget = reading?.file ?? null
-  // readFile と t が変わっても、読み込みをやり直さない（製品は readFile を描画のたびに作ることがある）。effect は最新の値を使う
-  const readLatest = React.useRef({ readFile, t })
+  const fileKey = file?.key ?? null
+  const fileTarget = file?.file ?? null
+  // readFile、t、読み込み中かどうかは、変わっても effect を再実行しない（製品は readFile を描画のたびに作ることがある）。
+  // effect は、setup と結果を受け取る時点の最新の値を使う
+  const readLatest = React.useRef({ readFile, t, reading: file?.status === "processing" })
   React.useLayoutEffect(() => {
-    readLatest.current = { readFile, t }
+    readLatest.current = { readFile, t, reading: file?.status === "processing" }
   })
   React.useEffect(() => {
-    if (readKey === null || readTarget === null) return
-    const key = readKey
+    if (fileKey === null || fileTarget === null || !readLatest.current.reading) return
+    const key = fileKey
+    const readTarget = fileTarget
     const controller = new AbortController()
     const { readFile: read } = readLatest.current
     // readFile が同期に例外を投げた場合も、読み込みの失敗として扱う（effect の外へ投げない）
@@ -485,7 +487,7 @@ function ImportWizard({
       }
     )
     return () => controller.abort()
-  }, [readKey, readTarget])
+  }, [fileKey, fileTarget])
 
   // ---------------------------------------------------------------- 検証
   const validateController = React.useRef<AbortController | null>(null)
