@@ -1,0 +1,76 @@
+name: diag-data-browsing-1412
+
+# 一時的な診断（task_d042032eb47d）。正式な Quality ではなく、main に入れない。
+# data-browsing.spec.ts:1412 [webkit] を、同じ VM で trace（off / retain-on-failure）× worker（1 / 3）の 4 条件で比べる。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/data-browsing-1412-trace-workers]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-data-browsing-1412
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PREVIEW_TEST_PORT: "5489"
+      # 候補のソース（run 48242269197 と同じ merge commit）。この branch はその直接の子で、診断のファイルだけを加える
+      CANDIDATE_SHA: f31518da7c7a094805f7007b921cfb7fefa121fe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm the candidate source is unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA"
+          changed=$(git diff --name-only "$CANDIDATE_SHA" HEAD | sort)
+          expected=$(printf '%s\n' \
+            .github/diag/data-browsing-1412/run.sh \
+            .github/diag/data-browsing-1412/sampler.mjs \
+            .github/diag/data-browsing-1412/summarize.mjs \
+            .github/workflows/diag-data-browsing-1412.yml | sort)
+          printf 'changed:\n%s\n' "$changed"
+          test "$changed" = "$expected"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Install WebKit (same command as the lane)
+        run: npx playwright install --with-deps webkit
+      - name: Run the four conditions
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          out="$RUNNER_TEMP/diag-data-browsing-1412"
+          mkdir -p "$out"
+          bash .github/diag/data-browsing-1412/run.sh "$out" 2>&1 | tee "$out/raw.log"
+          statuses=("${PIPESTATUS[@]}")
+          printf '%s\n' "${statuses[0]}" > "$out/run-exit-code"
+          exit "${statuses[0]}"
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/diag-data-browsing-1412"
+          node .github/diag/data-browsing-1412/summarize.mjs "$out" > /dev/null
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-data-browsing-1412-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/diag-data-browsing-1412/
+          if-no-files-found: error
+          retention-days: 7
