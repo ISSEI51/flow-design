@@ -1612,13 +1612,32 @@ test.describe("File Upload", { tag: "@webkit" }, () => {
   })
 
   test("failure, retry and cancel", async ({ page }) => {
+    // 模擬の送信（150ms ごとに 20%、750ms で 100%）と処理は、ページの setTimeout で進む。中止を押す時点の状態は、偽の時計で決める。
+    // 実時間のままでは、中止のボタンを押し下げてから離すまでの間に送信が 100%（uploaded。中止のボタンを出さない状態）になり、
+    // ボタンが外れて click が届かず、中止しないまま完了まで進むことがあった（遅い環境では、送信の押下から中止の押下までが 731ms）。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻（t0 + 60 秒）で止める。
+    // 止めるときに、その時刻までに予定されたタイマーは実行される
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "file-upload", { clock: false })
     const scope = page.getByTestId("upload-multiple")
     await scope.locator("input[type=file]").setInputFiles([file("失敗する.csv", 10, "text/csv"), file("中止する.pdf", 10, "application/pdf")])
+    await page.clock.pauseAt(t0 + 60_000)
     await scope.getByRole("button", { name: "2 件をアップロード" }).click()
     const failed = scope.locator("[data-slot=file-upload-item]", { hasText: "失敗する.csv" })
     const canceled = scope.locator("[data-slot=file-upload-item]", { hasText: "中止する.pdf" })
+    // 送信の途中（40%）で時計を止めたまま、中止を受け付ける状態であることを確かめてから押す。押している間に状態は変わらない
+    await page.clock.runFor(300)
+    await expect(canceled.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40")
+    await expect(canceled.locator("[data-slot=file-upload-status]")).toHaveText("アップロードしています")
     await canceled.getByRole("button", { name: "中止する.pdfの中止" }).click()
+    await expect(canceled.locator("[data-slot=file-upload-status]")).toHaveText("中止しました")
+    // 中止しなかった場合に送信と処理が終わる時刻（750 + 300 + 900ms）を過ぎても、中止のまま。
+    // 失敗する.csv は、この間に送信の 60%（450ms）で失敗する
+    await page.clock.runFor(2000)
+    await flush(page)
     await expect(canceled.locator("[data-slot=file-upload-status]")).toHaveText("中止しました")
     await expect(failed.locator("[data-slot=file-upload-status]")).toHaveText("失敗しました")
     await expect(failed.locator("[data-slot=file-upload-error]")).toHaveText(/通信が切断されました/)
