@@ -1409,12 +1409,12 @@ test.describe("Integration review: list restore and scope", () => {
 })
 
 test.describe("Integration review: count row layout", { tag: "@webkit" }, () => {
-  test("selecting rows, selecting the page and a refresh failure do not change the row height or move the table", async ({ page, isMobile }) => {
-    test.skip(isMobile, "一括操作のバーを件数の行に置く幅で確かめる（モバイルは画面の下）")
-    for (const width of [1024, 1100, 1280, 1440]) {
+  // 幅ごとに test を分ける（1 つの test で 4 つの幅の文書を読み込むと、遅い環境で 30 秒の期限を超えるため）。
+  // 各 test は、その幅で文書を読み込む（前の幅の選択と失敗の表示を残さない。読み込んだときの幅で決まる状態も、幅ごとに確かめる）
+  for (const width of [1024, 1100, 1280, 1440]) {
+    test(`selecting rows, selecting the page and a refresh failure do not change the row height or move the table (${width}px)`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "一括操作のバーを件数の行に置く幅で確かめる（モバイルは画面の下）")
       await page.setViewportSize({ width, height: 900 })
-      // 幅ごとに、その幅で文書を読み込み直す（前の幅の選択と失敗の表示を残さない。
-      // 読み込んだときの幅で決まる状態も、4 つの幅のそれぞれで確かめる）
       await page.goto("about:blank")
       await openApp(page)
       const statusRow = page.getByTestId("app-list-status-row")
@@ -1447,8 +1447,8 @@ test.describe("Integration review: count row layout", { tag: "@webkit" }, () => 
       await expect(page.getByTestId("app-list-refresh-error")).toBeVisible()
       await expect(list(page).locator("[data-slot=data-table-selection-disabled]")).toBeVisible()
       expect((await settledBox(statusRow)).height, `refresh failure at ${width}`).toBe(base.row)
-    }
-  })
+    })
+  }
 })
 
 test.describe("Integration review: browse data", () => {
