@@ -1069,7 +1069,12 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
   test("page, sort, filter and search changes; reversed responses; selection kept by id", async ({ page }) => {
     // ページの移動、並べ替え、絞り込み、検索の区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
     // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みと行の選択の区間は実時間のまま）
-    await page.clock.install()
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
+    // ページの移動は t0 + 60 秒、並べ替えは t0 + 120 秒、絞り込みは t0 + 180 秒。各区間で runFor で進める時間（1.2 秒、1.75 秒）と、
+    // resume の後に実時間で進む時間（test の期限以下）を足しても、次の時刻に届かない。止めるときに、その時刻までに予定されたタイマーは実行される
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "data-table")
     const s = server(page)
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
@@ -1083,8 +1088,7 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     // （遅い環境では、「次へ」の押下から「削除」の断言の開始までが 1200ms を超え、応答が先に表示されて操作が有効に戻っていた）。
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 1200))
     const sentBeforeNext = await page.evaluate(() => window.__fdMockServer!.requests.length)
-    const nextAt = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(nextAt + 1000)
+    await page.clock.pauseAt(t0 + 60_000)
     await s.getByRole("button", { name: "次へ" }).click()
     await expect
       .poll(() => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.pageIndex), sentBeforeNext))
@@ -1115,8 +1119,7 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     // 1 回目の要求（降順）を 1.5 秒、2 回目（昇順）を 0.2 秒で返す。
     // 時計を止め、応答を返す時刻をここで決める。実時間の 200ms の間に 3 つの断言を終える前提にしない
     // （遅い環境では、2 回目の応答が 3 つ目の断言より先に表示され、操作が有効に戻っていた）。
-    const now = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(now + 1000)
+    await page.clock.pauseAt(t0 + 120_000)
     const sent = await page.evaluate(() => window.__fdMockServer!.requests.length)
     const sorts = () => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.sort), sent)
     const desc = { id: "monthlyFee", desc: true }
@@ -1159,12 +1162,11 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
         const q = window.__fdMockServer!.requests[window.__fdMockServer!.requests.length - 1]
         return { status: q.status, search: q.search }
       })
-    // chooseFilter と同じ操作を、Select を開いた後、選ぶ前に時計を止めて行う（止める前の 1 秒の間に予定された timer は実行される）
+    // chooseFilter と同じ操作を、Select を開いた後、選ぶ前に時計を止めて行う（止める時刻までに予定された timer は実行される）
     await s.getByTestId("server-status").click()
     const active = page.getByRole("option", { name: "契約中", exact: true })
     await expect(active).toBeVisible()
-    const filterAt = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(filterAt + 1000)
+    await page.clock.pauseAt(t0 + 180_000)
     await active.click()
     await expect.poll(lastQuery).toEqual({ status: "active", search: "" })
     // 絞り込みの応答を返す前：表示は並べ替えの後の行のまま、再取得中の操作を受け付けない
