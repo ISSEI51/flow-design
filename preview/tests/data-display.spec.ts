@@ -797,7 +797,8 @@ test.describe("Data Table: server", { tag: "@webkit" }, () => {
     expect(total({ search: newer })).not.toBe(total({ search: older }))
     // 初回の応答（模擬のサーバーの setTimeout、400〜799ms）を、読み込み中の行の表示を確かめるまで止める。
     // ページを開く前に止める（page.clock は context の初期化スクリプトで、新しい文書でも止めた状態にする）。
-    await page.clock.install()
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await page.clock.pauseAt(Date.now() + 1000)
     await open(page, "data-table")
     const s = server(page)
@@ -812,8 +813,9 @@ test.describe("Data Table: server", { tag: "@webkit" }, () => {
     }, older)
     // 入力の間隔（製品の debounce は 300ms）と、旧検索の応答の期限は、偽の時計で決める。旧検索の要求を送ったことを、次の入力の前に確かめる
     // （遅い環境では、実時間の 450ms の間に debounce が発火せず、旧検索を送らないまま次の入力を処理していた）。
-    const searchAt = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(searchAt + 1000)
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める
+    await page.clock.pauseAt(t0 + 60_000)
     const sentSearches = () => page.evaluate(() => window.__fdMockServer!.requests.map((q) => q.search))
     const lastSearch = async () => (await sentSearches()).slice(-1)[0]
     const search = s.getByRole("searchbox", { name: "会社名で検索" })
@@ -839,13 +841,15 @@ test.describe("Data Table: server", { tag: "@webkit" }, () => {
   })
 
   test("search is debounced", async ({ page }) => {
-    await page.clock.install()
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "data-table")
     const s = server(page)
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
     // 入力の間隔は実時間ではなく、製品の 300ms より短い偽時計の時間で決める。
-    const now = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(now + 1000)
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める
+    await page.clock.pauseAt(t0 + 60_000)
     await page.evaluate(() => {
       window.__fdMockServer!.latency = () => 30
       window.__fdMockServer!.requests.length = 0
