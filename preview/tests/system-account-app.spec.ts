@@ -1114,3 +1114,9 @@ test.describe("Account app: onboarding checklist (integration review)", () => {
     await expect(main(page)).not.toContainText("利用開始の準備が完了しました")
   })
 })
+
+// 診断用（branch diag/lane-failures-repro-09aac78 だけ。main に入れない）。FLOW_DIAG_LANE_FAILURES=1 のときだけ、
+// workspace A -> B -> A の :314 の poll が失敗した場合に保留中の要求と permissionKey の変化を添付する hook を登録する。
+// 既存の assert、timeout、retry、skip は変えない。行を末尾に足すだけで、既存の行番号は変わらない。
+import { recordAccountWorkspaceHolds } from "./lane-failures-diagnostics"
+recordAccountWorkspaceHolds(test)

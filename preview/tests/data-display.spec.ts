@@ -1733,3 +1733,9 @@ test.describe("screenshots", () => {
     await page.locator("article").screenshot({ path: `${dir}/pagination.png` })
   })
 })
+
+// 診断用（branch diag/lane-failures-repro-09aac78 だけ。main に入れない）。FLOW_DIAG_LANE_FAILURES=1 のときだけ、
+// bulk delete のクリックの受け付け、aria-busy、キャンセルの無効化、Dialog が閉じた時刻を添付する hook を登録する。
+// 既存の assert、timeout、retry、skip は変えない。行を末尾に足すだけで、既存の行番号は変わらない。
+import { recordBulkDeleteTimeline } from "./lane-failures-diagnostics"
+recordBulkDeleteTimeline(test)
