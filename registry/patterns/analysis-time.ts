@@ -23,15 +23,26 @@ const HOUR = 60 * 60 * 1000
 
 const formatters = new Map<string, Intl.DateTimeFormat>()
 
+// タイムゾーンの名前の検査の結果。検査は Intl.DateTimeFormat を作るため時間がかかり（1 回あたり数十 µs）、区間ごとに呼ばれる。
+// 同じ名前の結果は実行中に変わらないため、名前ごとに覚える。不正な名前（URL から来た値など）で際限なく増えないよう、
+// 覚える数に上限を設ける（上限を超えた後の新しい名前は、毎回検査する）。
+const timeZoneValidity = new Map<string, boolean>()
+const TIME_ZONE_VALIDITY_LIMIT = 256
+
 /** タイムゾーンが IANA の名前として有効か */
 function isValidTimeZone(timeZone: unknown): timeZone is string {
   if (typeof timeZone !== "string" || timeZone === "") return false
+  const known = timeZoneValidity.get(timeZone)
+  if (known !== undefined) return known
+  let valid: boolean
   try {
     new Intl.DateTimeFormat("en-US", { timeZone })
-    return true
+    valid = true
   } catch {
-    return false
+    valid = false
   }
+  if (timeZoneValidity.size < TIME_ZONE_VALIDITY_LIMIT) timeZoneValidity.set(timeZone, valid)
+  return valid
 }
 
 function assertTimeZone(timeZone: unknown): asserts timeZone is string {
