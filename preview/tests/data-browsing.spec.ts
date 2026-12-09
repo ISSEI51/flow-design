@@ -1413,15 +1413,20 @@ test.describe("Integration review: count row layout", { tag: "@webkit" }, () => 
     test.skip(isMobile, "一括操作のバーを件数の行に置く幅で確かめる（モバイルは画面の下）")
     for (const width of [1024, 1100, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 })
-      // 幅ごとに読み込み直す（前の幅の選択と失敗の表示を残さない）
+      // 幅ごとに、その幅で文書を読み込み直す（前の幅の選択と失敗の表示を残さない。
+      // 読み込んだときの幅で決まる状態も、4 つの幅のそれぞれで確かめる）
       await page.goto("about:blank")
       await openApp(page)
       const statusRow = page.getByTestId("app-list-status-row")
       const table = list(page).locator("[data-slot=table-scroll-area]")
-      const base = { row: (await settledBox(statusRow)).height, top: (await settledBox(table)).y }
+      // 件数の行と表の位置は、同じ時点で並行に測る（それぞれが 2 フレーム続けて変わらなくなるまで待つ）
+      const boxes = () => Promise.all([settledBox(statusRow), settledBox(table)])
+      const [row0, table0] = await boxes()
+      const base = { row: row0.height, top: table0.y }
       const same = async (label: string) => {
-        expect((await settledBox(statusRow)).height, `${label} at ${width}`).toBe(base.row)
-        expect((await settledBox(table)).y, `${label} at ${width}`).toBe(base.top)
+        const [row, area] = await boxes()
+        expect(row.height, `${label} at ${width}`).toBe(base.row)
+        expect(area.y, `${label} at ${width}`).toBe(base.top)
       }
       await rowCheckbox(page, 0).click()
       await expect(list(page).locator("[data-slot=data-table-selection-bar]")).toContainText("1件を選択中")
@@ -1430,8 +1435,7 @@ test.describe("Integration review: count row layout", { tag: "@webkit" }, () => 
       await expect(list(page).getByRole("button", { name: /件をすべて選択$/ })).toBeVisible()
       await same("page selected")
       // 表示形式の切り替えは、データ領域の直上・右端のまま
-      const sw = await box(page.getByRole("radiogroup", { name: "表示形式" }))
-      const area = await box(table)
+      const [sw, area] = await Promise.all([box(page.getByRole("radiogroup", { name: "表示形式" })), box(table)])
       expect(area.y - (sw.y + sw.height)).toBeGreaterThanOrEqual(0)
       expect(area.y - (sw.y + sw.height)).toBeLessThan(40)
       expect(Math.abs(sw.x + sw.width - (area.x + area.width))).toBeLessThan(2)
