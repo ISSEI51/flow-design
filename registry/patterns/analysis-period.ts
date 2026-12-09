@@ -532,15 +532,18 @@ function bucketCount(range: DayRange, granularity: Granularity, ctx: Ctx, limit:
   }
   if (isBeforeDate(range.to, first)) return 0
   switch (granularity) {
-    case "day":
-      return differenceInCalendarDays(range.to, first) + 1
     case "week":
       return Math.floor(differenceInCalendarDays(range.to, first) / 7) + 1
-    default: {
+    case "month":
+    case "quarter":
+    case "year": {
       // 月、四半期、年の開始日は月の 1 日（startOfUnit）で、addMonths で進む。終了日の月までにある開始日を数える
       const months = (range.to.getFullYear() - first.getFullYear()) * 12 + range.to.getMonth() - first.getMonth()
       return Math.floor(months / monthsPerUnit[granularity]) + 1
     }
+    default:
+      // 日別（startOfUnit と nextUnit の既定と同じく、ほかの値も日別として数える）
+      return differenceInCalendarDays(range.to, first) + 1
   }
 }
 
@@ -549,7 +552,7 @@ type DayCheck = (date: Date) => void
 /**
  * 有効なタイムゾーンがある場合に、日付がそのタイムゾーンに存在するかを確かめる関数を返す（ない場合は null）。
  * 存在しない日付は、buildBuckets（zonedStartOfDay）と同じ RangeError にする。確かめた日付は覚え、繰り返し確かめない。
- * 日付の正午ごろの時刻（直前の日の UTC からの時差、合わなければその日の時差で推定する）のローカルの日付がその日付なら、
+ * 日付の正午ごろの時刻（直前に確かめた日の UTC からの時差、合わなければその日の 0 時（UTC）の時差で推定する）のローカルの日付がその日付なら、
  * その日付は存在する（formatToParts が 1〜2 回）。合わない場合だけ zonedStartOfDay で確かめる（15 分ずつ探す）。
  */
 function dayChecker(timeZone: string | undefined): DayCheck | null {
