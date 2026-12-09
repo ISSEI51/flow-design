@@ -501,15 +501,14 @@ function countBuckets(range: DayRange, granularity: Granularity, context: Period
   return bucketCount(range, granularity, ctx, Infinity, dayChecker(ctx.timeZone))
 }
 
-const monthsPerUnit = { month: 1, quarter: 3, year: 12 } as const
-
 /**
- * 区間の数を、区間（Bucket）を作らずに求める。buildBuckets(...).length と同じ値になる。
- * - 時間別：日ごとの実際の区間の数の合計。limit を超えた時点で数えるのをやめ、それまでの数（limit より大きい）を返す。
- * - 日以上：最初の区間の開始日（startOfUnit）から終了日までにある単位の開始日の数を、日数と月数から計算する。
- * buildBuckets は、有効なタイムゾーンがある場合、区間ごとに開始日と終了日の翌日の 0 時を求め（toInstantRange）、
- * タイムゾーンに存在しない日付（Pacific/Apia の 2011/12/30）では RangeError にする。数えるだけの場合も、
- * checkDay で同じ日付を同じ順に確かめ、同じ RangeError にする。
+ * 区間の数を、区間（Bucket）の配列を作らずに数える。buildBuckets と同じ式（startOfUnit、nextUnit、addDays）で区間の開始日を
+ * 進めて数えるため、実行環境のタイムゾーンに存在しない日付（実行環境が Pacific/Apia の 2011/12/30）を飛ばす点も同じになる。
+ * - 日以上：checkDay がある場合（有効なタイムゾーンがある場合）は、buildBuckets（toInstantRange）と同じ日付を同じ順に確かめ、
+ *   タイムゾーンに存在しない日付では同じ RangeError にする。そのため limit を超えても最後まで数え、buildBuckets(...).length を返す。
+ *   checkDay がない場合（buildBuckets が例外にならない場合）は、limit を超えた時点でやめ、limit + 1 を返す。
+ * - 時間別：日ごとの実際の区間の数（夏時間の日は 23 や 25）の合計。limit を超えた時点でやめ、それまでの数（limit より大きい）を返す。
+ *   有効なタイムゾーンがない場合は 0 を返す（buildBuckets は RangeError。変更前の countBuckets と同じ）。
  */
 function bucketCount(range: DayRange, granularity: Granularity, ctx: Ctx, limit: number, checkDay: DayCheck | null): number {
   if (granularity === "hour") {
@@ -522,29 +521,16 @@ function bucketCount(range: DayRange, granularity: Granularity, ctx: Ctx, limit:
     }
     return n
   }
-  const first = startOfUnit(range.from, granularity, ctx)
-  if (checkDay) {
-    for (let start = first; !isBeforeDate(range.to, start); start = nextUnit(start, granularity)) {
+  let n = 0
+  for (let start = startOfUnit(range.from, granularity, ctx); !isBeforeDate(range.to, start); start = nextUnit(start, granularity)) {
+    n++
+    if (checkDay) {
       const end = addDays(nextUnit(start, granularity), -1)
       checkDay(isBeforeDate(start, range.from) ? range.from : start)
       checkDay(addDays(isBeforeDate(range.to, end) ? range.to : end, 1))
-    }
+    } else if (n > limit) break
   }
-  if (isBeforeDate(range.to, first)) return 0
-  switch (granularity) {
-    case "week":
-      return Math.floor(differenceInCalendarDays(range.to, first) / 7) + 1
-    case "month":
-    case "quarter":
-    case "year": {
-      // 月、四半期、年の開始日は月の 1 日（startOfUnit）で、addMonths で進む。終了日の月までにある開始日を数える
-      const months = (range.to.getFullYear() - first.getFullYear()) * 12 + range.to.getMonth() - first.getMonth()
-      return Math.floor(months / monthsPerUnit[granularity]) + 1
-    }
-    default:
-      // 日別（startOfUnit と nextUnit の既定と同じく、ほかの値も日別として数える）
-      return differenceInCalendarDays(range.to, first) + 1
-  }
+  return n
 }
 
 type DayCheck = (date: Date) => void
@@ -573,9 +559,10 @@ function dayChecker(timeZone: string | undefined): DayCheck | null {
   }
 }
 
-// availableGranularities の最近の結果。結果は、期間の日付、有効なタイムゾーン、週の始まり、会計年度の開始月、maxBuckets で
-// 決まる（今日と集計済みの時刻には依存しない）。useAnalysisQuery は描画のたびに呼ぶため、同じ条件では計算し直さない。
-// 例外（存在しない日付の RangeError）は覚えない。
+// availableGranularities の最近の結果。結果は、期間の日付、有効なタイムゾーン、週の始まり、会計年度の開始月、maxBuckets と、
+// 実行環境のタイムゾーン（存在しない日付を飛ばすため。bucketCount を参照）で決まる（今日と集計済みの時刻には依存しない）。
+// 実行環境のタイムゾーンは、期間の開始と終了の時刻（エポックからのミリ秒）で区別する。useAnalysisQuery は描画のたびに呼ぶため、
+// 同じ条件では計算し直さない。例外（存在しない日付の RangeError）は覚えない。
 const availableCache = new Map<string, Granularity[]>()
 const AVAILABLE_CACHE_LIMIT = 32
 
@@ -588,7 +575,7 @@ function availableGranularities(range: DayRange, context: PeriodContext, { maxBu
   const from = toDateString(range.from)
   const to = toDateString(range.to)
   // 扱う範囲の外の日付（toDateString が ""）は、別の日付と同じ鍵にならないよう覚えない
-  const key = from && to ? `${from}|${to}|${isValidTimeZone(ctx.timeZone) ? ctx.timeZone : ""}|${ctx.weekStartsOn}|${ctx.fiscalYearStartMonth}|${maxBuckets}` : null
+  const key = from && to ? `${from}|${to}|${range.from.getTime()}|${range.to.getTime()}|${isValidTimeZone(ctx.timeZone) ? ctx.timeZone : ""}|${ctx.weekStartsOn}|${ctx.fiscalYearStartMonth}|${maxBuckets}` : null
   const known = key === null ? undefined : availableCache.get(key)
   if (known) {
     // 最近使った結果として、最後に移す（上限を超えたときは、最も長く使っていない結果から捨てる）
