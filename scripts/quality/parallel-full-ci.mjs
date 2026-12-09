@@ -26,7 +26,8 @@ const github = (env) => ({ repository: env.GITHUB_REPOSITORY, ref: env.GITHUB_RE
 
 export function inputHashes(repo = root) {
   const files = fileHashes(repo)
-  for (const file of ["scripts/quality/parallel-full-ci.mjs", "scripts/quality/parallel-selection.mjs", "scripts/quality/parallel-review.mjs",
+  for (const file of ["scripts/quality/parallel-full-ci.mjs", "scripts/quality/parallel-selection.mjs",
+    "scripts/quality/parallel-skip-source.mjs", "scripts/quality/parallel-review.mjs",
     "scripts/verify/parallel-lane.sh", "scripts/verify/measure-runtime-versions.mjs"]) files[file] = bytesHash(join(repo, file))
   return files
 }

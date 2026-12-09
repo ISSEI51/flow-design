@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "no
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { inspectLane, runtimeSkipFromSource, staticJobProblems } from "./parallel-full-ci.mjs"
+import { inputHashes, inspectLane, runtimeSkipFromSource, staticJobProblems } from "./parallel-full-ci.mjs"
 import { LANES, hash, selectionEvidence, selectionFromListings, testListLine, testsOf } from "./parallel-selection.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 
@@ -18,6 +18,11 @@ const github = { repository: REPO, ref: env.GITHUB_REF, workflow: env.GITHUB_WOR
   event: "push", runId: "47", attempt: "2", sha: SHA }
 const checkout = { head: SHA, tree: TREE, inputs: { "package-lock.json": "d".repeat(64) }, nodeVersion: "24.10.0",
   packages: { vite: "8.3.8", "@playwright/test": "1.65.1" }, browserVersions: { chromium: "159.0.8154.6", webkit: "27.2" } }
+
+test("lane input digests include the checked-in skip verifier", () => {
+  assert.equal(inputHashes()["scripts/quality/parallel-skip-source.mjs"],
+    hash(readFileSync(new URL("./parallel-skip-source.mjs", import.meta.url))))
+})
 
 function rawTest(project, file, title) {
   return { id: `${project}\0${file}\0playwright-id\0${title}`, playwrightId: "playwright-id", project, file,
