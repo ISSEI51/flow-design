@@ -422,6 +422,37 @@ test.describe("Account app: scope boundaries", () => {
     await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 2 件")
   })
 
+  test("switching workspaces: the new workspace is not subscribed to until its permissions are confirmed", async ({ page }) => {
+    await signInAs(page, sato)
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 3 件")
+    // B（西日本営業部）の権限の取得を保留する
+    await page.evaluate(() => {
+      ;(window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer.hold.access = true
+    })
+    await go(page, "page=home&ws=west")
+    await expect.poll(() => permHeld(page, "access")).toBe(1)
+    await settle(page)
+    // B に新着を配信する。届ける先は、配信した時点の B の購読者（模擬のサーバーが、購読者ごとの結果を記録する）
+    const before = await ntf(page, (s) => s.deliveries.length)
+    await ntf(page, (s) => s.push("west", { title: "権限の確認の前の配信の確認用", type: "mention" }))
+    await expect.poll(() => ntf(page, (s) => s.deliveries.length)).toBe(before + 1)
+    // 権限を確認する前の B には、購読がない（届ける先が 0 件）
+    expect(await ntf(page, (s) => s.deliveries.at(-1))).toEqual({ workspaceId: "west", ids: [expect.any(String)], results: [] })
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ")
+    // 権限を確認したら購読する。確認の前に配信した通知は、確認の後の一覧で示す（未読は B の 2 件と合わせて 3 件）
+    await page.evaluate(() => {
+      const s = (window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer
+      s.hold.access = false
+      s.release("access")
+    })
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 3 件")
+    await ntf(page, (s) => s.push("west", { title: "権限の確認の後の配信の確認用", type: "mention" }))
+    await expect.poll(() => ntf(page, (s) => s.deliveries.length)).toBe(before + 2)
+    // 確認の後の配信は、検証画面の購読（account-app）が 1 件だけ受け付ける
+    expect(await ntf(page, (s) => s.deliveries.at(-1)?.results)).toEqual([{ label: "account-app", accepted: true }])
+    await expect(trigger(page)).toHaveAttribute("aria-label", "お知らせ、未読 4 件")
+  })
+
   test("switching workspaces while a notification target is being checked does not move back to the old workspace", async ({ page }) => {
     await signInAs(page, sato)
     await ntf(page, (s) => {
@@ -791,8 +822,70 @@ type SetServer = {
 }
 const setServer = <T,>(page: Page, fn: (s: SetServer) => T) => page.evaluate(`(${fn.toString()})(window.__fdSaSettingsServer)`) as Promise<Awaited<T>>
 const orgInfoRequests = (page: Page) => setServer(page, (s) => s.requests.filter((r) => r.kind === "form" && r.key === "info").length)
+/** 西日本営業部の組織の設定の取得の要求の件数（模擬のサーバーは getOrg を kind: "get"、key: "org" で記録する） */
+const westOrgRequests = (page: Page) => setServer(page, (s) => s.requests.filter((r) => r.kind === "get" && r.key === "org" && r.scope === "west").length)
 
 test.describe("Account app: settings, permissions and navigation (integration review)", () => {
+  test("switching workspaces: personal settings neither request nor show the organization settings of the new workspace until its permissions are confirmed", async ({ page }) => {
+    await signInAs(page, sato)
+    await go(page, "page=settings&ws=hq&cat=security")
+    await expect(page.getByTestId("set-security")).toBeVisible()
+    // B（西日本営業部）の権限の取得を保留する
+    await page.evaluate(() => {
+      ;(window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer.hold.access = true
+    })
+    await go(page, "page=settings&ws=west&cat=security")
+    await expect.poll(() => permHeld(page, "access")).toBe(1)
+    await settle(page)
+    // ログインとセキュリティ：権限を確認している間は読み込み中として示し、B のポリシー（2 段階認証、外部アカウントの接続）を示さない
+    await expect(page.getByTestId("set-security-loading")).toBeVisible()
+    await expect(page.getByTestId("set-security")).toHaveCount(0)
+    // 表示と言語（組織の標準の言語）も同じ
+    await go(page, "page=settings&ws=west&cat=display")
+    await expect(page.getByTestId("set-display-loading")).toBeVisible()
+    await settle(page)
+    await expect(page.getByTestId("set-display")).toHaveCount(0)
+    // 権限を確認する前の B の組織の設定の要求は 0 件
+    expect(await westOrgRequests(page)).toBe(0)
+    // 権限を確認したら、B の組織の設定を 1 回だけ要求し、その内容を示す
+    await page.evaluate(() => {
+      const s = (window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer
+      s.hold.access = false
+      s.release("access")
+    })
+    await expect(page.getByTestId("set-display")).toBeVisible()
+    await settle(page)
+    expect(await westOrgRequests(page)).toBe(1)
+    await go(page, "page=settings&ws=west&cat=security")
+    await expect(page.getByTestId("set-security")).toBeVisible()
+  })
+
+  test("switching workspaces: when the permissions of the new workspace cannot be confirmed, personal settings do not request the organization settings and the retry checks the permissions again", async ({ page }) => {
+    await signInAs(page, sato)
+    await go(page, "page=settings&ws=hq&cat=security")
+    await expect(page.getByTestId("set-security")).toBeVisible()
+    // B（西日本営業部）の権限の取得を失敗させる
+    await page.evaluate(() => {
+      ;(window as unknown as { __fdSaPermissionServer: { outcome: Record<string, string> } }).__fdSaPermissionServer.outcome.access = "fail"
+    })
+    await go(page, "page=settings&ws=west&cat=security")
+    // 権限を確認できない間は、組織の設定を取得せず、権限の確認の失敗と再試行を示す（読み込み中の表示のままにしない）
+    const failure = main(page).locator("[data-slot=data-region-error]").filter({ hasText: "権限を確認できませんでした" })
+    await expect(failure).toBeVisible()
+    await settle(page)
+    expect(await westOrgRequests(page)).toBe(0)
+    await expect(page.getByTestId("set-security")).toHaveCount(0)
+    await expect(page.getByTestId("set-security-loading")).toHaveCount(0)
+    // 再試行で権限を取得し直し、確認できたら B の組織の設定を 1 回だけ要求して示す
+    await page.evaluate(() => {
+      delete (window as unknown as { __fdSaPermissionServer: { outcome: Record<string, string> } }).__fdSaPermissionServer.outcome.access
+    })
+    await failure.getByRole("button", { name: "再試行" }).click()
+    await expect(page.getByTestId("set-security")).toBeVisible()
+    await settle(page)
+    expect(await westOrgRequests(page)).toBe(1)
+  })
+
   test("PERM-1: while permissions are re-checked after a role change, org settings are hidden and a save is not sent", async ({ page }) => {
     await signInAs(page, sato)
     await go(page, "page=settings&ws=hq&cat=organization")
@@ -1171,6 +1264,43 @@ test.describe("Account app: onboarding checklist (integration review)", () => {
     // 取り込みの作業は、処理の状況の画面へ移る
     await list.locator("[data-task-id=import-customers]").getByRole("button").click()
     await expect(h1(page)).toHaveText("処理の状況")
+  })
+
+  test("switching workspaces: the checklist state of the new workspace is not requested until its permissions are confirmed", async ({ page }) => {
+    const hqProgressRequests = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __fdSaOnboardingServer: { requests: { kind: string; workspaceId?: string }[] } }).__fdSaOnboardingServer.requests.filter(
+            (r) => r.kind === "progress" && r.workspaceId === "hq"
+          ).length
+      )
+    await signInAs(page, sato)
+    // 佐藤 花子は本社営業部の Checklist を非表示にしている（表示の状態は progress で取得する）
+    await expect(main(page).getByTestId("acct-checklist-show")).toBeVisible()
+    await go(page, "page=home&ws=west")
+    await expect(main(page).getByRole("region", { name: "最近の顧客" })).toBeVisible()
+    // 本社営業部へ戻る。本社営業部の権限の取得を保留する
+    await page.evaluate(() => {
+      ;(window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer.hold.access = true
+    })
+    const before = await hqProgressRequests()
+    await go(page, "page=home&ws=hq")
+    await expect.poll(() => permHeld(page, "access")).toBe(1)
+    await settle(page)
+    // 権限を確認している間は理由を示し、本社営業部の Checklist の表示の状態を要求しない
+    await expect(main(page)).toContainText("権限を確認しています。")
+    await expect(main(page).getByTestId("acct-checklist-show")).toHaveCount(0)
+    expect(await hqProgressRequests()).toBe(before)
+    // 権限を確認したら、表示の状態を 1 回だけ要求し、その状態（非表示）を示す
+    await page.evaluate(() => {
+      const s = (window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer
+      s.hold.access = false
+      s.release("access")
+    })
+    await expect(main(page).getByTestId("acct-checklist-show")).toBeVisible()
+    await expect(main(page).getByTestId("onb-checklist")).toHaveCount(0)
+    await settle(page)
+    expect(await hqProgressRequests()).toBe(before + 1)
   })
 
   test("ONB-1: while permissions are re-checked after a role change, the checklist is not derived from the previous permissions", async ({ page }) => {

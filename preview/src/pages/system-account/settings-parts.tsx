@@ -113,14 +113,31 @@ export function usePersonalData(scope: SettingsScope, api: SettingsApi) {
   })
 }
 
-export function useOrgData(scope: SettingsScope, api: SettingsApi) {
+/**
+ * 組織の設定の取得。access を渡した場合は、現在のスコープの確定した権限（grants）があるまで取得しない（enabled: false）。
+ * ログインとワークスペースの切り替えの直後は、新しいスコープの権限を確認するまで scope.permissions が空である。その間に取得すると、
+ * 権限を確認していない組織の設定（ポリシーなど）を表示し、確認の後に scopeKey が変わってもう一度取得していた。
+ * 同じスコープの再確認中と再確認の失敗（grants は前の確定した権限）は、取得を続ける。
+ * 取得しない間の表示は、呼び出し側が accessOf で決める（取得中は読み込み中、最初の権限の取得の失敗は SectionAccessError）
+ */
+export function useOrgData(scope: SettingsScope, api: SettingsApi, access?: SettingsAccess) {
   return useBrowseData({
     query: scope.workspaceId,
     fetcher: (workspaceId, { signal }) => api.getOrg(workspaceId, { signal }),
     // 権限が変わったら、古い権限で取得した内容を表示しない
     scopeKey: `${scope.workspaceId}:${scope.userId}:${permissionKey(scope)}`,
     keepPreviousData: false,
+    enabled: accessOf({ scope, access }).grants !== null,
   })
+}
+
+/**
+ * 最初の権限の取得に失敗した（確定した権限がない）間に、権限の確認を必要とする設定の代わりに示す。
+ * 再試行で権限を取得し直す（統合の検証画面の権限が必要なページの「権限を確認できませんでした」と同じ文）
+ */
+export function SectionAccessError({ onRetry }: { onRetry?: () => void }) {
+  const t = useSystemAccountText()
+  return <LocalizedDataRegionError title={t("権限を確認できませんでした")} description={t("表示できる内容を確かめられないため、表示していません。")} onRetry={onRetry} />
 }
 
 /** 読み込み中の Skeleton。表示予定の行の数に合わせる */

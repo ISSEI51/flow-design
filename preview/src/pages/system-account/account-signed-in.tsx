@@ -236,8 +236,10 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
     workspaceId: ws,
     scopeVersion: permissionKey,
     // 新しいスコープ（ログインとワークスペースの切り替えの直後）の権限を確認するまで、一覧を取得せず、購読もしない。
-    // 確認の前は permissionKey が空のため、取得した一覧は、確認の後に scopeVersion が変わって必ず捨てられる。その間、
-    // 権限を確認していない通知の内容（顧客の名前を含む）と未読の件数を表示していた。同じスコープの再確認中と再確認の失敗
+    // 確認の前は permissionKey が空である。確定した権限が 1 つ以上あるロール（この検証画面のすべてのロール）では、確認の前に
+    // 取得した一覧は、確認の後に scopeVersion が変わって捨てられ、もう一度取得していた。その間、権限を確認していない通知の
+    // 内容（顧客の名前を含む）と未読の件数を表示していた。確定した権限が 0 個のロールでは scopeVersion が変わらないため、
+    // 確認の前に取得した一覧を、確認の後もそのまま表示することになる。同じスコープの再確認中と再確認の失敗
     // （grants は前の確定した権限）は、取得と表示を続ける（下の holdIncoming の PERM-5 の扱いは変えない）
     enabled: grants !== null,
     // 権限の再確認中は、新着を一覧に加えない（前の権限のスコープの購読から届いた通知を、確認が終わる前に表示しない。PERM-5）。
@@ -604,7 +606,18 @@ function HomePage(props: PageBodyProps) {
   const unresolved = access.status === "loading" || access.status === "error" ? access.status : unverifiedStatus(access)
   const pending = unresolved ? checklistPendingText[unresolved] : null
   const product = useChecklistResults(props, !pending)
-  const state = useGettingStarted({ viewer, api: onboardingApi, tasks: accountTasks, results: product.results, resultsError: product.error, pending })
+  // 表示の状態（progress）は、現在のスコープの確定した権限があるまで取得しない（ログインとワークスペースの切り替えの直後）。
+  // その間は pending（「権限を確認しています。」、取得の失敗）を示す。同じスコープの再確認中と再確認の失敗は、取得を続ける
+  const confirmed = access.grants !== null && access.grants.scope === scopeKeyOf(props.scope)
+  const state = useGettingStarted({
+    viewer,
+    api: onboardingApi,
+    tasks: accountTasks,
+    results: product.results,
+    resultsError: product.error,
+    pending,
+    enabled: confirmed,
+  })
   const hidden = state.checklist?.presentation === "hidden"
   return (
     <PageFrame

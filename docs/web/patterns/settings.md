@@ -408,6 +408,8 @@ const form = useSettingsForm({
 
 プレビュー：`#/settings`（設定の画面：アカウント、ワークスペース、保存の結果、応答の時間、`AbortSignal` を無視する応答、ロールの変更、領域の幅）。統合の検証画面では、`settings-screens.tsx` の `SettingsArea`（または `SettingsPageScreen`）に、対象（`scope`）、模擬のサーバー（`settingsApi`）、カテゴリと移動の関数、権限の取り直し（`onPermissionDenied`）、通知の設定（`notifications`）を渡す。
 
+統合の検証画面は、`SettingsArea` に権限の取得の状態（`access`）も渡す。`access` を渡した場合、組織の設定の取得（`settings-parts.tsx` の `useOrgData`。個人の設定の「表示と言語」の組織の標準の言語と、「ログインとセキュリティ」の組織のポリシー）は、現在のスコープの確定した権限（`access.grants`）があるまで取得しない（`enabled: false`）。権限の取得中は読み込み中（`set-display-loading`、`set-security-loading`）を示し、最初の権限の取得の失敗では「権限を確認できませんでした」と「再試行」を示す（再試行で権限を取得し直す）。同じスコープの再確認中と再確認の失敗は、前の確定した権限で取得を続ける。以前は、ログインとワークスペースの切り替えの直後に、確認の前の空の権限のキーで組織の設定を取得し、その応答で新しいワークスペースのポリシーを表示し、確認の後にキーが変わってもう一度取得していた。`access` を渡さない場合（`#/settings`）は、`scope.permissions` を確認済みの権限として扱うため、動作は変わらない。検品は `system-account-app.spec.ts` の「switching workspaces: personal settings neither request nor show the organization settings of the new workspace until its permissions are confirmed」と「switching workspaces: when the permissions of the new workspace cannot be confirmed, personal settings do not request the organization settings and the retry checks the permissions again」。
+
 ## 独自に判断した事項
 
 | 事項 | 判断 | 理由 |
