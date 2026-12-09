@@ -1067,8 +1067,8 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
   }
 
   test("page, sort, filter and search changes; reversed responses; selection kept by id", async ({ page }) => {
-    // 並べ替え、絞り込み、検索の区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
-    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みとページの移動の区間は実時間のまま）
+    // ページの移動、並べ替え、絞り込み、検索の区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みと行の選択の区間は実時間のまま）
     await page.clock.install()
     await open(page, "data-table")
     const s = server(page)
@@ -1079,19 +1079,38 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     const bar = s.getByRole("region", { name: "選択した行の操作" })
     await expect(bar).toContainText("2件を選択中")
     // ページの移動：再取得の間は、表示中の古い行に対する操作を受け付けない
+    // 再取得の応答（1200ms）も、再取得中の断言を終えてから偽の時計で進める
+    // （遅い環境では、「次へ」の押下から「削除」の断言の開始までが 1200ms を超え、応答が先に表示されて操作が有効に戻っていた）。
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 1200))
+    const sentBeforeNext = await page.evaluate(() => window.__fdMockServer!.requests.length)
+    const nextAt = await page.evaluate(() => Date.now())
+    await page.clock.pauseAt(nextAt + 1000)
     await s.getByRole("button", { name: "次へ" }).click()
-    await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible()
-    await expectLocked(s, true)
-    await expect(bar.getByRole("button", { name: "削除" })).toBeDisabled()
-    await expect(bar).toContainText("更新が終わるまで操作できません")
-    // 選択の解除は、表示中の行に依存しないため押せる
-    await expect(bar.getByRole("button", { name: "選択を解除" })).toBeEnabled()
+    await expect
+      .poll(() => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.pageIndex), sentBeforeNext))
+      .toEqual([1])
+    const lockedWhileRefreshing = async () => {
+      await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible()
+      await expectLocked(s, true)
+      await expect(bar.getByRole("button", { name: "削除" })).toBeDisabled()
+      await expect(bar).toContainText("更新が終わるまで操作できません")
+      // 選択の解除は、表示中の行に依存しないため押せる
+      await expect(bar.getByRole("button", { name: "選択を解除" })).toBeEnabled()
+    }
+    await lockedWhileRefreshing()
+    // 応答の時刻の 1ms 前でも、操作を受け付けない
+    await page.clock.runFor(1199)
+    await flush(page)
+    await lockedWhileRefreshing()
+    // 再取得の応答（1200ms）を返す
+    await page.clock.runFor(1)
     await ready(s)
     await expectLocked(s, false)
     await expect(bar.getByRole("button", { name: "削除" })).toBeEnabled()
     // 選択済みの ID は残る（表示していないページの 2 件）
     await expect(bar).toContainText("2件を選択中（表示していない 2件を含む）")
+    // 変更前と同じく、偽の時計を実時間で進める状態に戻してから、並べ替えの区間を始める
+    await page.clock.resume()
     // 並べ替え：応答の順序が逆転しても、最新の条件の応答で操作を戻す
     // 1 回目の要求（降順）を 1.5 秒、2 回目（昇順）を 0.2 秒で返す。
     // 時計を止め、応答を返す時刻をここで決める。実時間の 200ms の間に 3 つの断言を終える前提にしない
