@@ -9,6 +9,7 @@ import { artifactHeadForCheckout, checkoutOf, dirtyCount, fileHashes } from "./p
 import { verifiedArtifact } from "./github-artifact.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 import { LANES, hash, listCurrentCheckout, listLaneCheckout, selectedFromFiles, selectionEvidence, testIdentity, testsOf } from "./parallel-selection.mjs"
+import { checkedInRuntimeSkip } from "./parallel-skip-source.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
@@ -120,7 +121,7 @@ const runtimeDiagnostic = (annotation) => {
 }
 
 /** Only conditions whose checked-in meaning can be derived from the fixed project and test title. */
-export function runtimeSkipFromSource(test, annotation, runnerCli, report, repo = root) {
+function legacyRuntimeSkipFromSource(test, annotation, runnerCli, report, repo = root) {
   if (!object(annotation) || Object.keys(annotation).sort().join() !== "description,location,type" ||
       annotation.type !== "skip" || typeof annotation.description !== "string" || !annotation.description ||
       !object(annotation.location) || Object.keys(annotation.location).sort().join() !== "column,file,line" ||
@@ -179,6 +180,11 @@ export function runtimeSkipFromSource(test, annotation, runnerCli, report, repo 
         /^Enter in (?:f-kind|f-account) neither submits nor shows errors$/.test(test.titles?.at(-1) ?? "")
     default: return false
   }
+}
+
+export function runtimeSkipFromSource(test, annotation, runnerCli, report, repo = root) {
+  return legacyRuntimeSkipFromSource(test, annotation, runnerCli, report, repo) ||
+    checkedInRuntimeSkip(test, annotation, runnerCli, report, repo)
 }
 
 /** Validate one extracted artifact against a fresh selection from the judged checkout. */

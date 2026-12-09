@@ -251,6 +251,42 @@ test("runtime skip requires an exact checked-in source location, reason and appl
   assert.equal(runtimeSkipFromSource(insideTest, inTestAnnotation, runnerCli, inTestReport), false)
 })
 
+test("a file-level beforeEach skip is bound to a selected test and a true project condition", () => {
+  const file = "pages-foundation-service.spec.ts"
+  const title = "signs in with the demo password; the session lists memberships"
+  const report = { suites: [{ title: file, suites: [{ title: "authentication", line: 62,
+    specs: [{ file, id: "source-id", line: 63, title, tests: [{ projectName: "mobile" }] }] }] }] }
+  const selected = { project: "mobile", file, playwrightId: "source-id", titles: ["authentication", title] }
+  const annotation = { type: "skip", description: "Node.js の単体の検品。desktop の project だけで実行する",
+    location: { file: `/repo/preview/tests/${file}`, line: 44, column: 8 } }
+  const cli = "/repo/node_modules/playwright/cli.js"
+  assert.equal(runtimeSkipFromSource(selected, annotation, cli, report), true)
+  const desktop = structuredClone(report)
+  desktop.suites[0].suites[0].specs[0].tests[0].projectName = "desktop"
+  assert.equal(runtimeSkipFromSource({ ...selected, project: "desktop" }, annotation, cli, desktop), false)
+  assert.equal(runtimeSkipFromSource(selected, { ...annotation, description: "different reason" }, cli, report), false)
+  assert.equal(runtimeSkipFromSource(selected, { ...annotation, location: { ...annotation.location, line: 45 } }, cli, report), false)
+  assert.equal(runtimeSkipFromSource(selected, annotation, cli, { suites: [] }), false)
+})
+
+test("a describe beforeEach skip cannot be transferred to a sibling scope", () => {
+  const file = "pages-data-management-list.spec.ts"
+  const title = "shows the first page of 937 active customers, pages through the URL, and clamps a page beyond the last"
+  const cli = "/repo/node_modules/playwright/cli.js"
+  const annotation = { type: "skip", description: "デスクトップの配置の検品（モバイルは下の describe）",
+    location: { file: `/repo/preview/tests/${file}`, line: 38, column: 38 } }
+  const selected = { project: "mobile", file, playwrightId: "source-id",
+    titles: ["Data List: conditions, URL and pages", title] }
+  const report = { suites: [{ title: file, suites: [{ title: selected.titles[0], line: 37,
+    specs: [{ file, id: "source-id", line: 40, title, tests: [{ projectName: "mobile" }] }] }] }] }
+  assert.equal(runtimeSkipFromSource(selected, annotation, cli, report), true)
+  const siblingTitle = "conditions move into a drawer, and all applied conditions are chips"
+  const sibling = { ...selected, titles: ["Data List: mobile", siblingTitle] }
+  const siblingReport = { suites: [{ title: file, suites: [{ title: "Data List: mobile", line: 617,
+    specs: [{ file, id: "source-id", line: 620, title: siblingTitle, tests: [{ projectName: "mobile" }] }] }] }] }
+  assert.equal(runtimeSkipFromSource(sibling, annotation, cli, siblingReport), false)
+})
+
 test("measured browser and installed package versions are required for the selected engine", () => {
   for (const change of [
     (s) => { s.runtimeVersions.browserVersions.chromium = "0.0.0.0" },
