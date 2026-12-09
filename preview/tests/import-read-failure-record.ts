@@ -23,9 +23,11 @@ import type { Page, TestInfo } from "@playwright/test"
 // テストの途中に加わる処理（対象の 2 件だけ）
 //   - 同期：change の listener（React の handler より前に動く）、text と abort の包み。いずれも時刻の取得と配列への追加だけ
 //   - 非同期：File.text() の呼び出しごとに、元の Promise への反応 1 つ。製品の await より先に登録されるため、確定のときに
-//     製品の続きの処理より 1 つ前の microtask として動く（時刻の取得と、項目の data-status の読み取り 1 回）。確定の時刻は変えない
+//     製品の続きの処理より 1 つ前の microtask として動く（確定の時刻と結果を記録するだけ。DOM は読まない）。確定の時刻は変えない。
+//     反応は例外を投げない（例外の name の getter が投げても固定の分類にする）ため、反応が作る派生の Promise は拒否されない
 //   - 画面全体の監視（MutationObserver）、タイマー、ポーリング、Node との往復（exposeBinding）はしない。
-//     矩形・スタイル・スクロールなど、レイアウトを確定させる値は読まない（querySelectorAll と getAttribute だけ）
+//     矩形・スタイル・スクロールなど、レイアウトを確定させる値は読まない。項目の data-status は、失敗の後の 1 回目の読み取りでだけ
+//     読む（querySelectorAll と getAttribute だけ）
 //
 // 保存：対象で、元の結果が想定と違った場合だけ（成功の経路では、ページの読み取りも Node のファイルの入出力もしない）
 //   1. ページを 1 回読む（失敗の時点の記録と、項目の data-status・件数、visibilityState）。同時に、元の Blob.prototype.text で
@@ -61,16 +63,22 @@ export function importReadRecorderInitScript() {
   const LIMIT = 8
   const now = performance.now.bind(performance)
   const KNOWN = ["NotReadableError", "NotFoundError", "SecurityError", "AbortError", "EncodingError", "InvalidStateError", "TypeError", "RangeError"]
+  // 例外の name の既知の値だけを返す。name の読み取りが例外を投げても（getter、Proxy など）、固定の分類 "other" を返す
   const errorName = (error: unknown) => {
-    const name = error !== null && typeof error === "object" && "name" in error ? (error as { name: unknown }).name : null
-    return typeof name === "string" && KNOWN.includes(name) ? name : "other"
+    try {
+      if (error === null || typeof error !== "object") return "other"
+      const name = (error as { name?: unknown }).name
+      return typeof name === "string" && KNOWN.includes(name) ? name : "other"
+    } catch {
+      return "other"
+    }
   }
-  // 項目の data-status と件数（querySelectorAll と getAttribute だけ。レイアウトを確定させない）
+  // 項目の data-status と件数。失敗の後の読み取りでだけ使う（querySelectorAll と getAttribute だけ。レイアウトを確定させない）
   const item = () => {
     const items = document.querySelectorAll('[data-testid="import-file"]')
     return { items: items.length, status: items.length === 1 ? items[0].getAttribute("data-status") : null }
   }
-  type Read = { at: number; settle: "resolved" | "rejected" | null; settleAt: number | null; error: string | null; itemsAtSettle: number | null; statusAtSettle: string | null }
+  type Read = { at: number; settle: "resolved" | "rejected" | null; settleAt: number | null; error: string | null }
   type Probe = { state: "pending" | "resolved" | "rejected" | "threw" | "no-file"; ms: number | null; error: string | null }
   const hooks = { change: false, text: false, abort: false }
   const changes: { at: number; files: number | null }[] = []
@@ -109,21 +117,19 @@ export function importReadRecorderInitScript() {
           lastFile = this
           if (reads.length >= LIMIT) dropped.reads += 1
           else {
-            const entry: Read = { at, settle: null, settleAt: null, error: null, itemsAtSettle: null, statusAtSettle: null }
+            const entry: Read = { at, settle: null, settleAt: null, error: null }
             reads.push(entry)
-            const settle = (kind: "resolved" | "rejected", error: string | null) => {
+            // 確定の時刻と結果だけを記録する（製品の await の前に動くため、DOM は読まない）。例外を投げない
+            const settle = (kind: "resolved" | "rejected", error?: unknown) => {
               try {
-                entry.settle = kind
                 entry.settleAt = now()
-                entry.error = error
-                const state = item()
-                entry.itemsAtSettle = state.items
-                entry.statusAtSettle = state.status
+                entry.settle = kind
+                entry.error = kind === "rejected" ? errorName(error) : null
               } catch {
                 // 記録の失敗は、元の処理に影響させない
               }
             }
-            void result.then(() => settle("resolved", null), (error: unknown) => settle("rejected", errorName(error)))
+            void result.then(() => settle("resolved"), (error: unknown) => settle("rejected", error))
           }
         } else counts.otherBlobReads += 1
       } catch {
@@ -157,11 +163,18 @@ export function importReadRecorderInitScript() {
   const probe = (blob: Blob): Probe => {
     const started = now()
     const out: Probe = { state: "pending", ms: null, error: null }
+    // 例外を投げない（派生の Promise を拒否させない）
+    const settle = (state: "resolved" | "rejected", error?: unknown) => {
+      try {
+        out.ms = now() - started
+        out.state = state
+        out.error = state === "rejected" ? errorName(error) : null
+      } catch {
+        // 記録の失敗は、元の結果を変えない
+      }
+    }
     try {
-      void originalText.call(blob).then(
-        () => { out.state = "resolved"; out.ms = now() - started },
-        (error: unknown) => { out.state = "rejected"; out.ms = now() - started; out.error = errorName(error) },
-      )
+      void originalText.call(blob).then(() => settle("resolved"), (error: unknown) => settle("rejected", error))
     } catch (error) {
       out.state = "threw"
       out.error = errorName(error)
@@ -226,7 +239,6 @@ export function sanitizeImportReadRecord(rawSnapshot: unknown, rawAfter: unknown
       return {
         order: i + 1, startMs: rel(r.at), settle: member(r.settle, ["resolved", "rejected"]), settleMs: rel(r.settleAt),
         durationMs: at !== null && settleAt !== null ? ms(settleAt - at) : null, error: member(r.error, ERRORS),
-        itemsAtSettle: int(r.itemsAtSettle), statusAtSettle: status(r.statusAtSettle),
       }
     }),
     otherBlobReads: int(s.otherBlobReads),
@@ -259,7 +271,7 @@ export function observeImportRead(c: Sanitized) {
 
 async function bounded<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  work.catch(() => {})
+  // work の拒否は、上限を過ぎた後も Promise.race の反応が受け取る（別の catch は要らない）
   return Promise.race([
     work,
     new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), LIMIT_MS) }),
