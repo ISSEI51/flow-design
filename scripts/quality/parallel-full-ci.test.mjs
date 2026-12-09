@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -228,7 +228,7 @@ test("runtime skip requires an exact checked-in source location, reason and appl
       "parent page / child open / child closed / not containing; aria-current=page only on the page itself"] }
   const report = { suites: [{ title: "app-structure-checks.spec.ts", suites: [{
     title: "Navigation: how a parent shows the current location", line: 25,
-    specs: [{ id: "source-id", file: test.file, line: 28, tests: [{ projectName: "webkit-mobile" }] }],
+    specs: [{ id: "source-id", file: test.file, line: 28, title: test.titles[1], tests: [{ projectName: "webkit-mobile" }] }],
   }] }] }
   const annotation = { type: "skip", description: "展開した Sidebar（デスクトップ）",
     location: { file: "/repo/preview/tests/app-structure-checks.spec.ts", line: 26, column: 8 } }
@@ -254,6 +254,36 @@ test("runtime skip requires an exact checked-in source location, reason and appl
   assert.equal(runtimeSkipFromSource(insideTest, inTestAnnotation, runnerCli, inTestReport), true)
   inTestReport.suites[0].suites[0].specs[0].title = "another selected test"
   assert.equal(runtimeSkipFromSource(insideTest, inTestAnnotation, runnerCli, inTestReport), false)
+})
+
+test("runtime skip conditions require unmodified Playwright callback bindings", () => {
+  const sourceCase = (source) => {
+    const repo = mkdtempSync(join(tmpdir(), "parallel-skip-binding-"))
+    const file = "case.spec.ts"
+    try {
+      mkdirSync(join(repo, "preview/tests"), { recursive: true })
+      writeFileSync(join(repo, "preview/tests", file), source)
+      const declaration = source.slice(0, source.indexOf('test("one"')).split("\n").length
+      const beforeSkip = source.slice(0, source.indexOf("test.skip("))
+      const line = beforeSkip.split("\n").length
+      const column = beforeSkip.split("\n").at(-1).length + 6
+      const selected = { project: "mobile", file, playwrightId: "source-id", titles: ["one"] }
+      const report = { suites: [{ title: file, specs: [{ file, id: "source-id", line: declaration,
+        title: "one", tests: [{ projectName: "mobile" }] }] }] }
+      const annotation = { type: "skip", description: "r",
+        location: { file: join(repo, "preview/tests", file), line, column } }
+      return runtimeSkipFromSource(selected, annotation, join(repo, "node_modules/playwright/cli.js"), report, repo)
+    } finally { rmSync(repo, { recursive: true, force: true }) }
+  }
+  assert.equal(sourceCase('test("one", ({ isMobile }) => {\n  test.skip(isMobile, "r")\n})\n'), true)
+  assert.equal(sourceCase('const isMobile = Boolean(process.env.FORCE_SKIP)\ntest("one", () => {\n  test.skip(isMobile, "r")\n})\n'), false)
+  assert.equal(sourceCase('const isMobile = Boolean(process.env.FORCE_SKIP)\ntest("one", ({ isMobile }) => {\n  test.skip(isMobile, "r")\n})\n'), true)
+  assert.equal(sourceCase('test("one", ({ isMobile }) => {\n  isMobile = Boolean(process.env.FORCE_SKIP)\n  test.skip(isMobile, "r")\n})\n'), false)
+  assert.equal(sourceCase('test("one", ({ isMobile }) => {\n  var isMobile = Boolean(process.env.FORCE_SKIP)\n  test.skip(isMobile, "r")\n})\n'), false)
+  assert.equal(sourceCase('test("one", ({ isMobile }) => {\n  { const isMobile = Boolean(process.env.FORCE_SKIP); test.skip(isMobile, "r") }\n})\n'), false)
+  assert.equal(sourceCase('const info = { project: { name: "mobile" } }\ntest("one", () => {\n  test.skip(info.project.name !== "desktop", "r")\n})\n'), false)
+  assert.equal(sourceCase('test("one", ({}, info) => {\n  info.project.name = "mobile"\n  test.skip(info.project.name !== "desktop", "r")\n})\n'), false)
+  assert.equal(sourceCase('test("one", ({ isMobile }) => {\n  eval("isMobile = true")\n  test.skip(isMobile, "r")\n})\n'), false)
 })
 
 test("a file-level beforeEach skip is bound to a selected test and a true project condition", () => {

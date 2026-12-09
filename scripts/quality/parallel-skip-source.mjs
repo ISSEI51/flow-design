@@ -95,14 +95,56 @@ function projectName(node, callback) {
   return true
 }
 
+const children = (node) => Object.entries(node ?? {}).flatMap(([key, value]) => {
+  if (["loc", "extra", "leadingComments", "trailingComments", "innerComments"].includes(key)) return []
+  return Array.isArray(value) ? value : [value]
+}).filter((value) => object(value) && typeof value.type === "string")
+
+function mentions(node, names) {
+  if (node?.type === "Identifier" && names.has(node.name)) return true
+  return children(node).some((child) => mentions(child, names))
+}
+
+/** Reject callback-local shadows and writes to every project-derived condition binding. */
+function stableBindings(callback, expression) {
+  const names = new Set()
+  const collect = (node) => {
+    if (node?.type === "Identifier" && ["isMobile", "browserName", "info"].includes(node.name)) names.add(node.name)
+    else for (const child of children(node)) collect(child)
+  }
+  collect(expression)
+  if (!names.size) return false
+  const unsafe = (node) => {
+    if (!object(node) || typeof node.type !== "string") return false
+    if (node.type === "VariableDeclarator" && mentions(node.id, names) ||
+        ["FunctionDeclaration", "ClassDeclaration"].includes(node.type) && mentions(node.id, names) ||
+        node.type === "CatchClause" && mentions(node.param, names) ||
+        ["ArrowFunctionExpression", "FunctionExpression"].includes(node.type) &&
+          node.params?.some((param) => mentions(param, names)) ||
+        (["AssignmentExpression", "UpdateExpression", "ForInStatement", "ForOfStatement"].includes(node.type) ||
+          node.type === "UnaryExpression" && node.operator === "delete") &&
+          mentions(node.left ?? node.argument, names) ||
+        node.type === "CallExpression" && named(node.callee, "eval")) return true
+    return children(node).some(unsafe)
+  }
+  return !unsafe(callback.body)
+}
+
 /** A small expression grammar over fixed Playwright project properties; no source is evaluated. */
 function condition(node, callback, project) {
   const mobile = project === "mobile" || project === "webkit-mobile"
   const browser = project === "webkit" || project === "webkit-mobile" ? "webkit" : "chromium"
   if (named(node, "isMobile") && fixture(callback, "isMobile")) return mobile
+  if (node?.type === "ArrowFunctionExpression" && node.body?.type !== "BlockStatement")
+    return condition(node.body, node, project)
   if (node?.type === "UnaryExpression" && node.operator === "!") {
     const value = condition(node.argument, callback, project)
     return value === null ? null : !value
+  }
+  if (node?.type === "LogicalExpression" && ["&&", "||"].includes(node.operator)) {
+    const left = condition(node.left, callback, project)
+    const right = condition(node.right, callback, project)
+    return left === null || right === null ? null : node.operator === "&&" ? left && right : left || right
   }
   if (node?.type === "BinaryExpression" && ["===", "!=="].includes(node.operator)) {
     const actual = projectName(node.left, callback) ? project :
@@ -147,11 +189,21 @@ export function checkedInRuntimeSkip(test, annotation, runnerCli, report, repo) 
   while (callback && !["ArrowFunctionExpression", "FunctionExpression"].includes(callback.type)) callback = index.parent.get(callback)
   const registration = index.parent.get(callback)
   if (registration === testCall && callbackOf(testCall) === callback && directSkip(callback, skip, false))
-    return condition(skip.arguments[0], callback, test.project) === true
+    return stableBindings(callback, skip.arguments[0]) && condition(skip.arguments[0], callback, test.project) === true
+  if (call(registration, "test", "describe") && index.direct(skip) &&
+      skip.arguments[0]?.type === "ArrowFunctionExpression" && skip.arguments[0].body?.type !== "BlockStatement") {
+    const predicate = skip.arguments[0]
+    const modifierScopes = index.scopes(skip)
+    const testScopes = index.scopes(testCall)
+    return !!modifierScopes?.length && !!testScopes &&
+      same(modifierScopes, testScopes.slice(0, modifierScopes.length)) &&
+      stableBindings(predicate, predicate.body) &&
+      condition(predicate.body, predicate, test.project) === true
+  }
   if (!call(registration, "test", "beforeEach") || callbackOf(registration) !== callback ||
       !index.direct(registration) || !directSkip(callback, skip, true)) return false
   const hookScopes = index.scopes(registration)
   const testScopes = index.scopes(testCall)
   if (!hookScopes || !testScopes || !same(hookScopes, testScopes.slice(0, hookScopes.length))) return false
-  return condition(skip.arguments[0], callback, test.project) === true
+  return stableBindings(callback, skip.arguments[0]) && condition(skip.arguments[0], callback, test.project) === true
 }
