@@ -15,11 +15,23 @@ declare global {
 
 const base = "?route=analytics.drill-down&metric=churned-customers&from=2026-07-01&to=2026-09-30"
 
-/** 時計を止める（操作の速さに依存しないよう、検索の待ち時間を runFor で進める）。止める前の 1 秒の間に予定されたタイマーは実行される */
-async function pauseClock(page: Page) {
-  const now = await page.evaluate(() => Date.now())
-  await page.clock.pauseAt(now + 1000)
+/**
+ * 時計を入れる（ページを開く前）。止めるまでは、入れた時刻から実時間で進む。戻り値は入れた時刻。
+ * 検索の待ち時間は、操作の速さに依存しないよう、時計を止めて runFor で進める。止める時刻は、ページの Date.now() から求めない
+ * （読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると clock.pauseAt が Cannot fast-forward to the past で
+ * 失敗する）。入れた時刻から test の期限（30 秒）より後の固定の時刻（pausePoint）で止める。止めるときに、その時刻までに予定された
+ * タイマーは実行される
+ */
+async function installClock(page: Page) {
+  const t0 = Date.now()
+  await page.clock.install({ time: t0 })
+  return t0
 }
+/**
+ * n 回目に止める時刻（入れた時刻 t0 から n × 60 秒）。止めた後に runFor で進めた時間と、resume の後に実時間で進んだ時間を足しても、
+ * test の期限（30 秒）の間は次の時刻に届かない
+ */
+const pausePoint = (t0: number, n: number) => t0 + n * 60_000
 
 async function open(page: Page, query = base) {
   await page.goto(`/#/pages-drill-down-detail${query}`)
@@ -93,9 +105,9 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
 
   test("IME composition does not search until the text is committed, even after the wait", async ({ page }) => {
     // 検索の待ち時間（300ms）を、実時間で待たずに進める（Playwright の時計）
-    await page.clock.install()
+    const t0 = await installClock(page)
     await open(page)
-    await pauseClock(page)
+    await page.clock.pauseAt(pausePoint(t0, 1))
     const input = page.getByTestId("drill-search")
     await input.focus()
     await page.evaluate(() => document.querySelector('[data-testid="drill-search"]')!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })))
@@ -116,11 +128,11 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
   })
 
   test("sorting or opening a row while the search is waiting is not undone when the search is applied", async ({ page }) => {
-    await page.clock.install()
+    const t0 = await installClock(page)
     // 2 ページ目から始める（検索を適用すると、1 ページ目に戻すために URL の条件を書き直す。そのときに、待ち時間の間の操作を消さない）
     // 並べ替え：入力から 300ms の間（時計を止めている）に並べ替え、その後で検索を適用する
     await open(page, `${base}&page=1`)
-    await pauseClock(page)
+    await page.clock.pauseAt(pausePoint(t0, 1))
     await page.getByTestId("drill-search").fill("株")
     await page.getByTestId("drill-table").getByRole("button", { name: "会社名" }).click()
     await expect(page).toHaveURL(/sort=customerName/)
@@ -130,7 +142,7 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await expect(page).toHaveURL(/sort=customerName/)
     // 明細を開く：待ち時間の間に開いた明細は、検索を適用しても閉じない
     await open(page, `${base}&page=1`)
-    await pauseClock(page)
+    await page.clock.pauseAt(pausePoint(t0, 2))
     await page.getByTestId("drill-search").fill("株")
     await rowsOf(page).first().getByRole("button").click()
     await expect(page).toHaveURL(/open=cus_/)
@@ -142,9 +154,9 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
   })
 
   test("applying the search returns to the first page", async ({ page }) => {
-    await page.clock.install()
+    const t0 = await installClock(page)
     await open(page, `${base}&page=1`)
-    await pauseClock(page)
+    await page.clock.pauseAt(pausePoint(t0, 1))
     await page.getByTestId("drill-search").fill("株")
     await expect(page).toHaveURL(/page=1/)
     await page.clock.runFor(1000)
