@@ -1,4 +1,4 @@
-name: Update Pages website (manual, released Registry unchanged)
+name: Update Pages website (manual, published distribution preserved)
 
 on:
   workflow_dispatch:
@@ -20,68 +20,118 @@ jobs:
     permissions:
       contents: read
       actions: read
+      deployments: read
+    outputs:
+      proof: ${{ steps.encode_proof.outputs.value }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Verify main, unchanged published release, and short site Quality jobs
+      - name: Verify main, published release, Pages deployment, and Quality jobs
         env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/quality/site-update-gate.mjs
-      - name: Reject uncleared images in the website source
-        run: node scripts/quality/check-source-archive.mjs
-      - run: npm ci
-      - run: npm run quality:source
-      - run: npm run quality:licenses
-      - run: npm run deps:verify
-      - run: npm run registry:verify
-      - run: node --test scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs
-      - name: Verify fixed archive, tarball, latest URLs, and published distribution before site build
+        run: node scripts/quality/site-update-gate.mjs prepare "$RUNNER_TEMP/site-only-proof.json"
+      - name: Compose isolated source from published Registry and Preview
+        run: node scripts/quality/site-update-isolate.mjs "$RUNNER_TEMP/site-only" "$RUNNER_TEMP/site-only-proof.json"
+      - name: Verify tracked source and image rights in the main checkout
         run: |
-          node scripts/registry/publish-artifacts.mjs "$RUNNER_TEMP/site-update-registry"
-          node scripts/quality/check-release-http.mjs isolated "$RUNNER_TEMP/site-update-registry"
-          node scripts/quality/site-update-artifact.mjs "$RUNNER_TEMP/site-update-registry"
-          node scripts/quality/check-release-http.mjs published "$RUNNER_TEMP/site-update-registry"
-      - run: npm run quality:site
-      - run: npm run quality:artifact
-      - name: Recheck fixed archive, tarball, latest URLs, and published distribution in upload directory
+          node scripts/quality/check-source-archive.mjs
+          npm run quality:source
+      - name: Run isolated build tests
+        working-directory: ${{ runner.temp }}/site-only
         run: |
-          node scripts/quality/check-release-http.mjs isolated
-          node scripts/quality/site-update-artifact.mjs
-          node scripts/quality/check-release-http.mjs published
+          npm ci
+          npm run site:typecheck
+          npm run quality:licenses
+          npm run deps:verify
+          npm run registry:verify
+          node --test scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/site-update-isolate.test.mjs
+      - name: Build and verify the exact static site
+        working-directory: ${{ runner.temp }}/site-only
+        timeout-minutes: 20
+        run: |
+          npm run quality:site
+          npm run quality:artifact
+          node scripts/quality/site-update-artifact.mjs verify "$RUNNER_TEMP/site-only-proof.json"
+      - name: Install Chromium for the isolated production browser checks
+        run: npx playwright install --with-deps chromium
+        working-directory: ${{ runner.temp }}/site-only
+      - name: Preserve the raw browser result without changing assertions
+        shell: bash
+        working-directory: ${{ runner.temp }}/site-only
+        env:
+          SITE_TEST_PORT: "5200"
+        run: |
+          set -uo pipefail
+          npx playwright test -c site/playwright.config.ts site/tests/website.spec.ts site/tests/refinement-cross.spec.ts site/tests/preview-rendering.spec.ts site/tests/preview-i18n.spec.ts --reporter=list 2>&1 | tee "$RUNNER_TEMP/site-only-browser.log"
+          code="${PIPESTATUS[0]}"
+          printf '%s\n' "$code" > "$RUNNER_TEMP/site-only-browser-exit"
+          exit "$code"
+      - name: Preserve the unmodified browser evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-only-${{ github.run_id }}-${{ github.run_attempt }}-browser-raw
+          path: |
+            ${{ runner.temp }}/site-only-browser.log
+            ${{ runner.temp }}/site-only-browser-exit
+            ${{ runner.temp }}/site-only-proof.json
+            ${{ runner.temp }}/site-only/site/test-results/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Recheck exact artifact bytes after browser checks
+        working-directory: ${{ runner.temp }}/site-only
+        run: node scripts/quality/site-update-artifact.mjs local-recheck "$RUNNER_TEMP/site-only-proof.json"
+      - name: Encode the verified publication proof for the deployment job
+        id: encode_proof
+        shell: bash
+        run: printf 'value=%s\n' "$(base64 -w0 "$RUNNER_TEMP/site-only-proof.json")" >> "$GITHUB_OUTPUT"
       - name: Upload only the verified static site
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: site/dist
+          path: ${{ runner.temp }}/site-only/site/dist
           retention-days: 7
 
   deploy:
     needs: build
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
+      actions: read
+      deployments: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Recheck main immediately before deployment
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Restore the verified proof from this workflow run
         shell: bash
         env:
+          PROOF_BASE64: ${{ needs.build.outputs.proof }}
+        run: printf '%s' "$PROOF_BASE64" | base64 -d > "$RUNNER_TEMP/site-only-proof.json"
+      - name: Recheck main, release, Pages source, and independent approval
+        env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/main
-          test "$GITHUB_SHA" = "$APPROVED_SHA"
-          expected="$(printf '%s\trefs/heads/main' "$APPROVED_SHA")"
-          actual="$(git ls-remote --exit-code https://github.com/ISSEI51/flow-design.git refs/heads/main)"
-          test "$actual" = "$expected"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/site-update-gate.mjs recheck "$RUNNER_TEMP/site-only-proof.json"
+      - name: Reject publication if any fixed, latest, or Preview byte changed
+        run: node scripts/quality/site-update-artifact.mjs recheck "$RUNNER_TEMP/site-only-proof.json"
       - name: Deploy the verified artifact from this workflow run
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

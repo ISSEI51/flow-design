@@ -1,44 +1,74 @@
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { mkdtemp, writeFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
-import { verifySiteUpdateMetadata } from "./site-update-artifact.mjs"
+import { artifactDigest, verifyLocalArtifact, verifyRemoteProof, verifySiteUpdateMetadata } from "./site-update-artifact.mjs"
+import { publishedPages, releaseCommit, repository } from "./site-update-gate.mjs"
 
-const url = "https://issei51.github.io/flow-design/r"
+const origin = "https://issei51.github.io/flow-design"
 const manifest = { latest: "v0.1.0", cli: "4.23.1", versions: { "v0.1.0": {
-  status: "released", release: { date: "2026-12-08" } } } }
+  status: "released", release: { date: "2026-12-08" },
+} } }
 const fixedCatalog = { version: "v0.1.0", items: [{ name: "button" }, { name: "foundation", auxiliary: true }] }
 const latestCatalog = { version: "v0.1.0", items: [{ name: "button", install: {
-  command: "npx shadcn@4.23.1 add @flow-design/button", namespace: `${url}/{name}.json`,
-  url: `${url}/button.json`, version: "v0.1.0" } }, { name: "foundation", auxiliary: true }] }
-const changelog = { source: "registry/releases/manifest.json", releases: [{ version: "v0.1.0", date: "2026-12-08" }] }
-const verify = (changes = {}) => verifySiteUpdateMetadata({ manifest, fixedCatalog, latestCatalog, changelog, ...changes })
-
-test("latest catalog retains fixed v0.1.0 installation URLs and changelog", () => {
-  verify()
-  assert.throws(() => verify({ latestCatalog: { ...latestCatalog, items: [{ ...latestCatalog.items[0],
-    install: { ...latestCatalog.items[0].install, url: `${url}/v0.2.0/button.json` } }, latestCatalog.items[1]] } }),
-  /install URLs/)
-  assert.throws(() => verify({ latestCatalog: { ...latestCatalog, items: [{ ...latestCatalog.items[0],
-    install: { ...latestCatalog.items[0].install, namespace: `${url}/v0.2.0/{name}.json` } }, latestCatalog.items[1]] } }),
-  /install URLs/)
-  assert.throws(() => verify({ changelog: { ...changelog, releases: [] } }), /changelog/)
-  assert.throws(() => verify({ manifest: { ...manifest, versions: { ...manifest.versions, "v0.2.0": {} } } }))
+  command: "npx shadcn@4.23.1 add @flow-design/button",
+  namespace: origin + "/r/{name}.json", url: origin + "/r/button.json", version: "v0.1.0",
+} }, { name: "foundation", auxiliary: true }] }
+const changelog = { source: "registry/releases/manifest.json",
+  releases: [{ version: "v0.1.0", date: "2026-12-08" }] }
+const metadata = (changed = {}) => verifySiteUpdateMetadata({
+  manifest, fixedCatalog, latestCatalog, changelog, ...changed,
 })
 
-test("v0.1.1 latest catalog and changelog select the released archive", () => {
-  const next = { ...manifest, latest: "v0.1.1", versions: { ...manifest.versions,
-    "v0.1.1": { status: "released", release: { date: "2026-12-09" } } } }
-  const catalog = { ...fixedCatalog, version: "v0.1.1" }
-  const latest = { ...latestCatalog, version: "v0.1.1", items: [
-    { ...latestCatalog.items[0], install: { ...latestCatalog.items[0].install, version: "v0.1.1" } },
-    latestCatalog.items[1],
-  ] }
-  const history = { ...changelog, releases: [
-    { version: "v0.1.1", date: "2026-12-09" }, changelog.releases[0],
-  ] }
-  verify({ manifest: next, fixedCatalog: catalog, latestCatalog: latest, changelog: history })
-  assert.throws(() => verify({ manifest: next, fixedCatalog: catalog, latestCatalog: latest,
-    changelog: { ...history, releases: history.releases.slice(0, 1) } }), /changelog/)
-  assert.throws(() => verify({ manifest: next, fixedCatalog: catalog,
-    latestCatalog: { ...latest, items: [{ ...latest.items[0], install: {
-      ...latest.items[0].install, version: "v0.1.0" } }, latest.items[1]] }, changelog: history }), /install URLs/)
+test("only published v0.1.0 may appear in Registry metadata", () => {
+  metadata()
+  assert.throws(() => metadata({ manifest: { ...manifest, latest: "v0.1.1" } }))
+  assert.throws(() => metadata({ manifest: { ...manifest, versions: {
+    ...manifest.versions, "v0.1.1": { status: "released" },
+  } } }))
+  assert.throws(() => metadata({ latestCatalog: { ...latestCatalog, items: [{
+    ...latestCatalog.items[0], install: { ...latestCatalog.items[0].install, version: "v0.1.1" },
+  }, latestCatalog.items[1]] } }))
+  assert.throws(() => metadata({ changelog: { ...changelog,
+    releases: [{ version: "v0.1.1" }, ...changelog.releases] } }))
+})
+
+test("published bytes are rechecked and one changed Preview byte is refused", async () => {
+  const paths = [
+    ...Array.from({ length: 114 }, (_, i) => "r/v0.1.0/file-" + i + ".json"),
+    ...Array.from({ length: 114 }, (_, i) => "r/file-" + i + ".json"),
+    ...Array.from({ length: 23 }, (_, i) => "preview-pages/page-" + i + ".js"),
+    "preview-frame-app.js", "preview-frame-app.css", "preview-contract.js",
+  ]
+  const content = Buffer.from("published")
+  const digest = createHash("sha256").update(content).digest("hex")
+  const proof = { schema: 1, repository, releaseCommit, publishedPages,
+    artifactSha256: "a".repeat(64), publicBytes: paths.map((path) => ({ path, sha256: digest })) }
+  const request = async (url) => ({ status: 200, url, arrayBuffer: async () => content })
+  assert.equal(await verifyRemoteProof(proof, { request }), 254)
+  await assert.rejects(verifyRemoteProof(proof, { request: async (url) => ({
+    status: 200, url, arrayBuffer: async () => Buffer.from(url.endsWith("preview-frame-app.js") ?
+      "changed" : "published"),
+  }) }), /public bytes changed/)
+  await assert.rejects(verifyRemoteProof({ ...proof, publicBytes: [...proof.publicBytes,
+    proof.publicBytes[0]] }, { request }), /inventory/)
+  await assert.rejects(verifyRemoteProof(proof, { request: async (url) => ({
+    status: 302, url, arrayBuffer: async () => content,
+  }) }), /HTTP status/)
+})
+
+test("a verified local artifact cannot change before upload", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "site-only-artifact-test-"))
+  try {
+    await writeFile(join(directory, "index.html"), "original")
+    const actual = await artifactDigest(directory)
+    const proof = { schema: 1, repository, artifactSha256: actual.sha256, artifactFiles: actual.files }
+    await verifyLocalArtifact(proof, directory)
+    await writeFile(join(directory, "index.html"), "changed")
+    await assert.rejects(verifyLocalArtifact(proof, directory), /changed after verification/)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })
