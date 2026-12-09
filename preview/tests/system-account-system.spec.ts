@@ -1324,11 +1324,17 @@ test.describe("System States: connectivity confirmation", () => {
   })
 
   test("a component outage that stops operations is shown and announced at once; a slowdown waits for the display delay", async ({ page }) => {
-    await page.clock.install()
-    await open(page, { maintenance: [] })
+    // 時計は、ページを開く前に止める。開いた後で Date.now を読み、その値から pauseAt で止める順序では、読んでから止めるまでの
+    // 往復の間も時計が実時間で進むため、止める時刻が過去になる場合がある（clock.pauseAt: Cannot fast-forward to the past）。
+    // 開く前の時計は install の時刻から実時間で進むだけなので、1 時間後の時刻は、このテストの間に過去にならない
+    const start = Date.now()
+    await page.clock.install({ time: start - 60 * 60_000 })
+    await page.clock.pauseAt(start)
+    await open(page, { maintenance: [] }, { waitRows: false })
+    // 最初の疎通の確認（応答 80ms）、状態の取得（80ms）、一覧（150ms）の応答が届くまで進める
+    await page.clock.runFor(200)
+    await expect(rows(page)).toHaveCount(5)
     await expect(page.getByTestId("sys-retry-status")).toHaveAttribute("data-status", "online")
-    const t = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(t + 100)
     await call(page, "setService", "customers", "outage")
     // 状態の取得（300ms ごと、応答 80ms）が届くまで進める。表示の遅延（1 秒）は待たない
     await page.clock.runFor(400)
