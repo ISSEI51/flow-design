@@ -12,7 +12,7 @@ function needs(flags = {}) {
   const value = Object.fromEntries(names.map((name) => [name, { result: "skipped", outputs: {} }]))
   value.plan = { result: "success", outputs: {
     full: "false", preview: "false", site: "false", registry: "false",
-    skills: "false", skills_fixtures: "false", date_only: "false", ...flags,
+    skills: "false", skills_fixtures: "false", date_only: "", ...flags,
   } }
   value.static.result = "success"
   return value
@@ -43,6 +43,17 @@ test("a missing applicable job fails closed", () => {
   const result = run(value)
   assert.equal(result.code, 1)
   assert.match(result.verdict.problems.join(" "), /site-browser/)
+})
+
+test("missing or empty date_only uses the ordinary path; unknown values fail", () => {
+  const value = needs()
+  assert.equal(run(value).code, 0)
+  delete value.plan.outputs.date_only
+  assert.equal(run(value).code, 0)
+  value.plan.outputs.date_only = "unknown"
+  const result = run(value)
+  assert.equal(result.code, 1)
+  assert.match(result.verdict.problems.join(" "), /plan.outputs.date_only/)
 })
 
 test("full scope cannot omit preview, site, or registry", () => {

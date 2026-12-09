@@ -54,7 +54,12 @@ const site = flag("site")
 const registry = flag("registry")
 const skills = flag("skills")
 const skillsFixtures = flag("skills_fixtures")
-const dateOnly = flag("date_only")
+const dateOnlyValue = needs.plan?.outputs?.date_only
+if (dateOnlyValue !== undefined && dateOnlyValue !== "" &&
+    dateOnlyValue !== "false" && dateOnlyValue !== "true") {
+  problems.push(`plan.outputs.date_only: expected true, false, or empty, got ${dateOnlyValue}`)
+}
+const dateOnly = dateOnlyValue === "true"
 if (full && (!preview || !site || !registry)) {
   problems.push("full scope requires preview, site, and registry")
 }

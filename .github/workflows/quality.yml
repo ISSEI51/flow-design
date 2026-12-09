@@ -72,16 +72,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - id: date_ready
-        if: ${{ always() && steps.scope.outcome == 'success' }}
-        env:
-          PROOF_OUTCOME: ${{ steps.date_proof.outcome }}
-          UPLOAD_OUTCOME: ${{ steps.date_upload.outcome }}
-        run: |
-          if [ "$PROOF_OUTCOME" = success ] && [ "$UPLOAD_OUTCOME" = success ]; then
-            echo 'date_only=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'date_only=false' >> "$GITHUB_OUTPUT"
-          fi
+        if: steps.date_proof.outcome == 'success' && steps.date_upload.outcome == 'success'
+        run: echo 'date_only=true' >> "$GITHUB_OUTPUT"
 
   static:
     needs: plan
@@ -110,7 +102,7 @@ jobs:
       - run: npm run site:typecheck
       - run: npm run registry:verify
       - run: node --test scripts/registry/tests/artifact-integrity.test.mjs
-      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/quality-summary.test.mjs
+      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs
       - run: npm run quality:site
       - run: npm run quality:artifact
 
@@ -206,6 +198,8 @@ jobs:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: docs/agent-skills/fixtures/react-host/package-lock.json
+      - name: Verify static Agent Skills fixture inputs
+        run: node scripts/verify/check-skill-fixtures.mjs docs/agent-skills/fixtures
       - name: Build an isolated React fixture
         shell: bash
         run: |
