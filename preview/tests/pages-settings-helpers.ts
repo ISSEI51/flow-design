@@ -27,6 +27,11 @@ export async function openSettings(page: Page, id: SettingsPageId, query = "") {
 /** プロフィールの画面を開き、取得が終わるまで待つ */
 export async function openProfile(page: Page) {
   await openSettings(page, "pages-profile-settings")
+  await profileLoaded(page)
+}
+
+/** プロフィールの画面の取得が終わるまで待つ（同じ文書の中でカテゴリを移った後にも使う） */
+export async function profileLoaded(page: Page) {
   await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花子")
   await expect(page.getByTestId("preference-language")).toBeVisible()
 }
@@ -38,6 +43,11 @@ export async function openOrganization(page: Page) {
 
 export async function openNotifications(page: Page) {
   await openSettings(page, "pages-notification-settings")
+  await notificationsLoaded(page)
+}
+
+/** 通知の設定の画面の取得が終わるまで待つ（同じ文書の中でカテゴリを移った後にも使う） */
+export async function notificationsLoaded(page: Page) {
   await expect(page.getByTestId("notification-matrix-switch-business.email")).toBeVisible()
 }
 
