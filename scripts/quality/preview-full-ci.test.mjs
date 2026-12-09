@@ -217,7 +217,8 @@ function prRepository() {
   const moved = commit("base.txt", "base branch moved\n", "base branch moved")
   return { dir, git, prBase, head, moved, merge, branch }
 }
-function prMergeCheck(r, { prBase, mergeSha, prHead = r.head, checkout = {} }) {
+// mergeSha is the run's github.sha; currentMerge is the PR's merge_commit_sha when the judge reads it.
+function prMergeCheck(r, { prBase, mergeSha, prHead = r.head, checkout = {}, currentMerge = mergeSha }) {
   const repo = "ISSEI51/flow-design"
   const url = `https://api.github.com/repos/${repo}`
   const env = { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: "48326783209", GITHUB_RUN_ATTEMPT: "1",
@@ -225,7 +226,7 @@ function prMergeCheck(r, { prBase, mergeSha, prHead = r.head, checkout = {} }) {
   const run = { id: 48326783209, run_attempt: 1, head_sha: prHead, event: "pull_request", repository: { full_name: repo },
     pull_requests: [{ number: 55, head: { sha: prHead, repo: { url } }, base: { sha: prBase, repo: { url } } }] }
   const pull = { number: 55, state: "open", head: { sha: prHead, repo: { full_name: repo } },
-    base: { sha: prBase, ref: PR_BASE_REF, repo: { full_name: repo } }, merge_commit_sha: mergeSha }
+    base: { sha: prBase, ref: PR_BASE_REF, repo: { full_name: repo } }, merge_commit_sha: currentMerge }
   const get = async (path) => {
     if (path === "/actions/runs/48326783209/attempts/1") return run
     if (path === "/pulls/55") return pull
@@ -302,8 +303,8 @@ test("PR merge identity: a checkout tree that differs from the merge commit tree
   } finally { rmSync(r.dir, { recursive: true, force: true }) }
 })
 
-test("saved PR #55 API shape: the merge commit made on the moved base branch passes with the older PR base", async () => {
-  // Run 48326783209: pull.base.sha 09aac78, merge commit 7d290b8 = 520179a merged into 1a28c90 (base branch tip).
+// Run 48326783209: pull.base.sha 09aac78, merge commit 7d290b8 = 520179a merged into 1a28c90 (base branch tip).
+const PR55 = (() => {
   const head = "520179a9a18be47f6445751f5210d243e8547ad8"
   const prBase = "09aac784ab4cb730ae498ad5e07e4f557ec480bb"
   const parent = "1a28c90830193a0df27a9eff91fbef70d443ac24"
@@ -311,35 +312,95 @@ test("saved PR #55 API shape: the merge commit made on the moved base branch pas
   const tree = "fb6c0f16c92fe104d510b9b97ed57ce4f38129da"
   const repo = "ISSEI51/flow-design"
   const url = `https://api.github.com/repos/${repo}`
+  const paths = { run: "/actions/runs/48326783209/attempts/1", pull: "/pulls/55", merge: `/commits/${mergeSha}`,
+    gitRef: `/git/ref/heads/${PR_BASE_REF}`, fromPrBase: `/compare/${prBase}...${parent}?per_page=1`, toTip: `/compare/${parent}...${parent}?per_page=1` }
+  // GET responses (fields used by the judge; git ref and compare values as returned by the API for PR #55).
+  const responses = {
+    [paths.run]: { id: 48326783209, run_attempt: 1, head_sha: head, event: "pull_request", repository: { full_name: repo },
+      pull_requests: [{ number: 55, head: { sha: head, repo: { url } }, base: { sha: prBase, repo: { url } } }] },
+    [paths.pull]: { number: 55, state: "open", head: { sha: head, ref: "test/three-spec-scoped-pr-09aac78", repo: { full_name: repo } },
+      base: { sha: prBase, ref: PR_BASE_REF, repo: { full_name: repo } }, merge_commit_sha: mergeSha },
+    [paths.merge]: { sha: mergeSha, commit: { tree: { sha: tree } }, parents: [{ sha: parent }, { sha: head }] },
+    [paths.gitRef]: { ref: `refs/heads/${PR_BASE_REF}`, object: { sha: parent, type: "commit" } },
+    [paths.fromPrBase]: { status: "ahead", ahead_by: 4, behind_by: 0, base_commit: { sha: prBase }, merge_base_commit: { sha: prBase } },
+    [paths.toTip]: { status: "identical", ahead_by: 0, behind_by: 0, base_commit: { sha: parent }, merge_base_commit: { sha: parent } },
+  }
   const env = { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: "48326783209", GITHUB_RUN_ATTEMPT: "1",
     GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/55/merge", GITHUB_SHA: mergeSha }
-  const checkout = { head: mergeSha, tree, dirty: 0 }
-  const run = { id: 48326783209, run_attempt: 1, head_sha: head, event: "pull_request", repository: { full_name: repo },
-    pull_requests: [{ number: 55, head: { sha: head, repo: { url } }, base: { sha: prBase, repo: { url } } }] }
-  const pull = { number: 55, state: "open", head: { sha: head, ref: "test/three-spec-scoped-pr-09aac78", repo: { full_name: repo } },
-    base: { sha: prBase, ref: PR_BASE_REF, repo: { full_name: repo } }, merge_commit_sha: mergeSha }
-  const merge = { sha: mergeSha, commit: { tree: { sha: tree } }, parents: [{ sha: parent }, { sha: head }] }
-  // GET /git/ref/heads/ISSEI51/ci-verification-parallel and GET /compare (fields used by the judge, values from the API).
-  const branch = { ref: `refs/heads/${PR_BASE_REF}`, object: { sha: parent, type: "commit" } }
-  const compare = {
-    [`/compare/${prBase}...${parent}?per_page=1`]: { status: "ahead", ahead_by: 4, behind_by: 0, base_commit: { sha: prBase }, merge_base_commit: { sha: prBase } },
-    [`/compare/${parent}...${parent}?per_page=1`]: { status: "identical", ahead_by: 0, behind_by: 0, base_commit: { sha: parent }, merge_base_commit: { sha: parent } },
+  return { head, prBase, parent, mergeSha, paths, responses, env, checkout: { head: mergeSha, tree, dirty: 0 } }
+})()
+// The judge over the PR #55 responses; a changed value replaces one response, and an Error value is thrown by the
+// API function as the judges' GitHub API functions do for a non-OK HTTP status.
+function pr55Check(changed = {}) {
+  const all = { ...PR55.responses, ...changed }
+  const get = async (path) => {
+    if (!(path in all)) throw new Error(`unexpected API path ${path}`)
+    if (all[path] instanceof Error) throw all[path]
+    return all[path]
   }
-  const responses = (changed = {}) => async (path) => {
-    const all = { "/actions/runs/48326783209/attempts/1": run, "/pulls/55": pull, [`/commits/${mergeSha}`]: merge,
-      [`/git/ref/heads/${PR_BASE_REF}`]: branch, ...compare, ...changed }
-    if (path in all) return all[path]
-    throw new Error(`unexpected API path ${path}`)
-  }
-  assert.equal(await artifactHeadForCheckout({ env, checkout, get: responses() }), head)
+  return artifactHeadForCheckout({ env: PR55.env, checkout: PR55.checkout, get })
+}
+
+test("saved PR #55 API shape: the merge commit made on the moved base branch passes with the older PR base", async () => {
+  const { paths, responses } = PR55
+  assert.equal(await pr55Check(), PR55.head)
   // The same first parent compared the other way round (behind) or on a diverged branch is rejected.
-  await assert.rejects(artifactHeadForCheckout({ env, checkout, get: responses({ [`/compare/${prBase}...${parent}?per_page=1`]:
-    { status: "behind", ahead_by: 0, behind_by: 4, base_commit: { sha: prBase }, merge_base_commit: { sha: parent } } }) }), /is not the PR base/)
-  await assert.rejects(artifactHeadForCheckout({ env, checkout, get: responses({ [`/compare/${parent}...${parent}?per_page=1`]:
-    { status: "diverged", ahead_by: 4, behind_by: 17, base_commit: { sha: parent }, merge_base_commit: { sha: prBase } } }) }), /is not in base branch/)
+  await assert.rejects(pr55Check({ [paths.fromPrBase]:
+    { status: "behind", ahead_by: 0, behind_by: 4, base_commit: { sha: PR55.prBase }, merge_base_commit: { sha: PR55.parent } } }), /is not the PR base/)
+  await assert.rejects(pr55Check({ [paths.toTip]:
+    { status: "diverged", ahead_by: 4, behind_by: 17, base_commit: { sha: PR55.parent }, merge_base_commit: { sha: PR55.prBase } } }), /is not in base branch/)
   // A base ref that is not a plain branch name is not placed in an API path.
-  await assert.rejects(artifactHeadForCheckout({ env, checkout, get: responses({ "/pulls/55": { ...pull, base: { ...pull.base, ref: "a/../b" } } }) }),
+  await assert.rejects(pr55Check({ [paths.pull]: { ...responses[paths.pull], base: { ...responses[paths.pull].base, ref: "a/../b" } } }),
     /is not a supported branch name/)
+})
+
+test("PR merge identity: a failed or malformed base branch API response is rejected", async () => {
+  const { paths, responses } = PR55
+  // A non-OK HTTP status of GET /git/ref or either GET /compare.
+  for (const path of [paths.gitRef, paths.fromPrBase, paths.toTip]) for (const status of [403, 404, 429, 500])
+    await assert.rejects(pr55Check({ [path]: new Error(`GitHub API ${path} returned HTTP ${status}`) }),
+      new RegExp(`^Error: GitHub API ${path.replace(/[.?]/g, "\\$&")} returned HTTP ${status}$`), `HTTP ${status} from ${path}`)
+  // A git ref response that is not this branch's commit tip; the last three differ from the real response in one field.
+  const branch = responses[paths.gitRef]
+  for (const response of [null, {}, [], { message: "Not Found" }, { ...branch, ref: "refs/heads/other" },
+    { ...branch, object: { ...branch.object, type: "tag" } }, { ...branch, object: { ...branch.object, sha: PR55.parent.slice(0, 7) } }])
+    await assert.rejects(pr55Check({ [paths.gitRef]: response }), new RegExp(`base branch ${PR_BASE_REF} has no commit tip`),
+      `git ref response ${JSON.stringify(response)}`)
+  // A compare response that does not show the ancestor relation, for both comparisons; the last four differ from the
+  // real response in one field each.
+  for (const [path, reason] of [[paths.fromPrBase, /is not the PR base/], [paths.toTip, /is not in base branch/]]) {
+    const good = responses[path]
+    for (const response of [null, {}, { message: "Not Found" }, { ...good, status: "diverged" }, { ...good, behind_by: 1 },
+      { ...good, merge_base_commit: { sha: "f".repeat(40) } }, { ...good, base_commit: { sha: "f".repeat(40) } }])
+      await assert.rejects(pr55Check({ [path]: response }), reason, `${path} response ${JSON.stringify(response)}`)
+  }
+})
+
+test("PR merge identity: a merge commit that is not the PR's current merge_commit_sha is rejected", async () => {
+  const { paths, responses } = PR55
+  await assert.rejects(pr55Check({ [paths.pull]: { ...responses[paths.pull], merge_commit_sha: "f".repeat(40) } }),
+    /PR merge checkout differs from the GitHub head, base or tree/)
+})
+
+test("PR merge identity: after GitHub recreates the merge commit on a moved base, the run's merge commit fails until a new run", async () => {
+  const r = prRepository()
+  try {
+    // github.sha of the run: the PR head merged into the moved tip.
+    const tested = r.merge(r.moved, r.head)
+    // During the run the base branch moves again.
+    r.git("commit", "-q", "--allow-empty", "-m", "base branch moved during the run")
+    const later = r.git("rev-parse", "HEAD")
+    // Until GitHub recreates the PR's merge commit, the run's merge commit still passes (its first parent is in the branch).
+    assert.equal(await prMergeCheck(r, { prBase: r.prBase, mergeSha: tested }), r.head)
+    // GitHub recreates the merge commit on the new tip. A re-run keeps the run's github.sha, so it is rejected.
+    const recreated = r.merge(later, r.head)
+    await assert.rejects(prMergeCheck(r, { prBase: r.prBase, mergeSha: tested, currentMerge: recreated }),
+      /PR merge checkout differs from the GitHub head, base or tree/)
+    // A new pull_request event checks out the merge commit GitHub currently records: a push to the PR head.
+    const pushed = r.branch("pr-push", r.head, "pr.txt", "pull request pushed again\n")
+    const pushedMerge = r.merge(later, pushed)
+    assert.equal(await prMergeCheck(r, { prBase: r.prBase, prHead: pushed, mergeSha: pushedMerge }), pushed)
+  } finally { rmSync(r.dir, { recursive: true, force: true }) }
 })
 
 async function reviewedScenario(change = () => {}) {
