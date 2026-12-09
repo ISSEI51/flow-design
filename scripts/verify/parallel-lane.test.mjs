@@ -125,31 +125,6 @@ test("browser version measurement failure stops the lane before Playwright tests
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test("scoped runner executes every selected group and keeps the first failure", () => {
-  const f = fixture()
-  try {
-    writeFileSync(join(f.bin, "npm"), `#!/bin/sh
-printf '%s\\n' "$*" >> "$MOCK_LOG"
-case "$*" in *test:patterns*) exit 5 ;; esac
-exit 0
-`, { mode: 0o755 })
-    const run = spawnSync("bash", ["scripts/verify/scoped-ci.sh", "Patterns,Pages", join(f.root, "scoped")], {
-      cwd: repo, encoding: "utf8",
-      env: { ...process.env, PATH: f.bin + ":" + process.env.PATH,
-        GITHUB_ACTIONS: "true", MOCK_LOG: f.log },
-    })
-    assert.equal(run.status, 5, run.stdout + run.stderr)
-    const commands = readFileSync(f.log, "utf8")
-    assert.match(commands, /test:patterns -- --workers=3/)
-    assert.match(commands, /test:pages -- --workers=3/)
-    assert.doesNotMatch(commands, /--test-list/)
-    const invalid = spawnSync("bash", ["scripts/verify/scoped-ci.sh", "Unknown", join(f.root, "other")], {
-      cwd: repo, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "true" },
-    })
-    assert.equal(invalid.status, 2)
-  } finally { rmSync(f.root, { recursive: true, force: true }) }
-})
-
 test("each lane passes the judged Playwright argv; only patterns-webkit sets the trace profile instead of the CLI trace", () => {
   assert.equal(TRACE_PROFILE_LANE, "patterns-webkit")
   for (const [lane, { projects }] of Object.entries(LANES)) {
@@ -176,11 +151,11 @@ test("each lane passes the judged Playwright argv; only patterns-webkit sets the
 
 test("an inherited trace profile is rejected before browsers or tests run", () => {
   for (const [script, target] of [["parallel-lane.sh", "patterns-webkit"], ["parallel-lane.sh", "pages-webkit"],
-    ["parallel-lane.sh", "ssr"], ["scoped-ci.sh", "Patterns"]]) {
+    ["parallel-lane.sh", "ssr"]]) {
     for (const value of ["webkit-desktop-noscreencast", "", "on"]) {
       const f = fixture()
       try {
-        const args = script === "scoped-ci.sh" ? [target, join(f.root, "scoped")] : [f.out, target]
+        const args = [f.out, target]
         const run = spawnSync("bash", [`scripts/verify/${script}`, ...args], {
           cwd: repo, encoding: "utf8",
           env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log,

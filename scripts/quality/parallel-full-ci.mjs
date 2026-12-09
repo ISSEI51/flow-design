@@ -1,4 +1,5 @@
-/** Seven disjoint browser lanes: immutable raw evidence and a separate formal decision. */
+/** Eight disjoint browser lanes: immutable raw evidence and a separate formal decision. A scoped pull request
+ * runs the lanes of its planned groups with the same selection, runner script and evidence files. */
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
@@ -8,7 +9,8 @@ import { isDeepStrictEqual } from "node:util"
 import { artifactHeadForCheckout, checkoutOf, dirtyCount, fileHashes } from "./preview-full-ci.mjs"
 import { verifiedArtifact } from "./github-artifact.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
-import { LANES, hash, listCurrentCheckout, listLaneCheckout, selectedFromFiles, selectionEvidence, testIdentity, testsOf } from "./parallel-selection.mjs"
+import { LANES, hash, lanesForPlanGroups, listCurrentCheckout, listCurrentListings, listLaneCheckout, plannedGroupTests,
+  selectedFromFiles, selectionEvidence, selectionFromListings, testIdentity, testsOf } from "./parallel-selection.mjs"
 import { checkedInRuntimeSkip } from "./parallel-skip-source.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
 
@@ -32,6 +34,12 @@ export const TRACE_PROFILE = Object.freeze({ name: "webkit-desktop-noscreencast"
     screenshot: "only-on-failure" } })
 export const laneTrace = (lane) => lane === TRACE_PROFILE_LANE ? { profile: TRACE_PROFILE.name } : "retain-on-failure"
 const traceArgs = (lane) => lane === TRACE_PROFILE_LANE ? [] : ["--trace=retain-on-failure"]
+// The full matrix and the scoped matrix differ only in the job, evidence path and artifact names.
+export const LANE_SCOPES = Object.freeze({
+  full: Object.freeze({ job: "preview-full-lane", prefix: "preview-full", jobName: (lane) => `preview-full-run1 (${lane})` }),
+  scoped: Object.freeze({ job: "preview-scoped-lane", prefix: "preview-scoped", jobName: (lane) => `preview-scoped (${lane})` }),
+})
+const scopeOfJob = (job) => job === LANE_SCOPES.scoped.job ? LANE_SCOPES.scoped : LANE_SCOPES.full
 const github = (env) => ({ repository: env.GITHUB_REPOSITORY, ref: env.GITHUB_REF, workflow: env.GITHUB_WORKFLOW_REF,
   event: env.GITHUB_EVENT_NAME, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA })
 
@@ -79,15 +87,15 @@ export function laneRecord({ repo = root, env, lane, phase, selection }) {
   return record
 }
 
-export function recordProblems(record, { env, checkout, lane, phase, selection }) {
+export function recordProblems(record, { env, checkout, lane, phase, selection, scope = LANE_SCOPES.full }) {
   const reasons = []
   const where = `${lane} ${phase}`
   if (!object(record) || record.schemaVersion !== 2 || record.phase !== phase || record.lane !== lane) return [`${where}: record schema or lane is invalid`]
   if (JSON.stringify(record.github) !== JSON.stringify(github(env))) reasons.push(`${where}: workflow/run/attempt/ref/checkout identity differs`)
-  if (record.job !== "preview-full-lane") reasons.push(`${where}: job identity is invalid`)
+  if (record.job !== scope.job) reasons.push(`${where}: job identity is invalid`)
   if (!iso(record.time)) reasons.push(`${where}: timestamp is invalid`)
   if (!isAbsolute(record.runnerTemp ?? "") || !isAbsolute(record.evidenceDir ?? "") ||
-      record.evidenceDir !== join(record.runnerTemp, `preview-full-${lane}`)) reasons.push(`${where}: original runner evidence path is invalid`)
+      record.evidenceDir !== join(record.runnerTemp, `${scope.prefix}-${lane}`)) reasons.push(`${where}: original runner evidence path is invalid`)
   if (record.checkout?.sha !== checkout.head || record.checkout?.tree !== checkout.tree || record.checkout?.dirty !== 0) reasons.push(`${where}: checkout is not the clean judged tree`)
   if (JSON.stringify(record.inputs) !== JSON.stringify(checkout.inputs)) reasons.push(`${where}: input hashes differ`)
   if (!Object.values(record.inputs ?? {}).every((value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value))) reasons.push(`${where}: input digest is missing`)
@@ -138,7 +146,7 @@ export function runtimeSkipFromSource(test, annotation, runnerCli, report, repo 
 }
 
 /** Validate one extracted artifact against a fresh selection from the judged checkout. */
-export function inspectLane({ dir, lane, env, checkout, selection, laneListing, job, artifact }) {
+export function inspectLane({ dir, lane, env, checkout, selection, laneListing, job, artifact, scope = LANE_SCOPES.full }) {
   const reasons = []
   const failures = []
   const where = (message) => `${lane}: ${message}`
@@ -154,8 +162,8 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
   } catch (error) { return { reasons: [where(`required raw evidence is missing or invalid: ${error.message}`)], failures } }
   if (!rawLog.trim() || !/^(0|[1-9][0-9]*)$/.test(exit)) reasons.push(where("raw log or exit code is invalid"))
   if (JSON.stringify(saved.selected) !== JSON.stringify(selection.selected) || saved.list !== selection.list) reasons.push(where("selected tests differ from the judged checkout"))
-  reasons.push(...recordProblems(start, { env, checkout, lane, phase: "start", selection }))
-  reasons.push(...recordProblems(end, { env, checkout, lane, phase: "end", selection }))
+  reasons.push(...recordProblems(start, { env, checkout, lane, phase: "start", selection, scope }))
+  reasons.push(...recordProblems(end, { env, checkout, lane, phase: "end", selection, scope }))
   if (!start?.job || start.job !== end?.job) reasons.push(where("start and end job identities differ"))
   if (start?.runnerTemp !== end?.runnerTemp || start?.evidenceDir !== end?.evidenceDir) reasons.push(where("start and end evidence paths differ"))
   if (!isDeepStrictEqual(start?.runner, end?.runner) || !isDeepStrictEqual(start?.tools, end?.tools) ||
@@ -298,7 +306,7 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
   }
   if (failures.length && Number(exit) === 0 || !failures.length && Number(exit) !== 0) reasons.push(where("exit code differs from raw test failures"))
   if (!object(job) || !integer(job.id) || job.run_id !== Number(env.GITHUB_RUN_ID) || job.head_sha !== artifact?.metadataSha ||
-      job.status !== "completed" || job.name !== `preview-full-run1 (${lane})` ||
+      job.status !== "completed" || job.name !== scope.jobName(lane) ||
       (job.run_attempt !== undefined && job.run_attempt !== Number(env.GITHUB_RUN_ATTEMPT)) ||
       job.conclusion !== (failures.length ? "failure" : "success")) reasons.push(where("GitHub matrix job conclusion or identity differs"))
   return { reasons, failures, summary: { lane, tests: actual.length, expected: stats?.expected ?? null, skipped: stats?.skipped ?? null,
@@ -314,19 +322,21 @@ const getJson = (token, repository) => async (path) => {
   return response.json()
 }
 
+function currentAttemptJob(listing, env, name) {
+  const matches = listing.jobs.filter((job) => job.name === name)
+  if (matches.length !== 1 || !integer(matches[0].id) || matches[0].run_id !== Number(env.GITHUB_RUN_ID) ||
+      (matches[0].run_attempt !== undefined && matches[0].run_attempt !== Number(env.GITHUB_RUN_ATTEMPT)))
+    throw new Error(`expected one current-attempt job ${name}`)
+  return matches[0]
+}
+
 export function selectJobs(listing, env) {
   if (!Array.isArray(listing?.jobs) || listing.total_count !== listing.jobs.length) throw new Error("GitHub attempt job list is incomplete")
   const laneNames = Object.keys(LANES).map((lane) => `preview-full-run1 (${lane})`)
   const listedLanes = listing.jobs.filter((job) => /^preview-full-run1 \(.+\)$/.test(job.name ?? ""))
   if (listedLanes.length !== laneNames.length || listedLanes.some((job) => !laneNames.includes(job.name)))
     throw new Error("GitHub attempt matrix jobs differ from the eight expected lanes")
-  const named = (name) => {
-    const matches = listing.jobs.filter((job) => job.name === name)
-    if (matches.length !== 1 || !integer(matches[0].id) || matches[0].run_id !== Number(env.GITHUB_RUN_ID) ||
-        (matches[0].run_attempt !== undefined && matches[0].run_attempt !== Number(env.GITHUB_RUN_ATTEMPT)))
-      throw new Error(`expected one current-attempt job ${name}`)
-    return matches[0]
-  }
+  const named = (name) => currentAttemptJob(listing, env, name)
   return { lanes: Object.keys(LANES).map((lane) => ({ ...named(`preview-full-run1 (${lane})`), lane })),
     plan: named("plan"), static: named("static"), aggregate: named("preview-full-run1"),
     review: listing.jobs.filter((job) => job.name === "preview-full-review") }
@@ -342,6 +352,67 @@ export function requireCurrentLaneArtifacts(listing, env) {
     name !== `${prefix}raw-verdict` && name !== `${prefix}verdict`)
   if (current.length !== expected.length || current.some((name) => !expected.includes(name)) ||
       new Set(current).size !== current.length) throw new Error("GitHub attempt artifacts differ from the eight expected lanes")
+}
+
+const differences = (actual, expected) => {
+  const extra = actual.filter((name) => !expected.includes(name))
+  const missing = expected.filter((name) => !actual.includes(name))
+  const repeated = actual.filter((name, i) => actual.indexOf(name) !== i)
+  return extra.length || missing.length || repeated.length ?
+    `missing ${JSON.stringify(missing)}, extra ${JSON.stringify(extra)}, repeated ${JSON.stringify(repeated)}` : null
+}
+
+/** Every scoped matrix job of this attempt, exactly the planned lanes: a missing, extra or repeated lane fails. */
+export function selectScopedJobs(listing, env, lanes) {
+  if (!Array.isArray(listing?.jobs) || listing.total_count !== listing.jobs.length) throw new Error("GitHub attempt job list is incomplete")
+  const scope = LANE_SCOPES.scoped
+  const listed = listing.jobs.map((job) => job.name).filter((name) => /^preview-scoped \(.+\)$/.test(name ?? ""))
+  const difference = differences(listed, lanes.map(scope.jobName))
+  if (difference) throw new Error(`GitHub attempt scoped lane jobs differ from the planned lanes: ${difference}`)
+  return { lanes: lanes.map((lane) => ({ ...currentAttemptJob(listing, env, scope.jobName(lane)), lane })),
+    plan: currentAttemptJob(listing, env, "plan"), static: currentAttemptJob(listing, env, "static") }
+}
+
+/** Every scoped lane artifact of this attempt, exactly the planned lanes, before any ZIP is downloaded. */
+export function requireScopedLaneArtifacts(listing, env, lanes) {
+  if (!Array.isArray(listing?.artifacts) || listing.total_count !== listing.artifacts.length)
+    throw new Error("GitHub artifact list is incomplete")
+  const prefix = `${LANE_SCOPES.scoped.prefix}-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}-`
+  const current = listing.artifacts.map((artifact) => artifact.name).filter((name) => name?.startsWith(prefix) && name !== `${prefix}verdict`)
+  const difference = differences(current, lanes.map((lane) => `${prefix}${lane}`))
+  if (difference) throw new Error(`GitHub attempt scoped artifacts differ from the planned lanes: ${difference}`)
+}
+
+/** The planned lanes of a scoped run, from plan outputs that must agree with each other and with LANES. */
+export function scopedPlan(needs) {
+  const outputs = needs?.plan?.outputs ?? {}
+  if (needs?.plan?.result !== "success" || outputs.preview !== "true" || outputs.full !== "false")
+    throw new Error("plan did not select a scoped preview run")
+  const labels = typeof outputs.preview_groups === "string" && outputs.preview_groups ? outputs.preview_groups.split(",") : []
+  const lanes = lanesForPlanGroups(labels)
+  if (outputs.scoped_lanes !== JSON.stringify(lanes)) throw new Error(`plan scoped_lanes ${outputs.scoped_lanes ?? "missing"} differ from the lanes of ${outputs.preview_groups}`)
+  return { labels, lanes }
+}
+
+/** The executed lanes' saved selections together are exactly the planned groups' listing, each ID once. */
+export function scopedCoverageProblems({ lanes, laneSelections, groupTests }) {
+  const owner = new Map()
+  const repeated = []
+  const outside = []
+  for (const lane of lanes) for (const test of laneSelections[lane] ?? []) {
+    const key = testIdentity(test)
+    if (owner.has(key)) repeated.push(`${key} (${owner.get(key)}, ${lane})`)
+    else owner.set(key, lane)
+    if (!groupTests.has(key)) outside.push(`${key} (${lane})`)
+  }
+  for (const lane of Object.keys(laneSelections)) if (!lanes.includes(lane)) outside.push(`unplanned lane ${lane}`)
+  const missing = [...groupTests.keys()].filter((key) => !owner.has(key))
+  const first = (items) => items.slice(0, 5).join("; ")
+  return [
+    ...(repeated.length ? [`scoped: ${repeated.length} test IDs are selected more than once: ${first(repeated)}`] : []),
+    ...(outside.length ? [`scoped: ${outside.length} selected test IDs are outside the planned groups: ${first(outside)}`] : []),
+    ...(missing.length ? [`scoped: ${missing.length} planned group test IDs are in no executed lane: ${first(missing)}`] : []),
+  ]
 }
 
 export function staticJobProblems(jobs, env, metadataSha) {
@@ -396,6 +467,56 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   return { reasons, failures, summaries, artifacts, jobs }
 }
 
+/** Authenticate and inspect exactly the planned scoped lanes; no protected review applies to a scoped run. */
+export async function collectScoped({ dir, env, checkout, get, token, listings, needs }) {
+  if (checkout.head !== env.GITHUB_SHA || checkout.dirty !== 0 || !sha.test(checkout.tree ?? "") ||
+      env.GITHUB_REPOSITORY !== "ISSEI51/flow-design") throw new Error("scoped judge checkout is invalid")
+  const { labels, lanes } = scopedPlan(needs)
+  const reasons = []
+  if (needs?.static?.result !== "success") reasons.push("static prerequisite did not succeed")
+  const metadataSha = await artifactHeadForCheckout({ env, checkout, get })
+  const jobs = selectScopedJobs(await get(`/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}/jobs?per_page=100`), env, lanes)
+  requireScopedLaneArtifacts(await get(`/actions/runs/${env.GITHUB_RUN_ID}/artifacts?per_page=100`), env, lanes)
+  reasons.push(...staticJobProblems(jobs, env, metadataSha))
+  const selectionByLane = selectionFromListings(listings)
+  const groupTests = plannedGroupTests(listings, labels)
+  const artifacts = []
+  const summaries = []
+  const failures = []
+  const laneSelections = {}
+  const inspected = []
+  for (const lane of lanes) {
+    const artifact = await verifiedArtifact({ repository: env.GITHUB_REPOSITORY, token, get,
+      runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, metadataSha,
+      prefix: LANE_SCOPES.scoped.prefix, suffix: lane, extractTo: join(dir, lane) })
+    artifact.lane = lane
+    artifacts.push(artifact)
+    const selected = selectionEvidence(selectionByLane, lane)
+    const laneListing = listLaneCheckout(root, lane, selected, checkout.packages["@playwright/test"])
+    const result = inspectLane({ dir: join(dir, lane), lane, env, checkout, selection: selected, laneListing,
+      job: jobs.lanes.find((job) => job.lane === lane), artifact, scope: LANE_SCOPES.scoped })
+    inspected.push(lane)
+    reasons.push(...result.reasons)
+    failures.push(...result.failures)
+    if (result.summary) summaries.push(result.summary)
+    try { laneSelections[lane] = selectedFromFiles(join(dir, lane)).selected } catch { laneSelections[lane] = [] }
+    if (!Array.isArray(laneSelections[lane])) laneSelections[lane] = []
+  }
+  reasons.push(...scopedCoverageProblems({ lanes, laneSelections, groupTests }))
+  if (new Set(failures.map((failure) => failure.id)).size !== failures.length) reasons.push("duplicate failure ID across lanes")
+  const laneResult = needs?.["preview-scoped-lane"]?.result
+  if (laneResult !== (failures.length ? "failure" : "success")) reasons.push(`NEEDS_JSON scoped lane result differs: ${laneResult ?? "missing"}`)
+  const executed = Object.values(laneSelections).reduce((sum, selected) => sum + selected.length, 0)
+  return { labels, lanes, inspected, reasons, failures, summaries, artifacts,
+    coverage: { plannedGroupTests: groupTests.size, executedLaneSelections: executed } }
+}
+
+/** A scoped verdict passes only with complete planned-lane evidence and no failed test. */
+export function scopedDecision(raw) {
+  const decision = raw.reasons.length ? "scoped-invalid" : raw.failures.length ? "scoped-failures" : "scoped-pass"
+  return { verdict: decision === "scoped-pass" ? "pass" : "fail", decision }
+}
+
 function needsOf(env) {
   let needs
   try { needs = JSON.parse(env.NEEDS_JSON ?? "") } catch { throw new Error("NEEDS_JSON is missing or invalid") }
@@ -445,10 +566,11 @@ export async function decide({ raw, env, checkout, needs, get }) {
 
 export async function commandMain(argv, env = process.env) {
   const [command, target, lane] = argv
-  if (!target) throw new Error("usage: parallel-full-ci.mjs <lane-start|lane-end> <evidence-dir> <lane> | <aggregate|judge> <judge-dir>")
+  if (!target) throw new Error("usage: parallel-full-ci.mjs <lane-start|lane-end> <evidence-dir> <lane> | <aggregate|judge|scoped-judge> <judge-dir>")
+  const scope = scopeOfJob(env.GITHUB_JOB)
   if (command === "lane-start") {
     if (!LANES[lane] || existsSync(target)) throw new Error("lane-start needs a new evidence directory and a valid lane")
-    if (!env.RUNNER_TEMP || resolve(target) !== join(resolve(env.RUNNER_TEMP), `preview-full-${lane}`))
+    if (!env.RUNNER_TEMP || resolve(target) !== join(resolve(env.RUNNER_TEMP), `${scope.prefix}-${lane}`))
       throw new Error("lane-start evidence directory is outside its fixed runner path")
     const checkout = checkoutOf(root)
     if (checkout.head !== env.GITHUB_SHA || checkout.dirty !== 0) throw new Error("lane checkout is not clean or does not match github.sha")
@@ -463,12 +585,33 @@ export async function commandMain(argv, env = process.env) {
   }
   if (command === "lane-end") {
     if (!LANES[lane] || !existsSync(join(target, "lane-start.json")) || existsSync(join(target, "lane-end.json"))) throw new Error("lane-end needs one existing start record")
-    if (!env.RUNNER_TEMP || resolve(target) !== join(resolve(env.RUNNER_TEMP), `preview-full-${lane}`))
+    if (!env.RUNNER_TEMP || resolve(target) !== join(resolve(env.RUNNER_TEMP), `${scope.prefix}-${lane}`))
       throw new Error("lane-end evidence directory is outside its fixed runner path")
     const selected = selectedFromFiles(target)
     const record = laneRecord({ env: { ...env, EVIDENCE_DIR: target }, lane, phase: "end", selection: selected })
     writeFileSync(join(target, "lane-end.json"), JSON.stringify(record) + "\n")
     return record.checkout.dirty === 0 && record.checkout.sha === env.GITHUB_SHA && record.exitCode !== null ? 0 : 1
+  }
+  if (command === "scoped-judge") {
+    mkdirSync(target, { recursive: true })
+    let result
+    let inspected = []
+    try {
+      if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
+      const needs = needsOf(env)
+      const checkout = { ...checkoutOf(root), inputs: inputHashes(root) }
+      const raw = await collectScoped({ dir: target, env, checkout, get: getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY),
+        token: env.GITHUB_TOKEN, listings: listCurrentListings(root), needs })
+      inspected = raw.inspected
+      result = { schemaVersion: 2, scope: "scoped", ...scopedDecision(raw), previewGroups: raw.labels, plannedLanes: raw.lanes,
+        reasons: raw.reasons, failedTests: raw.failures, lanes: raw.summaries, coverage: raw.coverage,
+        artifacts: raw.artifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest })),
+        runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: checkout.head, tree: checkout.tree }
+    } catch (error) { result = { schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)] } }
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `lanes=${JSON.stringify(inspected)}\n`)
+    writeFileSync(join(target, "verdict.json"), JSON.stringify(result) + "\n")
+    console.log(JSON.stringify(result, null, 2))
+    return result.verdict === "pass" ? 0 : 1
   }
   if (command !== "aggregate" && command !== "judge") throw new Error("unknown command")
   mkdirSync(target, { recursive: true })

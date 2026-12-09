@@ -22,6 +22,7 @@ jobs:
       full: ${{ steps.scope.outputs.full }}
       preview: ${{ steps.scope.outputs.preview }}
       preview_groups: ${{ steps.scope.outputs.preview_groups }}
+      scoped_lanes: ${{ steps.scope.outputs.scoped_lanes }}
       site: ${{ steps.scope.outputs.site }}
       registry: ${{ steps.scope.outputs.registry }}
       skills: ${{ steps.scope.outputs.skills }}
@@ -215,39 +216,105 @@ jobs:
           npm ci --ignore-scripts
           npm run build
 
-  preview-scoped:
+  # A scoped pull request runs every full-matrix lane of the planned preview groups
+  # (plan.outputs.scoped_lanes) and no other lane. The steps are those of
+  # preview-full-lane: the same lane-start selection, runner script, projects,
+  # workers, trace and evidence files; only the job, path and artifact names differ.
+  preview-scoped-lane:
+    name: preview-scoped (${{ matrix.lane }})
     needs: [plan, static]
-    if: needs.plan.outputs.preview == 'true' && needs.plan.outputs.full != 'true'
+    if: ${{ needs.plan.outputs.preview == 'true' && needs.plan.outputs.full != 'true' && needs.plan.outputs.scoped_lanes != '[]' }}
+    env:
+      PREVIEW_TEST_PORT: "5489"
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(needs.plan.outputs.scoped_lanes) }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
-      - name: Run planned preview groups
+      - name: Record lane identity and select tests
         shell: bash
-        env:
-          PREVIEW_GROUPS: ${{ needs.plan.outputs.preview_groups }}
+        run: node scripts/quality/parallel-full-ci.mjs lane-start "$RUNNER_TEMP/preview-scoped-${{ matrix.lane }}" "${{ matrix.lane }}"
+      - name: Install browsers and run lane
+        id: run
+        shell: bash
         run: |
           set +e
           set -o pipefail
-          out="$RUNNER_TEMP/preview-scoped"
-          mkdir -p "$out"
-          scripts/verify/scoped-ci.sh "$PREVIEW_GROUPS" "$out/results" 2>&1 | tee "$out/raw.log"
+          out="$RUNNER_TEMP/preview-scoped-${{ matrix.lane }}"
+          scripts/verify/parallel-lane.sh "$out" "${{ matrix.lane }}" 2>&1 | tee "$out/raw.log"
           statuses=("${PIPESTATUS[@]}")
+          printf '%s\n' "${statuses[0]}" > "$out/run-exit-code"
           if [ "${statuses[0]}" -ne 0 ]; then exit "${statuses[0]}"; fi
           exit "${statuses[1]}"
-      - name: Preserve scoped browser evidence
+      - name: Summarize Vite and process anomalies
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/preview-scoped-${{ matrix.lane }}"
+          test -f "$out/raw.log"
+          node scripts/verify/summarize-log.mjs "$out/raw.log" > "$out/log-summary.json"
+      - name: Record lane completion
+        if: always()
+        shell: bash
+        env:
+          RUN_OUTCOME: ${{ steps.run.outcome }}
+        run: node scripts/quality/parallel-full-ci.mjs lane-end "$RUNNER_TEMP/preview-scoped-${{ matrix.lane }}" "${{ matrix.lane }}"
+      - name: Preserve lane evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: preview-scoped-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/preview-scoped/
+          name: preview-scoped-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}
+          path: ${{ runner.temp }}/preview-scoped-${{ matrix.lane }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The established scoped check name. It authenticates the planned lanes' artifacts,
+  # rejects a missing, extra or repeated lane, re-checks each lane's selected and
+  # executed IDs, and requires the lanes together to cover the planned groups' IDs
+  # exactly once. It does not launch browsers. A scoped run has no review path: any
+  # failed test fails this check.
+  preview-scoped:
+    needs: [plan, static, preview-scoped-lane]
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.preview == 'true' && needs.plan.outputs.full != 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      lanes: ${{ steps.judge.outputs.lanes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci --ignore-scripts
+      - name: Judge the planned scoped lanes
+        id: judge
+        shell: bash
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/parallel-full-ci.mjs scoped-judge "$RUNNER_TEMP/preview-scoped-judge"
+      - name: Preserve the scoped verdict
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-scoped-${{ github.run_id }}-${{ github.run_attempt }}-verdict
+          path: ${{ runner.temp }}/preview-scoped-judge/verdict.json
           if-no-files-found: error
           retention-days: 7
 
@@ -426,6 +493,7 @@ jobs:
       - registry-install
       - skills-package
       - skills-fixtures
+      - preview-scoped-lane
       - preview-scoped
       - preview-full-lane
       - preview-full-run1

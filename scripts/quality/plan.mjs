@@ -92,6 +92,23 @@ export function classifyPreviewGroups(files, specOwners = undefined) {
   return allPreviewGroups.filter(group => selected.has(group))
 }
 
+// The full preview matrix lanes of each group, in the matrix order of LANES in
+// scripts/quality/parallel-selection.mjs. plan.mjs runs without npm ci and other
+// modules; plan.test.mjs checks this table against LANES.
+export const LANES_BY_PREVIEW_GROUP = Object.freeze({
+  SSR: Object.freeze(["ssr"]),
+  Patterns: Object.freeze(["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit"]),
+  Pages: Object.freeze(["pages-chromium", "pages-webkit"]),
+  Components: Object.freeze(["components-chromium", "components-webkit"]),
+})
+
+// A scoped run executes every full lane of each planned group and no other lane.
+// A full run uses the fixed eight-lane matrix instead, so its scoped list is empty.
+export function scopedLanes({ full, preview, previewGroups }) {
+  if (full || !preview) return []
+  return Object.entries(LANES_BY_PREVIEW_GROUP).filter(([group]) => previewGroups.includes(group)).flatMap(([, lanes]) => lanes)
+}
+
 export function dateOnlyPlan({ files, event, attempt }) {
   if (event !== "push" || attempt !== 1) return false
   // This is only a candidate. The candidate-only preflight verifies the
@@ -113,11 +130,13 @@ if (directRun) {
     event: process.env.GITHUB_EVENT_NAME, attempt: Number(process.env.GITHUB_RUN_ATTEMPT) })
   const previewGroups = classifyPreviewGroups(files)
   const skillsScope = classifySkills(files)
-  const plan = { base, head, files, ...scope, ...skillsScope, previewGroups, dateCandidate }
+  const lanes = scopedLanes({ ...scope, previewGroups })
+  const plan = { base, head, files, ...scope, ...skillsScope, previewGroups, scopedLanes: lanes, dateCandidate }
   console.log(JSON.stringify(plan))
   if (process.env.GITHUB_OUTPUT) {
     for (const key of ["full", "preview", "site", "registry"]) appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${plan[key]}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `preview_groups=${previewGroups.join(",")}\n`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `scoped_lanes=${JSON.stringify(lanes)}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `skills=${skillsScope.skills}\nskills_fixtures=${skillsScope.skillsFixtures}\n`)
     appendFileSync(process.env.GITHUB_OUTPUT, `date_candidate=${dateCandidate}\nbase_sha=${base}\n`)
   }

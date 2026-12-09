@@ -35,7 +35,7 @@ node scripts/quality/preview-test-ledger.mjs diff <基点のsnapshot.json> <候�
 
 ## 変更範囲の判定
 
-`node scripts/quality/plan.mjs <base-sha> <head-sha>` は `git diff --no-renames` の旧pathと新pathを対象にする。JSONと `GITHUB_OUTPUT` の `full`、`preview`、`site`、`registry`、`preview_groups`、`skills`、`skills_fixtures` を出力する。`preview_groups` は `Components,Patterns,Pages,SSR` の順に並ぶカンマ区切りである。複数の変更は必要な区分の和集合として扱う。
+`node scripts/quality/plan.mjs <base-sha> <head-sha>` は `git diff --no-renames` の旧pathと新pathを対象にする。JSONと `GITHUB_OUTPUT` の `full`、`preview`、`site`、`registry`、`preview_groups`、`scoped_lanes`、`skills`、`skills_fixtures` を出力する。`preview_groups` は `Components,Patterns,Pages,SSR` の順に並ぶカンマ区切りである。複数の変更は必要な区分の和集合として扱う。`scoped_lanes` は `full=false` かつ `preview=true` のとき、`preview_groups` の各区分に属する全件の lane をすべて、全件の matrix と同じ順序で並べたJSON配列であり、それ以外は `[]` である（Components は `components-chromium`、`components-webkit`、Patterns は `patterns-chromium-desktop`、`patterns-chromium-mobile`、`patterns-webkit`、Pages は `pages-chromium`、`pages-webkit`、SSR は `ssr`）。区分の一部だけの lane は作らない。
 
 | 変更範囲 | Preview の区分 | Preview以外の検品 |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ siteの表示実装を変えただけならPreviewのブラウザ試験を選ば
 
 Qualityは静的検品を1回実行し、対象に応じてPreviewの排他的な区分とbrowser projectを実行する。Previewの正式な対象はSSRの4 projectと、Components・Patterns・PagesそれぞれのChromium系2 project（`desktop`、`mobile`）およびWebKit系2 project（`webkit`、`webkit-mobile`）である。Patterns Chromiumは`desktop`と`mobile`を別runnerに分け、合計8 laneとする。各laneのPlaywright workersは3のままとする。site-browserとregistry-installはそれぞれ独立した検品である。
 
-traceは、`patterns-webkit` laneの `webkit` project（desktop WebKit）だけを従来と変える。`scripts/verify/parallel-lane.sh` はこのlaneに限って `PREVIEW_TRACE_PROFILE=webkit-desktop-noscreencast` を設定し、CLIの `--trace` を渡さない（CLIの `--trace` はprojectごとのtraceを文字列のmodeで置き換えるため）。`preview/playwright.config.ts` はこの値のときだけ、`webkit` projectのtraceから画面フレーム（screencast）を外し、`retain-on-failure`、操作、DOMのスナップショット、ソース、添付を残し、失敗時の独立したPNG（`screenshot: "only-on-failure"`）を保存する。`webkit-mobile` と、他のlane・job・ローカル実行は従来の完全なtrace（`--trace=retain-on-failure`）のままとする。configは未知の値（空文字を含む）で読み込みに失敗し、`parallel-lane.sh` と `scoped-ci.sh` は呼び出し側から引き継いだ値を拒否する。判定はlaneごとに、記録の `command.trace`、`report.json` の `config.argv`（`patterns-webkit` は `--trace` を含まず、他のlaneは `--trace=retain-on-failure` で終わる）と `config.metadata.previewTraceProfile`（`patterns-webkit` だけに存在し、固定の値と一致する）を照合する。テストID、timeout、workers、選択、期待値、retry、skipはこの設定で変えない。根拠は `data-browsing.spec.ts:1412 [webkit]` のUbuntuでの限定実験だけである（run 48255405963は1 workerで各条件2回、run 48257265630は3 workerの同時3反復を各条件1回）。画面フレームなしの合格は28.02–28.59秒で、30秒の期限までの余裕は2秒未満（1.41–1.98秒）だった。採用後の全件の実測はしていない。
+traceは、`patterns-webkit` laneの `webkit` project（desktop WebKit）だけを従来と変える。`scripts/verify/parallel-lane.sh` はこのlaneに限って `PREVIEW_TRACE_PROFILE=webkit-desktop-noscreencast` を設定し、CLIの `--trace` を渡さない（CLIの `--trace` はprojectごとのtraceを文字列のmodeで置き換えるため）。`preview/playwright.config.ts` はこの値のときだけ、`webkit` projectのtraceから画面フレーム（screencast）を外し、`retain-on-failure`、操作、DOMのスナップショット、ソース、添付を残し、失敗時の独立したPNG（`screenshot: "only-on-failure"`）を保存する。`webkit-mobile` と、他のlane・job・ローカル実行は従来の完全なtrace（`--trace=retain-on-failure`）のままとする。configは未知の値（空文字を含む）で読み込みに失敗し、`parallel-lane.sh` は呼び出し側から引き継いだ値を拒否する。変更範囲限定の検品も同じ `parallel-lane.sh` を使うため、`patterns-webkit` laneでは全件と同じprofileになる。判定はlaneごとに、記録の `command.trace`、`report.json` の `config.argv`（`patterns-webkit` は `--trace` を含まず、他のlaneは `--trace=retain-on-failure` で終わる）と `config.metadata.previewTraceProfile`（`patterns-webkit` だけに存在し、固定の値と一致する）を照合する。テストID、timeout、workers、選択、期待値、retry、skipはこの設定で変えない。根拠は `data-browsing.spec.ts:1412 [webkit]` のUbuntuでの限定実験だけである（run 48255405963は1 workerで各条件2回、run 48257265630は3 workerの同時3反復を各条件1回）。画面フレームなしの合格は28.02–28.59秒で、30秒の期限までの余裕は2秒未満（1.41–1.98秒）だった。採用後の全件の実測はしていない。
 
 正式判定は `scripts/quality/parallel-full-ci.mjs` の `lane-start`、`lane-end`、`aggregate`、`judge` が担当する。`lane-start` は現在のcheckoutで台帳とPlaywright JSON列挙を再計算し、8 laneの `selection.json` とPlaywright `--test-list` 用の `selection.txt` を生成する。各IDがちょうど1回だけ対応し、欠落・重複・余分なID・別projectのIDを許容しない。jobの成功表示だけで判定せず、laneの元の終了コード、実行結果、skip、retry、flaky、中断、ログと証跡の完全性を確認する。生の失敗結果は保存したまま、失敗の評価は別の経路で行う。
 
@@ -69,6 +69,20 @@ traceは、`patterns-webkit` laneの `webkit` project（desktop WebKit）だけ�
 - Playwrightの列挙と選択、機械可読の実行結果、標準出力と標準エラーの生ログ、判定に使ったID集合。consoleへの表示とファイルへの保存を両立し、ログ保存のために元の終了コードを変えない。
 - Node.js、npm、Playwright、Vite、Chromium/WebKit、runner imageの版、lockfile、台帳、config等の入力digest。artifactのファイルdigest、GitHub artifact ID/digest、取得したZIPのdigest。
 - 失敗時に生成されたtrace、screenshot、個別診断。存在しなかったものは欠落として記録し、生成されたことにしない。無進捗とjobのtimeoutを区別するため、最後のテスト進捗時刻とrunnerの診断を保存する。
+
+### 変更範囲限定の検品（preview-scoped）
+
+`full=false` で `preview=true` のPRでは、`preview-scoped-lane`（表示名 `preview-scoped (<lane>)`）が `scoped_lanes` のlaneだけを並列の別runnerで実行する。stepsは `preview-full-lane` と同一で、異なるのはjob名、証跡ディレクトリ（`$RUNNER_TEMP/preview-scoped-<lane>`）、artifact名（`preview-scoped-<run>-<attempt>-<lane>`）だけである。`lane-start` は全件と同じ列挙と分割から選択を作るため、各laneの `selection.json` と `selection.txt` は同じcheckoutの全件時の同じlaneと一致する。project、workers、trace、`--test-list`、証跡ファイルも全件のlaneと同じである。
+
+既存のcheck名 `preview-scoped` のjobは `parallel-full-ci.mjs scoped-judge` を実行し、ブラウザを起動せずに次を照合する。いずれかが成り立たなければ `verdict.json`（artifact `preview-scoped-<run>-<attempt>-verdict`）に理由を記録して失敗する。
+
+- `plan` の `scoped_lanes` が `preview_groups` の区分に属するlaneの一覧と一致する。
+- 同じattemptの `preview-scoped (<lane>)` jobとartifactが計画したlaneと過不足なく1件ずつある（余分なlane、欠けたlane、同じlaneの重複、skippedのmatrixは失敗）。
+- 各laneの原票を全件のlaneと同じ `inspectLane` で検査する（選択と実行のID、same-project列挙、終了コード、skip、retry、flaky、ログ、実測版、job名と証跡パス）。
+- 実行したlaneの `selection.json` の和集合が、計画した区分のnpm scriptによる列挙と一致し、各IDが1回だけ現れる。
+- テストの失敗が1件でもあれば失敗する（変更範囲限定の検品に保護reviewの経路はない）。
+
+`quality-summary` は、変更範囲限定の検品では `preview-scoped-lane` と `preview-scoped` のsuccessに加えて、`plan` の `scoped_lanes`、`preview-scoped` の出力 `lanes`（判定器が検査したlane）、`preview_groups` から求めたlaneの一覧の3つが一致することを要求する。それ以外の範囲では両jobのskippedと `scoped_lanes=[]` を要求する。全件の `preview-full-lane`、`preview-full-run1`、`preview-full-review`、`preview-full` の条件と判定は変更しない。
 
 `aggregate` は8 laneの原票を検査し、`raw-verdict.json` に `schemaVersion: 2`、`decision: "raw"`、`verdict`、`reviewEligible`、`failedTests`、`lanes`、run ID・attempt・SHA・treeを記録する。`judge` は再取得した原票とGitHubのjob・承認記録を評価し、`verdict.json` に `decision: "raw-pass"`、`"evaluated-failures"`、`"raw-invalid"`、`"review-rejected"` または `"error"` を記録する。`rawOutcome` と最終 `verdict` は別の値であり得る。再実行のartifactは新しいattemptの証跡である。古いattemptのファイルを新しいattemptへ混ぜない。token、認証header、cookie、全環境変数、機密を含むtraceを無確認でartifactに載せない。
 

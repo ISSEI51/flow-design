@@ -4,8 +4,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { TRACE_PROFILE, inputHashes, inspectLane, laneTrace, requireCurrentLaneArtifacts, runtimeSkipFromSource, selectJobs, staticJobProblems } from "./parallel-full-ci.mjs"
-import { LANES, hash, selectionEvidence, selectionFromListings, testListLine, testsOf } from "./parallel-selection.mjs"
+import { LANE_SCOPES, TRACE_PROFILE, collectScoped, commandMain, inputHashes, inspectLane, laneTrace, requireCurrentLaneArtifacts,
+  requireScopedLaneArtifacts, runtimeSkipFromSource, scopedCoverageProblems, scopedDecision, scopedPlan, selectJobs,
+  selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
+import { LANES, hash, lanesForPlanGroups, plannedGroupTests, selectionEvidence, selectionFromListings, testIdentity, testListLine,
+  testsOf } from "./parallel-selection.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 
 const SHA = "a".repeat(40)
@@ -99,10 +102,10 @@ function laneFixture(change = () => {}, lane = "components-chromium", project = 
   return state
 }
 
-function judged(change = () => {}, lane = "components-chromium", project = "desktop") {
+function judged(change = () => {}, lane = "components-chromium", project = "desktop", scope = undefined) {
   const s = laneFixture(change, lane, project)
   try { return inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection,
-    laneListing: s.laneListing, job: s.job, artifact: s.artifact }) }
+    laneListing: s.laneListing, job: s.job, artifact: s.artifact, ...(scope ? { scope } : {}) }) }
   finally { rmSync(s.dir, { recursive: true, force: true }) }
 }
 
@@ -687,4 +690,214 @@ test("static's three verification steps must succeed once in the same attempt", 
   assert.notEqual(staticJobProblems({ ...jobs, static: { ...staticJob, steps: [...staticJob.steps, staticJob.steps[0]] } }, env, SHA).length, 0)
   assert.notEqual(staticJobProblems({ ...jobs, static: { ...staticJob, run_attempt: 1 } }, env, SHA).length, 0)
   assert.notEqual(staticJobProblems({ ...jobs, static: { ...staticJob, steps: staticJob.steps.map((s, i) => i === 1 ? { ...s, conclusion: "skipped" } : s) } }, env, SHA).length, 0)
+})
+
+// A scoped lane as the preview-scoped-lane matrix job records it: same files, other job/path/artifact names.
+const scopedEvidence = (s) => {
+  const dir = `/home/runner/work/_temp/preview-scoped-${s.lane}`
+  for (const record of [s.start, s.end]) { record.job = "preview-scoped-lane"; record.evidenceDir = dir }
+  s.report.config.argv = s.report.config.argv.map((arg) => arg.replace(`/preview-full-${s.lane}/`, `/preview-scoped-${s.lane}/`))
+  s.job.name = `preview-scoped (${s.lane})`
+}
+
+test("a scoped lane is judged by the full lane checks under its own job, path and artifact names", () => {
+  assert.deepEqual(Object.keys(LANE_SCOPES), ["full", "scoped"])
+  assert.equal(LANE_SCOPES.scoped.jobName("components-webkit"), "preview-scoped (components-webkit)")
+  assert.equal(LANE_SCOPES.full.jobName("components-webkit"), "preview-full-run1 (components-webkit)")
+  assert.deepEqual(judged(scopedEvidence, "components-chromium", "desktop", LANE_SCOPES.scoped).reasons, [])
+  assert.deepEqual(judged(() => {}, "components-chromium", "desktop", LANE_SCOPES.full).reasons, [])
+  assert.notEqual(profiled((s) => scopedEvidence(s), "patterns-webkit", "webkit").reasons.length, 0)
+  assert.deepEqual(judged((s) => { profiledLane(s); scopedEvidence(s) }, "patterns-webkit", "webkit", LANE_SCOPES.scoped).reasons, [])
+  // scoped evidence is not full evidence, and full evidence is not scoped evidence
+  const asFull = judged(scopedEvidence).reasons.join("\n")
+  for (const reason of [/start: job identity is invalid/, /end: original runner evidence path is invalid/, /GitHub matrix job/]) assert.match(asFull, reason)
+  const asScoped = judged(() => {}, "components-chromium", "desktop", LANE_SCOPES.scoped).reasons.join("\n")
+  for (const reason of [/start: job identity is invalid/, /end: original runner evidence path is invalid/, /GitHub matrix job/]) assert.match(asScoped, reason)
+  for (const [name, change, reason] of [
+    ["evidence missing in a scoped lane", null, /required raw evidence is missing/],
+    ["selected and executed IDs differ", (s) => { s.report.suites[0].specs[0].title = "changed" }, /unexpected or duplicate test[\s\S]*missing test/],
+    ["selection differs from the judged checkout", (s) => { s.selection = selectionEvidence({ [s.lane]: [rawTest("desktop", "other.spec.ts", "works")] }, s.lane) },
+      /selected tests differ from the judged checkout/],
+    ["test-list path of the full lane", (s) => { s.report.config.argv[5] = `--test-list=/home/runner/work/_temp/preview-full-${s.lane}/selection.txt` },
+      /Playwright invocation differs/],
+    ["job of another scoped lane", (s) => { s.job.name = "preview-scoped (components-webkit)" }, /GitHub matrix job/],
+  ]) {
+    const s = laneFixture((state) => { scopedEvidence(state); change?.(state) })
+    try {
+      if (!change) unlinkSync(join(s.dir, "report.json"))
+      assert.match(inspectLane({ dir: s.dir, lane: s.lane, env, checkout, selection: s.selection, laneListing: s.laneListing,
+        job: s.job, artifact: s.artifact, scope: LANE_SCOPES.scoped }).reasons.join("\n"), reason, name)
+    } finally { rmSync(s.dir, { recursive: true, force: true }) }
+  }
+})
+
+const scopedNeeds = (outputs = {}, extra = {}) => ({ plan: { result: "success", outputs: { full: "false", preview: "true",
+  preview_groups: "Components,Patterns", scoped_lanes: JSON.stringify(["patterns-chromium-desktop", "patterns-chromium-mobile",
+    "patterns-webkit", "components-chromium", "components-webkit"]), ...outputs } }, static: { result: "success" },
+  "preview-scoped-lane": { result: "success" }, ...extra })
+
+test("the scoped plan selects whole groups of the full lane table and rejects inconsistent plan outputs", () => {
+  const planned = ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"]
+  assert.deepEqual(scopedPlan(scopedNeeds()), { labels: ["Components", "Patterns"], lanes: planned })
+  assert.deepEqual(lanesForPlanGroups(["SSR"]), ["ssr"])
+  assert.deepEqual(lanesForPlanGroups(["Pages", "SSR"]), ["ssr", "pages-chromium", "pages-webkit"])
+  assert.deepEqual(lanesForPlanGroups(["Components", "Patterns", "Pages", "SSR"]), Object.keys(LANES))
+  for (const labels of [[], ["Unknown"], ["Components", "Components"], ["components"], "Components"])
+    assert.throws(() => lanesForPlanGroups(labels), /invalid or empty preview groups/)
+  for (const [name, needs, reason] of [
+    ["extra lane", scopedNeeds({ scoped_lanes: JSON.stringify([...planned, "pages-chromium"]) }), /scoped_lanes/],
+    ["missing lane", scopedNeeds({ scoped_lanes: JSON.stringify(planned.slice(1)) }), /scoped_lanes/],
+    ["partial group", scopedNeeds({ scoped_lanes: JSON.stringify(planned.filter((lane) => lane !== "components-webkit")) }), /scoped_lanes/],
+    ["order changed", scopedNeeds({ scoped_lanes: JSON.stringify([...planned].reverse()) }), /scoped_lanes/],
+    ["lane list missing", scopedNeeds({ scoped_lanes: undefined }), /scoped_lanes missing/],
+    ["no group", scopedNeeds({ preview_groups: "", scoped_lanes: "[]" }), /invalid or empty preview groups/],
+    ["unknown group", scopedNeeds({ preview_groups: "Components,Other" }), /invalid or empty preview groups/],
+    ["full run", scopedNeeds({ full: "true" }), /did not select a scoped preview run/],
+    ["no preview", scopedNeeds({ preview: "false" }), /did not select a scoped preview run/],
+    ["plan failed", { ...scopedNeeds(), plan: { ...scopedNeeds().plan, result: "failure" } }, /did not select a scoped preview run/],
+  ]) assert.throws(() => scopedPlan(needs), reason, name)
+})
+
+test("scoped jobs and artifacts of the current attempt are exactly the planned lanes", () => {
+  const planned = lanesForPlanGroups(["Components", "Patterns"])
+  const jobs = planned.map((lane, i) => ({ id: i + 1, name: `preview-scoped (${lane})`, run_id: 47 }))
+  const others = [{ id: 20, name: "plan", run_id: 47 }, { id: 21, name: "static", run_id: 47 }, { id: 22, name: "preview-scoped", run_id: 47 },
+    { id: 23, name: "preview-full-run1 (${{ matrix.lane }})", run_id: 47 }, { id: 24, name: "preview-full-run1", run_id: 47 }]
+  const listing = (items) => ({ jobs: [...items, ...others], total_count: items.length + others.length })
+  const selected = selectScopedJobs(listing(jobs), env, planned)
+  assert.deepEqual(selected.lanes.map((job) => job.lane), planned)
+  assert.equal(selected.plan.id, 20)
+  for (const [name, changed, reason] of [
+    ["missing lane job", jobs.slice(1), /missing \["preview-scoped \(patterns-chromium-desktop\)"\]/],
+    ["extra lane job", [...jobs, { id: 30, name: "preview-scoped (pages-chromium)", run_id: 47 }], /extra \["preview-scoped \(pages-chromium\)"\]/],
+    ["repeated lane job", [...jobs, { ...jobs[0], id: 31 }], /repeated/],
+    ["skipped matrix", [{ id: 32, name: "preview-scoped (${{ matrix.lane }})", run_id: 47 }], /differ from the planned lanes/],
+    ["partial group lane", [...jobs, { id: 33, name: "preview-scoped (components)", run_id: 47 }], /extra/],
+  ]) assert.throws(() => selectScopedJobs(listing(changed), env, planned), reason, name)
+  const wrongAttempt = jobs.map((job, i) => i ? job : { ...job, run_attempt: 1 })
+  assert.throws(() => selectScopedJobs(listing(wrongAttempt), env, planned), /current-attempt/)
+  assert.throws(() => selectScopedJobs({ jobs, total_count: jobs.length + 1 }, env, planned), /incomplete/)
+
+  const prefix = `preview-scoped-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}-`
+  const artifacts = planned.map((lane) => ({ name: prefix + lane }))
+  const artifactList = (items) => ({ artifacts: items, total_count: items.length })
+  assert.doesNotThrow(() => requireScopedLaneArtifacts(artifactList([...artifacts, { name: prefix + "verdict" },
+    { name: "preview-scoped-47-1-pages-chromium" }, { name: "preview-full-47-2-pages-chromium" }]), env, planned))
+  for (const [name, changed, reason] of [
+    ["missing lane evidence", artifacts.slice(1), /missing/],
+    ["extra lane evidence", [...artifacts, { name: prefix + "ssr" }], /extra \["preview-scoped-47-2-ssr"\]/],
+    ["repeated lane evidence", [...artifacts, artifacts[0]], /repeated/],
+    ["evidence of another attempt", [...artifacts.slice(1), { name: "preview-scoped-47-1-patterns-chromium-desktop" }], /missing/],
+  ]) assert.throws(() => requireScopedLaneArtifacts(artifactList(changed), env, planned), reason, name)
+})
+
+test("the executed lanes' selections must be exactly the planned groups' IDs, each once", () => {
+  const make = (project, file, title = "works") => ({ title: file, file, specs: [{ id: `${file}-${title}`, file, title,
+    tests: [{ projectId: project, projectName: project, expectedStatus: "passed", annotations: [], timeout: 30000, results: [], status: "skipped" }] }] })
+  const report = (suites) => ({ suites, errors: [], stats: { unexpected: 0 }, config: { projects: ["desktop", "mobile", "webkit", "webkit-mobile"].map((name) => ({ name })) } })
+  const files = { ssr: [make("desktop", "ssr.spec.ts")], patterns: [make("desktop", "p.spec.ts"), make("mobile", "p.spec.ts"), make("webkit", "p.spec.ts")],
+    pages: [make("desktop", "g.spec.ts"), make("webkit", "g.spec.ts")], components: [make("mobile", "c.spec.ts"), make("webkit-mobile", "c.spec.ts")] }
+  const listings = { full: report(Object.values(files).flat()), ...Object.fromEntries(Object.entries(files).map(([group, suites]) => [group, report(suites)])) }
+  const byLane = selectionFromListings(listings)
+  const labels = ["Components", "Patterns"]
+  const lanes = lanesForPlanGroups(labels)
+  const groupTests = plannedGroupTests(listings, labels)
+  assert.equal(groupTests.size, 5)
+  const laneSelections = Object.fromEntries(lanes.map((lane) => [lane, selectionEvidence(byLane, lane).selected]))
+  assert.deepEqual(scopedCoverageProblems({ lanes, laneSelections, groupTests }), [])
+  // the union equals the planned groups' listing and each lane is the full-run lane selection
+  assert.deepEqual(new Set(Object.values(laneSelections).flat().map(testIdentity)), new Set(groupTests.keys()))
+  for (const lane of lanes) assert.deepEqual(laneSelections[lane], selectionEvidence(byLane, lane).selected)
+  const problems = (changed) => scopedCoverageProblems({ lanes, laneSelections: { ...laneSelections, ...changed }, groupTests }).join("\n")
+  assert.match(problems({ "components-webkit": [] }), /1 planned group test IDs are in no executed lane/)
+  assert.match(problems({ "components-webkit": [...laneSelections["components-webkit"], laneSelections["components-chromium"][0]] }),
+    /1 test IDs are selected more than once/)
+  assert.match(problems({ "pages-chromium": selectionEvidence(byLane, "pages-chromium").selected }), /outside the planned groups[\s\S]*unplanned lane pages-chromium/)
+  const renamed = structuredClone(laneSelections["patterns-webkit"])
+  renamed[0].titles = ["renamed"]
+  assert.match(problems({ "patterns-webkit": renamed }), /1 selected test IDs are outside the planned groups[\s\S]*1 planned group test IDs are in no executed lane/)
+  assert.throws(() => plannedGroupTests({ ...listings, patterns: report([...files.patterns, files.components[0]]) }, labels), /overlap/)
+  assert.throws(() => plannedGroupTests(listings, []), /invalid or empty/)
+})
+
+test("the scoped judge stops before any download when a planned lane job or artifact is missing or extra", async () => {
+  const planned = lanesForPlanGroups(["Components", "Patterns"])
+  const jobs = [...planned.map((lane, i) => ({ id: i + 1, name: `preview-scoped (${lane})`, run_id: 47 })),
+    { id: 20, name: "plan", run_id: 47 }, { id: 21, name: "static", run_id: 47 }]
+  const artifacts = planned.map((lane) => ({ name: `preview-scoped-47-2-${lane}` }))
+  const get = (jobList, artifactList) => async (path) => {
+    if (path === "/actions/runs/47/attempts/2") return { id: 47, run_attempt: 2, repository: { full_name: REPO }, event: "push", head_sha: SHA }
+    if (path === "/actions/runs/47/attempts/2/jobs?per_page=100") return { jobs: jobList, total_count: jobList.length }
+    if (path === "/actions/runs/47/artifacts?per_page=100") return { artifacts: artifactList, total_count: artifactList.length }
+    throw new Error(`unexpected request ${path}`)
+  }
+  const run = (jobList, artifactList, needs = scopedNeeds()) => collectScoped({ dir: "/nonexistent", env, checkout: { ...checkout, dirty: 0 },
+    get: get(jobList, artifactList), token: "token", listings: null, needs })
+  await assert.rejects(run([...jobs, { id: 30, name: "preview-scoped (ssr)", run_id: 47 }], artifacts), /scoped lane jobs differ[\s\S]*extra/)
+  await assert.rejects(run(jobs.slice(1), artifacts), /scoped lane jobs differ[\s\S]*missing/)
+  await assert.rejects(run(jobs, artifacts.slice(1)), /scoped artifacts differ[\s\S]*missing/)
+  await assert.rejects(run(jobs, [...artifacts, { name: "preview-scoped-47-2-pages-webkit" }]), /scoped artifacts differ[\s\S]*extra/)
+  await assert.rejects(run(jobs, artifacts, scopedNeeds({ scoped_lanes: JSON.stringify(planned.slice(0, 3)) })), /scoped_lanes/)
+  await assert.rejects(collectScoped({ dir: "/nonexistent", env, checkout: { ...checkout, head: "f".repeat(40) }, get: get(jobs, artifacts),
+    token: "token", listings: null, needs: scopedNeeds() }), /checkout is invalid/)
+})
+
+test("a scoped verdict passes only without evidence problems and failed tests", () => {
+  assert.deepEqual(scopedDecision({ reasons: [], failures: [] }), { verdict: "pass", decision: "scoped-pass" })
+  assert.deepEqual(scopedDecision({ reasons: [], failures: [{ id: "x" }] }), { verdict: "fail", decision: "scoped-failures" })
+  assert.deepEqual(scopedDecision({ reasons: ["components-webkit: missing test x"], failures: [] }), { verdict: "fail", decision: "scoped-invalid" })
+})
+
+test("lane records and the scoped judge use the scope of their own job", async () => {
+  const temp = mkdtempSync(join(tmpdir(), "parallel-scope-path-test-"))
+  try {
+    const base = { RUNNER_TEMP: temp }
+    await assert.rejects(commandMain(["lane-start", join(temp, "preview-full-ssr"), "ssr"], { ...base, GITHUB_JOB: "preview-scoped-lane" }),
+      /outside its fixed runner path/)
+    await assert.rejects(commandMain(["lane-start", join(temp, "preview-scoped-ssr"), "ssr"], { ...base, GITHUB_JOB: "preview-full-lane" }),
+      /outside its fixed runner path/)
+    // past the path check, the checkout identity is checked next (GITHUB_SHA is absent here)
+    await assert.rejects(commandMain(["lane-start", join(temp, "preview-scoped-ssr"), "ssr"], { ...base, GITHUB_JOB: "preview-scoped-lane" }),
+      /does not match github.sha/)
+    const output = join(temp, "github-output")
+    writeFileSync(output, "")
+    const judge = join(temp, "preview-scoped-judge")
+    const code = await commandMain(["scoped-judge", judge], { GITHUB_OUTPUT: output, NEEDS_JSON: JSON.stringify(scopedNeeds()) })
+    assert.equal(code, 1)
+    assert.equal(readFileSync(output, "utf8"), "lanes=[]\n")
+    assert.deepEqual(JSON.parse(readFileSync(join(judge, "verdict.json"), "utf8")),
+      { schemaVersion: 2, scope: "scoped", verdict: "fail", decision: "error", reasons: ["GITHUB_TOKEN is missing"] })
+  } finally { rmSync(temp, { recursive: true, force: true }) }
+})
+
+const workflow = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")
+const jobBlock = (name) => {
+  const match = new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z0-9-]+:\\n|^  # |(?![\\s\\S]))`, "m").exec(workflow)
+  assert.ok(match, `job ${name} is missing`)
+  return match[1]
+}
+
+test("the scoped matrix runs the full lane steps for the plan's lanes and keeps the check names", () => {
+  const full = jobBlock("preview-full-lane")
+  const scoped = jobBlock("preview-scoped-lane")
+  const literal = /matrix:\n\s+lane:\n((?:\s+- [a-z-]+\n)+)/.exec(full)
+  assert.deepEqual(literal[1].trim().split("\n").map((line) => line.trim().slice(2)), Object.keys(LANES))
+  assert.match(scoped, /matrix:\n\s+lane: \$\{\{ fromJSON\(needs\.plan\.outputs\.scoped_lanes\) \}\}\n/)
+  assert.match(full, /^    name: preview-full-run1 \(\$\{\{ matrix\.lane \}\}\)$/m)
+  assert.match(scoped, /^    name: preview-scoped \(\$\{\{ matrix\.lane \}\}\)$/m)
+  assert.match(scoped, /if: \$\{\{ needs\.plan\.outputs\.preview == 'true' && needs\.plan\.outputs\.full != 'true' && needs\.plan\.outputs\.scoped_lanes != '\[\]' \}\}/)
+  const after = (block, marker) => block.slice(block.indexOf(marker))
+  for (const marker of ["    env:\n", "    strategy:\n"]) assert.ok(scoped.includes(marker) && full.includes(marker))
+  assert.equal(after(scoped, "    steps:\n"), after(full, "    steps:\n").replaceAll("preview-full-", "preview-scoped-"))
+  assert.equal(after(scoped, "    runs-on:").split("    steps:\n")[0], after(full, "    runs-on:").split("    steps:\n")[0])
+  assert.equal(scoped.split("    strategy:")[0].split("    env:\n")[1], full.split("    strategy:")[0].split("    env:\n")[1])
+  const judge = jobBlock("preview-scoped")
+  assert.match(judge, /needs: \[plan, static, preview-scoped-lane\]/)
+  assert.match(judge, /parallel-full-ci\.mjs scoped-judge "\$RUNNER_TEMP\/preview-scoped-judge"/)
+  assert.match(judge, /lanes: \$\{\{ steps\.judge\.outputs\.lanes \}\}/)
+  assert.match(jobBlock("plan"), /scoped_lanes: \$\{\{ steps\.scope\.outputs\.scoped_lanes \}\}/)
+  assert.match(jobBlock("quality-summary"), /- preview-scoped-lane\n\s+- preview-scoped\n/)
+  // the full path keeps its jobs and check names
+  for (const name of ["preview-full-run1", "preview-full-review", "preview-full", "quality-summary"]) jobBlock(name)
+  assert.doesNotMatch(workflow, /scoped-ci\.sh/)
 })

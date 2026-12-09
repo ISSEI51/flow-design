@@ -4,7 +4,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import { classify, classifyPreviewGroups, classifySkills, dateOnlyPlan } from "./plan.mjs"
+import { LANES_BY_PREVIEW_GROUP, classify, classifyPreviewGroups, classifySkills, dateOnlyPlan, scopedLanes } from "./plan.mjs"
+import { LANES, PLAN_GROUPS, lanesForPlanGroups } from "./parallel-selection.mjs"
 
 test("date-only plan is unavailable outside the first main push attempt", () => {
   for (const [event, attempt] of [["pull_request", 1], ["push", 2], ["push", 0]]) {
@@ -39,6 +40,8 @@ test("checkout without node_modules plans ordinary PR/main and a date candidate"
       assert.equal(lines.base_sha, base)
       const plan = JSON.parse(result.stdout)
       assert.equal(lines.preview_groups, plan.previewGroups.join(","))
+      assert.equal(lines.scoped_lanes, JSON.stringify(plan.scopedLanes))
+      assert.deepEqual(plan.scopedLanes, [])
       assert.equal(lines.skills, String(plan.skills))
       assert.equal(lines.skills_fixtures, String(plan.skillsFixtures))
       return { plan, lines }
@@ -214,4 +217,30 @@ test("actual pull request path fixtures select site and Skill checks without los
   assert.deepEqual(classifyPreviewGroups(fixture["46"]), [])
   assert.equal(classify(["skills/flow-design/scripts/new-check.mjs"]).full, true)
   assert.equal(classify(["docs/agent-skills/fixtures/new.bin"]).full, true)
+})
+
+test("scoped lanes are the full-matrix lanes of whole planned groups", () => {
+  assert.deepEqual(Object.values(LANES_BY_PREVIEW_GROUP).flat(), Object.keys(LANES))
+  assert.deepEqual(Object.keys(LANES_BY_PREVIEW_GROUP).sort(), Object.keys(PLAN_GROUPS).sort())
+  for (const [label, lanes] of Object.entries(LANES_BY_PREVIEW_GROUP)) {
+    assert.deepEqual(lanes, lanesForPlanGroups([label]), label)
+    for (const lane of lanes) assert.equal(LANES[lane].group, PLAN_GROUPS[label], lane)
+  }
+  const labels = ["Components", "Patterns", "Pages", "SSR"]
+  for (let mask = 1; mask < 16; mask++) {
+    const previewGroups = labels.filter((_, i) => mask & (1 << i))
+    assert.deepEqual(scopedLanes({ full: false, preview: true, previewGroups }), lanesForPlanGroups(previewGroups), previewGroups.join())
+  }
+  assert.deepEqual(scopedLanes({ full: true, preview: true, previewGroups: labels }), [])
+  assert.deepEqual(scopedLanes({ full: false, preview: false, previewGroups: [] }), [])
+  assert.deepEqual(scopedLanes({ full: false, preview: true, previewGroups: [] }), [])
+})
+
+test("the three PR #55 specs plan the Components and Patterns lanes only", () => {
+  const files = ["preview/tests/forms-workflows.spec.ts", "preview/tests/navigation.spec.ts", "preview/tests/system-account-system.spec.ts"]
+  const scope = classify(files)
+  const previewGroups = classifyPreviewGroups(files)
+  assert.deepEqual({ ...scope, previewGroups }, { full: false, preview: true, site: false, registry: false, previewGroups: ["Components", "Patterns"] })
+  assert.deepEqual(scopedLanes({ ...scope, previewGroups }),
+    ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"])
 })

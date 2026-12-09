@@ -16,6 +16,15 @@ export const LANES = Object.freeze({
   "components-webkit": { group: "components", projects: ["webkit", "webkit-mobile"] },
 })
 export const GROUPS = ["ssr", "patterns", "pages", "components"]
+/** plan.mjs preview_groups labels and the lane group each one selects. */
+export const PLAN_GROUPS = Object.freeze({ Components: "components", Patterns: "patterns", Pages: "pages", SSR: "ssr" })
+/** The full-matrix lanes of the planned groups, in LANES order. A group is never split into partial lanes. */
+export function lanesForPlanGroups(labels) {
+  if (!Array.isArray(labels) || !labels.length || new Set(labels).size !== labels.length ||
+      labels.some((label) => !Object.hasOwn(PLAN_GROUPS, label))) throw new Error(`invalid or empty preview groups: ${JSON.stringify(labels)}`)
+  const groups = new Set(labels.map((label) => PLAN_GROUPS[label]))
+  return Object.keys(LANES).filter((lane) => groups.has(LANES[lane].group))
+}
 export const ALL_PROJECTS = ["desktop", "mobile", "webkit", "webkit-mobile"]
 export const hash = (value) => createHash("sha256").update(value).digest("hex")
 const valid = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
@@ -104,7 +113,8 @@ export function listCommand(group) {
     : ["run", "--silent", `test:${group}`, "--", ...options]
 }
 
-export function listCurrentCheckout(repo) {
+/** The full and four group listings of the current checkout; selectionFromListings partitions them into lanes. */
+export function listCurrentListings(repo) {
   const listings = {}
   for (const group of ["full", ...GROUPS]) {
     const command = listCommand(group)
@@ -113,7 +123,24 @@ export function listCurrentCheckout(repo) {
     if (result.status !== 0 || result.error) throw new Error(`${group} --list failed: ${result.stderr?.slice(0, 500) ?? result.error}`)
     try { listings[group] = JSON.parse(result.stdout) } catch { throw new Error(`${group} --list is not JSON`) }
   }
-  return selectionFromListings(listings)
+  return listings
+}
+
+export function listCurrentCheckout(repo) {
+  return selectionFromListings(listCurrentListings(repo))
+}
+
+/** The union of the planned groups' own listings (their npm test scripts), keyed by project/file/title identity. */
+export function plannedGroupTests(listings, labels) {
+  lanesForPlanGroups(labels)
+  const tests = new Map()
+  for (const label of labels) for (const test of testsOf(listings[PLAN_GROUPS[label]])) {
+    const key = testIdentity(test)
+    if (tests.has(key)) throw new Error(`planned groups overlap at ${key}`)
+    tests.set(key, test)
+  }
+  if (!tests.size) throw new Error("planned groups list no tests")
+  return tests
 }
 
 /** Re-enumerate exactly the selected lane and projects without running tests. */
