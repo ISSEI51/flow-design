@@ -61,7 +61,7 @@ Qualityは静的検品を1回実行し、対象に応じてPreviewの排他的�
 
 ### 通常の証跡保存
 
-各laneは成功時も失敗時も、run ID・attempt・lane識別子付きのartifactとして `selection.json`、`selection.txt`、`lane-start.json`、`lane-end.json`、`events.jsonl`、`heartbeat.jsonl`、`raw.log`、`log-summary.json`、`run-exit-code`、`report.json` とPlaywrightの `test-results/` を保存する。後段の `aggregate` と `judge` は同一attemptのGitHub artifact ID、digest、取得したZIPの実バイトを照合してから展開する。uploadの失敗、必要ファイルの欠落、digest不一致は判定の失敗とする。
+各laneは成功時も失敗時も、run ID・attempt・lane識別子付きのartifactとして `selection.json`、`selection.txt`、`lane-start.json`、`lane-end.json`、`events.jsonl`、`heartbeat.jsonl`、`runtime-versions.json`、`raw.log`、`log-summary.json`、`run-exit-code`、`report.json` とPlaywrightの `test-results/` を保存する。`runtime-versions.json` はbrowser導入後に実際に起動したChromium/WebKitの版と導入済みPlaywright/Viteの版を記録する。後段の `aggregate` と `judge` は同一attemptのGitHub artifact ID、digest、取得したZIPの実バイトを照合してから展開する。uploadの失敗、必要ファイルの欠落、digest不一致、実測版と固定依存・browser metadataの不一致は判定の失敗とする。
 
 - 対象のcheckout SHA/tree、前後のclean状態、workflow/run/attempt、job/lane、project、workers、コマンド、開始・終了時刻と元の終了コード。
 - Playwrightの列挙と選択、機械可読の実行結果、標準出力と標準エラーの生ログ、判定に使ったID集合。consoleへの表示とファイルへの保存を両立し、ログ保存のために元の終了コードを変えない。
