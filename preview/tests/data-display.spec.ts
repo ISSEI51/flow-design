@@ -1208,6 +1208,14 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
   })
 
   test("failure keeps the selection; select-all-matching is not offered while refreshing", async ({ page }) => {
+    // 再取得の区間では、模擬のサーバーの応答（setTimeout、1000ms）を返す時刻を偽の時計で決める。
+    // 遅い環境では、「最新の情報に更新」の押下から 2 つ目の無効の断言の最初の評価までが 1000ms を超え、応答が先に表示されて
+    // 操作が有効に戻っていた（run 48390005816 の webkit）。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みと全選択の区間は実時間のまま）。
+    // 止める時刻は、ページの Date.now() から求めない。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻（t0 + 60 秒）で止める
+    // （止めるときに、その時刻までに予定されたタイマーは実行される）
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "data-table")
     const s = server(page)
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
@@ -1217,13 +1225,19 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     const selectAll = bar.getByRole("button", { name: `検索条件に一致する ${fmt(customers.length)}件をすべて選択` })
     await expect(selectAll).toBeEnabled()
     // 再取得中：全データの選択と一括操作を無効にする
+    // 再取得の応答（1000ms）は、再取得中の断言を終えてから偽の時計で進める
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 1000))
+    await page.clock.pauseAt(t0 + 60_000)
     await s.getByTestId("server-reload").click()
     await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible()
     await expect(selectAll).toBeDisabled()
     await expect(s.getByRole("checkbox", { name: "このページの行をすべて選択" })).toBeDisabled()
+    // 再取得の応答（1000ms）を返す
+    await page.clock.runFor(1000)
     await ready(s)
     await expect(selectAll).toBeEnabled()
+    // ここからは、偽の時計を実時間で進める（取得失敗と再試行の応答は 50ms。断言は応答の後の状態だけを確かめる）
+    await page.clock.resume()
     // 取得失敗：表を 0 件にせず、一括操作を無効にし、選択を残す
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 50))
     await s.getByTestId("server-fail").click()
