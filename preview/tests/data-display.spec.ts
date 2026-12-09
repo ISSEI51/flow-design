@@ -1057,14 +1057,18 @@ test.describe("Data Table: checkbox hit areas by density", { tag: "@webkit" }, (
 // ---------------------------------------------------------------- Data Table: server refreshing locks
 test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit" }, () => {
   const ready = async (s: Locator) => expect(s.locator("[data-slot=data-table-refreshing]")).toHaveCount(0, { timeout: 5000 })
-  const expectLocked = async (s: Locator, locked: boolean) => {
+  // 再取得中に受け付けない操作の 3 つの断言。断言を並行に実行できるよう、開始した断言（Promise）の配列を返す。
+  // 使うのは、偽の時計を止めている間（模擬のサーバーの応答が進まず、表示が変わらない間）だけ。その間は、断言の順序で結果が変わらない
+  const lockChecks = (s: Locator, locked: boolean) => {
     const check = (l: Locator) => (locked ? expect(l).toBeDisabled() : expect(l).toBeEnabled())
-    await check(s.getByRole("checkbox", { name: "このページの行をすべて選択" }))
-    await check(bodyRows(s).first().getByRole("checkbox"))
-    await check(bodyRows(s).first().getByRole("button", { name: /の操作$/ }))
-    // 閲覧は残す：会社名のボタンで詳細を開ける
-    await expect(bodyRows(s).first().locator("[data-slot=data-table-row-trigger]")).toBeEnabled()
+    return [
+      check(s.getByRole("checkbox", { name: "このページの行をすべて選択" })),
+      check(bodyRows(s).first().getByRole("checkbox")),
+      check(bodyRows(s).first().getByRole("button", { name: /の操作$/ })),
+    ]
   }
+  // 閲覧は残す：会社名のボタンで詳細を開ける。再取得の前から成り立つため、再取得中の確認では、操作を受け付けないことを確かめた後に行う
+  const browsable = (s: Locator) => expect(bodyRows(s).first().locator("[data-slot=data-table-row-trigger]")).toBeEnabled()
 
   test("page, sort, filter and search changes; reversed responses; selection kept by id", async ({ page }) => {
     // ページの移動、並べ替え、絞り込み、検索の区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
@@ -1093,13 +1097,20 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await expect
       .poll(() => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.pageIndex), sentBeforeNext))
       .toEqual([1])
+    // 時計を止めている間の断言は、互いに独立しているため並行に実行する（各断言の条件と期限は変えない）。
+    // 再取得の前から成り立つ断言（閲覧、選択の解除）は、再取得中の状態を確かめた後に行う
     const lockedWhileRefreshing = async () => {
       await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible()
-      await expectLocked(s, true)
-      await expect(bar.getByRole("button", { name: "削除" })).toBeDisabled()
-      await expect(bar).toContainText("更新が終わるまで操作できません")
-      // 選択の解除は、表示中の行に依存しないため押せる
-      await expect(bar.getByRole("button", { name: "選択を解除" })).toBeEnabled()
+      await Promise.all([
+        ...lockChecks(s, true),
+        expect(bar.getByRole("button", { name: "削除" })).toBeDisabled(),
+        expect(bar).toContainText("更新が終わるまで操作できません"),
+      ])
+      await Promise.all([
+        browsable(s),
+        // 選択の解除は、表示中の行に依存しないため押せる
+        expect(bar.getByRole("button", { name: "選択を解除" })).toBeEnabled(),
+      ])
     }
     await lockedWhileRefreshing()
     // 応答の時刻の 1ms 前でも、操作を受け付けない
@@ -1109,10 +1120,13 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     // 再取得の応答（1200ms）を返す
     await page.clock.runFor(1)
     await ready(s)
-    await expectLocked(s, false)
-    await expect(bar.getByRole("button", { name: "削除" })).toBeEnabled()
-    // 選択済みの ID は残る（表示していないページの 2 件）
-    await expect(bar).toContainText("2件を選択中（表示していない 2件を含む）")
+    await Promise.all([
+      ...lockChecks(s, false),
+      browsable(s),
+      expect(bar.getByRole("button", { name: "削除" })).toBeEnabled(),
+      // 選択済みの ID は残る（表示していないページの 2 件）
+      expect(bar).toContainText("2件を選択中（表示していない 2件を含む）"),
+    ])
     // 変更前と同じく、偽の時計を実時間で進める状態に戻してから、並べ替えの区間を始める
     await page.clock.resume()
     // 並べ替え：応答の順序が逆転しても、最新の条件の応答で操作を戻す
@@ -1135,21 +1149,23 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await expect.poll(sorts).toEqual([desc, asc])
     // 2 回目の応答を返す前：表示は「次へ」の後の行のまま、再取得中の操作を受け付けない
     const pageTwoFirst = queryCustomers({ ...baseQuery, pageIndex: 1 }).rows[0].company
-    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(pageTwoFirst)
-    await expectLocked(s, true)
+    await Promise.all([expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(pageTwoFirst), ...lockChecks(s, true)])
+    await browsable(s)
     // 2 回目の応答（200ms）を返す
     await page.clock.runFor(200)
     await ready(s)
-    await expect(s.locator("th", { hasText: "月額" })).toHaveAttribute("aria-sort", "ascending")
-    await expectLocked(s, false)
     const ascFirst = queryCustomers({ ...baseQuery, sort: { id: "monthlyFee", desc: false } }).rows[0].company
-    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
+    await Promise.all([
+      expect(s.locator("th", { hasText: "月額" })).toHaveAttribute("aria-sort", "ascending"),
+      ...lockChecks(s, false),
+      browsable(s),
+      expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst),
+    ])
     // 1 回目の要求の応答の期限（1 回目の押下から 1500ms）を過ぎるまで進める
     await page.clock.runFor(1500)
     await flush(page)
     // 遅れて届いた降順の応答で上書きしない
-    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
-    await expectLocked(s, false)
+    await Promise.all([expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst), ...lockChecks(s, false), browsable(s)])
     // ここからは、偽の時計を実時間で進める（絞り込みの Select を開く動きは、実時間のまま）
     await page.clock.resume()
     // 絞り込みと検索：条件が変わっても、選択済みの ID は残る
@@ -1170,8 +1186,8 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await active.click()
     await expect.poll(lastQuery).toEqual({ status: "active", search: "" })
     // 絞り込みの応答を返す前：表示は並べ替えの後の行のまま、再取得中の操作を受け付けない
-    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
-    await expectLocked(s, true)
+    await Promise.all([expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst), ...lockChecks(s, true)])
+    await browsable(s)
     // 絞り込みの応答（400ms）を返す
     await page.clock.runFor(400)
     await ready(s)
@@ -1183,14 +1199,12 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await expect.poll(lastQuery).toEqual({ status: "active", search: "株式会社" })
     // 検索の応答を返す前：表示は絞り込みの結果のまま、再取得中の操作を受け付けない
     await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible({ timeout: 2000 })
-    await expect(s.locator("[data-slot=pagination-range]")).toContainText(`/ ${fmt(total({ status: "active" }))}件`)
-    await expectLocked(s, true)
+    await Promise.all([expect(s.locator("[data-slot=pagination-range]")).toContainText(`/ ${fmt(total({ status: "active" }))}件`), ...lockChecks(s, true)])
+    await browsable(s)
     // 検索の応答（400ms）を返す
     await page.clock.runFor(400)
     await ready(s)
-    await expectLocked(s, false)
-    await expect(bar).toContainText("2件を選択中")
-    await expect(count(s, "server")).toHaveCount(0)
+    await Promise.all([...lockChecks(s, false), browsable(s), expect(bar).toContainText("2件を選択中"), expect(count(s, "server")).toHaveCount(0)])
   })
 
   test("failure keeps the selection; select-all-matching is not offered while refreshing", async ({ page }) => {
