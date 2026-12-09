@@ -318,24 +318,31 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
 
   test("collapsed items show their name in a tooltip after 700ms", async ({ page }) => {
     // 表示しないこと・表示する時期を、時計を止めて進めて確かめる（固定の時間を待たない）
-    await page.clock.install()
-    await open(page, "sidebar")
+    const start = Date.now()
+    await page.clock.install({ time: start - 60 * 60_000 })
+    await page.clock.pauseAt(start)
+    await page.goto("/#/sidebar")
+    await page.clock.runFor(200)
+    await page.getByRole("heading", { level: 1 }).first().waitFor()
     const f = frame(page)
     const nav = f.getByRole("navigation", { name: "メインメニュー" })
     const item = nav.getByRole("link", { name: "請求書" })
     // 展開時は名前が見えているため、Tooltip を表示しない
-    await pauseClock(page)
     await item.hover()
     await page.clock.runFor(900)
     await flushTasks(page)
     await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
-    await page.clock.resume()
     await f.getByRole("button", { name: "メニュー", exact: true }).click()
+    await flushTasks(page)
+    // Sidebar の幅の transition は 320ms。時計を止めたまま進め、終了と幅の両方を確かめる。
+    await page.clock.runFor(400)
     await expect.poll(async () => (await box(container(f))).width).toBe(64)
-    // 折りたたみの動き（項目の名前の非表示など）が終わってから、項目の上にポインターを置く
-    await animationsDone(container(f))
+    await expect.poll(async () =>
+      container(f).evaluate((el) =>
+        el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).every((a) => a.playState === "finished")
+      )
+    ).toBe(true)
     await page.mouse.move(0, 0)
-    await pauseClock(page)
     await item.hover()
     // 700ms より前には表示しない。時計を 300ms だけ進めて確かめ、さらに 500ms 進めると表示する
     await page.clock.runFor(300)
