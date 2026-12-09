@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { importReadRecordApplies, importReadRecorderInitScript, saveImportReadFailure } from "./import-read-failure-record"
 import { collectPageErrors } from "./page-errors"
 
 // Workflows：Import（顧客の取り込み。#/pages-import）のブラウザでの検品。
@@ -131,6 +132,13 @@ async function toConfirm(page: Page) {
 test.describe("import", { tag: "@webkit" }, () => {
   // ファイル名の日時は、端末のタイムゾーンで決まる（exportFileName）。検品の結果を実行する環境に依存させない
   test.use({ timezoneId: "Asia/Tokyo" })
+  // テストだけの診断（製品のコードには含まれない。原因の修正ではない）。Linux の WebKit の formula.csv と broken.csv の 2 件だけ、読み込みの段階を記録し、想定外の結果の場合だけ保存する
+  test.beforeEach(async ({ page }, info) => {
+    if (importReadRecordApplies(info)) await page.addInitScript(importReadRecorderInitScript)
+  })
+  test.afterEach(async ({ page }, info) => {
+    if (importReadRecordApplies(info) && info.status !== info.expectedStatus) await saveImportReadFailure(page, info)
+  })
   test("file → mapping → validation → confirm → run: only valid rows are sent, progress is real, customers are added without contracts, and the starter is notified", async ({ page }) => {
     await open(page)
     const c = control(page)
