@@ -1,6 +1,6 @@
 # Flow Design
 
-Registry & Gallery の共通基盤（Phase 1）の契約は [foundation.md](docs/web/registry-gallery/foundation.md) に記録しています。公式サイトと Registry 配信は、公開条件を満たすまで未公開です。
+Registry & Gallery の共通基盤（Phase 1）の契約は [foundation.md](docs/web/registry-gallery/foundation.md) に記録しています。公式サイトと Registry v0.1.0 は公開済みです。
 
 **Design the journey, not just the interface.**
 
@@ -248,11 +248,11 @@ Natural Motion
 | 4 | Components v0.1（39 種） | 完了 |
 | 5 | Patterns v0.1（27 種。複数のコンポーネントを組み合わせた画面の型） | 完了（v0.1 確定。2026-11-28） |
 | 6 | Pages（Reference Pages。Registry の第 4 層） | 完了（v0.1 確定。2026-12-02 JST。初期の 20 種類と Reference Application） |
-| 7 | Registry & Gallery | 公式サイトは公開済み。Registry 固定版は公開準備中（検品失敗の原因調査、正式全件検品、権利確認） |
+| 7 | Registry & Gallery | 公式サイトと Registry v0.1.0 固定版・latest は公開済み。v0.1.1 は未公開 |
 | 8 | Agent Skills | 未着手 |
 | 9 | Benchmarks | 未着手 |
 
-公式サイトと Registry の固定版は未公開で、公開 URL からの導入はまだできない。公開前後の検品と配信手順は [v0.1.0 公開準備](docs/web/registry-gallery/release-preparation.md) に記録している。
+Registry v0.1.0 の固定版と latest は公開 HTTPS から導入できる。v0.1.1 は正式な配信前のため案内しない。公開前後の検品と配信手順は [v0.1.0 公開準備](docs/web/registry-gallery/release-preparation.md) に記録している。
 
 Registry は、Design Tokens、Components、Patterns、Pages の 4 つの層で構成する。Pages は第 4 層で、Components と Patterns を組み合わせた業務の画面の参照の実装である。全体は 30 種類で、初期の 20 種類（Dashboard 2、Data Management 4、Analytics 3、Workflows 2、Settings 3、Authentication & Onboarding 4、Administration 2）を先に作る。初期の 20 種類は、共有する業務モデル、模擬のバックエンド、画面の移動の契約、検品の方式（共通の基盤）の上に実装し、Reference Applicationで接続した（[Pages](docs/web/pages/overview.md)、[Pages の共通の契約](docs/web/pages/reference-contract.md)、[Pages Integration Review](docs/web/pages/integration-review.md)）。残りの 10 種類は将来の対象である。
 

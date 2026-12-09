@@ -5,7 +5,7 @@ import { createHash } from "node:crypto"
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { isAbsolute, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { buildInputPaths, localCheckout, publishedPages, releaseCommit, repository } from "./site-update-gate.mjs"
+import { buildInputPaths, legacyPages, localCheckout, previewPatch, releaseCommit, repository } from "./site-ahead-gate.mjs"
 
 const sourceRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
@@ -15,7 +15,7 @@ export function archiveCommands(head) {
   return [
     [head, ".", ":(exclude)registry", ":(exclude)preview"],
     [releaseCommit, "registry"],
-    [publishedPages.sha, "preview"],
+    [legacyPages.sha, "preview"],
   ]
 }
 
@@ -24,7 +24,8 @@ export async function isolate({ target, proof, repo = sourceRoot, git = execFile
   requireValue(isAbsolute(target) && destination !== repo && !destination.startsWith(`${repo}${sep}`),
     "Isolated destination must be an absolute path outside the checkout")
   requireValue(proof?.schema === 1 && proof.repository === repository && proof.releaseCommit === releaseCommit &&
-    proof.publishedPages?.sha === publishedPages.sha && proof.publishedPages.previewTree === publishedPages.previewTree,
+    proof.previewSourceSha === legacyPages.sha && proof.previewTree === legacyPages.previewTree &&
+    proof.patchCommit === previewPatch.commit && proof.patchFileSha256 === previewPatch.patchedSha256,
   "Site publication proof is invalid")
   const checkout = localCheckout(repo)
   requireValue(checkout.head === proof.approvedSha && checkout.lockSha256 === proof.lockSha256 &&
@@ -38,6 +39,16 @@ export async function isolate({ target, proof, repo = sourceRoot, git = execFile
     const result = tar("tar", ["-xf", "-", "-C", destination], { input: bytes, encoding: "utf8" })
     requireValue(result.status === 0, `Git archive extraction failed: ${result.stderr ?? result.error}`)
   }
+  const previewFile = resolve(destination, previewPatch.path)
+  const original = await readFile(previewFile)
+  const patched = git("git", ["show", `${previewPatch.commit}:${previewPatch.path}`], { cwd: repo })
+  const from = Buffer.from("aria-label={label}")
+  const to = Buffer.from("aria-label={en ? `${t(notificationTypeLabels[type])}: ${t(channelLabels[channel])}` : label}")
+  requireValue(hash(original) === previewPatch.originalSha256 && hash(patched) === previewPatch.patchedSha256 &&
+    original.indexOf(from) >= 0 && original.indexOf(from) === original.lastIndexOf(from) &&
+    Buffer.from(original.toString().replace(from.toString(), to.toString())).equals(patched),
+  "Preview patch is not the approved single-line change")
+  await writeFile(previewFile, patched)
   const [isolatedLock, sourceLock, isolatedPackage, sourcePackage] = await Promise.all([
     readFile(resolve(destination, "package-lock.json")), readFile(resolve(repo, "package-lock.json")),
     readFile(resolve(destination, "package.json")), readFile(resolve(repo, "package.json")),
@@ -50,7 +61,8 @@ export async function isolate({ target, proof, repo = sourceRoot, git = execFile
       `Isolated build input differs from reviewed main: ${path}`)
   }
   const record = { schema: 1, approvedSha: checkout.head, releaseCommit,
-    previewSha: publishedPages.sha, previewTree: publishedPages.previewTree,
+    previewSha: legacyPages.sha, previewTree: legacyPages.previewTree,
+    patchCommit: previewPatch.commit, patchFileSha256: previewPatch.patchedSha256,
     lockSha256: proof.lockSha256, packageScriptDifferences: proof.packageScriptDifferences,
     buildInputs: proof.buildInputs }
   await writeFile(`${destination}.provenance.json`, JSON.stringify(record, null, 2) + "\n", { flag: "wx" })
@@ -59,7 +71,7 @@ export async function isolate({ target, proof, repo = sourceRoot, git = execFile
 
 async function main() {
   const [target, proofPath] = process.argv.slice(2)
-  requireValue(target && proofPath, "usage: site-update-isolate.mjs <empty-absolute-dir> <gate-proof.json>")
+  requireValue(target && proofPath, "usage: site-ahead-isolate.mjs <empty-absolute-dir> <gate-proof.json>")
   const proof = JSON.parse(await readFile(proofPath, "utf8"))
   const record = await isolate({ target, proof })
   console.log(`Isolated website source: ${JSON.stringify(record)}`)
