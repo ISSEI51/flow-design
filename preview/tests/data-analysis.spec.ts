@@ -895,15 +895,27 @@ test.describe("Scope boundaries and stale responses", () => {
   }
 
   test("workspace A→B→A with slow responses that ignore abort: only the latest scope's data is shown", async ({ page }) => {
+    // 九州支店に切り替えてから本社に戻すまでの区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
+    // 実時間のままでは、切り替えの後の 2 つの断言と本社に戻す操作を、九州支店の応答（900ms）より前に終える前提になる
+    // （遅い環境では、切り替えから断言の最初の評価までが 2.6 秒かかり、応答が先に表示されていた）。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻（t0 + 60 秒）で止める。
+    // 止めるときに、その時刻までに予定されたタイマーは実行される
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await openApp(page, "page=business")
     const mrr = page.getByTestId("metric-mrr").locator("[data-slot=metric-value]")
     await expect(mrr).toHaveText(mrrText("hq"))
     await server(page, (s) => Object.assign(s, { ignoreAbort: true, latency: { default: 300, overview: 900 } }))
+    await page.clock.pauseAt(t0 + 60_000)
     await page.getByLabel("九州支店").check()
     // スコープが変わった直後から、前のスコープの値を表示しない（再取得中として残さない）
     await expect(page.getByTestId("business-overview")).toHaveAttribute("data-status", "loading")
     await expect(mrr).toHaveAttribute("data-state", "loading")
     await page.getByLabel("本社（すべての地域）").check()
+    // 九州支店と本社の要求は、どちらも止めた時刻に送った。時計を実時間に戻した後、同じ種類の応答は送った順（九州支店が先）に届く
+    await page.clock.resume()
     await expect(mrr).toHaveText(mrrText("hq"), { timeout: 5000 })
     // 九州支店の要求の応答が後から届いても、表示は本社のまま
     await expect.poll(() => server(page, (s) => s.responses.filter((r) => r.kind === "overview" && r.scope.startsWith("kyushu")).length), { timeout: 5000 }).toBeGreaterThan(0)
