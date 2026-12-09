@@ -56,11 +56,6 @@ async function flushTasks(page: Page) {
         })
     )
 }
-// 時計を止める。止める前に進める時間（ms）の間に予定されたタイマーは実行される。
-async function pauseClock(page: Page, ahead = 1000) {
-  const now = await page.evaluate(() => Date.now())
-  await page.clock.pauseAt(now + ahead)
-}
 // 色の変化（transition）が終わった後の値。変化の途中の値（oklab の補間）を測らない。
 async function settledCss(l: Locator, prop: string) {
   await animationsDone(l)
@@ -236,15 +231,25 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
 
   test("collapsed: parents open their children in a dropdown menu (mouse)", async ({ page }) => {
     // Tooltip の遅延（700ms）を、時計を止めて進めて確かめる（固定の時間を待たない）
-    await page.clock.install()
-    await open(page, "sidebar")
+    // 時計は、ページを開く前に止める（"collapsed items show their name in a tooltip after 700ms" と同じ順序）。開いた後に Date.now を読み、
+    // その値から pauseAt で止める順序では、読んでから止めるまでの往復の間も時計が実時間で進むため、止める時刻が過去になる場合がある
+    // （clock.pauseAt: Cannot fast-forward to the past）。開く前の時計は install の時刻から実時間で進むだけなので、1 時間後の時刻は
+    // このテストの間に過去にならない
+    const start = Date.now()
+    await page.clock.install({ time: start - 60 * 60_000 })
+    await page.clock.pauseAt(start)
+    await page.goto("/#/sidebar")
+    await page.clock.runFor(200)
+    await page.getByRole("heading", { level: 1 }).first().waitFor()
     const f = frame(page)
     await f.getByRole("button", { name: "メニュー", exact: true }).click()
+    await flushTasks(page)
+    // Sidebar の幅の transition は 320ms。時計を止めたまま進めてから、幅を確かめる
+    await page.clock.runFor(400)
     await expect.poll(async () => (await box(container(f))).width).toBe(64)
     const nav = f.getByRole("navigation", { name: "メインメニュー" })
     const parent = nav.getByRole("button", { name: "契約", exact: true })
     // 子を持つ項目には Tooltip を付けない（メニューの見出しで名前がわかる）
-    await pauseClock(page)
     await parent.hover()
     await page.clock.runFor(900)
     await flushTasks(page)
