@@ -4,9 +4,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { LANE_SCOPES, TRACE_PROFILE, collectScoped, commandMain, inputHashes, inspectLane, laneTrace, requireCurrentLaneArtifacts,
-  requireScopedLaneArtifacts, runtimeSkipFromSource, scopedCoverageProblems, scopedDecision, scopedPlan, selectJobs,
-  selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
+import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, inputHashes, inspectLane, laneTrace,
+  laneTraceProfile, requireCurrentLaneArtifacts, requireScopedLaneArtifacts, runtimeSkipFromSource, scopedCoverageProblems,
+  scopedDecision, scopedPlan, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
+import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
 import { LANES, hash, lanesForPlanGroups, plannedGroupTests, selectionEvidence, selectionFromListings, testIdentity, testListLine,
   testsOf } from "./parallel-selection.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
@@ -116,73 +117,116 @@ test("one lane with one selected result and authenticated raw evidence passes", 
   assert.equal(result.summary.tests, 1)
 })
 
+// The profiled lanes as parallel-lane.sh runs them: PREVIEW_TRACE_PROFILE instead of the CLI --trace.
+const profiledUse = () => ({ trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
+  screenshot: "only-on-failure" })
+const chromiumProfile = () => ({ name: "chromium-desktop-noscreencast", trace: "retain-on-failure", desktop: profiledUse() })
+const webkitProfile = () => ({ name: "webkit-desktop-noscreencast", trace: "retain-on-failure", webkit: profiledUse() })
+// lane → [profile metadata, profiled project, the other profile]
+const PROFILED = { "patterns-chromium-desktop": [chromiumProfile, "desktop", webkitProfile],
+  "patterns-webkit": [webkitProfile, "webkit", chromiumProfile], "pages-webkit": [webkitProfile, "webkit", chromiumProfile] }
+// lane → a project of the lane used for the selected test
+const UNPROFILED = { ssr: "webkit", "patterns-chromium-mobile": "mobile", "pages-chromium": "desktop",
+  "components-chromium": "desktop", "components-webkit": "webkit" }
+const ALL_PROJECTS = ["desktop", "mobile", "webkit", "webkit-mobile"]
+const engine = (s) => { s.runtimeVersions.browserVersions = Object.fromEntries(enginesForLane(s.lane).map((e) => [e, checkout.browserVersions[e]])) }
+const withProfile = (s, metadata) => {
+  s.report.config.argv = s.report.config.argv.filter((arg) => arg !== "--trace=retain-on-failure")
+  s.report.config.metadata = { ci: { commitHash: SHA }, previewTraceProfile: metadata }
+  s.start.command = { ...s.start.command, trace: { profile: metadata.name } }
+  s.end.command = { ...s.end.command, trace: { profile: metadata.name } }
+}
+const profiled = (change = () => {}, lane = "patterns-webkit", project = PROFILED[lane][1]) =>
+  judged((s) => { engine(s); withProfile(s, PROFILED[lane][0]()); change(s) }, lane, project)
+const plain = (change, lane, project) => judged((s) => { engine(s); change(s) }, lane, project)
+
 test("both Patterns Chromium projects have independent authenticated job and command identities", () => {
   for (const project of ["desktop", "mobile"]) {
     const lane = `patterns-chromium-${project}`
-    assert.deepEqual(judged(() => {}, lane, project).reasons, [])
-    assert.match(judged((s) => { s.job.name = "preview-full-run1 (patterns-chromium)" }, lane, project).reasons.join("\n"), /GitHub matrix job/)
-    assert.match(judged((s) => { s.report.config.argv.push(`--project=${project === "desktop" ? "mobile" : "desktop"}`) }, lane, project).reasons.join("\n"), /Playwright invocation differs/)
+    // patterns-chromium-desktop runs with its trace profile (parallel-lane.sh); patterns-chromium-mobile keeps the CLI trace
+    const run = (change) => project === "desktop" ? profiled(change, lane, project) : judged(change, lane, project)
+    assert.deepEqual(run(() => {}).reasons, [])
+    assert.match(run((s) => { s.job.name = "preview-full-run1 (patterns-chromium)" }).reasons.join("\n"), /GitHub matrix job/)
+    assert.match(run((s) => { s.report.config.argv.push(`--project=${project === "desktop" ? "mobile" : "desktop"}`) }).reasons.join("\n"), /Playwright invocation differs/)
   }
 })
 
-// The patterns-webkit lane as parallel-lane.sh runs it: PREVIEW_TRACE_PROFILE instead of the CLI --trace.
-const profileMetadata = () => ({ name: "webkit-desktop-noscreencast", trace: "retain-on-failure",
-  webkit: { trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
-    screenshot: "only-on-failure" } })
-const webkitEngine = (s) => { s.runtimeVersions.browserVersions = { webkit: checkout.browserVersions.webkit } }
-const profiledLane = (s) => {
-  webkitEngine(s)
-  s.report.config.argv = s.report.config.argv.filter((arg) => arg !== "--trace=retain-on-failure")
-  s.report.config.metadata = { ci: { commitHash: SHA }, previewTraceProfile: profileMetadata() }
-  s.start.command = { ...s.start.command, trace: { profile: "webkit-desktop-noscreencast" } }
-  s.end.command = { ...s.end.command, trace: { profile: "webkit-desktop-noscreencast" } }
-}
-const profiled = (change = () => {}, lane = "patterns-webkit", project = "webkit") => judged((s) => { profiledLane(s); change(s) }, lane, project)
-
-test("patterns-webkit is judged with the desktop WebKit trace profile and without the CLI trace", () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(TRACE_PROFILE)), profileMetadata())
-  assert.deepEqual(laneTrace("patterns-webkit"), { profile: "webkit-desktop-noscreencast" })
-  for (const lane of Object.keys(LANES).filter((lane) => lane !== "patterns-webkit")) assert.equal(laneTrace(lane), "retain-on-failure")
-  assert.deepEqual(profiled().reasons, [])
-  // the conventional full-trace evidence of this lane is no longer the fixed lane
-  const conventional = judged(webkitEngine, "patterns-webkit", "webkit").reasons.join("\n")
-  for (const reason of [/patterns-webkit start: command or projects differ/, /patterns-webkit end: command or projects differ/,
-    /Playwright invocation differs/, /Playwright trace profile differs from the lane/]) assert.match(conventional, reason)
+test("only patterns-chromium-desktop, patterns-webkit and pages-webkit are judged with a trace profile and without the CLI trace", () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(TRACE_PROFILES)),
+    { "chromium-desktop-noscreencast": chromiumProfile(), "webkit-desktop-noscreencast": webkitProfile() })
+  assert.deepEqual({ ...TRACE_PROFILE_LANES }, { "patterns-chromium-desktop": "chromium-desktop-noscreencast",
+    "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit": "webkit-desktop-noscreencast" })
+  assert.deepEqual(Object.keys(LANES).sort(), [...Object.keys(PROFILED), ...Object.keys(UNPROFILED)].sort())
+  for (const lane of Object.keys(LANES)) {
+    assert.deepEqual(laneTrace(lane), PROFILED[lane] ? { profile: PROFILED[lane][0]().name } : "retain-on-failure", lane)
+    assert.deepEqual(JSON.parse(JSON.stringify(laneTraceProfile(lane) ?? null)), PROFILED[lane]?.[0]() ?? null, lane)
+  }
+  for (const lane of ["patterns-chromium", "pages", "webkit", "__proto__", "constructor", "toString", ""]) {
+    assert.equal(laneTraceProfile(lane), undefined, lane)
+    assert.equal(laneTrace(lane), "retain-on-failure", lane)
+  }
+  for (const lane of Object.keys(PROFILED)) {
+    for (const project of LANES[lane].projects) assert.deepEqual(profiled(() => {}, lane, project).reasons, [], `${lane} ${project}`)
+    // the conventional full-trace evidence of this lane is no longer the fixed lane
+    const conventional = plain(() => {}, lane, PROFILED[lane][1]).reasons.join("\n")
+    for (const reason of [new RegExp(`${lane} start: command or projects differ`), new RegExp(`${lane} end: command or projects differ`),
+      /Playwright invocation differs/, /Playwright trace profile differs from the lane/]) assert.match(conventional, reason, lane)
+  }
 })
 
-test("patterns-webkit rejects an unintended CLI trace, a changed profile and other projects", () => {
-  for (const [name, change, reason] of [
-    ["CLI full trace", (s) => { s.report.config.argv.push("--trace=retain-on-failure") }, /Playwright invocation differs/],
-    ["CLI trace on", (s) => { s.report.config.argv.push("--trace=on") }, /Playwright invocation differs/],
-    ["CLI trace before projects", (s) => { s.report.config.argv.splice(5, 0, "--trace=retain-on-failure") }, /Playwright invocation differs/],
-    ["profile missing", (s) => { delete s.report.config.metadata.previewTraceProfile }, /trace profile differs/],
-    ["metadata missing", (s) => { delete s.report.config.metadata }, /trace profile differs/],
-    ["screencast kept", (s) => { s.report.config.metadata.previewTraceProfile.webkit.trace.screenshots = true }, /trace profile differs/],
-    ["DOM snapshots dropped", (s) => { s.report.config.metadata.previewTraceProfile.webkit.trace.snapshots = false }, /trace profile differs/],
-    ["sources dropped", (s) => { s.report.config.metadata.previewTraceProfile.webkit.trace.sources = false }, /trace profile differs/],
-    ["PNG dropped", (s) => { delete s.report.config.metadata.previewTraceProfile.webkit.screenshot }, /trace profile differs/],
-    ["mode on", (s) => { s.report.config.metadata.previewTraceProfile.webkit.trace.mode = "on" }, /trace profile differs/],
-    ["other projects without full trace", (s) => { s.report.config.metadata.previewTraceProfile.trace = "off" }, /trace profile differs/],
-    ["webkit-mobile also changed", (s) => { s.report.config.metadata.previewTraceProfile["webkit-mobile"] = s.report.config.metadata.previewTraceProfile.webkit }, /trace profile differs/],
-    ["other profile name", (s) => { s.report.config.metadata.previewTraceProfile.name = "webkit-noscreencast" }, /trace profile differs/],
-    ["record keeps CLI trace", (s) => { s.start.command = { ...s.start.command, trace: "retain-on-failure" } }, /patterns-webkit start: command or projects differ/],
-    ["record other profile", (s) => { s.end.command = { ...s.end.command, trace: { profile: "webkit-noscreencast" } } }, /patterns-webkit end: command or projects differ/],
-    ["desktop webkit only", (s) => { s.report.config.filteredProjects = [{ name: "webkit" }]
-      s.report.config.argv = s.report.config.argv.filter((arg) => arg !== "--project=webkit-mobile") }, /Playwright configuration differs[\s\S]*Playwright invocation differs/],
-    ["Chromium project added", (s) => { s.report.config.argv.splice(6, 0, "--project=desktop") }, /Playwright invocation differs/],
-  ]) assert.match(profiled(change).reasons.join("\n"), reason, name)
+test("profiled lanes reject an unintended CLI trace, a changed or swapped profile and other projects", () => {
+  for (const [lane, [, key, other]] of Object.entries(PROFILED)) {
+    const otherProjects = ALL_PROJECTS.filter((project) => project !== key)
+    const extra = LANES[lane].projects.includes("webkit") ? "desktop" : "mobile"
+    const cases = [
+      ["CLI full trace", (s) => { s.report.config.argv.push("--trace=retain-on-failure") }, /Playwright invocation differs/],
+      ["CLI trace on", (s) => { s.report.config.argv.push("--trace=on") }, /Playwright invocation differs/],
+      ["CLI trace before projects", (s) => { s.report.config.argv.splice(5, 0, "--trace=retain-on-failure") }, /Playwright invocation differs/],
+      ["profile missing", (s) => { delete s.report.config.metadata.previewTraceProfile }, /trace profile differs/],
+      ["metadata missing", (s) => { delete s.report.config.metadata }, /trace profile differs/],
+      ["screencast kept", (s) => { s.report.config.metadata.previewTraceProfile[key].trace.screenshots = true }, /trace profile differs/],
+      ["DOM snapshots dropped", (s) => { s.report.config.metadata.previewTraceProfile[key].trace.snapshots = false }, /trace profile differs/],
+      ["sources dropped", (s) => { s.report.config.metadata.previewTraceProfile[key].trace.sources = false }, /trace profile differs/],
+      ["attachments dropped", (s) => { s.report.config.metadata.previewTraceProfile[key].trace.attachments = false }, /trace profile differs/],
+      ["PNG dropped", (s) => { delete s.report.config.metadata.previewTraceProfile[key].screenshot }, /trace profile differs/],
+      ["mode on", (s) => { s.report.config.metadata.previewTraceProfile[key].trace.mode = "on" }, /trace profile differs/],
+      ["other projects without full trace", (s) => { s.report.config.metadata.previewTraceProfile.trace = "off" }, /trace profile differs/],
+      ...otherProjects.map((project) => [`${project} also changed`, (s) => {
+        s.report.config.metadata.previewTraceProfile[project] = s.report.config.metadata.previewTraceProfile[key] }, /trace profile differs/]),
+      ...otherProjects.map((project) => [`moved to ${project}`, (s) => { const metadata = s.report.config.metadata.previewTraceProfile
+        metadata[project] = metadata[key]; delete metadata[key] }, /trace profile differs/]),
+      ["other profile name", (s) => { s.report.config.metadata.previewTraceProfile.name = "desktop-noscreencast" }, /trace profile differs/],
+      ["swapped profile", (s) => { withProfile(s, other()) },
+        new RegExp(`${lane} start: command or projects differ[\\s\\S]*${lane} end: command or projects differ[\\s\\S]*Playwright trace profile differs`)],
+      ["swapped profile metadata only", (s) => { s.report.config.metadata.previewTraceProfile = other() }, /trace profile differs/],
+      ["record keeps CLI trace", (s) => { s.start.command = { ...s.start.command, trace: "retain-on-failure" } }, new RegExp(`${lane} start: command or projects differ`)],
+      ["record other profile", (s) => { s.end.command = { ...s.end.command, trace: { profile: "desktop-noscreencast" } } }, new RegExp(`${lane} end: command or projects differ`)],
+      ["record swapped profile", (s) => { s.start.command = { ...s.start.command, trace: { profile: other().name } } }, new RegExp(`${lane} start: command or projects differ`)],
+      [`${extra} project added`, (s) => { s.report.config.argv.splice(6, 0, `--project=${extra}`) }, /Playwright invocation differs/],
+      [`${extra} project run`, (s) => { s.report.config.filteredProjects.push({ name: extra }) }, /Playwright configuration differs/],
+    ]
+    if (LANES[lane].projects.length === 2) cases.push(["desktop webkit only", (s) => { s.report.config.filteredProjects = [{ name: "webkit" }]
+      s.report.config.argv = s.report.config.argv.filter((arg) => arg !== "--project=webkit-mobile") },
+    /Playwright configuration differs[\s\S]*Playwright invocation differs/])
+    for (const [name, change, reason] of cases) assert.match(profiled(change, lane).reasons.join("\n"), reason, `${lane}: ${name}`)
+  }
 })
 
-test("lanes other than patterns-webkit keep the CLI full trace and reject the trace profile", () => {
-  for (const [lane, project, engine] of [["pages-webkit", "webkit", webkitEngine], ["components-webkit", "webkit-mobile", webkitEngine],
-    ["components-chromium", "desktop", () => {}]]) {
-    assert.deepEqual(judged(engine, lane, project).reasons, [], lane)
-    assert.match(judged((s) => { engine(s); s.report.config.metadata = { previewTraceProfile: profileMetadata() } }, lane, project).reasons.join("\n"),
-      /trace profile differs/, lane)
-    assert.match(judged((s) => { engine(s); s.report.config.argv.pop() }, lane, project).reasons.join("\n"), /Playwright invocation differs/, lane)
-    assert.match(judged((s) => { engine(s); s.start.command = { ...s.start.command, trace: { profile: "webkit-desktop-noscreencast" } } }, lane, project)
-      .reasons.join("\n"), /start: command or projects differ/, lane)
-    assert.match(profiled(() => {}, lane, project).reasons.join("\n"), /trace profile differs/, lane)
+test("lanes other than the three profiled lanes keep the CLI full trace and reject either trace profile", () => {
+  for (const [lane, project] of Object.entries(UNPROFILED)) {
+    assert.deepEqual(plain(() => {}, lane, project).reasons, [], lane)
+    assert.match(plain((s) => { s.report.config.argv.pop() }, lane, project).reasons.join("\n"), /Playwright invocation differs/, lane)
+    for (const metadata of [chromiumProfile, webkitProfile]) {
+      const where = `${lane} ${metadata().name}`
+      assert.match(plain((s) => { s.report.config.metadata = { previewTraceProfile: metadata() } }, lane, project).reasons.join("\n"),
+        /trace profile differs/, where)
+      assert.match(plain((s) => { s.start.command = { ...s.start.command, trace: { profile: metadata().name } } }, lane, project)
+        .reasons.join("\n"), new RegExp(`${lane} start: command or projects differ`), where)
+      // the whole lane run as parallel-lane.sh runs a profiled lane
+      const reasons = plain((s) => { withProfile(s, metadata()) }, lane, project).reasons.join("\n")
+      for (const reason of [new RegExp(`${lane} start: command or projects differ`), new RegExp(`${lane} end: command or projects differ`),
+        /Playwright invocation differs/, /Playwright trace profile differs from the lane/]) assert.match(reasons, reason, where)
+    }
   }
 })
 
@@ -707,7 +751,8 @@ test("a scoped lane is judged by the full lane checks under its own job, path an
   assert.deepEqual(judged(scopedEvidence, "components-chromium", "desktop", LANE_SCOPES.scoped).reasons, [])
   assert.deepEqual(judged(() => {}, "components-chromium", "desktop", LANE_SCOPES.full).reasons, [])
   assert.notEqual(profiled((s) => scopedEvidence(s), "patterns-webkit", "webkit").reasons.length, 0)
-  assert.deepEqual(judged((s) => { profiledLane(s); scopedEvidence(s) }, "patterns-webkit", "webkit", LANE_SCOPES.scoped).reasons, [])
+  assert.deepEqual(judged((s) => { engine(s); withProfile(s, webkitProfile()); scopedEvidence(s) }, "patterns-webkit", "webkit",
+    LANE_SCOPES.scoped).reasons, [])
   // scoped evidence is not full evidence, and full evidence is not scoped evidence
   const asFull = judged(scopedEvidence).reasons.join("\n")
   for (const reason of [/start: job identity is invalid/, /end: original runner evidence path is invalid/, /GitHub matrix job/]) assert.match(asFull, reason)
@@ -731,7 +776,40 @@ test("a scoped lane is judged by the full lane checks under its own job, path an
   }
 })
 
-const scopedNeeds = (outputs = {}, extra = {}) => ({ plan: { result: "success", outputs: { full: "false", preview: "true",
+// The trace profile belongs to the lane name, not to the scope: preview-scoped-lane runs the same parallel-lane.sh, so a
+// scoped lane carries exactly the profile of the full lane of the same name (TRACE_PROFILE_LANES).
+test("a scoped lane is judged against the trace profile of the full lane of the same name", () => {
+  const scoped = (change, lane, project) => judged((s) => { engine(s); change(s); scopedEvidence(s) }, lane, project, LANE_SCOPES.scoped)
+  const conventionalReasons = (lane) => [new RegExp(`${lane} start: command or projects differ`),
+    new RegExp(`${lane} end: command or projects differ`), /Playwright invocation differs/, /Playwright trace profile differs from the lane/]
+  for (const [lane, [metadata, , other]] of Object.entries(PROFILED)) {
+    for (const project of LANES[lane].projects) {
+      const where = `${lane} ${project}`
+      assert.deepEqual(scoped((s) => { withProfile(s, metadata()) }, lane, project).reasons, [], where)
+      // the same profiled evidence under the full scope is rejected by its job, path and artifact names
+      assert.match(profiled(scopedEvidence, lane, project).reasons.join("\n"), /start: job identity is invalid/, where)
+      // a profiled scoped lane run with the CLI full trace instead of its profile is rejected
+      const conventional = scoped(() => {}, lane, project).reasons.join("\n")
+      for (const reason of conventionalReasons(lane)) assert.match(conventional, reason, `${where} conventional`)
+      // the other profile, in the record and the report
+      const swapped = scoped((s) => { withProfile(s, other()) }, lane, project).reasons.join("\n")
+      for (const reason of [new RegExp(`${lane} start: command or projects differ`), new RegExp(`${lane} end: command or projects differ`),
+        /Playwright trace profile differs from the lane/]) assert.match(swapped, reason, `${where} swapped`)
+      // the profile in the report only, with the record of the CLI full trace
+      assert.match(scoped((s) => { withProfile(s, metadata()); s.start.command = { ...s.start.command, trace: "retain-on-failure" } },
+        lane, project).reasons.join("\n"), new RegExp(`${lane} start: command or projects differ`), `${where} record`)
+    }
+  }
+  for (const [lane, project] of Object.entries(UNPROFILED)) {
+    assert.deepEqual(scoped(() => {}, lane, project).reasons, [], lane)
+    for (const metadata of [chromiumProfile, webkitProfile]) {
+      const reasons = scoped((s) => { withProfile(s, metadata()) }, lane, project).reasons.join("\n")
+      for (const reason of conventionalReasons(lane)) assert.match(reasons, reason, `${lane} ${metadata().name}`)
+    }
+  }
+})
+
+const scopedNeeds =(outputs = {}, extra = {}) => ({ plan: { result: "success", outputs: { full: "false", preview: "true",
   preview_groups: "Components,Patterns", scoped_lanes: JSON.stringify(["patterns-chromium-desktop", "patterns-chromium-mobile",
     "patterns-webkit", "components-chromium", "components-webkit"]), ...outputs } }, static: { result: "success" },
   "preview-scoped-lane": { result: "success" }, ...extra })

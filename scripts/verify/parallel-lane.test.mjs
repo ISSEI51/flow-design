@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
-import { TRACE_PROFILE, TRACE_PROFILE_LANE, laneTrace } from "../quality/parallel-full-ci.mjs"
+import { TRACE_PROFILES, TRACE_PROFILE_LANES, laneTrace } from "../quality/parallel-full-ci.mjs"
 import { LANES } from "../quality/parallel-selection.mjs"
 
 const repo = process.cwd()
@@ -99,7 +99,9 @@ test("Patterns Chromium lanes each select one project with three workers", () =>
       assert.match(commands, /npx playwright install --with-deps chromium/)
       assert.match(commands, new RegExp(`--project=${project} --workers=3 --reporter=list,json`))
       assert.doesNotMatch(commands, new RegExp(`--project=${project === "desktop" ? "mobile" : "desktop"}`))
-      assert.match(commands, /--trace=retain-on-failure/)
+      // patterns-chromium-desktop uses its trace profile instead of the CLI trace; patterns-chromium-mobile keeps the CLI trace
+      if (project === "desktop") assert.doesNotMatch(commands, /--trace/)
+      else assert.match(commands, /--trace=retain-on-failure/)
     } finally { rmSync(f.root, { recursive: true, force: true }) }
   }
   const f = fixture()
@@ -125,8 +127,12 @@ test("browser version measurement failure stops the lane before Playwright tests
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test("each lane passes the judged Playwright argv; only patterns-webkit sets the trace profile instead of the CLI trace", () => {
-  assert.equal(TRACE_PROFILE_LANE, "patterns-webkit")
+// lane → PREVIEW_TRACE_PROFILE set by parallel-lane.sh; every other lane passes the CLI --trace=retain-on-failure
+const LANE_PROFILES = { "patterns-chromium-desktop": "chromium-desktop-noscreencast",
+  "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit": "webkit-desktop-noscreencast" }
+
+test("each lane passes the judged Playwright argv; only patterns-chromium-desktop, patterns-webkit and pages-webkit set a trace profile instead of the CLI trace", () => {
+  assert.deepEqual({ ...TRACE_PROFILE_LANES }, LANE_PROFILES)
   for (const [lane, { projects }] of Object.entries(LANES)) {
     const f = fixture()
     try {
@@ -138,21 +144,21 @@ test("each lane passes the judged Playwright argv; only patterns-webkit sets the
       const lines = readFileSync(f.log, "utf8").trim().split("\n")
       const cli = lines.filter((line) => line.startsWith("node node_modules/playwright/cli.js "))
       assert.equal(cli.length, 1, lane)
-      const profiled = lane === "patterns-webkit"
-      assert.deepEqual(laneTrace(lane), profiled ? { profile: "webkit-desktop-noscreencast" } : "retain-on-failure")
+      const profile = LANE_PROFILES[lane]
+      assert.deepEqual(laneTrace(lane), profile ? { profile } : "retain-on-failure", lane)
       assert.equal(cli[0], ["node node_modules/playwright/cli.js test -c preview/playwright.config.ts", `--test-list=${f.out}/selection.txt`,
         ...projects.map((project) => `--project=${project}`), "--workers=3 --reporter=list,json", `--output=${f.out}/test-results`,
-        ...(profiled ? [] : ["--trace=retain-on-failure"])].join(" "), lane)
-      assert.deepEqual(lines.filter((line) => line.startsWith("trace-profile=")),
-        [`trace-profile=${profiled ? "webkit-desktop-noscreencast" : "unset"}`], lane)
+        ...(profile ? [] : ["--trace=retain-on-failure"])].join(" "), lane)
+      assert.deepEqual(lines.filter((line) => line.startsWith("trace-profile=")), [`trace-profile=${profile ?? "unset"}`], lane)
     } finally { rmSync(f.root, { recursive: true, force: true }) }
   }
 })
 
 test("an inherited trace profile is rejected before browsers or tests run", () => {
   for (const [script, target] of [["parallel-lane.sh", "patterns-webkit"], ["parallel-lane.sh", "pages-webkit"],
-    ["parallel-lane.sh", "ssr"]]) {
-    for (const value of ["webkit-desktop-noscreencast", "", "on"]) {
+    ["parallel-lane.sh", "patterns-chromium-desktop"], ["parallel-lane.sh", "patterns-chromium-mobile"],
+    ["parallel-lane.sh", "pages-chromium"], ["parallel-lane.sh", "components-webkit"], ["parallel-lane.sh", "ssr"]]) {
+    for (const value of ["webkit-desktop-noscreencast", "chromium-desktop-noscreencast", "", "on"]) {
       const f = fixture()
       try {
         const args = [f.out, target]
@@ -180,7 +186,7 @@ function loadConfig(profile) {
       projects: config.projects.map((p) => ({ name: p.name, grep: String(p.grep ?? ""), use: p.use })) }))`], { cwd: repo, encoding: "utf8", env })
 }
 
-test("the trace profile changes only the desktop webkit project; unset keeps the previous configuration", () => {
+test("each trace profile changes only its one project; unset keeps the previous configuration", () => {
   const plain = loadConfig(undefined)
   assert.equal(plain.status, 0, plain.stderr)
   const before = JSON.parse(plain.stdout)
@@ -189,31 +195,35 @@ test("the trace profile changes only the desktop webkit project; unset keeps the
   assert.deepEqual(Object.keys(before.use), ["baseURL"])
   for (const project of before.projects) for (const key of ["trace", "screenshot"]) assert.equal(project.use[key], undefined, project.name)
 
-  const run = loadConfig("webkit-desktop-noscreencast")
-  assert.equal(run.status, 0, run.stderr)
-  const after = JSON.parse(run.stdout)
-  const expected = { name: "webkit-desktop-noscreencast", trace: "retain-on-failure",
-    webkit: { trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
-      screenshot: "only-on-failure" } }
-  assert.deepEqual(after.metadata, { previewTraceProfile: expected })
-  assert.deepEqual(JSON.parse(JSON.stringify(TRACE_PROFILE)), expected)
-  assert.deepEqual(after.use, { baseURL: before.use.baseURL, trace: "retain-on-failure" })
-  assert.deepEqual(after.projects.map((p) => [p.name, p.grep]), before.projects.map((p) => [p.name, p.grep]))
-  for (const [i, project] of after.projects.entries()) {
-    if (project.name === "webkit") {
-      assert.deepEqual(project.use, { ...before.projects[i].use, ...expected.webkit })
-    } else {
-      // webkit-mobile, desktop and mobile inherit the full retain-on-failure trace and get no PNG setting
-      assert.deepEqual(project.use, before.projects[i].use, project.name)
+  const profiledUse = { trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
+    screenshot: "only-on-failure" }
+  for (const [name, target] of [["webkit-desktop-noscreencast", "webkit"], ["chromium-desktop-noscreencast", "desktop"]]) {
+    const run = loadConfig(name)
+    assert.equal(run.status, 0, run.stderr)
+    const after = JSON.parse(run.stdout)
+    const expected = { name, trace: "retain-on-failure", [target]: profiledUse }
+    assert.deepEqual(after.metadata, { previewTraceProfile: expected }, name)
+    assert.deepEqual(JSON.parse(JSON.stringify(TRACE_PROFILES[name])), expected, name)
+    assert.deepEqual(after.use, { baseURL: before.use.baseURL, trace: "retain-on-failure" }, name)
+    assert.deepEqual(after.projects.map((p) => [p.name, p.grep]), before.projects.map((p) => [p.name, p.grep]), name)
+    for (const [i, project] of after.projects.entries()) {
+      if (project.name === target) {
+        assert.deepEqual(project.use, { ...before.projects[i].use, ...profiledUse }, `${name} ${project.name}`)
+      } else {
+        // the other projects (webkit-mobile included) inherit the full retain-on-failure trace and get no PNG setting
+        assert.deepEqual(project.use, before.projects[i].use, `${name} ${project.name}`)
+      }
     }
   }
 })
 
 test("an unknown trace profile fails the configuration load", () => {
-  for (const value of ["", "on", "off", "webkit-mobile-noscreencast", "WEBKIT-DESKTOP-NOSCREENCAST", " webkit-desktop-noscreencast"]) {
+  for (const value of ["", "on", "off", "webkit-mobile-noscreencast", "chromium-mobile-noscreencast", "desktop-noscreencast",
+    "WEBKIT-DESKTOP-NOSCREENCAST", "CHROMIUM-DESKTOP-NOSCREENCAST", " webkit-desktop-noscreencast", "chromium-desktop-noscreencast ",
+    "webkit-desktop-noscreencast,chromium-desktop-noscreencast", "patterns-chromium-desktop", "pages-webkit", "constructor", "__proto__"]) {
     const run = loadConfig(value)
     assert.notEqual(run.status, 0, JSON.stringify(value))
-    assert.match(run.stderr, /PREVIEW_TRACE_PROFILE は webkit-desktop-noscreencast だけを受け付ける/)
+    assert.match(run.stderr, /PREVIEW_TRACE_PROFILE は webkit-desktop-noscreencast または chromium-desktop-noscreencast だけを受け付ける/, JSON.stringify(value))
   }
 })
 

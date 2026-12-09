@@ -23,17 +23,27 @@ const iso = (v) => typeof v === "string" && Number.isFinite(Date.parse(v))
 const read = (file) => readFileSync(file, "utf8")
 const json = (file) => JSON.parse(read(file))
 const bytesHash = (file) => hash(readFileSync(file))
-// Only patterns-webkit uses the trace profile of preview/playwright.config.ts (set by parallel-lane.sh): the desktop
-// webkit project drops trace screencast frames and saves an only-on-failure PNG, webkit-mobile keeps the full trace,
-// and the CLI --trace is omitted because it would replace the per-project trace. Every other lane keeps the CLI
-// --trace=retain-on-failure and must not carry the profile. Basis: Ubuntu runs of data-browsing.spec.ts:1412 only
-// (one run per condition with 3 workers, under 2 s of margin); no full-suite measurement after adoption.
-export const TRACE_PROFILE_LANE = "patterns-webkit"
-export const TRACE_PROFILE = Object.freeze({ name: "webkit-desktop-noscreencast", trace: "retain-on-failure",
-  webkit: { trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
-    screenshot: "only-on-failure" } })
-export const laneTrace = (lane) => lane === TRACE_PROFILE_LANE ? { profile: TRACE_PROFILE.name } : "retain-on-failure"
-const traceArgs = (lane) => lane === TRACE_PROFILE_LANE ? [] : ["--trace=retain-on-failure"]
+// Three lanes use a trace profile of preview/playwright.config.ts (set by parallel-lane.sh, one value per lane):
+// patterns-chromium-desktop uses chromium-desktop-noscreencast (desktop project), patterns-webkit and pages-webkit use
+// webkit-desktop-noscreencast (webkit project). The profiled project drops trace screencast frames and saves an
+// only-on-failure PNG; every other project of the lane (webkit-mobile) keeps the full trace, and the CLI --trace is
+// omitted because it would replace the per-project trace. Every other lane keeps the CLI --trace=retain-on-failure and
+// must not carry a profile. The profile belongs to the lane name, not to the scope: a scoped lane (preview-scoped-lane)
+// runs the same parallel-lane.sh and is judged against the same laneTraceProfile(lane) as the full lane of that name.
+// Basis: limited Ubuntu runs only (data-browsing.spec.ts:1412 [webkit]; run 48279724570 with 3 concurrent repeats of
+// data-browsing:1412 [desktop], pages-administration-screenshots:37 [webkit] and pages-authentication-layout:53
+// [webkit], one run per condition); no full-suite measurement after adoption.
+const profiledUse = Object.freeze({ trace: Object.freeze({ mode: "retain-on-failure", screenshots: false, snapshots: true,
+  sources: true, attachments: true }), screenshot: "only-on-failure" })
+export const TRACE_PROFILES = Object.freeze({
+  "chromium-desktop-noscreencast": Object.freeze({ name: "chromium-desktop-noscreencast", trace: "retain-on-failure", desktop: profiledUse }),
+  "webkit-desktop-noscreencast": Object.freeze({ name: "webkit-desktop-noscreencast", trace: "retain-on-failure", webkit: profiledUse }),
+})
+export const TRACE_PROFILE_LANES = Object.freeze({ "patterns-chromium-desktop": "chromium-desktop-noscreencast",
+  "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit": "webkit-desktop-noscreencast" })
+export const laneTraceProfile = (lane) => Object.hasOwn(TRACE_PROFILE_LANES, lane) ? TRACE_PROFILES[TRACE_PROFILE_LANES[lane]] : undefined
+export const laneTrace = (lane) => laneTraceProfile(lane) ? { profile: laneTraceProfile(lane).name } : "retain-on-failure"
+const traceArgs = (lane) => laneTraceProfile(lane) ? [] : ["--trace=retain-on-failure"]
 // The full matrix and the scoped matrix differ only in the job, evidence path and artifact names.
 export const LANE_SCOPES = Object.freeze({
   full: Object.freeze({ job: "preview-full-lane", prefix: "preview-full", jobName: (lane) => `preview-full-run1 (${lane})` }),
@@ -214,7 +224,7 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
     `--output=${join(start?.evidenceDir ?? "", "test-results")}`, ...traceArgs(lane)]
   if (!Array.isArray(argv) || !argv[1]?.endsWith("/node_modules/playwright/cli.js") ||
       JSON.stringify(argv.slice(2)) !== JSON.stringify(expectedArgs)) reasons.push(where("Playwright invocation differs"))
-  if (!isDeepStrictEqual(report.config?.metadata?.previewTraceProfile, lane === TRACE_PROFILE_LANE ? TRACE_PROFILE : undefined))
+  if (!isDeepStrictEqual(report.config?.metadata?.previewTraceProfile, laneTraceProfile(lane)))
     reasons.push(where("Playwright trace profile differs from the lane"))
   let actual = []
   try { actual = testsOf(report) } catch (error) { reasons.push(where(error.message)) }
