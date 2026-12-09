@@ -1,0 +1,71 @@
+name: diag-calendar-names-90f347a
+
+# 一時的な診断。正式な Quality ではなく、main に入れない。正式な判定、公開の経路、正式な設定は変えない。
+# advanced.spec.ts:76「all advanced pages」の名前の照合の修正候補（HEAD^ = 90f347a2、09aac784 の直接の子）と修正前を、
+# 同じ runner の中で逐次に実行し、所要時間を比べる（.github/diag/calendar-names-90f347a/run.sh）。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/calendar-names-ubuntu-90f347a]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-calendar-names-90f347a
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PREVIEW_TEST_PORT: "5489"
+      FIX_SHA: 90f347a217189e10d921a3a76b198f555e01b461
+      BASE_SHA: 09aac784ab4cb730ae498ad5e07e4f557ec480bb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Confirm the fix commit and its base are unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$FIX_SHA"
+          test "$(git rev-parse HEAD^^)" = "$BASE_SHA"
+          test "$(git diff --name-only "$BASE_SHA" "$FIX_SHA")" = "preview/tests/advanced.spec.ts"
+          changed=$(git diff --name-only "$FIX_SHA" HEAD | sort)
+          expected=$(printf '%s\n' \
+            .github/diag/calendar-names-90f347a/run.sh \
+            .github/diag/calendar-names-90f347a/summarize.mjs \
+            .github/workflows/diag-calendar-names-90f347a.yml | sort)
+          printf 'head %s\ntree %s\nparent %s\nchanged:\n%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" "$(git rev-parse HEAD^)" "$changed"
+          test "$changed" = "$expected"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Run the comparison
+        id: run
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          out="$RUNNER_TEMP/diag-calendar-names"
+          mkdir -p "$out"
+          bash .github/diag/calendar-names-90f347a/run.sh "$out" 2>&1 | tee "$out/raw.log"
+          code=${PIPESTATUS[0]}
+          printf '%s\n' "$code" > "$out/run-exit-code"
+          if [ -f "$out/summary.md" ]; then cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$code"
+      - name: Preserve evidence
+        if: always() && steps.run.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-calendar-names-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/diag-calendar-names/
+          if-no-files-found: error
+          retention-days: 7
