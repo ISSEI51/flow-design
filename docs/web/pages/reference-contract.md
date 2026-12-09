@@ -5,7 +5,7 @@
 - 共通の基盤は 2026-11-29 に実装した。初期 20 種類の Reference Pages と Reference Application は、この契約に基づいて **Pages v0.1 確定**。[最終承認の記録](integration-review.md#11-オーナー最終承認)
 - ブランチ：`feat/pages-foundation`。基点は `origin/main` の `aa8063c`（Patterns v0.1 の統合。PR #5）
 - コード：`preview/src/reference/`（プレビュー専用。Registry には含めない。Registry から import しない）
-- 検品：`npm run test:pages`（`preview/tests/pages-*.spec.ts`）
+- 検品：`npm run test:pages`（台帳のPages区分に登録したspec。SSR用specはSSR区分）
 - 後続の担当（01〜08）が最初に読む要点は、[19 章「後続の担当への引き継ぎ」](#19-後続の担当への引き継ぎ)にまとめている
 
 指示書と、Patterns v0.1 の確定した仕様が異なる場合は、確定した仕様（[Patterns Integration Review](../patterns/integration-review.md)）を優先している。この資料は、確定した仕様の hook と API を、Pages でどう接続するかを定める。確定した仕様そのものは変えていない。
@@ -594,7 +594,7 @@ node node_modules/playwright/cli.js test -c preview/playwright.config.ts preview
 
 ### SSR の検品の追加
 
-`test:ssr` は、ファイルの名前に `ssr` を含む spec を実行する。Pages の SSR の検品は、`test:ssr` と `test:pages` の両方に含まれる名前にする。
+PagesのSSR用specは [`preview/test-ledger.json`](../../../preview/test-ledger.json) のSSR区分に一意登録する。`test:ssr` がそのspecを選び、`test:pages` はPages区分のspecだけを選ぶ。ファイル名だけでは入口に含まれず、両区分への登録は台帳監査で拒否される。追加後は `node scripts/quality/preview-test-ledger.mjs check` で所有区分とID集合を確認する。
 
 | ファイル | 内容 |
 | --- | --- |
@@ -704,8 +704,8 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 | Registry の Page | `registry/pages/<グループ>/<page>.tsx` | `registry/patterns/`、`registry/components/`（不具合は報告する） |
 | 個別のプレビュー | `preview/src/reference/pages/<グループ>/*` | `preview/src/reference/` の直下と `services/`、`adapter/`（共通の基盤） |
 | プレビューの一覧 | `preview/src/reference/pages/<グループ>/catalog.ts` | `preview/src/catalog.ts`、`pages/catalog.ts` |
-| 検品 | `preview/tests/pages-<グループ>-*.spec.ts` | `package.json`、`preview/playwright.config.ts`、`scripts/verify/full-pair.sh`、`scripts/verify/full-run-ci.sh`（CI の入口） |
-| SSR の検品 | `preview/src/ssr/pages-<グループ>-*.tsx`、`preview/tests/pages-<グループ>-ssr.spec.ts` | 既存の `ssr-*.spec.ts` |
+| 検品 | `preview/tests/pages-<グループ>-*.spec.ts` と台帳のPages区分への一意登録 | `package.json`、`preview/playwright.config.ts`、`scripts/verify/full-pair.sh`、`scripts/verify/parallel-lane.sh`（CI実行入口） |
+| SSR の検品 | `preview/src/ssr/pages-<グループ>-*.tsx`、`preview/tests/pages-<グループ>-ssr.spec.ts` と台帳のSSR区分への一意登録 | 既存の `ssr-*.spec.ts` |
 | 図 | `scripts/diagrams/gen_pages_<グループ>.py`、`docs/diagrams/pages-<グループ>-*` | `build.sh`、ほかの担当の生成スクリプト |
 | 資料 | `docs/web/pages/<グループの資料>.md`、`<page>.md` | `overview.md`、`reference-contract.md`、README（実装の状態は、グループの資料と `catalog.ts` への登録で示す。統合の後に、08 が `overview.md` と README を更新する） |
 
