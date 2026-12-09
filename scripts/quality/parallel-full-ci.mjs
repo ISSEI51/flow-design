@@ -1,0 +1,387 @@
+/** Seven disjoint browser lanes: immutable raw evidence and a separate formal decision. */
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { isAbsolute, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { isDeepStrictEqual } from "node:util"
+import { artifactHeadForCheckout, checkoutOf, dirtyCount, fileHashes } from "./preview-full-ci.mjs"
+import { verifiedArtifact } from "./github-artifact.mjs"
+import { parallelReviewProblems } from "./parallel-review.mjs"
+import { LANES, hash, listCurrentCheckout, selectedFromFiles, selectionEvidence, testsOf } from "./parallel-selection.mjs"
+
+const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
+const sha = /^[a-f0-9]{40}$/
+const digest = /^sha256:[a-f0-9]{64}$/
+const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
+const integer = (v) => Number.isSafeInteger(v) && v > 0
+const iso = (v) => typeof v === "string" && Number.isFinite(Date.parse(v))
+const read = (file) => readFileSync(file, "utf8")
+const json = (file) => JSON.parse(read(file))
+const bytesHash = (file) => hash(readFileSync(file))
+const github = (env) => ({ repository: env.GITHUB_REPOSITORY, ref: env.GITHUB_REF, workflow: env.GITHUB_WORKFLOW_REF,
+  event: env.GITHUB_EVENT_NAME, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA })
+
+export function inputHashes(repo = root) {
+  const files = fileHashes(repo)
+  for (const file of ["scripts/quality/parallel-full-ci.mjs", "scripts/quality/parallel-selection.mjs", "scripts/quality/parallel-review.mjs"]) files[file] = bytesHash(join(repo, file))
+  return files
+}
+
+/** Actual process, checkout and selection data. No artificial time or runner identity. */
+export function laneRecord({ repo = root, env, lane, phase, selection }) {
+  if (!LANES[lane]) throw new Error(`unknown lane ${lane}`)
+  const installed = checkoutOf(repo)
+  const git = (args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim()
+  const record = { schemaVersion: 2, phase, lane, github: github(env), job: env.GITHUB_JOB ?? null,
+    runnerTemp: env.RUNNER_TEMP ? resolve(env.RUNNER_TEMP) : null,
+    evidenceDir: env.EVIDENCE_DIR ? resolve(env.EVIDENCE_DIR) : null,
+    command: { executable: "node_modules/playwright/cli.js", config: "preview/playwright.config.ts",
+      projects: LANES[lane].projects, workers: 3, testList: "selection.txt", reporter: "list,json",
+      output: "test-results", trace: "retain-on-failure" },
+    time: new Date().toISOString(), checkout: { sha: git(["rev-parse", "HEAD"]), tree: git(["rev-parse", "HEAD^{tree}"]),
+      dirty: dirtyCount(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" })) },
+    inputs: inputHashes(repo), selection: { jsonSha256: hash(JSON.stringify(selection.selected) + "\n"), listSha256: hash(selection.list),
+      count: selection.selected.length },
+    runner: { os: env.RUNNER_OS ?? null, arch: env.RUNNER_ARCH ?? null, imageOS: env.ImageOS ?? null,
+      imageVersion: env.ImageVersion ?? null, name: env.RUNNER_NAME ?? null },
+    environment: { ci: env.CI ?? null, githubActions: env.GITHUB_ACTIONS ?? null },
+    tools: { node: process.version, npm: execFileSync("npm", ["-v"], { encoding: "utf8" }).trim(),
+      packages: installed.packages, browserVersions: installed.browserVersions },
+    port: Number(env.PREVIEW_TEST_PORT),
+  }
+  if (phase === "end") {
+    const exit = existsSync(join(env.EVIDENCE_DIR, "run-exit-code")) ? read(join(env.EVIDENCE_DIR, "run-exit-code")).trim() : ""
+    record.exitCode = /^(0|[1-9][0-9]*)$/.test(exit) ? Number(exit) : null
+    record.rawOutcome = env.RUN_OUTCOME ?? null
+    record.reportSha256 = existsSync(join(env.EVIDENCE_DIR, "report.json")) ? bytesHash(join(env.EVIDENCE_DIR, "report.json")) : null
+    record.logSha256 = existsSync(join(env.EVIDENCE_DIR, "raw.log")) ? bytesHash(join(env.EVIDENCE_DIR, "raw.log")) : null
+    record.logSummarySha256 = existsSync(join(env.EVIDENCE_DIR, "log-summary.json")) ? bytesHash(join(env.EVIDENCE_DIR, "log-summary.json")) : null
+    record.eventsSha256 = existsSync(join(env.EVIDENCE_DIR, "events.jsonl")) ? bytesHash(join(env.EVIDENCE_DIR, "events.jsonl")) : null
+    record.heartbeatSha256 = existsSync(join(env.EVIDENCE_DIR, "heartbeat.jsonl")) ? bytesHash(join(env.EVIDENCE_DIR, "heartbeat.jsonl")) : null
+  }
+  return record
+}
+
+export function recordProblems(record, { env, checkout, lane, phase, selection }) {
+  const reasons = []
+  const where = `${lane} ${phase}`
+  if (!object(record) || record.schemaVersion !== 2 || record.phase !== phase || record.lane !== lane) return [`${where}: record schema or lane is invalid`]
+  if (JSON.stringify(record.github) !== JSON.stringify(github(env))) reasons.push(`${where}: workflow/run/attempt/ref/checkout identity differs`)
+  if (record.job !== "preview-full-lane") reasons.push(`${where}: job identity is invalid`)
+  if (!iso(record.time)) reasons.push(`${where}: timestamp is invalid`)
+  if (!isAbsolute(record.runnerTemp ?? "") || !isAbsolute(record.evidenceDir ?? "") ||
+      record.evidenceDir !== join(record.runnerTemp, `preview-full-${lane}`)) reasons.push(`${where}: original runner evidence path is invalid`)
+  if (record.checkout?.sha !== checkout.head || record.checkout?.tree !== checkout.tree || record.checkout?.dirty !== 0) reasons.push(`${where}: checkout is not the clean judged tree`)
+  if (JSON.stringify(record.inputs) !== JSON.stringify(checkout.inputs)) reasons.push(`${where}: input hashes differ`)
+  if (!Object.values(record.inputs ?? {}).every((value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value))) reasons.push(`${where}: input digest is missing`)
+  if (record.tools?.node !== `v${checkout.nodeVersion}` || !/^[0-9]+(?:\.[0-9]+)+$/.test(record.tools?.npm ?? "") ||
+      JSON.stringify(record.tools?.packages) !== JSON.stringify(checkout.packages) ||
+      JSON.stringify(record.tools?.browserVersions) !== JSON.stringify(checkout.browserVersions)) reasons.push(`${where}: tool versions differ`)
+  if (record.port !== 5489) reasons.push(`${where}: preview test port differs`)
+  if (record.runner?.os !== "Linux" || record.runner?.arch !== "X64") reasons.push(`${where}: runner platform differs`)
+  if (record.environment?.ci !== "true" || record.environment?.githubActions !== "true") reasons.push(`${where}: CI environment differs`)
+  const expectedCommand = { executable: "node_modules/playwright/cli.js", config: "preview/playwright.config.ts",
+    projects: LANES[lane].projects, workers: 3, testList: "selection.txt", reporter: "list,json",
+    output: "test-results", trace: "retain-on-failure" }
+  if (JSON.stringify(record.command) !== JSON.stringify(expectedCommand)) reasons.push(`${where}: command or projects differ`)
+  if (record.selection?.jsonSha256 !== hash(JSON.stringify(selection.selected) + "\n") ||
+      record.selection?.listSha256 !== hash(selection.list) || record.selection?.count !== selection.selected.length) reasons.push(`${where}: selection digest or count differs`)
+  return reasons
+}
+
+const summarize = (file) => JSON.parse(execFileSync(process.execPath, [join(root, "scripts/verify/summarize-log.mjs"), file], { encoding: "utf8" }))
+const abnormal = (detail) => detail.pageErrors?.unexplained || detail.pageErrors?.consoleProduct || detail.pageErrors?.unparsed ||
+  detail.pointerGuard?.unverified || detail.pointerGuard?.unparsed || Object.values(detail.vite ?? {}).some(Boolean) ||
+  Object.values(detail.anomalies ?? {}).some(Boolean)
+const failureId = (test) => createHash("sha256").update(test.id).digest("hex")
+
+/** Validate one extracted artifact against a fresh selection from the judged checkout. */
+export function inspectLane({ dir, lane, env, checkout, selection, job, artifact }) {
+  const reasons = []
+  const failures = []
+  const where = (message) => `${lane}: ${message}`
+  let start, end, saved, report, rawLog, exit, logSummary, events, heartbeat
+  try {
+    start = json(join(dir, "lane-start.json")); end = json(join(dir, "lane-end.json"))
+    saved = selectedFromFiles(dir); report = json(join(dir, "report.json"))
+    logSummary = json(join(dir, "log-summary.json"))
+    events = read(join(dir, "events.jsonl")).trim().split("\n").map((line) => JSON.parse(line))
+    heartbeat = read(join(dir, "heartbeat.jsonl")).trim().split("\n").map((line) => JSON.parse(line))
+    rawLog = read(join(dir, "raw.log")); exit = read(join(dir, "run-exit-code")).trim()
+  } catch (error) { return { reasons: [where(`required raw evidence is missing or invalid: ${error.message}`)], failures } }
+  if (!rawLog.trim() || !/^(0|[1-9][0-9]*)$/.test(exit)) reasons.push(where("raw log or exit code is invalid"))
+  if (JSON.stringify(saved.selected) !== JSON.stringify(selection.selected) || saved.list !== selection.list) reasons.push(where("selected tests differ from the judged checkout"))
+  reasons.push(...recordProblems(start, { env, checkout, lane, phase: "start", selection }))
+  reasons.push(...recordProblems(end, { env, checkout, lane, phase: "end", selection }))
+  if (!start?.job || start.job !== end?.job) reasons.push(where("start and end job identities differ"))
+  if (start?.runnerTemp !== end?.runnerTemp || start?.evidenceDir !== end?.evidenceDir) reasons.push(where("start and end evidence paths differ"))
+  if (!isDeepStrictEqual(start?.runner, end?.runner) || !isDeepStrictEqual(start?.tools, end?.tools) ||
+      !isDeepStrictEqual(start?.environment, end?.environment) || start?.port !== end?.port)
+    reasons.push(where("start and end execution environment differs"))
+  if (iso(start?.time) && iso(end?.time) && Date.parse(start.time) > Date.parse(end.time)) reasons.push(where("end precedes start"))
+  if (end?.exitCode !== Number(exit) || end?.reportSha256 !== bytesHash(join(dir, "report.json")) ||
+      end?.logSha256 !== bytesHash(join(dir, "raw.log")) ||
+      end?.logSummarySha256 !== bytesHash(join(dir, "log-summary.json")) ||
+      end?.eventsSha256 !== bytesHash(join(dir, "events.jsonl")) ||
+      end?.heartbeatSha256 !== bytesHash(join(dir, "heartbeat.jsonl"))) reasons.push(where("end record differs from raw files"))
+  const phases = ["browser-install-start", "browser-install-end", "test-start", "test-end"]
+  if (!Array.isArray(events) || events.length !== 4 || events.some((event, i) =>
+    !object(event) || event.phase !== phases[i] || event.laneId !== lane || !iso(event.time) ||
+    (i > 0 && Date.parse(event.time) < Date.parse(events[i - 1]?.time)))) reasons.push(where("lane event sequence is invalid"))
+  if (!Array.isArray(heartbeat) || !heartbeat.length || heartbeat.some((sample) =>
+    !object(sample) || !iso(sample.at) || !Number.isSafeInteger(sample.progress?.bytes) || sample.progress.bytes < 0 ||
+    !Number.isSafeInteger(sample.memory?.totalBytes) || !Number.isSafeInteger(sample.memory?.freeBytes)))
+    reasons.push(where("runner heartbeat is missing or invalid"))
+  if (end?.rawOutcome !== (Number(exit) === 0 ? "success" : "failure")) reasons.push(where("raw outcome differs from exit code"))
+  if (!artifact || artifact.runId !== Number(env.GITHUB_RUN_ID) || artifact.attempt !== Number(env.GITHUB_RUN_ATTEMPT) ||
+      artifact.sha !== env.GITHUB_SHA || !digest.test(artifact.digest ?? "") || artifact.digest !== `sha256:${artifact.zipSha256}`) reasons.push(where("GitHub artifact identity or ZIP digest is invalid"))
+  const projects = Array.isArray(report.config?.projects) ? report.config.projects : []
+  const filteredProjects = Array.isArray(report.config?.filteredProjects) ? report.config.filteredProjects : []
+  if (!object(report.config) || report.config.version !== checkout.packages["@playwright/test"] || report.config.workers !== 3 ||
+      report.config.maxFailures !== 0 || report.config.shard !== null || report.config.grepInvert !== null ||
+      projects.map((p) => p.name).join() !== ["desktop", "mobile", "webkit", "webkit-mobile"].join() ||
+      filteredProjects.map((p) => p.name).join() !== LANES[lane].projects.join() ||
+      projects.some((p) => p.retries !== 0 || p.repeatEach !== 1 || p.timeout !== 30000) ||
+      JSON.stringify(report.config.grep) !== "{}") reasons.push(where("Playwright configuration differs"))
+  const argv = report.config?.argv ?? []
+  const expectedArgs = ["test", "-c", "preview/playwright.config.ts", `--test-list=${join(start?.evidenceDir ?? "", "selection.txt")}`,
+    ...LANES[lane].projects.map((project) => `--project=${project}`), "--workers=3", "--reporter=list,json",
+    `--output=${join(start?.evidenceDir ?? "", "test-results")}`, "--trace=retain-on-failure"]
+  if (!Array.isArray(argv) || !argv[1]?.endsWith("/node_modules/playwright/cli.js") ||
+      JSON.stringify(argv.slice(2)) !== JSON.stringify(expectedArgs)) reasons.push(where("Playwright invocation differs"))
+  let actual = []
+  try { actual = testsOf(report) } catch (error) { reasons.push(where(error.message)) }
+  const expected = new Map(selection.selected.map((test) => [test.id, test]))
+  const seen = new Set()
+  for (const test of actual) {
+    const planned = expected.get(test.id)
+    if (!planned || seen.has(test.id)) { reasons.push(where(`unexpected or duplicate test ${test.id}`)); continue }
+    seen.add(test.id)
+    if (test.timeout !== planned.timeout || (test.expectedStatus !== planned.expectedStatus && test.status !== "skipped")) reasons.push(where(`test timeout or expected status changed: ${test.id}`))
+    if (test.status !== "skipped" && !isDeepStrictEqual(test.annotations, planned.annotations)) reasons.push(where(`test annotations changed: ${test.id}`))
+    if (test.results.length > 1 || test.status === "flaky" || test.status === "interrupted") reasons.push(where(`retry, flaky or interruption: ${test.id}`))
+    if (test.status === "skipped") {
+      const extra = test.annotations.slice(planned.annotations.length)
+      if (!isDeepStrictEqual(test.annotations.slice(0, planned.annotations.length), planned.annotations) ||
+          (test.expectedStatus !== "skipped" && test.expectedStatus !== planned.expectedStatus) ||
+          !test.annotations.some((annotation) => (annotation.type === "skip" || annotation.type === "fixme") &&
+            typeof annotation.description === "string" && annotation.description.length > 0) ||
+          extra.some((annotation) => annotation.type !== "skip" && annotation.type !== "fixme")) reasons.push(where(`unexplained skip or changed skip annotation: ${test.id}`))
+    } else if (test.status === "expected") {
+      if (test.results.length !== 1 || test.results[0]?.status !== "passed") reasons.push(where(`inconsistent pass: ${test.id}`))
+    } else if (test.status === "unexpected") {
+      if (test.results.length !== 1 || test.results[0]?.status !== "failed") reasons.push(where(`unreviewable failure or timeout: ${test.id}`))
+      else failures.push({ id: failureId(test), lane, testId: test.playwrightId, project: test.project, file: test.file,
+        titles: test.titles, result: test.results[0].status })
+    } else reasons.push(where(`invalid test status ${test.status}: ${test.id}`))
+  }
+  for (const id of expected.keys()) if (!seen.has(id)) reasons.push(where(`missing test ${id}`))
+  const stats = report.stats
+  if (!object(stats) || !iso(stats.startTime) || !Number.isFinite(stats.duration) || stats.duration < 0 ||
+      stats.expected !== actual.filter((test) => test.status === "expected").length ||
+      stats.skipped !== actual.filter((test) => test.status === "skipped").length ||
+      stats.unexpected !== failures.length || stats.flaky !== 0 || stats.expected + failures.length < 1) reasons.push(where("Playwright stats differ from individual tests"))
+  if (iso(start?.time) && iso(end?.time) && iso(stats?.startTime) &&
+      (Date.parse(stats.startTime) < Date.parse(start.time) || Date.parse(stats.startTime) + stats.duration > Date.parse(end.time) + 2000))
+    reasons.push(where("Playwright timing is outside the recorded lane"))
+  if (events.length === 4 && iso(stats?.startTime) &&
+      (Date.parse(stats.startTime) < Date.parse(events[2].time) - 1000 ||
+        Date.parse(stats.startTime) + stats.duration > Date.parse(events[3].time) + 2000))
+    reasons.push(where("Playwright timing is outside the test events"))
+  let detail
+  try { detail = summarize(join(dir, "raw.log")) } catch (error) { reasons.push(where(`raw log cannot be summarized: ${error.message}`)) }
+  if (detail) {
+    if (!isDeepStrictEqual(logSummary, detail)) reasons.push(where("recorded log summary differs from raw log"))
+    if (abnormal(detail)) reasons.push(where("product, Vite or environment anomaly in raw log"))
+    for (const [name, count] of [["passed", stats?.expected], ["failed", failures.length], ["skipped", stats?.skipped]]) {
+      if ((detail.counts[name] ?? 0) !== count) reasons.push(where(`raw log ${name} count differs from report`))
+    }
+    if (detail.counts.flaky || detail.counts.interrupted || detail.counts.didNotRun) reasons.push(where("raw log has flaky, interrupted or unrun tests"))
+  }
+  if (failures.length && Number(exit) === 0 || !failures.length && Number(exit) !== 0) reasons.push(where("exit code differs from raw test failures"))
+  if (!object(job) || !integer(job.id) || job.run_id !== Number(env.GITHUB_RUN_ID) || job.head_sha !== artifact?.metadataSha ||
+      job.status !== "completed" || job.name !== `preview-full-run1 (${lane})` ||
+      (job.run_attempt !== undefined && job.run_attempt !== Number(env.GITHUB_RUN_ATTEMPT)) ||
+      job.conclusion !== (failures.length ? "failure" : "success")) reasons.push(where("GitHub matrix job conclusion or identity differs"))
+  return { reasons, failures, summary: { lane, tests: actual.length, expected: stats?.expected ?? null, skipped: stats?.skipped ?? null,
+    failures: failures.length, exitCode: Number(exit), startedAt: start?.time ?? null, endedAt: end?.time ?? null,
+    artifact: artifact && { id: artifact.id, digest: artifact.digest, zipSha256: artifact.zipSha256 }, jobId: job?.id ?? null } }
+}
+
+const getJson = (token, repository) => async (path) => {
+  const response = await fetch(`https://api.github.com/repos/${repository}${path}`, { headers: {
+    Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+  } })
+  if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
+  return response.json()
+}
+
+function selectJobs(listing, env) {
+  if (!Array.isArray(listing?.jobs) || listing.total_count !== listing.jobs.length) throw new Error("GitHub attempt job list is incomplete")
+  const named = (name) => {
+    const matches = listing.jobs.filter((job) => job.name === name)
+    if (matches.length !== 1 || !integer(matches[0].id) || matches[0].run_id !== Number(env.GITHUB_RUN_ID))
+      throw new Error(`expected one current-attempt job ${name}`)
+    return matches[0]
+  }
+  return { lanes: Object.keys(LANES).map((lane) => ({ ...named(`preview-full-run1 (${lane})`), lane })),
+    plan: named("plan"), static: named("static"), aggregate: named("preview-full-run1"),
+    review: listing.jobs.filter((job) => job.name === "preview-full-review") }
+}
+
+export function staticJobProblems(jobs, env, metadataSha) {
+  const reasons = []
+  for (const name of ["plan", "static"]) {
+    const job = jobs[name]
+    if (job?.run_id !== Number(env.GITHUB_RUN_ID) || job?.head_sha !== metadataSha || job?.status !== "completed" ||
+        job?.conclusion !== "success" || (job?.run_attempt !== undefined && job.run_attempt !== Number(env.GITHUB_RUN_ATTEMPT)))
+      reasons.push(`${name} GitHub job identity or conclusion differs`)
+  }
+  const steps = jobs.static?.steps
+  if (!Array.isArray(steps)) return [...reasons, "static GitHub steps are missing"]
+  const numbers = []
+  for (const name of ["Static typecheck", "Static preview build", "Static design tokens"]) {
+    const matches = steps.filter((step) => step.name === name)
+    if (matches.length !== 1 || matches[0].status !== "completed" || matches[0].conclusion !== "success" ||
+        !integer(matches[0].number)) reasons.push(`${name} was not completed successfully exactly once`)
+    else numbers.push(matches[0].number)
+  }
+  if (numbers.length === 3 && !(numbers[0] < numbers[1] && numbers[1] < numbers[2])) reasons.push("static verification steps are out of order")
+  return reasons
+}
+
+/** GitHub artifact ZIPs and the current checkout are checked again by the formal judge. */
+export async function collectRaw({ dir, env, checkout, get, token, selectionByLane }) {
+  const reasons = []
+  if (checkout.head !== env.GITHUB_SHA || checkout.dirty !== 0 || !sha.test(checkout.tree ?? "") ||
+      env.GITHUB_REPOSITORY !== "ISSEI51/flow-design") throw new Error("raw aggregation checkout is invalid")
+  const metadataSha = await artifactHeadForCheckout({ env, checkout, get })
+  const listing = await get(`/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}/jobs?per_page=100`)
+  const jobs = selectJobs(listing, env)
+  reasons.push(...staticJobProblems(jobs, env, metadataSha))
+  const artifacts = []
+  const summaries = []
+  const failures = []
+  for (const lane of Object.keys(LANES)) {
+    const artifact = await verifiedArtifact({ repository: env.GITHUB_REPOSITORY, token, get,
+      runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, metadataSha,
+      suffix: lane, extractTo: join(dir, lane) })
+    artifact.lane = lane
+    artifacts.push(artifact)
+    const selected = selectionEvidence(selectionByLane, lane)
+    const result = inspectLane({ dir: join(dir, lane), lane, env, checkout, selection: selected,
+      job: jobs.lanes.find((job) => job.lane === lane), artifact })
+    reasons.push(...result.reasons)
+    failures.push(...result.failures)
+    if (result.summary) summaries.push(result.summary)
+  }
+  if (new Set(failures.map((failure) => failure.id)).size !== failures.length) reasons.push("duplicate failure ID across lanes")
+  return { reasons, failures, summaries, artifacts, jobs }
+}
+
+function needsOf(env) {
+  let needs
+  try { needs = JSON.parse(env.NEEDS_JSON ?? "") } catch { throw new Error("NEEDS_JSON is missing or invalid") }
+  if (!object(needs)) throw new Error("NEEDS_JSON is not an object")
+  return needs
+}
+
+/** Pure policy decision over already authenticated raw evidence and GitHub records. */
+export async function decide({ raw, env, checkout, needs, get }) {
+  const reasons = [...raw.reasons]
+  if (needs?.plan?.result !== "success" || needs?.static?.result !== "success") reasons.push("plan or static prerequisite did not succeed")
+  const failed = raw.failures.length > 0
+  const aggregate = raw.jobs.aggregate
+  if (aggregate.status !== "completed" || aggregate.conclusion !== (failed ? "failure" : "success") ||
+      (aggregate.run_attempt !== undefined && aggregate.run_attempt !== Number(env.GITHUB_RUN_ATTEMPT)) ||
+      aggregate.head_sha !== raw.artifacts[0]?.metadataSha) reasons.push("raw aggregate job conclusion or identity differs")
+  if (needs?.["preview-full-run1"]?.result !== (failed ? "failure" : "success")) reasons.push("NEEDS_JSON raw aggregate result differs")
+  if (failed && needs?.["preview-full-run1"]?.outputs?.review_eligible !== "true") reasons.push("raw aggregate did not mark the failure review eligible")
+  const base = { schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: env.GITHUB_RUN_ID,
+    attempt: env.GITHUB_RUN_ATTEMPT, repository: env.GITHUB_REPOSITORY, workflow: env.GITHUB_WORKFLOW_REF,
+    sha: checkout.head, tree: checkout.tree, rawOutcome: failed ? "failure" : "success", rawReasons: raw.reasons,
+    lanes: raw.summaries, failedTests: raw.failures, reasons }
+  if (reasons.length) return base
+  if (!failed) return { ...base, verdict: "pass", decision: "raw-pass", reasons: [] }
+  const reviewJobs = raw.jobs.review
+  if (reviewJobs.length !== 1 || !integer(reviewJobs[0].id) || reviewJobs[0].run_id !== Number(env.GITHUB_RUN_ID) ||
+      (reviewJobs[0].run_attempt !== undefined && reviewJobs[0].run_attempt !== Number(env.GITHUB_RUN_ATTEMPT)) ||
+      reviewJobs[0].head_sha !== raw.artifacts[0]?.metadataSha) return { ...base, reasons: ["current-attempt review job is invalid"] }
+  const [environment, approvals, run] = await Promise.all([
+    get("/environments/linux-full-failure-review"), get(`/actions/runs/${env.GITHUB_RUN_ID}/approvals`),
+    get(`/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}`),
+  ])
+  const number = /^refs\/pull\/([1-9][0-9]*)\/merge$/.exec(env.GITHUB_REF ?? "")?.[1]
+  const pull = number ? await get(`/pulls/${number}`) : null
+  const artifactSet = raw.artifacts.map((a) => ({ lane: a.lane, id: a.id, digest: a.digest })).sort((a, b) => a.lane.localeCompare(b.lane, "en"))
+  const selected = Array.isArray(approvals) ? approvals.filter((approval) => {
+    try { return isDeepStrictEqual(JSON.parse(approval.comment).rawArtifacts, artifactSet) } catch { return false }
+  }) : []
+  const reviewer = selected.length === 1 ? selected[0].user?.login : null
+  const reviewerAccess = reviewer ? await get(`/collaborators/${encodeURIComponent(reviewer)}/permission`) : null
+  const reviewReasons = parallelReviewProblems({ env, checkout, environment, approvals, run, pull,
+    reviewerAccess, artifacts: raw.artifacts, laneJobs: raw.jobs.lanes, aggregateJob: aggregate,
+    reviewJob: reviewJobs[0], failures: raw.failures, reviewNeed: needs?.["preview-full-review"]?.result })
+  return { ...base, verdict: reviewReasons.length ? "fail" : "pass", decision: reviewReasons.length ? "review-rejected" : "evaluated-failures",
+    reasons: reviewReasons, reviewer }
+}
+
+export async function commandMain(argv, env = process.env) {
+  const [command, target, lane] = argv
+  if (!target) throw new Error("usage: parallel-full-ci.mjs <lane-start|lane-end> <evidence-dir> <lane> | <aggregate|judge> <judge-dir>")
+  if (command === "lane-start") {
+    if (!LANES[lane] || existsSync(target)) throw new Error("lane-start needs a new evidence directory and a valid lane")
+    if (!env.RUNNER_TEMP || resolve(target) !== join(resolve(env.RUNNER_TEMP), `preview-full-${lane}`))
+      throw new Error("lane-start evidence directory is outside its fixed runner path")
+    const checkout = checkoutOf(root)
+    if (checkout.head !== env.GITHUB_SHA || checkout.dirty !== 0) throw new Error("lane checkout is not clean or does not match github.sha")
+    const selected = selectionEvidence(listCurrentCheckout(root), lane)
+    mkdirSync(target, { recursive: true })
+    writeFileSync(join(target, "selection.json"), JSON.stringify(selected.selected) + "\n")
+    writeFileSync(join(target, "selection.txt"), selected.list)
+    const record = laneRecord({ env: { ...env, EVIDENCE_DIR: target }, lane, phase: "start", selection: selected })
+    writeFileSync(join(target, "lane-start.json"), JSON.stringify(record) + "\n")
+    console.log(JSON.stringify({ lane, count: selected.selected.length, selection: record.selection }))
+    return 0
+  }
+  if (command === "lane-end") {
+    if (!LANES[lane] || !existsSync(join(target, "lane-start.json")) || existsSync(join(target, "lane-end.json"))) throw new Error("lane-end needs one existing start record")
+    if (!env.RUNNER_TEMP || resolve(target) !== join(resolve(env.RUNNER_TEMP), `preview-full-${lane}`))
+      throw new Error("lane-end evidence directory is outside its fixed runner path")
+    const selected = selectedFromFiles(target)
+    const record = laneRecord({ env: { ...env, EVIDENCE_DIR: target }, lane, phase: "end", selection: selected })
+    writeFileSync(join(target, "lane-end.json"), JSON.stringify(record) + "\n")
+    return record.checkout.dirty === 0 && record.checkout.sha === env.GITHUB_SHA && record.exitCode !== null ? 0 : 1
+  }
+  if (command !== "aggregate" && command !== "judge") throw new Error("unknown command")
+  mkdirSync(target, { recursive: true })
+  let result
+  try {
+    if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
+    const checkout = { ...checkoutOf(root), inputs: inputHashes(root) }
+    const get = getJson(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY)
+    const raw = await collectRaw({ dir: target, env, checkout, get, token: env.GITHUB_TOKEN,
+      selectionByLane: listCurrentCheckout(root) })
+    if (command === "aggregate") {
+      const needs = needsOf(env)
+      const reasons = [...raw.reasons]
+      if (needs?.plan?.result !== "success" || needs?.static?.result !== "success") reasons.push("plan or static prerequisite did not succeed")
+      const reviewEligible = reasons.length === 0 && raw.failures.length > 0
+      result = { schemaVersion: 2, verdict: reasons.length || raw.failures.length ? "fail" : "pass", decision: "raw",
+        reviewEligible,
+        reasons, failedTests: raw.failures, lanes: raw.summaries, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT,
+        sha: checkout.head, tree: checkout.tree }
+    } else result = await decide({ raw, env, checkout, needs: needsOf(env), get })
+  } catch (error) { result = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: [String(error?.message ?? error)] } }
+  if (command === "aggregate") {
+    result.reviewEligible ??= false
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `review_eligible=${result.reviewEligible ? "true" : "false"}\n`)
+  }
+  writeFileSync(join(target, command === "aggregate" ? "raw-verdict.json" : "verdict.json"), JSON.stringify(result) + "\n")
+  console.log(JSON.stringify(result, null, 2))
+  return result.verdict === "pass" ? 0 : 1
+}
+
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)))
+  process.exit(await commandMain(process.argv.slice(2)))
