@@ -61,6 +61,16 @@ async function openMenu(page: Page, trigger: Locator) {
   await expect(page.locator("[data-slot=combobox-input]")).toBeFocused()
 }
 
+// 偽の時計を進めた後や入力の後に、React の描画（MessageChannel で予定する。偽の時計の対象ではない）を 2 回分待つ
+const flush = async (page: Page) => {
+  for (let i = 0; i < 2; i++)
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => resolve()
+      channel.port2.postMessage(null)
+    }))
+}
+
 // Command のショートカットの判定と同じ方法で、macOS かどうかを調べる。
 const isMac = (page: Page) =>
   page.evaluate(() =>
@@ -366,33 +376,77 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
   })
 
   test("server search: debounce merges keystrokes; late responses after close or unmount are ignored", async ({ page }) => {
+    // debounce（300ms）と模擬の検索の応答（1 文字 1200ms、2 文字以上 400ms）は、ページの setTimeout で決まる。
+    // 偽の時計をページを開く前に入れ、入力の直前に止めて、時刻をここで進める。Playwright の操作の所要時間
+    // （trace の記録を含む）を、入力の間隔や応答の時刻に含めない
+    // （遅い環境では、「田」と「中」の入力の間が 300ms 以上になり、検索が 2 回に分かれていた）。
+    // メニューを開く操作は、時計を実時間で進めている間に行う（開く動きは requestAnimationFrame を使う）。
+    await page.clock.install()
     await open(page, "combobox", { clock: false })
     const errors: string[] = []
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
     const t = page.getByTestId("combobox-async")
+    const status = page.getByTestId("combobox-async-status")
+    const calls = () => page.evaluate(() => window.__searchCalls)
+    const pageNow = () => page.evaluate(() => Date.now())
+    const pause = async () => page.clock.pauseAt((await pageNow()) + 1000)
     await openMenu(page, t)
     await page.evaluate(() => (window.__searchCalls = []))
-    // 300ms 以内の入力はまとめて 1 回だけ検索する
+    await pause()
+    // 300ms 以内の入力はまとめて 1 回だけ検索する。入力の間を 100ms とする
     await page.keyboard.type("田")
-    await page.waitForTimeout(100)
+    await flush(page)
+    await page.clock.runFor(100)
     await page.keyboard.type("中")
-    await expect(page.getByTestId("combobox-async-status")).toContainText("8 件", { timeout: 3000 })
-    expect(await page.evaluate(() => window.__searchCalls)).toEqual(["田中"])
+    await flush(page)
+    // 最後の入力から 299ms では検索しない。300ms で「田中」を 1 回だけ検索する
+    await page.clock.runFor(299)
+    expect(await calls()).toEqual([])
+    await page.clock.runFor(1)
+    expect(await calls()).toEqual(["田中"])
+    // 検索の応答（400ms）を返す
+    await page.clock.runFor(400)
+    await expect(status).toContainText("8 件", { timeout: 3000 })
+    expect(await calls()).toEqual(["田中"])
     // 検索中にメニューを閉じる。遅れて返った結果は表示しない（検索文字列は破棄される）
     await page.getByRole("combobox", { name: "担当者を検索" }).fill("佐")
-    await page.waitForTimeout(450) // 1.2 秒かかる検索が始まる
+    const closeFrom = await pageNow()
+    await flush(page)
+    await page.clock.runFor(300) // 1.2 秒かかる検索が始まる（応答の時刻は入力から 1500ms）
+    expect(await calls()).toEqual(["田中", "佐"])
+    await page.clock.runFor(150)
     await page.keyboard.press("Escape")
-    await page.waitForTimeout(1200)
-    await expect(page.getByTestId("combobox-async-status")).toContainText("未検索")
+    // 閉じる動きの終わり（requestAnimationFrame と CSS の animation）で、検索文字列を破棄する。
+    // 偽の時計を 1 フレーム（16ms）ずつ進めて待ち、破棄したのが応答の時刻より前であることを確かめる
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(16)
+        return status.textContent()
+      })
+      .toContain("未検索")
+    expect((await pageNow()) - closeFrom).toBeLessThan(1500)
+    // 応答の時刻（入力から 1500ms）を過ぎるまで進める
+    await page.clock.runFor(1200)
+    await flush(page)
+    await expect(status).toContainText("未検索")
+    await page.clock.resume()
     await openMenu(page, t)
     await expect(page.getByTestId("combobox-async-content")).toContainText("名前を入力すると候補を表示します")
     await expect(listbox(page).getByRole("option")).toHaveCount(0)
     // 検索中に画面を離れる（アンマウント）。遅れて返った結果で、例外やエラーを出さない
+    await pause()
     await page.getByRole("combobox", { name: "担当者を検索" }).fill("佐")
-    await page.waitForTimeout(450)
+    const leaveFrom = await pageNow()
+    await flush(page)
+    await page.clock.runFor(300)
+    expect(await calls()).toEqual(["田中", "佐", "佐"])
+    await page.clock.runFor(150)
     await page.goto("/#/button")
     await page.getByRole("heading", { level: 1 }).waitFor()
-    await page.waitForTimeout(1200)
+    // 画面を離れたのは、応答の時刻（入力から 1500ms）より前
+    expect((await pageNow()) - leaveFrom).toBeLessThan(1500)
+    await page.clock.runFor(1200)
+    await flush(page)
     expect(errors).toEqual([])
   })
 
