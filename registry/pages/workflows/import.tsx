@@ -465,7 +465,9 @@ function ImportWizard({
     if (readKey === null || readTarget === null) return
     const key = readKey
     const controller = new AbortController()
-    readLatest.current.readFile(readTarget, controller.signal).then(
+    const { readFile: read } = readLatest.current
+    // readFile が同期に例外を投げた場合も、読み込みの失敗として扱う（effect の外へ投げない）
+    new Promise<ImportSource>((resolve) => resolve(read(readTarget, controller.signal))).then(
       (result) => {
         if (controller.signal.aborted) return
         if (result.headers.length === 0 || result.rows.length === 0) {
