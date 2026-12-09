@@ -76,17 +76,90 @@ test.describe("all advanced pages", { tag: "@webkit" }, () => {
     test(`${id}: no horizontal scroll, buttons and form controls are named`, async ({ page }) => {
       await open(page, id)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-      const named = page.locator("main").locator("button, [role=combobox], input:not([type=hidden]):not([aria-hidden=true])")
-      for (let i = 0; i < (await named.count()); i++) {
-        const el = named.nth(i)
-        if (!(await el.isVisible())) continue
-        await expect(el).toHaveAccessibleName(/\S/)
-      }
+      await expectVisibleControlsNamed(page)
       // button の中に button を入れない
       expect(await page.locator("main button button").count()).toBe(0)
     })
   }
 })
+
+// main の中の表示されている button / combobox / input が、すべて空でない accessible name を持つことを確かめる。
+//
+// 対象の集合は従来の要素ごとのループ（count、isVisible、toHaveAccessibleName(/\S/) を 1 要素ずつ）と同じで、
+// 名前の計算も同じ Playwright の関数を使う。違いは、ブラウザーとの往復を要素の数によらない回数にまとめたことだけである。
+// - 表示：filter({ visible: true }) は、isVisible() と同じ isElementVisible で判定する。
+// - 名前：getByRole の name と toHaveAccessibleName は、どちらも getElementAccessibleNameText(element, false) を使う。
+//   getByRole は空白を正規化（前後の空白を除き、連続する空白を 1 つに）した名前を照合するため、/^$/ に一致する名前は
+//   /\S/ に一致しない名前と同じである（Playwright 1.65.1 の injected script で確認）。
+// - getByRole が照合しない要素（ARIA で隠れている要素と、下の一覧にない role の要素）は、従来と同じ
+//   toHaveAccessibleName(/\S/) で 1 要素ずつ確かめる。
+// 名前が空の要素があれば、role、main の中の位置、周辺の文字を失敗の文に出す。
+const NAMED_CONTROLS = "button, [role=combobox], input:not([type=hidden]):not([aria-hidden=true])"
+// WAI-ARIA 1.2 の widget role（composite を含む）。button、input、[role=combobox] が持つ role はこの中にある想定で、
+// 外れた要素は 1 要素ずつの確認に回るため、一覧の範囲は所要時間だけに影響し、判定には影響しない。
+const WIDGET_ROLES = [
+  "button", "checkbox", "combobox", "grid", "gridcell", "link", "listbox", "menu", "menubar", "menuitem",
+  "menuitemcheckbox", "menuitemradio", "option", "progressbar", "radio", "radiogroup", "scrollbar", "searchbox",
+  "separator", "slider", "spinbutton", "switch", "tab", "tablist", "tabpanel", "textbox", "tree", "treegrid", "treeitem",
+] as const
+
+async function expectVisibleControlsNamed(page: Page) {
+  const visible = page.locator("main").locator(NAMED_CONTROLS).filter({ visible: true })
+  const withRole = (options: { name?: RegExp } = {}) =>
+    WIDGET_ROLES.map(role => page.getByRole(role, options)).reduce((all, one) => all.or(one))
+  const total = await visible.count()
+  const roleMatched = await visible.and(withRole()).count()
+  test.info().annotations.push({ type: "named-controls", description: `visible=${total} roleMatched=${roleMatched}` })
+
+  // role を持ち ARIA で隠れていない要素：名前が空の要素が 0 件になるまで待つ（toHaveAccessibleName と同じ自動の再試行）
+  const unnamed = visible.and(withRole({ name: /^$/ }))
+  await expect(unnamed).toHaveCount(0).catch(async (error: Error) => {
+    const found: string[] = []
+    for (const role of WIDGET_ROLES) {
+      const items = await visible.and(page.getByRole(role, { name: /^$/ })).evaluateAll(describeElements)
+      found.push(...items.map(item => `role=${role} ${item}`))
+    }
+    throw new Error(
+      `main の中の表示されている button / combobox / input に、accessible name が空の要素がある（${found.length} 件）\n` +
+        `${found.join("\n")}\n\n${error.message}`
+    )
+  })
+
+  // 上の照合に含まれない、表示されている要素（ARIA で隠れている、または WIDGET_ROLES にない role）：
+  // 従来と同じ toHaveAccessibleName で 1 要素ずつ確かめる
+  if (roleMatched === total) return
+  const [all, matched] = await Promise.all([visible.elementHandles(), visible.and(withRole()).elementHandles()])
+  const rest = await page.evaluate(({ all, matched }) => all.flatMap((el, i) => (matched.includes(el) ? [] : [i])), { all, matched })
+  await Promise.all([...all, ...matched].map(handle => handle.dispose()))
+  for (const i of rest) {
+    const [description] = await visible.nth(i).evaluateAll(describeElements)
+    await expect(visible.nth(i), `role の照合に含まれない要素：${description}`).toHaveAccessibleName(/\S/)
+  }
+}
+
+// 要素を特定するための情報（ブラウザーの中で実行する）：main からの位置、タグと属性、周辺の文字
+function describeElements(elements: Element[]) {
+  const clip = (s: string, n: number) => {
+    const t = s.replace(/\s+/g, " ").trim()
+    return t.length > n ? `${t.slice(0, n)}…` : t
+  }
+  return elements.map(el => {
+    const path: string[] = []
+    for (let e: Element | null = el; e && e.tagName !== "MAIN"; e = e.parentElement) {
+      const tag = e.tagName
+      const siblings = e.parentElement ? [...e.parentElement.children].filter(c => c.tagName === tag) : []
+      path.unshift(`${tag.toLowerCase()}${siblings.length > 1 ? `:nth-of-type(${siblings.indexOf(e) + 1})` : ""}`)
+    }
+    const near = el.closest("[data-testid]")
+    const context = el.parentElement?.closest("section, fieldset, form, [role=group], [role=dialog], [data-testid], li, td, th")
+    return [
+      `path="main > ${path.join(" > ")}"`,
+      `html=${JSON.stringify(clip(el.outerHTML, 200))}`,
+      `testid=${JSON.stringify(near?.getAttribute("data-testid") ?? "")}`,
+      `near=${JSON.stringify(clip((context ?? el.parentElement)?.textContent ?? "", 80))}`,
+    ].join(" ")
+  })
+}
 
 // ---------------------------------------------------------------- Combobox
 
