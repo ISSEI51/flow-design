@@ -1,0 +1,79 @@
+name: diag-data-browsing-1412-screencast-w3
+
+# 一時的な診断（task_a7f9c7da846a）。正式な Quality ではなく、main に入れない。正式な設定は変えない。
+# data-browsing.spec.ts:1412 [webkit] を、同じ VM で、3 worker（同じ対象の同時 3 反復、各条件 1 回）の完全な trace と screencast なしの trace で比べ、
+# screencast なしの条件の意図的な失敗（1 worker、1 回）で、失敗の証跡（PNG、操作・DOM・ソース、画面のフレーム 0、生の exit 1）を確かめる。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/data-browsing-1412-trace-screencast-w3]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-data-browsing-1412-screencast-w3
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PREVIEW_TEST_PORT: "5489"
+      # 候補のソース（run 48242269197、48251645987、48255405963 と同じ merge commit）。この branch はその直接の子で、診断のファイルだけを加える
+      CANDIDATE_SHA: f31518da7c7a094805f7007b921cfb7fefa121fe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm the candidate source is unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA"
+          changed=$(git diff --name-only "$CANDIDATE_SHA" HEAD | sort)
+          expected=$(printf '%s\n' \
+            .github/diag/data-browsing-1412-screencast-w3/check-evidence.mjs \
+            .github/diag/data-browsing-1412-screencast-w3/playwright.diag.config.ts \
+            .github/diag/data-browsing-1412-screencast-w3/run.sh \
+            .github/diag/data-browsing-1412-screencast-w3/sampler.mjs \
+            .github/diag/data-browsing-1412-screencast-w3/summarize.mjs \
+            .github/workflows/diag-data-browsing-1412-screencast-w3.yml | sort)
+          printf 'changed:\n%s\n' "$changed"
+          test "$changed" = "$expected"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Install WebKit (same command as the lane)
+        run: npx playwright install --with-deps webkit
+      - name: Run the 3-worker comparison and the intentional failure
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          out="$RUNNER_TEMP/diag-data-browsing-1412-screencast-w3"
+          mkdir -p "$out"
+          bash .github/diag/data-browsing-1412-screencast-w3/run.sh "$out" 2>&1 | tee "$out/raw.log"
+          statuses=("${PIPESTATUS[@]}")
+          printf '%s\n' "${statuses[0]}" > "$out/run-exit-code"
+          exit "${statuses[0]}"
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/diag-data-browsing-1412-screencast-w3"
+          node .github/diag/data-browsing-1412-screencast-w3/summarize.mjs "$out" > /dev/null
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-data-browsing-1412-screencast-w3-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/diag-data-browsing-1412-screencast-w3/
+          if-no-files-found: error
+          retention-days: 7
