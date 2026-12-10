@@ -1862,6 +1862,7 @@ test.describe("screenshots", () => {
   test("pages: pagination", async ({ page }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await open(page, "pagination")
-    await page.locator("article").screenshot({ path: `${dir}/pagination.png` })
+    // 全体の撮影（pagination.png）と別の file に書く
+    await page.locator("article").screenshot({ path: `${dir}/pagination-article.png` })
   })
 })
