@@ -1,0 +1,81 @@
+name: diag-analytics-ro-proto
+
+# 一時的な診断。正式な Quality ではなく、main に入れない。正式な判定、公開の経路、正式な設定、既存の workflow は変えない。
+# PR #59（c42bca7）で、pages-analytics-comparison.spec.ts:78 [webkit-mobile] が、期間の Select の popup が閉じる途中の
+# "ResizeObserver loop completed with undelivered notifications."（外側の Overlay なし）で失敗する（Linux の WebKit で 47/720）。
+# 製品の側で原因をなくす 2 つの案を、c42bca7 と同じ job で交互に実行し、件数を比べる。
+#   p1（p1.patch）: Select（registry/components/ui/select.tsx）。閉じる途中は Positioner の位置の追跡を止める（disableAnchorTracking）。
+#   p2（p2.patch）: 比較の画面（registry/pages/analytics/comparison-report.tsx）。再取得の間は見出しの集計の時刻を保つ。
+# 6 つの job で、base（c42bca7）、p1、p2 を交互に 2 回ずつ、webkit と webkit-mobile で 25 回ずつ（条件ごとに 300 回）。
+# workers 3、retries 0、trace なし（preview-full の lane と同じ）。検品のファイルと設定は 3 つの tree で同じ（guard.sh で確かめる）。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/analytics-ro-proto-c42bca7]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-analytics-ro-proto
+  cancel-in-progress: false
+
+jobs:
+  repeat:
+    name: repeat (shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 6
+      - name: Verify the commit, the diagnostic files and the proposal patches
+        id: guard
+        shell: bash
+        run: bash .github/diag/analytics-ro-proto/guard.sh "$RUNNER_TEMP/diag-ro/evidence" "${{ matrix.shard }}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Prepare the proposal trees (the patch applied to this commit) with their own npm ci
+        shell: bash
+        run: |
+          set -eu
+          for p in p1 p2; do
+            git worktree add --detach "$RUNNER_TEMP/$p" "$GITHUB_SHA"
+            git -C "$RUNNER_TEMP/$p" apply ".github/diag/analytics-ro-proto/$p.patch"
+            git -C "$RUNNER_TEMP/$p" diff --numstat
+            (cd "$RUNNER_TEMP/$p" && npm ci)
+          done
+      - name: Install WebKit and run the alternating repeat (test failures are recorded, not judged here)
+        id: run
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          root="$RUNNER_TEMP/diag-ro"
+          bash .github/diag/analytics-ro-proto/run.sh "$root/evidence" "$root/results" "${{ matrix.shard }}" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/p1" "$RUNNER_TEMP/p2" 2>&1 | tee "$root/evidence/raw.log"
+          code=${PIPESTATUS[0]}
+          printf '%s\n' "$code" > "$root/evidence/run-exit-code"
+          if [ -f "$root/evidence/summary.md" ]; then cat "$root/evidence/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$code"
+      - name: Preserve evidence (guard, machine, results, logs, error-context of failed tests)
+        if: always() && steps.guard.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-analytics-ro-proto-${{ github.run_id }}-${{ github.run_attempt }}-shard${{ matrix.shard }}
+          path: ${{ runner.temp }}/diag-ro/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Fail only on missing or inconsistent evidence (test results are reported, not judged)
+        if: always() && steps.run.outcome != 'skipped'
+        shell: bash
+        run: python3 -I .github/diag/analytics-ro-proto/summarize.py --check --expect-rounds 2 --expect-repeat 25 "$RUNNER_TEMP/diag-ro/evidence"
