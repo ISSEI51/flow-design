@@ -546,7 +546,10 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     // data-closed のまま DOM に残り、opacity が 0 でも toBeVisible は通る。開いたままであることを data-open で確かめる
     await expect(page.getByRole("alertdialog")).toHaveAttribute("data-open")
     await expect(c.getByText("2件を選択中")).toBeVisible()
-    // 時計を進め、削除の応答を返す
+    // 止めた時計を 600 ms 進め、削除の応答を返す。応答の遅れ（deleteLatency）は、次の 3,000 ms の期限の外で過ぎる。
+    // 応答を受けて閉じ始めた dialog は、時計を止めている間は退出の終了の確認（requestAnimationFrame）が実行されず、DOM に残る
+    await page.clock.runFor(600)
+    // 時計を再開し、退出の終了を確かめて dialog を DOM から外す処理を進める
     await page.clock.resume()
     await expect(page.getByRole("alertdialog")).toHaveCount(0, { timeout: 3000 })
     await expect(count(c, "client")).toHaveText(`${fmt(customers.length - 2)}件`)
