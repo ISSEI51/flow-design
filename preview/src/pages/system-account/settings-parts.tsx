@@ -118,7 +118,8 @@ export function usePersonalData(scope: SettingsScope, api: SettingsApi) {
  * ログインとワークスペースの切り替えの直後は、新しいスコープの権限を確認するまで scope.permissions が空である。その間に取得すると、
  * 権限を確認していない組織の設定（ポリシーなど）を表示し、確認の後に scopeKey が変わってもう一度取得していた。
  * 同じスコープの再確認中と再確認の失敗（grants は前の確定した権限）は、取得を続ける。
- * 取得しない間の表示は、呼び出し側が accessOf で決める（取得中は読み込み中、最初の権限の取得の失敗は SectionAccessError）
+ * 取得しない間の表示は、呼び出し側が accessOf で決める（取得中は読み込み中。最初の権限の取得の失敗では、「ログインとセキュリティ」は
+ * SectionAccessError、「表示と言語」は組織の設定の取得の失敗と同じく製品の標準値でフォームを示す）
  */
 export function useOrgData(scope: SettingsScope, api: SettingsApi, access?: SettingsAccess) {
   return useBrowseData({

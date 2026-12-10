@@ -886,6 +886,44 @@ test.describe("Account app: settings, permissions and navigation (integration re
     expect(await westOrgRequests(page)).toBe(1)
   })
 
+  test("switching workspaces: when the permissions of the new workspace cannot be confirmed, display settings stay usable with the product default and show the organization default after the retry", async ({ page }) => {
+    await signInAs(page, sato)
+    await go(page, "page=settings&ws=hq&cat=display")
+    await expect(page.getByTestId("set-display")).toBeVisible()
+    // B（西日本営業部）の権限の取得を失敗させる
+    await page.evaluate(() => {
+      ;(window as unknown as { __fdSaPermissionServer: { outcome: Record<string, string> } }).__fdSaPermissionServer.outcome.access = "fail"
+    })
+    await go(page, "page=settings&ws=west&cat=display")
+    // 権限を確認できない間は、B の組織の設定を取得せず、組織の設定の取得の失敗と同じく、製品の標準値でフォームを示す（読み込み中の表示のままにしない）
+    const display = page.getByTestId("set-display")
+    await expect(display).toBeVisible()
+    await expect(display).toContainText("製品の標準の言語を使っています。")
+    await settle(page)
+    expect(await westOrgRequests(page)).toBe(0)
+    await expect(page.getByTestId("set-display-loading")).toHaveCount(0)
+    await expect(main(page).locator("[data-slot=data-region-error]")).toHaveCount(0)
+    // 個人の表示の設定（アカウントに保存する）は、権限を確認できない間も変更できる
+    const dark = page.getByTestId("set-theme").getByRole("radio", { name: "ダーク" })
+    await dark.check()
+    await expect(page.getByTestId("set-theme-status")).toHaveText(/保存しました/)
+    // 通知センターの再試行で権限を取得し直す。確認できたら B の組織の設定を 1 回だけ要求し、B の標準の言語を示す。
+    // その間もフォームを作り直さない（変更した値と保存の状態を保つ）
+    await page.evaluate(() => {
+      delete (window as unknown as { __fdSaPermissionServer: { outcome: Record<string, string> } }).__fdSaPermissionServer.outcome.access
+    })
+    await trigger(page).click()
+    await page.getByTestId("ntf-center").getByRole("button", { name: "再試行" }).click()
+    await expect(display).toContainText("組織（西日本営業部）の標準の言語を使っています。")
+    // 通知センターを閉じる（狭い画面では、開いている間は本文を操作の対象にしないため）
+    await page.keyboard.press("Escape")
+    await expect(page.getByTestId("ntf-center")).toBeHidden()
+    await settle(page)
+    expect(await westOrgRequests(page)).toBe(1)
+    await expect(dark).toBeChecked()
+    await expect(page.getByTestId("set-theme-status")).toHaveText(/保存しました/)
+  })
+
   test("PERM-1: while permissions are re-checked after a role change, org settings are hidden and a save is not sent", async ({ page }) => {
     await signInAs(page, sato)
     await go(page, "page=settings&ws=hq&cat=organization")
