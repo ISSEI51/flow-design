@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 一時的な診断（非出荷）。job を始める前に、commit と条件を確かめる。1 つでも違えば終了コード 1（test を実行しない）。
-#   - ref は refs/heads/diag/analytics-ro-linux-c42bca7、HEAD は GITHUB_SHA、親は c42bca7 の 1 つだけで、tree は c42bca7 の tree に
-#     診断のファイル（.github/diag/analytics-ro-c42bca7/ と .github/workflows/diag-analytics-ro-c42bca7.yml）を加えたものだけ。
+#   - ref は refs/heads/diag/analytics-ro-linux-c42bca7、HEAD は GITHUB_SHA。HEAD は c42bca7 の上の診断の commit（merge なし、3 つまで）で、
+#     c42bca7 の tree との違いは診断のファイル（.github/diag/analytics-ro-c42bca7/ と .github/workflows/diag-analytics-ro-c42bca7.yml）を加えたものだけ。
 #   - 修正前 a98e5da から c42bca7 までの違いは、この PR の 7 つのファイルだけ（製品のコードは registry/patterns の 2 つ）。
 #   - package.json、package-lock.json、.node-version、preview/playwright.config.ts、preview/vite.config.ts、preview/tests/page-errors.ts は
 #     2 つの tree で同じ。対象の test の本文（test( の行から次の test( の前まで）も同じ。
@@ -25,11 +25,16 @@ ok "ref $REF"
 head=$(git rev-parse HEAD) || fail "no HEAD"
 [ "$head" = "${GITHUB_SHA:-}" ] || fail "HEAD $head != GITHUB_SHA ${GITHUB_SHA:-unset}"
 ok "HEAD $head"
-parents=$(git rev-list --parents -n 1 HEAD | cut -d' ' -f2-)
-[ "$parents" = "$AFTER_PARENT" ] || fail "parents: $parents"
+# HEAD から c42bca7 までは、merge のない 1 本の列で、診断の commit だけ（3 つまで）
+chain=$(git rev-list --first-parent --parents "$AFTER_PARENT..HEAD") || fail "rev-list"
+n=$(printf '%s\n' "$chain" | grep -c .)
+[ "$n" -ge 1 ] && [ "$n" -le 3 ] || fail "diagnostic commits on c42bca7: $n"
+printf '%s\n' "$chain" | awk 'NF != 2 {exit 1}' || fail "merge commit in the chain"
+[ "$(printf '%s\n' "$chain" | tail -1 | cut -d' ' -f2)" = "$AFTER_PARENT" ] || fail "the first diagnostic commit's parent is not c42bca7"
+git merge-base --is-ancestor "$AFTER_PARENT" HEAD || fail "c42bca7 is not an ancestor"
 [ "$(git rev-parse "$AFTER_PARENT^{tree}")" = "$AFTER_TREE" ] || fail "c42bca7 tree"
 [ "$(git rev-parse "$BEFORE^{tree}")" = "$BEFORE_TREE" ] || fail "a98e5da tree"
-ok "parent $AFTER_PARENT, trees $AFTER_TREE / $BEFORE_TREE"
+ok "chain of $n diagnostic commit(s) on $AFTER_PARENT, trees $AFTER_TREE / $BEFORE_TREE"
 changed=$(git diff --name-status "$AFTER_PARENT" HEAD)
 bad=$(printf '%s\n' "$changed" | grep -vE '^A	(\.github/diag/analytics-ro-c42bca7/[^/]+|\.github/workflows/diag-analytics-ro-c42bca7\.yml)$' || true)
 [ -z "$bad" ] || fail "unexpected changes: $bad"

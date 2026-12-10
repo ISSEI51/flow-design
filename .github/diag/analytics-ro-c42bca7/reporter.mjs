@@ -1,7 +1,7 @@
 // 一時的な診断（非出荷）。Playwright の reporter。1 回の test の結果を 1 行の JSON で DIAG_OUT に追記する。
 // 記録：条件（side、round、shard）、project、状態、最初の error の 1 行目、手順（pw:api、expect、hook の step の開始の時刻
 // （result の開始からの ms）と長さ）、stdout の PAGE-ERRORS の記録（preview/tests/page-errors.ts が afterEach で出す JSON）。
-// 製品のコードと検品のコードは変えない。
+// run2.sh では、ro-diag.ts が出す RO-DIAG の記録も roDiag に入れる。製品のコードと検品のコードは変えない。
 import fs from "node:fs"
 
 const CATEGORIES = new Set(["pw:api", "expect", "hook", "test.step"])
@@ -33,14 +33,17 @@ export default class DiagReporter {
 
   onTestEnd(test, result) {
     const pageErrors = []
+    const roDiag = []
     for (const chunk of result.stdout) {
       const text = typeof chunk === "string" ? chunk : chunk.toString("utf8")
       for (const line of text.split("\n")) {
-        if (!line.startsWith("PAGE-ERRORS ")) continue
-        try {
-          pageErrors.push(JSON.parse(line.slice("PAGE-ERRORS ".length)))
-        } catch {
-          pageErrors.push({ unparsed: line.slice(0, 500) })
+        for (const [prefix, list] of [["PAGE-ERRORS ", pageErrors], ["RO-DIAG ", roDiag]]) {
+          if (!line.startsWith(prefix)) continue
+          try {
+            list.push(JSON.parse(line.slice(prefix.length)))
+          } catch {
+            list.push({ unparsed: line.slice(0, 500) })
+          }
         }
       }
     }
@@ -61,6 +64,7 @@ export default class DiagReporter {
       error: (result.error?.message ?? "").replace(/\x1b\[[0-9;]*m/g, "").split("\n")[0].slice(0, 300),
       steps: (this.steps.get(result) ?? []).sort((a, b) => a.start - b.start),
       pageErrors,
+      roDiag,
     }
     this.steps.delete(result)
     fs.appendFileSync(this.out, JSON.stringify(row) + "\n")
