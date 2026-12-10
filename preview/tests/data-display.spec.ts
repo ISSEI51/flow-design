@@ -1795,13 +1795,29 @@ test.describe("Dashboard", { tag: "@webkit" }, () => {
 // 引き継いでいたのはスクロールの位置である（hash だけの移動では、スクロールの位置を戻さない）。全体の撮影（fullPage）と要素の撮影は、
 // 写る範囲がスクロールの位置に依存しない。ただし Data Table の 2 枚（sheet、columns）は表示領域だけを撮るため、写る範囲が、
 // 直前の Table の部分の撮影で決まったスクロールの位置に依存する。そのため、この 2 つのまとまりは同じ test に残す。
+// 全体の撮影も、ページごとに test を分ける。5 ページを 1 つの test で続けて撮ると、CPU の使用率が高い CI の lane で、5 ページ目の撮影の
+// 途中に 30 秒の期限を超えた（run 48604521668 の mobile）。分ける前は、2 ページ目以降を hash だけの移動で同じ文書の中で開いていた。
+// 分けた後の撮影の test は、各ページを新しい文書で開き、test の中でページを離れない。
+// そのため、同じ文書の中でページを移るときのエラー（前のページの unmount、次のページの mount）は、撮影をしない別の test で確かめる
+// （page-errors.ts が、捕捉されない例外とコンソールのエラーで失敗にする）。その test は、分ける前と同じ順序で 5 ページを同じ文書の中で開き、
+// 各ページに、分ける前と同じ時間だけとどまる。とどまる時間を短くすると、表示の後に遅れて動く処理（timer など）が unmount の前に動かない。
+// 分ける前と違う点：撮影の後にページを離れる順序（撮影が起こす resize の後の unmount）は、どの test も行わない。
+const settleMs = (id: string) => (id === "data-table" ? 1500 : 800)
+
 test.describe("screenshots", () => {
-  test("pages: full page captures", async ({ page }, info) => {
-    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+  for (const id of pages) {
+    test(`pages: full page capture: ${id}`, async ({ page }, info) => {
+      const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+      await open(page, id)
+      await page.waitForTimeout(settleMs(id))
+      await page.screenshot({ path: `${dir}/${id}.png`, fullPage: true })
+    })
+  }
+
+  test("pages: open the 5 pages one after another in one document", async ({ page }) => {
     for (const id of pages) {
       await open(page, id)
-      await page.waitForTimeout(id === "data-table" ? 1500 : 800)
-      await page.screenshot({ path: `${dir}/${id}.png`, fullPage: true })
+      await page.waitForTimeout(settleMs(id))
     }
   })
 
