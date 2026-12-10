@@ -417,7 +417,24 @@ test.describe("Notification center", () => {
   test("reduced motion: the center opens without scale animation", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" })
     await openPage(page)
+    // openCenter は開き終わるまで待つため、返った後の scale（1）だけでは、開く途中の縮小を検出できない。
+    // trigger を押す前から、通知センターで始まった transition（transitionrun）を記録し、開く動きの全体を確かめる。
+    await page.evaluate(() => {
+      const w = window as unknown as { __fdCenterTransitions: string[] }
+      w.__fdCenterTransitions = []
+      document.addEventListener(
+        "transitionrun",
+        (e) => {
+          if ((e.target as Element).matches?.("[data-testid=ntf-center]")) w.__fdCenterTransitions.push(e.propertyName)
+        },
+        true
+      )
+    })
     const center = await openCenter(page)
+    const runs = await page.evaluate(() => (window as unknown as { __fdCenterTransitions: string[] }).__fdCenterTransitions)
+    // Popover は透明度だけで開く（docs/web/components/popover.md）。透明度の記録があることで、開く動きを記録できたことも確かめる。
+    if ((await center.getAttribute("data-slot")) === "popover-content") expect(runs).toContain("opacity")
+    expect(runs.filter((p) => p === "scale" || p === "transform")).toEqual([])
     const transform = await center.evaluate((el) => getComputedStyle(el).scale)
     expect(["none", "1"]).toContain(transform)
     const chevron = center.locator("[data-group] svg").first()
