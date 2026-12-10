@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -11,9 +11,9 @@ import { LANES } from "../quality/parallel-selection.mjs"
 import { classifyPreviewGroups, scopedLanes } from "../quality/plan.mjs"
 
 const repo = process.cwd()
-// lane → Playwright workers (LANES[lane].workers): 2 for the three WebKit lanes, 3 for the others
-const LANE_WORKERS = { ssr: 3, "patterns-chromium-desktop": 3, "patterns-chromium-mobile": 3, "patterns-webkit": 2,
-  "pages-chromium": 3, "pages-webkit": 2, "components-chromium": 3, "components-webkit": 2 }
+// lane → Playwright workers (LANES[lane].workers): 3 for ssr, 2 for the WebKit and Chromium lanes
+const LANE_WORKERS = { ssr: 3, "patterns-chromium-desktop": 2, "patterns-chromium-mobile": 2, "patterns-webkit": 2,
+  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-webkit": 2, "components-chromium": 2, "components-webkit": 2 }
 // evidence: the evidence directory name under the fixture root (the workflow uses $RUNNER_TEMP/<scope prefix>-<lane>)
 function fixture(evidence = "evidence") {
   const root = mkdtempSync(join(tmpdir(), "flow-parallel-lane-test-"))
@@ -94,7 +94,7 @@ test("WebKit lane preserves test failure exit and excludes Chromium projects", (
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test("Patterns Chromium lanes each select one project with three workers", () => {
+test("Patterns Chromium lanes each select one project with two workers", () => {
   for (const project of ["desktop", "mobile"]) {
     const f = fixture()
     try {
@@ -106,7 +106,7 @@ test("Patterns Chromium lanes each select one project with three workers", () =>
       assert.equal(run.status, 0, run.stderr)
       const commands = readFileSync(f.log, "utf8")
       assert.match(commands, /npx playwright install --with-deps chromium/)
-      assert.match(commands, new RegExp(`--project=${project} --workers=3 --reporter=list,json`))
+      assert.match(commands, new RegExp(`--project=${project} --workers=2 --reporter=list,json`))
       assert.doesNotMatch(commands, new RegExp(`--project=${project === "desktop" ? "mobile" : "desktop"}`))
       // patterns-chromium-desktop uses its trace profile instead of the CLI trace; patterns-chromium-mobile keeps the CLI trace
       if (project === "desktop") assert.doesNotMatch(commands, /--trace/)
@@ -120,6 +120,36 @@ test("Patterns Chromium lanes each select one project with three workers", () =>
     })
     assert.equal(run.status, 2)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+// pages-chromium is split into two lanes; each runs both Chromium projects of its own selection with 2 workers and the CLI
+// full trace. The former single lane name is no longer a lane.
+test("pages-chromium-1 and pages-chromium-2 run desktop and mobile with two workers; the former pages-chromium lane is rejected", () => {
+  for (const lane of ["pages-chromium-1", "pages-chromium-2"]) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+        cwd: repo, encoding: "utf8",
+        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0" },
+      })
+      assert.equal(run.status, 0, `${lane}: ${run.stderr}`)
+      const commands = readFileSync(f.log, "utf8")
+      assert.match(commands, /npx playwright install --with-deps chromium\n/, lane)
+      assert.match(commands, / --project=desktop --project=mobile --workers=2 --reporter=list,json .* --trace=retain-on-failure\n/, lane)
+      assert.match(commands, /trace-profile=unset/, lane)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+  for (const lane of ["pages-chromium", "pages-chromium-3"]) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+        cwd: repo, encoding: "utf8", env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0" },
+      })
+      assert.equal(run.status, 2, lane)
+      assert.match(run.stderr, new RegExp(`unknown lane: ${lane}`), lane)
+      assert.equal(existsSync(f.log) ? readFileSync(f.log, "utf8") : "", "", lane)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
 })
 
 test("browser version measurement failure stops the lane before Playwright tests", () => {
@@ -192,7 +222,7 @@ test("full and scoped evidence paths and jobs run each lane with the same trace 
   }
 })
 
-test("LANES gives the three WebKit lanes 2 Playwright workers and the other lanes 3; the workers command prints only that value", () => {
+test("LANES gives ssr 3 Playwright workers and the WebKit and Chromium lanes 2; the workers command prints only that value", () => {
   assert.deepEqual(Object.fromEntries(Object.entries(LANES).map(([lane, { workers }]) => [lane, workers])), LANE_WORKERS)
   const workers = (...args) => spawnSync(process.execPath, ["scripts/quality/parallel-selection.mjs", ...args], { cwd: repo, encoding: "utf8" })
   for (const [lane, value] of Object.entries(LANE_WORKERS)) {
@@ -200,7 +230,8 @@ test("LANES gives the three WebKit lanes 2 Playwright workers and the other lane
     assert.deepEqual([run.status, run.stdout, run.stderr], [0, `${value}\n`, ""], lane)
   }
   for (const args of [[], ["workers"], ["workers", "pages"], ["workers", "webkit"], ["workers", "__proto__"], ["workers", "constructor"],
-    ["workers", "toString"], ["workers", ""], ["workers", "pages-webkit", "3"], ["lanes", "pages-webkit"], ["pages-webkit"]]) {
+    ["workers", "toString"], ["workers", ""], ["workers", "pages-webkit", "3"], ["lanes", "pages-webkit"], ["pages-webkit"],
+    ["workers", "pages-chromium"], ["workers", "pages-chromium-3"]]) {
     const run = workers(...args)
     assert.deepEqual([run.status, run.stdout], [2, ""], JSON.stringify(args))
     assert.match(run.stderr, /usage: parallel-selection\.mjs workers <lane>/, JSON.stringify(args))
@@ -224,10 +255,10 @@ test("a lane whose workers are not read from LANES stops before browsers or test
 })
 
 // A scoped pull request (plan.mjs scoped_lanes, preview-scoped-lane) runs parallel-lane.sh for each planned lane: the
-// WebKit lanes of the planned groups run 2 workers there too, the Chromium and SSR lanes 3.
+// WebKit and Chromium lanes of the planned groups run 2 workers there too, the SSR lane 3.
 test("the lanes that the plan schedules for a scoped change run with their LANES workers", () => {
   const cases = [
-    [["preview/tests/pages-app-flows.spec.ts"], ["Pages"], ["pages-chromium", "pages-webkit"]],
+    [["preview/tests/pages-app-flows.spec.ts"], ["Pages"], ["pages-chromium-1", "pages-chromium-2", "pages-webkit"]],
     [["preview/tests/forms-workflows.spec.ts", "preview/tests/navigation.spec.ts"], ["Components", "Patterns"],
       ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"]],
     [["preview/tests/data-display-ssr.spec.ts"], ["SSR"], ["ssr"]],
@@ -246,7 +277,7 @@ test("the lanes that the plan schedules for a scoped change run with their LANES
         assert.equal(run.status, 0, `${lane}: ${run.stderr}`)
         const cli = readFileSync(f.log, "utf8").split("\n").filter((line) => line.startsWith("node node_modules/playwright/cli.js "))
         assert.equal(cli.length, 1, lane)
-        assert.match(cli[0], new RegExp(` --workers=${lane.endsWith("-webkit") ? 2 : 3} --reporter=list,json `), lane)
+        assert.match(cli[0], new RegExp(` --workers=${lane === "ssr" ? 3 : 2} --reporter=list,json `), lane)
         assert.equal(cli[0].match(/--workers=/g).length, 1, lane)
       } finally { rmSync(f.root, { recursive: true, force: true }) }
     }
@@ -256,7 +287,7 @@ test("the lanes that the plan schedules for a scoped change run with their LANES
 test("an inherited trace profile is rejected before browsers or tests run", () => {
   for (const [script, target] of [["parallel-lane.sh", "patterns-webkit"], ["parallel-lane.sh", "pages-webkit"],
     ["parallel-lane.sh", "patterns-chromium-desktop"], ["parallel-lane.sh", "patterns-chromium-mobile"],
-    ["parallel-lane.sh", "pages-chromium"], ["parallel-lane.sh", "components-webkit"], ["parallel-lane.sh", "ssr"]]) {
+    ["parallel-lane.sh", "pages-chromium-1"], ["parallel-lane.sh", "components-webkit"], ["parallel-lane.sh", "ssr"]]) {
     for (const value of ["webkit-desktop-noscreencast", "chromium-desktop-noscreencast", "", "on"]) {
       const f = fixture()
       try {

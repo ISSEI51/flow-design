@@ -1,4 +1,4 @@
-/** Eight disjoint browser lanes: immutable raw evidence and a separate formal decision. A scoped pull request
+/** Nine disjoint browser lanes (LANES): immutable raw evidence and a separate formal decision. A scoped pull request
  * runs the lanes of its planned groups with the same selection, runner script and evidence files. */
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -235,7 +235,7 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
       artifact.sha !== env.GITHUB_SHA || !digest.test(artifact.digest ?? "") || artifact.digest !== `sha256:${artifact.zipSha256}`) reasons.push(where("GitHub artifact identity or ZIP digest is invalid"))
   const projects = Array.isArray(report.config?.projects) ? report.config.projects : []
   const filteredProjects = Array.isArray(report.config?.filteredProjects) ? report.config.filteredProjects : []
-  // workers: the lane's own value of LANES (2 for the WebKit lanes, 3 for the others), in both scopes
+  // workers: the lane's own value of LANES (3 for ssr, 2 for the WebKit and Chromium lanes), in both scopes
   if (!object(report.config) || report.config.version !== checkout.packages["@playwright/test"] || report.config.workers !== LANES[lane].workers ||
       report.config.maxFailures !== 0 || report.config.shard !== null || report.config.grepInvert !== null ||
       projects.map((p) => p.name).join() !== ["desktop", "mobile", "webkit", "webkit-mobile"].join() ||
@@ -368,8 +368,8 @@ export function selectJobs(listing, env) {
   if (!Array.isArray(listing?.jobs) || listing.total_count !== listing.jobs.length) throw new Error("GitHub attempt job list is incomplete")
   const laneNames = Object.keys(LANES).map((lane) => `preview-full-run1 (${lane})`)
   const listedLanes = listing.jobs.filter((job) => /^preview-full-run1 \(.+\)$/.test(job.name ?? ""))
-  if (listedLanes.length !== laneNames.length || listedLanes.some((job) => !laneNames.includes(job.name)))
-    throw new Error("GitHub attempt matrix jobs differ from the eight expected lanes")
+  const difference = differences(listedLanes.map((job) => job.name), laneNames)
+  if (difference) throw new Error(`GitHub attempt matrix jobs differ from the ${laneNames.length} expected lanes: ${difference}`)
   const named = (name) => currentAttemptJob(listing, env, name)
   return { lanes: Object.keys(LANES).map((lane) => ({ ...named(`preview-full-run1 (${lane})`), lane })),
     plan: named("plan"), static: named("static"), aggregate: named("preview-full-run1"),
@@ -384,16 +384,50 @@ export function requireCurrentLaneArtifacts(listing, env) {
   const expected = Object.keys(LANES).map((lane) => `${prefix}${lane}`)
   const current = listing.artifacts.map((artifact) => artifact.name).filter((name) => name?.startsWith(prefix) &&
     name !== `${prefix}raw-verdict` && name !== `${prefix}verdict`)
-  if (current.length !== expected.length || current.some((name) => !expected.includes(name)) ||
-      new Set(current).size !== current.length) throw new Error("GitHub attempt artifacts differ from the eight expected lanes")
+  const difference = differences(current, expected)
+  if (difference) throw new Error(`GitHub attempt artifacts differ from the ${expected.length} expected lanes: ${difference}`)
 }
 
-const differences = (actual, expected) => {
+function differences(actual, expected) {
   const extra = actual.filter((name) => !expected.includes(name))
   const missing = expected.filter((name) => !actual.includes(name))
   const repeated = actual.filter((name, i) => actual.indexOf(name) !== i)
   return extra.length || missing.length || repeated.length ?
     `missing ${JSON.stringify(missing)}, extra ${JSON.stringify(extra)}, repeated ${JSON.stringify(repeated)}` : null
+}
+
+/**
+ * The full run's saved lane selections (selection.json of every lane in LANES) together are exactly the judged checkout's
+ * partition, each test ID in one lane: an ID saved by two lanes (for example by both pages-chromium shards), an ID that
+ * no lane saved, an ID outside the partition and a lane without a saved selection are reasons. inspectLane separately
+ * compares each lane's saved selection with that lane's part of the partition.
+ */
+export function fullCoverageProblems({ laneSelections, selectionByLane }) {
+  const expected = new Map()
+  for (const lane of Object.keys(LANES)) for (const test of selectionByLane[lane] ?? []) expected.set(testIdentity(test), lane)
+  const owner = new Map()
+  const repeated = []
+  const outside = []
+  const absent = Object.keys(LANES).filter((lane) => !Array.isArray(laneSelections[lane]))
+  for (const lane of Object.keys(LANES)) for (const test of Array.isArray(laneSelections[lane]) ? laneSelections[lane] : []) {
+    if (!object(test) || typeof test.project !== "string" || typeof test.file !== "string" || !Array.isArray(test.titles)) {
+      outside.push(`invalid selection entry (${lane})`)
+      continue
+    }
+    const key = testIdentity(test)
+    if (owner.has(key)) repeated.push(`${key} (${owner.get(key)}, ${lane})`)
+    else owner.set(key, lane)
+    if (!expected.has(key)) outside.push(`${key} (${lane})`)
+  }
+  for (const lane of Object.keys(laneSelections)) if (!Object.hasOwn(LANES, lane)) outside.push(`unknown lane ${lane}`)
+  const missing = [...expected.keys()].filter((key) => !owner.has(key))
+  const first = (items) => items.slice(0, 5).join("; ")
+  return [
+    ...(absent.length ? [`full: ${absent.length} lanes have no saved selection: ${absent.join(", ")}`] : []),
+    ...(repeated.length ? [`full: ${repeated.length} test IDs are selected by more than one lane: ${first(repeated)}`] : []),
+    ...(outside.length ? [`full: ${outside.length} selected test IDs are outside the judged partition: ${first(outside)}`] : []),
+    ...(missing.length ? [`full: ${missing.length} test IDs of the judged partition are in no lane: ${first(missing)}`] : []),
+  ]
 }
 
 /** Every scoped matrix job of this attempt, exactly the planned lanes: a missing, extra or repeated lane fails. */
@@ -487,6 +521,7 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
   const summaries = []
   const failures = []
   const runners = []
+  const laneSelections = {}
   for (const lane of Object.keys(LANES)) {
     const artifact = await (deps.verifiedArtifact ?? verifiedArtifact)({ repository: env.GITHUB_REPOSITORY, token, get,
       runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, sha: env.GITHUB_SHA, metadataSha,
@@ -501,7 +536,9 @@ export async function collectRaw({ dir, env, checkout, get, token, selectionByLa
     failures.push(...result.failures)
     runners.push(result.runner)
     if (result.summary) summaries.push(result.summary)
+    try { laneSelections[lane] = selectedFromFiles(join(dir, lane)).selected } catch { laneSelections[lane] = undefined }
   }
+  reasons.push(...fullCoverageProblems({ laneSelections, selectionByLane }))
   if (new Set(failures.map((failure) => failure.id)).size !== failures.length) reasons.push("duplicate failure ID across lanes")
   return { reasons, failures, summaries, artifacts, jobs, runners }
 }

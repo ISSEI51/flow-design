@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 
 export function enginesForLane(lane) {
   if (lane === "ssr") return ["chromium", "webkit"]
-  if (/^patterns-chromium-(desktop|mobile)$/.test(lane) || /^(pages|components)-chromium$/.test(lane)) return ["chromium"]
+  if (/^patterns-chromium-(desktop|mobile)$/.test(lane) || /^pages-chromium-[12]$/.test(lane) || lane === "components-chromium") return ["chromium"]
   if (/^(patterns|pages|components)-webkit$/.test(lane)) return ["webkit"]
   throw new Error(`unknown lane ${lane}`)
 }

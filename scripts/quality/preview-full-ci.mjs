@@ -44,6 +44,9 @@ import { verifiedArtifact } from "./github-artifact.mjs"
 
 export const RUN_JOBS = { 1: "preview-full-run1" }
 export const NEEDED_JOBS = ["plan", "static", RUN_JOBS[1]]
+// workers：1 台で全 project を順に実行する全件の検品（scripts/verify/full-common.sh の WORKERS=3）が env.json に書く値。
+// CI の並列 lane の workers ではない。lane の workers は LANES（scripts/quality/parallel-selection.mjs）だけで決まり、
+// scripts/quality/parallel-full-ci.mjs が lane ごとに確かめる（ssr 3、WebKit と Chromium の lane 2）。
 export const FIXED = { workers: 3, port: 5489 }
 const fullSha = /^[a-f0-9]{40}$/
 /** 記録の開始と終了、判定の job の checkout で同じでなければならないファイル */

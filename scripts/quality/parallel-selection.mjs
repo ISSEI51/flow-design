@@ -1,4 +1,4 @@
-/** Deterministic, disjoint selection of the eight Linux browser lanes. */
+/** Deterministic, disjoint selection of the nine Linux browser lanes. */
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
@@ -8,21 +8,90 @@ import { fileURLToPath } from "node:url"
 
 // workers is the lane's Playwright --workers. It is defined only here: lane-start records it, parallel-lane.sh runs the
 // lane with it (`node scripts/quality/parallel-selection.mjs workers <lane>`), and the same-project listing and the
-// judges (aggregate, judge, scoped-judge) check the report and the records against it. The three WebKit lanes run 2
-// workers and the other lanes 3; the tests, expectations, timeouts and retries are the same for both values. Basis
-// (docs/quality/ci-verification.md): diagnostic run 48424381619 ran the whole pages-webkit selection with 3 and 2
-// workers on the same runner (6 runners); with 2 workers each test took 0.70-0.72 times as long and the lane 3.4-6.7%
-// longer, and no test failed in 12 runs. 2 workers on the slowest observed runners (EPYC 7763) is not measured.
+// judges (aggregate, judge, scoped-judge) check the report and the records against it. ssr runs 3 workers and every
+// other lane 2 (the three WebKit lanes and the five Chromium lanes); the tests, expectations, timeouts, retries and
+// traces are the same for both values. Basis (docs/quality/ci-verification.md):
+// - WebKit: diagnostic run 48424381619 ran the whole pages-webkit selection with 3 and 2 workers on the same runner
+//   (6 runners); with 2 workers each test took 0.70-0.72 times as long and the lane 3.4-6.7% longer, and no test failed
+//   in 12 runs.
+// - Chromium: diagnostic run 48627620836 (ee7c1f8 + 5 diagnostic files, 16 runners) ran the whole selection of each of
+//   the four former Chromium lanes with 3 and 2 workers on the same runner. The median of the per-test ratio of
+//   2 workers to 3 workers was 0.694-0.739 per lane (duration-weighted 0.711-0.748) and the lane took 1.043-1.163 times
+//   as long; 35 of 17,512 test executions failed with 3 workers and 8 with 2 workers, 7 of the 8 being tests that also
+//   failed with 3 workers in the same job. pages-chromium was not measured on EPYC 7763, and the failure rate with
+//   2 workers was measured only with the ee7c1f8 tests.
+// pages-chromium is split by spec file into pages-chromium-1 and pages-chromium-2 (PAGES_CHROMIUM_SHARDS) so that the
+// longer 2-worker lane runs on two runners.
 export const LANES = Object.freeze({
   ssr: { group: "ssr", projects: ["desktop", "mobile", "webkit", "webkit-mobile"], workers: 3 },
-  "patterns-chromium-desktop": { group: "patterns", projects: ["desktop"], workers: 3 },
-  "patterns-chromium-mobile": { group: "patterns", projects: ["mobile"], workers: 3 },
+  "patterns-chromium-desktop": { group: "patterns", projects: ["desktop"], workers: 2 },
+  "patterns-chromium-mobile": { group: "patterns", projects: ["mobile"], workers: 2 },
   "patterns-webkit": { group: "patterns", projects: ["webkit", "webkit-mobile"], workers: 2 },
-  "pages-chromium": { group: "pages", projects: ["desktop", "mobile"], workers: 3 },
+  "pages-chromium-1": { group: "pages", projects: ["desktop", "mobile"], workers: 2 },
+  "pages-chromium-2": { group: "pages", projects: ["desktop", "mobile"], workers: 2 },
   "pages-webkit": { group: "pages", projects: ["webkit", "webkit-mobile"], workers: 2 },
-  "components-chromium": { group: "components", projects: ["desktop", "mobile"], workers: 3 },
+  "components-chromium": { group: "components", projects: ["desktop", "mobile"], workers: 2 },
   "components-webkit": { group: "components", projects: ["webkit", "webkit-mobile"], workers: 2 },
 })
+/**
+ * The pages-chromium lane of each Pages spec file (desktop and mobile tests of a file go to the same lane). The table
+ * is the measured split: each file's weight is the mean, over the four pages-chromium jobs of diagnostic run
+ * 48627620836 (Xeon 6975P-C x2, EPYC 9V74 x2), of the summed 2-worker durations of its tests; files were sorted by
+ * weight (descending, then name) and each was put in the lane with the smaller sum (pages-chromium-1 on a tie). The
+ * weights add up to 2,151.7 s and 2,153.5 s. A spec file that is not in the table (added after the measurement) goes to
+ * pagesChromiumLaneOf's SHA-256 fallback, so every Pages Chromium test belongs to exactly one of the two lanes.
+ */
+export const PAGES_CHROMIUM_SHARDS = Object.freeze({
+  "pages-administration-members.spec.ts": 1,
+  "pages-administration-roles.spec.ts": 1,
+  "pages-administration-screenshots.spec.ts": 1,
+  "pages-analytics-comparison.spec.ts": 2,
+  "pages-analytics-drill-down.spec.ts": 2,
+  "pages-analytics-logic.spec.ts": 1,
+  "pages-analytics-overview.spec.ts": 1,
+  "pages-analytics-screenshots.spec.ts": 1,
+  "pages-app-flows.spec.ts": 2,
+  "pages-app-review-gaps.spec.ts": 2,
+  "pages-app-screenshots.spec.ts": 2,
+  "pages-app-shell.spec.ts": 1,
+  "pages-authentication-administration-i18n.spec.ts": 2,
+  "pages-authentication-initial-setup.spec.ts": 1,
+  "pages-authentication-layout.spec.ts": 1,
+  "pages-authentication-recheck.spec.ts": 1,
+  "pages-authentication-recovery.spec.ts": 1,
+  "pages-authentication-sign-in.spec.ts": 2,
+  "pages-authentication-sign-up.spec.ts": 2,
+  "pages-dashboard-operational.spec.ts": 2,
+  "pages-dashboard-strategic.spec.ts": 1,
+  "pages-data-management-flow.spec.ts": 2,
+  "pages-data-management-forms.spec.ts": 2,
+  "pages-data-management-list.spec.ts": 2,
+  "pages-data-management-screenshots.spec.ts": 2,
+  "pages-foundation-fixture.spec.ts": 1,
+  "pages-foundation-harness.spec.ts": 2,
+  "pages-foundation-preview.spec.ts": 1,
+  "pages-foundation-registry.spec.ts": 1,
+  "pages-foundation-routes.spec.ts": 1,
+  "pages-foundation-service.spec.ts": 2,
+  "pages-foundation-shell.spec.ts": 2,
+  "pages-review-probes.spec.ts": 1,
+  "pages-settings-navigation.spec.ts": 1,
+  "pages-settings-notifications.spec.ts": 1,
+  "pages-settings-organization.spec.ts": 1,
+  "pages-settings-profile.spec.ts": 2,
+  "pages-settings-screenshots.spec.ts": 2,
+  "pages-workflows-import.spec.ts": 1,
+  "pages-workflows-registration.spec.ts": 1,
+  "pages-workflows-screenshots.spec.ts": 2,
+})
+/** pages-chromium-1 or pages-chromium-2 for a Pages spec file: the table, else the parity of the first byte of SHA-256. */
+export function pagesChromiumLaneOf(file) {
+  if (typeof file !== "string" || !file) throw new Error(`invalid Pages spec file ${JSON.stringify(file)}`)
+  const shard = Object.hasOwn(PAGES_CHROMIUM_SHARDS, file) ? PAGES_CHROMIUM_SHARDS[file]
+    : parseInt(createHash("sha256").update(file).digest("hex").slice(0, 2), 16) % 2 + 1
+  return `pages-chromium-${shard}`
+}
+const chromiumProject = (project) => project === "desktop" || project === "mobile"
 export const GROUPS = ["ssr", "patterns", "pages", "components"]
 /** plan.mjs preview_groups labels and the lane group each one selects. */
 export const PLAN_GROUPS = Object.freeze({ Components: "components", Patterns: "patterns", Pages: "pages", SSR: "ssr" })
@@ -101,8 +170,8 @@ export function selectionFromListings(listings) {
     if (test.expectedStatus !== full.expectedStatus || test.timeout !== full.timeout ||
         JSON.stringify(test.annotations) !== JSON.stringify(full.annotations)) throw new Error(`${group} changes test configuration ${key}`)
     assigned.add(key)
-    const lane = group === "ssr" ? "ssr" : group === "patterns" && ["desktop", "mobile"].includes(test.project)
-      ? `patterns-chromium-${test.project}` : `${group}-${["desktop", "mobile"].includes(test.project) ? "chromium" : "webkit"}`
+    const lane = group === "ssr" ? "ssr" : !chromiumProject(test.project) ? `${group}-webkit`
+      : group === "patterns" ? `patterns-chromium-${test.project}` : group === "pages" ? pagesChromiumLaneOf(test.file) : `${group}-chromium`
     byLane[lane].push(test)
   }
   if (assigned.size !== universe.size || Object.values(byLane).some((tests) => !tests.length)) throw new Error("lane partition is incomplete")

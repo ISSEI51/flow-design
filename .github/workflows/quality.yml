@@ -109,7 +109,7 @@ jobs:
       - run: npm run site:typecheck
       - run: npm run registry:verify
       - run: node --test scripts/registry/tests/artifact-integrity.test.mjs
-      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs scripts/verify/measure-runtime-versions.test.mjs scripts/verify/runner-info.test.mjs
+      - run: node --test scripts/quality/github-artifact.test.mjs scripts/quality/publication-gate.test.mjs scripts/quality/site-update-gate.test.mjs scripts/quality/site-update-artifact.test.mjs scripts/quality/check-source-archive.test.mjs scripts/quality/check-release-http.test.mjs scripts/quality/preview-full-ci.test.mjs scripts/quality/parallel-full-ci.test.mjs scripts/quality/parallel-chromium-lanes.test.mjs scripts/quality/verify-release-date-only.test.mjs scripts/quality/release-date-integration-fixture.test.mjs scripts/quality/date-only-ci.test.mjs scripts/verify/full-scripts.test.mjs scripts/verify/verdict-entry.test.mjs scripts/verify/parallel-lane.test.mjs scripts/verify/quality-summary.test.mjs scripts/verify/check-skill-fixtures.test.mjs scripts/verify/measure-runtime-versions.test.mjs scripts/verify/runner-info.test.mjs
       - run: npm run quality:site
       - run: npm run quality:artifact
 
@@ -325,10 +325,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Eight disjoint browser lanes. Each runner uses the existing project definitions
+  # Nine disjoint browser lanes. Each runner uses the existing project definitions
   # and the lane's Playwright workers from LANES in scripts/quality/parallel-selection.mjs
-  # (2 for the three WebKit lanes, 3 for the others). A failure in one lane does not
-  # cancel the others.
+  # (3 for ssr, 2 for the WebKit and Chromium lanes). pages-chromium is split by spec
+  # file into pages-chromium-1 and pages-chromium-2 (PAGES_CHROMIUM_SHARDS). A failure
+  # in one lane does not cancel the others.
   preview-full-lane:
     name: preview-full-run1 (${{ matrix.lane }})
     needs: [plan, static]
@@ -343,7 +344,8 @@ jobs:
           - patterns-chromium-desktop
           - patterns-chromium-mobile
           - patterns-webkit
-          - pages-chromium
+          - pages-chromium-1
+          - pages-chromium-2
           - pages-webkit
           - components-chromium
           - components-webkit
@@ -397,7 +399,7 @@ jobs:
           retention-days: 7
 
   # Keep the established check name while preserving a separate raw result for
-  # the eight real lanes. The aggregate runs after every matrix result.
+  # the nine real lanes. The aggregate runs after every matrix result.
   preview-full-run1:
     needs: [plan, static, preview-full-lane]
     if: ${{ always() && needs.plan.outputs.date_only != 'true' && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}

@@ -1,10 +1,10 @@
 # Linux 全件検品の失敗記録と v0.1.0 公開判断
 
-[公開判断の正本](../web/registry-gallery/quality-release.md#publication-decision-for-verification-findings)を適用する。この文書は失敗の一件ごとの記録方法を定める。現行の台帳、7つのLinuxブラウザlane、raw artifact、`preview-full-review` と `preview-full` の判定契約は[CI検品の運用](ci-verification.md)に記す。v0.1.0 Pages gate は同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を別に判定し、全件laneの終了を待たない。
+[公開判断の正本](../web/registry-gallery/quality-release.md#publication-decision-for-verification-findings)を適用する。この文書は失敗の一件ごとの記録方法を定める。現行の台帳、9つのLinuxブラウザlane、raw artifact、`preview-full-review` と `preview-full` の判定契約は[CI検品の運用](ci-verification.md)に記す。v0.1.0 Pages gate は同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を別に判定し、全件laneの終了を待たない。
 
 ## 順序と原票
 
-1. 固定候補の正式Linux Qualityで必要なjobと排他的な7ブラウザlaneを起動する。失敗を予期しても省略しない。公開と並行でき、v0.1.0 Pages gateは終了を待たない。run ID、attempt、checkout SHA/tree、runner、Node/Playwright/ブラウザ、各job・laneのexit、`selection.json`、`selection.txt`、Playwright `report.json`、`raw-verdict.json`、最終 `verdict.json`、ログ、利用可能なtrace・screenshot、GitHub artifact ID/digestと実ZIPを、得られた時点で保全する。生のfailをpassに書き換えず、後の合格でも消さない。
+1. 固定候補の正式Linux Qualityで必要なjobと排他的な9ブラウザlaneを起動する。失敗を予期しても省略しない。公開と並行でき、v0.1.0 Pages gateは終了を待たない。run ID、attempt、checkout SHA/tree、runner、Node/Playwright/ブラウザ、各job・laneのexit、`selection.json`、`selection.txt`、Playwright `report.json`、`raw-verdict.json`、最終 `verdict.json`、ログ、利用可能なtrace・screenshot、GitHub artifact ID/digestと実ZIPを、得られた時点で保全する。生のfailをpassに書き換えず、後の合格でも消さない。
 2. 失敗した各test・job・laneを原ログと照合し、期待値、実際値、停止した操作、まだ到達していない保証を分ける。限定対照や製品の実操作で原因と影響を調べる。別OSや再実行の合格だけでCI固有・解消済みと断定しない。
 3. 結果を得た一件ごとに、重大な製品・安全性・セキュリティ・データ整合・アクセシビリティ・権利の問題か、測定できたCI/試験条件か、軽微な問題か、未確定かを記録する。重大な問題は修正または安全に除外し、除外できなければ公開を保留する。未確定の保証を合格として扱わず、利用者向け既知事項に記す。v0.1.0初回公開では全件合格や全失敗の例外承認を必須としない。公開後に得た原票も同じ手順で記録する。
 4. 製品・試験・配布物を変更した場合は通常PR、独立レビュー、必要な限定対照、新しい固定候補の正式Linux原票を用意する。期待値の緩和、期限延長、skip、retry追加で合格を作らない。公開日だけの差分は別に[日付限定条件](../web/registry-gallery/quality-release.md#publication-decision-for-verification-findings)を証明する。

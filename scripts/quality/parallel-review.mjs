@@ -12,14 +12,14 @@ const repositoryLink = (value, repo) => {
   } catch { return false }
 }
 
-/** All eight artifact IDs and digests, all job IDs and all failure IDs are review-bound. */
+/** The artifact IDs and digests and the job IDs of all lanes in LANES, and all failure IDs, are review-bound. */
 export function parallelReviewProblems({ env, checkout, environment, approvals, run, pull, jobs, reviewerAccess,
   artifacts, laneJobs, aggregateJob, reviewJob, failures, reviewNeed }) {
   const reasons = []
   const requiredLanes = Object.keys(LANES).sort()
   if (!same(artifacts.map((item) => item.lane).sort(), requiredLanes) ||
       !same(laneJobs.map((item) => item.lane).sort(), requiredLanes))
-    reasons.push("review does not contain exactly the eight expected lanes")
+    reasons.push(`review does not contain exactly the ${requiredLanes.length} expected lanes`)
   const required = environment?.protection_rules?.filter((rule) => rule.type === "required_reviewers") ?? []
   if (environment?.name !== "linux-full-failure-review" || environment?.can_admins_bypass !== false || required.length !== 1 ||
       required[0].prevent_self_review !== true || !required[0].reviewers?.length) reasons.push("protected review Environment is not configured")

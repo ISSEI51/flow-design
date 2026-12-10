@@ -119,6 +119,30 @@ test("a scoped run fails for missing, extra or mismatched lanes and for a failed
   }
 })
 
+// The Pages group runs pages-chromium-1, pages-chromium-2 and pages-webkit; a plan or judge with the former single
+// pages-chromium lane, or with one of the two shards only, fails.
+test("a scoped Pages run passes with both Pages Chromium shards and fails without one or with the former single lane", () => {
+  const pages = JSON.stringify(["pages-chromium-1", "pages-chromium-2", "pages-webkit"])
+  const value = (lanes, judged = lanes) => {
+    const v = needs({ preview: "true", preview_groups: "Pages", scoped_lanes: lanes })
+    v["preview-scoped-lane"].result = "success"
+    v["preview-scoped"] = { result: "success", outputs: { lanes: judged } }
+    return v
+  }
+  const passed = run(value(pages))
+  assert.equal(passed.code, 0, JSON.stringify(passed.verdict.problems))
+  for (const [name, lanes, judged, problem] of [
+    ["plan and judge list the former single lane", JSON.stringify(["pages-chromium", "pages-webkit"]), undefined,
+      /plan.outputs.scoped_lanes: expected \["pages-chromium-1","pages-chromium-2","pages-webkit"\]/],
+    ["plan and judge omit pages-chromium-2", JSON.stringify(["pages-chromium-1", "pages-webkit"]), undefined, /plan.outputs.scoped_lanes/],
+    ["judge inspected pages-chromium-1 only", pages, JSON.stringify(["pages-chromium-1", "pages-webkit"]), /preview-scoped.outputs.lanes/],
+  ]) {
+    const result = run(value(lanes, judged))
+    assert.equal(result.code, 1, name)
+    assert.match(result.verdict.problems.join("\n"), problem, name)
+  }
+})
+
 test("outside a scoped run, the scoped lanes and judge must be skipped and the plan lists no lane", () => {
   for (const flags of [{}, { full: "true", preview: "true", site: "true", registry: "true" }]) {
     const base = () => {
