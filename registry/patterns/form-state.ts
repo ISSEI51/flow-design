@@ -269,6 +269,9 @@ export function useFormState<V extends FormValues>({
   const generation = React.useRef(0)
   const scopeRef = React.useRef(scopeKey)
   const submittingRef = React.useRef(false)
+  // 実行中の送信と、その結果を照合する世代。Suspense の再表示で、新しい世代に引き継ぐ（下のアンマウントの effect）。
+  // reset とスコープの変更で消す（その送信の結果は使わない。再表示でも引き継がない）
+  const submitOpRef = React.useRef<{ generation: number } | null>(null)
   const optionsRef = React.useRef({ requireChanges })
 
   React.useLayoutEffect(() => {
@@ -412,6 +415,7 @@ export function useFormState<V extends FormValues>({
     generation.current++
     cancelJobs()
     submittingRef.current = false
+    submitOpRef.current = null
     update((s) => (s.owner === guard ? s : { ...scopeStart, epoch: s.epoch + 1 }))
   }, [guard, scopeKey, scopeStart, cancelJobs, update])
 
@@ -486,10 +490,15 @@ export function useFormState<V extends FormValues>({
   // StrictMode の effect の再実行（開発時）は、cleanup の直後に同じインスタンスで setup を実行し、state を残す。
   // その前に利用者の操作で始めた保存を無効にすると、status が submitting のまま残り、もう一度保存できなくなる。
   // 再実行の cleanup と setup は同じ同期の処理の中で続くため、cleanup の後の microtask で、setup が実行されていない場合だけ進める
-  // （react-dom 19.3.1 の doubleInvokeEffectsOnFiber で確かめた）
+  // （react-dom 19.3.1 の doubleInvokeEffectsOnFiber で確かめた）。
+  // Suspense が内容を隠すと、cleanup が実行され、microtask で世代を進める（アンマウントと区別できない）。再表示では setup だけを
+  // 実行し、state（submitting）は残る。setup の時点で実行中の送信が古い世代なら、新しい世代に引き継ぎ、再表示の後に届いた結果を
+  // 反映する（useInstantSave と同じ）。非表示の間に届いた結果は、アンマウントの後の結果と区別できないため捨てる（submitting のまま残る）
   const mountedRef = React.useRef(false)
   React.useLayoutEffect(() => {
     mountedRef.current = true
+    const op = submitOpRef.current
+    if (op && op.generation !== generation.current) op.generation = generation.current
     return () => {
       mountedRef.current = false
       cancelJobs()
@@ -549,6 +558,7 @@ export function useFormState<V extends FormValues>({
       generation.current++
       cancelJobs()
       submittingRef.current = false
+      submitOpRef.current = null
       update((s) => (s.owner === guard ? emptyState(values ?? s.baseline, s.epoch + 1, guard) : s))
       return true
     },
@@ -620,6 +630,7 @@ export function useFormState<V extends FormValues>({
    * - 送信した時点の値を確定し、保存の処理に渡す。保存中に入力した値は、保存した値として扱わない。
    * - 保存の処理の例外：FormSaveError はその outcome。それ以外の例外は、サーバーで処理が終わっている可能性があるため unknown。
    * - 保存の間に reset、スコープの変更、アンマウントがあった場合は、結果で状態を変えず、onSuccess を呼ばない（false）。
+   *   Suspense が内容を隠して再び表示した場合は、再表示の後に届いた結果を反映する（隠している間に届いた結果は使わない）。
    */
   const handleSubmit = React.useCallback(
     (
@@ -648,7 +659,8 @@ export function useFormState<V extends FormValues>({
           return false
         }
         submittingRef.current = true
-        const gen = generation.current
+        const op = { generation: generation.current }
+        submitOpRef.current = op
         const snapshot = s.values
         const submitValues = getSubmitValues()
         const sentFields = Object.keys(submitValues) as (keyof V)[]
@@ -662,8 +674,9 @@ export function useFormState<V extends FormValues>({
               ? { status: "failed", formError: error.message }
               : { status: "unknown", formError: error instanceof FormSaveError ? error.message : UNKNOWN_MESSAGE }
         }
-        // 古い世代の結果は使わない（別のレコード、別のスコープ、アンマウントの後）
-        if (gen !== generation.current || !mountedRef.current) return false
+        // 古い世代の結果は使わない（別のレコード、別のスコープ、アンマウントの後、Suspense で隠している間）
+        if (op.generation !== generation.current || !mountedRef.current) return false
+        if (submitOpRef.current === op) submitOpRef.current = null
         submittingRef.current = false
         if (outcome.status === "success") {
           const latest = stateRef.current

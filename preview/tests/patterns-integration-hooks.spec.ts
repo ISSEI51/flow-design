@@ -534,3 +534,129 @@ test.describe("shared hooks: unmount (no StrictMode, as in the production build)
     expect(entries).toHaveLength(2)
   })
 })
+
+test.describe("shared hooks: Suspense hides and re-shows the content during a save (no StrictMode, as in the production build)", { tag: "@webkit" }, () => {
+  // 同期の更新（__h.setScope("suspend:<scope>")）で兄弟の部品を suspend させ、Suspense が保存中の内容を隠す（layout effect の cleanup）。
+  // __h.setScope(<scope>) で再表示する（setup だけを実行し、state は残る）。hook は再表示の setup で、実行中の保存を新しい世代に引き継ぐ。
+  // 隠している間に届いた結果は、アンマウントの後の結果と区別できないため捨てる（保存中のまま残る。既知の制限のため、検品しない）
+  type HideShow = { submit: () => void; reset: () => void; change: (next: boolean) => void; flush: (label: string) => void }
+  const act = <K extends keyof HideShow>(page: Page, fn: K, ...args: Parameters<HideShow[K]>) =>
+    page.evaluate(([f, a]) => {
+      const probe = (window as unknown as { __h: { hook: (n: string) => Record<string, (...x: unknown[]) => void> } }).__h.hook("hideShow")
+      probe[f as string](...(a as unknown[]))
+    }, [fn, args] as const)
+  const probe = (page: Page) => dom<Record<string, unknown>>(page, "hide-show")
+  const entries = async (page: Page, kind: string) => (await log(page)).filter((l) => l.kind === kind)
+  async function hide(page: Page, scope: string) {
+    await h(page, "setScope", `suspend:${scope}`)
+    await expect(page.getByTestId("suspended")).toBeVisible()
+    await settle(page)
+  }
+  async function show(page: Page, scope: string) {
+    await h(page, "setScope", scope)
+    await expect(page.getByTestId("suspended")).toHaveCount(0)
+    await expect(page.getByTestId("committed")).toHaveText(scope)
+    await settle(page)
+  }
+
+  test("form state, instant save and autosave: a response that arrives after the re-show is applied, and the next save is sent", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    await act(page, "submit")
+    await act(page, "change", true)
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    // flush を 2 回：1 回目は保存を始め、2 回目は実行中の保存の後に最新の値を確かめる
+    await act(page, "flush", "first")
+    await act(page, "flush", "second")
+    await settle(page)
+    expect(await probe(page)).toEqual({ scope: "A", form: "submitting", submitting: true, instant: "saving", value: "a1", autosave: "saving" })
+    expect((await calls(page)).map((c) => [c.kind, c.done, c.aborted])).toEqual([
+      ["hide-show-form", false, false],
+      ["hide-show-instant", false, false],
+      ["hide-show-autosave", false, false],
+    ])
+    await hide(page, "A")
+    // 隠した時点で、即時保存と自動保存の待機は中止される（アンマウントと同じ）
+    expect((await calls(page)).map((c) => [c.kind, c.done, c.aborted])).toEqual([
+      ["hide-show-form", false, false],
+      ["hide-show-instant", false, true],
+      ["hide-show-autosave", false, true],
+    ])
+    await show(page, "A")
+    expect(await probe(page)).toEqual({ scope: "A", form: "submitting", submitting: true, instant: "saving", value: "a1", autosave: "saving" })
+    const [form, instant, autosave] = await calls(page)
+    await h(page, "resolve", form.id, { status: "success" })
+    await h(page, "resolve", instant.id, undefined)
+    await h(page, "resolve", autosave.id, undefined)
+    await settle(page)
+    // 再表示の後に届いた結果を反映し、保存中のまま残らない
+    expect(await probe(page)).toEqual({ scope: "A", form: "succeeded", submitting: false, instant: "saved", value: "a1", autosave: "saved" })
+    expect(await entries(page, "hide-show-onSuccess")).toEqual([{ kind: "hide-show-onSuccess", scope: "A" }])
+    expect(await entries(page, "hide-show-submitted")).toEqual([{ kind: "hide-show-submitted", scope: "A", ok: true }])
+    expect(await entries(page, "hide-show-flushed")).toEqual([
+      { kind: "hide-show-flushed", label: "first", ok: true },
+      { kind: "hide-show-flushed", label: "second", ok: true },
+    ])
+    // 次の送信、変更、保存も送る
+    await act(page, "submit")
+    await act(page, "change", false)
+    await h(page, "setText", "A", "a2")
+    await settle(page)
+    await act(page, "flush", "third")
+    await settle(page)
+    expect((await calls(page)).slice(3).map((c) => [c.kind, c.payload, c.done])).toEqual([
+      ["hide-show-form", { name: "A-name" }, false],
+      ["hide-show-instant", false, false],
+      ["hide-show-autosave", "a2", false],
+    ])
+    expect(await entries(page, "hide-show-change")).toEqual([
+      { kind: "hide-show-change", ok: true },
+      { kind: "hide-show-change", ok: true },
+    ])
+  })
+
+  test("form state and autosave: a save invalidated by a scope change before the content is hidden is not applied after the re-show", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    await act(page, "submit")
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await act(page, "flush", "A")
+    await settle(page)
+    expect((await calls(page)).map((c) => [c.kind, c.scope, c.done])).toEqual([
+      ["hide-show-form", "A", false],
+      ["hide-show-autosave", "A", false],
+    ])
+    await setScope(page, "B")
+    expect(await probe(page)).toEqual({ scope: "B", form: "idle", submitting: false, instant: "idle", value: "b0", autosave: "saved" })
+    await hide(page, "B")
+    await show(page, "B")
+    const [form, autosave] = await calls(page)
+    await h(page, "resolve", form.id, { status: "success" })
+    await h(page, "resolve", autosave.id, undefined)
+    await settle(page)
+    // スコープ A の結果は、再表示の後も、スコープ B の状態を変えない
+    expect(await probe(page)).toEqual({ scope: "B", form: "idle", submitting: false, instant: "idle", value: "b0", autosave: "saved" })
+    expect(await entries(page, "hide-show-onSuccess")).toEqual([])
+    expect(await entries(page, "hide-show-submitted")).toEqual([{ kind: "hide-show-submitted", scope: "A", ok: false }])
+    expect(await entries(page, "hide-show-flushed")).toEqual([{ kind: "hide-show-flushed", label: "A", ok: false }])
+  })
+
+  test("form state: a submit invalidated by reset before the content is hidden is not applied after the re-show", async ({ page }) => {
+    await open(page, "hide-show", { strict: false })
+    await act(page, "submit")
+    await settle(page)
+    expect(await probe(page)).toMatchObject({ form: "submitting", submitting: true })
+    await act(page, "reset")
+    await settle(page)
+    expect(await entries(page, "hide-show-reset")).toEqual([{ kind: "hide-show-reset", ok: true }])
+    expect(await probe(page)).toMatchObject({ form: "idle", submitting: false })
+    await hide(page, "A")
+    await show(page, "A")
+    const [form] = await calls(page)
+    await h(page, "resolve", form.id, { status: "success" })
+    await settle(page)
+    expect(await probe(page)).toMatchObject({ form: "idle", submitting: false })
+    expect(await entries(page, "hide-show-onSuccess")).toEqual([])
+    expect(await entries(page, "hide-show-submitted")).toEqual([{ kind: "hide-show-submitted", scope: "A", ok: false }])
+  })
+})

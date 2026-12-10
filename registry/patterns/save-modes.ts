@@ -84,9 +84,10 @@ export function useInstantSave<T>({
   React.useLayoutEffect(() => {
     const slot = slotRef.current
     if (slot.owner === guard) {
-      // 同じスコープで layout effect をもう一度実行した（StrictMode の effect の再実行。開発時）。useScopeGuard は世代を進め、
-      // 実行中の処理の Ticket は最新ではなくなるが、この hook の state（保存中）は残る。利用者の操作で始めた処理は setup が
-      // 始め直さないため、新しい世代の Ticket で引き継ぐ（引き継がないと、結果を反映できず、保存中のまま残る）
+      // 同じスコープで layout effect をもう一度実行した（StrictMode の effect の再実行（開発時）と、Suspense の再表示）。
+      // useScopeGuard は世代を進め、実行中の処理の Ticket は最新ではなくなるが、この hook の state（保存中）は残る。
+      // 利用者の操作で始めた処理は setup が始め直さないため、新しい世代の Ticket で引き継ぐ（引き継がないと、結果を反映できず、
+      // 保存中のまま残る）。Suspense で隠している間に届いた結果は、引き継ぐ前のため捨てる（保存中のまま残る）
       if (slot.op && !guard.isCurrent(slot.op.ticket)) slot.op.ticket = guard.begin("instant-save")
       return
     }
@@ -222,6 +223,9 @@ export function useAutosave<T>({
   const generation = React.useRef(0)
   const scopeRef = React.useRef(scopeKey)
   const controllerRef = React.useRef<AbortController | null>(null)
+  // 実行中の保存と、その結果を照合する世代。Suspense の再表示で、新しい世代に引き継ぐ（下のアンマウントの effect）。
+  // スコープの変更で消す（その保存の結果は使わない。再表示でも引き継がない）
+  const opRef = React.useRef<{ generation: number } | null>(null)
 
   // スコープの変更は commit の時点で反映する（passive effect まで待つと、その間に届いた古い保存の結果を受け付ける）
   React.useLayoutEffect(() => {
@@ -230,6 +234,7 @@ export function useAutosave<T>({
     generation.current++
     controllerRef.current?.abort()
     inflight.current = null
+    opRef.current = null
     unknownRef.current = false
     savedKeyRef.current = latest.current.key
     setSavedKey(latest.current.key)
@@ -244,10 +249,16 @@ export function useAutosave<T>({
   // 再実行の cleanup と setup は同じ同期の処理の中で続くため、cleanup の後の microtask で、setup が実行されていない場合だけ行う
   // （react-dom 19.3.1 の doubleInvokeEffectsOnFiber で確かめた）。
   // 中止するのは、cleanup の時点で待っている保存だけにする。cleanup の後に flush() が始めた保存（アンマウントの処理の中で
-  // 未保存の値を保存する場合）は中止しない。その flush() は、結果を使わずに false を返す
+  // 未保存の値を保存する場合）は中止しない。その flush() は、結果を使わずに false を返す。
+  // Suspense が内容を隠すと、cleanup が実行され、microtask で世代を進めて待機を中止する（アンマウントと区別できない）。再表示では
+  // setup だけを実行し、state（saving）は残る。setup の時点で実行中の保存が古い世代なら、新しい世代に引き継ぎ、再表示の後に
+  // 届いた結果を反映する（useInstantSave と同じ。signal に従って中止する save は、結果が不明になる）。
+  // 非表示の間に届いた結果は、アンマウントの後の結果と区別できないため捨てる（saving のまま残る）
   const mountedRef = React.useRef(false)
   React.useLayoutEffect(() => {
     mountedRef.current = true
+    const op = opRef.current
+    if (op && op.generation !== generation.current) op.generation = generation.current
     return () => {
       mountedRef.current = false
       const controller = controllerRef.current
@@ -261,19 +272,25 @@ export function useAutosave<T>({
 
   const run = React.useCallback((): Promise<boolean> => {
     if (unknownRef.current) return Promise.resolve(false)
-    const gen = generation.current
     if (inflight.current) {
-      // 保存中なら、終わった後に最新の値を保存する
-      return inflight.current.then((ok) => (gen !== generation.current || !ok ? false : latest.current.key === savedKeyRef.current ? true : run()))
+      // 保存中なら、終わった後に最新の値を保存する（実行中の保存の世代で照合する。Suspense の再表示で引き継いだ場合を含む）
+      const running = opRef.current
+      const gen = generation.current
+      return inflight.current.then((ok) =>
+        (running?.generation ?? gen) !== generation.current || !ok ? false : latest.current.key === savedKeyRef.current ? true : run()
+      )
     }
     const { value: v, key: k, save: fn } = latest.current
     if (k === savedKeyRef.current) return Promise.resolve(true)
     const controller = new AbortController()
     controllerRef.current = controller
     setSaving(true)
+    const op = { generation: generation.current }
+    opRef.current = op
     const p = fn(v, { signal: controller.signal }).then(
       () => {
-        if (gen !== generation.current || !mountedRef.current) return false
+        if (op.generation !== generation.current || !mountedRef.current) return false
+        if (opRef.current === op) opRef.current = null
         inflight.current = null
         savedKeyRef.current = k
         setSavedKey(k)
@@ -283,7 +300,8 @@ export function useAutosave<T>({
         return latest.current.key === k
       },
       (error) => {
-        if (gen !== generation.current || !mountedRef.current) return false
+        if (op.generation !== generation.current || !mountedRef.current) return false
+        if (opRef.current === op) opRef.current = null
         inflight.current = null
         const outcome = outcomeOf(error)
         if (outcome === "unknown") unknownRef.current = true

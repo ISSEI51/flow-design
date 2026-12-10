@@ -220,6 +220,31 @@ function ResolveUnmountProbe({ value }: { value: string }) {
   )
 }
 
+// Suspense が保存中の内容を隠して再び表示する（?strict=0 で開く。__h.setScope("suspend:A") の同期の更新で、Gate が suspend し、
+// Suspense が fallback を表示する。__h.setScope("A") で再表示する。hook のスコープは A のまま）。
+// 再表示の後に届いた結果を反映し、保存中のまま残らないこと。scope を変えた後と reset の後の結果は、再表示でも使わないこと
+function HideShowProbe({ scope, value }: { scope: string; value: string }) {
+  const form = useFormState<{ name: string }>({ initialValues: { name: `${scope}-name` }, fields: { name: { label: "名前", required: true } }, scopeKey: scope })
+  const submit = form.handleSubmit((values) => deferred("hide-show-form", scope, undefined, values), {
+    onSuccess: () => log.push({ kind: "hide-show-onSuccess", scope }),
+  })
+  const instant = useInstantSave<boolean>({ value: false, scopeKey: scope, save: (next, { signal }) => deferred("hide-show-instant", scope, signal, next) })
+  const autosave = useAutosave<string>({ value, scopeKey: scope, delayMs: 600000, save: (v, { signal }) => deferred("hide-show-autosave", scope, signal, v) })
+  useEffect(() => {
+    hooks.hideShow = {
+      submit: () => void submit().then((ok) => log.push({ kind: "hide-show-submitted", scope, ok })),
+      reset: () => log.push({ kind: "hide-show-reset", ok: form.reset() }),
+      change: (next: boolean) => log.push({ kind: "hide-show-change", ok: instant.change(next) }),
+      flush: (label: string) => void autosave.flush().then((ok) => log.push({ kind: "hide-show-flushed", label, ok })),
+    }
+  })
+  return (
+    <pre data-testid="hide-show">
+      {JSON.stringify({ scope, form: form.status, submitting: form.submitting, instant: instant.status, value, autosave: autosave.status })}
+    </pre>
+  )
+}
+
 function SelectionProbe({ scope, q }: { scope: string; q: string }) {
   const s = useBulkSelection<string>({ queryKey: q, query: q, scopeKey: scope, visibleIds: ["r1", "r2"], total: 100 })
   useEffect(() => {
@@ -260,7 +285,7 @@ function Harness() {
   const actual = scope.startsWith("suspend:") ? scope.slice(8) : scope
   const which = new URLSearchParams(location.search).get("case") ?? "all"
   return (
-    <Suspense fallback={<p>suspended</p>}>
+    <Suspense fallback={<p data-testid="suspended">suspended</p>}>
       {(which === "all" || which === "bulk") && <BulkProbe scope={actual} />}
       {(which === "all" || which === "feed") && <FeedProbe scope={actual} />}
       {(which === "all" || which === "autosave") && <AutosaveProbe scope={actual} value={texts[actual] ?? ""} />}
@@ -279,6 +304,7 @@ function Harness() {
         </button>
       )}
       {which === "resolve-unmount" && probeMounted && <ResolveUnmountProbe value={texts.A} />}
+      {which === "hide-show" && <HideShowProbe scope={actual} value={texts[actual] ?? ""} />}
       <RaceResolver scope={actual} />
       <Gate scope={q.startsWith("suspend:") ? q : scope}>
         <p data-testid="committed">{scope}</p>
