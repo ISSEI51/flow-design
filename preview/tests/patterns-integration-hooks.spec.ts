@@ -536,7 +536,7 @@ test.describe("shared hooks: unmount (no StrictMode, as in the production build)
 })
 
 test.describe("shared hooks: Suspense hides and re-shows the content during a save (no StrictMode, as in the production build)", { tag: "@webkit" }, () => {
-  // 同期の更新（__h.setScope("suspend:<scope>")）で兄弟の部品を suspend させ、Suspense が保存中の内容を隠す（layout effect の cleanup）。
+  // transition ではない更新（startTransition の外の __h.setScope("suspend:<scope>")）で兄弟の部品を suspend させ、Suspense が保存中の内容を隠す（layout effect の cleanup）。
   // __h.setScope(<scope>) で再表示する（setup だけを実行し、state は残る）。hook は再表示の setup で、実行中の保存を新しい世代に引き継ぐ。
   // 隠している間に届いた結果は、アンマウントの後の結果と区別できないため捨てる（保存中のまま残る。既知の制限のため、検品しない）
   type HideShow = { submit: () => void; reset: () => void; change: (next: boolean) => void; flush: (label: string) => void }

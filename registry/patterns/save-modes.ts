@@ -252,8 +252,9 @@ export function useAutosave<T>({
   // 未保存の値を保存する場合）は中止しない。その flush() は、結果を使わずに false を返す。
   // Suspense が内容を隠すと、cleanup が実行され、microtask で世代を進めて待機を中止する（アンマウントと区別できない）。再表示では
   // setup だけを実行し、state（saving）は残る。setup の時点で実行中の保存が古い世代なら、新しい世代に引き継ぎ、再表示の後に
-  // 届いた結果を反映する（useInstantSave と同じ。signal に従って中止する save は、結果が不明になる）。
-  // 非表示の間に届いた結果は、アンマウントの後の結果と区別できないため捨てる（saving のまま残る）
+  // 届いた結果を反映する（useInstantSave と同じ）。非表示の間に届いた結果は、アンマウントの後の結果と区別できないため捨てる
+  // （saving のまま残る）。signal に従って中止する save（fetch に signal を渡すなど）は、隠した時点の中止で非表示の間に失敗するため、
+  // この場合に当たる（再表示の後に結果を反映できず、saving のまま残る）
   const mountedRef = React.useRef(false)
   React.useLayoutEffect(() => {
     mountedRef.current = true

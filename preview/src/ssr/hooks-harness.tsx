@@ -220,8 +220,8 @@ function ResolveUnmountProbe({ value }: { value: string }) {
   )
 }
 
-// Suspense が保存中の内容を隠して再び表示する（?strict=0 で開く。__h.setScope("suspend:A") の同期の更新で、Gate が suspend し、
-// Suspense が fallback を表示する。__h.setScope("A") で再表示する。hook のスコープは A のまま）。
+// Suspense が保存中の内容を隠して再び表示する（?strict=0 で開く。__h.setScope("suspend:A") の更新（startTransition の外の更新）で、
+// Gate が suspend し、Suspense が fallback を表示する。__h.setScope("A") で再表示する。hook のスコープは A のまま）。
 // 再表示の後に届いた結果を反映し、保存中のまま残らないこと。scope を変えた後と reset の後の結果は、再表示でも使わないこと
 function HideShowProbe({ scope, value }: { scope: string; value: string }) {
   const form = useFormState<{ name: string }>({ initialValues: { name: `${scope}-name` }, fields: { name: { label: "名前", required: true } }, scopeKey: scope })
