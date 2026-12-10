@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 
 import { DEMO_PASSWORD } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
-import { expectRoute, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, routeOf, sidebarItems, signInWithForm } from "./pages-app-helpers"
+import { expectRoute, expectSidebarItems, hashOf, openAccountMenu, openApp, openAppAs, openFromSidebar, routeOf, signInWithForm } from "./pages-app-helpers"
 
 // Reference Application（#/reference-app）：App Shell、Sidebar、通知センター、組織の切り替え、System Banner、ログアウト、
 // セッションの失効。20 種類の Page は、個別のプレビューと同じ接続のまま、1 つの模擬のバックエンドを共有する。
@@ -33,7 +33,7 @@ test.describe("sign in and the first screen", () => {
 
   test("the sidebar shows only the entries the role can open, and follows a role change", async ({ page }) => {
     await openAppAs(page, "usr_sato")
-    await expect.poll(() => sidebarItems(page)).toEqual(["ホーム", "業務の状況", "顧客", "分析", "取り込み", "メンバー", "ロール", "設定"])
+    await expectSidebarItems(page, ["ホーム", "業務の状況", "顧客", "分析", "取り込み", "メンバー", "ロール", "設定"])
     // 閲覧者（田中 美咲）：取り込みと管理の入口はない
     // 別の利用者がログインした場合は、前の利用者の画面を表示せず、最初の画面（ログイン）で、続けるかを選ぶ
     await page.evaluate(() => window.__fdReference!.control.signInAs("usr_tanaka"))
@@ -41,7 +41,7 @@ test.describe("sign in and the first screen", () => {
     await expect(page.getByTestId("app-shell")).toHaveCount(0)
     await page.getByRole("button", { name: "続ける" }).click()
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-user", "usr_tanaka")
-    await expect.poll(() => sidebarItems(page)).toEqual(["ホーム", "業務の状況", "顧客", "分析", "メンバー", "設定"])
+    await expectSidebarItems(page, ["ホーム", "業務の状況", "顧客", "分析", "メンバー", "設定"])
     // ほかの管理者が、閲覧者から顧客の閲覧の権限を外す：入口が消え、表示中の画面は権限なしを示す
     await openFromSidebar(page, "顧客")
     await expectRoute(page, "data.list")
@@ -54,7 +54,7 @@ test.describe("sign in and the first screen", () => {
       },
       [viewerRole]
     )
-    await expect.poll(() => sidebarItems(page)).not.toContain("顧客")
+    await expectSidebarItems(page, ["ホーム", "業務の状況", "分析", "メンバー", "設定"])
     await expect(page.getByTestId("data-list-forbidden").or(page.getByText("顧客を閲覧する権限がありません"))).toBeVisible()
   })
 })
