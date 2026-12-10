@@ -10,7 +10,10 @@ import { collectPageErrors } from "./page-errors"
 // この順序は、検品が commit の中（React の DevTools の hook）で Switch を押して作る。これらの画面では、mount の commit の layout effect が
 // 同期の更新を出す（useInstantSave は mount の layout effect で setRaw を呼ぶ）ため、React は passive effect と StrictMode の再実行を、
 // commit と同じタスクの中で続けて実行する。利用者の入力（タスクの間に処理される）は、この間に入らない。
-// 起きるのは、commit の中で保存を始める場合（ほかの部品の layout effect、ref の callback、commit の中で同期に発生するイベントの処理）である。
+// 起きるのは、commit の中で保存を始める場合（ほかの部品の layout effect、ref の callback、commit の中で同期に発生するイベントの処理）と、
+// 利用する側の部品が mount の passive effect（useEffect）で保存を始める場合である。後者は、StrictMode の再実行がその commit の passive
+// effect の実行の直後に行われるため、DevTools の hook を使わずに毎回起きる（patterns-integration-hooks.spec.ts の
+// 「a save started by the consumer's mount effect」が、3 つの hook で確かめる）。
 // 明示的な保存（useFormState）は system-account-onboarding-strictmode.spec.ts（画面）と patterns-integration-hooks.spec.ts（hook の
 // 検証画面。passive effect が次のタスクで実行される）、自動保存（useAutosave）は patterns-integration-hooks.spec.ts で確かめる。
 // 下の検品は、時間や繰り返しには頼らない。

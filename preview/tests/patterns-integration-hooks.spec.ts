@@ -258,19 +258,25 @@ test.describe("shared hooks: uncommitted renders and stale closures", { tag: "@w
   })
 })
 
-// ---------------------------------------------------------------- 最初の passive effect より前に始めた保存
-// 製品の不具合の回帰の検品：mount の commit と、その passive effect（StrictMode の effect の再実行を含む）の間に始めた保存が、
-// 再実行の cleanup で無効になり（hook の世代を進める。useAutosave は signal も中止する）、結果が届いても保存中のまま残った。
-// - useAutosave：mount の時点で値は保存済みのため、保存を始めるには、製品が markSaved で別の値を保存済みにし、同じ操作の中で
-//   flush を呼ぶ必要がある（製品の画面にはない経路）。
-// - useFormState：初期値で保存できるフォーム（requireChanges なし）の送信。画面では system-account-onboarding-strictmode.spec.ts が確かめる。
-// 即時保存（useInstantSave）は、画面で forms-workflows-strictmode.spec.ts が確かめる。
-// React DOM の開発の build が commit のたびに呼ぶ __REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot（DOM の変更と layout effect の後、
-// passive effect の前）で、ボタンが最初に現れた commit のうちに押す（pages-workflows-import.spec.ts と同じ方式）。
-// この検証画面の最初の描画は createRoot().render() の更新（3 は NormalPriority）で、mount の commit の後に同期の更新がない。
-// そのため passive effect は次のタスクで実行され、その前に利用者の入力が処理されうる（「precondition」の検品が確かめる）。
-// preview の画面（Create & Edit、設定、Unsaved Changes、Onboarding）では、mount の commit の後の同期の更新のため、passive effect は
-// commit と同じタスクで実行される。
+// ---------------------------------------------------------------- StrictMode の effect の再実行の前に始めた保存
+// 製品の不具合の回帰の検品：mount の commit から、その commit の passive effect の実行の直後の StrictMode の effect の再実行
+// （cleanup → setup。react-dom 19.3.1 では、その commit のすべての passive effect の mount の後に、同じ同期の処理の中で実行する）
+// までに始めた保存が、再実行の cleanup で無効になり（hook の世代を進める。useAutosave は signal も中止する）、結果が届いても
+// 保存中のまま残った。この間に保存が始まる経路は 2 つある。
+// 1. 利用する側の mount の passive effect（useEffect）で保存を始める（下書きの自動送信など）。下の「a save started by the
+//    consumer's mount effect」が、DevTools の hook を使わずに確かめる。3 つの hook（useFormState、useInstantSave、useAutosave）。
+// 2. commit の中で保存を始める、または passive effect が次のタスクで実行される画面で、利用者がその前に操作する。
+//    下の「a save started before the first passive effects」は、React DOM の開発の build が commit のたびに呼ぶ
+//    __REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot（DOM の変更と layout effect の後、passive effect の前）で、ボタンが最初に
+//    現れた commit のうちに押す（pages-workflows-import.spec.ts と同じ方式）。
+//    - useAutosave：mount の時点で値は保存済みのため、保存を始めるには、製品が markSaved で別の値を保存済みにし、同じ操作の中で
+//      flush を呼ぶ必要がある（製品の画面にはない経路）。
+//    - useFormState：初期値で保存できるフォーム（requireChanges なし）の送信。画面では system-account-onboarding-strictmode.spec.ts が確かめる。
+//    - 即時保存（useInstantSave）は、画面で forms-workflows-strictmode.spec.ts が確かめる。
+//    この検証画面の最初の描画は createRoot().render() の更新（3 は NormalPriority）で、mount の commit の後に同期の更新がない。
+//    そのため passive effect は次のタスクで実行され、その前に利用者の入力が処理されうる（「precondition」の検品が確かめる）。
+//    preview の画面（Create & Edit、設定、Unsaved Changes、Onboarding）では、mount の commit の後の同期の更新のため、passive effect は
+//    commit と同じタスクで実行される。
 
 declare global {
   interface Window {
@@ -428,6 +434,61 @@ test.describe("shared hooks: a save started before the first passive effects (St
   })
 })
 
+test.describe("shared hooks: a save started by the consumer's mount effect (StrictMode re-runs the effects)", { tag: "@webkit" }, () => {
+  // 利用する側の useEffect（mount）で保存を始める。StrictMode の再実行は、hook の cleanup と setup の後に、その effect をもう一度実行する。
+  // 2 回目の開始は、保存中のため送らない（要求は 1 件）。最初の保存の結果を反映し、保存中のまま残らないこと
+  test("form state: a submit started in the mount effect finishes, and the re-run's submit is not sent", async ({ page }) => {
+    await open(page, "auto-form")
+    expect(await calls(page)).toHaveLength(1)
+    const [save] = await calls(page)
+    expect(save).toMatchObject({ kind: "auto-form", payload: { name: "初期の名前" }, done: false })
+    expect(await dom(page, "auto-form")).toEqual({ status: "submitting", submitting: true })
+    expect((await log(page)).filter((l) => l.kind === "auto-form-submitted")).toEqual([{ kind: "auto-form-submitted", ok: false }])
+    await h(page, "resolve", save.id, { status: "success" })
+    await settle(page)
+    expect(await dom(page, "auto-form")).toEqual({ status: "succeeded", submitting: false })
+    expect((await log(page)).filter((l) => l.kind === "auto-form-submitted")).toEqual([
+      { kind: "auto-form-submitted", ok: false },
+      { kind: "auto-form-submitted", ok: true },
+    ])
+  })
+
+  test("instant save: a change started in the mount effect is saved after the re-run", async ({ page }) => {
+    await open(page, "auto-instant")
+    expect(await calls(page)).toHaveLength(1)
+    const [save] = await calls(page)
+    // useScopeGuard は再実行で待機を中止する（signal は中止される）。useInstantSave は保存を新しい世代の Ticket で引き継ぐ
+    expect(save).toMatchObject({ kind: "auto-instant", payload: true, done: false, aborted: true })
+    expect(await dom(page, "auto-instant")).toEqual({ value: true, status: "saving" })
+    expect((await log(page)).filter((l) => l.kind === "auto-instant-change")).toEqual([
+      { kind: "auto-instant-change", ok: true },
+      { kind: "auto-instant-change", ok: false },
+    ])
+    await h(page, "resolve", save.id, undefined)
+    await settle(page)
+    expect(await dom(page, "auto-instant")).toEqual({ value: true, status: "saved" })
+  })
+
+  test("autosave: markSaved then flush in the mount effect saves the current value, is not aborted, and finishes", async ({ page }) => {
+    await open(page, "auto-autosave")
+    expect(await calls(page)).toHaveLength(1)
+    const [save] = await calls(page)
+    expect(save).toMatchObject({ kind: "auto-autosave", payload: "a0", done: false })
+    expect(await dom(page, "auto-autosave")).toEqual({ status: "saving" })
+    await h(page, "resolve", save.id, undefined)
+    await settle(page)
+    expect(await dom(page, "auto-autosave")).toEqual({ status: "saved" })
+    // 再実行で保存の待機を中止しない
+    expect((await calls(page))[0].aborted).toBe(false)
+    // 再実行の flush は、実行中の保存の後に最新の値を確かめる（保存済みのため、もう一度は送らない）
+    expect(await calls(page)).toHaveLength(1)
+    expect((await log(page)).filter((l) => l.kind === "auto-autosave-flushed")).toEqual([
+      { kind: "auto-autosave-flushed", ok: true },
+      { kind: "auto-autosave-flushed", ok: true },
+    ])
+  })
+})
+
 test.describe("shared hooks: unmount (no StrictMode, as in the production build)", { tag: "@webkit" }, () => {
   // アンマウントの処理の中（useAutosave より後に宣言した useLayoutEffect の cleanup）で flush() を呼ぶと、保存を送り、
   // その signal を中止しない（useAutosave が中止するのは、cleanup の時点で待っている保存だけ）。flush() は結果を使わずに false を返す
@@ -447,5 +508,29 @@ test.describe("shared hooks: unmount (no StrictMode, as in the production build)
     await settle(page)
     expect((await calls(page))[0].aborted).toBe(false)
     expect((await log(page)).filter((l) => l.kind === "unmount-flush-flushed")).toEqual([{ kind: "unmount-flush-flushed", ok: false }])
+  })
+
+  // 応答の解決と同期のアンマウント（flushSync）を同じ処理の中で行う。応答の処理は、アンマウントの cleanup の後の microtask
+  // （世代の更新）より前に実行される。マウントしていないことで結果を捨て、onSuccess を呼ばない
+  test("form state and autosave: a response resolved in the same task as an unmount is not used", async ({ page }) => {
+    await open(page, "resolve-unmount", { strict: false })
+    await page.evaluate(() => (window as unknown as { __h: { hook: (n: string) => { submit: () => void } } }).__h.hook("resolveUnmount").submit())
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await page.evaluate(() => (window as unknown as { __h: { hook: (n: string) => { flush: () => void } } }).__h.hook("resolveUnmount").flush())
+    await settle(page)
+    expect(await dom(page, "resolve-unmount")).toEqual({ form: "submitting", submitting: true, value: "a1", autosave: "saving" })
+    expect((await calls(page)).map((c) => [c.kind, c.payload, c.done])).toEqual([
+      ["resolve-unmount-form", { name: "初期の名前" }, false],
+      ["resolve-unmount-autosave", "a1", false],
+    ])
+    await h(page, "resolveThenUnmount", { "resolve-unmount-form": { status: "success" }, "resolve-unmount-autosave": null })
+    await settle(page)
+    expect(await h(page, "dom", "resolve-unmount")).toBeNull()
+    const entries = (await log(page)).filter((l) => l.kind.startsWith("resolve-unmount-"))
+    expect(entries).toContainEqual({ kind: "resolve-unmount-submitted", ok: false })
+    expect(entries).toContainEqual({ kind: "resolve-unmount-flushed", ok: false })
+    expect(entries.filter((l) => l.kind === "resolve-unmount-onSuccess")).toEqual([])
+    expect(entries).toHaveLength(2)
   })
 })

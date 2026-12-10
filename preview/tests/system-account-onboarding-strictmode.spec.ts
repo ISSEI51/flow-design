@@ -10,7 +10,8 @@ import { collectPageErrors } from "./page-errors"
 // この順序は、検品が commit の中（React の DevTools の hook）で押して作る。この画面では、mount の commit の後に同期の更新があり
 // （どの部品の更新かは特定していない）、React は passive effect と StrictMode の再実行を commit と同じタスクの中で実行するため、
 // 利用者の入力は間に入らない。passive effect が次のタスクで実行される場合は、patterns-integration-hooks.spec.ts の
-// 「form state: a submit in the mount commit」が確かめる。下の検品は、時間や繰り返しには頼らない（forms-workflows-strictmode.spec.ts と同じ方式）。
+// 「form state: a submit in the mount commit」が、利用する側の mount の useEffect で送信する場合は、同じファイルの
+// 「a save started by the consumer's mount effect」が確かめる。下の検品は、時間や繰り返しには頼らない（forms-workflows-strictmode.spec.ts と同じ方式）。
 collectPageErrors(test)
 
 type Server = NonNullable<Window["__fdSaOnboardingServer"]>
