@@ -259,7 +259,9 @@ test.describe("shared hooks: uncommitted renders and stale closures", { tag: "@w
 
 // ---------------------------------------------------------------- 最初の passive effect より前に始めた保存
 // 製品の不具合の回帰の検品：mount の commit と、その passive effect（StrictMode の effect の再実行を含む）の間に始めた保存が、
-// 再実行の cleanup で無効になり（hook の世代を進める）、結果が届いても保存中のまま残った。
+// 再実行の cleanup で無効になり（hook の世代を進める。useAutosave は signal も中止する）、結果が届いても保存中のまま残った。
+// - useAutosave：mount の時点で値は保存済みのため、保存を始めるには、製品が markSaved で別の値を保存済みにし、同じ操作の中で
+//   flush を呼ぶ必要がある（製品の画面にはない経路）。
 // - useFormState：初期値で保存できるフォーム（requireChanges なし）の送信。画面では system-account-onboarding-strictmode.spec.ts が確かめる。
 // 即時保存（useInstantSave）は、画面で forms-workflows-strictmode.spec.ts が確かめる。
 // React DOM の開発の build が commit のたびに呼ぶ __REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot（DOM の変更と layout effect の後、
@@ -343,6 +345,7 @@ test.describe("shared hooks: a save started before the first passive effects (St
   // 前提：この検証画面では、ボタンが最初に現れた commit の passive effect（StrictMode の再実行を含む）は、次のタスクで実行される
   for (const [which, button] of [
     ["mount-form", "mount-form-submit"],
+    ["mount-autosave", "mount-autosave-flush"],
   ] as const) {
     test(`precondition (${which}): the passive effects of the mount commit run in a later task`, async ({ page }) => {
       await observeMountTask(page, button)
@@ -350,6 +353,38 @@ test.describe("shared hooks: a save started before the first passive effects (St
       expect(await page.evaluate(() => window.__mountTask)).toEqual({ priority: 3, taskBoundaryBeforeFlush: true })
     })
   }
+
+  test("autosave: markSaved then flush in one handler saves the current value, is not aborted, and finishes", async ({ page }) => {
+    await pressBeforeFirstPassiveEffects(page, "mount-autosave-flush", "mount-autosave")
+    await open(page, "mount-autosave")
+    // 押した commit は createRoot().render() の更新（3 は NormalPriority）。最初の passive effect の後も、保存中の描画の前
+    expect(await pressRecord(page)).toEqual({ dispatched: true, priority: 3, atFirstPassiveFlush: JSON.stringify({ status: "saved" }) })
+    const [save] = await calls(page)
+    expect(save).toMatchObject({ kind: "mount-autosave", payload: "a0", done: false, aborted: false })
+    expect(await dom(page, "mount-autosave")).toEqual({ status: "saving" })
+    await h(page, "resolve", save.id, undefined)
+    await settle(page)
+    expect(await dom(page, "mount-autosave")).toEqual({ status: "saved" })
+    expect((await calls(page)).length).toBe(1)
+    expect((await log(page)).filter((l) => l.kind === "mount-autosave-flushed")).toEqual([{ kind: "mount-autosave-flushed", ok: true }])
+  })
+
+  // 対照：本当のアンマウントでは、保存の待機を中止し、後から届いた結果を使わない（flush は false を返す）
+  test("autosave: after a real unmount, the save is aborted and its late result is not used", async ({ page }) => {
+    await open(page, "mount-autosave")
+    await page.getByTestId("mount-autosave-flush").click()
+    await expect.poll(async () => (await calls(page)).length).toBe(1)
+    expect((await calls(page))[0]).toMatchObject({ kind: "mount-autosave", payload: "a0", aborted: false })
+    expect(await dom(page, "mount-autosave")).toEqual({ status: "saving" })
+    await h(page, "unmountProbe")
+    await settle(page)
+    expect(await h(page, "dom", "mount-autosave")).toBeNull()
+    const [save] = await calls(page)
+    expect(save.aborted).toBe(true)
+    await h(page, "resolve", save.id, undefined)
+    await settle(page)
+    expect((await log(page)).filter((l) => l.kind === "mount-autosave-flushed")).toEqual([{ kind: "mount-autosave-flushed", ok: false }])
+  })
 
   test("form state: a submit in the mount commit finishes after StrictMode re-runs the effects, and the next submit is sent", async ({ page }) => {
     await pressBeforeFirstPassiveEffects(page, "mount-form-submit", "mount-form")

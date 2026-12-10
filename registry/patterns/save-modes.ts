@@ -238,13 +238,22 @@ export function useAutosave<T>({
     setSavedAt(null)
   }, [scopeKey])
 
-  React.useLayoutEffect(
-    () => () => {
-      generation.current++
-      controllerRef.current?.abort()
-    },
-    []
-  )
+  // アンマウント：世代を進め、保存の待機を中止する。本当のアンマウントの場合だけ行う（useFormState と同じ規則）。
+  // StrictMode の effect の再実行（開発時）は、cleanup の直後に同じインスタンスで setup を実行し、state を残す。
+  // その前に始めた保存（markSaved と flush を同じ操作で呼んだ場合など）を無効にすると、saving のまま残る。
+  // 再実行の cleanup と setup は同じ同期の処理の中で続くため、cleanup の後の microtask で、setup が実行されていない場合だけ行う
+  const mountedRef = React.useRef(false)
+  React.useLayoutEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      queueMicrotask(() => {
+        if (mountedRef.current) return
+        generation.current++
+        controllerRef.current?.abort()
+      })
+    }
+  }, [])
 
   const run = React.useCallback((): Promise<boolean> => {
     if (unknownRef.current) return Promise.resolve(false)
@@ -260,7 +269,7 @@ export function useAutosave<T>({
     setSaving(true)
     const p = fn(v, { signal: controller.signal }).then(
       () => {
-        if (gen !== generation.current) return false
+        if (gen !== generation.current || !mountedRef.current) return false
         inflight.current = null
         savedKeyRef.current = k
         setSavedKey(k)
@@ -270,7 +279,7 @@ export function useAutosave<T>({
         return latest.current.key === k
       },
       (error) => {
-        if (gen !== generation.current) return false
+        if (gen !== generation.current || !mountedRef.current) return false
         inflight.current = null
         const outcome = outcomeOf(error)
         if (outcome === "unknown") unknownRef.current = true

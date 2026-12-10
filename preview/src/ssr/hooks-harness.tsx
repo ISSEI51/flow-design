@@ -119,6 +119,28 @@ function FormProbe({ scope }: { scope: string }) {
   return <pre data-testid="form">{JSON.stringify({ scope, name: form.values.name, status: form.status, formError: form.formError })}</pre>
 }
 
+// 最初の passive effect より前に始めた自動保存（検品は、ボタンが最初に現れた commit の、passive effect の前に押す）。
+// 製品が確かめた値を markSaved で保存済みにし、同じ操作の中で flush で今の値を保存する経路（製品の画面にはない）。
+// StrictMode の effect の再実行（cleanup → setup）の後も、保存の結果を反映し、保存に渡した signal を中止しないこと。
+function MountAutosaveProbe() {
+  const autosave = useAutosave<string>({ value: "a0", delayMs: 600000, save: (v, { signal }) => deferred("mount-autosave", "A", signal, v) })
+  return (
+    <div>
+      <button
+        type="button"
+        data-testid="mount-autosave-flush"
+        onClick={() => {
+          autosave.markSaved("checked")
+          void autosave.flush().then((ok) => log.push({ kind: "mount-autosave-flushed", ok }))
+        }}
+      >
+        markSaved and flush
+      </button>
+      <pre data-testid="mount-autosave">{JSON.stringify({ status: autosave.status })}</pre>
+    </div>
+  )
+}
+
 // 最初の passive effect より前に始めた明示的な保存（検品は、ボタンが最初に現れた commit の、passive effect の前に押す）。
 // 初期値で保存できるフォーム（requireChanges なし、必須の項目を初期値で満たす）。
 // StrictMode の effect の再実行（cleanup → setup）の後も、保存の結果を反映し、submitting のまま残らないこと。
@@ -182,6 +204,7 @@ function Harness() {
       {(which === "all" || which === "instant") && <InstantProbe scope={actual} server={server[actual] ?? false} />}
       {(which === "all" || which === "form") && <FormProbe scope={actual} />}
       {which === "selection" && <SelectionProbe scope={actual} q={q.startsWith("suspend:") ? q.slice(8) : q} />}
+      {which === "mount-autosave" && probeMounted && <MountAutosaveProbe />}
       {which === "mount-form" && probeMounted && <MountFormProbe />}
       <RaceResolver scope={actual} />
       <Gate scope={q.startsWith("suspend:") ? q : scope}>
@@ -205,7 +228,7 @@ const errors: Record<string, () => unknown> = {
   setQSuspended: (v: string) => startTransition(() => setQState(`suspend:${v}`)),
   setText: (scope: string, v: string) => setTextState((t) => ({ ...t, [scope]: v })),
   setServer: (scope: string, v: boolean) => setServerState((t) => ({ ...t, [scope]: v })),
-  /** 検品用の部品（mount-form）をアンマウントする */
+  /** 検品用の部品（mount-autosave、mount-form）をアンマウントする */
   unmountProbe: () => setProbeMountedState(false),
   keep: (name: string) => void kept.set(name, { ...hooks }),
   hook: (name: string, from?: string) => (from ? kept.get(from)! : hooks)[name],
