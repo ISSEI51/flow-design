@@ -59,6 +59,14 @@ case "$LANE" in
     exit 2
     ;;
 esac
+# The lane's Playwright workers are defined only in LANES (scripts/quality/parallel-selection.mjs): 2 for the three
+# WebKit lanes, 3 for the others. lane-start records the same value and the judges check it, in both scopes.
+WORKERS=$(node scripts/quality/parallel-selection.mjs workers "$LANE")
+code=$?
+if [ "$code" -ne 0 ] || ! [[ "$WORKERS" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'Playwright workers of lane %s were not read from LANES: exit %s, value "%s"\n' "$LANE" "$code" "$WORKERS" >&2
+  exit 2
+fi
 
 if [ ! -s "$OUT/selection.txt" ] || [ ! -s "$OUT/selection.json" ]; then
   echo "lane-start did not provide a nonempty selection: $OUT" >&2
@@ -101,7 +109,7 @@ args=()
 for project in "${PROJECTS[@]}"; do
   args+=("--project=$project")
 done
-args+=(--workers=3 "--reporter=list,json" "--output=$OUT/test-results")
+args+=("--workers=$WORKERS" "--reporter=list,json" "--output=$OUT/test-results")
 if [ -n "$TRACE_PROFILE" ]; then
   # The CLI --trace would replace the per-project trace of the config, so it is not passed here.
   export PREVIEW_TRACE_PROFILE=$TRACE_PROFILE

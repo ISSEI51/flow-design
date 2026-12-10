@@ -8,8 +8,12 @@ import { test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, laneTrace } from "../quality/parallel-full-ci.mjs"
 import { LANES } from "../quality/parallel-selection.mjs"
+import { classifyPreviewGroups, scopedLanes } from "../quality/plan.mjs"
 
 const repo = process.cwd()
+// lane → Playwright workers (LANES[lane].workers): 2 for the three WebKit lanes, 3 for the others
+const LANE_WORKERS = { ssr: 3, "patterns-chromium-desktop": 3, "patterns-chromium-mobile": 3, "patterns-webkit": 2,
+  "pages-chromium": 3, "pages-webkit": 2, "components-chromium": 3, "components-webkit": 2 }
 // evidence: the evidence directory name under the fixture root (the workflow uses $RUNNER_TEMP/<scope prefix>-<lane>)
 function fixture(evidence = "evidence") {
   const root = mkdtempSync(join(tmpdir(), "flow-parallel-lane-test-"))
@@ -24,6 +28,10 @@ printf '%s %s\\n' "$(basename "$0")" "$*" >> "$MOCK_LOG"
 if [ "$(basename "$0")" = node ]; then
   case "$1" in
     scripts/verify/lane-heartbeat.mjs) exit 0 ;;
+    scripts/quality/parallel-selection.mjs)
+      # the lane's workers: the real LANES lookup, or MOCK_WORKERS (and MOCK_WORKERS_EXIT) when a test sets it
+      if [ -n "\${MOCK_WORKERS+x}" ]; then printf '%s\\n' "$MOCK_WORKERS"; exit "\${MOCK_WORKERS_EXIT:-0}"; fi
+      exec '${process.execPath}' "$@" ;;
     scripts/verify/measure-runtime-versions.mjs)
       if [ "$MOCK_VERSION_EXIT" = 8 ]; then exit 8; fi
       printf '{"schemaVersion":1,"lane":"%s","packages":{"vite":"8.3.8","@playwright/test":"1.65.1"},"browserVersions":{"chromium":"159.0.8154.6"}}\n' "$3" > "$2"
@@ -81,7 +89,7 @@ test("WebKit lane preserves test failure exit and excludes Chromium projects", (
     assert.equal(run.status, 7)
     const commands = readFileSync(f.log, "utf8")
     assert.match(commands, /npx playwright install --with-deps webkit/)
-    assert.match(commands, /--project=webkit --project=webkit-mobile/)
+    assert.match(commands, /--project=webkit --project=webkit-mobile --workers=2 --reporter=list,json/)
     assert.doesNotMatch(commands, /--project=desktop|--project=mobile(?: |$)/)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
@@ -148,7 +156,7 @@ test("each lane passes the judged Playwright argv; only patterns-chromium-deskto
       const profile = LANE_PROFILES[lane]
       assert.deepEqual(laneTrace(lane), profile ? { profile } : "retain-on-failure", lane)
       assert.equal(cli[0], ["node node_modules/playwright/cli.js test -c preview/playwright.config.ts", `--test-list=${f.out}/selection.txt`,
-        ...projects.map((project) => `--project=${project}`), "--workers=3 --reporter=list,json", `--output=${f.out}/test-results`,
+        ...projects.map((project) => `--project=${project}`), `--workers=${LANE_WORKERS[lane]} --reporter=list,json`, `--output=${f.out}/test-results`,
         ...(profile ? [] : ["--trace=retain-on-failure"])].join(" "), lane)
       assert.deepEqual(lines.filter((line) => line.startsWith("trace-profile=")), [`trace-profile=${profile ?? "unset"}`], lane)
     } finally { rmSync(f.root, { recursive: true, force: true }) }
@@ -163,7 +171,7 @@ test("full and scoped evidence paths and jobs run each lane with the same trace 
   for (const [lane, { projects }] of Object.entries(LANES)) {
     const profile = LANE_PROFILES[lane]
     const expected = { cli: ["node node_modules/playwright/cli.js test -c preview/playwright.config.ts", "--test-list=<out>/selection.txt",
-      ...projects.map((project) => `--project=${project}`), "--workers=3 --reporter=list,json", "--output=<out>/test-results",
+      ...projects.map((project) => `--project=${project}`), `--workers=${LANE_WORKERS[lane]} --reporter=list,json`, "--output=<out>/test-results",
       ...(profile ? [] : ["--trace=retain-on-failure"])].join(" "), profile: [`trace-profile=${profile ?? "unset"}`] }
     for (const [name, scope] of Object.entries(LANE_SCOPES)) {
       const f = fixture(`${scope.prefix}-${lane}`)
@@ -179,6 +187,67 @@ test("full and scoped evidence paths and jobs run each lane with the same trace 
         assert.equal(cli.length, 1, `${name} ${lane}`)
         assert.deepEqual({ cli: cli[0].replaceAll(f.out, "<out>"), profile: lines.filter((line) => line.startsWith("trace-profile=")) },
           expected, `${name} ${lane}`)
+      } finally { rmSync(f.root, { recursive: true, force: true }) }
+    }
+  }
+})
+
+test("LANES gives the three WebKit lanes 2 Playwright workers and the other lanes 3; the workers command prints only that value", () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(LANES).map(([lane, { workers }]) => [lane, workers])), LANE_WORKERS)
+  const workers = (...args) => spawnSync(process.execPath, ["scripts/quality/parallel-selection.mjs", ...args], { cwd: repo, encoding: "utf8" })
+  for (const [lane, value] of Object.entries(LANE_WORKERS)) {
+    const run = workers("workers", lane)
+    assert.deepEqual([run.status, run.stdout, run.stderr], [0, `${value}\n`, ""], lane)
+  }
+  for (const args of [[], ["workers"], ["workers", "pages"], ["workers", "webkit"], ["workers", "__proto__"], ["workers", "constructor"],
+    ["workers", "toString"], ["workers", ""], ["workers", "pages-webkit", "3"], ["lanes", "pages-webkit"], ["pages-webkit"]]) {
+    const run = workers(...args)
+    assert.deepEqual([run.status, run.stdout], [2, ""], JSON.stringify(args))
+    assert.match(run.stderr, /usage: parallel-selection\.mjs workers <lane>/, JSON.stringify(args))
+  }
+})
+
+test("a lane whose workers are not read from LANES stops before browsers or tests run", () => {
+  for (const [value, exit] of [["", "0"], ["0", "0"], ["two", "0"], ["3 3", "0"], ["-2", "0"], ["2.5", "0"], ["2", "2"]]) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "pages-webkit"], {
+        cwd: repo, encoding: "utf8", env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true",
+          MOCK_LOG: f.log, MOCK_EXIT: "0", MOCK_WORKERS: value, MOCK_WORKERS_EXIT: exit },
+      })
+      const where = `${JSON.stringify(value)} exit ${exit}`
+      assert.equal(run.status, 2, where)
+      assert.match(run.stderr, /Playwright workers of lane pages-webkit were not read from LANES/, where)
+      assert.deepEqual(readFileSync(f.log, "utf8").trim().split("\n"), ["node scripts/quality/parallel-selection.mjs workers pages-webkit"], where)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+})
+
+// A scoped pull request (plan.mjs scoped_lanes, preview-scoped-lane) runs parallel-lane.sh for each planned lane: the
+// WebKit lanes of the planned groups run 2 workers there too, the Chromium and SSR lanes 3.
+test("the lanes that the plan schedules for a scoped change run with their LANES workers", () => {
+  const cases = [
+    [["preview/tests/pages-app-flows.spec.ts"], ["Pages"], ["pages-chromium", "pages-webkit"]],
+    [["preview/tests/forms-workflows.spec.ts", "preview/tests/navigation.spec.ts"], ["Components", "Patterns"],
+      ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"]],
+    [["preview/tests/data-display-ssr.spec.ts"], ["SSR"], ["ssr"]],
+  ]
+  for (const [files, groups, lanes] of cases) {
+    assert.deepEqual(classifyPreviewGroups(files), groups, files.join())
+    assert.deepEqual(scopedLanes({ full: false, preview: true, previewGroups: groups }), lanes, files.join())
+    for (const lane of lanes) {
+      const f = fixture(`${LANE_SCOPES.scoped.prefix}-${lane}`)
+      try {
+        const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+          cwd: repo, encoding: "utf8",
+          env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", GITHUB_JOB: LANE_SCOPES.scoped.job,
+            RUNNER_TEMP: f.root, MOCK_LOG: f.log, MOCK_EXIT: "0" },
+        })
+        assert.equal(run.status, 0, `${lane}: ${run.stderr}`)
+        const cli = readFileSync(f.log, "utf8").split("\n").filter((line) => line.startsWith("node node_modules/playwright/cli.js "))
+        assert.equal(cli.length, 1, lane)
+        assert.match(cli[0], new RegExp(` --workers=${lane.endsWith("-webkit") ? 2 : 3} --reporter=list,json `), lane)
+        assert.equal(cli[0].match(/--workers=/g).length, 1, lane)
       } finally { rmSync(f.root, { recursive: true, force: true }) }
     }
   }

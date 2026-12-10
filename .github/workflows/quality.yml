@@ -225,7 +225,8 @@ jobs:
   # A scoped pull request runs every full-matrix lane of the planned preview groups
   # (plan.outputs.scoped_lanes) and no other lane. The steps are those of
   # preview-full-lane: the same lane-start selection, runner script, projects,
-  # workers, trace and evidence files; only the job, path and artifact names differ.
+  # workers (LANES in scripts/quality/parallel-selection.mjs), trace and evidence
+  # files; only the job, path and artifact names differ.
   preview-scoped-lane:
     name: preview-scoped (${{ matrix.lane }})
     needs: [plan, static]
@@ -325,7 +326,9 @@ jobs:
           retention-days: 7
 
   # Eight disjoint browser lanes. Each runner uses the existing project definitions
-  # and three Playwright workers. A failure in one lane does not cancel the others.
+  # and the lane's Playwright workers from LANES in scripts/quality/parallel-selection.mjs
+  # (2 for the three WebKit lanes, 3 for the others). A failure in one lane does not
+  # cancel the others.
   preview-full-lane:
     name: preview-full-run1 (${{ matrix.lane }})
     needs: [plan, static]

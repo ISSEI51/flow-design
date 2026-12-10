@@ -1,19 +1,27 @@
 /** Deterministic, disjoint selection of the eight Linux browser lanes. */
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 
+// workers is the lane's Playwright --workers. It is defined only here: lane-start records it, parallel-lane.sh runs the
+// lane with it (`node scripts/quality/parallel-selection.mjs workers <lane>`), and the same-project listing and the
+// judges (aggregate, judge, scoped-judge) check the report and the records against it. The three WebKit lanes run 2
+// workers and the other lanes 3; the tests, expectations, timeouts and retries are the same for both values. Basis
+// (docs/quality/ci-verification.md): diagnostic run 48424381619 ran the whole pages-webkit selection with 3 and 2
+// workers on the same runner (6 runners); with 2 workers each test took 0.70-0.72 times as long and the lane 3.4-6.7%
+// longer, and no test failed in 12 runs. 2 workers on the slowest observed runners (EPYC 7763) is not measured.
 export const LANES = Object.freeze({
-  ssr: { group: "ssr", projects: ["desktop", "mobile", "webkit", "webkit-mobile"] },
-  "patterns-chromium-desktop": { group: "patterns", projects: ["desktop"] },
-  "patterns-chromium-mobile": { group: "patterns", projects: ["mobile"] },
-  "patterns-webkit": { group: "patterns", projects: ["webkit", "webkit-mobile"] },
-  "pages-chromium": { group: "pages", projects: ["desktop", "mobile"] },
-  "pages-webkit": { group: "pages", projects: ["webkit", "webkit-mobile"] },
-  "components-chromium": { group: "components", projects: ["desktop", "mobile"] },
-  "components-webkit": { group: "components", projects: ["webkit", "webkit-mobile"] },
+  ssr: { group: "ssr", projects: ["desktop", "mobile", "webkit", "webkit-mobile"], workers: 3 },
+  "patterns-chromium-desktop": { group: "patterns", projects: ["desktop"], workers: 3 },
+  "patterns-chromium-mobile": { group: "patterns", projects: ["mobile"], workers: 3 },
+  "patterns-webkit": { group: "patterns", projects: ["webkit", "webkit-mobile"], workers: 2 },
+  "pages-chromium": { group: "pages", projects: ["desktop", "mobile"], workers: 3 },
+  "pages-webkit": { group: "pages", projects: ["webkit", "webkit-mobile"], workers: 2 },
+  "components-chromium": { group: "components", projects: ["desktop", "mobile"], workers: 3 },
+  "components-webkit": { group: "components", projects: ["webkit", "webkit-mobile"], workers: 2 },
 })
 export const GROUPS = ["ssr", "patterns", "pages", "components"]
 /** plan.mjs preview_groups labels and the lane group each one selects. */
@@ -106,6 +114,8 @@ export function selectionFromListings(listings) {
   return byLane
 }
 
+// The full and group listings are not lane runs: their --workers=3 does not change the listed tests, and no lane's
+// workers is derived from them.
 export function listCommand(group) {
   if (group !== "full" && !GROUPS.includes(group)) throw new Error(`unknown group ${group}`)
   const options = [...ALL_PROJECTS.map((project) => `--project=${project}`), "--workers=3", "--list", "--reporter=json"]
@@ -143,7 +153,7 @@ export function plannedGroupTests(listings, labels) {
   return tests
 }
 
-/** Re-enumerate exactly the selected lane and projects without running tests. */
+/** Re-enumerate exactly the selected lane and projects, with the lane's workers, without running tests. */
 export function listLaneCheckout(repo, lane, selection, playwrightVersion) {
   if (!LANES[lane] || typeof selection?.list !== "string") throw new Error("lane listing needs a valid selection")
   const directory = mkdtempSync(join(tmpdir(), "flow-lane-list-"))
@@ -151,7 +161,7 @@ export function listLaneCheckout(repo, lane, selection, playwrightVersion) {
     const file = join(directory, "selection.txt")
     writeFileSync(file, selection.list, { flag: "wx" })
     const args = ["node_modules/playwright/cli.js", "test", "-c", "preview/playwright.config.ts", `--test-list=${file}`,
-      ...LANES[lane].projects.map((project) => `--project=${project}`), "--workers=3", "--list", "--reporter=json"]
+      ...LANES[lane].projects.map((project) => `--project=${project}`), `--workers=${LANES[lane].workers}`, "--list", "--reporter=json"]
     const env = { ...process.env, CI: "true", PREVIEW_TEST_PORT: "5489", FORCE_COLOR: "0" }
     delete env.PREVIEW_TEST_FRAME_DELAY_MS
     delete env.PREVIEW_TEST_TASK_DELAY_MS
@@ -159,7 +169,7 @@ export function listLaneCheckout(repo, lane, selection, playwrightVersion) {
     if (result.status !== 0 || result.error) throw new Error(`${lane} same-project --list failed: ${result.stderr?.slice(0, 500) ?? result.error}`)
     let report
     try { report = JSON.parse(result.stdout) } catch { throw new Error(`${lane} same-project --list is not JSON`) }
-    if (report.stats?.unexpected !== 0 || report.config?.version !== playwrightVersion || report.config?.workers !== 3 ||
+    if (report.stats?.unexpected !== 0 || report.config?.version !== playwrightVersion || report.config?.workers !== LANES[lane].workers ||
         report.config?.projects?.map((project) => project.name).join() !== ALL_PROJECTS.join() ||
         report.config?.filteredProjects?.map((project) => project.name).join() !== LANES[lane].projects.join() ||
         JSON.stringify(report.config?.argv?.slice(2)) !== JSON.stringify(args.slice(1)))
@@ -182,3 +192,17 @@ export function selectedFromFiles(dir) {
   const list = readFileSync(join(dir, "selection.txt"), "utf8")
   return { selected, list }
 }
+
+/** `workers <lane>` prints LANES[lane].workers for parallel-lane.sh; any other argument exits 2 without output. */
+export function workersCommand(argv) {
+  const [command, lane, ...rest] = argv
+  if (command !== "workers" || rest.length || !Object.hasOwn(LANES, lane)) {
+    console.error("usage: parallel-selection.mjs workers <lane>")
+    return 2
+  }
+  console.log(LANES[lane].workers)
+  return 0
+}
+
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)))
+  process.exit(workersCommand(process.argv.slice(2)))

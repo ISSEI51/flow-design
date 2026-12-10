@@ -74,7 +74,7 @@ export function laneRecord({ repo = root, env, lane, phase, selection }) {
     runnerTemp: env.RUNNER_TEMP ? resolve(env.RUNNER_TEMP) : null,
     evidenceDir: env.EVIDENCE_DIR ? resolve(env.EVIDENCE_DIR) : null,
     command: { executable: "node_modules/playwright/cli.js", config: "preview/playwright.config.ts",
-      projects: LANES[lane].projects, workers: 3, testList: "selection.txt", reporter: "list,json",
+      projects: LANES[lane].projects, workers: LANES[lane].workers, testList: "selection.txt", reporter: "list,json",
       output: "test-results", trace: laneTrace(lane) },
     time: new Date().toISOString(), checkout: { sha: git(["rev-parse", "HEAD"]), tree: git(["rev-parse", "HEAD^{tree}"]),
       dirty: dirtyCount(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" })) },
@@ -120,7 +120,7 @@ export function recordProblems(record, { env, checkout, lane, phase, selection, 
   if (record.runner?.os !== "Linux" || record.runner?.arch !== "X64") reasons.push(`${where}: runner platform differs`)
   if (record.environment?.ci !== "true" || record.environment?.githubActions !== "true") reasons.push(`${where}: CI environment differs`)
   const expectedCommand = { executable: "node_modules/playwright/cli.js", config: "preview/playwright.config.ts",
-    projects: LANES[lane].projects, workers: 3, testList: "selection.txt", reporter: "list,json",
+    projects: LANES[lane].projects, workers: LANES[lane].workers, testList: "selection.txt", reporter: "list,json",
     output: "test-results", trace: laneTrace(lane) }
   if (JSON.stringify(record.command) !== JSON.stringify(expectedCommand)) reasons.push(`${where}: command or projects differ`)
   if (record.selection?.jsonSha256 !== hash(JSON.stringify(selection.selected) + "\n") ||
@@ -235,7 +235,8 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
       artifact.sha !== env.GITHUB_SHA || !digest.test(artifact.digest ?? "") || artifact.digest !== `sha256:${artifact.zipSha256}`) reasons.push(where("GitHub artifact identity or ZIP digest is invalid"))
   const projects = Array.isArray(report.config?.projects) ? report.config.projects : []
   const filteredProjects = Array.isArray(report.config?.filteredProjects) ? report.config.filteredProjects : []
-  if (!object(report.config) || report.config.version !== checkout.packages["@playwright/test"] || report.config.workers !== 3 ||
+  // workers: the lane's own value of LANES (2 for the WebKit lanes, 3 for the others), in both scopes
+  if (!object(report.config) || report.config.version !== checkout.packages["@playwright/test"] || report.config.workers !== LANES[lane].workers ||
       report.config.maxFailures !== 0 || report.config.shard !== null || report.config.grepInvert !== null ||
       projects.map((p) => p.name).join() !== ["desktop", "mobile", "webkit", "webkit-mobile"].join() ||
       filteredProjects.map((p) => p.name).join() !== LANES[lane].projects.join() ||
@@ -243,7 +244,7 @@ export function inspectLane({ dir, lane, env, checkout, selection, laneListing, 
       JSON.stringify(report.config.grep) !== "{}") reasons.push(where("Playwright configuration differs"))
   const argv = report.config?.argv ?? []
   const expectedArgs = ["test", "-c", "preview/playwright.config.ts", `--test-list=${join(start?.evidenceDir ?? "", "selection.txt")}`,
-    ...LANES[lane].projects.map((project) => `--project=${project}`), "--workers=3", "--reporter=list,json",
+    ...LANES[lane].projects.map((project) => `--project=${project}`), `--workers=${LANES[lane].workers}`, "--reporter=list,json",
     `--output=${join(start?.evidenceDir ?? "", "test-results")}`, ...traceArgs(lane)]
   if (!Array.isArray(argv) || !argv[1]?.endsWith("/node_modules/playwright/cli.js") ||
       JSON.stringify(argv.slice(2)) !== JSON.stringify(expectedArgs)) reasons.push(where("Playwright invocation differs"))

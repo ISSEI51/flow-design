@@ -48,20 +48,27 @@ function testReport(t, status = "expected") {
       skipped: status === "skipped" ? 1 : 0, flaky: 0 } }
 }
 
+// lane → Playwright workers as parallel-lane.sh runs the lane (LANES[lane].workers): 2 for the three WebKit lanes, 3 for the
+// others. The fixture writes the lane's own value into the report, the argv, the lane records and the log.
+const LANE_WORKERS = { ssr: 3, "patterns-chromium-desktop": 3, "patterns-chromium-mobile": 3, "patterns-webkit": 2,
+  "pages-chromium": 3, "pages-webkit": 2, "components-chromium": 3, "components-webkit": 2 }
+
 function laneFixture(change = () => {}, lane = "components-chromium", project = "desktop") {
   const dir = mkdtempSync(join(tmpdir(), "parallel-judge-test-"))
   const original = `/home/runner/work/_temp/preview-full-${lane}`
+  const workers = LANE_WORKERS[lane]
   const t = rawTest(project, "example.spec.ts", "works")
   const selection = selectionEvidence({ [lane]: [t] }, lane)
   const report = testReport(t)
   report.config.filteredProjects = LANES[lane].projects.map((name) => ({ name }))
+  report.config.workers = workers
   report.config.argv = [process.execPath, "/repo/node_modules/playwright/cli.js", "test", "-c", "preview/playwright.config.ts",
-    `--test-list=${join(original, "selection.txt")}`, ...LANES[lane].projects.map((name) => `--project=${name}`), "--workers=3",
+    `--test-list=${join(original, "selection.txt")}`, ...LANES[lane].projects.map((name) => `--project=${name}`), `--workers=${workers}`,
     "--reporter=list,json", `--output=${join(original, "test-results")}`, "--trace=retain-on-failure"]
-  const log = "Running 1 test using 3 workers\n  1 passed (1s)\n"
+  const log = `Running 1 test using ${workers} workers\n  1 passed (1s)\n`
   const base = { schemaVersion: 2, lane, github, job: "preview-full-lane", runnerTemp: "/home/runner/work/_temp", evidenceDir: original,
     command: { executable: "node_modules/playwright/cli.js", config: "preview/playwright.config.ts",
-      projects: LANES[lane].projects, workers: 3, testList: "selection.txt", reporter: "list,json",
+      projects: LANES[lane].projects, workers, testList: "selection.txt", reporter: "list,json",
       output: "test-results", trace: "retain-on-failure" },
     checkout: { sha: SHA, tree: TREE, dirty: 0 }, inputs: checkout.inputs,
     selection: { jsonSha256: hash(JSON.stringify(selection.selected) + "\n"), listSha256: hash(selection.list), count: 1 },
@@ -340,6 +347,75 @@ test("lanes other than the three profiled lanes keep the CLI full trace and reje
         /Playwright invocation differs/, /Playwright trace profile differs from the lane/]) assert.match(reasons, reason, where)
     }
   }
+})
+
+// A lane's evidence as parallel-lane.sh writes it for the lane name in the given scope (trace profile, scoped paths).
+const laneEvidence = (change, lane, scope = LANE_SCOPES.full) => judged((s) => { engine(s)
+  if (PROFILED[lane]) withProfile(s, PROFILED[lane][0]())
+  if (scope === LANE_SCOPES.scoped) scopedEvidence(s)
+  change(s) }, lane, PROFILED[lane]?.[1] ?? UNPROFILED[lane], scope)
+// The lane run with n Playwright workers: the report's config and argv, both lane records and the log.
+const withWorkers = (s, n) => {
+  s.report.config.workers = n
+  s.report.config.argv = s.report.config.argv.map((arg) => arg.startsWith("--workers=") ? `--workers=${n}` : arg)
+  s.start.command = { ...s.start.command, workers: n }
+  s.end.command = { ...s.end.command, workers: n }
+  s.log = s.log.replace(/ using [0-9]+ workers/, ` using ${n} workers`)
+}
+const workersReasons = (lane) => [new RegExp(`${lane} start: command or projects differ`), new RegExp(`${lane} end: command or projects differ`),
+  /Playwright configuration differs/, /Playwright invocation differs/]
+
+test("each lane is judged with its own LANES workers, 2 for the three WebKit lanes and 3 for the others, in both scopes", async () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(LANES).map(([lane, { workers }]) => [lane, workers])), LANE_WORKERS)
+  for (const lane of Object.keys(LANES)) for (const scope of Object.values(LANE_SCOPES)) {
+    const s = laneFixture((state) => { engine(state); if (PROFILED[lane]) withProfile(state, PROFILED[lane][0]())
+      if (scope === LANE_SCOPES.scoped) scopedEvidence(state) }, lane, PROFILED[lane]?.[1] ?? UNPROFILED[lane])
+    try {
+      const report = JSON.parse(readFileSync(join(s.dir, "report.json"), "utf8"))
+      assert.equal(report.config.workers, LANE_WORKERS[lane], `${lane} ${scope.job}`)
+      assert.equal(report.config.argv.filter((arg) => arg.startsWith("--workers=")).join(), `--workers=${LANE_WORKERS[lane]}`, `${lane} ${scope.job}`)
+      assert.deepEqual(inspectLane({ dir: s.dir, lane, env, checkout, selection: s.selection, laneListing: s.laneListing, job: s.job,
+        artifact: s.artifact, scope }).reasons, [], `${lane} ${scope.job}`)
+    } finally { rmSync(s.dir, { recursive: true, force: true }) }
+  }
+  // lane-start records the lane's own workers in lane-start.json
+  const temp = mkdtempSync(join(tmpdir(), "parallel-lane-start-workers-"))
+  try {
+    for (const [lane, project] of [["components-chromium", "desktop"], ["components-webkit", "webkit"], ["pages-webkit", "webkit-mobile"]]) {
+      const target = join(temp, `preview-full-${lane}`)
+      const code = await commandMain(["lane-start", target, lane], { ...env, GITHUB_JOB: "preview-full-lane", RUNNER_TEMP: temp,
+        PREVIEW_TEST_PORT: "5489", RUNNER_OS: "Linux", RUNNER_ARCH: "X64" }, { checkoutOf: () => ({ head: SHA, dirty: 0 }),
+        listCurrentCheckout: () => ({ [lane]: [rawTest(project, "example.spec.ts", "works")] }), captureRunnerInfo: () => runnerInfo(lane) })
+      assert.equal(code, 0, lane)
+      assert.equal(JSON.parse(readFileSync(join(target, "lane-start.json"), "utf8")).command.workers, LANE_WORKERS[lane], lane)
+    }
+  } finally { rmSync(temp, { recursive: true, force: true }) }
+})
+
+// Both directions: a WebKit lane run with 3 workers and a Chromium or SSR lane run with 2 workers. The outcome of every
+// lane and scope is compared as one table so that a lane which is accepted, or rejected for fewer reasons, is listed.
+test("a lane run with the other lanes' workers is rejected by the full and the scoped lane checks in both directions", () => {
+  const outcome = (reasons, patterns) => patterns.filter((pattern) => pattern.test(reasons.join("\n"))).map(String)
+  const actual = {}
+  const expected = {}
+  for (const lane of Object.keys(LANES)) for (const scope of Object.values(LANE_SCOPES)) {
+    const other = LANE_WORKERS[lane] === 2 ? 3 : 2
+    const key = `${lane} ${scope.job} workers=${other}`
+    actual[key] = {
+      run: outcome(laneEvidence((s) => withWorkers(s, other), lane, scope).reasons, workersReasons(lane)),
+      reportConfig: outcome(laneEvidence((s) => { s.report.config.workers = other }, lane, scope).reasons, [/Playwright configuration differs/]),
+      argv: outcome(laneEvidence((s) => { s.report.config.argv = s.report.config.argv.map((arg) =>
+        arg.startsWith("--workers=") ? `--workers=${other}` : arg) }, lane, scope).reasons, [/Playwright invocation differs/]),
+      startRecord: outcome(laneEvidence((s) => { s.start.command = { ...s.start.command, workers: other } }, lane, scope).reasons,
+        [new RegExp(`${lane} start: command or projects differ`)]),
+      endRecord: outcome(laneEvidence((s) => { s.end.command = { ...s.end.command, workers: other } }, lane, scope).reasons,
+        [new RegExp(`${lane} end: command or projects differ`)]),
+    }
+    expected[key] = { run: workersReasons(lane).map(String), reportConfig: [String(/Playwright configuration differs/)],
+      argv: [String(/Playwright invocation differs/)], startRecord: [String(new RegExp(`${lane} start: command or projects differ`))],
+      endRecord: [String(new RegExp(`${lane} end: command or projects differ`))] }
+  }
+  assert.deepEqual(actual, expected)
 })
 
 test("same-project listing authenticates merged spec IDs without using a different project representative", () => {
@@ -1118,7 +1194,7 @@ test("lane records and the scoped judge use the scope of their own job", async (
 // jobs and its artifacts behind the GitHub API, and the checkout and listings of the judged commit. runnerInfos gives a
 // lane's runner-info.json content (undefined: no file); every other lane has runnerInfo(lane). listCurrentListings
 // assumes that the run's lanes use different projects (the scoped Components lanes), since their tests share one file.
-function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runnerInfos = {} } = {}) {
+function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runnerInfos = {}, changes = {} } = {}) {
   const inputs = inputHashes()
   const states = {}
   for (const [i, lane] of lanes.entries()) states[lane] = laneFixture((s) => {
@@ -1129,6 +1205,7 @@ function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runner
     s.end.inputs = inputs
     s.job.id = 700 + i
     s.runnerInfo = Object.hasOwn(runnerInfos, lane) ? runnerInfos[lane] : runnerInfo(lane)
+    changes[lane]?.(s)
   }, lane, PROFILED[lane]?.[1] ?? UNPROFILED[lane])
   const job = (id, name) => ({ id, name, run_id: 47, run_attempt: 2, head_sha: SHA, status: "completed", conclusion: "success" })
   const jobs = [...lanes.map((lane) => states[lane].job), job(20, "plan"), { ...job(21, "static"), steps: ["Static typecheck",
@@ -1237,6 +1314,46 @@ test("the scoped judge passes on the raw evidence alone with a planned lane with
     rmSync(temp, { recursive: true, force: true })
     run.cleanup()
   }
+})
+
+test("aggregate, judge and scoped-judge fail a run whose lane used another lane's workers", async (t) => {
+  t.mock.method(console, "error", () => {})
+  t.mock.method(console, "log", () => {})
+  const temp = mkdtempSync(join(tmpdir(), "parallel-judge-workers-"))
+  const needs = { plan: { result: "success" }, static: { result: "success" },
+    "preview-full-run1": { result: "success", outputs: { review_eligible: "false" } } }
+  const full = judgeRun({ changes: { "pages-webkit": (s) => withWorkers(s, 3), "pages-chromium": (s) => withWorkers(s, 2) } })
+  try {
+    for (const [command, file] of [["aggregate", "raw-verdict.json"], ["judge", "verdict.json"]]) {
+      const dir = join(temp, command)
+      assert.equal(await commandMain([command, dir], { ...env, GITHUB_TOKEN: "token", NEEDS_JSON: JSON.stringify(needs) }, full.deps), 1, command)
+      const verdict = JSON.parse(readFileSync(join(dir, file), "utf8"))
+      assert.equal(verdict.verdict, "fail", command)
+      const reasons = verdict.reasons.join("\n")
+      for (const lane of ["pages-webkit", "pages-chromium"]) for (const reason of [new RegExp(`${lane} start: command or projects differ`),
+        new RegExp(`${lane} end: command or projects differ`), new RegExp(`${lane}: Playwright configuration differs`),
+        new RegExp(`${lane}: Playwright invocation differs`)]) assert.match(reasons, reason, `${command} ${lane}`)
+      // the other six lanes run their own workers and add no reason
+      assert.deepEqual(verdict.reasons.filter((reason) => !/^pages-(webkit|chromium)[: ]/.test(reason)), [], command)
+    }
+  } finally { full.cleanup() }
+  const lanes = lanesForPlanGroups(["Components"])
+  for (const [lane, workers] of [["components-webkit", 3], ["components-chromium", 2]]) {
+    const scoped = judgeRun({ scope: LANE_SCOPES.scoped, lanes, changes: { [lane]: (s) => withWorkers(s, workers) } })
+    try {
+      const output = join(temp, `github-output-${lane}`)
+      writeFileSync(output, "")
+      const dir = join(temp, `preview-scoped-judge-${lane}`)
+      const scopedEnv = { ...env, GITHUB_TOKEN: "token", GITHUB_OUTPUT: output,
+        NEEDS_JSON: JSON.stringify(scopedNeeds({ preview_groups: "Components", scoped_lanes: JSON.stringify(lanes) })) }
+      assert.equal(await commandMain(["scoped-judge", dir], scopedEnv, scoped.deps), 1, lane)
+      const verdict = JSON.parse(readFileSync(join(dir, "verdict.json"), "utf8"))
+      assert.deepEqual([verdict.verdict, verdict.decision], ["fail", "scoped-invalid"], lane)
+      for (const reason of workersReasons(lane)) assert.match(verdict.reasons.join("\n"), reason, lane)
+      assert.deepEqual(verdict.reasons.filter((reason) => !reason.startsWith(lane)), [], lane)
+    } finally { scoped.cleanup() }
+  }
+  rmSync(temp, { recursive: true, force: true })
 })
 
 const workflow = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")

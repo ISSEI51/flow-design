@@ -53,7 +53,24 @@ siteの表示実装を変えただけならPreviewのブラウザ試験を選ば
 
 ## 正式の実行と判定
 
-Qualityは静的検品を1回実行し、対象に応じてPreviewの排他的な区分とbrowser projectを実行する。Previewの正式な対象はSSRの4 projectと、Components・Patterns・PagesそれぞれのChromium系2 project（`desktop`、`mobile`）およびWebKit系2 project（`webkit`、`webkit-mobile`）である。Patterns Chromiumは`desktop`と`mobile`を別runnerに分け、合計8 laneとする。各laneのPlaywright workersは3のままとする。site-browserとregistry-installはそれぞれ独立した検品である。
+Qualityは静的検品を1回実行し、対象に応じてPreviewの排他的な区分とbrowser projectを実行する。Previewの正式な対象はSSRの4 projectと、Components・Patterns・PagesそれぞれのChromium系2 project（`desktop`、`mobile`）およびWebKit系2 project（`webkit`、`webkit-mobile`）である。Patterns Chromiumは`desktop`と`mobile`を別runnerに分け、合計8 laneとする。各laneのPlaywright workersは、WebKitの3 lane（`patterns-webkit`、`pages-webkit`、`components-webkit`）を2、他の5 lane（`ssr`、`patterns-chromium-desktop`、`patterns-chromium-mobile`、`pages-chromium`、`components-chromium`）を3とする。site-browserとregistry-installはそれぞれ独立した検品である。
+
+workersの値は `scripts/quality/parallel-selection.mjs` の `LANES` の `workers` だけで定義する。`lane-start` は記録の `command.workers` にこの値を書き、`scripts/verify/parallel-lane.sh` は `node scripts/quality/parallel-selection.mjs workers <lane>` で読んだ値を `--workers` に渡す（読めない場合はbrowserの導入の前に終了コード2で終わる）。same-projectの列挙（`listLaneCheckout`）と判定器（`aggregate`、`judge`、`scoped-judge`）は、`report.json` の `config.workers`、`config.argv` の `--workers`、`lane-start.json` と `lane-end.json` の `command.workers` をlaneの値と照合し、違う値の原票（WebKitのlaneの3、他のlaneの2を含む）を判定の失敗とする。変更範囲限定の検品（`preview-scoped-lane`）も同じ `parallel-lane.sh` と同じ照合を使うため、同じ名前のlaneは全件と同じworkersで実行する。workersの数は、1つのrunnerの中で同時に動くtestの数だけを変える。testのIDと選択、期待値、timeout（projectの30秒とtestごとの値）、retry（0）、skip、project、traceは変えない。
+
+WebKitの3 laneだけを2にした根拠は次の測定である。いずれもGitHub-hosted runner（`ubuntu-24.04`、4 vCPU）での値である。
+
+- 事実: 既存のQuality run（`runner-info.json` のある4 run、ない2 runの計48 lane）では、同じtestの所要の比の中央値が、Xeon 6975P-C（AWS）に対してEPYC 7763（Azure）で1.44–1.46だった（`pages-webkit` 1.464、`components-webkit` の逆の比 1.44、`patterns-chromium-mobile` と `pages-chromium` 1.461）。laneの中で最も速いrunに対する所要の比が1.3以上のlaneは48 laneのうち13件で、すべてAzureのrunnerだった。CPUの型番、provider、regionは選べない。
+- 事実: `pages-webkit` laneは、その比が1.46のrunnerに当たった2回（run 48352859081、48410076678、workers 3）で24件と21件が失敗した（timeoutを11件と8件含む）。比が1.00–1.02のrunnerに当たった3回（run 48373273440、48390005816、48434818013）では0–1件だった。比が1.15のrunner（EPYC 9V74）に当たったrun 48426530062では2件がtimeoutした。
+- 事実: 診断run 48424381619（branch `diag/runner-env-workers-fce0cc5`、fce0cc5のtree、6 runner）で、`pages-webkit` の全選択（558 test）を同じrunnerでworkers 3と2の両方で実行した。runnerのCPUはEPYC 9V45、Xeon 6975P-C（2台）、Xeon Platinum 8573C、EPYC 9V74（2台）で、上の比は1.02–1.16だった。workers 2では、testごとの所要が同じrunnerのworkers 3の0.702–0.723倍（中央値）、laneの所要は3.4–6.7%長くなった。12回の実行のいずれも失敗は0件だった。期限の67%を超えたpassedのtestは、workers 3で11–21件、workers 2で2–4件だった。stealは0–0.09%、cgroupのCPUの上限はなく、throttlingは0回だった。
+- 推測: EPYC 7763のrunnerでのworkers 2のtestの所要は、Xeon 6975P-Cのworkers 3の約1.02–1.06倍になる（1.44–1.46と0.70–0.72の積）。EPYC 7763でworkers 2を実行した値ではない。
+
+残る危険は次のとおりである。
+
+- 遅いrunner（上の比が1.3以上、EPYC 7763を含む）でのworkers 2は実測していない。診断runではそのrunnerを引かなかった。
+- 上の比が1.5を超えるrunnerがある可能性がある。Chromiumの1 test（`system-account-onboarding.spec.ts:388 [desktop]`、workers 3で300回反復）では、EPYC 7763とXeon Platinum 8370CのrunnerがXeon 6975P-Cの1.61–1.62倍だった。この比のrunnerでは、workers 2でもtestの所要がXeon 6975P-Cのworkers 3の約1.13–1.17倍になる（推測）。比が1.15のrunnerのworkers 3で2件がtimeoutした条件（run 48426530062）と同じ程度である。
+- workers 2の効果は `pages-webkit` でだけ測った。`patterns-webkit` と `components-webkit` は測っていない。
+- Chromiumのlaneと `ssr` はworkers 3のままで、遅いrunnerでの失敗の危険は変わらない。EPYC 7763のrunnerに当たったrun 48434818013の `patterns-chromium-mobile` では2件が失敗した（1件はtimeout）。
+- 1つのrunnerの中のCPUの競合が減るため、強い負荷の下でだけ現れる時間に依存した不具合は見つかりにくくなる可能性がある（推測）。workers 3でも、その負荷はrunnerの割り当てによって偶然に生じるだけで、検品の条件として決めたものではない。
 
 traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium-desktop` laneの `desktop` project（desktop Chromium）、`patterns-webkit` laneと `pages-webkit` laneの `webkit` project（desktop WebKit）である。`scripts/verify/parallel-lane.sh` はこの3 laneに限って `PREVIEW_TRACE_PROFILE` を設定し（`patterns-chromium-desktop` は `chromium-desktop-noscreencast`、`patterns-webkit` と `pages-webkit` は `webkit-desktop-noscreencast`）、CLIの `--trace` を渡さない（CLIの `--trace` はprojectごとのtraceを文字列のmodeで置き換えるため）。`preview/playwright.config.ts` は値ごとに対象のprojectを1つだけ決め、そのprojectのtraceから画面フレーム（screencast）を外し、`retain-on-failure`、操作、DOMのスナップショット、ソース、添付を残し、失敗時の独立したPNG（`screenshot: "only-on-failure"`）を保存する。同じlaneの `webkit-mobile`、他の5 lane、Previewのlane以外のjob、ローカル実行は従来の完全なtrace（`--trace=retain-on-failure`）のままとする。profileはlaneの名前に対応し、全件と変更範囲限定の別を問わない。変更範囲限定の検品（`preview-scoped-lane`）も同じ `parallel-lane.sh` を使うため、`patterns-chromium-desktop`、`patterns-webkit`、`pages-webkit` laneは全件の同じ名前のlaneと同じprofileで実行し、判定器も同じ値で照合する。configは未知の値（空文字を含む）で読み込みに失敗し、`parallel-lane.sh` は呼び出し側から引き継いだ値を拒否する。判定はlaneごとに、記録の `command.trace`、`report.json` の `config.argv`（3 laneは `--trace` を含まず、他のlaneは `--trace=retain-on-failure` で終わる）と `config.metadata.previewTraceProfile`（3 laneだけに存在し、laneに対応する固定の値と一致する。別のlaneの値は拒否する）を照合する。テストID、timeout、workers、選択、期待値、retry、skipはこの設定で変えない。根拠はUbuntuでの限定実験だけである。fce0cc5の時点の `data-browsing.spec.ts:1412 [webkit]`（幅ごとに分割する前の1 test。run 48255405963は1 workerで各条件2回、run 48257265630は3 workerの同時3反復を各条件1回）では、画面フレームなしの合格は28.02–28.59秒で、30秒の期限までの余裕は2秒未満（1.41–1.98秒）だった。run 48279724570では、run 48263142177で期限を超えた fce0cc5の時点の `data-browsing.spec.ts:1412 [desktop]`（幅ごとに分割する前の1 test）、`pages-administration-screenshots.spec.ts:37 [webkit]`、`pages-authentication-layout.spec.ts:53 [webkit]` を、3 workerの同時3反復で各条件1回実行した。30秒までの残りは、完全なtraceで2.7–4.4秒、画面フレームなしで6.2–12.2秒だった。いずれも同じtestの同時実行であり、正式laneの負荷（別のtestと同時）とは異なる。採用後の全件の実測はしていない。画面フレームを外したprojectの失敗では、traceに画面の時系列が残らない。失敗の時点の画面は独立したPNG 1枚で、途中の画面の変化はDOMのスナップショットからだけ確認できる。
 
@@ -99,11 +116,11 @@ PRのrunの途中でbase branchが進み、GitHubがPRのmerge commit（`merge_c
 ```sh
 PREVIEW_TEST_PORT=<空きポート> PLAYWRIGHT_JSON_OUTPUT_FILE=<出力先>/report.json \
   node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
-  --test-list=<一時選択ファイル> --project=<失敗したproject> --workers=3 \
+  --test-list=<一時選択ファイル> --project=<失敗したproject> --workers=<laneのworkers> \
   --reporter=list,json --output=<出力先>/test-results --trace=retain-on-failure
 ```
 
-`patterns-chromium-desktop` laneの `desktop` projectの失敗を同じtraceの条件で再現するときは `PREVIEW_TRACE_PROFILE=chromium-desktop-noscreencast` を、`patterns-webkit` laneと `pages-webkit` laneの `webkit` projectのときは `PREVIEW_TRACE_PROFILE=webkit-desktop-noscreencast` を加え、`--trace=retain-on-failure` を外す。
+`<laneのworkers>` は失敗したlaneの値（`patterns-webkit`、`pages-webkit`、`components-webkit` は2、他のlaneは3。`LANES` の `workers`）である。`patterns-chromium-desktop` laneの `desktop` projectの失敗を同じtraceの条件で再現するときは `PREVIEW_TRACE_PROFILE=chromium-desktop-noscreencast` を、`patterns-webkit` laneと `pages-webkit` laneの `webkit` projectのときは `PREVIEW_TRACE_PROFILE=webkit-desktop-noscreencast` を加え、`--trace=retain-on-failure` を外す。
 
 候補のSHA、`.node-version` と実Node/Playwright/browser、config、worker数、環境変数、出力先を記録し、元のtimeout、retry、skip、期待値を保持する。限定実行の結果は原因調査の証拠であり、元の正式lane結果やverdictを置き換えない。
 
