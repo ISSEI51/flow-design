@@ -1181,15 +1181,17 @@ test.describe("Integration review", () => {
     expect(await server(page, (s) => s.requests.filter((r) => r.scope.startsWith("kyushu") && (r.kind === "accounts" || r.kind === "retention")).length)).toBe(0)
   })
 
-  test("stale labels come from the conditions used for the shown result: granularity, workspace region, fixed period", async ({ page }) => {
-    // 3 つの区間では、選んだ後の更新中の表示（200ms 遅らせて表示する）と模擬のサーバーの応答（setTimeout、1500ms）の時刻を偽の時計で決める。
-    // 実時間のままでは、選択肢を選んでから「表示中：…」の断言の評価までを 1500ms 以内に終える前提になる
-    // （遅い環境では、選択肢の click に 2.8 秒、一覧が閉じるのを待つのに 2.7 秒かかり、応答が先に表示されて「表示中：…」が消えていた）。
-    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
-    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
-    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
-    // n 回目は t0 + n × 60 秒。各区間で runFor で進める時間（1.2 秒）と、resume の後に実時間で進む時間（test の期限以下）を足しても、
-    // 次の時刻に届かない。止めるときに、その時刻までに予定されたタイマーは実行される
+  // 「表示中：…」の条件の 3 つの区間（集計の単位、ワークスペースの地域、固定の期間）は、2 つのテストで確かめる
+  // （1 つのテストでは、2 回のページの読み込みと 3 回の選択の合計が、遅い環境で 30 秒の期限を超えた）。
+  // 3 つの区間では、選んだ後の更新中の表示（200ms 遅らせて表示する）と模擬のサーバーの応答（setTimeout、1500ms）の時刻を偽の時計で決める。
+  // 実時間のままでは、選択肢を選んでから「表示中：…」の断言の評価までを 1500ms 以内に終える前提になる
+  // （遅い環境では、選択肢の click に 2.8 秒、一覧が閉じるのを待つのに 2.7 秒かかり、応答が先に表示されて「表示中：…」が消えていた）。
+  // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みの区間は実時間のまま）。
+  // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+  // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
+  // n 回目は t0 + n × 60 秒（分ける前の 1 つのテストと同じ n を使う）。各区間で runFor で進める時間（1.2 秒）と、resume の後に実時間で
+  // 進む時間（test の期限以下）を足しても、次の時刻に届かない。止めるときに、その時刻までに予定されたタイマーは実行される
+  async function staleLabelClock(page: Page) {
     const t0 = Date.now()
     await page.clock.install({ time: t0 })
     // chooseOption と同じ操作を、一覧を開く前に時計を止めて行う。開く動き（requestAnimationFrame）は runFor で 200ms 進める。
@@ -1209,6 +1211,11 @@ test.describe("Integration review", () => {
       await page.clock.resume()
       await expect(page.getByRole("listbox")).toHaveCount(0)
     }
+    return { choosePaused, resume }
+  }
+
+  test("stale labels come from the conditions used for the shown result: granularity", async ({ page }) => {
+    const { choosePaused, resume } = await staleLabelClock(page)
     await openApp(page, "page=retention")
     const trend = page.getByTestId("retention-trend")
     await expect(trend).toHaveAttribute("data-status", "ready")
@@ -1217,7 +1224,10 @@ test.describe("Integration review", () => {
     await expect(trend.locator("[data-slot=analysis-region-stale]")).toContainText("表示中：2025/11/01〜2026/10/31・絞り込みなし・月別の結果（前の条件）")
     await resume()
     await expect(trend).toHaveAttribute("data-status", "ready", { timeout: 5000 })
+  })
 
+  test("stale labels come from the conditions used for the shown result: workspace region, fixed period", async ({ page }) => {
+    const { choosePaused, resume } = await staleLabelClock(page)
     await openApp(page, "page=business")
     await page.getByLabel("九州支店").check()
     const overview = page.getByTestId("business-overview")
