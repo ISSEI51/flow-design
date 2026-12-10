@@ -378,16 +378,22 @@ test.describe("System States: conditions and placement", () => {
   })
 
   test("product-wide outage and maintenance replace the screen without inventing a recovery time", async ({ page }) => {
-    await open(page)
+    // 「状態を再確認」は、状態の取得の間（定期の取得を含む。検品では 300ms ごと）は処理中（aria-disabled）で、押しても何もしない。
+    // 実時間では、Playwright が押せることを確かめてから押すまでの間に定期の取得が始まると、押した操作が失われる。
+    // 偽の時計を止めたまま、取得の応答が届いた後で押し、時計は click の直後に再開する。
+    await openWithPausedClock(page)
     await call(page, "applyScenario", "outage")
     const screen = app(page).getByTestId("sys-unavailable")
+    const recheck = screen.getByRole("button", { name: "状態を再確認" })
+    await advanceUntil(page, async () => (await recheck.isVisible()) && (await recheck.getAttribute("aria-busy")) === null, 1000)
     await expect(screen.getByRole("heading", { name: "サービスを利用できません" })).toBeVisible()
     await expect(banner(page)).toHaveCount(0)
     await expect(app(page).getByTestId("sys-customers")).toHaveCount(0)
     // 判明していない復旧の予定時刻、存在しない問い合わせ先を示さない
     await expect(screen).not.toContainText(/\d{1,2}:\d{2}/)
     await expect(screen).not.toContainText("問い合わせ")
-    await screen.getByRole("button", { name: "状態を再確認" }).click()
+    await recheck.click()
+    await page.clock.resume()
     await expect(screen.getByRole("status")).toHaveText(/^\d{1,2}:\d{2}に確認しました。まだ利用できません。$/)
     await call(page, "applyScenario", "maintenance")
     await expect(screen.getByRole("heading", { name: "メンテナンス中です" })).toBeVisible()
