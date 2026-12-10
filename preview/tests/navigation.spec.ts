@@ -442,7 +442,10 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
     await f.getByRole("button", { name: "メニュー", exact: true }).click()
     await expect(page.getByTestId("controlled-value")).toContainText("open = true")
     // 業務アプリの例は、製品として localStorage に保存する
+    // `/#/sidebar` から hash だけが違う URL への goto は同じ文書の中の移動で、新しい画面の描画を待たずに終わる。
+    // 前の画面（Sidebar の部品の 4 つの「メニュー」の trigger）が残っている間に押さないよう、業務アプリのホームの h1 を名前で待つ。
     await page.goto("/#/app?page=home")
+    await page.getByRole("heading", { level: 1, name: "ホーム", exact: true }).waitFor()
     await page.getByRole("button", { name: "メニュー", exact: true }).click()
     await page.reload()
     await page.getByRole("heading", { level: 1 }).waitFor()
