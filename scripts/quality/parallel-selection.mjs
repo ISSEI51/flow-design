@@ -153,8 +153,12 @@ export function plannedGroupTests(listings, labels) {
   return tests
 }
 
-/** Re-enumerate exactly the selected lane and projects, with the lane's workers, without running tests. */
-export function listLaneCheckout(repo, lane, selection, playwrightVersion) {
+/**
+ * Re-enumerate exactly the selected lane and projects, with the lane's workers, without running tests.
+ * `spawn` is spawnSync; only the unit test replaces it, to check this function's own arguments and configuration check
+ * with the LANES values (the judges' tests replace the whole listing through deps.listLaneCheckout).
+ */
+export function listLaneCheckout(repo, lane, selection, playwrightVersion, spawn = spawnSync) {
   if (!LANES[lane] || typeof selection?.list !== "string") throw new Error("lane listing needs a valid selection")
   const directory = mkdtempSync(join(tmpdir(), "flow-lane-list-"))
   try {
@@ -165,7 +169,7 @@ export function listLaneCheckout(repo, lane, selection, playwrightVersion) {
     const env = { ...process.env, CI: "true", PREVIEW_TEST_PORT: "5489", FORCE_COLOR: "0" }
     delete env.PREVIEW_TEST_FRAME_DELAY_MS
     delete env.PREVIEW_TEST_TASK_DELAY_MS
-    const result = spawnSync(process.execPath, args, { cwd: repo, env, encoding: "utf8", maxBuffer: 32_000_000 })
+    const result = spawn(process.execPath, args, { cwd: repo, env, encoding: "utf8", maxBuffer: 32_000_000 })
     if (result.status !== 0 || result.error) throw new Error(`${lane} same-project --list failed: ${result.stderr?.slice(0, 500) ?? result.error}`)
     let report
     try { report = JSON.parse(result.stdout) } catch { throw new Error(`${lane} same-project --list is not JSON`) }

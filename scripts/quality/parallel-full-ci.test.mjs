@@ -9,8 +9,8 @@ import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, comman
   scopedDecision, scopedPlan, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
 import { captureRunnerInfo } from "../verify/runner-info.mjs"
-import { LANES, hash, lanesForPlanGroups, plannedGroupTests, selectionEvidence, selectionFromListings, testIdentity, testListLine,
-  testsOf } from "./parallel-selection.mjs"
+import { LANES, hash, lanesForPlanGroups, listLaneCheckout, plannedGroupTests, selectionEvidence, selectionFromListings, testIdentity,
+  testListLine, testsOf } from "./parallel-selection.mjs"
 import { parallelReviewProblems } from "./parallel-review.mjs"
 
 const SHA = "a".repeat(40)
@@ -414,6 +414,60 @@ test("a lane run with the other lanes' workers is rejected by the full and the s
     expected[key] = { run: workersReasons(lane).map(String), reportConfig: [String(/Playwright configuration differs/)],
       argv: [String(/Playwright invocation differs/)], startRecord: [String(new RegExp(`${lane} start: command or projects differ`))],
       endRecord: [String(new RegExp(`${lane} end: command or projects differ`))] }
+  }
+  assert.deepEqual(actual, expected)
+})
+
+// listLaneCheckout itself, not the deps.listLaneCheckout replacement that the judges' tests use: only spawnSync is replaced.
+// The replacement records the Playwright arguments and returns the --list report that Playwright writes for them
+// (config.workers from --workers, config.argv from the arguments); `change` then edits that report. The outcome is the
+// number of listed tests or the thrown message.
+function listLane(lane, change = () => {}) {
+  const calls = []
+  const t = rawTest(LANES[lane].projects[0], "example.spec.ts", "works")
+  const spawn = (executable, args, options) => {
+    calls.push({ executable, args, cwd: options.cwd })
+    const report = testReport(t)
+    report.config.filteredProjects = LANES[lane].projects.map((name) => ({ name }))
+    const workers = args.filter((arg) => arg.startsWith("--workers="))
+    report.config.workers = workers.length === 1 ? Number(workers[0].slice("--workers=".length)) : null
+    report.config.argv = [executable, join(options.cwd, args[0]), ...args.slice(1)]
+    change(report)
+    return { status: 0, stdout: JSON.stringify(report), stderr: "" }
+  }
+  let outcome
+  try {
+    outcome = listLaneCheckout("/repo", lane, selectionEvidence({ [lane]: [t] }, lane), checkout.packages["@playwright/test"], spawn).length
+  } catch (error) { outcome = error.message }
+  return { calls, outcome }
+}
+
+test("listLaneCheckout passes each lane's LANES workers to Playwright and accepts the listing of that value", () => {
+  const actual = {}
+  const expected = {}
+  for (const lane of Object.keys(LANES)) {
+    const { calls, outcome } = listLane(lane)
+    actual[lane] = { calls: calls.length, executable: calls[0]?.executable, cwd: calls[0]?.cwd,
+      projects: calls[0]?.args.filter((arg) => arg.startsWith("--project=")),
+      workers: calls[0]?.args.filter((arg) => arg.startsWith("--workers=")), outcome }
+    expected[lane] = { calls: 1, executable: process.execPath, cwd: "/repo",
+      projects: LANES[lane].projects.map((name) => `--project=${name}`), workers: [`--workers=${LANE_WORKERS[lane]}`], outcome: 1 }
+  }
+  assert.deepEqual(actual, expected)
+})
+
+test("listLaneCheckout rejects a listing whose config.workers or argv --workers is the other lanes' value, in both directions", () => {
+  const actual = {}
+  const expected = {}
+  for (const lane of Object.keys(LANES)) {
+    const other = LANE_WORKERS[lane] === 2 ? 3 : 2
+    actual[lane] = {
+      configWorkers: listLane(lane, (report) => { report.config.workers = other }).outcome,
+      argvWorkers: listLane(lane, (report) => { report.config.argv = report.config.argv.map((arg) =>
+        arg.startsWith("--workers=") ? `--workers=${other}` : arg) }).outcome,
+    }
+    expected[lane] = { configWorkers: `${lane} same-project listing configuration differs`,
+      argvWorkers: `${lane} same-project listing configuration differs` }
   }
   assert.deepEqual(actual, expected)
 })
