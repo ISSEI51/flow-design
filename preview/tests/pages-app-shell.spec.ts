@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 
 import { DEMO_PASSWORD } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
@@ -8,6 +8,19 @@ import { expectRoute, expectSidebarItems, hashOf, openAccountMenu, openApp, open
 // セッションの失効。20 種類の Page は、個別のプレビューと同じ接続のまま、1 つの模擬のバックエンドを共有する。
 
 collectPageErrors(test)
+
+// ほかの管理者が、閲覧者（田中 美咲）のロールから顧客の閲覧の権限を外す（模擬のバックエンドの検証用の操作。画面の操作ではない）
+async function removeViewerCustomersView(page: Page) {
+  const viewerRole = await page.evaluate(() => window.__fdReference!.control.data().members.find((m) => m.userId === "usr_tanaka" && m.workspaceId === "ws_hq")!.roleId)
+  await page.evaluate(
+    ([roleId]) => {
+      const c = window.__fdReference!.control
+      const role = c.data().roles.find((r) => r.id === roleId)!
+      c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "customers.view"))
+    },
+    [viewerRole]
+  )
+}
 
 test.describe("sign in and the first screen", () => {
   test("signing in opens home with the Getting Started checklist on top, and focus on the page heading", { tag: "@webkit" }, async ({ page }) => {
@@ -31,7 +44,14 @@ test.describe("sign in and the first screen", () => {
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused()
   })
 
-  test("the sidebar shows only the entries the role can open, and follows a role change", async ({ page }) => {
+  // 次の 3 つの test は、もとは 1 つだった（管理者の入口、閲覧者への切り替え、切り替えの後のロールの変更を 1 つの test で続けていた）。
+  // 1 つの test では、CPU の負荷が高い環境で 30 秒の期限を超えた（手元の Apple M1、Chromium の mobile、workers 1、trace を記録、CDP で CPU を
+  // 4 倍に遅くすると 5 回が 24.8–30.5 秒で、そのうち 1 回が期限を超えた。6 倍では 3 回とも超えた）ため、次の 3 つに分ける。
+  // - 切り替えの test：管理者の入口、閲覧者への切り替え、切り替えの後の閲覧者の入口。
+  // - ロールの変更の test：閲覧者で直接ログインし、変更の前の入口（顧客を含む）、変更の後の入口、権限なしの表示。
+  // - 切り替えの後のロールの変更の test：もとの test と同じく、切り替えの後の閲覧者で、顧客を開いてからロールを変え、変更の後の入口と
+  //   権限なしの表示を確かめる（切り替えの後の利用者でも、認可の変更に従うこと）。切り替えの後の 6 つの入口は、切り替えの test が確かめる。
+  test("the sidebar shows only the entries the role can open, also after another user signs in", async ({ page }) => {
     await openAppAs(page, "usr_sato")
     await expectSidebarItems(page, ["ホーム", "業務の状況", "顧客", "分析", "取り込み", "メンバー", "ロール", "設定"])
     // 閲覧者（田中 美咲）：取り込みと管理の入口はない
@@ -42,18 +62,29 @@ test.describe("sign in and the first screen", () => {
     await page.getByRole("button", { name: "続ける" }).click()
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-user", "usr_tanaka")
     await expectSidebarItems(page, ["ホーム", "業務の状況", "顧客", "分析", "メンバー", "設定"])
+  })
+
+  test("the sidebar follows a role change, and the shown page states the missing permission", async ({ page }) => {
+    await openAppAs(page, "usr_tanaka")
+    await expectSidebarItems(page, ["ホーム", "業務の状況", "顧客", "分析", "メンバー", "設定"])
     // ほかの管理者が、閲覧者から顧客の閲覧の権限を外す：入口が消え、表示中の画面は権限なしを示す
     await openFromSidebar(page, "顧客")
     await expectRoute(page, "data.list")
-    const viewerRole = await page.evaluate(() => window.__fdReference!.control.data().members.find((m) => m.userId === "usr_tanaka" && m.workspaceId === "ws_hq")!.roleId)
-    await page.evaluate(
-      ([roleId]) => {
-        const c = window.__fdReference!.control
-        const role = c.data().roles.find((r) => r.id === roleId)!
-        c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "customers.view"))
-      },
-      [viewerRole]
-    )
+    await removeViewerCustomersView(page)
+    await expectSidebarItems(page, ["ホーム", "業務の状況", "分析", "メンバー", "設定"])
+    await expect(page.getByTestId("data-list-forbidden").or(page.getByText("顧客を閲覧する権限がありません"))).toBeVisible()
+  })
+
+  test("the sidebar and the shown page follow a role change made after another user signs in", async ({ page }) => {
+    await openAppAs(page, "usr_sato")
+    await page.evaluate(() => window.__fdReference!.control.signInAs("usr_tanaka"))
+    await expectRoute(page, "auth.sign-in")
+    await expect(page.getByTestId("app-shell")).toHaveCount(0)
+    await page.getByRole("button", { name: "続ける" }).click()
+    await expect(page.getByTestId("app-shell")).toHaveAttribute("data-user", "usr_tanaka")
+    await openFromSidebar(page, "顧客")
+    await expectRoute(page, "data.list")
+    await removeViewerCustomersView(page)
     await expectSidebarItems(page, ["ホーム", "業務の状況", "分析", "メンバー", "設定"])
     await expect(page.getByTestId("data-list-forbidden").or(page.getByText("顧客を閲覧する権限がありません"))).toBeVisible()
   })
