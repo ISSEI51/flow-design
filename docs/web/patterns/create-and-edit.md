@@ -79,6 +79,7 @@
 - `retry()` は、文書の全体を保存する API のように、同じ値の保存を繰り返しても結果が変わらない（冪等である）場合だけ置く（例：チームのメモの「もう一度保存」）。
 - 例：即時保存の「設定を確かめる」（`#/forms-app?page=settings`、「即時保存の結果」の「結果が不明」）。
 - `scopeKey`（アカウント、ワークスペース、レコード）が変わったら、それより前に始めた保存の結果を使わない。`useInstantSave` と `useAutosave` は、スコープの変更とアンマウントで、保存に渡した `AbortSignal` を中止する（サーバーでの処理の取り消しは保証しない）。`useInstantSave` は `value` の値から始め直し、`useAutosave` はその時点の値を保存済みとして始め直す。アンマウントの後の結果も使わない。
+- StrictMode の effect の再実行（開発の build で、mount の直後に cleanup と setup をもう一度実行する。state は残る）は、アンマウントとして扱わない。mount の commit と最初の passive effect の間に始めた保存も、結果を反映し、保存中のまま残さない。`useFormState` と `useAutosave` は、再実行で世代を進めず、`useAutosave` は `AbortSignal` を中止しない。`useInstantSave` は、`useScopeGuard` が再実行で世代を進め、`AbortSignal` を中止するため、実行中の保存を新しい世代で引き継ぐ（`AbortSignal` に従って中止する `save` は、結果が不明になる。変更の要求には、アンマウントで中止される `AbortSignal` を渡さない。settings.md の「保存の結果」と同じ）。この間に保存が始まるのは、commit の中で保存を始める場合（layout effect、ref の callback、commit の中で同期に発生するイベントの処理）と、mount の commit の後に同期の更新がなく、passive effect が次のタスクで実行される画面で、利用者がその前に操作した場合である（`useInstantSave` は mount の layout effect で同期の更新を出すため、後者は起きない）。検品：`forms-workflows-strictmode.spec.ts`（即時保存）、`system-account-onboarding-strictmode.spec.ts`（下書きを再開した組織の作成）、`patterns-integration-hooks.spec.ts` の「a save started before the first passive effects」（`useFormState` と `useAutosave`）。
 - 中止（`signal.aborted`）の後に、製品の `save` は自分の状態を変えない（例の `InstantSwitch` は、中止の後にサーバーの値の state を更新しない）。`AbortSignal` はクライアントの待機の中止であり、サーバーでの処理の取り消しを保証しない。
 - 自動保存とスコープの変更の注意：スコープが変わると、`useAutosave` は保存を待っている値（入力が止まるのを待っている値、保存中に変わった値）を保存せずに、新しいスコープの値を保存済みとして始め直す。前のスコープで入力が止まる前に切り替えた内容は保存されない。また、中止した保存は、サーバーで処理が終わっている可能性がある（前のスコープに保存されている）。スコープの切り替えの前に保存を終えるには、移動の確認（`useUnsavedChanges` の `saving` と `dirty` に `hasUnsavedChanges`）を通すか、切り替えの前に `flush()` を呼ぶ。別のタブでの切り替えなど、確認を通せない変更では、入力の一部が保存されないことがある。
 - `useAutosave` は、スコープが変わった描画の `value` を、新しいスコープの保存済みの値とみなす。その描画で前のスコープの値を渡すと、前のスコープの値が新しいスコープで保存済みとして扱われ、後から取得した新しいスコープの値は「変更」として保存される。`scopeKey` と同じ描画で新しいスコープの値を渡すか、`key` で作り直す（`useFormState` と同じ）。
@@ -297,7 +298,7 @@
 ### スコープと世代
 
 - `scopeKey` には、フォームの値が属する境界（アカウント、ワークスペース、レコード）を渡す。例：顧客の登録と編集は `${ワークスペース}:${顧客の ID か new}`、設定のフォームはワークスペース、連絡先の編集の Sheet は `${ワークスペース}:${顧客の ID}`。
-- `scopeKey` が変わる、`reset` を呼ぶ、アンマウントすると、世代を進める。それより前に始めた非同期の検証、保存、自動補完の結果は、新しい状態（値、基準値、エラー、通知）を変えない。`AbortSignal` を無視する処理の結果も、世代で照合して捨てる。
+- `scopeKey` が変わる、`reset` を呼ぶ、アンマウントすると、世代を進める。それより前に始めた非同期の検証、保存、自動補完の結果は、新しい状態（値、基準値、エラー、通知）を変えない。`AbortSignal` を無視する処理の結果も、世代で照合して捨てる。StrictMode の effect の再実行（開発の build）はアンマウントとして扱わず、世代を進めない（非同期の検証は中止し、setup が始め直す）。
 - `scopeKey` が変わったら、状態（値、基準値、操作の履歴、エラーの表示、非同期の検証の結果、サーバーの検証のエラー、フォーム全体のエラー、保存の状態（結果が不明を含む））を、前のスコープから引き継がない。状態はスコープと組で持ち、スコープが変わった描画の `initialValues` から始め直す。
 
 Registry が保証する範囲と、製品が保証する範囲：
