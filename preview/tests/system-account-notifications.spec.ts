@@ -60,6 +60,12 @@ async function openCenter(page: Page, root: Locator = centerDemo(page), { loaded
   await root.getByTestId("ntf-trigger").click()
   await expect(panel(page)).toBeVisible()
   if (loaded) await expect(panel(page).locator("[data-notification-id], [data-slot=notification-empty]").first()).toBeVisible()
+  // 開き終わる（開く動きが終わり、配置が決まる）まで待ってから返す。開く動きの途中で中の部品を押すと、Playwright は
+  // 「安定していない」としてやり直し、やり直しのたびに対象を表示領域に入れるスクロール（end、center、start）をする。
+  // スクロールで trigger が動くと Popover は配置を計算し直し（left / start → bottom / end）、押下と解放の間に動いた場合は、
+  // click が押した部品に届かない（run 48576827780 の :1126 [desktop]：Playwright は押下の時点の対象の確認を通して
+  // 成功を返したが、既読の要求は送られなかった）。
+  await openedOverlay(panel(page))
   return panel(page)
 }
 
