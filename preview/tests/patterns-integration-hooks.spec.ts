@@ -23,13 +23,14 @@ const calls = (page: Page) => h<Call[]>(page, "calls")
 const log = (page: Page) => h<LogEntry[]>(page, "log")
 const dom = async <T,>(page: Page, id: string) => JSON.parse((await h<string>(page, "dom", id)) ?? "null") as T
 
-async function open(page: Page, which: string) {
+/** strict: false は StrictMode なしで描画する（production の build と同じく、effect を 1 回だけ実行する） */
+async function open(page: Page, which: string, { strict = true }: { strict?: boolean } = {}) {
   await page.route("**/ssr.html*", async (route) => {
     const res = await route.fetch()
     const body = (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/hooks-harness.tsx")
     await route.fulfill({ response: res, body })
   })
-  await page.goto(`/ssr.html?case=${which}`)
+  await page.goto(`/ssr.html?case=${which}${strict ? "" : "&strict=0"}`)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await page.waitForFunction(() => (window as any).__ready === true)
   await expect(page.getByTestId("committed")).toHaveText("A")
@@ -424,5 +425,27 @@ test.describe("shared hooks: a save started before the first passive effects (St
     await h(page, "resolve", save.id, { status: "success" })
     await settle(page)
     expect((await log(page)).filter((l) => l.kind === "mount-form-submitted")).toEqual([{ kind: "mount-form-submitted", ok: false }])
+  })
+})
+
+test.describe("shared hooks: unmount (no StrictMode, as in the production build)", { tag: "@webkit" }, () => {
+  // アンマウントの処理の中（useAutosave より後に宣言した useLayoutEffect の cleanup）で flush() を呼ぶと、保存を送り、
+  // その signal を中止しない（useAutosave が中止するのは、cleanup の時点で待っている保存だけ）。flush() は結果を使わずに false を返す
+  test("autosave: a flush() in an unmount cleanup sends the save without aborting it, and returns false", async ({ page }) => {
+    await open(page, "unmount-flush", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    expect(await dom(page, "unmount-flush")).toEqual({ value: "a1", status: "unsaved" })
+    expect(await calls(page)).toEqual([])
+    await page.getByTestId("unmount-probe").click()
+    await settle(page)
+    expect(await h(page, "dom", "unmount-flush")).toBeNull()
+    expect(await calls(page)).toHaveLength(1)
+    const [save] = await calls(page)
+    expect(save).toMatchObject({ kind: "unmount-flush", payload: "a1", done: false, aborted: false })
+    await h(page, "resolve", save.id, undefined)
+    await settle(page)
+    expect((await calls(page))[0].aborted).toBe(false)
+    expect((await log(page)).filter((l) => l.kind === "unmount-flush-flushed")).toEqual([{ kind: "unmount-flush-flushed", ok: false }])
   })
 })

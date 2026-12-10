@@ -486,6 +486,7 @@ export function useFormState<V extends FormValues>({
   // StrictMode の effect の再実行（開発時）は、cleanup の直後に同じインスタンスで setup を実行し、state を残す。
   // その前に利用者の操作で始めた保存を無効にすると、status が submitting のまま残り、もう一度保存できなくなる。
   // 再実行の cleanup と setup は同じ同期の処理の中で続くため、cleanup の後の microtask で、setup が実行されていない場合だけ進める
+  // （react-dom 19.3.1 の doubleInvokeEffectsOnFiber で確かめた）
   const mountedRef = React.useRef(false)
   React.useLayoutEffect(() => {
     mountedRef.current = true

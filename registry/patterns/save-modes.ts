@@ -242,15 +242,19 @@ export function useAutosave<T>({
   // StrictMode の effect の再実行（開発時）は、cleanup の直後に同じインスタンスで setup を実行し、state を残す。
   // その前に始めた保存（markSaved と flush を同じ操作で呼んだ場合など）を無効にすると、saving のまま残る。
   // 再実行の cleanup と setup は同じ同期の処理の中で続くため、cleanup の後の microtask で、setup が実行されていない場合だけ行う
+  // （react-dom 19.3.1 の doubleInvokeEffectsOnFiber で確かめた）。
+  // 中止するのは、cleanup の時点で待っている保存だけにする。cleanup の後に flush() が始めた保存（アンマウントの処理の中で
+  // 未保存の値を保存する場合）は中止しない。その flush() は、結果を使わずに false を返す
   const mountedRef = React.useRef(false)
   React.useLayoutEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      const controller = controllerRef.current
       queueMicrotask(() => {
         if (mountedRef.current) return
         generation.current++
-        controllerRef.current?.abort()
+        controller?.abort()
       })
     }
   }, [])

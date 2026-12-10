@@ -1,5 +1,6 @@
 // 共通の hook の検品用の画面（preview/tests/patterns-integration-hooks.spec.ts）。画面には置かない。
-// preview/ssr.html の client のスクリプトを、このファイルに置き換えて開く。StrictMode で描画する。
+// preview/ssr.html の client のスクリプトを、このファイルに置き換えて開く。StrictMode で描画する（?strict=0 では StrictMode なし。
+// production の build と同じく、effect を 1 回だけ実行する）。
 // 確かめること（Patterns Integration Review の 6.3）：
 // - commit されない描画（suspend して保留した transition）が、表示中のスコープの操作と状態に影響しないこと
 // - 古い描画の関数（A → B → A の最初の A を含む）から、新しいスコープの操作を始めないこと
@@ -157,6 +158,15 @@ function MountFormProbe() {
   )
 }
 
+// アンマウントの処理の中の flush()（useAutosave より後に宣言した useLayoutEffect の cleanup で、未保存の値を保存する）。
+// ?strict=0 で開く。保存を送り、その signal を中止しないこと（flush() は結果を使わずに false を返す）。
+function UnmountFlushProbe({ value }: { value: string }) {
+  const autosave = useAutosave<string>({ value, delayMs: 600000, save: (v, { signal }) => deferred("unmount-flush", "A", signal, v) })
+  const flush = autosave.flush
+  useLayoutEffect(() => () => void flush().then((ok) => log.push({ kind: "unmount-flush-flushed", ok })), [flush])
+  return <pre data-testid="unmount-flush">{JSON.stringify({ value, status: autosave.status })}</pre>
+}
+
 function SelectionProbe({ scope, q }: { scope: string; q: string }) {
   const s = useBulkSelection<string>({ queryKey: q, query: q, scopeKey: scope, visibleIds: ["r1", "r2"], total: 100 })
   useEffect(() => {
@@ -206,6 +216,12 @@ function Harness() {
       {which === "selection" && <SelectionProbe scope={actual} q={q.startsWith("suspend:") ? q.slice(8) : q} />}
       {which === "mount-autosave" && probeMounted && <MountAutosaveProbe />}
       {which === "mount-form" && probeMounted && <MountFormProbe />}
+      {which === "unmount-flush" && probeMounted && <UnmountFlushProbe value={texts.A} />}
+      {which === "unmount-flush" && (
+        <button type="button" data-testid="unmount-probe" onClick={() => setProbeMounted(false)}>
+          unmount
+        </button>
+      )}
       <RaceResolver scope={actual} />
       <Gate scope={q.startsWith("suspend:") ? q : scope}>
         <p data-testid="committed">{scope}</p>
@@ -228,7 +244,7 @@ const errors: Record<string, () => unknown> = {
   setQSuspended: (v: string) => startTransition(() => setQState(`suspend:${v}`)),
   setText: (scope: string, v: string) => setTextState((t) => ({ ...t, [scope]: v })),
   setServer: (scope: string, v: boolean) => setServerState((t) => ({ ...t, [scope]: v })),
-  /** 検品用の部品（mount-autosave、mount-form）をアンマウントする */
+  /** 検品用の部品（mount-autosave、mount-form、unmount-flush）をアンマウントする */
   unmountProbe: () => setProbeMountedState(false),
   keep: (name: string) => void kept.set(name, { ...hooks }),
   hook: (name: string, from?: string) => (from ? kept.get(from)! : hooks)[name],
@@ -246,9 +262,14 @@ const errors: Record<string, () => unknown> = {
   log: () => log,
   dom: (id: string) => document.querySelector(`[data-testid=${id}]`)?.textContent ?? null,
 }
+const strict = new URLSearchParams(location.search).get("strict") !== "0"
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
+  strict ? (
+    <StrictMode>
+      <Harness />
+    </StrictMode>
+  ) : (
     <Harness />
-  </StrictMode>
+  )
 )
 ;(window as any).__ready = true
