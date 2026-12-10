@@ -1803,6 +1803,8 @@ test.describe("Dashboard", { tag: "@webkit" }, () => {
 // 各ページに、分ける前と同じ時間だけとどまる。とどまる時間を短くすると、表示の後に遅れて動く処理（timer など）が unmount の前に動かない。
 // 分ける前と違う点：撮影の後にページを離れる順序（撮影が起こす resize の後の unmount）は、どの test も行わない。
 const settleMs = (id: string) => (id === "data-table" ? 1500 : 800)
+// 各ページの h1 の名前（catalog の名前。ダッシュボードの例は、ページの見出し）
+const headings: Record<string, string> = { table: "Table", "data-table": "Data Table", pagination: "Pagination", chart: "Chart", dashboard: "営業の状況" }
 
 test.describe("screenshots", () => {
   for (const id of pages) {
@@ -1816,7 +1818,11 @@ test.describe("screenshots", () => {
 
   test("pages: open the 5 pages one after another in one document", async ({ page }) => {
     for (const id of pages) {
-      await open(page, id)
+      // 2 ページ目以降は hash だけの移動（同じ文書の中の移動）で、goto は新しいページの描画を待たずに終わる。open の h1 の待ちは
+      // どのページの h1 にも一致するため、前のページの h1 で終わりうる。その場合、新しいページにとどまる時間が短くなり、
+      // 新しいページが mount されないまま次のページへ移ることもある。そのページの h1 を名前で待ってから、とどまる。
+      await page.goto(`/#/${id}`)
+      await page.getByRole("heading", { level: 1, name: headings[id], exact: true }).waitFor()
       await page.waitForTimeout(settleMs(id))
     }
   })
