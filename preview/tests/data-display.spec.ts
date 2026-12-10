@@ -1081,13 +1081,18 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
   // 閲覧は残す：会社名のボタンで詳細を開ける。再取得の前から成り立つため、再取得中の確認では、操作を受け付けないことを確かめた後に行う
   const browsable = (s: Locator) => expect(bodyRows(s).first().locator("[data-slot=data-table-row-trigger]")).toBeEnabled()
 
-  test("page, sort, filter and search changes; reversed responses; selection kept by id", async ({ page }) => {
-    // ページの移動、並べ替え、絞り込み、検索の区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
-    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みと行の選択の区間は実時間のまま）
-    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
-    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
-    // ページの移動は t0 + 60 秒、並べ替えは t0 + 120 秒、絞り込みは t0 + 180 秒。各区間で runFor で進める時間（1.2 秒、1.75 秒）と、
-    // resume の後に実時間で進む時間（test の期限以下）を足しても、次の時刻に届かない。止めるときに、その時刻までに予定されたタイマーは実行される
+  // ページの移動、並べ替え、絞り込みと検索の 3 つの区間は、3 つのテストで確かめる（1 つのテストでは、操作の合計が遅い環境で 30 秒の期限を
+  // 超え、速い環境でも 25〜27 秒だった）。どのテストも、偽の時計を入れてから一覧を開き、最初のページの 2 行を選んで始める（openWithTwoSelected）。
+  // 並べ替えのテストと、絞り込みと検索のテストは、分ける前のテストでその区間を始めたときの状態（2 ページ目の表示、「月額」の昇順）を、
+  // 応答（50ms）を実時間で待つ操作で作ってから始める。
+  // 各区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
+  // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みと行の選択の区間は実時間のまま）
+  // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+  // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
+  // ページの移動は t0 + 60 秒、並べ替えは t0 + 120 秒、絞り込みは t0 + 180 秒（分ける前のテストと同じ時刻）。各区間で runFor で進める時間
+  // （1.2 秒、1.75 秒）と、resume の後に実時間で進む時間（test の期限以下）を足しても、次の時刻に届かない。止めるときに、その時刻までに
+  // 予定されたタイマーは実行される
+  async function openWithTwoSelected(page: Page) {
     const t0 = Date.now()
     await page.clock.install({ time: t0 })
     await open(page, "data-table")
@@ -1098,6 +1103,11 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await bodyRows(s).nth(1).getByRole("checkbox").click()
     const bar = s.getByRole("region", { name: "選択した行の操作" })
     await expect(bar).toContainText("2件を選択中")
+    return { t0, s, bar }
+  }
+
+  test("page change: the actions on the shown rows are locked until the response; selection kept by id", async ({ page }) => {
+    const { t0, s, bar } = await openWithTwoSelected(page)
     // ページの移動：再取得の間は、表示中の古い行に対する操作を受け付けない
     // 再取得の応答（1200ms）も、再取得中の断言を終えてから偽の時計で進める
     // （遅い環境では、「次へ」の押下から「削除」の断言の開始までが 1200ms を超え、応答が先に表示されて操作が有効に戻っていた）。
@@ -1138,8 +1148,18 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
       // 選択済みの ID は残る（表示していないページの 2 件）
       expect(bar).toContainText("2件を選択中（表示していない 2件を含む）"),
     ])
-    // 変更前と同じく、偽の時計を実時間で進める状態に戻してから、並べ替えの区間を始める
-    await page.clock.resume()
+  })
+
+  test("sort changes: reversed responses; the response for the latest sort unlocks the actions and is not overwritten", async ({ page }) => {
+    const { t0, s, bar } = await openWithTwoSelected(page)
+    // 開始の状態：ページの移動の後（2 ページ目を表示し、1 ページ目で選んだ 2 行を選んだまま）
+    const sentBeforeNext = await page.evaluate(() => window.__fdMockServer!.requests.length)
+    await s.getByRole("button", { name: "次へ" }).click()
+    await expect
+      .poll(() => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.pageIndex), sentBeforeNext))
+      .toEqual([1])
+    await ready(s)
+    await expect(bar).toContainText("2件を選択中（表示していない 2件を含む）")
     // 並べ替え：応答の順序が逆転しても、最新の条件の応答で操作を戻す
     // 1 回目の要求（降順）を 1.5 秒、2 回目（昇順）を 0.2 秒で返す。
     // 時計を止め、応答を返す時刻をここで決める。実時間の 200ms の間に 3 つの断言を終える前提にしない
@@ -1177,8 +1197,22 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await flush(page)
     // 遅れて届いた降順の応答で上書きしない
     await Promise.all([expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst), ...lockChecks(s, false), browsable(s)])
-    // ここからは、偽の時計を実時間で進める（絞り込みの Select を開く動きは、実時間のまま）
-    await page.clock.resume()
+  })
+
+  test("filter and search changes: the actions on the shown rows are locked until the response; selection kept by id", async ({ page }) => {
+    const { t0, s, bar } = await openWithTwoSelected(page)
+    // 開始の状態：並べ替えの後（「月額」の昇順の 1 ページ目、最初に選んだ 2 行を選んだまま）
+    const sentBeforeSort = await page.evaluate(() => window.__fdMockServer!.requests.length)
+    const sorts = () => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.sort), sentBeforeSort)
+    await s.locator("th", { hasText: "月額" }).getByRole("button").click()
+    await expect.poll(sorts).toEqual([{ id: "monthlyFee", desc: true }])
+    await ready(s)
+    await s.locator("th", { hasText: "月額" }).getByRole("button").click()
+    await expect.poll(sorts).toEqual([{ id: "monthlyFee", desc: true }, { id: "monthlyFee", desc: false }])
+    await expect(s.locator("th", { hasText: "月額" })).toHaveAttribute("aria-sort", "ascending")
+    const ascFirst = queryCustomers({ ...baseQuery, sort: { id: "monthlyFee", desc: false } }).rows[0].company
+    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
+    await ready(s)
     // 絞り込みと検索：条件が変わっても、選択済みの ID は残る
     // 絞り込みの応答（400ms）と検索の応答（400ms）も、再取得中の断言を終えてから偽の時計で進める
     // （遅い環境では、絞り込みの応答が 2 つ目や 3 つ目の断言より先に表示され、操作が有効に戻っていた）。
