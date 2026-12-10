@@ -3,7 +3,7 @@
 #   tree: base = この commit（c42bca7 に診断のファイルを加えただけ）、p1 = base + p1.patch（Select）、p2 = base + p2.patch（比較の画面の見出し）。
 #   job:
 #     regress        … 回帰の検品を base と案で交互に 2 回ずつ。select-closing-anchor.spec.ts（base と p1）、
-#                      pages-analytics-comparison.spec.ts の "keeps the shown result's header"（base と p2）。4 project、repeat 5。
+#                      pages-analytics-comparison.spec.ts の "keeps the shown result's header"（base と p2）。4 project、repeat 10。
 #     base-select / p1-select       … Select を使う既存の検品（下の SELECT）。p1 は select-closing-anchor.spec.ts を加える。
 #     base-analytics / p1-analytics / p2-analytics … analytics の既存の検品（下の ANALYTICS）。p2 は比較の検品に新しい test を加えたファイル。
 #   4 project（desktop、mobile、webkit、webkit-mobile）、workers 3、retries 0、trace なし。PREVIEW_TEST_PORT=5489。
@@ -83,9 +83,9 @@ case "$JOB" in
     t2=$(tree p2 pages-analytics-comparison.spec.ts) || exit 4
     for r in 1 2; do
       if [ "$r" = 1 ]; then order="base p1"; else order="p1 base"; fi
-      for s in $order; do t=$tb; [ "$s" = p1 ] && t=$t1; pw "$s-p1test-r$r" "$t" - 5 tests/select-closing-anchor.spec.ts; done
+      for s in $order; do t=$tb; [ "$s" = p1 ] && t=$t1; pw "$s-p1test-r$r" "$t" - 10 tests/select-closing-anchor.spec.ts; done
       if [ "$r" = 1 ]; then order="base p2"; else order="p2 base"; fi
-      for s in $order; do t=$tb; [ "$s" = p2 ] && t=$t2; pw "$s-p2test-r$r" "$t" "$HOLD" 5 tests/pages-analytics-comparison.spec.ts; done
+      for s in $order; do t=$tb; [ "$s" = p2 ] && t=$t2; pw "$s-p2test-r$r" "$t" "$HOLD" 10 tests/pages-analytics-comparison.spec.ts; done
     done
     ;;
   base-select) t=$(tree base) || exit 4; pw "$JOB" "$t" - 1 $SELECT_BASE ;;

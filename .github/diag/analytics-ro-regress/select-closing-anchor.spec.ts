@@ -12,7 +12,9 @@ import { collectPageErrors } from "./page-errors"
 // callback の中で Floating UI が --available-height を変え、popup の高さが同じ通知の処理の中で変わり、ブラウザが通知の持ち越しを報告する。
 //
 // この検品は、画面の幅と高さを webkit-mobile と同じ 393×659 にし（popup の高さが --available-height で決まる）、期間の Select を開いて
-// Escape で閉じ、閉じる動きを Web Animations の pause で途中に止める（選択を変えないため、集計は再取得しない）。
+// Escape で閉じる（選択を変えないため、集計は再取得しない）。閉じる前に、popup に見た目を変えない 60 s の animation（Web Animations）を
+// 加え、閉じる動きを終わらせない（Base UI は、popup の有限の animation がすべて終わるまで data-ending-style を保つ。CSS の transition が
+// 始まったかどうかに依存しない）。
 // その後、トリガーより上の見出しの期間の行を 4px 上へずらし（1 回目の移動）、popup の位置の更新（Positioner の style の変化）を
 // MutationObserver で受けた同じマイクロタスクの中で、さらに 4px 上へずらす（2 回目の移動。間に描画の更新が入らない）。
 // 移動を小さくするのは、利用できる高さを popup の内容の高さ（フォントで異なる。macOS で 364px）より小さく保ち、popup の高さが
@@ -70,18 +72,12 @@ test.describe("Select: the trigger moves while the popup is closing", { tag: "@w
     expect(opened.height).toBeLessThan(384)
     expect(parseFloat(opened.availableHeight)).toBeLessThan(384)
 
-    // 閉じる動きを長くしてから閉じ、動きの途中で止める
+    // 閉じる動きを終わらせない animation を加えてから閉じる
     await popup.evaluate((el) => {
-      ;(el as HTMLElement).style.transitionDuration = "10s"
+      el.animate([{ outlineOffset: "0px" }, { outlineOffset: "0px" }], { duration: 60_000 })
     })
     await page.keyboard.press("Escape")
     await expect(popup).toHaveAttribute("data-ending-style")
-    const paused = await popup.evaluate((el) => {
-      const running = el.getAnimations().filter((a) => a.playState === "running")
-      for (const a of running) a.pause()
-      return running.length
-    })
-    expect(paused).toBeGreaterThan(0)
     const closing = await popupState(page)
 
     // 1 回目の移動：見出しの期間の行を 4px 上へ。popup の位置の更新を受けたら、描画の更新の前に 2 回目の移動：さらに 4px 上へ。
@@ -109,6 +105,8 @@ test.describe("Select: the trigger moves while the popup is closing", { tag: "@w
     // 描画の更新を 3 回待つ
     await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r())))))
     const moved = await popupState(page)
+    // 前提：まだ閉じる途中
+    expect(await popup.evaluate((el) => el.hasAttribute("data-ending-style"))).toBe(true)
     const notices = await page.evaluate(() => (window as unknown as { __roNotices: number[] }).__roNotices)
     test.info().annotations.push({ type: "select-closing", description: JSON.stringify({ opened, closing, moved, order, notices }) })
 

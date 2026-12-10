@@ -56,7 +56,7 @@ check_patch() { # <patch> <file> <base-blob> <blob>
 }
 check_patch p1.patch "$P1_FILE" "$P1_BASE_BLOB" "$P1_BLOB"
 check_patch p2.patch "$P2_FILE" "$P2_BASE_BLOB" "$P2_BLOB"
-[ "$(git hash-object "$DIR/select-closing-anchor.spec.ts")" = 67a9e4402c21d2232b4269b9d5d1d16c6614e0d1 ] || fail "select-closing-anchor.spec.ts blob"
+[ "$(git hash-object "$DIR/select-closing-anchor.spec.ts")" = f4b57c84f7a72fa74c623b6820d5c3ef6fb5ed2c ] || fail "select-closing-anchor.spec.ts blob"
 [ "$(git hash-object "$DIR/pages-analytics-comparison.spec.ts")" = b18ab1cb6e880b797f7e4e5f7329fa000b117c4b ] || fail "pages-analytics-comparison.spec.ts blob"
 [ "$(git rev-parse "$BASE:preview/tests/pages-analytics-comparison.spec.ts")" = 00280d0cddf541ccd04d3b3d0400671087ab140d ] || fail "c42bca7 comparison spec blob"
-ok "regression test files: select-closing-anchor.spec.ts 67a9e440 (new), pages-analytics-comparison.spec.ts 00280d0c -> b18ab1cb"
+ok "regression test files: select-closing-anchor.spec.ts f4b57c84 (new), pages-analytics-comparison.spec.ts 00280d0c -> b18ab1cb"

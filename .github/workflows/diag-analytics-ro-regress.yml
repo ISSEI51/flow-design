@@ -5,6 +5,7 @@ name: diag-analytics-ro-regress
 # 製品の側の 2 つの案（p1: Select、p2: 比較の画面の見出し）の回帰の検品と既存の検品を、Linux の runner で確かめる。
 #   regress: 回帰の検品（select-closing-anchor.spec.ts、pages-analytics-comparison.spec.ts の新しい test）を c42bca7 と案で交互に。
 #   base-select / p1-select: Select を使う既存の検品。base-analytics / p1-analytics / p2-analytics: analytics の既存の検品。
+#   2 回目の commit：P1 の回帰の検品の閉じる途中の保ち方を変えたため、regress の job だけを repeat 10 で実行する（既存の検品は 1 回目の run の結果を使う）。
 # 4 project、workers 3、retries 0、trace なし。案の patch と検品のファイルは手元の試作の branch と同じ（guard.sh で blob を確かめる）。
 # 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
 on:
@@ -25,7 +26,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        job: [regress, base-select, p1-select, base-analytics, p1-analytics, p2-analytics]
+        job: [regress]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

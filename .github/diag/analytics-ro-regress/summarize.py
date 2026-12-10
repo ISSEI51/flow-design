@@ -71,8 +71,8 @@ def main():
     for label, info in labels.items():
         if info["count"] == 0:
             problems.append(f"{label}: no test results")
-        if label in REGRESS_LABELS and info["count"] != 20:
-            problems.append(f"{label}: {info['count']} results (expected 20)")
+        if label in REGRESS_LABELS and info["count"] != 40:
+            problems.append(f"{label}: {info['count']} results (expected 40)")
     regress_seen = [l for l in labels if l in REGRESS_LABELS]
     if regress_seen and len(regress_seen) != len(REGRESS_LABELS):
         problems.append(f"regress labels {sorted(regress_seen)}")
