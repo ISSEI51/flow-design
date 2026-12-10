@@ -1,0 +1,70 @@
+name: diag-select-open-follow
+
+# 一時的な診断。正式な Quality ではなく、main に入れない。正式な判定、公開の経路、正式な設定、既存の workflow は変えない。
+# PR #59 の Quality run 48550751006 で、P1（3a5db0e）の select-closing-anchor.spec.ts の test 2（開いている間はトリガーを追う）が
+# [webkit] で ResizeObserver の報告により失敗した。test 2 と 3 の変更前（393×659。3a5db0e の spec）と変更後（画面の高さ 800、
+# 移動の前後で popup の高さが同じことを前提として確かめる）を、Linux の runner の webkit と webkit-mobile で交互に繰り返し実行し、
+# 報告と失敗の回数を比べる。製品のコードは 3a5db0e のまま（変更しない）。
+# project ごとに 1 job。2 round（変更前と変更後の順を round ごとに入れ替える）× repeat 50、workers 3、retries 0、trace なし。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/select-open-follow-3a5db0e]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-select-open-follow
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: ${{ matrix.project }}
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [webkit, webkit-mobile]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Verify the commit, the diagnostic files and the test files
+        id: guard
+        shell: bash
+        run: bash .github/diag/select-open-follow/guard.sh "$RUNNER_TEMP/diag-open/evidence" "${{ matrix.project }}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Install the browser and run (test failures are recorded, not judged here)
+        id: run
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          root="$RUNNER_TEMP/diag-open"
+          bash .github/diag/select-open-follow/run.sh "$root/evidence" "${{ matrix.project }}" "$GITHUB_WORKSPACE" 2>&1 | tee "$root/evidence/raw.log"
+          code=${PIPESTATUS[0]}
+          printf '%s\n' "$code" > "$root/evidence/run-exit-code"
+          if [ -f "$root/evidence/summary.md" ]; then cat "$root/evidence/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$code"
+      - name: Preserve evidence (guard, machine, JSON reports, logs, error-context of failed tests)
+        if: always() && steps.guard.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-select-open-follow-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.project }}
+          path: |
+            ${{ runner.temp }}/diag-open/evidence/
+            ${{ runner.temp }}/diag-open/results/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Fail only on missing or inconsistent evidence (test results are reported, not judged)
+        if: always() && steps.run.outcome != 'skipped'
+        shell: bash
+        run: python3 -I .github/diag/select-open-follow/summarize.py --check "$RUNNER_TEMP/diag-open/evidence"
