@@ -256,3 +256,138 @@ test.describe("shared hooks: uncommitted renders and stale closures", { tag: "@w
     expect(await dom(page, "selection")).toMatchObject({ mode: "all", count: 99 })
   })
 })
+
+// ---------------------------------------------------------------- 最初の passive effect より前に始めた保存
+// 製品の不具合の回帰の検品：mount の commit と、その passive effect（StrictMode の effect の再実行を含む）の間に始めた保存が、
+// 再実行の cleanup で無効になり（hook の世代を進める）、結果が届いても保存中のまま残った。
+// - useFormState：初期値で保存できるフォーム（requireChanges なし）の送信。画面では system-account-onboarding-strictmode.spec.ts が確かめる。
+// 即時保存（useInstantSave）は、画面で forms-workflows-strictmode.spec.ts が確かめる。
+// React DOM の開発の build が commit のたびに呼ぶ __REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot（DOM の変更と layout effect の後、
+// passive effect の前）で、ボタンが最初に現れた commit のうちに押す（pages-workflows-import.spec.ts と同じ方式）。
+// この検証画面の最初の描画は createRoot().render() の更新（3 は NormalPriority）で、mount の commit の後に同期の更新がない。
+// そのため passive effect は次のタスクで実行され、その前に利用者の入力が処理されうる（「precondition」の検品が確かめる）。
+// preview の画面（Create & Edit、設定、Unsaved Changes、Onboarding）では、mount の commit の後の同期の更新のため、passive effect は
+// commit と同じタスクで実行される。
+
+declare global {
+  interface Window {
+    __mountPress?: { dispatched: boolean; priority: number | null; atFirstPassiveFlush: string | null | undefined }
+    __mountTask?: { priority: number | null; taskBoundaryBeforeFlush: boolean | null }
+  }
+}
+
+/** button が最初に現れた commit の、passive effect の前に押す。最初の passive effect の後の probe の表示を記録する */
+async function pressBeforeFirstPassiveEffects(page: Page, button: string, probe: string) {
+  await page.addInitScript(
+    ([b, p]) => {
+      const record: NonNullable<Window["__mountPress"]> = { dispatched: false, priority: null, atFirstPassiveFlush: undefined }
+      window.__mountPress = record
+      const hook = {
+        renderers: new Map(),
+        supportsFiber: true,
+        inject: () => 1,
+        onScheduleFiberRoot: () => {},
+        onCommitFiberUnmount: () => {},
+        onCommitFiberRoot: (_id: number, _root: unknown, priority: number) => {
+          if (record.dispatched) return
+          const el = document.querySelector<HTMLElement>(`[data-testid=${b}]`)
+          if (!el) return
+          record.dispatched = true
+          record.priority = priority
+          el.click()
+        },
+        onPostCommitFiberRoot: () => {
+          if (record.dispatched && record.atFirstPassiveFlush === undefined) record.atFirstPassiveFlush = document.querySelector(`[data-testid=${p}]`)?.textContent ?? null
+        },
+      }
+      Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: hook })
+    },
+    [button, probe] as const
+  )
+}
+const pressRecord = (page: Page) => page.evaluate(() => window.__mountPress)
+
+/**
+ * 操作をせずに、button が最初に現れた commit の時点で MessageChannel に印を送り（次のタスクで届く）、その commit の passive effect の
+ * 実行（onPostCommitFiberRoot）の時点で、印が届いていたか（タスクの境界があったか）を記録する
+ */
+async function observeMountTask(page: Page, button: string) {
+  await page.addInitScript((b: string) => {
+    const record: NonNullable<Window["__mountTask"]> = { priority: null, taskBoundaryBeforeFlush: null }
+    window.__mountTask = record
+    let marker: { fired: boolean } | null = null
+    const hook = {
+      renderers: new Map(),
+      supportsFiber: true,
+      inject: () => 1,
+      onScheduleFiberRoot: () => {},
+      onCommitFiberUnmount: () => {},
+      onCommitFiberRoot: (_id: number, _root: unknown, priority: number) => {
+        if (marker || !document.querySelector(`[data-testid=${b}]`)) return
+        const m = { fired: false }
+        marker = m
+        record.priority = priority
+        const channel = new MessageChannel()
+        channel.port1.onmessage = () => void (m.fired = true)
+        channel.port2.postMessage(null)
+      },
+      onPostCommitFiberRoot: () => {
+        if (marker && record.taskBoundaryBeforeFlush === null) record.taskBoundaryBeforeFlush = marker.fired
+      },
+    }
+    Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: hook })
+  }, button)
+}
+
+test.describe("shared hooks: a save started before the first passive effects (StrictMode re-runs the effects)", { tag: "@webkit" }, () => {
+  // 前提：この検証画面では、ボタンが最初に現れた commit の passive effect（StrictMode の再実行を含む）は、次のタスクで実行される
+  for (const [which, button] of [
+    ["mount-form", "mount-form-submit"],
+  ] as const) {
+    test(`precondition (${which}): the passive effects of the mount commit run in a later task`, async ({ page }) => {
+      await observeMountTask(page, button)
+      await open(page, which)
+      expect(await page.evaluate(() => window.__mountTask)).toEqual({ priority: 3, taskBoundaryBeforeFlush: true })
+    })
+  }
+
+  test("form state: a submit in the mount commit finishes after StrictMode re-runs the effects, and the next submit is sent", async ({ page }) => {
+    await pressBeforeFirstPassiveEffects(page, "mount-form-submit", "mount-form")
+    await open(page, "mount-form")
+    // 最初の passive effect（StrictMode の再実行を含む）の時点では、送信中の描画の前
+    expect(await pressRecord(page)).toEqual({ dispatched: true, priority: 3, atFirstPassiveFlush: JSON.stringify({ status: "idle", submitting: false }) })
+    const [first] = await calls(page)
+    expect(first).toMatchObject({ kind: "mount-form", payload: { name: "初期の名前" }, done: false })
+    expect(await dom(page, "mount-form")).toEqual({ status: "submitting", submitting: true })
+    await h(page, "resolve", first.id, { status: "success" })
+    await settle(page)
+    // 保存の結果を反映し、submitting のまま残らない
+    expect(await dom(page, "mount-form")).toEqual({ status: "succeeded", submitting: false })
+    expect((await log(page)).filter((l) => l.kind === "mount-form-submitted")).toEqual([{ kind: "mount-form-submitted", ok: true }])
+    // 次の送信も送る（送信中の印が残っていない）
+    await page.getByTestId("mount-form-submit").click()
+    await expect.poll(async () => (await calls(page)).length).toBe(2)
+    await h(page, "resolve", (await calls(page))[1].id, { status: "success" })
+    await settle(page)
+    expect(await dom(page, "mount-form")).toEqual({ status: "succeeded", submitting: false })
+    expect((await log(page)).filter((l) => l.kind === "mount-form-submitted")).toEqual([
+      { kind: "mount-form-submitted", ok: true },
+      { kind: "mount-form-submitted", ok: true },
+    ])
+  })
+
+  // 対照：本当のアンマウントの後に届いた結果は使わない（handleSubmit は false を返す）
+  test("form state: after a real unmount, the late result is not used", async ({ page }) => {
+    await open(page, "mount-form")
+    await page.getByTestId("mount-form-submit").click()
+    await expect.poll(async () => (await calls(page)).length).toBe(1)
+    expect(await dom(page, "mount-form")).toEqual({ status: "submitting", submitting: true })
+    await h(page, "unmountProbe")
+    await settle(page)
+    expect(await h(page, "dom", "mount-form")).toBeNull()
+    const [save] = await calls(page)
+    await h(page, "resolve", save.id, { status: "success" })
+    await settle(page)
+    expect((await log(page)).filter((l) => l.kind === "mount-form-submitted")).toEqual([{ kind: "mount-form-submitted", ok: false }])
+  })
+})

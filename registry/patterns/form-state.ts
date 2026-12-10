@@ -27,6 +27,7 @@ import { useScopeGuard } from "@/patterns/scope-guard"
 //
 // スコープと世代
 // - scopeKey（アカウント、ワークスペース、レコード）が変わる、reset を呼ぶ、アンマウントすると、世代を進める。
+//   StrictMode の effect の再実行（開発時の仮のアンマウントと再マウント。state は残る）は、アンマウントとして扱わない。
 //   それより前に始めた非同期の検証、保存、自動補完の結果は、新しい状態（値、基準値、エラー、通知）を変えない。
 //   AbortSignal を無視する処理でも、結果を世代で照合する。
 // - AbortSignal はクライアントの待機の中止であり、サーバーでの処理の取り消しを保証しない。
@@ -480,14 +481,22 @@ export function useFormState<V extends FormValues>({
   }, [asyncSignature, asyncDebounceMs, update])
 
 
-  React.useLayoutEffect(
-    () => () => {
-      // アンマウント：実行中の処理の結果を使わない
-      generation.current++
+  // アンマウント：実行中の処理の結果を使わない。非同期の検証（effect が始めた処理）は cleanup の時点で中止する
+  // （StrictMode の effect の再実行では、setup が始め直す）。世代を進めるのは、本当のアンマウントの場合だけにする。
+  // StrictMode の effect の再実行（開発時）は、cleanup の直後に同じインスタンスで setup を実行し、state を残す。
+  // その前に利用者の操作で始めた保存を無効にすると、status が submitting のまま残り、もう一度保存できなくなる。
+  // 再実行の cleanup と setup は同じ同期の処理の中で続くため、cleanup の後の microtask で、setup が実行されていない場合だけ進める
+  const mountedRef = React.useRef(false)
+  React.useLayoutEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
       cancelJobs()
-    },
-    [cancelJobs]
-  )
+      queueMicrotask(() => {
+        if (!mountedRef.current) generation.current++
+      })
+    }
+  }, [cancelJobs])
 
   // ---------------------------------------------------------------- 操作
   const setValue = React.useCallback(
@@ -653,7 +662,7 @@ export function useFormState<V extends FormValues>({
               : { status: "unknown", formError: error instanceof FormSaveError ? error.message : UNKNOWN_MESSAGE }
         }
         // 古い世代の結果は使わない（別のレコード、別のスコープ、アンマウントの後）
-        if (gen !== generation.current) return false
+        if (gen !== generation.current || !mountedRef.current) return false
         submittingRef.current = false
         if (outcome.status === "success") {
           const latest = stateRef.current

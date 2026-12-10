@@ -32,6 +32,7 @@ let setScopeState: (s: string) => void = () => undefined
 let setTextState: (f: (t: Record<string, string>) => Record<string, string>) => void = () => undefined
 let setQState: (s: string) => void = () => undefined
 let setServerState: (f: (t: Record<string, boolean>) => Record<string, boolean>) => void = () => undefined
+let setProbeMountedState: (mounted: boolean) => void = () => undefined
 
 function BulkProbe({ scope }: { scope: string }) {
   const b = useBulkAction<unknown, unknown>({
@@ -118,6 +119,22 @@ function FormProbe({ scope }: { scope: string }) {
   return <pre data-testid="form">{JSON.stringify({ scope, name: form.values.name, status: form.status, formError: form.formError })}</pre>
 }
 
+// 最初の passive effect より前に始めた明示的な保存（検品は、ボタンが最初に現れた commit の、passive effect の前に押す）。
+// 初期値で保存できるフォーム（requireChanges なし、必須の項目を初期値で満たす）。
+// StrictMode の effect の再実行（cleanup → setup）の後も、保存の結果を反映し、submitting のまま残らないこと。
+function MountFormProbe() {
+  const form = useFormState<{ name: string }>({ initialValues: { name: "初期の名前" }, fields: { name: { label: "名前", required: true } } })
+  const submit = form.handleSubmit((values) => deferred("mount-form", "A", undefined, values))
+  return (
+    <div>
+      <button type="button" data-testid="mount-form-submit" onClick={() => void submit().then((ok) => log.push({ kind: "mount-form-submitted", ok }))}>
+        submit
+      </button>
+      <pre data-testid="mount-form">{JSON.stringify({ status: form.status, submitting: form.submitting })}</pre>
+    </div>
+  )
+}
+
 function SelectionProbe({ scope, q }: { scope: string; q: string }) {
   const s = useBulkSelection<string>({ queryKey: q, query: q, scopeKey: scope, visibleIds: ["r1", "r2"], total: 100 })
   useEffect(() => {
@@ -150,6 +167,8 @@ function Harness() {
   const [q, setQ] = useState("q1")
   setQState = setQ
   const [server, setServer] = useState<Record<string, boolean>>({ A: true, B: false })
+  const [probeMounted, setProbeMounted] = useState(true)
+  setProbeMountedState = setProbeMounted
   setScopeState = setScope
   setTextState = setTexts
   setServerState = setServer
@@ -163,6 +182,7 @@ function Harness() {
       {(which === "all" || which === "instant") && <InstantProbe scope={actual} server={server[actual] ?? false} />}
       {(which === "all" || which === "form") && <FormProbe scope={actual} />}
       {which === "selection" && <SelectionProbe scope={actual} q={q.startsWith("suspend:") ? q.slice(8) : q} />}
+      {which === "mount-form" && probeMounted && <MountFormProbe />}
       <RaceResolver scope={actual} />
       <Gate scope={q.startsWith("suspend:") ? q : scope}>
         <p data-testid="committed">{scope}</p>
@@ -185,6 +205,8 @@ const errors: Record<string, () => unknown> = {
   setQSuspended: (v: string) => startTransition(() => setQState(`suspend:${v}`)),
   setText: (scope: string, v: string) => setTextState((t) => ({ ...t, [scope]: v })),
   setServer: (scope: string, v: boolean) => setServerState((t) => ({ ...t, [scope]: v })),
+  /** 検品用の部品（mount-form）をアンマウントする */
+  unmountProbe: () => setProbeMountedState(false),
   keep: (name: string) => void kept.set(name, { ...hooks }),
   hook: (name: string, from?: string) => (from ? kept.get(from)! : hooks)[name],
   calls: () => calls.map(({ id, kind, scope, payload, done, aborted }) => ({ id, kind, scope, payload, done, aborted: aborted() })),
