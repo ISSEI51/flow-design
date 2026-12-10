@@ -3,7 +3,7 @@
 import * as React from "react"
 
 import { FormSaveError, stableKey } from "@/patterns/form-state"
-import { useScopeGuard } from "@/patterns/scope-guard"
+import { useScopeGuard, type ScopeTicket } from "@/patterns/scope-guard"
 
 // Flow Design Save Modes（Patterns / Forms & Workflows）
 // 明示的な保存（useFormState）以外の 2 つの保存の方式。定義は docs/web/patterns/create-and-edit.md の「保存の方式」を参照。
@@ -70,18 +70,27 @@ export function useInstantSave<T>({
   // 状態はスコープ（guard。A → B → A の最初の A と最後の A は別のオブジェクト）と組で持つ。
   // 新しいスコープの最初の描画から、前のスコープの値と状態を表示しない（effect を待たない）。
   const view = raw.owner === guard ? raw : { owner: guard, value: savedValue, status: "idle" as InstantSaveStatus }
-  // 処理中の判定と、最後に保存できた値。commit されたスコープのものだけを持つ（layout effect で作り直す）
-  const slotRef = React.useRef<{ owner: object | null; confirmed: T; busy: boolean; unknown: boolean }>({
+  // 処理中の判定と、最後に保存できた値。commit されたスコープのものだけを持つ（layout effect で作り直す）。
+  // op は実行中の保存か確認（利用者の操作で始めた処理）。結果は op.ticket で照合する
+  const slotRef = React.useRef<{ owner: object | null; confirmed: T; busy: boolean; unknown: boolean; op: { ticket: ScopeTicket } | null }>({
     owner: null,
     confirmed: savedValue,
     busy: false,
     unknown: false,
+    op: null,
   })
 
   // スコープの変更の commit（とマウント）：その時点の value から始め直す
   React.useLayoutEffect(() => {
-    if (slotRef.current.owner === guard) return
-    slotRef.current = { owner: guard, confirmed: savedValue, busy: false, unknown: false }
+    const slot = slotRef.current
+    if (slot.owner === guard) {
+      // 同じスコープで layout effect をもう一度実行した（StrictMode の effect の再実行。開発時）。useScopeGuard は世代を進め、
+      // 実行中の処理の Ticket は最新ではなくなるが、この hook の state（保存中）は残る。利用者の操作で始めた処理は setup が
+      // 始め直さないため、新しい世代の Ticket で引き継ぐ（引き継がないと、結果を反映できず、保存中のまま残る）
+      if (slot.op && !guard.isCurrent(slot.op.ticket)) slot.op.ticket = guard.begin("instant-save")
+      return
+    }
+    slotRef.current = { owner: guard, confirmed: savedValue, busy: false, unknown: false, op: null }
     setRaw({ owner: guard, value: savedValue, status: "idle" })
   }, [guard])
 
@@ -102,20 +111,24 @@ export function useInstantSave<T>({
       if (slot.owner !== guard || slot.busy || slot.unknown) return false
       const ticket = guard.begin("instant-save")
       if (!guard.isCurrent(ticket)) return false
+      const op = { ticket }
       slot.busy = true
+      slot.op = op
       setRaw({ owner: guard, value: next, status: "saving" })
       save(next, { signal: ticket.signal }).then(
         () => {
-          if (!guard.isLatest(ticket)) return
-          guard.release(ticket)
+          if (!guard.isLatest(op.ticket)) return
+          guard.release(op.ticket)
           slot.busy = false
+          slot.op = null
           slot.confirmed = next
           setRaw({ owner: guard, value: next, status: "saved" })
         },
         (error) => {
-          if (!guard.isLatest(ticket)) return
-          guard.release(ticket)
+          if (!guard.isLatest(op.ticket)) return
+          guard.release(op.ticket)
           slot.busy = false
+          slot.op = null
           if (outcomeOf(error) === "failed") {
             // 保存できなかった値を表示し続けない。最後に保存できた値に戻す
             setRaw({ owner: guard, value: slot.confirmed, status: "failed" })
@@ -137,22 +150,26 @@ export function useInstantSave<T>({
     if (!verify || slot.owner !== guard || slot.busy) return false
     const ticket = guard.begin("instant-save")
     if (!guard.isCurrent(ticket)) return false
+    const op = { ticket }
     slot.busy = true
+    slot.op = op
     setRaw((r) => ({ ...(r.owner === guard ? r : { owner: guard, value: slot.confirmed }), status: "checking" }))
     try {
       const actual = await verify({ signal: ticket.signal })
       // 別のスコープ（古い画面からの照会を含む）の結果を、現在の表示に反映しない
-      if (!guard.isLatest(ticket)) return false
-      guard.release(ticket)
+      if (!guard.isLatest(op.ticket)) return false
+      guard.release(op.ticket)
       slot.busy = false
+      slot.op = null
       slot.unknown = false
       slot.confirmed = actual
       setRaw({ owner: guard, value: actual, status: "idle" })
       return true
     } catch {
-      if (!guard.isLatest(ticket)) return false
-      guard.release(ticket)
+      if (!guard.isLatest(op.ticket)) return false
+      guard.release(op.ticket)
       slot.busy = false
+      slot.op = null
       setRaw((r) => ({ ...(r.owner === guard ? r : { owner: guard, value: slot.confirmed }), status: slot.unknown ? "unknown" : "idle" }))
       return false
     }
