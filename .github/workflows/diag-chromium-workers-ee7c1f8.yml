@@ -1,0 +1,92 @@
+name: diag-chromium-workers-ee7c1f8
+
+# 一時的な診断。正式な Quality ではなく、main に入れない。正式な判定、公開の経路、正式な設定、既存の workflow は変えない。
+# Chromium の 4 lane（pages-chromium、components-chromium、patterns-chromium-desktop、patterns-chromium-mobile）で、
+# Playwright の workers を 3 から 2 にしたときの test ごとの所要の比（2 workers / 3 workers）と lane の所要を測る。
+# 対象は HEAD^ = ee7c1f8（PR #53 の head）の tree。この commit は診断のファイルを加えるだけで、製品のコード、spec、
+# playwright の設定、既存の workflow とスクリプトは変えない。
+# 16 の job（lane ごとに shard 1〜4）は同じ commit、同じ条件。各 job は同じ runner で、Quality と同じ lane-start の選択を
+# workers 3 と workers 2 で 1 回ずつ順に実行する（shard が奇数なら 3 → 2、偶数なら 2 → 3）。条件は run.sh の先頭の説明。
+# 同時に動く job は 8 以下（max-parallel 8）。所要の長い pages-chromium と components-chromium を先に並べる。
+# 起動は、この専用 branch への push だけ。pull_request、main、手動の起動、配信・公開は扱わない。
+on:
+  push:
+    branches: [diag/chromium-workers-ee7c1f8]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-chromium-workers-ee7c1f8
+  cancel-in-progress: false
+
+jobs:
+  pair:
+    name: pair (${{ matrix.lane }} shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      # 同時に動く他の PR の run を妨げないよう、同時実行は 8 以下にする
+      max-parallel: 8
+      matrix:
+        include:
+          - { lane: pages-chromium, shard: 1 }
+          - { lane: pages-chromium, shard: 2 }
+          - { lane: pages-chromium, shard: 3 }
+          - { lane: pages-chromium, shard: 4 }
+          - { lane: components-chromium, shard: 1 }
+          - { lane: components-chromium, shard: 2 }
+          - { lane: components-chromium, shard: 3 }
+          - { lane: components-chromium, shard: 4 }
+          - { lane: patterns-chromium-desktop, shard: 1 }
+          - { lane: patterns-chromium-desktop, shard: 2 }
+          - { lane: patterns-chromium-desktop, shard: 3 }
+          - { lane: patterns-chromium-desktop, shard: 4 }
+          - { lane: patterns-chromium-mobile, shard: 1 }
+          - { lane: patterns-chromium-mobile, shard: 2 }
+          - { lane: patterns-chromium-mobile, shard: 3 }
+          - { lane: patterns-chromium-mobile, shard: 4 }
+    runs-on: ubuntu-24.04
+    # 2 回の実行は各 100 分（--global-timeout）以内。準備と記録を加えても 230 分以内
+    timeout-minutes: 230
+    env:
+      PREVIEW_TEST_PORT: "5489"
+    steps:
+      # guard は HEAD の親（ee7c1f8）の tree を読むため、HEAD と親の 2 commit を取得する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the starting commit, its parent and the diagnostic files (verify-source)
+        id: guard
+        shell: bash
+        run: bash .github/diag/chromium-workers-ee7c1f8/guard.sh "$RUNNER_TEMP/diag-cw" "${{ matrix.lane }}" "${{ matrix.shard }}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      # Quality の lane と同じ lane-start で、runner-info.json と lane の選択（selection.txt）を作る
+      - name: Record runner-info.json and select the lane tests (lane-start of Quality)
+        shell: bash
+        run: node scripts/quality/parallel-full-ci.mjs lane-start "$RUNNER_TEMP/preview-full-${{ matrix.lane }}" "${{ matrix.lane }}"
+      - name: Install Chromium and run the two passes (test failures are recorded, not judged here)
+        id: run
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          root="$RUNNER_TEMP/diag-cw"
+          bash .github/diag/chromium-workers-ee7c1f8/run.sh "$RUNNER_TEMP/preview-full-${{ matrix.lane }}" "$root" "${{ matrix.lane }}" "${{ matrix.shard }}" 2>&1 | tee "$root/raw.log"
+          code=${PIPESTATUS[0]}
+          printf '%s\n' "$code" > "$root/run-exit-code"
+          if [ -f "$root/summary.md" ]; then cat "$root/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$code"
+      - name: Preserve evidence (runner-info, heartbeat, samples, benchmarks, reports, failed-test traces)
+        if: always() && steps.guard.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-chromium-workers-ee7c1f8-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}-shard${{ matrix.shard }}
+          path: ${{ runner.temp }}/diag-cw/
+          if-no-files-found: error
+          retention-days: 7
