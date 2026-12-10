@@ -1,0 +1,59 @@
+diff --git a/registry/components/ui/select.tsx b/registry/components/ui/select.tsx
+index f5d7fe5..e0fcd97 100644
+--- a/registry/components/ui/select.tsx
++++ b/registry/components/ui/select.tsx
+@@ -13,12 +13,31 @@ import { cn } from "@/lib/utils"
+ // 定義は docs/web/components/select.md を参照。
+ 
+ const SelectTriggerRefContext = React.createContext<React.RefObject<HTMLButtonElement | null> | null>(null)
++// 開いているか（閉じる動きの途中は false）。Base UI の Root と同じ順序で決める：onOpenChange を呼び、取り消されなければ変える。
++// SelectContent が、閉じる途中に位置の追跡を止めるために使う。
++const SelectOpenContext = React.createContext<boolean | null>(null)
+ 
+-function Select<Value, Multiple extends boolean | undefined = false>(props: SelectPrimitive.Root.Props<Value, Multiple>) {
++function Select<Value, Multiple extends boolean | undefined = false>({
++  open,
++  defaultOpen = false,
++  onOpenChange,
++  ...props
++}: SelectPrimitive.Root.Props<Value, Multiple>) {
+   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
++  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
+   return (
+     <SelectTriggerRefContext.Provider value={triggerRef}>
+-      <SelectPrimitive.Root {...props} />
++      <SelectOpenContext.Provider value={open ?? uncontrolledOpen}>
++        <SelectPrimitive.Root
++          {...props}
++          open={open}
++          defaultOpen={defaultOpen}
++          onOpenChange={(next, eventDetails) => {
++            onOpenChange?.(next, eventDetails)
++            if (!eventDetails.isCanceled) setUncontrolledOpen(next)
++          }}
++        />
++      </SelectOpenContext.Provider>
+     </SelectTriggerRefContext.Provider>
+   )
+ }
+@@ -108,6 +127,12 @@ function SelectContent({
+       },
+     }
+   }, [triggerRef])
++  // 閉じる動きの途中（data-ending-style）は、トリガーの移動と大きさの変化を追わない（位置と --available-height を閉じる開始の時点に保つ）。
++  // 追うと、閉じる途中にトリガーより上の内容の高さが変わったとき、Floating UI が ResizeObserver の通知の処理の中で
++  // --available-height を変え、popup の高さ（max-h の min(--available-height, 24rem)）が同じ通知の処理の中で変わる。
++  // ブラウザは、その変化を次のフレームに持ち越し、"ResizeObserver loop completed with undelivered notifications." を報告する。
++  // 開いている間は Base UI の既定（alignItemWithTrigger の間だけ追わない）のまま。
++  const open = React.useContext(SelectOpenContext)
+   return (
+     <SelectPrimitive.Portal>
+       <SelectPrimitive.Positioner
+@@ -117,6 +142,7 @@ function SelectContent({
+         align={align}
+         alignOffset={alignOffset}
+         alignItemWithTrigger={alignItemWithTrigger}
++        disableAnchorTracking={open === false ? true : undefined}
+         className="isolate z-50 outline-none in-[[data-base-ui-inert]]:z-40"
+       >
+         <SelectPrimitive.Popup

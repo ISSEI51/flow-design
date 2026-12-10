@@ -1,0 +1,40 @@
+diff --git a/registry/pages/analytics/comparison-report.tsx b/registry/pages/analytics/comparison-report.tsx
+index 883a672..dc22f63 100644
+--- a/registry/pages/analytics/comparison-report.tsx
++++ b/registry/pages/analytics/comparison-report.tsx
+@@ -161,6 +161,11 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
+   }
+   const settled = (s: RegionState<unknown> | null | undefined) => !s || s.status === "ready" || s.status === "error"
+   usePageRestore({ restore, ready: [summary, series, breakdown, bridge].every(settled), root, scrollElement, onRestored })
++  // 再取得の間（summary が refreshing）は、表示中の結果の集計の時刻を見出しに示し続ける（ready で新しい結果に変える）。
++  // 製品は再取得の間に freshness を null にする（表示中の結果が現在の条件のものではないため）が、見出しの期間（PeriodsLine）は
++  // 表示中の結果のものを示しており、時刻の行だけを先に消すと、見出しの高さが選択の直後と ready の 2 回変わり、
++  // 期間の Select のトリガーが閉じる途中に動く（docs/web/pages/dashboard.md「再取得の間は表示中の結果の条件を示す」）。
++  const headerFreshness = useHeldWhileRefreshing(summary.status === "refreshing", freshness)
+ 
+   const spec = metrics.find((m) => m.id === metric) ?? metrics[0]
+   const noComparison = analysis.query.comparison === "none"
+@@ -176,7 +181,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
+             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
+             <PeriodsLine summary={summary} context={context} metrics={metrics} locale={locale} />
+             {/* 期間は上の行で示す（繰り返さない） */}
+-            <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
++            <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={headerFreshness} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
+           </PageHeaderContent>
+         </PageHeader>
+ 
+@@ -296,6 +301,14 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
+   )
+ }
+ 
++/** 再取得の間は、直前に示した集計の時刻を返す。再取得でないときは、受け取った値を覚えて返す */
++function useHeldWhileRefreshing(refreshing: boolean, freshness: Freshness | null): Freshness | null {
++  const [held, setHeld] = React.useState(freshness)
++  const same = held === freshness || (held !== null && freshness !== null && held.asOf === freshness.asOf && held.timeZone === freshness.timeZone)
++  if (!refreshing && !same) setHeld(freshness)
++  return refreshing ? held : freshness
++}
++
+ /** 実際の現在の期間と比較期間（表示中の結果の期間）。見出しのすぐ下に、最初に示す */
+ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summary, context, metrics, locale = "ja" }: { summary: RegionState<ComparisonSummaryData<M, F>>; context: PeriodContext; metrics: readonly AnalyticsMetricSpec<M>[]; locale?: "ja" | "en" }) {
+   const en = locale === "en"
