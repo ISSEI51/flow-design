@@ -156,7 +156,9 @@ const popupFollows = (description) => {
  * Runtime annotations that checked-in tests append during execution, after --list has captured the static selection,
  * by exact type. Each entry accepts only the description that its test writes. skip, fixme and every type that is not a
  * key here stay outside this allowance; PAGE-ERRORS and POINTER-GUARD remain independently checked from the raw log
- * below. A pull request that adds a runtime annotation type to preview/tests registers it here in the same pull request.
+ * below. A pull request that adds a runtime annotation type to preview/tests registers it here in the same pull request
+ * (docs/quality/ci-verification.md); the unit test "every runtime annotation type that preview/tests appends is
+ * registered" in parallel-full-ci.test.mjs fails in the static job otherwise.
  */
 const RUNTIME_DIAGNOSTICS = Object.freeze({
   // preview/tests/page-errors.ts

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+import { parse } from "@babel/parser"
 import { LANE_SCOPES, RUNTIME_DIAGNOSTIC_TYPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, decide, inputHashes, inspectLane, laneTrace,
   laneTraceProfile, recordRunnerInfo, requireCurrentLaneArtifacts, requireScopedLaneArtifacts, runtimeDiagnostic, runtimeSkipFromSource, scopedCoverageProblems,
   scopedDecision, scopedPlan, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
@@ -738,6 +740,173 @@ test("a changed planned annotation or an unregistered runtime type is rejected n
   const unregistered = { type: "unexpected-diagnostic", description: "recorded" }
   for (const runtime of [[unregistered, ...registered], [registered[0], unregistered, registered[1]], [...registered, unregistered]])
     assert.match(reasons(runtime).join("\n"), /test annotations changed/, JSON.stringify(runtime))
+})
+
+const SOURCE_EXTENSIONS = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/
+const ANNOTATION_READS = new Set(["filter", "map", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "includes",
+  "indexOf", "lastIndexOf", "forEach", "slice", "at", "join", "flatMap", "reduce", "length", "entries", "keys", "values"])
+const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod"])
+
+/**
+ * The runtime annotation types that the given source files append, for the static guard below. Every `.annotations` in a
+ * file is either a read (a call of a non-mutating Array method, length, for-of or a spread) or a push or unshift call
+ * whose arguments are object literals with a `type`. The type resolves to string literals: a literal, a template without
+ * expressions, a conditional of these, the only const of that name in the file with such a value, or a parameter of the
+ * only function of that name in the file whose every call in the file passes such a value (or omits it for a literal
+ * default). Anything else, and a file that cannot be parsed, is listed as unresolved with its location.
+ */
+function runtimeAnnotationTypes(files) {
+  const types = new Map()
+  const unresolved = []
+  for (const { file, text } of files) {
+    let ast
+    try { ast = parse(text, { sourceType: "module", sourceFilename: file, plugins: ["typescript", "jsx"] }) }
+    catch (error) { unresolved.push(`${file}: cannot be parsed: ${error.message}`); continue }
+    const parent = new WeakMap()
+    const nodes = []
+    const visit = (node, owner) => {
+      if (!node || typeof node !== "object") return
+      if (Array.isArray(node)) { for (const item of node) visit(item, owner); return }
+      if (typeof node.type !== "string") return
+      if (owner) parent.set(node, owner)
+      nodes.push(node)
+      for (const [key, value] of Object.entries(node))
+        if (!["loc", "extra", "leadingComments", "trailingComments", "innerComments", "comments", "tokens", "errors"].includes(key)) visit(value, node)
+    }
+    visit(ast.program, null)
+    const at = (node) => `${file}:${node.loc?.start.line ?? "?"}`
+    const fail = (node, message) => { unresolved.push(`${at(node)}: ${message}`); return null }
+    const functionName = (fn) => fn.id?.name ?? (parent.get(fn)?.type === "VariableDeclarator" && parent.get(fn).id.type === "Identifier" ?
+      parent.get(fn).id.name : null)
+    const strings = (node, seen = new Set()) => {
+      if (!node) return null
+      if (node.type === "StringLiteral") return [node.value]
+      if (node.type === "TemplateLiteral" && node.expressions.length === 0) return [node.quasis[0].value.cooked]
+      if (["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "ParenthesizedExpression"].includes(node.type)) return strings(node.expression, seen)
+      if (node.type === "ConditionalExpression") {
+        const both = [strings(node.consequent, seen), strings(node.alternate, seen)]
+        return both.every(Boolean) ? both.flat() : null
+      }
+      if (node.type !== "Identifier") return fail(node, `annotation type is a ${node.type}, not a string literal`)
+      for (let owner = parent.get(node); owner; owner = parent.get(owner)) {
+        if (!FUNCTION_TYPES.has(owner.type)) continue
+        const index = owner.params.findIndex((param) => param.type === "Identifier" && param.name === node.name ||
+          param.type === "AssignmentPattern" && param.left.type === "Identifier" && param.left.name === node.name)
+        if (index < 0) continue
+        const name = functionName(owner)
+        if (!name || seen.has(owner)) return fail(node, `annotation type ${node.name} is a parameter of an unnamed or recursive function`)
+        const declared = nodes.filter((n) => FUNCTION_TYPES.has(n.type) && functionName(n) === name)
+        if (declared.length !== 1) return fail(node, `annotation type ${node.name}: ${declared.length} functions are named ${name}`)
+        const calls = nodes.filter((n) => n.type === "CallExpression" && n.callee.type === "Identifier" && n.callee.name === name)
+        if (!calls.length) return fail(node, `annotation type ${node.name}: ${name} is not called in this file`)
+        const param = owner.params[index]
+        const values = []
+        for (const call of calls) {
+          if (call.arguments.slice(0, index + 1).some((arg) => arg.type === "SpreadElement")) return fail(call, `call of ${name} spreads its arguments`)
+          const value = call.arguments[index] ?? (param.type === "AssignmentPattern" ? param.right : null)
+          if (!value) return fail(call, `call of ${name} has no annotation type argument`)
+          const resolved = strings(value, new Set([...seen, owner]))
+          if (!resolved) return null
+          values.push(...resolved)
+        }
+        return values
+      }
+      const consts = nodes.filter((n) => n.type === "VariableDeclarator" && n.id.type === "Identifier" && n.id.name === node.name)
+      if (consts.length !== 1 || parent.get(consts[0])?.kind !== "const" || !consts[0].init)
+        return fail(node, `annotation type ${node.name} is not the only const of that name with a value in this file`)
+      return strings(consts[0].init, seen)
+    }
+    for (const node of nodes) {
+      if (!["MemberExpression", "OptionalMemberExpression"].includes(node.type) || node.computed ||
+          node.property.type !== "Identifier" || node.property.name !== "annotations") continue
+      const use = parent.get(node)
+      const member = ["MemberExpression", "OptionalMemberExpression"].includes(use?.type) && use.object === node && !use.computed &&
+        use.property.type === "Identifier" ? use.property.name : null
+      if (use?.type === "ForOfStatement" && use.right === node || use?.type === "SpreadElement") continue
+      if (member && ANNOTATION_READS.has(member)) continue
+      const callOf = parent.get(use)
+      if ((member === "push" || member === "unshift") && ["CallExpression", "OptionalCallExpression"].includes(callOf?.type) && callOf.callee === use) {
+        for (const arg of callOf.arguments) {
+          if (arg.type !== "ObjectExpression") { fail(arg, `annotations.${member} of a ${arg.type}, not an object literal`); continue }
+          if (arg.properties.some((p) => p.type !== "ObjectProperty" || p.computed)) { fail(arg, "annotation object has a spread, method or computed key"); continue }
+          const typed = arg.properties.filter((p) => p.key.type === "Identifier" && p.key.name === "type" || p.key.type === "StringLiteral" && p.key.value === "type")
+          if (typed.length !== 1) { fail(arg, "annotation object has no single type"); continue }
+          for (const type of strings(typed[0].value) ?? []) types.set(type, [...(types.get(type) ?? []), at(arg)])
+        }
+        continue
+      }
+      fail(node, `annotations used as ${member ? `.${member}` : use?.type ?? "a value"}; only push or unshift of object literals and reads are recognized`)
+    }
+  }
+  return { types, unresolved }
+}
+
+function sourceFilesUnder(repo, dir) {
+  return readdirSync(join(repo, dir), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && SOURCE_EXTENSIONS.test(entry.name))
+    .map((entry) => relative(repo, join(entry.parentPath, entry.name)))
+    .sort()
+    .map((file) => ({ file, text: readFileSync(join(repo, file), "utf8") }))
+}
+
+test("the runtime annotation scanner resolves literal, const, conditional and parameter types and reports anything else", () => {
+  const scan = (text) => runtimeAnnotationTypes([{ file: "x.spec.ts", text }])
+  const found = scan(`
+    import { test, type TestInfo } from "@playwright/test"
+    const KIND = "kind-const"
+    function note(info: TestInfo, label: string, extra = "kind-default") {
+      info.annotations.push({ type: label, description: "a" }, { type: extra, description: "b" })
+    }
+    const arrow = (kind: string) => test.info().annotations.unshift({ type: kind as string, description: "c" })
+    test("t", async () => {
+      test.info().annotations.push({ type: "kind-literal", description: "d" })
+      test.info().annotations.push({ "type": \`kind-template\`, description: "e" })
+      test.info().annotations.push({ type: process.env.X ? "kind-yes" : "kind-no", description: "f" })
+      test.info().annotations.push({ type: KIND, description: "g" })
+      note(test.info(), "kind-param-1"); note(test.info(), "kind-param-2", "kind-param-3")
+      arrow("kind-arrow")
+      const seen = test.info().annotations.filter((a) => a.type === "x").length + test.info().annotations.length
+      for (const a of test.info().annotations) void a
+      void [...test.info().annotations]
+    })
+  `)
+  assert.deepEqual(found.unresolved, [])
+  assert.deepEqual([...found.types.keys()].sort(), ["kind-arrow", "kind-const", "kind-default", "kind-literal", "kind-no",
+    "kind-param-1", "kind-param-2", "kind-param-3", "kind-template", "kind-yes"])
+  for (const text of [
+    `test.info().annotations.push({ type: \`kind-\${n}\`, description: "a" })`,
+    `for (const t of ["a"]) test.info().annotations.push({ type: t, description: "a" })`,
+    `import { KIND } from "./kinds"; test.info().annotations.push({ type: KIND, description: "a" })`,
+    `let KIND = "a"; test.info().annotations.push({ type: KIND, description: "a" })`,
+    `function f(t) { test.info().annotations.push({ type: t, description: "a" }) }`,
+    `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f(name)`,
+    `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f()`,
+    `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f(...args)`,
+    `test.info().annotations.push(annotation)`,
+    `test.info().annotations.push({ ...base, description: "a" })`,
+    `test.info().annotations.push({ description: "a" })`,
+    `test.info().annotations.push({ [key]: "a", description: "a" })`,
+    `test.info().annotations.splice(0, 0, { type: "a", description: "a" })`,
+    `test.info().annotations[0] = { type: "a", description: "a" }`,
+    `test.info().annotations = [{ type: "a", description: "a" }]`,
+    `Object.assign(test.info().annotations, [])`,
+    `test.info().annotations.push({ type: "a", description: "a" }`,
+  ]) assert.notDeepEqual(scan(text).unresolved, [], text)
+})
+
+// The static job runs this file (quality.yml), before any browser lane: a runtime annotation type that a pull request adds
+// to preview/tests without registering it fails here, not in the full run's judges.
+test("every runtime annotation type that preview/tests appends is registered", (t) => {
+  const repo = fileURLToPath(new URL("../..", import.meta.url))
+  const files = [...sourceFilesUnder(repo, "preview/tests"), ...["preview/playwright.config.ts"].map((file) =>
+    ({ file, text: readFileSync(join(repo, file), "utf8") }))]
+  const { types, unresolved } = runtimeAnnotationTypes(files)
+  assert.deepEqual(unresolved, [], "make each runtime annotation type resolvable to string literals in its file")
+  assert.notEqual(types.size, 0, "no runtime annotation was found in preview/tests")
+  for (const [type, where] of [...types].sort(([a], [b]) => a.localeCompare(b, "en"))) t.diagnostic(`${type}: ${where.join(", ")}`)
+  const unregistered = [...types].filter(([type]) => !RUNTIME_DIAGNOSTIC_TYPES.includes(type)).map(([type, where]) => `${type} (${where.join(", ")})`)
+  assert.deepEqual(unregistered, [], "register each runtime annotation type in RUNTIME_DIAGNOSTICS of scripts/quality/parallel-full-ci.mjs " +
+    "in the same pull request (docs/quality/ci-verification.md)")
 })
 
 test("a consistent but source-free runtime skip is rejected while a selected static skip is preserved", () => {
