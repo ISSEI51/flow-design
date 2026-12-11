@@ -1,0 +1,381 @@
+import assert from "node:assert/strict"
+import { spawn, spawnSync } from "node:child_process"
+import { once } from "node:events"
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { pathToFileURL } from "node:url"
+import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, laneTrace } from "../quality/parallel-full-ci.mjs"
+import { LANES } from "../quality/parallel-selection.mjs"
+import { classifyPreviewGroups, scopedLanes } from "../quality/plan.mjs"
+
+const repo = process.cwd()
+// lane → Playwright workers (LANES[lane].workers): 3 for ssr, 2 for the WebKit and Chromium lanes
+const LANE_WORKERS = { ssr: 3, "patterns-chromium-desktop": 2, "patterns-chromium-mobile": 2, "patterns-webkit": 2,
+  "pages-chromium-1": 2, "pages-chromium-2": 2, "pages-webkit": 2, "components-chromium": 2, "components-webkit": 2 }
+// evidence: the evidence directory name under the fixture root (the workflow uses $RUNNER_TEMP/<scope prefix>-<lane>)
+function fixture(evidence = "evidence") {
+  const root = mkdtempSync(join(tmpdir(), "flow-parallel-lane-test-"))
+  const bin = join(root, "bin")
+  const out = join(root, evidence)
+  mkdirSync(bin)
+  mkdirSync(out)
+  writeFileSync(join(out, "selection.txt"), "one test\n")
+  writeFileSync(join(out, "selection.json"), "{}\n")
+  const mock = `#!/bin/sh
+printf '%s %s\\n' "$(basename "$0")" "$*" >> "$MOCK_LOG"
+if [ "$(basename "$0")" = node ]; then
+  case "$1" in
+    scripts/verify/lane-heartbeat.mjs) exit 0 ;;
+    scripts/quality/parallel-selection.mjs)
+      # the lane's workers: the real LANES lookup, or MOCK_WORKERS (and MOCK_WORKERS_EXIT) when a test sets it
+      if [ -n "\${MOCK_WORKERS+x}" ]; then printf '%s\\n' "$MOCK_WORKERS"; exit "\${MOCK_WORKERS_EXIT:-0}"; fi
+      exec '${process.execPath}' "$@" ;;
+    scripts/verify/measure-runtime-versions.mjs)
+      if [ "$MOCK_VERSION_EXIT" = 8 ]; then exit 8; fi
+      printf '{"schemaVersion":1,"lane":"%s","packages":{"vite":"8.3.8","@playwright/test":"1.65.1"},"browserVersions":{"chromium":"159.0.8154.6"}}\n' "$3" > "$2"
+      if [ -n "\${PREVIEW_TEST_FRAME_DELAY_MS+x}" ] || [ -n "\${PREVIEW_TEST_TASK_DELAY_MS+x}" ]; then exit 8; fi
+      exit 0 ;;
+    node_modules/playwright/cli.js)
+      printf 'trace-profile=%s\\n' "\${PREVIEW_TRACE_PROFILE-unset}" >> "$MOCK_LOG"
+      printf '{}\\n' > "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      exit "$MOCK_EXIT" ;;
+  esac
+fi
+exit 0
+`
+  for (const name of ["node", "npx", "npm"]) {
+    const path = join(bin, name)
+    writeFileSync(path, mock, { mode: 0o755 })
+  }
+  return { root, bin, out, log: join(root, "commands.log") }
+}
+
+test("SSR lane keeps four projects, three workers, raw JSON, and trace option", () => {
+  const f = fixture()
+  try {
+    const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "ssr"], {
+      cwd: repo, encoding: "utf8",
+      env: { ...process.env, PATH: f.bin + ":" + process.env.PATH,
+        GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0",
+        PREVIEW_TEST_FRAME_DELAY_MS: "99", PREVIEW_TEST_TASK_DELAY_MS: "99" },
+    })
+    assert.equal(run.status, 0, run.stderr)
+    const commands = readFileSync(f.log, "utf8")
+    assert.match(commands, /npx playwright install --with-deps chromium webkit/)
+    assert.match(commands, /node scripts\/verify\/measure-runtime-versions\.mjs .*runtime-versions\.json ssr/)
+    assert.ok(commands.indexOf("playwright install") < commands.indexOf("measure-runtime-versions.mjs"))
+    assert.ok(commands.indexOf("measure-runtime-versions.mjs") < commands.indexOf("node_modules/playwright/cli.js"))
+    assert.match(commands, /node node_modules\/playwright\/cli\.js test -c preview\/playwright\.config\.ts/)
+    for (const project of ["desktop", "mobile", "webkit", "webkit-mobile"]) {
+      assert.match(commands, new RegExp("--project=" + project + "(?: |$)"))
+    }
+    assert.match(commands, /--workers=3 --reporter=list,json/)
+    assert.match(commands, /--trace=retain-on-failure/)
+    assert.equal(readFileSync(join(f.out, "report.json"), "utf8"), "{}\n")
+    assert.equal(readFileSync(join(f.out, "events.jsonl"), "utf8").trim().split("\n").length, 4)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test("WebKit lane preserves test failure exit and excludes Chromium projects", () => {
+  const f = fixture()
+  try {
+    const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "pages-webkit"], {
+      cwd: repo, encoding: "utf8",
+      env: { ...process.env, PATH: f.bin + ":" + process.env.PATH,
+        GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "7" },
+    })
+    assert.equal(run.status, 7)
+    const commands = readFileSync(f.log, "utf8")
+    assert.match(commands, /npx playwright install --with-deps webkit/)
+    assert.match(commands, /--project=webkit --project=webkit-mobile --workers=2 --reporter=list,json/)
+    assert.doesNotMatch(commands, /--project=desktop|--project=mobile(?: |$)/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test("Patterns Chromium lanes each select one project with two workers", () => {
+  for (const project of ["desktop", "mobile"]) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, `patterns-chromium-${project}`], {
+        cwd: repo, encoding: "utf8",
+        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH,
+          GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0" },
+      })
+      assert.equal(run.status, 0, run.stderr)
+      const commands = readFileSync(f.log, "utf8")
+      assert.match(commands, /npx playwright install --with-deps chromium/)
+      assert.match(commands, new RegExp(`--project=${project} --workers=2 --reporter=list,json`))
+      assert.doesNotMatch(commands, new RegExp(`--project=${project === "desktop" ? "mobile" : "desktop"}`))
+      // patterns-chromium-desktop uses its trace profile instead of the CLI trace; patterns-chromium-mobile keeps the CLI trace
+      if (project === "desktop") assert.doesNotMatch(commands, /--trace/)
+      else assert.match(commands, /--trace=retain-on-failure/)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+  const f = fixture()
+  try {
+    const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "patterns-chromium"], {
+      cwd: repo, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "true" },
+    })
+    assert.equal(run.status, 2)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+// pages-chromium is split into two lanes; each runs both Chromium projects of its own selection with 2 workers and the CLI
+// full trace. The former single lane name is no longer a lane.
+test("pages-chromium-1 and pages-chromium-2 run desktop and mobile with two workers; the former pages-chromium lane is rejected", () => {
+  for (const lane of ["pages-chromium-1", "pages-chromium-2"]) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+        cwd: repo, encoding: "utf8",
+        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0" },
+      })
+      assert.equal(run.status, 0, `${lane}: ${run.stderr}`)
+      const commands = readFileSync(f.log, "utf8")
+      assert.match(commands, /npx playwright install --with-deps chromium\n/, lane)
+      assert.match(commands, / --project=desktop --project=mobile --workers=2 --reporter=list,json .* --trace=retain-on-failure\n/, lane)
+      assert.match(commands, /trace-profile=unset/, lane)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+  for (const lane of ["pages-chromium", "pages-chromium-3"]) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+        cwd: repo, encoding: "utf8", env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0" },
+      })
+      assert.equal(run.status, 2, lane)
+      assert.match(run.stderr, new RegExp(`unknown lane: ${lane}`), lane)
+      assert.equal(existsSync(f.log) ? readFileSync(f.log, "utf8") : "", "", lane)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+})
+
+test("browser version measurement failure stops the lane before Playwright tests", () => {
+  const f = fixture()
+  try {
+    const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "components-chromium"], {
+      cwd: repo, encoding: "utf8", env: { ...process.env, PATH: f.bin + ":" + process.env.PATH,
+        GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_VERSION_EXIT: "8" },
+    })
+    assert.equal(run.status, 8)
+    const commands = readFileSync(f.log, "utf8")
+    assert.match(commands, /measure-runtime-versions\.mjs/)
+    assert.doesNotMatch(commands, /node_modules\/playwright\/cli\.js/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+// lane → PREVIEW_TRACE_PROFILE set by parallel-lane.sh; every other lane passes the CLI --trace=retain-on-failure
+const LANE_PROFILES = { "patterns-chromium-desktop": "chromium-desktop-noscreencast",
+  "patterns-webkit": "webkit-desktop-noscreencast", "pages-webkit": "webkit-desktop-noscreencast" }
+
+test("each lane passes the judged Playwright argv; only patterns-chromium-desktop, patterns-webkit and pages-webkit set a trace profile instead of the CLI trace", () => {
+  assert.deepEqual({ ...TRACE_PROFILE_LANES }, LANE_PROFILES)
+  for (const [lane, { projects }] of Object.entries(LANES)) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+        cwd: repo, encoding: "utf8",
+        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0" },
+      })
+      assert.equal(run.status, 0, run.stderr)
+      const lines = readFileSync(f.log, "utf8").trim().split("\n")
+      const cli = lines.filter((line) => line.startsWith("node node_modules/playwright/cli.js "))
+      assert.equal(cli.length, 1, lane)
+      const profile = LANE_PROFILES[lane]
+      assert.deepEqual(laneTrace(lane), profile ? { profile } : "retain-on-failure", lane)
+      assert.equal(cli[0], ["node node_modules/playwright/cli.js test -c preview/playwright.config.ts", `--test-list=${f.out}/selection.txt`,
+        ...projects.map((project) => `--project=${project}`), `--workers=${LANE_WORKERS[lane]} --reporter=list,json`, `--output=${f.out}/test-results`,
+        ...(profile ? [] : ["--trace=retain-on-failure"])].join(" "), lane)
+      assert.deepEqual(lines.filter((line) => line.startsWith("trace-profile=")), [`trace-profile=${profile ?? "unset"}`], lane)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+})
+
+// The full matrix (preview-full-lane) and the scoped matrix (preview-scoped-lane) call this script with their own evidence
+// directory ($RUNNER_TEMP/preview-full-<lane> or $RUNNER_TEMP/preview-scoped-<lane>) and job. The trace follows the lane
+// name only: each lane gets the same Playwright options and PREVIEW_TRACE_PROFILE in both scopes.
+test("full and scoped evidence paths and jobs run each lane with the same trace profile and Playwright options", () => {
+  assert.deepEqual(Object.keys(LANE_SCOPES), ["full", "scoped"])
+  for (const [lane, { projects }] of Object.entries(LANES)) {
+    const profile = LANE_PROFILES[lane]
+    const expected = { cli: ["node node_modules/playwright/cli.js test -c preview/playwright.config.ts", "--test-list=<out>/selection.txt",
+      ...projects.map((project) => `--project=${project}`), `--workers=${LANE_WORKERS[lane]} --reporter=list,json`, "--output=<out>/test-results",
+      ...(profile ? [] : ["--trace=retain-on-failure"])].join(" "), profile: [`trace-profile=${profile ?? "unset"}`] }
+    for (const [name, scope] of Object.entries(LANE_SCOPES)) {
+      const f = fixture(`${scope.prefix}-${lane}`)
+      try {
+        const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+          cwd: repo, encoding: "utf8",
+          env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", GITHUB_JOB: scope.job,
+            RUNNER_TEMP: f.root, MOCK_LOG: f.log, MOCK_EXIT: "0" },
+        })
+        assert.equal(run.status, 0, `${name} ${lane}: ${run.stderr}`)
+        const lines = readFileSync(f.log, "utf8").trim().split("\n")
+        const cli = lines.filter((line) => line.startsWith("node node_modules/playwright/cli.js "))
+        assert.equal(cli.length, 1, `${name} ${lane}`)
+        assert.deepEqual({ cli: cli[0].replaceAll(f.out, "<out>"), profile: lines.filter((line) => line.startsWith("trace-profile=")) },
+          expected, `${name} ${lane}`)
+      } finally { rmSync(f.root, { recursive: true, force: true }) }
+    }
+  }
+})
+
+test("LANES gives ssr 3 Playwright workers and the WebKit and Chromium lanes 2; the workers command prints only that value", () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(LANES).map(([lane, { workers }]) => [lane, workers])), LANE_WORKERS)
+  const workers = (...args) => spawnSync(process.execPath, ["scripts/quality/parallel-selection.mjs", ...args], { cwd: repo, encoding: "utf8" })
+  for (const [lane, value] of Object.entries(LANE_WORKERS)) {
+    const run = workers("workers", lane)
+    assert.deepEqual([run.status, run.stdout, run.stderr], [0, `${value}\n`, ""], lane)
+  }
+  for (const args of [[], ["workers"], ["workers", "pages"], ["workers", "webkit"], ["workers", "__proto__"], ["workers", "constructor"],
+    ["workers", "toString"], ["workers", ""], ["workers", "pages-webkit", "3"], ["lanes", "pages-webkit"], ["pages-webkit"],
+    ["workers", "pages-chromium"], ["workers", "pages-chromium-3"]]) {
+    const run = workers(...args)
+    assert.deepEqual([run.status, run.stdout], [2, ""], JSON.stringify(args))
+    assert.match(run.stderr, /usage: parallel-selection\.mjs workers <lane>/, JSON.stringify(args))
+  }
+})
+
+test("a lane whose workers are not read from LANES stops before browsers or tests run", () => {
+  for (const [value, exit] of [["", "0"], ["0", "0"], ["two", "0"], ["3 3", "0"], ["-2", "0"], ["2.5", "0"], ["2", "2"]]) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "pages-webkit"], {
+        cwd: repo, encoding: "utf8", env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true",
+          MOCK_LOG: f.log, MOCK_EXIT: "0", MOCK_WORKERS: value, MOCK_WORKERS_EXIT: exit },
+      })
+      const where = `${JSON.stringify(value)} exit ${exit}`
+      assert.equal(run.status, 2, where)
+      assert.match(run.stderr, /Playwright workers of lane pages-webkit were not read from LANES/, where)
+      assert.deepEqual(readFileSync(f.log, "utf8").trim().split("\n"), ["node scripts/quality/parallel-selection.mjs workers pages-webkit"], where)
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
+})
+
+// A scoped pull request (plan.mjs scoped_lanes, preview-scoped-lane) runs parallel-lane.sh for each planned lane: the
+// WebKit and Chromium lanes of the planned groups run 2 workers there too, the SSR lane 3.
+test("the lanes that the plan schedules for a scoped change run with their LANES workers", () => {
+  const cases = [
+    [["preview/tests/pages-app-flows.spec.ts"], ["Pages"], ["pages-chromium-1", "pages-chromium-2", "pages-webkit"]],
+    [["preview/tests/forms-workflows.spec.ts", "preview/tests/navigation.spec.ts"], ["Components", "Patterns"],
+      ["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit", "components-chromium", "components-webkit"]],
+    [["preview/tests/data-display-ssr.spec.ts"], ["SSR"], ["ssr"]],
+  ]
+  for (const [files, groups, lanes] of cases) {
+    assert.deepEqual(classifyPreviewGroups(files), groups, files.join())
+    assert.deepEqual(scopedLanes({ full: false, preview: true, previewGroups: groups }), lanes, files.join())
+    for (const lane of lanes) {
+      const f = fixture(`${LANE_SCOPES.scoped.prefix}-${lane}`)
+      try {
+        const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, lane], {
+          cwd: repo, encoding: "utf8",
+          env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", GITHUB_JOB: LANE_SCOPES.scoped.job,
+            RUNNER_TEMP: f.root, MOCK_LOG: f.log, MOCK_EXIT: "0" },
+        })
+        assert.equal(run.status, 0, `${lane}: ${run.stderr}`)
+        const cli = readFileSync(f.log, "utf8").split("\n").filter((line) => line.startsWith("node node_modules/playwright/cli.js "))
+        assert.equal(cli.length, 1, lane)
+        assert.match(cli[0], new RegExp(` --workers=${lane === "ssr" ? 3 : 2} --reporter=list,json `), lane)
+        assert.equal(cli[0].match(/--workers=/g).length, 1, lane)
+      } finally { rmSync(f.root, { recursive: true, force: true }) }
+    }
+  }
+})
+
+test("an inherited trace profile is rejected before browsers or tests run", () => {
+  for (const [script, target] of [["parallel-lane.sh", "patterns-webkit"], ["parallel-lane.sh", "pages-webkit"],
+    ["parallel-lane.sh", "patterns-chromium-desktop"], ["parallel-lane.sh", "patterns-chromium-mobile"],
+    ["parallel-lane.sh", "pages-chromium-1"], ["parallel-lane.sh", "components-webkit"], ["parallel-lane.sh", "ssr"]]) {
+    for (const value of ["webkit-desktop-noscreencast", "chromium-desktop-noscreencast", "", "on"]) {
+      const f = fixture()
+      try {
+        const args = [f.out, target]
+        const run = spawnSync("bash", [`scripts/verify/${script}`, ...args], {
+          cwd: repo, encoding: "utf8",
+          env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log,
+            MOCK_EXIT: "0", PREVIEW_TRACE_PROFILE: value },
+        })
+        assert.equal(run.status, 2, `${script} ${target} ${JSON.stringify(value)}`)
+        assert.match(run.stderr, /PREVIEW_TRACE_PROFILE/)
+        assert.throws(() => readFileSync(f.log, "utf8"), { code: "ENOENT" })
+      } finally { rmSync(f.root, { recursive: true, force: true }) }
+    }
+  }
+})
+
+const configUrl = pathToFileURL(join(repo, "preview/playwright.config.ts")).href
+function loadConfig(profile) {
+  const env = { ...process.env, CONFIG_URL: configUrl }
+  delete env.PREVIEW_TRACE_PROFILE
+  if (profile !== undefined) env.PREVIEW_TRACE_PROFILE = profile
+  return spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const { default: config } = await import(process.env.CONFIG_URL)
+    process.stdout.write(JSON.stringify({ keys: Object.keys(config), use: config.use, metadata: config.metadata ?? null,
+      projects: config.projects.map((p) => ({ name: p.name, grep: String(p.grep ?? ""), use: p.use })) }))`], { cwd: repo, encoding: "utf8", env })
+}
+
+test("each trace profile changes only its one project; unset keeps the previous configuration", () => {
+  const plain = loadConfig(undefined)
+  assert.equal(plain.status, 0, plain.stderr)
+  const before = JSON.parse(plain.stdout)
+  assert.equal(before.metadata, null)
+  assert.equal(before.keys.includes("metadata"), false)
+  assert.deepEqual(Object.keys(before.use), ["baseURL"])
+  for (const project of before.projects) for (const key of ["trace", "screenshot"]) assert.equal(project.use[key], undefined, project.name)
+
+  const profiledUse = { trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
+    screenshot: "only-on-failure" }
+  for (const [name, target] of [["webkit-desktop-noscreencast", "webkit"], ["chromium-desktop-noscreencast", "desktop"]]) {
+    const run = loadConfig(name)
+    assert.equal(run.status, 0, run.stderr)
+    const after = JSON.parse(run.stdout)
+    const expected = { name, trace: "retain-on-failure", [target]: profiledUse }
+    assert.deepEqual(after.metadata, { previewTraceProfile: expected }, name)
+    assert.deepEqual(JSON.parse(JSON.stringify(TRACE_PROFILES[name])), expected, name)
+    assert.deepEqual(after.use, { baseURL: before.use.baseURL, trace: "retain-on-failure" }, name)
+    assert.deepEqual(after.projects.map((p) => [p.name, p.grep]), before.projects.map((p) => [p.name, p.grep]), name)
+    for (const [i, project] of after.projects.entries()) {
+      if (project.name === target) {
+        assert.deepEqual(project.use, { ...before.projects[i].use, ...profiledUse }, `${name} ${project.name}`)
+      } else {
+        // the other projects (webkit-mobile included) inherit the full retain-on-failure trace and get no PNG setting
+        assert.deepEqual(project.use, before.projects[i].use, `${name} ${project.name}`)
+      }
+    }
+  }
+})
+
+test("an unknown trace profile fails the configuration load", () => {
+  for (const value of ["", "on", "off", "webkit-mobile-noscreencast", "chromium-mobile-noscreencast", "desktop-noscreencast",
+    "WEBKIT-DESKTOP-NOSCREENCAST", "CHROMIUM-DESKTOP-NOSCREENCAST", " webkit-desktop-noscreencast", "chromium-desktop-noscreencast ",
+    "webkit-desktop-noscreencast,chromium-desktop-noscreencast", "patterns-chromium-desktop", "pages-webkit", "constructor", "__proto__"]) {
+    const run = loadConfig(value)
+    assert.notEqual(run.status, 0, JSON.stringify(value))
+    assert.match(run.stderr, /PREVIEW_TRACE_PROFILE は webkit-desktop-noscreencast または chromium-desktop-noscreencast だけを受け付ける/, JSON.stringify(value))
+  }
+})
+
+test("heartbeat writes bounded resource and progress records without environment values", async () => {
+  const root = mkdtempSync(join(tmpdir(), "flow-heartbeat-test-"))
+  try {
+    writeFileSync(join(root, "raw.log"), "test started\n")
+    const child = spawn(process.execPath, ["scripts/verify/lane-heartbeat.mjs", root, "10"], {
+      cwd: repo,
+      env: { ...process.env, SECRET_SENTINEL: "must-not-appear-in-heartbeat" },
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    const [chunk] = await once(child.stdout, "data")
+    assert.match(chunk.toString(), /^HEARTBEAT /)
+    const exited = once(child, "exit")
+    child.kill("SIGTERM")
+    const [code] = await exited
+    assert.equal(code, 0)
+    const record = JSON.parse(readFileSync(join(root, "heartbeat.jsonl"), "utf8").trim())
+    assert.equal(typeof record.at, "string")
+    assert.ok(record.memory.totalBytes > 0)
+    assert.equal(record.progress.bytes, "test started\n".length)
+    assert.doesNotMatch(JSON.stringify(record), /must-not-appear-in-heartbeat/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

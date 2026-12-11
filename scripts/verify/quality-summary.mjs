@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+// A stable all-scope check. Keep raw full verification and release approval
+// separate: preview-full remains the authority for its protected review path.
+import { mkdirSync, writeFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { lanesForPlanGroups } from "../quality/parallel-selection.mjs"
+
+const out = process.argv[2]
+if (!out || process.argv.length !== 3) {
+  console.error("usage: node scripts/verify/quality-summary.mjs <verdict-json>")
+  process.exit(2)
+}
+
+const problems = []
+let needs = {}
+try {
+  needs = JSON.parse(process.env.NEEDS_JSON ?? "")
+  if (!needs || Array.isArray(needs) || typeof needs !== "object") throw Error("object required")
+} catch (error) {
+  problems.push("NEEDS_JSON is missing or invalid: " + error.message)
+}
+
+const expectedJobs = [
+  "plan", "static", "site-browser", "registry-install", "preview-scoped-lane", "preview-scoped",
+  "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full",
+  "skills-package", "skills-fixtures",
+]
+for (const name of expectedJobs) {
+  if (!needs[name] || typeof needs[name] !== "object") problems.push(`missing job: ${name}`)
+}
+for (const name of Object.keys(needs)) {
+  if (!expectedJobs.includes(name)) problems.push(`unexpected job: ${name}`)
+}
+
+function result(name) {
+  return needs[name]?.result
+}
+function requireResult(name, expected) {
+  const actual = result(name)
+  if (actual !== expected) problems.push(`${name}: expected ${expected}, got ${actual ?? "missing"}`)
+}
+function flag(name) {
+  const value = needs.plan?.outputs?.[name]
+  if (value !== "true" && value !== "false") {
+    problems.push(`plan.outputs.${name}: expected true or false, got ${value ?? "missing"}`)
+  }
+  return value === "true"
+}
+
+requireResult("plan", "success")
+requireResult("static", "success")
+const full = flag("full")
+const preview = flag("preview")
+const site = flag("site")
+const registry = flag("registry")
+const skills = flag("skills")
+const skillsFixtures = flag("skills_fixtures")
+const dateOnlyValue = needs.plan?.outputs?.date_only
+if (dateOnlyValue !== undefined && dateOnlyValue !== "" &&
+    dateOnlyValue !== "false" && dateOnlyValue !== "true") {
+  problems.push(`plan.outputs.date_only: expected true, false, or empty, got ${dateOnlyValue}`)
+}
+const dateOnly = dateOnlyValue === "true"
+if (full && (!preview || !site || !registry)) {
+  problems.push("full scope requires preview, site, and registry")
+}
+if (dateOnly && !full) problems.push("date_only requires full scope")
+if (dateOnly && process.env.GITHUB_EVENT_NAME !== "push") problems.push("date_only requires a push")
+if (dateOnly && process.env.GITHUB_RUN_ATTEMPT !== "1") problems.push("date_only requires attempt 1")
+
+requireResult("site-browser", site ? "success" : "skipped")
+requireResult("registry-install", registry ? "success" : "skipped")
+// A scoped run executes exactly the full-matrix lanes of the planned groups. The
+// plan's lane list, the lanes the preview-scoped judge inspected, and the lanes of
+// preview_groups must be the same list; the judge checks each lane's evidence and IDs.
+const scopedLanesValue = needs.plan?.outputs?.scoped_lanes
+if (preview && !full) {
+  let expected = null
+  try {
+    const groups = needs.plan?.outputs?.preview_groups
+    expected = JSON.stringify(lanesForPlanGroups(typeof groups === "string" && groups ? groups.split(",") : []))
+  } catch (error) {
+    problems.push(`plan.outputs.preview_groups: ${error.message}`)
+  }
+  if (expected !== null && scopedLanesValue !== expected) {
+    problems.push(`plan.outputs.scoped_lanes: expected ${expected}, got ${scopedLanesValue ?? "missing"}`)
+  }
+  const judged = needs["preview-scoped"]?.outputs?.lanes
+  if (expected !== null && judged !== expected) {
+    problems.push(`preview-scoped.outputs.lanes: expected ${expected}, got ${judged ?? "missing"}`)
+  }
+  requireResult("preview-scoped-lane", "success")
+  requireResult("preview-scoped", "success")
+} else {
+  if (scopedLanesValue !== "[]") problems.push(`plan.outputs.scoped_lanes: expected [], got ${scopedLanesValue ?? "missing"}`)
+  requireResult("preview-scoped-lane", "skipped")
+  requireResult("preview-scoped", "skipped")
+}
+requireResult("skills-package", skills ? "success" : "skipped")
+requireResult("skills-fixtures", skillsFixtures ? "success" : "skipped")
+
+if (full) {
+  requireResult("preview-full", "success")
+  if (dateOnly) {
+    requireResult("preview-full-lane", "skipped")
+    requireResult("preview-full-run1", "skipped")
+    requireResult("preview-full-review", "skipped")
+  } else {
+    const lane = result("preview-full-lane")
+    const raw = result("preview-full-run1")
+    if (lane !== "success" && lane !== "failure") {
+      problems.push(`preview-full-lane: expected success or failure, got ${lane ?? "missing"}`)
+    }
+    if (raw !== "success" && raw !== "failure") {
+      problems.push(`preview-full-run1: expected success or failure, got ${raw ?? "missing"}`)
+    }
+    if (raw === "success") {
+      requireResult("preview-full-lane", "success")
+      requireResult("preview-full-review", "skipped")
+    } else if (raw === "failure") {
+      const eligible = needs["preview-full-run1"]?.outputs?.review_eligible === "true"
+      requireResult("preview-full-review", eligible ? "success" : "skipped")
+      if (!eligible) problems.push("raw failure was not eligible for protected review")
+    }
+  }
+} else {
+  for (const name of ["preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full"]) {
+    requireResult(name, "skipped")
+  }
+}
+
+const verdict = {
+  schema: 1,
+  runId: process.env.GITHUB_RUN_ID ?? null,
+  runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
+  sha: process.env.GITHUB_SHA ?? null,
+  verdict: problems.length ? "fail" : "pass",
+  problems,
+  results: Object.fromEntries(expectedJobs.map((name) => [name, result(name) ?? null])),
+}
+mkdirSync(dirname(resolve(out)), { recursive: true })
+writeFileSync(out, JSON.stringify(verdict, null, 2) + "\n")
+console.log(JSON.stringify(verdict))
+if (problems.length) process.exit(1)

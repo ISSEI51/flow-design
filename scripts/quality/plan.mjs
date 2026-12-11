@@ -1,27 +1,112 @@
 import { execFileSync } from "node:child_process"
-import { appendFileSync, existsSync, realpathSync } from "node:fs"
+import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
+
+function readSpecOwners() {
+  const manifest = new URL("../../preview/test-ledger.json", import.meta.url)
+  if (!existsSync(manifest)) return new Map()
+  const groups = JSON.parse(readFileSync(manifest, "utf8")).groups
+  return new Map(Object.entries(groups).flatMap(([group, paths]) => paths.map(path => [path, group])))
+}
+
+function siteOnly(file) {
+  return /^(?:site\/src\/(?:app|docs|gallery|search|website-content|agent-skills)\.tsx$|site\/src\/(?:docs|style|website)\.css$|site\/content\/(?:pages|agent-skills)\.json$|site\/scripts\/(?:docs-static|gallery-static|agent-skills-static|website-static)\.mjs$|site\/tests\/[a-z0-9-]+\.spec\.ts$|site\/public\/(?:brand|images|gallery-images)\/)/.test(file)
+}
+
+function knownSkillsPath(file) {
+  return /^skills\/flow-design\/(?:SKILL\.md|LICENSE|references\/(?:philosophy|design|registry|implementation|review)\.md|scripts\/check-package\.mjs)$/.test(file)
+}
+
+function knownAgentDocsPath(file) {
+  return /^docs\/agent-skills\/[a-z0-9-]+\.md$/.test(file)
+    || /^docs\/agent-skills\/fixtures\/(?:[a-z0-9-]+\/)*[a-zA-Z0-9_.-]+\.(?:md|html|mjs|js|json|csv|tsx|ts|css)$/.test(file)
+    || file === "docs/agent-skills/fixtures/react-host/.gitignore"
+}
+
+export function classifySkills(files) {
+  const skill = files.some(file => /^(?:skills\/flow-design\/|docs\/agent-skills\/|site\/content\/agent-skills\.json$)/.test(file))
+  const fixtures = files.some(file => file.startsWith("docs/agent-skills/fixtures/"))
+  return { skills: skill, skillsFixtures: fixtures }
+}
 
 export function classify(files) {
   const matches = (pattern) => files.some((file) => pattern.test(file))
-  const pageGroups = "dashboard|data-management|analytics|workflows|settings|authentication|administration"
+  const specOwners = readSpecOwners()
+  const pageGroups = "dashboard|data-management|analytics|workflows|settings|authentication|administration|app|foundation"
   const narrowReferencePage = new RegExp(`^preview/src/reference/pages/(?:${pageGroups})/`)
   const narrowPreviewPage = /^preview\/src\/pages\/(?:advanced|app-structure|data-analysis|data-browsing|data-display|feedback|forms|forms-workflows|navigation|overlays|patterns-integration|system-account)\//
-  const narrowPageTest = new RegExp(`^preview/tests/pages-(?:${pageGroups})-[a-z0-9-]+\\.spec\\.ts$`)
-  const narrowFeatureTest = /^preview\/tests\/(?:button|advanced|app-structure|data-analysis|data-browsing|data-display|feedback|forms|forms-workflows|navigation|overlays|patterns-integration|system-account)(?:-[a-z0-9-]+)?\.spec\.ts$/
+  const narrowPreviewData = /^preview\/src\/data\/(?:data-analysis|data-browsing|data-display|forms-workflows|patterns-integration|system-account)\//
   const narrowPreview = (file) => narrowReferencePage.test(file)
     || narrowPreviewPage.test(file)
+    || narrowPreviewData.test(file)
+    || file.startsWith("preview/src/ssr/")
     || file === "preview/src/pages/button-page.tsx"
-    || narrowPageTest.test(file)
-    || narrowFeatureTest.test(file)
-  const narrowSite = (file) => file === "site/src/style.css" || file === "site/src/search.tsx" || file === "site/tests/shortcut.spec.ts"
-  const full = files.some((file) => /^(registry\/|scripts\/|vendor\/|package(-lock)?\.json$|\.node-version$|\.github\/|\.gitignore$|AGENTS\.md$|LICENSE$|docs\/web\/(?:pages\/reference-contract\.md$|registry-gallery\/foundation\.md$))/.test(file)
+    || (file.startsWith("preview/tests/") && specOwners.has(file.slice("preview/tests/".length)))
+  const narrowSite = siteOnly
+  const narrowRegistry = (file) => /^(?:registry\/pages\/|registry\/patterns\/)/.test(file)
+  const full = files.some((file) => /^(scripts\/|vendor\/|package(-lock)?\.json$|\.node-version$|\.github\/|\.gitignore$|AGENTS\.md$|LICENSE$|docs\/web\/(?:pages\/reference-contract\.md$|registry-gallery\/foundation\.md$)|(?:\.agents|\.claude|\.codex)\/)/.test(file)
+    || (file.startsWith("registry/") && !narrowRegistry(file))
     || (file.startsWith("preview/") && !narrowPreview(file))
-    || (file.startsWith("site/") && !narrowSite(file)))
-  const preview = full || matches(/^(preview\/|docs\/web\/(components|patterns|pages)\/)/)
-  const site = full || matches(/^(site\/|docs\/web\/|README\.md$)/)
+    || (file.startsWith("site/") && !narrowSite(file))
+    || (file.startsWith("docs/agent-skills/") && !knownAgentDocsPath(file))
+    || (file.startsWith("skills/flow-design/") && !knownSkillsPath(file))
+    || !/^(?:preview\/|site\/|registry\/|scripts\/|vendor\/|docs\/web\/|docs\/diagrams\/|docs\/agent-skills\/|skills\/flow-design\/|\.github\/|(?:\.agents|\.claude|\.codex)\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/.test(file))
+  const preview = full || matches(/^(preview\/|registry\/(?:pages|patterns)\/|docs\/web\/(components|patterns|pages)\/)/)
+  const site = full || matches(/^(site\/|docs\/web\/|docs\/diagrams\/|README\.md$|SOURCE_IMAGE_NOTICES\.md$)/)
   const registry = full || matches(/^(registry\/|site\/scripts\/postbuild\.mjs$)/)
   return { full, preview, site, registry }
+}
+
+const allPreviewGroups = ["Components", "Patterns", "Pages", "SSR"]
+
+// Each known spec has one owner. Unknown specs and shared paths use all groups.
+export function classifyPreviewGroups(files, specOwners = undefined) {
+  if (!specOwners) specOwners = readSpecOwners()
+  const selected = new Set()
+  for (const file of files) {
+    let groups = []
+    if (/^(?:preview\/tests\/[^/]+\.spec\.ts)$/.test(file)) {
+      const owner = specOwners.get(file.slice("preview/tests/".length))
+      groups = owner ? [owner] : allPreviewGroups
+    } else if (/^preview\/src\/reference\/pages\//.test(file) || /^registry\/pages\//.test(file)) {
+      groups = ["Pages", "SSR"]
+    } else if (/^preview\/src\/ssr\//.test(file)) {
+      groups = ["SSR"]
+    } else if (/^registry\/patterns\//.test(file) || /^preview\/src\/(?:pages\/(?:app-structure|data-analysis|data-browsing|forms-workflows|patterns-integration|system-account)|data\/(?:app-structure|data-analysis|data-browsing|forms-workflows|patterns-integration|system-account))\//.test(file)) {
+      groups = ["Patterns", "Pages", "SSR"]
+    } else if (/^preview\/src\/(?:pages\/(?:advanced|data-display|feedback|forms|navigation|overlays)\/|pages\/button-page\.tsx$|data\/data-display\/)/.test(file)) {
+      groups = ["Components", "SSR"]
+    } else if (/^docs\/web\/components\//.test(file)) {
+      groups = ["Components"]
+    } else if (/^docs\/web\/patterns\//.test(file)) {
+      groups = ["Patterns"]
+    } else if (/^docs\/web\/pages\//.test(file) && file !== "docs/web/pages/reference-contract.md") {
+      groups = ["Pages"]
+    } else if (knownAgentDocsPath(file) || knownSkillsPath(file)) {
+      groups = []
+    } else if (classify([file]).full) {
+      groups = allPreviewGroups
+    }
+    for (const group of groups) selected.add(group)
+  }
+  return allPreviewGroups.filter(group => selected.has(group))
+}
+
+// The full preview matrix lanes of each group, in the matrix order of LANES in
+// scripts/quality/parallel-selection.mjs. plan.mjs runs without npm ci and other
+// modules; plan.test.mjs checks this table against LANES.
+export const LANES_BY_PREVIEW_GROUP = Object.freeze({
+  SSR: Object.freeze(["ssr"]),
+  Patterns: Object.freeze(["patterns-chromium-desktop", "patterns-chromium-mobile", "patterns-webkit"]),
+  Pages: Object.freeze(["pages-chromium-1", "pages-chromium-2", "pages-webkit"]),
+  Components: Object.freeze(["components-chromium", "components-webkit"]),
+})
+
+// A scoped run executes every full lane of each planned group and no other lane.
+// A full run uses the fixed nine-lane matrix instead, so its scoped list is empty.
+export function scopedLanes({ full, preview, previewGroups }) {
+  if (full || !preview) return []
+  return Object.entries(LANES_BY_PREVIEW_GROUP).filter(([group]) => previewGroups.includes(group)).flatMap(([, lanes]) => lanes)
 }
 
 export function dateOnlyPlan({ files, event, attempt }) {
@@ -31,22 +116,111 @@ export function dateOnlyPlan({ files, event, attempt }) {
   return files.length === 1 && files[0] === "registry/releases/manifest.json"
 }
 
+const fullSha = /^[a-f0-9]{40}$/
+
+// The commit range whose changes this run verifies. Quality runs on pull_request and on push to main.
+// - pull_request: GitHub checks out a merge commit (github.sha) of the pull request head into the base
+//   branch tip at the time the merge commit was made. Its first parent is that base tip and its second
+//   parent is the pull request head, so first parent..merge commit is exactly what the pull request
+//   changes in the tree under test. The event's pull_request.base.sha is not used: it can remain an
+//   older base tip after the base branch moved (run 48326783209 reported 09aac78 while its merge commit
+//   was made on 1a28c90), and an older base adds the base branch's own changes to the range.
+// - push: github.event.before is the branch tip before this push, so before..head is the pushed commits.
+// When the range cannot be established, every check runs (full) and the reason is recorded: a head that
+// is not a full commit SHA or not in the clone, a pull_request head that is not a two-parent merge commit,
+// a missing pull request head SHA, a second parent that is not the event's pull request head, a first
+// parent that is not in the clone (shallow fetch), a zero or missing before, a before that is not in the
+// clone (in a clone that is not shallow: no fetched ref reaches it, as after a force push; in a shallow
+// clone the fetch depth is a second possible cause), a before that is not an ancestor of head (rewritten
+// history), or an event other than pull_request and push.
+export function resolveRange({ event, head, prHead, before, git }) {
+  const unresolved = (reason) => ({ event: event ?? null, base: null, head: head ?? null, source: "unresolved", reason })
+  const commit = (sha) => { try { git(["cat-file", "-e", `${sha}^{commit}`]); return true } catch { return false } }
+  if (!fullSha.test(head ?? "")) return unresolved(`head is not a full commit SHA: ${JSON.stringify(head ?? null)}`)
+  if (!commit(head)) return unresolved(`head ${head} is not in the clone`)
+  if (event === "pull_request") {
+    // Parent lines of the commit object's header; a shallow clone keeps them even when the parents are not fetched.
+    const header = git(["cat-file", "commit", head]).split("\n\n")[0]
+    const parents = header.split("\n").filter((line) => line.startsWith("parent ")).map((line) => line.slice(7))
+    if (parents.length !== 2) return unresolved(`pull_request head ${head} has ${parents.length} parent(s), not the two of a GitHub merge commit`)
+    if (!fullSha.test(prHead ?? "")) return unresolved(`pull request head SHA is missing: ${JSON.stringify(prHead ?? null)}`)
+    if (parents[1] !== prHead) return unresolved(`second parent ${parents[1]} of ${head} is not the pull request head ${prHead}`)
+    if (!commit(parents[0])) return unresolved(`first parent ${parents[0]} of ${head} is not in the clone (shallow fetch)`)
+    return { event, base: parents[0], head, source: "merge-first-parent", reason: null }
+  }
+  if (event === "push") {
+    if (!fullSha.test(before ?? "") || /^0+$/.test(before)) return unresolved(`push before is not a previous commit: ${JSON.stringify(before ?? null)}`)
+    if (!commit(before)) {
+      // A clone that is not shallow has every commit reachable from its fetched refs, so before is missing only
+      // when none of them reaches it (a force push moved the branch away from it). A shallow clone can also
+      // miss it because of the fetch depth, and the two causes cannot be told apart from the clone.
+      let shallow = null
+      try { shallow = git(["rev-parse", "--is-shallow-repository"]).trim() } catch {}
+      return unresolved(shallow === "false"
+        ? `push before ${before} is not in the clone, which is not shallow: no fetched ref reaches it (for example after a force push)`
+        : `push before ${before} is not in the clone, which is ${shallow === "true" ? "shallow" : "of unknown depth"}: ` +
+          "the fetch depth or a force push can have left it out, and the two causes cannot be told apart")
+    }
+    try { git(["merge-base", "--is-ancestor", before, head]) } catch {
+      return unresolved(`push before ${before} is not an ancestor of ${head} (rewritten history)`)
+    }
+    return { event, base: before, head, source: "push-before", reason: null }
+  }
+  return unresolved(`event ${JSON.stringify(event ?? null)} has no defined range`)
+}
+
+/** The plan for a resolved range's files, or every check when the range is unresolved. */
+export function planFromRange(range, files, { attempt } = {}) {
+  const resolved = range.base !== null
+  const scope = resolved ? classify(files) : { full: true, preview: true, site: true, registry: true }
+  const dateCandidate = resolved && scope.full && dateOnlyPlan({ files, event: range.event, attempt })
+  const previewGroups = resolved ? classifyPreviewGroups(files) : [...allPreviewGroups]
+  const skillsScope = resolved ? classifySkills(files) : { skills: true, skillsFixtures: true }
+  const lanes = scopedLanes({ ...scope, previewGroups })
+  return { base: range.base, head: range.head, range: { event: range.event, source: range.source, reason: range.reason },
+    files, ...scope, ...skillsScope, previewGroups, scopedLanes: lanes, dateCandidate }
+}
+
+const usage = "usage: node scripts/quality/plan.mjs --event <pull_request|push> --head <sha> [--pr-head <sha>] [--before <sha>]\n" +
+  "       node scripts/quality/plan.mjs <base-sha> [head]   (local comparison with an explicit base)"
 const directRun = import.meta.main === true || (import.meta.main === undefined &&
   !process.execArgv.some((arg) => ["-e", "--eval", "-p", "--print"].includes(arg)) &&
   process.argv[1] && existsSync(process.argv[1]) &&
   realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)))
 if (directRun) {
-  const base = process.argv[2]
-  const head = process.argv[3] ?? "HEAD"
-  if (!base || !/^[a-f0-9]{7,40}$/.test(base)) throw new Error("usage: node scripts/quality/plan.mjs <base-sha> [head]")
-  const files = execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", `${base}...${head}`], { encoding: "utf8" }).split("\0").filter(Boolean)
-  const scope = classify(files)
-  const dateCandidate = scope.full && dateOnlyPlan({ files,
-    event: process.env.GITHUB_EVENT_NAME, attempt: Number(process.env.GITHUB_RUN_ATTEMPT) })
-  const plan = { base, head, files, ...scope, dateCandidate }
+  const git = (args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+  const args = process.argv.slice(2)
+  let range
+  if (args[0]?.startsWith("--")) {
+    // GitHub Actions: the range is derived from the checked-out commit, not from the event's base SHA.
+    const options = {}
+    for (let i = 0; i < args.length; i += 2) {
+      const name = args[i]
+      if (!["--event", "--head", "--pr-head", "--before"].includes(name) || i + 1 >= args.length || name in options) throw new Error(usage)
+      options[name] = args[i + 1]
+    }
+    if (!options["--event"] || options["--head"] === undefined) throw new Error(usage)
+    range = resolveRange({ event: options["--event"], head: options["--head"], prHead: options["--pr-head"] || undefined,
+      before: options["--before"] || undefined, git })
+  } else {
+    const base = args[0]
+    const head = args[1] ?? "HEAD"
+    if (!base || !/^[a-f0-9]{7,40}$/.test(base)) throw new Error(usage)
+    range = { event: process.env.GITHUB_EVENT_NAME ?? null, base, head, source: "explicit", reason: null }
+  }
+  const files = range.base === null ? [] : git(["diff", "--no-renames", "--name-only", "-z",
+    range.source === "explicit" ? `${range.base}...${range.head}` : `${range.base}..${range.head}`]).split("\0").filter(Boolean)
+  const plan = planFromRange(range, files, { attempt: Number(process.env.GITHUB_RUN_ATTEMPT) })
   console.log(JSON.stringify(plan))
+  if (range.base === null && process.env.GITHUB_ACTIONS === "true") {
+    const escape = (text) => text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")
+    console.log(`::warning title=Quality plan selects every check::${escape(range.reason)}`)
+  }
   if (process.env.GITHUB_OUTPUT) {
     for (const key of ["full", "preview", "site", "registry"]) appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${plan[key]}\n`)
-    appendFileSync(process.env.GITHUB_OUTPUT, `date_candidate=${dateCandidate}\nbase_sha=${base}\n`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `preview_groups=${plan.previewGroups.join(",")}\n`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `scoped_lanes=${JSON.stringify(plan.scopedLanes)}\n`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `skills=${plan.skills}\nskills_fixtures=${plan.skillsFixtures}\n`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `date_candidate=${plan.dateCandidate}\nbase_sha=${plan.base ?? ""}\n`)
   }
 }

@@ -804,8 +804,20 @@ test.describe("Account app: layout", { tag: "@webkit" }, () => {
     test.skip(isMobile, "画面の幅を変えて確かめる")
     await page.setViewportSize({ width: 320, height: 760 })
     await signInAs(page, sato)
+    // 各画面の h1 の名前。hash の代入は同じ文書の中の移動で、新しい画面の描画を待たない。前の画面を測らないよう、
+    // その画面の h1 を名前で待つ
+    const headings: Record<string, string> = {
+      "page=home&ws=hq": "ホーム",
+      "page=settings&ws=hq": "設定",
+      "page=notifications&ws=hq": "お知らせ",
+      "page=members&ws=hq": "メンバーと権限",
+      "page=jobs&ws=hq": "処理の状況",
+      "page=status&ws=hq": "稼働状況",
+      "page=customers&ws=hq": "顧客",
+    }
     for (const q of ["page=home&ws=hq", "page=settings&ws=hq", "page=notifications&ws=hq", "page=members&ws=hq", "page=jobs&ws=hq", "page=status&ws=hq", "page=customers&ws=hq"]) {
       await go(page, q)
+      await page.getByRole("heading", { level: 1, name: headings[q], exact: true }).waitFor()
       await expect(h1(page)).toHaveCount(1)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), q).toBe(true)
       expect(await main(page).evaluate((el) => el.scrollWidth <= el.clientWidth + 1), q).toBe(true)

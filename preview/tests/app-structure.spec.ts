@@ -11,6 +11,8 @@ import { collectPageErrors } from "./page-errors"
 collectPageErrors(test)
 
 const docPages = ["app-shell", "navigation", "page-header", "page-layout", "section-layout"]
+// 資料のページの h1 の名前（catalog の名前）
+const docHeadings: Record<string, string> = { "app-shell": "App Shell", navigation: "Navigation", "page-header": "Page Header", "page-layout": "Page Layout", "section-layout": "Section Layout" }
 const screens = ["home", "customers", "customer&id=C-00002", "customer-new", "settings", "deals", "login"]
 
 const box = async (l: Locator) => (await l.boundingBox())!
@@ -27,6 +29,20 @@ async function go(page: Page, query: string) {
 
 const main = (page: Page) => page.locator("main").first()
 const nav = (page: Page) => page.getByRole("navigation", { name: "メインメニュー" })
+
+// 各画面の PageLayout の data-testid（structure-screens.tsx）。並びの隣り合う画面は、すべて異なる値である。
+// ハッシュだけの移動では、openApp の h1 の待機が移動の前の画面の h1 で成り立つ。移動の前の画面の要素は、この locator に
+// 一致しないため、目的の画面が表示されたことの確認に使う
+const layouts: Record<string, string> = {
+  home: "screen-dashboard",
+  customers: "screen-customers",
+  "customer&id=C-00002": "screen-customer",
+  "customer-new": "screen-customer-new",
+  settings: "screen-settings",
+  deals: "screen-placeholder",
+  login: "screen-login",
+}
+const screenLayout = (page: Page, s: string) => page.locator(`[data-slot=page-layout][data-testid=${layouts[s]}]`)
 
 // 縦にスクロールしている領域（main と Sidebar のメニュー以外）。表などの横のスクロールは数えない。
 async function extraVerticalScrollers(page: Page) {
@@ -88,6 +104,8 @@ test.describe("App Shell", { tag: "@webkit" }, () => {
   test("every screen: one main, the main area is the only vertical scroll region", async ({ page, isMobile }) => {
     for (const s of screens) {
       await openApp(page, s)
+      // 2 画面目以降は hash だけの移動。前の画面を調べないよう、目的の画面の PageLayout を待つ
+      await screenLayout(page, s).waitFor()
       await expect(page.getByRole("main")).toHaveCount(1)
       expect(await noPageScroll(page), s).toEqual({ horizontal: true, vertical: true })
       // main と Sidebar のメニュー以外に、縦にスクロールする領域がない
@@ -104,23 +122,12 @@ test.describe("App Shell", { tag: "@webkit" }, () => {
 
   test("from 320px to 2560px: no page scroll, padding 16px / 24px", async ({ page, isMobile }) => {
     test.skip(isMobile, "画面の幅を変えて確かめる")
-    // 各画面の PageLayout の data-testid（structure-screens.tsx）。並びの隣り合う画面は、すべて異なる値である。
-    // ハッシュだけの移動では、openApp の h1 の待機が移動の前の画面の h1 で成り立つ。目的の画面の PageLayout が
-    // 表示されてから測り、その要素の余白を読む（移動の前の画面の要素は、この locator に一致しない）
-    const layouts: Record<string, string> = {
-      home: "screen-dashboard",
-      customers: "screen-customers",
-      "customer&id=C-00002": "screen-customer",
-      "customer-new": "screen-customer-new",
-      settings: "screen-settings",
-      deals: "screen-placeholder",
-      login: "screen-login",
-    }
+    // 目的の画面の PageLayout が表示されてから測り、その要素の余白を読む（screenLayout の説明）
     for (const width of [320, 390, 768, 1024, 1280, 1920, 2560]) {
       await page.setViewportSize({ width, height: 900 })
       for (const s of screens) {
         await openApp(page, s)
-        const layout = page.locator(`[data-slot=page-layout][data-testid=${layouts[s]}]`)
+        const layout = screenLayout(page, s)
         await expect(layout, `${s} at ${width}`).toBeVisible()
         expect(await noPageScroll(page), `${s} at ${width}`).toEqual({ horizontal: true, vertical: true })
         expect(await css(layout, "padding-left"), `${s} at ${width}`).toBe(width >= 768 ? "24px" : "16px")
@@ -529,6 +536,8 @@ test.describe("Page Layout", { tag: "@webkit" }, () => {
     ]
     for (const [s, w] of expected) {
       await openApp(page, s)
+      // 2 画面目以降は hash だけの移動。前の画面を測らないよう、目的の画面の PageLayout を待つ
+      await screenLayout(page, s).waitFor()
       const m = await box(main(page))
       const content = await box(page.locator("[data-slot=page-layout-content]").first())
       expect(content.width, s).toBe(w === "full" ? m.width - 48 : w)
@@ -537,6 +546,7 @@ test.describe("Page Layout", { tag: "@webkit" }, () => {
     }
     // ログイン（Minimal Shell）は Compact（400px）を中央に置く
     await openApp(page, "login")
+    await screenLayout(page, "login").waitFor()
     const content = await box(page.locator("[data-slot=page-layout-content]"))
     expect(content.width).toBe(400)
     expect(Math.abs(content.x + content.width / 2 - 960)).toBeLessThanOrEqual(1)
@@ -776,20 +786,27 @@ test.describe("screenshots", () => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     // Recharts の動き（JavaScript）は animationsDone で待てないため、動きを減らす設定で最後の状態を撮る（Chart は設定に従って動かない）
     await page.emulateMedia({ reducedMotion: "reduce" })
+    // 2 画面目以降の移動は、すべて hash だけの移動で、goto は新しい画面の描画を待たずに終わる。どの画面にも一致する h1 の待ちは、
+    // 前の画面の h1 で終わり、前の画面を撮りうる。撮る前に、その画面にだけある要素（PageLayout、h1 の名前）を待つ
     for (const s of ["home", "customers", "customer&id=C-00002", "customer-new", "settings", "login"]) {
       await openApp(page, s)
+      await screenLayout(page, s).waitFor()
       await animationsDone(page.locator("body"))
       await page.screenshot({ path: `${dir}/structure-${s.split("&")[0]}.png` })
     }
+    // Shell の例の h1（種類ごとに異なる）
+    const shellHeadings: Record<string, string> = { header: "予約", hybrid: "顧客", minimal: "見積もりの内容", bottom: "ホーム", layout: "Standard" }
     for (const t of ["header", "hybrid", "minimal", "bottom", "layout"]) {
       await page.goto(`/#/shell-examples?type=${t}`)
-      await page.getByRole("heading", { level: 1 }).waitFor()
+      await page.getByRole("heading", { level: 1, name: shellHeadings[t], exact: true }).waitFor()
+      // 名前で待つと、2 つ目の h1 があっても待ちが終わる。以前の、どの h1 にも一致する待ちと同じく、h1 が 1 つだけであることを確かめる
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
       await animationsDone(page.locator("body"))
       await page.screenshot({ path: `${dir}/shell-${t}.png` })
     }
     for (const id of docPages) {
       await page.goto(`/#/${id}`)
-      await page.getByRole("heading", { level: 1 }).first().waitFor()
+      await page.getByRole("heading", { level: 1, name: docHeadings[id], exact: true }).first().waitFor()
       await animationsDone(page.locator("body"))
       await page.screenshot({ path: `${dir}/pattern-${id}.png`, fullPage: true })
     }
