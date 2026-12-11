@@ -1328,6 +1328,9 @@ test.describe("Account app: onboarding checklist (integration review)", () => {
     // 佐藤 花子は本社営業部の Checklist を非表示にしている（表示の状態は progress で取得する）
     await expect(main(page).getByTestId("acct-checklist-show")).toBeVisible()
     await go(page, "page=home&ws=west")
+    // hash の代入は同じ文書の中の移動で、新しいワークスペースの描画を待たない。「最近の顧客」は本社営業部のホームにもあるため、
+    // 先にワークスペースの表示が西日本営業部になるのを待つ。「最近の顧客」は、その後、西日本営業部の権限を確認してから示される
+    await expect(page.getByTestId("acct-workspace")).toHaveText("西日本営業部")
     await expect(main(page).getByRole("region", { name: "最近の顧客" })).toBeVisible()
     // 本社営業部へ戻る。本社営業部の権限の取得を保留する
     await page.evaluate(() => {
