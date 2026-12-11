@@ -10,7 +10,7 @@ import {
 } from "date-fns"
 
 import { formatDate, fromDateString, isBeforeDate, isValidDate, makeDate, toDateString, type DateRangePreset, type DateString } from "@/lib/date"
-import { hourSlotsOf, hoursInDay, isValidTimeZone, isoWithOffset, nextDayStart, offsetLabel, zonedStartOfDay } from "@/patterns/analysis-time"
+import { hourSlotsOf, hoursInDay, isValidTimeZone, isoWithOffset, localTimeAt, nextDayStart, offsetLabel, zonedStartOfDay } from "@/patterns/analysis-time"
 
 // Flow Design Analysis Period（Patterns / Data Analysis / Analysis Filters・Period Comparison）
 // 分析対象の期間、集計単位、比較期間を決める。定義は docs/web/patterns/analysis-filters.md と period-comparison.md を参照。
@@ -497,30 +497,111 @@ function buildBuckets(range: DayRange, granularity: Granularity, context: Period
 
 /** 区間の数。時間別は、タイムゾーンでの実際の区間の数（夏時間の日は 23 や 25） */
 function countBuckets(range: DayRange, granularity: Granularity, context: PeriodContext) {
+  const ctx = withDefaults(context)
+  return bucketCount(range, granularity, ctx, Infinity, dayChecker(ctx.timeZone))
+}
+
+/**
+ * 区間の数を、区間（Bucket）の配列を作らずに数える。buildBuckets と同じ式（startOfUnit、nextUnit、addDays）で区間の開始日を
+ * 進めて数えるため、実行環境のタイムゾーンに存在しない日付（実行環境が Pacific/Apia の 2011/12/30）を飛ばす点も同じになる。
+ * - 日以上：checkDay がある場合（有効なタイムゾーンがある場合）は、buildBuckets（toInstantRange）と同じ日付を同じ順に確かめ、
+ *   タイムゾーンに存在しない日付では同じ RangeError にする。そのため limit を超えても最後まで数え、buildBuckets(...).length を返す。
+ *   checkDay がない場合（buildBuckets が例外にならない場合）は、limit を超えた時点でやめ、limit + 1 を返す。
+ * - 時間別：日ごとの実際の区間の数（夏時間の日は 23 や 25）の合計。limit を超えた時点でやめ、それまでの数（limit より大きい）を返す。
+ *   有効なタイムゾーンがない場合は 0 を返す（buildBuckets は RangeError。変更前の countBuckets と同じ）。
+ */
+function bucketCount(range: DayRange, granularity: Granularity, ctx: Ctx, limit: number, checkDay: DayCheck | null): number {
   if (granularity === "hour") {
-    const tz = context.timeZone
+    const tz = ctx.timeZone
     if (!isValidTimeZone(tz)) return 0
     let n = 0
-    for (let day = range.from; !isBeforeDate(range.to, day); day = addDays(day, 1)) n += hourSlotsOf(toDateString(day), tz).length
+    for (let day = range.from; !isBeforeDate(range.to, day); day = addDays(day, 1)) {
+      n += hourSlotsOf(toDateString(day), tz).length
+      if (n > limit) break
+    }
     return n
   }
-  return buildBuckets(range, granularity, context).length
+  let n = 0
+  for (let start = startOfUnit(range.from, granularity, ctx); !isBeforeDate(range.to, start); start = nextUnit(start, granularity)) {
+    n++
+    if (checkDay) {
+      const end = addDays(nextUnit(start, granularity), -1)
+      checkDay(isBeforeDate(start, range.from) ? range.from : start)
+      checkDay(addDays(isBeforeDate(range.to, end) ? range.to : end, 1))
+    } else if (n > limit) break
+  }
+  return n
 }
+
+type DayCheck = (date: Date) => void
+
+/**
+ * 有効なタイムゾーンがある場合に、日付がそのタイムゾーンに存在するかを確かめる関数を返す（ない場合は null）。
+ * 存在しない日付は、buildBuckets（zonedStartOfDay）と同じ RangeError にする。確かめた日付は覚え、繰り返し確かめない。
+ * 日付の正午ごろの時刻（直前に確かめた日の UTC からの時差、合わなければその日の 0 時（UTC）の時差で推定する）のローカルの日付がその日付なら、
+ * その日付は存在する（formatToParts が 1〜2 回）。合わない場合だけ zonedStartOfDay で確かめる（15 分ずつ探す）。
+ */
+function dayChecker(timeZone: string | undefined): DayCheck | null {
+  if (!isValidTimeZone(timeZone)) return null
+  const checked = new Set<string>()
+  let offsetMinutes: number | null = null
+  return (date) => {
+    const day = toDateString(date)
+    if (checked.has(day)) return
+    // zonedStartOfDay と同じ式で UTC の 0 時を求める（同じ日付を、同じ条件で確かめる）
+    const utcMidnight = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+    const noonAt = (offset: number) => localTimeAt(utcMidnight + 12 * 3_600_000 - offset * 60_000, timeZone)
+    let local = offsetMinutes === null ? null : noonAt(offsetMinutes)
+    if (local?.date !== day) local = noonAt(localTimeAt(utcMidnight, timeZone).offsetMinutes)
+    if (local.date === day) offsetMinutes = local.offsetMinutes
+    else zonedStartOfDay(day, timeZone)
+    checked.add(day)
+  }
+}
+
+// availableGranularities の最近の結果。結果は、期間の日付、有効なタイムゾーン、週の始まり、会計年度の開始月、maxBuckets と、
+// 実行環境のタイムゾーン（存在しない日付を飛ばすため。bucketCount を参照）で決まる（今日と集計済みの時刻には依存しない）。
+// 実行環境のタイムゾーンは、期間の開始と終了の時刻（エポックからのミリ秒）で区別する。useAnalysisQuery は描画のたびに呼ぶため、
+// 同じ条件では計算し直さない。例外（存在しない日付の RangeError）は覚えない。
+const availableCache = new Map<string, Granularity[]>()
+const AVAILABLE_CACHE_LIMIT = 32
 
 /**
  * 期間に対して使える集計単位。区間の数が 2 以上、maxBuckets（既定 400）以下のもの。
  * 時間別は、有効なタイムゾーンがあり、7 日以内の期間に限る（区間の数は実際の数で判定する）。1 日だけの期間では日別も使える。
  */
 function availableGranularities(range: DayRange, context: PeriodContext, { maxBuckets = 400 } = {}): Granularity[] {
+  const ctx = withDefaults(context)
+  const from = toDateString(range.from)
+  const to = toDateString(range.to)
+  // 扱う範囲の外の日付（toDateString が ""）は、別の日付と同じ鍵にならないよう覚えない
+  const key = from && to ? `${from}|${to}|${range.from.getTime()}|${range.to.getTime()}|${isValidTimeZone(ctx.timeZone) ? ctx.timeZone : ""}|${ctx.weekStartsOn}|${ctx.fiscalYearStartMonth}|${maxBuckets}` : null
+  const known = key === null ? undefined : availableCache.get(key)
+  if (known) {
+    // 最近使った結果として、最後に移す（上限を超えたときは、最も長く使っていない結果から捨てる）
+    availableCache.delete(key!)
+    availableCache.set(key!, known)
+    return [...known]
+  }
+  const list = computeAvailableGranularities(range, ctx, maxBuckets)
+  if (key !== null) {
+    if (availableCache.size >= AVAILABLE_CACHE_LIMIT) availableCache.delete(availableCache.keys().next().value!)
+    availableCache.set(key, list)
+  }
+  return [...list]
+}
+
+function computeAvailableGranularities(range: DayRange, ctx: Ctx, maxBuckets: number): Granularity[] {
   const days = periodDays(range)
+  const checkDay = dayChecker(ctx.timeZone)
   const list = granularityOrder.filter((g) => {
     if (g === "hour") {
-      if (days > 7 || !isValidTimeZone(context.timeZone)) return false
-      const n = countBuckets(range, "hour", context)
+      if (days > 7 || !isValidTimeZone(ctx.timeZone)) return false
+      const n = bucketCount(range, "hour", ctx, maxBuckets, null)
       return n >= 2 && n <= maxBuckets
     }
     if (g === "day" && days === 1) return true
-    const n = countBuckets(range, g, context)
+    const n = bucketCount(range, g, ctx, maxBuckets, checkDay)
     return n >= 2 && n <= maxBuckets
   })
   return list.length ? list : ["day"]

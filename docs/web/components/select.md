@@ -65,6 +65,12 @@
 - 動きを減らす設定では、大きさの変化とアイコンの回転を止め、透明度だけで開閉する。
 - shadcn/ui は、開いたメニューを欄に重ねる（`alignItemWithTrigger`）を既定にしている。Flow Design は欄の下に開くことを既定にしている。開閉の動きと位置がいつも同じになるため。
 - Dialog などの拡大中に Select を開いても、メニューの幅はトリガーのレイアウト幅を基準にする。`Select.Positioner` の公開 `anchor` API に VirtualElement を渡し、位置はトリガーの表示座標、幅は `offsetWidth` から読む。これにより、拡大途中の一時的な `getBoundingClientRect().width` が `--anchor-width` に残らない。Portal、位置補正、最小幅、選択とキーボード操作は Base UI の Positioner に委ねる。API: [Base UI Select — Positioner](https://base-ui.com/react/components/select#positioner)。
+- 閉じる動き（180ms）の間は、メニューは欄の移動と大きさの変化を追わない。`Select.Positioner` の公開 `disableAnchorTracking` API を、閉じた後（閉じる動きの途中を含む）だけ有効にし、Floating UI の自動の位置の更新のうち、祖先のスクロール、要素の大きさの変化（ResizeObserver）、配置の移動（IntersectionObserver）の監視を止める。API: [Base UI Select — Positioner](https://base-ui.com/react/components/select#positioner)。
+  - 理由：追うと、選んだ直後に欄より上の内容の高さが変わった場合（再取得で見出しの行が変わるなど）に、閉じる途中のメニューの高さ（画面の空きと 24rem の小さい方）が変わる。この変化が ResizeObserver の通知の処理の中で起きると、ブラウザが `ResizeObserver loop completed with undelivered notifications.` を報告することがある。Linux の WebKit で低い頻度で観測した。報告に至る最後の順序は推測である。
+  - 閉じ始めに、位置を 1 回だけ計算し直す（追跡を止める設定に切り替えるときの計算）。閉じるのと同じ描画で欄が既に動いていた場合は、この 1 回でメニューの位置と高さが変わる。その後は、欄が動いても変わらない（window の大きさが変わった場合は、次の項目のとおり計算し直す）。
+  - 閉じる途中でも、window の大きさの変化では位置を計算し直す。内容の領域のスクロールには付いて動かない（window のスクロールには付いて動く）。
+  - 開いている間は従来どおり追う。閉じる途中に開き直すと、追跡を再開する。
+  - 開いているかは、Base UI の Root と同じ規則で `Select` が決める。制御されるか（`open` を渡すか）は最初の描画で決める。制御される場合は `open` の値を使う。制御されない場合は、`onOpenChange` を呼んだ後、取り消されていなければ変える。
 
 ```tsx
 <Field name="industry">
