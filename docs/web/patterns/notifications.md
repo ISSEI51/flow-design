@@ -294,6 +294,7 @@ Data States を適用する（`useNotificationFeed` は `useBrowseData` を使�
 ### スコープ
 
 - `scopeKey` の契約：`scopeKey` には、アカウント、ワークスペース、認可の範囲（権限の版、ロール、閲覧できる範囲）を含める。同じワークスペースで認可の範囲が変わった場合も `scopeKey` を変える。変えない場合、この部品は認可の変更を検出できない（プレビューは `${userId}:${workspaceId}:${scopeVersion}`、統合の検証画面は権限の一覧を `scopeVersion` に渡す）。
+- 権限の版が確定する前：ログインとワークスペースの切り替えの直後など、新しいスコープの権限の版が確定するまでは `enabled: false` にし、一覧を取得せず、購読もしない（購読の effect も `enabled` で止める。「実装例」）。確定していない版（空の版など）を `scopeKey` に入れて取得すると、確認していない認可の範囲で取得した通知と未読の件数を示す。確定の後の版が確定の前と同じ値になる場合（確定した権限が 0 個のロールなど）は、`scopeKey` が変わらないため、確認の前に取得した結果を使い続ける。同じスコープで権限を確認し直している間（前の確定した版がある）は、`enabled` を false にしない（新着は `holdIncoming` で保留する。「統合時に確認する事項」の PERM-5）。`enabled: false` の間の `status` は `idle` である。`NotificationCenter` は `idle` に Skeleton を示すが、`aria-busy` を付けない。取得中として示す場合は、製品が `status` を `loading` にした値を `feed` に渡す（統合の検証画面）。
 - `scopeKey` が変わったら、前の通知、未読の件数、保留中の新着、非同期の応答（取得、既読の更新、一括既読、移動の結果）を破棄する。A → B → A と戻っても、最初の A で始めた処理の結果を反映しない。AbortSignal に従わない処理の応答も反映しない。
 - `scopeKey` と世代の違い：`scopeKey` は A → B → A で同じ値に戻る。世代は、スコープの変更が画面に反映される（commit）たびに増える（`useScopeGuard`）。照合は両方で行う。
 
@@ -379,9 +380,13 @@ Data States を適用する（`useNotificationFeed` は `useBrowseData` を使�
 ## 実装例
 
 ```tsx
-// 通知の状態。scopeKey にアカウント、ワークスペース、権限の版を含める
+// 通知の状態。scopeKey にアカウント、ワークスペース、権限の版を含める。
+// permissionVersion は、現在のスコープの確定した権限の版（ログインとワークスペースの切り替えの直後など、確定するまでは null）。
+// 確定するまでは取得も購読もしない（enabled: false）
+const enabled = permissionVersion !== null
 const feed = useNotificationFeed({
   scopeKey: `${userId}:${workspaceId}:${permissionVersion}`,
+  enabled,
   fetcher: ({ signal }) => api.notifications.list({ signal }), // { items, unreadCount, hasMore }
   updateRead: (ids, read, { signal }) => api.notifications.setRead(ids, read, { signal }),
   markAllRead: (range, { signal }) => api.notifications.readAll(range, { signal }), // { updated: [...] } を返す
@@ -390,13 +395,14 @@ const feed = useNotificationFeed({
 // 購読ごとに Subscription を取り、届いた通知と一緒に渡す。解除した購読、前の世代の購読から届いた通知は受け付けない
 const { subscribe, unsubscribe, receive } = feed
 useEffect(() => {
+  if (!enabled) return // 権限の版が確定するまで購読しない
   const subscription = subscribe()
   const stop = socket.subscribe(scopeKey, (items) => receive(items, subscription))
   return () => {
     unsubscribe(subscription)
     stop()
   }
-}, [scopeKey, subscribe, unsubscribe, receive])
+}, [scopeKey, enabled, subscribe, unsubscribe, receive])
 
 <Popover open={open} onOpenChange={setOpen}>
   <PopoverTrigger render={<NotificationButton count={feed.unreadCount} hasUnread={feed.hasUnread} display="count" />} />
@@ -468,6 +474,7 @@ Notification Item（構成候補）は `NotificationList` の中の行として�
 | 権限の再確認中の移動（Patterns Integration Review、NTF-1） | 統合の検証画面は、最新の権限を確認している間に開いた通知に「最新の権限を確認しています」と示し、`NavigateOutcome` の `reason: "unresolved"` で既読にしない |
 | 確認の Dialog の後の移動（Patterns Integration Review、NTF-3） | 統合の検証画面は、通知から移動する前の未保存の変更の確認を閉じた時点で、`access.latest()` で権限を判断し直す（`requestNavigate` の `recheck`）。確認の Dialog を開いている間に権限の再確認が始まった場合は移動せず、通知を既読にしない（`system-account-app.spec.ts` の `NTF-3`） |
 | 権限の再確認中の新着（Patterns Integration Review、PERM-5） | 統合の検証画面は、`scopeVersion` に確定した権限の一覧を渡す。再確認中は前の権限の一覧のままのため、前の権限のスコープの購読から届いた新着を、確認が終わる前に一覧に加えていた。再確認中（`access` が `ready` で確認済みでない間）は `holdIncoming` を true にし、新着を保留する（「新着 N 件を表示」）。確認の結果で権限が変われば `scopeVersion` が変わり、保留した新着ごと新しいスコープで取得し直す。変わらなければ、保留した新着を利用者の操作で表示できる（`system-account-app.spec.ts` の `PERM-5`） |
+| 新しいスコープの権限の確認の前の取得（ログインとワークスペースの切り替え） | 統合の検証画面は、新しいスコープ（ログインとワークスペースの切り替えの直後）の権限を確認するまで、一覧を取得せず、購読もしない（`useMockNotificationFeed` の `enabled` に、現在のスコープの確定した権限があるかを渡す）。以前は、確認の前の空の `scopeVersion` で一覧を取得し、確認の後に `scopeVersion` が変わって取得し直していた（一覧の要求は、ワークスペースの切り替えのたびに 2 件、ログインの直後に 3 件。変更の後はどちらも 1 件）。確認の前の応答が先に届くと、本文の領域が「権限を確認しています」の間も、通知の内容（顧客の名前を含む）と未読の件数を表示し、確認の後に消してから表示し直していた。同じスコープの再確認中と再確認の失敗は、前の確定した権限で取得と表示を続ける（PERM-5 の扱いは変えない）。権限を確認するまでの間、通知センターとお知らせのページは取得中として示す（Skeleton と `aria-busy`）。新しいスコープの権限の取得に失敗した間も、一覧を取得しない。お知らせの取得の失敗として示し、再試行で権限を取得し直す（ホームとお知らせのページは権限を必要としないため、本文に「権限を再確認」が出ない。再試行がないと、読み込み中の表示のまま回復できない）。最初の権限の取得の失敗の文は、Registry の `NotificationCenter` の固定の文（「お知らせを取得できませんでした」「通信の状態を確かめて、もう一度お試しください。」）で、原因（権限を確認できなかったこと）を示さない。Registry の固定の配布物は変えないため、この文のままにした（再試行で権限を取得し直すため、回復はできる）。同じ時に、個人の設定の組織の設定と、ホームの Checklist の表示の状態も、確認の前に取得していた（[settings.md](settings.md) と [onboarding.md](onboarding.md) の統合の検証画面の記述）。検品は `system-account-app.spec.ts` の「switching workspaces: the notification list of the new workspace is neither requested nor shown until its permissions are confirmed」（権限の取得の保留と解放）、「switching workspaces: when the permissions of the new workspace cannot be confirmed, notifications are not requested and the retry checks the permissions again」（権限の取得の失敗と再試行）、「switching workspaces: the new workspace is not subscribed to until its permissions are confirmed」（確認の前に配信した新着の届ける先が 0 件、確認の後は検証画面の購読が受け付ける） |
 | 描画の中の状態の更新（Patterns Integration Review、NTF-2） | `useNotificationFeed` は、スコープの変更で保持する状態を置き換える処理を layout effect で行う（変更前は描画の中の `setState`）。描画の中では、別のスコープの状態を返さない照合だけを行う |
 | 接続の監視（Patterns Integration Review、SYS-3） | 統合の検証画面は、接続を確認できない間は既読の更新と一括既読を送らない。接続が回復したら（`lastOutage.seq` の変化）取得し直す。結果が不明な既読の更新は再送しない |
 | System States の Banner | 障害とメンテナンスの通知は System Banner で示し、通知センターに重複させない。Banner と通知センター（Popover）、Toast の重なりを統合の検証画面で確かめる |
@@ -514,7 +521,7 @@ v0.1 の最終調整（同じスコープの中止の扱い、削除中の状態
 | 通知取得失敗、初回の取得 | エラーと再試行、件数を作らない、`aria-busy` |
 | 既読更新失敗、連続した既読更新 | 元に戻す、結果の不明で取得し直す、遅い古い応答が新しい状態を上書きしない（AbortSignal を無視） |
 | 新着通知時のスクロールとフォーカス | スクロールの位置とフォーカスが変わらない、件数だけの読み上げ |
-| ワークスペース・アカウントの切り替え | A → B → A（AbortSignal を無視、応答の時間を変える）、切り替えた後の既読の応答を反映しない、アカウントを切り替えた後のすべての描画に前の件数が現れない、アンマウントの後の応答 |
+| ワークスペース・アカウントの切り替え | A → B → A（AbortSignal を無視、応答の時間を変える）、切り替えた後の既読の応答を反映しない、新しいワークスペースの権限を確認するまで一覧を要求せず、購読もせず、通知の内容と未読の件数を示さない（統合の検証画面）、アカウントを切り替えた後のすべての描画に前の件数が現れない、アンマウントの後の応答 |
 | 配信状態と既読の区別 | アプリ内は配信済み、メールは送信済み（確認できない）、プッシュは確認待ち。既読にしても配信の表示は変わらない |
 | 共通 | h1 が 1 つ、操作の名前、比較の見本が inert、320px で横スクロールなし、Reduced Motion |
 | 単体の検品 | 並び順、重複、集約、件数の表示、件数の計算（不一致）、保留中の新着の照合（スコープ、ID、イベントの ID、`asOf`）、一括既読の範囲（ID とカーソル）、既読の更新の結果の表（一部成功、件数不明、対象の ID の不足、対象外の ID、重複した ID、不正な件数、カーソルの不一致、スコープの不一致、all-or-nothing）、消えた項目のフォーカス、相対時刻と正確な日時（タイムゾーン）、Quiet Hours（日をまたぐ、タイムゾーン）、緊急の通知の配信、配信の状態 |

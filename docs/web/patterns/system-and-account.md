@@ -324,7 +324,7 @@ Forms & Workflows と Data Analysis は、v0.1 の最終調整の時点（2026-1
 | System States | `system-account-system.spec.ts`、`system-account-system-logic.spec.ts` |
 | Notifications | `system-account-notifications.spec.ts`、`system-account-notifications-logic.spec.ts` |
 | 共通の `useScopeGuard` | `system-account-scope-guard.spec.ts`：StrictMode で描画した検品用の画面（`preview/src/ssr/scope-guard-harness.tsx`）で、A → B → A の世代、同じキーの最新、Snapshot による開始の防止、アンマウント、別のインスタンス、古い closure（A → B と A → B → A）、中断された transition、描画の中の照合、`release` |
-| 統合の検証画面 | `system-account-app.spec.ts`：初期実装の場面に加え、通知の対象の確認を待つ間のワークスペースの切り替えと権限の変更、権限の再確認の間の書き出しの開始、変更の知らせと同じタスクの中の押下、結果が不明な既読の「確認中」とヘッダーの件数、A → B → A の後の古い購読からの配信 |
+| 統合の検証画面 | `system-account-app.spec.ts`：初期実装の場面に加え、通知の対象の確認を待つ間のワークスペースの切り替えと権限の変更、権限の再確認の間の書き出しの開始、変更の知らせと同じタスクの中の押下、結果が不明な既読の「確認中」とヘッダーの件数、A → B → A の後の古い購読からの配信、新しいワークスペースの権限を確認するまでの取得と購読（お知らせの一覧の要求と購読、個人の設定の組織の設定の要求、Checklist の表示の状態の要求。権限の取得の保留と解放、権限の取得の失敗と再試行。権限の取得の失敗の間も「表示と言語」を製品の標準値で変更できること） |
 | SSR と Hydration | `ssr-system-account.spec.ts`：window、document、navigator なしの描画、権限が未確定の最初の描画、接続が未確認の最初の描画、Hydration の不一致なし、hook のファイルと純粋な関数のファイルの `"use client"` の境界 |
 
 `system-account-*.spec.ts` と `ssr-system-account.spec.ts` は `npm run test:components` に含まれる。Patterns だけを実行する場合は `npm run test:patterns`。
