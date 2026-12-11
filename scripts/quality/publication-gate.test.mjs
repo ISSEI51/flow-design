@@ -102,53 +102,123 @@ test("missing, pending, failed, skipped, duplicate, and foreign short jobs are r
   await assert.rejects(verify({}, { [jobsPath]: { total_count: 5, jobs } }))
 })
 
-test("v0.1.1 requires a completed full raw run and verdict in the same latest attempt, and preserves v0.1.0", async () => {
-  const oldCommit = "48d9cdaaa0dd567de38aa4855a76e673c882f67d"
-  const oldTree = "e".repeat(40)
-  const archive = [{ path: "registry/releases/v0.1.0/catalog.json", mode: "100644", type: "blob", sha: "f".repeat(40) }]
-  const oldRecord = { status: "released", files: { "catalog.json": "1".repeat(64) } }
-  const nextManifest = { ...manifest, latest: "v0.1.1", versions: { "v0.1.0": oldRecord, "v0.1.1": { status: "released" } } }
-  const full = ["preview-full-run1", "preview-full"].map((name, index) => ({ id: 200 + index,
-    run_id: 17, run_attempt: 1, head_sha: sha, name, status: "completed", conclusion: "success" }))
-  const nextJobs = [...jobs, ...full]
-  const next = {
-    "/releases/tags/v0.1.1": { tag_name: "v0.1.1", draft: false, prerelease: false, published_at: "2026-12-08T00:00:00Z" },
-    "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha } },
-    "/releases/tags/v0.1.0": { ...responses["/releases/tags/v0.1.0"], id: 473146679, target_commitish: oldCommit },
-    "/git/ref/tags/v0.1.0": { ref: "refs/tags/v0.1.0", object: { type: "commit", sha: oldCommit } },
-    [`/git/commits/${oldCommit}`]: { tree: { sha: oldTree } },
-    [`/git/trees/${oldTree}?recursive=1`]: { truncated: false, tree: archive },
-    [`/git/trees/${tree}?recursive=1`]: { truncated: false, tree: archive },
-    [`/contents/registry/releases/manifest.json?ref=${oldCommit}`]: { encoding: "base64", content: Buffer.from(JSON.stringify({ versions: { "v0.1.0": oldRecord } })).toString("base64") },
-    [jobsPath]: { total_count: nextJobs.length, jobs: nextJobs },
+// v0.1.1 fixture: the v0.1.0 Release, tag, archive tree, and manifest record are unchanged.
+const oldCommit = "48d9cdaaa0dd567de38aa4855a76e673c882f67d"
+const oldTree = "e".repeat(40)
+const archive = [{ path: "registry/releases/v0.1.0/catalog.json", mode: "100644", type: "blob", sha: "f".repeat(40) }]
+const oldRecord = { status: "released", files: { "catalog.json": "1".repeat(64) } }
+const nextManifest = { ...manifest, latest: "v0.1.1", versions: { "v0.1.0": oldRecord, "v0.1.1": { status: "released" } } }
+const next = {
+  "/releases/tags/v0.1.1": { tag_name: "v0.1.1", draft: false, prerelease: false, published_at: "2026-12-08T00:00:00Z" },
+  "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha } },
+  "/releases/tags/v0.1.0": { ...responses["/releases/tags/v0.1.0"], id: 473146679, target_commitish: oldCommit },
+  "/git/ref/tags/v0.1.0": { ref: "refs/tags/v0.1.0", object: { type: "commit", sha: oldCommit } },
+  [`/git/commits/${oldCommit}`]: { tree: { sha: oldTree } },
+  [`/git/trees/${oldTree}?recursive=1`]: { truncated: false, tree: archive },
+  [`/git/trees/${tree}?recursive=1`]: { truncated: false, tree: archive },
+  [`/contents/registry/releases/manifest.json?ref=${oldCommit}`]: { encoding: "base64", content: Buffer.from(JSON.stringify({ versions: { "v0.1.0": oldRecord } })).toString("base64") },
+}
+const nextOptions = { env: { RELEASE_VERSION: "v0.1.1" }, manifest: nextManifest }
+const nextExpected = { approved: sha, version: "v0.1.1", qualityRunId: 17, qualityAttempt: 1,
+  qualityDecision: "v0.1.0-short-checks", cli: "4.23.1" }
+const verifyNext = (apiChanges = {}, changes = {}) => verify({ ...nextOptions, ...changes }, { ...next, ...apiChanges })
+const shortJobError = /requires successful (plan|static|registry-install|site-browser)|incomplete or duplicated/
+const fullJob = (name, index, status, conclusion) => ({ id: 200 + index, run_id: 17, run_attempt: 1, head_sha: sha,
+  name, status, conclusion })
+
+test("v0.1.1 uses the v0.1.0 short-check condition while the Linux full run continues or fails", async () => {
+  assert.deepEqual(await verifyNext(), nextExpected)
+  for (const [status, conclusion] of [["in_progress", null], ["waiting", null], ["completed", "failure"], ["completed", "cancelled"]]) {
+    assert.deepEqual(await verifyNext({
+      [runsPath]: { total_count: 1, workflow_runs: [{ ...run, status, conclusion }] },
+      "/actions/runs/17": { ...run, status, conclusion },
+    }), nextExpected)
   }
-  const options = { env: { RELEASE_VERSION: "v0.1.1" }, manifest: nextManifest }
-  assert.equal((await verify(options, next)).qualityDecision, "full-run-raw-pass")
-  const failedRaw = nextJobs.map((job) => job.name === "preview-full-run1" ? { ...job, conclusion: "failure" } : job)
-  const review = { id: 202, run_id: 17, run_attempt: 1, head_sha: sha,
-    name: "preview-full-review", status: "completed", conclusion: "success" }
-  assert.equal((await verify(options, { ...next, [jobsPath]: { total_count: 7, jobs: [...failedRaw, review] } })).qualityDecision,
-    "full-run-evaluated-failures")
+})
+
+test("v0.1.1 rejects missing, pending, failed, skipped, duplicate, and foreign short jobs", async () => {
+  // Successful full-run jobs do not replace any short job.
+  const fullSuccess = ["preview-full-run1", "preview-full-review", "preview-full"]
+    .map((name, index) => fullJob(name, index, "completed", "success"))
   for (const changed of [
-    { [jobsPath]: { total_count: jobs.length, jobs } },
-    { [jobsPath]: { total_count: nextJobs.length, jobs: failedRaw } },
-    { [jobsPath]: { total_count: 7, jobs: [...failedRaw, { ...review, conclusion: "skipped" }] } },
-    { [jobsPath]: { total_count: 7, jobs: [...failedRaw, { ...review, run_attempt: 2 }] } },
-    { [jobsPath]: { total_count: 7, jobs: [...failedRaw, { ...review, run_id: 18 }] } },
-    { [jobsPath]: { total_count: 7, jobs: [...failedRaw, { ...review, head_sha: "d".repeat(40) }] } },
-    { [jobsPath]: { total_count: nextJobs.length, jobs: nextJobs.map((job) => job.name === "preview-full-run1" ? { ...job, conclusion: "skipped" } : job) } },
-    { [jobsPath]: { total_count: nextJobs.length, jobs: nextJobs.map((job) => job.name === "preview-full" ? { ...job, run_id: 16 } : job) } },
-    { [jobsPath]: { total_count: nextJobs.length, jobs: nextJobs.map((job) => job.name === "preview-full" ? { ...job, run_attempt: 2 } : job) } },
-    { [jobsPath]: { total_count: nextJobs.length, jobs: nextJobs.map((job) => job.name === "preview-full" ? { ...job, head_sha: "d".repeat(40) } : job) } },
-    { "/git/ref/tags/v0.1.0": { ref: "refs/tags/v0.1.0", object: { type: "commit", sha } } },
-    { "/releases/tags/v0.1.0": { ...next["/releases/tags/v0.1.0"], id: 1 } },
-    { [`/git/trees/${tree}?recursive=1`]: { truncated: false, tree: [{ ...archive[0], sha: "d".repeat(40) }] } },
-    { [`/contents/registry/releases/manifest.json?ref=${oldCommit}`]: { encoding: "base64", content: Buffer.from(JSON.stringify({ versions: { "v0.1.0": { status: "changed" } } })).toString("base64") } },
-  ]) await assert.rejects(verify(options, { ...next, ...changed }))
-  await assert.rejects(verify({ ...options, env: { ...options.env, APPROVED_SHA: "d".repeat(40) } }, next))
-  await assert.rejects(verify({ ...options, env: { RELEASE_VERSION: "v0.1.2" } }, next))
-  await assert.rejects(verify({ ...options, manifest: { ...nextManifest, latest: "v0.1.0" } }, next))
+    jobs.slice(0, -1),
+    jobs.filter((job) => job.name !== "plan"),
+    jobs.map((job) => job.name === "static" ? { ...job, status: "in_progress", conclusion: null } : job),
+    jobs.map((job) => job.name === "site-browser" ? { ...job, conclusion: "failure" } : job),
+    jobs.map((job) => job.name === "registry-install" ? { ...job, conclusion: "cancelled" } : job),
+    jobs.map((job) => job.name === "plan" ? { ...job, conclusion: "skipped" } : job),
+    [...jobs, { ...jobs[0], id: 105 }],
+    jobs.map((job) => job.name === "static" ? { ...job, run_id: 16 } : job),
+    jobs.map((job) => job.name === "static" ? { ...job, run_attempt: 2 } : job),
+    jobs.map((job) => job.name === "static" ? { ...job, head_sha: "d".repeat(40) } : job),
+  ]) {
+    await assert.rejects(verifyNext(withJobs(changed)), shortJobError)
+    await assert.rejects(verifyNext(withJobs([...changed, ...fullSuccess])), shortJobError)
+  }
+  await assert.rejects(verifyNext({ [jobsPath]: { total_count: 5, jobs } }), shortJobError)
+})
+
+test("v0.1.1 rejects foreign or superseded Quality run metadata", async () => {
+  for (const changed of [
+    { ...run, head_sha: "d".repeat(40) }, { ...run, head_branch: "feature" },
+    { ...run, event: "pull_request" }, { ...run, repository: { full_name: "other/repo" } },
+    { ...run, head_repository: { full_name: "other/repo" } },
+  ]) await assert.rejects(verifyNext({ [runsPath]: { total_count: 1, workflow_runs: [changed] } }), /foreign metadata/)
+  for (const detail of [
+    { ...run, run_attempt: 2 }, { ...run, head_sha: "d".repeat(40) }, { ...run, event: "workflow_dispatch" },
+    { ...run, head_repository: { full_name: "other/repo" } },
+  ]) await assert.rejects(verifyNext({ "/actions/runs/17": detail }), /run or attempt changed/)
+  await assert.rejects(verifyNext({ [runsPath]: { total_count: 2, workflow_runs: [run] } }), /complete Quality run list/)
   const newest = { ...run, id: 18, run_number: 43, run_attempt: 2 }
-  await assert.rejects(verify(options, { ...next, [runsPath]: { total_count: 2, workflow_runs: [run, newest] },
-    "/actions/runs/18": newest, "/actions/runs/18/attempts/2/jobs?per_page=100": { total_count: 0, jobs: [] } }))
+  await assert.rejects(verifyNext({ [runsPath]: { total_count: 2, workflow_runs: [run, newest] },
+    "/actions/runs/18": newest, "/actions/runs/18/attempts/2/jobs?per_page=100": { total_count: 0, jobs: [] } }),
+  /requires successful plan/)
+})
+
+test("v0.1.1 keeps the Release, tag, manifest, and v0.1.0 preservation guards", async () => {
+  for (const [changed, reason] of [
+    [{ "/releases/tags/v0.1.1": { ...next["/releases/tags/v0.1.1"], draft: true } }, /v0\.1\.1 GitHub Release must be published/],
+    [{ "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha: "d".repeat(40) } } }, /v0\.1\.1 tag does not resolve to approved commit/],
+    [{ "/git/ref/tags/v0.1.0": { ref: "refs/tags/v0.1.0", object: { type: "commit", sha } } }, /v0\.1\.0 official tag moved/],
+    [{ "/releases/tags/v0.1.0": { ...next["/releases/tags/v0.1.0"], id: 1 } }, /v0\.1\.0 GitHub Release identity changed/],
+    [{ [`/git/trees/${tree}?recursive=1`]: { truncated: false, tree: [{ ...archive[0], sha: "d".repeat(40) }] } }, /v0\.1\.0 archive differs from official tag/],
+    [{ [`/contents/registry/releases/manifest.json?ref=${oldCommit}`]: { encoding: "base64", content: Buffer.from(JSON.stringify({ versions: { "v0.1.0": { status: "changed" } } })).toString("base64") } }, /v0\.1\.0 manifest record differs/],
+  ]) await assert.rejects(verifyNext(changed), reason)
+  await assert.rejects(verifyNext({}, { env: { ...nextOptions.env, APPROVED_SHA: "d".repeat(40) } }), /approved commit differ/)
+  await assert.rejects(verifyNext({}, { env: { RELEASE_VERSION: "v0.1.2" } }), /Only v0\.1\.0 and v0\.1\.1/)
+  await assert.rejects(verifyNext({}, { manifest: { ...nextManifest, latest: "v0.1.0" } }), /Registry latest must be v0\.1\.1/)
+})
+
+// Regression guard for the owner decision of 2026-12-11: before it, v0.1.1 required a successful
+// preview-full, a completed preview-full-run1, and a successful preview-full-review after a raw failure.
+// Every case below was rejected by that rule. This test fails if that requirement is restored.
+test("v0.1.1 does not require preview-full, preview-full-run1, or preview-full-review", async () => {
+  const cases = {
+    "no full-run jobs": [],
+    "preview-full-run1 in progress": [fullJob("preview-full-run1", 0, "in_progress", null)],
+    "preview-full-run1 failed, review waiting, preview-full pending": [
+      fullJob("preview-full-run1", 0, "completed", "failure"), fullJob("preview-full-review", 1, "waiting", null),
+      fullJob("preview-full", 2, "pending", null)],
+    "preview-full-run1 failed, no review, preview-full failed": [
+      fullJob("preview-full-run1", 0, "completed", "failure"), fullJob("preview-full", 2, "completed", "failure")],
+    "preview-full-run1 failed, review failed, preview-full failed": [
+      fullJob("preview-full-run1", 0, "completed", "failure"), fullJob("preview-full-review", 1, "completed", "failure"),
+      fullJob("preview-full", 2, "completed", "failure")],
+    "preview-full-run1 cancelled, preview-full failed": [
+      fullJob("preview-full-run1", 0, "completed", "cancelled"), fullJob("preview-full", 2, "completed", "failure")],
+    "preview-full-run1 passed, preview-full passed": [
+      fullJob("preview-full-run1", 0, "completed", "success"), fullJob("preview-full", 2, "completed", "success")],
+    // preview-full passes in the cases below, so each one checks the run1 or review condition separately.
+    "preview-full passed, no preview-full-run1": [fullJob("preview-full", 2, "completed", "success")],
+    "preview-full passed, preview-full-run1 cancelled": [
+      fullJob("preview-full-run1", 0, "completed", "cancelled"), fullJob("preview-full", 2, "completed", "success")],
+    "preview-full passed, preview-full-run1 failed, no review": [
+      fullJob("preview-full-run1", 0, "completed", "failure"), fullJob("preview-full", 2, "completed", "success")],
+    "preview-full passed, preview-full-run1 failed, review failed": [
+      fullJob("preview-full-run1", 0, "completed", "failure"), fullJob("preview-full-review", 1, "completed", "failure"),
+      fullJob("preview-full", 2, "completed", "success")],
+  }
+  for (const [label, full] of Object.entries(cases)) {
+    assert.deepEqual(await verifyNext(withJobs([...jobs, ...full])), nextExpected, label)
+  }
 })

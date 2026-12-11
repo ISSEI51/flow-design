@@ -19,3 +19,7 @@
 - 修正、公開範囲からの除外、既知事項としての開示、次のIssue/PRと担当、独立レビューと調整担当の判断。公開向けの文章は実証した事実だけを述べる。
 
 公開判断では、固定候補の短い型検査、公式サイトのproduction buildと成果物、主要操作、clean Vite/Next導入とbuild、権利・ライセンス・source/archive、Releaseと実Pages応答も別途確認する。これらの結果も一件ごとの失敗評価から推定しない。詳細は[公開手順](../web/registry-gallery/release-preparation.md)。
+
+## v0.1.1 公開での扱い
+
+2026-12-11 の所有者判断により、v0.1.1 の Pages gate は v0.1.0 と同じ条件（承認SHAの最新 `main` push の Quality run の最新attemptで、`plan`、`static`、`site-browser`、`registry-install` が成功していること）を使用し、`preview-full-run1`、`preview-full-review`、`preview-full` の結果を要求しない。正式 Linux 全件検品は承認SHAで起動し、上の手順で原票を保全する。生の失敗は成功に書き換えず、承認済みとしても扱わない。失敗ごとの記録は、既知事項として v0.1.1 GitHub Release の補足に開示する。[手順](../web/registry-gallery/release-preparation.md#v011-publication-condition)を参照する。

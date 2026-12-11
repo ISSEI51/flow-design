@@ -706,6 +706,8 @@ Linux の 7 段階は省略せず 1 回実行する。`preview-full-run1` の終
 
 承認は同じリポジトリ、workflow、run ID、attempt、checkout SHA/tree、当該attemptの `preview-full-run1` と `preview-full-review` のGitHub job ID、raw artifactの一意なGitHub IDとdigest、および全失敗IDに結び付ける。取得したZIPの実バイトもartifactのdigestと比較する。`preview-full` は生の合格を `raw-pass`、承認された失敗を `evaluated-failures` として保存する。全件評価経路での `preview-full-run1` の生の失敗とQuality run全体のfailureは残り、`preview-full-review` と `preview-full` の成功を要求する。この任意評価は生の原票、v0.1.0の短いQuality job、権利条件を緩めない。CI候補 `12454a7` の `publication-gate` は同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を別に確認し、全件の完了や判定artifactは要求しない。承認コメントと操作手順は [Linux失敗評価](../../quality/linux-failure-review.md) を参照する。
 
+2026-12-11 の所有者判断により、v0.1.1 の Pages gate も v0.1.0 と同じく、同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を判定し、`preview-full-run1`、`preview-full-review`、`preview-full` の結果を要求しない。正式 Linux 全件検品は承認SHAで起動し、生の失敗を成功に書き換えずに保全し、v0.1.1 GitHub Release の補足で既知事項として開示する。v0.1.0 の Release・tag・archive・manifest の記録が変わっていないことも確認する（[手順](../registry-gallery/release-preparation.md#v011-publication-condition)）。
+
 ## 14. 担当ごとのファイル
 
 並行する担当が同じファイルを編集しないよう、次のように分ける。
