@@ -4,15 +4,15 @@
 
 ## 台帳と実行 ID
 
-`preview/test-ledger.json` は Preview の108個の spec ファイルにそれぞれ1つの所有区分を割り当てる正本である。実行 ID は Playwright が現在の checkout で列挙した **project・specファイル・完全なタイトル階層**の組で定義する。行番号は診断情報であり、IDには含めない。同じタイトルでも project またはファイルが違えば別のIDとなる。
+`preview/test-ledger.json` は Preview の109個の spec ファイルにそれぞれ1つの所有区分を割り当てる正本である。実行 ID は Playwright が現在の checkout で列挙した **project・specファイル・完全なタイトル階層**の組で定義する。行番号は診断情報であり、IDには含めない。同じタイトルでも project またはファイルが違えば別のIDとなる。
 
-| 区分 | spec数 | `main` `ff695ff` を取り込んだ tree でのID数 | 主な対象 |
+| 区分 | spec数 | `main` `ff695ff` と PR #59 の head `c42bca7` を取り込んだ tree でのID数 | 主な対象 |
 | --- | ---: | ---: | --- |
 | Components | 16 | 1782 | Componentとその統合、共通の操作補助 |
-| Patterns | 34 | 3202 | 5領域のPatternと横断統合 |
-| Pages | 41 | 1940 | Reference PagesとReference Application |
+| Patterns | 35 | 3216 | 5領域のPatternと横断統合 |
+| Pages | 41 | 1948 | Reference PagesとReference Application |
 | SSR | 17 | 200 | Component、Pattern、Pageのサーバー描画とhydration |
-| **和集合** | **108** | **7124** | 各IDは1区分だけに属する |
+| **和集合** | **109** | **7146** | 各IDは1区分だけに属する |
 
 基準SHA `a98e5dabe458a3e9b1834e27940b1623ac60222a` では、旧4コマンドの `--list` は延べ12402 IDだった。`test:components` が他の全specを再選択し、SSRもPatterns/Pagesと交差していたため、固有7014 IDに対する重複実行は5388 IDだった。新しい4区分の選択は旧全件の和集合とID単位で一致する。基準原票、project別・spec別の件数、比較プログラムは Item 27 の検品記録に保存する。
 

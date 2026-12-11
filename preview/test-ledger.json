@@ -22,6 +22,7 @@
     "Patterns": [
       "app-structure-checks.spec.ts",
       "app-structure.spec.ts",
+      "data-analysis-granularity.spec.ts",
       "data-analysis-logic.spec.ts",
       "data-analysis.spec.ts",
       "data-browsing-results.spec.ts",
