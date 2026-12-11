@@ -4,17 +4,17 @@
 
 ## 台帳と実行 ID
 
-`preview/test-ledger.json` は Preview の105個の spec ファイルにそれぞれ1つの所有区分を割り当てる正本である。実行 ID は Playwright が現在の checkout で列挙した **project・specファイル・完全なタイトル階層**の組で定義する。行番号は診断情報であり、IDには含めない。同じタイトルでも project またはファイルが違えば別のIDとなる。
+`preview/test-ledger.json` は Preview の108個の spec ファイルにそれぞれ1つの所有区分を割り当てる正本である。実行 ID は Playwright が現在の checkout で列挙した **project・specファイル・完全なタイトル階層**の組で定義する。行番号は診断情報であり、IDには含めない。同じタイトルでも project またはファイルが違えば別のIDとなる。
 
-| 区分 | spec数 | 基準SHA `a98e5dabe458a3e9b1834e27940b1623ac60222a` でのID数 | 主な対象 |
+| 区分 | spec数 | `main` `ff695ff` を取り込んだ tree でのID数 | 主な対象 |
 | --- | ---: | ---: | --- |
-| Components | 15 | 1770 | Componentとその統合、共通の操作補助 |
-| Patterns | 32 | 3120 | 5領域のPatternと横断統合 |
-| Pages | 41 | 1924 | Reference PagesとReference Application |
+| Components | 16 | 1782 | Componentとその統合、共通の操作補助 |
+| Patterns | 34 | 3202 | 5領域のPatternと横断統合 |
+| Pages | 41 | 1940 | Reference PagesとReference Application |
 | SSR | 17 | 200 | Component、Pattern、Pageのサーバー描画とhydration |
-| **和集合** | **105** | **7014** | 各IDは1区分だけに属する |
+| **和集合** | **108** | **7124** | 各IDは1区分だけに属する |
 
-旧4コマンドの `--list` は延べ12402 IDだった。`test:components` が他の全specを再選択し、SSRもPatterns/Pagesと交差していたため、固有7014 IDに対する重複実行は5388 IDだった。新しい4区分の選択は旧全件の和集合とID単位で一致する。基準原票、project別・spec別の件数、比較プログラムは Item 27 の検品記録に保存する。
+基準SHA `a98e5dabe458a3e9b1834e27940b1623ac60222a` では、旧4コマンドの `--list` は延べ12402 IDだった。`test:components` が他の全specを再選択し、SSRもPatterns/Pagesと交差していたため、固有7014 IDに対する重複実行は5388 IDだった。新しい4区分の選択は旧全件の和集合とID単位で一致する。基準原票、project別・spec別の件数、比較プログラムは Item 27 の検品記録に保存する。
 
 `webkit` と `webkit-mobile` は `@webkit` 付きだけを config の `grep` で選択する。一方、projectや画面幅に応じた `test.skip(...)` は `--list` に含まれた後、実行時にskipとなり得る。**列挙数はテスト本体の実行数でも成功数でもない。** 期待値、skip、retry、timeout、project構成は範囲分割によって変更しない。既存specの `test.setTimeout(...)` による実行中のtimeout変更は、config・CLIのtimeout変更とは分けて判定する。
 
@@ -92,8 +92,8 @@ Chromiumの5 laneを2にし、`pages-chromium` を2つのrunnerに分けた根�
 jobの数と同時実行は次のとおりである（GitHub Actionsのjobの依存からの計算）。
 
 - 全件のrun（`full=true`）のjobは、`plan`、`static`、`registry-install`、`site-browser`、9 laneの `preview-full-run1 (<lane>)`、`preview-full-run1`、`preview-full`、`quality-summary` の16件で、分ける前より1件多い。raw失敗のreviewが可能な場合の `preview-full-review`、planが選んだ場合の `skills-package` と `skills-fixtures` がこれに加わる。
-- 同時に動くjobの最大は、9 laneと `site-browser`、`registry-install` の11件（分ける前は10件）である。2本の全件のrunのlaneが重なると22件（分ける前は20件）になる。`skills-package` と `skills-fixtures` は `plan` だけを待つため、`static` より長く動いた場合はlaneと重なり、1本のrunで最大13件になる。
-- accountのplanは分かっていない。GitHub-hosted runnerのstandard runnerの同時実行の上限は、accountごとにFree 20、Pro 40、Team 60 jobである。上限が20の場合、2本の全件のrunのlaneが重なると2件のjobがqueuedで待ち、そのjobのrunは待った時間だけ長くなる（推測）。1本のrunだけなら上限に達しない。上限が40以上なら、2本が重なっても待ちは生じない。
+- 同時に動くjobの最大は、9 laneと `site-browser`、`registry-install` の11件（分ける前は10件）である。2本の全件のrunが、両方の `site-browser` と `registry-install` も含めて同時に動くと22件（分ける前は20件）になる。片方のrunの `site-browser` と `registry-install` が終わった後に重なった場合は20件である。`skills-package` と `skills-fixtures` は `plan` だけを待つため、`static` より長く動いた場合はlaneと重なり、1本のrunで最大13件になる。
+- accountのplanはFreeである（2026-12-11の時点）。GitHub-hosted runnerのstandard runnerの同時実行の上限は、Freeではaccountの全repositoryのjobの合計で20 jobである。1本の全件のrunの最大（11件、`skills-package` と `skills-fixtures` を含めて13件）は上限に達しない。2本の全件のrunが同時に始まって22件になると、2件のjobがqueuedで待ち、そのjobのrunは待った時間だけ長くなる（推測：待ちは動いているjobのどれかが終わるまで続く。最も短いjobの `registry-install` は、run 48604521668と48576827780で142秒と148秒だった）。3本の全件のrunのlaneが重なると、laneだけで27件になり、7件以上のlaneが他のlaneのどれかが終わるまで待つ（計算）。他のrepositoryのjobも同じ上限に数える。
 
 測っていないことは次のとおりである。
 
