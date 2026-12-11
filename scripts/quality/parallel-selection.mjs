@@ -36,10 +36,11 @@ export const LANES = Object.freeze({
 /**
  * The pages-chromium lane of each Pages spec file (desktop and mobile tests of a file go to the same lane). The table
  * is the measured split: each file's weight is the mean, over the four pages-chromium jobs of diagnostic run
- * 48627620836 (Xeon 6975P-C x2, EPYC 9V74 x2), of the summed 2-worker durations of its tests; files were sorted by
- * weight (descending, then name) and each was put in the lane with the smaller sum (pages-chromium-1 on a tie). The
- * weights add up to 2,151.7 s and 2,153.5 s. A spec file that is not in the table (added after the measurement) goes to
- * pagesChromiumLaneOf's SHA-256 fallback, so every Pages Chromium test belongs to exactly one of the two lanes.
+ * 48627620836 (Xeon 6975P-C x2, EPYC 9V74 x2), of the summed 2-worker durations (`results[0].duration`) of its tests
+ * whose status is not skipped; files were sorted by weight (descending, then name) and each was put in the lane with
+ * the smaller sum (pages-chromium-1 on a tie). The weights add up to 2,151.7 s and 2,153.5 s. A spec file that is not
+ * in the table (added after the measurement) goes to pagesChromiumLaneOf's SHA-256 fallback, so every Pages Chromium
+ * test belongs to exactly one of the two lanes.
  */
 export const PAGES_CHROMIUM_SHARDS = Object.freeze({
   "pages-administration-members.spec.ts": 1,
