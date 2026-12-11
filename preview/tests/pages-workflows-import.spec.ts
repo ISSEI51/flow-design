@@ -787,3 +787,160 @@ test.describe("import", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("import-heading")).toBeFocused()
   })
 })
+
+// ---------------------------------------------------------------- 選んだファイルの読み込みと中断
+// 製品の不具合の回帰の検品：取り込みの画面の最初の passive effect より前にファイルを選ぶと、開発の build の StrictMode の
+// effect の再実行（cleanup → setup）の cleanup が読み込みを中断し、読み込みが終わっても「読み込んでいます」のまま残った
+// （CI の :660 [webkit] ほかの失敗。調査では、Linux の WebKit で 1,415 回中 13 回）。
+// 下の検品は、その順序をテストから作る。時間や繰り返しには頼らない。
+
+declare global {
+  interface Window {
+    __importEarlyChoice?: { dispatched: boolean; fileShownAtFirstPassiveFlush: boolean | null }
+    __importHeldReads?: { name: string; signal: AbortSignal | null; release: () => void }[]
+  }
+}
+
+const PAIR_CSV = "会社名,担当\n株式会社みなと,ken.takahashi@example.com\n株式会社やまて,\n"
+
+/**
+ * 名前が name のファイルの読み込み（Blob.prototype.text）を、release() を呼ぶまで止める。止めた読み込みに Page が渡した
+ * AbortSignal を記録する（Page は AbortController を作った直後に readFile を呼び、プレビューの readFile はすぐに file.text() を呼ぶ）。
+ */
+async function holdReads(page: Page, name: string) {
+  await page.addInitScript((held) => {
+    let last: AbortController | null = null
+    const NativeAbortController = window.AbortController
+    window.AbortController = class extends NativeAbortController {
+      constructor() {
+        super()
+        last = this
+      }
+    }
+    const reads: NonNullable<Window["__importHeldReads"]> = []
+    window.__importHeldReads = reads
+    const text = Blob.prototype.text
+    Blob.prototype.text = function (this: Blob) {
+      if (!(this instanceof File) || this.name !== held) return text.call(this)
+      return new Promise<string>((resolve) => {
+        reads.push({ name: this.name, signal: last?.signal ?? null, release: () => resolve(text.call(this)) })
+      })
+    }
+  }, name)
+}
+
+const heldRead = (page: Page, index = 0) => ({
+  count: () => page.evaluate(() => window.__importHeldReads!.length),
+  aborted: () => page.evaluate((i) => window.__importHeldReads![i].signal?.aborted ?? null, index),
+  release: () => page.evaluate((i) => window.__importHeldReads![i].release(), index),
+})
+
+test.describe("import: reading the chosen file", { tag: "@webkit" }, () => {
+  test("a file chosen before the page's first passive effects run is still read when StrictMode re-runs the effects", async ({ page }) => {
+    // React DOM の開発の build は、commit のたびに __REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot を呼ぶ。react-dom 19.3.1 では、
+    // DOM の変更と layout effect の後、その commit の passive effect の前に呼ぶ（flushSpawnedWork）。取り込みの画面のファイルの
+    // input が最初に現れた commit のこの時点で、ファイルを選ぶ（Playwright の setInputFiles と同じく、files を設定して input と
+    // change を送る）。React は、選択の同期の更新を描画する前に、保留中の passive effect（StrictMode の再実行を含む）を実行する。
+    // onPostCommitFiberRoot は passive effect の実行の後に呼ばれる。その最初の呼び出しの時点でファイルの項目がまだ描画されて
+    // いないことで、「選択 → 最初の passive effect → 読み込み中の描画」の順序になったことを確かめる。
+    // Vite の React Refresh は、既にある hook を包み、元の onCommitFiberRoot を呼び続ける。
+    await page.addInitScript((csv) => {
+      const record: NonNullable<Window["__importEarlyChoice"]> = { dispatched: false, fileShownAtFirstPassiveFlush: null }
+      window.__importEarlyChoice = record
+      const hook = {
+        renderers: new Map(),
+        supportsFiber: true,
+        inject: () => 1,
+        onScheduleFiberRoot: () => {},
+        onCommitFiberUnmount: () => {},
+        onCommitFiberRoot: () => {
+          if (record.dispatched) return
+          const input = document.querySelector<HTMLInputElement>('[data-testid="import"] input[type="file"]')
+          if (!input) return
+          const transfer = new DataTransfer()
+          transfer.items.add(new File([csv], "pair.csv", { type: "text/csv" }))
+          input.files = transfer.files
+          record.dispatched = true
+          input.dispatchEvent(new Event("input", { bubbles: true }))
+          input.dispatchEvent(new Event("change", { bubbles: true }))
+        },
+        onPostCommitFiberRoot: () => {
+          if (record.dispatched && record.fileShownAtFirstPassiveFlush === null) record.fileShownAtFirstPassiveFlush = document.querySelector('[data-testid="import-file"]') !== null
+        },
+      }
+      Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: hook })
+    }, PAIR_CSV)
+    await open(page)
+    await expect.poll(() => page.evaluate(() => window.__importEarlyChoice)).toEqual({ dispatched: true, fileShownAtFirstPassiveFlush: false })
+    await expect(page.getByTestId("import-file")).toContainText("2行を読み込みました")
+    await expect(page.getByTestId("import-next")).not.toHaveAttribute("aria-disabled", "true")
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-heading")).toHaveText("項目の対応付け")
+  })
+
+  test("choosing the sample while a file is being read aborts that read and reads the sample", async ({ page }) => {
+    await holdReads(page, "hold.csv")
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "hold.csv", mimeType: "text/csv", buffer: Buffer.from(PAIR_CSV) })
+    await expect(page.getByTestId("import-file")).toContainText("読み込んでいます")
+    const read = heldRead(page)
+    await expect.poll(read.count).toBe(1)
+    expect(await read.aborted()).toBe(false)
+    // 読み込み中も、見本のファイルは選べる（ほかのファイルを選ぶ操作）。前の読み込みは中断する
+    await page.getByTestId("import-sample").click()
+    expect(await read.aborted()).toBe(true)
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    // 中断した読み込みが後から終わっても、見本のファイルの結果のまま次へ進める
+    await read.release()
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-heading")).toHaveText("項目の対応付け")
+    await expect(page.getByTestId("import-notice")).toContainText("見出しから登録先を決められない列が 2 つあります")
+    expect(await read.count()).toBe(1)
+  })
+
+  test("leaving the page while a file is being read aborts the read", async ({ page }) => {
+    await holdReads(page, "hold.csv")
+    await open(page)
+    // 伊藤 大輔は、本社営業部と九州支店の両方で取り込める（組織の切り替えで、枠が画面を作り直す：取り込みの画面はアンマウントされる）
+    await page.getByTestId("reference-verify").locator("summary").click()
+    await page.getByTestId("reference-verify-user").selectOption("usr_ito")
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await page.locator('input[type="file"]').setInputFiles({ name: "hold.csv", mimeType: "text/csv", buffer: Buffer.from(PAIR_CSV) })
+    await expect(page.getByTestId("import-file")).toContainText("読み込んでいます")
+    const read = heldRead(page)
+    await expect.poll(read.count).toBe(1)
+    expect(await read.aborted()).toBe(false)
+    await page.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await expect(page.getByTestId("import-file")).toHaveCount(0)
+    // アンマウントで読み込みを中断した。中断した読み込みの結果は、state を変えない（Page は中断を確かめてから state を変える）
+    expect(await read.aborted()).toBe(true)
+    await read.release()
+    await expect(page.getByTestId("import-file")).toHaveCount(0)
+    expect(await read.count()).toBe(1)
+  })
+
+  test("a finished read is not aborted when it finishes; it is aborted when another file replaces it", async ({ page }) => {
+    await holdReads(page, "hold.csv")
+    await open(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: "hold.csv", mimeType: "text/csv", buffer: Buffer.from(PAIR_CSV) })
+    const read = heldRead(page)
+    await expect.poll(read.count).toBe(1)
+    await read.release()
+    await expect(page.getByTestId("import-file")).toContainText("2行を読み込みました")
+    // 読み込みが終わっただけでは、signal を中断しない（製品は、中断を「ファイルが不要になった」合図として扱える）。
+    // 完了を描画した commit の passive effect は、別の task で実行されることがある。クリック（同期の更新）の描画の前に、
+    // React は保留中の passive effect を実行するため、次の手順へ進んだ後に確かめる
+    await page.getByTestId("import-next").click()
+    await expect(page.getByTestId("import-heading")).toHaveText("項目の対応付け")
+    expect(await read.aborted()).toBe(false)
+    await goToStep(page, "ファイルの選択")
+    await expect(page.getByTestId("import-heading")).toHaveText("ファイルの選択")
+    await expect(page.getByTestId("import-file")).toContainText("2行を読み込みました")
+    await page.getByTestId("import-sample").click()
+    await expect(page.getByTestId("import-file")).toContainText("9行を読み込みました")
+    expect(await read.aborted()).toBe(true)
+    expect(await read.count()).toBe(1)
+  })
+})

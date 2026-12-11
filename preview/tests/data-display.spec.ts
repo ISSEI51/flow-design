@@ -456,7 +456,11 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await expect(bodyRows(c).last().locator("td:nth-child(8)")).toContainText("未定")
   })
 
-  test("selection by row id survives sorting; indeterminate; page select all", async ({ page }) => {
+  // 行の選択の 2 つのテスト（並べ替え、ページ内の全選択）は、以前は 1 つのテストだった。
+  // WebKit では click 1 回（pointer-guard の確認を含む）が CI で 1.6〜3.0 秒かかり、click 10 回とページの読み込み（7.6 秒）で
+  // 30 秒の期限を超えた（run 48390005816）。並べ替えの区間と全選択の区間に分ける。断言と、その前の操作の順序は以前のまま。
+  // 以前の 2 つの区間の間にあった「選択を解除」（1 件の選択を外す）は、2 つ目のテストでページを開くことで置き換えた
+  test("selection by row id survives sorting; indeterminate", async ({ page }) => {
     await open(page, "data-table")
     const c = client(page)
     const first = bodyRows(c).first()
@@ -472,8 +476,15 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     await c.locator("th", { hasText: "会社名" }).getByRole("button").click()
     await expect(c.locator(`tr[data-row-id="${id}"]`)).toHaveAttribute("data-state", "selected")
     await expect(c.locator("tr[data-state=selected]")).toHaveCount(1)
+  })
+
+  test("page select all; all matching rows; selected rows on other pages are counted", async ({ page }) => {
+    // 開いた直後の表は、選択がなく、並べ替えがなく、1 ページ目である（以前の 1 つのテストで、3 回目の並べ替えと
+    // 「選択を解除」の後の状態と同じ）
+    await open(page, "data-table")
+    const c = client(page)
+    const header = c.getByRole("checkbox", { name: "このページの行をすべて選択" })
     // ページ内の全選択は 50 件。全データの選択は別の操作
-    await c.getByRole("button", { name: "選択を解除" }).click()
     await header.click()
     await expect(header).toHaveAttribute("aria-checked", "true")
     await expect(c.getByText("50件を選択中")).toBeVisible()
@@ -499,6 +510,9 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
   })
 
   test("bulk delete asks for confirmation; async; focus moves to the row now in that place", async ({ page }) => {
+    // 削除の応答を、処理中の表示を確かめ終えるまで返さないため、ページの時計を入れ替える（止めるまでは実時間で進む）。
+    // 模擬の削除（deleteCustomers）は deleteLatency の setTimeout で応答し、保留と解放の操作を持たない
+    await page.clock.install()
     await open(page, "data-table")
     const c = client(page)
     await page.evaluate(() => (window.__fdMockServer!.deleteLatency = 600))
@@ -519,9 +533,24 @@ test.describe("Data Table: client", { tag: "@webkit" }, () => {
     // 実行：処理中はボタンを処理中にし、キャンセルを無効にする
     await del.click()
     const action = page.getByRole("alertdialog").getByRole("button", { name: "2件を削除する" })
+    // 時計を止めてから押す。止めている間は削除の応答（600 ms の setTimeout）が返らないため、押してから判定までの時間に依らない。
+    // pauseAt は、ページの時計の現在より前の時刻を受け付けない（例外になる）。操作の遅れより十分に先の時刻を指定する
+    await page.clock.pauseAt(Date.now() + 10_000)
     await action.click()
     await expect(action).toHaveAttribute("aria-busy", "true")
     await expect(page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" })).toBeDisabled()
+    // 応答の前：まだ削除しておらず、確認のダイアログと選択を残している（判定が応答の前に行われたことを確かめる）
+    expect(await page.evaluate(() => window.__fdMockServer!.deleted.size)).toBe(0)
+    await expect(page.getByRole("alertdialog")).toBeVisible()
+    // 閉じ始めた dialog は、退出のアニメーションの終了を確かめるまで（requestAnimationFrame を使う。時計を止めている間は実行されない）
+    // data-closed のまま DOM に残り、opacity が 0 でも toBeVisible は通る。開いたままであることを data-open で確かめる
+    await expect(page.getByRole("alertdialog")).toHaveAttribute("data-open")
+    await expect(c.getByText("2件を選択中")).toBeVisible()
+    // 止めた時計を 600 ms 進め、削除の応答を返す。応答の遅れ（deleteLatency）は、次の 3,000 ms の期限の外で過ぎる。
+    // 応答を受けて閉じ始めた dialog は、時計を止めている間は退出の終了の確認（requestAnimationFrame）が実行されず、DOM に残る
+    await page.clock.runFor(600)
+    // 時計を再開し、退出の終了を確かめて dialog を DOM から外す処理を進める
+    await page.clock.resume()
     await expect(page.getByRole("alertdialog")).toHaveCount(0, { timeout: 3000 })
     await expect(count(c, "client")).toHaveText(`${fmt(customers.length - 2)}件`)
     await expect(page.locator("[data-slot=toast-title]", { hasText: "2件の顧客を削除しました" })).toBeVisible()
@@ -797,7 +826,8 @@ test.describe("Data Table: server", { tag: "@webkit" }, () => {
     expect(total({ search: newer })).not.toBe(total({ search: older }))
     // 初回の応答（模擬のサーバーの setTimeout、400〜799ms）を、読み込み中の行の表示を確かめるまで止める。
     // ページを開く前に止める（page.clock は context の初期化スクリプトで、新しい文書でも止めた状態にする）。
-    await page.clock.install()
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await page.clock.pauseAt(Date.now() + 1000)
     await open(page, "data-table")
     const s = server(page)
@@ -812,8 +842,9 @@ test.describe("Data Table: server", { tag: "@webkit" }, () => {
     }, older)
     // 入力の間隔（製品の debounce は 300ms）と、旧検索の応答の期限は、偽の時計で決める。旧検索の要求を送ったことを、次の入力の前に確かめる
     // （遅い環境では、実時間の 450ms の間に debounce が発火せず、旧検索を送らないまま次の入力を処理していた）。
-    const searchAt = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(searchAt + 1000)
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める
+    await page.clock.pauseAt(t0 + 60_000)
     const sentSearches = () => page.evaluate(() => window.__fdMockServer!.requests.map((q) => q.search))
     const lastSearch = async () => (await sentSearches()).slice(-1)[0]
     const search = s.getByRole("searchbox", { name: "会社名で検索" })
@@ -839,13 +870,15 @@ test.describe("Data Table: server", { tag: "@webkit" }, () => {
   })
 
   test("search is debounced", async ({ page }) => {
-    await page.clock.install()
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "data-table")
     const s = server(page)
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
     // 入力の間隔は実時間ではなく、製品の 300ms より短い偽時計の時間で決める。
-    const now = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(now + 1000)
+    // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+    // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める
+    await page.clock.pauseAt(t0 + 60_000)
     await page.evaluate(() => {
       window.__fdMockServer!.latency = () => 30
       window.__fdMockServer!.requests.length = 0
@@ -1038,19 +1071,33 @@ test.describe("Data Table: checkbox hit areas by density", { tag: "@webkit" }, (
 // ---------------------------------------------------------------- Data Table: server refreshing locks
 test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit" }, () => {
   const ready = async (s: Locator) => expect(s.locator("[data-slot=data-table-refreshing]")).toHaveCount(0, { timeout: 5000 })
-  const expectLocked = async (s: Locator, locked: boolean) => {
+  // 再取得中に受け付けない操作の 3 つの断言。断言を並行に実行できるよう、開始した断言（Promise）の配列を返す。
+  // 使うのは、偽の時計を止めている間（模擬のサーバーの応答が進まず、表示が変わらない間）だけ。その間は、断言の順序で結果が変わらない
+  const lockChecks = (s: Locator, locked: boolean) => {
     const check = (l: Locator) => (locked ? expect(l).toBeDisabled() : expect(l).toBeEnabled())
-    await check(s.getByRole("checkbox", { name: "このページの行をすべて選択" }))
-    await check(bodyRows(s).first().getByRole("checkbox"))
-    await check(bodyRows(s).first().getByRole("button", { name: /の操作$/ }))
-    // 閲覧は残す：会社名のボタンで詳細を開ける
-    await expect(bodyRows(s).first().locator("[data-slot=data-table-row-trigger]")).toBeEnabled()
+    return [
+      check(s.getByRole("checkbox", { name: "このページの行をすべて選択" })),
+      check(bodyRows(s).first().getByRole("checkbox")),
+      check(bodyRows(s).first().getByRole("button", { name: /の操作$/ })),
+    ]
   }
+  // 閲覧は残す：会社名のボタンで詳細を開ける。再取得の前から成り立つため、再取得中の確認では、操作を受け付けないことを確かめた後に行う
+  const browsable = (s: Locator) => expect(bodyRows(s).first().locator("[data-slot=data-table-row-trigger]")).toBeEnabled()
 
-  test("page, sort, filter and search changes; reversed responses; selection kept by id", async ({ page }) => {
-    // 並べ替え、絞り込み、検索の区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
-    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みとページの移動の区間は実時間のまま）
-    await page.clock.install()
+  // ページの移動、並べ替え、絞り込みと検索の 3 つの区間は、3 つのテストで確かめる（1 つのテストでは、操作の合計が遅い環境で 30 秒の期限を
+  // 超え、速い環境でも 25〜27 秒だった）。どのテストも、偽の時計を入れてから一覧を開き、最初のページの 2 行を選んで始める（openWithTwoSelected）。
+  // 並べ替えのテストと、絞り込みと検索のテストは、分ける前のテストでその区間を始めたときの状態（2 ページ目の表示、「月額」の昇順）を、
+  // 応答（50ms）を実時間で待つ操作で作ってから始める。
+  // 各区間では、模擬のサーバーの応答（setTimeout）を返す時刻を偽の時計で決める。
+  // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みと行の選択の区間は実時間のまま）
+  // 止める時刻は、ページの Date.now() から求めない（読んでから pauseAt の処理までの間も時計が実時間で進み、止める時刻を過ぎると
+  // Cannot fast-forward to the past で失敗する）。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻で止める。
+  // ページの移動は t0 + 60 秒、並べ替えは t0 + 120 秒、絞り込みは t0 + 180 秒（分ける前のテストと同じ時刻）。各区間で runFor で進める時間
+  // （1.2 秒、1.75 秒）と、resume の後に実時間で進む時間（test の期限以下）を足しても、次の時刻に届かない。止めるときに、その時刻までに
+  // 予定されたタイマーは実行される
+  async function openWithTwoSelected(page: Page) {
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "data-table")
     const s = server(page)
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
@@ -1059,26 +1106,68 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await bodyRows(s).nth(1).getByRole("checkbox").click()
     const bar = s.getByRole("region", { name: "選択した行の操作" })
     await expect(bar).toContainText("2件を選択中")
+    return { t0, s, bar }
+  }
+
+  test("page change: the actions on the shown rows are locked until the response; selection kept by id", async ({ page }) => {
+    const { t0, s, bar } = await openWithTwoSelected(page)
     // ページの移動：再取得の間は、表示中の古い行に対する操作を受け付けない
+    // 再取得の応答（1200ms）も、再取得中の断言を終えてから偽の時計で進める
+    // （遅い環境では、「次へ」の押下から「削除」の断言の開始までが 1200ms を超え、応答が先に表示されて操作が有効に戻っていた）。
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 1200))
+    const sentBeforeNext = await page.evaluate(() => window.__fdMockServer!.requests.length)
+    await page.clock.pauseAt(t0 + 60_000)
     await s.getByRole("button", { name: "次へ" }).click()
-    await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible()
-    await expectLocked(s, true)
-    await expect(bar.getByRole("button", { name: "削除" })).toBeDisabled()
-    await expect(bar).toContainText("更新が終わるまで操作できません")
-    // 選択の解除は、表示中の行に依存しないため押せる
-    await expect(bar.getByRole("button", { name: "選択を解除" })).toBeEnabled()
+    await expect
+      .poll(() => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.pageIndex), sentBeforeNext))
+      .toEqual([1])
+    // 時計を止めている間の断言は、互いに独立しているため並行に実行する（各断言の条件と期限は変えない）。
+    // 再取得の前から成り立つ断言（閲覧、選択の解除）は、再取得中の状態を確かめた後に行う
+    const lockedWhileRefreshing = async () => {
+      await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible()
+      await Promise.all([
+        ...lockChecks(s, true),
+        expect(bar.getByRole("button", { name: "削除" })).toBeDisabled(),
+        expect(bar).toContainText("更新が終わるまで操作できません"),
+      ])
+      await Promise.all([
+        browsable(s),
+        // 選択の解除は、表示中の行に依存しないため押せる
+        expect(bar.getByRole("button", { name: "選択を解除" })).toBeEnabled(),
+      ])
+    }
+    await lockedWhileRefreshing()
+    // 応答の時刻の 1ms 前でも、操作を受け付けない
+    await page.clock.runFor(1199)
+    await flush(page)
+    await lockedWhileRefreshing()
+    // 再取得の応答（1200ms）を返す
+    await page.clock.runFor(1)
     await ready(s)
-    await expectLocked(s, false)
-    await expect(bar.getByRole("button", { name: "削除" })).toBeEnabled()
-    // 選択済みの ID は残る（表示していないページの 2 件）
+    await Promise.all([
+      ...lockChecks(s, false),
+      browsable(s),
+      expect(bar.getByRole("button", { name: "削除" })).toBeEnabled(),
+      // 選択済みの ID は残る（表示していないページの 2 件）
+      expect(bar).toContainText("2件を選択中（表示していない 2件を含む）"),
+    ])
+  })
+
+  test("sort changes: reversed responses; the response for the latest sort unlocks the actions and is not overwritten", async ({ page }) => {
+    const { t0, s, bar } = await openWithTwoSelected(page)
+    // 開始の状態：ページの移動の後（2 ページ目を表示し、1 ページ目で選んだ 2 行を選んだまま）
+    const sentBeforeNext = await page.evaluate(() => window.__fdMockServer!.requests.length)
+    await s.getByRole("button", { name: "次へ" }).click()
+    await expect
+      .poll(() => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.pageIndex), sentBeforeNext))
+      .toEqual([1])
+    await ready(s)
     await expect(bar).toContainText("2件を選択中（表示していない 2件を含む）")
     // 並べ替え：応答の順序が逆転しても、最新の条件の応答で操作を戻す
     // 1 回目の要求（降順）を 1.5 秒、2 回目（昇順）を 0.2 秒で返す。
     // 時計を止め、応答を返す時刻をここで決める。実時間の 200ms の間に 3 つの断言を終える前提にしない
     // （遅い環境では、2 回目の応答が 3 つ目の断言より先に表示され、操作が有効に戻っていた）。
-    const now = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(now + 1000)
+    await page.clock.pauseAt(t0 + 120_000)
     const sent = await page.evaluate(() => window.__fdMockServer!.requests.length)
     const sorts = () => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.sort), sent)
     const desc = { id: "monthlyFee", desc: true }
@@ -1094,23 +1183,39 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await expect.poll(sorts).toEqual([desc, asc])
     // 2 回目の応答を返す前：表示は「次へ」の後の行のまま、再取得中の操作を受け付けない
     const pageTwoFirst = queryCustomers({ ...baseQuery, pageIndex: 1 }).rows[0].company
-    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(pageTwoFirst)
-    await expectLocked(s, true)
+    await Promise.all([expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(pageTwoFirst), ...lockChecks(s, true)])
+    await browsable(s)
     // 2 回目の応答（200ms）を返す
     await page.clock.runFor(200)
     await ready(s)
-    await expect(s.locator("th", { hasText: "月額" })).toHaveAttribute("aria-sort", "ascending")
-    await expectLocked(s, false)
     const ascFirst = queryCustomers({ ...baseQuery, sort: { id: "monthlyFee", desc: false } }).rows[0].company
-    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
+    await Promise.all([
+      expect(s.locator("th", { hasText: "月額" })).toHaveAttribute("aria-sort", "ascending"),
+      ...lockChecks(s, false),
+      browsable(s),
+      expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst),
+    ])
     // 1 回目の要求の応答の期限（1 回目の押下から 1500ms）を過ぎるまで進める
     await page.clock.runFor(1500)
     await flush(page)
     // 遅れて届いた降順の応答で上書きしない
+    await Promise.all([expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst), ...lockChecks(s, false), browsable(s)])
+  })
+
+  test("filter and search changes: the actions on the shown rows are locked until the response; selection kept by id", async ({ page }) => {
+    const { t0, s, bar } = await openWithTwoSelected(page)
+    // 開始の状態：並べ替えの後（「月額」の昇順の 1 ページ目、最初に選んだ 2 行を選んだまま）
+    const sentBeforeSort = await page.evaluate(() => window.__fdMockServer!.requests.length)
+    const sorts = () => page.evaluate((from) => window.__fdMockServer!.requests.slice(from).map((q) => q.sort), sentBeforeSort)
+    await s.locator("th", { hasText: "月額" }).getByRole("button").click()
+    await expect.poll(sorts).toEqual([{ id: "monthlyFee", desc: true }])
+    await ready(s)
+    await s.locator("th", { hasText: "月額" }).getByRole("button").click()
+    await expect.poll(sorts).toEqual([{ id: "monthlyFee", desc: true }, { id: "monthlyFee", desc: false }])
+    await expect(s.locator("th", { hasText: "月額" })).toHaveAttribute("aria-sort", "ascending")
+    const ascFirst = queryCustomers({ ...baseQuery, sort: { id: "monthlyFee", desc: false } }).rows[0].company
     await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
-    await expectLocked(s, false)
-    // ここからは、偽の時計を実時間で進める（絞り込みの Select を開く動きは、実時間のまま）
-    await page.clock.resume()
+    await ready(s)
     // 絞り込みと検索：条件が変わっても、選択済みの ID は残る
     // 絞り込みの応答（400ms）と検索の応答（400ms）も、再取得中の断言を終えてから偽の時計で進める
     // （遅い環境では、絞り込みの応答が 2 つ目や 3 つ目の断言より先に表示され、操作が有効に戻っていた）。
@@ -1121,17 +1226,16 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
         const q = window.__fdMockServer!.requests[window.__fdMockServer!.requests.length - 1]
         return { status: q.status, search: q.search }
       })
-    // chooseFilter と同じ操作を、Select を開いた後、選ぶ前に時計を止めて行う（止める前の 1 秒の間に予定された timer は実行される）
+    // chooseFilter と同じ操作を、Select を開いた後、選ぶ前に時計を止めて行う（止める時刻までに予定された timer は実行される）
     await s.getByTestId("server-status").click()
     const active = page.getByRole("option", { name: "契約中", exact: true })
     await expect(active).toBeVisible()
-    const filterAt = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(filterAt + 1000)
+    await page.clock.pauseAt(t0 + 180_000)
     await active.click()
     await expect.poll(lastQuery).toEqual({ status: "active", search: "" })
     // 絞り込みの応答を返す前：表示は並べ替えの後の行のまま、再取得中の操作を受け付けない
-    await expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst)
-    await expectLocked(s, true)
+    await Promise.all([expect(bodyRows(s).first().locator("td").nth(1)).toHaveText(ascFirst), ...lockChecks(s, true)])
+    await browsable(s)
     // 絞り込みの応答（400ms）を返す
     await page.clock.runFor(400)
     await ready(s)
@@ -1143,17 +1247,23 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     await expect.poll(lastQuery).toEqual({ status: "active", search: "株式会社" })
     // 検索の応答を返す前：表示は絞り込みの結果のまま、再取得中の操作を受け付けない
     await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible({ timeout: 2000 })
-    await expect(s.locator("[data-slot=pagination-range]")).toContainText(`/ ${fmt(total({ status: "active" }))}件`)
-    await expectLocked(s, true)
+    await Promise.all([expect(s.locator("[data-slot=pagination-range]")).toContainText(`/ ${fmt(total({ status: "active" }))}件`), ...lockChecks(s, true)])
+    await browsable(s)
     // 検索の応答（400ms）を返す
     await page.clock.runFor(400)
     await ready(s)
-    await expectLocked(s, false)
-    await expect(bar).toContainText("2件を選択中")
-    await expect(count(s, "server")).toHaveCount(0)
+    await Promise.all([...lockChecks(s, false), browsable(s), expect(bar).toContainText("2件を選択中"), expect(count(s, "server")).toHaveCount(0)])
   })
 
   test("failure keeps the selection; select-all-matching is not offered while refreshing", async ({ page }) => {
+    // 再取得の区間では、模擬のサーバーの応答（setTimeout、1000ms）を返す時刻を偽の時計で決める。
+    // 遅い環境では、「最新の情報に更新」の押下から 2 つ目の無効の断言の最初の評価までが 1000ms を超え、応答が先に表示されて
+    // 操作が有効に戻っていた（run 48390005816 の webkit）。
+    // 時計はページを開く前に入れる（止めるまでは実時間で進むため、読み込みと全選択の区間は実時間のまま）。
+    // 止める時刻は、ページの Date.now() から求めない。入れた時刻 t0 から test の期限（30 秒）より後の固定の時刻（t0 + 60 秒）で止める
+    // （止めるときに、その時刻までに予定されたタイマーは実行される）
+    const t0 = Date.now()
+    await page.clock.install({ time: t0 })
     await open(page, "data-table")
     const s = server(page)
     await expect(count(s, "server")).toHaveText(`${fmt(customers.length)}件`)
@@ -1163,13 +1273,19 @@ test.describe("Data Table: server refreshing locks the actions", { tag: "@webkit
     const selectAll = bar.getByRole("button", { name: `検索条件に一致する ${fmt(customers.length)}件をすべて選択` })
     await expect(selectAll).toBeEnabled()
     // 再取得中：全データの選択と一括操作を無効にする
+    // 再取得の応答（1000ms）は、再取得中の断言を終えてから偽の時計で進める
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 1000))
+    await page.clock.pauseAt(t0 + 60_000)
     await s.getByTestId("server-reload").click()
     await expect(s.locator("[data-slot=data-table-refreshing]")).toBeVisible()
     await expect(selectAll).toBeDisabled()
     await expect(s.getByRole("checkbox", { name: "このページの行をすべて選択" })).toBeDisabled()
+    // 再取得の応答（1000ms）を返す
+    await page.clock.runFor(1000)
     await ready(s)
     await expect(selectAll).toBeEnabled()
+    // ここからは、偽の時計を実時間で進める（取得失敗と再試行の応答は 50ms。断言は応答の後の状態だけを確かめる）
+    await page.clock.resume()
     // 取得失敗：表を 0 件にせず、一括操作を無効にし、選択を残す
     await page.evaluate(() => (window.__fdMockServer!.latency = () => 50))
     await s.getByTestId("server-fail").click()
@@ -1679,13 +1795,35 @@ test.describe("Dashboard", { tag: "@webkit" }, () => {
 // 引き継いでいたのはスクロールの位置である（hash だけの移動では、スクロールの位置を戻さない）。全体の撮影（fullPage）と要素の撮影は、
 // 写る範囲がスクロールの位置に依存しない。ただし Data Table の 2 枚（sheet、columns）は表示領域だけを撮るため、写る範囲が、
 // 直前の Table の部分の撮影で決まったスクロールの位置に依存する。そのため、この 2 つのまとまりは同じ test に残す。
+// 全体の撮影も、ページごとに test を分ける。5 ページを 1 つの test で続けて撮ると、CPU の使用率が高い CI の lane で、5 ページ目の撮影の
+// 途中に 30 秒の期限を超えた（run 48604521668 の mobile）。分ける前は、2 ページ目以降を hash だけの移動で同じ文書の中で開いていた。
+// 分けた後の撮影の test は、各ページを新しい文書で開き、test の中でページを離れない。
+// そのため、同じ文書の中でページを移るときのエラー（前のページの unmount、次のページの mount）は、撮影をしない別の test で確かめる
+// （page-errors.ts が、捕捉されない例外とコンソールのエラーで失敗にする）。その test は、分ける前と同じ順序で 5 ページを同じ文書の中で開き、
+// 各ページに、分ける前と同じ時間だけとどまる。とどまる時間を短くすると、表示の後に遅れて動く処理（timer など）が unmount の前に動かない。
+// 分ける前と違う点：撮影の後にページを離れる順序（撮影が起こす resize の後の unmount）は、どの test も行わない。
+const settleMs = (id: string) => (id === "data-table" ? 1500 : 800)
+// 各ページの h1 の名前（catalog の名前。ダッシュボードの例は、ページの見出し）
+const headings: Record<string, string> = { table: "Table", "data-table": "Data Table", pagination: "Pagination", chart: "Chart", dashboard: "営業の状況" }
+
 test.describe("screenshots", () => {
-  test("pages: full page captures", async ({ page }, info) => {
-    const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
-    for (const id of pages) {
+  for (const id of pages) {
+    test(`pages: full page capture: ${id}`, async ({ page }, info) => {
+      const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
       await open(page, id)
-      await page.waitForTimeout(id === "data-table" ? 1500 : 800)
+      await page.waitForTimeout(settleMs(id))
       await page.screenshot({ path: `${dir}/${id}.png`, fullPage: true })
+    })
+  }
+
+  test("pages: open the 5 pages one after another in one document", async ({ page }) => {
+    for (const id of pages) {
+      // 2 ページ目以降は hash だけの移動（同じ文書の中の移動）で、goto は新しいページの描画を待たずに終わる。open の h1 の待ちは
+      // どのページの h1 にも一致するため、前のページの h1 で終わりうる。その場合、新しいページにとどまる時間が短くなり、
+      // 新しいページが mount されないまま次のページへ移ることもある。そのページの h1 を名前で待ってから、とどまる。
+      await page.goto(`/#/${id}`)
+      await page.getByRole("heading", { level: 1, name: headings[id], exact: true }).waitFor()
+      await page.waitForTimeout(settleMs(id))
     }
   })
 
@@ -1730,6 +1868,7 @@ test.describe("screenshots", () => {
   test("pages: pagination", async ({ page }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     await open(page, "pagination")
-    await page.locator("article").screenshot({ path: `${dir}/pagination.png` })
+    // 全体の撮影（pagination.png）と別の file に書く
+    await page.locator("article").screenshot({ path: `${dir}/pagination-article.png` })
   })
 })

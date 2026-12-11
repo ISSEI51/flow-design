@@ -1110,8 +1110,10 @@ test.describe("Session expiry", () => {
     await expect(page.getByTestId("auth-session-verify-retry")).toHaveCount(0)
     await expect(page.getByTestId("auth-session-content")).toHaveCount(0)
     // 応答の前にページを離れる。AbortSignal に従わない応答が後から届いても、例外やエラーにしない（collectPageErrors）
+    // hash だけの移動で、goto は新しいページの描画を待たずに終わる。前の画面の h1 で待ちが終わると、前の画面が mount されたまま
+    // 応答を受ける（離れた後の応答の経路を通らない）。移動先のページの h1 を名前で待ってから、応答を返す
     await page.goto("/#/data-states")
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+    await expect(page.getByRole("heading", { level: 1, name: "Data States", exact: true })).toBeVisible()
     await release(page, "permissions")
     expect(await requests(page, "permissions")).toHaveLength(1)
     // 古い応答の後に、照会（load）を続けない

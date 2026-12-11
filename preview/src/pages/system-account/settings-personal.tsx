@@ -1,7 +1,7 @@
 import { useSystemAccountText } from "./locale"
 import { usePreviewLocale } from "../../preview-locale"
 import { T } from "./locale"
-import { useState, type FormEvent } from "react"
+import { useLayoutEffect, useState, type FormEvent } from "react"
 
 import {
   AlertDialog,
@@ -32,9 +32,11 @@ import { demoPassword, mandatoryNotifications, notificationTypeLabels, channelLa
 import { MockRequestError } from "../../data/system-account/mock"
 import { displayDefaults, type DisplayValues, type InstantKey, type PersonalRecord, type Profile } from "../../data/system-account/settings-server"
 import {
+  accessOf,
   FormFooter,
   hours,
   languageLabels,
+  SectionAccessError,
   SectionLoadError,
   SectionLoading,
   timezones,
@@ -121,9 +123,22 @@ function ThemeSample({ theme }: { theme: Theme }) {
 export function DisplaySettingsSection(props: SettingsSectionProps) {
   const t = useSystemAccountText()
   const personal = usePersonalData(props.scope, props.api)
-  const org = useOrgData(props.scope, props.api)
+  // 組織の設定（組織の標準の言語）は、現在のスコープの権限を確認するまで取得しない。確認するまでは読み込み中として示す
+  const org = useOrgData(props.scope, props.api, props.access)
+  // 最初の権限の取得に失敗した間は、組織の設定を取得せず、組織の設定の取得の失敗と同じく、製品の標準値でフォームを示す。
+  // 個人の表示の設定はアカウントに保存する（getPersonal と保存は userId だけを使い、サーバーはワークスペースの権限を照合しない）ため、
+  // 権限を確認できなくても変更を止めない。権限を取得し直している間（ほかの場所の再試行の後）もフォームを示したままにし、
+  // 確認できたら組織の設定を取得して組織の標準を示す（フォームを作り直すと、最初に取得した時点の値で表示し直すため）
+  const scopeId = `${props.scope.workspaceId}:${props.scope.userId}`
+  const accessFailed = accessOf(props).status === "error"
+  const [failedScope, setFailedScope] = useState<string | null>(null)
+  useLayoutEffect(() => {
+    // 失敗した時点のスコープを覚え、組織の設定を取得できたら、またはスコープが変わったら忘れる
+    setFailedScope((s) => (accessFailed ? scopeId : s === scopeId && !org.isCurrent ? s : null))
+  }, [accessFailed, scopeId, org.isCurrent])
+  const withoutOrg = accessFailed || failedScope === scopeId
   if (personal.status === "error") return <SectionLoadError title={t("表示の設定を取得できませんでした")} onRetry={personal.reload} />
-  if (!personal.isCurrent || !(org.isCurrent || org.status === "error")) return <SectionLoading rows={3} testId="set-display-loading" />
+  if (!personal.isCurrent || !(org.isCurrent || org.status === "error" || withoutOrg)) return <SectionLoading rows={3} testId="set-display-loading" />
   return (
     <DisplayForm
       key={`${props.scope.userId}:${props.saveContract ?? "ordered"}`}
@@ -628,7 +643,10 @@ export function AccountDeletionSection({ scope, api }: SettingsSectionProps) {
 export function LoginSecuritySection(props: SettingsSectionProps) {
   const t = useSystemAccountText()
   const personal = usePersonalData(props.scope, props.api)
-  const org = useOrgData(props.scope, props.api)
+  // 組織のポリシーは、現在のスコープの権限を確認するまで取得しない。確認するまでは読み込み中として示す
+  const org = useOrgData(props.scope, props.api, props.access)
+  // 最初の権限の取得に失敗した：組織のポリシーを取得できないため、失敗として示し、再試行で権限を取得し直す
+  if (accessOf(props).status === "error") return <SectionAccessError onRetry={props.access?.reload} />
   if (personal.status === "error" || org.status === "error")
     return <SectionLoadError title={t("セキュリティの設定を取得できませんでした")} onRetry={() => (personal.status === "error" ? personal.reload() : org.reload())} />
   if (!personal.isCurrent || !org.isCurrent) return <SectionLoading rows={3} testId="set-security-loading" />

@@ -651,7 +651,7 @@ scripts/diagrams/build.sh pages-dashboard-flow    # 図を指定して、.drawio
 
 ### 全件の検品
 
-この節は Pages 固有の契約書内にあるが、**リポジトリ全体の実装・検品・レビューに適用する共通の検品規約**である。全担当 Bot は作業前にこの節を読む。以下の7段階はローカル正式検品の構成である。Linux Qualityは排他的な7ブラウザlaneと独立した静的・site・Registry等のjobに分ける。台帳、変更範囲、原票、判定は[CI検品の運用](../../quality/ci-verification.md)に記す。
+この節は Pages 固有の契約書内にあるが、**リポジトリ全体の実装・検品・レビューに適用する共通の検品規約**である。全担当 Bot は作業前にこの節を読む。以下の7段階はローカル正式検品の構成である。Linux Qualityは排他的な9ブラウザlaneと独立した静的・site・Registry等のjobに分ける。台帳、変更範囲、原票、判定は[CI検品の運用](../../quality/ci-verification.md)に記す。
 
 macOS のローカル正式検品は次のコマンドで行う。Linux の GitHub Actions の正式検品は、下のCI限定の補足に従う。
 
@@ -684,16 +684,18 @@ caffeinate -i -s scripts/verify/full-pair.sh <新しい空の出力先> <PREVIEW
 この項はGitHub ActionsのQuality（`.github/workflows/quality.yml`）に適用する。ローカルの `full-pair.sh` は上記の7段階を2回実行し、共有ロック、原ログ、同一HEADとclean状態、`verdict.json` の条件を維持する。CIの選択と原票の詳細は[CI検品の運用](../../quality/ci-verification.md)に記す。
 
 - `plan` は変更範囲を判定する。`static` は型検査、Preview build、tokens、site、Registry、source等の静的検品を行う。既知のsiteだけ、Agent Skills本文・fixtureだけ、個別Preview区分だけの変更は該当jobを選び、未知path・共有基盤・lockfile・CI判定変更は全件を選ぶ。全範囲共通の `quality-summary` は必要jobの結果とskipを照合する。
-- `full=true` の通常候補では、`preview-full-lane` がSSRの4 projectを1 lane、Patterns・Pages・Componentsを各Chromium系2 projectとWebKit系2 projectの2 laneに分け、合計7 laneを独立runnerで実行する。各laneは `.node-version` のNode.js、固定したactions、lockfileからの `npm ci`、ポート5489、Playwright 3 workers、既存のproject・skip・retry・timeoutを使う。`lane-start` は台帳と現在のcheckoutのPlaywright列挙から排他的な `selection.txt` を生成し、実行はその `--test-list` とprojectを明示する。
-- 各laneは前後のHEAD/treeとclean状態、run ID・attempt・`github.sha`、job・runner・Node/npm/Playwright/browser、入力digest、選択ID、実際の終了コード、Playwright JSON、rawログ、events・heartbeat、browser導入後に実起動して測った `runtime-versions.json`、生成されたtrace等を同じattempt名のartifactに保存する。`preview-full-run1` は7件のartifactを実バイトとGitHub ID/digestで認証し、選択と結果のID集合、実測版と固定依存の一致、失敗、skip、flaky、中断、ログ異常を照合して `raw-verdict.json` を保存する。rawの失敗を消さず、`review_eligible` は原票が完全で個別評価可能な失敗があるときだけ真にする。
-- 最終check名 `preview-full` の `judge` は同一attemptの7件の原票を再取得・再検査する。生の合格は `decision: "raw-pass"`、承認された個別失敗は `decision: "evaluated-failures"`、原票不成立や承認不成立はfailとして `verdict.json` に記録する。`plan` と `static` の成功、対象checkout・job・artifactの同一性、各IDの一回だけの実行を要求し、別run・attempt・SHAの証拠、欠落、重複、cancelを受け付けない。判定jobではブラウザを起動しない。`preview-full-run1` の生のfailureは承認後も残る。
-- 全件対象外のPRでは7 lane、raw集約、保護review、正式judgeをskipし、該当する `preview-scoped`、`site-browser`、`registry-install`、`skills-package`、`skills-fixtures` と `static` を判定する。`plan` が失敗して範囲が不明なら `preview-full` と `quality-summary` は不合格にする。
+- `full=true` の通常候補では、`preview-full-lane` がSSRの4 projectを1 lane、Patterns Chromiumの`desktop`と`mobile`を各1 lane、Patterns WebKitを1 lane、Pages Chromiumをspec file単位の2 lane（`pages-chromium-1`、`pages-chromium-2`）、Pages WebKitを1 lane、ComponentsをChromium系・WebKit系の2 laneに分け、合計9 laneを独立runnerで実行する。各laneは `.node-version` のNode.js、固定したactions、lockfileからの `npm ci`、ポート5489、laneごとのPlaywright workers（`ssr` は3、他のlaneは2。`scripts/quality/parallel-selection.mjs` の `LANES`）、既存のproject・skip・retry・timeoutを使う。`lane-start` は台帳と現在のcheckoutのPlaywright列挙から排他的な `selection.txt` を生成し、実行はその `--test-list` とprojectを明示する。
+- 各laneは前後のHEAD/treeとclean状態、run ID・attempt・`github.sha`、job・runner・Node/npm/Playwright/browser、入力digest、選択ID、実際の終了コード、Playwright JSON、rawログ、events・heartbeat、browser導入後に実起動して測った `runtime-versions.json`、生成されたtrace等を同じattempt名のartifactに保存する。`preview-full-run1` は9件のartifactを実バイトとGitHub ID/digestで認証し、選択と結果のID集合、実測版と固定依存の一致、失敗、skip、flaky、中断、ログ異常を照合して `raw-verdict.json` を保存する。rawの失敗を消さず、`review_eligible` は原票が完全で個別評価可能な失敗があるときだけ真にする。
+- 最終check名 `preview-full` の `judge` は同一attemptの9件の原票を再取得・再検査する。生の合格は `decision: "raw-pass"`、承認された個別失敗は `decision: "evaluated-failures"`、原票不成立や承認不成立はfailとして `verdict.json` に記録する。`plan` と `static` の成功、対象checkout・job・artifactの同一性、各IDの一回だけの実行を要求し、別run・attempt・SHAの証拠、欠落、重複、cancelを受け付けない。判定jobではブラウザを起動しない。`preview-full-run1` の生のfailureは承認後も残る。
+- 全件対象外のPRでは9 lane、raw集約、保護review、正式judgeをskipし、該当する `preview-scoped`、`site-browser`、`registry-install`、`skills-package`、`skills-fixtures` と `static` を判定する。Previewの区分を選んだPRでは、選ばれた区分に属する全件のlaneだけを同じ選択・同じ証跡形式で並列に実行し（`preview-scoped (<lane>)`）、`preview-scoped` が計画したlaneの過不足、各laneの選択と実行のID、laneの和集合と区分の列挙の一致を判定する。`plan` が失敗して範囲が不明なら `preview-full` と `quality-summary` は不合格にする。
 
 公開日だけの変更は、既存の正式Linux証拠を持つ固定基点の直接子で、`registry/releases/manifest.json` の `v0.1.0.release.date` 以外のソース差分がなく、生成差分がその日付と直接の表示だけであると証明した場合に限り、変更箇所の限定検品にできる。固定版の113 JSONと1 tarball、製品・試験・依存・routeは不変とし、最終SHAの `static`、`site-browser`、`registry-install`、権利・配布物の確認を維持する。`date-only-ci.mjs` の継承判定は基点の受理済み全件判定を要求するが、v0.1.0 Pages gateは同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` を別に判定し、全件判定の完了を待たない。文書やCIの変更を日付変更と同じcommitに含めた場合は日付だけの例外を使用しない。v0.1.1の公開gateはこの例外を使用しない。
 
 #### Linux の全件検品に失敗した場合の評価経路
 
 保護Environment `linux-full-failure-review` の個別評価は全件失敗への任意の追加判定であり、v0.1.0 Pages gateの必須条件ではない。生の失敗は `raw-verdict.json` と元のlane終了コードに残し、評価だけで成功へ書き換えない。必要なEnvironment設定、承認コメントの機械可読schema、失敗ごとの原因・影響・根拠、同一run/attempt/SHA・artifact・jobの照合は[CI検品の運用](../../quality/ci-verification.md#失敗と限定再現)と[失敗記録](../../quality/linux-failure-review.md)に従う。required reviewersの明示登録、prevent self-review、管理者bypass禁止、独立Userの権限が欠ける場合、または原因・影響が未確定の失敗は承認を正式成功にしない。v0.1.0初回公開の独立した判断条件は[公開判断](../registry-gallery/quality-release.md#publication-decision-for-verification-findings)を適用する。
+
+2026-12-11 の所有者判断により、v0.1.1 の Pages gate も v0.1.0 と同じく、同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功を判定し、`preview-full-run1`、`preview-full-review`、`preview-full` の結果を要求しない。正式 Linux 全件検品は承認SHAで起動し、生の失敗を成功に書き換えずに保全し、v0.1.1 GitHub Release の補足で既知事項として開示する。Pages の deploy より前に、最終の全件検品で、製品・安全・セキュリティ・データ完全性・アクセシビリティ・権利に関する重大な不具合、または原因が不明な失敗が示された場合は、まだ行っていない公開の手順を行わず、所有者が判断する。Pages の deploy の後に示された場合は、Release の補足に追記し、対応を所有者が判断する。macOS の `full-pair.sh` の2連続合格も、v0.1.0 と同じく v0.1.1 公開の必須条件としない。v0.1.0 の Release・tag・archive・manifest の記録が変わっていないことも確認する（[手順](../registry-gallery/release-preparation.md#v011-publication-condition)）。
 
 ## 14. 担当ごとのファイル
 

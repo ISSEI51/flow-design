@@ -3,6 +3,7 @@
 // separate: preview-full remains the authority for its protected review path.
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
+import { lanesForPlanGroups } from "../quality/parallel-selection.mjs"
 
 const out = process.argv[2]
 if (!out || process.argv.length !== 3) {
@@ -20,7 +21,7 @@ try {
 }
 
 const expectedJobs = [
-  "plan", "static", "site-browser", "registry-install", "preview-scoped",
+  "plan", "static", "site-browser", "registry-install", "preview-scoped-lane", "preview-scoped",
   "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full",
   "skills-package", "skills-fixtures",
 ]
@@ -69,7 +70,32 @@ if (dateOnly && process.env.GITHUB_RUN_ATTEMPT !== "1") problems.push("date_only
 
 requireResult("site-browser", site ? "success" : "skipped")
 requireResult("registry-install", registry ? "success" : "skipped")
-requireResult("preview-scoped", preview && !full ? "success" : "skipped")
+// A scoped run executes exactly the full-matrix lanes of the planned groups. The
+// plan's lane list, the lanes the preview-scoped judge inspected, and the lanes of
+// preview_groups must be the same list; the judge checks each lane's evidence and IDs.
+const scopedLanesValue = needs.plan?.outputs?.scoped_lanes
+if (preview && !full) {
+  let expected = null
+  try {
+    const groups = needs.plan?.outputs?.preview_groups
+    expected = JSON.stringify(lanesForPlanGroups(typeof groups === "string" && groups ? groups.split(",") : []))
+  } catch (error) {
+    problems.push(`plan.outputs.preview_groups: ${error.message}`)
+  }
+  if (expected !== null && scopedLanesValue !== expected) {
+    problems.push(`plan.outputs.scoped_lanes: expected ${expected}, got ${scopedLanesValue ?? "missing"}`)
+  }
+  const judged = needs["preview-scoped"]?.outputs?.lanes
+  if (expected !== null && judged !== expected) {
+    problems.push(`preview-scoped.outputs.lanes: expected ${expected}, got ${judged ?? "missing"}`)
+  }
+  requireResult("preview-scoped-lane", "success")
+  requireResult("preview-scoped", "success")
+} else {
+  if (scopedLanesValue !== "[]") problems.push(`plan.outputs.scoped_lanes: expected [], got ${scopedLanesValue ?? "missing"}`)
+  requireResult("preview-scoped-lane", "skipped")
+  requireResult("preview-scoped", "skipped")
+}
 requireResult("skills-package", skills ? "success" : "skipped")
 requireResult("skills-fixtures", skillsFixtures ? "success" : "skipped")
 

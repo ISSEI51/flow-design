@@ -189,9 +189,13 @@ test.describe("Initial Setup draft and operation", () => {
     await page.getByTestId("initial-setup-sign-out").click()
     await page.getByRole("alertdialog").getByRole("button", { name: "変更を破棄" }).click()
     await expectRoute(page, "auth.sign-in")
+    // hash の代入は同じ文書の中の移動で、新しい履歴の項目の画面の描画を待たない。移動の前の画面も同じログインの画面
+    // （同じ test id）なので、前の画面に入力しないよう、枠が新しい履歴の項目（data-entry が 1 つ進む）を描画するまで待つ
+    const entry = Number(await page.getByTestId("reference-page").getAttribute("data-entry"))
     await page.evaluate(() => {
       location.hash = "#/pages-initial-setup?route=auth.initial-setup"
     })
+    await expect(page.getByTestId("reference-page")).toHaveAttribute("data-entry", String(entry + 1))
     await submitSignIn(page, NAKAMURA)
     await expect(page.getByTestId("initial-setup-name")).toHaveValue("")
     await expect(page.getByTestId("initial-setup-restored")).toHaveCount(0)

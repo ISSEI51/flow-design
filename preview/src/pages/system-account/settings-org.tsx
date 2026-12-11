@@ -62,7 +62,8 @@ const noEditReason = "組織の設定を変更する権限がありません。�
 export function OrgSettingsScreen(props: SettingsSectionProps) {
   const t = useSystemAccountText()
   const { scope } = props
-  const org = useOrgData(scope, props.api)
+  // 確定した権限がない間は取得しない（このカテゴリは scope.permissions に settings.org.view がある間だけ示すため、通常は確定している）
+  const org = useOrgData(scope, props.api, props.access)
   const canEdit = can(scope, "settings.org.edit")
   // 権限を失ったことを、フォームが閲覧だけに変わった後も示す（入力していた内容は保存されていない）
   const [lost, setLost] = useState<string | null>(null)

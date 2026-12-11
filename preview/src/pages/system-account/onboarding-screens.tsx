@@ -60,6 +60,10 @@ export const viewerScope = (v: OnboardingViewer) => `${v.userId}:${v.workspaceId
  *   渡さない（undefined）場合は api.getResults で取得し、resultsVersion が変わるたびに取得し直す。
  * - tasks：対象にする作業の定義。製品の画面にない作業（作業の画面へ移れない作業）を除く場合に渡す。既定はすべての作業。
  * - pending：Checklist を導けない理由（権限の再確認中など）。渡している間は、前の権限から対象の作業を導かず、理由を示す。
+ * - enabled：取得してよいか。false の間は、表示の状態（progress）と作業結果（results を渡さない場合）を取得しない。
+ *   統合の検証画面は、新しいスコープ（ログインとワークスペースの切り替えの直後）の権限を確認するまで false を渡す。
+ *   確認の前は viewer.permissions が空のため、取得した値は確認の後に scopeKey が変わって使われず、もう一度取得していた。
+ *   false の間の表示は pending で決める（呼び出し側は、false の間は pending を渡す）。
  * - 表示の状態（折りたたみ、非表示）は api に保存する。保存に失敗した場合は、保存されている状態に戻す。
  *   保存されたかが不明な場合は、保存されている状態を取得し直し、取得が終わるまで「確認しています」と示す。
  */
@@ -71,6 +75,7 @@ export function useGettingStarted({
   resultsVersion = 0,
   tasks = onboardingTaskDefinitions,
   pending = null,
+  enabled = true,
 }: {
   viewer: OnboardingViewer
   api: OnboardingApi
@@ -79,6 +84,7 @@ export function useGettingStarted({
   resultsVersion?: number
   tasks?: typeof onboardingTaskDefinitions
   pending?: string | null
+  enabled?: boolean
 }) {
   const scope = viewerScope(viewer)
   const external = externalResults !== undefined
@@ -86,12 +92,13 @@ export function useGettingStarted({
     query: resultsVersion,
     queryKey: `${scope}|${resultsVersion}`,
     scopeKey: scope,
-    enabled: !external,
+    enabled: enabled && !external,
     fetcher: (_, { signal }) => api.getResults(viewer.userId, viewer.workspaceId, { signal }),
   })
   const progress = useBrowseData({
     query: scope,
     scopeKey: scope,
+    enabled,
     fetcher: (_, { signal }) => api.getProgress(viewer.userId, viewer.workspaceId, { signal }),
   })
   const guard = useScopeGuard(scope)

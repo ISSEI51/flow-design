@@ -16,16 +16,41 @@ fi
 
 OUT=$1
 LANE=$2
+# Only patterns-chromium-desktop, patterns-webkit and pages-webkit set PREVIEW_TRACE_PROFILE
+# (preview/playwright.config.ts), one value per lane name, in both the full (preview-full-lane) and the scoped
+# (preview-scoped-lane) matrix: chromium-desktop-noscreencast for the desktop project,
+# webkit-desktop-noscreencast for the desktop webkit project. The profiled project drops trace screencast frames
+# and saves an only-on-failure PNG; webkit-mobile keeps the full trace. Every other lane passes the CLI
+# --trace=retain-on-failure. An inherited value is rejected so that no other lane or caller can change the trace.
+if [ -n "${PREVIEW_TRACE_PROFILE+x}" ]; then
+  echo "PREVIEW_TRACE_PROFILE is set only by this script for patterns-chromium-desktop, patterns-webkit and pages-webkit; inherited value rejected" >&2
+  exit 2
+fi
+TRACE_PROFILE=
 case "$LANE" in
   ssr)
     BROWSERS=(chromium webkit)
     PROJECTS=(desktop mobile webkit webkit-mobile)
     ;;
-  patterns-chromium | pages-chromium | components-chromium)
+  patterns-chromium-desktop)
+    BROWSERS=(chromium)
+    PROJECTS=(desktop)
+    TRACE_PROFILE=chromium-desktop-noscreencast
+    ;;
+  patterns-chromium-mobile)
+    BROWSERS=(chromium)
+    PROJECTS=(mobile)
+    ;;
+  pages-chromium-1 | pages-chromium-2 | components-chromium)
     BROWSERS=(chromium)
     PROJECTS=(desktop mobile)
     ;;
-  patterns-webkit | pages-webkit | components-webkit)
+  patterns-webkit | pages-webkit)
+    BROWSERS=(webkit)
+    PROJECTS=(webkit webkit-mobile)
+    TRACE_PROFILE=webkit-desktop-noscreencast
+    ;;
+  components-webkit)
     BROWSERS=(webkit)
     PROJECTS=(webkit webkit-mobile)
     ;;
@@ -34,6 +59,14 @@ case "$LANE" in
     exit 2
     ;;
 esac
+# The lane's Playwright workers are defined only in LANES (scripts/quality/parallel-selection.mjs): 3 for ssr, 2 for the
+# three WebKit lanes and the five Chromium lanes. lane-start records the same value and the judges check it, in both scopes.
+WORKERS=$(node scripts/quality/parallel-selection.mjs workers "$LANE")
+code=$?
+if [ "$code" -ne 0 ] || ! [[ "$WORKERS" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'Playwright workers of lane %s were not read from LANES: exit %s, value "%s"\n' "$LANE" "$code" "$WORKERS" >&2
+  exit 2
+fi
 
 if [ ! -s "$OUT/selection.txt" ] || [ ! -s "$OUT/selection.json" ]; then
   echo "lane-start did not provide a nonempty selection: $OUT" >&2
@@ -76,14 +109,17 @@ args=()
 for project in "${PROJECTS[@]}"; do
   args+=("--project=$project")
 done
+args+=("--workers=$WORKERS" "--reporter=list,json" "--output=$OUT/test-results")
+if [ -n "$TRACE_PROFILE" ]; then
+  # The CLI --trace would replace the per-project trace of the config, so it is not passed here.
+  export PREVIEW_TRACE_PROFILE=$TRACE_PROFILE
+else
+  args+=(--trace=retain-on-failure)
+fi
 event test-start
 node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
   "--test-list=$OUT/selection.txt" \
-  "${args[@]}" \
-  --workers=3 \
-  --reporter=list,json \
-  "--output=$OUT/test-results" \
-  --trace=retain-on-failure
+  "${args[@]}"
 code=$?
 event test-end
 exit "$code"

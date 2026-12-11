@@ -106,6 +106,13 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await shot("create-errors")
     await page.locator("#record-create-name").fill("株式会社撮影用")
     await page.locator("#record-create-email").fill("")
+    // 会社名の重複の確認（入力が止まってから 400ms 後に始まる）が終わるのを待ってから、地域を選ぶ。確認中は会社名の下に
+    // 1 行の表示が出て、地域の欄が下へ動く。地域の欄を押してから離すまでの間に欄が動くと、離した位置が欄の外になり、
+    // 開いた一覧が閉じる（run 48426530062 の webkit-mobile と run 48263142177 の webkit で、option を期限まで待った）
+    await expect
+      .poll(() => page.evaluate(() => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === "株式会社撮影用" && r.settled)))
+      .toBe(true)
+    await expect(page.getByTestId("record-create-name-checking")).toHaveCount(0)
     await page.locator("#record-create-region").click()
     await page.getByRole("option", { name: "関東" }).click()
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.create", "network-after"))

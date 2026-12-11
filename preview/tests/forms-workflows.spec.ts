@@ -11,6 +11,20 @@ import { collectPageErrors } from "./page-errors"
 collectPageErrors(test)
 
 const docPages = ["form-layout", "create-edit", "unsaved-changes", "confirmation", "multi-step", "import-export"]
+// 資料のページ（catalog の名前）と、検証画面の各画面の h1 の名前
+const headings: Record<string, string> = {
+  "form-layout": "Form Layout",
+  "create-edit": "Create & Edit",
+  "unsaved-changes": "Unsaved Changes",
+  confirmation: "Confirmation",
+  "multi-step": "Multi-step Workflow",
+  "import-export": "Import & Export",
+  "forms-app?page=customer-new": "顧客を登録",
+  "forms-app?page=settings": "設定",
+  "forms-app?page=contract-new": "契約を登録",
+  "forms-app?page=import": "顧客を取り込む",
+  "forms-app?page=customers": "顧客",
+}
 const box = async (l: Locator) => (await l.boundingBox())!
 
 type Server = NonNullable<Window["__fdFormsServer"]>
@@ -79,8 +93,12 @@ test.describe("Forms & Workflows pages", { tag: "@webkit" }, () => {
     for (const width of [320, 2560]) {
       await page.setViewportSize({ width, height: 900 })
       for (const id of [...docPages, "forms-app?page=customer-new", "forms-app?page=settings", "forms-app?page=contract-new", "forms-app?page=import", "forms-app?page=customers"]) {
+        // 2 ページ目以降は hash だけの移動で、goto は新しいページの描画を待たずに終わる。前のページを測らないよう、
+        // そのページの h1 を名前で待つ
         await page.goto(`/#/${id}`)
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+        await expect(page.getByRole("heading", { level: 1, name: headings[id], exact: true })).toBeVisible()
+        // 名前で待つと、2 つ目の h1 があっても待ちが終わる。以前の、どの h1 にも一致する待ちと同じく、h1 が 1 つだけであることを確かめる
+        await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${id} at ${width}`).toBe(true)
       }
     }
@@ -304,8 +322,17 @@ test.describe("Create & Edit: validation and the save button", { tag: "@webkit" 
     const submit = submitOf(page, "ce")
     await enabled(submit)
     await server(page, (s) => (s.saveMode = "fail"))
+    // 保存の応答を保留する。保存中の表示は応答を返すまで続くため、応答の時間（150 ms）や、操作から判定までの時間に依らずに確かめられる
+    await hold(page, "save")
     await submit.dblclick()
+    // 2 回目のクリックでは送らない：保留している要求は 1 件だけ
+    await expect.poll(() => heldCount(page, { kind: "save", key: "create-customer" })).toBe(1)
     await expect(submit).toHaveAttribute("data-loading")
+    expect(await requests(page, "create-customer")).toHaveLength(1)
+    // 失敗の応答を返す
+    await hold(page, "save", false)
+    expect(await release(page, { kind: "save", key: "create-customer" })).toBe(1)
+    await expect(submit).not.toHaveAttribute("data-loading")
     await expect(page.getByTestId("ce-form-error")).toContainText("入力した内容は残っています")
     expect(await requests(page, "create-customer")).toHaveLength(1)
     await expect(page.locator("#ce-company")).toHaveValue("株式会社テスト")
