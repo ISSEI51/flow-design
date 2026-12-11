@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { expect, test } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
-import { control, openNotifications, openOrganization, openProfile, openSettings, shotFull } from "./pages-settings-helpers"
+import { control, notificationsLoaded, openNotifications, openOrganization, openProfile, openSettings, profileLoaded, shotFull } from "./pages-settings-helpers"
 
 // Settings の Pages のスクリーンショット。保存した画像は、目視で確かめる（preview/screenshots/<project>/。Git の管理外）。
 // 範囲：Desktop 1280（既定）と 1440、幅 320px、Pixel 7、WebKit（デスクトップと iPhone 15）。
@@ -40,17 +40,28 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     const shot = (name: string) => shotFull(page, `${dir}/pages-settings-${name}.png`)
     await page.emulateMedia({ reducedMotion: "reduce" })
+    // ページの読み込み（openSettings。500 件を超えるモジュールを読み込み直す）は、模擬のバックエンドの状態（失敗の予約、利用者、
+    // 保存した値）を初めの状態に戻す必要がある区間の前だけで行う。直前の区間がバックエンドの状態を変えていない場合は、
+    // 同じ文書の中でカテゴリを移り、読み込んだときと同じ取得の終わりを待つ（撮る画面は、読み込み直した場合と同じ）
+    const category = (id: string) => page.locator(`[data-setting-category="${id}"]`)
+    const backLink = page.locator("[data-slot=settings-back-link]")
 
     // 狭い領域：カテゴリの一覧
     if (isMobile) {
       await openProfile(page)
-      await page.locator("[data-slot=settings-back-link]").click()
+      await backLink.click()
       await expect(page.locator("[data-slot=settings-page]")).toHaveAttribute("data-view", "list")
       await shot("list")
     }
 
     // 即時保存の結果が不明と、明示的な保存の失敗
-    await openProfile(page)
+    // モバイルは、カテゴリの一覧からプロフィールへ移る（一覧を撮る区間は、バックエンドの状態を変えていない）
+    if (isMobile) {
+      await category("profile").click()
+      await profileLoaded(page)
+    } else {
+      await openProfile(page)
+    }
     await control(page).failNext("settings.preferences.set", "network-after")
     await page.getByTestId("preference-density").click()
     await page.getByRole("option", { name: "コンパクト" }).click()
@@ -98,15 +109,20 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await page.getByRole("button", { name: "変更を破棄" }).click()
 
     // 通知の設定：固定と個人の設定、保存の失敗
-    await openNotifications(page)
+    // 破棄すると、選んだ通知の設定へ移る。組織を開いてからの変更（ポリシー、組織の名前）は、保存せずに取り消したため、
+    // バックエンドの状態は組織を開いたときのまま
+    await notificationsLoaded(page)
     await control(page).setKeyOutcome("job.email", "failed")
     await page.getByTestId("notification-matrix-switch-job.email").click()
     await expect(page.getByTestId("notification-matrix-status-job.email")).toHaveAttribute("data-state", "failed")
     await shot("notifications-states")
 
     // 設定の検索
-    await openProfile(page)
-    if (isMobile) await page.locator("[data-slot=settings-back-link]").click()
+    // プロフィールへ移る（通知の設定の失敗の予約と失敗の結果は、プロフィールの取得と表示に関係しない）
+    if (isMobile) await backLink.click()
+    await category("profile").click()
+    await profileLoaded(page)
+    if (isMobile) await backLink.click()
     await page.getByTestId("settings-search-open").click()
     await page.getByTestId("settings-search-input").fill("通知")
     await expect(page.getByTestId("settings-search-dialog")).toHaveCSS("opacity", "1")

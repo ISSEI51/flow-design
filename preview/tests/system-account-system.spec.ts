@@ -122,27 +122,35 @@ const flush = (page: Page) =>
       })
   )
 
-/**
- * 偽の時計（page.clock.install の後。止めるまでは実時間で進む）を止める。以後は advance で進める。
- * 読んだ時刻から pauseAt までの間に時計が進み、過去の時刻になった場合は、時刻を読み直す。
- */
-async function pauseClock(page: Page) {
-  for (let i = 0; ; i++) {
-    const t = await page.evaluate(() => Date.now())
-    try {
-      await page.clock.pauseAt(t + 20)
-      return
-    } catch (error) {
-      if (i >= 5 || !String(error).includes("past")) throw error
-    }
-  }
-}
 /** 止めた偽の時計を、step ごとに進めて描画を待つ（実時間の長さに頼らない） */
 async function advance(page: Page, ms: number, step = 50) {
   for (let t = 0; t < ms; t += step) {
     await page.clock.runFor(Math.min(step, ms - t))
     await flush(page)
   }
+}
+/**
+ * 止めた偽の時計を step ごとに進め、done が真になったところで止める（進める時間の上限は limit）。実時間で状態の変化を待つ代わりに使う。
+ * 上限までに真にならない場合は、そのまま戻る（続く expect で失敗する）
+ */
+async function advanceUntil(page: Page, done: () => Promise<boolean>, limit: number, step = 50) {
+  for (let t = 0; t < limit && !(await done()); t += step) await advance(page, step, step)
+}
+/**
+ * 偽の時計を、ページを開く前に止めてから開く。以後は advance で進め、resume で再開する。戻り値は止めた時刻。
+ * 開いた後に Date.now を読み、その値から pauseAt で止める順序では、読んでから止めるまでの往復の間も時計が実時間で進むため、
+ * 止める時刻が過去になる場合がある（clock.pauseAt: Cannot fast-forward to the past）。開く前の時計は install の時刻から実時間で
+ * 進むだけなので、1 時間後の時刻は、このテストの間に過去にならない。
+ * 開いた後は、最初の疎通の確認（応答 80ms）、状態の取得（80ms）、一覧（150ms）と、一覧の後のメモ（100ms）の応答が届くまで進める
+ */
+async function openWithPausedClock(page: Page, init: Init = {}) {
+  const start = Date.now()
+  await page.clock.install({ time: start - 60 * 60_000 })
+  await page.clock.pauseAt(start)
+  await open(page, init, { waitRows: false })
+  await advance(page, 300)
+  await expect(rows(page)).toHaveCount(5)
+  return start
 }
 
 const app = (page: Page) => page.getByTestId("sys-app")
@@ -197,11 +205,9 @@ test.describe("System States: conditions and placement", () => {
     if (systemRetryRecordApplies(info) && info.status !== info.expectedStatus) await saveSystemRetryFailure(page, info)
   })
   test("operational: nothing about the normal state is shown; the banner and its live region are present and empty", async ({ page }) => {
-    await page.clock.install()
-    await open(page, { maintenance: [] })
+    await openWithPausedClock(page, { maintenance: [] })
     await expect(page.getByTestId("sys-retry-status")).toHaveAttribute("data-status", "online")
     // 表示の遅延（1 秒）より長く、偽の時計を進める。その間に状態の取得（300ms ごと）が続いていることも確かめる
-    await pauseClock(page)
     const polls = await requests(page, "status")
     await advance(page, 1500)
     expect(await requests(page, "status")).toBeGreaterThanOrEqual(polls + 4)
@@ -229,10 +235,8 @@ test.describe("System States: conditions and placement", () => {
   })
 
   test("offline: restrictions apply at once; the banner appears after it persists; existing data stays with its time; focus is kept", async ({ page }) => {
-    await page.clock.install()
-    await open(page)
-    // 時計を止め、表示の遅延を偽の時計で確かめる（実時間の速さに頼らない）
-    await pauseClock(page)
+    // 時計を止めて開き、表示の遅延を偽の時計で確かめる（実時間の速さに頼らない）
+    await openWithPausedClock(page)
     const search = app(page).getByRole("textbox", { name: "会社名で検索" })
     await search.focus()
     const before = await requests(page, "job-start")
@@ -280,15 +284,13 @@ test.describe("System States: conditions and placement", () => {
 
   test("safe retry: probes back off and stop at the limit; attempts are not re-announced; manual retry recovers", async ({ page }) => {
     test.setTimeout(40_000)
-    await page.clock.install()
-    await open(page, { maintenance: [] })
+    const start = await openWithPausedClock(page, { maintenance: [] })
     // 手動の確認（click）の前に、到達できない状態へ切り替える前に受け付けた要求の応答を処理し終え、切り替えの後の失敗は処理しない。
     // mock は受け付けた時点で到達できるかを決める。一覧の応答は open で行の表示まで待った。偽の時計を止めてから切り替え、状態の取得の
     // 応答時間だけ進めると、切り替えの前に受け付けた状態の取得は応答し、切り替えの後に受け付けた状態の取得の失敗は期限がその後になる。
     // 時計を止めたまま click し（基準は click の capture で数える）、時計は click の直後に再開する。
     const statusLatency = await read<number>(page, "(s) => s.latency.status")
     expect(statusLatency).toBeGreaterThan(0)
-    await pauseClock(page)
     await call(page, "setReachable", false)
     await advance(page, statusLatency)
     const probesBefore = await clickRetryWithMonitorBaseline(page)
@@ -311,7 +313,9 @@ test.describe("System States: conditions and placement", () => {
     const probes = (await monitorProbes(page)) - probesBefore
     expect(probes).toBe(4)
     // 上限の後は確認を送らない。偽の時計を、間隔の上限（8 秒）の 3 倍を超えて進めて確かめる（実時間で待たない）
-    await pauseClock(page)
+    // 止める時刻は、ページの Date.now() から求めない。再開したときの時刻（start から 1 秒未満）から、test の期限（40 秒）の間に
+    // 実時間で進んでも届かない固定の時刻（start から 60 秒）で止める。止めるときに、その時刻までに予定されたタイマーは実行される
+    await page.clock.pauseAt(start + 60_000)
     await advance(page, 30_000, 500)
     expect((await monitorProbes(page)) - probesBefore).toBe(4)
     await expect(page.getByTestId("sys-retry-status")).toHaveAttribute("data-status", "offline")
@@ -374,16 +378,22 @@ test.describe("System States: conditions and placement", () => {
   })
 
   test("product-wide outage and maintenance replace the screen without inventing a recovery time", async ({ page }) => {
-    await open(page)
+    // 「状態を再確認」は、状態の取得の間（定期の取得を含む。検品では 300ms ごと）は処理中（aria-disabled）で、押しても何もしない。
+    // 実時間では、Playwright が押せることを確かめてから押すまでの間に定期の取得が始まると、押した操作が失われる。
+    // 偽の時計を止めたまま、取得の応答が届いた後で押し、時計は click の直後に再開する。
+    await openWithPausedClock(page)
     await call(page, "applyScenario", "outage")
     const screen = app(page).getByTestId("sys-unavailable")
+    const recheck = screen.getByRole("button", { name: "状態を再確認" })
+    await advanceUntil(page, async () => (await recheck.isVisible()) && (await recheck.getAttribute("aria-busy")) === null, 1000)
     await expect(screen.getByRole("heading", { name: "サービスを利用できません" })).toBeVisible()
     await expect(banner(page)).toHaveCount(0)
     await expect(app(page).getByTestId("sys-customers")).toHaveCount(0)
     // 判明していない復旧の予定時刻、存在しない問い合わせ先を示さない
     await expect(screen).not.toContainText(/\d{1,2}:\d{2}/)
     await expect(screen).not.toContainText("問い合わせ")
-    await screen.getByRole("button", { name: "状態を再確認" }).click()
+    await recheck.click()
+    await page.clock.resume()
     await expect(screen.getByRole("status")).toHaveText(/^\d{1,2}:\d{2}に確認しました。まだ利用できません。$/)
     await call(page, "applyScenario", "maintenance")
     await expect(screen.getByRole("heading", { name: "メンテナンス中です" })).toBeVisible()
@@ -419,9 +429,7 @@ test.describe("System States: recovery and notifications", () => {
   })
 
   test("a short failure that resolves by itself shows nothing and no recovery notice", async ({ page }) => {
-    await page.clock.install()
-    await open(page, { maintenance: [] })
-    await pauseClock(page)
+    await openWithPausedClock(page, { maintenance: [] })
     await page.evaluate(() => {
       const el = document.querySelector("[data-testid=sys-app] [data-slot=system-banner]")!
       const seen: string[] = ((window as unknown as { __sysSeen: string[] }).__sysSeen = [])
@@ -439,9 +447,7 @@ test.describe("System States: recovery and notifications", () => {
 
   test("flapping: restrictions follow immediately; the banner is shown once and announcements are not repeated", async ({ page }) => {
     test.setTimeout(60_000)
-    await page.clock.install()
-    await open(page, { maintenance: [], latency: { probe: 50 } })
-    await pauseClock(page)
+    await openWithPausedClock(page, { maintenance: [], latency: { probe: 50 } })
     const demo = page.getByTestId("sys-flapping")
     await demo.getByRole("button", { name: "接続と切断を 5 回繰り返す" }).click()
     // 最初の切断（0ms）の制限は、表示の遅延を待たずに反映する
@@ -564,8 +570,7 @@ test.describe("System States: offline input and unknown results", () => {
   })
 
   test("offline registration: an unknown sync result is checked before sending again; a conflict is shown", async ({ page }) => {
-    await page.clock.install()
-    await open(page, { syncOutcome: "unknown" })
+    await openWithPausedClock(page, { syncOutcome: "unknown" })
     const form = register(page)
     await form.getByLabel("オフライン登録（端末に保存し、後で同期）").check()
     await call(page, "setBrowserOnline", false)
@@ -573,10 +578,11 @@ test.describe("System States: offline input and unknown results", () => {
     await form.getByRole("button", { name: "端末に保存" }).click()
     await call(page, "setBrowserOnline", true)
     const item = form.getByTestId("sys-offline-queue").locator("li").first()
+    // 再接続の確認、送る前の待機、登録の応答が届いて、結果が不明になるまで、止めた時計を進める
+    await advanceUntil(page, async () => (await form.locator('[data-testid="sys-offline-queue"] li[data-sync="unknown"]').count()) > 0, 3000)
     await expect(item).toHaveAttribute("data-sync", "unknown")
     await expect(item).toContainText("登録されたかを確認できません")
     // 結果を確かめる前に、送り直さない。送る前の待機（300ms）と自動の再送の間隔の上限（4 秒）を超えて、偽の時計を進める
-    await pauseClock(page)
     await advance(page, 5000, 250)
     expect(await requests(page, "register")).toBe(1)
     await expect(item).toHaveAttribute("data-sync", "unknown")
@@ -599,12 +605,13 @@ test.describe("System States: offline input and unknown results", () => {
   const memoOnServer = (page: Page) => read<string>(page, "(s) => s.memoOf('hq', s.customersOf('hq')[0].id).text")
 
   test("unknown save result: not shown as saved, no retry button, checking confirms against the server", async ({ page }) => {
-    await page.clock.install()
-    await open(page, { saveOutcome: "unknown" })
+    await openWithPausedClock(page, { saveOutcome: "unknown" })
     await expect(memo(page)).toHaveValue("次回の訪問で、契約の更新を相談する。")
     await memo(page).fill("見積もりを送る")
     await save(page).getByRole("button", { name: "保存する" }).click()
     const status = save(page).getByTestId("sys-save-status")
+    // 保存の応答が届くまで、止めた時計を進める
+    await advanceUntil(page, async () => (await save(page).locator('[data-testid="sys-save-status"][data-status="unknown"]').count()) > 0, 3000)
     await expect(status).toHaveAttribute("data-status", "unknown")
     await expect(status).toHaveText("保存できたかを確認できません。通信が切れたため、サーバーでは保存されている可能性があります。")
     await expect(status).toHaveAttribute("role", "status")
@@ -613,7 +620,6 @@ test.describe("System States: offline input and unknown results", () => {
     await expect(save(page).getByRole("button", { name: "保存する", exact: true })).toBeDisabled()
     await expect(save(page).getByRole("button", { name: /再試行|もう一度/ })).toHaveCount(0)
     // 結果が不明な保存を、自動で送り直さない。状態の取得（300ms ごと）が続く間、偽の時計を進めて確かめる
-    await pauseClock(page)
     const polls = await requests(page, "status")
     await advance(page, 5000, 250)
     expect(await requests(page, "status")).toBeGreaterThan(polls)
@@ -640,16 +646,16 @@ test.describe("System States: offline input and unknown results", () => {
   })
 
   test("failed save keeps the input and is not retried automatically; offline blocks saving at once", async ({ page }) => {
-    await page.clock.install()
-    await open(page, { saveOutcome: "fail" })
+    await openWithPausedClock(page, { saveOutcome: "fail" })
     await memo(page).fill("契約書を送る")
     await save(page).getByRole("button", { name: "保存する" }).click()
     const status = save(page).getByTestId("sys-save-status")
+    // 保存の応答が届くまで、止めた時計を進める
+    await advanceUntil(page, async () => (await save(page).locator('[data-testid="sys-save-status"][data-status="failed"]').count()) > 0, 3000)
     await expect(status).toHaveAttribute("data-status", "failed")
     await expect(status).toHaveText("保存できませんでした。入力した内容は残っています。")
     await expect(memo(page)).toHaveValue("契約書を送る")
     // 失敗した保存を、自動で送り直さない。状態の取得（300ms ごと）が続く間、偽の時計を進めて確かめる
-    await pauseClock(page)
     const polls = await requests(page, "status")
     await advance(page, 5000, 250)
     expect(await requests(page, "status")).toBeGreaterThan(polls)
@@ -754,17 +760,19 @@ test.describe("System States: background jobs", () => {
   })
 
   test("jobs continue after leaving the page; old responses and other workspaces' results are not shown", async ({ page }) => {
-    await page.clock.install()
-    await open(page, { jobStep: 500, ignoreAbort: true })
+    await openWithPausedClock(page, { jobStep: 500, ignoreAbort: true })
     await jobsDemo(page).getByRole("button", { name: "顧客を書き出す" }).click()
+    // 開始の応答と、処理中への変化を取得するまで、止めた時計を進める
+    await advanceUntil(page, async () => (await jobsDemo(page).locator('[data-slot=job-status-item][data-state="running"]').count()) > 0, 3000)
     await expect(item(page)).toHaveAttribute("data-state", "running")
     // 別のワークスペース：前のワークスペースの処理を表示しない。完了の Toast も出さない
     await page.getByTestId("sys-jobs-demo").getByLabel("西日本営業部").check()
     await expect(jobsDemo(page)).toHaveAttribute("data-workspace", "west")
     await expect(jobsDemo(page).locator("[data-slot=job-status-item]")).toHaveCount(0)
+    // サーバーで本社の処理が終わるまで、止めた時計を進める
+    await advanceUntil(page, async () => (await read<string>(page, "(s) => s.jobsOf('hq')[0].state")) === "succeeded", 6000, 100)
     await expect.poll(() => read<string>(page, "(s) => s.jobsOf('hq')[0].state"), { timeout: 6000 }).toBe("succeeded")
     // 切り替える前に送った本社の状況の取得（AbortSignal に従わない）の応答が、すべて届くまで偽の時計を進めてから確かめる
-    await pauseClock(page)
     await advance(page, 1000, 100)
     await expect(page.locator("[data-slot=toast]").filter({ hasText: "完了しました" })).toHaveCount(0)
     await page.clock.resume()
@@ -1324,11 +1332,17 @@ test.describe("System States: connectivity confirmation", () => {
   })
 
   test("a component outage that stops operations is shown and announced at once; a slowdown waits for the display delay", async ({ page }) => {
-    await page.clock.install()
-    await open(page, { maintenance: [] })
+    // 時計は、ページを開く前に止める。開いた後で Date.now を読み、その値から pauseAt で止める順序では、読んでから止めるまでの
+    // 往復の間も時計が実時間で進むため、止める時刻が過去になる場合がある（clock.pauseAt: Cannot fast-forward to the past）。
+    // 開く前の時計は install の時刻から実時間で進むだけなので、1 時間後の時刻は、このテストの間に過去にならない
+    const start = Date.now()
+    await page.clock.install({ time: start - 60 * 60_000 })
+    await page.clock.pauseAt(start)
+    await open(page, { maintenance: [] }, { waitRows: false })
+    // 最初の疎通の確認（応答 80ms）、状態の取得（80ms）、一覧（150ms）の応答が届くまで進める
+    await page.clock.runFor(200)
+    await expect(rows(page)).toHaveCount(5)
     await expect(page.getByTestId("sys-retry-status")).toHaveAttribute("data-status", "online")
-    const t = await page.evaluate(() => Date.now())
-    await page.clock.pauseAt(t + 100)
     await call(page, "setService", "customers", "outage")
     // 状態の取得（300ms ごと、応答 80ms）が届くまで進める。表示の遅延（1 秒）は待たない
     await page.clock.runFor(400)
