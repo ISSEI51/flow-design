@@ -753,7 +753,8 @@ const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "Ar
  * whose arguments are object literals with a `type`. The type resolves to string literals: a literal, a template without
  * expressions, a conditional of these, the only const of that name in the file with such a value, or a parameter of the
  * only function of that name in the file whose every call in the file passes such a value (or omits it for a literal
- * default). Anything else, and a file that cannot be parsed, is listed as unresolved with its location.
+ * default), when that function is not exported and its name is used only to call it. Anything else, and a file that
+ * cannot be parsed, is listed as unresolved with its location.
  */
 function runtimeAnnotationTypes(files) {
   const types = new Map()
@@ -778,6 +779,20 @@ function runtimeAnnotationTypes(files) {
     const fail = (node, message) => { unresolved.push(`${at(node)}: ${message}`); return null }
     const functionName = (fn) => fn.id?.name ?? (parent.get(fn)?.type === "VariableDeclarator" && parent.get(fn).id.type === "Identifier" ?
       parent.get(fn).id.name : null)
+    // Calls in this file are all the calls only when the function is not exported and its name is used for nothing but
+    // calls: an exported function, or one passed or assigned as a value, can be called from where this file cannot see.
+    const exportedOrPassed = (fn, name) => {
+      const holder = fn.type === "FunctionDeclaration" ? fn : parent.get(parent.get(fn))
+      if (["ExportNamedDeclaration", "ExportDefaultDeclaration"].includes(parent.get(holder)?.type)) return true
+      const ids = new Set([fn.id, parent.get(fn)?.type === "VariableDeclarator" ? parent.get(fn).id : null])
+      return nodes.some((n) => {
+        if (n.type !== "Identifier" || n.name !== name || ids.has(n)) return false
+        const use = parent.get(n)
+        return !(["CallExpression", "OptionalCallExpression"].includes(use?.type) && use.callee === n ||
+          ["MemberExpression", "OptionalMemberExpression"].includes(use?.type) && use.property === n && !use.computed ||
+          ["ObjectProperty", "ObjectMethod", "ClassMethod", "ClassProperty"].includes(use?.type) && use.key === n && !use.computed)
+      })
+    }
     const strings = (node, seen = new Set()) => {
       if (!node) return null
       if (node.type === "StringLiteral") return [node.value]
@@ -797,6 +812,7 @@ function runtimeAnnotationTypes(files) {
         if (!name || seen.has(owner)) return fail(node, `annotation type ${node.name} is a parameter of an unnamed or recursive function`)
         const declared = nodes.filter((n) => FUNCTION_TYPES.has(n.type) && functionName(n) === name)
         if (declared.length !== 1) return fail(node, `annotation type ${node.name}: ${declared.length} functions are named ${name}`)
+        if (exportedOrPassed(owner, name)) return fail(node, `annotation type ${node.name}: ${name} is exported or used other than by a call`)
         const calls = nodes.filter((n) => n.type === "CallExpression" && n.callee.type === "Identifier" && n.callee.name === name)
         if (!calls.length) return fail(node, `annotation type ${node.name}: ${name} is not called in this file`)
         const param = owner.params[index]
@@ -882,6 +898,14 @@ test("the runtime annotation scanner resolves literal, const, conditional and pa
     `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f(name)`,
     `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f()`,
     `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f(...args)`,
+    // the calls in this file are not all the calls: exported, or passed or assigned as a value
+    `export function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f("a")`,
+    `export const f = (t) => test.info().annotations.push({ type: t, description: "a" }); f("a")`,
+    `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f("a"); export { f }`,
+    `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f("a"); export default f`,
+    `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f("a"); ["b"].forEach(f)`,
+    `const f = (t) => test.info().annotations.push({ type: t, description: "a" }); f("a"); const g = f; g("b")`,
+    `function f(t) { test.info().annotations.push({ type: t, description: "a" }) } f("a"); const helpers = { f }`,
     `test.info().annotations.push(annotation)`,
     `test.info().annotations.push({ ...base, description: "a" })`,
     `test.info().annotations.push({ description: "a" })`,
