@@ -14,6 +14,17 @@ import { collectPageErrors } from "./page-errors"
 collectPageErrors(test)
 
 const docPages = ["metric-overview", "dashboard-layout", "analysis-filters", "period-comparison", "drill-down"]
+// 資料のページ（catalog の名前）と、検証画面の各画面の h1 の名前
+const headings: Record<string, string> = {
+  "metric-overview": "Metric Overview",
+  "dashboard-layout": "Dashboard Layout",
+  "analysis-filters": "Analysis Filters",
+  "period-comparison": "Period Comparison",
+  "drill-down": "Drill-down",
+  "analysis-app?page=business": "事業の状況",
+  "analysis-app?page=retention": "顧客維持の分析",
+  "analysis-app?page=operations": "処理の監視",
+}
 const yen = (v: number | null) => formatMetricValue(v, { style: "currency", unit: "円" })!.text
 const ctx = { today: ANALYSIS_TODAY, weekStartsOn: 1 as const, fiscalYearStartMonth: 4 }
 
@@ -64,8 +75,9 @@ test.describe("Data Analysis pages", { tag: "@webkit" }, () => {
   const horizontalOverflowIds = [...docPages, "analysis-app?page=business", "analysis-app?page=retention", "analysis-app?page=operations"]
   async function expectNoHorizontalOverflow(page: Page, width: number) {
     for (const id of horizontalOverflowIds) {
+      // 移動は hash だけの移動で、goto は新しいページの描画を待たずに終わる。前のページを測らないよう、そのページの h1 を名前で待つ
       await page.goto(`/#/${id}`)
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+      await expect(page.getByRole("heading", { level: 1, name: headings[id], exact: true })).toBeVisible()
       await page.waitForTimeout(400)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${id} at ${width}`).toBe(true)
       // 表以外の領域が横にはみ出さない（表は表の領域の中だけで横にスクロールする）
@@ -1098,6 +1110,8 @@ test.describe("Mobile", () => {
     test.skip(!isMobile, "モバイルだけ")
     for (const p of ["business", "retention", "operations"]) {
       await openApp(page, `page=${p}`)
+      // 2 画面目以降は hash だけの移動。前の画面を測らないよう、その画面の h1 を名前で待つ
+      await expect(page.getByRole("heading", { level: 1, name: headings[`analysis-app?page=${p}`], exact: true })).toBeVisible()
       await page.waitForTimeout(300)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       expect(await main(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)

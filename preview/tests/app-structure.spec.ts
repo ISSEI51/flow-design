@@ -104,6 +104,8 @@ test.describe("App Shell", { tag: "@webkit" }, () => {
   test("every screen: one main, the main area is the only vertical scroll region", async ({ page, isMobile }) => {
     for (const s of screens) {
       await openApp(page, s)
+      // 2 画面目以降は hash だけの移動。前の画面を調べないよう、目的の画面の PageLayout を待つ
+      await screenLayout(page, s).waitFor()
       await expect(page.getByRole("main")).toHaveCount(1)
       expect(await noPageScroll(page), s).toEqual({ horizontal: true, vertical: true })
       // main と Sidebar のメニュー以外に、縦にスクロールする領域がない

@@ -458,8 +458,10 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
     await page.clock.runFor(300)
     expect(await calls()).toEqual(["田中", "佐", "佐"])
     await page.clock.runFor(150)
+    // hash だけの移動で、goto は新しいページの描画を待たずに終わる。どのページにも一致する h1 の待ちは Combobox のページの h1 で
+    // 終わりうる。その場合、Combobox が mount されたまま応答を受け、離れた後の応答の経路を通らない。Button のページの h1 を待つ
     await page.goto("/#/button")
-    await page.getByRole("heading", { level: 1 }).waitFor()
+    await page.getByRole("heading", { level: 1, name: "Button", exact: true }).waitFor()
     // 画面を離れたのは、応答の時刻（入力から 1500ms）より前
     expect((await pageNow()) - leaveFrom).toBeLessThan(1500)
     await page.clock.runFor(1200)

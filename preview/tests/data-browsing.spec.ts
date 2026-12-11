@@ -12,6 +12,15 @@ collectPageErrors(test)
 
 const fmt = (n: number) => n.toLocaleString("ja-JP")
 const docPages = ["search-filter", "list-detail", "bulk-actions", "view-switching", "data-states"]
+// 資料のページ（catalog の名前）と、検証画面の顧客の一覧の h1 の名前
+const headings: Record<string, string> = {
+  "search-filter": "Search & Filter",
+  "list-detail": "List & Detail",
+  "bulk-actions": "Bulk Actions",
+  "view-switching": "View Switching",
+  "data-states": "Data States",
+  "browsing-app?page=customers": "顧客",
+}
 const box = async (l: Locator) => (await l.boundingBox())!
 const tabKey = (page: Page) => (page.context().browser()?.browserType().name() === "webkit" ? "Alt+Tab" : "Tab")
 
@@ -107,8 +116,10 @@ test.describe("Data Browsing pages", { tag: "@webkit" }, () => {
     for (const width of [320, 2560]) {
       await page.setViewportSize({ width, height: 900 })
       for (const id of [...docPages, "browsing-app?page=customers"]) {
+        // 2 ページ目以降は hash だけの移動で、goto は新しいページの描画を待たずに終わる。前のページを測らないよう、
+        // そのページの h1 を名前で待つ
         await page.goto(`/#/${id}`)
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+        await expect(page.getByRole("heading", { level: 1, name: headings[id], exact: true })).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${id} at ${width}`).toBe(true)
       }
     }
