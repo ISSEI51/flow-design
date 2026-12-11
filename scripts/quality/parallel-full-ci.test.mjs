@@ -238,6 +238,31 @@ test("lane-start writes the selection and the lane record when the runner enviro
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
 
+// lane-start lists the whole partition and saves only its own lane's part. Every lane of the listed partition has its own
+// tests, so that a lane-start that saved another lane's part (for example pages-chromium-1's part in pages-chromium-2)
+// gives a different selection.json and selection.txt.
+test("lane-start of each lane in LANES saves exactly that lane's part of the selection in both scopes", async (t) => {
+  t.mock.method(console, "log", () => {})
+  const byLane = Object.fromEntries(Object.keys(LANES).map((lane) => [lane, LANES[lane].projects.map((project) =>
+    rawTest(project, PAGES_SHARD_FILE[lane] ?? `${lane}.spec.ts`, `${lane} works`))]))
+  const temp = mkdtempSync(join(tmpdir(), "parallel-lane-start-selection-"))
+  try {
+    for (const scope of [LANE_SCOPES.full, LANE_SCOPES.scoped]) for (const lane of Object.keys(LANES)) {
+      const target = join(temp, `${scope.prefix}-${lane}`)
+      const code = await commandMain(["lane-start", target, lane], { ...env, GITHUB_JOB: scope.job, RUNNER_TEMP: temp,
+        PREVIEW_TEST_PORT: "5489", RUNNER_OS: "Linux", RUNNER_ARCH: "X64" }, { checkoutOf: () => ({ head: SHA, dirty: 0 }),
+        listCurrentCheckout: () => structuredClone(byLane), captureRunnerInfo: () => runnerInfo(lane) })
+      assert.equal(code, 0, `${scope.job} ${lane}`)
+      const expected = selectionEvidence(byLane, lane)
+      assert.deepEqual(JSON.parse(readFileSync(join(target, "selection.json"), "utf8")), expected.selected, `${scope.job} ${lane}`)
+      assert.equal(readFileSync(join(target, "selection.txt"), "utf8"), expected.list, `${scope.job} ${lane}`)
+      const record = JSON.parse(readFileSync(join(target, "lane-start.json"), "utf8"))
+      assert.deepEqual([record.lane, record.selection.count, record.selection.listSha256], [lane, byLane[lane].length, hash(expected.list)],
+        `${scope.job} ${lane}`)
+    }
+  } finally { rmSync(temp, { recursive: true, force: true }) }
+})
+
 // The profiled lanes as parallel-lane.sh runs them: PREVIEW_TRACE_PROFILE instead of the CLI --trace.
 const profiledUse = () => ({ trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true, attachments: true },
   screenshot: "only-on-failure" })
@@ -1253,7 +1278,7 @@ test("lane records and the scoped judge use the scope of their own job", async (
 // jobs and its artifacts behind the GitHub API, and the checkout and listings of the judged commit. runnerInfos gives a
 // lane's runner-info.json content (undefined: no file); every other lane has runnerInfo(lane). listCurrentListings
 // assumes that the run's lanes use different projects (the scoped Components lanes), since their tests share one file.
-function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runnerInfos = {}, changes = {} } = {}) {
+function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runnerInfos = {}, changes = {}, extraArtifacts = [] } = {}) {
   const inputs = inputHashes()
   const states = {}
   // Each lane's one test has its own file (a Pages spec file of its shard for pages-chromium-1 and -2), so that the lanes'
@@ -1273,7 +1298,7 @@ function judgeRun({ scope = LANE_SCOPES.full, lanes = Object.keys(LANES), runner
   const jobs = [...lanes.map((lane) => states[lane].job), job(20, "plan"), { ...job(21, "static"), steps: ["Static typecheck",
     "Static preview build", "Static design tokens"].map((name, i) => ({ name, number: i + 1, status: "completed", conclusion: "success" })) },
     ...(scope === LANE_SCOPES.full ? [job(22, "preview-full-run1")] : [])]
-  const artifacts = lanes.map((lane) => ({ name: `${scope.prefix}-47-2-${lane}` }))
+  const artifacts = [...lanes.map((lane) => ({ name: `${scope.prefix}-47-2-${lane}` })), ...extraArtifacts.map((name) => ({ name }))]
   // A lane outside the run has one test of its own file, so that the group listings cover all nine lanes.
   const laneTest = (lane) => states[lane]?.t ?? rawTest(PROFILED[lane]?.[1] ?? UNPROFILED[lane], laneFile(lane), "works")
   const listing = (tests) => ({ config: { projects: ALL_PROJECTS.map((name) => ({ name })) }, errors: [], stats: { unexpected: 0 },
@@ -1349,6 +1374,37 @@ test("aggregate and judge pass on the raw evidence alone with lanes whose runner
     rmSync(temp, { recursive: true, force: true })
     run.cleanup()
   }
+})
+
+// collectRaw rejects an artifact of this attempt that matches no lane of LANES before it downloads the lanes' ZIPs
+// (requireCurrentLaneArtifacts). The lanes' own artifacts alone pass; with the former pages-chromium artifact, or an
+// artifact of a lane that does not exist, aggregate and judge fail.
+test("aggregate and judge fail when the attempt has an extra artifact that matches no lane, such as the former pages-chromium", async (t) => {
+  t.mock.method(console, "log", () => {})
+  t.mock.method(console, "error", () => {})
+  const temp = mkdtempSync(join(tmpdir(), "parallel-judge-extra-artifact-"))
+  const needs = { plan: { result: "success" }, static: { result: "success" },
+    "preview-full-run1": { result: "success", outputs: { review_eligible: "false" } } }
+  const judgeEnv = { ...env, GITHUB_TOKEN: "token", NEEDS_JSON: JSON.stringify(needs) }
+  try {
+    for (const extra of [[], ["preview-full-47-2-pages-chromium"], ["preview-full-47-2-pages-chromium-3"]]) {
+      const run = judgeRun({ extraArtifacts: extra })
+      try {
+        for (const [command, file] of [["aggregate", "raw-verdict.json"], ["judge", "verdict.json"]]) {
+          const dir = join(temp, `${command}-${extra.length ? extra[0] : "none"}`)
+          const code = await commandMain([command, dir], judgeEnv, run.deps)
+          const verdict = JSON.parse(readFileSync(join(dir, file), "utf8"))
+          if (!extra.length) {
+            assert.deepEqual([code, verdict.verdict, verdict.reasons], [0, "pass", []], command)
+            continue
+          }
+          assert.deepEqual([code, verdict.verdict, verdict.decision], [1, "fail", "error"], `${command} ${extra[0]}`)
+          assert.deepEqual(verdict.reasons, [`GitHub attempt artifacts differ from the 9 expected lanes: missing [], extra ${JSON.stringify(extra)}, repeated []`],
+            `${command} ${extra[0]}`)
+        }
+      } finally { run.cleanup() }
+    }
+  } finally { rmSync(temp, { recursive: true, force: true }) }
 })
 
 test("the scoped judge passes on the raw evidence alone with a planned lane without runner-info.json", async (t) => {
