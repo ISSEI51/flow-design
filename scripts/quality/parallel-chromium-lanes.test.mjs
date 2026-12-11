@@ -121,6 +121,38 @@ test("a Pages listing whose files all belong to one shard leaves the other shard
   assert.throws(() => selection.selectionFromListings(listings(shard1.slice(0, 3))), /lane partition is incomplete/)
 })
 
+// The partition is complete only when the lanes together hold every test of the full listing once. A test that only
+// the full listing has is in no group (the groups select fewer tests than the full listing); a Pages file outside the
+// table is still in one of the two shards, so the lanes hold exactly as many tests as the full listing.
+test("the lanes hold every full listing test once; a test that only the full listing has fails the lane partition", () => {
+  const shard1 = Object.keys(selection.PAGES_CHROMIUM_SHARDS).filter((file) => selection.PAGES_CHROMIUM_SHARDS[file] === 1)
+  const shard2 = Object.keys(selection.PAGES_CHROMIUM_SHARDS).filter((file) => selection.PAGES_CHROMIUM_SHARDS[file] === 2)
+  const files = [shard1[0], shard2[0], "pages-zz-new-a.spec.ts", "pages-zz-new-b.spec.ts"]
+  const byLane = selection.selectionFromListings(listings(files))
+  const full = selection.testsOf(listings(files).full).length
+  assert.equal(full, (3 + files.length * 2) * 4)
+  assert.equal(Object.values(byLane).reduce((sum, tests) => sum + tests.length, 0), full)
+  assert.deepEqual(Object.values(byLane).flatMap(ids).sort(), ids(selection.testsOf(listings(files).full)).sort())
+  const input = listings(files)
+  input.full = report([...input.full.suites, spec("pages-zz-full-only.spec.ts", "only in the full listing", ["desktop"])])
+  assert.throws(() => selection.selectionFromListings(input),
+    { message: `lane partition is incomplete: the groups select ${full} of the ${full + 1} full listing tests` })
+})
+
+test("lanePartitionProblem compares the sum of the lanes with the full listing and rejects an empty lane", () => {
+  const lanes = (counts) => Object.fromEntries(Object.keys(LANE_WORKERS).map((lane) => [lane, Array.from({ length: counts[lane] ?? 1 }, (_, i) => ({ i }))]))
+  assert.equal(selection.lanePartitionProblem({ universeSize: 9, assignedSize: 9, byLane: lanes({}) }), null)
+  // a test put in no lane, and a test put in two lanes
+  assert.equal(selection.lanePartitionProblem({ universeSize: 10, assignedSize: 10, byLane: lanes({}) }),
+    "lane partition is incomplete: the lanes hold 9 tests, the full listing 10")
+  assert.equal(selection.lanePartitionProblem({ universeSize: 9, assignedSize: 9, byLane: lanes({ "pages-chromium-2": 2 }) }),
+    "lane partition is incomplete: the lanes hold 10 tests, the full listing 9")
+  assert.equal(selection.lanePartitionProblem({ universeSize: 10, assignedSize: 9, byLane: lanes({}) }),
+    "lane partition is incomplete: the groups select 9 of the 10 full listing tests")
+  assert.equal(selection.lanePartitionProblem({ universeSize: 9, assignedSize: 9, byLane: lanes({ "pages-chromium-1": 2, "pages-chromium-2": 0 }) }),
+    "lane partition is incomplete: no test in pages-chromium-2")
+})
+
 const laneJobName = (lane) => `preview-full-run1 (${lane})`
 function jobListing(lanes) {
   const jobs = [...lanes.map((lane, i) => ({ id: 200 + i, name: laneJobName(lane), run_id: 123, run_attempt: 1 })),

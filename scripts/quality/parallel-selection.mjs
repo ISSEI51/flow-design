@@ -151,6 +151,20 @@ export function testListLine(test) {
   return `[${test.project}] › ${test.file} › ${test.titles.join(" › ")}`
 }
 
+/**
+ * Why a lane partition is not complete, or null. The group listings must select every test of the full listing
+ * (assignedSize), the lanes together must hold as many tests as the full listing (a test put in no lane or in two lanes
+ * changes the sum), and every lane must have a test.
+ */
+export function lanePartitionProblem({ universeSize, assignedSize, byLane }) {
+  if (assignedSize !== universeSize) return `lane partition is incomplete: the groups select ${assignedSize} of the ${universeSize} full listing tests`
+  const held = Object.values(byLane).reduce((sum, tests) => sum + tests.length, 0)
+  if (held !== universeSize) return `lane partition is incomplete: the lanes hold ${held} tests, the full listing ${universeSize}`
+  const empty = Object.keys(byLane).filter((lane) => !byLane[lane].length)
+  if (empty.length) return `lane partition is incomplete: no test in ${empty.join(", ")}`
+  return null
+}
+
 export function selectionFromListings(listings) {
   const sets = {}
   for (const group of GROUPS) {
@@ -175,7 +189,8 @@ export function selectionFromListings(listings) {
       : group === "patterns" ? `patterns-chromium-${test.project}` : group === "pages" ? pagesChromiumLaneOf(test.file) : `${group}-chromium`
     byLane[lane].push(test)
   }
-  if (assigned.size !== universe.size || Object.values(byLane).some((tests) => !tests.length)) throw new Error("lane partition is incomplete")
+  const problem = lanePartitionProblem({ universeSize: universe.size, assignedSize: assigned.size, byLane })
+  if (problem) throw new Error(problem)
   for (const [lane, tests] of Object.entries(byLane)) {
     const projects = LANES[lane].projects
     if (tests.some((test) => !projects.includes(test.project))) throw new Error(`${lane} contains a wrong project`)
