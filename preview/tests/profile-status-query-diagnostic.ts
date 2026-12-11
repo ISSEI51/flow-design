@@ -4,7 +4,10 @@ import type { Page, TestInfo } from "@playwright/test"
 import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failure-diagnostic"
 
 // テストだけの診断（製品のコードには含まれない）。正式の Linux の WebKit の検品で、対象の test が失敗した場合の記録を保存する。
-// 対象：Linux の WebKit project の pages-settings-profile.spec.ts の次の 2 件だけ（題名の完全一致）。ページの中の記録と、保存の条件は 2 件で同じ。
+// この注釈の spec の行番号は、診断を加えた時点のものである。main ced20d7 の spec では、:455・:464・:478・:534・:547・:548・:565 は
+// それぞれ 10 行後ろ（:465・:474・:488・:544・:557・:558・:575）、:410 は :428 にある。判定は題名と宣言の行からの差で行い、行番号には依らない
+// 対象：Linux の pages-settings-profile.spec.ts の次の 2 件だけ（題名の完全一致）。webkit project では 2 件、webkit-mobile project では :478 だけ
+// （下の isProfileStatusQueryTarget）。ページの中の記録と、保存の条件は、2 件と 2 つの project で同じ。
 //   - :478「a status query sent before the change is executed …」
 //   - :455「a late response of an earlier change does not overwrite …」。保存の値の最後に classification を 1 つ加える（下の classifyLateChangeFailure）
 // 目的（:478）：照会のボタンを押した後に、照会（operations.status）の保留の件数が 0 のまま失敗する場合に、次を区別する。
@@ -12,7 +15,7 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   - click の処理の中で照会が送られたか（handler の実行。React の root の listener は document の bubble より前に動く）
 //   - 記録そのものが欠けたか（初期化スクリプトがない、文書が変わった、読み取りの失敗）
 // 目的（:455）：:464 で、照会のボタンを押した後も最初の不明の文のままで失敗する場合の観測を、固定の名前で記録する（判断は classifyLateChangeFailure）。
-//   記録は :478 と同じもの（押下の各段階、照会の件数、ボタンと password-status の要素の連番、要求と保留の通し番号）を使い、新しい値は記録しない
+//   記録は :478 と同じ（イベント座標と失敗保存時の配置の読み取りは :455 と :478 の両方にある。下の「各時点」の項）。:534 の記録内容は変えない
 //
 // - 名前は観測だけを表し、原因（handler が動かなかった、画面が作り直された、など）を示さない。
 //   no-click-on-button：照会のボタンに click の記録がない、またはボタンの外。click-reached-no-query：click の capture と bubble が
@@ -28,7 +31,9 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   再利用する :410 の初期化スクリプトの 2 つ（click の capture と bubble）。照会のボタンの click では、React の handler の前に
 //   診断の callback が 2 つ（:410 と追加の capture）動く。対象の test が成功する場合も、これらの記録用の callback は押下のたびに動く。
 //   画面全体の監視（MutationObserver、タイマー、ポーリング）はしない。照会のボタンが文書に現れる前の押下は、件数だけを数える
-// - 各時点で記録するのは、既知の分類、ページの中だけの要素の連番、最初の記録からの相対時刻、件数、真偽値だけである。
+// - 各時点では既知の分類、ページの中だけの要素の連番、相対時刻、件数、真偽値を記録する。
+//   :455 と :478（webkit-mobile の :478 を含む）の押下イベントには座標だけを加える。矩形・既知の scroll 領域・visualViewport・hit test は
+//   失敗保存時にだけ取得し、イベント後の値として保存する。hit test は最後のイベントの座標で行う（記録の上限で捨てたイベントを含む）。
 //   入力値、パスワード、payload、操作 ID、利用者・組織の ID、画面の文、例外の文、selector、URL は保存しない
 // - 保存は、対象で、元の結果が想定と違った場合だけ。読み取りに失敗した場合も、その分類だけを保存する（記録の欠落を区別するため）。
 //   例外は外へ出さない。成功の経路では、Node のファイルの入出力も、ページの読み取りもしない
@@ -57,9 +62,15 @@ type Row = Record<string, unknown>
 type TargetInfo = { project: { name: string }; title: string }
 type ResultInfo = TargetInfo & { status?: string; expectedStatus: string }
 
-/** 対象：Linux、webkit project、題名の完全一致（:478 と :455 の 2 件）。:410 と、ほかの project・OS・題名は対象にしない */
+/**
+ * 対象：Linux、題名の完全一致。webkit project の :478 と :455 の 2 件と、webkit-mobile project の :478 だけ。
+ * :478 の照会の保留が 0 件のままの失敗は、記録のない webkit-mobile でも 3 回あった（run 47914562857、48014395390、48056074109）。
+ * :410 と、ほかの project・OS・題名は対象にしない
+ */
 export function isProfileStatusQueryTarget(info: TargetInfo, platform: string = process.platform) {
-  return platform === "linux" && info.project.name === "webkit" && (info.title === PROFILE_STATUS_QUERY_TITLE || info.title === PROFILE_LATE_CHANGE_TITLE)
+  return platform === "linux" && (
+    (info.project.name === "webkit" && (info.title === PROFILE_STATUS_QUERY_TITLE || info.title === PROFILE_LATE_CHANGE_TITLE)) ||
+    (info.project.name === "webkit-mobile" && info.title === PROFILE_STATUS_QUERY_TITLE))
 }
 
 /** 保存するか：対象（Linux の条件を含む）で、元の結果が想定と違った場合だけ。結果の条件は :410 と同じだが、:410 の hooks には OS の条件がない */
@@ -136,8 +147,12 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
   const tail: Record<string, unknown>[] = []
   const entryLimit = typeof limits === "number" ? limits : limits.entries
   const tailLimit = typeof limits === "number" ? 0 : limits.tail
+  // :455・:478 は数値の上限を渡す。tail を持つ :534 の記録内容は従来どおりにする
+  const captureEventPoint = typeof limits === "number"
   let t0: number | null = null
   let seq = 0
+  // 最後のイベントの通し番号・相対時刻・座標（記録の上限で捨てたイベントを含む）。失敗保存時の hit test だけに使う
+  let lastPoint: { seq: number; dt: number; clientX: number; clientY: number } | null = null
   let dropped = 0
   let ignored = 0
   const focus = () => {
@@ -156,6 +171,42 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
     const ui: Row = window.__fdReauthFailureProbe?.ui() ?? {}
     return { buttonPresent: document.querySelector(BUTTON) !== null, focus: focus(), category: ui.category ?? null, buttonId: ui.buttonId ?? null, statusId: ui.statusId ?? null, ...counts() }
   }
+  // read() は失敗保存時だけ呼ばれる。ここで得る配置はイベント時点の配置ではない
+  const afterEventSnapshot = () => {
+    try {
+      const button = document.querySelector(BUTTON)
+      const rect = button?.getBoundingClientRect()
+      const main = document.querySelector<HTMLElement>("[data-testid=settings-shell-main]")
+      const viewport = window.visualViewport
+      const last = lastPoint
+      const x = last?.clientX
+      const y = last?.clientY
+      // hit test をしなかった場合（イベントがない、座標が有限でない）は pointKind を null にし、non-element（結果が要素でない）と分ける
+      const tested = typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
+      const point = tested ? document.elementFromPoint(x, y) : null
+      const kind = (element: EventTarget | null) => {
+        if (!(element instanceof Element)) return "non-element"
+        if (element === button) return "button"
+        return button?.contains(element) ? "button-descendant" : "outside-button"
+      }
+      return {
+        lastEventSeq: last?.seq ?? null,
+        sinceLastEventMs: last && t0 !== null ? performance.now() - t0 - last.dt : null,
+        lastEventPoint: last ? { clientX: last.clientX, clientY: last.clientY } : null,
+        buttonRect: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
+        pointKind: tested ? kind(point) : null,
+        scroll: { windowX: window.scrollX, windowY: window.scrollY, mainTop: main?.scrollTop ?? null },
+        visualViewport: viewport ? {
+          offsetLeft: viewport.offsetLeft, offsetTop: viewport.offsetTop,
+          pageLeft: viewport.pageLeft, pageTop: viewport.pageTop,
+          width: viewport.width, height: viewport.height, scale: viewport.scale,
+        } : null,
+      }
+    } catch {
+      // 失敗時の事後観測が失敗しても、元のテストと既存の記録を妨げない
+      return null
+    }
+  }
   const note = (type: "pointerdown" | "mouseup" | "click", phase: "capture" | "bubble", event: MouseEvent) => {
     // 照会のボタンが一度も現れていない間（作り直しの前の Dialog の操作など）は、件数だけを数える
     if (t0 === null && document.querySelector(BUTTON) === null) {
@@ -165,6 +216,7 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
     const now = performance.now()
     if (t0 === null) t0 = now
     seq += 1
+    if (captureEventPoint) lastPoint = { seq, dt: now - t0, clientX: event.clientX, clientY: event.clientY }
     if (entries.length >= entryLimit && tailLimit === 0) {
       dropped += 1
       return
@@ -179,6 +231,7 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
       trusted: event.isTrusted,
       finite: Number.isFinite(event.clientX) && Number.isFinite(event.clientY),
       ...state(),
+      ...(captureEventPoint ? { clientX: event.clientX, clientY: event.clientY } : {}),
     }
     if (tailLimit > 0) {
       tail.push(record)
@@ -203,6 +256,7 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
         dropped,
         entries: entries.slice(),
         ...(tailLimit > 0 ? { tail: tail.slice() } : {}),
+        ...(captureEventPoint ? { postFailure: afterEventSnapshot() } : {}),
         final: { dt: t0 === null ? null : performance.now() - t0, ...state() },
         document: { ms: performance.now(), navigationType: navigation?.type ?? null },
       }
@@ -234,6 +288,7 @@ const types = new Set(["pointerdown", "mouseup", "click"])
 const phases = new Set(["capture", "bubble"])
 const focuses = new Set(["verify-button", "body", "other", "none"])
 const navigationTypes = new Set(["navigate", "reload", "back_forward", "prerender"])
+const targetKinds = new Set(["button", "button-descendant", "outside-button", "non-element"])
 const integer = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null)
 const boolean = (v: unknown) => (typeof v === "boolean" ? v : null)
 const member = (v: unknown, set: Set<string>) => (typeof v === "string" && set.has(v) ? v : null)
@@ -242,6 +297,31 @@ const relative = (v: unknown) => (typeof v === "number" && Number.isFinite(v) &&
 /** 経過時間（ms）。有限、0 以上、1 時間以下だけ。1ms に丸める */
 const duration = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 3_600_000 ? Math.round(v) : null)
 const object = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : {})
+/** 位置だけを保存する。異常値・任意の文字列は null にし、0.01 CSS px に丸める */
+const coordinate = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1_000_000 ? Math.round(v * 100) / 100 : null)
+const extent = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1_000_000 ? Math.round(v * 100) / 100 : null)
+const scale = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 100 ? Math.round(v * 1000) / 1000 : null)
+const postFailure = (v: unknown) => {
+  if (v === null) return null
+  const g = object(v)
+  const rect = object(g.buttonRect)
+  const scroll = object(g.scroll)
+  const viewport = object(g.visualViewport)
+  const point = object(g.lastEventPoint)
+  return {
+    observedAt: "after-event-during-failure-save" as const,
+    lastEventSeq: integer(g.lastEventSeq), sinceLastEventMs: relative(g.sinceLastEventMs),
+    lastEventPoint: g.lastEventPoint === null ? null : { clientX: coordinate(point.clientX), clientY: coordinate(point.clientY) },
+    buttonRect: g.buttonRect === null ? null : { x: coordinate(rect.x), y: coordinate(rect.y), width: extent(rect.width), height: extent(rect.height) },
+    pointKind: member(g.pointKind, targetKinds),
+    scroll: { windowX: coordinate(scroll.windowX), windowY: coordinate(scroll.windowY), mainTop: coordinate(scroll.mainTop) },
+    visualViewport: g.visualViewport === null ? null : {
+      offsetLeft: coordinate(viewport.offsetLeft), offsetTop: coordinate(viewport.offsetTop),
+      pageLeft: coordinate(viewport.pageLeft), pageTop: coordinate(viewport.pageTop),
+      width: extent(viewport.width), height: extent(viewport.height), scale: scale(viewport.scale),
+    },
+  }
+}
 const state = (v: unknown) => {
   const s = object(v)
   return {
@@ -256,7 +336,7 @@ const state = (v: unknown) => {
 }
 const entry = (v: unknown) => {
   const e = object(v)
-  return { seq: integer(e.seq), type: member(e.type, types), phase: member(e.phase, phases), dt: relative(e.dt), inButton: boolean(e.inButton), trusted: boolean(e.trusted), finite: boolean(e.finite), ...state(e) }
+  return { seq: integer(e.seq), type: member(e.type, types), phase: member(e.phase, phases), dt: relative(e.dt), inButton: boolean(e.inButton), trusted: boolean(e.trusted), finite: boolean(e.finite), ...state(e), ...(Object.hasOwn(e, "clientX") ? { clientX: coordinate(e.clientX), clientY: coordinate(e.clientY) } : {}) }
 }
 
 /** 失敗した断言の行（spec の stack の行番号だけ。文は読まない）。テストの宣言の行からの差も返す */
@@ -291,7 +371,8 @@ export function sanitizeProfileStatusQuery(raw: unknown, context: ProfileStatusQ
   const doc = object(added.document)
   const safe = {
     kind: "profile-status-query-diagnostic",
-    version: 1,
+    // 2：押下の記録の clientX・clientY と、added.postFailure を加えた
+    version: 2,
     platform: typeof context.platform === "string" ? (platforms.has(context.platform) ? context.platform : "other") : null,
     read: { ok: boolean(context.read?.ok), reason: member(context.read?.reason, reasons), ms: duration(context.read?.ms) },
     sinceInstallMs: duration(context.sinceInstallMs),
@@ -303,6 +384,7 @@ export function sanitizeProfileStatusQuery(raw: unknown, context: ProfileStatusQ
       ignoredBeforeArmed: integer(added.ignored),
       droppedEntries: integer(added.dropped),
       entries: Array.isArray(added.entries) ? added.entries.slice(0, PROFILE_STATUS_QUERY_ENTRIES).map(entry) : [],
+      ...(Object.hasOwn(added, "postFailure") ? { postFailure: postFailure(added.postFailure) } : {}),
       final: { dt: relative(object(added.final).dt), ...state(added.final) },
       document: { ms: duration(doc.ms), navigationType: member(doc.navigationType, navigationTypes) },
     },
