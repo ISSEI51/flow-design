@@ -149,7 +149,14 @@ test.describe("Record Create", () => {
     await expect(sheet).toBeVisible()
     await sheet.locator("#record-create-sheet-name").fill("株式会社シート登録")
     await sheet.locator("#record-create-sheet-region").click()
-    await page.getByRole("option", { name: "中部" }).click()
+    // 候補は scroll させずに押す。Playwright は押す操作をやり直す 4 回目に、候補へ scrollIntoView({ block: "start" }) を実行する。
+    // Sheet が scroll を止めていても、この呼び出しは背後の文書を動かし、文書の座標で置く候補の一覧も一緒に動く。一覧は次のフレームで
+    // トリガーの下へ戻るため、押してから離すまでの間にフレームが入ると、離した位置が一覧の外になり、地域が選ばれずに一覧が閉じる
+    // （Quality run 48795095397 の [mobile]）。一覧を開いている間に会社名の確認の表示が出て消え、候補が動くと、やり直しが起きる。
+    await page.getByRole("option", { name: "中部" }).click({ scroll: "none" })
+    await expect(sheet.locator("#record-create-sheet-region")).toContainText("中部")
+    // 候補を選ぶ操作で、Sheet の背後の文書は動かない
+    expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0)
     // 入力がある状態のキャンセル：閉じる前に確かめる（入力を黙って捨てない）
     await sheet.getByTestId("record-create-sheet-cancel").click()
     await expect(page.getByRole("alertdialog")).toContainText("変更を破棄しますか？")
