@@ -1,5 +1,6 @@
 // 共通の hook の検品用の画面（preview/tests/patterns-integration-hooks.spec.ts）。画面には置かない。
-// preview/ssr.html の client のスクリプトを、このファイルに置き換えて開く。StrictMode で描画する。
+// preview/ssr.html の client のスクリプトを、このファイルに置き換えて開く。StrictMode で描画する（?strict=0 では StrictMode なし。
+// production の build と同じく、effect を 1 回だけ実行する）。
 // 確かめること（Patterns Integration Review の 6.3）：
 // - commit されない描画（suspend して保留した transition）が、表示中のスコープの操作と状態に影響しないこと
 // - 古い描画の関数（A → B → A の最初の A を含む）から、新しいスコープの操作を始めないこと
@@ -8,6 +9,7 @@
 // 要求は Deferred で保留し、window.__h の関数で解放する。hook の値は useEffect で記録する（commit された描画の値だけ）。
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { StrictMode, Suspense, startTransition, useEffect, useLayoutEffect, useState, type ReactNode } from "react"
+import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
 
 import { useBulkAction, useBulkSelection } from "@/patterns/bulk-selection"
@@ -32,6 +34,7 @@ let setScopeState: (s: string) => void = () => undefined
 let setTextState: (f: (t: Record<string, string>) => Record<string, string>) => void = () => undefined
 let setQState: (s: string) => void = () => undefined
 let setServerState: (f: (t: Record<string, boolean>) => Record<string, boolean>) => void = () => undefined
+let setProbeMountedState: (mounted: boolean) => void = () => undefined
 
 function BulkProbe({ scope }: { scope: string }) {
   const b = useBulkAction<unknown, unknown>({
@@ -118,6 +121,130 @@ function FormProbe({ scope }: { scope: string }) {
   return <pre data-testid="form">{JSON.stringify({ scope, name: form.values.name, status: form.status, formError: form.formError })}</pre>
 }
 
+// 最初の passive effect より前に始めた自動保存（検品は、ボタンが最初に現れた commit の、passive effect の前に押す）。
+// 製品が確かめた値を markSaved で保存済みにし、同じ操作の中で flush で今の値を保存する経路（製品の画面にはない）。
+// StrictMode の effect の再実行（cleanup → setup）の後も、保存の結果を反映し、保存に渡した signal を中止しないこと。
+function MountAutosaveProbe() {
+  const autosave = useAutosave<string>({ value: "a0", delayMs: 600000, save: (v, { signal }) => deferred("mount-autosave", "A", signal, v) })
+  return (
+    <div>
+      <button
+        type="button"
+        data-testid="mount-autosave-flush"
+        onClick={() => {
+          autosave.markSaved("checked")
+          void autosave.flush().then((ok) => log.push({ kind: "mount-autosave-flushed", ok }))
+        }}
+      >
+        markSaved and flush
+      </button>
+      <pre data-testid="mount-autosave">{JSON.stringify({ status: autosave.status })}</pre>
+    </div>
+  )
+}
+
+// 最初の passive effect より前に始めた明示的な保存（検品は、ボタンが最初に現れた commit の、passive effect の前に押す）。
+// 初期値で保存できるフォーム（requireChanges なし、必須の項目を初期値で満たす）。
+// StrictMode の effect の再実行（cleanup → setup）の後も、保存の結果を反映し、submitting のまま残らないこと。
+function MountFormProbe() {
+  const form = useFormState<{ name: string }>({ initialValues: { name: "初期の名前" }, fields: { name: { label: "名前", required: true } } })
+  const submit = form.handleSubmit((values) => deferred("mount-form", "A", undefined, values))
+  return (
+    <div>
+      <button type="button" data-testid="mount-form-submit" onClick={() => void submit().then((ok) => log.push({ kind: "mount-form-submitted", ok }))}>
+        submit
+      </button>
+      <pre data-testid="mount-form">{JSON.stringify({ status: form.status, submitting: form.submitting })}</pre>
+    </div>
+  )
+}
+
+// 利用する側の mount の useEffect で始めた保存（下書きの自動送信、初回の設定の自動保存など）。DevTools の hook を使わない。
+// StrictMode の effect の再実行は、hook の cleanup と setup の後に、この effect をもう一度実行する（2 回目の保存は、保存中のため始めない）。
+// 再実行の後も、最初の保存の結果を反映し、保存中のまま残らないこと。
+function AutoFormProbe() {
+  const form = useFormState<{ name: string }>({ initialValues: { name: "初期の名前" }, fields: { name: { label: "名前", required: true } } })
+  const submit = form.handleSubmit((values) => deferred("auto-form", "A", undefined, values))
+  useEffect(() => {
+    void submit().then((ok) => log.push({ kind: "auto-form-submitted", ok }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return <pre data-testid="auto-form">{JSON.stringify({ status: form.status, submitting: form.submitting })}</pre>
+}
+
+function AutoInstantProbe() {
+  const s = useInstantSave<boolean>({ value: false, save: (next, { signal }) => deferred("auto-instant", "A", signal, next) })
+  useEffect(() => {
+    log.push({ kind: "auto-instant-change", ok: s.change(true) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return <pre data-testid="auto-instant">{JSON.stringify({ value: s.value, status: s.status })}</pre>
+}
+
+function AutoAutosaveProbe() {
+  const autosave = useAutosave<string>({ value: "a0", delayMs: 600000, save: (v, { signal }) => deferred("auto-autosave", "A", signal, v) })
+  useEffect(() => {
+    // 製品が確かめたサーバーの値を保存済みにし、今の値を保存する
+    autosave.markSaved("server")
+    void autosave.flush().then((ok) => log.push({ kind: "auto-autosave-flushed", ok }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return <pre data-testid="auto-autosave">{JSON.stringify({ status: autosave.status })}</pre>
+}
+
+// アンマウントの処理の中の flush()（useAutosave より後に宣言した useLayoutEffect の cleanup で、未保存の値を保存する）。
+// ?strict=0 で開く。保存を送り、その signal を中止しないこと（flush() は結果を使わずに false を返す）。
+function UnmountFlushProbe({ value }: { value: string }) {
+  const autosave = useAutosave<string>({ value, delayMs: 600000, save: (v, { signal }) => deferred("unmount-flush", "A", signal, v) })
+  const flush = autosave.flush
+  useLayoutEffect(() => () => void flush().then((ok) => log.push({ kind: "unmount-flush-flushed", ok })), [flush])
+  return <pre data-testid="unmount-flush">{JSON.stringify({ value, status: autosave.status })}</pre>
+}
+
+// 保存の応答の解決と、同期のアンマウント（flushSync）を同じ処理の中で行う（__h.resolveThenUnmount）。?strict=0 で開く。
+// 応答の処理は、アンマウントの cleanup の後の microtask より前に実行されるため、世代ではなく、マウントしていないことで結果を捨てる。
+function ResolveUnmountProbe({ value }: { value: string }) {
+  const form = useFormState<{ name: string }>({ initialValues: { name: "初期の名前" }, fields: { name: { label: "名前", required: true } } })
+  const submit = form.handleSubmit((values) => deferred("resolve-unmount-form", "A", undefined, values), {
+    onSuccess: () => log.push({ kind: "resolve-unmount-onSuccess" }),
+  })
+  const autosave = useAutosave<string>({ value, delayMs: 600000, save: (v, { signal }) => deferred("resolve-unmount-autosave", "A", signal, v) })
+  useEffect(() => {
+    hooks.resolveUnmount = {
+      submit: () => void submit().then((ok) => log.push({ kind: "resolve-unmount-submitted", ok })),
+      flush: () => void autosave.flush().then((ok) => log.push({ kind: "resolve-unmount-flushed", ok })),
+    }
+  })
+  return (
+    <pre data-testid="resolve-unmount">{JSON.stringify({ form: form.status, submitting: form.submitting, value, autosave: autosave.status })}</pre>
+  )
+}
+
+// Suspense が保存中の内容を隠して再び表示する（?strict=0 で開く。__h.setScope("suspend:A") の更新（startTransition の外の更新）で、
+// Gate が suspend し、Suspense が fallback を表示する。__h.setScope("A") で再表示する。hook のスコープは A のまま）。
+// 再表示の後に届いた結果を反映し、保存中のまま残らないこと。scope を変えた後と reset の後の結果は、再表示でも使わないこと
+function HideShowProbe({ scope, value }: { scope: string; value: string }) {
+  const form = useFormState<{ name: string }>({ initialValues: { name: `${scope}-name` }, fields: { name: { label: "名前", required: true } }, scopeKey: scope })
+  const submit = form.handleSubmit((values) => deferred("hide-show-form", scope, undefined, values), {
+    onSuccess: () => log.push({ kind: "hide-show-onSuccess", scope }),
+  })
+  const instant = useInstantSave<boolean>({ value: false, scopeKey: scope, save: (next, { signal }) => deferred("hide-show-instant", scope, signal, next) })
+  const autosave = useAutosave<string>({ value, scopeKey: scope, delayMs: 600000, save: (v, { signal }) => deferred("hide-show-autosave", scope, signal, v) })
+  useEffect(() => {
+    hooks.hideShow = {
+      submit: () => void submit().then((ok) => log.push({ kind: "hide-show-submitted", scope, ok })),
+      reset: () => log.push({ kind: "hide-show-reset", ok: form.reset() }),
+      change: (next: boolean) => log.push({ kind: "hide-show-change", ok: instant.change(next) }),
+      flush: (label: string) => void autosave.flush().then((ok) => log.push({ kind: "hide-show-flushed", label, ok })),
+    }
+  })
+  return (
+    <pre data-testid="hide-show">
+      {JSON.stringify({ scope, form: form.status, submitting: form.submitting, instant: instant.status, value, autosave: autosave.status })}
+    </pre>
+  )
+}
+
 function SelectionProbe({ scope, q }: { scope: string; q: string }) {
   const s = useBulkSelection<string>({ queryKey: q, query: q, scopeKey: scope, visibleIds: ["r1", "r2"], total: 100 })
   useEffect(() => {
@@ -150,19 +277,34 @@ function Harness() {
   const [q, setQ] = useState("q1")
   setQState = setQ
   const [server, setServer] = useState<Record<string, boolean>>({ A: true, B: false })
+  const [probeMounted, setProbeMounted] = useState(true)
+  setProbeMountedState = setProbeMounted
   setScopeState = setScope
   setTextState = setTexts
   setServerState = setServer
   const actual = scope.startsWith("suspend:") ? scope.slice(8) : scope
   const which = new URLSearchParams(location.search).get("case") ?? "all"
   return (
-    <Suspense fallback={<p>suspended</p>}>
+    <Suspense fallback={<p data-testid="suspended">suspended</p>}>
       {(which === "all" || which === "bulk") && <BulkProbe scope={actual} />}
       {(which === "all" || which === "feed") && <FeedProbe scope={actual} />}
       {(which === "all" || which === "autosave") && <AutosaveProbe scope={actual} value={texts[actual] ?? ""} />}
       {(which === "all" || which === "instant") && <InstantProbe scope={actual} server={server[actual] ?? false} />}
       {(which === "all" || which === "form") && <FormProbe scope={actual} />}
       {which === "selection" && <SelectionProbe scope={actual} q={q.startsWith("suspend:") ? q.slice(8) : q} />}
+      {which === "mount-autosave" && probeMounted && <MountAutosaveProbe />}
+      {which === "mount-form" && probeMounted && <MountFormProbe />}
+      {which === "auto-form" && <AutoFormProbe />}
+      {which === "auto-instant" && <AutoInstantProbe />}
+      {which === "auto-autosave" && <AutoAutosaveProbe />}
+      {which === "unmount-flush" && probeMounted && <UnmountFlushProbe value={texts.A} />}
+      {which === "unmount-flush" && (
+        <button type="button" data-testid="unmount-probe" onClick={() => setProbeMounted(false)}>
+          unmount
+        </button>
+      )}
+      {which === "resolve-unmount" && probeMounted && <ResolveUnmountProbe value={texts.A} />}
+      {which === "hide-show" && <HideShowProbe scope={actual} value={texts[actual] ?? ""} />}
       <RaceResolver scope={actual} />
       <Gate scope={q.startsWith("suspend:") ? q : scope}>
         <p data-testid="committed">{scope}</p>
@@ -185,6 +327,17 @@ const errors: Record<string, () => unknown> = {
   setQSuspended: (v: string) => startTransition(() => setQState(`suspend:${v}`)),
   setText: (scope: string, v: string) => setTextState((t) => ({ ...t, [scope]: v })),
   setServer: (scope: string, v: boolean) => setServerState((t) => ({ ...t, [scope]: v })),
+  /** 検品用の部品（mount-autosave、mount-form、unmount-flush、resolve-unmount）をアンマウントする */
+  unmountProbe: () => setProbeMountedState(false),
+  /** 保留中の要求のうち、values に kind がある要求を解決し、同じ処理の中で検品用の部品を同期にアンマウントする（flushSync） */
+  resolveThenUnmount: (values: Record<string, unknown>) => {
+    for (const c of calls) {
+      if (c.done || !(c.kind in values)) continue
+      c.done = true
+      c.resolve(values[c.kind])
+    }
+    flushSync(() => setProbeMountedState(false))
+  },
   keep: (name: string) => void kept.set(name, { ...hooks }),
   hook: (name: string, from?: string) => (from ? kept.get(from)! : hooks)[name],
   calls: () => calls.map(({ id, kind, scope, payload, done, aborted }) => ({ id, kind, scope, payload, done, aborted: aborted() })),
@@ -201,9 +354,14 @@ const errors: Record<string, () => unknown> = {
   log: () => log,
   dom: (id: string) => document.querySelector(`[data-testid=${id}]`)?.textContent ?? null,
 }
+const strict = new URLSearchParams(location.search).get("strict") !== "0"
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
+  strict ? (
+    <StrictMode>
+      <Harness />
+    </StrictMode>
+  ) : (
     <Harness />
-  </StrictMode>
+  )
 )
 ;(window as any).__ready = true

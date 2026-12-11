@@ -82,6 +82,8 @@ Data Browsing v0.1 の状態管理と競合させない。取得は `useBrowseDa
 
 `useScopeGuard` の世代の更新と AbortController の中止は、commit の時点（layout effect）で行い、描画の中では行わない。破棄された描画、StrictMode の 2 回目の描画、中断された Concurrent Rendering の描画が、画面に表示しているスコープの有効な要求を中止しないためである。描画の中の照合は、hook がその描画で返した値（その描画のスコープを持つ。スコープごとに別のオブジェクト）で行い、新しいスコープの最初の描画から前のスコープの状態を表示しない。返す値は、commit された世代に結び付く。前のスコープの描画で返した値と、A → B → A の最初の A の描画で返した値（古い画面や Toast の closure）から `begin` と `capture` を呼ぶと、最初から無効な Ticket と Snapshot を返し、現在の処理を無効にしない。そのため、利用する側は、最初の描画の関数を購読、タイマー、依存配列が空の effect に保持しない（最新の関数を ref から呼ぶ。ref の更新は commit の後に行う）。処理のキーの記録は `release(ticket)` で消し、スコープの変更とアンマウントですべて消す（長時間の利用で増え続けない）。
 
+StrictMode の effect の再実行（開発の build で、mount の直後に cleanup と setup をもう一度実行する）でも、`useScopeGuard` は世代を進め、待機を中止する。effect の中で始めた処理（取得など）は、再実行の setup が始め直す。一方、利用者の操作で始めた処理（保存など）は始め直されず、それを表す製品の state（保存中など）は残る。`useInstantSave` は、同じスコープで layout effect を再び実行したときに（StrictMode の再実行と、Suspense の再表示）、実行中の処理を新しい世代の Ticket で引き継ぐ。引き継がないと、結果が届いても反映できず、処理中のまま残る。`useInstantSettings` と `useSettingsForm` は引き継がない（既知の制限）。利用する側の mount の `useEffect` で始めた保存は、再実行でその effect がもう一度保存を送り（要求は 2 件。1 件目の `AbortSignal` は中止される）、2 件目の結果を反映する。effect の本体を ref で 1 回だけ実行する場合と、commit の中（layout effect、ref の callback など）で始めた場合は、開発の build で、応答の後も `saving`（`useInstantSettings` は `pending` も true）のまま残る。
+
 `useScopeGuard` は、サーバーでの処理の順序、取り消し、冪等性、認可を保証しない。クライアントが最新の応答だけを表示しても、サーバーの値が最新であるとは限らない（製品の API の契約。下の「製品の責務」）。
 
 ### 守ること
