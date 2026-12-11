@@ -158,7 +158,8 @@ const popupFollows = (description) => {
  * key here stay outside this allowance; PAGE-ERRORS and POINTER-GUARD remain independently checked from the raw log
  * below. A pull request that adds a runtime annotation type to preview/tests registers it here in the same pull request
  * (docs/quality/ci-verification.md); the unit test "every runtime annotation type that preview/tests appends is
- * registered" in parallel-full-ci.test.mjs fails in the static job otherwise.
+ * registered" in parallel-full-ci.test.mjs fails in the static job otherwise, for a type appended by
+ * `.annotations.push` or `.unshift`.
  */
 const RUNTIME_DIAGNOSTICS = Object.freeze({
   // preview/tests/page-errors.ts
