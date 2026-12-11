@@ -22,4 +22,4 @@
 
 ## v0.1.1 公開での扱い
 
-2026-12-11 の所有者判断により、v0.1.1 の Pages gate は v0.1.0 と同じ条件（承認SHAの最新 `main` push の Quality run の最新attemptで、`plan`、`static`、`site-browser`、`registry-install` が成功していること）を使用し、`preview-full-run1`、`preview-full-review`、`preview-full` の結果を要求しない。正式 Linux 全件検品は承認SHAで起動し、上の手順で原票を保全する。生の失敗は成功に書き換えず、承認済みとしても扱わない。失敗ごとの記録は、既知事項として v0.1.1 GitHub Release の補足に開示する。[手順](../web/registry-gallery/release-preparation.md#v011-publication-condition)を参照する。
+2026-12-11 の所有者判断により、v0.1.1 の Pages gate は v0.1.0 と同じ条件（承認SHAの最新 `main` push の Quality run の最新attemptで、`plan`、`static`、`site-browser`、`registry-install` が成功していること）を使用し、`preview-full-run1`、`preview-full-review`、`preview-full` の結果を要求しない。正式 Linux 全件検品は承認SHAで起動し、上の手順で原票を保全する。生の失敗は成功に書き換えず、承認済みとしても扱わない。失敗ごとの記録は、既知事項として v0.1.1 GitHub Release の補足に開示する。Pages の deploy より前に、最終の全件検品で、製品・安全・セキュリティ・データ完全性・アクセシビリティ・権利に関する重大な不具合、または原因が不明な失敗が示された場合は、まだ行っていない公開の手順を行わず、所有者が判断する。Pages の deploy の後に示された場合は、Release の補足に追記し、対応を所有者が判断する。[手順](../web/registry-gallery/release-preparation.md#v011-publication-condition)を参照する。
