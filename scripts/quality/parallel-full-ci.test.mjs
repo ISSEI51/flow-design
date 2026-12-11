@@ -4,8 +4,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlin
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { LANE_SCOPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, decide, inputHashes, inspectLane, laneTrace,
-  laneTraceProfile, recordRunnerInfo, requireCurrentLaneArtifacts, requireScopedLaneArtifacts, runtimeSkipFromSource, scopedCoverageProblems,
+import { LANE_SCOPES, RUNTIME_DIAGNOSTIC_TYPES, TRACE_PROFILES, TRACE_PROFILE_LANES, collectScoped, commandMain, decide, inputHashes, inspectLane, laneTrace,
+  laneTraceProfile, recordRunnerInfo, requireCurrentLaneArtifacts, requireScopedLaneArtifacts, runtimeDiagnostic, runtimeSkipFromSource, scopedCoverageProblems,
   scopedDecision, scopedPlan, selectJobs, selectScopedJobs, staticJobProblems } from "./parallel-full-ci.mjs"
 import { enginesForLane } from "../verify/measure-runtime-versions.mjs"
 import { captureRunnerInfo } from "../verify/runner-info.mjs"
@@ -615,6 +615,129 @@ test("a named-controls annotation is accepted only as the two counts that advanc
     { type: "skip", description: "visible=12 roleMatched=12" },
     { type: "fixme", description: "visible=12 roleMatched=12" },
   ]) assert.match(reasons(annotation).join("\n"), /test annotations changed/, JSON.stringify(annotation))
+})
+
+test("the registered runtime annotation types are exactly the checked-in diagnostics", () => {
+  assert.deepEqual([...RUNTIME_DIAGNOSTIC_TYPES].sort(), ["console-environment", "field-sizing", "intl-calls", "named-controls",
+    "pointer-guard", "resize-observer-notification", "select-closing", "select-open", "select-reopened",
+    "webkit-non-finite-pointer-event"])
+  // the lookup is by own key: names of Object.prototype and near names are not registered types
+  for (const type of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf", "intl-call", "Intl-calls", "intl-calls ",
+    "select", "select-moved", "select-opened", "select-closed", "select-closing-anchor", ""])
+    assert.equal(runtimeDiagnostic({ type, description: "{}" }), false, JSON.stringify(type))
+})
+
+// Descriptions recorded by run 48730528889 (ba3e37f merged on main 65785c8): pages-analytics-overview.spec.ts and
+// pages-analytics-comparison.spec.ts (PR #59) and select-closing-anchor.spec.ts (PR #60).
+const recordedState = (transform, availableHeight, triggerY, popupY) =>
+  ({ height: 384, transform, availableHeight, triggerY, popupY, scrollY: 0 })
+const recordedFollows = JSON.stringify({ before: recordedState("translate(16px, 306.666667px)", "488.234375px", 262.8, 306.7),
+  after: recordedState("translate(16px, 298.666667px)", "496.234375px", 254.8, 298.7), notices: [] })
+const closingState = (triggerY, popupY) => ({ height: 347, transform: "translate(16px, 307px)", availableHeight: "347.234375px",
+  triggerY, popupY, scrollY: 0 })
+const recordedClosing = JSON.stringify({ opened: closingState(262.8, 307), closing: closingState(262.8, 307),
+  moved: closingState(254.8, 306.8), order: "after the position update", notices: [] })
+const ACCEPTED_RUNTIME_ANNOTATIONS = [
+  { type: "intl-calls", description: '{"dateTimeFormats":85,"formatToParts":1629}' },
+  { type: "intl-calls", description: '{"dateTimeFormats":217,"formatToParts":4628}' },
+  { type: "intl-calls", description: '{"dateTimeFormats":0,"formatToParts":0}' },
+  // intlCallsAtReady returns null when the count was not recorded; the test then fails on its own expectation
+  { type: "intl-calls", description: "null" },
+  { type: "select-open", description: recordedFollows },
+  { type: "select-reopened", description: recordedFollows },
+  { type: "select-open", description: JSON.stringify({ ...JSON.parse(recordedFollows), notices: [1520, 1534] }) },
+  { type: "select-closing", description: recordedClosing },
+  { type: "select-closing", description: JSON.stringify({ ...JSON.parse(recordedClosing), order: "no position update in 1 s", notices: [812] }) },
+]
+
+test("the runtime annotations of PR #59 and PR #60 are accepted only as the descriptions their tests write", () => {
+  const reasons = (annotations, planned = false) => judged((s) => {
+    const listed = { type: "note", description: "checked-in expectation" }
+    if (planned) {
+      s.selection.selected[0].annotations = [listed]
+      s.laneListing[0].annotations = [listed]
+      s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n")
+    }
+    s.report.suites[0].specs[0].tests[0].annotations = [...(planned ? [listed] : []), ...annotations]
+    s.report.suites[0].specs[0].tests[0].results[0].annotations = [...(planned ? [listed] : []), ...annotations]
+  }).reasons
+  for (const annotation of ACCEPTED_RUNTIME_ANNOTATIONS) {
+    assert.equal(runtimeDiagnostic(annotation), true, JSON.stringify(annotation))
+    assert.deepEqual(reasons([annotation]), [], JSON.stringify(annotation))
+    assert.deepEqual(reasons([annotation], true), [], `${JSON.stringify(annotation)} after a listed annotation`)
+  }
+  // select-closing-anchor.spec.ts appends select-open and, in another test, select-reopened; one test with several is accepted too
+  assert.deepEqual(reasons(ACCEPTED_RUNTIME_ANNOTATIONS.slice(4, 6)), [])
+  const follows = JSON.parse(recordedFollows)
+  const closing = JSON.parse(recordedClosing)
+  const without = (value, key) => Object.fromEntries(Object.entries(value).filter(([name]) => name !== key))
+  for (const annotation of [
+    { type: "intl-calls", description: "" },
+    { type: "intl-calls", description: "85 1629" },
+    { type: "intl-calls", description: '{"dateTimeFormats":85}' },
+    { type: "intl-calls", description: '{"formatToParts":1629,"dateTimeFormats":85}' },
+    { type: "intl-calls", description: '{"dateTimeFormats":85,"formatToParts":1629,"atReady":null}' },
+    { type: "intl-calls", description: '{"dateTimeFormats":85, "formatToParts":1629}' },
+    { type: "intl-calls", description: '{"dateTimeFormats":85,"formatToParts":1629}\n' },
+    { type: "intl-calls", description: '{"dateTimeFormats":-1,"formatToParts":1629}' },
+    { type: "intl-calls", description: '{"dateTimeFormats":8.5,"formatToParts":1629}' },
+    { type: "intl-calls", description: '{"dateTimeFormats":"85","formatToParts":1629}' },
+    { type: "intl-calls", description: '{"dateTimeFormats":85.0,"formatToParts":1629}' },
+    { type: "intl-calls", description: "[85,1629]" },
+    { type: "intl-calls", description: "{}" },
+    { type: "intl-calls", description: "Null" },
+    { type: "intl-calls", description: null },
+    { type: "intl-calls" },
+    { type: "intl-calls", description: "null", note: "extra key" },
+    { type: "select-open", description: recordedClosing },
+    { type: "select-closing", description: recordedFollows },
+    { type: "select-open", description: JSON.stringify(without(follows, "notices")) },
+    { type: "select-open", description: JSON.stringify({ ...follows, extra: 1 }) },
+    { type: "select-open", description: JSON.stringify({ after: follows.after, before: follows.before, notices: [] }) },
+    { type: "select-open", description: JSON.stringify({ ...follows, before: without(follows.before, "scrollY") }) },
+    { type: "select-open", description: JSON.stringify({ ...follows, before: { ...follows.before, extra: 0 } }) },
+    { type: "select-open", description: JSON.stringify({ ...follows, before: { ...follows.before, height: 383.5 } }) },
+    { type: "select-open", description: JSON.stringify({ ...follows, before: { ...follows.before, height: null } }) },
+    { type: "select-open", description: JSON.stringify({ ...follows, before: { ...follows.before, transform: 0 } }) },
+    { type: "select-open", description: JSON.stringify({ ...follows, before: { ...follows.before, triggerY: "262.8" } }) },
+    { type: "select-open", description: JSON.stringify({ ...follows, notices: [12.5] }) },
+    { type: "select-open", description: JSON.stringify({ ...follows, notices: ["12"] }) },
+    { type: "select-open", description: JSON.stringify({ ...follows, notices: {} }) },
+    { type: "select-reopened", description: JSON.stringify(follows, null, 1) },
+    { type: "select-closing", description: JSON.stringify({ ...closing, order: "after a position update" }) },
+    { type: "select-closing", description: JSON.stringify(without(closing, "order")) },
+    { type: "select-closing", description: JSON.stringify({ ...closing, moved: follows.before, extra: true }) },
+    { type: "select-closing", description: JSON.stringify({ ...closing, opened: [] }) },
+    // a registered description under an unregistered type
+    { type: "select-moved", description: recordedFollows },
+    { type: "intl-call", description: '{"dateTimeFormats":85,"formatToParts":1629}' },
+    { type: "skip", description: recordedFollows },
+  ]) assert.match(reasons([annotation]).join("\n"), /test annotations changed/, JSON.stringify(annotation))
+})
+
+test("a changed planned annotation or an unregistered runtime type is rejected next to registered runtime annotations", () => {
+  const listed = { type: "issue", description: "checked-in expectation" }
+  const reasons = (runtime, planned = [listed]) => judged((s) => {
+    s.selection.selected[0].annotations = [listed]
+    s.laneListing[0].annotations = [listed]
+    s.start.selection.jsonSha256 = hash(JSON.stringify(s.selection.selected) + "\n")
+    s.report.suites[0].specs[0].tests[0].annotations = [...planned, ...runtime]
+    s.report.suites[0].specs[0].tests[0].results[0].annotations = [...planned, ...runtime]
+  }).reasons
+  const registered = ACCEPTED_RUNTIME_ANNOTATIONS.slice(0, 1).concat(ACCEPTED_RUNTIME_ANNOTATIONS.slice(4, 5))
+  assert.deepEqual(reasons(registered), [])
+  // the planned (listed) annotation changed, dropped, moved after the runtime ones or duplicated
+  for (const [runtime, planned] of [
+    [registered, [{ ...listed, description: "changed" }]],
+    [registered, [{ ...listed, type: "note" }]],
+    [registered, []],
+    [[...registered, listed], []],
+    [registered, [listed, listed]],
+  ]) assert.match(reasons(runtime, planned).join("\n"), /test annotations changed/, JSON.stringify({ runtime, planned }))
+  // an unregistered runtime type before, between or after registered runtime annotations
+  const unregistered = { type: "unexpected-diagnostic", description: "recorded" }
+  for (const runtime of [[unregistered, ...registered], [registered[0], unregistered, registered[1]], [...registered, unregistered]])
+    assert.match(reasons(runtime).join("\n"), /test annotations changed/, JSON.stringify(runtime))
 })
 
 test("a consistent but source-free runtime skip is rejected while a selected static skip is preserved", () => {

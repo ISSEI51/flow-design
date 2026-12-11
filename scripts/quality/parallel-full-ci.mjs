@@ -133,29 +133,71 @@ const abnormal = (detail) => detail.pageErrors?.unexplained || detail.pageErrors
   detail.pointerGuard?.unverified || detail.pointerGuard?.unparsed || Object.values(detail.vite ?? {}).some(Boolean) ||
   Object.values(detail.anomalies ?? {}).some(Boolean)
 const failureId = (test) => createHash("sha256").update(test.id).digest("hex")
-// These annotations are appended by checked-in tests during execution, after
-// --list has captured the static selection. Keep skip/fixme and unknown runtime
-// annotations outside this allowance; PAGE-ERRORS and POINTER-GUARD remain
-// independently checked from the raw log below.
-const runtimeDiagnostic = (annotation) => {
+const nonNegativeInteger = (v) => Number.isSafeInteger(v) && v >= 0
+const finiteNumber = (v) => typeof v === "number" && Number.isFinite(v)
+// A description that JSON.stringify wrote from an object with exactly these keys in this order: the parsed object, or null.
+const jsonObject = (description, keys) => {
+  let value
+  try { value = JSON.parse(description) } catch { return null }
+  return object(value) && Object.keys(value).join() === keys.join() && JSON.stringify(value) === description ? value : null
+}
+// preview/tests/select-closing-anchor.spec.ts: popupState (the popup's height, its positioner's transform and
+// --available-height, the rounded trigger and popup y, window.scrollY) and roNotices (rounded performance.now() values).
+const popupState = (state) => object(state) &&
+  Object.keys(state).join() === "height,transform,availableHeight,triggerY,popupY,scrollY" && nonNegativeInteger(state.height) &&
+  typeof state.transform === "string" && typeof state.availableHeight === "string" &&
+  finiteNumber(state.triggerY) && finiteNumber(state.popupY) && finiteNumber(state.scrollY)
+const roNotices = (notices) => Array.isArray(notices) && notices.every(nonNegativeInteger)
+const popupFollows = (description) => {
+  const value = jsonObject(description, ["before", "after", "notices"])
+  return !!value && popupState(value.before) && popupState(value.after) && roNotices(value.notices)
+}
+/**
+ * Runtime annotations that checked-in tests append during execution, after --list has captured the static selection,
+ * by exact type. Each entry accepts only the description that its test writes. skip, fixme and every type that is not a
+ * key here stay outside this allowance; PAGE-ERRORS and POINTER-GUARD remain independently checked from the raw log
+ * below. A pull request that adds a runtime annotation type to preview/tests registers it here in the same pull request.
+ */
+const RUNTIME_DIAGNOSTICS = Object.freeze({
+  // preview/tests/page-errors.ts
+  "console-environment": (description) => /^検品の環境から出たコンソールのエラー [1-9][0-9]* 件（記録だけ）$/.test(description),
+  "resize-observer-notification": (description) => /^ResizeObserver の通知の持ち越し [1-9][0-9]* 件（外側の Overlay の動きと、幅がトリガーに従うメニューが重なった。記録だけ。.*）$/.test(description),
+  "webkit-non-finite-pointer-event": (description) => {
+    const counts = /^座標が有限でないイベント ([0-9]+) 件、そのうえで Playwright の expectHitTarget で起きた例外 ([0-9]+) 件（(?:chromium|webkit) [0-9]+(?:\.[0-9]+)+）$/.exec(description)
+    return !!counts && (Number(counts[1]) > 0 || Number(counts[2]) > 0)
+  },
+  // preview/tests/pointer-guard.ts
+  "pointer-guard": (description) => /^[^：\r\n]+：(?:[1-9][0-9]* 回目で入力が届いた（[0-9]+ms）|入力が届いていない。届くまでやり直す|[1-9][0-9]* 回目の後、届いたことを確かめられない（[0-9]+ms）)$/.test(description),
+  // preview/tests/forms.spec.ts
+  "field-sizing": (description) => description === "supported" || description === "not supported",
+  // preview/tests/advanced.spec.ts expectVisibleControlsNamed (PR #55, a8f99d0): `visible=${total} roleMatched=${roleMatched}`,
+  // two Locator.count() values (decimal, no leading zero, 0 possible). They are read by separate calls, so the judge does
+  // not require roleMatched <= visible; the test itself checks the accessible names.
+  "named-controls": (description) => /^visible=(?:0|[1-9][0-9]*) roleMatched=(?:0|[1-9][0-9]*)$/.test(description),
+  // preview/tests/pages-analytics-overview.spec.ts and pages-analytics-comparison.spec.ts (PR #59): JSON.stringify of
+  // intlCallsAtReady (preview/tests/intl-calls.ts), the two counts at ready, or null when they were not recorded (the test
+  // then fails on its own expectation).
+  "intl-calls": (description) => {
+    if (description === "null") return true
+    const calls = jsonObject(description, ["dateTimeFormats", "formatToParts"])
+    return !!calls && nonNegativeInteger(calls.dateTimeFormats) && nonNegativeInteger(calls.formatToParts)
+  },
+  // preview/tests/select-closing-anchor.spec.ts (PR #60) expectFollowsTrigger: JSON.stringify({ before, after, notices })
+  "select-open": popupFollows,
+  "select-reopened": popupFollows,
+  // preview/tests/select-closing-anchor.spec.ts (PR #60): JSON.stringify({ opened, closing, moved, order, notices })
+  "select-closing": (description) => {
+    const value = jsonObject(description, ["opened", "closing", "moved", "order", "notices"])
+    return !!value && popupState(value.opened) && popupState(value.closing) && popupState(value.moved) &&
+      (value.order === "after the position update" || value.order === "no position update in 1 s") && roNotices(value.notices)
+  },
+})
+export const RUNTIME_DIAGNOSTIC_TYPES = Object.freeze(Object.keys(RUNTIME_DIAGNOSTICS))
+export const runtimeDiagnostic = (annotation) => {
   if (!object(annotation) || Object.keys(annotation).sort().join() !== "description,type") return false
-  const description = annotation.description
-  if (typeof description !== "string") return false
-  switch (annotation.type) {
-    case "console-environment": return /^検品の環境から出たコンソールのエラー [1-9][0-9]* 件（記録だけ）$/.test(description)
-    case "resize-observer-notification": return /^ResizeObserver の通知の持ち越し [1-9][0-9]* 件（外側の Overlay の動きと、幅がトリガーに従うメニューが重なった。記録だけ。.*）$/.test(description)
-    case "webkit-non-finite-pointer-event": {
-      const counts = /^座標が有限でないイベント ([0-9]+) 件、そのうえで Playwright の expectHitTarget で起きた例外 ([0-9]+) 件（(?:chromium|webkit) [0-9]+(?:\.[0-9]+)+）$/.exec(description)
-      return !!counts && (Number(counts[1]) > 0 || Number(counts[2]) > 0)
-    }
-    case "pointer-guard": return /^[^：\r\n]+：(?:[1-9][0-9]* 回目で入力が届いた（[0-9]+ms）|入力が届いていない。届くまでやり直す|[1-9][0-9]* 回目の後、届いたことを確かめられない（[0-9]+ms）)$/.test(description)
-    case "field-sizing": return description === "supported" || description === "not supported"
-    // preview/tests/advanced.spec.ts expectVisibleControlsNamed: `visible=${total} roleMatched=${roleMatched}`, two
-    // Locator.count() values (decimal, no leading zero, 0 possible). They are read by separate calls, so the judge does
-    // not require roleMatched <= visible; the test itself checks the accessible names.
-    case "named-controls": return /^visible=(?:0|[1-9][0-9]*) roleMatched=(?:0|[1-9][0-9]*)$/.test(description)
-    default: return false
-  }
+  const { type, description } = annotation
+  return typeof type === "string" && typeof description === "string" && Object.hasOwn(RUNTIME_DIAGNOSTICS, type) &&
+    RUNTIME_DIAGNOSTICS[type](description)
 }
 
 /** Runtime skip provenance is decided only by the source parser and bound project fixtures. */
