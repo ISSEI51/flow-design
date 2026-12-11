@@ -9,6 +9,17 @@ import { collectPageErrors } from "./page-errors"
 collectPageErrors(test)
 
 const pages = ["badge", "avatar", "tooltip", "alert", "toast", "skeleton", "progress", "billing"]
+// 各ページの h1 の名前（catalog の名前。請求書の例は、ページの見出し）
+const headings: Record<string, string> = {
+  badge: "Badge",
+  avatar: "Avatar",
+  tooltip: "Tooltip",
+  alert: "Alert",
+  toast: "Toast",
+  skeleton: "Skeleton",
+  progress: "Progress",
+  billing: "例：請求書の一括送信",
+}
 
 async function open(page: Page, id: string) {
   await page.goto(`/#/${id}`)
@@ -490,8 +501,11 @@ test.describe("screenshots", () => {
   test("capture", async ({ page }, info) => {
     test.setTimeout(60000)
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+    // 2 ページ目以降は hash だけの移動で、goto は新しいページの描画を待たずに終わる。open の h1 の待ちはどのページの h1 にも
+    // 一致するため、前のページを撮りうる。撮る前に、そのページの h1 を名前で待つ
     for (const id of pages) {
       await open(page, id)
+      await page.getByRole("heading", { level: 1, name: headings[id], exact: true }).waitFor()
       if (id === "billing") await page.getByTestId("billing-list").and(page.locator("[aria-busy=false]")).waitFor()
       await page.screenshot({ path: `${dir}/${id}.png`, fullPage: true })
     }

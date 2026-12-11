@@ -9,6 +9,8 @@ import { collectPageErrors } from "./page-errors"
 collectPageErrors(test)
 
 const pages = ["sidebar", "tabs", "breadcrumb", "card", "accordion", "separator"]
+// 各ページの h1 の名前（catalog の名前）
+const headings: Record<string, string> = { sidebar: "Sidebar", tabs: "Tabs", breadcrumb: "Breadcrumb", card: "Card", accordion: "Accordion", separator: "Separator" }
 
 // 業務アプリケーションの例（#/app）の画面ごとの h1。hash だけが違う URL への goto は同じ文書の中の移動で、新しい画面の描画を
 // 待たずに終わる。どの画面にも一致する h1 の待ちは、前の画面の h1 で終わりうるため、移動の後はその画面の h1 を名前で待つ。
@@ -1334,17 +1336,21 @@ test.describe("Breadcrumb and Card v0.1", { tag: "@webkit" }, () => {
 test.describe("screenshots", () => {
   test("capture", async ({ page, isMobile }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+    // 2 ページ目以降の移動は、すべて hash だけの移動で、goto は新しい画面の描画を待たずに終わる。open の h1 の待ちは
+    // どのページの h1 にも一致するため、前の画面を撮りうる。撮る前に、その画面の h1 を名前で待つ
     for (const id of pages) {
       await open(page, id)
+      await page.getByRole("heading", { level: 1, name: headings[id], exact: true }).waitFor()
       await page.screenshot({ path: `${dir}/nav-${id}.png`, fullPage: true })
     }
     for (const p of ["home", "customers", "customer&id=yamada", "settings"]) {
       await page.goto(`/#/app?page=${p}`)
-      await page.getByRole("heading", { level: 1 }).waitFor()
+      await page.getByRole("heading", { level: 1, name: appHeadings[p], exact: true }).waitFor()
       await page.screenshot({ path: `${dir}/app-${p.split("&")[0]}.png`, fullPage: true })
     }
     if (isMobile) {
       await page.goto("/#/app?page=customers")
+      await page.getByRole("heading", { level: 1, name: appHeadings.customers, exact: true }).waitFor()
       await page.getByRole("button", { name: "メニュー", exact: true }).click()
       await page.getByRole("dialog").waitFor()
       await page.waitForTimeout(400)
@@ -1352,7 +1358,7 @@ test.describe("screenshots", () => {
       return
     }
     await page.goto("/#/app?page=customer&id=yamada")
-    await page.getByRole("heading", { level: 1 }).waitFor()
+    await page.getByRole("heading", { level: 1, name: appHeadings["customer&id=yamada"], exact: true }).waitFor()
     await page.mouse.move(700, 450)
     await page.screenshot({ path: `${dir}/app-sidebar-expanded.png` })
     await page.getByRole("button", { name: "メニュー", exact: true }).click()

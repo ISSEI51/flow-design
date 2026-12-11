@@ -11,6 +11,8 @@ import { collectPageErrors } from "./page-errors"
 collectPageErrors(test)
 
 const docPages = ["app-shell", "navigation", "page-header", "page-layout", "section-layout"]
+// 資料のページの h1 の名前（catalog の名前）
+const docHeadings: Record<string, string> = { "app-shell": "App Shell", navigation: "Navigation", "page-header": "Page Header", "page-layout": "Page Layout", "section-layout": "Section Layout" }
 const screens = ["home", "customers", "customer&id=C-00002", "customer-new", "settings", "deals", "login"]
 
 const box = async (l: Locator) => (await l.boundingBox())!
@@ -782,20 +784,25 @@ test.describe("screenshots", () => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
     // Recharts の動き（JavaScript）は animationsDone で待てないため、動きを減らす設定で最後の状態を撮る（Chart は設定に従って動かない）
     await page.emulateMedia({ reducedMotion: "reduce" })
+    // 2 画面目以降の移動は、すべて hash だけの移動で、goto は新しい画面の描画を待たずに終わる。どの画面にも一致する h1 の待ちは、
+    // 前の画面の h1 で終わり、前の画面を撮りうる。撮る前に、その画面にだけある要素（PageLayout、h1 の名前）を待つ
     for (const s of ["home", "customers", "customer&id=C-00002", "customer-new", "settings", "login"]) {
       await openApp(page, s)
+      await screenLayout(page, s).waitFor()
       await animationsDone(page.locator("body"))
       await page.screenshot({ path: `${dir}/structure-${s.split("&")[0]}.png` })
     }
+    // Shell の例の h1（種類ごとに異なる）
+    const shellHeadings: Record<string, string> = { header: "予約", hybrid: "顧客", minimal: "見積もりの内容", bottom: "ホーム", layout: "Standard" }
     for (const t of ["header", "hybrid", "minimal", "bottom", "layout"]) {
       await page.goto(`/#/shell-examples?type=${t}`)
-      await page.getByRole("heading", { level: 1 }).waitFor()
+      await page.getByRole("heading", { level: 1, name: shellHeadings[t], exact: true }).waitFor()
       await animationsDone(page.locator("body"))
       await page.screenshot({ path: `${dir}/shell-${t}.png` })
     }
     for (const id of docPages) {
       await page.goto(`/#/${id}`)
-      await page.getByRole("heading", { level: 1 }).first().waitFor()
+      await page.getByRole("heading", { level: 1, name: docHeadings[id], exact: true }).first().waitFor()
       await animationsDone(page.locator("body"))
       await page.screenshot({ path: `${dir}/pattern-${id}.png`, fullPage: true })
     }

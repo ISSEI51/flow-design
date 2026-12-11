@@ -8,6 +8,8 @@ import { collectPageErrors } from "./page-errors"
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
 collectPageErrors(test)
 const pages = ["dialog", "alert-dialog", "popover", "dropdown-menu", "sheet", "drawer"]
+// 各ページの h1 の名前（catalog の名前）
+const headings: Record<string, string> = { dialog: "Dialog", "alert-dialog": "Alert Dialog", popover: "Popover", "dropdown-menu": "Dropdown Menu", sheet: "Sheet", drawer: "Drawer" }
 
 async function open(page: Page, id: string) {
   await page.goto(`/#/${id}`)
@@ -2191,8 +2193,11 @@ test.describe("screenshots", () => {
       await page.waitForTimeout(350)
       await page.screenshot({ path: `${dir}/${name}.png` })
     }
+    // 2 ページ目以降は hash だけの移動で、goto は新しいページの描画を待たずに終わる。open の h1 の待ちはどのページの h1 にも
+    // 一致するため、前のページを撮りうる。撮る前に、そのページの h1 を名前で待つ
     for (const id of pages) {
       await open(page, id)
+      await page.getByRole("heading", { level: 1, name: headings[id], exact: true }).waitFor()
       await page.screenshot({ path: `${dir}/${id}-page.png`, fullPage: true })
     }
     await open(page, "dialog")

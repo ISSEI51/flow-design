@@ -22,6 +22,18 @@ const pages = [
   "report-filter",
   "csv-import",
 ]
+// 各ページの h1 の名前（catalog の名前。集計条件の例と CSV 取り込みの例は、ページの見出し）
+const headings: Record<string, string> = {
+  combobox: "Combobox",
+  "multi-select": "Multi Select",
+  command: "Command",
+  calendar: "Calendar",
+  "date-picker": "Date Picker",
+  "file-upload": "File Upload",
+  empty: "Empty",
+  "report-filter": "売上の集計",
+  "csv-import": "顧客を CSV で取り込む",
+}
 
 const NOW = new Date("2026-11-25T10:00:00+09:00")
 
@@ -1802,8 +1814,11 @@ test.describe("screenshots", () => {
   test("pages and open states", async ({ page }, info) => {
     test.setTimeout(120_000)
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+    // 2 ページ目以降は hash だけの移動で、goto は新しいページの描画を待たずに終わる。open の h1 の待ちはどのページの h1 にも
+    // 一致するため、前のページを撮りうる。撮る前に、そのページの h1 を名前で待つ
     for (const id of pages) {
       await open(page, id)
+      await page.getByRole("heading", { level: 1, name: headings[id], exact: true }).waitFor()
       await page.screenshot({ path: `${dir}/${id}.png`, fullPage: true })
     }
     await open(page, "combobox")
