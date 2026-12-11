@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { test } from "node:test"
 import * as fullCi from "./parallel-full-ci.mjs"
+import * as ledger from "./preview-test-ledger.mjs"
 import * as review from "./parallel-review.mjs"
 import * as selection from "./parallel-selection.mjs"
 
@@ -66,6 +67,17 @@ test("PAGES_CHROMIUM_SHARDS assigns whole Pages spec files to shard 1 or 2; othe
     assert.equal(selection.pagesChromiumLaneOf(file), `pages-chromium-${parity}`, file)
   }
   for (const invalid of ["", undefined, null, 1]) assert.throws(() => selection.pagesChromiumLaneOf(invalid), /invalid Pages spec file/)
+})
+
+// A Pages spec file outside the table still goes to one shard (the SHA-256 fallback), but not by its measured weight,
+// and a removed or renamed file leaves an entry that no listing has. A PR that adds, renames or removes a Pages spec
+// file therefore updates PAGES_CHROMIUM_SHARDS too (docs/quality/ci-verification.md).
+test("PAGES_CHROMIUM_SHARDS lists exactly the Pages spec files of the test ledger that are not SSR files", () => {
+  const pages = [...ledger.readManifest()].filter(([file, group]) => group === "Pages" && !file.endsWith("-ssr.spec.ts"))
+    .map(([file]) => file).sort()
+  assert.ok(pages.length > 0)
+  assert.deepEqual(Object.keys(selection.PAGES_CHROMIUM_SHARDS).sort(), pages,
+    "update PAGES_CHROMIUM_SHARDS in scripts/quality/parallel-selection.mjs with the Pages spec files of preview/test-ledger.json")
 })
 
 const spec = (file, title, projects) => ({ title: file, file, specs: [{ id: `${file}-${title}`, file, title,
