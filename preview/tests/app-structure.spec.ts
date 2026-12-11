@@ -28,6 +28,20 @@ async function go(page: Page, query: string) {
 const main = (page: Page) => page.locator("main").first()
 const nav = (page: Page) => page.getByRole("navigation", { name: "メインメニュー" })
 
+// 各画面の PageLayout の data-testid（structure-screens.tsx）。並びの隣り合う画面は、すべて異なる値である。
+// ハッシュだけの移動では、openApp の h1 の待機が移動の前の画面の h1 で成り立つ。移動の前の画面の要素は、この locator に
+// 一致しないため、目的の画面が表示されたことの確認に使う
+const layouts: Record<string, string> = {
+  home: "screen-dashboard",
+  customers: "screen-customers",
+  "customer&id=C-00002": "screen-customer",
+  "customer-new": "screen-customer-new",
+  settings: "screen-settings",
+  deals: "screen-placeholder",
+  login: "screen-login",
+}
+const screenLayout = (page: Page, s: string) => page.locator(`[data-slot=page-layout][data-testid=${layouts[s]}]`)
+
 // 縦にスクロールしている領域（main と Sidebar のメニュー以外）。表などの横のスクロールは数えない。
 async function extraVerticalScrollers(page: Page) {
   return page.evaluate(() =>
@@ -104,23 +118,12 @@ test.describe("App Shell", { tag: "@webkit" }, () => {
 
   test("from 320px to 2560px: no page scroll, padding 16px / 24px", async ({ page, isMobile }) => {
     test.skip(isMobile, "画面の幅を変えて確かめる")
-    // 各画面の PageLayout の data-testid（structure-screens.tsx）。並びの隣り合う画面は、すべて異なる値である。
-    // ハッシュだけの移動では、openApp の h1 の待機が移動の前の画面の h1 で成り立つ。目的の画面の PageLayout が
-    // 表示されてから測り、その要素の余白を読む（移動の前の画面の要素は、この locator に一致しない）
-    const layouts: Record<string, string> = {
-      home: "screen-dashboard",
-      customers: "screen-customers",
-      "customer&id=C-00002": "screen-customer",
-      "customer-new": "screen-customer-new",
-      settings: "screen-settings",
-      deals: "screen-placeholder",
-      login: "screen-login",
-    }
+    // 目的の画面の PageLayout が表示されてから測り、その要素の余白を読む（screenLayout の説明）
     for (const width of [320, 390, 768, 1024, 1280, 1920, 2560]) {
       await page.setViewportSize({ width, height: 900 })
       for (const s of screens) {
         await openApp(page, s)
-        const layout = page.locator(`[data-slot=page-layout][data-testid=${layouts[s]}]`)
+        const layout = screenLayout(page, s)
         await expect(layout, `${s} at ${width}`).toBeVisible()
         expect(await noPageScroll(page), `${s} at ${width}`).toEqual({ horizontal: true, vertical: true })
         expect(await css(layout, "padding-left"), `${s} at ${width}`).toBe(width >= 768 ? "24px" : "16px")
@@ -529,6 +532,8 @@ test.describe("Page Layout", { tag: "@webkit" }, () => {
     ]
     for (const [s, w] of expected) {
       await openApp(page, s)
+      // 2 画面目以降は hash だけの移動。前の画面を測らないよう、目的の画面の PageLayout を待つ
+      await screenLayout(page, s).waitFor()
       const m = await box(main(page))
       const content = await box(page.locator("[data-slot=page-layout-content]").first())
       expect(content.width, s).toBe(w === "full" ? m.width - 48 : w)
@@ -537,6 +542,7 @@ test.describe("Page Layout", { tag: "@webkit" }, () => {
     }
     // ログイン（Minimal Shell）は Compact（400px）を中央に置く
     await openApp(page, "login")
+    await screenLayout(page, "login").waitFor()
     const content = await box(page.locator("[data-slot=page-layout-content]"))
     expect(content.width).toBe(400)
     expect(Math.abs(content.x + content.width / 2 - 960)).toBeLessThanOrEqual(1)

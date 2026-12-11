@@ -10,6 +10,16 @@ collectPageErrors(test)
 
 const pages = ["sidebar", "tabs", "breadcrumb", "card", "accordion", "separator"]
 
+// 業務アプリケーションの例（#/app）の画面ごとの h1。hash だけが違う URL への goto は同じ文書の中の移動で、新しい画面の描画を
+// 待たずに終わる。どの画面にも一致する h1 の待ちは、前の画面の h1 で終わりうるため、移動の後はその画面の h1 を名前で待つ。
+const appHeadings: Record<string, string> = {
+  home: "ホーム",
+  customers: "顧客",
+  "customer&id=yamada": "株式会社山田商事",
+  settings: "設定",
+  renewals: "更新が近い契約",
+}
+
 async function open(page: Page, id: string) {
   await page.goto(`/#/${id}`)
   await page.getByRole("heading", { level: 1 }).first().waitFor()
@@ -937,9 +947,10 @@ test.describe("Business app", { tag: "@webkit" }, () => {
   test("content width follows the purpose of the page", async ({ page, isMobile }) => {
     test.skip(isMobile, "幅の上限はデスクトップで確認する")
     await page.setViewportSize({ width: 1920, height: 1000 })
+    // 2 回目以降の goto は hash だけの移動。前の画面の幅を測らないよう、その画面の h1 を名前で待ってから測る
     const width = async (p: string) => {
       await page.goto(`/#/app?page=${p}`)
-      await page.getByRole("heading", { level: 1 }).waitFor()
+      await page.getByRole("heading", { level: 1, name: appHeadings[p], exact: true }).waitFor()
       return (await box(page.getByTestId("app-main").locator(":scope > div").last())).width
     }
     expect(await width("home")).toBe(1440)

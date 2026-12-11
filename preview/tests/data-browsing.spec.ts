@@ -1232,7 +1232,10 @@ test.describe("v0.1: layout", () => {
     const to = await box(sheet.locator("[data-slot=date-range-to]"))
     expect(Math.abs(from.width - to.width)).toBeLessThan(1)
     expect(Math.abs(from.x - to.x)).toBeLessThan(1)
+    // hash だけの移動で、goto は資料のページの描画を待たずに終わる。前の画面の Sheet の中の期間の入力（同じ data-slot）を
+    // 測らないよう、資料のページの h1 を名前で待つ
     await page.goto("/#/date-picker")
+    await page.getByRole("heading", { level: 1, name: "Date Picker", exact: true }).waitFor()
     const picker = page.locator("[data-slot=date-range-picker]").first()
     const a = await box(picker.locator("[data-slot=date-range-from]"))
     const b = await box(picker.locator("[data-slot=date-range-to]"))

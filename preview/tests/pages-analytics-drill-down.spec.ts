@@ -141,7 +141,10 @@ test.describe("Drill-down Detail", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("drill-population")).toContainText("「株」に一致した明細")
     await expect(page).toHaveURL(/sort=customerName/)
     // 明細を開く：待ち時間の間に開いた明細は、検索を適用しても閉じない
+    // この goto は hash だけの移動で、新しい URL の画面の描画を待たずに終わる。open の待ち（data-status）は前の URL の画面
+    // （並べ替えと検索の後）で成り立つため、2 ページ目（page=1）を表示したことを、現在のページのリンク「2」で待つ
     await open(page, `${base}&page=1`)
+    await expect(page.locator("[data-slot=pagination-link][aria-current=page]", { hasText: /^2$/ })).toBeVisible()
     await page.clock.pauseAt(pausePoint(t0, 2))
     await page.getByTestId("drill-search").fill("株")
     await rowsOf(page).first().getByRole("button").click()
