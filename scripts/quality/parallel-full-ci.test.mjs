@@ -710,6 +710,11 @@ test("the runtime annotations of PR #59 and PR #60 are accepted only as the desc
     { type: "select-closing", description: JSON.stringify(without(closing, "order")) },
     { type: "select-closing", description: JSON.stringify({ ...closing, moved: follows.before, extra: true }) },
     { type: "select-closing", description: JSON.stringify({ ...closing, opened: [] }) },
+    { type: "select-reopened", description: JSON.stringify({ ...follows, after: { ...follows.after, height: null } }) },
+    { type: "select-closing", description: JSON.stringify({ ...closing, opened: { ...closing.opened, transform: 0 } }) },
+    { type: "select-closing", description: JSON.stringify({ ...closing, closing: { ...closing.closing, popupY: "307" } }) },
+    { type: "select-closing", description: JSON.stringify({ ...closing, moved: { ...closing.moved, scrollY: null } }) },
+    { type: "console-environment", description: ["検品の環境から出たコンソールのエラー 1 件（記録だけ）"] },
     // a registered description under an unregistered type
     { type: "select-moved", description: recordedFollows },
     { type: "intl-call", description: '{"dateTimeFormats":85,"formatToParts":1629}' },
