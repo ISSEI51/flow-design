@@ -4,6 +4,8 @@ import type { Page, TestInfo } from "@playwright/test"
 import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failure-diagnostic"
 
 // テストだけの診断（製品のコードには含まれない）。正式の Linux の WebKit の検品で、対象の test が失敗した場合の記録を保存する。
+// この注釈の spec の行番号は、診断を加えた時点のものである。main ced20d7 の spec では、:455・:464・:478・:534・:547・:548・:565 は
+// それぞれ 10 行後ろ（:465・:474・:488・:544・:557・:558・:575）、:410 は :428 にある。判定は題名と宣言の行からの差で行い、行番号には依らない
 // 対象：Linux の pages-settings-profile.spec.ts の次の 2 件だけ（題名の完全一致）。webkit project では 2 件、webkit-mobile project では :478 だけ
 // （下の isProfileStatusQueryTarget）。ページの中の記録と、保存の条件は、2 件と 2 つの project で同じ。
 //   - :478「a status query sent before the change is executed …」
@@ -13,7 +15,7 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   - click の処理の中で照会が送られたか（handler の実行。React の root の listener は document の bubble より前に動く）
 //   - 記録そのものが欠けたか（初期化スクリプトがない、文書が変わった、読み取りの失敗）
 // 目的（:455）：:464 で、照会のボタンを押した後も最初の不明の文のままで失敗する場合の観測を、固定の名前で記録する（判断は classifyLateChangeFailure）。
-//   :478 と同じ記録にイベント座標を加え、位置・scroll は失敗保存時にだけ別の時点として読む。:534 の記録内容は変えない
+//   記録は :478 と同じ（イベント座標と失敗保存時の配置の読み取りは :455 と :478 の両方にある。下の「各時点」の項）。:534 の記録内容は変えない
 //
 // - 名前は観測だけを表し、原因（handler が動かなかった、画面が作り直された、など）を示さない。
 //   no-click-on-button：照会のボタンに click の記録がない、またはボタンの外。click-reached-no-query：click の capture と bubble が
@@ -30,7 +32,8 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 //   診断の callback が 2 つ（:410 と追加の capture）動く。対象の test が成功する場合も、これらの記録用の callback は押下のたびに動く。
 //   画面全体の監視（MutationObserver、タイマー、ポーリング）はしない。照会のボタンが文書に現れる前の押下は、件数だけを数える
 // - 各時点では既知の分類、ページの中だけの要素の連番、相対時刻、件数、真偽値を記録する。
-//   :455・:478 の押下イベントには座標だけを加える。矩形・既知の scroll 領域・visualViewport・hit test は失敗保存時にだけ取得し、イベント後の値として保存する。
+//   :455 と :478（webkit-mobile の :478 を含む）の押下イベントには座標だけを加える。矩形・既知の scroll 領域・visualViewport・hit test は
+//   失敗保存時にだけ取得し、イベント後の値として保存する。hit test は最後のイベントの座標で行う（記録の上限で捨てたイベントを含む）。
 //   入力値、パスワード、payload、操作 ID、利用者・組織の ID、画面の文、例外の文、selector、URL は保存しない
 // - 保存は、対象で、元の結果が想定と違った場合だけ。読み取りに失敗した場合も、その分類だけを保存する（記録の欠落を区別するため）。
 //   例外は外へ出さない。成功の経路では、Node のファイルの入出力も、ページの読み取りもしない
@@ -148,6 +151,8 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
   const captureEventPoint = typeof limits === "number"
   let t0: number | null = null
   let seq = 0
+  // 最後のイベントの通し番号・相対時刻・座標（記録の上限で捨てたイベントを含む）。失敗保存時の hit test だけに使う
+  let lastPoint: { seq: number; dt: number; clientX: number; clientY: number } | null = null
   let dropped = 0
   let ignored = 0
   const focus = () => {
@@ -173,12 +178,12 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
       const rect = button?.getBoundingClientRect()
       const main = document.querySelector<HTMLElement>("[data-testid=settings-shell-main]")
       const viewport = window.visualViewport
-      const last = entries.at(-1)
+      const last = lastPoint
       const x = last?.clientX
       const y = last?.clientY
-      const point = typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
-        ? document.elementFromPoint(x, y)
-        : null
+      // hit test をしなかった場合（イベントがない、座標が有限でない）は pointKind を null にし、non-element（結果が要素でない）と分ける
+      const tested = typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
+      const point = tested ? document.elementFromPoint(x, y) : null
       const kind = (element: EventTarget | null) => {
         if (!(element instanceof Element)) return "non-element"
         if (element === button) return "button"
@@ -186,9 +191,10 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
       }
       return {
         lastEventSeq: last?.seq ?? null,
-        sinceLastEventMs: last && t0 !== null ? performance.now() - t0 - (last.dt as number) : null,
+        sinceLastEventMs: last && t0 !== null ? performance.now() - t0 - last.dt : null,
+        lastEventPoint: last ? { clientX: last.clientX, clientY: last.clientY } : null,
         buttonRect: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
-        pointKind: kind(point),
+        pointKind: tested ? kind(point) : null,
         scroll: { windowX: window.scrollX, windowY: window.scrollY, mainTop: main?.scrollTop ?? null },
         visualViewport: viewport ? {
           offsetLeft: viewport.offsetLeft, offsetTop: viewport.offsetTop,
@@ -210,6 +216,7 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
     const now = performance.now()
     if (t0 === null) t0 = now
     seq += 1
+    if (captureEventPoint) lastPoint = { seq, dt: now - t0, clientX: event.clientX, clientY: event.clientY }
     if (entries.length >= entryLimit && tailLimit === 0) {
       dropped += 1
       return
@@ -300,9 +307,11 @@ const postFailure = (v: unknown) => {
   const rect = object(g.buttonRect)
   const scroll = object(g.scroll)
   const viewport = object(g.visualViewport)
+  const point = object(g.lastEventPoint)
   return {
     observedAt: "after-event-during-failure-save" as const,
     lastEventSeq: integer(g.lastEventSeq), sinceLastEventMs: relative(g.sinceLastEventMs),
+    lastEventPoint: g.lastEventPoint === null ? null : { clientX: coordinate(point.clientX), clientY: coordinate(point.clientY) },
     buttonRect: g.buttonRect === null ? null : { x: coordinate(rect.x), y: coordinate(rect.y), width: extent(rect.width), height: extent(rect.height) },
     pointKind: member(g.pointKind, targetKinds),
     scroll: { windowX: coordinate(scroll.windowX), windowY: coordinate(scroll.windowY), mainTop: coordinate(scroll.mainTop) },
@@ -362,7 +371,8 @@ export function sanitizeProfileStatusQuery(raw: unknown, context: ProfileStatusQ
   const doc = object(added.document)
   const safe = {
     kind: "profile-status-query-diagnostic",
-    version: 1,
+    // 2：押下の記録の clientX・clientY と、added.postFailure を加えた
+    version: 2,
     platform: typeof context.platform === "string" ? (platforms.has(context.platform) ? context.platform : "other") : null,
     read: { ok: boolean(context.read?.ok), reason: member(context.read?.reason, reasons), ms: duration(context.read?.ms) },
     sinceInstallMs: duration(context.sinceInstallMs),
