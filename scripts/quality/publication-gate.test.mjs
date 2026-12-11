@@ -151,6 +151,9 @@ test("v0.1.1 rejects missing, pending, failed, skipped, duplicate, and foreign s
     jobs.map((job) => job.name === "static" ? { ...job, run_id: 16 } : job),
     jobs.map((job) => job.name === "static" ? { ...job, run_attempt: 2 } : job),
     jobs.map((job) => job.name === "static" ? { ...job, head_sha: "d".repeat(40) } : job),
+    jobs.map((job) => job.name === "static" ? { ...job, status: "in_progress" } : job),
+    jobs.map((job) => job.name === "static" ? { ...job, id: 0 } : job),
+    jobs.map((job) => job.name === "site-browser" ? { ...job, id: jobs[0].id } : job),
   ]) {
     await assert.rejects(verifyNext(withJobs(changed)), shortJobError)
     await assert.rejects(verifyNext(withJobs([...changed, ...fullSuccess])), shortJobError)
@@ -167,7 +170,11 @@ test("v0.1.1 rejects foreign or superseded Quality run metadata", async () => {
   for (const detail of [
     { ...run, run_attempt: 2 }, { ...run, head_sha: "d".repeat(40) }, { ...run, event: "workflow_dispatch" },
     { ...run, head_repository: { full_name: "other/repo" } },
+    { ...run, id: 18 }, { ...run, run_number: 41 }, { ...run, head_branch: "feature" },
+    { ...run, repository: { full_name: "other/repo" } },
   ]) await assert.rejects(verifyNext({ "/actions/runs/17": detail }), /run or attempt changed/)
+  await assert.rejects(verifyNext({ [runsPath]: { total_count: 1, workflow_runs: [{ ...run, run_number: 0 }] } }),
+    /valid main Quality run/)
   await assert.rejects(verifyNext({ [runsPath]: { total_count: 2, workflow_runs: [run] } }), /complete Quality run list/)
   const newest = { ...run, id: 18, run_number: 43, run_attempt: 2 }
   await assert.rejects(verifyNext({ [runsPath]: { total_count: 2, workflow_runs: [run, newest] },
@@ -183,7 +190,27 @@ test("v0.1.1 keeps the Release, tag, manifest, and v0.1.0 preservation guards", 
     [{ "/releases/tags/v0.1.0": { ...next["/releases/tags/v0.1.0"], id: 1 } }, /v0\.1\.0 GitHub Release identity changed/],
     [{ [`/git/trees/${tree}?recursive=1`]: { truncated: false, tree: [{ ...archive[0], sha: "d".repeat(40) }] } }, /v0\.1\.0 archive differs from official tag/],
     [{ [`/contents/registry/releases/manifest.json?ref=${oldCommit}`]: { encoding: "base64", content: Buffer.from(JSON.stringify({ versions: { "v0.1.0": { status: "changed" } } })).toString("base64") } }, /v0\.1\.0 manifest record differs/],
+    [{ "/releases/tags/v0.1.0": { ...next["/releases/tags/v0.1.0"], draft: true } }, /v0\.1\.0 GitHub Release must be published/],
+    [{ "/releases/tags/v0.1.0": { ...next["/releases/tags/v0.1.0"], target_commitish: sha } }, /v0\.1\.0 GitHub Release identity changed/],
+    [{ [`/git/commits/${oldCommit}`]: { tree: { sha: "invalid" } } }, /Previous release commit tree is missing/],
+    [{ [`/git/trees/${tree}?recursive=1`]: { truncated: true, tree: archive } }, /Complete Git tree is required/],
+    [{ [`/git/trees/${tree}?recursive=1`]: { truncated: false, tree: [] } }, /Previous release archive is absent or invalid/],
+    [{ [`/contents/registry/releases/manifest.json?ref=${oldCommit}`]: { encoding: "none", content: "" } }, /Official previous manifest is unavailable/],
+    [{ "/git/ref/heads/main": { ref: "refs/heads/other", object: { sha } } }, /Remote main differs from approved commit/],
+    [{ "/git/ref/heads/main": { ref: "refs/heads/main", object: { sha: "d".repeat(40) } } }, /Remote main differs from approved commit/],
+    [{ [`/git/commits/${sha}`]: { tree: { sha: "invalid" } } }, /Approved commit tree is missing/],
   ]) await assert.rejects(verifyNext(changed), reason)
+  for (const [changes, reason] of [
+    [{ env: { ...nextOptions.env, GITHUB_EVENT_NAME: "push" } }, /Pages requires a manual dispatch/],
+    [{ env: { ...nextOptions.env, GITHUB_REPOSITORY: "other/repo" } }, /Pages requires ISSEI51\/flow-design/],
+    [{ env: { ...nextOptions.env, GITHUB_REF: "refs/heads/feature" } }, /Pages requires the main branch ref/],
+    [{ env: { ...nextOptions.env, APPROVED_SHA: "abc", GITHUB_SHA: "abc" }, head: "abc" }, /A full approved commit SHA is required/],
+    [{ env: { ...nextOptions.env, GITHUB_SHA: "d".repeat(40) } }, /approved commit differ/],
+    [{ head: "d".repeat(40) }, /approved commit differ/],
+    [{ manifest: { ...nextManifest, versions: { ...nextManifest.versions, "v0.1.1": { status: "draft" } } } }, /v0\.1\.1 must be released in the manifest/],
+    [{ manifest: { ...nextManifest, cli: "latest" } }, /A verified shadcn CLI version is required/],
+    [{ manifest: { ...nextManifest, versions: { ...nextManifest.versions, "v0.1.0": { ...oldRecord, status: "deprecated" } } } }, /v0\.1\.0 must remain released in the manifest/],
+  ]) await assert.rejects(verifyNext({}, changes), reason)
   await assert.rejects(verifyNext({}, { env: { ...nextOptions.env, APPROVED_SHA: "d".repeat(40) } }), /approved commit differ/)
   await assert.rejects(verifyNext({}, { env: { RELEASE_VERSION: "v0.1.2" } }), /Only v0\.1\.0 and v0\.1\.1/)
   await assert.rejects(verifyNext({}, { manifest: { ...nextManifest, latest: "v0.1.0" } }), /Registry latest must be v0\.1\.1/)
