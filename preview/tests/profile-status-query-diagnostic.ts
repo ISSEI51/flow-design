@@ -4,7 +4,8 @@ import type { Page, TestInfo } from "@playwright/test"
 import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failure-diagnostic"
 
 // テストだけの診断（製品のコードには含まれない）。正式の Linux の WebKit の検品で、対象の test が失敗した場合の記録を保存する。
-// 対象：Linux の WebKit project の pages-settings-profile.spec.ts の次の 2 件だけ（題名の完全一致）。ページの中の記録と、保存の条件は 2 件で同じ。
+// 対象：Linux の pages-settings-profile.spec.ts の次の 2 件だけ（題名の完全一致）。webkit project では 2 件、webkit-mobile project では :478 だけ
+// （下の isProfileStatusQueryTarget）。ページの中の記録と、保存の条件は、2 件と 2 つの project で同じ。
 //   - :478「a status query sent before the change is executed …」
 //   - :455「a late response of an earlier change does not overwrite …」。保存の値の最後に classification を 1 つ加える（下の classifyLateChangeFailure）
 // 目的（:478）：照会のボタンを押した後に、照会（operations.status）の保留の件数が 0 のまま失敗する場合に、次を区別する。
@@ -58,9 +59,15 @@ type Row = Record<string, unknown>
 type TargetInfo = { project: { name: string }; title: string }
 type ResultInfo = TargetInfo & { status?: string; expectedStatus: string }
 
-/** 対象：Linux、webkit project、題名の完全一致（:478 と :455 の 2 件）。:410 と、ほかの project・OS・題名は対象にしない */
+/**
+ * 対象：Linux、題名の完全一致。webkit project の :478 と :455 の 2 件と、webkit-mobile project の :478 だけ。
+ * :478 の照会の保留が 0 件のままの失敗は、記録のない webkit-mobile でも 3 回あった（run 47914562857、48014395390、48056074109）。
+ * :410 と、ほかの project・OS・題名は対象にしない
+ */
 export function isProfileStatusQueryTarget(info: TargetInfo, platform: string = process.platform) {
-  return platform === "linux" && info.project.name === "webkit" && (info.title === PROFILE_STATUS_QUERY_TITLE || info.title === PROFILE_LATE_CHANGE_TITLE)
+  return platform === "linux" && (
+    (info.project.name === "webkit" && (info.title === PROFILE_STATUS_QUERY_TITLE || info.title === PROFILE_LATE_CHANGE_TITLE)) ||
+    (info.project.name === "webkit-mobile" && info.title === PROFILE_STATUS_QUERY_TITLE))
 }
 
 /** 保存するか：対象（Linux の条件を含む）で、元の結果が想定と違った場合だけ。結果の条件は :410 と同じだが、:410 の hooks には OS の条件がない */
