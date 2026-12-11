@@ -4,6 +4,7 @@ import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
 import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
+import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
 
 // Comparison Report（#/pages-comparison-report）のブラウザでの検品。値は、模擬のバックエンドの応答と照合する。
@@ -163,5 +164,24 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await page.getByTestId("drill-back").click()
     await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
     await expect(page.getByTestId("comparison-detail-table").locator("tr[data-row-key=churned-customers]").getByRole("link", { name: "前月" })).toBeFocused()
+  })
+
+  // 初期表示の計算量を、時間ではなく回数で検品する（回数は CI の host の速さに依存しない。intl-calls.ts を参照）。
+  // summary が ready になるまでの、Intl.DateTimeFormat を作った回数と formatToParts を呼んだ回数
+  // （dev server、StrictMode。2026-12-10 の計測。現在の回数は desktop、mobile、webkit、webkit-mobile と、TZ=UTC の desktop と webkit で同じ。
+  // 修正の一部を戻した場合の回数は desktop で計測）：
+  //   - 現在：217 個、4,628 回
+  //   - 集計単位の候補（availableGranularities）を描画のたびに区間を作って数え直していた時：2,220 個、16,655 回
+  //   - 区間を作って数える場合：253 個、5,801 回。タイムゾーンの検査の結果を覚えない場合：701 個、4,628 回
+  //   - 候補の結果を覚えない場合（217 個、4,925 回）は、この上限では検出しない（overview の同じ検品で検出する）
+  // 上限を超えた場合は、上限を上げる前に、描画のたびに日付の計算をし直す処理が加わっていないかを確かめる。
+  test("the initial load is counted, not timed: Intl.DateTimeFormat objects and formatToParts calls until ready", async ({ page }) => {
+    await countIntlCalls(page, "[data-testid=comparison-summary]")
+    await open(page)
+    const calls = await intlCallsAtReady(page)
+    test.info().annotations.push({ type: "intl-calls", description: JSON.stringify(calls) })
+    expect(calls, "summary が ready になった時点の回数を記録できていない").not.toBeNull()
+    expect.soft(calls!.dateTimeFormats, "Intl.DateTimeFormat を作った回数").toBeLessThanOrEqual(350)
+    expect.soft(calls!.formatToParts, "formatToParts を呼んだ回数").toBeLessThanOrEqual(5_500)
   })
 })
