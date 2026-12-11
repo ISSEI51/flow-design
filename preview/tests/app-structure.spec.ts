@@ -799,6 +799,8 @@ test.describe("screenshots", () => {
     for (const t of ["header", "hybrid", "minimal", "bottom", "layout"]) {
       await page.goto(`/#/shell-examples?type=${t}`)
       await page.getByRole("heading", { level: 1, name: shellHeadings[t], exact: true }).waitFor()
+      // 名前で待つと、2 つ目の h1 があっても待ちが終わる。以前の、どの h1 にも一致する待ちと同じく、h1 が 1 つだけであることを確かめる
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
       await animationsDone(page.locator("body"))
       await page.screenshot({ path: `${dir}/shell-${t}.png` })
     }

@@ -462,6 +462,8 @@ test.describe("Combobox", { tag: "@webkit" }, () => {
     // 終わりうる。その場合、Combobox が mount されたまま応答を受け、離れた後の応答の経路を通らない。Button のページの h1 を待つ
     await page.goto("/#/button")
     await page.getByRole("heading", { level: 1, name: "Button", exact: true }).waitFor()
+    // 名前で待つと、2 つ目の h1 があっても待ちが終わる。以前の、どの h1 にも一致する待ちと同じく、h1 が 1 つだけであることを確かめる
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
     // 画面を離れたのは、応答の時刻（入力から 1500ms）より前
     expect((await pageNow()) - leaveFrom).toBeLessThan(1500)
     await page.clock.runFor(1200)

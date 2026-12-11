@@ -97,6 +97,8 @@ test.describe("Forms & Workflows pages", { tag: "@webkit" }, () => {
         // そのページの h1 を名前で待つ
         await page.goto(`/#/${id}`)
         await expect(page.getByRole("heading", { level: 1, name: headings[id], exact: true })).toBeVisible()
+        // 名前で待つと、2 つ目の h1 があっても待ちが終わる。以前の、どの h1 にも一致する待ちと同じく、h1 が 1 つだけであることを確かめる
+        await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${id} at ${width}`).toBe(true)
       }
     }

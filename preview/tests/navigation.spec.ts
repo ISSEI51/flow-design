@@ -111,6 +111,8 @@ test.describe("all navigation pages", { tag: "@webkit" }, () => {
       // 2 画面目以降は hash だけの移動。前の画面を調べないよう、その画面の h1 を名前で待つ
       await page.goto(`/#/app?page=${p}`)
       await page.getByRole("heading", { level: 1, name: appHeadings[p], exact: true }).waitFor()
+      // 名前で待つと、2 つ目の h1 があっても待ちが終わる。以前の、どの h1 にも一致する待ちと同じく、h1 が 1 つだけであることを確かめる
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       await expect(page.getByRole("main")).toHaveCount(1)
       const controls = page.getByRole("button").or(page.getByRole("link")).or(page.getByRole("tab"))
