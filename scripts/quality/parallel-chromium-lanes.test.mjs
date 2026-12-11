@@ -163,6 +163,9 @@ test("lanePartitionProblem compares the sum of the lanes with the full listing a
     "lane partition is incomplete: the groups select 9 of the 10 full listing tests")
   assert.equal(selection.lanePartitionProblem({ universeSize: 9, assignedSize: 9, byLane: lanes({ "pages-chromium-1": 2, "pages-chromium-2": 0 }) }),
     "lane partition is incomplete: no test in pages-chromium-2")
+  // an empty lane other than the two Pages Chromium shards: the sum stays 9, only the empty lane is reported
+  assert.equal(selection.lanePartitionProblem({ universeSize: 9, assignedSize: 9, byLane: lanes({ ssr: 0, "components-webkit": 2 }) }),
+    "lane partition is incomplete: no test in ssr")
 })
 
 const laneJobName = (lane) => `preview-full-run1 (${lane})`
