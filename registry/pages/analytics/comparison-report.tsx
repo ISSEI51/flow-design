@@ -313,7 +313,7 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
   const unfair = unfairNote({ cumulative: cmp, point: point ?? { status: "none" } }, includesToday(range, context), locale)
   const pointFair = point !== undefined && point.status === "ready" && point.fair
   // 比較の方式は、暦の期間以外の場合だけ示す（月や四半期の全体を比べる画面では、選択から分かる）。
-  // 時点の指標の比較の日は、上の比較期間の最終日と異なる場合だけ示す（同じ場合は、期間と、指標の「時点の値」から分かる）
+  // 時点の指標の比較の日は、上の比較期間の最終日と異なる場合だけ示す（同じ場合は、期間と、詳細表の「時点の値」から分かる）
   const basisText = cmp.status === "ready" && cmp.basis !== "calendar" ? (en ? `Comparison method: ${englishBasisNames[cmp.basis]}` : `比較の方式：${comparisonBasisLabels[cmp.basis]}`) : null
   const pointText =
     pointFair && point.status === "ready" && cmp.status === "ready" && day(point.range.to) !== day(cmp.range.to)
@@ -393,7 +393,7 @@ function KeyDifferences<M extends string, F extends AnalyticsFilterValues>({ dat
                   />
                 )
               }
-              note={m.kind === "point" ? en ? "Point-in-time value (last day of period)" : "時点の値（期間の最終日）" : undefined}
+              // 時点の値であること（比べる日）は、詳細表の指標の列（「時点の値（2026/10/31）」）で示し、指標ごとには繰り返さない
               data-testid={`comparison-metric-${r.metric}`}
             />
           )

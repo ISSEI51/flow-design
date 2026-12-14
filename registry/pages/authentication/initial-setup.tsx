@@ -299,7 +299,7 @@ function InitialSetupContent({
               <Field invalid={!!form.error("name")}>
                 <FieldLabel>{t("組織名")}</FieldLabel>
                 <Input {...form.inputProps("name")} id={fieldId("name")} autoComplete="organization" data-testid={`${testId}-name`} />
-                <FieldDescription>{t("会社名や部署名など。メンバーに表示されます。あとで組織の設定で変更できます。")}</FieldDescription>
+                <FieldDescription>{t("会社名や部署名など。あとで組織の設定で変更できます。")}</FieldDescription>
                 {t(err("name"))}
               </Field>
             ))}
@@ -320,7 +320,6 @@ function InitialSetupContent({
                       )))}
                     </SelectContent>
                   </Select>
-                  <FieldDescription>{t("日付の区切りと、集計の「今日」の基準になります。")}</FieldDescription>
                   {t(err("timeZone"))}
                 </Field>
                 <Field>
@@ -341,7 +340,6 @@ function InitialSetupContent({
                       )))}
                     </SelectContent>
                   </Select>
-                  <FieldDescription>{t("年度と四半期の集計に使います。")}</FieldDescription>
                   {t(err("fiscalYearStartMonth"))}
                 </Field>
               </FieldGroup>

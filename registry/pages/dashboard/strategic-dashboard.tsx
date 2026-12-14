@@ -155,7 +155,7 @@ type StrategicCrossFilter = {
   selected: { source: string; key: string; label: string; dimensionLabel: string } | null
   /** 選択を適用する領域の ID（選択元を除く）。"trend" は推移の領域 */
   targets: readonly string[]
-  /** 選択を適用する領域の説明（内訳の行の選択の説明に使う。「推移ともう一方の内訳」） */
+  /** 選択を適用する領域の説明（内訳の行の選択のボタンの、支援技術に伝える説明に使う。「推移ともう一方の内訳」） */
   targetsLabel: string
   onToggle: (source: string, item: { key: string; label: string }) => void
   onClear: () => void
@@ -208,7 +208,7 @@ type StrategicDashboardProps = {
   bridge?: DashboardRegionData<StrategicBridge>
   /** 増減の内訳の領域の題名（既定は「MRR の増減」） */
   bridgeTitle?: string
-  /** 増減の求め方の説明（製品の集計の規則。既定は「顧客ごとに、期首と期末の月額を比べています。」） */
+  /** 増減の求め方の説明（製品の集計の規則）。既定では置かない。行の名前から分からない規則がある場合だけ渡す */
   bridgeDescription?: string
   breakdowns: readonly StrategicBreakdownRegion[]
   crossFilter?: StrategicCrossFilter
@@ -494,7 +494,7 @@ function StrategicDashboard({
   trendControls,
   bridge,
   bridgeTitle = locale === "en" ? "MRR changes" : "MRR の増減",
-  bridgeDescription = locale === "en" ? "Compares monthly values per customer from the start to the end of the period." : "顧客ごとに、期首と期末の月額を比べています。",
+  bridgeDescription,
   breakdowns,
   crossFilter,
   attention = [],
@@ -586,15 +586,14 @@ function StrategicDashboard({
           staleLabel={overview.staleLabel}
           error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標", locale)}
           conditions={
-            scopeNote || sharedReason ? (
+            scopeNote || (sharedReason && !conditionsShowReason) ? (
               <>
                 {scopeNote && <AnalysisScopeNote>{scopeNote}</AnalysisScopeNote>}
-                {sharedReason && (
+                {/* 比較できない理由を比較の条件の下に示している間は、注記を置かない（理由と、増減のない比較の値で分かる）。
+                    再取得の間に、表示中の結果の比較と選んだ比較が異なる場合（条件の下に理由がない場合）だけ、理由を示す */}
+                {sharedReason && !conditionsShowReason && (
                   <AnalysisScopeNote data-testid="strategic-comparison-note">
-                    {/* 比較の値は、各指標に名前（「10/25時点」「前月」）を付けて示すため、「比較の値だけを示す」と重ねない */}
-                    {en
-                      ? `Change ${comparisons[0].label} is not shown${conditionsShowReason ? "" : ` (${sharedReason})`}.`
-                      : `${comparisons[0].label}の増減は示していません${conditionsShowReason ? "" : `（${sharedReason}）`}。`}
+                    {en ? `Change ${comparisons[0].label} is not shown (${sharedReason}).` : `${comparisons[0].label}の増減は示していません（${sharedReason}）。`}
                   </AnalysisScopeNote>
                 )}
               </>
@@ -665,7 +664,8 @@ function StrategicDashboard({
         {bridge && (
           <AnalysisRegion
             title={bridgeTitle}
-            // 期首と期末の日は、表の行（「期首（10/31）」「期末（11/25）」）と読み上げの caption で示す。説明は、増減の求め方だけにする
+            // 期首と期末の日は、表の行（「期首（10/31）」「期末（11/25）」）と読み上げの caption で示す。増減の求め方は、行の名前
+            // （新規、増額、減額、解約）から分かるため、既定では説明を置かない（製品が必要な場合だけ bridgeDescription で渡す）
             description={bridgeDescription || undefined}
             divider
             status={bridge.status}
@@ -681,14 +681,19 @@ function StrategicDashboard({
         {breakdowns.length > 0 && (
           <AnalysisRegion
             title={en ? "Breakdown" : "内訳"}
-            // 行を選ぶと何が起きるかを、両方の内訳に共通の説明として 1 回だけ示す（選択のボタンから aria-describedby で参照する）。
-            // 常時は、行の操作に気付くための文だけにする。主要な指標が全体の値のままであることと解除の操作は、選択中の注記（CrossFilterNote）と
-            // 解除の Chip で示す。選択の状態は、ボタンの aria-pressed で伝わる
-            description={crossFilter ? <span id={hintId}>{en ? `Select a row to filter ${crossFilter.targetsLabel}.` : `行を選ぶと、${crossFilter.targetsLabel}を絞り込みます。`}</span> : undefined}
+            // 行を選べることは、行のボタンの表示（ポインターを重ねた背景、選んだ行の背景、ほかの行の棒の色）で示し、常時の説明を置かない。
+            // 選ぶと何が起きるかは、選択のボタンの説明（aria-describedby）として支援技術にだけ伝える（見える文にしない）。
+            // 主要な指標が全体の値のままであることと解除の操作は、選択中の注記（CrossFilterNote）と解除の Chip で示す。
+            // 選択の状態は、ボタンの aria-pressed で伝わる
             divider
             status="ready"
             data-testid="strategic-breakdowns"
           >
+            {crossFilter && (
+              <span id={hintId} className="sr-only" data-testid="strategic-breakdown-hint">
+                {en ? `Select a row to filter ${crossFilter.targetsLabel}.` : `行を選ぶと、${crossFilter.targetsLabel}を絞り込みます。`}
+              </span>
+            )}
             <PageColumns layout="equal">
               {breakdowns.map((b) => (
                 <BreakdownRegion key={b.id} breakdown={b} crossFilter={crossFilter} applied={appliesTo(b.id)} onCleared={onCleared} hintId={hintId} locale={locale} />

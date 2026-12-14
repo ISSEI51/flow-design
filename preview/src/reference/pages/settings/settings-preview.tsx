@@ -84,9 +84,9 @@ const settingsErrorText = (locale: "ja" | "en" | undefined) => locale === "en" ?
 // ---------------------------------------------------------------- Profile Settings
 
 const preferenceItems: PreferenceItem[] = [
-  // 表示言語は、ラベルで用途が分かるため説明を添えない。密度は、対象の一覧（影響の範囲）を示す
+  // 説明を添えない：表示言語、密度、開く画面は、ラベルと選択肢で用途が分かる
   { key: "language", label: "表示言語", options: [{ value: "ja", label: "日本語" }, { value: "en", label: "English" }] },
-  { key: "density", label: "一覧の表示の密度", description: "顧客やメンバーの一覧の行の高さです。", options: [{ value: "standard", label: "標準" }, { value: "compact", label: "コンパクト" }] },
+  { key: "density", label: "一覧の表示の密度", options: [{ value: "standard", label: "標準" }, { value: "compact", label: "コンパクト" }] },
   {
     key: "startPage",
     label: "ログインの後に開く画面",
@@ -99,12 +99,12 @@ const preferenceItems: PreferenceItem[] = [
 ]
 const englishPreferenceItems: PreferenceItem[] = [
   { key: "language", label: "Display language", options: [{ value: "ja", label: "Japanese" }, { value: "en", label: "English" }] },
-  { key: "density", label: "List density", description: "Sets the row height in customer and member lists.", options: [{ value: "standard", label: "Standard" }, { value: "compact", label: "Compact" }] },
+  { key: "density", label: "List density", options: [{ value: "standard", label: "Standard" }, { value: "compact", label: "Compact" }] },
   { key: "startPage", label: "Page after sign in", options: [{ value: "dashboard.strategic", label: "Strategic dashboard" }, { value: "dashboard.operational", label: "Operational dashboard" }, { value: "data.list", label: "Customer list" }] },
 ]
 
 function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { scope: RequestScope; locale?: "ja" | "en" }) {
-  const { backend, scope, params, session, locale = "ja" } = context
+  const { backend, scope, params, locale = "ja" } = context
   const settings = backend.api.settings
   const userId = scope.userId
   const access = useScreenAccess(context, scope)
@@ -126,7 +126,6 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
   const pending = pendingPasswordChange(backend, userId)
   const password: PasswordChange = useMemo(
     () => ({
-      description: locale === "en" ? "Changing your password sends a security notification." : "変更すると、セキュリティの通知が届きます。",
       // 結果を確かめていない変更がある（送っている、または応答が届かなかった）
       // 送っていない試みと、「届いていない」と確かめた試みは、結果を確かめる必要がない
       pending: pending.attempt !== null && !pending.attempt.answered && !pending.attempt.notSent && !pending.attempt.notFound,
@@ -212,10 +211,6 @@ function ProfileScreen(context: ReferencePageContext<"settings.profile"> & { sco
     <ProfileSettings
       locale={locale}
       navigation={navigation}
-      context={`${session?.name ?? ""}・${workspaceName}`}
-      userName={session?.name ?? ""}
-      scopeNote={locale === "en" ? "Shared across all organizations" : "すべての組織で共通です"}
-      emailDescription={locale === "en" ? "Used to sign in and receive email notifications." : "ログインと、メールでの通知に使います。"}
       scopeKey={userId}
       profile={profile.load}
       saveProfile={async (values, { ifMatch }) => {
@@ -322,7 +317,7 @@ function toOrganizationRecord(o: OrganizationSettingsData): OrganizationRecord {
 }
 
 function OrganizationScreen(context: ReferencePageContext<"settings.organization"> & { scope: RequestScope; locale?: "ja" | "en" }) {
-  const { backend, scope, params, session } = context
+  const { backend, scope, params } = context
   const settings = backend.api.settings
   const access = useScreenAccess(context, scope)
   const canView = (access.grants?.permissions as readonly string[] | undefined)?.includes("settings.org.view") ?? false
@@ -342,7 +337,6 @@ function OrganizationScreen(context: ReferencePageContext<"settings.organization
     <OrganizationSettings
       locale={context.locale}
       navigation={navigation}
-      context={`${session?.name ?? ""}・${workspaceName}`}
       workspaceName={workspaceName}
       scopeKey={referenceScopeKey(scope)}
       access={settingsAccessOf(access, organization.fresh)}
@@ -391,10 +385,8 @@ function OrganizationScreen(context: ReferencePageContext<"settings.organization
       onPermissionDenied={access.reload}
       onRetryAccess={access.reload}
       descriptions={{
-        // 変更の影響（集計の期間）は、対象の 3 項目とともに節で 1 回示す。タイムゾーンの説明は、節の説明にない影響（通知を控える時間）だけにする
+        // 変更の影響（集計の期間）は、対象の 3 項目とともに節で 1 回示す。項目ごとの用途の説明は置かない（ラベルで分かる）
         basics: context.locale === "en" ? "Changing the time zone, week start, or fiscal year changes dashboard and analytics reporting periods." : "タイムゾーン、週の始まり、会計年度を変更すると、ダッシュボードと分析の集計の期間が変わります。",
-        timeZone: context.locale === "en" ? "Also used for quiet hours." : "通知を控える時間の判定にも使います。",
-        businessHours: context.locale === "en" ? "Used to calculate daily work progress from completed work and elapsed business hours." : "その日の業務の進み具合（処理した件数と、経過した業務時間の割合）の計算に使います。",
       }}
       describeError={settingsErrorText(context.locale)}
     />
@@ -444,7 +436,7 @@ function toNotificationRecord(n: NotificationSettingsData, locale: "ja" | "en" =
 }
 
 function NotificationScreen(context: ReferencePageContext<"settings.notifications"> & { scope: RequestScope; locale?: "ja" | "en" }) {
-  const { backend, scope, params, session } = context
+  const { backend, scope, params } = context
   const settings = backend.api.settings
   const access = useScreenAccess(context, scope)
   const workspaceName = workspaceNameOf(context, scope)
@@ -463,8 +455,6 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
     <NotificationSettings
       locale={context.locale}
       navigation={navigation}
-      context={`${session?.name ?? ""}・${workspaceName}`}
-      userName={session?.name ?? ""}
       workspaceName={workspaceName}
       scopeKey={referenceScopeKey(scope)}
       types={context.locale === "en" ? englishDeliveryTypes : deliveryTypes}
@@ -505,10 +495,9 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
       }}
       devicePermission="default"
       // 既読の扱い（readNote）は渡さない：この画面の判断（通知を受け取るか）を変えない補足のため。
-      // まとめる対象がメールであることは、設定の名前で示す。補足は、まとめない通知（セキュリティ）だけにする
+      // まとめる対象がメールであることは、設定の名前で示す。控えない通知（アプリ内、セキュリティ）は、控える時間の要約で示す
       scheduleText={{
         digestLabel: context.locale === "en" ? "Receive email notifications once a day" : "メールを 1 日 1 回にまとめて受け取る",
-        digestNote: context.locale === "en" ? "Security notifications are sent immediately, not in the digest." : "セキュリティの通知は、まとめずにすぐ送ります。",
         quietLabel: context.locale === "en" ? "Set quiet hours for email and push" : "メールとプッシュ通知を控える時間を決める",
         quietEffect: context.locale === "en" ? "Email and push notifications are paused." : "メールとプッシュ通知を送りません。",
         quietNote: context.locale === "en" ? "In-app and security notifications still arrive during this time." : "アプリ内の通知と、セキュリティの通知は、この時間も届きます。",

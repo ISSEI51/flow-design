@@ -22,7 +22,8 @@ const sw = (page: Page, key: string) => page.getByTestId(`notification-matrix-sw
 test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
   test("a switch saves the personal value immediately and shows where the value comes from", async ({ page }) => {
     await openNotifications(page)
-    await expect(page.getByTestId("settings-scope")).toHaveText("対象：佐藤 花子さん（本社営業部での通知。あなただけに適用されます）")
+    // 個人の設定であることは、ナビゲーションのグループで示す。対象の文は、組織ごとに分かれること（どの組織の通知か）だけ
+    await expect(page.getByTestId("settings-scope")).toHaveText("本社営業部での通知に適用されます。")
     // 佐藤 花子は、業務のプッシュ通知をオンにしている（標準はオフ）
     await expect(page.getByTestId("notification-matrix-type-business")).toContainText("プッシュ通知は、あなたが選んだ設定です（標準：受け取らない）")
     await sw(page, "system.email").click()
@@ -102,7 +103,7 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
 
   test("returning to the standard is a single request for the changed items; a partial result is shown per item", async ({ page }) => {
     await openNotifications(page)
-    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 2 件を標準に戻します。受け取る量の設定は変わりません。")
+    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 2 件を標準に戻します。")
     await control(page).setKeyOutcome("product.in-app", "failed")
     await page.getByTestId("notification-reset-button").click()
     await expect(page.getByTestId("notification-reset-status")).toHaveText("一部の項目を標準に戻せませんでした。各項目の状態を確かめてください。")
@@ -113,7 +114,7 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
     expect((await cell(page, "product.in-app")).user).toBe(false)
     await expect(sw(page, "product.in-app")).not.toBeChecked()
     await expect(page.getByTestId("notification-matrix-status-product.in-app")).toHaveAttribute("data-state", "failed")
-    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 1 件を標準に戻します。受け取る量の設定は変わりません。")
+    await expect(page.getByTestId("notification-reset-plan")).toHaveText("あなたが選んだ 1 件を標準に戻します。")
   })
 
   test("after returning everything to the standard, the focus stays on the button", async ({ page }) => {
@@ -163,11 +164,16 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
 test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () => {
   test("quiet hours show the time zone and the next-day boundary; the times are kept when turned off", async ({ page }) => {
     await openNotifications(page)
-    // 使っていないことはチェックボックスの状態で示し、説明は保存した時刻が残ることだけを示す
+    // 使っていないことはチェックボックスの状態で示し、説明の文を置かない。保存した時刻は、時刻の選択に表示したまま残る
     await expect(page.getByTestId("schedule-quiet")).not.toBeChecked()
-    await expect(page.getByTestId("schedule-quiet-summary")).toHaveText("時刻は保存したまま残ります。")
+    await expect(page.getByTestId("schedule-quiet-summary")).toHaveCount(0)
+    await expect(page.getByTestId("schedule-quiet")).not.toHaveAttribute("aria-describedby")
+    await expect(page.getByTestId("schedule-quiet-start")).toContainText("22:00")
+    await expect(page.getByText("時刻は保存したまま残ります。")).toHaveCount(0)
     await page.getByTestId("schedule-quiet").click()
     await expect(page.getByTestId("schedule-quiet-summary")).toContainText("日本（東京） の 22:00〜翌日の 07:00 は、メールとプッシュ通知を送りません。")
+    await expect(page.getByTestId("schedule-quiet")).toHaveAccessibleDescription(/22:00〜翌日の 07:00 は、メールとプッシュ通知を送りません。/)
+    await expect(page.getByTestId("schedule-quiet-start")).toHaveAccessibleDescription(/22:00〜翌日の 07:00/)
     await page.getByTestId("schedule-digest").click()
     await page.getByTestId("schedule-save").click()
     await expect(page.getByTestId("schedule-status")).toHaveAttribute("data-state", "saved")
@@ -206,18 +212,20 @@ test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () =>
     await openNotifications(page)
     await expect(page.getByTestId("notification-device-permission")).toContainText("業務のプッシュ通知は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）")
     await expect(page.getByTestId("notification-delivery-note")).toContainText("メールとプッシュ通知は送信しません")
-    // 保存の方式と、標準（組織の標準、なければ製品の標準）の説明は維持する
-    await expect(page.locator("[data-setting-section=channels]")).toContainText("変更はすぐに保存されます。変えていない項目は、組織の標準（組織が決めていない項目は製品の標準）に従います。")
+    // 保存の方式（この節は即時保存、次の節は明示的な保存）は示す。標準に従う項目と選んだ項目の違いは、行の表示と「標準に戻す」の件数で示す
+    await expect(page.locator("[data-setting-section=channels]").locator("[data-slot=section-description]").first()).toHaveText("変更はすぐに保存されます。")
+    await expect(page.locator("[data-setting-section=channels]")).not.toContainText("変えていない項目は、組織の標準")
     // 既読の扱いは、この画面の判断（通知を受け取るか）を変えないため示さない
     await expect(page.locator("[data-setting-section=channels]")).not.toContainText("既読")
   })
 
-  test("the digest note states only what is not grouped; the time zone is stated once for the section", async ({ page }) => {
+  test("the digest has no note; the time zone is stated once for the section", async ({ page }) => {
     await openNotifications(page)
     const schedule = page.locator("[data-setting-section=schedule]")
     await expect(schedule).toContainText("時刻の判定には、組織のタイムゾーンを使います：日本（東京）")
-    await expect(page.getByTestId("schedule-digest-note")).toHaveText("セキュリティの通知は、まとめずにすぐ送ります。")
-    await expect(page.getByTestId("schedule-digest")).toHaveAccessibleDescription("セキュリティの通知は、まとめずにすぐ送ります。")
+    // まとめる対象（メール）は設定の名前で示す。まとめない通知の補足は置かない（控える時間の要約では、控えない通知を示す）
+    await expect(page.getByTestId("schedule-digest-note")).toHaveCount(0)
+    await expect(page.getByTestId("schedule-digest")).not.toHaveAttribute("aria-describedby")
     await expect(schedule).not.toContainText("0:00 から 24:00")
     await expect(schedule).not.toContainText("まとめるのはメールの通知だけです")
   })
@@ -237,7 +245,9 @@ test.describe("notifications in English", { tag: "@webkit" }, () => {
     await expect(inApp).toHaveAccessibleName("Security: In app")
     await expect(inApp).toHaveAccessibleDescription(`In app: ${productReason}`)
     await expect(sw(page, "security.email")).toHaveAccessibleDescription(/Organization policy/)
-    await expect(page.getByTestId("schedule-digest")).toHaveAccessibleDescription("Security notifications are sent immediately, not in the digest.")
+    await expect(page.getByTestId("settings-scope")).toHaveText("Applies to notifications in 本社営業部.")
+    await expect(page.locator("[data-setting-section=channels]").locator("[data-slot=section-description]").first()).toHaveText("Changes are saved immediately.")
+    await expect(page.getByTestId("schedule-digest-note")).toHaveCount(0)
     await expect(page.locator("[data-setting-section=channels]")).not.toContainText("read")
     // 組織がポリシーを外すと、組織のポリシーの理由はなくなる。製品の必須の理由は残る
     await page.evaluate(async () => {

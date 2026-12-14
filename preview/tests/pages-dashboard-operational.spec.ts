@@ -77,16 +77,20 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
     const c = await counts(page, "ws_hq")
     await expect(metricValue(page, "ops-pending")).toHaveAttribute("value", String(c.pending))
     const jobs = page.getByTestId("ops-job-counts")
-    await expect(jobs).toContainText("申込の処理の実績には含めません")
+    // システムの処理は、見出しで申込の処理の実績と分ける。説明の文と「確認が必要」の内訳の文は置かない
+    await expect(jobs.getByRole("heading", { level: 3, name: "システムの処理" })).toBeVisible()
+    await expect(jobs).not.toContainText("申込の処理の実績には含めません")
+    await expect(jobs).not.toContainText("失敗、一部の失敗、結果を確認できない処理")
     await expect(jobs.locator("data").nth(0)).toHaveAttribute("value", String(c.running))
     await expect(jobs.locator("data").nth(1)).toHaveAttribute("value", String(c.queued))
     await expect(jobs.locator("data").nth(2)).toHaveAttribute("value", String(c.needsReview))
-    // 目標、実際の進捗、業務時間の経過を、別の文で示す。比例の目安は、経過に比例して処理した場合の仮定の値として、目標とは別の文で示す
+    // 目標、実際の進捗、業務時間の経過を、別の文で示す。経過に比例すると仮定した目安の件数は示さない（目標に対する割合と経過の割合から分かる）
     await expect(page.getByTestId("ops-processed").locator('[data-slot="metric-target"]')).toContainText("1 日の目標 12件")
-    await expect(page.getByTestId("ops-business-hours")).toContainText("業務時間の経過")
-    await expect(page.getByTestId("ops-pace")).toHaveText(/^業務時間の経過に比例して処理した場合の目安：\d+件$/)
-    // 集計の時刻は、領域の説明で 1 回だけ示す（業務時間の経過と目安の文で繰り返さない）
-    await expect(page.getByTestId("ops-workload")).toContainText("11/25（今日）、10:00時点")
+    await expect(page.getByTestId("ops-business-hours")).toHaveText(/^業務時間（.+）の経過：\d+%$/)
+    await expect(page.getByTestId("ops-pace")).toHaveCount(0)
+    // 集計の時刻は、ヘッダーの更新の時刻で 1 回だけ示す（領域の説明と業務時間の経過の文で繰り返さない）
+    await expect(page.getByTestId("ops-updated")).toContainText("10:00")
+    await expect(page.getByTestId("ops-workload")).not.toContainText("11/25（今日）、10:00時点")
     await expect(page.getByTestId("ops-business-hours")).not.toContainText("時点")
     // 直近の日ごとの件数：何の件数かをグラフの名前で示し、系列は凡例で示す。説明は、集計の途中の日がある場合だけ
     const daily = page.getByTestId("ops-daily")
@@ -586,17 +590,19 @@ test.describe("Operational Dashboard", { tag: "@webkit" }, () => {
 // 保存した画像は、目視で確かめる（preview/screenshots/。Git の管理外）
 // 英語の表示（サイトの Docs は ?locale=en で開く）。日本語と同じ判断の情報を、同じ条件で示す
 test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
-  test("shows the same workload facts without repeating the aggregation time; the estimate is separate from the target", async ({ page }) => {
+  test("shows the same workload facts without repeating the aggregation time; no estimate is shown", async ({ page }) => {
     await page.goto("about:blank")
     await page.goto(`/?locale=en${BASE}`)
     await page.waitForFunction(() => window.__fdReference !== undefined)
     await expect(page.getByTestId("operational-dashboard")).toBeVisible()
     await expect(page.getByTestId("ops-job-list")).toBeVisible()
-    await expect(page.getByTestId("ops-workload")).toContainText("11/25 (today), as of 10:00")
+    await expect(page.getByTestId("ops-updated")).toContainText("10:00")
+    await expect(page.getByTestId("ops-workload")).not.toContainText("as of 10:00")
     await expect(page.getByTestId("ops-processed")).toContainText("Applications processed today")
     await expect(page.getByTestId("ops-processed").locator('[data-slot="metric-target"]')).toContainText("Daily target 12")
     await expect(page.getByTestId("ops-business-hours")).not.toContainText("as of")
-    await expect(page.getByTestId("ops-pace")).toHaveText(/^Estimate if processing keeps pace with elapsed business hours: \d+$/)
+    await expect(page.getByTestId("ops-business-hours")).toHaveText(/^Business hours \(.+\) elapsed: \d+%$/)
+    await expect(page.getByTestId("ops-pace")).toHaveCount(0)
     const daily = page.getByTestId("ops-daily")
     await expect(daily.locator('[data-slot="daily-bars-title"]')).toHaveText("Applications in the last 7 days")
     await expect(daily.locator('[data-slot="daily-bars-description"]')).toHaveText("Today is still in progress.")

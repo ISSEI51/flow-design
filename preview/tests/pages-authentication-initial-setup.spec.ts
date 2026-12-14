@@ -45,8 +45,13 @@ test.describe("Initial Setup", () => {
     await expect(page.getByTestId("initial-setup-requirement")).toHaveAttribute("data-required", "false")
     await expect(page.getByTestId("initial-setup-time-zone")).toHaveText("日本時間（東京）")
     await expect(page.getByTestId("initial-setup-fiscal-month")).toHaveText("4 月")
+    // タイムゾーンと会計年度の開始月は、ラベルで分かるため説明を添えない
+    await expect(page.getByTestId("initial-setup")).not.toContainText("日付の区切りと、集計の「今日」の基準になります。")
+    await expect(page.getByTestId("initial-setup")).not.toContainText("年度と四半期の集計に使います。")
     await page.getByTestId("initial-setup-back").click()
     await expect(page.getByTestId("initial-setup-name")).toHaveValue("中村デザイン事務所")
+    // 組織名の説明は、入力の例と、あとで変えられることだけ
+    await expect(page.getByTestId("initial-setup-name")).toHaveAccessibleDescription("会社名や部署名など。あとで組織の設定で変更できます。")
     await page.getByTestId("initial-setup-next").click()
     await page.getByTestId("initial-setup-create").click()
     // 成功の画面を挟まずに、利用画面へ。上部に、実際の作業の Checklist（組織を作った所有者：4 件）

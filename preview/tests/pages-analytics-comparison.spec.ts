@@ -71,6 +71,8 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(table.locator("tr[data-row-key=mrr]")).toContainText("時点の値（2026/10/31）")
     await expect(table.locator("tr[data-row-key=mrr]")).toContainText("2026/09/30")
     await expect(table.locator("tr[data-row-key=active-customers]")).toContainText("時点の値（2026/10/31）")
+    // 主要な差の指標には、時点の値であることを繰り返さない（詳細表の指標の列で示す）
+    await expect(page.getByTestId("comparison-metric-mrr")).not.toContainText("時点の値")
     // 率の差は pt
     await expect(page.getByTestId("comparison-diff-customer-churn-rate")).toContainText("pt")
   })

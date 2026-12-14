@@ -98,7 +98,8 @@ export type OrganizationSettingsProps = {
   locale?: "ja" | "en"
   navigation: SettingsNavigation
   context?: React.ReactNode
-  workspaceName: string
+  /** 組織の名前。画面には表示しない（どの組織の設定かは、ナビゲーションのグループの名前で示す）。以前の版との互換のために受け取る */
+  workspaceName?: string
   /** 保存の単位のスコープ（利用者と組織）。権限の版は含めない（権限の変更だけで、入力を失わない） */
   scopeKey: string
   /** 権限の取得の状態（useAccess）。閲覧と変更の判断、操作の直前の判断に使う */
@@ -146,7 +147,7 @@ class NotSentError extends Error {
 }
 
 export function OrganizationSettings(props: OrganizationSettingsProps) {
-  const { navigation, workspaceName, context, organization, access, viewPermissions, editPermissions } = props
+  const { navigation, context, organization, access, viewPermissions, editPermissions } = props
   const en = props.locale === "en"
   const content = contentAccess(access, viewPermissions, editPermissions)
   // 最新の権限を確認している間（pending）は、直前に確認できた変更の可否で、フォームを保つ（入力中の内容を消さない）。
@@ -268,7 +269,7 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
       title={en ? "Organization" : "組織"}
       locale={props.locale}
       context={context}
-      scopeText={en ? `Scope: ${workspaceName} (organization settings; applies to all members)` : `対象：${workspaceName}（組織の設定。すべてのメンバーに適用されます）`}
+      // どの組織の設定かは、ナビゲーションのグループの名前（「組織の設定（組織の名前）」）で示す。対象の文は置かない
       notice={
         lost ? (
           // 権限の変更は、利用者の操作と関係なく起きるため、読み上げる（フォームが閲覧だけに変わり、フォーカスがなくなる場合は、ここへ移す）
@@ -277,7 +278,7 @@ export function OrganizationSettings(props: OrganizationSettingsProps) {
           </Alert>
         ) : (
           content.mode === "read-only" && (
-            // 変更できない理由は、対象の文の直後に 1 回だけ示す（項目ごとに繰り返さない）
+            // 変更できない理由は、見出しの直後に 1 回だけ示す（項目ごとに繰り返さない）
             <p className="text-ui text-muted-foreground" data-testid="basics-readonly-reason">
               {noEditReason}
             </p>
@@ -665,8 +666,7 @@ function NotificationDefaults(props: ContentProps) {
         <h4 id={`${id}-title`} className="text-ui font-medium">
           {en ? "Notification defaults" : "通知の受け取り方の標準"}
         </h4>
-        {/* いつ使うか（メンバーが個人の設定で選んでいない場合）は、節の説明「組織の標準」で示す。ここでは、組織の標準と製品の標準の関係だけを示す */}
-        <p className="text-ui text-muted-foreground">{en ? "Items the organization has not set follow the product defaults." : "組織が決めていない項目は、製品の標準に従います。"}</p>
+        {/* いつ使うか（メンバーが個人の設定で選んでいない場合）は、節の説明「組織の標準」で示す。製品の標準との関係は、表の値で分かるため文を置かない */}
       </div>
       <p role="status" className="sr-only" data-testid="notification-defaults-live">
         {announcement}

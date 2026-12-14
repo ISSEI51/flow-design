@@ -24,7 +24,7 @@ async function switchWorkspaceElsewhere(page: Page) {
     select.value = "ws_kyushu"
     select.dispatchEvent(new Event("change", { bubbles: true }))
   })
-  await expect(page.getByText("佐藤 花子・九州支店")).toBeVisible()
+  await expect(page.getByText("組織の設定（九州支店）")).toHaveCount(1)
   await expect(page.getByTestId("password-dialog")).toHaveCount(0)
 }
 
@@ -119,14 +119,21 @@ test.describe("profile: explicit save of the name", { tag: "@webkit" }, () => {
 })
 
 test.describe("profile: instant save of the display preferences", { tag: "@webkit" }, () => {
-  test("descriptions only add what the label does not say; the save method and the scope are kept", async ({ page }) => {
+  test("no description repeats what the labels say; the save method is kept", async ({ page }) => {
     await openProfile(page)
     const display = page.locator("[data-setting-id=language]").locator("..")
-    await expect(page.getByTestId("settings-scope")).toHaveText("対象：佐藤 花子さん（個人の設定。あなたのアカウントだけに適用されます。すべての組織で共通です）")
+    // 個人の設定であることは、ナビゲーションのグループ（「個人の設定（佐藤 花子）」）で示し、対象の文と Page Header の補足を置かない
+    await expect(page.getByText("個人の設定（佐藤 花子）")).toHaveCount(1)
+    await expect(page.getByTestId("settings-scope")).toHaveCount(0)
+    await expect(page.getByText("佐藤 花子・本社営業部")).toHaveCount(0)
+    // 保存の方法は、明示的な保存（氏名）と即時保存（表示）が混在するため示す
     await expect(page.getByText("変更はすぐに保存されます。")).toBeVisible()
-    // 表示言語はラベルで用途が分かる。一覧の表示の密度は、影響する一覧を示す
+    // 表示言語、一覧の表示の密度、氏名、メールアドレス、パスワードは、ラベルと操作で分かるため説明を添えない
     await expect(display).not.toContainText("画面の言葉に使います")
-    await expect(page.getByText("顧客やメンバーの一覧の行の高さです。")).toBeVisible()
+    await expect(page.getByText("顧客やメンバーの一覧の行の高さです。")).toHaveCount(0)
+    await expect(page.getByText("氏名は、ほかのメンバーに表示されます。")).toHaveCount(0)
+    await expect(page.getByText("ログインと、メールでの通知に使います。")).toHaveCount(0)
+    await expect(page.getByText("変更すると、セキュリティの通知が届きます。")).toHaveCount(0)
   })
 
   test("saves one item at a time; the result is announced and shown near the item", async ({ page }) => {
@@ -569,7 +576,7 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
       select.value = "ws_hq"
       select.dispatchEvent(new Event("change", { bubbles: true }))
     })
-    await expect(page.getByText("佐藤 花子・本社営業部")).toBeVisible()
+    await expect(page.getByText("組織の設定（本社営業部）")).toHaveCount(1)
     await expect(page.getByTestId("password-open")).toHaveCount(0)
     await page.getByTestId("password-verify-row").click()
     await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")

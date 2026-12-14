@@ -154,7 +154,7 @@ function DashboardTrendChart({
 }: {
   /** グラフの目的の名前（読み上げ） */
   title: string
-  /** 何を示すグラフか（期間、区間、途中の区間の扱い） */
+  /** 何を示すグラフか（期間、区間、途中の区間の扱い）。グラフの説明（aria-describedby）として支援技術に伝え、見える文にはしない */
   description: string
   points: readonly DashboardTrendPoint[]
   format: MetricFormat
@@ -193,7 +193,8 @@ function DashboardTrendChart({
       <p id={titleId} className="sr-only">
         {title}
       </p>
-      <p id={descId} className="text-caption text-muted-foreground [word-break:auto-phrase]">
+      {/* 期間と区間は、ページの条件と集計単位の選択に見えているため、見える文にしない。グラフの説明として支援技術に伝える */}
+      <p id={descId} className="sr-only">
         {description}
       </p>
       <ChartContainer config={config} aria-labelledby={titleId} aria-describedby={descId} className="aspect-auto w-full" style={{ height }}>

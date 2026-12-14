@@ -5,6 +5,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
+import { expectVisuallyHidden } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Strategic Dashboard（#/pages-strategic-dashboard）の検品。
@@ -94,16 +95,23 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-metric-mrr")).toHaveAttribute("data-size", "hero")
     await expect(page.getByTestId("strategic-metric-customer-churn-rate")).toHaveAttribute("data-size", "secondary")
     // 今日は集計の途中：比較が公平でないため、増減を示さない（Registry の comparisonRange の判定のまま）。
-    // 理由は比較の条件の下に 1 回だけ示す。主要な指標の注記は、増減を示していないことだけを示し、指標ごとには比較の値だけを示す
-    await expect(page.getByTestId("strategic-comparison-note")).toHaveText("前月比の増減は示していません。")
+    // 理由は比較の条件の下に 1 回だけ示す。主要な指標の領域には注記を置かず（増減率のない比較の値で分かる）、指標ごとには比較の値だけを示す。
+    // 比較できない間は、増減率を示さない（誤った増減率を出さない）
+    await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
+    await expect(page.getByTestId("strategic-overview")).not.toContainText("前月比の増減は示していません")
+    await expect(page.getByTestId("strategic-overview").locator('[data-slot="comparison-value"]')).toHaveCount(0)
+    await expect(page.getByTestId("strategic-mrr-comparison")).toBeVisible()
     await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
     await expect(page.getByTestId("strategic-dashboard").getByText(/集計の途中のため/)).toHaveCount(1)
     // 金額は税抜き（維持）。模擬のデータであることは、ほかの Pages と同じく検証用の操作で示す
     await expect(page.getByTestId("strategic-as-of").locator("..")).toHaveText("2026/11/25 10:00 時点の集計。金額は税抜き。")
     await expect(page.getByTestId("reference-verify").locator("summary")).toContainText("模擬のデータ")
-    // 推移の説明は、期間と区間だけ（集計の途中と比較の系列は、凡例と数値の表で示す）。日別の MRR は「区間の最終日」を示さない
+    // 推移の説明は、期間と区間だけ（集計の途中と比較の系列は、凡例と数値の表で示す）。日別の MRR は「区間の最終日」を示さない。
+    // 期間と区間は条件の選択に見えているため、説明は支援技術にだけ伝え、見える文にしない
     const chart = page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()
     await expect(chart).toHaveAccessibleDescription("2026/11/01〜2026/11/25の日ごとの値。")
+    const chartDescription = (await chart.getAttribute("aria-describedby"))!.split(" ")[0]
+    await expectVisuallyHidden(page.locator(`[id="${chartDescription}"]`))
     await expect(page.getByTestId("strategic-trend-chart").locator("[data-slot=chart-legend]")).toContainText("集計の途中")
     // 次の操作は、リンクの名前で行き先を示す（言い換えの説明を添えない）
     const actions = page.getByTestId("strategic-actions")
@@ -191,9 +199,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-bridge-gap")).toHaveCount(0)
     await expect(page.getByTestId("strategic-bridge-rows-mismatch")).toHaveCount(0)
     await expect(page.getByTestId("strategic-bridge-rows").locator("tbody tr")).toHaveCount(3)
-    // 期首と期末の日は表の行で示し、説明は増減の求め方だけにする。行の合計の一致は、照合できた場合だけ読み上げる
+    // 期首と期末の日は表の行で示す。増減の求め方は行の名前から分かるため、既定では説明を置かない。行の合計の一致は、照合できた場合だけ読み上げる
     await expect(total.locator('tr[data-row-key="start"]')).toContainText("期首（10/31）")
-    await expect(page.getByTestId("strategic-bridge")).toContainText("顧客ごとに、期首と期末の月額を比べています。")
+    await expect(page.getByTestId("strategic-bridge")).not.toContainText("顧客ごとに、期首と期末の月額を比べています。")
     await expect(page.getByTestId("strategic-bridge")).not.toContainText("（期首）から")
     await expect(page.getByTestId("strategic-bridge-rows").locator("caption")).toHaveText("プランごとのMRR の増減。行の合計は全体と一致します")
     // プランごとの行の期末は、データから求めたプランの MRR と一致する（Page の照合に頼らない）
@@ -239,9 +247,10 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await open(page)
     const mrrBefore = await dataValue(page, "strategic-metric-mrr").getAttribute("value")
     const planList = page.getByTestId("strategic-breakdown-plan-list")
-    // 行を選ぶ前に、選ぶと何が起きるかを示す（行の操作に気付くための文だけ）。ボタンの名前は、見えている区分の名前と値。
+    // 選ぶと何が起きるかは、行のボタンの説明として支援技術にだけ伝え、見える文にしない（Issue #50）。ボタンの名前は、見えている区分の名前と値。
     // 主要な指標が全体の値のままであることと解除の操作は、選択中だけ示す（下の注記と Chip）
-    await expect(page.getByTestId("strategic-breakdowns")).toContainText("行を選ぶと、推移ともう一方の内訳を絞り込みます。")
+    await expectVisuallyHidden(page.getByTestId("strategic-breakdown-hint"))
+    await expect(page.getByTestId("strategic-breakdown-hint")).toHaveText("行を選ぶと、推移ともう一方の内訳を絞り込みます。")
     await expect(page.getByText("行を選ぶと、推移ともう一方の内訳を絞り込みます", { exact: false })).toHaveCount(1)
     await expect(page.getByTestId("strategic-breakdowns")).not.toContainText("もう一度選ぶと解除します")
     await expect(page.getByTestId("strategic-breakdowns")).not.toContainText("主要な指標")
@@ -432,12 +441,13 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.locator("body")).not.toContainText("97,430,000")
   })
 
-  test("an unfair comparison states its reason once; the metrics note repeats it only while the shown result uses another comparison", async ({ page }) => {
+  test("an unfair comparison states its reason once; the metrics note appears only while the shown result uses another comparison", async ({ page }) => {
     await open(page)
     const note = page.getByTestId("strategic-comparison-note")
     const unfair = page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')
-    await expect(note).toHaveText("前月比の増減は示していません。")
+    // 理由を条件の下に示している間は、主要な指標の注記を置かない（Issue #50）
     await expect(unfair).toHaveCount(1)
+    await expect(note).toHaveCount(0)
     // 主要な指標の取得を止めた間に、確定した月（先月）へ変える：選んだ比較は公平で、条件の下に理由がない。
     // 表示中の結果（今月、比較できない）の注記は、理由を含めて示す（画面から理由がなくならない）
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
@@ -450,9 +460,11 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
       c.unhold("analytics.values")
       await c.release({})
     })
-    // 確定した月どうしは比較できるため、注記を示さない
+    // 確定した月どうしは比較できるため、注記を示さない。増減を示す
     await expect(note).toHaveCount(0)
     await expect(page.getByTestId("strategic-mrr-comparison")).toContainText("9/30時点")
+    await expect(page.getByTestId("strategic-mrr-comparison")).toHaveAttribute("data-slot", "comparison-value")
+    await expect(page.getByTestId("strategic-mrr-comparison")).toHaveAttribute("data-change", /^(increase|decrease|unchanged)$/)
   })
 
   test("the trend description states the last day of each interval only for point metrics on intervals longer than a day", async ({ page }) => {
@@ -473,14 +485,16 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     }
     await openEn()
     await expect(page.getByTestId("strategic-as-of").locator("..")).toHaveText("Data as of 11/25/2026 10:00. Amounts exclude tax.")
-    await expect(page.getByTestId("strategic-comparison-note")).toHaveText("Change vs. previous month is not shown.")
+    await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
     await expect(page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')).toHaveText("Today's data is still being aggregated, so it cannot be fairly compared with the completed comparison period.")
     await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by day for 11/01/2026〜11/25/2026.")
-    await expect(page.getByTestId("strategic-breakdowns")).toContainText("Select a row to filter the trend and other breakdown.")
+    await expectVisuallyHidden(page.getByTestId("strategic-breakdown-hint"))
+    await expect(page.getByTestId("strategic-breakdown-hint")).toHaveText("Select a row to filter the trend and other breakdown.")
+    await expect(page.getByTestId("strategic-breakdown-plan-list").locator('li[data-key="standard"] button')).toHaveAccessibleDescription("Select a row to filter the trend and other breakdown.")
     await expect(page.getByTestId("strategic-breakdowns")).not.toContainText("Select it again to clear")
     await expect(page.getByTestId("strategic-breakdown-plan-total")).toHaveText(/^Total ~¥[\d.]+M$/)
     await expect(page.getByTestId("strategic-actions").locator("li p")).toHaveCount(0)
-    await expect(page.getByTestId("strategic-bridge")).toContainText("Compares monthly values per customer from the start to the end of the period.")
+    await expect(page.getByTestId("strategic-bridge")).not.toContainText("Compares monthly values per customer")
     await expect(page.getByTestId("strategic-bridge")).not.toContainText("Changes from")
     // 選択中は、主要な指標が全体の値であることを示す
     await page.getByTestId("strategic-breakdown-plan-list").locator('li[data-key="standard"] button').click()

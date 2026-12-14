@@ -4,6 +4,7 @@ import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
 import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
+import { expectVisuallyHidden } from "./helpers"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
 
@@ -61,21 +62,32 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
   test("shows the key metrics, the actual period and the time of aggregation from the same data", async ({ page }) => {
     await open(page)
     await expect(page.getByRole("heading", { level: 1, name: "解約の分析" })).toBeVisible()
-    // 実際に集計した期間を示す。絞り込みがない場合と、集計の時刻より前に終わった期間の時刻は示さない
-    await expect(page.getByTestId("overview-applied")).toHaveText("期間：2026/07/01〜2026/09/30")
+    // 期間は、ページの条件（期間の選択の下）に 1 回だけ示し、見出しでは繰り返さない。
+    // 見出しの文は、絞り込みと集計の途中の時刻だけ。絞り込みがなく、集計の時刻より前に終わった期間では置かない
+    await expect(page.locator("[data-slot=analysis-period-applied]")).toHaveText("2026/07/01〜2026/09/30")
+    await expect(page.getByTestId("overview-applied")).toHaveCount(0)
+    await expect(page.getByText("期間：2026/07/01〜2026/09/30")).toHaveCount(0)
     const v = await values(page, ["customer-churn-rate", "churned-customers", "churned-mrr", "mrr"])
     await expect(metricValue(page, "churned-customers")).toContainText(formatMetricValue(v["churned-customers"], { unit: "社" })!.text)
     await expect(metricValue(page, "customer-churn-rate")).toContainText(formatMetricValue(v["customer-churn-rate"], { style: "ratio", maximumFractionDigits: 1, minimumFractionDigits: 1 })!.text)
     // 前年同期と比べる（率は pt で示す）
     await expect(page.getByTestId("overview-comparison-customer-churn-rate")).toContainText("pt")
-    // 時点の指標（MRR）は、同じ時点（比較期間の最終日）と比べる
-    await expect(page.getByTestId("overview-metric-mrr")).toContainText("比較：2025/09/30時点")
+    // 時点の指標（MRR）は、同じ時点（比較期間の最終日）と比べる。比較の日が比較期間の最終日と同じ場合は、
+    // 比較の条件（比較期間）で分かるため、指標ごとには「比較：…時点」を示さない（Comparison Report と同じ規則）
+    await expect(page.locator("[data-slot=comparison-range]")).toContainText("2025/09/30")
+    await expect(page.getByTestId("overview-comparison-mrr")).toBeVisible()
+    await expect(page.getByTestId("overview-metric-mrr")).not.toContainText("比較：")
     // 明細の件数は、指標の「解約した企業」と同じ集計から求める
     await expect(page.getByTestId("overview-details")).toHaveAttribute("data-status", "ready")
     await expect(page.getByTestId("overview-details-count")).toContainText(`顧客の明細 ${v["churned-customers"]}件`)
     await expect(page.getByTestId("overview-details-count")).toContainText("解約日の新しい順に 5件を表示")
     // 指標ごとの明細へのリンクは、指標の名前で区別できる
     await expect(page.getByRole("link", { name: /^解約率の\s*明細を見る/ })).toBeVisible()
+    // 推移のグラフの読み方（指標の定義、線の種類）は、グラフの説明として支援技術に伝え、見える文にしない
+    const chart = page.getByTestId("overview-trend-content-chart")
+    await expect(chart).toHaveAccessibleName("解約率の推移")
+    await expect(chart).toHaveAccessibleDescription(/解約/)
+    await expectVisuallyHidden(page.locator(`[id="${(await chart.getAttribute("aria-describedby"))!.split(" ")[0]}"]`))
   })
 
   test("keeps period, granularity, comparison, dimension, metric and view separate in the URL", async ({ page }) => {
@@ -96,7 +108,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await page.locator("[data-slot=analysis-period-select]").click()
     await page.getByRole("option", { name: "先月", exact: true }).click()
     await expect(page).toHaveURL(/period=last-month/)
-    await expect(page.getByTestId("overview-applied")).toContainText("期間：2026/10/01〜2026/10/31")
+    await expect(page.locator("[data-slot=analysis-period-applied]")).toHaveText("2026/10/01〜2026/10/31")
     // 今日を含む期間は、値が集計の途中のため、集計の時刻を示す（組織のタイムゾーンで示す）
     await page.locator("[data-slot=analysis-period-select]").click()
     await page.getByRole("option", { name: "今月", exact: true }).click()
@@ -106,11 +118,11 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await page.locator("[data-slot=analysis-period-select]").click()
     await page.getByRole("option", { name: "先月", exact: true }).click()
     await expect(page).toHaveURL(/period=last-month/)
-    await expect(page.getByTestId("overview-applied")).not.toContainText("時点の集計")
+    await expect(page.getByTestId("overview-applied")).toHaveCount(0)
     // 再読み込みで同じ条件を復元する
     await page.reload()
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
-    await expect(page.getByTestId("overview-applied")).toContainText("期間：2026/10/01〜2026/10/31")
+    await expect(page.locator("[data-slot=analysis-period-applied]")).toHaveText("2026/10/01〜2026/10/31")
     await expect(page.getByRole("heading", { level: 2, name: "MRRの推移" })).toBeVisible()
   })
 
@@ -118,6 +130,9 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await open(page)
     const before = await metricValue(page, "churned-customers").textContent()
     const bars = page.getByTestId("overview-breakdown-bars")
+    // 区分を選べることと、選ぶと何が起きるかは、棒のボタンの表示と名前で示し、常時の説明の文を置かない（Issue #50）
+    await expect(page.getByTestId("overview-breakdown")).not.toContainText("区分を選ぶと")
+    await expect(bars.getByRole("button", { name: /^スタンダードで推移と明細を絞り込む/ })).toHaveAttribute("aria-pressed", "false")
     await bars.getByRole("button", { name: /^スタンダードで推移と明細を絞り込む/ }).click()
     await expect(bars.getByRole("button", { name: /^スタンダードで推移と明細を絞り込む/ })).toHaveAttribute("aria-pressed", "true")
     // 選択元の内訳は、ほかの区分を消さない

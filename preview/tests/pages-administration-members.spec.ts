@@ -88,7 +88,7 @@ test.describe("member management", () => {
   test("shows the organization, members and invitations with distinct states", async ({ page }) => {
     await open(page)
     await expect(page.getByRole("heading", { level: 1, name: "メンバー" })).toBeVisible()
-    await expect(page.getByTestId("members-organization")).toHaveText("本社営業部のメンバーと招待")
+    await expect(page.getByTestId("members-organization")).toHaveText("本社営業部")
     const d = await data(page)
     const members = d.members.filter((m) => m.workspaceId === "ws_hq").length
     const invitations = d.invitations.filter((i) => i.workspaceId === "ws_hq" && i.status === "pending").length
@@ -466,10 +466,10 @@ test.describe("member management", () => {
     await page.evaluate(() => window.__fdReference!.control.hold("members.list"))
     await switchWorkspace(page, "ws_kyushu")
     await expect(toast).toBeHidden()
-    await expect(page.getByTestId("members-organization")).toHaveText("九州支店のメンバーと招待")
+    await expect(page.getByTestId("members-organization")).toHaveText("九州支店")
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.workspaceId === "ws_kyushu").length)).toBeGreaterThan(0)
     await switchWorkspace(page, "ws_hq")
-    await expect(page.getByTestId("members-organization")).toHaveText("本社営業部のメンバーと招待")
+    await expect(page.getByTestId("members-organization")).toHaveText("本社営業部")
     // 本社営業部の応答を先に、九州支店の応答を後に解放する（後から届いた前の組織の応答を表示しない）
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
@@ -794,9 +794,9 @@ test.describe("member management", () => {
     await page.getByTestId("members-confirm").getByRole("button", { name: "利用を再開" }).click()
     await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().length)).toBe(1)
     await switchWorkspace(page, "ws_kyushu")
-    await expect(page.getByTestId("members-organization")).toHaveText("九州支店のメンバーと招待")
+    await expect(page.getByTestId("members-organization")).toHaveText("九州支店")
     await switchWorkspace(page, "ws_hq")
-    await expect(page.getByTestId("members-organization")).toHaveText("本社営業部のメンバーと招待")
+    await expect(page.getByTestId("members-organization")).toHaveText("本社営業部")
     await expect(page.getByTestId("members-confirm")).toBeHidden()
     await page.evaluate(async () => {
       const c = window.__fdReference!.control

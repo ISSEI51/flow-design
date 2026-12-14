@@ -685,7 +685,7 @@ function TrendChart({
   rows: TrendRow[]
   format: MetricFormat
   title: string
-  /** グラフの読み方（線の種類の意味、分母の定義）。グラフの aria-describedby にする */
+  /** グラフの読み方（線の種類の意味、分母の定義）。グラフの表示では aria-describedby にし、見える文にしない。表の表示では、表の上に示す */
   description?: React.ReactNode
   view: "chart" | "table"
   /** 目標の値（1 つの値の場合だけ。区間ごとの目標は表に示す） */
@@ -792,8 +792,10 @@ function TrendChart({
   }
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid={testId}>
+      {/* グラフの読み方（指標の定義、線の種類、期間の一部の区間、目標の線）は、グラフの説明として支援技術に伝え、見える文にしない。
+          見える画面では、線の種類を凡例とラベルで、期間の一部の区間を Tooltip と表で示す。指標の定義は、表の表示で表の上に示す */}
       {(description || lineNotes) && (
-        <p id={descId} className="text-caption text-muted-foreground">
+        <p id={descId} className="sr-only">
           {description}
           {lineNotes}
         </p>

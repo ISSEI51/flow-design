@@ -649,7 +649,6 @@ function StrategicContent({
         }}
         bridge={{ ...region(bridge, stale(b?.meta)), data: bridgeView }}
         bridgeTitle={en ? "MRR changes" : undefined}
-        bridgeDescription={en ? "Compares monthly values per customer from the start to the end of the period." : undefined}
         breakdowns={breakdowns}
         crossFilter={{
           selected: selection ? { source: selection.source, key: selection.value, label: selection.label, dimensionLabel: selection.source === "plan" ? (en ? "plan" : "プラン") : (en ? "region" : "地域") } : null,
