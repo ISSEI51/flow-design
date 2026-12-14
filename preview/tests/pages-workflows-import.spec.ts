@@ -79,9 +79,10 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
     await page.getByTestId("import-heading").focus()
     await set(page, "checking")
     await expect(page.getByTestId("import-standalone")).toBeHidden()
-    // 記録だけ：隠した後の 2 フレーム目のフォーカス（ブラウザが隠した要素からフォーカスを外したか）
+    // 記録だけ：隠した後の 2 フレーム目のフォーカス（ブラウザが隠した要素からフォーカスを外したか）。
+    // 判定の対象にしないため、annotation ではなく添付にする（実行時の annotation は RUNTIME_DIAGNOSTICS への登録が必要）
     const whileHidden = await page.evaluate(() => new Promise<string>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.activeElement === document.body ? "body" : (document.activeElement?.getAttribute("data-testid") ?? String(document.activeElement?.tagName)))))))
-    test.info().annotations.push({ type: "focus while hidden", description: whileHidden })
+    await test.info().attach("focus-while-hidden", { body: whileHidden, contentType: "text/plain" })
     await set(page, "granted")
     await expect(page.getByTestId("import-heading")).toBeFocused()
   })
