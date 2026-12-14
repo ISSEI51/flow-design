@@ -257,6 +257,53 @@ function shownBySelection(
 }
 
 /**
+ * 表示中の結果を選んでいた間（再取得の前）に、選択の下に示していたもの。shownBySelection の、選択が表示中の結果と同じ場合。
+ * 再取得の間は、見出しと領域の注記をこの値で決め、再取得の前と同じ内容に保つ（行を足さず、下の内容の位置を変えない）
+ */
+function steadyBySelection(shown: { cumulative: ComparisonRange; point?: ComparisonRange }) {
+  const cmp = shown.cumulative
+  const basis = cmp.status === "ready" && cmp.mode !== "custom"
+  const point = unfairReason(shown.point)
+  const reason = cmp.status === "ready" && !cmp.fair && Boolean(cmp.reason) && (point === null || point === cmp.reason)
+  return { periods: true, basis, reason }
+}
+
+/**
+ * 表示中の結果の比較（比較期間、比較の方式、公平でない理由）を、画面のどこに示すか。
+ * - header：見出しと領域の注記で、選択の下に示しているものとして扱う値（shownBySelection の戻り値と同じ形）。
+ *   再取得の間（refreshing）は、再取得の前と同じ（steadyBySelection）。見出しと注記に行を足さない
+ * - stale：再取得の間に、選択の下にも見出しにもないため、更新中の表示（AnalysisRegion の staleLabel）に添えるもの。
+ *   期間は staleLabel の先頭にあるため、比較期間だけを添える（期間を繰り返さない）
+ * 再取得に失敗した間は、従来どおり見出しと注記に示す（失敗の表示で配置が変わり、更新中の表示がないため）
+ */
+function shownComparisonPlacement(
+  shown: { range: { from: DateString; to: DateString }; cumulative: ComparisonRange; point?: ComparisonRange },
+  selected: { period: AnalysisController<AnalyticsFilterValues>["period"]; comparison: ComparisonRange },
+  refreshing: boolean
+) {
+  const actual = shownBySelection(shown, selected)
+  if (!refreshing) return { header: actual, stale: { periods: false, basis: false, reason: false } }
+  const steady = steadyBySelection(shown)
+  return { header: steady, stale: { periods: !actual.periods, basis: !actual.basis && steady.basis, reason: !actual.reason && steady.reason } }
+}
+
+/**
+ * 更新中の表示（staleLabel）に添える、表示中の結果の公平でない理由（短い文）。指標の値には「比較できません」だけを示している。
+ * 今日を含む期間は「今日は集計の途中のため」を短く示す。ほかの理由は unfairNote と同じ文
+ */
+function staleUnfairNote(ranges: { cumulative: ComparisonRange; point: ComparisonRange }, inProgress: boolean, locale: "ja" | "en" = "ja") {
+  const c = unfairReason(ranges.cumulative)
+  const p = unfairReason(ranges.point)
+  if (!c && !p) return null
+  if (inProgress) {
+    const what = c && p ? null : c ? (locale === "en" ? "totals and rates" : "期間の合計と率の") : locale === "en" ? "point-in-time metrics" : "時点の指標の"
+    // 「増減なし」（変化がない）と読める文にしない
+    return locale === "en" ? `Changes${what ? ` in ${what}` : ""} not shown (today is still being aggregated)` : `${what ?? ""}増減は示しません（今日は集計の途中）`
+  }
+  return unfairNote(ranges, false, locale)?.replace(/[。.]$/, "") ?? null
+}
+
+/**
  * 比較の条件の近くに 1 回だけ示す、公平でない理由（利用者が読む文）。表と指標には理由を繰り返さない。
  * cumulative：期間の合計と率の比較期間、point：時点の指標の比較期間。どちらが公平でないかで文を変える。
  * 今日を含む期間（inProgress）は、集計の途中の値と、比較期間の確定した値を比べることになる
@@ -347,7 +394,10 @@ export {
   rangeText,
   regionError,
   shownBySelection,
+  shownComparisonPlacement,
   shownFreshness,
+  staleUnfairNote,
+  steadyBySelection,
   unfairNote,
   unfairReason,
 }

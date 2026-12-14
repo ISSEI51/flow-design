@@ -546,6 +546,12 @@ function StrategicDashboard({
   const [resultReason, setResultReason] = React.useState<string | null | undefined>(() => (resultCurrent ? selectedReason : undefined))
   if (resultCurrent && resultReason !== selectedReason) setResultReason(selectedReason)
   const conditionsShowReason = selectedReason !== null && (resultCurrent || selectedReason === resultReason)
+  // 再取得の間は、注記を再取得の前と同じに保つ（行を足さず、下の内容の位置を変えない）。再取得の前に条件の下に理由があり、
+  // 注記を置いていなかった場合（resultReason が文字列）と、再取得の前がわからない場合は、表示中の結果の理由を更新中の表示（「表示中：…」）に添える。
+  // 再取得に失敗した間は、従来どおり注記に示す（失敗の表示で配置が変わり、更新中の表示がないため）
+  const reasonText = sharedReason && !conditionsShowReason ? (en ? `Change ${comparisons[0].label} is not shown (${sharedReason})` : `${comparisons[0].label}の増減は示していません（${sharedReason}）`) : null
+  const reasonInStale = reasonText !== null && st === "refreshing" && resultReason !== null
+  const reasonNote = reasonText !== null && !reasonInStale ? reasonText : null
   return (
     <div ref={pageRoot} className="min-w-0">
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">
@@ -593,17 +599,18 @@ function StrategicDashboard({
           {...regionLabelsOf(locale)}
           title={en ? "Key metrics" : "主要な指標"}
           status={st}
-          staleLabel={overview.staleLabel}
+          staleLabel={overview.staleLabel && reasonInStale ? <>{overview.staleLabel}{en ? " · " : "・"}<span data-testid="strategic-comparison-stale">{reasonText}</span></> : overview.staleLabel}
           error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標", locale)}
           conditions={
-            scopeNote || (sharedReason && !conditionsShowReason) ? (
+            scopeNote || reasonNote ? (
               <>
                 {scopeNote && <AnalysisScopeNote>{scopeNote}</AnalysisScopeNote>}
                 {/* 表示中の結果の理由を比較の条件の下に示している間は、注記を置かない（理由と、増減のない比較の値で分かる）。
-                    条件の下に理由がない場合と、別の理由がある場合（再取得の間に比較を変えた場合など）だけ、表示中の結果の理由を示す */}
-                {sharedReason && !conditionsShowReason && (
+                    条件の下に理由がない場合と、別の理由がある場合（再取得に失敗した間に比較を変えた場合など）だけ、表示中の結果の理由を示す。
+                    再取得の間は、更新中の表示に添える（reasonInStale） */}
+                {reasonNote && (
                   <AnalysisScopeNote data-testid="strategic-comparison-note">
-                    {en ? `Change ${comparisons[0].label} is not shown (${sharedReason}).` : `${comparisons[0].label}の増減は示していません（${sharedReason}）。`}
+                    {reasonNote}{en ? "." : "。"}
                   </AnalysisScopeNote>
                 )}
               </>

@@ -229,3 +229,43 @@ export function galleryFrameCut(area, atoms, sections = [], { minGap = 16, tallG
   if (cut < top + minimumShare * (bottom - top)) return { cut: bottom, changed: false, fallback: true, steps }
   return { cut, changed: cut < bottom - eps, fallback: false, steps }
 }
+
+/**
+ * Share of a listing image left blank below its framing lines: the largest (bottom − cut) of the framed areas, over the image height.
+ * - framing: [{ bottom, cut }] — the areas measured by the capture and their lines from galleryFrameCut.
+ */
+export function galleryBlankShare(framing, imageHeight) {
+  return framing.reduce((share, area) => Math.max(share, (area.bottom - area.cut) / imageHeight), 0)
+}
+
+/**
+ * Taller image heights to try for a listing image whose framing leaves much of it blank (the clean line is above a section with a
+ * chart or a table that the frame's bottom edge cuts). The Gallery card is 16:10 and shows the image from its top left
+ * (object-fit: cover), so the card shows an image up to `width / aspect` tall whole, scaled to the card's size; a taller image would be
+ * cut at the card's bottom edge. The heights rise by `step` px from the default height and end at that limit.
+ */
+export function galleryFrameCandidates(defaultHeight, width, { step = 10, aspect = 16 / 10 } = {}) {
+  const limit = Math.floor(width / aspect)
+  const heights = []
+  for (let height = defaultHeight + step; height < limit; height += step) heights.push(height)
+  if (limit > defaultHeight) heights.push(limit)
+  return heights
+}
+
+/**
+ * The image height of a listing image, from the blank shares measured at the default height and at taller heights.
+ * - measured: [{ height, blank }] — the default height first, then taller heights in ascending order (the capture stops measuring at
+ *   the first height whose blank share is at most `accept`).
+ * The default height is kept when its blank share is at most `retry`. Otherwise the first taller height with a blank share of at
+ * most `accept` is used. When no taller height reaches it, the height with the smallest blank share is used if that share is at least
+ * `minimumGain` below the default's; otherwise the default height is kept.
+ */
+export function galleryFrameHeight(measured, { retry = 0.2, accept = 0.1, minimumGain = 0.05 } = {}) {
+  const [base, ...taller] = measured
+  if (base.blank <= retry) return { height: base.height, reason: "default" }
+  const fit = taller.find((candidate) => candidate.blank <= accept)
+  if (fit) return { height: fit.height, reason: "taller" }
+  const least = taller.reduce((best, candidate) => (candidate.blank < best.blank ? candidate : best), base)
+  if (least !== base && least.blank <= base.blank - minimumGain) return { height: least.height, reason: "least-blank" }
+  return { height: base.height, reason: "no-taller-fit" }
+}

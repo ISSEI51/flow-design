@@ -7,6 +7,7 @@ import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-p
 import { expectVisuallyHidden } from "./helpers"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
+import { contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Analysis Overview（#/pages-analysis-overview）のブラウザでの検品。
 // 値は、画面に固定せず、模擬のバックエンドの応答（同じ期間と条件）と照合する。応答の順序は、保留と解放で決める。
@@ -328,7 +329,7 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("analytics-conditions")).toContainText("同じ経過日数")
   })
 
-  test("an in-progress period explains once why changes are not shown, and the out-of-range period is called out", async ({ page }) => {
+  test("an in-progress period explains once why changes are not shown, and the out-of-range period is called out", async ({ page, isMobile }) => {
     await open(page, "?route=analytics.overview&period=this-month&comparison=previous-month")
     // 理由は、比較の選択の下に 1 回だけ示す。表示中の結果が選んだ比較の結果である間は、主要な指標の注記で繰り返さない（Issue #50）
     const conditionsUnfair = page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")
@@ -341,12 +342,19 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("overview-comparison-churned-customers")).not.toContainText("%")
     await expect(page.getByTestId("overview-summary")).not.toContainText("渡す")
     // 主要な指標の取得を止めた間に、確定した月（先月）へ変える：選択の下の比較は公平で、理由がない。
-    // 表示中の結果（今月、集計の途中）の理由を、主要な指標の注記に示す（画面から表示中の結果の理由がなくならない）
+    // 表示中の結果（今月、集計の途中）の理由を、更新中の表示に添える（画面から表示中の結果の理由がなくならない）。
+    // 注記の行を足さない：主要な指標の内容の位置は動かない（状態は配置を変えずに示す）
+    const summary = page.getByTestId("overview-summary")
+    const offset = await contentOffset(summary)
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await page.locator("[data-slot=analysis-period-select]").click()
     await page.getByRole("option", { name: "先月", exact: true }).click()
     await expect(conditionsUnfair).toHaveCount(0)
-    await expect(page.getByTestId("overview-unfair")).toHaveText("今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。")
+    await waitForStaleLine(summary)
+    await expect(staleText(summary)).toHaveText("表示中：2026/11/01〜2026/11/25 ・ 絞り込みなし ・ 増減は示しません（今日は集計の途中）")
+    await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
+    // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
+    if (!isMobile) expectSamePosition(await contentOffset(summary), offset, "the key metrics under their heading")
     await expect(page.getByTestId("overview-summary").locator("[data-slot=comparison-value]")).toHaveCount(0)
     await page.evaluate(async () => {
       const c = window.__fdReference!.control

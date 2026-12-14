@@ -184,11 +184,13 @@ test.describe("Record Edit", () => {
   const EDIT = "#/pages-record-edit?route=data.edit&customerId=cus_0002"
   const ready = (page: Page) => expect(page.locator("#record-edit-name")).not.toHaveValue("")
 
-  test("in English, the reason an unchanged form cannot be saved is English", async ({ page }) => {
+  test("in English, the reason an unchanged form cannot be saved is English; the save button is capitalized", async ({ page }) => {
     await open(page, `?locale=en${EDIT}`)
     await ready(page)
     await disabled(page, "record-edit")
     await expect(submit(page, "record-edit")).toHaveAccessibleDescription("No changes. Make a change and you can save")
+    // ボタンの名前は、ほかの EN のボタン（"Create customer"、"Retry"）と同じく先頭を大文字にする
+    await expect(submit(page, "record-edit")).toHaveText("Save")
   })
 
   test("no change cannot be saved; reverting a change disables saving again", { tag: "@webkit" }, async ({ page }) => {

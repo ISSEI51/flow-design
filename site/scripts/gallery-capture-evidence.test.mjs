@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryFrameCut, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
 
 const origin = "http://127.0.0.1:5199"
 
@@ -198,4 +198,27 @@ test("a clean frame edge is kept; separators below the last content are hidden; 
   assert.deepEqual([nothing.cut, nothing.changed, nothing.fallback], [755, false, true])
   const inner = galleryFrameCut({ top: 64, bottom: 755 }, [{ top: 64, bottom: 700, kind: "text" }, { top: 720, bottom: 760, kind: "control" }])
   assert.equal(inner.cut, 708)
+})
+
+test("a listing image half blank below its clean line is captured taller, up to the card's 16:10 shape", () => {
+  // the frame edge (755) cuts a chart; its section (400-860) is hidden, so 47% of the image is blank
+  const framing = [{ bottom: 754, cut: 400 }, { bottom: 754, cut: 700 }]
+  assert.equal(Math.round(galleryBlankShare(framing, 755) * 1000), 469)
+  assert.equal(galleryBlankShare([], 755), 0)
+  // the card (16:10) shows a 1440px wide image whole up to 900px tall
+  const heights = galleryFrameCandidates(755, 1440)
+  assert.deepEqual([heights[0], heights.at(-2), heights.at(-1), heights.length], [765, 895, 900, 15])
+  assert.deepEqual(galleryFrameCandidates(900, 1440), [])
+  // the section ends at 860: from 870 the image shows it whole, with little blank below it
+  const measured = [{ height: 755, blank: 0.47 }, { height: 765, blank: 0.47 }, { height: 865, blank: 0.47 }, { height: 875, blank: 0.02 }]
+  assert.deepEqual(galleryFrameHeight(measured), { height: 875, reason: "taller" })
+})
+
+test("a listing image keeps its height when it is not much blank, or when a taller one is not clearly better", () => {
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.19 }, { height: 765, blank: 0 }]), { height: 755, reason: "default" })
+  // the content ends early (a short form): taller images are as blank
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.3 }, { height: 765, blank: 0.31 }, { height: 900, blank: 0.4 }]), { height: 755, reason: "no-taller-fit" })
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.3 }, { height: 765, blank: 0.27 }]), { height: 755, reason: "no-taller-fit" })
+  // no height reaches 10%, but one is clearly less blank: the first of the least blank heights
+  assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.45 }, { height: 800, blank: 0.2 }, { height: 850, blank: 0.2 }, { height: 900, blank: 0.3 }]), { height: 800, reason: "least-blank" })
 })

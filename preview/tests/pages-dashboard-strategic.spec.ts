@@ -7,6 +7,7 @@ import { formatMetricValue } from "@/patterns/metric-format"
 import type { ReferenceBackend } from "../src/reference"
 import { expectVisuallyHidden } from "./helpers"
 import { collectPageErrors } from "./page-errors"
+import { contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Strategic Dashboard（#/pages-strategic-dashboard）の検品。
 // 指標の値は、模擬のバックエンドのデータ（control.data()）から、検品の側で計算し直して照合する（画面の固定の値と比べない）。
@@ -442,20 +443,28 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.locator("body")).not.toContainText("97,430,000")
   })
 
-  test("an unfair comparison states its reason once; the metrics note appears only while the shown result uses another comparison", async ({ page }) => {
+  test("an unfair comparison states its reason once; while the shown result uses another comparison, the stale line states its reason and nothing below moves", async ({ page, isMobile }) => {
     await open(page)
     const note = page.getByTestId("strategic-comparison-note")
+    const overview = page.getByTestId("strategic-overview")
     const unfair = page.getByTestId("strategic-conditions").locator('[data-slot="comparison-unfair"]')
     // 理由を条件の下に示している間は、主要な指標の注記を置かない（Issue #50）
     await expect(unfair).toHaveCount(1)
     await expect(note).toHaveCount(0)
+    await expect(overview).toHaveAttribute("data-status", "ready")
+    const offset = await contentOffset(overview)
     // 主要な指標の取得を止めた間に、確定した月（先月）へ変える：選んだ比較は公平で、条件の下に理由がない。
-    // 表示中の結果（今月、比較できない）の注記は、理由を含めて示す（画面から理由がなくならない）
+    // 表示中の結果（今月、比較できない）の理由を、更新中の表示に添える（画面から理由がなくならない）。
+    // 注記の行を足さない：主要な指標の内容の位置は動かない（状態は配置を変えずに示す）
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await choose(page, page.getByRole("combobox", { name: "期間" }), "先月")
-    await expect(page.getByTestId("strategic-overview")).toHaveAttribute("aria-busy", "true")
+    await expect(overview).toHaveAttribute("aria-busy", "true")
     await expect(unfair).toHaveCount(0)
-    await expect(note).toHaveText("前月比の増減は示していません（今日は集計の途中のため）。")
+    await waitForStaleLine(overview)
+    await expect(staleText(overview)).toHaveText("表示中：2026/11/01〜2026/11/25の結果（前の条件）・前月比の増減は示していません（今日は集計の途中のため）")
+    await expect(note).toHaveCount(0)
+    // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
+    if (!isMobile) expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
       c.unhold("analytics.values")
@@ -468,7 +477,7 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-mrr-comparison")).toHaveAttribute("data-change", /^(increase|decrease|unchanged)$/)
   })
 
-  test("while the shown result is for another comparison, the metrics note keeps that result's reason even if the conditions show a different reason", async ({ page }) => {
+  test("while the shown result is for another comparison, the stale line keeps that result's reason even if the conditions show a different reason", async ({ page }) => {
     await open(page)
     const note = page.getByTestId("strategic-comparison-note")
     const cmp = page.getByTestId("strategic-conditions").locator("[data-slot=comparison-select]")
@@ -487,7 +496,10 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await cmp.getByRole("button", { name: "この期間と比較" }).click()
     await expect(unfair).toContainText("比較期間と分析の対象の日数が異なります")
     await expect(page.getByTestId("strategic-overview")).toHaveAttribute("aria-busy", "true")
-    await expect(note).toHaveText("前月比の増減は示していません（今日は集計の途中のため）。")
+    // 表示中の結果の理由は、更新中の表示に添える（注記の行を足さない）
+    await waitForStaleLine(page.getByTestId("strategic-overview"))
+    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("前月比の増減は示していません（今日は集計の途中のため）")
+    await expect(note).toHaveCount(0)
     // 比較できない間は、増減率を示さない
     await expect(page.getByTestId("strategic-overview").locator('[data-slot="comparison-value"]')).toHaveCount(0)
     await page.evaluate(async () => {
@@ -551,6 +563,29 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-overview")).not.toHaveAttribute("aria-busy", "true")
     await openEn("route=dashboard.strategic&granularity=week")
     await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by week for 11/01/2026〜11/25/2026. Each value is from the last day of its interval.")
+  })
+
+  test("English: while the shown result is for another comparison, the stale line states its reason and nothing below moves", async ({ page, isMobile }) => {
+    await page.goto("about:blank")
+    await page.goto(`/?locale=en${BASE}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    const overview = page.getByTestId("strategic-overview")
+    await expect(overview).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
+    const offset = await contentOffset(overview)
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await choose(page, page.getByRole("combobox", { name: "Period" }), "Last month")
+    await waitForStaleLine(overview)
+    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("Change vs. previous month is not shown (today's data is still being aggregated)")
+    await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
+    if (!isMobile) expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({})
+    })
+    await expect(overview).not.toHaveAttribute("aria-busy", "true")
+    await expect(page.getByTestId("strategic-comparison-stale")).toHaveCount(0)
   })
 
   test("fits the width on narrow screens (no horizontal page scroll)", async ({ page }) => {
