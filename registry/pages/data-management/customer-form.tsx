@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react"
 import { pageText, usePageLocale, usePageText } from "./locale"
 
 import { Button } from "@/components/ui/button"
@@ -8,6 +9,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldRequi
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { FormFields, FormState } from "@/patterns/form-state"
 
 import { labelOf, type CustomerValues, type Option, type OwnerOption } from "./customer-data"
@@ -30,7 +32,8 @@ export function customerFormFields(checkName: (name: string, context: { signal: 
       required: true,
       normalize: (v) => v.trim(),
       validate: (v) => (v.trim().length > NAME_MAX ? (locale === "en" ? `Company name must be ${NAME_MAX} characters or fewer.` : `会社名は ${NAME_MAX} 文字以内で入力してください`) : null),
-      validateAsync: async (v, _values, { signal }) => ((await checkName(v.trim(), { signal })) ? null : t("同じ会社名の顧客が登録されています。別の会社名を入力してください")),
+      // 重複は原因だけを伝える。正しい直し方が、別の会社名にすることではなく、登録済みの顧客を使うことである場合があるため（forms.md のエラー）
+      validateAsync: async (v, _values, { signal }) => ((await checkName(v.trim(), { signal })) ? null : t("同じ会社名の顧客が登録されています")),
     },
     region: { label: t("地域"), required: true },
     ownerId: { label: t("担当者") },
@@ -107,7 +110,34 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
 
   const regionItems = regionOptions.map((o) => ({ value: o.value, label: o.label }))
   const asyncName = form.asyncStatus("name")
-  const nameMessage = asyncName === "error" ? form.asyncMessage("name") : null
+  const checkingName = asyncName === "validating"
+  const nameError = form.error("name")
+  // 会社名の確認（非同期）の結果。重複は、入力を終えた後（error を表示する時点）に示す。確かめられなかった場合はすぐに示す
+  const nameResult =
+    asyncName === "invalid" && nameError !== null && nameError === form.asyncMessage("name")
+      ? { kind: "duplicate" as const, short: locale === "en" ? "Already registered" : "登録済みの会社名です", full: nameError }
+      : asyncName === "error"
+        ? { kind: "failed" as const, short: locale === "en" ? "Could not check" : "確かめられませんでした", full: t(form.asyncMessage("name") ?? "") }
+        : null
+  // 入力欄の下に示すのは、入力の規則のエラー（未入力、文字数）とサーバーのエラーだけ。確認の結果は下に示さない
+  const nameFieldError = nameResult?.kind === "duplicate" ? null : nameError
+  // 確かめ直すボタンは、押すと（確認中になると）消える。フォーカスがある状態で消えた場合は、会社名の入力欄へフォーカスを移す
+  // （<body> に落とさない）。キーボード（Enter、Space）、iOS の VoiceOver やスイッチコントロールの操作、操作中に結果が変わった場合を含む。
+  // ポインターで押した場合は、mousedown の既定の動作を止めるため、ボタンにフォーカスが移らず、フォーカスはそれまでの場所に残る
+  // （タッチの端末で、ソフトウェアキーボードを開かない）。消える時点の判定は、ref を外す時点（DOM から取り除く前）に行う
+  const recheckLabel = locale === "en" ? "Check the company name again" : "会社名をもう一度確かめる"
+  const recheckNode = React.useRef<HTMLButtonElement | null>(null)
+  const recheckHadFocus = React.useRef(false)
+  const recheckRef = React.useCallback((node: HTMLButtonElement | null) => {
+    if (node === null && recheckNode.current) recheckHadFocus.current = document.activeElement === recheckNode.current
+    recheckNode.current = node
+  }, [])
+  React.useLayoutEffect(() => {
+    if (!recheckHadFocus.current || recheckNode.current) return
+    recheckHadFocus.current = false
+    const active = document.activeElement
+    if (!active || active === document.body) document.getElementById(id("name"))?.focus()
+  })
   const suggested = suggestRegion && form.error("phone") === null && form.values.phone.trim() !== "" ? suggestRegion(form.values.phone.trim()) : null
   const suggestion = suggested && suggested !== form.values.region && regionOptions.some((o) => o.value === suggested) ? suggested : null
 
@@ -118,26 +148,65 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
         <span aria-hidden="true" className="text-destructive">*</span> {t("は必須の項目です")}
       </p>
       <FieldGroup>
-        <Field invalid={!!form.error("name") || asyncName === "error"}>
-          <FieldLabel>
-            {t("会社名")}
-            <FieldRequiredMark />
-          </FieldLabel>
-          <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" maxLength={NAME_MAX + 20} data-testid={`${idPrefix}-name`} />
-          {err("name")}
-          {asyncName === "validating" && (
-            <FieldDescription role="status" data-testid={`${idPrefix}-name-checking`}>
-              {t("同じ会社名の顧客がないかを確かめています")}
-            </FieldDescription>
-          )}
-          {nameMessage && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <FieldError data-testid={`${idPrefix}-name-check-failed`}>{nameMessage}</FieldError>
-              <Button type="button" size="sm" variant="secondary" onClick={() => form.revalidate("name")} data-testid={`${idPrefix}-name-recheck`}>
-                {t("もう一度確かめる")}
-              </Button>
-            </div>
-          )}
+        <Field invalid={!!nameError || asyncName === "error"}>
+          {/*
+            会社名の確認中と確認の結果は、配置を変えずに示す（#66）。入力欄の下に文を出し入れすると、下の欄と、開いている
+            Select の一覧が動き、押している間に動くと隣の候補が選ばれる。
+            - 結果の短い文は、ラベルと同じ行の末尾に置く（行の高さを変えない。折り返さない。読み上げは下の status で行う）。
+            - 入力欄の中の末尾：確認中は Loading、重複はエラーのアイコン、確かめられなかった場合は確かめ直すボタン。
+              表示する間だけ末尾の余白を広げ、文字がアイコンに重ならないようにする（入力欄の大きさは変えない）。
+          */}
+          <div className="flex min-w-0 items-center justify-between gap-3">
+            <FieldLabel className="shrink-0">
+              {t("会社名")}
+              <FieldRequiredMark />
+            </FieldLabel>
+            {nameResult && (
+              <span aria-hidden="true" data-testid={`${idPrefix}-name-result`} data-result={nameResult.kind} className="min-w-0 truncate text-ui leading-snug text-destructive">
+                {nameResult.short}
+              </span>
+            )}
+          </div>
+          <div className="relative">
+            <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" maxLength={NAME_MAX + 20} className={nameResult?.kind === "failed" ? "pe-14" : checkingName || nameResult ? "pe-11" : undefined} data-testid={`${idPrefix}-name`} />
+            {checkingName && (
+              <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-name-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
+            )}
+            {nameResult?.kind === "duplicate" && (
+              <CircleAlert aria-hidden="true" data-testid={`${idPrefix}-name-result-icon`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-destructive" />
+            )}
+            {/* アイコンだけのボタンは、aria-label と Tooltip で名前を示す（view-switcher と同じ。Tooltip はポインターとキーボードのフォーカスで開く） */}
+            {nameResult?.kind === "failed" && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={recheckLabel}
+                      ref={recheckRef}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => form.revalidate("name")}
+                      className="absolute end-1 top-1/2 -translate-y-1/2"
+                      data-testid={`${idPrefix}-name-recheck`}
+                    >
+                      <RotateCw aria-hidden="true" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{recheckLabel}</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
+          {nameFieldError && <FieldError data-testid={`${idPrefix}-name-error`}>{nameFieldError}</FieldError>}
+          {/*
+            支援技術には、場所を取らない live region（sr-only）で全文を伝える。確認の前から置き、文だけを変える（読み上げを確実にする）。
+            入力欄の説明（aria-describedby）にもなる。欄の名前（会社名）は変えない。赤い枠は Field の invalid（aria-invalid）
+          */}
+          <FieldDescription role="status" className="sr-only" data-testid={`${idPrefix}-name-check-status`}>
+            {checkingName ? t("同じ会社名の顧客がないかを確かめています") : nameResult?.full}
+          </FieldDescription>
         </Field>
         <Field invalid={!!form.error("region")}>
           <FieldLabel>
