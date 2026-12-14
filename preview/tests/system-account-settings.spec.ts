@@ -266,7 +266,8 @@ test.describe("Settings: saving", () => {
     await server(page, (s) => (s.outcomeQueue.instant = ["unknown"]))
     await area(page).getByRole("radio", { name: "ダーク" }).click()
     await expect(statusText(page, "set-theme-status")).toHaveText(UNKNOWN_INSTANT)
-    await expect(area(page).getByTestId("set-theme-status").getByRole("status")).toHaveClass(/text-warning/)
+    // 色は見える短い文に付ける（全文の読み上げの領域は sr-only。Item 43）
+    await expect(area(page).getByTestId("set-theme-status").locator("[data-slot=setting-save-status-short]")).toHaveClass(/text-warning/)
     // 戻さない
     await expect(area(page).getByRole("radio", { name: "ダーク" })).toBeChecked()
     const gets = (await server(page, (s) => s.requests.filter((r) => r.kind === "get").length)) as number

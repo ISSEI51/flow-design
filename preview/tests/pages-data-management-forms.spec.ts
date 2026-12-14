@@ -868,13 +868,25 @@ test.describe("a company-name rule error that appears on blur does not move the 
       const before = (await region.boundingBox())!
       const release = await press(page, pointer, before.x + before.width / 2, before.y + before.height / 2)
       await frames(page, 2)
-      // blur の時にエラーを示す（一覧が閉じるまで待たない）。配置は変えない
-      await expect(name).toHaveAttribute("aria-invalid", "true")
-      await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
-      const during = (await region.boundingBox())!
-      await release()
-      expect(during.y, "the region trigger moved while it was pressed").toBeCloseTo(before.y, 0)
-      expect(during.x).toBeCloseTo(before.x, 0)
+      if (pointer === "mouse") {
+        // mousedown で blur が起きる。押している間にエラーを示す（一覧が閉じるまで待たない）。配置は変えない
+        await expect(name).toHaveAttribute("aria-invalid", "true")
+        await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
+        const during = (await region.boundingBox())!
+        await release()
+        expect(during.y, "the region trigger moved while it was pressed").toBeCloseTo(before.y, 0)
+        expect(during.x).toBeCloseTo(before.x, 0)
+      } else {
+        // タッチでは、指を離した後のフォーカスの移動で blur が起き、一覧が開くのと同時にエラーを示す。開いた一覧は trigger に付いて動くため、
+        // trigger が動くと、次に押す候補の位置が変わる（以前は 29px）
+        await release()
+        await expect(name).toHaveAttribute("aria-invalid", "true")
+        await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
+      }
+      await frames(page, 2)
+      const after = (await region.boundingBox())!
+      expect(after.y, "the region trigger moved after the error appeared").toBeCloseTo(before.y, 0)
+      expect(after.x).toBeCloseTo(before.x, 0)
       await expect(region).toHaveAttribute("aria-expanded", "true")
       await listOption(page, choice).click()
       await expect(region).toHaveAttribute("aria-expanded", "false")

@@ -194,17 +194,23 @@ function SettingSaveStatus({
         {text}
       </p>
       {short && (
-        <div data-slot="setting-save-status-short" className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] text-ui", tone)}>
+        // 行の高さは設定の名前（Label の leading-snug）と同じにする。状態が現れても名前の行の高さを変えない
+        <div data-slot="setting-save-status-short" className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] text-ui leading-snug", tone)}>
+          {/* 幅だけを決める。文は CSS の生成内容（content: attr(data-text)）で置き、DOM の文字列（textContent、ページ内の検索）に含めない */}
           {keepWidth &&
             settledKeys.map((key) => (
-              <span key={key} aria-hidden="true" className="invisible col-start-1 row-start-1 flex gap-1.5 whitespace-nowrap">
+              <span
+                key={key}
+                aria-hidden="true"
+                data-text={t[key]}
+                className="invisible col-start-1 row-start-1 flex gap-1.5 whitespace-nowrap after:content-[attr(data-text)]"
+              >
                 <span className="size-4 shrink-0" />
-                {t[key]}
               </span>
             ))}
           <span className="col-start-1 row-start-1 flex min-w-0 items-start gap-1.5">
             {verify ? (
-              // アイコンだけのボタン（aria-label と Tooltip で名前を示す）。状態のアイコンと同じ幅と高さを占め、押せる範囲は外へ広げる
+              // アイコンだけのボタン（aria-label と Tooltip で名前を示す）。状態のアイコンと同じ位置と幅を占め（行の中で 16px）、押せる範囲（32px）は外へ広げる
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -214,7 +220,7 @@ function SettingSaveStatus({
                       size="icon-xs"
                       aria-label={verifyLabel}
                       onClick={onVerify}
-                      className="-mx-2 -my-1.5 shrink-0 text-warning"
+                      className="-mx-2 -mt-1.5 -mb-2.5 shrink-0 text-warning"
                       data-slot="setting-save-status-verify"
                     >
                       <RotateCw aria-hidden="true" />

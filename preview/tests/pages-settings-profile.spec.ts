@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { collectPageErrors } from "./page-errors"
 import { control, openProfile } from "./pages-settings-helpers"
@@ -231,7 +231,8 @@ test.describe("profile: a save result does not move the next setting while its o
   const pointersOf = (browserName: string, isMobile: boolean): Pointer[] => (browserName === "chromium" && isMobile ? ["mouse", "touch"] : ["mouse"])
   /** 一覧の開く動き（opacity と scale の transition）が終わるまで待つ（終わる前に測ると、候補の位置が scale の分だけ違う） */
   const listOpened = async (page: Page) => {
-    const popup = page.locator("[data-slot=select-content]")
+    // 閉じた一覧も Base UI が描画したまま残す（data-open がない）。開いている一覧だけを対象にする
+    const popup = page.locator("[data-slot=select-content][data-open]")
     await expect(popup).toBeVisible()
     await expect(popup).not.toHaveAttribute("data-starting-style")
     await expect.poll(() => popup.evaluate((el) => el.getAnimations().length)).toBe(0)
@@ -327,16 +328,22 @@ test.describe("profile: a save result does not move the next setting while its o
     const row = page.locator("[data-setting-id=density]")
     const label = row.locator("[data-slot=setting-row-label]")
     const trigger = page.getByTestId("preference-density")
-    const labelBefore = (await label.boundingBox())!
-    const triggerBefore = (await trigger.boundingBox())!
+    // 行の中の位置と、行の高さ（選ぶ操作と確かめる操作は、操作を表示するためにアプリのスクロールの領域をスクロールすることがあるため、
+    // 表示領域の位置では比べない。行の高さが変わらなければ、下の行も動かない）
+    const inRow = async (l: Locator) => {
+      const [b, r] = await Promise.all([l.boundingBox(), row.boundingBox()])
+      return { x: b!.x - r!.x, y: b!.y - r!.y, width: b!.width, height: b!.height, rowHeight: r!.height }
+    }
+    const labelBefore = await inRow(label)
+    const triggerBefore = await inRow(trigger)
     await choose(page, "density", "コンパクト")
     const status = page.getByTestId("preference-density-status")
     await expect(status).toHaveAttribute("data-state", "unknown")
     await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("保存されたか不明")
     await expect(status.getByRole("status")).toContainText("保存できたかを確認できませんでした。")
     // 名前と操作の位置と大きさを変えない（状態は名前の行の終わりに置く）
-    expect(await label.boundingBox()).toEqual(labelBefore)
-    expect(await trigger.boundingBox()).toEqual(triggerBefore)
+    expect(await inRow(label)).toEqual(labelBefore)
+    expect(await inRow(trigger)).toEqual(triggerBefore)
     const verify = status.getByRole("button", { name: "保存されたかを確認" })
     // アイコンだけのボタンの名前を、ポインターを重ねると Tooltip で示す（Tooltip はタッチでは開かないため、デスクトップの project だけ）
     if (!isMobile) {
@@ -346,7 +353,7 @@ test.describe("profile: a save result does not move the next setting while its o
     await verify.click()
     await expect(status).not.toHaveAttribute("data-state", /unknown|verifying/)
     await expect(trigger).toContainText("コンパクト")
-    expect(await label.boundingBox()).toEqual(labelBefore)
+    expect(await inRow(label)).toEqual(labelBefore)
   })
 })
 
