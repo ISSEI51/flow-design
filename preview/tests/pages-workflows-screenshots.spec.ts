@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { expectMappingChosen } from "./helpers"
+import { expectMappingChosen, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Workflows の Pages のスクリーンショット。保存した画像は、目視で確かめる（preview/screenshots/<project>/。Git の管理外）。
@@ -91,7 +91,10 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await atWidths(page, isMobile, shot, "import-mapping", async () => expect(page.locator('[data-slot="column-mapping"]')).toBeVisible())
     for (const [col, label] of [["col-6", "メモ"], ["col-7", "取り込まない"]] as const) {
       await page.getByTestId(`mapping-${col}`).click()
-      await page.getByRole("listbox").getByRole("option", { name: label, exact: true }).click({ scroll: "none" })
+      // 登録先の一覧は、狭い画面では枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+      const option = page.getByRole("listbox").getByRole("option", { name: label, exact: true })
+      await revealOption(option)
+      await option.click({ scroll: "none" })
       await expect(page.getByRole("listbox")).toHaveCount(0)
       await expectMappingChosen(page, col, label)
     }

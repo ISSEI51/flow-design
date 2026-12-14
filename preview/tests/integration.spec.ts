@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { openedOverlay } from "./helpers"
+import { openedOverlay, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // 捕捉されなかった例外と、製品のコードから出たコンソールのエラーを失敗にする（page-errors.ts）。
@@ -149,8 +149,12 @@ test.describe("integration: Combobox and Multi Select inside a Dialog", { tag: "
     await expect(tokyo).toBeVisible()
     // 選択肢は一覧の中でスクロールの範囲の外にあることがあるため、メニュー（Popup）の中央の点で確かめる
     await expectFrontmost(page.locator("[data-slot=combobox-content][data-open]"))
+    // 押す候補を、文書を動かさずに一覧の枠の中に表示する（helpers.ts の revealOption）
+    await revealOption(tokyo)
     await tokyo.click({ scroll: "none" })
-    await page.getByRole("option", { name: "神奈川県" }).click({ scroll: "none" })
+    const kanagawa = page.getByRole("option", { name: "神奈川県" })
+    await revealOption(kanagawa)
+    await kanagawa.click({ scroll: "none" })
     await page.keyboard.press("Escape")
     await expect(page.getByRole("listbox")).toHaveCount(0)
     await expect(dialog).toBeVisible()

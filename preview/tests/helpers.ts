@@ -181,3 +181,52 @@ export async function expectMappingChosen(page: Page, column: string, label: str
   await expect(row.getByTestId(`mapping-${column}`)).toHaveText(label)
   await expect(row).not.toContainText("候補が複数あります")
 }
+
+/**
+ * 開いている一覧（Select、Combobox、Multi Select）の候補 option を、一覧の枠の中に表示する。候補を
+ * click({ scroll: "none" }) で押す前に使う。
+ * 一覧は、枠（overflow-y: auto の要素）の中だけを scroll する。候補が枠の外にあると、scroll: "none" の click は、
+ * 候補が viewport の外にあるか、ほかの要素（枠の上下の scroll の矢印、Dialog の外側）が押す位置を覆うため、
+ * 上限の時間まで押さずに待つ。
+ * Playwright の既定の click の scroll（scrollIntoViewIfNeeded）は使わない。scroll を禁止した文書も動かし、
+ * 押した位置と離した位置がずれて選択されないことがある（Issue #67）。この関数は、候補にいちばん近い scroll できる
+ * 枠の scrollTop だけを変え、文書は動かさない。候補を枠の高さの中央に置く（枠の上端と下端に重なる scroll の矢印を避ける）。
+ * 候補がすでに枠の中にあり、候補の中央を押せる（ほかの要素が覆っていない）とき、枠がないとき（一覧が scroll しない）は何もしない。
+ * 開く動きの終わりを requestAnimationFrame で待つため、page.clock で時計を止めている間は使わない（フレームが進まない）。
+ */
+export async function revealOption(option: Locator) {
+  await option.evaluate(async (el) => {
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    const scroller = () => {
+      for (let b = el.parentElement; b && b !== document.body && b !== document.documentElement; b = b.parentElement) {
+        if (/(auto|scroll)/.test(getComputedStyle(b).overflowY) && b.scrollHeight > b.clientHeight) return b
+      }
+      return null
+    }
+    // 開く動き（data-starting-style の間と、有限の animation と transition）と、開いたときの一覧の scroll
+    // （選んである候補を表示する）が終わるまで待つ。終わる前に scroll すると、その後の動きが候補を枠の外へ戻す
+    const popup = el.closest("[data-open]") ?? el.parentElement ?? el
+    let last = ""
+    let same = 0
+    for (let i = 0; same < 3; i++) {
+      if (i >= 300) throw new Error("revealOption: the open list did not stop moving")
+      await frame()
+      const finite = popup.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity)
+      await Promise.all(finite.map((a) => a.finished.catch(() => undefined)))
+      const box = scroller()
+      const starting = popup.hasAttribute("data-starting-style")
+      const key = `${starting} ${box?.scrollTop} ${box?.clientHeight} ${el.getBoundingClientRect().top.toFixed(1)}`
+      same = !starting && key === last ? same + 1 : 0
+      last = key
+    }
+    const box = scroller()
+    if (!box) return
+    const r = el.getBoundingClientRect()
+    const c = box.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    if (r.top >= c.top && r.bottom <= c.bottom && hit !== null && el.contains(hit)) return
+    box.scrollTop += r.top - c.top - (c.height - r.height) / 2
+    await frame()
+    await frame()
+  })
+}

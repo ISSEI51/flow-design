@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { colorContrast, css, sameColor, token } from "./helpers"
+import { colorContrast, css, revealOption, sameColor, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // ページで捕捉されなかった例外があれば、テストを失敗にする。
@@ -748,13 +748,36 @@ test.describe("Multi Select", { tag: "@webkit" }, () => {
     await open(page, "multi-select")
     await openMenu(page, msTrigger(page, "multi-max"))
     await expect(page.locator("[data-slot=multi-select-summary]")).toContainText("2件を選択中（最大3件）")
-    await listbox(page).getByRole("option", { name: "京都府" }).click({ scroll: "none" })
+    // 都道府県の一覧は枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+    const kyoto = listbox(page).getByRole("option", { name: "京都府" })
+    await revealOption(kyoto)
+    await kyoto.click({ scroll: "none" })
     await expect(page.locator("[data-slot=multi-select-max]")).toContainText("最大3件まで選べます")
-    await expect(listbox(page).getByRole("option", { name: "北海道" })).toHaveAttribute("aria-disabled", "true")
-    await listbox(page).getByRole("option", { name: "北海道" }).click({ force: true, scroll: "none" })
+    const hokkaido = listbox(page).getByRole("option", { name: "北海道" })
+    await expect(hokkaido).toHaveAttribute("aria-disabled", "true")
+    await revealOption(hokkaido)
+    // 選べない候補を押しても、何も変わらない。選べない候補は pointer-events: none のため、押した要素は候補にならない。
+    // 押した位置と離した位置が、その時点の候補の枠の中にあったことを記録して確かめる（位置がずれて候補を押せなかった
+    // 場合は、選択が変わらないことだけでは区別できない）
+    await hokkaido.evaluate((el) => {
+      const w = window as unknown as { __optionPress?: boolean[] }
+      w.__optionPress = []
+      for (const type of ["pointerdown", "pointerup"]) {
+        const record = (e: Event) => {
+          const r = el.getBoundingClientRect()
+          const { clientX: x, clientY: y } = e as PointerEvent
+          w.__optionPress!.push(x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+        }
+        document.addEventListener(type, record, { capture: true, once: true })
+      }
+    })
+    await hokkaido.click({ force: true, scroll: "none" })
+    expect(await page.evaluate(() => (window as unknown as { __optionPress?: boolean[] }).__optionPress)).toEqual([true, true])
     await expect(chips(page, "multi-max")).toHaveText(["東京都", "大阪府", "京都府"])
     // 選択中の項目は解除できる
-    await listbox(page).getByRole("option", { name: "東京都" }).click({ scroll: "none" })
+    const tokyo = listbox(page).getByRole("option", { name: "東京都" })
+    await revealOption(tokyo)
+    await tokyo.click({ scroll: "none" })
     await expect(chips(page, "multi-max")).toHaveText(["大阪府", "京都府"])
     await expect(listbox(page).getByRole("option", { name: "北海道" })).not.toHaveAttribute("aria-disabled", "true")
   })

@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import { writeFileSync } from "node:fs"
 
-import { openedOverlay } from "./helpers"
+import { openedOverlay, revealOption } from "./helpers"
 import type { ReferenceBackend } from "../src/reference"
 import { collectPageErrors } from "./page-errors"
 import { noteWidthFailure, saveWidthFailure } from "./overlay-width-failure"
@@ -284,7 +284,10 @@ test.describe("opening a menu while the outer overlay is still opening", { tag: 
     await resumeOpening(dialog)
     await openedOverlay(dialog)
     await expectMenuFitsTrigger(page, regions.locator("[data-slot=multi-select-trigger]"), "[data-slot=combobox-content][data-open]", dialog)
-    await page.getByRole("option", { name: "東京都" }).click({ scroll: "none" })
+    // 都道府県の一覧は枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+    const tokyo = page.getByRole("option", { name: "東京都" })
+    await revealOption(tokyo)
+    await tokyo.click({ scroll: "none" })
     await expect(regions).toContainText("東京都")
     await expect(dialog).toBeVisible()
   })

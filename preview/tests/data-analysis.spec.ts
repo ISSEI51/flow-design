@@ -5,6 +5,7 @@ import { comparisonRange, fullPeriodOf, resolvePeriod } from "../../registry/pat
 import { formatMetricValue } from "../../registry/patterns/metric-format"
 import { churnedAccountList, overviewData, retentionSummary } from "../src/data/data-analysis/analysis-model"
 import { ANALYSIS_TODAY, defaultAnalysisFilters, type AnalysisFilters } from "../src/data/data-analysis/subscriptions"
+import { revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Data Analysis（Metric Overview、Dashboard Layout、Analysis Filters、Period Comparison、Drill-down）の検品。
@@ -41,7 +42,10 @@ async function openApp(page: Page, query: string) {
 
 async function chooseOption(page: Page, trigger: Locator, name: string | RegExp) {
   await trigger.click()
-  await page.getByRole("option", { name, exact: typeof name === "string" }).click({ scroll: "none" })
+  // 期間の一覧は枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+  const option = page.getByRole("option", { name, exact: typeof name === "string" })
+  await revealOption(option)
+  await option.click({ scroll: "none" })
   // 閉じる動きの間は一覧が残る。続けて別の Select を開くと、同じ名前の選択肢（期間の「前四半期」と比較の「前四半期」）が
   // 2 つになるため、一覧が閉じ終わるのを待つ
   await expect(page.getByRole("listbox")).toHaveCount(0)

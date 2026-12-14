@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
-import { expectMappingChosen } from "./helpers"
+import { expectMappingChosen, revealOption } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Forms & Workflows（Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export）の検品。
@@ -50,7 +50,10 @@ async function openApp(page: Page, query: string) {
 async function choose(page: Page, trigger: Locator, label: string | RegExp) {
   await expect(page.getByRole("listbox")).toHaveCount(0)
   await trigger.click()
-  await page.getByRole("listbox").getByRole("option", { name: label, exact: typeof label === "string" }).click({ scroll: "none" })
+  // 一覧は、狭い画面では枠の中で scroll する。押す候補を、文書を動かさずに枠の中に表示する（helpers.ts の revealOption）
+  const option = page.getByRole("listbox").getByRole("option", { name: label, exact: typeof label === "string" })
+  await revealOption(option)
+  await option.click({ scroll: "none" })
   await expect(page.getByRole("listbox")).toHaveCount(0)
 }
 
