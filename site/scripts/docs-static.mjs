@@ -41,6 +41,21 @@ function releasedEntries() {
     })
 }
 
+// The released CLI version, as in site/src/docs.tsx. The install steps are not rendered before the first release.
+function releasedCli() {
+  let manifest
+  try { manifest = JSON.parse(readFileSync("registry/releases/manifest.json", "utf8")) }
+  catch (error) { if (error?.code === "ENOENT") return null; throw error }
+  return manifest.latest && manifest.cli ? manifest.cli : null
+}
+
+function renderInstallSteps(page, locale, escape) {
+  const cli = releasedCli()
+  const steps = page[locale].steps
+  if (!cli || !steps?.length) return ""
+  return `<section aria-labelledby="static-install"><h2 id="static-install">${locale === "ja" ? "導入する" : "Install"}</h2><ol class="docs-steps">${steps.map((step) => `<li><p>${escape(step.text)}</p><pre><code>${escape(step.code.replaceAll("{cli}", cli))}</code></pre></li>`).join("")}</ol></section>`
+}
+
 function renderChangelog(locale, escape) {
   const releases = releasedEntries()
   if (!releases.length) return `<section aria-labelledby="static-releases"><h2 id="static-releases">${locale === "ja" ? "正式リリース" : "Formal releases"}</h2><p>${escape(locale === "ja" ? "Registry & Gallery の正式なリリースはありません。" : "There are no formal Registry & Gallery releases.")}</p></section>`
@@ -50,6 +65,7 @@ function renderChangelog(locale, escape) {
 
 export function renderDocsStatic(page, locale, pages, url, escape) {
   if (page.id === "changelog") return renderChangelog(locale, escape)
+  if (page.id === "docs-get-started") return renderInstallSteps(page, locale, escape)
   const themeBuilder = pages.find((candidate) => candidate.id === "theme-builder")
   const themeBuilderHref = themeBuilder ? escape(url(locale, themeBuilder)) : null
   if (page.id === "docs") {

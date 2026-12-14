@@ -4523,10 +4523,28 @@
     "source": "docs/web/registry-gallery/get-started.md",
     "ja": {
       "title": "はじめる | Flow Design",
-      "description": "導入の前提、層の選び方、既存プレビューの実行と製品への接続を確認します。",
+      "description": "shadcn CLI で、必要なアイテムをプロジェクトに追加します。",
       "eyebrow": "DOCUMENTATION",
       "heading": "はじめる",
-      "body": "導入の前提、層の選び方、既存プレビューの実行と製品への接続を確認します。",
+      "body": "shadcn CLI で、必要なアイテムをプロジェクトに追加します。",
+      "steps": [
+        {
+          "text": "React と Tailwind CSS v4 のプロジェクトを shadcn で作ります。components.json がある既存のプロジェクトでは不要です。",
+          "code": "npx shadcn@{cli} init -t vite -b base -p nova -n my-app --no-monorepo\ncd my-app"
+        },
+        {
+          "text": "Flow Design の Registry を登録します。",
+          "code": "npx shadcn@{cli} registry add \"@flow-design=https://issei51.github.io/flow-design/r/{name}.json\""
+        },
+        {
+          "text": "アイテムを追加します。各アイテムのコマンドは Docs の「導入」にあります。",
+          "code": "npx shadcn@{cli} add @flow-design/button"
+        },
+        {
+          "text": "新しいプロジェクトでは、src/index.css を次の内容にして Foundation を読み込みます。",
+          "code": "@import \"tailwindcss\";\n@import \"tw-animate-css\";\n@import \"shadcn/tailwind.css\";\n@import \"./flow-design/foundation/theme.css\";"
+        }
+      ],
       "links": [
         {
           "label": "Docs 一覧",
@@ -4536,10 +4554,28 @@
     },
     "en": {
       "title": "Get Started | Flow Design",
-      "description": "Check prerequisites, choose a layer, run the existing preview, and connect product data.",
+      "description": "Add the items you need to your project with the shadcn CLI.",
       "eyebrow": "DOCUMENTATION",
       "heading": "Get Started",
-      "body": "Check prerequisites, choose a layer, run the existing preview, and connect product data.",
+      "body": "Add the items you need to your project with the shadcn CLI.",
+      "steps": [
+        {
+          "text": "Create a React and Tailwind CSS v4 project with shadcn. Skip this step in an existing project that has components.json.",
+          "code": "npx shadcn@{cli} init -t vite -b base -p nova -n my-app --no-monorepo\ncd my-app"
+        },
+        {
+          "text": "Register the Flow Design Registry.",
+          "code": "npx shadcn@{cli} registry add \"@flow-design=https://issei51.github.io/flow-design/r/{name}.json\""
+        },
+        {
+          "text": "Add an item. Each item's command is under Installation on its Docs page.",
+          "code": "npx shadcn@{cli} add @flow-design/button"
+        },
+        {
+          "text": "In a new project, replace src/index.css with the following to load the Foundation.",
+          "code": "@import \"tailwindcss\";\n@import \"tw-animate-css\";\n@import \"shadcn/tailwind.css\";\n@import \"./flow-design/foundation/theme.css\";"
+        }
+      ],
       "links": [
         {
           "label": "All docs",

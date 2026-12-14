@@ -10,18 +10,37 @@ Flow Design は、Foundation、Components、Patterns、Pages の順に必要な�
 4. 対象アイテムの Docs で利用判断、公開 API、依存関係を確認する。
 5. Registry の生成と CLI 導入の検品を終えたアイテムだけ、表示される導入コマンドを使う。未検品のアイテムには導入コマンドを表示しない。
 
-## 現時点で実行できる確認
+## 導入
 
-```sh
-git clone https://github.com/ISSEI51/flow-design.git
-cd flow-design
-npm ci
-npm run typecheck
-npm run preview:build
-npm run preview:dev
-```
+公式サイトの Get Started と同じ手順。shadcn CLI のバージョンは `registry/releases/manifest.json` の `cli` と同じにする。
 
-`preview:dev` はローカルの既存プレビューを起動する。Registry 配信の公開 URL や名前空間を設定する手順は、Registry 担当の CLI 検品が完了した後、検品済みカタログから表示する。この手順は製品への導入を意味しない。
+1. React と Tailwind CSS v4 のプロジェクトを shadcn で作る。components.json がある既存のプロジェクトでは不要。
+
+   ```sh
+   npx shadcn@4.23.1 init -t vite -b base -p nova -n my-app --no-monorepo
+   cd my-app
+   ```
+
+2. Flow Design の Registry を登録する。
+
+   ```sh
+   npx shadcn@4.23.1 registry add "@flow-design=https://issei51.github.io/flow-design/r/{name}.json"
+   ```
+
+3. アイテムを追加する。各アイテムのコマンドは Docs の「導入」にある。
+
+   ```sh
+   npx shadcn@4.23.1 add @flow-design/button
+   ```
+
+4. 新しいプロジェクトでは、`src/index.css` を次の内容にして Foundation を読み込む。
+
+   ```css
+   @import "tailwindcss";
+   @import "tw-animate-css";
+   @import "shadcn/tailwind.css";
+   @import "./flow-design/foundation/theme.css";
+   ```
 
 ## 製品への接続
 
@@ -29,4 +48,4 @@ Component は製品のフォームや画面の状態を props で受け取る。
 
 ## 検品
 
-導入先では、型検査、操作、キーボード、レスポンシブ、ライト・ダーク、権限、失敗の表示を確認する。Registry の CLI 導入、固定バージョン、既存 shadcn/ui との共存、Next.js App Router はこの手順とは別の検品対象であり、この手順の実行だけで保証しない。
+導入先では、型検査、操作、キーボード、レスポンシブ、ライト・ダーク、権限、失敗の表示を確認する。固定バージョンの URL、既存 shadcn/ui との共存、Next.js App Router はこの手順とは別の検品対象であり、この手順の実行だけで保証しない。
