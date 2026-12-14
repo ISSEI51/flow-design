@@ -355,6 +355,107 @@ test.describe("profile: a save result does not move the next setting while its o
     await expect(trigger).toContainText("コンパクト")
     expect(await inRow(label)).toEqual(labelBefore)
   })
+
+  // 製品の理由（describeError。バリデーションの拒否）は、見える文で失わない。状態の場所に 1 行で収まらない理由は、原因の短い文
+  // （「使えない値です」）と、全文を開くボタン（Popover。キーボードとタッチで開ける）で示す。全文は操作の説明にもする。
+  // 結果が届いても、Popover を開いても、下の行は動かない
+  const REASON = "入力した内容を受け付けられませんでした。"
+  const popover = (page: Page) => page.locator("[data-slot=popover-content][data-open]")
+  /** 行の高さと、次の行の位置（行からの距離）。アプリのスクロールの領域がスクロールしても変わらない値で比べる */
+  const rowsBelow = (row: Locator, next: Locator) => async () => {
+    const [r, n] = await Promise.all([row.boundingBox(), next.boundingBox()])
+    return { height: r!.height, nextOffset: n!.y - r!.y, nextHeight: n!.height }
+  }
+
+  test("instant save: an invalid result with a long reason shows a short cause; the full reason opens from it by keyboard and describes the control; the rows below do not move", async ({ page }) => {
+    await openProfile(page)
+    await control(page).failNext("settings.preferences.set", "invalid")
+    const below = rowsBelow(page.locator("[data-setting-id=density]"), page.locator("[data-setting-id=startPage]"))
+    const before = await below()
+    await choose(page, "density", "コンパクト")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    const detail = status.locator("[data-slot=setting-save-status-detail]")
+    await expect(detail).toHaveText("使えない値です")
+    await frames(page, 2)
+    expect(await below(), "the rows below moved when the invalid result arrived").toEqual(before)
+    const trigger = page.getByTestId("preference-density")
+    // 表示はサーバーの値に戻る。全文は操作の説明（フォーカスした時に読み上げる）
+    await expect(trigger).toContainText("標準")
+    await expect(trigger).toHaveAccessibleDescription(new RegExp(REASON))
+    // キーボード：操作から Shift+Tab で全文を開くボタンへ移り、Enter で開く。Escape で閉じ、フォーカスはボタンに戻る
+    await trigger.focus()
+    await page.keyboard.press("Shift+Tab")
+    await expect(detail).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(popover(page)).toHaveText(REASON)
+    await frames(page, 2)
+    expect(await below(), "the rows below moved when the full reason opened").toEqual(before)
+    await page.keyboard.press("Escape")
+    await expect(popover(page)).toHaveCount(0)
+    await expect(detail).toBeFocused()
+  })
+
+  test("instant save: the full reason of an invalid result opens with a tap (touch devices)", async ({ page }, info) => {
+    test.skip(!info.project.use.hasTouch, "タップは、タッチの端末の project（mobile、webkit-mobile）だけで行える")
+    await openProfile(page)
+    await control(page).failNext("settings.preferences.set", "invalid")
+    const below = rowsBelow(page.locator("[data-setting-id=density]"), page.locator("[data-setting-id=startPage]"))
+    const before = await below()
+    await page.getByTestId("preference-density").tap()
+    await page.getByRole("option", { name: "コンパクト", exact: true }).tap()
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    await status.locator("[data-slot=setting-save-status-detail]").tap()
+    await expect(popover(page)).toHaveText(REASON)
+    await frames(page, 2)
+    expect(await below(), "the rows below moved").toEqual(before)
+  })
+
+  test("explicit save: an invalid result shows a short cause; the full reason opens from it by keyboard and describes the save button; the section below does not move", async ({ page }) => {
+    await openProfile(page)
+    await control(page).failNext("settings.profile.update", "invalid")
+    await page.getByTestId("profile-name").fill("佐藤 花")
+    // 未保存の変更の状態（入力した時点で現れる）の後に測る
+    await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "dirty")
+    const below = rowsBelow(page.getByTestId("profile-form"), page.locator("[data-setting-id=language]"))
+    const before = await below()
+    await page.getByTestId("profile-save").click()
+    const status = page.getByTestId("profile-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    const detail = status.locator("[data-slot=setting-save-status-detail]")
+    await expect(detail).toHaveText("使えない値です")
+    await frames(page, 2)
+    expect(await below(), "the section below moved when the invalid result arrived").toEqual(before)
+    // 入力した内容は残る。全文は、押した保存のボタンの説明
+    await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花")
+    await expect(page.getByTestId("profile-save")).toHaveAccessibleDescription(new RegExp(REASON))
+    // キーボード：保存（と、押せる場合は変更の取り消し）の次に、全文を開くボタンがある
+    await page.getByTestId("profile-save").focus()
+    for (let i = 0; i < 2 && !(await detail.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab")
+    await expect(detail).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(popover(page)).toHaveText(REASON)
+    await frames(page, 2)
+    expect(await below(), "the section below moved when the full reason opened").toEqual(before)
+    await page.keyboard.press("Escape")
+    await expect(detail).toBeFocused()
+  })
+
+  test("English: an invalid result shows an English short cause; without a product reason there is no button; the control describes the full text", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-profile-settings")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("preference-density")).toBeVisible()
+    await control(page).failNext("settings.preferences.set", "invalid")
+    await choose(page, "density", "Compact")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("Invalid value")
+    await expect(status.locator("[data-slot=setting-save-status-detail]")).toHaveCount(0)
+    await expect(page.getByTestId("preference-density")).toHaveAccessibleDescription(/This value could not be saved\. The previous setting was restored\./)
+    expect(await status.locator("[data-slot=setting-save-status-short]").textContent()).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
+  })
 })
 
 test.describe("profile: password change", { tag: "@webkit" }, () => {

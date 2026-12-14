@@ -79,12 +79,14 @@ const kinds = [
 function customerFields(exceptId: string | undefined, ws: string, tr: (text: string) => string, locale: "ja" | "en"): FormFields<CustomerValues> {
   return {
     kind: { label: tr("種類"), required: true },
-    company: { label: tr("会社名"), required: true, active: (v) => v.kind === "corporate", normalize: (v) => v.trim() },
+    company: { label: tr("会社名"), required: true, requiredMessage: tr("会社名を入力してください"), active: (v) => v.kind === "corporate", normalize: (v) => v.trim() },
     lastName: { label: tr("姓"), required: true, requiredMessage: tr("姓を入力してください"), normalize: (v) => v.trim() },
     firstName: { label: tr("名"), required: true, requiredMessage: tr("名を入力してください"), normalize: (v) => v.trim() },
     code: {
       label: tr("顧客コード"),
       required: true,
+      // 既定の文（form-state の「{label}を入力してください」）は日本語の文型のため、英語の画面では使わない
+      requiredMessage: tr("顧客コードを入力してください"),
       validate: (v) => (/^C-\d{4}$/.test(v) ? null : tr("顧客コードは「C-」と 4 桁の数字で入力してください（例：C-0123）")),
       // 顧客コードの重複は、ワークスペースごとに確かめる（ワークスペースは scopeKey として検証のキーに入る）。
       // 確かめられなかった場合は保存できない（asyncFailure の既定 block）。保存の処理でもサーバーが重複を確かめる

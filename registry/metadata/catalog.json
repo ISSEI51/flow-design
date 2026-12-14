@@ -2899,6 +2899,7 @@
         "button",
         "field",
         "foundation",
+        "popover",
         "support-lib-utils",
         "support-patterns-scope-guard",
         "tooltip"

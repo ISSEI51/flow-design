@@ -108,11 +108,14 @@ function MemberDialog() {
 // 招待済みなら保存を拒否する（invalid）。そのため、入力中の確認ができなくても、招待を止めない。
 // 権限や前提の条件の確認には使わない（確認の API の障害の間に、確かめていない保存を通すことになる）。
 type InviteValues = { email: string }
+const INVITE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const inviteFields = (tr: (text: string) => string): FormFields<InviteValues> => ({
   email: {
     label: tr("メールアドレス"),
     required: true,
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
+    // 既定の文（form-state の「{label}を入力してください」）は日本語の文型のため、英語の画面では使わない
+    requiredMessage: tr("メールアドレスを入力してください"),
+    validate: (v) => (INVITE_EMAIL.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません（例：yamada@example.com）")),
     normalize: (v) => v.trim().toLowerCase(),
     validateAsync: (v, _all, { signal }) => checkInvitedEmail(v, { signal }),
     asyncFailure: "allow",
@@ -137,19 +140,26 @@ function InviteExample() {
   // 入力欄の中に置く。短い文の幅だけ、入力欄の末尾の余白を広げる（入力欄の大きさは変えない）。全文は読み上げの領域と入力欄の説明で伝える
   const emailError = form.error("email")
   const emailAsync = form.asyncMessage("email")
+  // 入力の規則のエラー（未入力、形式）も、同じ場所に短い文で示す。Blur で出るため、「招待する」を押した瞬間（mousedown）に出る。
+  // 入力欄の下に出すと、押している「招待する」が動き、離した位置がボタンの外になって押した操作が失われる（Item 43）。
+  // 規則のエラーかは、値で決める（サーバーのエラーは、形式の正しい値に返るため、入力欄の下に示す）
+  const emailValue = form.values.email.trim()
+  const emailRule = emailError === null ? null : emailValue === "" ? ("required" as const) : !INVITE_EMAIL.test(emailValue) ? ("format" as const) : null
   const result =
     status === "invalid" && emailError !== null && emailError === emailAsync
       ? { kind: "duplicate" as const, short: tr("招待済み"), full: tr(emailError) }
       : status === "unverified"
         ? { kind: "unverified" as const, short: tr("招待するときに確認"), full: tr(emailAsync ?? "") }
-        : null
+        : emailRule
+          ? { kind: "rule" as const, short: tr(emailRule === "required" ? "入力してください" : "形式が違います"), full: tr(emailError!) }
+          : null
   const resultRef = useRef<HTMLSpanElement>(null)
   const [resultWidth, setResultWidth] = useState(0)
   useLayoutEffect(() => {
     setResultWidth(resultRef.current ? Math.ceil(resultRef.current.getBoundingClientRect().width) : 0)
   }, [result?.short])
-  // 入力欄の下に示すのは、入力の規則のエラー（形式）とサーバーのエラー（招待の時に返る）だけ
-  const fieldError = result?.kind === "duplicate" ? null : emailError
+  // 入力欄の下に示すのは、サーバーのエラー（招待の時に返る）だけ
+  const fieldError = result?.kind === "duplicate" || result?.kind === "rule" ? null : emailError
   return (
     <form noValidate onSubmit={(e) => void save(e)} onKeyDown={(e) => submitOnEnter(e, save)} className="flex max-w-[40rem] flex-col gap-4" data-testid="invite-form">
       <Field invalid={!!emailError}>
@@ -173,17 +183,23 @@ function InviteExample() {
               aria-hidden="true"
               data-testid="invite-email-result"
               data-result={result.kind}
-              className={cn("pointer-events-none absolute end-4 top-1/2 flex -translate-y-1/2 items-center gap-2 text-ui whitespace-nowrap", result.kind === "duplicate" ? "text-destructive" : "text-muted-foreground")}
+              className={cn("pointer-events-none absolute end-4 top-1/2 flex -translate-y-1/2 items-center gap-2 text-ui whitespace-nowrap", result.kind === "unverified" ? "text-muted-foreground" : "text-destructive")}
             >
               {result.short}
-              {result.kind === "duplicate" && <CircleAlert aria-hidden="true" className="size-5 shrink-0" />}
+              {result.kind !== "unverified" && <CircleAlert aria-hidden="true" className="size-5 shrink-0" />}
             </span>
           )}
         </div>
         {fieldError && <FieldError data-testid="invite-email-error">{tr(fieldError)}</FieldError>}
+        {/* 規則のエラーの全文は、場所を取らない入力欄の説明にする（Record Create の会社名と同じ） */}
+        {result?.kind === "rule" && (
+          <FieldError className="sr-only" data-testid="invite-email-rule-error">
+            {result.full}
+          </FieldError>
+        )}
         {/* 支援技術には、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える）。入力欄の説明にもなる */}
         <FieldDescription role="status" className="sr-only" data-testid="invite-email-check-status">
-          {status === "validating" ? tr("招待済みかを確かめています") : result?.full}
+          {status === "validating" ? tr("招待済みかを確かめています") : result?.kind === "rule" ? "" : result?.full}
         </FieldDescription>
       </Field>
       {form.formError && (

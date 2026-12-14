@@ -5,6 +5,7 @@ import { Check, CircleAlert, LoaderCircle, RotateCw, TriangleAlert } from "lucid
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
@@ -20,6 +21,8 @@ import type { SettingSaveState } from "@/patterns/setting-save"
 //   （role="status"、sr-only）の中身を変えて伝える。
 //   結果が不明な場合と競合の場合だけ「保存されたかを確認」を置く（サーバーの値を取得し直す。同じ保存を送り直さない）。
 //   アイコンだけのボタン（aria-label と Tooltip で名前を示す）で、状態のアイコンの位置に置く。
+//   製品の文（describe の理由）が短い文より多くを伝える場合は、短い文を Popover を開くボタンにして全文を示す（キーボードとタッチで開ける）。
+//   失敗の全文は、操作の説明（aria-describedby）にもする（SettingRow の中では Field が関連付ける。フォームの保存のボタンには messageId で関連付ける）。
 //
 // この部品が守ること
 // - 状態を色だけで伝えない（文字とアイコン）。Destructive の色は、処理されなかったことが確かな失敗（確定した失敗と
@@ -96,8 +99,10 @@ type StatusTexts = {
   saved: string
   /** 明示的な保存のフォームの未保存の変更 */
   dirty: string
-  /** 確定した失敗とバリデーションによる拒否の見える文（全文は status.message） */
+  /** 確定した失敗の見える文（全文は status.message） */
   failedShort: string
+  /** バリデーションによる拒否の見える文（製品の理由が状態の場所に収まらない場合も） */
+  invalidShort: string
   /** 権限不足の見える文 */
   forbiddenShort: string
   /** 競合の見える文 */
@@ -113,19 +118,51 @@ const defaultTexts: StatusTexts = {
   saved: "保存しました",
   dirty: "保存していない変更があります",
   failedShort: "保存できませんでした",
+  invalidShort: "使えない値です",
   forbiddenShort: "権限がありません",
   conflictShort: "ほかの場所で変更済み",
   unknownShort: "保存されたか不明",
 }
 
+/**
+ * 見える短い文（v0.1.2 で追加）。texts を渡す場合は、これらを必ず渡す。v0.1.1 までは失敗の見える文が status.message（利用する側の言語の文）
+ * だったため、渡さないと、別の言語の画面に既定の日本語の短い文が混ざる
+ */
+type ShortTextKey = "verifyingShort" | "failedShort" | "invalidShort" | "forbiddenShort" | "conflictShort" | "unknownShort"
+
 /** 保存の後に（通信の結果で）現れうる短い文。幅をこのうちのいちばん長い文に保つ */
-const settledKeys = ["saving", "verifyingShort", "saved", "failedShort", "forbiddenShort", "conflictShort", "unknownShort"] as const
+const settledKeys = ["saving", "verifyingShort", "saved", "failedShort", "invalidShort", "forbiddenShort", "conflictShort", "unknownShort"] as const
+
+/**
+ * 製品の短い文（候補）が、状態の場所（保存中の後に現れうる短い文の、いちばん長い幅）に 1 行で収まるか。
+ * 収まる場合だけ示す（場所の幅を変えない。名前が折り返す位置を変えない）。幅が変わった場合（画面の回転など）も確かめ直す
+ */
+function useFitsSlot(candidate: string | undefined) {
+  const slotRef = React.useRef<HTMLDivElement>(null)
+  const measureRef = React.useRef<HTMLSpanElement>(null)
+  const [fits, setFits] = React.useState(false)
+  React.useLayoutEffect(() => {
+    const slot = slotRef.current
+    const measure = measureRef.current
+    if (!candidate || !slot || !measure) {
+      setFits(false)
+      return
+    }
+    const check = () => setFits(measure.getBoundingClientRect().width <= slot.getBoundingClientRect().width + 0.5)
+    check()
+    const observer = new ResizeObserver(check)
+    observer.observe(slot)
+    return () => observer.disconnect()
+  }, [candidate])
+  return { slotRef, measureRef, fits }
+}
 
 function SettingSaveStatus({
   status,
   dirty = false,
   onVerify,
   verifyLabel = "保存されたかを確認",
+  messageId,
   texts,
   className,
   ...props
@@ -136,7 +173,12 @@ function SettingSaveStatus({
   /** 結果が不明か競合の保存を確かめる（サーバーの値を取得する）。渡さない場合は「保存されたかを確認」を置かない */
   onVerify?: () => void
   verifyLabel?: string
-  texts?: Partial<StatusTexts>
+  /**
+   * 失敗の全文の要素の id。フォームの保存のボタンの aria-describedby に渡す（SettingRow の中では Field が関連付けるため不要）。
+   * 渡すと、失敗していない間も空の要素を置く（参照先をなくさない）
+   */
+  messageId?: string
+  texts?: Partial<Omit<StatusTexts, ShortTextKey>> & Pick<StatusTexts, ShortTextKey>
 }) {
   const t = { ...defaultTexts, ...texts }
   const s = status.state
@@ -167,13 +209,22 @@ function SettingSaveStatus({
             ? dirty
               ? t.dirty
               : ""
-            : s === "failed" || s === "invalid"
+            : s === "failed"
               ? t.failedShort
-              : s === "forbidden"
-                ? t.forbiddenShort
-                : s === "conflict"
-                  ? t.conflictShort
-                  : t.unknownShort
+              : s === "invalid"
+                ? t.invalidShort
+                : s === "forbidden"
+                  ? t.forbiddenShort
+                  : s === "conflict"
+                    ? t.conflictShort
+                    : t.unknownShort
+  const failure = "message" in status ? status : null
+  // 製品の短い文（原因）。バリデーションの拒否は、製品の理由そのもの。状態の場所に収まる場合だけ示す
+  const candidate = failure ? (failure.short ?? (s === "invalid" && failure.described ? failure.message : undefined)) : undefined
+  const { slotRef, measureRef, fits } = useFitsSlot(candidate)
+  const visible = candidate && fits ? candidate : short
+  // 製品の文が見える文より多くを伝える場合だけ、Popover で全文を示す
+  const detail = failure?.described && failure.message !== visible ? failure.message : null
   const definite = s === "failed" || s === "invalid"
   const warning = s === "unknown" || s === "forbidden" || s === "conflict"
   const verify = (s === "unknown" || s === "conflict") && onVerify
@@ -193,9 +244,23 @@ function SettingSaveStatus({
       <p role="status" className="sr-only">
         {text}
       </p>
+      {/* 失敗の全文を、操作の説明にもする（フォーカスした時に読み上げる）。SettingRow の中では Field が操作に関連付ける */}
+      {(failure || messageId) && (
+        <FieldDescription id={messageId} className="sr-only" data-slot="setting-save-status-message">
+          {failure?.message ?? ""}
+        </FieldDescription>
+      )}
+      {/* 製品の短い文の幅を測る（配置に加わらない。文は CSS の生成内容で置き、DOM の文字列に含めない） */}
+      {candidate && (
+        <span aria-hidden="true" className="pointer-events-none invisible absolute size-0 overflow-hidden">
+          <span ref={measureRef} data-text={candidate} className="flex w-max gap-1.5 text-ui leading-snug whitespace-nowrap after:content-[attr(data-text)]">
+            <span className="size-4 shrink-0" />
+          </span>
+        </span>
+      )}
       {short && (
         // 行の高さは設定の名前（Label の leading-snug）と同じにする。状態が現れても名前の行の高さを変えない
-        <div data-slot="setting-save-status-short" className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] text-ui leading-snug", tone)}>
+        <div ref={slotRef} data-slot="setting-save-status-short" className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] text-ui leading-snug", tone)}>
           {/* 幅だけを決める。文は CSS の生成内容（content: attr(data-text)）で置き、DOM の文字列（textContent、ページ内の検索）に含めない */}
           {keepWidth &&
             settledKeys.map((key) => (
@@ -209,7 +274,7 @@ function SettingSaveStatus({
               </span>
             ))}
           <span className="col-start-1 row-start-1 flex min-w-0 items-start gap-1.5">
-            {verify ? (
+            {verify && (
               // アイコンだけのボタン（aria-label と Tooltip で名前を示す）。状態のアイコンと同じ位置と幅を占め（行の中で 16px）、押せる範囲（32px）は外へ広げる
               <Tooltip>
                 <TooltipTrigger
@@ -229,12 +294,34 @@ function SettingSaveStatus({
                 />
                 <TooltipContent>{verifyLabel}</TooltipContent>
               </Tooltip>
-            ) : (
-              Icon && <Icon aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", (s === "saving" || s === "verifying") && "motion-safe:animate-spin")} />
             )}
-            <span aria-hidden="true" className="truncate">
-              {short}
-            </span>
+            {detail ? (
+              // 全文を開くボタン（キーボードとタッチで開ける）。見える文が名前になる。行の中の高さは文と同じにし、押せる範囲は上下へ広げる
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <button
+                      type="button"
+                      data-slot="setting-save-status-detail"
+                      className="-my-1.5 flex min-w-0 cursor-pointer items-start gap-1.5 rounded-sm py-1.5 text-start underline decoration-dotted decoration-1 underline-offset-4 outline-none focus-visible:focus-ring"
+                    />
+                  }
+                >
+                  {!verify && Icon && <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
+                  <span className="truncate">{visible}</span>
+                </PopoverTrigger>
+                <PopoverContent align="end" aria-label={visible}>
+                  <p>{detail}</p>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <>
+                {!verify && Icon && <Icon aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", (s === "saving" || s === "verifying") && "motion-safe:animate-spin")} />}
+                <span aria-hidden="true" className="truncate">
+                  {visible}
+                </span>
+              </>
+            )}
           </span>
         </div>
       )}

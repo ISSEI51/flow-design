@@ -21,7 +21,7 @@ import { Switch } from "@/components/ui/switch"
 import { AccessState } from "@/patterns/access-state"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
 import { settingAccess } from "@/patterns/setting-resolve"
-import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SettingVersion } from "@/patterns/setting-save"
+import { useInstantSettings, useSettingsForm, type MaybeVersioned, type SaveContext, type SaveErrorText, type SettingVersion } from "@/patterns/setting-save"
 import { SettingRow, SettingSaveStatus } from "@/patterns/setting-status"
 
 import { NotificationMatrix, notificationItemLabel, notificationKey, type NotificationChannelItem, type NotificationTypeItem } from "./notification-matrix"
@@ -130,7 +130,8 @@ export type OrganizationSettingsProps = {
   verifyNotificationDefault: (key: string, context: { signal: AbortSignal }) => Promise<MaybeVersioned<boolean | null>>
   /** 保存が権限不足で拒否された。製品が最新の権限を取り直す */
   onPermissionDenied?: () => void
-  describeError?: (error: unknown) => string | undefined
+  /** バリデーションで拒否された理由。Profile Settings の describeError と同じ */
+  describeError?: (error: unknown) => SaveErrorText | undefined
 }
 
 const noEditReason = "組織の設定を変更する権限がありません。変更が必要な場合は、管理者に依頼してください。"
@@ -138,9 +139,13 @@ const weekdayLabels = ["日曜日", "月曜日", "火曜日", "水曜日", "木�
 const monthLabels = Array.from({ length: 12 }, (_, i) => `${i + 1}月`)
 
 /** 操作の直前に最新の権限を確かめる。許可されない場合は送らずに、確定した失敗として扱う（処理されていない） */
+/** 保存の直前の権限の確認で、送らなかった。short は見える短い文（原因だけ。権限の確認中と、権限がない場合を見分けられるようにする） */
 class NotSentError extends Error {
   readonly outcome = "failed"
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly short: string
+  ) {
     super(message)
   }
 }
@@ -316,7 +321,13 @@ function useGuardedSave(props: OrganizationSettingsProps) {
   return React.useCallback(
     <T,>(send: () => Promise<T>): Promise<T> => {
       if (!allowedNow(access, { permissions: editPermissions })) {
-        return Promise.reject(new NotSentError(access && unresolvedAccess(access.latest()) ? props.locale === "en" ? "Wait until current permissions are verified before changing settings." : "最新の権限を確認できるまで、変更できません。" : props.locale === "en" ? "You do not have permission to change organization settings. Ask an administrator if a change is needed." : noEditReason))
+        const en = props.locale === "en"
+        // 見える短い文で、権限の確認中と、権限がない場合を見分ける（全文は Popover と読み上げ）
+        return Promise.reject(
+          access && unresolvedAccess(access.latest())
+            ? new NotSentError(en ? "Wait until current permissions are verified before changing settings." : "最新の権限を確認できるまで、変更できません。", en ? "Checking access" : "権限を確認中")
+            : new NotSentError(en ? "You do not have permission to change organization settings. Ask an administrator if a change is needed." : noEditReason, en ? "No permission" : "権限がありません")
+        )
       }
       return send()
     },
@@ -413,7 +424,7 @@ function BasicsForm(props: ContentProps) {
     verify: verifyBasics,
     requireChanges: true,
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
-    describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    describe: (error, kind) => (error instanceof NotSentError ? { message: error.message, short: error.short } : kind === "invalid" ? describeError?.(error) : undefined),
     messages: en ? englishSaveMessages : undefined,
     onSettled: onDenied(props),
   })
@@ -547,7 +558,7 @@ function StandardsSection(props: ContentProps) {
     scopeKey,
     save: (key, value, context) => guarded(() => saveStandard(key, value, context)).then((r) => track(key, r)),
     verify: (key, context) => verifyStandard(key, context).then((r) => track(key, r)),
-    describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    describe: (error, kind) => (error instanceof NotSentError ? { message: error.message, short: error.short } : kind === "invalid" ? describeError?.(error) : undefined),
     messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(labels.get(key) ?? "", status, props.locale))
@@ -645,7 +656,7 @@ function NotificationDefaults(props: ContentProps) {
     scopeKey,
     save: (key, value, context) => guarded(() => saveNotificationDefault(key, value, context)).then((r) => track(key, r)),
     verify: (key, context) => verifyNotificationDefault(key, context).then((r) => track(key, r)),
-    describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    describe: (error, kind) => (error instanceof NotSentError ? { message: error.message, short: error.short } : kind === "invalid" ? describeError?.(error) : undefined),
     messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(labelOf(key), status, props.locale))
@@ -718,7 +729,7 @@ function PoliciesSection(props: ContentProps) {
     scopeKey,
     save: (key, value, context) => guarded(() => savePolicy(key, value, context)).then((r) => track(key, r)),
     verify: (key, context) => verifyPolicy(key, context).then((r) => track(key, r)),
-    describe: (error, kind) => (error instanceof NotSentError ? error.message : kind === "invalid" ? describeError?.(error) : undefined),
+    describe: (error, kind) => (error instanceof NotSentError ? { message: error.message, short: error.short } : kind === "invalid" ? describeError?.(error) : undefined),
     messages: en ? englishSaveMessages : undefined,
     onSettled: (key, status) => {
       setAnnouncement(statusSentence(policyItems.find((p) => p.key === key)?.label ?? "", status, props.locale))
