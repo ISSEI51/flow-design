@@ -341,14 +341,10 @@ try {
         await frame.getByTestId("initial-setup-name").waitFor({ state: "visible", timeout: 10_000 })
       }
       await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
-      // Pending checks end before the capture (a spinner, or the save blocker notice's 「…を確認しています」 / "Checking …", as in Record
-      // Edit, which checks the loaded name), so a listing image does not show a transient state
-      await frame.waitForFunction(() => {
-        const visible = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-        const spinning = [...document.querySelectorAll('[class*="animate-spin"]')].some(visible)
-        const checking = [...document.querySelectorAll("[data-slot=save-blocker-notice]")].some((element) => /を確認しています|(^|\n)Checking /.test(element.innerText))
-        return !spinning && !checking
-      }, null, { timeout: 10_000 })
+      // Pending checks end before the capture: no save blocker notice reads 「…を確認しています」 / "Checking …" (Record Edit checks the
+      // loaded company name when it opens), so a listing image does not show that transient state. Spinners are not waited for: a
+      // running job in Operational Dashboard is content
+      await frame.waitForFunction(() => [...document.querySelectorAll("[data-slot=save-blocker-notice]")].every((element) => !/を確認しています|(^|\n)Checking /.test(element.innerText)), null, { timeout: 10_000 })
       await frame.evaluate(async () => { await document.fonts.ready; await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))) })
       const heading = (await frame.locator("h1:visible").first().innerText({ timeout: 10_000 })).trim()
       const signInVisible = await frame.getByTestId("sign-in").isVisible()
