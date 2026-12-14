@@ -258,6 +258,8 @@ test.describe("scope boundaries and stale results", { tag: "@webkit" }, () => {
     expect(await log(page)).toEqual(["saved:false"])
   })
 
+  // reset の後に届いた保存の結果は使わず、handleSubmit は false。本当のアンマウントの後に届いた結果は画面に反映しないが、
+  // handleSubmit は実際の結果で解決する（保存できたので true。課題 34。v0.1.1 は false だった）
   test("a save that finishes after reset to another record, or after unmount, is ignored", async ({ page }) => {
     await page.getByTestId("s-value").fill("x")
     await page.getByTestId("s-save").click()
@@ -272,7 +274,7 @@ test.describe("scope boundaries and stale results", { tag: "@webkit" }, () => {
     await page.getByTestId("mount-toggle").click()
     await resolve(page, "save", { status: "success" })
     await page.waitForTimeout(100)
-    expect(await log(page)).toEqual(["saved:false", "saved:false"])
+    expect(await log(page)).toEqual(["saved:false", "saved:true"])
   })
 
   test("an unexpected exception is an unknown result; clearing the message does not allow a resend", async ({ page }) => {
