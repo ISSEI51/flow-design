@@ -1,21 +1,18 @@
 # Install, update, pin, and remove the Flow Design skill
 
-The skill is a normal directory. After the skill is published, obtain its directory from the announced **Skill commit or tag** and place it under a client's skill root. There is no custom installer. The proposed skill release name is `agent-skills-v0.1.0`; it is separate from the published Registry tag `v0.1.0`. Commit `48d9cdaaa0dd567de38aa4855a76e673c882f67d` fixes the existing Flow Design documents and Registry; it predates the skill and cannot be used to install it. Keep that SHA for source-document links. The release coordinator must announce a later Skill commit or tag before GitHub installation can be verified.
+The skill is a normal directory. Obtain it from the Skill tag `agent-skills-v0.1.0` and place it under a client's skill root. There is no custom installer. The tag is created on the `main` commit that publishes the Skill; it is separate from the Registry tags `v0.1.0` and `v0.1.1`. Commit `48d9cdaaa0dd567de38aa4855a76e673c882f67d` fixes the existing Flow Design documents and Registry `v0.1.0` that the Skill links to; it predates the Skill and cannot be used to install it.
 
 ## Obtain the ordinary directory
-
-After the skill is merged and its commit or tag is announced:
 
 ```sh
 git clone https://github.com/ISSEI51/flow-design.git flow-design-skill-source
 cd flow-design-skill-source
-skill_ref='REPLACE_WITH_THE_ANNOUNCED_SKILL_COMMIT_OR_TAG'
-git checkout --detach "$skill_ref"
+git checkout --detach agent-skills-v0.1.0
 test -f skills/flow-design/SKILL.md
 node skills/flow-design/scripts/check-package.mjs
 ```
 
-The checkout must match the announced identifier; record `git rev-parse HEAD` and the command's output. A failed checkout, missing file, or failed package check stops installation. The GitHub checkout obtains the regular directory, including its references and license. GitHub's `gh skill install` is not used here because the tested local `gh` does not expose that command.
+Record `git rev-parse HEAD` and the command's output. A failed checkout, missing file, or failed package check stops installation. The GitHub checkout obtains the regular directory, including its references and license. GitHub's `gh skill install` is not used here because the tested local `gh` does not expose that command.
 
 | Client | Project root | User root |
 | --- | --- | --- |
@@ -38,7 +35,7 @@ To remain pinned, keep the installed directory and its recorded commit; do not p
 
 ## Install a published Registry item
 
-This is separate from installing the Skill. The [published Registry distribution](../web/registry-gallery/distribution.md) records shadcn CLI `4.23.1` as the version tested with Registry `v0.1.0`. The fixed `catalog.json` can describe an item as `status: verified` while its `install` field is `null`; this is the case for `button`. Therefore, do not claim the catalog supplies a verified install command. Confirm that the requested item exists in the fixed catalog and that `/r/v0.1.0/<item>.json` returns a JSON item. Compare the downloaded catalog and item SHA-256 values with `versions.v0.1.0.files["catalog.json"]` and `versions.v0.1.0.files["<item>.json"]` in the [repository manifest](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json). A missing item, failed request, or hash mismatch stops the installation.
+This is separate from installing the Skill. The Skill is pinned to Registry `v0.1.0`. Registry `v0.1.1` was published on 2026-12-14; the Skill has not been validated with it. The [published Registry distribution](../web/registry-gallery/distribution.md) records shadcn CLI `4.23.1` as the version tested with Registry `v0.1.0`. The fixed `catalog.json` can describe an item as `status: verified` while its `install` field is `null`; this is the case for `button`. Therefore, do not claim the catalog supplies a verified install command. Confirm that the requested item exists in the fixed catalog and that `/r/v0.1.0/<item>.json` returns a JSON item. Compare the downloaded catalog and item SHA-256 values with `versions.v0.1.0.files["catalog.json"]` and `versions.v0.1.0.files["<item>.json"]` in the [repository manifest](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json). A missing item, failed request, or hash mismatch stops the installation.
 
 For Button, request the two files from `https://issei51.github.io/flow-design/r/v0.1.0/`, require HTTP 200 and JSON, inspect the catalog entry's `name` and `status`, and calculate both files' SHA-256 values with `shasum -a 256`. Compare the results with the manifest at the fixed source SHA above. In the 2026-12-08 public check, `button.install` was `null`; the catalog and item both matched the manifest. Record the HTTP results and hashes with the consuming project's installation evidence.
 

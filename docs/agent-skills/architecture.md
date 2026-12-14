@@ -26,19 +26,19 @@ Measure discovery metadata and initial body separately from conditional referenc
 
 ## Package size
 
-The checked candidate contains 519 UTF-8 bytes of frontmatter and 6,296 bytes of instruction body. Clients may expose only part of the frontmatter during discovery.
+The checked candidate (`5b0caec`) contains 519 UTF-8 bytes of frontmatter and 7,163 bytes of instruction body. Clients may expose only part of the frontmatter during discovery.
 
 | On-demand reference | UTF-8 bytes |
 | --- | ---: |
-| Philosophy | 8,251 |
-| Design | 8,545 |
+| Philosophy | 10,171 |
+| Design | 9,139 |
 | Registry | 6,603 |
 | Implementation | 5,381 |
-| Review | 5,409 |
-| All references | 34,189 |
+| Review | 5,843 |
+| All references | 37,137 |
 
 The sum gives the upper bound for reading every full reference once. Use the observed access per task in the validation record to distinguish a targeted load from that upper bound.
 
 ## Behavioral checks
 
-The seven behavioral tasks are Button, customer management, CSV Import, Dashboard, an existing UI improvement, integration in an existing SaaS, and review-only. Run each independently in Claude Code and Codex. Each run records the natural Japanese or English request, the artifact, the references read, validation, and any network access. A test that did not run or did not produce evidence is unverified, even if the package checker passes.
+The seven behavioral tasks are Button, customer management, CSV Import, Dashboard, an existing UI improvement, integration in an existing SaaS, and review-only. Task H (billing text) is a follow-up task for the text rules and is outside the seven-task matrix. Run each independently in Claude Code and Codex. Each run records the natural Japanese or English request, the artifact, the references read, validation, and any network access. A test that did not run or did not produce evidence is unverified, even if the package checker passes.

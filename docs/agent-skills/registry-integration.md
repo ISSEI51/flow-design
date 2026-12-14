@@ -26,10 +26,10 @@ npx shadcn@4.23.1 add https://issei51.github.io/flow-design/r/v0.1.0/button.json
 
 ## この担当の公開 URL 実測
 
-2026-12-08 JST、基点 `48d9cdaaa0dd567de38aa4855a76e673c882f67d` の専用 worktree から確認。公開 URL の `button.json` は HTTP 200、`content-type: application/json; charset=utf-8`。受信ファイルの SHA-256 は `30d8fab9f997292edf4888ab32073242c3fbd41775e91f4b5b38d58e435876c0` で、固定 manifest の `button.json` と一致した。受信ヘッダーと JSON の原票は `/private/tmp/flow-agent-skills-v01-20261208-registry-http-headers.txt`、`/private/tmp/flow-agent-skills-v01-20261208-registry-button.json`。
+2026-12-08 JST、基点 `48d9cdaaa0dd567de38aa4855a76e673c882f67d` の専用 worktree から確認。公開 URL の `button.json` は HTTP 200、`content-type: application/json; charset=utf-8`。受信ファイルの SHA-256 は `30d8fab9f997292edf4888ab32073242c3fbd41775e91f4b5b38d58e435876c0` で、固定 manifest の `button.json` と一致した。受信ヘッダーと JSON の原票は、Git の外のローカル一時ファイル `registry-http-headers.txt` と `registry-button.json`。
 
-分離した一時的な Vite 構成（`/private/tmp/flow-agent-skills-v01-20261208-cli/`）で `npx --yes shadcn@4.24.1 --version` は `4.24.1`、固定 URL の `add --dry-run --yes` は exit 0 で 5 ファイルと 5 npm 依存を表示した。同じ URL の `add --yes` は exit 0 で `src/flow-design/components/ui/button.tsx` を含む 5 ファイルを作成した。固定 namespace `@flow-design/button` の `add --dry-run --diff --yes` も exit 0 で 5 ファイルすべて `No changes`。原票は `/private/tmp/flow-agent-skills-v01-20261208-cli-{dry-run,add,diff}.log`。これは現行 CLI `4.24.1` の Button の実測であり、全項目・既存製品での互換性の証明を兼ねない。
+分離した一時的な Vite 構成（Git の外のローカル一時ディレクトリ）で `npx --yes shadcn@4.24.1 --version` は `4.24.1`、固定 URL の `add --dry-run --yes` は exit 0 で 5 ファイルと 5 npm 依存を表示した。同じ URL の `add --yes` は exit 0 で `src/flow-design/components/ui/button.tsx` を含む 5 ファイルを作成した。固定 namespace `@flow-design/button` の `add --dry-run --diff --yes` も exit 0 で 5 ファイルすべて `No changes`。原票は Git の外のローカル一時ファイル `cli-{dry-run,add,diff}.log`。これは現行 CLI `4.24.1` の Button の実測であり、全項目・既存製品での互換性の証明を兼ねない。
 
-別の一時構成（`/private/tmp/flow-agent-skills-v01-20261208-cli-4231/`）では、manifest の CLI `4.23.1` の `--version`、固定 namespace `@flow-design/button` の `add --dry-run --yes` と `add --yes` がすべて exit 0。dry-run は 5 ファイルと 5 npm 依存を表示し、実導入では同じ 5 ファイルを作成した。原票は `/private/tmp/flow-agent-skills-v01-20261208-cli-4231-{version,dry-run,add}.log`。`4.24.1` の直接 URL と `4.23.1` の固定 namespace は別々に確認した。
+別の一時構成（Git の外のローカル一時ディレクトリ）では、manifest の CLI `4.23.1` の `--version`、固定 namespace `@flow-design/button` の `add --dry-run --yes` と `add --yes` がすべて exit 0。dry-run は 5 ファイルと 5 npm 依存を表示し、実導入では同じ 5 ファイルを作成した。原票は Git の外のローカル一時ファイル `cli-4231-{version,dry-run,add}.log`。`4.24.1` の直接 URL と `4.23.1` の固定 namespace は別々に確認した。
 
 この担当は public Button 以外の全項目導入、各クライアントの Skill 認識、7 課題×2 クライアント、公開後のサイト全 route、正式全件検品を実行していない。これらをこの実測から成功とは判定しない。公開 Registry の archive、manifest、tag、Release は変更していない。

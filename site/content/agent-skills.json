@@ -27,10 +27,9 @@
       "id": "install-claude",
       "title": "Claude Code に配置する",
       "paragraphs": [
-        "Skill を含む作業ツリーで、対象プロジェクトのルートから project 配置を実行します。全プロジェクトで使う場合は user 配置を選びます。コピー元には SKILL.md、LICENSE、references/ を含めます。",
-        "/path/to/flow-design は、Flow Design の GitHub リポジトリを取得し、案内された Skill の commit または tag に checkout した作業ツリーです。Registry v0.1.0 の tag は Skill の取得元ではありません。"
+        "Flow Design のリポジトリを取得し、Skill の tag agent-skills-v0.1.0 を checkout します。対象プロジェクトのルートで project 配置を実行します。全プロジェクトで使う場合は user 配置を選びます。SKILL.md、LICENSE、references/ を含むディレクトリ全体をコピーします。"
       ],
-      "code": "# project: 対象プロジェクトのルートで実行\nmkdir -p .claude/skills\ntest ! -e .claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.claude/skills\ntest ! -e ~/.claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design ~/.claude/skills/flow-design",
+      "code": "git clone https://github.com/ISSEI51/flow-design.git ~/flow-design-skill-source\ngit -C ~/flow-design-skill-source checkout --detach agent-skills-v0.1.0\n\n# project: 対象プロジェクトのルートで実行\nmkdir -p .claude/skills\ntest ! -e .claude/skills/flow-design && cp -R ~/flow-design-skill-source/skills/flow-design .claude/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.claude/skills\ntest ! -e ~/.claude/skills/flow-design && cp -R ~/flow-design-skill-source/skills/flow-design ~/.claude/skills/flow-design",
       "links": [
         { "label": "Flow Design の GitHub リポジトリ", "href": "https://github.com/ISSEI51/flow-design" }
       ]
@@ -39,10 +38,9 @@
       "id": "install-codex",
       "title": "Codex CLI に配置する",
       "paragraphs": [
-        "対象プロジェクトのルートから project 配置を実行します。全プロジェクトで使う場合は user 配置を選びます。導入後は利用するクライアントで Skill の認識を確認してください。",
-        "/path/to/flow-design は、Claude Code と同じく、Flow Design の GitHub リポジトリを案内された Skill の commit または tag に checkout した作業ツリーです。Registry v0.1.0 の tag は Skill の取得元ではありません。"
+        "Flow Design のリポジトリを取得し、Skill の tag agent-skills-v0.1.0 を checkout します。対象プロジェクトのルートで project 配置を実行します。全プロジェクトで使う場合は user 配置を選びます。SKILL.md、LICENSE、references/ を含むディレクトリ全体をコピーします。"
       ],
-      "code": "# project: 対象プロジェクトのルートで実行\nmkdir -p .agents/skills\ntest ! -e .agents/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .agents/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.agents/skills\ntest ! -e ~/.agents/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design ~/.agents/skills/flow-design",
+      "code": "git clone https://github.com/ISSEI51/flow-design.git ~/flow-design-skill-source\ngit -C ~/flow-design-skill-source checkout --detach agent-skills-v0.1.0\n\n# project: 対象プロジェクトのルートで実行\nmkdir -p .agents/skills\ntest ! -e .agents/skills/flow-design && cp -R ~/flow-design-skill-source/skills/flow-design .agents/skills/flow-design\n\n# user: ホームディレクトリの Skill として配置\nmkdir -p ~/.agents/skills\ntest ! -e ~/.agents/skills/flow-design && cp -R ~/flow-design-skill-source/skills/flow-design ~/.agents/skills/flow-design",
       "links": [
         { "label": "Flow Design の GitHub リポジトリ", "href": "https://github.com/ISSEI51/flow-design" }
       ]
@@ -60,15 +58,16 @@
       "id": "registry",
       "title": "固定 Registry v0.1.0",
       "paragraphs": [
-        "コンポーネントなどの実体は公開 Registry v0.1.0 を参照します。Agent Skill の配布版名と Registry の版名は別です。Skill の未公開 tag を導入先として扱いません。",
-        "ソースを確認するときは固定 commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d の資料を使います。Registry の配布物とハッシュは manifest を正本とします。"
+        "Skill は Registry v0.1.0 に固定しています。2026-12-14 に公開した Registry v0.1.1 では検証していません。Agent Skill の tag と Registry の tag は別です。",
+        "新しいプロジェクトでは、shadcn の components.json の registries に固定版の @flow-design を加えます。ソースの確認には固定 commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d の資料を、配布物のハッシュには manifest を使います。"
       ],
       "links": [
         { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/catalog.json" },
         { "label": "固定 commit の設計資料", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md" },
         { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json" },
         { "label": "Registry Docs", "target": "docs-registry" }
-      ]
+      ],
+      "code": "{\n  \"registries\": {\n    \"@flow-design\": \"https://issei51.github.io/flow-design/r/v0.1.0/{name}.json\"\n  }\n}"
     },
     {
       "id": "existing-products",
@@ -127,10 +126,9 @@
       "id": "install-claude",
       "title": "Place in Claude Code",
       "paragraphs": [
-        "From the target project root, use the project location. Choose the user location for availability across projects. The copied package must include SKILL.md, LICENSE, and references/.",
-        "/path/to/flow-design is a clone of the Flow Design GitHub repository checked out at the announced Skill commit or tag. The Registry v0.1.0 tag is not a source for the Skill."
+        "Clone the Flow Design repository and check out the Skill tag agent-skills-v0.1.0. Run the project placement from the target project's root, or choose the user placement to use the Skill in every project. Copy the whole directory, including SKILL.md, LICENSE, and references/."
       ],
-      "code": "# project: run from the target project root\nmkdir -p .claude/skills\ntest ! -e .claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .claude/skills/flow-design\n\n# user: place in the home Skill directory\nmkdir -p ~/.claude/skills\ntest ! -e ~/.claude/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design ~/.claude/skills/flow-design",
+      "code": "git clone https://github.com/ISSEI51/flow-design.git ~/flow-design-skill-source\ngit -C ~/flow-design-skill-source checkout --detach agent-skills-v0.1.0\n\n# project: run from the target project's root\nmkdir -p .claude/skills\ntest ! -e .claude/skills/flow-design && cp -R ~/flow-design-skill-source/skills/flow-design .claude/skills/flow-design\n\n# user: place it as a home-directory Skill\nmkdir -p ~/.claude/skills\ntest ! -e ~/.claude/skills/flow-design && cp -R ~/flow-design-skill-source/skills/flow-design ~/.claude/skills/flow-design",
       "links": [
         { "label": "Flow Design GitHub repository", "href": "https://github.com/ISSEI51/flow-design" }
       ]
@@ -139,10 +137,9 @@
       "id": "install-codex",
       "title": "Place in Codex CLI",
       "paragraphs": [
-        "From the target project root, use the project location. Choose the user location for availability across projects. After placement, confirm discovery in the client you use.",
-        "As for Claude Code, /path/to/flow-design is a clone of the Flow Design GitHub repository checked out at the announced Skill commit or tag. The Registry v0.1.0 tag is not a source for the Skill."
+        "Clone the Flow Design repository and check out the Skill tag agent-skills-v0.1.0. Run the project placement from the target project's root, or choose the user placement to use the Skill in every project. Copy the whole directory, including SKILL.md, LICENSE, and references/."
       ],
-      "code": "# project: run from the target project root\nmkdir -p .agents/skills\ntest ! -e .agents/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design .agents/skills/flow-design\n\n# user: place in the home Skill directory\nmkdir -p ~/.agents/skills\ntest ! -e ~/.agents/skills/flow-design && cp -R /path/to/flow-design/skills/flow-design ~/.agents/skills/flow-design",
+      "code": "git clone https://github.com/ISSEI51/flow-design.git ~/flow-design-skill-source\ngit -C ~/flow-design-skill-source checkout --detach agent-skills-v0.1.0\n\n# project: run from the target project's root\nmkdir -p .agents/skills\ntest ! -e .agents/skills/flow-design && cp -R ~/flow-design-skill-source/skills/flow-design .agents/skills/flow-design\n\n# user: place it as a home-directory Skill\nmkdir -p ~/.agents/skills\ntest ! -e ~/.agents/skills/flow-design && cp -R ~/flow-design-skill-source/skills/flow-design ~/.agents/skills/flow-design",
       "links": [
         { "label": "Flow Design GitHub repository", "href": "https://github.com/ISSEI51/flow-design" }
       ]
@@ -160,15 +157,16 @@
       "id": "registry",
       "title": "Pinned Registry v0.1.0",
       "paragraphs": [
-        "The implementation of components and other items comes from the public Registry v0.1.0. The Agent Skill distribution version is a separate identifier. An unpublished Skill tag is not an installation source.",
-        "For source references, use the documentation at commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d. The release manifest is authoritative for Registry artifacts and hashes."
+        "The Skill is pinned to Registry v0.1.0. It has not been validated with Registry v0.1.1, published on 2026-12-14. The Agent Skill tag and the Registry tags are separate.",
+        "In a new project, add the pinned @flow-design entry to registries in shadcn's components.json. Use the documents at fixed commit 48d9cdaaa0dd567de38aa4855a76e673c882f67d for sources and the manifest for artifact hashes."
       ],
       "links": [
         { "label": "Registry v0.1.0", "href": "https://issei51.github.io/flow-design/r/v0.1.0/catalog.json" },
         { "label": "Design source at pinned commit", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/README.md" },
         { "label": "Registry manifest", "href": "https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json" },
         { "label": "Registry Docs", "target": "docs-registry" }
-      ]
+      ],
+      "code": "{\n  \"registries\": {\n    \"@flow-design\": \"https://issei51.github.io/flow-design/r/v0.1.0/{name}.json\"\n  }\n}"
     },
     {
       "id": "existing-products",

@@ -4525,7 +4525,7 @@
   },
   {
     "id": "docs-agent-skills",
-    "published": false,
+    "published": true,
     "path": "docs/agent-skills",
     "source": "docs/agent-skills/overview.md",
     "ja": {

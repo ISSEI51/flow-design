@@ -33,4 +33,12 @@ With `442f06d`, Claude Code B-r2b and C-r2b installed fixed items with the CLI a
 
 ## Release boundary
 
-Follow [installation.md](installation.md) for an announced Skill commit or tag and [compatibility.md](compatibility.md) for verified clients and scopes. Publish the Skill under its own release identifier after approval. Keep the existing Registry distribution and release independent.
+Merging this change publishes the Skill. `published` in `site/content/pages.json` controls only `noindex` and the sitemap; it does not hide a route. Every Pages deployment of `main` after the merge therefore serves `/ja/docs/agent-skills/` and `/en/docs/agent-skills/` with their links from the Docs index and Get Started. The page is marked `published: true` so that the merge is the deliberate publication and the page is indexed; the other Docs pages keep their current setting.
+
+Publication consists of these steps, in order, after the owner's approval:
+
+1. Merge this pull request into `main` with a merge commit.
+2. Create the Skill tag `agent-skills-v0.1.0` on that merge commit. The installation steps check out this tag. No GitHub Release is required for installation; whether to add one is the owner's decision.
+3. Deploy Pages from that merge commit with the site-update workflow that is current on `main`, then check both locales of `/docs/agent-skills/`, the Docs index link, and the Get Started link.
+
+The Registry archives, the tags `v0.1.0` and `v0.1.1`, and their Releases do not change. Follow [installation.md](installation.md) for the Skill tag and [compatibility.md](compatibility.md) for verified clients and scopes.

@@ -13,7 +13,7 @@ These statuses apply to the client versions, placements, and runs recorded in th
 
 ## Registry compatibility
 
-The Registry's released `v0.1.0` manifest records shadcn CLI `4.23.1`, and that version is the installation baseline. The Skill states the command with its version, `npx shadcn@4.23.1 add …`, because an unversioned or project-local `shadcn` command runs whatever version the host has installed. The public npm version observed on 2026-12-08 is `4.24.1`; its behavior must be tested separately before claiming it works with this Registry. [shadcn CLI](https://ui.shadcn.com/docs/cli) and [namespace configuration](https://ui.shadcn.com/docs/registry/namespace) are the official behavioral references. A fixed namespace uses `/r/v0.1.0/{name}.json`. The manifest, not a copied hash in this document, supplies each published artifact's SHA-256.
+The Skill is pinned to Registry `v0.1.0`. Registry `v0.1.1`, published on 2026-12-14, has not been validated with the Skill. The Registry's released `v0.1.0` manifest records shadcn CLI `4.23.1`, and that version is the installation baseline. The Skill states the command with its version, `npx shadcn@4.23.1 add …`, because an unversioned or project-local `shadcn` command runs whatever version the host has installed. The public npm version observed on 2026-12-08 is `4.24.1`; its behavior must be tested separately before claiming it works with this Registry. [shadcn CLI](https://ui.shadcn.com/docs/cli) and [namespace configuration](https://ui.shadcn.com/docs/registry/namespace) are the official behavioral references. A fixed namespace uses `/r/v0.1.0/{name}.json`. The manifest, not a copied hash in this document, supplies each published artifact's SHA-256.
 
 ## Required evidence before a compatibility claim
 
