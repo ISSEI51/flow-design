@@ -408,7 +408,8 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
               </FieldItem>
               {dependent.active && (
                 <FieldDescription id={quietNoteId} className="-mt-2 ps-8" data-testid="schedule-quiet-summary">
-                  {en ? `From ${quiet.start} to ${crosses ? "the next day at " : ""}${quiet.end} in ${zone}, ${text.quietEffect} ${text.quietNote}` : `${zone} の ${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`}
+                  {/* タイムゾーンは、節の説明（「時刻の判定には、組織のタイムゾーンを使います：…」）で 1 回だけ示す */}
+                  {en ? `From ${quiet.start} to ${crosses ? "the next day at " : ""}${quiet.end}, ${text.quietEffect} ${text.quietNote}` : `${quiet.start}〜${crosses ? "翌日の " : ""}${quiet.end} は、${text.quietEffect}${text.quietNote}`}
                 </FieldDescription>
               )}
             </Field>

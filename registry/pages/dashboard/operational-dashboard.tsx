@@ -19,7 +19,7 @@ import { ServiceHealthLabel, SystemStatusIndicator } from "@/patterns/service-st
 import { conditionLabels, type ConnectivityStatus, type JobProgress, type JobState, type ServiceHealth } from "@/patterns/system-status"
 import { cn } from "@/lib/utils"
 
-import { DashboardDailyBars, regionErrorOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
+import { DashboardDailyBars, regionErrorOf, regionLabelsOf, useFocusKeeper, type DashboardDailyCount, type DashboardLink, type DashboardRegionData } from "./dashboard-parts"
 
 // Flow Design Pages / Operational Dashboard（業務の処理の状況を確かめ、対応するダッシュボード）
 // 資料：docs/web/pages/operational-dashboard.md
@@ -522,6 +522,7 @@ function OperationalDashboard({
         <SectionStack spacing="section">
           {/* 1 異常：対応が必要な事項 */}
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={issues.length ? `${labels.issues} ${issues.length}${en ? "" : "件"}` : labels.issues}
             status={services.status === "idle" ? "loading" : services.status === "error" ? "ready" : services.status}
             // 機能の状態やシステムの処理の状況を取得できなくても、分かる事項は示し続ける（領域の内容を隠さない）
@@ -575,6 +576,7 @@ function OperationalDashboard({
 
           {/* 2 状況と進捗：業務の実績と、システムの処理の件数を分ける */}
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={labels.workload}
             // 集計の時刻は、ヘッダーの更新の時刻（「10:00 に更新」）で示し、領域の説明で繰り返さない。古い結果は staleLabel で示す
             divider
@@ -637,6 +639,7 @@ function OperationalDashboard({
 
           {/* 3 処理対象 */}
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={labels.queue}
             divider
             // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない
@@ -698,6 +701,7 @@ function OperationalDashboard({
 
           {/* 4 詳細：システムの処理の状況（ジョブ） */}
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={labels.jobs}
             divider
             // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない

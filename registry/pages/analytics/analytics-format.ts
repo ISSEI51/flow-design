@@ -226,6 +226,37 @@ const unfairReason = (range: ComparisonRange | undefined) => (range && range.sta
 const includesToday = (range: { from: DateString; to: DateString } | null | undefined, context: Pick<PeriodContext, "today">) => Boolean(range && range.to >= toDateString(context.today))
 
 /**
+ * 期間と比較の選択（AnalysisPeriodFilter と ComparisonSelect）が、表示中の結果と同じものを示しているか。
+ * 選択の下には、選んだ期間、比較期間、比較の方式（暦の期間以外。期間の指定を除く）、公平でない理由を示している。
+ * 示している間は、見出しや領域の注記で繰り返さない（理由と方式は画面に 1 回。strategic-dashboard.tsx と同じ規則）。
+ * 再取得の間や再取得に失敗した間は、表示中の結果は前の条件の結果である。期間・比較期間・方式・理由のどれかが選択と異なる場合は、
+ * 表示中の結果のものを示す（表示中の値の条件が、画面からなくならない）。
+ * - periods：表示中の結果の期間と比較期間（累積の指標と率）が、選択の下と同じ
+ * - basis：さらに、比較の方式が同じで、選択の下に方式を示している
+ * - reason：さらに、累積の指標と率の比較が同じ理由で公平でなく、選択の下にその理由を示している。
+ *   時点の指標の比較に別の理由がある場合は false（選択の下には、時点の指標の理由がない）
+ */
+function shownBySelection(
+  shown: { range: { from: DateString; to: DateString }; cumulative: ComparisonRange; point?: ComparisonRange },
+  selected: { period: AnalysisController<AnalyticsFilterValues>["period"]; comparison: ComparisonRange }
+) {
+  const sel = selected.comparison
+  const cmp = shown.cumulative
+  const periods =
+    selected.period.status === "ready" &&
+    toDateString(selected.period.range.from) === shown.range.from &&
+    toDateString(selected.period.range.to) === shown.range.to &&
+    (cmp.status === "ready"
+      ? sel.status === "ready" && toDateString(sel.range.from) === toDateString(cmp.range.from) && toDateString(sel.range.to) === toDateString(cmp.range.to)
+      : cmp.status === sel.status)
+  const sameBasis = periods && cmp.status === "ready" && sel.status === "ready" && sel.basis === cmp.basis
+  const basis = sameBasis && sel.status === "ready" && sel.mode !== "custom"
+  const point = unfairReason(shown.point)
+  const reason = sameBasis && sel.status === "ready" && cmp.status === "ready" && !sel.fair && Boolean(sel.reason) && !cmp.fair && cmp.reason === sel.reason && (point === null || point === cmp.reason)
+  return { periods, basis, reason }
+}
+
+/**
  * 比較の条件の近くに 1 回だけ示す、公平でない理由（利用者が読む文）。表と指標には理由を繰り返さない。
  * cumulative：期間の合計と率の比較期間、point：時点の指標の比較期間。どちらが公平でないかで文を変える。
  * 今日を含む期間（inProgress）は、集計の途中の値と、比較期間の確定した値を比べることになる
@@ -315,6 +346,7 @@ export {
   pairFormat,
   rangeText,
   regionError,
+  shownBySelection,
   shownFreshness,
   unfairNote,
   unfairReason,

@@ -330,15 +330,50 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
 
   test("an in-progress period explains once why changes are not shown, and the out-of-range period is called out", async ({ page }) => {
     await open(page, "?route=analytics.overview&period=this-month&comparison=previous-month")
-    await expect(page.getByTestId("overview-unfair")).toHaveText("今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。")
+    // 理由は、比較の選択の下に 1 回だけ示す。表示中の結果が選んだ比較の結果である間は、主要な指標の注記で繰り返さない（Issue #50）
+    const conditionsUnfair = page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")
+    await expect(conditionsUnfair).toHaveText("今日のデータは集計の途中のため、比較期間の確定した値と公平に比べられません")
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
     // 指標ごとには理由を繰り返さない
     await expect(page.getByTestId("overview-comparison-churned-customers")).toContainText("比較できません（前月")
     await expect(page.getByTestId("overview-comparison-mrr")).toContainText("比較できません（前月")
     await expect(page.getByTestId("overview-comparison-churned-customers")).not.toContainText("%")
     await expect(page.getByTestId("overview-summary")).not.toContainText("渡す")
+    // 主要な指標の取得を止めた間に、確定した月（先月）へ変える：選択の下の比較は公平で、理由がない。
+    // 表示中の結果（今月、集計の途中）の理由を、主要な指標の注記に示す（画面から表示中の結果の理由がなくならない）
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await page.locator("[data-slot=analysis-period-select]").click()
+    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await expect(conditionsUnfair).toHaveCount(0)
+    await expect(page.getByTestId("overview-unfair")).toHaveText("今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。")
+    await expect(page.getByTestId("overview-summary").locator("[data-slot=comparison-value]")).toHaveCount(0)
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({})
+    })
+    // 確定した月どうしは公平に比べられる：注記を示さない
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
     await open(page, "?route=analytics.overview&from=2022-12-01&to=2023-01-31&comparison=none")
     await expect(page.getByTestId("overview-out-of-range")).toBeVisible()
     await expect(metricValue(page, "churned-customers")).toContainText("データなし")
+  })
+
+  test("English: the unfair reason is stated once, and the breakdown chip has English names", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-analysis-overview?route=analytics.overview&period=this-month&comparison=previous-month")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    // 理由は比較の選択の下に 1 回だけ。主要な指標の注記で繰り返さない
+    await expect(page.getByTestId("analytics-conditions").locator("[data-slot=comparison-unfair]")).toHaveCount(1)
+    await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
+    // 内訳の選択の Chip：まとまりの名前と解除のボタンの名前は英語（日本語の既定の名前を使わない）
+    await page.getByTestId("overview-breakdown-bars").getByRole("button", { name: /^Filter trend and details to Standard/ }).click()
+    const chips = page.getByTestId("overview-breakdown").getByRole("group", { name: "Applied filters" })
+    await expect(chips.getByRole("button", { name: /^Remove .+: Standard filter$/ })).toBeVisible()
+    await expect(page.getByTestId("overview-breakdown").getByRole("group", { name: "適用中の条件" })).toHaveCount(0)
   })
 
   test("keyboard: the breakdown selection works with Space; removing it returns focus to the row; scroll is restored after drilling down", async ({ page }) => {

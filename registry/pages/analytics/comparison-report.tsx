@@ -19,7 +19,7 @@ import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AnalyticsConditions, AppliedConditionsText, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, shownBySelection, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Comparison Report（期間の比較）
 // 実際の現在の期間と比較期間を先に示し、主要な差 → 時系列 → 分類別の差 → 詳細表の順に並べる。
@@ -323,11 +323,14 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({
   const cmp = data.rows.find((r) => kindOf(r.metric) !== "point")?.comparison ?? data.rows[0]?.comparison ?? { status: "none" as const }
   const point = data.rows.find((r) => kindOf(r.metric) === "point")?.comparison
   // 理由は、表示中のデータの期間（今日を含むか）で判断する（再取得の間も、表示している値と一致させる）
-  const unfair = unfairNote({ cumulative: cmp, point: point ?? { status: "none" } }, includesToday(range, context), locale)
+  const unfairText = unfairNote({ cumulative: cmp, point: point ?? { status: "none" } }, includesToday(range, context), locale)
   const pointFair = point !== undefined && point.status === "ready" && point.fair
-  // 比較の方式は、暦の期間以外の場合だけ示す（月や四半期の全体を比べる画面では、選択から分かる）。
+  // 期間と比較の選択の下に、選んだ期間・比較期間・比較の方式・公平でない理由を示している。表示中の結果と同じ間は、見出しで繰り返さない。
+  // 再取得の間など、表示中の結果が選択と異なる場合だけ、表示中の結果のものを示す（strategic-dashboard.tsx と同じ規則）
+  const shown = shownBySelection({ range, cumulative: cmp, point }, selected)
+  // 比較の方式は、暦の期間以外で、選択の下に同じ方式を示していない場合だけ示す（月や四半期の全体を比べる画面では、選択から分かる）。
   // 時点の指標の比較の日は、上の比較期間の最終日と異なる場合だけ示す（同じ場合は、期間と、詳細表の「時点の値」から分かる）
-  const basisText = cmp.status === "ready" && cmp.basis !== "calendar" ? (en ? `Comparison method: ${englishBasisNames[cmp.basis]}` : `比較の方式：${comparisonBasisLabels[cmp.basis]}`) : null
+  const basisText = cmp.status === "ready" && cmp.basis !== "calendar" && !shown.basis ? (en ? `Comparison method: ${englishBasisNames[cmp.basis]}` : `比較の方式：${comparisonBasisLabels[cmp.basis]}`) : null
   const pointText =
     pointFair && point.status === "ready" && cmp.status === "ready" && day(point.range.to) !== day(cmp.range.to)
       ? en
@@ -335,16 +338,10 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({
         : `時点の指標は ${dateText(day(fromKey(range.to)))} と ${dateText(day(point.range.to))} の値を比べます`
       : null
   const methodText = [basisText, pointText].filter(Boolean).join(en ? " · " : " ・ ")
-  // 現在と比較の期間は、期間と比較の選択の下に示している。表示中のデータの期間が選んだ期間と同じ間は、見出しで繰り返さない。
-  // 再取得の間など、表示中のデータの期間が選んだ期間と異なる場合だけ、表示中のデータの期間を示す
-  const sel = selected.comparison
-  const sameAsSelected =
-    selected.period.status === "ready" &&
-    day(selected.period.range.from) === range.from &&
-    day(selected.period.range.to) === range.to &&
-    (cmp.status === "ready"
-      ? sel.status === "ready" && day(sel.range.from) === day(cmp.range.from) && day(sel.range.to) === day(cmp.range.to)
-      : cmp.status === sel.status)
+  // 公平でない理由は、選択の下に同じ理由を示していない場合だけ示す（表と指標は「比較できません」だけ）
+  const unfair = shown.reason ? null : unfairText
+  // 現在と比較の期間は、表示中のデータの期間が選んだ期間と異なる場合だけ示す
+  const sameAsSelected = shown.periods
   if (sameAsSelected && !methodText && !unfair) return null
   return (
     <div className="flex flex-col gap-1 text-body" data-testid="comparison-periods">
@@ -360,7 +357,7 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({
         ) : null}
       </p>}
       {methodText && <p className="text-caption text-muted-foreground">{methodText}</p>}
-      {/* 公平でない比較の理由は、ここに 1 回だけ示す（表と指標は「比較できません」だけ） */}
+      {/* 公平でない比較の理由は、画面に 1 回だけ示す（選択の下に示していない場合だけ、ここに示す） */}
       {unfair && (
         <p className="text-ui font-medium" data-testid="comparison-unfair">
           {unfair}
@@ -477,7 +474,8 @@ function SeriesContent<M extends string, F extends AnalyticsFilterValues, D exte
       />
       {name && notComparable.length > 0 && (
         <p className="text-caption text-muted-foreground" data-testid="comparison-series-note">
-          {en ? `${notComparable.length} intervals cannot be compared. Check each interval in the table.` : `${notComparable.length} 個の区間は比較できません（${[...new Set(notComparable.map((r) => r.reason))].join("、")}）。表の表示で、区間ごとに確かめられます。`}
+          {/* 区間ごとに確かめる方法（表の表示）は、グラフの隣の表示の切り替えで分かるため書かない */}
+          {en ? `${notComparable.length} ${notComparable.length === 1 ? "interval" : "intervals"} cannot be compared.` : `${notComparable.length} 個の区間は比較できません（${[...new Set(notComparable.map((r) => r.reason))].join("、")}）。`}
         </p>
       )}
     </div>

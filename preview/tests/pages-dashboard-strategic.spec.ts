@@ -262,8 +262,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await standard.click()
     await expect(standard).toHaveAttribute("aria-pressed", "true")
     const region = page.getByTestId("strategic-breakdown-region")
-    await expect(region.getByTestId("strategic-cross-filter-note")).toHaveText("プラン「スタンダード」で絞り込んでいます（主要な指標は全体の値です）")
-    await expect(page.getByTestId("strategic-trend").getByTestId("strategic-cross-filter-note")).toBeVisible()
+    // 主要な指標が全体の値であることは、絞り込んだ最初の領域（推移）にだけ示す（2 つの注記で繰り返さない）
+    await expect(page.getByTestId("strategic-trend").getByTestId("strategic-cross-filter-note")).toHaveText("プラン「スタンダード」で絞り込んでいます（主要な指標は全体の値です）")
+    await expect(region.getByTestId("strategic-cross-filter-note")).toHaveText("プラン「スタンダード」で絞り込んでいます")
     await expect(page.getByTestId("strategic-breakdown-plan").getByTestId("strategic-cross-filter-note")).toHaveCount(0)
     // 地域別の MRR の合計は、スタンダードの MRR と一致する。主要な指標は変わらない
     const standardText = await planList.locator('li[data-key="standard"] [data-slot="breakdown-value"]').innerText()
@@ -530,7 +531,24 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-bridge")).not.toContainText("Changes from")
     // 選択中は、主要な指標が全体の値であることを示す
     await page.getByTestId("strategic-breakdown-plan-list").locator('li[data-key="standard"] button').click()
-    await expect(page.getByTestId("strategic-breakdown-region").getByTestId("strategic-cross-filter-note")).toHaveText("Filtered by plan: Standard. Key metrics remain totals.")
+    await expect(page.getByTestId("strategic-trend").getByTestId("strategic-cross-filter-note")).toHaveText("Filtered by plan: Standard. Key metrics remain totals.")
+    await expect(page.getByTestId("strategic-breakdown-region").getByTestId("strategic-cross-filter-note")).toHaveText("Filtered by plan: Standard.")
+    // 解除の Chip の名前と、まとまりの名前も英語
+    await expect(page.getByRole("group", { name: "Applied filters" }).getByRole("button", { name: "Remove Selected plan: Standard filter" })).toBeVisible()
+    // 再取得の間の表示と、前の結果の条件の接頭辞も英語（Pattern の既定の日本語を示さない）
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await choose(page, page.getByRole("combobox", { name: "Period" }), "Last month")
+    await expect(page.getByTestId("strategic-overview")).toHaveAttribute("aria-busy", "true")
+    await expect(page.getByTestId("strategic-overview")).toContainText("Refreshing")
+    await expect(page.getByTestId("strategic-overview")).toContainText("Showing: ")
+    await expect(page.getByTestId("strategic-overview")).not.toContainText("更新中")
+    await expect(page.getByTestId("strategic-overview")).not.toContainText("表示中：")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({})
+    })
+    await expect(page.getByTestId("strategic-overview")).not.toHaveAttribute("aria-busy", "true")
     await openEn("route=dashboard.strategic&granularity=week")
     await expect(page.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()).toHaveAccessibleDescription("Values by week for 11/01/2026〜11/25/2026. Each value is from the last day of its interval.")
   })

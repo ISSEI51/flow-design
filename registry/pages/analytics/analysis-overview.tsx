@@ -19,7 +19,7 @@ import { SectionStack } from "@/patterns/section-layout"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AnalyticsConditions, AppliedConditionsText, BreakdownBars, DetailTable, Incomparable, RegionSelect, TrendChart, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, shownBySelection, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type BreakdownGroup, type DetailColumn, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Analysis Overview（分析の概要）
 // 原因と根拠を確かめる画面。考える順：主要な指標 → 推移 → 内訳 → 明細と次の操作。定義は docs/web/pages/analysis-overview.md。
@@ -277,7 +277,7 @@ function AnalysisOverview<M extends string, F extends AnalyticsFilterValues, D e
                 status={breakdown.status}
                 staleLabel={breakdown.staleLabel}
                 error={regionError(breakdown, en ? "Could not load breakdown" : "内訳を取得できませんでした", locale)}
-                conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} />}
+                conditions={selection && <DataTableAppliedFilters filters={[{ id: "cross", label: dimensionLabel(selection.field), value: selection.label, onRemove: clearSelection }]} labels={en ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined} />}
                 actions={<RegionSelect label={en ? "Group by" : "区分"} value={dimension} options={dimensions} onChange={onDimensionChange} testId="overview-dimension" />}
                 data-testid="overview-breakdown"
               >
@@ -338,8 +338,11 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
   const en = locale === "en"
   const s = summary.data
   const st = summary.status
-  // 公平でない比較の理由は、ここに 1 回だけ示す（指標ごとには短い文）
-  const note = s ? unfairNote({ cumulative: s.comparisons.default, point: s.comparisons.point }, includesToday(s.applied.range, context), locale) : null
+  // 公平でない比較の理由は、画面に 1 回だけ示す（指標ごとには「比較できません」だけ）。比較の選択の下に、表示中の結果と同じ理由を
+  // 示している間は、ここで繰り返さない。再取得の間など、表示中の結果の理由が選択の下と異なる場合だけ示す（strategic-dashboard.tsx と同じ規則）
+  const range = s?.applied.range
+  const shownReason = s && range ? shownBySelection({ range, cumulative: s.comparisons.default, point: s.comparisons.point }, { period: analysis.period, comparison: analysis.comparison }).reason : false
+  const note = s && !shownReason ? unfairNote({ cumulative: s.comparisons.default, point: s.comparisons.point }, includesToday(range, context), locale) : null
   return (
     <AnalysisRegion
       title={en ? "Key metrics" : "主要な指標"}

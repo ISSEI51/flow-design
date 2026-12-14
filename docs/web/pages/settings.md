@@ -99,7 +99,7 @@ Page は、型付きのデータ、コールバック、状態だけを受け取
 | 組織の切り替え | アカウントメニューの組織の選択で `setWorkspace(id, { onCancel })`（確認でやめたら、選択の表示を戻す） |
 | 権限 | `useAccess`（`referenceScopeKey`、`useAccessSignal`）。組織の設定の取得のスコープには認可の版を含める（`referenceDataScopeKey`）。認可の版だけが変わった間は、前の値でフォームを保ち、Page には確認中として渡す（保護された値を表示せず、保存を送らない） |
 | 取得 | `useBrowseData`。業務データの変更の知らせ（`useDataSignal`）では、同じスコープのまま取得し直す（入力中のフォームを作り直さない） |
-| 模擬であることの表示 | Notification Settings の `deliveryNote` に「検証用の表示：…メールとプッシュ通知は送信しません。端末の通知の許可も求めません。」を渡す（Registry の Page には書かない） |
+| 模擬であることの表示 | Notification Settings の `deliveryNote` に「検証用の表示：この画面の設定は模擬の処理です。メールとプッシュ通知は送信しません。」を渡す（Registry の Page には書かない） |
 
 route の条件 `item` の値（`data-setting-id`）：
 

@@ -27,6 +27,7 @@ import {
   DashboardTrendChart,
   formatText,
   regionErrorOf,
+  regionLabelsOf,
   type DashboardAction,
   type DashboardBreakdownItem,
   type DashboardLink,
@@ -450,15 +451,15 @@ function BridgeContent({ data, title, locale = "ja" }: { data: StrategicBridge; 
 /** Cross-filtering の適用の注記と、解除の操作 */
 /**
  * Cross-filtering の適用の注記。解除の Chip は、選択元の隣の内訳にだけ置く（同じ名前の解除の操作を、画面に 2 つ置かない）。
- * 推移には注記だけを置く
+ * 推移には注記だけを置く。主要な指標が全体の値であることは、絞り込んだ領域のうち最初の 1 つ（totals）だけに示す
  */
-function CrossFilterNote({ crossFilter, onCleared, chip = true, locale = "ja" }: { crossFilter: StrategicCrossFilter; onCleared: (selection: { source: string; key: string }) => void; chip?: boolean; locale?: "ja" | "en" }) {
+function CrossFilterNote({ crossFilter, onCleared, chip = true, totals = true, locale = "ja" }: { crossFilter: StrategicCrossFilter; onCleared: (selection: { source: string; key: string }) => void; chip?: boolean; totals?: boolean; locale?: "ja" | "en" }) {
   const s = crossFilter.selected
   if (!s) return null
   return (
     <div className="flex min-w-0 flex-col items-start gap-2">
       <AnalysisScopeNote data-testid="strategic-cross-filter-note">
-        {locale === "en" ? `Filtered by ${s.dimensionLabel}: ${s.label}. Key metrics remain totals.` : `${s.dimensionLabel}「${s.label}」で絞り込んでいます（主要な指標は全体の値です）`}
+        {locale === "en" ? `Filtered by ${s.dimensionLabel}: ${s.label}.${totals ? " Key metrics remain totals." : ""}` : `${s.dimensionLabel}「${s.label}」で絞り込んでいます${totals ? "（主要な指標は全体の値です）" : ""}`}
       </AnalysisScopeNote>
       {/* 解除は、ほかの分析の画面と同じ Chip（「選択中のプラン：スタンダードの条件を解除」）。解除した後は、選択元の行へフォーカスを戻す */}
       {chip && (
@@ -474,6 +475,7 @@ function CrossFilterNote({ crossFilter, onCleared, chip = true, locale = "ja" }:
             },
           },
         ]}
+        labels={locale === "en" ? { group: "Applied filters", remove: (label, value) => `Remove ${label}: ${value} filter` } : undefined}
       />
       )}
     </div>
@@ -588,6 +590,7 @@ function StrategicDashboard({
       <SectionStack spacing="section">
         {/* 1 現在の状況 */}
         <AnalysisRegion
+          {...regionLabelsOf(locale)}
           title={en ? "Key metrics" : "主要な指標"}
           status={st}
           staleLabel={overview.staleLabel}
@@ -637,6 +640,7 @@ function StrategicDashboard({
 
         {/* 2 推移 */}
         <AnalysisRegion
+          {...regionLabelsOf(locale)}
           title={en ? `${trendData?.metricLabel ?? "Metric"} trend` : trendData ? `${withNo(trendData.metricLabel)}推移` : "推移"}
           divider
           status={trend.status}
@@ -670,6 +674,7 @@ function StrategicDashboard({
         {/* 3 増減の要因 */}
         {bridge && (
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={bridgeTitle}
             // 期首と期末の日は、表の行（「期首（10/31）」「期末（11/25）」）と読み上げの caption で示す。増減の求め方は、行の名前
             // （新規、増額、減額、解約）から分かるため、既定では説明を置かない（製品が必要な場合だけ bridgeDescription で渡す）
@@ -687,6 +692,7 @@ function StrategicDashboard({
         {/* 3 内訳：関連する 2 つの内訳を並べる（狭い画面では 1 列） */}
         {breakdowns.length > 0 && (
           <AnalysisRegion
+            {...regionLabelsOf(locale)}
             title={en ? "Breakdown" : "内訳"}
             // 行を選べることは、行のボタンの表示（ポインターを重ねた背景、選んだ行の背景、ほかの行の棒の色）で示し、常時の説明を置かない。
             // 選ぶと何が起きるかは、選択のボタンの説明（aria-describedby）として支援技術にだけ伝える（見える文にしない）。
@@ -703,7 +709,7 @@ function StrategicDashboard({
             )}
             <PageColumns layout="equal">
               {breakdowns.map((b) => (
-                <BreakdownRegion key={b.id} breakdown={b} crossFilter={crossFilter} applied={appliesTo(b.id)} onCleared={onCleared} hintId={hintId} locale={locale} />
+                <BreakdownRegion key={b.id} breakdown={b} crossFilter={crossFilter} applied={appliesTo(b.id)} totalsNote={!appliesTo("trend")} onCleared={onCleared} hintId={hintId} locale={locale} />
               ))}
             </PageColumns>
           </AnalysisRegion>
@@ -780,12 +786,15 @@ function BreakdownRegion({
   breakdown: b,
   crossFilter,
   applied,
+  totalsNote,
   onCleared,
   hintId,
 }: {
   breakdown: StrategicBreakdownRegion
   crossFilter?: StrategicCrossFilter
   applied: boolean
+  /** 主要な指標が全体の値であることを、この領域の注記に示す（推移を絞り込んでいない場合。推移を絞り込んでいる場合は推移に示す） */
+  totalsNote: boolean
   onCleared: (selection: { source: string; key: string }) => void
   hintId: string
   locale?: "ja" | "en"
@@ -797,11 +806,12 @@ function BreakdownRegion({
   const matches = d !== undefined && d.total !== null && sum !== null && Math.abs(sum - d.total) < 1e-6 * Math.max(1, Math.abs(d.total))
   return (
     <AnalysisRegion
+      {...regionLabelsOf(locale)}
       title={b.title}
       status={b.region.status}
       staleLabel={b.region.staleLabel}
       error={regionErrorOf(b.region, b.title, locale)}
-      conditions={crossFilter && applied ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} locale={locale} /> : null}
+      conditions={crossFilter && applied ? <CrossFilterNote crossFilter={crossFilter} onCleared={onCleared} totals={totalsNote} locale={locale} /> : null}
       data-testid={`strategic-breakdown-${b.id}`}
     >
       {d ? (

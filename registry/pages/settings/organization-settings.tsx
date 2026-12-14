@@ -764,7 +764,8 @@ function PoliciesSection(props: ContentProps) {
       <SectionHeader>
         <SectionHeading>
           <SectionTitle>{en ? "Security policies" : "セキュリティのポリシー"}</SectionTitle>
-          <SectionDescription>{en ? "These apply to all members and cannot be changed in personal settings. Changes are saved immediately." : "すべてのメンバーに適用され、メンバーは個人の設定で変えられません。変更はすぐに保存されます。"}</SectionDescription>
+          <SectionDescription>{/* 全員に適用されることは、組織の設定であることと「メンバーは個人の設定で変えられません」で分かるため書かない */}
+          {en ? "Members cannot change these in personal settings. Changes are saved immediately." : "メンバーは個人の設定で変えられません。変更はすぐに保存されます。"}</SectionDescription>
         </SectionHeading>
       </SectionHeader>
       <p role="status" className="sr-only" data-testid="policies-live">

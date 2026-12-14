@@ -168,7 +168,9 @@ test.describe("organization: standards and policies", { tag: "@webkit" }, () => 
     await expect(basics).not.toContainText("区切り")
     // セキュリティのポリシーの項目には説明を添えない（全員に適用されることは節の説明で、有効にした結果は有効にするときの確認で示す）
     const policy = page.locator("[data-setting-section=policies]")
-    await expect(policy).toContainText("すべてのメンバーに適用され、メンバーは個人の設定で変えられません。")
+    // 全員に適用されることは、組織の設定であることと「個人の設定で変えられません」で分かるため書かない
+    await expect(policy).toContainText("メンバーは個人の設定で変えられません。変更はすぐに保存されます。")
+    await expect(policy).not.toContainText("すべてのメンバーに適用され")
     await expect(policy).not.toContainText("ログインのときに確認コードを入力します")
     await expect(policy).not.toContainText("個人の設定で止められなくなります")
   })

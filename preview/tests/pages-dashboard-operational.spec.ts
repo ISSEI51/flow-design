@@ -616,6 +616,22 @@ test.describe("Operational Dashboard in English", { tag: "@webkit" }, () => {
     await expect(unknown).toContainText("Check its status before trying again.")
     await expect(unknown).not.toContainText("It is unknown whether the job finished.")
   })
+
+  test("a region that could not be fetched offers retry with an English name", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto(`/?locale=en${BASE}`)
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("ops-job-list")).toBeVisible()
+    const panel = await openVerify(page)
+    await page.evaluate(() => window.__fdReference!.control.failNext("jobs.list", "unavailable", 1))
+    await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
+    const issues = page.getByTestId("ops-issues")
+    await expect(issues.getByRole("alert")).toBeVisible()
+    // 再試行のボタンは英語の名前（Analysis Region の既定の「再試行」を使わない）
+    await expect(issues.getByRole("button", { name: "再試行" })).toHaveCount(0)
+    await issues.getByRole("button", { name: "Try again" }).click()
+    await expect(page.getByTestId("ops-no-issues")).toBeVisible()
+  })
 })
 
 test.describe("screenshots", { tag: "@webkit" }, () => {
