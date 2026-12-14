@@ -268,7 +268,15 @@ function ImportPageBody({ copy: copyProp, access, idPrefix = "import", ...rest }
         />
       )}
       {mounted && (
-        <div ref={flowRef} hidden={!granted} className={granted ? undefined : "hidden"}>
+        <div
+          ref={flowRef}
+          hidden={!granted && access.status !== "checking"}
+          // 確認中（checking）は、手順を隠し、結果が不明の開始と再処理の Alert と、その照会の結果の文（data-shown-while-checking）だけを示す。
+          // Alert を隠さず、同じ要素のまま示し続ける（隠して再び示すと、支援技術が同じ警告をもう一度読み上げることがある）。
+          // 隠す指定は !important にし、手順の中の要素の display の指定（flex など）より優先する。
+          // 示す要素がない場合と、:has() を使えないブラウザでは、手順の全体を隠す（hidden）
+          className={granted ? undefined : access.status === "checking" ? "hidden has-[[data-shown-while-checking]]:block [&_*:not(:has([data-shown-while-checking]),[data-shown-while-checking],[data-shown-while-checking]_*)]:hidden!" : "hidden"}
+        >
           <LostFocusContext.Provider value={lostFocus}>
           <ImportFlow
             {...rest}
@@ -296,8 +304,8 @@ type FocusedControl = { region: string; testid: string | null; slot: string | nu
 
 /**
  * 認可の確認の間に外れたフォーカス。要素（手順を隠した時にフォーカスがあった要素）、
- * id（再確認で作り直される要素。外れる時にフォーカスがあった「確認」）、
- * または FocusedControl（再確認と結果の取得し直しで作り直される、結果の手順の操作）
+ * id（再確認で作り直される要素で、外れる時にその要素自身にフォーカスがあった場合）、
+ * または FocusedControl（再確認と結果の取得し直しで作り直される、結果の手順の操作。結果の領域と、その下の操作の行の中）
  */
 type LostFocus = HTMLElement | string | FocusedControl | null
 const LostFocusContext = React.createContext<React.RefObject<LostFocus> | null>(null)
@@ -916,7 +924,14 @@ function ImportWizard({
             </dl>
           )}
           {shownRun && jobId && (
-            <JobArea idPrefix={idPrefix} job={job} shownJobId={jobId} notFound={<p className="text-body">{t("この取り込みは見つかりません。")}</p>}>
+            <JobArea
+              idPrefix={idPrefix}
+              job={job}
+              shownJobId={jobId}
+              notFound={<p className="text-body">{t("この取り込みは見つかりません。")}</p>}
+              notice={<PendingNotice pending={pending} message={startMessage} onCheck={checkStart} idPrefix={idPrefix} />}
+              actions={(j) => <JobActions idPrefix={idPrefix} copy={copy} job={j} targets={shownRun.targets} verified={verified} pending={pending} onStartOver={onStartOver} onOpenList={onOpenList} />}
+            >
               {(j) => (
                 <JobResult
                   idPrefix={idPrefix}
@@ -932,16 +947,13 @@ function ImportWizard({
                   verified={verified}
                   onRetryAccess={onRetryAccess}
                   pending={pending}
-                  message={startMessage}
                   lost={lost}
                   restriction={restriction}
                   onRetry={retry}
-                  onCheckStart={checkStart}
                   onCancelJob={onCancelJob}
                   onCheckStatus={onCheckStatus}
                   onDownload={onDownload}
                   now={now}
-                  onStartOver={onStartOver}
                   onOpenList={onOpenList}
                   focusAfter={focusAfter}
                 />
@@ -1044,16 +1056,17 @@ function PendingNotice({ pending, message, onCheck, idPrefix }: { pending: Pendi
   const t = usePageText()
   const locale = usePageLocale()
   const what = pending?.kind === "retry" ? t("再処理") : t("取り込み")
-  // 「確認」は、認可の再確認（結果の手順の表示を切り替える）と結果の取得し直しで作り直される。フォーカスを作り直した「確認」へ戻す
-  const keepFocus = useKeepFocus()
+  // 「確認」は、認可の再確認と結果の取得し直しで作り直さない（結果の手順では JobArea が同じ位置に置き続け、確認中も隠さない）。
+  // そのため、フォーカスは「確認」から外れない。
+  // data-shown-while-checking：認可の確認中（checking）も示す要素（ImportPageBody が、手順のほかの要素を隠す）
   return (
     <>
       {pending && (pending.status === "unknown" || pending.status === "checking") && (
-        <Alert variant="warning" role="alert" data-testid={`${idPrefix}-start-unknown`}>
+        <Alert variant="warning" role="alert" data-shown-while-checking="" data-testid={`${idPrefix}-start-unknown`}>
           <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Could not confirm whether ${what.toLowerCase()} started` : <>{what}{t("を始められたかを確認できていません")}</>}</AlertTitle>
           <AlertDescription className="[word-break:auto-phrase]">{locale === "en" ? `No response was received. ${what} may have started. Check its status before starting it again.` : <>{t("応答を受け取れませんでした。")}{what}{t("が始まっている場合があります。もう一度始める前に、「確認」で確かめてください。")}</>}</AlertDescription>
           <AlertAction>
-            <Button ref={keepFocus} id={`${idPrefix}-check-start`} size="sm" variant="secondary" loading={pending.status === "checking"} onClick={onCheck} data-testid={`${idPrefix}-check-start`}>
+            <Button id={`${idPrefix}-check-start`} size="sm" variant="secondary" loading={pending.status === "checking"} onClick={onCheck} data-testid={`${idPrefix}-check-start`}>
               {locale === "en" ? "Check status" : t("確認")}
             </Button>
           </AlertAction>
@@ -1061,12 +1074,12 @@ function PendingNotice({ pending, message, onCheck, idPrefix }: { pending: Pendi
       )}
       <div className="text-ui empty:hidden">
         {message?.tone === "status" && (
-          <p role="status" data-testid={`${idPrefix}-start-status`}>
+          <p role="status" data-shown-while-checking="" data-testid={`${idPrefix}-start-status`}>
             {message.text}
           </p>
         )}
         {message?.tone === "alert" && (
-          <p role="alert" className="text-destructive" data-testid={`${idPrefix}-start-alert`}>
+          <p role="alert" className="text-destructive" data-shown-while-checking="" data-testid={`${idPrefix}-start-alert`}>
             {message.text}
           </p>
         )}
@@ -1214,16 +1227,13 @@ type ResultProps = {
   /** 最新の認可を確かめた。false の間は、結果を表示しない */
   verified: boolean
   pending: Pending | null
-  message: Message | null
   lost: boolean
   restriction: string | null
   onRetry: (source: ImportJob, rows: number[] | null, summary: string) => void
-  onCheckStart: () => void
   onCancelJob?: ImportPageProps["onCancelJob"]
   onCheckStatus: ImportPageProps["onCheckStatus"]
   onDownload: ImportPageProps["onDownload"]
   now: () => Date
-  onStartOver: () => void
   onOpenList: () => void
   focusAfter: (id: string) => void
   onRetryAccess?: () => void
@@ -1231,25 +1241,91 @@ type ResultProps = {
   rowLabelName?: string
 }
 
-/** 表示するジョブの状態。示すジョブ（shownJobId）と異なるジョブの値は、読み込み中として扱う（前のジョブを、次のジョブの結果として示さない） */
+/**
+ * 表示するジョブの状態。示すジョブ（shownJobId）と異なるジョブの値は、読み込み中として扱う（前のジョブを、次のジョブの結果として示さない）。
+ * 次の 3 つを、この順に、同じ位置に置く：ジョブの状態（読み込み中、取得の失敗、見つからない、結果）、notice、actions。
+ * notice（結果が不明の開始と再処理の Alert）は、ジョブの状態がどう変わっても DOM から外さない。認可の再確認の後に
+ * 結果を取得し直す間も同じ要素のまま残すため、role="alert" をもう一度入れず、支援技術に同じ警告をもう一度読み上げさせない。
+ * actions（結果の下の操作）は、結果を示している間だけ置く
+ */
 function JobArea({
   idPrefix,
   job,
   shownJobId,
   notFound,
+  notice,
+  actions,
   children,
 }: {
   idPrefix: string
   job: ImportJobLoad | null
   shownJobId: string
   notFound: React.ReactNode
+  notice: React.ReactNode
+  actions: (job: ImportJob) => React.ReactNode
   children: (job: ImportJob) => React.ReactNode
 }) {
   const t = usePageText()
-  if (!job || job.status === "loading" || (job.status === "ready" && job.job.id !== shownJobId)) return <Loading label={t("取り込みの状態を取得しています")} />
-  if (job.status === "error") return <DataRegionError retryLabel={t("再試行")} title={t("取り込みの状態を取得できませんでした")} onRetry={job.onRetry} data-testid={`${idPrefix}-job-error`} />
-  if (job.status === "not-found") return <>{notFound}</>
-  return <>{children(job.job)}</>
+  const ready = job?.status === "ready" && job.job.id === shownJobId ? job.job : null
+  const status = ready ? (
+    children(ready)
+  ) : job?.status === "error" ? (
+    <DataRegionError retryLabel={t("再試行")} title={t("取り込みの状態を取得できませんでした")} onRetry={job.onRetry} data-testid={`${idPrefix}-job-error`} />
+  ) : job?.status === "not-found" ? (
+    <>{notFound}</>
+  ) : (
+    <Loading label={t("取り込みの状態を取得しています")} />
+  )
+  return (
+    <div className="flex flex-col gap-6">
+      {status}
+      {notice}
+      {ready && actions(ready)}
+    </div>
+  )
+}
+
+/**
+ * 結果の下の操作（別のファイルを取り込む、一覧へ）。結果の領域と同じく、認可の再確認の間（verified が false）と、
+ * 結果を取得し直す間（JobArea が置かない）はなくす。なくなる時に操作にフォーカスがあれば覚え、再び示した時に同じ操作へ戻す（id が必要）
+ */
+function JobActions({
+  idPrefix,
+  copy,
+  job,
+  targets,
+  verified,
+  pending,
+  onStartOver,
+  onOpenList,
+}: {
+  idPrefix: string
+  copy: ImportCopy
+  job: ImportJob
+  targets: number[] | null
+  verified: boolean
+  pending: Pending | null
+  onStartOver: () => void
+  onOpenList: () => void
+}) {
+  const t = usePageText()
+  const locale = usePageLocale()
+  const keepFocus = useKeepFocus()
+  if (!verified || isJobActive(job.state)) return null
+  // 照合の結果で判定する。結果が不明な行がある間は、確認を先に促す
+  const outcome = reconcile(job, targets).outcome
+  return (
+    <div ref={keepFocus} id={`${idPrefix}-job-actions`} className="flex flex-wrap gap-2">
+      <Button variant="secondary" onClick={onStartOver} disabled={pending?.status === "sending"} data-testid={`${idPrefix}-start-over`}>
+        {t("別のファイルを取り込む")}
+      </Button>
+      {outcome !== "unknown" && (
+        <Button onClick={onOpenList} disabled={pending?.status === "sending"} data-testid={`${idPrefix}-open-list`}>
+          {locale === "en" ? `Go to ${copy.recordName.toLowerCase()} list` : <>{copy.recordName}{t("の一覧へ")}</>}
+        </Button>
+      )}
+    </div>
+  )
 }
 
 /** 通知や一覧から、ジョブを示して開いた場合：結果だけを示す（元のファイルと対応付けは、この画面にない） */
@@ -1286,6 +1362,8 @@ function StandaloneResult(props: FlowProps & { jobId: string; copy: ImportCopy }
             </Button>
           </div>
         }
+        notice={<PendingNotice pending={requests.pending} message={requests.message} onCheck={() => void requests.check()} idPrefix={idPrefix} />}
+        actions={(j) => <JobActions idPrefix={idPrefix} copy={copy} job={j} targets={null} verified={verified} pending={requests.pending} onStartOver={props.onStartOver} onOpenList={props.onOpenList} />}
       >
         {(j) => (
           <JobResult
@@ -1300,16 +1378,13 @@ function StandaloneResult(props: FlowProps & { jobId: string; copy: ImportCopy }
             verified={verified}
             onRetryAccess={props.onRetryAccess}
             pending={requests.pending}
-            message={requests.message}
             lost={requests.lost}
             restriction={restriction}
             onRetry={(s, rows) => void requests.send("retry", rows, () => props.onRetryFailed(s.id))}
-            onCheckStart={() => void requests.check()}
             onCancelJob={props.onCancelJob}
             onCheckStatus={props.onCheckStatus}
             onDownload={props.onDownload}
             now={props.now}
-            onStartOver={props.onStartOver}
             onOpenList={props.onOpenList}
             focusAfter={focusAfter}
           />
@@ -1330,16 +1405,13 @@ function JobResult({
   knownMode,
   verified,
   pending,
-  message,
   lost,
   restriction,
   onRetry,
-  onCheckStart,
   onCancelJob,
   onCheckStatus,
   onDownload,
   now,
-  onStartOver,
   onOpenList,
   focusAfter,
   onRetryAccess,
@@ -1347,10 +1419,9 @@ function JobResult({
 }: ResultProps) {
   const t = usePageText()
   const locale = usePageLocale()
-  // ジョブの結果の領域と、その下の操作の行は、認可の再確認（verified が false の間）と結果の取得し直しの間になくなる。
+  // ジョブの結果の領域は、認可の再確認（verified が false の間）と結果の取得し直しの間になくなる。
   // なくなる時に領域の中の操作にフォーカスがあれば、その操作を覚え、領域を再び示した時に同じ操作へ戻す
   const keepFocus = useKeepFocus()
-  const keepActionsFocus = useKeepFocus()
   // キャンセルの要求を受け付けた後は、サーバーが停止を確かめるまで「キャンセルを要求しました」と示す
   // unknown（要求が届いたかわからない）の間は、送り直さない。ジョブの状態が変わったら（照会の代わり）、もう一度押せる
   const jobStateKey = `${job.state}:${job.done}`
@@ -1591,28 +1662,8 @@ function JobResult({
       )}
     </div>
   )
-  // 結果が不明の開始と再処理の Alert（PendingNotice）は、確認中の要素と結果の領域の外の、同じ位置に置く。
-  // 認可の再確認（verified の切り替え）で作り直さないため、role="alert" をもう一度入れず、「確認」のフォーカスも外れない
-  return (
-    <div className="flex flex-col gap-6">
-      {shown}
-      <PendingNotice pending={pending} message={message} onCheck={onCheckStart} idPrefix={idPrefix} />
-      {verified && !active && (
-        // 結果の領域の下の操作。結果の領域と同じく、再確認の間はなくし、外れたフォーカスを領域を再び示した時に戻す（id が必要）
-        <div ref={keepActionsFocus} id={`${idPrefix}-job-actions`} className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={onStartOver} disabled={pending?.status === "sending"} data-testid={`${idPrefix}-start-over`}>
-            {t("別のファイルを取り込む")}
-          </Button>
-          {/* 照合の結果で判定する。結果が不明な行がある間は、確認を先に促す */}
-          {reconciled && reconciled.outcome !== "unknown" && (
-            <Button onClick={onOpenList} disabled={pending?.status === "sending"} data-testid={`${idPrefix}-open-list`}>
-              {locale === "en" ? `Go to ${copy.recordName.toLowerCase()} list` : <>{copy.recordName}{t("の一覧へ")}</>}
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
-  )
+  // 結果が不明の開始と再処理の Alert（PendingNotice）と、結果の下の操作（JobActions）は、JobArea がこの要素の後に置く
+  return shown
 }
 
 export { ImportPage }
