@@ -54,25 +54,36 @@ test("Get Started lists the numbered install steps, including the Registry regis
       return [parseFloat(style.paddingTop) / rem, parseFloat(style.paddingLeft) / rem]
     })).toEqual([0.6, 0.4])
     await expect(article.getByText(/既存プレビュー|existing preview|git clone/)).toHaveCount(0)
-    // Step 4 covers existing projects: the import path is relative to the global CSS file, and the project's dark values stay.
+    // Step 4 covers existing projects: the import path is relative to the global CSS file, and shadcn's .dark goes too.
+    // The Foundation is light-only (registry/foundation/theme.css, docs/web/tokens.md). With shadcn's .dark kept, the
+    // Flow Design-only tokens keep light values in dark mode and fall below 4.5:1 (scripts/tokens/contrast-core.mjs).
     const step4 = items.nth(3).locator("p")
-    await expect(step4.locator("code")).toHaveText(locale === "ja" ? ["src/index.css", ":root", "@theme inline", "theme.css", "@import", ".dark"] : ["src/index.css", ":root", "@theme inline", "theme.css", ".dark"])
+    await expect(step4.locator("code")).toHaveText(locale === "ja" ? ["src/index.css", ":root", ".dark", "@theme inline", "theme.css", "@import"] : ["src/index.css", ":root", ".dark", "@theme inline", "theme.css"])
     await expect(step4).toContainText(locale === "ja" ? "グローバル CSS からの相対パス" : "a path relative to your global CSS file")
-    await expect(step4).toContainText(locale === "ja" ? ".dark は残します" : "keep your .dark block")
+    await expect(step4).toContainText(locale === "ja" ? "Foundation はライトテーマだけです。" : "The Foundation has a light theme only.")
+    await expect(step4).not.toContainText(locale === "ja" ? "残します" : "keep your")
     expect(html).toContain("<code>.dark</code>")
   }
 })
 
-test("no code line runs under a copy button", async ({ page }) => {
+test("no code line runs under a copy button, and the button adds no empty band above the code", async ({ page }) => {
   for (const viewport of [{ width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport)
     for (const path of ["ja/docs/get-started/", "en/docs/get-started/", "en/docs/components/button/"]) {
       await page.goto(path)
       const blocks = page.locator(".docs-code")
       await expect(blocks.first()).toBeVisible()
+      const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
       for (const block of await blocks.all()) {
-        const [button, code] = await Promise.all([block.locator("button").boundingBox(), block.locator("pre code").boundingBox()])
-        expect(button!.y + button!.height, `${path} at ${viewport.width}px`).toBeLessThanOrEqual(code!.y)
+        const [box, button, pre, code] = await Promise.all([block.boundingBox(), block.locator("button").boundingBox(), block.locator("pre").boundingBox(), block.locator("pre code").boundingBox()])
+        const where = `${path} at ${viewport.width}px`
+        // The scrolling code area ends where the button starts, so no code line can scroll under the button.
+        expect(button!.x, where).toBeGreaterThanOrEqual(pre!.x + pre!.width - 0.5)
+        expect(button!.y + button!.height, where).toBeLessThanOrEqual(box!.y + box!.height)
+        // The first code line starts after the normal 1.3rem padding, the border and the line's half-leading (under 2rem),
+        // not below a band for the button (3rem padding: about 52 px), and the button adds no height to the block.
+        expect(code!.y - box!.y, where).toBeLessThan(2 * rem)
+        expect(box!.height, where).toBeLessThanOrEqual(pre!.height + 2.5)
       }
     }
   }
