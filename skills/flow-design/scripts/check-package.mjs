@@ -17,8 +17,13 @@ const sourceCommit = "48d9cdaaa0dd567de38aa4855a76e673c882f67d"
 const sourcePrefix = "https://github.com/ISSEI51/flow-design/"
 const rawPrefix = "https://raw.githubusercontent.com/ISSEI51/flow-design/"
 const registryPrefix = "https://issei51.github.io/flow-design/r/"
-const release = "v0.1.0"
-const manifestLink = sourcePrefix + "blob/" + sourceCommit + "/registry/releases/manifest.json"
+const manifestPath = "registry/releases/manifest.json"
+// The Registry pin is one statement in SKILL.md; the frontmatter registry-version must match it.
+const pinPattern = /^This Skill version uses Flow Design Registry `(v\d+\.\d+\.\d+)`; later Registry versions are not validated with it\. `<registry>` in this Skill means `https:\/\/issei51\.github\.io\/flow-design\/r\/(v\d+\.\d+\.\d+)`\. The authoritative SHA-256 list is \[the release manifest\]\(https:\/\/github\.com\/ISSEI51\/flow-design\/blob\/([0-9a-f]{40})\/registry\/releases\/manifest\.json\)\./gm
+let release = null
+let releaseCommit = null
+let registryUrls = 0
+let versionedPaths = 0
 const registryFiles = new Set()
 
 async function check(path, required = true) {
@@ -51,14 +56,24 @@ if (entry) {
       errors.push("SKILL.md: description must have 1–1024 characters")
     }
     if (!/^license: MIT$/m.test(header)) errors.push("SKILL.md: license is not MIT")
-    if (!/^  version: "0\.1\.0"$/m.test(header) || !/^  registry-version: "0\.1\.0"$/m.test(header)) {
+    const registryVersion = header.match(/^  registry-version: "(\d+\.\d+\.\d+)"$/m)?.[1]
+    if (!/^  version: "0\.1\.0"$/m.test(header) || !registryVersion) {
       errors.push("SKILL.md: Skill and Registry versions must be explicit")
+    }
+    const pins = [...entry.matchAll(pinPattern)]
+    if (pins.length !== 1) {
+      errors.push("SKILL.md: the Registry pin statement must appear exactly once")
+    } else {
+      const [, used, base, commit] = pins[0]
+      release = used
+      releaseCommit = commit
+      if (base !== used) errors.push("SKILL.md: <registry> must use the pinned Registry version " + used)
+      if (registryVersion && "v" + registryVersion !== used) errors.push("SKILL.md: registry-version differs from the Registry pin")
     }
   }
   for (const name of references) {
     if (!entry.includes("](references/" + name + ".md)")) errors.push("SKILL.md: " + name + " link is missing")
   }
-  if (!entry.includes("](" + manifestLink + ")")) errors.push("SKILL.md: fixed Registry manifest link is missing")
 }
 for (const name of references) await check("references/" + name + ".md", !foundationOnly)
 
@@ -69,26 +84,29 @@ for (const [file, contents] of markdown) {
       if (revision !== sourceCommit || parts.length === 0) {
         errors.push(file + ": raw source URL must use the fixed commit: " + url)
       } else if (parts[0] !== "<path>") {
-        sourcePaths.add(parts.join("/").split("#")[0])
+        sourcePaths.add(sourceCommit + ":" + parts.join("/").split("#")[0])
       }
     }
     if (url.startsWith(registryPrefix)) {
-      const [version, item, ...extra] = url.slice(registryPrefix.length).split("/")
-      if (version !== release || extra.length) {
-        errors.push(file + ": Registry URL must use " + release + ": " + url)
-      } else if (item && !/[<{}]/.test(item)) {
-        registryFiles.add(item)
+      registryUrls++
+      if (file !== "SKILL.md" || !release || url !== registryPrefix + release) {
+        errors.push(file + ": write a Registry URL as `<registry>/...` from the Registry pin: " + url)
       }
     }
+  }
+  versionedPaths += (contents.match(/(?:\/r|releases)\/v\d+\.\d+\.\d+/g) ?? []).length
+  for (const [, item] of contents.matchAll(/`<registry>\/([^`\/]+)`/g)) {
+    if (!/[<{}]/.test(item)) registryFiles.add(item)
   }
   for (const [, link] of contents.matchAll(/\]\(([^\s)]+)\)/g)) {
     const path = link.split("#")[0]
     if (path.startsWith(sourcePrefix)) {
       const [, kind, revision, ...parts] = path.slice(sourcePrefix.length - 1).split("/")
-      if ((kind !== "blob" && kind !== "tree") || revision !== sourceCommit || parts.length === 0) {
+      const manifestLink = kind === "blob" && revision === releaseCommit && parts.join("/") === manifestPath
+      if (!manifestLink && ((kind !== "blob" && kind !== "tree") || revision !== sourceCommit || parts.length === 0)) {
         errors.push(file + ": Flow Design source link must use the fixed commit: " + link)
       } else {
-        sourcePaths.add(parts.join("/"))
+        sourcePaths.add(revision + ":" + parts.join("/"))
       }
     } else if (path && !URL.canParse(path)) {
       const target = resolve(root, dirname(file), decodeURIComponent(path))
@@ -103,14 +121,19 @@ for (const [file, contents] of markdown) {
   }
 }
 
+if (registryUrls !== 1 || versionedPaths !== 1) {
+  errors.push("Registry version must appear only in the Registry pin: " + registryUrls + " Registry URLs, " + versionedPaths + " versioned paths")
+}
+
 // The verifier is offline. A portable copy may have no source checkout.
 let localRegistry = "unavailable"
 let fixedPathsChecked = 0
-if ((await stat(join(repo, "registry/releases")).catch(() => null))?.isDirectory()) {
+if (release && (await stat(join(repo, "registry/releases")).catch(() => null))?.isDirectory()) {
   try {
-    const manifest = JSON.parse(await readFile(join(repo, "registry/releases/manifest.json"), "utf8"))
+    const manifest = JSON.parse(await readFile(join(repo, manifestPath), "utf8"))
     const version = manifest.versions?.[release]
     const files = version?.files
+    if (version?.status !== "released") errors.push("Registry pin " + release + " is not a released version in the manifest")
     for (const item of registryFiles) {
       if (!files?.[item] && !version?.packages?.[item]) errors.push("Registry URL is absent from the release manifest: " + item)
     }
@@ -123,11 +146,19 @@ if ((await stat(join(repo, "registry/releases")).catch(() => null))?.isDirectory
     if (await stat(join(repo, ".git")).catch(() => null)) {
       for (const path of sourcePaths) {
         try {
-          execFileSync("git", ["-C", repo, "cat-file", "-e", sourceCommit + ":" + path], { stdio: "ignore" })
+          execFileSync("git", ["-C", repo, "cat-file", "-e", path], { stdio: "ignore" })
           fixedPathsChecked++
         } catch {
           errors.push("fixed source path is missing: " + path)
         }
+      }
+      try {
+        const linked = JSON.parse(execFileSync("git", ["-C", repo, "show", releaseCommit + ":" + manifestPath], { encoding: "utf8" }))
+        if (linked.versions?.[release]?.files?.["catalog.json"] !== files?.["catalog.json"]) {
+          errors.push("the linked release manifest does not record " + release + " as the local manifest does")
+        }
+      } catch (error) {
+        errors.push("linked release manifest cannot be read: " + error.message.split("\n")[0])
       }
     }
   } catch (error) {
@@ -135,6 +166,6 @@ if ((await stat(join(repo, "registry/releases")).catch(() => null))?.isDirectory
   }
 }
 
-const result = { status: errors.length ? "fail" : "pass", foundationOnly, bytes, localRegistry, fixedPathsChecked, errors }
+const result = { status: errors.length ? "fail" : "pass", foundationOnly, registryPin: { release, releaseCommit }, bytes, localRegistry, fixedPathsChecked, errors }
 process.stdout.write(JSON.stringify(result, null, 2) + "\n")
 process.exitCode = errors.length ? 1 : 0
