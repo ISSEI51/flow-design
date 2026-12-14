@@ -49,12 +49,15 @@ function releasedCli() {
   return manifest.latest && manifest.cli ? manifest.cli : null
 }
 
+// As in site/src/docs.tsx, backticks in step text mark code.
+const inlineCode = (html) => html.replace(/`([^`]+)`/g, "<code>$1</code>")
+
 function renderInstallSteps(page, locale, escape) {
   const cli = releasedCli()
   const steps = page[locale].steps
   if (!steps?.length) return ""
   const body = cli
-    ? `<ol class="docs-steps">${steps.map((step) => `<li><p>${escape(step.text)}</p><pre><code>${escape(step.code.replaceAll("{cli}", cli))}</code></pre></li>`).join("")}</ol>`
+    ? `<ol class="docs-steps">${steps.map((step) => `<li><p>${inlineCode(escape(step.text))}</p><pre><code>${escape(step.code.replaceAll("{cli}", cli))}</code></pre></li>`).join("")}</ol>`
     : `<p>${locale === "ja" ? "導入手順は、Registry の版を公開してから表示します。" : "The install steps appear after a Registry version is released."}</p>`
   return `<section aria-labelledby="static-install"><h2 id="static-install">${locale === "ja" ? "導入する" : "Install"}</h2>${body}</section>`
 }

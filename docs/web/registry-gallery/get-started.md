@@ -14,7 +14,7 @@ Flow Design は、Foundation、Components、Patterns、Pages の順に必要な�
 
 公式サイトの Get Started と同じ手順。shadcn CLI のバージョンは `registry/releases/manifest.json` の `cli` と同じにする。
 
-1. React と Tailwind CSS v4 のプロジェクトを shadcn で作る。components.json がある既存のプロジェクトでは不要。
+1. React と Tailwind CSS v4 のプロジェクトを shadcn で作る。`components.json` がある既存のプロジェクトでは不要。
 
    ```sh
    npx shadcn@4.23.1 init -t vite -b base -p nova -n my-app --no-monorepo
@@ -33,7 +33,7 @@ Flow Design は、Foundation、Components、Patterns、Pages の順に必要な�
    npx shadcn@4.23.1 add @flow-design/button
    ```
 
-4. グローバル CSS で Foundation を読み込む。新しいプロジェクトでは `src/index.css` を次の内容にする。既存のプロジェクトでは、shadcn が生成した `:root`、`.dark`、`@theme inline` のブロックを削除し、最後の `@import` を追加する（[Distribution](distribution.md#consumer-compatibility-and-updates)）。
+4. グローバル CSS で Foundation を読み込む。新しいプロジェクトでは `src/index.css` を次の内容にする。既存のプロジェクトでは、shadcn が生成した `:root` と `@theme inline` を削除し、`theme.css` をグローバル CSS からの相対パスで `@import` する（Next.js の `app/globals.css` からは `../flow-design/foundation/theme.css`）。Foundation はライトテーマの値だけなので、`.dark` は残す（[Distribution](distribution.md#consumer-compatibility-and-updates)）。
 
    ```css
    @import "tailwindcss";

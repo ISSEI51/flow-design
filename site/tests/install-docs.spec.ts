@@ -54,6 +54,27 @@ test("Get Started lists the numbered install steps, including the Registry regis
       return [parseFloat(style.paddingTop) / rem, parseFloat(style.paddingLeft) / rem]
     })).toEqual([0.6, 0.4])
     await expect(article.getByText(/既存プレビュー|existing preview|git clone/)).toHaveCount(0)
+    // Step 4 covers existing projects: the import path is relative to the global CSS file, and the project's dark values stay.
+    const step4 = items.nth(3).locator("p")
+    await expect(step4.locator("code")).toHaveText(locale === "ja" ? ["src/index.css", ":root", "@theme inline", "theme.css", "@import", ".dark"] : ["src/index.css", ":root", "@theme inline", "theme.css", ".dark"])
+    await expect(step4).toContainText(locale === "ja" ? "グローバル CSS からの相対パス" : "a path relative to your global CSS file")
+    await expect(step4).toContainText(locale === "ja" ? ".dark は残します" : "keep your .dark block")
+    expect(html).toContain("<code>.dark</code>")
+  }
+})
+
+test("no code line runs under a copy button", async ({ page }) => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 834, height: 1112 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport)
+    for (const path of ["ja/docs/get-started/", "en/docs/get-started/", "en/docs/components/button/"]) {
+      await page.goto(path)
+      const blocks = page.locator(".docs-code")
+      await expect(blocks.first()).toBeVisible()
+      for (const block of await blocks.all()) {
+        const [button, code] = await Promise.all([block.locator("button").boundingBox(), block.locator("pre code").boundingBox()])
+        expect(button!.y + button!.height, `${path} at ${viewport.width}px`).toBeLessThanOrEqual(code!.y)
+      }
+    }
   }
 })
 
@@ -90,8 +111,10 @@ test("an item's Installation section points to Get Started and lists where the C
     const section = page.locator("section[aria-labelledby='docs-installation']")
     await expect(section.locator("pre code")).toHaveText(command)
     // A new shadcn project already has its own src/components/ui/button.tsx, so the page must name the Flow Design file.
-    await expect(section.getByText(`${label}: ${file.target}`)).toBeVisible()
+    // The CLI writes to src/ only in a project that has src/ (not the Next.js template), so the path starts at the @/ alias.
+    await expect(section.getByText(`${label}: @/flow-design/components/ui/button.tsx`)).toBeVisible()
     await expect(section.getByText(file.path)).toHaveCount(0)
+    await expect(section.getByText(file.target)).toHaveCount(0)
     await expect(section.getByRole("link", { name: link })).toHaveAttribute("href", `/flow-design/${locale}/docs/get-started/`)
   }
 })
