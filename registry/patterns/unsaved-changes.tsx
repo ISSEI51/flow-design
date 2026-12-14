@@ -483,7 +483,8 @@ function useNavigationGuard() {
  * 親の Overlay の中に置くと入れ子になり、Escape はこの確認だけを閉じる（入力は残る）。
  * onSave を渡すと「保存して閉じる」を加える。保存に失敗した場合は、確認を閉じて Overlay と入力を残す（製品が処理する）。
  * onSave は、保存の結果を待ってから Overlay を閉じる（useAutosave は await flush() の後。UnsavedChangesProvider の「保存して移動」と同じ）。
- * 結果を待たずに閉じ、閉じる commit が flush() の判定（次の microtask）より前に実行されると、useAutosave の flush() は保存を送らない。
+ * 結果を待たずに閉じると、保存に失敗した場合に Overlay と入力を残せない。また、useAutosave を使う部品をアンマウントする commit が
+ * flush() の判定（次の microtask）より前に実行されると、flush() は保存を送らない。
  * unknown：保存の結果が不明（保存されたかを確認できていない）。既定の文を「保存されたかを確認できていません」にし、
  * 「保存して閉じる」を示さない（再送信しない）。
  */

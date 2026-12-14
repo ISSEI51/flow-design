@@ -163,7 +163,7 @@ Registry は特定のルーターに依存しない。実際の移動の阻止�
 
 - Overlay の中のフォームをページの移動から守るために `useUnsavedChanges` にも登録してよい（例：連絡先の編集の Sheet は `dirty: open && form.isDirty`）。閉じる操作は Overlay の確認だけが扱い、Provider の確認と二重にしない。
 - `DiscardChangesAlert` は親の Overlay の中に置く。Escape はこの確認だけを閉じ、入力は残る。
-- 「保存して閉じる」の `onSave` は、保存の結果を待ってから Overlay を閉じる（`useAutosave` は `await flush()` の後。「保存して移動」と同じ）。結果を待たずに閉じ、閉じる commit が `flush()` の判定（次の microtask）より前に実行されると、`useAutosave` の `flush()` は保存を送らない（[create-and-edit.md](create-and-edit.md) の `flush()` の判定）。
+- 「保存して閉じる」の `onSave` は、保存の結果を待ってから Overlay を閉じる（`useAutosave` は `await flush()` の後。「保存して移動」と同じ）。結果を待たずに閉じると、保存に失敗した場合に Overlay と入力を残せない。また、`useAutosave` を使う部品をアンマウントする commit が `flush()` の判定（次の microtask）より前に実行されると、`flush()` は保存を送らない（[create-and-edit.md](create-and-edit.md) の `flush()` の判定）。
 
 ### 再読み込みとタブを閉じる操作
 
