@@ -822,6 +822,45 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     })
   }
 
+  // WebKit は、フォーカスのある入力欄の余白（padding）が変わると、その入力欄が見えるようにページをスクロールする。Record Edit（393px）で
+  // 保存のボタンを押している間に確認が終わると（余白が 44px から 16px へ）、ページが先頭へスクロールし、押しているボタンが 342px
+  // （webkit-mobile では 535px）動いた（上のテストの WebKit の失敗。修正の前と後の両方）。フォーカスがある間は、確認中、確かめられ
+  // なかった結果、問題のない結果で、余白を変えない
+  test("the company-name input keeps its end padding while it has focus, through checking, a failed check and a valid result", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-edit"
+    await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+    const input = page.locator(`#${prefix}-name`)
+    await expect(input).not.toHaveValue("")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    const loaded = await input.inputValue()
+    await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
+    const padding = () => input.evaluate((el) => getComputedStyle(el).paddingInlineEnd)
+    await input.focus()
+    const focused = await padding()
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    await page.evaluate(() => window.__fdReference!.control.failNext("customers.check-name", "unavailable"))
+    const first = `${loaded} 余白の確認`
+    await input.fill(first)
+    await checkStarted(page, first)
+    await expect(page.getByTestId(`${prefix}-name-checking`)).toHaveCount(1)
+    expect(await padding(), "the end padding changed when the check started").toBe(focused)
+    expect(await releaseCheck(page)).toBe(1)
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveAttribute("data-result", "failed")
+    await expect(input).toBeFocused()
+    expect(await padding(), "the end padding changed at a failed check").toBe(focused)
+    const second = `${loaded} 余白の確認 2`
+    await input.fill(second)
+    await checkStarted(page, second)
+    await expect(page.getByTestId(`${prefix}-name-checking`)).toHaveCount(1)
+    expect(await padding(), "the end padding changed when the check started again").toBe(focused)
+    expect(await releaseCheck(page)).toBe(1)
+    await expect(page.getByTestId(`${prefix}-name-checking`)).toHaveCount(0)
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveCount(0)
+    await expect(input).toBeFocused()
+    expect(await padding(), "the end padding changed at a valid result").toBe(focused)
+    await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+  })
+
   test("the checking state is conveyed only to assistive technology near Save; no line is drawn", { tag: "@webkit" }, async ({ page }) => {
     const prefix = "record-create"
     await open(page, "#/pages-record-create")

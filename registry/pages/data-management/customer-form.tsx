@@ -189,7 +189,11 @@ export function CustomerFormFields({ form, idPrefix, regionOptions, ownerOptions
             )}
           </div>
           <div className="relative">
-            <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" maxLength={NAME_MAX + 20} className={nameShown?.kind === "failed" ? "pe-14" : checkingName || nameShown ? "pe-11" : undefined} data-testid={`${idPrefix}-name`} />
+            {/* 入力欄の末尾の余白は、フォーカスがある間は最も広い値（確かめ直すボタンの分）で固定する。WebKit は、フォーカスのある
+                入力欄の余白が変わると、その入力欄が見えるようにページをスクロールする。以前は、393px の Record Edit で保存のボタンを
+                押している間に確認が終わると（余白が 44px から 16px へ）、ページが先頭へスクロールし、押しているボタンが 342px 動いた
+                （Item 43）。フォーカスのない入力欄は、余白が変わってもスクロールしない */}
+            <Input {...form.inputProps("name")} id={id("name")} autoComplete="organization" maxLength={NAME_MAX + 20} className={`${nameShown?.kind === "failed" ? "pe-14" : checkingName || nameShown ? "pe-11" : ""} focus:pe-14`} data-testid={`${idPrefix}-name`} />
             {checkingName && (
               <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-name-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
             )}

@@ -390,7 +390,9 @@ export function CustomerForm({
                 )}
               </div>
               <div className="relative w-full max-w-64">
-                <Input {...text("code")} className={codeShown?.kind === "failed" ? "pe-14" : checkingCode || (codeShown && codeShown.kind !== "valid") ? "pe-11" : undefined} autoComplete="off" spellCheck={false} />
+                {/* フォーカスがある間は、末尾の余白を最も広い値で固定する（WebKit は、フォーカスのある入力欄の余白が変わると、その入力欄へ
+                    スクロールする。Record Create の会社名と同じ。Item 43） */}
+                <Input {...text("code")} className={cn(codeShown?.kind === "failed" ? "pe-14" : checkingCode || (codeShown && codeShown.kind !== "valid") ? "pe-11" : undefined, "focus:pe-14")} autoComplete="off" spellCheck={false} />
                 {checkingCode && (
                   <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-code-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
                 )}
