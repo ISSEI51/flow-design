@@ -257,6 +257,11 @@ export type AutosaveStatus = "saved" | "unsaved" | "saving" | "failed" | "unknow
  *   保存中に呼んだ flush() は、実行中の保存が成功した後に、flush() を呼んだ時点の値を送る（それより後の入力は指示されていないため送らない）。
  *   アンマウントの後は state を変えず、flush() の Promise は実際の結果（最新の値が保存できたか）で解決する。
  * - Suspense が隠している間の flush() は、再表示の後に送る（本当のアンマウントになった場合は送らない）。
+ * - flush() は、表示しているかを、呼んだ時点ではなく、次の microtask で判定する（アンマウントの処理の中のどの cleanup から呼んでも送らないため。
+ *   祖先の layout effect の cleanup と、useAutosave より前に宣言した layout effect の cleanup も含む）。移動の前に保存する場合は、flush() の結果を
+ *   待ってから移動する（useUnsavedChanges の「保存して移動」）。結果を待たずに移動し、移動の commit がその microtask より前に実行された場合
+ *   （flushSync で移動した場合など）は、送らない。
+ * - <Activity> の再表示の後の保存（retry() など）は、隠す前に始めた保存が終わるのを待ってから送る（保存の順序を保つ）。
  */
 export function useAutosave<T>({
   value,
@@ -328,8 +333,8 @@ export function useAutosave<T>({
     const op = opRef.current
     if (op && op.generation !== generation.current) {
       opRef.current = null
-      // 隠している間に送った保存（アンマウントの前に指示された flush()）が実行中なら、その列は残す
-      if (inflight.current === op.promise) inflight.current = null
+      // 実行中の保存の列（inflight）は残す。再表示の後の保存（retry() など）は、隠す前に始めた保存が終わるのを待ってから送る
+      // （保存の順序を保つ。その保存の結果は使わない）
       unknownRef.current = true
       setFailure({ key: op.key, outcome: "unknown" })
       setSaving(false)
@@ -348,11 +353,12 @@ export function useAutosave<T>({
     sentRef.current = op
     // 表示に反映しない結果（本当のアンマウントの後、<Activity> の非表示の後、スコープの変更の後に届いた結果と、アンマウントの後に送った保存）：
     // state を変えない。実行中の印を消し、成功なら最後に保存できた値を記録する（その後の flush() が、保存できたことを確かめられる）。
+    // <Activity> の再表示の後に届いた結果は記録しない（画面は結果が不明のまま。再表示の後の保存が、この結果で送らずに済ませないため）。
     // 最新の値が保存できたかを返す（スコープの変更の後は false）
     const settleDetached = (saved: boolean) => {
       if (inflight.current === p) inflight.current = null
       if (op.resets !== resets.current) return false
-      if (saved) savedKeyRef.current = k
+      if (saved && presence.isUnmounted()) savedKeyRef.current = k
       return saved && latest.current.key === k
     }
     const p: Promise<boolean> = fn(v, { signal: controller.signal }).then(
@@ -417,12 +423,15 @@ export function useAutosave<T>({
     if (inflight.current) {
       // 保存中なら、実行中の保存が成功した後に、最新の値を保存する（成功しなかった場合と、スコープが変わった場合は送らない）。
       // その間に本当にアンマウントした（と <Activity> で隠した）場合は、この flush() を呼んだ時点の値を送る（アンマウントの前に指示された保存）
+      // <Activity> で隠す前に始めた保存（再表示で結果が不明にした保存）が実行中なら、その終了を待つだけにする（結果は使わない）
       const running = sentRef.current
       const resetsAt = resets.current
+      const generationAt = generation.current
+      const stale = running !== null && running.generation !== generationAt
       const instructed = latest.current
       return inflight.current.then((): Promise<boolean> | boolean => {
-        if (resets.current !== resetsAt || running?.result !== "saved") return false
-        if (presence.isUnmounted() || running.generation !== generation.current) return sendAfterUnmount(instructed)
+        if (resets.current !== resetsAt || (!stale && running?.result !== "saved")) return false
+        if (presence.isUnmounted() || generation.current !== generationAt) return sendAfterUnmount(instructed)
         return latest.current.key === savedKeyRef.current ? true : send()
       })
     }
@@ -437,9 +446,11 @@ export function useAutosave<T>({
   const run = React.useCallback((): Promise<boolean> => {
     // 画面を離れたことでは保存しない（アンマウントの後と、<Activity> の非表示の間）
     if (presence.isUnmounted()) return confirmedWithoutSending()
+    // 表示しているかは、呼んだ時点ではなく、次の microtask で判定する。アンマウントの commit では、祖先の layout effect の cleanup と、
+    // useAutosave より前に宣言した layout effect の cleanup が、usePresence の cleanup より前に実行される（その時点では「表示している」）。
+    // 同じ commit の layout effect の cleanup は、microtask より前にすべて実行される。
     // 表示していない間（Suspense が隠している間、アンマウントの処理の中（cleanup））：再表示の後に送る。本当のアンマウントでは送らない
-    if (!presence.isShown()) return Promise.resolve(presence.whenShown(send, confirmedWithoutSending))
-    return send()
+    return new Promise<boolean>((resolve) => queueMicrotask(() => resolve(presence.whenShown(send, confirmedWithoutSending))))
   }, [presence, send, confirmedWithoutSending])
 
   React.useEffect(() => {

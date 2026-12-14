@@ -511,6 +511,74 @@ test.describe("shared hooks: unmount (no StrictMode, as in the production build)
     expect(await calls(page)).toEqual([])
   })
 
+  // 独立した検品の F1：cleanup の位置によらない。祖先の useLayoutEffect の cleanup と、useAutosave より前に宣言した useLayoutEffect の
+  // cleanup は、usePresence の cleanup より前に実行される（その時点では、hook はまだ表示していると判定する）。flush() は次の microtask で
+  // 判定するため、送らない。変更の前（3cf94e1）は、ancestor と early で保存を送った（passive は送らなかった）
+  for (const at of ["ancestor", "early", "passive"] as const) {
+    test(`autosave: a flush() in the ${at} cleanup at a real unmount does not send the unsaved edit, and returns false`, async ({ page }) => {
+      await open(page, `cleanup-flush&at=${at}`, { strict: false })
+      await h(page, "setText", "A", "a1")
+      await settle(page)
+      expect(await dom(page, "cleanup-flush")).toEqual({ value: "a1", status: "unsaved" })
+      await page.getByTestId("unmount-probe").click()
+      await settle(page)
+      expect(await h(page, "dom", "cleanup-flush")).toBeNull()
+      expect(await calls(page)).toEqual([])
+      await expect.poll(() => log(page)).toContainEqual({ kind: "cleanup-flush-flushed", ok: false })
+      expect(await calls(page)).toEqual([])
+    })
+  }
+
+  // 表示している間に呼んだ flush() は送る（移動の前に指示された保存）。同じイベントの処理の中で、続けて部品をアンマウントしても送る
+  // （移動の state の更新は、flush() の判定の後に commit される）。保存の待機は中止せず、Promise は実際の結果で解決する
+  test("autosave: a flush() while shown, followed by an unmount in the same event handler, sends the edit and resolves with its result", async ({ page }) => {
+    await open(page, "cleanup-flush", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await page.getByTestId("cleanup-flush-leave").click()
+    await settle(page)
+    expect(await h(page, "dom", "cleanup-flush")).toBeNull()
+    expect((await calls(page)).map((c) => [c.payload, c.done, c.aborted])).toEqual([["a1", false, false]])
+    await h(page, "resolve", (await calls(page))[0].id, undefined)
+    await expect.poll(() => log(page)).toContainEqual({ kind: "cleanup-flush-called", ok: true })
+  })
+
+  // 結果を待たずに移動し、移動の commit が flush() の判定（次の microtask）より前に実行された場合（flushSync）：送らない（記録する挙動。
+  // 移動の前に保存する場合は、flush() の結果を待ってから移動する）
+  test("autosave: a flush() followed in the same task by a flushSync unmount does not send, and returns false", async ({ page }) => {
+    await open(page, "cleanup-flush", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    await page.evaluate(() =>
+      (window as unknown as { __h: { hook: (n: string) => { flushThenUnmountSync: () => void } } }).__h.hook("cleanupFlush").flushThenUnmountSync()
+    )
+    await settle(page)
+    expect(await h(page, "dom", "cleanup-flush")).toBeNull()
+    expect(await calls(page)).toEqual([])
+    await expect.poll(() => log(page)).toContainEqual({ kind: "cleanup-flush-called", ok: false })
+  })
+
+  // 移動の確認の「保存して移動」（useUnsavedChanges の onSave に flush() を渡す）：表示している間に flush() を呼ぶため送る。保存の結果を
+  // 待ってから移動する
+  test("autosave: save and leave in the navigation confirmation sends the edit, waits for the save and then leaves", async ({ page }) => {
+    await open(page, "leave-guard", { strict: false })
+    await h(page, "setText", "A", "a1")
+    await settle(page)
+    expect(await dom(page, "leave-guard")).toEqual({ value: "a1", status: "unsaved" })
+    await page.getByTestId("leave-guard-go").click()
+    const dialog = page.getByRole("alertdialog")
+    await dialog.getByRole("button", { name: "保存して移動" }).click()
+    await expect.poll(async () => (await calls(page)).length).toBe(1)
+    expect((await calls(page)).map((c) => [c.kind, c.payload, c.done])).toEqual([["leave-guard", "a1", false]])
+    // 保存の結果を待つ間は移動しない
+    await settle(page)
+    expect(await dom(page, "leave-guard")).toEqual({ value: "a1", status: "saving" })
+    await h(page, "resolve", (await calls(page))[0].id, undefined)
+    await expect.poll(() => h(page, "dom", "leave-guard")).toBeNull()
+    expect((await log(page)).filter((l) => l.kind === "leave-guard-flushed")).toEqual([{ kind: "leave-guard-flushed", ok: true }])
+    expect(await calls(page)).toHaveLength(1)
+  })
+
   // 応答の解決と同期のアンマウント（flushSync）を同じ処理の中で行う。応答の処理は、アンマウントの cleanup の後の microtask
   // （世代の更新）より前に実行される。表示していないため保持し、本当のアンマウントの判定の時点で、画面に反映せず、onSuccess を呼ばずに、
   // Promise を実際の結果（保存できた：true）で解決する。変更の前（v0.1.1）は、false を返した
@@ -998,4 +1066,39 @@ test.describe("shared hooks: <Activity mode=\"hidden\"> hides and re-shows the c
     expect(entries).toContainEqual({ kind: "hide-show-flushed", label: "first", ok: true })
     expect(entries.filter((l) => l.kind === "hide-show-onSuccess")).toEqual([])
   })
+
+  // 独立した検品の F4：再表示の後の retry() は、隠す前に始めた保存が終わるのを待ってから送る（同時に 2 件を送らない。保存の順序を保つ）。
+  // 隠す前の保存の結果は使わない（失敗でも送る）。retry() の保存の結果を反映する。変更の前（3cf94e1）は、retry() がすぐに 2 件目を送った
+  for (const outcome of ["succeeds", "fails"] as const) {
+    test(`autosave: a retry() after the re-show waits until the save started before the hide ${outcome}, then sends and applies its result`, async ({ page }) => {
+      await open(page, "hide-show&activity=1", { strict: false })
+      const autosaves = async () => (await calls(page)).filter((c) => c.kind === "hide-show-autosave")
+      await h(page, "setText", "A", "a1")
+      await settle(page)
+      await act(page, "flush", "first")
+      await settle(page)
+      expect(await probe(page)).toMatchObject({ autosave: "saving" })
+      await h(page, "setActivityHidden", true)
+      await settle(page)
+      await h(page, "setActivityHidden", false)
+      await settle(page)
+      await expect.poll(async () => (await probe(page)).autosave).toBe("unknown")
+      await act(page, "retry", "after-show")
+      await settle(page)
+      // 隠す前の保存が実行中の間は、2 件目を送らない
+      expect((await autosaves()).map((c) => [c.payload, c.done])).toEqual([["a1", false]])
+      const [first] = await autosaves()
+      if (outcome === "succeeds") await h(page, "resolve", first.id, undefined)
+      else await h(page, "reject", first.id, "failed")
+      await expect.poll(async () => (await autosaves()).length).toBe(2)
+      const second = (await autosaves())[1]
+      expect(second).toMatchObject({ payload: "a1", done: false, aborted: false })
+      await settle(page)
+      expect(await probe(page)).toMatchObject({ value: "a1", autosave: "saving" })
+      await h(page, "resolve", second.id, undefined)
+      await expect.poll(async () => (await probe(page)).autosave).toBe("saved")
+      expect((await log(page)).filter((l) => l.kind === "hide-show-retried")).toEqual([{ kind: "hide-show-retried", label: "after-show", ok: true }])
+      expect(await autosaves()).toHaveLength(2)
+    })
+  }
 })

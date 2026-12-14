@@ -9,7 +9,7 @@
 // 要求は Deferred で保留し、window.__h の関数で解放する。hook の値は useEffect で記録する（commit された描画の値だけ）。
 // honorAbort を付けた要求は、AbortSignal に従う（fetch に signal を渡した場合と同じく、中止されると AbortError で失敗する）。
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Activity, StrictMode, Suspense, startTransition, useEffect, useLayoutEffect, useState, type ReactNode } from "react"
+import { Activity, StrictMode, Suspense, startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
 
@@ -17,6 +17,7 @@ import { useBulkAction, useBulkSelection } from "@/patterns/bulk-selection"
 import { useNotificationFeed } from "@/patterns/notification-feed"
 import { useAutosave, useInstantSave } from "@/patterns/save-modes"
 import { useFormState } from "@/patterns/form-state"
+import { UnsavedChangesProvider, useNavigationGuard, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 
 type Call = { id: number; kind: string; scope: string; payload?: unknown; done: boolean; aborted: () => boolean; resolve: (v: unknown) => void; reject: (e: unknown) => void }
@@ -220,6 +221,97 @@ function UnmountFlushProbe({ value }: { value: string }) {
   return <pre data-testid="unmount-flush">{JSON.stringify({ value, status: autosave.status })}</pre>
 }
 
+// アンマウントの処理の中の flush() が、cleanup の位置によらず送らないこと（?strict=0 で開く）。?at= で flush() を呼ぶ cleanup を選ぶ。
+// - ancestor：親の useLayoutEffect の cleanup（React は、親の layout effect の cleanup を子より前に実行する）
+// - early：useAutosave より前に宣言した useLayoutEffect の cleanup（hook の順に実行するため、usePresence の cleanup より前）
+// - passive：useEffect の cleanup
+// 部品の中の「保存して移動」（cleanup-flush-leave）は、表示している間に flush() を呼び、同じイベントの処理の中で部品をアンマウントする
+// （flushSync を使わない state の更新）。__h.hook("cleanupFlush").flushThenUnmountSync() は、flush() の直後に flushSync でアンマウントする
+type Flush = () => Promise<boolean>
+function CleanupFlushParent({ value }: { value: string }) {
+  const at = params.get("at")
+  const child = useRef<Flush | null>(null)
+  useLayoutEffect(
+    () => () => {
+      if (at === "ancestor") void child.current?.().then((ok) => log.push({ kind: "cleanup-flush-flushed", ok }))
+    },
+    [at]
+  )
+  return <CleanupFlushProbe value={value} flushRef={child} />
+}
+function CleanupFlushProbe({ value, flushRef }: { value: string; flushRef: { current: Flush | null } }) {
+  const at = params.get("at")
+  const early = useRef<Flush | null>(null)
+  useLayoutEffect(
+    () => () => {
+      if (at === "early") void early.current?.().then((ok) => log.push({ kind: "cleanup-flush-flushed", ok }))
+    },
+    [at]
+  )
+  const autosave = useAutosave<string>({ value, delayMs: 600000, save: (v, { signal }) => deferred("cleanup-flush", "A", signal, v) })
+  const flush = autosave.flush
+  useLayoutEffect(() => {
+    early.current = flush
+    flushRef.current = flush
+  }, [flush, flushRef])
+  useEffect(
+    () => () => {
+      if (at === "passive") void flush().then((ok) => log.push({ kind: "cleanup-flush-flushed", ok }))
+    },
+    [at, flush]
+  )
+  useEffect(() => {
+    hooks.cleanupFlush = {
+      flushThenUnmountSync: () => {
+        void flush().then((ok) => log.push({ kind: "cleanup-flush-called", ok }))
+        flushSync(() => setProbeMountedState(false))
+      },
+    }
+  })
+  return (
+    <div>
+      <pre data-testid="cleanup-flush">{JSON.stringify({ value, status: autosave.status })}</pre>
+      <button
+        type="button"
+        data-testid="cleanup-flush-leave"
+        onClick={() => {
+          void flush().then((ok) => log.push({ kind: "cleanup-flush-called", ok }))
+          setProbeMountedState(false)
+        }}
+      >
+        save and leave
+      </button>
+    </div>
+  )
+}
+
+// 移動の確認の「保存して移動」（useUnsavedChanges の onSave に flush() を渡す）。?strict=0 で開く。
+// 「移動する」（leave-guard-go）は confirmNavigation で移動を求め、許可されたら部品をアンマウントする（移動の後の画面）
+function LeaveGuardProbe({ value }: { value: string }) {
+  const autosave = useAutosave<string>({ value, delayMs: 600000, save: (v, { signal }) => deferred("leave-guard", "A", signal, v) })
+  useUnsavedChanges({
+    dirty: autosave.hasUnsavedChanges,
+    saving: autosave.status === "saving",
+    unknown: autosave.status === "unknown",
+    label: "メモ",
+    canSave: autosave.status !== "unknown",
+    onSave: () =>
+      autosave.flush().then((ok) => {
+        log.push({ kind: "leave-guard-flushed", ok })
+        return ok
+      }),
+  })
+  return <pre data-testid="leave-guard">{JSON.stringify({ value, status: autosave.status })}</pre>
+}
+function LeaveGuardButton() {
+  const { confirmNavigation } = useNavigationGuard()
+  return (
+    <button type="button" data-testid="leave-guard-go" onClick={() => confirmNavigation(() => setProbeMountedState(false))}>
+      leave
+    </button>
+  )
+}
+
 // 保存の応答の解決と、同期のアンマウント（flushSync）を同じ処理の中で行う（__h.resolveThenUnmount）。?strict=0 で開く。
 // 応答の処理は、アンマウントの cleanup の後の microtask より前に実行されるため、世代ではなく、マウントしていないことで結果を捨てる。
 function ResolveUnmountProbe({ value }: { value: string }) {
@@ -263,6 +355,7 @@ function HideShowProbe({ scope, value }: { scope: string; value: string }) {
       change: (next: boolean) => log.push({ kind: "hide-show-change", ok: instant.change(next) }),
       check: () => void instant.check().then((ok) => log.push({ kind: "hide-show-checked", ok })),
       flush: (label: string) => void autosave.flush().then((ok) => log.push({ kind: "hide-show-flushed", label, ok })),
+      retry: (label: string) => void autosave.retry().then((ok) => log.push({ kind: "hide-show-retried", label, ok })),
     }
   })
   return (
@@ -338,7 +431,14 @@ function Harness() {
       {which === "auto-instant" && <AutoInstantProbe />}
       {which === "auto-autosave" && <AutoAutosaveProbe />}
       {which === "unmount-flush" && probeMounted && <UnmountFlushProbe value={texts.A} />}
-      {which === "unmount-flush" && (
+      {which === "cleanup-flush" && probeMounted && <CleanupFlushParent value={texts.A} />}
+      {which === "leave-guard" && (
+        <UnsavedChangesProvider>
+          {probeMounted && <LeaveGuardProbe value={texts.A} />}
+          <LeaveGuardButton />
+        </UnsavedChangesProvider>
+      )}
+      {(which === "unmount-flush" || which === "cleanup-flush") && (
         <button type="button" data-testid="unmount-probe" onClick={() => setProbeMounted(false)}>
           unmount
         </button>
@@ -380,7 +480,7 @@ const errors: Record<string, () => unknown> = {
   unmountRoot: () => root.unmount(),
   /** ?activity=1 の hide-show の部品を、<Activity> で隠す（true）、表示する（false） */
   setActivityHidden: (hidden: boolean) => setActivityHiddenState(hidden),
-  /** 検品用の部品（mount-autosave、mount-form、unmount-flush、resolve-unmount、hide-show）をアンマウントする */
+  /** 検品用の部品（mount-autosave、mount-form、unmount-flush、cleanup-flush、leave-guard、resolve-unmount、hide-show）をアンマウントする */
   unmountProbe: () => setProbeMountedState(false),
   /** 保留中の要求のうち、values に kind がある要求を解決し、同じ処理の中で検品用の部品を同期にアンマウントする（flushSync） */
   resolveThenUnmount: (values: Record<string, unknown>) => {
