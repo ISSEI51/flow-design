@@ -427,8 +427,15 @@ test.describe("Create & Edit: asyncFailure allow", { tag: "@webkit" }, () => {
     // 応答しない確認：期限（3000ms）まで確認中が続く
     await page.getByRole("group", { name: "入力中の確認（模擬のサーバー）" }).getByRole("radio", { name: "応答しない" }).check()
     const submit = demo.getByTestId("invite-submit")
-    const before = (await submit.boundingBox())!.y
+    const notice = demo.locator("#invite-notice")
+    await expect(notice).toContainText("あと 1 項目を入力すると招待できます")
     await demo.locator("#invite-email").fill("checking@example.com")
+    // 入力と同じ描画で、項目は確認待ち（pending。確認中として扱う）になり、未入力の理由が消える。確認中は画面に行を出さない
+    // （支援技術にだけ伝える。Item 43 の残り 3）。ボタンの上に理由を置く狭い幅では、ボタンは利用者の入力そのものと同時に動く
+    // （以前は確認中の行が同じ高さで入れ替わり、確認が終わった時に動いた）。確認が始まる時（要求を送る時）と確認中の間は動かない
+    await expect(notice).toHaveText("メールアドレスを確認しています")
+    expect(await notice.evaluate((el) => [...el.querySelectorAll("p")].filter((p) => p.getBoundingClientRect().height > 1).length), "a visible line in the notice while checking").toBe(0)
+    const before = (await submit.boundingBox())!.y
     // 確認が始まった（validateAsync を呼んだ）後、描画が終わってから位置を測る
     await expect.poll(async () => (await requests(page, "check-invited-email")).length).toBeGreaterThan(0)
     await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
