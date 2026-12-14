@@ -9,7 +9,7 @@ import {
   subMonths,
 } from "date-fns"
 
-import { formatDate, fromDateString, isBeforeDate, isValidDate, makeDate, toDateString, type DateRangePreset, type DateString } from "@/lib/date"
+import { MAX_YEAR, MIN_YEAR, formatDate, fromDateString, isBeforeDate, isValidDate, makeDate, toDateString, type DateRangePreset, type DateString } from "@/lib/date"
 import { hourSlotsOf, hoursInDay, isValidTimeZone, isoWithOffset, localTimeAt, nextDayStart, offsetLabel, zonedStartOfDay } from "@/patterns/analysis-time"
 
 // Flow Design Analysis Period（Patterns / Data Analysis / Analysis Filters・Period Comparison）
@@ -422,18 +422,39 @@ function dayBucketStatus(from: Date, to: Date, start: number | null, end: number
 }
 
 /**
+ * 区間を作る・数える期間を確かめる。開始日と終了日のどちらかが Invalid Date か、扱う範囲（1〜9999 年）の外の日付なら RangeError。
+ * 確かめないと、区間の開始日を進める繰り返しが終わらない（開始日が不正な場合）か、区間を 0 個として返す（終了日が不正な場合）。
+ */
+function assertBucketRange(range: DayRange, name: string) {
+  for (const [key, label] of [["from", "開始日"], ["to", "終了日"]] as const) {
+    if (toDateString(range[key]) === "") throw new RangeError(`${name}: 期間の${label}が不正です（${MIN_YEAR}〜${MAX_YEAR} 年の有効な日付が必要です）`)
+  }
+}
+
+/**
+ * 年月日（ローカル時刻）の前後。isBeforeDate（toDateString の比較）と違い、1〜9999 年の外の日付も正しく比べる。
+ * 区間の単位の始まりと終わりは、期間の外の年になる場合がある（9999/12/31 を含む週の終わりは 10000 年、0001/01/01 を含む週の
+ * 始まりは 0 年）。toDateString は 10000 年の日付を "" にするため、isBeforeDate では 9999 年の日付より前になり、区間の開始日を
+ * 進める繰り返しが終わらなかった。
+ */
+const dayOrdinal = (date: Date) => date.getFullYear() * 10_000 + date.getMonth() * 100 + date.getDate()
+const isBeforeDay = (a: Date, b: Date) => dayOrdinal(a) < dayOrdinal(b)
+
+/**
  * 期間を集計単位の区間に分ける。
  * - 日以上：期間の境界で切られた区間は partial。context.timeZone があれば、実際の開始と終了の時刻（半開区間）も持つ。
  * - 時間別：context.timeZone が必要（ない場合と不正な場合は RangeError）。ローカル時刻の時で区切った実際の区間
  *   （夏時間の開始日は 23 区間、終了日は 25 区間）。今日の区間の状態は、asOf がなければ unknown。
+ * - 期間の開始日か終了日が Invalid Date、または 1〜9999 年の外の日付なら RangeError。
  */
 function buildBuckets(range: DayRange, granularity: Granularity, context: PeriodContext): Bucket[] {
+  assertBucketRange(range, "buildBuckets")
   const ctx = withDefaults(context)
   const tz = ctx.timeZone
   const out: Bucket[] = []
   if (granularity === "hour") {
     if (!isValidTimeZone(tz)) throw new RangeError(`時間別の区間には、有効なタイムゾーンが必要です（${String(tz)}）`)
-    for (let day = range.from; !isBeforeDate(range.to, day); day = addDays(day, 1)) {
+    for (let day = range.from; !isBeforeDay(range.to, day); day = addDays(day, 1)) {
       const date = toDateString(day)
       for (const s of hourSlotsOf(date, tz)) {
         const offset = offsetLabel(s.local.offsetMinutes)
@@ -467,10 +488,10 @@ function buildBuckets(range: DayRange, granularity: Granularity, context: Period
     }
     return out
   }
-  for (let start = startOfUnit(range.from, granularity, ctx); !isBeforeDate(range.to, start); start = nextUnit(start, granularity)) {
+  for (let start = startOfUnit(range.from, granularity, ctx); !isBeforeDay(range.to, start); start = nextUnit(start, granularity)) {
     const end = addDays(nextUnit(start, granularity), -1)
-    const from = isBeforeDate(start, range.from) ? range.from : start
-    const to = isBeforeDate(range.to, end) ? range.to : end
+    const from = isBeforeDay(start, range.from) ? range.from : start
+    const to = isBeforeDay(range.to, end) ? range.to : end
     const instant = isValidTimeZone(tz) ? toInstantRange({ from, to }, tz) : null
     const status = dayBucketStatus(from, to, instant?.startEpoch ?? null, instant?.endEpoch ?? null, ctx)
     out.push({
@@ -495,8 +516,12 @@ function buildBuckets(range: DayRange, granularity: Granularity, context: Period
   return out
 }
 
-/** 区間の数。時間別は、タイムゾーンでの実際の区間の数（夏時間の日は 23 や 25） */
+/**
+ * 区間の数。時間別は、タイムゾーンでの実際の区間の数（夏時間の日は 23 や 25）。
+ * 期間の開始日か終了日が Invalid Date、または 1〜9999 年の外の日付なら、buildBuckets と同じく RangeError。
+ */
 function countBuckets(range: DayRange, granularity: Granularity, context: PeriodContext) {
+  assertBucketRange(range, "countBuckets")
   const ctx = withDefaults(context)
   return bucketCount(range, granularity, ctx, Infinity, dayChecker(ctx.timeZone))
 }
@@ -515,19 +540,19 @@ function bucketCount(range: DayRange, granularity: Granularity, ctx: Ctx, limit:
     const tz = ctx.timeZone
     if (!isValidTimeZone(tz)) return 0
     let n = 0
-    for (let day = range.from; !isBeforeDate(range.to, day); day = addDays(day, 1)) {
+    for (let day = range.from; !isBeforeDay(range.to, day); day = addDays(day, 1)) {
       n += hourSlotsOf(toDateString(day), tz).length
       if (n > limit) break
     }
     return n
   }
   let n = 0
-  for (let start = startOfUnit(range.from, granularity, ctx); !isBeforeDate(range.to, start); start = nextUnit(start, granularity)) {
+  for (let start = startOfUnit(range.from, granularity, ctx); !isBeforeDay(range.to, start); start = nextUnit(start, granularity)) {
     n++
     if (checkDay) {
       const end = addDays(nextUnit(start, granularity), -1)
-      checkDay(isBeforeDate(start, range.from) ? range.from : start)
-      checkDay(addDays(isBeforeDate(range.to, end) ? range.to : end, 1))
+      checkDay(isBeforeDay(start, range.from) ? range.from : start)
+      checkDay(addDays(isBeforeDay(range.to, end) ? range.to : end, 1))
     } else if (n > limit) break
   }
   return n
@@ -569,25 +594,24 @@ const AVAILABLE_CACHE_LIMIT = 32
 /**
  * 期間に対して使える集計単位。区間の数が 2 以上、maxBuckets（既定 400）以下のもの。
  * 時間別は、有効なタイムゾーンがあり、7 日以内の期間に限る（区間の数は実際の数で判定する）。1 日だけの期間では日別も使える。
+ * 期間の開始日か終了日が Invalid Date、または 1〜9999 年の外の日付なら、buildBuckets と同じく RangeError。
  */
 function availableGranularities(range: DayRange, context: PeriodContext, { maxBuckets = 400 } = {}): Granularity[] {
+  assertBucketRange(range, "availableGranularities")
   const ctx = withDefaults(context)
   const from = toDateString(range.from)
   const to = toDateString(range.to)
-  // 扱う範囲の外の日付（toDateString が ""）は、別の日付と同じ鍵にならないよう覚えない
-  const key = from && to ? `${from}|${to}|${range.from.getTime()}|${range.to.getTime()}|${isValidTimeZone(ctx.timeZone) ? ctx.timeZone : ""}|${ctx.weekStartsOn}|${ctx.fiscalYearStartMonth}|${maxBuckets}` : null
-  const known = key === null ? undefined : availableCache.get(key)
+  const key = `${from}|${to}|${range.from.getTime()}|${range.to.getTime()}|${isValidTimeZone(ctx.timeZone) ? ctx.timeZone : ""}|${ctx.weekStartsOn}|${ctx.fiscalYearStartMonth}|${maxBuckets}`
+  const known = availableCache.get(key)
   if (known) {
     // 最近使った結果として、最後に移す（上限を超えたときは、最も長く使っていない結果から捨てる）
-    availableCache.delete(key!)
-    availableCache.set(key!, known)
+    availableCache.delete(key)
+    availableCache.set(key, known)
     return [...known]
   }
   const list = computeAvailableGranularities(range, ctx, maxBuckets)
-  if (key !== null) {
-    if (availableCache.size >= AVAILABLE_CACHE_LIMIT) availableCache.delete(availableCache.keys().next().value!)
-    availableCache.set(key, list)
-  }
+  if (availableCache.size >= AVAILABLE_CACHE_LIMIT) availableCache.delete(availableCache.keys().next().value!)
+  availableCache.set(key, list)
   return [...list]
 }
 

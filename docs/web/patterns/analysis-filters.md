@@ -95,6 +95,8 @@
 
 区間の数は、区間を作らずに数える（結果は `buildBuckets` の区間の数と同じ。区間の最初の日、または最後の日の次の日が、タイムゾーンに存在しない日付（Pacific/Apia の 2011/12/30 など）になる場合は、`buildBuckets` と同じ RangeError になる）。`availableGranularities` は、同じ条件（期間、タイムゾーン、週の始まり、年度の開始月、`maxBuckets`）の結果を覚えて再利用するため、描画のたびに呼んでよい。返す配列は呼び出しごとの複製で、変更しても次の結果に影響しない。
 
+期間の開始日か終了日が Invalid Date、または扱う範囲（1〜9999 年）の外の日付の場合、`buildBuckets`、`countBuckets`、`availableGranularities`（これを使う `defaultGranularity`、`reconcileGranularity` も）は RangeError にする（「`buildBuckets: 期間の開始日が不正です（1〜9999 年の有効な日付が必要です）`」）。9999/12/31 までの期間は扱い、10000 年にかかる区間（9999/12/27 から始まる週など）は期間の終了日で切る。タイムゾーンがある場合は、区間の終了の時刻（翌日の 0 時）が 10000/01/01 になるため、9999/12/31 を含む期間は RangeError（`toInstantRange` と同じ。`countBuckets` も同じ RangeError）。
+
 日付が変わって相対期間の範囲が変わった場合や、タイムゾーンを変えた場合も、`useAnalysisQuery` は描画の時点で集計単位を確かめ直し、使えない単位なら初期値を使う（`granularity` と `notice`。保存した値は変えない）。
 
 ### 時間別の区間とタイムゾーン（`analysis-time.ts`、`buildBuckets`）
