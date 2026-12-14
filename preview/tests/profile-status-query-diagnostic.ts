@@ -5,7 +5,8 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 
 // テストだけの診断（製品のコードには含まれない）。正式の Linux の WebKit の検品で、対象の test が失敗した場合の記録を保存する。
 // この注釈の spec の行番号は、診断を加えた時点のものである。main ced20d7 の spec では、:455・:464・:478・:534・:547・:548・:565 は
-// それぞれ 10 行後ろ（:465・:474・:488・:544・:557・:558・:575）、:410 は :428 にある。判定は題名と宣言の行からの差で行い、行番号には依らない
+// それぞれ 10 行後ろ（:465・:474・:488・:544・:557・:558・:575）、:410 は :428 にある。判定は題名と宣言の行からの差で行い、行番号には依らない。
+// その後の変更（課題 40 など）で行は移っている。現在の spec の test は、題名の定数（PROFILE_*_TITLE）で探す
 // 対象：Linux の pages-settings-profile.spec.ts の次の 2 件だけ（題名の完全一致）。webkit project では 2 件、webkit-mobile project では :478 だけ
 // （下の isProfileStatusQueryTarget）。ページの中の記録と、保存の条件は、2 件と 2 つの project で同じ。
 //   - :478「a status query sent before the change is executed …」

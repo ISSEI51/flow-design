@@ -235,7 +235,7 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
       await saveReauthFailure(page, info)
     }
   })
-  // テストだけの診断（製品のコードには含まれない。Linux の webkit の :465 と :488、Linux の webkit-mobile の :488 と :544 だけ。診断の module の注釈は、診断を加えた時点の行番号 :455・:478・:534 を使う。照会のボタンの押下・click・照会の発行と保留を記録し、想定外の結果の場合だけ保存する）
+  // テストだけの診断（製品のコードには含まれない。Linux の webkit の PROFILE_LATE_CHANGE_TITLE と PROFILE_STATUS_QUERY_TITLE、Linux の webkit-mobile の PROFILE_STATUS_QUERY_TITLE と PROFILE_RESENT_NOT_FOUND_TITLE の test だけ。診断の module の注釈は、診断を加えた時点の行番号 :455・:478・:534 を使う。照会のボタンの押下・click・照会の発行と保留を記録し、想定外の結果の場合だけ保存する）
   test.beforeEach(async ({ page }, info) => {
     if (isProfileStatusQueryTarget(info) || isResentNotFoundTarget(info)) await installProfileStatusQueryProbe(page, isResentNotFoundTarget(info))
   })
@@ -342,6 +342,8 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("profile-settings")).toBeVisible()
     // 狭い領域では、一覧から移ったため、戻ると一覧を示す
     if (isMobile) await page.locator('[data-setting-category="profile"]').click()
+    // 戻った画面は、プロフィールと表示の設定を取得し直す。取得が終わるまで待ってから押す（switchWorkspaceElsewhere の注釈。課題 40）
+    await profileLoaded(page)
     // 照会の前に、新しい変更を送らせない（同じ operationId で照会する）
     await expect(page.getByTestId("password-open")).toHaveCount(0)
     await page.getByTestId("password-verify-row").click()
@@ -569,6 +571,9 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     await control(page).release({ kind: "settings.profile.get" })
     await control(page).release({ kind: "settings.preferences.get" })
     await profileLoaded(page)
+    // 保留しない作り直しでは、切り替えの手順は取得が終わった後に戻る（戻った時点で、取得中の表示は残っていない。再試行しない読み取り）
+    await switchWorkspaceElsewhere(page, { workspace: HQ })
+    expect(await page.getByTestId("settings-loading").count()).toBe(0)
     await page.getByTestId("password-verify-row").click()
     await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
   })
@@ -675,9 +680,12 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     const declaration = (title: string) => lines.findIndex((line) => line.includes(`test(${JSON.stringify(title)}, `))
     const late = declaration(PROFILE_LATE_CHANGE_TITLE)
     const resent = declaration(PROFILE_RESENT_NOT_FOUND_TITLE)
+    // 宣言が見つからない場合は、無関係な行を読まずに、その題名で失敗する
+    expect(late, PROFILE_LATE_CHANGE_TITLE).toBeGreaterThanOrEqual(0)
+    expect(resent, PROFILE_RESENT_NOT_FOUND_TITLE).toBeGreaterThanOrEqual(0)
     expect(lines[late + LATE_CHANGE_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードを変更しました")`)
     expect(lines[resent + RESENT_NOT_FOUND_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードは変更されていませんでした。もう一度変更できます。")`)
-    // :544 の最後の照会の断言は、その test の最後の行
+    // PROFILE_RESENT_NOT_FOUND_TITLE の test の最後の照会の断言は、その test の最後の行
     expect(lines[resent + RESENT_FINAL_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードを変更しました")`)
     expect(lines[resent + RESENT_FINAL_FAILED_OFFSET + 1]).toBe("  })")
   })
@@ -721,21 +729,21 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     expect(removed.added.final).toMatchObject({ buttonPresent: false })
   })
 
-  test("the recorder of :544 counts presses before the button appears and keeps the last 8 records", async ({ page }) => {
+  test("the recorder of the resent test counts presses before the button appears and keeps the last 8 records", async ({ page }) => {
     await installProfileStatusQueryProbe(page, true)
     await openDiagnosticPage(page, "<!doctype html><body style='margin:0;min-height:600px'></body>")
     // 照会のボタンが現れる前の押下は数えるだけ（2 回、8 件）
     for (let i = 0; i < 2; i++) await page.mouse.click(10, 10)
     await page.evaluate((html) => document.body.insertAdjacentHTML("beforeend", html), BUTTON_PAGE.replace(/^.*?<body[^>]*>|<\/body>$/g, ""))
     for (let i = 0; i < 4; i++) await page.getByTestId("password-verify-row").click()
-    // :544 の最後の断言（宣言の行 + RESENT_FINAL_FAILED_OFFSET）で失敗した場合だけ、tail を保存する
+    // PROFILE_RESENT_NOT_FOUND_TITLE の test の最後の断言（宣言の行 + RESENT_FINAL_FAILED_OFFSET）で失敗した場合だけ、tail を保存する
     const finalLine = 544 + RESENT_FINAL_FAILED_OFFSET
     const tail = await saved(page, "tail.json", { title: PROFILE_RESENT_NOT_FOUND_TITLE, line: 544, errors: [{ stack: `Error: x\n    at /w/preview/tests/pages-settings-profile.spec.ts:${finalLine}:7` }] })
     expect(tail.test).toMatchObject({ failedLine: finalLine, testLine: 544, offset: RESENT_FINAL_FAILED_OFFSET })
     expect(tail.added).toMatchObject({ armed: true, ignoredBeforeArmed: 8, droppedEntries: 4 })
     expect(tail.added.entries.map((e: { seq: number }) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     expect(tail.added.tail.map((e: { seq: number }) => e.seq)).toEqual([9, 10, 11, 12, 13, 14, 15, 16])
-    // :544 の記録は、座標と事後の観測を持たない（version は 2 のまま。PR #64 のレビューの N2）
+    // PROFILE_RESENT_NOT_FOUND_TITLE の test の記録は、座標と事後の観測を持たない（version は 2 のまま。PR #64 のレビューの N2）
     expect(tail.version).toBe(2)
     expect(tail.added).not.toHaveProperty("postFailure")
     expect(tail.added.entries[0]).not.toHaveProperty("clientX")
@@ -758,7 +766,7 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     // hit test をしなかった場合（null）と、事後の観測そのものが失敗した場合（null）
     expect(sanitize({ postFailure: { ...post, pointKind: null } }).added.postFailure?.pointKind).toBeNull()
     expect(sanitize({ postFailure: null }).added.postFailure).toBeNull()
-    // 事後の観測を持たない記録（:544）には key を作らない
+    // 事後の観測を持たない記録（PROFILE_RESENT_NOT_FOUND_TITLE の test）には key を作らない
     expect(sanitize({}).added).not.toHaveProperty("postFailure")
     // 上限を超えた entries は先頭の 12 件だけ。値の型と範囲が違うものは null
     const many = sanitize({ entries: Array.from({ length: 13 }, (_, i) => ({ ...entry, seq: i + 1 })) }).added.entries
