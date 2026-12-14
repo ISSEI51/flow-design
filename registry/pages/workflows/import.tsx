@@ -1347,9 +1347,10 @@ function JobResult({
 }: ResultProps) {
   const t = usePageText()
   const locale = usePageLocale()
-  // ジョブの結果の領域は、認可の再確認（verified が false の間）と結果の取得し直しの間になくなる。
+  // ジョブの結果の領域と、その下の操作の行は、認可の再確認（verified が false の間）と結果の取得し直しの間になくなる。
   // なくなる時に領域の中の操作にフォーカスがあれば、その操作を覚え、領域を再び示した時に同じ操作へ戻す
   const keepFocus = useKeepFocus()
+  const keepActionsFocus = useKeepFocus()
   // キャンセルの要求を受け付けた後は、サーバーが停止を確かめるまで「キャンセルを要求しました」と示す
   // unknown（要求が届いたかわからない）の間は、送り直さない。ジョブの状態が変わったら（照会の代わり）、もう一度押せる
   const jobStateKey = `${job.state}:${job.done}`
@@ -1417,22 +1418,19 @@ function JobResult({
       {restriction}
     </p>
   ) : null
-  if (!verified)
-    return (
-      // 結果の領域（key="result"）とは別の要素にする（切り替えた時に、結果の領域の ref を外す）
-      <div key="checking" className="flex flex-col gap-6">
-        {onRetryAccess ? (
-          <DataRegionError title={t("権限を確認できませんでした")} description={t("確かめ直すと、処理の結果を表示します。")} onRetry={() => {
-              onRetryAccess()
-              focusAfter(`${idPrefix}-heading`)
-            }} retryLabel={t("権限を確かめ直す")} data-testid={`${idPrefix}-access-stale`} />
-        ) : (
-          <Loading label={t("権限を確認しています")} />
-        )}
-        <PendingNotice pending={pending} message={message} onCheck={onCheckStart} idPrefix={idPrefix} />
-      </div>
-    )
-  return (
+  const shown = !verified ? (
+    // 結果の領域（key="result"）とは別の要素にする（切り替えた時に、結果の領域の ref を外す）
+    <div key="checking" className="flex flex-col gap-6">
+      {onRetryAccess ? (
+        <DataRegionError title={t("権限を確認できませんでした")} description={t("確かめ直すと、処理の結果を表示します。")} onRetry={() => {
+            onRetryAccess()
+            focusAfter(`${idPrefix}-heading`)
+          }} retryLabel={t("権限を確かめ直す")} data-testid={`${idPrefix}-access-stale`} />
+      ) : (
+        <Loading label={t("権限を確認しています")} />
+      )}
+    </div>
+  ) : (
     // data-retryable-rows：表示している結果の、再試行できる行の件数（検品が、取得し直した結果の反映を待つために使う）
     <div key="result" ref={keepFocus} id={`${idPrefix}-job-result`} className="flex flex-col gap-6" data-job={job.id} data-state={state} data-retryable-rows={reconciled ? retryableCount : undefined}>
       {restrictionNotice}
@@ -1591,9 +1589,17 @@ function JobResult({
           )}
         </>
       )}
+    </div>
+  )
+  // 結果が不明の開始と再処理の Alert（PendingNotice）は、確認中の要素と結果の領域の外の、同じ位置に置く。
+  // 認可の再確認（verified の切り替え）で作り直さないため、role="alert" をもう一度入れず、「確認」のフォーカスも外れない
+  return (
+    <div className="flex flex-col gap-6">
+      {shown}
       <PendingNotice pending={pending} message={message} onCheck={onCheckStart} idPrefix={idPrefix} />
-      {!active && (
-        <div className="flex flex-wrap gap-2">
+      {verified && !active && (
+        // 結果の領域の下の操作。結果の領域と同じく、再確認の間はなくし、外れたフォーカスを領域を再び示した時に戻す（id が必要）
+        <div ref={keepActionsFocus} id={`${idPrefix}-job-actions`} className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={onStartOver} disabled={pending?.status === "sending"} data-testid={`${idPrefix}-start-over`}>
             {t("別のファイルを取り込む")}
           </Button>

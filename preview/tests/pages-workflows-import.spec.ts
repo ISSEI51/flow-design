@@ -14,6 +14,7 @@ collectPageErrors(test)
 declare global {
   interface Window {
     __fdReference?: ReferenceBackend
+    __importAlertLog?: { alert: Element | null; button: Element | null; inserted: string[]; focusout: number }
   }
 }
 
@@ -150,6 +151,41 @@ test.describe("import: focus across the authorization check", { tag: "@webkit" }
     await expect(page.getByTestId("import-check-start")).toBeVisible()
     await expect(page.getByTestId("recheck-outside")).toBeFocused()
   })
+
+  // 結果が不明の Alert と「確認」は、再確認の前後で同じ要素のまま残す（製品の課題 16 の独立した検品の F3）。
+  // 作り直すと、role="alert" の要素をもう一度入れる（支援技術が同じ警告をもう一度読み上げる）。もう一度入るのは、再び示した結果の Alert だけ
+  for (const via of ["refreshing", "checking"] as const) {
+    test(`access ${via === "refreshing" ? "stays granted with verified false" : "returns to checking"}: the unknown-start alert and 確認 stay the same elements, and only the result alert is inserted again`, async ({ page }) => {
+      await page.evaluate(() => {
+        const log = { alert: document.querySelector('[data-testid="import-start-unknown"]'), button: document.getElementById("import-check-start"), inserted: [] as string[], focusout: 0 }
+        window.__importAlertLog = log
+        new MutationObserver((records) => {
+          for (const record of records)
+            for (const node of record.addedNodes)
+              if (node instanceof Element)
+                for (const element of [node, ...node.querySelectorAll("[role=alert]")])
+                  if (element.matches("[role=alert]")) log.inserted.push(element.getAttribute("data-testid") ?? element.getAttribute("data-slot") ?? element.tagName)
+        }).observe(document.body, { childList: true, subtree: true })
+        log.button?.addEventListener("focusout", () => log.focusout++)
+      })
+      await set(page, via)
+      await expect(recheckResult(page)).toHaveCount(0)
+      await set(page, "granted")
+      await expect(recheckResult(page)).toBeVisible()
+      await expect(page.getByTestId("import-check-start")).toBeFocused()
+      const seen = await page.evaluate(() => {
+        const log = window.__importAlertLog!
+        return {
+          sameAlert: log.alert !== null && log.alert === document.querySelector('[data-testid="import-start-unknown"]'),
+          sameButton: log.button !== null && log.button === document.getElementById("import-check-start"),
+          inserted: log.inserted,
+        }
+      })
+      expect(seen).toEqual({ sameAlert: true, sameButton: true, inserted: ["import-result"] })
+      // verified だけが false の間は、手順を隠さない。「確認」からフォーカスが一度も外れない（checking は手順を隠すため、ブラウザが外す）
+      if (via === "refreshing") expect(await page.evaluate(() => window.__importAlertLog!.focusout)).toBe(0)
+    })
+  }
 })
 
 // 結果の手順の、「確認」のほかの操作（製品の課題 16 の独立した検品の F1）。確認の間は、ジョブの結果の領域を示さないため、操作がなくなり、
