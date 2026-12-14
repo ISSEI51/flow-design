@@ -80,7 +80,8 @@ function pressable(page: Page) {
     const scrollOf = (el: Element) => {
       let x = window.scrollX
       let y = window.scrollY
-      for (let p = el.parentElement; p; p = p.parentElement) {
+      // 文書のスクロール（window.scrollX、scrollY）は、scrollingElement の scrollLeft、scrollTop と同じ値のため、重ねて足さない
+      for (let p = el.parentElement; p && p !== document.scrollingElement; p = p.parentElement) {
         x += p.scrollLeft
         y += p.scrollTop
       }
@@ -152,8 +153,15 @@ async function expectNoMoves(page: Page, url: string, setup?: (page: Page) => Pr
     await expect.poll(() => unsettled(page).then(async (n) => n - (await held(page)).length), { timeout: 10_000 }).toBe(0)
     await record()
   }
-  // すべての取得が終わり、読み込み中の領域がない状態が 600ms 続く（入力の確認のように、400ms 待ってから送る要求を含めて終わる）
   await page.evaluate(() => window.__fdReference!.control.unhold())
+  await quiet(page)
+  const last = await pressable(page)
+  expect(movedBetween(first, last), "操作が、最初に見えた位置から動いた").toEqual([])
+  return Object.keys(last).length
+}
+
+// すべての取得が終わり、読み込み中の領域がない状態が 600ms 続くまで待つ（入力の確認のように、400ms 待ってから送る要求を含めて終わる）
+async function quiet(page: Page) {
   let quietSince = 0
   await expect
     .poll(async () => {
@@ -163,13 +171,14 @@ async function expectNoMoves(page: Page, url: string, setup?: (page: Page) => Pr
       return quietSince > 0 && Date.now() - quietSince >= 600
     }, { timeout: 15_000, intervals: [50] })
     .toBe(true)
-  const last = await pressable(page)
-  const moved = [...first]
+}
+
+// 両方の時点で見えて押せる操作のうち、1px を超えて動いたもの
+function movedBetween(first: Map<string, Box> | Record<string, Box>, last: Record<string, Box>) {
+  return [...(first instanceof Map ? first : Object.entries(first))]
     .filter(([key]) => key in last)
     .map(([key, box]) => ({ key, dx: Math.round((last[key].x - box.x) * 10) / 10, dy: Math.round((last[key].y - box.y) * 10) / 10 }))
     .filter((m) => Math.abs(m.dx) > 1 || Math.abs(m.dy) > 1)
-  expect(moved, "操作が、最初に見えた位置から動いた").toEqual([])
-  return Object.keys(last).length
 }
 
 test.describe("loading does not move pressable controls @webkit", () => {
@@ -245,12 +254,74 @@ test.describe("loading does not move pressable controls @webkit", () => {
     await expect(main).not.toHaveAttribute("aria-busy", "true")
     await expect(page.getByTestId("getting-started")).toBeVisible()
     await expect(plan).toBeEnabled()
-    expect(await plan.evaluate((el) => getComputedStyle(el).color)).not.toBe("rgba(0, 0, 0, 0)")
+    // 文字の色は、透明から色の遷移（transition-colors）で戻る。遷移の最初のフレームは透明のため、戻るまで待つ
+    await expect.poll(() => plan.evaluate((el) => getComputedStyle(el).color)).not.toBe("rgba(0, 0, 0, 0)")
   })
 
   test("Reference Application, Operational Dashboard: controls stay where they were first shown", async ({ page }) => {
     await expectNoMoves(page, "/#/reference-app?route=dashboard.operational", (p) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never)))
     await expect(page.getByTestId("ops-refresh")).toBeVisible()
+  })
+})
+
+// 再取得が 200ms を超えると、AnalysisRegion は見出しの右の確保した場所に「更新中」を示す。表示中の結果の条件（staleLabel）は、
+// 「更新中」を押して開く Popover と、領域の aria-describedby で示し、見出しの行に並べない。
+// 修正の前は、条件の文が見出しの行に加わり、393px では見出しが 26〜30px 高くなり、下の操作が動いた
+// （Reference Application の業務の状況のシステムの処理の一覧で 82px。evidence: flow-design-evidence/item45-loading-layout/diag-ops2、refresh-before）
+test.describe("refreshing does not move pressable controls @webkit", () => {
+  test.use({ viewport: { width: 393, height: 659 } })
+
+  test("AnalysisRegion at 393 px: a refresh longer than 200 ms moves nothing; the shown result's conditions open from 更新中", async ({ page }) => {
+    // Gallery の業務の状況（模擬の時計は実時間に合わせて進まない。ジョブの進行で、一覧の行の高さが変わらない）
+    await page.goto("/#/pages-operational-dashboard")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("ops-job-list")).toBeVisible()
+    await quiet(page)
+    const before = await pressable(page)
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      for (const kind of ["analytics.operations", "applications.list", "jobs.list"]) c.hold(kind)
+    })
+    await page.getByTestId("ops-refresh").click()
+    // 3 つの領域が再取得中で、200ms の後に「更新中」を示す
+    await expect(page.locator("[data-slot=analysis-region-stale][data-visible]")).toHaveCount(3)
+    expect(movedBetween(before, await pressable(page)), "更新中の表示で、操作が動いた").toEqual([])
+
+    const jobs = page.getByTestId("ops-jobs")
+    const trigger = jobs.locator("[data-slot=analysis-region-stale-trigger]")
+    await expect(trigger).toHaveText("更新中")
+    // 表示中の結果の条件は、見出しの行に見えない。領域と「更新中」の説明として関連付ける
+    const label = jobs.locator("[data-slot=analysis-region-stale] [id^=analysis-region-stale-]")
+    await expect(label).toHaveText(/^表示中：.+時点の結果$/)
+    const text = await label.textContent()
+    const id = await label.getAttribute("id")
+    expect(await label.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(1)
+    expect((await jobs.getAttribute("aria-describedby"))?.split(" ")).toContain(id)
+    await expect(trigger).toHaveAttribute("aria-describedby", id!)
+    await expect(trigger).not.toHaveAttribute("title")
+
+    // 押すと、全文を Popover で示す（タッチ、キーボード）。開いても、操作は動かない
+    await trigger.click()
+    const detail = page.locator("[data-slot=analysis-region-stale-detail]")
+    await expect(detail).toBeVisible()
+    await expect(detail).toHaveText(text!)
+    expect(movedBetween(before, await pressable(page)), "条件の Popover を開いて、操作が動いた").toEqual([])
+    await page.keyboard.press("Escape")
+    await expect(detail).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(detail).toHaveText(text!)
+
+    // 再取得が終わると、Popover を閉じ、「更新中」を隠す。操作は、再取得の前の位置のまま
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold()
+      await c.release({})
+    })
+    await expect(detail).toHaveCount(0)
+    await expect(page.locator("[data-slot=analysis-region-stale][data-visible]")).toHaveCount(0)
+    await quiet(page)
+    expect(movedBetween(before, await pressable(page)), "再取得の後に、操作が動いた").toEqual([])
   })
 })
 

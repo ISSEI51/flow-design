@@ -75,8 +75,11 @@ test.describe("Patterns integration: analysis and drill-down", () => {
     await chooseRegion(page, "大阪")
     await expect.poll(async () => (await requests(page, "summary")).filter((r) => !r.settled).length).toBe(1)
     const region = page.getByTestId("analysis-metrics")
-    await expect(region.getByText("表示中：地域：すべて、プラン：すべて")).toBeVisible()
     await expect(region.getByText("更新中")).toBeVisible()
+    // 表示中の結果の条件は、「更新中」を押して開く Popover で示す（見出しの行に並べない。item 45）
+    await region.getByRole("button", { name: "更新中" }).click()
+    await expect(page.locator("[data-slot=analysis-region-stale-detail]")).toHaveText("表示中：地域：すべて、プラン：すべて")
+    await page.keyboard.press("Escape")
     await expect(metric(page, "revenue")).toContainText(all.metrics.revenue.toLocaleString("ja-JP"))
     // 古い結果の明細へのリンクは、表示中の結果の条件（地域：すべて）を使う
     await expect(metric(page, "revenue").getByRole("link", { name: "明細を見る" })).not.toHaveAttribute("href", /region=/)

@@ -3,6 +3,7 @@
 import * as React from "react"
 import { CalendarRange, Filter } from "lucide-react"
 
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDelayedFlag, type BrowseDataStatus } from "@/patterns/browse-data"
 import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
@@ -17,9 +18,10 @@ import { cn } from "@/lib/utils"
 // - Card で囲まない。区切りは余白、文字の強弱、必要な場合だけ細い境界線（divider）。
 // - 個別の操作（集計単位、表示形式）は actions で見出しの右に置く。ページ全体の条件はここに置かない。
 // - 全体条件と異なる条件（例外の期間、個別の絞り込み）は、conditions に AnalysisScopeNote を渡して、見出しの近くで示す。
-// - 再取得の間は前の結果を薄くせずに残し、200ms 後から「更新中」と、表示中の結果の条件（staleLabel）を示す。
+// - 再取得の間は前の結果を薄くせずに残し、200ms 後から、見出しの右の確保した場所に「更新中」を示す。
 //   操作の制限など安全性に必要な処理は、製品が status（useBrowseData の canOperate）ですぐに行う。
-//   条件の文は省略せずに折り返し、領域の aria-describedby で関連付ける（title 属性だけに頼らない）。
+//   表示中の結果の条件（staleLabel）は、「更新中」を押して開く Popover で全文を示し、領域の aria-describedby で関連付ける。
+//   見出しの行には並べない（狭い画面で折り返して見出しが高くなり、下の操作が動くため）。title 属性だけに頼らない。
 // - 上の領域が読み込み中の間は、下の領域を deferred にする（revealOrder）。操作は同じ大きさの Skeleton にし、内容は出さない。
 //   読み込みが終わって上の領域の高さが変わっても、押せる操作が動かない（押した場所に別の操作が来ない）。
 
@@ -78,6 +80,9 @@ function AnalysisRegion({
   // 表示中の結果の条件を、領域の説明として関連付ける（aria-describedby）。表示している間だけ参照する
   const staleId = `analysis-region-stale-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const staleShown = Boolean(stale && staleLabel)
+  // 条件の Popover。再取得が終わったら閉じる（次の再取得で、開いたまま現れない。内容が変わった後の文を残さない）
+  const [open, setOpen] = React.useState(false)
+  if (open && !staleShown) setOpen(false)
   const describedBy = [props["aria-describedby"], staleShown ? staleId : null].filter(Boolean).join(" ") || undefined
   return (
     <Section
@@ -95,19 +100,42 @@ function AnalysisRegion({
           {conditions}
         </SectionHeading>
         <RegionActions deferred={deferred && Boolean(actions)}>
-          {/* 見出しの右に置き、場所を確保する（更新中の表示の出し入れで、内容の位置を動かさない） */}
+          {/*
+            見出しの右に「更新中」の場所を確保する。表示の出し入れで、見出しの高さと幅、内容の位置を変えない。
+            表示中の結果の条件（staleLabel）は、この行に並べない（どの幅でも折り返さず、下の操作を動かさない）。
+            全文は、「更新中」を押して開く Popover（タッチ、キーボード）と、領域の aria-describedby（支援技術）で確かめられる。
+            title 属性だけに頼らない
+          */}
           <p
             data-slot="analysis-region-stale"
             data-visible={stale || undefined}
-            className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-2 text-caption text-muted-foreground", !stale && "invisible")}
+            className={cn("flex min-w-0 max-w-full items-center text-caption text-muted-foreground", !stale && "invisible")}
           >
-            <DataRefreshIndicator active={status === "refreshing"} className="shrink-0 text-caption">{refreshLabel}</DataRefreshIndicator>
-            {/*
-              条件の文は省略せずに折り返す。狭い画面でも、タッチ、キーボード、支援技術で全文を確かめられる（title だけに頼らない）。
-              領域の aria-describedby からも参照する
-            */}
+            {staleLabel ? (
+              <Popover open={open && staleShown} onOpenChange={setOpen}>
+                <PopoverTrigger
+                  aria-describedby={staleShown ? staleId : undefined}
+                  data-slot="analysis-region-stale-trigger"
+                  className="group/stale relative inline-flex shrink-0 rounded-sm outline-none focus-visible:focus-ring pointer-coarse:after:absolute pointer-coarse:after:-inset-2 pointer-coarse:after:content-['']"
+                >
+                  <DataRefreshIndicator
+                    active={status === "refreshing"}
+                    className="text-caption underline decoration-dotted underline-offset-4 group-hover/stale:text-foreground"
+                  >
+                    {refreshLabel}
+                  </DataRefreshIndicator>
+                </PopoverTrigger>
+                <PopoverContent align="end" data-slot="analysis-region-stale-detail">
+                  <p className="text-ui [overflow-wrap:anywhere] [word-break:auto-phrase]">
+                    {stalePrefix}{staleLabel}
+                  </p>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <DataRefreshIndicator active={status === "refreshing"} className="shrink-0 text-caption">{refreshLabel}</DataRefreshIndicator>
+            )}
             {staleShown && (
-              <span id={staleId} className="min-w-0 [overflow-wrap:anywhere] [word-break:auto-phrase]">
+              <span id={staleId} className="sr-only">
                 {stalePrefix}{staleLabel}
               </span>
             )}
