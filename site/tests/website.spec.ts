@@ -9,9 +9,22 @@ test("localized Home and Philosophy content is present in direct HTML responses"
   expect(home).toContain("Reference Application")
   expect(home).toContain("reference-application-dashboard-en.png")
   expect(home).toContain("reference-application-dashboard-en-mobile.png")
+  expect(home).toContain("reference-application-dashboard-en-dark.png")
+  expect(home).toContain("reference-application-dashboard-en-dark-mobile.png")
   expect(homeJa).toContain("reference-application-dashboard.png")
   expect(homeJa).toContain("reference-application-dashboard-mobile.png")
+  expect(homeJa).toContain("reference-application-dashboard-dark.png")
+  expect(homeJa).toContain("reference-application-dashboard-dark-mobile.png")
   expect(homeJa).not.toContain("reference-application-dashboard-en.png")
+  for (const [locale, html] of [["ja", homeJa], ["en", home]] as const) {
+    const sections = [...html.matchAll(/<section class="site-section ([^"]+)"/g)].map((match) => match[1])
+    expect(sections).toEqual(["journey-section", "product-section", "layer-section", "closing-section"])
+    expect(html).toContain(`/flow-design/${locale}/gallery/reference-application/`)
+    for (const layer of ["foundation", "components", "patterns", "pages"]) {
+      expect(html).toContain(`/flow-design/${locale}/docs/#${layer}`)
+    }
+    expect(html).not.toMatch(/公開準備中|in preparation/)
+  }
   expect(philosophyJa).toContain("8つの美的基準")
   expect(philosophyJa).toContain("11の避けるべきパターン")
   expect(philosophyJa).not.toContain("Eight aesthetic standards")
@@ -20,18 +33,33 @@ test("localized Home and Philosophy content is present in direct HTML responses"
   expect(philosophyEn).not.toContain("8つの美的基準")
 })
 
-test("English Home loads the English application capture at desktop and mobile widths", async ({ page }) => {
-  for (const width of [1440, 390]) {
+test("Home loads localized application captures in both themes and widths", async ({ page }) => {
+  for (const locale of ["ja", "en"] as const) for (const theme of ["light", "dark"] as const) for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
-    await page.goto("en/")
-    const image = page.locator(".product-figure img")
+    await page.goto(`${locale}/`)
+    const button = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
+    if (await button.getAttribute("aria-pressed") !== String(theme === "dark")) await button.click()
+    const image = page.locator(`.product-image-${theme} img`)
     await image.scrollIntoViewIfNeeded()
+    await expect(image).toBeVisible()
+    await expect(image).toHaveAttribute("alt", locale === "ja" ? /事業の状況.*MRR/ : /business overview.*MRR/)
     await expect(image).toHaveJSProperty("complete", true)
     expect(await image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
-    expect(await image.evaluate((element: HTMLImageElement) => element.currentSrc)).toMatch(
-      width === 390 ? /reference-application-dashboard-en-mobile\.png$/ : /reference-application-dashboard-en\.png$/,
-    )
+    const suffix = `${locale === "en" ? "-en" : ""}${theme === "dark" ? "-dark" : ""}${width === 390 ? "-mobile" : ""}.png`
+    expect(await image.evaluate((element: HTMLImageElement) => element.currentSrc)).toMatch(new RegExp(`reference-application-dashboard${suffix.replace(".", "\\.")}$`))
+    expect(await page.locator(`.product-image-${theme === "dark" ? "light" : "dark"} img`).isVisible()).toBe(false)
   }
+})
+
+test("Home actions open the Reference Application and Get Started guide directly", async ({ page }) => {
+  await page.goto("ja/")
+  await page.getByRole("link", { name: "Reference Application を体験する" }).click()
+  await expect(page).toHaveURL(/\/ja\/gallery\/reference-application\/$/)
+  await expect(page.getByRole("heading", { level: 1, name: "Reference Application" })).toBeVisible()
+  await page.goto("en/")
+  await page.getByRole("link", { name: "Get Started" }).click()
+  await expect(page).toHaveURL(/\/en\/docs\/get-started\/$/)
+  await expect(page.getByRole("heading", { level: 1, name: "Get Started" })).toBeVisible()
 })
 
 test("mobile Home and Philosophy keep their actions and content within the viewport", async ({ page }) => {
@@ -39,12 +67,12 @@ test("mobile Home and Philosophy keep their actions and content within the viewp
   await page.goto("ja/")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("画面ではなく、目的からゴールまでをデザインする。")
   await expect(page.getByRole("button", { name: "検索" })).toBeVisible()
-  await expect(page.getByRole("link", { name: "Get Started" }).first()).toBeVisible()
-  await expect(page.locator(".product-figure source")).toHaveAttribute("srcset", /dashboard-mobile\.png$/)
+  await expect(page.getByRole("link", { name: "思想を読む" }).first()).toBeVisible()
+  await expect(page.locator(".product-image-light source")).toHaveAttribute("srcset", /dashboard-mobile\.png$/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole("button", { name: "メニュー" }).click()
   await expect(page.getByRole("navigation", { name: "モバイルナビゲーション" })).toBeVisible()
-  await page.getByRole("navigation", { name: "モバイルナビゲーション" }).getByRole("link", { name: "思想" }).click()
+  await page.getByRole("navigation", { name: "モバイルナビゲーション" }).getByRole("link", { name: "Philosophy" }).click()
   await expect(page.getByRole("heading", { name: "11の避けるべきパターン" })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
@@ -94,11 +122,12 @@ test("established journey diagram is available in both themes with localized tex
   }
   await page.emulateMedia({ colorScheme: "light" })
   await page.goto("en/philosophy/")
-  await expect(page.locator(".philosophy-diagram figcaption")).toContainText("purpose to the outcome")
+  await expect(page.locator(".philosophy-diagram figcaption")).toBeHidden()
   await expect(page.locator(".philosophy-diagram .diagram-light")).toHaveAttribute("src", /journey-en-light\.svg$/)
   await expect(page.locator(".philosophy-diagram .diagram-light")).toHaveAttribute("alt", /understanding the situation/)
   await expect(page.locator(".philosophy-journey .journey-steps")).toHaveCount(0)
   await expect(page.locator(".philosophy-diagram .diagram-light")).toBeVisible()
+  await expect(page.locator(".idea-section .docs-diagram figcaption:visible")).toHaveText(["Clear Wording Without Repetition", "Layout: Avoid and Use"])
   expect(await page.locator(".philosophy-diagram .diagram-light").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await page.getByRole("button", { name: "Dark mode", pressed: false }).click()
   const darkDiagram = page.locator(".philosophy-diagram .diagram-dark")
@@ -106,7 +135,8 @@ test("established journey diagram is available in both themes with localized tex
   await expect(darkDiagram).toBeVisible()
   await expect.poll(() => darkDiagram.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await page.goto("ja/philosophy/")
-  await expect(page.locator(".philosophy-diagram figcaption")).toContainText("目的、理解、判断、行動、ゴール")
+  await expect(page.locator(".philosophy-diagram figcaption")).toContainText("図は左右にスクロールできます")
+  await expect(page.locator(".philosophy-journey .journey-steps")).toHaveCount(0)
   await expect(page.locator(".philosophy-diagram .diagram-light")).toHaveAttribute("src", /journey-light\.svg$/)
   await expect(page.locator(".philosophy-diagram .diagram-dark")).toHaveAttribute("alt", /目的から、状況を理解し/)
   await page.setViewportSize({ width: 390, height: 844 })
