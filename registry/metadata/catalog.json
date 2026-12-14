@@ -3701,7 +3701,9 @@
         "support-pages-data-management-locale",
         "textarea"
       ],
-      "npmDependencies": [],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
       "status": "verified",
       "auxiliary": true,
       "install": null,

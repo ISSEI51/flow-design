@@ -391,6 +391,9 @@ const dynamic: [string, string][] = [
   ["{x}。入力した内容は残っています。", "{1}. Your input is still available."],
   ["削除されたか、閲覧できない顧客です。{x}", "This customer was deleted or cannot be viewed. {1}"],
   ["閲覧する権限がなくなったか、顧客を表示できなくなりました。{x}", "You no longer have permission to view this customer, or it is unavailable. {1}"],
+  // 非同期の検証を確かめられなかった場合の文（useFormState が項目名から作る。読み上げの領域で全文を伝える）
+  ["{x}を確かめられませんでした。通信の状態を確認して、もう一度確かめてください", "Could not check {1}. Check your connection, then check again."],
+  ["{x}の確認が時間内に終わりませんでした。もう一度確かめてください", "Checking {1} did not finish in time. Check again."],
 ]
 
 const patterns = dynamic.map(([source, target]) => ({
