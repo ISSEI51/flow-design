@@ -7,7 +7,7 @@
 | `docs/diagrams/*.drawio` 134 件と対応する `*-light.svg` / `*-dark.svg` 268 件 | `scripts/diagrams/build.sh` が列挙する `gen*.py` 18 本を隔離ディレクトリで実行し、当時の134 件の `.drawio` が当時のファイルとバイト一致した。初期の `journey.drawio` は `edd2f03` で収録され、後続の図も各実装・資料のコミットと同時に収録されている。当時の SVG 268 件を XML として解析した結果、外部画像、埋込画像、スクリプト、Web フォントの参照は 0 件。表示要素はテキストと SVG の基本図形。 | 当時の図の直接の制作元はリポジトリ内の生成器と確認できた。公開名を含む現行 `pages-integration-app` の正本と SVG は名称更新時に同じ生成経路で更新した。第三者の画像・フォント素材による差し替え対象は検出されなかった。図の内容や生成器の権利について追加の制作資料はなく、Git とコード検査を超える権利保証はしない。 |
 | `site/public/diagrams/journey-{light,dark}.svg` | 2 件とも `docs/diagrams/` の同名 SVG とバイト一致。公開コピーの導入は `45cd64f`。 | 上段の図と同一。Home の `<img>` の代替テキストと日英表示は維持。 |
 | `docs/web/registry-gallery/information-architecture.drawio` と `information-architecture-{light,dark}.svg` | `.drawio` は `da3e20c` で描画スクリプトと同時収録され、当時の正本は当該コミットと SHA-256 が一致した。隔離ディレクトリで `scripts/diagrams/render-registry-gallery.mjs` を実行し、当時の両 SVG が正本のレンダリングとバイト一致した。正本は外部画像・埋込画像を含まない。各 SVG の 6 個の埋込 PNG は draw.io が正本のテキストを表示するために生成したフォールバック画像で、外部から取り込んだ画像ではない。SVG の draw.io ヘルプへのリンクは素材の取得先ではない。 | 正本と出力の制作経路を確認。現行正本と両 SVG は公開名更新時に同じレンダリング経路で更新した。これらは Pages の配布画像ではない。別作者の素材を示す参照は検出されなかった。 |
-| `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。現行は固定 `9052a9d` の全件再撮影から41件すべてを `apply-gallery-capture.mjs` で一括採用（各1440×755）。旧41件（固定 `5bd955f`・`039f34e`・`71dee1f` に由来）は置換した。取得範囲と SHA は後節。 | 常時表示の文の削減と Gallery 枠の変更を41件に反映。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
+| `site/public/gallery-images/*.jpg` 41 件 | 日本語21件・英語20件。現行は固定 `b2151ed` の全件撮影（下端を区切りで終える撮影）から41件すべてを `apply-gallery-capture.mjs` で一括採用（各1440×755。26件は画素が変わり、15件は固定 `9052a9d` の撮影とバイト一致）。固定 `9052a9d` の前は、固定 `5bd955f`・`039f34e`・`71dee1f` に由来する41件だった。取得範囲と SHA は後節。 | 常時表示の文の削減と Gallery 枠の変更を41件に反映し、下端で切れていた内容を26件で隠した。新撮影は画面・通信の技術的来歴であり、旧取得や権利の未確認を遡って解消しない。 |
 | `site/public/images/reference-application-dashboard{,-mobile}.png` 日本語2件 | 固定 `232ed2f` の standalone Preview から4件を撮影。デスクトップ 1440×900 は新バイト、モバイル 390×1200 は固定親の旧画素とバイト一致。 | デスクトップの表示名を更新。モバイルはパスのみ更新。 |
 | `site/public/images/reference-application-dashboard-en{,-mobile}.png` 英語2件 | 同じ固定 `232ed2f` の撮影。デスクトップ 1440×901 は新バイト、モバイル 390×1201 は固定親の旧画素とバイト一致。旧英語2件は `8c5833d` で初収録され、当時の制作記録は [Website 制作記録](website-verification.md#source-images-and-visual-review)にあるが、初回の通信ログと manifest はない。 | デスクトップの表示名を更新し、英語 Home / Gallery の参照パスも更新。旧版の取得・権利の未確認を維持。 |
 | `preview/public/avatars/{landscape,portrait}.png` | 現行2件は、外部画像・フォントを読まない `preview/scripts/generate-demo-avatars.mjs` で作った幾何学的 fixture。詳細は `preview/AVATAR_ASSETS.md`。旧 `c58b4af` の2件は背景色と楕円2個の描画でバイト単位まで再現した。 | 再現は旧 PNG の画素構成を説明するが、当時の実際の制作・取得操作や権利者の許諾を証明しない。公開 `main` と現行候補は独自生成の2 PNGを保持し、公開 Git 祖先の旧バイトは残る。Home と Gallery の再撮影では旧 Avatar を要求していない。確認済み資料には第三者著作物の無断転載または具体的な権利者申立てを示す証拠はない。 |
@@ -86,6 +86,8 @@ Gallery は固定 `5bd955f` の clean tree から既存 `capture-gallery.mjs` �
 
 ## 常時表示の文の削減に伴う全件の再撮影（2026-12-14）
 
+この節の「現行」は、同日の下端の調整の前を指す。41件は[後節](#掲載画像の下端の調整2026-12-14)の撮影で置換した（15件はバイト一致）。
+
 Issue #50（常時表示の文の見直し）のブランチ `ISSEI51/gallery-text-review` で、Gallery 枠を変更した PR #51 と main `2b81731` を取り込んだ固定 HEAD `9052a9d31010af54542a6480d20556205feb3b05` の clean tree から、既存 `capture-gallery.mjs` を locale ごとに全件実行した。撮影の前に、静的検査が残した無視対象の生成物 `registry/dist/` を削除した（未追跡ファイルがあると撮影は開始前に停止する）。
 
 日本語 run `2026-12-14T07-49-57-315Z-ja-66b77e9c` は21 JPEG、manifest SHA-256 `b2ed6b687aa1beae6cb0af5a1260300b5434e3def490de6be4bfe0cabc4050a1`、network SHA-256 `009c47b782b399fa9f3bc01665edf0a66418385add9e32ebf9beb4df91ce2bdf`、294 GET / 294 HTTP 200。英語 run `2026-12-14T07-50-36-751Z-en-4b06abed` は20 JPEG、manifest SHA-256 `c9edced914a9cfbb7894d089d5b01a763b4567e638bb1d2819a48528a91a5b98`、network SHA-256 `2ae258615db19c5609b17f4834e70744a9873e2b60c48dcf6dfe3e20109859af`、280 GET / 280 HTTP 200。両 run の固定 HEAD と build / 配信 digest `eb121c3db7d35aa52563c90bb4004b3a3018ae203d852f6c66c327d0b779d25a`（1474ファイル）が一致し、Node は v26.14.0。失敗・遮断・HTTP エラーは各0。英語 feature 枠は従来どおり Home 英語デスクトップ PNG `site/public/images/reference-application-dashboard-en.png` を参照し、41 JPEG には含まれない。
@@ -141,6 +143,64 @@ Issue #50（常時表示の文の見直し）のブランチ `ISSEI51/gallery-te
 新旧41組を並べて目視した。41件すべてで、PR #51 の Gallery 枠の変更により画像は1440×761から1440×755になり、旧画像の下端にあった約25pxの白い帯がなくなって表示範囲が変わった。27件では、このブランチで削除した常時表示の文が新画像に写っていない（一部の英語画像には main に先に入っていた英語文言の変更も写る）。Contract Registration 英語と Record Create 英語の2件の文の差は、main に先に入っていた英語文言の変更だけによる。残る12件の差は枠と表示範囲だけ。置換前41件の原バイト、両 run の証拠一式と適用記録は、リポジトリ外の管理証拠に保管した。
 
 撮影は共有 lock を70秒待って取得し、終了後 exit 0 で解放した。専用 port 5199 の listener は終了後0件。図版と画面の技術的制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
+
+## 掲載画像の下端の調整（2026-12-14）
+
+前節の41件は Gallery 枠の下端で終わり、表の行、入力の項目、指標の行、グラフの途中で切れる画像があった（公開サイトの確認での指摘）。`capture-gallery.mjs` に、各画像を区切り（節の間、または完全な行の後）で終える処理を加えた（コミット `b2151ed`。規則は `site/scripts/gallery-capture-evidence.mjs` の `galleryFrameCut`、説明は [Gallery](gallery.md#published-images)）。画像の寸法は1440×755のままで、区切りより下の内容を撮影の前に `visibility: hidden` にする。固定 HEAD `b2151ed1052497800b5f413983aee462e27b80f7` の clean tree から、locale ごとに全件を撮影した。撮影の前に、無視対象の生成物 `scripts/diagrams/__pycache__/` を削除した。
+
+日本語 run `2026-12-14T12-13-56-872Z-ja-6164f185` は21 JPEG、manifest SHA-256 `934a758485299dfac0a2724e08ef4e1e7e79cb7da622e4882d12bcf125b4352d`、network SHA-256 `fc36e4fc37e435f7c77781d92b94d8f0f77ef070171c2efe95da813e2251b07d`、294 GET / 294 HTTP 200。英語 run `2026-12-14T12-14-46-548Z-en-11e2a397` は20 JPEG、manifest SHA-256 `43b1c30fbb205f6c30b7650a6772a0a112c85abf4b9286517171b34197269064`、network SHA-256 `038e8d0f56baf89314375c768162c2e05644a9fcd2421c5c1b952aacbc1368f7`、280 GET / 280 HTTP 200。両 run の固定 HEAD と build / 配信 digest `d2bca4578d5453fcadf0c63a5712a25f547620abbe21c345b2877796b0ee24ee`（1474ファイル）は一致し、失敗・遮断・HTTP エラー・ページのエラーは各0。各 manifest の `framing` に、項目ごとの区切りの位置、区切りを動かした理由、隠した要素の数を記録した。Notification Settings の日英2件は、区切りが領域の35%より上になるため枠の下端のままにした（下端は「セキュリティ」の行の後で、行は完全に写っている）。
+
+両 run を確認したあと `node site/scripts/apply-gallery-capture.mjs <日本語 run> <英語 run>` を実行した。出力は `Applied 41 Gallery JPEGs from fixed head b2151ed1052497800b5f413983aee462e27b80f7`、適用記録は無視対象の `site/screenshots/gallery-apply/a0f8ec60-b2b3-46ad-bed5-b54f15cdab34/apply.json`（status `applied`、completedAt `2026-12-14T12:17:37.460Z`）。
+
+| Gallery JPEG（各1440×755） | 現行 SHA-256 | 置換前 SHA-256 | 新旧を並べて目視した差 |
+| --- | --- | --- | --- |
+| `site/public/gallery-images/pages-account-recovery-en.jpg` | `61636ff1f2b5109dcf1a784706f71aa5d2e15987f471876e2d9661db011fc898` | `61636ff1f2b5109dcf1a784706f71aa5d2e15987f471876e2d9661db011fc898` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-account-recovery.jpg` | `a4ee63ba4598df0d6d601538af6d25b25325fb5e593ba7115d4d5ddbb938dd99` | `a4ee63ba4598df0d6d601538af6d25b25325fb5e593ba7115d4d5ddbb938dd99` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-analysis-overview-en.jpg` | `7eae17a942df599b0a6187f54865b4e08c729f578a4baccce6061d2501a25099` | `ea99790f7f84f330c6483ee1e32d53af5b23f051423345af5ac9d849348572e3` | 下端で切れていた推移の節（見出し、操作、グラフ）を隠した |
+| `site/public/gallery-images/pages-analysis-overview.jpg` | `37c3b55729313ab865fd99c6d4faf88b5e165aede5d6a8d7ec4249318b1a9a2f` | `b3a3e6bb9220c16b02907c15f7e05ecd8fd54aacafe4ef5901682bd06b8a665f` | 下端で切れていた推移の節（見出し、操作、グラフ）を隠した |
+| `site/public/gallery-images/pages-comparison-report-en.jpg` | `725c4a9900a987d2b3075918a9a50eadce371125b724caf0ae4825f27f2ac8b9` | `66753d6761c3065ace4806ae438c9f58c2239e74982b53460c41a29499114824` | 下端で切れていた推移の節（見出し、操作、グラフ）を隠した |
+| `site/public/gallery-images/pages-comparison-report.jpg` | `2a398e2ecd9783284eec7e55aaec4d2a07876aaaa2d41bd899c7000433288bb8` | `61a236015be006d4b8297ddb36c52e37fe55b17f54db4e35b3fdcf647b144e23` | 下端で切れていた推移の節（見出し、操作、グラフ）を隠した |
+| `site/public/gallery-images/pages-contract-registration-en.jpg` | `82c44efd6e76d964a0167b0297518575c9de7f4ace4e772e8788966b98716174` | `82c44efd6e76d964a0167b0297518575c9de7f4ace4e772e8788966b98716174` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-contract-registration.jpg` | `d415a7b129f7cc57a118cfb0481393addd3e0a0b407ed3b64c8c3dbc4b72fad6` | `d415a7b129f7cc57a118cfb0481393addd3e0a0b407ed3b64c8c3dbc4b72fad6` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-data-list-en.jpg` | `08b477bc2ba0dbcf69bf2656e67a59c0aa2d4f26fb9f43135f92dd5ff9b79b6c` | `c5650f08752dc2c1fef8df8bc65e532da16f14e3629fa65509e6ddff8762a110` | 下端で切れていた表の行を隠した |
+| `site/public/gallery-images/pages-data-list.jpg` | `20710c1c496df8997e4ab79814843422840a9e39c90855c232a5300279260e0a` | `f2b480a3d33b66f328ffd59202357ff8f58842b402c5e15af0a66e0e3ec0be98` | 下端で切れていた表の行を隠した |
+| `site/public/gallery-images/pages-drill-down-detail-en.jpg` | `e3d90b3b79b750e76adb5c8ea52091841a3009019af726e49088a1a641f74c9f` | `610798c04dd7c5250b381ad7132b79502c5ded388e69eeafb04626100f52f50a` | 下端で切れていた表の行を隠した |
+| `site/public/gallery-images/pages-drill-down-detail.jpg` | `f84986d1ea07d09b1c7e26e30d8a1f82d965441199bf9aed82e6c29868d9b7df` | `fb0dd7fb4b037ed60f2c290f16129a66e91f3449f3bfe6b2eb2a8e124db2cdb8` | 下端で切れていた表の行を隠した |
+| `site/public/gallery-images/pages-import-en.jpg` | `0e26402ac025bc4226f2ea71cc2a421e69ece221d66f401b3df0a3683e32b0ed` | `f0bceb0eeaaebd624971d693eec6e6346d04998e00a6c7dc677f7466ebadc000` | 下端で切れていた検証用の操作の枠を隠した |
+| `site/public/gallery-images/pages-import.jpg` | `989315b625a154195fe9ef78f705a3f64f4adfc6513710fe92d5647b78238b9f` | `563450848016c50893de8aff38ddb0c537f788089896c43ca0fd247089194b02` | 下端で切れていた検証用の操作の枠を隠した |
+| `site/public/gallery-images/pages-initial-setup-en.jpg` | `b959c2bf44a9a381ae4078dd5195b555e9d5bcebbf59634cd2e61f016a905cf1` | `b959c2bf44a9a381ae4078dd5195b555e9d5bcebbf59634cd2e61f016a905cf1` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-initial-setup.jpg` | `87c9df4ab54f27677bbd8a6a6566d4cfac3a166468b6681dd4e87f0d8d0740af` | `87c9df4ab54f27677bbd8a6a6566d4cfac3a166468b6681dd4e87f0d8d0740af` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-member-management-en.jpg` | `3bfbe1943e48af77ed2c8fd97a05f560937a4b2405d674a5cd1cbdaebc5f31f8` | `4027f3c5be79f97e749ce66718e5efe763dffaad475578d0b40d5f5205d171b6` | 下端で切れていた表の行を隠した |
+| `site/public/gallery-images/pages-member-management.jpg` | `09a367432747ba923f81730f5944a806908a1ee09116d4b6d2476002fef84a77` | `c83ffe69a246315c6850d4541de06b977f7c2e45d0747a2b872053c4d3a08808` | 下端で切れていた表の行を隠した |
+| `site/public/gallery-images/pages-notification-settings-en.jpg` | `f81acd9e586c74e912095ed181bce2ae1344b5ac7cbe3844bcac6bf61f6084df` | `f81acd9e586c74e912095ed181bce2ae1344b5ac7cbe3844bcac6bf61f6084df` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-notification-settings.jpg` | `c1d6bfdddb0e62925ab7f4994f2f603c13621694caa485b914080d10e4d6d9b2` | `c1d6bfdddb0e62925ab7f4994f2f603c13621694caa485b914080d10e4d6d9b2` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-operational-dashboard-en.jpg` | `928c07b7c78d7472faec0fced979c104385e51d0fba396a1eacbe6cf9f01fa7d` | `928c07b7c78d7472faec0fced979c104385e51d0fba396a1eacbe6cf9f01fa7d` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-operational-dashboard.jpg` | `6c60879e89ab4b8e96a6a0dbb47cf6e03dd3fc5e5ba40b7a1763f90fdaeef47c` | `6c60879e89ab4b8e96a6a0dbb47cf6e03dd3fc5e5ba40b7a1763f90fdaeef47c` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-organization-settings-en.jpg` | `c4ee745f7419f18983818c932e969bf8bec5310a819ac3fbb1d115309265d2db` | `f8edd0af93d9b721a9c8596028e19bdbc4087ffea1ab8f89df04079952128e51` | 下端で切れていた業務時間の項目を隠した |
+| `site/public/gallery-images/pages-organization-settings.jpg` | `9a3808dc1bea8f01a291ed4a3a67cb8e870237a7e898ae9bb539ecf9e43dd87b` | `0dfe433e42f24e1f19c77b202a582e4d8fcc5fc30324f6728dbbabc96a638609` | 下端で切れていた業務時間の項目を隠した |
+| `site/public/gallery-images/pages-profile-settings-en.jpg` | `18cd284e22bdf3ed82a535220eb0779d6fda2ba2c5706befc2faea43bdc1be2f` | `9d388f2e4f2209b259d9dba327cfa991e8089309016a76edc5bf1b39fddd344f` | 下端で切れていた一覧の表示の密度の項目を隠した |
+| `site/public/gallery-images/pages-profile-settings.jpg` | `8d01b806641ac25827f785974e179a9b8eb8d1a0321edfcc5c6766e03dad8f35` | `a42615c427e44b54a276db8f1fdb3cb2ef0bfd50e58a36c686ed9f901f3dd30d` | 下端で切れていた一覧の表示の密度の項目を隠した |
+| `site/public/gallery-images/pages-record-create-en.jpg` | `2032fbfd8e1229f8a1de9d9a6e491f765fa683d1deb4dbdb8cf084813a2505a2` | `d0afea363a2c948489d00b63a17712f0524bf3eff8c0e5f415d14778dd2399d7` | 下端に上辺だけ写っていた検証用の操作の枠を隠した |
+| `site/public/gallery-images/pages-record-create.jpg` | `5ea8479f119eab24038575111bb3c2eda5a8b734485fcb025d154664bce92016` | `fd38cdfb3b135cabc2388dbb08cd7d4aa9664d9083ed0bdd7e88796617fd901b` | 下端に上辺だけ写っていた検証用の操作の枠を隠した |
+| `site/public/gallery-images/pages-record-detail-en.jpg` | `42a6520f6b1986655c609054845241556da9056145a7f39e8099cc98038826d8` | `1e14bdfa0ed558b8145c4b239ba74f1c967b21319dbb0a31db0fc8eee87b0799` | 内容が写らない「契約」の見出しの行を隠した |
+| `site/public/gallery-images/pages-record-detail.jpg` | `90d9bcb543d9e14445eafdc0ef7a233146301117e7db0bc7b3b7ec2d47eaa850` | `2ed49cfd02f9a073aad6a270c2047ddac24fe10bb943843395fc913578f2ca3f` | 内容が写らない「契約」の見出しの行を隠した |
+| `site/public/gallery-images/pages-record-edit-en.jpg` | `0afec0713b182d994eeadef43b2b876f25cfc6eeb6b37309241e0bc7a24390c2` | `0afec0713b182d994eeadef43b2b876f25cfc6eeb6b37309241e0bc7a24390c2` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-record-edit.jpg` | `709fc1d3fc009940885fbd2f82d741a9819df478fdbffab7105ddadd37a655fa` | `709fc1d3fc009940885fbd2f82d741a9819df478fdbffab7105ddadd37a655fa` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-role-management-en.jpg` | `a5e2213d7d5d0a8f4717af8bebd0187e4e422248ca4b0608e77ecf7a26a5d178` | `67ffd52b57e576fa2434263d4ac4d30d13f2293cc5ace1b27c86ca79fa333c48` | 下端で切れていた「Members」の行を隠した |
+| `site/public/gallery-images/pages-role-management.jpg` | `06fd908874bbc3d526a2b1b49b9f79c31a29385d856e400cf639d046bfb1c4c9` | `b1e6b39eb0fe16f00fbf30a5d69e887a62a358ade95930e87e0b662937904722` | 下端の 8×3px だけ（次の行の上端。画素値の差は最大 3/255） |
+| `site/public/gallery-images/pages-sign-in-en.jpg` | `5538ba1c1edb1ab8b04d322fc296a1d912e145dad7412c7a94b5172edd9d525e` | `5538ba1c1edb1ab8b04d322fc296a1d912e145dad7412c7a94b5172edd9d525e` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-sign-in.jpg` | `1df690d22b3394f80982ad0e211202aa05fd40a3eaad6aa7120096a1d62ce2c0` | `1df690d22b3394f80982ad0e211202aa05fd40a3eaad6aa7120096a1d62ce2c0` | バイト一致（下端は区切りで終わっていた） |
+| `site/public/gallery-images/pages-sign-up-en.jpg` | `85f875143b48ad35ce857d691530f97b1fbe23aaf4e7598ad192487823062947` | `55716084955ca37038d6c343bebd8281d57820e822c343dc1b4cf7052dd1a9c1` | 下端で切れていた検証用の環境の枠を隠した |
+| `site/public/gallery-images/pages-sign-up.jpg` | `988f7854fd60c3e74888aef4a716f4906038719352955dd2e02e7554aebb2fc7` | `184bbee4c1ea7b7b7185d2b340c74c7d3dfd9a0eb67d7138a206e8936e5fdebf` | 下端で切れていた検証用の環境の枠を隠した |
+| `site/public/gallery-images/pages-strategic-dashboard-en.jpg` | `6c82079bfa04f74adfbd27bcc9f1ac6435118cf50b885056c01966ca2a8651b2` | `597429991e2e13bfc8c16615a9808e5803dfaafbd7e6fe928a1316eea706e5c0` | 下端で切れていた指標の行を隠した |
+| `site/public/gallery-images/pages-strategic-dashboard.jpg` | `549f32bb3e0d637b2c5d5c66853f826edbc1c146cb516696203d496608ebbe4d` | `630da975f4ae34533e4654178a1e1aa9d298ae260132a4119f52c953bbf9c9f6` | 下端で切れていた指標の行を隠した |
+| `site/public/gallery-images/reference-app.jpg` | `a402094181362f11d423b2b889603e58086a19a6a2788a3cd333dd8e44aecdec` | `a402094181362f11d423b2b889603e58086a19a6a2788a3cd333dd8e44aecdec` | バイト一致（下端は区切りで終わっていた） |
+
+現行41件のパス昇順 `パス<TAB>SHA-256<LF>` の集計 SHA-256 は `d1e4573e1f2f43eed05ff5c23c773ae95123102f2c3d3d0f6c92a1fb4089b935`（置換前は `c84e2599f083ab22f804f417ae7dba3583c98349c4538553fd1fe439847026bb`）。
+
+新旧41組を並べて目視した。26件は画素が変わり、どれも下端で切れていた内容が隠れ、区切りの後の余白で終わる。15件は前節の撮影とバイト一致した。置換前41件の原バイト、両 run の証拠一式と適用記録は、リポジトリ外の管理証拠に保管した。
+
+撮影は共有 lock を624秒待って取得し、終了後 exit 0 で解放した。その前の1回目の撮影は `GALLERY_CAPTURE_PORT=5297` で行い、preview の枠がこの origin を受け付けず（`Invalid preview host or sandbox`）、画像を作らずに失敗した（適用していない）。図版と画面の技術的制作経路の確認は、旧版の許諾や全画素の権利保証を意味しない。
 
 ## 画面に表示する第三者素材
 
