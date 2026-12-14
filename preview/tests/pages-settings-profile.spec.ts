@@ -23,10 +23,16 @@ const WORKSPACE_CONTEXT = { [KYUSHU]: "佐藤 花子・九州支店", [HQ]: "佐
  * 作り直した画面のプロフィールと表示の設定の取得が終わるまで待つ。取得中の表示（Skeleton）は取得した内容より低く、
  * 取得が終わると、その下のパスワードの行が下へ動く。取得中に押すと、mousedown は照会のボタンに届き、
  * mouseup と click はボタンの外に届くことがあった（Linux の WebKit の CI。run 49234536157 など。照会は送られない）。
- * 画面を作り直す検品は、この関数を通す（取得の完了の待ちを、検品ごとに書き足さない）
+ * 画面を作り直す検品は、この関数を通す（取得の完了の待ちを、検品ごとに書き足さない）。
+ * 取得中に押す検品だけは、取得を保留してから beginSwitchElsewhere を使う（保留の間は位置が変わらない）
  */
 async function switchWorkspaceElsewhere(page: Page, options: { workspace?: keyof typeof WORKSPACE_CONTEXT; timeout?: number } = {}) {
-  const workspace = options.workspace ?? KYUSHU
+  await beginSwitchElsewhere(page, options.workspace)
+  await profileLoaded(page, { timeout: options.timeout })
+}
+
+/** 組織を切り替え、作り直した画面の文脈が示されるまで待つ。プロフィールと表示の設定の取得の完了は待たない */
+async function beginSwitchElsewhere(page: Page, workspace: keyof typeof WORKSPACE_CONTEXT = KYUSHU) {
   await page.evaluate((id) => {
     const select = document.querySelector<HTMLSelectElement>("[data-testid=reference-verify-workspace]")!
     select.value = id
@@ -34,7 +40,6 @@ async function switchWorkspaceElsewhere(page: Page, options: { workspace?: keyof
   }, workspace)
   await expect(page.getByText(WORKSPACE_CONTEXT[workspace])).toBeVisible()
   await expect(page.getByTestId("password-dialog")).toHaveCount(0)
-  await profileLoaded(page, { timeout: options.timeout })
 }
 
 async function choose(page: Page, key: string, option: string) {
@@ -576,6 +581,32 @@ test.describe("profile: password change", { tag: "@webkit" }, () => {
     expect(await page.getByTestId("settings-loading").count()).toBe(0)
     await page.getByTestId("password-verify-row").click()
     await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+  })
+
+  test("a status query started from the row while the rebuilt screen is loading is kept after the load", async ({ page }) => {
+    await openProfile(page)
+    const demo = await page.evaluate(() => window.__fdReference!.demo.password)
+    await control(page).failNext("auth.change-password", "network-after")
+    await fill(page, demo, "NewPassword2026")
+    await page.getByTestId("password-submit").click()
+    await expect(page.getByTestId("password-unknown")).toBeVisible()
+    // 作り直した画面のプロフィールと表示の設定の応答を保留し、取得中の表示のまま照会のボタンを押す（保留の間、行の位置は変わらない）
+    await control(page).hold("settings.profile.get")
+    await control(page).hold("settings.preferences.get")
+    await beginSwitchElsewhere(page)
+    await expect(page.getByTestId("settings-loading")).toHaveCount(2)
+    const before = await control(page).requests("operations.status")
+    await page.getByTestId("password-verify-row").click()
+    // 取得中に押した照会は、取得の完了を待たずに送る
+    await expect.poll(() => control(page).requests("operations.status")).toBe(before + 1)
+    await expect(page.getByTestId("settings-loading")).toHaveCount(2)
+    await page.evaluate(() => window.__fdReference!.control.unhold())
+    await control(page).release({ kind: "settings.profile.get" })
+    await control(page).release({ kind: "settings.preferences.get" })
+    await profileLoaded(page)
+    // 取得が終わっても、取得中に始めた照会の結果を示す（照会を捨てない。送り直さない）
+    await expect(page.getByTestId("password-status")).toHaveText("パスワードを変更しました")
+    expect(await control(page).requests("operations.status")).toBe(before + 1)
   })
 
   test("an old 'not found' answer does not mark a resent change as not found", async ({ page }) => {
