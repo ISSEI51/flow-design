@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { customers } from "../src/data/data-display/customers"
 import { demoPassword, demoVerificationCode, users } from "../src/data/system-account/model"
+import { pressedInside, pressScrollTops, recordPress } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / System & Account / Authentication の検品（資料のページ #/authentication の例）。
@@ -1191,7 +1192,12 @@ test.describe("Sign-out and account switching", () => {
       return c
     })
     expect(color).not.toBe(destructive)
-    await item.click()
+    // メニューの項目は scroll せずに押す（Issue #67）。押した位置と離した位置が項目の上にあり、押す間に文書が scroll しないことを確かめる
+    await recordPress(item)
+    await item.click({ scroll: "none" })
+    expect(await pressedInside(page)).toEqual([true, true])
+    const [before, ...during] = (await pressScrollTops(page))!
+    expect(during).toEqual([before, before])
     await expect(page.getByRole("alertdialog")).toHaveCount(0)
     await expect(a(page).getByTestId("auth-account-signed-out")).toBeVisible()
     await expect(a(page).getByTestId("auth-account-status")).toHaveText("ログアウトしました。")
