@@ -99,6 +99,8 @@ URL に入れるもの：期間、比較、比較期間、比較の方式（受�
 PREVIEW_TEST_PORT=5483 npx playwright test -c preview/playwright.config.ts tests/pages-analytics --workers=3
 ```
 
+- `pages-analytics-overview.spec.ts` の検証用の操作（枠の `VerificationPanel` の details）は、推移、内訳、明細の取得が終わってから開き、開いたことを確かめる（`openVerify`。主要な指標は、応答を保留する検品があるため待たない）。取得中の表示と取得した内容は高さが違い、押下の途中（mousedown の後、mouseup の前）で明細の取得が終わると、details が下へ動き、click は summary に届かない。macOS で明細の応答を保留して測ると、details は 107〜391px 動き（画面の大きさと実行で異なる）、8 回のうち 7 回は開かなかった（動かなかった 1 回だけ開いた）。Profile Settings（課題 40、[settings.md](settings.md)）と同じ仕組み。
+
 ## 独自に判断した事項
 
 | 事項 | 判断 | 理由 |
