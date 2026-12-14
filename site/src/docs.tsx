@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ComponentType } from "react"
+import { Fragment, useEffect, useLayoutEffect, useState, type ComponentType } from "react"
 import { pages, pageUrl, type Locale, type SitePage } from "./content"
 import { DiagramFigures } from "./diagram-figure"
 import diagramManifest from "../content/diagrams.json"
@@ -141,7 +141,9 @@ function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?
   const text = copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")
   // Get Started has one button per step, so each accessible name says which step it copies.
   const label = step === undefined ? undefined : locale === "ja" ? `手順 ${step} を${text}` : `${text} step ${step}`
-  return <div className="docs-code"><pre><code>{code}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
+  // One block per command line, so that a long line wraps under its own start (docs.css). The "\n" between the lines keeps
+  // the text content equal to the command, for a manual copy.
+  return <div className="docs-code"><pre><code className="docs-code-lines">{code.split("\n").map((line, index) => <Fragment key={index}>{index > 0 && "\n"}<span className="docs-code-line">{line}</span></Fragment>)}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
 }
 
 function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
