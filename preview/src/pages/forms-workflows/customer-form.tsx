@@ -1,5 +1,6 @@
 import { useFormsText } from "./forms-copy"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { LoaderCircle } from "lucide-react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -341,7 +342,18 @@ export function CustomerForm({
             <Field invalid={!!form.error("code") || codeStatus === "error"}>
               <FieldLabel>{tr("顧客コード")}</FieldLabel>
               <div className="flex flex-wrap items-center gap-2">
-                <Input {...text("code")} className="max-w-48" autoComplete="off" spellCheck={false} />
+                {/*
+                  確認中は入力欄の中の末尾に示し、項目の説明の文を変えない（下の要素を動かさない。#66）。
+                  確認の結果（「このコードは使えます」、確かめられなかった文、「もう一度確かめる」のボタン）は、この例では入力欄の
+                  下と横に出し入れするため、配置が変わる（#66 の対策の範囲外）。結果も配置を変えずに示す方法は、Record Create の
+                  会社名（registry/pages/data-management/customer-form.tsx）を参照
+                */}
+                <div className="relative w-full max-w-48">
+                  <Input {...text("code")} className={codeStatus === "validating" ? "pe-11" : undefined} autoComplete="off" spellCheck={false} />
+                  {codeStatus === "validating" && (
+                    <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-code-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
+                  )}
+                </div>
                 {codeStatus === "error" && (
                   <Button type="button" variant="secondary" size="sm" onClick={() => form.revalidate("code")} data-testid={`${idPrefix}-code-recheck`}>{tr("もう一度確かめる")}</Button>
                 )}
@@ -350,15 +362,17 @@ export function CustomerForm({
                 err("code")
               ) : (
                 <FieldDescription role="status" data-testid={`${idPrefix}-code-status`}>
-                  {codeStatus === "validating" || codeStatus === "pending"
-                    ? tr("登録済みのコードと重ならないかを確かめています")
-                    : codeStatus === "valid"
-                      ? tr("このコードは使えます")
-                      : codeStatus === "error"
-                        ? tr(form.asyncMessage("code") ?? "重複を確かめられませんでした")
-                        : tr("C-0123 の形。ほかの顧客と同じコードは使えません")}
+                  {codeStatus === "valid"
+                    ? tr("このコードは使えます")
+                    : codeStatus === "error"
+                      ? tr(form.asyncMessage("code") ?? "重複を確かめられませんでした")
+                      : tr("C-0123 の形。ほかの顧客と同じコードは使えません")}
                 </FieldDescription>
               )}
+              {/* 確認中の文は、場所を取らない読み上げの領域で伝える（常に置き、文だけを変える） */}
+              <FieldDescription role="status" className="sr-only" data-testid={`${idPrefix}-code-check-status`}>
+                {codeStatus === "validating" ? tr("登録済みのコードと重ならないかを確かめています") : null}
+              </FieldDescription>
             </Field>
           </FieldGroup>
         </Section>

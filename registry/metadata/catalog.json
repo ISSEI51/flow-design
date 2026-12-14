@@ -3699,9 +3699,12 @@
         "select",
         "support-pages-data-management-customer-data",
         "support-pages-data-management-locale",
-        "textarea"
+        "textarea",
+        "tooltip"
       ],
-      "npmDependencies": [],
+      "npmDependencies": [
+        "lucide-react@1.80.0"
+      ],
       "status": "verified",
       "auxiliary": true,
       "install": null,
