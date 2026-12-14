@@ -936,6 +936,56 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await expect(page.getByTestId("set-theme-status")).toHaveText(/保存しました/)
   })
 
+  test("switching workspaces: once the retry confirms the permissions and the organization settings arrive, display settings no longer treat the workspace as failed", async ({ page }) => {
+    // 失敗したワークスペースの記憶（settings-personal.tsx の failedScope）は、同じワークスペースで組織の設定を取得したら解除する。
+    // 解除しない誤り（PR #58 の独立レビューの D13-2、変異 Md）では、後で同じワークスペースの組織の設定を取得し直している間も、
+    // 読み込み中の代わりに製品の標準でフォームを示し続ける。回復の後の表示（組織の標準）は変わらないため、取得し直す場面で確かめる
+    await signInAs(page, sato)
+    await go(page, "page=settings&ws=hq&cat=display")
+    await expect(page.getByTestId("set-display")).toBeVisible()
+    // B（西日本営業部）の権限の取得を失敗させる。フォームは製品の標準で示す（失敗したワークスペースとして覚える）
+    await page.evaluate(() => {
+      ;(window as unknown as { __fdSaPermissionServer: { outcome: Record<string, string> } }).__fdSaPermissionServer.outcome.access = "fail"
+    })
+    await go(page, "page=settings&ws=west&cat=display")
+    const display = page.getByTestId("set-display")
+    await expect(display).toContainText("製品の標準の言語を使っています。")
+    await settle(page)
+    expect(await westOrgRequests(page)).toBe(0)
+    // 通知センターの再試行で権限を確認し、B の組織の設定を取得する
+    await page.evaluate(() => {
+      delete (window as unknown as { __fdSaPermissionServer: { outcome: Record<string, string> } }).__fdSaPermissionServer.outcome.access
+    })
+    await trigger(page).click()
+    await page.getByTestId("ntf-center").getByRole("button", { name: "再試行" }).click()
+    await expect(display).toContainText("組織（西日本営業部）の標準の言語を使っています。")
+    await page.keyboard.press("Escape")
+    await expect(page.getByTestId("ntf-center")).toBeHidden()
+    await settle(page)
+    expect(await westOrgRequests(page)).toBe(1)
+    // 同じワークスペースで権限が変わり（ロールの変更）、組織の設定を取得し直す。その応答を保留する
+    await setServer(page, (s) => {
+      ;(s as unknown as { hold: Record<string, boolean> }).hold.get = true
+    })
+    await page.evaluate(() => {
+      ;(window as unknown as { __fdSaPermissionServer: PermServer }).__fdSaPermissionServer.simulate.setRole("u-sato", "west", "viewer")
+    })
+    await expect.poll(() => westOrgRequests(page)).toBe(2)
+    // 失敗の記憶を解除していれば、権限の失敗のない場合と同じく、組織の設定を取得するまで読み込み中を示す（製品の標準のフォームを示さない）
+    await expect(page.getByTestId("set-display-loading")).toBeVisible()
+    await settle(page)
+    await expect(display).toHaveCount(0)
+    // 応答を解放すると、組織の標準でフォームを示す
+    await setServer(page, (s) => {
+      const server = s as unknown as { hold: Record<string, boolean>; release: (kind: string, o?: { which?: "all" }) => number }
+      server.hold.get = false
+      server.release("get", { which: "all" })
+    })
+    await expect(display).toContainText("組織（西日本営業部）の標準の言語を使っています。")
+    await expect(page.getByTestId("set-display-loading")).toHaveCount(0)
+    expect(await westOrgRequests(page)).toBe(2)
+  })
+
   test("PERM-1: while permissions are re-checked after a role change, org settings are hidden and a save is not sent", async ({ page }) => {
     await signInAs(page, sato)
     await go(page, "page=settings&ws=hq&cat=organization")

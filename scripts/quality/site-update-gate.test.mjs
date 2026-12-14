@@ -3,11 +3,14 @@ import { test } from "node:test"
 import { releaseCommit, releaseId, verifySiteUpdate } from "./site-update-gate.mjs"
 
 const sha = "a".repeat(40)
+const nextCommit = "c".repeat(40)
 const repository = "ISSEI51/flow-design"
 const env = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REPOSITORY: repository,
   GITHUB_REF: "refs/heads/main", GITHUB_SHA: sha, APPROVED_SHA: sha }
 const manifest = JSON.stringify({ latest: "v0.1.0", cli: "4.23.1",
   versions: { "v0.1.0": { status: "released" } } })
+const nextManifest = JSON.stringify({ latest: "v0.1.1", cli: "4.23.1",
+  versions: { "v0.1.0": { status: "released" }, "v0.1.1": { status: "released" } } })
 const run = { id: 19, run_number: 43, run_attempt: 2, head_sha: sha, head_branch: "main", event: "push",
   repository: { full_name: repository }, head_repository: { full_name: repository } }
 const jobs = ["plan", "static", "site-browser"].map((name, index) => ({ id: 200 + index,
@@ -29,6 +32,8 @@ const verify = (changed = {}, api = {}) => verifySiteUpdate({
   tagCommit: changed.tagCommit ?? releaseCommit,
   registryUnchanged: changed.registryUnchanged ?? true,
   lockUnchanged: changed.lockUnchanged ?? true,
+  initialTagCommit: changed.initialTagCommit ?? releaseCommit,
+  historicalUnchanged: changed.historicalUnchanged ?? true,
   manifest: changed.manifest ?? manifest,
   taggedManifest: changed.taggedManifest ?? manifest,
   get: async (path) => ({ ...responses, ...api })[path],
@@ -40,6 +45,28 @@ test("site update accepts a newer main commit while the release tag stays fixed"
     [jobsPath]: { total_count: 4, jobs: [...jobs, { id: 203, run_id: 19, head_sha: sha,
       name: "registry-install", status: "in_progress", conclusion: null }] },
   }), { approved: sha, releaseCommit, releaseId, qualityRunId: 19, qualityAttempt: 2 })
+})
+
+test("v0.1.1 accepts only the published canonical tag and identical Registry source", async () => {
+  const published = { id: 500, tag_name: "v0.1.1", draft: false, prerelease: false,
+    published_at: "2026-12-09T00:00:00Z" }
+  const api = { "/releases/tags/v0.1.1": published,
+    "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha: nextCommit } } }
+  const changed = { manifest: nextManifest, taggedManifest: nextManifest, tagCommit: nextCommit }
+  assert.deepEqual(await verify(changed, api), { approved: sha, releaseCommit: nextCommit,
+    releaseId: 500, qualityRunId: 19, qualityAttempt: 2 })
+  for (const invalid of [
+    { historicalUnchanged: false }, { registryUnchanged: false }, { lockUnchanged: false },
+    { taggedManifest: `${nextManifest}\n` }, { tagCommit: "short" },
+    { initialTagCommit: nextCommit },
+  ]) await assert.rejects(verify({ ...changed, ...invalid }, api))
+  for (const invalidApi of [
+    { "/releases/tags/v0.1.1": undefined },
+    { "/releases/tags/v0.1.1": { ...published, draft: true } },
+    { "/releases/tags/v0.1.1": { ...published, published_at: null } },
+    { "/releases/tags/v0.1.1": { ...published, id: 0 } },
+    { "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha } } },
+  ]) await assert.rejects(verify(changed, { ...api, ...invalidApi }))
 })
 
 test("each required Quality job belongs to the selected run attempt", async () => {
