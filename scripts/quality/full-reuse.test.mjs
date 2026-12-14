@@ -7,8 +7,9 @@ import { test } from "node:test"
 import { LANES } from "./parallel-selection.mjs"
 import {
   apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource, isReleaseMetadata,
-  judgeCommand, MAX_SOURCE_RUNS, NOT_COMPARED, parseLsTree, proofMarkdown, rebuildSourceTree, reuseNeedsProblems, runIdentityProblem,
-  scanReleaseReferences, searchCommand, SEARCH_EXPIRY_MARGIN_MS, sourceVerdictProblems, summaryText,
+  judgeCommand, MAX_SEARCH_REQUESTS, MAX_SOURCE_RUNS, MIN_RATE_REMAINING, NOT_COMPARED, parseLsTree, proofMarkdown, rebuildSourceTree,
+  reuseNeedsProblems, runIdentityProblem, scanReleaseReferences, SearchBudgetError, searchCommand, searchRequests, SEARCH_EXPIRY_MARGIN_MS,
+  sourceVerdictProblems, summaryText,
   treeDifferences, verifySourceRun,
 } from "./full-reuse.mjs"
 
@@ -101,7 +102,7 @@ const releaseEntries = new Map([["preview/a.ts", entry(hex("1"))], ["registry/re
 const candidate = { repository: REPO, runId: "900", attempt: "1", event: "push", sha: hex("9"), tree: candidateTree, image: { os: "ubuntu24", version: IMAGE } }
 
 /** A fake GitHub API with one push run (100) and one pull request run (200, merge commit hex("e")). */
-function fakeGitHub({ verdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {}, attempts = {} } = {}) {
+function fakeGitHub({ verdicts = {}, rawVerdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {}, attempts = {} } = {}) {
   const runs = {
     100: { id: 100, run_attempt: 1, event: "push", head_branch: "main", status: "completed", head_sha: hex("a"), path: ".github/workflows/quality.yml",
       created_at: "2026-12-11T13:00:00Z", repository: { full_name: REPO }, head_repository: { full_name: REPO }, head_commit: { tree_id: candidateTree } },
@@ -118,8 +119,10 @@ function fakeGitHub({ verdicts = {}, jobs = {}, trees = {}, runOverrides = {}, e
     if ((match = /^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(path)))
       return jobs[match[1]] ?? { total_count: 2, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "success" }, { id: 2, name: "static" }] }
     if ((match = /^\/actions\/runs\/(\d+)\/artifacts/.exec(path))) {
-      const names = Object.keys(verdicts[match[1]] ?? {}).map((attempt) => ({ name: `preview-full-${match[1]}-${attempt}-verdict`, expired: false,
-        expires_at: expires[match[1]] ?? new Date(Date.now() + 3 * 86_400_000).toISOString() }))
+      const item = (attempt, suffix) => ({ name: `preview-full-${match[1]}-${attempt}-${suffix}`, expired: false,
+        expires_at: expires[match[1]] ?? new Date(Date.now() + 3 * 86_400_000).toISOString() })
+      const names = [...Object.keys(verdicts[match[1]] ?? {}).map((attempt) => item(attempt, "verdict")),
+        ...Object.keys(rawVerdicts[match[1]] ?? {}).map((attempt) => item(attempt, "raw-verdict"))]
       return { total_count: names.length + 1, artifacts: [...names, { name: `preview-full-${match[1]}-1-ssr` }] }
     }
     if ((match = /^\/actions\/runs\/(\d+)$/.exec(path))) return runs[match[1]]
@@ -131,11 +134,12 @@ function fakeGitHub({ verdicts = {}, jobs = {}, trees = {}, runOverrides = {}, e
     if (path.startsWith("/actions/workflows/quality.yml/runs?")) return { workflow_runs: [runs[100], runs[200]] }
     throw new Error(`unexpected path ${path}`)
   }
-  const fetchVerdict = async ({ runId, attempt, metadataSha }) => {
-    const verdict = verdicts[runId]?.[attempt]
+  const fetchVerdict = async ({ runId, attempt, metadataSha, suffix = "verdict" }) => {
+    calls.push(`download ${runId}-${attempt}-${suffix}`)
+    const verdict = (suffix === "raw-verdict" ? rawVerdicts : verdicts)[runId]?.[attempt]
     if (!verdict) throw new Error("no artifact")
     assert.equal(metadataSha, runs[runId].head_sha)
-    return { id: 5000 + runId, name: `preview-full-${runId}-${attempt}-verdict`, digest: `sha256:${"9".repeat(64)}`, content: JSON.stringify(verdict) }
+    return { id: 5000 + runId, name: `preview-full-${runId}-${attempt}-${suffix}`, digest: `sha256:${"9".repeat(64)}`, content: JSON.stringify(verdict) }
   }
   return { get, fetchVerdict, runs, calls }
 }
@@ -252,6 +256,96 @@ test("runs that fail the checks without an API request do not use up the limit o
   assert.match(runIdentityProblem(newer[1], candidate), /event push on feature is not a main push/)
   assert.equal(runIdentityProblem(gh.runs[100], candidate), null)
 })
+
+test("a newer run that reported failed tests for the same lane inputs stops the search; a cancelled run does not", async () => {
+  // Run 200 (pull request, attempt 2) is newer than the raw-pass source 100 and is inspected first.
+  const failedJudge = { 200: { total_count: 1, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "failure" }] } }
+  const failed = (over = {}) => ({ schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: "200", attempt: "2", sha: hex("e"),
+    tree: candidateTree, failedTests: [{ project: "desktop", file: "overlays.spec.ts", line: 2114 }], ...over })
+  const search = (options) => {
+    const gh = fakeGitHub({ jobs: failedJudge, ...options, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, ...options.verdicts } })
+    return findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries }).then((result) => ({ result, gh }))
+  }
+  // The judge failed after a test failed on the same tree: the search stops, and the older pass is not reused.
+  let { result } = await search({ verdicts: { 200: { 2: failed() } } })
+  assert.equal(result.found, null)
+  assert.deepEqual(result.blocked, { runId: 200, attempt: 2, record: "verdict", decision: "raw-invalid", tree: candidateTree, kind: "same-tree", failedTests: 1 })
+  assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[200, "blocks reuse"]])
+  // The judge stopped with an error (no tree, no failedTests): the raw verdict of the aggregate reports the failed test.
+  ;({ result } = await search({ verdicts: { 200: { 2: { schemaVersion: 2, verdict: "fail", decision: "error", reasons: ["x"] } } },
+    rawVerdicts: { 200: { 2: failed({ decision: "raw" }) } } }))
+  assert.equal(result.blocked?.record, "raw-verdict")
+  // A pass that evaluated failures (review) of the same tree also stops the search.
+  ;({ result } = await search({ jobs: {}, verdicts: { 200: { 2: failed({ verdict: "pass", decision: "evaluated-failures" }) } } }))
+  assert.equal(result.blocked?.decision, "evaluated-failures")
+  // Failed tests on a tree that differs only in release metadata stop the search; on another tree they do not.
+  const releaseTree = hex("8")
+  const releaseOnly = [...baseEntries].map(([path, value]) => ({ path, ...value }))
+  ;({ result } = await search({ verdicts: { 200: { 2: failed({ tree: releaseTree }) } }, trees: { [releaseTree]: { sha: releaseTree, truncated: false,
+    tree: releaseOnly.map((e) => e.path === "registry/releases/manifest.json" ? { ...e, sha: hex("7") } : e) } } }))
+  assert.equal(result.blocked?.kind, "release-metadata")
+  const otherTree = hex("6")
+  ;({ result } = await search({ verdicts: { 200: { 2: failed({ tree: otherTree }) } }, trees: { [otherTree]: { sha: otherTree, truncated: false,
+    tree: releaseOnly.map((e) => e.path === "preview/a.ts" ? { ...e, sha: hex("7") } : e) } } }))
+  assert.equal(result.blocked, undefined)
+  assert.equal(result.found?.source.runId, 100)
+  // A cancelled or incomplete run lists no failed test: the search goes on to the source.
+  ;({ result } = await search({ verdicts: { 200: { 2: failed({ failedTests: [] }) } } }))
+  assert.equal(result.found?.source.runId, 100)
+  ;({ result } = await search({ jobs: { 200: { total_count: 1, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "cancelled" }] } } }))
+  assert.equal(result.found?.source.runId, 100)
+  // An error while comparing the tree of a run that reported failed tests stops the search too.
+  ;({ result } = await search({ verdicts: { 200: { 2: failed({ tree: hex("6") }) } } }))
+  assert.equal(result.found, null)
+  assert.match(result.blocked?.error ?? "", /GitHub tree 6{40} is missing/)
+})
+
+test("the search caches repeated requests, stops at its request budget, and is skipped when few requests remain", async () => withDir(async (dir) => {
+  const repo = gitRepo()
+  try {
+    const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100", tree: repo.candidate.tree }) } },
+      runOverrides: { 100: { head_commit: { tree_id: repo.candidate.tree } } } })
+    const sent = []
+    const get = async (path) => {
+      sent.push(path)
+      if (path === `/commits/${hex("a")}`) return { sha: hex("a"), commit: { tree: { sha: repo.candidate.tree } }, parents: [] }
+      if (path.startsWith("/actions/workflows/")) return { workflow_runs: [{ ...gh.runs[200], id: 300 }, gh.runs[100]] }
+      if (path.startsWith("/actions/runs/300/")) return gh.get(path.replace("/300/", "/200/"))
+      return gh.get(path)
+    }
+    const env = { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: REPO, GITHUB_SHA: repo.candidate.sha, GITHUB_RUN_ID: "900", GITHUB_RUN_ATTEMPT: "1",
+      GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE, ImageOS: "ubuntu24" }
+    const checkoutState = () => ({ head: repo.candidate.sha, tree: repo.candidate.tree, dirty: 0 })
+    const limits = []
+    const rateLimit = async () => { limits.push(1); return { limit: 1000, remaining: 900 - limits.length, reset: 1 } }
+    const ok = await searchCommand({ dir, env, repo: repo.dir, deps: { get, fetchVerdict: gh.fetchVerdict, checkoutState, rateLimit } })
+    assert.equal(ok.kind, "same-tree", ok.reasons.join("; "))
+    assert.deepEqual(ok.rateLimit, { before: { limit: 1000, remaining: 899, reset: 1 }, after: { limit: 1000, remaining: 898, reset: 1 } })
+    // Each distinct GET is sent once; the verdict download counts as one more request.
+    assert.equal(new Set(sent).size, sent.length, sent.join(" "))
+    assert.equal(ok.requests.used, sent.length + 1)
+    assert.equal(ok.requests.limit, MAX_SEARCH_REQUESTS)
+    // A budget smaller than the search needs ends it without a source, and keeps what it inspected.
+    const small = await searchCommand({ dir, env, repo: repo.dir, deps: { get, fetchVerdict: gh.fetchVerdict, checkoutState, rateLimit, maxRequests: 3 } })
+    assert.equal(small.kind, "none")
+    assert.match(small.reasons.join(" "), /search stopped: request budget of 3 GitHub API requests reached/)
+    assert.equal(small.requests.used, 3)
+    // Fewer than MIN_RATE_REMAINING requests left: no request is sent.
+    sent.length = 0
+    const low = await searchCommand({ dir, env, repo: repo.dir, deps: { get, fetchVerdict: gh.fetchVerdict, checkoutState,
+      rateLimit: async () => ({ limit: 1000, remaining: MIN_RATE_REMAINING - 1, reset: 1 }) } })
+    assert.equal(low.kind, "none")
+    assert.match(low.reasons.join(" "), new RegExp(`remaining ${MIN_RATE_REMAINING - 1} is below ${MIN_RATE_REMAINING}`))
+    assert.deepEqual(sent, [])
+    // searchRequests on its own: the cache returns copies, and the budget counts downloads.
+    const requests = searchRequests(async () => ({ value: 1 }), 2)
+    const first = await requests.get("/a")
+    first.value = 2
+    assert.deepEqual(await requests.get("/a"), { value: 1 })
+    await requests.counted(async () => "zip")({})
+    await assert.rejects(requests.get("/b"), (error) => error instanceof SearchBudgetError)
+  } finally { rmSync(repo.dir, { recursive: true, force: true }) }
+}))
 
 test("summary text keeps each reason on one table row", () => {
   const markdown = proofMarkdown({ reuse: false, reasons: ["search error: Command failed: git cat-file\nfatal: bad object"], window: { since: "2026-12-07T03:00:00Z" },

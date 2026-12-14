@@ -42,6 +42,11 @@ export const MAX_SOURCE_RUNS = 30
 // The search accepts a source only if its verdict artifact is kept at least this long after the search, so that the
 // preview-full judge (minutes later) and a "Re-run failed jobs" attempt of preview-full can still download it.
 export const SEARCH_EXPIRY_MARGIN_MS = 6 * 3_600_000
+// GITHUB_TOKEN may make 1,000 REST requests an hour per repository, shared with the judges of every running Quality run
+// (parallel-full-ci.mjs). A search sends at most MAX_SEARCH_REQUESTS requests (a repeated GET is answered from a cache and
+// not counted), and it is skipped when fewer than MIN_RATE_REMAINING requests remain before it starts.
+export const MAX_SEARCH_REQUESTS = 150
+export const MIN_RATE_REMAINING = 300
 // Only these paths may differ in a release-metadata reuse. They are written for a release (its date and notes) and read
 // by the Registry build, the site and the release checks, which run again in every Quality run (static, site-browser,
 // registry-install). No other path is release metadata, including the archived release folders.
@@ -153,7 +158,7 @@ export function sourceLanes(verdict) {
     imageVersion: images.get(lane.lane) ?? null }))
 }
 
-const reject = (reason) => ({ ok: false, reason })
+const reject = (reason, details = {}) => ({ ok: false, reason, ...details })
 
 /**
  * Check one earlier Quality run as a source for the candidate. get is the GitHub REST reader of this repository and
@@ -185,8 +190,9 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   if (!Array.isArray(jobs?.jobs) || jobs.total_count !== jobs.jobs.length) return reject("job list of the latest attempt is incomplete")
   const judges = jobs.jobs.filter((job) => job?.name === "preview-full")
   if (judges.length !== 1) return reject(`latest attempt ${run.run_attempt} has ${judges.length} preview-full job(s)`)
-  if (judges[0].status !== "completed" || judges[0].conclusion !== "success")
-    return reject(`preview-full of latest attempt ${run.run_attempt} is ${judges[0].status}/${judges[0].conclusion}`)
+  const judge = { status: judges[0].status ?? null, conclusion: judges[0].conclusion ?? null }
+  if (judge.status !== "completed" || judge.conclusion !== "success")
+    return reject(`preview-full of latest attempt ${run.run_attempt} is ${judge.status}/${judge.conclusion}`, { judge })
   const listing = await get(`/actions/runs/${run.id}/artifacts?per_page=100`)
   if (!Array.isArray(listing?.artifacts) || listing.total_count !== listing.artifacts.length) return reject("artifact list is incomplete")
   const pattern = new RegExp(`^preview-full-${run.id}-([1-9][0-9]*)-verdict$`)
@@ -204,7 +210,7 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   let verdict
   try { verdict = JSON.parse(artifact.content) } catch { return reject("verdict.json is not JSON") }
   const problems = sourceVerdictProblems(verdict, { runId: run.id, attempt: verdictAttempt })
-  if (problems.length) return reject(problems.join("; "))
+  if (problems.length) return reject(problems.join("; "), { judge, verdict, verdictAttempt })
   const commit = await get(`/commits/${verdict.sha}`)
   const parents = Array.isArray(commit?.parents) ? commit.parents.map((parent) => parent?.sha) : []
   if (commit?.sha !== verdict.sha || commit.commit?.tree?.sha !== verdict.tree) return reject("verdict commit or tree differs from GitHub")
@@ -228,6 +234,52 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
     imageVersion: images[0], lanes } }
 }
 
+/** The highest attempt (at most the run's attempt) that has the artifact preview-full-<run>-<attempt>-<suffix>. */
+function artifactAttempt(listing, run, suffix) {
+  const pattern = new RegExp(`^preview-full-${run.id}-([1-9][0-9]*)-${suffix}$`)
+  const attempts = (Array.isArray(listing?.artifacts) ? listing.artifacts : []).map((item) => Number(pattern.exec(item?.name ?? "")?.[1]))
+    .filter((n) => positive(n) && n <= run.run_attempt)
+  return attempts.length ? Math.max(...attempts) : null
+}
+
+/** Thrown when a search would send more than MAX_SEARCH_REQUESTS requests; the search then ends without a source. */
+export class SearchBudgetError extends Error {}
+
+/**
+ * Whether a run that was not accepted as a source reported failed tests for the lane inputs of this run (the same tree,
+ * or a tree that differs only in release metadata). The search reads runs newest first, so such a run is newer than any
+ * source it would find; an older pass of the same inputs is then not reused, and the nine lanes run again. A run reports
+ * failed tests in failedTests of its verdict (preview-full: a failed judge, or a passed judge that evaluated failures)
+ * or, when the verdict lists none or cannot be read, of its raw verdict (preview-full-run1). A cancelled or incomplete run
+ * lists none and does not block. Returns null or a description of the failure. Errors other than a failed artifact
+ * download are thrown, and the search then treats the run as blocking.
+ */
+export async function failureOnSameInputs({ run, rejection, get, fetchVerdict, candidate, candidateEntries }) {
+  const judge = rejection?.judge
+  if (judge?.status !== "completed" || !["success", "failure"].includes(judge.conclusion)) return null
+  const failing = (value) => object(value) && Array.isArray(value.failedTests) && value.failedTests.length > 0 && fullSha.test(value.tree ?? "")
+  const read = async (suffix) => {
+    const attempt = artifactAttempt(await get(`/actions/runs/${run.id}/artifacts?per_page=100`), run, suffix)
+    if (!attempt) return null
+    let content
+    try { content = (await fetchVerdict({ runId: run.id, attempt, metadataSha: run.head_sha, suffix, file: `${suffix}.json` })).content }
+    catch (error) { if (error instanceof SearchBudgetError) throw error; return null }
+    try { return { suffix, attempt, value: JSON.parse(content) } } catch { return null }
+  }
+  let record = rejection.verdict ? { suffix: "verdict", attempt: rejection.verdictAttempt, value: rejection.verdict } : null
+  if (!record && judge.conclusion === "failure") record = await read("verdict")
+  if (!failing(record?.value) && judge.conclusion === "failure") record = await read("raw-verdict")
+  if (!failing(record?.value)) return null
+  const tree = record.value.tree
+  let kind = "same-tree"
+  if (tree !== candidate.tree) {
+    kind = classifyDifferences(treeDifferences(apiTreeEntries(await get(`/git/trees/${tree}?recursive=1`), tree), candidateEntries)).kind
+    if (kind === "different") return null
+  }
+  return { runId: run.id, attempt: record.attempt, record: record.suffix, decision: record.value.decision ?? null, tree, kind,
+    failedTests: record.value.failedTests.length }
+}
+
 /**
  * Search the newest completed Quality runs of the artifact retention window for a source, newest first. The runs that
  * fail the checks without an API request (runIdentityProblem: this run, a fork, another workflow, an event other than a
@@ -247,10 +299,28 @@ export async function findSource({ get, fetchVerdict, candidate, candidateEntrie
   for (const run of runs) {
     let result
     try { result = await verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries, now, minRemainingMs: SEARCH_EXPIRY_MARGIN_MS }) }
-    catch (error) { result = reject(`error: ${String(error?.message ?? error).slice(0, 300)}`) }
+    catch (error) {
+      if (error instanceof SearchBudgetError) return { found: null, inspected, window, stopped: error.message }
+      result = reject(`error: ${String(error?.message ?? error).slice(0, 300)}`)
+    }
     const entry = { runId: run?.id ?? null, attempt: run?.run_attempt ?? null, event: run?.event ?? null,
       headSha: run?.head_sha ?? null, result: result.ok ? `source (${result.comparison.kind})` : "not used", reason: result.ok ? null : result.reason }
     inspected.push(entry)
+    if (!result.ok) {
+      // A newer run of the same lane inputs that reported failed tests stops the search, and so does an error of this check.
+      let failure = null
+      try { failure = await failureOnSameInputs({ run, rejection: result, get, fetchVerdict, candidate, candidateEntries }) }
+      catch (error) {
+        if (error instanceof SearchBudgetError) return { found: null, inspected, window, stopped: error.message }
+        failure = { runId: run?.id ?? null, error: String(error?.message ?? error).slice(0, 300) }
+      }
+      if (failure) {
+        entry.result = "blocks reuse"
+        entry.failure = failure
+        log(`source candidate run ${entry.runId} attempt ${entry.attempt} (${entry.event}): blocks reuse: ${JSON.stringify(failure)}`)
+        return { found: null, blocked: failure, inspected, window }
+      }
+    }
     log(`source candidate run ${entry.runId} attempt ${entry.attempt} (${entry.event}): ${entry.result}${entry.reason ? `: ${entry.reason}` : ""}`)
     if (result.ok) return { found: result, inspected, window }
   }
@@ -364,8 +434,40 @@ const getJson = (token) => async (path) => {
   return response.json()
 }
 
-const verdictFetcher = ({ token, get }) => ({ runId, attempt, metadataSha }) => verifiedArtifact({ repository: REPOSITORY, token, get,
-  runId, attempt, sha: metadataSha, metadataSha, suffix: "verdict", file: "verdict.json" })
+const verdictFetcher = ({ token, get }) => ({ runId, attempt, metadataSha, suffix = "verdict", file = `${suffix}.json` }) =>
+  verifiedArtifact({ repository: REPOSITORY, token, get, runId, attempt, sha: metadataSha, metadataSha, suffix, file })
+
+/** The core REST limit of the token (GET /rate_limit does not count against it), or null if it cannot be read. */
+const rateLimitOf = (token) => async () => {
+  try {
+    const response = await fetch("https://api.github.com/rate_limit", { headers: {
+      Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } })
+    if (!response.ok) return null
+    const core = (await response.json())?.resources?.core
+    return Number.isSafeInteger(core?.remaining) ? { limit: core.limit ?? null, remaining: core.remaining, reset: core.reset ?? null } : null
+  } catch { return null }
+}
+
+/**
+ * The GitHub requests of one search. A repeated GET is answered from a cache. Each GET sent and each artifact download
+ * counts against the budget; a request past it throws SearchBudgetError.
+ */
+export function searchRequests(get, limit = MAX_SEARCH_REQUESTS) {
+  const budget = { limit, used: 0 }
+  const spend = () => {
+    if (budget.used >= budget.limit) throw new SearchBudgetError(`request budget of ${budget.limit} GitHub API requests reached`)
+    budget.used += 1
+  }
+  const cache = new Map()
+  return {
+    budget,
+    get: async (path) => {
+      if (!cache.has(path)) { spend(); cache.set(path, get(path)) }
+      return structuredClone(await cache.get(path))
+    },
+    counted: (fetchArtifact) => async (args) => { spend(); return fetchArtifact(args) },
+  }
+}
 
 function checkoutState(repo) {
   return { head: git(repo, ["rev-parse", "HEAD"]).trim(), tree: git(repo, ["rev-parse", "HEAD^{tree}"]).trim(),
@@ -428,27 +530,18 @@ export async function searchCommand({ dir, env, repo = root, deps = {} }) {
       search.reasons.push("runner image version is not known")
     } else {
       if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
-      const get = deps.get ?? getJson(env.GITHUB_TOKEN)
-      const fetchVerdict = deps.fetchVerdict ?? verdictFetcher({ token: env.GITHUB_TOKEN, get })
-      const candidateEntries = localTreeEntries(repo, candidate.tree)
-      const { found, inspected, window } = await findSource({ get, fetchVerdict, candidate, candidateEntries, now: deps.now,
-        log: (line) => console.log(line) })
-      search.inspected = inspected
-      search.window = window
-      if (!found) search.reasons.push(`no accepted raw-pass full result for this tree or one differing only in release metadata among ${inspected.length} completed Quality run(s)`)
-      else {
-        search.source = found.source
-        search.comparison = { kind: found.comparison.kind, differences: found.comparison.differences }
-        if (found.comparison.kind === "release-metadata") {
-          const rebuilt = await rebuildSourceTree({ repo, candidateTree: candidate.tree, differences: found.comparison.differences, get, dir })
-          search.comparison.rebuiltTree = rebuilt.tree
-          search.comparison.sourceFiles = rebuilt.files
-          search.comparison.scan = scanReleaseReferences(repo)
-          if (rebuilt.tree !== found.source.verdict.tree) search.reasons.push(`rebuilt source tree ${rebuilt.tree} differs from ${found.source.verdict.tree}`)
-          if (search.comparison.scan.matches.length) search.reasons.push(`${search.comparison.scan.matches.length} lane input line(s) mention a release path`)
-        }
-        if (!search.reasons.length) search.kind = found.comparison.kind
-      }
+      // A test that replaces get also replaces the rate limit read (none: unknown), so that no test calls GitHub.
+      const rateLimit = deps.rateLimit ?? (deps.get ? async () => null : rateLimitOf(env.GITHUB_TOKEN))
+      search.rateLimit = { before: await rateLimit(), after: null }
+      const requests = searchRequests(deps.get ?? getJson(env.GITHUB_TOKEN), deps.maxRequests)
+      search.requests = requests.budget
+      const get = requests.get
+      const fetchVerdict = requests.counted(deps.fetchVerdict ?? verdictFetcher({ token: env.GITHUB_TOKEN, get }))
+      if (search.rateLimit.before && search.rateLimit.before.remaining < MIN_RATE_REMAINING) {
+        search.reasons.push(`GitHub API requests remaining ${search.rateLimit.before.remaining} is below ${MIN_RATE_REMAINING}; ` +
+          "the search is skipped so that the judges of running Quality runs keep their requests")
+      } else await searchSource({ search, repo, dir, candidate, get, fetchVerdict, now: deps.now })
+      search.rateLimit.after = await rateLimit()
     }
   } catch (error) {
     search.kind = "none"
@@ -458,6 +551,32 @@ export async function searchCommand({ dir, env, repo = root, deps = {} }) {
   output(env, { kind: search.kind })
   console.log(`Full result reuse search: ${search.kind}${search.reasons.length ? `: ${search.reasons.join("; ")}` : ""}`)
   return search
+}
+
+/** The part of search that reads GitHub: find a source and, for release metadata, rebuild the source tree and scan. */
+async function searchSource({ search, repo, dir, candidate, get, fetchVerdict, now }) {
+  const candidateEntries = localTreeEntries(repo, candidate.tree)
+  const { found, inspected, window, blocked, stopped } = await findSource({ get, fetchVerdict, candidate, candidateEntries, now,
+    log: (line) => console.log(line) })
+  search.inspected = inspected
+  search.window = window
+  if (stopped) search.reasons.push(`search stopped: ${stopped}`)
+  else if (blocked) search.reasons.push(`run ${blocked.runId} is newer than any source and reported failed tests for these lane inputs ` +
+    `(${blocked.error ? `check error: ${blocked.error}` : `${blocked.failedTests} in its ${blocked.record}, ${blocked.kind}`}); the nine lanes run again`)
+  else if (!found) search.reasons.push(`no accepted raw-pass full result for this tree or one differing only in release metadata among ${inspected.length} completed Quality run(s)`)
+  else {
+    search.source = found.source
+    search.comparison = { kind: found.comparison.kind, differences: found.comparison.differences }
+    if (found.comparison.kind === "release-metadata") {
+      const rebuilt = await rebuildSourceTree({ repo, candidateTree: candidate.tree, differences: found.comparison.differences, get, dir })
+      search.comparison.rebuiltTree = rebuilt.tree
+      search.comparison.sourceFiles = rebuilt.files
+      search.comparison.scan = scanReleaseReferences(repo)
+      if (rebuilt.tree !== found.source.verdict.tree) search.reasons.push(`rebuilt source tree ${rebuilt.tree} differs from ${found.source.verdict.tree}`)
+      if (search.comparison.scan.matches.length) search.reasons.push(`${search.comparison.scan.matches.length} lane input line(s) mention a release path`)
+    }
+    if (!search.reasons.length) search.kind = found.comparison.kind
+  }
 }
 
 /** builds: compare the Preview build of the candidate and of the rebuilt source (release metadata only). */
