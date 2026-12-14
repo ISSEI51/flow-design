@@ -20,7 +20,7 @@ export async function contentOffset(region: Locator) {
  */
 export async function waitForStaleLine(region: Locator) {
   await expect(region).toHaveAttribute("data-status", "refreshing")
-  await expect(region.locator("[data-slot=analysis-region-stale]")).toHaveAttribute("data-visible", "")
+  await expect(region.locator("[data-slot=analysis-region-stale]")).toHaveAttribute("data-visible", "true")
 }
 
 /** 更新中の表示の「表示中：…」の文（「更新中」を除く） */

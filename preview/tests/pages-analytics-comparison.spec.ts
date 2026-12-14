@@ -189,7 +189,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       // 表示中の値が、選んだ期間の結果（確定した月どうし、暦の期間）になった：見出しに期間、方式、理由を示さない
       await expect(summary).toHaveAttribute("data-status", "ready")
       await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
-      await expect(summary.locator("[data-slot=analysis-region-stale]")).not.toHaveAttribute("data-visible", "")
+      await expect(summary.locator("[data-slot=analysis-region-stale]")).not.toHaveAttribute("data-visible")
     })
   }
 
