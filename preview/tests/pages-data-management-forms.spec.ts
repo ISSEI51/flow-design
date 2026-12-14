@@ -410,6 +410,10 @@ test.describe("the company-name check does not move an open Select list (#66)", 
   const checkStarted = (page: Page, name: string) =>
     expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n), name)).toBe(true)
   const releaseCheck = (page: Page) => page.evaluate(() => window.__fdReference!.control.release({ kind: "customers.check-name" }))
+  /** 指定した会社名の確認の要求だけを解放する（ほかの保留中の要求を数えない） */
+  const releaseCheckOf = (page: Page, name: string) => page.evaluate((key) => window.__fdReference!.control.release({ kind: "customers.check-name", key }), name)
+  /** 結果が届いた確認の要求の数 */
+  const settledChecks = (page: Page) => page.evaluate(() => window.__fdReference!.control.requests("customers.check-name").filter((r) => r.settled).length)
   /**
    * 一覧の開く動き（opacity と scale の transition。transform-origin は trigger の側）が終わるまで待つ。
    * 終わる前に測ると、一覧の上端は同じでも、候補の位置が scale の分だけ違う
@@ -453,7 +457,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
       await checkStarted(page, name)
       await expect(checking).toHaveCount(1)
     } else {
-      expect(await releaseCheck(page)).toBe(1)
+      expect(await releaseCheckOf(page, name)).toBe(1)
       await expect(checking).toHaveCount(0)
     }
     await frames(page, 2)
@@ -724,6 +728,7 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     await failNext()
     await input.fill("株式会社確かめ直しの操作")
     await input.blur()
+    await expect.poll(() => settledChecks(page)).toBe(1)
     await expectResultConveyed(page, prefix, "ja", "failed")
     // アイコンだけのボタンの名前を、ポインターを重ねると Tooltip で示す（Tooltip はタッチでは開かないため、デスクトップの project だけ）
     if (!isMobile) {
@@ -735,12 +740,16 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     await recheck.focus()
     await page.keyboard.press("Enter")
     await expect(input).toBeFocused()
+    // 確かめ直しは、400ms の待ちの後に要求する。結果（確かめられなかった）が届くまで待つ
+    await expect.poll(() => settledChecks(page)).toBe(2)
     await expectResultConveyed(page, prefix, "ja", "failed")
     // ボタンにフォーカスがある状態で、ポインターで押す（iOS の VoiceOver やスイッチコントロールの操作と同じ。detail が 1）：
     // フォーカスを入力欄へ移さない（タッチの端末で、ソフトウェアキーボードを開かない）。確認は成功し、結果が消える
     await recheck.focus()
     await expect(recheck).toBeFocused()
     await recheck.click()
+    await expect.poll(() => settledChecks(page)).toBe(3)
+    await expect(input).not.toHaveAttribute("aria-invalid", "true")
     await expect(page.getByTestId(`${prefix}-name-recheck`)).toHaveCount(0)
     await expect(page.getByTestId(`${prefix}-name-result`)).toHaveCount(0)
     await expect(input).not.toBeFocused()
@@ -753,7 +762,10 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
     await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
     await expect(page.getByTestId(`${prefix}-owner`)).not.toContainText("読み込み中")
-    const name = `${await page.locator(`#${prefix}-name`).inputValue()} 一覧の位置`
+    const loaded = await page.locator(`#${prefix}-name`).inputValue()
+    const name = `${loaded} 一覧の位置`
+    // 読み込んだ会社名の確認（入力が止まってから 400ms 後に始まる）が終わってから保留する（読み込みと確認を終えた画面で操作する）
+    await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
     await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
     await page.getByTestId(`${prefix}-owner`).click()
     const options = listOption(page)
