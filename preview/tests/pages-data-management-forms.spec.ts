@@ -24,19 +24,7 @@ const submit = (page: Page, prefix: string) => page.getByTestId(`${prefix}-submi
 const disabled = (page: Page, prefix: string) => expect(submit(page, prefix)).toHaveAttribute("aria-disabled", "true")
 const enabled = (page: Page, prefix: string) => expect(submit(page, prefix)).not.toHaveAttribute("aria-disabled", "true")
 const requests = (page: Page, kind: string) => page.evaluate((k) => window.__fdReference!.control.requests(k).length, kind)
-/**
- * 会社名の重複の確認（入力が止まってから 400ms 後に送る要求）が終わり、確認中の表示が消えるまで待つ。地域の一覧を開く前に使う。
- * 確認の間は、会社名の下に「同じ会社名の顧客がないかを確かめています」の行が出て、下の地域の欄と、開いている一覧の候補が動く。
- * 候補を押してから離すまでの間に動くと、離した位置が候補の外になり、地域が選ばれない（2026-12-14 のローカルの検品の
- * pages-data-management-flow.spec.ts の [webkit] で、地域が選ばれずに登録のボタンが使えないままになった）
- */
-async function nameChecked(page: Page, prefix: string, name: string) {
-  await expect
-    .poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), name))
-    .toBe(true)
-  await expect(page.getByTestId(`${prefix}-name-checking`)).toHaveCount(0)
-}
-/** 地域を選ぶ。会社名を入力した後は、先に nameChecked で確認が終わるのを待つ。選んだ地域がトリガーに表示されたことを確かめる */
+/** 地域を選ぶ。選んだ地域がトリガーに表示されたことを確かめる（押せずに一覧が閉じた場合を、ここで失敗させる） */
 async function chooseRegion(page: Page, prefix: string, label: string) {
   await page.locator(`#${prefix}-region`).click()
   await page.getByRole("option", { name: label }).click({ scroll: "none" })
@@ -116,7 +104,6 @@ test.describe("Record Create", () => {
   test("an unknown result is not sent again; checking with the same operation finds the customer", async ({ page }) => {
     await open(page, "#/pages-record-create")
     await page.locator("#record-create-name").fill("株式会社結果不明")
-    await nameChecked(page, "record-create", "株式会社結果不明")
     await chooseRegion(page, "record-create", "関東")
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.create", "network-after"))
     await submit(page, "record-create").click()
@@ -133,7 +120,6 @@ test.describe("Record Create", () => {
   test("a request that never arrived can be sent again with the same content", async ({ page }) => {
     await open(page, "#/pages-record-create")
     await page.locator("#record-create-name").fill("株式会社届かない要求")
-    await nameChecked(page, "record-create", "株式会社届かない要求")
     await chooseRegion(page, "record-create", "関東")
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.create", "network-before"))
     await submit(page, "record-create").click()
@@ -152,7 +138,6 @@ test.describe("Record Create", () => {
     await expect(page.getByRole("alertdialog")).toBeVisible()
     await page.getByRole("alertdialog").getByRole("button", { name: /キャンセル|編集を続ける|戻る/ }).first().click()
     await expect(page.locator("#record-create-name")).toHaveValue("株式会社未保存")
-    await nameChecked(page, "record-create", "株式会社未保存")
     await chooseRegion(page, "record-create", "関東")
     await page.evaluate(() => window.__fdReference!.control.setConnection(false))
     await expect(page.getByTestId("record-create-blocked")).toContainText("オフライン")
@@ -168,13 +153,12 @@ test.describe("Record Create", () => {
     const sheet = page.getByTestId("record-create-sheet")
     await expect(sheet).toBeVisible()
     await sheet.locator("#record-create-sheet-name").fill("株式会社シート登録")
-    await nameChecked(page, "record-create-sheet", "株式会社シート登録")
     await sheet.locator("#record-create-sheet-region").click()
     // 候補は scroll させずに押す。Playwright は押す操作をやり直す 4 回目に、候補へ scrollIntoView({ block: "start" }) を実行する。
     // Sheet が scroll を止めていても、この呼び出しは背後の文書を動かし、文書の座標で置く候補の一覧も一緒に動く。一覧は次のフレームで
     // トリガーの下へ戻るため、押してから離すまでの間にフレームが入ると、離した位置が一覧の外になり、地域が選ばれずに一覧が閉じる
-    // （Quality run 48795095397 の [mobile]）。一覧を開いている間に会社名の確認の表示が出て消え、候補が動くと、やり直しが起きる。
-    // 確認の表示による動きは、押してから離すまでの間に起きても地域が選ばれないため、一覧を開く前に確認の終わりを待つ（nameChecked）。
+    // （Quality run 48795095397 の [mobile]）。当時は、一覧を開いている間に会社名の確認の表示が出て消え、候補が動いて、やり直しが
+    // 起きた（#66 で、確認の表示は配置を変えなくなった）。
     await page.getByRole("option", { name: "中部" }).click({ scroll: "none" })
     await expect(sheet.locator("#record-create-sheet-region")).toContainText("中部")
     // 候補を選ぶ操作で、Sheet の背後の文書は動かない

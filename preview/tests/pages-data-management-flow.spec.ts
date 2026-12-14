@@ -78,15 +78,6 @@ test.describe("list → sheet → detail → edit → save → list", () => {
     const id = (await page.locator("[data-slot=data-table] tbody tr[data-row-id]").first().getAttribute("data-row-id"))!
     await page.getByRole("button", { name: `${await rowNames(page).first().textContent()}の操作` }).click()
     await page.getByRole("menuitem", { name: "編集" }).click()
-    // Record Edit は、読み込んだ会社名の重複を、受け取ってから 400ms 後に確かめる。確認の間は、会社名の下に確認中の行が出て、
-    // 地域の欄と開いている一覧の候補が動く（候補を押してから離すまでの間に動くと、地域が選ばれない）。一覧を開く前に、確認が終わり、
-    // 確認中の表示が消えるのを待つ
-    await expect(page.locator("#record-edit-name")).not.toHaveValue("")
-    const loaded = (await page.locator("#record-edit-name").inputValue()).trim()
-    await expect
-      .poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded))
-      .toBe(true)
-    await expect(page.getByTestId("record-edit-name-checking")).toHaveCount(0)
     await page.locator("#record-edit-region").click()
     await page.getByRole("option", { name: "近畿" }).click({ scroll: "none" })
     await expect(page.locator("#record-edit-region")).toContainText("近畿")
@@ -119,13 +110,6 @@ test.describe("create → detail → list", () => {
     const before = await contracts(page)
     await page.getByTestId("data-list-create").click()
     await page.locator("#record-create-name").fill("株式会社テスト登録")
-    // 会社名の重複の確認（入力が止まってから 400ms 後に送る）の間は、会社名の下に確認中の行が出て、地域の欄と開いている一覧の候補が
-    // 動く。候補を押してから離すまでの間に動くと、地域が選ばれない（2026-12-14 のローカルの検品の [webkit]）。一覧を開く前に、
-    // 確認が終わり、確認中の表示が消えるのを待つ
-    await expect
-      .poll(() => page.evaluate(() => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === "株式会社テスト登録" && r.settled)))
-      .toBe(true)
-    await expect(page.getByTestId("record-create-name-checking")).toHaveCount(0)
     await page.locator("#record-create-region").click()
     await page.getByRole("option", { name: "関東" }).click({ scroll: "none" })
     await expect(page.locator("#record-create-region")).toContainText("関東")
