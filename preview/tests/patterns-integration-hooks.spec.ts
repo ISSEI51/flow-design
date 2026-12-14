@@ -679,7 +679,8 @@ test.describe("shared hooks: unmount (no StrictMode, as in the production build)
   })
 
   // 保存中に呼んだ flush() は、アンマウントの前に指示された保存である。本当のアンマウントの後も、実行中の保存が成功した後に送る
-  // （画面には反映しない）。送るのは flush() を呼んだ時点の値で、Promise は実際の結果で解決する。cleanup の flush() は送らない。
+  // （画面には反映しない）。送るのは flush() が送るかを判定した時点（次の microtask）で commit されている値で（この検品では、呼んだ時点の値と同じ）、
+  // Promise は実際の結果で解決する。cleanup の flush() は送らない。
   // 変更の前（v0.1.1）は、アンマウントの後に送らなかった
   test("autosave: a flush() during a save, then a real unmount: the flushed value is sent after the save in flight succeeds", async ({ page }) => {
     await open(page, "unmount-flush", { strict: false })
