@@ -1,0 +1,567 @@
+/**
+ * Reuse an earlier accepted full Preview result (the nine browser lanes) for a commit whose inspected content and
+ * inspection conditions are shown to be identical, instead of running the nine lanes again.
+ *
+ * A source is the latest attempt of an earlier Quality run of this repository whose `preview-full` job succeeded with
+ * `decision: "raw-pass"` (every test of the nine lanes passed; no failure, no review). The source's verdict artifact is
+ * authenticated by its GitHub artifact ID and the SHA-256 of the downloaded ZIP. Reuse is accepted only when:
+ *
+ * - same-tree: the source's tested tree is the candidate's tree (one Git tree object ID; this covers the product code,
+ *   the tests, the lockfile, the Playwright config, the ledger and every CI script and workflow), or
+ * - release-metadata: the trees differ only in release metadata (`registry/releases/manifest.json` and
+ *   `registry/releases/v<version>-release-notes.md`), and
+ *   - the source tree is rebuilt locally from the candidate tree and the source's blobs of those paths, and the rebuilt
+ *     tree object ID equals the source's tree (which bytes differ is proved, not assumed),
+ *   - no file the lanes read (PREVIEW_INPUT_PATHSPECS) mentions a release path (RELEASE_REFERENCE_PATTERN), and
+ *   - the Preview production build of the candidate and of the rebuilt source tree are byte-identical; and
+ * - every lane of the source ran on the GitHub runner image version of this run's reuse job.
+ *
+ * Reuse is attempted only on attempt 1 of a run, so "Re-run all jobs" always executes the nine lanes. The decision, the
+ * candidates inspected and the identity evidence are written to proof.json, uploaded as the artifact
+ * preview-reuse-<run>-<attempt>-proof, and checked again by the preview-full judge (command judge), which writes the
+ * run's verdict.json with decision "reused-full".
+ */
+import { execFileSync, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { dirname, join, relative, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { verifiedArtifact } from "./github-artifact.mjs"
+import { LANES } from "./parallel-selection.mjs"
+import { artifactHeadForCheckout } from "./preview-full-ci.mjs"
+
+const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
+export const REPOSITORY = "ISSEI51/flow-design"
+export const WORKFLOW_PATH = ".github/workflows/quality.yml"
+export const REUSE_SCHEMA = 1
+export const PROOF_PREFIX = "preview-reuse"
+export const PROOF_SUFFIX = "proof"
+// Quality's artifacts are kept 7 days (retention-days: 7); an older source cannot be authenticated.
+export const SOURCE_WINDOW_DAYS = 7
+export const MAX_SOURCE_RUNS = 30
+// Only these paths may differ in a release-metadata reuse. They are written for a release (its date and notes) and read
+// by the Registry build, the site and the release checks, which run again in every Quality run (static, site-browser,
+// registry-install). No other path is release metadata, including the archived release folders.
+export const RELEASE_METADATA = Object.freeze([
+  /^registry\/releases\/manifest\.json$/,
+  /^registry\/releases\/v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-release-notes\.md$/,
+])
+export const isReleaseMetadata = (path) => RELEASE_METADATA.some((pattern) => pattern.test(path))
+// The files the nine lanes execute or read: the Preview app, tests and config, the Registry sources it imports, the
+// vendored package, package.json, and the lane and judge scripts. A release path mentioned in any of them could make a
+// lane depend on release metadata, so reuse across release metadata is refused.
+export const PREVIEW_INPUT_PATHSPECS = Object.freeze(["preview", "registry", ":(exclude)registry/releases", "vendor",
+  "package.json", "scripts/verify/*", "scripts/quality/parallel-*.mjs", "scripts/quality/preview-*.mjs",
+  "scripts/quality/github-artifact.mjs"])
+export const RELEASE_REFERENCE_PATTERN = "registry/releases|releases/|release-notes|manifest\\.json|[\"'`]releases[\"'`]"
+export const NOT_COMPARED = Object.freeze([
+  "apt package versions that `playwright install --with-deps` installs (they also differ between lanes of one run)",
+  "the date and time of the run",
+  "runner hardware: CPU model, memory and region (they also differ between lanes of one run)",
+])
+
+const fullSha = /^[0-9a-f]{40}$/
+const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value)
+const positive = (value) => Number.isSafeInteger(value) && value > 0
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex")
+const gitEnv = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" }
+const git = (repo, args, options = {}) => execFileSync("git", args, { cwd: repo, encoding: "utf8", env: { ...gitEnv, ...options.env },
+  input: options.input, maxBuffer: 64 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"] })
+
+/** `git ls-tree -r -z --full-tree` output as path -> { mode, type, sha }. */
+export function parseLsTree(output) {
+  const entries = new Map()
+  for (const record of String(output).split("\0").filter(Boolean)) {
+    const match = /^(\d{6}) (blob|commit) ([0-9a-f]{40})\t(.+)$/s.exec(record)
+    if (!match) throw new Error(`unexpected git ls-tree record: ${record.slice(0, 120)}`)
+    entries.set(match[4], { mode: match[1], type: match[2], sha: match[3] })
+  }
+  return entries
+}
+
+export const localTreeEntries = (repo, tree) => parseLsTree(git(repo, ["ls-tree", "-r", "-z", "--full-tree", tree]))
+
+/** A complete recursive GitHub tree as path -> { mode, type, sha }; directories are left out as in git ls-tree -r. */
+export function apiTreeEntries(response, tree) {
+  if (!object(response) || response.sha !== tree || response.truncated !== false || !Array.isArray(response.tree))
+    throw new Error(`GitHub tree ${tree} is missing, truncated or for another tree`)
+  const entries = new Map()
+  for (const entry of response.tree) {
+    if (entry?.type === "tree") continue
+    if (!/^\d{6}$/.test(entry?.mode ?? "") || !["blob", "commit"].includes(entry?.type) || !fullSha.test(entry?.sha ?? "") ||
+        typeof entry?.path !== "string" || !entry.path || entries.has(entry.path)) throw new Error(`GitHub tree ${tree} has an invalid entry`)
+    entries.set(entry.path, { mode: entry.mode, type: entry.type, sha: entry.sha })
+  }
+  return entries
+}
+
+/** Paths whose entry differs between two trees (added, removed, or another mode, type or object). */
+export function treeDifferences(source, candidate) {
+  const paths = [...new Set([...source.keys(), ...candidate.keys()])].sort()
+  const same = (a, b) => a && b && a.mode === b.mode && a.type === b.type && a.sha === b.sha
+  return paths.filter((path) => !same(source.get(path), candidate.get(path)))
+    .map((path) => ({ path, source: source.get(path) ?? null, candidate: candidate.get(path) ?? null }))
+}
+
+/** same-tree (no difference), release-metadata (only release metadata differs) or different. */
+export function classifyDifferences(differences) {
+  if (differences.length === 0) return { kind: "same-tree", outside: [] }
+  const outside = differences.filter(({ path }) => !isReleaseMetadata(path)).map(({ path }) => path)
+  return { kind: outside.length ? "different" : "release-metadata", outside }
+}
+
+/** Problems of a source's preview-full verdict.json; an empty list means an accepted raw pass of the nine lanes. */
+export function sourceVerdictProblems(verdict, { runId, attempt }) {
+  const problems = []
+  if (!object(verdict)) return ["verdict.json is not an object"]
+  if (verdict.schemaVersion !== 2) problems.push("verdict schemaVersion is not 2")
+  if (verdict.verdict !== "pass" || verdict.decision !== "raw-pass") problems.push(`verdict is ${verdict.verdict}/${verdict.decision}, not pass/raw-pass`)
+  if (verdict.runId !== String(runId) || verdict.attempt !== String(attempt)) problems.push("verdict run or attempt differs from its artifact")
+  if (verdict.repository !== REPOSITORY || typeof verdict.workflow !== "string" ||
+      !verdict.workflow.startsWith(`${REPOSITORY}/${WORKFLOW_PATH}@`)) problems.push("verdict repository or workflow differs")
+  if (!fullSha.test(verdict.sha ?? "") || !fullSha.test(verdict.tree ?? "")) problems.push("verdict sha or tree is invalid")
+  if (verdict.rawOutcome !== "success") problems.push("verdict raw outcome is not success")
+  for (const name of ["reasons", "rawReasons", "failedTests"])
+    if (!Array.isArray(verdict[name]) || verdict[name].length) problems.push(`verdict ${name} is not an empty list`)
+  const lanes = Array.isArray(verdict.lanes) ? verdict.lanes : []
+  if (JSON.stringify(lanes.map((lane) => lane?.lane)) !== JSON.stringify(Object.keys(LANES))) problems.push("verdict lanes are not the nine lanes")
+  for (const lane of lanes) {
+    if (lane?.failures !== 0 || lane?.exitCode !== 0 || !positive(lane?.tests) || !Number.isSafeInteger(lane.skipped) ||
+        lane.skipped < 0 || lane.tests !== lane.expected + lane.skipped ||
+        !positive(lane?.artifact?.id) || !/^sha256:[0-9a-f]{64}$/.test(lane?.artifact?.digest ?? ""))
+      problems.push(`verdict lane ${lane?.lane} is not a complete pass`)
+  }
+  const environments = verdict.runnerEnvironments?.lanes
+  if (!Array.isArray(environments) || JSON.stringify(environments.map((lane) => lane?.lane)) !== JSON.stringify(Object.keys(LANES)) ||
+      environments.some((lane) => typeof lane?.imageVersion !== "string" || !lane.imageVersion))
+    problems.push("verdict runner image of each lane is not recorded")
+  return problems
+}
+
+/** The per-lane record of a source verdict that the proof keeps for a reviewer. */
+export function sourceLanes(verdict) {
+  const images = new Map((verdict.runnerEnvironments?.lanes ?? []).map((lane) => [lane.lane, lane.imageVersion]))
+  return verdict.lanes.map((lane) => ({ lane: lane.lane, tests: lane.tests, expected: lane.expected, skipped: lane.skipped,
+    failures: lane.failures, exitCode: lane.exitCode, artifact: { id: lane.artifact.id, digest: lane.artifact.digest },
+    runtimeVersions: { packages: lane.runtimeVersions?.packages ?? null, browserVersions: lane.runtimeVersions?.browserVersions ?? null },
+    imageVersion: images.get(lane.lane) ?? null }))
+}
+
+const reject = (reason) => ({ ok: false, reason })
+
+/**
+ * Check one earlier Quality run as a source for the candidate. get is the GitHub REST reader of this repository and
+ * fetchVerdict downloads and authenticates one verdict artifact. Returns { ok: true, source, comparison } or
+ * { ok: false, reason }.
+ */
+export async function verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries }) {
+  if (!object(run) || !positive(run.id) || !positive(run.run_attempt)) return reject("run identity is invalid")
+  if (run.id === Number(candidate.runId)) return reject("this run")
+  if (run.repository?.full_name !== REPOSITORY || run.head_repository?.full_name !== REPOSITORY || run.path !== WORKFLOW_PATH)
+    return reject("run is not a Quality run of this repository (fork or other workflow)")
+  if (!["push", "pull_request"].includes(run.event) || (run.event === "push" && run.head_branch !== "main"))
+    return reject(`event ${run.event} on ${run.head_branch} is not a main push or a pull request`)
+  if (run.status !== "completed" || !fullSha.test(run.head_sha ?? "")) return reject("run is not completed")
+  // A push run's tested commit is its head; compare its tree before reading jobs and artifacts.
+  if (run.event === "push" && fullSha.test(run.head_commit?.tree_id ?? "") && run.head_commit.tree_id !== candidate.tree) {
+    const entries = apiTreeEntries(await get(`/git/trees/${run.head_commit.tree_id}?recursive=1`), run.head_commit.tree_id)
+    const early = classifyDifferences(treeDifferences(entries, candidateEntries))
+    if (early.kind === "different") return reject(`tree differs outside release metadata in ${early.outside.length} path(s), first ${early.outside.slice(0, 3).join(", ")}`)
+  }
+  const jobs = await get(`/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`)
+  if (!Array.isArray(jobs?.jobs) || jobs.total_count !== jobs.jobs.length) return reject("job list of the latest attempt is incomplete")
+  const judges = jobs.jobs.filter((job) => job?.name === "preview-full")
+  if (judges.length !== 1) return reject(`latest attempt ${run.run_attempt} has ${judges.length} preview-full job(s)`)
+  if (judges[0].status !== "completed" || judges[0].conclusion !== "success")
+    return reject(`preview-full of latest attempt ${run.run_attempt} is ${judges[0].status}/${judges[0].conclusion}`)
+  const listing = await get(`/actions/runs/${run.id}/artifacts?per_page=100`)
+  if (!Array.isArray(listing?.artifacts) || listing.total_count !== listing.artifacts.length) return reject("artifact list is incomplete")
+  const pattern = new RegExp(`^preview-full-${run.id}-([1-9][0-9]*)-verdict$`)
+  const attempts = listing.artifacts.map((item) => Number(pattern.exec(item?.name ?? "")?.[1])).filter((n) => positive(n) && n <= run.run_attempt)
+  if (!attempts.length) return reject("no preview-full verdict artifact")
+  // The verdict of the latest attempt that ran preview-full: a "Re-run failed jobs" attempt keeps an earlier attempt's
+  // successful preview-full job and its artifact; its judge required the lanes of its own attempt.
+  const verdictAttempt = Math.max(...attempts)
+  const artifact = await fetchVerdict({ runId: run.id, attempt: verdictAttempt, metadataSha: run.head_sha })
+  let verdict
+  try { verdict = JSON.parse(artifact.content) } catch { return reject("verdict.json is not JSON") }
+  const problems = sourceVerdictProblems(verdict, { runId: run.id, attempt: verdictAttempt })
+  if (problems.length) return reject(problems.join("; "))
+  const commit = await get(`/commits/${verdict.sha}`)
+  const parents = Array.isArray(commit?.parents) ? commit.parents.map((parent) => parent?.sha) : []
+  if (commit?.sha !== verdict.sha || commit.commit?.tree?.sha !== verdict.tree) return reject("verdict commit or tree differs from GitHub")
+  if (run.event === "push" ? verdict.sha !== run.head_sha : parents.length !== 2 || parents[1] !== run.head_sha)
+    return reject("verdict commit is not the run's tested commit")
+  const lanes = sourceLanes(verdict)
+  const images = [...new Set(lanes.map((lane) => lane.imageVersion))]
+  if (images.length !== 1 || images[0] !== candidate.image.version)
+    return reject(`runner image ${images.join(", ")} differs from this run's ${candidate.image.version}`)
+  let differences = []
+  if (verdict.tree !== candidate.tree)
+    differences = treeDifferences(apiTreeEntries(await get(`/git/trees/${verdict.tree}?recursive=1`), verdict.tree), candidateEntries)
+  const { kind, outside } = classifyDifferences(differences)
+  if (kind === "different") return reject(`tree differs outside release metadata in ${outside.length} path(s), first ${outside.slice(0, 3).join(", ")}`)
+  return { ok: true, comparison: { kind, differences }, source: {
+    runId: run.id, runAttempt: run.run_attempt, event: run.event, headSha: run.head_sha, createdAt: run.created_at ?? null,
+    previewFullJob: { id: judges[0].id, conclusion: judges[0].conclusion },
+    verdictArtifact: { id: artifact.id, name: artifact.name, digest: artifact.digest, attempt: verdictAttempt },
+    verdict: { decision: verdict.decision, runId: verdict.runId, attempt: verdict.attempt, workflow: verdict.workflow,
+      sha: verdict.sha, tree: verdict.tree },
+    imageVersion: images[0], lanes } }
+}
+
+/** Search the newest completed Quality runs of the artifact retention window for a source, newest first. */
+export async function findSource({ get, fetchVerdict, candidate, candidateEntries, now = new Date(), log = () => {} }) {
+  const since = new Date(now.getTime() - SOURCE_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10)
+  const listing = await get(`/actions/workflows/quality.yml/runs?status=completed&per_page=100&created=${encodeURIComponent(`>=${since}`)}`)
+  if (!Array.isArray(listing?.workflow_runs)) throw new Error("Quality run list is missing")
+  const runs = [...listing.workflow_runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)
+    .filter((run) => run?.id !== Number(candidate.runId)).slice(0, MAX_SOURCE_RUNS)
+  const inspected = []
+  for (const run of runs) {
+    let result
+    try { result = await verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries }) }
+    catch (error) { result = reject(`error: ${String(error?.message ?? error).slice(0, 300)}`) }
+    const entry = { runId: run?.id ?? null, attempt: run?.run_attempt ?? null, event: run?.event ?? null,
+      headSha: run?.head_sha ?? null, result: result.ok ? `source (${result.comparison.kind})` : "not used", reason: result.ok ? null : result.reason }
+    inspected.push(entry)
+    log(`source candidate run ${entry.runId} attempt ${entry.attempt} (${entry.event}): ${entry.result}${entry.reason ? `: ${entry.reason}` : ""}`)
+    if (result.ok) return { found: result, inspected, window: { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, listed: runs.length } }
+  }
+  return { found: null, inspected, window: { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, listed: runs.length } }
+}
+
+/**
+ * Rebuild the source tree from the candidate tree and the source's blobs of the differing paths, in a temporary index.
+ * Each blob is written with git hash-object, so its object ID is checked against its bytes. The source files are also
+ * written under filesDir for the build comparison.
+ */
+export async function rebuildSourceTree({ repo, candidateTree, differences, get, dir }) {
+  const files = []
+  mkdirSync(dir, { recursive: true })
+  const index = join(dir, "source.index")
+  rmSync(index, { force: true })
+  git(repo, ["read-tree", candidateTree], { env: { GIT_INDEX_FILE: index } })
+  for (const { path, source, candidate } of differences) {
+    if (!isReleaseMetadata(path)) throw new Error(`${path} is not release metadata`)
+    if (!source) {
+      git(repo, ["update-index", "--force-remove", "--", path], { env: { GIT_INDEX_FILE: index } })
+      files.push({ path, sha: null, size: null, inCandidate: Boolean(candidate) })
+      continue
+    }
+    if (source.type !== "blob" || !/^100(644|755)$/.test(source.mode)) throw new Error(`${path} is not a regular file in the source`)
+    const blob = await get(`/git/blobs/${source.sha}`)
+    if (blob?.sha !== source.sha || blob.encoding !== "base64" || typeof blob.content !== "string") throw new Error(`blob of ${path} is missing`)
+    const bytes = Buffer.from(blob.content, "base64")
+    const written = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: repo, input: bytes, env: gitEnv, encoding: "utf8" }).trim()
+    if (written !== source.sha) throw new Error(`blob of ${path} hashes to ${written}, not ${source.sha}`)
+    git(repo, ["update-index", "--add", "--cacheinfo", `${source.mode},${source.sha},${path}`], { env: { GIT_INDEX_FILE: index } })
+    const target = join(dir, "source-files", path)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, bytes)
+    files.push({ path, sha: source.sha, size: bytes.length, inCandidate: Boolean(candidate) })
+  }
+  const tree = git(repo, ["write-tree"], { env: { GIT_INDEX_FILE: index } }).trim()
+  rmSync(index, { force: true })
+  return { tree, files }
+}
+
+/** Search the lane inputs of the checkout for a mention of a release path. */
+export function scanReleaseReferences(repo) {
+  const files = git(repo, ["ls-files", "-z", "--", ...PREVIEW_INPUT_PATHSPECS]).split("\0").filter(Boolean).length
+  const result = spawnSync("git", ["grep", "-n", "-I", "-E", "-e", RELEASE_REFERENCE_PATTERN, "--", ...PREVIEW_INPUT_PATHSPECS],
+    { cwd: repo, encoding: "utf8", env: gitEnv, maxBuffer: 16 * 1024 * 1024 })
+  if (result.status !== 0 && result.status !== 1) throw new Error(`git grep failed with exit ${result.status}: ${result.stderr}`)
+  const matches = result.status === 0 ? result.stdout.split("\n").filter(Boolean).map((line) => line.slice(0, 300)) : []
+  return { pattern: RELEASE_REFERENCE_PATTERN, pathspecs: [...PREVIEW_INPUT_PATHSPECS], files, matches }
+}
+
+/** SHA-256 of each file of a build directory and of the sorted list. */
+export function buildDigest(dir) {
+  const files = []
+  const walk = (current) => {
+    for (const name of readdirSync(current).sort()) {
+      const path = join(current, name)
+      if (statSync(path).isDirectory()) walk(path)
+      else {
+        const bytes = readFileSync(path)
+        files.push({ path: relative(dir, path), size: bytes.length, sha256: sha256(bytes) })
+      }
+    }
+  }
+  walk(dir)
+  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  return { files: files.length, bytes: files.reduce((sum, file) => sum + file.size, 0), sha256: sha256(JSON.stringify(files)), list: files }
+}
+
+/**
+ * Build the Preview of the candidate checkout, then of the rebuilt source (the source files written over the differing
+ * paths), and restore the checkout. The checkout must be clean before and after.
+ */
+export function compareBuilds({ repo, dir, files, build }) {
+  const status = () => git(repo, ["status", "--porcelain", "--untracked-files=all"]).trim()
+  if (status()) throw new Error("checkout is not clean before the build comparison")
+  const candidate = build(join(dir, "build-candidate"))
+  let source
+  try {
+    for (const file of files) {
+      const target = join(repo, file.path)
+      if (file.sha === null) rmSync(target, { force: true })
+      else {
+        mkdirSync(dirname(target), { recursive: true })
+        writeFileSync(target, readFileSync(join(dir, "source-files", file.path)))
+      }
+    }
+    source = build(join(dir, "build-source"))
+  } finally {
+    const tracked = files.filter((file) => file.inCandidate).map((file) => file.path)
+    if (tracked.length) git(repo, ["checkout", "HEAD", "--", ...tracked])
+    for (const file of files) if (!file.inCandidate) rmSync(join(repo, file.path), { force: true })
+  }
+  if (status()) throw new Error("checkout is not clean after the build comparison")
+  return { candidate: { files: candidate.files, bytes: candidate.bytes, sha256: candidate.sha256 },
+    source: { files: source.files, bytes: source.bytes, sha256: source.sha256 }, equal: candidate.sha256 === source.sha256 }
+}
+
+function viteBuild(repo) {
+  return (outDir) => {
+    execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--config", "preview/vite.config.ts", "--outDir", outDir,
+      "--emptyOutDir", "--logLevel", "warn"], { cwd: repo, stdio: ["ignore", "inherit", "inherit"] })
+    return buildDigest(outDir)
+  }
+}
+
+const getJson = (token) => async (path) => {
+  const response = await fetch(`https://api.github.com/repos/${REPOSITORY}${path}`, { headers: {
+    Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } })
+  if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
+  return response.json()
+}
+
+const verdictFetcher = ({ token, get }) => ({ runId, attempt, metadataSha }) => verifiedArtifact({ repository: REPOSITORY, token, get,
+  runId, attempt, sha: metadataSha, metadataSha, suffix: "verdict", file: "verdict.json" })
+
+function checkoutState(repo) {
+  return { head: git(repo, ["rev-parse", "HEAD"]).trim(), tree: git(repo, ["rev-parse", "HEAD^{tree}"]).trim(),
+    dirty: git(repo, ["status", "--porcelain"]).trim().split("\n").filter(Boolean).length }
+}
+
+export function candidateOf(env, checkout) {
+  if (env.GITHUB_REPOSITORY !== REPOSITORY || !fullSha.test(env.GITHUB_SHA ?? "") || checkout.head !== env.GITHUB_SHA ||
+      checkout.dirty !== 0 || !fullSha.test(checkout.tree ?? "") || !/^[1-9]\d*$/.test(env.GITHUB_RUN_ID ?? "") ||
+      !/^[1-9]\d*$/.test(env.GITHUB_RUN_ATTEMPT ?? "")) throw new Error("reuse checkout or run identity is invalid")
+  return { repository: env.GITHUB_REPOSITORY, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, event: env.GITHUB_EVENT_NAME ?? null,
+    ref: env.GITHUB_REF ?? null, sha: checkout.head, tree: checkout.tree,
+    image: { os: env.ImageOS || null, version: env.ImageVersion || null } }
+}
+
+const writeJson = (path, value) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify(value, null, 2) + "\n") }
+const output = (env, values) => { if (env.GITHUB_OUTPUT) for (const [key, value] of Object.entries(values)) appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`) }
+const summary = (env, text) => { try { if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, text) } catch {} }
+
+export function proofMarkdown(proof) {
+  const lines = ["## Full Preview result reuse", ""]
+  if (proof.reuse) {
+    const s = proof.source
+    lines.push(`Reused: run ${s.runId} attempt ${s.verdictArtifact.attempt} (${s.event}), decision ${s.verdict.decision}, ` +
+      `tree ${s.verdict.tree}; this run's tree ${proof.candidate.tree}; comparison ${proof.comparison.kind}.`, "")
+    lines.push("| check | source | this run |", "| --- | --- | --- |",
+      `| tested commit | ${s.verdict.sha} | ${proof.candidate.sha} |`, `| tree | ${s.verdict.tree} | ${proof.candidate.tree} |`,
+      `| runner image | ${s.imageVersion} | ${proof.candidate.image.version} |`,
+      `| verdict artifact | ${s.verdictArtifact.id} ${s.verdictArtifact.digest} | |`)
+    for (const difference of proof.comparison.differences)
+      lines.push(`| ${difference.path} | ${difference.source?.sha ?? "absent"} | ${difference.candidate?.sha ?? "absent"} |`)
+    if (proof.comparison.kind === "release-metadata") {
+      lines.push(`| rebuilt source tree | ${proof.comparison.rebuiltTree} | |`,
+        `| release references in ${proof.comparison.scan.files} lane input files | ${proof.comparison.scan.matches.length} | |`,
+        `| Preview build SHA-256 | ${proof.comparison.builds.source.sha256} | ${proof.comparison.builds.candidate.sha256} |`)
+    }
+  } else lines.push(`Not reused: ${proof.reasons.join("; ")}. The nine lanes run in this attempt.`)
+  lines.push("", `Candidates inspected: ${proof.inspected.length} (window since ${proof.window?.since ?? "-"}).`, "")
+  if (proof.inspected.length) {
+    lines.push("| run | attempt | event | result | reason |", "| --- | --- | --- | --- | --- |")
+    for (const entry of proof.inspected) lines.push(`| ${entry.runId} | ${entry.attempt} | ${entry.event} | ${entry.result} | ${(entry.reason ?? "").replaceAll("|", "/")} |`)
+  }
+  return lines.join("\n") + "\n"
+}
+
+/** search: find a source and, for release metadata, rebuild the source tree and scan the lane inputs. */
+export async function searchCommand({ dir, env, repo = root, deps = {} }) {
+  let search
+  try {
+    const checkout = (deps.checkoutState ?? checkoutState)(repo)
+    const candidate = candidateOf(env, checkout)
+    if (candidate.attempt !== "1") {
+      search = { schema: REUSE_SCHEMA, kind: "none", candidate, inspected: [], window: null,
+        reasons: [`attempt ${candidate.attempt}: reuse is attempted only on attempt 1, so a re-run executes the nine lanes`] }
+    } else if (!candidate.image.version) {
+      search = { schema: REUSE_SCHEMA, kind: "none", candidate, inspected: [], window: null, reasons: ["runner image version is not known"] }
+    } else {
+      if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
+      const get = deps.get ?? getJson(env.GITHUB_TOKEN)
+      const fetchVerdict = deps.fetchVerdict ?? verdictFetcher({ token: env.GITHUB_TOKEN, get })
+      const candidateEntries = localTreeEntries(repo, candidate.tree)
+      const { found, inspected, window } = await findSource({ get, fetchVerdict, candidate, candidateEntries, now: deps.now,
+        log: (line) => console.log(line) })
+      search = { schema: REUSE_SCHEMA, kind: found ? found.comparison.kind : "none", candidate, inspected, window,
+        reasons: found ? [] : [`no accepted raw-pass full result for this tree or one differing only in release metadata among ${inspected.length} completed Quality run(s)`] }
+      if (found) {
+        search.source = found.source
+        search.comparison = { kind: found.comparison.kind, differences: found.comparison.differences }
+        if (found.comparison.kind === "release-metadata") {
+          const rebuilt = await rebuildSourceTree({ repo, candidateTree: candidate.tree, differences: found.comparison.differences, get, dir })
+          search.comparison.rebuiltTree = rebuilt.tree
+          search.comparison.sourceFiles = rebuilt.files
+          search.comparison.scan = scanReleaseReferences(repo)
+          if (rebuilt.tree !== found.source.verdict.tree) search.reasons.push(`rebuilt source tree ${rebuilt.tree} differs from ${found.source.verdict.tree}`)
+          if (search.comparison.scan.matches.length) search.reasons.push(`${search.comparison.scan.matches.length} lane input line(s) mention a release path`)
+          if (search.reasons.length) search.kind = "none"
+        }
+      }
+    }
+  } catch (error) {
+    search = { schema: REUSE_SCHEMA, kind: "none", reasons: [`search error: ${String(error?.message ?? error)}`], inspected: [] }
+  }
+  writeJson(join(dir, "search.json"), search)
+  output(env, { kind: search.kind })
+  console.log(`Full result reuse search: ${search.kind}${search.reasons.length ? `: ${search.reasons.join("; ")}` : ""}`)
+  return search
+}
+
+/** builds: compare the Preview build of the candidate and of the rebuilt source (release metadata only). */
+export function buildsCommand({ dir, repo = root, deps = {} }) {
+  let builds
+  try {
+    const search = JSON.parse(readFileSync(join(dir, "search.json"), "utf8"))
+    if (search.kind !== "release-metadata") throw new Error(`search kind is ${search.kind}`)
+    builds = compareBuilds({ repo, dir, files: search.comparison.sourceFiles, build: deps.build ?? viteBuild(repo) })
+  } catch (error) {
+    builds = { equal: false, error: String(error?.message ?? error) }
+  }
+  writeJson(join(dir, "builds.json"), builds)
+  console.log(`Preview build comparison: ${builds.equal ? `equal ${builds.candidate.sha256}` : `not equal${builds.error ? `: ${builds.error}` : ""}`}`)
+  return builds
+}
+
+/** decide: combine search.json and builds.json into proof.json and the step output reuse. */
+export function decideCommand({ dir, env }) {
+  let proof
+  try {
+    const search = JSON.parse(readFileSync(join(dir, "search.json"), "utf8"))
+    const reasons = [...(search.reasons ?? [])]
+    let builds = null
+    if (search.kind === "release-metadata") {
+      builds = existsSync(join(dir, "builds.json")) ? JSON.parse(readFileSync(join(dir, "builds.json"), "utf8")) : null
+      if (!builds?.equal) reasons.push(`Preview builds are not shown equal${builds?.error ? `: ${builds.error}` : ""}`)
+    }
+    const reuse = ["same-tree", "release-metadata"].includes(search.kind) && reasons.length === 0
+    proof = { schema: REUSE_SCHEMA, reuse, kind: reuse ? search.kind : "none", reasons, candidate: search.candidate ?? null,
+      source: search.source ?? null, comparison: search.comparison ? { ...search.comparison, builds } : null,
+      conditions: search.source ? { imageVersion: { source: search.source.imageVersion, candidate: search.candidate.image.version },
+        notCompared: [...NOT_COMPARED] } : null,
+      inspected: search.inspected ?? [], window: search.window ?? null }
+    if (proof.comparison) delete proof.comparison.sourceFiles
+  } catch (error) {
+    proof = { schema: REUSE_SCHEMA, reuse: false, kind: "none", reasons: [`decide error: ${String(error?.message ?? error)}`], inspected: [] }
+  }
+  writeJson(join(dir, "proof.json"), proof)
+  output(env, { reuse: proof.reuse ? "true" : "false" })
+  summary(env, proofMarkdown(proof))
+  console.log(`Full result reuse decision: ${proof.reuse ? `reuse run ${proof.source.runId} (${proof.kind})` : `run the nine lanes: ${proof.reasons.join("; ")}`}`)
+  return proof
+}
+
+/** Problems of the needs of the preview-full job when it judges a reuse. */
+export function reuseNeedsProblems(needs) {
+  const problems = []
+  if (needs?.plan?.result !== "success" || needs.plan.outputs?.full !== "true" || needs.plan.outputs?.date_only === "true")
+    problems.push("plan did not select an ordinary full run")
+  if (needs?.static?.result !== "success") problems.push("static did not succeed")
+  const reuse = needs?.["preview-full-reuse"]
+  if (reuse?.result !== "success" || reuse.outputs?.reuse !== "true" || !/^[1-9]\d*$/.test(reuse.outputs?.proof_attempt ?? ""))
+    problems.push("preview-full-reuse did not decide a reuse")
+  for (const name of ["preview-full-run1", "preview-full-review"])
+    if (needs?.[name]?.result !== "skipped") problems.push(`${name} is ${needs?.[name]?.result}, not skipped`)
+  return problems
+}
+
+/**
+ * judge: the preview-full verdict of a reuse. It authenticates this attempt's proof artifact, checks the source run
+ * again (job, verdict artifact ID and digest, verdict, commit, image, tree comparison), rebuilds the source tree and
+ * scans the lane inputs again for release metadata, and takes the build comparison from the authenticated proof.
+ */
+export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
+  mkdirSync(dir, { recursive: true })
+  let verdict
+  try {
+    if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
+    const needs = JSON.parse(env.NEEDS_JSON ?? "null")
+    const reasons = reuseNeedsProblems(needs)
+    if (reasons.length) throw new Error(reasons.join("; "))
+    const proofAttempt = needs["preview-full-reuse"].outputs.proof_attempt
+    const checkout = (deps.checkoutState ?? checkoutState)(repo)
+    const candidate = candidateOf(env, checkout)
+    const get = deps.get ?? getJson(env.GITHUB_TOKEN)
+    const metadataSha = await (deps.artifactHeadForCheckout ?? artifactHeadForCheckout)({ env, checkout, get })
+    const proofArtifact = await (deps.fetchProof ?? ((args) => verifiedArtifact(args)))({ repository: REPOSITORY, token: env.GITHUB_TOKEN, get,
+      runId: env.GITHUB_RUN_ID, attempt: proofAttempt, sha: env.GITHUB_SHA, metadataSha, prefix: PROOF_PREFIX, suffix: PROOF_SUFFIX, file: "proof.json" })
+    const proof = JSON.parse(proofArtifact.content)
+    if (proof?.schema !== REUSE_SCHEMA || proof.reuse !== true || !["same-tree", "release-metadata"].includes(proof.kind) ||
+        proof.candidate?.runId !== env.GITHUB_RUN_ID || proof.candidate?.attempt !== proofAttempt || proof.candidate?.sha !== candidate.sha ||
+        proof.candidate?.tree !== candidate.tree || proof.candidate?.repository !== REPOSITORY || !positive(proof.source?.runId))
+      throw new Error("reuse proof does not decide a reuse for this run, attempt and checkout")
+    const run = await get(`/actions/runs/${proof.source.runId}`)
+    const fetchVerdict = deps.fetchVerdict ?? verdictFetcher({ token: env.GITHUB_TOKEN, get })
+    const candidateEntries = localTreeEntries(repo, candidate.tree)
+    const checked = await verifySourceRun({ run, get, fetchVerdict, candidate: { ...candidate, image: proof.candidate.image }, candidateEntries })
+    if (!checked.ok) throw new Error(`source run ${proof.source.runId} no longer qualifies: ${checked.reason}`)
+    const source = checked.source
+    if (source.verdictArtifact.id !== proof.source.verdictArtifact?.id || source.verdictArtifact.digest !== proof.source.verdictArtifact?.digest ||
+        source.verdict.tree !== proof.source.verdict?.tree || source.verdict.sha !== proof.source.verdict?.sha || checked.comparison.kind !== proof.kind ||
+        JSON.stringify(checked.comparison.differences) !== JSON.stringify(proof.comparison?.differences))
+      throw new Error("source verdict, tree or differences differ from the proof")
+    const comparison = { kind: checked.comparison.kind, differences: checked.comparison.differences }
+    if (comparison.kind === "release-metadata") {
+      const rebuilt = await rebuildSourceTree({ repo, candidateTree: candidate.tree, differences: comparison.differences, get, dir })
+      comparison.rebuiltTree = rebuilt.tree
+      comparison.scan = scanReleaseReferences(repo)
+      comparison.builds = proof.comparison?.builds ?? null
+      if (rebuilt.tree !== source.verdict.tree) throw new Error(`rebuilt source tree ${rebuilt.tree} differs from ${source.verdict.tree}`)
+      if (comparison.scan.matches.length) throw new Error(`${comparison.scan.matches.length} lane input line(s) mention a release path`)
+      const builds = comparison.builds
+      if (builds?.equal !== true || builds.candidate?.sha256 !== builds.source?.sha256 || !/^[0-9a-f]{64}$/.test(builds.candidate?.sha256 ?? ""))
+        throw new Error("the proof does not show equal Preview builds")
+    }
+    verdict = { schemaVersion: 2, verdict: "pass", decision: "reused-full", reasons: [], runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT,
+      repository: REPOSITORY, workflow: env.GITHUB_WORKFLOW_REF ?? null, sha: candidate.sha, tree: candidate.tree,
+      proofArtifact: { id: proofArtifact.id, name: proofArtifact.name, digest: proofArtifact.digest, attempt: Number(proofAttempt) },
+      source, comparison, conditions: { imageVersion: { source: source.imageVersion, candidate: proof.candidate.image.version,
+        judge: env.ImageVersion || null }, notCompared: [...NOT_COMPARED] },
+      verification: "the nine lanes did not run in this run; the source run's raw-pass verdict is reused for identical lane inputs" }
+  } catch (error) {
+    verdict = { schemaVersion: 2, verdict: "fail", decision: "reused-full", reasons: [String(error?.message ?? error)],
+      runId: env.GITHUB_RUN_ID ?? null, attempt: env.GITHUB_RUN_ATTEMPT ?? null, sha: env.GITHUB_SHA ?? null }
+  }
+  writeJson(join(dir, "verdict.json"), verdict)
+  if (verdict.verdict === "pass") summary(env, proofMarkdown({ reuse: true, source: verdict.source, candidate: { sha: verdict.sha, tree: verdict.tree,
+    image: { version: verdict.conditions.imageVersion.candidate } }, comparison: verdict.comparison, inspected: [], window: null }))
+  else summary(env, `## Full Preview result reuse\n\nThe reuse judge failed: ${verdict.reasons.join("; ")}\n`)
+  console.log(JSON.stringify(verdict, null, 2))
+  return verdict
+}
+
+export async function commandMain(argv, env = process.env, deps = {}) {
+  const [command, target] = argv
+  if (!["search", "builds", "decide", "judge"].includes(command) || !target || argv.length !== 2)
+    throw new Error("usage: full-reuse.mjs <search|builds|decide|judge> <directory>")
+  const dir = resolve(target)
+  mkdirSync(dir, { recursive: true })
+  if (command === "search") { await searchCommand({ dir, env, deps }); return 0 }
+  if (command === "builds") { buildsCommand({ dir, deps }); return 0 }
+  if (command === "decide") { decideCommand({ dir, env }); return 0 }
+  const verdict = await judgeCommand({ dir, env, deps })
+  return verdict.verdict === "pass" ? 0 : 1
+}
+
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)))
+  process.exit(await commandMain(process.argv.slice(2)))

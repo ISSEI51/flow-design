@@ -22,7 +22,7 @@ try {
 
 const expectedJobs = [
   "plan", "static", "site-browser", "registry-install", "preview-scoped-lane", "preview-scoped",
-  "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full",
+  "preview-full-reuse", "preview-full-lane", "preview-full-run1", "preview-full-review", "preview-full",
   "skills-package", "skills-fixtures",
 ]
 for (const name of expectedJobs) {
@@ -99,9 +99,23 @@ if (preview && !full) {
 requireResult("skills-package", skills ? "success" : "skipped")
 requireResult("skills-fixtures", skillsFixtures ? "success" : "skipped")
 
+// preview-full-reuse runs for every full scope except date_only. It succeeds whether or not it reuses; its output
+// reuse is "true" only with an uploaded proof, and then the nine lanes, the raw aggregate and the review are skipped
+// and preview-full judges the reuse (scripts/quality/full-reuse.mjs).
+const reuseValue = needs["preview-full-reuse"]?.outputs?.reuse
+let reuse = false
+if (full && !dateOnly) {
+  requireResult("preview-full-reuse", "success")
+  if (reuseValue !== "true" && reuseValue !== "false") {
+    problems.push(`preview-full-reuse.outputs.reuse: expected true or false, got ${reuseValue ?? "missing"}`)
+  }
+  reuse = reuseValue === "true"
+} else {
+  requireResult("preview-full-reuse", "skipped")
+}
 if (full) {
   requireResult("preview-full", "success")
-  if (dateOnly) {
+  if (dateOnly || reuse) {
     requireResult("preview-full-lane", "skipped")
     requireResult("preview-full-run1", "skipped")
     requireResult("preview-full-review", "skipped")
@@ -135,6 +149,7 @@ const verdict = {
   runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
   sha: process.env.GITHUB_SHA ?? null,
   verdict: problems.length ? "fail" : "pass",
+  fullResultReused: reuse,
   problems,
   results: Object.fromEntries(expectedJobs.map((name) => [name, result(name) ?? null])),
 }
