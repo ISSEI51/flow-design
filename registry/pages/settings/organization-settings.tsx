@@ -142,11 +142,11 @@ const monthLabels = Array.from({ length: 12 }, (_, i) => `${i + 1}月`)
 /** 保存の直前の権限の確認で、送らなかった。short は見える短い文（原因だけ。権限の確認中と、権限がない場合を見分けられるようにする） */
 class NotSentError extends Error {
   readonly outcome = "failed"
-  constructor(
-    message: string,
-    readonly short: string
-  ) {
+  // 引数の readonly（parameter property）は使わない。利用者の Vite の既定（erasableSyntaxOnly）で型の確認が失敗する
+  readonly short: string
+  constructor(message: string, short: string) {
     super(message)
+    this.short = short
   }
 }
 
