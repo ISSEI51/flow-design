@@ -502,6 +502,23 @@ Observations:
 - Codex A-pre reports the range of its contrast ratios instead of each pair with its ratio, which **Before finishing** asks for.
 - Codex F-pre keeps the refresh button's label 再試行 while it reloads after an error; the label changes when the response arrives.
 
+### Decisions after the pre-checks (2026-12-15)
+
+After the pre-checks of `0e1cbc1` above, the coordinator decided:
+
+- The design-source links move with the Registry pin, so that each item's document matches its Registry version. From `47e446f`, `check-package.mjs` requires every Flow Design source link and raw URL in the package to use the release commit named in the **Registry pin**. The pin waits on the owner's decision about Registry `v0.1.2`: `v0.1.2` if it is released first, otherwise `v0.1.1` (the site-only path). Either change is one commit; the final tree is frozen after it.
+- `SKILL.md` adds two rules (`47e446f`, `skills/flow-design` tree `5a02b42e52c2f314376e664d0dbcc211c41fc34a`): do not show a notice or label text that marks the screen or a result as a demo or not connected unless the request says the screen is shown to users as a demo, and state it in the final report and the code instead; a range of contrast ratios does not replace the list of pairs with their ratios. `implementation.md` states the same condition for the demo notice.
+
+### Pre-check of `47e446f` (2026-12-14, not a final run)
+
+Codex A ran once (en) on `47e446f` to check the two rules above, in the environment of the pre-checks of `0e1cbc1`; the fixtures are unchanged (tree `94d66e5f1a0e1c783b4ad72657f33ce5d42742e2`). The session took 491 s and the hold 539 s (17:27:40Z to 17:36:39Z UTC), with no wait for the client lock. The load average was 2.86 at the hold start, 19.96 after the session, and 28.23 at the hold end, and seven processes, none from these runs, were waiting for the shared test lock.
+
+- **Demo notice:** none on screen. The result reads 請求書 INV-104 を送信しました。 The code states `// Fixture-only operation: this checkout has no invoice delivery API.` (`src/App.tsx:24`), and the final report states that INV-104 has not been delivered because the checkout has only a local send simulation. Codex A-pre on `0e1cbc1` showed 操作デモです。実際の請求書は送信されません。 and 送信済み（デモ）.
+- **Contrast pairs:** the final report lists four pairs, each with its ratio to four decimals (`#202020` on `#ffffff` 16.2933:1, `#ffffff` on `#262626` 15.1335:1, `#262626` on `#f5f5f5` 13.8810:1, `#262626` on `#ffffff` 15.1335:1). Codex A-pre gave only a range.
+- **Evaluator,** in each checked state at 390 px and 1280 px (initial, pending, result, keyboard result, preview): no horizontal scroll and no contrast failure (lowest 7.894:1). While sending, the send button is `aria-busy` (the Button's `loading` state), a visually hidden status announces 請求書 INV-104 を送信しています, and no shown text appears only in the pending state. The heights of the button and its ancestors, and the top of each following element, are the same in the initial, pending, and result states (at 390 px: 48, 108, 251, and 544 px). A double click recorded one send at both widths.
+
+Records: `r3/runs/codex/A-pre2/`, `r3/plan-pre2.txt`, `r3/chain-pre2.log`.
+
 ### Follow-up runs H1 and H2 (2026-12-08)
 
 Two Claude Code sessions ran task H with a draft of the text rules (`604540a` in draft pull request #46, not on this branch). H1 (Japanese) failed one criterion: the calculation method stayed always visible. Its 68-byte `TMPDIR` kept the Playwright MCP server from starting, so the client did not check the page in a browser. H2 (English) passed every H criterion and checked the page itself at 375 and 1200 px. The raw records of H1 and H2 were deleted with the 2026-12-08 evidence root; the [#46 record](https://github.com/ISSEI51/flow-design/blob/92f3109d7d2d0f3db177760e5a1273c86681c399/docs/agent-skills/followup-persistent-copy.md) (Japanese) keeps their summary and hashes. This branch took the H fixture, its rubric row, and the `TMPDIR` observation from #46, and shortened the draft's text rules into `5b0caec`.
