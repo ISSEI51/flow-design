@@ -475,7 +475,7 @@ export function CustomerForm({
                 )}
               </div>
               <div className="relative">
-                <Input {...text("address")} autoComplete="street-address" className={zipState === "loading" ? "pe-11" : undefined} />
+                <Input {...text("address")} autoComplete="street-address" className={cn(zipState === "loading" ? "pe-11" : undefined, "focus:pe-11")} />
                 {zipState === "loading" && (
                   <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-zip-loading`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
                 )}

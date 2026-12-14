@@ -595,6 +595,24 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
     })
   }
 
+  // 住所を探している間に住所の入力欄へフォーカスを移しても、探し終わったときに末尾の余白を変えない（WebKit は、フォーカスのある
+  // 入力欄の余白が変わると、その入力欄へスクロールする。forms.md）
+  test("postal code: an address input that has focus keeps its end padding when the lookup ends", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/#/create-edit")
+    await fast(page)
+    await server(page, (s) => (s.latency.autofill = 2500))
+    await page.locator("#ce-zip").fill("1000001")
+    await expect(page.getByTestId("ce-zip-loading")).toBeVisible()
+    const address = page.locator("#ce-address")
+    await address.focus()
+    const padding = () => address.evaluate((el) => getComputedStyle(el).paddingInlineEnd)
+    const loading = await padding()
+    await expect(page.getByTestId("ce-zip-loading")).toHaveCount(0, { timeout: 10_000 })
+    await expect(address).toBeFocused()
+    expect(await padding(), "the end padding changed when the lookup ended").toBe(loading)
+  })
+
   /**
    * 招待する を、画面に入れてから押す（画面の外の位置を押すと、ボタンではなく html を押す。独立レビュー M3）。
    * 押す位置はボタンの高さの 85%（下の端の近く。ボタンが 21px 上へ動くと、離す位置がボタンの外になる）。押す位置がボタンであることを確かめる
@@ -1392,15 +1410,23 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
 
   // Item 43：確認中は入力欄の中の Loading で示し、次へ の近く（SaveBlockerNotice）に行を出さない（結果が届いて行が消えると、
   // 理由がボタンの上にある狭い配置でボタンが動くため）。「利用人数を確認しています」は支援技術にだけ伝える
-  test("while the seats are checked, a Loading is shown inside the input and no checking line is drawn near Next", async ({ page }) => {
+  test("while the seats are checked, a Loading is shown inside the input and no checking line is drawn near Next; the end padding stays while the input has focus", async ({ page }) => {
     await toTerms(page)
     await choose(page, page.locator("#ms-plan"), /^ライト/)
     await server(page, (s) => (s.latency.check = 2500))
-    await page.locator("#ms-seats").fill("8")
+    const seats = page.locator("#ms-seats")
+    await seats.fill("8")
     await expect(page.getByTestId("ms-seats-checking")).toBeVisible()
     const drawn = () => page.getByTestId("ms-notice").evaluate((el) => [...el.querySelectorAll("p")].filter((p) => p.getBoundingClientRect().height > 1 && /確認しています/.test(p.textContent ?? "")).length)
     expect(await drawn()).toBe(0)
+    await expect(seats).toBeFocused()
+    const padding = () => seats.evaluate((el) => getComputedStyle(el).paddingInlineEnd)
+    const checking = await padding()
     await expect(page.getByTestId("ms-seats-checking")).toHaveCount(0, { timeout: 10_000 })
+    // フォーカスがある間は、確認が終わっても末尾の余白を変えない（WebKit は、フォーカスのある入力欄の余白が変わると、その入力欄へ
+    // スクロールする。forms.md）
+    await expect(seats).toBeFocused()
+    expect(await padding(), "the end padding changed when the check ended").toBe(checking)
   })
 
   test("a failed seats check blocks the step and can be checked again", async ({ page }) => {

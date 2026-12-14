@@ -368,7 +368,8 @@ export function ContractWizard({
               <div className="flex flex-wrap items-center gap-2">
                 {/* 確認中は、入力欄の中の末尾の Loading で示す。操作の行の「確認しています」は支援技術にだけ伝える（Item 43、SaveBlockerNotice） */}
                 <div className="relative w-32 max-w-full">
-                  <Input {...form.inputProps("seats")} id={id("seats")} inputMode="numeric" className={seatsStatus === "validating" ? "pe-11" : undefined} />
+                  {/* フォーカスがある間は末尾の余白を固定する（WebKit のスクロール。forms.md） */}
+                  <Input {...form.inputProps("seats")} id={id("seats")} inputMode="numeric" className={`${seatsStatus === "validating" ? "pe-11" : ""} focus:pe-11`} />
                   {seatsStatus === "validating" && (
                     <LoaderCircle aria-hidden="true" data-testid={`${idPrefix}-seats-checking`} className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" />
                   )}
