@@ -296,9 +296,10 @@ function staleUnfairNote(ranges: { cumulative: ComparisonRange; point: Compariso
   const p = unfairReason(ranges.point)
   if (!c && !p) return null
   if (inProgress) {
-    const what = c && p ? null : c ? (locale === "en" ? "totals and rates" : "期間の合計と率の") : locale === "en" ? "point-in-time metrics" : "時点の指標の"
-    // 「増減なし」（変化がない）と読める文にしない
-    return locale === "en" ? `Changes${what ? ` in ${what}` : ""} not shown (today is still being aggregated)` : `${what ?? ""}増減は示しません（今日は集計の途中）`
+    const what = c && p ? null : c ? (locale === "en" ? "Totals and rates" : "期間の合計と率の") : locale === "en" ? "Point-in-time metrics" : "時点の指標の"
+    // 「増減なし」（変化がない）と読める文にしない。更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）。
+    // 英語は短くする：1280px の画面で、Comparison Report の「主要な差」の見出しの右に収まる（指標の「Cannot compare」と同じ語）
+    return locale === "en" ? `${what ? `${what} not` : "Not"} compared (today in progress)` : `${what ?? ""}増減は示しません（今日は集計の途中）`
   }
   return unfairNote(ranges, false, locale)?.replace(/[。.]$/, "") ?? null
 }
