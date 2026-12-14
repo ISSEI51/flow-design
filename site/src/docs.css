@@ -3,7 +3,7 @@
 .docs-index h1,.docs-heading h1,.docs-general h1{font-size:clamp(2.7rem,5vw,5.6rem);line-height:1.08;letter-spacing:-.065em;margin:1.4rem 0}
 html[lang="en"] .docs-index h1{font-size:clamp(2.7rem,4.65vw,5.2rem);letter-spacing:-.04em}
 .docs-index header>p:last-child,.docs-heading>p:last-child,.docs-lead{font-size:clamp(1.05rem,1.5vw,1.3rem);line-height:1.8;color:var(--muted-foreground);max-width:750px}
-.docs-entry-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 2rem;padding-bottom:5rem}
+.docs-entry-links{scroll-margin-top:2rem;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 2rem;padding-bottom:5rem}
 .docs-entry-links a{min-height:4.25rem;padding:1.15rem 0;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:1rem;font-size:1.25rem;letter-spacing:-.03em}
 .docs-entry-links a:hover{text-decoration:underline;text-underline-offset:5px}
 .docs-index-group li a:hover,.docs-related a:hover{background:var(--muted)}
