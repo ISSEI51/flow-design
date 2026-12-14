@@ -150,12 +150,12 @@ PRのrunの途中でbase branchが進み、GitHubがPRのmerge commit（`merge_c
 
 再利用の元（source）は、次をすべて満たすrunの中で最も新しい1件である。
 
-- このrepositoryのQuality workflow（`.github/workflows/quality.yml`）の、`main` へのpushまたはPR（forkのPRを除く）のrunで、状態がcompletedである。検索の時刻から7日以内（artifactの保存期間）に作成されたrunを、新しい順に最大30件調べる。30件の上限は、APIを呼ばずに分かる条件（このrun自身、fork、別のworkflow、`main` へのpushとPR以外のevent）を満たすrunだけに数え、満たさないrunの数を記録（`window.skipped`）に残す。変更範囲限定のrunと取り消されたrunは、jobを読まないと分からないため、30件に数える。
+- このrepositoryのQuality workflow（`.github/workflows/quality.yml`）の、`main` へのpushまたはPR（forkのPRを除く）のrunで、状態がcompletedである。検索は、検索の時刻から7日以内（artifactの保存期間）に作成されたrunを、状態を問わずに一覧し、最後の状態の変化（`updated_at`）の新しい順に最大30件調べる。`updated_at` はrunの再実行でも新しくなるため、前に作成されたrunの再実行の結果は、その後に作成されたrunの結果より先に調べる。completedでないrunは元にしないが、下の失敗の確認には使う。30件の上限は、APIを呼ばずに分かる条件（このrun自身、fork、別のworkflow、`main` へのpushとPR以外のevent）を満たすrunだけに数え、満たさないrunの数を記録（`window.skipped`）に残す。変更範囲限定のrun、取り消されたrun、completedでないrunは、jobやartifactを読まないと分からないため、30件に数える。
 - 最新のattemptの `preview-full` jobがsuccessである。その判定のartifact `preview-full-<run>-<attempt>-verdict`（最新のattempt以下で番号の最も大きいもの。「Re-run failed jobs」のattemptは前のattemptの `preview-full` を引き継ぐ）を、GitHubのartifact IDとZIPのSHA-256で認証する。そのartifactの保存期限（`expires_at`）が検索の時刻から6時間以上先である（判定器と、`preview-full` だけの「Re-run failed jobs」が後で同じartifactを取得するため）。
 - 判定が `verdict: "pass"`、`decision: "raw-pass"` である。9 laneのすべてのtestが合格したことを表し、失敗の個別評価（`evaluated-failures`）と再利用した結果（`reused-full`）は元にしない。9 laneの名前、laneごとの失敗0件、終了コード0、`tests` が `expected` と `skipped` の和であること、laneのartifactのIDとdigest、laneごとのrunner imageの記録を確かめる。
 - 判定に記録されたcommit（pushではrunのhead、PRではmerge commitで、第2親がrunのhead）のtreeが、GitHubの `GET /commits/<sha>` でも判定のtreeと一致する。
 
-検索は新しい順にrunを調べるため、元より前に調べたrunは元より新しい。そのrunの中に、このrunと同じlaneの入力（同じtree、またはrelease metadataだけが違うtree）で失敗したtestを報告したものがあれば、検索をそこで止め、再利用しない（9 laneを実行する）。同じ内容で後から失敗したtestがあるのに、前の合格を使わないためである。失敗の報告は、そのrunの判定（`preview-full` の `verdict.json`。判定の失敗と、失敗を審査して合格にした `evaluated-failures` を含む）の `failedTests` と、判定にない場合はraw集約（`preview-full-run1` の `raw-verdict.json`）の `failedTests` で読む。取り消されたrunや、laneの記録が欠けたrunは `failedTests` が空で、検索を止めない。判定とraw集約のどちらも読めないrunは考慮しない。失敗を報告したrunのtreeの比較で誤りが起きた場合は、検索を止める。
+検索は最後の状態の変化の新しい順にrunを調べるため、元より前に調べたrunは、元より後に状態が変わったrunである。そのrunの中に、このrunと同じlaneの入力（同じtree、またはrelease metadataだけが違うtree）で失敗したtestを報告したものがあれば、検索をそこで止め、再利用しない（9 laneを実行する）。同じ内容で後から失敗したtestがあるのに、前の合格を使わないためである。completedでないrun（raw集約の失敗が審査を待っているrun、再実行の途中のrun）も、すでに報告した失敗で検索を止める。失敗の報告は、そのrunの最新の判定（`preview-full` の `verdict.json`。判定の失敗と、失敗を審査して合格にした `evaluated-failures` を含む）の `failedTests` で読む。判定がない、読めない、`failedTests` かtreeを持たない、または最新のraw集約より古い場合は、最新のraw集約（`preview-full-run1` の `raw-verdict.json`）の `failedTests` も読む。元の条件のどこで元にならなかったrunでも、この確認はjobの結果に関係なくartifactの一覧から行う（判定のartifactをすでに読んだ場合は、もう一度downloadしない）。判定もraw集約もないrun（変更範囲限定のrun、raw集約の前に取り消されたrun）と、`failedTests` が空のrunは、検索を止めない。一覧にある判定かraw集約をdownloadできないか、JSONとして読めない場合は、失敗を報告している可能性があるため検索を止める。ただし、同じrunの読めた記録のtreeがrelease metadata以外で違う場合は止めない。artifactの一覧の取得やtreeの比較で誤りが起きた場合も、検索を止める。
 
 検索は、GitHubのAPIの要求を1回あたり150件まで送る（同じGETは1回だけ送り、artifactのdownloadも数える）。上限に達すると検索を止め、再利用しない。`GITHUB_TOKEN` の要求はrepositoryごとに1時間1,000件までで、実行中の他のQualityのrunの判定器（`parallel-full-ci.mjs`）と共有する。そのため、検索の前に `GET /rate_limit`（この要求は上限に数えない）で残りを読み、300件より少なければ検索せずに9 laneを実行する。残りの値（検索の前と後）と送った要求の数を `search.json` の `rateLimit` と `requests` に記録する。
 
@@ -178,6 +178,8 @@ PRのrunの途中でbase branchが進み、GitHubがPRのmerge commit（`merge_c
 - release-metadataの場合、Viteのdev serverだけが実行するcode（`import.meta.env.DEV` の分岐など）と、laneのcodeが計算したpathやdirectoryの一覧で読むfile。laneはdev server（`preview/playwright.config.ts` の `webServer`）を検品し、生成物の比較はproduction buildだけを比べる。これらを調べるのは参照の検査（laneのinputの文字列の検索）だけである。
 
 aptのpackageの版とrunnerのhardwareは、1つのrunのlaneの間でも異なり、9 laneを実行する場合もそろえていない。
+
+失敗の確認が見ないものは次のとおりである。検索の時刻の7日前より前に作成されたrunは、その後に再実行されても一覧に入らない（GitHubのrunの一覧は作成の時刻でだけ絞れる）。そうしたrunの再実行が同じ入力で失敗しても、検索は止まらない。`updated_at` が結果と関係なく新しくなる場合（GitHubが `updated_at` を変える操作の一覧は確認していない）は、そのrunを先に調べるだけで、失敗の確認は減らない。ただし、そのrunが元の条件を満たせば、それより後の失敗を調べる前に元になる。
 
 `preview-full-reuse` は、調べたrunごとの結果と理由、選んだ元、比較の内容を `proof.json`（artifact `preview-reuse-<run>-<attempt>-proof`。`search.json`、`builds.json` も含む）とjob summaryの表に残す。各stepは `continue-on-error` で、検索の誤り、timeout、proofのuploadの失敗のどれでも出力 `reuse` は `false` になり、9 laneを実行する。stepの制限時間（検索6分、`npm ci` 5分、buildの比較5分、判断2分、合計18分）はjobの制限時間（25分）より短く、遅いstepはjobのtimeoutではなく `reuse=false` で終わる。job自体が失敗または取消になった場合（checkout、setup-node、runnerの喪失）も、9 laneと `preview-full-run1` は実行する。9 laneを省くのは、jobがsuccessで出力 `reuse` が `true` の場合だけである。
 
