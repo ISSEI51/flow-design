@@ -467,13 +467,13 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     expect(after.y, `the pressed option moved while the check ${phase}`).toBeCloseTo(before.y, 0)
   }
 
-  const CREATE_CASES: { pointer: Pointer; phase: Phase }[] = [
-    { pointer: "mouse", phase: "appears" },
-    { pointer: "mouse", phase: "disappears" },
-    { pointer: "touch", phase: "appears" },
-    { pointer: "touch", phase: "disappears" },
-  ]
-  for (const { pointer, phase } of CREATE_CASES) {
+  const CREATE_CASES = [
+    ["mouse", "appears"],
+    ["mouse", "disappears"],
+    ["touch", "appears"],
+    ["touch", "disappears"],
+  ] as const
+  for (const [pointer, phase] of CREATE_CASES) {
     test(`Record Create (sheet): a ${pointer} press held on 中部 while the check ${phase} selects and saves 中部`, { tag: pointer === "mouse" ? "@webkit" : [] }, async ({ page, browserName, isMobile }) => {
       test.skip(pointer === "touch" && (browserName !== "chromium" || !isMobile), "タッチで押し続ける操作は、Chromium の CDP（タッチを使う端末の設定）だけで行えるため")
       const prefix = "record-create-sheet"
