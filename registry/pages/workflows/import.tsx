@@ -225,6 +225,19 @@ function ImportPageBody({ copy: copyProp, access, idPrefix = "import", ...rest }
   // （別の利用者と組織では、製品が画面ごと作り直す）
   const [mounted, setMounted] = React.useState(false)
   if (!mounted && access.status !== "checking") setMounted(true)
+  // 確認中（granted 以外）に手順を隠す時、手順の中にあったフォーカスを覚え、手順を再び示した時に戻す。
+  // 隠した要素からは、ブラウザがフォーカスを外して本文（body）へ移す
+  const flowRef = React.useRef<HTMLDivElement>(null)
+  const lostFocus = React.useRef<LostFocus>(null)
+  React.useLayoutEffect(() => {
+    if (!mounted) return
+    if (granted) {
+      restoreLostFocus(lostFocus, `${idPrefix}-heading`)
+      return
+    }
+    const active = document.activeElement
+    if (active instanceof HTMLElement && flowRef.current?.contains(active)) lostFocus.current = active
+  }, [granted, mounted, idPrefix])
   const { title } = copy
   return (
     <PageLayout width="standard" data-testid={idPrefix}>
@@ -255,7 +268,8 @@ function ImportPageBody({ copy: copyProp, access, idPrefix = "import", ...rest }
         />
       )}
       {mounted && (
-        <div hidden={!granted} className={granted ? undefined : "hidden"}>
+        <div ref={flowRef} hidden={!granted} className={granted ? undefined : "hidden"}>
+          <LostFocusContext.Provider value={lostFocus}>
           <ImportFlow
             {...rest}
             copy={copy}
@@ -266,9 +280,61 @@ function ImportPageBody({ copy: copyProp, access, idPrefix = "import", ...rest }
             verified={granted && access.verified}
             onRetryAccess={granted ? access.onRetry : undefined}
           />
+          </LostFocusContext.Provider>
         </div>
       )}
     </PageLayout>
+  )
+}
+
+/**
+ * 認可の確認の間に外れたフォーカス。要素（手順を隠した時にフォーカスがあった要素）、
+ * または id（再確認で作り直される要素。外れる時にフォーカスがあった「確認」）
+ */
+type LostFocus = HTMLElement | string | null
+const LostFocusContext = React.createContext<React.RefObject<LostFocus> | null>(null)
+
+/**
+ * 外れたフォーカスを戻す。フォーカスが本文（body）にある場合だけ移す（確認の間に利用者が移したフォーカスは奪わない）。
+ * 要素がまだない（結果を取得し直している）か隠れている場合は、覚えたまま次の機会（要素を作った時、手順を示した時）を待つ。
+ * fallback：手順を隠した時の要素が、手順を再び示した時にない場合の移動先（手順の見出し）
+ */
+function restoreLostFocus(lost: React.RefObject<LostFocus>, fallback?: string) {
+  const target = lost.current
+  if (!target) return
+  const active = document.activeElement
+  if (active && active !== document.body) {
+    lost.current = null
+    return
+  }
+  const found = typeof target === "string" ? document.getElementById(target) : target.isConnected ? target : target.id ? document.getElementById(target.id) : null
+  const element = found ?? (typeof target === "string" || !fallback ? null : document.getElementById(fallback))
+  if (!element) return
+  element.focus()
+  if (document.activeElement === element) lost.current = null
+}
+
+/**
+ * 認可の再確認（verified が false の間）や結果の取得し直しで、別の位置に作り直される要素の ref（id が必要）。
+ * 外れる時にフォーカスがあれば id を覚え、作り直された時にフォーカスを戻す
+ */
+function useKeepFocus() {
+  const lost = React.useContext(LostFocusContext)
+  const node = React.useRef<HTMLElement | null>(null)
+  return React.useCallback(
+    (element: HTMLElement | null) => {
+      if (!lost) return
+      if (element) {
+        node.current = element
+        restoreLostFocus(lost)
+        return
+      }
+      const previous = node.current
+      node.current = null
+      // React は、要素を DOM から外す前に ref を外す。この時点では、外れる要素がまだフォーカスを持つ
+      if (previous?.id && document.activeElement === previous) lost.current = previous.id
+    },
+    [lost]
   )
 }
 
@@ -936,6 +1002,8 @@ function PendingNotice({ pending, message, onCheck, idPrefix }: { pending: Pendi
   const t = usePageText()
   const locale = usePageLocale()
   const what = pending?.kind === "retry" ? t("再処理") : t("取り込み")
+  // 「確認」は、認可の再確認（結果の手順の表示を切り替える）と結果の取得し直しで作り直される。フォーカスを作り直した「確認」へ戻す
+  const keepFocus = useKeepFocus()
   return (
     <>
       {pending && (pending.status === "unknown" || pending.status === "checking") && (
@@ -943,7 +1011,7 @@ function PendingNotice({ pending, message, onCheck, idPrefix }: { pending: Pendi
           <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Could not confirm whether ${what.toLowerCase()} started` : <>{what}{t("を始められたかを確認できていません")}</>}</AlertTitle>
           <AlertDescription className="[word-break:auto-phrase]">{locale === "en" ? `No response was received. ${what} may have started. Check its status before starting it again.` : <>{t("応答を受け取れませんでした。")}{what}{t("が始まっている場合があります。もう一度始める前に、「確認」で確かめてください。")}</>}</AlertDescription>
           <AlertAction>
-            <Button id={`${idPrefix}-check-start`} size="sm" variant="secondary" loading={pending.status === "checking"} onClick={onCheck} data-testid={`${idPrefix}-check-start`}>
+            <Button ref={keepFocus} id={`${idPrefix}-check-start`} size="sm" variant="secondary" loading={pending.status === "checking"} onClick={onCheck} data-testid={`${idPrefix}-check-start`}>
               {locale === "en" ? "Check status" : t("確認")}
             </Button>
           </AlertAction>
