@@ -834,78 +834,87 @@ test.describe("a company-name rule error that appears on blur does not move the 
     "too-long": { short: "80 文字以内にしてください", full: "会社名は 80 文字以内で入力してください" },
   } as const
 
-  const CASES = [
-    ["create", "empty", "mouse"],
-    ["create", "empty", "touch"],
-    ["create", "too-long", "mouse"],
-    ["edit", "empty", "mouse"],
+  /** 会社名に規則のエラーがある状態で地域を押し、押している間（タッチでは離した後）に地域の trigger が動かないこと、選んだ地域が保存されることを確かめる */
+  async function pressRegionWhileRuleErrorAppears(page: Page, surface: "create" | "edit", rule: keyof typeof COPY, pointer: Pointer) {
+    const prefix = `record-${surface}`
+    if (surface === "create") {
+      await open(page, "#/pages-record-create")
+      await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    } else {
+      await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+      await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+      await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+      const loaded = await page.locator(`#${prefix}-name`).inputValue()
+      await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
+    }
+    const name = page.locator(`#${prefix}-name`)
+    const region = page.locator(`#${prefix}-region`)
+    const current = (await region.textContent())!.trim()
+    const choice = current.includes("中部") ? "近畿" : "中部"
+    // 利用者の操作：会社名を空にする（または長すぎる名前にする）。会社名にフォーカスがあるまま、地域を押す
+    await name.fill("仮")
+    await name.fill(rule === "empty" ? "" : "あ".repeat(81))
+    await expect(name).toBeFocused()
+    await expect(name).not.toHaveAttribute("aria-invalid", "true")
+    await region.scrollIntoViewIfNeeded()
+    await frames(page, 2)
+    const before = (await region.boundingBox())!
+    const release = await press(page, pointer, before.x + before.width / 2, before.y + before.height / 2)
+    await frames(page, 2)
+    if (pointer === "mouse") {
+      // mousedown で blur が起きる。押している間にエラーを示す（一覧が閉じるまで待たない）。配置は変えない
+      await expect(name).toHaveAttribute("aria-invalid", "true")
+      await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
+      const during = (await region.boundingBox())!
+      await release()
+      expect(during.y, "the region trigger moved while it was pressed").toBeCloseTo(before.y, 0)
+      expect(during.x).toBeCloseTo(before.x, 0)
+    } else {
+      // タッチでは、指を離した後のフォーカスの移動で blur が起き、一覧が開くのと同時にエラーを示す。開いた一覧は trigger に付いて動くため、
+      // trigger が動くと、次に押す候補の位置が変わる（以前は 29px）
+      await release()
+      await expect(name).toHaveAttribute("aria-invalid", "true")
+      await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
+    }
+    await frames(page, 2)
+    const after = (await region.boundingBox())!
+    expect(after.y, "the region trigger moved after the error appeared").toBeCloseTo(before.y, 0)
+    expect(after.x).toBeCloseTo(before.x, 0)
+    await expect(region).toHaveAttribute("aria-expanded", "true")
+    await listOption(page, choice).click()
+    await expect(region).toHaveAttribute("aria-expanded", "false")
+    await expect(region).toContainText(choice)
+    // エラーの全文は入力欄の説明で伝え、入力欄の下に文を加えない
+    await expect(name).toHaveAccessibleDescription(new RegExp(COPY[rule].full))
+    await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText(COPY[rule].full)
+    await expect(page.getByTestId(`${prefix}-name-error`)).toHaveClass(/sr-only/)
+    // 会社名を直すと保存でき、選んだ地域が保存される
+    const fixed = `株式会社規則のエラーの位置${surface}${rule}${pointer}`
+    await name.fill(fixed)
+    await expect(name).not.toHaveAttribute("aria-invalid", "true")
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveCount(0)
+    await submit(page, prefix).click()
+    await expect(page.getByTestId("record-detail-title")).toHaveText(fixed)
+    const regionLabels: Record<string, string> = { 中部: "chubu", 近畿: "kinki" }
+    expect(await page.evaluate((n) => window.__fdReference!.control.data().customers.find((c) => c.name === n)?.region, fixed)).toBe(regionLabels[choice])
+  }
+
+  // 実行時の skip は、CI の判定（scripts/quality/parallel-skip-source.mjs）が project から評価できる形に限る。タッチの検品だけを直接登録する
+  const MOUSE_CASES = [
+    ["create", "empty"],
+    ["create", "too-long"],
+    ["edit", "empty"],
   ] as const
-  for (const [surface, rule, pointer] of CASES) {
-    test(`Record ${surface === "create" ? "Create" : "Edit"}: a ${pointer} press on the region while the ${rule} name error appears keeps the trigger in place; the list opens and the chosen region is saved`, { tag: pointer === "mouse" ? "@webkit" : [] }, async ({ page, browserName, isMobile }) => {
-      test.skip(pointer === "touch" && (browserName !== "chromium" || !isMobile), "タッチで押し続ける操作は、Chromium の CDP（タッチを使う端末の設定）だけで行えるため")
-      const prefix = `record-${surface}`
-      if (surface === "create") {
-        await open(page, "#/pages-record-create")
-        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
-      } else {
-        await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
-        await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
-        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
-        const loaded = await page.locator(`#${prefix}-name`).inputValue()
-        await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
-      }
-      const name = page.locator(`#${prefix}-name`)
-      const region = page.locator(`#${prefix}-region`)
-      const current = (await region.textContent())!.trim()
-      const choice = current.includes("中部") ? "近畿" : "中部"
-      // 利用者の操作：会社名を空にする（または長すぎる名前にする）。会社名にフォーカスがあるまま、地域を押す
-      await name.fill("仮")
-      await name.fill(rule === "empty" ? "" : "あ".repeat(81))
-      await expect(name).toBeFocused()
-      await expect(name).not.toHaveAttribute("aria-invalid", "true")
-      await region.scrollIntoViewIfNeeded()
-      await frames(page, 2)
-      const before = (await region.boundingBox())!
-      const release = await press(page, pointer, before.x + before.width / 2, before.y + before.height / 2)
-      await frames(page, 2)
-      if (pointer === "mouse") {
-        // mousedown で blur が起きる。押している間にエラーを示す（一覧が閉じるまで待たない）。配置は変えない
-        await expect(name).toHaveAttribute("aria-invalid", "true")
-        await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
-        const during = (await region.boundingBox())!
-        await release()
-        expect(during.y, "the region trigger moved while it was pressed").toBeCloseTo(before.y, 0)
-        expect(during.x).toBeCloseTo(before.x, 0)
-      } else {
-        // タッチでは、指を離した後のフォーカスの移動で blur が起き、一覧が開くのと同時にエラーを示す。開いた一覧は trigger に付いて動くため、
-        // trigger が動くと、次に押す候補の位置が変わる（以前は 29px）
-        await release()
-        await expect(name).toHaveAttribute("aria-invalid", "true")
-        await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
-      }
-      await frames(page, 2)
-      const after = (await region.boundingBox())!
-      expect(after.y, "the region trigger moved after the error appeared").toBeCloseTo(before.y, 0)
-      expect(after.x).toBeCloseTo(before.x, 0)
-      await expect(region).toHaveAttribute("aria-expanded", "true")
-      await listOption(page, choice).click()
-      await expect(region).toHaveAttribute("aria-expanded", "false")
-      await expect(region).toContainText(choice)
-      // エラーの全文は入力欄の説明で伝え、入力欄の下に文を加えない
-      await expect(name).toHaveAccessibleDescription(new RegExp(COPY[rule].full))
-      await expect(page.getByTestId(`${prefix}-name-error`)).toHaveText(COPY[rule].full)
-      await expect(page.getByTestId(`${prefix}-name-error`)).toHaveClass(/sr-only/)
-      // 会社名を直すと保存でき、選んだ地域が保存される
-      const fixed = `株式会社規則のエラーの位置${surface}${rule}${pointer}`
-      await name.fill(fixed)
-      await expect(name).not.toHaveAttribute("aria-invalid", "true")
-      await expect(page.getByTestId(`${prefix}-name-result`)).toHaveCount(0)
-      await submit(page, prefix).click()
-      await expect(page.getByTestId("record-detail-title")).toHaveText(fixed)
-      const regionLabels: Record<string, string> = { 中部: "chubu", 近畿: "kinki" }
-      expect(await page.evaluate((n) => window.__fdReference!.control.data().customers.find((c) => c.name === n)?.region, fixed)).toBe(regionLabels[choice])
+  for (const [surface, rule] of MOUSE_CASES) {
+    test(`Record ${surface === "create" ? "Create" : "Edit"}: a mouse press on the region while the ${rule} name error appears keeps the trigger in place; the list opens and the chosen region is saved`, { tag: "@webkit" }, async ({ page }) => {
+      await pressRegionWhileRuleErrorAppears(page, surface, rule, "mouse")
     })
   }
+
+  test("Record Create: a touch press on the region while the empty name error appears keeps the trigger in place; the list opens and the chosen region is saved", async ({ page, browserName, isMobile }) => {
+    test.skip(browserName !== "chromium" || !isMobile, "タッチで押し続ける操作は、Chromium の CDP（タッチを使う端末の設定）だけで行えるため")
+    await pressRegionWhileRuleErrorAppears(page, "create", "empty", "touch")
+  })
 
   test("in English, the company-name rule errors are English; the short text and the full text name the rule", { tag: "@webkit" }, async ({ page }) => {
     await page.goto("/?locale=en#/pages-record-create")

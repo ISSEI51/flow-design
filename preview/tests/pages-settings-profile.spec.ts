@@ -410,8 +410,8 @@ test.describe("profile: a save result does not move the next setting while its o
     await expect(detail).toBeFocused()
   })
 
-  test("instant save: the full reason of an invalid result opens with a tap (touch devices)", async ({ page }, info) => {
-    test.skip(!info.project.use.hasTouch, "タップは、タッチの端末の project（mobile、webkit-mobile）だけで行える")
+  test("instant save: the full reason of an invalid result opens with a tap (touch devices)", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "タップは、タッチの端末の project（mobile、webkit-mobile）だけで行える")
     await openProfile(page)
     await control(page).failNext("settings.preferences.set", "invalid")
     const below = rowsBelow(page.locator("[data-setting-id=density]"), page.locator("[data-setting-id=startPage]"))
