@@ -265,12 +265,14 @@ export class SearchBudgetError extends Error {}
  * test (a lane that exited non-zero), and error (for example a lane that timed out, whose record has no tree). The
  * verdict of the latest preview-full is read; the raw verdict of the latest aggregate (preview-full-run1) is read too
  * when the verdict is missing or cannot be read, when it is not a pass and has no tree, or when it is older than the raw
- * verdict. The tree is that of a record, or else the head tree of a push run; a run whose tree is unknown blocks. A run
- * with neither record (a scoped run, or a run cancelled before its aggregate) does not block. A record that is listed but
- * cannot be downloaded or parsed blocks, unless the run's tree is known to differ outside release metadata. Any other
- * error is thrown, and the search treats the run as blocking. Returns null or a description of the result.
+ * verdict. The tree is that of a record, or else the head tree of a push run. A run whose tree is unknown blocks, unless
+ * it was superseded: a newer run of the same event and branch exists (a pull request run cancelled by a newer push
+ * records an error without a tree; it tested an older head). A run with neither record (a scoped run, or a run cancelled
+ * before its aggregate) does not block. A record that is listed but cannot be downloaded or parsed blocks, unless the
+ * run's tree is known to differ outside release metadata or is unknown in a superseded run. Any other error is thrown,
+ * and the search treats the run as blocking. Returns null or a description of the result.
  */
-export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdict, candidate, candidateEntries }) {
+export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdict, candidate, candidateEntries, superseded = false }) {
   if (runIdentityProblem(run, candidate, { completed: false })) return null
   const differs = async (tree) => tree !== candidate.tree &&
     classifyDifferences(treeDifferences(apiTreeEntries(await get(`/git/trees/${tree}?recursive=1`), tree), candidateEntries)).kind === "different"
@@ -307,6 +309,7 @@ export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdi
   if (!notPassed.length && !unreadable.length) return null
   const tree = [...notPassed, ...readable].map((record) => treeOf(record.value)).find(Boolean) ?? headTree
   if (tree && await differs(tree)) return null
+  if (tree === null && superseded) return null
   const kind = tree === null ? "unknown tree" : tree === candidate.tree ? "same-tree" : "release-metadata"
   const record = notPassed.find((item) => Array.isArray(item.value.failedTests) && item.value.failedTests.length > 0) ?? notPassed[0]
   if (record) return { runId: run.id, attempt: record.attempt, record: record.suffix, verdict: record.value.verdict ?? null,
@@ -344,6 +347,13 @@ export async function findSource({ get, fetchVerdict, candidate, candidateEntrie
   }
   const activity = (run) => Date.parse(run?.updated_at ?? run?.created_at ?? "") || 0
   const listed = [...byId.values()].sort((a, b) => activity(b) - activity(a) || b.id - a.id)
+  // The newest run of each event and branch; an older run of the same event and branch was superseded.
+  const newest = new Map()
+  for (const run of listed) {
+    const key = `${run?.event}\u0000${run?.head_repository?.full_name}\u0000${run?.head_branch}`
+    if (!newest.has(key) || run.id > newest.get(key)) newest.set(key, run.id)
+  }
+  const supersededRun = (run) => newest.get(`${run?.event}\u0000${run?.head_repository?.full_name}\u0000${run?.head_branch}`) !== run?.id
   const eligible = listed.filter((run) => runIdentityProblem(run, candidate, { completed: false }) === null)
   const runs = eligible.slice(0, MAX_SOURCE_RUNS)
   const window = { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages, listed: listed.length,
@@ -362,7 +372,7 @@ export async function findSource({ get, fetchVerdict, candidate, candidateEntrie
     if (!result.ok) {
       // A newer run of the same lane inputs that reported failed tests stops the search, and so does an error of this check.
       let failure = null
-      try { failure = await failureOnSameInputs({ run, rejection: result, get, fetchVerdict, candidate, candidateEntries }) }
+      try { failure = await failureOnSameInputs({ run, rejection: result, get, fetchVerdict, candidate, candidateEntries, superseded: supersededRun(run) }) }
       catch (error) {
         if (error instanceof SearchBudgetError) return { found: null, inspected, window, stopped: error.message }
         failure = { runId: run?.id ?? null, error: String(error?.message ?? error).slice(0, 300) }

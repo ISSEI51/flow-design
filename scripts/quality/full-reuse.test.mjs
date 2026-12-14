@@ -346,6 +346,19 @@ test("a newer run that reported a result other than a pass for the same lane inp
   assert.equal(result.found?.source.runId, 100)
   ;({ result } = await search({ verdicts: { 200: { 2: error } } }))
   assert.deepEqual([result.found, result.blocked?.decision, result.blocked?.kind, result.blocked?.tree], [null, "error", "unknown tree", null])
+  // A pull request run cancelled by a newer push of the same branch records an error without a tree (here the judge's
+  // "GitHub run does not identify this PR head and base"): it tested an older head and does not stop the search.
+  const cancelledError = { ...error, reasons: ["GitHub run does not identify this PR head and base"] }
+  const newerPush = { ...fakeGitHub().runs[200], id: 250, created_at: "2026-12-12T14:00:00Z", status: "in_progress" }
+  const supersede = (gh) => async (path) => path.startsWith("/actions/workflows/quality.yml/runs?") ? listOf([newerPush, gh.runs[100], gh.runs[200]])
+    : path.startsWith("/actions/runs/250/") ? { total_count: 0, artifacts: [], jobs: [] } : gh.get(path)
+  let sg = fakeGitHub({ jobs: failedJudge, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: cancelledError } }, rawVerdicts: { 200: { 2: cancelledError } } })
+  result = await findSource({ get: supersede(sg), fetchVerdict: sg.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[250, "not used"], [200, "not used"], [100, "source (same-tree)"]])
+  // A superseded run whose record has a tree of the same inputs still stops it.
+  sg = fakeGitHub({ jobs: failedJudge, verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) }, 200: { 2: failed() } } })
+  result = await findSource({ get: supersede(sg), fetchVerdict: sg.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.equal(result.blocked?.runId, 200)
   // A run whose result is a pass does not stop the search (here a raw-pass refused for another runner image).
   ;({ result } = await search({ jobs: {}, verdicts: { 200: { 2: { ...rawPassVerdict({ runId: "200", attempt: "2", sha: hex("e"), image: "20261207.1.1" }) } } } }))
   assert.match(result.inspected[0].reason, /runner image 20261207\.1\.1 differs/)
