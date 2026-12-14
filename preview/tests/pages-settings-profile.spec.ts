@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { collectPageErrors } from "./page-errors"
 import { control, HQ, KYUSHU, openProfile, profileLoaded } from "./pages-settings-helpers"
 import { installReauthFailureProbe, saveReauthFailure } from "./reauth-failure-diagnostic"
-import { installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE, PROFILE_STATUS_QUERY_TITLE, sanitizeProfileStatusQuery, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
+import { installProfileStatusQueryProbe, isProfileStatusQueryTarget, isResentNotFoundTarget, LATE_CHANGE_FAILED_OFFSET, PROFILE_LATE_CHANGE_TITLE, PROFILE_RESENT_NOT_FOUND_TITLE, PROFILE_STATUS_QUERY_TITLE, RESENT_FINAL_FAILED_OFFSET, RESENT_NOT_FOUND_FAILED_OFFSET, sanitizeProfileStatusQuery, saveProfileStatusQueryFailure, shouldSaveProfileStatusQuery, shouldSaveResentNotFound } from "./profile-status-query-diagnostic"
 
 // Profile Settings（#/pages-profile-settings）の検品。保存の単位（氏名：明示的な保存、表示：項目ごとの即時保存、
 // パスワード：1 回だけの操作）ごとに、成功、確定した失敗、結果の不明、競合、古い応答、複数の未保存の単位を確かめる。
@@ -668,6 +668,20 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     expect(shouldSaveResentNotFound({ ...at("webkit-mobile", PROFILE_RESENT_NOT_FOUND_TITLE), status: "passed", expectedStatus: "passed" }, "linux")).toBe(false)
   })
 
+  test("the failed-line offsets point at the intended assertions of this file", async ({}, info) => {
+    // 判定は宣言の行からの差で行う。検品の行を足し引きしても差が対象の断言を指し続けることを、この spec の本文で確かめる（課題 40）
+    const { readFile } = await import("node:fs/promises")
+    const lines = (await readFile(info.file, "utf8")).split("\n")
+    const declaration = (title: string) => lines.findIndex((line) => line.includes(`test(${JSON.stringify(title)}, `))
+    const late = declaration(PROFILE_LATE_CHANGE_TITLE)
+    const resent = declaration(PROFILE_RESENT_NOT_FOUND_TITLE)
+    expect(lines[late + LATE_CHANGE_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードを変更しました")`)
+    expect(lines[resent + RESENT_NOT_FOUND_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードは変更されていませんでした。もう一度変更できます。")`)
+    // :544 の最後の照会の断言は、その test の最後の行
+    expect(lines[resent + RESENT_FINAL_FAILED_OFFSET]).toContain(`getByTestId("password-status")).toHaveText("パスワードを変更しました")`)
+    expect(lines[resent + RESENT_FINAL_FAILED_OFFSET + 1]).toBe("  })")
+  })
+
   test("the recorder keeps the first 12 records, counts the rest, and names where the last press is after the save", async ({ page }) => {
     await installProfileStatusQueryProbe(page)
     await openDiagnosticPage(page)
@@ -714,9 +728,10 @@ test.describe("profile: test-only diagnostic of the status query", () => {
     for (let i = 0; i < 2; i++) await page.mouse.click(10, 10)
     await page.evaluate((html) => document.body.insertAdjacentHTML("beforeend", html), BUTTON_PAGE.replace(/^.*?<body[^>]*>|<\/body>$/g, ""))
     for (let i = 0; i < 4; i++) await page.getByTestId("password-verify-row").click()
-    // :544 の最後の断言（宣言の行 + 31）で失敗した場合だけ、tail を保存する
-    const tail = await saved(page, "tail.json", { title: PROFILE_RESENT_NOT_FOUND_TITLE, line: 544, errors: [{ stack: "Error: x\n    at /w/preview/tests/pages-settings-profile.spec.ts:575:7" }] })
-    expect(tail.test).toMatchObject({ failedLine: 575, testLine: 544, offset: 31 })
+    // :544 の最後の断言（宣言の行 + RESENT_FINAL_FAILED_OFFSET）で失敗した場合だけ、tail を保存する
+    const finalLine = 544 + RESENT_FINAL_FAILED_OFFSET
+    const tail = await saved(page, "tail.json", { title: PROFILE_RESENT_NOT_FOUND_TITLE, line: 544, errors: [{ stack: `Error: x\n    at /w/preview/tests/pages-settings-profile.spec.ts:${finalLine}:7` }] })
+    expect(tail.test).toMatchObject({ failedLine: finalLine, testLine: 544, offset: RESENT_FINAL_FAILED_OFFSET })
     expect(tail.added).toMatchObject({ armed: true, ignoredBeforeArmed: 8, droppedEntries: 4 })
     expect(tail.added.entries.map((e: { seq: number }) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     expect(tail.added.tail.map((e: { seq: number }) => e.seq)).toEqual([9, 10, 11, 12, 13, 14, 15, 16])
