@@ -474,6 +474,33 @@ test.describe("Dates outside the supported range", () => {
       const custom = outcome(() => comparisonRange({ period, mode: "custom", custom: { from: year0, to: addDays(year0, 5) }, context }))
       if (JSON.stringify(custom) !== JSON.stringify({ value: { status: "invalid", reason: "out-of-range" } })) failures.push(`tz=${tz} custom year 0: ${JSON.stringify(custom).slice(0, 200)}`)
     }
+    // 製品が作った ready の期間で、開始日か終了日が Invalid Date、0 年、10000 年の場合：どの比較も out-of-range。
+    // a7d2a97 の営業日の比較（前月、前四半期、前年）は、終了日が Invalid Date の場合に繰り返しが終わらなかった
+    // （guardedRange が終了日を 10000 回読んだ時点で例外にして、検品を止める）
+    const nov = resolvePeriod({ kind: "absolute", from: "2026-11-01", to: "2026-11-30" }, { today: makeDate(2026, 12, 14)! })
+    if (nov.status !== "ready") throw new Error("period")
+    const badDates = [["Invalid Date", new Date(NaN)], ["0000-12-31", anyYear(0, 12, 31)], ["10000-01-01", anyYear(10000, 1, 1)]] as const
+    for (const [name, bad] of badDates)
+      for (const side of ["from", "to"] as const)
+        for (const mode of ["previous-period", "previous-month", "previous-quarter", "previous-year", "custom"] as const)
+          for (const basis of [undefined, "calendar", "elapsed-days", "weekday", "business-days", "point-in-time", "elapsed-time"] as const) {
+            if (mode === "previous-period" && basis === "point-in-time") continue
+            const range = side === "from" ? guardedRange(bad, nov.range.to) : guardedRange(nov.range.from, bad)
+            const custom = mode === "custom" ? { from: makeDate(2026, 10, 1)!, to: makeDate(2026, 10, 30)! } : undefined
+            const ctx = { today: makeDate(2026, 12, 14)!, timeZone: "Asia/Tokyo", asOf: makeDate(2026, 12, 14)!.getTime() }
+            const r = outcome(() => comparisonRange({ period: { ...nov, range }, mode, custom, basis, context: ctx, businessCalendar }))
+            if (JSON.stringify(r) !== JSON.stringify({ value: { status: "invalid", reason: "out-of-range" } })) failures.push(`period ${side}=${name} ${mode} ${basis}: ${JSON.stringify(r).slice(0, 200)}`)
+          }
+    // 曜日をそろえる比較で、暦でずらした開始日（0002/01/01）よりさらに前にずらした開始日が 0 年になる場合も out-of-range
+    // （a7d2a97 と main は、0000/12/26〜0001/12/26 を ready で返した）。1 年に始まる場合は ready
+    for (const [from, to, expected] of [["0002-01-01", "0003-01-01", "out-of-range"], ["0003-01-01", "0004-01-01", "0001-12-26..0002-12-26"]] as const) {
+      const ctx = { today: makeDate(4, 2, 1)! }
+      const p = resolvePeriod({ kind: "absolute", from, to }, ctx)
+      if (p.status !== "ready") throw new Error("period")
+      const r = outcome(() => comparisonRange({ period: p, mode: "previous-year", basis: "weekday", context: ctx }))
+      const got = "value" in r ? (r.value.status === "ready" ? `${toDateString(r.value.range.from)}..${toDateString(r.value.range.to)}` : r.value.status === "invalid" ? r.value.reason : r.value.status) : JSON.stringify(r)
+      if (got !== expected) failures.push(`${from}..${to} previous-year weekday: ${got}`)
+    }
     // 9999/12/31 で終わる期間の営業日の比較：営業日を数える繰り返しが終わる（変更の前は、翌日の 10000 年の日付で終わらなかった）
     const context = { today: makeDate(9999, 12, 31)! }
     const period = resolvePeriod({ kind: "absolute", from: "9999-12-20", to: "9999-12-31" }, context)

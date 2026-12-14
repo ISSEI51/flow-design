@@ -778,7 +778,14 @@ type ComparisonArgs = {
  * 比較先が短く、求めた長さに届かない場合は truncated と note で示す（月をずらすだけで同じ経過日数になるとは判断しない）。
  */
 function comparisonRange(args: ComparisonArgs): ComparisonRange {
-  return markTodayIncomplete(rejectOverlap(comparisonRangeRaw(args), args.period.range), args)
+  return markTodayIncomplete(rejectOverlap(rejectOutOfRange(comparisonRangeRaw(args)), args.period.range), args)
+}
+
+// 比較期間の開始日か終了日が扱う範囲（1〜9999 年）の外になる場合は、区間を作れないため比較できない
+// （曜日をそろえるために、暦でずらした開始日よりさらに前にずらし、0 年に始まる場合など）
+function rejectOutOfRange(result: ComparisonRange): ComparisonRange {
+  if (result.status !== "ready") return result
+  return toDateString(result.range.from) === "" || toDateString(result.range.to) === "" ? { status: "invalid", reason: "out-of-range" } : result
 }
 
 /**
@@ -846,6 +853,10 @@ function comparisonRangeRaw({ period, mode, custom, basis: basisArg, context, bu
   if (mode === "none") return { status: "none" }
   // 型の上では ComparisonMode でも、URL などから来た値は未知の場合がある。直前の期間などとして扱わない
   if (!Object.prototype.hasOwnProperty.call(comparisonLabels, mode)) return { status: "invalid", reason: "unknown-mode" }
+  // 分析の対象の開始日か終了日が不正（Invalid Date）か、扱う範囲（1〜9999 年）の外の場合は、比較期間を決められない。
+  // resolvePeriod はそのような期間を ready で返さない（製品が作った期間を渡した場合）。営業日を数える繰り返しは、
+  // 終了日が不正だと終わらないため、ここで止める
+  if (toDateString(range.from) === "" || toDateString(range.to) === "") return { status: "invalid", reason: "out-of-range" }
   const basis = basisArg ?? defaultBasis(period)
   if (mode === "custom") {
     if (!custom || !isValidDate(custom.from) || !isValidDate(custom.to)) return { status: "invalid", reason: "missing" }
