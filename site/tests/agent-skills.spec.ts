@@ -8,8 +8,15 @@ test("Agent Skills Docs retain locale, installation guidance, and Get Started li
     await page.getByRole("link", { name: "Agent Skills" }).click()
     await expect(page).toHaveURL(new RegExp(`/${locale}/docs/agent-skills/$`))
     await expect(page.getByRole("heading", { name: "Agent Skills", level: 1 })).toBeVisible()
-    await expect(page.locator("#install-claude code")).toContainText(".claude/skills/flow-design")
-    await expect(page.locator("#install-codex code")).toContainText(".agents/skills/flow-design")
+    // Each install section has separate blocks: obtain and check, project placement, user placement.
+    for (const [id, root] of [["install-claude", ".claude/skills"], ["install-codex", ".agents/skills"]] as const) {
+      const blocks = page.locator(`#${id} pre code`)
+      await expect(blocks).toHaveCount(3)
+      await expect(blocks.nth(0)).toContainText("scripts/check-package.mjs")
+      await expect(blocks.nth(1)).toContainText(`cp -R ~/flow-design-skill-source/skills/flow-design ${root}/flow-design`)
+      await expect(blocks.nth(1)).not.toContainText("~/" + root)
+      await expect(blocks.nth(2)).toContainText(`~/${root}/flow-design`)
+    }
     await expect(page.getByRole("link", { name: "Registry v0.1.0", exact: true })).toHaveAttribute(
       "href",
       "https://issei51.github.io/flow-design/r/v0.1.0/catalog.json",

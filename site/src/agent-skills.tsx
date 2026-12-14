@@ -6,6 +6,7 @@ type AgentSkillSection = {
   title: string
   paragraphs: string[]
   bullets?: string[]
+  blocks?: { caption: string; code: string }[]
   code?: string
   links?: { label: string; href?: string; target?: string }[]
 }
@@ -34,6 +35,12 @@ export default function AgentSkillsPage({ page, locale }: { page: SitePage; loca
           {section.bullets && (
             <ul>{section.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul>
           )}
+          {section.blocks?.map((block) => (
+            <div key={block.caption}>
+              <h3>{block.caption}</h3>
+              <pre><code>{block.code}</code></pre>
+            </div>
+          ))}
           {section.code && <pre><code>{section.code}</code></pre>}
           {section.links && (
             <ul>
