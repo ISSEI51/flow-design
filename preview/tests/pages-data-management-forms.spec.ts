@@ -154,7 +154,8 @@ test.describe("Record Create", () => {
     await expect(sheet).toBeVisible()
     await sheet.locator("#record-create-sheet-name").fill("株式会社シート登録")
     await sheet.locator("#record-create-sheet-region").click()
-    // 候補は scroll させずに押す。Playwright は押す操作をやり直す 4 回目に、候補へ scrollIntoView({ block: "start" }) を実行する。
+    // 候補は scroll させずに押す。Playwright は押す操作をやり直すと、2 回目から 4 回目の試行で、候補が見えていても候補へ
+    // scrollIntoView を実行する（block は順に end、center、start。その後も 4 回ごとに繰り返す）。
     // Sheet が scroll を止めていても、この呼び出しは背後の文書を動かし、文書の座標で置く候補の一覧も一緒に動く。一覧は次のフレームで
     // トリガーの下へ戻るため、押してから離すまでの間にフレームが入ると、離した位置が一覧の外になり、地域が選ばれずに一覧が閉じる
     // （Quality run 48795095397 の [mobile]）。当時は、一覧を開いている間に会社名の確認の表示が出て消え、候補が動いて、やり直しが

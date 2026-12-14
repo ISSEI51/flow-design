@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { buttonContrast, colorContrast, css, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token } from "./helpers"
+import { buttonContrast, colorContrast, css, pressedInside, pressScrollTops, recordPress, sameColor, settledBox, settledScrollTop, startTabbingAtContent, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
@@ -870,7 +870,15 @@ test.describe("Sheet", { tag: "@webkit" }, () => {
     await settle(sheet)
     await expect(trigger).toBeFocused()
     await trigger.click()
-    await menu.getByRole("menuitem", { name: "複製" }).click({ scroll: "none" })
+    // メニューは開いている間、Sheet の背後の文書の scroll を止める。項目は scroll させずに押し、押した位置と離した位置が項目の上に
+    // あり、押す間に文書が動いていないことを確かめる（Playwright の scroll で文書が動くと、押してから離すまでの間にメニューが動き、
+    // 何も選ばれない。Issue #67。Quality run 49335842650 では、表示形式のメニューで起きた）
+    const copy = menu.getByRole("menuitem", { name: "複製" })
+    await recordPress(copy)
+    await copy.click({ scroll: "none" })
+    expect(await pressedInside(page)).toEqual([true, true])
+    const [before, ...during] = (await pressScrollTops(page))!
+    expect(during).toEqual([before, before])
     await settle(sheet)
     await expect(page.getByTestId("sheet-status")).toHaveText("「複製」を選びました")
   })
@@ -2121,16 +2129,18 @@ test.describe("stacking with nested overlays", { tag: "@webkit" }, () => {
     const sheet = page.getByTestId("sheet-customer")
     await settle(sheet)
     await page.getByTestId("sheet-edit").click()
-    await sheet.getByRole("combobox").click()
+    // 一覧を開く操作と候補を選ぶ操作の間、Sheet の背後の文書が動かないことを確かめる（一覧を開く前に読む）
     const scrollTop = () => page.evaluate(() => document.scrollingElement!.scrollTop)
     const scrolledBefore = await scrollTop()
-    // 候補は scroll させずに押す。Playwright は押す操作をやり直す 4 回目に、候補へ scrollIntoView({ block: "start" }) を実行する。
+    await sheet.getByRole("combobox").click()
+    // 候補は scroll させずに押す。Playwright は押す操作をやり直すと、2 回目から 4 回目の試行で、候補が見えていても候補へ
+    // scrollIntoView を実行する（block は順に end、center、start。その後も 4 回ごとに繰り返す）。
     // Sheet が scroll を止めていても、この呼び出しは背後の文書を動かし、文書の座標で置く候補の一覧も一緒に動く。一覧は次のフレームで
     // トリガーの下へ戻るため、押してから離すまでの間にフレームが入ると、離した位置が一覧の外になり、業種が変わらずに一覧が閉じる
     // （Quality run 49190892273 の [desktop]。文書の scrollTop は 621 から 892 に変わり、破棄の確認が出なかった。Issue #67）。
     await page.getByRole("option", { name: "情報通信業" }).click({ scroll: "none" })
     await expect(sheet.getByRole("combobox")).toContainText("情報通信業")
-    // 候補を選ぶ操作で、Sheet の背後の文書は動かない
+    // 一覧を開く操作と候補を選ぶ操作で、Sheet の背後の文書は動かない
     expect(await scrollTop()).toBe(scrolledBefore)
     await expect(page.getByRole("listbox")).toBeHidden()
     await page.getByTestId("sheet-cancel").click()

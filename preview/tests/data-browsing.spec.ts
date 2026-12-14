@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import type { HeldFilter } from "../src/data/data-browsing/company-server"
 import { customers } from "../src/data/data-display/customers"
-import { settledBox } from "./helpers"
+import { pressedInside, pressScrollTops, recordPress, settledBox } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Data Browsing（Search & Filter、List & Detail、Bulk Actions、View Switching、Data States）の検品。
@@ -743,7 +743,14 @@ test.describe("View Switching", () => {
     // 押せずにメニューが開いたまま、または前の表示形式のままの場合を、ここで失敗させる（選択中のレコードは、切り替えなくても同じ）
     const switchTo = async (name: string) => {
       await trigger.click()
-      await page.getByRole("menuitemradio", { name }).click({ scroll: "none" })
+      const item = page.getByRole("menuitemradio", { name })
+      await recordPress(item)
+      await item.click({ scroll: "none" })
+      // 押した位置と離した位置が項目の上にあり、押す間に文書が動いていない（Quality run 49335842650 の [mobile] では、
+      // Playwright の scroll が文書の scrollTop を 1417 → 1198 → 1323 と動かし、メニューがトリガーの下と上を移って、カンバンを選べなかった）
+      expect(await pressedInside(page)).toEqual([true, true])
+      const [before, ...during] = (await pressScrollTops(page))!
+      expect(during).toEqual([before, before])
       await expect(page.getByRole("menu", { name: "表示形式" })).toHaveCount(0)
       await expect(trigger).toHaveText(`表示形式：${name}`)
     }
