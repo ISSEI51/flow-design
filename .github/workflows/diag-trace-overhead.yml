@@ -28,7 +28,7 @@ jobs:
         run: grep -l packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -v
       - run: npx playwright install --with-deps chromium
       - name: Select the pages-chromium-1 lane and record the runner
-        run: node scripts/quality/parallel-full-ci.mjs lane-start "$RUNNER_TEMP/lane" pages-chromium-1
+        run: node scripts/quality/parallel-full-ci.mjs lane-start "$RUNNER_TEMP/preview-full-pages-chromium-1" pages-chromium-1
       - name: Run the selection with the full trace and without trace
         shell: bash
         env:
@@ -44,7 +44,7 @@ jobs:
             mkdir -p "$dir"
             start=$(date +%s)
             PLAYWRIGHT_JSON_OUTPUT_FILE="$dir/report.json" node node_modules/playwright/cli.js test -c preview/playwright.config.ts \
-              "--test-list=$RUNNER_TEMP/lane/selection.txt" --project=desktop --project=mobile "--workers=$workers" \
+              "--test-list=$RUNNER_TEMP/preview-full-pages-chromium-1/selection.txt" --project=desktop --project=mobile "--workers=$workers" \
               --reporter=list,json "--output=$dir/test-results" "--trace=$trace" > "$dir/raw.log" 2>&1
             code=$?
             printf '{"order":"%s","mode":"%s","trace":"%s","workers":%s,"exitCode":%s,"seconds":%s}\n' \
@@ -59,7 +59,7 @@ jobs:
             ${{ runner.temp }}/diag/runs.jsonl
             ${{ runner.temp }}/diag/*/report.json
             ${{ runner.temp }}/diag/*/raw.log
-            ${{ runner.temp }}/lane/runner-info.json
-            ${{ runner.temp }}/lane/lane-start.json
+            ${{ runner.temp }}/preview-full-pages-chromium-1/runner-info.json
+            ${{ runner.temp }}/preview-full-pages-chromium-1/lane-start.json
           if-no-files-found: warn
           retention-days: 7
