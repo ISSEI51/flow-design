@@ -230,3 +230,28 @@ export async function revealOption(option: Locator) {
     await frame()
   })
 }
+
+/**
+ * 次の押下の、押した位置（pointerdown）と離した位置（pointerup）が、それぞれの時点の target の枠の中にあったかを記録する。
+ * 押しても表示が変わらない操作（選べない候補を押す、選んである候補をもう一度選ぶ）で、押せたことを確かめるために使う。
+ * 表示が変わらないことだけでは、押してから離すまでの間に位置がずれて押せなかった場合（Issue #67）と区別できない。
+ * 押す前に呼び、押した後に pressedInside(page) で [押した位置, 離した位置] の結果を読む。
+ * 押す要素が pointer-events: none（選べない候補）でも、位置で判定するため使える。
+ */
+export async function recordPress(target: Locator) {
+  await target.evaluate((el) => {
+    const w = window as unknown as { __fdPressInside?: boolean[] }
+    w.__fdPressInside = []
+    for (const type of ["pointerdown", "pointerup"]) {
+      const record = (e: Event) => {
+        const r = el.getBoundingClientRect()
+        const { clientX: x, clientY: y } = e as PointerEvent
+        w.__fdPressInside!.push(x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+      }
+      document.addEventListener(type, record, { capture: true, once: true })
+    }
+  })
+}
+
+/** recordPress の後の押下で、押した位置と離した位置が target の枠の中にあったか（[押した位置, 離した位置]） */
+export const pressedInside = (page: Page) => page.evaluate(() => (window as unknown as { __fdPressInside?: boolean[] }).__fdPressInside)

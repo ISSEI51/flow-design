@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { colorContrast, css, revealOption, sameColor, token } from "./helpers"
+import { colorContrast, css, pressedInside, recordPress, revealOption, sameColor, token } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // ページで捕捉されなかった例外があれば、テストを失敗にする。
@@ -757,22 +757,11 @@ test.describe("Multi Select", { tag: "@webkit" }, () => {
     await expect(hokkaido).toHaveAttribute("aria-disabled", "true")
     await revealOption(hokkaido)
     // 選べない候補を押しても、何も変わらない。選べない候補は pointer-events: none のため、押した要素は候補にならない。
-    // 押した位置と離した位置が、その時点の候補の枠の中にあったことを記録して確かめる（位置がずれて候補を押せなかった
-    // 場合は、選択が変わらないことだけでは区別できない）
-    await hokkaido.evaluate((el) => {
-      const w = window as unknown as { __optionPress?: boolean[] }
-      w.__optionPress = []
-      for (const type of ["pointerdown", "pointerup"]) {
-        const record = (e: Event) => {
-          const r = el.getBoundingClientRect()
-          const { clientX: x, clientY: y } = e as PointerEvent
-          w.__optionPress!.push(x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
-        }
-        document.addEventListener(type, record, { capture: true, once: true })
-      }
-    })
+    // 押した位置と離した位置が、その時点の候補の枠の中にあったことを確かめる（位置がずれて候補を押せなかった場合は、
+    // 選択が変わらないことだけでは区別できない。helpers.ts の recordPress）
+    await recordPress(hokkaido)
     await hokkaido.click({ force: true, scroll: "none" })
-    expect(await page.evaluate(() => (window as unknown as { __optionPress?: boolean[] }).__optionPress)).toEqual([true, true])
+    expect(await pressedInside(page)).toEqual([true, true])
     await expect(chips(page, "multi-max")).toHaveText(["東京都", "大阪府", "京都府"])
     // 選択中の項目は解除できる
     const tokyo = listbox(page).getByRole("option", { name: "東京都" })

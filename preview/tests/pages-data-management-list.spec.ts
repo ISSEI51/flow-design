@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
-import { animationsDone } from "./helpers"
+import { animationsDone, pressedInside, recordPress } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Data Management：Data List（#/pages-data-list）の検品。
@@ -85,7 +85,13 @@ test.describe("Data List: conditions, URL and pages", () => {
     test.skip(info.project.name.includes("mobile"), "ページ番号の並びの検品（デスクトップ）")
     await open(page, "#/pages-data-list?route=data.list&page=37")
     await page.getByRole("combobox", { name: "表示件数" }).click()
-    await page.getByRole("option", { name: "25件" }).click({ scroll: "none" })
+    // 選んである件数をもう一度選んでも、表示は変わらない。押した位置と離した位置が、その時点の候補の枠の中にあったことを
+    // 確かめる（位置がずれて押せなかった場合と区別する。helpers.ts の recordPress）
+    const same = page.getByRole("option", { name: "25件" })
+    await expect(same).toHaveAttribute("aria-selected", "true")
+    await recordPress(same)
+    await same.click({ scroll: "none" })
+    expect(await pressedInside(page)).toEqual([true, true])
     await page.locator("body").click({ position: { x: 5, y: 5 } })
     const ids = await page.evaluate(() => window.__fdReference!.control.data().customers.filter((c) => c.workspaceId === "ws_hq" && c.status === "active").slice(0, 40).map((c) => c.id))
     await page.evaluate((list) => list.forEach((id) => window.__fdReference!.control.deleteCustomer(id)), ids)
