@@ -2119,7 +2119,16 @@ test.describe("stacking with nested overlays", { tag: "@webkit" }, () => {
     await settle(sheet)
     await page.getByTestId("sheet-edit").click()
     await sheet.getByRole("combobox").click()
-    await page.getByRole("option", { name: "情報通信業" }).click()
+    const scrollTop = () => page.evaluate(() => document.scrollingElement!.scrollTop)
+    const scrolledBefore = await scrollTop()
+    // 候補は scroll させずに押す。Playwright は押す操作をやり直す 4 回目に、候補へ scrollIntoView({ block: "start" }) を実行する。
+    // Sheet が scroll を止めていても、この呼び出しは背後の文書を動かし、文書の座標で置く候補の一覧も一緒に動く。一覧は次のフレームで
+    // トリガーの下へ戻るため、押してから離すまでの間にフレームが入ると、離した位置が一覧の外になり、業種が変わらずに一覧が閉じる
+    // （Quality run 49190892273 の [desktop]。文書の scrollTop は 621 から 892 に変わり、破棄の確認が出なかった。Issue #67）。
+    await page.getByRole("option", { name: "情報通信業" }).click({ scroll: "none" })
+    await expect(sheet.getByRole("combobox")).toContainText("情報通信業")
+    // 候補を選ぶ操作で、Sheet の背後の文書は動かない
+    expect(await scrollTop()).toBe(scrolledBefore)
     await expect(page.getByRole("listbox")).toBeHidden()
     await page.getByTestId("sheet-cancel").click()
     const alert = page.getByTestId("sheet-discard")
