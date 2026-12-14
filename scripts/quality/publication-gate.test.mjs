@@ -173,13 +173,28 @@ test("v0.1.1 rejects foreign or superseded Quality run metadata", async () => {
     { ...run, id: 18 }, { ...run, run_number: 41 }, { ...run, head_branch: "feature" },
     { ...run, repository: { full_name: "other/repo" } },
   ]) await assert.rejects(verifyNext({ "/actions/runs/17": detail }), /run or attempt changed/)
-  await assert.rejects(verifyNext({ [runsPath]: { total_count: 1, workflow_runs: [{ ...run, run_number: 0 }] } }),
-    /valid main Quality run/)
+  for (const changed of [{ ...run, run_number: 0 }, { ...run, id: 0 }, { ...run, run_attempt: 0 }]) {
+    await assert.rejects(verifyNext({ [runsPath]: { total_count: 1, workflow_runs: [changed] } }), /valid main Quality run/)
+  }
+  await assert.rejects(verifyNext({ [runsPath]: { total_count: 0, workflow_runs: [] } }), /complete Quality run list/)
   await assert.rejects(verifyNext({ [runsPath]: { total_count: 2, workflow_runs: [run] } }), /complete Quality run list/)
   const newest = { ...run, id: 18, run_number: 43, run_attempt: 2 }
   await assert.rejects(verifyNext({ [runsPath]: { total_count: 2, workflow_runs: [run, newest] },
     "/actions/runs/18": newest, "/actions/runs/18/attempts/2/jobs?per_page=100": { total_count: 0, jobs: [] } }),
   /requires successful plan/)
+})
+
+// After "Re-run failed jobs", GitHub lists each reused job under the new attempt with a new job ID and the
+// new run_attempt (run 48433951669, attempt 2). The short jobs reused from attempt 1 therefore satisfy the gate.
+test("v0.1.0 and v0.1.1 accept short jobs reused by a re-run of failed jobs", async () => {
+  const rerun = { ...run, run_attempt: 2, status: "in_progress", conclusion: null }
+  const reused = jobs.map((job, index) => ({ ...job, id: 300 + index, run_attempt: 2 }))
+  const full = { ...fullJob("preview-full-run1", 0, "in_progress", null), run_attempt: 2 }
+  const api = { [runsPath]: { total_count: 1, workflow_runs: [rerun] }, "/actions/runs/17": rerun,
+    "/actions/runs/17/attempts/2/jobs?per_page=100": { total_count: 5, jobs: [...reused, full] } }
+  assert.deepEqual(await verify({}, api), { approved: sha, version: "v0.1.0", qualityRunId: 17, qualityAttempt: 2,
+    qualityDecision: "v0.1.0-short-checks", cli: "4.23.1" })
+  assert.deepEqual(await verifyNext(api), { ...nextExpected, qualityAttempt: 2 })
 })
 
 test("v0.1.1 keeps the Release, tag, manifest, and v0.1.0 preservation guards", async () => {
@@ -199,6 +214,17 @@ test("v0.1.1 keeps the Release, tag, manifest, and v0.1.0 preservation guards", 
     [{ "/git/ref/heads/main": { ref: "refs/heads/other", object: { sha } } }, /Remote main differs from approved commit/],
     [{ "/git/ref/heads/main": { ref: "refs/heads/main", object: { sha: "d".repeat(40) } } }, /Remote main differs from approved commit/],
     [{ [`/git/commits/${sha}`]: { tree: { sha: "invalid" } } }, /Approved commit tree is missing/],
+    [{ "/releases/tags/v0.1.1": { ...next["/releases/tags/v0.1.1"], tag_name: "v0.1.0" } }, /v0\.1\.1 GitHub Release must be published/],
+    [{ "/releases/tags/v0.1.1": { ...next["/releases/tags/v0.1.1"], prerelease: true } }, /v0\.1\.1 GitHub Release must be published/],
+    [{ "/releases/tags/v0.1.1": { ...next["/releases/tags/v0.1.1"], published_at: null } }, /v0\.1\.1 GitHub Release must be published/],
+    [{ "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.0", object: { type: "commit", sha } } }, /v0\.1\.1 tag ref is missing/],
+    [{ "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "tree", sha } } }, /v0\.1\.1 tag does not resolve to a commit/],
+    [{ "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "commit", sha: "abc" } } }, /v0\.1\.1 tag does not resolve to a commit/],
+    // Six annotated tags in a chain: the gate follows at most five.
+    [{ "/git/ref/tags/v0.1.1": { ref: "refs/tags/v0.1.1", object: { type: "tag", sha: "0".repeat(40) } },
+      ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((level) => [`/git/tags/${String(level).repeat(40)}`,
+        { object: level < 5 ? { type: "tag", sha: String(level + 1).repeat(40) } : { type: "commit", sha } }])) },
+    /v0\.1\.1 tag does not resolve to a commit/],
   ]) await assert.rejects(verifyNext(changed), reason)
   for (const [changes, reason] of [
     [{ env: { ...nextOptions.env, GITHUB_EVENT_NAME: "push" } }, /Pages requires a manual dispatch/],
@@ -218,7 +244,9 @@ test("v0.1.1 keeps the Release, tag, manifest, and v0.1.0 preservation guards", 
 
 // Regression guard for the owner decision of 2026-12-11: before it, v0.1.1 required a successful
 // preview-full, a completed preview-full-run1, and a successful preview-full-review after a raw failure.
-// Every case below was rejected by that rule. This test fails if that requirement is restored.
+// Every case below except "preview-full-run1 passed, preview-full passed" was rejected by that rule. That case
+// was accepted with qualityDecision "full-run-raw-pass"; it differs from nextExpected only in qualityDecision.
+// This test fails if that requirement is restored.
 test("v0.1.1 does not require preview-full, preview-full-run1, or preview-full-review", async () => {
   const cases = {
     "no full-run jobs": [],

@@ -28,6 +28,7 @@ printf '%s %s\\n' "$(basename "$0")" "$*" >> "$MOCK_LOG"
 if [ "$(basename "$0")" = node ]; then
   case "$1" in
     scripts/verify/lane-heartbeat.mjs) exit 0 ;;
+    scripts/verify/apt-sources.mjs) exit "\${MOCK_APT_EXIT:-0}" ;;
     scripts/quality/parallel-selection.mjs)
       # the lane's workers: the real LANES lookup, or MOCK_WORKERS (and MOCK_WORKERS_EXIT) when a test sets it
       if [ -n "\${MOCK_WORKERS+x}" ]; then printf '%s\\n' "$MOCK_WORKERS"; exit "\${MOCK_WORKERS_EXIT:-0}"; fi
@@ -76,6 +77,31 @@ test("SSR lane keeps four projects, three workers, raw JSON, and trace option", 
     assert.equal(readFileSync(join(f.out, "report.json"), "utf8"), "{}\n")
     assert.equal(readFileSync(join(f.out, "events.jsonl"), "utf8").trim().split("\n").length, 4)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test("the lane removes unused apt sources inside its install phase, and a failure there stops the install", () => {
+  for (const [aptExit, status] of [["0", 0], ["1", 1]]) {
+    const f = fixture()
+    try {
+      const run = spawnSync("bash", ["scripts/verify/parallel-lane.sh", f.out, "pages-chromium-1"], {
+        cwd: repo, encoding: "utf8",
+        env: { ...process.env, PATH: f.bin + ":" + process.env.PATH, GITHUB_ACTIONS: "true", MOCK_LOG: f.log, MOCK_EXIT: "0", MOCK_APT_EXIT: aptExit },
+      })
+      assert.equal(run.status, status, run.stderr)
+      const commands = readFileSync(f.log, "utf8")
+      assert.match(commands, /^node scripts\/verify\/apt-sources\.mjs prune$/m)
+      const phases = readFileSync(join(f.out, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line).phase)
+      if (aptExit === "0") {
+        assert.ok(commands.indexOf("apt-sources.mjs prune") < commands.indexOf("npx playwright install --with-deps chromium"))
+        assert.deepEqual(phases.slice(0, 2), ["browser-install-start", "browser-install-end"])
+      } else {
+        // The lane fails as a browser installation failure; Playwright's install and the tests do not run.
+        assert.doesNotMatch(commands, /playwright install|node_modules\/playwright\/cli\.js/)
+        assert.deepEqual(phases, ["browser-install-start", "browser-install-end"])
+        assert.match(run.stderr, /browser installation failed: exit 1/)
+      }
+    } finally { rmSync(f.root, { recursive: true, force: true }) }
+  }
 })
 
 test("WebKit lane preserves test failure exit and excludes Chromium projects", () => {
