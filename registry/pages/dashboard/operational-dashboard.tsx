@@ -4,9 +4,10 @@ import * as React from "react"
 import { CircleAlert, CircleHelp, TriangleAlert, WifiOff } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import type { ActionPresentation } from "@/patterns/access-decision"
-import { AnalysisRegion } from "@/patterns/analysis-region"
+import { AnalysisRegion, revealOrder } from "@/patterns/analysis-region"
 import { ConfirmActionDialog } from "@/patterns/confirm-action"
 import { DrillDownLink } from "@/patterns/drill-down"
 import { JobStatusItem, JobStatusList } from "@/patterns/job-status"
@@ -158,7 +159,18 @@ type OperationalDashboardProps = {
   /** 接続の状態（useConnectivity）。unknown を正常と扱わない */
   connection: { status: ConnectivityStatus; checking: boolean; onCheck: () => void; lastConfirmedLabel?: string | null }
   /** 更新の方式。更新の頻度と取得は製品が決める */
-  updates: { auto: boolean; onAutoChange: (auto: boolean) => void; onRefresh: () => void; updatedLabel?: string | null; refreshing?: boolean }
+  updates: {
+    auto: boolean
+    onAutoChange: (auto: boolean) => void
+    onRefresh: () => void
+    updatedLabel?: string | null
+    /**
+     * 最初の取得の前（updatedLabel がない間）に、同じ大きさの Skeleton を置くための文（現在の時刻で作った updatedLabel と同じ形の文）。
+     * 取得を待っている間だけ渡す（取得に失敗した後は渡さない。場所を残さない）
+     */
+    updatedPlaceholder?: string | null
+    refreshing?: boolean
+  }
   services: DashboardRegionData<{ items: OperationalService[] }>
   workload: OperationalRegion<OperationalWorkload>
   queue: OperationalRegion<OperationalQueue>
@@ -479,6 +491,11 @@ function OperationalDashboard({
   }
 
   const w = workload.data
+  // 対応が必要な事項は、機能の状態、処理対象、システムの処理から集める。いずれかが最初の読み込み中の間は、領域を読み込み中とする
+  const firstLoad = (r: { status: string; unavailable?: unknown }) => !r.unavailable && r.status === "loading"
+  const issuesStatus = firstLoad(services) || firstLoad(queue) || firstLoad(jobs) || services.status === "idle" ? "loading" : services.status === "error" ? "ready" : services.status
+  // 上の領域が読み込み中の間は、下の領域の操作と内容を出さない（読み込みの後に、押せる操作を動かさない）
+  const [, workloadDeferred, queueDeferred, jobsDeferred] = revealOrder([issuesStatus, workload.unavailable ? "ready" : workload.status, queue.unavailable ? "ready" : queue.status, jobs.unavailable ? "ready" : jobs.status])
   return (
     <div ref={root} className="min-w-0">
       <PageLayout width="wide" className={className} data-testid="operational-dashboard">
@@ -490,10 +507,17 @@ function OperationalDashboard({
           <PageHeaderActions className="flex-wrap items-center gap-x-4 gap-y-2">
             {/* 接続を確認していない状態を、正常と示さない。確認できている間は、更新した時刻だけを示す（読み上げない） */}
             {connection.status === "online" ? (
-              updates.updatedLabel && (
+              updates.updatedLabel ? (
                 <span className="text-caption text-muted-foreground tabular-nums" data-testid="ops-updated">
                   {updates.updatedLabel}
                 </span>
+              ) : (
+                // 最初の取得の前は、同じ大きさの Skeleton で場所を確保する（取得の後に、右の操作を動かさない）
+                updates.updatedPlaceholder && (
+                  <Skeleton className="w-fit rounded-sm">
+                    <span className="text-caption tabular-nums">{updates.updatedPlaceholder}</span>
+                  </Skeleton>
+                )
               )
             ) : (
               <SystemStatusIndicator
@@ -520,7 +544,7 @@ function OperationalDashboard({
           {/* 1 異常：対応が必要な事項 */}
           <AnalysisRegion
             title={issues.length ? `${labels.issues} ${issues.length}${en ? "" : "件"}` : labels.issues}
-            status={services.status === "idle" ? "loading" : services.status === "error" ? "ready" : services.status}
+            status={issuesStatus}
             // 機能の状態やシステムの処理の状況を取得できなくても、分かる事項は示し続ける（領域の内容を隠さない）
             error={issuesError}
             data-testid="ops-issues"
@@ -577,6 +601,7 @@ function OperationalDashboard({
             divider
             // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない
             status={workload.unavailable ? "ready" : workload.status}
+            deferred={workloadDeferred}
             staleLabel={workload.staleLabel}
             error={workload.unavailable ? null : regionErrorOf(workload, labels.workload, locale)}
             data-testid="ops-workload"
@@ -643,6 +668,7 @@ function OperationalDashboard({
             divider
             // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない
             status={queue.unavailable ? "ready" : queue.status}
+            deferred={queueDeferred}
             staleLabel={queue.staleLabel}
             error={queue.unavailable ? null : regionErrorOf(queue, labels.queue, locale)}
             actions={<HeldNotice held={held?.queue} testId="ops-show-new-applications" locale={locale} />}
@@ -704,6 +730,7 @@ function OperationalDashboard({
             divider
             // 機能の障害で取得しない間は、読み込み中（aria-busy）にしない
             status={jobs.unavailable ? "ready" : jobs.status}
+            deferred={jobsDeferred}
             staleLabel={jobs.staleLabel}
             error={jobs.unavailable ? null : regionErrorOf(jobs, labels.jobs, locale)}
             actions={<HeldNotice held={held?.jobs} testId="ops-show-new-jobs" locale={locale} />}

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/data-table"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableNoValue, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 import { AnalysisPeriodFilter, ComparisonSelect } from "@/patterns/analysis-controls"
@@ -85,17 +86,39 @@ function ValueText({ value, format, missingLabel = "データなし" }: { value:
  * 期間をほかの場所で示す画面（Comparison Report）は、showRange を false にする（同じ情報を繰り返さない）。
  * 絞り込みは、制限がある場合だけ示す（条件の操作に「すべて」と見えているため、「絞り込みなし」と重ねない）。
  * 時刻は、期間が集計の時刻の日付まで続く場合だけ示す（shownFreshness）
+ * 取得の前（applied がない間）は、requested（要求した条件）の文を見えない状態で置いた Skeleton を示す。
+ * 同じ大きさの場所を先に確保し、取得の後に下の条件の操作を動かさない
  */
 function AppliedConditionsText<F extends AnalyticsFilterValues>({
   applied,
+  requested,
   fields,
   freshness,
   showRange = true,
   locale = "ja",
   className,
   ...props
-}: React.ComponentProps<"p"> & { applied: AppliedConditions<F> | undefined; fields: readonly AnalyticsFilterField[]; freshness: Freshness | null; showRange?: boolean; locale?: "ja" | "en" }) {
-  if (!applied?.range) return null
+}: React.ComponentProps<"p"> & {
+  applied: AppliedConditions<F> | undefined
+  /** 要求した条件。applied がない間（最初の取得の前）に、同じ大きさの Skeleton を示すために使う */
+  requested?: AppliedConditions<F>
+  fields: readonly AnalyticsFilterField[]
+  freshness: Freshness | null
+  showRange?: boolean
+  locale?: "ja" | "en"
+}) {
+  const hasText = (a: AppliedConditions<F> | undefined) => Boolean(a?.range && (showRange || filterText(a.filters, fields, locale) || shownFreshness(a.range, freshness)))
+  if (!applied?.range) {
+    // 文がない場合は、Skeleton も置かない（空の要素で、並びの間隔を増やさない）
+    if (!hasText(requested)) return null
+    // 見えない文には、テストの識別子を付けない（取得の後の文と区別する）
+    const { "data-testid": _testId, ...rest } = props as typeof props & { "data-testid"?: string }
+    return (
+      <Skeleton className="w-fit max-w-full rounded-sm" data-testid={_testId ? `${_testId}-pending` : undefined}>
+        <AppliedConditionsText applied={requested} fields={fields} freshness={freshness} showRange={showRange} locale={locale} className={className} {...rest} />
+      </Skeleton>
+    )
+  }
   const filters = filterText(applied.filters, fields, locale)
   const time = shownFreshness(applied.range, freshness)
   if (!showRange && !filters && !time) return null

@@ -2,12 +2,13 @@
 
 import * as React from "react"
 
+import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableNoValue, TableRow } from "@/components/ui/table"
-import { fromDateString, toDateString } from "@/lib/date"
+import { fromDateString, toDateString, type DateString } from "@/lib/date"
 import { GranularitySelect } from "@/patterns/analysis-controls"
 import { comparisonBasisLabels, describeRange, type ComparisonMode, type ComparisonRange, type Granularity, type PeriodContext, type RelativePeriodId } from "@/patterns/analysis-period"
-import { AnalysisRegion } from "@/patterns/analysis-region"
+import { AnalysisRegion, revealOrder } from "@/patterns/analysis-region"
 import { compareValues, type ComparisonResult } from "@/patterns/comparison"
 import { DataRegionError } from "@/patterns/data-states"
 import { DrillDownLink, type AnalysisPosition } from "@/patterns/drill-down"
@@ -19,7 +20,7 @@ import { TableScrollArea } from "@/patterns/table-scroll-area"
 import { ViewSwitcher } from "@/patterns/view-switcher"
 
 import { AnalyticsConditions, AppliedConditionsText, Incomparable, RegionSelect, TrendChart, ValueText, useLeaveLink, usePageRestore } from "./analytics-parts"
-import { baselineName, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
+import { baselineName, comparisonFor, comparisonShort, dateText, fmt, includesToday, pairFormat, regionError, unfairNote, unfairReason, type AnalysisController, type AnalyticsFilterField, type AnalyticsFilterValues, type AnalyticsMetricSpec, type AppliedConditions, type DrillRequest, type Freshness, type LinkProps, type RegionState, type SeriesPoint } from "./analytics-format"
 
 // Flow Design Pages / Analytics / Comparison Report（期間の比較）
 // 実際の現在の期間と比較期間を先に示し、主要な差 → 時系列 → 分類別の差 → 詳細表の順に並べる。
@@ -166,6 +167,8 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
   const noComparison = analysis.query.comparison === "none"
   const switchId = React.useId()
   const overview = overviewLink ? leave(overviewLink) : null
+  // 上の領域が読み込み中の間は、下の領域の操作と内容を出さない（読み込みの後に、押せる操作を動かさない）
+  const [, seriesDeferred, breakdownDeferred, bridgeDeferred, tableDeferred] = revealOrder([summary.status, series.status, breakdown.status, bridge?.status ?? "ready", summary.status])
 
   return (
     <PageLayout width="wide" data-testid="comparison-report">
@@ -174,9 +177,9 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
-            <PeriodsLine summary={summary} context={context} metrics={metrics} locale={locale} />
+            <PeriodsLine summary={summary} analysis={analysis} context={context} metrics={metrics} locale={locale} />
             {/* 期間は上の行で示す（繰り返さない） */}
-            <AppliedConditionsText applied={summary.data?.applied} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
+            <AppliedConditionsText applied={summary.data?.applied} requested={analysis.period.status === "ready" ? { range: { from: toDateString(analysis.period.range.from), to: toDateString(analysis.period.range.to) }, filters: analysis.query.filters } : undefined} fields={filterFields} freshness={freshness} showRange={false} className="text-caption" data-testid="comparison-applied" locale={locale} />
           </PageHeaderContent>
         </PageHeader>
 
@@ -226,6 +229,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               title={en ? `${spec.label} trend` : `${spec.label}の推移`}
               divider
               status={series.status}
+              deferred={seriesDeferred}
               staleLabel={series.staleLabel}
               stalePrefix={en ? "Showing: " : undefined}
               refreshLabel={en ? "Refreshing" : undefined}
@@ -252,6 +256,7 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
               title={en ? `${spec.label} by segment` : `${spec.label}の分類別の差`}
               divider
               status={breakdown.status}
+              deferred={breakdownDeferred}
               staleLabel={breakdown.staleLabel}
               stalePrefix={en ? "Showing: " : undefined}
               refreshLabel={en ? "Refreshing" : undefined}
@@ -264,12 +269,12 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
             </AnalysisRegion>
 
             {bridge && (
-              <AnalysisRegion title={bridge.data?.label ?? (en ? "Change breakdown" : "増減の内訳")} divider status={bridge.status} staleLabel={bridge.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(bridge, en ? "Could not load change breakdown" : "増減の内訳を取得できませんでした", locale)} data-testid="comparison-bridge">
+              <AnalysisRegion title={bridge.data?.label ?? (en ? "Change breakdown" : "増減の内訳")} divider status={bridge.status} deferred={bridgeDeferred} staleLabel={bridge.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(bridge, en ? "Could not load change breakdown" : "増減の内訳を取得できませんでした", locale)} data-testid="comparison-bridge">
                 {bridge.data && <BridgeTable data={bridge.data} locale={locale} />}
               </AnalysisRegion>
             )}
 
-            <AnalysisRegion title={en ? "Detailed table" : "詳細表"} divider status={summary.status} staleLabel={summary.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-table">
+            <AnalysisRegion title={en ? "Detailed table" : "詳細表"} divider status={summary.status} deferred={tableDeferred} staleLabel={summary.staleLabel} stalePrefix={en ? "Showing: " : undefined} refreshLabel={en ? "Refreshing" : undefined} retryLabel={en ? "Try again" : undefined} error={regionError(summary, en ? "Could not load comparison values" : "比較の値を取得できませんでした", locale)} data-testid="comparison-table">
               {summary.data && (
                 <DetailedTable
                   data={summary.data}
@@ -297,11 +302,24 @@ function ComparisonReport<M extends string, F extends AnalyticsFilterValues, D e
 }
 
 /** 実際の現在の期間と比較期間（表示中の結果の期間）。見出しのすぐ下に、最初に示す */
-function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summary, context, metrics, locale = "ja" }: { summary: RegionState<ComparisonSummaryData<M, F>>; context: PeriodContext; metrics: readonly AnalyticsMetricSpec<M>[]; locale?: "ja" | "en" }) {
-  const en = locale === "en"
+function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summary, analysis, context, metrics, locale = "ja" }: { summary: RegionState<ComparisonSummaryData<M, F>>; analysis: AnalysisController<F>; context: PeriodContext; metrics: readonly AnalyticsMetricSpec<M>[]; locale?: "ja" | "en" }) {
   const data = summary.data
   const range = data?.applied.range
-  if (!range) return null
+  if (!range) {
+    // 最初の取得の前は、要求した条件の期間の文を見えない状態で置いた Skeleton を示す（同じ大きさの場所を先に確保し、
+    // 取得の後に下の条件の操作を動かさない）。比較期間は、取得と同じ方法で条件から求める（comparisonFor）
+    const period = analysis.period
+    if (period.status !== "ready" || analysis.status !== "ready") return null
+    const requestedRange = { from: toDateString(period.range.from), to: toDateString(period.range.to) }
+    const comparisonOf = (kind: AnalyticsMetricSpec["kind"]) => comparisonFor(kind, analysis, context)
+    const first = metrics.find((m) => m.kind !== "point") ?? metrics[0]
+    const hasPoint = metrics.some((m) => m.kind === "point")
+    return (
+      <Skeleton className="w-fit max-w-full rounded-sm">
+        <PeriodsText range={requestedRange} cmp={first ? comparisonOf(first.kind) : { status: "none" }} point={hasPoint ? comparisonOf("point") : undefined} context={context} locale={locale} />
+      </Skeleton>
+    )
+  }
   // 見出しの比較期間は、累積の指標と率の比較期間（時点の指標の「同じ時点」は、次の行で示す）
   // 表示中のデータの比較期間だけを使う（再取得の間に、現在の条件の比較期間を混ぜない）
   // 指標の種類で分ける（比較期間の状態からは判断しない。時点の比較だけが成り立たない場合に、見出しを「比較しない」にしない）
@@ -309,6 +327,11 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
   // 時点の指標だけを示す製品では、時点の比較期間を見出しに使う
   const cmp = data.rows.find((r) => kindOf(r.metric) !== "point")?.comparison ?? data.rows[0]?.comparison ?? { status: "none" as const }
   const point = data.rows.find((r) => kindOf(r.metric) === "point")?.comparison
+  return <PeriodsText range={range} cmp={cmp} point={point} context={context} locale={locale} data-testid="comparison-periods" />
+}
+
+function PeriodsText({ range, cmp, point, context, locale = "ja", "data-testid": testId }: { range: { from: DateString; to: DateString }; cmp: ComparisonRange; point: ComparisonRange | undefined; context: PeriodContext; locale?: "ja" | "en"; "data-testid"?: string }) {
+  const en = locale === "en"
   // 理由は、表示中のデータの期間（今日を含むか）で判断する（再取得の間も、表示している値と一致させる）
   const unfair = unfairNote({ cumulative: cmp, point: point ?? { status: "none" } }, includesToday(range, context), locale)
   const pointFair = point !== undefined && point.status === "ready" && point.fair
@@ -323,7 +346,7 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
       : null
   const methodText = [basisText, pointText].filter(Boolean).join(en ? " · " : " ・ ")
   return (
-    <div className="flex flex-col gap-1 text-body" data-testid="comparison-periods">
+    <div className="flex flex-col gap-1 text-body" data-testid={testId}>
       <p>
         <span className="font-semibold">{en ? "Current" : "現在"}</span> <span className="tabular-nums">{describeRange({ from: fromKey(range.from), to: fromKey(range.to) }, en ? "en-US" : undefined)}</span>
         {cmp.status === "ready" ? (
@@ -338,7 +361,7 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
       {methodText && <p className="text-caption text-muted-foreground">{methodText}</p>}
       {/* 公平でない比較の理由は、ここに 1 回だけ示す（表と指標は「比較できません」だけ） */}
       {unfair && (
-        <p className="text-ui font-medium" data-testid="comparison-unfair">
+        <p className="text-ui font-medium" data-testid={testId ? "comparison-unfair" : undefined}>
           {unfair}
         </p>
       )}

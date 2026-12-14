@@ -411,6 +411,8 @@ function DataTable<TData extends RowData>({
 
 // 並べ替えのボタン。押すたびに、昇順 → 降順 → 解除（初めの向きは列の sortDescFirst）。
 // 現在の向きは th の aria-sort とアイコンで示す。
+// 最初の読み込み（status が loading。行がまだない）の間は、ボタンにしない（同じ大きさの文字で示す）。
+// 列の幅は行の内容で決まるため、行が届くと見出しの位置が変わる。位置が決まる前に、押せる操作を置かない。
 function DataTableColumnHeader<TData extends RowData, TValue extends CellData>({
   column,
   title,
@@ -420,11 +422,29 @@ function DataTableColumnHeader<TData extends RowData, TValue extends CellData>({
   title?: React.ReactNode
   className?: string
 }) {
+  const { status } = useDataTableStatus()
   const label = title ?? columnLabel(column)
   if (!column.getCanSort()) return <span className={className}>{label}</span>
   const sorted = column.getIsSorted()
   const Icon = sorted === "asc" ? ArrowUp : sorted === "desc" ? ArrowDown : ChevronsUpDown
   const right = column.columnDef.meta?.align === "right"
+  if (status === "loading") {
+    return (
+      <span
+        data-slot="data-table-column-header"
+        data-pending=""
+        data-sorted={sorted || undefined}
+        className={cn(
+          "-mx-2 inline-flex min-h-8 items-center gap-1 rounded-sm px-2 text-caption font-medium whitespace-nowrap text-muted-foreground data-sorted:text-foreground",
+          right && "flex-row-reverse",
+          className
+        )}
+      >
+        {label}
+        <Icon aria-hidden="true" className={cn("size-4", !sorted && "text-muted-foreground")} />
+      </span>
+    )
+  }
   return (
     <button
       type="button"

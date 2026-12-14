@@ -89,6 +89,7 @@
       "pages-foundation-routes.spec.ts",
       "pages-foundation-service.spec.ts",
       "pages-foundation-shell.spec.ts",
+      "pages-loading-layout.spec.ts",
       "pages-review-probes.spec.ts",
       "pages-settings-navigation.spec.ts",
       "pages-settings-notifications.spec.ts",

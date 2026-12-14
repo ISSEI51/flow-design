@@ -1,0 +1,288 @@
+import { expect, test, type Page } from "@playwright/test"
+
+import type { ReferenceBackend } from "../src/reference"
+import { collectPageErrors } from "./page-errors"
+
+// item 45（v0.1.2）：読み込み中に見えて押せる操作が、読み込みの後に動かないこと。
+//
+// 方法：ページの最初の取得の前に、読み取りの要求をすべて保留する（初期化のスクリプトで、模擬のバックエンドが作られた時点に hold する）。
+// 保留した要求を、受け付けた順に 1 種類ずつ解放する（item 45 の測定と同じ順序）。各段階で、見えて押せる操作の位置を記録し、
+// 最初に見えた位置と、すべての取得が終わった後の位置を比べる。許すのは 1px 以下（小数の丸め）だけ。
+// 位置は文書の座標（スクロールの位置を足す）。検証用の操作（reference-verify。プレビュー専用）は対象にしない。
+//
+// 修正の前（main の bf79aab2 と fd0b7926）では、各ページで次の操作が動いた（evidence: flow-design-evidence/item45-loading-layout）。
+// - Profile Settings：「パスワードを変更」（1280px で 117.7px、393px で 248.2px）
+// - Analysis Overview、Comparison Report：期間などの条件の操作（見出しの条件の文が後から入る）、推移の操作、内訳
+// - Strategic Dashboard：「プラン」の絞り込み（地域の絞り込みが後から入る）、推移の操作、内訳の行
+// - Operational Dashboard：承認と却下（対応が必要な事項が後から増える）
+// - Data List：列の見出しの並べ替え（列の幅、取得中の理由の行）
+// - Member Management：「状態」の絞り込み（ロールの絞り込みが後から入る）
+// - Record Create：キャンセルと登録（権限の確認中の理由の行）
+
+collectPageErrors(test)
+
+declare global {
+  interface Window {
+    __fdReference?: ReferenceBackend
+  }
+}
+
+const READ_KINDS = [
+  "access.get", "analytics.values", "analytics.targets", "analytics.series", "analytics.operations", "analytics.details", "analytics.context",
+  "analytics.bridge", "analytics.breakdown", "applications.list", "contracts.list", "customers.activity", "customers.get",
+  "customers.list", "customers.owners", "customers.states", "imports.get", "jobs.get", "jobs.list", "members.list", "notifications.list",
+  "onboarding.checklist", "roles.get", "roles.list", "settings.notifications.get", "settings.organization.get", "settings.preferences.get",
+  "settings.profile.get", "system.status",
+]
+
+// 模擬のバックエンドが window に置かれた時点で（ページの最初の取得より前に）、要求を保留し、失敗を予約する
+function controlOnCreate(setup: { hold?: string[]; failNext?: [string, string][] }) {
+  let value: unknown
+  Object.defineProperty(window, "__fdReference", {
+    configurable: true,
+    get: () => value,
+    set: (v: { control: { hold: (kind: string) => void; failNext: (kind: string, mode: string) => void } } & { __held?: boolean }) => {
+      value = v
+      if (v && !v.__held) {
+        v.__held = true
+        for (const k of setup.hold ?? []) v.control.hold(k)
+        for (const [k, mode] of setup.failNext ?? []) v.control.failNext(k, mode)
+      }
+    },
+  })
+}
+
+type Box = { x: number; y: number }
+
+// 見えて押せる操作の位置（文書の座標）。鍵は data-testid、名前、要素の種類と、同じ鍵の中の順番
+function pressable(page: Page) {
+  return page.evaluate(() => {
+    const selector = "a[href], button, input, select, textarea, summary, [role=button], [role=combobox], [role=switch], [role=checkbox], [role=radio], [role=tab], [role=link], [role=menuitem], [tabindex]:not([tabindex='-1'])"
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect()
+      if (r.width < 2 || r.height < 2) return false
+      const s = getComputedStyle(el)
+      if (s.visibility !== "visible" || Number(s.opacity) === 0) return false
+      if (el.closest("[inert], [hidden], [aria-hidden=true]")) return false
+      const details = el.parentElement?.closest("details:not([open])")
+      if (details && !(el.tagName === "SUMMARY" && el.parentElement === details)) return false
+      return true
+    }
+    const disabled = (el: Element) => el.matches(":disabled") || el.getAttribute("aria-disabled") === "true"
+    const scrollOf = (el: Element) => {
+      let x = window.scrollX
+      let y = window.scrollY
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        x += p.scrollLeft
+        y += p.scrollTop
+      }
+      return { x, y }
+    }
+    const all = [...document.querySelectorAll(selector)].filter((el) => !el.closest("[data-testid^=reference-verify], [data-testid^=reference-frame]"))
+    // いちばん外側の操作だけ（操作の中の操作を数えない）
+    const outer = all.filter((el) => !all.some((o) => o !== el && o.contains(el)))
+    const seen = new Map<string, number>()
+    const result: Record<string, Box> = {}
+    for (const el of outer) {
+      if (!visible(el) || disabled(el)) continue
+      const id = el.closest("[data-testid]")?.getAttribute("data-testid") ?? ""
+      const name = (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40)
+      const base = `${id}|${el.tagName.toLowerCase()}${el.getAttribute("role") ? `[${el.getAttribute("role")}]` : ""}|${name}`
+      const n = seen.get(base) ?? 0
+      seen.set(base, n + 1)
+      const r = el.getBoundingClientRect()
+      const s = scrollOf(el)
+      result[`${base}#${n}`] = { x: Math.round((r.left + s.x) * 10) / 10, y: Math.round((r.top + s.y) * 10) / 10 }
+    }
+    return result
+  })
+}
+
+const held = (page: Page) => page.evaluate(() => window.__fdReference?.control.held() ?? [])
+const unsettled = (page: Page) => page.evaluate(() => (window.__fdReference?.control.requests() ?? []).filter((r) => !r.settled).length)
+
+// 保留した要求の件数が 400ms 変わらなくなるまで待つ（ページが最初の取得を送り終える）
+async function heldStable(page: Page) {
+  let last = -1
+  let since = Date.now()
+  await expect
+    .poll(async () => {
+      const n = (await held(page)).length
+      if (n !== last) {
+        last = n
+        since = Date.now()
+      }
+      return n > 0 && Date.now() - since >= 400
+    }, { timeout: 10_000, intervals: [50] })
+    .toBe(true)
+}
+
+/**
+ * 保留した要求を受け付けた順に 1 種類ずつ解放し、見えて押せる操作が、最初に見えた位置から動かないことを確かめる。
+ * 戻り値は、確かめた操作の数（0 の場合は、確かめたことにならない）
+ */
+async function expectNoMoves(page: Page, url: string, setup?: (page: Page) => Promise<void>) {
+  await page.addInitScript(controlOnCreate, { hold: READ_KINDS })
+  await page.goto(url)
+  await page.waitForFunction(() => window.__fdReference !== undefined)
+  if (setup) await setup(page)
+  await heldStable(page)
+  const first = new Map<string, Box>()
+  const record = async () => {
+    for (const [key, box] of Object.entries(await pressable(page))) if (!first.has(key)) first.set(key, box)
+  }
+  await record()
+  for (let step = 0; step < 40; step++) {
+    const next = (await held(page))[0]?.kind
+    if (!next) break
+    await page.evaluate(async (kind) => {
+      const c = window.__fdReference!.control
+      c.unhold(kind)
+      await c.release({ kind })
+    }, next)
+    // 解放した応答の後の再取得（保留していない種類）が終わるまで待ってから、位置を記録する
+    await expect.poll(() => unsettled(page).then(async (n) => n - (await held(page)).length), { timeout: 10_000 }).toBe(0)
+    await record()
+  }
+  // すべての取得が終わり、読み込み中の領域がない状態が 600ms 続く（入力の確認のように、400ms 待ってから送る要求を含めて終わる）
+  await page.evaluate(() => window.__fdReference!.control.unhold())
+  let quietSince = 0
+  await expect
+    .poll(async () => {
+      const n = (await held(page)).length + (await unsettled(page)) + (await page.locator("[aria-busy=true]").count())
+      if (n > 0) quietSince = 0
+      else if (quietSince === 0) quietSince = Date.now()
+      return quietSince > 0 && Date.now() - quietSince >= 600
+    }, { timeout: 15_000, intervals: [50] })
+    .toBe(true)
+  const last = await pressable(page)
+  const moved = [...first]
+    .filter(([key]) => key in last)
+    .map(([key, box]) => ({ key, dx: Math.round((last[key].x - box.x) * 10) / 10, dy: Math.round((last[key].y - box.y) * 10) / 10 }))
+    .filter((m) => Math.abs(m.dx) > 1 || Math.abs(m.dy) > 1)
+  expect(moved, "操作が、最初に見えた位置から動いた").toEqual([])
+  return Object.keys(last).length
+}
+
+test.describe("loading does not move pressable controls @webkit", () => {
+  test.describe.configure({ timeout: 90_000 })
+
+  const pages: { name: string; url: string; control: string }[] = [
+    { name: "Profile Settings", url: "/#/pages-profile-settings", control: "password-open" },
+    { name: "Analysis Overview", url: "/#/pages-analysis-overview", control: "analytics-conditions" },
+    { name: "Comparison Report", url: "/#/pages-comparison-report", control: "analytics-conditions" },
+    { name: "Strategic Dashboard", url: "/#/pages-strategic-dashboard", control: "strategic-plan-filter" },
+    { name: "Operational Dashboard", url: "/#/pages-operational-dashboard", control: "ops-refresh" },
+    { name: "Data List", url: "/#/pages-data-list", control: "data-list-export" },
+    { name: "Member Management", url: "/#/pages-member-management", control: "members-filter-status" },
+    { name: "Record Create", url: "/#/pages-record-create", control: "record-create-cancel" },
+    // Record Edit は対象にしない：読み込んだ会社名の確認中の行（SaveBlockerNotice の「会社名を確認しています」）が、確認の後に消え、
+    // 393px でキャンセルと保存を 21px 動かす。入力の確認の表示の課題（item 43、PR #86 の残り）で扱う
+  ]
+  for (const p of pages) {
+    test(`${p.name}: controls stay where they were first shown`, async ({ page }) => {
+      const count = await expectNoMoves(page, p.url)
+      // 確かめた操作がある（ページの主な操作が、読み込みの後に見えている）
+      expect(count).toBeGreaterThan(0)
+      await expect(page.getByTestId(p.control).first()).toBeVisible()
+    })
+  }
+
+  test("Analysis Overview in English: controls stay where they were first shown", async ({ page }) => {
+    await expectNoMoves(page, "/?locale=en#/pages-analysis-overview")
+  })
+
+  test("Reference Application, Profile: controls stay where they were first shown", async ({ page }) => {
+    await expectNoMoves(page, "/#/reference-app?route=settings.profile", (p) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never)))
+    await expect(page.getByTestId("password-open")).toBeVisible()
+  })
+
+  test("Reference Application, Operational Dashboard: controls stay where they were first shown", async ({ page }) => {
+    await expectNoMoves(page, "/#/reference-app?route=dashboard.operational", (p) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never)))
+    await expect(page.getByTestId("ops-refresh")).toBeVisible()
+  })
+})
+
+// 読み込みと権限の確認の間だけの理由は、見える行に置かない（終わると消え、下の操作を動かすため）。理由を見せない間は、止めた操作の中に
+// 読み込みの表示（loading、aria-busy）を置く。確定した理由（権限がない、取得の失敗）は、見える行に示す
+test.describe("a reason that lasts only while loading is for assistive technology only, with a busy control; a final reason is visible @webkit", () => {
+  const releaseAll = (page: Page, kind: string) =>
+    page.evaluate(async (k) => {
+      const c = window.__fdReference!.control
+      c.unhold(k)
+      await c.release({ kind: k })
+    }, kind)
+
+  test("Record Create: while access is checked, Create is busy and the reason is not a visible line", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["access.get"] })
+    await page.goto("/#/pages-record-create")
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "access.get")).toBe(true)
+    const submit = page.getByTestId("record-create-submit")
+    const blocked = page.getByTestId("record-create-blocked")
+    await expect(blocked).toHaveText("権限を確認しています")
+    await expect(blocked).toHaveClass(/sr-only/)
+    await expect(submit).toHaveAttribute("aria-busy", "true")
+    await expect(submit).toHaveAttribute("aria-describedby", /record-create-blocked/)
+    const before = await submit.boundingBox()
+    await releaseAll(page, "access.get")
+    await expect(blocked).toHaveCount(0)
+    await expect(submit).not.toHaveAttribute("aria-busy", "true")
+    // 確認の後に、登録のボタンが動かない（理由の行が消えても）
+    const after = await submit.boundingBox()
+    expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after!.x - before!.x)).toBeLessThanOrEqual(1)
+  })
+
+  test("Record Create: after the recheck, a missing permission is a visible reason", async ({ page }) => {
+    await page.goto("/#/pages-record-create")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    const submit = page.getByTestId("record-create-submit")
+    await expect(submit).toBeVisible()
+    // 入力を始めた後に権限が変わった場合は、フォームを残す（入力を始める前は、ページが「権限がない」に変わる）
+    await page.getByTestId("record-create-name").fill("検証用の会社")
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.hold("access.get")
+      c.setRolePermissions("rol_hq_owner", ["customers.view", "contracts.view"])
+    })
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "access.get")).toBe(true)
+    const blocked = page.getByTestId("record-create-blocked")
+    await expect(blocked).toHaveText("最新の権限を確認しています")
+    await expect(blocked).toHaveClass(/sr-only/)
+    await expect(submit).toHaveAttribute("aria-busy", "true")
+    await releaseAll(page, "access.get")
+    await expect(blocked).toBeVisible()
+    await expect(blocked).not.toHaveClass(/sr-only/)
+    await expect(blocked).toContainText("権限が必要です")
+    await expect(submit).not.toHaveAttribute("aria-busy", "true")
+    await expect(submit).toHaveAttribute("aria-describedby", /record-create-blocked/)
+  })
+
+  test("Data List: while the list loads, Export is busy and its reason is not a visible line", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["customers.list"] })
+    await page.goto("/#/pages-data-list")
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "customers.list")).toBe(true)
+    const exportButton = page.getByTestId("data-list-export")
+    const pending = page.getByTestId("data-list-pending-reason")
+    await expect(exportButton).toHaveAttribute("aria-busy", "true")
+    await expect(pending).toHaveText("一覧を取得し終えるまで、エクスポートできません")
+    await expect(pending).toHaveClass(/sr-only/)
+    const id = await pending.getAttribute("id")
+    await expect(exportButton).toHaveAttribute("aria-describedby", id!)
+    await expect(page.getByTestId("data-list-restrictions")).toHaveCount(0)
+    await releaseAll(page, "customers.list")
+    await expect(exportButton).not.toHaveAttribute("aria-busy", "true")
+    await expect(exportButton).toBeEnabled()
+    await expect(pending).toHaveCount(0)
+  })
+
+  test("Data List: when the list cannot be loaded, the Export reason is a visible line", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { failNext: [["customers.list", "unavailable"] as [string, string]] })
+    await page.goto("/#/pages-data-list")
+    await expect(page.getByTestId("data-list").locator("[data-fetch-status=error]")).toBeVisible()
+    const exportButton = page.getByTestId("data-list-export")
+    await expect(page.getByTestId("data-list-restrictions")).toContainText("一覧を取得し終えるまで、エクスポートできません")
+    await expect(page.getByTestId("data-list-pending-reason")).toHaveCount(0)
+    await expect(exportButton).not.toHaveAttribute("aria-busy", "true")
+  })
+})

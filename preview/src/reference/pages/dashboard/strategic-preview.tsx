@@ -589,9 +589,16 @@ function StrategicContent({
     : []
 
   const regionChoices = regionOptions.data ?? []
+  const regionOptionsLoading = regionOptions.status === "loading" || regionOptions.status === "idle"
   const filterControls = (
     <>
-      {regionChoices.length > 1 && (
+      {/* 選択肢の取得中は、同じ大きさの Skeleton で場所を確保する（取得の後に、右の「プラン」を動かさない） */}
+      {regionOptionsLoading && (
+        <Skeleton className="w-fit rounded-md">
+          <FilterSelect label={en ? "Region" : "地域"} testId="strategic-region-filter-pending" value="all" items={[{ value: "all", label: en ? "All regions" : "すべての地域" }]} onChange={() => {}} />
+        </Skeleton>
+      )}
+      {!regionOptionsLoading && regionChoices.length > 1 && (
         <FilterSelect
           label={en ? "Region" : "地域"}
           testId="strategic-region-filter"

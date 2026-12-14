@@ -677,7 +677,14 @@ function DataListBody(props: DataListProps) {
   const allCount = countActiveFilters(q.filters, defaultCustomerFilters)
 
   // ---------------------------------------------------------------- 操作できない理由（1 か所に 1 回だけ示す）
+  // 一覧の取得中だけの理由（「一覧を取得し終えるまで、エクスポートできません」）は、見える行に置かない（取得が終わると消え、下の表と操作を動かすため）。
+  // エクスポートの aria-describedby から読めるよう、配置に加わらない読み上げ用の文として置き、エクスポートのボタンに読み込みの表示（loading、aria-busy）を置く。
+  // 取得と再取得の失敗では、理由を見える行に示す（確定した状態）。
+  // 権限の確認中の理由は、ここにはない（確認中は一覧と操作を表示しない。viewAccessOf）
+  const exportPending = locked && !data.refreshFailed && data.status !== "error"
+  const pendingReason = exportPending ? exportBlocked : null
   const reasons = uniqueReasons(exportBlocked, edit.reason, archiving.reason)
+  const shownReasons = reasons.filter((r) => r !== pendingReason)
   // 権限による制限は、操作ごとの文（支援技術が各操作から読む）を重ねて見せずに、1 行にまとめて見せる
   const byAuthorization = (p: ReturnType<typeof permitOf>) => !p.allowed && p.presentation.mode !== "hidden" && p.presentation.reason?.kind === "authorization"
   const deniedLabels = ([[t("登録"), create], [t("エクスポート"), exporting], [t("編集"), edit], [t("アーカイブと削除"), archiving]] as const).filter(([, p]) => byAuthorization(p)).map(([label]) => label)
@@ -962,7 +969,7 @@ function DataListBody(props: DataListProps) {
               {exporting.presentation.mode !== "hidden" && (
                 <DropdownMenu>
                   <DropdownMenuTrigger
-                    render={<Button variant="outline" disabled={exportBlocked !== null || exportBusy} focusableWhenDisabled aria-describedby={reasonId(exportBlocked)} loading={exportBusy} data-testid="data-list-export" />}
+                    render={<Button variant="outline" disabled={exportBlocked !== null || exportBusy} focusableWhenDisabled aria-describedby={reasonId(exportBlocked)} loading={exportBusy || exportPending} data-testid="data-list-export" />}
                   >
                     {t("エクスポート")}
                     <ChevronDown />
@@ -1014,15 +1021,20 @@ function DataListBody(props: DataListProps) {
               </Popover>
             </div>
           </div>
-          {(reasons.length > 0 || deniedLabels.length > 0) && (
+          {(shownReasons.length > 0 || deniedLabels.length > 0) && (
             <div className="flex flex-col gap-1 text-ui text-muted-foreground" data-testid="data-list-restrictions">
               {deniedLabels.length > 0 && <p aria-hidden="true">{locale === "en" ? `Your permissions in this organization do not allow these customer actions: ${deniedLabels.join(", ")}.` : <>{t("この組織でのあなたの権限では、顧客の")}{deniedLabels.join("、")}{t("はできません。")}</>}</p>}
-              {reasons.map((r) => (
+              {shownReasons.map((r) => (
                 <p key={r} id={reasonId(r)} className={authorizationReasons.has(r) ? "sr-only" : undefined}>
                   {r}
                 </p>
               ))}
             </div>
+          )}
+          {pendingReason && (
+            <p id={reasonId(pendingReason)} className="sr-only" data-testid="data-list-pending-reason">
+              {pendingReason}
+            </p>
           )}
           <p role="status" className="sr-only" data-testid="data-list-export-status">
             {exportStatus}

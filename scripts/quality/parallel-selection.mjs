@@ -75,6 +75,7 @@ export const PAGES_CHROMIUM_SHARDS = Object.freeze({
   "pages-foundation-routes.spec.ts": 1,
   "pages-foundation-service.spec.ts": 2,
   "pages-foundation-shell.spec.ts": 2,
+  "pages-loading-layout.spec.ts": 1,
   "pages-review-probes.spec.ts": 1,
   "pages-settings-navigation.spec.ts": 1,
   "pages-settings-notifications.spec.ts": 1,

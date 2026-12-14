@@ -54,7 +54,7 @@ Components：Chart、Table、Select、Popover、Checkbox、Switch。Patterns：P
 
 ## 状態
 
-Analysis Overview と同じ（[analysis-overview.md の「状態」](analysis-overview.md#状態)）。加えて：比較しない場合は差の列を置かない。目標を選べない場合は、スイッチを無効にして理由を示す。
+Analysis Overview と同じ（[analysis-overview.md の「状態」](analysis-overview.md#状態)）。加えて：比較しない場合は差の列を置かない。目標を選べない場合は、スイッチを無効にして理由を示す。最初の読み込みの間は、見出しの下の期間の行を、要求した条件の期間（取得と同じ方法で求めた比較期間）で大きさを決めた Skeleton にする（v0.1.2）。
 
 ## レスポンシブとアクセシビリティ
 

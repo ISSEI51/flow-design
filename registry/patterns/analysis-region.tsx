@@ -3,6 +3,7 @@
 import * as React from "react"
 import { CalendarRange, Filter } from "lucide-react"
 
+import { Skeleton } from "@/components/ui/skeleton"
 import { useDelayedFlag, type BrowseDataStatus } from "@/patterns/browse-data"
 import { DataRefreshIndicator, DataRegionError, LoadingReveal } from "@/patterns/data-states"
 import { Section, SectionActions, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
@@ -19,6 +20,8 @@ import { cn } from "@/lib/utils"
 // - 再取得の間は前の結果を薄くせずに残し、200ms 後から「更新中」と、表示中の結果の条件（staleLabel）を示す。
 //   操作の制限など安全性に必要な処理は、製品が status（useBrowseData の canOperate）ですぐに行う。
 //   条件の文は省略せずに折り返し、領域の aria-describedby で関連付ける（title 属性だけに頼らない）。
+// - 上の領域が読み込み中の間は、下の領域を deferred にする（revealOrder）。操作は同じ大きさの Skeleton にし、内容は出さない。
+//   読み込みが終わって上の領域の高さが変わっても、押せる操作が動かない（押した場所に別の操作が来ない）。
 
 function AnalysisRegion({
   title,
@@ -31,6 +34,7 @@ function AnalysisRegion({
   stalePrefix = "表示中：",
   refreshLabel = "更新中",
   retryLabel = "再試行",
+  deferred = false,
   children,
   className,
   ...props
@@ -60,12 +64,17 @@ function AnalysisRegion({
   refreshLabel?: React.ReactNode
   /** エラー領域の再試行ボタン。未指定時は従来の日本語を表示する */
   retryLabel?: string
+  /**
+   * 上の領域が読み込み中で、この領域の位置がまだ決まらない（revealOrder）。
+   * 読み込み中として示し、操作（actions）は同じ大きさの Skeleton にして押せなくし、内容とエラーは出さない
+   */
+  deferred?: boolean
 }) {
-  const loading = status === "loading" || status === "idle"
+  const loading = deferred || status === "loading" || status === "idle"
   // 更新中の表示は 200ms 遅らせ、短い再取得（リアルタイムの更新など）でちらつかせない。
   // 数値と文字のコントラストを保つため、内容を薄くしない。更新中であることと、表示中の結果の条件を文字で示す。
   const stale = useDelayedFlag(status === "refreshing", 200)
-  const showContent = !error || error.variant === "warning"
+  const showContent = !deferred && (!error || error.variant === "warning")
   // 表示中の結果の条件を、領域の説明として関連付ける（aria-describedby）。表示している間だけ参照する
   const staleId = `analysis-region-stale-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const staleShown = Boolean(stale && staleLabel)
@@ -85,7 +94,7 @@ function AnalysisRegion({
           {description && <SectionDescription>{description}</SectionDescription>}
           {conditions}
         </SectionHeading>
-        <SectionActions>
+        <RegionActions deferred={deferred && Boolean(actions)}>
           {/* 見出しの右に置き、場所を確保する（更新中の表示の出し入れで、内容の位置を動かさない） */}
           <p
             data-slot="analysis-region-stale"
@@ -104,16 +113,51 @@ function AnalysisRegion({
             )}
           </p>
           {actions}
-        </SectionActions>
+        </RegionActions>
       </SectionHeader>
-      {error && <DataRegionError title={error.title} description={error.description} onRetry={error.onRetry} retryLabel={retryLabel} variant={error.variant} />}
+      {error && !deferred && <DataRegionError title={error.title} description={error.description} onRetry={error.onRetry} retryLabel={retryLabel} variant={error.variant} />}
       {showContent && (
         <LoadingReveal loading={loading} data-region-content="" data-stale={status === "refreshing" || undefined}>
           {children}
         </LoadingReveal>
       )}
+      {/* deferred の間は、取得済みの内容も出さない（押せる操作を、位置が決まる前に置かない）。読み込み中であることを Skeleton で示す */}
+      {deferred && (
+        <LoadingReveal loading data-region-content="">
+          <Skeleton className="h-40 w-full" />
+        </LoadingReveal>
+      )}
     </Section>
   )
+}
+
+/**
+ * 領域の操作の行。deferred の間は、同じ配置の Skeleton に操作を見えない状態で置く（大きさは読み込みの後と同じ。押せない）。
+ * 切り替えても、見出しの行の高さと幅は変わらない
+ */
+function RegionActions({ deferred, children }: { deferred: boolean; children: React.ReactNode }) {
+  if (!deferred) return <SectionActions>{children}</SectionActions>
+  // SectionActions と同じ配置（Skeleton の中身は display: contents で、この配置に並ぶ）
+  return (
+    <Skeleton data-pending="" className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+      {children}
+    </Skeleton>
+  )
+}
+
+/**
+ * 上から順に、領域を出してよいかを決める（読み込みの順序）。
+ * 取得している途中（loading）の領域より下の領域は deferred（true）。上の領域の読み込みが終わってから、操作と内容を出す。
+ * 再取得（refreshing）と失敗（error）は、高さが決まっているため止めない。
+ * 取得しない領域（idle。条件や権限で取得を始めない）も止めない（下の領域を出さないままにしない）
+ */
+function revealOrder(statuses: readonly BrowseDataStatus[]): boolean[] {
+  let blocked = false
+  return statuses.map((status) => {
+    const deferred = blocked
+    if (status === "loading") blocked = true
+    return deferred
+  })
 }
 
 /**
@@ -145,4 +189,4 @@ function AnalysisScopeNote({
   )
 }
 
-export { AnalysisRegion, AnalysisScopeNote }
+export { AnalysisRegion, AnalysisScopeNote, revealOrder }
