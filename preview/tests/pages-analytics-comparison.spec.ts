@@ -6,7 +6,7 @@ import type { ReferenceBackend } from "../src/reference"
 import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
-import { contentOffset, expectSamePosition, staleText, topOf, waitForStaleLine } from "./refetch-layout"
+import { contentFromHeading, contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Comparison Report（#/pages-comparison-report）のブラウザでの検品。値は、模擬のバックエンドの応答と照合する。
 
@@ -156,7 +156,6 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       const conditionsUnfair = conditions.locator("[data-slot=comparison-unfair]")
       await expect(conditionsUnfair).toHaveCount(1)
       await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
-      const conditionsTop = await topOf(conditions)
       const offset = await contentOffset(summary)
       // 主要な差の取得を止めた間に、確定した月（先月）へ変える：選択の下の比較は公平で、理由も方式（暦の期間）もない。
       // 表示中の値（今月、集計の途中）の比較期間、比較の方式、理由を、更新中の表示に添える（画面から表示中の値の理由がなくならない）。
@@ -166,6 +165,10 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       await page.getByRole("option", { name: en ? "Last month" : "先月", exact: true }).click()
       await expect(page.locator("[data-slot=analysis-period-applied]")).toContainText(en ? "10/01/2026 – 10/31/2026" : "2026/10/01〜2026/10/31")
       await expect(conditionsUnfair).toHaveCount(0)
+      // 選択を変えた時点の位置。ページの見出しの下の行（「…時点」）と選択の下の理由は、選択に合わせてこの時点で変わる。
+      // 再取得の間と、結果が届いた後は、ここから動かない
+      await expect(summary).toHaveAttribute("data-status", "refreshing")
+      const started = await contentFromHeading(summary)
       await waitForStaleLine(summary)
       await expect(staleText(summary)).toHaveText(
         en
@@ -176,9 +179,11 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       if (en) await expect(staleText(summary)).not.toContainText("〜")
       await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
       await expect(page.getByTestId("comparison-unfair")).toHaveCount(0)
-      expectSamePosition(await topOf(conditions), conditionsTop, "the conditions under the header")
       // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
-      if (!isMobile) expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading")
+      if (!isMobile) {
+        expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading")
+        expectSamePosition(await contentFromHeading(summary), started, "the key differences while the stale line is shown")
+      }
       // 比較できない間は、増減率を示さない
       await expect(summary.locator("[data-slot=comparison-value]")).toHaveCount(0)
       await page.evaluate(async () => {
@@ -190,6 +195,9 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       await expect(summary).toHaveAttribute("data-status", "ready")
       await expect(page.getByTestId("comparison-periods")).toHaveCount(0)
       await expect(summary.locator("[data-slot=analysis-region-stale]")).not.toHaveAttribute("data-visible")
+      // 結果が届いても、見出しと内容の位置は戻らない（行を足して、消す動きがない）
+      expectSamePosition(await contentOffset(summary), offset, "the key differences under their heading after the result")
+      if (!isMobile) expectSamePosition(await contentFromHeading(summary), started, "the key differences when the result arrives")
     })
   }
 

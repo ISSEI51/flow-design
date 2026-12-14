@@ -7,7 +7,7 @@ import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-p
 import { expectVisuallyHidden } from "./helpers"
 import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
-import { contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
+import { contentFromHeading, contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Analysis Overview（#/pages-analysis-overview）のブラウザでの検品。
 // 値は、画面に固定せず、模擬のバックエンドの応答（同じ期間と条件）と照合する。応答の順序は、保留と解放で決める。
@@ -350,11 +350,17 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await page.locator("[data-slot=analysis-period-select]").click()
     await page.getByRole("option", { name: "先月", exact: true }).click()
     await expect(conditionsUnfair).toHaveCount(0)
+    // 選択を変えた時点の位置（選択の下の理由は、この時点でなくなる）。再取得の間と、結果が届いた後は、ここから動かない
+    await expect(summary).toHaveAttribute("data-status", "refreshing")
+    const started = await contentFromHeading(summary)
     await waitForStaleLine(summary)
     await expect(staleText(summary)).toHaveText("表示中：2026/11/01〜2026/11/25 ・ 絞り込みなし ・ 増減は示しません（今日は集計の途中）")
     await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
     // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
-    if (!isMobile) expectSamePosition(await contentOffset(summary), offset, "the key metrics under their heading")
+    if (!isMobile) {
+      expectSamePosition(await contentOffset(summary), offset, "the key metrics under their heading")
+      expectSamePosition(await contentFromHeading(summary), started, "the key metrics while the stale line is shown")
+    }
     await expect(page.getByTestId("overview-summary").locator("[data-slot=comparison-value]")).toHaveCount(0)
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
@@ -364,6 +370,9 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     // 確定した月どうしは公平に比べられる：注記を示さない
     await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
     await expect(page.getByTestId("overview-unfair")).toHaveCount(0)
+    // 結果が届いても、見出しと内容の位置は戻らない（行を足して、消す動きがない）
+    expectSamePosition(await contentOffset(summary), offset, "the key metrics under their heading after the result")
+    if (!isMobile) expectSamePosition(await contentFromHeading(summary), started, "the key metrics when the result arrives")
     await open(page, "?route=analytics.overview&from=2022-12-01&to=2023-01-31&comparison=none")
     await expect(page.getByTestId("overview-out-of-range")).toBeVisible()
     await expect(metricValue(page, "churned-customers")).toContainText("データなし")

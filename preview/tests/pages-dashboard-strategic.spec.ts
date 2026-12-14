@@ -7,7 +7,7 @@ import { formatMetricValue } from "@/patterns/metric-format"
 import type { ReferenceBackend } from "../src/reference"
 import { expectVisuallyHidden } from "./helpers"
 import { collectPageErrors } from "./page-errors"
-import { contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
+import { contentFromHeading, contentOffset, expectSamePosition, staleText, waitForStaleLine } from "./refetch-layout"
 
 // Strategic Dashboard（#/pages-strategic-dashboard）の検品。
 // 指標の値は、模擬のバックエンドのデータ（control.data()）から、検品の側で計算し直して照合する（画面の固定の値と比べない）。
@@ -460,11 +460,17 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await choose(page, page.getByRole("combobox", { name: "期間" }), "先月")
     await expect(overview).toHaveAttribute("aria-busy", "true")
     await expect(unfair).toHaveCount(0)
+    // 選択を変えた時点の位置（条件の下の理由は、この時点でなくなる）。再取得の間と、結果が届いた後は、ここから動かない
+    await expect(overview).toHaveAttribute("data-status", "refreshing")
+    const started = await contentFromHeading(overview)
     await waitForStaleLine(overview)
     await expect(staleText(overview)).toHaveText("表示中：2026/11/01〜2026/11/25の結果（前の条件）・前月比の増減は示していません（今日は集計の途中のため）")
     await expect(note).toHaveCount(0)
     // 狭い画面では、更新中の表示が見出しの下へ折り返す（AnalysisRegion の配置。main と同じ）。広い画面で、内容の位置を確かめる
-    if (!isMobile) expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
+    if (!isMobile) {
+      expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
+      expectSamePosition(await contentFromHeading(overview), started, "the key metrics while the stale line is shown")
+    }
     await page.evaluate(async () => {
       const c = window.__fdReference!.control
       c.unhold("analytics.values")
@@ -473,6 +479,10 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     // 確定した月どうしは比較できるため、注記を示さない。増減を示す
     await expect(note).toHaveCount(0)
     await expect(page.getByTestId("strategic-mrr-comparison")).toContainText("9/30時点")
+    // 結果が届いても、見出しと内容の位置は戻らない（行を足して、消す動きがない）
+    await expect(overview).toHaveAttribute("data-status", "ready")
+    expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading after the result")
+    if (!isMobile) expectSamePosition(await contentFromHeading(overview), started, "the key metrics when the result arrives")
     await expect(page.getByTestId("strategic-mrr-comparison")).toHaveAttribute("data-slot", "comparison-value")
     await expect(page.getByTestId("strategic-mrr-comparison")).toHaveAttribute("data-change", /^(increase|decrease|unchanged)$/)
   })

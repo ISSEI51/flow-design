@@ -10,8 +10,15 @@ export async function topOf(locator: Locator) {
 
 /** 領域の内容の上端と、領域の上端の差（px）。見出しや注記の行が増えると大きくなる */
 export async function contentOffset(region: Locator) {
-  const [top, content] = await Promise.all([topOf(region), topOf(region.locator("[data-region-content]"))])
-  return content - top
+  return region.evaluate((el) => el.querySelector("[data-region-content]")!.getBoundingClientRect().top - el.getBoundingClientRect().top)
+}
+
+/**
+ * 領域の内容の上端と、ページの見出し（h1）の上端の差（px）。スクロールに左右されない。
+ * 見出しと内容の間（ページの見出しの下の行、条件、領域の見出し）で行が増減すると変わる
+ */
+export async function contentFromHeading(region: Locator) {
+  return region.evaluate((el) => el.querySelector("[data-region-content]")!.getBoundingClientRect().top - document.querySelector("h1")!.getBoundingClientRect().top)
 }
 
 /**
