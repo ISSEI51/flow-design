@@ -52,8 +52,9 @@ test.describe("Initial Setup", () => {
     await expect(page.getByTestId("initial-setup")).not.toContainText("年度と四半期の集計に使います。")
     await page.getByTestId("initial-setup-back").click()
     await expect(page.getByTestId("initial-setup-name")).toHaveValue("中村デザイン事務所")
-    // 組織名の説明は、入力の例（組織が会社か部署か）だけ。あとで変えられることは、入力する内容を変えないため書かない
-    await expect(page.getByTestId("initial-setup-name")).toHaveAccessibleDescription("会社名や部署名など。")
+    // 組織名には説明を置かない（会社名と部署名のどちらでもよく、あとで変えられるため、入力する内容と結果を変えない）
+    await expect(page.getByTestId("initial-setup").locator("[data-slot=field-description]")).toHaveCount(0)
+    await expect(page.getByTestId("initial-setup")).not.toContainText("会社名や部署名など")
     await page.getByTestId("initial-setup-next").click()
     await page.getByTestId("initial-setup-create").click()
     // 成功の画面を挟まずに、利用画面へ。上部に、実際の作業の Checklist（組織を作った所有者：4 件）

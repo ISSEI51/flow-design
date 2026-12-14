@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldDescription, FieldGroup, FieldItem, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Section, SectionDescription, SectionHeader, SectionHeading, SectionTitle } from "@/patterns/section-layout"
-import { planReset, resolveDeliveryChannel, resolveDependent, type DevicePermission } from "@/patterns/setting-resolve"
+import { planReset, resolveDependent, type DevicePermission } from "@/patterns/setting-resolve"
 import {
   useInstantSettings,
   useSettingsForm,
@@ -237,16 +237,8 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
     setResetNote((en ? englishTexts : texts)[outcome] ?? "")
   }
 
-  // 端末の通知の許可がないため届かないプッシュ通知（個人の設定は変えない）
+  // 端末の通知の許可が必要な受け取り方（個人の設定は変えない）
   const permissionChannels = channels.filter((c) => c.requiresDevicePermission)
-  const undelivered =
-    devicePermission === undefined
-      ? []
-      : types.flatMap((t) =>
-          permissionChannels
-            .filter((c) => resolveDeliveryChannel({ userEnabled: cellOf(t.id, c.id).checked, permission: devicePermission }).blockedBy === "permission")
-            .map((c) => en ? `${t.label} via ${c.label}` : `${t.label}の${c.label}`)
-        )
 
   const rowNote = (type: string) => {
     // 個人の設定が、標準と異なる項目と、固定の間も保持している個人の値を示す
@@ -299,13 +291,13 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
         rowNote={rowNote}
       />
       {/* 端末の許可は、届かない場合だけ示す（許可されている場合は、判断と操作が変わらないため示さない）。
-          設定がオンのまま保存されていることは、スイッチで分かるため書かない。端末の許可を変える場所（回復の方法）は示す */}
+          設定がオンのまま保存されていることは、スイッチで分かるため書かない。どの通知が届かないかは、許可がないこととスイッチで分かるため書かない。
+          端末の許可を変える場所（回復の方法）は示す */}
       {devicePermission !== undefined && devicePermission !== "granted" && permissionChannels.length > 0 && (
         <p className="text-ui text-muted-foreground" data-testid="notification-device-permission" data-permission={devicePermission}>
           {devicePermission === "unsupported"
               ? en ? `${permissionChannels.map((c) => c.label).join(", ")} is not supported on this device.` : `この端末は、${permissionChannels.map((c) => c.label).join("、")}に対応していません。`
               : en ? `${permissionChannels.map((c) => c.label).join(", ")} is not allowed on this device. Change permission in your browser or operating system settings.` : `この端末では、${permissionChannels.map((c) => c.label).join("、")}が許可されていません。端末の許可は、ブラウザや OS の設定で変えます。`}
-          {undelivered.length > 0 && (en ? ` ${undelivered.join(", ")} will not arrive on this device until allowed.` : `${undelivered.join("、")}は、許可されるまでこの端末には届きません。`)}
         </p>
       )}
       <div className="flex flex-col gap-2" data-testid="notification-reset">

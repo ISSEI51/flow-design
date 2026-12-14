@@ -6,7 +6,7 @@ import * as React from "react"
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { MinimalShell } from "@/patterns/app-shell"
@@ -303,8 +303,7 @@ function InitialSetupContent({
               <Field invalid={!!form.error("name")}>
                 <FieldLabel>{t("組織名")}</FieldLabel>
                 <Input {...form.inputProps("name")} id={fieldId("name")} autoComplete="organization" data-testid={`${testId}-name`} />
-                {/* 組織の意味（会社か部署か）は、入力する名前を変えるため示す。あとで変更できることは、入力する内容を変えないため書かない */}
-                <FieldDescription>{t("会社名や部署名など。")}</FieldDescription>
+                {/* 説明は置かない。会社名と部署名のどちらでもよく、あとで組織の設定で変更できるため、入力する内容と結果を変えない */}
                 {t(err("name"))}
               </Field>
             ))}
