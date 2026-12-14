@@ -463,13 +463,14 @@ function StrategicContent({
 
   const o = overview.data
   const tz = raw.timeZone
-  // 再取得の間に表示している結果の条件。条件が変わった再取得は「前の条件」、同じ条件の再取得（業務データの変更）は「更新前」
+  // 再取得の間に表示している結果の条件。条件が変わった再取得は「前の条件」、同じ条件の再取得（業務データの変更）は「更新前」。
+  // 英語の範囲の区切りは、期間の選択と同じ " – "
   const stale = (meta: AnalysisMeta | undefined, extra?: string, filtersNow: MetricFilters | null = filters, sameOther = true) => {
     if (!meta?.range) return null
     const same = sameOther && range !== null && meta.range.from === range.from && meta.range.to === range.to && JSON.stringify(meta.filters) === JSON.stringify(filtersNow)
     const where = describeFilters({ regions: meta.filters.regions, plans: meta.filters.plans }, planName, locale)
     return en
-      ? `Results for ${describeRange({ from: fromDateString(meta.range.from)!, to: fromDateString(meta.range.to)! }, "en-US")}${where ? ` · ${where}` : ""}${extra ? ` · ${extra}` : ""} (${same ? "before update" : "previous filters"})`
+      ? `Results for ${describeRange({ from: fromDateString(meta.range.from)!, to: fromDateString(meta.range.to)! }, "en-US").replace("〜", " – ")}${where ? ` · ${where}` : ""}${extra ? ` · ${extra}` : ""} (${same ? "before update" : "previous filters"})`
       : `${describeRange({ from: fromDateString(meta.range.from)!, to: fromDateString(meta.range.to)! })}${where ? `・${where}` : ""}${extra ? `・${extra}` : ""}の結果（${same ? "更新前" : "前の条件"}）`
   }
   // 領域の取得の状態（data は、表示の形に変えてから渡す）
