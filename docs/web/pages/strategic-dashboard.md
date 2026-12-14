@@ -26,7 +26,7 @@
 | 順 | 領域 | 内容 | 使う部品 |
 | --- | --- | --- | --- |
 | — | Page Header とページ全体の条件 | 題名、集計の時点（「2026/11/25 10:00 時点の集計」）。期間、比較、製品の絞り込み（地域、プラン）を `role="group"`（「ページ全体の条件」）にまとめる | `PageLayout width="wide"`、`PageHeader`、`AnalysisPeriodFilter`、`ComparisonSelect` |
-| 1 | 主要な指標 | 中心の指標（MRR、`hero` 48px）と、同じ重要度の 3〜4 個の指標（`secondary` 28px）。過去との比較（`ComparisonValue`）と目標（`MetricTarget`）を別の行に示す。すべての指標が同じ理由で比較できない場合は、指標に比較の値、領域に増減を示さないことを表示する。表示中の結果の理由が比較の選択の下にない場合は領域に添える。明細へのリンク | `AnalysisRegion`、`MetricGroup`、`Metric`、`MetricDefinition`、`DrillDownLink` |
+| 1 | 主要な指標 | 中心の指標（MRR、`hero` 48px）と、同じ重要度の 3〜4 個の指標（`secondary` 28px）。過去との比較（`ComparisonValue`）と目標（`MetricTarget`）を別の行に示す。すべての指標が同じ理由で比較できない場合は、指標に増減率のない比較の値を示し、理由は比較の選択の下に 1 回だけ示す（領域には注記を置かない）。表示中の結果の理由が比較の選択の下にない場合（再取得の間に比較を変えた場合など）だけ、領域に「前月比の増減は示していません（理由）。」を添える。明細へのリンク | `AnalysisRegion`、`MetricGroup`、`Metric`、`MetricDefinition`、`DrillDownLink` |
 | 2 | 推移 | 選んだ指標の推移（全幅、320px）。今回の期間の系列と、比較の期間の同じ順番の区間の系列。指標と集計の単位は、領域の見出しの右で選ぶ。数値の表を添える | `DashboardTrendChart`（Chart）、`GranularitySelect`、Select |
 | 3 | MRR の増減 | 期首、新規、増額、減額、解約（プランで絞った場合は移入と移出）、期末。プランごとの増減の表（行の合計が全体と一致。すべての列を正確な値で示し、利用者が合計を確かめられる） | Table、`TableScrollArea` |
 | 3 | 内訳 | 選んだ指標のプラン別と地域別（2 列。狭い幅では 1 列）。行を選べることは、行のボタンの表示（ポインターを重ねた背景、選んだ行の背景）で示し、常時の説明の文は置かない。選ぶと何が起きるか（「行を選ぶと、推移ともう一方の内訳を絞り込みます」）は、行のボタンの説明（`aria-describedby`）として支援技術にだけ伝える。選んだ条件は、適用した内訳の Chip（「選択中のプラン：スタンダード」）で示し、Chip で解除する（推移には注記だけ）。加算できる指標は、区分の合計と全体を照合してから「一致します」と示す（データのない区分か全体の値がない場合は「照合していません」）。行ごとに明細へのリンク（「ライトの明細を見る」） | `PageColumns layout="equal"`、`DashboardBreakdownList`、`DataTableAppliedFilters`、`useCrossFilter` |

@@ -535,8 +535,15 @@ function StrategicDashboard({
   const sharedReason = comparisons.length > 1 && comparisons.every((c) => c.incomparableReason && c.incomparableReason === comparisons[0].incomparableReason) ? comparisons[0].incomparableReason : null
   // 比較の条件（ComparisonSelect）が、表示中の比較を公平でないと判定し、その理由を条件の下に示している場合は、
   // 主要な指標の注記で理由を繰り返さない（理由は画面に 1 回）。incomparableReason は、comparisonRange の reason から作る（period-comparison.md）。
-  // 再取得の間に、表示中の結果の比較と、選んだ比較が異なる場合（条件の下に理由がない場合）は、注記に理由を含める
-  const conditionsShowReason = c.comparisonRange.status === "ready" && !c.comparisonRange.fair && Boolean(c.comparisonRange.reason)
+  // 条件の下の理由は、選んだ比較の理由である。表示中の結果は、再取得の間（refreshing）と再取得の失敗（refreshFailed）の間は、前の条件の結果である。
+  // そのため、表示中の結果を取得したときに条件の下に示していた理由を記録し、いま条件の下に同じ理由がある場合だけ注記を置かない。
+  // 選んだ比較が公平な場合や、別の理由の場合は、注記に表示中の結果の理由を含める（画面から表示中の結果の理由がなくならない）
+  const selectedReason = c.comparisonRange.status === "ready" && !c.comparisonRange.fair && c.comparisonRange.reason ? c.comparisonRange.reason : null
+  const resultCurrent = st === "ready" && !overview.refreshFailed
+  // undefined は「表示中の結果の条件がわからない」（最初の描画から再取得の間だった場合）。この場合は注記を置く
+  const [resultReason, setResultReason] = React.useState<string | null | undefined>(() => (resultCurrent ? selectedReason : undefined))
+  if (resultCurrent && resultReason !== selectedReason) setResultReason(selectedReason)
+  const conditionsShowReason = selectedReason !== null && (resultCurrent || selectedReason === resultReason)
   return (
     <div ref={pageRoot} className="min-w-0">
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">
@@ -589,8 +596,8 @@ function StrategicDashboard({
             scopeNote || (sharedReason && !conditionsShowReason) ? (
               <>
                 {scopeNote && <AnalysisScopeNote>{scopeNote}</AnalysisScopeNote>}
-                {/* 比較できない理由を比較の条件の下に示している間は、注記を置かない（理由と、増減のない比較の値で分かる）。
-                    再取得の間に、表示中の結果の比較と選んだ比較が異なる場合（条件の下に理由がない場合）だけ、理由を示す */}
+                {/* 表示中の結果の理由を比較の条件の下に示している間は、注記を置かない（理由と、増減のない比較の値で分かる）。
+                    条件の下に理由がない場合と、別の理由がある場合（再取得の間に比較を変えた場合など）だけ、表示中の結果の理由を示す */}
                 {sharedReason && !conditionsShowReason && (
                   <AnalysisScopeNote data-testid="strategic-comparison-note">
                     {en ? `Change ${comparisons[0].label} is not shown (${sharedReason}).` : `${comparisons[0].label}の増減は示していません（${sharedReason}）。`}

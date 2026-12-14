@@ -223,7 +223,8 @@ test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () =>
     await openNotifications(page)
     const schedule = page.locator("[data-setting-section=schedule]")
     await expect(schedule).toContainText("時刻の判定には、組織のタイムゾーンを使います：日本（東京）")
-    // まとめる対象（メール）は設定の名前で示す。まとめない通知の補足は置かない（控える時間の要約では、控えない通知を示す）
+    // まとめる対象（メール）は設定の名前で示す。セキュリティの通知をまとめないことの補足は置かない
+    // （誤読しても、まとめる設定を使わないだけで、安全でない操作にはならない）
     await expect(page.getByTestId("schedule-digest-note")).toHaveCount(0)
     await expect(page.getByTestId("schedule-digest")).not.toHaveAttribute("aria-describedby")
     await expect(schedule).not.toContainText("0:00 から 24:00")

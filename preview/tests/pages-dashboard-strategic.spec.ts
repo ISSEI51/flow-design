@@ -467,6 +467,38 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("strategic-mrr-comparison")).toHaveAttribute("data-change", /^(increase|decrease|unchanged)$/)
   })
 
+  test("while the shown result is for another comparison, the metrics note keeps that result's reason even if the conditions show a different reason", async ({ page }) => {
+    await open(page)
+    const note = page.getByTestId("strategic-comparison-note")
+    const cmp = page.getByTestId("strategic-conditions").locator("[data-slot=comparison-select]")
+    const unfair = cmp.locator('[data-slot="comparison-unfair"]')
+    await expect(unfair).toContainText("今日のデータは集計の途中")
+    await expect(note).toHaveCount(0)
+    // 主要な指標の取得を止めた間に、日数の異なる比較期間を指定する：条件の下の理由（日数が異なる）は、
+    // 表示中の結果（前月と比べた今月、今日は集計の途中）の理由と異なる。表示中の結果の理由を注記に残す
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await cmp.getByRole("combobox").click()
+    await page.getByRole("option", { name: "期間を指定", exact: true }).click()
+    await cmp.getByLabel("比較の開始日").fill("2026/09/01")
+    await cmp.getByLabel("比較の開始日").press("Enter")
+    await cmp.getByLabel("比較の終了日").fill("2026/09/30")
+    await cmp.getByLabel("比較の終了日").press("Enter")
+    await cmp.getByRole("button", { name: "この期間と比較" }).click()
+    await expect(unfair).toContainText("比較期間と分析の対象の日数が異なります")
+    await expect(page.getByTestId("strategic-overview")).toHaveAttribute("aria-busy", "true")
+    await expect(note).toHaveText("前月比の増減は示していません（今日は集計の途中のため）。")
+    // 比較できない間は、増減率を示さない
+    await expect(page.getByTestId("strategic-overview").locator('[data-slot="comparison-value"]')).toHaveCount(0)
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({})
+    })
+    // 表示中の結果が、選んだ比較の結果になった：前月比の注記はなくなる
+    await expect(page.getByTestId("strategic-overview")).not.toHaveAttribute("aria-busy", "true")
+    await expect(page.getByTestId("strategic-overview")).not.toContainText("前月比の増減は示していません")
+  })
+
   test("the trend description states the last day of each interval only for point metrics on intervals longer than a day", async ({ page }) => {
     const description = (p: Page) => p.getByTestId("strategic-trend-chart").locator("[aria-describedby]").first()
     await open(page, "route=dashboard.strategic&granularity=week")

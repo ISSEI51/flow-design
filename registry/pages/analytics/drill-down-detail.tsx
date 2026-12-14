@@ -295,7 +295,8 @@ function DrillDownDetail<R extends RowData, S extends string, F extends Analytic
 /**
  * 明細の件数と、指標の母集団の違い。
  * 期間の合計の指標では、明細が期間に該当するものであることを、ヘッダーの期間と一覧の見出しで示すため、繰り返さない。
- * 指標の値は、件数と異なる場合（検索で絞った、件数と値が一致しない）だけ示す（同じ場合は、件数と同じ値を文で繰り返さない）。
+ * 件数の指標（通貨でも率でもない数）の値は、件数と異なる場合（検索で絞った、件数と値が一致しない）だけ示す（同じ場合は、件数と同じ値を文で繰り返さない）。
+ * 金額などの合計の指標は、値が件数と同じ数でも示す（件数から値は分からない）。
  * 率（分子にあたるもの）と時点（期間の最終日に該当するもの）は、明細の範囲が期間と異なるため示す。
  */
 function Population<R>({ metric, data, range, locale = "ja" }: { metric: AnalyticsMetricSpec; data: DrillDownResult<R>; range: { from: string; to: string }; locale?: "ja" | "en" }) {
@@ -308,7 +309,8 @@ function Population<R>({ metric, data, range, locale = "ja" }: { metric: Analyti
       : metric.kind === "point"
         ? `${metric.label}は、期間の最終日（${dateText(range.to)}）の値 ${value}です。明細は、その日に該当する${metric.detailUnit}です。`
         : `${metric.label}は ${value}です。`
-  const showExplanation = metric.kind !== "cumulative" || Boolean(data.search) || data.value !== data.total
+  const countMetric = metric.format.style === undefined || metric.format.style === "number"
+  const showExplanation = metric.kind !== "cumulative" || !countMetric || Boolean(data.search) || data.value !== data.total
   return (
     <div className="flex flex-col gap-1" data-testid="drill-population">
       <p className="text-body">

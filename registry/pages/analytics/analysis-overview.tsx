@@ -416,9 +416,10 @@ function SummaryRegion<M extends string, F extends AnalyticsFilterValues, D exte
                     />
                   ) : undefined
                 }
-                // 時点の指標の比較の日は、比較の条件に示した比較期間の最終日と異なる場合だけ示す（同じ場合は、比較期間と、
-                // 指標の説明の「期間の最終日の値」から分かる。Comparison Report と同じ規則）
-                note={showCmp && m.kind === "point" && cmp.status === "ready" && !(s!.comparisons.default.status === "ready" && toDateString(s!.comparisons.default.range.to) === toDateString(cmp.range.to)) ? en ? `Compared as of ${dateText(toDateString(cmp.range.to), locale)}` : `比較：${dateText(toDateString(cmp.range.to))}時点` : undefined}
+                // 時点の指標の比較の日は、比較の条件の下に示している比較期間（analysis.comparison）の最終日と異なる場合だけ示す（同じ場合は、
+                // 比較期間と、指標の説明の「期間の最終日の値」から分かる。Comparison Report と同じ規則）。
+                // 再取得の間は、表示中の結果の比較の日と、条件の下の比較期間が異なることがあるため、表示中の結果の日と比べる
+                note={showCmp && m.kind === "point" && cmp.status === "ready" && !(analysis.comparison.status === "ready" && toDateString(analysis.comparison.range.to) === toDateString(cmp.range.to)) ? en ? `Compared as of ${dateText(toDateString(cmp.range.to), locale)}` : `比較：${dateText(toDateString(cmp.range.to))}時点` : undefined}
                 action={
                   drill && (
                     <DrillDownLink origin={`metric:${m.id}`} href={drill.href} onClick={drill.onClick} className="text-caption">

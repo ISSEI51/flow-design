@@ -495,7 +495,9 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
       }}
       devicePermission="default"
       // 既読の扱い（readNote）は渡さない：この画面の判断（通知を受け取るか）を変えない補足のため。
-      // まとめる対象がメールであることは、設定の名前で示す。控えない通知（アプリ内、セキュリティ）は、控える時間の要約で示す
+      // まとめる対象がメールであることは、設定の名前で示す。セキュリティの通知をまとめないことの補足（digestNote）は渡さない：
+      // 補足がない場合に起こりうる誤読は「セキュリティの通知も 1 日 1 回になる」で、その誤読から安全でない操作にはならない
+      // （まとめる設定を使わないだけ。セキュリティの通知は、設定にかかわらずすぐ送る）
       scheduleText={{
         digestLabel: context.locale === "en" ? "Receive email notifications once a day" : "メールを 1 日 1 回にまとめて受け取る",
         quietLabel: context.locale === "en" ? "Set quiet hours for email and push" : "メールとプッシュ通知を控える時間を決める",

@@ -55,6 +55,19 @@ test.describe("SSR (Pages analytics)", { tag: "@webkit" }, () => {
     expect(renderToString(createElement(mod.PagesAnalyticsSsrFixture))).toBe(html)
   })
 
+  test("the drill-down states a sum metric's value even when it equals the row count; a count metric does not repeat the count", async () => {
+    const mod = (await vite.ssrLoadModule("/src/ssr/pages-analytics-fixture.tsx")) as typeof import("../src/ssr/pages-analytics-fixture")
+    const render = (metric: "count" | "sales") => renderToString(createElement(mod.DrillPopulationFixture, { metric }))
+    // 件数の指標（解約した企業 30社）で、明細も 30件：件数と同じ値を文で繰り返さない
+    const count = render("count")
+    expect(count).toContain('data-testid="drill-count"')
+    expect(count).not.toContain('data-testid="drill-explanation"')
+    // 金額の指標（売上 30円）で、明細が 30件：件数から値は分からないため、値を示す
+    const sales = render("sales")
+    expect(sales).toContain('data-testid="drill-explanation"')
+    expect(sales).toMatch(/売上は 30\s?円です。/)
+  })
+
   test("hydrates without mismatches; the preview frame connects after hydration", async ({ page }) => {
     await openSsr(page)
     expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])

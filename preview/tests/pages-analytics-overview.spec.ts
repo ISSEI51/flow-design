@@ -88,6 +88,34 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     await expect(chart).toHaveAccessibleName("解約率の推移")
     await expect(chart).toHaveAccessibleDescription(/解約/)
     await expectVisuallyHidden(page.locator(`[id="${(await chart.getAttribute("aria-describedby"))!.split(" ")[0]}"]`))
+    // 週別の最初と最後の週は、期間の境界で切られる（07/01〜07/05、09/28〜09/30）。線の上で区別できないため、見える文で示す
+    const partial = page.getByTestId("overview-trend").locator("[data-slot=trend-partial-note]")
+    await expect(partial).toBeVisible()
+    await expect(partial).toHaveText("期間の境界で切られた区間は、期間の一部だけの値です。")
+    await expect(chart).toHaveAccessibleDescription(/期間の境界で切られた区間は、期間の一部だけの値です。$/)
+  })
+
+  test("while the summary is refetched for another comparison, MRR states the comparison date of the shown value", async ({ page }) => {
+    await open(page)
+    const mrr = page.getByTestId("overview-metric-mrr")
+    const range = page.locator("[data-slot=comparison-range]")
+    await expect(range).toContainText("2025/09/30")
+    await expect(mrr).not.toContainText("比較：")
+    // 主要な指標の取得を止めた間に、比較を変える：条件の下の比較期間は新しい期間になり、MRR は前の結果（2025/09/30 と比べた値）のまま。
+    // 表示中の値の比較の日が、条件の下の比較期間の最終日と異なるため、比較の日を示す
+    await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
+    await page.locator("[data-slot=comparison-select]").getByRole("combobox").click()
+    await page.getByRole("option", { name: "前四半期", exact: true }).click()
+    await expect(range).toContainText("2026/06/30")
+    await expect(mrr).toContainText("比較：2025/09/30時点")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({})
+    })
+    // 表示中の値が、選んだ比較の結果になった：比較の日は条件の下の比較期間の最終日と同じため、示さない
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
+    await expect(mrr).not.toContainText("比較：")
   })
 
   test("keeps period, granularity, comparison, dimension, metric and view separate in the URL", async ({ page }) => {
