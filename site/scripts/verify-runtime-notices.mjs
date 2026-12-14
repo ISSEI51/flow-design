@@ -12,7 +12,7 @@ export async function verifyRuntimeNotices(dist) {
     assert.ok(Array.isArray(measured[group]) && measured[group].every((name) => typeof name === "string"), `Missing bundled package measurement: ${group}`)
   }
   const cssPackages = new Set()
-  for (const path of ["site/src/style.css", "preview/src/app.css"]) {
+  for (const path of ["site/src/preview-theme.css", "site/src/style.css", "preview/src/app.css"]) {
     const css = await readFile(resolve(repository, path), "utf8")
     for (const [, specifier] of css.matchAll(/^@import\s+["']([^"']+)["']/gm)) {
       if (specifier.startsWith(".") || specifier.startsWith("/")) continue

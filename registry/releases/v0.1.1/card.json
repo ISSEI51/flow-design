@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "card",
+  "type": "registry:ui",
+  "title": "Card",
+  "description": "Flow Design Card component for React.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/support-lib-utils.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/components/ui/card.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/components/ui/card.tsx",
+      "content": "import type * as React from \"react\"\n\nimport { cn } from \"../../lib/utils\"\n\n// Flow Design Card\n// shadcn/ui（Base UI 版）の Card と同じ名前と構造（Card、CardHeader、CardTitle、CardDescription、\n// CardAction、CardContent、CardFooter）と size。Flow Design では次を変えている。\n// - 境界線は 1px の border。影は付けない（影は浮かぶ要素だけに使う）。\n// - 角丸 20px、内側の余白 24px。size=\"sm\" は余白 16px、size=\"lg\" は角丸 24px、余白 32px。\n// - 部分どうしの間隔は 16px。CardFooter に背景と区切り線を付けない。区切りは余白で表す。\n// - CardTitle は 20px、太さ 600（text-heading）。sm は 16px、太さ 600。\n// Card は独立した意味のある情報だけに使う。囲まなくてもまとまりがわかる場合は使わない。\n// 定義は docs/web/components/card.md を参照。\n\ntype CardSize = \"sm\" | \"default\" | \"lg\"\n\n// 大きさのクラスは属性のセレクターにせず、className で余白や角丸を上書きできるようにする。\nconst cardSizes: Record<CardSize, string> = {\n  sm: \"rounded-xl p-4\",\n  default: \"rounded-xl p-6\",\n  lg: \"rounded-2xl p-8\",\n}\n\nfunction Card({ className, size = \"default\", ...props }: React.ComponentProps<\"div\"> & { size?: CardSize }) {\n  return (\n    <div\n      data-slot=\"card\"\n      data-size={size}\n      className={cn(\n        \"group/card relative flex min-w-0 flex-col gap-4 border border-border bg-card text-ui text-card-foreground\",\n        cardSizes[size],\n        className\n      )}\n      {...props}\n    />\n  )\n}\n\nfunction CardHeader({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"card-header\"\n      className={cn(\n        \"group/card-header grid auto-rows-min items-start gap-1\",\n        \"has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-action]:gap-x-4\",\n        className\n      )}\n      {...props}\n    />\n  )\n}\n\nfunction CardTitle({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"card-title\"\n      className={cn(\n        \"text-heading text-card-foreground [word-break:auto-phrase] group-data-[size=sm]/card:text-body group-data-[size=sm]/card:font-semibold\",\n        className\n      )}\n      {...props}\n    />\n  )\n}\n\nfunction CardDescription({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"card-description\"\n      className={cn(\"text-ui text-muted-foreground [word-break:auto-phrase]\", className)}\n      {...props}\n    />\n  )\n}\n\nfunction CardAction({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"card-action\"\n      className={cn(\"col-start-2 row-span-2 row-start-1 self-start justify-self-end\", className)}\n      {...props}\n    />\n  )\n}\n\nfunction CardContent({ className, ...props }: React.ComponentProps<\"div\">) {\n  return <div data-slot=\"card-content\" className={cn(\"min-w-0\", className)} {...props} />\n}\n\nfunction CardFooter({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"card-footer\"\n      className={cn(\"mt-auto flex flex-wrap items-center gap-2\", className)}\n      {...props}\n    />\n  )\n}\n\nexport { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }\nexport type { CardSize }\n"
+    }
+  ]
+}

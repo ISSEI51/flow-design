@@ -1,0 +1,170 @@
+<mxfile host="drawio">
+  <diagram id="pages-administration-role-impact" name="pages-administration-role-impact">
+    <mxGraphModel grid="1" gridSize="10" guides="1" page="0" math="0" shadow="0" background="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c1" value="Role permission change (Role Management). Member role changes follow the same impact review, application, and audit flow" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="0" y="0" width="900" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c2" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="32" width="240" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" value="Select changes" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="8" y="47.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" value="Select permissions in the Matrix" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="73.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" value="Validate prerequisite permissions" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="95.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c6" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#DDF4FF,#121D2F);strokeColor=light-dark(#0969DA,#4493F8);strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="290" y="32" width="240" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c7" value="Review impact" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="298" y="47.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c8" value="Affected members and count" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="298" y="73.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c9" value="Permissions gained and lost" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="298" y="95.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c10" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="580" y="32" width="240" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c11" value="Review and save" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="588" y="47.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c12" value="Send the reviewed impact key" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="588" y="73.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c13" value="Reauthenticate for owner role" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="588" y="95.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c14" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#DDF4FF,#121D2F);strokeColor=light-dark(#0969DA,#4493F8);strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="870" y="32" width="240" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c15" value="Apply" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="878" y="47.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c16" value="Advance the authorization version" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="878" y="73.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c17" value="Takes effect on each affected user’s next request" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="878" y="95.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c18" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="246" y="81.0" as="sourcePoint" />
+            <mxPoint x="284" y="81.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c19" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="536" y="81.0" as="sourcePoint" />
+            <mxPoint x="574" y="81.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c20" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="826" y="81.0" as="sourcePoint" />
+            <mxPoint x="864" y="81.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c21" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="290" y="220" width="240" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c22" value="Impact changed" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="298" y="235.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c23" value="If members differ, even at the same count," style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="298" y="261.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c24" value="Review again (do not save)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="298" y="283.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c25" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="580" y="220" width="240" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c26" value="Outcome unknown" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="588" y="235.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c27" value="Do not resend automatically" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="588" y="261.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c28" value="Query with the same request ID" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="588" y="283.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c29" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="870" y="220" width="240" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c30" value="Audit and notifications" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="878" y="235.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c31" value="Business event (values at the time)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="878" y="261.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c32" value="Notify affected members" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="878" y="283.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c33" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="640.0" y="136" as="sourcePoint" />
+            <mxPoint x="410.0" y="214" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="640.0" y="170" />
+              <mxPoint x="410.0" y="170" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c34" value="impact-changed" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="420.0" y="144" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c35" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=1;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="370.0" y="214" as="sourcePoint" />
+            <mxPoint x="370.0" y="136" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c36" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720.0" y="136" as="sourcePoint" />
+            <mxPoint x="720.0" y="214" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c37" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="990.0" y="136" as="sourcePoint" />
+            <mxPoint x="990.0" y="214" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c38" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.2;dashed=1;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="220" width="240" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c39" value="Checking permissions" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="8" y="235.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c40" value="Do not display protected content" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="261.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c41" value="Keep input; block actions" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="283.0" width="224" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c42" value="Impact review returns the role version and a key representing the affected member set (impactKey)." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="358" width="1110" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c43" value="Pass the key with the save request; the server rejects changes whose affected members have changed since review." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="380" width="1110" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c44" value="When the authorization version advances, open screens refetch permissions. During the fetch, hide lists and details and block actions (preserve input and the review display)." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="402" width="1110" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c45" value="Integration: changes take effect on each affected user’s next request. Data Management and Analytics use the same authorization fetch to control protected content." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="424" width="1110" height="20" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

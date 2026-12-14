@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils"
 import { FormActions, SaveBlockerNotice, focusFormControl } from "@/patterns/form-layout"
 import { submitOnEnter, useFormState, type FormFields } from "@/patterns/form-state"
 import { useStepFlow, type StepDefinition } from "@/patterns/step-flow"
-import { Stepper } from "@/patterns/stepper"
+import { Stepper, type StepperLabels } from "@/patterns/stepper"
 import { DiscardChangesAlert, useUnsavedChanges } from "@/patterns/unsaved-changes"
 
 import { MockRequestError } from "../../data/system-account/mock"
@@ -60,6 +60,10 @@ export const viewerScope = (v: OnboardingViewer) => `${v.userId}:${v.workspaceId
  *   渡さない（undefined）場合は api.getResults で取得し、resultsVersion が変わるたびに取得し直す。
  * - tasks：対象にする作業の定義。製品の画面にない作業（作業の画面へ移れない作業）を除く場合に渡す。既定はすべての作業。
  * - pending：Checklist を導けない理由（権限の再確認中など）。渡している間は、前の権限から対象の作業を導かず、理由を示す。
+ * - enabled：取得してよいか。false の間は、表示の状態（progress）と作業結果（results を渡さない場合）を取得しない。
+ *   統合の検証画面は、新しいスコープ（ログインとワークスペースの切り替えの直後）の権限を確認するまで false を渡す。
+ *   確認の前は viewer.permissions が空のため、取得した値は確認の後に scopeKey が変わって使われず、もう一度取得していた。
+ *   false の間の表示は pending で決める（呼び出し側は、false の間は pending を渡す）。
  * - 表示の状態（折りたたみ、非表示）は api に保存する。保存に失敗した場合は、保存されている状態に戻す。
  *   保存されたかが不明な場合は、保存されている状態を取得し直し、取得が終わるまで「確認しています」と示す。
  */
@@ -71,6 +75,7 @@ export function useGettingStarted({
   resultsVersion = 0,
   tasks = onboardingTaskDefinitions,
   pending = null,
+  enabled = true,
 }: {
   viewer: OnboardingViewer
   api: OnboardingApi
@@ -79,6 +84,7 @@ export function useGettingStarted({
   resultsVersion?: number
   tasks?: typeof onboardingTaskDefinitions
   pending?: string | null
+  enabled?: boolean
 }) {
   const scope = viewerScope(viewer)
   const external = externalResults !== undefined
@@ -86,12 +92,13 @@ export function useGettingStarted({
     query: resultsVersion,
     queryKey: `${scope}|${resultsVersion}`,
     scopeKey: scope,
-    enabled: !external,
+    enabled: enabled && !external,
     fetcher: (_, { signal }) => api.getResults(viewer.userId, viewer.workspaceId, { signal }),
   })
   const progress = useBrowseData({
     query: scope,
     scopeKey: scope,
+    enabled,
     fetcher: (_, { signal }) => api.getProgress(viewer.userId, viewer.workspaceId, { signal }),
   })
   const guard = useScopeGuard(scope)
@@ -201,8 +208,17 @@ export function GettingStartedConnected({
   headingLevel?: 2 | 3
   className?: string
 }) {
+  const locale = usePreviewLocale()
   const t = useSystemAccountText()
   const { checklist } = state
+  const localizedChecklist = checklist && {
+    ...checklist,
+    items: checklist.items.map((item) => ({
+      ...item,
+      title: t(item.title),
+      description: item.description ? t(item.description) : item.description,
+    })),
+  }
   return (
     <div className={cn("flex min-w-0 flex-col gap-3 empty:hidden", className)} data-testid="onb-checklist-region">
       <T>{state.error && (
@@ -214,33 +230,34 @@ export function GettingStartedConnected({
           {state.pending}
         </p>
       )}</T>
-      {checklist && (
+      {localizedChecklist && (
         <GettingStartedChecklist
           data-testid="onb-checklist"
           tabIndex={-1}
           className="outline-none"
-          checklist={checklist}
+          checklist={localizedChecklist}
+          locale={locale}
           scopeKey={state.scope}
           headingLevel={headingLevel}
           onVisibilityChange={state.setVisibility}
           onOpenTask={onOpenTask}
-          actionLabel={(item) => taskActionLabels[item.id] ?? "作業の画面へ"}
+          actionLabel={(item) => t(taskActionLabels[item.id] ?? "作業の画面へ")}
         />
       )}
       <T>{checklist?.presentation === "hidden" && checklist.outstandingRequired.length > 0 && (
         <Alert variant="warning" data-testid="onb-required-notice">
-          <AlertTitle>{checklist.outstandingRequired.map((i) => i.title).join("、")}<T>が完了していません</T></AlertTitle>
+          <AlertTitle>{checklist.outstandingRequired.map((i) => t(i.title)).join(locale === "en" ? ", " : "、")}<T>が完了していません</T></AlertTitle>
           <AlertDescription><T>試用期間の終了後も使い続けるために必要です。利用開始の準備を非表示にしても、この作業は残ります。</T></AlertDescription>
           <AlertAction>
             <Button variant="outline" size="sm" onClick={() => onOpenTask(checklist.outstandingRequired[0].id)}>
-              {taskActionLabels[checklist.outstandingRequired[0].id] ?? "作業の画面へ"}
+              {t(taskActionLabels[checklist.outstandingRequired[0].id] ?? "作業の画面へ")}
             </Button>
           </AlertAction>
         </Alert>
       )}</T>
       <T>{checklist && checklist.outstandingRequiredWithoutPermission.length > 0 && (
         <Alert variant="info" data-testid="onb-required-others-notice">
-          <AlertTitle>{checklist.outstandingRequiredWithoutPermission.map((i) => i.title).join("、")}<T>が完了していません</T></AlertTitle>
+          <AlertTitle>{checklist.outstandingRequiredWithoutPermission.map((i) => t(i.title)).join(locale === "en" ? ", " : "、")}<T>が完了していません</T></AlertTitle>
           <AlertDescription><T>試用期間の終了後も使い続けるために必要です。この作業は、権限のある組織の管理者が行います。</T></AlertDescription>
         </Alert>
       )}</T>
@@ -1201,6 +1218,15 @@ const stepMeta: Record<StepId, { title: string; required: boolean }> = {
   data: { title: "顧客データの始め方", required: false },
 }
 
+const englishSetupStepperLabels: StepperLabels = {
+  status: { complete: "Complete", current: "Current step", "needs-review": "Needs review", upcoming: "Upcoming" },
+  future: "Later steps depend on your choices",
+  position: (position, total) => total === null ? `Step ${position}` : `Step ${position} of ${total}`,
+  current: "Current step",
+  currentNamed: (label) => `Current step: ${label}`,
+  allSteps: "All steps",
+}
+
 /** 分岐で不要になった手順を除いた、現在の手順の並び。自分だけで使う場合は招待の手順を除く */
 export const setupStepsOf = (values: Pick<SetupDraft["values"], "usage">): StepDefinition<StepId>[] =>
   (values.usage === "team" ? (["org", "invite", "data"] as const) : (["org", "data"] as const)).map((id) => ({
@@ -1343,6 +1369,7 @@ function SetupForm({
   onDraftSaved: (hasDraft: boolean) => void
   titleAs: Heading
 }) {
+  const locale = usePreviewLocale()
   const t = useSystemAccountText()
   const idPrefix = useId()
   const fieldId = (name: keyof SetupValues) => `${idPrefix}-${name}`
@@ -1360,6 +1387,10 @@ function SetupForm({
   const flow = useStepFlow<StepId>({ steps, isComplete, initial: initialFlow })
   const step: StepId = flow.current ?? "org"
   const meta = stepMeta[step]
+  const stepperItems = locale === "en" ? flow.items.map((item) => {
+    const { title, required } = stepMeta[item.id]
+    return { ...item, label: `${t(title)}${required ? "" : " (optional)"}` }
+  }) : flow.items
   const Title = titleAs
   const [draftSaving, setDraftSaving] = useState(false)
   const [check, setCheck] = useState<"idle" | "checking" | "not-created">("idle")
@@ -1498,13 +1529,13 @@ function SetupForm({
   const stepBlockers = form.blockers.filter((b) => stepFields[step].includes(b.name))
   const err = (name: keyof SetupValues) => {
     const e = form.error(name)
-    return e ? <FieldError>{e}</FieldError> : null
+    return e ? <FieldError>{t(e)}</FieldError> : null
   }
 
   return (
     <div className="flex w-full max-w-[32rem] min-w-0 flex-col gap-6" data-testid="onb-setup" data-step={step}>
       {/* 見出しが直後に続くため、簡易の Stepper には現在の手順の名前を重ねない（支援技術には sr-only で伝える） */}
-      <Stepper items={flow.items} total={flow.total} onSelect={(id) => flow.goTo(id)} layout="compact" currentLabel="hidden" aria-label={t("組織の作成の手順")} data-testid="onb-setup-stepper" />
+      <Stepper items={stepperItems} total={flow.total} onSelect={(id) => flow.goTo(id)} layout="compact" currentLabel="hidden" labels={locale === "en" ? englishSetupStepperLabels : undefined} aria-label={t("組織の作成の手順")} data-testid="onb-setup-stepper" />
       <form
         noValidate
         className="flex min-w-0 flex-col gap-6"
@@ -1526,7 +1557,7 @@ function SetupForm({
             <T>{meta.title}</T>
           </Title>
           <p className="text-ui text-muted-foreground" data-testid="onb-setup-requirement" data-required={meta.required}>
-            {meta.required ? "必須の手順です。" : "任意の手順です。スキップしても、あとで設定できます。"}
+            <T>{meta.required ? "必須の手順です。" : "任意の手順です。スキップしても、あとで設定できます。"}</T>
           </p>
           <T>{resumed && (
             <p className="text-ui text-muted-foreground" data-testid="onb-setup-resumed">
@@ -1631,9 +1662,10 @@ function SetupForm({
           notice={
             <SaveBlockerNotice
               id={noticeId}
-              blockers={stepBlockers}
+              blockers={locale === "en" ? stepBlockers.map((blocker) => ({ ...blocker, label: t(blocker.label) })) : stepBlockers}
+              locale={locale}
               reason={unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}
-              goal={flow.isLast ? "作成できます" : "次へ進めます"}
+              goal={locale === "en" ? (flow.isLast ? "you can create the organization" : "you can continue") : (flow.isLast ? "作成できます" : "次へ進めます")}
               data-testid="onb-setup-notice"
             />
           }

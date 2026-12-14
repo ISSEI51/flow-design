@@ -1,0 +1,230 @@
+<mxfile host="drawio">
+  <diagram id="offline-recovery" name="offline-recovery">
+    <mxGraphModel grid="1" gridSize="10" guides="1" page="0" math="0" shadow="0" background="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c1" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="80" width="272" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c2" value="Unknown (unknown)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="8" y="95.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" value="Initial render (including SSR)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="121.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" value="Disallow actions" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="143.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="480" y="80" width="272" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c6" value="Connected (online)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="488" y="95.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c7" value="Probe or request response" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="488" y="121.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c8" value="Normal display" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="488" y="143.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c9" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.2;dashed=1;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="960" y="80" width="272" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c10" value="Checking recovery" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="968" y="95.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c11" value="Confirm refetch and save results" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="968" y="121.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c12" value="Product-managed state" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="968" y="143.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c13" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=light-dark(#B45309,#D29922);strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="380" width="272" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c14" value="Offline" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="8" y="395.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c15" value="offline (reason: browser)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="421.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c16" value="Restrict create, update, and delete" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="443.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c17" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="480" y="380" width="272" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c18" value="Reconnecting (connecting)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="488" y="395.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c19" value="Checking connectivity" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="488" y="421.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c20" value="Recheck with increasing intervals" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="488" y="443.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c21" value="" style="rounded=1;absoluteArcSize=1;arcSize=24;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=light-dark(#B45309,#D29922);strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="960" y="380" width="272" height="98" as="geometry" />
+        </mxCell>
+        <mxCell id="c22" value="Cannot connect" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="968" y="395.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c23" value="offline (reason: unreachable)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="968" y="421.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c24" value="Wait for “Try reconnecting”" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="968" y="443.0" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c25" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="278" y="115.0" as="sourcePoint" />
+            <mxPoint x="474" y="115.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c26" value="Probe succeeds" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="241.0" y="71.0" width="270" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c27" value="Or a request response (reportReachable)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="241.0" y="90.0" width="270" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c28" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=1;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="474" y="143.0" as="sourcePoint" />
+            <mxPoint x="278" y="143.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c29" value="Without a probe: request" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="266.0" y="151.0" width="220" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c30" value="Network failure (reportFailure)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="266.0" y="170.0" width="220" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c31" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="136.0" y="184" as="sourcePoint" />
+            <mxPoint x="136.0" y="374" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c32" value="Browser is" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="146.0" y="269.0" width="120" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c33" value="offline" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="146.0" y="288.0" width="120" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c34" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="232" y="184" as="sourcePoint" />
+            <mxPoint x="520" y="374" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="232" y="340" />
+              <mxPoint x="520" y="340" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c35" value="Initial probe fails" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="296.0" y="314" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c36" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="278" y="429.0" as="sourcePoint" />
+            <mxPoint x="474" y="429.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c37" value="Browser is online" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="256.0" y="437.0" width="240" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c38" value="(browser online alone does not confirm connectivity)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="256.0" y="456.0" width="240" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c39" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="586.0" y="184" as="sourcePoint" />
+            <mxPoint x="586.0" y="374" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c40" value="Request" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="436.0" y="239.0" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c41" value="Network failure" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="436.0" y="258.0" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c42" value=" (reportFailure)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="436.0" y="277.0" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c43" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="646.0" y="374" as="sourcePoint" />
+            <mxPoint x="646.0" y="184" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c44" value="Probe succeeds" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="651.0" y="249.0" width="130" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c45" value="Or a request response" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="651.0" y="268.0" width="130" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c46" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="758" y="415.0" as="sourcePoint" />
+            <mxPoint x="954" y="415.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c47" value="Automatic check limit" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="756.0" y="371.0" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c48" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="954" y="443.0" as="sourcePoint" />
+            <mxPoint x="758" y="443.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c49" value="“Try reconnecting” (check)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="756.0" y="451.0" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c50" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=1;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="758" y="115.0" as="sourcePoint" />
+            <mxPoint x="954" y="115.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c51" value="Connected after an outage" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="746.0" y="71.0" width="220" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c52" value="(lastOutage changes)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="746.0" y="90.0" width="220" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c53" value="" style="html=0;endArrow=blockThin;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1.5;dashed=1;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="954" y="143.0" as="sourcePoint" />
+            <mxPoint x="758" y="143.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c54" value="Check completes (a displayed" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="746.0" y="151.0" width="220" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c55" value="Only report recovery&#10;for a displayed issue)" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="746.0" y="170.0" width="220" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c56" value="Solid boxes: useConnectivity states. Dashed boxes: product-managed states (refetch and checking an uncertain save result)." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="10" width="1200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c57" value="" style="rounded=1;absoluteArcSize=1;arcSize=28;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="528" width="1232" height="146" as="geometry" />
+        </mxCell>
+        <mxCell id="c58" value="From any state, browser offline immediately sets offline (browser) and restricts actions." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="24" y="544" width="1150" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c59" value="Show and announce the Banner only after 1 second (suppress brief or repeated outages). Distinguish restored connectivity from a successful data fetch." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="24" y="574" width="1150" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c60" value="Without a probe, browser online returns to unknown; the next response confirms connectivity." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="24" y="604" width="1150" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c61" value="After reconnecting, do not automatically retry updates with unknown results (resume fetching, but do not rerun updates)." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="24" y="634" width="1150" height="20" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

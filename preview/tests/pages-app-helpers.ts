@@ -54,13 +54,20 @@ export async function openFromSidebar(page: Page, name: string) {
   else await expect(sidebar).toBeVisible()
 }
 
-/** Sidebar の入口の名前（表示の順） */
-export async function sidebarItems(page: Page) {
+/**
+ * Sidebar の入口の名前が、表示の順で names と同じになるまで待つ（数と順序も一致させる）。モバイルでは、メニュー（Sheet）を 1 回だけ開き、
+ * 開いたまま一致を待ってから閉じる。メニューを開く操作と閉じる操作は、繰り返して確かめる部分に入れない（入れると、遅い環境では
+ * 1 回の操作が確かめる期限を使い切り、値を 1 度しか比べられない）。モバイルの Sidebar は Sheet の中にだけあり、入口は開いている間だけ
+ * 文書にあるため、開いたことは入口の一致で確かめる。閉じた後は、次の操作が閉じる途中の Sheet に当たらないように、Sheet がなくなるまで待つ。
+ */
+export async function expectSidebarItems(page: Page, names: string[]) {
   const mobile = (page.viewportSize()?.width ?? 1280) < 768
   if (mobile) await page.getByTestId("app-sidebar-trigger").click()
-  const names = await page.locator("[data-slot=sidebar] a[data-slot=sidebar-menu-button]").allTextContents()
-  if (mobile) await page.keyboard.press("Escape")
-  return names.map((n) => n.trim())
+  await expect(page.locator("[data-slot=sidebar] a[data-slot=sidebar-menu-button]")).toHaveText(names)
+  if (mobile) {
+    await page.keyboard.press("Escape")
+    await expect(page.locator("[data-slot=sidebar][data-mobile=true]")).toHaveCount(0)
+  }
 }
 
 /** 横スクロールがない（文書と、AppShellMain） */

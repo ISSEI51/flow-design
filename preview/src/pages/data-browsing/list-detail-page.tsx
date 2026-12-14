@@ -161,7 +161,7 @@ function ScrollCueDemo() {
       <DemoControls legend={__previewLocale === "en" ? "Width of the table area (assuming the width changes when the sidebar is opened or closed)" : "表の領域の幅（Sidebar の開閉で変わる幅を想定）"}>
         {widths.map(([v, l]) => (
           <Radio key={v} name="ld-width" checked={width === v} onChange={() => setWidth(v)}>
-            {l}
+            {__previewLocale === "en" && v === "100%" ? "Full width" : l}
           </Radio>
         ))}
       </DemoControls>
@@ -222,7 +222,7 @@ export function ListDetailPage() {
             [(__previewLocale === "en" ? "Page Top" : "別ページ"), (__previewLocale === "en" ? "You can share information with more details, complex operations, and URLs. Restore conditions, scroll position and focus when back" : "情報量が多い詳細、複雑な操作、URL で共有する必要がある場合。戻ったときは条件、スクロールの位置、フォーカスを復元する")],
             ["Split View", (__previewLocale === "en" ? "When processing multiple information continuously (e.g. response to inquiries)" : "連続して複数の情報を処理する場合（問い合わせの対応など）")],
             ["Inline Expansion", (__previewLocale === "en" ? "Comparison of small amounts, multiple lines (such as billing statements)" : "少量の補足、複数の行の比較（請求の明細など）")],
-            ["編集", (__previewLocale === "en" ? "In principle, the sheet of modal. Complex editing is another page. Unsaved changes confirm destruction before closing" : "原則としてモーダルの Sheet。複雑な編集は別ページ。未保存の変更は、閉じる前に破棄を確認する")],
+            [(__previewLocale === "en" ? "Edit" : "編集"), (__previewLocale === "en" ? "Use a modal Sheet for simple edits and a separate page for complex edits. Confirm before discarding unsaved changes." : "原則としてモーダルの Sheet。複雑な編集は別ページ。未保存の変更は、閉じる前に破棄を確認する")],
           ]}
         />
       </Section>

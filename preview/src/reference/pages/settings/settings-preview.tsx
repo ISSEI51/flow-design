@@ -84,7 +84,8 @@ const settingsErrorText = (locale: "ja" | "en" | undefined) => locale === "en" ?
 // ---------------------------------------------------------------- Profile Settings
 
 const preferenceItems: PreferenceItem[] = [
-  { key: "language", label: "表示言語", description: "画面の言葉に使います。", options: [{ value: "ja", label: "日本語" }, { value: "en", label: "English" }] },
+  // 表示言語は、ラベルで用途が分かるため説明を添えない。密度は、対象の一覧（影響の範囲）を示す
+  { key: "language", label: "表示言語", options: [{ value: "ja", label: "日本語" }, { value: "en", label: "English" }] },
   { key: "density", label: "一覧の表示の密度", description: "顧客やメンバーの一覧の行の高さです。", options: [{ value: "standard", label: "標準" }, { value: "compact", label: "コンパクト" }] },
   {
     key: "startPage",
@@ -97,7 +98,7 @@ const preferenceItems: PreferenceItem[] = [
   },
 ]
 const englishPreferenceItems: PreferenceItem[] = [
-  { key: "language", label: "Display language", description: "Used for the interface text.", options: [{ value: "ja", label: "Japanese" }, { value: "en", label: "English" }] },
+  { key: "language", label: "Display language", options: [{ value: "ja", label: "Japanese" }, { value: "en", label: "English" }] },
   { key: "density", label: "List density", description: "Sets the row height in customer and member lists.", options: [{ value: "standard", label: "Standard" }, { value: "compact", label: "Compact" }] },
   { key: "startPage", label: "Page after sign in", options: [{ value: "dashboard.strategic", label: "Strategic dashboard" }, { value: "dashboard.operational", label: "Operational dashboard" }, { value: "data.list", label: "Customer list" }] },
 ]
@@ -294,8 +295,15 @@ const englishNotificationChannelItems = notificationChannels.map((id) => ({ id, 
 const notificationTypeItems = notificationTypes.map((id) => ({ id, label: notificationTypeLabels[id] }))
 const notificationChannelItems = notificationChannels.map((id) => ({ id, label: notificationChannelLabels[id] }))
 const mandatoryMap = Object.fromEntries(mandatoryNotifications.map((m) => [m.key, m.reason]))
+// 固定の理由は、固定の出所で書き分ける。製品が必須にしている通知（アカウントの保護）と、組織のポリシーで必須にした通知は、
+// 解除できる人が異なる（前者は解除できない。後者は組織の管理者がポリシーを外せる）。英語でも同じ出所の理由を示す
+const englishMandatoryReasons: Record<string, string> = { "security.in-app": "In-app security notifications cannot be turned off to protect your account" }
+const englishMandatoryMap = Object.fromEntries(mandatoryNotifications.map((m) => [m.key, englishMandatoryReasons[m.key] ?? "Required by the product to protect your account"]))
 const policyLocks = [{ key: "security.email", policy: "enforceSecurityEmail", reason: "組織のポリシーで、セキュリティの通知はメールで必ず届きます" }]
 const englishPolicyLocks = [{ key: "security.email", policy: "enforceSecurityEmail", reason: "Organization policy requires security notifications by email" }]
+/** 個人の通知の固定の理由（英語）。サービスの固定の出所（enforcedBy）で、製品の必須と組織のポリシーを区別する */
+const englishEnforcedReason = (key: string, by: "product" | "organization" | null) =>
+  by === "product" ? englishMandatoryMap[key] ?? "Required by the product to protect your account" : englishPolicyLocks.find((l) => l.key === key)?.reason ?? "Required by organization policy"
 
 function toOrganizationRecord(o: OrganizationSettingsData): OrganizationRecord {
   const { defaultLanguage, requireMfa, enforceSecurityEmail } = o.policies.values
@@ -346,7 +354,7 @@ function OrganizationScreen(context: ReferencePageContext<"settings.organization
       policyItems={context.locale === "en" ? englishPolicyItems : policyItems}
       notificationTypes={context.locale === "en" ? englishNotificationTypeItems : notificationTypeItems}
       notificationChannels={context.locale === "en" ? englishNotificationChannelItems : notificationChannelItems}
-      mandatoryNotifications={context.locale === "en" ? Object.fromEntries(mandatoryNotifications.map((m) => [m.key, "Required notification" ])) : mandatoryMap}
+      mandatoryNotifications={context.locale === "en" ? englishMandatoryMap : mandatoryMap}
       policyNotificationLocks={context.locale === "en" ? englishPolicyLocks : policyLocks}
       saveBasics={async (values, { ifMatch: version }) => {
         const result = unwrap(await settings.updateOrganization(scope, { expectedVersion: Number(version ?? 0), values: { ...values, weekStartsOn: values.weekStartsOn as WeekStartsOn } }, { operationId: createOperationId() }))
@@ -383,8 +391,9 @@ function OrganizationScreen(context: ReferencePageContext<"settings.organization
       onPermissionDenied={access.reload}
       onRetryAccess={access.reload}
       descriptions={{
-        basics: context.locale === "en" ? "Time zone, week start, and fiscal year determine dashboard and analytics periods. Changing them changes reporting periods." : "タイムゾーン、週の始まり、会計年度は、ダッシュボードと分析の期間の区切りに使います。変更すると、集計の期間が変わります。",
-        timeZone: context.locale === "en" ? "Used for reporting date boundaries and quiet hours." : "集計の日付の区切りと、通知を控える時間の判定に使います。",
+        // 変更の影響（集計の期間）は、対象の 3 項目とともに節で 1 回示す。タイムゾーンの説明は、節の説明にない影響（通知を控える時間）だけにする
+        basics: context.locale === "en" ? "Changing the time zone, week start, or fiscal year changes dashboard and analytics reporting periods." : "タイムゾーン、週の始まり、会計年度を変更すると、ダッシュボードと分析の集計の期間が変わります。",
+        timeZone: context.locale === "en" ? "Also used for quiet hours." : "通知を控える時間の判定にも使います。",
         businessHours: context.locale === "en" ? "Used to calculate daily work progress from completed work and elapsed business hours." : "その日の業務の進み具合（処理した件数と、経過した業務時間の割合）の計算に使います。",
       }}
       describeError={settingsErrorText(context.locale)}
@@ -422,7 +431,7 @@ function toNotificationRecord(n: NotificationSettingsData, locale: "ja" | "en" =
           user: c.user,
           standard: c.organizationDefault ?? c.productDefault,
           standardSource: c.organizationDefault !== undefined ? "organization" : "product",
-          enforced: c.enforced !== undefined ? { value: c.enforced, reason: locale === "en" ? "Required by organization policy" : c.enforcedReason ?? "" } : null,
+          enforced: c.enforced !== undefined ? { value: c.enforced, reason: locale === "en" ? englishEnforcedReason(c.key, c.enforcedBy) : c.enforcedReason ?? "" } : null,
           version: c.version,
         },
       ])
@@ -495,10 +504,11 @@ function NotificationScreen(context: ReferencePageContext<"settings.notification
         return withVersion({ digest: n.digest === "daily", quietHours: n.quietHours }, n.scheduleVersion)
       }}
       devicePermission="default"
-      readNote={context.locale === "en" ? "Email and push delivery do not mark notifications as read. Only opening a notification in the app does." : "メールやプッシュ通知で届いても、通知は既読になりません。既読になるのは、アプリ内で通知を開いたときです。"}
+      // 既読の扱い（readNote）は渡さない：この画面の判断（通知を受け取るか）を変えない補足のため。
+      // まとめる対象がメールであることは、設定の名前で示す。補足は、まとめない通知（セキュリティ）だけにする
       scheduleText={{
         digestLabel: context.locale === "en" ? "Receive email notifications once a day" : "メールを 1 日 1 回にまとめて受け取る",
-        digestNote: context.locale === "en" ? "Only email notifications are grouped. Security notifications are sent immediately." : "まとめるのはメールの通知だけです。セキュリティの通知は、まとめずにすぐ送ります。",
+        digestNote: context.locale === "en" ? "Security notifications are sent immediately, not in the digest." : "セキュリティの通知は、まとめずにすぐ送ります。",
         quietLabel: context.locale === "en" ? "Set quiet hours for email and push" : "メールとプッシュ通知を控える時間を決める",
         quietEffect: context.locale === "en" ? "Email and push notifications are paused." : "メールとプッシュ通知を送りません。",
         quietNote: context.locale === "en" ? "In-app and security notifications still arrive during this time." : "アプリ内の通知と、セキュリティの通知は、この時間も届きます。",

@@ -36,7 +36,7 @@ function SearchStateDemo() {
     // この模擬の要求は、中止（signal）に従わず、古い要求も応答を返す。古い応答を表示しないことは、要求ごとの番号の判定で確かめる。
     fetcher: (search) => {
       requests.current++
-      setLog((l) => [...l.slice(-4), search === "" ? "（空）" : search])
+      setLog((l) => [...l.slice(-4), search === "" ? (__previewLocale === "en" ? "(empty)" : "（空）") : search])
       const latency = mode === "client" ? 0 : search.length % 2 === 1 ? 1500 : 150
       return new Promise<number>((resolve) => {
         setTimeout(() => {
@@ -231,7 +231,7 @@ export function SearchFilterPage() {
             [(__previewLocale === "en" ? "Always display" : "常に表示する"), (__previewLocale === "en" ? "Search fields and common conditions (1 to 3 pieces). Write search targets for placeholders in the search field (search by company name and phone number)" : "検索欄と、よく使う条件（1〜3 個）。検索欄のプレースホルダーには検索の対象を書く（「会社名・電話番号で検索」）")],
             [(__previewLocale === "en" ? "Close" : "まとめる"), (__previewLocale === "en" ? "Low frequency conditions. For a few, Popover is a large number of sheets and mobile is Drawer or Sheet" : "使う頻度の低い条件。少数なら Popover、多数なら Sheet、モバイルは Drawer か Sheet")],
             [(__previewLocale === "en" ? "Apply immediately" : "即時に適用する"), (__previewLocale === "en" ? "Simple conditions such as Select and Checkbox (Principles)" : "Select、Checkbox などの単純な条件（原則）")],
-            ["まとめて適用する", "複数の条件を組み合わせる場合。編集中の条件を「適用する」で反映し、キャンセル、Escape、閉じる操作では破棄する"],
+            [(__previewLocale === "en" ? "Apply together" : "まとめて適用する"), (__previewLocale === "en" ? "For multiple combined conditions, apply the edited conditions with Apply. Cancel, Escape, or closing the panel discards the edits." : "複数の条件を組み合わせる場合。編集中の条件を「適用する」で反映し、キャンセル、Escape、閉じる操作では破棄する")],
             ["Debounce", (__previewLocale === "en" ? "Server-side search is 300ms. We don't wait for the client to search for light. High load and high cost search can be executed by search button" : "サーバー側の検索は 300ms。クライアント側の軽い検索は待たない。高負荷・高コストな検索は検索ボタンで実行してよい")],
             [(__previewLocale === "en" ? "1 Back to Page" : "1 ページ目に戻す"), (__previewLocale === "en" ? "Change search terms, filters and sorts. Change the page size to the page containing the line at the beginning of the display (Pagination v0.1)" : "検索語、フィルター、ソートを変えたとき。ページサイズの変更は、表示していた先頭の行を含むページへ移る（Pagination v0.1）")],
             [(__previewLocale === "en" ? "Number" : "件数"), (__previewLocale === "en" ? "Shows only if you know the exact total number. If you don't know, only the range in display. The number of re-acquisitions is different from new results with a thin color" : "正確な総件数がわかる場合だけ示す。わからない場合は表示中の範囲だけを示す。再取得中の件数は、薄い色にして新しい結果と区別する")],

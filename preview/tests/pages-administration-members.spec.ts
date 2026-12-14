@@ -497,15 +497,30 @@ test.describe("member management", () => {
     await open(page)
     await switchUser(page, "usr_suzuki")
     await expect(page.getByTestId("members-invite")).toBeVisible()
+    // 判定は製品の画面（data-testid="members"）に限る。検証用の操作のパネルは製品の画面の外にあり、利用者全員の氏名を <option> に持つ
+    const product = page.getByTestId("members")
+    const name = product.getByText("高橋 健", { exact: true })
+    const email = product.getByText("ken.takahashi@example.com")
+    // 行の操作のボタン。表示しているものだけを数える（非表示の領域の中に残っていても数えない）
+    const visibleActions = product.getByRole("button", { name: /の操作$/, includeHidden: true }).filter({ visible: true })
+    // 保護された一覧（氏名、メールアドレス、行の操作）を表示してから、権限の再確認を起こす。
+    // 読み込み中の一覧ではなく、表示していた一覧を、再確認の間に隠すことを確かめる
+    await expect(row(page, "高橋 健")).toBeVisible()
+    await expect(name).toBeVisible()
+    await expect(email).toBeVisible()
+    await expect(visibleActions.first()).toBeVisible()
     await page.evaluate(() => {
       const c = window.__fdReference!.control
       c.hold("access.get")
       c.setMemberRole("ws_hq", "usr_suzuki", "rol_hq_viewer")
     })
+    // 権限の応答を保留している（再確認が終わらない）。以下の判定は、解放するまでの間に行う
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "access.get").length)).toBeGreaterThan(0)
     await expect(page.getByTestId("members-access-pending")).toHaveText("最新の権限を確認しています")
-    // 保護された内容（氏名、メールアドレス）を表示しない
-    await expect(page.getByText("高橋 健", { exact: true })).toBeHidden()
-    await expect(page.getByText("ken.takahashi@example.com")).toBeHidden()
+    // 保護された内容（氏名、メールアドレス）と行の操作を表示しない
+    await expect(name).toBeHidden()
+    await expect(email).toBeHidden()
+    await expect(visibleActions).toHaveCount(0)
     await page.evaluate(() => {
       const c = window.__fdReference!.control
       c.release()
@@ -513,6 +528,9 @@ test.describe("member management", () => {
     })
     await expect(page.getByTestId("members-list")).toBeVisible()
     await expect(page.getByTestId("members-invite")).toHaveCount(0)
+    // 閲覧者として一覧を表示し、行の操作を出さない
+    await expect(row(page, "高橋 健")).toBeVisible()
+    await expect(visibleActions).toHaveCount(0)
   })
 
   test("opens the member given by a notification target and links to the role", async ({ page }) => {

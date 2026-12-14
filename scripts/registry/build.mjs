@@ -7,7 +7,7 @@ import { packageUrl, vendoredPackages } from "./validate-artifact-set.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const registryRoot = join(root, "registry")
-const version = "v0.1.0"
+const version = "v0.1.1"
 const namespace = "@flow-design"
 const schema = "https://ui.shadcn.com/schema/registry-item.json"
 const normalized = (value) => value.replaceAll("\\", "/")

@@ -4,6 +4,7 @@ import { formatMetricValue } from "@/patterns/metric-format"
 
 import type { ReferenceBackend } from "../src/reference"
 import { saveReadyFailure, type ReadyFailure } from "./analytics-ready-failure-probe"
+import { countIntlCalls, intlCallsAtReady } from "./intl-calls"
 import { collectPageErrors } from "./page-errors"
 
 // Comparison Report（#/pages-comparison-report）のブラウザでの検品。値は、模擬のバックエンドの応答と照合する。
@@ -52,9 +53,13 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
   test("states the actual current and comparison periods first, and compares each metric with a fair basis", async ({ page }) => {
     await open(page)
     await expect(page.getByTestId("comparison-periods")).toContainText("現在 2026/10/01〜2026/10/31 と 前月 2026/09/01〜2026/09/30")
-    await expect(page.getByTestId("comparison-periods")).toContainText("比較の方式：暦の期間")
-    // 時点の指標は、同じ時点（比較期間の最終日）と比べる
-    await expect(page.getByTestId("comparison-periods")).toContainText("時点の指標は 2026/10/31 と 2026/09/30 の値を比べます")
+    // 月の全体どうしの比較では、比較の方式（暦の期間）と、時点の指標の比較の日（上の 2 つの期間の最終日）を重ねて書かない
+    await expect(page.getByTestId("comparison-periods")).not.toContainText("比較の方式")
+    await expect(page.getByTestId("comparison-periods")).not.toContainText("時点の指標は")
+    // 比較の選択の下は比較期間だけ。月ごとの日数の違い（31 日間と 30 日間）は判断を変えないため書き添えない
+    await expect(page.locator("[data-slot=comparison-range]")).toHaveText("2026/09/01〜2026/09/30")
+    // 絞り込みがなく、確定した過去の期間では、条件と集計の時刻の行を示さない
+    await expect(page.getByTestId("comparison-applied")).toHaveCount(0)
     const cur = await values(page, ["revenue", "mrr"], october)
     const base = await values(page, ["revenue"], september)
     const pointBase = await values(page, ["mrr"], { from: "2026-09-30", to: "2026-09-30" })
@@ -62,6 +67,10 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await expect(table.locator("tr[data-row-key=revenue]")).toContainText(formatMetricValue(cur.revenue, yen)!.text)
     await expect(table.locator("tr[data-row-key=revenue]")).toContainText(formatMetricValue(base.revenue, yen)!.text)
     await expect(table.locator("tr[data-row-key=mrr]")).toContainText(formatMetricValue(pointBase.mrr, yen)!.text)
+    // 時点の指標は、同じ時点（2 つの期間の最終日）と比べる。2 つの日は詳細表の同じ行で確かめられる
+    await expect(table.locator("tr[data-row-key=mrr]")).toContainText("時点の値（2026/10/31）")
+    await expect(table.locator("tr[data-row-key=mrr]")).toContainText("2026/09/30")
+    await expect(table.locator("tr[data-row-key=active-customers]")).toContainText("時点の値（2026/10/31）")
     // 率の差は pt
     await expect(page.getByTestId("comparison-diff-customer-churn-rate")).toContainText("pt")
   })
@@ -75,6 +84,9 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     // 詳しい理由は 1 回だけ示す（開発者向けの文を示さない）。時点の指標も比べられないため、「時点の指標は〜を比べます」と示さない
     await expect(page.getByTestId("comparison-unfair")).toHaveText("今日のデータは集計の途中のため、どの指標も、比較期間との増減を示しません。")
     await expect(page.getByTestId("comparison-periods")).not.toContainText("時点の指標は")
+    // 途中の期間では、値の意味を変える条件を残す：比較の方式（同じ経過日数）と、集計の時刻
+    await expect(page.getByTestId("comparison-periods")).toContainText("比較の方式：同じ経過日数")
+    await expect(page.getByTestId("comparison-applied")).toHaveText("2026/11/25 10:00 時点の集計")
     await expect(page.getByTestId("comparison-summary").getByText("今日のデータは集計の途中のため")).toHaveCount(0)
     for (const id of ["comparison-summary", "comparison-table", "comparison-periods"]) await expect(page.getByTestId(id)).not.toContainText("渡す")
     // 比較期間が重なる比較（過去 90 日間の前月）は、黙って別の比較に変えない
@@ -122,7 +134,9 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await panel.getByTestId("reference-verify-workspace").selectOption("ws_kyushu")
     await expect(page.getByTestId("reference-page")).toHaveAttribute("data-scope", "usr_sato@ws_kyushu")
     await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
-    await expect(page.getByTestId("comparison-applied")).toContainText("絞り込みなし")
+    // 外した地域は戻らない（絞り込みの条件を示す行がない。確定した過去の期間のため、集計の時刻も示さない）
+    await expect(page.getByTestId("comparison-applied")).toHaveCount(0)
+    await expect(page).not.toHaveURL(/regions=/)
   })
 
   test("the MRR change bridge adds up from the start to the end of the period", async ({ page }) => {
@@ -150,5 +164,24 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
     await page.getByTestId("drill-back").click()
     await expect(page.getByTestId("comparison-summary")).toHaveAttribute("data-status", "ready")
     await expect(page.getByTestId("comparison-detail-table").locator("tr[data-row-key=churned-customers]").getByRole("link", { name: "前月" })).toBeFocused()
+  })
+
+  // 初期表示の計算量を、時間ではなく回数で検品する（回数は CI の host の速さに依存しない。intl-calls.ts を参照）。
+  // summary が ready になるまでの、Intl.DateTimeFormat を作った回数と formatToParts を呼んだ回数
+  // （dev server、StrictMode。2026-12-10 の計測。現在の回数は desktop、mobile、webkit、webkit-mobile と、TZ=UTC の desktop と webkit で同じ。
+  // 修正の一部を戻した場合の回数は desktop で計測）：
+  //   - 現在：217 個、4,628 回
+  //   - 集計単位の候補（availableGranularities）を描画のたびに区間を作って数え直していた時：2,220 個、16,655 回
+  //   - 区間を作って数える場合：253 個、5,801 回。タイムゾーンの検査の結果を覚えない場合：701 個、4,628 回
+  //   - 候補の結果を覚えない場合（217 個、4,925 回）は、この上限では検出しない（overview の同じ検品で検出する）
+  // 上限を超えた場合は、上限を上げる前に、描画のたびに日付の計算をし直す処理が加わっていないかを確かめる。
+  test("the initial load is counted, not timed: Intl.DateTimeFormat objects and formatToParts calls until ready", async ({ page }) => {
+    await countIntlCalls(page, "[data-testid=comparison-summary]")
+    await open(page)
+    const calls = await intlCallsAtReady(page)
+    test.info().annotations.push({ type: "intl-calls", description: JSON.stringify(calls) })
+    expect(calls, "summary が ready になった時点の回数を記録できていない").not.toBeNull()
+    expect.soft(calls!.dateTimeFormats, "Intl.DateTimeFormat を作った回数").toBeLessThanOrEqual(350)
+    expect.soft(calls!.formatToParts, "formatToParts を呼んだ回数").toBeLessThanOrEqual(5_500)
   })
 })

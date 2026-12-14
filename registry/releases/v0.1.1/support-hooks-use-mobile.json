@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "support-hooks-use-mobile",
+  "type": "registry:lib",
+  "title": "support-hooks-use-mobile",
+  "description": "Internal source required by other Registry items.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/hooks/use-mobile.ts",
+      "type": "registry:file",
+      "target": "src/flow-design/hooks/use-mobile.ts",
+      "content": "\"use client\"\n\nimport * as React from \"react\"\n\n// shadcn/ui の use-mobile と同じ名前と役割。Tailwind CSS の md（48rem）未満をモバイルとみなす。\n// - 判定は CSS の md と同じ単位（rem）と境界にする。px で判定すると、ブラウザの文字サイズの設定を\n//   大きくしたときに CSS と判定がずれ、Sidebar がどちらの表示にもならない幅ができるため。\n// - サーバーでの描画と Hydration の間は false（デスクトップ）を返す。Hydration の後に、ブラウザの値で描画し直す。\nconst MOBILE_QUERY = \"not all and (min-width: 48rem)\"\n\nfunction subscribe(onChange: () => void) {\n  const mql = window.matchMedia(MOBILE_QUERY)\n  mql.addEventListener(\"change\", onChange)\n  return () => mql.removeEventListener(\"change\", onChange)\n}\n\nexport function useIsMobile() {\n  return React.useSyncExternalStore(\n    subscribe,\n    () => window.matchMedia(MOBILE_QUERY).matches,\n    () => false\n  )\n}\n"
+    }
+  ]
+}

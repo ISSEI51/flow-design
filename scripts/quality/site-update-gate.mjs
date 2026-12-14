@@ -1,0 +1,103 @@
+/** Guard a website-only Pages update without changing the published v0.1.0 distribution. */
+import { execFileSync } from "node:child_process"
+import { readFile } from "node:fs/promises"
+import { resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+
+const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
+const repository = "ISSEI51/flow-design"
+const version = "v0.1.0"
+export const releaseCommit = "48d9cdaaa0dd567de38aa4855a76e673c882f67d"
+export const releaseId = 473146679
+const requiredJobs = ["plan", "static", "site-browser"]
+const shaPattern = /^[0-9a-f]{40}$/
+
+function requireCondition(value, reason) {
+  if (!value) throw new Error(reason)
+}
+
+export async function verifySiteUpdate({ env, head, tagCommit, registryUnchanged, lockUnchanged, manifest, taggedManifest, get }) {
+  const approved = env.APPROVED_SHA
+  requireCondition(env.GITHUB_EVENT_NAME === "workflow_dispatch", "Site update requires a manual dispatch")
+  requireCondition(env.GITHUB_REPOSITORY === repository, `Site update requires ${repository}`)
+  requireCondition(env.GITHUB_REF === "refs/heads/main", "Site update requires the main branch ref")
+  requireCondition(shaPattern.test(approved ?? ""), "A full approved commit SHA is required")
+  requireCondition(env.GITHUB_SHA === approved && head === approved, "Dispatch, checkout, and approved commit differ")
+  requireCondition(tagCommit === releaseCommit, "Local v0.1.0 tag does not resolve to the published commit")
+  requireCondition(registryUnchanged, "Registry differs from published v0.1.0; a site-only update cannot change Registry")
+  requireCondition(lockUnchanged, "package-lock.json differs from published v0.1.0")
+  requireCondition(manifest === taggedManifest, "Release manifest differs from published v0.1.0")
+  const release = JSON.parse(manifest)
+  requireCondition(release.latest === version && release.cli === "4.23.1" &&
+    Object.keys(release.versions ?? {}).length === 1 && release.versions[version]?.status === "released",
+  "Site update requires the published v0.1.0 selection without a new version")
+
+  const main = await get("/git/ref/heads/main")
+  requireCondition(main.ref === "refs/heads/main" && main.object?.sha === approved, "Remote main differs from approved commit")
+  const published = await get(`/releases/tags/${version}`)
+  requireCondition(published.id === releaseId && published.tag_name === version && published.draft === false &&
+    published.prerelease === false && Boolean(published.published_at), "Published v0.1.0 GitHub Release changed or is unavailable")
+  const ref = await get(`/git/ref/tags/${version}`)
+  requireCondition(ref.ref === `refs/tags/${version}`, "v0.1.0 tag ref is missing")
+  let object = ref.object
+  for (let depth = 0; object?.type === "tag" && depth < 5; depth++) object = (await get(`/git/tags/${object.sha}`)).object
+  requireCondition(object?.type === "commit" && object.sha === releaseCommit, "Remote v0.1.0 tag moved")
+
+  const runs = await get(`/actions/workflows/quality.yml/runs?head_sha=${approved}&event=push&branch=main&per_page=100`)
+  requireCondition(Array.isArray(runs.workflow_runs) && Number.isSafeInteger(runs.total_count) &&
+    runs.total_count > 0 && runs.total_count === runs.workflow_runs.length,
+  "The complete Quality run list is required")
+  requireCondition(runs.workflow_runs.every((run) => Number.isSafeInteger(run.id) && run.id > 0 &&
+    Number.isSafeInteger(run.run_number) && run.run_number > 0 && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0),
+  "A valid main Quality run is required")
+  runs.workflow_runs.sort((a, b) => b.run_number - a.run_number || b.id - a.id)
+  const qualityRun = runs.workflow_runs[0]
+  requireCondition(qualityRun.head_sha === approved && qualityRun.head_branch === "main" && qualityRun.event === "push" &&
+    qualityRun.repository?.full_name === repository && qualityRun.head_repository?.full_name === repository,
+  "The newest main Quality run has foreign metadata")
+  const detail = await get(`/actions/runs/${qualityRun.id}`)
+  requireCondition(detail.id === qualityRun.id && detail.run_number === qualityRun.run_number &&
+    detail.run_attempt === qualityRun.run_attempt && detail.head_sha === approved && detail.head_branch === "main" &&
+    detail.event === "push" && detail.repository?.full_name === repository && detail.head_repository?.full_name === repository,
+  "The newest Quality run or attempt changed")
+  const jobs = await get(`/actions/runs/${qualityRun.id}/attempts/${qualityRun.run_attempt}/jobs?per_page=100`)
+  requireCondition(Array.isArray(jobs.jobs) && Number.isSafeInteger(jobs.total_count) && jobs.total_count === jobs.jobs.length &&
+    new Set(jobs.jobs.map((job) => job.id)).size === jobs.jobs.length,
+  "The latest Quality attempt jobs are incomplete or duplicated")
+  for (const name of requiredJobs) {
+    const matches = jobs.jobs.filter((job) => job.name === name)
+    requireCondition(matches.length === 1 && Number.isSafeInteger(matches[0].id) && matches[0].id > 0 &&
+      matches[0].run_id === qualityRun.id && matches[0].run_attempt === qualityRun.run_attempt &&
+      matches[0].head_sha === approved &&
+      matches[0].status === "completed" && matches[0].conclusion === "success",
+    `The latest Quality attempt requires successful ${name}`)
+  }
+  return { approved, releaseCommit, releaseId, qualityRunId: qualityRun.id, qualityAttempt: qualityRun.run_attempt }
+}
+
+async function run() {
+  const token = process.env.GITHUB_TOKEN
+  requireCondition(token, "GITHUB_TOKEN is required")
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim()
+  const unchanged = (path) => {
+    try { execFileSync("git", ["diff", "--quiet", releaseCommit, "HEAD", "--", path], { cwd: root }); return true }
+    catch (error) { if (error.status === 1) return false; throw error }
+  }
+  const get = async (path) => {
+    const response = await fetch(`https://api.github.com/repos/${repository}${path}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+    })
+    if (!response.ok) throw new Error(`GitHub API ${path} returned HTTP ${response.status}`)
+    return response.json()
+  }
+  const result = await verifySiteUpdate({
+    env: process.env, head: git("rev-parse", "HEAD"), tagCommit: git("rev-parse", `${version}^{commit}`),
+    registryUnchanged: unchanged("registry"), lockUnchanged: unchanged("package-lock.json"),
+    manifest: await readFile(resolve(root, "registry/releases/manifest.json"), "utf8"),
+    taggedManifest: execFileSync("git", ["show", `${releaseCommit}:registry/releases/manifest.json`], { cwd: root, encoding: "utf8" }),
+    get,
+  })
+  console.log(`Site update gate passed: ${JSON.stringify(result)}`)
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await run()

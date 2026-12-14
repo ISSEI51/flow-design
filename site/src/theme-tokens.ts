@@ -1,5 +1,5 @@
 import foundationCss from "../../registry/foundation/theme.css?raw"
-import siteCss from "./style.css?raw"
+import previewThemeCss from "./preview-theme.css?raw"
 import { evaluateChartPair, evaluateContrastPair, hex as parseHex, pairs, type ContrastPair } from "../../scripts/tokens/contrast-core.mjs"
 
 export const colorNames = [
@@ -36,7 +36,7 @@ function declarations(css: string, selector: string): Record<string, string> {
   return result
 }
 const foundation = declarations(foundationCss, ":root")
-const darkSite = declarations(siteCss, ".dark")
+const darkPreview = declarations(previewThemeCss, ".dark")
 function resolveColor(name: string, source: Record<string, string>, stack: string[] = []): string {
   if (stack.includes(name)) throw new Error(`Circular token: ${name}`)
   const value = source[name]
@@ -52,19 +52,9 @@ function colorMap(source: Record<string, string>): ColorMap {
   })) as ColorMap
 }
 const light = colorMap(foundation)
-const dark = colorMap({ ...foundation, ...darkSite })
-// The Registry defines light values only. Dark status and chart defaults are explicit choices for this builder.
-Object.assign(dark, {
-  destructive: "#ff8585", "destructive-foreground": "#151515",
-  success: "#65d992", "success-foreground": "#151515",
-  warning: "#ffca75", "warning-foreground": "#151515",
-  info: "#86b6ff", "info-foreground": "#151515",
-  input: "#888888",
-  "chart-1": "#6aafff", "chart-2": "#168a42", "chart-3": "#ffc266", "chart-4": "#945ac3", "chart-5": "#e879a0",
-  sidebar: "#272727", "sidebar-foreground": "#f5f5f5", "sidebar-primary": "#ededed",
-  "sidebar-primary-foreground": "#202020", "sidebar-accent": "#303030",
-  "sidebar-accent-foreground": "#f5f5f5", "sidebar-border": "#888888", "sidebar-ring": "#f5f5f5",
-})
+// The Registry defines light values only. The Dark defaults are the shared preview palette in preview-theme.css,
+// so the builder starts from the same colors that the managed previews show in Dark.
+const dark = colorMap({ ...foundation, ...darkPreview })
 export function defaultSettings(): ThemeSettings {
   return { light: { ...light }, dark: { ...dark }, edited: { light: [], dark: [] }, radius: 0.875, font: "system" }
 }

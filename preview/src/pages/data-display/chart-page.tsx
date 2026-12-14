@@ -113,7 +113,7 @@ export function ChartPage() {
                 className="size-4 accent-[var(--primary)]"
                 data-testid={`chart-palette-${p.id}`}
               />
-              {p.name}
+              {__previewLocale === "en" ? ({ default: "Default (chart-1–5)", brand: "Use brand color for chart-1", gray: "Check in grayscale" } as Record<string, string>)[p.id] : p.name}
             </label>
           ))}
         </fieldset>

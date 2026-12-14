@@ -1,0 +1,538 @@
+{
+  "actual-forecast": {
+    "altEn": "A line chart separates final actuals shown as a solid line, partial actuals for November shown as an open point, and forecasts shown as a dashed line with an uncertainty range. A previous-year line and a target line provide references. Without forecast data, the line ends in November rather than filling in future values.",
+    "titleEn": "Actuals and Forecasts"
+  },
+  "advanced-choice": {
+    "altEn": "Match the component to the task: use Select for one choice even when there are few options, Combobox to search for one choice, Checkbox for several choices from a few options, and Multi Select for several from many. Use Switch when an on/off change applies immediately, Dropdown Menu to choose an action, and Command to navigate quickly to a feature or information.",
+    "titleEn": "Choosing a Selection Component"
+  },
+  "analysis-operations": {
+    "altEn": "Filtering narrows 428 companies to 162 in Kanto; grouping divides the same set by plan; changing granularity shifts daily data to weekly without changing the total. Metric, view, and comparison are separate controls and should not be combined in one filter menu.",
+    "titleEn": "Distinct Analysis Operations"
+  },
+  "analysis-return": {
+    "altEn": "Opening details saves the analysis state, and going back restores it. Restore conditions such as period, filters, comparison, and aggregation unit, plus view settings such as chart display, table sort and page, selection, and scroll position. Coordinate scroll and focus restoration with AppShellMain; focus a nearby heading if the source action is unavailable.",
+    "titleEn": "Returning to an Analysis"
+  },
+  "app-shell-types": {
+    "altEn": "Four shell types serve different tasks: Sidebar Shell places navigation beside content for business apps; Header Shell uses top navigation for services with few main features; Hybrid Shell switches feature groups across the top and shows the selected group's features in a sidebar; Minimal Shell centers content without navigation for sign-in or focused tasks. Compose these from AppShell, Sidebar, AppShellHeader, and MinimalShell rather than variants of one component.",
+    "titleEn": "Choosing an App Shell"
+  },
+  "app-structure": {
+    "altEn": "The App Shell frames the screen and provides scroll regions and skip links. Navigation leads to key features beside the main Page Layout, which sets content width, alignment, and spacing. Within it, the Page Header holds the title and page-level actions above Section Layouts that group content with headings and divisions.",
+    "titleEn": "App Structure"
+  },
+  "auth-flow": {
+    "altEn": "Submitting a login method starts verification; loading prevents duplicate submissions, and input format errors appear near the field. Successful verification leads to required multi-factor authentication or directly to the authenticated state when no further check is needed; a failure leads to an authentication error. After authentication, validate the return destination: open an accessible same-origin relative path, or use the default page for an invalid or unauthorized destination, without showing a success dialog.",
+    "titleEn": "Authentication Flow"
+  },
+  "authz-responsibility": {
+    "altEn": "Authentication identifies the person, then backend authorization checks account and workspace scope, plan entitlements, and permissions at the time a request is accepted. The client communicates the result through hidden, disabled-with-reason, or read-only states and must not allow actions while permissions load or after loading fails. The backend also rejects modified URLs, requests, or IDs that bypass the UI; hiding or disabling controls does not replace authorization.",
+    "titleEn": "Authentication, Authorization, and UI Controls"
+  },
+  "breadcrumb-hierarchy": {
+    "altEn": "The breadcrumb follows the information hierarchy from Home through Customers, a company, and Contracts to the current contract. Ancestors are links and the current page is text. In a deep hierarchy, omit intermediate levels but retain the immediate parent; in a shallow hierarchy, a back link can suffice.",
+    "titleEn": "Breadcrumbs and Information Hierarchy"
+  },
+  "bulk-action-states": {
+    "altEn": "Selecting rows reveals the action bar. Irreversible actions require confirmation of targets, count, changes, and reversibility; low-risk reversible actions may proceed directly with Undo. Execution fixes the targets at the start, prevents duplicates, and shows progress only when actual progress is available. Success clears selection, partial failure keeps failed items selected for retry, total failure keeps selection, and an unknown result requires a status check before retrying.",
+    "titleEn": "Bulk Action States"
+  },
+  "bulk-selection-scope": {
+    "altEn": "Selection within a page stores row IDs and preserves selected rows across pages, including a count of selected rows not currently shown. Selecting all search results instead stores the search criteria and excluded IDs; omit the count when it is not known exactly. When criteria change, keep individual ID selections but clear select-all and notify the user, or retain and display the original criteria. The backend determines action targets and validates permissions and counts.",
+    "titleEn": "Page Selection and Select All"
+  },
+  "button-anatomy": {
+    "altEn": "A default button has a 48px-high container with 14px corners, 20px horizontal padding, and no shadow. Its optional 20px icon is separated from the 14px label by 8px; the label describes the result of pressing it. A 2px focus ring sits 2px outside the button and appears only for keyboard interaction. Icon-only buttons are 48 by 48px and require an aria-label.",
+    "titleEn": "Button Anatomy"
+  },
+  "button-hierarchy": {
+    "altEn": "Button emphasis runs from Primary for the main action through Secondary, Outline for a supporting action needing a visible boundary, Ghost for subtle or repeated actions, and Link for actions in prose. Destructive indicates a dangerous action and is separate from the importance hierarchy.",
+    "titleEn": "Button Types by Purpose"
+  },
+  "calendar-states": {
+    "altEn": "Default dates use text, today has an outline, and selected dates are filled; selecting today combines a fill with an inner line. A range fills its start and end dates and connects the interior with a light neutral band, while unavailable and out-of-month dates are subdued. Convey selection with aria-selected and spoken text as well as visual styling.",
+    "titleEn": "Calendar Date States"
+  },
+  "change-evaluation": {
+    "altEn": "A matrix crosses increase, decrease, and no change with three evaluation rules: increase is desirable, decrease is desirable, or neither direction has a good-or-bad judgment. Thus the same numerical direction can mean better, worse, or neutral, while no change remains no change. Arrows and signs show direction, words show evaluation, and the product defines the desirable direction for each metric without relying on color alone.",
+    "titleEn": "Evaluating Changes in Metrics"
+  },
+  "chart-choice": {
+    "altEn": "Use a Line Chart for trends over time, a Bar Chart to compare category amounts, and an Area Chart for trends with stacked magnitude. Use a Donut Chart for shares of a 100% whole without negative values, a Stacked Bar Chart to compare composition across categories, and a Scatter Chart for the relationship between two measures.",
+    "titleEn": "Choosing a Chart"
+  },
+  "chart-honesty": {
+    "altEn": "Start a bar chart's value axis at zero so differences are not exaggerated. Show missing data as a gap rather than a zero, distinguish forecast lines from actuals with a dashed style and labels, and use a neutral color for most bars while highlighting only the bar that needs emphasis.",
+    "titleEn": "Avoiding Misleading Charts"
+  },
+  "checklist-states": {
+    "altEn": "Checklist progress moves from not started to in progress to completed based on actual task results, while the user independently chooses expanded, collapsed, or hidden display. Hiding a checklist does not complete its required tasks, and a way to show it again remains available. For multi-step organization creation, save partial input at step boundaries so an interrupted user can resume; skipping an optional step is not completion.",
+    "titleEn": "Checklist Progress and Display States"
+  },
+  "column-mapping": {
+    "altEn": "File columns map to destination fields: company name maps automatically, duplicate phone-number headers require the user to choose, a note is excluded, and an alias can map to contact person. Use column position to distinguish identical headers, detect missing required fields and duplicate mappings, then report each row as valid, needing review, or invalid with its row number, field, cause, and fix.",
+    "titleEn": "Import Column Mapping"
+  },
+  "combobox-state": {
+    "altEn": "Opening the Combobox starts with an empty search query and the committed value Hokusei Logistics. Typing “Minato” changes only the query; selecting Minato Manufacturing commits that value, closes the menu, and discards the query. Pressing Escape or clicking outside instead closes the menu and discards the query while keeping Hokusei Logistics.",
+    "titleEn": "Combobox Query and Committed Value"
+  },
+  "combobox-structure": {
+    "altEn": "Select and Combobox look alike when closed and show the committed value. When open, Select presents options, while Combobox adds a search field above its options. Both use a 48px-high field with 12px corners, a menu with 20px corners and a 384px maximum width, and options at least 40px high.",
+    "titleEn": "Select and Combobox Structure"
+  },
+  "command-navigation": {
+    "altEn": "Sidebar and page links are the primary routes to every feature. Command is an optional shortcut opened with Cmd or Ctrl + K or the search button; its centered Dialog searches pages, actions, and settings. Destructive actions require an Alert Dialog, and actions without permission are excluded from results.",
+    "titleEn": "Command and Standard Navigation"
+  },
+  "comparison-availability": {
+    "altEn": "A table maps seven comparison states to an absolute difference, percentage change, and display message: normal, zero baseline, both zero, negative baseline, no data, fetch failure, and different aggregation conditions. Percentage change is unavailable where it cannot be calculated; never display NaN or Infinity. Differences between rates use percentage points.",
+    "titleEn": "Comparison Availability"
+  },
+  "confirm-undo": {
+    "altEn": "Choose a response by an action's impact, risk, and reversibility: low-impact actions need no confirmation, safely reversible actions run immediately with an Undo Toast, and high-impact actions use a Confirmation Dialog that states the target, count, action, and scope. Irreversible actions use an Alert Dialog with a Destructive button and initial focus on Cancel. For an extremely serious action such as deleting a workspace, require the target name, but do not treat that entry as identity verification.",
+    "titleEn": "When to Confirm or Offer Undo"
+  },
+  "content-width": {
+    "altEn": "Starting maximum widths depend on the task: data lists and tables have no limit, dashboards use 1440px, typical detail pages 960px, forms and settings 640px, and login or authentication screens 400px. Adjust each page for readability and task efficiency.",
+    "titleEn": "Content Width by Screen Purpose"
+  },
+  "create-edit-flow": {
+    "altEn": "Validate fields as the user enters data and enable Save only when all validation passes. On submission, capture the values, keep the button size stable, show progress, and prevent duplicate execution. Success updates the baseline and routes according to the task; failure retains input and shows field or form errors; an unknown result requires checking status before another attempt. Short tasks can use a Dialog, simple changes from a list or detail view a Sheet, complex forms a separate page, and a frequently changed single field an inline control.",
+    "titleEn": "Create, Edit, and Save Flow"
+  },
+  "dashboard-flow": {
+    "altEn": "The dashboard follows five questions in order: current situation in an overview, change in a trend, causes in a breakdown, specific items in detail, and the next action. Strategic, analytical, and operational dashboards emphasize different parts of this flow; not every area is required.",
+    "titleEn": "Dashboard Information Flow"
+  },
+  "data-analysis": {
+    "altEn": "Dashboard Layout orders the whole page around how people think. Within it, Metric Overview shows the current state, Period Comparison shows what changed, and Drill-down reveals why and where it changed. Analysis Filters set the subject and period that apply to all three areas.",
+    "titleEn": "How Data Analysis Patterns Fit Together"
+  },
+  "data-browsing": {
+    "altEn": "Data browsing proceeds from finding records with search and filters, to inspecting a list and its details, to selecting and acting on multiple records. View switching changes the form of the data display, while loading, refetching, empty, error, and partial-failure states apply across the entire flow.",
+    "titleEn": "Data Browsing Relationships"
+  },
+  "data-state-transitions": {
+    "altEn": "Initial loading leads to data, a no-records Empty state, a zero-results Empty state, or a fetch Error with retry; show a Skeleton only if loading lasts at least 200ms. On refresh, retain existing data but restrict actions on stale data; a failed refresh with unchanged filters keeps the data and shows an Alert and last fetched time, while failure after filter changes must not show data from the previous filters. A partial failure marks only the failed area, and changing account or workspace discards data and starts a fresh load. Restrict actions immediately even when the loading indicator is delayed.",
+    "titleEn": "Data State Transitions"
+  },
+  "data-states": {
+    "altEn": "Initial loading uses row-shaped Skeleton placeholders; an empty dataset prompts the first entry; no search results prompt changing or clearing criteria. A load failure shows its cause and a retry action rather than zero items. During refresh, existing data remains visible with an Updating indication.",
+    "titleEn": "Data States and Next Actions"
+  },
+  "data-table-anatomy": {
+    "altEn": "The table flows from search and filters to removable active filters, then a count row that becomes bulk actions when rows are selected without moving the table. The table pins selection and key columns, supports sorting from headers, and opens row details. Pagination follows below; a nonmodal Sheet alongside the table lets people switch between row details while using the list.",
+    "titleEn": "Data Table Anatomy"
+  },
+  "data-table-flow": {
+    "altEn": "Data passes through search and filtering, single-column sorting, and pagination before rows are rendered; server-side processing performs those three steps on the server. Changing criteria returns to page one. Selection is stored by row ID across sorting, filtering, and pages, with a count for selected rows not visible. Bulk actions appear only when at least one row is selected, and destructive actions require confirmation.",
+    "titleEn": "Data Table Operations"
+  },
+  "date-picker-input": {
+    "altEn": "For a single date, keep typed text as a draft and commit it on blur or Enter; accept valid dates, show a format error for invalid text, and never roll a nonexistent date such as 2026/02/30 into another date. A range uses separate start and end fields and shows an error when the end precedes the start rather than swapping them. Calculate presets relative to today, and submit both inclusive dates as YYYY-MM-DD.",
+    "titleEn": "Date Picker Input Rules"
+  },
+  "drill-down-hierarchy": {
+    "altEn": "Analysis moves from the entire business to contract plan, contract term, matching company list, and individual company details. Each level adds a carried-over criterion, displayed in the hierarchy and breadcrumb. Users can open the company list directly without traversing every level; opening a comparison-period point carries over that series' period.",
+    "titleEn": "Drill-down Hierarchy"
+  },
+  "drill-vs-cross-filter": {
+    "altEn": "Selecting a bar cross-filters other charts and the table on the same page while keeping the source chart visible. A separate link drills down to a company list on another page with a breadcrumb. One click must not trigger both actions.",
+    "titleEn": "Cross-filtering and Drill-down"
+  },
+  "empty-states": {
+    "altEn": "No data yet prompts the first entry with an Add button; no search results prompts a filter change with Reset filters. Nothing needs attention confirms a normal state without an action. A load failure explains the cause and offers Retry.",
+    "titleEn": "Empty States and Next Actions"
+  },
+  "export-scope": {
+    "altEn": "All data contains all search results, which contain the current page and other pages; selected rows can span pages. The default export scope depends on the entry point: selected rows from the bulk action bar, all search results from the table, and all data from Settings. Export visible columns by default, and omit a count when it is unknown.",
+    "titleEn": "Export Scope"
+  },
+  "failure-vs-unknown": {
+    "altEn": "A save request with a request ID can succeed, fail with confirmation that nothing was processed, or have an unknown result because no response arrived. On failure, keep the input and offer Save again; for an unknown result, do not mark it saved or retry until the request ID is checked. A matching ID means it was saved, while a nonmatching ID permits another save.",
+    "titleEn": "Save Failure and Unknown Result"
+  },
+  "feedback-choice": {
+    "altEn": "Use a Badge for current status or category, an Avatar for a person or organization, and a Tooltip for supplementary information. Use an Alert for important information that must remain visible and a Toast for a temporary action result. A Skeleton preserves the layout while loading, while Progress shows an operation's actual progress.",
+    "titleEn": "Choosing a Feedback Component"
+  },
+  "field-anatomy": {
+    "altEn": "A Field stacks FieldLabel, input, optional FieldDescription, and FieldError in that order with 8px between parts. The label identifies the field, the description explains what to know before entry, and an error uses text and an icon to state the cause and how to fix it. Field associates the parts automatically; the form decides how to mark required or optional fields.",
+    "titleEn": "Anatomy of a Field"
+  },
+  "file-upload-flow": {
+    "altEn": "Select a file, review its name, size, and format, then start upload with a button. Uploading shows actual progress, followed by upload complete, data processing, and finally complete; 100% upload alone is not completion. An upload failure returns to the start through Retry, Cancel appears only for cancelable work, and an unknown progress percentage is omitted.",
+    "titleEn": "File Upload Flow"
+  },
+  "filter-draft": {
+    "altEn": "Search input becomes an applied term after IME composition ends or typing pauses for 300ms; only the latest request result is applied. Selects and Checkboxes apply immediately, return to page one, and fetch again. Opening the filter Sheet copies applied filters into a draft; Apply commits it, while Cancel, Escape, or Close discards the draft and leaves applied filters unchanged.",
+    "titleEn": "Draft and Applied Filters"
+  },
+  "filter-scope": {
+    "altEn": "Page-wide period, region, and comparison filters apply to Charts A and B; Chart B adds a local plan filter that narrows its results. Chart C explicitly uses a different period of the past 12 months. Place local filters beside their content, show exceptions near the affected chart, and keep global and local reset scopes separate.",
+    "titleEn": "Global and Local Filter Scope"
+  },
+  "form-choice": {
+    "altEn": "Use Select for one choice, including two-option choices, and Checkbox for multiple choices, agreement, or an on/off setting saved with a form. Use Switch when an on/off setting takes effect immediately. Use Radio Group only to match an existing screen, not in new forms.",
+    "titleEn": "Choosing Form Controls"
+  },
+  "form-columns": {
+    "altEn": "Use a single form column, placing only closely related fields such as first and last name or start and end dates on the same row. Group fields by subject and separate fields, groups, and sections with increasing space. Avoid a two-column grid that pairs unrelated fields merely to fill width; narrow layouts remain one column in DOM order.",
+    "titleEn": "Form Columns and Spacing"
+  },
+  "form-validation": {
+    "altEn": "Do not show errors during initial typing; validate a field on blur, then revalidate each input while its error is visible. Submission validates all fields and shows a summary. Show character-limit feedback while typing, wait until IME composition ends before validating, and validate Select and Checkbox controls on submission and again when their selection changes.",
+    "titleEn": "When to Validate a Form"
+  },
+  "form-validation-states": {
+    "altEn": "A field progresses from untouched through typing, validation, an error or valid value, and revalidation after edits; asynchronous checks can also be pending or unable to verify. A changed dependent field requires another check. Save is disabled for missing required values, errors, pending or unverified checks, composition, saving, unknown save results, or an unchanged edit, and becomes available only after validation passes; submission and the server check conditions again.",
+    "titleEn": "Form Validation States"
+  },
+  "forms-workflows": {
+    "altEn": "Form Layout provides shared rules for columns, labels, spacing, and actions. Create & Edit and Multi-step Workflow use those rules, and multi-step flows build on creation and editing. Unsaved Changes applies to both; Confirmation applies before dangerous actions; Import & Export uses the multi-step flow for importing.",
+    "titleEn": "Forms and Workflows Patterns"
+  },
+  "import-flow": {
+    "altEn": "Import proceeds through file selection, field mapping, data validation, content review, import, and processing results, with progress shown for upload, parsing, validation, and import. Results can be succeeded, partially failed, failed, or unknown; the user must verify an unknown result. Changing the file invalidates its mapping, validation, and review, and safety validation remains required even if screen steps are skipped.",
+    "titleEn": "Import Process"
+  },
+  "journey": {
+    "altEn": "A user starts with a purpose, then moves through understanding the situation, deciding what to do, and taking action before reaching the goal. The sequence shows that the experience extends beyond a single interface.",
+    "titleEn": "The Journey from Purpose to Goal"
+  },
+  "layout": {
+    "altEn": "The avoid example arranges identical icon-and-badge cards in a uniform three-column, two-row grid. The use example separates two content groups beneath a large heading through spacing and type hierarchy, with one thin divider between them.",
+    "titleEn": "Layout: Avoid and Use"
+  },
+  "list-detail-modes": {
+    "altEn": "Use a nonmodal Sheet for quick details while keeping the list available, a separate page for extensive details or complex actions, Split View to inspect several items in sequence, and Inline Expansion for brief details or row comparisons. Edit in a modal Sheet or a separate page for complex editing, and confirm before discarding unsaved changes. Returning from a detail page restores list filters and position.",
+    "titleEn": "List and Detail Display Modes"
+  },
+  "list-return": {
+    "altEn": "Before opening a detail page, save the list's search term, filters, sort, page settings, vertical and horizontal scroll, and focused row. On return, restore criteria and fetch data first, then restore scroll, then focus the row link; if the row is gone, focus its former position or the search or empty-state action. The product handles persistence and keeps personal data out of the URL.",
+    "titleEn": "Returning to a List"
+  },
+  "metric-anatomy": {
+    "altEn": "A metric requires a name and current value. Unit, comparison with its baseline, target, sparkline, and definition appear only when needed. Four value sizes, from 48px to 20px, reflect the metric's visual priority.",
+    "titleEn": "Metric Anatomy and Priority"
+  },
+  "multi-select-display": {
+    "altEn": "The field shows a prompt for no selections, one or up to three selected names individually, and a count for any remaining choices. The open menu places selected items first and offers search, a selected count, and Clear all. Each selection updates the field without closing the menu.",
+    "titleEn": "Displaying Multi Select Choices"
+  },
+  "nav-structure": {
+    "altEn": "A Sidebar on the left leads to primary functions. To its right, a Header shows the current location, Sidebar toggle, and common actions; below it, the Page Title and Primary Action identify the screen's purpose and main action. A Toolbar provides search, filtering, and sorting above Main Content.",
+    "titleEn": "Navigation Layout Structure"
+  },
+  "navigation-order": {
+    "altEn": "Consider flat navigation first, then meaningful groups, with two levels as the maximum; reconsider deeper structures using Tabs or a Hybrid Shell. Order items by the user's workflow and thinking sequence, such as Leads, Customers, Opportunities, Quotes, Contracts, Invoices, and Payments received. Home may lead when used exceptionally often; place Settings and Account at the bottom of the Sidebar and avoid grouping by internal system structure.",
+    "titleEn": "Navigation Hierarchy and Order"
+  },
+  "notification-channels": {
+    "altEn": "A two-axis matrix separates importance from urgency. High-importance, low-urgency items use the notification center and email; high on both axes may use a Dialog, Banner, or Push when immediate action is essential. Low on both axes uses the notification center or a digest, while low-importance, high-urgency action results use inline feedback or a Toast only when the result is not visible. Do not use a Dialog for importance alone, a Toast alone for serious or uncertain outcomes, or every channel for the same message.",
+    "titleEn": "Notification Channels by Importance and Urgency"
+  },
+  "notification-lifecycle": {
+    "altEn": "A business event proceeds through creating and deduplicating a notification, sending by channel, confirmed delivery where verifiable, reading in the app, and completing the business action on its target screen. The product server handles creation and sending, providers or the OS handle delivery, and the UI records reading separately from task completion. In-app delivery is confirmed when an item appears in the list; email often confirms only sending, and push requires OS or browser permission. Do not delay urgent notifications with Quiet Hours or Digest, or infer delivered or read status from a sent state.",
+    "titleEn": "Notification Lifecycle and States"
+  },
+  "notification-read-task": {
+    "altEn": "Notification read status changes through explicit actions such as opening an individual notification, marking it read, marking all as read, or marking it unread again; merely opening the notification center does not change it. Task status changes on the task's target screen and is managed independently: marking a notification read does not complete the task, and the product decides whether task completion marks the notification read. Deleting or hiding a notification removes only the notification, leaving the underlying business data and pending task counts unchanged.",
+    "titleEn": "Notification Read Status and Task Status"
+  },
+  "offline-recovery": {
+    "altEn": "Connectivity starts unknown, becomes online only after a successful probe or request response, and moves through offline, reconnecting, or unreachable states when connection checks fail; browser-online alone does not prove reachability. Browser-offline immediately restricts create, update, and delete actions, while the Banner appears only after one second. After reconnection, the product separately checks refetched data and uncertain save results; it must not automatically resend updates with unknown results.",
+    "titleEn": "Connectivity and Recovery States"
+  },
+  "onboarding-first-value": {
+    "altEn": "After authentication, a user accepts an invitation, creates an organization, completes required setup, or goes directly to the product if already in an organization. The product screen provides a first-use empty state, Getting Started Checklist, and contextual help before the user's task leads to a product-defined first useful outcome, such as adding and confirming a customer. Require only blocking setup before use, defer optional settings or feature-specific setup until needed, and avoid welcome-only or post-creation success screens.",
+    "titleEn": "Onboarding to First Value"
+  },
+  "overlay-choice": {
+    "altEn": "Choose Dialog for short input or editing, Alert Dialog for an important or destructive decision, and Popover for supporting information or a small compound action. Dropdown Menu chooses an action, while Select chooses a value. Use Sheet for list details or editing, Drawer for a short mobile action, and a dedicated page for long or complex work.",
+    "titleEn": "Choosing an Overlay"
+  },
+  "overlay-closing": {
+    "altEn": "Without unsaved changes, clicking outside, pressing Escape, using Close or Cancel, or swiping a Drawer closes the Overlay. With unsaved changes, an outside click keeps it open, while Escape, Close, Cancel, or swipe opens a discard-confirmation Alert Dialog; only the topmost Overlay handles Escape. Continue editing or Escape closes only the confirmation and retains input, while Discard changes also closes the original Overlay. The product supplies the unsavedChanges state, and Cancel on an editing Sheet returns to view mode.",
+    "titleEn": "Closing an Overlay with Unsaved Changes"
+  },
+  "overlay-mobile": {
+    "altEn": "Use a centered Dialog for a brief confirmation, a bottom Drawer for a brief supporting action, a full-screen Sheet for long details or forms, and a dedicated page for a complex task. A mobile screen alone is not a reason to replace a Dialog with a Drawer.",
+    "titleEn": "Choosing a Mobile Overlay"
+  },
+  "overlay-nesting": {
+    "altEn": "An Alert Dialog opens above a Dialog on a page. The first Escape closes only the Alert Dialog and returns focus inside the Dialog; the second closes the Dialog and returns focus to the page trigger. Allowed nesting also includes a Select or Popover inside a Dialog and a Dropdown Menu inside a Sheet, with later openings appearing above earlier ones within their layer.",
+    "titleEn": "Nested Overlays and Focus Return"
+  },
+  "page-header-anatomy": {
+    "altEn": "A Page Header places an optional breadcrumb above the h1 title, optional supporting text below it, and actions on the right with one primary action. It leaves a 32px gap before the main content without a border or Card. When the header area cannot reserve 20rem for the title, the title wraps and actions move below it rather than being hidden; the decision depends on the header area's width.",
+    "titleEn": "Page Header Anatomy"
+  },
+  "page-layout-widths": {
+    "altEn": "Five content widths serve different tasks: Full Width has no maximum for lists and tables; Wide is 1,440px for analytics and dashboards; Standard is 960px for details and settings; Focused is 640px for forms; Compact is 400px for login and authentication. Inside a Sidebar Shell, content is left-aligned within page padding of 24px on desktop or 16px on mobile. Standalone screens are centered, and products can override the width tokens.",
+    "titleEn": "Page Layout Widths"
+  },
+  "pages-administration-invitation": {
+    "altEn": "A pending invitation becomes active when its link is used or expired after its deadline; resending an expired invitation returns it to pending. Pending or expired invitations can be canceled and then disappear from the list. Active and suspended membership alternate through suspend and restore, and either can be removed from the organization without deleting the account or its memberships elsewhere.",
+    "titleEn": "Invitation and Membership States"
+  },
+  "pages-administration-role-editing": {
+    "altEn": "Selecting a role opens its detail view; Edit leads to an edit state and Save returns to detail, while Delete opens confirmation. Create opens the new role's detail after creation. Standard roles, roles assigned to the current user, missing management permission, and unavailable plan features prevent editing. On narrow screens, list and detail alternate and the permission matrix becomes a vertical list by business area.",
+    "titleEn": "Role Management States"
+  },
+  "pages-administration-role-impact": {
+    "altEn": "Select permission changes, review the affected members and gained or lost actions, then save with the reviewed impact key. If the affected members change, review again even when their count stays the same; if the save result is unknown, query it rather than resending. After the authorization version advances, affected users' next requests use the new permissions, and open screens hide protected content and block actions while permissions are refetched.",
+    "titleEn": "Reviewing a Role Permission Change"
+  },
+  "pages-analytics-comparison": {
+    "altEn": "Point-in-time metrics compare matching period end dates; period totals and rates use either calendar periods or equal elapsed days, with rate differences in percentage points and denominators shown. Unfair, missing, non-finite, or overlapping comparisons show a reason instead of a change and never silently switch comparisons. Targets are separate from comparisons and apply only to an unfiltered full month; a zero or negative baseline uses an absolute difference, and a zero target is distinct from an unset target. Line styles distinguish current, comparison, target, and incomplete intervals.",
+    "titleEn": "Comparison Rules by Metric Type"
+  },
+  "pages-analytics-drill": {
+    "altEn": "Build detail criteria by intersecting the actual aggregation period, page-wide filters, breakdown selection, and selected category; treat Other as its included set of categories. Pass that intersection to analytics.details. Show matching details with count and population differences while excluding records the user cannot view; if criteria do not overlap, show no matches rather than all records.",
+    "titleEn": "Passing Criteria to Detail"
+  },
+  "pages-analytics-flow": {
+    "altEn": "Analysis Overview and Comparison Report share filters and lead to Drill-down Detail with the actual aggregation period, filters, and selected segment. Detail shows the source metric, counts, search and sorting, and quick details; its Sheet can open customer details or editing in Data Management. Returning restores filters, breakdown selection, scroll, and focus to the originating link.",
+    "titleEn": "Analysis Page Flow"
+  },
+  "pages-authentication-first-value": {
+    "altEn": "Initial Setup requires an organization name, then offers optional region and fiscal-year settings with defaults before entering the application. A Getting Started Checklist presents permitted tasks and derives completion from actual data, so clicking a task button or hiding the checklist does not complete a task. Creating a customer and verifying it in the list and details is the first useful outcome, reflected automatically in the checklist.",
+    "titleEn": "Initial Setup and First Value"
+  },
+  "pages-authentication-flow": {
+    "altEn": "Sign In may require multi-factor authentication before choosing a destination; users needing no additional verification proceed directly. Destination selection sends users without an organization to Initial Setup, otherwise to an allowed return destination or the first screen. Sign Up without an invitation verifies email before Initial Setup, while invitation sign-up joins an existing organization and skips it. Account Recovery returns to Sign In after reset, and an unverified account returns to email verification.",
+    "titleEn": "Authentication Flow"
+  },
+  "pages-authentication-reauth": {
+    "altEn": "When a protected page loses its session, the shell removes that page without showing sensitive data, keeps input and the ID of an unknown-result request in memory, and opens reauthentication. After the same user signs in, the shell checks current authorization before restoring input and queries the request with the same ID; an applied result opens the app, an unreceived request can be sent with that ID, and a failed query must be retried without showing input. A different user receives the first screen, with the previous user's input and request discarded and no query or resend.",
+    "titleEn": "Reauthentication and Safe Restoration"
+  },
+  "pages-dashboard-connections": {
+    "altEn": "The default page after login opens Strategic Dashboard, while a job notification opens Operational Dashboard for its job ID. Strategic Dashboard links to analysis, comparison, drill-down, and filtered data lists; Operational Dashboard links to import results and customer records. Navigation preserves relevant period, filters, selection, and position so returning restores the prior dashboard state.",
+    "titleEn": "Dashboard Navigation"
+  },
+  "pages-dashboard-flow": {
+    "altEn": "Strategic Dashboard presents key metrics, the selected metric's trend, MRR changes and breakdowns, items needing review when present, and a next action. Operational Dashboard starts with items needing attention, then today's status, applications awaiting processing, and job status. Both layouts keep this order when they collapse to one column on narrow screens.",
+    "titleEn": "Strategic and Operational Dashboard Layouts"
+  },
+  "pages-data-management-flow": {
+    "altEn": "From Data List, selecting a row opens quick detail in a Sheet, opening detail goes to Record Detail, and creating goes to Record Create. Record Detail leads to Record Edit and back after saving or leaving; a created customer replaces the create page with that customer's detail. Returning to Data List restores its search, filters, sorting, page, selection, scroll position, and focus. Contract creation and import belong to other screens and show verification views until connected.",
+    "titleEn": "Data Management Navigation"
+  },
+  "pages-data-management-structure": {
+    "altEn": "Data List orders heading and creation, search and filters, count and actions, table, pagination, and quick detail, emphasizing the table. Record Detail emphasizes status before basic information, contracts, and business history. Record Create emphasizes company name and duplicate checking before region, assignee, optional contacts and notes, and save guidance. Record Edit uses the same field order and highlights version-detected changes by another person, showing both values before saving.",
+    "titleEn": "Structure of Four Data Pages"
+  },
+  "pages-data-model": {
+    "altEn": "Users can belong to multiple organizations, while each organization bounds its data and authorization and contains members, roles, invitations, settings, customers, contracts, targets, applications, jobs, business events, and notifications. Customers and contracts are separate records: one customer can have many contracts, and MRR, contracted-company counts, and churn are calculated from contracts, so creating a customer alone does not change MRR. An application may refer to a customer, import jobs create customers, business events store values at event time for a customer or contract, and only one notification is created per event–recipient pair.",
+    "titleEn": "Reference Application Data Model"
+  },
+  "pages-integration-app": {
+    "altEn": "ReferencePreview provides one simulated backend to 20 page types. Authentication pages use Minimal Shell; organization pages use App Shell with navigation, account and notification controls, a System Banner, and a Getting Started Checklist on Home. The Sidebar exposes seven task-oriented entries rather than every page type. Individual previews use the same Pages and integration with a separate simulated backend for each page.",
+    "titleEn": "Reference Application Structure"
+  },
+  "pages-integration-flows": {
+    "altEn": "Sign-in or sign-up leads users without an organization through Initial Setup to Home, where Getting Started appears; users with an organization proceed to their post-login screen. Data List leads to quick detail, Record Detail, editing, and creation; returning restores filters, page, selection, scroll, and focus, while creating a customer leaves MRR unchanged until a contract is created. Analysis moves from overview to comparison to drill-down and record detail; Import leads to processing results and Notification Center, with uncertain jobs queried rather than rerun. Notification delivery settings and role changes govern which notifications, screen entry points, and actions are available, and organization switches must not mix data across scopes.",
+    "titleEn": "Reference Application Navigation Flows"
+  },
+  "pages-layers": {
+    "altEn": "Individual previews and the Reference Application render the same Registry Page implementation. A Page accepts typed data, callbacks, and state without containing simulated data, routing, or an API, and the Registry has no dependency on preview code. Each individual preview has a separate simulated backend instance, while the Reference Application shares one instance across connected Pages.",
+    "titleEn": "Reference Page Layers"
+  },
+  "pages-request-result": {
+    "altEn": "A change request is accepted, validated for session, membership, permissions, target organization, and version, executed, then answered. The caller receives a confirmed rejection, success, per-target batch result, or an exception whose processing outcome is unknown. For an unknown result, do not retry automatically: query operations.status with the same operationId and current authorization to learn whether it was applied, rejected, or not found; only not-found can be sent again.",
+    "titleEn": "Change Request Results"
+  },
+  "pages-routes": {
+    "altEn": "Three public routes cover Sign In, Sign Up, and Account Recovery; Initial Setup requires a session; 16 other page types require both a session and active organization membership. Users who sign in, join by invitation, or create an organization enter workspace pages. Users without membership, including those signing up without an invitation, create an organization in Initial Setup.",
+    "titleEn": "Page Route Access"
+  },
+  "pages-settings-inheritance": {
+    "altEn": "An effective setting takes the first available value in this priority order: product requirement, organization policy, personal setting, organization default, then product default; the Switch shows that value and its source. Fixed items are read-only with an explanation, personal choices remain stored while fixed, and Reset to default removes only in-scope personal choices. Product delivery settings, device notification permission, and in-app read status are separate: disabling in-app delivery prevents notification creation, and email delivery does not mark a notification as read. Evaluate notification times in the organization's time zone, carry quiet hours past midnight when needed, and retain their times when switched off.",
+    "titleEn": "Settings Inheritance and Notification Delivery"
+  },
+  "pages-settings-navigation": {
+    "altEn": "Sidebar Settings, the account menu, settings search, and links from other screens lead into a shared category list. Personal categories lead to Profile and Notification Settings; organization categories lead to Organization Settings, Member Management, and Role Management. In a narrow viewport, the category list and individual page alternate; returning preserves input and focuses the previously opened link, while choosing another category navigates to its page.",
+    "titleEn": "Settings Navigation"
+  },
+  "pages-settings-save-units": {
+    "altEn": "Profile Settings explicitly saves a name, instantly saves display fields, and checks password changes by operationId after reauthentication; Organization Settings explicitly saves organization information and instantly saves defaults or security policy; Notification Settings instantly saves each type–channel choice and explicitly saves digest and quiet hours. Every save compares versions. On success show the server value; on definitive failure revert an instant change but retain explicit form input; on conflict keep the input for review; on an unknown result keep it and query before resending. Prompt before leaving an explicit-save form with unsaved changes, and ignore responses from a previous user or organization scope.",
+    "titleEn": "Settings Save Units and Results"
+  },
+  "pages-workflows-import": {
+    "altEn": "The workflow moves from file selection and column mapping through server validation of every row, review of counts and exclusions, and results; import starts at Review and earlier steps then close. File or mapping changes invalidate earlier validation, while a job reports actual progress and distinguishes cancellation requested from canceled. Reconcile results against submitted rows: retry only eligible failures, check an unknown result without retrying, and show response conflicts instead of presenting success.",
+    "titleEn": "Customer Import Workflow"
+  },
+  "pages-workflows-recovery": {
+    "altEn": "If a start or reprocess response is missing, disable Run and check operations.status: show the existing job's result if it started, or resend the same content with the same operationId if it did not. Reprocess only rows that the server marked retryable after a confirmed failure; rows requiring a file fix are separate, and unknown results require a status check. For contract registration, an unknown outcome disables Register, a customer version conflict requires the latest customer and a new operationId, and lost permission blocks submission while preserving input. Network errors, cancellation, and restored connectivity do not establish that an operation was never processed.",
+    "titleEn": "Workflow Failure and Recovery"
+  },
+  "pages-workflows-registration": {
+    "altEn": "The flow moves through customer selection, contract details, and review before one registration request with an operationId and customer version. Next is enabled only after a step is complete, completed steps can be revisited, and changing the plan rechecks the extra-seat limit. Success opens the customer's contracts; confirmed input failure returns to the relevant step, and permission failure blocks submission while preserving input. For an unknown result, check operations.status: open customer details if registered, resend unchanged content with the same operationId if not received, or show the reason if rejected.",
+    "titleEn": "Contract Registration Flow"
+  },
+  "period-alignment": {
+    "altEn": "For a current period of November 1–25, 2026, compare the same 25 elapsed days of October 1–25 rather than the full October 1–31, which can make a partial month look like a decline. Month-end and leap-day comparisons adjust to the last valid day and disclose the adjustment. Treat date ranges as half-open intervals: include midnight on the start date and exclude midnight on the day after the end date.",
+    "titleEn": "Aligning Comparison Periods"
+  },
+  "permission-scope-change": {
+    "altEn": "Switching scope A to B and back to A creates three generations: late responses from the first A and B are ignored, while only the current A response applies. Previous-scope data and permissions disappear from the first render after switching. Within one scope, a permission change blocks actions during recheck, then updates display and actions without requiring sign-in; lost edit access stops saving, lost view access hides content, and restored access requires fresh verification. If permissions change during a save, show the server's actual result.",
+    "titleEn": "Scope and Permission Changes"
+  },
+  "permission-visibility": {
+    "altEn": "Until permissions are confirmed, block business actions and hide administration features. If plan and permissions allow an action, show and enable it unless a temporary condition requires a disabled state with a reason. Otherwise, hide features whose existence must not be disclosed or that are unrelated to the user's work; show viewable content read-only, and disable other relevant actions with a nearby reason and available resolution. UI visibility does not replace backend authorization.",
+    "titleEn": "Permission-Based Visibility"
+  },
+  "pi-analysis-ops": {
+    "altEn": "A dashboard metric opens a drill-down record list using the period and conditions actually used for aggregation. The user edits a target record and returns to the original analysis with conditions, selected series, scroll, and focus restored. Viewing aggregates, viewing records, seeing total counts, and drilling down require separate permissions.",
+    "titleEn": "From Metric to Record and Back"
+  },
+  "pi-browse-forms": {
+    "altEn": "Search and filters lead to a list, then details in a Sheet or dedicated page, editing, saving, and return to the list. On back navigation, restore filters, page, sort, display format, selection, scroll, and focus only when the record scope still matches; entering from the Sidebar starts a new list. Confirm unsaved changes when leaving an edit, except after authorization is revoked or a different account signs in.",
+    "titleEn": "Browse, Edit, and Return Flow"
+  },
+  "pi-pattern-usage": {
+    "altEn": "Navigation from App Shell, Navigation, or Notifications passes through Unsaved Changes confirmation. Drill-down opens records in List & Detail, then Create & Edit supports editing and returning to the list. Permission States determine visibility and actions across navigation, bulk actions, editing, and drill-down; System States restrict updates in editing, bulk actions, and import or export. Dashed lines indicate usage connections.",
+    "titleEn": "Pattern Usage Connections"
+  },
+  "pi-patterns": {
+    "altEn": "Twenty-seven Patterns are arranged in five groups. Solid arrows show Registry import dependencies, pointing from importer to dependency; dashed lines show principal connections on the screen. Bulk Actions, Confirmation, Create & Edit, Notifications, Settings, and System States share useScopeGuard.",
+    "titleEn": "Dependencies Between Patterns"
+  },
+  "pi-scope-async": {
+    "altEn": "A render for scope B may be abandoned, so the generation advances only when B commits, in a layout effect that aborts prior pending work. Responses from old generations are discarded, and actions started from stale snapshots or render generations are rejected without invalidating current work. In an A to B to A sequence, the first and last A have the same scopeKey but different generations.",
+    "titleEn": "Scope Changes and Async Results"
+  },
+  "pi-shared-state": {
+    "altEn": "Shared hooks cover fetching, bulk actions, explicit and immediate saves, settings, autosave, undo, navigation confirmation, analysis criteria, authorization, connection, and notifications. Client hooks discard stale responses and reject actions from stale renders. The product server remains responsible for save ordering, idempotency, conflict detection, authorization on each request, and result queries.",
+    "titleEn": "Shared State Responsibilities"
+  },
+  "pi-unknown-result": {
+    "altEn": "Classify a request as success, definitive failure, rejected input, insufficient permission, conflict, partial success, or unknown result. For an unknown result, do not retry automatically: query status with current authorization and determine whether it was saved, was not saved and can be retried, or cannot be verified. An AbortError does not prove the server skipped processing; reconnection must not resend mutations, and processing may be retried only after a definitive failure.",
+    "titleEn": "Handling an Unknown Request Result"
+  },
+  "principles": {
+    "altEn": "Make understanding effortless is the goal. Principles 02–07 support it by giving decisions a reason and following the order people think to create structure, removing purposeless elements and using familiar words to refine communication, and using familiar forms and reducing effort to make interactions easier. Keep what people need prevents those supporting principles from removing too much.",
+    "titleEn": "Eight Design Principles"
+  },
+  "process": {
+    "altEn": "The process moves from understanding Purpose and People to designing Structure, Sequence, Interaction, and Visual design, then to Implementation and Verification. Verification results send the team back to whichever earlier step needs improvement.",
+    "titleEn": "Eight Design Steps"
+  },
+  "progress-states": {
+    "altEn": "At zero, aria-valuenow is 0; in progress, the value reflects work actually processed; and 100% appears only after completion. Unknown progress omits aria-valuenow, failure uses color, icon, and text, and interruption is distinct from both completion and failure. Elapsed time alone must not simulate progress.",
+    "titleEn": "Progress States"
+  },
+  "scroll-regions": {
+    "altEn": "On desktop, main content and the Sidebar menu scroll independently while the document does not scroll. On a business mobile layout, main content scrolls and a left-opening menu Sheet closes after navigation; a consumer mobile layout keeps Bottom Navigation inside the layout with Safe Area space and hides it during typing. Container width determines the column count, and narrow layouts stack content in DOM order. Horizontal scrolling is limited to a region such as a table, never the entire page.",
+    "titleEn": "Scroll Regions and Responsive Layout"
+  },
+  "search-filter-layout": {
+    "altEn": "A list places a clearly scoped search field, always-visible common filters, and a More filters control above the results. Chips show only active filters hidden in More filters, and the result count appears only when exact; the view switcher sits directly above and to the right of the data area. On mobile, the search field and a Filters button remain visible while filters move into a Drawer or Sheet.",
+    "titleEn": "Search and Filter Layout"
+  },
+  "section-hierarchy": {
+    "altEn": "A page title uses h1 at 28px, a section heading h2 at 24px, and a subsection heading h3 at 20px; nesting a Section moves headings down one semantic level. Keep headings distinct in markup as well as size. Spacing grows as relationships weaken, from 4–8px for closely related elements to 64–96px between major sections.",
+    "titleEn": "Section Heading and Spacing Hierarchy"
+  },
+  "section-separation": {
+    "altEn": "Consider spacing first, then text hierarchy, a thin divider, background color, and finally a Card for independent units or comparisons. Stop when an earlier method already makes the grouping clear. Do not enclose continuous content in the same context in Cards or nest Cards.",
+    "titleEn": "Separating Information in a Section"
+  },
+  "selection-scope": {
+    "altEn": "The header Checkbox selects only the 50 visible rows on the current page by row ID. A separate count-row action selects all 580 items matching the search across 12 pages, represented on the server as an all-data-selected state rather than IDs for unloaded rows. After page selection, offer the all-matching action; clear all-data selection when search or filter criteria change.",
+    "titleEn": "Page Selection and All Matching Data"
+  },
+  "separation-order": {
+    "altEn": "Consider spacing first, then typography hierarchy, a subtle border, background color, and finally a Card. If an earlier method already separates the content, do not add the next. Use a Card only for information that stands on its own.",
+    "titleEn": "Order of Content Separation"
+  },
+  "session-reauth": {
+    "altEn": "When an active session expires, refresh it silently if possible; otherwise show reauthentication without sensitive data, keep unsaved input in memory, and treat in-progress saves as unknown results. After login, refresh permissions before allowing actions. For the same user, restore only work allowed by current permissions and check unknown-result saves before resending; for a different user, discard the previous user's data, input, selection, notifications, Toasts, and async results.",
+    "titleEn": "Session Expiry and Reauthentication"
+  },
+  "settings-save-units": {
+    "altEn": "Independent, low-risk settings save on change, with a separate save state per field; interdependent or high-impact profile fields save together on an explicit action. On failure, immediate-save fields return to server values while explicit-save input remains; an unknown result keeps the value and prompts a status check. Saving one unit does not clear another unit's unsaved changes, and only the latest response for repeated changes to a field may apply. Ignore responses after the account, workspace, permissions, or screen changes.",
+    "titleEn": "Immediate and Explicit Saving"
+  },
+  "settings-scope": {
+    "altEn": "Settings can belong to the person across devices, the organization across members, this device only, or a specific feature near its use. Organize the Settings screen by subject rather than collecting every setting on one screen. The effective value follows priority order: required organization policy, personal override, organization default, then product default; show the chosen value and its source. If editing is blocked, explain whether policy, plan, or permission is responsible.",
+    "titleEn": "Settings Scope and Effective Values"
+  },
+  "sheet-modes": {
+    "altEn": "In view mode, the Sheet is nonmodal: the list remains interactive, another row can replace the displayed record, focus is not trapped, and clicking outside does not close it. In edit mode, the Sheet is modal, dims and blocks the background, and traps focus. Switching modes is controlled by the screen; closing with unsaved changes requires confirmation, with Complete, Cancel, and Discard kept distinct.",
+    "titleEn": "Sheet View and Edit Modes"
+  },
+  "sidebar-states": {
+    "altEn": "The default expanded Sidebar is 240px wide. Collapsed, it is 64px wide and shows icons while exposing item names to assistive technology. Below 768px, it is not persistent: a button opens it as a Sheet that blocks background interaction and closes with Escape.",
+    "titleEn": "Sidebar Display States"
+  },
+  "step-navigation": {
+    "altEn": "A four-step form shows Customer complete, Contract details current, Payment needing review, and Review incomplete. Users can jump to completed steps but not unreached ones; Next requires the current step to be complete, while Back always preserves input. Changing the plan in Contract details marks Payment for review without clearing entered values or unrelated input, and all steps are revalidated before final submission.",
+    "titleEn": "Navigation Between Form Steps"
+  },
+  "system-and-account": {
+    "altEn": "The main flow moves from Authentication to Onboarding to Settings, with Notifications supporting the later stages without interrupting work. Permission States and System States apply across that flow and Notifications: they govern available actions and communicate connection, service, and operation states. Authentication, authorization, entitlement, scope, connectivity, service health, data, mutation, job, and notification states remain distinct rather than collapsing into one Boolean or error.",
+    "titleEn": "System and Account Patterns"
+  },
+  "system-impact-scope": {
+    "altEn": "Match the notice to the impact: show an action-specific problem beside its control, an area problem in an Alert there, a page problem within that page, a multi-page problem in a System Banner, and a product-wide outage or maintenance state on a dedicated Minimal Shell screen. Keep unaffected features usable and avoid repeating one issue in a Banner, Toast, and Alert.",
+    "titleEn": "Where to Show a System Problem"
+  },
+  "table-density": {
+    "altEn": "Compact, Default, and Comfortable rows have minimum heights of 36px, 48px, and 64px for dense screens, standard tables, and rows with more content. Text stays at 14px even in Compact, and rows grow for multiline text or enlarged display. Touch-operated rows, including Compact rows with Checkboxes, are at least 48px high.",
+    "titleEn": "Table Density"
+  },
+  "table-style": {
+    "altEn": "Low-density tables use horizontal rules with a uniform background and no vertical rules. Tables with many columns or rows may alternate background and muted row colors while omitting body rules; six or more columns or ten or more rows is an initial guide. Choose per screen and keep the style stable across search and pagination. Grid lines are reserved for specialized uses such as cell editing and are unavailable in v0.1.",
+    "titleEn": "Choosing Table Row Styles"
+  },
+  "tabs-sidebar": {
+    "altEn": "Sidebar navigation opens different feature pages such as Customers, Contracts, Invoices, and Settings. Tabs switch among Overview, Contracts, Billing, and Activity history for the same company without changing the page's subject.",
+    "titleEn": "Sidebar and Tabs"
+  },
+  "toast-timing": {
+    "altEn": "Success Toasts last 4 seconds, Info 5 seconds, and Warning 6 seconds; Destructive Toasts and those with an action remain until dismissed. Pause the timer while a Toast is hovered or focused. Update a notification with the same ID instead of adding another, and combine failures from the same operation.",
+    "titleEn": "Toast Display Duration"
+  },
+  "tokens": {
+    "altEn": "Primitive tokens hold source values such as neutral colors, radii, font, and spacing; semantic tokens name uses such as background and primary; component tokens define values such as control height and focus ring width. Products override values at the appropriate layer, and @theme inline exposes tokens as Tailwind CSS v4 utilities. Existing shadcn/ui classes continue to work, while Flow Design components use their specified 48px height and 2px focus indicator.",
+    "titleEn": "Three Layers of Design Tokens"
+  },
+  "unsaved-navigation": {
+    "altEn": "A navigation request with unsaved changes opens an Alert Dialog: Continue editing stays, while Discard changes skips confirmation for that navigation only. Save and navigate stays if any save fails, stops remaining saves, and asks again if new input arrives during saving. Wait for an active save to finish; reloading or closing the tab uses the browser's native beforeunload confirmation.",
+    "titleEn": "Navigation with Unsaved Changes"
+  },
+  "view-choice": {
+    "altEn": "Table supports comparing many attributes and is the default for business data; List supports sequential review, Card treats items as independent units, Kanban shows status and progress, and Calendar shows date and time relationships. A Segmented Control for switching views sits directly above and to the right of the data area. Offer a switcher only when distinct tasks need distinct views.",
+    "titleEn": "Choosing a Data View"
+  },
+  "view-state-scope": {
+    "altEn": "Changing display format preserves the search query, filters, selected record ID, supported detail view, and any sort that still makes sense. Keep table page number, scroll position, and columns with the Table view; Kanban group and scroll position with Kanban; and date range with Calendar. Choose the initial format from an explicit URL or other selection, then the last format used on that page, then the product default; the product manages storage.",
+    "titleEn": "State Across Display Formats"
+  },
+  "visual-language": {
+    "altEn": "Eight principles guide the visual language: quiet elegance, generous space, using space before borders, clear typographic contrast, soft geometry, intentional color, rhythm and balance, and natural motion.",
+    "titleEn": "Eight Visual Design Principles"
+  },
+  "web-architecture": {
+    "altEn": "Flow Design's philosophy, principles, and aesthetic standards apply across React and non-React frameworks. In the standard React implementation, AI skills guide design decisions and a custom shadcn Registry supplies verified Foundation, Components, Patterns, and Pages; shadcn add copies Registry code into a product application. The product chooses its framework, brand color, and font, while the Registry's standard stack includes TypeScript, React, Tailwind CSS, and Playwright.",
+    "titleEn": "Flow Design Web Architecture"
+  },
+  "web-site": {
+    "altEn": "Pushing the React, TypeScript, and Vite source triggers GitHub Actions to build with Vite and verify with Playwright. GitHub Pages then publishes the site and serves Registry JSON.",
+    "titleEn": "Official Site Publishing Flow"
+  },
+  "wording": {
+    "altEn": "Avoid a sentence that repeats a heading's meaning: use Customer management alone instead of adding that customers can be managed. Replace complex phrases with familiar wording, such as Business status, Reset filters, and No data available.",
+    "titleEn": "Clear Wording Without Repetition"
+  },
+  "workflow-branching": {
+    "altEn": "After choosing a contract type, a new contract follows five steps through customer information, contract details, payment, and review; renewal follows four steps through contract selection, contract details, and review, with no payment step. Before the choice, show only Step 1 because the total is undecided. Keep values from steps that become unnecessary but do not submit them.",
+    "titleEn": "Branching by Contract Type"
+  }
+}

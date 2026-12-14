@@ -58,6 +58,7 @@ const widths = {
 } as const
 
 export function AppPage() {
+  const locale = usePreviewLocale()
   const i18nText = useInteractionText()
   const [route, setRoute] = useState(readRoute)
   const [open, setOpenState] = useState(readOpen)
@@ -122,9 +123,9 @@ export function AppPage() {
           data-testid="app-header"
           className="flex min-h-16 items-center gap-2 px-4 pt-[env(safe-area-inset-top)] md:px-6"
         >
-          <SidebarTrigger className="-ml-2" />
+          <SidebarTrigger className="-ml-2" aria-label={locale === "en" ? "Menu" : undefined} />
           <Separator decorative orientation="vertical" className="mr-2 h-6 self-center" />
-          <Breadcrumb className="flex-1">
+          <Breadcrumb className="flex-1" aria-label={locale === "en" ? "Breadcrumb" : "パンくずリスト"}>
             <BreadcrumbList>
               <BreadcrumbItem>
                 {crumbs.length === 0 ? (

@@ -45,14 +45,19 @@ const types = [
 
 function TypesDemo() {
   const __previewLocale = usePreviewLocale()
+  const english = {
+    business: { purpose: "Strategic decisions: emphasize current performance and trends", order: ["Key metrics and targets", "Full-width trend", "Drivers of change", "Profitability (chart and table)", "Period comparison", "Next actions"] },
+    retention: { purpose: "Analysis: emphasize breakdowns and details", order: ["Churn status", "Trend and aggregation unit", "Two aligned breakdowns", "Detail table", "Navigate to operations"] },
+    operations: { purpose: "Operational monitoring: show issues requiring action first", order: ["Alerts requiring action", "Current status", "Status by service", "Individual job progress"] },
+  } as const
   return (
     <div className="grid gap-10 @container/page sm:grid-cols-3 sm:gap-8" data-testid="dl-types">
       {types.map((t) => (
         <div key={t.id} className="flex min-w-0 flex-col gap-3">
           <h3 className="text-heading">{t.name}</h3>
-          <p className="text-ui text-muted-foreground">{t.purpose}</p>
+          <p className="text-ui text-muted-foreground">{__previewLocale === "en" ? english[t.id as keyof typeof english].purpose : t.purpose}</p>
           <ol className="flex list-decimal flex-col gap-1 pl-5 text-ui">
-            {t.order.map((o) => (
+            {( __previewLocale === "en" ? english[t.id as keyof typeof english].order : t.order).map((o) => (
               <li key={o}>{o}</li>
             ))}
           </ol>
@@ -64,6 +69,7 @@ function TypesDemo() {
 }
 
 function LayoutsDemo() {
+  const __previewLocale = usePreviewLocale()
   const box = (className?: string) => <div className={cn("rounded-sm bg-muted", className)} />
   const items: [string, string, React.ReactNode][] = [
     ["全幅", "長い期間の推移、列の多い表", <div className="flex flex-1 flex-col gap-2 p-3">{box("h-full")}</div>],
@@ -71,13 +77,19 @@ function LayoutsDemo() {
     ["メイン＋補足", "主要なグラフと、その内訳や件数", <div className="grid flex-1 grid-cols-[2fr_1fr] gap-2 p-3">{box()}<div className="flex flex-col gap-2"><div className={S.line} /><div className={cn(S.line, "w-2/3")} /></div></div>],
     ["Chart＋Table", "傾向から具体的なデータへ進む", <div className="flex flex-1 flex-col gap-2 p-3">{box("h-12")}<div className={S.line} /><div className={S.line} /><div className={cn(S.line, "w-3/4")} /></div>],
   ]
+  const english = [
+    ["Full width", "Long trends and tables with many columns"],
+    ["Equal columns", "Compare equally important data with aligned height, axes, and units"],
+    ["Main and supporting", "A primary chart with its breakdown or counts"],
+    ["Chart and table", "Move from trends to specific records"],
+  ] as const
   return (
     <div className="grid gap-6 sm:grid-cols-2" data-testid="dl-layouts">
-      {items.map(([name, use, schema]) => (
+      {items.map(([name, use, schema], index) => (
         <div key={name} className="flex min-w-0 flex-col gap-2">
-          <Schematic label={`${name}の構成`}>{schema}</Schematic>
-          <p className="text-ui font-medium">{name}</p>
-          <p className="text-caption text-muted-foreground">{use}</p>
+          <Schematic label={__previewLocale === "en" ? `${english[index][0]} layout` : `${name}の構成`}>{schema}</Schematic>
+          <p className="text-ui font-medium">{__previewLocale === "en" ? english[index][0] : name}</p>
+          <p className="text-caption text-muted-foreground">{__previewLocale === "en" ? english[index][1] : use}</p>
         </div>
       ))}
     </div>
@@ -203,7 +215,7 @@ export function DashboardLayoutPage() {
         <Rules
           rows={[
             [(__previewLocale === "en" ? "Maximum width and margin" : "最大幅と余白"), (__previewLocale === "en" ? "Page Layout Wide (up to 1440px). Desktop 24px, mobile 16px. 24px between charts arranged, 48px between sections, 64-96px between chapters of large analysis. A large number of column monitoring tables should not have a maximum width" : "Page Layout の Wide（最大 1440px）。余白はデスクトップ 24px、モバイル 16px。並べたグラフの間は 24px、セクションの間は 48px、大きな分析の章の間は 64〜96px。列の多い監視の表は最大幅を設けなくてよい")],
-            ["区切り", (__previewLocale === "en" ? "Consider whitespace, type hierarchy, a thin divider, a background, then a card. Do not put every chart or metric in a card, and do not nest cards." : "余白 → 文字の強弱 → 細い線 → 背景 → Card の順に検討する。グラフや指標を機械的に Card で囲まない。Card を入れ子にしない")],
+            [(__previewLocale === "en" ? "Separation" : "区切り"), (__previewLocale === "en" ? "Consider whitespace, type hierarchy, a thin divider, a background, then a card. Do not put every chart or metric in a card, and do not nest cards." : "余白 → 文字の強弱 → 細い線 → 背景 → Card の順に検討する。グラフや指標を機械的に Card で囲まない。Card を入れ子にしない")],
             [(__previewLocale === "en" ? "Chart Height" : "グラフの高さ"), (__previewLocale === "en" ? "Auxiliary chart 96-160px, standard 240-320px, major chart 320-480px, and axis characters, legends, and data quantity" : "補助のグラフ 96〜160px、標準 240〜320px、主要なグラフ 320〜480px を目安にし、軸の文字、凡例、データの量で決める")],
             [(__previewLocale === "en" ? "Operation position" : "操作の位置"), (__previewLocale === "en" ? "Place page-wide filters below the Page Header. Put chart-specific aggregation and display controls beside that chart’s heading." : "ページ全体の条件は Page Header の直下。グラフだけの集計単位や表示形式は、そのグラフの見出しの右")],
             [(__previewLocale === "en" ? "First View" : "最初の表示"), (__previewLocale === "en" ? "The purpose of the page, the main indicator, the duration of the analysis, and the important abnormalities are explained first. Do not aim to fit the entire screen. Don't create a nested scroll area" : "ページの目的、主要な指標、分析の対象の期間、重要な異常を先に置く。全体を 1 画面に収めることを目標にしない。入れ子のスクロールの領域を作らない")],

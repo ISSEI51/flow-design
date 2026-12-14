@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import { App, type PageContent } from "./app"
 import { routeFromPath, type PageId } from "./content"
 import "./style.css"
+import "./site-theme.css"
 
 async function loadPageContent(id?: PageId): Promise<PageContent | undefined> {
   if (id === "gallery" || id?.startsWith("gallery-")) {

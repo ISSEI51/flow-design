@@ -9,6 +9,18 @@ import { collectPageErrors } from "./page-errors"
 collectPageErrors(test)
 
 const pages = ["sidebar", "tabs", "breadcrumb", "card", "accordion", "separator"]
+// 各ページの h1 の名前（catalog の名前）
+const headings: Record<string, string> = { sidebar: "Sidebar", tabs: "Tabs", breadcrumb: "Breadcrumb", card: "Card", accordion: "Accordion", separator: "Separator" }
+
+// 業務アプリケーションの例（#/app）の画面ごとの h1。hash だけが違う URL への goto は同じ文書の中の移動で、新しい画面の描画を
+// 待たずに終わる。どの画面にも一致する h1 の待ちは、前の画面の h1 で終わりうるため、移動の後はその画面の h1 を名前で待つ。
+const appHeadings: Record<string, string> = {
+  home: "ホーム",
+  customers: "顧客",
+  "customer&id=yamada": "株式会社山田商事",
+  settings: "設定",
+  renewals: "更新が近い契約",
+}
 
 async function open(page: Page, id: string) {
   await page.goto(`/#/${id}`)
@@ -56,11 +68,6 @@ async function flushTasks(page: Page) {
         })
     )
 }
-// 時計を止める。止める前に進める時間（ms）の間に予定されたタイマーは実行される。
-async function pauseClock(page: Page, ahead = 1000) {
-  const now = await page.evaluate(() => Date.now())
-  await page.clock.pauseAt(now + ahead)
-}
 // 色の変化（transition）が終わった後の値。変化の途中の値（oklab の補間）を測らない。
 async function settledCss(l: Locator, prop: string) {
   await animationsDone(l)
@@ -101,8 +108,11 @@ test.describe("all navigation pages", { tag: "@webkit" }, () => {
 
   test("app: names, landmarks, no horizontal scroll", async ({ page }) => {
     for (const p of ["home", "customers", "customer&id=yamada", "settings", "renewals"]) {
+      // 2 画面目以降は hash だけの移動。前の画面を調べないよう、その画面の h1 を名前で待つ
       await page.goto(`/#/app?page=${p}`)
-      await page.getByRole("heading", { level: 1 }).waitFor()
+      await page.getByRole("heading", { level: 1, name: appHeadings[p], exact: true }).waitFor()
+      // 名前で待つと、2 つ目の h1 があっても待ちが終わる。以前の、どの h1 にも一致する待ちと同じく、h1 が 1 つだけであることを確かめる
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       await expect(page.getByRole("main")).toHaveCount(1)
       const controls = page.getByRole("button").or(page.getByRole("link")).or(page.getByRole("tab"))
@@ -236,15 +246,25 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
 
   test("collapsed: parents open their children in a dropdown menu (mouse)", async ({ page }) => {
     // Tooltip の遅延（700ms）を、時計を止めて進めて確かめる（固定の時間を待たない）
-    await page.clock.install()
-    await open(page, "sidebar")
+    // 時計は、ページを開く前に止める（"collapsed items show their name in a tooltip after 700ms" と同じ順序）。開いた後に Date.now を読み、
+    // その値から pauseAt で止める順序では、読んでから止めるまでの往復の間も時計が実時間で進むため、止める時刻が過去になる場合がある
+    // （clock.pauseAt: Cannot fast-forward to the past）。開く前の時計は install の時刻から実時間で進むだけなので、1 時間後の時刻は
+    // このテストの間に過去にならない
+    const start = Date.now()
+    await page.clock.install({ time: start - 60 * 60_000 })
+    await page.clock.pauseAt(start)
+    await page.goto("/#/sidebar")
+    await page.clock.runFor(200)
+    await page.getByRole("heading", { level: 1 }).first().waitFor()
     const f = frame(page)
     await f.getByRole("button", { name: "メニュー", exact: true }).click()
+    await flushTasks(page)
+    // Sidebar の幅の transition は 320ms。時計を止めたまま進めてから、幅を確かめる
+    await page.clock.runFor(400)
     await expect.poll(async () => (await box(container(f))).width).toBe(64)
     const nav = f.getByRole("navigation", { name: "メインメニュー" })
     const parent = nav.getByRole("button", { name: "契約", exact: true })
     // 子を持つ項目には Tooltip を付けない（メニューの見出しで名前がわかる）
-    await pauseClock(page)
     await parent.hover()
     await page.clock.runFor(900)
     await flushTasks(page)
@@ -318,24 +338,31 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
 
   test("collapsed items show their name in a tooltip after 700ms", async ({ page }) => {
     // 表示しないこと・表示する時期を、時計を止めて進めて確かめる（固定の時間を待たない）
-    await page.clock.install()
-    await open(page, "sidebar")
+    const start = Date.now()
+    await page.clock.install({ time: start - 60 * 60_000 })
+    await page.clock.pauseAt(start)
+    await page.goto("/#/sidebar")
+    await page.clock.runFor(200)
+    await page.getByRole("heading", { level: 1 }).first().waitFor()
     const f = frame(page)
     const nav = f.getByRole("navigation", { name: "メインメニュー" })
     const item = nav.getByRole("link", { name: "請求書" })
     // 展開時は名前が見えているため、Tooltip を表示しない
-    await pauseClock(page)
     await item.hover()
     await page.clock.runFor(900)
     await flushTasks(page)
     await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
-    await page.clock.resume()
     await f.getByRole("button", { name: "メニュー", exact: true }).click()
+    await flushTasks(page)
+    // Sidebar の幅の transition は 320ms。時計を止めたまま進め、終了と幅の両方を確かめる。
+    await page.clock.runFor(400)
     await expect.poll(async () => (await box(container(f))).width).toBe(64)
-    // 折りたたみの動き（項目の名前の非表示など）が終わってから、項目の上にポインターを置く
-    await animationsDone(container(f))
+    await expect.poll(async () =>
+      container(f).evaluate((el) =>
+        el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).every((a) => a.playState === "finished")
+      )
+    ).toBe(true)
     await page.mouse.move(0, 0)
-    await pauseClock(page)
     await item.hover()
     // 700ms より前には表示しない。時計を 300ms だけ進めて確かめ、さらに 500ms 進めると表示する
     await page.clock.runFor(300)
@@ -430,7 +457,10 @@ test.describe("Sidebar (desktop)", { tag: "@webkit" }, () => {
     await f.getByRole("button", { name: "メニュー", exact: true }).click()
     await expect(page.getByTestId("controlled-value")).toContainText("open = true")
     // 業務アプリの例は、製品として localStorage に保存する
+    // `/#/sidebar` から hash だけが違う URL への goto は同じ文書の中の移動で、新しい画面の描画を待たずに終わる。
+    // 前の画面（Sidebar の部品の 4 つの「メニュー」の trigger）が残っている間に押さないよう、業務アプリのホームの h1 を名前で待つ。
     await page.goto("/#/app?page=home")
+    await page.getByRole("heading", { level: 1, name: "ホーム", exact: true }).waitFor()
     await page.getByRole("button", { name: "メニュー", exact: true }).click()
     await page.reload()
     await page.getByRole("heading", { level: 1 }).waitFor()
@@ -922,9 +952,10 @@ test.describe("Business app", { tag: "@webkit" }, () => {
   test("content width follows the purpose of the page", async ({ page, isMobile }) => {
     test.skip(isMobile, "幅の上限はデスクトップで確認する")
     await page.setViewportSize({ width: 1920, height: 1000 })
+    // 2 回目以降の goto は hash だけの移動。前の画面の幅を測らないよう、その画面の h1 を名前で待ってから測る
     const width = async (p: string) => {
       await page.goto(`/#/app?page=${p}`)
-      await page.getByRole("heading", { level: 1 }).waitFor()
+      await page.getByRole("heading", { level: 1, name: appHeadings[p], exact: true }).waitFor()
       return (await box(page.getByTestId("app-main").locator(":scope > div").last())).width
     }
     expect(await width("home")).toBe(1440)
@@ -1307,17 +1338,21 @@ test.describe("Breadcrumb and Card v0.1", { tag: "@webkit" }, () => {
 test.describe("screenshots", () => {
   test("capture", async ({ page, isMobile }, info) => {
     const dir = join(info.project.testDir, "..", "screenshots", info.project.name)
+    // 2 ページ目以降の移動は、すべて hash だけの移動で、goto は新しい画面の描画を待たずに終わる。open の h1 の待ちは
+    // どのページの h1 にも一致するため、前の画面を撮りうる。撮る前に、その画面の h1 を名前で待つ
     for (const id of pages) {
       await open(page, id)
+      await page.getByRole("heading", { level: 1, name: headings[id], exact: true }).waitFor()
       await page.screenshot({ path: `${dir}/nav-${id}.png`, fullPage: true })
     }
     for (const p of ["home", "customers", "customer&id=yamada", "settings"]) {
       await page.goto(`/#/app?page=${p}`)
-      await page.getByRole("heading", { level: 1 }).waitFor()
+      await page.getByRole("heading", { level: 1, name: appHeadings[p], exact: true }).waitFor()
       await page.screenshot({ path: `${dir}/app-${p.split("&")[0]}.png`, fullPage: true })
     }
     if (isMobile) {
       await page.goto("/#/app?page=customers")
+      await page.getByRole("heading", { level: 1, name: appHeadings.customers, exact: true }).waitFor()
       await page.getByRole("button", { name: "メニュー", exact: true }).click()
       await page.getByRole("dialog").waitFor()
       await page.waitForTimeout(400)
@@ -1325,7 +1360,7 @@ test.describe("screenshots", () => {
       return
     }
     await page.goto("/#/app?page=customer&id=yamada")
-    await page.getByRole("heading", { level: 1 }).waitFor()
+    await page.getByRole("heading", { level: 1, name: appHeadings["customer&id=yamada"], exact: true }).waitFor()
     await page.mouse.move(700, 450)
     await page.screenshot({ path: `${dir}/app-sidebar-expanded.png` })
     await page.getByRole("button", { name: "メニュー", exact: true }).click()

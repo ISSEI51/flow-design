@@ -1,5 +1,5 @@
 {
-  "version": "v0.1.0",
+  "version": "v0.1.1",
   "namespace": "@flow-design",
   "items": [
     {
@@ -24,7 +24,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -136,7 +136,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -264,7 +264,7 @@
         "support-lib-utils"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -356,7 +356,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -392,7 +392,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1"
       ],
       "status": "verified",
@@ -428,7 +428,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -508,7 +508,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1",
         "lucide-react@1.80.0"
       ],
@@ -652,7 +652,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -690,7 +690,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -730,7 +730,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -1114,7 +1114,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -1151,7 +1151,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -1272,7 +1272,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -1344,7 +1344,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1",
         "lucide-react@1.80.0"
       ],
@@ -1621,7 +1621,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -1832,7 +1832,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -1955,7 +1955,7 @@
         "support-lib-utils"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -2423,7 +2423,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -2500,7 +2500,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -2535,7 +2535,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -2830,7 +2830,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -2866,7 +2866,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -2954,7 +2954,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -2997,7 +2997,7 @@
         "tooltip"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1",
         "lucide-react@1.80.0"
       ],
@@ -4006,7 +4006,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -4131,7 +4131,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "class-variance-authority@0.7.1"
       ],
       "status": "verified",
@@ -4168,7 +4168,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,
@@ -4235,7 +4235,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz",
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz",
         "lucide-react@1.80.0"
       ],
       "status": "verified",
@@ -4271,7 +4271,7 @@
         "third-party-notices"
       ],
       "npmDependencies": [
-        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.0/base-ui-react-1.9.0-flow.6036.1.tgz"
+        "@base-ui/react@https://issei51.github.io/flow-design/r/v0.1.1/base-ui-react-1.9.0-flow.6036.1.tgz"
       ],
       "status": "verified",
       "auxiliary": false,

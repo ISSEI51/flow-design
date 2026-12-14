@@ -312,6 +312,16 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
   // 理由は、表示中のデータの期間（今日を含むか）で判断する（再取得の間も、表示している値と一致させる）
   const unfair = unfairNote({ cumulative: cmp, point: point ?? { status: "none" } }, includesToday(range, context), locale)
   const pointFair = point !== undefined && point.status === "ready" && point.fair
+  // 比較の方式は、暦の期間以外の場合だけ示す（月や四半期の全体を比べる画面では、選択から分かる）。
+  // 時点の指標の比較の日は、上の比較期間の最終日と異なる場合だけ示す（同じ場合は、期間と、指標の「時点の値」から分かる）
+  const basisText = cmp.status === "ready" && cmp.basis !== "calendar" ? (en ? `Comparison method: ${englishBasisNames[cmp.basis]}` : `比較の方式：${comparisonBasisLabels[cmp.basis]}`) : null
+  const pointText =
+    pointFair && point.status === "ready" && cmp.status === "ready" && day(point.range.to) !== day(cmp.range.to)
+      ? en
+        ? `Point metrics compare ${dateText(day(fromKey(range.to)), locale)} with ${dateText(day(point.range.to), locale)}`
+        : `時点の指標は ${dateText(day(fromKey(range.to)))} と ${dateText(day(point.range.to))} の値を比べます`
+      : null
+  const methodText = [basisText, pointText].filter(Boolean).join(en ? " · " : " ・ ")
   return (
     <div className="flex flex-col gap-1 text-body" data-testid="comparison-periods">
       <p>
@@ -325,12 +335,7 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
           <span className="text-muted-foreground">{en ? " (no comparison)" : "（比較しない）"}</span>
         ) : null}
       </p>
-      {cmp.status === "ready" && (
-        <p className="text-caption text-muted-foreground">
-          {en ? "Comparison method: " : "比較の方式："}{en ? ({ calendar: "calendar period", "elapsed-days": "same elapsed days", "elapsed-time": "same elapsed time", weekday: "same weekdays", "business-days": "same business days", "point-in-time": "same point in time" } as Record<string, string>)[cmp.basis] : comparisonBasisLabels[cmp.basis]}
-          {pointFair && point.status === "ready" ? en ? ` · Point metrics compare ${dateText(day(fromKey(range.to)), locale)} with ${dateText(day(point.range.to), locale)}` : ` ・ 時点の指標は ${dateText(day(fromKey(range.to)))} と ${dateText(day(point.range.to))} の値を比べます` : ""}
-        </p>
-      )}
+      {methodText && <p className="text-caption text-muted-foreground">{methodText}</p>}
       {/* 公平でない比較の理由は、ここに 1 回だけ示す（表と指標は「比較できません」だけ） */}
       {unfair && (
         <p className="text-ui font-medium" data-testid="comparison-unfair">
@@ -340,6 +345,8 @@ function PeriodsLine<M extends string, F extends AnalyticsFilterValues>({ summar
     </div>
   )
 }
+
+const englishBasisNames: Record<string, string> = { calendar: "calendar period", "elapsed-days": "same elapsed days", "elapsed-time": "same elapsed time", weekday: "same weekdays", "business-days": "same business days", "point-in-time": "same point in time" }
 
 const fromKey = (d: string) => fromDateString(d)!
 
@@ -617,7 +624,8 @@ function DetailedTable<M extends string, F extends AnalyticsFilterValues, D exte
               <TableRow key={r.metric} data-row-key={r.metric}>
                 <TableCell className="min-w-32 font-medium">
                   {m.label}
-                  <span className="block text-caption font-normal text-muted-foreground">{m.kind === "point" ? en ? "Point-in-time value (last day)" : "時点の値（期間の最終日）" : m.kind === "ratio" ? en ? "Rate" : "率" : en ? "Period total" : "期間の合計"}</span>
+                  {/* 時点の値は、比べる日を示す（比較期間の列の日付と合わせて、2 つの日を表で確かめられる） */}
+                  <span className="block text-caption font-normal text-muted-foreground">{m.kind === "point" ? range ? en ? `Point-in-time value (${dateText(range.to, locale)})` : `時点の値（${dateText(range.to)}）` : en ? "Point-in-time value (last day)" : "時点の値（期間の最終日）" : m.kind === "ratio" ? en ? "Rate" : "率" : en ? "Period total" : "期間の合計"}</span>
                 </TableCell>
                 <TableCell align="right" className="whitespace-nowrap">
                   <ValueText value={r.current} format={format} />
@@ -630,7 +638,7 @@ function DetailedTable<M extends string, F extends AnalyticsFilterValues, D exte
                 {!noComparison && (
                   <TableCell align="right" className="whitespace-nowrap text-muted-foreground">
                     {cmp.status === "ready" ? <ValueText value={r.baseline} format={format} missingLabel={en ? "No data" : undefined} /> : <TableNoValue label={en ? "No comparison period" : "比較期間がありません"} />}
-                    {cmp.status === "ready" && <span className="block text-caption">{describeRange(cmp.range)}</span>}
+                    {cmp.status === "ready" && <span className="block text-caption">{describeRange(cmp.range, en ? "en-US" : undefined)}</span>}
                   </TableCell>
                 )}
                 {showTarget && (

@@ -38,6 +38,7 @@ function AuthenticationPreview({ base, initial, locale: requestedLocale }: { bas
   return (
     <ReferencePreview
       base={base}
+      locale={locale}
       initial={initial}
       signedInAs={null}
       main={false}

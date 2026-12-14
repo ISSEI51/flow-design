@@ -238,7 +238,10 @@ test("the integration fixture accepts a direct date-only child but never authori
     for (const name of await readdir(join(root, "registry/releases/v0.1.0"))) {
       await copyFile(join(root, "registry/releases/v0.1.0", name), join(repo, "registry/releases/v0.1.0", name))
     }
-    const manifest = await readFile(join(root, "registry/releases/manifest.json"), "utf8")
+    const current = JSON.parse(await readFile(join(root, "registry/releases/manifest.json"), "utf8"))
+    // The date-only integration fixture models the original v0.1.0 publication only.
+    const manifest = `${JSON.stringify({ ...current, latest: "v0.1.0",
+      versions: { "v0.1.0": current.versions["v0.1.0"] } }, null, 2)}\n`
     await writeFile(join(repo, "registry/releases/manifest.json"), manifest)
     git("add", ".")
     git("commit", "-qm", "base")

@@ -52,6 +52,8 @@ for (const [search, id, locale, theme, initialHash = ""] of [
   ["?id=analysis-app&page=business&locale=en&theme=light", "analysis-app", "en", "light", "#/analysis-app?page=business"],
   ["?id=analysis-app&page=retention&locale=ja&theme=dark", "analysis-app", "ja", "dark", "#/analysis-app?page=retention"],
   ["?id=analysis-app&page=operations&locale=en&theme=light", "analysis-app", "en", "light", "#/analysis-app?page=operations"],
+  ["?id=app&page=customers&locale=en&theme=dark", "app", "en", "dark", "#/app?page=customers"],
+  ["?id=app&page=home&locale=ja&theme=light", "app", "ja", "light", "#/app?page=home"],
 ]) {
   const result = load(search)
   assert.equal(result.scripts.length, 1, search)
@@ -90,6 +92,12 @@ for (const search of [
   "?id=browsing-app&page=customers&record=cu-1&locale=en&theme=light",
   "?id=browsing-app&page=customers&view=board&view=list&locale=en&theme=light",
   "?id=structure-app&page=customers&view=board&locale=en&theme=light",
+  "?id=app&locale=en&theme=light",
+  "?id=app&page=customer&locale=en&theme=light",
+  "?id=app&page=settings&locale=en&theme=light",
+  "?id=app&page=customers&record=cu-1&locale=en&theme=light",
+  "?id=app&page=customers&view=board&locale=en&theme=light",
+  "?id=app&page=customers&page=home&locale=en&theme=light",
 ]) {
   const result = load(search)
   assert.equal(result.scripts.length, 0, search)
@@ -105,4 +113,4 @@ const failedScript = load("?id=structure-app&page=login&locale=en&theme=light", 
 assert.equal(failedScript.output, "Preview unavailable")
 assert.equal(failedScript.attributes.get("role"), "alert")
 assert.equal(failedScript.requests.length, 0)
-console.log("preview-embed: 18 public cases and 23 rejected cases passed")
+console.log("preview-embed: 20 public cases and 29 rejected cases passed")

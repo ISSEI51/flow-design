@@ -499,6 +499,7 @@ export function CompanyBrowser({
   const switcher = views && (
     <ViewSwitcher
       data-testid={`${testId}-views`}
+      label={__previewLocale === "en" ? "Display format" : "表示形式"}
       value={view}
       onValueChange={setView}
       options={__previewLocale === "en" ? viewOptions.map((option) => ({ ...option, label: ({ table: "Table", board: "Board", calendar: "Calendar" } as Record<BrowseView, string>)[option.value] })) : viewOptions}

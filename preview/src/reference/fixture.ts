@@ -565,7 +565,8 @@ export function createReferenceFixture({ seed = REFERENCE_SEED }: FixtureOptions
       ...actorOf(byAdmin(recentCreated)),
       at: k.createdAt,
       target: contractRef(k, c),
-      summary: `${planName(first.planId)}（月額 ${yen(first.fee)}）の契約を登録`,
+      // 月額は変更の行（changes）で示す（services/customers.ts の契約の登録と同じ）
+      summary: `${planName(first.planId)}の契約を登録`,
       changes: [{ field: "fee", label: "月額", before: null, after: yen(first.fee) }],
       operationId: null,
     })

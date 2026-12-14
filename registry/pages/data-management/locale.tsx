@@ -224,7 +224,7 @@ const english: Record<string, string> = {
   "登録できませんでした": "Could not register",
   "応答を受け取れませんでした。登録されている場合があります。「登録されたかを確認」で確かめてから、必要な場合だけもう一度登録してください。": "No response received. It may be registered. Please check \"Verify registration\" and register again only if necessary.",
   "登録されたかを確認": "Check if registered",
-  "登録できます": "You can register",
+  "登録できます": "you can register the customer",
   "キャンセル": "Cancel",
   "登録する": "Register",
   "保存されたかを確かめられていません。閲覧できなくなったため、入力した内容と保存の結果は表示しません。": "It has not been confirmed whether it has been saved. Since you can no longer view it, the entered information and saved results will not be displayed.",

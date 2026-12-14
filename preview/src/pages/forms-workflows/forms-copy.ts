@@ -2,6 +2,8 @@ import { usePreviewLocale } from "../../preview-locale"
 
 /** Reviewed copy for the public Forms & Workflows pattern previews. */
 const english: Record<string, string> = {
+  "内容の確認": "Review details",
+  "処理の結果": "Processing result",
   "操作できる例": "Interactive example",
   "比較": "Comparison",
   "キャンセル": "Cancel",
@@ -449,7 +451,6 @@ const english: Record<string, string> = {
   "契約の登録の手順": "Contract creation steps",
   "新規の契約": "New contract",
   "契約の更新": "Contract renewal",
-  "選んだ種類によって、この後の手順が変わります": "Later steps depend on the selected contract type.",
   "変更": "Edit",
   "登録されたかを確かめられていません": "Could not confirm whether the contract was created",
   "登録できませんでした": "Could not create the contract",

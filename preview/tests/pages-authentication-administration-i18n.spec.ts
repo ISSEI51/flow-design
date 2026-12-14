@@ -50,9 +50,12 @@ for (const locale of ["ja", "en"] as const) {
     await page.getByTestId("initial-setup-name").fill("Example Studio")
     await page.getByTestId("initial-setup-next").click()
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(english ? "Region and fiscal year" : "地域と会計年度")
-    await expect(page.getByTestId("initial-setup-requirement")).toContainText(english
-      ? "Default time zone: Japan time (Tokyo). Default fiscal year start: April."
-      : "日本時間（東京）、4 月始まり")
+    // 既定値は入力欄に表示する。手順の説明の文では繰り返さない（README 原則 04）
+    await expect(page.getByTestId("initial-setup-requirement")).toHaveText(english
+      ? "This step is optional. You can change these later in organization settings."
+      : "任意の手順です。あとで組織の設定で変更できます。")
+    await expect(page.getByTestId("initial-setup")).toContainText(english ? "Japan time (Tokyo)" : "日本時間（東京）")
+    await expect(page.getByTestId("initial-setup")).toContainText(english ? "April" : "4 月")
     await page.getByTestId("initial-setup-create").click()
     await expect(page).toHaveURL(/route=dashboard\.strategic/)
     const workspaces = await page.evaluate(() => window.__fdReference!.control.data().workspaces.filter((w) => w.name === "Example Studio"))

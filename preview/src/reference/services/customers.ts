@@ -567,7 +567,8 @@ export function createCustomerService(core: Core) {
           type: "contract.created",
           actorId: auth.user.id,
           target: { kind: "contract", id: k.id, customerId: c.id, label: c.name },
-          summary: `${planName(input.planId)}（月額 ${yen(fee)}、${termLabels[input.term]}）の契約を登録`,
+          // 月額は変更の行（changes）で示すため、要約では繰り返さない（README 原則 04。changes は記録のデータで、表示のために変えない）
+          summary: `${planName(input.planId)}（${termLabels[input.term]}）の契約を登録`,
           changes: [{ field: "fee", label: "月額", before: null, after: yen(fee) }],
           operationId: options.operationId,
         })

@@ -257,7 +257,6 @@ function InitialSetupContent({
     return e ? <FieldError>{t(e)}</FieldError> : null
   }
   const stepBlockers = form.blockers.filter((b) => stepFields[step].includes(b.name))
-  const defaultZone = timeZones.find((z) => z.value === defaults.timeZone)?.label ?? defaults.timeZone
 
   return (
     <MinimalShell skipLinkLabel={locale === "en" ? "Skip to main content" : undefined}>
@@ -286,9 +285,8 @@ function InitialSetupContent({
                 {t(meta.title)}
               </h1>
               <p className="text-body text-muted-foreground [word-break:auto-phrase]" data-testid={`${testId}-requirement`} data-required={meta.required}>
-                {t(meta.required
-                  ? "必須の手順です。組織は、データとメンバーをまとめる単位です。"
-                  : `任意の手順です。変更しない場合は、${defaultZone}、${monthLabel(defaults.fiscalYearStartMonth, locale)}始まりで作成します。あとで組織の設定で変更できます。`)}
+                {/* 既定値は入力欄に表示されるため、文では繰り返さない。組織の意味は、入力欄の説明（会社名や部署名など）で足りる（README 原則 04） */}
+                {t(meta.required ? "必須の手順です。" : "任意の手順です。あとで組織の設定で変更できます。")}
               </p>
               {t(restoredNotice && (
                 <p role="status" className="text-ui text-muted-foreground" data-testid={`${testId}-restored`}>

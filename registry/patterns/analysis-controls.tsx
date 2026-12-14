@@ -260,6 +260,16 @@ function AnalysisPeriodFilter({
   )
 }
 
+/**
+ * 比較の選択の下に示す、比較期間の注記（comparisonRange の note）。示さない場合は null。表示だけの判断で、note、reason、fair の値は変えない。
+ * 暦の月の全体どうしの公平な比較（10 月の全体と 9 月の全体）では、月ごとの日数の違いは判断を変えないため示さない。
+ * 公平でない比較の理由、月末に合わせたこと、切り詰めたこと、営業日や曜日でそろえたことは、引き続き示す。
+ */
+function shownComparisonNote(comparison: ComparisonRange): string | null {
+  if (comparison.status !== "ready") return null
+  return comparison.basis === "calendar" && comparison.alignment === "full" && comparison.fair ? null : comparison.note
+}
+
 function ComparisonSelect({
   value,
   onValueChange,
@@ -313,6 +323,7 @@ function ComparisonSelect({
   const draftComplete = isValidDate(draft.from) && isValidDate(draft.to) && !isBeforeDate(draft.to!, draft.from!)
   const draftApplied = draftComplete && customRange?.from === toDateString(draft.from!) && customRange?.to === toDateString(draft.to!)
   const max = period?.status === "ready" ? addDays(period.range.from, -1) : undefined
+  const note = shownComparisonNote(comparison)
   return (
     <div data-slot="comparison-select" className={cn("flex min-w-0 flex-col gap-1", className)}>
       <ControlLabel id={`${id}-label`}>{label}</ControlLabel>
@@ -360,7 +371,7 @@ function ComparisonSelect({
             {/* 期間を指定した比較は、比較の方式でそろえた期間ではないため、方式の名前を示さない（長さが異なる場合は理由を示す） */}
             {comparison.mode !== "custom" && comparison.basis !== "calendar" && (en ? ` (${englishBasis[comparison.basis]})` : `（${comparisonBasisLabels[comparison.basis]}）`)}
             {!comparison.fair && comparison.reason && <span className="block text-foreground" data-slot="comparison-unfair">{en ? englishComparisonExplanation(comparison.reason, "reason") : comparison.reason}</span>}
-            {comparison.note && <span className="block">{en ? englishComparisonExplanation(comparison.note, "note") : comparison.note}</span>}
+            {note && <span className="block">{en ? englishComparisonExplanation(note, "note") : note}</span>}
           </>
         ) : comparison.status === "invalid" ? (
           <span className="text-foreground" data-slot="comparison-unavailable">

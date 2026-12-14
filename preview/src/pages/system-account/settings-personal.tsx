@@ -1,7 +1,7 @@
 import { useSystemAccountText } from "./locale"
 import { usePreviewLocale } from "../../preview-locale"
 import { T } from "./locale"
-import { useState, type FormEvent } from "react"
+import { useLayoutEffect, useState, type FormEvent } from "react"
 
 import {
   AlertDialog,
@@ -32,9 +32,11 @@ import { demoPassword, mandatoryNotifications, notificationTypeLabels, channelLa
 import { MockRequestError } from "../../data/system-account/mock"
 import { displayDefaults, type DisplayValues, type InstantKey, type PersonalRecord, type Profile } from "../../data/system-account/settings-server"
 import {
+  accessOf,
   FormFooter,
   hours,
   languageLabels,
+  SectionAccessError,
   SectionLoadError,
   SectionLoading,
   timezones,
@@ -121,9 +123,22 @@ function ThemeSample({ theme }: { theme: Theme }) {
 export function DisplaySettingsSection(props: SettingsSectionProps) {
   const t = useSystemAccountText()
   const personal = usePersonalData(props.scope, props.api)
-  const org = useOrgData(props.scope, props.api)
+  // 組織の設定（組織の標準の言語）は、現在のスコープの権限を確認するまで取得しない。確認するまでは読み込み中として示す
+  const org = useOrgData(props.scope, props.api, props.access)
+  // 最初の権限の取得に失敗した間は、組織の設定を取得せず、組織の設定の取得の失敗と同じく、製品の標準値でフォームを示す。
+  // 個人の表示の設定はアカウントに保存する（getPersonal と保存は userId だけを使い、サーバーはワークスペースの権限を照合しない）ため、
+  // 権限を確認できなくても変更を止めない。権限を取得し直している間（ほかの場所の再試行の後）もフォームを示したままにし、
+  // 確認できたら組織の設定を取得して組織の標準を示す（フォームを作り直すと、最初に取得した時点の値で表示し直すため）
+  const scopeId = `${props.scope.workspaceId}:${props.scope.userId}`
+  const accessFailed = accessOf(props).status === "error"
+  const [failedScope, setFailedScope] = useState<string | null>(null)
+  useLayoutEffect(() => {
+    // 失敗した時点のスコープを覚え、組織の設定を取得できたら、またはスコープが変わったら忘れる
+    setFailedScope((s) => (accessFailed ? scopeId : s === scopeId && !org.isCurrent ? s : null))
+  }, [accessFailed, scopeId, org.isCurrent])
+  const withoutOrg = accessFailed || failedScope === scopeId
   if (personal.status === "error") return <SectionLoadError title={t("表示の設定を取得できませんでした")} onRetry={personal.reload} />
-  if (!personal.isCurrent || !(org.isCurrent || org.status === "error")) return <SectionLoading rows={3} testId="set-display-loading" />
+  if (!personal.isCurrent || !(org.isCurrent || org.status === "error" || withoutOrg)) return <SectionLoading rows={3} testId="set-display-loading" />
   return (
     <DisplayForm
       key={`${props.scope.userId}:${props.saveContract ?? "ordered"}`}
@@ -137,6 +152,7 @@ export function DisplaySettingsSection(props: SettingsSectionProps) {
 
 function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; orgLanguage: Language | undefined }) {
   const t = useSystemAccountText()
+  const locale = usePreviewLocale()
   const { scope, api, orgLanguage, saveContract } = props
   const s = useDisplaySettings(props)
   const [density, setDensity] = useState<"standard" | "compact">("standard")
@@ -146,7 +162,9 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
   // サーバーの設定の取得し直し（最後に始めた取得だけを反映する）。DisplayForm は利用者と保存の方式ごとに作り直す
   const reloadGuard = useScopeGuard(props.scope.userId)
   const language = resolveSetting<Language>({ productDefault: "ja", orgDefault: orgLanguage, userValue: s.values.language ?? undefined })
-  const orgDefaultLabel = `${orgLanguage ? "組織" : "製品"}の標準（${languageLabels[language.inherited.value]}）`
+  const orgDefaultLabel = locale === "en"
+    ? `${orgLanguage ? "Organization" : "Product"} default (${language.inherited.value === "ja" ? "Japanese" : "English"})`
+    : `${orgLanguage ? "組織" : "製品"}の標準（${languageLabels[language.inherited.value]}）`
   const resetKeys = ["theme", "language", "timezone"] as const
   const plan = planReset(s.values, displayDefaults, resetKeys)
   const saving = resetKeys.some((k) => s.statusOf(k).state === "saving")
@@ -257,10 +275,10 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
             label={t("表示言語")}
             description={
               language.source === "user"
-                ? `あなたが選んだ言語を使っています。${orgLanguage ? "組織" : "製品"}の標準は${languageLabels[language.inherited.value]}です。`
+                ? locale === "en" ? `Using your selected language. The ${orgLanguage ? "organization" : "product"} default is ${language.inherited.value === "ja" ? "Japanese" : "English"}.` : `あなたが選んだ言語を使っています。${orgLanguage ? "組織" : "製品"}の標準は${languageLabels[language.inherited.value]}です。`
                 : orgLanguage
-                  ? `組織（${workspaceName(scope)}）の標準の言語を使っています。`
-                  : "製品の標準の言語を使っています。"
+                  ? locale === "en" ? `Using the default language of ${workspaceName(scope)}.` : `組織（${workspaceName(scope)}）の標準の言語を使っています。`
+                  : locale === "en" ? "Using the product default language." : "製品の標準の言語を使っています。"
             }
             status={status(s, "language", "set-language-status")}
           >
@@ -282,7 +300,7 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
           </SettingRow>
 
           <SettingRow data-setting-id="timezone" label={t("タイムゾーン")} description={t("予定と通知の時刻の表示に使います。")} status={status(s, "timezone", "set-timezone-status")}>
-            <Select items={timezones} value={s.values.timezone} readOnly={!s.canChange("timezone")} onValueChange={(v) => v && s.change("timezone", String(v))}>
+            <Select items={timezones.map((zone) => ({ ...zone, label: t(zone.label) }))} value={s.values.timezone} readOnly={!s.canChange("timezone")} onValueChange={(v) => v && s.change("timezone", String(v))}>
               <SelectTrigger className="w-64 max-w-full" data-testid="set-timezone">
                 <SelectValue />
               </SelectTrigger>
@@ -306,7 +324,7 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
               {unresolved.length > 0
                 ? `${unresolved.map((k) => resetLabels[k]).join("、")}の保存の結果を確認するまで、標準に戻せません。`
                 : plan.changes.length === 0
-                ? "テーマ、表示言語、タイムゾーンは標準の設定です。"
+                ? t("テーマ、表示言語、タイムゾーンは標準の設定です。")
                 : `${plan.changes.map((c) => resetLabels[c.key as (typeof resetKeys)[number]]).join("、")}を標準に戻します。プロフィール、通知、セキュリティの設定は変わりません。`}
             </p>
             <p role="status" className="text-ui text-muted-foreground" data-testid="set-display-reset-status">
@@ -335,11 +353,11 @@ function DisplayForm(props: SettingsSectionProps & { record: PersonalRecord; org
             <SectionDescription><T>この端末のブラウザに保存し、ほかの端末とアカウントの設定には影響しません（この例では保存せず、再読み込みで元に戻ります）。</T></SectionDescription>
           </SectionHeading>
         </SectionHeader>
-        <SettingRow data-setting-id="density" label={t("表の行の高さ")} description={density === "compact" ? "行を 40px にして、多くの行を表示します。" : "行を 48px にします。"}>
+        <SettingRow data-setting-id="density" label={t("表の行の高さ")} description={t(density === "compact" ? "行を 40px にして、多くの行を表示します。" : "行を 48px にします。")}>
           <Select
             items={[
-              { value: "standard", label: "標準" },
-              { value: "compact", label: "コンパクト" },
+              { value: "standard", label: t("標準") },
+              { value: "compact", label: t("コンパクト") },
             ]}
             value={density}
             onValueChange={(v) => setDensity(v === "compact" ? "compact" : "standard")}
@@ -625,7 +643,10 @@ export function AccountDeletionSection({ scope, api }: SettingsSectionProps) {
 export function LoginSecuritySection(props: SettingsSectionProps) {
   const t = useSystemAccountText()
   const personal = usePersonalData(props.scope, props.api)
-  const org = useOrgData(props.scope, props.api)
+  // 組織のポリシーは、現在のスコープの権限を確認するまで取得しない。確認するまでは読み込み中として示す
+  const org = useOrgData(props.scope, props.api, props.access)
+  // 最初の権限の取得に失敗した：組織のポリシーを取得できないため、失敗として示し、再試行で権限を取得し直す
+  if (accessOf(props).status === "error") return <SectionAccessError onRetry={props.access?.reload} />
   if (personal.status === "error" || org.status === "error")
     return <SectionLoadError title={t("セキュリティの設定を取得できませんでした")} onRetry={() => (personal.status === "error" ? personal.reload() : org.reload())} />
   if (!personal.isCurrent || !org.isCurrent) return <SectionLoading rows={3} testId="set-security-loading" />

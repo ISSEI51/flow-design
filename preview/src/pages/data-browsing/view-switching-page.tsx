@@ -87,7 +87,7 @@ function FiveViewsDemo() {
             {__previewLocale === "en" ? `${rows.length} items${selected > 0 ? ` (${selected} selected)` : ""}` : `${rows.length}件${selected > 0 ? `（${selected}件を選択中）` : ""}`}
           </p>
           <div className="ms-auto">
-            <ViewSwitcherMenu value={view} onValueChange={setView} options={__previewLocale === "en" ? englishFiveViews : fiveViews} />
+            <ViewSwitcherMenu label={__previewLocale === "en" ? "Display format" : "表示形式"} value={view} onValueChange={setView} options={__previewLocale === "en" ? englishFiveViews : fiveViews} />
           </div>
         </div>
         {selected > 0 && view !== "table" && (

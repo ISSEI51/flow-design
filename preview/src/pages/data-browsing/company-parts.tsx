@@ -75,7 +75,7 @@ export function companyColumns({ selectable, locale = "ja" }: { selectable: bool
   const cols = helper.columns([
     helper.display({
       id: "select",
-      header: ({ table }) => <DataTablePageCheckbox table={table} />,
+      header: ({ table }) => <DataTablePageCheckbox table={table} label={locale === "en" ? "Select all rows on this page" : "このページの行をすべて選択"} />,
       cell: ({ row }) => <DataTableRowCheckbox row={row} label={locale === "en" ? `Select ${row.original.company}` : `${row.original.company}を選択`} />,
       size: 48,
       enableSorting: false,

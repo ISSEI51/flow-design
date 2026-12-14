@@ -110,6 +110,7 @@ function SingleCsv() {
           {...limits}
           validationLabels={en ? englishValidationLabels : undefined}
           title={en ? "Drop a CSV file here" : "CSV ファイルをここにドロップ"}
+          description={en ? "Formats: .csv / Up to 5 MB per file" : undefined}
           buttonLabel={en ? "Choose file" : undefined}
           onFilesSelected={({ accepted, rejected }) => {
             setRejected(rejected)
@@ -165,6 +166,7 @@ function MultipleFiles() {
         existingFiles={upload.entries.map((e) => e.file)}
         disabled={upload.entries.length >= limits.maxFiles}
         title={upload.entries.length >= limits.maxFiles ? en ? "File limit reached" : "これ以上追加できません" : en ? "Drop files here" : "ここにファイルをドロップ"}
+        description={en ? "Formats: .pdf, .png, .jpg, .jpeg, .csv / Up to 10 MB per file / Up to 5 files" : undefined}
         onFilesSelected={({ accepted, rejected }) => {
           setRejected(rejected)
           upload.add(accepted)

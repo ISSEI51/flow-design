@@ -10,6 +10,11 @@ import type { PreviewLocale } from "../../preview-locale"
 // Exact source strings keep the Japanese demo unchanged. These translations are
 // limited to the System & Account preview; identifiers and mock server data stay stable.
 const english: Record<string, string> = {
+  "端末に合わせる": "Match device", "ライト": "Light", "ダーク": "Dark",
+  "日本（東京）": "Japan (Tokyo)", "シンガポール": "Singapore", "イギリス（ロンドン）": "United Kingdom (London)", "アメリカ（ロサンゼルス）": "United States (Los Angeles)",
+  "行を 40px にして、多くの行を表示します。": "Use 40px rows to show more records.",
+  "行を 48px にします。": "Use 48px rows.",
+  "テーマ、表示言語、タイムゾーンは標準の設定です。": "Theme, language, and time zone are at their defaults.",
   "成功": "Success", "失敗": "Failed", "キャンセル": "Cancel", "保存": "Save", "保存する": "Save",
   "削除": "Delete", "閉じる": "Close", "再試行": "Retry", "次へ": "Continue", "完了": "Complete",
   "スキップ": "Skip", "表示": "Display", "非表示": "Hidden", "状態": "Status", "結果": "Result",
@@ -259,6 +264,19 @@ Object.assign(english, {
 
 Object.assign(english, {
   "が完了していません": " is incomplete",
+  "組織を作成": "Create an organization",
+  "顧客データの始め方": "Set up customer data",
+  "必須の手順です。": "This step is required.",
+  "任意の手順です。スキップしても、あとで設定できます。": "Optional. You can come back to this later.",
+  "取り込みの画面へ": "Open import",
+  "メンバーの画面へ": "Open member settings",
+  "支払いの画面へ": "Open billing",
+  "プロフィールへ": "Open profile",
+  "作業の画面へ": "Open task",
+  "このブラウザで、プッシュ通知が許可されています（ブラウザの設定）。": "This browser allows push notifications.",
+  "このブラウザの設定で、通知がブロックされています。プッシュ通知を受け取るには、ブラウザの設定で許可してください。下の設定は、ブラウザの許可とは別に保存されます。": "This browser blocks notifications. Allow them in your browser settings to receive push notifications. Your preferences below are saved separately.",
+  "このブラウザでは、プッシュ通知がまだ許可されていません（ブラウザの設定）。": "This browser has yet to allow push notifications.",
+  "セキュリティの通知と、すぐに対応が必要な通知には適用されません。": "Quiet hours do not apply to security or urgent notifications.",
   "試用期間の終了後も使い続けるために必要です。利用開始の準備を非表示にしても、この作業は残ります。": "Required to continue after the trial. Hiding the getting-started list does not remove this task.",
   "試用期間の終了後も使い続けるために必要です。この作業は、権限のある組織の管理者が行います。": "Required to continue after the trial. An authorized organization administrator must complete this task.",
   "会社名の一部で検索できます。「株式会社」などの法人の種類は省いても見つかります。": "Search by part of a company name. You can omit legal suffixes such as Co., Ltd.",
@@ -1318,6 +1336,9 @@ Object.assign(english, {
   "応答なし（サーバーでは保存される）": "No response (saved on server)",
   "接続やサービスは回復したが、再取得や保存の結果の確認が終わっていない": "Connection or service recovered, but refresh or save confirmation is still in progress",
   "接続を確認していない": "Connection not checked",
+  "接続を確認している（まだ確認していない）": "Checking connection (not yet confirmed)",
+  "最新の内容を取得できなかった領域があります。その領域で取得し直してください。": "Some areas could not be refreshed. Retry in those areas.",
+  "最新の内容を表示しています。": "Showing the latest content.",
   "接続を確認しています。確認できるまで、書き出しを開始できません。": "Checking the connection. Export cannot start until confirmed.",
   "接続を確認できるまで、保存を受け付けません": "Saving is unavailable until the connection is confirmed",
   "保存を受け付けます": "Saving is available",

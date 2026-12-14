@@ -235,11 +235,23 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
     userId,
     workspaceId: ws,
     scopeVersion: permissionKey,
+    // 新しいスコープ（ログインとワークスペースの切り替えの直後）の権限を確認するまで、一覧を取得せず、購読もしない。
+    // 確認の前は permissionKey が空である。確定した権限が 1 つ以上あるロール（この検証画面のすべてのロール）では、確認の前に
+    // 取得した一覧は、確認の後に scopeVersion が変わって捨てられ、もう一度取得していた。その間、権限を確認していない通知の
+    // 内容（顧客の名前を含む）と未読の件数を表示していた。確定した権限が 0 個のロールでは scopeVersion が変わらないため、
+    // 確認の前に取得した一覧を、確認の後もそのまま表示することになる。同じスコープの再確認中と再確認の失敗
+    // （grants は前の確定した権限）は、取得と表示を続ける（下の holdIncoming の PERM-5 の扱いは変えない）
+    enabled: grants !== null,
     // 権限の再確認中は、新着を一覧に加えない（前の権限のスコープの購読から届いた通知を、確認が終わる前に表示しない。PERM-5）。
     // 確認の結果、権限が変われば scopeVersion が変わり、保留した新着ごと取得し直す。変わらなければ「新着を表示」で表示できる
     holdIncoming: centerOpen || route.page === "notifications" || permissionUnverified,
     subscriberLabel: "account-app",
   })
+  // 画面に渡すお知らせの状態。新しいスコープの権限を確認するまで（取得しない間）は、取得中として示す（aria-busy、Skeleton）。
+  // 最初の権限の取得に失敗した場合は、お知らせの取得の失敗として示し、再試行で権限を取得し直す（ホームとお知らせのページは
+  // 権限を必要としないため、本文に「権限を再確認」が出ない。再試行がないと、読み込み中の表示のまま回復できない）
+  const shownFeed: typeof feed =
+    grants !== null ? feed : access.status === "error" ? { ...feed, status: "error", reload: access.reload } : { ...feed, status: "loading" }
   useEffect(() => setCenterOpen(false), [ws])
   // 接続が回復したら（切断の後に online）、お知らせを取得し直す。結果が不明な既読の更新は再実行しない（取得だけを再開する）
   const outageSeq = monitor.connectivity.lastOutage?.seq ?? 0
@@ -355,7 +367,7 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
         revision={revision}
         permissions={permissions}
         monitor={monitor}
-        feed={feed}
+        feed={shownFeed}
         notificationsApi={connectedNotificationsApi}
         onNavigate={onNotificationNavigate}
         go={go}
@@ -394,7 +406,7 @@ function SignedInAppContent({ userId, route, monitor, onRouteChange, onSignOut, 
               userId={userId}
               workspaceId={ws}
               scopeVersion={permissionKey}
-              feed={feed}
+              feed={shownFeed}
               open={centerOpen}
               onOpenChange={setCenterOpen}
               onNavigate={onNotificationNavigate}
@@ -594,7 +606,18 @@ function HomePage(props: PageBodyProps) {
   const unresolved = access.status === "loading" || access.status === "error" ? access.status : unverifiedStatus(access)
   const pending = unresolved ? checklistPendingText[unresolved] : null
   const product = useChecklistResults(props, !pending)
-  const state = useGettingStarted({ viewer, api: onboardingApi, tasks: accountTasks, results: product.results, resultsError: product.error, pending })
+  // 表示の状態（progress）は、現在のスコープの確定した権限があるまで取得しない（ログインとワークスペースの切り替えの直後）。
+  // その間は pending（「権限を確認しています。」、取得の失敗）を示す。同じスコープの再確認中と再確認の失敗は、取得を続ける
+  const confirmed = access.grants !== null && access.grants.scope === scopeKeyOf(props.scope)
+  const state = useGettingStarted({
+    viewer,
+    api: onboardingApi,
+    tasks: accountTasks,
+    results: product.results,
+    resultsError: product.error,
+    pending,
+    enabled: confirmed,
+  })
   const hidden = state.checklist?.presentation === "hidden"
   return (
     <PageFrame

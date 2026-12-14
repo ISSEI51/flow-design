@@ -345,11 +345,12 @@ function NewPasswordField({
   inputRef?: RefObject<HTMLInputElement | null>
   testId?: string
 }) {
+  const locale = usePreviewLocale()
   const { items } = evaluatePasswordRequirements(value, passwordRequirementsFor(email))
   return (
     <Field invalid={!!error}>
       <FieldLabel><T>{label}</T></FieldLabel>
-      <PasswordInput ref={inputRef} name="new-password" autoComplete="new-password" value={value} onChange={(e) => onValueChange(e.target.value)} required data-testid={testId} />
+      <PasswordInput ref={inputRef} name="new-password" autoComplete="new-password" value={value} onChange={(e) => onValueChange(e.target.value)} toggleLabel={locale === "en" ? "Show password" : "パスワードを表示"} required data-testid={testId} />
       {/* 要件は入力の前から示す。達成の状態は文字（「達成」）でも伝え、色とアイコンだけにしない */}
       <FieldDescription render={<div />}>
         <ul className="flex flex-col gap-1" data-testid={testId ? `${testId}-requirements` : undefined}>
@@ -640,6 +641,7 @@ export function SignInScreen({
                   ref={passwordRef}
                   name="password"
                   autoComplete="current-password"
+                  toggleLabel={locale === "en" ? "Show password" : "パスワードを表示"}
                   required
                   value={password}
                   onChange={(e) => {

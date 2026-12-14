@@ -18,7 +18,9 @@ const output = resolve(process.argv[2] ?? "registry/dist")
 const record = process.env.QUALITY_INSTALL_OUT ? resolve(process.env.QUALITY_INSTALL_OUT) : mkdtempSync(join(tmpdir(), "flow-quality-install-"))
 await mkdir(record, { recursive: true })
 const manifest = mode === "published" ? JSON.parse(await readFile(join(repo, "registry/releases/manifest.json"), "utf8")) : null
-const catalog = JSON.parse(await readFile(mode === "published" ? join(repo, "registry/releases/v0.1.0/catalog.json") : join(output, "r/catalog.json"), "utf8"))
+const publishedVersion = mode === "published" ? (process.env.QUALITY_RELEASE_VERSION ?? "v0.1.0") : null
+if (mode === "published") assert.equal(manifest.latest, publishedVersion, "Published latest differs from the requested release")
+const catalog = JSON.parse(await readFile(mode === "published" ? join(repo, "registry/releases", publishedVersion, "catalog.json") : join(output, "r/catalog.json"), "utf8"))
 const names = catalog.items.filter((item) => !item.auxiliary && item.name !== "foundation").map((item) => item.name)
 assert.equal(names.length, 86, "Expected all 39 Components, 27 Patterns, and 20 Pages")
 const notice = await readFile(join(repo, "registry/THIRD_PARTY_NOTICES.md"))
@@ -234,7 +236,7 @@ async function checkInstall(project, label) {
 const registryServer = mode === "candidate" ? await server() : null
 const origin = mode === "candidate" ? `http://127.0.0.1:${registryServer.address().port}` : "https://issei51.github.io/flow-design"
 const latestNamespace = `${origin}/r/${mode === "candidate" ? "candidate/" : ""}{name}.json`
-const fixedNamespace = `${origin}/r/v0.1.0/{name}.json`
+const fixedNamespace = `${origin}/r/${publishedVersion ?? "v0.1.0"}/{name}.json`
 const packagePrefix = mode === "candidate" ? `${origin}/r/${catalog.version}/` : `${registryUrl}/${catalog.version}/`
 const shadcn = join(repo, "node_modules/shadcn/dist/index.js")
 try {
@@ -247,7 +249,7 @@ try {
     assert.equal(missingResponse.status, 404, "Missing candidate item must return HTTP 404")
     console.log(`Candidate HTTP passed: JSON MIME and missing-item 404 at ${origin}; this is a local fixture, not GitHub Pages`)
   } else {
-    assert.equal(manifest.cli, "4.23.1", "Published v0.1.0 requires the reviewed shadcn CLI 4.23.1")
+    assert.equal(manifest.cli, "4.23.1", "Published release requires the reviewed shadcn CLI 4.23.1")
     assert.equal(JSON.parse(await readFile(join(repo, "node_modules/shadcn/package.json"), "utf8")).version, manifest.cli, "Installed shadcn CLI differs from released version")
     const result = await verifyReleaseHttp({ baseUrl: origin, publicRoot: join(repo, "site/dist"), manifest })
     console.log(`Published HTTP passed: ${JSON.stringify(result)} at ${origin}`)

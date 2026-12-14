@@ -1,0 +1,2658 @@
+{
+  "version": 1,
+  "diagrams": [
+    {
+      "name": "actual-forecast",
+      "altEn": "A line chart separates final actuals shown as a solid line, partial actuals for November shown as an open point, and forecasts shown as a dashed line with an uncertainty range. A previous-year line and a target line provide references. Without forecast data, the line ends in November rather than filling in future values.",
+      "titleEn": "Actuals and Forecasts",
+      "width": 971,
+      "height": 585,
+      "textCellsJa": 21,
+      "sources": [
+        {
+          "path": "docs/web/patterns/period-comparison.md",
+          "altJa": "実績と予測の区別を示す折れ線グラフ。確定実績を実線、11 月の途中経過を白抜きの点、予測を破線と不確実性の範囲で示し、前年の破線と目標の参照線を重ねている。下段に、予測データがない場合は線が 11 月で終わり、未来を補完しない例を示している。",
+          "captionJa": "色と線"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-period-comparison"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "advanced-choice",
+      "altEn": "Match the component to the task: use Select for one choice even when there are few options, Combobox to search for one choice, Checkbox for several choices from a few options, and Multi Select for several from many. Use Switch when an on/off change applies immediately, Dropdown Menu to choose an action, and Command to navigate quickly to a feature or information.",
+      "titleEn": "Choosing a Selection Component",
+      "width": 949,
+      "height": 681,
+      "textCellsJa": 16,
+      "sources": [
+        {
+          "path": "docs/web/components/advanced.md",
+          "altJa": "目的と使うコンポーネントの対応。1 つを選ぶ場合は、選択肢が少なくても Select。検索して 1 つを選ぶ場合は Combobox。少数から複数を選ぶ場合は Checkbox。多数から複数を選ぶ場合は Multi Select。ON/OFF を押した時点で反映する場合は Switch。操作の候補から選ぶ場合は Dropdown Menu。機能や情報にすばやく移動する場合は Command。",
+          "captionJa": "1. 選択系コンポーネントの使い分け"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "analysis-operations",
+      "altEn": "Filtering narrows 428 companies to 162 in Kanto; grouping divides the same set by plan; changing granularity shifts daily data to weekly without changing the total. Metric, view, and comparison are separate controls and should not be combined in one filter menu.",
+      "titleEn": "Distinct Analysis Operations",
+      "width": 971,
+      "height": 542,
+      "textCellsJa": 20,
+      "sources": [
+        {
+          "path": "docs/web/patterns/analysis-filters.md",
+          "altJa": "Filter、Group by、Granularity の違いを示す図。Filter は行が減り（全 428 社から関東 162 社）、Group by は同じ対象をプラン別に分け、Granularity は日別から週別へ時間の単位を変える（合計は変わらない）。下段に Metric、View、Comparison の 3 項目を示し、1 つのフィルターのメニューにまとめない、と注記している。",
+          "captionJa": "操作の区別"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-analysis-filters"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "analysis-return",
+      "altEn": "Opening details saves the analysis state, and going back restores it. Restore conditions such as period, filters, comparison, and aggregation unit, plus view settings such as chart display, table sort and page, selection, and scroll position. Coordinate scroll and focus restoration with AppShellMain; focus a nearby heading if the source action is unavailable.",
+      "titleEn": "Returning to an Analysis",
+      "width": 971,
+      "height": 595,
+      "textCellsJa": 22,
+      "sources": [
+        {
+          "path": "docs/web/patterns/drill-down.md",
+          "altJa": "分析画面への復帰と状態復元を示す図。分析画面から「詳細を開く（状態を保存）」で詳細画面へ進み、「戻る（状態を復元）」で戻る。復元する項目を条件（4 項目）と表示（5 項目）に分けて並べ、AppShellMain のスクロールとフォーカスの管理と連携する、と注記している。",
+          "captionJa": "元の画面への復帰"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-drill-down"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "app-shell-types",
+      "altEn": "Four shell types serve different tasks: Sidebar Shell places navigation beside content for business apps; Header Shell uses top navigation for services with few main features; Hybrid Shell switches feature groups across the top and shows the selected group's features in a sidebar; Minimal Shell centers content without navigation for sign-in or focused tasks. Compose these from AppShell, Sidebar, AppShellHeader, and MinimalShell rather than variants of one component.",
+      "titleEn": "Choosing an App Shell",
+      "width": 951,
+      "height": 384,
+      "textCellsJa": 9,
+      "sources": [
+        {
+          "path": "docs/web/patterns/app-shell.md",
+          "altJa": "App Shell の 4 種類。Sidebar Shell は左に Sidebar、右にメインの内容で、業務 SaaS と管理画面の標準。Header Shell は上部にナビゲーションを置き、主要な機能が少ないサービスで使う。Hybrid Shell は上部で機能群を切り替え、左の Sidebar に選んだ機能群の機能を並べ、大規模な製品で使う。Minimal Shell はナビゲーションを置かず中央に内容を置き、ログインや集中して行う操作で使う。4 種類は 1 つの部品の Variant にせず、AppShell、Sidebar、AppShellHeader、MinimalShell の組み合わせで作る。",
+          "captionJa": "使用条件"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-app-shell"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "app-structure",
+      "altEn": "The App Shell frames the screen and provides scroll regions and skip links. Navigation leads to key features beside the main Page Layout, which sets content width, alignment, and spacing. Within it, the Page Header holds the title and page-level actions above Section Layouts that group content with headings and divisions.",
+      "titleEn": "App Structure",
+      "width": 992,
+      "height": 503,
+      "textCellsJa": 10,
+      "sources": [
+        {
+          "path": "docs/web/patterns/app-structure.md",
+          "altJa": "App Structure の 5 種類の関係。1 App Shell は画面全体の骨組みで、スクロールの領域とスキップリンクを持つ。その左に 2 Navigation（Sidebar のメニュー）があり、主要な機能へ移動する。右のメインの領域に 4 Page Layout があり、内容の最大幅、配置、余白を決める。Page Layout の中の上部に 3 Page Header（ページのタイトルと、ページ全体の操作）、その下に 5 Section Layout（情報のまとまりの見出しと区切り）が並ぶ。",
+          "captionJa": "アプリの構造を作る5つのパターンの関係"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "auth-flow",
+      "altEn": "Submitting a login method starts verification; loading prevents duplicate submissions, and input format errors appear near the field. Successful verification leads to required multi-factor authentication or directly to the authenticated state when no further check is needed; a failure leads to an authentication error. After authentication, validate the return destination: open an accessible same-origin relative path, or use the default page for an invalid or unauthorized destination, without showing a success dialog.",
+      "titleEn": "Authentication Flow",
+      "width": 1020,
+      "height": 697,
+      "textCellsJa": 39,
+      "sources": [
+        {
+          "path": "docs/web/patterns/authentication.md",
+          "altJa": "認証フローと認証後の遷移の図。左から、ログインの画面（メール＋パスワード、外部アカウント、Passkey、Magic Link、組織の SSO）、送信の矢印で 1 つ目の確認（Loading で二重の実行を防ぐ。形式の誤りは入力欄の近く）、成功の矢印で多要素認証（組織が必須の場合。まだ認証済みではない。ログインの情報をもう一度求めない）、一致の矢印で認証済み（追加の確認を含めて完了）へ進む。1 つ目の確認から認証済みへ、上を回る矢印があり、追加の確認が不要な場合（Passkey、組織の SSO など）と書かれている。1 つ目の確認から下へ、失敗の矢印で認証のエラー（不一致と不存在を同じ文で示す。通信・制限・障害は区別する）へ進む。認証済みから下へ、復帰先の検証（同じオリジンの相対パスか）へ進み、検証できた場合は元の目的の画面（利用者が開ける画面の場合）、検証できない場合は既定の画面（外部の URL、//、javascript:、権限なし）へ進む。下の帯に、認証の後は成功の Dialog を出さず、検証した画面に移動する、と書かれている。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-authentication"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "authz-responsibility",
+      "altEn": "Authentication identifies the person, then backend authorization checks account and workspace scope, plan entitlements, and permissions at the time a request is accepted. The client communicates the result through hidden, disabled-with-reason, or read-only states and must not allow actions while permissions load or after loading fails. The backend also rejects modified URLs, requests, or IDs that bypass the UI; hiding or disabling controls does not replace authorization.",
+      "titleEn": "Authentication, Authorization, and UI Controls",
+      "width": 990,
+      "height": 578,
+      "textCellsJa": 25,
+      "sources": [
+        {
+          "path": "docs/web/patterns/permission-states.md",
+          "altJa": "認証・認可・UI 制御の責務分離の図。左から右に 3 つのブロックが矢印でつながる。1 認証（Authentication）は本人を確かめる（ログイン、多要素認証、セッションの管理、操作している人を特定する）。要求の矢印で 2 認可と契約プラン（Authorization・Entitlement）につながり、許可を決める（バックエンド。アカウントとワークスペースのスコープを照合する、受け付けた時点の権限で判断する、閲覧できないデータを送らない）。2 は強調されている。応答の矢印で 3 UI の制御（Permission States）につながり、結果を伝える（クライアント。取得中と取得の失敗は許可しない、表示しない・無効と理由・閲覧専用、古いスコープの権限を反映しない）。下の破線の枠「UI を経由しない要求（URL、リクエスト、ID の改変）」から 2 へ矢印が伸び、「バックエンドが拒否する。UI の制限に依存しない」と書かれている。最下部の帯に「UI の非表示と無効化は、認可の代わりにならない」「ロールと権限の定義（RBAC、ABAC）、権限の変更の検知、セッションの管理は製品の責務」と書かれている。",
+          "captionJa": "セキュリティ上の注意"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-permission-states"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "breadcrumb-hierarchy",
+      "altEn": "The breadcrumb follows the information hierarchy from Home through Customers, a company, and Contracts to the current contract. Ancestors are links and the current page is text. In a deep hierarchy, omit intermediate levels but retain the immediate parent; in a shallow hierarchy, a back link can suffice.",
+      "titleEn": "Breadcrumbs and Information Hierarchy",
+      "width": 929,
+      "height": 344,
+      "textCellsJa": 15,
+      "sources": [
+        {
+          "path": "docs/web/components/breadcrumb.md",
+          "altJa": "情報の階層と Breadcrumb の対応。階層は、ホーム、顧客、株式会社山田商事、契約、C-2026-0142（現在位置）。標準の Breadcrumb は、ホームのアイコン、顧客、株式会社山田商事、契約、C-2026-0142 を並べる。深い階層では間を省略し、直近の親（契約）を残す。浅い階層では「顧客一覧へ戻る」のリンクでもよい。上位の階層はリンク、現在位置は文字にする。",
+          "captionJa": "2. Usage"
+        }
+      ],
+      "sitePages": [
+        "docs-component-breadcrumb"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "bulk-action-states",
+      "altEn": "Selecting rows reveals the action bar. Irreversible actions require confirmation of targets, count, changes, and reversibility; low-risk reversible actions may proceed directly with Undo. Execution fixes the targets at the start, prevents duplicates, and shows progress only when actual progress is available. Success clears selection, partial failure keeps failed items selected for retry, total failure keeps selection, and an unknown result requires a status check before retrying.",
+      "titleEn": "Bulk Action States",
+      "width": 1051,
+      "height": 606,
+      "textCellsJa": 39,
+      "sources": [
+        {
+          "path": "docs/web/patterns/bulk-actions.md",
+          "altJa": "一括操作の状態遷移の図。選択なしから、行を選ぶと選択中（操作バーを表示する）になり、操作すると確認になる。確認では、不可逆な操作を Alert Dialog で確認し、対象、件数、変更内容、取り消せるかを示す。実行すると実行中になり、開始時に対象を固定し、二重実行を防ぎ、実際の進捗があるときだけ Progress を表示する。実行中の結果は 4 つある。すべて成功は選択を解除して Toast で知らせる。一部失敗は成功分の選択を解除し、失敗分は選択のまま、結果を画面に残す。すべて失敗は選択を維持し、再試行できる。結果が不明は無条件に再試行せず、最新の状態を確認する。一部失敗から実行中へは「失敗分だけ再試行」の矢印が戻る。低リスクで取り消せる操作は、選択中から確認を経由せずに実行し、「元に戻す」を示す。",
+          "captionJa": "一括操作の状態の遷移"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-bulk-actions"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "bulk-selection-scope",
+      "altEn": "Selection within a page stores row IDs and preserves selected rows across pages, including a count of selected rows not currently shown. Selecting all search results instead stores the search criteria and excluded IDs; omit the count when it is not known exactly. When criteria change, keep individual ID selections but clear select-all and notify the user, or retain and display the original criteria. The backend determines action targets and validates permissions and counts.",
+      "titleEn": "Page Selection and Select All",
+      "width": 1031,
+      "height": 623,
+      "textCellsJa": 18,
+      "sources": [
+        {
+          "path": "docs/web/patterns/bulk-actions.md",
+          "altJa": "ページ内の選択と全件選択の図。左のブロックは、ページ内の選択（このページの 50件を選択中）で、選択は行の ID で持ち、ページを移動しても ID で残し、表示していない件数を示す。例として「3件を選択中（表示していない 2件を含む）」を挙げている。右のブロックは、検索結果全件の選択（検索結果 580件をすべて選択）で、選択は検索条件と除外した ID で持ち、件数が正確にわからない場合は件数を表示しない。条件を変えたときは、個別の選択は ID で保持し、全件の選択は解除して知らせる（または元の条件に固定して示す）。下の帯に、実行の対象の確定、権限、件数の検証はバックエンドの責務、と書かれている。",
+          "captionJa": "ページ内の選択と全件の選択"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-bulk-actions"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "button-anatomy",
+      "altEn": "A default button has a 48px-high container with 14px corners, 20px horizontal padding, and no shadow. Its optional 20px icon is separated from the 14px label by 8px; the label describes the result of pressing it. A 2px focus ring sits 2px outside the button and appears only for keyboard interaction. Icon-only buttons are 48 by 48px and require an aria-label.",
+      "titleEn": "Button Anatomy",
+      "width": 928,
+      "height": 403,
+      "textCellsJa": 15,
+      "sources": [
+        {
+          "path": "docs/web/components/button.md",
+          "altJa": "Default の大きさのボタンの構造。1 コンテナは高さ 48px、角丸 14px、左右の余白 20px、影なし。2 アイコンは任意で、20px、線の太さ 1.75、文字との間隔 8px。3 ラベルは 14px、太さ 500 で、押した結果がわかる言葉にする。4 フォーカスの枠は 2px で、2px 離し、キーボード操作のときだけ表示する。アイコンだけのボタンは 48 × 48px で、aria-label が必須。",
+          "captionJa": "3. Anatomy"
+        }
+      ],
+      "sitePages": [
+        "docs-component-button"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "button-hierarchy",
+      "altEn": "Button emphasis runs from Primary for the main action through Secondary, Outline for a supporting action needing a visible boundary, Ghost for subtle or repeated actions, and Link for actions in prose. Destructive indicates a dangerous action and is separate from the importance hierarchy.",
+      "titleEn": "Button Types by Purpose",
+      "width": 989,
+      "height": 220,
+      "textCellsJa": 15,
+      "sources": [
+        {
+          "path": "docs/web/components/button.md",
+          "altJa": "ボタンの種類を、目立つものから控えめなものの順に並べた図。Primary は最も重要な操作、Secondary は次に重要な操作、Outline は範囲を示す補助操作、Ghost は控えめな操作や繰り返す操作、Link は文章中の操作。Destructive は重要度とは別の軸で、危険な操作に使う。",
+          "captionJa": "種類の選び方"
+        }
+      ],
+      "sitePages": [
+        "docs-component-button"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "calendar-states",
+      "altEn": "Default dates use text, today has an outline, and selected dates are filled; selecting today combines a fill with an inner line. A range fills its start and end dates and connects the interior with a light neutral band, while unavailable and out-of-month dates are subdued. Convey selection with aria-selected and spoken text as well as visual styling.",
+      "titleEn": "Calendar Date States",
+      "width": 966,
+      "height": 326,
+      "textCellsJa": 16,
+      "sources": [
+        {
+          "path": "docs/web/components/advanced.md",
+          "altJa": "Calendar の日付の状態。通常は文字だけ。今日は境界線。選択中は塗り。今日を選択したときは塗りと内側の線。範囲の内部は淡いニュートラルの帯。範囲の開始と終了は塗り。選択不可と表示月以外は控えめな文字。範囲選択の例では、開始日 18 と終了日 24 を塗り、19 から 23 を帯で示す。今日は境界線、選択中は塗りで示し、色だけに頼らず aria-selected と読み上げの文で伝える。",
+          "captionJa": "5. 日付"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "change-evaluation",
+      "altEn": "A matrix crosses increase, decrease, and no change with three evaluation rules: increase is desirable, decrease is desirable, or neither direction has a good-or-bad judgment. Thus the same numerical direction can mean better, worse, or neutral, while no change remains no change. Arrows and signs show direction, words show evaluation, and the product defines the desirable direction for each metric without relying on color alone.",
+      "titleEn": "Evaluating Changes in Metrics",
+      "width": 963,
+      "height": 422,
+      "textCellsJa": 23,
+      "sources": [
+        {
+          "path": "docs/web/patterns/metric-overview.md",
+          "altJa": "数値の増減と良否の関係を示す表。評価の方向（増加が望ましい、減少が望ましい、良否を定義しない）の 3 行と、増加・減少・変化なしの 3 列で、矢印と値に「改善」「悪化」「中立」「変化なし」の文字を添えている。下部に、色だけで伝えず、評価の方向は製品が指標ごとに定義する、という注記がある。",
+          "captionJa": "増減と良否（`compareValues`、`describeComparison`、`ComparisonValue`）"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-metric-overview"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "chart-choice",
+      "altEn": "Use a Line Chart for trends over time, a Bar Chart to compare category amounts, and an Area Chart for trends with stacked magnitude. Use a Donut Chart for shares of a 100% whole without negative values, a Stacked Bar Chart to compare composition across categories, and a Scatter Chart for the relationship between two measures.",
+      "titleEn": "Choosing a Chart",
+      "width": 949,
+      "height": 593,
+      "textCellsJa": 14,
+      "sources": [
+        {
+          "path": "docs/web/components/chart.md",
+          "altJa": "知りたいことと使うグラフの対応。時間による推移（月ごとの売上の変化）は Line Chart。項目ごとの量の比較（担当者ごとの契約件数）は Bar Chart。推移と量の積み重なり（期間ごとの合計の変化）は Area Chart。全体に対する構成比（合計が 100%、負の値は使わない）は Donut Chart。構成の比較（地域ごとのプランの内訳）は Stacked Bar Chart。2 つの量の関係（利用者数と月額）は Scatter Chart。",
+          "captionJa": "2. Usage"
+        },
+        {
+          "path": "docs/web/components/data-display.md",
+          "altJa": "知りたいことと使うグラフの対応。時間による推移（月ごとの売上の変化）は Line Chart。項目ごとの量の比較（担当者ごとの契約件数）は Bar Chart。推移と量の積み重なり（期間ごとの合計の変化）は Area Chart。全体に対する構成比（合計が 100%、負の値は使わない）は Donut Chart。構成の比較（地域ごとのプランの内訳）は Stacked Bar Chart。2 つの量の関係（利用者数と月額）は Scatter Chart。",
+          "captionJa": "7. グラフの選び方"
+        }
+      ],
+      "sitePages": [
+        "docs-component-chart"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "chart-honesty",
+      "altEn": "Start a bar chart's value axis at zero so differences are not exaggerated. Show missing data as a gap rather than a zero, distinguish forecast lines from actuals with a dashed style and labels, and use a neutral color for most bars while highlighting only the bar that needs emphasis.",
+      "titleEn": "Avoiding Misleading Charts",
+      "width": 949,
+      "height": 725,
+      "textCellsJa": 10,
+      "sources": [
+        {
+          "path": "docs/web/components/chart.md",
+          "altJa": "誤解を生まない表現の、避ける例と使う例。棒の数値軸はゼロから始める：軸を 90 から始めると差が大きく見えるため、0 から始める。欠損をゼロにしない：欠損を 0 で描くと急な落ち込みに見えるため、線を途切れさせて「データなし」と示す。予測は線の種類で区別する：実績と予測を同じ実線で続けず、予測を破線にして「実績」「予測」と書く。すべての棒を別の色にしない：4 本の棒を 4 色にせず、ニュートラルの色にして強調する 1 本だけに色と値を付ける。",
+          "captionJa": "データの表し方"
+        },
+        {
+          "path": "docs/web/components/data-display.md",
+          "altJa": "誤解を生まない表現の、避ける例と使う例。棒の数値軸はゼロから始める：軸を 90 から始めると差が大きく見えるため、0 から始める。欠損をゼロにしない：欠損を 0 で描くと急な落ち込みに見えるため、線を途切れさせて「データなし」と示す。予測は線の種類で区別する：実績と予測を同じ実線で続けず、予測を破線にして「実績」「予測」と書く。すべての棒を別の色にしない：4 本の棒を 4 色にせず、ニュートラルの色にして強調する 1 本だけに色と値を付ける。",
+          "captionJa": "8. 誤解を生まないグラフ"
+        }
+      ],
+      "sitePages": [
+        "docs-component-chart"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "checklist-states",
+      "altEn": "Checklist progress moves from not started to in progress to completed based on actual task results, while the user independently chooses expanded, collapsed, or hidden display. Hiding a checklist does not complete its required tasks, and a way to show it again remains available. For multi-step organization creation, save partial input at step boundaries so an interrupted user can resume; skipping an optional step is not completion.",
+      "titleEn": "Checklist Progress and Display States",
+      "width": 1259,
+      "height": 870,
+      "textCellsJa": 51,
+      "sources": [
+        {
+          "path": "docs/web/patterns/onboarding.md",
+          "altJa": "Checklist の進捗状態と表示状態の図。上の段は「進捗：実際の作業結果から導く」で、未開始（0 件完了）、進行中（一部が完了）、完了（すべて完了）が、「作業の結果」の矢印で左から右につながる。中の段は「表示：利用者が選ぶ（保存は製品）」で、展開（作業の一覧を表示）と折りたたみ（件数と進捗だけ）が双方向の矢印で結ばれ、折りたたみから「非表示にする」の矢印で非表示（再表示の入口を残す。破線の枠）に進む。展開の上からも非表示への矢印がある。非表示から下を回る矢印で「再表示（画面の上部の入口）」として展開に戻る。右の「表示する形」の表は上から順に判定する。作業が 1 件以下なら Checklist を使わない、非表示なら表示しない、完了（非表示以外）なら完了を短く示し閉じられる、それ以外は展開か折りたたみ。中央の帯に、非表示は完了ではない、進捗と必須の作業は変わらず、残った必須の作業は関係する画面で示す、と書かれている。下の段は「組織の作成（複数の手順の操作）」で、未開始（保存した入力がない）から「手順を進める」で進行中（入力を保存して操作中）へ、進行中と中断（閉じた、再読み込みした）が「閉じる」「開き直す」で行き来し、進行中から上を回る矢印「作成する（成功の画面なし）」で完了（作成した）へ進む。進行中の下に、破線の枠のスキップ（任意の手順。完了ではない。Checklist に作業として残る）がある。右に、途中の入力は手順の境界で保存し、再読み込みや別の端末では続きの手順から再開する、と書かれている。",
+          "captionJa": "Getting Started Checklist"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-onboarding"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "column-mapping",
+      "altEn": "File columns map to destination fields: company name maps automatically, duplicate phone-number headers require the user to choose, a note is excluded, and an alias can map to contact person. Use column position to distinguish identical headers, detect missing required fields and duplicate mappings, then report each row as valid, needing review, or invalid with its row number, field, cause, and fix.",
+      "titleEn": "Import Column Mapping",
+      "width": 951,
+      "height": 920,
+      "textCellsJa": 40,
+      "sources": [
+        {
+          "path": "docs/web/patterns/import-and-export.md",
+          "altJa": "インポートでの列の対応付けの図。左にファイルの列、右に登録先の項目を並べる。A 会社名（株式会社サンプル、山田商事）は会社名（必須）へ自動で対応付ける。B 電話番号と C 電話番号は、候補が複数のため曖昧として利用者が選ぶ。D メモは取り込まない。E 担当は担当者へ別名で自動で対応付ける。対応付けの規則として、列は位置の識別子で区別すること（同じ見出しでも誤らない）、必須の項目の不足を検出すること、1 つの項目に複数の列を対応付けた場合は重複として検出することを示す。下に検証の結果の 3 区分（正常は登録できる、要確認は重複の候補など、エラーは登録できない）と、行番号、項目、原因、直し方の表がある。例は 12 行目の電話番号の形式が正しくない（数字とハイフンで入力する）と、27 行目の会社名が空（会社名を入力する）。",
+          "captionJa": "項目の対応付け（Column Mapping）"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-import-and-export"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "combobox-state",
+      "altEn": "Opening the Combobox starts with an empty search query and the committed value Hokusei Logistics. Typing “Minato” changes only the query; selecting Minato Manufacturing commits that value, closes the menu, and discards the query. Pressing Escape or clicking outside instead closes the menu and discards the query while keeping Hokusei Logistics.",
+      "titleEn": "Combobox Query and Committed Value",
+      "width": 949,
+      "height": 398,
+      "textCellsJa": 19,
+      "sources": [
+        {
+          "path": "docs/web/components/advanced.md",
+          "altJa": "検索文字列と確定済みの値の違い。開いた時点で検索文字列は空、値は北星物流。文字を入力すると検索文字列は「みなと」になるが、値は北星物流のまま変わらない。項目を選ぶと値がみなと製作所になり、メニューを閉じて検索文字列を破棄する。Esc か外側のクリックでは、値は北星物流のままで、メニューを閉じて検索文字列を破棄する。",
+          "captionJa": "検索文字列と確定した値"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "combobox-structure",
+      "altEn": "Select and Combobox look alike when closed and show the committed value. When open, Select presents options, while Combobox adds a search field above its options. Both use a 48px-high field with 12px corners, a menu with 20px corners and a 384px maximum width, and options at least 40px high.",
+      "titleEn": "Select and Combobox Structure",
+      "width": 951,
+      "height": 485,
+      "textCellsJa": 14,
+      "sources": [
+        {
+          "path": "docs/web/components/advanced.md",
+          "altJa": "Select と Combobox の共通構造。閉じた状態はどちらも同じ外観で、確定した値「北星物流株式会社」を欄に表示する。開いたメニューは、Select が選択肢の一覧だけ、Combobox はメニューの上に検索欄があり、その下に選択肢の一覧がある。共通の寸法は、欄が高さ 48px・角丸 12px、メニューが角丸 20px・最大 384px、選択肢が 40px 以上。",
+          "captionJa": "2. 検索付きの選択の共通構造"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "command-navigation",
+      "altEn": "Sidebar and page links are the primary routes to every feature. Command is an optional shortcut opened with Cmd or Ctrl + K or the search button; its centered Dialog searches pages, actions, and settings. Destructive actions require an Alert Dialog, and actions without permission are excluded from results.",
+      "titleEn": "Command and Standard Navigation",
+      "width": 950,
+      "height": 498,
+      "textCellsJa": 18,
+      "sources": [
+        {
+          "path": "docs/web/components/advanced.md",
+          "altJa": "Command と通常のナビゲーションの関係。通常のナビゲーション（Sidebar、ページ内のリンク）が主な経路で、すべての機能に到達できる。Command は補助の近道で、Cmd / Ctrl + K か検索ボタンで起動し、中央の Dialog の検索欄からページ、操作、設定を選び、ページの移動や操作の実行を行う。危険な操作は Alert Dialog で確認する。Command はナビゲーションを置き換えない。権限のない操作は候補に出さない。",
+          "captionJa": "4. Command と通常のナビゲーション"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "comparison-availability",
+      "altEn": "A table maps seven comparison states to an absolute difference, percentage change, and display message: normal, zero baseline, both zero, negative baseline, no data, fetch failure, and different aggregation conditions. Percentage change is unavailable where it cannot be calculated; never display NaN or Infinity. Differences between rates use percentage points.",
+      "titleEn": "Comparison Availability",
+      "width": 971,
+      "height": 584,
+      "textCellsJa": 26,
+      "sources": [
+        {
+          "path": "docs/web/patterns/period-comparison.md",
+          "altJa": "比較値の算出可否を示す表。通常、基準値が 0、ともに 0、基準値が負、データなし、取得失敗、集計条件が異なる、の 7 つの状態ごとに、実数差、増減率、表示を示している。下部に、NaN や Infinity を表示せず、割合の差は pt で示す、という注記がある。",
+          "captionJa": "比較できない場合"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-period-comparison"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "confirm-undo",
+      "altEn": "Choose a response by an action's impact, risk, and reversibility: low-impact actions need no confirmation, safely reversible actions run immediately with an Undo Toast, and high-impact actions use a Confirmation Dialog that states the target, count, action, and scope. Irreversible actions use an Alert Dialog with a Destructive button and initial focus on Cancel. For an extremely serious action such as deleting a workspace, require the target name, but do not treat that entry as identity verification.",
+      "titleEn": "When to Confirm or Offer Undo",
+      "width": 950,
+      "height": 639,
+      "textCellsJa": 17,
+      "sources": [
+        {
+          "path": "docs/web/patterns/confirmation.md",
+          "altJa": "確認と取り消しの判断の図。左の列に操作の影響・危険度・取り消しやすさ、右の列に対応を並べる。影響が小さい操作は確認しない。安全に取り消せる操作はすぐに実行し、Toast の「元に戻す」を示し、期限まで元に戻せる。影響が大きい操作は確認の Dialog で、対象、件数、内容、影響の範囲を示す。取り消せない操作は Alert Dialog で、ボタンは Destructive、初期フォーカスはキャンセル。ワークスペースの削除など極めて重大な操作は対象の名前の入力を求め、本人確認の代わりにはしない。下の帯に、操作の名前（削除、更新など）だけで分けず、影響・危険度・取り消せるかどうかで決める、とある。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-confirmation"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "content-width",
+      "altEn": "Starting maximum widths depend on the task: data lists and tables have no limit, dashboards use 1440px, typical detail pages 960px, forms and settings 640px, and login or authentication screens 400px. Adjust each page for readability and task efficiency.",
+      "titleEn": "Content Width by Screen Purpose",
+      "width": 1050,
+      "height": 358,
+      "textCellsJa": 7,
+      "sources": [
+        {
+          "path": "docs/web/components/navigation-layout.md",
+          "altJa": "画面の目的に応じた内容の最大幅。データ一覧・テーブルは制限なし、ダッシュボードは 1440px、一般的な詳細画面は 960px、入力フォーム・設定は 640px、ログイン・認証は 400px。初期の基準であり、読みやすさと作業の効率から画面ごとに調整する。",
+          "captionJa": "2. 内容の最大幅"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "create-edit-flow",
+      "altEn": "Validate fields as the user enters data and enable Save only when all validation passes. On submission, capture the values, keep the button size stable, show progress, and prevent duplicate execution. Success updates the baseline and routes according to the task; failure retains input and shows field or form errors; an unknown result requires checking status before another attempt. Short tasks can use a Dialog, simple changes from a list or detail view a Sheet, complex forms a separate page, and a frequently changed single field an inline control.",
+      "titleEn": "Create, Edit, and Save Flow",
+      "width": 951,
+      "height": 622,
+      "textCellsJa": 35,
+      "sources": [
+        {
+          "path": "docs/web/patterns/create-and-edit.md",
+          "altJa": "登録・編集の流れの図。入力（項目ごとに検証する）から、すべての検証が成功すると保存ボタンが有効になり、押すと保存中になる。保存中は、ボタンは同じ大きさで処理中を示し、送信した時点の値を確定し、二重の実行を防ぐ。結果は 3 つに分かれる。1 成功は基準値を更新し、移動先は新規登録なら作成した詳細、一覧からの編集なら元の一覧、設定の変更なら同じ画面、連続の登録なら「登録して次へ」。2 失敗は入力を残し、項目のエラーは項目に、全体のエラーはフォームの上に示す。3 結果が不明は無条件に再実行せず、状態を確かめる。下部に表示の方法として、Dialog は短い操作、Sheet は一覧や詳細からの簡単な登録・編集、別のページは項目が多い・複雑な判断、Inline は頻繁に変える単一の項目を示す。",
+          "captionJa": "登録・編集・保存の流れ"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-create-and-edit"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "dashboard-flow",
+      "altEn": "The dashboard follows five questions in order: current situation in an overview, change in a trend, causes in a breakdown, specific items in detail, and the next action. Strategic, analytical, and operational dashboards emphasize different parts of this flow; not every area is required.",
+      "titleEn": "Dashboard Information Flow",
+      "width": 971,
+      "height": 662,
+      "textCellsJa": 16,
+      "sources": [
+        {
+          "path": "docs/web/patterns/dashboard-layout.md",
+          "altJa": "Dashboard の思考順序を示す図。Overview、Trend、Breakdown、Detail、Action の 5 つの帯が上から下へ並び、それぞれに問いと表示内容がある。右側に Strategic、Analytical、Operational の 3 つの型と厚くする領域を示し、下部に「すべての領域を必須にしない」と記している。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-dashboard-layout"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "data-analysis",
+      "altEn": "Dashboard Layout orders the whole page around how people think. Within it, Metric Overview shows the current state, Period Comparison shows what changed, and Drill-down reveals why and where it changed. Analysis Filters set the subject and period that apply to all three areas.",
+      "titleEn": "How Data Analysis Patterns Fit Together",
+      "width": 971,
+      "height": 471,
+      "textCellsJa": 11,
+      "sources": [
+        {
+          "path": "docs/web/patterns/data-analysis.md",
+          "altJa": "Data Analysis の 5 種類の関係を示す図。上部の点線の枠 Dashboard Layout（考える順に並べる）が画面全体に適用され、その下で Metric Overview（現在の状況を知る）、Period Comparison（何が変化したか）、Drill-down（なぜ・どこで変化したか）が左から右へ並ぶ。下部の帯 Analysis Filters（対象と期間を決める）が 3 つすべての前提になる条件として接続している。",
+          "captionJa": "データ分析を構成する5つのパターンの関係"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "data-browsing",
+      "altEn": "Data browsing proceeds from finding records with search and filters, to inspecting a list and its details, to selecting and acting on multiple records. View switching changes the form of the data display, while loading, refetching, empty, error, and partial-failure states apply across the entire flow.",
+      "titleEn": "Data Browsing Relationships",
+      "width": 971,
+      "height": 475,
+      "textCellsJa": 11,
+      "sources": [
+        {
+          "path": "docs/web/patterns/data-browsing.md",
+          "altJa": "Data Browsing の 5 種類の関係の図。左から右に、Search & Filter（見つける。検索、フィルター、ソート）、List & Detail（確かめる。一覧、詳細、一覧への復帰）、Bulk Actions（まとめて操作する。選択、確認、結果）が矢印でつながっている。List & Detail の上に View Switching（目的に合う形で見る。Table、List、Card、Kanban、Calendar）があり、データ表示の領域に適用することを示している。3 つの段階の下に、全体にわたる帯として Data States（状態を正しく伝える。読み込み、再取得、Empty、Error、部分的な失敗）があり、3 つの段階のすべてに共通することを示している。",
+          "captionJa": "データ閲覧を構成する5つのパターンの関係"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "data-state-transitions",
+      "altEn": "Initial loading leads to data, a no-records Empty state, a zero-results Empty state, or a fetch Error with retry; show a Skeleton only if loading lasts at least 200ms. On refresh, retain existing data but restrict actions on stale data; a failed refresh with unchanged filters keeps the data and shows an Alert and last fetched time, while failure after filter changes must not show data from the previous filters. A partial failure marks only the failed area, and changing account or workspace discards data and starts a fresh load. Restrict actions immediately even when the loading indicator is delayed.",
+      "titleEn": "Data State Transitions",
+      "width": 965,
+      "height": 755,
+      "textCellsJa": 31,
+      "sources": [
+        {
+          "path": "docs/web/patterns/data-states.md",
+          "altJa": "Data States の状態遷移の図。初回読み込み（Skeleton を表示する。200ms 未満なら表示しない）から、取得成功（データを表示する）、未登録（Empty、登録の操作）、検索結果 0件（Empty、条件の変更と解除）、取得失敗（Error、再取得）の 4 つの状態に分かれる。取得成功から、条件の変更や再読み込みで再取得中（既存のデータと更新中を表示し、古いデータへの操作を制限する）に進む。再取得中は、成功すると取得成功に戻り、同じ条件での失敗は再取得の失敗（既存のデータと Alert、最終取得時刻を表示）になり、条件を変えた後の失敗は取得失敗（古い条件のデータを表示しない）になる。部分的な失敗（利用できるデータと、失敗した領域の Alert）は別の状態として示される。どの状態からでも、アカウントやワークスペースを切り替えるとデータを破棄して初回読み込みに戻る。下の帯に、操作の制限はすぐに行い、読み込みの表示だけを 200ms 遅らせる、と書かれている。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-data-states"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "data-states",
+      "altEn": "Initial loading uses row-shaped Skeleton placeholders; an empty dataset prompts the first entry; no search results prompt changing or clearing criteria. A load failure shows its cause and a retry action rather than zero items. During refresh, existing data remains visible with an Updating indication.",
+      "titleEn": "Data States and Next Actions",
+      "width": 950,
+      "height": 545,
+      "textCellsJa": 22,
+      "sources": [
+        {
+          "path": "docs/web/components/data-display.md",
+          "altJa": "データの状態と、表示と次の操作。読み込み中（初めての読み込み）は、行の形の仮の表示（Skeleton）で表の位置と大きさを先に示す。データ未登録（1 件も登録されていない）は、最初の登録を促し、「顧客を登録する」ボタンを置く。検索結果なし（条件に一致しない）は、条件の変更と解除を促し、「条件をすべて解除」ボタンを置く。取得失敗（通信やサーバーの失敗）は、原因と再試行の手段を示し、0 件として表示しない。再取得中（条件の変更、更新の後）は、表示中のデータを残し、「更新中」とだけ示す。",
+          "captionJa": "6. データの状態"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "data-table-anatomy",
+      "altEn": "The table flows from search and filters to removable active filters, then a count row that becomes bulk actions when rows are selected without moving the table. The table pins selection and key columns, supports sorting from headers, and opens row details. Pagination follows below; a nonmodal Sheet alongside the table lets people switch between row details while using the list.",
+      "titleEn": "Data Table Anatomy",
+      "width": 986,
+      "height": 544,
+      "textCellsJa": 17,
+      "sources": [
+        {
+          "path": "docs/web/components/data-display.md",
+          "altJa": "Data Table の構造。上から 1 検索と絞り込み（検索欄、よく使う条件の Select、その他の条件、列の表示）、2 適用中の条件（個別に表示していない条件を解除できる形で示し、すべて解除を置く）、3 件数と一括操作（行を選ぶと同じ行が一括操作に変わり、表の位置は動かない）、4 表（選択の列と主要な列を固定し、見出しで並べ替え、行を押して詳細を開く）、5 Pagination（表示範囲、総件数、表示件数、ページ番号と前後の移動）。表の横に 6 詳細（非モーダルの Sheet）を開き、一覧を操作しながら別の行の詳細に切り替える。",
+          "captionJa": "3. Data Table の構造"
+        },
+        {
+          "path": "docs/web/components/data-table.md",
+          "altJa": "Data Table の構造。上から 1 検索と絞り込み（検索欄、よく使う条件の Select、その他の条件、列の表示）、2 適用中の条件（個別に表示していない条件を解除できる形で示し、すべて解除を置く）、3 件数と一括操作（行を選ぶと同じ行が一括操作に変わり、表の位置は動かない）、4 表（選択の列と主要な列を固定し、見出しで並べ替え、行を押して詳細を開く）、5 Pagination（表示範囲、総件数、表示件数、ページ番号と前後の移動）。表の横に 6 詳細（非モーダルの Sheet）を開き、一覧を操作しながら別の行の詳細に切り替える。",
+          "captionJa": "3. Anatomy"
+        }
+      ],
+      "sitePages": [
+        "docs-component-data-table"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "data-table-flow",
+      "altEn": "Data passes through search and filtering, single-column sorting, and pagination before rows are rendered; server-side processing performs those three steps on the server. Changing criteria returns to page one. Selection is stored by row ID across sorting, filtering, and pages, with a count for selected rows not visible. Bulk actions appear only when at least one row is selected, and destructive actions require confirmation.",
+      "titleEn": "Data Table Operations",
+      "width": 949,
+      "height": 411,
+      "textCellsJa": 20,
+      "sources": [
+        {
+          "path": "docs/web/components/data-display.md",
+          "altJa": "検索、絞り込み、並べ替え、一括操作の関係。データ（全件、または 1 ページ分）から、絞り込み（検索、フィルター）、並べ替え（1 列、昇順・降順・解除）、ページ送り（50 件ずつ）を経て、表示する行を表に描画する。サーバー側の処理では、絞り込みからページ送りまでの 3 つをサーバーが行う。条件を変えたら 1 ページ目に戻す。選択は行の ID で保持し、並べ替え、絞り込み、ページ移動の後も同じ行が選ばれたままにする。表示していない行の選択は件数で示す。一括操作は 1 件以上選んだときだけ表示し、危険な操作は確認してから行う。",
+          "captionJa": "4. 検索、絞り込み、並べ替え、一括操作の関係"
+        },
+        {
+          "path": "docs/web/components/data-table.md",
+          "altJa": "検索、絞り込み、並べ替え、一括操作の関係。データ（全件、または 1 ページ分）から、絞り込み（検索、フィルター）、並べ替え（1 列、昇順・降順・解除）、ページ送り（50 件ずつ）を経て、表示する行を表に描画する。サーバー側の処理では、絞り込みからページ送りまでの 3 つをサーバーが行う。条件を変えたら 1 ページ目に戻す。選択は行の ID で保持し、並べ替え、絞り込み、ページ移動の後も同じ行が選ばれたままにする。表示していない行の選択は件数で示す。一括操作は 1 件以上選んだときだけ表示し、危険な操作は確認してから行う。",
+          "captionJa": "検索と絞り込み"
+        }
+      ],
+      "sitePages": [
+        "docs-component-data-table"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "date-picker-input",
+      "altEn": "For a single date, keep typed text as a draft and commit it on blur or Enter; accept valid dates, show a format error for invalid text, and never roll a nonexistent date such as 2026/02/30 into another date. A range uses separate start and end fields and shows an error when the end precedes the start rather than swapping them. Calculate presets relative to today, and submit both inclusive dates as YYYY-MM-DD.",
+      "titleEn": "Date Picker Input Rules",
+      "width": 952,
+      "height": 592,
+      "textCellsJa": 22,
+      "sources": [
+        {
+          "path": "docs/web/components/advanced.md",
+          "altJa": "Date Picker の日付と期間の入力。単一の日付は、入力中の文字を下書きとして持ち、フォーカスが外れたときか Enter で確定する。正しい日付は値になり、形式の誤りは「YYYY/MM/DD の形式で」と示し、存在しない日付（2026/02/30）は別の日付に繰り越さない。期間は開始日と終了日の欄を分け、終了日 2026/05/01 が開始日 2026/05/10 より前のときはエラーを示し、自動で入れ替えない。プリセット（今日、今月、先月、過去 7 日間）は今日を基準に計算する。送信する値は YYYY-MM-DD で、開始日と終了日を含む。",
+          "captionJa": "フォームの送信"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "drill-down-hierarchy",
+      "altEn": "Analysis moves from the entire business to contract plan, contract term, matching company list, and individual company details. Each level adds a carried-over criterion, displayed in the hierarchy and breadcrumb. Users can open the company list directly without traversing every level; opening a comparison-period point carries over that series' period.",
+      "titleEn": "Drill-down Hierarchy",
+      "width": 971,
+      "height": 509,
+      "textCellsJa": 28,
+      "sources": [
+        {
+          "path": "docs/web/patterns/drill-down.md",
+          "altJa": "Drill-down の階層と条件の引き継ぎを示す図。事業全体、契約プラン別、契約期間別、対象企業一覧、個別企業の詳細の 5 段階が並び、各段階の下に引き継がれる条件のチップが 1 つずつ増えていく。事業全体から対象企業一覧へ階層を省略して直接開ける矢印と、Breadcrumb の例、比較期間側のデータ点から開く場合の注記がある。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-drill-down"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "drill-vs-cross-filter",
+      "altEn": "Selecting a bar cross-filters other charts and the table on the same page while keeping the source chart visible. A separate link drills down to a company list on another page with a breadcrumb. One click must not trigger both actions.",
+      "titleEn": "Cross-filtering and Drill-down",
+      "width": 971,
+      "height": 511,
+      "textCellsJa": 23,
+      "sources": [
+        {
+          "path": "docs/web/patterns/drill-down.md",
+          "altJa": "Drill-down と Cross-filtering の違いを示す 2 つのパネル。左は棒の選択で同じ画面のほかのグラフと表が絞り込まれ、選択元のグラフは消えない。右は別のリンクから Breadcrumb の付いた企業の一覧の画面へ進む。下部に、1 回のクリックで両方を実行せず、操作を分ける、と記している。",
+          "captionJa": "Cross-filtering との区別"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-drill-down"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "empty-states",
+      "altEn": "No data yet prompts the first entry with an Add button; no search results prompts a filter change with Reset filters. Nothing needs attention confirms a normal state without an action. A load failure explains the cause and offers Retry.",
+      "titleEn": "Empty States and Next Actions",
+      "width": 951,
+      "height": 441,
+      "textCellsJa": 15,
+      "sources": [
+        {
+          "path": "docs/web/components/advanced.md",
+          "altJa": "Empty の状態と次の操作。データ未登録は最初の登録を促し、追加ボタンを置く。検索結果なしは条件の変更・解除を促し、条件をリセットのボタンを置く。対応すべき項目なしは正常であることを伝え、操作は置かない。取得失敗は原因と再試行を示し、再試行ボタンを置く。",
+          "captionJa": "7. 空の状態"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "export-scope",
+      "altEn": "All data contains all search results, which contain the current page and other pages; selected rows can span pages. The default export scope depends on the entry point: selected rows from the bulk action bar, all search results from the table, and all data from Settings. Export visible columns by default, and omit a count when it is unknown.",
+      "titleEn": "Export Scope",
+      "width": 950,
+      "height": 471,
+      "textCellsJa": 15,
+      "sources": [
+        {
+          "path": "docs/web/patterns/import-and-export.md",
+          "altJa": "書き出す範囲の図。すべてのデータの中に検索結果のすべてがあり、その中に表示中のページとほかのページがある。選んだ行はページをまたいで選べる。操作の入口ごとの初期の範囲は、一括操作のバーが選んだ行、表の右上が検索結果のすべて、設定の画面がすべてのデータである。件数がわからない場合は件数を示さず、出力する列の初期値は表示中の列である。",
+          "captionJa": "書き出しの対象"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-import-and-export"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "failure-vs-unknown",
+      "altEn": "A save request with a request ID can succeed, fail with confirmation that nothing was processed, or have an unknown result because no response arrived. On failure, keep the input and offer Save again; for an unknown result, do not mark it saved or retry until the request ID is checked. A matching ID means it was saved, while a nonmatching ID permits another save.",
+      "titleEn": "Save Failure and Unknown Result",
+      "width": 1369,
+      "height": 750,
+      "textCellsJa": 24,
+      "sources": [
+        {
+          "path": "docs/web/patterns/system-states.md",
+          "altJa": "処理の失敗と結果不明の違いの図。左の「保存を送る（要求の ID を付ける）」から、成功（応答を受け取った）、失敗（処理されていないことが確か）、結果不明（応答を受け取れなかった）の 3 つに分かれる。成功は「保存しました」（保存済みとして扱う）、失敗は「入力を残す」（「もう一度保存」を置く、自動で再実行しない）、結果不明は「保存済みとして扱わない」（サーバーで処理された可能性、再試行を置かず、結果を確認）へ進む。結果不明は「結果を確認する」（利用者の操作、または接続の回復の後に自動で）へ進み、「ID が一致」なら保存されていた、「ID が一致しない」ならもう一度保存できる、に分かれる。下の帯に、登録・編集・削除・決済・外部送信は、冪等性が保証される場合を除き、結果を確かめる前に再実行しない、と書かれている。",
+          "captionJa": "未保存データと結果不明"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-system-states"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "feedback-choice",
+      "altEn": "Use a Badge for current status or category, an Avatar for a person or organization, and a Tooltip for supplementary information. Use an Alert for important information that must remain visible and a Toast for a temporary action result. A Skeleton preserves the layout while loading, while Progress shows an operation's actual progress.",
+      "titleEn": "Choosing a Feedback Component",
+      "width": 949,
+      "height": 625,
+      "textCellsJa": 19,
+      "sources": [
+        {
+          "path": "docs/web/components/feedback.md",
+          "altJa": "伝えたいことと使うコンポーネントの対応。現在の状態・分類は Badge、人物・組織は Avatar、補足は Tooltip、継続して示す重要な情報は Alert、一時的な操作の結果は Toast、読み込み中の画面の構造は Skeleton、処理の進み具合は Progress。",
+          "captionJa": "1. 使い分け"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "field-anatomy",
+      "altEn": "A Field stacks FieldLabel, input, optional FieldDescription, and FieldError in that order with 8px between parts. The label identifies the field, the description explains what to know before entry, and an error uses text and an icon to state the cause and how to fix it. Field associates the parts automatically; the form decides how to mark required or optional fields.",
+      "titleEn": "Anatomy of a Field",
+      "width": 956,
+      "height": 402,
+      "textCellsJa": 13,
+      "sources": [
+        {
+          "path": "docs/web/components/field.md",
+          "altJa": "入力項目の構造。上から FieldLabel、入力欄、FieldDescription、FieldError。各部分の間隔は 8px。",
+          "captionJa": "3. Anatomy"
+        },
+        {
+          "path": "docs/web/components/forms.md",
+          "altJa": "入力項目の構造。上から 1 FieldLabel（14px、太さ 500。必須・任意の印はフォームで決める）、2 入力欄（高さ 48px、角丸 12px、余白 16px、文字 16px。エラーは枠を destructive）、3 FieldDescription（任意。14px、muted-foreground。入力の前に知っておくこと）、4 FieldError（14px、アイコンと文字。原因と直し方を示す）。各部分の間隔は 8px で、関連付けは Field が自動で行う。",
+          "captionJa": "2. 構造"
+        }
+      ],
+      "sitePages": [
+        "docs-component-field"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "file-upload-flow",
+      "altEn": "Select a file, review its name, size, and format, then start upload with a button. Uploading shows actual progress, followed by upload complete, data processing, and finally complete; 100% upload alone is not completion. An upload failure returns to the start through Retry, Cancel appears only for cancelable work, and an unknown progress percentage is omitted.",
+      "titleEn": "File Upload Flow",
+      "width": 949,
+      "height": 363,
+      "textCellsJa": 16,
+      "sources": [
+        {
+          "path": "docs/web/components/advanced.md",
+          "altJa": "ファイル選択から処理完了までの流れ。選択、確認（名前・大きさ・形式を表示）、アップロード開始（ボタンで開始）、送信中（進捗率を表示）、送信完了、データ処理中、完了の順に進む。送信が 100% でも、処理が終わるまで完了にしない。送信中に失敗した場合は再試行でアップロード開始に戻る。中止は中止できる処理だけに出す。進捗率が不明なときは数値を出さない。",
+          "captionJa": "6. ファイルの登録"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "filter-draft",
+      "altEn": "Search input becomes an applied term after IME composition ends or typing pauses for 300ms; only the latest request result is applied. Selects and Checkboxes apply immediately, return to page one, and fetch again. Opening the filter Sheet copies applied filters into a draft; Apply commits it, while Cancel, Escape, or Close discards the draft and leaves applied filters unchanged.",
+      "titleEn": "Draft and Applied Filters",
+      "width": 980,
+      "height": 544,
+      "textCellsJa": 23,
+      "sources": [
+        {
+          "path": "docs/web/patterns/search-and-filter.md",
+          "altJa": "入力中の条件と適用済みの条件の図。3 つの行で構成される。検索欄の行は、入力値から、IME の変換が確定するか 300ms 入力が止まったときに、適用済みの検索語に進み、次に要求となる。要求では、最新の要求の結果だけを反映し、古い応答は破棄する。即時適用（Select、Checkbox）の行は、操作から適用済みの条件に進み、1 ページ目に戻して再取得する。まとめて適用（Sheet）の行は、適用済みの条件から「開く」で編集中の条件（適用済みのコピー）に進み、「適用」で適用済みの条件に戻る。編集中の条件からは、キャンセル、Escape、閉じるによって、編集中の条件を破棄する（適用済みは変わらない）。",
+          "captionJa": "入力中の条件と適用済みの条件"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-search-and-filter"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "filter-scope",
+      "altEn": "Page-wide period, region, and comparison filters apply to Charts A and B; Chart B adds a local plan filter that narrows its results. Chart C explicitly uses a different period of the past 12 months. Place local filters beside their content, show exceptions near the affected chart, and keep global and local reset scopes separate.",
+      "titleEn": "Global and Local Filter Scope",
+      "width": 970,
+      "height": 551,
+      "textCellsJa": 18,
+      "sources": [
+        {
+          "path": "docs/web/patterns/analysis-filters.md",
+          "altJa": "全体条件と個別条件の適用範囲を示す図。ページ上部の全体条件（期間、地域、比較）を Chart A と Chart B が引き継ぎ、Chart B はプランの個別条件でさらに絞り込む。Chart C は期間が過去 12 か月という例外の条件を持ち、右側に適用範囲の規則を 4 つ並べている。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-analysis-filters"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "form-choice",
+      "altEn": "Use Select for one choice, including two-option choices, and Checkbox for multiple choices, agreement, or an on/off setting saved with a form. Use Switch when an on/off setting takes effect immediately. Use Radio Group only to match an existing screen, not in new forms.",
+      "titleEn": "Choosing Form Controls",
+      "width": 950,
+      "height": 506,
+      "textCellsJa": 12,
+      "sources": [
+        {
+          "path": "docs/web/components/forms.md",
+          "altJa": "選ぶ内容と使うコンポーネントの対応。1 つを選ぶ場合は、選択肢が 2 つでも Select。複数を選ぶ、同意する場合は Checkbox。ON/OFF を保存ボタンで反映する場合は Checkbox。ON/OFF を押した時点で反映する場合は Switch。既存の画面と表現をそろえる場合だけ Radio Group を使い、新しいフォームでは使わない。",
+          "captionJa": "1. コンポーネントの選び方"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "form-columns",
+      "altEn": "Use a single form column, placing only closely related fields such as first and last name or start and end dates on the same row. Group fields by subject and separate fields, groups, and sections with increasing space. Avoid a two-column grid that pairs unrelated fields merely to fill width; narrow layouts remain one column in DOM order.",
+      "titleEn": "Form Columns and Spacing",
+      "width": 950,
+      "height": 687,
+      "textCellsJa": 30,
+      "sources": [
+        {
+          "path": "docs/web/patterns/form-layout.md",
+          "altJa": "フォームの列と間隔の図。左は使う例で、1 列にし、強く関係する項目だけを同じ行に置く。基本情報のまとまりに姓と名が同じ行で並び、その下にメールアドレスがある。契約のまとまりには開始日と終了日、金額と短い単位が同じ行に並ぶ。右の注記に、ラベルと入力欄は 8px、項目の間は 16px、セクションの間は 32〜48px、グループの間は 24〜32px とある。右は避ける例で、空いた幅を埋めるために、会社名と電話番号、住所とメールアドレスなど関係のない項目を 2 列の格子に並べ、関係のない項目が同じ行に並んで読む順序がわかりにくくなると書かれている。下の帯に、狭い領域では 1 列になる（DOM の順序のまま）とある。",
+          "captionJa": "列とまとまり"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-form-layout"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "form-validation-states",
+      "altEn": "A field progresses from untouched through typing, validation, an error or valid value, and revalidation after edits; asynchronous checks can also be pending or unable to verify. A changed dependent field requires another check. Save is disabled for missing required values, errors, pending or unverified checks, composition, saving, unknown save results, or an unchanged edit, and becomes available only after validation passes; submission and the server check conditions again.",
+      "titleEn": "Form Validation States",
+      "width": 951,
+      "height": 1031,
+      "textCellsJa": 44,
+      "sources": [
+        {
+          "path": "docs/web/patterns/create-and-edit.md",
+          "altJa": "入力欄の検証の状態と保存ボタンの状態の図。入力欄は、未操作、入力中、入力を終えた時点の検証、エラーの表示、修正のたびの再検証、正しい値の順に移る。非同期の確認中は、結果が正しいか不正かになるか、確かめられなかった場合（通信の失敗、期限切れ、例外）は保存できず、もう一度確かめる。依存する項目が変わったら確かめ直す。必須の未入力、エラー、確認中、確かめられなかった項目、変換中、保存中、保存の結果が不明、変更のない編集のどれかがあれば保存ボタンは無効で、すべての検証が成功すれば有効になる。保存時は送信の処理でも条件を確かめ、サーバー側でも検証する。",
+          "captionJa": "検証のタイミング"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-create-and-edit"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "form-validation",
+      "altEn": "Do not show errors during initial typing; validate a field on blur, then revalidate each input while its error is visible. Submission validates all fields and shows a summary. Show character-limit feedback while typing, wait until IME composition ends before validating, and validate Select and Checkbox controls on submission and again when their selection changes.",
+      "titleEn": "When to Validate a Form",
+      "width": 965,
+      "height": 276,
+      "textCellsJa": 15,
+      "sources": [
+        {
+          "path": "docs/web/components/forms.md",
+          "altJa": "検証のタイミング。入力中はエラーを出さない。フォーカスが外れたらその項目を検証する。エラーの表示中に入力したら、入力ごとに再検証する。送信したらすべて検証し、概要を出す。例外として、文字数の上限は入力中に知らせる。IME で変換中は確定するまで検証しない。選択式（Select、Checkbox）は送信時に検証し、選び直すと再検証する。",
+          "captionJa": "5. 検証のタイミング"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "forms-workflows",
+      "altEn": "Form Layout provides shared rules for columns, labels, spacing, and actions. Create & Edit and Multi-step Workflow use those rules, and multi-step flows build on creation and editing. Unsaved Changes applies to both; Confirmation applies before dangerous actions; Import & Export uses the multi-step flow for importing.",
+      "titleEn": "Forms and Workflows Patterns",
+      "width": 951,
+      "height": 612,
+      "textCellsJa": 14,
+      "sources": [
+        {
+          "path": "docs/web/patterns/forms-and-workflows.md",
+          "altJa": "Forms & Workflows の 6 つのパターンの関係の図。下の帯に 1 Form Layout（列、ラベル、間隔、操作ボタン）があり、すべてのパターンに共通する土台と書かれている。その上に 2 Create & Edit（登録・編集・保存、保存ボタンの有効化）と 5 Multi-step Workflow（ステップの移動、条件分岐、最終確認）が並び、どちらも Form Layout と同じ配置の規則を使う。Multi-step Workflow から Create & Edit へ「基にする」の矢印がある。2 つを 3 Unsaved Changes（未保存の変更、移動の確認）の破線の枠が囲む。上段の 4 Confirmation（確認と取り消し）は危険な操作を実行する前に Create & Edit へ適用し、6 Import & Export（取り込み、書き出し）は取り込みの流れに Multi-step Workflow を使う。",
+          "captionJa": "フォームと作業の流れを構成する6つのパターンの関係"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "import-flow",
+      "altEn": "Import proceeds through file selection, field mapping, data validation, content review, import, and processing results, with progress shown for upload, parsing, validation, and import. Results can be succeeded, partially failed, failed, or unknown; the user must verify an unknown result. Changing the file invalidates its mapping, validation, and review, and safety validation remains required even if screen steps are skipped.",
+      "titleEn": "Import Process",
+      "width": 951,
+      "height": 556,
+      "textCellsJa": 22,
+      "sources": [
+        {
+          "path": "docs/web/patterns/import-and-export.md",
+          "altJa": "インポートの 6 つの段階の図。1 ファイルの選択、2 項目の対応付け、3 データの検証、4 内容の確認、5 インポート、6 処理の結果の順に進む。各段階の下に処理の状態として、アップロード中から完了、解析中から完了、検証中から完了、インポート中を示す。処理の結果は成功、一部失敗、失敗、結果が不明の 4 つで、結果が不明は利用者が確かめる。下の帯に、ファイルを変えたら対応付け・検証・確認を無効にすること、画面の手順を省いても安全のための検証は省かないこと、とある。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-import-and-export"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "journey",
+      "altEn": "A user starts with a purpose, then moves through understanding the situation, deciding what to do, and taking action before reaching the goal. The sequence shows that the experience extends beyond a single interface.",
+      "titleEn": "The Journey from Purpose to Goal",
+      "width": 949,
+      "height": 202,
+      "textCellsJa": 10,
+      "sources": [
+        {
+          "path": "README.md",
+          "altJa": "目的（達成したいことがある）から、理解（状況が抵抗なく頭に入る）、判断（次に何をするか迷わない）、行動（自然に操作できる）を経て、ゴール（目的を達成する）へ進む流れ",
+          "captionJa": "図"
+        },
+        {
+          "path": "docs/web/registry-gallery/website-verification.md",
+          "altJa": "",
+          "captionJa": "図"
+        }
+      ],
+      "sitePages": [
+        "home",
+        "philosophy"
+      ],
+      "group": "foundation",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "layout",
+      "altEn": "The avoid example arranges identical icon-and-badge cards in a uniform three-column, two-row grid. The use example separates two content groups beneath a large heading through spacing and type hierarchy, with one thin divider between them.",
+      "titleEn": "Layout: Avoid and Use",
+      "width": 950,
+      "height": 448,
+      "textCellsJa": 4,
+      "sources": [
+        {
+          "path": "README.md",
+          "altJa": "避ける例：アイコンとバッジの付いた同じ形のカードを、3列2行の均一なグリッドで並べた画面。使う例：大きな見出しの下に、余白と文字の大きさの差で2つのまとまりを分け、まとまりの間には細い線を1本だけ引いた画面。",
+          "captionJa": "03 区切りは余白から"
+        }
+      ],
+      "sitePages": [
+        "home",
+        "philosophy"
+      ],
+      "group": "foundation",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "list-detail-modes",
+      "altEn": "Use a nonmodal Sheet for quick details while keeping the list available, a separate page for extensive details or complex actions, Split View to inspect several items in sequence, and Inline Expansion for brief details or row comparisons. Edit in a modal Sheet or a separate page for complex editing, and confirm before discarding unsaved changes. Returning from a detail page restores list filters and position.",
+      "titleEn": "List and Detail Display Modes",
+      "width": 969,
+      "height": 440,
+      "textCellsJa": 17,
+      "sources": [
+        {
+          "path": "docs/web/patterns/list-and-detail.md",
+          "altJa": "一覧と詳細の表示方式の図。4 つの模式図が横に並ぶ。Sheet（非モーダル）は簡単な詳細の確認に使い、背景を暗くせず、一覧の別の行に切り替えられる。別ページは情報量が多い詳細や複雑な操作に使い、一覧に戻ると条件と位置を復元する。Split View は連続して複数の情報を処理する場合に使い、一覧と詳細を並べる。Inline Expansion は少量の補足や複数行の比較に使い、行の下に開く。下の帯に、編集はモーダルの Sheet（複雑な編集は別ページ）で行い、未保存の変更は破棄してよいかを確認する、と書かれている。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-list-and-detail"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "list-return",
+      "altEn": "Before opening a detail page, save the list's search term, filters, sort, page settings, vertical and horizontal scroll, and focused row. On return, restore criteria and fetch data first, then restore scroll, then focus the row link; if the row is gone, focus its former position or the search or empty-state action. The product handles persistence and keeps personal data out of the URL.",
+      "titleEn": "Returning to a List",
+      "width": 1009,
+      "height": 637,
+      "textCellsJa": 25,
+      "sources": [
+        {
+          "path": "docs/web/patterns/list-and-detail.md",
+          "altJa": "一覧への復帰と状態復元の図。上段で、一覧から行の名前のリンクで詳細ページへ進み、戻る操作やブラウザの戻る操作で一覧に戻る。一覧から離れるときに保存する項目が左のボックスに並ぶ。項目は、検索語、フィルター、ソート、ページ番号、ページサイズ、縦のスクロール（main）、横のスクロール（表）、フォーカスしていた行の ID と位置である。一覧に戻ったときの復元の順序が右のボックスに示される。順序は、1 条件を戻して取得する、2 取得が終わってからスクロールの位置を戻す、3 行のリンクにフォーカスする、である。行がない場合は、同じ位置の行にフォーカスし、なければ検索欄か Empty の操作にフォーカスする。下の帯に、URL への同期と保存は製品の責務であり、個人情報は URL に入れない、と書かれている。",
+          "captionJa": "一覧への復帰"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-list-and-detail"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "metric-anatomy",
+      "altEn": "A metric requires a name and current value. Unit, comparison with its baseline, target, sparkline, and definition appear only when needed. Four value sizes, from 48px to 20px, reflect the metric's visual priority.",
+      "titleEn": "Metric Anatomy and Priority",
+      "width": 970,
+      "height": 620,
+      "textCellsJa": 24,
+      "sources": [
+        {
+          "path": "docs/web/patterns/metric-overview.md",
+          "altJa": "Metric の情報構成と優先順位を示す図。指標名、現在値と単位、比較値、目標、Sparkline、定義の 6 要素に番号を付けた指標の例と、必須の要素（指標名、現在値）と必要な場合だけの要素の一覧がある。下段に数値の大きさ 48px / 700、36px / 600、28px / 600、20px / 600 の 4 段階を並べている。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-metric-overview"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "multi-select-display",
+      "altEn": "The field shows a prompt for no selections, one or up to three selected names individually, and a count for any remaining choices. The open menu places selected items first and offers search, a selected count, and Clear all. Each selection updates the field without closing the menu.",
+      "titleEn": "Displaying Multi Select Choices",
+      "width": 950,
+      "height": 482,
+      "textCellsJa": 28,
+      "sources": [
+        {
+          "path": "docs/web/components/advanced.md",
+          "altJa": "Multi Select の選択済みの表示。0 件は「選択してください」、1 件は「北海道 ×」、3 件は「東京都 × 神奈川県 × 千葉県 ×」、8 件は「東京都 × 神奈川県 × 千葉県 × 他 5 件」。3 件まで個別に表示し、残りは件数で示す。表示数は変更できる。開いたメニューには検索欄、「8 件を選択中」と「すべて解除」があり、選択済みの項目を先頭に並べる。選ぶたびに欄を更新し、メニューは閉じない。",
+          "captionJa": "3. Multi Select の選択済みの表示"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "nav-structure",
+      "altEn": "A Sidebar on the left leads to primary functions. To its right, a Header shows the current location, Sidebar toggle, and common actions; below it, the Page Title and Primary Action identify the screen's purpose and main action. A Toolbar provides search, filtering, and sorting above Main Content.",
+      "titleEn": "Navigation Layout Structure",
+      "width": 1080,
+      "height": 490,
+      "textCellsJa": 6,
+      "sources": [
+        {
+          "path": "docs/web/components/navigation-layout.md",
+          "altJa": "Sidebar を中心にした画面の構造。左に 1 Sidebar（主要な機能へのナビゲーション）。右の上に 2 Header（現在位置、Sidebar の開閉、共通の操作）。その下に 3 Page Title（この画面の目的）と 4 Primary Action（この画面の主要な操作）。その下に 5 Toolbar（検索、絞り込み、並び替え）。最後に 6 Main Content（情報と操作の対象）。",
+          "captionJa": "1. 業務アプリケーションの基本の構造"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "navigation-order",
+      "altEn": "Consider flat navigation first, then meaningful groups, with two levels as the maximum; reconsider deeper structures using Tabs or a Hybrid Shell. Order items by the user's workflow and thinking sequence, such as Leads, Customers, Opportunities, Quotes, Contracts, Invoices, and Payments received. Home may lead when used exceptionally often; place Settings and Account at the bottom of the Sidebar and avoid grouping by internal system structure.",
+      "titleEn": "Navigation Hierarchy and Order",
+      "width": 950,
+      "height": 560,
+      "textCellsJa": 22,
+      "sources": [
+        {
+          "path": "docs/web/patterns/navigation.md",
+          "altJa": "Navigation の階層と並び順。階層はフラット（原則）、グループ（意味のある分類がある場合）、2 階層（最大）の順に検討する。3 階層以上は避け、Tabs や Hybrid Shell で情報の構造を見直す。並び順は業務の流れとユーザーが考える順にする。例では、使用頻度が極端に高いホームを合理的な例外として先頭に置き、続けて見込み客、顧客、商談、見積もり、契約（ここまで営業）、請求書、入金（請求）と並べる。システムの内部の構造（マスタ、伝票）で分類しない。設定とアカウントは Sidebar の下部に置く。",
+          "captionJa": "階層と並び順"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-navigation"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "notification-channels",
+      "altEn": "A two-axis matrix separates importance from urgency. High-importance, low-urgency items use the notification center and email; high on both axes may use a Dialog, Banner, or Push when immediate action is essential. Low on both axes uses the notification center or a digest, while low-importance, high-urgency action results use inline feedback or a Toast only when the result is not visible. Do not use a Dialog for importance alone, a Toast alone for serious or uncertain outcomes, or every channel for the same message.",
+      "titleEn": "Notification Channels by Importance and Urgency",
+      "width": 929,
+      "height": 632,
+      "textCellsJa": 23,
+      "sources": [
+        {
+          "path": "docs/web/patterns/notifications.md",
+          "altJa": "通知の重要度と緊急性と通知方法の図。縦軸が重要度（下が低、上が高）、横軸が緊急性（左が低、右が高）の 2 × 2 の領域。重要度が高く緊急性が低い領域は「通知センター＋メール」で、後から確かめれば足りる、対象の画面の Alert に残す、例は契約の更新のリマインダー。重要度も緊急性も高い領域は強調されており「Dialog・Banner・Push」で、すぐの判断や対応が不可欠な場合だけ、広い範囲には Banner（System States）、例は新しい端末からのログイン。重要度も緊急性も低い領域は「通知センター・Digest」で、まとめて確かめれば足りる、知らせる必要がなければ履歴だけ、例は新しい機能のお知らせ。重要度が低く緊急性が高い領域は「Inline Feedback・Toast」で、操作に直接関係する一時的な結果、結果が画面に表れない操作だけ Toast、例はメモを保存しました。下の帯に、重要度と緊急性は別々に持ち具体的な値は製品が定義する、重要だというだけで Dialog にしない、部分的な失敗・重大なエラー・結果の不明を Toast だけにしない、同じ情報をすべての方法で重複して知らせない、と書かれている。",
+          "captionJa": "重要度と緊急性"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-notifications"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "notification-lifecycle",
+      "altEn": "A business event proceeds through creating and deduplicating a notification, sending by channel, confirmed delivery where verifiable, reading in the app, and completing the business action on its target screen. The product server handles creation and sending, providers or the OS handle delivery, and the UI records reading separately from task completion. In-app delivery is confirmed when an item appears in the list; email often confirms only sending, and push requires OS or browser permission. Do not delay urgent notifications with Quiet Hours or Digest, or infer delivered or read status from a sent state.",
+      "titleEn": "Notification Lifecycle and States",
+      "width": 1131,
+      "height": 543,
+      "textCellsJa": 29,
+      "sources": [
+        {
+          "path": "docs/web/patterns/notifications.md",
+          "altJa": "通知の生成・配信・閲覧・対応の関係の図。上に「通知の状態（生成済み、送信済み、配信済み、既読、業務の対応完了）を区別する」と書かれている。左から右に 6 つの段階が矢印でつながる：イベント（業務で起きたこと）、生成（通知にするか判断、重複を除く（ID））、送信（チャネルごとに送る、Quiet Hours）、配信（届いたことを確認できる場合）、既読（アプリ内で開く、既読にする）、対応完了（対象の画面で業務を完了する）。既読と対応完了は強調されている。下の線で担い手を示す：イベントから送信までが製品のサーバー（通知の配信の基盤）、配信が事業者・OS、既読が画面（閲覧）、対応完了が業務の画面。生成から配信へ向かう線に「緊急の通知は、Quiet Hours と Digest で遅らせない」と書かれている。その下の表で、アプリ内は一覧で取得できた時点で配信済み、開くか既読の操作で既読。メールは送信済みまでしか確かめられないことが多く、開封を既読として扱わない。プッシュ通知は OS・ブラウザの許可が必要（製品の配信の設定とは別）で、配信の確認を待つ。下の帯に、確認できない状態を推測しない、送信済みを配信済みや既読として示さない、と書かれている。",
+          "captionJa": "通知の状態の区別"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-notifications"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "notification-read-task",
+      "altEn": "Notification read status changes through explicit actions such as opening an individual notification, marking it read, marking all as read, or marking it unread again; merely opening the notification center does not change it. Task status changes on the task's target screen and is managed independently: marking a notification read does not complete the task, and the product decides whether task completion marks the notification read. Deleting or hiding a notification removes only the notification, leaving the underlying business data and pending task counts unchanged.",
+      "titleEn": "Notification Read Status and Task Status",
+      "width": 1012,
+      "height": 571,
+      "textCellsJa": 23,
+      "sources": [
+        {
+          "path": "docs/web/patterns/notifications.md",
+          "altJa": "通知の既読状態と業務対応状態の図。上の段は閲覧の状態（通知の read）で、通知センターと一覧で変わり、開いただけ（通知センターを開く）では変えない。未読（Dot、太字、「未読、」）から既読（表示を通常に戻す）へ、個別の通知を開く、既読にする、すべて既読にする（明示的な操作）の矢印があり、既読から未読へ「未読に戻す」の矢印がある。右に点線の枠で、削除・非表示（通知だけを消す）がある。中央の点線に「独立して管理する（一方を変えても、もう一方は変えない）」と書かれている。下の段は業務の対応の状態（業務のデータの task）で、対象の画面（顧客、処理の結果）で変わり、通知の既読、削除では変えない。対応待ち（例：担当の割り当て）から対応完了（例：顧客に連絡した）へ、対象の画面で業務を完了する、の矢印がある。右に対応なし（お知らせだけ）がある。下の帯に、既読にしても業務は完了しない、業務を完了しても通知を既読にすることは製品が決める、通知を削除・非表示にしても元の業務のデータ（対応待ちの件数など）を変えない、と書かれている。",
+          "captionJa": "既読・未読と業務の対応"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-notifications"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "offline-recovery",
+      "altEn": "Connectivity starts unknown, becomes online only after a successful probe or request response, and moves through offline, reconnecting, or unreachable states when connection checks fail; browser-online alone does not prove reachability. Browser-offline immediately restricts create, update, and delete actions, while the Banner appears only after one second. After reconnection, the product separately checks refetched data and uncertain save results; it must not automatically resend updates with unknown results.",
+      "titleEn": "Connectivity and Recovery States",
+      "width": 1283,
+      "height": 713,
+      "textCellsJa": 39,
+      "sources": [
+        {
+          "path": "docs/web/patterns/system-states.md",
+          "altJa": "オフライン、再接続、復旧確認の状態遷移の図。上部に「実線の箱：useConnectivity の状態。点線の箱：製品が管理する状態（再取得、結果が不明な保存の確認）」と書かれている。上段に左から、未確認（unknown。最初の描画（SSR を含む）、操作を許可しない）、接続（online。疎通の確認か要求の応答、通常の表示）、点線の復旧を確認中（再取得と保存の結果の確認、製品が管理する状態）が並ぶ。下段に左から、オフライン（offline（reason: browser）、登録・更新・削除を制限）、再接続中（connecting。疎通を確認している、間隔を延ばして再確認）、接続できない（offline（reason: unreachable）、「再接続を試す」を待つ）が並ぶ。未確認から接続へは「疎通の確認が成功または要求の応答（reportReachable）」、接続から未確認へは点線で「probe がない場合：要求が通信の失敗（reportFailure）」の矢印がある。未確認からオフラインへ「ブラウザが offline」、未確認から再接続中へ「最初の疎通の確認に失敗」、オフラインから再接続中へ「ブラウザが online（online だけでは接続としない）」の矢印がある。接続から再接続中へ「要求が通信の失敗（reportFailure）」、再接続中から接続へ「疎通の確認が成功または要求の応答」の矢印がある。再接続中から接続できないへ「自動の確認の上限」、接続できないから再接続中へ「「再接続を試す」（check）」の矢印がある。接続から復旧を確認中へ点線で「切断の後に接続した（lastOutage が変わる）」、復旧を確認中から接続へ点線で「確認が終わる（表示した問題だけ、復旧を知らせる）」の矢印がある。下の帯に、どの状態でもブラウザが offline になったらすぐにオフライン（browser）にし、操作の制限もすぐに行う、Banner の表示と読み上げは 1 秒続いてから（短時間の切断と繰り返しでは出さない）、接続の回復とデータの取得の成功を区別する、probe（疎通の確認）がない場合はブラウザが online になると未確認に戻り次の要求の応答で接続になる、接続の回復の後も結果が不明な更新は自動で再実行しない（取得の再開と更新の再実行を区別する）、と書かれている。",
+          "captionJa": "独立して持つ状態"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-system-states"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "onboarding-first-value",
+      "altEn": "After authentication, a user accepts an invitation, creates an organization, completes required setup, or goes directly to the product if already in an organization. The product screen provides a first-use empty state, Getting Started Checklist, and contextual help before the user's task leads to a product-defined first useful outcome, such as adding and confirming a customer. Require only blocking setup before use, defer optional settings or feature-specific setup until needed, and avoid welcome-only or post-creation success screens.",
+      "titleEn": "Onboarding to First Value",
+      "width": 1290,
+      "height": 681,
+      "textCellsJa": 28,
+      "sources": [
+        {
+          "path": "docs/web/patterns/onboarding.md",
+          "altJa": "Onboarding と最初の価値体験の図。左の「認証（ログイン、新規登録）」から 3 つの画面に分かれる。招待の承諾（参加する組織と招待した人）、組織の作成（必須：組織名、任意：招待、データの始め方）、利用開始の前に必要な設定（組織のポリシーの多要素認証など）。3 つの画面はどれも「製品の利用画面（初回利用の Empty State、Getting Started Checklist、Contextual Help）」に進む。所属する組織がある場合は、認証から上を回る矢印で、利用画面へ直接移る。利用画面から「作業」の矢印で「最初の価値体験（製品が定義する。例：最初の顧客を登録し、一覧で確かめる）」に進む。下の段に初期設定の 3 種類が、画面の位置に合わせて並ぶ。利用開始の前に必要（これがないと始められないものだけ）は初回の画面の下、利用開始の後でも可能（初期値で始め、設定の画面で変える）は利用画面の下、特定の機能を使うとき（その機能の画面で求める。支払い方法など）は価値体験の下にある。最下部の帯に、歓迎するだけの画面と、作成の後の成功の画面を挟まない、必要な知識は使うときに示す、と書かれている。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-onboarding"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "overlay-choice",
+      "altEn": "Choose Dialog for short input or editing, Alert Dialog for an important or destructive decision, and Popover for supporting information or a small compound action. Dropdown Menu chooses an action, while Select chooses a value. Use Sheet for list details or editing, Drawer for a short mobile action, and a dedicated page for long or complex work.",
+      "titleEn": "Choosing an Overlay",
+      "width": 950,
+      "height": 682,
+      "textCellsJa": 17,
+      "sources": [
+        {
+          "path": "docs/web/components/overlays.md",
+          "altJa": "目的と使うものの対応。短い入力・編集は Dialog。重要な判断・危険な操作は Alert Dialog。補足の情報・小さな複合操作は Popover。実行する操作を選ぶときは Dropdown Menu で、値を選ぶときは Select。一覧からの詳細の確認・編集は Sheet。モバイルでの短い補助操作は Drawer。長い作業・複雑な編集は専用のページ。",
+          "captionJa": "1. コンポーネントの選び方"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "overlay-closing",
+      "altEn": "Without unsaved changes, clicking outside, pressing Escape, using Close or Cancel, or swiping a Drawer closes the Overlay. With unsaved changes, an outside click keeps it open, while Escape, Close, Cancel, or swipe opens a discard-confirmation Alert Dialog; only the topmost Overlay handles Escape. Continue editing or Escape closes only the confirmation and retains input, while Discard changes also closes the original Overlay. The product supplies the unsavedChanges state, and Cancel on an editing Sheet returns to view mode.",
+      "titleEn": "Closing an Overlay with Unsaved Changes",
+      "width": 952,
+      "height": 634,
+      "textCellsJa": 26,
+      "sources": [
+        {
+          "path": "docs/web/components/overlays.md",
+          "altJa": "閉じる操作と未保存の変更の関係。未保存の変更がなければ、外側のクリック、Escape、閉じるボタンとキャンセル、Drawer のスワイプのいずれでも閉じる。未保存の変更があるときは、外側のクリックでは閉じず、Escape、閉じるボタンとキャンセル、スワイプでは破棄を確かめる。Escape には最前面の Overlay だけが反応する。破棄を確かめる Alert Dialog は「変更を破棄しますか？」と示し、初期フォーカスは「編集を続ける」に当たる。「編集を続ける」と Escape は Alert Dialog だけを閉じて入力を残し、「変更を破棄」は元の Overlay も閉じる。Sheet でキャンセルを押した場合は閲覧に戻る。未保存かどうかは製品が判断し、unsavedChanges で渡す。",
+          "captionJa": "2. 閉じる操作と未保存の変更"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "overlay-mobile",
+      "altEn": "Use a centered Dialog for a brief confirmation, a bottom Drawer for a brief supporting action, a full-screen Sheet for long details or forms, and a dedicated page for a complex task. A mobile screen alone is not a reason to replace a Dialog with a Drawer.",
+      "titleEn": "Choosing a Mobile Overlay",
+      "width": 989,
+      "height": 499,
+      "textCellsJa": 9,
+      "sources": [
+        {
+          "path": "docs/web/components/overlays.md",
+          "altJa": "モバイルでの使い分け。短い確認は中央の Dialog。短い補助操作は下からの Drawer。長い詳細・フォームは全画面の Sheet。複雑な業務は専用のページ。モバイルだからという理由だけで、Dialog を Drawer に変えない。",
+          "captionJa": "4. モバイルでの使い分け"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "overlay-nesting",
+      "altEn": "An Alert Dialog opens above a Dialog on a page. The first Escape closes only the Alert Dialog and returns focus inside the Dialog; the second closes the Dialog and returns focus to the page trigger. Allowed nesting also includes a Select or Popover inside a Dialog and a Dropdown Menu inside a Sheet, with later openings appearing above earlier ones within their layer.",
+      "titleEn": "Nested Overlays and Focus Return",
+      "width": 952,
+      "height": 423,
+      "textCellsJa": 15,
+      "sources": [
+        {
+          "path": "docs/web/components/overlays.md",
+          "altJa": "Overlay の入れ子。ページの上に Dialog、その上に Alert Dialog が重なる。1 回目の Escape では Alert Dialog だけが閉じ、フォーカスは Dialog の中の元の要素に戻る。2 回目の Escape で Dialog が閉じ、フォーカスはページのトリガーに戻る。認める組み合わせは、Dialog の中の Select と Popover、Sheet の中の Dropdown Menu、編集中の変更の破棄を確かめる Alert Dialog。モーダルの面は z-40、浮かぶ要素と通知は z-50 で、同じ層の中では開いた順に前面に重なる。",
+          "captionJa": "3. 入れ子とフォーカスの復帰"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "page-header-anatomy",
+      "altEn": "A Page Header places an optional breadcrumb above the h1 title, optional supporting text below it, and actions on the right with one primary action. It leaves a 32px gap before the main content without a border or Card. When the header area cannot reserve 20rem for the title, the title wraps and actions move below it rather than being hidden; the decision depends on the header area's width.",
+      "titleEn": "Page Header Anatomy",
+      "width": 1160,
+      "height": 620,
+      "textCellsJa": 14,
+      "sources": [
+        {
+          "path": "docs/web/patterns/page-header.md",
+          "altJa": "Page Header の構造。1 Breadcrumb は階層や現在地がわかりにくい場合だけタイトルの上に置く。2 タイトルは 28px / 600 の h1 で、ステータスはその右に置く。3 補足の説明は 14px で、必要な場合だけタイトルの下 8px に置く。4 操作は右に置き、間は 8px で、Primary は 1 つ。5 メインの内容との間は 32px で、境界線と Card は使わない。狭い領域（タイトルに 20rem を残せない場合）では、タイトルが折り返し、操作はタイトルの下へ移る。操作は隠さない。判断は画面の幅ではなく Page Header の領域の幅で行う。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-page-header"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "page-layout-widths",
+      "altEn": "Five content widths serve different tasks: Full Width has no maximum for lists and tables; Wide is 1,440px for analytics and dashboards; Standard is 960px for details and settings; Focused is 640px for forms; Compact is 400px for login and authentication. Inside a Sidebar Shell, content is left-aligned within page padding of 24px on desktop or 16px on mobile. Standalone screens are centered, and products can override the width tokens.",
+      "titleEn": "Page Layout Widths",
+      "width": 974,
+      "height": 648,
+      "textCellsJa": 11,
+      "sources": [
+        {
+          "path": "docs/web/patterns/page-layout.md",
+          "altJa": "Page Layout の 5 種類の幅。1920px の画面に対する割合で示す。Full Width は上限なしで一覧と Table、Wide は 1,440px で分析とダッシュボード、Standard は 960px で詳細と設定、Focused は 640px で登録、編集、フォーム、Compact は 400px でログインと認証に使う。適用範囲の図では、Sidebar の右のメインの領域に、ページの余白 24px を取り、その内側に最大幅の内容の領域を左寄せで置く。ページの余白はデスクトップ 24px、モバイル 16px（PageLayout）。最大幅は余白の内側（page-layout-content）。独立した画面（ログイン）は中央寄せ。製品は --page-width-* で上書きできる。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-page-layout"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "pages-administration-invitation",
+      "altEn": "A pending invitation becomes active when its link is used or expired after its deadline; resending an expired invitation returns it to pending. Pending or expired invitations can be canceled and then disappear from the list. Active and suspended membership alternate through suspend and restore, and either can be removed from the organization without deleting the account or its memberships elsewhere.",
+      "titleEn": "Invitation and Membership States",
+      "width": 1135,
+      "height": 496,
+      "textCellsJa": 30,
+      "sources": [
+        {
+          "path": "docs/web/pages/member-management.md",
+          "altJa": "招待と所属の状態。招待中は、招待のリンクで参加すると有効になる。期限を過ぎると期限切れになり、送り直すと招待中に戻る。招待中と期限切れは、取り消すと取り消しになり、一覧に表示しない。有効と利用停止は、停止と再開で行き来し、どちらも組織から除外できる。除外しても、アカウントは削除せず、ほかの組織の所属は残る。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-page-member-management",
+        "gallery-member-management"
+      ],
+      "group": "pages",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "pages-administration-role-editing",
+      "altEn": "Selecting a role opens its detail view; Edit leads to an edit state and Save returns to detail, while Delete opens confirmation. Create opens the new role's detail after creation. Standard roles, roles assigned to the current user, missing management permission, and unavailable plan features prevent editing. On narrow screens, list and detail alternate and the permission matrix becomes a vertical list by business area.",
+      "titleEn": "Role Management States",
+      "width": 949,
+      "height": 518,
+      "textCellsJa": 26,
+      "sources": [
+        {
+          "path": "docs/web/pages/role-management.md",
+          "altJa": "Role Management の画面の状態。ロールの一覧から選ぶと詳細（mode=view）を表示し、編集（mode=edit）へ進み、保存すると詳細に戻る。詳細から削除の確認を開く。作成（mode=new）は、作成の後に詳細を開く。編集できないロールは、標準のロール、自分が持っているロール、管理する権限がない場合、契約プランの機能がない場合。狭い画面では、一覧と詳細を切り替え、Matrix を業務の領域ごとの縦の一覧にする。",
+          "captionJa": "目的と利用者"
+        }
+      ],
+      "sitePages": [
+        "docs-page-role-management",
+        "gallery-role-management"
+      ],
+      "group": "pages",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "pages-administration-role-impact",
+      "altEn": "Select permission changes, review the affected members and gained or lost actions, then save with the reviewed impact key. If the affected members change, review again even when their count stays the same; if the save result is unknown, query it rather than resending. After the authorization version advances, affected users' next requests use the new permissions, and open screens hide protected content and block actions while permissions are refetched.",
+      "titleEn": "Reviewing a Role Permission Change",
+      "width": 1161,
+      "height": 496,
+      "textCellsJa": 29,
+      "sources": [
+        {
+          "path": "docs/web/pages/role-management.md",
+          "altJa": "ロールの権限の変更の流れ。変更を選び、影響を確かめ（影響を受けるメンバーと人数、増える操作と減る操作）、確かめた影響のキーを送って保存し、認可の版を進めて対象の次の要求から反映する。保存の後で影響が変わった場合は、人数が同じでも対象が違えば確かめ直す。結果が不明の場合は、自動で送り直さず照会する。反映すると、業務イベントと、変更された本人への通知を作る。権限の確認中は、保護された内容を表示せず、入力は保ち、操作を止める。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-page-role-management",
+        "gallery-role-management"
+      ],
+      "group": "pages",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "pages-analytics-comparison",
+      "altEn": "Point-in-time metrics compare matching period end dates; period totals and rates use either calendar periods or equal elapsed days, with rate differences in percentage points and denominators shown. Unfair, missing, non-finite, or overlapping comparisons show a reason instead of a change and never silently switch comparisons. Targets are separate from comparisons and apply only to an unfiltered full month; a zero or negative baseline uses an absolute difference, and a zero target is distinct from an unset target. Line styles distinguish current, comparison, target, and incomplete intervals.",
+      "titleEn": "Comparison Rules by Metric Type",
+      "width": 971,
+      "height": 618,
+      "textCellsJa": 28,
+      "sources": [
+        {
+          "path": "docs/web/pages/comparison-report.md",
+          "altJa": "指標の種類ごとの比較の方式。時点の値（MRR、契約企業数）は同じ時点（期間の最終日と、比較期間の最終日）。期間の合計（売上、解約した企業）と率（解約率）は、分析の条件の方式（暦の期間、または同じ経過日数。率の差は pt で、分母も示す）。増減を示さず理由を示す場合：公平でない比較（今日を含む、日数が異なる暦の期間）、比べられない値（欠損、有限でない値）、使えなくなった比較（期間が重なる。黙って別の比較にしない）。比較の対象と表記：前月、前四半期、前年同期、直前の同じ長さの期間、期間の指定、比較しない。目標は別の条件で、1 か月の全体の期間で、絞り込みがない場合だけ。基準値が 0 か負の場合は実数差。目標 0 は未設定とは別。線の種類で現在、比較期間、目標、集計の途中の区間を区別する。",
+          "captionJa": "比較の意味"
+        }
+      ],
+      "sitePages": [
+        "docs-page-comparison-report",
+        "gallery-comparison-report"
+      ],
+      "group": "pages",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "pages-analytics-drill",
+      "altEn": "Build detail criteria by intersecting the actual aggregation period, page-wide filters, breakdown selection, and selected category; treat Other as its included set of categories. Pass that intersection to analytics.details. Show matching details with count and population differences while excluding records the user cannot view; if criteria do not overlap, show no matches rather than all records.",
+      "titleEn": "Passing Criteria to Detail",
+      "width": 1162,
+      "height": 528,
+      "textCellsJa": 22,
+      "sources": [
+        {
+          "path": "docs/web/pages/drill-down-detail.md",
+          "altJa": "明細の条件は、集計に実際に使った値の積集合にする。実際の期間（応答の meta の期間。相対期間も固定の日付）、ページ全体の条件（プラン、地域、契約期間、担当者）、内訳の選択（推移と明細にだけ適用）、選んだ区分（区分の集合。「その他」は含まれる区分）を合わせて、analytics.details にそのまま渡す。重なる場合は明細を示し、件数と指標の値・母集団の違いを示し、閲覧の権限がない明細は除いて方針に従い件数を示す。重ならない場合は対象なし（conflict）で、全件の明細にしない。",
+          "captionJa": "条件の引き継ぎ"
+        }
+      ],
+      "sitePages": [
+        "docs-page-drill-down-detail",
+        "gallery-drill-down-detail"
+      ],
+      "group": "pages",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "pages-analytics-flow",
+      "altEn": "Analysis Overview and Comparison Report share filters and lead to Drill-down Detail with the actual aggregation period, filters, and selected segment. Detail shows the source metric, counts, search and sorting, and quick details; its Sheet can open customer details or editing in Data Management. Returning restores filters, breakdown selection, scroll, and focus to the originating link.",
+      "titleEn": "Analysis Page Flow",
+      "width": 1310,
+      "height": 646,
+      "textCellsJa": 23,
+      "sources": [
+        {
+          "path": "docs/web/pages/analytics.md",
+          "altJa": "Analysis Overview（主要な指標、推移、内訳、明細の上位と次の操作）、Comparison Report（現在の期間と比較期間、主要な差、時系列、分類別の差と増減の内訳、詳細表）、Drill-down Detail（元の指標と条件、件数と母集団の違い、検索・並べ替え・ページ、簡易の詳細）の 3 つの画面。Overview と Comparison は同じ条件で行き来する。両方から、実際に集計した期間、条件、選んだ区分を引き継いで明細へ進む。明細から戻ると、条件、内訳の選択、スクロール、押したリンクへのフォーカスを復元する。明細の Sheet から、Data Management の顧客の詳細と編集へ進む。",
+          "captionJa": "分析の流れ"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-authentication-first-value",
+      "altEn": "Initial Setup requires an organization name, then offers optional region and fiscal-year settings with defaults before entering the application. A Getting Started Checklist presents permitted tasks and derives completion from actual data, so clicking a task button or hiding the checklist does not complete a task. Creating a customer and verifying it in the list and details is the first useful outcome, reflected automatically in the checklist.",
+      "titleEn": "Initial Setup and First Value",
+      "width": 1404,
+      "height": 752,
+      "textCellsJa": 34,
+      "sources": [
+        {
+          "path": "docs/web/pages/authentication-and-onboarding.md",
+          "altJa": "初回の利用と最初の価値の図。Initial Setup（最大 640px、Multi-step Workflow）の 1. 組織を作成（必須。組織名だけ、入力するまで次へ進めない、Enter で誤りを示す）から、次へで 2. 地域と会計年度（任意。初期値は日本時間、4 月始まり。変えずに作成できる。あとで組織の設定で変更）へ進み、作成で利用画面の Getting Started の Checklist（実際のデータから完了を求める、権限のない作業は表示しない、非表示は完了ではない、画面の上部に 08 が最初の画面に置く）へ進む。作業のボタンは、作業の画面へ移るだけで、押しても完了にしない：最初の顧客を登録する（Record Create）、既存の顧客を取り込む（Import）、最初の契約を登録する（Data List）、メンバーを招待する（Member Management）。顧客を登録すると、最初の価値（顧客を登録し、一覧と詳細で確かめる。完了は Checklist に自動で反映）に着く。左に評価の基準（Time to First Value、Activation Rate、Setup Completion Rate、Step Drop-off、継続率。計測の仕組みは作らない）。",
+          "captionJa": "4. 初回の利用と、最初の価値"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-authentication-flow",
+      "altEn": "Sign In may require multi-factor authentication before choosing a destination; users needing no additional verification proceed directly. Destination selection sends users without an organization to Initial Setup, otherwise to an allowed return destination or the first screen. Sign Up without an invitation verifies email before Initial Setup, while invitation sign-up joins an existing organization and skips it. Account Recovery returns to Sign In after reset, and an unverified account returns to email verification.",
+      "titleEn": "Authentication Flow",
+      "width": 1600,
+      "height": 690,
+      "textCellsJa": 45,
+      "sources": [
+        {
+          "path": "docs/web/pages/authentication-and-onboarding.md",
+          "altJa": "認証の分岐の図。左の列に認証の前の 3 つの画面（Sign In、Sign Up、Account Recovery）。Sign In から、必要な場合は多要素認証へ進み、一致すると「移動先を決める」へ進む。追加の確認が不要な利用者は、上を回る破線で直接「移動先を決める」へ進む。移動先を決めるは、組織に所属していない利用者を Initial Setup へ、復帰先を現在の権限で開ける場合は復帰先へ、それ以外は最初に開く画面へ移す。Sign Up は、招待なしの場合はメールアドレスの確認を経て Initial Setup へ、招待から登録した場合は既存の組織に参加し、Initial Setup を通らずに利用画面へ移る。Account Recovery は、再設定の後に、知らせを示して Sign In へ戻る。確認が済んでいないアカウントのログインは、破線でメールアドレスの確認へ戻る。",
+          "captionJa": "2. 認証の分岐"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-authentication-reauth",
+      "altEn": "When a protected page loses its session, the shell removes that page without showing sensitive data, keeps input and the ID of an unknown-result request in memory, and opens reauthentication. After the same user signs in, the shell checks current authorization before restoring input and queries the request with the same ID; an applied result opens the app, an unreceived request can be sent with that ID, and a failed query must be retried without showing input. A different user receives the first screen, with the previous user's input and request discarded and no query or resend.",
+      "titleEn": "Reauthentication and Safe Restoration",
+      "width": 1131,
+      "height": 698,
+      "textCellsJa": 41,
+      "sources": [
+        {
+          "path": "docs/web/pages/authentication-and-onboarding.md",
+          "altJa": "再認証と安全な復帰の図。利用中の保護された画面（Initial Setup の入力、結果が不明な作成の要求。入力と要求の ID はメモリに保持）から、期限切れで「枠が保護された画面を外す」（未保存の確認を出さない releaseAll、背後に機密のデータを描画しない、結果が不明な要求は捨てない）へ進み、「もう一度ログイン」（前の利用者のメールアドレスを固定、多要素認証も求める、別のアカウントでログインできる）へ進む。同じ利用者は、枠が元の画面を作り直し、現在の認可で確かめてから入力を復元する。要求がある場合は、結果が不明な作成を同じ ID で照会し、処理済みなら利用画面へ、届いていなければ同じ ID で送れる。照会に失敗した場合は、入力を表示せず、照会をやり直す。別のアカウントでログインした場合は、枠が最初の画面に置き換え、前の利用者の入力と要求を破棄し、照会も再送信もしない。左に、枠が置き換えた画面（ログインしていない、所属がない）では、replacedFrom に元の移動先があり、完了の後に画面は移動せず、枠が元の移動先を表示する、と書かれている。",
+          "captionJa": "3. 再認証と安全な復帰"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-dashboard-connections",
+      "altEn": "The default page after login opens Strategic Dashboard, while a job notification opens Operational Dashboard for its job ID. Strategic Dashboard links to analysis, comparison, drill-down, and filtered data lists; Operational Dashboard links to import results and customer records. Navigation preserves relevant period, filters, selection, and position so returning restores the prior dashboard state.",
+      "titleEn": "Dashboard Navigation",
+      "width": 1171,
+      "height": 906,
+      "textCellsJa": 19,
+      "sources": [
+        {
+          "path": "docs/web/pages/dashboard.md",
+          "altJa": "Dashboard の 2 つの Page と、ほかの画面の間の移動。ログインの後の既定の画面（Sidebar）から Strategic Dashboard へ、ジョブの通知から Operational Dashboard（jobId）へ移る。Strategic Dashboard からは、Analysis Overview、Comparison Report、Drill-down Detail（指標、期間、条件、区分、source）、Data List（契約中、地域、プラン）へ移る。移動の前に位置と選択を記録する。Operational Dashboard からは、Import（jobId：取り込みの結果）と Record Detail（customerId：申込の顧客）へ移る。2 つの Page の間は、Integration Review が Sidebar で接続する。ほかの担当の Page は、個別のプレビューでは検証用の表示になる。",
+          "captionJa": "画面の間の移動"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-dashboard-flow",
+      "altEn": "Strategic Dashboard presents key metrics, the selected metric's trend, MRR changes and breakdowns, items needing review when present, and a next action. Operational Dashboard starts with items needing attention, then today's status, applications awaiting processing, and job status. Both layouts keep this order when they collapse to one column on narrow screens.",
+      "titleEn": "Strategic and Operational Dashboard Layouts",
+      "width": 1142,
+      "height": 888,
+      "textCellsJa": 40,
+      "sources": [
+        {
+          "path": "docs/web/pages/strategic-dashboard.md",
+          "altJa": "Strategic Dashboard と Operational Dashboard の、領域の順。Strategic Dashboard は、主要な指標（現在の状況）、選んだ指標の推移、MRR の増減とプラン別・地域別の内訳、確認が必要な事項（対象がある場合だけ）、次の操作の順。Operational Dashboard は、対応が必要な事項、今日の状況（状況と進捗）、処理を待っている申込、システムの処理の状況（ジョブ）の順。どちらも最大幅は 1440px で、狭い画面では 1 列にし、並びの順は変えない。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-page-strategic-dashboard",
+        "gallery-strategic-dashboard"
+      ],
+      "group": "pages",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "pages-data-management-flow",
+      "altEn": "From Data List, selecting a row opens quick detail in a Sheet, opening detail goes to Record Detail, and creating goes to Record Create. Record Detail leads to Record Edit and back after saving or leaving; a created customer replaces the create page with that customer's detail. Returning to Data List restores its search, filters, sorting, page, selection, scroll position, and focus. Contract creation and import belong to other screens and show verification views until connected.",
+      "titleEn": "Data Management Navigation",
+      "width": 1110,
+      "height": 654,
+      "textCellsJa": 21,
+      "sources": [
+        {
+          "path": "docs/web/pages/data-management.md",
+          "altJa": "Data List から、行を選ぶと簡易の詳細（Sheet）、詳細を開くと Record Detail、登録で Record Create へ移る。Record Detail から編集で Record Edit、保存か戻るで Record Detail へ戻る。Record Create は、登録した顧客の Record Detail に置き換わる。Record Detail から戻ると、Data List の条件と位置を復元する。契約の登録と取り込みは、ほかの担当の画面で、未接続の間は検証用の表示になる。",
+          "captionJa": "画面の間の移動"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-data-management-structure",
+      "altEn": "Data List orders heading and creation, search and filters, count and actions, table, pagination, and quick detail, emphasizing the table. Record Detail emphasizes status before basic information, contracts, and business history. Record Create emphasizes company name and duplicate checking before region, assignee, optional contacts and notes, and save guidance. Record Edit uses the same field order and highlights version-detected changes by another person, showing both values before saving.",
+      "titleEn": "Structure of Four Data Pages",
+      "width": 1371,
+      "height": 832,
+      "textCellsJa": 54,
+      "sources": [
+        {
+          "path": "docs/web/pages/data-management.md",
+          "altJa": "4 つの Page の情報の順序。Data List：見出しと登録、検索と絞り込み、件数と操作、表（強調）、ページ送り、簡易の詳細。Record Detail：会社名と操作、状態（強調）、基本の情報、契約、業務の履歴。Record Create：会社名（強調。重複を確かめる）、地域、担当者、連絡先とメモ（必要なときに開く）、保存できない理由と操作。Record Edit：登録と同じ項目と順序、ほかの人の変更（強調。版で検出し、両方の値を示す）、保存できない理由と操作。",
+          "captionJa": "4 つの Page の構成"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-data-model",
+      "altEn": "Users can belong to multiple organizations, while each organization bounds its data and authorization and contains members, roles, invitations, settings, customers, contracts, targets, applications, jobs, business events, and notifications. Customers and contracts are separate records: one customer can have many contracts, and MRR, contracted-company counts, and churn are calculated from contracts, so creating a customer alone does not change MRR. An application may refer to a customer, import jobs create customers, business events store values at event time for a customer or contract, and only one notification is created per event–recipient pair.",
+      "titleEn": "Reference Application Data Model",
+      "width": 1250,
+      "height": 632,
+      "textCellsJa": 32,
+      "sources": [
+        {
+          "path": "docs/web/pages/reference-contract.md",
+          "altJa": "共通の業務モデル。利用者は組織をまたぐ。組織は、データと認可の境界で、メンバー、ロール、招待、設定、顧客、契約、目標、申込、ジョブ、業務イベント、通知を持つ。顧客は複数の契約を持つ。集計（MRR、契約企業数、解約）は、契約から計算する。申込は顧客を任意で参照し、ジョブは取り込みで顧客を登録し、業務イベントは顧客と契約を対象として発生した時点の値を保存し、通知は業務イベントと宛先の組に 1 件だけ作る。",
+          "captionJa": "2. 業務モデル"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-integration-app",
+      "altEn": "ReferencePreview provides one simulated backend to 20 page types. Authentication pages use Minimal Shell; organization pages use App Shell with navigation, account and notification controls, a System Banner, and a Getting Started Checklist on Home. The Sidebar exposes seven task-oriented entries rather than every page type. Individual previews use the same Pages and integration with a separate simulated backend for each page.",
+      "titleEn": "Reference Application Structure",
+      "width": 1151,
+      "height": 1242,
+      "textCellsJa": 32,
+      "sources": [
+        {
+          "path": "docs/web/pages/integration-review.md",
+          "altJa": "Reference Application の構成。1 つの模擬のバックエンドを、枠（ReferencePreview）が 20 種類の画面に渡す。認証の画面は Minimal Shell、組織の画面は App Shell（Sidebar、アカウントメニュー、通知センター、System Banner、ホームの上部の Getting Started の Checklist）で囲む。Sidebar の入口は、ホーム、業務の状況、顧客、分析、取り込み、管理（メンバー、ロール）、設定の 7 つで、20 種類すべては並べない。個別のプレビューは、同じ Page と同じ接続を、ページごとに独立した模擬のバックエンドで描画する。",
+          "captionJa": "2. Reference Application"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-integration-flows",
+      "altEn": "Sign-in or sign-up leads users without an organization through Initial Setup to Home, where Getting Started appears; users with an organization proceed to their post-login screen. Data List leads to quick detail, Record Detail, editing, and creation; returning restores filters, page, selection, scroll, and focus, while creating a customer leaves MRR unchanged until a contract is created. Analysis moves from overview to comparison to drill-down and record detail; Import leads to processing results and Notification Center, with uncertain jobs queried rather than rerun. Notification delivery settings and role changes govern which notifications, screen entry points, and actions are available, and organization switches must not mix data across scopes.",
+      "titleEn": "Reference Application Navigation Flows",
+      "width": 1249,
+      "height": 1048,
+      "textCellsJa": 36,
+      "sources": [
+        {
+          "path": "docs/web/pages/integration-review.md",
+          "altJa": "主な画面の移動。Sign In と Sign Up から、組織がない利用者は Initial Setup を経てホームへ。ホームの上部に Getting Started。Data List から簡易の詳細、Record Detail、Record Edit へ進み、戻ると条件、ページ、選択、スクロール、フォーカスを復元する。Record Create で登録しても MRR は変わらず、Record Detail から契約の登録をすると、ホームと分析の MRR が変わる。Analysis Overview、Comparison Report、Drill-down Detail、Record Detail の順に進み、戻ると明細の行へフォーカスが戻る。Import から処理の結果、通知センターへ。Operational Dashboard から取り込みの結果を開く。結果が不明のジョブは照会する。Notification Settings でアプリ内の配信を止めた種類は通知センターに届かない。Member と Role の変更で、関連する画面の入口と操作が保護される。",
+          "captionJa": "3. 統合の流れ"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-layers",
+      "altEn": "Individual previews and the Reference Application render the same Registry Page implementation. A Page accepts typed data, callbacks, and state without containing simulated data, routing, or an API, and the Registry has no dependency on preview code. Each individual preview has a separate simulated backend instance, while the Reference Application shares one instance across connected Pages.",
+      "titleEn": "Reference Page Layers",
+      "width": 930,
+      "height": 626,
+      "textCellsJa": 18,
+      "sources": [
+        {
+          "path": "docs/web/pages/overview.md",
+          "altJa": "個別のプレビューと Reference Application の両方が、Registry の同じ Page の実装を描画する。Page は、型付きのデータ、コールバック、状態を受け取り、模擬のデータ、ルーター、API を含まない。個別のプレビューは、ページごとに独立した模擬のバックエンドのインスタンスを持つ。Reference Application は、1 つのインスタンスを共有する。Registry から preview への依存はない。",
+          "captionJa": "Reference Pages と Reference Application"
+        }
+      ],
+      "sitePages": [
+        "gallery",
+        "gallery-reference-application"
+      ],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-request-result",
+      "altEn": "A change request is accepted, validated for session, membership, permissions, target organization, and version, executed, then answered. The caller receives a confirmed rejection, success, per-target batch result, or an exception whose processing outcome is unknown. For an unknown result, do not retry automatically: query operations.status with the same operationId and current authorization to learn whether it was applied, rejected, or not found; only not-found can be sent again.",
+      "titleEn": "Change Request Results",
+      "width": 1120,
+      "height": 693,
+      "textCellsJa": 37,
+      "sources": [
+        {
+          "path": "docs/web/pages/reference-contract.md",
+          "altJa": "変更の要求は、受け付け、検証（セッション、所属、権限、対象の組織、版）、実行、応答の順に処理される。呼び出した側は、確定した失敗（戻り値 rejected。処理されていない）、成功（戻り値 succeeded）、複数の対象の結果（戻り値 batch。一部だけ成功した場合を含む）、結果が不明（例外。処理されたかはわからない）のどれかを受け取る。結果が不明の場合は、自動で再実行せず、同じ operationId と現在の認可で operations.status を照会する。照会の結果は、applied（処理されていた）、rejected（拒否されていた）、not-found（届いていない。もう一度送れる）のどれかになる。",
+          "captionJa": "6. 要求の結果"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-routes",
+      "altEn": "Three public routes cover Sign In, Sign Up, and Account Recovery; Initial Setup requires a session; 16 other page types require both a session and active organization membership. Users who sign in, join by invitation, or create an organization enter workspace pages. Users without membership, including those signing up without an invitation, create an organization in Initial Setup.",
+      "titleEn": "Page Route Access",
+      "width": 1256,
+      "height": 662,
+      "textCellsJa": 10,
+      "sources": [
+        {
+          "path": "docs/web/pages/reference-contract.md",
+          "altJa": "20 種類の移動先。ログインの前（public）に開く Sign In、Sign Up、Account Recovery。ログインの後（session）に開く Initial Setup。ログインと、組織への有効な所属（workspace）が必要な 16 種類：Dashboard の 2 種類、Data Management の 4 種類、Analytics の 3 種類、Workflows の 2 種類、Settings の 3 種類、Administration の 2 種類。ログインすると、招待から登録すると、または組織を作成すると、組織への所属が必要な画面へ移る。組織に所属していない利用者（招待のない登録を含む）は、Initial Setup で組織を作成する。",
+          "captionJa": "11. 画面の移動の契約"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-settings-inheritance",
+      "altEn": "An effective setting takes the first available value in this priority order: product requirement, organization policy, personal setting, organization default, then product default; the Switch shows that value and its source. Fixed items are read-only with an explanation, personal choices remain stored while fixed, and Reset to default removes only in-scope personal choices. Product delivery settings, device notification permission, and in-app read status are separate: disabling in-app delivery prevents notification creation, and email delivery does not mark a notification as read. Evaluate notification times in the organization's time zone, carry quiet hours past midnight when needed, and retain their times when switched off.",
+      "titleEn": "Settings Inheritance and Notification Delivery",
+      "width": 1284,
+      "height": 584,
+      "textCellsJa": 29,
+      "sources": [
+        {
+          "path": "docs/web/pages/settings.md",
+          "altJa": "実際に適用される値の決まり方。左ほど優先し、値がない場合だけ右の値を使う：製品の必須（無効にできない通知。アプリ内のセキュリティ）、組織のポリシー（メンバーは変えられない。例：セキュリティのメール）、個人の設定（利用者が選んだ値。固定の間も保持する）、組織の標準（個人で選んでいない項目。Organization Settings）、製品の標準（組織が決めていない項目）。5 つから破線が、Switch に示す値（実際に適用される値）と、その出所の枠に入る。固定の項目は readOnly にして理由を示し、個人の値が標準と異なる項目は「あなたが選んだ設定です（標準：…）」と示す。「標準に戻す」は範囲の項目だけ個人の設定を外し、固定の項目は送らない。下の段は、配信と既読は別であることを示す。製品の配信の設定（この画面で保存する値。メールとプッシュ通知は送らない、模擬）、端末の通知の許可（OS、ブラウザの設定。この画面では求めない。届かないことだけを示す）、通知の既読（アプリ内で通知を開いたとき。メールで届いても既読にならない）。注記：アプリ内の配信が無効な種類の通知は作られない（通知センターに反映される）。時刻は組織のタイムゾーンで判定し、開始が終了より遅い場合は翌日の終了の時刻までとする。親をオフにしても時刻は保持する。",
+          "captionJa": "継承と通知の配信"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-settings-navigation",
+      "altEn": "Sidebar Settings, the account menu, settings search, and links from other screens lead into a shared category list. Personal categories lead to Profile and Notification Settings; organization categories lead to Organization Settings, Member Management, and Role Management. In a narrow viewport, the category list and individual page alternate; returning preserves input and focuses the previously opened link, while choosing another category navigates to its page.",
+      "titleEn": "Settings Navigation",
+      "width": 1139,
+      "height": 782,
+      "textCellsJa": 30,
+      "sources": [
+        {
+          "path": "docs/web/pages/settings.md",
+          "altJa": "設定のナビゲーション。左は入口で、Sidebar の「設定」（プロフィールを開く）、アカウントメニュー（「プロフィール」「通知の設定」）、設定の検索（項目へ移動。route の item）、通知やほかの画面のリンク。中央はカテゴリの一覧で、3 つの Page で同じ。個人の設定（利用者の名前）にプロフィールと通知、組織の設定（組織の名前）に組織、メンバー、ロール。右は移動先で、Profile Settings（settings.profile）、Notification Settings（settings.notifications）、Organization Settings（settings.organization）と、破線の Member Management（admin.members）、Role Management（admin.roles）。下は狭い領域で、カテゴリの一覧と個別のページを行き来する。一覧は同じ Page の中の表示で入力は残り、戻ると開いていたリンクへ、移ると見出しへフォーカスが移る。ほかのカテゴリを選ぶとその Page へ移動し、戻る操作で一覧に戻る。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-settings-save-units",
+      "altEn": "Profile Settings explicitly saves a name, instantly saves display fields, and checks password changes by operationId after reauthentication; Organization Settings explicitly saves organization information and instantly saves defaults or security policy; Notification Settings instantly saves each type–channel choice and explicitly saves digest and quiet hours. Every save compares versions. On success show the server value; on definitive failure revert an instant change but retain explicit form input; on conflict keep the input for review; on an unknown result keep it and query before resending. Prompt before leaving an explicit-save form with unsaved changes, and ignore responses from a previous user or organization scope.",
+      "titleEn": "Settings Save Units and Results",
+      "width": 1135,
+      "height": 622,
+      "textCellsJa": 38,
+      "sources": [
+        {
+          "path": "docs/web/pages/settings.md",
+          "altJa": "保存の単位。Profile Settings は、氏名の明示的な保存、表示（言語、密度、最初の画面）の項目ごとの即時保存、パスワードの変更（再認証の後、operationId で照会）。Organization Settings は、組織の情報の明示的な保存、組織の標準（言語、通知）とセキュリティのポリシーの項目ごとの即時保存（強める変更は保存の前に確かめる）。Notification Settings は、種類 × チャネルの即時保存、標準に戻す（changeMany、項目ごとの結果）、まとめて受け取る設定と控える時間の明示的な保存。即時保存と明示的な保存は、すべて版を照合する。保存の結果は、成功（サーバーの値を表示）、確定した失敗（即時は戻す、明示は入力を残す）、競合（戻さない、確認する）、結果が不明（戻さない、照会まで送らない）。明示的な保存のフォームは、未保存の変更として移動の前に確かめる。",
+          "captionJa": "保存の単位"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-workflows-import",
+      "altEn": "The workflow moves from file selection and column mapping through server validation of every row, review of counts and exclusions, and results; import starts at Review and earlier steps then close. File or mapping changes invalidate earlier validation, while a job reports actual progress and distinguishes cancellation requested from canceled. Reconcile results against submitted rows: retry only eligible failures, check an unknown result without retrying, and show response conflicts instead of presenting success.",
+      "titleEn": "Customer Import Workflow",
+      "width": 1137,
+      "height": 710,
+      "textCellsJa": 41,
+      "sources": [
+        {
+          "path": "docs/web/pages/import.md",
+          "altJa": "取り込みの手順の図。1 ファイル（選ぶと読み込む。行番号を保つ）、2 対応付け（列は位置の key。曖昧な列は選ばせる）、3 検証（全行をサーバーで。行番号、項目、直し方）、4 確認（件数と除く行。検証した行だけを送る）、5 結果（実際の進捗、照合した件数）。取り込みは内容の確認で始め、始めた後は前の手順へ移れない。ファイルを替えたら前のファイルの対応付けと検証を使わず、対応付けを変えたら検証をやり直し、遅れて届いた古い応答は使わない。ジョブは模擬の時計で数行ずつ処理し、待機中・処理中から、キャンセルを要求しました（停止の確認ではない）、キャンセルしました（処理済みの行は残る）へ進む。終わった後の結果は reconcileImportResult で送った行と照合し、成功（顧客の一覧へ。契約は変わらない）、一部失敗・失敗（再試行できる行だけを再処理。すべて正常な場合だけの方式と方式がわからないジョブは、すべての失敗が再試行できる時だけ。失敗した行を保存できる）、結果が不明（行の結果、件数が欠けた。再処理せず状態を確認）、応答の矛盾だけ（件数で判定し、成功の形にしない。矛盾を一覧で示す）に分かれる。下の文に、登録するのは顧客だけで MRR は変わらず、終わったら始めた利用者に処理の完了の通知を作り、通知からは jobId でこの結果を開く、とある。",
+          "captionJa": "目的を達成するまでの流れ"
+        }
+      ],
+      "sitePages": [
+        "docs-page-import",
+        "gallery-import"
+      ],
+      "group": "pages",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "pages-workflows-recovery",
+      "altEn": "If a start or reprocess response is missing, disable Run and check operations.status: show the existing job's result if it started, or resend the same content with the same operationId if it did not. Reprocess only rows that the server marked retryable after a confirmed failure; rows requiring a file fix are separate, and unknown results require a status check. For contract registration, an unknown outcome disables Register, a customer version conflict requires the latest customer and a new operationId, and lost permission blocks submission while preserving input. Network errors, cancellation, and restored connectivity do not establish that an operation was never processed.",
+      "titleEn": "Workflow Failure and Recovery",
+      "width": 1050,
+      "height": 650,
+      "textCellsJa": 33,
+      "sources": [
+        {
+          "path": "docs/web/pages/workflows.md",
+          "altJa": "失敗と回復の図。1 開始と再処理の応答が届かない場合は、始められたかを確認できていないと示し、実行のボタンを止め、確認で operations.status を照会する。始まっていた場合はそのジョブの結果を示し、始まっていなかった場合は同じ内容を同じ operationId で送り、権限が変わって示せない場合はもう一度は始めさせない。2 行の結果は、確定した失敗のうちサーバーが再試行できるとした行だけを新しいジョブで再処理し、ファイルを直す失敗は再処理の対象にせず件数を分けて示し、結果が不明な行は再処理せず状態を確認して確かめられない行を示す。3 契約の登録は、登録されたかを確認できていない間は登録のボタンを止め（Enter も）、顧客が途中で変わった場合は版の不一致として最新の顧客を示し新しい operationId で登録し直し、権限を失った場合は送信の前に止めて入力を隠し、権限が戻れば続けられる。下の帯に、通信の例外と中止はサーバーで処理されなかったことを意味せず、結果が不明の処理は照会するまで送り直さない、接続が回復しても送り直さない、照会にも現在の認可が必要である、とある。",
+          "captionJa": "2 つの Page の関係"
+        }
+      ],
+      "sitePages": [],
+      "group": "pages",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pages-workflows-registration",
+      "altEn": "The flow moves through customer selection, contract details, and review before one registration request with an operationId and customer version. Next is enabled only after a step is complete, completed steps can be revisited, and changing the plan rechecks the extra-seat limit. Success opens the customer's contracts; confirmed input failure returns to the relevant step, and permission failure blocks submission while preserving input. For an unknown result, check operations.status: open customer details if registered, resend unchanged content with the same operationId if not received, or show the reason if rejected.",
+      "titleEn": "Contract Registration Flow",
+      "width": 1223,
+      "height": 662,
+      "textCellsJa": 40,
+      "sources": [
+        {
+          "path": "docs/web/pages/multi-step-registration.md",
+          "altJa": "契約の登録の手順の図。1 顧客（検索して有効な顧客を選ぶ。詳細から開くと完了済み）、2 契約の内容（プラン、追加の席数（任意）、契約期間、開始日、月額）、3 確認（重要な項目と「変更」。確認の Dialog を重ねない）、登録（handleSubmit で 1 回だけ。operationId と顧客の版）。次へと戻るの矢印。次へは手順の入力が完了したときだけ押せ、完了した手順へは Stepper から移る。プランを変えると追加の席数の上限を確かめ直す。登録の結果は、成功（顧客の詳細の契約へ移り、履歴を置き換える）、確定した失敗（入力：版の不一致は最新の顧客を示し、項目のエラーはその手順へ戻る）、確定した失敗（権限：送信の前に最新の認可で止め、入力は残る）、結果が不明（送り直さず「登録されたかを確認」）の 4 つ。結果が不明からは operations.status で、登録されていた（顧客の詳細へ移る）、届いていなかった（同じ内容は同じ operationId）、拒否されていた（理由を示し、入力は残る）に分かれる。下の文に、未保存の入力は移動の前に確かめ、権限の確認中と権限を失った間は入力を隠すだけで捨てず、組織や利用者が変わると画面を作り直す、とある。",
+          "captionJa": "目的を達成するまでの流れ"
+        }
+      ],
+      "sitePages": [
+        "docs-page-multi-step-registration",
+        "gallery-multi-step-registration"
+      ],
+      "group": "pages",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "period-alignment",
+      "altEn": "For a current period of November 1–25, 2026, compare the same 25 elapsed days of October 1–25 rather than the full October 1–31, which can make a partial month look like a decline. Month-end and leap-day comparisons adjust to the last valid day and disclose the adjustment. Treat date ranges as half-open intervals: include midnight on the start date and exclude midnight on the day after the end date.",
+      "titleEn": "Aligning Comparison Periods",
+      "width": 971,
+      "height": 525,
+      "textCellsJa": 20,
+      "sources": [
+        {
+          "path": "docs/web/patterns/analysis-filters.md",
+          "altJa": "比較期間の境界と同経過期間比較を示す図。2026 年 11 月 1 日から 25 日までの途中の期間を、10/1〜10/31 の全体と比べる方法（避ける）と、10/1〜10/25 の同経過期間と比べる方法（使う）を並べている。下段にうるう年、月末、半開区間の扱いを示している。",
+          "captionJa": "集計の期間の正確性"
+        },
+        {
+          "path": "docs/web/patterns/period-comparison.md",
+          "altJa": "比較期間の境界と同経過期間比較を示す図。2026 年 11 月 1 日から 25 日までの途中の期間を、10/1〜10/31 の全体と比べる方法（避ける）と、10/1〜10/25 の同経過期間と比べる方法（使う）を並べている。下段にうるう年、月末、半開区間の扱いを示している。",
+          "captionJa": "比較の公平性"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-analysis-filters",
+        "docs-pattern-period-comparison"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "permission-scope-change",
+      "altEn": "Switching scope A to B and back to A creates three generations: late responses from the first A and B are ignored, while only the current A response applies. Previous-scope data and permissions disappear from the first render after switching. Within one scope, a permission change blocks actions during recheck, then updates display and actions without requiring sign-in; lost edit access stops saving, lost view access hides content, and restored access requires fresh verification. If permissions change during a save, show the server's actual result.",
+      "titleEn": "Scope and Permission Changes",
+      "width": 950,
+      "height": 769,
+      "textCellsJa": 32,
+      "sources": [
+        {
+          "path": "docs/web/patterns/permission-states.md",
+          "altJa": "権限変更とスコープ境界の図。上半分はスコープの切り替え（A → B → A）で、スコープ A（世代 1）、スコープ B（世代 2）、スコープ A（世代 3）が横に並ぶ。A の要求（世代 1）と B の要求（世代 2）の応答は世代 3 の間に届くが、×印で「反映しない」と示され、A の要求（世代 3）だけが「反映する」。下に、世代が違う応答は、AbortSignal に従わない処理の応答や、アンマウントの後の応答でも反映しない、切り替えた直後の描画から前のスコープの権限とデータを表示しない、と書かれている。下半分は同じスコープの中の権限の変更で、変更の知らせ（サーバーからの通知、定期的な確認。製品）から、再確認中（表示は前の権限のまま、操作は許可しない）を経て、確定（表示と操作を更新する、再ログインを求めない）に進む。確定から 3 つに分かれ、編集の権限を失った（保存を停止し、閲覧専用にする。入力はポリシーが許す場合だけ保持）、閲覧の権限も失った（内容と入力を表示しない。理由は内容を含まない文で伝える）、権限が戻った（最新の内容と権限を確かめてから再開する）になる。最下部の帯に、保存中に権限が変わった場合は、サーバーの実際の結果を示す（成功と推測しない）と書かれている。",
+          "captionJa": "利用中の権限変更"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-permission-states"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "permission-visibility",
+      "altEn": "Until permissions are confirmed, block business actions and hide administration features. If plan and permissions allow an action, show and enable it unless a temporary condition requires a disabled state with a reason. Otherwise, hide features whose existence must not be disclosed or that are unrelated to the user's work; show viewable content read-only, and disable other relevant actions with a nearby reason and available resolution. UI visibility does not replace backend authorization.",
+      "titleEn": "Permission-Based Visibility",
+      "width": 951,
+      "height": 910,
+      "textCellsJa": 35,
+      "sources": [
+        {
+          "path": "docs/web/patterns/permission-states.md",
+          "altJa": "非表示・無効化・閲覧専用の判断の図。左に上から 5 つの問いが並び、それぞれ右の結果につながる。1 つ目「権限は確定しているか」がいいえなら「確定するまで操作を許可しない」（業務の操作は無効にして「確認しています」、管理の機能は確定するまで表示しない）。はいなら 2 つ目「契約プランと権限で許可されるか」に進み、はいなら「表示して、操作できる」（一時的な理由である障害、接続、処理中、前提の設定は、無効にして理由を示す）。いいえなら 3 つ目「存在を知らせてよいか」に進み、いいえなら「表示しない」（件数、検索の候補、書き出し、通知にも含めない）。はいなら 4 つ目「利用者の業務に関係するか」に進み、いいえなら「表示しない」（業務に関係のない管理の機能。申請できる場合は、無効にして申請を示す）。はいなら 5 つ目「対象は閲覧できる内容か」に進み、はいなら「閲覧専用」（通常の文字で表示する。コピーが必要な値は Read Only の Input）。いいえなら、下の「無効にして、操作の近くに理由を示す」（理由は文で示し、aria-describedby で関連付ける。Tooltip だけにしない。実際に使える解決の方法である申請、問い合わせ、設定への移動だけを置く）になる。最下部の帯に「UI の非表示と無効化は、バックエンドでの認可の代わりにならない」と書かれている。",
+          "captionJa": "非表示・無効化・閲覧専用の判断"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-permission-states"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "pi-analysis-ops",
+      "altEn": "A dashboard metric opens a drill-down record list using the period and conditions actually used for aggregation. The user edits a target record and returns to the original analysis with conditions, selected series, scroll, and focus restored. Viewing aggregates, viewing records, seeing total counts, and drilling down require separate permissions.",
+      "titleEn": "From Metric to Record and Back",
+      "width": 1255,
+      "height": 402,
+      "textCellsJa": 12,
+      "sources": [
+        {
+          "path": "docs/web/patterns/integration-review.md",
+          "altJa": "Dashboard の指標から Drill-down で、実際に集計した期間と条件を渡して明細の一覧へ移り、対象のレコードを編集して元の分析へ戻る流れ。集計値の閲覧、明細の閲覧、全件の件数、Drill-down は別の権限である。",
+          "captionJa": "7. 横断シナリオ"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pi-browse-forms",
+      "altEn": "Search and filters lead to a list, then details in a Sheet or dedicated page, editing, saving, and return to the list. On back navigation, restore filters, page, sort, display format, selection, scroll, and focus only when the record scope still matches; entering from the Sidebar starts a new list. Confirm unsaved changes when leaving an edit, except after authorization is revoked or a different account signs in.",
+      "titleEn": "Browse, Edit, and Return Flow",
+      "width": 1249,
+      "height": 682,
+      "textCellsJa": 17,
+      "sources": [
+        {
+          "path": "docs/web/patterns/integration-review.md",
+          "altJa": "検索とフィルター、一覧、詳細（Sheet か専用の画面）、編集、保存、一覧へ戻る流れ。戻る操作のときだけ条件、ページ、並び順、表示形式、選択、スクロール、フォーカスを復元し、記録のスコープが一致する場合だけ使う。編集から離れるときは Unsaved Changes で確かめ、認可の失効と別のアカウントでは確かめない。",
+          "captionJa": "7. 横断シナリオ"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pi-pattern-usage",
+      "altEn": "Navigation from App Shell, Navigation, or Notifications passes through Unsaved Changes confirmation. Drill-down opens records in List & Detail, then Create & Edit supports editing and returning to the list. Permission States determine visibility and actions across navigation, bulk actions, editing, and drill-down; System States restrict updates in editing, bulk actions, and import or export. Dashed lines indicate usage connections.",
+      "titleEn": "Pattern Usage Connections",
+      "width": 888,
+      "height": 942,
+      "textCellsJa": 10,
+      "sources": [
+        {
+          "path": "docs/web/patterns/integration-review.md",
+          "altJa": "画面での主な接続を破線で示した図。App Shell、Navigation、Notifications からの移動は Unsaved Changes の確認を通る。Drill-down から List & Detail へ明細として移り、Create & Edit で編集して一覧へ戻る。Permission States は Navigation、Bulk Actions、Create & Edit、Drill-down の閲覧と操作を判断する。System States は Create & Edit、Bulk Actions、Import & Export の更新を制限する。",
+          "captionJa": "4. Pattern 間の依存関係"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pi-patterns",
+      "altEn": "Twenty-seven Patterns are arranged in five groups. Solid arrows show Registry import dependencies, pointing from importer to dependency; dashed lines show principal connections on the screen. Bulk Actions, Confirmation, Create & Edit, Notifications, Settings, and System States share useScopeGuard.",
+      "titleEn": "Dependencies Between Patterns",
+      "width": 1280,
+      "height": 708,
+      "textCellsJa": 7,
+      "sources": [
+        {
+          "path": "docs/web/patterns/integration-review.md",
+          "altJa": "27 種類の Patterns を 5 つのグループに分けて並べ、registry の import によるコードの依存を実線、画面での主な接続を破線で示した図。共通の useScopeGuard を、Bulk Actions、Confirmation、Create & Edit、Notifications、Settings、System States が使う。",
+          "captionJa": "4. Pattern 間の依存関係"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pi-scope-async",
+      "altEn": "A render for scope B may be abandoned, so the generation advances only when B commits, in a layout effect that aborts prior pending work. Responses from old generations are discarded, and actions started from stale snapshots or render generations are rejected without invalidating current work. In an A to B to A sequence, the first and last A have the same scopeKey but different generations.",
+      "titleEn": "Scope Changes and Async Results",
+      "width": 1279,
+      "height": 645,
+      "textCellsJa": 29,
+      "sources": [
+        {
+          "path": "docs/web/patterns/integration-review.md",
+          "altJa": "描画（A）、描画（B。commit されない場合がある）、commit（B）、layout effect（世代を進め、前の待機を中止する）、passive effect の順の時間の流れ。古い応答は世代で照合して捨てる。古い操作の開始は Snapshot と描画の世代で照合して拒否し、現在の処理を無効にしない。A → B → A では scopeKey は同じでも世代は別。",
+          "captionJa": "6. 推奨する hook の選び方"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pi-shared-state",
+      "altEn": "Shared hooks cover fetching, bulk actions, explicit and immediate saves, settings, autosave, undo, navigation confirmation, analysis criteria, authorization, connection, and notifications. Client hooks discard stale responses and reject actions from stale renders. The product server remains responsible for save ordering, idempotency, conflict detection, authorization on each request, and result queries.",
+      "titleEn": "Shared State Responsibilities",
+      "width": 1150,
+      "height": 875,
+      "textCellsJa": 24,
+      "sources": [
+        {
+          "path": "docs/web/patterns/integration-review.md",
+          "altJa": "取得、一括操作、明示的な保存、即時保存、設定の保存、自動保存、取り消し、移動の前の確認、分析の条件、認可、接続、通知の hook と、そのうち useScopeGuard を使う hook を示した図。製品の責務として、サーバーでの順序、冪等性、競合の検出、要求ごとの認可、結果の照会を示す。",
+          "captionJa": "5. 共通の状態管理の責務"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "pi-unknown-result",
+      "altEn": "Classify a request as success, definitive failure, rejected input, insufficient permission, conflict, partial success, or unknown result. For an unknown result, do not retry automatically: query status with current authorization and determine whether it was saved, was not saved and can be retried, or cannot be verified. An AbortError does not prove the server skipped processing; reconnection must not resend mutations, and processing may be retried only after a definitive failure.",
+      "titleEn": "Handling an Unknown Request Result",
+      "width": 1399,
+      "height": 586,
+      "textCellsJa": 23,
+      "sources": [
+        {
+          "path": "docs/web/patterns/integration-review.md",
+          "altJa": "要求の結果を、成功、確定した失敗、入力の拒否、権限不足、競合、部分成功、結果不明に分ける図。結果不明は自動で再実行せず、現在の認可で状態を確認し、保存されていた、保存されていなかった（もう一度保存できる）、確認できない（不明のまま）に分かれる。AbortError はサーバーで処理されなかったことを意味しない。接続の回復で更新を送り直さない。再処理は確定した失敗だけ。",
+          "captionJa": "6. 推奨する hook の選び方"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "principles",
+      "altEn": "Make understanding effortless is the goal. Principles 02–07 support it by giving decisions a reason and following the order people think to create structure, removing purposeless elements and using familiar words to refine communication, and using familiar forms and reducing effort to make interactions easier. Keep what people need prevents those supporting principles from removing too much.",
+      "titleEn": "Eight Design Principles",
+      "width": 951,
+      "height": 652,
+      "textCellsJa": 13,
+      "sources": [
+        {
+          "path": "README.md",
+          "altJa": "8つの設計原則の関係。01「考えなくてもわかる」が目指すことであり、02から07がそれを支える。構造をつくる原則として02「すべてに理由がある」と03「考える順に並べる」、伝え方を整える原則として04「意味のない要素を置かない」と05「普段の言葉で伝える」、操作を軽くする原則として06「慣れた形と言葉を使う」と07「少ない負荷で目的に届く」がある。08「必要なものは削らない」は、02から07の減らしすぎを防ぐ。",
+          "captionJa": "8つの設計原則"
+        }
+      ],
+      "sitePages": [
+        "home",
+        "philosophy"
+      ],
+      "group": "foundation",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "process",
+      "altEn": "The process moves from understanding Purpose and People to designing Structure, Sequence, Interaction, and Visual design, then to Implementation and Verification. Verification results send the team back to whichever earlier step needs improvement.",
+      "titleEn": "Eight Design Steps",
+      "width": 981,
+      "height": 288,
+      "textCellsJa": 13,
+      "sources": [
+        {
+          "path": "README.md",
+          "altJa": "8つの設計ステップ。知る：01 目的、02 ユーザー。設計する：03 構造、04 順序、05 操作、06 見た目。つくる：07 実装。確かめる：08 確認。確認の結果に応じて、必要なステップへ戻って直す。",
+          "captionJa": "8つの設計ステップ"
+        }
+      ],
+      "sitePages": [
+        "home",
+        "philosophy"
+      ],
+      "group": "foundation",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "progress-states",
+      "altEn": "At zero, aria-valuenow is 0; in progress, the value reflects work actually processed; and 100% appears only after completion. Unknown progress omits aria-valuenow, failure uses color, icon, and text, and interruption is distinct from both completion and failure. Elapsed time alone must not simulate progress.",
+      "titleEn": "Progress States",
+      "width": 963,
+      "height": 440,
+      "textCellsJa": 11,
+      "sources": [
+        {
+          "path": "docs/web/components/progress.md",
+          "altJa": "Progress の状態。0% は aria-valuenow=0。途中は実際に処理した量から。完了は実際に完了したときだけ 100%。不明は aria-valuenow を出さない。失敗は色、アイコン、文字で示す。中断は完了と失敗と区別する。時間の経過で進めた見せかけの進捗率は使わない。",
+          "captionJa": "2. Usage"
+        }
+      ],
+      "sitePages": [
+        "docs-component-progress"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "scroll-regions",
+      "altEn": "On desktop, main content and the Sidebar menu scroll independently while the document does not scroll. On a business mobile layout, main content scrolls and a left-opening menu Sheet closes after navigation; a consumer mobile layout keeps Bottom Navigation inside the layout with Safe Area space and hides it during typing. Container width determines the column count, and narrow layouts stack content in DOM order. Horizontal scrolling is limited to a region such as a table, never the entire page.",
+      "titleEn": "Scroll Regions and Responsive Layout",
+      "width": 987,
+      "height": 700,
+      "textCellsJa": 21,
+      "sources": [
+        {
+          "path": "docs/web/patterns/app-shell.md",
+          "altJa": "スクロールの領域とレスポンシブ。デスクトップでは、main と Sidebar のメニューがそれぞれ独立して縦にスクロールし、ページ全体（document）はスクロールしない。モバイルの業務アプリでは、上部のヘッダーにメニューのボタンを置き、main がスクロールする。メニューは左から開く Sheet で、移動したら閉じる。一般消費者向けのモバイルでは、Bottom Navigation をレイアウトの中に置き、下端に Safe Area の余白を取り、入力中は隠す。レスポンシブでは、列の数を内容の領域の幅で決め（Container Query）、狭い領域ではメインと補足を DOM の順のまま 1 列に並べる。表など領域の中の横スクロールは許容し、ページ全体の横スクロールは禁止する。",
+          "captionJa": "領域とスクロール"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-app-shell"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "search-filter-layout",
+      "altEn": "A list places a clearly scoped search field, always-visible common filters, and a More filters control above the results. Chips show only active filters hidden in More filters, and the result count appears only when exact; the view switcher sits directly above and to the right of the data area. On mobile, the search field and a Filters button remain visible while filters move into a Drawer or Sheet.",
+      "titleEn": "Search and Filter Layout",
+      "width": 1052,
+      "height": 747,
+      "textCellsJa": 31,
+      "sources": [
+        {
+          "path": "docs/web/patterns/search-and-filter.md",
+          "altJa": "検索とフィルターの構成の図。一覧画面の模式図で、1 行目に検索欄（会社名・電話番号で検索）、常時表示の Select（契約状況、担当者）、ボタン「その他の条件（2）」が並ぶ。2 行目には、隠れている適用済みの条件だけを表す Chip（地域：関東、月額：10万円以上）と「すべて解除」がある。3 行目の左に件数（128件）、右に表示形式の切り替えがあり、その下に表がある。番号 1 から 6 の注記が付き、右側の凡例で、検索対象がわかる検索欄、常時表示して Chip に重複させない条件、使用頻度の低い条件を集約する追加フィルターと隠れた条件の件数、隠れている条件だけを表示する Chip、正確な総件数がわかる場合だけ表示する件数、データ領域の直上・右に置く切り替え、を説明している。下部には、モバイルでは検索欄と「条件」のボタンだけを表示し、条件を Drawer / Sheet にまとめる様子を示している。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-search-and-filter"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "section-hierarchy",
+      "altEn": "A page title uses h1 at 28px, a section heading h2 at 24px, and a subsection heading h3 at 20px; nesting a Section moves headings down one semantic level. Keep headings distinct in markup as well as size. Spacing grows as relationships weaken, from 4–8px for closely related elements to 64–96px between major sections.",
+      "titleEn": "Section Heading and Spacing Hierarchy",
+      "width": 949,
+      "height": 665,
+      "textCellsJa": 14,
+      "sources": [
+        {
+          "path": "docs/web/patterns/section-layout.md",
+          "altJa": "Section Layout の情報の階層。ページのタイトルは h1・28px / 600。その下 32px にセクションの見出し（h2・24px / 600）、見出しと内容の間は 24px。セクションの中のサブセクションの見出しは h3・20px / 600 で、見出しと内容の間は 16px。Section を入れ子にすると、見出しの要素が 1 つずつ下がる。文字の大きさだけで見出しを表さない。間隔は、関連性の強い要素 4〜8px、一般的な要素の間 12〜16px、見出しと内容 16〜24px、情報のグループの間 24〜32px、セクションの間 32〜48px、大きな章の間 64〜96px で、情報の関係が遠いほど広くする。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-section-layout"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "section-separation",
+      "altEn": "Consider spacing first, then text hierarchy, a thin divider, background color, and finally a Card for independent units or comparisons. Stop when an earlier method already makes the grouping clear. Do not enclose continuous content in the same context in Cards or nest Cards.",
+      "titleEn": "Separating Information in a Section",
+      "width": 953,
+      "height": 363,
+      "textCellsJa": 11,
+      "sources": [
+        {
+          "path": "docs/web/patterns/section-layout.md",
+          "altJa": "Section Layout の区切り方。1 余白（最初に検討する）、2 文字の強弱（まとまりの始まり）、3 細い境界線（内容が変わる境目）、4 背景色（性質の違う領域）、5 Card（独立した単位・比較）の順に検討する。前の方法でまとまりが伝わる場合は、後の方法を足さない。同じ文脈の連続した情報を Card で囲まない。Card を入れ子にしない。",
+          "captionJa": "情報の区切り"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-section-layout"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "selection-scope",
+      "altEn": "The header Checkbox selects only the 50 visible rows on the current page by row ID. A separate count-row action selects all 580 items matching the search across 12 pages, represented on the server as an all-data-selected state rather than IDs for unloaded rows. After page selection, offer the all-matching action; clear all-data selection when search or filter criteria change.",
+      "titleEn": "Page Selection and All Matching Data",
+      "width": 950,
+      "height": 485,
+      "textCellsJa": 12,
+      "sources": [
+        {
+          "path": "docs/web/components/data-display.md",
+          "altJa": "ページ内の全選択と、検索条件に一致する全データの選択の違い。ページ内の全選択は、表示中の 50 件（1 ページ目）だけを見出しの Checkbox で選び、行の ID で選ぶ。検索条件に一致する全データは 580 件（1〜12 ページ）で、件数の行の「すべて選択」で選ぶ。サーバー側では「全データを選択中」という状態で持ち、読み込んでいない行は ID で選ばない。ページ内をすべて選ぶと「検索条件に一致する 580 件をすべて選択」を示し、検索や絞り込みの条件を変えたら全データの選択は解除する。",
+          "captionJa": "5. ページ内の全選択と全データの選択"
+        },
+        {
+          "path": "docs/web/components/data-table.md",
+          "altJa": "ページ内の全選択と、検索条件に一致する全データの選択の違い。ページ内の全選択は、表示中の 50 件（1 ページ目）だけを見出しの Checkbox で選び、行の ID で選ぶ。検索条件に一致する全データは 580 件（1〜12 ページ）で、件数の行の「すべて選択」で選ぶ。サーバー側では「全データを選択中」という状態で持ち、読み込んでいない行は ID で選ばない。ページ内をすべて選ぶと「検索条件に一致する 580 件をすべて選択」を示し、検索や絞り込みの条件を変えたら全データの選択は解除する。",
+          "captionJa": "行の選択と一括操作"
+        }
+      ],
+      "sitePages": [
+        "docs-component-data-table"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "separation-order",
+      "altEn": "Consider spacing first, then typography hierarchy, a subtle border, background color, and finally a Card. If an earlier method already separates the content, do not add the next. Use a Card only for information that stands on its own.",
+      "titleEn": "Order of Content Separation",
+      "width": 930,
+      "height": 338,
+      "textCellsJa": 7,
+      "sources": [
+        {
+          "path": "docs/web/components/navigation-layout.md",
+          "altJa": "情報の区切り方の順序。まず検討するものから順に、1 余白、2 文字の強弱、3 薄い境界線、4 背景色、5 Card。前の方法で区別できる場合は、次の方法を足さない。Card は独立して読まれる情報だけに使う。",
+          "captionJa": "4. 情報の区切り方"
+        },
+        {
+          "path": "docs/web/components/separator.md",
+          "altJa": "情報の区切り方の順序。まず検討するものから順に、1 余白、2 文字の強弱、3 薄い境界線、4 背景色、5 Card。前の方法で区別できる場合は、次の方法を足さない。Card は独立して読まれる情報だけに使う。",
+          "captionJa": "2. Usage"
+        }
+      ],
+      "sitePages": [
+        "docs-component-separator"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "session-reauth",
+      "altEn": "When an active session expires, refresh it silently if possible; otherwise show reauthentication without sensitive data, keep unsaved input in memory, and treat in-progress saves as unknown results. After login, refresh permissions before allowing actions. For the same user, restore only work allowed by current permissions and check unknown-result saves before resending; for a different user, discard the previous user's data, input, selection, notifications, Toasts, and async results.",
+      "titleEn": "Session Expiry and Reauthentication",
+      "width": 1050,
+      "height": 565,
+      "textCellsJa": 32,
+      "sources": [
+        {
+          "path": "docs/web/patterns/authentication.md",
+          "altJa": "セッション切れと再認証の図。左から、利用中（顧客のデータ、未保存の入力）、期限切れの矢印でセッションの期限（自動で更新できるか）へ進む。セッションの期限から利用中へ戻る矢印があり、できる：利用者に知らせずに更新、と書かれている。できない場合は、再認証の画面（機密のデータを表示しない。入力はメモリに保持。保存中の処理は結果が不明として扱う）へ進み、ログインの矢印で権限の取得し直し（古い権限で操作させない）へ進む。権限の取得し直しから下へ、同じ利用者（権限で許される作業だけ復元。結果が不明な保存は再送信せず確かめる）と、別の利用者（前の利用者のデータ、入力、選択、通知、Toast、非同期の結果を破棄する）に分かれる。左下に、再認証の後の扱いは planReauthentication で同じ利用者か別の利用者かを判定する、と書かれている。下の帯に、保存の途中で切れた場合は、結果を確かめる前に再送信しない、と書かれている。",
+          "captionJa": "セッション切れ"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-authentication"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "settings-save-units",
+      "altEn": "Independent, low-risk settings save on change, with a separate save state per field; interdependent or high-impact profile fields save together on an explicit action. On failure, immediate-save fields return to server values while explicit-save input remains; an unknown result keeps the value and prompts a status check. Saving one unit does not clear another unit's unsaved changes, and only the latest response for repeated changes to a field may apply. Ignore responses after the account, workspace, permissions, or screen changes.",
+      "titleEn": "Immediate and Explicit Saving",
+      "width": 991,
+      "height": 734,
+      "textCellsJa": 37,
+      "sources": [
+        {
+          "path": "docs/web/patterns/settings.md",
+          "altJa": "設定の保存方式と保存単位の図。左は即時保存で、独立した低リスクの設定（表示言語、個人の通知）が対象。通知を止める時間帯（Switch）、表示言語（Select）、タイムゾーン（Select）の 3 つの行が、それぞれ別の点線の枠（保存の単位）で囲まれている。変更した時点で保存し、項目の下に状態を示す。結果は、保存しました、失敗（サーバーの値へ戻す）、結果が不明（戻さない。「保存されたかを確認」）、権限不足（戻して、権限を取り直す）。右は明示的な保存で、依存し合う項目と影響の大きい設定（プロフィール）が対象。表示名と役職の入力欄と「プロフィールを保存」のボタンが、1 つの点線の枠（保存の単位：フォーム）に囲まれ、「保存していない変更があります」と示されている。保存の操作で、フォームの項目をまとめて保存する。結果は、保存しました、失敗（入力した内容を残す）、結果が不明（入力を残し「保存されたかを確認」）、権限不足（閲覧だけに変え、理由を示す）。下の帯に共通の規則として、保存の単位ごとに状態を持つこと、ある単位の保存はほかの単位の未保存の変更を解除せず、未保存の変更があるまま移動する前に確かめること、同じ項目の連続した変更では最後の要求の応答だけを反映し古い応答で新しい値を上書きしないこと、アカウント、ワークスペース、権限が変わった後と画面を離れた後に届いた応答は反映しないこと（A → B → A も同じ）が書かれている。",
+          "captionJa": "即時保存と明示的な保存"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-settings"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "settings-scope",
+      "altEn": "Settings can belong to the person across devices, the organization across members, this device only, or a specific feature near its use. Organize the Settings screen by subject rather than collecting every setting on one screen. The effective value follows priority order: required organization policy, personal override, organization default, then product default; show the chosen value and its source. If editing is blocked, explain whether policy, plan, or permission is responsible.",
+      "titleEn": "Settings Scope and Effective Values",
+      "width": 990,
+      "height": 594,
+      "textCellsJa": 34,
+      "sources": [
+        {
+          "path": "docs/web/patterns/settings.md",
+          "altJa": "設定の適用範囲の図。上の段に 4 つの範囲が並ぶ。個人の設定（アカウントに保存する、どの端末でも同じ、プロフィール、表示と言語）、組織の設定（ワークスペースに保存する、すべてのメンバーに適用、組織の情報、ポリシー）、この端末だけの設定（端末のブラウザに保存する、ほかの端末に影響しない、表の行の高さなど）、機能の設定（機能に固有の設定、その機能の近くに置く、一覧の表示の項目など）。その下に、設定の画面のカテゴリの一覧と見出しに対象（佐藤 花子さん、本社営業部）を示し、すべての設定を 1 つの画面に集めない、と書かれている。下の段は値の決まり方で、左ほど優先し、値がない場合だけ右の値を使う。左から組織のポリシー（必須。個人の設定で無効にできない）、個人の上書き（利用者が選んだ値。ポリシーの間も保持）、組織の標準（上書きしていないメンバーに使う）、製品の標準（組織が決めていない場合の初期値）が矢印でつながる。4 つから線が集まり、実際に有効な値とその出所を示す、という枠に入る。例として「組織の標準（日本語）を使っています」「組織のポリシーで必須のため、無効にできません」があり、変更できない場合はポリシー、契約プラン、権限の順に理由を示す。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-settings"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "sheet-modes",
+      "altEn": "In view mode, the Sheet is nonmodal: the list remains interactive, another row can replace the displayed record, focus is not trapped, and clicking outside does not close it. In edit mode, the Sheet is modal, dims and blocks the background, and traps focus. Switching modes is controlled by the screen; closing with unsaved changes requires confirmation, with Complete, Cancel, and Discard kept distinct.",
+      "titleEn": "Sheet View and Edit Modes",
+      "width": 951,
+      "height": 586,
+      "textCellsJa": 16,
+      "sources": [
+        {
+          "path": "docs/web/components/sheet.md",
+          "altJa": "Sheet の閲覧と編集。閲覧（mode=&quot;view&quot;）は非モーダルで背景を暗くせず、一覧を操作でき、別の行を選ぶと表示が切り替わる。フォーカスを閉じ込めず、外側のクリックでは閉じない。「編集」で編集に、「保存」で閲覧に切り替わる。編集（mode=&quot;edit&quot;）はモーダルで背景を黒 40% で暗くし、背景の操作を止め、フォーカスを Sheet の中に閉じ込める。未保存の変更は閉じる前に破棄を確かめ、完了、キャンセル、破棄を分ける。閲覧と編集の切り替えは、画面が mode で指定する。Sheet は推測しない。",
+          "captionJa": "閲覧と編集"
+        }
+      ],
+      "sitePages": [
+        "docs-component-sheet"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "sidebar-states",
+      "altEn": "The default expanded Sidebar is 240px wide. Collapsed, it is 64px wide and shows icons while exposing item names to assistive technology. Below 768px, it is not persistent: a button opens it as a Sheet that blocks background interaction and closes with Escape.",
+      "titleEn": "Sidebar Display States",
+      "width": 989,
+      "height": 446,
+      "textCellsJa": 7,
+      "sources": [
+        {
+          "path": "docs/web/components/navigation-layout.md",
+          "altJa": "Sidebar の 3 つの表示。展開は幅 240px で初期状態。折りたたみは幅 64px で、アイコンだけを表示し、項目の名前は支援技術に伝える。モバイル（768px 未満）では常に表示せず、ボタンで Sheet として開く。Sheet は背景の操作を止め、Escape で閉じる。",
+          "captionJa": "Sidebar の表示"
+        },
+        {
+          "path": "docs/web/components/sidebar.md",
+          "altJa": "Sidebar の 3 つの表示。展開は幅 240px で初期状態。折りたたみは幅 64px で、アイコンだけを表示し、項目の名前は支援技術に伝える。モバイル（768px 未満）では常に表示せず、ボタンで Sheet として開く。Sheet は背景の操作を止め、Escape で閉じる。",
+          "captionJa": "3. Anatomy"
+        }
+      ],
+      "sitePages": [
+        "docs-component-sidebar"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "step-navigation",
+      "altEn": "A four-step form shows Customer complete, Contract details current, Payment needing review, and Review incomplete. Users can jump to completed steps but not unreached ones; Next requires the current step to be complete, while Back always preserves input. Changing the plan in Contract details marks Payment for review without clearing entered values or unrelated input, and all steps are revalidated before final submission.",
+      "titleEn": "Navigation Between Form Steps",
+      "width": 953,
+      "height": 603,
+      "textCellsJa": 23,
+      "sources": [
+        {
+          "path": "docs/web/patterns/multi-step-workflow.md",
+          "altJa": "複数ステップのフォームでのステップの移動の図。1 顧客（完了）、2 契約の内容（現在）、3 支払い（要確認）、4 確認（未完了）の 4 つのステップが並ぶ。完了したステップへは直接移動でき、未到達のステップへは移れない。次へは現在のステップが完了したときだけ押せ、戻るはいつでも押せて入力は残る。ステップの依存として、ステップ 2「契約の内容」でプランを変えると「支払い」を要確認にし、入力した値は残す。関係しない入力はそのまま残す。下の帯に、最終の送信の前に、すべてのステップを確かめ直す、とある。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-multi-step-workflow"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "system-and-account",
+      "altEn": "The main flow moves from Authentication to Onboarding to Settings, with Notifications supporting the later stages without interrupting work. Permission States and System States apply across that flow and Notifications: they govern available actions and communicate connection, service, and operation states. Authentication, authorization, entitlement, scope, connectivity, service health, data, mutation, job, and notification states remain distinct rather than collapsing into one Boolean or error.",
+      "titleEn": "System and Account Patterns",
+      "width": 991,
+      "height": 701,
+      "textCellsJa": 18,
+      "sources": [
+        {
+          "path": "docs/web/patterns/system-and-account.md",
+          "altJa": "System & Account の 6 種類の関係の図。上の段に、利用の流れとして 1 Authentication（製品に入る。ログイン、多要素認証、再認証、ログアウト）、2 Onboarding（最初の価値を体験する。初期設定、Checklist、初回の Empty State）、3 Settings（自分と組織に合わせる。個人・組織の設定、保存の単位と結果）が矢印でつながっている。Onboarding と Settings の下に、破線の枠で Notifications（知る価値のあることを、作業を妨げずに知らせる。通知センター、既読と業務の対応、通知の設定）がある。その下に、3 つの段階と Notifications のすべてに適用する横断の帯として、Permission States（できることを正しく示す。非表示・無効化・閲覧専用、理由、権限申請。UI の制御は認可の代わりではない）と System States（状態を正しく伝える。接続、障害、メンテナンス、結果不明、長時間の処理。影響のない機能を止めない）がある。最下段に、共通の状態として Authentication、Authorization、Entitlement、Scope、Connectivity、Service Health、Data State、Mutation State、Job State、Notification State を 1 つの Boolean や 1 つの error にまとめないことを示している。",
+          "captionJa": "システムとアカウントを構成する6つのパターンの関係"
+        }
+      ],
+      "sitePages": [],
+      "group": "patterns",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "system-impact-scope",
+      "altEn": "Match the notice to the impact: show an action-specific problem beside its control, an area problem in an Alert there, a page problem within that page, a multi-page problem in a System Banner, and a product-wide outage or maintenance state on a dedicated Minimal Shell screen. Keep unaffected features usable and avoid repeating one issue in a Banner, Toast, and Alert.",
+      "titleEn": "Where to Show a System Problem",
+      "width": 1095,
+      "height": 613,
+      "textCellsJa": 23,
+      "sources": [
+        {
+          "path": "docs/web/patterns/system-states.md",
+          "altJa": "障害の影響範囲と表示位置の対応の図。左の列に影響の範囲、右の列に表示の位置が並び、矢印で結ばれている。特定の操作（書き出しのボタン）は操作の近く（操作の下に理由を書く）、特定の領域（検索、通知）は領域の中の Alert（Error State を再利用）、特定のページ（契約と請求）はページの中の通知（ほかのページは通常）、複数のページ（オフライン、性能の低下）は System Banner（App Shell の上部、集約）、製品全体（停止、メンテナンス）は専用の状態の画面（Minimal Shell。強調した枠）。右端の矢印は、上から下へ影響が狭いものから広いものへ並んでいることを示す。下の帯に、影響を受けていない機能は使えるままにし、同じ問題を Banner、Toast、Alert で重ねない、と書かれている。",
+          "captionJa": "影響範囲と表示位置"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-system-states"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "table-density",
+      "altEn": "Compact, Default, and Comfortable rows have minimum heights of 36px, 48px, and 64px for dense screens, standard tables, and rows with more content. Text stays at 14px even in Compact, and rows grow for multiline text or enlarged display. Touch-operated rows, including Compact rows with Checkboxes, are at least 48px high.",
+      "titleEn": "Table Density",
+      "width": 953,
+      "height": 441,
+      "textCellsJa": 9,
+      "sources": [
+        {
+          "path": "docs/web/components/data-display.md",
+          "altJa": "表の情報の密度。Compact は最小 36px で高密度の業務画面に、Default は最小 48px で標準、Comfortable は最小 64px で行の情報が多い一覧に使う。文字は 14px のままで、Compact でも小さくしない。高さは最小の値で、複数行の文字や拡大表示で伸びる。指で操作する行は 48px 以上にし、Compact でも Checkbox などの行は 48px にする。",
+          "captionJa": "2. 情報の密度"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "table-style",
+      "altEn": "Low-density tables use horizontal rules with a uniform background and no vertical rules. Tables with many columns or rows may alternate background and muted row colors while omitting body rules; six or more columns or ten or more rows is an initial guide. Choose per screen and keep the style stable across search and pagination. Grid lines are reserved for specialized uses such as cell editing and are unavailable in v0.1.",
+      "titleEn": "Choosing Table Row Styles",
+      "width": 951,
+      "height": 606,
+      "textCellsJa": 14,
+      "sources": [
+        {
+          "path": "docs/web/components/data-display.md",
+          "altJa": "横線と交互の背景色の選び方。情報量が少ない表は横線のみにし、背景は background、縦の線は使わない。列や行が多い表は交互の背景色にし、background と muted を交互にして本文の横線は省く。どちらにするかは製品が画面ごとに選ぶ。初期の目安は 6 列以上、または 10 行以上で交互の背景色を検討する。件数で自動に切り替えず、検索やページ送りで見た目を変えない。画面の用途、表の幅、想定するデータの量で決める。格子状の線はセル単位の編集などの特殊用途で、通常の一覧では使わず、v0.1 では提供しない。",
+          "captionJa": "1. 横線と交互の背景色"
+        }
+      ],
+      "sitePages": [],
+      "group": "components",
+      "sitePlacement": "library"
+    },
+    {
+      "name": "tabs-sidebar",
+      "altEn": "Sidebar navigation opens different feature pages such as Customers, Contracts, Invoices, and Settings. Tabs switch among Overview, Contracts, Billing, and Activity history for the same company without changing the page's subject.",
+      "titleEn": "Sidebar and Tabs",
+      "width": 910,
+      "height": 362,
+      "textCellsJa": 13,
+      "sources": [
+        {
+          "path": "docs/web/components/navigation-layout.md",
+          "altJa": "Sidebar と Tabs の違い。Sidebar は別の機能へ移動するもので、顧客、契約、請求書、設定のように機能ごとに別の画面になる。Tabs は同じ対象の情報を切り替えるもので、株式会社山田商事の概要、契約、請求、活動履歴を切り替えても、画面と対象は変わらない。",
+          "captionJa": "Sidebar、Tabs、Breadcrumb の分担"
+        },
+        {
+          "path": "docs/web/components/tabs.md",
+          "altJa": "Sidebar と Tabs の違い。Sidebar は別の機能へ移動するもので、顧客、契約、請求書、設定のように機能ごとに別の画面になる。Tabs は同じ対象の情報を切り替えるもので、株式会社山田商事の概要、契約、請求、活動履歴を切り替えても、画面と対象は変わらない。",
+          "captionJa": "2. Usage"
+        }
+      ],
+      "sitePages": [
+        "docs-component-tabs"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "toast-timing",
+      "altEn": "Success Toasts last 4 seconds, Info 5 seconds, and Warning 6 seconds; Destructive Toasts and those with an action remain until dismissed. Pause the timer while a Toast is hovered or focused. Update a notification with the same ID instead of adding another, and combine failures from the same operation.",
+      "titleEn": "Toast Display Duration",
+      "width": 956,
+      "height": 475,
+      "textCellsJa": 9,
+      "sources": [
+        {
+          "path": "docs/web/components/toast.md",
+          "altJa": "Toast の表示時間。Success は 4 秒、Info は 5 秒、Warning は 6 秒、Destructive と操作つきは閉じるまで。ポインターを重ねている間と、フォーカスがある間は、タイマーを止める。同じ id の通知は新しく増やさず更新し、同じ処理の失敗は 1 つにまとめる。",
+          "captionJa": "4. Variants"
+        }
+      ],
+      "sitePages": [
+        "docs-component-toast"
+      ],
+      "group": "components",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "tokens",
+      "altEn": "Primitive tokens hold source values such as neutral colors, radii, font, and spacing; semantic tokens name uses such as background and primary; component tokens define values such as control height and focus ring width. Products override values at the appropriate layer, and @theme inline exposes tokens as Tailwind CSS v4 utilities. Existing shadcn/ui classes continue to work, while Flow Design components use their specified 48px height and 2px focus indicator.",
+      "titleEn": "Three Layers of Design Tokens",
+      "width": 950,
+      "height": 798,
+      "textCellsJa": 18,
+      "sources": [
+        {
+          "path": "docs/web/tokens.md",
+          "altJa": "トークンの 3 層。1 Primitive は元の値で、--fd-neutral-0〜900、--fd-radius-xs〜2xl、--fd-font-sans、--spacing（4px）がある。製品はここでニュートラルの色味、角丸、フォントを上書きする。2 Semantic は用途を表す名前で、--background、--primary、--muted-foreground、--text-body、--radius-lg、--shadow-menu などがある。製品はここでブランドカラーと、任意でダークモードを上書きする。3 Component は部品に固有の値で、--control-height、--table-row-height、--focus-ring-width、--icon-stroke-width がある。製品は高密度の画面でここの高さを上書きする。トークンは @theme inline で Tailwind CSS v4 のユーティリティ（bg-primary、text-body、rounded-lg、shadow-menu、h-control、focus-ring など）として公開される。shadcn/ui のコンポーネントは既存のクラスのまま動き、高さとフォーカス表示は各部品の指定に従う。Flow Design のコンポーネントは Registry で配布する予定で、48px の高さと 2px のフォーカス表示を使う。",
+          "captionJa": "デザイントークンの3層"
+        }
+      ],
+      "sitePages": [
+        "docs-design-tokens"
+      ],
+      "group": "foundation",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "unsaved-navigation",
+      "altEn": "A navigation request with unsaved changes opens an Alert Dialog: Continue editing stays, while Discard changes skips confirmation for that navigation only. Save and navigate stays if any save fails, stops remaining saves, and asks again if new input arrives during saving. Wait for an active save to finish; reloading or closing the tab uses the browser's native beforeunload confirmation.",
+      "titleEn": "Navigation with Unsaved Changes",
+      "width": 950,
+      "height": 992,
+      "textCellsJa": 28,
+      "sources": [
+        {
+          "path": "docs/web/patterns/unsaved-changes.md",
+          "altJa": "未保存の変更がある状態での移動の図。移動の要求で未保存の変更があれば Alert Dialog を表示し、編集を続けると留まり、変更を破棄するとこの移動の処理の間だけ確認せずに移動する（新しい変更は確認の対象）。保存して移動では、1 つでも保存に失敗したら残りを保存せずに止めて留まり、保存の間に新しい入力があれば移動せずにもう一度確かめる。保存中は保存が終わるまで待ち、再読み込みやタブを閉じる場合はブラウザの標準の確認（beforeunload）を使う。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-unsaved-changes"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "view-choice",
+      "altEn": "Table supports comparing many attributes and is the default for business data; List supports sequential review, Card treats items as independent units, Kanban shows status and progress, and Calendar shows date and time relationships. A Segmented Control for switching views sits directly above and to the right of the data area. Offer a switcher only when distinct tasks need distinct views.",
+      "titleEn": "Choosing a Data View",
+      "width": 1013,
+      "height": 684,
+      "textCellsJa": 14,
+      "sources": [
+        {
+          "path": "docs/web/patterns/view-switching.md",
+          "altJa": "表示形式の使い分けの図。Table、List、Card、Kanban、Calendar の 5 つの模式図が横に並び、Table には「標準」と付いている。Table は多数の属性を比較する、List は順番に情報を確認する、Card は個々の情報を独立した単位として認識する、Kanban は状態や進捗を把握する、Calendar は日付や時間の関係を把握する、ために使う。中段の模式図は、Segmented Control の切り替えを、対象のデータ領域の直上・右に置く位置を示している。下の帯に、業務データは Table を基本にし、異なる作業目的がある場合だけ切り替えを提供し、見た目の変化だけを理由に形式を増やさない、と書かれている。",
+          "captionJa": "構成"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-view-switching"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "view-state-scope",
+      "altEn": "Changing display format preserves the search query, filters, selected record ID, supported detail view, and any sort that still makes sense. Keep table page number, scroll position, and columns with the Table view; Kanban group and scroll position with Kanban; and date range with Calendar. Choose the initial format from an explicit URL or other selection, then the last format used on that page, then the product default; the product manages storage.",
+      "titleEn": "State Across Display Formats",
+      "width": 989,
+      "height": 500,
+      "textCellsJa": 20,
+      "sources": [
+        {
+          "path": "docs/web/patterns/view-switching.md",
+          "altJa": "表示形式ごとの状態管理の図。左のブロックは、表示形式を変えても維持するもので、検索語、フィルター、選択中のレコード ID、詳細の表示（対応できる場合）、切り替え先でも意味を持つソートである。右の 3 つのブロックは、表示形式ごとに持つもので、Table はページ番号、スクロール位置、列の設定、Kanban はグループ、スクロール位置、Calendar は表示期間である。下段に、最初の表示形式の決め方が、1 URL などで指定された形式、2 そのページで前回使った形式、3 製品の標準、の順で示され、保存は製品の責務と書かれている。",
+          "captionJa": "状態管理"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-view-switching"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "visual-language",
+      "altEn": "Eight principles guide the visual language: quiet elegance, generous space, using space before borders, clear typographic contrast, soft geometry, intentional color, rhythm and balance, and natural motion.",
+      "titleEn": "Eight Visual Design Principles",
+      "width": 949,
+      "height": 525,
+      "textCellsJa": 8,
+      "sources": [
+        {
+          "path": "README.md",
+          "altJa": "8つの美的基準の一覧。01 静けさと上品さ、02 豊かな余白、03 区切りは余白から、04 大胆な文字の強弱、05 柔らかな形、06 意図のある色、07 リズムとバランス、08 自然な動き。",
+          "captionJa": "8つの美的基準"
+        }
+      ],
+      "sitePages": [
+        "home",
+        "philosophy"
+      ],
+      "group": "foundation",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "web-architecture",
+      "altEn": "Flow Design's philosophy, principles, and aesthetic standards apply across React and non-React frameworks. In the standard React implementation, AI skills guide design decisions and a custom shadcn Registry supplies verified Foundation, Components, Patterns, and Pages; shadcn add copies Registry code into a product application. The product chooses its framework, brand color, and font, while the Registry's standard stack includes TypeScript, React, Tailwind CSS, and Playwright.",
+      "titleEn": "Flow Design Web Architecture",
+      "width": 952,
+      "height": 1149,
+      "textCellsJa": 28,
+      "sources": [
+        {
+          "path": "docs/web/stack.md",
+          "altJa": "Web の技術構成。Flow Design の思想・設計原則・美的基準は特定の技術に依存せず、Web の標準実装（React）と、React 以外のフレームワークの両方に適用できる。Web の標準実装では、AI スキルが目的・情報構造・配置・操作・言葉の設計判断を担い、独自 shadcn Registry が Foundation、Components、Patterns、Pages の 4 層で品質を担保した実装を提供する。Registry のコードは shadcn add で製品のアプリケーションにコピーする。フレームワーク、ブランドカラー、フォントは製品ごとに選ぶ。Registry と製品で使う技術は、言語と UI が TypeScript と React、部品が shadcn/ui と Base UI、スタイルが Tailwind CSS v4 と CSS Variables、アイコンが Lucide、動きが CSS Animation / Transition と、必要に応じて Motion、グラフと表の標準候補が Recharts と TanStack Table、検品が Playwright。",
+          "captionJa": "Web の技術構成と実装の4層"
+        }
+      ],
+      "sitePages": [
+        "docs"
+      ],
+      "group": "foundation",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "web-site",
+      "altEn": "Pushing the React, TypeScript, and Vite source triggers GitHub Actions to build with Vite and verify with Playwright. GitHub Pages then publishes the site and serves Registry JSON.",
+      "titleEn": "Official Site Publishing Flow",
+      "width": 949,
+      "height": 173,
+      "textCellsJa": 6,
+      "sources": [
+        {
+          "path": "docs/web/stack.md",
+          "altJa": "公式サイトの公開の流れ。React・TypeScript・Vite のソースコードを push すると、GitHub Actions が Vite でビルドし、Playwright で検品する。GitHub Pages がサイトを公開し、Registry の JSON を配信する。",
+          "captionJa": "公式サイト"
+        }
+      ],
+      "sitePages": [
+        "docs"
+      ],
+      "group": "foundation",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "wording",
+      "altEn": "Avoid a sentence that repeats a heading's meaning: use Customer management alone instead of adding that customers can be managed. Replace complex phrases with familiar wording, such as Business status, Reset filters, and No data available.",
+      "titleEn": "Clear Wording Without Repetition",
+      "width": 949,
+      "height": 493,
+      "textCellsJa": 13,
+      "sources": [
+        {
+          "path": "README.md",
+          "altJa": "原則04と05の例。避ける：見出し「顧客管理」の下に「顧客情報を管理できます。」と書く。使う：見出し「顧客管理」だけにする。言葉の言い換え：事業概況は事業の状況に、検索条件の初期化は条件をリセットに、対象レコードが存在しませんはデータがありませんにする。",
+          "captionJa": "05 普段の言葉で伝える"
+        }
+      ],
+      "sitePages": [
+        "home",
+        "philosophy"
+      ],
+      "group": "foundation",
+      "sitePlacement": "direct"
+    },
+    {
+      "name": "workflow-branching",
+      "altEn": "After choosing a contract type, a new contract follows five steps through customer information, contract details, payment, and review; renewal follows four steps through contract selection, contract details, and review, with no payment step. Before the choice, show only Step 1 because the total is undecided. Keep values from steps that become unnecessary but do not submit them.",
+      "titleEn": "Branching by Contract Type",
+      "width": 950,
+      "height": 447,
+      "textCellsJa": 22,
+      "sources": [
+        {
+          "path": "docs/web/patterns/multi-step-workflow.md",
+          "altJa": "契約の種類による条件分岐の図。ステップ 1 契約の種類で新規か更新を選ぶ。新規は全 5 ステップで、顧客の情報（2）、契約の内容（3）、支払い（4）、確認（5）と進む。更新は全 4 ステップで、更新する契約の選択（2）、契約の内容（3）、確認（4）と進み、支払いのステップはない。選ぶ前の表示は総数が未確定で、「ステップ 1」とだけ示し、架空の総数を出さない。不要になったステップの値は送信しないが、値は保持する。",
+          "captionJa": "分岐"
+        }
+      ],
+      "sitePages": [
+        "docs-pattern-multi-step-workflow"
+      ],
+      "group": "patterns",
+      "sitePlacement": "direct"
+    }
+  ]
+}

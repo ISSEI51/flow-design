@@ -1,0 +1,23 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "empty",
+  "type": "registry:ui",
+  "title": "Empty",
+  "description": "Flow Design Empty component for React.",
+  "dependencies": [
+    "class-variance-authority@0.7.1"
+  ],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/support-lib-utils.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/components/ui/empty.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/components/ui/empty.tsx",
+      "content": "import type * as React from \"react\"\nimport { cva, type VariantProps } from \"class-variance-authority\"\n\nimport { cn } from \"../../lib/utils\"\n\n// Flow Design Empty\n// shadcn/ui の Empty と同じ名前と構造（Empty、EmptyHeader、EmptyMedia、EmptyTitle、EmptyDescription、EmptyContent）。\n// データがない理由と、次の操作がある場合はその操作を示す。\n// - 外枠と影を付けない。中央に置く\n// - アイコンは 64px の muted の面（角丸 20px）に、32px の Lucide を置く。装飾のイラストは使わない\n// - タイトル 20px（太さ 600）、説明 14px\n// - アイコン、説明、操作は必須ではない。必要なものだけを置く\n// status で状態を区別する。error は取得に失敗したことを示し、データが 0 件の状態と混同しない。\n// 定義は docs/web/components/empty.md を参照。\n\ntype EmptyStatus = \"empty\" | \"no-results\" | \"complete\" | \"error\"\n\nfunction Empty({\n  className,\n  status = \"empty\",\n  ...props\n}: React.ComponentProps<\"div\"> & {\n  /** empty：未登録、no-results：検索結果なし、complete：対応すべき項目がない、error：取得失敗 */\n  status?: EmptyStatus\n}) {\n  return (\n    <div\n      data-slot=\"empty\"\n      data-status={status}\n      className={cn(\n        \"group/empty flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 px-6 py-12 text-center\",\n        className\n      )}\n      {...props}\n    />\n  )\n}\n\nfunction EmptyHeader({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"empty-header\"\n      className={cn(\"flex max-w-[30rem] min-w-0 flex-col items-center gap-2\", className)}\n      {...props}\n    />\n  )\n}\n\nconst emptyMediaVariants = cva(\"flex shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg]:shrink-0\", {\n  variants: {\n    variant: {\n      default: \"mb-2 bg-transparent\",\n      // 64px の面、角丸 20px、32px のアイコン。取得失敗では、アイコンを destructive にする。\n      icon: cn(\n        \"mb-2 size-16 rounded-xl bg-muted text-muted-foreground [&_svg:not([class*='size-'])]:size-8\",\n        \"group-data-[status=error]/empty:text-destructive\"\n      ),\n    },\n  },\n  defaultVariants: { variant: \"default\" },\n})\n\n// アイコンは飾りとして扱い、支援技術には読ませない。状態はタイトルの文字で伝える。\nfunction EmptyMedia({\n  className,\n  variant = \"default\",\n  ...props\n}: React.ComponentProps<\"div\"> & VariantProps<typeof emptyMediaVariants>) {\n  return (\n    <div\n      data-slot=\"empty-icon\"\n      data-variant={variant}\n      aria-hidden=\"true\"\n      className={cn(emptyMediaVariants({ variant }), className)}\n      {...props}\n    />\n  )\n}\n\nfunction EmptyTitle({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"empty-title\"\n      className={cn(\"text-heading text-foreground [word-break:auto-phrase]\", className)}\n      {...props}\n    />\n  )\n}\n\nfunction EmptyDescription({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"empty-description\"\n      className={cn(\n        \"text-ui text-muted-foreground [word-break:auto-phrase] [&>a]:text-foreground [&>a]:underline [&>a]:underline-offset-4\",\n        className\n      )}\n      {...props}\n    />\n  )\n}\n\n// 次の操作。操作がある場合だけ置く。ボタンの間隔は 8px。\nfunction EmptyContent({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"empty-content\"\n      className={cn(\"flex w-full max-w-[30rem] min-w-0 flex-wrap items-center justify-center gap-2\", className)}\n      {...props}\n    />\n  )\n}\n\nexport { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle }\nexport type { EmptyStatus }\n"
+    }
+  ]
+}

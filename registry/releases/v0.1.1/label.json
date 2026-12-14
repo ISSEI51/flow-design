@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "label",
+  "type": "registry:ui",
+  "title": "Label",
+  "description": "Flow Design Label component for React.",
+  "dependencies": [],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/support-lib-utils.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/components/ui/label.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/components/ui/label.tsx",
+      "content": "import type * as React from \"react\"\n\nimport { cn } from \"../../lib/utils\"\n\n// Flow Design Label\n// shadcn/ui（Base UI 版）の Label と同じ API。14px、太さ 500。\n// フォームの項目では FieldLabel を使う。FieldLabel はこの Label を描画に使う。\n\nfunction Label({ className, ...props }: React.ComponentProps<\"label\">) {\n  return (\n    <label\n      data-slot=\"label\"\n      className={cn(\n        \"flex items-center gap-2 text-ui leading-snug font-medium text-foreground select-none [word-break:auto-phrase]\",\n        \"group-data-[disabled]/field:cursor-not-allowed group-data-[disabled]/field:opacity-50\",\n        \"peer-disabled:cursor-not-allowed peer-disabled:opacity-50\",\n        className\n      )}\n      {...props}\n    />\n  )\n}\n\nexport { Label }\n"
+    }
+  ]
+}

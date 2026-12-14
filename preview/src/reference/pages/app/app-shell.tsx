@@ -229,7 +229,12 @@ function AppSidebar({
   const groups: NavGroup[] = [{ items: work.map(toItem) }, ...(admin.length > 0 ? [{ label: locale === "en" ? "Administration" : "管理", items: admin.map(toItem) }] : [])]
   const memberships = session.memberships.filter((m) => m.status === "active")
   return (
-    <Sidebar collapsible="icon" data-testid="app-sidebar">
+    <Sidebar
+      collapsible="icon" data-testid="app-sidebar"
+      mobileTitle={locale === "en" ? "Menu" : undefined}
+      mobileDescription={locale === "en" ? "Navigate to key features" : undefined}
+      mobileCloseLabel={locale === "en" ? "Close menu" : undefined}
+    >
       <SidebarHeader>
         <span className="flex min-h-11 items-center px-2 group-data-[collapsible=icon]/sidebar:hidden">
           <ProductLogo />

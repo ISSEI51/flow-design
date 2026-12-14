@@ -30,6 +30,10 @@ export function shellSource(src: string, locale: "ja" | "en", theme: "light" | "
     if (type === "layout" && width && allowedWidths.has(width)) output.set("width", width)
     const align = input.get("align")
     if (type === "layout") output.set("align", align === "center" ? "center" : "start")
+  } else if (route === "#/app") {
+    // The business app example from the Sidebar docs. Without a page it opens Home, as in the standalone preview.
+    output.set("id", "app")
+    output.set("page", input.get("page") === "customers" ? "customers" : "home")
   } else return src
   return `${embedPath}?${output}`
 }

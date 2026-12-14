@@ -1,0 +1,24 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "alert",
+  "type": "registry:ui",
+  "title": "Alert",
+  "description": "Flow Design Alert component for React.",
+  "dependencies": [
+    "class-variance-authority@0.7.1",
+    "lucide-react@1.80.0"
+  ],
+  "registryDependencies": [
+    "https://issei51.github.io/flow-design/r/v0.1.1/foundation.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/support-lib-utils.json",
+    "https://issei51.github.io/flow-design/r/v0.1.1/third-party-notices.json"
+  ],
+  "files": [
+    {
+      "path": "registry/components/ui/alert.tsx",
+      "type": "registry:file",
+      "target": "src/flow-design/components/ui/alert.tsx",
+      "content": "import type * as React from \"react\"\nimport { cva, type VariantProps } from \"class-variance-authority\"\nimport { CircleAlert, CircleCheck, Info, TriangleAlert } from \"lucide-react\"\n\nimport { cn } from \"../../lib/utils\"\n\n// Flow Design Alert\n// shadcn/ui の Alert と同じ構成（Alert、AlertTitle、AlertDescription、AlertAction）。\n// 背景と文字は無彩色。状態の意味は、色の付いたアイコンと文章で表す。\n// shadcn/ui と異なり、role=\"alert\" を既定にしない。動的に表示する重要な通知だけ、製品が role を付ける。\n// 定義は docs/web/components/alert.md を参照。\n\nconst alertVariants = cva(\n  [\n    \"group/alert relative grid w-full gap-x-3 gap-y-1 rounded-md border border-border bg-background p-4 text-left text-ui text-foreground data-[icon=true]:grid-cols-[auto_1fr] has-[>svg]:grid-cols-[auto_1fr]\",\n    \"*:data-[slot=alert-icon]:row-span-3 *:data-[slot=alert-icon]:mt-px *:data-[slot=alert-icon]:size-5\",\n    // shadcn/ui のように子要素として渡したアイコン（直下の svg）も同じ位置と大きさにし、\n    // そのときは種類から自動で表示するアイコンを隠して重複させない。\n    \"*:[svg]:row-span-3 *:[svg]:mt-px *:[svg]:size-5 *:[svg]:shrink-0\",\n    \"has-[>svg:not([data-slot=alert-icon])]:*:data-[slot=alert-icon]:hidden\",\n  ],\n  {\n    variants: {\n      variant: {\n        neutral: \"*:data-[slot=alert-icon]:text-muted-foreground *:[svg]:text-muted-foreground\",\n        success: \"*:data-[slot=alert-icon]:text-success *:[svg]:text-success\",\n        warning: \"*:data-[slot=alert-icon]:text-warning *:[svg]:text-warning\",\n        destructive: \"*:data-[slot=alert-icon]:text-destructive *:[svg]:text-destructive\",\n        info: \"*:data-[slot=alert-icon]:text-info *:[svg]:text-info\",\n        // shadcn/ui との互換のための名前。neutral と同じ見た目になる。\n        default: \"*:data-[slot=alert-icon]:text-muted-foreground *:[svg]:text-muted-foreground\",\n      },\n    },\n    defaultVariants: { variant: \"neutral\" },\n  }\n)\n\nconst icons = {\n  neutral: Info,\n  default: Info,\n  info: Info,\n  success: CircleCheck,\n  warning: TriangleAlert,\n  destructive: CircleAlert,\n} as const\n\nfunction Alert({\n  className,\n  variant = \"neutral\",\n  icon,\n  children,\n  ...props\n}: React.ComponentProps<\"div\"> &\n  VariantProps<typeof alertVariants> & {\n    /** 既定は種類に対応する Lucide のアイコン。false で表示しない。 */\n    icon?: React.ReactNode | false\n  }) {\n  const Icon = icons[variant ?? \"neutral\"]\n  return (\n    <div\n      data-slot=\"alert\"\n      data-variant={variant}\n      data-icon={icon !== false}\n      className={cn(alertVariants({ variant }), className)}\n      {...props}\n    >\n      {icon === false ? null : icon ? (\n        <span data-slot=\"alert-icon\" aria-hidden=\"true\" className=\"flex [&>svg]:size-5\">\n          {icon}\n        </span>\n      ) : (\n        <Icon data-slot=\"alert-icon\" aria-hidden=\"true\" />\n      )}\n      {children}\n    </div>\n  )\n}\n\nfunction AlertTitle({ className, ...props }: React.ComponentProps<\"div\">) {\n  return <div data-slot=\"alert-title\" className={cn(\"font-medium group-data-[icon=true]/alert:col-start-2 group-has-[>svg]/alert:col-start-2\", className)} {...props} />\n}\n\nfunction AlertDescription({ className, ...props }: React.ComponentProps<\"div\">) {\n  return (\n    <div\n      data-slot=\"alert-description\"\n      className={cn(\n        \"text-muted-foreground group-data-[icon=true]/alert:col-start-2 group-has-[>svg]/alert:col-start-2 [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4 [&_p:not(:last-child)]:mb-2\",\n        className\n      )}\n      {...props}\n    />\n  )\n}\n\n// 次に行う操作。説明の下に置く。\nfunction AlertAction({ className, ...props }: React.ComponentProps<\"div\">) {\n  return <div data-slot=\"alert-action\" className={cn(\"mt-2 flex flex-wrap gap-2 group-data-[icon=true]/alert:col-start-2 group-has-[>svg]/alert:col-start-2\", className)} {...props} />\n}\n\nexport { Alert, AlertAction, AlertDescription, AlertTitle }\n"
+    }
+  ]
+}

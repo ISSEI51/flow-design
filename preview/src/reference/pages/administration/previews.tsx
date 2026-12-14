@@ -8,9 +8,9 @@ import { previewLocale } from "../authentication/preview-locale"
 // ほかのグループの移動先は、枠の検証用の表示になる。
 
 export function MemberManagementPreview({ locale }: { locale?: "ja" | "en" }) {
-  return <ReferencePreview base="pages-member-management" initial={destination("admin.members")} routes={createAdministrationRoutes(previewLocale(locale))} />
+  return <ReferencePreview base="pages-member-management" initial={destination("admin.members")} routes={createAdministrationRoutes(previewLocale(locale))} locale={previewLocale(locale)} />
 }
 
 export function RoleManagementPreview({ locale }: { locale?: "ja" | "en" }) {
-  return <ReferencePreview base="pages-role-management" initial={destination("admin.roles")} routes={createAdministrationRoutes(previewLocale(locale))} />
+  return <ReferencePreview base="pages-role-management" initial={destination("admin.roles")} routes={createAdministrationRoutes(previewLocale(locale))} locale={previewLocale(locale)} />
 }

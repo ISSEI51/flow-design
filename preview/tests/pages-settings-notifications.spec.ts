@@ -163,7 +163,9 @@ test.describe("notifications: types and channels", { tag: "@webkit" }, () => {
 test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () => {
   test("quiet hours show the time zone and the next-day boundary; the times are kept when turned off", async ({ page }) => {
     await openNotifications(page)
-    await expect(page.getByTestId("schedule-quiet-summary")).toHaveText("通知を控える時間を使っていません。時刻は保存したまま残ります。")
+    // 使っていないことはチェックボックスの状態で示し、説明は保存した時刻が残ることだけを示す
+    await expect(page.getByTestId("schedule-quiet")).not.toBeChecked()
+    await expect(page.getByTestId("schedule-quiet-summary")).toHaveText("時刻は保存したまま残ります。")
     await page.getByTestId("schedule-quiet").click()
     await expect(page.getByTestId("schedule-quiet-summary")).toContainText("日本（東京） の 22:00〜翌日の 07:00 は、メールとプッシュ通知を送りません。")
     await page.getByTestId("schedule-digest").click()
@@ -204,6 +206,44 @@ test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () =>
     await openNotifications(page)
     await expect(page.getByTestId("notification-device-permission")).toContainText("業務のプッシュ通知は、許可されるまでこの端末には届きません（設定はオンのまま保存されています）")
     await expect(page.getByTestId("notification-delivery-note")).toContainText("メールとプッシュ通知は送信しません")
-    await expect(page.locator("[data-setting-section=channels]")).toContainText("メールやプッシュ通知で届いても、通知は既読になりません。")
+    // 保存の方式と、標準（組織の標準、なければ製品の標準）の説明は維持する
+    await expect(page.locator("[data-setting-section=channels]")).toContainText("変更はすぐに保存されます。変えていない項目は、組織の標準（組織が決めていない項目は製品の標準）に従います。")
+    // 既読の扱いは、この画面の判断（通知を受け取るか）を変えないため示さない
+    await expect(page.locator("[data-setting-section=channels]")).not.toContainText("既読")
+  })
+
+  test("the digest note states only what is not grouped; the time zone is stated once for the section", async ({ page }) => {
+    await openNotifications(page)
+    const schedule = page.locator("[data-setting-section=schedule]")
+    await expect(schedule).toContainText("時刻の判定には、組織のタイムゾーンを使います：日本（東京）")
+    await expect(page.getByTestId("schedule-digest-note")).toHaveText("セキュリティの通知は、まとめずにすぐ送ります。")
+    await expect(page.getByTestId("schedule-digest")).toHaveAccessibleDescription("セキュリティの通知は、まとめずにすぐ送ります。")
+    await expect(schedule).not.toContainText("0:00 から 24:00")
+    await expect(schedule).not.toContainText("まとめるのはメールの通知だけです")
+  })
+})
+
+// 英語の表示（サイトの Docs は ?locale=en で開く）。固定の理由は、固定の出所（製品の必須か、組織のポリシーか）と一致させる
+test.describe("notifications in English", { tag: "@webkit" }, () => {
+  test("fixed items state who requires them: the product for account protection, or the organization policy", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/pages-notification-settings")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await expect(page.getByTestId("notification-matrix-switch-business.email")).toBeVisible()
+    const productReason = "In-app security notifications cannot be turned off to protect your account"
+    await expect(page.getByTestId("notification-matrix-lock-security.in-app")).toHaveText(`In app: ${productReason}`)
+    await expect(page.getByTestId("notification-matrix-lock-security.email")).toHaveText("Email: Organization policy requires security notifications by email")
+    const inApp = sw(page, "security.in-app")
+    await expect(inApp).toHaveAccessibleName("Security: In app")
+    await expect(inApp).toHaveAccessibleDescription(`In app: ${productReason}`)
+    await expect(sw(page, "security.email")).toHaveAccessibleDescription(/Organization policy/)
+    await expect(page.getByTestId("schedule-digest")).toHaveAccessibleDescription("Security notifications are sent immediately, not in the digest.")
+    await expect(page.locator("[data-setting-section=channels]")).not.toContainText("read")
+    // 組織がポリシーを外すと、組織のポリシーの理由はなくなる。製品の必須の理由は残る
+    await page.evaluate(async () => {
+      await window.__fdReference!.api.settings.setPolicy({ userId: "usr_sato", workspaceId: "ws_hq" }, { key: "enforceSecurityEmail", value: false }, { operationId: "op-policy-off-en" })
+    })
+    await expect(page.getByTestId("notification-matrix-lock-security.email")).toHaveCount(0)
+    await expect(page.getByTestId("notification-matrix-lock-security.in-app")).toHaveText(`In app: ${productReason}`)
   })
 })

@@ -344,7 +344,12 @@ test.describe("unknown results across screens", { tag: "@webkit" }, () => {
     })
   }
 
-  test("an approval with an unknown result stays blocked after leaving and returning, is checked with the original operation ID, and is not shown to another user or workspace", { tag: "@webkit" }, async ({ page }) => {
+  // 結果が不明の承認の追跡は、2 つのテストで確かめる（1 つのテストでは、画面の移動、組織の切り替え、利用者の切り替えの
+  // 操作の合計が 30 秒の期限に近かった）。どちらも、新しい模擬のバックエンドで結果が不明の承認を作り（unknownApproval）、
+  // それぞれの往復の後に、元の operationId での照会と、同じ operationId での処理し直しを確かめる（checkAndApproveAgain）。
+
+  /** 業務の状況の画面（佐藤、本社）で、最初の申込の承認を送り、要求が届かずに結果が不明になった状態を作る */
+  async function unknownApproval(page: Page) {
     await openAppAs(page, "usr_sato", "?route=dashboard.operational")
     const approve = page.locator("[data-testid^=ops-approve-]").first()
     await expect(approve).toBeEnabled()
@@ -358,6 +363,25 @@ test.describe("unknown results across screens", { tag: "@webkit" }, () => {
     const statusOps = () => page.evaluate(() => window.__fdReference!.control.requests("operations.status").map((r) => r.key))
     const [original] = await decideOps()
     expect(original).toBeTruthy()
+    return { id, unknown, decideOps, statusOps, original }
+  }
+
+  /** 照会は元の operationId で行い、届いていなければ同じ operationId で処理し直す（結果が不明を示した業務の状況の画面で、照会の前に呼ぶ） */
+  async function checkAndApproveAgain(page: Page, { id, decideOps, statusOps, original }: Awaited<ReturnType<typeof unknownApproval>>) {
+    expect(await statusOps()).toEqual([])
+    await page.getByTestId(`ops-application-check-${id}`).click()
+    await expect(page.getByTestId(`ops-application-notice-${id}`)).toHaveText("処理されていませんでした。もう一度処理できます。")
+    expect(await statusOps()).toEqual([original])
+    await page.getByTestId(`ops-approve-${id}`).click()
+    await expect(page.getByTestId(`ops-application-done-${id}`)).toHaveText("承認しました")
+    expect(await decideOps()).toEqual([original, original])
+    const status = await page.evaluate((appId) => window.__fdReference!.control.data().applications.find((a) => a.id === appId)!.status, id)
+    expect(status).toBe("approved")
+  }
+
+  test("an approval with an unknown result stays blocked after leaving and returning and after switching to another workspace and back, is not shown in the other workspace, and is checked with the original operation ID", { tag: "@webkit" }, async ({ page }) => {
+    const approval = await unknownApproval(page)
+    const { id, unknown, decideOps, original } = approval
 
     // 画面を離れて戻る：結果が不明のまま示し、処理の操作を置かない（照会するまで、もう一度処理させない）
     await openFromSidebar(page, "顧客")
@@ -381,6 +405,14 @@ test.describe("unknown results across screens", { tag: "@webkit" }, () => {
     await expect(unknown).toBeVisible()
     await expect(page.getByTestId(`ops-approve-${id}`)).toHaveCount(0)
 
+    // 組織を往復した後も、元の operationId で照会し、同じ operationId で処理し直す
+    await checkAndApproveAgain(page, approval)
+  })
+
+  test("an approval with an unknown result is not shown to another user, and after the user returns it is still blocked and is checked with the original operation ID", { tag: "@webkit" }, async ({ page }) => {
+    const approval = await unknownApproval(page)
+    const { unknown } = approval
+
     // 別の利用者：前の利用者の要求を示さない
     await page.evaluate(() => window.__fdReference!.control.signInAs("usr_tanaka"))
     await page.getByRole("button", { name: "続ける" }).click()
@@ -396,14 +428,6 @@ test.describe("unknown results across screens", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("app-shell")).toHaveAttribute("data-user", "usr_sato")
     await openFromSidebar(page, "業務の状況")
     await expect(unknown).toBeVisible()
-    expect(await statusOps()).toEqual([])
-    await page.getByTestId(`ops-application-check-${id}`).click()
-    await expect(page.getByTestId(`ops-application-notice-${id}`)).toHaveText("処理されていませんでした。もう一度処理できます。")
-    expect(await statusOps()).toEqual([original])
-    await page.getByTestId(`ops-approve-${id}`).click()
-    await expect(page.getByTestId(`ops-application-done-${id}`)).toHaveText("承認しました")
-    expect(await decideOps()).toEqual([original, original])
-    const status = await page.evaluate((appId) => window.__fdReference!.control.data().applications.find((a) => a.id === appId)!.status, id)
-    expect(status).toBe("approved")
+    await checkAndApproveAgain(page, approval)
   })
 })

@@ -63,6 +63,38 @@ function previewArtifactsInDev(): Plugin {
   }
 }
 
+function diagramAssets(): Plugin {
+  const repository = fileURLToPath(new URL("../", import.meta.url))
+  const manifest = resolve(repository, "site/content/diagrams.json")
+  const directory = resolve(repository, "docs/diagrams")
+  const names = () => (JSON.parse(readFileSync(manifest, "utf8")) as { diagrams: { name: string }[] }).diagrams.map((diagram) => diagram.name)
+  const files = () => names().flatMap((name) => ["", "-en"].flatMap((language) => ["light", "dark"].map((theme) => `${name}${language}-${theme}.svg`)))
+  return {
+    name: "flow-design-diagram-assets",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const match = /^\/flow-design\/diagrams\/([a-z0-9-]+\.svg)$/.exec((request.url ?? "").split("?", 1)[0])
+        if (!match) return next()
+        if (request.method !== "GET" && request.method !== "HEAD") { response.statusCode = 405; response.end(); return }
+        if (!files().includes(match[1])) { response.statusCode = 404; response.end(); return }
+        const path = resolve(directory, match[1])
+        if (!existsSync(path)) { response.statusCode = 404; response.end(); return }
+        response.statusCode = 200
+        response.setHeader("Content-Type", "image/svg+xml")
+        response.end(request.method === "HEAD" ? undefined : readFileSync(path))
+      })
+    },
+    generateBundle() {
+      this.addWatchFile(manifest)
+      for (const file of files()) {
+        const path = resolve(directory, file)
+        if (!existsSync(path)) throw new Error(`Missing diagram asset: ${path}`)
+        this.emitFile({ type: "asset", fileName: `diagrams/${file}`, source: readFileSync(path) })
+      }
+    },
+  }
+}
+
 function runtimePackages(): Plugin {
   return {
     name: "flow-design-site-runtime-packages",
@@ -92,7 +124,7 @@ function runtimePackages(): Plugin {
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   base: "/flow-design/",
-  plugins: [docsDetailSources(), react(), tailwindcss(), runtimePackages(), previewArtifactsInDev()],
+  plugins: [docsDetailSources(), diagramAssets(), react(), tailwindcss(), runtimePackages(), previewArtifactsInDev()],
   resolve: { alias: { "@": fileURLToPath(new URL("../registry", import.meta.url)) } },
   server: { host: "127.0.0.1", port: Number(process.env.SITE_PORT ?? 5198), strictPort: true },
 })

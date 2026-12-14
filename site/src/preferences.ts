@@ -2,7 +2,9 @@ import type { Locale } from "./content"
 
 const languageKey = "flow-design-language"
 const themeKey = "flow-design-theme"
-export type ThemePreference = "system" | "light" | "dark"
+const darkScheme = "(prefers-color-scheme: dark)"
+export type SiteTheme = "light" | "dark"
+export type ThemePreference = "system" | SiteTheme
 
 function read(key: string): string | null {
   try { return localStorage.getItem(key) } catch { return null }
@@ -28,8 +30,16 @@ export function savedTheme(): ThemePreference {
   const saved = read(themeKey)
   return saved === "light" || saved === "dark" ? saved : "system"
 }
-export function saveTheme(theme: ThemePreference): void { write(themeKey, theme) }
-export function applyTheme(theme: ThemePreference, darkSystem: boolean): void {
-  document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "system" && darkSystem))
-  document.documentElement.style.colorScheme = document.documentElement.classList.contains("dark") ? "dark" : "light"
+export function saveTheme(theme: SiteTheme): void { write(themeKey, theme) }
+export function systemTheme(): SiteTheme {
+  return window.matchMedia(darkScheme).matches ? "dark" : "light"
+}
+export function subscribeSystemTheme(onChange: () => void): () => void {
+  const media = window.matchMedia(darkScheme)
+  media.addEventListener("change", onChange)
+  return () => media.removeEventListener("change", onChange)
+}
+export function applyTheme(theme: SiteTheme): void {
+  document.documentElement.classList.toggle("dark", theme === "dark")
+  document.documentElement.style.colorScheme = theme
 }

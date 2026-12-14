@@ -183,7 +183,7 @@ Sidebar の本体はナビゲーションの構造を持たない。子の項目
 
 - Sidebar を常に表示しない。`SidebarTrigger`（「メニュー」、`aria-expanded`、`aria-haspopup="dialog"`）で、Overlay Components の Sheet として開く。
 - 背景の操作を止め、フォーカスを Sheet の中に閉じ込め、Escape で閉じる。閉じるとフォーカスは `SidebarTrigger` に戻る。これらは Sheet が担う。
-- Sheet の名前は `mobileTitle`（既定は「メニュー」）。閉じるボタンの名前は「メニューを閉じる」。
+- Sheet の名前、説明、閉じるボタンの名前は `mobileTitle`、`mobileDescription`、`mobileCloseLabel` で指定する。既定値は日本語のため、表示言語に合わせて3つを指定する。開くボタンの名前は `SidebarTrigger` の `aria-label` で指定する。
 - 上下左右の Safe Area の分だけ内側に余白を取る。
 - 移動した後に閉じるのは製品が担う。リンクの `onClick` で `setOpenMobile(false)` を呼ぶ。閉じるとフォーカスは `SidebarTrigger` に戻る。ページの切り替えで見出しなどへフォーカスを移す場合は、製品のルーティングが担う。
 - タッチ操作では、項目と `SidebarTrigger` を 48px、`SidebarMenuAction` を 40px にする。

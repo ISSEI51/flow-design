@@ -10,7 +10,9 @@ import { renderReleaseNotes } from "../registry/release-notes.mjs"
 import { checkIsolatedHttp, compareArtifacts, compareManifest, compareSource, dateOffsets, validDate, verifyBaselineSnapshot, verifyPriorEvidence } from "./verify-release-date-only.mjs"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
-const base = JSON.parse(await readFile(join(root, "registry/releases/manifest.json")))
+const current = JSON.parse(await readFile(join(root, "registry/releases/manifest.json")))
+// Exercise the v0.1.0-only date exception with its historical release selection.
+const base = { ...current, latest: "v0.1.0", versions: { "v0.1.0": structuredClone(current.versions["v0.1.0"]) } }
 const next = structuredClone(base)
 next.versions["v0.1.0"].release.date = "2026-12-07"
 const date = { before: base.versions["v0.1.0"].release.date, after: next.versions["v0.1.0"].release.date, base, final: next }
@@ -26,6 +28,14 @@ test("only a real calendar date and one manifest value qualify", () => {
   changed.cli = base.cli
   changed.versions["v0.1.0"].release.date = "2026-02-29"
   assert.throws(() => compareManifest(base, changed), /valid calendar date/)
+})
+
+test("v0.1.1 selection cannot use the v0.1.0 date-only exception", () => {
+  const newer = { ...base, latest: "v0.1.1", versions: { ...base.versions,
+    "v0.1.1": { status: "released" } } }
+  const changed = structuredClone(newer)
+  changed.versions["v0.1.0"].release.date = date.after
+  assert.throws(() => compareManifest(newer, changed), /v0\.1\.0/)
 })
 
 test("date offsets reject an unrelated same-day mutation while preserving an existing new date", () => {

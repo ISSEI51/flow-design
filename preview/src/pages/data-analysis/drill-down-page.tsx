@@ -46,7 +46,7 @@ function HierarchyDemo() {
             <Radio name="dd-term" checked={term === "monthly"} onChange={() => setTerm("monthly")}>{__previewLocale === "en" ? "Monthly contract" : "月契約"}</Radio>
           </DemoControls>
         </div>
-        <Breadcrumb>
+        <Breadcrumb aria-label={__previewLocale === "en" ? "Breadcrumb" : "パンくずリスト"}>
           <BreadcrumbList>
             {levels.map((l, i) => (
               <span key={l} className="contents">
@@ -183,8 +183,8 @@ export function DrillDownPage() {
             [(__previewLocale === "en" ? "Cross-filtering" : "Cross-filtering との区別"), (__previewLocale === "en" ? "Cross-filtering changes the target of the same screen, and D。-down proceeds to the specific screen. Do not run both in one click (in the validation screen, select the stick and link to another element)" : "Cross-filtering は同じ画面の対象を変え、Drill-down は具体的な画面へ進む。1 回のクリックで両方を実行しない（検証画面では、棒の選択とリンクを別の要素にしている）")],
             [(__previewLocale === "en" ? "Home" : "戻る"), (__previewLocale === "en" ? "Restore the duration of the analysis, overall and individual conditions, comparison, aggregation unit, chart setting, table order and page, selection, scroll position, and focus on the operator. Data should be updated. If there is no operating source, focus on close heading" : "分析の対象の期間、全体・個別の条件、比較、集計単位、グラフの設定、表の並び順とページ、選択、スクロールの位置、操作元へのフォーカスを復元する。データは最新を取得し直してよい。操作元がない場合は、近い見出しにフォーカスする")],
             [(__previewLocale === "en" ? "ation" : "連続した確認"), (__previewLocale === "en" ? "Do not display the details of the previous target if the selected target is switched quickly (useBrowseData keepPreviousData: false)" : "選んだ対象が素早く切り替わった場合に、前の対象の詳細を表示しない（useBrowseData の keepPreviousData: false）")],
-            ["集計と明細の整合", (__previewLocale === "en" ? "Period, narrowing down, counting, index definition, unit and population. No number of companies and number of contracts. The ratio and average may not be reproduced in the sum of the statement" : "期間、絞り込み、集計の時点、指標の定義、単位、母集団をそろえる。企業の数と契約の数を混同しない。割合や平均は、明細の合計で再現できない場合がある")],
-            ["権限", (__previewLocale === "en" ? "Separate the permissions to view aggregates and statements. Don’t hide unauthorised statements to clients (except for servers and only counts). Shows why the number is different from the aggregation" : "集計と明細の閲覧の権限を分ける。権限のない明細をクライアントに渡して隠す方式にしない（サーバーが除き、件数だけを返す）。件数が集計と異なる理由を示す")],
+            [(__previewLocale === "en" ? "Consistency between totals and details" : "集計と明細の整合"), (__previewLocale === "en" ? "Period, narrowing down, counting, index definition, unit and population. No number of companies and number of contracts. The ratio and average may not be reproduced in the sum of the statement" : "期間、絞り込み、集計の時点、指標の定義、単位、母集団をそろえる。企業の数と契約の数を混同しない。割合や平均は、明細の合計で再現できない場合がある")],
+            [(__previewLocale === "en" ? "Permissions" : "権限"), (__previewLocale === "en" ? "Separate the permissions to view aggregates and statements. Don’t hide unauthorised statements to clients (except for servers and only counts). Shows why the number is different from the aggregation" : "集計と明細の閲覧の権限を分ける。権限のない明細をクライアントに渡して隠す方式にしない（サーバーが除き、件数だけを返す）。件数が集計と異なる理由を示す")],
             [(__previewLocale === "en" ? "Move to Business Screen" : "業務画面への移動"), (__previewLocale === "en" ? "Move to the business screen by inheriting the conditions of the analysis. Do not add editing functions to the analysis screen. Unrelied on the inherited condition as the subject of operation rights and bulk processing (check backend)" : "分析の対象の条件を引き継いで業務画面へ移る。分析の画面に編集の機能を加えない。引き継いだ条件を、操作の権限や一括の処理の対象として信頼しない（バックエンドが確かめる）")],
           ]}
         />
@@ -196,7 +196,7 @@ export function DrillDownPage() {
             (__previewLocale === "en" ? "Links (a). Button (aria-haspopup=\"dialog\")." : "詳細へ進む要素はリンク（a）。Sheet を開く要素はボタン（aria-haspopup=\"dialog\"）。"),
             (__previewLocale === "en" ? "If it is difficult to operate on a graph, click the link in the table of numbers to the same detail. (See the number in the table.)" : "グラフの上の操作が難しい場合は、数値の表のリンクから同じ詳細へ進める（「数値を表で見る」）。"),
             (__previewLocale === "en" ? "Back to focus on the link or button of the operator. \"H1 Focus\" of AppShellMain stops while restoring." : "戻ったときは、操作元のリンクやボタンにフォーカスを戻す。AppShellMain の「h1 へフォーカス」は、復元する間は止める。"),
-            "Sheet には、対象の名前と一覧の中の位置（「12 / 84 件目」）を示す。",
+            (__previewLocale === "en" ? "In the Sheet, show the target name and its position in the list (for example, 12 of 84)." : "Sheet には、対象の名前と一覧の中の位置（「12 / 84 件目」）を示す。"),
           ]}
         />
         <div className="mt-6">

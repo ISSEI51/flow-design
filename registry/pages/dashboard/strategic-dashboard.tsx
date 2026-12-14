@@ -380,7 +380,8 @@ function BridgeContent({ data, title, locale = "ja" }: { data: StrategicBridge; 
           <h3 className="text-heading">{en ? `Changes by ${data.rowLabel.toLowerCase()}` : `${data.rowLabel}ごとの増減`}</h3>
           <TableScrollArea className="max-w-full" data-testid="strategic-bridge-rows" data-scroll-key="bridge-rows">
             <Table>
-              <TableCaption className="sr-only">{en ? `${title} by ${data.rowLabel.toLowerCase()}. Rows reconcile with the total.` : `${data.rowLabel}ごとの${title}。行の合計は全体と一致します`}</TableCaption>
+              {/* 一致を照合できた場合だけ、一致すると読み上げる（一致しない場合は、表の下に見える文で示す） */}
+              <TableCaption className="sr-only">{en ? `${title} by ${data.rowLabel.toLowerCase()}.${rowsMatch ? " Rows reconcile with the total." : ""}` : `${data.rowLabel}ごとの${title}${rowsMatch ? "。行の合計は全体と一致します" : ""}`}</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>{data.rowLabel}</TableHead>
@@ -532,6 +533,10 @@ function StrategicDashboard({
   // すべての指標が同じ理由で比較できない場合（今日は集計の途中など）は、理由を領域に 1 回だけ示す（指標ごとに繰り返さない）
   const comparisons = o ? [o.primary, ...o.metrics].map((m) => m.comparison).filter((c): c is NonNullable<StrategicMetric["comparison"]> => Boolean(c)) : []
   const sharedReason = comparisons.length > 1 && comparisons.every((c) => c.incomparableReason && c.incomparableReason === comparisons[0].incomparableReason) ? comparisons[0].incomparableReason : null
+  // 比較の条件（ComparisonSelect）が、表示中の比較を公平でないと判定し、その理由を条件の下に示している場合は、
+  // 主要な指標の注記で理由を繰り返さない（理由は画面に 1 回）。incomparableReason は、comparisonRange の reason から作る（period-comparison.md）。
+  // 再取得の間に、表示中の結果の比較と、選んだ比較が異なる場合（条件の下に理由がない場合）は、注記に理由を含める
+  const conditionsShowReason = c.comparisonRange.status === "ready" && !c.comparisonRange.fair && Boolean(c.comparisonRange.reason)
   return (
     <div ref={pageRoot} className="min-w-0">
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">
@@ -586,7 +591,10 @@ function StrategicDashboard({
                 {scopeNote && <AnalysisScopeNote>{scopeNote}</AnalysisScopeNote>}
                 {sharedReason && (
                   <AnalysisScopeNote data-testid="strategic-comparison-note">
-                    {en ? `${comparisons[0].label}: change is not shown (${sharedReason}). The comparison value remains visible.` : `${comparisons[0].label}の増減は示していません（${sharedReason}）。比較の値だけを示しています。`}
+                    {/* 比較の値は、各指標に名前（「10/25時点」「前月」）を付けて示すため、「比較の値だけを示す」と重ねない */}
+                    {en
+                      ? `Change ${comparisons[0].label} is not shown${conditionsShowReason ? "" : ` (${sharedReason})`}.`
+                      : `${comparisons[0].label}の増減は示していません${conditionsShowReason ? "" : `（${sharedReason}）`}。`}
                   </AnalysisScopeNote>
                 )}
               </>
@@ -657,7 +665,8 @@ function StrategicDashboard({
         {bridge && (
           <AnalysisRegion
             title={bridgeTitle}
-            description={bridge.data ? (en ? `Changes from ${bridge.data.startLabel} to ${bridge.data.endLabel}. ${bridgeDescription}` : `${bridge.data.startLabel}（期首）から${bridge.data.endLabel}（期末）までの増減。${bridgeDescription}`) : undefined}
+            // 期首と期末の日は、表の行（「期首（10/31）」「期末（11/25）」）と読み上げの caption で示す。説明は、増減の求め方だけにする
+            description={bridgeDescription || undefined}
             divider
             status={bridge.status}
             staleLabel={bridge.staleLabel}
@@ -672,8 +681,10 @@ function StrategicDashboard({
         {breakdowns.length > 0 && (
           <AnalysisRegion
             title={en ? "Breakdown" : "内訳"}
-            // 行を選ぶと何が起きるかを、両方の内訳に共通の説明として 1 回だけ示す（選択のボタンから aria-describedby で参照する）
-            description={crossFilter ? <span id={hintId}>{en ? `Select a row to filter ${crossFilter.targetsLabel}. Key metrics remain totals. Select it again to clear.` : `行を選ぶと、${crossFilter.targetsLabel}を絞り込みます（主要な指標は全体の値のまま）。もう一度選ぶと解除します。`}</span> : undefined}
+            // 行を選ぶと何が起きるかを、両方の内訳に共通の説明として 1 回だけ示す（選択のボタンから aria-describedby で参照する）。
+            // 常時は、行の操作に気付くための文だけにする。主要な指標が全体の値のままであることと解除の操作は、選択中の注記（CrossFilterNote）と
+            // 解除の Chip で示す。選択の状態は、ボタンの aria-pressed で伝わる
+            description={crossFilter ? <span id={hintId}>{en ? `Select a row to filter ${crossFilter.targetsLabel}.` : `行を選ぶと、${crossFilter.targetsLabel}を絞り込みます。`}</span> : undefined}
             divider
             status="ready"
             data-testid="strategic-breakdowns"
@@ -797,7 +808,8 @@ function BreakdownRegion({
               ? locale === "en" ? `Total ${formatText(d.total, d.format)} (cannot reconcile due to missing data)` : `全体 ${formatText(d.total, d.format)}（${sum === null ? `データのない${b.dimensionLabel}がある` : "全体の値がない"}ため、合計と照合していません）`
               : d.additive
               ? matches
-                ? locale === "en" ? `Total ${formatText(d.total, d.format)} (matches the sum by ${b.dimensionLabel})` : `合計 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計と一致します）`
+                ? // 一致した場合は合計だけを示す（照合は表示の前に行い、一致しない場合とデータが欠けた場合だけ理由を示す）
+                  locale === "en" ? `Total ${formatText(d.total, d.format)}` : `合計 ${formatText(d.total, d.format)}`
                 : locale === "en" ? `Total ${formatText(d.total, d.format)} (does not match the sum by ${b.dimensionLabel}: ${formatText(sum, d.format)})` : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値の合計 ${formatText(sum, d.format)} と一致しません）`
               : locale === "en" ? `Total ${formatText(d.total, d.format)} (values by ${b.dimensionLabel} are not additive)` : `全体 ${formatText(d.total, d.format)}（${b.dimensionLabel}ごとの値は足し合わせられません）`}
           </p>

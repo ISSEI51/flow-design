@@ -1,10 +1,18 @@
-name: Publish Pages (manual, v0.1.0)
+name: Publish Pages (manual, v0.1.0 or v0.1.1)
 
 on:
   workflow_dispatch:
     inputs:
+      release_version:
+        description: Approved release version
+        required: true
+        default: v0.1.0
+        type: choice
+        options:
+          - v0.1.0
+          - v0.1.1
       approved_sha:
-        description: Exact reviewed main commit and v0.1.0 tag commit (40 lowercase hex characters)
+        description: Exact reviewed main commit and selected release tag commit (40 lowercase hex characters)
         required: true
         type: string
 
@@ -28,9 +36,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Verify canonical main, Release, tag commit, and short Quality jobs
+      - name: Verify canonical main, Releases, tags, immutable archive, and Quality jobs
         env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/quality/publication-gate.mjs
       - name: Reject uncleared images in Release source archive
@@ -63,6 +72,19 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Recheck approved SHA on canonical main immediately before deployment
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = ISSEI51/flow-design
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$APPROVED_SHA"
+          curl --fail --silent --show-error --location \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            https://api.github.com/repos/ISSEI51/flow-design/git/ref/heads/main \
+            | jq -e --arg sha "$APPROVED_SHA" '.ref == "refs/heads/main" and .object.type == "commit" and .object.sha == $sha'
       - name: Deploy the verified artifact from this workflow run
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

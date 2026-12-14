@@ -1,0 +1,107 @@
+{
+  "config": {
+    "argv": [
+      "/usr/local/bin/node",
+      "/workspace/node_modules/playwright/cli.js",
+      "test",
+      "-c",
+      "preview/playwright.config.ts",
+      "--test-list=/runner-temp/preview-full-components-chromium/selection.txt",
+      "--project=desktop",
+      "--workers=3",
+      "--reporter=list,json",
+      "--output=/runner-temp/preview-full-components-chromium/test-results",
+      "--trace=retain-on-failure"
+    ],
+    "version": "1.65.1",
+    "workers": 3,
+    "maxFailures": 0,
+    "shard": null,
+    "grep": {},
+    "grepInvert": null,
+    "projects": [
+      {
+        "name": "desktop",
+        "retries": 0,
+        "repeatEach": 1,
+        "timeout": 30000
+      },
+      {
+        "name": "mobile",
+        "retries": 0,
+        "repeatEach": 1,
+        "timeout": 30000
+      },
+      {
+        "name": "webkit",
+        "retries": 0,
+        "repeatEach": 1,
+        "timeout": 30000
+      },
+      {
+        "name": "webkit-mobile",
+        "retries": 0,
+        "repeatEach": 1,
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "name": "desktop"
+      }
+    ]
+  },
+  "suites": [
+    {
+      "title": "cn.spec.ts",
+      "file": "cn.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "cn() keeps Flow Design classes next to colors",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "desktop",
+              "projectName": "desktop",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-09T05:40:48.951Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3f6d47ea3d38883276d9-ed2c55b6ecb55b1348ca",
+          "file": "cn.spec.ts",
+          "line": 13,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-09T05:40:46.613Z",
+    "duration": 2397.516,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

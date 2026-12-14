@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { gzipSync } from "node:zlib"
 import { verifyRuntimeNotices } from "./verify-runtime-notices.mjs"
 import { verifyBundleArtifacts } from "./verify-bundle-artifacts.mjs"
+import { verifyDiagrams } from "./verify-diagrams.mjs"
 
 const pages = JSON.parse(await readFile("site/content/pages.json", "utf8"))
 const dist = resolve("site/dist")
@@ -41,7 +42,12 @@ for (const page of pages) {
     assert.ok(html.includes(`rel="canonical" href="https://issei51.github.io${path}"`))
     assert.ok(html.includes('hreflang="ja"') && html.includes('hreflang="en"'))
     assert.ok(html.includes('property="og:title"') && html.includes('property="og:description"'))
-    assert.ok(html.includes(`<h1>${escapeHtml(copy.heading)}</h1>`))
+    const heroHeading = html.match(/<h1([^>]*)>([\s\S]*?)<\/h1>/)
+    assert.ok(heroHeading, `Missing static heading: ${page.id}/${locale}`)
+    assert.equal(heroHeading[2].replace(/<[^>]*>/g, ""), escapeHtml(copy.heading), `Static heading text differs: ${page.id}/${locale}`)
+    if (heroHeading[2].includes("<span")) {
+      assert.ok(heroHeading[1].includes(`aria-label="${escapeHtml(copy.heading)}"`), `Segmented heading needs an accessible name: ${page.id}/${locale}`)
+    }
     if (page.id === "gallery") for (const item of galleryPages) assert.ok(html.includes(galleryImage(item, locale)), `Missing static Gallery image: ${item.gallery.previewId}`)
     if (page.gallery) assert.ok(html.includes(galleryImage(page, locale)), `Missing static detail image: ${page.gallery.previewId}`)
     assert.equal(sitemap.includes(`<loc>https://issei51.github.io${path}</loc>`), page.published)
@@ -77,8 +83,9 @@ assert.ok(!frame.includes("allow-same-origin") && !frame.includes('type="module"
 const searchBytes = await readFile(resolve(dist, "search-index.json"))
 const runtimePackages = await verifyRuntimeNotices(dist)
 const codeFiles = await verifyBundleArtifacts(dist)
+const diagramCount = await verifyDiagrams(dist, pages)
 for (const source of ["LICENSE", "registry/THIRD_PARTY_NOTICES.md"]) {
   await access(resolve(dist, source))
   assert.deepEqual(await readFile(resolve(dist, source)), await readFile(resolve(source)), `Public license document differs from canonical source: ${source}`)
 }
-console.log(`site:verify passed: ${checked} localized HTML pages, ${index.length} search entries, ${headingsChecked} Markdown headings, ${runtimePackages} runtime notices, ${codeFiles} JS/CSS files; index ${searchBytes.length} bytes, ${gzipSync(searchBytes).length} gzip bytes`)
+console.log(`site:verify passed: ${checked} localized HTML pages, ${diagramCount} bilingual diagrams, ${index.length} search entries, ${headingsChecked} Markdown headings, ${runtimePackages} runtime notices, ${codeFiles} JS/CSS files; index ${searchBytes.length} bytes, ${gzipSync(searchBytes).length} gzip bytes`)

@@ -50,6 +50,7 @@ export function ImportPreview({ locale = "ja" }: { locale?: "ja" | "en" }) {
   return (
     <ReferencePreview
       base="pages-import"
+      locale={locale}
       initial={destination("workflow.import")}
       followRealTime
       routes={{

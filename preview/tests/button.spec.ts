@@ -253,10 +253,20 @@ test.describe("buttonVariants on <a>", () => {
     // Tab を押す回数の上限は、ページのフォーカスできる要素の数にする（プレビューの上部の一覧の項目が増えても届く。
     // 上の「Tab reaches the button…」と同じ。固定の 120 回は、Patterns の追加で上部の一覧の項目が増え、届かなくなった）
     const stops = await page.locator("a[href], button, input, select, textarea, [tabindex]").count()
+    // 押すたびに、フォーカスがリンクに届いたか（el === document.activeElement）を確かめる。
+    // 判定の式を持つ object の handle を 1 回だけ作り、押すたびの読み取りは jsonValue（読み取ると getter が式を評価する）で行う。
+    // locator.evaluate は押すたびに要素の解決と評価の往復を行い、trace では DOM のスナップショットも記録する。
+    // jsonValue は 1 回の往復で、スナップショットを記録しない（CI の webkit では、押すたびの確認が 1 回 約 0.1 秒かかっていた）
+    const reached = await outline.evaluateHandle((el) => ({
+      get focused() {
+        return el === document.activeElement
+      },
+    }))
     for (let i = 0; i < stops + 1; i++) {
       await page.keyboard.press(key)
-      if (await outline.evaluate((el) => el === document.activeElement)) break
+      if ((await reached.jsonValue()).focused) break
     }
+    await reached.dispose()
     await expect(outline).toBeFocused()
     expect(await css(outline, "outline-width")).toBe("2px")
     expect(sameColor(await css(outline, "outline-color"), await token(page, "--ring"))).toBe(true)

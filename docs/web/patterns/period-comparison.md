@@ -29,7 +29,7 @@
 
 | 部分 | 部品 |
 | --- | --- |
-| 比較の条件 | `ComparisonSelect`（解決した比較期間と、調整の理由を文で示す） |
+| 比較の条件 | `ComparisonSelect`（解決した比較期間と、調整の理由を文で示す。暦の月の全体どうしの公平な比較では、月ごとの日数の違い（`note`）を示さない。計算の結果の `note` は変えない） |
 | 比較期間の計算 | `comparisonRange({ period, mode, custom })` |
 | 比較値の計算 | `compareValues({ current, baseline, kind, incomparableReason })` |
 | 比較値の文字 | `describeComparison(result, options)`、`ComparisonValue` |

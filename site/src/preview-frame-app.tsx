@@ -15,7 +15,7 @@ export function mountPreview(Page: ComponentType<{ locale?: Locale }>) {
   let revision = 0
   let activeTokenNames: string[] = []
   let locale: Locale = "ja"
-  const render = () => root.render(<PreviewLocaleProvider locale={locale}><ToastProvider key={revision}><TooltipProvider><div className="min-h-dvh bg-background text-foreground"><Page locale={locale} /></div><Toaster aria-label={locale === "en" ? "Notifications" : undefined} closeLabel={locale === "en" ? "Close notification" : undefined} /></TooltipProvider></ToastProvider></PreviewLocaleProvider>)
+  const render = () => root.render(<PreviewLocaleProvider key={locale} locale={locale}><ToastProvider key={revision}><TooltipProvider><div className="min-h-dvh bg-background text-foreground"><Page locale={locale} /></div><Toaster aria-label={locale === "en" ? "Notifications" : undefined} closeLabel={locale === "en" ? "Close notification" : undefined} /></TooltipProvider></ToastProvider></PreviewLocaleProvider>)
   window.__fdPreviewRender = (request: PreviewRequest) => {
     const html = document.documentElement
     for (const name of activeTokenNames) html.style.removeProperty(name)

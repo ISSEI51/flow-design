@@ -8,6 +8,8 @@ import { collectPageErrors } from "./page-errors"
 // Overlay（Dialog、Alert Dialog、Popover、Dropdown Menu、Sheet、Drawer）の検品。
 collectPageErrors(test)
 const pages = ["dialog", "alert-dialog", "popover", "dropdown-menu", "sheet", "drawer"]
+// 各ページの h1 の名前（catalog の名前）
+const headings: Record<string, string> = { dialog: "Dialog", "alert-dialog": "Alert Dialog", popover: "Popover", "dropdown-menu": "Dropdown Menu", sheet: "Sheet", drawer: "Drawer" }
 
 async function open(page: Page, id: string) {
   await page.goto(`/#/${id}`)
@@ -1384,19 +1386,31 @@ test.describe("unsaved changes", { tag: "@webkit" }, () => {
   })
 
   test("while saving, close requests are ignored; the product closes it after saving", async ({ page }) => {
+    // 製品の保存は 800ms のタイマーで終わる。保存中の確認（閉じる操作が無視される、キャンセルが無効）を終えるまで、
+    // ページの時計（page.clock）を止めて保存を進めない。確認の速さが 800ms に収まることを前提にしない。
+    // 時計は文書を開く前に入れる（開いた後に入れると、performance.now の値が途中で入れ替わる）。止める時刻は、入れた時刻から
+    // test の期限（30 秒）より後にする。実時間で進む時計が、止める前にその時刻を過ぎることはない。
+    const clockStart = new Date("2026-11-02T09:00:00+09:00").getTime()
+    await page.clock.install({ time: clockStart })
     await open(page, "dialog")
     await page.getByTestId("dialog-dirty-trigger").click()
     const popup = page.getByTestId("dialog-dirty")
     await settle(popup)
     await page.getByTestId("dialog-dirty-name").fill("山田商事株式会社")
+    await page.clock.pauseAt(clockStart + 60_000)
     await page.getByTestId("dialog-dirty-save").click()
     await expect(page.getByTestId("dialog-dirty-save")).toHaveAttribute("aria-busy", "true")
     await page.keyboard.press("Escape")
     await popup.locator("[data-slot=dialog-close-button]").click()
+    // 閉じる要求の後にタイマーで予定された処理も実行する。保存の 800ms より短い 400ms だけ時計を進める（保存は終わらない）
+    await page.clock.runFor(400)
     await expect(popup).toBeVisible()
+    // 時計を止めている間は、閉じる動きが終わらない（閉じ始めた Dialog も表示されたまま残る）。開いた状態のままであることを確かめる
+    await expect(popup).toHaveAttribute("data-open")
     await expect(page.getByTestId("dialog-discard")).toHaveCount(0)
     await expect(popup.getByRole("button", { name: "キャンセル" })).toBeDisabled()
-    // 保存が終わると、製品が open を false にして閉じる
+    // 時計を進めて保存を終わらせる。保存が終わると、製品が open を false にして閉じる
+    await page.clock.resume()
     await expect(popup).toBeHidden()
     await expect(page.getByTestId("dialog-dirty-status")).toHaveText("会社情報を保存しました")
   })
@@ -2179,8 +2193,11 @@ test.describe("screenshots", () => {
       await page.waitForTimeout(350)
       await page.screenshot({ path: `${dir}/${name}.png` })
     }
+    // 2 ページ目以降は hash だけの移動で、goto は新しいページの描画を待たずに終わる。open の h1 の待ちはどのページの h1 にも
+    // 一致するため、前のページを撮りうる。撮る前に、そのページの h1 を名前で待つ
     for (const id of pages) {
       await open(page, id)
+      await page.getByRole("heading", { level: 1, name: headings[id], exact: true }).waitFor()
       await page.screenshot({ path: `${dir}/${id}-page.png`, fullPage: true })
     }
     await open(page, "dialog")

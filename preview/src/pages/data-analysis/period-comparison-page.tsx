@@ -115,7 +115,8 @@ function RangeDemo() {
                               <span className="tabular-nums">{describeRange(c.range, __previewLocale === "en" ? "en-US" : "ja-JP")}</span>
                               <span className="block text-caption text-muted-foreground">
                                 {__previewLocale === "en" ? (c.alignment === "same-elapsed" ? "Same elapsed days" : c.alignment === "full" ? "Full month" : `${c.days} days`) : (c.alignment === "same-elapsed" ? "同じ経過日数" : c.alignment === "full" ? "月の全体" : `${c.days} 日間`)}
-                                {c.note && (__previewLocale === "en" ? `. ${englishComparisonExplanation(c.note, "note")}` : `。${c.note}`)}
+                                {/* 暦の月の全体どうしの公平な比較では、月ごとの日数の違いを示さない（「月の全体」で足りる。Analysis Filters の比較の選択と同じ） */}
+                                {c.note && !(c.basis === "calendar" && c.alignment === "full" && c.fair) && (__previewLocale === "en" ? `. ${englishComparisonExplanation(c.note, "note")}` : `。${c.note}`)}
                               </span>
                             </>
                           )}
@@ -278,7 +279,9 @@ function CasesDemo() {
         <TableBody>
           {cases.map((c) => {
             const r = compareValues({ current: c.current, baseline: c.baseline, kind: c.kind, incomparableReason: c.reason && __previewLocale === "en" ? "Churn was defined differently last year" : c.reason })
-            const format = localizedMetricFormat(c.kind === "ratio" ? { style: "ratio" as const, maximumFractionDigits: 1, minimumFractionDigits: 1 } : { unit: c.unit }, __previewLocale)
+            const format = __previewLocale === "en" && c.unit === "円"
+              ? { style: "currency" as const, currency: "JPY", locale: "en-US" }
+              : localizedMetricFormat(c.kind === "ratio" ? { style: "ratio" as const, maximumFractionDigits: 1, minimumFractionDigits: 1 } : { unit: c.unit }, __previewLocale)
             const rate = describeComparison(r, { format, show: "rate" })
             return (
               <TableRow key={c.label} data-case={c.label}>
@@ -398,6 +401,10 @@ const barConfig = {
 
 function PlanComparison() {
   const __previewLocale = usePreviewLocale()
+  const config = __previewLocale === "en" ? {
+    current: { ...barConfig.current, label: "This month (25 days)" },
+    baseline: { ...barConfig.baseline, label: "Same 25 days last month" },
+  } : barConfig
   const cur = { from: makeDate(2026, 11, 1)!, to: ANALYSIS_TODAY }
   const base = { from: makeDate(2026, 10, 1)!, to: makeDate(2026, 10, 25)! }
   const rows = plans.map((p) => {
@@ -407,11 +414,11 @@ function PlanComparison() {
   return (
     <div className="flex min-w-0 flex-col gap-8">
       <div data-testid="pc-bars">
-        <ChartContainer config={barConfig} aria-label={__previewLocale === "en" ? "Comparison of sales by plan (lined bars)" : "プラン別の売上の比較（並べた棒）"} className="aspect-auto h-64 w-full">
+        <ChartContainer config={config} aria-label={__previewLocale === "en" ? "Comparison of sales by plan (lined bars)" : "プラン別の売上の比較（並べた棒）"} className="aspect-auto h-64 w-full">
           <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid {...chartStyles.grid} />
             <XAxis dataKey="label" {...chartStyles.axis} />
-            <YAxis {...chartStyles.axis} width={64} tickFormatter={manYen} domain={[0, "auto"]} />
+            <YAxis {...chartStyles.axis} width={64} tickFormatter={__previewLocale === "en" ? (value: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "JPY", notation: "compact", maximumFractionDigits: 1 }).format(value) : manYen} domain={[0, "auto"]} />
             <ChartTooltip content={<ChartTooltipContent valueFormatter={(v) => fmt(v, localizedMetricFormat(yenFormat, __previewLocale))} />} />
             <ChartLegend content={<ChartLegendContent />} />
             <Bar dataKey="baseline" fill="var(--color-baseline)" radius={chartStyles.barRadius} {...chartAnimation} />

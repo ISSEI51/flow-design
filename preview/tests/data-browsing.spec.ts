@@ -12,6 +12,15 @@ collectPageErrors(test)
 
 const fmt = (n: number) => n.toLocaleString("ja-JP")
 const docPages = ["search-filter", "list-detail", "bulk-actions", "view-switching", "data-states"]
+// 資料のページ（catalog の名前）と、検証画面の顧客の一覧の h1 の名前
+const headings: Record<string, string> = {
+  "search-filter": "Search & Filter",
+  "list-detail": "List & Detail",
+  "bulk-actions": "Bulk Actions",
+  "view-switching": "View Switching",
+  "data-states": "Data States",
+  "browsing-app?page=customers": "顧客",
+}
 const box = async (l: Locator) => (await l.boundingBox())!
 const tabKey = (page: Page) => (page.context().browser()?.browserType().name() === "webkit" ? "Alt+Tab" : "Tab")
 
@@ -107,8 +116,10 @@ test.describe("Data Browsing pages", { tag: "@webkit" }, () => {
     for (const width of [320, 2560]) {
       await page.setViewportSize({ width, height: 900 })
       for (const id of [...docPages, "browsing-app?page=customers"]) {
+        // 2 ページ目以降は hash だけの移動で、goto は新しいページの描画を待たずに終わる。前のページを測らないよう、
+        // そのページの h1 を名前で待つ
         await page.goto(`/#/${id}`)
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+        await expect(page.getByRole("heading", { level: 1, name: headings[id], exact: true })).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${id} at ${width}`).toBe(true)
       }
     }
@@ -1232,7 +1243,10 @@ test.describe("v0.1: layout", () => {
     const to = await box(sheet.locator("[data-slot=date-range-to]"))
     expect(Math.abs(from.width - to.width)).toBeLessThan(1)
     expect(Math.abs(from.x - to.x)).toBeLessThan(1)
+    // hash だけの移動で、goto は資料のページの描画を待たずに終わる。前の画面の Sheet の中の期間の入力（同じ data-slot）を
+    // 測らないよう、資料のページの h1 を名前で待つ
     await page.goto("/#/date-picker")
+    await page.getByRole("heading", { level: 1, name: "Date Picker", exact: true }).waitFor()
     const picker = page.locator("[data-slot=date-range-picker]").first()
     const a = await box(picker.locator("[data-slot=date-range-from]"))
     const b = await box(picker.locator("[data-slot=date-range-to]"))
@@ -1409,19 +1423,24 @@ test.describe("Integration review: list restore and scope", () => {
 })
 
 test.describe("Integration review: count row layout", { tag: "@webkit" }, () => {
-  test("selecting rows, selecting the page and a refresh failure do not change the row height or move the table", async ({ page, isMobile }) => {
-    test.skip(isMobile, "一括操作のバーを件数の行に置く幅で確かめる（モバイルは画面の下）")
-    for (const width of [1024, 1100, 1280, 1440]) {
+  // 幅ごとに test を分ける（1 つの test で 4 つの幅の文書を読み込むと、遅い環境で 30 秒の期限を超えるため）。
+  // 各 test は、その幅で文書を読み込む（前の幅の選択と失敗の表示を残さない。読み込んだときの幅で決まる状態も、幅ごとに確かめる）
+  for (const width of [1024, 1100, 1280, 1440]) {
+    test(`selecting rows, selecting the page and a refresh failure do not change the row height or move the table (${width}px)`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "一括操作のバーを件数の行に置く幅で確かめる（モバイルは画面の下）")
       await page.setViewportSize({ width, height: 900 })
-      // 幅ごとに読み込み直す（前の幅の選択と失敗の表示を残さない）
       await page.goto("about:blank")
       await openApp(page)
       const statusRow = page.getByTestId("app-list-status-row")
       const table = list(page).locator("[data-slot=table-scroll-area]")
-      const base = { row: (await settledBox(statusRow)).height, top: (await settledBox(table)).y }
+      // 件数の行と表の位置は、同じ時点で並行に測る（それぞれが 2 フレーム続けて変わらなくなるまで待つ）
+      const boxes = () => Promise.all([settledBox(statusRow), settledBox(table)])
+      const [row0, table0] = await boxes()
+      const base = { row: row0.height, top: table0.y }
       const same = async (label: string) => {
-        expect((await settledBox(statusRow)).height, `${label} at ${width}`).toBe(base.row)
-        expect((await settledBox(table)).y, `${label} at ${width}`).toBe(base.top)
+        const [row, area] = await boxes()
+        expect(row.height, `${label} at ${width}`).toBe(base.row)
+        expect(area.y, `${label} at ${width}`).toBe(base.top)
       }
       await rowCheckbox(page, 0).click()
       await expect(list(page).locator("[data-slot=data-table-selection-bar]")).toContainText("1件を選択中")
@@ -1430,8 +1449,7 @@ test.describe("Integration review: count row layout", { tag: "@webkit" }, () => 
       await expect(list(page).getByRole("button", { name: /件をすべて選択$/ })).toBeVisible()
       await same("page selected")
       // 表示形式の切り替えは、データ領域の直上・右端のまま
-      const sw = await box(page.getByRole("radiogroup", { name: "表示形式" }))
-      const area = await box(table)
+      const [sw, area] = await Promise.all([box(page.getByRole("radiogroup", { name: "表示形式" })), box(table)])
       expect(area.y - (sw.y + sw.height)).toBeGreaterThanOrEqual(0)
       expect(area.y - (sw.y + sw.height)).toBeLessThan(40)
       expect(Math.abs(sw.x + sw.width - (area.x + area.width))).toBeLessThan(2)
@@ -1443,8 +1461,8 @@ test.describe("Integration review: count row layout", { tag: "@webkit" }, () => 
       await expect(page.getByTestId("app-list-refresh-error")).toBeVisible()
       await expect(list(page).locator("[data-slot=data-table-selection-disabled]")).toBeVisible()
       expect((await settledBox(statusRow)).height, `refresh failure at ${width}`).toBe(base.row)
-    }
-  })
+    })
+  }
 })
 
 test.describe("Integration review: browse data", () => {

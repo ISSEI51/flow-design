@@ -563,6 +563,7 @@ function EditForm(props: RecordEditProps & { record: CustomerRecord; latest: Cus
         notice={
           <>
             <SaveBlockerNotice
+              locale={locale}
               id="record-edit-notice"
               blockers={form.blockers}
               reason={unknown ? "unknown" : form.submitting ? "submitting" : form.composing ? "composing" : undefined}

@@ -212,7 +212,7 @@ test("keyboard and responsive screenshots", async ({ page }, testInfo) => {
   await page.screenshot({ path: shot("ja-mobile-390"), fullPage: true })
   await page.getByRole("heading", { name: "実際の画面で確認" }).scrollIntoViewIfNeeded()
   await expect(page.getByText("プレビュー準備完了", { exact: true })).toBeVisible()
-  await page.locator('iframe[title="button preview"]').screenshot({ path: shot("ja-preview-390") })
+  await page.locator('iframe[title="button のプレビュー"]').screenshot({ path: shot("ja-preview-390") })
   await page.setViewportSize({ width: 320, height: 740 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: shot("ja-mobile-320"), fullPage: true })

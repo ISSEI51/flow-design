@@ -113,7 +113,10 @@ export type NotificationSettingsProps = {
 export type ScheduleText = {
   /** まとめる設定の名前 */
   digestLabel: string
-  /** まとめる設定の補足（1 日の区切りの文の後に置く） */
+  /**
+   * まとめる設定の補足（まとめない通知など）。空の場合は説明を置かない。
+   * 1 日の区切り（組織のタイムゾーン）は、節の説明で示す
+   */
   digestNote: string
   /** 控える時間の設定の名前 */
   quietLabel: string
@@ -170,7 +173,7 @@ function ChannelSection({ record, types, channels, scopeKey, saveChannel, verify
   const keys = React.useMemo(() => types.flatMap((t) => channels.map((c) => notificationKey(t.id, c.id))), [types, channels])
   const initial = React.useMemo(() => Object.fromEntries(keys.map((k) => [k, record.cells[k]?.user ?? null])) as ChannelValues, [keys, record])
   const versions = React.useMemo(() => Object.fromEntries(keys.map((k) => [k, record.cells[k]?.version ?? 0])), [keys, record])
-  const labelOf = (key: string) => `${notificationItemLabel(types, channels, key)}${en ? " setting" : "の設定"}`
+  const labelOf = (key: string) => `${notificationItemLabel(types, channels, key, locale)}${en ? " setting" : "の設定"}`
   const [announcement, setAnnouncement] = React.useState("")
   const [resetNote, setResetNote] = React.useState("")
   const [resetting, setResetting] = React.useState(false)
@@ -354,7 +357,8 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
   // 送らない入力（開始と終了が同じ時刻）は、移動の確認の「保存して移動」でも送らない
   useSettingsFormUnsaved({ label: en ? "Delivery schedule" : "受け取る量の設定", form, values: form.values, canSave: !sameTime })
   const crosses = quiet.start > quiet.end
-  const dependent = resolveDependent({ parentEnabled: quiet.enabled, value: quiet, inactiveReason: en ? "Quiet hours are off. Saved times are retained." : "通知を控える時間を使っていません。時刻は保存したまま残ります。" })
+  // 使っていないことは、チェックボックスの状態で示す。説明は、保存した時刻が残ること（再び使うときの値）だけにする
+  const dependent = resolveDependent({ parentEnabled: quiet.enabled, value: quiet, inactiveReason: en ? "Saved times are retained." : "時刻は保存したまま残ります。" })
   const times = (current: string) => withCurrentTime(timeOptions, current)
   return (
     <Section data-setting-section="schedule">
@@ -380,14 +384,17 @@ function ScheduleSection({ record, scopeKey, saveSchedule, verifySchedule, timeO
                 id={`${id}-digest`}
                 checked={form.values.digest}
                 onCheckedChange={(on) => form.setValue("digest", on === true)}
-                aria-describedby={`${id}-digest-note`}
+                aria-describedby={text.digestNote ? `${id}-digest-note` : undefined}
                 data-testid="schedule-digest"
               />
               <FieldLabel htmlFor={`${id}-digest`}>{text.digestLabel}</FieldLabel>
             </FieldItem>
-            <FieldDescription id={`${id}-digest-note`} className="-mt-2 ps-8">
-              {en ? `One digest is sent for each day from 00:00 to 24:00 in ${zone}. ${text.digestNote}` : `${zone} の 0:00 から 24:00 までを 1 日として、まとめて送ります。${text.digestNote}`}
-            </FieldDescription>
+            {/* 1 日の区切りは、節の説明（組織のタイムゾーン）で示す。説明は、製品が決める補足（まとめない通知など）だけにする */}
+            {text.digestNote && (
+              <FieldDescription id={`${id}-digest-note`} className="-mt-2 ps-8" data-testid="schedule-digest-note">
+                {text.digestNote}
+              </FieldDescription>
+            )}
           </Field>
           <FieldSet data-setting-id="quiet-hours">
             <FieldLegend variant="label">{en ? "Quiet hours" : "通知を控える時間"}</FieldLegend>

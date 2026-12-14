@@ -1,6 +1,6 @@
 import type * as React from "react"
 
-import { formatDate, fromDateString, toDateString, type DateString } from "@/lib/date"
+import { formatDate, fromDateString, todayIn, toDateString, type DateString } from "@/lib/date"
 import { comparisonLabels, comparisonRange, describeRange, type ComparisonMode, type ComparisonRange, type PeriodContext } from "@/patterns/analysis-period"
 import type { useAnalysisQuery } from "@/patterns/analysis-query"
 import type { BrowseDataStatus } from "@/patterns/browse-data"
@@ -148,6 +148,20 @@ function rangeText(range: { from: DateString; to: DateString }, locale: "ja" | "
 /** 時刻の文（組織のタイムゾーン）。サーバーとブラウザで同じ結果になるよう、タイムゾーンを必ず指定する */
 function instantText(ms: number, timeZone: string, locale: "ja" | "en" = "ja") {
   return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ja-JP", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms)
+}
+
+/**
+ * 見出しに示す集計の時刻。表示中の結果の期間が、集計の時刻の日付（組織のタイムゾーン）まで続く場合だけ返す。
+ * 集計の時刻より前に終わった期間の値は確定しており、時刻は判断を変えないため示さない（README 原則 04）。
+ * 再取得の間や失敗で前の結果を示す場合の表示（AnalysisRegion の staleLabel）は、この判断の対象ではない。判定できない場合は示す
+ */
+function shownFreshness(range: { to: DateString } | null | undefined, freshness: Freshness | null): Freshness | null {
+  if (!freshness || !range) return freshness
+  try {
+    return range.to >= toDateString(todayIn(freshness.timeZone, new Date(freshness.asOf))) ? freshness : null
+  } catch {
+    return freshness
+  }
 }
 
 /** 絞り込みの条件の文。制限のない項目は書かない。すべて制限なしなら null */
@@ -301,6 +315,7 @@ export {
   pairFormat,
   rangeText,
   regionError,
+  shownFreshness,
   unfairNote,
   unfairReason,
 }

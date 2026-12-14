@@ -24,13 +24,14 @@ test("isolated release HTTP requires fixed hashes, identical latest, JSON MIME a
   await new Promise((done) => server.listen(0, "127.0.0.1", done))
   t.after(() => new Promise((done) => server.close(done)))
   const baseUrl = `http://127.0.0.1:${server.address().port}/flow-design`
-  const source = join(process.cwd(), "registry/dist/r")
+  // Keep this historical release fixture independent of the current candidate's version.
+  const source = join(process.cwd(), "registry/releases/v0.1.0")
   const catalog = JSON.parse(await readFile(join(source, "catalog.json"), "utf8"))
   catalog.items = catalog.items.filter((item) => item.name === "foundation")
-  const registry = JSON.parse(await readFile(join(source, "candidate/registry.json"), "utf8"))
+  const registry = JSON.parse(await readFile(join(source, "registry.json"), "utf8"))
   registry.items = registry.items.filter((item) => item.name === "foundation")
   const serialized = {
-    "foundation.json": await readFile(join(source, "candidate/foundation.json")),
+    "foundation.json": await readFile(join(source, "foundation.json")),
     "registry.json": Buffer.from(`${JSON.stringify(registry, null, 2)}\n`),
     "catalog.json": Buffer.from(`${JSON.stringify(catalog, null, 2)}\n`),
   }
@@ -43,7 +44,7 @@ test("isolated release HTTP requires fixed hashes, identical latest, JSON MIME a
     }
   }
   for (const name of ["catalog.json", "changelog.json"]) {
-    const bytes = name === "catalog.json" ? serialized[name] : Buffer.from('{"releases":[]}\n')
+    const bytes = name === "catalog.json" ? serialized[name] : Buffer.from('{"source":"registry/releases/manifest.json","releases":[{"version":"v0.1.0"}]}\n')
     await writeFile(join(root, "r", name), bytes)
     responses.set(`${baseUrl}/r/${name}`, bytes)
   }
@@ -55,6 +56,28 @@ test("isolated release HTTP requires fixed hashes, identical latest, JSON MIME a
   responses.set(latest, serialized["foundation.json"])
   const altered = { ...manifest, versions: { "v0.1.0": { ...manifest.versions["v0.1.0"], files: { ...manifest.versions["v0.1.0"].files, "foundation.json": "0".repeat(64) } } } }
   await assert.rejects(verifyReleaseHttp({ baseUrl, publicRoot: root, manifest: altered }), /manifest SHA-256/)
+
+  const nextRoot = join(root, "r/v0.1.1")
+  await mkdir(nextRoot)
+  const nextFiles = { ...serialized, "catalog.json": Buffer.from(`${JSON.stringify({ ...catalog, version: "v0.1.1" }, null, 2)}\n`) }
+  for (const [name, bytes] of Object.entries(nextFiles)) {
+    await writeFile(join(nextRoot, name), bytes)
+    responses.set(`${baseUrl}/r/v0.1.1/${name}`, bytes)
+    if (name !== "catalog.json") {
+      await writeFile(join(root, "r", name), bytes)
+      responses.set(`${baseUrl}/r/${name}`, bytes)
+    }
+  }
+  await writeFile(join(root, "r/catalog.json"), nextFiles["catalog.json"])
+  responses.set(`${baseUrl}/r/catalog.json`, nextFiles["catalog.json"])
+  const two = { ...manifest, latest: "v0.1.1", versions: { ...manifest.versions,
+    "v0.1.1": { status: "released", files: Object.fromEntries(Object.entries(nextFiles).map(([name, bytes]) => [name, digest(bytes)])) } } }
+  const changelog = Buffer.from('{"source":"registry/releases/manifest.json","releases":[{"version":"v0.1.1"},{"version":"v0.1.0"}]}\n')
+  await writeFile(join(root, "r/changelog.json"), changelog)
+  responses.set(`${baseUrl}/r/changelog.json`, changelog)
+  assert.equal((await verifyReleaseHttp({ baseUrl, publicRoot: root, manifest: two })).files, 6)
+  responses.set(`${baseUrl}/r/v0.1.0/foundation.json`, Buffer.from("{}"))
+  await assert.rejects(verifyReleaseHttp({ baseUrl, publicRoot: root, manifest: two }), /manifest SHA-256/)
 })
 
 test("dependencies must resolve to the same fixed version and a known item", () => {
@@ -90,12 +113,12 @@ test("an archived npm tarball must be served once, without redirect, with an all
   const tarball = "fake-pkg-1.0.0-flow.1.tgz"
   const tarballBytes = Buffer.from("fake tarball bytes\n")
   const dependency = `fake-pkg@https://issei51.github.io/flow-design/r/v0.1.0/${tarball}`
-  const source = join(process.cwd(), "registry/dist/r")
+  const source = join(process.cwd(), "registry/releases/v0.1.0")
   const catalog = JSON.parse(await readFile(join(source, "catalog.json"), "utf8"))
   catalog.items = catalog.items.filter((item) => item.name === "foundation")
-  const registry = JSON.parse(await readFile(join(source, "candidate/registry.json"), "utf8"))
+  const registry = JSON.parse(await readFile(join(source, "registry.json"), "utf8"))
   registry.items = registry.items.filter((item) => item.name === "foundation").map((item) => ({ ...item, dependencies: [dependency] }))
-  const foundation = { ...JSON.parse(await readFile(join(source, "candidate/foundation.json"), "utf8")), dependencies: [dependency] }
+  const foundation = { ...JSON.parse(await readFile(join(source, "foundation.json"), "utf8")), dependencies: [dependency] }
   const serialized = {
     "foundation.json": Buffer.from(`${JSON.stringify(foundation, null, 2)}\n`),
     "registry.json": Buffer.from(`${JSON.stringify(registry, null, 2)}\n`),
@@ -110,7 +133,7 @@ test("an archived npm tarball must be served once, without redirect, with an all
     }
   }
   for (const name of ["catalog.json", "changelog.json"]) {
-    const bytes = name === "catalog.json" ? serialized[name] : Buffer.from('{"releases":[]}\n')
+    const bytes = name === "catalog.json" ? serialized[name] : Buffer.from('{"source":"registry/releases/manifest.json","releases":[{"version":"v0.1.0"}]}\n')
     await writeFile(join(root, "r", name), bytes)
     responses.set(`${baseUrl}/r/${name}`, bytes)
   }

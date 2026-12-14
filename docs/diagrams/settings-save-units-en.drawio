@@ -1,0 +1,199 @@
+<mxfile host="drawio">
+  <diagram id="settings-save-units" name="settings-save-units">
+    <mxGraphModel grid="1" gridSize="10" guides="1" page="0" math="0" shadow="0" background="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c1" value="Immediate save" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=18;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="0" y="0" width="450" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c2" value="Independent, low-risk settings (display language, personal notifications)" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="28" width="450" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" value="Explicit save" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=18;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="490" y="0" width="450" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" value="Interdependent fields and high-impact settings (profile)" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="490" y="28" width="450" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#FFFFFF,#0D1117);strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1;dashed=1;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="70" width="450" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c6" value="Do not disturb hours" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="16" y="82" width="170" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c7" value="Save unit" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=13;fontColor=light-dark(#0969DA,#4493F8);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="190" y="82" width="90" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c8" value="" style="rounded=1;absoluteArcSize=1;arcSize=20.0;html=0;fillColor=light-dark(#0969DA,#4493F8);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="398" y="82" width="34" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c9" value="" style="ellipse;html=0;fillColor=light-dark(#FFFFFF,#0D1117);strokeColor=light-dark(#FFFFFF,#0D1117);strokeWidth=2;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="415.0" y="85.0" width="14" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="c10" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#FFFFFF,#0D1117);strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1;dashed=1;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="122" width="450" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c11" value="Display language" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="16" y="134" width="170" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c12" value="Save unit" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=13;fontColor=light-dark(#0969DA,#4493F8);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="190" y="134" width="90" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c13" value="" style="rounded=1;absoluteArcSize=1;arcSize=16;html=0;fillColor=light-dark(#FFFFFF,#0D1117);strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="294" y="130" width="140" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c14" value="Japanese" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=Helvetica;fontSize=13;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="306" y="130" width="116" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c15" value="" style="html=0;endArrow=none;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#57606A,#9198A1);strokeWidth=1.2;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="411" y="142.0" as="sourcePoint" />
+            <mxPoint x="421" y="142.0" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="416" y="147.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c16" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#FFFFFF,#0D1117);strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1;dashed=1;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="174" width="450" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c17" value="Time zone" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="16" y="186" width="170" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c18" value="Save unit" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=13;fontColor=light-dark(#0969DA,#4493F8);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="190" y="186" width="90" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c19" value="" style="rounded=1;absoluteArcSize=1;arcSize=16;html=0;fillColor=light-dark(#FFFFFF,#0D1117);strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="294" y="182" width="140" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c20" value="Japan (Tokyo)" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=Helvetica;fontSize=13;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="306" y="182" width="116" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="c21" value="" style="html=0;endArrow=none;endFill=1;endSize=7;startArrow=none;strokeColor=light-dark(#57606A,#9198A1);strokeWidth=1.2;dashed=0;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="411" y="194.0" as="sourcePoint" />
+            <mxPoint x="421" y="194.0" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="416" y="199.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c22" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#FFFFFF,#0D1117);strokeColor=light-dark(#0969DA,#4493F8);strokeWidth=1.2;dashed=1;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="490" y="70" width="450" height="148" as="geometry" />
+        </mxCell>
+        <mxCell id="c23" value="Save unit (form)" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=13;fontColor=light-dark(#0969DA,#4493F8);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="506" y="80" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c24" value="" style="rounded=1;absoluteArcSize=1;arcSize=16;html=0;fillColor=light-dark(#FFFFFF,#0D1117);strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="506" y="104" width="418" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="c25" value="Display name" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="518" y="104" width="394" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="c26" value="" style="rounded=1;absoluteArcSize=1;arcSize=16;html=0;fillColor=light-dark(#FFFFFF,#0D1117);strokeColor=light-dark(#8C959F,#6E7681);strokeWidth=1;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="506" y="144" width="418" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="c27" value="Job title" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=middle;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="518" y="144" width="394" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="c28" value="" style="rounded=1;absoluteArcSize=1;arcSize=16;html=0;fillColor=light-dark(#0969DA,#4493F8);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="506" y="184" width="150" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="c29" value="Save profile" style="text;html=0;whiteSpace=nowrap;align=center;verticalAlign=middle;spacing=0;fontFamily=Helvetica;fontSize=13;fontColor=light-dark(#FFFFFF,#0D1117);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="506" y="184" width="150" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="c30" value="You have unsaved changes" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=13;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="670" y="187" width="250" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c31" value="Save on change and show status below the field" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="250" width="450" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c32" value="Save all form fields together on the save action" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="490" y="250" width="450" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c33" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="284" width="450" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="c34" value="Saved" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="16" y="299" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c35" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="346" width="450" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="c36" value="Failed" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#D32424,#DA3633);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="16" y="361" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c37" value="Restore server values" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="150" y="362" width="284" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c38" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="408" width="450" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="c39" value="Result unknown" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#B45309,#D29922);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="16" y="423" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c40" value="Do not restore. Show “Check”" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="150" y="424" width="284" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c41" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="470" width="450" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="c42" value="No permission" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#B45309,#D29922);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="16" y="485" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c43" value="Restore; reload permissions" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="150" y="486" width="284" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c44" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="490" y="284" width="450" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="c45" value="Saved" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="506" y="299" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c46" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="490" y="346" width="450" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="c47" value="Failed" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#D32424,#DA3633);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="506" y="361" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c48" value="Keep entered values" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="640" y="362" width="284" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c49" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="490" y="408" width="450" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="c50" value="Result unknown" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#B45309,#D29922);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="506" y="423" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c51" value="Keep input and show “Check”" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="640" y="424" width="284" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c52" value="" style="rounded=1;absoluteArcSize=1;arcSize=20;html=0;fillColor=light-dark(#F6F8FA,#161B22);strokeColor=none;strokeWidth=1.5;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="490" y="470" width="450" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="c53" value="No permission" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=15;fontColor=light-dark(#B45309,#D29922);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="506" y="485" width="140" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c54" value="Read-only; show the reason" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="640" y="486" width="284" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c55" value="" style="rounded=1;absoluteArcSize=1;arcSize=28;html=0;fillColor=light-dark(#DDF4FF,#121D2F);strokeColor=light-dark(#0969DA,#4493F8);strokeWidth=1.2;dashed=0;opacity=100;" vertex="1" parent="1">
+          <mxGeometry x="0" y="552" width="940" height="132" as="geometry" />
+        </mxCell>
+        <mxCell id="c56" value="Track state for each save unit" style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=16;fontColor=light-dark(#1F2328,#E6EDF3);fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="24" y="568" width="892" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c57" value="Saving one unit does not clear unsaved changes in another. Confirm before leaving with unsaved changes." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="24" y="598" width="892" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c58" value="For consecutive changes to the same field, apply only the latest request's response. Do not overwrite the new value with an old response." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="24" y="622" width="892" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="c59" value="Ignore responses arriving after the account, workspace, or permissions change, or after leaving the screen (including A → B → A)." style="text;html=0;whiteSpace=nowrap;align=left;verticalAlign=top;spacing=0;fontFamily=Helvetica;fontSize=14;fontColor=light-dark(#59636E,#9198A1);fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="24" y="646" width="892" height="20" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
