@@ -46,6 +46,8 @@ export const SEARCH_EXPIRY_MARGIN_MS = 6 * 3_600_000
 // (parallel-full-ci.mjs). A search sends at most MAX_SEARCH_REQUESTS requests (a repeated GET is answered from a cache and
 // not counted), and it is skipped when fewer than MIN_RATE_REMAINING requests remain before it starts.
 export const MAX_SEARCH_REQUESTS = 150
+// The run list of the retention window is read in pages of 100 up to this many pages; a longer list ends the search.
+export const MAX_LIST_PAGES = 10
 export const MIN_RATE_REMAINING = 300
 // Only these paths may differ in a release-metadata reuse. They are written for a release (its date and notes) and read
 // by the Registry build, the site and the release checks, which run again in every Quality run (static, site-browser,
@@ -216,6 +218,12 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   const refuse = (reason) => reject(reason, { verdict, verdictAttempt })
   const problems = sourceVerdictProblems(verdict, { runId: run.id, attempt: verdictAttempt })
   if (problems.length) return refuse(problems.join("; "))
+  // The tree is compared before the commit is read, so that a run of other inputs costs one request less.
+  let differences = []
+  if (verdict.tree !== candidate.tree)
+    differences = treeDifferences(apiTreeEntries(await get(`/git/trees/${verdict.tree}?recursive=1`), verdict.tree), candidateEntries)
+  const { kind, outside } = classifyDifferences(differences)
+  if (kind === "different") return refuse(`tree differs outside release metadata in ${outside.length} path(s), first ${outside.slice(0, 3).join(", ")}`)
   const commit = await get(`/commits/${verdict.sha}`)
   const parents = Array.isArray(commit?.parents) ? commit.parents.map((parent) => parent?.sha) : []
   if (commit?.sha !== verdict.sha || commit.commit?.tree?.sha !== verdict.tree) return refuse("verdict commit or tree differs from GitHub")
@@ -225,11 +233,6 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   const images = [...new Set(lanes.map((lane) => lane.imageVersion))]
   if (images.length !== 1 || images[0] !== candidate.image.version)
     return refuse(`runner image ${images.join(", ")} differs from this run's ${candidate.image.version}`)
-  let differences = []
-  if (verdict.tree !== candidate.tree)
-    differences = treeDifferences(apiTreeEntries(await get(`/git/trees/${verdict.tree}?recursive=1`), verdict.tree), candidateEntries)
-  const { kind, outside } = classifyDifferences(differences)
-  if (kind === "different") return refuse(`tree differs outside release metadata in ${outside.length} path(s), first ${outside.slice(0, 3).join(", ")}`)
   return { ok: true, comparison: { kind, differences }, source: {
     runId: run.id, runAttempt: run.run_attempt, event: run.event, headSha: run.head_sha, createdAt: run.created_at ?? null,
     previewFullJob: { id: judges[0].id, conclusion: judges[0].conclusion },
@@ -251,25 +254,29 @@ function artifactAttempt(listing, run, suffix) {
 export class SearchBudgetError extends Error {}
 
 /**
- * Whether a run that is not the source reported failed tests for the lane inputs of this run (the same tree, or a tree
- * that differs only in release metadata). The search reads runs by their latest activity (updated_at), newest first, so
- * such a run reported its result after any source the search would find; the older pass of the same inputs is then not
- * reused, and the nine lanes run again. The run need not have completed: a run whose raw failure waits for review, and a
- * run whose re-run is in progress, have already reported their failed tests.
+ * Whether a run that is not the source reported a result other than a pass for the lane inputs of this run (the same
+ * tree, or a tree that differs only in release metadata). The search reads runs by their latest activity (updated_at),
+ * newest first, so such a run reported its result after any source the search would find; the older pass of the same
+ * inputs is then not reused, and the nine lanes run again. The run need not have completed: a run whose raw failure
+ * waits for review, and a run whose re-run is in progress, have already reported their result.
  *
- * A run reports failed tests in failedTests of the verdict of its latest preview-full (a failed judge, or a passed judge
- * that evaluated failures). The raw verdict of its latest aggregate (preview-full-run1) is read when the verdict lists
- * no failedTests or no tree, is missing or cannot be read, or is older than the raw verdict. A run with neither record (a
- * scoped run, or a run cancelled before its aggregate) does not block. A record that is listed but cannot be downloaded
- * or parsed blocks, unless another record of the run shows a tree that differs outside release metadata. Any other error
- * is thrown, and the search treats the run as blocking. Returns null or a description of the failure.
+ * A result is a pass when its verdict is "pass" and it lists no failed test and no reason (raw-pass, reused-full and a
+ * passing raw aggregate). Anything else blocks: failed tests (including evaluated-failures), raw-invalid without a failed
+ * test (a lane that exited non-zero), and error (for example a lane that timed out, whose record has no tree). The
+ * verdict of the latest preview-full is read; the raw verdict of the latest aggregate (preview-full-run1) is read too
+ * when the verdict is missing or cannot be read, when it is not a pass and has no tree, or when it is older than the raw
+ * verdict. The tree is that of a record, or else the head tree of a push run; a run whose tree is unknown blocks. A run
+ * with neither record (a scoped run, or a run cancelled before its aggregate) does not block. A record that is listed but
+ * cannot be downloaded or parsed blocks, unless the run's tree is known to differ outside release metadata. Any other
+ * error is thrown, and the search treats the run as blocking. Returns null or a description of the result.
  */
 export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdict, candidate, candidateEntries }) {
   if (runIdentityProblem(run, candidate, { completed: false })) return null
   const differs = async (tree) => tree !== candidate.tree &&
     classifyDifferences(treeDifferences(apiTreeEntries(await get(`/git/trees/${tree}?recursive=1`), tree), candidateEntries)).kind === "different"
   // A push run tests its head commit; a head tree that differs outside release metadata is other inputs (no download).
-  if (run.event === "push" && fullSha.test(run.head_commit?.tree_id ?? "") && await differs(run.head_commit.tree_id)) return null
+  const headTree = run.event === "push" && fullSha.test(run.head_commit?.tree_id ?? "") ? run.head_commit.tree_id : null
+  if (headTree && await differs(headTree)) return null
   const listing = await get(`/actions/runs/${run.id}/artifacts?per_page=100`)
   if (!Array.isArray(listing?.artifacts) || listing.total_count !== listing.artifacts.length) throw new Error("artifact list is incomplete")
   const unreadable = []
@@ -277,28 +284,34 @@ export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdi
     if (suffix === "verdict" && object(rejection.verdict) && rejection.verdictAttempt === attempt) return { suffix, attempt, value: rejection.verdict }
     try {
       const content = (await fetchVerdict({ runId: run.id, attempt, metadataSha: run.head_sha, suffix, file: `${suffix}.json` })).content
-      return { suffix, attempt, value: JSON.parse(content) }
+      const value = JSON.parse(content)
+      if (!object(value)) throw new Error(`${suffix}.json is not an object`)
+      return { suffix, attempt, value }
     } catch (error) {
       if (error instanceof SearchBudgetError) throw error
       unreadable.push(`${suffix} of attempt ${attempt}: ${String(error?.message ?? error).slice(0, 200)}`)
       return null
     }
   }
-  const hasResult = (value) => object(value) && Array.isArray(value.failedTests) && fullSha.test(value.tree ?? "")
+  const empty = (list) => list === undefined || (Array.isArray(list) && list.length === 0)
+  const passed = (value) => value.verdict === "pass" && empty(value.failedTests) && empty(value.reasons) && empty(value.rawReasons)
+  const treeOf = (value) => fullSha.test(value.tree ?? "") ? value.tree : null
   const verdictAttempt = artifactAttempt(listing, run, "verdict")
   const rawAttempt = artifactAttempt(listing, run, "raw-verdict")
   const records = []
   if (verdictAttempt) records.push(await read("verdict", verdictAttempt))
-  if (rawAttempt && (!hasResult(records[0]?.value) || rawAttempt > verdictAttempt)) records.push(await read("raw-verdict", rawAttempt))
-  const results = records.filter((record) => hasResult(record?.value))
-  const failing = results.find((record) => record.value.failedTests.length > 0)
-  if (!failing && !unreadable.length) return null
-  const tree = (failing ?? results[0])?.value.tree ?? null
+  const verdict = records[0]?.value
+  if (rawAttempt && (!verdict || (!passed(verdict) && !treeOf(verdict)) || rawAttempt > verdictAttempt)) records.push(await read("raw-verdict", rawAttempt))
+  const readable = records.filter(Boolean)
+  const notPassed = readable.filter((record) => !passed(record.value))
+  if (!notPassed.length && !unreadable.length) return null
+  const tree = [...notPassed, ...readable].map((record) => treeOf(record.value)).find(Boolean) ?? headTree
   if (tree && await differs(tree)) return null
-  const kind = tree === null ? null : tree === candidate.tree ? "same-tree" : "release-metadata"
-  if (failing) return { runId: run.id, attempt: failing.attempt, record: failing.suffix, decision: failing.value.decision ?? null, tree, kind,
-    failedTests: failing.value.failedTests.length }
-  return { runId: run.id, attempt: null, record: null, decision: null, tree, kind, unreadable }
+  const kind = tree === null ? "unknown tree" : tree === candidate.tree ? "same-tree" : "release-metadata"
+  const record = notPassed.find((item) => Array.isArray(item.value.failedTests) && item.value.failedTests.length > 0) ?? notPassed[0]
+  if (record) return { runId: run.id, attempt: record.attempt, record: record.suffix, verdict: record.value.verdict ?? null,
+    decision: record.value.decision ?? null, tree, kind, failedTests: Array.isArray(record.value.failedTests) ? record.value.failedTests.length : null }
+  return { runId: run.id, attempt: null, record: null, verdict: null, decision: null, tree, kind, unreadable }
 }
 
 /**
@@ -311,14 +324,30 @@ export async function failureOnSameInputs({ run, rejection = {}, get, fetchVerdi
  */
 export async function findSource({ get, fetchVerdict, candidate, candidateEntries, now = new Date(), log = () => {} }) {
   const since = new Date(now.getTime() - SOURCE_WINDOW_DAYS * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z")
-  const listing = await get(`/actions/workflows/quality.yml/runs?per_page=100&created=${encodeURIComponent(`>=${since}`)}`)
-  if (!Array.isArray(listing?.workflow_runs)) throw new Error("Quality run list is missing")
+  // GitHub lists runs by creation time. Every page is read, so that a run created early in the window and re-run
+  // recently is not left out; a list that cannot be read completely ends the search without a source.
+  const query = `/actions/workflows/quality.yml/runs?per_page=100&created=${encodeURIComponent(`>=${since}`)}`
+  const byId = new Map()
+  let total = null
+  let pages = 0
+  while (pages < MAX_LIST_PAGES) {
+    pages += 1
+    const listing = await get(pages === 1 ? query : `${query}&page=${pages}`)
+    if (!Array.isArray(listing?.workflow_runs)) throw new Error("Quality run list is missing")
+    total = Number.isInteger(listing.total_count) ? listing.total_count : null
+    for (const run of listing.workflow_runs) if (positive(run?.id)) byId.set(run.id, run)
+    if (total === null || byId.size >= total || listing.workflow_runs.length === 0) break
+  }
+  if (total === null || byId.size < total) {
+    const window = { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages, listed: byId.size, skipped: 0, inspected: 0 }
+    return { found: null, inspected: [], window, stopped: `the Quality run list is incomplete: ${byId.size} of ${total ?? "an unknown number of"} runs listed in ${pages} page(s)` }
+  }
   const activity = (run) => Date.parse(run?.updated_at ?? run?.created_at ?? "") || 0
-  const listed = [...listing.workflow_runs].sort((a, b) => activity(b) - activity(a) || b.id - a.id)
+  const listed = [...byId.values()].sort((a, b) => activity(b) - activity(a) || b.id - a.id)
   const eligible = listed.filter((run) => runIdentityProblem(run, candidate, { completed: false }) === null)
   const runs = eligible.slice(0, MAX_SOURCE_RUNS)
-  const window = { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, listed: listed.length, skipped: listed.length - eligible.length,
-    inspected: runs.length }
+  const window = { since, days: SOURCE_WINDOW_DAYS, maxRuns: MAX_SOURCE_RUNS, total, pages, listed: listed.length,
+    skipped: listed.length - eligible.length, inspected: runs.length }
   const inspected = []
   for (const run of runs) {
     let result
@@ -588,7 +617,8 @@ async function searchSource({ search, repo, dir, candidate, get, fetchVerdict, n
   else if (blocked) search.reasons.push(`run ${blocked.runId} is newer than any source and ` + (blocked.error
     ? `could not be checked for failed tests of these lane inputs (${blocked.error})`
     : blocked.unreadable ? `has a verdict or raw verdict that could not be read (${blocked.unreadable.join("; ")})`
-      : `reported failed tests for these lane inputs (${blocked.failedTests} in its ${blocked.record}, ${blocked.kind})`) + "; the nine lanes run again")
+      : `reported a result other than a pass for these lane inputs (${blocked.record} of attempt ${blocked.attempt}: ${blocked.verdict}/${blocked.decision}, ` +
+        `${blocked.failedTests ?? "no"} failed test(s), ${blocked.kind})`) + "; the nine lanes run again")
   else if (!found) search.reasons.push(`no accepted raw-pass full result for this tree or one differing only in release metadata among ${inspected.length} Quality run(s)`)
   else {
     search.source = found.source

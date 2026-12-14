@@ -233,15 +233,17 @@ jobs:
   # notes), with the source tree rebuilt from its blobs, no lane input mentioning a release path, byte-identical
   # Preview builds and the same runner image (scripts/quality/full-reuse.mjs). The runs inspected, the decision and
   # the identity evidence are kept in the artifact preview-reuse-<run>-<attempt>-proof and in the job summary.
-  # An error, a timeout or a missing proof leaves reuse=false and the nine lanes run. The step limits (6 + 5 + 5 + 2
+  # An error, a timeout or a missing proof leaves reuse=false and the nine lanes run. The step limits (6 + 5 + 5 + 2 + 2
   # minutes) stay below the job limit, so a slow step ends as reuse=false, not as a job timeout. The lanes and the
-  # judge also run when this job itself fails (checkout, setup-node, a lost runner): only a successful job with
-  # reuse=true skips them. Attempt 2 or later never reuses, so "Re-run all jobs" executes the nine lanes.
+  # judge also run when this job itself fails (checkout, setup-node, a lost runner, the job limit): only a successful
+  # job with reuse=true skips them. The job-level continue-on-error keeps such a failure from failing the run, whose
+  # result then comes from the nine lanes. Attempt 2 or later never reuses, so "Re-run all jobs" executes the nine lanes.
   preview-full-reuse:
     needs: plan
     if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    continue-on-error: true
     permissions:
       contents: read
       actions: read
@@ -286,6 +288,7 @@ jobs:
         id: upload
         if: ${{ always() && steps.decide.outcome == 'success' }}
         continue-on-error: true
+        timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview-reuse-${{ github.run_id }}-${{ github.run_attempt }}-proof

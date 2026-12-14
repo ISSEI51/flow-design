@@ -101,6 +101,9 @@ const baseEntries = new Map([["preview/a.ts", entry(hex("1"))], ["registry/relea
 const releaseEntries = new Map([["preview/a.ts", entry(hex("1"))], ["registry/releases/manifest.json", entry(hex("3"))]])
 const candidate = { repository: REPO, runId: "900", attempt: "1", event: "push", sha: hex("9"), tree: candidateTree, image: { os: "ubuntu24", version: IMAGE } }
 
+/** One page of the Quality run list, with its total. */
+const listOf = (runs) => ({ total_count: runs.length, workflow_runs: runs })
+
 /** A fake GitHub API with one push run (100) and one pull request run (200, merge commit hex("e")). */
 function fakeGitHub({ verdicts = {}, rawVerdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {}, attempts = {}, broken = [] } = {}) {
   const runs = {
@@ -133,7 +136,7 @@ function fakeGitHub({ verdicts = {}, rawVerdicts = {}, jobs = {}, trees = {}, ru
       return attempts[`${match[1]}/${match[2]}`] ?? { ...runs[match[1]], run_attempt: Number(match[2]), status: "completed" }
     if ((match = /^\/commits\/([0-9a-f]{40})$/.exec(path))) return commits[match[1]]
     if ((match = /^\/git\/trees\/([0-9a-f]{40})\?recursive=1$/.exec(path))) return trees[match[1]]
-    if (path.startsWith("/actions/workflows/quality.yml/runs?")) return { workflow_runs: [runs[100], runs[200]] }
+    if (path.startsWith("/actions/workflows/quality.yml/runs?")) return listOf([runs[100], runs[200]])
     throw new Error(`unexpected path ${path}`)
   }
   const fetchVerdict = async ({ runId, attempt, metadataSha, suffix = "verdict" }) => {
@@ -199,6 +202,14 @@ test("a source is rejected for a fork, another event, a failed judge, another im
   const rejected = await verifySourceRun({ run: gh.runs[100], get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
   assert.match(rejected.reason, /outside release metadata in 1 path\(s\), first preview\/a\.ts/)
   assert.equal(gh.calls.some((path) => path.includes("/jobs")), false)
+  // A pull request run's verdict tree is compared before its merge commit is read: a run of other inputs costs no
+  // /commits request.
+  const prVerdict = rawPassVerdict({ runId: "200", sha: hex("e"), attempt: "2", tree: otherTree })
+  const pr = fakeGitHub({ verdicts: { 200: { 2: prVerdict } }, trees: { [otherTree]: { sha: otherTree, truncated: false,
+    tree: [{ path: "preview/a.ts", mode: "100644", type: "blob", sha: hex("8") }, { path: "registry/releases/manifest.json", mode: "100644", type: "blob", sha: hex("2") }] } } })
+  const prRejected = await verifySourceRun({ run: pr.runs[200], get: pr.get, fetchVerdict: pr.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.match(prRejected.reason, /outside release metadata/)
+  assert.equal(pr.calls.some((path) => path.startsWith("/commits/")), false, pr.calls.join(" "))
 })
 
 test("a source differing only in release metadata is accepted with the differing paths", async () => {
@@ -224,7 +235,7 @@ test("the search skips this run, reads the retention window newest first and sto
   const get = async (path) => {
     if (path.startsWith("/actions/workflows/quality.yml/runs?")) {
       listed.push(path)
-      return { workflow_runs: [gh.runs[100], { ...pr, id: 900 }, pr] }
+      return listOf([gh.runs[100], { ...pr, id: 900 }, pr])
     }
     if (path.startsWith("/actions/runs/200/attempts/")) return { total_count: 0, jobs: [] }
     return gh.get(path)
@@ -239,7 +250,7 @@ test("the search skips this run, reads the retention window newest first and sto
   assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[200, "not used"], [100, "source (same-tree)"]])
   assert.match(result.inspected[0].reason, /0 preview-full job/)
   assert.equal(log.length, 2)
-  const none = await findSource({ get: async (path) => path.startsWith("/actions/workflows") ? { workflow_runs: [pr] } : get(path),
+  const none = await findSource({ get: async (path) => path.startsWith("/actions/workflows") ? listOf([pr]) : get(path),
     fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
   assert.equal(none.found, null)
 })
@@ -249,10 +260,11 @@ test("runs that fail the checks without an API request do not use up the limit o
   // MAX_SOURCE_RUNS + 5 newer runs that can never be a source: forks, a push to another branch, a schedule run.
   const newer = Array.from({ length: MAX_SOURCE_RUNS + 5 }, (_, i) => ({ ...gh.runs[200], id: 1000 + i, created_at: `2026-12-13T${String(i % 24).padStart(2, "0")}:00:00Z`,
     ...(i % 3 === 0 ? { head_repository: { full_name: "someone/flow-design" } } : i % 3 === 1 ? { event: "push", head_branch: "feature" } : { event: "schedule" }) }))
-  const get = async (path) => path.startsWith("/actions/workflows/quality.yml/runs?") ? { workflow_runs: [...newer, gh.runs[100]] } : gh.get(path)
+  const get = async (path) => path.startsWith("/actions/workflows/quality.yml/runs?") ? listOf([...newer, gh.runs[100]]) : gh.get(path)
   const result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries, now: new Date("2026-12-14T03:00:00Z") })
   assert.equal(result.found?.source.runId, 100)
-  assert.deepEqual(result.window, { since: "2026-12-07T03:00:00Z", days: 7, maxRuns: MAX_SOURCE_RUNS, listed: MAX_SOURCE_RUNS + 6, skipped: MAX_SOURCE_RUNS + 5, inspected: 1 })
+  assert.deepEqual(result.window, { since: "2026-12-07T03:00:00Z", days: 7, maxRuns: MAX_SOURCE_RUNS, total: MAX_SOURCE_RUNS + 6, pages: 1,
+    listed: MAX_SOURCE_RUNS + 6, skipped: MAX_SOURCE_RUNS + 5, inspected: 1 })
   assert.deepEqual(result.inspected.map((entry) => entry.runId), [100])
   // No request was made for a run that failed those checks.
   assert.ok(!gh.calls.some((path) => /^\/actions\/runs\/1\d{3}\//.test(path)), gh.calls.join(" "))
@@ -261,7 +273,37 @@ test("runs that fail the checks without an API request do not use up the limit o
   assert.equal(runIdentityProblem(gh.runs[100], candidate), null)
 })
 
-test("a newer run that reported failed tests for the same lane inputs stops the search; a run without such a record does not", async () => {
+test("the search reads every page of the run list and stops without a source when the list is incomplete", async () => {
+  const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100" }) } } })
+  // 150 scoped pull request runs created after run 100: run 100 is on page 2.
+  const scoped = Array.from({ length: 150 }, (_, i) => ({ ...gh.runs[200], id: 2000 + i, created_at: "2026-12-13T00:00:00Z", updated_at: "2026-12-13T00:00:00Z" }))
+  const all = [...scoped, gh.runs[100]]
+  const pages = []
+  const pagedGet = (total) => async (path) => {
+    if (!path.startsWith("/actions/workflows/quality.yml/runs?")) return path.startsWith("/actions/runs/2") && /\/runs\/2\d{3}\//.test(path)
+      ? gh.get(path.replace(/\/runs\/2\d{3}\//, "/runs/200/")) : gh.get(path)
+    pages.push(path)
+    const page = Number(/&page=(\d+)$/.exec(path)?.[1] ?? 1)
+    return { total_count: total, workflow_runs: all.slice((page - 1) * 100, page * 100) }
+  }
+  // Run 100 was re-run last (newest updated_at): it is read first and is the source, although it is on page 2.
+  gh.runs[100].updated_at = "2026-12-13T12:00:00Z"
+  let result = await findSource({ get: pagedGet(all.length), fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries,
+    now: new Date("2026-12-14T03:00:00Z") })
+  assert.equal(pages.length, 2)
+  assert.match(pages[1], /&page=2$/)
+  assert.deepEqual([result.window.total, result.window.pages, result.window.listed], [151, 2, 151])
+  assert.equal(result.found?.source.runId, 100)
+  assert.deepEqual(result.inspected.map((entry) => entry.runId), [100])
+  // A total larger than the runs the pages return: no source, and the reason is recorded.
+  pages.length = 0
+  result = await findSource({ get: pagedGet(all.length + 1), fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
+  assert.equal(result.found, null)
+  assert.match(result.stopped, /run list is incomplete: 151 of 152 runs listed in 3 page\(s\)/)
+  assert.deepEqual(result.inspected, [])
+})
+
+test("a newer run that reported a result other than a pass for the same lane inputs stops the search; a run without such a record does not", async () => {
   // Run 200 (pull request, attempt 2) is newer than the raw-pass source 100 and is inspected first.
   const failedJudge = { 200: { total_count: 1, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "failure" }] } }
   const failed = (over = {}) => ({ schemaVersion: 2, verdict: "fail", decision: "raw-invalid", runId: "200", attempt: "2", sha: hex("e"),
@@ -273,7 +315,7 @@ test("a newer run that reported failed tests for the same lane inputs stops the 
   // The judge failed after a test failed on the same tree: the search stops, and the older pass is not reused.
   let { result } = await search({ verdicts: { 200: { 2: failed() } } })
   assert.equal(result.found, null)
-  assert.deepEqual(result.blocked, { runId: 200, attempt: 2, record: "verdict", decision: "raw-invalid", tree: candidateTree, kind: "same-tree", failedTests: 1 })
+  assert.deepEqual(result.blocked, { runId: 200, attempt: 2, record: "verdict", verdict: "fail", decision: "raw-invalid", tree: candidateTree, kind: "same-tree", failedTests: 1 })
   assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[200, "blocks reuse"]])
   // The judge stopped with an error (no tree, no failedTests): the raw verdict of the aggregate reports the failed test.
   ;({ result } = await search({ verdicts: { 200: { 2: { schemaVersion: 2, verdict: "fail", decision: "error", reasons: ["x"] } } },
@@ -293,9 +335,22 @@ test("a newer run that reported failed tests for the same lane inputs stops the 
     tree: releaseOnly.map((e) => e.path === "preview/a.ts" ? { ...e, sha: hex("7") } : e) } } }))
   assert.equal(result.blocked, undefined)
   assert.equal(result.found?.source.runId, 100)
-  // A run that lists no failed test, or has neither record (scoped, or cancelled before its aggregate), does not stop it.
+  // A failed result without a failed test (a lane that exited non-zero) stops the search too.
   ;({ result } = await search({ verdicts: { 200: { 2: failed({ failedTests: [] }) } } }))
+  assert.deepEqual([result.found, result.blocked?.decision, result.blocked?.failedTests], [null, "raw-invalid", 0])
+  // An error without a tree (a lane that timed out): the raw verdict gives the tree; a pull request run whose records
+  // have no tree blocks, because its inputs are unknown; a push run uses its head tree.
+  const error = { schemaVersion: 2, verdict: "fail", decision: "error", reasons: ["lane pages-webkit artifact is missing"] }
+  ;({ result } = await search({ verdicts: { 200: { 2: error } }, rawVerdicts: { 200: { 2: failed({ decision: "raw", verdict: "fail", failedTests: [], tree: otherTree }) } },
+    trees: { [otherTree]: { sha: otherTree, truncated: false, tree: releaseOnly.map((e) => e.path === "preview/a.ts" ? { ...e, sha: hex("7") } : e) } } }))
   assert.equal(result.found?.source.runId, 100)
+  ;({ result } = await search({ verdicts: { 200: { 2: error } } }))
+  assert.deepEqual([result.found, result.blocked?.decision, result.blocked?.kind, result.blocked?.tree], [null, "error", "unknown tree", null])
+  // A run whose result is a pass does not stop the search (here a raw-pass refused for another runner image).
+  ;({ result } = await search({ jobs: {}, verdicts: { 200: { 2: { ...rawPassVerdict({ runId: "200", attempt: "2", sha: hex("e"), image: "20261207.1.1" }) } } } }))
+  assert.match(result.inspected[0].reason, /runner image 20261207\.1\.1 differs/)
+  assert.equal(result.found?.source.runId, 100)
+  // A run that has neither record (scoped, or cancelled before its aggregate) does not stop it.
   const cancelled = { 200: { total_count: 1, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "cancelled" }] } }
   ;({ result } = await search({ jobs: cancelled }))
   assert.equal(result.found?.source.runId, 100)
@@ -348,7 +403,7 @@ test("the search reads runs by their latest activity, so a re-run that failed af
   assert.equal((await findSource({ get: before.get, fetchVerdict: before.fetchVerdict, candidate, candidateEntries: baseEntries })).found?.source.runId, 200)
 })
 
-test("a run that has not completed is never a source, but its reported failed tests stop the search", async () => {
+test("a run that has not completed is never a source, but a result other than a pass that it reported stops the search", async () => {
   const failedRaw = { schemaVersion: 2, verdict: "fail", decision: "raw", runId: "200", attempt: "2", sha: hex("e"), tree: candidateTree,
     failedTests: [{ project: "webkit", file: "button.spec.ts", line: 250 }] }
   const pending = { 200: { total_count: 2, jobs: [{ id: 1, name: "preview-full-run1", status: "completed", conclusion: "success" },
@@ -365,8 +420,8 @@ test("a run that has not completed is never a source, but its reported failed te
     runOverrides: { 200: { status: "in_progress" } } })
   result = await findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
   assert.deepEqual([result.blocked?.record, result.blocked?.attempt], ["verdict", 1])
-  // A run in progress without a raw verdict yet, and a run whose raw verdict lists no failed test, do not stop it.
-  for (const rawVerdicts of [{}, { 200: { 2: { ...failedRaw, failedTests: [] } } }]) {
+  // A run in progress without a raw verdict yet, and a run whose raw verdict is a pass, do not stop it.
+  for (const rawVerdicts of [{}, { 200: { 2: { ...failedRaw, verdict: "pass", reasons: [], failedTests: [] } } }]) {
     gh = fakeGitHub({ ...base, rawVerdicts, runOverrides: { 200: { status: "in_progress" } } })
     result = await findSource({ get: gh.get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
     assert.equal(result.found?.source.runId, 100)
@@ -384,7 +439,7 @@ test("the search caches repeated requests, stops at its request budget, and is s
     const get = async (path) => {
       sent.push(path)
       if (path === `/commits/${hex("a")}`) return { sha: hex("a"), commit: { tree: { sha: repo.candidate.tree } }, parents: [] }
-      if (path.startsWith("/actions/workflows/")) return { workflow_runs: [{ ...gh.runs[200], id: 300 }, gh.runs[100]] }
+      if (path.startsWith("/actions/workflows/")) return listOf([{ ...gh.runs[200], id: 300 }, gh.runs[100]])
       if (path.startsWith("/actions/runs/300/")) return gh.get(path.replace("/300/", "/200/"))
       return gh.get(path)
     }
@@ -454,7 +509,7 @@ test("a source whose verdict artifact expires soon is refused by the search; the
   assert.match((await check("not a time", 0)).reason, /expires at not a time/)
   // findSource applies the margin.
   const gh = fakeGitHub({ verdicts, expires: { 100: "2026-12-14T05:00:00Z" } })
-  const found = await findSource({ get: async (path) => path.startsWith("/actions/workflows") ? { workflow_runs: [gh.runs[100]] } : gh.get(path),
+  const found = await findSource({ get: async (path) => path.startsWith("/actions/workflows") ? listOf([gh.runs[100]]) : gh.get(path),
     fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries, now })
   assert.equal(found.found, null)
   assert.match(found.inspected[0].reason, /expires at 2026-12-14T05:00:00Z/)
@@ -609,7 +664,7 @@ test("a search error after a source was found keeps the source and the runs insp
       if (path === `/commits/${hex("a")}`) return { sha: hex("a"), commit: { tree: { sha: repo.source.tree } }, parents: [] }
       if (path === `/git/trees/${repo.source.tree}?recursive=1`) return apiTree(repo.source.tree)
       if (path.startsWith("/git/blobs/")) throw new Error("GitHub API GET /git/blobs: HTTP 502")
-      if (path.startsWith("/actions/workflows/")) return { workflow_runs: [gh.runs[100]] }
+      if (path.startsWith("/actions/workflows/")) return listOf([gh.runs[100]])
       return gh.get(path)
     }
     const env = { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: REPO, GITHUB_SHA: repo.candidate.sha, GITHUB_RUN_ID: "900", GITHUB_RUN_ATTEMPT: "1",
@@ -740,7 +795,9 @@ test("Quality skips the nine lanes only when the reuse job decided a reuse with 
   // The step limits stay below the job limit, so a slow step ends as reuse=false and not as a failed job.
   const jobLimit = Number(/^    timeout-minutes: (\d+)$/m.exec(reuse)[1])
   const stepLimits = [...reuse.matchAll(/^        timeout-minutes: (\d+)$/gm)].map((match) => Number(match[1]))
-  assert.deepEqual(stepLimits, [6, 5, 5, 2])
+  assert.deepEqual(stepLimits, [6, 5, 5, 2, 2])
+  // A failure of the job itself does not fail the run; the nine lanes then decide it.
+  assert.match(reuse, /^    timeout-minutes: 25\n    continue-on-error: true$/m)
   assert.ok(stepLimits.reduce((a, b) => a + b, 0) + 5 <= jobLimit, `${stepLimits} and 5 minutes of setup exceed ${jobLimit}`)
   const judge = jobBlock("preview-full")
   assert.match(judge, /needs: \[plan, static, preview-full-reuse, preview-full-run1, preview-full-review\]/)
