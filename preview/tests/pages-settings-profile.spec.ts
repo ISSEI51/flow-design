@@ -372,8 +372,11 @@ test.describe("profile: a save result does not move the next setting while its o
 
   // 製品の理由（describeError。バリデーションの拒否）は、見える文で失わない。状態の場所に 1 行で収まらない理由は、原因の短い文
   // （「使えない値です」）と、全文を開くボタン（Popover。キーボードとタッチで開ける）で示す。全文は操作の説明にもする。
-  // 結果が届いても、Popover を開いても、下の行は動かない
-  const REASON = "入力した内容を受け付けられませんでした。"
+  // 結果が届いても、Popover を開いても、下の行は動かない。
+  // Popover は、製品の理由が見える文より多くを伝える場合だけ置く。参照用の backend は、項目の理由（fieldErrors）を具体的な理由として
+  // 返す（failNext の reason）。全体の一般的な文（「入力した内容を受け付けられませんでした。」）は返さない（Item 43 の独立レビュー L2）
+  const REASON = "この表示の密度は、組織の設定で使えなくなりました。"
+  const NAME_REASON = "氏名に使えない文字が含まれています。"
   const popover = (page: Page) => page.locator("[data-slot=popover-content][data-open]")
   /** 行の高さと、次の行の位置（行からの距離）。アプリのスクロールの領域がスクロールしても変わらない値で比べる */
   const rowsBelow = (row: Locator, next: Locator) => async () => {
@@ -383,7 +386,7 @@ test.describe("profile: a save result does not move the next setting while its o
 
   test("instant save: an invalid result with a long reason shows a short cause; the full reason opens from it by keyboard and describes the control; the rows below do not move", async ({ page }) => {
     await openProfile(page)
-    await control(page).failNext("settings.preferences.set", "invalid")
+    await control(page).failNext("settings.preferences.set", "invalid", 1, REASON)
     const below = rowsBelow(page.locator("[data-setting-id=density]"), page.locator("[data-setting-id=startPage]"))
     const before = await below()
     await choose(page, "density", "コンパクト")
@@ -413,7 +416,7 @@ test.describe("profile: a save result does not move the next setting while its o
   test("instant save: the full reason of an invalid result opens with a tap (touch devices)", async ({ page, isMobile }) => {
     test.skip(!isMobile, "タップは、タッチの端末の project（mobile、webkit-mobile）だけで行える")
     await openProfile(page)
-    await control(page).failNext("settings.preferences.set", "invalid")
+    await control(page).failNext("settings.preferences.set", "invalid", 1, REASON)
     const below = rowsBelow(page.locator("[data-setting-id=density]"), page.locator("[data-setting-id=startPage]"))
     const before = await below()
     await page.getByTestId("preference-density").tap()
@@ -430,7 +433,7 @@ test.describe("profile: a save result does not move the next setting while its o
 
   test("explicit save: an invalid result shows a short cause; the full reason opens from it by keyboard and describes the save button; the section below does not move", async ({ page }) => {
     await openProfile(page)
-    await control(page).failNext("settings.profile.update", "invalid")
+    await control(page).failNext("settings.profile.update", "invalid", 1, NAME_REASON)
     await page.getByTestId("profile-name").fill("佐藤 花")
     // 未保存の変更の状態（入力した時点で現れる）の後に測る
     await expect(page.getByTestId("profile-status")).toHaveAttribute("data-state", "dirty")
@@ -445,17 +448,63 @@ test.describe("profile: a save result does not move the next setting while its o
     expect(await below(), "the section below moved when the invalid result arrived").toEqual(before)
     // 入力した内容は残る。全文は、押した保存のボタンの説明
     await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花")
-    await expect(page.getByTestId("profile-save")).toHaveAccessibleDescription(new RegExp(REASON))
+    await expect(page.getByTestId("profile-save")).toHaveAccessibleDescription(new RegExp(NAME_REASON))
     // キーボード：保存（と、押せる場合は変更の取り消し）の次に、全文を開くボタンがある
     await page.getByTestId("profile-save").focus()
     for (let i = 0; i < 2 && !(await detail.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab")
     await expect(detail).toBeFocused()
     await page.keyboard.press("Enter")
-    await expect(popover(page)).toHaveText(REASON)
+    await expect(popover(page)).toHaveText(NAME_REASON)
     await frames(page, 2)
     expect(await below(), "the section below moved when the full reason opened").toEqual(before)
     await page.keyboard.press("Escape")
     await expect(detail).toBeFocused()
+  })
+
+  // 幅が変わり、製品の短い理由が状態の場所に収まらなくなる時に、省略された理由を描画しない（Item 43 の独立レビュー N2）。
+  // ResizeObserver の通知の後（描画の前）の状態を、部品の後に作った ResizeObserver で読む（部品の観察は先に作られ、先に通知される）
+  test("instant save: when the width changes, a product reason that no longer fits is never drawn truncated", async ({ page }) => {
+    await openProfile(page)
+    const FITS = "この値は使えません。"
+    await control(page).failNext("settings.preferences.set", "invalid", 1, FITS.slice(0, -1))
+    await choose(page, "density", "コンパクト")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    // 広い幅では、製品の理由をそのまま示す（全文と同じため、Popover は置かない）
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(FITS)
+    await page.evaluate(() => {
+      const w = window as unknown as { __fit: { vw: number; text: string; truncated: boolean }[] }
+      w.__fit = []
+      const slot = document.querySelector("[data-testid=preference-density-status] [data-slot=setting-save-status-short]")!
+      new ResizeObserver(() => {
+        const span = slot.querySelector(".truncate") as HTMLElement
+        w.__fit.push({ vw: window.innerWidth, text: span.textContent ?? "", truncated: span.scrollWidth > span.clientWidth })
+      }).observe(slot)
+    })
+    const viewport = page.viewportSize()!
+    for (const width of [360, 330, 300, 280, viewport.width]) {
+      await page.setViewportSize({ width, height: viewport.height })
+      await frames(page, 4)
+    }
+    const samples = await page.evaluate(() => (window as unknown as { __fit: { vw: number; text: string; truncated: boolean }[] }).__fit)
+    // 狭い幅では「使えない値です」に変わった（切り替えを通った）。どの通知の後も、省略された文はない
+    expect(samples.some((sample) => sample.text === "使えない値です"), JSON.stringify(samples)).toBe(true)
+    expect(samples.filter((sample) => sample.truncated), JSON.stringify(samples)).toEqual([])
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(FITS)
+  })
+
+  test("instant save: an invalid result with only a generic reason shows the short cause without a button; the control describes the default full text", async ({ page }) => {
+    await openProfile(page)
+    // 項目の理由のない拒否（参照用の backend の一般的な文「入力した内容を受け付けられませんでした。」だけ）
+    await control(page).failNext("settings.preferences.set", "invalid")
+    await choose(page, "density", "コンパクト")
+    const status = page.getByTestId("preference-density-status")
+    await expect(status).toHaveAttribute("data-state", "invalid")
+    await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText("使えない値です")
+    // 一般的な文は、見える文より多くを伝えないため、全文を開くボタン（Popover）を置かない
+    await expect(status.locator("[data-slot=setting-save-status-detail]")).toHaveCount(0)
+    await expect(status.getByRole("status")).toHaveText("この値は保存できなかったため、元の設定に戻しました。")
+    await expect(page.getByTestId("preference-density")).toHaveAccessibleDescription(/この値は保存できなかったため、元の設定に戻しました。/)
   })
 
   test("English: an invalid result shows an English short cause; without a product reason there is no button; the control describes the full text", async ({ page }) => {

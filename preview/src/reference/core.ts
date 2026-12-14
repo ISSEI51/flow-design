@@ -270,7 +270,8 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
   const toRequestError = (e: Reject) =>
     new ReferenceRequestError(e.reason === "precondition" ? "invalid" : e.reason, e.message, { rule: e.extra.code ?? null, fieldErrors: e.extra.fieldErrors, current: clone(e.extra.current) })
 
-  const injectedReject = (mode: FailureMode | null): Reject | null => {
+  /** 注入した失敗。reason は invalid の項目の理由（fieldErrors）。指定しない invalid は、項目の理由のない一般的な拒否 */
+  const injectedReject = (mode: FailureMode | null, reason?: string): Reject | null => {
     switch (mode) {
       case "rejected":
         return new Reject("failed", "サーバーで問題が起きたため、処理できませんでした。", { code: "server-rejected" })
@@ -279,7 +280,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
       case "forbidden":
         return new Reject("forbidden", "この操作の権限がありません。", { code: "missing-permission" })
       case "invalid":
-        return new Reject("invalid", "入力した内容を受け付けられませんでした。", { code: "validation" })
+        return new Reject("invalid", "入力した内容を受け付けられませんでした。", { code: "validation", ...(reason === undefined ? {} : { fieldErrors: { value: reason } }) })
       default:
         return null
     }
@@ -292,10 +293,10 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
    * read が返した値は、実行した時点の複製を応答にする（後からのデータの変更が、前の応答に影響しない）。
    */
   function query<T>(meta: QueryMeta, scope: RequestScope, guard: Guard, read: (auth: Authorized) => T): Promise<T> {
-    return transport.perform({ kind: meta.kind, workspaceId: scope.workspaceId, userId: scope.userId, key: meta.key, mutation: meta.mutation ?? false, payload: meta.payload, signal: meta.signal }, (injected) => {
+    return transport.perform({ kind: meta.kind, workspaceId: scope.workspaceId, userId: scope.userId, key: meta.key, mutation: meta.mutation ?? false, payload: meta.payload, signal: meta.signal }, (injected, reason) => {
       if (unavailable(meta.component)) throw new ReferenceRequestError("unavailable", "サービスが応答しませんでした")
       try {
-        const forced = injectedReject(injected)
+        const forced = injectedReject(injected, reason)
         if (forced) throw forced
         return clone(read(authorize(scope, guard)))
       } catch (e) {
@@ -307,10 +308,10 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
 
   /** 組織に属さない要求（認証、セッションの確認、公開の情報）。scope がない。結果の型は、サービスごとに決める */
   function publicQuery<T>(meta: QueryMeta, read: () => T): Promise<T> {
-    return transport.perform({ kind: meta.kind, workspaceId: null, userId: state.session?.userId ?? null, key: meta.key, mutation: meta.mutation ?? false, payload: meta.payload, signal: meta.signal }, (injected) => {
+    return transport.perform({ kind: meta.kind, workspaceId: null, userId: state.session?.userId ?? null, key: meta.key, mutation: meta.mutation ?? false, payload: meta.payload, signal: meta.signal }, (injected, reason) => {
       if (unavailable(meta.component)) throw new ReferenceRequestError("unavailable", "サービスが応答しませんでした")
       try {
-        const forced = injectedReject(injected)
+        const forced = injectedReject(injected, reason)
         if (forced) throw forced
         return clone(read())
       } catch (e) {
@@ -417,7 +418,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
   function mutate<T>(meta: MutationMeta, scope: RequestScope, guard: Guard, apply: (auth: Authorized) => T): Promise<MutationResult<T>> {
     return transport.perform(
       { kind: meta.kind, workspaceId: scope.workspaceId, userId: scope.userId, key: meta.key, operationId: meta.operationId, mutation: true, payload: meta.payload, signal: meta.signal },
-      (injected): MutationResult<T> => {
+      (injected, reason): MutationResult<T> => {
         if (unavailable(meta.component)) throw new ReferenceRequestError("unavailable", "サービスが応答しませんでした")
         const fingerprint = fingerprintOf(meta)
         let result: MutationResult<T>
@@ -426,7 +427,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
           auth = authorizeMutation(meta, scope, guard, fingerprint)
           const prev = replay(meta, scope, fingerprint, auth)
           if (prev) return prev as MutationResult<T>
-          const forced = injectedReject(injected)
+          const forced = injectedReject(injected, reason)
           if (forced) throw forced
           result = { outcome: "succeeded", operationId: meta.operationId, value: clone(apply(auth)), replayed: false }
         } catch (e) {
@@ -445,7 +446,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
   function mutateBatch(meta: MutationMeta, scope: RequestScope, guard: Guard, apply: (auth: Authorized) => ItemResult[]): Promise<BatchResult> {
     return transport.perform(
       { kind: meta.kind, workspaceId: scope.workspaceId, userId: scope.userId, key: meta.key, operationId: meta.operationId, mutation: true, payload: meta.payload, signal: meta.signal },
-      (injected): BatchResult => {
+      (injected, reason): BatchResult => {
         if (unavailable(meta.component)) throw new ReferenceRequestError("unavailable", "サービスが応答しませんでした")
         const fingerprint = fingerprintOf(meta)
         let result: BatchResult
@@ -454,7 +455,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
           auth = authorizeMutation(meta, scope, guard, fingerprint)
           const prev = replay(meta, scope, fingerprint, auth)
           if (prev) return prev as BatchResult
-          const forced = injectedReject(injected)
+          const forced = injectedReject(injected, reason)
           if (forced) throw forced
           const items = apply(auth)
           result = { outcome: "batch", operationId: meta.operationId, summary: summarizeItems(items), items, replayed: false }
@@ -489,7 +490,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
     const operationId = meta.operationId ?? null
     return transport.perform(
       { kind: meta.kind, workspaceId: null, userId: meta.userId ?? state.session?.userId ?? null, key: meta.key, operationId, mutation: true, payload: meta.payload, signal: meta.signal },
-      (injected): MutationResult<T> => {
+      (injected, reason): MutationResult<T> => {
         if (unavailable(meta.component)) throw new ReferenceRequestError("unavailable", "サービスが応答しませんでした")
         const fingerprint = JSON.stringify([meta.kind, meta.key, meta.payload ?? null])
         let result: MutationResult<T>
@@ -511,7 +512,7 @@ export function createCore({ data, clock, transport }: { data: ReferenceData; cl
             const prev = replay({ ...meta, operationId }, own, fingerprint)
             if (prev) return prev as MutationResult<T>
           }
-          const forced = injectedReject(injected)
+          const forced = injectedReject(injected, reason)
           if (forced) throw forced
           result = { outcome: "succeeded", operationId, value: clone(apply()), replayed: false }
           if (operationId && meta.userId && meta.secret !== undefined) state.operationSecrets.set(operationId, meta.secret)

@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { Check, CircleAlert, LoaderCircle, RotateCw, TriangleAlert } from "lucide-react"
+import { flushSync } from "react-dom"
+import { Check, CircleAlert, Info, LoaderCircle, RotateCw, TriangleAlert } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -17,7 +18,7 @@ import type { SettingSaveState } from "@/patterns/setting-save"
 //   行の幅が足りない場合は、操作を名前の下へ縦に移す（Container Query）。Switch など小さな操作は layout="inline" で横に保つ。
 //   設定の項目ごとに Card で囲まない。行の間は余白（16〜24px）で区切る。
 // - SettingSaveStatus：保存の単位の状態（保存中、保存しました、確定した失敗、バリデーションによる拒否、権限不足、競合、
-//   結果の不明、未保存の変更）を示す。見える文は原因だけの短い文（1 行。アイコンと文字）で、全文は常に置いた読み上げの領域
+//   結果の不明、再取得した値の反映（replaced）、未保存の変更）を示す。見える文は原因だけの短い文（1 行。アイコンと文字）で、全文は常に置いた読み上げの領域
 //   （role="status"、sr-only）の中身を変えて伝える。
 //   結果が不明な場合と競合の場合だけ「保存されたかを確認」を置く（サーバーの値を取得し直す。同じ保存を送り直さない）。
 //   アイコンだけのボタン（aria-label と Tooltip で名前を示す）で、状態のアイコンの位置に置く。
@@ -30,6 +31,7 @@ import type { SettingSaveState } from "@/patterns/setting-save"
 // - 状態が変わってもフォーカスを動かさない。
 // - 状態が変わっても配置を変えない。SettingRow では、状態を名前の行の終わりに置く（名前と補足、操作の高さを変えない）。
 //   保存中から結果への変化（通信の後に起きる）で幅も変えない（保存中の後に現れうる短い文の、いちばん長い幅を保つ）。
+//   再取得（replace）で状態が古くなった項目も、場所を消さずに replaced を示す（取得の応答の後に、名前の折り返しと行の高さを変えない）。
 //   次の行の一覧を開いている間や、次の操作を押している間に結果が届いても、次の行は動かない。
 // - 読み上げの領域は display: none にしない（中身が空の間は高さ 0 になる）。
 //
@@ -121,6 +123,10 @@ type StatusTexts = {
   conflictShort: string
   /** 結果の不明の見える文 */
   unknownShort: string
+  /** 再取得などで、状態を示していた項目にサーバーの値を反映した（replaced）。読み上げの文 */
+  replaced: string
+  /** replaced の見える文 */
+  replacedShort: string
 }
 
 const defaultTexts: StatusTexts = {
@@ -134,16 +140,18 @@ const defaultTexts: StatusTexts = {
   forbiddenShort: "権限がありません",
   conflictShort: "ほかの場所で変更済み",
   unknownShort: "保存されたか不明",
+  replaced: "保存されている最新の設定を表示しています。",
+  replacedShort: "最新の設定を表示",
 }
 
 /**
- * 見える短い文（v0.1.2 で追加）。texts を渡す場合は、これらを必ず渡す。v0.1.1 までは失敗の見える文が status.message（利用する側の言語の文）
- * だったため、渡さないと、別の言語の画面に既定の日本語の短い文が混ざる
+ * v0.1.2 で追加した文（見える短い文と、replaced の文）。texts を渡す場合は、これらを必ず渡す。v0.1.1 までは失敗の見える文が
+ * status.message（利用する側の言語の文）だったため、渡さないと、別の言語の画面に既定の日本語の文が混ざる
  */
-type ShortTextKey = "verifyingShort" | "failedShort" | "invalidShort" | "forbiddenShort" | "conflictShort" | "unknownShort"
+type ShortTextKey = "verifyingShort" | "failedShort" | "invalidShort" | "forbiddenShort" | "conflictShort" | "unknownShort" | "replaced" | "replacedShort"
 
 /** 保存の後に（通信の結果で）現れうる短い文。幅をこのうちのいちばん長い文に保つ */
-const settledKeys = ["saving", "verifyingShort", "saved", "failedShort", "invalidShort", "forbiddenShort", "conflictShort", "unknownShort"] as const
+const settledKeys = ["saving", "verifyingShort", "saved", "failedShort", "invalidShort", "forbiddenShort", "conflictShort", "unknownShort", "replacedShort"] as const
 
 /**
  * 製品の短い文（候補）が、状態の場所（保存中の後に現れうる短い文の、いちばん長い幅）に 1 行で収まるか。
@@ -162,7 +170,9 @@ function useFitsSlot(candidate: string | undefined) {
     }
     const check = () => setFits(measure.getBoundingClientRect().width <= slot.getBoundingClientRect().width + 0.5)
     check()
-    const observer = new ResizeObserver(check)
+    // 幅が変わった時は、同じフレームの描画の前に反映する。通常の更新は後のフレームで描画されるため、境界の幅を越えた 1 フレームだけ、
+    // 収まらない文が省略されて見えた（Item 43 の独立レビュー N2）。文を切り替えても、状態の場所の幅は変わらない（ResizeObserver を繰り返さない）
+    const observer = new ResizeObserver(() => flushSync(check))
     observer.observe(slot)
     return () => observer.disconnect()
   }, [candidate])
@@ -203,13 +213,15 @@ function SettingSaveStatus({
         ? t.verifying
         : s === "saved"
           ? t.saved
-          : s === "idle"
-            ? dirty
-              ? t.dirty
-              : ""
-            : "message" in status
-              ? status.message
-              : ""
+          : s === "replaced"
+            ? t.replaced
+            : s === "idle"
+              ? dirty
+                ? t.dirty
+                : ""
+              : "message" in status
+                ? status.message
+                : ""
   // 見える文（原因だけの短い文）
   const short =
     s === "saving"
@@ -218,19 +230,21 @@ function SettingSaveStatus({
         ? t.verifyingShort
         : s === "saved"
           ? t.saved
-          : s === "idle"
-            ? dirty
-              ? t.dirty
-              : ""
-            : s === "failed"
-              ? t.failedShort
-              : s === "invalid"
-                ? t.invalidShort
-                : s === "forbidden"
-                  ? t.forbiddenShort
-                  : s === "conflict"
-                    ? t.conflictShort
-                    : t.unknownShort
+          : s === "replaced"
+            ? t.replacedShort
+            : s === "idle"
+              ? dirty
+                ? t.dirty
+                : ""
+              : s === "failed"
+                ? t.failedShort
+                : s === "invalid"
+                  ? t.invalidShort
+                  : s === "forbidden"
+                    ? t.forbiddenShort
+                    : s === "conflict"
+                      ? t.conflictShort
+                      : t.unknownShort
   const failure = "message" in status ? status : null
   // 製品の短い文（原因）。バリデーションの拒否は、製品の理由そのもの。状態の場所に収まる場合だけ示す
   const candidate = failure ? (failure.short ?? (s === "invalid" && failure.described ? failure.message : undefined)) : undefined
@@ -241,7 +255,7 @@ function SettingSaveStatus({
   const definite = s === "failed" || s === "invalid"
   const warning = s === "unknown" || s === "forbidden" || s === "conflict"
   const verify = (s === "unknown" || s === "conflict") && onVerify
-  const Icon = s === "saving" || s === "verifying" ? LoaderCircle : s === "saved" ? Check : definite ? CircleAlert : warning ? TriangleAlert : null
+  const Icon = s === "saving" || s === "verifying" ? LoaderCircle : s === "saved" ? Check : s === "replaced" ? Info : definite ? CircleAlert : warning ? TriangleAlert : null
   const tone = definite ? "text-destructive" : warning ? "text-warning" : "text-muted-foreground"
   // 未保存の変更（入力と同時に変わる）を除き、保存の後に現れうる文の幅を保つ（結果が届いても幅を変えない）
   const keepWidth = short !== "" && !(s === "idle" && dirty)

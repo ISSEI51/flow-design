@@ -323,3 +323,153 @@ test.describe("organization in English", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("org-name-input")).toHaveValue("本社営業部")
   })
 })
+
+// Item 43（独立レビュー R2）：ほかの場所の変更を取得し直して反映した（replace）後も、状態の場所を残す。以前は状態を消したため、
+// 393px の幅では名前の折り返しが戻り、行の高さが 19.2〜38.5px 縮んだ（取得の応答の後に、下の行が動いた）
+test.describe("organization: a refetch after a change elsewhere keeps the status in place (item 43)", { tag: "@webkit" }, () => {
+  const COPY = {
+    ja: { short: "最新の設定を表示", full: "保存されている最新の設定を表示しています。" },
+    en: { short: "Showing latest", full: "The latest saved setting is shown." },
+  } as const
+  const frames = (page: Page, count: number) =>
+    page.evaluate((n) => new Promise<void>((resolve) => {
+      let i = 0
+      const step = () => (++i >= n ? resolve() : requestAnimationFrame(step))
+      requestAnimationFrame(step)
+    }), count)
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: the row height, the name and the next row do not change when a saved status is replaced by a refetched value`, async ({ page, isMobile }) => {
+      const widths = isMobile ? [null] : [null, 393]
+      for (const width of widths) {
+        if (width) await page.setViewportSize({ width, height: 900 })
+        await page.goto("about:blank")
+        await page.goto(locale === "en" ? "/?locale=en#/pages-organization-settings" : "/#/pages-organization-settings")
+        await page.waitForFunction(() => window.__fdReference !== undefined)
+        const sw = page.getByTestId("policy-enforceSecurityEmail")
+        const status = page.getByTestId("policy-enforceSecurityEmail-status")
+        await expect(sw).toBeChecked()
+        await sw.scrollIntoViewIfNeeded()
+        const at = `${page.viewportSize()!.width}px`
+        const geometry = () =>
+          page.evaluate(() => {
+            const rows = [...document.querySelectorAll("[data-setting-id]")]
+            const i = rows.findIndex((r) => r.getAttribute("data-setting-id") === "enforceSecurityEmail")
+            const row = rows[i].getBoundingClientRect()
+            const next = rows[i + 1].getBoundingClientRect()
+            const label = rows[i].querySelector("[data-slot=setting-row-label]")!.getBoundingClientRect()
+            return { rowH: row.height, labelH: label.height, nextOffset: next.y - row.y }
+          })
+        // 利用者の変更（ポリシーを弱める。確認なし）。最初に状態が現れる（ここで名前が折り返すことはある）
+        await sw.click()
+        await expect(status).toHaveAttribute("data-state", "saved")
+        await frames(page, 2)
+        const saved = await geometry()
+        // ほかの場所（同じ利用者のほかのタブ）で元に戻す。画面は取得し直して反映する
+        await page.evaluate(async () => {
+          await window.__fdReference!.api.settings.setPolicy({ userId: "usr_sato", workspaceId: "ws_hq" }, { key: "enforceSecurityEmail", value: true }, { operationId: "op-item43-replace" })
+        })
+        await expect(sw).toBeChecked()
+        await expect(status).toHaveAttribute("data-state", "replaced")
+        await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(COPY[locale].short)
+        await expect(status.getByRole("status")).toHaveText(COPY[locale].full)
+        await frames(page, 2)
+        expect(await geometry(), `the row changed after the refetch at ${at}`).toEqual(saved)
+        // 次の変更では、通常の状態に戻る
+        await sw.click()
+        await expect(status).toHaveAttribute("data-state", "saved")
+      }
+    })
+  }
+})
+
+// Item 43（独立レビュー L1）：保存の直前の権限の確認で送らなかった変更の文は、利用者が見る時点（確認が終わった後）で正しい。
+// 確認中は内容を隠す（inert）ため、利用者の操作でこの状態は起きにくい。最新の権限の取得し直し（access.reload）と、値の変更が
+// 同じ task で起きた場合を、React の props から呼んで再現する（検品のための操作。製品の UI からは呼ばない）
+test.describe("organization: a change not sent while permissions were being checked (item 43)", { tag: "@webkit" }, () => {
+  const COPY = {
+    ja: {
+      short: "送っていません",
+      full: "最新の権限を確認していたため、この変更は送っていません。元の設定に戻しました。もう一度変更してください。",
+      lost: "あなたのロールが変更されたため、組織の設定を変更できなくなりました。直前の変更と、保存していない変更は反映されていません。",
+    },
+    en: {
+      short: "Not sent",
+      full: "This change was not sent because your permissions were being checked. The previous setting was restored. Change it again.",
+      lost: "Your role changed, so you can no longer edit organization settings. Your last change and any unsaved changes were not applied.",
+    },
+  } as const
+  /** 標準の言語の Select の props（onValueChange、items、value）と、権限の access を React の fiber から探し、同じ task で reload と変更を行う */
+  const reloadAndChange = (page: Page, options: { removeEdit: boolean }) =>
+    page.getByTestId("standard-defaultLanguage").evaluate((el, { removeEdit }) => {
+      type Fiber = { return: Fiber | null; memoizedProps: Record<string, unknown> | null }
+      const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"))!
+      let f = (el as unknown as Record<string, Fiber>)[key] as Fiber | null
+      let onValueChange: ((v: string) => void) | null = null
+      let next: string | null = null
+      let access: { reload: () => void; latest: () => unknown } | null = null
+      while (f) {
+        const p = f.memoizedProps ?? {}
+        if (!onValueChange && typeof p.onValueChange === "function" && Array.isArray(p.items)) {
+          onValueChange = p.onValueChange as (v: string) => void
+          next = (p.items as { value: string }[]).find((i) => i.value !== p.value)!.value
+        }
+        const a = p.access as { reload?: unknown; latest?: unknown } | undefined
+        if (!access && a && typeof a.reload === "function" && typeof a.latest === "function") access = a as { reload: () => void; latest: () => unknown }
+        f = f.return
+      }
+      if (!onValueChange || !access || next === null) throw new Error("the Select props or the access were not found")
+      if (removeEdit) {
+        const c = window.__fdReference!.control
+        const d = c.data()
+        const roleId = d.members.find((m) => m.userId === "usr_sato" && m.workspaceId === "ws_hq")!.roleId
+        const role = d.roles.find((r) => r.id === roleId)!
+        c.setRolePermissions(role.id, role.permissions.filter((p) => p !== "settings.org.edit"))
+      }
+      access.reload()
+      onValueChange(next)
+      return next
+    }, options)
+
+  for (const locale of ["ja", "en"] as const) {
+    test(`${locale}: after the check, the status says the change was not sent and what to do; the full text opens from it`, async ({ page }) => {
+      await page.goto("about:blank")
+      await page.goto(locale === "en" ? "/?locale=en#/pages-organization-settings" : "/#/pages-organization-settings")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      const trigger = page.getByTestId("standard-defaultLanguage")
+      await expect(trigger).toBeVisible()
+      const before = (await trigger.textContent())?.trim()
+      await control(page).hold("access.get")
+      await reloadAndChange(page, { removeEdit: false })
+      // 確認中は内容を隠し、何も送らない
+      await expect(page.getByTestId("organization-pending")).toBeVisible()
+      await expect.poll(() => control(page).held("access.get")).toBeGreaterThan(0)
+      await page.evaluate(() => window.__fdReference!.control.unhold())
+      await control(page).release({ kind: "access.get" })
+      await expect(page.getByTestId("organization-pending")).toHaveCount(0)
+      expect(await control(page).requests("settings.policy.set")).toBe(0)
+      // 確認の後：値は元のまま。短い文は送らなかったこと、全文は次にすること
+      await expect(trigger).toHaveText(before!)
+      const status = page.getByTestId("standard-defaultLanguage-status")
+      await expect(status).toHaveAttribute("data-state", "failed")
+      const detail = status.locator("[data-slot=setting-save-status-detail]")
+      await expect(detail).toHaveText(COPY[locale].short)
+      await expect(status.getByRole("status")).toHaveText(COPY[locale].full)
+      await expect(trigger).toHaveAccessibleDescription(new RegExp(COPY[locale].full.replace(/[.]/g, "\\.")))
+      await detail.click()
+      await expect(page.locator("[data-slot=popover-content][data-open]")).toHaveText(COPY[locale].full)
+    })
+
+    test(`${locale}: when the check ends without the edit permission, the role-changed alert says the last change was not applied`, async ({ page }) => {
+      await page.goto("about:blank")
+      await page.goto(locale === "en" ? "/?locale=en#/pages-organization-settings" : "/#/pages-organization-settings")
+      await page.waitForFunction(() => window.__fdReference !== undefined)
+      await expect(page.getByTestId("standard-defaultLanguage")).toBeVisible()
+      await reloadAndChange(page, { removeEdit: true })
+      // 内容は閲覧だけに変わり、項目の状態は見えない。権限の知らせが、直前の変更を反映していないことを伝える
+      await expect(page.getByTestId("organization-lost")).toHaveText(COPY[locale].lost)
+      await expect(page.getByTestId("standard-defaultLanguage")).toHaveCount(0)
+      await expect(page.getByTestId("standard-defaultLanguage-value")).toBeVisible()
+      expect(await control(page).requests("settings.policy.set")).toBe(0)
+    })
+  }
+})

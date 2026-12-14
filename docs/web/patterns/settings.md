@@ -29,7 +29,7 @@
 | カテゴリの見出し | カテゴリの名前（24px / 600）と、対象と適用範囲の文（「対象：本社営業部（組織の設定。すべてのメンバーに適用されます）」） | `Section`、`SectionTitle`、`SectionDescription` |
 | まとまり（Settings Section） | 意味のある単位の見出し（20px / 600）と補足 | Section Layout の `Section`（新しい部品にしない） |
 | 設定の行（Settings Row） | 名前（14px / 500）、補足と出所と理由（14px）、操作、保存の状態 | `SettingRow` |
-| 保存の状態 | 保存中、保存しました、失敗、結果の不明、権限不足、未保存の変更 | `SettingSaveStatus` |
+| 保存の状態 | 保存中、保存しました、失敗、結果の不明、権限不足、未保存の変更、再取得の反映 | `SettingSaveStatus` |
 | 明示的な保存のフォーム | Field、Input、Textarea、Select、Checkbox と、保存・取り消しのボタン | 既存の Components と `useSettingsForm` |
 | 設定の検索 | Command の Dialog | `Command`（Components）と `toSettingSearchGroups` |
 | 取り消せない操作 | 内容がわかる見出し（「ワークスペースの削除」）と Destructive のボタン、Alert Dialog | `Section divider`、`Button variant="destructive"`、`AlertDialog` |
@@ -115,16 +115,17 @@
 - 未保存の変更がある状態でカテゴリを移る（カテゴリの一覧、狭い領域の「設定」、検索の結果）場合は、移動の前に確かめる。プレビューでは `DiscardAlert` を使う（「統合時に確認する事項」）。
 - 保存の状態は、その単位の近く（即時保存は設定の名前の行の終わり、明示的な保存は保存のボタンの下）に示す。即時保存と明示的な保存が同じ画面にあっても、何が保存されたかがわかる。
 - 保存の状態が変わっても、配置を変えない（Item 43）。結果は通信の後に届くため、そのとき利用者は次の設定の一覧を開いているか、次の操作を押していることがある。行の高さが変わって次の行が動くと、一覧は trigger に付いて動き、離した位置の別の候補が選ばれて、すぐに保存される。
-  - 見える文は、原因だけの短い 1 行（「保存中…」「保存しました」「保存できませんでした」「使えない値です」「権限がありません」「ほかの場所で変更済み」「保存されたか不明」）とアイコン。原因ごとに文を変え、押さずに見分けられるようにする。全文（「保存できなかったため、元の設定に戻しました。」など）は、常に置いた読み上げの領域（`sr-only`、`role="status"`）で伝え、操作の説明（`aria-describedby`）にもする（即時保存は `SettingRow` の Field が操作に関連付ける。明示的な保存は `messageId` で保存のボタンに関連付ける）。
-  - 製品の文（`describe`、`describeError`）は見える文で失わない。バリデーションの拒否の理由は、状態の場所（下の幅）に 1 行で収まる場合はそのまま示す。収まらない場合は「使えない値です」を示し、それを全文を開くボタン（Popover。キーボードとタッチで開ける）にする。`{ message, short }` を返すと、`short` を原因の短い文にする（例：Organization Settings の、保存の直前の権限の確認で送らなかった場合の「権限を確認中」「権限がありません」）。Popover は、製品の全文が見える文より多くを伝える場合だけ置く。
+  - 見える文は、原因だけの短い 1 行（「保存中…」「保存しました」「保存できませんでした」「使えない値です」「権限がありません」「ほかの場所で変更済み」「保存されたか不明」「最新の設定を表示」）とアイコン。原因ごとに文を変え、押さずに見分けられるようにする。全文（「保存できなかったため、元の設定に戻しました。」など）は、常に置いた読み上げの領域（`sr-only`、`role="status"`）で伝え、操作の説明（`aria-describedby`）にもする（即時保存は `SettingRow` の Field が操作に関連付ける。明示的な保存は `messageId` で保存のボタンに関連付ける）。
+  - 製品の文（`describe`、`describeError`）は見える文で失わない。バリデーションの拒否の理由は、状態の場所（下の幅）に 1 行で収まる場合はそのまま示す。収まらない場合は「使えない値です」を示し、それを全文を開くボタン（Popover。キーボードとタッチで開ける）にする。`{ message, short }` を返すと、`short` を短い文にする（例：Organization Settings の、保存の直前の権限の確認で送らなかった場合の「送っていません」）。短い文と全文は、利用者が見る時点で正しい文にする（確認中に送らなかった状態は、確認が終わった後に見えるため、「確認中」と書かない）。Popover は、製品の全文が見える文より多くを伝える場合だけ置く。
   - 「保存されたかを確認」は、状態のアイコンの位置に置くアイコンだけのボタン（`RotateCw`。アクセシブルな名前と Tooltip は「保存されたかを確認」）。行の高さを変えない。
   - 即時保存の状態の幅は、保存中から結果へ変わっても変えない（保存の後に現れうる短い文のうち、いちばん長い文の幅を保つ。名前の行の半分まで）。名前が折り返す位置を、結果が届いた時に変えない。
   - 状態がない間（変更する前）は、幅を空けて置かない（空いた場所を作らない）。そのため、幅の狭い行で名前が長い場合は、最初に状態が現れる時（利用者が値を変えた時点）に名前が折り返し、行が高くなることがある。この変化は利用者の操作と同時に起き、通信の後には起きない。
-  - 英語などの画面では、`texts` に短い文（`verifyingShort`、`failedShort`、`invalidShort`、`forbiddenShort`、`conflictShort`、`unknownShort`）も渡す。`texts` を渡して短い文を渡さない場合は型のエラーにする（既定の日本語の短い文を混ぜない）。
+  - 一度現れた状態の場所は、通信の後に消さない。ほかの場所の変更を取得し直して反映した（`replace`）項目は、状態を消さずに「最新の設定を表示」（`replaced`。アイコンは `Info`、`text-muted-foreground`。全文は「保存されている最新の設定を表示しています。」）にする（Item 43）。以前は状態を消したため、393px の幅の Switch の行で名前の折り返しが戻り、取得の応答の後に行が 19.2〜38.5px 縮み、下の行が動いた（Item 43 の独立レビュー）。状態を示していなかった項目は、`replace` の後も状態を示さない（場所は増えない）。次に利用者が値を変えると、通常の状態（保存中…）に戻る。
+  - 英語などの画面では、`texts` に短い文（`verifyingShort`、`failedShort`、`invalidShort`、`forbiddenShort`、`conflictShort`、`unknownShort`、`replacedShort`）と `replaced` も渡す。`texts` を渡してこれらを渡さない場合は型のエラーにする（既定の日本語の文を混ぜない）。
 
 ### 保存の結果
 
-保存の結果は、次の 8 つの状態と、反映しない古い処理結果に分ける。1 つの boolean や error にまとめない。
+保存の結果は、次の 8 つの状態と、再取得の反映（`replaced`）、反映しない古い処理結果に分ける。1 つの boolean や error にまとめない。
 
 | 結果（`SettingSaveState`） | 判断の根拠（`classifySaveError` の既定） | 即時保存 | 明示的な保存 |
 | --- | --- | --- | --- |
@@ -139,6 +140,7 @@
 | 応答に値がない（`unknown`、`reason: "missing"`） | 応答に保存した項目の値が含まれない（`undefined` を含む） | 戻さず、「保存の応答にこの設定の値が含まれていなかったため、…」と「保存されたかを確認」 | 同じ |
 | 戻す先が未確認の失敗（`unknown`、`reason: "unconfirmed"`、`cause`） | 即時保存の確定した失敗、バリデーションによる拒否、権限不足のうち、同じ項目の前の要求の結果が不明か競合で、最後に確認できた値が未確認のもの | 戻さず、「保存できませんでした。前の保存の結果を確認できていないため、現在保存されている設定を確認してください。」と「保存されたかを確認」。`cause` に失敗の分類（`failed`、`invalid`、`forbidden`）を入れる（権限不足なら製品が権限を取り直す） | なし（フォームの保存は 1 つずつ送る） |
 | 確認の結果 | `verify` で取得したサーバーの値と、利用者が選んだ値を比べる | 一致すれば「保存しました」。異なれば「保存されていませんでした。現在保存されている設定を表示しています。」 | 一致すれば「保存しました」。異なれば「保存されていませんでした。入力した内容は残っています。」 |
+| 再取得の反映（`replaced`） | `replace` で、状態を示していた項目にサーバーの値を反映した（ほかの場所の変更の後の取得など） | 「最新の設定を表示」。全文は「保存されている最新の設定を表示しています。」。状態の場所を残す（行の高さを変えない） | なし（`replace` は即時保存だけ） |
 | 古い処理結果 | スコープ（アカウント、ワークスペース、権限）の変更の後に届いた結果 | 反映しない（`changeMany` は `aborted` を返す。結果を確かめていないという意味で、失敗ではない） | 反映しない（`submit` は `aborted` を返す。同じ） |
 | アンマウントの後の結果 | 本当のアンマウント（と `<Activity mode="hidden">` の非表示）の前に指示した保存の結果が、その後に届いた | 表示に反映せず、`onSettled` を呼ばない。`changeMany` は実際の結果を返す。版の照合で待っていた変更も送る。`change` で指示した保存（版の照合で待っていて、アンマウントの後に送った変更を含む）の、アンマウントの後に届いた結果（競合、失敗を含む）は、製品が知る方法がない（`change` は受け付けたかを boolean で返し、アンマウントの後は `onSettled` を呼ばないため）。結果を製品が扱う必要がある場合は、`changeMany` を使う | 表示に反映せず、`onSettled` を呼ばない。`submit` は実際の結果を返す |
 
@@ -284,7 +286,7 @@
 | --- | --- | --- |
 | `values` | `useInstantSettings`、`useSettingsForm` | 表示する値。即時保存の保存中は利用者が選んだ値、明示的な保存は入力中の値 |
 | `saved` | 同上 | 最後に確認できたサーバーの値。即時保存の確定した失敗で戻す先、明示的な保存の未保存の判定 |
-| `status` / `statusOf(key)` | 同上 | `idle`、`saving`、`verifying`、`saved`、`failed`、`invalid`、`forbidden`、`conflict`、`unknown`（`reason`：`no-response`、`aborted`、`missing`、`unconfirmed`。`unconfirmed` の場合は `cause` に失敗の分類） |
+| `status` / `statusOf(key)` | 同上 | `idle`、`saving`、`verifying`、`saved`、`replaced`（`replace` の後。v0.1.2）、`failed`、`invalid`、`forbidden`、`conflict`、`unknown`（`reason`：`no-response`、`aborted`、`missing`、`unconfirmed`。`unconfirmed` の場合は `cause` に失敗の分類） |
 | `canChange(key)` | `useInstantSettings` | 項目を変更できるか。結果が不明（`whileUnknown: "block"` の場合）、確認中、競合の間は false。操作の `readOnly` に使う |
 | `canSubmit`、`submitBlockedReason` | `useSettingsForm` | 保存を送れるか。`saving`、`unresolved`（結果が不明か競合）、`unchanged`（`requireChanges` で変更がない） |
 | `versions` / `version` | 両方（省略可能） | 取得した時点の版。渡すと版の照合を使う（`context.ifMatch`、`withVersion`） |
@@ -293,7 +295,7 @@
 | `change(key, value)` | `useInstantSettings` | 項目を保存する。同じ項目の前の要求は最新ではなくなる。送らなかった場合（結果が不明、競合、前のスコープの描画の関数からの呼び出し）は false を返す |
 | `verify(key)` / `verify()` | 両方 | 結果が不明な保存のあとに、サーバーの値を取得して確かめる |
 | `changeMany(values, request)` | `useInstantSettings` | 複数の項目を 1 つの要求で保存する（標準の設定へ戻す）。「複数の項目の保存」を参照 |
-| `replace(values, versions?)` | `useInstantSettings` | 別の経路（再取得など）で確定したサーバーの値を反映し、true を返す。その項目の保存中の要求の応答は、後から届いても、表示と確認できた値と版を変えない。待っている変更も送らない。前のスコープの描画の関数から呼んだ場合は何もせずに false を返す |
+| `replace(values, versions?)` | `useInstantSettings` | 別の経路（再取得など）で確定したサーバーの値を反映し、true を返す。状態を示していた項目は `replaced` にする（状態の場所を残す）。その項目の保存中の要求の応答は、後から届いても、表示と確認できた値と版を変えない。待っている変更も送らない。前のスコープの描画の関数から呼んだ場合は何もせずに false を返す |
 | `submit(values?)` | `useSettingsForm` | 保存する（値を渡すと、その値を保存する）。結果（`SubmitOutcome`）の Promise を返す：`saved`、`failed`、`invalid`、`forbidden`、`conflict`、`unknown`、`superseded`、`aborted`、`busy`、`blocked`、`unchanged` |
 | `discard()`、`canDiscard` | `useSettingsForm` | 入力の破棄。保存中、確認中、結果が不明か競合の間は破棄しない（`canDiscard` が false） |
 

@@ -98,6 +98,11 @@ type SettingSaveState =
   /** 結果が不明な保存を確かめている */
   | { state: "verifying" }
   | { state: "saved" }
+  /**
+   * 状態を示していた項目に、replace（再取得など、別の経路で確定したサーバーの値）を反映した（v0.1.2 で追加）。
+   * 状態の表示を消さずに残す。消すと、状態の場所がなくなり、狭い行で名前の折り返しが変わって、行の高さが変わる（Item 43）
+   */
+  | { state: "replaced" }
   /** 処理されなかったことが確かな失敗。即時保存では、表示をサーバーの値へ戻した */
   | ({ state: "failed" } & FailureText)
   /** サーバーのバリデーションで拒否された（処理されていない）。即時保存では、表示をサーバーの値へ戻した */
@@ -761,6 +766,7 @@ function useInstantSettings<V extends Values>({
   /**
    * 別の経路（再取得など）で確定したサーバーの値（と版）を反映する。
    * 反映する項目の保存中の要求は古くなり、後から届いた応答は、表示と、最後に確認できた値と版を上書きしない。待っている変更も送らない。
+   * 状態を示していた項目（保存しました、失敗など）は replaced にする（状態の場所を残し、行の高さを変えない。状態のない項目は idle のまま）。
    * 前のスコープの描画の関数から呼んだ場合（取得の後に呼ぶ closure など）は、何もせずに false を返す。
    */
   const replace = React.useCallback(
@@ -779,9 +785,11 @@ function useInstantSettings<V extends Values>({
       setScoped((s) => {
         const status = { ...s.status }
         const intended = { ...s.intended }
-        for (const key of Object.keys(next)) {
-          delete status[key as keyof V]
-          delete intended[key as keyof V]
+        for (const key of Object.keys(next) as (keyof V)[]) {
+          // 示していた状態は古くなる。状態の場所は残し（取得の応答の後に行の高さを変えない）、反映したことを示す
+          if (status[key] && status[key]!.state !== "idle") status[key] = { state: "replaced" }
+          else delete status[key]
+          delete intended[key]
         }
         return { ...s, values: { ...s.values, ...next }, saved: { ...s.saved, ...next }, status, intended }
       })

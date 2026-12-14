@@ -380,6 +380,8 @@ export const englishSaveStatusTexts = {
   forbiddenShort: "No permission",
   conflictShort: "Changed elsewhere",
   unknownShort: "Result unknown",
+  replaced: "The latest saved setting is shown.",
+  replacedShort: "Showing latest",
 }
 export const englishSaveMessages = {
   instantFailed: "Could not save. The previous setting was restored.",
