@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
 
 import type { ReferenceBackend } from "../src/reference"
+import { expectMappingChosen } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Workflows：Import（顧客の取り込み。#/pages-import）のブラウザでの検品。
@@ -108,10 +109,10 @@ async function toValidation(page: Page) {
 
 async function choose(page: Page, column: string, label: string) {
   await page.getByTestId(`mapping-${column}`).click()
-  await page.getByRole("listbox").getByRole("option", { name: label, exact: true }).click()
+  await page.getByRole("listbox").getByRole("option", { name: label, exact: true }).click({ scroll: "none" })
   // 閉じる動きが終わってから次の Select を開く（閉じている途中の一覧の選択肢と取り違えない）
   await expect(page.getByRole("listbox")).toHaveCount(0)
-  await expect(page.getByTestId(`mapping-${column}`)).toHaveText(label)
+  await expectMappingChosen(page, column, label)
 }
 
 /** Stepper から、完了した手順へ移る（狭い画面では「すべての手順」の一覧から選ぶ） */

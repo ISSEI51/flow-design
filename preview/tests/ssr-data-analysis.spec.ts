@@ -77,7 +77,7 @@ test.describe("SSR (Data Analysis)", { tag: "@webkit" }, () => {
     await expect(page.getByTestId("ssr-cross")).toHaveAttribute("aria-pressed", "true")
     await expect(page.getByTestId("ssr-cross-state")).toHaveText("スタンダード")
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await expect(page.getByTestId("ssr-period")).toHaveText("31日間")
     expect(await page.evaluate(() => window.__ssrErrors)).toEqual([])
   })

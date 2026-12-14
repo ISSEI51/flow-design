@@ -186,7 +186,7 @@ test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () =>
     await openNotifications(page)
     await page.getByTestId("schedule-quiet").click()
     await page.getByTestId("schedule-quiet-end").click()
-    await page.getByRole("option", { name: "22:00", exact: true }).click()
+    await page.getByRole("option", { name: "22:00", exact: true }).click({ scroll: "none" })
     await expect(page.getByTestId("schedule-same-time")).toBeVisible()
     await page.getByTestId("schedule-save").click()
     await expect(page.getByTestId("schedule-blocked")).toHaveText("開始と終了を別の時刻にしてください。")

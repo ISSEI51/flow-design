@@ -114,7 +114,7 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
       .toBe(true)
     await expect(page.getByTestId("record-create-name-checking")).toHaveCount(0)
     await page.locator("#record-create-region").click()
-    await page.getByRole("option", { name: "関東" }).click()
+    await page.getByRole("option", { name: "関東" }).click({ scroll: "none" })
     await page.evaluate(() => window.__fdReference!.control.failNext("customers.create", "network-after"))
     await page.getByTestId("record-create-submit").click()
     await expect(page.getByTestId("record-create-error")).toBeVisible()

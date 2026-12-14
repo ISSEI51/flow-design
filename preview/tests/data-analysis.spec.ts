@@ -41,7 +41,7 @@ async function openApp(page: Page, query: string) {
 
 async function chooseOption(page: Page, trigger: Locator, name: string | RegExp) {
   await trigger.click()
-  await page.getByRole("option", { name, exact: typeof name === "string" }).click()
+  await page.getByRole("option", { name, exact: typeof name === "string" }).click({ scroll: "none" })
   // 閉じる動きの間は一覧が残る。続けて別の Select を開くと、同じ名前の選択肢（期間の「前四半期」と比較の「前四半期」）が
   // 2 つになるため、一覧が閉じ終わるのを待つ
   await expect(page.getByRole("listbox")).toHaveCount(0)
@@ -663,7 +663,7 @@ test.describe("Analytical dashboard", () => {
     const cmp = page.getByTestId("analysis-global-filters").locator("[data-slot=comparison-select]")
     await cmp.getByRole("combobox").click()
     await expect(page.getByRole("option", { name: "前月", exact: true })).toHaveAttribute("aria-disabled", "true")
-    await page.getByRole("option", { name: "期間を指定", exact: true }).click()
+    await page.getByRole("option", { name: "期間を指定", exact: true }).click({ scroll: "none" })
     await expect(cmp.locator("[data-slot=comparison-range]")).toHaveText("比較期間を指定してください")
     await cmp.getByLabel("比較の開始日").fill("2024/05/01")
     await cmp.getByLabel("比較の開始日").press("Enter")
@@ -1216,7 +1216,7 @@ test.describe("Integration review", () => {
       await page.clock.pauseAt(t0 + n * 60_000)
       await trigger.click()
       await page.clock.runFor(200)
-      await page.getByRole("option", { name, exact: true }).click()
+      await page.getByRole("option", { name, exact: true }).click({ scroll: "none" })
       await page.clock.runFor(1000)
     }
     // 「表示中：…」を確かめた後、時計を実時間に戻す（応答は 500ms 後に届く）。chooseOption と同じく、一覧が閉じ終わるのを待つ

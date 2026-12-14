@@ -17,7 +17,7 @@ const org = (page: Page) =>
 
 async function selectOption(page: Page, testId: string, option: string) {
   await page.getByTestId(testId).click()
-  await page.getByRole("option", { name: option, exact: true }).click()
+  await page.getByRole("option", { name: option, exact: true }).click({ scroll: "none" })
 }
 
 test.describe("organization: viewing and editing", { tag: "@webkit" }, () => {

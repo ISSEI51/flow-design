@@ -64,13 +64,13 @@ async function openApp(page: Page, query = "", { fast = true } = {}) {
 async function selectStatus(page: Page, label: string) {
   if (page.viewportSize()!.width >= 768) {
     await page.getByTestId("app-list-status").click()
-    await page.getByRole("option", { name: label, exact: true }).click()
+    await page.getByRole("option", { name: label, exact: true }).click({ scroll: "none" })
     return
   }
   await page.getByTestId("app-list-more").click()
   const drawer = page.getByTestId("app-list-filters")
   await drawer.getByRole("combobox", { name: "契約状況" }).click()
-  await page.getByRole("option", { name: label, exact: true }).click()
+  await page.getByRole("option", { name: label, exact: true }).click({ scroll: "none" })
   await drawer.getByRole("button", { name: "適用する" }).click()
   await expect(drawer).toBeHidden()
 }
@@ -746,7 +746,7 @@ test.describe("View Switching", () => {
     await demo.getByRole("button", { name: /表示形式/ }).click()
     await page.getByRole("menuitemradio", { name: "カンバン" }).click()
     await page.getByTestId("vs-group").click()
-    await page.getByRole("option", { name: "担当者" }).click()
+    await page.getByRole("option", { name: "担当者" }).click({ scroll: "none" })
     await demo.getByRole("button", { name: /表示形式/ }).click()
     await page.getByRole("menuitemradio", { name: "リスト" }).click()
     await demo.getByRole("button", { name: /表示形式/ }).click()
@@ -891,7 +891,7 @@ test.describe("Data States", () => {
     const list_ = page.getByTestId("ds-account-list")
     await expect(list_).toHaveAttribute("data-status", "ready")
     await page.getByTestId("ds-account-select").click()
-    await page.getByRole("option", { name: "株式会社サンプル（九州支店）" }).click()
+    await page.getByRole("option", { name: "株式会社サンプル（九州支店）" }).click({ scroll: "none" })
     await expect(list_).toHaveAttribute("data-status", "loading")
     await expect(list_).not.toContainText("（四国）")
     await expect(list_).toContainText("九州・沖縄")
@@ -900,7 +900,7 @@ test.describe("Data States", () => {
     await rowCheckbox(page, 0).click()
     await hold(page, "list")
     await page.getByTestId("browsing-workspace").click()
-    await page.getByRole("option", { name: "九州支店" }).click()
+    await page.getByRole("option", { name: "九州支店" }).click({ scroll: "none" })
     // 九州支店の応答を保留している間に、前のワークスペースの行と選択が残らないことを確かめる
     await expect.poll(() => heldCount(page, { kind: "list", workspace: "kyushu" })).toBeGreaterThan(0)
     await expect(rows(page)).toHaveCount(0)
@@ -953,7 +953,7 @@ test.describe("Review follow-ups", () => {
     await expect(list(page).locator("[data-slot=bulk-run-status]")).toBeVisible()
     await expect.poll(() => heldCount(page, { kind: "bulk", workspace: "hq" })).toBe(1)
     await page.getByTestId("browsing-workspace").click()
-    await page.getByRole("option", { name: "九州支店" }).click()
+    await page.getByRole("option", { name: "九州支店" }).click({ scroll: "none" })
     await expect(rows(page).first()).toHaveAttribute("data-row-id", /^K-/)
     // 本社営業部の実行の応答（部分的な失敗）を、切り替えの後で返す
     expect(await release(page, { kind: "bulk" })).toBe(1)
@@ -1028,7 +1028,7 @@ const seenRows = (page: Page) => page.evaluate(() => (window as unknown as { __f
 
 async function switchWorkspace(page: Page, name: string) {
   await page.getByTestId("browsing-workspace").click()
-  await page.getByRole("option", { name }).click()
+  await page.getByRole("option", { name }).click({ scroll: "none" })
 }
 
 test.describe("v0.1: scope boundaries and races", () => {

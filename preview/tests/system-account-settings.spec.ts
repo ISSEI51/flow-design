@@ -35,7 +35,7 @@ async function openCategory(page: Page, id: string, label: string) {
 
 async function choose(page: Page, trigger: Locator, option: string) {
   await trigger.click()
-  await page.getByRole("option", { name: option, exact: true }).click()
+  await page.getByRole("option", { name: option, exact: true }).click({ scroll: "none" })
 }
 
 // 結果が不明な保存の文（確認するまで同じ保存を送らないことを含む）
@@ -924,7 +924,7 @@ test.describe("Settings: search, reset, destructive actions", () => {
     await openPage(page)
     await area(page).getByTestId("set-search-open").click()
     await page.getByTestId("set-search-input").fill("組織名")
-    await page.getByRole("option", { name: /組織名/ }).click()
+    await page.getByRole("option", { name: /組織名/ }).click({ scroll: "none" })
     await expect(heading(page)).toHaveText("組織")
     await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid)).toBe("set-org-name")
   })

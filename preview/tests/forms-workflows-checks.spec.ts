@@ -954,7 +954,7 @@ test.describe("Data Browsing integration", { tag: "@webkit" }, () => {
     await expect(format).toHaveText("CSV（Excel で開く。BOM 付きの UTF-8）")
     await expect(dialog.getByTestId("export-raw-warning")).toHaveCount(0)
     await format.click()
-    await page.getByRole("option", { name: "CSV（UTF-8。ほかのシステムへの取り込み）" }).click()
+    await page.getByRole("option", { name: "CSV（UTF-8。ほかのシステムへの取り込み）" }).click({ scroll: "none" })
     await expect(dialog.getByTestId("export-raw-warning")).toContainText("表計算ソフトで開くと式として実行されることがあります")
   })
 
@@ -994,7 +994,7 @@ test.describe("Data Browsing integration", { tag: "@webkit" }, () => {
     await f("code").fill("C-0900")
     await f("email").fill("yamada@example.com")
     await page.getByTestId("new-plan").click()
-    await page.getByRole("listbox").getByRole("option", { name: /^ライト/ }).click()
+    await page.getByRole("listbox").getByRole("option", { name: /^ライト/ }).click({ scroll: "none" })
     await f("start").fill("2026-12-01")
     await expect(page.getByTestId("new-code-status")).toHaveText("このコードは使えます")
     await holdSave(page)

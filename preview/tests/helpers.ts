@@ -167,3 +167,17 @@ export async function startTabbingAtContent(page: Page) {
     main.focus({ preventScroll: true })
   })
 }
+
+/**
+ * 取り込みの列の対応付け（registry/patterns/import-review.tsx の ColumnMappingList）で、列 column の登録先に label を
+ * 選んだことを確かめる。候補を押した後に使う。
+ * 「取り込まない」は、見出しから登録先を決められない列（曖昧な列）にも、選ぶ前から表示される。そのため、表示だけでは
+ * 選んだことと選ばれなかったことを区別できない（Quality run 49246774256 の pages-workflows-import.spec.ts:134 [mobile]：
+ * 候補を押す操作が選ばずに終わり、表示の確認は合格し、押せない「次へ」で 30 秒の制限時間を超えた。Issue #67 と同じ仕組み）。
+ * 選んだ列には、曖昧な列の案内（「候補が複数あります」）を表示しない。行の locator を表示の確認で確かめてから、案内がないことを確かめる。
+ */
+export async function expectMappingChosen(page: Page, column: string, label: string) {
+  const row = page.locator(`[data-slot="column-mapping"] > li[data-column="${column}"]`)
+  await expect(row.getByTestId(`mapping-${column}`)).toHaveText(label)
+  await expect(row).not.toContainText("候補が複数あります")
+}

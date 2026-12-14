@@ -1241,7 +1241,7 @@ test.describe("Sign-out and account switching", () => {
     await waitHeld(page, "export", 1)
     const select = async (name: string) => {
       await f.getByTestId("auth-account-workspace").click()
-      await page.getByRole("option", { name }).click()
+      await page.getByRole("option", { name }).click({ scroll: "none" })
     }
     await select("西日本営業部")
     await expect(f.getByTestId("auth-account-summary")).toContainText("西日本営業部")

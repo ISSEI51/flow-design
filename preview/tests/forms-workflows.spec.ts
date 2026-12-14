@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { escapeCsvCell, exportFileName, exportScopeLabel, defaultExportScope } from "../../registry/patterns/export"
 import { autoMapColumns, createImportColumns, getMappingIssues, importOutcome } from "../../registry/patterns/import-mapping"
 import type { HeldFilter, HoldKind } from "../src/data/forms-workflows/server"
+import { expectMappingChosen } from "./helpers"
 import { collectPageErrors } from "./page-errors"
 
 // Patterns / Forms & Workflows（Form Layout、Create & Edit、Unsaved Changes、Confirmation、Multi-step Workflow、Import & Export）の検品。
@@ -49,7 +50,7 @@ async function openApp(page: Page, query: string) {
 async function choose(page: Page, trigger: Locator, label: string | RegExp) {
   await expect(page.getByRole("listbox")).toHaveCount(0)
   await trigger.click()
-  await page.getByRole("listbox").getByRole("option", { name: label, exact: typeof label === "string" }).click()
+  await page.getByRole("listbox").getByRole("option", { name: label, exact: typeof label === "string" }).click({ scroll: "none" })
   await expect(page.getByRole("listbox")).toHaveCount(0)
 }
 
@@ -1124,7 +1125,9 @@ test.describe("Import & Export", () => {
   async function resolveMapping(page: Page) {
     // 同じ見出しの 2 つの列（電話番号）は曖昧なため、利用者が選ぶ
     await choose(page, page.getByTestId("mapping-col-2"), "電話番号")
+    await expectMappingChosen(page, "col-2", "電話番号")
     await choose(page, page.getByTestId("mapping-col-3"), "取り込まない")
+    await expectMappingChosen(page, "col-3", "取り込まない")
   }
 
   test.beforeEach(async ({ page }) => {

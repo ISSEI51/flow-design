@@ -1173,7 +1173,7 @@ test.describe("Account app: settings, permissions and navigation (integration re
     await signInAs(page, sato)
     await go(page, "page=settings&ws=hq&cat=display")
     await page.getByTestId("set-timezone").click()
-    await page.getByRole("option", { name: "アメリカ（ロサンゼルス）", exact: true }).click()
+    await page.getByRole("option", { name: "アメリカ（ロサンゼルス）", exact: true }).click({ scroll: "none" })
     await expect(page.getByTestId("set-timezone-status").getByRole("status")).toHaveText("保存しました")
     await go(page, "page=settings&ws=hq&cat=notifications")
     await expect(page.getByTestId("ntf-settings")).toBeVisible()

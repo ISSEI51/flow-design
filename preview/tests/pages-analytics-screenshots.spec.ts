@@ -76,7 +76,7 @@ test.describe("screenshots", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.series"))
     await page.evaluate(() => window.__fdReference!.control.failNext("analytics.breakdown", "unavailable"))
     await page.locator("[data-slot=analysis-period-select]").click()
-    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await page.getByRole("option", { name: "先月", exact: true }).click({ scroll: "none" })
     await expect(page.getByTestId("overview-breakdown")).toHaveAttribute("data-status", "error")
     await expect(page.getByTestId("overview-trend").locator("[data-slot=analysis-region-stale][data-visible]")).toBeVisible()
     await shot("overview-loading-error")

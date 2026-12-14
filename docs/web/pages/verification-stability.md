@@ -168,6 +168,8 @@ Mission Control の表示中の入力（届かない移動、座標が NaN の�
 3. ホバーの後の状態を待つ条件は、ホバーの前の値から変わったこと、または期待する値になったこと、にする。ホバーの前から成り立つ条件にしない。
 4. 製品のコードで、状態の更新の描画の後にフォーカスを移す場合は、`requestAnimationFrame` ではなく、commit の後（effect、`useFocusAfterCommit`）に移す。
 5. 単独では再現しない失敗は、負荷の再現（`PREVIEW_TEST_FRAME_DELAY_MS`、`PREVIEW_TEST_TASK_DELAY_MS`）で確かめる。
+6. 一覧の候補（`getByRole("option")`）は、`click({ scroll: "none" })` で押す（Issue #67、2026-12-14）。Playwright 1.65.1 は、候補が開く動きの途中で "not stable" になって操作をやり直すと、後の試行で候補を表示領域に入れる scroll をする。Select（Base UI の既定の `modal`）、Sheet、Dialog は文書の scroll を止めているが、script による scroll は止まらない。文書が scroll すると、文書の座標で置く一覧が動くか、Floating UI が一覧の位置を置き直し、押してから離すまでの間に候補の外で離して、何も選ばずに一覧が閉じることがある。`scroll: "none"` では scroll せず、候補が表示領域の外にある間は押さずにやり直す（制限時間まで）。
+7. 候補を選んだ後の確認は、選ぶ前から成り立つ条件にしない（3 と同じ考え方）。選ぶ前と同じ表示になる候補（例：取り込みの対応付けで、曖昧な列の「取り込まない」）は、選んだことで変わる別の表示で確かめる（`helpers.ts` の `expectMappingChosen`）。
 
 全件の検品の失敗を調べるとき：`PAGE-ERRORS` の `non-finite-event` の記録は、その時刻に Mission Control が表示されていたことを示す。ログの `POINTER-GUARD` の行（入力が届かず、やり直した操作）は、Mission Control、Space の切り替え、表示領域の大きさの変更の直後のいずれかで出る。確認の仕組みの検品（`pointer-guard.spec.ts`）は、この行を意図して出す（WebKit の project ごとに十数行）。`summary.jsonl` の `pointerGuard` の件数は、この検品の行を除いて数える。Mission Control と Space の切り替えの時刻は、次で確かめられる（Dock の記録は、約 1 時間半で消える）。
 

@@ -93,7 +93,7 @@ test.describe("settings navigation", { tag: "@webkit" }, () => {
     if (isMobile) await page.locator("[data-slot=settings-back-link]").click()
     await page.getByTestId("settings-search-open").click()
     await page.getByTestId("settings-search-input").fill("MFA")
-    await page.getByRole("option", { name: /多要素認証を必須にする/ }).click()
+    await page.getByRole("option", { name: /多要素認証を必須にする/ }).click({ scroll: "none" })
     await expect(page.getByTestId("organization-settings")).toBeVisible()
     await expect(page.getByTestId("policy-requireMfa")).toBeFocused()
     expect(page.url()).toContain("item=requireMfa")
@@ -101,7 +101,7 @@ test.describe("settings navigation", { tag: "@webkit" }, () => {
     if (isMobile) await page.locator("[data-slot=settings-back-link]").click()
     await page.getByTestId("settings-search-open").click()
     await page.getByTestId("settings-search-input").fill("年度")
-    await page.getByRole("option", { name: /会計年度の開始月/ }).click()
+    await page.getByRole("option", { name: /会計年度の開始月/ }).click({ scroll: "none" })
     await expect(page.getByTestId("org-fiscal-year")).toBeFocused()
     // Escape で閉じたら、検索のボタンへ戻る
     if (isMobile) await page.locator("[data-slot=settings-back-link]").click()

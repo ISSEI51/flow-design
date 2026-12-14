@@ -26,7 +26,7 @@ const enabled = (page: Page, prefix: string) => expect(submit(page, prefix)).not
 const requests = (page: Page, kind: string) => page.evaluate((k) => window.__fdReference!.control.requests(k).length, kind)
 async function chooseRegion(page: Page, prefix: string, label: string) {
   await page.locator(`#${prefix}-region`).click()
-  await page.getByRole("option", { name: label }).click()
+  await page.getByRole("option", { name: label }).click({ scroll: "none" })
 }
 /** イベントの処理と描画が終わるまで待つ（2 フレームと 1 つのタスク。固定の時間では待たない） */
 const settle = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))))

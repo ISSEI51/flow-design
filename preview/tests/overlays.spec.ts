@@ -1268,7 +1268,7 @@ test.describe("keyboard highlight", { tag: "@webkit" }, () => {
 test.describe("Sheet mode and modal", { tag: "@webkit" }, () => {
   async function choose(page: Page, testId: string, name: string) {
     await page.getByTestId(testId).click()
-    await page.getByRole("option", { name, exact: true }).click()
+    await page.getByRole("option", { name, exact: true }).click({ scroll: "none" })
     await expect(page.getByRole("listbox")).toBeHidden()
   }
 
@@ -1846,7 +1846,8 @@ test.describe("stacking with feedback components", { tag: "@webkit" }, () => {
     await page.getByTestId("dialog-select-trigger").click()
     await settle(page.getByTestId("dialog-select"))
     await page.getByTestId("dialog-select-field").click()
-    await page.getByRole("option", { name: "請求管理" }).click()
+    await page.getByRole("option", { name: "請求管理" }).click({ scroll: "none" })
+    await expect(page.getByTestId("dialog-select-field")).toHaveText(/請求管理/)
     // 選択肢の一覧が閉じる動きの途中で Dialog を閉じると、Chromium が ResizeObserver の通知の持ち越しを
     // window の error として報告する（docs/web/components/overlays.md の「検品で記録している事象」）。
     // ここでは、一覧が閉じてから Escape を押す。

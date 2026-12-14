@@ -396,7 +396,7 @@ test.describe("Verification screens", { tag: "@webkit" }, () => {
     await go(page, "home")
     await expect(page.getByTestId("metric-今月の売上")).toBeVisible()
     await page.getByRole("combobox", { name: "期間" }).click()
-    await page.getByRole("option", { name: "今四半期" }).click()
+    await page.getByRole("option", { name: "今四半期" }).click({ scroll: "none" })
     await expect(page.getByTestId("metric-今四半期の売上")).toContainText("前四半期比")
   })
 
