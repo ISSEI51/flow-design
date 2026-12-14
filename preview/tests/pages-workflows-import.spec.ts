@@ -46,7 +46,7 @@ async function openRecheck(page: Page) {
   await page.waitForFunction(() => window.__importRecheck !== undefined)
 }
 const set = (page: Page, status: "checking" | "granted" | "refreshing" | "restricted" | "error" | "forbidden") => page.evaluate((s) => window.__importRecheck!.set(s), status)
-const setJob = (page: Page, status: "ready" | "loading" | "error") => page.evaluate((s) => window.__importRecheck!.job(s), status)
+const setJob = (page: Page, status: "ready" | "running" | "loading" | "error") => page.evaluate((s) => window.__importRecheck!.job(s), status)
 // 2 フレームの後に、フォーカスのある要素（本文は "body"）。ブラウザが、なくなった要素と隠した要素からフォーカスを外すのを待つ
 const focusedAfterFrames = (page: Page) =>
   page.evaluate(
@@ -215,6 +215,22 @@ test.describe("import: focus on the result step's other controls across the auth
         await expect(recheckResult(page)).toBeVisible()
         await expect(locate(page), name).toBeFocused()
       }
+    })
+  }
+
+  // 実行中のジョブの JobStatusItem の「取り込みをキャンセル」。data-testid がなく、操作を囲む data-slot と表示名で見分ける
+  // （製品の課題 16 の差分の独立した検品の N3）
+  for (const via of ["refreshing", "checking"] as const) {
+    test(`access ${via === "refreshing" ? "stays granted with verified false" : "returns to checking"}: focus on 取り込みをキャンセル of a running job falls to the page during the check, and returns to it after the check`, async ({ page }) => {
+      await setJob(page, "running")
+      const cancel = page.getByRole("button", { name: "取り込みをキャンセル", exact: true })
+      await cancel.focus()
+      await expect(cancel).toBeFocused()
+      await set(page, via)
+      await expect(cancel).toHaveCount(0)
+      expect(await focusedAfterFrames(page)).toBe("body")
+      await set(page, "granted")
+      await expect(cancel).toBeFocused()
     })
   }
 
