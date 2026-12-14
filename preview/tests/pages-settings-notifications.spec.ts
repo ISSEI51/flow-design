@@ -173,7 +173,7 @@ test.describe("notifications: digest and quiet hours", { tag: "@webkit" }, () =>
     await page.getByTestId("schedule-quiet").click()
     // タイムゾーンは節の説明で 1 回だけ示し、控える時間の文で繰り返さない
     await expect(page.locator("[data-setting-section=schedule]")).toContainText("時刻の判定には、組織のタイムゾーンを使います：日本（東京）")
-    await expect(page.getByTestId("schedule-quiet-summary")).toHaveText("22:00〜翌日の 07:00 は、メールとプッシュ通知を送りません。")
+    await expect(page.getByTestId("schedule-quiet-summary")).toHaveText("22:00〜翌日の 07:00 は、メールとプッシュ通知を送りません。アプリ内の通知と、セキュリティの通知は、この時間も届きます。")
     await expect(page.getByTestId("schedule-quiet")).toHaveAccessibleDescription(/22:00〜翌日の 07:00 は、メールとプッシュ通知を送りません。/)
     await expect(page.getByTestId("schedule-quiet-start")).toHaveAccessibleDescription(/22:00〜翌日の 07:00/)
     await page.getByTestId("schedule-digest").click()

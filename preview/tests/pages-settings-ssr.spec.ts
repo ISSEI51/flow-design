@@ -46,8 +46,10 @@ test.describe("SSR (Settings pages)", { tag: "@webkit" }, () => {
     // 閲覧だけの組織の設定：値を文字で示し、ポリシーを示さない
     expect(html).toContain('data-testid="basics-readonly"')
     expect(html).not.toContain("厳しいポリシー")
-    // 通知を控える時間の日付の境界
-    expect(html).toContain("日本（東京） の 22:00〜翌日の 07:00 は、通知を控えます。")
+    // 通知を控える時間の日付の境界。タイムゾーンは節の説明で 1 回だけ示し、控える時間の文で繰り返さない
+    expect(html).toContain("時刻の判定には、組織のタイムゾーンを使います：日本（東京）")
+    expect(html).toContain("22:00〜翌日の 07:00 は、通知を控えます。")
+    expect(html).not.toContain("日本（東京） の 22:00")
     const mod = (await vite.ssrLoadModule("/src/ssr/pages-settings-fixture.tsx")) as typeof import("../src/ssr/pages-settings-fixture")
     expect(renderToString(createElement(mod.PagesSettingsSsrFixture))).toBe(html)
   })
