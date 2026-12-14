@@ -17,7 +17,7 @@ Use **purpose → users → structure → sequence → interactions → visual d
 
 **MUST:** Preserve the user's authorization and existing product behavior. A review-only request produces findings and evidence without edits. Do not independently change backend behavior, authentication, authorization, database schema, business policy, or the published Flow Design Registry. Ask for a decision if the UI depends on an unknown product rule. Distinguish verified behavior from a proposed design or an untested install.
 
-**SHOULD:** Prefer familiar controls and plain labels that describe the result of an action. Use space and type hierarchy before adding boundaries or decoration. Keep necessary functions, error recovery, accessibility, and reduced-motion behavior. Verify the result with the host application's relevant checks.
+**SHOULD:** Prefer familiar controls and plain labels that describe the result of an action. Use space and type hierarchy before adding boundaries or decoration. Do not add text that explains what the UI and its behavior already show; show a pending state such as checking inside the affected control without moving the layout. Keep necessary functions, error recovery, accessibility, and reduced-motion behavior. Verify the result with the host application's relevant checks.
 
 **MAY:** Adapt tokens, composition, and examples to the host product where its constraints and the user's request warrant it. Explain consequential departures from the published guidance.
 
@@ -38,6 +38,10 @@ For an ordinary Button decision, read **Registry** and the Button specification 
 ## Select implementation assets before coding
 
 For a new screen or substantial workflow change, inspect the host's components and `components.json`, then read [Registry](references/registry.md) and query the [fixed catalog](https://issei51.github.io/flow-design/r/v0.1.0/catalog.json) before writing UI. Consider a Page first, then Patterns and Components. A Page can guide the composition while a smaller published item supplies the implementation. Reuse an existing suitable asset. If the host is compatible and no suitable asset is installed, plan the smallest fitting Registry addition, check its diff, and use the actual installed component or pattern in the screen. Confirm the consuming import and rendered behavior. If no item fits or a required install is blocked, name the candidate and reason before taking a permitted fallback. Reading a Page specification alone does not establish that the Registry was used.
+
+## Before finishing
+
+For an implementation request, **MUST** open the changed screen in a browser before reporting completion. At a narrow width (320–390 CSS px) and a wide width, exercise the primary task and the changed states with pointer and keyboard, and confirm that the page does not scroll horizontally (`document.documentElement.scrollWidth` is not larger than the viewport width). If no browser can be used, report the rendered check as not done; still search the changed CSS for widths, `min-width`, or fixed sizes larger than the narrow width, and report that as a source check only. For a review-only request, keep browser output outside the checkout ([Review](references/review.md)).
 
 ## Minimum guidance when the source repository is absent
 
