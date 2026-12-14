@@ -38,17 +38,23 @@ const READ_KINDS = [
 ]
 
 // 模擬のバックエンドが window に置かれた時点で（ページの最初の取得より前に）、要求を保留し、失敗を予約する
-function controlOnCreate(setup: { hold?: string[]; failNext?: [string, string][] }) {
+function controlOnCreate(setup: { hold?: string[]; failNext?: [string, string][]; hiddenChecklists?: string[] }) {
   let value: unknown
   Object.defineProperty(window, "__fdReference", {
     configurable: true,
     get: () => value,
-    set: (v: { control: { hold: (kind: string) => void; failNext: (kind: string, mode: string) => void } } & { __held?: boolean }) => {
+    set: (
+      v: {
+        control: { hold: (kind: string) => void; failNext: (kind: string, mode: string) => void; data: () => { checklists: Record<string, { visibility: string; version: number }> } }
+      } & { __held?: boolean }
+    ) => {
       value = v
       if (v && !v.__held) {
         v.__held = true
         for (const k of setup.hold ?? []) v.control.hold(k)
         for (const [k, mode] of setup.failNext ?? []) v.control.failNext(k, mode)
+        // 利用開始の準備の Checklist を閉じた状態にする（鍵は「利用者@組織」）
+        for (const key of setup.hiddenChecklists ?? []) v.control.data().checklists[key] = { visibility: "hidden", version: 1 }
       }
     },
   })
@@ -123,8 +129,8 @@ async function heldStable(page: Page) {
  * 保留した要求を受け付けた順に 1 種類ずつ解放し、見えて押せる操作が、最初に見えた位置から動かないことを確かめる。
  * 戻り値は、確かめた操作の数（0 の場合は、確かめたことにならない）
  */
-async function expectNoMoves(page: Page, url: string, setup?: (page: Page) => Promise<void>) {
-  await page.addInitScript(controlOnCreate, { hold: READ_KINDS })
+async function expectNoMoves(page: Page, url: string, setup?: (page: Page) => Promise<void>, options: { hiddenChecklists?: string[] } = {}) {
+  await page.addInitScript(controlOnCreate, { hold: READ_KINDS, hiddenChecklists: options.hiddenChecklists })
   await page.goto(url)
   await page.waitForFunction(() => window.__fdReference !== undefined)
   if (setup) await setup(page)
@@ -197,6 +203,49 @@ test.describe("loading does not move pressable controls @webkit", () => {
   test("Reference Application, Profile: controls stay where they were first shown", async ({ page }) => {
     await expectNoMoves(page, "/#/reference-app?route=settings.profile", (p) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never)))
     await expect(page.getByTestId("password-open")).toBeVisible()
+  })
+
+  // ホームの上の利用開始の準備（Checklist）は、置くかが取得の後に決まる。決まるまでは、ページを押せない読み込み中の状態にする（app-shell.tsx の LayoutPending）。
+  // 修正の前は、Checklist（「利用開始の準備が完了しました」）が入ると、期間、比較、プランが 1280px で 109px、393px で 127px 下へ動いた
+  const signInSato = (p: Page) => p.evaluate(() => window.__fdReference!.control.signInAs("usr_sato" as never))
+  test("Reference Application, home with the Getting Started card: nothing pressable moves when the card arrives", async ({ page }) => {
+    await expectNoMoves(page, "/#/reference-app?route=dashboard.strategic", signInSato)
+    await expect(page.getByTestId("getting-started")).toBeVisible()
+    await expect(page.getByTestId("strategic-plan-filter")).toBeVisible()
+    await expect(page.getByTestId("app-main")).not.toHaveAttribute("aria-busy", "true")
+  })
+
+  test("Reference Application, home without the Getting Started card: nothing pressable moves when the checklist state arrives", async ({ page }) => {
+    await expectNoMoves(page, "/#/reference-app?route=dashboard.strategic", signInSato, { hiddenChecklists: ["usr_sato@ws_hq"] })
+    await expect(page.getByTestId("getting-started")).toHaveCount(0)
+    await expect(page.getByTestId("strategic-plan-filter")).toBeVisible()
+    await expect(page.getByTestId("app-main")).not.toHaveAttribute("aria-busy", "true")
+  })
+
+  test("Reference Application, home: while the Getting Started state is unknown, the page shows its loading state with nothing pressable", async ({ page }) => {
+    await page.addInitScript(controlOnCreate, { hold: ["onboarding.checklist"] })
+    await page.goto("/#/reference-app?route=dashboard.strategic")
+    await page.waitForFunction(() => window.__fdReference !== undefined)
+    await signInSato(page)
+    await expect.poll(async () => (await held(page)).some((h) => h.kind === "onboarding.checklist")).toBe(true)
+    const main = page.getByTestId("app-main")
+    await expect(main).toHaveAttribute("aria-busy", "true")
+    await expect(page.locator("[data-layout-pending]")).toHaveAttribute("inert", "")
+    // ページは描画したまま（見出しが見える）。押せる要素は Skeleton の見た目（文字を隠す）で、押せない
+    await expect(page.getByRole("heading", { level: 1, name: "事業の状況" })).toBeAttached()
+    const plan = page.getByTestId("strategic-plan-filter")
+    await expect(plan).toBeAttached()
+    expect(await plan.evaluate((el) => getComputedStyle(el).color)).toBe("rgba(0, 0, 0, 0)")
+    expect(Object.keys(await pressable(page)).filter((k) => k.startsWith("strategic"))).toEqual([])
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("onboarding.checklist")
+      await c.release({ kind: "onboarding.checklist" })
+    })
+    await expect(main).not.toHaveAttribute("aria-busy", "true")
+    await expect(page.getByTestId("getting-started")).toBeVisible()
+    await expect(plan).toBeEnabled()
+    expect(await plan.evaluate((el) => getComputedStyle(el).color)).not.toBe("rgba(0, 0, 0, 0)")
   })
 
   test("Reference Application, Operational Dashboard: controls stay where they were first shown", async ({ page }) => {

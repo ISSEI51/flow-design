@@ -129,6 +129,8 @@ export function useGettingStarted(backend: ReferenceBackend, scope: RequestScope
   return {
     scopeKey,
     checklist,
+    // Checklist を置くかが、まだ決まっていない（権限か Checklist の取得中）。取得に失敗した場合は failed で示し、pending にしない
+    pending: scope !== null && !failed && checklist === null,
     failed,
     retry,
     setVisibility: (v: ChecklistVisibility) => void visibility.change(v),
