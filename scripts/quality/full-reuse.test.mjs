@@ -7,7 +7,8 @@ import { test } from "node:test"
 import { LANES } from "./parallel-selection.mjs"
 import {
   apiTreeEntries, buildDigest, candidateOf, classifyDifferences, compareBuilds, decideCommand, findSource, isReleaseMetadata,
-  judgeCommand, parseLsTree, rebuildSourceTree, reuseNeedsProblems, scanReleaseReferences, searchCommand, sourceVerdictProblems,
+  judgeCommand, NOT_COMPARED, parseLsTree, rebuildSourceTree, reuseNeedsProblems, scanReleaseReferences, searchCommand, SEARCH_EXPIRY_MARGIN_MS,
+  sourceVerdictProblems,
   treeDifferences, verifySourceRun,
 } from "./full-reuse.mjs"
 
@@ -100,7 +101,7 @@ const releaseEntries = new Map([["preview/a.ts", entry(hex("1"))], ["registry/re
 const candidate = { repository: REPO, runId: "900", attempt: "1", event: "push", sha: hex("9"), tree: candidateTree, image: { os: "ubuntu24", version: IMAGE } }
 
 /** A fake GitHub API with one push run (100) and one pull request run (200, merge commit hex("e")). */
-function fakeGitHub({ verdicts = {}, jobs = {}, trees = {}, runOverrides = {} } = {}) {
+function fakeGitHub({ verdicts = {}, jobs = {}, trees = {}, runOverrides = {}, expires = {} } = {}) {
   const runs = {
     100: { id: 100, run_attempt: 1, event: "push", head_branch: "main", status: "completed", head_sha: hex("a"), path: ".github/workflows/quality.yml",
       created_at: "2026-12-11T13:00:00Z", repository: { full_name: REPO }, head_repository: { full_name: REPO }, head_commit: { tree_id: candidateTree } },
@@ -117,7 +118,8 @@ function fakeGitHub({ verdicts = {}, jobs = {}, trees = {}, runOverrides = {} } 
     if ((match = /^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(path)))
       return jobs[match[1]] ?? { total_count: 2, jobs: [{ id: 1, name: "preview-full", status: "completed", conclusion: "success" }, { id: 2, name: "static" }] }
     if ((match = /^\/actions\/runs\/(\d+)\/artifacts/.exec(path))) {
-      const names = Object.keys(verdicts[match[1]] ?? {}).map((attempt) => ({ name: `preview-full-${match[1]}-${attempt}-verdict` }))
+      const names = Object.keys(verdicts[match[1]] ?? {}).map((attempt) => ({ name: `preview-full-${match[1]}-${attempt}-verdict`, expired: false,
+        expires_at: expires[match[1]] ?? new Date(Date.now() + 3 * 86_400_000).toISOString() }))
       return { total_count: names.length + 1, artifacts: [...names, { name: `preview-full-${match[1]}-1-ssr` }] }
     }
     if ((match = /^\/actions\/runs\/(\d+)$/.exec(path))) return runs[match[1]]
@@ -220,7 +222,8 @@ test("the search skips this run, reads the retention window newest first and sto
   const log = []
   const result = await findSource({ get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries,
     now: new Date("2026-12-14T03:00:00Z"), log: (line) => log.push(line) })
-  assert.match(listed[0], /status=completed&per_page=100&created=%3E%3D2026-12-07$/)
+  // The window starts exactly 7 days before the search, not at the start of that calendar day.
+  assert.match(listed[0], /status=completed&per_page=100&created=%3E%3D2026-12-07T03%3A00%3A00Z$/)
   assert.equal(result.found.source.runId, 100)
   assert.deepEqual(result.inspected.map((entry) => [entry.runId, entry.result]), [[200, "not used"], [100, "source (same-tree)"]])
   assert.match(result.inspected[0].reason, /0 preview-full job/)
@@ -228,6 +231,36 @@ test("the search skips this run, reads the retention window newest first and sto
   const none = await findSource({ get: async (path) => path.startsWith("/actions/workflows") ? { workflow_runs: [pr] } : get(path),
     fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries })
   assert.equal(none.found, null)
+})
+
+test("a source whose verdict artifact expires soon is refused by the search; the judge needs it only unexpired", async () => {
+  const now = new Date("2026-12-14T03:00:00Z")
+  const verdicts = { 100: { 1: rawPassVerdict({ runId: "100" }) } }
+  const check = (expiresAt, minRemainingMs, expired = false) => {
+    const gh = fakeGitHub({ verdicts, expires: { 100: expiresAt } })
+    const get = async (path) => {
+      const value = await gh.get(path)
+      if (/^\/actions\/runs\/100\/artifacts/.test(path)) for (const item of value.artifacts) if (item.name.endsWith("-verdict")) item.expired = expired
+      return value
+    }
+    return verifySourceRun({ run: gh.runs[100], get, fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries, now, minRemainingMs })
+  }
+  const margin = SEARCH_EXPIRY_MARGIN_MS
+  assert.equal(margin, 6 * 3_600_000)
+  assert.equal((await check("2026-12-14T09:00:00Z", margin)).ok, true, "exactly the margin")
+  const soon = await check("2026-12-14T08:59:59Z", margin)
+  assert.equal(soon.ok, false)
+  assert.match(soon.reason, /verdict artifact of attempt 1 expires at 2026-12-14T08:59:59Z, less than 6 h after 2026-12-14T03:00:00.000Z/)
+  assert.equal((await check("2026-12-14T03:05:00Z", 0)).ok, true, "the judge accepts an artifact that has not expired")
+  assert.equal((await check("2026-12-14T02:59:00Z", 0)).ok, false, "the judge refuses an expired artifact")
+  assert.equal((await check("2026-12-18T00:00:00Z", 0, true)).ok, false, "an artifact marked expired")
+  assert.match((await check("not a time", 0)).reason, /expires at not a time/)
+  // findSource applies the margin.
+  const gh = fakeGitHub({ verdicts, expires: { 100: "2026-12-14T05:00:00Z" } })
+  const found = await findSource({ get: async (path) => path.startsWith("/actions/workflows") ? { workflow_runs: [gh.runs[100]] } : gh.get(path),
+    fetchVerdict: gh.fetchVerdict, candidate, candidateEntries: baseEntries, now })
+  assert.equal(found.found, null)
+  assert.match(found.inspected[0].reason, /expires at 2026-12-14T05:00:00Z/)
 })
 
 function gitRepo() {
@@ -365,6 +398,39 @@ test("search does not reuse on a re-run attempt or without a runner image", asyn
   assert.throws(() => candidateOf({ ...env, GITHUB_SHA: hex("8") }, checkoutState()), /invalid/)
 }))
 
+test("a search error after a source was found keeps the source and the runs inspected in search.json", async () => withDir(async (dir) => {
+  const repo = gitRepo()
+  try {
+    const apiTree = (tree) => ({ sha: tree, truncated: false, tree: repo.run("ls-tree", "-r", "--full-tree", tree).split("\n").map((line) => {
+      const [meta, path] = line.split("\t")
+      const [mode, type, sha] = meta.split(" ")
+      return { path, mode, type, sha }
+    }) })
+    const gh = fakeGitHub({ verdicts: { 100: { 1: rawPassVerdict({ runId: "100", tree: repo.source.tree }) } },
+      runOverrides: { 100: { head_commit: { tree_id: repo.source.tree } } } })
+    const get = async (path) => {
+      if (path === `/commits/${hex("a")}`) return { sha: hex("a"), commit: { tree: { sha: repo.source.tree } }, parents: [] }
+      if (path === `/git/trees/${repo.source.tree}?recursive=1`) return apiTree(repo.source.tree)
+      if (path.startsWith("/git/blobs/")) throw new Error("GitHub API GET /git/blobs: HTTP 502")
+      if (path.startsWith("/actions/workflows/")) return { workflow_runs: [gh.runs[100]] }
+      return gh.get(path)
+    }
+    const env = { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: REPO, GITHUB_SHA: repo.candidate.sha, GITHUB_RUN_ID: "900", GITHUB_RUN_ATTEMPT: "1",
+      GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", ImageVersion: IMAGE, ImageOS: "ubuntu24" }
+    const search = await searchCommand({ dir, env, repo: repo.dir, deps: { get, fetchVerdict: gh.fetchVerdict,
+      checkoutState: () => ({ head: repo.candidate.sha, tree: repo.candidate.tree, dirty: 0 }), now: new Date("2026-12-14T03:00:00Z") } })
+    assert.equal(search.kind, "none")
+    assert.match(search.reasons.join(" "), /search error: GitHub API GET \/git\/blobs: HTTP 502/)
+    assert.equal(search.source.runId, 100, "the source that was found is recorded")
+    assert.equal(search.comparison.kind, "release-metadata")
+    assert.deepEqual(search.inspected.map((entry) => [entry.runId, entry.result]), [[100, "source (release-metadata)"]])
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "search.json"), "utf8")).inspected, search.inspected)
+    const proof = decideCommand({ dir, env: {} })
+    assert.equal(proof.reuse, false)
+    assert.equal(proof.inspected.length, 1)
+  } finally { rmSync(repo.dir, { recursive: true, force: true }) }
+}))
+
 test("the reuse judge requires the reuse needs, this attempt's proof and a source that still qualifies", async () => withDir(async (dir) => {
   const needs = { plan: { result: "success", outputs: { full: "true", date_only: "" } }, static: { result: "success" },
     "preview-full-reuse": { result: "success", outputs: { reuse: "true", proof_attempt: "1" } },
@@ -452,12 +518,26 @@ test("Quality skips the nine lanes only when the reuse job decided a reuse with 
   assert.match(reuse, /id: install\n\s+if: steps\.search\.outputs\.kind == 'release-metadata'/)
   assert.match(reuse, /name: preview-reuse-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}-proof/)
   assert.match(reuse, /id: ready\n\s+if: steps\.decide\.outputs\.reuse == 'true' && steps\.upload\.outcome == 'success'/)
-  assert.match(jobBlock("preview-full-lane"), /needs: \[plan, static, preview-full-reuse\]\n\s+if: \$\{\{ needs\.plan\.outputs\.full == 'true' && needs\.plan\.outputs\.date_only != 'true' && needs\.preview-full-reuse\.outputs\.reuse != 'true' \}\}/)
-  assert.match(jobBlock("preview-full-run1"), /needs\.preview-full-reuse\.outputs\.reuse != 'true'/)
+  // Only a successful reuse job with reuse=true skips the lanes; a failed or cancelled reuse job leaves them to run.
+  const reused = "!(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true')"
+  const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  assert.match(jobBlock("preview-full-lane"), new RegExp(quoted("needs: [plan, static, preview-full-reuse]\n    if: ${{ !cancelled() && " +
+    "needs.plan.result == 'success' && needs.static.result == 'success' && needs.plan.outputs.full == 'true' && " +
+    `needs.plan.outputs.date_only != 'true' && ${reused} }}`)))
+  assert.match(jobBlock("preview-full-run1"), new RegExp(quoted(`always() && needs.plan.outputs.date_only != 'true' && ${reused} &&`)))
+  assert.doesNotMatch(workflow, /needs\.preview-full-reuse\.outputs\.reuse [!=]= 'true'(?! *\))/, "every use of the output also checks the job result")
+  // The step limits stay below the job limit, so a slow step ends as reuse=false and not as a failed job.
+  const jobLimit = Number(/^    timeout-minutes: (\d+)$/m.exec(reuse)[1])
+  const stepLimits = [...reuse.matchAll(/^        timeout-minutes: (\d+)$/gm)].map((match) => Number(match[1]))
+  assert.deepEqual(stepLimits, [6, 5, 5, 2])
+  assert.ok(stepLimits.reduce((a, b) => a + b, 0) + 5 <= jobLimit, `${stepLimits} and 5 minutes of setup exceed ${jobLimit}`)
   const judge = jobBlock("preview-full")
   assert.match(judge, /needs: \[plan, static, preview-full-reuse, preview-full-run1, preview-full-review\]/)
-  assert.match(judge, /name: Judge the run\n\s+if: \$\{\{ always\(\) && needs\.plan\.outputs\.date_only != 'true' && needs\.preview-full-reuse\.outputs\.reuse != 'true' \}\}/)
-  assert.match(judge, /name: Judge the reused full result\n\s+if: \$\{\{ always\(\) && needs\.preview-full-reuse\.outputs\.reuse == 'true' \}\}[\s\S]*?full-reuse\.mjs judge "\$RUNNER_TEMP\/preview-full-judge"/)
+  assert.match(judge, new RegExp(quoted(`name: Judge the run\n        if: \${{ always() && needs.plan.outputs.date_only != 'true' && ${reused} }}`)))
+  assert.match(judge, new RegExp(quoted("name: Judge the reused full result\n        if: ${{ always() && (needs.preview-full-reuse.result == 'success' && " +
+    "needs.preview-full-reuse.outputs.reuse == 'true') }}") + "[\\s\\S]*?" + quoted('full-reuse.mjs judge "$RUNNER_TEMP/preview-full-judge"')))
   assert.match(jobBlock("quality-summary"), /- preview-full-reuse\n/)
+  // The lanes test the Vite dev server; the limit of the production build comparison is recorded in every proof.
+  assert.ok(NOT_COMPARED.some((item) => /only the Vite dev server runs/.test(item) && /directory listing/.test(item)))
   assert.match(jobBlock("static"), /scripts\/quality\/full-reuse\.test\.mjs/)
 })

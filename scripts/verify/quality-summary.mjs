@@ -101,15 +101,21 @@ requireResult("skills-fixtures", skillsFixtures ? "success" : "skipped")
 
 // preview-full-reuse runs for every full scope except date_only. It succeeds whether or not it reuses; its output
 // reuse is "true" only with an uploaded proof, and then the nine lanes, the raw aggregate and the review are skipped
-// and preview-full judges the reuse (scripts/quality/full-reuse.mjs).
+// and preview-full judges the reuse (scripts/quality/full-reuse.mjs). Only a successful job with reuse "true" skips
+// the lanes: if the job itself fails or is cancelled (checkout, setup-node, a lost runner), nothing is reused and the
+// nine lanes are required below, as in a run without the reuse job.
+const reuseJob = result("preview-full-reuse")
 const reuseValue = needs["preview-full-reuse"]?.outputs?.reuse
 let reuse = false
 if (full && !dateOnly) {
-  requireResult("preview-full-reuse", "success")
-  if (reuseValue !== "true" && reuseValue !== "false") {
-    problems.push(`preview-full-reuse.outputs.reuse: expected true or false, got ${reuseValue ?? "missing"}`)
+  if (reuseJob === "success") {
+    if (reuseValue !== "true" && reuseValue !== "false") {
+      problems.push(`preview-full-reuse.outputs.reuse: expected true or false, got ${reuseValue ?? "missing"}`)
+    }
+    reuse = reuseValue === "true"
+  } else if (reuseJob !== "failure" && reuseJob !== "cancelled") {
+    problems.push(`preview-full-reuse: expected success, failure, or cancelled, got ${reuseJob ?? "missing"}`)
   }
-  reuse = reuseValue === "true"
 } else {
   requireResult("preview-full-reuse", "skipped")
 }

@@ -100,7 +100,10 @@ test("a full run that reuses an earlier full result requires the reuse job, the 
     ["the lanes ran although the result was reused", (v) => { v["preview-full-lane"].result = "success" }, /preview-full-lane: expected skipped/],
     ["the raw aggregate ran although the result was reused", (v) => { v["preview-full-run1"].result = "success" }, /preview-full-run1: expected skipped/],
     ["the reuse judge failed", (v) => { v["preview-full"].result = "failure" }, /preview-full: expected success/],
-    ["the reuse job failed", (v) => { v["preview-full-reuse"].result = "failure" }, /preview-full-reuse: expected success/],
+    ["the reuse job failed after it set reuse=true, so nothing is reused and the lanes are required",
+      (v) => { v["preview-full-reuse"].result = "failure" }, /preview-full-lane: expected success or failure, got skipped/],
+    ["the reuse job was skipped in a full run", (v) => { v["preview-full-reuse"].result = "skipped" },
+      /preview-full-reuse: expected success, failure, or cancelled, got skipped/],
     ["the reuse output is missing", (v) => { v["preview-full-reuse"].outputs = {} }, /preview-full-reuse.outputs.reuse: expected true or false, got missing/],
     ["the reuse output is unknown", (v) => { v["preview-full-reuse"].outputs.reuse = "yes" }, /preview-full-reuse.outputs.reuse/],
     ["the reuse job is missing from needs", (v) => { delete v["preview-full-reuse"] }, /missing job: preview-full-reuse/],
@@ -114,6 +117,19 @@ test("a full run that reuses an earlier full result requires the reuse job, the 
   const notReused = fullRun("false")
   for (const name of ["preview-full-lane", "preview-full-run1"]) notReused[name].result = "skipped"
   assert.equal(run(notReused).code, 1, "without reuse the nine lanes and the raw aggregate must run")
+})
+
+test("a failed or cancelled reuse job reuses nothing; the run passes only with the nine lanes", () => {
+  for (const [result, outputs] of [["failure", { reuse: "false" }], ["failure", {}], ["cancelled", {}]]) {
+    const value = fullRun("false")
+    value["preview-full-reuse"] = { result, outputs }
+    const executed = run(value)
+    assert.equal(executed.code, 0, `${result}: ${JSON.stringify(executed.verdict.problems)}`)
+    assert.equal(executed.verdict.fullResultReused, false)
+    assert.equal(executed.verdict.results["preview-full-reuse"], result)
+    for (const name of ["preview-full-lane", "preview-full-run1"]) value[name].result = "skipped"
+    assert.match(run(value).verdict.problems.join(" "), /preview-full-lane: expected success or failure, got skipped/, result)
+  }
 })
 
 test("the reuse job is skipped outside an ordinary full run", () => {

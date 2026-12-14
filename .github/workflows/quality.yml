@@ -227,8 +227,10 @@ jobs:
   # notes), with the source tree rebuilt from its blobs, no lane input mentioning a release path, byte-identical
   # Preview builds and the same runner image (scripts/quality/full-reuse.mjs). The runs inspected, the decision and
   # the identity evidence are kept in the artifact preview-reuse-<run>-<attempt>-proof and in the job summary.
-  # An error, a timeout or a missing proof leaves reuse=false and the nine lanes run. Attempt 2 or later never reuses,
-  # so "Re-run all jobs" executes the nine lanes.
+  # An error, a timeout or a missing proof leaves reuse=false and the nine lanes run. The step limits (6 + 5 + 5 + 2
+  # minutes) stay below the job limit, so a slow step ends as reuse=false, not as a job timeout. The lanes and the
+  # judge also run when this job itself fails (checkout, setup-node, a lost runner): only a successful job with
+  # reuse=true skips them. Attempt 2 or later never reuses, so "Re-run all jobs" executes the nine lanes.
   preview-full-reuse:
     needs: plan
     if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' }}
@@ -252,7 +254,7 @@ jobs:
       - name: Search earlier full results for identical lane inputs
         id: search
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 6
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/quality/full-reuse.mjs search "$RUNNER_TEMP/preview-full-reuse"
@@ -260,13 +262,13 @@ jobs:
         id: install
         if: steps.search.outputs.kind == 'release-metadata'
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 5
         run: npm ci
       - name: Compare the Preview build of this tree and of the source tree
         id: builds
         if: steps.install.outcome == 'success'
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 5
         run: node scripts/quality/full-reuse.mjs builds "$RUNNER_TEMP/preview-full-reuse"
       - name: Decide reuse or the nine lanes
         id: decide
@@ -402,7 +404,7 @@ jobs:
   preview-full-lane:
     name: preview-full-run1 (${{ matrix.lane }})
     needs: [plan, static, preview-full-reuse]
-    if: ${{ needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' && needs.preview-full-reuse.outputs.reuse != 'true' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.static.result == 'success' && needs.plan.outputs.full == 'true' && needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') }}
     env:
       PREVIEW_TEST_PORT: "5489"
     strategy:
@@ -471,7 +473,7 @@ jobs:
   # the nine real lanes. The aggregate runs after every matrix result.
   preview-full-run1:
     needs: [plan, static, preview-full-reuse, preview-full-lane]
-    if: ${{ always() && needs.plan.outputs.date_only != 'true' && needs.preview-full-reuse.outputs.reuse != 'true' && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    if: ${{ always() && needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
     runs-on: ubuntu-24.04
     outputs:
       review_eligible: ${{ steps.aggregate.outputs.review_eligible }}
@@ -540,7 +542,7 @@ jobs:
       - run: npm ci --ignore-scripts
       # judge が GitHub 発行の artifact ID/digest を照合し、ZIP の実バイトを検証してから展開する。
       - name: Judge the run
-        if: ${{ always() && needs.plan.outputs.date_only != 'true' && needs.preview-full-reuse.outputs.reuse != 'true' }}
+        if: ${{ always() && needs.plan.outputs.date_only != 'true' && !(needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') }}
         shell: bash
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
@@ -549,7 +551,7 @@ jobs:
       # The nine lanes did not run: authenticate this attempt's reuse proof and check the source run, its verdict
       # artifact, the tree comparison, the release-metadata evidence and the runner image again.
       - name: Judge the reused full result
-        if: ${{ always() && needs.preview-full-reuse.outputs.reuse == 'true' }}
+        if: ${{ always() && (needs.preview-full-reuse.result == 'success' && needs.preview-full-reuse.outputs.reuse == 'true') }}
         shell: bash
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

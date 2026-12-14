@@ -150,8 +150,8 @@ PRのrunの途中でbase branchが進み、GitHubがPRのmerge commit（`merge_c
 
 再利用の元（source）は、次をすべて満たすrunの中で最も新しい1件である。
 
-- このrepositoryのQuality workflow（`.github/workflows/quality.yml`）の、`main` へのpushまたはPR（forkのPRを除く）のrunで、状態がcompletedである。作成が7日以内（artifactの保存期間）のrunを、新しい順に最大30件調べる。
-- 最新のattemptの `preview-full` jobがsuccessである。その判定のartifact `preview-full-<run>-<attempt>-verdict`（最新のattempt以下で番号の最も大きいもの。「Re-run failed jobs」のattemptは前のattemptの `preview-full` を引き継ぐ）を、GitHubのartifact IDとZIPのSHA-256で認証する。
+- このrepositoryのQuality workflow（`.github/workflows/quality.yml`）の、`main` へのpushまたはPR（forkのPRを除く）のrunで、状態がcompletedである。検索の時刻から7日以内（artifactの保存期間）に作成されたrunを、新しい順に最大30件調べる。
+- 最新のattemptの `preview-full` jobがsuccessである。その判定のartifact `preview-full-<run>-<attempt>-verdict`（最新のattempt以下で番号の最も大きいもの。「Re-run failed jobs」のattemptは前のattemptの `preview-full` を引き継ぐ）を、GitHubのartifact IDとZIPのSHA-256で認証する。そのartifactの保存期限（`expires_at`）が検索の時刻から6時間以上先である（判定器と、`preview-full` だけの「Re-run failed jobs」が後で同じartifactを取得するため）。
 - 判定が `verdict: "pass"`、`decision: "raw-pass"` である。9 laneのすべてのtestが合格したことを表し、失敗の個別評価（`evaluated-failures`）と再利用した結果（`reused-full`）は元にしない。9 laneの名前、laneごとの失敗0件、終了コード0、`tests` が `expected` と `skipped` の和であること、laneのartifactのIDとdigest、laneごとのrunner imageの記録を確かめる。
 - 判定に記録されたcommit（pushではrunのhead、PRではmerge commitで、第2親がrunのhead）のtreeが、GitHubの `GET /commits/<sha>` でも判定のtreeと一致する。
 
@@ -166,11 +166,20 @@ PRのrunの途中でbase branchが進み、GitHubがPRのmerge commit（`merge_c
 2. runner image：元の9 laneのrunner imageの版（`ImageVersion`）が1つで、このrunの `preview-full-reuse` jobのrunnerの版と同じである。
 3. attempt：このrunのattemptが1である。「Re-run all jobs」のattempt 2以降は、常に9 laneを実行する。
 
-比べないものは次の3つで、記録（`conditions.notCompared`）にも書く。`playwright install --with-deps` が入れるaptのpackageの版、runの日時、runnerのCPU・メモリ・regionである。aptのpackageの版とrunnerのhardwareは、1つのrunのlaneの間でも異なり、9 laneを実行する場合もそろえていない。
+比べないものは次の4つで、記録（`conditions.notCompared`）にも書く。
 
-`preview-full-reuse` は、調べたrunごとの結果と理由、選んだ元、比較の内容を `proof.json`（artifact `preview-reuse-<run>-<attempt>-proof`。`search.json`、`builds.json` も含む）とjob summaryの表に残す。各stepは `continue-on-error` で、検索の誤り、timeout、proofのuploadの失敗のどれでも出力 `reuse` は `false` になり、9 laneを実行する。
+- `playwright install --with-deps` が入れるaptのpackageの版
+- runの日時
+- runnerのCPU・メモリ・region
+- release-metadataの場合、Viteのdev serverだけが実行するcode（`import.meta.env.DEV` の分岐など）と、laneのcodeが計算したpathやdirectoryの一覧で読むfile。laneはdev server（`preview/playwright.config.ts` の `webServer`）を検品し、生成物の比較はproduction buildだけを比べる。これらを調べるのは参照の検査（laneのinputの文字列の検索）だけである。
 
-`reuse=true` の場合、9 lane、`preview-full-run1`、`preview-full-review` はskippedになり、`preview-full` は `full-reuse.mjs judge` を実行する。判定器はこのattemptのproofのartifactをartifact IDとZIPのSHA-256で認証し、proofのrun・attempt・SHA・treeが現在のcheckoutと一致することを確かめる。次に、元のrunの照合（最新のattemptのjob、判定のartifact IDとdigest、判定の内容、commit、image、treeの比較）をもう一度行い、proofの値と一致することを確かめる。release-metadataでは、元のtreeの再構成と参照の検査ももう一度行い、buildの比較は認証したproofの値を使う。結果は `verdict.json`（`decision: "reused-full"`、元のrunとattempt、判定のartifact、lane、比較の内容、image）に記録し、同じ内容をjob summaryに出す。`quality-summary` は、`full=true` で `date_only` でない場合に `preview-full-reuse` のsuccessと出力 `reuse`（`true` か `false`）を求め、`true` なら9 lane、`preview-full-run1`、`preview-full-review` のskippedと `preview-full` のsuccessを求め、`false` なら従来どおり9 laneの結果を求める。全件以外の範囲と `date_only` では `preview-full-reuse` のskippedを求める。
+aptのpackageの版とrunnerのhardwareは、1つのrunのlaneの間でも異なり、9 laneを実行する場合もそろえていない。
+
+`preview-full-reuse` は、調べたrunごとの結果と理由、選んだ元、比較の内容を `proof.json`（artifact `preview-reuse-<run>-<attempt>-proof`。`search.json`、`builds.json` も含む）とjob summaryの表に残す。各stepは `continue-on-error` で、検索の誤り、timeout、proofのuploadの失敗のどれでも出力 `reuse` は `false` になり、9 laneを実行する。stepの制限時間（検索6分、`npm ci` 5分、buildの比較5分、判断2分、合計18分）はjobの制限時間（25分）より短く、遅いstepはjobのtimeoutではなく `reuse=false` で終わる。job自体が失敗または取消になった場合（checkout、setup-node、runnerの喪失）も、9 laneと `preview-full-run1` は実行する。9 laneを省くのは、jobがsuccessで出力 `reuse` が `true` の場合だけである。
+
+9 laneは `static` と `preview-full-reuse` の両方の終了を待つ。`preview-full-reuse` が `static` より長い場合、9 laneの開始はその差だけ遅れる。元が見つからなかったrun 49213283339（PR #68、2026-12-14）では、`preview-full-reuse` は59秒（検索は30 runで37秒）、`static` は149秒で、9 laneの開始は遅れていない。release-metadataの場合の所要時間（`npm ci` とbuild 2回を含む）は、まだCIで計測していない。
+
+`reuse=true` の場合、9 lane、`preview-full-run1`、`preview-full-review` はskippedになり、`preview-full` は `full-reuse.mjs judge` を実行する。判定器はこのattemptのproofのartifactをartifact IDとZIPのSHA-256で認証し、proofのrun・attempt・SHA・treeが現在のcheckoutと一致することを確かめる。次に、元のrunの照合（最新のattemptのjob、判定のartifact IDとdigest、判定の内容、commit、image、treeの比較）をもう一度行い、proofの値と一致することを確かめる。release-metadataでは、元のtreeの再構成と参照の検査ももう一度行い、buildの比較は認証したproofの値を使う。結果は `verdict.json`（`decision: "reused-full"`、元のrunとattempt、判定のartifact、lane、比較の内容、image）に記録し、同じ内容をjob summaryに出す。`quality-summary` は、`full=true` で `date_only` でない場合に `preview-full-reuse` の結果を確かめる。successなら出力 `reuse`（`true` か `false`）を求め、`true` なら9 lane、`preview-full-run1`、`preview-full-review` のskippedと `preview-full` のsuccessを求め、`false` なら従来どおり9 laneの結果を求める。failureかcancelledなら再利用はなく、従来どおり9 laneの結果を求める。全件以外の範囲と `date_only` では `preview-full-reuse` のskippedを求める。
 
 再利用は全件の9 laneだけに行う。`static`、`site-browser`、`registry-install`、`skills-package`、`skills-fixtures`、変更範囲限定の `preview-scoped` は、再利用の有無にかかわらず毎回実行する。`static`、`site-browser`、`registry-install` はrelease metadataを読む（Registryのbuild、siteのchangelog、配布物の確認）ため、release-metadataの再利用でも新しい内容で検品される。Pagesの公開の条件（`publication-gate.mjs`）は、同一SHA・最新attemptの `plan`、`static`、`site-browser`、`registry-install` の成功のままで、この再利用で変わらない。
 

@@ -39,6 +39,9 @@ export const PROOF_SUFFIX = "proof"
 // Quality's artifacts are kept 7 days (retention-days: 7); an older source cannot be authenticated.
 export const SOURCE_WINDOW_DAYS = 7
 export const MAX_SOURCE_RUNS = 30
+// The search accepts a source only if its verdict artifact is kept at least this long after the search, so that the
+// preview-full judge (minutes later) and a "Re-run failed jobs" attempt of preview-full can still download it.
+export const SEARCH_EXPIRY_MARGIN_MS = 6 * 3_600_000
 // Only these paths may differ in a release-metadata reuse. They are written for a release (its date and notes) and read
 // by the Registry build, the site and the release checks, which run again in every Quality run (static, site-browser,
 // registry-install). No other path is release metadata, including the archived release folders.
@@ -58,6 +61,9 @@ export const NOT_COMPARED = Object.freeze([
   "apt package versions that `playwright install --with-deps` installs (they also differ between lanes of one run)",
   "the date and time of the run",
   "runner hardware: CPU model, memory and region (they also differ between lanes of one run)",
+  "code that only the Vite dev server runs, and files that lane code reads through a computed path or a directory listing: " +
+    "the lanes test the Vite dev server, the build comparison covers the production build, and only the reference scan " +
+    "(a text search of the lane inputs) covers these (release-metadata reuse only)",
 ])
 
 const fullSha = /^[0-9a-f]{40}$/
@@ -154,7 +160,7 @@ const reject = (reason) => ({ ok: false, reason })
  * fetchVerdict downloads and authenticates one verdict artifact. Returns { ok: true, source, comparison } or
  * { ok: false, reason }.
  */
-export async function verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries }) {
+export async function verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries, now = new Date(), minRemainingMs = 0 }) {
   if (!object(run) || !positive(run.id) || !positive(run.run_attempt)) return reject("run identity is invalid")
   if (run.id === Number(candidate.runId)) return reject("this run")
   if (run.repository?.full_name !== REPOSITORY || run.head_repository?.full_name !== REPOSITORY || run.path !== WORKFLOW_PATH)
@@ -182,6 +188,11 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
   // The verdict of the latest attempt that ran preview-full: a "Re-run failed jobs" attempt keeps an earlier attempt's
   // successful preview-full job and its artifact; its judge required the lanes of its own attempt.
   const verdictAttempt = Math.max(...attempts)
+  const verdictItems = listing.artifacts.filter((item) => item?.name === `preview-full-${run.id}-${verdictAttempt}-verdict`)
+  const expiresAt = verdictItems.length === 1 ? Date.parse(verdictItems[0].expires_at ?? "") : NaN
+  if (!Number.isFinite(expiresAt) || verdictItems[0].expired === true || expiresAt - now.getTime() < minRemainingMs)
+    return reject(`verdict artifact of attempt ${verdictAttempt} expires at ${verdictItems[0]?.expires_at ?? "an unknown time"}, ` +
+      `less than ${Math.round(minRemainingMs / 3_600_000)} h after ${now.toISOString()}`)
   const artifact = await fetchVerdict({ runId: run.id, attempt: verdictAttempt, metadataSha: run.head_sha })
   let verdict
   try { verdict = JSON.parse(artifact.content) } catch { return reject("verdict.json is not JSON") }
@@ -212,7 +223,7 @@ export async function verifySourceRun({ run, get, fetchVerdict, candidate, candi
 
 /** Search the newest completed Quality runs of the artifact retention window for a source, newest first. */
 export async function findSource({ get, fetchVerdict, candidate, candidateEntries, now = new Date(), log = () => {} }) {
-  const since = new Date(now.getTime() - SOURCE_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10)
+  const since = new Date(now.getTime() - SOURCE_WINDOW_DAYS * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z")
   const listing = await get(`/actions/workflows/quality.yml/runs?status=completed&per_page=100&created=${encodeURIComponent(`>=${since}`)}`)
   if (!Array.isArray(listing?.workflow_runs)) throw new Error("Quality run list is missing")
   const runs = [...listing.workflow_runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)
@@ -220,7 +231,7 @@ export async function findSource({ get, fetchVerdict, candidate, candidateEntrie
   const inspected = []
   for (const run of runs) {
     let result
-    try { result = await verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries }) }
+    try { result = await verifySourceRun({ run, get, fetchVerdict, candidate, candidateEntries, now, minRemainingMs: SEARCH_EXPIRY_MARGIN_MS }) }
     catch (error) { result = reject(`error: ${String(error?.message ?? error).slice(0, 300)}`) }
     const entry = { runId: run?.id ?? null, attempt: run?.run_attempt ?? null, event: run?.event ?? null,
       headSha: run?.head_sha ?? null, result: result.ok ? `source (${result.comparison.kind})` : "not used", reason: result.ok ? null : result.reason }
@@ -387,15 +398,16 @@ export function proofMarkdown(proof) {
 
 /** search: find a source and, for release metadata, rebuild the source tree and scan the lane inputs. */
 export async function searchCommand({ dir, env, repo = root, deps = {} }) {
-  let search
+  // Filled step by step, so that an error after a source was found still records the runs inspected and the source.
+  const search = { schema: REUSE_SCHEMA, kind: "none", candidate: null, inspected: [], window: null, reasons: [] }
   try {
     const checkout = (deps.checkoutState ?? checkoutState)(repo)
     const candidate = candidateOf(env, checkout)
+    search.candidate = candidate
     if (candidate.attempt !== "1") {
-      search = { schema: REUSE_SCHEMA, kind: "none", candidate, inspected: [], window: null,
-        reasons: [`attempt ${candidate.attempt}: reuse is attempted only on attempt 1, so a re-run executes the nine lanes`] }
+      search.reasons.push(`attempt ${candidate.attempt}: reuse is attempted only on attempt 1, so a re-run executes the nine lanes`)
     } else if (!candidate.image.version) {
-      search = { schema: REUSE_SCHEMA, kind: "none", candidate, inspected: [], window: null, reasons: ["runner image version is not known"] }
+      search.reasons.push("runner image version is not known")
     } else {
       if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing")
       const get = deps.get ?? getJson(env.GITHUB_TOKEN)
@@ -403,9 +415,10 @@ export async function searchCommand({ dir, env, repo = root, deps = {} }) {
       const candidateEntries = localTreeEntries(repo, candidate.tree)
       const { found, inspected, window } = await findSource({ get, fetchVerdict, candidate, candidateEntries, now: deps.now,
         log: (line) => console.log(line) })
-      search = { schema: REUSE_SCHEMA, kind: found ? found.comparison.kind : "none", candidate, inspected, window,
-        reasons: found ? [] : [`no accepted raw-pass full result for this tree or one differing only in release metadata among ${inspected.length} completed Quality run(s)`] }
-      if (found) {
+      search.inspected = inspected
+      search.window = window
+      if (!found) search.reasons.push(`no accepted raw-pass full result for this tree or one differing only in release metadata among ${inspected.length} completed Quality run(s)`)
+      else {
         search.source = found.source
         search.comparison = { kind: found.comparison.kind, differences: found.comparison.differences }
         if (found.comparison.kind === "release-metadata") {
@@ -415,12 +428,13 @@ export async function searchCommand({ dir, env, repo = root, deps = {} }) {
           search.comparison.scan = scanReleaseReferences(repo)
           if (rebuilt.tree !== found.source.verdict.tree) search.reasons.push(`rebuilt source tree ${rebuilt.tree} differs from ${found.source.verdict.tree}`)
           if (search.comparison.scan.matches.length) search.reasons.push(`${search.comparison.scan.matches.length} lane input line(s) mention a release path`)
-          if (search.reasons.length) search.kind = "none"
         }
+        if (!search.reasons.length) search.kind = found.comparison.kind
       }
     }
   } catch (error) {
-    search = { schema: REUSE_SCHEMA, kind: "none", reasons: [`search error: ${String(error?.message ?? error)}`], inspected: [] }
+    search.kind = "none"
+    search.reasons.push(`search error: ${String(error?.message ?? error)}`)
   }
   writeJson(join(dir, "search.json"), search)
   output(env, { kind: search.kind })
@@ -513,7 +527,8 @@ export async function judgeCommand({ dir, env, repo = root, deps = {} }) {
     const run = await get(`/actions/runs/${proof.source.runId}`)
     const fetchVerdict = deps.fetchVerdict ?? verdictFetcher({ token: env.GITHUB_TOKEN, get })
     const candidateEntries = localTreeEntries(repo, candidate.tree)
-    const checked = await verifySourceRun({ run, get, fetchVerdict, candidate: { ...candidate, image: proof.candidate.image }, candidateEntries })
+    const checked = await verifySourceRun({ run, get, fetchVerdict, candidate: { ...candidate, image: proof.candidate.image }, candidateEntries,
+      now: deps.now ?? new Date() })
     if (!checked.ok) throw new Error(`source run ${proof.source.runId} no longer qualifies: ${checked.reason}`)
     const source = checked.source
     if (source.verdictArtifact.id !== proof.source.verdictArtifact?.id || source.verdictArtifact.digest !== proof.source.verdictArtifact?.digest ||
