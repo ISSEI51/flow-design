@@ -122,14 +122,17 @@ function ApiSources({ page, locale }: { page: SitePage; locale: Locale }) {
   </div>
 }
 
-function CopyBlock({ code, locale }: { code: string; locale: Locale }) {
+function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
   const copy = async () => {
     try { await navigator.clipboard.writeText(code); setCopied(true); setCopyError(false) }
     catch { setCopied(false); setCopyError(true) }
   }
-  return <div className="docs-code"><pre><code>{code}</code></pre><button type="button" onClick={() => { void copy() }}>{copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。コマンドを選択して手動でコピーしてください。" : "Could not copy the command. Select it and copy manually."}</p>}</div>
+  const text = copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")
+  // Get Started has one button per step, so each accessible name says which step it copies.
+  const label = step === undefined ? undefined : locale === "ja" ? `手順 ${step} を${text}` : `${text} step ${step}`
+  return <div className="docs-code"><pre><code>{code}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
 }
 
 function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
@@ -279,7 +282,7 @@ function ChangelogContent({ locale }: { locale: Locale }) {
 function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
   const copy = page[locale]
   return <article className="docs-general"><p className="section-index">DOCUMENTATION</p><h1>{copy.heading}</h1><p className="docs-lead">{copy.body}</p>
-    {page.id === "docs-get-started" && releasedCli && copy.steps && <><h2>{locale === "ja" ? "導入する" : "Install"}</h2><ol className="docs-steps">{copy.steps.map((step) => <li key={step.code}><p>{step.text}</p><CopyBlock code={step.code.replaceAll("{cli}", releasedCli)} locale={locale}/></li>)}</ol></>}
+    {page.id === "docs-get-started" && copy.steps && <><h2>{locale === "ja" ? "導入する" : "Install"}</h2>{releasedCli ? <ol className="docs-steps">{copy.steps.map((step, index) => <li key={step.code}><p>{step.text}</p><CopyBlock code={step.code.replaceAll("{cli}", releasedCli)} locale={locale} step={index + 1}/></li>)}</ol> : <p>{locale === "ja" ? "導入手順は、Registry の版を公開してから表示します。" : "The install steps appear after a Registry version is released."}</p>}</>}
     {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><DiagramFigures source={page.source} locale={locale} diagrams={diagramManifest.diagrams}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す →" : "Try Theme Builder →"}</a></p>}</>}
     {page.id === "docs-registry" && <><h2>Registry</h2><p>{locale === "ja" ? "公開版の導入コマンドは、CLI で検品済みのアイテムに表示します。利用条件と公開 API を確認してから導入してください。" : "Install commands appear for items validated with the CLI. Review the usage conditions and public API before installing."}</p><a href={`${repo}docs/web/registry-gallery/foundation.md`} target="_blank" rel="noreferrer">{locale === "ja" ? "Registry 契約 ↗" : "Registry contract ↗"}</a></>}
     {page.id === "changelog" && <><h2>{locale === "ja" ? "正式リリース" : "Formal releases"}</h2><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}

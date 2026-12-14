@@ -4541,7 +4541,7 @@
           "code": "npx shadcn@{cli} add @flow-design/button"
         },
         {
-          "text": "新しいプロジェクトでは、src/index.css を次の内容にして Foundation を読み込みます。",
+          "text": "グローバル CSS で Foundation を読み込みます。新しいプロジェクトでは src/index.css を次の内容にします。既存のプロジェクトでは、shadcn が生成した :root、.dark、@theme inline のブロックを削除し、最後の @import を追加します。",
           "code": "@import \"tailwindcss\";\n@import \"tw-animate-css\";\n@import \"shadcn/tailwind.css\";\n@import \"./flow-design/foundation/theme.css\";"
         }
       ],
@@ -4572,7 +4572,7 @@
           "code": "npx shadcn@{cli} add @flow-design/button"
         },
         {
-          "text": "In a new project, replace src/index.css with the following to load the Foundation.",
+          "text": "Load the Foundation in your global CSS. In a new project, replace src/index.css with the following. In an existing project, delete the :root, .dark, and @theme inline blocks that shadcn generated, and add the last @import.",
           "code": "@import \"tailwindcss\";\n@import \"tw-animate-css\";\n@import \"shadcn/tailwind.css\";\n@import \"./flow-design/foundation/theme.css\";"
         }
       ],

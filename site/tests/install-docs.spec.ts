@@ -15,7 +15,9 @@ async function expectedSteps() {
   const button = catalog.items.find((item) => item.name === "button")!
   // The Vite project in the CI install check (scripts/quality/install-candidate.mjs) uses the same global CSS.
   const installer = await readFile(resolve(root, "scripts/quality/install-candidate.mjs"), "utf8")
-  const css = installer.match(/writeFile\(join\(vite, "src\/index\.css"\), '(@import "tailwindcss";\\n@import "tw-animate-css";[^']*)'\)/)![1].replaceAll("\\n", "\n").trimEnd()
+  const match = installer.match(/writeFile\(join\(vite, "src\/index\.css"\), '(@import "tailwindcss";\\n@import "tw-animate-css";[^']*)'\)/)
+  expect(match, "scripts/quality/install-candidate.mjs no longer writes the Vite src/index.css in the expected form; update this test to read it").not.toBeNull()
+  const css = match![1].replaceAll("\\n", "\n").trimEnd()
   return [
     `npx shadcn@${manifest.cli} init -t vite -b base -p nova -n my-app --no-monorepo\ncd my-app`,
     `npx shadcn@${manifest.cli} registry add "${catalog.namespace}=${button.install!.namespace}"`,
@@ -38,10 +40,43 @@ test("Get Started lists the numbered install steps, including the Registry regis
     const items = article.locator("ol.docs-steps > li")
     await expect(items).toHaveCount(4)
     await expect(items.locator("pre code")).toHaveText(steps)
-    await expect(items.getByRole("button", { name: copy })).toHaveCount(4)
+    // Each copy button names its step, and the visible word stays part of the name.
+    for (const [index, item] of (await items.all()).entries()) {
+      await expect(item.getByRole("button")).toHaveAccessibleName(locale === "ja" ? `手順 ${index + 1} を${copy}` : `${copy} step ${index + 1}`)
+      await expect(item.getByRole("button")).toHaveText(copy)
+    }
     // Tailwind's base styles remove list markers. The step numbers must stay visible.
     expect(await article.locator("ol.docs-steps").evaluate((list) => getComputedStyle(list).listStyleType)).toBe("decimal")
+    // The step spacing must not be replaced by the general Docs list spacing.
+    expect(await items.first().evaluate((item) => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      const style = getComputedStyle(item)
+      return [parseFloat(style.paddingTop) / rem, parseFloat(style.paddingLeft) / rem]
+    })).toEqual([0.6, 0.4])
     await expect(article.getByText(/既存プレビュー|existing preview|git clone/)).toHaveCount(0)
+  }
+})
+
+test("the source document lists the same commands as the site, with the released CLI version", async () => {
+  const steps = await expectedSteps()
+  const source = await readFile(resolve(root, "docs/web/registry-gallery/get-started.md"), "utf8")
+  const section = source.split("\n## 導入\n", 2)[1]?.split("\n## ", 1)[0] ?? ""
+  const blocks = [...section.matchAll(/^ {3}```(?:sh|css)\n([\s\S]*?)\n {3}```$/gm)].map((match) => match[1].replace(/^ {3}/gm, ""))
+  expect(blocks).toEqual(steps)
+})
+
+test("a denied Clipboard write on a step explains how to copy without naming a command", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: () => Promise.reject(new DOMException("denied", "NotAllowedError")) })
+  })
+  for (const [locale, button, message] of [
+    ["ja", "手順 4 をコピー", "コピーできませんでした。テキストを選択して手動でコピーしてください。"],
+    ["en", "Copy step 4", "Could not copy. Select the text and copy it manually."],
+  ] as const) {
+    await page.goto(`${locale}/docs/get-started/`)
+    await page.getByRole("button", { name: button, exact: true }).click()
+    await expect(page.getByRole("alert")).toHaveText(message)
+    await expect(page.getByRole("button", { name: button, exact: true })).toBeVisible()
   }
 })
 
