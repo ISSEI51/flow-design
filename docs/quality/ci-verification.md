@@ -98,7 +98,7 @@ jobの数と同時実行は次のとおりである（GitHub Actionsのjobの依
 測っていないことは次のとおりである（2026-12-14に、下の実測で更新した）。
 
 - PR #55のtestでのworkers 2の失敗率。診断runのtestはee7c1f8のもので、PR #55の変更を含まない。上の失敗の数はee7c1f8のtestの値である。
-- EPYC 7763のrunnerでの `pages-chromium-1` の所要。下の実測の8 jobは、EPYC 7763に当たっていない。
+- EPYC 7763のrunnerでのQualityの `pages-chromium-1` のjobの所要。下の実測の8 jobは、EPYC 7763に当たっていない。同じ選択をEPYC 7763で実行した診断のrunの時間は、下の「完全なtraceの所要」にある。
 
 分けた前の測定と計算の記録（2026-12-11）は次のとおりである。
 
@@ -111,6 +111,21 @@ jobの数と同時実行は次のとおりである（GitHub Actionsのjobの依
 - どちらも、上の計算（shard 1は956–1,608秒、shard 2は972–1,623秒）の範囲の中である。
 
 traceは、3 laneの各1 projectだけを従来と変える。`patterns-chromium-desktop` laneの `desktop` project（desktop Chromium）、`patterns-webkit` laneと `pages-webkit` laneの `webkit` project（desktop WebKit）である。`scripts/verify/parallel-lane.sh` はこの3 laneに限って `PREVIEW_TRACE_PROFILE` を設定し（`patterns-chromium-desktop` は `chromium-desktop-noscreencast`、`patterns-webkit` と `pages-webkit` は `webkit-desktop-noscreencast`）、CLIの `--trace` を渡さない（CLIの `--trace` はprojectごとのtraceを文字列のmodeで置き換えるため）。`preview/playwright.config.ts` は値ごとに対象のprojectを1つだけ決め、そのprojectのtraceから画面フレーム（screencast）を外し、`retain-on-failure`、操作、DOMのスナップショット、ソース、添付を残し、失敗時の独立したPNG（`screenshot: "only-on-failure"`）を保存する。同じlaneの `webkit-mobile`、他の6 lane、Previewのlane以外のjob、ローカル実行は従来の完全なtrace（`--trace=retain-on-failure`）のままとする。profileはlaneの名前に対応し、全件と変更範囲限定の別を問わない。変更範囲限定の検品（`preview-scoped-lane`）も同じ `parallel-lane.sh` を使うため、`patterns-chromium-desktop`、`patterns-webkit`、`pages-webkit` laneは全件の同じ名前のlaneと同じprofileで実行し、判定器も同じ値で照合する。configは未知の値（空文字を含む）で読み込みに失敗し、`parallel-lane.sh` は呼び出し側から引き継いだ値を拒否する。判定はlaneごとに、記録の `command.trace`、`report.json` の `config.argv`（3 laneは `--trace` を含まず、他のlaneは `--trace=retain-on-failure` で終わる）と `config.metadata.previewTraceProfile`（3 laneだけに存在し、laneに対応する固定の値と一致する。別のlaneの値は拒否する）を照合する。テストID、timeout、workers、選択、期待値、retry、skipはこの設定で変えない。根拠はUbuntuでの限定実験だけである。fce0cc5の時点の `data-browsing.spec.ts:1412 [webkit]`（幅ごとに分割する前の1 test。run 48255405963は1 workerで各条件2回、run 48257265630は3 workerの同時3反復を各条件1回）では、画面フレームなしの合格は28.02–28.59秒で、30秒の期限までの余裕は2秒未満（1.41–1.98秒）だった。run 48279724570では、run 48263142177で期限を超えた fce0cc5の時点の `data-browsing.spec.ts:1412 [desktop]`（幅ごとに分割する前の1 test）、`pages-administration-screenshots.spec.ts:37 [webkit]`、`pages-authentication-layout.spec.ts:53 [webkit]` を、3 workerの同時3反復で各条件1回実行した。30秒までの残りは、完全なtraceで2.7–4.4秒、画面フレームなしで6.2–12.2秒だった。いずれも同じtestの同時実行であり、正式laneの負荷（別のtestと同時）とは異なる。profileは09aac78で `patterns-webkit` laneに採用し、f748dcbで3 laneに広げた。2026-12-10T09:04Zの時点で、checkoutがf748dcbを含むQualityの全件のrunは9件（48317807164、48326783209、48352859081、48373273440、48390005816、48410076678、48426530062、48434818013、48450755697）で、どれも3 laneをprofileで実行した（各laneの記録の `command.trace`）。これらのrunの `report.json` にはprofileでの各testの所要が残るが、laneの全件の選択を同じrunnerでprofileと完全なtraceの両方で実行して比べたrunはない（上の限定実験で比べたのは1–3 testである）。WebKitの3 laneをworkers 2で実行したQualityの全件のrun（`patterns-webkit` と `pages-webkit` はprofileを使う）は、同じ時点でrun 48450755697の1件だけである。画面フレームを外したprojectの失敗では、traceに画面の時系列が残らない。失敗の時点の画面は独立したPNG 1枚で、途中の画面の変化はDOMのスナップショットからだけ確認できる。
+
+完全なtraceの所要（2026-12-14に測定）は次のとおりである。診断のrun 49218919972（branch `diag/trace-overhead-71450a7`。71450a7に診断のworkflowだけを加えたもので、mergeしない）の2つのjobが、それぞれ1つのrunnerで `pages-chromium-1` laneの選択（`lane-start` が作った `selection.txt`、projectは `desktop` と `mobile`、workers 2）を、完全なtrace（`--trace=retain-on-failure`）と `--trace=off` で1回ずつ続けて実行した。順序はjobごとに逆にした。`parallel-lane.sh` は使わず、`node node_modules/playwright/cli.js test` を同じ選択、project、workersで直接実行した。時間は、各実行の開始から終了までである。
+
+| job | CPU | 1回目 | 2回目 |
+| --- | --- | ---: | ---: |
+| off→on | Xeon Platinum 8370C | off 975秒 | 完全なtrace 1,435秒 |
+| on→off | EPYC 7763 | 完全なtrace 1,429秒 | off 973秒 |
+
+- 事実: 4回とも終了コード0で、557 testが合格し、125 testがskippedだった。失敗はなく、残ったtraceもなかった（`test-results` は4回とも296 KB）。
+- 事実: 実行の時間の比（off/完全なtrace）は、2 jobとも0.68だった。両方のmodeで合格した557 testの所要の合計の比は0.675と0.678だった。testごとの比は、中央値0.680と0.683、10パーセンタイル0.552と0.555、90パーセンタイル0.845と0.828で、testごとに異なる。
+- 事実: 順序を逆にしても、同じmodeの時間の差は2–6秒だった。
+- 計算: この選択では、完全なtraceで実行の時間が約1.47倍（1,435/975、1,429/973）になる。
+- 事実: 診断のjobの実行以外のstep（checkout、`npm ci`、browserの導入、`lane-start`、upload）は、jobの時間（2,500秒と2,493秒）から2回の実行の時間を引いて、90秒と91秒だった。Qualityの `pages-chromium-1` のjobは、この2つのCPUでは測っていない（上の8 job）。推測: この2つのCPUでのQualityのjobは、約1,520秒（1,429秒と91秒の和）以上になる。分けた時点の計算の最大は1,608秒である。
+- traceは変えない。理由: 完全なtraceは、失敗の時点までの操作、DOMのスナップショット、画面の時系列を残す失敗の証跡であり、`--trace=off` では失敗したtestのtraceが残らない。失敗したtestを再実行してtraceを取る方式は、retry 0の規則と合わず、最初の失敗のtraceも残らない。
+- 所有者の判断が必要な選択肢: (a) 他のChromiumのlaneのprojectにも、画面フレームのないprofile（`chromium-desktop-noscreencast` と同じ方式）を使う。完全なtraceに対する短縮の量はこの選択では測っていない。失敗のtraceから画面の時系列がなくなる。(b) laneの選択を分ける数を増やす。runnerの数とjobの同時実行の数が増える。
 
 正式判定は `scripts/quality/parallel-full-ci.mjs` の `lane-start`、`lane-end`、`aggregate`、`judge` が担当する。`lane-start` は現在のcheckoutで台帳とPlaywright JSON列挙を再計算し、9 laneの `selection.json` とPlaywright `--test-list` 用の `selection.txt` を生成する。各IDがちょうど1回だけ対応し、欠落・重複・余分なID・別projectのIDを許容しない。`aggregate` と `judge` は、laneごとの照合に加えて、全laneの保存した `selection.json` を合わせたものが判定するcheckoutの分割とちょうど一致することを確かめる（`fullCoverageProblems`）。2つのlaneが保存した同じID（たとえば `pages-chromium-1` と `pages-chromium-2` の両方にあるID）、どのlaneも保存していないID、分割の外のID、`selection.json` のないlaneは判定の失敗とする。jobの成功表示だけで判定せず、laneの元の終了コード、実行結果、skip、retry、flaky、中断、ログと証跡の完全性を確認する。生の失敗結果は保存したまま、失敗の評価は別の経路で行う。
 
