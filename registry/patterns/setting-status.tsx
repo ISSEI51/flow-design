@@ -36,6 +36,12 @@ import type { SettingSaveState } from "@/patterns/setting-save"
 // この部品が持たないもの（製品の責務）
 // - 保存の処理と状態（useInstantSettings、useSettingsForm）、文言の内容。
 
+/**
+ * SettingRow の状態の場所（Field の中）に置いたか。Field の中だけ、失敗の全文を FieldDescription にして操作に関連付ける
+ * （Base UI の Field の部品は、Field の外に置くと例外になる）
+ */
+const SettingRowStatusContext = React.createContext(false)
+
 function SettingRow({
   label,
   description,
@@ -76,7 +82,13 @@ function SettingRow({
                 {label}
               </FieldLabel>
               {/* 名前が長く幅が狭い場合も、状態は行の半分までにする（短い文は省略して 1 行に保つ） */}
-              {status && <div data-slot="setting-row-status" className="ms-auto flex max-w-[50%] shrink-0">{status}</div>}
+              {status && (
+                <SettingRowStatusContext.Provider value={true}>
+                  <div data-slot="setting-row-status" className="ms-auto flex max-w-[50%] shrink-0">
+                    {status}
+                  </div>
+                </SettingRowStatusContext.Provider>
+              )}
             </div>
             {description && <FieldDescription className="[word-break:auto-phrase]">{description}</FieldDescription>}
           </div>
@@ -181,6 +193,7 @@ function SettingSaveStatus({
   texts?: Partial<Omit<StatusTexts, ShortTextKey>> & Pick<StatusTexts, ShortTextKey>
 }) {
   const t = { ...defaultTexts, ...texts }
+  const inRow = React.useContext(SettingRowStatusContext)
   const s = status.state
   // 読み上げの文（全文）
   const text =
@@ -244,12 +257,18 @@ function SettingSaveStatus({
       <p role="status" className="sr-only">
         {text}
       </p>
-      {/* 失敗の全文を、操作の説明にもする（フォーカスした時に読み上げる）。SettingRow の中では Field が操作に関連付ける */}
-      {(failure || messageId) && (
-        <FieldDescription id={messageId} className="sr-only" data-slot="setting-save-status-message">
-          {failure?.message ?? ""}
-        </FieldDescription>
-      )}
+      {/* 失敗の全文を、操作の説明にもする（フォーカスした時に読み上げる）。SettingRow の中では Field が操作に関連付け、
+          それ以外では messageId を操作の aria-describedby に渡す */}
+      {(failure || messageId) &&
+        (inRow ? (
+          <FieldDescription id={messageId} className="sr-only" data-slot="setting-save-status-message">
+            {failure?.message ?? ""}
+          </FieldDescription>
+        ) : (
+          <p id={messageId} className="sr-only" data-slot="setting-save-status-message">
+            {failure?.message ?? ""}
+          </p>
+        ))}
       {/* 製品の短い文の幅を測る（配置に加わらない。文は CSS の生成内容で置き、DOM の文字列に含めない） */}
       {candidate && (
         <span aria-hidden="true" className="pointer-events-none invisible absolute size-0 overflow-hidden">
