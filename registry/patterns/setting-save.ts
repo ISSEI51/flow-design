@@ -2,7 +2,7 @@
 
 import * as React from "react"
 
-import { useScopeGuard, type ScopeTicket } from "./scope-guard"
+import { usePresence, useScopeGuard, type ScopeTicket } from "./scope-guard"
 
 // Flow Design Setting Save（Patterns / System & Account / Settings）
 // 設定の保存の状態を、実際の保存の単位ごとに持つ hook。定義は docs/web/patterns/settings.md を参照。
@@ -13,7 +13,8 @@ import { useScopeGuard, type ScopeTicket } from "./scope-guard"
 // この部品が守ること
 // - 保存の成功、保存中、確定した失敗、バリデーションによる拒否、権限不足、競合（版の不一致）、結果の不明を区別する。
 //   クライアントが応答を待つのを中止した場合（AbortError）は、保存されなかったと判断せず、結果の不明として扱う。
-//   スコープの変更とアンマウントの後に届いた結果（古い処理結果）は、どの状態にも反映しない。
+//   スコープの変更とアンマウントの後に届いた結果は、どの状態にも反映しない（スコープの変更の後の結果は古い処理結果。アンマウントの後の
+//   結果は、changeMany と submit の Promise の値にだけ使う）。
 // - 分類できない例外（通信の例外など）は、結果の不明とする（確定した失敗にしない）。
 // - 結果が不明な項目は、確認するまで同じ項目の保存を送らない（whileUnknown が "block" の場合。既定）。
 //   競合の項目は、確認するまで保存を送らない（古い版で送り直しても、また競合になるため）。
@@ -32,6 +33,17 @@ import { useScopeGuard, type ScopeTicket } from "./scope-guard"
 //   save の context.ifMatch に、最後に確認できた版を渡す。サーバーが版の不一致を拒否すれば、競合として示す。
 // - スコープ（アカウント、ワークスペース、権限）の変更とアンマウントの後に届いた応答を反映しない。A → B → A でも同じ。
 //   AbortSignal に従わない保存の処理でも同じ。
+// - Suspense の非表示と StrictMode の effect の再実行（開発の build）は、アンマウントとして扱わない（useScopeGuard が世代を進めず、
+//   AbortSignal を中止しない）。隠している間に届いた応答は保持し、再表示の commit の後に反映する（onSettled、onVerified と、
+//   changeMany と submit の Promise も、その時点）。本当のアンマウント（passive effect の cleanup の後の microtask で判定する）では、
+//   保持した応答を表示に反映せず、callback を呼ばない（changeMany と submit の Promise は実際の結果）。<Activity mode="hidden"> はアンマウントと同じに扱い、
+//   再表示の時に保存中と確認中だった項目は、結果が不明（reason は aborted）にする（保存中のまま残さない）。
+// - 画面を離れたことでは保存しない。利用者の操作（change、changeMany、submit）が保存の指示であり、アンマウントの時点で新しく作る保存はない。
+//   アンマウントの前に指示された保存は、本当のアンマウント（と <Activity> の非表示）の後も続ける。送った保存の待機は中止しない
+//   （AbortSignal はスコープの変更でだけ中止する。useScopeGuard の begin(key, { abortOnUnmount: false })）。版の照合で待っている変更
+//   （同じ項目の 2 件目以降の change、changeMany）も、マウントしている間と同じ列で送る（前の要求の応答を待ち、その応答で確認できた版を
+//   ifMatch に使う。版の不一致は競合として扱い、上書きしない）。アンマウントの後は、表示（state）を変えず、callback を呼ばない。
+//   changeMany と submit の Promise は実際の結果で解決する。verify（取得）の AbortSignal は、本当のアンマウントでも中止する。
 // - 1 つのフォームの保存は、ほかのフォームと即時保存の項目の状態を変えない（フォームごとに別の hook を使う）。
 // - 複数の項目をまとめて保存する場合（changeMany）も、保存中に利用者が変えた項目には、その応答を反映しない。
 //   項目ごとの成功と失敗は PartialSaveResult で返せる（部分的な成功）。返さない場合は、1 つの要求の成功か失敗として扱う。
@@ -43,7 +55,7 @@ import { useScopeGuard, type ScopeTicket } from "./scope-guard"
 // - 描画の中で ref を書き換えない（最新の関数と状態の ref、保存中の要求は、commit（layout effect）で更新するか、スコープと
 //   組にして照合する。破棄された描画が、表示中のスコープの処理を変えないため）。
 //
-// save に渡す signal は、クライアントの待機の中止（スコープの変更、アンマウント）を伝えるだけである。
+// save に渡す signal は、クライアントの待機の中止（スコープの変更）を伝えるだけである（アンマウントでは中止しない）。
 // 変更の要求そのものには渡さないことを推奨する（中止しても、サーバーでは処理される場合があるため。
 // 渡すと、画面を移っただけで変更が取り消される場合と、されない場合が生じる）。verify（取得）には渡してよい。
 //
@@ -200,7 +212,9 @@ type Values = Record<string, unknown>
  * change と changeMany の結果。
  * saved：すべて保存した／superseded：保存中に利用者が変えた項目（または replace）があり、その項目には反映しない／
  * partial：項目によって結果が異なる（statusOf で項目ごとに確かめる）／failed、invalid、forbidden、conflict、unknown：すべての項目が同じ結果／
- * blocked：結果が不明か競合の項目を含むため、送らなかった／aborted：スコープの変更、アンマウントで、結果を反映しなかった（古い処理結果）
+ * blocked：結果が不明か競合の項目を含むため、送らなかった／aborted：スコープの変更で中止したか、前のスコープの描画の関数から呼んだ
+ * （古い処理結果。結果を反映しない）。aborted は「結果を確かめていない」であり、保存の失敗ではない（サーバーで保存された可能性がある）。
+ * 本当のアンマウントの後に届いた結果は、表示に反映せず、実際の結果を返す
  */
 type SettleOutcome = "saved" | "superseded" | "partial" | "failed" | "invalid" | "forbidden" | "conflict" | "unknown" | "blocked" | "aborted"
 
@@ -266,6 +280,8 @@ function useInstantSettings<V extends Values>({
   onVerified,
 }: InstantSettingsOptions<V>) {
   const guard = useScopeGuard(scopeKey)
+  // 隠している間（Suspense）に届いた応答を、再表示の後に反映する。<Activity> の非表示（アンマウントと同じ）を見分ける
+  const presence = usePresence()
   const versioned = versions !== undefined
   const blockWhileUnknown = (whileUnknown ?? (versioned ? "allow" : "block")) === "block"
   // スコープの初期の状態（values は、スコープが変わった時点の値を使う）
@@ -300,6 +316,9 @@ function useInstantSettings<V extends Values>({
   const lanesRef = React.useRef(new Map<string, Lane>())
   const unconfirmedRef = React.useRef(new Set<string>())
   const replacedRef = React.useRef(new Map<string, number>())
+  // 項目ごとに最後に始めた処理（保存、確認、replace）。本当のアンマウント（と <Activity> の非表示）で useScopeGuard の世代が進んだ後に、
+  // アンマウントの前に指示された保存が、その項目の最新の要求かを判断する（isLatest の代わり。アンマウントの後に新しい処理は始まらない）
+  const lastTicketRef = React.useRef(new Map<string, ScopeTicket>())
   const committedScope = React.useRef(scopeKey)
   React.useLayoutEffect(() => {
     if (committedScope.current === scopeKey) return
@@ -308,8 +327,21 @@ function useInstantSettings<V extends Values>({
     lanesRef.current = new Map()
     unconfirmedRef.current = new Set()
     replacedRef.current = new Map()
+    lastTicketRef.current = new Map()
     // initial と versions は、スコープが変わった時点の値だけを使う
   }, [scopeKey])
+  const track = React.useCallback((ticket: ScopeTicket) => {
+    lastTicketRef.current.set(ticket.key, ticket)
+    return ticket
+  }, [])
+  // 本当のアンマウント（と <Activity> の非表示）の前に指示され、スコープの変更で中止されていない保存（世代だけが進んだ）。
+  // 保存の Ticket は abortOnUnmount: false で始めるため、signal はスコープの変更でだけ中止される。
+  // 表示している時点か、アンマウントの後（whenShown の apply か discard の中）にだけ呼ぶ（隠している間は isSameScope が false になる）
+  const isDetached = React.useCallback((ticket: ScopeTicket) => !ticket.signal.aborted && !guard.isSameScope(ticket), [guard])
+  const isLatestSave = React.useCallback(
+    (ticket: ScopeTicket) => guard.isLatest(ticket) || (isDetached(ticket) && lastTicketRef.current.get(ticket.key) === ticket),
+    [guard, isDetached]
+  )
   // 版の照合を途中から使う（versions を渡し始めた）場合は、その時点の versions を最後に確認できた版とする。
   // 版の照合をやめた場合は、版を捨てる。どちらも送信の列を作り直す（前の方式の列を、新しい方式で待たない）
   const committedVersioned = React.useRef(versioned)
@@ -377,11 +409,15 @@ function useInstantSettings<V extends Values>({
 
       const settle = (outcomeOf: (k: keyof V & string) => KeyOutcome): SettleOutcome => {
         const releaseAll = () => tickets.forEach((t) => guard.release(t))
-        if (!keys.some((k) => guard.isSameScope(tickets.get(k)!))) {
+        // 本当のアンマウント（と <Activity> の非表示）の前に指示された保存：最後に確認できた値と版は更新する（待っている変更の ifMatch に
+        // 使う）。表示（state）を変えず、callback を呼ばず、実際の結果を返す
+        const detached = !keys.some((k) => guard.isSameScope(tickets.get(k)!))
+        if (detached && !keys.some((k) => isDetached(tickets.get(k)!))) {
+          // スコープの変更で中止した（古い処理結果）
           releaseAll()
           return "aborted"
         }
-        const latestKeys = keys.filter((k) => guard.isLatest(tickets.get(k)!))
+        const latestKeys = keys.filter((k) => isLatestSave(tickets.get(k)!))
         const statuses = new Map(latestKeys.map((k) => [k, stateFor(outcomeOf(k), unconfirmedRef.current.has(k))] as const))
         // replace の後に届いた、replace の前に送った要求の応答は、最後に確認できた値を変えない（replace の値を正とする）
         const notReplaced = new Set(keys.filter((k) => (replacedRef.current.get(k) ?? 0) === replacedAtSend.get(k)))
@@ -405,7 +441,7 @@ function useInstantSettings<V extends Values>({
             if (st.state === "unknown" || st.state === "conflict") unconfirmedRef.current.add(k)
           }
         }
-        update((s) => {
+        if (!detached) update((s) => {
           const next = { values: { ...s.values }, saved: { ...s.saved }, status: { ...s.status }, intended: { ...s.intended } }
           for (const k of keys) {
             const o = outcomeOf(k)
@@ -440,7 +476,7 @@ function useInstantSettings<V extends Values>({
           }
           return next
         })
-        for (const [k, st] of statuses) latest.current.onSettled?.(k, st)
+        if (!detached) for (const [k, st] of statuses) latest.current.onSettled?.(k, st)
         // 最後の照合の後に、キーの記録を消す
         releaseAll()
         if (latestKeys.length === 0) return "superseded"
@@ -453,9 +489,12 @@ function useInstantSettings<V extends Values>({
         return "partial"
       }
 
+      // 応答は表示している時点で反映する（隠している間に届いた応答は、再表示の後）。本当のアンマウントの後は、表示に反映せずに
+      // 最後に確認できた値と版を更新し、実際の結果を返す（settle が判断する）
+      const settleWhenShown = (fn: () => SettleOutcome) => presence.whenShown(fn, fn)
       return request({ signal, ifMatch }).then(
         (result) =>
-          settle((k) => {
+          settleWhenShown(() => settle((k) => {
             if (result instanceof PartialSaveResult) {
               const saved = result.saved as Record<string, unknown>
               const errors = result.errors as Record<string, unknown>
@@ -466,11 +505,11 @@ function useInstantSettings<V extends Values>({
             const raw = result && typeof result === "object" ? (result as Record<string, unknown>)[k] : undefined
             // 応答に項目の値がない（undefined を含む）：成功と判断しない
             return raw === undefined ? { kind: "missing" } : { kind: "saved", ...unwrap(raw) }
-          }),
-        (error) => settle(() => ({ kind: "error", error }))
+          })),
+        (error) => settleWhenShown(() => settle(() => ({ kind: "error", error })))
       )
     },
-    [guard, stateFor, update]
+    [guard, isDetached, isLatestSave, presence, stateFor, update]
   )
 
   const markSaving = React.useCallback(
@@ -502,23 +541,31 @@ function useInstantSettings<V extends Values>({
       if (!lane) continue
       map.delete(k)
       lane.waiters.forEach((w) => w())
-      // スコープが変わった後の列（map が古い）では、次の変更を送らない
-      if (lane.next && map === lanesRef.current) dispatchRef.current(k, lane.next.value, lane.next.ticket)
+      // スコープが変わった後の列（map が古い）では、次の変更を送らない。隠している間は、再表示の後に送る（Ticket の照合は表示している時点で行う）。
+      // 本当のアンマウント（と <Activity> の非表示）の後も、アンマウントの前に指示された変更は送る（結果は表示に反映しない）
+      const next = lane.next
+      if (next && map === lanesRef.current) {
+        const send = () => dispatchRef.current(k, next.value, next.ticket)
+        presence.whenShown(send, send)
+      }
     }
-  }, [])
+  }, [presence])
 
   const dispatch = React.useCallback(
     (key: string, value: unknown, ticket: ScopeTicket) => {
-      // replace やスコープの変更で古くなった変更は送らない
-      if (!guard.isLatest(ticket)) {
+      // replace やスコープの変更で古くなった変更は送らない（本当のアンマウントの後も、アンマウントの前に指示された最新の変更は送る）
+      if (!isLatestSave(ticket)) {
         guard.release(ticket)
         return
       }
       // サーバーで確認できた値と同じなら送らない（ON → OFF → ON で、最初の ON が保存された場合など）。
       // 確認できた値が未確認の項目（前の要求の結果が不明か競合）では、等しくても送る（サーバーには別の値がある場合がある）
       if (!unconfirmedRef.current.has(key) && latest.current.equals(value, confirmedRef.current.values[key])) {
-        update((s) => ({ values: { ...s.values, [key]: value }, status: { ...s.status, [key]: { state: "saved" } } }))
-        latest.current.onSettled?.(key as keyof V & string, { state: "saved" })
+        // アンマウントの後は、表示を変えず、callback を呼ばない
+        if (!isDetached(ticket)) {
+          update((s) => ({ values: { ...s.values, [key]: value }, status: { ...s.status, [key]: { state: "saved" } } }))
+          latest.current.onSettled?.(key as keyof V & string, { state: "saved" })
+        }
         guard.release(ticket)
         return
       }
@@ -526,7 +573,7 @@ function useInstantSettings<V extends Values>({
       map.set(key, { next: null, waiters: [] })
       void sendOne(key as keyof V & string, value as V[keyof V & string], ticket).then(() => vacate([key], map))
     },
-    [guard, sendOne, update, vacate]
+    [guard, isDetached, isLatestSave, sendOne, update, vacate]
   )
   // commit された描画の dispatch（待っていた変更を、前の要求の応答の後に送るときに使う）
   const dispatchRef = React.useRef(dispatch)
@@ -537,6 +584,34 @@ function useInstantSettings<V extends Values>({
     dispatchRef.current = dispatch
   })
 
+  // <Activity mode="hidden"> の後の再表示：アンマウントと同じに扱い、useScopeGuard が世代を進めたため（保存の待機は中止しない。確認の
+  // 待機は中止する）、保存中と確認中だった項目の応答は反映できない。保存中のまま残さず、結果が不明（reason は aborted）にする。
+  // 表示は戻さない（送った値が保存された可能性がある）
+  const unmountsSeen = React.useRef(0)
+  React.useLayoutEffect(() => {
+    const count = presence.unmountCount()
+    if (count === unmountsSeen.current) return
+    unmountsSeen.current = count
+    const { messages, blockWhileUnknown } = latest.current
+    const aborted: SettingSaveState = {
+      state: "unknown",
+      message: blockWhileUnknown ? `${messages.aborted}${messages.unknownLocked}` : messages.aborted,
+      reason: "aborted",
+    }
+    setScoped((s) => {
+      const keys = (Object.keys(s.status) as (keyof V & string)[]).filter((k) => s.status[k]?.state === "saving" || s.status[k]?.state === "verifying")
+      if (keys.length === 0) return s
+      const status = { ...s.status }
+      const intended = { ...s.intended }
+      for (const k of keys) {
+        if (status[k]?.state === "saving") intended[k] = s.values[k]
+        status[k] = aborted
+        unconfirmedRef.current.add(k)
+      }
+      return { ...s, status, intended }
+    })
+  }, [presence, setScoped])
+
   /**
    * 項目を変更して保存する。送らなかった場合は false を返す（結果が不明か競合の項目、
    * または前のスコープの描画の関数から呼んだ場合。後者では状態を変えない）
@@ -544,9 +619,11 @@ function useInstantSettings<V extends Values>({
   const change = React.useCallback(
     <K extends keyof V & string>(key: K, value: V[K]): boolean => {
       if (isBlocked(key)) return false
-      const ticket = guard.begin(key)
+      // 利用者が指示した保存は、本当のアンマウントでは中止しない（スコープの変更では中止する）。結果は反映しない
+      const ticket = guard.begin(key, { abortOnUnmount: false })
       // 前のスコープの描画の関数から呼んだ（無効な Ticket）：現在のスコープの状態を「保存中」にしない
       if (!guard.isCurrent(ticket)) return false
+      track(ticket)
       markSaving({ [key]: value } as unknown as Partial<V>)
       if (!latest.current.versioned) {
         void sendOne(key, value, ticket)
@@ -560,7 +637,7 @@ function useInstantSettings<V extends Values>({
       } else dispatch(key, value, ticket)
       return true
     },
-    [dispatch, guard, isBlocked, markSaving, sendOne]
+    [dispatch, guard, isBlocked, markSaving, sendOne, track]
   )
 
   /**
@@ -577,9 +654,10 @@ function useInstantSettings<V extends Values>({
       const keys = Object.keys(values) as (keyof V & string)[]
       if (keys.length === 0) return Promise.resolve("saved")
       if (keys.some(isBlocked)) return Promise.resolve("blocked")
-      const tickets = new Map(keys.map((k) => [k, guard.begin(k)] as const))
+      const tickets = new Map(keys.map((k) => [k, guard.begin(k, { abortOnUnmount: false })] as const))
       // 前のスコープの描画の関数から呼んだ：送らず、状態を変えない
       if (![...tickets.values()].every((t) => guard.isCurrent(t))) return Promise.resolve("aborted")
+      tickets.forEach(track)
       markSaving(values)
       if (!latest.current.versioned) return run(values, tickets, (context) => request(values, context))
       const whenFree = () =>
@@ -591,20 +669,24 @@ function useInstantSettings<V extends Values>({
           }
           check()
         })
-      return whenFree().then(() => {
-        const live = keys.filter((k) => guard.isLatest(tickets.get(k)!))
+      // 列が空いた時点で隠している場合は、再表示の後に照合して送る。本当のアンマウント（と <Activity> の非表示）の後も、
+      // アンマウントの前に指示された変更として送る（結果は表示に反映せず、Promise は実際の結果で解決する）
+      const go = (): Promise<SettleOutcome> => {
+        const live = keys.filter((k) => isLatestSave(tickets.get(k)!))
         for (const k of keys) if (!live.includes(k)) guard.release(tickets.get(k)!)
-        if (live.length === 0) return keys.some((k) => guard.isSameScope(tickets.get(k)!)) ? ("superseded" as const) : ("aborted" as const)
+        const sameScope = (t: ScopeTicket) => guard.isSameScope(t) || isDetached(t)
+        if (live.length === 0) return Promise.resolve(keys.some((k) => sameScope(tickets.get(k)!)) ? "superseded" : "aborted")
         const sub = Object.fromEntries(live.map((k) => [k, values[k]])) as Partial<V>
         const map = lanesRef.current
         for (const k of live) map.set(k, { next: null, waiters: [] })
-        return run(sub, new Map(live.map((k) => [k, tickets.get(k)!] as const)), (context) => request(sub, context)).then((outcome) => {
+        return run(sub, new Map(live.map((k) => [k, tickets.get(k)!] as const)), (context) => request(sub, context)).then((outcome): SettleOutcome => {
           vacate(live, map)
           return live.length < keys.length && outcome === "saved" ? "superseded" : outcome
         })
-      })
+      }
+      return whenFree().then(() => presence.whenShown<SettleOutcome>(go, go))
     },
-    [guard, isBlocked, markSaving, run, vacate]
+    [guard, isBlocked, isDetached, isLatestSave, markSaving, presence, run, track, vacate]
   )
 
   const verifyKey = React.useCallback(
@@ -614,9 +696,12 @@ function useInstantSettings<V extends Values>({
       const ticket = guard.begin(key)
       // 前のスコープの描画の関数から呼んだ：現在のスコープの状態を「確認中」にしない
       if (!guard.isCurrent(ticket)) return
+      track(ticket)
       update((s) => ({ status: { ...s.status, [key]: { state: "verifying" } } }))
+      // 応答は表示している時点で反映する（隠している間に届いた応答は、再表示の後。本当のアンマウントでは確認の取得を中止し、捨てる）
+      const discard = () => guard.release(ticket)
       fetcher(key, { signal: ticket.signal }).then(
-        (raw) => {
+        (raw) => presence.whenShown(() => {
           if (!guard.isLatest(ticket)) return guard.release(ticket)
           const { value: serverValue, version } = unwrap(raw)
           unconfirmedRef.current.delete(key)
@@ -636,8 +721,8 @@ function useInstantSettings<V extends Values>({
           })
           latest.current.onVerified?.(key, status)
           guard.release(ticket)
-        },
-        () => {
+        }, discard),
+        () => presence.whenShown(() => {
           if (!guard.isLatest(ticket)) return guard.release(ticket)
           // 確認の取得の待機を中止した場合も含め、確かめられなかった
           const { messages, blockWhileUnknown } = latest.current
@@ -645,10 +730,10 @@ function useInstantSettings<V extends Values>({
           update((s) => ({ status: { ...s.status, [key]: status } }))
           latest.current.onVerified?.(key, status)
           guard.release(ticket)
-        }
+        }, discard)
       )
     },
-    [guard, update]
+    [guard, presence, track, update]
   )
 
   /**
@@ -662,7 +747,7 @@ function useInstantSettings<V extends Values>({
       if (!guard.isCurrent(guard.capture())) return false
       for (const key of Object.keys(next)) {
         // 新しい番号で前の要求を古くし、すぐに記録を消す（release の後は、どの要求も最新ではない）
-        guard.release(guard.begin(key))
+        guard.release(track(guard.begin(key)))
         replacedRef.current.set(key, (replacedRef.current.get(key) ?? 0) + 1)
         unconfirmedRef.current.delete(key)
       }
@@ -680,7 +765,7 @@ function useInstantSettings<V extends Values>({
       })
       return true
     },
-    [guard, setScoped]
+    [guard, setScoped, track]
   )
 
   const statusOf = (key: keyof V & string): SettingSaveState => current.status[key] ?? { state: "idle" }
@@ -705,7 +790,9 @@ type FormState<V extends Values> = {
 
 /**
  * submit の結果。saved、failed、invalid、forbidden、conflict、unknown は保存の結果。
- * superseded：同じフォームの新しい処理があった／aborted：スコープの変更、アンマウント（結果を反映しなかった）／
+ * superseded：同じフォームの新しい処理があった／aborted：スコープの変更で中止したか、前のスコープの描画の関数から呼んだ（結果を反映
+ * しなかった。保存の失敗ではなく、結果を確かめていない。サーバーで保存された可能性がある）。本当のアンマウントの後に届いた結果は、
+ * 表示に反映せず、実際の結果を返す／
  * busy：保存中か確認中／blocked：結果が不明か競合で、確認するまで保存できない／unchanged：requireChanges で、変更がない
  */
 type SubmitOutcome = "saved" | "failed" | "invalid" | "forbidden" | "conflict" | "unknown" | "superseded" | "aborted" | "busy" | "blocked" | "unchanged"
@@ -743,6 +830,8 @@ function useSettingsForm<V extends Values>({
   onSettled,
 }: SettingsFormOptions<V>) {
   const guard = useScopeGuard(scopeKey)
+  // 隠している間（Suspense）に届いた応答を、再表示の後に反映する。<Activity> の非表示（アンマウントと同じ）を見分ける
+  const presence = usePresence()
   // スコープの初期の状態と、スコープと組にした状態（useInstantSettings と同じ。描画の中で setState しない）
   const freshState = React.useMemo<FormState<V>>(
     () => ({ owner: guard, values: initial, saved: initial, status: { state: "idle" }, submitted: null }),
@@ -762,6 +851,9 @@ function useSettingsForm<V extends Values>({
   // スコープが変わったら、前のスコープの要求を待たない。描画の中で消さず、Ticket のスコープで照合する
   // （スコープの変更の描画が破棄され、前のスコープを表示し続ける場合に、表示中のスコープの二重の保存を許さないため）。
   const busy = React.useRef<ScopeTicket | null>(null)
+  // 最後に始めた保存か確認。本当のアンマウント（と <Activity> の非表示）で useScopeGuard の世代が進んだ後に、アンマウントの前に指示した
+  // 保存が最新かを判断する（isLatest の代わり。アンマウントの後に新しい処理は始まらない）
+  const lastTicketRef = React.useRef<ScopeTicket | null>(null)
   const current = state !== null && state.owner === guard ? state : freshState
   // commit された状態（描画の中では書き換えない）
   const currentRef = React.useRef(current)
@@ -774,6 +866,23 @@ function useSettingsForm<V extends Values>({
     currentRef.current = current
     latest.current = props
   })
+
+  // <Activity mode="hidden"> の後の再表示：保存中か確認中だった要求の応答は反映できない（useScopeGuard が世代を進めた。保存の待機は
+  // 中止しない。確認の待機は中止する）。
+  // 保存中のまま残さず、結果が不明（reason は aborted）にする。入力と、確認に使う送信した値は残す
+  const unmountsSeen = React.useRef(0)
+  React.useLayoutEffect(() => {
+    const count = presence.unmountCount()
+    if (count === unmountsSeen.current) return
+    unmountsSeen.current = count
+    busy.current = null
+    const { messages } = latest.current
+    setState((s) =>
+      s.status.state === "saving" || s.status.state === "verifying"
+        ? { ...s, status: { state: "unknown", message: `${messages.aborted}${messages.formUnknownLocked}`, reason: "aborted" }, submitted: s.submitted ?? s.values }
+        : s
+    )
+  }, [presence, setState])
 
   // 最後に確認できた版。スコープの変更の commit で作り直す
   const versionRef = React.useRef(version)
@@ -839,10 +948,15 @@ function useSettingsForm<V extends Values>({
       if (now.status.state === "unknown" || now.status.state === "conflict") return Promise.resolve("blocked")
       if (!override && latest.current.requireChanges && dirtyOf(now).length === 0) return Promise.resolve("unchanged")
       const values = override ?? now.values
-      const ticket = guard.begin("submit")
+      // 利用者が指示した保存は、本当のアンマウントでは中止しない（スコープの変更では中止する）。結果は反映しない
+      const ticket = guard.begin("submit", { abortOnUnmount: false })
       // 前のスコープの描画の関数から呼んだ（無効な Ticket）：送らず、現在のスコープの状態を「保存中」にしない
       if (!guard.isCurrent(ticket)) return Promise.resolve("aborted")
+      lastTicketRef.current = ticket
       busy.current = ticket
+      // 本当のアンマウント（と <Activity> の非表示）の前に指示した、このフォームの最新の保存（スコープの変更で中止していない）。
+      // 表示している時点か、アンマウントの後にだけ呼ぶ
+      const detachedLatest = () => !ticket.signal.aborted && !guard.isSameScope(ticket) && lastTicketRef.current === ticket
       const done = () => {
         if (busy.current === ticket) busy.current = null
       }
@@ -850,6 +964,11 @@ function useSettingsForm<V extends Values>({
       const finish = (status: SettingSaveState | null, apply: (s: FormState<V>) => FormState<V>): SubmitOutcome => {
         done()
         if (!guard.isLatest(ticket)) {
+          // アンマウントの後：表示（state）を変えず、onSettled を呼ばず、実際の結果を返す
+          if (detachedLatest()) {
+            guard.release(ticket)
+            return (status?.state ?? "saved") as SubmitOutcome
+          }
           const stale: SubmitOutcome = guard.isSameScope(ticket) ? "superseded" : "aborted"
           guard.release(ticket)
           return stale
@@ -859,8 +978,11 @@ function useSettingsForm<V extends Values>({
         guard.release(ticket)
         return (status?.state ?? "saved") as SubmitOutcome
       }
+      // 応答は表示している時点で反映する（隠している間に届いた応答は、再表示の後）。本当のアンマウントの後は、表示に反映せずに
+      // 実際の結果を返す（finish が判断する）
+      const whenShown = (fn: () => SubmitOutcome) => presence.whenShown(fn, fn)
       return latest.current.save(values, { signal: ticket.signal, ifMatch: versionRef.current }).then(
-        (raw) => {
+        (raw) => whenShown(() => {
           const { value: result, version: nextVersion } = unwrap(raw)
           // 応答に保存した項目の値が含まれない：成功と判断しない
           const missing = !result || typeof result !== "object" || (Object.keys(values) as (keyof V)[]).some((k) => (result as V)[k] === undefined)
@@ -869,18 +991,18 @@ function useSettingsForm<V extends Values>({
             const status: SettingSaveState = { state: "unknown", message: `${messages.missing}${messages.formUnknownLocked}`, reason: "missing" }
             return finish(status, (s) => ({ ...s, status, submitted: values }))
           }
-          if (guard.isLatest(ticket) && nextVersion !== undefined) versionRef.current = nextVersion
+          if ((guard.isLatest(ticket) || detachedLatest()) && nextVersion !== undefined) versionRef.current = nextVersion
           const status: SettingSaveState = { state: "saved" }
           return finish(status, (s) => ({ ...s, ...settle(s, values, result), status }))
-        },
-        (error) => {
+        }),
+        (error) => whenShown(() => {
           const status = errorStatus(error)
           const keep = status.state === "unknown" || status.state === "conflict"
           return finish(status, (s) => ({ ...s, status, submitted: keep ? values : null }))
-        }
+        })
       )
     },
-    [guard, setState]
+    [guard, presence, setState]
   )
 
   /** 結果が不明か競合の保存のあとに、サーバーの値を確かめる */
@@ -889,14 +1011,16 @@ function useSettingsForm<V extends Values>({
     if (!fetcher || (busy.current && guard.isSameScope(busy.current))) return
     const ticket = guard.begin("submit")
     if (!guard.isCurrent(ticket)) return
+    lastTicketRef.current = ticket
     busy.current = ticket
     const done = () => {
       if (busy.current === ticket) busy.current = null
       guard.release(ticket)
     }
     setState((s) => ({ ...s, status: { state: "verifying" } }))
+    // 応答は表示している時点で反映する（隠している間に届いた応答は、再表示の後。本当のアンマウントでは捨てる）
     fetcher({ signal: ticket.signal }).then(
-      (raw) => {
+      (raw) => presence.whenShown(() => {
         if (!guard.isLatest(ticket)) return done()
         const { value: serverValues, version: serverVersion } = unwrap(raw)
         if (serverVersion !== undefined) versionRef.current = serverVersion
@@ -909,15 +1033,15 @@ function useSettingsForm<V extends Values>({
           return { ...s, saved: serverValues, submitted: null, status: { state: "failed", message: latest.current.messages.formNotSaved } }
         })
         done()
-      },
-      () => {
+      }, done),
+      () => presence.whenShown(() => {
         if (!guard.isLatest(ticket)) return done()
         const { messages } = latest.current
         setState((s) => ({ ...s, status: { state: "unknown", message: `${messages.unknown}${messages.formUnknownLocked}`, reason: "no-response" } }))
         done()
-      }
+      }, done)
     )
-  }, [guard, setState])
+  }, [guard, presence, setState])
 
   /**
    * 入力した内容を破棄し、最後に確認できたサーバーの値に戻す。

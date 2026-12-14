@@ -3,14 +3,17 @@ import { addDays } from "date-fns"
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
 
-import { makeDate, toDateString } from "../../registry/lib/date"
+import { formatDate, fromDateString, makeDate, toDateString } from "../../registry/lib/date"
 import {
   availableGranularities,
   buildBuckets,
+  comparisonRange,
   countBuckets,
   defaultGranularity,
   granularityOrder,
   periodDays,
+  reconcileGranularity,
+  resolvePeriod,
   type AnalysisPeriod,
   type DayRange,
   type Granularity,
@@ -258,5 +261,268 @@ test.describe("Granularity availability matches counting built buckets", () => {
         const d = referenceDefault(range!, ctx)
         expect(q.granularity, JSON.stringify(period)).toBe(expected.includes(d) ? d : expected[0])
       }
+  })
+})
+
+// ------------------------------------------------------------------ 期間の日付の範囲
+// 期間の開始日か終了日が Invalid Date、または扱う範囲（1〜9999 年）の外の日付の場合と、9999/12/31 までの期間（区間の単位の
+// 終わりや次の区間の開始日が 10000 年になる）。変更前（71450a7）は、開始日が不正な場合と 9999 年 12 月を含む期間で、区間の
+// 開始日を進める繰り返しが終わらず（buildBuckets はメモリ不足、countBuckets は終わらない）、終了日が不正な場合は区間を 0 個と
+// して返していた。区間の関数は、区間を 1 つ進めるたびに期間の終了日と比べるため、終了日を読んだ回数が上限を超えたら例外にして、
+// 繰り返しが終わらない場合も検品を止める。
+const guardedRange = (from: Date, to: Date, limit = 10_000): DayRange => {
+  let reads = 0
+  return {
+    from,
+    get to() {
+      if (++reads > limit) throw new Error(`期間の終了日を ${limit} 回より多く読んだ（区間の開始日を進める繰り返しが終わらない）`)
+      return to
+    },
+  }
+}
+// 年を 0〜99 年も含めて設定した、ローカル時刻の 0 時の Date（makeDate は 1〜9999 年の外を作らない）
+const anyYear = (year: number, month: number, day: number) => {
+  const d = new Date(2000, 0, 1)
+  d.setFullYear(year, month - 1, day)
+  d.setHours(0, 0, 0, 0)
+  return d
+}
+
+test.describe("Dates outside the supported range", () => {
+  test("Invalid Date and dates outside years 1–9999 give a RangeError, and do not leave the bucket loop running", () => {
+    const valid = makeDate(2026, 11, 1)!
+    const invalid: [string, Date][] = [
+      ["Invalid Date", new Date(Number.NaN)],
+      ["10000-01-01", anyYear(10000, 1, 1)],
+      ["0000-12-31", anyYear(0, 12, 31)],
+    ]
+    const failures: string[] = []
+    const check = (label: string, f: () => unknown, expected: string) => {
+      const r = outcome(f)
+      if (!("error" in r) || r.error !== `RangeError: ${expected}`) failures.push(`${label}: expected RangeError: ${expected}, got ${JSON.stringify(r).slice(0, 200)}`)
+    }
+    for (const [name, bad] of invalid)
+      for (const tz of [null, "Asia/Tokyo"]) {
+        const c = contextOf(tz)
+        for (const [side, range] of [["開始日", { from: bad, to: valid }], ["終了日", { from: valid, to: bad }]] as const) {
+          const message = (fn: string) => `${fn}: 期間の${side}が不正です（1〜9999 年の有効な日付が必要です）`
+          const label = `${side}=${name} tz=${tz}`
+          for (const g of granularityOrder) {
+            check(`${label} buildBuckets ${g}`, () => buildBuckets(guardedRange(range.from, range.to), g, c), message("buildBuckets"))
+            check(`${label} countBuckets ${g}`, () => countBuckets(guardedRange(range.from, range.to), g, c), message("countBuckets"))
+          }
+          check(`${label} availableGranularities`, () => availableGranularities(guardedRange(range.from, range.to), c), message("availableGranularities"))
+          check(`${label} defaultGranularity`, () => defaultGranularity(guardedRange(range.from, range.to), c), message("defaultGranularity"))
+          for (const manual of [false, true])
+            check(`${label} reconcileGranularity manual=${manual}`, () => reconcileGranularity({ current: "day", manual, range: guardedRange(range.from, range.to), context: c }), message("reconcileGranularity"))
+        }
+      }
+    expect(failures).toEqual([])
+  })
+
+  test("periods that end on 9999/12/31 end the bucket loop, keep the buckets inside the period, and countBuckets matches buildBuckets", () => {
+    const ranges: [string, string][] = [
+      ["9999-12-31", "9999-12-31"],
+      ["9999-12-01", "9999-12-31"],
+      ["9999-11-15", "9999-12-20"],
+      ["9998-02-10", "9999-12-31"],
+    ]
+    const failures: string[] = []
+    for (const [fromText, toText] of ranges)
+      for (const weekStartsOn of [null, 0, 3, 6] as const)
+        for (const fiscal of [null, 4, 12])
+          for (const g of granularityOrder.filter((x) => x !== "hour")) {
+            const from = makeDate(...(fromText.split("-").map(Number) as [number, number, number]))!
+            const to = makeDate(...(toText.split("-").map(Number) as [number, number, number]))!
+            const c = contextOf(null, weekStartsOn, fiscal)
+            const label = `${fromText}..${toText} week=${weekStartsOn} fy=${fiscal} ${g}`
+            const built = outcome(() => buildBuckets(guardedRange(from, to), g, c))
+            const counted = outcome(() => countBuckets(guardedRange(from, to), g, c))
+            if (!("value" in built)) {
+              failures.push(`${label}: buildBuckets ${JSON.stringify(built)}`)
+              continue
+            }
+            const b = built.value
+            if (JSON.stringify(counted) !== JSON.stringify({ value: b.length })) failures.push(`${label}: countBuckets ${JSON.stringify(counted)}, buildBuckets(...).length ${b.length}`)
+            // 区間は期間の開始日から終了日まで、重ならず、すき間なく続く（10000 年の日付を含まない）
+            const days = b.map((x) => [toDateString(x.from), toDateString(x.to)])
+            const contiguous = b.every((x, i) => i === 0 || toDateString(addDays(b[i - 1].to, 1)) === toDateString(x.from))
+            if (days[0]?.[0] !== fromText || days.at(-1)?.[1] !== toText || days.some(([f, t]) => !f || !t || t < f) || !contiguous) failures.push(`${label}: buckets ${JSON.stringify(days)}`)
+          }
+    expect(failures).toEqual([])
+    // 例：月曜始まりの 9999/12 の週別は 5 区間。最後の週（9999/12/27〜）は 10000/01/02 までの週を期間の終了日で切った区間
+    const weeks = buildBuckets(guardedRange(makeDate(9999, 12, 1)!, makeDate(9999, 12, 31)!), "week", contextOf(null))
+    expect(weeks.map((x) => [toDateString(x.from), toDateString(x.to), x.partial])).toEqual([
+      ["9999-12-01", "9999-12-05", true],
+      ["9999-12-06", "9999-12-12", false],
+      ["9999-12-13", "9999-12-19", false],
+      ["9999-12-20", "9999-12-26", false],
+      ["9999-12-27", "9999-12-31", true],
+    ])
+    expect(availableGranularities(guardedRange(makeDate(9999, 12, 25)!, makeDate(9999, 12, 31)!), contextOf(null))).toEqual(["day", "week"])
+  })
+
+  test("with a time zone, a period that ends on 9999/12/31 gives a RangeError that names the function; a period that ends on 9999/12/30 gives buckets", () => {
+    // 区間の終わりの時刻（終了日の翌日の 0 時）が 10000/01/01 になり、日付として扱えないため
+    const failures: string[] = []
+    for (const tz of ["Asia/Tokyo", "America/New_York"])
+      for (const [fromText, days] of [["9999-12-31", 1], ["9999-12-25", 7], ["9999-10-01", 92]] as const) {
+        const range = rangeOf(fromText, days)
+        const c = contextOf(tz)
+        const expected = (fn: string) => `RangeError: ${fn}: タイムゾーンがある場合、期間の終了日は 9999/12/30 までです（区間の終わりの時刻が 10000/01/01 になるため）`
+        const calls: [string, () => unknown][] = [
+          ...granularityOrder.flatMap((g): [string, () => unknown][] => [
+            [`buildBuckets ${g}`, () => buildBuckets(guardedRange(range.from, range.to), g, c)],
+            [`countBuckets ${g}`, () => countBuckets(guardedRange(range.from, range.to), g, c)],
+          ]),
+          ["availableGranularities", () => availableGranularities(guardedRange(range.from, range.to), c)],
+          ["defaultGranularity", () => defaultGranularity(guardedRange(range.from, range.to), c)],
+          ["reconcileGranularity", () => reconcileGranularity({ current: "day", manual: true, range: guardedRange(range.from, range.to), context: c })],
+        ]
+        for (const [name, f] of calls) {
+          const r = outcome(f)
+          if (!("error" in r) || r.error !== expected(name.split(" ")[0])) failures.push(`${tz} ${fromText} +${days}d ${name}: ${JSON.stringify(r).slice(0, 200)}`)
+        }
+      }
+    expect(failures).toEqual([])
+    // 9999/12/30 で終わる期間は、最後の区間の終わりの時刻が 9999/12/31 の 0 時（Asia/Tokyo）
+    const last = buildBuckets(guardedRange(makeDate(9999, 12, 24)!, makeDate(9999, 12, 30)!), "day", contextOf("Asia/Tokyo"))
+    expect(last.length).toBe(7)
+    expect(countBuckets(guardedRange(makeDate(9999, 12, 24)!, makeDate(9999, 12, 30)!), "day", contextOf("Asia/Tokyo"))).toBe(7)
+    expect(new Date(last.at(-1)!.end!).toISOString()).toBe("9999-12-30T15:00:00.000Z")
+    expect(availableGranularities(guardedRange(makeDate(9999, 12, 24)!, makeDate(9999, 12, 30)!), contextOf("Asia/Tokyo"))).toEqual(["hour", "day", "week"])
+  })
+
+  test("periods that start on 0001/01/01 keep the buckets inside the period, and countBuckets matches buildBuckets", () => {
+    const failures: string[] = []
+    for (const days of [1, 14, 100, 400])
+      for (const weekStartsOn of [null, 0, 3, 6] as const)
+        for (const fiscal of [null, 4, 12])
+          for (const g of granularityOrder.filter((x) => x !== "hour")) {
+            const range = rangeOf("0001-01-01", days)
+            const c = contextOf(null, weekStartsOn, fiscal)
+            const b = buildBuckets(guardedRange(range.from, range.to), g, c)
+            const spans = b.map((x) => [toDateString(x.from), toDateString(x.to)])
+            if (countBuckets(guardedRange(range.from, range.to), g, c) !== b.length || spans[0]?.[0] !== "0001-01-01" || spans.at(-1)?.[1] !== toDateString(range.to) || spans.some(([f, t]) => !f || !t))
+              failures.push(`+${days}d week=${weekStartsOn} fy=${fiscal} ${g}: ${JSON.stringify(spans).slice(0, 200)}`)
+            // 0 年に始まる週（0001/01/01 を含む週）の名前は、期間で切った区間の開始日（日付の文が空にならない）
+            if (b.some((x) => x.fullLabel.startsWith("の") || x.label === "" || x.fullLabel === "")) failures.push(`+${days}d week=${weekStartsOn} fy=${fiscal} ${g}: labels ${JSON.stringify(b.map((x) => x.fullLabel)).slice(0, 200)}`)
+          }
+    expect(failures).toEqual([])
+    const weeks = buildBuckets(rangeOf("0001-01-01", 14), "week", contextOf(null, 0))
+    expect(weeks.map((x) => [toDateString(x.from), x.label, x.fullLabel, x.partial])).toEqual([
+      ["0001-01-01", "1/1〜", `${formatDate(makeDate(1, 1, 1)!)}の週`, true],
+      ["0001-01-07", "1/7〜", `${formatDate(makeDate(1, 1, 7)!)}の週`, false],
+      ["0001-01-14", "1/14〜", `${formatDate(makeDate(1, 1, 14)!)}の週`, true],
+    ])
+  })
+
+  test("with a time zone, periods in years 1 to 99 give buckets whose start is that day in the time zone", () => {
+    // Date.UTC は 0〜99 年を 1900〜1999 年として扱う。変更の前は、0001/01/01 を 1901/01/01 の時差で探し、存在しない日付の RangeError になった
+    const failures: string[] = []
+    const localDate = (epoch: number, timeZone: string) => {
+      const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(epoch))
+      const get = (t: string) => Number(parts.find((p) => p.type === t)!.value)
+      return `${get("year")}-${get("month")}-${get("day")}`
+    }
+    for (const tz of ["Asia/Tokyo", "America/New_York", "UTC"])
+      for (const [start, days] of [["0001-01-01", 1], ["0001-01-01", 14], ["0050-06-15", 31], ["0099-12-25", 14]] as const)
+        for (const g of granularityOrder) {
+          if (g === "hour" && days > 7) continue
+          const range = rangeOf(start, days)
+          const c = contextOf(tz)
+          const built = outcome(() => buildBuckets(guardedRange(range.from, range.to), g, c))
+          const counted = outcome(() => countBuckets(guardedRange(range.from, range.to), g, c))
+          const label = `${tz} ${start} +${days}d ${g}`
+          if (!("value" in built)) {
+            failures.push(`${label}: buildBuckets ${JSON.stringify(built)}`)
+            continue
+          }
+          if (JSON.stringify(counted) !== JSON.stringify({ value: built.value.length })) failures.push(`${label}: countBuckets ${JSON.stringify(counted)}, buildBuckets(...).length ${built.value.length}`)
+          for (const b of built.value) {
+            const day = g === "hour" ? null : `${b.from.getFullYear()}-${b.from.getMonth() + 1}-${b.from.getDate()}`
+            if (b.start === null || b.end === null || b.end <= b.start || (day !== null && localDate(b.start, tz) !== day)) failures.push(`${label}: bucket ${toDateString(b.from)} start ${b.start} end ${b.end}`)
+          }
+          if (g !== "hour" && !("value" in outcome(() => availableGranularities(guardedRange(range.from, range.to), c)))) failures.push(`${label}: availableGranularities ${JSON.stringify(outcome(() => availableGranularities(range, c)))}`)
+        }
+    expect(failures).toEqual([])
+  })
+
+  test("comparison and relative periods that would start before year 1 are invalid, and business-day comparisons of periods that end on 9999/12/31 end", () => {
+    // 今日が 1 年の初めの場合、過去 7 日間などは 0 年に始まる。区間を作れないため、不正な期間にする
+    const early = { today: makeDate(1, 1, 3)! }
+    expect(resolvePeriod({ kind: "relative", id: "last-7-days" }, early)).toEqual({ status: "invalid", reason: "invalid-date" })
+    expect(resolvePeriod({ kind: "relative", id: "last-month" }, early)).toEqual({ status: "invalid", reason: "invalid-date" })
+    const thisMonth = resolvePeriod({ kind: "relative", id: "this-month" }, early)
+    expect(thisMonth.status === "ready" && [toDateString(thisMonth.range.from), toDateString(thisMonth.range.to)]).toEqual(["0001-01-01", "0001-01-03"])
+    // 比較期間が 0 年に始まる場合は out-of-range（変更の前は、0 年の期間を ready で返すか、例外になった）
+    const businessCalendar = { isBusinessDay: (d: Date) => d.getDay() !== 0 && d.getDay() !== 6 }
+    const failures: string[] = []
+    for (const tz of [null, "Asia/Tokyo"]) {
+      const context = { today: makeDate(1, 2, 1)!, ...(tz ? { timeZone: tz, asOf: makeDate(1, 2, 1)!.getTime() } : {}) }
+      const period = resolvePeriod({ kind: "absolute", from: "0001-01-05", to: "0001-01-10" }, context)
+      if (period.status !== "ready") throw new Error("period")
+      for (const mode of ["previous-period", "previous-month", "previous-quarter", "previous-year"] as const)
+        for (const basis of [undefined, "calendar", "elapsed-days", "weekday", "business-days", "point-in-time", "elapsed-time"] as const) {
+          if (mode === "previous-period" && basis === "point-in-time") continue
+          const r = outcome(() => comparisonRange({ period: { ...period, range: guardedRange(period.range.from, period.range.to) }, mode, basis, context, businessCalendar }))
+          if (JSON.stringify(r) !== JSON.stringify({ value: { status: "invalid", reason: "out-of-range" } })) failures.push(`tz=${tz} ${mode} ${basis}: ${JSON.stringify(r).slice(0, 200)}`)
+        }
+      const year0 = new Date(2000, 0, 1)
+      year0.setFullYear(0, 11, 20)
+      year0.setHours(0, 0, 0, 0)
+      const custom = outcome(() => comparisonRange({ period, mode: "custom", custom: { from: year0, to: addDays(year0, 5) }, context }))
+      if (JSON.stringify(custom) !== JSON.stringify({ value: { status: "invalid", reason: "out-of-range" } })) failures.push(`tz=${tz} custom year 0: ${JSON.stringify(custom).slice(0, 200)}`)
+    }
+    // 製品が作った ready の期間で、開始日か終了日が Invalid Date、0 年、10000 年の場合：どの比較も out-of-range。
+    // a7d2a97 の営業日の比較（前月、前四半期、前年）は、終了日が Invalid Date の場合に繰り返しが終わらなかった
+    // （guardedRange が終了日を 10000 回読んだ時点で例外にして、検品を止める）
+    const nov = resolvePeriod({ kind: "absolute", from: "2026-11-01", to: "2026-11-30" }, { today: makeDate(2026, 12, 14)! })
+    if (nov.status !== "ready") throw new Error("period")
+    const badDates = [["Invalid Date", new Date(NaN)], ["0000-12-31", anyYear(0, 12, 31)], ["10000-01-01", anyYear(10000, 1, 1)]] as const
+    for (const [name, bad] of badDates)
+      for (const side of ["from", "to"] as const)
+        for (const mode of ["previous-period", "previous-month", "previous-quarter", "previous-year", "custom"] as const)
+          for (const basis of [undefined, "calendar", "elapsed-days", "weekday", "business-days", "point-in-time", "elapsed-time"] as const) {
+            if (mode === "previous-period" && basis === "point-in-time") continue
+            const range = side === "from" ? guardedRange(bad, nov.range.to) : guardedRange(nov.range.from, bad)
+            const custom = mode === "custom" ? { from: makeDate(2026, 10, 1)!, to: makeDate(2026, 10, 30)! } : undefined
+            const ctx = { today: makeDate(2026, 12, 14)!, timeZone: "Asia/Tokyo", asOf: makeDate(2026, 12, 14)!.getTime() }
+            const r = outcome(() => comparisonRange({ period: { ...nov, range }, mode, custom, basis, context: ctx, businessCalendar }))
+            if (JSON.stringify(r) !== JSON.stringify({ value: { status: "invalid", reason: "out-of-range" } })) failures.push(`period ${side}=${name} ${mode} ${basis}: ${JSON.stringify(r).slice(0, 200)}`)
+          }
+    // 曜日をそろえる比較で、暦でずらした開始日（0002/01/01）よりさらに前にずらした開始日が 0 年になる場合も out-of-range
+    // （a7d2a97 と main は、0000/12/26〜0001/12/26 を ready で返した）。1 年に始まる場合は ready
+    for (const [from, to, expected] of [["0002-01-01", "0003-01-01", "out-of-range"], ["0003-01-01", "0004-01-01", "0001-12-26..0002-12-26"]] as const) {
+      const ctx = { today: makeDate(4, 2, 1)! }
+      const p = resolvePeriod({ kind: "absolute", from, to }, ctx)
+      if (p.status !== "ready") throw new Error("period")
+      const r = outcome(() => comparisonRange({ period: p, mode: "previous-year", basis: "weekday", context: ctx }))
+      const got = "value" in r ? (r.value.status === "ready" ? `${toDateString(r.value.range.from)}..${toDateString(r.value.range.to)}` : r.value.status === "invalid" ? r.value.reason : r.value.status) : JSON.stringify(r)
+      if (got !== expected) failures.push(`${from}..${to} previous-year weekday: ${got}`)
+    }
+    // 9999/12/31 で終わる期間の営業日の比較：営業日を数える繰り返しが終わる（変更の前は、翌日の 10000 年の日付で終わらなかった）
+    const context = { today: makeDate(9999, 12, 31)! }
+    const period = resolvePeriod({ kind: "absolute", from: "9999-12-20", to: "9999-12-31" }, context)
+    if (period.status !== "ready") throw new Error("period")
+    for (const mode of ["previous-period", "previous-month", "previous-year"] as const) {
+      const r = outcome(() => comparisonRange({ period: { ...period, range: guardedRange(period.range.from, period.range.to) }, mode, basis: "business-days", context, businessCalendar }))
+      if (!("value" in r)) failures.push(`9999-12-20..31 ${mode} business-days: ${JSON.stringify(r).slice(0, 200)}`)
+    }
+    // 営業日を探す範囲の終わり（比較期間の開始日 + 日数 × 3 + 31 日）が 10000 年になる期間でも、2025 年の同じ長さの期間と同じ結果
+    // （分析の対象と重なるため overlap）。変更の前は、範囲の終わりの日付を空の文字列として比べ、営業日 0 日の ready（truncated）を返した
+    for (const len of [366, 401])
+      for (const mode of ["previous-month", "previous-quarter"] as const) {
+        const results = [["2025-06-01", makeDate(2027, 1, 31)!], ["9997-06-01", makeDate(9999, 12, 30)!]].map(([from, today]) => {
+          const start = fromDateString(from as string)!
+          const ctx = { today: today as Date }
+          const p = resolvePeriod({ kind: "absolute", from: from as string, to: toDateString(addDays(start, len - 1)) }, ctx)
+          if (p.status !== "ready") throw new Error("period")
+          const r = outcome(() => comparisonRange({ period: p, mode, basis: "business-days", context: ctx, businessCalendar }))
+          return "value" in r && r.value.status === "invalid" ? `invalid ${r.value.reason}` : JSON.stringify(r).slice(0, 200)
+        })
+        if (results[0] !== "invalid overlap" || results[1] !== results[0]) failures.push(`+${len}d ${mode} business-days: 2025=${results[0]} 9997=${results[1]}`)
+      }
+    expect(failures).toEqual([])
   })
 })

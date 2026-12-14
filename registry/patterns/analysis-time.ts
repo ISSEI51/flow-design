@@ -21,6 +21,17 @@ import { fromDateString, toDateString, type DateString } from "@/lib/date"
 const QUARTER = 15 * 60 * 1000
 const HOUR = 60 * 60 * 1000
 
+/**
+ * 年月日時分秒（UTC）のエポックからのミリ秒。Date.UTC は 0〜99 年を 1900〜1999 年として扱うため、1〜99 年の日付を正しく扱えない。
+ * setUTCFullYear で年を設定する（1〜9999 年のすべてで、Date.UTC と同じ値になる）。
+ */
+function utcEpoch(year: number, monthIndex: number, day: number, hour = 0, minute = 0, second = 0): number {
+  const t = new Date(0)
+  t.setUTCFullYear(year, monthIndex, day)
+  t.setUTCHours(hour, minute, second, 0)
+  return t.getTime()
+}
+
 const formatters = new Map<string, Intl.DateTimeFormat>()
 
 // タイムゾーンの名前の検査の結果。検査は Intl.DateTimeFormat を作るため時間がかかり（1 回あたり数十 µs）、区間ごとに呼ばれる。
@@ -59,6 +70,8 @@ function formatterFor(timeZone: string) {
       calendar: "gregory",
       numberingSystem: "latn",
       hourCycle: "h23",
+      // 紀元前の年（0001/01/01 の直前の時刻）を区別するため。紀元前 1 年は、年の数字だけでは 1 年と同じ "1" になる
+      era: "short",
       year: "numeric",
       month: "numeric",
       day: "numeric",
@@ -77,13 +90,14 @@ type LocalTime = { date: DateString; year: number; month: number; day: number; h
 function localTimeAt(epoch: number, timeZone: string): LocalTime {
   const parts = formatterFor(timeZone).formatToParts(new Date(epoch))
   const get = (t: string) => Number(parts.find((p) => p.type === t)!.value)
-  const year = get("year")
+  // 紀元前 n 年は、Date の年（0 年が紀元前 1 年）では 1 - n 年
+  const year = parts.find((p) => p.type === "era")?.value === "BC" ? 1 - get("year") : get("year")
   const month = get("month")
   const day = get("day")
   const hour = get("hour")
   const minute = get("minute")
   const second = get("second")
-  const asUtc = Date.UTC(year, month - 1, day, hour, minute, second)
+  const asUtc = utcEpoch(year, month - 1, day, hour, minute, second)
   const offsetMinutes = Math.round((asUtc - Math.floor(epoch / 1000) * 1000) / 60000)
   const pad = (n: number, l = 2) => String(n).padStart(l, "0")
   return { date: `${pad(year, 4)}-${pad(month)}-${pad(day)}`, year, month, day, hour, minute, offsetMinutes }
@@ -97,7 +111,7 @@ function zonedStartOfDay(date: DateString, timeZone: string): number {
   assertTimeZone(timeZone)
   const d = fromDateString(date)
   if (!d) throw new RangeError(`不正な日付です（${date}）`)
-  const utcMidnight = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+  const utcMidnight = utcEpoch(d.getFullYear(), d.getMonth(), d.getDate())
   // UTC からの時差は −12〜+14 時間。前後 15 時間を 15 分ずつ調べ、その日になる最初の時刻を探す。
   const guess = utcMidnight - localTimeAt(utcMidnight, timeZone).offsetMinutes * 60000
   for (let e = guess - 3 * HOUR; e <= guess + 27 * HOUR; e += QUARTER) {
@@ -182,5 +196,5 @@ function hourSlotsOf(date: DateString, timeZone: string): HourSlot[] {
   return slots
 }
 
-export { assertTimeZone, hourSlotsOf, hoursInDay, nextDayStart, isValidTimeZone, isoWithOffset, localTimeAt, offsetLabel, zonedStartOfDay }
+export { assertTimeZone, hourSlotsOf, hoursInDay, nextDayStart, isValidTimeZone, isoWithOffset, localTimeAt, offsetLabel, utcEpoch, zonedStartOfDay }
 export type { HourSlot, LocalTime }
