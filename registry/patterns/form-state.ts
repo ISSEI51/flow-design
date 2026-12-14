@@ -2,7 +2,7 @@
 
 import * as React from "react"
 
-import { useScopeGuard } from "@/patterns/scope-guard"
+import { usePresence, useScopeGuard } from "@/patterns/scope-guard"
 
 // Flow Design Form State（Patterns / Forms & Workflows）
 // 1 つの保存の単位（フォーム）の状態を持つ hook。定義と判断基準は docs/web/patterns/create-and-edit.md を参照。
@@ -265,13 +265,15 @@ export function useFormState<V extends FormValues>({
   // 描画の中の検証（evaluate）が、その描画の fields を使うため、描画の中で更新する
   fieldsRef.current = fields
   const names = React.useMemo(() => Object.keys(fields) as (keyof V & string)[], [fields])
-  // 世代。reset、スコープの変更、アンマウントで進める。古い世代の処理の結果は使わない
+  // 世代。reset、スコープの変更、本当のアンマウントで進める。古い世代の処理の結果は使わない
   const generation = React.useRef(0)
   const scopeRef = React.useRef(scopeKey)
   const submittingRef = React.useRef(false)
-  // 実行中の送信と、その結果を照合する世代。Suspense の再表示で、新しい世代に引き継ぐ（下のアンマウントの effect）。
-  // reset とスコープの変更で消す（その送信の結果は使わない。再表示でも引き継がない）
-  const submitOpRef = React.useRef<{ generation: number } | null>(null)
+  // 実行中の送信と、その結果を照合する世代。reset とスコープの変更で消す（その送信の結果は使わない）。
+  // <Activity> の再表示の時に、アンマウントと同じ処理で古い世代になっていれば、結果が不明にする（下の表示とアンマウントの effect）
+  const submitOpRef = React.useRef<{ generation: number; resets: number } | null>(null)
+  // reset とスコープの変更の回数。世代が本当のアンマウント（と <Activity> の非表示）だけで進んだかを見分ける
+  const resets = React.useRef(0)
   const optionsRef = React.useRef({ requireChanges })
 
   React.useLayoutEffect(() => {
@@ -413,6 +415,7 @@ export function useFormState<V extends FormValues>({
     scopeRef.current = scopeKey
     if (stateRef.current.owner === guard) return
     generation.current++
+    resets.current++
     cancelJobs()
     submittingRef.current = false
     submitOpRef.current = null
@@ -485,28 +488,26 @@ export function useFormState<V extends FormValues>({
   }, [asyncSignature, asyncDebounceMs, update])
 
 
-  // アンマウント：実行中の処理の結果を使わない。非同期の検証（effect が始めた処理）は cleanup の時点で中止する
-  // （StrictMode の effect の再実行では、setup が始め直す）。世代を進めるのは、本当のアンマウントの場合だけにする。
-  // StrictMode の effect の再実行（開発時）は、cleanup の直後に同じインスタンスで setup を実行し、state を残す。
-  // その前に利用者の操作で始めた保存を無効にすると、status が submitting のまま残り、もう一度保存できなくなる。
-  // 再実行の cleanup と setup は同じ同期の処理の中で続くため、cleanup の後の microtask で、setup が実行されていない場合だけ進める
-  // （react-dom 19.3.1 の doubleInvokeEffectsOnFiber で確かめた）。
-  // Suspense が内容を隠すと、cleanup が実行され、microtask で世代を進める（アンマウントと区別できない）。再表示では setup だけを
-  // 実行し、state（submitting）は残る。setup の時点で実行中の送信が古い世代なら、新しい世代に引き継ぎ、再表示の後に届いた結果を
-  // 反映する（useInstantSave と同じ）。非表示の間に届いた結果は、アンマウントの後の結果と区別できないため捨てる（submitting のまま残る）
-  const mountedRef = React.useRef(false)
+  // 表示と本当のアンマウント（usePresence。useAutosave と useScopeGuard と同じ規則）。
+  // - Suspense の非表示と StrictMode の effect の再実行（開発の build）は、アンマウントとして扱わない。世代を進めず、非同期の検証も
+  //   中止しない（Suspense の再表示では passive effect が実行されないため、中止すると検証が始め直されず、検証中のまま残る）。
+  //   隠している間に届いた送信の結果は保持し、再表示の commit の後に反映する（onSuccess と handleSubmit の Promise も、その時点）。
+  // - 本当のアンマウント（passive effect の cleanup の後の microtask で判定する）：世代を進め、非同期の検証を中止する。
+  //   実行中の送信は中止しない（save は signal を受け取らない）。保持していた結果と、その後に届いた結果は、表示に反映せず、onSuccess を
+  //   呼ばない。handleSubmit の Promise は実際の結果で解決する（保存できた場合だけ true）。
+  // - <Activity mode="hidden"> は passive effect の cleanup も実行するため、アンマウントと同じに扱う。再表示の setup で、実行中だった
+  //   送信は結果が不明にする（中止した世代の結果は反映できないため。submitting のまま残さない）
+  const presence = usePresence(() => {
+    generation.current++
+    cancelJobs()
+  })
   React.useLayoutEffect(() => {
-    mountedRef.current = true
     const op = submitOpRef.current
-    if (op && op.generation !== generation.current) op.generation = generation.current
-    return () => {
-      mountedRef.current = false
-      cancelJobs()
-      queueMicrotask(() => {
-        if (!mountedRef.current) generation.current++
-      })
-    }
-  }, [cancelJobs])
+    if (!op || op.generation === generation.current) return
+    submitOpRef.current = null
+    submittingRef.current = false
+    update((prev) => (prev.owner === guard && prev.status === "submitting" ? { ...prev, status: "unknown", formError: UNKNOWN_MESSAGE } : prev))
+  }, [guard, update])
 
   // ---------------------------------------------------------------- 操作
   const setValue = React.useCallback(
@@ -556,6 +557,7 @@ export function useFormState<V extends FormValues>({
     (values?: V) => {
       if (!isLive()) return false
       generation.current++
+      resets.current++
       cancelJobs()
       submittingRef.current = false
       submitOpRef.current = null
@@ -629,8 +631,9 @@ export function useFormState<V extends FormValues>({
    * - 保存できない（未入力、エラー、検証できなかった）：すべての項目のエラーを表示し、onBlocked を呼ぶ（最初の項目へのフォーカスなど）。
    * - 送信した時点の値を確定し、保存の処理に渡す。保存中に入力した値は、保存した値として扱わない。
    * - 保存の処理の例外：FormSaveError はその outcome。それ以外の例外は、サーバーで処理が終わっている可能性があるため unknown。
-   * - 保存の間に reset、スコープの変更、アンマウントがあった場合は、結果で状態を変えず、onSuccess を呼ばない（false）。
-   *   Suspense が内容を隠して再び表示した場合は、再表示の後に届いた結果を反映する（隠している間に届いた結果は使わない）。
+   * - 保存の間に reset、スコープの変更があった場合は、結果で状態を変えず、onSuccess を呼ばない（false）。
+   * - 保存の間に本当にアンマウントした場合は、結果で状態を変えず、onSuccess を呼ばず、Promise は実際の結果で解決する（保存できた場合だけ true）。
+   *   Suspense が内容を隠している間に届いた結果は、再表示の後に反映し、onSuccess を呼んで、その時点の値で Promise を解決する。
    */
   const handleSubmit = React.useCallback(
     (
@@ -659,7 +662,7 @@ export function useFormState<V extends FormValues>({
           return false
         }
         submittingRef.current = true
-        const op = { generation: generation.current }
+        const op = { generation: generation.current, resets: resets.current }
         submitOpRef.current = op
         const snapshot = s.values
         const submitValues = getSubmitValues()
@@ -674,49 +677,55 @@ export function useFormState<V extends FormValues>({
               ? { status: "failed", formError: error.message }
               : { status: "unknown", formError: error instanceof FormSaveError ? error.message : UNKNOWN_MESSAGE }
         }
-        // 古い世代の結果は使わない（別のレコード、別のスコープ、アンマウントの後、Suspense で隠している間）
-        if (op.generation !== generation.current || !mountedRef.current) return false
-        if (submitOpRef.current === op) submitOpRef.current = null
-        submittingRef.current = false
-        if (outcome.status === "success") {
-          const latest = stateRef.current
-          // 基準値：送信した項目はサーバーが保存した値、送信していない（非表示の）項目は以前の基準値のまま
-          const savedValues = { ...latest.baseline, ...submitValues, ...(outcome.values ?? {}) } as V
-          const changedWhileSaving = (Object.keys(fieldsRef.current) as (keyof V)[]).some(
-            (key) => key in submitValues && normalizeOf(key, latest.values[key]) !== normalizeOf(key, snapshot[key])
-          )
-          update((prev) => {
-            // 保存中に変えていない項目だけ、サーバーが保存した値（正規化した値）にそろえる
-            const values = { ...prev.values }
-            for (const key of Object.keys(outcome.values ?? {}) as (keyof V)[]) {
-              if (normalizeOf(key, prev.values[key]) === normalizeOf(key, snapshot[key])) values[key] = savedValues[key]
-            }
-            return { ...prev, values, baseline: savedValues, status: "succeeded", submitted: null, formError: null }
-          })
-          options.onSuccess?.(savedValues, { changedWhileSaving })
-          return true
-        }
-        if (outcome.status === "invalid") {
-          const server: Partial<Record<keyof V, ServerError>> = {}
-          for (const key of Object.keys(outcome.fieldErrors ?? {}) as (keyof V)[]) {
-            const message = outcome.fieldErrors?.[key]
-            if (message) server[key] = { message, key: normalizeOf(key, snapshot[key]) }
+        // 結果は表示している時点で反映する。Suspense で隠している間に届いた結果は、再表示の commit の後に反映する。
+        // 本当のアンマウントの後は、表示に反映せず、onSuccess を呼ばず、実際の結果を返す
+        const finish = (): boolean => {
+          // 古い世代の結果は使わない（別のレコード、別のスコープ、本当のアンマウントの後）。
+          // 本当のアンマウント（と <Activity> の非表示）だけで世代が進んだ場合は、保存できたかを返す。reset とスコープの変更の後は false
+          if (op.generation !== generation.current) return op.resets === resets.current && outcome.status === "success"
+          if (submitOpRef.current === op) submitOpRef.current = null
+          submittingRef.current = false
+          if (outcome.status === "success") {
+            const latest = stateRef.current
+            // 基準値：送信した項目はサーバーが保存した値、送信していない（非表示の）項目は以前の基準値のまま
+            const savedValues = { ...latest.baseline, ...submitValues, ...(outcome.values ?? {}) } as V
+            const changedWhileSaving = (Object.keys(fieldsRef.current) as (keyof V)[]).some(
+              (key) => key in submitValues && normalizeOf(key, latest.values[key]) !== normalizeOf(key, snapshot[key])
+            )
+            update((prev) => {
+              // 保存中に変えていない項目だけ、サーバーが保存した値（正規化した値）にそろえる
+              const values = { ...prev.values }
+              for (const key of Object.keys(outcome.values ?? {}) as (keyof V)[]) {
+                if (normalizeOf(key, prev.values[key]) === normalizeOf(key, snapshot[key])) values[key] = savedValues[key]
+              }
+              return { ...prev, values, baseline: savedValues, status: "succeeded", submitted: null, formError: null }
+            })
+            options.onSuccess?.(savedValues, { changedWhileSaving })
+            return true
           }
-          update((prev) => ({
-            ...prev,
-            status: "failed",
-            submitted: null,
-            server,
-            shown: add(prev.shown, ...(Object.keys(server) as (keyof V)[])),
-            formError: outcome.formError ?? null,
-          }))
+          if (outcome.status === "invalid") {
+            const server: Partial<Record<keyof V, ServerError>> = {}
+            for (const key of Object.keys(outcome.fieldErrors ?? {}) as (keyof V)[]) {
+              const message = outcome.fieldErrors?.[key]
+              if (message) server[key] = { message, key: normalizeOf(key, snapshot[key]) }
+            }
+            update((prev) => ({
+              ...prev,
+              status: "failed",
+              submitted: null,
+              server,
+              shown: add(prev.shown, ...(Object.keys(server) as (keyof V)[])),
+              formError: outcome.formError ?? null,
+            }))
+            return false
+          }
+          // 結果が不明な場合は、送信した値を残す（製品が、保存されたかを送信した値で確かめる）
+          update((prev) => ({ ...prev, status: outcome.status, submitted: outcome.status === "unknown" ? snapshot : null, formError: outcome.formError }))
           return false
         }
-        // 結果が不明な場合は、送信した値を残す（製品が、保存されたかを送信した値で確かめる）
-        update((prev) => ({ ...prev, status: outcome.status, submitted: outcome.status === "unknown" ? snapshot : null, formError: outcome.formError }))
-        return false
+        return presence.whenShown(finish, finish)
       },
-    [dirtyOf, getSubmitValues, isLive, listBlockers, normalizeOf, revealAll, update]
+    [dirtyOf, getSubmitValues, isLive, listBlockers, normalizeOf, presence, revealAll, update]
   )
 
   /** 製品が別の経路で保存した値を、基準値にする（下書きの再開、即時保存との組み合わせなど） */

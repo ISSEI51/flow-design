@@ -39,7 +39,7 @@ test("localized Gallery detail offers responsive and full screen controls", asyn
   await expect(page).toHaveURL(/fullscreen=1/)
   await page.getByRole("button", { name: "閉じる" }).click()
   await expect(page).not.toHaveURL(/fullscreen=1/)
-  const docsLink = page.getByRole("link", { name: /Docsで導入方法を見る/ })
+  const docsLink = page.getByRole("link", { name: /Docs で導入方法を見る/ })
   await expect(docsLink).toHaveAttribute("href", "/flow-design/ja/docs/pages/strategic-dashboard/")
   await docsLink.click()
   await expect(page).toHaveURL("/flow-design/ja/docs/pages/strategic-dashboard/")
@@ -309,13 +309,14 @@ test("Gallery Desktop keeps a 1440 px viewport, fits it in the stage, and scroll
   const percent = Math.floor(box.frameWidth / 1440 * 100)
   expect(percent).toBeLessThan(100)
   await expect(page.locator(".gallery-viewport-size")).toHaveText(`1440 × ${viewport.height} px · ${percent}%`)
-  await expect(page.locator(".gallery-status")).toHaveText("Scaled down so that the whole viewport fits. Choose Actual size to use it at 100%.")
+  await expect(page.locator(".gallery-status")).toHaveText("")
 
   const zoom = page.getByRole("button", { name: "Actual size" })
   await expect(zoom).toHaveAttribute("aria-pressed", "false")
   await zoom.click()
   await expect(zoom).toHaveAttribute("aria-pressed", "true")
   await expect(page.locator(".gallery-viewport-size")).toHaveText(/^1440 × \d+ px · 100%$/)
+  await expect(page.locator(".gallery-status")).toHaveText("Scroll sideways to see the right side. With a keyboard, focus the screen area and use the Left and Right Arrow keys, Home, or End.")
   box = await stageGeometry(page)
   expect(box.frameWidth).toBe(1440)
   expect(box.stageScrollX).toBeGreaterThan(0)
@@ -368,7 +369,7 @@ test("Gallery Mobile is interactive at 100% on 320 and 390 px windows and Deskto
     expect(box.frameRight).toBeLessThanOrEqual(width + 0.5)
     expect(box.stageScrollX).toBe(0)
     expect(box.pageScrollX).toBe(0)
-    await expect(page.locator(".gallery-status")).toHaveText("画面全体が収まるように縮小しています。「実寸」を選ぶと 100% で操作できます。")
+    await expect(page.locator(".gallery-status")).toHaveText("")
   }
 })
 
