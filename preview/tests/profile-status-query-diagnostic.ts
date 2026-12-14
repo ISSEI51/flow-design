@@ -5,7 +5,8 @@ import { installReauthFailureProbe, sanitizeReauthFailure } from "./reauth-failu
 
 // テストだけの診断（製品のコードには含まれない）。正式の Linux の WebKit の検品で、対象の test が失敗した場合の記録を保存する。
 // この注釈の spec の行番号は、診断を加えた時点のものである。main ced20d7 の spec では、:455・:464・:478・:534・:547・:548・:565 は
-// それぞれ 10 行後ろ（:465・:474・:488・:544・:557・:558・:575）、:410 は :428 にある。判定は題名と宣言の行からの差で行い、行番号には依らない
+// それぞれ 10 行後ろ（:465・:474・:488・:544・:557・:558・:575）、:410 は :428 にある。判定は題名と宣言の行からの差で行い、行番号には依らない。
+// その後の変更（課題 40 など）で行は移っている。現在の spec の test は、題名の定数（PROFILE_*_TITLE）で探す
 // 対象：Linux の pages-settings-profile.spec.ts の次の 2 件だけ（題名の完全一致）。webkit project では 2 件、webkit-mobile project では :478 だけ
 // （下の isProfileStatusQueryTarget）。ページの中の記録と、保存の条件は、2 件と 2 つの project で同じ。
 //   - :478「a status query sent before the change is executed …」
@@ -54,8 +55,11 @@ export const PROFILE_STATUS_QUERY_LIMIT_MS = 1500
 export const PROFILE_STATUS_QUERY_ENTRIES = 12
 /** :534 の最後の照会に到達するため、先頭12件とは別に保持する末尾の上限。 */
 export const PROFILE_STATUS_QUERY_TAIL = 8
-/** :534 の最後の断言（宣言行 + 31、元の :565）。 */
-export const RESENT_FINAL_FAILED_OFFSET = 31
+/**
+ * :534 の最後の断言（宣言行 + 26。元の :565 は宣言行 + 31）。本社営業部への切り替えを書き下した 6 行
+ * （選択の変更と文脈の文の確認）を、取得の完了まで待つ switchWorkspaceElsewhere の 1 行に替えた（課題 40）
+ */
+export const RESENT_FINAL_FAILED_OFFSET = 26
 const SPEC_FILE = "pages-settings-profile.spec.ts"
 
 type Row = Record<string, unknown>

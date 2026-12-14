@@ -30,10 +30,13 @@ export async function openProfile(page: Page) {
   await profileLoaded(page)
 }
 
-/** プロフィールの画面の取得が終わるまで待つ（同じ文書の中でカテゴリを移った後にも使う） */
-export async function profileLoaded(page: Page) {
-  await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花子")
-  await expect(page.getByTestId("preference-language")).toBeVisible()
+/**
+ * プロフィールの画面の取得が終わるまで待つ（同じ文書の中でカテゴリを移った後と、画面を作り直した後にも使う）。
+ * timeout は、取得を保留した間に待ち続けることを確かめる検品だけが渡す（既定は expect の既定の期限）
+ */
+export async function profileLoaded(page: Page, options: { timeout?: number } = {}) {
+  await expect(page.getByTestId("profile-name")).toHaveValue("佐藤 花子", options)
+  await expect(page.getByTestId("preference-language")).toBeVisible(options)
 }
 
 export async function openOrganization(page: Page) {
