@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react"
 import { Command, CommandCollection, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import type { Locale } from "./content"
 
-type Entry = { value: string; label: string; keywords: string[]; href: string; locale: Locale }
+type Entry = { value: string; label: string; keywords: string[]; searchTerms?: string[]; href: string; locale: Locale }
 function resultTitle(label: string): string {
   return label.replace(/ \| (?:Gallery \| Flow Design|Flow Design Docs|Flow Design)$/, "")
 }
@@ -28,7 +28,7 @@ export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; on
     setError(false)
     fetch(`${import.meta.env.BASE_URL}search-index.json`)
       .then((response) => { if (!response.ok) throw new Error("Index unavailable"); return response.json() as Promise<Entry[]> })
-      .then((items) => { if (active) setEntries(items) })
+      .then((items) => { if (active) setEntries(items.map((entry) => ({ ...entry, keywords: [...entry.keywords, ...(entry.searchTerms ?? [])] }))) })
       .catch(() => { if (active) setError(true) })
     return () => { active = false }
   }, [open])
