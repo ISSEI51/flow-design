@@ -239,6 +239,14 @@ export function galleryBlankShare(framing, imageHeight) {
 }
 
 /**
+ * Height of an element's screenshot: Playwright rounds the clip outward to whole pixels (enclosingIntRect, with a 0.001px tolerance),
+ * so the image can be 1px taller than the element (an element at a fractional top).
+ */
+export function galleryImageHeight(box) {
+  return Math.ceil(box.y + box.height - 1e-3) - Math.floor(box.y + 1e-3)
+}
+
+/**
  * Taller image heights to try for a listing image whose framing leaves much of it blank (the clean line is above a section with a
  * chart or a table that the frame's bottom edge cuts). The Gallery card is 16:10 and shows the image from its top left
  * (object-fit: cover), so the card shows an image up to `width / aspect` tall whole, scaled to the card's size; a taller image would be

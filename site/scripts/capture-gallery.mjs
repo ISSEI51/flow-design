@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
 const locale = process.argv[2] === "en" ? "en" : "ja"
@@ -179,28 +179,28 @@ async function measureFraming(frame) {
 }
 
 // The frame height follows the stage, whose height follows the capture page's height (gallery.css); the page height is changed by the
-// difference and checked against the iframe and the frame's own window.
+// difference and checked against the iframe and the frame's own window. Heights here are image heights (galleryImageHeight).
 async function setImageHeight(page, frame, base, height) {
   const iframe = page.locator(".managed-preview iframe")
   let viewportHeight = base.viewportHeight + (height - base.imageHeight)
   for (let attempt = 0; attempt < 3; attempt++) {
     await page.setViewportSize({ width: 1920, height: viewportHeight })
-    await page.waitForFunction((target) => Math.abs(document.querySelector(".managed-preview iframe").getBoundingClientRect().height - target) < 0.5, height, { timeout: 2_000 }).catch(() => {})
-    const actual = (await iframe.boundingBox()).height
-    if (Math.abs(actual - height) < 0.5) break
-    viewportHeight += Math.round(height - actual)
+    await page.waitForFunction((target) => Math.abs(document.querySelector(".managed-preview iframe").getBoundingClientRect().height - target) < 0.5, height - base.outside, { timeout: 2_000 }).catch(() => {})
+    const actual = galleryImageHeight(await iframe.boundingBox())
+    if (actual === height) break
+    viewportHeight += height - actual
   }
-  const actual = (await iframe.boundingBox()).height
-  if (Math.abs(actual - height) >= 0.5) throw new Error(`The managed frame did not reach ${height}px (${actual}px)`)
-  await frame.waitForFunction((inner) => window.innerHeight === inner, height - base.chrome, { timeout: 5_000 })
+  const box = await iframe.boundingBox()
+  if (galleryImageHeight(box) !== height) throw new Error(`The managed frame did not reach an image height of ${height}px (${JSON.stringify(box)})`)
+  await frame.waitForFunction((inner) => window.innerHeight === inner, Math.round(box.height) - base.chrome, { timeout: 5_000 })
   await frame.evaluate(async () => { await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))) })
 }
 
 async function frameListingImage(page, frame) {
   const { listingFrame } = manifest
-  const iframe = page.locator(".managed-preview iframe")
-  const imageHeight = Math.round((await iframe.boundingBox()).height)
-  const base = { viewportHeight: page.viewportSize().height, imageHeight, chrome: imageHeight - await frame.evaluate(() => window.innerHeight) }
+  const box = await page.locator(".managed-preview iframe").boundingBox()
+  const imageHeight = galleryImageHeight(box)
+  const base = { viewportHeight: page.viewportSize().height, imageHeight, outside: imageHeight - Math.round(box.height), chrome: Math.round(box.height) - await frame.evaluate(() => window.innerHeight) }
   const tried = [{ height: imageHeight, framing: await measureFraming(frame) }]
   tried[0].blank = galleryBlankShare(tried[0].framing, imageHeight)
   if (tried[0].blank > listingFrame.retryBlankShare) {
@@ -218,6 +218,7 @@ async function frameListingImage(page, frame) {
   const hidden = await hideBelowCuts(frame, framing.filter((entry) => entry.changed).map(({ index, cut }) => ({ index, cut })))
   return {
     defaultHeight: imageHeight, imageHeight: chosen.height, reason: chosen.reason, blank: round(galleryBlankShare(framing, chosen.height)),
+    iframe: { top: round(box.y), height: round(box.height), outsideRows: base.outside, frameChrome: base.chrome },
     tried: tried.map((entry) => ({ height: entry.height, blank: round(entry.blank) })),
     areas: framing.map((entry) => ({ ...entry, ...(hidden.find((item) => item.index === entry.index) ?? { hiddenElements: 0, hiddenTextNodes: 0 }) })),
   }

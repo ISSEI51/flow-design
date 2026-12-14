@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
 
 const origin = "http://127.0.0.1:5199"
 
@@ -221,4 +221,11 @@ test("a listing image keeps its height when it is not much blank, or when a tall
   assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.3 }, { height: 765, blank: 0.27 }]), { height: 755, reason: "no-taller-fit" })
   // no height reaches 10%, but one is clearly less blank: the first of the least blank heights
   assert.deepEqual(galleryFrameHeight([{ height: 755, blank: 0.45 }, { height: 800, blank: 0.2 }, { height: 850, blank: 0.2 }, { height: 900, blank: 0.3 }]), { height: 800, reason: "least-blank" })
+})
+
+test("the image height is the screenshot's, rounded outward as Playwright clips it", () => {
+  // the managed frame at a fractional top: 754px of frame, 755 rows in the image
+  assert.equal(galleryImageHeight({ y: 145.5, height: 754 }), 755)
+  assert.equal(galleryImageHeight({ y: 145, height: 754 }), 754)
+  assert.equal(galleryImageHeight({ y: 145.0004, height: 754 }), 754)
 })
