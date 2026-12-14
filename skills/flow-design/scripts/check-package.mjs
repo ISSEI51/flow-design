@@ -13,12 +13,12 @@ const errors = []
 const markdown = new Map()
 const bytes = {}
 const sourcePaths = new Set()
-const sourceCommit = "48d9cdaaa0dd567de38aa4855a76e673c882f67d"
 const sourcePrefix = "https://github.com/ISSEI51/flow-design/"
 const rawPrefix = "https://raw.githubusercontent.com/ISSEI51/flow-design/"
 const registryPrefix = "https://issei51.github.io/flow-design/r/"
 const manifestPath = "registry/releases/manifest.json"
 // The Registry pin is one statement in SKILL.md; the frontmatter registry-version must match it.
+// Every Flow Design source link uses the release commit named in the pin, so each document matches its Registry version.
 const pinPattern = /^This Skill version uses Flow Design Registry `(v\d+\.\d+\.\d+)`; later Registry versions are not validated with it\. `<registry>` in this Skill means `https:\/\/issei51\.github\.io\/flow-design\/r\/(v\d+\.\d+\.\d+)`\. The authoritative SHA-256 list is \[the release manifest\]\(https:\/\/github\.com\/ISSEI51\/flow-design\/blob\/([0-9a-f]{40})\/registry\/releases\/manifest\.json\)\./gm
 let release = null
 let releaseCommit = null
@@ -81,10 +81,10 @@ for (const [file, contents] of markdown) {
   for (const [url] of contents.matchAll(/https:\/\/[^\s)`"]+/g)) {
     if (url.startsWith(rawPrefix)) {
       const [revision, ...parts] = url.slice(rawPrefix.length).split("/")
-      if (revision !== sourceCommit || parts.length === 0) {
-        errors.push(file + ": raw source URL must use the fixed commit: " + url)
+      if (!releaseCommit || revision !== releaseCommit || parts.length === 0) {
+        errors.push(file + ": raw source URL must use the release commit of the Registry pin: " + url)
       } else if (parts[0] !== "<path>") {
-        sourcePaths.add(sourceCommit + ":" + parts.join("/").split("#")[0])
+        sourcePaths.add(releaseCommit + ":" + parts.join("/").split("#")[0])
       }
     }
     if (url.startsWith(registryPrefix)) {
@@ -102,9 +102,8 @@ for (const [file, contents] of markdown) {
     const path = link.split("#")[0]
     if (path.startsWith(sourcePrefix)) {
       const [, kind, revision, ...parts] = path.slice(sourcePrefix.length - 1).split("/")
-      const manifestLink = kind === "blob" && revision === releaseCommit && parts.join("/") === manifestPath
-      if (!manifestLink && ((kind !== "blob" && kind !== "tree") || revision !== sourceCommit || parts.length === 0)) {
-        errors.push(file + ": Flow Design source link must use the fixed commit: " + link)
+      if ((kind !== "blob" && kind !== "tree") || !releaseCommit || revision !== releaseCommit || parts.length === 0) {
+        errors.push(file + ": Flow Design source link must use the release commit of the Registry pin: " + link)
       } else {
         sourcePaths.add(revision + ":" + parts.join("/"))
       }
