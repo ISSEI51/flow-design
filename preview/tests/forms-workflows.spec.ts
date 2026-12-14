@@ -233,7 +233,11 @@ test.describe("Create & Edit: validation and the save button", { tag: "@webkit" 
     await code.fill("C-0001")
     // 入力が止まってから（400ms）確かめ始める。結果が届くまで保存できない（応答を保留している間に確かめる）
     await expect.poll(() => heldCount(page, { kind: "check", key: "C-0001" })).toBe(1)
-    await expect(page.getByTestId("ce-code-status")).toContainText("確かめています")
+    // 確認中は入力欄の中に示し、項目の説明の文は変えない（下の要素を動かさない。#66）。文は読み上げの領域で伝える
+    await expect(page.getByTestId("ce-code-checking")).toBeVisible()
+    await expect(page.getByTestId("ce-code-check-status")).toHaveText("登録済みのコードと重ならないかを確かめています")
+    await expect(page.locator("#ce-code")).toHaveAccessibleDescription(/登録済みのコードと重ならないかを確かめています/)
+    await expect(page.getByTestId("ce-code-status")).toHaveText("C-0123 の形。ほかの顧客と同じコードは使えません")
     await disabled(submit)
     // 確認の途中で値を変える。古い値（C-0001）の結果を使わない
     await code.fill("C-0098")
@@ -416,6 +420,25 @@ test.describe("Create & Edit: validation and the save button", { tag: "@webkit" 
 
 // H1：asyncFailure "allow" の例。入力中の確認ができなくても保存でき、保存の時にサーバーが同じ確認を行う
 test.describe("Create & Edit: asyncFailure allow", { tag: "@webkit" }, () => {
+  test("checking is shown inside the field; the form below does not move and the state reaches assistive technology (#66)", async ({ page }) => {
+    await page.goto("/#/create-edit")
+    await fast(page)
+    const demo = page.getByTestId("invite-demo")
+    // 応答しない確認：期限（3000ms）まで確認中が続く
+    await page.getByRole("group", { name: "入力中の確認（模擬のサーバー）" }).getByRole("radio", { name: "応答しない" }).check()
+    const submit = demo.getByTestId("invite-submit")
+    const before = (await submit.boundingBox())!.y
+    await demo.locator("#invite-email").fill("checking@example.com")
+    // 確認が始まった（validateAsync を呼んだ）後、描画が終わってから位置を測る
+    await expect.poll(async () => (await requests(page, "check-invited-email")).length).toBeGreaterThan(0)
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+    const during = (await submit.boundingBox())!.y
+    expect(during, "the invite button moved while the email was being checked").toBeCloseTo(before, 0)
+    await expect(demo.getByTestId("invite-email-checking")).toBeVisible()
+    await expect(demo.getByTestId("invite-email-check-status")).toHaveText("招待済みかを確かめています")
+    await expect(demo.locator("#invite-email")).toHaveAccessibleName("招待する担当者のメールアドレス")
+  })
+
   test("a failed check does not block inviting; the server rejects a duplicate on save; the message does not ask to check again", async ({ page }) => {
     await page.goto("/#/create-edit")
     await fast(page)
