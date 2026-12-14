@@ -13,8 +13,10 @@ import { collectPageErrors } from "./page-errors"
 //    ResizeObserver に届く前に、集計の結果で見出しの期間の行が変わり、トリガーがさらに上へ動く。次の描画の更新で、その ResizeObserver の
 //    callback の中で Floating UI が --available-height を変え、popup の高さが同じ通知の処理の中で変わり、ブラウザが通知の持ち越しを
 //    報告する（最後の段階は推測。報告は毎回は起きない）。
-//    この検品は、画面の幅と高さを webkit-mobile と同じ 393×659 にし（popup の高さが --available-height で決まる）、期間の Select を開いて
-//    Escape で閉じる（選択を変えないため、集計は再取得しない）。閉じる前に、popup に見た目を変えない 60 s の animation（Web Animations）を
+//    この検品は、画面の幅を webkit-mobile と同じ 393、高さを 601 にし（popup の高さが --available-height で決まる）、期間の Select を開いて
+//    Escape で閉じる（選択を変えないため、集計は再取得しない）。高さの 601 は、記録の時点の 393×659 と、トリガーから画面の下端までの
+//    距離（利用できる高さ、約 347px）を同じにする値。見出しの「現在 … と 前月 …」の 2 行（58px）は、表示中の値の期間が選んだ期間と
+//    同じ場合は示さなくなったため、その分だけ画面を低くする。閉じる前に、popup に見た目を変えない 60 s の animation（Web Animations）を
 //    加え、閉じる動きを終わらせない（Base UI は、popup の有限の animation がすべて終わるまで data-ending-style を保つ。CSS の transition が
 //    始まったかどうかに依存しない）。
 //    その後、見出しの期間の行を 4px 上へずらし（1 回目の移動）、popup の位置の更新（Positioner の style の変化）を MutationObserver で
@@ -26,7 +28,7 @@ import { collectPageErrors } from "./page-errors"
 // 2. 開いている間：popup はトリガーに付いて動く（追跡を止めるのは閉じた後だけ）。
 // 3. 閉じる途中に開き直した後：popup はトリガーに付いて動く（追跡を再開する）。
 //    2 と 3 は、popup とトリガーの縦の距離が移動の前後で変わらないこと（差が 1px 未満）を確かめる。
-//    2 と 3 は画面の高さを 800 にし、利用できる高さ（約 490px）を popup の高さの上限（24rem）より大きく保つ。トリガーを動かしても
+//    2 と 3 は画面の高さを 800 にし、利用できる高さ（約 550px）を popup の高さの上限（24rem）より大きく保つ。トリガーを動かしても
 //    popup の高さは変わらない（前提として確かめる）。開いている間に popup の高さが変わる経路は、Select の既定の動き（追跡する）のままで、
 //    Linux の WebKit で同じ報告が起きた（CI の run 48550751006、393×659、1 回）。この経路は検品の対象外にする。
 
@@ -59,8 +61,8 @@ const popupState = (page: Page) =>
     { selector: POPUP, trigger: TRIGGER }
   )
 
-// 比較の画面を幅 393 で開き（高さの既定は 659）、ResizeObserver の報告の記録を始め、期間の Select を開いて popup に印を付ける
-async function openPeriodSelect(page: Page, height = 659) {
+// 比較の画面を幅 393 で開き（高さの既定は 601）、ResizeObserver の報告の記録を始め、期間の Select を開いて popup に印を付ける
+async function openPeriodSelect(page: Page, height = 601) {
   await page.setViewportSize({ width: 393, height })
   await page.goto("/#/pages-comparison-report?route=analytics.comparison&period=this-month&comparison=previous-month")
   await page.waitForFunction(() => window.__fdReference !== undefined)
