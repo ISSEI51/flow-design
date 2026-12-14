@@ -12,11 +12,11 @@
       "body": "理解、判断、行動が自然につながるデザインシステム。",
       "links": [
         {
-          "label": "Get Started",
-          "target": "docs"
+          "label": "思想を読む",
+          "target": "philosophy"
         },
         {
-          "label": "Galleryを見る",
+          "label": "Gallery を見る",
           "target": "gallery"
         }
       ]
@@ -29,8 +29,8 @@
       "body": "A design system for clear understanding, confident decisions, and natural action.",
       "links": [
         {
-          "label": "Get Started",
-          "target": "docs"
+          "label": "Read the philosophy",
+          "target": "philosophy"
         },
         {
           "label": "Explore the gallery",
@@ -81,7 +81,7 @@
       "description": "Flow Designの技術構成と確定済みの設計資料。",
       "eyebrow": "DOCUMENTATION",
       "heading": "設計から実装まで。",
-      "body": "Foundation、Components、Patterns、Pages の4層を、既存の資料とソースコードから確認できます。",
+      "body": "目的に合う部品・パターン・画面を探し、設計判断と導入方法を確認できます。",
       "links": [
         {
           "label": "技術構成を読む",
@@ -94,7 +94,7 @@
       "description": "Architecture and established design documents for Flow Design.",
       "eyebrow": "DOCUMENTATION",
       "heading": "From design to implementation.",
-      "body": "Explore the four layers—Foundation, Components, Patterns, and Pages—through the existing documents and source code.",
+      "body": "Find components, patterns, and pages for your goal, then review their design decisions and installation guidance.",
       "links": [
         {
           "label": "Read the architecture",
@@ -3397,6 +3397,7 @@
   },
   {
     "id": "docs-pattern-period-comparison",
+    "searchTerms": { "ja": ["期間比較"] },
     "published": false,
     "path": "docs/patterns/period-comparison",
     "source": "docs/web/patterns/period-comparison.md",

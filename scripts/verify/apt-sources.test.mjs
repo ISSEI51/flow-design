@@ -1,0 +1,124 @@
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { UBUNTU_URI, planSources, prune, sourceUris } from "./apt-sources.mjs"
+
+// The two sources of the GitHub ubuntu-24.04 image as its apt-get update lists them (run 48795095397, pages-chromium-1:
+// "Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist", "Err:6 https://packages.microsoft.com/ubuntu/24.04/prod noble InRelease 403").
+const UBUNTU_SOURCES = `Types: deb
+URIs: mirror+file:/etc/apt/apt-mirrors.txt
+Suites: noble noble-updates noble-backports
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+Types: deb
+URIs: mirror+file:/etc/apt/apt-mirrors.txt
+Suites: noble-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+`
+const MICROSOFT_LIST = "deb [arch=amd64,armhf,arm64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n"
+
+function aptRoot(files, main = "# Ubuntu sources have moved to /etc/apt/sources.list.d/ubuntu.sources\n") {
+  const root = mkdtempSync(join(tmpdir(), "flow-apt-sources-"))
+  mkdirSync(join(root, "etc/apt/sources.list.d"), { recursive: true })
+  writeFileSync(join(root, "etc/apt/sources.list"), main)
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(root, "etc/apt/sources.list.d", name), text)
+  return root
+}
+
+test("source URIs are read from one-line and deb822 files, and only the Ubuntu archive matches", () => {
+  assert.deepEqual(sourceUris(UBUNTU_SOURCES, "sources"), ["mirror+file:/etc/apt/apt-mirrors.txt", "mirror+file:/etc/apt/apt-mirrors.txt"])
+  assert.deepEqual(sourceUris(MICROSOFT_LIST, "list"), ["https://packages.microsoft.com/ubuntu/24.04/prod"])
+  assert.deepEqual(sourceUris("# deb http://example.com/x noble main\ndeb-src http://azure.archive.ubuntu.com/ubuntu/ noble main # note\n", "list"),
+    ["http://azure.archive.ubuntu.com/ubuntu/"])
+  assert.deepEqual(sourceUris("Types: deb\nURIs: http://archive.ubuntu.com/ubuntu http://ppa.launchpadcontent.net/x/y/ubuntu\n", "sources"),
+    ["http://archive.ubuntu.com/ubuntu", "http://ppa.launchpadcontent.net/x/y/ubuntu"])
+  for (const uri of ["mirror+file:/etc/apt/apt-mirrors.txt", "http://azure.archive.ubuntu.com/ubuntu/", "http://us-west-2.ec2.archive.ubuntu.com/ubuntu",
+    "http://security.ubuntu.com/ubuntu", "http://ports.ubuntu.com/ubuntu-ports"]) assert.match(uri, UBUNTU_URI, uri)
+  for (const uri of ["https://packages.microsoft.com/ubuntu/24.04/prod", "http://ppa.launchpadcontent.net/git-core/ppa/ubuntu",
+    "http://archive.ubuntu.com.example.org/ubuntu", "mirror+file:/tmp/other.txt", "http://archive.ubuntu.com/other"]) assert.doesNotMatch(uri, UBUNTU_URI, uri)
+})
+
+test("prune moves the packages.microsoft.com source aside and keeps the Ubuntu archive", () => {
+  const root = aptRoot({ "ubuntu.sources": UBUNTU_SOURCES, "microsoft-prod.list": MICROSOFT_LIST, "notes.txt": "not a source\n", "empty.list": "# nothing\n" })
+  try {
+    const result = prune(root)
+    assert.equal(result.changed, true)
+    assert.deepEqual(result.remove.map((entry) => [entry.path.replace(root, ""), entry.uris]),
+      [["/etc/apt/sources.list.d/microsoft-prod.list", ["https://packages.microsoft.com/ubuntu/24.04/prod"]]])
+    assert.deepEqual(result.keep.map((entry) => entry.path.replace(root, "")), ["/etc/apt/sources.list.d/empty.list", "/etc/apt/sources.list.d/ubuntu.sources"])
+    assert.equal(existsSync(join(root, "etc/apt/sources.list.d/microsoft-prod.list")), false)
+    assert.equal(readFileSync(join(root, "etc/apt/sources.list.d.unused/microsoft-prod.list"), "utf8"), MICROSOFT_LIST)
+    assert.equal(readFileSync(join(root, "etc/apt/sources.list.d/ubuntu.sources"), "utf8"), UBUNTU_SOURCES)
+    assert.ok(existsSync(join(root, "etc/apt/sources.list.d/notes.txt")), "a file apt does not read is left alone")
+    // A second run changes nothing.
+    assert.equal(prune(root).changed, false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test("prune removes a file that mixes the Ubuntu archive with another host, and fails when no Ubuntu source remains", () => {
+  const mixed = aptRoot({ "ubuntu.sources": UBUNTU_SOURCES, "mixed.sources": "Types: deb\nURIs: http://archive.ubuntu.com/ubuntu https://example.com/apt\n" })
+  try {
+    assert.deepEqual(prune(mixed).remove.map((entry) => entry.path.replace(mixed, "")), ["/etc/apt/sources.list.d/mixed.sources"])
+  } finally { rmSync(mixed, { recursive: true, force: true }) }
+  const none = aptRoot({ "microsoft-prod.list": MICROSOFT_LIST })
+  try {
+    assert.throws(() => prune(none), /no Ubuntu archive source would remain/)
+    assert.ok(existsSync(join(none, "etc/apt/sources.list.d/microsoft-prod.list")), "nothing is moved when the check fails")
+  } finally { rmSync(none, { recursive: true, force: true }) }
+  // The Ubuntu archive in sources.list itself counts, and sources.list is never changed.
+  const legacy = aptRoot({ "microsoft-prod.list": MICROSOFT_LIST }, "deb http://azure.archive.ubuntu.com/ubuntu/ noble main\n")
+  try {
+    const result = prune(legacy)
+    assert.equal(result.ubuntuUris, 1)
+    assert.equal(result.remove.length, 1)
+    assert.equal(readFileSync(join(legacy, "etc/apt/sources.list"), "utf8"), "deb http://azure.archive.ubuntu.com/ubuntu/ noble main\n")
+  } finally { rmSync(legacy, { recursive: true, force: true }) }
+})
+
+test("planSources keeps a file without URIs and counts the Ubuntu URIs that remain", () => {
+  const plan = planSources({ files: [{ path: "/a.list", name: "a.list", text: "" }, { path: "/b.list", name: "b.list", text: MICROSOFT_LIST }], main: "" })
+  assert.deepEqual(plan.keep.map((entry) => entry.path), ["/a.list"])
+  assert.equal(plan.ubuntuUris, 0)
+})
+
+test("the command changes nothing without /etc/apt and reports a failure with exit 1", () => {
+  const empty = mkdtempSync(join(tmpdir(), "flow-apt-sources-none-"))
+  const none = aptRoot({ "microsoft-prod.list": MICROSOFT_LIST })
+  const root = aptRoot({ "ubuntu.sources": UBUNTU_SOURCES, "microsoft-prod.list": MICROSOFT_LIST })
+  try {
+    const run = (...args) => spawnSync(process.execPath, ["scripts/verify/apt-sources.mjs", ...args], { encoding: "utf8" })
+    const skipped = run("prune", empty)
+    assert.equal(skipped.status, 0, skipped.stderr)
+    assert.match(skipped.stdout, /"changed":false,"reason":".*etc\/apt does not exist"/)
+    const failed = run("prune", none)
+    assert.equal(failed.status, 1)
+    assert.match(failed.stderr, /no Ubuntu archive source would remain/)
+    const pruned = run("prune", root)
+    assert.equal(pruned.status, 0, pruned.stderr)
+    assert.match(pruned.stdout, /^apt sources: \{"changed":true,/)
+    assert.match(pruned.stdout, /packages\.microsoft\.com/)
+    assert.equal(run("clean").status, 2)
+  } finally {
+    for (const dir of [empty, none, root]) rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("every browser install in Quality removes the unused apt sources first", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/quality.yml", import.meta.url), "utf8")
+  const installs = [...workflow.matchAll(/^ {6}- run: npx playwright install --with-deps .*$/gm)]
+  assert.equal(installs.length, 2, "registry-install and site-browser")
+  for (const install of installs) {
+    const before = workflow.slice(0, install.index).trimEnd().split("\n").at(-1)
+    assert.equal(before, "      - run: node scripts/verify/apt-sources.mjs prune", install[0])
+  }
+  const lane = readFileSync(new URL("./parallel-lane.sh", import.meta.url), "utf8")
+  const prunePos = lane.indexOf("node scripts/verify/apt-sources.mjs prune")
+  assert.ok(prunePos > lane.indexOf("event browser-install-start"), "the lane records the pruning inside its install phase")
+  assert.ok(prunePos < lane.indexOf('npx playwright install --with-deps "${BROWSERS[@]}"'))
+  assert.match(workflow, /scripts\/verify\/apt-sources\.test\.mjs/, "static runs this test")
+})
