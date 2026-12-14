@@ -9,7 +9,7 @@ type RegistryRecord = {
   name: string
   document: string
   auxiliary: boolean
-  files: { path: string }[]
+  files: { path: string; target: string }[]
   registryDependencies: string[]
   npmDependencies: string[]
   install: null | { command: string; namespace: string; url: string; version: string }
@@ -147,7 +147,7 @@ function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
   }, [page.source])
   return <section className="docs-section" aria-labelledby="docs-installation"><h2 id="docs-installation">{locale === "ja" ? "導入" : "Installation"}</h2>
     {item?.install ? <><p>{locale === "ja" ? <>初めて導入するときは、先に<a href={pageUrl(locale, "docs-get-started")}>はじめる</a>の手順で Registry を登録します。</> : <>Before your first install, register the Registry as shown in <a href={pageUrl(locale, "docs-get-started")}>Get Started</a>.</>}</p><CopyBlock code={item.install.command} locale={locale}/><p>{locale === "ja" ? "バージョン" : "Version"}: <code>{item.install.version}</code></p></> : <p>{locale === "ja" ? "このアイテムの CLI 導入コマンドは、Registry の検品が完了してから表示します。" : "The CLI installation command appears after Registry validation for this item."}</p>}
-    {item && <><p>{locale === "ja" ? "導入ファイル" : "Installed files"}: {item.files.map((file) => file.path).join(", ")}</p>{item.registryDependencies.length > 0 && <p>Registry dependencies: {item.registryDependencies.join(", ")}</p>}{item.npmDependencies.length > 0 && <p>npm dependencies: {item.npmDependencies.join(", ")}</p>}</>}
+    {item && <><p>{locale === "ja" ? "導入ファイル" : "Installed files"}: {item.files.map((file) => file.target).join(", ")}</p>{item.registryDependencies.length > 0 && <p>Registry dependencies: {item.registryDependencies.join(", ")}</p>}{item.npmDependencies.length > 0 && <p>npm dependencies: {item.npmDependencies.join(", ")}</p>}</>}
   </section>
 }
 

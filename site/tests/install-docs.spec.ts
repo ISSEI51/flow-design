@@ -45,12 +45,18 @@ test("Get Started lists the numbered install steps, including the Registry regis
   }
 })
 
-test("an item's Installation section points to Get Started for the Registry registration", async ({ page }) => {
+test("an item's Installation section points to Get Started and lists where the CLI writes the files", async ({ page }) => {
   const command = (await expectedSteps())[2]
-  for (const [locale, link] of [["ja", "はじめる"], ["en", "Get Started"]] as const) {
+  const catalog = JSON.parse(await readFile(resolve(root, "site/dist/r/catalog.json"), "utf8")) as { items: { name: string; files: { path: string; target: string }[] }[] }
+  const [file] = catalog.items.find((item) => item.name === "button")!.files
+  expect(file).toMatchObject({ path: "registry/components/ui/button.tsx", target: "src/flow-design/components/ui/button.tsx" })
+  for (const [locale, link, label] of [["ja", "はじめる", "導入ファイル"], ["en", "Get Started", "Installed files"]] as const) {
     await page.goto(`${locale}/docs/components/button/`)
     const section = page.locator("section[aria-labelledby='docs-installation']")
     await expect(section.locator("pre code")).toHaveText(command)
+    // A new shadcn project already has its own src/components/ui/button.tsx, so the page must name the Flow Design file.
+    await expect(section.getByText(`${label}: ${file.target}`)).toBeVisible()
+    await expect(section.getByText(file.path)).toHaveCount(0)
     await expect(section.getByRole("link", { name: link })).toHaveAttribute("href", `/flow-design/${locale}/docs/get-started/`)
   }
 })
