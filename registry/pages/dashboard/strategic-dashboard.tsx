@@ -552,6 +552,9 @@ function StrategicDashboard({
   const reasonText = sharedReason && !conditionsShowReason ? (en ? `Change ${comparisons[0].label} is not shown (${sharedReason})` : `${comparisons[0].label}の増減は示していません（${sharedReason}）`) : null
   const reasonInStale = reasonText !== null && st === "refreshing" && resultReason !== null
   const reasonNote = reasonText !== null && !reasonInStale ? reasonText : null
+  // 更新中の表示に添える理由。英語は短くする（指標の値の「Cannot compare」と同じ語）。更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）。
+  // 1280px の画面で、"Change vs. previous month is not shown (…)" を添えた文は Linux の Chromium の文字（DejaVu Sans 12px）で 968px になり、折り返した（CI の run 49397553410）
+  const staleReasonText = reasonInStale ? (en ? `Not compared (${sharedReason})` : reasonText) : null
   return (
     <div ref={pageRoot} className="min-w-0">
     <PageLayout width="wide" className={className} data-testid="strategic-dashboard">
@@ -599,7 +602,7 @@ function StrategicDashboard({
           {...regionLabelsOf(locale)}
           title={en ? "Key metrics" : "主要な指標"}
           status={st}
-          staleLabel={overview.staleLabel && reasonInStale ? <>{overview.staleLabel}{en ? " · " : "・"}<span data-testid="strategic-comparison-stale">{reasonText}</span></> : overview.staleLabel}
+          staleLabel={overview.staleLabel && reasonInStale ? <>{overview.staleLabel}{en ? " · " : "・"}<span data-testid="strategic-comparison-stale">{staleReasonText}</span></> : overview.staleLabel}
           error={regionErrorOf(overview, en ? "Key metrics" : "主要な指標", locale)}
           conditions={
             scopeNote || reasonNote ? (

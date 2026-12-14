@@ -586,9 +586,9 @@ test.describe("Strategic Dashboard", { tag: "@webkit" }, () => {
     await page.evaluate(() => window.__fdReference!.control.hold("analytics.values"))
     await choose(page, page.getByRole("combobox", { name: "Period" }), "Last month")
     await waitForStaleLine(overview)
-    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("Change vs. previous month is not shown (today's data is still being aggregated)")
+    await expect(page.getByTestId("strategic-comparison-stale")).toHaveText("Not compared (today's data is still being aggregated)")
     // 範囲の区切りは、期間の選択と同じ " – "（「〜」を使わない）
-    await expect(staleText(overview)).toHaveText("Showing: Results for 11/01/2026 – 11/25/2026 (previous filters) · Change vs. previous month is not shown (today's data is still being aggregated)")
+    await expect(staleText(overview)).toHaveText("Showing: Results for 11/01/2026 – 11/25/2026 (previous filters) · Not compared (today's data is still being aggregated)")
     await expect(page.getByTestId("strategic-comparison-note")).toHaveCount(0)
     if (!isMobile) expectSamePosition(await contentOffset(overview), offset, "the key metrics under their heading")
     await page.evaluate(async () => {

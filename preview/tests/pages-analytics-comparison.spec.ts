@@ -172,7 +172,7 @@ test.describe("Comparison Report", { tag: "@webkit" }, () => {
       await waitForStaleLine(summary)
       await expect(staleText(summary)).toHaveText(
         en
-          ? "Showing: 11/01/2026 – 11/25/2026 · No filters · Previous month 10/01/2026 – 10/25/2026 (same elapsed days) · Not compared (today in progress)"
+          ? "Showing: 11/01/2026 – 11/25/2026 · No filters · vs. 10/01/2026 – 10/25/2026 (same elapsed days) · Not compared (today in progress)"
           : "表示中：2026/11/01〜2026/11/25 ・ 絞り込みなし ・ 前月 2026/10/01〜2026/10/25（同じ経過日数） ・ 増減は示しません（今日は集計の途中）"
       )
       // 範囲の区切りは、選択と同じ（英語は " – "。「〜」を使わない）

@@ -353,9 +353,11 @@ function shownComparisonOf<M extends string, F extends AnalyticsFilterValues>({
       : null
   // 更新中の表示に添える文：比較期間（と方式）、公平でない理由
   const stale = place.stale
+  // 英語は比較期間の名前を「vs.」にする（期間の日付と方式で示す）。更新中の表示は見出しの右の 1 行に収める（行が増えると、下の内容が動く）。
+  // 1280px の画面の「主要な差」の見出しの右は 952px。Linux の Chromium の文字（DejaVu Sans 12px）で、名前つきの文は 977px で折り返した（CI の run 49397553410）
   const staleComparison = stale.periods
     ? cmp.status === "ready"
-      ? `${baselineName(cmp, locale)} ${rangeOf(cmp.range)}${stale.basis && basisName ? (en ? ` (${basisName})` : `（${basisName}）`) : ""}`
+      ? `${en ? "vs." : baselineName(cmp, locale)} ${rangeOf(cmp.range)}${stale.basis && basisName ? (en ? ` (${basisName})` : `（${basisName}）`) : ""}`
       : cmp.status === "none"
         ? en ? "No comparison" : "比較しない"
         : null
