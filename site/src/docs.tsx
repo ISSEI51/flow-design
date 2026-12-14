@@ -9,7 +9,7 @@ type RegistryRecord = {
   name: string
   document: string
   auxiliary: boolean
-  files: { path: string }[]
+  files: { path: string; target: string }[]
   registryDependencies: string[]
   npmDependencies: string[]
   install: null | { command: string; namespace: string; url: string; version: string }
@@ -20,6 +20,13 @@ const componentPreviewModules = import.meta.glob("./component-preview.tsx")
 const componentPreviewIds = new Set(["button", "badge", "avatar", "separator"])
 const registryCatalogPresent = Object.keys(import.meta.glob("../../registry/metadata/catalog.json")).length > 0
 const releaseManifestPresent = Object.keys(import.meta.glob("../../registry/releases/manifest.json")).length > 0
+// The released CLI version, the same value that scripts/registry/publish-artifacts.mjs puts in each catalog install command.
+// It is null before the first release, and the install steps are then not shown.
+const releasedCli = (() => {
+  const latest = Object.values(import.meta.glob<string | null>("../../registry/releases/manifest.json", { eager: true, import: "latest" }))[0]
+  const cli = Object.values(import.meta.glob<string | null>("../../registry/releases/manifest.json", { eager: true, import: "cli" }))[0]
+  return latest && cli ? cli : null
+})()
 // The Vite config expands this marker from the Docs entries in pages.json.
 declare const __DOCS_DETAIL_SOURCES__: Record<string, () => Promise<string>>
 const sourceModules = __DOCS_DETAIL_SOURCES__
@@ -115,10 +122,30 @@ function ApiSources({ page, locale }: { page: SitePage; locale: Locale }) {
   </div>
 }
 
-function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
-  const [item, setItem] = useState<RegistryRecord | null>(null)
+// Step text marks file names and CSS identifiers with backticks; they render as code.
+function InlineCode({ text }: { text: string }) {
+  return <>{text.split(/`([^`]+)`/).map((part, index) => index % 2 ? <code key={index}>{part}</code> : part)}</>
+}
+
+// The catalog target starts with src/. The CLI drops src/ in a project without it (the Next.js template),
+// so the path is shown from the @/ alias, which points to the source root in both shadcn templates.
+const installedPath = (target: string) => target.replace(/^src\//, "@/")
+
+function CopyBlock({ code, locale, step }: { code: string; locale: Locale; step?: number }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(code); setCopied(true); setCopyError(false) }
+    catch { setCopied(false); setCopyError(true) }
+  }
+  const text = copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")
+  // Get Started has one button per step, so each accessible name says which step it copies.
+  const label = step === undefined ? undefined : locale === "ja" ? `手順 ${step} を${text}` : `${text} step ${step}`
+  return <div className="docs-code"><pre><code>{code}</code></pre><button type="button" aria-label={label} onClick={() => { void copy() }}>{text}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。テキストを選択して手動でコピーしてください。" : "Could not copy. Select the text and copy it manually."}</p>}</div>
+}
+
+function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
+  const [item, setItem] = useState<RegistryRecord | null>(null)
   useEffect(() => {
     if (!registryCatalogPresent) return
     let active = true
@@ -130,13 +157,9 @@ function Installation({ page, locale }: { page: SitePage; locale: Locale }) {
     }).catch(() => { if (active) setItem(null) })
     return () => { active = false }
   }, [page.source])
-  const copyCommand = async (command: string) => {
-    try { await navigator.clipboard.writeText(command); setCopied(true); setCopyError(false) }
-    catch { setCopied(false); setCopyError(true) }
-  }
   return <section className="docs-section" aria-labelledby="docs-installation"><h2 id="docs-installation">{locale === "ja" ? "導入" : "Installation"}</h2>
-    {item?.install ? <><p>{locale === "ja" ? "このコマンドは Registry の CLI 導入検品済みカタログから取得しています。" : "This command comes from the Registry catalog after CLI installation validation."}</p><div className="docs-code"><pre><code>{item.install.command}</code></pre><button type="button" onClick={() => { void copyCommand(item.install!.command) }}>{copied ? (locale === "ja" ? "コピーしました" : "Copied") : (locale === "ja" ? "コピー" : "Copy")}</button>{copyError && <p className="docs-copy-error" role="alert">{locale === "ja" ? "コピーできませんでした。コマンドを選択して手動でコピーしてください。" : "Could not copy the command. Select it and copy manually."}</p>}</div><p>{locale === "ja" ? "バージョン" : "Version"}: <code>{item.install.version}</code></p></> : <p>{locale === "ja" ? "このアイテムの CLI 導入コマンドは、Registry の検品が完了してから表示します。" : "The CLI installation command appears after Registry validation for this item."}</p>}
-    {item && <><p>{locale === "ja" ? "導入ファイル" : "Installed files"}: {item.files.map((file) => file.path).join(", ")}</p>{item.registryDependencies.length > 0 && <p>Registry dependencies: {item.registryDependencies.join(", ")}</p>}{item.npmDependencies.length > 0 && <p>npm dependencies: {item.npmDependencies.join(", ")}</p>}</>}
+    {item?.install ? <><p>{locale === "ja" ? <>初めて導入するときは、先に<a href={pageUrl(locale, "docs-get-started")}>はじめる</a>の手順で Registry を登録します。</> : <>Before your first install, register the Registry as shown in <a href={pageUrl(locale, "docs-get-started")}>Get Started</a>.</>}</p><CopyBlock code={item.install.command} locale={locale}/><p>{locale === "ja" ? "バージョン" : "Version"}: <code>{item.install.version}</code></p></> : <p>{locale === "ja" ? "このアイテムの CLI 導入コマンドは、Registry の検品が完了してから表示します。" : "The CLI installation command appears after Registry validation for this item."}</p>}
+    {item && <><p>{locale === "ja" ? "導入ファイル" : "Installed files"}: {item.files.map((file) => installedPath(file.target)).join(", ")}</p>{item.registryDependencies.length > 0 && <p>Registry dependencies: {item.registryDependencies.join(", ")}</p>}{item.npmDependencies.length > 0 && <p>npm dependencies: {item.npmDependencies.join(", ")}</p>}</>}
   </section>
 }
 
@@ -268,7 +291,7 @@ function ChangelogContent({ locale }: { locale: Locale }) {
 function GeneralPage({ page, locale }: { page: SitePage; locale: Locale }) {
   const copy = page[locale]
   return <article className="docs-general"><p className="section-index">DOCUMENTATION</p><h1>{copy.heading}</h1><p className="docs-lead">{copy.body}</p>
-    {page.id === "docs-get-started" && <><h2>{locale === "ja" ? "最初の手順" : "First steps"}</h2><ol><li>{locale === "ja" ? "技術構成と Design Tokens を確認する。" : "Review the technology stack and Design Tokens."}</li><li>{locale === "ja" ? "使う Component、Pattern、Page を選ぶ。" : "Choose the Components, Patterns, or Pages you need."}</li><li>{locale === "ja" ? "対象の利用条件と公開 API を確認する。" : "Review each item's usage conditions and public API."}</li><li>{locale === "ja" ? "検品済みアイテムに表示される Registry の導入コマンドを使う。" : "Use a Registry install command only when it appears for a validated item."}</li></ol><h2>{locale === "ja" ? "既存プレビューを実行する" : "Run the existing preview"}</h2><pre><code>{"git clone https://github.com/ISSEI51/flow-design.git\ncd flow-design\nnpm ci\nnpm run typecheck\nnpm run preview:build\nnpm run preview:dev"}</code></pre></>}
+    {page.id === "docs-get-started" && copy.steps && <><h2>{locale === "ja" ? "導入する" : "Install"}</h2>{releasedCli ? <ol className="docs-steps">{copy.steps.map((step, index) => <li key={step.code}><p><InlineCode text={step.text}/></p><CopyBlock code={step.code.replaceAll("{cli}", releasedCli)} locale={locale} step={index + 1}/></li>)}</ol> : <p>{locale === "ja" ? "導入手順は、Registry の版を公開してから表示します。" : "The install steps appear after a Registry version is released."}</p>}</>}
     {page.id === "docs-design-tokens" && <><h2>Foundation</h2><p>{locale === "ja" ? "Spacing、Typography、Radius、Color、Border、Elevation、Motion、Sizing の 8 分野を定義しています。ブランド変更後は文字と操作の各状態でコントラストを確かめます。" : "The Foundation defines spacing, typography, radius, color, borders, elevation, motion, and sizing. Check contrast in every interactive state after changing brand colors."}</p><DiagramFigures source={page.source} locale={locale} diagrams={diagramManifest.diagrams}/><a href={`${repo}${page.source}`} target="_blank" rel="noreferrer">{locale === "ja" ? "Design Tokens の仕様 ↗" : "Design Tokens specification (Japanese) ↗"}</a>{hasThemeBuilderRoute && <p><a href={pageUrl(locale, "theme-builder")}>{locale === "ja" ? "Theme Builder で試す →" : "Try Theme Builder →"}</a></p>}</>}
     {page.id === "docs-registry" && <><h2>Registry</h2><p>{locale === "ja" ? "公開版の導入コマンドは、CLI で検品済みのアイテムに表示します。利用条件と公開 API を確認してから導入してください。" : "Install commands appear for items validated with the CLI. Review the usage conditions and public API before installing."}</p><a href={`${repo}docs/web/registry-gallery/foundation.md`} target="_blank" rel="noreferrer">{locale === "ja" ? "Registry 契約 ↗" : "Registry contract ↗"}</a></>}
     {page.id === "changelog" && <><h2>{locale === "ja" ? "正式リリース" : "Formal releases"}</h2><ChangelogContent locale={locale}/><a href="https://github.com/ISSEI51/flow-design/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a></>}
