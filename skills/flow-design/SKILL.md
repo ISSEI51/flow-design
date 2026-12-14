@@ -1,0 +1,54 @@
+---
+name: flow-design
+description: Apply Flow Design to plan, build, or review a user interface, including component and pattern selection. Use for Japanese requests such as「Flow Designで画面を設計・実装・レビューして」and English requests such as “design, implement, or review this UI with Flow Design.” Also use when the user asks which Flow Design Registry item fits a task. Do not activate for unrelated backend work.
+license: MIT
+metadata:
+  version: "0.1.0"
+  registry-version: "0.1.0"
+---
+
+# Flow Design
+
+Design the journey from the user's purpose to a completed action. Apply this skill to a requested UI design, implementation, component choice, or review. Follow the user's requested scope and the host project's instructions.
+
+## Working order
+
+Use **purpose → users → structure → sequence → interactions → visual design → implementation → verification** (目的 → ユーザー → 構造 → 順序 → 操作 → 見た目 → 実装 → 確認). For a small request, make each decision briefly; do not invent product requirements. Identify the goal and the user's context before choosing components. Arrange information in the order users need it, define actions and states, then decide visual emphasis. Check the result against the goal and the project's tests.
+
+**MUST:** Preserve the user's authorization and existing product behavior. A review-only request produces findings and evidence without edits. Do not independently change backend behavior, authentication, authorization, database schema, business policy, or the published Flow Design Registry. Ask for a decision if the UI depends on an unknown product rule. Distinguish verified behavior from a proposed design or an untested install.
+
+**SHOULD:** Prefer familiar controls and plain labels that describe the result of an action. Use space and type hierarchy before adding boundaries or decoration. Do not add text that explains what the UI and its behavior already show; show a pending state such as checking inside the affected control without moving the layout. Keep necessary functions, error recovery, accessibility, and reduced-motion behavior. Verify the result with the host application's relevant checks.
+
+**MAY:** Adapt tokens, composition, and examples to the host product where its constraints and the user's request warrant it. Explain consequential departures from the published guidance.
+
+## Read only what the task needs
+
+The five local references contain task-specific guidance. Open the relevant file when the decision requires it; do not load all five by default.
+
+| Need | Read |
+| --- | --- |
+| Philosophy, principles, or evaluating a design decision | [Philosophy](references/philosophy.md) |
+| Information structure, sequence, interactions, or visual language | [Design](references/design.md) |
+| Choosing a component or pattern, dependency, version, or installation | [Registry](references/registry.md) |
+| Coding a UI with Flow Design and integrating it into a product | [Implementation](references/implementation.md) |
+| Review or verification criteria and evidence | [Review](references/review.md) |
+
+For an ordinary Button decision, read **Registry** and the Button specification if it is locally available. Do not read Pages just because Button appears on a page. Read a Page specification when the task concerns a complete business screen or its integration.
+
+## Select implementation assets before coding
+
+For a new screen or substantial workflow change, inspect the host's components and `components.json`, then read [Registry](references/registry.md) and query the [fixed catalog](https://issei51.github.io/flow-design/r/v0.1.0/catalog.json) before writing UI. Consider a Page first, then Patterns and Components. A Page can guide the composition while a smaller published item supplies the implementation. Reuse an existing suitable asset. If the host is compatible and no suitable asset is installed, plan the smallest fitting Registry addition, check its diff, and use the actual installed component or pattern in the screen. Confirm the consuming import and rendered behavior. If no item fits or a required install is blocked, name the candidate and reason before taking a permitted fallback. Reading a Page specification alone does not establish that the Registry was used.
+
+## Before finishing
+
+For an implementation request, **MUST** open the changed screen in a browser before reporting completion. At a narrow width (320–390 CSS px) and a wide width, exercise the primary task and the changed states with pointer and keyboard, and confirm that the page does not scroll horizontally (`document.documentElement.scrollWidth` is not larger than the viewport width) and that each text and background color pair you added or changed has a contrast ratio of at least 4.5:1 (3:1 for large text as defined by WCAG). If no browser can be used, report the rendered check as not done; still search the changed CSS for widths, `min-width`, or fixed sizes larger than the narrow width, compute the contrast ratio of each added or changed color pair from the CSS values, and report both as a source check only. For a review-only request, keep browser output outside the checkout ([Review](references/review.md)).
+
+Then **MUST** list every visible sentence, note, tooltip, and status message in the part of the screen the request covers, including existing text and text shown during or after an action, and decide for each whether it stays before rewording any of it. Keep a sentence only if you can name the decision, action, or recovery it changes in that state, or if [Text and states](references/philosophy.md#text-and-states--文言と状態の表示) keeps it. Delete the rest, including text that repeats a heading, label, selected value, unit, comparison basis, or result; says what the screen lets users do; narrates the steps of a pending operation; or only prevents a minor misreading, such as a note that the compared months have different numbers of days. Delete such a sentence entirely: do not reword it, move it into a tooltip or a collapsed section, or replace it with new explanation. Offer a supplement that only some users need, such as how a value is calculated, as an optional detail next to its context. In the final report, list the deleted and the kept sentences, each with its reason.
+
+## Minimum guidance when the source repository is absent
+
+Flow Design has four layers: Foundation tokens, Components, Patterns, and reference Pages. Choose the smallest layer that satisfies the goal. A Button runs an action; use a link for navigation. Choose its `default` variant for the main action in a group, `secondary` for a usual supporting action, `outline` when a visible boundary matters, `ghost` for quiet repeated actions, `link` in text, and `destructive` for a dangerous action. Label an action by its result. For a form or workflow, account for loading, empty, error, confirmation, and permission states as applicable. Reference Pages demonstrate composition; they do not provide a product's backend, authentication, router, or business rules.
+
+The published Registry version is `v0.1.0`. Its tested shadcn CLI version is `4.23.1`; a newer CLI version requires a separate check. When choosing an item or install command, prefer available local copies of the source documents and Registry. For complete specifications, use the [fixed source tree](https://github.com/ISSEI51/flow-design/tree/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs) and [fixed Button specification](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/docs/web/components/button.md). Machine retrieval uses the same SHA at `https://raw.githubusercontent.com/ISSEI51/flow-design/48d9cdaaa0dd567de38aa4855a76e673c882f67d/<path>`. Published item files use `https://issei51.github.io/flow-design/r/v0.1.0/<item>.json`; the authoritative SHA-256 list is [the release manifest](https://github.com/ISSEI51/flow-design/blob/48d9cdaaa0dd567de38aa4855a76e673c882f67d/registry/releases/manifest.json). A failed network request or absent local source means that source remains unverified; proceed only with decisions supported by available material and report the limit.
+
+For full installation, confirm the item exists in the fixed catalog and published `/r/v0.1.0/<item>.json`, then compare both downloaded files' SHA-256 values with the release manifest. A catalog `install: null` is not a verified command. Run the tested CLI with its version in the command, as in `npx shadcn@4.23.1 add --dry-run @flow-design/<item>`, with the fixed namespace in the host project's `components.json` or the direct fixed item URL, after checking the host project's package and alias setup. An unversioned or project-local `shadcn` command can run a different version. Inspect proposed files and dependency changes before applying them, and do not silently overwrite existing components. Read [Registry](references/registry.md) for the complete decision path.
