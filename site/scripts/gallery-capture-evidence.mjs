@@ -178,3 +178,54 @@ export function pngDimensions(bytes) {
   if (bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" || bytes.subarray(12, 16).toString() !== "IHDR") throw new Error("Not a PNG image")
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
 }
+
+/**
+ * Where a Gallery listing image ends inside one scrolled area of a Page (the document, or an inner scroll container such as the
+ * AppShell main region). The image keeps the frame's full size; content of the area below the returned line is hidden before the
+ * screenshot, so the image ends on a clean boundary instead of in the middle of a row.
+ * - area: { top, bottom } — the visible top and the visible bottom edge of the area in frame pixels (the bottom edge cuts content).
+ * - atoms: [{ top, bottom, kind }] — content that must not be split: "text" (one line box), "control", "graphic" (img, svg, canvas),
+ *   "box" (a bordered or filled element up to 220px tall) and "row" (a table row or role=row; rows may end where the next begins).
+ * - sections: [{ top, bottom, headingBottom }] — section-like elements, with the bottom of their first heading (null without one).
+ * The line moves up until it crosses no atom and either leaves at least `minGap` px of empty space before the next content or lies
+ * on a row boundary. A tall graphic (a chart) that would be cut moves the line above its section; a section that would show only its
+ * heading (less than `orphan` px of its content below the heading) is hidden whole. The line is then placed `margin` px below the last
+ * visible content, so separators and empty boxes that start below it are hidden too. If the line would leave less than
+ * `minimumShare` of the area, the area is not changed (cut === bottom, fallback: true), so a reviewer sees the original framing.
+ */
+export function galleryFrameCut(area, atoms, sections = [], { minGap = 16, tallGraphic = 120, orphan = 56, margin = 8, minimumShare = 0.35 } = {}) {
+  const eps = 0.5
+  const { top, bottom } = area
+  const steps = []
+  let cut = bottom
+  for (let guard = 0; guard < 1000; guard++) {
+    const crossing = atoms.filter((atom) => atom.top < cut - eps && atom.bottom > cut + eps)
+    if (crossing.length) {
+      let next = Math.min(...crossing.map((atom) => atom.top))
+      const graphic = crossing.find((atom) => atom.kind === "graphic" && atom.bottom - atom.top >= tallGraphic)
+      const section = graphic && sections.filter((candidate) => candidate.top > top + eps && candidate.top < graphic.top - eps && candidate.bottom >= graphic.bottom - eps).sort((a, b) => b.top - a.top)[0]
+      if (section) next = Math.min(next, section.top)
+      steps.push({ at: cut, reason: section ? "graphic-section" : `crosses-${crossing.find((atom) => atom.top === next)?.kind ?? crossing[0].kind}` })
+      cut = next
+      continue
+    }
+    const rowBoundary = atoms.some((atom) => atom.kind === "row" && Math.abs(atom.bottom - cut) <= eps)
+    const above = Math.max(top, ...atoms.filter((atom) => atom.bottom <= cut + eps).map((atom) => atom.bottom))
+    const below = Math.min(Infinity, ...atoms.filter((atom) => atom.top >= cut - eps).map((atom) => atom.top))
+    if (!rowBoundary && below - above < minGap && above > top + eps) {
+      steps.push({ at: cut, reason: "small-gap" })
+      cut = Math.min(...atoms.filter((atom) => atom.bottom >= above - eps && atom.bottom <= cut + eps).map((atom) => atom.top))
+      continue
+    }
+    const orphaned = sections.filter((section) => section.top > top + eps && section.top < cut - eps && section.bottom > cut + eps && section.headingBottom !== null && section.headingBottom <= cut + eps && cut - section.headingBottom < orphan).sort((a, b) => a.top - b.top)[0]
+    if (orphaned) {
+      steps.push({ at: cut, reason: "heading-only-section" })
+      cut = orphaned.top
+      continue
+    }
+    if (!rowBoundary) cut = Math.min(cut, above + margin)
+    break
+  }
+  if (cut < top + minimumShare * (bottom - top)) return { cut: bottom, changed: false, fallback: true, steps }
+  return { cut, changed: cut < bottom - eps, fallback: false, steps }
+}

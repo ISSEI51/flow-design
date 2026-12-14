@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryFrameCut, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
 const locale = process.argv[2] === "en" ? "en" : "ja"
@@ -55,6 +55,126 @@ function log(message) {
   appendFileSync(stdoutPath, `${line}\n`)
   console.log(line)
 }
+// Framing of the listing image. The image keeps the managed frame's size (1440 x the frame height), so every Gallery card shows it at the
+// same scale. A scrolled area whose bottom edge is the frame's bottom edge (the document, or an inner scroll container such as the
+// AppShell main region) usually cuts its content there, often in the middle of a row. galleryFrameCut finds the lowest clean line in
+// each such area, and the content of the area below that line is hidden (visibility: hidden; the layout does not change). Fixed and
+// sticky elements and other areas (side panels) are not changed. The lines and the hidden counts are recorded in the manifest.
+async function frameAreas(frame) {
+  return frame.evaluate(() => {
+    const viewportHeight = window.innerHeight
+    const visible = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    const pinned = (element) => { for (let node = element; node; node = node.parentElement) { const position = getComputedStyle(node).position; if (position === "fixed" || position === "sticky") return true } return false }
+    const areas = []
+    const root = document.scrollingElement
+    if (root.scrollHeight > viewportHeight + 1) areas.push({ element: root, label: "document", top: 0, bottom: viewportHeight })
+    for (const element of document.body.querySelectorAll("*")) {
+      if (!/(auto|scroll)/.test(getComputedStyle(element).overflowY) || element.scrollHeight <= element.clientHeight + 1) continue
+      const rect = element.getBoundingClientRect()
+      const bottom = rect.top + element.clientTop + element.clientHeight
+      // Only an area cut by the frame's bottom edge; a scroll container inside the Page (a list, a table) keeps its own edge
+      if (rect.width < 320 || rect.height < 240 || bottom < viewportHeight - 2 || rect.top >= viewportHeight || !visible(element)) continue
+      const slot = element.getAttribute("data-slot")
+      areas.push({ element, label: `${element.tagName.toLowerCase()}${slot ? `[data-slot=${slot}]` : ""}`, top: Math.max(0, rect.top + element.clientTop), bottom: Math.min(viewportHeight, bottom) })
+    }
+    areas.forEach((area, index) => area.element.setAttribute("data-gallery-frame-area", String(index)))
+    const graphics = new Set(["img", "svg", "canvas", "video", "picture"])
+    const controls = new Set(["input", "select", "textarea", "button", "progress", "meter"])
+    const controlRoles = new Set(["button", "checkbox", "combobox", "meter", "progressbar", "radio", "slider", "switch"])
+    const transparent = (color) => color === "transparent" || /(,|\/)\s*0\)$/.test(color)
+    return areas.map((area, index) => {
+      const scope = area.element === root ? document.body : area.element
+      const owned = (element) => element.closest("[data-gallery-frame-area]") === area.element && !pinned(element)
+      const near = (rect) => rect.width >= 2 && rect.height >= 2 && rect.bottom > area.top && rect.top < area.bottom + 400
+      const atoms = []
+      const sections = []
+      for (const element of scope.querySelectorAll("*")) {
+        if (!owned(element) || !visible(element)) continue
+        const rect = element.getBoundingClientRect()
+        if (!near(rect)) continue
+        const tag = element.tagName.toLowerCase()
+        const role = element.getAttribute("role")
+        const innerSvg = element instanceof SVGElement && element.ownerSVGElement
+        let kind = null
+        if (tag === "tr" || role === "row") kind = "row"
+        else if ((graphics.has(tag) && !innerSvg) || role === "img") kind = "graphic"
+        else if (element instanceof SVGElement) continue
+        else if ((controls.has(tag) && element.getAttribute("type") !== "hidden") || controlRoles.has(role)) kind = "control"
+        else if (rect.height <= 220) {
+          const style = getComputedStyle(element)
+          const border = ["Top", "Right", "Bottom", "Left"].some((side) => parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== "none" && !transparent(style[`border${side}Color`]))
+          if (border || !transparent(style.backgroundColor) || style.boxShadow !== "none") kind = "box"
+        }
+        if (kind) atoms.push({ top: rect.top, bottom: rect.bottom, kind })
+        if (element.matches("section, article, fieldset, [role=region], [data-slot=analysis-region]")) {
+          const heading = [...element.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading]")].find((candidate) => visible(candidate) && candidate.getBoundingClientRect().height > 0)
+          sections.push({ top: rect.top, bottom: rect.bottom, headingBottom: heading ? heading.getBoundingClientRect().bottom : null })
+        }
+      }
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+      const range = document.createRange()
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement
+        if (!/\S/.test(node.textContent ?? "") || !parent || !owned(parent) || !visible(parent)) continue
+        range.selectNodeContents(node)
+        for (const rect of range.getClientRects()) if (near(rect)) atoms.push({ top: rect.top, bottom: rect.bottom, kind: "text" })
+      }
+      return { index, label: area.label, top: area.top, bottom: area.bottom, atoms, sections }
+    })
+  })
+}
+
+async function hideBelowCuts(frame, cuts) {
+  return frame.evaluate(async (lines) => {
+    const pinned = (element) => { for (let node = element; node; node = node.parentElement) { const position = getComputedStyle(node).position; if (position === "fixed" || position === "sticky") return true } return false }
+    const result = []
+    for (const { index, cut } of lines) {
+      const area = document.querySelector(`[data-gallery-frame-area="${index}"]`)
+      const scope = area === document.documentElement ? document.body : area
+      const owned = (element) => element.closest("[data-gallery-frame-area]") === area && !pinned(element)
+      const below = []
+      for (const element of scope.querySelectorAll("*")) {
+        if (!owned(element)) continue
+        const rect = element.getBoundingClientRect()
+        if ((rect.width > 0 || rect.height > 0) && rect.top >= cut - 0.5) below.push(element)
+      }
+      for (const element of below) element.style.setProperty("visibility", "hidden", "important")
+      const hiddenSet = new Set(below)
+      // Text directly inside an element that starts above the line
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+      const texts = []
+      const range = document.createRange()
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement
+        if (!/\S/.test(node.textContent ?? "") || !parent || !owned(parent) || hiddenSet.has(parent)) continue
+        range.selectNodeContents(node)
+        const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
+        if (rects.length && rects.every((rect) => rect.top >= cut - 0.5)) texts.push(node)
+      }
+      for (const node of texts) {
+        const wrapper = document.createElement("span")
+        wrapper.style.setProperty("visibility", "hidden", "important")
+        node.replaceWith(wrapper)
+        wrapper.append(node)
+      }
+      result.push({ index, hiddenElements: below.length, hiddenTextNodes: texts.length })
+    }
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    return result
+  }, cuts)
+}
+
+async function frameListingImage(frame) {
+  const areas = await frameAreas(frame)
+  const framing = areas.map((area) => {
+    const { cut, changed, fallback, steps } = galleryFrameCut({ top: area.top, bottom: area.bottom }, area.atoms, area.sections)
+    const round = (value) => Math.round(value * 100) / 100
+    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length }
+  })
+  const hidden = await hideBelowCuts(frame, framing.filter((entry) => entry.changed).map(({ index, cut }) => ({ index, cut })))
+  return framing.map((entry) => ({ ...entry, ...(hidden.find((item) => item.index === entry.index) ?? { hiddenElements: 0, hiddenTextNodes: 0 }) }))
+}
+
 const networkEvents = []
 function networkEvent(kind, itemId, rawUrl, extra = {}) {
   const event = { at: new Date().toISOString(), kind, itemId, url: requestPolicy(rawUrl, origin).url, ...extra }
@@ -212,6 +332,8 @@ try {
         }
       }
       if (manifest.blockedRequests.length || manifest.networkFailures.length || manifest.pageErrors.length) throw new Error(`Blocked request, failed request, or page error during ${id}`)
+      entry.framing = await frameListingImage(frame)
+      log(`Framing ${id} (${locale}): ${entry.framing.map((area) => `${area.area} ${area.bottom}->${area.cut}${area.fallback ? " (unchanged: line too high)" : ""}`).join("; ") || "no cut area"}`)
       const bytes = await page.locator(".managed-preview iframe").screenshot({ type: "jpeg", quality: 78, animations: "disabled" })
       const dimensions = jpegDimensions(bytes)
       if (dimensions.width !== 1440 || dimensions.height <= 0) throw new Error(`Unexpected image dimensions for ${id}: ${JSON.stringify(dimensions)}`)

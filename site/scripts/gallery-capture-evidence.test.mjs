@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryFrameCut, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
 
 const origin = "http://127.0.0.1:5199"
 
@@ -145,4 +145,57 @@ test("required evidence and nonempty build list are verified inside the run", as
 test("a failed final record write leaves an applied operation successful", async () => {
   const result = await writeAppliedRecord(() => { throw new Error("disk error") }, { status: "applied" })
   assert.deepEqual(result, { persisted: false, error: "disk error" })
+})
+
+test("a listing image ends after a complete table row, not inside one", () => {
+  const rows = [0, 1, 2, 3].map((i) => ({ top: 600 + i * 40, bottom: 640 + i * 40, kind: "row" }))
+  const text = rows.map((row) => ({ top: row.top + 10, bottom: row.top + 30, kind: "text" }))
+  // the frame edge (755) cuts the fourth row (720-760); its text (730-750) is visible, the row is not: the line is the row boundary
+  const result = galleryFrameCut({ top: 0, bottom: 755 }, [...rows, ...text])
+  assert.equal(result.cut, 720)
+  assert.equal(result.changed, true)
+})
+
+test("a label is not left without its value, and a box is not cut", () => {
+  const atoms = [
+    { top: 560, bottom: 600, kind: "text" },
+    // metric: label, then the value 6px below it; the frame edge cuts the value
+    { top: 640, bottom: 656, kind: "text" },
+    { top: 662, bottom: 700, kind: "text" },
+    { top: 704, bottom: 720, kind: "text" },
+    { top: 740, bottom: 762, kind: "box" },
+  ]
+  // the frame edge (690) cuts the value: the label (6px above it) is hidden with it, and the line goes 8px after the text above
+  const value = galleryFrameCut({ top: 0, bottom: 690 }, atoms)
+  assert.equal(value.cut, 608)
+  assert.deepEqual(value.steps.map((step) => step.reason), ["crosses-text", "small-gap"])
+  // the frame edge (755) cuts the box: the metric stays whole (20px before the box)
+  const box = galleryFrameCut({ top: 0, bottom: 755 }, atoms)
+  assert.equal(box.cut, 728)
+  assert.deepEqual(box.steps.map((step) => step.reason), ["crosses-box"])
+})
+
+test("a cut chart hides its whole section; a section with only its heading visible is hidden", () => {
+  const atoms = [
+    { top: 300, bottom: 340, kind: "text" },
+    { top: 420, bottom: 450, kind: "text" },
+    { top: 470, bottom: 490, kind: "text" },
+    { top: 510, bottom: 800, kind: "graphic" },
+  ]
+  const sections = [{ top: 400, bottom: 820, headingBottom: 450 }]
+  assert.equal(galleryFrameCut({ top: 0, bottom: 755 }, atoms, sections).cut, 348)
+  // the heading (420-450) is visible, 30px of the section's content below it: the section is hidden whole
+  const tableSection = { top: 400, bottom: 900, headingBottom: 450 }
+  const rows = [{ top: 460, bottom: 480, kind: "row" }, { top: 480, bottom: 900, kind: "box" }]
+  assert.equal(galleryFrameCut({ top: 0, bottom: 755 }, [atoms[0], atoms[1], ...rows], [tableSection]).cut, 348)
+})
+
+test("a clean frame edge is kept; separators below the last content are hidden; too large a cut is refused", () => {
+  const clean = galleryFrameCut({ top: 0, bottom: 755 }, [{ top: 680, bottom: 700, kind: "text" }, { top: 790, bottom: 810, kind: "text" }])
+  assert.equal(clean.cut, 708)
+  assert.deepEqual(clean.steps, [])
+  const nothing = galleryFrameCut({ top: 0, bottom: 755 }, [{ top: 100, bottom: 120, kind: "text" }, { top: 130, bottom: 900, kind: "graphic" }], [])
+  assert.deepEqual([nothing.cut, nothing.changed, nothing.fallback], [755, false, true])
+  const inner = galleryFrameCut({ top: 64, bottom: 755 }, [{ top: 64, bottom: 700, kind: "text" }, { top: 720, bottom: 760, kind: "control" }])
+  assert.equal(inner.cut, 708)
 })
