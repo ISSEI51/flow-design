@@ -225,6 +225,19 @@ function ImportPageBody({ copy: copyProp, access, idPrefix = "import", ...rest }
   // （別の利用者と組織では、製品が画面ごと作り直す）
   const [mounted, setMounted] = React.useState(false)
   if (!mounted && access.status !== "checking") setMounted(true)
+  // 確認中（granted 以外）に手順を隠す時、手順の中にあったフォーカスを覚え、手順を再び示した時に戻す。
+  // 隠した要素からは、ブラウザがフォーカスを外して本文（body）へ移す
+  const flowRef = React.useRef<HTMLDivElement>(null)
+  const lostFocus = React.useRef<LostFocus>(null)
+  React.useLayoutEffect(() => {
+    if (!mounted) return
+    if (granted) {
+      restoreLostFocus(lostFocus, `${idPrefix}-heading`)
+      return
+    }
+    const active = document.activeElement
+    if (active instanceof HTMLElement && flowRef.current?.contains(active)) lostFocus.current = active
+  }, [granted, mounted, idPrefix])
   const { title } = copy
   return (
     <PageLayout width="standard" data-testid={idPrefix}>
@@ -255,7 +268,8 @@ function ImportPageBody({ copy: copyProp, access, idPrefix = "import", ...rest }
         />
       )}
       {mounted && (
-        <div hidden={!granted} className={granted ? undefined : "hidden"}>
+        <div ref={flowRef} hidden={!granted} className={granted ? undefined : "hidden"}>
+          <LostFocusContext.Provider value={lostFocus}>
           <ImportFlow
             {...rest}
             copy={copy}
@@ -266,9 +280,103 @@ function ImportPageBody({ copy: copyProp, access, idPrefix = "import", ...rest }
             verified={granted && access.verified}
             onRetryAccess={granted ? access.onRetry : undefined}
           />
+          </LostFocusContext.Provider>
         </div>
       )}
     </PageLayout>
+  )
+}
+
+/**
+ * 作り直される領域（結果の手順のジョブの結果）の中で、外れる時にフォーカスがあった操作。
+ * region：領域の id。操作は、data-testid で見分ける。data-testid がない操作（Pattern の中のボタン）は、
+ * 操作を囲む data-slot（領域の中で最も近いもの）と、表示名（文字）の組で見分ける
+ */
+type FocusedControl = { region: string; testid: string | null; slot: string | null; name: string }
+
+/**
+ * 認可の確認の間に外れたフォーカス。要素（手順を隠した時にフォーカスがあった要素）、
+ * id（再確認で作り直される要素。外れる時にフォーカスがあった「確認」）、
+ * または FocusedControl（再確認と結果の取得し直しで作り直される、結果の手順の操作）
+ */
+type LostFocus = HTMLElement | string | FocusedControl | null
+const LostFocusContext = React.createContext<React.RefObject<LostFocus> | null>(null)
+
+const focusableSelector = "button, a[href], input, select, textarea, [tabindex]"
+
+function describeControl(element: HTMLElement, region: HTMLElement): FocusedControl {
+  const slot = element.parentElement?.closest("[data-slot]")
+  return {
+    region: region.id,
+    testid: element.getAttribute("data-testid"),
+    slot: slot && region.contains(slot) ? slot.getAttribute("data-slot") : null,
+    name: (element.getAttribute("aria-label") ?? element.textContent ?? "").trim(),
+  }
+}
+
+/** 領域の中の、同じ操作。領域がまだない場合は undefined、領域にない場合は null */
+function findControl(control: FocusedControl): HTMLElement | null | undefined {
+  const region = document.getElementById(control.region)
+  if (!region) return undefined
+  for (const element of region.querySelectorAll<HTMLElement>(focusableSelector)) {
+    const d = describeControl(element, region)
+    if (control.testid ? d.testid === control.testid : d.testid === null && d.slot === control.slot && d.name === control.name) return element
+  }
+  return null
+}
+
+/**
+ * 外れたフォーカスを戻す。フォーカスが本文（body）にある場合だけ移す（確認の間に利用者が移したフォーカスは奪わない）。
+ * 要素がまだない（結果を取得し直している）か隠れている場合は、覚えたまま次の機会（要素を作った時、手順を示した時）を待つ。
+ * 結果の手順の操作（FocusedControl）は、領域を作った時に 1 回だけ戻す。同じ操作が領域にない場合は移さない（ほかの操作へは移さない）。
+ * fallback：手順を隠した時の要素が、手順を再び示した時にない場合の移動先（手順の見出し）
+ */
+function restoreLostFocus(lost: React.RefObject<LostFocus>, fallback?: string) {
+  const target = lost.current
+  if (!target) return
+  const active = document.activeElement
+  if (active && active !== document.body) {
+    lost.current = null
+    return
+  }
+  if (typeof target === "object" && !(target instanceof HTMLElement)) {
+    const control = findControl(target)
+    if (control === undefined) return
+    control?.focus()
+    lost.current = null
+    return
+  }
+  const found = typeof target === "string" ? document.getElementById(target) : target.isConnected ? target : target.id ? document.getElementById(target.id) : null
+  const element = found ?? (typeof target === "string" || !fallback ? null : document.getElementById(fallback))
+  if (!element) return
+  element.focus()
+  if (document.activeElement === element) lost.current = null
+}
+
+/**
+ * 認可の再確認（verified が false の間）や結果の取得し直しで、なくなり、作り直される要素の ref（id が必要）。
+ * 外れる時に、要素にフォーカスがあれば id を覚える。要素の中の操作にフォーカスがあれば、その操作を覚える（FocusedControl）。
+ * 作り直された時にフォーカスを戻す
+ */
+function useKeepFocus() {
+  const lost = React.useContext(LostFocusContext)
+  const node = React.useRef<HTMLElement | null>(null)
+  return React.useCallback(
+    (element: HTMLElement | null) => {
+      if (!lost) return
+      if (element) {
+        node.current = element
+        restoreLostFocus(lost)
+        return
+      }
+      const previous = node.current
+      node.current = null
+      // React は、要素を DOM から外す前に ref を外す（外側の要素から先に外す）。この時点では、外れる要素がまだフォーカスを持つ
+      const active = document.activeElement
+      if (!previous?.id || !(active instanceof HTMLElement) || !previous.contains(active)) return
+      lost.current = active === previous ? previous.id : describeControl(active, previous)
+    },
+    [lost]
   )
 }
 
@@ -936,6 +1044,8 @@ function PendingNotice({ pending, message, onCheck, idPrefix }: { pending: Pendi
   const t = usePageText()
   const locale = usePageLocale()
   const what = pending?.kind === "retry" ? t("再処理") : t("取り込み")
+  // 「確認」は、認可の再確認（結果の手順の表示を切り替える）と結果の取得し直しで作り直される。フォーカスを作り直した「確認」へ戻す
+  const keepFocus = useKeepFocus()
   return (
     <>
       {pending && (pending.status === "unknown" || pending.status === "checking") && (
@@ -943,7 +1053,7 @@ function PendingNotice({ pending, message, onCheck, idPrefix }: { pending: Pendi
           <AlertTitle className="[word-break:auto-phrase]">{locale === "en" ? `Could not confirm whether ${what.toLowerCase()} started` : <>{what}{t("を始められたかを確認できていません")}</>}</AlertTitle>
           <AlertDescription className="[word-break:auto-phrase]">{locale === "en" ? `No response was received. ${what} may have started. Check its status before starting it again.` : <>{t("応答を受け取れませんでした。")}{what}{t("が始まっている場合があります。もう一度始める前に、「確認」で確かめてください。")}</>}</AlertDescription>
           <AlertAction>
-            <Button id={`${idPrefix}-check-start`} size="sm" variant="secondary" loading={pending.status === "checking"} onClick={onCheck} data-testid={`${idPrefix}-check-start`}>
+            <Button ref={keepFocus} id={`${idPrefix}-check-start`} size="sm" variant="secondary" loading={pending.status === "checking"} onClick={onCheck} data-testid={`${idPrefix}-check-start`}>
               {locale === "en" ? "Check status" : t("確認")}
             </Button>
           </AlertAction>
@@ -1237,6 +1347,9 @@ function JobResult({
 }: ResultProps) {
   const t = usePageText()
   const locale = usePageLocale()
+  // ジョブの結果の領域は、認可の再確認（verified が false の間）と結果の取得し直しの間になくなる。
+  // なくなる時に領域の中の操作にフォーカスがあれば、その操作を覚え、領域を再び示した時に同じ操作へ戻す
+  const keepFocus = useKeepFocus()
   // キャンセルの要求を受け付けた後は、サーバーが停止を確かめるまで「キャンセルを要求しました」と示す
   // unknown（要求が届いたかわからない）の間は、送り直さない。ジョブの状態が変わったら（照会の代わり）、もう一度押せる
   const jobStateKey = `${job.state}:${job.done}`
@@ -1306,7 +1419,8 @@ function JobResult({
   ) : null
   if (!verified)
     return (
-      <div className="flex flex-col gap-6">
+      // 結果の領域（key="result"）とは別の要素にする（切り替えた時に、結果の領域の ref を外す）
+      <div key="checking" className="flex flex-col gap-6">
         {onRetryAccess ? (
           <DataRegionError title={t("権限を確認できませんでした")} description={t("確かめ直すと、処理の結果を表示します。")} onRetry={() => {
               onRetryAccess()
@@ -1320,7 +1434,7 @@ function JobResult({
     )
   return (
     // data-retryable-rows：表示している結果の、再試行できる行の件数（検品が、取得し直した結果の反映を待つために使う）
-    <div className="flex flex-col gap-6" data-job={job.id} data-state={state} data-retryable-rows={reconciled ? retryableCount : undefined}>
+    <div key="result" ref={keepFocus} id={`${idPrefix}-job-result`} className="flex flex-col gap-6" data-job={job.id} data-state={state} data-retryable-rows={reconciled ? retryableCount : undefined}>
       {restrictionNotice}
       {active || job.state === "cancelled" ? (
         // 処理中と、キャンセルの完了。終わった状態への変化は、この一覧の読み上げの領域で 1 回だけ伝える
