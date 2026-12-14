@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, assertSameCaptureDigest, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryCardImage, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, replaceDirectoryWithRollback, requestPolicy, sha256, validateCaptureEvidence, writeAppliedRecord } from "./gallery-capture-evidence.mjs"
 
 const origin = "http://127.0.0.1:5199"
 
@@ -200,15 +200,14 @@ test("a clean frame edge is kept; separators below the last content are hidden; 
   assert.equal(inner.cut, 708)
 })
 
-test("a listing image half blank below its clean line is captured taller, up to the card's 16:10 shape", () => {
+test("a listing image half blank below its clean line is captured taller, up to the stage's tallest frame", () => {
   // the frame edge (755) cuts a chart; its section (400-860) is hidden, so 47% of the image is blank
   const framing = [{ bottom: 754, cut: 400 }, { bottom: 754, cut: 700 }]
   assert.equal(Math.round(galleryBlankShare(framing, 755) * 1000), 469)
   assert.equal(galleryBlankShare([], 755), 0)
-  // the card (16:10) shows a 1440px wide image whole up to 900px tall
-  const heights = galleryFrameCandidates(755, 1440)
-  assert.deepEqual([heights[0], heights.at(-2), heights.at(-1), heights.length], [765, 895, 900, 15])
-  assert.deepEqual(galleryFrameCandidates(900, 1440), [])
+  const heights = galleryFrameCandidates(755, 1020)
+  assert.deepEqual([heights[0], heights.at(-2), heights.at(-1), heights.length], [765, 1015, 1020, 27])
+  assert.deepEqual(galleryFrameCandidates(1020, 1020), [])
   // the section ends at 860: from 870 the image shows it whole, with little blank below it
   const measured = [{ height: 755, blank: 0.47 }, { height: 765, blank: 0.47 }, { height: 865, blank: 0.47 }, { height: 875, blank: 0.02 }]
   assert.deepEqual(galleryFrameHeight(measured), { height: 875, reason: "taller" })
@@ -228,4 +227,13 @@ test("the image height is the screenshot's, rounded outward as Playwright clips 
   assert.equal(galleryImageHeight({ y: 145.5, height: 754 }), 755)
   assert.equal(galleryImageHeight({ y: 145, height: 754 }), 754)
   assert.equal(galleryImageHeight({ y: 145.0004, height: 754 }), 754)
+})
+
+test("a listing image taller than the card's 16:10 shape is scaled to it, and the right edge is filled", () => {
+  // the card shows a 1440px wide image whole up to 900px tall
+  assert.deepEqual(galleryCardImage(1440, 755), { scaled: false, width: 1440, height: 755 })
+  assert.deepEqual(galleryCardImage(1440, 900), { scaled: false, width: 1440, height: 900 })
+  const tall = galleryCardImage(1440, 925)
+  assert.deepEqual([tall.scaled, tall.width, tall.height, tall.contentWidth, tall.padRight], [true, 1440, 900, 1401, 39])
+  assert.equal(Math.round(tall.scale * 1000), 973)
 })

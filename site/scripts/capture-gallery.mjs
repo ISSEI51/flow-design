@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { chromium } from "@playwright/test"
 
-import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
+import { assertBuildIdentity, assertDistinctCaptureImage, assertInitialSetupCapture, assertNoUntrackedBuildInputs, assertPrivateEvidenceDirectory, digestDirectory, galleryBlankShare, galleryCardImage, galleryFrameCandidates, galleryFrameCut, galleryFrameHeight, galleryImageHeight, jpegDimensions, pngDimensions, requestPolicy, sha256 } from "./gallery-capture-evidence.mjs"
 
 const items = JSON.parse(await readFile("site/content/pages.json", "utf8")).filter((page) => page.gallery)
 const locale = process.argv[2] === "en" ? "en" : "ja"
@@ -45,7 +45,7 @@ const manifest = {
   head, trackedChangesAtStart, untrackedAtStart, command: [process.execPath, ...process.argv.slice(1)], node: process.version,
   build: { command: ["npm", "run", "site:build"], head: null, exitCode: null, outputDigest: null, fileCount: null, filesPath: buildFilesPath },
   localServer: origin, viewport: { width: 1920, height: 900, deviceScaleFactor: 1, reducedMotion: "reduce" },
-  listingFrame: { cardAspect: "16:10", maxImageHeight: Math.floor(1440 / 1.6), retryBlankShare: 0.2, acceptBlankShare: 0.1, minimumGain: 0.05, step: 10 },
+  listingFrame: { cardAspect: "16:10", cardHeight: Math.floor(1440 / 1.6), maxFrameHeight: 1020, retryBlankShare: 0.2, acceptBlankShare: 0.1, minimumGain: 0.05, step: 10, jpegQuality: 78 },
   localMockData: { backend: "existing in-process Reference Page previews at this Git head", sourceHashes: sources, flowBusiness: `normal form sign-in as ${demoAccounts.flowBusiness}; no external authentication`, initialSetup: `normal form sign-in as ${demoAccounts.initialSetup}; existing no-workspace fixture` },
   targets: { galleryItems: items.length, selected: selected ?? null, expectedCaptured: targets.length, expectedFullJapanese: 21, expectedFullEnglish: 20,
     englishException: locale === "en" ? { previewId: "reference-app", reason: "Existing Website English dashboard PNG is used for the feature card, so no duplicate JPEG is published.", path: englishFeaturePath, sha256: sha256(englishFeatureBytes), dimensions: pngDimensions(englishFeatureBytes) } : null },
@@ -61,9 +61,10 @@ function log(message) {
 // a row. galleryFrameCut finds the lowest clean line in each such area, and the content of the area below that line is hidden
 // (visibility: hidden; the layout does not change). Fixed and sticky elements and other areas (side panels) are not changed.
 // When the line leaves more than 20% of the image blank (it is above a section with a chart or a table that the frame cuts), taller
-// frames are tried, 10px at a time, up to 900px (the Gallery card's 16:10 shape, in which the card shows the whole image scaled to its
-// size); see galleryFrameHeight. The frame grows with the capture page's height, as in a taller window. The heights tried, their blank
-// shares, the lines and the hidden counts are recorded in the manifest.
+// frames are tried, 10px at a time, up to 1020px (the tallest frame the stage gives); see galleryFrameHeight. The frame grows with the
+// capture page's height, as in a taller window. The Gallery card is 16:10: up to 900px the image is the frame itself, and the card
+// shows it whole, scaled to its size; a taller frame is scaled down to 900px and the right edge is filled with the Page's background
+// (galleryCardImage). The heights tried, their blank shares, the scaling, the lines and the hidden counts are recorded in the manifest.
 async function frameAreas(frame) {
   return frame.evaluate(() => {
     for (const marked of document.querySelectorAll("[data-gallery-frame-area]")) marked.removeAttribute("data-gallery-frame-area")
@@ -81,6 +82,21 @@ async function frameAreas(frame) {
       if (rect.width < 320 || rect.height < 240 || bottom < viewportHeight - 2 || rect.top >= viewportHeight || !visible(element)) continue
       const slot = element.getAttribute("data-slot")
       areas.push({ element, label: `${element.tagName.toLowerCase()}${slot ? `[data-slot=${slot}]` : ""}`, top: Math.max(0, rect.top + element.clientTop), bottom: Math.min(viewportHeight, bottom) })
+    }
+    // The visible bottom of an area: a sticky or fixed bar at its bottom edge (a form's action bar) covers the content behind it, so
+    // the area ends at the bar's top. Bars that start in the upper part of the area (a header) are not counted
+    const bars = [...document.body.querySelectorAll("*")].filter((element) => { const position = getComputedStyle(element).position; return (position === "sticky" || position === "fixed") && visible(element) })
+    for (const area of areas) {
+      const box = area.element === root ? { left: 0, right: window.innerWidth } : area.element.getBoundingClientRect()
+      for (const bar of bars) {
+        if (area.element !== root && !area.element.contains(bar)) continue
+        const rect = bar.getBoundingClientRect()
+        const overlap = Math.min(rect.right, box.right) - Math.max(rect.left, box.left)
+        if (rect.height < 8 || overlap < 200 || rect.top <= area.top + (area.bottom - area.top) / 2 || rect.top >= area.bottom || rect.bottom < area.bottom - 2) continue
+        const slot = bar.getAttribute("data-slot")
+        area.bottom = rect.top
+        area.coveredBy = `${bar.tagName.toLowerCase()}${slot ? `[data-slot=${slot}]` : ""}`
+      }
     }
     areas.forEach((area, index) => area.element.setAttribute("data-gallery-frame-area", String(index)))
     const graphics = new Set(["img", "svg", "canvas", "video", "picture"])
@@ -124,7 +140,7 @@ async function frameAreas(frame) {
         range.selectNodeContents(node)
         for (const rect of range.getClientRects()) if (near(rect)) atoms.push({ top: rect.top, bottom: rect.bottom, kind: "text" })
       }
-      return { index, label: area.label, top: area.top, bottom: area.bottom, atoms, sections }
+      return { index, label: area.label, top: area.top, bottom: area.bottom, coveredBy: area.coveredBy ?? null, atoms, sections }
     })
   })
 }
@@ -174,7 +190,7 @@ async function measureFraming(frame) {
   const areas = await frameAreas(frame)
   return areas.map((area) => {
     const { cut, changed, fallback, steps } = galleryFrameCut({ top: area.top, bottom: area.bottom }, area.atoms, area.sections)
-    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length }
+    return { index: area.index, area: area.label, top: round(area.top), bottom: round(area.bottom), coveredBy: area.coveredBy, cut: round(cut), changed, fallback, steps: steps.map((step) => ({ at: round(step.at), reason: step.reason })), atoms: area.atoms.length, sections: area.sections.length }
   })
 }
 
@@ -204,7 +220,7 @@ async function frameListingImage(page, frame) {
   const tried = [{ height: imageHeight, framing: await measureFraming(frame) }]
   tried[0].blank = galleryBlankShare(tried[0].framing, imageHeight)
   if (tried[0].blank > listingFrame.retryBlankShare) {
-    for (const height of galleryFrameCandidates(imageHeight, 1440, { step: listingFrame.step, aspect: 1.6 })) {
+    for (const height of galleryFrameCandidates(imageHeight, listingFrame.maxFrameHeight, { step: listingFrame.step })) {
       await setImageHeight(page, frame, base, height)
       const framing = await measureFraming(frame)
       tried.push({ height, framing, blank: galleryBlankShare(framing, height) })
@@ -222,6 +238,42 @@ async function frameListingImage(page, frame) {
     tried: tried.map((entry) => ({ height: entry.height, blank: round(entry.blank) })),
     areas: framing.map((entry) => ({ ...entry, ...(hidden.find((item) => item.index === entry.index) ?? { hiddenElements: 0, hiddenTextNodes: 0 }) })),
   }
+}
+
+// A frame taller than the card's shape: its PNG screenshot is scaled down in a separate blank page (no network) and encoded as JPEG
+let scaler = null
+async function cardImageBytes(page, frame) {
+  const iframe = page.locator(".managed-preview iframe")
+  const shot = { type: "jpeg", quality: manifest.listingFrame.jpegQuality, animations: "disabled" }
+  const box = await iframe.boundingBox()
+  const card = galleryCardImage(1440, galleryImageHeight(box))
+  if (!card.scaled) return { bytes: await iframe.screenshot(shot), card }
+  const png = await iframe.screenshot({ type: "png", animations: "disabled" })
+  const source = pngDimensions(png)
+  if (source.width !== 1440 || source.height !== galleryImageHeight(box)) throw new Error(`Unexpected frame screenshot ${JSON.stringify(source)}`)
+  const background = await frame.evaluate(() => {
+    const transparent = (color) => color === "transparent" || /(,|\/)\s*0\)$/.test(color)
+    const html = getComputedStyle(document.documentElement).backgroundColor
+    const body = getComputedStyle(document.body).backgroundColor
+    return !transparent(html) ? html : !transparent(body) ? body : "rgb(255, 255, 255)"
+  })
+  scaler ??= await browser.newPage({ viewport: { width: 320, height: 240 }, deviceScaleFactor: 1 })
+  const dataUrl = await scaler.evaluate(async ({ url, card, background, quality }) => {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const canvas = document.createElement("canvas")
+    canvas.width = card.width
+    canvas.height = card.height
+    const context = canvas.getContext("2d")
+    context.fillStyle = background
+    context.fillRect(0, 0, card.width, card.height)
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = "high"
+    context.drawImage(image, 0, 0, card.contentWidth, card.height)
+    return canvas.toDataURL("image/jpeg", quality / 100)
+  }, { url: `data:image/png;base64,${png.toString("base64")}`, card, background, quality: manifest.listingFrame.jpegQuality })
+  return { bytes: Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64"), card: { ...card, background, frameScreenshot: { dimensions: source, sha256: sha256(png) } } }
 }
 
 const networkEvents = []
@@ -341,10 +393,15 @@ try {
         await frame.getByTestId("initial-setup-name").waitFor({ state: "visible", timeout: 10_000 })
       }
       await frame.locator('[aria-busy="true"]').first().waitFor({ state: "hidden", timeout: 10_000 })
-      // Pending checks end before the capture: no save blocker notice reads 「…を確認しています」 / "Checking …" (Record Edit checks the
-      // loaded company name when it opens), so a listing image does not show that transient state. Spinners are not waited for: a
-      // running job in Operational Dashboard is content
-      await frame.waitForFunction(() => [...document.querySelectorAll("[data-slot=save-blocker-notice]")].every((element) => !/を確認しています|(^|\n)Checking /.test(element.innerText)), null, { timeout: 10_000 })
+      // Pending checks end before the capture: no save blocker notice reads 「…を確認しています」 / "Checking …" for 1.5 s in a row
+      // (Record Edit checks the loaded company name when it opens, after a 400 ms pause), so a listing image does not show that
+      // transient state. Spinners are not waited for: a running job in Operational Dashboard is content
+      await frame.waitForFunction(() => {
+        const checking = [...document.querySelectorAll("[data-slot=save-blocker-notice]")].some((element) => /を確認しています|(^|\n)Checking /.test(element.innerText))
+        const now = performance.now()
+        if (checking || window.__galleryQuietSince === undefined) window.__galleryQuietSince = now
+        return !checking && now - window.__galleryQuietSince >= 1_500
+      }, null, { timeout: 15_000, polling: 100 })
       await frame.evaluate(async () => { await document.fonts.ready; await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))) })
       const heading = (await frame.locator("h1:visible").first().innerText({ timeout: 10_000 })).trim()
       const signInVisible = await frame.getByTestId("sign-in").isVisible()
@@ -388,9 +445,11 @@ try {
       if (manifest.blockedRequests.length || manifest.networkFailures.length || manifest.pageErrors.length) throw new Error(`Blocked request, failed request, or page error during ${id}`)
       entry.framing = await frameListingImage(page, frame)
       log(`Framing ${id} (${locale}): height ${entry.framing.defaultHeight}->${entry.framing.imageHeight} (${entry.framing.reason}; blank ${entry.framing.tried.map((tried) => `${tried.height}:${tried.blank}`).join(" ")}); ${entry.framing.areas.map((area) => `${area.area} ${area.bottom}->${area.cut}${area.fallback ? " (unchanged: line too high)" : ""}`).join("; ") || "no cut area"}`)
-      const bytes = await page.locator(".managed-preview iframe").screenshot({ type: "jpeg", quality: 78, animations: "disabled" })
+      const { bytes, card } = await cardImageBytes(page, frame)
+      entry.framing.card = card
+      if (card.scaled) log(`Scaled ${id} (${locale}) for the card: 1440x${entry.framing.imageHeight} -> ${card.contentWidth}x${card.height} on 1440x${card.height}, right edge ${card.padRight}px ${card.background}`)
       const dimensions = jpegDimensions(bytes)
-      if (dimensions.width !== 1440 || dimensions.height !== entry.framing.imageHeight) throw new Error(`Unexpected image dimensions for ${id}: ${JSON.stringify(dimensions)}, expected 1440x${entry.framing.imageHeight}`)
+      if (dimensions.width !== 1440 || dimensions.height !== card.height || (!card.scaled && card.height !== entry.framing.imageHeight)) throw new Error(`Unexpected image dimensions for ${id}: ${JSON.stringify(dimensions)}, expected 1440x${card.height}`)
       if (manifest.blockedRequests.length || manifest.networkFailures.length || manifest.pageErrors.length) throw new Error(`Blocked request, failed request, or page error during ${id}`)
       assertDistinctCaptureImage(capturedHashes, locale, id, sha256(bytes))
       const filename = `${id}${locale === "en" ? "-en" : ""}.jpg`

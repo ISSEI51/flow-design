@@ -248,16 +248,28 @@ export function galleryImageHeight(box) {
 
 /**
  * Taller image heights to try for a listing image whose framing leaves much of it blank (the clean line is above a section with a
- * chart or a table that the frame's bottom edge cuts). The Gallery card is 16:10 and shows the image from its top left
- * (object-fit: cover), so the card shows an image up to `width / aspect` tall whole, scaled to the card's size; a taller image would be
- * cut at the card's bottom edge. The heights rise by `step` px from the default height and end at that limit.
+ * chart or a table that the frame's bottom edge cuts). The heights rise by `step` px from the default height and end at `limit`
+ * (the tallest frame the Gallery stage gives). An image taller than the card's shape is scaled for the card (galleryCardImage).
  */
-export function galleryFrameCandidates(defaultHeight, width, { step = 10, aspect = 16 / 10 } = {}) {
-  const limit = Math.floor(width / aspect)
+export function galleryFrameCandidates(defaultHeight, limit, { step = 10 } = {}) {
   const heights = []
   for (let height = defaultHeight + step; height < limit; height += step) heights.push(height)
   if (limit > defaultHeight) heights.push(limit)
   return heights
+}
+
+/**
+ * The listing image of a frame screenshot (width × height) for the Gallery card. The card is 16:10 and shows the image from its top
+ * left (object-fit: cover), so it shows an image of up to `width / aspect` in height whole, scaled to the card's size; it would cut a
+ * taller image at its bottom edge. A taller screenshot is therefore scaled down to that height, and the right edge that the scaling
+ * leaves (padRight) is filled with the Page's background, so the image keeps the card's shape and the frame's width.
+ */
+export function galleryCardImage(width, height, { aspect = 16 / 10 } = {}) {
+  const cardHeight = Math.floor(width / aspect)
+  if (height <= cardHeight) return { scaled: false, width, height }
+  const scale = cardHeight / height
+  const contentWidth = Math.round(width * scale)
+  return { scaled: true, width, height: cardHeight, scale, contentWidth, padRight: width - contentWidth }
 }
 
 /**
