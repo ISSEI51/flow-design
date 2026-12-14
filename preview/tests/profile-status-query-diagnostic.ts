@@ -181,13 +181,15 @@ function pressProbe(limits: number | { entries: number; tail: number }) {
       const last = lastPoint
       const x = last?.clientX
       const y = last?.clientY
-      // hit test をしなかった場合（イベントがない、座標が有限でない）は pointKind を null にし、non-element（結果が要素でない）と分ける
+      // hit test をしなかった場合（イベントがない、座標が有限でない）は pointKind を null にし、non-element（結果が要素でない）と分ける。
+      // 照会のボタンが文書にない場合は no-button にする（outside-button はボタンがあり、その外の要素だった場合だけ。PR #64 のレビューの N1）
       const tested = typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
       const point = tested ? document.elementFromPoint(x, y) : null
       const kind = (element: EventTarget | null) => {
         if (!(element instanceof Element)) return "non-element"
+        if (!button) return "no-button"
         if (element === button) return "button"
-        return button?.contains(element) ? "button-descendant" : "outside-button"
+        return button.contains(element) ? "button-descendant" : "outside-button"
       }
       return {
         lastEventSeq: last?.seq ?? null,
@@ -288,7 +290,7 @@ const types = new Set(["pointerdown", "mouseup", "click"])
 const phases = new Set(["capture", "bubble"])
 const focuses = new Set(["verify-button", "body", "other", "none"])
 const navigationTypes = new Set(["navigate", "reload", "back_forward", "prerender"])
-const targetKinds = new Set(["button", "button-descendant", "outside-button", "non-element"])
+const targetKinds = new Set(["button", "button-descendant", "outside-button", "no-button", "non-element"])
 const integer = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null)
 const boolean = (v: unknown) => (typeof v === "boolean" ? v : null)
 const member = (v: unknown, set: Set<string>) => (typeof v === "string" && set.has(v) ? v : null)
@@ -371,7 +373,9 @@ export function sanitizeProfileStatusQuery(raw: unknown, context: ProfileStatusQ
   const doc = object(added.document)
   const safe = {
     kind: "profile-status-query-diagnostic",
-    // 2：押下の記録の clientX・clientY と、added.postFailure を加えた
+    // 2：:455 と :478（webkit-mobile の :478 を含む）の記録に、押下の記録の clientX・clientY と added.postFailure を加えた。
+    // version はこの関数の値全体の版で、:534 の記録（tail の形）も 2 になる。:534 の記録は version 1 と同じ内容で、
+    // clientX・clientY と postFailure を持たない。読む側は key の有無で区別する（PR #64 のレビューの N2）
     version: 2,
     platform: typeof context.platform === "string" ? (platforms.has(context.platform) ? context.platform : "other") : null,
     read: { ok: boolean(context.read?.ok), reason: member(context.read?.reason, reasons), ms: duration(context.read?.ms) },
