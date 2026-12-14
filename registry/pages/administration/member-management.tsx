@@ -836,7 +836,8 @@ function MemberList<P extends string, F extends string, R extends string>({
     manualFiltering: true,
     manualSorting: true,
     manualPagination: true,
-    rowCount: total ?? undefined,
+    // ロールの一覧を待つ間は、件数を渡さない（読み込み中と同じく、ページの番号を置かない。行が届いた後に番号が動かない）
+    rowCount: waitingForRoles ? undefined : (total ?? undefined),
     autoResetPageIndex: false,
     enableRowSelection: (row) => bulkEnabled && bulkSelectable(row.original),
   })
@@ -849,7 +850,7 @@ function MemberList<P extends string, F extends string, R extends string>({
   }
 
   const countText =
-    members.status === "loading"
+    tableStatus === "loading"
       ? t("読み込み中")
       : members.status === "error"
         ? t("件数を取得できませんでした")
@@ -991,7 +992,7 @@ function MemberList<P extends string, F extends string, R extends string>({
               </p>
             ))}
             <p className="sr-only" aria-live="polite">
-              {t(running ? `${action.running!.action}を実行中` : members.isCurrent ? countText : "")}
+              {t(running ? `${action.running!.action}を実行中` : members.isCurrent && !waitingForRoles ? countText : "")}
             </p>
           </div>
           <DataRefreshIndicator active={members.status === "refreshing"}>{t("更新中")}</DataRefreshIndicator>

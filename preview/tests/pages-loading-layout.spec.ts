@@ -247,7 +247,8 @@ test.describe("a reason that lasts only while loading is for assistive technolog
     })
     await expect.poll(async () => (await held(page)).some((h) => h.kind === "access.get")).toBe(true)
     const blocked = page.getByTestId("record-create-blocked")
-    await expect(blocked).toHaveText("最新の権限を確認しています")
+    // 権限の変更の後の確認（loading または refreshing。どちらも確認が終わると消える理由）
+    await expect(blocked).toHaveText(/^(最新の)?権限を確認しています$/)
     await expect(blocked).toHaveClass(/sr-only/)
     await expect(submit).toHaveAttribute("aria-busy", "true")
     await releaseAll(page, "access.get")
