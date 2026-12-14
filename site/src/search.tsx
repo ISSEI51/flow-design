@@ -39,7 +39,7 @@ export function SearchDialog({ open, onOpenChange, locale }: { open: boolean; on
     if (!destinations.has(key)) destinations.set(key, new Set())
     destinations.get(key)?.add(entry.href)
   }
-  return <CommandDialog open={open} onOpenChange={onOpenChange} className="site-search" title={locale === "ja" ? "サイト内検索" : "Site search"} description={locale === "ja" ? "資料を検索します。矢印キーで選び、Enterで開きます。" : "Search documentation. Use arrow keys to select and Enter to open."}>
+  return <CommandDialog open={open} onOpenChange={onOpenChange} className="site-search" title={locale === "ja" ? "サイト内検索" : "Site search"} description={locale === "ja" ? "資料を検索します。矢印キーで選び、Enter で開きます。" : "Search documentation. Use arrow keys to select and Enter to open."}>
     {/* Hover does not move the current option: aria-activedescendant follows the arrow keys only, and hover has its own quieter surface. */}
     <Command items={sorted} highlightItemOnHover={false}><div className="contents" onMouseDown={keepInputFocus}>
       <CommandInput autoFocus placeholder={locale === "ja" ? "資料を検索" : "Search documentation"} aria-label={locale === "ja" ? "資料を検索" : "Search documentation"}
