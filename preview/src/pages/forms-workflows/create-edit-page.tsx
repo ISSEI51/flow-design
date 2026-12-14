@@ -140,8 +140,9 @@ function InviteExample() {
   // 入力欄の中に置く。短い文の幅だけ、入力欄の末尾の余白を広げる（入力欄の大きさは変えない）。全文は読み上げの領域と入力欄の説明で伝える
   const emailError = form.error("email")
   const emailAsync = form.asyncMessage("email")
-  // 入力の規則のエラー（未入力、形式）も、同じ場所に短い文で示す。Blur で出るため、「招待する」を押した瞬間（mousedown）に出る。
-  // 入力欄の下に出すと、押している「招待する」が動き、離した位置がボタンの外になって押した操作が失われる（Item 43）。
+  // 入力の規則のエラー（未入力、形式）も、同じ場所に短い文で示す。Blur で出るため、「招待する」を押した瞬間（mousedown）に出る
+  // （「招待する」は押せない間も押せる状態のままにする。下の Button を参照）。入力欄の下に出すと、押している「招待する」が動き、
+  // 離した位置がボタンの外になって押した操作が失われる（Item 43）。短い文は直し方を書く（形式のエラーは、正しい形式の例）。
   // 規則のエラーかは、値で決める（サーバーのエラーは、形式の正しい値に返るため、入力欄の下に示す）
   const emailValue = form.values.email.trim()
   const emailRule = emailError === null ? null : emailValue === "" ? ("required" as const) : !INVITE_EMAIL.test(emailValue) ? ("format" as const) : null
@@ -151,7 +152,7 @@ function InviteExample() {
       : status === "unverified"
         ? { kind: "unverified" as const, short: tr("招待するときに確認"), full: tr(emailAsync ?? "") }
         : emailRule
-          ? { kind: "rule" as const, short: tr(emailRule === "required" ? "入力してください" : "形式が違います"), full: tr(emailError!) }
+          ? { kind: "rule" as const, short: tr(emailRule === "required" ? "入力してください" : "形式：name@example.com"), full: tr(emailError!) }
           : null
   const resultRef = useRef<HTMLSpanElement>(null)
   const [resultWidth, setResultWidth] = useState(0)
@@ -218,7 +219,20 @@ function InviteExample() {
           />
         }
       >
-        <Button type="submit" loading={form.submitting} disabled={!form.canSubmit} focusableWhenDisabled aria-describedby="invite-notice" data-testid="invite-submit">{tr("招待する")}</Button>
+        {/* 招待できない間も、押せる状態のまま aria-disabled で伝え、押したときに理由を示す（docs/web/components/button.md）。
+            Base UI の disabled（focusableWhenDisabled）は pointerdown を止めるため、押しても入力欄の Blur が起きず、形式のエラーが
+            出ない。押すと、mousedown の Blur で規則のエラーを入力欄の中に示し（配置は変えない）、送信の処理が入力欄へフォーカスを移す。
+            何も送らない（handleSubmit が同じ条件を確かめる） */}
+        <Button
+          type="submit"
+          loading={form.submitting}
+          aria-disabled={!form.canSubmit || undefined}
+          className="aria-disabled:not-data-loading:cursor-not-allowed aria-disabled:not-data-loading:opacity-50"
+          aria-describedby="invite-notice"
+          data-testid="invite-submit"
+        >
+          {tr("招待する")}
+        </Button>
       </FormActions>
     </form>
   )

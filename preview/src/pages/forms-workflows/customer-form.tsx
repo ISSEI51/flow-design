@@ -96,6 +96,8 @@ function customerFields(exceptId: string | undefined, ws: string, tr: (text: str
     email: {
       label: tr("メールアドレス"),
       required: true,
+      // 既定の文（{label}を入力してください）の英訳は冠詞を欠くため、文を渡す
+      requiredMessage: tr("メールアドレスを入力してください"),
       normalize: (v) => v.trim().toLowerCase(),
       validate: (v) =>
         /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : tr("メールアドレスの形式が正しくありません。「@」の後にドメイン名を入力してください（例：yamada@example.com）"),

@@ -174,7 +174,9 @@ const englishKindLabel: Record<keyof typeof kindLabel, string> = {
  * 保存ボタンが押せない理由。保存ボタンの aria-describedby に id を渡す。
  * - 未入力の項目と、入力の途中の項目（エラーをまだ表示していない）は「あと N 項目」と数える。
  * - エラーを表示している項目は「修正が必要」と数える。
- * - 非同期の検証の結果を待っている間は「確認しています」と示す。検証できなかった（check-failed）場合は、保存できない理由として示す。
+ * - 非同期の検証の結果を待っている間（確認中）は、画面には示さず、支援技術にだけ「確認しています」と伝える。確認中は、その項目の
+ *   入力欄の中の Loading で示す（Item 43）。結果が届いたときにこの行が消えると、狭い領域（ボタンの上に置く）で保存ボタンが動き、
+ *   押している操作が失われるため。検証できなかった（check-failed）場合は、保存できない理由として示す。
  * detail を指定すると、該当する項目へ移動するボタンを置く（長いフォーム）。項目が detailLimit 以下なら項目ごとに並べ、
  * 超える場合は最初の項目へのボタンだけを置く。
  * reason：項目以外の、保存できない理由。指定すると、項目の理由の代わりに示す（Focusable Disabled の保存ボタンの
@@ -235,18 +237,24 @@ function SaveBlockerNotice<V extends FormValues>({
     else if (toFill.length) parts.push(checkFailed.length ? `${fields(toFill.length)} incomplete` : `Complete ${fields(toFill.length)} and ${goal}`)
     else if (invalid.length) parts.push(`${fields(invalid.length)} ${invalid.length === 1 ? "needs" : "need"} correction`)
     if (checkFailed.length) parts.push(parts.length ? `Could not check ${failedLabels}` : `Could not check ${failedLabels}. Check again and ${goal}`)
-    if (!parts.length && checking.length) parts.push(`Checking ${checking.map((b) => b.label).join(", ")}`)
   } else {
     if (toFill.length && invalid.length) parts.push(`未入力の項目が ${toFill.length} つ、修正が必要な項目が ${invalid.length} つあります`)
     else if (toFill.length) parts.push(checkFailed.length ? `未入力の項目が ${toFill.length} つあります` : `あと ${toFill.length} 項目を入力すると${goal}`)
     else if (invalid.length) parts.push(`${invalid.length} 項目に修正が必要です`)
     if (checkFailed.length) parts.push(parts.length ? `${failedLabels}を確かめられませんでした` : `${failedLabels}を確かめられませんでした。確かめ直すと${goal}`)
-    if (!parts.length && checking.length) parts.push(`${checking.map((b) => b.label).join("、")}を確認しています`)
   }
   const summary = parts.join(locale === "en" ? ". " : "。")
+  // 確認中の文は、支援技術にだけ伝える（上の説明）。ほかの理由がある間は、そちらを示す
+  const checkingText =
+    !parts.length && checking.length > 0
+      ? locale === "en"
+        ? `Checking ${checking.map((b) => b.label).join(", ")}`
+        : `${checking.map((b) => b.label).join("、")}を確認しています`
+      : ""
   return (
     <div data-slot="save-blocker-notice" className={cn("flex min-w-0 flex-col gap-2 text-ui", className)} {...props}>
       {summary && <p className="text-muted-foreground [word-break:auto-phrase]">{summary}</p>}
+      {checkingText && <p className="sr-only">{checkingText}</p>}
       {reason === "unknown" && <p className="text-muted-foreground [word-break:auto-phrase]">{locale === "en" ? `Check whether your changes were saved; then ${goal}` : `保存されたかを確かめると${goal}`}</p>}
       {reason === "submitting" && <p className="sr-only">{locale === "en" ? "Saving" : "保存しています"}</p>}
       {reason === "composing" && <p className="sr-only">{locale === "en" ? "Composing text. The entered value will be checked when composition ends." : "文字を変換しています。確定すると、入力した値を確かめます"}</p>}

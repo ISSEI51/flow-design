@@ -551,11 +551,14 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
         await page.locator("#ce-code").fill(code)
         await expect.poll(() => heldCount(page, { kind: "check", key: code })).toBe(1)
         await expect(page.getByTestId("ce-code-checking")).toBeVisible()
+        // 結果が届いたこと（確認中の Loading が消える）を待ってから位置を測る。新しい表示（ラベルの行の短い文）は、位置の確認の後に
+        // 確かめる（修正の前の画面でも、位置の確認まで進み、動いたことで失敗する。独立レビュー L3）
         await pressPlanWhile(page, pointer, async () => {
           await hold(page, "check", false)
           expect(await release(page, { kind: "check", key: code })).toBe(1)
-          await expect(page.getByTestId("ce-code-result")).toHaveText(short)
+          await expect(page.getByTestId("ce-code-checking")).toHaveCount(0)
         }, `the ${result} result arrived`)
+        await expect(page.getByTestId("ce-code-result")).toHaveText(short)
         // 保存できるコードに直して保存する（登録済み、確かめられなかった場合）
         if (result !== "valid") {
           await server(page, (s) => (s.checkMode = "success"))
@@ -578,20 +581,40 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
         await server(page, (s) => (s.latency.autofill = 2500))
         await page.locator("#ce-zip").fill(zip)
         await expect.poll(async () => (await requests(page, "lookup-zip")).length).toBeGreaterThan(0)
-        await expect(page.getByTestId("ce-zip-loading")).toBeVisible()
+        // 探している状態（読み上げの領域の文は修正の前からある）。入力欄の中の Loading は同じ描画で現れるため、待たずに読む。
+        // 新しい表示は、位置の確認の後に確かめる（修正の前の画面でも、位置の確認まで進む。独立レビュー L3）
+        await expect(page.getByTestId("ce-zip-status")).toHaveText("郵便番号から住所を探しています")
+        const loadingShown = await page.getByTestId("ce-zip-loading").isVisible()
         await pressPlanWhile(page, pointer, async () => {
-          await expect(page.getByTestId("ce-zip-result")).toHaveText(short, { timeout: 10_000 })
+          await expect(page.getByTestId("ce-zip-status")).not.toHaveText("郵便番号から住所を探しています", { timeout: 10_000 })
         }, `the postal-code lookup ended (${result})`)
+        expect(loadingShown, "the Loading inside the address input while the lookup runs").toBe(true)
+        await expect(page.getByTestId("ce-zip-result")).toHaveText(short)
         expect(await savedPlan(page)).toBe("standard")
       }
     })
   }
 
+  /**
+   * 招待する を、画面に入れてから押す（画面の外の位置を押すと、ボタンではなく html を押す。独立レビュー M3）。
+   * 押す位置はボタンの高さの 85%（下の端の近く。ボタンが 21px 上へ動くと、離す位置がボタンの外になる）。押す位置がボタンであることを確かめる
+   */
+  async function pressInvite(page: Page, pointer: Pointer) {
+    const button = page.getByTestId("invite-demo").getByTestId("invite-submit")
+    await button.scrollIntoViewIfNeeded()
+    await frames(page, 2)
+    const before = (await button.boundingBox())!
+    const x = before.x + before.width / 2
+    const y = before.y + before.height * 0.85
+    expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("[data-testid=invite-submit]") !== null, [x, y] as const), "the press point is on 招待する").toBe(true)
+    return { before, release: await press(page, pointer, x, y) }
+  }
+
   // 招待の確認の結果は入力欄の中に示し、メールアドレスの項目の高さを変えない（以前は入力欄の下に 1 行が入り、押している 招待する が
-  // 29px 下へ動いて、招待が送られなかった）。ボタンの近くの「保存できない理由」（SaveBlockerNotice）は別の仕組み：幅が狭く理由が
-  // ボタンの上にある配置（FormActions の @lg 未満）では、確認中の 1 行が消えるとボタンが 21px 上へ動く（Item 43 の残り。全体の修正で扱う）。
-  // ボタンの位置は、理由がボタンの横にある配置で確かめる
-  test("invite email: a check that ends while 招待する is pressed does not change the email field; the button stays where the notice is beside it; the invite is sent", async ({ page, browserName, isMobile }) => {
+  // 29px 下へ動いて、招待が送られなかった）。確認中は入力欄の中の Loading だけで示し、ボタンの近くの「保存できない理由」
+  // （SaveBlockerNotice）に行を出さない。以前は、理由がボタンの上にある配置（FormActions の @lg 未満、393px）で、確認中の 1 行が
+  // 消えるとボタンが 21px 上へ動き、ボタンの下側を押していた操作が失われた（Item 43 の残り 3）。どちらの配置でもボタンは動かない
+  test("invite email: a check that ends while 招待する is pressed near its lower edge does not move the field or the button; the invite is sent", async ({ page, browserName, isMobile }) => {
     for (const pointer of pointersOf(browserName, isMobile)) {
       await page.goto("about:blank")
       await page.goto("/#/create-edit")
@@ -605,37 +628,36 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
       await demo.locator("#invite-email").fill(email)
       await expect.poll(async () => (await requests(page, "check-invited-email")).length).toBeGreaterThan(0)
       await expect(demo.getByTestId("invite-email-checking")).toBeVisible()
-      await frames(page, 2)
       const field = demo.locator("[data-slot=field]", { has: page.locator("#invite-email") })
-      const noticeBeside = await demo.locator("[data-slot=form-actions-notice]").evaluate((el) => getComputedStyle(el.parentElement!).flexDirection === "row")
-      const before = (await button.boundingBox())!
+      const { before, release } = await pressInvite(page, pointer)
       const fieldBefore = (await field.boundingBox())!
-      const release = await press(page, pointer, before.x + before.width / 2, before.y + before.height / 2)
-      await expect(demo.getByTestId("invite-email-result")).toHaveText("招待するときに確認", { timeout: 10_000 })
+      // 確認が終わる（Loading が消える。修正の前からある要素）のを待ってから測る。新しい表示は、位置の確認の後に確かめる（独立レビュー L3）
+      await expect(demo.getByTestId("invite-email-checking")).toHaveCount(0, { timeout: 10_000 })
       await frames(page, 2)
       const during = (await button.boundingBox())!
       const fieldDuring = (await field.boundingBox())!
       await release()
+      expect(during.y, "the invite button moved when the check ended").toBeCloseTo(before.y, 0)
+      expect(during.x).toBeCloseTo(before.x, 0)
       expect(fieldDuring.height, "the email field changed its height when the check ended").toBeCloseTo(fieldBefore.height, 0)
       expect(fieldDuring.y).toBeCloseTo(fieldBefore.y, 0)
-      if (noticeBeside) {
-        expect(during.y, "the invite button moved when the check ended").toBeCloseTo(before.y, 0)
-        expect(during.x).toBeCloseTo(before.x, 0)
-      }
       await expect(page.locator("[data-slot=toast]", { hasText: `${email} に招待を送りました` })).toBeVisible()
       expect((await requests(page, "invite-member")).map((r) => (r.payload as { email: string }).email)).toContain(email)
+      await expect(demo.getByTestId("invite-email-result")).toHaveCount(0)
     }
   })
 
   // 招待のメールアドレスの規則のエラー（形式）は、Blur で出る（招待する を押した mousedown。タッチでは離した後）。入力欄の中の末尾に
-  // 短い文で示し、全文は入力欄の説明にする。以前は入力欄の下に 1 行が入り、メールアドレスの項目が 29px 高くなって、押している 招待する
-  // が動いた。ボタンの位置は、理由がボタンの横にある配置で確かめる（上の招待の確認のテストと同じ）
+  // 直し方の短い文（正しい形式の例）で示し、全文は入力欄の説明にする。以前は入力欄の下に 1 行が入り、メールアドレスの項目が 29px
+  // 高くなって、押している 招待する が動いた。招待する は押せない間も押せる状態（aria-disabled）のため、押すと Blur が起き、
+  // 送信の処理が理由を示して入力欄へフォーカスを移す。以前は disabled（focusableWhenDisabled）で pointerdown が止められ、押しても
+  // エラーが出なかった（独立レビュー M3）
   const FORMAT = {
-    ja: { short: "形式が違います", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）" },
-    en: { short: "Invalid format", full: "Enter a valid email address, such as yamada@example.com" },
+    ja: { short: "形式：name@example.com", full: "メールアドレスの形式が正しくありません（例：yamada@example.com）", notice: "1 項目に修正が必要です" },
+    en: { short: "Format: name@example.com", full: "Enter a valid email address, such as yamada@example.com", notice: "1 field needs correction" },
   } as const
   for (const locale of ["ja", "en"] as const) {
-    test(`invite email (${locale}): a format error that appears on blur while 招待する is pressed does not change the email field; the button stays where the notice is beside it; nothing is sent`, async ({ page, browserName, isMobile }) => {
+    test(`invite email (${locale}): pressing 招待する with an invalid address shows the format error without moving the field or the button; focus returns to the address; nothing is sent`, async ({ page, browserName, isMobile }) => {
       for (const pointer of pointersOf(browserName, isMobile)) {
         await page.goto("about:blank")
         await page.goto(locale === "en" ? "/?locale=en#/create-edit" : "/#/create-edit")
@@ -646,12 +668,13 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
         await input.fill(`press-${pointer}@example`)
         await expect(input).toBeFocused()
         await expect(input).not.toHaveAttribute("aria-invalid", "true")
-        await frames(page, 2)
+        // 招待できない間も押せる状態のまま、押せないことを aria-disabled で伝える
+        await expect(button).toHaveAttribute("aria-disabled", "true")
+        // Base UI の disabled（data-disabled）は pointerdown を取り消すため、押しても Blur が起きない。使わない
+        await expect(button).not.toHaveAttribute("data-disabled")
         const field = demo.locator("[data-slot=field]", { has: page.locator("#invite-email") })
-        const noticeBeside = await demo.locator("[data-slot=form-actions-notice]").evaluate((el) => getComputedStyle(el.parentElement!).flexDirection === "row")
-        const before = (await button.boundingBox())!
+        const { before, release } = await pressInvite(page, pointer)
         const fieldBefore = (await field.boundingBox())!
-        const release = await press(page, pointer, before.x + before.width / 2, before.y + before.height / 2)
         if (pointer === "mouse") {
           // マウスでは、押した時点（mousedown）で Blur が起き、エラーが出る
           await expect(input).toHaveAttribute("aria-invalid", "true")
@@ -659,8 +682,8 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
           const during = (await button.boundingBox())!
           const fieldDuring = (await field.boundingBox())!
           await release()
+          expect(during.y, "the invite button moved while it was pressed").toBeCloseTo(before.y, 0)
           expect(fieldDuring.height, "the email field grew when the format error appeared").toBeCloseTo(fieldBefore.height, 0)
-          if (noticeBeside) expect(during.y, "the invite button moved while it was pressed").toBeCloseTo(before.y, 0)
         } else {
           // タッチでは、離した後に Blur が起きる
           await release()
@@ -669,24 +692,47 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
         await frames(page, 2)
         const after = (await button.boundingBox())!
         const fieldAfter = (await field.boundingBox())!
+        expect(after.y, "the invite button moved when the format error appeared").toBeCloseTo(before.y, 0)
         expect(fieldAfter.height, "the email field grew when the format error appeared").toBeCloseTo(fieldBefore.height, 0)
         expect(fieldAfter.y).toBeCloseTo(fieldBefore.y, 0)
-        if (noticeBeside) expect(after.y, "the invite button moved when the format error appeared").toBeCloseTo(before.y, 0)
-        // 短い文は入力欄の中、全文は入力欄の説明。英語の画面に日本語の文を混ぜない
-        await expect(demo.getByTestId("invite-email-result")).toHaveText(FORMAT[locale].short)
+        // 押した操作は、送らずに理由を示し、入力欄へフォーカスを移す
+        await expect(input).toBeFocused()
+        await expect(demo.locator("#invite-notice")).toHaveText(FORMAT[locale].notice)
+        expect(await requests(page, "invite-member")).toHaveLength(0)
+        // 短い文（直し方）は入力欄の中に 1 行で収まり、全文は入力欄の説明。英語の画面に日本語の文を混ぜない
+        const result = demo.getByTestId("invite-email-result")
+        await expect(result).toHaveText(FORMAT[locale].short)
+        const fit = await result.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          const i = el.parentElement!.querySelector("input")!.getBoundingClientRect()
+          return { inside: r.left >= i.left && r.right <= i.right, oneLine: r.height <= parseFloat(getComputedStyle(el).lineHeight) + 0.5 }
+        })
+        expect(fit, "the short format text fits inside the input on one line").toEqual({ inside: true, oneLine: true })
         await expect(input).toHaveAccessibleDescription(new RegExp(FORMAT[locale].full.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
         if (locale === "en") expect(await input.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "))).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
-        expect(await requests(page, "invite-member")).toHaveLength(0)
       }
     })
   }
 
-  // 英語の画面の未入力のエラー（顧客コード、会社名）に、form-state の既定の日本語の文を使わない（以前は「Customer codeを入力してください」）
-  test("English: the required errors of the customer code and the company name are English", async ({ page }) => {
+  // 英語の画面の招待の確認の結果（確かめられなかった）は、招待の時に確かめることを文で示す（独立レビュー N3）
+  test("English: an invite email that could not be checked says it is checked when you invite", async ({ page }) => {
     await page.goto("about:blank")
     await page.goto("/?locale=en#/create-edit")
     await fast(page)
-    for (const [id, full] of [["#ce-code", "Enter a customer code"], ["#ce-company", "Enter a company name"]] as const) {
+    await server(page, (s) => (s.checkMode = "fail"))
+    const demo = page.getByTestId("invite-demo")
+    await demo.locator("#invite-email").fill("unverified@example.com")
+    await expect(demo.getByTestId("invite-email-result")).toHaveText("Checked when you invite")
+    expect(await demo.getByTestId("invite-email-result").evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true)
+  })
+
+  // 英語の画面の未入力のエラー（顧客コード、会社名、メールアドレス）に、form-state の既定の文を使わない。既定の文は英訳でも
+  // 冠詞を欠く（「Enter customer code」「Enter email address」。独立レビュー L4、N3）
+  test("English: the required errors of the customer code, the company name and the email are English sentences", async ({ page }) => {
+    await page.goto("about:blank")
+    await page.goto("/?locale=en#/create-edit")
+    await fast(page)
+    for (const [id, full] of [["#ce-code", "Enter a customer code"], ["#ce-company", "Enter a company name"], ["#ce-email", "Enter an email address"]] as const) {
       const input = page.locator(id)
       await input.fill("x")
       await input.fill("")
@@ -1338,6 +1384,19 @@ test.describe("Multi-step Workflow", { tag: "@webkit" }, () => {
     await page.locator("[data-slot=sidebar]").getByRole("link", { name: "顧客", exact: true }).click()
     await expect(page.getByTestId("forms-customers")).toBeVisible()
     await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  })
+
+  // Item 43：確認中は入力欄の中の Loading で示し、次へ の近く（SaveBlockerNotice）に行を出さない（結果が届いて行が消えると、
+  // 理由がボタンの上にある狭い配置でボタンが動くため）。「利用人数を確認しています」は支援技術にだけ伝える
+  test("while the seats are checked, a Loading is shown inside the input and no checking line is drawn near Next", async ({ page }) => {
+    await toTerms(page)
+    await choose(page, page.locator("#ms-plan"), /^ライト/)
+    await server(page, (s) => (s.latency.check = 2500))
+    await page.locator("#ms-seats").fill("8")
+    await expect(page.getByTestId("ms-seats-checking")).toBeVisible()
+    const drawn = () => page.getByTestId("ms-notice").evaluate((el) => [...el.querySelectorAll("p")].filter((p) => p.getBoundingClientRect().height > 1 && /確認しています/.test(p.textContent ?? "")).length)
+    expect(await drawn()).toBe(0)
+    await expect(page.getByTestId("ms-seats-checking")).toHaveCount(0, { timeout: 10_000 })
   })
 
   test("a failed seats check blocks the step and can be checked again", async ({ page }) => {

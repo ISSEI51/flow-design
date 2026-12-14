@@ -775,6 +775,70 @@ test.describe("the company-name check does not move an open Select list (#66)", 
     expect(await requests(page, "customers.check-name")).toBe(5)
   })
 
+  // Item 43（残り 3）：確認中は入力欄の中の Loading だけで示し、保存のボタンの近くに「会社名を確認しています」の行を出さない。
+  // 以前は、保存できない理由がボタンの上にある狭い配置（FormActions が 32rem 未満。393px）で、確認の結果が届いてその行が消えると、
+  // 保存のボタンが 21px 上へ動いた。ボタン（48px）の下側の 21px を押していた場合は、離した位置がボタンの外になり、保存されなかった
+  // （独立レビュー：ボタンの高さの 85% の位置を押して 6 回のうち 6 回）
+  for (const surface of ["create", "edit"] as const) {
+    test(`Record ${surface === "create" ? "Create" : "Edit"}: at a narrow width, Save pressed near its lower edge while the company-name check ends stays in place and saves`, { tag: "@webkit" }, async ({ page, isMobile }) => {
+      if (!isMobile) await page.setViewportSize({ width: 393, height: 852 })
+      const prefix = `record-${surface}`
+      if (surface === "create") {
+        await open(page, "#/pages-record-create")
+        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+        await chooseRegion(page, prefix, "中部")
+      } else {
+        await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
+        await expect(page.locator(`#${prefix}-name`)).not.toHaveValue("")
+        await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+        const loaded = await page.locator(`#${prefix}-name`).inputValue()
+        await expect.poll(() => page.evaluate((n) => window.__fdReference!.control.requests("customers.check-name").some((r) => r.key === n && r.settled), loaded)).toBe(true)
+      }
+      const name = `株式会社保存の位置${surface}`
+      await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+      await page.locator(`#${prefix}-name`).fill(name)
+      await checkStarted(page, name)
+      await expect(page.getByTestId(`${prefix}-name-checking`)).toHaveCount(1)
+      const save = page.getByTestId(`${prefix}-submit`)
+      await save.scrollIntoViewIfNeeded()
+      await frames(page, 2)
+      // 理由がボタンの上にある配置で確かめる
+      const notice = page.locator(`#${prefix}-notice`)
+      expect((await notice.boundingBox())!.y, "the notice is above Save at this width").toBeLessThan((await save.boundingBox())!.y)
+      const before = (await save.boundingBox())!
+      const x = before.x + before.width / 2
+      const y = before.y + before.height * 0.85
+      expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("[data-slot=button]")?.getAttribute("data-testid") ?? null, [x, y] as const)).toBe(`${prefix}-submit`)
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      expect(await releaseCheck(page)).toBe(1)
+      await expect(page.getByTestId(`${prefix}-name-checking`)).toHaveCount(0)
+      await frames(page, 2)
+      const during = (await save.boundingBox())!
+      await page.mouse.up()
+      expect(during.y, "Save moved when the check ended").toBeCloseTo(before.y, 0)
+      await expect(page.getByTestId("record-detail-title")).toHaveText(name)
+      await page.evaluate(() => window.__fdReference!.control.unhold("customers.check-name"))
+    })
+  }
+
+  test("the checking state is conveyed only to assistive technology near Save; no line is drawn", { tag: "@webkit" }, async ({ page }) => {
+    const prefix = "record-create"
+    await open(page, "#/pages-record-create")
+    await expect(page.getByTestId(`${prefix}-owner`)).toBeEnabled()
+    await chooseRegion(page, prefix, "中部")
+    await page.evaluate(() => window.__fdReference!.control.hold("customers.check-name"))
+    await page.locator(`#${prefix}-name`).fill("株式会社確認中の読み上げ")
+    await checkStarted(page, "株式会社確認中の読み上げ")
+    const notice = page.locator(`#${prefix}-notice`)
+    // 保存のボタンの説明として読み上げる。画面に見える文はない
+    await expect(notice).toHaveText("会社名を確認しています")
+    expect(await notice.evaluate((el) => [...el.querySelectorAll("p")].filter((p) => p.getBoundingClientRect().height > 1).map((p) => p.textContent))).toEqual([])
+    await expect(page.getByTestId(`${prefix}-submit`)).toHaveAccessibleDescription(/会社名を確認しています/)
+    expect(await releaseCheck(page)).toBe(1)
+    await expect(notice).toHaveText("")
+  })
+
   test("Record Edit: a mouse press held on an owner while the check disappears selects and saves that owner", { tag: "@webkit" }, async ({ page }) => {
     const prefix = "record-edit"
     await open(page, "#/pages-record-edit?route=data.edit&customerId=cus_0002")
@@ -862,9 +926,9 @@ test.describe("a company-name rule error that appears on blur does not move the 
     const release = await press(page, pointer, before.x + before.width / 2, before.y + before.height / 2)
     await frames(page, 2)
     if (pointer === "mouse") {
-      // mousedown で blur が起きる。押している間にエラーを示す（一覧が閉じるまで待たない）。配置は変えない
+      // mousedown で blur が起きる。押している間にエラーを示す（一覧が閉じるまで待たない）。配置は変えない。
+      // 新しい表示（ラベルの行の短い文）は、位置の確認の後に確かめる（修正の前の画面でも位置の確認まで進む。独立レビュー L3）
       await expect(name).toHaveAttribute("aria-invalid", "true")
-      await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
       const during = (await region.boundingBox())!
       await release()
       expect(during.y, "the region trigger moved while it was pressed").toBeCloseTo(before.y, 0)
@@ -874,12 +938,12 @@ test.describe("a company-name rule error that appears on blur does not move the 
       // trigger が動くと、次に押す候補の位置が変わる（以前は 29px）
       await release()
       await expect(name).toHaveAttribute("aria-invalid", "true")
-      await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
     }
     await frames(page, 2)
     const after = (await region.boundingBox())!
     expect(after.y, "the region trigger moved after the error appeared").toBeCloseTo(before.y, 0)
     expect(after.x).toBeCloseTo(before.x, 0)
+    await expect(page.getByTestId(`${prefix}-name-result`)).toHaveText(COPY[rule].short)
     await expect(region).toHaveAttribute("aria-expanded", "true")
     await listOption(page, choice).click()
     await expect(region).toHaveAttribute("aria-expanded", "false")
