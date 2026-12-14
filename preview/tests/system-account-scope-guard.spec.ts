@@ -243,3 +243,81 @@ test.describe("useScopeGuard", { tag: "@webkit" }, () => {
     expect(await call(page, "aborted", t)).toBe(false)
   })
 })
+
+test.describe("useScopeGuard: Suspense hide, StrictMode re-run, <Activity> and unmount (usePresence)", { tag: "@webkit" }, () => {
+  // Suspense の非表示と StrictMode の effect の再実行は、アンマウントとして扱わない（世代を進めず、待機を中止しない）。
+  // <Activity mode="hidden"> は passive effect の cleanup も実行するため、アンマウントと同じに扱う。
+  // 本当のアンマウントでの中止は、上の "after unmount" で確かめる
+  async function openWith(page: Page, query: string) {
+    await page.route("**/ssr.html*", async (route) => {
+      const res = await route.fetch()
+      const body = (await res.text()).replace("/src/ssr/client.tsx", "/src/ssr/scope-guard-harness.tsx")
+      await route.fulfill({ response: res, body })
+    })
+    await page.goto(`/ssr.html?${query}`)
+    await page.waitForFunction(() => window.__sgReady === true)
+    await expect(page.getByTestId("sg-committed")).toHaveText("A")
+    await settle(page)
+  }
+
+  test("Suspense hides and re-shows (no StrictMode): a ticket started before the hide is not aborted and is the latest again after the re-show", async ({ page }) => {
+    await openWith(page, "strict=0")
+    const t = (await call(page, "begin", "save"))!
+    // startTransition の外の更新で suspend させ、Suspense が内容を隠す（layout effect の cleanup だけを実行する）
+    await call(page, "setScope", "suspend:A")
+    await expect(page.getByTestId("sg-suspended")).toBeVisible()
+    await settle(page)
+    // 隠している間：待機を中止しない。照合は false（表示していない）
+    expect(await call(page, "aborted", t)).toBe(false)
+    expect(await call(page, "isLatest", t)).toBe(false)
+    await call(page, "setScope", "A")
+    await expect(page.getByTestId("sg-suspended")).toHaveCount(0)
+    await expect(page.getByTestId("sg-committed")).toHaveText("A")
+    await settle(page)
+    // 再表示の後：同じ世代の処理として扱う
+    expect(await call(page, "aborted", t)).toBe(false)
+    expect(await call(page, "isLatest", t)).toBe(true)
+  })
+
+  test("StrictMode re-runs the effects: a ticket started in the consumer's mount effect is not aborted and stays the latest", async ({ page }) => {
+    await openWith(page, "mount=1")
+    const t = await call(page, "mountTicket")
+    expect(t).not.toBeNull()
+    expect(await call(page, "aborted", t!)).toBe(false)
+    expect(await call(page, "isLatest", t!)).toBe(true)
+  })
+
+  // 保存など、利用者が指示した変更の要求は、本当のアンマウントで待機を中止しない（abortOnUnmount: false）。スコープの変更では中止する
+  test("begin with abortOnUnmount: false: a real unmount does not abort the ticket, a scope change does; a default ticket is aborted by the unmount", async ({ page }) => {
+    await openWith(page, "strict=0")
+    const kept = (await call(page, "beginKeep", "save"))!
+    const plain = (await call(page, "begin", "read"))!
+    await call(page, "setMounted", false)
+    await settle(page)
+    expect(await call(page, "aborted", kept)).toBe(false)
+    expect(await call(page, "aborted", plain)).toBe(true)
+    await call(page, "setMounted", true)
+    await settle(page)
+    // 再マウントは新しいインスタンス：前のインスタンスの Ticket は最新ではない
+    expect(await call(page, "isLatest", kept)).toBe(false)
+    const next = (await call(page, "beginKeep", "save"))!
+    await setScope(page, "B")
+    expect(await call(page, "aborted", next)).toBe(true)
+    expect(await call(page, "isLatest", next)).toBe(false)
+  })
+
+  // 対照：<Activity> の非表示はアンマウントと同じに扱う（待機を中止し、世代を進める）。再表示の後は、新しい処理を始められる
+  test("<Activity mode=\"hidden\"> (no StrictMode): the ticket is aborted and not the latest after the re-show; a new ticket is valid", async ({ page }) => {
+    await openWith(page, "strict=0&activity=1")
+    const t = (await call(page, "begin", "save"))!
+    await call(page, "setActivityHidden", true)
+    await settle(page)
+    expect(await call(page, "aborted", t)).toBe(true)
+    await call(page, "setActivityHidden", false)
+    await settle(page)
+    expect(await call(page, "isLatest", t)).toBe(false)
+    const next = (await call(page, "begin", "save"))!
+    expect(await call(page, "isLatest", next)).toBe(true)
+    expect(await call(page, "aborted", next)).toBe(false)
+  })
+})
