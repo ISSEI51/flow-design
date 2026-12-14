@@ -19,8 +19,11 @@ const origin = "https://issei51.github.io"
 const base = "/flow-design/"
 const escape = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 const url = (locale, page) => `${base}${locale}/${page.path ? `${page.path}/` : ""}`
+const navState = (page, id) => page.id === id ? ' aria-current="page"' : ((id === "docs" && (page.id.startsWith("docs-") || page.id === "changelog")) || (id === "gallery" && page.id.startsWith("gallery-"))) ? ' aria-current="location"' : ""
+const githubLink = (locale) => `<a class="github-nav-link" href="https://github.com/ISSEI51/flow-design" target="_blank" rel="noreferrer"><span class="github-mark" aria-hidden="true"><img class="github-mark-light" src="${base}brand/GitHub_Invertocat_Black.svg" width="18" height="18" alt=""><img class="github-mark-dark" src="${base}brand/GitHub_Invertocat_White.svg" width="18" height="18" alt=""></span>GitHub<span class="sr-only"> (${locale === "ja" ? "新しいタブ" : "new tab"})</span></a>`
 const heroLines = {
   home: { ja: ["画面ではなく、", "目的からゴールまでを", "デザインする。"], en: ["Design the journey, ", "not just the interface."] },
+  philosophy: { ja: ["考えなくても", "わかる。"] },
   gallery: { ja: ["完成した画面を", "体験する。"] },
   "theme-builder": { ja: ["製品らしさを、", "確かな基準から。"] },
 }
@@ -35,13 +38,15 @@ for (const page of pages) {
     const canonical = `${origin}${url(locale, page)}`
     const other = locale === "ja" ? "en" : "ja"
     const head = `<title>${escape(copy.title)}</title><meta name="description" content="${escape(copy.description)}">${page.published ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${canonical}"><link rel="alternate" hreflang="ja" href="${origin}${url("ja", page)}"><link rel="alternate" hreflang="en" href="${origin}${url("en", page)}"><link rel="alternate" hreflang="x-default" href="${origin}${url("en", page)}"><meta property="og:type" content="website"><meta property="og:title" content="${escape(copy.title)}"><meta property="og:description" content="${escape(copy.description)}"><meta property="og:url" content="${canonical}"><meta property="og:locale" content="${locale === "ja" ? "ja_JP" : "en_US"}"><meta property="og:locale:alternate" content="${other === "ja" ? "ja_JP" : "en_US"}">`
-    const links = copy.links.map((link) => `<a href="${escape(link.target ? url(locale, pages.find((p) => p.id === link.target)) : link.external)}">${escape(link.label)}</a>`).join(" ")
+    const links = copy.links.map((link) => `<a href="${escape(link.target ? url(locale, pages.find((p) => p.id === link.target)) : link.external)}">${escape(link.label)}<span aria-hidden="true">${link.target ? "→" : "↗"}</span></a>`).join(" ")
     const staticBody = galleryStatic(page, locale, pages, base, url, escape) + renderDocsStatic(page, locale, pages, url, escape) + websiteStatic.render(page.id, locale)
-    const heroClass = page.id === "theme-builder" ? "hero hero-builder" : page.id === "home" ? "hero hero-home" : "hero"
+    const heroClass = page.id === "theme-builder" ? "hero hero-builder"
+      : ["home", "docs", "philosophy"].includes(page.id) ? `hero hero-${page.id}` : "hero"
     const eyebrow = page.id === "home" ? "" : `<p class="eyebrow">${escape(copy.eyebrow)}<span class="eyebrow-rule"></span></p>`
     const heading = heroLines[page.id]?.[locale]?.map((line) => `<span class="hero-line">${escape(line)}</span>`).join("") ?? escape(copy.heading)
     const headingLabel = heroLines[page.id]?.[locale] ? ` aria-label="${escape(copy.heading)}"` : ""
-    const content = `<a class="skip-link" href="#main">${locale === "ja" ? "本文へ移動" : "Skip to content"}</a><header class="site-header"><div class="header-inner"><a class="wordmark" href="${url(locale, pages[0])}">Flow Design</a></div></header><main id="main" class="main"><div class="${heroClass}">${eyebrow}<h1${headingLabel}>${heading}</h1><p class="intro">${escape(copy.body)}</p><nav class="hero-links" aria-label="${locale === "ja" ? "関連ページ" : "Related pages"}">${links}</nav></div>${staticBody}</main>`
+    const headerNav = ["philosophy", "docs", "gallery"].map((id) => `<a href="${url(locale, pages.find((p) => p.id === id))}"${navState(page, id)}>${id === "philosophy" ? "Philosophy" : id === "docs" ? "Docs" : "Gallery"}</a>`).join("")
+    const content = `<a class="skip-link" href="#main">${locale === "ja" ? "本文へ移動" : "Skip to content"}</a><header class="site-header"><div class="header-inner"><a class="wordmark" href="${url(locale, pages[0])}"${page.id === "home" ? ' aria-current="page"' : ""}>Flow Design</a><nav class="desktop-nav" aria-label="${locale === "ja" ? "メインナビゲーション" : "Main navigation"}">${headerNav}${githubLink(locale)}</nav></div><noscript><nav id="mobile-nav" class="mobile-nav" aria-label="${locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation"}">${headerNav}${githubLink(locale)}</nav></noscript></header><main id="main" class="main"><div class="${heroClass}">${eyebrow}<h1${headingLabel}>${heading}</h1><p class="intro">${escape(copy.body)}</p><nav class="hero-links" aria-label="${locale === "ja" ? "関連ページ" : "Related pages"}">${links}</nav></div>${staticBody}</main>`
     const themeBoot = `<script>try{const saved=localStorage.getItem('flow-design-theme');const dark=saved==='dark'||(saved!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}catch{const dark=matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'}</script>`
     const html = shell.replace('<html lang="en">', `<html lang="${locale}">`).replace("<head>", `<head>${themeBoot}`).replace(/<title>Flow Design<\/title>/, head).replace('<div id="root"></div>', `<div id="root">${content}</div>`)
     const file = resolve(dist, locale, page.path, "index.html")
@@ -77,7 +82,7 @@ async function scan(dir) {
       markdownHeadingCount += headings.length
       const document = `docs/${relative}`
       const routed = pages.find((candidate) => candidate.source === document && (candidate.docs || candidate.id === "changelog" || candidate.id === "docs-get-started" || candidate.id === "docs-design-tokens" || candidate.id === "docs-registry"))
-      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
+      entries.push({ value: `source:${relative}`, label: headings[0], keywords: headings.slice(1), ...(routed?.searchTerms?.ja?.length ? { searchTerms: routed.searchTerms.ja } : {}), href: routed ? url("ja", routed) : `https://github.com/ISSEI51/flow-design/blob/main/docs/${relative}`, locale: "ja" })
     }
   }
 }
