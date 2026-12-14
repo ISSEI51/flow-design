@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test"
 import { mkdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 
+import { revealOption } from "./reveal-option"
+
 const screenshotDir = fileURLToPath(new URL("../screenshots/", import.meta.url))
 
 test("Gallery filters 20 existing Pages and keeps the feature visible", async ({ page }) => {
@@ -134,10 +136,13 @@ test("English Reference Application uses the same signed-in dashboard and locali
   await expect(frame.locator('[data-slot="analysis-period-select"]')).toContainText("This month")
   await frame.locator('[data-slot="analysis-period-select"]').click()
   await expect(frame.getByRole("option", { name: "Last month" })).toBeVisible()
+  // Options in the preview frame are shown with revealOption and pressed without scrolling (Issue #67; rule 6)
+  await revealOption(frame.getByRole("option", { name: "Last month" }))
   await frame.getByRole("option", { name: "Last month" }).click({ scroll: "none" })
   await expect(frame.locator('[data-slot="analysis-period-select"]')).toContainText("Last month")
   await frame.getByTestId("strategic-plan-filter").click()
   await expect(frame.getByRole("option", { name: "Standard" })).toBeVisible()
+  await revealOption(frame.getByRole("option", { name: "Standard" }))
   await frame.getByRole("option", { name: "Standard" }).click({ scroll: "none" })
   await expect(frame.getByTestId("strategic-plan-filter")).toContainText("Standard")
   await customersLink.click()
@@ -193,6 +198,8 @@ test("English dashboard explains invalid comparison and date input in English", 
   const frame = page.frameLocator(".managed-preview iframe")
   await expect(frame.getByRole("heading", { name: "Business overview" })).toBeVisible()
   await frame.locator('[data-slot="comparison-select"] [role="combobox"]').click()
+  // The frame extends past the page viewport; revealOption scrolls the page, not the frame's document (Issue #67; rule 6)
+  await revealOption(frame.getByRole("option", { name: "Custom range" }))
   await frame.getByRole("option", { name: "Custom range" }).click({ scroll: "none" })
   await expect(frame.locator('[data-slot="comparison-unavailable"]')).toHaveText("Select a comparison period.")
   const periodTrigger = frame.locator('[data-slot="analysis-period-select"]')
@@ -200,7 +207,9 @@ test("English dashboard explains invalid comparison and date input in English", 
   await expect(periodTrigger).toHaveAttribute("aria-expanded", "true")
   const periodListId = await periodTrigger.getAttribute("aria-controls")
   expect(periodListId).toBeTruthy()
-  await frame.locator(`[id="${periodListId}"]`).getByRole("option", { name: "Custom range" }).click({ scroll: "none" })
+  const customPeriod = frame.locator(`[id="${periodListId}"]`).getByRole("option", { name: "Custom range" })
+  await revealOption(customPeriod)
+  await customPeriod.click({ scroll: "none" })
   await expect(frame.getByRole("button", { name: "Choose a period from the calendar" })).toBeVisible()
   await frame.getByRole("textbox", { name: "Start date" }).fill("02/30/2026")
   await frame.getByRole("textbox", { name: "Start date" }).press("Tab")

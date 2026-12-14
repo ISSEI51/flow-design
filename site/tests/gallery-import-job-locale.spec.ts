@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test"
 
+import { revealOption } from "./reveal-option"
+
 for (const locale of ["ja", "en"] as const) {
   test(`${locale}: Gallery import announces job progress and cancellation in the selected language`, async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+09:00"))
@@ -13,8 +15,11 @@ for (const locale of ["ja", "en"] as const) {
       const row = frame.locator(`[data-slot="column-mapping"] > li[data-column="${column}"]`)
       await row.getByTestId(`mapping-${column}`).click()
       // The open Select locks document scroll, so the option is pressed without scrolling (Issue #67;
-      // docs/web/pages/verification-stability.md, section 6, rule 6).
-      await frame.getByRole("listbox").getByRole("option", { name: label, exact: true }).click({ scroll: "none" })
+      // docs/web/pages/verification-stability.md, section 6, rule 6). The list is clipped by the frame and scrolls inside
+      // itself; revealOption scrolls only the list.
+      const option = frame.getByRole("listbox").getByRole("option", { name: label, exact: true })
+      await revealOption(option)
+      await option.click({ scroll: "none" })
       await expect(frame.getByRole("listbox")).toHaveCount(0)
       // col-7 matches several destinations, so it shows "Do not import" before a choice as well. A choice removes the
       // row's ambiguity notice (rule 7: the check after a choice must not hold without the choice).
