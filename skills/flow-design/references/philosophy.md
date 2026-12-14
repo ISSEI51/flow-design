@@ -30,7 +30,7 @@ This supplements principles 01, 04, and 08; the fixed README remains their autho
 - **SHOULD** show a pending state such as checking, saving, or loading inside the affected field or control, for example a loading icon at the end of the field, in space reserved so the layout does not move. Add no explanatory text or blank space for it. Expose it to assistive technology (`aria-busy` or a status message) and show the result at the same place.
 - **MUST** keep, where they apply: safety, authentication and authorization, financial impact (what will be charged or refunded, and when), data integrity, legal or contractual notices, accessible names and status announcements, prevention of a serious misreading, and conditions that change a decision. After reducing text, check in the browser that each remaining explanation is still associated with its control.
 
-Better: a month comparison shows the selected and compared months, the unit, and the difference, and explains the effect only when the months cannot be compared. Worse: a sentence under a field saying that the value is being checked, which pushes the form down while the check runs.
+Better: a month comparison shows the selected and compared months, the unit, and the difference, and adds a note only where the comparison would mislead a decision, such as for a month still in progress, not because months have different numbers of days. Worse: a sentence under a field saying that the value is being checked, which pushes the form down while the check runs.
 
 ## Eight aesthetic criteria / 8つの美的基準
 
