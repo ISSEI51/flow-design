@@ -53,9 +53,15 @@ async function values(page: Page, metrics: string[], r = range, filters: object 
   )
 }
 
-async function openVerify(page: Page) {
+// 検証用の操作の details を開く。押す前に、推移、内訳、明細の読み込みが終わるのを待つ（主要な指標は、保留している場合があるため待たない）。
+// 読み込み中の表示は読み込んだ内容と高さが違い、押している間に読み込みが終わると details が動き、mouseup と click が details に届かない（課題 40 と同じ）。
+async function openVerify(page: Page, options: { timeout?: number } = {}) {
   const panel = page.getByTestId("reference-verify")
-  if (!(await panel.evaluate((el) => (el as HTMLDetailsElement).open))) await panel.locator("summary").click()
+  if (!(await panel.evaluate((el) => (el as HTMLDetailsElement).open))) {
+    for (const region of ["overview-trend", "overview-breakdown", "overview-details"]) await expect(page.getByTestId(region)).toHaveAttribute("data-status", "ready", options)
+    await panel.locator("summary").click()
+  }
+  await expect(panel).toHaveAttribute("open", "")
   return panel
 }
 
@@ -274,6 +280,35 @@ test.describe("Analysis Overview", { tag: "@webkit" }, () => {
     const latest = await values(page, ["mrr"], { from: "2026-10-01", to: "2026-10-31" })
     await expect(mrr).toContainText(formatMetricValue(latest.mrr, { style: "currency", unit: "円" })!.text)
     await expect(mrr).not.toHaveText(before!)
+  })
+
+  test("the verification controls are opened only after the regions the test does not hold have loaded", async ({ page }) => {
+    await open(page)
+    // 上の A → B → A と同じ時点：主要な指標の取得を保留し、期間を変える。ここでは明細の取得も保留する（応答は自然には届かない）
+    await page.evaluate(() => {
+      const c = window.__fdReference!.control
+      c.hold("analytics.values")
+      c.hold("analytics.details")
+    })
+    await page.locator("[data-slot=analysis-period-select]").click()
+    await page.getByRole("option", { name: "先月", exact: true }).click()
+    await expect.poll(() => page.evaluate(() => window.__fdReference!.control.held().filter((h) => h.kind === "analytics.details").length)).toBeGreaterThan(0)
+    // 明細の読み込み中は押さない
+    await expect(openVerify(page, { timeout: 1000 })).rejects.toThrow(/overview-details/)
+    await expect(page.getByTestId("reference-verify")).not.toHaveAttribute("open", "")
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.details")
+      await c.release({ kind: "analytics.details" })
+    })
+    const panel = await openVerify(page)
+    await expect(panel.getByTestId("reference-verify-workspace")).toBeVisible()
+    await page.evaluate(async () => {
+      const c = window.__fdReference!.control
+      c.unhold("analytics.values")
+      await c.release({ kind: "analytics.values" })
+    })
+    await expect(page.getByTestId("overview-summary")).toHaveAttribute("data-status", "ready")
   })
 
   test("independent regions fail independently; the retry fetches again", async ({ page }) => {
