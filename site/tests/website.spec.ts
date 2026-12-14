@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test"
+import { readFile } from "node:fs/promises"
+import { resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+
+const root = fileURLToPath(new URL("../../", import.meta.url))
 
 test("localized Home and Philosophy content is present in direct HTML responses", async ({ request }) => {
   const home = await (await request.get("en/")).text()
@@ -48,6 +53,48 @@ test("Home loads localized application captures in both themes and widths", asyn
     const suffix = `${locale === "en" ? "-en" : ""}${theme === "dark" ? "-dark" : ""}${width === 390 ? "-mobile" : ""}.png`
     expect(await image.evaluate((element: HTMLImageElement) => element.currentSrc)).toMatch(new RegExp(`reference-application-dashboard${suffix.replace(".", "\\.")}$`))
     expect(await page.locator(`.product-image-${theme === "dark" ? "light" : "dark"} img`).isVisible()).toBe(false)
+  }
+})
+
+test("Home image sizes in the HTML match the PNG files", async ({ request }) => {
+  // A <source> without width and height makes the browser reserve the <img> aspect ratio (1440x900) for the 390x1200 mobile capture.
+  const pngSize = async (name: string) => {
+    const bytes = await readFile(resolve(root, "site/public/images", name))
+    return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)].map(String)
+  }
+  for (const locale of ["ja", "en"] as const) {
+    const html = await (await request.get(`${locale}/`)).text()
+    for (const theme of ["", "-dark"]) {
+      const name = `reference-application-dashboard${locale === "en" ? "-en" : ""}${theme}`
+      const source = html.match(new RegExp(`<source media="\\(max-width: 600px\\)" srcSet="[^"]*/${name}-mobile\\.png" width="(\\d+)" height="(\\d+)"`))
+      expect(source, `${locale}${theme}: mobile <source> with width and height`).not.toBeNull()
+      expect(source!.slice(1)).toEqual(await pngSize(`${name}-mobile.png`))
+      const img = html.match(new RegExp(`<img src="[^"]*/${name}\\.png" width="(\\d+)" height="(\\d+)"`))
+      expect(img, `${locale}${theme}: <img> with width and height`).not.toBeNull()
+      expect(img!.slice(1)).toEqual(await pngSize(`${name}.png`))
+    }
+  }
+})
+
+test("Home keeps the application capture's box height while the image loads", async ({ page }) => {
+  // Each condition requests a different file, and its response is held until the placeholder height is measured.
+  let held = Promise.resolve()
+  let release = () => {}
+  await page.route(/reference-application-dashboard[^/]*\.png$/, async (route) => { await held; await route.continue() })
+  for (const [locale, theme, width] of [["ja", "light", 390], ["en", "dark", 390], ["en", "light", 1440]] as const) {
+    held = new Promise<void>((done) => { release = done })
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(`${locale}/`)
+    const button = page.getByRole("button", { name: locale === "ja" ? "ダークモード" : "Dark mode", exact: true })
+    if (await button.getAttribute("aria-pressed") !== String(theme === "dark")) await button.click()
+    const image = page.locator(`.product-image-${theme} img`)
+    await image.scrollIntoViewIfNeeded()
+    await expect(image).toHaveJSProperty("complete", false)
+    const before = (await image.boundingBox())!.height
+    release()
+    await expect(image).toHaveJSProperty("complete", true)
+    expect(await image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
+    expect(Math.abs((await image.boundingBox())!.height - before), `${locale} ${theme} ${width}px: height before load ${before}`).toBeLessThanOrEqual(1)
   }
 })
 

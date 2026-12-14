@@ -43,7 +43,7 @@ function releasedEntries() {
 
 function renderChangelog(locale, escape) {
   const releases = releasedEntries()
-  if (!releases.length) return `<section aria-labelledby="static-releases"><h2 id="static-releases">${locale === "ja" ? "正式リリース" : "Formal releases"}</h2><p>${escape(locale === "ja" ? "Registry & Gallery の正式なリリースはありません。" : "There are no formal Registry & Gallery releases.")}</p></section>`
+  if (!releases.length) return `<section><p>${escape(locale === "ja" ? "Registry & Gallery の正式なリリースはありません。" : "There are no formal Registry & Gallery releases.")}</p></section>`
   const fields = [["added", "追加", "Added"], ["improved", "改善", "Improved"], ["fixed", "修正", "Fixed"], ["breaking", "互換性のない変更", "Breaking changes"], ["migration", "移行方法", "Migration"], ["security", "安全性の修正", "Security"]]
   return releases.map((release) => `<section aria-labelledby="static-release-${escape(release.version)}"><h2 id="static-release-${escape(release.version)}">${escape(release.version)}</h2><time datetime="${escape(release.date)}">${escape(release.date)}</time>${fields.map(([key, ja, en]) => (release[key]?.[locale] ?? []).length ? `<h3>${locale === "ja" ? ja : en}</h3><ul>${release[key][locale].map((value) => `<li>${escape(value)}</li>`).join("")}</ul>` : "").join("")}${release.affectedItems?.length ? `<h3>${locale === "ja" ? "影響する Registry アイテム" : "Affected Registry items"}</h3><p>${escape(release.affectedItems.join(", "))}</p>` : ""}</section>`).join("")
 }

@@ -23,6 +23,9 @@
 .gallery-card { display: block; min-width: 0; }
 .gallery-card-image { aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--border); border-radius: .7rem; background: var(--muted); }
 .gallery-card-image img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+/* The page captures are light-only. In dark mode a muted frame and lower brightness keep them from showing as bright blocks on the dark page. */
+.dark .gallery-card-image { padding: .6rem; }
+.dark .gallery-card-image img { border-radius: .35rem; filter: brightness(.86); }
 .gallery-card-caption { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding-top: 1.2rem; }
 .gallery-card-caption span { color: var(--muted-foreground); font-size: .8rem; }
 .gallery-card-caption h3 { margin: .35rem 0 0; font-size: clamp(1.3rem, 1.7vw, 1.8rem); letter-spacing: -.035em; font-weight: 600; }
