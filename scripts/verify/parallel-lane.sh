@@ -96,8 +96,14 @@ stop_heartbeat() {
 trap stop_heartbeat EXIT
 
 event browser-install-start
-npx playwright install --with-deps "${BROWSERS[@]}"
+# Remove the apt sources that Playwright's system packages do not come from (packages.microsoft.com): a failing source
+# makes apt-get update, and so the install, fail (HTTP 403 in run 48795095397). scripts/verify/apt-sources.mjs
+node scripts/verify/apt-sources.mjs prune
 code=$?
+if [ "$code" -eq 0 ]; then
+  npx playwright install --with-deps "${BROWSERS[@]}"
+  code=$?
+fi
 event browser-install-end
 if [ "$code" -ne 0 ]; then
   printf 'browser installation failed: exit %s\n' "$code" >&2
