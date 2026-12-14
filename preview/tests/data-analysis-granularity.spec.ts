@@ -3,7 +3,7 @@ import { addDays } from "date-fns"
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
 
-import { formatDate, makeDate, toDateString } from "../../registry/lib/date"
+import { formatDate, fromDateString, makeDate, toDateString } from "../../registry/lib/date"
 import {
   availableGranularities,
   buildBuckets,
@@ -482,6 +482,20 @@ test.describe("Dates outside the supported range", () => {
       const r = outcome(() => comparisonRange({ period: { ...period, range: guardedRange(period.range.from, period.range.to) }, mode, basis: "business-days", context, businessCalendar }))
       if (!("value" in r)) failures.push(`9999-12-20..31 ${mode} business-days: ${JSON.stringify(r).slice(0, 200)}`)
     }
+    // 営業日を探す範囲の終わり（比較期間の開始日 + 日数 × 3 + 31 日）が 10000 年になる期間でも、2025 年の同じ長さの期間と同じ結果
+    // （分析の対象と重なるため overlap）。変更の前は、範囲の終わりの日付を空の文字列として比べ、営業日 0 日の ready（truncated）を返した
+    for (const len of [366, 401])
+      for (const mode of ["previous-month", "previous-quarter"] as const) {
+        const results = [["2025-06-01", makeDate(2027, 1, 31)!], ["9997-06-01", makeDate(9999, 12, 30)!]].map(([from, today]) => {
+          const start = fromDateString(from as string)!
+          const ctx = { today: today as Date }
+          const p = resolvePeriod({ kind: "absolute", from: from as string, to: toDateString(addDays(start, len - 1)) }, ctx)
+          if (p.status !== "ready") throw new Error("period")
+          const r = outcome(() => comparisonRange({ period: p, mode, basis: "business-days", context: ctx, businessCalendar }))
+          return "value" in r && r.value.status === "invalid" ? `invalid ${r.value.reason}` : JSON.stringify(r).slice(0, 200)
+        })
+        if (results[0] !== "invalid overlap" || results[1] !== results[0]) failures.push(`+${len}d ${mode} business-days: 2025=${results[0]} 9997=${results[1]}`)
+      }
     expect(failures).toEqual([])
   })
 })
