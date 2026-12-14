@@ -675,6 +675,7 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
         const field = demo.locator("[data-slot=field]", { has: page.locator("#invite-email") })
         const { before, release } = await pressInvite(page, pointer)
         const fieldBefore = (await field.boundingBox())!
+        const scrollBefore = await page.evaluate(() => window.scrollY)
         if (pointer === "mouse") {
           // マウスでは、押した時点（mousedown）で Blur が起き、エラーが出る
           await expect(input).toHaveAttribute("aria-invalid", "true")
@@ -690,11 +691,14 @@ test.describe("Create & Edit: async states do not move a pressed control (item 4
           await expect(input).toHaveAttribute("aria-invalid", "true")
         }
         await frames(page, 2)
+        // 押した操作が終わった後、送信の処理は入力欄へフォーカスを移し、入力欄を画面の中央へスクロールする（focusFormControl）。
+        // そのため、離した後はページの中の位置（文書の座標）で比べる。押している間は、上で画面の座標で比べている
+        const scrollAfter = await page.evaluate(() => window.scrollY)
         const after = (await button.boundingBox())!
         const fieldAfter = (await field.boundingBox())!
-        expect(after.y, "the invite button moved when the format error appeared").toBeCloseTo(before.y, 0)
+        expect(after.y + scrollAfter, "the invite button moved in the page when the format error appeared").toBeCloseTo(before.y + scrollBefore, 0)
         expect(fieldAfter.height, "the email field grew when the format error appeared").toBeCloseTo(fieldBefore.height, 0)
-        expect(fieldAfter.y).toBeCloseTo(fieldBefore.y, 0)
+        expect(fieldAfter.y + scrollAfter).toBeCloseTo(fieldBefore.y + scrollBefore, 0)
         // 押した操作は、送らずに理由を示し、入力欄へフォーカスを移す
         await expect(input).toBeFocused()
         await expect(demo.locator("#invite-notice")).toHaveText(FORMAT[locale].notice)

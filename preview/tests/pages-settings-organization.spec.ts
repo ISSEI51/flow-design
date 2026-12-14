@@ -338,7 +338,7 @@ test.describe("organization: a refetch after a change elsewhere keeps the status
       requestAnimationFrame(step)
     }), count)
   for (const locale of ["ja", "en"] as const) {
-    test(`${locale}: the row height, the name and the next row do not change when a saved status is replaced by a refetched value`, async ({ page, isMobile }) => {
+    test(`${locale}: the row height, the name and the switch do not change when a saved status is replaced by a refetched value`, async ({ page, isMobile }) => {
       const widths = isMobile ? [null] : [null, 393]
       for (const width of widths) {
         if (width) await page.setViewportSize({ width, height: 900 })
@@ -350,14 +350,17 @@ test.describe("organization: a refetch after a change elsewhere keeps the status
         await expect(sw).toBeChecked()
         await sw.scrollIntoViewIfNeeded()
         const at = `${page.viewportSize()!.width}px`
+        // この行はポリシーの節の最後の行で、ページの最後に近い。行が縮むと、ページの最後までスクロールしている場合は上の内容が動く
+        // （独立レビュー M2）。そのため、画面の座標ではなく、行と名前の高さ、行の中の Switch の位置、前の行（多要素認証）からの
+        // 位置で比べる。画面の座標は、上の通知の節のポリシーの文（ポリシーがオンの時に出る）でも変わる（WebKit。状態とは別）
         const geometry = () =>
           page.evaluate(() => {
-            const rows = [...document.querySelectorAll("[data-setting-id]")]
-            const i = rows.findIndex((r) => r.getAttribute("data-setting-id") === "enforceSecurityEmail")
-            const row = rows[i].getBoundingClientRect()
-            const next = rows[i + 1].getBoundingClientRect()
-            const label = rows[i].querySelector("[data-slot=setting-row-label]")!.getBoundingClientRect()
-            return { rowH: row.height, labelH: label.height, nextOffset: next.y - row.y }
+            const rowEl = document.querySelector("[data-setting-id=enforceSecurityEmail]")!
+            const row = rowEl.getBoundingClientRect()
+            const previous = document.querySelector("[data-setting-id=requireMfa]")!.getBoundingClientRect()
+            const label = rowEl.querySelector("[data-slot=setting-row-label]")!.getBoundingClientRect()
+            const control = rowEl.querySelector("[data-testid=policy-enforceSecurityEmail]")!.getBoundingClientRect()
+            return { rowH: row.height, labelH: label.height, controlInRow: control.y - row.y, fromPrevious: row.y - previous.y }
           })
         // 利用者の変更（ポリシーを弱める。確認なし）。最初に状態が現れる（ここで名前が折り返すことはある）
         await sw.click()
@@ -369,11 +372,11 @@ test.describe("organization: a refetch after a change elsewhere keeps the status
           await window.__fdReference!.api.settings.setPolicy({ userId: "usr_sato", workspaceId: "ws_hq" }, { key: "enforceSecurityEmail", value: true }, { operationId: "op-item43-replace" })
         })
         await expect(sw).toBeChecked()
+        await frames(page, 2)
+        expect(await geometry(), `the row changed after the refetch at ${at}`).toEqual(saved)
         await expect(status).toHaveAttribute("data-state", "replaced")
         await expect(status.locator("[data-slot=setting-save-status-short]")).toHaveText(COPY[locale].short)
         await expect(status.getByRole("status")).toHaveText(COPY[locale].full)
-        await frames(page, 2)
-        expect(await geometry(), `the row changed after the refetch at ${at}`).toEqual(saved)
         // 次の変更では、通常の状態に戻る
         await sw.click()
         await expect(status).toHaveAttribute("data-state", "saved")
